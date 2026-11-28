@@ -1863,7 +1863,8 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
             )
         )
 
-    latent = signals.get('latent_heavies') or []
+    named_jointly = set(joint['elements']) if joint and joint.get('joint_saving_us') and total else set()
+    latent = [e for e in signals.get('latent_heavies') or [] if e['element_uid'] not in named_jointly]
     if latent:
         shown = latent[:LATENT_HEAVIES_SHOWN]
         named = ", ".join(f"{e['element_uid']} ({qty.duration(e['duration_us'])})" for e in shown)
@@ -2887,6 +2888,14 @@ def _top_actions(result: AnalysisResult, findings: list[dict]) -> list[dict]:
                     'downstream_count': (blast.get(uid) or {}).get('downstream_count', 0),
                 }
             )
+    # UX-1403: the joint order's first element leads, so Next and the headline agree with "Start with".
+    joint_elements = (by_id.get('joint-saving') or {}).get('elements') or []
+    if joint_elements:
+        lead = joint_elements[0]
+        led = [a for a in actions if a.get('element_uid') == lead] or [
+            {'finding_id': 'joint-saving', 'element_uid': lead}
+        ]
+        actions = led[:1] + [a for a in actions if a.get('element_uid') != lead]
     return (builders + actions)[:TOP_ACTIONS_SHOWN]
 
 

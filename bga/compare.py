@@ -255,6 +255,8 @@ class ComparisonResult:
     attribution_deltas: dict[str, dict]
     verdict: str
     low_confidence: bool
+    # UX-1403: which of confidence, cross_host, build_class made `low_confidence` true.
+    low_confidence_reasons: list[str] = field(default_factory=list)
     # UX-201: the verdict as a value, from the same branch as the
     # sentence. `None` means "not recorded" - a result built before this
     # field existed, or by something other than the significance chain -
@@ -378,6 +380,7 @@ class ComparisonResult:
             'verdict': self.verdict,
             'verdict_kind': self.verdict_kind,
             'low_confidence': self.low_confidence,
+            'low_confidence_reasons': self.low_confidence_reasons,
             'comparability_warning': self.comparability_warning,
             'mismatches': self.mismatches,
             'baseline_band_shortfall': self.baseline_band_shortfall,
@@ -1118,12 +1121,12 @@ def _compare_results(
 
     baseline_confidence = (baseline_result.confidence or {}).get('primary')
     candidate_confidence = (candidate_result.confidence or {}).get('primary')
-    low_confidence = (
-        baseline_confidence is None
-        or baseline_confidence < _CONFIDENCE_HIGH
-        or candidate_confidence is None
-        or candidate_confidence < _CONFIDENCE_HIGH
-    )
+    low_reasons: list[str] = []
+    if baseline_confidence is None or baseline_confidence < _CONFIDENCE_HIGH:
+        low_reasons.append('baseline_confidence')
+    if candidate_confidence is None or candidate_confidence < _CONFIDENCE_HIGH:
+        low_reasons.append('candidate_confidence')
+    low_confidence = bool(low_reasons)
 
     # UX-78: both checks are recorded structurally as well as in prose.
     # They used to *only* flag, while README/guide promised a refusal -
@@ -1211,6 +1214,7 @@ def _compare_results(
         # not one measurement, whatever each run's own analysis thought
         # of its own coverage.
         low_confidence = True
+        low_reasons.append('cross_host')
     if host_warning:
         # Deliberately *not* in `mismatches`: that list refuses the whole
         # comparison before it is printed, and a cross-host pair is worth
@@ -1235,6 +1239,7 @@ def _compare_results(
         # sanitizer build against a release one is not one measurement,
         # whatever each run's own analysis thought of its coverage.
         low_confidence = True
+        low_reasons.append('build_class')
     if class_warning:
         # Beside the host caveat rather than in `mismatches`, for the
         # reason stated there: looking at a mixed pair is fine, gating
@@ -1381,6 +1386,7 @@ def _compare_results(
         verdict=verdict,
         verdict_kind=verdict_kind,
         low_confidence=low_confidence,
+        low_confidence_reasons=low_reasons,
         comparability_warning=comparability_warning,
         mismatches=mismatches,
         failed_runs=failed_runs,

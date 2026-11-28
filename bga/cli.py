@@ -76,6 +76,7 @@ from .report import (
     format_sweep_text,
     format_text,
 )
+from .report._shared import low_confidence_sentence
 from .report.ci_comment import render_ci_comment
 from .run_store import (
     StoreError,
@@ -1704,8 +1705,8 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
         # a pipeline must be able to opt out of it.
         if getattr(args, 'fail_on_low_confidence', False):
             print(
-                "Confidence gate FAILED: at least one run's confidence is below "
-                "the 'high' band and --fail-on-low-confidence was requested, so "
+                f"Confidence gate FAILED: {low_confidence_sentence(comparison)} "
+                "and --fail-on-low-confidence was requested, so "
                 "this comparison is treated as a failure rather than failing open. "
                 "See docs/backlog/scenarios/UX-0040-real-runs-systematically-fail-the-confidence-gate.md.",
                 file=sys.stderr,
@@ -1726,8 +1727,8 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             if on
         ]
         print(
-            f"Warning: {'/'.join(requested)} not applied - at least one run's "
-            "confidence is below the 'high' band, so this comparison is not "
+            f"Warning: {'/'.join(requested)} not applied - "
+            f"{low_confidence_sentence(comparison)}, so this comparison is not "
             "reliable enough to gate a pipeline on (failing open, exit 0). "
             "Pass --fail-on-low-confidence to treat this as a failure instead. "
             "See docs/backlog/scenarios/UX-0003-ci-regression-gate.md.",

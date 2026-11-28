@@ -1263,6 +1263,7 @@ _COMPARE_ALWAYS_WRITTEN = (
     "total_duration_delta_share",
     "findings_diff",
     "edge_diff",
+    "low_confidence_reasons",
 )
 
 # UX-221: `element_diff` has been emitted since UX-79 and declared by
@@ -1308,6 +1309,8 @@ _COMPARE_OPTIONAL = {
     "findings_diff": "object",
     # `UX-1400`: declared edges removed, added and retyped; `null` without both graphs.
     "edge_diff": "object",
+    # `UX-1403`: which of baseline_confidence, candidate_confidence, cross_host, build_class made `low_confidence` true.
+    "low_confidence_reasons": "array",
 }
 
 _BLAST_REQUIRED = {

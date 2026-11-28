@@ -12,7 +12,12 @@ from ..ingest.models import AnalysisResult
 from ..plural import plural
 from ..units import GIB, US_PER_S
 from . import rate
-from ._shared import EMPTY_POPULATION_SENTENCE, GRAPH_SIGNAL_KEYS, SWEEP_CAPACITY_MODEL_CAVEAT
+from ._shared import (
+    EMPTY_POPULATION_SENTENCE,
+    GRAPH_SIGNAL_KEYS,
+    SWEEP_CAPACITY_MODEL_CAVEAT,
+    low_confidence_sentence,
+)
 
 # Confidence-band labels for the Key Findings headline (P4-02) - a
 # presentation-only heuristic, not a spec-defined threshold (Part 33
@@ -1984,9 +1989,7 @@ def format_compare_text(comparison) -> str:
             f"would replace the fixed 1% significance rule used here"
         )
     if comparison.low_confidence:
-        lines.append(
-            "  Caveat: at least one run's confidence is below the 'high' band - treat this comparison with caution."
-        )
+        lines.append(f"  Caveat: {low_confidence_sentence(comparison)} - treat this comparison with caution.")
     if comparison.comparability_warning:
         lines.append(f"  Warning: {comparison.comparability_warning}")
         # UX-326: gated on `mismatches`, not on the warning. The comment

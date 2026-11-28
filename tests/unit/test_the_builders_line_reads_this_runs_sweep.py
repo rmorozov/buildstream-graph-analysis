@@ -76,5 +76,5 @@ def test_analyze_on_a_run_keeps_the_safe_cap_and_names_its_knee_as_a_what_if(tmp
     at = next(index for index, line in enumerate(out) if line.startswith("Builders"))
     # UX-1368: 6 cores over a chain of 4 is a fat host, where the cap stands under auto.
     assert int(re.match(r"Builders: (\d+) ", out[at]).group(1)) == 2, out[at]
-    assert "with --jobserver auto - this run's replay puts 2 at 2.2 min against 4.2 min at 1;" in out[at]
+    assert "with --jobserver auto - this run's replay puts 2 at 2.2 min against 4.2 min at 1 (contention" in out[at]
     assert out[at + 1].startswith(f"{WHAT_IF} 4 builders (70.0 s)")

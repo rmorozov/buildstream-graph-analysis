@@ -551,31 +551,93 @@ def _builder_pool_recommendation(analyzer, result) -> dict:
             f"({host_cpu_count})", f"({denominators})", 1
         )
     builders = getattr(context, 'max_jobs', None) or 1
-    recommendation = with_own_sweep(recommendation, _own_sweep(scheduler, result, builders, host_cpu_count))
+    calibration, contention = _starved_calibration(scheduler, getattr(result, 'plane2_report', None), builders)
+    recommendation = with_own_sweep(
+        recommendation, _own_sweep(scheduler, result, builders, host_cpu_count, calibration)
+    )
     # UX-1368: a chain whose width was never read has no regime, rather than a -j1 one.
     known = critical_path_max_jobs if chain_widths and all(chain_widths) else None
     mode = jobserver_label(getattr(context, 'jobserver', None))
-    return size_by_regime(
+    sized = size_by_regime(
         recommendation,
         host_regime(host_cpu_count, known),
         (builders, native_max_jobs, mode),
         getattr(result, 'capacity_recommendation', None),
     )
+    return dict(sized, sweep_contention=contention) if sized else sized
 
 
-def _own_sweep(scheduler, result, builders: int, host_cpu_count: int) -> Optional[tuple]:
+def _starved_calibration(scheduler, native_report: Optional[dict], builders: int) -> tuple[Optional[dict], dict]:
+    """UX-1405: per build task with Plane 2's `starved_lost_s`, UX-14 points (builders, dur) and (1, dur - lost),
+    beside the contended share the line names, or why it is unmeasured."""
+    from bga.ingest.models import TaskKind
+    from bga.units import s_to_us
+
+    rows = [row for row in (native_report or {}).get('per_element_parallelism') or [] if row.get('element')]
+    lost_by_uid = {
+        row['element']: s_to_us(row['starved_lost_s'])
+        for row in rows
+        if row.get('starved_lost_s') is not None and not row.get('starved_unknown')
+    }
+    tasks = list(getattr(scheduler, 'tasks', None) or ())
+    task_us = sum(task.dur_us for task in tasks)
+    attempts: dict[str, list] = {}
+    for task in tasks:
+        if task.task_key.task_kind == TaskKind.BUILD:
+            attempts.setdefault(task.task_key.element_uid, []).append(task)
+    measured = [uid for uid in attempts if uid in lost_by_uid]
+    if not measured:
+        if native_report is None:
+            reason = "no Plane 2 report"
+        elif not any('starved_wall_s' in row for row in rows):
+            reason = "the Plane 2 report carries no starved time"
+        else:
+            reason = "no element's starved time is known"
+        return None, {'known': False, 'reason': reason, 'builders': builders}
+    calibration: dict = {}
+    lost_us = 0
+    for uid in measured:
+        # A retried element's starved time splits over its BUILD attempts by duration, counted once.
+        spent = sum(task.dur_us for task in attempts[uid])
+        for task in attempts[uid]:
+            key = task.task_key
+            lost = min(round(lost_by_uid[uid] * task.dur_us / spent), task.dur_us) if spent else 0
+            if lost <= 0:
+                continue
+            lost_us += lost
+            calibration[(key.element_uid, key.task_kind.value, key.phase, key.attempt)] = [
+                (builders, task.dur_us),
+                (1, task.dur_us - lost),
+            ]
+    contention = {
+        'known': True,
+        'lost_us': lost_us,
+        'task_us': task_us,
+        'builders': builders,
+        'measured': len(measured),
+        'elements': len(attempts),
+    }
+    return (calibration if builders > 1 and calibration else None), contention
+
+
+def _own_sweep(
+    scheduler, result, builders: int, host_cpu_count: int, calibration: Optional[dict] = None
+) -> Optional[tuple]:
     """UX-1363: `(walls from 1 builder up, knee)` from this run's own replay, `None` when it cannot sweep."""
     from bga import sweep_curve
 
     top = sweep_curve.sweep_top(builders, host_cpu_count, sweep_curve.graph_width(getattr(result, 'signals', None)))
     try:
-        sweep = scheduler.capacity_sweep(resource='PROCESS', min_capacity=1, max_capacity=top, step=1)
+        sweep = scheduler.capacity_sweep(
+            resource='PROCESS', min_capacity=1, max_capacity=top, step=1, contention_calibration=calibration
+        )
     except (AttributeError, ValueError) as exc:
         logger.info("UX-1363: no capacity sweep for the builders line (%s)", exc)
         return None
     walls = sweep_curve.curve(sweep.sweeps)
     knee = (sweep.knee_points or {}).get('PROCESS')
-    return (walls, knee) if walls and knee else None
+    # UX-1405: a contention-aware sweep with no 5% step still has walls the line must show.
+    return (walls, knee) if walls and (knee or calibration) else None
 
 
 #: UX-680: compiler/linker binaries a compiler-level RE service
@@ -843,6 +905,14 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
         lines = [f"Builders: none proposed - {recommendation['refused']}"]
     elif builders is None:
         lines = [f"Builders (ready-set width): {wide}"]
+        contention, walls = recommendation.get('sweep_contention'), recommendation.get('sweep_walls_us')
+        if walls and contention and contention['known']:
+            from bga.replay.scheduler import _KNEE_IMPROVEMENT_THRESHOLD as knee_gain
+
+            lines.append(
+                f"  No builders count proposed: no step gains {knee_gain:.0%} - "
+                f"{_replay_reading(walls, contention['builders'], contention)}"
+            )
     elif recommendation.get('jobserver') == 'off':
         lines = _builders_off_lines(recommendation)
     else:
@@ -854,8 +924,9 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
             "(13-mixed-graph, 16 cores: 143.6s -> 118.3s), not on this run"
         )
         what_if = recommendation.get('graph_only_knee')
+        reading = _replay_reading(walls, builders, recommendation.get('sweep_contention'))
         lines = [
-            f"Builders: {builders} with --jobserver auto - {_replay_reading(walls, builders)}"
+            f"Builders: {builders} with --jobserver auto - {reading}"
             f"{'' if what_if else f', its knee at {knee}'}; {rule}",
             f"  Ready-set width: {wide} - wider than the safe cap only with "
             "admission (BGA_ADMISSION=1), not yet measured faster",
@@ -904,14 +975,41 @@ def _replay_wall(walls: list, count: int) -> Optional[int]:
     return walls[count - 1] if 0 < count <= len(walls) else None
 
 
-def _replay_reading(walls: list, count: int) -> str:
+def _replay_reading(walls: list, count: int, contention: Optional[dict] = None) -> str:
     """This run's replay at `count` builders against 1, or that the sweep stopped short of it."""
     at = _replay_wall(walls, count)
     if at is None:
         return f"this run's replay stops at {len(walls)} builders, so {count} is not swept"
-    return f"this run's replay puts {count} at {qty.duration(at)}" + (
-        "" if count == 1 else f" against {qty.duration(walls[0])} at 1"
+    return (
+        f"this run's replay puts {count} at {qty.duration(at)}"
+        + ("" if count == 1 else f" against {qty.duration(walls[0])} at 1")
+        + _contention_note(contention)
     )
+
+
+def _contention_note(contention: Optional[dict]) -> str:
+    """UX-1405: what the replay's durations stand on - less starved time below the measured builders, or as measured."""
+    if not contention:
+        return ""
+    if not contention['known']:
+        return f" (contention unmeasured: {contention['reason']}, so it assumes durations do not change with builders)"
+    count, lost = contention['builders'], contention['lost_us']
+    share = lost / contention['task_us'] if contention['task_us'] else 0.0
+    measured, elements = contention['measured'], contention['elements']
+    starved = f"{qty.duration(lost)} starved"
+    if measured == elements:
+        held = f"taken off each element below {count} builders" if count > 1 else "durations held above 1 builder"
+        return f" ({share:.1%} of task time measured contended at {count}, {starved}, {held})"
+    held = f"taken off below {count} builders; the rest replay unchanged" if count > 1 else "held above 1 builder"
+    return f" ({measured} of {elements} elements measured contended at {count}: {share:.1%} of task time, {starved}, {held})"
+
+
+def _durations_held(recommendation: dict) -> str:
+    """UX-1405: the approaches header's account of the replay's durations."""
+    contention = recommendation.get('sweep_contention') or {}
+    if contention.get('known') and contention['builders'] > 1:
+        return f"durations less starved time below {contention['builders']} builders"
+    return "durations held fixed"
 
 
 def _builders_off_lines(recommendation: dict) -> list[str]:
@@ -927,7 +1025,7 @@ def _builders_off_lines(recommendation: dict) -> list[str]:
         tail += f"; builders from the {recommendation['builders_source']}"
     return [
         f"Builders: {builders} with --jobserver off, max-jobs {recommendation['max_jobs']} - {why}; "
-        f"{_replay_reading(walls, builders)}, its knee at {knee}{tail}"
+        f"{_replay_reading(walls, builders, recommendation.get('sweep_contention'))}, its knee at {knee}{tail}"
     ]
 
 
@@ -938,7 +1036,7 @@ def _approach_lines(recommendation: dict) -> list[str]:
         recommendation['critical_path_max_jobs'],
         recommendation['regime'],
     )
-    lines = [f"  Approaches sized for {host} cores (replay wall, durations held fixed):"]
+    lines = [f"  Approaches sized for {host} cores (replay wall, {_durations_held(recommendation)}):"]
     for approach in recommendation['approaches']:
         name, count, jobs = approach['name'], approach['builders'], approach['max_jobs']
         if name == 'admission':
@@ -984,6 +1082,15 @@ def _full_sections(args: argparse.Namespace) -> frozenset:
     return frozenset(name for attribute, name in _FULL_SECTION_FLAGS.items() if getattr(args, attribute, False))
 
 
+#: UX-1405: `bga sweep --plane2`'s model note when this capture's starved time is applied.
+_STARVED_SWEEP_NOTE = (
+    "Below {builders} builders each task with measured starved time (Plane 2) replays its measured duration less "
+    "that starved time - derived from this one capture at {builders} builders, not calibrated from captured runs; "
+    "at and above {builders} durations are as observed, so contention there is not modelled, and a makespan that "
+    "rises with builders is that model's shape."
+)
+
+
 def _produce_sweep_output(args: argparse.Namespace) -> str:
     """Run a capacity sweep (Part 19) - genuinely different from the
     other subcommands: not a slice of one AnalysisResult, but a series
@@ -998,6 +1105,7 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
     analyzer.normalize()
 
     contention_calibration = None
+    caveat = SWEEP_CAPACITY_MODEL_CAVEAT
     calibration_capacities: list[int] = []
     if getattr(args, 'calibration_dir', None):
         calibration_runs = load_historical_runs([Path(p) for p in args.calibration_dir])
@@ -1026,6 +1134,13 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
         peak_rss_bytes, host_memory_bytes = _peak_rss_and_host_memory(
             analyzer.read_host_samples(), getattr(holder, 'plane2_report', None)
         )
+        # UX-1405: without calibration runs, the analyze line's points from this run's starved time.
+        if contention_calibration is None and args.resource == 'PROCESS':
+            builders = getattr(analyzer.run_context, 'max_jobs', None) or 1
+            contention_calibration, _ = _starved_calibration(
+                analyzer.replay_scheduler, getattr(holder, 'plane2_report', None), builders
+            )
+            caveat = _STARVED_SWEEP_NOTE.format(builders=builders) if contention_calibration else caveat
 
     sweep_result = analyzer.replay_scheduler.capacity_sweep(
         resource=args.resource,
@@ -1036,6 +1151,11 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
         peak_rss_bytes=peak_rss_bytes,
         host_memory_bytes=host_memory_bytes,
     )
+    if caveat != SWEEP_CAPACITY_MODEL_CAVEAT:
+        # UX-1405: one capture's derived points - no Calibrated column, and a rise with builders is the model.
+        for entry in sweep_result.sweeps:
+            entry.pop('contention_model', None)
+        sweep_result.monotonicity_violations = []
 
     if args.format == 'json':
         return json.dumps(
@@ -1048,7 +1168,7 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
                 'sweeps': sweep_result.sweeps,
                 'knee_points': sweep_result.knee_points,
                 'monotonicity_violations': sweep_result.monotonicity_violations,
-                'capacity_model_caveat': SWEEP_CAPACITY_MODEL_CAVEAT,
+                'capacity_model_caveat': caveat,
                 'calibration_capacities': calibration_capacities,
                 # UX-678: absent (both `{}`) unless `--plane2` supplied both
                 # a measured peak RSS per element and a host memory total.
@@ -1058,13 +1178,14 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
             indent=2,
             default=str,
         )
-    return format_sweep_text(
+    text = format_sweep_text(
         args.resource,
         sweep_result,
         calibration_capacities=calibration_capacities,
         plane2_capacity=plane2_capacity,
         memory_envelope=memory_envelope,
     )
+    return text.replace(f"Note: {SWEEP_CAPACITY_MODEL_CAVEAT}", f"Note: {caveat}")
 
 
 def _memory_envelope_delta(args: argparse.Namespace) -> dict:

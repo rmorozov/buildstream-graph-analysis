@@ -103,3 +103,39 @@ def effective_max_jobs(jobs: Optional[int], cores: Optional[int]) -> Optional[in
     if jobs != 0:
         return jobs
     return min(cores, BST_MAX_JOBS_CEILING) if cores else None
+
+
+# UX-1398: what the moved-work bound leans on, printed with it.
+HEADROOM_ASSUMPTIONS = {
+    "smt_sibling_adds_no_throughput": "A second hardware thread on a busy core is assumed to add no "
+    "throughput: the bound divides by physical cores, though getrusage counts an SMT sibling as a full CPU.",
+    "cpu_rate_is_flat": "Each build's CPU rate is assumed flat over its replayed duration - its measured "
+    "CPU microseconds over that duration.",
+}
+
+
+def physical_cores(run_context) -> tuple[Optional[int], str]:
+    """The cores CPU-bound work saturates: physical, else logical labelled so, else `(None, "unknown")`."""
+    physical = getattr(run_context, 'host_physical_cores', None)
+    if physical:
+        return physical, 'host_physical_cores'
+    logical = getattr(run_context, 'host_cpu_count', None)
+    return (logical, 'host_cpu_count') if logical else (None, 'unknown')
+
+
+def headroom_us(cores: float, rate: float, start_us: int, end_us: int, others) -> float:
+    """Wall microseconds of `rate`-wide work that fits in `[start_us, end_us)` beside `others`.
+
+    `others` is `(start_us, finish_us, rate)` rows; spare = max(0, cores - their rates running),
+    and the answer is the integral of min(rate, spare) dt over `rate`. A zero rate is never capped.
+    """
+    if end_us <= start_us:
+        return 0.0
+    if rate <= 0:
+        return float(end_us - start_us)
+    cuts = sorted({start_us, end_us, *(t for s, f, _ in others for t in (s, f) if start_us < t < end_us)})
+    done = 0.0
+    for a, b in zip(cuts, cuts[1:]):
+        busy = sum(r for s, f, r in others if s <= a and b <= f)
+        done += min(rate, max(0.0, cores - busy)) * (b - a)
+    return done / rate

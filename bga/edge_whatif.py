@@ -1,11 +1,13 @@
 """UX-1357: what if this dependency edge were not there - `bga whatif --drop-edge PRED SUCC`.
 
-Replays the run through `correlate.project_without_edges` with the edges
+Replays the run through `correlate.without_edges` with the edges
 removed and every element only they pulled into the target's closure
 pruned. BuildStream semantics: a build waits for its build deps and
 their runtime-only closure; its own runtime-only deps do not gate it.
 The answer is a priced question for the recipe author, never a removal
-verdict - bga cannot know why an edge exists.
+verdict - bga cannot know why an edge exists. UX-1398: the saving splits
+into work removed (a replay with only the pruned elements gone) and work
+moved alongside, which spare physical cores cap.
 """
 
 import difflib
@@ -120,9 +122,91 @@ def _gated(tasks, pairs, fixed):
     return out
 
 
-def project(graph, tasks, run_context, edges, fixed=()) -> Optional[dict]:
-    """The replay before and after, the closure's size before and after, and the pruned set."""
-    from .correlate import project_without_edges
+def removed_only(tasks, run_context, pruned, capacities=None):
+    """The replay with only `pruned` elements' tasks gone and every other edge kept: the work a drop removes.
+
+    `tasks` are `_gated`'s; the rest of a drop's saving is work moved alongside, which a replay prices free.
+    """
+    from .correlate import without_edges
+    from .floors.capacity import compute_default_capacities
+    from .replay.scheduler import ReplayScheduler
+
+    if capacities is None:
+        capacities = compute_default_capacities(run_context)
+    return ReplayScheduler(without_edges(tasks, (), pruned), run_context).replay(capacities)
+
+
+def _cpu_rates(tasks, graph, native_report):
+    """`rate(key, start, finish)` in cores per build task, and the coverage it was read at, or `None` without Plane 2."""
+    per = ((native_report or {}).get("cpu_time") or {}).get("per_element")
+    if not per:
+        return None, None
+    known = _known(graph)
+    builds = {str(t.task_key): t for t in tasks if t.task_key.task_kind == TaskKind.BUILD}
+    unattributed = [t for t in builds.values() if t.task_key.element_uid not in per]
+    unattributed_wall = sum(max(0, t.finish_us - t.start_us) for t in unattributed)
+    bucket = sum(v.get("cpu_us") or 0 for k, v in per.items() if k not in known)
+    unresolved = bucket / unattributed_wall if unattributed_wall else 0.0
+
+    def rate(key, start, finish):
+        if finish <= start:
+            return 0.0
+        uid = builds[key].task_key.element_uid
+        return (per[uid].get("cpu_us") or 0) / (finish - start) if uid in per else unresolved
+
+    coverage = {"builds": len(builds), "attributed": len(builds) - len(unattributed), "unresolved_rate": unresolved}
+    return rate, coverage
+
+
+def moved_bound(tasks, cores, rate, kept, after) -> tuple[float, Optional[str], list[str]]:
+    """The moved head-time that fits beside the others on `cores`, the head it was read off, and the unmeasured heads.
+
+    A head with no measured CPU rate (zero rate) has no bound: it is listed, never priced.
+
+    A head is a build that starts earlier in `after` than in `kept` (the removed-only replay) and none of
+    whose dependencies did; its window is that displacement, filled beside `kept`'s other builds.
+    """
+    from .floors.cpu import headroom_us
+
+    builds = {str(t.task_key): t for t in tasks if t.task_key.task_kind == TaskKind.BUILD}
+    was = {s.task_key: (s.start_us, s.finish_us) for s in kept.scheduled_tasks if s.task_key in builds}
+    now = {s.task_key: (s.start_us, s.finish_us) for s in after.scheduled_tasks if s.task_key in was}
+    moved = {k for k in now if now[k][0] < was[k][0]}
+    best, head_uid, unmeasured = 0.0, None, []
+    for head in sorted(k for k in moved if not moved.intersection(builds[k].dependencies)):
+        head_rate = rate(head, *now[head])
+        if head_rate <= 0:
+            unmeasured.append(builds[head].task_key.element_uid)
+            continue
+        others = [(s, f, rate(k, s, f)) for k, (s, f) in was.items() if k != head]
+        fits = headroom_us(cores, head_rate, now[head][0], was[head][0], others)
+        if head_uid is None or fits > best:
+            best, head_uid = fits, builds[head].task_key.element_uid
+    return best, head_uid, unmeasured
+
+
+def _bounded(tasks, graph, run_context, native_report, replays) -> dict:
+    """`replays` = (removed-only, after, moved_us): the moved part's bound, or `None` - unbounded by host capacity."""
+    from .floors.cpu import physical_cores
+
+    kept, after, moved_us = replays
+    cores, source = physical_cores(run_context)
+    out = {"moved_bound_us": None, "moved_bound_cores": cores, "moved_bound_cores_source": source}
+    rate, coverage = _cpu_rates(tasks, graph, native_report)
+    if rate is not None and cores:
+        best, head, unmeasured = moved_bound(tasks, cores, rate, kept, after)
+        bound = None if head is None and unmeasured else int(min(moved_us, best))
+        out.update(
+            moved_bound_us=bound, moved_bound_head=head, moved_bound_unmeasured=unmeasured, cpu_coverage=coverage
+        )
+    return out
+
+
+def project(graph, scheduler, edges, fixed=(), native_report=None) -> Optional[dict]:
+    """The replay before and after, split into work removed and work moved, and the closure before and after."""
+    from .correlate import without_edges
+    from .floors.capacity import compute_default_capacities
+    from .replay.scheduler import ReplayScheduler
 
     removed = set(edges)
     after_deps = [d for d in graph.dependencies if (d.predecessor, d.successor) not in removed]
@@ -131,21 +215,45 @@ def project(graph, tasks, run_context, edges, fixed=()) -> Optional[dict]:
     pruned = frozenset(before_set - after_set)
     before_pairs = gating_pairs(graph.dependencies)
     lost = (before_pairs - gating_pairs(after_deps)) | removed
-    replayed = project_without_edges(_gated(tasks, before_pairs, set(fixed)), run_context, sorted(lost), pruned=pruned)
-    if replayed is None:
+    run_context = scheduler.run_context
+    gated = _gated(scheduler.tasks, before_pairs, set(fixed))
+    if not gated:
         return None
+    capacities = compute_default_capacities(run_context)
+    before = ReplayScheduler(list(gated), run_context).replay(capacities).makespan_us
+    kept = removed_only(gated, run_context, pruned, capacities)
+    after = ReplayScheduler(without_edges(gated, sorted(lost), pruned), run_context).replay(capacities)
+    saving = max(0, before - after.makespan_us)
+    removed_us = max(0, before - kept.makespan_us)
+    moved_us = max(0, saving - removed_us)
     return {
-        "baseline_makespan_us": int(replayed["replayed_baseline_us"]),
-        "makespan_after_us": int(replayed["projected_us"]),
-        "saving_us": int(replayed["saving_us"]),
+        "baseline_makespan_us": int(before),
+        "makespan_after_us": int(after.makespan_us),
+        "saving_us": int(saving),
+        "removed_us": int(removed_us),
+        "moved_us": int(moved_us),
+        **_bounded(gated, graph, run_context, native_report, (kept, after, moved_us)),
         "elements_before": len(before_set),
         "elements_after": len(after_set),
         "pruned": sorted(pruned),
-        "capacities": replayed["capacities"],
+        "capacities": dict(capacities),
     }
 
 
-def answer(analyzer, result, elements, raw_edges) -> dict:
+def native_report_beside(run_dir) -> Optional[dict]:
+    """The Plane 2 report `run_store.nearby_native_report` finds for `run_dir`, read, or `None`."""
+    import json
+
+    from .run_store import nearby_native_report
+
+    path = nearby_native_report(str(run_dir))
+    if not path:
+        return None
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def answer(analyzer, result, elements, raw_edges, native_report=None) -> dict:
     """A `whatif/v1` for `elements`, with its `edges` answer when edges are asked; edges alone are a question."""
     from .whatif import project as project_elements
 
@@ -159,7 +267,7 @@ def answer(analyzer, result, elements, raw_edges) -> dict:
     scheduler = getattr(analyzer, "replay_scheduler", None)
     projected = None
     if not edge_refusals and not document["refusals"] and scheduler is not None:
-        projected = project(graph, scheduler.tasks, scheduler.run_context, edges, fixed=document["selected"])
+        projected = project(graph, scheduler, edges, document["selected"], native_report)
     document["edges"] = {
         "dropped": [list(edge) for edge in edges],
         "convention": CONVENTION,
@@ -171,6 +279,46 @@ def answer(analyzer, result, elements, raw_edges) -> dict:
 
 def _hours(us: int) -> str:
     return f"{us / 3.6e9:.2f} h" if us >= 3.6e9 else qty.duration(us)
+
+
+def _share(us: int, before: int) -> str:
+    return f" ({-us / before:.1%})" if before and us else ""
+
+
+def _split_lines(projected: dict, before: int) -> list[str]:
+    """Work removed beside work moved, and what bounds the moved part."""
+    from .floors.cpu import HEADROOM_ASSUMPTIONS
+
+    removed, moved = projected["removed_us"], projected["moved_us"]
+    lines = [
+        f"  Work removed (pruned elements): {_hours(removed)}{_share(removed, before)}; "
+        f"work moved alongside: {_hours(moved)}{_share(moved, before)} replayed"
+    ]
+    if not moved:
+        return lines
+    bound, cores = projected["moved_bound_us"], projected["moved_bound_cores"]
+    unmeasured = projected.get("moved_bound_unmeasured") or []
+    if bound is None and unmeasured:
+        return [*lines, f"  The moved part is unbounded: no CPU rate measured for head {', '.join(unmeasured)}."]
+    if bound is None:
+        why = "no Plane 2 report beside this run" if cores else "no core count recorded"
+        return [*lines, f"  The moved part is unbounded by host capacity: {why}."]
+    named = (
+        f"{cores} physical cores"
+        if projected["moved_bound_cores_source"] == "host_physical_cores"
+        else f"{cores} logical cores (physical unknown)"
+    )
+    coverage = projected["cpu_coverage"]
+    lines.append(
+        f"  Moved part bounded by spare CPU: at most {_hours(bound)}{_share(bound, before)} on {named}"
+        + (f", head {projected['moved_bound_head']}" if projected.get("moved_bound_head") else "")
+        + f"; CPU attributed for {coverage['attributed']} of {coverage['builds']} builds, the rest at the "
+        f"unresolved bucket's {coverage['unresolved_rate']:.2f} cores"
+    )
+    if unmeasured:
+        lines.append(f"  Bound unknown for head {', '.join(unmeasured)}: no CPU rate measured.")
+    lines.extend(f"    assumes: {sentence}" for sentence in HEADROOM_ASSUMPTIONS.values())
+    return lines
 
 
 def render(document: dict) -> list[str]:
@@ -194,6 +342,7 @@ def render(document: dict) -> list[str]:
             f"  Replayed makespan{' with the fixes above' if document['selected'] else ''}: "
             f"{_hours(before)} -> {_hours(after)}{share}" + (f"; observed wall {_hours(wall)}" if wall else "")
         )
+        lines.extend(_split_lines(projected, before))
         pruned = projected["pruned"]
         lines.append(
             f"  Elements in the target's closure: {projected['elements_before']} -> {projected['elements_after']}"

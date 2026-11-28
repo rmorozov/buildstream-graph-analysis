@@ -661,6 +661,24 @@ def _connected_edge_groups(edges: list[tuple]) -> list[list[tuple]]:
     return [sorted(group) for _root, group in sorted(groups.items())]
 
 
+def without_edges(tasks, edges, pruned=frozenset()) -> list:
+    """`tasks` with every `(predecessor, successor)` element pair in `edges` unwired and `pruned` elements gone."""
+    from dataclasses import replace
+
+    removed = set(edges)
+    element_of = {str(task.task_key): task.task_key.element_uid for task in tasks}
+
+    def keep(successor_key: str, dependency_key: str) -> bool:
+        pair = (element_of.get(dependency_key), element_of.get(successor_key))
+        return pair not in removed and pair[0] not in pruned
+
+    return [
+        replace(task, dependencies=[dep for dep in task.dependencies if keep(str(task.task_key), dep)])
+        for task in tasks
+        if task.task_key.element_uid not in pruned
+    ]
+
+
 def project_without_edges(
     tasks,
     run_context,
@@ -677,29 +695,15 @@ def project_without_edges(
     Returns None when there is nothing to replay, rather than a zero that
     would read as "this change saves everything".
     """
-    from dataclasses import replace
-
     from .floors.capacity import compute_default_capacities
     from .replay.scheduler import ReplayScheduler
 
     if not tasks:
         return None
-    removed = set(edges)
-    element_of = {str(task.task_key): task.task_key.element_uid for task in tasks}
-
-    def keep(successor_key: str, dependency_key: str) -> bool:
-        pair = (element_of.get(dependency_key), element_of.get(successor_key))
-        return pair not in removed and pair[0] not in pruned
-
-    rewired = [
-        replace(task, dependencies=[dep for dep in task.dependencies if keep(str(task.task_key), dep)])
-        for task in tasks
-        if task.task_key.element_uid not in pruned
-    ]
     if capacities is None:
         capacities = compute_default_capacities(run_context)
     before = ReplayScheduler(list(tasks), run_context).replay(capacities)
-    after = ReplayScheduler(rewired, run_context).replay(capacities)
+    after = ReplayScheduler(without_edges(tasks, edges, pruned), run_context).replay(capacities)
     return {
         'replayed_baseline_us': before.makespan_us,
         'projected_us': after.makespan_us,

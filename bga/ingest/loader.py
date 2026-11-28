@@ -7,7 +7,10 @@ Currently supports Chrome JSON trace format.
 
 import json
 import logging
+import re
+from dataclasses import replace
 from pathlib import Path
+from typing import Optional
 
 from ..exceptions import IngestionError
 from .models import (
@@ -348,6 +351,25 @@ def load_chrome_trace(path: Path) -> Trace:
     return load_trace(path)
 
 
+_CPU_LINE = re.compile(r"^cpu: (\d+) logical, (\d+) cores\b", re.MULTILINE)
+
+
+def captured_physical_cores(run_dir: Path) -> Optional[int]:
+    """UX-1398: `M` from `cpu: N logical, M cores` in a `capture-context.txt` in or beside `run_dir`.
+
+    A run-context older than `host_physical_cores` still had its snapshot write that line.
+    """
+    for folder in (Path(run_dir), Path(run_dir).parent):
+        try:
+            text = (folder / 'capture-context.txt').read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        found = _CPU_LINE.search(text)
+        if found and int(found.group(2)) > 0:
+            return int(found.group(2))
+    return None
+
+
 def load_all(run_dir: Path) -> tuple[RunContext, Graph, Trace]:
     """
     Load all input files from a run directory.
@@ -366,6 +388,8 @@ def load_all(run_dir: Path) -> tuple[RunContext, Graph, Trace]:
         run_context_path = run_dir / 'run_context.json'
 
     run_context = load_run_context(run_context_path)
+    if run_context.host_physical_cores is None:
+        run_context = replace(run_context, host_physical_cores=captured_physical_cores(run_dir))
     graph = load_graph(run_dir / 'graph.json')
     trace = load_trace(run_dir / 'trace.json')
 

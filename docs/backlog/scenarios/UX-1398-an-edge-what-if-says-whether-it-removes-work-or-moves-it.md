@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R3, R2 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_an_edge_what_if_splits_removed_from_moved_work.py`, `tests/unit/test_an_older_run_reads_its_physical_cores_from_the_capture.py`
 
 ## Motivation
 
@@ -59,3 +59,55 @@ Question:  none
 ```
 
 ## Outcome
+
+**Gap measured** (base `e83c1b3e`, capture A `953683fb-cold-b4j4-36850726112`, native report one level up):
+
+```text
+$ python3 -m bga.cli whatif <A>/run --drop-edge components/openssl.bst components/_private/cmake-stage1.bst
+  Replayed makespan: 3.75 h -> 3.58 h (-4.5%); observed wall 3.82 h
+  Elements in the target's closure: 126 -> 126
+```
+
+The whole 10.0 min reads as saved; nothing says it is reordered work. `run-context.json`: `host_cpu_count` 4,
+`host_physical_cores` absent; `capture-context.txt`: `cpu: 4 logical, 2 cores, 1 socket`.
+
+**Close measured** (this worktree):
+
+```text
+$ python3 -m bga.cli whatif <A>/run --drop-edge components/openssl.bst components/_private/cmake-stage1.bst
+  Replayed makespan: 3.75 h -> 3.58 h (-4.5%); observed wall 3.82 h
+  Work removed (pruned elements): 0 ms; work moved alongside: 10.0 min (-4.5%) replayed
+  Moved part bounded by spare CPU: at most 35.7 s (-0.3%) on 2 physical cores, head
+  components/_private/cmake-stage1.bst; CPU attributed for 19 of 126 builds, the rest at the unresolved bucket's 1.04 cores
+  --format json: removed_us 0, moved_us 601700000, moved_bound_us 35688221, moved_bound_cores_source host_physical_cores
+$ python3 -m bga.cli whatif <cap783>/run --drop-edge components/doxygen.bst components/libxml2.bst
+  Replayed makespan: 3.99 h -> 3.19 h (-20.1%); observed wall 4.07 h
+  Work removed (pruned elements): 48.2 min (-20.1%); work moved alongside: 0 ms replayed
+```
+
+Removed 0 and a moved bound of 0.59 min, 0.29 min from the measured 0.3 (within 3); the doxygen edge reads −20.1% removed
+(within 20 ± 1). With the loader fallback off, A divides by 4 logical cores and reads 4.5 min (the Decision's 4.51 at C=4).
+
+**Mutation table** (both guards, 17 tests; `PYTHONDONTWRITEBYTECODE=1`, reverted from a copy):
+
+| mutation | reddened | run printed |
+|---|---|---|
+| return the unbounded moved saving (`moved_bound_us = moved_us`) | saturated window, text, older run | 3 failed, 7 passed |
+| C = logical cores (`physical_cores` returns `host_cpu_count`) | saturated window, text, older run | 3 failed, 7 passed |
+| drop the loader fallback | older run reads its cores | 1 failed, 9 passed |
+| unattributed builds at rate 0 (not the bucket's) | saturated window, text, older run | 3 failed, 7 passed |
+| removed-only replay keeps the pruned tasks | pruning drop, removed-only function | 2 failed, 8 passed |
+| headroom always 0 | idle cores keep the replay | 1 failed, 9 passed |
+| no Plane 2 read as a rate of 0 | no Plane 2 reads unbounded | 1 failed, 9 passed |
+| `headroom_us` drops the `min(rate, ...)` cap | headroom never credits more than the head rate | 1 failed, 16 passed |
+| a zero-rate head is priced (`if head_rate <= 0` off) | no measured CPU rate, both fixtures | 2 failed, 15 passed |
+| all-unmeasured heads keep `moved_bound_us` | no measured CPU rate, both fixtures | 2 failed, 15 passed |
+| the "bound unknown for head" note dropped | unmeasured beside measured | 1 failed, 16 passed |
+| `captured_physical_cores` skips `run_dir` | capture context in the run dir | 1 failed, 16 passed |
+| `run_dir` file without a cpu line returns, no fall-through | falls through to the parent | 1 failed, 16 passed |
+| "no core count recorded" text dropped | without a core count | 1 failed, 16 passed |
+| restored | - | 17 passed |
+
+A moved head with CPU rate 0 (Plane 2 `cpu_us` 0, or unattributed with an empty bucket) has no bound: JSON
+`moved_bound_us` null with `moved_bound_unmeasured`, text "unbounded: no CPU rate measured for head X"; beside a
+measured head the bound stands and the text adds "Bound unknown for head X".

@@ -1870,7 +1870,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
 
     `bga.edge_whatif.answer` is the viewer transport's function too, so the page and terminal cannot disagree.
     """
-    from bga.edge_whatif import answer, render
+    from bga.edge_whatif import answer, native_report_beside, render
 
     try:
         run_dir = resolve_run_alias(args.run)
@@ -1882,7 +1882,10 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         return 2
     analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
     analyzer.load(Path(run_dir))
-    document = answer(analyzer, analyzer.analyze(Path(run_dir)), args.element or [], args.drop_edge or [])
+    native_report = native_report_beside(run_dir) if args.drop_edge else None
+    document = answer(
+        analyzer, analyzer.analyze(Path(run_dir)), args.element or [], args.drop_edge or [], native_report
+    )
     output = json.dumps(document, indent=2, default=str) if args.format == 'json' else "\n".join(render(document))
     if getattr(args, 'output', None):
         with open(args.output, 'w', encoding='utf-8') as handle:

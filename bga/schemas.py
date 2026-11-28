@@ -1008,7 +1008,29 @@ _EU = (
     ("baseline_makespan_us", "The run replayed over its builders, with the edges."),
     ("makespan_after_us", "The same replay without them and what only they pulled in."),
     ("saving_us", "The difference: the price of the edges, a question rather than a verdict."),
+    ("removed_us", "The part of the saving a replay with only the pruned elements gone keeps: work removed."),
+    ("moved_us", "The rest: work moved alongside other builds, which the replay prices as free."),
+    (
+        "moved_bound_us",
+        "The moved part capped by spare physical cores over each moved chain head's displacement window; "
+        "`null` without Plane 2 or a core count: unbounded by host capacity.",
+    ),
 )
+_EDGE_BOUND = {
+    "moved_bound_cores": {"description": "The cores the bound divides by."},
+    "moved_bound_cores_source": {
+        "description": "Which count the cores are: the host's physical cores, or its logical CPUs when physical are unknown."
+    },
+    "moved_bound_head": {"description": "The moved chain head whose window gives the bound."},
+    "moved_bound_unmeasured": {
+        "description": "Moved chain heads with no measured CPU rate: their part has no bound; the bound is "
+        "`null` when every head is one."
+    },
+    "cpu_coverage": {
+        "description": "Builds with Plane 2 CPU of their own; the rest run at the unresolved "
+        "bucket's rate, its CPU over their wall."
+    },
+}
 _WHATIF_HINTS = {
     "run_id": {"description": "The run this projection is over."},
     "selected": {"description": "The elements the caller chose, in the order they were given."},
@@ -1061,7 +1083,11 @@ _WHATIF_HINTS = {
     },
     "edges": {
         "description": "With `--drop-edge`: one replay without the edges, pruning what only they pulled in.",
-        "properties": {"projected": {"properties": {k: {QUANTITY: "duration_us", "description": d} for k, d in _EU}}},
+        "properties": {
+            "projected": {
+                "properties": {**{k: {QUANTITY: "duration_us", "description": d} for k, d in _EU}, **_EDGE_BOUND}
+            }
+        },
     },
 }
 

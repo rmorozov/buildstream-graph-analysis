@@ -62,6 +62,9 @@ _COMPUTE_BOUND_CORES = 1.25
 # UX-1358: above this share of its sampled time at or under one core busy, an element is not "already
 # compute-bound" whatever its mean - on fdsdk `bootstrap/gcc.bst` spent 405.6 s of 40.2 min in one autoreconf loop.
 _SERIAL_SHARE_LINE = 0.15
+# UX-1402: microseconds of serial stretch over which an element is not "already compute-bound" whatever its share -
+# fdsdk bootstrap/gcc.bst ran 292 s serial, 13.9% of its sampled span.
+_SERIAL_MINUTES_LINE = 120 * US_PER_S
 # UX-1358: why a join row has no serial share, when its native report has no sampled serial fields at all.
 _SERIAL_NOT_MEASURED = "the native report has no sampled serial time"
 
@@ -707,7 +710,30 @@ def _is_next_in_run(previous: str, name: str) -> bool:
     return a.isalnum() and b.isalnum() and ord(b) == ord(a) + 1
 
 
+def _grouped_serial_stretch(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
+    """UX-1402: each element's stretch, never the first member's alone."""
+    stretches = [(e['element'], e.get('serial_stretch') or {}) for e in entries]
+    if not all(s.get('known') for _, s in stretches):
+        return None
+    each = ", ".join(
+        f"{element} {qty.duration(s['wall_us'])} ({qty.share(s.get('share') or 0.0)})"
+        + (f" most in `{s['owners'][0]['signature'][:60]}`" if s.get('owners') else "")
+        for element, s in stretches
+    )
+    jobs = {e.get('requested_jobs') for e in entries}
+    return (
+        f"serial stretch at or under {stretches[0][1].get('cores_line') or 1.25:.2f} cores busy, over the "
+        f"{qty.share(_SERIAL_SHARE_LINE)} or the {qty.duration(_SERIAL_MINUTES_LINE)} line: {each}"
+        + _serial_cause(jobs.pop() if len(jobs) == 1 else None)
+    )
+
+
 def _grouped_line(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
+    """`_grouped_shared_line`, or a finding's own grouped line where one is registered."""
+    return _GROUPED_LINES.get(finding_id, _grouped_shared_line)(finding_id, entries, text)
+
+
+def _grouped_shared_line(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
     """One line standing in for `len(entries)` identical ones.
 
     Returns None for a finding whose per-element figures do not
@@ -796,6 +822,9 @@ def _grouped_line(finding_id: str, entries: list[dict], text: str) -> Optional[s
     return None
 
 
+_GROUPED_LINES = {'serial-stretch': _grouped_serial_stretch}
+
+
 def _grouped_blocks(actionable: list[dict]) -> list[tuple]:
     """Partition `actionable` into (elements, entries, signature) groups.
 
@@ -853,7 +882,7 @@ def _group_header(elements: list[str], entries: list[dict]) -> str:
 
 
 def _compute_bound_step(joined: ElementJoin, impact: str) -> tuple:
-    """UX-1358: compute-bound only under `_SERIAL_SHARE_LINE` of sampled serial time; over it, the stretch; unsampled, unknown."""
+    """UX-1358: compute-bound only under both serial lines (share, UX-1402 minutes); over either, the stretch; unsampled, unknown."""
     stretch = joined.serial_stretch or {"known": False, "reason": _SERIAL_NOT_MEASURED}
     if not stretch.get("known"):
         return (
@@ -863,7 +892,9 @@ def _compute_bound_step(joined: ElementJoin, impact: str) -> tuple:
             f"({stretch.get('reason') or _SERIAL_NOT_MEASURED}), so this does not call it compute-bound",
         )
     share = stretch.get("share") or 0.0
-    if share <= _SERIAL_SHARE_LINE:
+    wall_us = stretch.get("wall_us") or 0
+    over_share = share > _SERIAL_SHARE_LINE
+    if not (over_share or wall_us >= _SERIAL_MINUTES_LINE):
         return (
             _EVIDENCE_PARALLELISM,
             'already-compute-bound',
@@ -875,12 +906,15 @@ def _compute_bound_step(joined: ElementJoin, impact: str) -> tuple:
     )
     alive = stretch.get("observed_process_concurrency")
     decided_us = stretch['sampled_us'] - stretch.get('contended_us', 0)
+    crossed = [f"the {qty.share(_SERIAL_SHARE_LINE)} line"] if over_share else []
+    if wall_us >= _SERIAL_MINUTES_LINE:
+        crossed.append(f"the {qty.duration(_SERIAL_MINUTES_LINE)} line")
     return (
         _EVIDENCE_PARALLELISM,
         'serial-stretch',
         f"{impact} — {qty.duration(stretch['wall_us'])} of its {qty.duration(decided_us)} sampled with a core free "
-        f"({qty.share(share)}) ran at or under {stretch.get('cores_line') or 1.25:.2f} cores busy, over the "
-        f"{qty.share(_SERIAL_SHARE_LINE)} line"
+        f"({qty.share(share)}) ran at or under {stretch.get('cores_line') or 1.25:.2f} cores busy, over "
+        + " and ".join(crossed)
         + (f", with {alive:.1f} processes alive on average" if alive is not None else "")
         + (f", most of it in {owners}" if owners else "")
         + _serial_cause(joined.requested_jobs),

@@ -1,0 +1,16 @@
+{
+  "spans": [
+    {
+      "task_key": "components/llvm.bst|BUILD|BUILD|0",
+      "ts_us": 1795898625989000,
+      "dur_us": 8124654000,
+      "resources": [
+        "PROCESS"
+      ],
+      "primary_resource": "PROCESS",
+      "status": "SUCCESS"
+    }
+  ],
+  "phases": [],
+  "run_identity_hash": "c2f6ca206cd3581911625bbfe73f4bd38e4879d3a5e219009c2697fac937fc7b"
+}

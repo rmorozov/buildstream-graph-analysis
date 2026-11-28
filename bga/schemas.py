@@ -1236,6 +1236,7 @@ _COMPARE_ALWAYS_WRITTEN = (
     "baseline_band_skipped_for_host",
     "total_duration_delta_share",
     "findings_diff",
+    "edge_diff",
 )
 
 # UX-221: `element_diff` has been emitted since UX-79 and declared by
@@ -1279,6 +1280,8 @@ _COMPARE_OPTIONAL = {
     "total_duration_delta_share": "number",
     # `UX-1277`: findings new, persisting and resolved since the baseline, by id; `null` on a refusal.
     "findings_diff": "object",
+    # `UX-1400`: declared edges removed, added and retyped; `null` without both graphs.
+    "edge_diff": "object",
 }
 
 _BLAST_REQUIRED = {
@@ -5990,6 +5993,13 @@ _COMPARE_HINTS = {
                 "left implicit: no per-element noise band "
                 "exists, so no row's verdict rests on one."
             },
+            "median_ratio": {
+                QUANTITY: "ratio",
+                "description": "The median of candidate over baseline across elements in both runs "
+                "with a baseline of 1 s or more: the uniform drift a slower or faster host gives every "
+                "element. `null` under 5 such elements, where a median is one element or a mean.",
+            },
+            "median_ratio_n": {QUANTITY: "count", "description": "How many elements the median ratio is over."},
             "counts": {
                 # `UX-404`: five counts, none of them declared.
                 "additionalProperties": {QUANTITY: "count"},
@@ -6034,6 +6044,12 @@ _COMPARE_HINTS = {
                             "negative is faster. Absent "
                             "rather than zero when there is "
                             "nothing to subtract.",
+                        },
+                        "residual_us": {
+                            QUANTITY: "duration_us",
+                            "description": "Candidate minus the median ratio times baseline: "
+                            "what this element moved beyond the run's uniform drift. Absent "
+                            "where the element is in one run only or no median ratio was taken.",
                         },
                         "presence": {
                             "enum": ["both", "appeared", "disappeared"],
@@ -6123,6 +6139,15 @@ _COMPARE_HINTS = {
                 QUANTITY: "duration_us",
                 "description": "What that churn cost. The number this block exists to put a figure on.",
             },
+        },
+    },
+    "edge_diff": {
+        "description": "The declared graph's edit between the two runs, keyed on "
+        "(predecessor, successor): edges removed, added, and kept with a different dependency type "
+        "(`unknown` where a graph recorded none). `null` when either run carries no declared edges.",
+        "properties": {
+            "baseline_edge_count": {QUANTITY: "count", "description": "Declared edges in the baseline's graph."},
+            "candidate_edge_count": {QUANTITY: "count", "description": "Declared edges in the candidate's graph."},
         },
     },
     "element_diff": {

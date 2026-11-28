@@ -325,6 +325,10 @@ class ComparisonResult:
     # covers the elements present in both runs, which is where the
     # answer to "because of what?" nearly always is.
     element_deltas: Optional[dict] = None
+    # `UX-1400`: declared edges removed, added and retyped between the two graphs; None without both graphs.
+    edge_diff: Optional[dict] = None
+    # Which sides carried no declared edges when one graph was supplied; the text says so, the payload's `edge_diff` is null.
+    edge_diff_unread: list = field(default_factory=list)
     # UX-92: rebuilds the candidate did not earn, and the elements whose
     # own cache key changed with nothing above them changing - the roots
     # an invalidation actually started at.
@@ -379,6 +383,7 @@ class ComparisonResult:
             'baseline_band_shortfall': self.baseline_band_shortfall,
             'element_diff': self.element_diff,
             'element_deltas': self.element_deltas,
+            'edge_diff': self.edge_diff,
             'marginal_efficiency': self.marginal_efficiency,
             'cache_churn': self.cache_churn,
             'failed_runs': self.failed_runs,
@@ -525,6 +530,55 @@ def _element_diff(
     }
 
 
+def _edge_types(dependencies) -> dict[tuple, str]:
+    """`(predecessor, successor)` -> its dependency type(s), `build` / `runtime` / `build+runtime`; a null type is `unknown`."""
+    types: dict[tuple, set] = {}
+    for edge in dependencies:
+        types.setdefault((edge.predecessor, edge.successor), set()).add(edge.dependency_type or "unknown")
+    return {pair: "+".join(sorted(kinds)) for pair, kinds in types.items()}
+
+
+def _edge_diff(baseline_dependencies, candidate_dependencies) -> Optional[dict]:
+    """The declared-graph edit between two runs (`UX-1400`): edges removed, added, and retyped.
+
+    None when a side has no graph or no edges: an empty side would report every edge of the other as the edit."""
+    if not baseline_dependencies or not candidate_dependencies:
+        return None
+    before, after = _edge_types(baseline_dependencies), _edge_types(candidate_dependencies)
+
+    def edge(pair: tuple, kind: str) -> dict:
+        return {'predecessor': pair[0], 'successor': pair[1], 'dependency_type': kind}
+
+    return {
+        'removed': [edge(pair, before[pair]) for pair in sorted(set(before) - set(after))],
+        'added': [edge(pair, after[pair]) for pair in sorted(set(after) - set(before))],
+        'retyped': [
+            {'predecessor': pair[0], 'successor': pair[1], 'baseline_type': before[pair], 'candidate_type': after[pair]}
+            for pair in sorted(set(before) & set(after))
+            if before[pair] != after[pair]
+        ],
+        'baseline_edge_count': len(before),
+        'candidate_edge_count': len(after),
+    }
+
+
+# `UX-1400`: a baseline under 1 s is quantization, not drift; under 5 elements a median is one element or a mean.
+MEDIAN_MIN_BASELINE_US = 1_000_000
+MEDIAN_MIN_N = 5
+
+
+def _median_ratio(rows: list[dict]) -> tuple[Optional[float], int]:
+    """Median candidate/baseline over elements in both runs with a baseline of 1 s or more: the host's uniform drift.
+
+    `(None, n)` below `MEDIAN_MIN_N` such elements."""
+    ratios = [
+        row['candidate_us'] / row['baseline_us']
+        for row in rows
+        if row['presence'] == 'both' and row['baseline_us'] >= MEDIAN_MIN_BASELINE_US
+    ]
+    return (statistics.median(ratios) if len(ratios) >= MEDIAN_MIN_N else None), len(ratios)
+
+
 def _element_deltas(
     baseline_result: AnalysisResult,
     candidate_result: AnalysisResult,
@@ -611,6 +665,11 @@ def _element_deltas(
             row['element_uid'],
         )
     )
+    # `UX-1400`: what each element moved beyond the median ratio - an outlier against a uniform host drift.
+    median_ratio, median_ratio_n = _median_ratio(rows)
+    for row in rows:
+        both = row['presence'] == 'both' and median_ratio is not None
+        row['residual_us'] = round(row['candidate_us'] - median_ratio * row['baseline_us']) if both else None
     counts = dict.fromkeys(('grew', 'shrank', 'unchanged', 'appeared', 'disappeared'), 0)
     for row in rows:
         if row['presence'] != 'both':
@@ -626,6 +685,8 @@ def _element_deltas(
         'counts': counts,
         'ranked_by': 'absolute-duration-delta',
         'banded': False,
+        'median_ratio': median_ratio,
+        'median_ratio_n': median_ratio_n,
     }
 
 
@@ -1049,6 +1110,7 @@ def _compare_results(
     baseline_band_shortfall: Optional[dict] = None,
     baseline_band_sources: Optional[list] = None,
     candidate_dependencies: Optional[list] = None,
+    baseline_dependencies: Optional[list] = None,
 ) -> ComparisonResult:
     baseline_metrics = _numeric_metrics(baseline_result)
     candidate_metrics = _numeric_metrics(candidate_result)
@@ -1328,6 +1390,16 @@ def _compare_results(
         baseline_band_sources=list(baseline_band_sources or []),
         element_diff=element_diff,
         element_deltas=element_deltas,
+        edge_diff=_edge_diff(baseline_dependencies, candidate_dependencies),
+        edge_diff_unread=(
+            [
+                name
+                for name, deps in (('baseline', baseline_dependencies), ('candidate', candidate_dependencies))
+                if not deps
+            ]
+            if (baseline_dependencies is not None or candidate_dependencies is not None)
+            else []
+        ),
         marginal_efficiency=marginal_efficiency,
         cache_churn=cache_churn,
     )
@@ -1592,7 +1664,7 @@ def compare_runs(
         raise TypeError(f"compare_runs: unsupported options {sorted(unknown)}")
     reanalyse = bool(options.get('reanalyse'))
     analyzer_kwargs = {key: options[key] for key in ('capacity', 'verbose') if key in options}
-    baseline_result, baseline_elements, _ = _analyze_side(
+    baseline_result, baseline_elements, baseline_dependencies = _analyze_side(
         baseline_dir, options.get('baseline_plane2'), reanalyse, **analyzer_kwargs
     )
     candidate_result, candidate_elements, candidate_dependencies = _analyze_side(
@@ -1656,6 +1728,7 @@ def compare_runs(
         baseline_band_shortfall=band_shortfall,
         baseline_band_sources=band_sources,
         candidate_dependencies=candidate_dependencies,
+        baseline_dependencies=baseline_dependencies,
     )
     if comparison.verdict_kind != 'not_comparable':
         comparison.findings_diff = findings_diff(baseline_result, candidate_result, baseline_dir, baseline_runs)

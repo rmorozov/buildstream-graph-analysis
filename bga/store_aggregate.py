@@ -115,7 +115,7 @@ def distribution(samples: list[float]) -> Optional[dict]:
 # `name=value` - so adding one to `COMPARED_FIELDS` widens the grouping
 # immediately and only costs the label its polish, which is the right
 # way round for a guard nobody remembers to update.
-_FIELD_SUFFIX = {"cpu_count": " cores", "memory_bytes": " B"}
+_FIELD_SUFFIX = {"cpu_count": " cores", "memory_bytes": " GiB"}
 
 
 def host_class(manifest: Optional[dict]) -> str:
@@ -130,8 +130,9 @@ def host_class(manifest: Optional[dict]) -> str:
     if not manifest:
         return UNKNOWN_HOST_CLASS
     parts = []
+    values = hostinfo.keyed(manifest)
     for field in hostinfo.COMPARED_FIELDS:
-        value = manifest.get(field)
+        value = values[field]
         if value is None:
             parts.append(f"unknown {field}")
         elif field in _FIELD_SUFFIX:

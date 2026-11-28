@@ -33,7 +33,7 @@ import shutil
 import subprocess
 from typing import Optional
 
-from .units import mb_to_bytes
+from .units import GIB, mb_to_bytes
 
 SCHEMA = "host/v2"
 
@@ -194,6 +194,24 @@ def collect(with_toolchain: bool = True) -> dict:
     return manifest
 
 
+def memory_key(memory_bytes):
+    """RAM as the host class reads it: the nearest whole GiB, so hosts a few MB apart are one host (`UX-1400`).
+
+    Nearest, not floor: a 16 GiB host reports ~15.6, and a floor's boundary sits where hosts do."""
+    if isinstance(memory_bytes, (int, float)) and not isinstance(memory_bytes, bool):
+        return int((memory_bytes + GIB // 2) // GIB)
+    return memory_bytes
+
+
+def keyed(manifest: Optional[dict]) -> dict:
+    """`COMPARED_FIELDS` as they are compared: normalised units, memory through `memory_key`."""
+    manifest = normalised(manifest or {})
+    values = {field: manifest.get(field) for field in COMPARED_FIELDS}
+    if "memory_bytes" in values:
+        values["memory_bytes"] = memory_key(values["memory_bytes"])
+    return values
+
+
 def differing_fields(baseline: Optional[dict], candidate: Optional[dict]) -> list[str]:
     """Which of `COMPARED_FIELDS` the two manifests disagree on.
 
@@ -204,12 +222,11 @@ def differing_fields(baseline: Optional[dict], candidate: Optional[dict]) -> lis
     """
     if not baseline or not candidate:
         return []
-    baseline, candidate = normalised(baseline), normalised(candidate)
+    baseline, candidate = keyed(baseline), keyed(candidate)
     return [
         field
         for field in COMPARED_FIELDS
-        if not (baseline.get(field) is None and candidate.get(field) is None)
-        and baseline.get(field) != candidate.get(field)
+        if not (baseline[field] is None and candidate[field] is None) and baseline[field] != candidate[field]
     ]
 
 
@@ -272,9 +289,14 @@ def describe(classification: dict, baseline: Optional[dict], candidate: Optional
             f"machine."
         )
     parts = []
+    before, after = keyed(baseline), keyed(candidate)
     for field in classification.get("differing") or []:
         label = _FIELD_LABELS.get(field, field)
-        parts.append(f"{label}: {(baseline or {}).get(field)} vs {(candidate or {}).get(field)}")
+        unit = " GiB" if field == "memory_bytes" else ""
+        shown = [
+            f"{value}{unit}" if value is not None else "unknown" for value in (before.get(field), after.get(field))
+        ]
+        parts.append(f"{label}: {shown[0]} vs {shown[1]}")
     return (
         "Cross-host comparison: these runs were measured on different "
         "machines (" + "; ".join(parts) + "). Run-to-run noise on one "

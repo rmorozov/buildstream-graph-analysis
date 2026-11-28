@@ -1708,6 +1708,39 @@ def _format_invalidation_roots(churn: dict) -> list[str]:
 # is a *rendering* concern - UX-187's own rule - and the payload carries
 # every row, ranked, however many there are.
 ELEMENT_DELTAS_SHOWN = 8
+EDGE_CHANGES_SHOWN = 8
+
+
+def _format_edge_diff(edge_diff: Optional[dict], unread: list) -> list[str]:
+    """`UX-1400`: the declared-graph edit, capped like the rows below it, or which side had no edges to diff."""
+    if not edge_diff:
+        if not unread:
+            return []
+        sides = " and the ".join(unread)
+        return [
+            f"  Declared graph: not compared - the {sides} {'carries' if len(unread) == 1 else 'carry'} no declared edges"
+        ]
+    changes = (
+        [f"removed {e['predecessor']} -> {e['successor']} ({e['dependency_type']})" for e in edge_diff['removed']]
+        + [f"added {e['predecessor']} -> {e['successor']} ({e['dependency_type']})" for e in edge_diff['added']]
+        + [
+            f"retyped {e['predecessor']} -> {e['successor']} ({e['baseline_type']} -> {e['candidate_type']})"
+            for e in edge_diff['retyped']
+        ]
+    )
+    span = f"{edge_diff['baseline_edge_count']} -> {edge_diff['candidate_edge_count']} edges"
+    if not changes:
+        return [f"  Declared graph: unchanged ({span})"]
+    shape = ", ".join(
+        f"{len(edge_diff[key])} {word}"
+        for key, word in (('removed', 'removed'), ('added', 'added'), ('retyped', 'retyped'))
+        if edge_diff[key]
+    )
+    lines = [f"  Declared graph: {shape} ({span})"]
+    lines += [f"    {change}" for change in changes[:EDGE_CHANGES_SHOWN]]
+    if len(changes) > EDGE_CHANGES_SHOWN:
+        lines.append(f"    ... and {len(changes) - EDGE_CHANGES_SHOWN} more (full list in --format json)")
+    return lines
 
 
 def _format_element_deltas(comparison) -> list[str]:
@@ -1720,15 +1753,33 @@ def _format_element_deltas(comparison) -> list[str]:
     """
     deltas = getattr(comparison, 'element_deltas', None) or {}
     rows = deltas.get('rows') or []
-    if not rows:
+    edges = _format_edge_diff(
+        getattr(comparison, 'edge_diff', None), getattr(comparison, 'edge_diff_unread', None) or []
+    )
+    if not rows and not edges:
         return []
     counts = deltas.get('counts') or {}
-    lines = ["", "Which Elements Changed:"]
+    lines = ["", "Which Elements Changed:", *edges]
     shape = ", ".join(
         f"{counts[name]} {name}" for name in ("grew", "shrank", "appeared", "disappeared") if counts.get(name)
     )
     if shape:
         lines.append(f"  {shape} (per-element deltas are not noise-banded)")
+    from ..compare import MEDIAN_MIN_N
+
+    ratio = deltas.get('median_ratio')
+    if ratio is not None:
+        # `UX-1400`: ranked by what moved beyond the host's uniform drift, not by the raw delta.
+        lines.append(
+            f"  Median per-element ratio x{ratio:.3f} over {deltas['median_ratio_n']} elements of 1 s or more in"
+            " both runs; ranked by the residual beyond it"
+        )
+        rows = sorted(rows, key=lambda row: (row.get('residual_us') is None, -abs(row.get('residual_us') or 0)))
+    elif 'median_ratio_n' in deltas:
+        lines.append(
+            f"  Ranked by raw change: {plural(deltas['median_ratio_n'], 'element')} of 1 s or more in both runs,"
+            f" under the {MEDIAN_MIN_N} a median ratio needs"
+        )
     for row in rows[:ELEMENT_DELTAS_SHOWN]:
         if row['delta_us'] is None:
             lines.append(
@@ -1737,9 +1788,11 @@ def _format_element_deltas(comparison) -> list[str]:
                 f"no delta to compare)"
             )
         else:
+            residual = row.get('residual_us')
             lines.append(
                 f"  {row['element_uid']}: {_fmt_signed_us(row['delta_us'])} "
                 f"({_fmt_us(row['baseline_us'])} -> {_fmt_us(row['candidate_us'])})"
+                + (f", residual {_fmt_signed_us(residual)}" if residual is not None else "")
             )
     remaining = len(rows) - ELEMENT_DELTAS_SHOWN
     if remaining > 0:

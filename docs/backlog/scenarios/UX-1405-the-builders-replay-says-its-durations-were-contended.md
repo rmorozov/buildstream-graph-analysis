@@ -1,6 +1,6 @@
 # UX-1405: the builders replay says when its durations were measured contended
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-1397, UX-1399 | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R5, R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** UX-1397, UX-1399 | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R5, R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open, no guard named yet
 
@@ -116,3 +116,5 @@ monotonicity list; a contention-aware sweep with no 5% step still prints its wal
 | M17 no-5% sweep returns `None` / M18 its line not printed | 2 / 1 |
 | M19 sweep keeps the fixed caveat / M22 text / M23 JSON print it | 2 / 1 / 1 |
 | M20 Calibrated column kept / M21 monotonicity list kept | 2 / 2 |
+
+Field reading pending: builders-1 replay within 15% of 1.04 h on a capture with starved fields.

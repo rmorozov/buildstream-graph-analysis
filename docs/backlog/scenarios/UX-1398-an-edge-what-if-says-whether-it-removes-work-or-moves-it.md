@@ -1,6 +1,6 @@
 # UX-1398: an edge what-if says whether it removes work or only moves it alongside
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R3, R2 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R3, R2 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_an_edge_what_if_splits_removed_from_moved_work.py`, `tests/unit/test_an_older_run_reads_its_physical_cores_from_the_capture.py`
 

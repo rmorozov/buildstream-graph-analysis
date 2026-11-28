@@ -1,6 +1,6 @@
 # UX-1399: Plane 2 attributes elements that build at the same time
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R2, R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R2, R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_overlapping_sandboxes_resolve_by_their_commands.py`
 
@@ -126,3 +126,5 @@ Plane 1's own `[build:x] START Running commands` line would otherwise be opened 
 
 Also: `record_invocation`'s optional fields became `**fields` (PLR0913). `--element-logs` is on `report` only, because
 on `run` it pushed `capture run --help` to 75 > 72 lines. `dev_sizes.py --check` grows four cells, left to the session.
+
+Field reading pending: attribution >= 95% on a fresh cold fdsdk capture.

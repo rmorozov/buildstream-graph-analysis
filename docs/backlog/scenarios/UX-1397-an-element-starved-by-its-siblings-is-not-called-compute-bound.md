@@ -1,6 +1,6 @@
 # UX-1397: an element starved by its siblings is not called compute-bound
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R1, R2, R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R1, R2, R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_an_element_starved_by_its_siblings_is_not_called_compute_bound.py`
 
@@ -123,3 +123,5 @@ taken by this track. Producer: `_starved_fields` publishes `uncontended_cores`, 
 
 Reverted from copies; 16 passed after, both files byte-identical. `make lint` clean. Touching selection
 (`dev_touching.py --base 51b61407 --list`, 309 files, `pytest -n 2` in three chunks): 6328 passed, 105 skipped, 0 failed.
+
+Field reading pending: starved minutes on a fresh builders-4 capture.

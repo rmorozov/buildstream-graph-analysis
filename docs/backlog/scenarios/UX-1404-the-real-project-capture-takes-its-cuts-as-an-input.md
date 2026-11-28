@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_the_capture_takes_its_cuts_as_an_input.py`
 
 ## Motivation
 
@@ -48,3 +48,38 @@ Question:  none; if a push is refused for workflow permission, the patch goes to
 ```
 
 ## Outcome
+
+**Gap measured.** `grep -c -- '--cut components/' .github/workflows/real-project-capture.yml` read 8 in the step; no `cuts` input.
+
+**Close measured.** Old (eight literal `--cut` + `"$TARGET"`) and new (`$CUTS` expanded into `cut_args` + `"$TARGET"`) through
+`python3 -m tools.bst_rebuild_set` on cap783 `graph-declared.json` (target components/libxml2.bst), 25 lines each:
+
+```text
+old  4c71b771172ea65e651ff637bc78e867caf35fb6d17e668d3fbf8c004ec9b39e
+new  4c71b771172ea65e651ff637bc78e867caf35fb6d17e668d3fbf8c004ec9b39e
+```
+
+Inputs 8 -> 9. A whitespace-only `cuts` is truthy and would drop the eight; the step now exits 1 with `cuts names no element`.
+The guard parses the YAML, pins the default against the eight in `git show d80f63af:.github/workflows/real-project-capture.yml`,
+and runs the step under `bash -eo pipefail` with a stub `python3`.
+
+```text
+python3 -m pytest -q -n 2 tests/unit/test_the_capture_takes_its_cuts_as_an_input.py tests/unit/test_the_capture_doc_reads_its_workflow.py \
+  $(ls tests/unit/*workflow*.py tests/unit/*capture*.py | sort -u)      -> 327 passed, 4 skipped (before the rework)
+python3 -m pytest tests/unit/test_the_capture_takes_its_cuts_as_an_input.py tests/unit/test_the_capture_doc_reads_its_workflow.py -q   -> 16 passed
+```
+
+**Live dispatch reading:** pending (the session's).
+
+**Mutations** (guard file, 8 tests):
+
+| mutation | result |
+|---|---|
+| M3 `# shell: bash` (comment, no key) | 1 failed, 7 passed |
+| M5 `--cut "components/ninja.bst"` quoted hardcode | 2 failed, 6 passed |
+| M8 env CUTS = the literal eight, input ignored | 2 failed, 6 passed |
+| M10 `nina.bst` typo in the default | 1 failed, 7 passed |
+| whitespace guard removed from the step | 1 failed, 7 passed |
+| reverted | 8 passed |
+
+**Deviation:** the input defaults to `""` (the eight live once in `env CUTS`, per the Decision) where the Required Fix says "default the current eight"; the rebuild set is byte-identical either way.

@@ -33,6 +33,15 @@ task file, which is the only place it ever lived twice.
 | UX-1361 | [the weekly real-project capture cannot go dark without someone hearing](UX-1361-the-weekly-real-project-capture-cannot-go-dark.md) | capture | High | R4 | 🟡 In Progress |
 | UX-1376 | [`correlate` on a run with no Plane 2 answers in the format it was asked for](UX-1376-correlate-without-plane-2-answers-in-its-format.md) | cli | Low | R3 | 🔴 Not Started |
 | UX-1383 | [a dependabot pip pull request arrives with its lock](UX-1383-a-dependabot-pip-pr-arrives-with-its-lock.md) | guards | Medium | every dependabot pip bump | 🟡 In Progress |
+| UX-1397 | [an element starved by its siblings is not called compute-bound](UX-1397-an-element-starved-by-its-siblings-is-not-called-compute-bound.md) | analysis | High | R1, R2, R5 | 🔴 Not Started |
+| UX-1398 | [an edge what-if says whether it removes work or only moves it alongside](UX-1398-an-edge-what-if-says-whether-it-removes-work-or-moves-it.md) | analysis | High | R3, R2 | 🔴 Not Started |
+| UX-1399 | [Plane 2 attributes elements that build at the same time](UX-1399-plane-2-attributes-elements-that-build-at-the-same-time.md) | capture | High | R2, R1 | 🔴 Not Started |
+| UX-1400 | [`compare` says what changed in the graph and what the host did](UX-1400-compare-says-what-changed-in-the-graph-and-what-the-host-did.md) | analysis | Medium | R4, R8 | 🔴 Not Started |
+| UX-1401 | [`analyze` proposes the edge whose removal prunes the chain](UX-1401-analyze-proposes-the-edge-whose-removal-prunes-the-chain.md) | analysis | Medium | R3 | 🔴 Not Started |
+| UX-1402 | [a serial stretch is judged by its minutes on the chain as well as its share](UX-1402-a-serial-stretch-is-judged-by-its-minutes-on-the-chain.md) | analysis | Medium | R2, R1 | 🔴 Not Started |
+| UX-1403 | [one run's report does not contradict itself](UX-1403-one-run-s-report-does-not-contradict-itself.md) | analysis | Low | R1, R8 | 🔴 Not Started |
+| UX-1404 | [the real-project capture takes its cuts as an input, so a second target can be captured](UX-1404-the-real-project-capture-takes-its-cuts-as-an-input.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-1405 | [the builders replay says when its durations were measured contended](UX-1405-the-builders-replay-says-its-durations-were-contended.md) | analysis | High | R5, R1 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

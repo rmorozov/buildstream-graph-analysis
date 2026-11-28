@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R2, R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_overlapping_sandboxes_resolve_by_their_commands.py`
 
 ## Motivation
 
@@ -55,3 +55,74 @@ Evidence:  offline, the 32 recorded argvs of 783dba2b-cold resolve 32/32 by dige
 ```
 
 ## Outcome
+
+Round 177, 2026-11-28. Field data `783dba2b-cold-b4j4-45353008659`: `bwrap-argv.jsonl` (32 argvs), `bst-element-logs.tar.gz`.
+
+**Gap measured**, the capture's own `native-report.json` (timing only, UX-56/UX-64 intervals):
+
+```text
+invocation_correlation, all 107 sandboxes: resolved 20, ambiguous 87, unmatched 0
+the 32 with a recorded argv:               resolved 6,  ambiguous 26, unmatched 0
+element_attribution.attributed_share: 0.6244993349098433
+```
+
+**Close measured**: the shim's `commands_digest` of each recorded argv, `element_command_digests` over the unpacked
+logs, key-first `correlate_invocations` (`offline.py <worktree> cap783/x arch1399/el`, start instants only), then the
+offline `report --invocations <rows + digest> --plane1-log build.log --element-logs el`:
+
+```text
+element build logs missing or unreadable 0 without a complete block 0 complete with no sandbox 23
+sandboxes 32 digests present 32 log digests 104
+{'by_commands': 32, 'by_commands_and_timing': 0, 'by_timing': 0} resolved 32 ambiguous 0 unmatched 0
+timing alone (start instants): 4 resolved
+field report resolved 6 of these 32 by timing+intervals; key-first agrees on 6
+Sandboxes attributed: 41 of 107 - 32 by their commands, 0 by commands then timing, 9 by timing alone; 66 ambiguous, 0 unmatched; 0 element build log(s) missing or unreadable, 0 without a complete Running commands block, 23 complete with no sandbox
+```
+
+75 rows carry no digest only because that capture recorded argvs under `BST_TRACE_ARGV_MAX=32`. The `>= 95%` field
+reading is **not measured**: it needs a fresh cold fdsdk capture from the branch.
+
+The rule has two parts. An element *holds* a sandbox when the sandbox starts no earlier than the element's BUILD span
+start minus `DIGEST_SPAN_TOLERANCE_S` (1.0 s; UX-64 measured leads to 0.46 s) and ends no later than the span end plus
+it. A digest resolves only when exactly one holding element carries it and every other holder has digests of its own.
+A holder whose log is missing, unreadable, cut inside a block, or ends without its terminal Build line makes the
+sandbox ambiguous. A log that reaches its terminal `SUCCESS`/`FAILURE ... : Build` line with no block at all is that
+element running no sandbox: it is no holder, counted `element_logs_no_sandbox`. A plain batch item digests as
+`shlex.join`.
+
+| mutation | red (of 19) |
+|---|---|
+| M1 ignore `commands_digest` / M19 time veto dropped | 10 / 4 |
+| M2, M3 no `.strip()` tracer, shim / M9 block ends at blank / M11 blanks digested | 12, 9 / 13 / 12 |
+| M4 `main()` drops the kwarg / N11 `main()` passes `None` / N10 the row writes a null | 1 / 1 / 1 |
+| M5 a shared digest takes the first fit / M16 no-start digest unmatched | 1 / 1 |
+| M6 every resolution `by_commands` / M13 `by_timing` not counted | 1 / 1 |
+| M7 unreadable log raises / M7b, N6 missing not counted, report sets it 0 | 3 / 3, 1 |
+| M8 BUILD stage filter dropped / N12 `.log` suffix filter dropped | 4 / 5 |
+| M10 only `sh -c` order / N9 `-c` anywhere / N8 `return commands` | 1 / 1 / 1 |
+| M12 report passes `command_digests={}` / R5 report drops `no_sandbox=` | 1 / 1 |
+| M14 no batch parse / M15 no inner-shell unwrap / M21 plain item space-joined | 11 / 11 / 1 |
+| M17 element from the message group / M18 dedupe removed | 9 / 1 |
+| M20 tolerance 0.0 / N4 tolerance 5.0 (a 1.5 s lead) / N5 `finished = started` | 1 / 2 / 1 |
+| M22, R10 counts off the line / N7 line swaps ambiguous and unmatched | 1, 1 / 1 |
+| M23, N13, R6 a count off the report | 1, 1, 1 |
+| N1 a holding sibling without digests ignored / R1 no-sandbox elements still hold | 2 / 2 |
+| N2 a cut block still digested / N3 `without_commands` not counted | 1 / 4 |
+| R2 any blockless log is no-sandbox / R3 terminal line never seen / R4 `FAILURE` not terminal | 4 / 2 / 1 |
+| R7, R8, R9 no-sandbox despite digests / a missing log / an unended log | 1, 1, 1 |
+| N14, N15, R11 `bga/disclosure.py` drops a new key | 1, 1, 1 |
+
+All 50 were applied from a copy and restored byte-identical; control 19 passed. The `.log` filter is not equivalent:
+Plane 1's own `[build:x] START Running commands` line would otherwise be opened as a log and counted missing.
+
+**Deviation**: two departures.
+
+- **The Decision's route.** A digest needs a time-consistent holder, and every other holder must be known; the session
+  ruled this after two verifier holds. A complete log with no block excludes its element from the holders (the session's
+  ruling); under "no block is unknown" the field reading was 31/32, with sandbox 3760 held by two zero-length import spans.
+- **`bga/disclosure.py` (+6), outside the Files.** `bga bundle` refuses the whole bundle when a `plane2.json` path is
+  unnamed by its policy (`bga/bundle.py:775-778`, UX-1060). Unnamed, the six new `invocation_correlation` keys would
+  refuse every correlated capture. `disclosure.gaps` in the report test guards it.
+
+Also: `record_invocation`'s optional fields became `**fields` (PLR0913). `--element-logs` is on `report` only, because
+on `run` it pushed `capture run --help` to 75 > 72 lines. `dev_sizes.py --check` grows four cells, left to the session.

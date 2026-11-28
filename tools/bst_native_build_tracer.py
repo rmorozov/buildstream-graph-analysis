@@ -160,6 +160,7 @@ from .native_trace.bwrap_shim import (
     _COMPILER_SAFE_POLICIES,
     _FD_DIRECT_POLICIES,
     _make_probe_cache_path,
+    digest_command_lines,
     style_for_make_version,
 )
 from .native_trace.bwrap_shim import __file__ as _bwrap_shim_source
@@ -6317,10 +6318,99 @@ class _SandboxDurations:
         return {key: last[key] - first[key] for key in first.keys() & last.keys() if last[key] >= first[key]}
 
 
+_RUNNING_COMMANDS_RE = re.compile(r"^\[[^\]]*\] START\s+.*: Running commands$")
+_BUILD_END_RE = re.compile(r"^\[[^\]]*\] (?:SUCCESS|FAILURE) .*: Build$")
+# A sandbox starts up to 0.46 s before the BUILD START line its wrapper reads (UX-64).
+DIGEST_SPAN_TOLERANCE_S = 1.0
+
+
+def log_command_digests(path: str) -> list[str]:
+    """UX-1399: one digest per `Running commands` block of an element's build log; none if the log ends inside one."""
+    return read_build_log(path)[0]
+
+
+def read_build_log(path: str) -> tuple[list[str], bool]:
+    """UX-1399: `(log_command_digests, whether the log reaches its terminal Build line with no block at all)`."""
+    blocks: list[list[str]] = []
+    inside = ended = False
+    with open(path, errors="replace") as handle:
+        for line in handle:
+            line = line.rstrip("\n")
+            if _RUNNING_COMMANDS_RE.match(line):
+                blocks.append([])
+                inside = True
+            elif inside and (line.startswith("    ") or not line.strip()):
+                blocks[-1].append(line.strip())
+            else:
+                inside = False
+                ended = ended or bool(_BUILD_END_RE.match(line))
+    if inside:
+        return [], False  # cut mid-block: a partial block's digest names nothing
+    return [digest for digest in map(digest_command_lines, blocks) if digest], ended and not blocks
+
+
+def _default_element_logs_dir() -> str:
+    try:
+        from .bst_cache_logs import default_log_root
+    except ImportError:  # invoked as a script rather than as a package module
+        from bst_cache_logs import default_log_root
+    return default_log_root()
+
+
+def _read_named_log(element_logs_dir: Optional[str], relative: str) -> tuple[Optional[list[str]], bool]:
+    """`read_build_log`, or `(None, False)` for a log that is absent or unreadable."""
+    if not element_logs_dir:
+        return None, False
+    try:
+        return read_build_log(os.path.join(element_logs_dir, relative))
+    except OSError:
+        return None, False
+
+
+def element_command_digests(
+    plane1_log_path: str, element_logs_dir: Optional[str]
+) -> tuple[dict[str, list[str]], int, int, set[str]]:
+    """UX-1399: `({commands digest: [element, ...]}, elements whose build log is missing or unreadable,
+    elements whose log opens but holds no complete block, elements whose complete log ran no sandbox)`
+    over the logs Plane 1's BUILD START lines name."""
+    try:
+        from .bst_log_to_chrome_trace import BST_LOG_RE
+    except ImportError:  # invoked as a script rather than as a package module
+        from bst_log_to_chrome_trace import BST_LOG_RE
+
+    digests: dict[str, list[str]] = {}
+    missing: set[str] = set()
+    without: set[str] = set()
+    no_sandbox: set[str] = set()
+    with open(plane1_log_path, errors="replace") as handle:
+        for line in handle:
+            match = BST_LOG_RE.search(line)
+            if not match or match.group(3).strip() != "build" or match.group(5) != "START":
+                continue
+            relative = match.group(6).strip()
+            if not relative.endswith(".log"):
+                continue
+            element = match.group(4).strip()
+            found, ran_none = _read_named_log(element_logs_dir, relative)
+            if found is None:
+                missing.add(element)
+            elif ran_none:
+                no_sandbox.add(element)
+            elif not found:
+                without.add(element)
+            for digest in found or []:
+                if element not in digests.setdefault(digest, []):
+                    digests[digest].append(element)
+    ran_some = {element for elements in digests.values() for element in elements}
+    return digests, len(missing), len(without), no_sandbox - missing - without - ran_some
+
+
 def correlate_invocations(
     invocations: list[dict],
     build_spans: list[dict],
     durations: Optional[dict[str, float]] = None,
+    command_digests: Optional[dict[str, list[str]]] = None,
+    no_sandbox: Optional[set[str]] = None,
 ) -> dict:
     """UX-56/UX-64: recover each sandbox's real element by matching it
     against Plane 1's BUILD spans, when the name Plane 2 captured
@@ -6351,23 +6441,50 @@ def correlate_invocations(
     merely under-resolve, it can attribute a sandbox to the wrong
     element, so it is gone. What cannot be deduced is reported.
 
+    UX-1399: a sandbox whose `commands_digest` names elements in
+    `command_digests` is the one candidate whose BUILD span holds it, within
+    `DIGEST_SPAN_TOLERANCE_S`, when every other element whose span holds it
+    has digests of its own, or ran `no_sandbox` by its complete log; none,
+    several, or a holding element with no digest is ambiguous, never a guess. Timing alone stands in when the
+    digest is absent or names no element.
+
     Returns:
         `{"resolved": {invocation_id: element}, "ambiguous": [...],
           "unmatched": [...], "certain": int,
           "intervals_used": bool}`.
     """
     durations = durations or {}
+    command_digests = command_digests or {}
     resolved: dict[str, str] = {}
     ambiguous: list[str] = []
     unmatched: list[str] = []
+    mechanisms = {"by_commands": 0, "by_commands_and_timing": 0, "by_timing": 0}
+    no_sandbox = no_sandbox or set()
+    known = {element for elements in command_digests.values() for element in elements}
 
     for invocation in invocations:
         key = str(invocation.get("invocation_id"))
+        by_commands = command_digests.get(invocation.get("commands_digest") or "", [])
         started = invocation.get("started_at")
         if started is None:
-            unmatched.append(key)
+            (ambiguous if by_commands else unmatched).append(key)
             continue
         finished = started + durations.get(key, 0.0)
+        if by_commands:
+            holding = [
+                span["element"]
+                for span in build_spans
+                if span["start"] - DIGEST_SPAN_TOLERANCE_S <= started
+                and finished <= span["end"] + DIGEST_SPAN_TOLERANCE_S
+                and span["element"] not in no_sandbox
+            ]
+            fits = [element for element in holding if element in by_commands]
+            if len(fits) == 1 and all(element in known for element in holding):
+                resolved[key] = fits[0]
+                mechanisms["by_commands" if len(by_commands) == 1 else "by_commands_and_timing"] += 1
+            else:
+                ambiguous.append(key)
+            continue
         # Matched on the sandbox's **end**, not its start or its whole
         # interval, and that is a measured choice rather than a tidy one.
         #
@@ -6393,10 +6510,12 @@ def correlate_invocations(
             unmatched.append(key)
         elif len(matching) == 1:
             resolved[key] = matching[0]
+            mechanisms["by_timing"] += 1
         else:
             ambiguous.append(key)
 
     return {
+        **mechanisms,
         "resolved": resolved,
         "ambiguous": sorted(ambiguous),
         "unmatched": sorted(unmatched),
@@ -7784,6 +7903,7 @@ def load_and_summarize(
     plane1_log_path: Optional[str] = None,
     cpu_samples_path: Optional[str] = None,
     element_projects: Optional[dict[str, str]] = None,
+    element_logs_dir: Optional[str] = None,
 ) -> dict:
     """Parse a raw trace log into a report.
 
@@ -7878,7 +7998,19 @@ def load_and_summarize(
         # UX-64: give the correlation real intervals rather than start
         # instants. Under `--builders 4` an instant sits inside four
         # overlapping spans and resolves almost nothing.
-        correlation = correlate_invocations(invocations, spans, durations=sandbox_durations(records.merged()))
+        command_digests, logs_missing, logs_without, no_sandbox = element_command_digests(
+            plane1_log_path, element_logs_dir
+        )
+        correlation = correlate_invocations(
+            invocations,
+            spans,
+            durations=sandbox_durations(records.merged()),
+            command_digests=command_digests,
+            no_sandbox=no_sandbox,
+        )
+        correlation["element_logs_missing"] = logs_missing
+        correlation["element_logs_without_commands"] = logs_without
+        correlation["element_logs_no_sandbox"] = len(no_sandbox)
         correlation["elements_in_plane1"] = len(spans)
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
     resolved, junction_names = resolve_junction_names(sandboxes, element_projects, (correlation or {}).get("resolved"))
@@ -8494,6 +8626,25 @@ def _format_declared_vs_used(analysis: dict) -> list[str]:
     return lines
 
 
+def _format_sandbox_attribution(correlation: dict) -> list[str]:
+    """UX-1399: how many sandboxes each mechanism resolved."""
+    if "by_commands" not in correlation:
+        return []
+    total = len(correlation["resolved"]) + len(correlation["ambiguous"]) + len(correlation["unmatched"])
+    return [
+        f"Sandboxes attributed: {len(correlation['resolved'])} of {total} - {correlation['by_commands']} by their "
+        f"commands, {correlation['by_commands_and_timing']} by commands then timing, {correlation['by_timing']} by "
+        f"timing alone; {len(correlation['ambiguous'])} ambiguous, {len(correlation['unmatched'])} unmatched"
+        + (
+            f"; {correlation['element_logs_missing']} element build log(s) missing or unreadable, "
+            f"{correlation['element_logs_without_commands']} without a complete Running commands block, "
+            f"{correlation['element_logs_no_sandbox']} complete with no sandbox"
+            if "element_logs_missing" in correlation
+            else ""
+        )
+    ]
+
+
 def _format_text(report: dict) -> str:
     # Every other report this tool prints opens with a banner naming
     # what it is; this one opened straight into a process count, so a
@@ -8543,6 +8694,7 @@ def _format_text(report: dict) -> str:
     if attribution.get("note"):
         lines.append("")
         lines.append(f"ELEMENT ATTRIBUTION UNRELIABLE: {attribution['note']}")
+    lines.extend(_format_sandbox_attribution(report.get("invocation_correlation") or {}))
     lines.extend(_format_cpu_time(report.get("cpu_time") or {}))
     lines.extend(_format_configure_phase(report.get("configure_phase") or {}))
     # UX-69: shown for the elements that actually carry time - the
@@ -9524,6 +9676,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     report_parser.add_argument("--json", action="store_true", help="Emit JSON instead of a human-readable summary")
     report_parser.add_argument("--project-dir", help='UX-46: the BuildStream project this trace came from.')
+    report_parser.add_argument("--invocations", metavar="PATH", help="UX-56: the shim's invocations.jsonl")
+    report_parser.add_argument("--plane1-log", metavar="PATH", help="UX-56: the wrapped Plane 1 build.log")
+    report_parser.add_argument(
+        "--element-logs", metavar="DIR", help="UX-1399: BuildStream's log directory, for the commands key"
+    )
 
     # UX-105 item 3: the census, standalone. It reads files on disk and
     # runs nothing, so it answers "what can Plane 2 not see here?"
@@ -9803,6 +9960,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     plane1_log_path=wrapped_log_path,
                     cpu_samples_path=cpu_samples_path,
                     element_projects=element_projects,
+                    element_logs_dir=_default_element_logs_dir(),
                 )
                 ambiguous = (report.get("junction_names") or {}).get("ambiguous_projects")
                 if ambiguous:
@@ -9968,7 +10126,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(json.dumps(saved, indent=2) if args.json else _format_text(saved))
         return 0
     try:
-        report = load_and_summarize(args.path, project_dir=args.project_dir)
+        report = load_and_summarize(
+            args.path,
+            project_dir=args.project_dir,
+            invocation_log_path=args.invocations,
+            plane1_log_path=args.plane1_log,
+            element_logs_dir=args.element_logs,
+        )
     except (FileNotFoundError, TraceError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1

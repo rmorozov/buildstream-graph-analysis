@@ -1416,6 +1416,53 @@ _JOIN_ITEM_PROPERTIES = {
             },
         },
     },
+    "starved": {
+        "description": "Sampled wall-clock this element ran below its own uncontended rate on a host with no core idle; "
+        "or not known, and why. Absent when the native report predates the measurement.",
+        "properties": {
+            "known": {
+                "description": "Whether CPU samples and 30 s of windows with a host core idle were there to compare."
+            },
+            "reason": {
+                "description": "Why it is unknown: no CPU samples, or under 30 s sampled with a host core idle."
+            },
+            "wall_us": {
+                QUANTITY: "duration_us",
+                "description": "Wall-clock of windows beside under one idle host core, below the uncontended rate.",
+            },
+            "lost_us": {
+                QUANTITY: "duration_us",
+                "description": "The wall-clock that rate gap cost: each window's width times one minus its rate "
+                "over the uncontended one.",
+            },
+            "uncontended_cores": {
+                QUANTITY: "ratio",
+                "description": "Duration-weighted 75th percentile of cores busy over its windows with a host core idle.",
+            },
+            "span_us": {QUANTITY: "duration_us", "description": "The element's own process span it is a part of."},
+        },
+    },
+    "siblings": {
+        "description": "The other Plane 1 builds overlapping this element's build span; absent when none did.",
+        "properties": {
+            "span_us": {QUANTITY: "duration_us", "description": "This element's Plane 1 build span."},
+            "overlap_us": {
+                QUANTITY: "duration_us",
+                "description": "Wall-clock of that span with at least one other build running.",
+            },
+            "elements": {
+                GROWS: False,
+                "maxItems": 3,
+                "description": "The overlapping builds, longest overlap first.",
+                "items": {
+                    "properties": {
+                        "element": {"description": "The overlapping element."},
+                        "overlap_us": {QUANTITY: "duration_us", "description": "Its overlap with this build."},
+                    }
+                },
+            },
+        },
+    },
     "worst_redundancy": {
         "description": "The repeated work this element paid for most.",
         "properties": {

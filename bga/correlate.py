@@ -65,6 +65,11 @@ _SERIAL_SHARE_LINE = 0.15
 # UX-1402: microseconds of serial stretch over which an element is not "already compute-bound" whatever its share -
 # fdsdk bootstrap/gcc.bst ran 292 s serial, 13.9% of its sampled span.
 _SERIAL_MINUTES_LINE = 120 * US_PER_S
+# UX-1397: over this share of its span starved by siblings (host idle under one core, below its own uncontended rate),
+# or for a report without starved time, overlapped by sibling builds, an element is not "already compute-bound".
+_STARVED_SHARE_LINE = 0.15
+# UX-1397: how many overlapping Plane 1 builds a starved line names.
+_SIBLINGS_SHOWN = 3
 # UX-1358: why a join row has no serial share, when its native report has no sampled serial fields at all.
 _SERIAL_NOT_MEASURED = "the native report has no sampled serial time"
 
@@ -283,6 +288,9 @@ class ElementJoin:
     serial_binary: Optional[dict] = None
     # UX-1358: sampled wall time at or under one core busy, its share, and who held it - or `known` false and why.
     serial_stretch: Optional[dict] = None
+    # UX-1397: sampled time starved by sibling builds, and the Plane 1 builds overlapping this one.
+    starved: Optional[dict] = None
+    siblings: Optional[dict] = None
     peak_rss_bytes: Optional[int] = None
     worst_redundancy: Optional[dict] = None
     redundancy_count: int = 0
@@ -429,6 +437,52 @@ def _serial_stretch_view(entry: dict) -> dict:
     }
 
 
+def _starved_view(entry: dict) -> dict:
+    """UX-1397: one `per_element_parallelism` row's starved-time fields, as the join carries them."""
+    if entry.get("starved_unknown") or entry.get("starved_wall_s") is None:
+        return {"known": False, "reason": entry.get("starved_unknown") or "no CPU samples for this element"}
+    return {
+        "known": True,
+        "wall_us": s_to_us(entry["starved_wall_s"]),
+        "lost_us": s_to_us(entry.get("starved_lost_s") or 0.0),
+        "uncontended_cores": entry.get("uncontended_cores"),
+        "span_us": s_to_us(entry.get("element_span_s") or 0.0),
+    }
+
+
+def _plane1_siblings(tasks, wanted: set) -> dict[str, dict]:
+    """UX-1397: per wanted element, the other Plane 1 BUILD spans overlapping its own, longest first; none, absent."""
+    from .ingest.models import TaskKind
+
+    # Normalized tasks only: a raw `TaskSpan` carries no clamped start/finish.
+    timed = [(getattr(t, "start_us", None), getattr(t, "finish_us", None), t) for t in tasks or ()]
+    spans = sorted(
+        (start, finish, t.task_key.element_uid)
+        for start, finish, t in timed
+        if t.task_key.task_kind == TaskKind.BUILD and start is not None and finish is not None and finish > start
+    )
+    out: dict[str, dict] = {}
+    for lo, hi, uid in spans:
+        if uid not in wanted:
+            continue
+        cuts = sorted((max(a, lo), min(b, hi), other) for a, b, other in spans if other != uid and a < hi and b > lo)
+        if not cuts:
+            continue
+        by_other: collections.Counter = collections.Counter()
+        union, reach = 0, lo
+        for a, b, other in cuts:
+            by_other[other] += b - a
+            union += max(0, b - max(a, reach))
+            reach = max(reach, b)
+        ranked = sorted(by_other.items(), key=lambda kv: (-kv[1], kv[0]))[:_SIBLINGS_SHOWN]
+        out[uid] = {
+            "span_us": hi - lo,
+            "overlap_us": union,
+            "elements": [{"element": other, "overlap_us": us} for other, us in ranked],
+        }
+    return out
+
+
 def _plane2_view(native_report: dict) -> dict[str, dict]:
     """Per-element Plane 2 facts, keyed by the same element UID."""
     view: dict[str, dict] = {}
@@ -450,6 +504,9 @@ def _plane2_view(native_report: dict) -> dict[str, dict]:
         # UX-1358: absent from a report written before the producer sampled it.
         if "cpu_sampled_s" in entry:
             view[element]["serial_stretch"] = _serial_stretch_view(entry)
+        # UX-1397: absent from a report written before the producer derived it.
+        if "starved_wall_s" in entry:
+            view[element]["starved"] = _starved_view(entry)
 
     cpu_time = native_report.get("cpu_time") or {}
     for element, entry in (cpu_time.get("per_element") or {}).items():
@@ -822,7 +879,20 @@ def _grouped_shared_line(finding_id: str, entries: list[dict], text: str) -> Opt
     return None
 
 
-_GROUPED_LINES = {'serial-stretch': _grouped_serial_stretch}
+def _grouped_starved(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
+    """UX-1397: each member's own starved reading under the one heading its id names, never the first member's alone."""
+    each = [(e['element'], _starved_summary(e.get('starved'), e.get('siblings'))) for e in entries]
+    if not all(summary for _, summary in each):
+        return None
+    return f"{_STARVED_HEADS[finding_id]}, so this does not call them compute-bound: " + "; ".join(
+        f"{element} {summary[1]}" for element, summary in each if summary
+    )
+
+
+_GROUPED_LINES = {
+    'serial-stretch': _grouped_serial_stretch,
+    **dict.fromkeys(('starved-by-siblings', 'starved-by-outside-load', 'contention-not-measured'), _grouped_starved),
+}
 
 
 def _grouped_blocks(actionable: list[dict]) -> list[tuple]:
@@ -881,8 +951,69 @@ def _group_header(elements: list[str], entries: list[dict]) -> str:
     return f"{_name_elements(elements)} ({', '.join(parts)}):"
 
 
-def _compute_bound_step(joined: ElementJoin, impact: str) -> tuple:
-    """UX-1358: compute-bound only under both serial lines (share, UX-1402 minutes); over either, the stretch; unsampled, unknown."""
+def _compute_bound_step(joined: ElementJoin, impact: str) -> list[tuple]:
+    """UX-1358/UX-1397: "already compute-bound" only when neither the serial step nor the starved step has a line."""
+    serial = _serial_step(joined, impact)
+    starved = _starved_summary(joined.starved, joined.siblings)
+    steps = [serial] if serial else []
+    if starved:
+        finding_id, body = starved
+        steps.append(
+            (
+                _EVIDENCE_PARALLELISM,
+                finding_id,
+                f"{impact} — {_STARVED_HEADS[finding_id]}: {body}, so this does not call it compute-bound",
+            )
+        )
+    return steps or [
+        (
+            _EVIDENCE_PARALLELISM,
+            'already-compute-bound',
+            f"{impact} — already compute-bound at {joined.cores_busy:.2f} cores busy, so there is nothing to gain "
+            f"from its parallelism; shortening it means less work",
+        )
+    ]
+
+
+# UX-1397: what each starved reading is called, alone and as a group's heading.
+_STARVED_HEADS = {
+    'starved-by-siblings': "starved by sibling builds",
+    'starved-by-outside-load': "starved by load outside this build",
+    'contention-not-measured': "contention not measured",
+}
+
+
+def _starved_summary(starved: Optional[dict], siblings: Optional[dict]) -> Optional[tuple[str, str]]:
+    """UX-1397: `(id, body)` - measured starved time, beside its siblings or none; else unmeasured with sibling overlap."""
+    siblings = siblings or {}
+    names = ", ".join(sibling["element"] for sibling in siblings.get("elements") or [])
+    if starved and starved.get("known"):
+        span_us = starved.get("span_us") or 0
+        if not span_us or starved["wall_us"] <= _STARVED_SHARE_LINE * span_us:
+            return None
+        body = (
+            f"{qty.duration(starved['wall_us'])} of its {qty.duration(span_us)} "
+            f"({qty.share(starved['wall_us'] / span_us)}) ran on a host with no core idle, below the "
+            f"{starved.get('uncontended_cores') or 0:.2f} cores busy it reached with one free — about "
+            f"{qty.duration(starved.get('lost_us') or 0)} lost to it"
+        )
+        if siblings.get("overlap_us"):
+            return 'starved-by-siblings', f"{body}, beside {names}"
+        return 'starved-by-outside-load', f"{body}, with no other element's build overlapping it"
+    span_us = siblings.get("span_us") or 0
+    overlap_us = siblings.get("overlap_us") or 0
+    if not span_us or overlap_us < _STARVED_SHARE_LINE * span_us:
+        return None
+    reason = (starved or {}).get("reason") or "the native report has no starved time"
+    return (
+        'contention-not-measured',
+        f"{reason}, beside {names} for {qty.duration(overlap_us)} of its {qty.duration(span_us)} "
+        f"({qty.share(overlap_us / span_us)})",
+    )
+
+
+def _serial_step(joined: ElementJoin, impact: str) -> Optional[tuple]:
+    """UX-1358: under both serial lines (share, UX-1402 minutes), nothing; over either, the stretch; unsampled, unknown."""
     stretch = joined.serial_stretch or {"known": False, "reason": _SERIAL_NOT_MEASURED}
     if not stretch.get("known"):
         return (
@@ -895,12 +1026,7 @@ def _compute_bound_step(joined: ElementJoin, impact: str) -> tuple:
     wall_us = stretch.get("wall_us") or 0
     over_share = share > _SERIAL_SHARE_LINE
     if not (over_share or wall_us >= _SERIAL_MINUTES_LINE):
-        return (
-            _EVIDENCE_PARALLELISM,
-            'already-compute-bound',
-            f"{impact} — already compute-bound at {joined.cores_busy:.2f} cores busy, so there is nothing to gain "
-            f"from its parallelism; shortening it means less work",
-        )
+        return None
     owners = ", ".join(
         f"`{owner['signature'][:60]}` ({qty.duration(owner['wall_us'])})" for owner in stretch.get("owners") or []
     )
@@ -1036,7 +1162,7 @@ def _recommend(joined: ElementJoin, memory_envelope_available: bool = False) -> 
             # Deliberately phrased as a *negative* result. Its value is
             # ruling the micro plane out, so the reader stops looking
             # there - not as a thing to go and do.
-            ranked.append(_compute_bound_step(joined, _impact()))
+            ranked.extend(_compute_bound_step(joined, _impact()))
 
     ranked.extend(_width_unused_step(unused, ranked, _impact, joined))
 
@@ -2995,6 +3121,7 @@ def correlate(
     if host_logical and host_physical and host_physical != host_logical:
         host_cores = f" of {hostinfo.core_denominators(host_logical, host_physical)}"
 
+    siblings = _plane1_siblings(tasks, set(plane2))
     joined: list[ElementJoin] = []
     for element in sorted(set(plane1) | set(plane2)):
         p1 = plane1.get(element, {})
@@ -3026,6 +3153,8 @@ def correlate(
             dominant_binary=p2.get("dominant_binary"),
             serial_binary=p2.get("serial_binary"),
             serial_stretch=p2.get("serial_stretch"),
+            starved=p2.get("starved"),
+            siblings=siblings.get(element),
             peak_rss_bytes=p2.get("peak_rss_bytes"),
             worst_redundancy=p2.get("worst_redundancy"),
             redundancy_count=p2.get("redundancy_count", 0),

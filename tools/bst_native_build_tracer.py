@@ -4611,6 +4611,10 @@ SERIAL_CORES_LINE = 1.25
 SERIAL_MIN_COVERAGE = 0.5
 # UX-1358: a low window is serial only with at least this many host cores idle beside it - else contended.
 SERIAL_IDLE_CORES = 1.0
+# UX-1397: the reference rate starved time is read against - a duration-weighted quantile of the free-core windows, so
+# one spike is not the rate - and the free-core seconds it needs before it is a reference at all.
+STARVED_REFERENCE_QUANTILE = 0.75
+STARVED_MIN_FREE_S = 30.0
 
 
 def _covered(stretches: list[tuple[float, float]]):
@@ -4702,6 +4706,43 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
         observed_process_concurrency_in_serial=(in_serial / serial_s) if serial_s > 0 else None,
     )
     return fields
+
+
+def _weighted_quantile(ranked: list[tuple[float, float]], at: float) -> float:
+    """The first `(value, weight)` of the sorted `ranked` whose running weight reaches `at`."""
+    reached = 0.0
+    for value, weight in ranked:
+        reached += weight
+        if reached >= at:
+            return value
+    return ranked[-1][0]
+
+
+def _starved_fields(windows, span: tuple[float, float]) -> dict:
+    """UX-1397: sampled wall on a host with no core idle below the element's own free-core rate, and its cost."""
+    lo, hi = span
+    clipped = [(max(a, lo), min(b, hi), cores, idle) for a, b, cores, idle in windows or () if min(b, hi) > max(a, lo)]
+    fields = {"uncontended_cores": None, "starved_wall_s": None, "starved_lost_s": None, "starved_unknown": None}
+    if not clipped:
+        return fields | {"starved_unknown": "no CPU samples for this element"}
+    free = sorted((cores, b - a) for a, b, cores, idle in clipped if idle is not None and idle >= SERIAL_IDLE_CORES)
+    free_s = sum(w for _, w in free)
+    if free_s < STARVED_MIN_FREE_S:
+        return fields | {
+            "starved_unknown": f"{free_s:.0f} s sampled with a host core idle, under the "
+            f"{STARVED_MIN_FREE_S:.0f} s a reference rate needs"
+        }
+    reference = _weighted_quantile(free, STARVED_REFERENCE_QUANTILE * free_s)
+    starved = [
+        (b - a, cores)
+        for a, b, cores, idle in clipped
+        if idle is not None and idle < SERIAL_IDLE_CORES and cores < reference
+    ]
+    return fields | {
+        "uncontended_cores": reference,
+        "starved_wall_s": sum(w for w, _ in starved),
+        "starved_lost_s": sum(w * (1.0 - cores / reference) for w, cores in starved),
+    }
 
 
 def compute_per_element_parallelism(records: list[dict], cpu_windows: Optional[dict] = None) -> list[dict]:
@@ -4821,6 +4862,7 @@ class _PerElementParallelism:
                     "unclassified_binaries": dict(sorted(unclassified.items(), key=lambda kv: -kv[1])),
                     # UX-1358: sampled wall time at <= SERIAL_CORES_LINE cores busy, or unknown and why.
                     **serial,
+                    **_starved_fields(self.cpu_windows.get(element), (self.span[element][0], self.span[element][1])),
                 }
             )
         # Two distinct real findings, decided across the whole trace rather

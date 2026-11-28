@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R1, R2, R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_an_element_starved_by_its_siblings_is_not_called_compute_bound.py`
 
 ## Motivation
 
@@ -61,3 +61,65 @@ Question:  decided by the session: the published dd4b4ece report has no windows,
 ```
 
 ## Outcome
+
+**Gap measured** (`bga correlate <x>/run <x>/native-report.json`; the published report has serial fields, no starved fields):
+
+```text
+dd4b4ece-incremental-b4j4, committed correlate.txt:
+  - holds 56.7% of the critical path ... — already compute-bound at 2.73 cores busy of 4 logical / 2 physical, ...
+same capture after UX-1402 (cmake-stage1 has 180.4 s serial, over the 2 min line):
+  - ... — 3.0 min of its 33.0 min sampled with a core free (9.1%) ran at or under 1.25 cores busy, over the 2.0 min line, ...
+  (no line names a sibling)
+```
+
+**Close measured**, same commands:
+
+```text
+dd4b4ece b4j4, the line UX-1397 adds under the serial line:
+  - holds 56.7% of the critical path and fixing it is worth 14.8 min (24.8% of the build) — contention not measured: the native
+    report has no starved time, beside components/openssl.bst, components/icu.bst, components/_private/meson.bst for 19.1 min
+    of its 33.7 min (56.5%), so this does not call it compute-bound
+783dba2b builders-1 (fdsdk_ref 783dba2b, nproc 4): no diff against UX-1402's output (no starved line)
+783dba2b-cold-b4j4: bootstrap/gcc beside binutils, coreutils, bash 12.5 of 43.6 min (28.7%); cmake-stage1 beside openssl,
+    icu, sqlite 21.4 of 36.6 min (58.4%)
+```
+
+The starved minutes need a report carrying `starved_wall_s` — the fresh builders-4 capture from the round's branch, not
+taken by this track. Producer: `_starved_fields` publishes `uncontended_cores`, `starved_wall_s`, `starved_lost_s`,
+`starved_unknown` (disclosure C / F). Join: `starved` and `siblings` on the row (schema'd; `siblings` from Plane 1 BUILD
+`NormalizedTask`s, absent when nothing overlapped, so a join without tasks is unchanged). Three step ids:
+`starved-by-siblings`, `starved-by-outside-load`, `contention-not-measured`, each with its own grouped heading.
+
+**Deviation from the Decision** (the session's, recorded):
+
+1. `_compute_bound_step` returns a list - serial and starved steps each print, compute-bound only when neither does: after
+   UX-1402 cmake-stage1 is off the compute-bound path, so a starved check behind it printed nothing on the field capture.
+2. A `starved_unknown` row takes the old report's sibling-overlap route.
+3. A group heads measured and unmeasured members apart: unmeasured is its own id, so it never joins a measured group.
+4. The reference is not the widest free-core window: the duration-weighted 75th percentile of cores busy over the windows
+   with a core idle, and under 30 s of them is `starved_unknown` - one 2 s spike at 3.9 then 998 s at 2.0 read 99.8%.
+5. Measured starved time with no sibling overlap is "starved by load outside this build", no siblings named; still refused.
+
+| mutation | red |
+|---|---|
+| `starved = None` in `_compute_bound_step` (the Decision's) | 8 failed, 8 passed |
+| reference quantile 0.75 -> 1.0 (the widest) | spike (1 failed, 15 passed) |
+| 30 s free floor -> 0 | spike (1 failed, 15 passed) |
+| `cores < reference` -> `<=` | alone, spike (2 failed, 14 passed) |
+| starved `idle < SERIAL_IDLE_CORES` -> `<=` | `[one-idle-core]` (1 failed, 15 passed) |
+| free `idle >= SERIAL_IDLE_CORES` -> `>` | alone (1 failed, 15 passed) |
+| span clip removed | outside-the-span (1 failed, 15 passed) |
+| idle `None` counted starved | `[idle-unsampled]` (1 failed, 15 passed) |
+| tracer `cores < reference` -> `cores < 0` | 5 failed, 11 passed |
+| measured line 15% -> 50% | `[700.0-300.0-True]` (1 failed, 15 passed) |
+| measured line 15% -> 0 | `[900.0-100.0-False]` (1 failed, 15 passed) |
+| overlap line 15% -> 25% | old report `[20%]` (1 failed, 15 passed) |
+| overlap route never refuses | 5 failed, 11 passed |
+| overlap route refuses on any overlap | old report `[5%]` (1 failed, 15 passed) |
+| `TaskKind.BUILD` filter removed | old report `[pull-and-fetch]` (1 failed, 15 passed) |
+| no-overlap starved still called siblings | outside-load (1 failed, 15 passed) |
+| unmeasured shares the measured id | group and 4 more (5 failed, 11 passed) |
+| `_grouped_starved` returns `None` | group (1 failed, 15 passed) |
+
+Reverted from copies; 16 passed after, both files byte-identical. `make lint` clean. Touching selection
+(`dev_touching.py --base 51b61407 --list`, 309 files, `pytest -n 2` in three chunks): 6328 passed, 105 skipped, 0 failed.

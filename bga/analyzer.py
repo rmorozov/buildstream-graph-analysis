@@ -1808,6 +1808,15 @@ class BuildEfficiencyAnalyzer:
                 result.confidence = self._compute_confidence(graph_analysis, result.attribution, result.floors)
                 tick.step()
 
+        # UX-1401: the full report only - a section renders no findings to carry it.
+        if section is None:
+            from .edge_whatif import proposals
+
+            ordering = any(isinstance(v, dict) and v.get('type') == 'ordering_violation' for v in self.violations or [])
+            result.pruning_edges = proposals(
+                self.graph, self.replay_scheduler, "the trace has ordering violations" if ordering else None
+            )
+
         self.analysis_result = result
         return result
 

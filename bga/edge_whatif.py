@@ -240,6 +240,256 @@ def project(graph, scheduler, edges, fixed=(), native_report=None) -> Optional[d
     }
 
 
+#: UX-1401: a proposed edge removes over this share of the replayed makespan; the top few are shown.
+PRUNING_SHARE_LINE = 0.02
+PROPOSALS_SHOWN = 3
+
+
+def _meet(idom, depth, a, b):
+    """The nearest dominator `a` and `b` share, `None` the virtual root above the targets."""
+    while a != b:
+        if depth[a] >= depth[b]:
+            a = idom[a]
+        else:
+            b = idom[b]
+    return a
+
+
+def _dominators(graph):
+    """`(roots, consumers, idom, order)` over the targets' closure, consumers first; `idom[v]` is v's dominator.
+
+    v is pulled in only through `idom[v]`: the edge into v's only consumer prunes v's dominator subtree.
+    """
+    roots = targets(graph)
+    inside = closure(graph.dependencies, roots)
+    consumers: dict[str, set[str]] = {v: set() for v in inside}
+    for d in graph.dependencies:
+        if d.predecessor in inside and d.successor in inside and d.predecessor != d.successor:
+            consumers[d.predecessor].add(d.successor)
+    waiting = {v: len(c) for v, c in consumers.items()}
+    dependencies: dict[str, set[str]] = {}
+    for v, cs in consumers.items():
+        for c in cs:
+            dependencies.setdefault(c, set()).add(v)
+    ready = sorted(v for v in inside if not waiting[v] or v in roots)
+    idom: dict[str, Optional[str]] = {}
+    depth: dict[Optional[str], int] = {None: 0}
+    order, seen = [], set(ready)
+    while ready:
+        v = ready.pop()
+        order.append(v)
+        head: Optional[str] = None
+        if v not in roots:
+            pending = iter(consumers[v])
+            head = next(pending)
+            for c in pending:
+                head = _meet(idom, depth, head, c)
+        idom[v], depth[v] = head, depth[head] + 1
+        for p in sorted(dependencies.get(v, ())):
+            waiting[p] -= 1
+            if not waiting[p] and p not in seen:
+                seen.add(p)
+                ready.append(p)
+    return roots, consumers, idom, order
+
+
+def _pruning(graph):
+    """`({P: (edge, pruned)}, {P: nearest candidate dominating P})` for every edge whose removal prunes."""
+    roots, consumers, idom, order = _dominators(graph)
+    below: dict[str, set[str]] = {}
+    for v in reversed(order):
+        below.setdefault(v, set()).add(v)
+        up = idom[v]
+        if up is not None:
+            below.setdefault(up, set()).update(below[v])
+    build = {(d.predecessor, d.successor) for d in graph.dependencies if d.dependency_type != "runtime"}
+    # a target's only dependency is the build itself: dropping it is no recipe question
+    alone = {s for s in roots if sum(1 for p, t in build if t == s and p in idom) == 1}
+    found = {
+        p: ((p, s), frozenset(below[p]))
+        for p, s in sorted(build)
+        if p in idom and p not in roots and s not in alone and consumers[p] == {s}
+    }
+    parent: dict[str, Optional[str]] = {}
+    for v in order:
+        up = idom[v]
+        parent[v] = None if up is None else (up if up in found else parent[up])
+    return found, parent
+
+
+def pruning_edges(graph) -> dict[tuple[str, str], frozenset]:
+    """Build edges whose removal shrinks the targets' closure, each with what it prunes: P's dominator subtree.
+
+    P is no root, S is P's only consumer in the closure, and P is not a target's only dependency.
+    """
+    return dict(sorted(_pruning(graph)[0].values()))
+
+
+def _longest(order, deps, dur, gone) -> int:
+    """The longest dependency chain over tasks not `gone`: no replay of them finishes sooner."""
+    finish: dict[str, int] = {}
+    best = 0
+    for key in order:
+        if key in gone:
+            continue
+        start = 0
+        for dep in deps[key]:
+            end = finish.get(dep)
+            if end is not None and end > start:
+                start = end
+        end = start + dur[key]
+        finish[key] = end
+        if end > best:
+            best = end
+    return best
+
+
+#: Why a run is priced edge by edge: the replay and the longest chain do not read the same tasks.
+UNSOUND = (
+    "a dependency outside the run, a cycle or a negative duration, which the replay and the longest chain read apart"
+)
+
+
+def _task_order(tasks):
+    """`(order, deps, dur, keys_of, sound)`: tasks dependencies first, their dependencies, durations, keys per element.
+
+    `sound` when every dependency is in the set, none cycles and no duration is negative: the replay's own world.
+    """
+    keys = {str(t.task_key): t for t in tasks}
+    every = {k: [str(d) for d in t.dependencies] for k, t in keys.items()}
+    deps = {k: [d for d in ds if d in keys] for k, ds in every.items()}
+    waiting = {k: len(v) for k, v in deps.items()}
+    after: dict[str, list[str]] = {}
+    for k, ds in deps.items():
+        for d in ds:
+            after.setdefault(d, []).append(k)
+    ready = sorted(k for k, n in waiting.items() if not n)
+    order = []
+    while ready:
+        k = ready.pop()
+        order.append(k)
+        for s in after.get(k, ()):
+            waiting[s] -= 1
+            if not waiting[s]:
+                ready.append(s)
+    keys_of: dict[str, set[str]] = {}
+    for k, t in keys.items():
+        keys_of.setdefault(t.task_key.element_uid, set()).add(k)
+    dur = {k: t.finish_us - t.start_us for k, t in keys.items()}
+    dangling = any(len(deps[k]) != len(every[k]) for k in keys)
+    sound = not dangling and len(order) == len(keys) and min(dur.values(), default=0) >= 0
+    return order, deps, dur, keys_of, sound
+
+
+#: UX-1401: replays one run spends on candidates, most promising first; the detail line names it when it binds.
+PRICED_AT_MOST = 24
+
+
+def _loads(replayer, keys, dur, capacities):
+    """`({resource: (work, slots)}, {key: resources})` the replay gates on, or `None` where a task can never start."""
+    held = {k: tuple(replayer._get_task_resources(k)) for k in keys}
+    work: dict[str, list] = {}
+    for k, resources in held.items():
+        for resource in resources:
+            slots = capacities.get(resource, 0)
+            if slots < 1:
+                return None, held
+            work.setdefault(resource, [0, slots])[0] += dur[k]
+    return {r: (w, s) for r, (w, s) in work.items()}, held
+
+
+def proposals(graph, scheduler, unsound: Optional[str] = None) -> Optional[dict]:
+    """The pruning edges priced by work removed alone (UX-1398), the top few over `PRUNING_SHARE_LINE`, most first.
+
+    Best first by a sound bound - the baseline less the longer of the chain and the busiest resource's work per
+    slot left - which only shrinks down the dominator tree, so a subtree whose bound falls under the line or the
+    third row is never replayed; at most `PRICED_AT_MOST` are. A run where the bound may not hold - `unsound`
+    names why, or `UNSOUND` - is priced most pruned elements first under the same cap.
+    """
+    from .floors.capacity import compute_default_capacities
+    from .replay.scheduler import ReplayScheduler
+
+    if graph is None or scheduler is None:
+        return None
+    run_context = scheduler.run_context
+    gated = _gated(scheduler.tasks, gating_pairs(graph.dependencies), set())
+    if not gated:
+        return None
+    found, parent = _pruning(graph)
+    capacities = compute_default_capacities(run_context)
+    replayer = ReplayScheduler(list(gated), run_context)
+    before = replayer.replay(capacities).makespan_us
+    order, deps, dur, keys_of, sound = _task_order(gated)
+    loads, held = _loads(replayer, list(dur), dur, capacities)
+    if unsound is None and not (sound and loads is not None and before >= _longest(order, deps, dur, set())):
+        unsound = UNSOUND
+
+    def removed(p):
+        return max(0, before - removed_only(gated, run_context, found[p][1], capacities).makespan_us)
+
+    def bound(p, chain):
+        gone = set().union(*(keys_of.get(v, ()) for v in found[p][1]))
+        left = {r: w for r, (w, _s) in (loads or {}).items()}
+        for k in gone:
+            for r in held[k]:
+                left[r] -= dur[k]
+        busiest = max((left[r] / s for r, (_w, s) in (loads or {}).items()), default=0)
+        return before - max(_longest(order, deps, dur, gone) if chain else 0, busiest)
+
+    if not before:
+        searched, capped = {}, False
+    elif unsound:
+        ranked = sorted(found, key=lambda p: (-len(found[p][1]), found[p][0]))
+        searched, capped = {p: removed(p) for p in ranked[:PRICED_AT_MOST]}, len(ranked) > PRICED_AT_MOST
+    else:
+        searched, capped = _best_first(found, parent, before, removed, bound)
+    rows = [
+        {"edge": list(found[p][0]), "removed_us": int(r), "share": r / before, "pruned": len(found[p][1])}
+        for p, r in searched.items()
+        if r / before > PRUNING_SHARE_LINE
+    ]
+    rows.sort(key=lambda row: (-row["removed_us"], row["edge"]))
+    return {
+        "baseline_makespan_us": int(before),
+        "candidate_edges": len(found),
+        "priced_edges": len(searched),
+        "priced_every_edge": unsound,
+        "replay_cap": PRICED_AT_MOST if capped else None,
+        "share_line": PRUNING_SHARE_LINE,
+        "edges": rows[:PROPOSALS_SHOWN],
+    }
+
+
+def _best_first(found, parent, before, removed, bound) -> tuple[dict, bool]:
+    """`({P: removed}, capped)` for the candidates no bound under the line or the third row skipped, `PRICED_AT_MOST` at most.
+
+    A bound equal to the third row is still replayed, so a tie is ordered by name as the exhaustive pricing orders it.
+    `bound(p, False)` skips the longest chain: a looser bound, refined only when it reaches the top.
+    """
+    import heapq
+
+    children: dict[Optional[str], list[str]] = {}
+    for p in sorted(found):
+        children.setdefault(parent[p], []).append(p)
+    heap, priced = [(-bound(p, False), found[p][0], p, False) for p in children.get(None, ())], {}
+    heapq.heapify(heap)
+    while heap:
+        most, edge, p, exact = heapq.heappop(heap)
+        over = sorted((r for r in priced.values() if r / before > PRUNING_SHARE_LINE), reverse=True)
+        floor = over[PROPOSALS_SHOWN - 1] if len(over) >= PROPOSALS_SHOWN else 0
+        if -most < PRUNING_SHARE_LINE * before or -most < floor:
+            break
+        if not exact:
+            heapq.heappush(heap, (-bound(p, True), edge, p, True))
+            continue
+        if len(priced) >= PRICED_AT_MOST:
+            return priced, True
+        priced[p] = removed(p)
+        for child in children.get(p, ()):
+            heapq.heappush(heap, (-bound(child, False), found[child][0], child, False))
+    return priced, False
+
+
 def native_report_beside(run_dir) -> Optional[dict]:
     """The Plane 2 report `run_store.nearby_native_report` finds for `run_dir`, read, or `None`."""
     import json

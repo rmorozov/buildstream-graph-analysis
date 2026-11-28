@@ -118,6 +118,8 @@ FINDING_READERS = {
     "fan-in-ranking": "graph-owner",
     # `UX-683`: "declare or dismiss" is a graph-shape decision, R3's.
     "foundation-candidates": "graph-owner",
+    # UX-1401: an edge whose removal prunes the chain is the graph owner's question to put.
+    "pruning-edge": "graph-owner",
     # R4 - whether the number can be trusted and whether it is normal.
     "confidence": "ci-gatekeeper",
     "efficiency-score": "ci-gatekeeper",
@@ -472,6 +474,64 @@ def _junction_cache_findings(result: AnalysisResult) -> list[dict]:
             step=_step(
                 f"Check what moved the cache keys behind {row['prefix']}: its ref, its options, "
                 f"or a cache server the top project reaches and it does not."
+            ),
+        )
+    ]
+
+
+def _pruning_edge_findings(result: AnalysisResult) -> list[dict]:
+    """UX-1401: the build edges whose removal prunes the most work, each a priced question for the recipe author."""
+    proposed = getattr(result, 'pruning_edges', None) or {}
+    rows = proposed.get('edges') or []
+    if not rows:
+        return []
+    before = proposed['baseline_makespan_us']
+    top = rows[0]
+    predecessor, successor = top['edge']
+    said = {predecessor: 'the predecessor above', successor: 'the successor above'}  # each element named once
+
+    def priced(row):
+        return f"removes {qty.duration(row['removed_us'])} (-{qty.share(row['share'])}), prunes {plural(row['pruned'], 'element')}"
+
+    detail = [f"    That edge removes {qty.duration(top['removed_us'])}, prunes {plural(top['pruned'], 'element')}"]
+    for row in rows[1:]:
+        p, s = (said.get(name, name) for name in row['edge'])
+        detail.append(f"    {p} → {s}: {priced(row)}")
+    every, cap = proposed.get('priced_every_edge'), proposed.get('replay_cap')
+    skipped = (
+        f"most pruned first: {every}"
+        if every
+        else f"the rest bounded under {qty.share(proposed['share_line'])} of the {qty.duration(before)} replay or the third row"
+    )
+    detail.append(
+        f"    {proposed['priced_edges']} of {plural(proposed['candidate_edges'], 'build edge')} pruning the "
+        f"target's closure replayed; {skipped}" + (f"; at most {cap} replays a run" if cap else "")
+    )
+    return [
+        _finding(
+            'pruning-edge',
+            SEVERITY_INFO,  # a priced question, not a verdict: it must not outrank the graph-owner lead
+            f"-{qty.share(top['share'])} of the replayed build is pulled in by one edge: {predecessor} → {successor}",
+            detail=detail,
+            elements=[successor, predecessor],
+            evidence={
+                'baseline_makespan_us': before,
+                'candidate_edges': proposed['candidate_edges'],
+                'priced_edges': proposed['priced_edges'],
+                'edges': [
+                    {
+                        'predecessor': row['edge'][0],
+                        'successor': row['edge'][1],
+                        'removed_us': row['removed_us'],
+                        'pruned_count': row['pruned'],
+                    }
+                    for row in rows
+                ],
+            },
+            step=_step(
+                f"Ask {successor}'s recipe author whether it needs {predecessor} to build"
+                + ('; any other row replays the same way.' if len(rows) > 1 else '.'),
+                _run_command(result, 'whatif', '--drop-edge', predecessor, successor),
             ),
         )
     ]
@@ -2663,6 +2723,8 @@ def compute_findings(result: AnalysisResult) -> list[dict]:
     # `UX-681`: beside its mirror, and after it - a reader asks what a
     # change costs before asking what the element is built on.
     findings.extend(_fan_in_findings(result))
+    # UX-1401: after what pulls in the most, the one edge that pulls it in.
+    findings.extend(_pruning_edge_findings(result))
     # `UX-478`: the one claim about the graph that reads no duration and
     # no capacity, so it is emitted here rather than inside the
     # concentration table - it has to survive a run that has no table.

@@ -2028,6 +2028,31 @@ EVIDENCE_QUANTITIES.update(
                 }
             },
         },
+        # UX-1401: `pruning-edge`'s replay and the edges it priced.
+        "baseline_makespan_us": {QUANTITY: "duration_us", "description": "The run replayed over its builders."},
+        "candidate_edges": {
+            QUANTITY: "count",
+            "description": "Build edges whose removal prunes the target's closure.",
+        },
+        "priced_edges": {
+            QUANTITY: "count",
+            "description": "Of those, the ones replayed; the rest could not beat the line or the third row "
+            "by the baseline less their longest remaining chain or busiest resource, or met the replay cap.",
+        },
+        "edges": {
+            GROWS: False,
+            "maxItems": 3,  # `PROPOSALS_SHOWN`
+            "items": {
+                "properties": {
+                    "removed_us": {
+                        QUANTITY: "duration_us",
+                        "description": "The replay's drop with only the pruned elements gone: work removed, "
+                        "never work moved.",
+                    },
+                    "pruned_count": {QUANTITY: "count", "description": "Elements only this edge pulled in."},
+                }
+            },
+        },
         "latent_heavies": {
             GROWS: False,
             "maxItems": 2,  # `LATENT_HEAVIES_SHOWN`

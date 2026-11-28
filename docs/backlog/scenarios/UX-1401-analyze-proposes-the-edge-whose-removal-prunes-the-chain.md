@@ -50,3 +50,82 @@ Question:  none
 ```
 
 ## Outcome
+
+**Gap measured** (base `302ac637`, cap783 = `783dba2b-cold-b4j4-45353008659`): `analyze <cap783>/run | grep -c drop-edge`
+printed 0; libxml2 and doxygen appeared only unpriced, under "Elements that pull in the most".
+
+**Close measured** (`ux1401c` on `1be9bea3`):
+
+```text
+$ python3 -m bga.cli analyze <cap783>/run
+  -20.1% of the replayed build is pulled in by one edge: components/doxygen.bst → components/libxml2.bst
+    -> Ask components/libxml2.bst's recipe author whether it needs components/doxygen.bst to build; any other ...
+       bga whatif --drop-edge components/doxygen.bst components/libxml2.bst <cap783>/run
+    That edge removes 48.2 min, prunes 27 elements
+    components/_private/cmake-stage1.bst → components/_private/buildsystem-cmake.bst: removes 15.4 min (-6.4%), ...
+    2 of 37 build edges pruning the target's closure replayed; the rest bounded under 2.0% of the 4.0 h replay ...
+$ python3 -m bga.cli analyze <A>/run | grep -c 'openssl.bst → components/_private/cmake-stage1'
+0          (whatif on it: saving 10.0 min, removed 0, pruned 0 - never a candidate)
+$ xlprobe.py <xl_both run, 4,002 elements> [off]      # analyze, pruning pass on / off, replays counted
+1ca51b7e  on: analyze 85.2 s; candidates 1352, priced 1352, replays 1352
+ux1401c   on: analyze 5.0 s, 5.7 s; candidates 1352, priced 0, replays 0      off: 5.2 s, 5.1 s
+scale     on: 1.0 s, 1.1 s; candidates 432, priced 7, replays 7              off: 0.9 s
+$ pytest -n 2 --durations=3 tests/unit/test_the_page_has_a_volume_budget.py   # 44-51 s at f5553e35, >380 s at 1ca51b7e
+42.68s setup ...[xl_both]   41.78s setup ...[golden]   34 passed, 3 skipped in 45.68s
+```
+
+The next edge, bison → doxygen, removes 1.3%: under the line, as the Decision measured. Candidates come off a dominator
+tree: on both captures the same 37 edges and pruned sets as one closure per build edge (661, 663 edges).
+
+**Not in the Decision**, for the deviation line:
+
+- The Required Fix's "into a critical-path element" condition is dropped: every build edge whose removal prunes the
+  closure is a candidate, as the Decision's Route has it (it rejected CP-only).
+- A target's only dependency is never a candidate: dropping it removes the build (macro_micro's app.bst → all.bst read
+  -100.0%; its top is now lib-f.bst → app.bst, -9.3%). Refusing every edge into a target would drop cap783's own
+  doxygen → libxml2, libxml2 being its requested target, so an edge beside another dependency of the target stays.
+- Candidates are replayed best first under a sound bound, the baseline replay less the longer of the longest chain left
+  and the busiest resource's work per slot left; both only shrink down the dominator tree, and the chain is computed
+  only for a candidate whose resource bound reaches the top. The chain alone left all 1,352 xl candidates over the line
+  (85.2 s above). A bound equal to the line or the third row is still replayed, so the list is the exhaustive top three,
+  ties by edge name. At most `PRICED_AT_MOST` = 24 replays a run; the detail line names the cap when it binds.
+- A run where the bound may not hold is priced most pruned first, under the same cap, and says so: a trace with
+  ordering violations; a dependency outside the task set, a cycle or a negative duration (`UNSOUND`); a resource with
+  no slots, or a replay under its own longest chain. The last two cover each other and every fixture that reaches them
+  trips `UNSOUND` first, so both survive below.
+- Severity `info`: `medium` folded `fan-in-ranking` into it on `mixed_task_kinds` (`_said_once`, same two elements).
+- Each element is named once outside the step: the title names the top edge, its row says "That edge", a later row
+  calls a repeated endpoint "the predecessor above"/"the successor above"; the step carries the one command.
+- Evidence drops `removed_share` and `removed_share_line` (derived from `removed_us` and the rule): macro_micro's data
+  half 105,679 → 104,518 B under its 105,000 budget, unmoved (102,650 B without the finding).
+- Growth, by each file's convention: both committed analyses refreshed (`mixed_task_kinds`' finding now rides
+  `blast-radius-reach` as a note); selector ceiling max 225 → 226; `DATA_BUDGETS` 131,400 → 135,300 and 280,000 →
+  284,500; README report 104 → 105 lines; `json-contracts.md` 655 → 657 keys and a `pruned_count` row; `pruning_edges`
+  in `ANALYSIS_ADDITIONS`; `rendered-strings.json` gains `Pruning edge · # level, # rows` (`--write` also dropped
+  `Latent heavies · # level, # row`, no page renders it); `quality_reference.json` `bga/edge_whatif.py` 568 → 602 lines.
+
+**Mutation table** (`tests/unit/test_analyze_proposes_the_edge_that_prunes_the_chain.py`, 17 tests; applied to and
+restored from copies of `bga/edge_whatif.py`, `bga/analyzer.py`, `bga/findings.py`, `PYTHONDONTWRITEBYTECODE=1`):
+
+| mutation | reddened | run printed |
+|---|---|---|
+| drop the closure filter (`consumers[p] == {s}`, roots, a target's only dependency) | all but the violated trace | 16 failed, 1 passed |
+| a target's only dependency admitted / every edge into a target refused | 11 tests incl. only dependency / only dependency | 11 / 1 failed |
+| threshold 0 / 0.015 / 0.025 | strictly over 2%, reorders alone, and others | 7 / 3 / 4 failed |
+| row check `>` → `>=` / → `removed > 0` | strictly over 2% / and bound over the line (p → s at 1.07%) | 1 / 2 failed |
+| runtime edges admitted as candidates | candidates[chain], named candidates, listed | 3 failed, 14 passed |
+| `_meet` replaced by the first consumer (set order: 2-4 by hash seed) | candidates[two-consumers], named, tie, dropped task | 4 failed, 13 passed |
+| bound over p's own tasks, not its subtree | bound over the line, said once | 2 failed, 15 passed |
+| break at `<=` (a tie skipped) | tie, the cap | 2 failed, 15 passed |
+| the bound never stops a replay | bound over the line, ordering violations, long chain, saturated star | 4 failed, 13 passed |
+| stop after the first replay | bound, tie, ordering violations, long chain, the cap, said once, only dependency | 7 failed, 10 passed |
+| the busiest-resource term dropped / the chain never refined | bound, star / ordering violations, long chain | 2 / 2 failed |
+| the cap dropped, best first / most pruned first; cap 24 → 30; `replay_cap` never set | the cap | 1 failed each |
+| the cap not named / names said twice | said once | 1 failed each |
+| the analyzer's ordering-violation reason dropped | violated trace, ordering violations | 2 failed, 15 passed |
+| the soundness check dropped / `sound` ignored | violated trace, dropped task / dropped task | 2 / 1 failed |
+| no-slot resource ignored / replay under its chain ignored / both | - (behind `UNSOUND` on every fixture) | 17 passed |
+| most-pruned-first pricing off | bound, violated, dropped task, ordering violations, the cap | 5 failed, 12 passed |
+| no closure filter, priced by the whole saving | every test | 17 failed |
+| severity `medium` | listed | 1 failed, 16 passed |
+| restored (sha256 of the three files equal to before) | - | 17 passed |

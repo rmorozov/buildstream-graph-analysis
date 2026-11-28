@@ -233,6 +233,39 @@
             "trace_query": "dependency-wait"
         },
         {
+            "id": "pruning-edge",
+            "severity": "info",
+            "title": "-9.3% of the replayed build is pulled in by one edge: lib-f.bst \u2192 app.bst",
+            "detail": [
+                "    That edge removes 4.0 s, prunes 1 element",
+                "    1 of 1 build edge pruning the target's closure replayed; the rest bounded under 2.0% of the 43.2 s replay or the third row"
+            ],
+            "elements": [
+                "app.bst",
+                "lib-f.bst"
+            ],
+            "evidence": {
+                "baseline_makespan_us": 43200000,
+                "candidate_edges": 1,
+                "priced_edges": 1,
+                "edges": [
+                    {
+                        "predecessor": "lib-f.bst",
+                        "successor": "app.bst",
+                        "removed_us": 4000000,
+                        "pruned_count": 1
+                    }
+                ]
+            },
+            "step": {
+                "text": "Ask app.bst's recipe author whether it needs lib-f.bst to build.",
+                "command": "bga whatif --drop-edge lib-f.bst app.bst <fixture>/run"
+            },
+            "reader": "graph-owner",
+            "copy_text": "BGA finding: -9.3% of the replayed build is pulled in by one edge: lib-f.bst \u2192 app.bst\n      That edge removes 4.0 s, prunes 1 element\n      1 of 1 build edge pruning the target's closure replayed; the rest bounded under 2.0% of the 43.2 s replay or the third row\n  baseline_makespan_us 43.2 s\n  candidate_edges 1\n  priced_edges 1\n  Elements: app.bst, lib-f.bst\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
+            "trace_query": "dependency-wait"
+        },
+        {
             "id": "graph-width",
             "severity": "info",
             "title": "10 dependency levels; the widest holds 2 of 11 elements",
@@ -395,6 +428,7 @@
             "findings": [
                 "chain-graph",
                 "fan-in-ranking",
+                "pruning-edge",
                 "graph-width"
             ]
         },
@@ -2153,6 +2187,22 @@
             "unpublished_inputs": []
         },
         {
+            "claim": "pruning-edge",
+            "kind": "finding",
+            "document": "analyze/v7",
+            "evidence": [],
+            "rule": {
+                "name": "PRUNING_SHARE_LINE",
+                "threshold": 0.02,
+                "comparison": ">",
+                "observed_path": null,
+                "sentence": "Published for the top 3 build edges that prune the target's closure whose pruned work, replayed gone with every other edge kept, is over this share of the replay; at most 24 replays a run, most pruned first where ordering violations void the bound.",
+                "module": "bga/edge_whatif.py"
+            },
+            "trace_query": "dependency-wait",
+            "unpublished_inputs": []
+        },
+        {
             "claim": "graph-width",
             "kind": "finding",
             "document": "analyze/v7",
@@ -2298,10 +2348,10 @@
         }
     ],
     "document_shape": {
-        "leaves": 1553,
+        "leaves": 1583,
         "deepest_depth": 6,
         "deepest_path": "findings.[].evidence.rows.[].element_uid",
-        "deeper_than_three": 937,
-        "deeper_than_three_share": 0.6033483580167418
+        "deeper_than_three": 957,
+        "deeper_than_three_share": 0.6045483259633607
     }
 }

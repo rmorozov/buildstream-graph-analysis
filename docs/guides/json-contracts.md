@@ -180,7 +180,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **655 keys** today, and
+its own nine buckets are not. The surface is **657 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -293,6 +293,7 @@ can look one up.
 | `allows` | In a `capacity_recommendation.constraints` row, how many builders that one ceiling permits, beside the `name` of the ceiling and the `reason` it was measured. A ceiling with no measurement behind it is absent rather than infinite. |
 | `clamped_from` | In the CPU row of `capacity_recommendation.constraints`, the raw builder count before it was capped to `host_cpu_count` (`UX-861`) - present only when `allows` was clamped down to the host's own cores. |
 | `realizable_saving_us` | What removing this element entirely takes off the **makespan** — not off the path. In a `critical_path_detail` row and in a finding's `evidence.rows`, where the two differ whenever something else is ready to take the freed time. |
+| `pruned_count` | In a `pruning-edge` finding's `evidence.edges` row: how many elements only that edge pulled into the target's closure; its `removed_us` is the replay's drop with them gone and every other edge kept, never work moved (`UX-1401`). |
 | `elided`, `resolved` | In a `provenance` (or `compare/v2` `verdict_provenance`) evidence row: the shape a path held where the value was a container — `object[1202]`, `array[15]` — published instead of copying that population in twice, and `false` where the path did not resolve at all, so a broken reference is visible rather than missing. |
 | `groups`, `omitted_zero_savings_groups` | In `batch_opportunities`, beside `serialized_pairs`: candidate groups the same capped pool simulated a real combined saving for, and those it simulated at zero, kept visible rather than dropped (`UX-1031`). |
 | `phases` | In `pipeline_overhead`, BuildStream's own named stages (query cache, resolving elements, …) — a closed vocabulary BuildStream declares, not run-scaled. |

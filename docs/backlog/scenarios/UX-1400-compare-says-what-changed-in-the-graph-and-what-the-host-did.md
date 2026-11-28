@@ -104,6 +104,7 @@ Which Elements Changed:
 | floor, not nearest | the 16 GiB - 1 MB test, the unknown-memory text, the store test (3 failed) |
 | unknown memory printed `None GiB` | `test_unknown_memory_reads_unknown_not_none_gib` (1 failed) |
 | `host_class` reads raw `manifest.get(field)` | the store test (1 failed) |
+| `compare_runs` hands `candidate_dependencies=None` on | `test_compare_runs_hands_the_run_dirs_edges_and_hosts_to_the_diff` (1 failed) |
 
 Reverted from copies; 39 passed after.
 

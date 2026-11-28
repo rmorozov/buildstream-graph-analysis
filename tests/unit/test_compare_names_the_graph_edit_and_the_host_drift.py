@@ -3,12 +3,13 @@
 Field pair 953683fb vs 783dba2b: openssl -> cmake-stage1 removed, median x1.0846, and a 6 MB RAM gap read as cross-host.
 """
 
+import json
 from types import SimpleNamespace
 
 import pytest
 
 from bga import hostinfo
-from bga.compare import _compare_results
+from bga.compare import _compare_results, compare_runs
 from bga.ingest.models import DependencyEdge, Element
 from bga.report.text import format_compare_text
 
@@ -136,7 +137,8 @@ class TestTheHostKey:
         assert hostinfo.classify(HOST, other)["status"] == "same"
         comparison = _compare({"a": 10}, {"a": 11}, cand_host=other)
         assert comparison.host_comparison["status"] == "same"
-        assert "Cross-host" not in (comparison.comparability_warning or "")
+        assert isinstance(comparison.comparability_warning, str)  # the producer-stamp note, never None here
+        assert "Cross-host" not in comparison.comparability_warning
 
     def test_sixteen_against_sixty_four_gib_is_different(self):
         big = dict(HOST, memory_bytes=64 * GIB)
@@ -162,3 +164,34 @@ class TestTheHostKey:
     def test_physical_cores_are_recorded_not_keyed(self):
         assert "physical_cores" not in hostinfo.COMPARED_FIELDS
         assert hostinfo.classify(dict(HOST, physical_cores=2), HOST)["status"] == "same"
+
+
+def _write_run(root, name, edges, host):
+    run = root / name
+    run.mkdir()
+    uids = ["a.bst", "b.bst", "c.bst"]
+    (run / "graph.json").write_text(
+        json.dumps(
+            {
+                "elements": [{"uid": u, "cache_key": None, "requested_target": u == "c.bst"} for u in uids],
+                "dependencies": [{"predecessor": p, "successor": s, "dependency_type": "build"} for p, s in edges],
+            }
+        )
+    )
+    spans = [{"task_key": f"{u}|BUILD|BUILD|0", "ts_us": i * 10**6, "dur_us": 10**6} for i, u in enumerate(uids)]
+    (run / "trace.json").write_text(json.dumps({"spans": spans}))
+    context = {"trace_epsilon_us": 1000, "wall_clock": {"start_us": 0, "end_us": 3 * 10**6}, "max_jobs": 1}
+    (run / "run-context.json").write_text(json.dumps(dict(context, host_manifest=host)))
+    return run
+
+
+def test_compare_runs_hands_the_run_dirs_edges_and_hosts_to_the_diff(tmp_path):
+    edges = [("a.bst", "b.bst"), ("b.bst", "c.bst")]
+    base = _write_run(tmp_path, "base", edges, HOST)
+    cand = _write_run(tmp_path, "cand", edges[1:], dict(HOST, memory_bytes=16759390208))
+    comparison = compare_runs(base, cand)
+    removed = comparison.edge_diff["removed"]
+    assert [(e["predecessor"], e["successor"]) for e in removed] == [("a.bst", "b.bst")]
+    assert comparison.host_comparison["status"] == "same"
+    assert isinstance(comparison.comparability_warning, str)
+    assert "Cross-host" not in comparison.comparability_warning

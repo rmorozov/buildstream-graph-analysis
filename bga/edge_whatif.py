@@ -11,6 +11,7 @@ moved alongside, which spare physical cores cap.
 """
 
 import difflib
+import math
 from dataclasses import replace
 from typing import Optional
 
@@ -136,6 +137,84 @@ def removed_only(tasks, run_context, pruned, capacities=None):
     return ReplayScheduler(without_edges(tasks, (), pruned), run_context).replay(capacities)
 
 
+def _number(value) -> bool:
+    """A finite number, `bool` excluded, that is not negative."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return value >= 0 and not (isinstance(value, float) and not math.isfinite(value))
+
+
+def _shown(value) -> str:
+    text = repr(value)
+    return text if len(text) <= 24 else f"{text[:12]}... ({len(text)} chars)"
+
+
+def _build_walls(tasks) -> dict:
+    wall: dict[str, int] = {}
+    for t in tasks:
+        if t.task_key.task_kind == TaskKind.BUILD:
+            wall[t.task_key.element_uid] = wall.get(t.task_key.element_uid, 0) + max(0, t.finish_us - t.start_us)
+    return wall
+
+
+def _cpu_shape_refusal(native_report) -> Optional[str]:
+    cpu = (native_report or {}).get("cpu_time")
+    if cpu is not None and not isinstance(cpu, dict):
+        return f"Plane 2 cpu_time is a {type(cpu).__name__}, not an object, so it is not read here"
+    per = (cpu or {}).get("per_element")
+    if per is not None and not isinstance(per, dict):
+        return f"Plane 2 cpu_time.per_element is a {type(per).__name__}, not an object, so it is not read here"
+    for uid, entry in (per or {}).items():
+        if not isinstance(entry, dict):
+            return f"Plane 2 cpu_time.per_element[{uid!r}] is a {type(entry).__name__}, not an object, so it is not read here"
+        value = entry.get("cpu_us")
+        if value is not None and not _number(value):
+            return f"Plane 2 cpu_time.per_element[{uid!r}].cpu_us is {_shown(value)}, not a finite non-negative number"
+    return None
+
+
+def _cpu_plausibility_refusal(per, tasks, graph, cores) -> Optional[str]:
+    wall, known = _build_walls(tasks), _known(graph)
+    run_wall = max((t.finish_us for t in tasks), default=0) - min((t.start_us for t in tasks), default=0)
+    try:
+        for uid, entry in per.items():
+            if uid in known and uid in wall and (entry.get("cpu_us") or 0) > wall[uid] * cores:
+                return (
+                    f"Plane 2 cpu_time.per_element[{uid!r}].cpu_us is {_shown(entry['cpu_us'])}, more than its "
+                    f"{qty.duration(wall[uid])} wall on {cores} cores can hold"
+                )
+        bucket = sum((e.get("cpu_us") or 0) for k, e in per.items() if k not in known)
+        if bucket > run_wall * cores:
+            return (
+                f"Plane 2 cpu_time.per_element entries outside the graph hold {_shown(bucket)} CPU-us, more than the run's "
+                f"{qty.duration(run_wall)} wall on {cores} cores can hold"
+            )
+    except OverflowError:
+        return "Plane 2 cpu_time.per_element holds a number too large to be a CPU time"
+    return None
+
+
+def cpu_section_refusal(native_report, tasks=(), graph=None, cores: float = 0) -> Optional[str]:
+    """Why the report's `cpu_time.per_element` cannot be priced from, or `None` when it is usable or absent.
+
+    One bad entry refuses the whole section: a report with a corrupt entry is not trusted for the rest, and an
+    entry priced as zero would lower the unresolved bucket and the others' rates, so no bound would be exact.
+    A build's CPU cannot exceed its wall times `cores`, nor the unresolved bucket the run's wall times `cores`: one
+    that does is a rate no host runs at, and as a neighbour it would close every spare core.
+    """
+    shape = _cpu_shape_refusal(native_report)
+    if shape:
+        return shape
+    per = ((native_report or {}).get("cpu_time") or {}).get("per_element")
+    return _cpu_plausibility_refusal(per, tasks, graph, cores) if per and cores else None
+
+
+def _cores_cap(run_context, cores) -> float:
+    """The most CPU a host runs at: its logical cores when recorded, else the count the bound divides by."""
+    logical = getattr(run_context, "host_cpu_count", None)
+    return max(logical if isinstance(logical, (int, float)) and _number(logical) else 0, cores or 0)
+
+
 def _cpu_rates(tasks, graph, native_report):
     """`rate(key, start, finish)` in cores per build task, and the coverage it was read at, or `None` without Plane 2.
 
@@ -146,9 +225,7 @@ def _cpu_rates(tasks, graph, native_report):
         return None, None
     known = _known(graph)
     builds = {str(t.task_key): t for t in tasks if t.task_key.task_kind == TaskKind.BUILD}
-    wall = {}
-    for t in builds.values():
-        wall[t.task_key.element_uid] = wall.get(t.task_key.element_uid, 0) + max(0, t.finish_us - t.start_us)
+    wall = _build_walls(tasks)
     unattributed = [t for t in builds.values() if t.task_key.element_uid not in per]
     unattributed_wall = sum(max(0, t.finish_us - t.start_us) for t in unattributed)
     bucket = sum(v.get("cpu_us") or 0 for k, v in per.items() if k not in known)
@@ -217,8 +294,16 @@ def _bounded(tasks, graph, run_context, native_report, replays) -> dict:
     kept, after, moved_us = replays
     cores, source = physical_cores(run_context)
     out = {"moved_bound_us": None, "moved_bound_cores": cores, "moved_bound_cores_source": source}
-    if (native_report or {}).get("plane2_refusal"):
-        out["moved_bound_refusal"] = native_report["plane2_refusal"]
+    if cores is not None and not _number(cores):
+        out.update(
+            moved_bound_cores=None, moved_bound_refusal=f"the recorded core count {cores!r} is not a positive number"
+        )
+        return out
+    cap = _cores_cap(run_context, cores)
+    refusal = (native_report or {}).get("plane2_refusal") or cpu_section_refusal(native_report, tasks, graph, cap)
+    if refusal:
+        out["moved_bound_refusal"] = str(refusal)
+        return out
     rate, coverage = _cpu_rates(tasks, graph, native_report)
     if rate is not None and cores:
         found = moved_bound(tasks, cores, rate, kept, after)

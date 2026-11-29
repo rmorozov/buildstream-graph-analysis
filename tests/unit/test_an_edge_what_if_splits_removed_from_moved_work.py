@@ -327,3 +327,110 @@ def test_overlapping_heads_beside_an_unmeasured_one_leave_no_subtotal(tmp_path, 
     assert projected["moved_bound_overlap"] == ["h1.bst", "h2.bst"]
     assert projected["moved_bound_unmeasured"] == ["h3.bst"]
     assert projected["moved_bound_us"] is None and projected["moved_bound_measured_us"] is None
+
+
+def unusable(tmp_path, capsys, report, **run_kwargs):
+    """The replay on `REORDER` beside `report` as its `plane2.json`: its refusal, which must reach the text too."""
+    run = write_run(tmp_path, REORDER, REORDER_EDGES, **{"physical": 2, **run_kwargs})
+    (tmp_path / "plane2.json").write_text(json.dumps(report))
+    projected = whatif(capsys, run, ("x.bst", "h.bst"))
+    assert projected["moved_us"] == 10 * S and projected["moved_bound_us"] is None
+    assert "cpu_coverage" not in projected and "moved_bound_measured_us" not in projected
+    refusal = projected["moved_bound_refusal"]
+    assert refusal in whatif(capsys, run, ("x.bst", "h.bst"), "text")
+    return refusal
+
+
+def per_element(**entries):
+    return {"cpu_time": {"per_element": {"x.bst": {"cpu_us": 8 * S}, **entries}}}
+
+
+def test_a_per_element_list_is_refused_not_raised(tmp_path, capsys):
+    """The owner's case: `{"cpu_time": {"per_element": ["h.bst"]}}` raised `AttributeError` in `_cpu_rates`."""
+    refusal = unusable(tmp_path, capsys, {"cpu_time": {"per_element": ["h.bst"]}})
+    assert refusal == "Plane 2 cpu_time.per_element is a list, not an object, so it is not read here"
+
+
+@pytest.mark.parametrize("cpu_time", [["h.bst"], "h.bst", 7, True])
+def test_a_cpu_time_that_is_not_an_object_is_refused(tmp_path, capsys, cpu_time):
+    assert unusable(tmp_path, capsys, {"cpu_time": cpu_time}).startswith("Plane 2 cpu_time is a ")
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["8", -1, float("nan"), float("inf"), True, [1], {"a": 1}],
+    ids=["str", "negative", "nan", "inf", "bool", "list", "dict"],
+)
+def test_a_per_element_cpu_that_is_not_a_finite_non_negative_number_is_refused(tmp_path, capsys, value):
+    refusal = unusable(tmp_path, capsys, per_element(**{"h.bst": {"cpu_us": value}}))
+    assert refusal.startswith("Plane 2 cpu_time.per_element['h.bst'].cpu_us is ")
+
+
+@pytest.mark.parametrize("entry", [5, "h", [1], None, True], ids=["int", "str", "list", "null", "bool"])
+def test_a_per_element_entry_that_is_not_an_object_is_refused(tmp_path, capsys, entry):
+    refusal = unusable(tmp_path, capsys, per_element(**{"h.bst": entry}))
+    assert refusal.startswith("Plane 2 cpu_time.per_element['h.bst'] is a ")
+
+
+def test_an_entry_without_cpu_is_unmeasured_not_refused(tmp_path, capsys):
+    """A missing `cpu_us` is a build Plane 2 saw no CPU for, which the bound already names."""
+    run = write_run(tmp_path, REORDER, REORDER_EDGES, physical=2)
+    (tmp_path / "plane2.json").write_text(json.dumps(per_element(**{"h.bst": {}})))
+    projected = whatif(capsys, run, ("x.bst", "h.bst"))
+    assert "moved_bound_refusal" not in projected and projected["moved_bound_unmeasured"] == ["h.bst"]
+
+
+@pytest.mark.parametrize("junk", [False, True], ids=["element", "bucket-key"])
+def test_a_cpu_too_large_for_a_float_is_refused_not_raised(tmp_path, capsys, junk):
+    """`10**400` is a JSON integer; dividing it by a wall raised `OverflowError` in `_cpu_rates`."""
+    entry = {"zzz": {"cpu_us": 10**400}} if junk else {"o1.bst": {"cpu_us": 10**400}}
+    refusal = unusable(tmp_path, capsys, per_element(**entry), physical=8, logical=8)
+    assert "more than" in refusal and len(refusal) < 200
+
+
+@pytest.mark.parametrize("junk", [False, True], ids=["element", "bucket-key"])
+def test_a_cpu_no_host_could_run_at_is_refused_not_a_bound_of_nothing(tmp_path, capsys, junk):
+    """`o1.bst` at 10**15 CPU-us on a 10 s build closed every spare core: bound 0 against a true 10 s."""
+    entry = {"zzz": {"cpu_us": 10**15}} if junk else {"o1.bst": {"cpu_us": 10**15}}
+    refusal = unusable(tmp_path, capsys, per_element(**entry), physical=8, logical=8)
+    assert ("outside the graph" if junk else "'o1.bst'") in refusal and "can hold" in refusal
+
+
+def test_a_cpu_at_the_wall_times_the_logical_cores_is_kept_and_one_over_is_not(tmp_path, capsys):
+    """`o1.bst` builds for 10 s on 4 logical cores: 40 CPU-s is full, 40 CPU-s and a microsecond is not."""
+    run = write_run(tmp_path, REORDER, REORDER_EDGES, physical=2)
+    (tmp_path / "plane2.json").write_text(json.dumps(per_element(**{"o1.bst": {"cpu_us": 40 * S}})))
+    assert "moved_bound_refusal" not in whatif(capsys, run, ("x.bst", "h.bst"))
+    (tmp_path / "over").mkdir()
+    refusal = unusable(tmp_path / "over", capsys, per_element(**{"o1.bst": {"cpu_us": 40 * S + 1}}))
+    assert "'o1.bst'" in refusal and "can hold" in refusal
+
+
+BUCKET = {"buildstream-build": {"cpu_us": 7 * S}}
+
+
+def test_the_unresolved_bucket_may_hold_the_run_wall_times_the_logical_cores_and_no_more(tmp_path, capsys):
+    """The 21 s run on 4 logical cores holds 84 CPU-s; `buildstream-build` is 7 of them."""
+    run = write_run(tmp_path, REORDER, REORDER_EDGES, physical=2)
+    (tmp_path / "plane2.json").write_text(json.dumps(per_element(**BUCKET, zzz={"cpu_us": 77 * S})))
+    assert "moved_bound_refusal" not in whatif(capsys, run, ("x.bst", "h.bst"))
+    (tmp_path / "over").mkdir()
+    refusal = unusable(tmp_path / "over", capsys, per_element(**BUCKET, zzz={"cpu_us": 77 * S + 1}))
+    assert "outside the graph" in refusal
+
+
+def test_a_float_beside_an_integer_too_large_for_one_is_refused_not_raised(tmp_path, capsys):
+    refusal = unusable(tmp_path, capsys, per_element(zzz={"cpu_us": 10**400}, yyy={"cpu_us": 1.5}))
+    assert refusal == "Plane 2 cpu_time.per_element holds a number too large to be a CPU time"
+
+
+@pytest.mark.parametrize("sentence", [5, ["a"], {"a": 1}], ids=["int", "list", "dict"])
+def test_a_plane_2_refusal_that_is_not_a_sentence_is_read_as_one(tmp_path, capsys, sentence):
+    refusal = unusable(tmp_path, capsys, {"plane2_refusal": sentence})
+    assert refusal == str(sentence)
+
+
+@pytest.mark.parametrize("cores", [True, "8", -2])
+def test_a_core_count_that_is_not_a_positive_number_leaves_the_bound_open(tmp_path, capsys, cores):
+    refusal = unusable(tmp_path, capsys, per_element(), physical=cores)
+    assert refusal == f"the recorded core count {cores!r} is not a positive number"

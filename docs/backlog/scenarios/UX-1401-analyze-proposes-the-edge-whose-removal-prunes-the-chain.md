@@ -102,30 +102,30 @@ tree: on both captures the same 37 edges and pruned sets as one closure per buil
   `blast-radius-reach` as a note); selector ceiling max 225 → 226; `DATA_BUDGETS` 131,400 → 135,300 and 280,000 →
   284,500; README report 104 → 105 lines; `json-contracts.md` 655 → 657 keys and a `pruned_count` row; `pruning_edges`
   in `ANALYSIS_ADDITIONS`; `rendered-strings.json` gains `Pruning edge · # level, # rows` (`--write` also dropped
-  `Latent heavies · # level, # row`, no page renders it); `quality_reference.json` `bga/edge_whatif.py` 568 → 602 lines.
+  `Latent heavies · # level, # row`, no page renders it); `quality_reference.json` `bga/edge_whatif.py` 568 → 635 lines.
 
-**Mutation table** (`tests/unit/test_analyze_proposes_the_edge_that_prunes_the_chain.py`, 17 tests; applied to and
+**Review (Codex, #354)**: every candidate held its pruned set (2,094,081 members at 2,048 links). `_pruning` keeps the
+dominator tree in preorder with subtree spans; the bound reads a subtree's work from prefix sums and its chain from the
+span, and only a replayed candidate builds its set. tracemalloc peak of `_pruning` on one chain, before → after: 512
+links 11.2 → 0.4 MiB, 1,024 43.6 → 0.7, 2,048 172.5 → 1.4, 4,096 686.3 → 2.7; the whole pass at 4,096 687.3 → 8.2 MiB.
+Unchanged: 3,000 fuzz DAGs' sets equal the old ones and per-edge closures, 300 fuzz runs' proposals the old ones, and
+cap783, A, scale and xl read the same (doxygen → libxml2 -20.1%). Guard: a 2,048-link chain under 6x the 512 peak.
+
+**Mutation table** (`tests/unit/test_analyze_proposes_the_edge_that_prunes_the_chain.py`, 18 tests; applied to and
 restored from copies of `bga/edge_whatif.py`, `bga/analyzer.py`, `bga/findings.py`, `PYTHONDONTWRITEBYTECODE=1`):
 
 | mutation | reddened | run printed |
 |---|---|---|
-| drop the closure filter (`consumers[p] == {s}`, roots, a target's only dependency) | all but the violated trace | 16 failed, 1 passed |
-| a target's only dependency admitted / every edge into a target refused | 11 tests incl. only dependency / only dependency | 11 / 1 failed |
-| threshold 0 / 0.015 / 0.025 | strictly over 2%, reorders alone, and others | 7 / 3 / 4 failed |
-| row check `>` → `>=` / → `removed > 0` | strictly over 2% / and bound over the line (p → s at 1.07%) | 1 / 2 failed |
-| runtime edges admitted as candidates | candidates[chain], named candidates, listed | 3 failed, 14 passed |
-| `_meet` replaced by the first consumer (set order: 2-4 by hash seed) | candidates[two-consumers], named, tie, dropped task | 4 failed, 13 passed |
-| bound over p's own tasks, not its subtree | bound over the line, said once | 2 failed, 15 passed |
-| break at `<=` (a tie skipped) | tie, the cap | 2 failed, 15 passed |
-| the bound never stops a replay | bound over the line, ordering violations, long chain, saturated star | 4 failed, 13 passed |
-| stop after the first replay | bound, tie, ordering violations, long chain, the cap, said once, only dependency | 7 failed, 10 passed |
-| the busiest-resource term dropped / the chain never refined | bound, star / ordering violations, long chain | 2 / 2 failed |
-| the cap dropped, best first / most pruned first; cap 24 → 30; `replay_cap` never set | the cap | 1 failed each |
-| the cap not named / names said twice | said once | 1 failed each |
-| the analyzer's ordering-violation reason dropped | violated trace, ordering violations | 2 failed, 15 passed |
-| the soundness check dropped / `sound` ignored | violated trace, dropped task / dropped task | 2 / 1 failed |
-| no-slot resource ignored / replay under its chain ignored / both | - (behind `UNSOUND` on every fixture) | 17 passed |
-| most-pruned-first pricing off | bound, violated, dropped task, ordering violations, the cap | 5 failed, 12 passed |
-| no closure filter, priced by the whole saving | every test | 17 failed |
-| severity `medium` | listed | 1 failed, 16 passed |
-| restored (sha256 of the three files equal to before) | - | 17 passed |
+| drop the closure filter (`consumers[p] == {s}`, roots, a target's only dependency) | all but the violated trace | 17 failed, 1 passed |
+| a target's only dependency admitted / every edge into a target refused | 12 tests incl. only dependency / only dependency | 12 / 1 failed |
+| every pruned set held / a span one short / subtree work not summed | deep chain / 10 tests / bound, cap, said once | 1 / 10 / 3 failed |
+| threshold 0 / 0.015 / 0.025; row check `>=` / `removed > 0` | strictly over 2%, reorders alone, bound over the line (p → s at 1.07%) | 7 / 3 / 4; 1 / 2 failed |
+| runtime edges admitted / `_meet` replaced by the first consumer | candidates[chain], named, listed / two-consumers, named, tie | 3 / 2-4 failed (hash seed) |
+| break at `<=` / the bound never stops a replay / stop after the first replay | tie, cap / bound, ordering, long chain, star / 7 tests | 2 / 4 / 7 failed |
+| bound over p's own tasks / busiest-resource term dropped / chain never refined | bound, said once / bound, star / ordering, long chain | 2 / 2 / 2 failed |
+| the cap dropped, best first / most pruned first; cap 24 → 30; `replay_cap` never set; not named; names said twice | the cap / said once | 1 failed each |
+| ordering-violation reason dropped / soundness check dropped / `sound` ignored | violated, ordering / violated, dropped / dropped | 2 / 2 / 1 failed |
+| no-slot resource ignored / replay under its chain ignored / both | - (behind `UNSOUND` on every fixture) | 18 passed |
+| most-pruned-first pricing off / severity `medium` | bound, violated, dropped, ordering, cap / listed | 5 / 1 failed |
+| no closure filter, priced by the whole saving | every test | 18 failed |
+| restored (sha256 of the three files equal to before) | - | 18 passed |

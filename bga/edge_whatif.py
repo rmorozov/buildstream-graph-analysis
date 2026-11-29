@@ -325,44 +325,70 @@ def _dominators(graph):
     return roots, consumers, idom, order
 
 
+class _Tree:
+    """The dominator tree in preorder: v's subtree is `pre[tin[v]:tin[v] + size[v]]`, linear however deep (UX-1401)."""
+
+    def __init__(self, idom, order):
+        kids: dict[Optional[str], list[str]] = {}
+        for v in order:
+            kids.setdefault(idom[v], []).append(v)
+        self.pre: list[str] = []
+        self.tin: dict[str, int] = {}
+        stack = list(reversed(kids.get(None, ())))
+        while stack:
+            v = stack.pop()
+            self.tin[v] = len(self.pre)
+            self.pre.append(v)
+            stack.extend(reversed(kids.get(v, ())))
+        self.size: dict[str, int] = {}
+        for v in reversed(self.pre):
+            self.size[v] = 1 + sum(self.size[c] for c in kids.get(v, ()))
+
+    def span(self, v) -> tuple[int, int]:
+        return self.tin[v], self.tin[v] + self.size[v]
+
+    def members(self, v) -> frozenset:
+        lo, hi = self.span(v)
+        return frozenset(self.pre[lo:hi])
+
+
 def _pruning(graph):
-    """`({P: (edge, pruned)}, {P: nearest candidate dominating P})` for every edge whose removal prunes."""
+    """`({P: edge}, {P: nearest candidate dominating P}, tree)` for every edge whose removal prunes P's subtree."""
     roots, consumers, idom, order = _dominators(graph)
-    below: dict[str, set[str]] = {}
-    for v in reversed(order):
-        below.setdefault(v, set()).add(v)
-        up = idom[v]
-        if up is not None:
-            below.setdefault(up, set()).update(below[v])
     build = {(d.predecessor, d.successor) for d in graph.dependencies if d.dependency_type != "runtime"}
+    feeding: dict[str, int] = {}
+    for p, s in build:
+        if p in idom and s in roots:
+            feeding[s] = feeding.get(s, 0) + 1
     # a target's only dependency is the build itself: dropping it is no recipe question
-    alone = {s for s in roots if sum(1 for p, t in build if t == s and p in idom) == 1}
+    alone = {s for s, n in feeding.items() if n == 1}
     found = {
-        p: ((p, s), frozenset(below[p]))
-        for p, s in sorted(build)
-        if p in idom and p not in roots and s not in alone and consumers[p] == {s}
+        p: (p, s) for p, s in sorted(build) if p in idom and p not in roots and s not in alone and consumers[p] == {s}
     }
     parent: dict[str, Optional[str]] = {}
     for v in order:
         up = idom[v]
         parent[v] = None if up is None else (up if up in found else parent[up])
-    return found, parent
+    return found, parent, _Tree(idom, order)
 
 
 def pruning_edges(graph) -> dict[tuple[str, str], frozenset]:
     """Build edges whose removal shrinks the targets' closure, each with what it prunes: P's dominator subtree.
 
-    P is no root, S is P's only consumer in the closure, and P is not a target's only dependency.
+    P is no root, S is P's only consumer in the closure, and P is not a target's only dependency. Every pruned set is
+    built here; `proposals` builds only the ones it replays.
     """
-    return dict(sorted(_pruning(graph)[0].values()))
+    found, _parent, tree = _pruning(graph)
+    return dict(sorted((edge, tree.members(p)) for p, edge in found.items()))
 
 
-def _longest(order, deps, dur, gone) -> int:
-    """The longest dependency chain over tasks not `gone`: no replay of them finishes sooner."""
+def _longest(order, deps, dur, gone=({}, 0, 0)) -> int:
+    """The longest dependency chain over tasks not `gone`, `(at, lo, hi)`: those at `[lo, hi)`; no replay is shorter."""
+    at, lo, hi = gone
     finish: dict[str, int] = {}
     best = 0
     for key in order:
-        if key in gone:
+        if lo <= at.get(key, -1) < hi:
             continue
         start = 0
         for dep in deps[key]:
@@ -430,6 +456,15 @@ def _loads(replayer, keys, dur, capacities):
     return {r: (w, s) for r, (w, s) in work.items()}, held
 
 
+def _prefix_work(pre, keys_of, held, dur, loads) -> dict[str, list[int]]:
+    """`{resource: sums}`: the work on `resource` of the first i elements in preorder, so a subtree's is a difference."""
+    sums = {r: [0] * (len(pre) + 1) for r in loads}
+    for i, v in enumerate(pre):
+        for r, column in sums.items():
+            column[i + 1] = column[i] + sum(dur[k] for k in keys_of.get(v, ()) if r in held[k])
+    return sums
+
+
 def proposals(graph, scheduler, unsound: Optional[str] = None) -> Optional[dict]:
     """The pruning edges priced by work removed alone (UX-1398), the top few over `PRUNING_SHARE_LINE`, most first.
 
@@ -447,36 +482,34 @@ def proposals(graph, scheduler, unsound: Optional[str] = None) -> Optional[dict]
     gated = _gated(scheduler.tasks, gating_pairs(graph.dependencies), set())
     if not gated:
         return None
-    found, parent = _pruning(graph)
+    found, parent, tree = _pruning(graph)
     capacities = compute_default_capacities(run_context)
     replayer = ReplayScheduler(list(gated), run_context)
     before = replayer.replay(capacities).makespan_us
     order, deps, dur, keys_of, sound = _task_order(gated)
     loads, held = _loads(replayer, list(dur), dur, capacities)
-    if unsound is None and not (sound and loads is not None and before >= _longest(order, deps, dur, set())):
+    if unsound is None and not (sound and loads is not None and before >= _longest(order, deps, dur)):
         unsound = UNSOUND
+    at = {k: tree.tin[v] for v, ks in keys_of.items() if v in tree.tin for k in ks}
+    below = _prefix_work(tree.pre, keys_of, held, dur, loads or {})
 
     def removed(p):
-        return max(0, before - removed_only(gated, run_context, found[p][1], capacities).makespan_us)
+        return max(0, before - removed_only(gated, run_context, tree.members(p), capacities).makespan_us)
 
     def bound(p, chain):
-        gone = set().union(*(keys_of.get(v, ()) for v in found[p][1]))
-        left = {r: w for r, (w, _s) in (loads or {}).items()}
-        for k in gone:
-            for r in held[k]:
-                left[r] -= dur[k]
-        busiest = max((left[r] / s for r, (_w, s) in (loads or {}).items()), default=0)
-        return before - max(_longest(order, deps, dur, gone) if chain else 0, busiest)
+        lo, hi = tree.span(p)
+        busiest = max(((w - below[r][hi] + below[r][lo]) / s for r, (w, s) in (loads or {}).items()), default=0)
+        return before - max(_longest(order, deps, dur, (at, lo, hi)) if chain else 0, busiest)
 
     if not before:
         searched, capped = {}, False
     elif unsound:
-        ranked = sorted(found, key=lambda p: (-len(found[p][1]), found[p][0]))
+        ranked = sorted(found, key=lambda p: (-tree.size[p], found[p]))
         searched, capped = {p: removed(p) for p in ranked[:PRICED_AT_MOST]}, len(ranked) > PRICED_AT_MOST
     else:
         searched, capped = _best_first(found, parent, before, removed, bound)
     rows = [
-        {"edge": list(found[p][0]), "removed_us": int(r), "share": r / before, "pruned": len(found[p][1])}
+        {"edge": list(found[p]), "removed_us": int(r), "share": r / before, "pruned": tree.size[p]}
         for p, r in searched.items()
         if r / before > PRUNING_SHARE_LINE
     ]
@@ -503,7 +536,7 @@ def _best_first(found, parent, before, removed, bound) -> tuple[dict, bool]:
     children: dict[Optional[str], list[str]] = {}
     for p in sorted(found):
         children.setdefault(parent[p], []).append(p)
-    heap, priced = [(-bound(p, False), found[p][0], p, False) for p in children.get(None, ())], {}
+    heap, priced = [(-bound(p, False), found[p], p, False) for p in children.get(None, ())], {}
     heapq.heapify(heap)
     while heap:
         most, edge, p, exact = heapq.heappop(heap)
@@ -518,7 +551,7 @@ def _best_first(found, parent, before, removed, bound) -> tuple[dict, bool]:
             return priced, True
         priced[p] = removed(p)
         for child in children.get(p, ()):
-            heapq.heappush(heap, (-bound(child, False), found[child][0], child, False))
+            heapq.heappush(heap, (-bound(child, False), found[child], child, False))
     return priced, False
 
 

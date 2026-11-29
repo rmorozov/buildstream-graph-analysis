@@ -337,3 +337,29 @@ def test_the_targets_only_dependency_is_never_proposed(tmp_path):
     assert listed(analyzer) == [(1_000 * MS, ["a.bst", "b.bst"])]
     beside = analyzed(write_run(tmp_path / "beside", BESIDE, BESIDE_EDGES, ("t.bst",)))
     assert listed(beside) == [(1_500 * MS, ["b.bst", "t.bst"]), (1_000 * MS, ["a.bst", "b.bst"])] == exhaustive(beside)
+
+
+def test_a_deep_chain_holds_its_pruned_sets_in_linear_space():
+    """A 2,048-link chain once stored 2,094,081 pruned-set members (172.5 MiB); its preorder stores 2,048."""
+    import tracemalloc
+    from types import SimpleNamespace as N
+
+    from bga.edge_whatif import _pruning
+
+    def peak(n):
+        uids = [f"e{k:05d}.bst" for k in range(n)]
+        graph = N(
+            elements=[N(uid=u, requested_target=u == uids[-1]) for u in uids],
+            dependencies=[N(predecessor=a, successor=b, dependency_type="build") for a, b in zip(uids, uids[1:])],
+        )
+        tracemalloc.start()
+        try:
+            found, _parent, tree = _pruning(graph)
+            return tracemalloc.get_traced_memory()[1], found, tree
+        finally:
+            tracemalloc.stop()
+
+    small, _found, _tree = peak(512)
+    big, found, tree = peak(2_048)
+    assert (len(found), len(tree.pre), tree.size["e02046.bst"]) == (2_046, 2_048, 2_047)
+    assert big < 6 * small, f"4x the links took {big / small:.1f}x the memory ({small:,} -> {big:,} B)"

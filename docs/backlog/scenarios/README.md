@@ -33,7 +33,6 @@ task file, which is the only place it ever lived twice.
 | UX-1361 | [the weekly real-project capture cannot go dark without someone hearing](UX-1361-the-weekly-real-project-capture-cannot-go-dark.md) | capture | High | R4 | 🟡 In Progress |
 | UX-1376 | [`correlate` on a run with no Plane 2 answers in the format it was asked for](UX-1376-correlate-without-plane-2-answers-in-its-format.md) | cli | Low | R3 | 🔴 Not Started |
 | UX-1383 | [a dependabot pip pull request arrives with its lock](UX-1383-a-dependabot-pip-pr-arrives-with-its-lock.md) | guards | Medium | every dependabot pip bump | 🟡 In Progress |
-| UX-1397 | [an element starved by its siblings is not called compute-bound](UX-1397-an-element-starved-by-its-siblings-is-not-called-compute-bound.md) | analysis | High | R1, R2, R5 | 🟡 In Progress |
 | UX-1399 | [Plane 2 attributes elements that build at the same time](UX-1399-plane-2-attributes-elements-that-build-at-the-same-time.md) | capture | High | R2, R1 | 🟡 In Progress |
 | UX-1405 | [the builders replay says when its durations were measured contended](UX-1405-the-builders-replay-says-its-durations-were-contended.md) | analysis | High | R5, R1 | 🟡 In Progress |
 

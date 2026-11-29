@@ -1,6 +1,6 @@
 # UX-1397: an element starved by its siblings is not called compute-bound
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R1, R2, R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R1, R2, R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_an_element_starved_by_its_siblings_is_not_called_compute_bound.py`
 
@@ -128,4 +128,4 @@ with only the aggregates reads "contention measured, cause not attributed". That
 Reverted from copies; 20 passed after, both files byte-identical. `make lint` clean. Touching selection
 (`dev_touching.py --base 483e95a7 --list`, 308 files, `pytest -n 2` in three chunks): 6343 passed, 105 skipped, 0 failed.
 
-Field reading pending: starved minutes on a fresh builders-4 capture.
+**Field reading:** run 46247207410 (783dba2b incremental b4, AMD EPYC 9V45, 4 logical / 2 physical), `captures/fdsdk/783dba2b-incremental-b4j4-46247207410`: cmake-stage1 `starved_wall_s` 22.1, `starved_lost_s` 13.0, `starved_sibling_lost_s` 13.0, siblings openssl 22.1 s, icu 20.1 s, meson 15.3 s; python3 74.1 s starved, 44.7 s lost, all beside git-minimal; doxygen 2.0 s starved, 0 sibling. All under the 2 min line, so `bga correlate` names no starved element on this run; cmake-stage1 built in 19.7 min here against 33.7 min on cold capture A.

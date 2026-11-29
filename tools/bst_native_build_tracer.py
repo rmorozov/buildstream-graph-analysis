@@ -4183,12 +4183,14 @@ def _is_element_build_driver(cmd: str) -> bool:
     """
     if "--build" in cmd:
         return True
-    return any(os.path.basename(token) in _BUILD_DRIVER_BINARIES for token in cmd.split())
+    if "make" not in cmd and "ninja" not in cmd:  # every driver name holds one of the two
+        return False
+    return any(token.rpartition("/")[2] in _BUILD_DRIVER_BINARIES for token in cmd.split())
 
 
 def _binary_name(cmd: str) -> str:
     first = cmd.split(" ", 1)[0] if cmd else ""
-    return os.path.basename(first) if first else "(unknown)"
+    return first.rpartition("/")[2] if first else "(unknown)"
 
 
 # UX-23: real, confirmed sources of spurious per-element/per-invocation
@@ -6426,7 +6428,7 @@ class _BinaryCost:
         element = record.get("element")
         if not element:
             return
-        binary = os.path.basename((record.get("cmd") or "").split(" ")[0]) or "unknown"
+        binary = (record.get("cmd") or "").split(" ", 1)[0].rpartition("/")[2] or "unknown"
         entry = self.per_element.setdefault(element, {})
         stat = entry.setdefault(binary, {"count": 0, "cpu_us": 0, "wall_s": 0.0, "measured": 0})
         stat["count"] += 1
@@ -6533,7 +6535,7 @@ class _BlockedTime:
         if not element:
             self.pair.append(-1)
             return
-        binary = os.path.basename((record.get("cmd") or "").split(" ")[0]) or "unknown"
+        binary = (record.get("cmd") or "").split(" ", 1)[0].rpartition("/")[2] or "unknown"
         ids = self.pair_ids.setdefault(element, {})
         pair = ids.get(binary)
         if pair is None:
@@ -7087,7 +7089,7 @@ def _executable_candidates(cmd: str) -> list[str]:
             # A flag: whatever the program was, it has already appeared.
             # `sh -c '<script>'` runs a script, not a program named `-c`.
             break
-        base = os.path.basename(token)
+        base = token.rpartition("/")[2]
         candidates.append(base)
         if base not in _ARGV0_WRAPPERS:
             break  # this is the program itself

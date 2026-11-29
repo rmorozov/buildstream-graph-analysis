@@ -569,16 +569,20 @@ def _builder_pool_recommendation(analyzer, result) -> dict:
 
 
 def _starved_calibration(scheduler, native_report: Optional[dict], builders: int) -> tuple[Optional[dict], dict]:
-    """UX-1405: per build task with Plane 2's `starved_lost_s`, UX-14 points (builders, dur) and (1, dur - lost),
-    beside the contended share the line names, or why it is unmeasured."""
+    """UX-1405: per build task with Plane 2's `starved_sibling_lost_s`, UX-14 points (builders, dur) and
+    (1, dur - lost), beside the contended share the line names, or why it is unmeasured."""
     from bga.ingest.models import TaskKind
     from bga.units import s_to_us
 
     rows = [row for row in (native_report or {}).get('per_element_parallelism') or [] if row.get('element')]
+    known_rows = {
+        row['element']: row for row in rows if row.get('starved_lost_s') is not None and not row.get('starved_unknown')
+    }
+    # Review (Codex, #354): only the part beside a sibling build is a builder count's to remove.
     lost_by_uid = {
-        row['element']: s_to_us(row['starved_lost_s'])
-        for row in rows
-        if row.get('starved_lost_s') is not None and not row.get('starved_unknown')
+        uid: s_to_us(row['starved_sibling_lost_s']) or 0
+        for uid, row in known_rows.items()
+        if row.get('starved_sibling_lost_s') is not None
     }
     tasks = list(getattr(scheduler, 'tasks', None) or ())
     task_us = sum(task.dur_us for task in tasks)
@@ -586,7 +590,7 @@ def _starved_calibration(scheduler, native_report: Optional[dict], builders: int
     for task in tasks:
         if task.task_key.task_kind == TaskKind.BUILD:
             attempts.setdefault(task.task_key.element_uid, []).append(task)
-    measured = [uid for uid in attempts if uid in lost_by_uid]
+    measured = [uid for uid in attempts if uid in known_rows]
     if not measured:
         if native_report is None:
             reason = "no Plane 2 report"
@@ -597,7 +601,9 @@ def _starved_calibration(scheduler, native_report: Optional[dict], builders: int
         return None, {'known': False, 'reason': reason, 'builders': builders}
     calibration: dict = {}
     lost_us = 0
-    for uid in measured:
+    attributed = [uid for uid in measured if uid in lost_by_uid]
+    starved_us = {uid: s_to_us(known_rows[uid]['starved_lost_s']) or 0 for uid in measured}
+    for uid in attributed:
         # A retried element's starved time splits over its BUILD attempts by duration, counted once.
         spent = sum(task.dur_us for task in attempts[uid])
         for task in attempts[uid]:
@@ -613,8 +619,12 @@ def _starved_calibration(scheduler, native_report: Optional[dict], builders: int
     contention = {
         'known': True,
         'lost_us': lost_us,
+        'starved_us': sum(starved_us.values()),
+        'outside_us': sum(max(0, starved_us[uid] - lost_by_uid[uid]) for uid in attributed),
+        'unattributed_us': sum(starved_us[uid] for uid in measured if uid not in lost_by_uid),
         'task_us': task_us,
         'builders': builders,
+        'attributed': len(attributed),
         'measured': len(measured),
         'elements': len(attempts),
     }
@@ -994,22 +1004,38 @@ def _contention_note(contention: Optional[dict]) -> str:
         return ""
     if not contention['known']:
         return f" (contention unmeasured: {contention['reason']}, so it assumes durations do not change with builders)"
-    count, lost = contention['builders'], contention['lost_us']
-    share = lost / contention['task_us'] if contention['task_us'] else 0.0
-    measured, elements = contention['measured'], contention['elements']
-    starved = f"{qty.duration(lost)} starved"
-    if measured == elements:
-        held = f"taken off each element below {count} builders" if count > 1 else "durations held above 1 builder"
-        return f" ({share:.1%} of task time measured contended at {count}, {starved}, {held})"
-    held = f"taken off below {count} builders; the rest replay unchanged" if count > 1 else "held above 1 builder"
-    return f" ({measured} of {elements} elements measured contended at {count}: {share:.1%} of task time, {starved}, {held})"
+    count, lost, starved = contention['builders'], contention['lost_us'], contention['starved_us']
+    share = f"{starved / contention['task_us'] if contention['task_us'] else 0.0:.1%} of task time"
+    attributed, measured, elements = contention['attributed'], contention['measured'], contention['elements']
+    if not attributed:
+        return (
+            f" (contention measured, cause not attributed: {share} at {count}, {qty.duration(starved)} starved; "
+            "the replay holds durations as measured)"
+        )
+    head = f"{share} measured contended at {count}"
+    if measured < elements:
+        head = f"{measured} of {elements} elements measured contended at {count}, {share}"
+    if count <= 1:
+        parts = [f"{qty.duration(starved)} starved, durations held above 1 builder"]
+    elif lost:
+        who = "each element" if attributed == elements else f"{attributed} of {elements} elements"
+        parts = [f"{qty.duration(lost)} starved beside sibling builds, taken off {who} below {count} builders"]
+    else:
+        parts = ["none of it beside sibling builds, so the replay holds durations as measured"]
+    if count > 1 and contention['outside_us']:
+        parts.append(f"{qty.duration(contention['outside_us'])} lost to outside load, not recoverable by builders")
+    if contention['unattributed_us']:
+        parts.append(f"{qty.duration(contention['unattributed_us'])} with no cause attributed, replayed unchanged")
+    if measured < elements:
+        parts.append("the rest replay unchanged")
+    return f" ({head}: {'; '.join(parts)})"
 
 
 def _durations_held(recommendation: dict) -> str:
     """UX-1405: the approaches header's account of the replay's durations."""
     contention = recommendation.get('sweep_contention') or {}
-    if contention.get('known') and contention['builders'] > 1:
-        return f"durations less starved time below {contention['builders']} builders"
+    if contention.get('lost_us') and contention['builders'] > 1:
+        return f"durations less sibling-starved time below {contention['builders']} builders"
     return "durations held fixed"
 
 
@@ -1085,8 +1111,9 @@ def _full_sections(args: argparse.Namespace) -> frozenset:
 
 #: UX-1405: `bga sweep --plane2`'s model note when this capture's starved time is applied.
 _STARVED_SWEEP_NOTE = (
-    "Below {builders} builders each task with measured starved time (Plane 2) replays its measured duration less "
+    "Below {builders} builders each task starved beside a sibling build (Plane 2) replays its measured duration less "
     "that starved time - derived from this one capture at {builders} builders, not calibrated from captured runs; "
+    "time lost to outside load or with no cause attributed stays in; "
     "at and above {builders} durations are as observed, so contention there is not modelled, and a makespan that "
     "rises with builders is that model's shape."
 )

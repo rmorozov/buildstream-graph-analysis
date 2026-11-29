@@ -76,45 +76,54 @@ bga sweep (b4, --plane2, --max-capacity 4): 6317.30 / 3585.95 / 3567.80 / 3567.8
 Synthetic runs at builders 4 on 4 cores (`tests/unit/test_the_builders_replay_says_its_durations_were_contended.py`):
 
 ```text
-[100/100 s, lost 40/30] puts 2 at 80.0 s against 2.2 min at 1 (35.0% of task time measured contended at 4, 70.0 s
-                        starved, taken off each element below 4 builders); walls 130 / 80 / 90 / 100 s
-[b unknown]             against 2.7 min at 1 (1 of 2 elements measured contended at 4: 20.0% of task time, 40.0 s
-                        starved, taken off below 4 builders; the rest replay unchanged)
-[100/50 s, lost 60/30]  Builders (ready-set width): 2, from the replay's ready-set width
-                          No builders count proposed: no step gains 5% - this run's replay puts 4 at 1.7 min against
-                          60.0 s at 1 (60.0% of task time measured contended at 4, 1.5 min starved, ...)
-[retried 100+100, 40]   builders 1 at 160 s; 20.0% of task time, 40.0 s starved
-[builders 1]            (35.0% ... contended at 1, 70.0 s starved, durations held above 1 builder); header "held fixed"
-[no Plane 2]            against 3.3 min at 1 (contention unmeasured: no Plane 2 report, ...)
-bga sweep --plane2:     130.00 / 80.00 / 90.00 / 100.00 s, no Calibrated column, no monotonicity violations, and
-  Note: Below 4 builders each task with measured starved time (Plane 2) replays its measured duration less that
-  starved time - derived from this one capture at 4 builders, not calibrated from captured runs; ...
+[lost 40/30, all beside siblings] puts 2 at 80.0 s against 2.2 min at 1 (35.0% of task time measured contended at
+    4: 70.0 s starved beside sibling builds, taken off each element below 4 builders); walls 130 / 80 / 90 / 100 s
+[a 30 of 40 beside siblings, b aggregates only] against 2.8 min at 1 (35.0% ... at 4: 30.0 s starved beside sibling
+    builds, taken off 1 of 2 elements below 4 builders; 10.0 s lost to outside load, not recoverable by builders;
+    30.0 s with no cause attributed, replayed unchanged)
+[aggregates only] against 3.3 min at 1 (contention measured, cause not attributed: 35.0% of task time at 4, 70.0 s
+    starved; the replay holds durations as measured); header "durations held fixed"
+[lone 100 s build, 30 s lost, 0 beside siblings] no points; bga sweep --plane2 sweeps[0] 100 s, the fixed caveat
+[100/50 s, lost 60/30] No builders count proposed: no step gains 5% - this run's replay puts 4 at 1.7 min against
+    60.0 s at 1 (60.0% ...: 1.5 min starved beside sibling builds, taken off each element below 4 builders)
+[retried 100+100, 40] builders 1 at 160 s; 20.0% of task time, 40.0 s starved
+bga sweep --plane2: 130.00 / 80.00 / 90.00 / 100.00 s, no Calibrated column, no monotonicity violations, and
+  Note: Below 4 builders each task starved beside a sibling build (Plane 2) replays its measured duration less ...
 ```
 
-The guard: 15 passed. Touching selector against `5bdf26b5` (228 files) green in five `-n 2` chunks: 635, 639, 804,
-797 and 2534 passed. Growth edits: `test_the_loop_stays_fast.py`'s ceiling `max` 223 -> 224 (its own comment-per-growth
-convention), `test_the_builders_line_reads_this_runs_sweep.py`'s `at 1;` now `at 1 (contention`.
+The guard: 18 passed. Touching selector against `bbcb661d` (226 files) green in five `-n 2` chunks: 635, 674, 804,
+813 and 2502 passed. Growth edits (rework 0): `test_the_loop_stays_fast.py`'s ceiling `max` 223 -> 224,
+`test_the_builders_line_reads_this_runs_sweep.py`'s `at 1;` now `at 1 (contention`.
 
-**Decision deviations** (the session's, rework 1): a retried element's `starved_lost_s` splits over its BUILD attempts
-by duration, counted once, and the points key on the attempt (`capacity_sweep` reads a 4-tuple key first -
+**Decision deviations** (the session's, rework 1): a retried element's lost time splits over its BUILD attempts by
+duration, counted once, and the points key on the attempt (`capacity_sweep` reads a 4-tuple key first -
 `bga/replay/scheduler.py`, `CalibrationKey` widened); a partly measured run names "N of M elements"; `bga sweep`'s
 starved path swaps the fixed-duration caveat in text and JSON for the starved note, drops the Calibrated column and the
 monotonicity list; a contention-aware sweep with no 5% step still prints its walls and share.
 
-| mutation | red (of 15) |
+**Review (Codex, #354)**: a lone build starved by outside load was calibrated as if fewer builders removed it. The
+points now come from `starved_sibling_lost_s` only (UX-1397's review fields); outside-load lost is named as not
+recoverable by builders, and a row with only the old aggregates says "contention measured, cause not attributed" and
+replays unchanged. The approaches header reads "less sibling-starved time" only when some was subtracted.
+
+| mutation | red (of 18) |
 |---|---|
-| M1 calibration built with lost 0 / M11 low point at 2, not 1 | 8 / 3 |
-| M2 `_own_sweep` passes no calibration | 7 |
+| N1 points from `starved_lost_s` / N2 aggregates read as all-sibling | 2 / 3 |
+| N3 outside load not named / N4 unattributed not named / N9 outside = all starved | 2 / 1 / 5 |
+| N5 aggregate-only sentence dropped / N6 header ignores a zero subtraction | 1 / 1 |
+| N7 "none of it beside sibling builds" dropped / N8 "each element" on measured, not attributed | 1 / 1 |
+| M1 calibration built with lost 0 / M11 low point at 2, not 1 | 9 / 3 |
+| M2 `_own_sweep` passes no calibration / M6 the share reads 0 | 8 / 8 |
 | M3 `bga sweep` skips the starved points / M3b its `--resource PROCESS` gate dropped | 2 / 1 |
 | M4 the unmeasured note returns `''` / M5 the no-report reason falls through | 2 / 1 |
-| M6 the share reads `0 * lost` | 5 |
-| M7 header always "held fixed" / M7b its builders gate / M7c its known gate dropped | 1 / 1 / 1 |
-| M8 retry lost not split / M9 key drops the attempt / M9b `capacity_sweep` ignores it | 2 / 3 / 8 |
+| M7 header always "held fixed" / M7b its builders gate dropped | 1 / 1 |
+| M8 retry lost not split / M9 key drops the attempt / M9b `capacity_sweep` ignores it | 2 / 3 / 9 |
 | M10 lost not capped at duration / M12 `starved_unknown` filter / M13 non-BUILD calibrated | 1 / 1 / 1 |
-| M14 `builders > 1` gate / M15 mixed says "each element" / M24 "the rest" dropped | 1 / 1 / 1 |
-| M16 the builders-1 wording dropped | 1 |
-| M17 no-5% sweep returns `None` / M18 its line not printed | 2 / 1 |
+| M14 `builders > 1` gate / M15 unmeasured count not named / M24 "the rest" dropped | 1 / 1 / 1 |
+| M16 the builders-1 wording dropped / M17 no-5% sweep returns `None` / M18 its line not printed | 1 / 2 / 1 |
 | M19 sweep keeps the fixed caveat / M22 text / M23 JSON print it | 2 / 1 / 1 |
 | M20 Calibrated column kept / M21 monotonicity list kept | 2 / 2 |
+
+The header's `known` gate (rework 1's M7c) is gone: `lost_us` implies it, and the mutation survived as equivalent.
 
 Field reading pending: builders-1 replay within 15% of 1.04 h on a capture with starved fields.

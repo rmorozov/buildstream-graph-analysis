@@ -222,6 +222,7 @@ VOCABULARIES = {
                 "before the build",
                 "run directory",
                 "Plane 2 report",
+                "raw log copy-out",
                 "raw log gzip",
                 "analyze",
                 "element slice",

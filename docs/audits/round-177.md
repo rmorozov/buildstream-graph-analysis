@@ -39,5 +39,6 @@ the recommended one shipped.
 | role | model | effort | task | outcome | cost |
 |---|---|---|---|---|---|
 | triager | haiku-5-5 | medium | PR #355 CI reds on 8d397fa3 | 3 real reds, all this round's bookkeeping | — |
+| triager | haiku-5-5 | medium | PR #355 CI red on c2b42adc | 1 real red, UX-1434's phase off the tail vocabulary | — |
 
 The session measured and wrote all five rows itself.

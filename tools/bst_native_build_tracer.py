@@ -4730,11 +4730,51 @@ def _union_s(cuts: list[tuple[float, float]]) -> float:
     return total
 
 
-def _starved_by_siblings(starved: list[tuple[float, float, float]], others, reference: float) -> dict:
-    """UX-1397 review: of the starved windows `(t0, t1, cores)`, the part another element's span overlaps, and whose."""
+class _ActiveIntervals:
+    """UX-1397 review 2: the seconds each element had a process alive, as disjoint `(start, end, element)` runs."""
+
+    def __init__(self, processes: dict[str, tuple[array.array, array.array]], unrecorded=()):
+        self.unrecorded = sorted(unrecorded)
+        runs = []
+        for element, (starts, ends) in processes.items():
+            reach = None
+            for a, b in sorted(zip(starts, ends)):
+                if reach is not None and a <= reach[1]:
+                    reach[1] = max(reach[1], b)
+                    continue
+                reach = [a, b, element]
+                runs.append(reach)
+        self.runs = sorted((a, b, element) for a, b, element in runs)
+        self.starts = [a for a, _, _ in self.runs]
+        self.reach = list(itertools.accumulate((b for _, b, _ in self.runs), max))
+
+    def beside(self, element: str, lo: float, hi: float) -> list[tuple[float, float, str]]:
+        """The other elements' runs overlapping `(lo, hi)`: runs before `first` all end by `lo`, from `last` on start after `hi`."""
+        first = bisect.bisect_right(self.reach, lo)
+        last = bisect.bisect_left(self.starts, hi)
+        return [run for run in self.runs[first:last] if run[2] != element and run[1] > lo]
+
+    def unrecorded_beside(self, element: str, lo: float, hi: float) -> list[tuple[float, float, str]]:
+        """Sampled windows of other elements with no recorded process at all, overlapping `(lo, hi)`."""
+        return [run for run in self.unrecorded if run[2] != element and run[0] < hi and run[1] > lo]
+
+
+def _starved_by_siblings(
+    starved: list[tuple[float, float, float]], others: Optional[_ActiveIntervals], element: str, reference: float
+) -> dict:
+    """UX-1397 review: of the starved windows `(t0, t1, cores)`, the part another element had a process alive in, and whose.
+
+    No intervals (`others` is None), or a sibling sampled building in a starved window with no recorded process, is a
+    cause unknown: the sibling fields stay None, never read as no sibling."""
+    unknown = {"starved_sibling_wall_s": None, "starved_sibling_lost_s": None, "starved_siblings": []}
+    if others is None:
+        return unknown
     lo = min((a for a, _, _ in starved), default=0.0)
     hi = max((b for _, b, _ in starved), default=0.0)
-    near = [(a, b, name) for a, b, name in others or () if a < hi and b > lo]
+    blind = others.unrecorded_beside(element, lo, hi)
+    if any(s < b and e > a for a, b, _ in starved for s, e, _ in blind):
+        return unknown
+    near = others.beside(element, lo, hi)
     wall, lost, by_name = 0.0, 0.0, {}
     for a, b, cores in starved:
         cuts = [(max(a, s), min(b, e), name) for s, e, name in near if s < b and e > a]
@@ -4751,9 +4791,11 @@ def _starved_by_siblings(starved: list[tuple[float, float, float]], others, refe
     }
 
 
-def _starved_fields(windows, span: tuple[float, float], others=()) -> dict:
+def _starved_fields(
+    windows, span: tuple[float, float], element: str, others: Optional[_ActiveIntervals] = None
+) -> dict:
     """UX-1397: sampled wall on a host with no core idle below the element's own free-core rate, its cost, and the part
-    of it another element of the trace (`others`: `(start, end, element)` spans) was building beside it."""
+    of it another element of the trace (`others`: the seconds each had a process alive) was building beside it."""
     lo, hi = span
     clipped = [(max(a, lo), min(b, hi), cores, idle) for a, b, cores, idle in windows or () if min(b, hi) > max(a, lo)]
     fields = {
@@ -4784,7 +4826,7 @@ def _starved_fields(windows, span: tuple[float, float], others=()) -> dict:
         "uncontended_cores": reference,
         "starved_wall_s": sum(b - a for a, b, _ in starved),
         "starved_lost_s": sum((b - a) * (1.0 - cores / reference) for a, b, cores in starved),
-        **_starved_by_siblings(starved, others, reference),
+        **_starved_by_siblings(starved, others, element, reference),
     }
 
 
@@ -4827,11 +4869,17 @@ class _PerElementParallelism:
         self.span: dict[str, list[float]] = {}
         self.owners: dict[str, list[tuple[float, float, str]]] = {}
         self.processes: dict[str, tuple[array.array, array.array]] = {}
+        # UX-1397 review 2: a process with no observed exit, alive from its start as far as the interval reads go.
+        self.unexited: dict[str, array.array] = {}
+        self.latest = float("-inf")
         self.cpu_windows = cpu_windows or {}
 
     def add(self, r):
         if r["open"] or r["end_ts"] is None:
+            if r.get("start_ts") is not None:
+                self.unexited.setdefault(r["element"], array.array("d")).append(r["start_ts"])
             return
+        self.latest = max(self.latest, r["end_ts"])
         element = r["element"]
         if element not in self.starts:
             self.starts[element] = array.array("d")
@@ -4866,8 +4914,26 @@ class _PerElementParallelism:
                 current = self.requested[element]
                 self.requested[element] = value if current is None else max(current, value)
 
+    def _alive(self):
+        """`(processes, unrecorded)` for `_ActiveIntervals`: an unexited process runs to the end of its element's span
+        (the last finish of the trace when it has none); sampled windows of elements with no process at all."""
+        alive = {}
+        for element in self.processes.keys() | self.unexited.keys():
+            starts, ends = self.processes.get(element, (array.array("d"), array.array("d")))
+            starts, ends = array.array("d", starts), array.array("d", ends)
+            stop = self.span[element][1] if element in self.span else self.latest
+            for at in self.unexited.get(element, ()):
+                starts.append(at)
+                ends.append(max(at, stop))
+            alive[element] = (starts, ends)
+        unrecorded = [
+            (a, b, element) for element, rows in self.cpu_windows.items() if element not in alive for a, b, *_ in rows
+        ]
+        return alive, unrecorded
+
     def finish(self):
         profiles = []
+        active = _ActiveIntervals(*self._alive())
         for element in self.starts:
             work_intervals = list(zip(self.starts[element], self.ends[element]))
             unclassified = self.unclassified[element]
@@ -4908,7 +4974,8 @@ class _PerElementParallelism:
                     **_starved_fields(
                         self.cpu_windows.get(element),
                         (self.span[element][0], self.span[element][1]),
-                        [(a, b, other) for other, (a, b) in self.span.items() if other != element],
+                        element,
+                        active,
                     ),
                 }
             )

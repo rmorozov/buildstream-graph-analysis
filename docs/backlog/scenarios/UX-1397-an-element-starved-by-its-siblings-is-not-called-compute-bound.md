@@ -129,3 +129,11 @@ Reverted from copies; 20 passed after, both files byte-identical. `make lint` cl
 (`dev_touching.py --base 483e95a7 --list`, 308 files, `pytest -n 2` in three chunks): 6343 passed, 105 skipped, 0 failed.
 
 **Field reading:** run 46247207410 (783dba2b incremental b4, AMD EPYC 9V45, 4 logical / 2 physical), `captures/fdsdk/783dba2b-incremental-b4j4-46247207410`: cmake-stage1 `starved_wall_s` 22.1, `starved_lost_s` 13.0, `starved_sibling_lost_s` 13.0, siblings openssl 22.1 s, icu 20.1 s, meson 15.3 s; python3 74.1 s starved, 44.7 s lost, all beside git-minimal; doxygen 2.0 s starved, 0 sibling. All under the 2 min line, so `bga correlate` names no starved element on this run; cmake-stage1 built in 19.7 min here against 33.7 min on cold capture A.
+
+**Second review (#354):** a gap between two builds of one sibling counted as contention (tracer used first-start to last-finish).
+A 0-100 s starved 40-90 s, B built 0-10 and 90-100 s: before B 50 s, A cut 100 -> 75 s at 1 builder (replay 95 s); after B 0 s, A 100 s (120 s).
+`_ActiveIntervals` merges the processes recorded under the sibling (the only per-element intervals kept; a sandbox's wrapper
+outlives its commands). A process with no exit (`open_count` 1035 of 120232) runs to its element's span end, not a gap. No Plane 1
+span here: a sibling with CPU windows and no process, over a starved window, makes the fields `None` (cause not attributed).
+Mutations (46 pass; 2 files): runs as one span 2, end overwritten 1, prefix max dropped 1, unexited ignored 1 / start-only 1,
+unrecorded ignored 2, unknown as 0.0 3, own element 10 failed; `first = 0` survives (an optimisation).

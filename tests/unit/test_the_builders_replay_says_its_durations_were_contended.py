@@ -12,6 +12,7 @@ from bga.analyzer import BuildEfficiencyAnalyzer
 from bga.cli import _STARVED_SWEEP_NOTE, _contention_note, _own_sweep, _starved_calibration
 from bga.report import SWEEP_CAPACITY_MODEL_CAVEAT
 from tests.fixtures.topologies import _build, _element, _span, write_run_dir
+from tools.bst_native_build_tracer import compute_per_element_parallelism
 
 S = 1_000_000
 TWO_WIDE = (("a.bst", 0, 100), ("b.bst", 0, 100))
@@ -245,3 +246,49 @@ def test_a_report_with_only_aggregates_replays_unchanged_and_says_the_cause_is_n
         "the replay holds durations as measured)"
     ) in _builders_line(out), out
     assert "  Approaches sized for 4 cores (replay wall, durations held fixed):" in out
+
+
+def _produced(beside, uid="a.bst"):
+    """The tracer's own row for `uid`: 0-100 s, free to 40 s, starved 40-90 s at 1.75 of 3.5 cores, free after."""
+    records = [
+        {"open": False, "element": element, "start_ts": lo, "end_ts": hi, "cmd": "make -j4", "pid": i, "ppid": 0}
+        for i, (element, lo, hi) in enumerate([(uid, 0.0, 100.0), *beside])
+    ]
+    stretches = [(40.0, 3.5, 1.5), (50.0, 1.75, 0.0), (10.0, 3.5, 1.5)]
+    windows, at = [], 0.0
+    for seconds, cores, idle in stretches:
+        windows.append((at, at + seconds, cores, idle))
+        at += seconds
+    rows = compute_per_element_parallelism(records, {uid: windows})
+    return {"per_element_parallelism": [next(row for row in rows if row["element"] == uid)]}
+
+
+def test_review_354_a_gap_between_two_builds_of_a_sibling_is_not_what_starved_the_other(tmp_path):
+    # A 0-100 s starved 40-90 s; B builds 0-10 s and 90-100 s and is absent for all 50 s of it.
+    disjoint = (("b.bst", 0.0, 10.0), ("b.bst", 90.0, 100.0))
+    spans = (("a.bst", 0, 100), ("b.bst", 0, 10), ("b.bst", 90, 10, "BUILD", 1))
+    report = _produced(disjoint)
+    (row,) = report["per_element_parallelism"]
+    assert row["starved_wall_s"] == 50.0 and row["starved_lost_s"] == 25.0, row
+    assert row["starved_sibling_wall_s"] == 0.0 and row["starved_siblings"] == [], row
+    walls, calibration, contention = _sweep(tmp_path, report, spans)
+    assert calibration is None and (contention["lost_us"], contention["outside_us"]) == (0, 25 * S), contention
+    assert walls[0] == (100 + 10 + 10) * S, walls
+    # B alive through the gap is the sibling it was named as: A's 50 starved seconds, 25 lost, A at 75 s at one builder.
+    report = _produced((("b.bst", 0.0, 100.0),))
+    assert report["per_element_parallelism"][0]["starved_siblings"] == [{"element": "b.bst", "wall_s": 50.0}]
+    walls, calibration, contention = _sweep(tmp_path, report, (("a.bst", 0, 100), ("b.bst", 0, 100)))
+    assert contention["lost_us"] == 25 * S and walls[0] == (75 + 100) * S, (walls, contention)
+
+
+def test_a_sibling_building_with_no_recorded_process_leaves_the_replay_unchanged_and_the_cause_unattributed(tmp_path):
+    records = [
+        {"open": False, "element": "a.bst", "start_ts": 0.0, "end_ts": 100.0, "cmd": "make -j4", "pid": 1, "ppid": 0}
+    ]
+    windows = [(0.0, 40.0, 3.5, 1.5), (40.0, 90.0, 1.75, 0.0), (90.0, 100.0, 3.5, 1.5)]
+    rows = compute_per_element_parallelism(records, {"a.bst": windows, "b.bst": [(30.0, 60.0, 1.0, 0.5)]})
+    report = {"per_element_parallelism": rows}
+    assert rows[0]["starved_sibling_wall_s"] is None and rows[0]["starved_lost_s"] == 25.0, rows
+    walls, calibration, contention = _sweep(tmp_path, report, (("a.bst", 0, 100), ("b.bst", 30, 30)))
+    assert calibration is None and walls[0] == 130 * S, (walls, calibration)
+    assert (contention["lost_us"], contention["unattributed_us"]) == (0, 25 * S), contention

@@ -12,7 +12,7 @@ import pytest
 
 from bga.correlate import ElementJoin, _plane1_siblings, _plane2_view, _recommend, format_correlation
 from bga.ingest.models import NormalizedTask, TaskKey, TaskKind
-from tools.bst_native_build_tracer import compute_per_element_parallelism
+from tools.bst_native_build_tracer import _starved_fields, compute_per_element_parallelism
 
 ELEMENT = "components/_private/cmake-stage1.bst"
 SIBLING = "components/openssl.bst"
@@ -124,6 +124,76 @@ def test_a_sibling_over_part_of_the_starved_windows_names_only_that_part():
     beside, outside = advice["starved-by-siblings"], advice["starved-by-outside-load"]
     assert "30.0 s of its 1.7 min (30.0%) ran" in beside and f"beside {SIBLING} (30.0 s) — about 12.9 s lost" in beside
     assert "30.0 s of its 1.7 min (30.0%) ran" in outside and "no other element building — about 12.9 s lost" in outside
+
+
+def test_a_gap_between_two_builds_of_a_sibling_is_not_contention():
+    # Review #354 round 2: B builds 0-10 s and 90-100 s, absent for the 50 s of A's starved windows.
+    row = _row(
+        (40.0, 3.5, 1.5), (50.0, 2.0, 0.0), (10.0, 3.5, 1.5), end=100.0, beside=((SIBLING, 0, 10), (SIBLING, 90, 100))
+    )
+    assert row["starved_wall_s"] == pytest.approx(50.0) and row["starved_sibling_wall_s"] == pytest.approx(0.0), row
+    assert row["starved_sibling_lost_s"] == pytest.approx(0.0) and row["starved_siblings"] == [], row
+    # The same sibling alive across the gap, as one build, is the cause.
+    row = _row((40.0, 3.5, 1.5), (50.0, 2.0, 0.0), (10.0, 3.5, 1.5), end=100.0, beside=((SIBLING, 0, 100),))
+    assert row["starved_sibling_wall_s"] == pytest.approx(50.0), row
+
+
+def test_a_sibling_with_no_intervals_leaves_the_cause_unknown():
+    starved = _starved_fields(
+        [(0.0, 40.0, 3.5, 1.5), (40.0, 90.0, 2.0, 0.0)],
+        (0.0, 100.0),
+        ELEMENT,
+        None,
+    )
+    assert starved["starved_wall_s"] == pytest.approx(50.0), starved
+    assert [starved[key] for key in ATTRIBUTION] == [None, None, []], starved
+
+
+def _produced(*processes, sampled=()):
+    """A's row (0-100 s, starved 40-90 s) beside `(element, start, end or None)` processes; `sampled`: `(element, t0, t1)`."""
+    records = _records(ELEMENT, 0.0, 100.0)
+    for pid, (element, lo, hi) in enumerate(processes, 10):
+        done = hi is not None
+        record = {"open": not done, "element": element, "start_ts": lo, "end_ts": hi, "pid": pid, "ppid": 0}
+        records.append(record | {"cmd": "make -j4"})
+    windows = _windows((40.0, 3.5, 1.5), (50.0, 2.0, 0.0), (10.0, 3.5, 1.5))
+    for element, lo, hi in sampled:
+        windows[element] = [(lo, hi, 1.0, 0.5)]
+    rows = compute_per_element_parallelism(records, windows)
+    return next(row for row in rows if row["element"] == ELEMENT)
+
+
+def test_a_wrapper_with_a_nested_child_is_alive_for_the_whole_wrapper():
+    # Sandboxes are a wrapper with children: B's wrapper 0-100 s, a child inside it at 10-20 s.
+    row = _produced((SIBLING, 0.0, 100.0), (SIBLING, 10.0, 20.0))
+    assert row["starved_sibling_wall_s"] == pytest.approx(50.0), row
+    assert [(s["element"], s["wall_s"]) for s in row["starved_siblings"]] == [(SIBLING, 50.0)], row
+
+
+def test_a_long_run_before_short_runs_of_other_elements_is_still_found():
+    # B 0-100 s starts first; nineteen short runs of ICU end by 39 s: the sorted ends are not monotonic without a prefix max.
+    shorts = [(ICU, 2.0 * k, 2.0 * k + 1.0) for k in range(1, 20)]
+    row = _produced((SIBLING, 0.0, 100.0), *shorts)
+    assert row["starved_sibling_wall_s"] == pytest.approx(50.0), row
+    assert [(s["element"], s["wall_s"]) for s in row["starved_siblings"]] == [(SIBLING, 50.0)], row
+
+
+def test_a_sibling_process_with_no_observed_exit_is_alive_to_the_end_of_its_span():
+    # B's wrapper START at 20 s lost its END: B's closed processes end at 10 s and 100 s, so it is alive 20-100 s.
+    row = _produced((SIBLING, 0.0, 10.0), (SIBLING, 20.0, None), (SIBLING, 90.0, 100.0))
+    assert row["starved_sibling_wall_s"] == pytest.approx(50.0), row
+    # With no closed process at all it runs to the last finish the trace saw (A's 100 s).
+    row = _produced((SIBLING, 20.0, None))
+    assert row["starved_sibling_wall_s"] == pytest.approx(50.0), row
+
+
+def test_a_sibling_sampled_building_with_no_recorded_process_leaves_the_cause_unknown():
+    unrecorded = _produced((ICU, 0.0, 10.0), sampled=[(SIBLING, 30.0, 60.0)])
+    assert unrecorded["starved_wall_s"] == pytest.approx(50.0), unrecorded
+    assert [unrecorded[key] for key in ATTRIBUTION] == [None, None, []], unrecorded
+    # Sampled only outside the starved windows, the other siblings' intervals still decide.
+    elsewhere = _produced((ICU, 0.0, 10.0), sampled=[(SIBLING, 0.0, 30.0)])
+    assert elsewhere["starved_sibling_wall_s"] == pytest.approx(0.0), elsewhere
 
 
 def test_a_remainder_under_a_millisecond_is_not_a_second_reading():

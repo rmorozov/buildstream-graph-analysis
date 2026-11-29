@@ -1,6 +1,6 @@
 # UX-1399: Plane 2 attributes elements that build at the same time
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R2, R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R2, R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_overlapping_sandboxes_resolve_by_their_commands.py`
 
@@ -127,7 +127,7 @@ Plane 1's own `[build:x] START Running commands` line would otherwise be opened 
 Also: `record_invocation`'s optional fields became `**fields` (PLR0913). `--element-logs` is on `report` only, because
 on `run` it pushed `capture run --help` to 75 > 72 lines. `dev_sizes.py --check` grows four cells, left to the session.
 
-Field reading pending: attribution >= 95% on a fresh cold fdsdk capture.
+**Field reading:** cold run 46253745001 (783dba2b, b4j4, AMD EPYC 9V74, tracer at `edc78ff5`), `captures/fdsdk/783dba2b-cold-b4j4-46253745001`: `invocation_correlation` resolves 107 of 107 sandboxes (103 by commands, 4 by commands and timing, 0 ambiguous, 0 unmatched, logs missing/unended 0); `element_attribution.attributed_share` 1.0 over 1,082,555 processes; matched 1,081,137 (99.87%). Every digest was recorded, so the second review's rule-out path does not fire on this capture.
 
 **Review (Codex, #354)**: (a) a holder is `settled` only when every log of it reaches its terminal Build line. An unended log with a complete block (counted `element_logs_unended`) blocks any sandbox it holds unless the digest is its own, so the reviewer's configure-then-make case is ambiguous. (b) `_read_named_log` reads only a regular file whose `realpath` lies under the root's; `../`, an absolute path, a sibling `logs-*` dir, an escaping symlink and a FIFO count as unreadable. 57 mutations from a copy, all red (A1-A7, B1-B5 new; 23 tests); offline still 32/32.
 

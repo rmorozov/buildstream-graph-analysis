@@ -57,6 +57,7 @@ is identical.
 | the old success rule (`OSError` only, no flag) | the `MemoryError` clause, 1 failed |
 | `abandon` neither cancels nor joins | the interrupt clause, 1 failed |
 | no cleanup around the final wait | the final-wait clause, 1 failed |
+| the gzip starts at any after-build phase | the ready-signal and placeholder clauses, 2 failed |
 
 **Deviation.** None.
 
@@ -67,3 +68,9 @@ had not opened yet, so it now cancels at the next chunk and joins first.
 
 **Second review (#355).** An interrupt during `finish`'s wait left the
 partial: the tail now abandons on any exception there too.
+
+**Third review (#355).** With `UX-1434` the first after-build phase is
+the copy-out, so the thread could gzip the tracer's empty placeholder
+and publish it over the moved log (30/30 in the review). The gzip now
+starts on `progress.raw_log_ready()`, which `copy_out` calls after
+`move_out` returns; no phase starts it.

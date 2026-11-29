@@ -1,5 +1,5 @@
-"""UX-1430: the raw log is gzipped on a thread from the first after-build
-phase, while the Plane 2 report still reads the plain copy.
+"""UX-1430: the raw log is gzipped on a thread once it is moved out of the
+scratch, while the Plane 2 report still reads the plain copy.
 
 3,335 elements, 248,545 processes, spine on: report 23.1 s and gzip 5.0 s
 in series -> 23.4 s together, the `.gz` byte-identical once unpacked.
@@ -46,6 +46,7 @@ class TestTheCompressionRunsDuringTheReport:
             plain = argv[argv.index("--raw-log") + 1]
             with open(plain, "wb") as handle:
                 handle.write(PAYLOAD)
+            progress.raw_log_ready()
             with progress.timed("Plane 2 report"):
                 seen["began"] = _wait_for(plain + ".gz.partial")
                 for thread in threading.enumerate():
@@ -78,6 +79,7 @@ class TestTheCompressionRunsDuringTheReport:
             plain = argv[argv.index("--raw-log") + 1]
             with open(plain, "wb") as handle:
                 handle.write(PAYLOAD)
+            progress.raw_log_ready()
             with progress.timed("Plane 2 report"):
                 pass
             seen["snapshot"] = os.path.dirname(plain)
@@ -93,20 +95,66 @@ class TestTheCompressionRunsDuringTheReport:
         names = sorted(n for n in os.listdir(seen["snapshot"]) if n.startswith("plane2.log"))
         assert names == ["plane2.log.gz"], names
 
-    def test_a_phase_before_the_build_does_not_start_it(self, tmp_path):
+    def test_no_phase_starts_it_only_the_ready_signal(self, tmp_path):
         (tmp_path / "plane2.log").write_bytes(PAYLOAD)
         compressor = RawLogCompressor(str(tmp_path))
-        progress.set_on_after_phase(compressor.start)
+        progress.set_on_raw_log_ready(compressor.start)
         try:
             with progress.timed("before the build", before_build=True):
                 pass
-            assert compressor.thread is None
-            with progress.timed("Plane 2 report"):
+            with progress.timed("raw log copy-out"):
                 pass
+            assert compressor.thread is None, "a phase opening started the gzip before the log was moved"
+            progress.raw_log_ready()
             assert compressor.thread is not None
         finally:
-            progress.set_on_after_phase(None)
+            progress.set_on_raw_log_ready(None)
             compressor.finish()
+
+    def test_the_placeholder_is_never_what_gets_saved(self, project, monkeypatch):
+        """The tracer's order: an empty placeholder, the copy-out phase, the move, the report."""
+        import tools.bst_native_build_tracer as tracer
+
+        seen = {}
+
+        def capture_in_production_order(argv):
+            plain = argv[argv.index("--raw-log") + 1]
+            open(plain, "w").close()  # run_traced_build's up-front truncate
+            scratch = os.path.join(os.path.dirname(plain), "scratch-trace.log")
+            with open(scratch, "wb") as handle:
+                handle.write(PAYLOAD)
+            with progress.timed("raw log copy-out"):
+                time.sleep(0.05)  # room for a gzip started too early to read the empty placeholder
+                tracer.move_out(scratch, plain)
+            progress.raw_log_ready()
+            with progress.timed("Plane 2 report"), open(plain, "rb") as handle:
+                seen["report"] = len(handle.read())
+            seen["snapshot"] = os.path.dirname(plain)
+            return 0
+
+        monkeypatch.setattr(tracer, "main", capture_in_production_order)
+        progress.reset_ledger()
+        take_snapshot(project, ["bst", "build", "all.bst"], {"trace_opens": False, "trace_spine": "off"})
+        assert seen["report"] == len(PAYLOAD)
+        with gzip.open(os.path.join(seen["snapshot"], "plane2.log.gz"), "rb") as handle:
+            assert handle.read() == PAYLOAD, "the saved raw trace is not the moved log"
+
+    def test_the_tracer_signals_ready_after_the_move(self):
+        """`copy_out` calls `progress.raw_log_ready()` after `move_out`, outside its timed phase."""
+        import ast
+        import inspect
+        import textwrap
+
+        import tools.bst_native_build_tracer as tracer
+
+        source = textwrap.dedent(inspect.getsource(tracer.run_traced_build))
+        calls = [
+            (node.lineno, ast.unparse(node.func))
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("move_out", "progress.raw_log_ready")
+        ]
+        order = [name for _, name in sorted(calls)]
+        assert order == ["move_out", "progress.raw_log_ready"], order
 
 
 class TestWhatItWrites:
@@ -194,6 +242,7 @@ class TestOnlyAWholeCopyIsPublished:
             plain = argv[argv.index("--raw-log") + 1]
             with open(plain, "wb") as handle:
                 handle.write(PAYLOAD)
+            progress.raw_log_ready()
             with progress.timed("Plane 2 report"):
                 pass
             seen["snapshot"] = os.path.dirname(plain)

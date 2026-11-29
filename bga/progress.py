@@ -218,14 +218,20 @@ def reset_ledger(on_row=None) -> None:
     _ON_ROW = on_row
 
 
-# UX-1430: called as each after-build phase opens - the raw log is final by the first one.
-_ON_AFTER_PHASE = None
+# UX-1430: called once the raw log is final - after the tracer moved it out of the scratch.
+_ON_RAW_LOG_READY = None
 
 
-def set_on_after_phase(callback) -> None:
-    """Attach (or, with None, detach) a callback run as each after-build phase opens."""
-    global _ON_AFTER_PHASE
-    _ON_AFTER_PHASE = callback
+def set_on_raw_log_ready(callback) -> None:
+    """Attach (or, with None, detach) a callback `raw_log_ready` runs."""
+    global _ON_RAW_LOG_READY
+    _ON_RAW_LOG_READY = callback
+
+
+def raw_log_ready() -> None:
+    """The raw Plane 2 log is at its destination and will not be written again."""
+    if _ON_RAW_LOG_READY is not None:
+        _ON_RAW_LOG_READY()
 
 
 def set_on_row(on_row) -> None:
@@ -291,8 +297,6 @@ def timed(name: str, say: Optional[str] = None, stream=None, before_build: bool 
     loud = enabled(stream)
     if not os.environ.get("BGA_NO_PROGRESS"):
         _say(say or f"{name}...", stream)
-    if _ON_AFTER_PHASE is not None and not before_build:
-        _ON_AFTER_PHASE()
     measured = _reset_peak_rss()
     start = time.monotonic()
     try:

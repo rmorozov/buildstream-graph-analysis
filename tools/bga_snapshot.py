@@ -411,14 +411,14 @@ def take_snapshot(
 def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -> int:
     """The tracer's run, with the raw log compressing beside its after-build phases (UX-1430)."""
     compressor = RawLogCompressor(snapshot)
-    progress.set_on_after_phase(compressor.start if keep_raw else None)
+    progress.set_on_raw_log_ready(compressor.start if keep_raw else None)
     try:
         exit_code = capture_main(argv)
     except BaseException:
         compressor.abandon()
         raise
     finally:
-        progress.set_on_after_phase(None)
+        progress.set_on_raw_log_ready(None)
         _remove_capture_pid(snapshot)
     if keep_raw and os.path.exists(compressor.plain):
         with progress.timed("raw log gzip", say="Compressing the raw Plane 2 log..."):
@@ -482,8 +482,8 @@ RAW_LOG_GZIP_CHUNK = 8 * 1024 * 1024
 
 
 class RawLogCompressor:
-    """UX-1430: gzips the raw log on a thread from the first after-build
-    phase, so the Plane 2 report and the compression share the wall.
+    """UX-1430: gzips the raw log on a thread from `progress.raw_log_ready`,
+    so the Plane 2 report and the compression share the wall.
 
     zlib and file reads release the GIL; the result lands under its own
     name only at `finish`, after the report's last read of the plain log.

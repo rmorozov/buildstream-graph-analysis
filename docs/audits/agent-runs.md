@@ -962,6 +962,10 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 176 | integrator | sonnet-5-5 | UX-1397..UX-1405 integrator | 361k | 44 | 65.1 m | $1.19 | complete; merged the round | — |
 | 176 | guard-auditor | sonnet-5-5 | guard audit of the round's tests | 74k | 20 | 1.6 m | $0.36 | complete | — |
 | 176 | closer | haiku-5-5 | UX-1398, UX-1400..UX-1403 closer | 101k | 42 | 5.6 m | $0.07 | closed five rows, four held with pending readings, ledger rows, round 176 doc; not committed yet at this row | — |
+| 176 | implementer | sonnet-5-5 | UX-1398 second review rework, resumed once for verifier gaps | 89k | 60 | 22.7 m | — | complete; 2 findings fixed, 9 mutations | Outcome compression dropped the doxygen close; restored on resume |
+| 176 | implementer | sonnet-5-5 | UX-1397 second review rework, resumed once for verifier hold | 97k | 60 | 28.3 m | — | complete; held once, then fixed | first fixture set had no nested processes, the real sandbox shape |
+| 176 | implementer | sonnet-5-5 | UX-1399 second review rework, resumed once for a guard gap | 78k | 50 | 23.2 m | — | complete; 2 findings fixed, 9 mutations | mixed settled/unsettled holders untested until resume |
+| 176 | verifier | sonnet-5-5 | verify the three second-review reworks | 146k | 64 | 23.2 m | — | complete; 2 pass, 1 hold | head log covers 13 s of 2096 s, so the wrapper-END assumption was read on a sample |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -974,7 +978,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the nine hundred and forty rows already say: a researcher that reads a document
+What the nine hundred and forty-four rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

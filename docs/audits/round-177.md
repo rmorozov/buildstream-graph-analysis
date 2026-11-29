@@ -36,4 +36,8 @@ the recommended one shipped.
 
 ## Agents
 
-None. The session measured and wrote both rows itself.
+| role | model | effort | task | outcome | cost |
+|---|---|---|---|---|---|
+| triager | haiku-5-5 | medium | PR #355 CI reds on 8d397fa3 | 3 real reds, all this round's bookkeeping | — |
+
+The session measured and wrote all five rows itself.

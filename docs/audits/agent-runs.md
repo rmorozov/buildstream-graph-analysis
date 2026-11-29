@@ -928,6 +928,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 175 | general-purpose | sonnet-5-5 | implementer T4: UX-1365, UX-1364, UX-1366 | 1715k | 303 | 112.6 m | $11.90 | complete; 1366 brief premise fixed in apply_resolved_widths; 3 browser tests need tiers | shell guard refused variables and heredocs; page budget 55-60 B headroom forced Host-row logic into Python |
 | 175 | general-purpose | opus-5-5 | integrator: merged 10 rows, sizes adopted | 332k | 130 | 53.6 m | $5.88 | complete; 4 budgets held for owner, 2 pre-existing red | 6 environmental reds came from a shallow clone |
 | 175 | general-purpose | sonnet-5-5 | walker: fdsdk edge what-if page after merge | 131k | 51 | 10.3 m | $1.00 | complete; 2 defects, print and a11y; no repo edits | plain bga view serves stale stored analysis without --reanalyse (UX-1367) |
+| 177 | triager | haiku-5-5 | PR #355 CI reds on 8d397fa3 | 27k | 6 | 0.5 m | — | 3 real reds, all round bookkeeping: round 176 undocumented, 177 unpriced | `dev_track_cost.py` read the transcript as 0k, so the cost cell is empty |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -940,7 +941,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the nine hundred and six rows already say: a researcher that reads a document
+What the nine hundred and seven rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -1026,6 +1026,13 @@ _EDGE_BOUND = {
         "description": "Moved chain heads with no measured CPU rate: their part has no bound; the bound is "
         "`null` when every head is one."
     },
+    "moved_bound_overlap": {
+        "description": "Moved chain heads whose windows overlap, so their bounds cannot be summed; the bound is "
+        "`null` when any overlap."
+    },
+    "moved_bound_refusal": {
+        "description": "Why a Plane 2 report beside the run was not read: it is over the size the viewer parses."
+    },
     "cpu_coverage": {
         "description": "Builds with Plane 2 CPU of their own; the rest run at the unresolved "
         "bucket's rate, its CPU over their wall."

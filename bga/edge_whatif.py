@@ -137,52 +137,77 @@ def removed_only(tasks, run_context, pruned, capacities=None):
 
 
 def _cpu_rates(tasks, graph, native_report):
-    """`rate(key, start, finish)` in cores per build task, and the coverage it was read at, or `None` without Plane 2."""
+    """`rate(key, start, finish)` in cores per build task, and the coverage it was read at, or `None` without Plane 2.
+
+    An element's CPU is spread over its attempts by duration: each runs at the element's CPU over its summed wall.
+    """
     per = ((native_report or {}).get("cpu_time") or {}).get("per_element")
     if not per:
         return None, None
     known = _known(graph)
     builds = {str(t.task_key): t for t in tasks if t.task_key.task_kind == TaskKind.BUILD}
+    wall = {}
+    for t in builds.values():
+        wall[t.task_key.element_uid] = wall.get(t.task_key.element_uid, 0) + max(0, t.finish_us - t.start_us)
     unattributed = [t for t in builds.values() if t.task_key.element_uid not in per]
     unattributed_wall = sum(max(0, t.finish_us - t.start_us) for t in unattributed)
     bucket = sum(v.get("cpu_us") or 0 for k, v in per.items() if k not in known)
     unresolved = bucket / unattributed_wall if unattributed_wall else 0.0
 
     def rate(key, start, finish):
-        if finish <= start:
-            return 0.0
         uid = builds[key].task_key.element_uid
-        return (per[uid].get("cpu_us") or 0) / (finish - start) if uid in per else unresolved
+        if finish <= start or not wall[uid]:
+            return 0.0
+        return (per[uid].get("cpu_us") or 0) / wall[uid] if uid in per else unresolved
 
     coverage = {"builds": len(builds), "attributed": len(builds) - len(unattributed), "unresolved_rate": unresolved}
     return rate, coverage
 
 
-def moved_bound(tasks, cores, rate, kept, after) -> tuple[float, Optional[str], list[str]]:
-    """The moved head-time that fits beside the others on `cores`, the head it was read off, and the unmeasured heads.
+def moved_bound(tasks, cores, rate, kept, after) -> dict:
+    """The moved head-time that fits beside the others on `cores`, summed over the moved heads.
 
-    A head with no measured CPU rate (zero rate) has no bound: it is listed, never priced.
-
-    A head is a build that starts earlier in `after` than in `kept` (the removed-only replay) and none of
-    whose dependencies did; its window is that displacement, filled beside `kept`'s other builds.
+    A head is a build that starts earlier in `after` than in `kept` (the removed-only replay) by more than its
+    dependencies' own move explains; its window is that displacement from its new start, filled beside `kept`'s
+    other builds, and the bound is the sum of every head's. Windows that overlap cannot be summed: `overlap` names
+    the heads, and a head with no measured CPU rate (zero rate) is listed in `unmeasured`, never priced.
     """
     from .floors.cpu import headroom_us
 
     builds = {str(t.task_key): t for t in tasks if t.task_key.task_kind == TaskKind.BUILD}
     was = {s.task_key: (s.start_us, s.finish_us) for s in kept.scheduled_tasks if s.task_key in builds}
     now = {s.task_key: (s.start_us, s.finish_us) for s in after.scheduled_tasks if s.task_key in was}
-    moved = {k for k in now if now[k][0] < was[k][0]}
-    best, head_uid, unmeasured = 0.0, None, []
-    for head in sorted(k for k in moved if not moved.intersection(builds[k].dependencies)):
+    ended_was = {s.task_key: s.finish_us for s in kept.scheduled_tasks}
+    ended_now = {s.task_key: s.finish_us for s in after.scheduled_tasks}
+
+    def own_move(key) -> int:
+        deps = builds[key].dependencies
+        explained = max((ended_was.get(d, 0) for d in deps), default=0) - max(
+            (ended_now.get(d, 0) for d in deps), default=0
+        )
+        return was[key][0] - now[key][0] - max(0, explained)
+
+    windows = {}
+    for head in sorted(was):
+        if head in now and now[head][0] < was[head][0] and own_move(head) > 0:
+            windows[head] = (now[head][0], now[head][0] + own_move(head))
+    out = {"total": 0.0, "head": None, "unmeasured": [], "overlap": []}
+    best, spans = 0.0, []
+    for head, (start, end) in windows.items():
+        uid = builds[head].task_key.element_uid
         head_rate = rate(head, *now[head])
         if head_rate <= 0:
-            unmeasured.append(builds[head].task_key.element_uid)
+            out["unmeasured"].append(uid)
             continue
         others = [(s, f, rate(k, s, f)) for k, (s, f) in was.items() if k != head]
-        fits = headroom_us(cores, head_rate, now[head][0], was[head][0], others)
-        if head_uid is None or fits > best:
-            best, head_uid = fits, builds[head].task_key.element_uid
-    return best, head_uid, unmeasured
+        fits = headroom_us(cores, head_rate, start, end, others)
+        out["total"] += fits
+        spans.append((start, end, uid))
+        if out["head"] is None or fits > best:
+            best, out["head"] = fits, uid
+    spans.sort()
+    out["overlap"] = sorted({u for (s1, e1, u), (s2, _e2, v) in zip(spans, spans[1:]) if s2 < e1 for u in (u, v)})
+    return out
 
 
 def _bounded(tasks, graph, run_context, native_report, replays) -> dict:
@@ -192,12 +217,19 @@ def _bounded(tasks, graph, run_context, native_report, replays) -> dict:
     kept, after, moved_us = replays
     cores, source = physical_cores(run_context)
     out = {"moved_bound_us": None, "moved_bound_cores": cores, "moved_bound_cores_source": source}
+    if (native_report or {}).get("plane2_refusal"):
+        out["moved_bound_refusal"] = native_report["plane2_refusal"]
     rate, coverage = _cpu_rates(tasks, graph, native_report)
     if rate is not None and cores:
-        best, head, unmeasured = moved_bound(tasks, cores, rate, kept, after)
-        bound = None if head is None and unmeasured else int(min(moved_us, best))
+        found = moved_bound(tasks, cores, rate, kept, after)
+        unmeasured, overlap = found["unmeasured"], found["overlap"]
+        unbounded = bool(overlap) or (found["head"] is None and unmeasured)
         out.update(
-            moved_bound_us=bound, moved_bound_head=head, moved_bound_unmeasured=unmeasured, cpu_coverage=coverage
+            moved_bound_us=None if unbounded else int(min(moved_us, found["total"])),
+            moved_bound_head=found["head"],
+            moved_bound_unmeasured=unmeasured,
+            moved_bound_overlap=overlap,
+            cpu_coverage=coverage,
         )
     return out
 
@@ -491,14 +523,26 @@ def _best_first(found, parent, before, removed, bound) -> tuple[dict, bool]:
 
 
 def native_report_beside(run_dir) -> Optional[dict]:
-    """The Plane 2 report `run_store.nearby_native_report` finds for `run_dir`, read, or `None`."""
+    """The Plane 2 report beside `run_dir`, read: the snapshot's `plane2.json`, else a published `native-report.json`.
+
+    One over `plane2.VIEW_MAX_BYTES` is not parsed: `{"plane2_refusal": sentence}` says so instead.
+    """
     import json
+    import os
 
-    from .run_store import nearby_native_report
+    from . import run_store
+    from .plane2 import VIEW_MAX_BYTES
 
-    path = nearby_native_report(str(run_dir))
+    here = os.path.abspath(str(run_dir))
+    path = run_store.sibling_plane2(here) or run_store.nearby_native_report(here)
     if not path:
         return None
+    size = os.path.getsize(path)
+    if size > VIEW_MAX_BYTES:
+        return {
+            "plane2_refusal": f"Plane 2 is {run_store.human_bytes(size)}, over the "
+            f"{run_store.human_bytes(VIEW_MAX_BYTES)} the viewer parses, so it is not read here"
+        }
     with open(path, encoding="utf-8") as handle:
         return json.load(handle)
 
@@ -548,10 +592,15 @@ def _split_lines(projected: dict, before: int) -> list[str]:
         return lines
     bound, cores = projected["moved_bound_us"], projected["moved_bound_cores"]
     unmeasured = projected.get("moved_bound_unmeasured") or []
+    overlap = projected.get("moved_bound_overlap") or []
+    if bound is None and overlap:
+        return [*lines, f"  The moved part is unbounded: heads {', '.join(overlap)} move into overlapping windows."]
     if bound is None and unmeasured:
         return [*lines, f"  The moved part is unbounded: no CPU rate measured for head {', '.join(unmeasured)}."]
     if bound is None:
-        why = "no Plane 2 report beside this run" if cores else "no core count recorded"
+        why = projected.get("moved_bound_refusal") or (
+            "no Plane 2 report beside this run" if cores else "no core count recorded"
+        )
         return [*lines, f"  The moved part is unbounded by host capacity: {why}."]
     named = (
         f"{cores} physical cores"

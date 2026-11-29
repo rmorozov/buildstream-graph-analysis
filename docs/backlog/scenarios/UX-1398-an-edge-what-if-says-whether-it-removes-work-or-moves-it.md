@@ -111,3 +111,23 @@ Removed 0 and a moved bound of 0.59 min, 0.29 min from the measured 0.3 (within 
 A moved head with CPU rate 0 (Plane 2 `cpu_us` 0, or unattributed with an empty bucket) has no bound: JSON
 `moved_bound_us` null with `moved_bound_unmeasured`, text "unbounded: no CPU rate measured for head X"; beside a
 measured head the bound stands and the text adds "Bound unknown for head X".
+
+**Review (Codex, #354)**: three findings, all taken. (a) `native_report_beside` reads the snapshot `plane2.json` first, then the
+published `native-report.json`, and refuses either over `VIEW_MAX_BYTES` (`moved_bound_refusal`, printed). (b) the bound sums
+each head's headroom over its own displacement (its move less what its dependencies' move explains), so two successive
+reorders on 8 cores read 20 s, not 10; heads in overlapping windows read unbounded (`moved_bound_overlap`). (c) an
+element's CPU spreads over its build attempts by duration (a printed assumption), so 20 CPU-s over two attempts
+integrate to 20, not 40.
+
+| mutation | reddened | run printed |
+|---|---|---|
+| snapshot sibling not read | stored report, snapshot wins, oversize plane2 | 3 failed, 23 passed |
+| published report preferred over snapshot | snapshot wins | 1 failed, 25 passed |
+| size refusal off | oversize, both layouts | 2 failed, 24 passed |
+| max instead of sum | successive, cascaded head | 2 failed, 24 passed |
+| overlap ignored | overlapping windows | 1 failed, 25 passed |
+| head only when no dependency moved | successive, cascaded head | 2 failed, 24 passed |
+| dependency move not subtracted | nine, incl. successive and cascaded | 9 failed, 17 passed |
+| per-attempt rate repeats the element total | conservation, both splits | 2 failed, 24 passed |
+| attempts assumption unprinted | the text | 1 failed, 25 passed |
+| restored | - | 26 passed |

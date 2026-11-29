@@ -109,6 +109,8 @@ def effective_max_jobs(jobs: Optional[int], cores: Optional[int]) -> Optional[in
 HEADROOM_ASSUMPTIONS = {
     "smt_sibling_adds_no_throughput": "A second hardware thread on a busy core is assumed to add no "
     "throughput: the bound divides by physical cores, though getrusage counts an SMT sibling as a full CPU.",
+    "attempts_share_an_element_total": "An element built more than once has its measured CPU spread over "
+    "its attempts by duration, as the aggregate is all Plane 2 records for it.",
     "cpu_rate_is_flat": "Each build's CPU rate is assumed flat over its replayed duration - its measured "
     "CPU microseconds over that duration.",
 }

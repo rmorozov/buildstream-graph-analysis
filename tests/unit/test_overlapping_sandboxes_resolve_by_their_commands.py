@@ -3,7 +3,7 @@
 The shim digests the commands in bwrap's argv; the tracer digests each element's
 `Running commands` block in the build log Plane 1's BUILD START line names.
 A digest resolves only the one candidate whose BUILD span holds the sandbox, and only
-when every other element whose span holds it has digests of its own.
+when every other element whose span holds it is settled: its logs complete, inside the log root.
 """
 
 import json
@@ -11,6 +11,7 @@ import os
 import shlex
 import subprocess
 import sys
+import threading
 
 from bga import disclosure
 from tools.bst_native_build_tracer import (
@@ -20,6 +21,7 @@ from tools.bst_native_build_tracer import (
     element_command_digests,
     load_and_summarize,
     log_command_digests,
+    read_build_log,
 )
 from tools.native_trace import bwrap_shim
 from tools.native_trace.bwrap_shim import commands_digest, record_invocation
@@ -50,6 +52,12 @@ def _element_log(element, commands):
         f"+ sh -c -e {commands[0]}\n"
         f"[00:00:05] SUCCESS {element}: Running commands\n"
         f"[00:00:06] SUCCESS [0000abcd] {element}: Build\n"
+    )
+
+
+def _correlate(invocations, spans, durations, logs):
+    return correlate_invocations(
+        invocations, spans, durations=durations, command_digests=logs.digests, settled=logs.settled
     )
 
 
@@ -87,9 +95,10 @@ def test_two_overlapping_sandboxes_under_one_build_root_resolve_to_their_element
     timing_only = correlate_invocations(invocations, spans, durations=durations)
     assert timing_only["ambiguous"] == ["1", "2"], "the fixture must defeat timing, or it proves nothing"
 
-    digests, missing, without, _ = element_command_digests(log, logs)
-    assert (missing, without) == (0, 0), "neither a fetch log nor a `Running commands` START is a build log"
-    result = correlate_invocations(invocations, spans, durations=durations, command_digests=digests)
+    read = element_command_digests(log, logs)
+    assert (read.missing, read.without) == (set(), set()), "neither a fetch log nor a `Running commands` START is one"
+    assert read.settled == {"a.bst", "b.bst"}
+    result = _correlate(invocations, spans, durations, read)
     assert result["resolved"] == {"1": "a.bst", "2": "b.bst"}
     assert (result["by_commands"], result["by_commands_and_timing"], result["by_timing"]) == (2, 0, 0)
 
@@ -142,7 +151,8 @@ def test_an_absent_digest_falls_back_to_timing_and_the_line_counts_each_mechanis
         [invocations[0], lone],
         spans,
         durations={"1": 5.0, "3": 0.5},
-        command_digests=element_command_digests(log, logs)[0],
+        command_digests=element_command_digests(log, logs).digests,
+        settled=element_command_digests(log, logs).settled,
     )
     assert result["resolved"] == {"1": "a.bst", "3": "b.bst"}
     assert (result["by_commands"], result["by_timing"]) == (1, 1)
@@ -158,21 +168,22 @@ def test_the_coverage_line_names_each_count_in_its_place():
         "by_timing": 1,
         "element_logs_missing": 4,
         "element_logs_without_commands": 5,
+        "element_logs_unended": 8,
         "element_logs_no_sandbox": 7,
     }
     assert _format_sandbox_attribution(correlation) == [
         "Sandboxes attributed: 6 of 11 - 3 by their commands, 2 by commands then timing, 1 by timing alone; "
         "2 ambiguous, 3 unmatched; 4 element build log(s) missing or unreadable, "
-        "5 without a complete Running commands block, 7 complete with no sandbox"
+        "5 without a complete Running commands block, 8 ending before their Build line, 7 complete with no sandbox"
     ]
 
 
 def test_a_shared_digest_whose_holding_element_has_no_log_is_ambiguous_not_the_other(tmp_path):
     log, logs, spans, invocations = _capture(tmp_path, SAME, missing=("b.bst",))
     spans[0]["end"] = spans[0]["start"] + 5.0  # only b.bst's span holds sandbox 2
-    digests, missing, without, _ = element_command_digests(log, logs)
-    assert (list(digests.values()), missing, without) == ([["a.bst"]], 1, 0)
-    result = correlate_invocations(invocations[1:], spans, durations={"2": 5.0}, command_digests=digests)
+    read = element_command_digests(log, logs)
+    assert (list(read.digests.values()), read.missing, read.without) == ([["a.bst"]], {"b.bst"}, set())
+    result = _correlate(invocations[1:], spans, {"2": 5.0}, read)
     assert result["ambiguous"] == ["2"]
     assert result["resolved"] == {}
 
@@ -190,9 +201,9 @@ def test_an_overlapping_sibling_without_a_complete_block_makes_a_shared_digest_a
         root = tmp_path / shape.__name__
         root.mkdir()
         log, logs, spans, invocations = _capture(root, SAME, cut={"a.bst": shape})
-        digests, missing, without, _ = element_command_digests(log, logs)
-        assert (list(digests.values()), missing, without) == ([["b.bst"]], 0, 1), shape.__name__
-        result = correlate_invocations(invocations[:1], spans, durations={"1": 5.0}, command_digests=digests)
+        read = element_command_digests(log, logs)
+        assert (list(read.digests.values()), read.missing, read.without) == ([["b.bst"]], set(), {"a.bst"})
+        result = _correlate(invocations[:1], spans, {"1": 5.0}, read)
         assert (result["resolved"], result["ambiguous"], result["by_commands"]) == ({}, ["1"], 0), shape.__name__
 
 
@@ -209,12 +220,10 @@ def test_a_complete_log_with_no_block_ran_no_sandbox_and_does_not_hold_one(tmp_p
         root = tmp_path / shape
         root.mkdir()
         log, logs, spans, invocations = _capture(root, cut={"a.bst": lambda _text, ending=ending: ending})
-        digests, missing, without, no_sandbox = element_command_digests(log, logs)
-        assert (missing, without, no_sandbox) == ((0, 0, {"a.bst"}) if held else (0, 1, set())), shape
-        result = correlate_invocations(
-            invocations[1:], spans, durations={"2": 5.0}, command_digests=digests, no_sandbox=no_sandbox
-        )
-        assert result["resolved"] == held, shape
+        read = element_command_digests(log, logs)
+        expected = (set(), {"a.bst"}) if held else ({"a.bst"}, set())
+        assert (read.without, read.no_sandbox) == expected, shape
+        assert _correlate(invocations[1:], spans, {"2": 5.0}, read)["resolved"] == held, shape
 
 
 def test_an_element_is_sandbox_free_only_when_every_log_of_it_says_so(tmp_path):
@@ -226,14 +235,97 @@ def test_an_element_is_sandbox_free_only_when_every_log_of_it_says_so(tmp_path):
             handle.write(WRAPPED.format(n=3, element=element, message=message) + "\n")
         for element, message in (("y.bst", "free.log"), ("y.bst", "unended.log")):
             handle.write(WRAPPED.format(n=3, element=element, message=message) + "\n")
-    assert element_command_digests(log, logs)[3] == set()
+        for element, message in (("w.bst", "w-complete.log"), ("w.bst", "w-unended.log")):
+            handle.write(WRAPPED.format(n=3, element=element, message=message) + "\n")
+    (tmp_path / "logs" / "w-complete.log").write_text(_blocks_log("w.bst", [["echo w1"]]))
+    (tmp_path / "logs" / "w-unended.log").write_text(_blocks_log("w.bst", [["echo w2"]], ended=False))
+    read = element_command_digests(log, logs)
+    assert (read.no_sandbox, read.settled) == (set(), {"a.bst", "b.bst"})
+
+
+def test_a_block_cut_after_a_terminal_line_still_leaves_the_log_unended(tmp_path):
+    path = tmp_path / "x.log"
+    path.write_text(NO_BLOCK + "[--:--:--] START   a.bst: Running commands\n\n    make -")
+    assert read_build_log(str(path)) == ([], False)
+
+
+def _blocks_log(element, blocks, ended=True):
+    text = f"[--:--:--] START   [0000abcd] {element}: Build\n"
+    for commands in blocks:
+        body = "\n".join("    " + line for cmd in commands for line in cmd.splitlines())
+        text += f"[--:--:--] START   {element}: Running commands\n\n{body}\n+ {commands[0]}\n"
+        text += f"[00:00:05] SUCCESS {element}: Running commands\n"
+    return text + (f"[00:00:06] SUCCESS [0000abcd] {element}: Build\n" if ended else "")
+
+
+def test_a_holder_whose_log_ends_after_a_complete_block_may_still_have_run_the_digest(tmp_path):
+    configure, make = ["./configure"], ["make -j1"]
+    for shape, a_ended, wanted in (("complete", True, {}), ("unended", False, {})):
+        root = tmp_path / shape
+        root.mkdir()
+        a_blocks = [configure, make] if a_ended else [configure]
+        cut = {"a.bst": lambda _t, b=a_blocks, e=a_ended: _blocks_log("a.bst", b, e)}
+        log, logs, spans, invocations = _capture(root, {"a.bst": configure, "b.bst": make}, cut=cut)
+        read = element_command_digests(log, logs)
+        assert (read.missing, read.without, read.unended) == (set(), set(), set() if a_ended else {"a.bst"}), shape
+        a_make = dict(invocations[1], invocation_id=3)  # a.bst's second sandbox, held by both spans
+        assert _correlate([a_make], spans, {"3": 5.0}, read)["resolved"] == wanted, shape
+        own = _correlate(invocations[:1], spans, {"1": 5.0}, read)  # a.bst's configure, positively its own
+        assert own["resolved"] == {"1": "a.bst"}, shape
+
+
+def _outside(tmp_path, link_root):
+    """Plane 1 naming logs that escape the log root, and one symlink that stays inside it."""
+    log, logs, spans, invocations = _capture(tmp_path)
+    (tmp_path / "outside.log").write_text(_element_log("z.bst", ["make -j1"]))
+    (tmp_path / "logs" / "escape.log").symlink_to(tmp_path / "outside.log")
+    (tmp_path / "logs" / "inside.log").symlink_to(
+        tmp_path / "logs" / "proj" / "a" / "0000abcd-build.20261128-100000.log"
+    )
+    (tmp_path / "logs-sibling").mkdir()
+    (tmp_path / "logs-sibling" / "x.log").write_text(_element_log("z.bst", ["make -j1"]))
+    names = {
+        "z1.bst": "../outside.log",
+        "z2.bst": str(tmp_path / "outside.log"),
+        "z3.bst": "escape.log",
+        "z4.bst": "../logs-sibling/x.log",
+    }
+    with open(log, "a") as handle:
+        for element, message in {**names, "i.bst": "inside.log"}.items():
+            handle.write(WRAPPED.format(n=3, element=element, message=message) + "\n")
+    return element_command_digests(log, str(link_root))
+
+
+def test_a_log_path_outside_the_log_root_is_unreadable_not_read(tmp_path):
+    (tmp_path / "root-link").symlink_to(tmp_path / "logs")
+    read = _outside(tmp_path, tmp_path / "root-link")
+    assert read.missing == {"z1.bst", "z2.bst", "z3.bst", "z4.bst"}
+    assert all(not element.startswith("z") for elements in read.digests.values() for element in elements)
+    assert "i.bst" in read.settled, "a symlink that stays inside the root is read"
+
+
+def test_a_log_that_is_no_regular_file_is_unreadable_not_read(tmp_path):
+    log, logs, spans, invocations = _capture(tmp_path)
+    fifo = tmp_path / "logs" / "fifo.log"
+    os.mkfifo(fifo)
+    writer = threading.Thread(target=lambda: fifo.write_text(_element_log("f.bst", ["make -j1"])), daemon=True)
+    writer.start()
+    with open(log, "a") as handle:
+        handle.write(WRAPPED.format(n=3, element="f.bst", message="fifo.log") + "\n")
+    try:
+        read = element_command_digests(log, logs)
+    finally:
+        drain = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)  # releases the writer when the FIFO was refused
+        writer.join(5)
+        os.close(drain)
+    assert "f.bst" in read.missing
+    assert all("f.bst" not in elements for elements in read.digests.values())
 
 
 def test_a_unique_digest_outside_every_build_span_is_not_resolved(tmp_path):
     log, logs, spans, invocations = _capture(tmp_path)
     late = dict(invocations[0], started_at=spans[1]["end"] + 100.0)
-    digests = element_command_digests(log, logs)[0]
-    result = correlate_invocations([late], spans, durations={"1": 5.0}, command_digests=digests)
+    result = _correlate([late], spans, {"1": 5.0}, element_command_digests(log, logs))
     assert result["resolved"] == {}
     assert result["ambiguous"] == ["1"]
 
@@ -241,8 +333,7 @@ def test_a_unique_digest_outside_every_build_span_is_not_resolved(tmp_path):
 def test_a_sandbox_that_outlives_its_span_by_its_duration_is_not_resolved(tmp_path):
     log, logs, spans, invocations = _capture(tmp_path)
     tail = dict(invocations[0], started_at=spans[0]["end"] - 2.0)  # ends 3 s after a.bst's span
-    digests = element_command_digests(log, logs)[0]
-    result = correlate_invocations([tail], spans, durations={"1": 5.0}, command_digests=digests)
+    result = _correlate([tail], spans, {"1": 5.0}, element_command_digests(log, logs))
     assert (result["resolved"], result["ambiguous"]) == ({}, ["1"])
 
 
@@ -259,17 +350,17 @@ def test_a_build_log_plane_1_names_twice_is_one_candidate(tmp_path):
     lines = open(log).read().splitlines()
     start_a = next(line for line in lines if "[build:a.bst] START" in line)
     open(log, "a").write(start_a + "\n")
-    assert element_command_digests(log, logs)[0][invocations[0]["commands_digest"]] == ["a.bst"]
+    assert element_command_digests(log, logs).digests[invocations[0]["commands_digest"]] == ["a.bst"]
 
 
 def test_the_tolerance_admits_the_measured_lead_and_no_more(tmp_path):
     log, logs, spans, invocations = _capture(tmp_path)
-    digests = element_command_digests(log, logs)[0]
+    read = element_command_digests(log, logs)
     early = dict(invocations[1], started_at=spans[1]["start"] - 0.46)  # UX-64's widest measured lead
-    result = correlate_invocations([early], spans, durations={"2": 5.0}, command_digests=digests)
+    result = _correlate([early], spans, {"2": 5.0}, read)
     assert result["resolved"] == {"2": "b.bst"}
     too_early = dict(invocations[1], started_at=spans[1]["start"] - 1.5)
-    result = correlate_invocations([too_early], spans, durations={"2": 5.0}, command_digests=digests)
+    result = _correlate([too_early], spans, {"2": 5.0}, read)
     assert (result["resolved"], result["ambiguous"]) == ({}, ["2"])
 
 
@@ -309,10 +400,15 @@ def test_the_report_resolves_by_the_commands_the_real_shim_recorded(tmp_path):
     (tmp_path / "logs" / "proj" / "d" / "d-build.log").write_text("[--:--:--] START   [0000abcd] d.bst: Build\n")
     (tmp_path / "logs" / "proj" / "e").mkdir()
     (tmp_path / "logs" / "proj" / "e" / "e-build.log").write_text(NO_BLOCK.replace("a.bst", "e.bst"))
-    with open(log, "a") as handle:  # c.bst: no log; d.bst: unended, no span; e.bst: ran no sandbox, holds both
+    for n in range(3):  # three logs that end after a complete block, without a span
+        (tmp_path / "logs" / f"g{n}.log").write_text(_blocks_log(f"g{n}.bst", [[f"echo g{n}"]], ended=False))
+    with open(log, "a") as handle:  # c.bst: no log; d.bst, d2.bst: no block, no span; e.bst: no sandbox, holds both
         handle.write(WRAPPED.format(n=2, element="c.bst", message="proj/c/c-build.log") + "\n")
         handle.write(WRAPPED.format(n=2, element="d.bst", message="proj/d/d-build.log") + "\n")
+        handle.write(WRAPPED.format(n=2, element="d2.bst", message="proj/d/d-build.log") + "\n")
         handle.write(WRAPPED.format(n=2, element="e.bst", message="proj/e/e-build.log") + "\n")
+        for n in range(3):
+            handle.write(WRAPPED.format(n=2, element=f"g{n}.bst", message=f"g{n}.log") + "\n")
         handle.write("[wrapper][2026-11-28 10:01:02,000] INFO: [00:01:00][0000abcd][build:e.bst] SUCCESS e\n")
     rows = tmp_path / "invocations.jsonl"
     recorded = _run_real_shim(tmp_path, rows)
@@ -331,8 +427,9 @@ def test_the_report_resolves_by_the_commands_the_real_shim_recorded(tmp_path):
     report = load_and_summarize(str(raw), invocation_log_path=str(rows), plane1_log_path=log, element_logs_dir=logs)
     correlation = report["invocation_correlation"]
     assert sorted(correlation["resolved"].values()) == ["a.bst", "b.bst"]
-    counts = ("by_commands", "element_logs_missing", "element_logs_without_commands", "element_logs_no_sandbox")
-    assert tuple(correlation[key] for key in counts) == (2, 1, 1, 1)
+    counts = ("missing", "without_commands", "unended", "no_sandbox")
+    assert correlation["by_commands"] == 2
+    assert tuple(correlation[f"element_logs_{key}"] for key in counts) == (1, 2, 3, 1)
     # UX-1060: `bga bundle` refuses a plane2.json path its policy does not name.
     member = "plane2.json"
     assert disclosure.gaps(member, disclosure.layout_members()[member], [{"invocation_correlation": correlation}]) == []

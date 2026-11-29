@@ -87,7 +87,7 @@ import threading
 import time
 from collections import defaultdict
 from collections.abc import Iterable
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from bga import progress
 
@@ -6325,12 +6325,12 @@ DIGEST_SPAN_TOLERANCE_S = 1.0
 
 
 def log_command_digests(path: str) -> list[str]:
-    """UX-1399: one digest per `Running commands` block of an element's build log; none if the log ends inside one."""
+    """UX-1399: one digest per complete `Running commands` block of an element's build log."""
     return read_build_log(path)[0]
 
 
 def read_build_log(path: str) -> tuple[list[str], bool]:
-    """UX-1399: `(log_command_digests, whether the log reaches its terminal Build line with no block at all)`."""
+    """UX-1399: `(log_command_digests, whether the log reaches its terminal Build line)`."""
     blocks: list[list[str]] = []
     inside = ended = False
     with open(path, errors="replace") as handle:
@@ -6345,8 +6345,9 @@ def read_build_log(path: str) -> tuple[list[str], bool]:
                 inside = False
                 ended = ended or bool(_BUILD_END_RE.match(line))
     if inside:
-        return [], False  # cut mid-block: a partial block's digest names nothing
-    return [digest for digest in map(digest_command_lines, blocks) if digest], ended and not blocks
+        blocks.pop()  # cut mid-block: a partial block's digest names nothing, and nothing after it is known
+        ended = False
+    return [digest for digest in map(digest_command_lines, blocks) if digest], ended
 
 
 def _default_element_logs_dir() -> str:
@@ -6357,31 +6358,42 @@ def _default_element_logs_dir() -> str:
     return default_log_root()
 
 
-def _read_named_log(element_logs_dir: Optional[str], relative: str) -> tuple[Optional[list[str]], bool]:
-    """`read_build_log`, or `(None, False)` for a log that is absent or unreadable."""
+def _read_named_log(element_logs_dir: Optional[str], relative: str) -> Optional[tuple[list[str], bool]]:
+    """`read_build_log` of a regular file inside `element_logs_dir`, else None: Plane 1's text names the path."""
     if not element_logs_dir:
-        return None, False
+        return None
+    root = os.path.realpath(element_logs_dir)
+    candidate = os.path.realpath(os.path.join(root, relative))
+    if os.path.commonpath([root, candidate]) != root:
+        return None
     try:
-        return read_build_log(os.path.join(element_logs_dir, relative))
+        if not stat.S_ISREG(os.stat(candidate).st_mode):
+            return None
+        return read_build_log(candidate)
     except OSError:
-        return None, False
+        return None
 
 
-def element_command_digests(
-    plane1_log_path: str, element_logs_dir: Optional[str]
-) -> tuple[dict[str, list[str]], int, int, set[str]]:
-    """UX-1399: `({commands digest: [element, ...]}, elements whose build log is missing or unreadable,
-    elements whose log opens but holds no complete block, elements whose complete log ran no sandbox)`
-    over the logs Plane 1's BUILD START lines name."""
+class ElementLogs(NamedTuple):
+    """UX-1399: what each element's build logs say about its sandboxes."""
+
+    digests: dict[str, list[str]]  # commands digest -> elements whose complete block it is
+    missing: set[str]  # a log absent, unreadable, or outside the log root
+    without: set[str]  # a log that opens but ends before a complete block
+    unended: set[str]  # a log with a complete block that ends before its terminal Build line
+    no_sandbox: set[str]  # every log complete, with no block
+    settled: set[str]  # every log complete: the element ran exactly its digests
+
+
+def element_command_digests(plane1_log_path: str, element_logs_dir: Optional[str]) -> ElementLogs:
+    """UX-1399: `ElementLogs` over the build logs Plane 1's BUILD START lines name."""
     try:
         from .bst_log_to_chrome_trace import BST_LOG_RE
     except ImportError:  # invoked as a script rather than as a package module
         from bst_log_to_chrome_trace import BST_LOG_RE
 
-    digests: dict[str, list[str]] = {}
-    missing: set[str] = set()
-    without: set[str] = set()
-    no_sandbox: set[str] = set()
+    logs = ElementLogs({}, set(), set(), set(), set(), set())
+    ended: set[str] = set()
     with open(plane1_log_path, errors="replace") as handle:
         for line in handle:
             match = BST_LOG_RE.search(line)
@@ -6391,18 +6403,19 @@ def element_command_digests(
             if not relative.endswith(".log"):
                 continue
             element = match.group(4).strip()
-            found, ran_none = _read_named_log(element_logs_dir, relative)
-            if found is None:
-                missing.add(element)
-            elif ran_none:
-                no_sandbox.add(element)
-            elif not found:
-                without.add(element)
-            for digest in found or []:
-                if element not in digests.setdefault(digest, []):
-                    digests[digest].append(element)
-    ran_some = {element for elements in digests.values() for element in elements}
-    return digests, len(missing), len(without), no_sandbox - missing - without - ran_some
+            read = _read_named_log(element_logs_dir, relative)
+            if read is None:
+                logs.missing.add(element)
+                continue
+            found, complete = read
+            (ended if complete else logs.unended if found else logs.without).add(element)
+            for digest in found:
+                if element not in logs.digests.setdefault(digest, []):
+                    logs.digests[digest].append(element)
+    logs.settled.update(ended - logs.missing - logs.without - logs.unended)
+    ran_some = {element for elements in logs.digests.values() for element in elements}
+    logs.no_sandbox.update(logs.settled - ran_some)
+    return logs
 
 
 def correlate_invocations(
@@ -6410,7 +6423,7 @@ def correlate_invocations(
     build_spans: list[dict],
     durations: Optional[dict[str, float]] = None,
     command_digests: Optional[dict[str, list[str]]] = None,
-    no_sandbox: Optional[set[str]] = None,
+    settled: Optional[set[str]] = None,
 ) -> dict:
     """UX-56/UX-64: recover each sandbox's real element by matching it
     against Plane 1's BUILD spans, when the name Plane 2 captured
@@ -6444,8 +6457,8 @@ def correlate_invocations(
     UX-1399: a sandbox whose `commands_digest` names elements in
     `command_digests` is the one candidate whose BUILD span holds it, within
     `DIGEST_SPAN_TOLERANCE_S`, when every other element whose span holds it
-    has digests of its own, or ran `no_sandbox` by its complete log; none,
-    several, or a holding element with no digest is ambiguous, never a guess. Timing alone stands in when the
+    is `settled` - its logs complete, so its digests are all it ran; none,
+    several, or an unsettled holder is ambiguous, never a guess. Timing alone stands in when the
     digest is absent or names no element.
 
     Returns:
@@ -6459,8 +6472,7 @@ def correlate_invocations(
     ambiguous: list[str] = []
     unmatched: list[str] = []
     mechanisms = {"by_commands": 0, "by_commands_and_timing": 0, "by_timing": 0}
-    no_sandbox = no_sandbox or set()
-    known = {element for elements in command_digests.values() for element in elements}
+    settled = settled or set()
 
     for invocation in invocations:
         key = str(invocation.get("invocation_id"))
@@ -6476,10 +6488,9 @@ def correlate_invocations(
                 for span in build_spans
                 if span["start"] - DIGEST_SPAN_TOLERANCE_S <= started
                 and finished <= span["end"] + DIGEST_SPAN_TOLERANCE_S
-                and span["element"] not in no_sandbox
             ]
             fits = [element for element in holding if element in by_commands]
-            if len(fits) == 1 and all(element in known for element in holding):
+            if len(fits) == 1 and all(element in settled for element in holding if element not in fits):
                 resolved[key] = fits[0]
                 mechanisms["by_commands" if len(by_commands) == 1 else "by_commands_and_timing"] += 1
             else:
@@ -7998,19 +8009,18 @@ def load_and_summarize(
         # UX-64: give the correlation real intervals rather than start
         # instants. Under `--builders 4` an instant sits inside four
         # overlapping spans and resolves almost nothing.
-        command_digests, logs_missing, logs_without, no_sandbox = element_command_digests(
-            plane1_log_path, element_logs_dir
-        )
+        logs = element_command_digests(plane1_log_path, element_logs_dir)
         correlation = correlate_invocations(
             invocations,
             spans,
             durations=sandbox_durations(records.merged()),
-            command_digests=command_digests,
-            no_sandbox=no_sandbox,
+            command_digests=logs.digests,
+            settled=logs.settled,
         )
-        correlation["element_logs_missing"] = logs_missing
-        correlation["element_logs_without_commands"] = logs_without
-        correlation["element_logs_no_sandbox"] = len(no_sandbox)
+        correlation["element_logs_missing"] = len(logs.missing)
+        correlation["element_logs_without_commands"] = len(logs.without)
+        correlation["element_logs_unended"] = len(logs.unended)
+        correlation["element_logs_no_sandbox"] = len(logs.no_sandbox)
         correlation["elements_in_plane1"] = len(spans)
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
     resolved, junction_names = resolve_junction_names(sandboxes, element_projects, (correlation or {}).get("resolved"))
@@ -8638,6 +8648,7 @@ def _format_sandbox_attribution(correlation: dict) -> list[str]:
         + (
             f"; {correlation['element_logs_missing']} element build log(s) missing or unreadable, "
             f"{correlation['element_logs_without_commands']} without a complete Running commands block, "
+            f"{correlation['element_logs_unended']} ending before their Build line, "
             f"{correlation['element_logs_no_sandbox']} complete with no sandbox"
             if "element_logs_missing" in correlation
             else ""

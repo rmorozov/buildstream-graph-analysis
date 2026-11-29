@@ -128,3 +128,5 @@ Also: `record_invocation`'s optional fields became `**fields` (PLR0913). `--elem
 on `run` it pushed `capture run --help` to 75 > 72 lines. `dev_sizes.py --check` grows four cells, left to the session.
 
 Field reading pending: attribution >= 95% on a fresh cold fdsdk capture.
+
+**Review (Codex, #354)**: (a) a holder is `settled` only when every log of it reaches its terminal Build line. An unended log with a complete block (counted `element_logs_unended`) blocks any sandbox it holds unless the digest is its own, so the reviewer's configure-then-make case is ambiguous. (b) `_read_named_log` reads only a regular file whose `realpath` lies under the root's; `../`, an absolute path, a sibling `logs-*` dir, an escaping symlink and a FIFO count as unreadable. 57 mutations from a copy, all red (A1-A7, B1-B5 new; 23 tests); offline still 32/32.

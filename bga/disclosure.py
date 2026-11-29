@@ -562,6 +562,7 @@ POLICIES = {
         "invocation_correlation.by_timing": "C",
         "invocation_correlation.element_logs_missing": "C",
         "invocation_correlation.element_logs_without_commands": "C",
+        "invocation_correlation.element_logs_unended": "C",
         "invocation_correlation.element_logs_no_sandbox": "C",
         "invocation_correlation.elements_in_plane1": "C",
         "invocation_correlation.intervals_used": "C",

@@ -1,39 +1,56 @@
-"""UX-1434: the raw log leaves the capture scratch by a rename where one
-filesystem holds both, and the step is a timed phase of its own.
+"""UX-1434: the raw log leaves the capture scratch into the destination's own
+inode, by a kernel copy where it can be one, in a timed phase of its own.
 
-`shutil.copyfile` of 1.9 GB from page cache: 2.2 s; at ~10 GB, ~12 s
-that `tail.json` charged to no phase.
+A rename over the destination dropped its ACLs, group, hard links and
+symlink in four reviews on #355; writing into it keeps every one.
 """
 
 import ast
-import errno
 import inspect
 import os
 import textwrap
+import threading
 
+import pytest
+
+from bga import progress
 from tools import bst_native_build_tracer as tracer
 
 
-def test_one_filesystem_is_a_rename(tmp_path):
+def _scratch_log(tmp_path, data=b"START pid=1\n" * 1000):
     source = tmp_path / "scratch" / "trace.log"
-    source.parent.mkdir()
-    source.write_bytes(b"START pid=1\n" * 1000)
-    inode = source.stat().st_ino
-    target = tmp_path / "snap" / "plane2.log"
-    target.parent.mkdir()
+    source.parent.mkdir(exist_ok=True)
+    source.write_bytes(data)
+    return source
+
+
+def test_the_destination_keeps_its_inode(tmp_path):
+    source = _scratch_log(tmp_path)
+    target = tmp_path / "plane2.log"
+    target.write_bytes(b"")  # run_traced_build's up-front placeholder
+    inode = target.stat().st_ino
+    assert tracer.move_out(str(source), str(target)) is True
+    assert target.stat().st_ino == inode
+    assert target.read_bytes() == source.read_bytes()
+
+
+def test_a_hard_linked_destination_fills_every_name(tmp_path):
+    source = _scratch_log(tmp_path, b"START pid=7\n")
+    target = tmp_path / "plane2.log"
+    target.write_bytes(b"")
+    alias = tmp_path / "archive.log"
+    os.link(target, alias)
     tracer.move_out(str(source), str(target))
-    assert target.stat().st_ino == inode, "the log was copied, not moved"
-    assert not source.exists()
+    assert target.read_bytes() == alias.read_bytes() == b"START pid=7\n"
 
 
-def test_two_filesystems_fall_back_to_a_copy(tmp_path, monkeypatch):
-    source = tmp_path / "trace.log"
-    source.write_bytes(b"END pid=1\n" * 1000)
+def test_a_kernel_copy_that_fails_falls_back_to_chunks(tmp_path, monkeypatch):
+    source = _scratch_log(tmp_path, b"END pid=1\n" * 1000)
 
-    def cross_device(*_):
-        raise OSError(errno.EXDEV, "Invalid cross-device link")
+    def refused(*_):
+        raise OSError(18, "Invalid cross-device link")
 
-    monkeypatch.setattr(tracer.os, "replace", cross_device)
+    monkeypatch.setattr(tracer.os, "copy_file_range", refused)
     target = tmp_path / "plane2.log"
     tracer.move_out(str(source), str(target))
     assert target.read_bytes() == b"END pid=1\n" * 1000
@@ -41,7 +58,7 @@ def test_two_filesystems_fall_back_to_a_copy(tmp_path, monkeypatch):
 
 def test_the_copy_out_is_a_timed_phase():
     """The move runs inside `progress.timed("raw log copy-out")`, so `tail.json` carries it."""
-    tree = ast.parse(textwrap.dedent(inspect.getsource(tracer.run_traced_build)))
+    tree = ast.parse(textwrap.dedent(inspect.getsource(tracer.publish_raw_log)))
     timed = [
         node
         for node in ast.walk(tree)
@@ -54,28 +71,25 @@ def test_the_copy_out_is_a_timed_phase():
             for item in node.items
         )
     ]
-    assert timed, "no `raw log copy-out` phase in run_traced_build"
+    assert timed, "no `raw log copy-out` phase in publish_raw_log"
     calls = [n.func.id for n in ast.walk(timed[0]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
     assert "move_out" in calls
+    assert "publish_raw_log" in inspect.getsource(tracer.run_traced_build)
 
 
 def test_an_existing_private_destination_stays_private(tmp_path):
-    source = tmp_path / "trace.log"
-    source.write_bytes(b"START pid=1\n")
+    source = _scratch_log(tmp_path)
     source.chmod(0o644)
     target = tmp_path / "plane2.log"
     target.write_bytes(b"")
     target.chmod(0o600)
     tracer.move_out(str(source), str(target))
     assert target.stat().st_mode & 0o777 == 0o600
-    assert target.read_bytes() == b"START pid=1\n"
 
 
 def test_a_new_destination_takes_the_callers_umask(tmp_path):
-    source = tmp_path / "trace.log"
-    source.write_bytes(b"END pid=1\n")
+    source = _scratch_log(tmp_path)
     source.chmod(0o644)
-    inode = source.stat().st_ino
     target = tmp_path / "plane2.log"
     old = os.umask(0o077)
     try:
@@ -83,12 +97,10 @@ def test_a_new_destination_takes_the_callers_umask(tmp_path):
     finally:
         os.umask(old)
     assert target.stat().st_mode & 0o777 == 0o600
-    assert target.stat().st_ino == inode, "a new path is still a rename"
 
 
 def test_a_symlinked_destination_gets_the_capture_through_the_link(tmp_path):
-    source = tmp_path / "trace.log"
-    source.write_bytes(b"START pid=2\n")
+    source = _scratch_log(tmp_path, b"START pid=2\n")
     real = tmp_path / "out" / "capture.log"
     real.parent.mkdir()
     real.write_bytes(b"stale\n")
@@ -99,50 +111,9 @@ def test_a_symlinked_destination_gets_the_capture_through_the_link(tmp_path):
     assert real.read_bytes() == b"START pid=2\n"
 
 
-def test_a_symlinked_source_is_refused_and_its_target_untouched(tmp_path):
-    """The scratch is sandbox-writable: a link there must not steer a host `chmod` or publish another file."""
-    unrelated = tmp_path / "host-secret"
-    unrelated.write_bytes(b"not a trace\n")
-    unrelated.chmod(0o600)
-    source = tmp_path / "trace.log"
-    source.symlink_to(unrelated)
-    target = tmp_path / "plane2.log"
-    target.write_bytes(b"")
-    target.chmod(0o644)
-    assert tracer.move_out(str(source), str(target)) is False
-    assert unrelated.stat().st_mode & 0o777 == 0o600
-    assert target.read_bytes() == b""
-
-
-def test_the_destination_keeps_its_group(tmp_path, monkeypatch):
-    """A setgid directory's group, faked on the stat so no root is needed; the `fchown` is what is checked."""
-    source = tmp_path / "trace.log"
-    source.write_bytes(b"START pid=3\n")
-    target = tmp_path / "plane2.log"
-    target.write_bytes(b"")
-    real_stat, chowned = os.stat, []
-
-    def stat_with_another_group(path, *args, **kwargs):
-        result = real_stat(path, *args, **kwargs)
-        if str(path) == str(target):
-            fields = list(result)
-            fields[5] = result.st_gid + 4321
-            return os.stat_result(fields)
-        return result
-
-    monkeypatch.setattr(tracer.os, "stat", stat_with_another_group)
-    monkeypatch.setattr(tracer.os, "fchown", lambda fd, uid, gid: chowned.append((uid, gid)))
-    tracer.move_out(str(source), str(target))
-    assert chowned == [(-1, real_stat(target).st_gid + 4321)]
-    assert target.read_bytes() == b"START pid=3\n"
-
-
 def test_the_destination_keeps_its_extended_attributes(tmp_path):
     """A named ACL is an xattr (`system.posix_acl_access`); `user.*` stands in where ACLs are off."""
-    import pytest
-
-    source = tmp_path / "trace.log"
-    source.write_bytes(b"START pid=4\n")
+    source = _scratch_log(tmp_path, b"START pid=4\n")
     target = tmp_path / "plane2.log"
     target.write_bytes(b"")
     try:
@@ -151,25 +122,71 @@ def test_the_destination_keeps_its_extended_attributes(tmp_path):
         pytest.skip("no user xattrs on this filesystem")
     tracer.move_out(str(source), str(target))
     assert os.getxattr(target, "user.bga.reader") == b"team"
-    assert target.read_bytes() == b"START pid=4\n"
 
 
-def test_a_destination_owned_by_someone_else_is_written_in_place(tmp_path, monkeypatch):
-    source = tmp_path / "trace.log"
-    source.write_bytes(b"END pid=5\n")
-    target = tmp_path / "plane2.log"
-    target.write_bytes(b"")
-    monkeypatch.setattr(tracer.os, "geteuid", lambda: os.stat(target).st_uid + 1)
-    inode = target.stat().st_ino
-    tracer.move_out(str(source), str(target))
-    assert target.stat().st_ino == inode, "the owner's inode was replaced"
-    assert target.read_bytes() == b"END pid=5\n"
+class TestASourceThatIsNotARegularFile:
+    """The scratch is sandbox-writable: what sits at `trace.log` is checked, never trusted."""
+
+    def test_a_symlink_is_refused_and_its_target_untouched(self, tmp_path):
+        unrelated = tmp_path / "host-secret"
+        unrelated.write_bytes(b"not a trace\n")
+        unrelated.chmod(0o600)
+        source = tmp_path / "trace.log"
+        source.symlink_to(unrelated)
+        target = tmp_path / "plane2.log"
+        target.write_bytes(b"")
+        assert tracer.move_out(str(source), str(target)) is False
+        assert unrelated.stat().st_mode & 0o777 == 0o600
+        assert target.read_bytes() == b""
+
+    def test_a_directory_is_refused(self, tmp_path):
+        source = tmp_path / "trace.log"
+        source.mkdir()
+        target = tmp_path / "plane2.log"
+        target.write_bytes(b"")
+        assert tracer.move_out(str(source), str(target)) is False
+
+    def test_a_fifo_with_no_writer_is_refused_at_once(self, tmp_path):
+        source = tmp_path / "trace.log"
+        os.mkfifo(source)
+        target = tmp_path / "plane2.log"
+        result = []
+        worker = threading.Thread(target=lambda: result.append(tracer.move_out(str(source), str(target))), daemon=True)
+        worker.start()
+        worker.join(5)
+        if worker.is_alive():  # unblock the open so the thread can end
+            os.close(os.open(source, os.O_WRONLY | os.O_NONBLOCK))
+        assert result == [False], "the open waited for a writer"
 
 
-def test_a_source_that_is_not_a_regular_file_is_refused(tmp_path):
-    source = tmp_path / "trace.log"
-    source.mkdir()
-    target = tmp_path / "plane2.log"
-    target.write_bytes(b"")
-    assert tracer.move_out(str(source), str(target)) is False
-    assert target.is_file() and source.is_dir()
+class TestARefusalIsNotAnEmptyCapture:
+    def test_the_placeholder_goes_and_the_reason_comes_back(self, tmp_path, monkeypatch):
+        source = tmp_path / "trace.log"
+        source.mkdir()
+        target = tmp_path / "plane2.log"
+        target.write_bytes(b"")
+        ready = []
+        monkeypatch.setattr(progress, "raw_log_ready", lambda: ready.append(1))
+        reason = tracer.publish_raw_log(str(source), str(target))
+        assert reason and "no Plane 2 trace was captured" in reason
+        assert not target.exists(), "the empty placeholder would read as a capture of zero processes"
+        assert ready == []
+
+    def test_a_moved_log_signals_ready(self, tmp_path, monkeypatch):
+        source = _scratch_log(tmp_path)
+        target = tmp_path / "plane2.log"
+        ready = []
+        monkeypatch.setattr(progress, "raw_log_ready", lambda: ready.append(1))
+        assert tracer.publish_raw_log(str(source), str(target)) is None
+        assert ready == [1]
+
+    def test_the_build_raises_the_refusal_after_its_salvage(self):
+        """`run_traced_build` raises `RawLogRefused` once `copy_out` has run; `main` prints it, Plane 1 on disk."""
+        source = textwrap.dedent(inspect.getsource(tracer.run_traced_build))
+        raises = [
+            node
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Raise) and "RawLogRefused" in ast.unparse(node)
+        ]
+        assert raises, "a refused raw log is never reported"
+        assert issubclass(tracer.RawLogRefused, tracer.TraceError)

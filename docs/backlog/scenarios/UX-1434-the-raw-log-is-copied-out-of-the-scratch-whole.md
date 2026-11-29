@@ -36,38 +36,28 @@ log's inode, and `tail.json` carries a row for the step.
 **Gap measured.** `cp` of the audit's 1M-process log (1.89 GB, page
 cache): 2.2 s, under no `tail.json` row.
 
-**Close measured.** `move_out` renames: the target keeps the source's
-inode. It copies only on `EXDEV`. The step is the phase `raw log
-copy-out`.
+**Close measured.** The step is the phase `raw log copy-out`. The log
+is written into the destination's own inode by `copy_file_range`, by
+chunks where the kernel refuses: 1.39 / 1.27 s against `copyfile`'s
+2.21 / 1.30 s, interleaved, on this container's filesystem (no reflink).
+The scratch log is opened `O_NOFOLLOW | O_NONBLOCK` and must be a
+regular file; a refused one removes the placeholder and the build
+raises `RawLogRefused` after its salvage, so no empty Plane 2 is
+published as a capture.
 
 | mutation | reddened |
 |---|---|
-| the rename always fails | the inode clause, 1 failed |
-| no copy after a failed rename | the cross-device clause, 1 failed |
+| a new inode renamed over the destination | inode, private, symlink, xattr, 5 failed |
+| no chunked fallback | the kernel-copy clause, 1 failed |
 | the step outside a timed phase | 1 failed |
-| no `chmod` before the rename | the private-destination clause, 1 failed |
-| the source's own mode for a new path | the umask clause, 1 failed |
-| rename over a symlinked destination | the symlink clause, 1 failed |
+| no `O_NONBLOCK` | the FIFO clause, 1 failed |
 | no `O_NOFOLLOW` and no regular-file check | the symlinked-source clause, 1 failed |
 | no regular-file check | the directory clause, 1 failed |
-| no `fchown` to the destination's group | the group clause, 1 failed |
-| no xattr copy | the xattr clause, 1 failed |
-| rename over another owner's file | the owner clause, 1 failed |
+| the placeholder kept on refusal | the refusal clause, 1 failed |
+| no `RawLogRefused` raised | the build clause, 1 failed |
 
-**Deviation.** None.
-
-**Review (#355, 2026-11-29).** The rename replaced an existing private
-`--raw-log` with the scratch's `0644`; the source now takes the existing
-destination's mode before the rename.
-
-**Second review (#355).** A new path takes `0666` less the caller's
-umask, as the copy's `open` did; a symlinked `--raw-log` is copied
-through, so the file it names gets the capture.
-
-**Third review (#355).** The scratch is sandbox-writable, so the source
-is opened with `O_NOFOLLOW`, must be a regular file, and every change is
-made through that descriptor; the renamed inode is checked against it.
-The rename happens only when the scratch log can take the destination's
-mode, group and xattrs (ACLs are `system.posix_acl_access`) and we own
-the destination; otherwise the log is written into the destination's
-own inode, as the copy before this row did.
+**Deviation.** The Required Fix's rename is gone. Four reviews on #355
+found what replacing the destination's inode loses: its mode, the
+caller's umask, a symlink, its group and ACLs, a hard link. Writing into
+it keeps all of them, and costs no more than the base's copy here; the
+row keeps the timed phase and the sandbox-safe open, not a speed-up.

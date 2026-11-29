@@ -140,14 +140,14 @@ class TestTheCompressionRunsDuringTheReport:
             assert handle.read() == PAYLOAD, "the saved raw trace is not the moved log"
 
     def test_the_tracer_signals_ready_after_the_move(self):
-        """`copy_out` calls `progress.raw_log_ready()` after `move_out`, outside its timed phase."""
+        """`publish_raw_log` calls `progress.raw_log_ready()` after `move_out`, outside its timed phase."""
         import ast
         import inspect
         import textwrap
 
         import tools.bst_native_build_tracer as tracer
 
-        source = textwrap.dedent(inspect.getsource(tracer.run_traced_build))
+        source = textwrap.dedent(inspect.getsource(tracer.publish_raw_log))
         calls = [
             (node.lineno, ast.unparse(node.func))
             for node in ast.walk(ast.parse(source))

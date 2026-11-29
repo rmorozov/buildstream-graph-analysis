@@ -354,79 +354,63 @@ def capture_scratch(project_dir: str, prefix: str):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _umask() -> int:
-    """This process's umask, from `/proc` where it can be read without setting it."""
-    try:
-        with open("/proc/self/status") as handle:
-            for line in handle:
-                if line.startswith("Umask:"):
-                    return int(line.split()[1], 8)
-    except (OSError, ValueError, IndexError):
-        pass
-    mask = os.umask(0o022)
-    os.umask(mask)
-    return mask
+class RawLogRefused(TraceError):
+    """The scratch's raw log was not a regular file: no Plane 2 trace was captured."""
 
 
-def _take_metadata(fd: int, target: str) -> bool:
-    """Give the open scratch log `target`'s mode, group and xattrs (ACLs among them); False if any cannot be."""
+def _copy_into(fd: int, writer) -> None:
+    """`fd` from its start into `writer`: in the kernel (a reflink where the filesystem has them), else by chunks."""
+    os.lseek(fd, 0, os.SEEK_SET)
     try:
-        want = os.stat(target)
-    except FileNotFoundError:
-        os.fchmod(fd, 0o666 & ~_umask())
-        return True
-    try:
-        if want.st_uid != os.geteuid():
-            return False
-        if want.st_gid != os.fstat(fd).st_gid:
-            os.fchown(fd, -1, want.st_gid)
-        os.fchmod(fd, stat.S_IMODE(want.st_mode))
-        if hasattr(os, "listxattr"):
-            theirs = set(os.listxattr(target))
-            for name in set(os.listxattr(fd)) - theirs:
-                os.removexattr(fd, name)
-            for name in theirs:
-                os.setxattr(fd, name, os.getxattr(target, name))
-    except OSError:
-        return False
-    return True
+        while os.copy_file_range(fd, writer.fileno(), 64 * 1024 * 1024):
+            pass
+        return
+    except (AttributeError, OSError):
+        writer.seek(0)
+        writer.truncate()
+        os.lseek(fd, 0, os.SEEK_SET)
+    with os.fdopen(os.dup(fd), "rb") as reader:
+        shutil.copyfileobj(reader, writer, length=8 * 1024 * 1024)
 
 
 def move_out(source: str, target: str) -> bool:
-    """UX-1434: a rename when the scratch log can take on everything the destination has; else a write into it.
+    """UX-1434: the scratch log written into `target`'s own inode; False when `source` is refused.
 
-    `source` sits in a directory the sandbox could write, so it is opened without following
-    a link and must be a regular file; every later step works on that descriptor or checks
-    the inode it renamed. The destination keeps its mode, group and ACLs, a new one gets the
-    caller's umask, and a symlinked one is written through. False when `source` is refused.
+    `source` sits in a directory the sandbox could write, so it is opened without following a
+    link or waiting on a FIFO, and must be a regular file. Writing into `target` rather than
+    renaming over it keeps everything the destination already has - owner, group, mode, ACLs,
+    hard links, a symlink to it - and a new one gets the caller's umask, as a copy always did.
     """
     try:
-        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     except OSError as error:
         if error.errno == errno.ELOOP:
             print(f"Warning: {source} is a symlink; the raw Plane 2 log was not moved out.", file=sys.stderr)
             return False
         raise
     try:
-        held = os.fstat(fd)
-        if not stat.S_ISREG(held.st_mode):
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
             print(f"Warning: {source} is not a regular file; the raw Plane 2 log was not moved out.", file=sys.stderr)
             return False
-        if not os.path.islink(target) and _take_metadata(fd, target):
-            try:
-                os.replace(source, target)
-                moved = os.lstat(target)
-                if (moved.st_dev, moved.st_ino) == (held.st_dev, held.st_ino):
-                    return True
-                os.remove(target)  # the path was swapped after the check: publish nothing it named
-            except OSError:
-                pass
-        os.lseek(fd, 0, os.SEEK_SET)
-        with os.fdopen(os.dup(fd), "rb") as reader, open(target, "wb") as writer:
-            shutil.copyfileobj(reader, writer, length=8 * 1024 * 1024)
+        with open(target, "wb") as writer:
+            _copy_into(fd, writer)
         return True
     finally:
         os.close(fd)
+
+
+def publish_raw_log(captured_log: str, raw_log_path: str) -> Optional[str]:
+    """`copy_out`'s raw log: moved and signalled ready, or the reason it was refused, its placeholder removed."""
+    if not os.path.lexists(captured_log):
+        return None
+    with progress.timed("raw log copy-out", say="Moving the raw Plane 2 log out of the scratch..."):
+        moved = move_out(captured_log, raw_log_path)
+    if moved:
+        progress.raw_log_ready()  # UX-1430's gzip may read it from here on, not before
+        return None
+    with contextlib.suppress(OSError):
+        os.remove(raw_log_path)  # the up-front placeholder must not read as a capture of nothing
+    return f"{captured_log} was not a regular file, so no Plane 2 trace was captured; Plane 1 is kept"
 
 
 def scratch_mkdtemp(project_dir: str, prefix: str) -> str:
@@ -2908,6 +2892,8 @@ def run_traced_build(
             env.pop("BST_TRACE_ADMISSION_BROKER_DIR", None)
             env.pop("BST_TRACE_PROXY_DIR", None)
 
+        refused: list[Optional[str]] = [None]
+
         def copy_out():
             """Move everything the shim wrote out of the scratch.
 
@@ -2919,12 +2905,7 @@ def run_traced_build(
             *common* way a long build ends, far more so than the
             mid-build failure the original comment had in mind.
             """
-            captured_log = os.path.join(bind_dir, "trace.log")
-            if os.path.exists(captured_log):
-                with progress.timed("raw log copy-out", say="Moving the raw Plane 2 log out of the scratch..."):
-                    moved = move_out(captured_log, raw_log_path)
-                if moved:
-                    progress.raw_log_ready()  # UX-1430's gzip may read it from here on, not before
+            refused[0] = publish_raw_log(os.path.join(bind_dir, "trace.log"), raw_log_path)
             if argv_log_path is not None and os.path.exists(captured_argv):
                 shutil.copyfile(captured_argv, argv_log_path)
             if diagnostics_path is not None:
@@ -3054,6 +3035,8 @@ def run_traced_build(
                 for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
                     print(line, file=sys.stderr)
             close_jobserver(jobserver_fifo, jobserver_fd)
+        if refused[0]:
+            raise RawLogRefused(refused[0])
         return returncode
 
 

@@ -489,15 +489,19 @@ class RawLogCompressor:
         self.target = os.path.join(snapshot, RAW_LOG_NAME)
         self.partial = self.target + ".partial"
         self.thread: Optional[threading.Thread] = None
-        self.error: Optional[OSError] = None
+        self.error: Optional[BaseException] = None
+        self.done = False
+        self.cancel = threading.Event()
 
     def start(self) -> None:
-        if self.thread is None and os.path.exists(self.plain):
+        if self.thread is None and not self.cancel.is_set() and os.path.exists(self.plain):
             self.thread = threading.Thread(target=self._compress, name="raw-log-gzip", daemon=True)
             self.thread.start()
 
     def _compress(self) -> None:
         try:
+            if self.cancel.is_set():
+                return
             with (
                 open(self.plain, "rb") as source,
                 open(self.partial, "wb") as raw,
@@ -506,16 +510,22 @@ class RawLogCompressor:
                     filename=os.path.basename(self.plain), mode="wb", fileobj=raw, compresslevel=RAW_LOG_COMPRESSLEVEL
                 ) as target,
             ):
-                shutil.copyfileobj(source, target, length=RAW_LOG_GZIP_CHUNK)
-        except OSError as error:
+                shutil.copyfileobj(_Cancellable(source, self.cancel), target, length=RAW_LOG_GZIP_CHUNK)
+            # Only a copy that ran to its end and closed every file counts; any other exit is a prefix.
+            self.done = not self.cancel.is_set()
+        except BaseException as error:  # a thread's exception reaches no caller
             self.error = error
+        finally:
+            if not self.done:
+                with contextlib.suppress(OSError):
+                    os.remove(self.partial)
 
     def finish(self) -> bool:
         """Wait, then publish: True when the plain log is gone and the `.gz` in place."""
         if self.thread is None:
             return False
         self.thread.join()
-        if self.error is None:
+        if self.done:
             try:
                 os.replace(self.partial, self.target)
                 os.remove(self.plain)
@@ -526,8 +536,25 @@ class RawLogCompressor:
         return False
 
     def abandon(self) -> None:
+        """Stop the thread at its next chunk and own the partial from then on."""
+        self.cancel.set()
+        if self.thread is not None:
+            self.thread.join()
         with contextlib.suppress(OSError):
             os.remove(self.partial)
+
+
+class _Cancellable:
+    """A reader that stops a copy at its next chunk once `cancel` is set."""
+
+    def __init__(self, source, cancel: threading.Event):
+        self.source = source
+        self.cancel = cancel
+
+    def read(self, size: int = -1) -> bytes:
+        if self.cancel.is_set():
+            raise InterruptedError("raw log gzip cancelled")
+        return self.source.read(size)
 
 
 def _compress_raw_log(snapshot: str) -> None:

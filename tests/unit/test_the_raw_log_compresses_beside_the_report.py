@@ -141,3 +141,39 @@ class TestWhatItWrites:
 
     def test_never_started_hands_back_to_the_synchronous_path(self, tmp_path):
         assert RawLogCompressor(str(tmp_path)).finish() is False
+
+
+class TestOnlyAWholeCopyIsPublished:
+    def test_a_non_os_error_mid_copy_keeps_the_plain_log(self, tmp_path, monkeypatch):
+        """A `MemoryError` after four bytes would close a valid gzip of a prefix."""
+        (tmp_path / "plane2.log").write_bytes(PAYLOAD)
+
+        def four_bytes_then(source, target, length=0):
+            target.write(source.read(4))
+            raise MemoryError
+
+        monkeypatch.setattr(bga_snapshot.shutil, "copyfileobj", four_bytes_then)
+        compressor = RawLogCompressor(str(tmp_path))
+        compressor.start()
+        assert compressor.finish() is False
+        assert sorted(os.listdir(tmp_path)) == ["plane2.log"]
+        assert (tmp_path / "plane2.log").read_bytes() == PAYLOAD
+
+    def test_an_interrupt_before_the_thread_opens_leaves_no_partial(self, tmp_path, monkeypatch):
+        (tmp_path / "plane2.log").write_bytes(PAYLOAD)
+        gate = threading.Event()
+
+        def gated_open(*args, **kwargs):
+            gate.wait(10)
+            return open(*args, **kwargs)
+
+        monkeypatch.setattr(bga_snapshot, "open", gated_open, raising=False)
+        compressor = RawLogCompressor(str(tmp_path))
+        compressor.start()
+        aborting = threading.Thread(target=compressor.abandon)
+        aborting.start()
+        time.sleep(0.05)
+        gate.set()
+        aborting.join(10)
+        compressor.thread.join(10)
+        assert sorted(os.listdir(tmp_path)) == ["plane2.log"]

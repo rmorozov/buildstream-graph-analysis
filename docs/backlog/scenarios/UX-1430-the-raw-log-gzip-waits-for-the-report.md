@@ -54,5 +54,12 @@ is identical.
 | the header loses `filename` | 1 failed |
 | a failed thread leaves its partial | 1 failed |
 | no fallback after a failed thread | 1 failed |
+| the old success rule (`OSError` only, no flag) | the `MemoryError` clause, 1 failed |
+| `abandon` neither cancels nor joins | the interrupt clause, 1 failed |
 
 **Deviation.** None.
+
+**Review (#355, 2026-11-29).** Two holes, fixed: a non-`OSError` mid-copy
+closed a valid gzip of a prefix and published it, so only a copy that
+reached its end sets `done`; and `abandon` unlinked a partial the thread
+had not opened yet, so it now cancels at the next chunk and joins first.

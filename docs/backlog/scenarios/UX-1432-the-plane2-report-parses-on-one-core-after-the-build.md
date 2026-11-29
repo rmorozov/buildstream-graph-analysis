@@ -47,8 +47,8 @@ sha256 unchanged.
 
 ## Outcome (round 177, 2026-11-29) — 🟢 Done
 
-**Decision.** Across cores after the build, the card's recommended
-option, taken while Ruslan's answer is open. The build is measured untouched. The shard is the pid: every
+**Decision.** Across cores after the build, Ruslan's choice on the
+card (2026-11-29). The build is measured untouched. The shard is the pid: every
 event of one `_pair_key` carries it, so pairing within a shard is pairing
 over the log, with no seam to join. Each shard reads the whole log and
 parses only its own pids. A record's place in the log breaks ties on

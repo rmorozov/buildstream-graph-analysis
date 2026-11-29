@@ -31,8 +31,8 @@ this round takes 177. Its ids start at `UX-1430` to stay clear of #354.
 ## Still open
 
 The fold is the floor: 64% of the parent at 248,545 processes, about
-10 minutes near 10M. Ruslan's card on the parse's shape is unanswered;
-the recommended one shipped.
+10 minutes near 10M. Ruslan chose the across-cores shape on the card,
+the one that shipped.
 
 ## Agents
 

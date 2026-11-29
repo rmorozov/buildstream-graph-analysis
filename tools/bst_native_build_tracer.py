@@ -5818,33 +5818,34 @@ def read_artifact_contents(project_dir: str, elements: list[str]) -> dict[str, s
     every dependency look unused.
     """
     # Every requested element gets a key: `_list_contents` seeds the
-    # ones it was asked for, and the retry below assigns the rest. An
+    # ones it was asked for, and the halving below assigns the rest. An
     # element that ends up absent would read as "staged nothing" rather
     # than "unknown", which is the one way this function can make every
     # dependency look unused.
     contents: dict[str, set[str]] = {}
     # `UX-519`: the unit is the batch, because after `UX-518` a batch is
     # one `bst` invocation and the per-element step no longer happens.
-    groups = list(_chunks(list(elements), LIST_CONTENTS_CHUNK))
+    groups = list(_chunks(list(elements), LIST_CONTENTS_CHUNK, LIST_CONTENTS_ARGV_BYTES))
     tick = progress.ticker("artifact contents", total=len(groups))
     for index, group in enumerate(groups, 1):
         tick.step(index)
-        read = _list_contents(project_dir, group)
-        if read is None:
-            # `UX-518`: the group is all-or-nothing. One unresolvable
-            # name exits 255 with an empty stdout and takes every
-            # element beside it, where the per-element loop lost only
-            # that one - so a failed group is retried one at a time.
-            # That pays the old cost exactly when something is wrong,
-            # and never on the path this change exists to speed up.
-            for retried, element in enumerate(group, 1):
-                # `UX-519`: the batch counter cannot move during the
-                # slow path, so the line says what it is doing instead.
-                tick.note(f"{index}/{len(groups)} retry {retried}/{len(group)}")
-                alone = _list_contents(project_dir, [element])
-                contents[element] = (alone or {}).get(element, set())
-            continue
-        contents.update(read)
+        # `UX-518`: a group is all-or-nothing - one unresolvable name exits
+        # 255 and takes every element beside it. UX-1433: a failed group is
+        # halved until each bad name stands alone, at most 17 calls for one
+        # bad name among 200 where one call per element took 200.
+        pending, calls = [group], 0
+        while pending:
+            part = pending.pop()
+            if calls:
+                tick.note(f"{index}/{len(groups)} retry {calls}")
+            calls += 1
+            read = _list_contents(project_dir, part)
+            if read is not None:
+                contents.update(read)
+            elif len(part) == 1:
+                contents[part[0]] = set()
+            else:
+                pending += [part[len(part) // 2 :], part[: len(part) // 2]]
     tick.done()
     return contents
 
@@ -5852,26 +5853,37 @@ def read_artifact_contents(project_dir: str, elements: list[str]) -> dict[str, s
 #: `UX-518`: elements per `bst artifact list-contents` call. The cost is
 #: per *invocation* - measured on `examples/06`, 11 cached elements one
 #: at a time took 14.82s against 1.59s in one call - so the ideal chunk
-#: is "all of them". It is bounded anyway because the output is held in
-#: memory: those same 11 elements print 8,425 lines, so a 1,000-element
-#: closure is a string nobody needs whole. 200 keeps the invocation
-#: count small (1,000 elements is 5 calls, not 1,000) while bounding
-#: the read.
-LIST_CONTENTS_CHUNK = 200
+#: is "all of them". UX-1433: the output is read as a stream, so this
+#: bounds nothing held; argv's length (`LIST_CONTENTS_ARGV_BYTES`) is
+#: the real limit.
+LIST_CONTENTS_CHUNK = 20000
 
 
-def _chunks(items: list[str], size: int):
-    """Batches of `size`, no two names in one sharing a short spelling - `list-contents`
-    heads a junctioned element by that alone (UX-1320)."""
-    groups: list[tuple[list[str], set[str]]] = []
+#: UX-1433: argv bytes per call, far under Linux's 2 MiB `ARG_MAX` with any environment.
+LIST_CONTENTS_ARGV_BYTES = 256 * 1024
+
+
+def _chunks(items: list[str], size: int, max_bytes: Optional[int] = None):
+    """Batches of `size` (and `max_bytes` of argv), no two names in one sharing a short
+    spelling - `list-contents` heads a junctioned element by that alone (UX-1320)."""
+    groups: list[tuple[list[str], set[str], list[int]]] = []
     for item in items:
         short = item.rsplit(":", 1)[-1]
-        home = next((g for g in groups if len(g[0]) < size and short not in g[1]), None)
+        cost = len(item.encode()) + 1
+        home = next(
+            (
+                g
+                for g in groups
+                if len(g[0]) < size and short not in g[1] and (max_bytes is None or g[2][0] + cost <= max_bytes)
+            ),
+            None,
+        )
         if home is None:
-            groups.append(home := ([], set()))
+            groups.append(home := ([], set(), [0]))
         home[0].append(item)
         home[1].add(short)
-    yield from (names for names, _ in groups)
+        home[2][0] += cost
+    yield from (names for names, _, _ in groups)
 
 
 def _list_contents(project_dir: str, group: list[str]) -> Optional[dict[str, set[str]]]:
@@ -5890,16 +5902,23 @@ def _list_contents(project_dir: str, group: list[str]) -> Optional[dict[str, set
     if not group:
         return {}
     argv = ["bst", "artifact", "list-contents", *group]
-    with progress.timed_call(argv) as call:
-        result = subprocess.run(argv, cwd=project_dir, capture_output=True, text=True)
-        call["exit"] = result.returncode
-    if result.returncode != 0:
-        return None
     # UX-1320: bst heads a junctioned element by its project-relative name.
     wanted = {name.rsplit(":", 1)[-1]: name for name in group} | {name: name for name in group}
     read: dict[str, set[str]] = {name: set() for name in group}
+    with progress.timed_call(argv) as call:
+        # UX-1433: read as it is printed, so a call's size is bounded by argv, not by held output.
+        with subprocess.Popen(
+            argv, cwd=project_dir, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+        ) as proc:
+            _parse_list_contents(proc.stdout, wanted, read)
+        call["exit"] = proc.returncode
+    return read if proc.returncode == 0 else None
+
+
+def _parse_list_contents(lines, wanted: dict[str, str], read: dict[str, set[str]]) -> None:
+    """`list-contents` output into `read`, a heading naming an asked-for element opening its record."""
     current: Optional[str] = None
-    for line in result.stdout.splitlines():
+    for line in lines:
         stripped = line.strip()
         if not stripped:
             continue
@@ -5913,7 +5932,6 @@ def _list_contents(project_dir: str, group: list[str]) -> Optional[dict[str, set
             # element's files in another's set.
             continue
         read[current].add("/" + stripped.lstrip("/"))
-    return read
 
 
 # UX-68: the number of staged files below which "none were opened" says

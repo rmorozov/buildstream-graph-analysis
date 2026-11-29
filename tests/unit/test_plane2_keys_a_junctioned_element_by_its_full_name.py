@@ -1,5 +1,6 @@
 """UX-1320: Plane 2 keys a junctioned element by its full Plane 1 name, never the short one."""
 
+import io
 import json
 
 from tools.bst_native_build_tracer import (
@@ -108,7 +109,14 @@ def test_a_contents_heading_in_the_short_spelling_reaches_the_full_name(monkeypa
     from tools import bst_native_build_tracer as tracer
 
     stdout = "  pkgs/dbus.bst:\n\tusr/bin/plat_dbus\n  apps/shell.bst:\n\tusr/bin/shell\n"
-    monkeypatch.setattr(tracer.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=stdout))
+    class Proc(SimpleNamespace):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    monkeypatch.setattr(tracer.subprocess, "Popen", lambda *a, **k: Proc(returncode=0, stdout=io.StringIO(stdout)))
 
     read = tracer._list_contents(".", ["junctions/platform.bst:pkgs/dbus.bst", "apps/shell.bst"])
 

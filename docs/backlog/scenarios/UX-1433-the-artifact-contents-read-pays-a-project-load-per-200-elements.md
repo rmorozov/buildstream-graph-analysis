@@ -1,8 +1,8 @@
 # UX-1433: the artifact contents read pays a project load per 200 elements, and per element after one bad name
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** Ruslan's `tail.json` `calls` rows | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md), reading `read_artifact_contents` (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:his project's `tail.json`
+**Priority:** Medium | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md), reading `read_artifact_contents` (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started
+**Guard:** test_the_contents_read_is_one_call.py
 
 ## Motivation
 
@@ -34,3 +34,28 @@ The declared-vs-used computation itself.
 The test double in `test_the_contents_read_is_one_call.py`: 3,335
 elements are at most 2 calls, and one unresolvable name among 200 costs
 at most 16 calls, with the result unchanged.
+
+## Outcome (round 177, 2026-11-29) — 🟢 Done
+
+**Gap measured.** The test double on `de60350c`'s code: 3,335 elements
+were 17 calls (`ceil(3335 / 200)`). One unresolvable name among 200 was
+201 calls, 1 plus one per element.
+
+**Close measured.** 3,335 elements, the audit's names: 1 call. The
+names are 133 KB of argv against the 256 KB budget. One bad name among
+200: 17 calls at worst, over every position 0-199, which is
+`1 + 2 x ceil(log2 200)`. The output is parsed from the pipe as `bst`
+prints it. `test_the_tails_buildstream_calls_are_measured.py` runs it
+against a real stub process.
+
+| mutation | reddened |
+|---|---|
+| the count chunk back at 200 | the 3,335-element clause, 1 failed |
+| no argv budget | the budget clause, 1 failed |
+| one call per element after a failure | the 17-call clause, 1 failed |
+| a lone bad name keeps no key | 1 failed |
+| the exit code ignored | 1 failed |
+
+**Deviation.** The Acceptance Test said 16 calls for one bad name. Halving
+200 takes 8 levels, so the bound is 17. What a project load costs is
+still unmeasured; the `calls` rows in a field `tail.json` will show it.

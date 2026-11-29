@@ -23,7 +23,6 @@ ticker created and never fed; these read what the phase draws.
 import ast
 import io
 import pathlib
-import subprocess
 import sys
 
 import pytest
@@ -138,6 +137,20 @@ class TestEveryLoopThatShellsOutIsNarrated:
         assert _feeds_a_ticker(module, "narrated")
 
 
+class _Proc:
+    """What `subprocess.Popen` hands back, for a double: lines on `stdout`, then `returncode`."""
+
+    def __init__(self, returncode, stdout):
+        self.returncode = returncode
+        self.stdout = io.StringIO(stdout)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
 class _Bst:
     """`bst artifact list-contents`, without a BuildStream. Same shape as
     `test_the_contents_read_is_one_call.py`'s double."""
@@ -146,15 +159,15 @@ class _Bst:
         self.unresolvable = set(unresolvable)
         self.calls = []
 
-    def __call__(self, argv, cwd=None, capture_output=None, text=None):
+    def __call__(self, argv, cwd=None, stdout=None, stderr=None, text=None):
         asked = argv[3:]
         self.calls.append(asked)
         if any(name in self.unresolvable for name in asked):
-            return subprocess.CompletedProcess(argv, 255, stdout="", stderr="")
+            return _Proc(255, "")
         out = []
         for name in asked:
             out += [f"  {name}:", "\tusr/lib/libx.a"]
-        return subprocess.CompletedProcess(argv, 0, stdout="\n".join(out) + "\n", stderr="")
+        return _Proc(0, "\n".join(out) + "\n")
 
 
 class _FakeTTY(io.StringIO):
@@ -171,7 +184,7 @@ def _frames(text):
 def _draw(monkeypatch, elements, unresolvable=(), tty=True):
     bst = _Bst(unresolvable)
     stream = _FakeTTY() if tty else io.StringIO()
-    monkeypatch.setattr(tracer.subprocess, "run", bst)
+    monkeypatch.setattr(tracer.subprocess, "Popen", bst)
     monkeypatch.setattr(sys, "stderr", stream)
     # Every `step` draws: the 0.1s redraw throttle is a property of the
     # terminal, and a double answers in microseconds, so without this
@@ -183,22 +196,24 @@ def _draw(monkeypatch, elements, unresolvable=(), tty=True):
 
 class TestTheLineCountsTheBatchesItMakes:
     def test_a_batch_per_frame(self, monkeypatch):
-        """500 elements at a 200-element chunk is three `bst` calls, so
-        the line goes 1/3, 2/3, 3/3 - not 1/500."""
-        drawn = _draw(monkeypatch, [f"e{n}.bst" for n in range(500)])
+        """500 elements at a 2,000-byte argv budget are three `bst` calls,
+        so the line goes 1/3, 2/3, 3/3 - not 1/500."""
+        monkeypatch.setattr(tracer, "LIST_CONTENTS_ARGV_BYTES", 2000)
+        drawn = _draw(monkeypatch, [f"e{n:03d}.bst" for n in range(500)])
         assert _frames(drawn) == ["artifact contents: 1/3", "artifact contents: 2/3", "artifact contents: 3/3"], (
             _frames(drawn)
         )
 
     def test_the_retry_says_it_is_retrying(self, monkeypatch):
-        """A failed group is one `bst` call per element (`UX-518`), which
-        is the slowest this phase gets. The batch counter cannot move
-        during it, so the line says what it is doing instead."""
+        """A failed group is halved (`UX-1433`), the slowest this phase
+        gets. The batch counter cannot move during it, so the line counts
+        the retry calls instead."""
         drawn = _draw(monkeypatch, ["a.bst", "gone.bst", "c.bst"], unresolvable={"gone.bst"})
         assert [f for f in _frames(drawn) if "retry" in f] == [
-            "artifact contents: 1/1 retry 1/3",
-            "artifact contents: 1/1 retry 2/3",
-            "artifact contents: 1/1 retry 3/3",
+            "artifact contents: 1/1 retry 1",
+            "artifact contents: 1/1 retry 2",
+            "artifact contents: 1/1 retry 3",
+            "artifact contents: 1/1 retry 4",
         ], _frames(drawn)
 
     def test_nothing_reaches_a_pipe(self, monkeypatch):

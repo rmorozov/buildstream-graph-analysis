@@ -1,0 +1,143 @@
+"""UX-1430: the raw log is gzipped on a thread from the first after-build
+phase, while the Plane 2 report still reads the plain copy.
+
+3,335 elements, 248,545 processes, spine on: report 23.1 s and gzip 5.0 s
+in series -> 23.4 s together, the `.gz` byte-identical once unpacked.
+"""
+
+import gzip
+import os
+import threading
+import time
+
+import pytest
+
+from bga import progress
+from tools import bga_snapshot
+from tools.bga_snapshot import RawLogCompressor, take_snapshot
+
+PAYLOAD = b"START pid=1 ppid=0 ts=1.0 element=a.bst inv=1 cmd=cc\n" * 20000
+
+
+@pytest.fixture
+def project(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "project.conf").write_text("name: p\nmin-version: 2.0\n")
+    return str(root)
+
+
+def _wait_for(path, seconds=10.0):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if os.path.exists(path):
+            return True
+        time.sleep(0.01)
+    return False
+
+
+class TestTheCompressionRunsDuringTheReport:
+    def test_it_starts_with_the_report_and_publishes_after_it(self, project, monkeypatch):
+        import tools.bst_native_build_tracer as tracer
+
+        seen = {}
+
+        def fake_capture(argv):
+            plain = argv[argv.index("--raw-log") + 1]
+            with open(plain, "wb") as handle:
+                handle.write(PAYLOAD)
+            with progress.timed("Plane 2 report"):
+                seen["began"] = _wait_for(plain + ".gz.partial")
+                for thread in threading.enumerate():
+                    if thread.name == "raw-log-gzip":
+                        thread.join(10)
+                seen["unpublished"] = not os.path.exists(plain + ".gz")
+                with open(plain, "rb") as handle:  # the report's own read, after the thread's
+                    seen["read"] = handle.read() == PAYLOAD
+            seen["snapshot"] = os.path.dirname(plain)
+            return 0
+
+        monkeypatch.setattr(tracer, "main", fake_capture)
+        progress.reset_ledger()
+        take_snapshot(project, ["bst", "build", "all.bst"], {"trace_opens": False, "trace_spine": "off"})
+
+        snapshot = seen["snapshot"]
+        assert seen["began"], "nothing was compressing while the report ran"
+        assert seen["unpublished"], "the .gz was published while the report could still read the plain log"
+        assert seen["read"], "the plain log was gone or short while the report read it"
+        assert sorted(n for n in os.listdir(snapshot) if n.startswith("plane2.log")) == ["plane2.log.gz"]
+        with gzip.open(os.path.join(snapshot, "plane2.log.gz"), "rb") as handle:
+            assert handle.read() == PAYLOAD
+
+    def test_a_failed_thread_falls_back_to_compressing_in_line(self, project, monkeypatch):
+        import tools.bst_native_build_tracer as tracer
+
+        seen = {}
+
+        def fake_capture(argv):
+            plain = argv[argv.index("--raw-log") + 1]
+            with open(plain, "wb") as handle:
+                handle.write(PAYLOAD)
+            with progress.timed("Plane 2 report"):
+                pass
+            seen["snapshot"] = os.path.dirname(plain)
+            return 0
+
+        def failing(self):
+            self.error = OSError("disk full")
+
+        monkeypatch.setattr(tracer, "main", fake_capture)
+        monkeypatch.setattr(RawLogCompressor, "_compress", failing)
+        progress.reset_ledger()
+        take_snapshot(project, ["bst", "build", "all.bst"], {"trace_opens": False, "trace_spine": "off"})
+        names = sorted(n for n in os.listdir(seen["snapshot"]) if n.startswith("plane2.log"))
+        assert names == ["plane2.log.gz"], names
+
+    def test_a_phase_before_the_build_does_not_start_it(self, tmp_path):
+        (tmp_path / "plane2.log").write_bytes(PAYLOAD)
+        compressor = RawLogCompressor(str(tmp_path))
+        progress.set_on_after_phase(compressor.start)
+        try:
+            with progress.timed("before the build", before_build=True):
+                pass
+            assert compressor.thread is None
+            with progress.timed("Plane 2 report"):
+                pass
+            assert compressor.thread is not None
+        finally:
+            progress.set_on_after_phase(None)
+            compressor.finish()
+
+
+class TestWhatItWrites:
+    def test_level_six_and_the_plain_name_in_the_header(self, tmp_path, monkeypatch):
+        seen = {}
+        real = gzip.GzipFile
+
+        def spy(*args, **kwargs):
+            seen.update(kwargs)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(bga_snapshot.gzip, "GzipFile", spy)
+        (tmp_path / "plane2.log").write_bytes(PAYLOAD)
+        compressor = RawLogCompressor(str(tmp_path))
+        compressor.start()
+        assert compressor.finish()
+        assert seen["compresslevel"] == bga_snapshot.RAW_LOG_COMPRESSLEVEL == 6
+        header = (tmp_path / "plane2.log.gz").read_bytes()
+        assert header[10:21] == b"plane2.log\x00", header[:24]
+
+    def test_a_failed_compression_leaves_the_plain_log_and_no_partial(self, tmp_path, monkeypatch):
+        (tmp_path / "plane2.log").write_bytes(PAYLOAD)
+
+        def broken(*args, **kwargs):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(bga_snapshot.shutil, "copyfileobj", broken)
+        compressor = RawLogCompressor(str(tmp_path))
+        compressor.start()
+        assert compressor.finish() is False
+        assert sorted(os.listdir(tmp_path)) == ["plane2.log"]
+
+    def test_never_started_hands_back_to_the_synchronous_path(self, tmp_path):
+        assert RawLogCompressor(str(tmp_path)).finish() is False

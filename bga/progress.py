@@ -218,6 +218,16 @@ def reset_ledger(on_row=None) -> None:
     _ON_ROW = on_row
 
 
+# UX-1430: called as each after-build phase opens - the raw log is final by the first one.
+_ON_AFTER_PHASE = None
+
+
+def set_on_after_phase(callback) -> None:
+    """Attach (or, with None, detach) a callback run as each after-build phase opens."""
+    global _ON_AFTER_PHASE
+    _ON_AFTER_PHASE = callback
+
+
 def set_on_row(on_row) -> None:
     """Attach (or replace) the write-back callback without discarding
     rows already recorded - UX-1080's doctor call can land before the
@@ -281,6 +291,8 @@ def timed(name: str, say: Optional[str] = None, stream=None, before_build: bool 
     loud = enabled(stream)
     if not os.environ.get("BGA_NO_PROGRESS"):
         _say(say or f"{name}...", stream)
+    if _ON_AFTER_PHASE is not None and not before_build:
+        _ON_AFTER_PHASE()
     measured = _reset_peak_rss()
     start = time.monotonic()
     try:

@@ -42,6 +42,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 from typing import Optional
 
@@ -403,14 +404,27 @@ def take_snapshot(
 
     apply_capture_env_flags(list(capture_env_flags))
     print(f"Capturing into {snapshot}", file=sys.stderr)
+    exit_code = _run_capture(capture_main, argv, snapshot, keep_raw)
+    return snapshot, exit_code
+
+
+def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -> int:
+    """The tracer's run, with the raw log compressing beside its after-build phases (UX-1430)."""
+    compressor = RawLogCompressor(snapshot)
+    progress.set_on_after_phase(compressor.start if keep_raw else None)
     try:
         exit_code = capture_main(argv)
+    except BaseException:
+        compressor.abandon()
+        raise
     finally:
+        progress.set_on_after_phase(None)
         _remove_capture_pid(snapshot)
-    if keep_raw and os.path.exists(os.path.join(snapshot, RAW_LOG_NAME[:-3])):
+    if keep_raw and os.path.exists(compressor.plain):
         with progress.timed("raw log gzip", say="Compressing the raw Plane 2 log..."):
-            _compress_raw_log(snapshot)
-    return snapshot, exit_code
+            if not compressor.finish():
+                _compress_raw_log(snapshot)
+    return exit_code
 
 
 @functools.lru_cache(maxsize=1)
@@ -456,6 +470,64 @@ def _close_tail(snapshot: str) -> None:
 
 
 RAW_LOG_COMPRESSLEVEL = 6  # UX-1075: 3.1s vs 16.0s at level 9, 31MB vs 30MB
+
+
+#: UX-1430: few GIL hand-offs per gigabyte while the report thread runs.
+RAW_LOG_GZIP_CHUNK = 8 * 1024 * 1024
+
+
+class RawLogCompressor:
+    """UX-1430: gzips the raw log on a thread from the first after-build
+    phase, so the Plane 2 report and the compression share the wall.
+
+    zlib and file reads release the GIL; the result lands under its own
+    name only at `finish`, after the report's last read of the plain log.
+    """
+
+    def __init__(self, snapshot: str):
+        self.plain = os.path.join(snapshot, RAW_LOG_NAME[:-3])
+        self.target = os.path.join(snapshot, RAW_LOG_NAME)
+        self.partial = self.target + ".partial"
+        self.thread: Optional[threading.Thread] = None
+        self.error: Optional[OSError] = None
+
+    def start(self) -> None:
+        if self.thread is None and os.path.exists(self.plain):
+            self.thread = threading.Thread(target=self._compress, name="raw-log-gzip", daemon=True)
+            self.thread.start()
+
+    def _compress(self) -> None:
+        try:
+            with (
+                open(self.plain, "rb") as source,
+                open(self.partial, "wb") as raw,
+                # `filename`: the header names `plane2.log`, as `_compress_raw_log`'s does.
+                gzip.GzipFile(
+                    filename=os.path.basename(self.plain), mode="wb", fileobj=raw, compresslevel=RAW_LOG_COMPRESSLEVEL
+                ) as target,
+            ):
+                shutil.copyfileobj(source, target, length=RAW_LOG_GZIP_CHUNK)
+        except OSError as error:
+            self.error = error
+
+    def finish(self) -> bool:
+        """Wait, then publish: True when the plain log is gone and the `.gz` in place."""
+        if self.thread is None:
+            return False
+        self.thread.join()
+        if self.error is None:
+            try:
+                os.replace(self.partial, self.target)
+                os.remove(self.plain)
+                return True
+            except OSError as error:
+                self.error = error
+        self.abandon()
+        return False
+
+    def abandon(self) -> None:
+        with contextlib.suppress(OSError):
+            os.remove(self.partial)
 
 
 def _compress_raw_log(snapshot: str) -> None:

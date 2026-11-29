@@ -114,18 +114,26 @@ def test_a_symlinked_source_is_refused_and_its_target_untouched(tmp_path):
     assert target.read_bytes() == b""
 
 
-def test_the_destination_keeps_its_group(tmp_path):
-    if os.geteuid() != 0:
-        import pytest
-
-        pytest.skip("setting another group on the destination needs root")
+def test_the_destination_keeps_its_group(tmp_path, monkeypatch):
+    """A setgid directory's group, faked on the stat so no root is needed; the `fchown` is what is checked."""
     source = tmp_path / "trace.log"
     source.write_bytes(b"START pid=3\n")
     target = tmp_path / "plane2.log"
     target.write_bytes(b"")
-    os.chown(target, -1, 4321)
+    real_stat, chowned = os.stat, []
+
+    def stat_with_another_group(path, *args, **kwargs):
+        result = real_stat(path, *args, **kwargs)
+        if str(path) == str(target):
+            fields = list(result)
+            fields[5] = result.st_gid + 4321
+            return os.stat_result(fields)
+        return result
+
+    monkeypatch.setattr(tracer.os, "stat", stat_with_another_group)
+    monkeypatch.setattr(tracer.os, "fchown", lambda fd, uid, gid: chowned.append((uid, gid)))
     tracer.move_out(str(source), str(target))
-    assert target.stat().st_gid == 4321
+    assert chowned == [(-1, real_stat(target).st_gid + 4321)]
     assert target.read_bytes() == b"START pid=3\n"
 
 
@@ -146,16 +154,12 @@ def test_the_destination_keeps_its_extended_attributes(tmp_path):
     assert target.read_bytes() == b"START pid=4\n"
 
 
-def test_a_destination_owned_by_someone_else_is_written_in_place(tmp_path):
-    if os.geteuid() != 0:
-        import pytest
-
-        pytest.skip("another owner on the destination needs root")
+def test_a_destination_owned_by_someone_else_is_written_in_place(tmp_path, monkeypatch):
     source = tmp_path / "trace.log"
     source.write_bytes(b"END pid=5\n")
     target = tmp_path / "plane2.log"
     target.write_bytes(b"")
-    os.chown(target, 4321, -1)
+    monkeypatch.setattr(tracer.os, "geteuid", lambda: os.stat(target).st_uid + 1)
     inode = target.stat().st_ino
     tracer.move_out(str(source), str(target))
     assert target.stat().st_ino == inode, "the owner's inode was replaced"

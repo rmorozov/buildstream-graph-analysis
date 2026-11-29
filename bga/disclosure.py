@@ -604,6 +604,8 @@ POLICIES = {
                 "starved_lost_s",
                 "starved_sibling_wall_s",
                 "starved_sibling_lost_s",
+                "starved_unattributed_wall_s",
+                "starved_unattributed_lost_s",
                 "serial_cores_line",
                 "observed_process_concurrency",
                 "observed_process_concurrency_in_serial",

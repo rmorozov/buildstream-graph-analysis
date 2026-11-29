@@ -584,6 +584,8 @@ def _starved_calibration(scheduler, native_report: Optional[dict], builders: int
         for uid, row in known_rows.items()
         if row.get('starved_sibling_lost_s') is not None
     }
+    # Review (Codex, #354, third): time a sibling only may have been building through is no builder count's to remove.
+    unknown_by_uid = {uid: s_to_us(row.get('starved_unattributed_lost_s')) or 0 for uid, row in known_rows.items()}
     tasks = list(getattr(scheduler, 'tasks', None) or ())
     task_us = sum(task.dur_us for task in tasks)
     attempts: dict[str, list] = {}
@@ -620,8 +622,9 @@ def _starved_calibration(scheduler, native_report: Optional[dict], builders: int
         'known': True,
         'lost_us': lost_us,
         'starved_us': sum(starved_us.values()),
-        'outside_us': sum(max(0, starved_us[uid] - lost_by_uid[uid]) for uid in attributed),
-        'unattributed_us': sum(starved_us[uid] for uid in measured if uid not in lost_by_uid),
+        'outside_us': sum(max(0, starved_us[uid] - lost_by_uid[uid] - unknown_by_uid[uid]) for uid in attributed),
+        'unattributed_us': sum(starved_us[uid] for uid in measured if uid not in lost_by_uid)
+        + sum(min(unknown_by_uid[uid], starved_us[uid]) for uid in attributed),
         'task_us': task_us,
         'builders': builders,
         'attributed': len(attributed),

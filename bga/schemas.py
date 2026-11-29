@@ -1483,12 +1483,21 @@ _JOIN_ITEM_PROPERTIES = {
             "span_us": {QUANTITY: "duration_us", "description": "The element's own process span it is a part of."},
             "sibling_wall_us": {
                 QUANTITY: "duration_us",
-                "description": "Of that wall-clock, the part another traced element's span overlapped; null when the "
+                "description": "Of that wall-clock, the part another traced element was certainly building in; null when the "
                 "report published only the aggregates, so the cause is not attributed.",
             },
             "sibling_lost_us": {
                 QUANTITY: "duration_us",
                 "description": "Of the rate gap's cost, the part inside that overlap.",
+            },
+            "unattributed_wall_us": {
+                QUANTITY: "duration_us",
+                "description": "Of that wall-clock, the part another element may have been building through (a "
+                "lost exit, a sampled window no recorded process covers): neither a sibling's nor outside load.",
+            },
+            "unattributed_lost_us": {
+                QUANTITY: "duration_us",
+                "description": "Of the rate gap's cost, the part inside that unattributed time.",
             },
             "siblings": {
                 GROWS: False,

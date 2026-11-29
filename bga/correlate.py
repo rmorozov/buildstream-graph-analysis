@@ -452,6 +452,8 @@ def _starved_view(entry: dict) -> dict:
         # UX-1397 review: absent from a report that published only the aggregates - the cause is then unattributed.
         "sibling_wall_us": s_to_us(entry.get("starved_sibling_wall_s")),
         "sibling_lost_us": s_to_us(entry.get("starved_sibling_lost_s")),
+        "unattributed_wall_us": s_to_us(entry.get("starved_unattributed_wall_s")) or 0,
+        "unattributed_lost_us": s_to_us(entry.get("starved_unattributed_lost_s")) or 0,
         "siblings": [
             {"element": sibling["element"], "wall_us": s_to_us(sibling["wall_s"])}
             for sibling in entry.get("starved_siblings") or []
@@ -1023,15 +1025,18 @@ def _starved_summary(starved: Optional[dict], siblings: Optional[dict]) -> list[
             return [('starved-cause-not-attributed', part(wall_us, lost_us, ""))]
         sibling_us, sibling_lost_us = starved["sibling_wall_us"], starved.get("sibling_lost_us") or 0
         names = ", ".join(f"{s['element']} ({qty.duration(s['wall_us'])})" for s in starved.get("siblings") or [])
+        unknown_us, unknown_lost_us = starved.get("unattributed_wall_us") or 0, starved.get("unattributed_lost_us") or 0
         steps = []
         if sibling_us >= _STARVED_PART_FLOOR_US:
             steps.append(('starved-by-siblings', part(sibling_us, sibling_lost_us, f", beside {names}")))
-        if wall_us - sibling_us >= _STARVED_PART_FLOOR_US:
+        if unknown_us >= _STARVED_PART_FLOOR_US:
+            where = ", while another element may have been building"
+            steps.append(('starved-cause-not-attributed', part(unknown_us, unknown_lost_us, where)))
+        outside_us = wall_us - sibling_us - unknown_us
+        if outside_us >= _STARVED_PART_FLOOR_US:
+            outside_lost_us = lost_us - sibling_lost_us - unknown_lost_us
             steps.append(
-                (
-                    'starved-by-outside-load',
-                    part(wall_us - sibling_us, lost_us - sibling_lost_us, ", with no other element building"),
-                )
+                ('starved-by-outside-load', part(outside_us, outside_lost_us, ", with no other element building"))
             )
         return steps
     siblings = siblings or {}

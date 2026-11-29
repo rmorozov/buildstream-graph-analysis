@@ -125,15 +125,18 @@ with only the aggregates reads "contention measured, cause not attributed". That
 | 1 ms part floor -> 1 µs | sub-ms case, 1 failed |
 | tracer near-span prefilter removed | survives: an optimisation, equivalent |
 
-Reverted from copies; 20 passed after, both files byte-identical. `make lint` clean. Touching selection
-(`dev_touching.py --base 483e95a7 --list`, 308 files, `pytest -n 2` in three chunks): 6343 passed, 105 skipped, 0 failed.
+Reverted from copies, files byte-identical; `make lint` clean; touching selection (308 files, `pytest -n 2`): 6343 passed, 0 failed.
 
 **Field reading:** run 46247207410 (783dba2b incremental b4, AMD EPYC 9V45, 4 logical / 2 physical), `captures/fdsdk/783dba2b-incremental-b4j4-46247207410`: cmake-stage1 `starved_wall_s` 22.1, `starved_lost_s` 13.0, `starved_sibling_lost_s` 13.0, siblings openssl 22.1 s, icu 20.1 s, meson 15.3 s; python3 74.1 s starved, 44.7 s lost, all beside git-minimal; doxygen 2.0 s starved, 0 sibling. All under the 2 min line, so `bga correlate` names no starved element on this run; cmake-stage1 built in 19.7 min here against 33.7 min on cold capture A.
 
-**Second review (#354):** a gap between two builds of one sibling counted as contention (tracer used first-start to last-finish).
-A 0-100 s starved 40-90 s, B built 0-10 and 90-100 s: before B 50 s, A cut 100 -> 75 s at 1 builder (replay 95 s); after B 0 s, A 100 s (120 s).
-`_ActiveIntervals` merges the processes recorded under the sibling (the only per-element intervals kept; a sandbox's wrapper
-outlives its commands). A process with no exit (`open_count` 1035 of 120232) runs to its element's span end, not a gap. No Plane 1
-span here: a sibling with CPU windows and no process, over a starved window, makes the fields `None` (cause not attributed).
-Mutations (46 pass; 2 files): runs as one span 2, end overwritten 1, prefix max dropped 1, unexited ignored 1 / start-only 1,
-unrecorded ignored 2, unknown as 0.0 3, own element 10 failed; `first = 0` survives (an optimisation).
+**Reviews 2-3 (#354):** the span, a lost exit, a reused pid, an unrecorded sample: each counted a sibling that was not there.
+Coverage is three-valued per interval (`_ActiveIntervals`): certain = closed processes, merged; possible = a lost exit (to the reuse
+instant when pairing's `end_bound_ts` has one, else the trace's last finish) and every CPU-sampled window; else absent. Starved time
+is a sibling's where one is certain, `starved_unattributed_*` where only possible, outside load where all are absent;
+`_starved_calibration` subtracts `starved_sibling_lost_s` only. The index is lazy, built once. Cases (A 0-100 s starved 40-90 s, 25 s lost):
+B 0-10 + 90-100 s sibling 50 -> 0 s; pid 2 at 5 s reused at 10 s 50 -> 0; B 10-11 + 95-96 s with a sample at 55-66 s outside 50 -> unattributed 11 s;
+H4 (B closed 0-10 s, START at 20 s never ended) unattributed 0 -> 50 s; H5 (pid 2 at 5 s reused at 90 s) sibling 50 s, replay-credited -> 0, unattributed 50 s.
+250k intervals, `cpu_windows={}`: 63.2 -> 30.6 MiB. Mutations (54 pass; failed tests): lost exit to span end 1, bound certain 3 / ignored 2 /
+start only 3 / unpaired 2, exit dropped 5, cache dropped 1, eager index 1, CPU windows dropped 4 / per-element 2, one span 7, end overwritten 1,
+prefix max 3, unattributed 8 / gross 6, own element 18, advice step 4 / outside 3, replay outside 3; `first = 0` survives (optimisation).
+H8, recorded not fixed: a same-parent pid reuse with a lost END pairs as one closed record (undecidable, UX-133).

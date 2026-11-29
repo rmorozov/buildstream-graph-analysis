@@ -12,7 +12,7 @@ from bga.analyzer import BuildEfficiencyAnalyzer
 from bga.cli import _STARVED_SWEEP_NOTE, _contention_note, _own_sweep, _starved_calibration
 from bga.report import SWEEP_CAPACITY_MODEL_CAVEAT
 from tests.fixtures.topologies import _build, _element, _span, write_run_dir
-from tools.bst_native_build_tracer import compute_per_element_parallelism
+from tools.bst_native_build_tracer import compute_per_element_parallelism, stream_records
 
 S = 1_000_000
 TWO_WIDE = (("a.bst", 0, 100), ("b.bst", 0, 100))
@@ -248,18 +248,23 @@ def test_a_report_with_only_aggregates_replays_unchanged_and_says_the_cause_is_n
     assert "  Approaches sized for 4 cores (replay wall, durations held fixed):" in out
 
 
-def _produced(beside, uid="a.bst"):
-    """The tracer's own row for `uid`: 0-100 s, free to 40 s, starved 40-90 s at 1.75 of 3.5 cores, free after."""
+def _produced(beside, uid="a.bst", sampled=(), events=()):
+    """The tracer's own row for `uid`: 0-100 s, free to 40 s, starved 40-90 s at 1.75 of 3.5 cores, free after.
+
+    `beside`: `(element, start, end)` closed processes; `events`: START/END dicts through the production pairing;
+    `sampled`: `(element, t0, t1)` CPU windows of one core."""
     records = [
         {"open": False, "element": element, "start_ts": lo, "end_ts": hi, "cmd": "make -j4", "pid": i, "ppid": 0}
         for i, (element, lo, hi) in enumerate([(uid, 0.0, 100.0), *beside])
     ]
+    records += list(stream_records(sorted(events, key=lambda e: e["ts"])))
     stretches = [(40.0, 3.5, 1.5), (50.0, 1.75, 0.0), (10.0, 3.5, 1.5)]
     windows, at = [], 0.0
     for seconds, cores, idle in stretches:
         windows.append((at, at + seconds, cores, idle))
         at += seconds
-    rows = compute_per_element_parallelism(records, {uid: windows})
+    cpu = {uid: windows} | {element: [(lo, hi, 1.0, 0.5)] for element, lo, hi in sampled}
+    rows = compute_per_element_parallelism(records, cpu)
     return {"per_element_parallelism": [next(row for row in rows if row["element"] == uid)]}
 
 
@@ -281,14 +286,54 @@ def test_review_354_a_gap_between_two_builds_of_a_sibling_is_not_what_starved_th
     assert contention["lost_us"] == 25 * S and walls[0] == (75 + 100) * S, (walls, contention)
 
 
-def test_a_sibling_building_with_no_recorded_process_leaves_the_replay_unchanged_and_the_cause_unattributed(tmp_path):
-    records = [
-        {"open": False, "element": "a.bst", "start_ts": 0.0, "end_ts": 100.0, "cmd": "make -j4", "pid": 1, "ppid": 0}
-    ]
-    windows = [(0.0, 40.0, 3.5, 1.5), (40.0, 90.0, 1.75, 0.0), (90.0, 100.0, 3.5, 1.5)]
-    rows = compute_per_element_parallelism(records, {"a.bst": windows, "b.bst": [(30.0, 60.0, 1.0, 0.5)]})
-    report = {"per_element_parallelism": rows}
-    assert rows[0]["starved_sibling_wall_s"] is None and rows[0]["starved_lost_s"] == 25.0, rows
+def _event(kind, pid, ppid, ts):
+    return {"event": kind, "pid": pid, "ppid": ppid, "ts": ts, "element": "b.bst", "cmd": "make -j4"}
+
+
+def test_review_354_a_reused_pid_is_not_a_sibling_after_its_replacement(tmp_path):
+    # B's pid 2 starts at 5 s, is reused under another parent at 10 s and ends at 11 s; B's next process is 95-96 s.
+    reused = [_event("START", 2, 1, 5.0), _event("START", 2, 7, 10.0), _event("END", 2, 7, 11.0)]
+    reused += [_event("START", 3, 1, 95.0), _event("END", 3, 1, 96.0)]
+    report = _produced((), events=reused)
+    (row,) = report["per_element_parallelism"]
+    assert row["starved_wall_s"] == 50.0 and row["starved_sibling_wall_s"] == 0.0, row
+    assert row["starved_siblings"] == [] and row["starved_unattributed_wall_s"] == 0.0, row
+    spans = (("a.bst", 0, 100), ("b.bst", 5, 6), ("b.bst", 10, 1, "BUILD", 1), ("b.bst", 95, 1, "BUILD", 2))
+    walls, calibration, contention = _sweep(tmp_path, report, spans)
+    assert calibration is None and (contention["lost_us"], contention["outside_us"]) == (0, 25 * S), contention
+    assert walls[0] == (100 + 8) * S, walls
+
+
+def test_a_reuse_long_after_the_start_is_not_credited_to_the_builders_replay(tmp_path):
+    # Verifier H5: B's pid 2 starts at 5 s, is reused at 90 s: the old process is possible, not certain, over A's 40-90 s.
+    late = [_event("START", 2, 1, 5.0), _event("START", 2, 7, 90.0), _event("END", 2, 7, 91.0)]
+    report = _produced((), events=late)
+    (row,) = report["per_element_parallelism"]
+    assert (row["starved_sibling_lost_s"], row["starved_unattributed_lost_s"]) == (0.0, 25.0), row
+    spans = (("a.bst", 0, 100), ("b.bst", 5, 85), ("b.bst", 90, 1, "BUILD", 1))
+    _walls, calibration, contention = _sweep(tmp_path, report, spans)
+    assert calibration is None, calibration
+    assert (contention["lost_us"], contention["unattributed_us"], contention["outside_us"]) == (0, 25 * S, 0)
+
+
+def test_review_354_a_sample_beside_recorded_processes_is_unknown_not_outside_load(tmp_path):
+    # B ran 10-11 s and 95-96 s, and one CPU sample has it on a core at 55-66 s of A's starved 40-90 s.
+    report = _produced((("b.bst", 10.0, 11.0), ("b.bst", 95.0, 96.0)), sampled=[("b.bst", 55.0, 66.0)])
+    (row,) = report["per_element_parallelism"]
+    assert (row["starved_sibling_wall_s"], row["starved_unattributed_wall_s"]) == (0.0, 11.0), row
+    assert row["starved_unattributed_lost_s"] == 5.5 and row["starved_lost_s"] == 25.0, row
+    spans = (("a.bst", 0, 100), ("b.bst", 10, 1), ("c.bst", 95, 1))
+    walls, calibration, contention = _sweep(tmp_path, report, spans)
+    assert calibration is None, (walls, calibration)
+    assert (contention["lost_us"], contention["unattributed_us"], contention["outside_us"]) == (0, 5.5 * S, 19.5 * S)
+
+
+def test_a_sibling_sampled_with_no_recorded_process_is_unattributed_for_that_part_only(tmp_path):
+    report = _produced((), sampled=[("b.bst", 30.0, 60.0)])
+    (row,) = report["per_element_parallelism"]
+    assert (row["starved_sibling_wall_s"], row["starved_unattributed_wall_s"]) == (0.0, 20.0), row
     walls, calibration, contention = _sweep(tmp_path, report, (("a.bst", 0, 100), ("b.bst", 30, 30)))
     assert calibration is None and walls[0] == 130 * S, (walls, calibration)
-    assert (contention["lost_us"], contention["unattributed_us"]) == (0, 25 * S), contention
+    assert (contention["lost_us"], contention["unattributed_us"], contention["outside_us"]) == (0, 10 * S, 15 * S)
+    out = _bga(tmp_path, "analyze", report=report, name="sampled")
+    assert "10.0 s with no cause attributed, replayed unchanged" in _builders_line(out), out

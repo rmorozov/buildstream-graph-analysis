@@ -69,6 +69,7 @@ import bisect
 import contextlib
 import errno
 import fnmatch
+import functools
 import gzip
 import hashlib
 import itertools
@@ -86,7 +87,7 @@ import tempfile
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import NamedTuple, Optional
 
 from bga import progress
@@ -3727,7 +3728,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None):
             # this corpus, which is the kind of threshold this codebase
             # does not add.
             if pending and pending[-1].get("ppid") != ev.get("ppid"):
-                yield _open_record(pending[0], pending[-1], len(pending), reason="end-lost-pid-reused")
+                yield _open_record(pending[0], pending[-1], len(pending), "end-lost-pid-reused", bound_ts=ev["ts"])
                 pending.clear()
             pending.append(ev)
         elif ev["event"] == "END":
@@ -3826,7 +3827,9 @@ def stream_records(events, counts: Optional[dict[str, int]] = None):
     pair_tick.done()
 
 
-def _open_record(start_ev: dict, final_ev: dict, exec_chain: int, reason: str = "no-observed-exit") -> dict:
+def _open_record(
+    start_ev: dict, final_ev: dict, exec_chain: int, reason: str = "no-observed-exit", bound_ts: Optional[float] = None
+) -> dict:
     """A process whose exit was never seen.
 
     `reason` distinguishes the two ways that happens, because they are
@@ -3849,6 +3852,8 @@ def _open_record(start_ev: dict, final_ev: dict, exec_chain: int, reason: str = 
         "open_reason": reason,
         "src": start_ev.get("src", "hook"),
         "exec_chain": exec_chain,
+        # The instant the pid's next holder started: the old process was gone by then.
+        **({"end_bound_ts": bound_ts} if bound_ts is not None else {}),
     }
 
 
@@ -4730,21 +4735,11 @@ def _union_s(cuts: list[tuple[float, float]]) -> float:
     return total
 
 
-class _ActiveIntervals:
-    """UX-1397 review 2: the seconds each element had a process alive, as disjoint `(start, end, element)` runs."""
+class _Runs:
+    """`(start, end, element)` runs sorted by start, with the running maximum of their ends to cut a window's scan."""
 
-    def __init__(self, processes: dict[str, tuple[array.array, array.array]], unrecorded=()):
-        self.unrecorded = sorted(unrecorded)
-        runs = []
-        for element, (starts, ends) in processes.items():
-            reach = None
-            for a, b in sorted(zip(starts, ends)):
-                if reach is not None and a <= reach[1]:
-                    reach[1] = max(reach[1], b)
-                    continue
-                reach = [a, b, element]
-                runs.append(reach)
-        self.runs = sorted((a, b, element) for a, b, element in runs)
+    def __init__(self, runs):
+        self.runs = sorted(runs)
         self.starts = [a for a, _, _ in self.runs]
         self.reach = list(itertools.accumulate((b for _, b, _ in self.runs), max))
 
@@ -4754,33 +4749,60 @@ class _ActiveIntervals:
         last = bisect.bisect_left(self.starts, hi)
         return [run for run in self.runs[first:last] if run[2] != element and run[1] > lo]
 
-    def unrecorded_beside(self, element: str, lo: float, hi: float) -> list[tuple[float, float, str]]:
-        """Sampled windows of other elements with no recorded process at all, overlapping `(lo, hi)`."""
-        return [run for run in self.unrecorded if run[2] != element and run[0] < hi and run[1] > lo]
+
+class _ActiveIntervals:
+    """UX-1397 review 3: when each element was certainly building (`certain`: its closed processes, merged) and when it
+    may have been (`maybe`: a lost exit's start to the reuse instant or the trace's end, and every CPU-sampled window).
+    Elsewhere it was certainly absent."""
+
+    def __init__(self, processes: dict[str, tuple[array.array, array.array]], maybe=()):
+        runs = []
+        for element, (starts, ends) in processes.items():
+            reach = None
+            for a, b in sorted(zip(starts, ends)):
+                if reach is not None and a <= reach[1]:
+                    reach[1] = max(reach[1], b)
+                    continue
+                reach = [a, b, element]
+                runs.append(reach)
+        self.certain = _Runs(tuple(run) for run in runs)
+        self.maybe = _Runs(maybe)
 
 
 def _starved_by_siblings(
-    starved: list[tuple[float, float, float]], others: Optional[_ActiveIntervals], element: str, reference: float
+    starved: list[tuple[float, float, float]],
+    others: Optional[Callable[[], _ActiveIntervals]],
+    element: str,
+    reference: float,
 ) -> dict:
-    """UX-1397 review: of the starved windows `(t0, t1, cores)`, the part another element had a process alive in, and whose.
+    """UX-1397 review: of the starved windows `(t0, t1, cores)`, the part another element was certainly building in, and
+    whose; the part only possibly so is unattributed, and the rest is load outside the build.
 
-    No intervals (`others` is None), or a sibling sampled building in a starved window with no recorded process, is a
-    cause unknown: the sibling fields stay None, never read as no sibling."""
-    unknown = {"starved_sibling_wall_s": None, "starved_sibling_lost_s": None, "starved_siblings": []}
+    `others` None (no intervals) is a cause unknown: the sibling fields stay None, never read as no sibling. It is
+    called only when a window is starved, so a report with none never builds the index."""
+    fields = {
+        "starved_sibling_wall_s": None,
+        "starved_sibling_lost_s": None,
+        "starved_siblings": [],
+        "starved_unattributed_wall_s": None,
+        "starved_unattributed_lost_s": None,
+    }
     if others is None:
-        return unknown
-    lo = min((a for a, _, _ in starved), default=0.0)
-    hi = max((b for _, b, _ in starved), default=0.0)
-    blind = others.unrecorded_beside(element, lo, hi)
-    if any(s < b and e > a for a, b, _ in starved for s, e, _ in blind):
-        return unknown
-    near = others.beside(element, lo, hi)
-    wall, lost, by_name = 0.0, 0.0, {}
+        return fields
+    wall, lost, unattributed, unattributed_lost, by_name = 0.0, 0.0, 0.0, 0.0, {}
+    if starved:
+        active = others()
+        lo, hi = min(a for a, _, _ in starved), max(b for _, b, _ in starved)
+        certain, maybe = active.certain.beside(element, lo, hi), active.maybe.beside(element, lo, hi)
     for a, b, cores in starved:
-        cuts = [(max(a, s), min(b, e), name) for s, e, name in near if s < b and e > a]
+        cuts = [(max(a, s), min(b, e), name) for s, e, name in certain if s < b and e > a]
         covered = _union_s([(x, y) for x, y, _ in cuts])
+        possible = [(max(a, s), min(b, e)) for s, e, _ in maybe if s < b and e > a]
+        unknown = _union_s([(x, y) for x, y, _ in cuts] + possible) - covered
         wall += covered
         lost += covered * (1.0 - cores / reference)
+        unattributed += unknown
+        unattributed_lost += unknown * (1.0 - cores / reference)
         for x, y, name in cuts:
             by_name[name] = by_name.get(name, 0.0) + y - x
     ranked = sorted(by_name.items(), key=lambda kv: (-kv[1], kv[0]))[:STARVED_SIBLINGS_SHOWN]
@@ -4788,14 +4810,14 @@ def _starved_by_siblings(
         "starved_sibling_wall_s": wall,
         "starved_sibling_lost_s": lost,
         "starved_siblings": [{"element": name, "wall_s": seconds} for name, seconds in ranked],
+        "starved_unattributed_wall_s": unattributed,
+        "starved_unattributed_lost_s": unattributed_lost,
     }
 
 
-def _starved_fields(
-    windows, span: tuple[float, float], element: str, others: Optional[_ActiveIntervals] = None
-) -> dict:
+def _starved_fields(windows, span: tuple[float, float], element: str, others=None) -> dict:
     """UX-1397: sampled wall on a host with no core idle below the element's own free-core rate, its cost, and the part
-    of it another element of the trace (`others`: the seconds each had a process alive) was building beside it."""
+    of it another element of the trace (`others`: a callable for its `_ActiveIntervals`) was certainly building beside it."""
     lo, hi = span
     clipped = [(max(a, lo), min(b, hi), cores, idle) for a, b, cores, idle in windows or () if min(b, hi) > max(a, lo)]
     fields = {
@@ -4805,6 +4827,8 @@ def _starved_fields(
         "starved_sibling_wall_s": None,
         "starved_sibling_lost_s": None,
         "starved_siblings": [],
+        "starved_unattributed_wall_s": None,
+        "starved_unattributed_lost_s": None,
         "starved_unknown": None,
     }
     if not clipped:
@@ -4869,15 +4893,15 @@ class _PerElementParallelism:
         self.span: dict[str, list[float]] = {}
         self.owners: dict[str, list[tuple[float, float, str]]] = {}
         self.processes: dict[str, tuple[array.array, array.array]] = {}
-        # UX-1397 review 2: a process with no observed exit, alive from its start as far as the interval reads go.
-        self.unexited: dict[str, array.array] = {}
+        # UX-1397 review 3: `(start, reuse instant or None)` of a process with no observed exit.
+        self.unexited: dict[str, list[tuple[float, Optional[float]]]] = {}
         self.latest = float("-inf")
         self.cpu_windows = cpu_windows or {}
 
     def add(self, r):
         if r["open"] or r["end_ts"] is None:
             if r.get("start_ts") is not None:
-                self.unexited.setdefault(r["element"], array.array("d")).append(r["start_ts"])
+                self.unexited.setdefault(r["element"], []).append((r["start_ts"], r.get("end_bound_ts")))
             return
         self.latest = max(self.latest, r["end_ts"])
         element = r["element"]
@@ -4914,26 +4938,20 @@ class _PerElementParallelism:
                 current = self.requested[element]
                 self.requested[element] = value if current is None else max(current, value)
 
-    def _alive(self):
-        """`(processes, unrecorded)` for `_ActiveIntervals`: an unexited process runs to the end of its element's span
-        (the last finish of the trace when it has none); sampled windows of elements with no process at all."""
-        alive = {}
-        for element in self.processes.keys() | self.unexited.keys():
-            starts, ends = self.processes.get(element, (array.array("d"), array.array("d")))
-            starts, ends = array.array("d", starts), array.array("d", ends)
-            stop = self.span[element][1] if element in self.span else self.latest
-            for at in self.unexited.get(element, ()):
-                starts.append(at)
-                ends.append(max(at, stop))
-            alive[element] = (starts, ends)
-        unrecorded = [
-            (a, b, element) for element, rows in self.cpu_windows.items() if element not in alive for a, b, *_ in rows
-        ]
-        return alive, unrecorded
+    def _active(self) -> _ActiveIntervals:
+        """Closed processes are certain. A lost exit is only possible: from its start to the trace's last finish when
+        nothing bounds it, to the reuse instant when a reused pid does. Every CPU-sampled window is possible too."""
+        maybe = []
+        for element, lost in self.unexited.items():
+            for at, bound in lost:
+                maybe.append((at, max(at, self.latest if bound is None else bound), element))
+        for element, rows in self.cpu_windows.items():
+            maybe.extend((a, b, element) for a, b, *_ in rows)
+        return _ActiveIntervals(self.processes, maybe)
 
     def finish(self):
         profiles = []
-        active = _ActiveIntervals(*self._alive())
+        active = functools.cache(self._active)
         for element in self.starts:
             work_intervals = list(zip(self.starts[element], self.ends[element]))
             unclassified = self.unclassified[element]

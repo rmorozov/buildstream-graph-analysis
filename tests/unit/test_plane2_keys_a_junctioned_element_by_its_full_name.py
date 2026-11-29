@@ -109,6 +109,7 @@ def test_a_contents_heading_in_the_short_spelling_reaches_the_full_name(monkeypa
     from tools import bst_native_build_tracer as tracer
 
     stdout = "  pkgs/dbus.bst:\n\tusr/bin/plat_dbus\n  apps/shell.bst:\n\tusr/bin/shell\n"
+
     class Proc(SimpleNamespace):
         def __enter__(self):
             return self

@@ -1,8 +1,8 @@
 # UX-1432: the Plane 2 report parses the whole raw log on one core, and only after the build
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan, "bga snapshot still takes about 10+ minutes on my project of 3x free desktop-sdk size" (2026-11-29); [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** Ruslan, "bga snapshot still takes about 10+ minutes on my project of 3x free desktop-sdk size" (2026-11-29); [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started
+**Guard:** test_the_records_parse_in_pid_shards.py
 
 ## Motivation
 
@@ -44,3 +44,41 @@ Rewriting the parse in C; the fold's accumulators themselves.
 On the audit's 2M-process log, the tail's `Plane 2 report` row reads
 under half of 190 s on a four-core host, with the report's sorted-key
 sha256 unchanged.
+
+## Outcome (round 177, 2026-11-29) — 🟢 Done
+
+**Decision.** Across cores after the build, the card's recommended
+option, taken while Ruslan's answer is open. The build is measured untouched. The shard is the pid: every
+event of one `_pair_key` carries it, so pairing within a shard is pairing
+over the log, with no seam to join. Each shard reads the whole log and
+parses only its own pids. A record's place in the log breaks ties on
+`start_ts`, so the shards merge to the one-pass order. The opens pass
+runs as one more worker, and its reader's `finish` takes `resolved` in
+the parent. Workers are plain `python -P` interpreters, because spawn
+re-runs the caller's script and fork copies `UX-1430`'s thread. A failed
+worker's share is parsed in process. The pool is used from 64 MB of log
+up, `min(cores, 8)` shards.
+
+**Gap measured.** `de60350c` + `UX-1430`/`UX-1431`, the audit's fixture,
+four cores: report 26.0 s at 248,545 processes, 88.3-92.2 s at 1M,
+190.2 s at 2M.
+
+**Close measured.** 15.5 s, 59.6 s (110 s of CPU) and 122.1 s. The
+sorted-key sha256 is unchanged on all three: `e541fac6468c9a6e`,
+`0e1cf8b8055fc3cc`, `0f1963acf2f0ec8b`. Parent VmHWM 852 MB at 1M
+against 803 MB. The fold (`Plane2Fold.add` over `merged()`) is now the
+floor, 64% of the parent's profile at 248,545 processes.
+
+| mutation | reddened |
+|---|---|
+| shard by line length, not pid | records, 1 failed |
+| `extend` without the shape map | the store clause, 1 failed |
+| `extend` without the object offset | 1 failed |
+| no tie-break on place | records, 1 failed |
+| an open record without `_OPEN_AT` | 1 failed |
+| counts from the first shard only | 1 failed |
+| every event at place 0 | 1 failed |
+
+**Deviation.** The opens pass moved too: it is independent until
+`finish`. The during-the-build reader stays unfiled until the fold is
+the question.

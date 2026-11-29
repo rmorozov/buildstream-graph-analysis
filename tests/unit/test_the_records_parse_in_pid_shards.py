@@ -1,0 +1,140 @@
+"""UX-1432: the Plane 2 records are parsed and paired in pid shards, each a
+process of its own on a large log, and the result is the one-pass result.
+
+3,335 elements, 248,545 processes, spine on, four cores: the report
+26.0 s -> 15.5 s, its sorted-key sha256 unchanged.
+"""
+
+import itertools
+import pickle
+import random
+
+import pytest
+
+from tools import bst_native_build_tracer as tracer
+
+
+def _log(path, seed=3, sandboxes=12, processes=60):
+    """Every pairing class: exec chains, a reused pid under a new parent, ENDs
+    with no START from either stream, processes still open at the end, both
+    streams, `inv=none`, OPENS blocks, a multi-line command and equal stamps."""
+    rnd = random.Random(seed)
+    lines = []
+    for box in range(sandboxes):
+        inv = "none" if box == 3 else f"inv-{box}"
+        element = f"layer{box % 3}/e{box}.bst"
+        for n in range(processes):
+            pid = 2 + n % 23  # reused within the sandbox
+            ppid = 1 if n % 7 else 2
+            t0 = round(box * 10 + n * 0.5 + rnd.choice((0, 0, 0.25)), 6)  # equal stamps on purpose
+            head = f"pid={pid} ppid={ppid} ts={t0:.6f} element={element} inv={inv}"
+            for src in ("hook", "spine") if n % 5 else ("hook",):
+                lines.append((t0, f"START {head} src={src} cmd=/usr/bin/cc -c u{n}.c"))
+                if n % 11 == 0:
+                    lines.append((t0 + 0.01, f"START {head} src={src} cmd=/usr/bin/cc1 u{n}.c"))  # exec chain
+                if n % 13 == 4:
+                    continue  # never ends
+                end = (
+                    f"END pid={pid} ppid={ppid} ts={t0 + 0.2:.6f} element={element} inv={inv} src={src} "
+                    f"exit=0 utime=0.1 stime=0.0 maxrss_kb={1000 + n} cmd=/usr/bin/cc -c u{n}.c"
+                )
+                lines.append((t0 + 0.2, end))
+            if n % 9 == 0:
+                lines.append((t0 + 0.3, f"OPENS pid={pid} element={element} inv={inv} unique=2 dropped=0"))
+                lines.append((t0 + 0.3, f"/usr/include/h{n}.h\n/buildstream/{element}/u{n}.c"))
+            if n % 17 == 0:
+                lines.append(
+                    (
+                        t0 + 0.1,
+                        f"END pid=900 ppid=1 ts={t0 + 0.1:.6f} element={element} inv={inv} src=spine exit=0 cmd=sh",
+                    )
+                )
+                lines.append((t0 + 0.1, f"END pid=901 ppid=1 ts={t0 + 0.1:.6f} element={element} inv={inv} cmd=sh"))
+        lines.append(
+            (box * 10.0, f"START pid=99 ppid=1 ts={box * 10.0:.6f} element={element} inv={inv} cmd=sh -c 'a\nb'")
+        )
+    lines.sort(key=lambda entry: entry[0])
+    path.write_text("".join(text + "\n" for _, text in lines))
+    return str(path)
+
+
+def _serial(path):
+    """The one-pass shape this row replaced: stream, pair, pack."""
+    counts = {}
+    with open(path) as handle:
+        records = tracer.PackedRecords.of(tracer.stream_records(tracer.stream_trace_events(handle), counts))
+    return list(records.merged()), counts
+
+
+def _sharded(path, shards):
+    packed, counts = None, {"fork_only": 0, "unmatched": 0}
+    for shard in range(shards):
+        part, part_counts, _ = tracer.shard_records(path, shard, shards)
+        part = pickle.loads(pickle.dumps(part))  # what a worker hands back
+        packed = part if packed is None else (packed.extend(part) or packed)
+        counts = {key: counts[key] + part_counts[key] for key in counts}
+    return list(packed.merged()), counts
+
+
+@pytest.fixture
+def log(tmp_path):
+    return _log(tmp_path / "plane2.log")
+
+
+class TestShardsAreTheOnePassResult:
+    @pytest.mark.parametrize("shards", [1, 2, 3, 5, 8])
+    def test_every_shard_count_gives_the_same_records_and_counts(self, log, shards):
+        records, counts = _sharded(log, shards)
+        want, want_counts = _serial(log)
+        assert counts == want_counts
+        assert counts["fork_only"] and counts["unmatched"], "the log lost its orphan ENDs"
+        assert any(r["open"] for r in want) and any(r.get("exec_chain", 1) > 1 for r in want)
+        assert records == want
+
+    def test_equal_stamps_keep_the_log_order(self, tmp_path):
+        """The tie-break is the record's place in the log, not the shard's."""
+        log = _log(tmp_path / "ties.log", seed=11)
+        starts = [r["start_ts"] for r in _serial(log)[0]]
+        assert len(starts) != len(set(starts)), "no equal stamps to order"
+        assert _sharded(log, 4)[0] == _serial(log)[0]
+
+    def test_worker_processes_give_the_same_report(self, log, monkeypatch):
+        serial = tracer.load_and_summarize(log)
+        monkeypatch.setattr(tracer, "parallel_workers", lambda path: 3)
+        started = []
+        real_start = tracer._Workers.start
+        monkeypatch.setattr(tracer._Workers, "start", lambda self, *a: started.append(a) or real_start(self, *a))
+        assert tracer.load_and_summarize(log) == serial
+        assert sorted(job for job, *_ in started) == ["opens", "records", "records", "records"]
+
+    def test_a_failed_worker_is_done_in_process(self, log, monkeypatch):
+        serial = tracer.load_and_summarize(log)
+        monkeypatch.setattr(tracer, "parallel_workers", lambda path: 2)
+        monkeypatch.setattr(tracer._Workers, "result", staticmethod(lambda started: (started[0].wait(), None)[1]))
+        assert tracer.load_and_summarize(log) == serial
+
+
+class TestTheShardRule:
+    def test_one_pairing_key_is_one_shard(self, log):
+        """`_pair_key` holds the pid, so every event of one process lands together."""
+        with open(log) as handle:
+            events = [line for line in handle if line.startswith(("START ", "END "))]
+        by_key = {}
+        for line in events:
+            event = next(tracer.stream_trace_events([line]))
+            by_key.setdefault(tracer._pair_key(event), set()).add(tracer._shard_of(line, 5))
+        assert all(len(shards) == 1 for shards in by_key.values())
+        assert len(set(itertools.chain.from_iterable(by_key.values()))) == 5
+
+    def test_a_small_log_stays_in_process(self, log):
+        assert tracer.parallel_workers(log) == 1
+
+
+class TestAStoreTakesAnotherStoresRecords:
+    def test_shapes_met_in_another_order_are_mapped(self):
+        first = {"pid": 1, "start_ts": 1.0, "cmd": "cc", "src": "hook"}
+        second = {"pid": 2, "start_ts": 2.0, "cmd": "ld", "src": "spine", "exit_status": "0", "big": 1 << 70}
+        ours = tracer.PackedRecords.of([first, second])
+        theirs = pickle.loads(pickle.dumps(tracer.PackedRecords.of([second, first, second])))
+        ours.extend(theirs)
+        assert [ours.record(i) for i in range(len(ours))] == [first, second, second, first, second]

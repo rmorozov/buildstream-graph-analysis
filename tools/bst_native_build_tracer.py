@@ -3641,7 +3641,148 @@ def pair_events(events: list[dict], consume: bool = False) -> list[dict]:
     return sorted(stream_records(ordered), key=lambda r: r["start_ts"])
 
 
-def stream_records(events, counts: Optional[dict[str, int]] = None):
+#: UX-1432: an open record sorts after every closed one at its start, as the serial pass yielded it.
+_OPEN_AT = 1 << 62
+
+#: UX-1432: below this many bytes of log a worker's start-up costs more than its share.
+PARALLEL_PARSE_MIN_BYTES = 64 * 1024 * 1024
+PARALLEL_PARSE_MAX_WORKERS = 8
+
+
+def _shard_of(line: str, shards: int) -> int:
+    """A process's shard: its pid, which every event of one pairing key shares (`_pair_key`)."""
+    pid = line.split(" ", 2)[1]
+    return int(pid[4:]) % shards if pid.startswith("pid=") and pid[4:].isdigit() else 0
+
+
+def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1) -> tuple:
+    """UX-1432: one shard's process records, paired and packed, with each record's place in the log.
+
+    Every shard reads the whole log and parses only its own pids, so pairing
+    within a shard is pairing over the log. Returns `(PackedRecords, counts,
+    events)`.
+    """
+    counts = {"fork_only": 0, "unmatched": 0}
+    positions = array.array("Q")
+    at = [0]
+    parsed = [0]
+
+    def routed(handle):
+        for index, line in enumerate(handle):
+            if line[:1] == "/" or not line.startswith(("START ", "END ")):
+                continue
+            if shards > 1 and _shard_of(line, shards) != shard:
+                continue
+            at[0] = index
+            yield line
+
+    def tagged(events):
+        for event in events:
+            event["_at"] = at[0]
+            parsed[0] += 1
+            yield event
+
+    with _open_maybe_gzipped(raw_log_path) as handle:
+        records = stream_records(tagged(stream_trace_events(routed(handle))), counts, positions)
+        packed = PackedRecords.of(records, positions)
+    return packed, counts, parsed[0]
+
+
+def _shard_main() -> None:
+    """A worker: `argv` is the job (`records` or `opens`), the log, the shard, the shard count, the pickle."""
+    import pickle
+
+    job, path, shard, shards, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+    if job == "opens":
+        result = OpensReader()
+        with _open_maybe_gzipped(path) as handle:
+            for _ in result.divert(handle):
+                pass
+    else:
+        result = shard_records(path, shard, shards)
+    with open(out, "wb") as handle:
+        pickle.dump(result, handle, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+class _Workers:
+    """UX-1432: plain interpreters running `_shard_main`, their pickles beside the log.
+
+    Not `multiprocessing`: spawn re-runs the caller's script, and fork copies UX-1430's thread.
+    """
+
+    def __init__(self, raw_log_path: str):
+        self.path = raw_log_path
+        try:  # beside the log, not in a /tmp that may be memory
+            self._scratch = tempfile.TemporaryDirectory(
+                prefix=".bga-shards-", dir=os.path.dirname(os.path.abspath(raw_log_path))
+            )
+        except OSError:
+            self._scratch = tempfile.TemporaryDirectory(prefix="bga-shards-")
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self._env = dict(os.environ, BGA_NO_PROGRESS="1")
+        self._env["PYTHONPATH"] = os.pathsep.join(filter(None, (root, self._env.get("PYTHONPATH"))))
+        self._running: list = []
+
+    def start(self, job: str, shard: int = 0, shards: int = 1):
+        out = os.path.join(self._scratch.name, f"{job}-{shard}.pickle")
+        code = "from tools.bst_native_build_tracer import _shard_main; _shard_main()"
+        argv = [sys.executable, "-P", "-c", code, job, self.path, str(shard), str(shards), out]
+        proc = subprocess.Popen(argv, env=self._env)
+        self._running.append(proc)
+        return proc, out
+
+    @staticmethod
+    def result(started):
+        """The worker's pickle, or None when it failed - the caller then does the work itself."""
+        import pickle
+
+        proc, out = started
+        if proc.wait() != 0 or not os.path.exists(out):
+            return None
+        with open(out, "rb") as handle:
+            result = pickle.load(handle)  # our own worker's file
+        os.remove(out)
+        return result
+
+    def close(self) -> None:
+        for proc in self._running:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self._scratch.cleanup()
+
+
+def parallel_workers(raw_log_path: str) -> int:
+    """How many shards: one below `PARALLEL_PARSE_MIN_BYTES`, else a core each up to the cap."""
+    if os.path.getsize(raw_log_path) < PARALLEL_PARSE_MIN_BYTES:
+        return 1
+    return min(os.cpu_count() or 1, PARALLEL_PARSE_MAX_WORKERS)
+
+
+def parse_records(raw_log_path: str, workers: int = 1, pool: Optional[_Workers] = None) -> tuple:
+    """`shard_records` over the whole log, in `workers` processes from `pool` when there are several."""
+    if workers <= 1 or pool is None:
+        return shard_records(raw_log_path)
+    started = [pool.start("records", shard, workers) for shard in range(workers)]
+    tick = progress.ticker("parsing trace shards", total=workers)
+    packed, counts, parsed = None, {"fork_only": 0, "unmatched": 0}, 0
+    for done, (shard, job) in enumerate(zip(range(workers), started), 1):
+        result = pool.result(job)
+        part, part_counts, part_parsed = result if result is not None else shard_records(raw_log_path, shard, workers)
+        tick.step(done)
+        if packed is None:
+            packed = part
+        else:
+            packed.extend(part)
+        del part, result
+        for key in counts:
+            counts[key] += part_counts[key]
+        parsed += part_parsed
+    tick.done()
+    return packed, counts, parsed
+
+
+def stream_records(events, counts: Optional[dict[str, int]] = None, positions: Optional[array.array] = None):
     """`pair_events`, as the single pass it can be.
 
     Yields each record when its END arrives, then the open ones - so a
@@ -3735,6 +3876,8 @@ def stream_records(events, counts: Optional[dict[str, int]] = None):
             # this corpus, which is the kind of threshold this codebase
             # does not add.
             if pending and pending[-1].get("ppid") != ev.get("ppid"):
+                if positions is not None:
+                    positions.append(ev["_at"])
                 yield _open_record(pending[0], pending[-1], len(pending), reason="end-lost-pid-reused")
                 pending.clear()
             pending.append(ev)
@@ -3827,9 +3970,13 @@ def stream_records(events, counts: Optional[dict[str, int]] = None):
             # it is killed.
             if "exit_status" in ev:
                 record["exit_status"] = ev["exit_status"]
+            if positions is not None:
+                positions.append(ev["_at"])
             yield record
     for pending in open_by_key.values():
         for start_ev in pending:
+            if positions is not None:
+                positions.append(_OPEN_AT + start_ev["_at"])
             yield _open_record(start_ev, start_ev, 1)
     pair_tick.done()
 
@@ -4041,13 +4188,55 @@ class PackedRecords:
         self._start = array.array("d")
         self._spine = bytearray()
         self._strings: dict = {}
+        self._specs: list = []  # UX-1432: (keys, codes) per shape, which a pickle can carry
+        self._seq: Optional[array.array] = None
 
     @classmethod
-    def of(cls, records) -> "PackedRecords":
+    def of(cls, records, positions: Optional[array.array] = None) -> "PackedRecords":
+        """`positions` (UX-1432): each record's place in the log, the tie-break after `start_ts`."""
         packed = cls()
         for record in records:
             packed.append(record)
+        if positions is not None:
+            if len(positions) != len(packed):
+                raise ValueError(f"{len(positions)} positions for {len(packed)} records")
+            packed._seq = positions
         return packed
+
+    def __getstate__(self):
+        state = dict(self.__dict__)
+        del state["_shapes"]
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        specs, self._shapes, self._specs = self._specs, [], []
+        for keys, codes in specs:
+            self._build_shape(keys, codes)
+
+    def extend(self, other: "PackedRecords") -> None:
+        """UX-1432: append another store's records, its shapes mapped onto this one's."""
+        known = {spec: index for index, spec in enumerate(self._specs)}
+        remap = []
+        for keys, codes in other._specs:
+            if (keys, codes) not in known:
+                known[(keys, codes)] = len(self._specs)
+                self._build_shape(keys, codes)
+            remap.append(known[(keys, codes)])
+        ours = len(self)
+        self._shape.extend(remap[index] for index in other._shape)
+        base = len(self._numbers)
+        self._number_at.extend(at + base for at in other._number_at)
+        self._numbers += other._numbers
+        base = len(self._objects)
+        self._object_at.extend(at + base for at in other._object_at)
+        self._objects += other._objects
+        self._start.extend(other._start)
+        self._spine += other._spine
+        if self._seq is not None or other._seq is not None:
+            seq = self._seq if self._seq is not None else array.array("Q", range(ours))
+            seq.extend(other._seq if other._seq is not None else range(ours, ours + len(other)))
+            self._seq = seq
 
     def __len__(self):
         return len(self._shape)
@@ -4063,6 +4252,13 @@ class PackedRecords:
             if code == "q" and not -(1 << 63) <= value < 1 << 63:
                 code = "o"
             codes.append(code)
+        index = self._build_shape(signature[0], "".join(codes))
+        if cached:
+            self._shape_ids[signature] = index
+        return index
+
+    def _build_shape(self, keys: tuple, codes: str) -> int:
+        self._specs.append((keys, codes))
         numeric = [i for i, code in enumerate(codes) if code in "dq?"]
         held = [i for i, code in enumerate(codes) if code == "o"]
         # Where each value sits in `numbers + objects + (None,)`.
@@ -4076,7 +4272,7 @@ class PackedRecords:
         ]
         self._shapes.append(
             (
-                signature[0],
+                keys,
                 struct.Struct("<" + "".join(codes[i] for i in numeric)),
                 _picker(numeric),
                 _picker(held),
@@ -4084,8 +4280,6 @@ class PackedRecords:
                 _picker(source),
             )
         )
-        if cached:
-            self._shape_ids[signature] = len(self._shapes) - 1
         return len(self._shapes) - 1
 
     def append(self, record: dict) -> None:
@@ -4115,7 +4309,10 @@ class PackedRecords:
     def merged(self):
         """The records in `merge_record_streams`' order, joined, each a
         fresh dict."""
-        order = array.array("Q", sorted(range(len(self)), key=self._start.__getitem__))
+        order = array.array(
+            "Q", range(len(self)) if self._seq is None else sorted(range(len(self)), key=self._seq.__getitem__)
+        )
+        order = array.array("Q", sorted(order, key=self._start.__getitem__))
         plan = _merge_plan(
             len(order),
             lambda i: self._start[order[i]],
@@ -7789,45 +7986,75 @@ def load_and_summarize(
     # 340.8 MB peak on a 200,000-process trace, for a list nothing kept.
     # Parsing and pairing are now one pass, and the counts the report
     # needs are filled by the pass that already visits every event.
-    unmatched = {"fork_only": 0, "unmatched": 0}
-    with _open_maybe_gzipped(raw_log_path) as f:
-        events = stream_trace_events(f)
-        first = next(events, None)
-        if first is None and os.path.getsize(raw_log_path) > 0:
-            # UX-38: non-empty file, nothing parseable in it. Almost
-            # always the wrong file (this tool's own JSON report is the
-            # usual culprit); never something to report as "0 processes
-            # traced". Asked of the first event rather than of a list,
-            # because there is no list any more - and one event is the
-            # whole question.
-            raise EmptyTraceError(
-                f"{raw_log_path}: no trace events could be parsed from this file. "
-                "`report` expects a raw trace log (as written by `run --raw-log`). "
-                "If this is a JSON report written by `run`, it is now rendered "
-                "directly - this error means the file is neither."
-            )
-        if first is not None:
-            events = itertools.chain((first,), events)
-        # UX-107: one process, one entry. With the spine running every
-        # dynamically-linked process appears in both streams, and
-        # summing them would double-count exactly the CPU and
-        # concurrency this plane exists to measure. A capture with no
-        # spine records passes through unchanged, which is what keeps
-        # every pre-spine capture parsing byte-identically.
-        # UX-123: counted from the events, since pairing drops them.
-        # UX-169: counted *before* pairing, so the event list could be
-        # dropped the moment the records existed - a quarter of a
-        # gigabyte on a 400k-process trace, alive for no reason at the
-        # exact moment the report's own aggregates were being built.
-        # UX-297: there is no second walk now, and no list to drop. The
-        # pairing pass fills `unmatched` as it runs, because after it
-        # the events are gone - and the open-set that count needs is the
-        # one that loop already keeps. The records are still sorted by
-        # start, which is the order every downstream reader has always
-        # seen; that list is the remaining floor, and it is O(processes)
-        # rather than O(events).
-        # UX-1242: packed, a record a fifth of its dict; `merged()` is the join.
-        records = PackedRecords.of(stream_records(events, unmatched))
+    # UX-1432: parsed and paired in pid shards, one process each on a large log, the opens pass beside them.
+    workers = parallel_workers(raw_log_path)
+    pool = _Workers(raw_log_path) if workers > 1 else None
+    try:
+        opens_job = pool.start("opens") if pool else None
+        records, unmatched, parsed = parse_records(raw_log_path, workers, pool)
+        return _summarize_records(
+            raw_log_path,
+            records,
+            unmatched,
+            parsed,
+            pool,
+            opens_job,
+            project_dir=project_dir,
+            invocation_log_path=invocation_log_path,
+            plane1_log_path=plane1_log_path,
+            cpu_samples_path=cpu_samples_path,
+            element_projects=element_projects,
+        )
+    finally:
+        if pool:
+            pool.close()
+
+
+def _summarize_records(
+    raw_log_path: str,
+    records: "PackedRecords",
+    unmatched: dict,
+    parsed: int,
+    pool: Optional[_Workers],
+    opens_job,
+    *,
+    project_dir: Optional[str],
+    invocation_log_path: Optional[str],
+    plane1_log_path: Optional[str],
+    cpu_samples_path: Optional[str],
+    element_projects: Optional[dict[str, str]],
+) -> dict:
+    """`load_and_summarize` from its records on: the fold, the opens and the project's reads."""
+    if not parsed and os.path.getsize(raw_log_path) > 0:
+        # UX-38: non-empty file, nothing parseable in it. Almost
+        # always the wrong file (this tool's own JSON report is the
+        # usual culprit); never something to report as "0 processes
+        # traced".
+        raise EmptyTraceError(
+            f"{raw_log_path}: no trace events could be parsed from this file. "
+            "`report` expects a raw trace log (as written by `run --raw-log`). "
+            "If this is a JSON report written by `run`, it is now rendered "
+            "directly - this error means the file is neither."
+        )
+    # UX-107: one process, one entry. With the spine running every
+    # dynamically-linked process appears in both streams, and
+    # summing them would double-count exactly the CPU and
+    # concurrency this plane exists to measure. A capture with no
+    # spine records passes through unchanged, which is what keeps
+    # every pre-spine capture parsing byte-identically.
+    # UX-123: counted from the events, since pairing drops them.
+    # UX-169: counted *before* pairing, so the event list could be
+    # dropped the moment the records existed - a quarter of a
+    # gigabyte on a 400k-process trace, alive for no reason at the
+    # exact moment the report's own aggregates were being built.
+    # UX-297: there is no second walk now, and no list to drop. The
+    # pairing pass fills `unmatched` as it runs, because after it
+    # the events are gone - and the open-set that count needs is the
+    # one that loop already keeps. The records are still sorted by
+    # start, which is the order every downstream reader has always
+    # seen; that list is the remaining floor, and it is O(processes)
+    # rather than O(events).
+    # UX-1242: packed, a record a fifth of its dict; `merged()` is the join.
     fork_only_exits = unmatched["fork_only"]
     unmatched_ends = unmatched["unmatched"]
 
@@ -7892,8 +8119,12 @@ def load_and_summarize(
     # UX-46: only attempted when a project directory is available, since
     # it needs `bst artifact list-contents` and the project's own
     # declared dependency edges.
-    with _open_maybe_gzipped(raw_log_path) as handle:
-        opens_by_element = parse_open_lines(handle, open_element_overrides=resolved)
+    reader = pool.result(opens_job) if pool else None
+    if reader is not None:
+        opens_by_element = reader.finish(resolved)
+    else:
+        with _open_maybe_gzipped(raw_log_path) as handle:
+            opens_by_element = parse_open_lines(handle, open_element_overrides=resolved)
     # UX-107: the elements this analysis must speak about are not only the
     # ones with opens. An element built entirely by static processes has
     # none at all, and dropping it here is what made the analysis silent

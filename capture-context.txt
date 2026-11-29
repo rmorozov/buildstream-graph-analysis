@@ -1,0 +1,16 @@
+fdsdk_ref=783dba2ba10b80d33897f12ff617b65252d2930f
+bga_ref=3660753b8fa0b0f4c8960d287b2ae3acf31b52bb
+bst_version=2.8.1
+runner_os=Linux ip-10-0-129-165 7.0.0-1018-aws #19-Ubuntu SMP PREEMPT Tue Nov 10 20:30:58 UTC 2026 x86_64 GNU/Linux
+nproc=4
+cpu: 4 logical, 2 cores, 1 socket, Intel(R) Xeon(R) 6975P-C
+builders=4
+max_jobs=4
+trace_opens=true
+trace_spine=false
+capture_mode=incremental
+jobserver=off
+target=components/libxml2.bst
+mem_total_kb=16077528
+Filesystem            Size  Used Avail Use% Mounted on
+/dev/mapper/cow-root  145G   43G  102G  30% /

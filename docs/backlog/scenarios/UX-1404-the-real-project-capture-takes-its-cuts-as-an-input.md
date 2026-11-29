@@ -1,6 +1,6 @@
 # UX-1404: the real-project capture takes its cuts as an input, so a second target can be captured
 
-**Priority:** Medium | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_capture_takes_its_cuts_as_an_input.py`
 
@@ -69,7 +69,7 @@ python3 -m pytest -q -n 2 tests/unit/test_the_capture_takes_its_cuts_as_an_input
 python3 -m pytest tests/unit/test_the_capture_takes_its_cuts_as_an_input.py tests/unit/test_the_capture_doc_reads_its_workflow.py -q   -> 16 passed
 ```
 
-Field reading pending: live dispatch with cuts components/llvm.bst (the session's).
+**Live dispatch reading:** run 46186931388 (783dba2b incremental b4, AMD EPYC 9V74), `target=components/llvm.bst cuts=components/llvm.bst`: `rebuild-set.txt` holds exactly `components/llvm.bst` (1 line), `traced_build_exit=0`; the duplicate `--cut` the step appends for the target is harmless (`rebuild_set` walks a set). An 8-character `fdsdk_ref` fails the clone (run 46186521170) - dispatch the full sha.
 
 **Mutations** (guard file, 8 tests):
 

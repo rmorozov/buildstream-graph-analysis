@@ -422,7 +422,12 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
         _remove_capture_pid(snapshot)
     if keep_raw and os.path.exists(compressor.plain):
         with progress.timed("raw log gzip", say="Compressing the raw Plane 2 log..."):
-            if not compressor.finish():
+            try:
+                published = compressor.finish()
+            except BaseException:  # an interrupt during the wait still owes the partial's cleanup
+                compressor.abandon()
+                raise
+            if not published:
                 _compress_raw_log(snapshot)
     return exit_code
 

@@ -56,6 +56,7 @@ is identical.
 | no fallback after a failed thread | 1 failed |
 | the old success rule (`OSError` only, no flag) | the `MemoryError` clause, 1 failed |
 | `abandon` neither cancels nor joins | the interrupt clause, 1 failed |
+| no cleanup around the final wait | the final-wait clause, 1 failed |
 
 **Deviation.** None.
 
@@ -63,3 +64,6 @@ is identical.
 closed a valid gzip of a prefix and published it, so only a copy that
 reached its end sets `done`; and `abandon` unlinked a partial the thread
 had not opened yet, so it now cancels at the next chunk and joins first.
+
+**Second review (#355).** An interrupt during `finish`'s wait left the
+partial: the tail now abandons on any exception there too.

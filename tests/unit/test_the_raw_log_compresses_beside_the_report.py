@@ -177,3 +177,38 @@ class TestOnlyAWholeCopyIsPublished:
         aborting.join(10)
         compressor.thread.join(10)
         assert sorted(os.listdir(tmp_path)) == ["plane2.log"]
+
+    def test_an_interrupt_during_the_final_wait_leaves_no_partial(self, project, monkeypatch):
+        """SIGINT while `finish` waits on a copy still in flight: the partial is the tail's to remove."""
+        import tools.bst_native_build_tracer as tracer
+
+        seen, gate, copying = {}, threading.Event(), threading.Event()
+        real_copy = bga_snapshot.shutil.copyfileobj
+
+        def held_copy(source, target, length=0):
+            copying.set()
+            gate.wait(10)
+            return real_copy(source, target, length=length)
+
+        def fake_capture(argv):
+            plain = argv[argv.index("--raw-log") + 1]
+            with open(plain, "wb") as handle:
+                handle.write(PAYLOAD)
+            with progress.timed("Plane 2 report"):
+                pass
+            seen["snapshot"] = os.path.dirname(plain)
+            return 0
+
+        def interrupted_finish(self):
+            copying.wait(10)
+            threading.Timer(0.05, gate.set).start()
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(tracer, "main", fake_capture)
+        monkeypatch.setattr(bga_snapshot.shutil, "copyfileobj", held_copy)
+        monkeypatch.setattr(RawLogCompressor, "finish", interrupted_finish)
+        progress.reset_ledger()
+        with pytest.raises(KeyboardInterrupt):
+            take_snapshot(project, ["bst", "build", "all.bst"], {"trace_opens": False, "trace_spine": "off"})
+        names = sorted(n for n in os.listdir(seen["snapshot"]) if n.startswith("plane2.log"))
+        assert names == ["plane2.log"], names

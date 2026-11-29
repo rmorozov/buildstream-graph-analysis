@@ -7,7 +7,7 @@ and the ranking are in
 [`perf-snapshot-tail-2026-11-29.md`](perf-snapshot-tail-2026-11-29.md).
 
 ```text
-closed   UX-1430 UX-1431 UX-1432 UX-1433 UX-1434
+closed   UX-1430 UX-1431 UX-1433 UX-1434
 filed    UX-1432 UX-1433 UX-1434
 ```
 
@@ -22,17 +22,26 @@ this round takes 177. Its ids start at `UX-1430` to stay clear of #354.
   calls. 26.9 s becomes 23.7 s at 248,545 processes, with the report
   identical.
 
-- `UX-1432`: the records parse in pid shards, in worker processes. At
-  2M processes on four cores, 190.2 s becomes 122.1 s, report identical.
 - `UX-1433`: `list-contents` streams, bounded by argv, and halves a
   failed group. 17 calls become 1; 201 after one bad name, at most 17.
 - `UX-1434`: the raw log is renamed out of the scratch, in a timed phase.
 
 ## Still open
 
-The fold is the floor: 64% of the parent at 248,545 processes, about
-10 minutes near 10M. Ruslan chose the across-cores shape on the card,
-the one that shipped.
+- `UX-1432`: the records parse in pid shards, in worker processes. At
+  2M processes on four cores, 190.2 s becomes 122.1 s, report identical,
+  against the row's 95 s bar. The fold is the floor: 64% of the parent
+  at 248,545 processes. Ruslan chose the across-cores shape on the card.
+
+## Review
+
+Ruslan's review of `cb5a16a6` held eight findings, all answered on the
+branch with a guard each: the gzip thread publishes only a whole copy
+and shares the partial with its cancel (`UX-1430`); workers start by the
+installed module name, the pool reads usable CPUs, and the packed store
+is freed before the opens (`UX-1432`); dense `list-contents` failures go
+one call per element (`UX-1433`); an existing `--raw-log` keeps its mode
+(`UX-1434`); and `UX-1432` is open again on its time bar.
 
 ## Agents
 

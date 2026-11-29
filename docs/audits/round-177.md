@@ -24,7 +24,8 @@ this round takes 177. Its ids start at `UX-1430` to stay clear of #354.
 
 - `UX-1433`: `list-contents` streams, bounded by argv, and halves a
   failed group. 17 calls become 1; 201 after one bad name, at most 17.
-- `UX-1434`: the raw log is renamed out of the scratch, in a timed phase.
+- `UX-1434`: the raw log is written out of the scratch into the
+  destination's inode, opened sandbox-safe, in a timed phase.
 
 ## Still open
 

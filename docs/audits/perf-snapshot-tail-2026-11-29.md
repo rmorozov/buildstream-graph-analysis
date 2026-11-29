@@ -79,7 +79,7 @@ UX-1432 pid shards, four cores, 248,545     26.0 s                 15.5 s
         1M                                   88.3-92.2 s            59.6 s (110 s of CPU)
         2M                                   190.2 s                122.1 s
 UX-1433 list-contents at 3,335 elements      17 calls               1 call; <= 17 after one bad name, was 201
-UX-1434 raw log out of the scratch           2.2 s copy, untimed    a rename, phase `raw log copy-out`
+UX-1434 raw log out of the scratch           2.21 / 1.30 s, untimed 1.39 / 1.27 s in place, phase `raw log copy-out`
 ```
 
 Reports are byte-identical, by sorted-key sha256: `e541fac6468c9a6e` at

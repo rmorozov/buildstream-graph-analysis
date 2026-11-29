@@ -1,10 +1,11 @@
 """UX-1397: an element starved by its siblings is not called "already compute-bound".
 
 holds: windows beside no idle host core below the element's own free-core rate (a duration-weighted 75th percentile
-over >= 30 s of windows with a core idle) read as starved, over 15% of the span refusing "compute-bound" and naming the
-overlapping Plane 1 builds - or, with none, the load outside the build; an element alone, at its own rate, with a core
-idle, unsampled-idle or outside its span reads as before; no samples or too few free seconds read starved-unknown; a
-report without starved time refuses on BUILD-span overlap only; a group heads its measured and unmeasured apart.
+over >= 30 s of windows with a core idle) read as starved, over 15% of the span refusing "compute-bound"; the part of
+those windows another traced element was building in names it (review #354), the rest is load outside the build, and
+aggregates alone attribute no cause; an element alone, at its own rate, with a core idle, unsampled-idle or outside its
+span reads as before; no samples or too few free seconds read starved-unknown; a report without starved time refuses
+on BUILD-span overlap only; a group heads its measured and unmeasured apart.
 """
 
 import pytest
@@ -15,15 +16,16 @@ from tools.bst_native_build_tracer import compute_per_element_parallelism
 
 ELEMENT = "components/_private/cmake-stage1.bst"
 SIBLING = "components/openssl.bst"
+ICU = "components/icu.bst"
 TICK = 2.0
-STARVED_FIELDS = ("uncontended_cores", "starved_wall_s", "starved_lost_s", "starved_unknown")
-STARVED_IDS = {"starved-by-siblings", "starved-by-outside-load", "contention-not-measured"}
+ATTRIBUTION = ("starved_sibling_wall_s", "starved_sibling_lost_s", "starved_siblings")
+STARVED_FIELDS = ("uncontended_cores", "starved_wall_s", "starved_lost_s", "starved_unknown", *ATTRIBUTION)
 
 
-def _records(element=ELEMENT):
+def _records(element=ELEMENT, start=0.0, end=1000.0):
     rows = [("make -j4", 1), ("/usr/libexec/gcc/cc1plus -quiet a.cpp", 2)]
     return [
-        {"open": False, "element": element, "start_ts": 0.0, "end_ts": 1000.0, "cmd": cmd, "pid": pid, "ppid": 0}
+        {"open": False, "element": element, "start_ts": start, "end_ts": end, "cmd": cmd, "pid": pid, "ppid": 0}
         for cmd, pid in rows
     ]
 
@@ -38,9 +40,13 @@ def _windows(*stretches, element=ELEMENT, start=0.0):
     return {element: out}
 
 
-def _row(*stretches, element=ELEMENT, start=0.0):
-    (row,) = compute_per_element_parallelism(_records(element), _windows(*stretches, element=element, start=start))
-    return row
+def _row(*stretches, element=ELEMENT, start=0.0, end=1000.0, beside=()):
+    """The element's profile; `beside` is `(element, start, end)` of other elements in the same trace."""
+    records = _records(element, 0.0, end)
+    for other, lo, hi in beside:
+        records += _records(other, lo, hi)
+    rows = compute_per_element_parallelism(records, _windows(*stretches, element=element, start=start))
+    return next(row for row in rows if row["element"] == element)
 
 
 def _task(element, start_s, finish_s, kind=TaskKind.BUILD):
@@ -68,30 +74,76 @@ def _advice(row, tasks=()):
     return {step["id"]: step["text"] for step in _recommend(_joined(row, tasks))}
 
 
-def _predates(row):
-    return {key: value for key, value in row.items() if key not in STARVED_FIELDS}
+def _predates(row, fields=STARVED_FIELDS):
+    return {key: value for key, value in row.items() if key not in fields}
 
 
-BESIDE = (_task(ELEMENT, 0, 1000), _task(SIBLING, 300, 1000), _task("components/icu.bst", 600, 900))
+BESIDE = (_task(ELEMENT, 0, 1000), _task(SIBLING, 300, 1000), _task(ICU, 600, 900))
 # 50 s of a 1000 s build overlapped: 5%, under the line.
 ALONE = (_task(ELEMENT, 0, 1000), _task("components/zlib.bst", 950, 1100))
 STARVED_60 = ((400.0, 3.5, 1.5), (600.0, 2.0, 0.0))
+BESIDE_2 = ((SIBLING, 300.0, 1000.0), (ICU, 600.0, 900.0))
 
 
 def test_idle_zero_windows_below_the_uncontended_rate_read_starved_and_name_the_siblings():
-    row = _row(*STARVED_60)
+    row = _row(*STARVED_60, beside=BESIDE_2)
     assert row["uncontended_cores"] == pytest.approx(3.5) and row["starved_wall_s"] == pytest.approx(600.0), row
     assert row["starved_lost_s"] == pytest.approx(600.0 * (1 - 2.0 / 3.5)) and row["starved_unknown"] is None, row
+    # openssl and icu overlap each other for 300 s: the sibling part is their union, each named with its own overlap.
+    assert row["starved_sibling_wall_s"] == pytest.approx(600.0), row
+    assert row["starved_sibling_lost_s"] == pytest.approx(600.0 * (1 - 2.0 / 3.5)), row
+    assert [(s["element"], s["wall_s"]) for s in row["starved_siblings"]] == [(SIBLING, 600.0), (ICU, 300.0)], row
     advice = _advice(row, BESIDE)
     assert set(advice) == {"starved-by-siblings"}, advice
     text = advice["starved-by-siblings"]
     assert "starved by sibling builds: 10.0 min of its 16.7 min (60.0%) ran on a host with no core idle" in text, text
-    assert "below the 3.50 cores busy" in text and f"lost to it, beside {SIBLING}, components/icu.bst" in text, text
+    assert f"below the 3.50 cores busy it reached with one free, beside {SIBLING} (10.0 min), {ICU} (5.0 min)" in text
+    assert "— about 4.3 min lost to it" in text, text
+
+
+def test_a_sibling_that_finished_before_the_starved_windows_is_not_their_cause():
+    # Review #354: a 100 s build, a sibling in its first second while a core is free, all 60 starved seconds at the end.
+    row = _row((40.0, 3.5, 1.5), (60.0, 2.0, 0.0), end=100.0, beside=((SIBLING, 0.0, 1.0),))
+    assert row["starved_wall_s"] == pytest.approx(60.0) and row["starved_sibling_wall_s"] == pytest.approx(0.0), row
+    assert row["starved_siblings"] == [], row
+    advice = _advice(row, (_task(ELEMENT, 0, 100), _task(SIBLING, 0, 1)))
+    assert set(advice) == {"starved-by-outside-load"}, advice
+    text = advice["starved-by-outside-load"]
+    assert "starved by load outside this build: 60.0 s of its 1.7 min (60.0%)" in text, text
+    assert ", with no other element building — about 25.7 s lost to it" in text and SIBLING not in text, text
+
+
+def test_a_sibling_over_part_of_the_starved_windows_names_only_that_part():
+    # Starved 40-100 s; openssl builds 41-71 s, cutting two windows in half: 30 s beside it, 30 s with nothing beside.
+    row = _row((40.0, 3.5, 1.5), (60.0, 2.0, 0.0), end=100.0, beside=((SIBLING, 41.0, 71.0),))
+    assert row["starved_sibling_wall_s"] == pytest.approx(30.0), row
+    assert row["starved_sibling_lost_s"] == pytest.approx(30.0 * (1 - 2.0 / 3.5)), row
+    assert [(s["element"], s["wall_s"]) for s in row["starved_siblings"]] == [(SIBLING, pytest.approx(30.0))], row
+    advice = _advice(row, (_task(ELEMENT, 0, 100), _task(SIBLING, 41, 71)))
+    assert set(advice) == {"starved-by-siblings", "starved-by-outside-load"}, advice
+    beside, outside = advice["starved-by-siblings"], advice["starved-by-outside-load"]
+    assert "30.0 s of its 1.7 min (30.0%) ran" in beside and f"beside {SIBLING} (30.0 s) — about 12.9 s lost" in beside
+    assert "30.0 s of its 1.7 min (30.0%) ran" in outside and "no other element building — about 12.9 s lost" in outside
+
+
+def test_a_remainder_under_a_millisecond_is_not_a_second_reading():
+    row = _row((40.0, 3.5, 1.5), (60.0, 2.0, 0.0), end=100.0, beside=((SIBLING, 40.0, 99.9995),))
+    assert row["starved_wall_s"] - row["starved_sibling_wall_s"] == pytest.approx(0.0005), row
+    assert set(_advice(row)) == {"starved-by-siblings"}
+
+
+def test_aggregates_alone_report_the_contention_without_a_cause():
+    row = _predates(_row(*STARVED_60, beside=BESIDE_2), ATTRIBUTION)
+    advice = _advice(row, BESIDE)
+    assert set(advice) == {"starved-cause-not-attributed"}, advice
+    text = advice["starved-cause-not-attributed"]
+    assert "contention measured, cause not attributed: 10.0 min of its 16.7 min (60.0%) ran on a host" in text, text
+    assert SIBLING not in text and "beside" not in text, text
 
 
 @pytest.mark.parametrize(("free_s", "starved_s", "refused"), [(900.0, 100.0, False), (700.0, 300.0, True)])
 def test_the_fifteen_percent_line_holds_between_none_and_half(free_s, starved_s, refused):
-    row = _row((free_s, 3.5, 1.5), (starved_s, 2.0, 0.0))
+    row = _row((free_s, 3.5, 1.5), (starved_s, 2.0, 0.0), beside=((SIBLING, 0.0, 1000.0),))
     assert row["starved_wall_s"] == pytest.approx(starved_s), row
     assert set(_advice(row, BESIDE)) == ({"starved-by-siblings"} if refused else {"already-compute-bound"})
 
@@ -101,7 +153,7 @@ def test_starved_time_with_no_sibling_overlap_is_load_outside_the_build():
     assert set(advice) == {"starved-by-outside-load"}, advice
     text = advice["starved-by-outside-load"]
     assert "starved by load outside this build: 10.0 min of its 16.7 min (60.0%)" in text, text
-    assert "with no other element's build overlapping it" in text and "beside" not in text, text
+    assert "with no other element building" in text and "beside" not in text, text
 
 
 def test_an_element_alone_reads_as_before():
@@ -176,7 +228,7 @@ def _entry(element, row, tasks):
 def test_a_group_heads_its_measured_and_unmeasured_members_apart():
     entries = []
     for element, measured in (("a.bst", True), ("b.bst", False), ("c.bst", True), ("d.bst", False)):
-        row = _row(*STARVED_60, element=element)
+        row = _row(*STARVED_60, element=element, beside=((SIBLING, 300.0, 1000.0),))
         tasks = (_task(element, 0, 1000), _task(SIBLING, 300, 1000))
         entries.append(_entry(element, row if measured else _predates(row), tasks))
     coverage = {"joined_elements": 4, "plane1_elements": 4, "plane2_elements": 4, "plane1_only_with_impact": []}

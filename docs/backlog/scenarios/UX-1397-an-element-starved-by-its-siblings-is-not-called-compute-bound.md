@@ -86,9 +86,10 @@ dd4b4ece b4j4, the line UX-1397 adds under the serial line:
 
 The starved minutes need a report carrying `starved_wall_s` — the fresh builders-4 capture from the round's branch, not
 taken by this track. Producer: `_starved_fields` publishes `uncontended_cores`, `starved_wall_s`, `starved_lost_s`,
-`starved_unknown` (disclosure C / F). Join: `starved` and `siblings` on the row (schema'd; `siblings` from Plane 1 BUILD
-`NormalizedTask`s, absent when nothing overlapped, so a join without tasks is unchanged). Three step ids:
-`starved-by-siblings`, `starved-by-outside-load`, `contention-not-measured`, each with its own grouped heading.
+`starved_sibling_wall_s`, `starved_sibling_lost_s`, `starved_siblings` (`[{element, wall_s}]`, top 3), `starved_unknown`.
+Join: `starved` (with `sibling_wall_us`, `sibling_lost_us`, `siblings`) and `siblings` (Plane 1 BUILD overlap, the
+unmeasured route only) on the row. Four step ids, each its own grouped heading: `starved-by-siblings`,
+`starved-by-outside-load`, `starved-cause-not-attributed`, `contention-not-measured`.
 
 **Deviation from the Decision** (the session's, recorded):
 
@@ -100,28 +101,31 @@ taken by this track. Producer: `_starved_fields` publishes `uncontended_cores`, 
    with a core idle, and under 30 s of them is `starved_unknown` - one 2 s spike at 3.9 then 998 s at 2.0 read 99.8%.
 5. Measured starved time with no sibling overlap is "starved by load outside this build", no siblings named; still refused.
 
-| mutation | red |
-|---|---|
-| `starved = None` in `_compute_bound_step` (the Decision's) | 8 failed, 8 passed |
-| reference quantile 0.75 -> 1.0 (the widest) | spike (1 failed, 15 passed) |
-| 30 s free floor -> 0 | spike (1 failed, 15 passed) |
-| `cores < reference` -> `<=` | alone, spike (2 failed, 14 passed) |
-| starved `idle < SERIAL_IDLE_CORES` -> `<=` | `[one-idle-core]` (1 failed, 15 passed) |
-| free `idle >= SERIAL_IDLE_CORES` -> `>` | alone (1 failed, 15 passed) |
-| span clip removed | outside-the-span (1 failed, 15 passed) |
-| idle `None` counted starved | `[idle-unsampled]` (1 failed, 15 passed) |
-| tracer `cores < reference` -> `cores < 0` | 5 failed, 11 passed |
-| measured line 15% -> 50% | `[700.0-300.0-True]` (1 failed, 15 passed) |
-| measured line 15% -> 0 | `[900.0-100.0-False]` (1 failed, 15 passed) |
-| overlap line 15% -> 25% | old report `[20%]` (1 failed, 15 passed) |
-| overlap route never refuses | 5 failed, 11 passed |
-| overlap route refuses on any overlap | old report `[5%]` (1 failed, 15 passed) |
-| `TaskKind.BUILD` filter removed | old report `[pull-and-fetch]` (1 failed, 15 passed) |
-| no-overlap starved still called siblings | outside-load (1 failed, 15 passed) |
-| unmeasured shares the measured id | group and 4 more (5 failed, 11 passed) |
-| `_grouped_starved` returns `None` | group (1 failed, 15 passed) |
+**Review (Codex, #354):** siblings were named from Plane 1 span overlap, so a sibling in second 1 of a 100 s build took the
+blame for 60 starved seconds at its end. The tracer now intersects the starved windows with every other traced element's
+span; correlate names siblings from that part alone, reads the rest as outside load (parts under 1 ms dropped), and a report
+with only the aggregates reads "contention measured, cause not attributed". That case and a 41-71 s half-and-half are guarded.
 
-Reverted from copies; 16 passed after, both files byte-identical. `make lint` clean. Touching selection
-(`dev_touching.py --base 51b61407 --list`, 309 files, `pytest -n 2` in three chunks): 6328 passed, 105 skipped, 0 failed.
+| mutation (20 cases) | red |
+|---|---|
+| starved check dropped in `_compute_bound_step` (the Decision's) | 12 failed |
+| reference quantile 0.75 -> 1.0; 30 s free floor -> 0 | spike, 1 failed each |
+| `cores < reference` -> `<=` / starved `idle <` -> `<=` / free `idle >=` -> `>` | 2 / 1 / 1 failed |
+| span clip removed / idle `None` counted starved / tracer never starved | 1 / 1 / 9 failed |
+| measured line 15% -> 50% / -> 0 | `[700-300]` / `[900-100]`, 1 failed each |
+| overlap line -> 25% / never refuses / any overlap refuses | `[20%]` 1 / 5 / `[5%]` 1 failed |
+| `TaskKind.BUILD` filter removed | `[pull-and-fetch]`, 1 failed |
+| unmeasured shares the measured id / `_grouped_starved` -> `None` | 5 / 1 failed |
+| pre-review rule: Plane 1 overlap names the culprit | reviewer's case, sub-ms (2 failed) |
+| whole starved time named after any sibling | 41-71 s case, 1 failed |
+| tracer: no other elements / own span as a sibling | 5 / 5 failed |
+| tracer: sum not union / no window clip / non-overlapping kept | 1 / 2 / 2 failed |
+| tracer: sibling lost = covered wall | 2 failed |
+| aggregates attributed anyway / remainder never outside / outside lost = whole | 1 / 3 / 1 failed |
+| 1 ms part floor -> 1 µs | sub-ms case, 1 failed |
+| tracer near-span prefilter removed | survives: an optimisation, equivalent |
+
+Reverted from copies; 20 passed after, both files byte-identical. `make lint` clean. Touching selection
+(`dev_touching.py --base 483e95a7 --list`, 308 files, `pytest -n 2` in three chunks): 6343 passed, 105 skipped, 0 failed.
 
 Field reading pending: starved minutes on a fresh builders-4 capture.

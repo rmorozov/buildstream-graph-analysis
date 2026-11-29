@@ -1476,6 +1476,26 @@ _JOIN_ITEM_PROPERTIES = {
                 "description": "Duration-weighted 75th percentile of cores busy over its windows with a host core idle.",
             },
             "span_us": {QUANTITY: "duration_us", "description": "The element's own process span it is a part of."},
+            "sibling_wall_us": {
+                QUANTITY: "duration_us",
+                "description": "Of that wall-clock, the part another traced element's span overlapped; null when the "
+                "report published only the aggregates, so the cause is not attributed.",
+            },
+            "sibling_lost_us": {
+                QUANTITY: "duration_us",
+                "description": "Of the rate gap's cost, the part inside that overlap.",
+            },
+            "siblings": {
+                GROWS: False,
+                "maxItems": 3,
+                "description": "The traced elements overlapping the starved windows longest, most first.",
+                "items": {
+                    "properties": {
+                        "element": {"description": "The overlapping element."},
+                        "wall_us": {QUANTITY: "duration_us", "description": "Its overlap with the starved windows."},
+                    }
+                },
+            },
         },
     },
     "siblings": {

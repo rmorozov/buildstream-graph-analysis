@@ -68,6 +68,8 @@ _SERIAL_MINUTES_LINE = 120 * US_PER_S
 # UX-1397: over this share of its span starved by siblings (host idle under one core, below its own uncontended rate),
 # or for a report without starved time, overlapped by sibling builds, an element is not "already compute-bound".
 _STARVED_SHARE_LINE = 0.15
+# UX-1397 review: a starved part under the page's 1 ms resolution is rounding between two sums, not a reading.
+_STARVED_PART_FLOOR_US = 1_000
 # UX-1397: how many overlapping Plane 1 builds a starved line names.
 _SIBLINGS_SHOWN = 3
 # UX-1358: why a join row has no serial share, when its native report has no sampled serial fields at all.
@@ -447,6 +449,13 @@ def _starved_view(entry: dict) -> dict:
         "lost_us": s_to_us(entry.get("starved_lost_s") or 0.0),
         "uncontended_cores": entry.get("uncontended_cores"),
         "span_us": s_to_us(entry.get("element_span_s") or 0.0),
+        # UX-1397 review: absent from a report that published only the aggregates - the cause is then unattributed.
+        "sibling_wall_us": s_to_us(entry.get("starved_sibling_wall_s")),
+        "sibling_lost_us": s_to_us(entry.get("starved_sibling_lost_s")),
+        "siblings": [
+            {"element": sibling["element"], "wall_us": s_to_us(sibling["wall_s"])}
+            for sibling in entry.get("starved_siblings") or []
+        ],
     }
 
 
@@ -885,17 +894,22 @@ def _grouped_shared_line(finding_id: str, entries: list[dict], text: str) -> Opt
 
 def _grouped_starved(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
     """UX-1397: each member's own starved reading under the one heading its id names, never the first member's alone."""
-    each = [(e['element'], _starved_summary(e.get('starved'), e.get('siblings'))) for e in entries]
-    if not all(summary for _, summary in each):
+    each = [
+        (e['element'], dict(_starved_summary(e.get('starved'), e.get('siblings'))).get(finding_id)) for e in entries
+    ]
+    if not all(body for _, body in each):
         return None
     return f"{_STARVED_HEADS[finding_id]}, so this does not call them compute-bound: " + "; ".join(
-        f"{element} {summary[1]}" for element, summary in each if summary
+        f"{element} {body}" for element, body in each
     )
 
 
 _GROUPED_LINES = {
     'serial-stretch': _grouped_serial_stretch,
-    **dict.fromkeys(('starved-by-siblings', 'starved-by-outside-load', 'contention-not-measured'), _grouped_starved),
+    **dict.fromkeys(
+        ('starved-by-siblings', 'starved-by-outside-load', 'starved-cause-not-attributed', 'contention-not-measured'),
+        _grouped_starved,
+    ),
 }
 
 
@@ -958,10 +972,8 @@ def _group_header(elements: list[str], entries: list[dict]) -> str:
 def _compute_bound_step(joined: ElementJoin, impact: str) -> list[tuple]:
     """UX-1358/UX-1397: "already compute-bound" only when neither the serial step nor the starved step has a line."""
     serial = _serial_step(joined, impact)
-    starved = _starved_summary(joined.starved, joined.siblings)
     steps = [serial] if serial else []
-    if starved:
-        finding_id, body = starved
+    for finding_id, body in _starved_summary(joined.starved, joined.siblings):
         steps.append(
             (
                 _EVIDENCE_PARALLELISM,
@@ -983,37 +995,59 @@ def _compute_bound_step(joined: ElementJoin, impact: str) -> list[tuple]:
 _STARVED_HEADS = {
     'starved-by-siblings': "starved by sibling builds",
     'starved-by-outside-load': "starved by load outside this build",
+    'starved-cause-not-attributed': "contention measured, cause not attributed",
     'contention-not-measured': "contention not measured",
 }
 
 
-def _starved_summary(starved: Optional[dict], siblings: Optional[dict]) -> Optional[tuple[str, str]]:
-    """UX-1397: `(id, body)` - measured starved time, beside its siblings or none; else unmeasured with sibling overlap."""
-    siblings = siblings or {}
-    names = ", ".join(sibling["element"] for sibling in siblings.get("elements") or [])
+def _starved_summary(starved: Optional[dict], siblings: Optional[dict]) -> list[tuple[str, str]]:
+    """UX-1397: `(id, body)` per reading - measured starved time split by whether another element was building in those
+    windows, or unattributed from aggregates alone; else, unmeasured, the Plane 1 sibling overlap."""
     if starved and starved.get("known"):
         span_us = starved.get("span_us") or 0
         if not span_us or starved["wall_us"] <= _STARVED_SHARE_LINE * span_us:
-            return None
-        body = (
-            f"{qty.duration(starved['wall_us'])} of its {qty.duration(span_us)} "
-            f"({qty.share(starved['wall_us'] / span_us)}) ran on a host with no core idle, below the "
-            f"{starved.get('uncontended_cores') or 0:.2f} cores busy it reached with one free — about "
-            f"{qty.duration(starved.get('lost_us') or 0)} lost to it"
+            return []
+        rate = (
+            f"ran on a host with no core idle, below the {starved.get('uncontended_cores') or 0:.2f} cores busy "
+            f"it reached with one free"
         )
-        if siblings.get("overlap_us"):
-            return 'starved-by-siblings', f"{body}, beside {names}"
-        return 'starved-by-outside-load', f"{body}, with no other element's build overlapping it"
+
+        def part(wall_us, lost_us, where):
+            return (
+                f"{qty.duration(wall_us)} of its {qty.duration(span_us)} ({qty.share(wall_us / span_us)}) {rate}"
+                f"{where} — about {qty.duration(lost_us)} lost to it"
+            )
+
+        wall_us, lost_us = starved["wall_us"], starved.get("lost_us") or 0
+        if starved.get("sibling_wall_us") is None:
+            return [('starved-cause-not-attributed', part(wall_us, lost_us, ""))]
+        sibling_us, sibling_lost_us = starved["sibling_wall_us"], starved.get("sibling_lost_us") or 0
+        names = ", ".join(f"{s['element']} ({qty.duration(s['wall_us'])})" for s in starved.get("siblings") or [])
+        steps = []
+        if sibling_us >= _STARVED_PART_FLOOR_US:
+            steps.append(('starved-by-siblings', part(sibling_us, sibling_lost_us, f", beside {names}")))
+        if wall_us - sibling_us >= _STARVED_PART_FLOOR_US:
+            steps.append(
+                (
+                    'starved-by-outside-load',
+                    part(wall_us - sibling_us, lost_us - sibling_lost_us, ", with no other element building"),
+                )
+            )
+        return steps
+    siblings = siblings or {}
     span_us = siblings.get("span_us") or 0
     overlap_us = siblings.get("overlap_us") or 0
     if not span_us or overlap_us < _STARVED_SHARE_LINE * span_us:
-        return None
+        return []
+    names = ", ".join(sibling["element"] for sibling in siblings.get("elements") or [])
     reason = (starved or {}).get("reason") or "the native report has no starved time"
-    return (
-        'contention-not-measured',
-        f"{reason}, beside {names} for {qty.duration(overlap_us)} of its {qty.duration(span_us)} "
-        f"({qty.share(overlap_us / span_us)})",
-    )
+    return [
+        (
+            'contention-not-measured',
+            f"{reason}, beside {names} for {qty.duration(overlap_us)} of its {qty.duration(span_us)} "
+            f"({qty.share(overlap_us / span_us)})",
+        )
+    ]
 
 
 def _serial_step(joined: ElementJoin, impact: str) -> Optional[tuple]:

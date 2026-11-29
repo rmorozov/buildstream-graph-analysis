@@ -4616,6 +4616,8 @@ SERIAL_IDLE_CORES = 1.0
 # one spike is not the rate - and the free-core seconds it needs before it is a reference at all.
 STARVED_REFERENCE_QUANTILE = 0.75
 STARVED_MIN_FREE_S = 30.0
+# UX-1397 review: how many other elements a starved stretch names, the ones overlapping it longest.
+STARVED_SIBLINGS_SHOWN = 3
 
 
 def _covered(stretches: list[tuple[float, float]]):
@@ -4719,11 +4721,50 @@ def _weighted_quantile(ranked: list[tuple[float, float]], at: float) -> float:
     return ranked[-1][0]
 
 
-def _starved_fields(windows, span: tuple[float, float]) -> dict:
-    """UX-1397: sampled wall on a host with no core idle below the element's own free-core rate, and its cost."""
+def _union_s(cuts: list[tuple[float, float]]) -> float:
+    """Seconds covered by the union of `cuts`."""
+    total, reach = 0.0, float("-inf")
+    for a, b in sorted(cuts):
+        total += max(0.0, b - max(a, reach))
+        reach = max(reach, b)
+    return total
+
+
+def _starved_by_siblings(starved: list[tuple[float, float, float]], others, reference: float) -> dict:
+    """UX-1397 review: of the starved windows `(t0, t1, cores)`, the part another element's span overlaps, and whose."""
+    lo = min((a for a, _, _ in starved), default=0.0)
+    hi = max((b for _, b, _ in starved), default=0.0)
+    near = [(a, b, name) for a, b, name in others or () if a < hi and b > lo]
+    wall, lost, by_name = 0.0, 0.0, {}
+    for a, b, cores in starved:
+        cuts = [(max(a, s), min(b, e), name) for s, e, name in near if s < b and e > a]
+        covered = _union_s([(x, y) for x, y, _ in cuts])
+        wall += covered
+        lost += covered * (1.0 - cores / reference)
+        for x, y, name in cuts:
+            by_name[name] = by_name.get(name, 0.0) + y - x
+    ranked = sorted(by_name.items(), key=lambda kv: (-kv[1], kv[0]))[:STARVED_SIBLINGS_SHOWN]
+    return {
+        "starved_sibling_wall_s": wall,
+        "starved_sibling_lost_s": lost,
+        "starved_siblings": [{"element": name, "wall_s": seconds} for name, seconds in ranked],
+    }
+
+
+def _starved_fields(windows, span: tuple[float, float], others=()) -> dict:
+    """UX-1397: sampled wall on a host with no core idle below the element's own free-core rate, its cost, and the part
+    of it another element of the trace (`others`: `(start, end, element)` spans) was building beside it."""
     lo, hi = span
     clipped = [(max(a, lo), min(b, hi), cores, idle) for a, b, cores, idle in windows or () if min(b, hi) > max(a, lo)]
-    fields = {"uncontended_cores": None, "starved_wall_s": None, "starved_lost_s": None, "starved_unknown": None}
+    fields = {
+        "uncontended_cores": None,
+        "starved_wall_s": None,
+        "starved_lost_s": None,
+        "starved_sibling_wall_s": None,
+        "starved_sibling_lost_s": None,
+        "starved_siblings": [],
+        "starved_unknown": None,
+    }
     if not clipped:
         return fields | {"starved_unknown": "no CPU samples for this element"}
     free = sorted((cores, b - a) for a, b, cores, idle in clipped if idle is not None and idle >= SERIAL_IDLE_CORES)
@@ -4735,14 +4776,15 @@ def _starved_fields(windows, span: tuple[float, float]) -> dict:
         }
     reference = _weighted_quantile(free, STARVED_REFERENCE_QUANTILE * free_s)
     starved = [
-        (b - a, cores)
+        (a, b, cores)
         for a, b, cores, idle in clipped
         if idle is not None and idle < SERIAL_IDLE_CORES and cores < reference
     ]
     return fields | {
         "uncontended_cores": reference,
-        "starved_wall_s": sum(w for w, _ in starved),
-        "starved_lost_s": sum(w * (1.0 - cores / reference) for w, cores in starved),
+        "starved_wall_s": sum(b - a for a, b, _ in starved),
+        "starved_lost_s": sum((b - a) * (1.0 - cores / reference) for a, b, cores in starved),
+        **_starved_by_siblings(starved, others, reference),
     }
 
 
@@ -4863,7 +4905,11 @@ class _PerElementParallelism:
                     "unclassified_binaries": dict(sorted(unclassified.items(), key=lambda kv: -kv[1])),
                     # UX-1358: sampled wall time at <= SERIAL_CORES_LINE cores busy, or unknown and why.
                     **serial,
-                    **_starved_fields(self.cpu_windows.get(element), (self.span[element][0], self.span[element][1])),
+                    **_starved_fields(
+                        self.cpu_windows.get(element),
+                        (self.span[element][0], self.span[element][1]),
+                        [(a, b, other) for other, (a, b) in self.span.items() if other != element],
+                    ),
                 }
             )
         # Two distinct real findings, decided across the whole trace rather

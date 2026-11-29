@@ -75,19 +75,23 @@ UX-1430 gzip on a thread beside the report   20.6 s in series       0.3-0.9 s le
 UX-1431 basename-free binary reads, 248,545  26.9 / 26.9 / 27.0 s   24.0 / 24.0 / 23.0 s
         1M, interleaved                      113.9 / 103.2 s        88.3 / 92.2 s
 report + gzip, 248,545 processes             31.9 s                 23.4-23.8 s
+UX-1432 pid shards, four cores, 248,545     26.0 s                 15.5 s
+        1M                                   88.3-92.2 s            59.6 s (110 s of CPU)
+        2M                                   190.2 s                122.1 s
+UX-1433 list-contents at 3,335 elements      17 calls               1 call; <= 17 after one bad name, was 201
+UX-1434 raw log out of the scratch           2.2 s copy, untimed    a rename, phase `raw log copy-out`
 ```
 
-Reports are byte-identical, by sorted-key sha256 `0e1cf8b8055fc3cc` at
-1M. The `.gz` unpacks to the same bytes as the plain log.
+Reports are byte-identical, by sorted-key sha256: `e541fac6468c9a6e` at
+248,545, `0e1cf8b8055fc3cc` at 1M, `0f1963acf2f0ec8b` at 2M. The `.gz` unpacks to the same bytes as the plain log.
 
 ## Ranked, what is left
 
-| rank | row | where | expected at 10M |
-|---|---|---|---|
-| 1 | `UX-1432` | the report parses on one core, after the build | ~16 min, the whole remaining tail but analyze |
-| 2 | `UX-1433` | `list-contents`: one project load per 200 dependencies, 200 after one bad name | 17 loads at 3,335 elements; unmeasured |
-| 3 | `UX-1434` | `copy_out` copies the raw log whole, untimed | 2.2 s per 1.9 GB cached, ~12 s at 10 GB |
-| - | - | analyze, 10.7 s at 3,335 elements | scales with elements, not processes |
+| rank | where | expected at 10M |
+|---|---|---|
+| 1 | the fold, `Plane2Fold.add` over `merged()`, one core in the parent: 64% of its profile at 248,545 | ~10 min by the 2M line (122 s), was ~16 |
+| 2 | a reader during the build, so only the fold is left after it (`UX-1432`'s first shape, unfiled) | the parse's share, at one core during the build |
+| - | analyze, 10.7 s at 3,335 elements | scales with elements, not processes |
 
 ## Recipe
 

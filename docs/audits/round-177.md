@@ -7,7 +7,7 @@ and the ranking are in
 [`perf-snapshot-tail-2026-11-29.md`](perf-snapshot-tail-2026-11-29.md).
 
 ```text
-closed   UX-1430 UX-1431
+closed   UX-1430 UX-1431 UX-1432 UX-1433 UX-1434
 filed    UX-1432 UX-1433 UX-1434
 ```
 
@@ -22,13 +22,17 @@ this round takes 177. Its ids start at `UX-1430` to stay clear of #354.
   calls. 26.9 s becomes 23.7 s at 248,545 processes, with the report
   identical.
 
+- `UX-1432`: the records parse in pid shards, in worker processes. At
+  2M processes on four cores, 190.2 s becomes 122.1 s, report identical.
+- `UX-1433`: `list-contents` streams, bounded by argv, and halves a
+  failed group. 17 calls become 1; 201 after one bad name, at most 17.
+- `UX-1434`: the raw log is renamed out of the scratch, in a timed phase.
+
 ## Still open
 
-- `UX-1432`: the report parses on one core, after the build. 74% of
-  the tail, linear in processes, about 16 minutes near 10M.
-- `UX-1433`: `list-contents` loads the project once per 200
-  dependencies. Waits on the `calls` rows from Ruslan's `tail.json`.
-- `UX-1434`: `copy_out` copies the raw log whole, in no timed phase.
+The fold is the floor: 64% of the parent at 248,545 processes, about
+10 minutes near 10M. Ruslan's card on the parse's shape is unanswered;
+the recommended one shipped.
 
 ## Agents
 

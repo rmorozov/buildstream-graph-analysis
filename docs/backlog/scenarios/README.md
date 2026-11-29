@@ -33,9 +33,6 @@ task file, which is the only place it ever lived twice.
 | UX-1361 | [the weekly real-project capture cannot go dark without someone hearing](UX-1361-the-weekly-real-project-capture-cannot-go-dark.md) | capture | High | R4 | 🟡 In Progress |
 | UX-1376 | [`correlate` on a run with no Plane 2 answers in the format it was asked for](UX-1376-correlate-without-plane-2-answers-in-its-format.md) | cli | Low | R3 | 🔴 Not Started |
 | UX-1383 | [a dependabot pip pull request arrives with its lock](UX-1383-a-dependabot-pip-pr-arrives-with-its-lock.md) | guards | Medium | every dependabot pip bump | 🟡 In Progress |
-| UX-1432 | [the Plane 2 report parses the whole raw log on one core, and only after the build](UX-1432-the-plane2-report-parses-on-one-core-after-the-build.md) | capture | High | R5 | 🟡 In Progress |
-| UX-1433 | [the artifact contents read pays a project load per 200 elements, and per element after one bad name](UX-1433-the-artifact-contents-read-pays-a-project-load-per-200-elements.md) | capture | Medium | R5 | 🟡 In Progress |
-| UX-1434 | [the raw log is copied out of the capture scratch whole, in no timed phase](UX-1434-the-raw-log-is-copied-out-of-the-scratch-whole.md) | capture | Low | R5 | 🟡 In Progress |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

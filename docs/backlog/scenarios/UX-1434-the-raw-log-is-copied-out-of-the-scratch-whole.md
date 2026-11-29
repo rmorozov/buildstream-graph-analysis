@@ -1,6 +1,6 @@
 # UX-1434: the raw log is copied out of the capture scratch whole, in no timed phase
 
-**Priority:** Low | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** test_the_raw_log_is_moved_out_of_the_scratch.py
 

@@ -1,6 +1,6 @@
 # UX-1433: the artifact contents read pays a project load per 200 elements, and per element after one bad name
 
-**Priority:** Medium | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md), reading `read_artifact_contents` (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md), reading `read_artifact_contents` (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** test_the_contents_read_is_one_call.py
 

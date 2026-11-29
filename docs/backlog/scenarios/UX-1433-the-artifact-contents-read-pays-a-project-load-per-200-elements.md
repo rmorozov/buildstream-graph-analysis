@@ -55,7 +55,13 @@ against a real stub process.
 | one call per element after a failure | the 17-call clause, 1 failed |
 | a lone bad name keeps no key | 1 failed |
 | the exit code ignored | 1 failed |
+| keep halving when both halves fail | the dense clause, 1 failed |
 
 **Deviation.** The Acceptance Test said 16 calls for one bad name. Halving
 200 takes 8 levels, so the bound is 17. What a project load costs is
 still unmeasured; the `calls` rows in a field `tail.json` will show it.
+
+**Review (#355, 2026-11-29).** Bisection doubled the calls when every
+name fails (6,669 against 3,352 at 3,335 names). A part whose two halves
+both fail now goes one call per name: at most the names plus three per
+group, and one bad name among 200 is still at most 17.

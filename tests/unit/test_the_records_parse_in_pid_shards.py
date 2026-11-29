@@ -138,3 +138,77 @@ class TestAStoreTakesAnotherStoresRecords:
         theirs = pickle.loads(pickle.dumps(tracer.PackedRecords.of([second, first, second])))
         ours.extend(theirs)
         assert [ours.record(i) for i in range(len(ours))] == [first, second, second, first, second]
+
+
+class TestTheWorkersAreTheInstalledModule:
+    def test_a_wheel_layout_worker_returns_its_shard(self, log, tmp_path):
+        """Installed, the module is `bga._tools.bst_native_build_tracer` and `tools.` does not import."""
+        import os
+        import pathlib
+        import subprocess
+        import sys
+
+        repo = pathlib.Path(tracer.__file__).resolve().parent.parent
+        site = tmp_path / "site"
+        (site / "bga").mkdir(parents=True)
+        for entry in (repo / "bga").iterdir():
+            (site / "bga" / entry.name).symlink_to(entry)
+        (site / "bga" / "_tools").symlink_to(repo / "tools")
+        probe = (
+            "import sys\n"
+            "from bga._tools import bst_native_build_tracer as t\n"
+            "pool = t._Workers(sys.argv[1])\n"
+            "try:\n"
+            "    part = pool.result(pool.start('records', 0, 2))\n"
+            "finally:\n"
+            "    pool.close()\n"
+            "print(pool.module, part is not None and len(part[0]) > 0)\n"
+        )
+        env = dict(os.environ, PYTHONPATH=str(site))
+        done = subprocess.run(
+            [sys.executable, "-P", "-c", probe, log], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+        )
+        assert done.stdout.split() == ["bga._tools.bst_native_build_tracer", "True"], done.stderr[-2000:]
+
+
+class TestThePoolIsTheUsableCpus:
+    def test_one_allowed_cpu_stays_serial(self, log, monkeypatch, tmp_path):
+        monkeypatch.setattr(tracer, "PARALLEL_PARSE_MIN_BYTES", 0)
+        monkeypatch.setattr(tracer.os, "sched_getaffinity", lambda pid: {0}, raising=False)
+        monkeypatch.setattr(tracer.os, "cpu_count", lambda: 9)
+        monkeypatch.setattr(tracer, "CGROUP_CPU_MAX", str(tmp_path / "absent"))
+        assert tracer.parallel_workers(log) == 1
+
+    def test_a_cgroup_quota_caps_the_pool(self, log, monkeypatch, tmp_path):
+        monkeypatch.setattr(tracer, "PARALLEL_PARSE_MIN_BYTES", 0)
+        monkeypatch.setattr(tracer.os, "sched_getaffinity", lambda pid: set(range(9)), raising=False)
+        quota = tmp_path / "cpu.max"
+        quota.write_text("250000 100000\n")
+        monkeypatch.setattr(tracer, "CGROUP_CPU_MAX", str(quota))
+        assert tracer.parallel_workers(log) == 2
+        quota.write_text("max 100000\n")
+        assert tracer.parallel_workers(log) == 8
+
+
+class TestTheStoreDiesBeforeTheOpens:
+    @pytest.mark.parametrize("workers", [1, 2])
+    def test_no_packed_store_is_alive_at_the_report(self, log, monkeypatch, workers):
+        import weakref
+
+        refs, alive = [], []
+        real_parse, real_report = tracer.parse_records, tracer.Plane2Fold.report
+
+        def parse(*args, **kwargs):
+            result = real_parse(*args, **kwargs)
+            refs.append(weakref.ref(result[0]))
+            return result
+
+        def report(self, *args, **kwargs):
+            alive.append(refs[-1]() is not None)
+            return real_report(self, *args, **kwargs)
+
+        monkeypatch.setattr(tracer, "parallel_workers", lambda path: workers)
+        monkeypatch.setattr(tracer, "parse_records", parse)
+        monkeypatch.setattr(tracer.Plane2Fold, "report", report)
+        tracer.load_and_summarize(log)
+        assert alive == [False]

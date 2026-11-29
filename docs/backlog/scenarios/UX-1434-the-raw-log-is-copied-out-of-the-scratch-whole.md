@@ -45,5 +45,10 @@ copy-out`.
 | the rename always fails | the inode clause, 1 failed |
 | no copy after a failed rename | the cross-device clause, 1 failed |
 | the step outside a timed phase | 1 failed |
+| no `chmod` before the rename | the private-destination clause, 1 failed |
 
 **Deviation.** None.
+
+**Review (#355, 2026-11-29).** The rename replaced an existing private
+`--raw-log` with the scratch's `0644`; the source now takes the existing
+destination's mode before the rename.

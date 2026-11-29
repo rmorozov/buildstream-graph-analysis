@@ -355,8 +355,13 @@ def capture_scratch(project_dir: str, prefix: str):
 
 
 def move_out(source: str, target: str) -> None:
-    """UX-1434: a rename on one filesystem, a copy across two - the scratch is deleted after either."""
+    """UX-1434: a rename on one filesystem, a copy across two - the scratch is deleted after either.
+
+    An existing `target` keeps its mode: a caller's private `0600` destination stays private.
+    """
     try:
+        with contextlib.suppress(FileNotFoundError):
+            os.chmod(source, stat.S_IMODE(os.stat(target).st_mode))  # before the rename: no wider window
         os.replace(source, target)
     except OSError:
         shutil.copyfile(source, target)
@@ -3718,14 +3723,14 @@ class _Workers:
             )
         except OSError:
             self._scratch = tempfile.TemporaryDirectory(prefix="bga-shards-")
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.module, root = _worker_module()
         self._env = dict(os.environ, BGA_NO_PROGRESS="1")
         self._env["PYTHONPATH"] = os.pathsep.join(filter(None, (root, self._env.get("PYTHONPATH"))))
         self._running: list = []
 
     def start(self, job: str, shard: int = 0, shards: int = 1):
         out = os.path.join(self._scratch.name, f"{job}-{shard}.pickle")
-        code = "from tools.bst_native_build_tracer import _shard_main; _shard_main()"
+        code = f"from {self.module} import _shard_main; _shard_main()"
         argv = [sys.executable, "-P", "-c", code, job, self.path, str(shard), str(shards), out]
         proc = subprocess.Popen(argv, env=self._env)
         self._running.append(proc)
@@ -3752,11 +3757,41 @@ class _Workers:
         self._scratch.cleanup()
 
 
+def _worker_module() -> tuple[str, str]:
+    """This module's importable name and the directory that roots it: `tools.` in a checkout, `bga._tools.` installed."""
+    spec = globals().get("__spec__")
+    name = spec.name if spec is not None and spec.name != "__main__" else "tools.bst_native_build_tracer"
+    root = os.path.dirname(os.path.abspath(__file__))
+    for _ in range(name.count(".")):
+        root = os.path.dirname(root)
+    return name, root
+
+
+#: cgroup v2's CPU quota for this process's group: "max 100000" or "<quota> <period>".
+CGROUP_CPU_MAX = "/sys/fs/cgroup/cpu.max"
+
+
+def usable_cpus() -> int:
+    """The CPUs this process may run on: its affinity, then the cgroup quota, never `os.cpu_count()` alone."""
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    try:
+        with open(CGROUP_CPU_MAX) as handle:
+            quota, period = handle.read().split()[:2]
+        if quota != "max":
+            cpus = min(cpus, int(quota) // int(period))
+    except (OSError, ValueError):
+        pass
+    return max(1, cpus)
+
+
 def parallel_workers(raw_log_path: str) -> int:
-    """How many shards: one below `PARALLEL_PARSE_MIN_BYTES`, else a core each up to the cap."""
+    """How many shards: one below `PARALLEL_PARSE_MIN_BYTES` or on one usable CPU, else a CPU each up to the cap."""
     if os.path.getsize(raw_log_path) < PARALLEL_PARSE_MIN_BYTES:
         return 1
-    return min(os.cpu_count() or 1, PARALLEL_PARSE_MAX_WORKERS)
+    return min(usable_cpus(), PARALLEL_PARSE_MAX_WORKERS)
 
 
 def parse_records(raw_log_path: str, workers: int = 1, pool: Optional[_Workers] = None) -> tuple:
@@ -6024,25 +6059,40 @@ def read_artifact_contents(project_dir: str, elements: list[str]) -> dict[str, s
     # one `bst` invocation and the per-element step no longer happens.
     groups = list(_chunks(list(elements), LIST_CONTENTS_CHUNK, LIST_CONTENTS_ARGV_BYTES))
     tick = progress.ticker("artifact contents", total=len(groups))
+
+    def read(part: list[str], index: int, calls: int) -> bool:
+        """One call into `contents`; True when `part` needs no retry."""
+        if calls:
+            tick.note(f"{index}/{len(groups)} retry {calls}")
+        found = _list_contents(project_dir, part)
+        if found is not None:
+            contents.update(found)
+        elif len(part) == 1:
+            contents[part[0]] = set()
+        return found is not None or len(part) == 1
+
     for index, group in enumerate(groups, 1):
         tick.step(index)
         # `UX-518`: a group is all-or-nothing - one unresolvable name exits
-        # 255 and takes every element beside it. UX-1433: a failed group is
-        # halved until each bad name stands alone, at most 17 calls for one
-        # bad name among 200 where one call per element took 200.
-        pending, calls = [group], 0
+        # 255 and takes every element beside it. UX-1433: a failed part is
+        # halved while one half reads, at most 17 calls for one bad name
+        # among 200; when both halves fail too the failures are dense, and
+        # its names go one call each, as before the halving.
+        calls = 1
+        pending = [] if read(group, index, 0) else [group]
         while pending:
             part = pending.pop()
-            if calls:
-                tick.note(f"{index}/{len(groups)} retry {calls}")
-            calls += 1
-            read = _list_contents(project_dir, part)
-            if read is not None:
-                contents.update(read)
-            elif len(part) == 1:
-                contents[part[0]] = set()
+            failed = []
+            for half in (part[: len(part) // 2], part[len(part) // 2 :]):
+                if not read(half, index, calls):
+                    failed.append(half)
+                calls += 1
+            if len(failed) == 2:
+                for name in part:
+                    read([name], index, calls)
+                    calls += 1
             else:
-                pending += [part[len(part) // 2 :], part[: len(part) // 2]]
+                pending += failed
     tick.done()
     return contents
 
@@ -7991,12 +8041,11 @@ def load_and_summarize(
     pool = _Workers(raw_log_path) if workers > 1 else None
     try:
         opens_job = pool.start("opens") if pool else None
-        records, unmatched, parsed = parse_records(raw_log_path, workers, pool)
+        # A list the fold empties, so the packed store dies at its `del`, not with this frame.
+        parsed_records = list(parse_records(raw_log_path, workers, pool))
         return _summarize_records(
             raw_log_path,
-            records,
-            unmatched,
-            parsed,
+            parsed_records,
             pool,
             opens_job,
             project_dir=project_dir,
@@ -8012,9 +8061,7 @@ def load_and_summarize(
 
 def _summarize_records(
     raw_log_path: str,
-    records: "PackedRecords",
-    unmatched: dict,
-    parsed: int,
+    parsed_records: list,
     pool: Optional[_Workers],
     opens_job,
     *,
@@ -8024,7 +8071,12 @@ def _summarize_records(
     cpu_samples_path: Optional[str],
     element_projects: Optional[dict[str, str]],
 ) -> dict:
-    """`load_and_summarize` from its records on: the fold, the opens and the project's reads."""
+    """`load_and_summarize` from its records on: the fold, the opens and the project's reads.
+
+    `parsed_records` is `parse_records`'s result as a list, emptied here: this frame owns the store.
+    """
+    records, unmatched, parsed = parsed_records
+    parsed_records.clear()
     if not parsed and os.path.getsize(raw_log_path) > 0:
         # UX-38: non-empty file, nothing parseable in it. Almost
         # always the wrong file (this tool's own JSON report is the

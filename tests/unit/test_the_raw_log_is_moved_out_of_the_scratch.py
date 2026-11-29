@@ -56,3 +56,24 @@ def test_the_copy_out_is_a_timed_phase():
     assert timed, "no `raw log copy-out` phase in run_traced_build"
     calls = [n.func.id for n in ast.walk(timed[0]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
     assert "move_out" in calls
+
+
+def test_an_existing_private_destination_stays_private(tmp_path):
+    source = tmp_path / "trace.log"
+    source.write_bytes(b"START pid=1\n")
+    source.chmod(0o644)
+    target = tmp_path / "plane2.log"
+    target.write_bytes(b"")
+    target.chmod(0o600)
+    tracer.move_out(str(source), str(target))
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert target.read_bytes() == b"START pid=1\n"
+
+
+def test_a_new_destination_is_still_a_rename(tmp_path):
+    source = tmp_path / "trace.log"
+    source.write_bytes(b"END pid=1\n")
+    source.chmod(0o640)
+    target = tmp_path / "plane2.log"
+    tracer.move_out(str(source), str(target))
+    assert target.stat().st_mode & 0o777 == 0o640

@@ -217,6 +217,17 @@ class TestAFailedGroupIsHalved:
         assert got[f"e{bad}.bst"] == set()
         assert all(got[name] == {"/usr/x"} for name in elements if name != f"e{bad}.bst")
 
+    def test_every_name_unreadable_is_the_per_element_cost(self, monkeypatch):
+        """Dense failures stop halving: 3,335 unreadable names took 6,669 calls bisected, 3,352 one each."""
+        elements = [f"e{n}.bst" for n in range(3335)]
+        monkeypatch.setattr(tracer, "LIST_CONTENTS_ARGV_BYTES", 2000)  # many groups, as at 256 KB of long names
+        bst = _Bst({}, unresolvable=set(elements))
+        got = _read(monkeypatch, bst, elements)
+        groups = len(list(tracer._chunks(elements, tracer.LIST_CONTENTS_CHUNK, 2000)))
+        assert groups > 10, groups
+        assert len(bst.calls) <= len(elements) + 3 * groups, (len(bst.calls), groups)
+        assert all(got[name] == set() for name in elements)
+
     def test_a_healthy_run_never_falls_back(self, monkeypatch):
         """The clause that keeps the one above from being free: if the
         fallback ran always, the batching would buy nothing and every

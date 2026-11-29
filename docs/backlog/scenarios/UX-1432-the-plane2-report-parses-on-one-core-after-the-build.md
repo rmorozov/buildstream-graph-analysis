@@ -1,6 +1,6 @@
 # UX-1432: the Plane 2 report parses the whole raw log on one core, and only after the build
 
-**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Ruslan, "bga snapshot still takes about 10+ minutes on my project of 3x free desktop-sdk size" (2026-11-29); [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** Ruslan, "bga snapshot still takes about 10+ minutes on my project of 3x free desktop-sdk size" (2026-11-29); [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** test_the_records_parse_in_pid_shards.py
 
@@ -45,7 +45,7 @@ On the audit's 2M-process log, the tail's `Plane 2 report` row reads
 under half of 190 s on a four-core host, with the report's sorted-key
 sha256 unchanged.
 
-## Outcome (round 177, 2026-11-29) — 🟢 Done
+## Outcome (round 177, 2026-11-29) — 🟡 In Progress: 122.1 s against the 95 s bar
 
 **Decision.** Across cores after the build, Ruslan's choice on the
 card (2026-11-29). The build is measured untouched. The shard is the pid: every
@@ -57,7 +57,7 @@ runs as one more worker, and its reader's `finish` takes `resolved` in
 the parent. Workers are plain `python -P` interpreters, because spawn
 re-runs the caller's script and fork copies `UX-1430`'s thread. A failed
 worker's share is parsed in process. The pool is used from 64 MB of log
-up, `min(cores, 8)` shards.
+up, `min(usable CPUs, 8)` shards: affinity and the cgroup quota.
 
 **Gap measured.** `de60350c` + `UX-1430`/`UX-1431`, the audit's fixture,
 four cores: report 26.0 s at 248,545 processes, 88.3-92.2 s at 1M,
@@ -78,7 +78,21 @@ floor, 64% of the parent's profile at 248,545 processes.
 | an open record without `_OPEN_AT` | 1 failed |
 | counts from the first shard only | 1 failed |
 | every event at place 0 | 1 failed |
+| the worker imports `tools.` by name | the wheel-layout clause, 1 failed |
+| `os.cpu_count()` for the pool | the CPU clauses, 2 failed |
+| `load_and_summarize` keeps the store | the lifetime clause, 2 failed |
 
 **Deviation.** The opens pass moved too: it is independent until
 `finish`. The during-the-build reader stays unfiled until the fold is
 the question.
+
+**Open.** The Acceptance Test asks under 95 s at 2M; 122.1 s is 27 s
+above it, so the row stays open. What is left is the fold, on the
+parent's one core.
+
+**Review (#355, 2026-11-29).** Fixed with a guard each: a worker starts
+by the module's own name, so an installed wheel's
+`bga._tools.bst_native_build_tracer` no longer falls back to a serial
+re-parse per shard; the pool reads usable CPUs, so `taskset -c 0` is
+serial; the fold's frame owns the packed store, so it is freed before
+the opens result is unpickled.

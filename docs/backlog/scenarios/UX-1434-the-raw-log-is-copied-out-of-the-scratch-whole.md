@@ -1,0 +1,32 @@
+# UX-1434: the raw log is copied out of the capture scratch whole, in no timed phase
+
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Guard:** none — not started
+
+## Motivation
+
+`copy_out` runs `shutil.copyfile` on the raw log from the scratch to
+`--raw-log` after the build. The scratch lives under the project's bga
+directory, which is usually the snapshot's filesystem. The copy is 2.2 s
+for 1.9 GB from page cache here, so about 12 s at 10 GB and more from
+disk. It runs before the first timed phase, so `tail.json` charges it to
+nothing.
+
+## Decomposition
+
+Input classes: scratch and snapshot on one filesystem, on two, no raw log. Journey: `bga snapshot`'s `tail.json`.
+
+## Required Fix
+
+`os.replace` when both paths are on one filesystem, and the copy only
+when they are not. Time the step under its own name either way.
+
+## Out of Scope
+
+The other files `copy_out` moves; they are small.
+
+## Acceptance Test
+
+A capture whose scratch and snapshot share a filesystem keeps the raw
+log's inode, and `tail.json` carries a row for the step.

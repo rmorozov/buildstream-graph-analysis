@@ -1,8 +1,8 @@
 # UX-1434: the raw log is copied out of the capture scratch whole, in no timed phase
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started
+**Guard:** test_the_raw_log_is_moved_out_of_the_scratch.py
 
 ## Motivation
 
@@ -30,3 +30,20 @@ The other files `copy_out` moves; they are small.
 
 A capture whose scratch and snapshot share a filesystem keeps the raw
 log's inode, and `tail.json` carries a row for the step.
+
+## Outcome (round 177, 2026-11-29) — 🟢 Done
+
+**Gap measured.** `cp` of the audit's 1M-process log (1.89 GB, page
+cache): 2.2 s, under no `tail.json` row.
+
+**Close measured.** `move_out` renames: the target keeps the source's
+inode. It copies only on `EXDEV`. The step is the phase `raw log
+copy-out`.
+
+| mutation | reddened |
+|---|---|
+| the rename always fails | the inode clause, 1 failed |
+| no copy after a failed rename | the cross-device clause, 1 failed |
+| the step outside a timed phase | 1 failed |
+
+**Deviation.** None.

@@ -354,6 +354,14 @@ def capture_scratch(project_dir: str, prefix: str):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def move_out(source: str, target: str) -> None:
+    """UX-1434: a rename on one filesystem, a copy across two - the scratch is deleted after either."""
+    try:
+        os.replace(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+
+
 def scratch_mkdtemp(project_dir: str, prefix: str) -> str:
     """A scratch directory that has to outlive its `with` block.
 
@@ -2846,7 +2854,8 @@ def run_traced_build(
             """
             captured_log = os.path.join(bind_dir, "trace.log")
             if os.path.exists(captured_log):
-                shutil.copyfile(captured_log, raw_log_path)
+                with progress.timed("raw log copy-out", say="Moving the raw Plane 2 log out of the scratch..."):
+                    move_out(captured_log, raw_log_path)
             if argv_log_path is not None and os.path.exists(captured_argv):
                 shutil.copyfile(captured_argv, argv_log_path)
             if diagnostics_path is not None:

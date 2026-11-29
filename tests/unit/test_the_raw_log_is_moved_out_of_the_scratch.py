@@ -1,0 +1,58 @@
+"""UX-1434: the raw log leaves the capture scratch by a rename where one
+filesystem holds both, and the step is a timed phase of its own.
+
+`shutil.copyfile` of 1.9 GB from page cache: 2.2 s; at ~10 GB, ~12 s
+that `tail.json` charged to no phase.
+"""
+
+import ast
+import errno
+import inspect
+import textwrap
+
+from tools import bst_native_build_tracer as tracer
+
+
+def test_one_filesystem_is_a_rename(tmp_path):
+    source = tmp_path / "scratch" / "trace.log"
+    source.parent.mkdir()
+    source.write_bytes(b"START pid=1\n" * 1000)
+    inode = source.stat().st_ino
+    target = tmp_path / "snap" / "plane2.log"
+    target.parent.mkdir()
+    tracer.move_out(str(source), str(target))
+    assert target.stat().st_ino == inode, "the log was copied, not moved"
+    assert not source.exists()
+
+
+def test_two_filesystems_fall_back_to_a_copy(tmp_path, monkeypatch):
+    source = tmp_path / "trace.log"
+    source.write_bytes(b"END pid=1\n" * 1000)
+
+    def cross_device(*_):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    monkeypatch.setattr(tracer.os, "replace", cross_device)
+    target = tmp_path / "plane2.log"
+    tracer.move_out(str(source), str(target))
+    assert target.read_bytes() == b"END pid=1\n" * 1000
+
+
+def test_the_copy_out_is_a_timed_phase():
+    """The move runs inside `progress.timed("raw log copy-out")`, so `tail.json` carries it."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(tracer.run_traced_build)))
+    timed = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.With)
+        and any(
+            isinstance(item.context_expr, ast.Call)
+            and getattr(item.context_expr.func, "attr", "") == "timed"
+            and item.context_expr.args
+            and getattr(item.context_expr.args[0], "value", None) == "raw log copy-out"
+            for item in node.items
+        )
+    ]
+    assert timed, "no `raw log copy-out` phase in run_traced_build"
+    calls = [n.func.id for n in ast.walk(timed[0]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
+    assert "move_out" in calls

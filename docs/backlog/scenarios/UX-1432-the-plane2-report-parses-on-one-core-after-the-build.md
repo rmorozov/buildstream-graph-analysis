@@ -81,6 +81,8 @@ floor, 64% of the parent's profile at 248,545 processes.
 | the worker imports `tools.` by name | the wheel-layout clause, 1 failed |
 | `os.cpu_count()` for the pool | the CPU clauses, 2 failed |
 | `load_and_summarize` keeps the store | the lifetime clause, 2 failed |
+| a refused launch raises | the launch clause, 1 failed |
+| the quota at the mount root only | the parent-slice clause, 1 failed |
 
 **Deviation.** The opens pass moved too: it is independent until
 `finish`. The during-the-build reader stays unfiled until the fold is
@@ -96,3 +98,8 @@ by the module's own name, so an installed wheel's
 re-parse per shard; the pool reads usable CPUs, so `taskset -c 0` is
 serial; the fold's frame owns the packed store, so it is freed before
 the opens result is unpickled.
+
+**Second review (#355).** A `Popen` refused at a process limit returns
+no worker, so that share is parsed in process; the quota is the tightest
+`cpu.max` (or v1 `cfs_quota_us`) on this process's cgroup path, leaf to
+the visible root, as `tools/jobserver/memory.py` reads memory.

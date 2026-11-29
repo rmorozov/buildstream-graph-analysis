@@ -56,6 +56,7 @@ against a real stub process.
 | a lone bad name keeps no key | 1 failed |
 | the exit code ignored | 1 failed |
 | keep halving when both halves fail | the dense clause, 1 failed |
+| the dense rule at any size | the two-missing clause, 1 failed |
 
 **Deviation.** The Acceptance Test said 16 calls for one bad name. Halving
 200 takes 8 levels, so the bound is 17. What a project load costs is
@@ -65,3 +66,8 @@ still unmeasured; the `calls` rows in a field `tail.json` will show it.
 name fails (6,669 against 3,352 at 3,335 names). A part whose two halves
 both fail now goes one call per name: at most the names plus three per
 group, and one bad name among 200 is still at most 17.
+
+**Second review (#355).** Two failed halves only prove each holds a bad
+name, so singletons start at 200 names or fewer: two missing names at
+the ends of 3,335 bisect again, and all-missing costs 3,406 calls
+against the base's 3,352.

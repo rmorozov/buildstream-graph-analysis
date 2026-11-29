@@ -354,14 +354,35 @@ def capture_scratch(project_dir: str, prefix: str):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _umask() -> int:
+    """This process's umask, from `/proc` where it can be read without setting it."""
+    try:
+        with open("/proc/self/status") as handle:
+            for line in handle:
+                if line.startswith("Umask:"):
+                    return int(line.split()[1], 8)
+    except (OSError, ValueError, IndexError):
+        pass
+    mask = os.umask(0o022)
+    os.umask(mask)
+    return mask
+
+
 def move_out(source: str, target: str) -> None:
     """UX-1434: a rename on one filesystem, a copy across two - the scratch is deleted after either.
 
-    An existing `target` keeps its mode: a caller's private `0600` destination stays private.
+    The result has the mode a copy would: an existing `target`'s, else `0666` less the caller's
+    umask. A symlinked `target` is copied through, so the file it names gets the capture.
     """
+    if os.path.islink(target):
+        shutil.copyfile(source, target)
+        return
     try:
-        with contextlib.suppress(FileNotFoundError):
-            os.chmod(source, stat.S_IMODE(os.stat(target).st_mode))  # before the rename: no wider window
+        try:
+            mode = stat.S_IMODE(os.stat(target).st_mode)
+        except FileNotFoundError:
+            mode = 0o666 & ~_umask()
+        os.chmod(source, mode)  # before the rename: no wider window
         os.replace(source, target)
     except OSError:
         shutil.copyfile(source, target)
@@ -3732,7 +3753,10 @@ class _Workers:
         out = os.path.join(self._scratch.name, f"{job}-{shard}.pickle")
         code = f"from {self.module} import _shard_main; _shard_main()"
         argv = [sys.executable, "-P", "-c", code, job, self.path, str(shard), str(shards), out]
-        proc = subprocess.Popen(argv, env=self._env)
+        try:
+            proc = subprocess.Popen(argv, env=self._env)
+        except OSError:  # EAGAIN at a process limit: the caller does this share itself
+            return None
         self._running.append(proc)
         return proc, out
 
@@ -3741,6 +3765,8 @@ class _Workers:
         """The worker's pickle, or None when it failed - the caller then does the work itself."""
         import pickle
 
+        if started is None:
+            return None
         proc, out = started
         if proc.wait() != 0 or not os.path.exists(out):
             return None
@@ -3767,24 +3793,51 @@ def _worker_module() -> tuple[str, str]:
     return name, root
 
 
-#: cgroup v2's CPU quota for this process's group: "max 100000" or "<quota> <period>".
-CGROUP_CPU_MAX = "/sys/fs/cgroup/cpu.max"
+#: Where the cgroup hierarchy is mounted, and the file naming this process's place in it.
+CGROUP_ROOT = "/sys/fs/cgroup"
+SELF_CGROUP = "/proc/self/cgroup"
 
 
-def usable_cpus() -> int:
-    """The CPUs this process may run on: its affinity, then the cgroup quota, never `os.cpu_count()` alone."""
+def _read_quota(directory: str, files: tuple[str, ...]) -> Optional[int]:
+    """Whole CPUs one cgroup's quota allows, `None` when it sets none."""
+    words: list[str] = []
+    try:
+        for name in files:
+            with open(os.path.join(directory, name)) as handle:
+                words += handle.read().split()[: 3 - len(files)]
+        quota, period = words[0], words[1]
+        return None if quota in ("max", "-1") else max(1, int(quota) // int(period))
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _cgroup_cpu_quotas(cgroup_root: str, self_cgroup: str) -> list[int]:
+    """Each quota on this process's cgroup path, leaf to the visible root (v2 `cpu.max`, v1 `cfs_*`)."""
+    try:
+        with open(self_cgroup, encoding="utf-8") as handle:
+            entries = [line.split(":", 2) for line in handle.read().splitlines() if line.count(":") >= 2]
+    except OSError:
+        return []
+    quotas = []
+    for _hier, controllers, path in entries:
+        if controllers and "cpu" not in controllers.split(","):
+            continue
+        base = os.path.join(cgroup_root, controllers) if controllers else cgroup_root
+        files = ("cpu.cfs_quota_us", "cpu.cfs_period_us") if controllers else ("cpu.max",)
+        names = path.strip("/").split("/") if path.strip("/") else []
+        ancestors = [os.path.join(base, *names[:depth]) for depth in range(len(names), -1, -1)]
+        quotas += [q for q in (_read_quota(directory, files) for directory in ancestors) if q is not None]
+    return quotas
+
+
+def usable_cpus(cgroup_root: Optional[str] = None, self_cgroup: Optional[str] = None) -> int:
+    """The CPUs this process may run on: its affinity, then the tightest cgroup quota on its path."""
     try:
         cpus = len(os.sched_getaffinity(0))
     except (AttributeError, OSError):
         cpus = os.cpu_count() or 1
-    try:
-        with open(CGROUP_CPU_MAX) as handle:
-            quota, period = handle.read().split()[:2]
-        if quota != "max":
-            cpus = min(cpus, int(quota) // int(period))
-    except (OSError, ValueError):
-        pass
-    return max(1, cpus)
+    quotas = _cgroup_cpu_quotas(cgroup_root or CGROUP_ROOT, self_cgroup or SELF_CGROUP)
+    return max(1, min([cpus, *quotas]))
 
 
 def parallel_workers(raw_log_path: str) -> int:
@@ -6076,8 +6129,8 @@ def read_artifact_contents(project_dir: str, elements: list[str]) -> dict[str, s
         # `UX-518`: a group is all-or-nothing - one unresolvable name exits
         # 255 and takes every element beside it. UX-1433: a failed part is
         # halved while one half reads, at most 17 calls for one bad name
-        # among 200; when both halves fail too the failures are dense, and
-        # its names go one call each, as before the halving.
+        # among 200; when both halves of a part of at most 200 fail too the
+        # failures are dense, and its names go one call each, as before.
         calls = 1
         pending = [] if read(group, index, 0) else [group]
         while pending:
@@ -6087,7 +6140,7 @@ def read_artifact_contents(project_dir: str, elements: list[str]) -> dict[str, s
                 if not read(half, index, calls):
                     failed.append(half)
                 calls += 1
-            if len(failed) == 2:
+            if len(failed) == 2 and len(part) <= LIST_CONTENTS_DENSE:
                 for name in part:
                     read([name], index, calls)
                     calls += 1
@@ -6108,6 +6161,8 @@ LIST_CONTENTS_CHUNK = 20000
 
 #: UX-1433: argv bytes per call, far under Linux's 2 MiB `ARG_MAX` with any environment.
 LIST_CONTENTS_ARGV_BYTES = 256 * 1024
+#: A failed part this small whose halves both fail goes one call per name; a larger one is halved.
+LIST_CONTENTS_DENSE = 200
 
 
 def _chunks(items: list[str], size: int, max_bytes: Optional[int] = None):

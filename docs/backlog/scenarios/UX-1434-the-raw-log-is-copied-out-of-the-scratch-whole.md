@@ -46,9 +46,15 @@ copy-out`.
 | no copy after a failed rename | the cross-device clause, 1 failed |
 | the step outside a timed phase | 1 failed |
 | no `chmod` before the rename | the private-destination clause, 1 failed |
+| the source's own mode for a new path | the umask clause, 1 failed |
+| rename over a symlinked destination | the symlink clause, 1 failed |
 
 **Deviation.** None.
 
 **Review (#355, 2026-11-29).** The rename replaced an existing private
 `--raw-log` with the scratch's `0644`; the source now takes the existing
 destination's mode before the rename.
+
+**Second review (#355).** A new path takes `0666` less the caller's
+umask, as the copy's `open` did; a symlinked `--raw-log` is copied
+through, so the file it names gets the capture.

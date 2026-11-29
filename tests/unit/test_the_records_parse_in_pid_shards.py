@@ -171,23 +171,57 @@ class TestTheWorkersAreTheInstalledModule:
         assert done.stdout.split() == ["bga._tools.bst_native_build_tracer", "True"], done.stderr[-2000:]
 
 
+def _cgroup(tmp_path, membership, quotas):
+    """A v2 hierarchy at `tmp_path/cg`: `quotas` maps a cgroup path to its `cpu.max`."""
+    root = tmp_path / "cg"
+    for path, quota in quotas.items():
+        directory = root / path.strip("/")
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "cpu.max").write_text(quota + "\n")
+    self_cgroup = tmp_path / "self.cgroup"
+    self_cgroup.write_text(f"0::{membership}\n")
+    return str(root), str(self_cgroup)
+
+
 class TestThePoolIsTheUsableCpus:
-    def test_one_allowed_cpu_stays_serial(self, log, monkeypatch, tmp_path):
+    @pytest.fixture(autouse=True)
+    def _a_large_log(self, monkeypatch):
         monkeypatch.setattr(tracer, "PARALLEL_PARSE_MIN_BYTES", 0)
-        monkeypatch.setattr(tracer.os, "sched_getaffinity", lambda pid: {0}, raising=False)
+
+    def _point(self, monkeypatch, root, self_cgroup, cpus):
+        monkeypatch.setattr(tracer.os, "sched_getaffinity", lambda pid: set(range(cpus)), raising=False)
+        monkeypatch.setattr(tracer, "CGROUP_ROOT", root)
+        monkeypatch.setattr(tracer, "SELF_CGROUP", self_cgroup)
+
+    def test_one_allowed_cpu_stays_serial(self, log, monkeypatch, tmp_path):
         monkeypatch.setattr(tracer.os, "cpu_count", lambda: 9)
-        monkeypatch.setattr(tracer, "CGROUP_CPU_MAX", str(tmp_path / "absent"))
+        self._point(monkeypatch, str(tmp_path / "none"), str(tmp_path / "none"), 1)
         assert tracer.parallel_workers(log) == 1
 
-    def test_a_cgroup_quota_caps_the_pool(self, log, monkeypatch, tmp_path):
-        monkeypatch.setattr(tracer, "PARALLEL_PARSE_MIN_BYTES", 0)
-        monkeypatch.setattr(tracer.os, "sched_getaffinity", lambda pid: set(range(9)), raising=False)
-        quota = tmp_path / "cpu.max"
-        quota.write_text("250000 100000\n")
-        monkeypatch.setattr(tracer, "CGROUP_CPU_MAX", str(quota))
+    def test_a_container_root_quota_caps_the_pool(self, log, monkeypatch, tmp_path):
+        self._point(monkeypatch, *_cgroup(tmp_path, "/", {"/": "250000 100000"}), 9)
         assert tracer.parallel_workers(log) == 2
-        quota.write_text("max 100000\n")
+
+    def test_a_parent_slice_quota_caps_a_service_that_says_max(self, log, monkeypatch, tmp_path):
+        quotas = {"/": "max 100000", "/build.slice": "100000 100000", "/build.slice/runner.service": "max 100000"}
+        self._point(monkeypatch, *_cgroup(tmp_path, "/build.slice/runner.service", quotas), 8)
+        assert tracer.parallel_workers(log) == 1
+
+    def test_no_quota_anywhere_is_the_affinity_up_to_the_cap(self, log, monkeypatch, tmp_path):
+        self._point(monkeypatch, *_cgroup(tmp_path, "/a", {"/": "max 100000", "/a": "max 100000"}), 9)
         assert tracer.parallel_workers(log) == 8
+
+
+class TestAWorkerThatCannotStart:
+    def test_a_refused_launch_is_parsed_in_process(self, log, monkeypatch):
+        serial = tracer.load_and_summarize(log)
+        monkeypatch.setattr(tracer, "parallel_workers", lambda path: 3)
+
+        def refused(*args, **kwargs):
+            raise BlockingIOError(11, "Resource temporarily unavailable")
+
+        monkeypatch.setattr(tracer.subprocess, "Popen", refused)
+        assert tracer.load_and_summarize(log) == serial
 
 
 class TestTheStoreDiesBeforeTheOpens:

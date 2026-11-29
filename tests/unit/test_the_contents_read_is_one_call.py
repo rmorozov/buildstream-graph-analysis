@@ -218,14 +218,32 @@ class TestAFailedGroupIsHalved:
         assert all(got[name] == {"/usr/x"} for name in elements if name != f"e{bad}.bst")
 
     def test_every_name_unreadable_is_the_per_element_cost(self, monkeypatch):
-        """Dense failures stop halving: 3,335 unreadable names took 6,669 calls bisected, 3,352 one each."""
+        """Dense failures stop halving: 3,335 unreadable names took 6,669 calls bisected, 3,352 one each, 3,406 now."""
         elements = [f"e{n}.bst" for n in range(3335)]
         monkeypatch.setattr(tracer, "LIST_CONTENTS_ARGV_BYTES", 2000)  # many groups, as at 256 KB of long names
         bst = _Bst({}, unresolvable=set(elements))
         got = _read(monkeypatch, bst, elements)
         groups = len(list(tracer._chunks(elements, tracer.LIST_CONTENTS_CHUNK, 2000)))
         assert groups > 10, groups
-        assert len(bst.calls) <= len(elements) + 3 * groups, (len(bst.calls), groups)
+        assert len(bst.calls) <= len(elements) + len(elements) // 25, (len(bst.calls), groups)
+        assert all(got[name] == set() for name in elements)
+
+    def test_two_missing_names_far_apart_keep_bisecting(self, monkeypatch):
+        """First and last of 3,335 missing: 352 calls on the base, 45 bisected, 3,338 if both halves went singletons."""
+        elements = [f"e{n:04d}.bst" for n in range(3335)]
+        bst = _Bst({name: {"usr/x"} for name in elements}, unresolvable={elements[0], elements[-1]})
+        got = _read(monkeypatch, bst, elements)
+        assert len(bst.calls) <= 60, len(bst.calls)
+        assert got[elements[0]] == got[elements[-1]] == set()
+        assert all(got[name] == {"/usr/x"} for name in elements[1:-1])
+
+    def test_every_name_unreadable_in_one_large_group(self, monkeypatch):
+        """The dense rule applies below LIST_CONTENTS_DENSE, so a 3,335-name group costs its names and a few splits."""
+        elements = [f"e{n:04d}.bst" for n in range(3335)]
+        bst = _Bst({}, unresolvable=set(elements))
+        got = _read(monkeypatch, bst, elements)
+        assert len(list(tracer._chunks(elements, tracer.LIST_CONTENTS_CHUNK, tracer.LIST_CONTENTS_ARGV_BYTES))) == 1
+        assert len(bst.calls) <= len(elements) + len(elements) // 25, len(bst.calls)
         assert all(got[name] == set() for name in elements)
 
     def test_a_healthy_run_never_falls_back(self, monkeypatch):

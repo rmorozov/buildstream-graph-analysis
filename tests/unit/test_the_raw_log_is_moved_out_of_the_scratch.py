@@ -8,6 +8,7 @@ that `tail.json` charged to no phase.
 import ast
 import errno
 import inspect
+import os
 import textwrap
 
 from tools import bst_native_build_tracer as tracer
@@ -70,10 +71,29 @@ def test_an_existing_private_destination_stays_private(tmp_path):
     assert target.read_bytes() == b"START pid=1\n"
 
 
-def test_a_new_destination_is_still_a_rename(tmp_path):
+def test_a_new_destination_takes_the_callers_umask(tmp_path):
     source = tmp_path / "trace.log"
     source.write_bytes(b"END pid=1\n")
-    source.chmod(0o640)
+    source.chmod(0o644)
+    inode = source.stat().st_ino
     target = tmp_path / "plane2.log"
-    tracer.move_out(str(source), str(target))
-    assert target.stat().st_mode & 0o777 == 0o640
+    old = os.umask(0o077)
+    try:
+        tracer.move_out(str(source), str(target))
+    finally:
+        os.umask(old)
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert target.stat().st_ino == inode, "a new path is still a rename"
+
+
+def test_a_symlinked_destination_gets_the_capture_through_the_link(tmp_path):
+    source = tmp_path / "trace.log"
+    source.write_bytes(b"START pid=2\n")
+    real = tmp_path / "out" / "capture.log"
+    real.parent.mkdir()
+    real.write_bytes(b"stale\n")
+    link = tmp_path / "raw.log"
+    link.symlink_to(real)
+    tracer.move_out(str(source), str(link))
+    assert link.is_symlink()
+    assert real.read_bytes() == b"START pid=2\n"

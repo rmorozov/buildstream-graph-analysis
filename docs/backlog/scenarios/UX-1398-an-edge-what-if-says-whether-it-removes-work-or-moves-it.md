@@ -68,14 +68,12 @@ $ python3 -m bga.cli whatif <A>/run --drop-edge components/openssl.bst component
   Elements in the target's closure: 126 -> 126
 ```
 
-The whole 10.0 min reads as saved; nothing says it is reordered work. `run-context.json`: `host_cpu_count` 4,
-`host_physical_cores` absent; `capture-context.txt`: `cpu: 4 logical, 2 cores, 1 socket`.
+The whole 10.0 min reads as saved, nothing says reordered. `host_cpu_count` 4, `host_physical_cores` absent; `capture-context.txt`: 4 logical, 2 cores.
 
 **Close measured** (this worktree):
 
 ```text
-$ python3 -m bga.cli whatif <A>/run --drop-edge components/openssl.bst components/_private/cmake-stage1.bst
-  Replayed makespan: 3.75 h -> 3.58 h (-4.5%); observed wall 3.82 h
+  (same command, same makespan line)
   Work removed (pruned elements): 0 ms; work moved alongside: 10.0 min (-4.5%) replayed
   Moved part bounded by spare CPU: at most 35.7 s (-0.3%) on 2 physical cores, head
   components/_private/cmake-stage1.bst; CPU attributed for 19 of 126 builds, the rest at the unresolved bucket's 1.04 cores
@@ -85,49 +83,57 @@ $ python3 -m bga.cli whatif <cap783>/run --drop-edge components/doxygen.bst comp
   Work removed (pruned elements): 48.2 min (-20.1%); work moved alongside: 0 ms replayed
 ```
 
-Removed 0 and a moved bound of 0.59 min, 0.29 min from the measured 0.3 (within 3); the doxygen edge reads −20.1% removed
-(within 20 ± 1). With the loader fallback off, A divides by 4 logical cores and reads 4.5 min (the Decision's 4.51 at C=4).
+Removed 0, moved bound 0.59 min (measured 0.3, within 3); the doxygen edge reads -20.1% removed (within 20 ± 1).
+With the loader fallback off, A reads 4.5 min on 4 logical cores (the Decision's 4.51 at C=4).
 
-**Mutation table** (both guards, 17 tests; `PYTHONDONTWRITEBYTECODE=1`, reverted from a copy):
+**Mutation table** (both guards, 30 tests in the file now; `PYTHONDONTWRITEBYTECODE=1`, reverted from a copy; counts as printed when each row ran):
 
 | mutation | reddened | run printed |
 |---|---|---|
-| return the unbounded moved saving (`moved_bound_us = moved_us`) | saturated window, text, older run | 3 failed, 7 passed |
-| C = logical cores (`physical_cores` returns `host_cpu_count`) | saturated window, text, older run | 3 failed, 7 passed |
-| drop the loader fallback | older run reads its cores | 1 failed, 9 passed |
-| unattributed builds at rate 0 (not the bucket's) | saturated window, text, older run | 3 failed, 7 passed |
+| unbounded moved saving (`moved_bound_us = moved_us`); C = logical cores; unattributed builds at rate 0 | saturated window, text, older run | 3 failed, 7 passed each |
 | removed-only replay keeps the pruned tasks | pruning drop, removed-only function | 2 failed, 8 passed |
-| headroom always 0 | idle cores keep the replay | 1 failed, 9 passed |
-| no Plane 2 read as a rate of 0 | no Plane 2 reads unbounded | 1 failed, 9 passed |
+| drop the loader fallback; headroom always 0; no Plane 2 read as a rate of 0 | older run reads its cores; idle cores keep the replay; no Plane 2 reads unbounded | 1 failed, 9 passed each |
 | `headroom_us` drops the `min(rate, ...)` cap | headroom never credits more than the head rate | 1 failed, 16 passed |
-| a zero-rate head is priced (`if head_rate <= 0` off) | no measured CPU rate, both fixtures | 2 failed, 15 passed |
-| all-unmeasured heads keep `moved_bound_us` | no measured CPU rate, both fixtures | 2 failed, 15 passed |
-| the "bound unknown for head" note dropped | unmeasured beside measured | 1 failed, 16 passed |
-| `captured_physical_cores` skips `run_dir` | capture context in the run dir | 1 failed, 16 passed |
-| `run_dir` file without a cpu line returns, no fall-through | falls through to the parent | 1 failed, 16 passed |
-| "no core count recorded" text dropped | without a core count | 1 failed, 16 passed |
+| a zero-rate head is priced (`if head_rate <= 0` off); all-unmeasured heads keep `moved_bound_us` | no measured CPU rate, both fixtures | 2 failed, 15 passed each |
+| `captured_physical_cores` skips `run_dir`; no fall-through past a cpu-less file; "no core count recorded" dropped | capture context, parent fall-through, no core count | 1 failed, 16 passed each |
 | restored | - | 17 passed |
 
-A moved head with CPU rate 0 (Plane 2 `cpu_us` 0, or unattributed with an empty bucket) has no bound: JSON
-`moved_bound_us` null with `moved_bound_unmeasured`, text "unbounded: no CPU rate measured for head X"; beside a
-measured head the bound stands and the text adds "Bound unknown for head X".
+A moved head with CPU rate 0 (Plane 2 `cpu_us` 0, or unattributed with an empty bucket) is listed in `moved_bound_unmeasured` (see Second review).
 
 **Review (Codex, #354)**: three findings, all taken. (a) `native_report_beside` reads the snapshot `plane2.json` first, then the
 published `native-report.json`, and refuses either over `VIEW_MAX_BYTES` (`moved_bound_refusal`, printed). (b) the bound sums
 each head's headroom over its own displacement (its move less what its dependencies' move explains), so two successive
 reorders on 8 cores read 20 s, not 10; heads in overlapping windows read unbounded (`moved_bound_overlap`). (c) an
-element's CPU spreads over its build attempts by duration (a printed assumption), so 20 CPU-s over two attempts
-integrate to 20, not 40.
+element's CPU spreads over its build attempts by duration (a printed assumption): 20 CPU-s over two attempts integrate to 20, not 40.
 
 | mutation | reddened | run printed |
 |---|---|---|
 | snapshot sibling not read | stored report, snapshot wins, oversize plane2 | 3 failed, 23 passed |
 | published report preferred over snapshot | snapshot wins | 1 failed, 25 passed |
 | size refusal off | oversize, both layouts | 2 failed, 24 passed |
-| max instead of sum | successive, cascaded head | 2 failed, 24 passed |
+| max instead of sum; head only when no dependency moved | successive, cascaded head | 2 failed, 24 passed each |
 | overlap ignored | overlapping windows | 1 failed, 25 passed |
-| head only when no dependency moved | successive, cascaded head | 2 failed, 24 passed |
 | dependency move not subtracted | nine, incl. successive and cascaded | 9 failed, 17 passed |
 | per-attempt rate repeats the element total | conservation, both splits | 2 failed, 24 passed |
 | attempts assumption unprinted | the text | 1 failed, 25 passed |
 | restored | - | 26 passed |
+
+**Second review (#354)**: two findings, both taken. (a) One unmeasured head no longer leaves a subtotal standing as the
+bound: `SUCCESSIVE` without `h2.bst`'s CPU on 8 cores read `moved_us` 20 s, `moved_bound_us` 10 s (head h1);
+now `moved_bound_us` null and the measured heads' 10 s is `moved_bound_measured_us`; text "unbounded: no CPU rate measured
+for head h2.bst. The measured heads alone fit at most 10.0 s." (b) `native_report_beside` returns a `plane2_refusal` (the
+replay still runs, the bound null) for an `OSError`, a `JSONDecodeError`/`UnicodeDecodeError`, or a top level that is not an
+object; a truncated `plane2.json` exited 1 with `JSONDecodeError`, now 0, bound null, reason in `moved_bound_refusal`.
+
+| mutation | reddened | run printed |
+|---|---|---|
+| any unmeasured head still bounds (`or unmeasured` off) | h2 unmeasured, both zero-rate fixtures | 3 failed, 25 passed |
+| subtotal never exposed | h2 unmeasured | 1 failed, 27 passed |
+| text drops the subtotal sentence | h2 unmeasured, unmeasured beside measured | 2 failed, 26 passed |
+| `OSError` not caught | unreadable file | 1 failed, 27 passed |
+| `JSONDecodeError` not caught | truncated, not UTF-8 | 2 failed, 26 passed |
+| `UnicodeDecodeError` not caught | not UTF-8 | 1 failed, 27 passed |
+| top level not checked | not an object (3 bodies) | 3 failed, 25 passed |
+| subtotal set with no condition | bounded part carries no subtotal, overlap beside unmeasured | 2 failed, 28 passed (30 tests) |
+| `and not overlap` dropped from the subtotal | overlap beside unmeasured | 1 failed, 29 passed |
+| restored | - | 30 passed |

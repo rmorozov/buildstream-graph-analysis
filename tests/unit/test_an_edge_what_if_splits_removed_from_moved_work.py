@@ -129,12 +129,14 @@ def test_an_unmeasured_head_beside_a_measured_one_is_named_not_priced():
     from bga.edge_whatif import _split_lines
 
     projected = {
-        "removed_us": 0, "moved_us": 10 * S, "moved_bound_us": 3 * S, "moved_bound_cores": 2,
+        "removed_us": 0, "moved_us": 10 * S, "moved_bound_us": None, "moved_bound_measured_us": 3 * S,
+        "moved_bound_cores": 2,
         "moved_bound_cores_source": "host_physical_cores", "moved_bound_head": "a.bst",
         "moved_bound_unmeasured": ["b.bst"], "cpu_coverage": {"attributed": 1, "builds": 2, "unresolved_rate": 0.0},
     }  # fmt: skip
     text = "\n".join(_split_lines(projected, 100 * S))
-    assert "at most 3.0 s" in text and "Bound unknown for head b.bst: no CPU rate measured." in text
+    assert "no CPU rate measured for head b.bst. The measured heads alone fit at most 3.0 s." in text
+    assert "bounded by spare CPU" not in text and "maximum" not in text
 
 
 SPARE_PLENTY = [(0, 10 * S, 0.8), (0, 10 * S, 1.0), (0, 10 * S, 0.7)]
@@ -252,3 +254,76 @@ def test_a_cascaded_head_is_summed_over_its_own_displacement_only(tmp_path, caps
     run = write_run(tmp_path, SUCCESSIVE, SUCCESSIVE_EDGES, cpu, physical=2, logical=2)
     projected = whatif(capsys, run, ("x1.bst", "h1.bst"), also=[("x2.bst", "h2.bst")])
     assert projected["moved_us"] == 20 * S and projected["moved_bound_us"] == 15 * S
+
+
+def test_one_unmeasured_head_leaves_the_whole_moved_part_unbounded(tmp_path, capsys):
+    """Eight cores fit both heads' 20 s; without `h2`'s CPU the 10 s of `h1` is a subtotal, not a bound."""
+    cpu = {k: v for k, v in SUCCESSIVE_CPU.items() if k != "h2.bst"}
+    run = write_run(tmp_path, SUCCESSIVE, SUCCESSIVE_EDGES, cpu, physical=8, logical=8)
+    projected = whatif(capsys, run, ("x1.bst", "h1.bst"), also=[("x2.bst", "h2.bst")])
+    assert projected["moved_us"] == 20 * S and projected["moved_bound_unmeasured"] == ["h2.bst"]
+    assert projected["moved_bound_us"] is None and projected["moved_bound_measured_us"] == 10 * S
+    text = whatif(capsys, run, ("x1.bst", "h1.bst"), "text", also=[("x2.bst", "h2.bst")])
+    assert "no CPU rate measured for head h2.bst. The measured heads alone fit at most 10.0 s." in text
+    assert "bounded by spare CPU" not in text
+
+
+def bad_report(tmp_path, capsys, write):
+    run = write_run(tmp_path, SUCCESSIVE, SUCCESSIVE_EDGES, physical=8, logical=8)
+    write(tmp_path / "plane2.json")
+    projected = whatif(capsys, run, ("x1.bst", "h1.bst"))
+    assert projected["moved_us"] == 10 * S and projected["moved_bound_us"] is None
+    text = whatif(capsys, run, ("x1.bst", "h1.bst"), "text")
+    return projected["moved_bound_refusal"], text
+
+
+def test_a_truncated_plane_2_file_is_refused_and_the_replay_still_returns(tmp_path, capsys):
+    refusal, text = bad_report(tmp_path, capsys, lambda path: path.write_text('{"cpu_time": {"per_el'))
+    assert refusal.startswith("Plane 2 is not valid JSON") and refusal in text
+
+
+def test_a_plane_2_file_that_is_not_utf_8_is_refused(tmp_path, capsys):
+    refusal, text = bad_report(tmp_path, capsys, lambda path: path.write_bytes(b"\xff\xfe{"))
+    assert refusal.startswith("Plane 2 is not valid JSON") and refusal in text
+
+
+@pytest.mark.parametrize("body", ["[1, 2]", "null", '"text"'])
+def test_a_plane_2_file_that_is_not_an_object_is_refused(tmp_path, capsys, body):
+    refusal, text = bad_report(tmp_path, capsys, lambda path: path.write_text(body))
+    assert "not an object" in refusal and refusal in text
+
+
+def test_an_unreadable_plane_2_file_is_refused(tmp_path, capsys, monkeypatch):
+    import builtins
+
+    real = builtins.open
+
+    def refuse(path, *args, **kwargs):
+        if str(path).endswith("plane2.json"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, *args, **kwargs)
+
+    def write(path):
+        path.write_text("{}")
+        monkeypatch.setattr(builtins, "open", refuse)
+
+    refusal, text = bad_report(tmp_path, capsys, write)
+    assert refusal == "Plane 2 could not be read: Permission denied" and refusal in text
+
+
+def test_a_bounded_moved_part_carries_no_subtotal(tmp_path, capsys):
+    run = write_run(tmp_path, SUCCESSIVE, SUCCESSIVE_EDGES, SUCCESSIVE_CPU, physical=8, logical=8)
+    projected = whatif(capsys, run, ("x1.bst", "h1.bst"), also=[("x2.bst", "h2.bst")])
+    assert projected["moved_bound_us"] == 20 * S and projected["moved_bound_measured_us"] is None
+
+
+def test_overlapping_heads_beside_an_unmeasured_one_leave_no_subtotal(tmp_path, capsys):
+    """`h1` and `h2` overlap, so their sum is no subtotal either; `h3` has no CPU."""
+    builds = {**PARALLEL, "x3.bst": (0, 10), "h3.bst": (10, 10)}
+    edges = [*PARALLEL_EDGES, ("x3.bst", "h3.bst"), ("h3.bst", "t.bst"), ("x3.bst", "t.bst")]
+    cpu = {uid: dur for uid, (_start, dur) in builds.items() if uid != "h3.bst"}
+    run = write_run(tmp_path, builds, edges, cpu, physical=8, logical=8)
+    projected = whatif(capsys, run, ("x1.bst", "h1.bst"), also=[("x2.bst", "h2.bst"), ("x3.bst", "h3.bst")])
+    assert projected["moved_bound_overlap"] == ["h1.bst", "h2.bst"]
+    assert projected["moved_bound_unmeasured"] == ["h3.bst"]
+    assert projected["moved_bound_us"] is None and projected["moved_bound_measured_us"] is None

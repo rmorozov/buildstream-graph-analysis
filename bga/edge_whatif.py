@@ -223,9 +223,10 @@ def _bounded(tasks, graph, run_context, native_report, replays) -> dict:
     if rate is not None and cores:
         found = moved_bound(tasks, cores, rate, kept, after)
         unmeasured, overlap = found["unmeasured"], found["overlap"]
-        unbounded = bool(overlap) or (found["head"] is None and unmeasured)
+        measured = int(min(moved_us, found["total"]))
         out.update(
-            moved_bound_us=None if unbounded else int(min(moved_us, found["total"])),
+            moved_bound_us=None if overlap or unmeasured else measured,
+            moved_bound_measured_us=measured if unmeasured and found["head"] and not overlap else None,
             moved_bound_head=found["head"],
             moved_bound_unmeasured=unmeasured,
             moved_bound_overlap=overlap,
@@ -558,7 +559,7 @@ def _best_first(found, parent, before, removed, bound) -> tuple[dict, bool]:
 def native_report_beside(run_dir) -> Optional[dict]:
     """The Plane 2 report beside `run_dir`, read: the snapshot's `plane2.json`, else a published `native-report.json`.
 
-    One over `plane2.VIEW_MAX_BYTES` is not parsed: `{"plane2_refusal": sentence}` says so instead.
+    One over `plane2.VIEW_MAX_BYTES`, unreadable, not JSON, or not an object is not used: `{"plane2_refusal": sentence}`.
     """
     import json
     import os
@@ -576,8 +577,16 @@ def native_report_beside(run_dir) -> Optional[dict]:
             "plane2_refusal": f"Plane 2 is {run_store.human_bytes(size)}, over the "
             f"{run_store.human_bytes(VIEW_MAX_BYTES)} the viewer parses, so it is not read here"
         }
-    with open(path, encoding="utf-8") as handle:
-        return json.load(handle)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            report = json.load(handle)
+    except OSError as error:
+        return {"plane2_refusal": f"Plane 2 could not be read: {error.strerror or error}"}
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        return {"plane2_refusal": f"Plane 2 is not valid JSON: {error}"}
+    if not isinstance(report, dict):
+        return {"plane2_refusal": f"Plane 2 is a JSON {type(report).__name__}, not an object, so it is not read here"}
+    return report
 
 
 def answer(analyzer, result, elements, raw_edges, native_report=None) -> dict:
@@ -629,7 +638,12 @@ def _split_lines(projected: dict, before: int) -> list[str]:
     if bound is None and overlap:
         return [*lines, f"  The moved part is unbounded: heads {', '.join(overlap)} move into overlapping windows."]
     if bound is None and unmeasured:
-        return [*lines, f"  The moved part is unbounded: no CPU rate measured for head {', '.join(unmeasured)}."]
+        measured = projected.get("moved_bound_measured_us")
+        return [
+            *lines,
+            f"  The moved part is unbounded: no CPU rate measured for head {', '.join(unmeasured)}."
+            + (f" The measured heads alone fit at most {_hours(measured)}." if measured is not None else ""),
+        ]
     if bound is None:
         why = projected.get("moved_bound_refusal") or (
             "no Plane 2 report beside this run" if cores else "no core count recorded"
@@ -647,8 +661,6 @@ def _split_lines(projected: dict, before: int) -> list[str]:
         + f"; CPU attributed for {coverage['attributed']} of {coverage['builds']} builds, the rest at the "
         f"unresolved bucket's {coverage['unresolved_rate']:.2f} cores"
     )
-    if unmeasured:
-        lines.append(f"  Bound unknown for head {', '.join(unmeasured)}: no CPU rate measured.")
     lines.extend(f"    assumes: {sentence}" for sentence in HEADROOM_ASSUMPTIONS.values())
     return lines
 

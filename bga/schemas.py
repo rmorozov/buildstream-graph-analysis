@@ -1013,7 +1013,7 @@ _EU = (
     (
         "moved_bound_us",
         "The moved part capped by spare physical cores over each moved chain head's displacement window; "
-        "`null` without Plane 2 or a core count: unbounded by host capacity.",
+        "`null` without Plane 2 or a core count, or when any moved head is unmeasured or overlaps: unbounded by host capacity.",
     ),
 )
 _EDGE_BOUND = {
@@ -1022,16 +1022,21 @@ _EDGE_BOUND = {
         "description": "Which count the cores are: the host's physical cores, or its logical CPUs when physical are unknown."
     },
     "moved_bound_head": {"description": "The moved chain head whose window gives the bound."},
+    "moved_bound_measured_us": {
+        "description": "The bound over the measured moved heads alone, present when another head is unmeasured: "
+        "a subtotal, not a bound on the moved part."
+    },
     "moved_bound_unmeasured": {
         "description": "Moved chain heads with no measured CPU rate: their part has no bound; the bound is "
-        "`null` when every head is one."
+        "`null` when any head is one."
     },
     "moved_bound_overlap": {
         "description": "Moved chain heads whose windows overlap, so their bounds cannot be summed; the bound is "
         "`null` when any overlap."
     },
     "moved_bound_refusal": {
-        "description": "Why a Plane 2 report beside the run was not read: it is over the size the viewer parses."
+        "description": "Why a Plane 2 report beside the run was not read: over the size the viewer parses, unreadable, "
+        "not JSON, or not an object."
     },
     "cpu_coverage": {
         "description": "Builds with Plane 2 CPU of their own; the rest run at the unresolved "

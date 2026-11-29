@@ -433,3 +433,109 @@ def test_the_report_resolves_by_the_commands_the_real_shim_recorded(tmp_path):
     # UX-1060: `bga bundle` refuses a plane2.json path its policy does not name.
     member = "plane2.json"
     assert disclosure.gaps(member, disclosure.layout_members()[member], [{"invocation_correlation": correlation}]) == []
+
+
+def _one_holder(tmp_path, ending, digest):
+    """a.bst the only span holding sandbox 1, its log `ending`, the sandbox carrying `digest` (None: absent)."""
+    log, logs, spans, invocations = _capture(tmp_path, cut={"a.bst": lambda _text: ending})
+    read = element_command_digests(log, logs)
+    invocation = dict(invocations[0])
+    invocation.pop("commands_digest")
+    if digest:
+        invocation["commands_digest"] = digest
+    return _correlate([invocation], spans[:1], {"1": 5.0}, read), read
+
+
+def test_a_digest_no_log_records_rules_a_settled_holder_out_of_timing(tmp_path):
+    result, read = _one_holder(tmp_path, NO_BLOCK, "f" * 64)
+    assert "a.bst" in read.settled and read.no_sandbox == {"a.bst"}
+    assert (result["resolved"], result["by_timing"], result["certain"]) == ({}, 0, 0)
+    assert (result["unmatched"], result["ambiguous"], result["ruled_out_by_logs"]) == (["1"], [], 1)
+
+
+def test_an_absent_digest_still_falls_to_timing_whatever_the_holders_log_says(tmp_path):
+    result, _read = _one_holder(tmp_path, NO_BLOCK, None)
+    assert (result["resolved"], result["by_timing"], result["ruled_out_by_logs"]) == ({"1": "a.bst"}, 1, 0)
+
+
+def test_a_digest_no_log_records_still_falls_to_timing_among_the_holders_not_settled(tmp_path):
+    result, read = _one_holder(tmp_path, NO_BLOCK.splitlines()[0], "f" * 64)
+    assert "a.bst" not in read.settled and read.without == {"a.bst"}
+    assert (result["resolved"], result["by_timing"], result["ruled_out_by_logs"]) == ({"1": "a.bst"}, 1, 0)
+
+
+def _saved_report(tmp_path, keys):
+    """A fresh report's JSON with its `invocation_correlation` cut to `keys`, as an older head saved it."""
+    log, logs, _spans, invocations = _capture(tmp_path)
+    rows = tmp_path / "invocations.jsonl"
+    rows.write_text("".join(json.dumps(row) + "\n" for row in invocations))
+    raw = tmp_path / "plane2.log"
+    raw.write_text(
+        "".join(
+            f"START pid={n} ppid=1 ts={n}.0 element=buildstream-build inv={row['invocation_id']} cmd=/usr/bin/cc\n"
+            f"END pid={n} ppid=1 ts={n}.5 element=buildstream-build inv={row['invocation_id']} exit=0 cmd=/usr/bin/cc\n"
+            for n, row in enumerate(invocations, start=10)
+        )
+    )
+    report = load_and_summarize(str(raw), invocation_log_path=str(rows), plane1_log_path=log, element_logs_dir=logs)
+    fresh = report["invocation_correlation"]
+    report["invocation_correlation"] = {key: value for key, value in fresh.items() if keys is None or key in keys}
+    path = tmp_path / "saved.json"
+    path.write_text(json.dumps(report))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return subprocess.run(
+        [sys.executable, "-m", "tools.bst_native_build_tracer", "report", str(path)],
+        capture_output=True,
+        text=True,
+        cwd=root,
+    )
+
+
+# The key set of a report saved at PR head 483e95a7: no `element_logs_unended`, no `ruled_out_by_logs`.
+SAVED_483E95A7 = {
+    "resolved", "ambiguous", "unmatched", "certain", "intervals_used", "relabelled_processes", "elements_in_plane1",
+    "by_commands", "by_commands_and_timing", "by_timing",
+    "element_logs_missing", "element_logs_without_commands", "element_logs_no_sandbox",
+}  # fmt: skip
+
+
+def _attribution_line(run):
+    assert run.returncode == 0, run.stderr[-400:]
+    return next(line for line in run.stdout.splitlines() if line.startswith("Sandboxes attributed"))
+
+
+def test_a_report_saved_at_the_previous_head_renders_without_the_count_it_never_recorded(tmp_path):
+    line = _attribution_line(_saved_report(tmp_path, SAVED_483E95A7))
+    assert line.endswith(
+        "; 0 element build log(s) missing or unreadable, 0 without a complete Running commands block, "
+        "0 complete with no sandbox"
+    )
+    assert "ending before" not in line and "ruled out" not in line
+
+
+def test_a_fresh_report_renders_every_count_it_records(tmp_path):
+    line = _attribution_line(_saved_report(tmp_path, None))
+    assert "0 ending before their Build line, 0 complete with no sandbox" in line
+    assert line.endswith("0 sandboxes ruled out of timing by their element logs")
+
+
+def _unknown_digest_among(holders, settled):
+    """One sandbox with a digest no log records, inside every span of `holders`; `settled` have complete logs."""
+    spans = [{"element": name, "start": 0.0, "end": 100.0} for name in holders]
+    invocation = {"invocation_id": 1, "started_at": 10.0, "commands_digest": "f" * 64}
+    return correlate_invocations([invocation], spans, durations={"1": 5.0}, command_digests={}, settled=set(settled))
+
+
+def test_an_unknown_digest_among_settled_and_unsettled_holders_resolves_to_the_one_unsettled():
+    result = _unknown_digest_among(["S1", "S2", "U1"], {"S1", "S2"})
+    assert (result["resolved"], result["by_timing"], result["ruled_out_by_logs"]) == ({"1": "U1"}, 1, 0)
+
+
+def test_an_unknown_digest_among_one_settled_and_two_unsettled_holders_is_ambiguous():
+    result = _unknown_digest_among(["S1", "U1", "U2"], {"S1"})
+    assert (result["resolved"], result["ambiguous"], result["ruled_out_by_logs"]) == ({}, ["1"], 0)
+
+
+def test_an_unknown_digest_among_only_settled_holders_is_unmatched_and_counted():
+    result = _unknown_digest_among(["S1", "S2"], {"S1", "S2"})
+    assert (result["resolved"], result["unmatched"], result["ruled_out_by_logs"]) == ({}, ["1"], 1)

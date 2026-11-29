@@ -557,6 +557,7 @@ POLICIES = {
         "invocation_correlation.ambiguous[]": "C",
         "invocation_correlation.unmatched[]": "C",
         "invocation_correlation.certain": "C",
+        "invocation_correlation.ruled_out_by_logs": "C",
         "invocation_correlation.by_commands": "C",
         "invocation_correlation.by_commands_and_timing": "C",
         "invocation_correlation.by_timing": "C",

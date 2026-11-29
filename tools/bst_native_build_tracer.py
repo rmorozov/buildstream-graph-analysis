@@ -6505,7 +6505,8 @@ def correlate_invocations(
     `DIGEST_SPAN_TOLERANCE_S`, when every other element whose span holds it
     is `settled` - its logs complete, so its digests are all it ran; none,
     several, or an unsettled holder is ambiguous, never a guess. Timing alone stands in when the
-    digest is absent or names no element.
+    digest is absent. A digest naming no element rules out every `settled` candidate: timing chooses among
+    the rest, and none left is unmatched, counted `ruled_out_by_logs`.
 
     Returns:
         `{"resolved": {invocation_id: element}, "ambiguous": [...],
@@ -6519,6 +6520,7 @@ def correlate_invocations(
     unmatched: list[str] = []
     mechanisms = {"by_commands": 0, "by_commands_and_timing": 0, "by_timing": 0}
     settled = settled or set()
+    ruled_out_by_logs = 0
 
     for invocation in invocations:
         key = str(invocation.get("invocation_id"))
@@ -6560,6 +6562,11 @@ def correlate_invocations(
         # alone resolved 8 of those 9 sandboxes, against 2 for whole-
         # interval containment.
         matching = [span["element"] for span in build_spans if span["start"] <= finished <= span["end"]]
+        if invocation.get("commands_digest") and matching:
+            # A digest no settled log records rules every settled candidate out: only the unsettled may still hold it.
+            remaining = [element for element in matching if element not in settled]
+            ruled_out_by_logs += not remaining
+            matching = remaining
         if not matching:
             # No span contains the whole interval. Either the sandbox
             # belongs to no BUILD at all, or it outlived every candidate -
@@ -6576,6 +6583,7 @@ def correlate_invocations(
         "resolved": resolved,
         "ambiguous": sorted(ambiguous),
         "unmatched": sorted(unmatched),
+        "ruled_out_by_logs": ruled_out_by_logs,
         "certain": len(resolved),
         # Whether the match used real intervals or only start instants -
         # the difference between a strong constraint and a weak one, and
@@ -8683,22 +8691,24 @@ def _format_declared_vs_used(analysis: dict) -> list[str]:
 
 
 def _format_sandbox_attribution(correlation: dict) -> list[str]:
-    """UX-1399: how many sandboxes each mechanism resolved."""
+    """UX-1399: how many sandboxes each mechanism resolved; a count a saved report did not record is omitted."""
     if "by_commands" not in correlation:
         return []
     total = len(correlation["resolved"]) + len(correlation["ambiguous"]) + len(correlation["unmatched"])
+    log_counts = (
+        ("element_logs_missing", "element build log(s) missing or unreadable"),
+        ("element_logs_without_commands", "without a complete Running commands block"),
+        ("element_logs_unended", "ending before their Build line"),
+        ("element_logs_no_sandbox", "complete with no sandbox"),
+    )
+    notes = [f"{correlation[key]} {text}" for key, text in log_counts if key in correlation]
+    if "ruled_out_by_logs" in correlation:
+        notes.append(f"{correlation['ruled_out_by_logs']} sandboxes ruled out of timing by their element logs")
     return [
         f"Sandboxes attributed: {len(correlation['resolved'])} of {total} - {correlation['by_commands']} by their "
         f"commands, {correlation['by_commands_and_timing']} by commands then timing, {correlation['by_timing']} by "
         f"timing alone; {len(correlation['ambiguous'])} ambiguous, {len(correlation['unmatched'])} unmatched"
-        + (
-            f"; {correlation['element_logs_missing']} element build log(s) missing or unreadable, "
-            f"{correlation['element_logs_without_commands']} without a complete Running commands block, "
-            f"{correlation['element_logs_unended']} ending before their Build line, "
-            f"{correlation['element_logs_no_sandbox']} complete with no sandbox"
-            if "element_logs_missing" in correlation
-            else ""
-        )
+        + (f"; {', '.join(notes)}" if notes else "")
     ]
 
 

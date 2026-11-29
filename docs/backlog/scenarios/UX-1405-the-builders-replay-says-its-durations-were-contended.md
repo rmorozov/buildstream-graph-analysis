@@ -1,6 +1,6 @@
 # UX-1405: the builders replay says when its durations were measured contended
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** UX-1397, UX-1399 | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R5, R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-1397, UX-1399 | **Found by:** outsider walk round 3 on fdsdk, 2026-11-28 (Ruslan's thread) | **Serves:** R5, R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open, no guard named yet
 
@@ -126,4 +126,4 @@ replays unchanged. The approaches header reads "less sibling-starved time" only 
 
 The header's `known` gate (rework 1's M7c) is gone: `lost_us` implies it, and the mutation survived as equivalent.
 
-Field reading pending: builders-1 replay within 15% of 1.04 h on a capture with starved fields.
+**Field reading:** `bga sweep --plane2 native-report.json` on run 46247207410 (783dba2b incremental b4, AMD EPYC 9V45): capacity 1 replays 3622.7 s = 1.006 h against the measured 1.04 h of builders-1 run 46138924901, -3.3%, inside 15%; the note names the one-capture derivation. The two runs sit on different host classes (9V45 vs EPYC 7763), so the agreement is evidence, not a same-class pair.

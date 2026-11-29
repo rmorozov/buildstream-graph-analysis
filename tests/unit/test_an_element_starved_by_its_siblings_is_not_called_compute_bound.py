@@ -421,3 +421,38 @@ def test_the_sibling_index_is_built_once_for_all_the_starved_elements(monkeypatc
     rows = compute_per_element_parallelism(records, windows)
     assert [row["starved_wall_s"] for row in rows] == [pytest.approx(50.0)] * 2, rows
     assert len(calls) == 1, calls
+
+
+def test_each_window_finds_its_siblings_in_one_sweep_not_a_rescan():
+    """8,000 disjoint sibling samples beside 8,000 starved windows rescanned every sample per window: 3.6 s."""
+    from tools.bst_native_build_tracer import _Runs
+
+    n = 8000
+    runs = _Runs((float(i), i + 1.0, SIBLING) for i in range(n))
+    found, visits = runs.beside_each(ELEMENT, [(i + 0.25, i + 0.75, 4.0) for i in range(n)])
+    assert [len(near) for near in found] == [1] * n
+    assert visits <= 3 * n, visits
+
+
+def test_the_sweep_finds_what_a_scan_of_every_run_finds():
+    """Long runs (a lost exit to the trace's end) beside short samples, windows out of order and overlapping."""
+    import random
+
+    from tools.bst_native_build_tracer import _Runs
+
+    rng = random.Random(1397)
+    for _ in range(200):
+        runs = []
+        for _ in range(rng.randint(0, 30)):
+            a = rng.uniform(0, 100)
+            runs.append(
+                (a, a + rng.choice((rng.uniform(0, 3), rng.uniform(0, 100))), rng.choice((ELEMENT, SIBLING, ICU)))
+            )
+        windows = []
+        for _ in range(rng.randint(1, 20)):
+            a = rng.uniform(0, 100)
+            windows.append((a, a + rng.uniform(0.01, 20), 4.0))
+        found, _ = _Runs(runs).beside_each(ELEMENT, windows)
+        for (a, b, _), near in zip(windows, found):
+            want = sorted(r for r in runs if r[2] != ELEMENT and r[0] < b and r[1] > a)
+            assert sorted(near) == want, (a, b, near, want)

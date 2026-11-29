@@ -4736,18 +4736,29 @@ def _union_s(cuts: list[tuple[float, float]]) -> float:
 
 
 class _Runs:
-    """`(start, end, element)` runs sorted by start, with the running maximum of their ends to cut a window's scan."""
+    """`(start, end, element)` runs sorted by start."""
 
     def __init__(self, runs):
         self.runs = sorted(runs)
-        self.starts = [a for a, _, _ in self.runs]
-        self.reach = list(itertools.accumulate((b for _, b, _ in self.runs), max))
 
-    def beside(self, element: str, lo: float, hi: float) -> list[tuple[float, float, str]]:
-        """The other elements' runs overlapping `(lo, hi)`: runs before `first` all end by `lo`, from `last` on start after `hi`."""
-        first = bisect.bisect_right(self.reach, lo)
-        last = bisect.bisect_left(self.starts, hi)
-        return [run for run in self.runs[first:last] if run[2] != element and run[1] > lo]
+    def beside_each(self, element: str, windows) -> tuple[list[list[tuple[float, float, str]]], int]:
+        """Per window, in `windows`' order, the other elements' runs overlapping it, and the runs visited to find them.
+
+        One sweep: a run joins once its start passes and leaves once a later-starting window starts after its end."""
+        order = sorted(range(len(windows)), key=lambda i: windows[i][0])
+        found: list[list] = [[] for _ in windows]
+        live: list = []
+        nxt, visits = 0, 0
+        for i in order:
+            a, b = windows[i][0], windows[i][1]
+            while nxt < len(self.runs) and self.runs[nxt][0] < b:
+                if self.runs[nxt][2] != element and self.runs[nxt][1] > a:
+                    live.append(self.runs[nxt])
+                nxt, visits = nxt + 1, visits + 1
+            visits += len(live)
+            live = [run for run in live if run[1] > a]
+            found[i] = [run for run in live if run[0] < b]
+        return found, visits
 
 
 class _ActiveIntervals:
@@ -4790,14 +4801,14 @@ def _starved_by_siblings(
     if others is None:
         return fields
     wall, lost, unattributed, unattributed_lost, by_name = 0.0, 0.0, 0.0, 0.0, {}
+    certain, maybe = [], []
     if starved:
         active = others()
-        lo, hi = min(a for a, _, _ in starved), max(b for _, b, _ in starved)
-        certain, maybe = active.certain.beside(element, lo, hi), active.maybe.beside(element, lo, hi)
-    for a, b, cores in starved:
-        cuts = [(max(a, s), min(b, e), name) for s, e, name in certain if s < b and e > a]
+        certain, maybe = active.certain.beside_each(element, starved)[0], active.maybe.beside_each(element, starved)[0]
+    for (a, b, cores), near, near_maybe in zip(starved, certain, maybe):
+        cuts = [(max(a, s), min(b, e), name) for s, e, name in near]
         covered = _union_s([(x, y) for x, y, _ in cuts])
-        possible = [(max(a, s), min(b, e)) for s, e, _ in maybe if s < b and e > a]
+        possible = [(max(a, s), min(b, e)) for s, e, _ in near_maybe]
         unknown = _union_s([(x, y) for x, y, _ in cuts] + possible) - covered
         wall += covered
         lost += covered * (1.0 - cores / reference)

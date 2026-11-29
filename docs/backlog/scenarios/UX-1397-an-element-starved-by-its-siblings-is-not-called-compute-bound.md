@@ -138,5 +138,5 @@ B 0-10 + 90-100 s sibling 50 -> 0 s; pid 2 at 5 s reused at 10 s 50 -> 0; B 10-1
 H4 (B closed 0-10 s, START at 20 s never ended) unattributed 0 -> 50 s; H5 (pid 2 at 5 s reused at 90 s) sibling 50 s, replay-credited -> 0, unattributed 50 s.
 250k intervals, `cpu_windows={}`: 63.2 -> 30.6 MiB. Mutations (54 pass; failed tests): lost exit to span end 1, bound certain 3 / ignored 2 /
 start only 3 / unpaired 2, exit dropped 5, cache dropped 1, eager index 1, CPU windows dropped 4 / per-element 2, one span 7, end overwritten 1,
-prefix max 3, unattributed 8 / gross 6, own element 18, advice step 4 / outside 3, replay outside 3; `first = 0` survives (optimisation).
-H8, recorded not fixed: a same-parent pid reuse with a lost END pairs as one closed record (undecidable, UX-133).
+prefix max 3, unattributed 8 / gross 6, own element 18, advice step 4 / outside 3, replay outside 3. H8, recorded not fixed: a same-parent pid reuse with a lost END pairs as one closed record (undecidable, UX-133).
+**Review 4:** each starved window rescanned every sample in the element's span: 2k/4k/8k disjoint windows 0.23/0.89/3.60 s -> 0.007/0.008/0.016 s, one sweep (`_Runs.beside_each`). Mutations: no pruning 1 (visits 3n), no end filter 11; the sweep matches a full scan on 200 random sets.

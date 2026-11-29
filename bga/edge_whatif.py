@@ -157,6 +157,12 @@ def _build_walls(tasks) -> dict:
     return wall
 
 
+def _unattributed_wall(tasks, per) -> int:
+    """The summed wall of build attempts with no `per_element` entry: the unresolved bucket's denominator."""
+    builds = {str(t.task_key): t for t in tasks if t.task_key.task_kind == TaskKind.BUILD}
+    return sum(max(0, t.finish_us - t.start_us) for t in builds.values() if t.task_key.element_uid not in per)
+
+
 def _cpu_shape_refusal(native_report) -> Optional[str]:
     cpu = (native_report or {}).get("cpu_time")
     if cpu is not None and not isinstance(cpu, dict):
@@ -184,6 +190,12 @@ def _cpu_plausibility_refusal(per, tasks, graph, cores) -> Optional[str]:
                     f"{qty.duration(wall[uid])} wall on {cores} cores can hold"
                 )
         bucket = sum((e.get("cpu_us") or 0) for k, e in per.items() if k not in known)
+        spread = _unattributed_wall(tasks, per)
+        if spread and bucket > spread * cores:
+            return (
+                f"Plane 2 cpu_time.per_element entries outside the graph hold {_shown(bucket)} CPU-us, more than the "
+                f"{qty.duration(spread)} of builds with no entry of their own can hold on {cores} cores"
+            )
         if bucket > run_wall * cores:
             return (
                 f"Plane 2 cpu_time.per_element entries outside the graph hold {_shown(bucket)} CPU-us, more than the run's "
@@ -199,8 +211,8 @@ def cpu_section_refusal(native_report, tasks=(), graph=None, cores: float = 0) -
 
     One bad entry refuses the whole section: a report with a corrupt entry is not trusted for the rest, and an
     entry priced as zero would lower the unresolved bucket and the others' rates, so no bound would be exact.
-    A build's CPU cannot exceed its wall times `cores`, nor the unresolved bucket the run's wall times `cores`: one
-    that does is a rate no host runs at, and as a neighbour it would close every spare core.
+    A build's CPU cannot exceed its wall times `cores`, nor the unresolved bucket the wall it is spread over (or the
+    run's) times `cores`: one that does is a rate no host runs at, and as a neighbour it would close every spare core.
     """
     shape = _cpu_shape_refusal(native_report)
     if shape:
@@ -227,7 +239,7 @@ def _cpu_rates(tasks, graph, native_report):
     builds = {str(t.task_key): t for t in tasks if t.task_key.task_kind == TaskKind.BUILD}
     wall = _build_walls(tasks)
     unattributed = [t for t in builds.values() if t.task_key.element_uid not in per]
-    unattributed_wall = sum(max(0, t.finish_us - t.start_us) for t in unattributed)
+    unattributed_wall = _unattributed_wall(tasks, per)
     bucket = sum(v.get("cpu_us") or 0 for k, v in per.items() if k not in known)
     unresolved = bucket / unattributed_wall if unattributed_wall else 0.0
 

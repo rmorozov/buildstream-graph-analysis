@@ -97,7 +97,6 @@ published `native-report.json`, and refuses either over `VIEW_MAX_BYTES` (`moved
 head's headroom over its own displacement (its move less what its dependencies' move explains): two successive reorders
 on 8 cores read 20 s, not 10; heads in overlapping windows read unbounded (`moved_bound_overlap`). (c) an element's CPU
 spreads over its build attempts by duration (a printed assumption): 20 CPU-s over two attempts integrate to 20, not 40.
-
 Mutations (26 tests, failed/passed): snapshot sibling not read 3/23; published preferred over snapshot 1/25; size
 refusal off 2/24; max instead of sum 2/24; head only when no dependency moved 2/24; overlap ignored 1/25; dependency move
 not subtracted 9/17; per-attempt rate repeats the element total 2/24; attempts assumption unprinted 1/25; restored 26 passed.
@@ -107,7 +106,6 @@ not subtracted 9/17; per-attempt rate repeats the element total 2/24; attempts a
 (only beside an unmeasured head, never with overlap), text "unbounded: ... The measured heads alone fit at most 10.0 s."
 (b) `native_report_beside` returns a `plane2_refusal` for an `OSError`, a JSON/UTF-8 error, or a top level that is not an
 object; a truncated `plane2.json` exited 1 with `JSONDecodeError`, now 0, bound null, reason in `moved_bound_refusal`.
-
 Mutations (30 tests, failed/passed): `or unmeasured` off 3/25; subtotal never exposed 1/27; text drops the subtotal 2/26;
 `OSError` not caught 1/27; `JSONDecodeError` not caught 2/26; `UnicodeDecodeError` not caught 1/27; top level not checked 3/25;
 subtotal with no condition 2/28 (bounded part, overlap beside unmeasured); `and not overlap` dropped 1/29; restored 30 passed.
@@ -118,7 +116,6 @@ cpu_time.per_element is a list, not an object, so it is not read here". `cpu_sec
 `per_element` and entries objects, `cpu_us` absent or finite and non-negative (not bool), the core count positive. **One bad entry
 refuses the whole section**: pricing it at 0 would lower the unresolved bucket and the others' rates, so no bound is the only answer
 never below the truth. An entry with no `cpu_us` stays unmeasured (named, aggregate null).
-
 Mutations (51 tests, failed/passed): `cpu_section_refusal` not consulted 17/34; `cpu_time` shape unchecked 4/47;
 `per_element` shape unchecked 1/50; entry shape unchecked 5/46; `cpu_us` unchecked 7/44; bool accepted 2/49; str accepted
 4/47; infinity accepted 1/50; sign and finiteness both off 4/47; core count unchecked 3/48; restored 51 passed.
@@ -138,3 +135,6 @@ is `str()`'d. `_number`'s dead `positive` flag is gone: `physical_cores` drops a
 
 Mutations (61 tests, failed/passed): element plausibility off 3/58; `>` for `>=` on it 1/60; bucket plausibility off 3/58, `>=` 1/60;
 `OverflowError` escapes 1/60; limit on physical cores only 2/59; refusal echoed unchanged 3/58; huge number printed whole 2/59; restored 61.
+**Fifth review:** the bucket passed on the run's wall but is spread over unattributed builds only: `REORDER`, `o2.bst` alone unattributed,
+50 CPU-s on 4 cores read `unresolved_rate` 5.0, bound 0. Now also capped at that wall times the cores (`_unattributed_wall`, shared with
+`_cpu_rates`): 40 CPU-s kept, 40 s + 1 µs refused. Mutations: check off 1/61; `_cpu_rates` back on all builds 4/58.

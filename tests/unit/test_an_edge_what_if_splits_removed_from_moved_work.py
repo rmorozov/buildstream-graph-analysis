@@ -434,3 +434,14 @@ def test_a_plane_2_refusal_that_is_not_a_sentence_is_read_as_one(tmp_path, capsy
 def test_a_core_count_that_is_not_a_positive_number_leaves_the_bound_open(tmp_path, capsys, cores):
     refusal = unusable(tmp_path, capsys, per_element(), physical=cores)
     assert refusal == f"the recorded core count {cores!r} is not a positive number"
+
+
+def test_the_unresolved_bucket_is_checked_against_the_builds_it_is_spread_over(tmp_path, capsys):
+    """Only `o2.bst`'s 10 s is unattributed: on 4 logical cores it holds 40 CPU-s, and 50 read as rate 5.0, bound 0."""
+    owned = {uid: {"cpu_us": REORDER_CPU[uid] * S} for uid in ("x.bst", "o1.bst", "h.bst", "t.bst")}
+    run = write_run(tmp_path, REORDER, REORDER_EDGES, physical=2)
+    (tmp_path / "plane2.json").write_text(json.dumps(per_element(**owned, zzz={"cpu_us": 40 * S})))
+    assert "moved_bound_refusal" not in whatif(capsys, run, ("x.bst", "h.bst"))
+    (tmp_path / "over").mkdir()
+    refusal = unusable(tmp_path / "over", capsys, per_element(**owned, zzz={"cpu_us": 40 * S + 1}))
+    assert "builds with no entry of their own" in refusal, refusal

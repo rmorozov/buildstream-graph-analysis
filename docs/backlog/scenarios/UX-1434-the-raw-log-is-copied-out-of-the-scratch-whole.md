@@ -55,9 +55,24 @@ published as a capture.
 | no regular-file check | the directory clause, 1 failed |
 | the placeholder kept on refusal | the refusal clause, 1 failed |
 | no `RawLogRefused` raised | the build clause, 1 failed |
+| chunks retried on any kernel-copy error | `ENOSPC` clauses, 5 failed |
+| a write failure not caught | the kept-trace clauses, 4 failed |
+| the partial copy left in place | 2 failed |
+| no project fallback for the kept trace | the cross-filesystem build clause, 1 failed |
+| the interrupt drops the refusal | 1 failed |
+| `main` parses after an interrupted refusal | 1 failed |
+| the interrupt raised before `copy_out` | 1 failed |
 
 **Deviation.** The Required Fix's rename is gone. Four reviews on #355
 found what replacing the destination's inode loses: its mode, the
 caller's umask, a symlink, its group and ACLs, a hard link. Writing into
 it keeps all of them, and costs no more than the base's copy here; the
 row keeps the timed phase and the sandbox-safe open, not a speed-up.
+
+**Fifth review (#355).** A kernel copy falls back to chunks only on
+`ENOSYS`/`EXDEV`/`EINVAL`/`EOPNOTSUPP`. A write that fails removes the
+partial copy and renames the complete scratch log to
+`<destination>.unpublished`, or under `.bga/tmp` across filesystems,
+and the build raises `RawLogRefused` naming it. An interrupt now
+raises after `copy_out`, carrying the refusal; `main` exits 130 without
+parsing Plane 2.

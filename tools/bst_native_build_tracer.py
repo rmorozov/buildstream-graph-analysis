@@ -282,6 +282,10 @@ class CaptureInterrupted(TraceError):
     an interrupt got mistaken for a build failure before.
     """
 
+    def __init__(self, message: str, raw_log_refused: Optional[str] = None):
+        super().__init__(message)
+        self.raw_log_refused = raw_log_refused  # set when no Plane 2 trace survived the copy-out
+
 
 class ScratchError(TraceError):
     """`.bga/tmp` could not be created, and no fallback was usable."""
@@ -355,7 +359,13 @@ def capture_scratch(project_dir: str, prefix: str):
 
 
 class RawLogRefused(TraceError):
-    """The scratch's raw log was not a regular file: no Plane 2 trace was captured."""
+    """No Plane 2 trace was published: the scratch's log was refused, or could not be written out."""
+
+
+# Errors that say the kernel copy is unsupported here, so chunks can succeed; ENOSPC or EIO would fail again.
+_KERNEL_COPY_UNSUPPORTED = frozenset(
+    {errno.ENOSYS, errno.EXDEV, errno.EINVAL, errno.EOPNOTSUPP, getattr(errno, "ENOTSUP", errno.EOPNOTSUPP)}
+)
 
 
 def _copy_into(fd: int, writer) -> None:
@@ -365,10 +375,14 @@ def _copy_into(fd: int, writer) -> None:
         while os.copy_file_range(fd, writer.fileno(), 64 * 1024 * 1024):
             pass
         return
-    except (AttributeError, OSError):
-        writer.seek(0)
-        writer.truncate()
-        os.lseek(fd, 0, os.SEEK_SET)
+    except AttributeError:
+        pass
+    except OSError as error:
+        if error.errno not in _KERNEL_COPY_UNSUPPORTED:
+            raise
+    writer.seek(0)
+    writer.truncate()
+    os.lseek(fd, 0, os.SEEK_SET)
     with os.fdopen(os.dup(fd), "rb") as reader:
         shutil.copyfileobj(reader, writer, length=8 * 1024 * 1024)
 
@@ -399,12 +413,34 @@ def move_out(source: str, target: str) -> bool:
         os.close(fd)
 
 
-def publish_raw_log(captured_log: str, raw_log_path: str) -> Optional[str]:
-    """`copy_out`'s raw log: moved and signalled ready, or the reason it was refused, its placeholder removed."""
+def keep_scratch_log(captured_log: str, places: list[str], name: str) -> Optional[str]:
+    """The scratch's complete log renamed into the first of `places` on its filesystem, so the scratch's removal spares it."""
+    if not stat.S_ISREG(os.lstat(captured_log).st_mode):
+        return None
+    for place in places:
+        kept = os.path.join(place, name)
+        try:
+            os.rename(captured_log, kept)
+        except OSError:
+            continue
+        return kept
+    return None
+
+
+def publish_raw_log(captured_log: str, raw_log_path: str, keep_dir: Optional[str] = None) -> Optional[str]:
+    """`copy_out`'s raw log: moved and signalled ready, or why not, the placeholder or partial copy removed."""
     if not os.path.lexists(captured_log):
         return None
-    with progress.timed("raw log copy-out", say="Moving the raw Plane 2 log out of the scratch..."):
-        moved = move_out(captured_log, raw_log_path)
+    try:
+        with progress.timed("raw log copy-out", say="Moving the raw Plane 2 log out of the scratch..."):
+            moved = move_out(captured_log, raw_log_path)
+    except OSError as error:
+        with contextlib.suppress(OSError):
+            os.remove(raw_log_path)  # a partial copy must not be parsed as the whole trace
+        places = [os.path.dirname(os.path.abspath(raw_log_path))] + ([keep_dir] if keep_dir else [])
+        kept = keep_scratch_log(captured_log, places, os.path.basename(raw_log_path) + ".unpublished")
+        where = f"the complete trace is kept at {kept}" if kept else "the trace could not be kept either"
+        return f"the raw Plane 2 log could not be written to {raw_log_path} ({error.strerror or error}); {where}"
     if moved:
         progress.raw_log_ready()  # UX-1430's gzip may read it from here on, not before
         return None
@@ -2893,6 +2929,7 @@ def run_traced_build(
             env.pop("BST_TRACE_PROXY_DIR", None)
 
         refused: list[Optional[str]] = [None]
+        interrupted = False
 
         def copy_out():
             """Move everything the shim wrote out of the scratch.
@@ -2905,7 +2942,9 @@ def run_traced_build(
             *common* way a long build ends, far more so than the
             mid-build failure the original comment had in mind.
             """
-            refused[0] = publish_raw_log(os.path.join(bind_dir, "trace.log"), raw_log_path)
+            refused[0] = publish_raw_log(
+                os.path.join(bind_dir, "trace.log"), raw_log_path, keep_dir=scratch_dir_or_fallback(project_dir)
+            )
             if argv_log_path is not None and os.path.exists(captured_argv):
                 shutil.copyfile(captured_argv, argv_log_path)
             if diagnostics_path is not None:
@@ -2965,10 +3004,9 @@ def run_traced_build(
                         raise
         except KeyboardInterrupt:
             # The trace is already on disk; `copy_out` in the `finally`
-            # below is what saves it. Re-raised as `CaptureInterrupted`
-            # so callers can tell "the user stopped this" from "bga
-            # crashed" without matching on a signal number.
-            raise CaptureInterrupted("the capture was interrupted; the trace captured so far was kept") from None
+            # below is what saves it. Re-raised after it as
+            # `CaptureInterrupted`, carrying whether Plane 2 survived.
+            interrupted = True
         finally:
             # UX-845: stopped before `copy_out` reads its ledger, and
             # before the FIFO it writes to closes underneath it.
@@ -3035,6 +3073,10 @@ def run_traced_build(
                 for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
                     print(line, file=sys.stderr)
             close_jobserver(jobserver_fifo, jobserver_fd)
+        if interrupted:
+            raise CaptureInterrupted(
+                "the capture was interrupted; the trace captured so far was kept", raw_log_refused=refused[0]
+            )
         if refused[0]:
             raise RawLogRefused(refused[0])
         return returncode
@@ -10077,7 +10119,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                 broker_status_path=broker_status_path,
                 admission_status_path=admission_status_path,
             )
-        except CaptureInterrupted:
+        except CaptureInterrupted as stop:
+            if stop.raw_log_refused:
+                print(f"\nInterrupted, and no Plane 2 trace can be analyzed: {stop.raw_log_refused}", file=sys.stderr)
+                return 130
             # UX-157: everything below this point is salvage, and it is
             # the same salvage a failed build already got. The trace was
             # copied out of the scratch before the exception reached

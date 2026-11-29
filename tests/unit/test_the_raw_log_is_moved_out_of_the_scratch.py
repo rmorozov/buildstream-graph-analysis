@@ -180,13 +180,161 @@ class TestARefusalIsNotAnEmptyCapture:
         assert tracer.publish_raw_log(str(source), str(target)) is None
         assert ready == [1]
 
-    def test_the_build_raises_the_refusal_after_its_salvage(self):
-        """`run_traced_build` raises `RawLogRefused` once `copy_out` has run; `main` prints it, Plane 1 on disk."""
-        source = textwrap.dedent(inspect.getsource(tracer.run_traced_build))
-        raises = [
-            node
-            for node in ast.walk(ast.parse(source))
-            if isinstance(node, ast.Raise) and "RawLogRefused" in ast.unparse(node)
-        ]
-        assert raises, "a refused raw log is never reported"
-        assert issubclass(tracer.RawLogRefused, tracer.TraceError)
+    def test_the_build_raises_the_refusal_after_its_salvage(self, tmp_path, monkeypatch):
+        """A FIFO where the scratch log should be: `run_traced_build` raises `RawLogRefused` after `copy_out`."""
+        project, raw_log = _stub_build(tmp_path, monkeypatch, os.mkfifo, lambda: None)
+        with pytest.raises(tracer.RawLogRefused):
+            tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(raw_log))
+        assert not raw_log.exists()
+
+
+def _stub_build(tmp_path, monkeypatch, make_log, then):
+    """`run_traced_build` with no hook or sandbox: the build makes the scratch log with `make_log`, then calls `then`."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    monkeypatch.setattr(tracer, "compile_hook", lambda d: None)
+    monkeypatch.setattr(tracer, "install_bwrap_shim", lambda d: "/usr/bin/bwrap")
+    monkeypatch.setattr(tracer, "write_bwrap_shim", lambda d: os.path.join(d, "bwrap"))
+    monkeypatch.setattr(tracer, "probe_bwrap_shim", lambda p: None)
+
+    def fake_build(cmd, cwd=None, env=None, **kwargs):
+        make_log(os.path.join(env["BST_TRACE_BIND_SRC"], "trace.log"))
+        then()
+
+        class _Done:
+            def wait(self):
+                return 0
+
+        return _Done()
+
+    monkeypatch.setattr(tracer.subprocess, "Popen", fake_build)
+    return project, tmp_path / "plane2.log"
+
+
+def _interrupt():
+    raise KeyboardInterrupt
+
+
+class TestAnInterruptedBuildWithNoPlane2:
+    def test_the_interrupt_carries_the_refusal(self, tmp_path, monkeypatch):
+        project, raw_log = _stub_build(tmp_path, monkeypatch, os.mkfifo, _interrupt)
+        with pytest.raises(tracer.CaptureInterrupted) as caught:
+            tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(raw_log))
+        assert caught.value.raw_log_refused and "not a regular file" in caught.value.raw_log_refused
+        assert not raw_log.exists()
+
+    def test_an_interrupt_with_a_trace_carries_none(self, tmp_path, monkeypatch):
+        def write(path):
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("START pid=1\n")
+
+        project, raw_log = _stub_build(tmp_path, monkeypatch, write, _interrupt)
+        with pytest.raises(tracer.CaptureInterrupted) as caught:
+            tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(raw_log))
+        assert caught.value.raw_log_refused is None
+        assert raw_log.read_text() == "START pid=1\n"
+
+    def test_main_reports_both_and_parses_nothing(self, tmp_path, capsys, monkeypatch):
+        import sys
+
+        def refused_and_interrupted(*_args, **_kwargs):
+            raise tracer.CaptureInterrupted("interrupted", raw_log_refused="the scratch log was a FIFO")
+
+        def must_not_parse(*_args, **_kwargs):
+            raise AssertionError("Plane 2 was parsed from a log that does not exist")
+
+        log = tmp_path / "build.log"
+        log.write_text("[wrapper] INFO: Executing command: bst build a.bst\n")
+        monkeypatch.setattr(tracer, "run_traced_build", refused_and_interrupted)
+        monkeypatch.setattr(tracer, "load_and_summarize", must_not_parse)
+        argv = ["bga-capture", "run", "--wrapped-log", str(log), str(tmp_path), str(tmp_path / "out.json")]
+        monkeypatch.setattr(sys, "argv", argv + ["--", "bst", "build", "a.bst"])
+        assert tracer.main() == 130
+        err = capsys.readouterr().err
+        assert "Interrupted" in err and "the scratch log was a FIFO" in err, err
+
+
+def _no_space(*_args):
+    raise OSError(28, "No space left on device")
+
+
+class TestAFullDestinationKeepsTheTrace:
+    def test_no_space_is_not_retried_by_chunks(self, tmp_path, monkeypatch):
+        source = _scratch_log(tmp_path)
+        chunked = []
+        monkeypatch.setattr(tracer.os, "copy_file_range", _no_space)
+        monkeypatch.setattr(tracer.shutil, "copyfileobj", lambda *a, **k: chunked.append(1))
+        with pytest.raises(OSError):
+            tracer.move_out(str(source), str(tmp_path / "plane2.log"))
+        assert chunked == []
+
+    def test_the_complete_trace_is_kept_beside_the_destination(self, tmp_path, monkeypatch):
+        data = b"START pid=3\n" * 7509
+        source = _scratch_log(tmp_path, data)
+        target = tmp_path / "out" / "plane2.log"
+        target.parent.mkdir()
+        target.write_bytes(b"")
+        ready = []
+        monkeypatch.setattr(progress, "_ON_RAW_LOG_READY", lambda: ready.append(1))
+        monkeypatch.setattr(tracer.os, "copy_file_range", _no_space)
+        monkeypatch.setattr(tracer.shutil, "copyfileobj", _no_space)
+        reason = tracer.publish_raw_log(str(source), str(target))
+        kept = tmp_path / "out" / "plane2.log.unpublished"
+        assert reason and str(kept) in reason and "No space left" in reason, reason
+        assert kept.read_bytes() == data
+        assert not target.exists(), "a partial copy must not be parsed as the trace"
+        assert ready == []
+
+    def test_a_trace_kept_survives_the_scratch(self, tmp_path, monkeypatch):
+        def write(path):
+            with open(path, "wb") as handle:
+                handle.write(b"START pid=9\n" * 100)
+
+        monkeypatch.setattr(tracer.os, "copy_file_range", _no_space)
+        monkeypatch.setattr(tracer.shutil, "copyfileobj", _no_space)
+        project, raw_log = _stub_build(tmp_path, monkeypatch, write, lambda: None)
+        with pytest.raises(tracer.RawLogRefused) as caught:
+            tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(raw_log))
+        kept = tmp_path / "plane2.log.unpublished"
+        assert str(kept) in str(caught.value)
+        assert kept.read_bytes() == b"START pid=9\n" * 100
+        assert not raw_log.exists()
+
+    def test_another_filesystem_keeps_it_in_the_scratch_root(self, tmp_path, monkeypatch):
+        source = _scratch_log(tmp_path)
+        data = source.read_bytes()
+        root = tmp_path / "root"
+        root.mkdir()
+        real_rename = os.rename
+
+        def cross_device(src, dst):
+            if os.path.dirname(dst) != str(root):
+                raise OSError(18, "Invalid cross-device link")
+            real_rename(src, dst)
+
+        monkeypatch.setattr(tracer.os, "copy_file_range", _no_space)
+        monkeypatch.setattr(tracer.shutil, "copyfileobj", _no_space)
+        monkeypatch.setattr(tracer.os, "rename", cross_device)
+        reason = tracer.publish_raw_log(str(source), str(tmp_path / "plane2.log"), keep_dir=str(root))
+        assert (root / "plane2.log.unpublished").read_bytes() == data
+        assert str(root) in reason
+
+    def test_the_build_keeps_it_under_the_project_when_the_destination_is_elsewhere(self, tmp_path, monkeypatch):
+        def write(path):
+            with open(path, "wb") as handle:
+                handle.write(b"START pid=9\n")
+
+        real_rename = os.rename
+
+        def cross_device(src, dst):
+            if not dst.startswith(str(tmp_path / "proj" / ".bga" / "tmp")):
+                raise OSError(18, "Invalid cross-device link")
+            real_rename(src, dst)
+
+        monkeypatch.setattr(tracer.os, "copy_file_range", _no_space)
+        monkeypatch.setattr(tracer.shutil, "copyfileobj", _no_space)
+        project, raw_log = _stub_build(tmp_path, monkeypatch, write, lambda: None)
+        monkeypatch.setattr(tracer.os, "rename", cross_device)
+        with pytest.raises(tracer.RawLogRefused):
+            tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(raw_log))
+        assert (project / ".bga" / "tmp" / "plane2.log.unpublished").read_bytes() == b"START pid=9\n"

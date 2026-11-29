@@ -368,24 +368,65 @@ def _umask() -> int:
     return mask
 
 
-def move_out(source: str, target: str) -> None:
-    """UX-1434: a rename on one filesystem, a copy across two - the scratch is deleted after either.
-
-    The result has the mode a copy would: an existing `target`'s, else `0666` less the caller's
-    umask. A symlinked `target` is copied through, so the file it names gets the capture.
-    """
-    if os.path.islink(target):
-        shutil.copyfile(source, target)
-        return
+def _take_metadata(fd: int, target: str) -> bool:
+    """Give the open scratch log `target`'s mode, group and xattrs (ACLs among them); False if any cannot be."""
     try:
-        try:
-            mode = stat.S_IMODE(os.stat(target).st_mode)
-        except FileNotFoundError:
-            mode = 0o666 & ~_umask()
-        os.chmod(source, mode)  # before the rename: no wider window
-        os.replace(source, target)
+        want = os.stat(target)
+    except FileNotFoundError:
+        os.fchmod(fd, 0o666 & ~_umask())
+        return True
+    try:
+        if want.st_uid != os.geteuid():
+            return False
+        if want.st_gid != os.fstat(fd).st_gid:
+            os.fchown(fd, -1, want.st_gid)
+        os.fchmod(fd, stat.S_IMODE(want.st_mode))
+        if hasattr(os, "listxattr"):
+            theirs = set(os.listxattr(target))
+            for name in set(os.listxattr(fd)) - theirs:
+                os.removexattr(fd, name)
+            for name in theirs:
+                os.setxattr(fd, name, os.getxattr(target, name))
     except OSError:
-        shutil.copyfile(source, target)
+        return False
+    return True
+
+
+def move_out(source: str, target: str) -> bool:
+    """UX-1434: a rename when the scratch log can take on everything the destination has; else a write into it.
+
+    `source` sits in a directory the sandbox could write, so it is opened without following
+    a link and must be a regular file; every later step works on that descriptor or checks
+    the inode it renamed. The destination keeps its mode, group and ACLs, a new one gets the
+    caller's umask, and a symlinked one is written through. False when `source` is refused.
+    """
+    try:
+        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            print(f"Warning: {source} is a symlink; the raw Plane 2 log was not moved out.", file=sys.stderr)
+            return False
+        raise
+    try:
+        held = os.fstat(fd)
+        if not stat.S_ISREG(held.st_mode):
+            print(f"Warning: {source} is not a regular file; the raw Plane 2 log was not moved out.", file=sys.stderr)
+            return False
+        if not os.path.islink(target) and _take_metadata(fd, target):
+            try:
+                os.replace(source, target)
+                moved = os.lstat(target)
+                if (moved.st_dev, moved.st_ino) == (held.st_dev, held.st_ino):
+                    return True
+                os.remove(target)  # the path was swapped after the check: publish nothing it named
+            except OSError:
+                pass
+        os.lseek(fd, 0, os.SEEK_SET)
+        with os.fdopen(os.dup(fd), "rb") as reader, open(target, "wb") as writer:
+            shutil.copyfileobj(reader, writer, length=8 * 1024 * 1024)
+        return True
+    finally:
+        os.close(fd)
 
 
 def scratch_mkdtemp(project_dir: str, prefix: str) -> str:
@@ -2881,7 +2922,9 @@ def run_traced_build(
             captured_log = os.path.join(bind_dir, "trace.log")
             if os.path.exists(captured_log):
                 with progress.timed("raw log copy-out", say="Moving the raw Plane 2 log out of the scratch..."):
-                    move_out(captured_log, raw_log_path)
+                    moved = move_out(captured_log, raw_log_path)
+                if moved:
+                    progress.raw_log_ready()  # UX-1430's gzip may read it from here on, not before
             if argv_log_path is not None and os.path.exists(captured_argv):
                 shutil.copyfile(captured_argv, argv_log_path)
             if diagnostics_path is not None:
@@ -3852,6 +3895,8 @@ def parse_records(raw_log_path: str, workers: int = 1, pool: Optional[_Workers] 
     if workers <= 1 or pool is None:
         return shard_records(raw_log_path)
     started = [pool.start("records", shard, workers) for shard in range(workers)]
+    if all(job is None for job in started):  # every launch refused: one pass, not one per shard
+        return shard_records(raw_log_path)
     tick = progress.ticker("parsing trace shards", total=workers)
     packed, counts, parsed = None, {"fork_only": 0, "unmatched": 0}, 0
     for done, (shard, job) in enumerate(zip(range(workers), started), 1):

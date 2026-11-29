@@ -48,6 +48,11 @@ copy-out`.
 | no `chmod` before the rename | the private-destination clause, 1 failed |
 | the source's own mode for a new path | the umask clause, 1 failed |
 | rename over a symlinked destination | the symlink clause, 1 failed |
+| no `O_NOFOLLOW` and no regular-file check | the symlinked-source clause, 1 failed |
+| no regular-file check | the directory clause, 1 failed |
+| no `fchown` to the destination's group | the group clause, 1 failed |
+| no xattr copy | the xattr clause, 1 failed |
+| rename over another owner's file | the owner clause, 1 failed |
 
 **Deviation.** None.
 
@@ -58,3 +63,11 @@ destination's mode before the rename.
 **Second review (#355).** A new path takes `0666` less the caller's
 umask, as the copy's `open` did; a symlinked `--raw-log` is copied
 through, so the file it names gets the capture.
+
+**Third review (#355).** The scratch is sandbox-writable, so the source
+is opened with `O_NOFOLLOW`, must be a regular file, and every change is
+made through that descriptor; the renamed inode is checked against it.
+The rename happens only when the scratch log can take the destination's
+mode, group and xattrs (ACLs are `system.posix_acl_access`) and we own
+the destination; otherwise the log is written into the destination's
+own inode, as the copy before this row did.

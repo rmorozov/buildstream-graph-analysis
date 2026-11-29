@@ -220,8 +220,26 @@ class TestAWorkerThatCannotStart:
         def refused(*args, **kwargs):
             raise BlockingIOError(11, "Resource temporarily unavailable")
 
+        passes = []
+        real_shard = tracer.shard_records
         monkeypatch.setattr(tracer.subprocess, "Popen", refused)
+        monkeypatch.setattr(tracer, "shard_records", lambda *a: passes.append(a[1:]) or real_shard(*a))
         assert tracer.load_and_summarize(log) == serial
+        assert passes == [()], f"{len(passes)} passes over the log where one does"
+
+    def test_a_partly_started_batch_reads_only_the_refused_shards(self, log, monkeypatch):
+        serial = tracer.load_and_summarize(log)
+        monkeypatch.setattr(tracer, "parallel_workers", lambda path: 3)
+        real_start, passes = tracer._Workers.start, []
+        real_shard = tracer.shard_records
+        monkeypatch.setattr(
+            tracer._Workers,
+            "start",
+            lambda self, job, shard=0, shards=1: None if shard == 1 else real_start(self, job, shard, shards),
+        )
+        monkeypatch.setattr(tracer, "shard_records", lambda *a: passes.append(a[1:]) or real_shard(*a))
+        assert tracer.load_and_summarize(log) == serial
+        assert passes == [(1, 3)], passes
 
 
 class TestTheStoreDiesBeforeTheOpens:

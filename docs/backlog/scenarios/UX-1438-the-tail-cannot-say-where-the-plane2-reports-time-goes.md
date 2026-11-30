@@ -84,3 +84,4 @@ coverage was measured on a 300x300 generated log: 0.998 of
 every shard reports `workers` 1: one in-process pass is what ran.
 
 **Round 178 hold (2026-11-30).** Not closed, no status move. The Acceptance asks for six part names at 248,545 processes (five without `--jobserver`), at least 90% coverage, and `bga snapshot --list` totals unchanged against `46463db6`. The combined reading of `670810d6` does not measure those clauses, and the 300x300 reading above is not that log. The row stays 🟡 In Progress until they are run.
+Partial reading, `step.py` at 248,545 on `670810d6`: five part names (six with `JOBSERVER=1`), and the parts sum to 9.8 of 10.6 s of the step's wall (10.2 of 11.2 s with `JOBSERVER=1`). The real row's extra work (`read_element_projects`, `report_block`, `json.dump`) and `--list` are still unmeasured.

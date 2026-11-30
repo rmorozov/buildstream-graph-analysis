@@ -1,7 +1,8 @@
-"""UX-1436: with an invocation log, the parent decodes each merged record once.
+"""UX-1436: with an invocation log, each merged record is decoded once.
 
-The merge plan runs in each pid shard; the parent heap-merges the shards on
-`(start_ts, kind, seq)` and combines their sandbox-duration partials.
+The merge plan runs in each shard, each entry carrying its `(start_ts, kind,
+seq)`, and the parent combines the shards' sandbox-duration partials; since
+UX-1439 each shard folds its own entries.
 3,335 elements, 248,545 processes, spine on: the parent's decodes
 1,972,824 -> 246,603, one per process; the report's sha unchanged.
 """
@@ -53,16 +54,25 @@ def _capture(tmp_path, sandboxes=6, pids=12):
 
 
 class _InProcessPool:
-    """`_Workers` without the processes: each shard pickled as a worker hands it back."""
+    """`_Workers` without the processes: each shard's two phases here, every handoff pickled as a worker's is."""
 
     def __init__(self, path):
         self.path = path
 
     def start(self, job, shard=0, shards=1):
-        return None if job == "opens" else (shard, shards)
+        return None if job == "opens" else tracer._FoldShard(self.path, shard, shards)
 
-    def result(self, started):
-        return None if started is None else pickle.loads(pickle.dumps(tracer.shard_records(self.path, *started)))
+    def parsed(self, work):
+        return pickle.loads(pickle.dumps(work.parse()))
+
+    def share(self, value):
+        return pickle.dumps(value)
+
+    def send(self, work, shared):
+        work.resolved = pickle.loads(shared)
+
+    def result(self, work):
+        return None if work is None else pickle.loads(pickle.dumps(work.fold(work.resolved)))
 
     def close(self):
         pass
@@ -120,12 +130,12 @@ class TestTheParentWalksTheMergedRecordsOnce:
 
 
 def _equal_starts(tmp_path):
-    """On one start: a hook-left process in shard 0 that ends first, a spine-led one in shard 1 after it."""
+    """On one start: a hook-left process in shard 0 (sandbox `d`) that ends first, a spine-led one in shard 1 after it."""
     text = (
-        "START pid=2 ppid=1 ts=5.000000 element=e.bst inv=a src=hook cmd=cc\n"
+        "START pid=2 ppid=1 ts=5.000000 element=e.bst inv=d src=hook cmd=cc\n"
         "START pid=3 ppid=1 ts=5.000000 element=e.bst inv=a src=spine cmd=ld\n"
         "START pid=3 ppid=1 ts=5.000000 element=e.bst inv=a src=hook cmd=ld\n"
-        "END pid=2 ppid=1 ts=6.000000 element=e.bst inv=a src=hook exit=0 cmd=cc\n"
+        "END pid=2 ppid=1 ts=6.000000 element=e.bst inv=d src=hook exit=0 cmd=cc\n"
         "END pid=3 ppid=1 ts=7.000000 element=e.bst inv=a src=spine exit=0 cmd=ld\n"
         "END pid=3 ppid=1 ts=7.000000 element=e.bst inv=a src=hook exit=0 cmd=ld\n"
     )
@@ -140,7 +150,8 @@ class TestTheOrderKey:
         assert [bytes(part[0]._kind) for part in parts] == [b"\x01", b"\x00"], "a shard with no spine is all kind 1"
         assert parts[0][0]._seq[0] < parts[1][0]._seq[0], "the hook-left entry must sit earlier in the log"
         stores = [part[0] for part in parts]
-        merged = list(tracer.MergedShards(stores, tracer._SandboxDurations()).merged())
+        keyed = sorted((store.order_key(i), n, i) for n, store in enumerate(stores) for i in range(len(store)))
+        merged = [stores[n].record(i) for _key, n, i in keyed]
         with open(log) as handle:
             records = sorted(tracer.stream_records(tracer.stream_trace_events(handle)), key=lambda r: r["start_ts"])
         assert merged == tracer.merge_record_streams(records)

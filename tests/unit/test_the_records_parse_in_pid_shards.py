@@ -1,10 +1,12 @@
-"""UX-1432: the Plane 2 records are parsed and paired in pid shards, each a
-process of its own on a large log, and the result is the one-pass result.
+"""UX-1432: the Plane 2 records are parsed and paired in shards - by pid, then
+by sandbox (UX-1439) - each a process of its own on a large log, and the result
+is the one-pass result.
 
 3,335 elements, 248,545 processes, spine on, four cores: the report
 26.0 s -> 15.5 s, its sorted-key sha256 unchanged.
 """
 
+import heapq
 import itertools
 import pickle
 import random
@@ -67,14 +69,18 @@ def _serial(path):
 
 
 def _sharded(path, shards):
-    """The shards as a worker hands them back, read through the parent's heap merge (UX-1436)."""
+    """The shards as a worker hands them back, merged on each entry's order key (UX-1436, UX-1439)."""
     stores, durations, counts = [], tracer._SandboxDurations(), {"fork_only": 0, "unmatched": 0}
     for shard in range(shards):
         part, part_durations, part_counts, _ = pickle.loads(pickle.dumps(tracer.shard_records(path, shard, shards)))
         stores.append(part)
         durations.merge(part_durations)
         counts = {key: counts[key] + part_counts[key] for key in counts}
-    return list(tracer.MergedShards(stores, durations).merged()), counts
+    keyed = [
+        zip(map(store.order_key, range(len(store))), itertools.repeat(n), range(len(store)))
+        for n, store in enumerate(stores)
+    ]
+    return [stores[n].record(i) for _key, n, i in heapq.merge(*keyed)], counts
 
 
 @pytest.fixture
@@ -106,7 +112,7 @@ class TestShardsAreTheOnePassResult:
         real_start = tracer._Workers.start
         monkeypatch.setattr(tracer._Workers, "start", lambda self, *a: started.append(a) or real_start(self, *a))
         assert tracer.load_and_summarize(log) == serial
-        assert sorted(job for job, *_ in started) == ["opens", "records", "records", "records"]
+        assert sorted(job for job, *_ in started) == ["fold", "fold", "fold", "opens"]
 
     def test_a_failed_worker_is_done_in_process(self, log, monkeypatch):
         serial = tracer.load_and_summarize(log)
@@ -117,13 +123,13 @@ class TestShardsAreTheOnePassResult:
 
 class TestTheShardRule:
     def test_one_pairing_key_is_one_shard(self, log):
-        """`_pair_key` holds the pid, so every event of one process lands together."""
+        """`_pair_key` holds the sandbox, so every event of one process lands together (UX-1439)."""
         with open(log) as handle:
             events = [line for line in handle if line.startswith(("START ", "END "))]
         by_key = {}
         for line in events:
             event = next(tracer.stream_trace_events([line]))
-            by_key.setdefault(tracer._pair_key(event), set()).add(tracer._shard_of(line, 5))
+            by_key.setdefault(tracer._pair_key(event), set()).add(tracer._route(line, 5))
         assert all(len(shards) == 1 for shards in by_key.values())
         assert len(set(itertools.chain.from_iterable(by_key.values()))) == 5
 
@@ -160,10 +166,13 @@ class TestTheWorkersAreTheInstalledModule:
             "from bga._tools import bst_native_build_tracer as t\n"
             "pool = t._Workers(sys.argv[1])\n"
             "try:\n"
-            "    part = pool.result(pool.start('records', 0, 2))\n"
+            "    job = pool.start('fold', 0, 2)\n"
+            "    pool.parsed(job)\n"
+            "    pool.send(job, pool.share({}))\n"
+            "    part = pool.result(job)\n"
             "finally:\n"
             "    pool.close()\n"
-            "print(pool.module, part is not None and len(part[0]) > 0)\n"
+            "print(pool.module, part is not None and part.count > 0)\n"
         )
         env = dict(os.environ, PYTHONPATH=str(site))
         done = subprocess.run(

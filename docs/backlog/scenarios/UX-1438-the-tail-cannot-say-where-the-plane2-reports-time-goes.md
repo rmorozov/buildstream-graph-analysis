@@ -82,3 +82,5 @@ coverage was measured on a 300x300 generated log: 0.998 of
 `load_and_summarize`. `main`'s row also holds `read_element_projects`,
 `report_block` and `json.dump`, which are not parts. A refused launch of
 every shard reports `workers` 1: one in-process pass is what ran.
+
+**Round 178 hold (2026-11-30).** Not closed, no status move. The Acceptance asks for six part names at 248,545 processes (five without `--jobserver`), at least 90% coverage, and `bga snapshot --list` totals unchanged against `46463db6`. The combined reading of `670810d6` does not measure those clauses, and the 300x300 reading above is not that log. The row stays 🟡 In Progress until they are run.

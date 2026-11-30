@@ -284,6 +284,10 @@ class CaptureInterrupted(TraceError):
     an interrupt got mistaken for a build failure before.
     """
 
+    def __init__(self, message: str, raw_log_refused: Optional[str] = None):
+        super().__init__(message)
+        self.raw_log_refused = raw_log_refused  # set when no Plane 2 trace survived the copy-out
+
 
 class ScratchError(TraceError):
     """`.bga/tmp` could not be created, and no fallback was usable."""
@@ -353,7 +357,138 @@ def capture_scratch(project_dir: str, prefix: str):
     try:
         yield tmp
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        kept = _KEPT_SCRATCH.pop(os.path.abspath(tmp), None)
+        if kept is None:
+            shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            _prune_except(tmp, kept)  # an unpublished trace outlives the capture, in its private 0700 directory
+
+
+class RawLogRefused(TraceError):
+    """No Plane 2 trace was published: the scratch's log was refused, or could not be written out."""
+
+
+# Errors that say the kernel copy is unsupported here, so chunks can succeed; ENOSPC or EIO would fail again.
+_KERNEL_COPY_UNSUPPORTED = frozenset(
+    {errno.ENOSYS, errno.EXDEV, errno.EINVAL, errno.EOPNOTSUPP, getattr(errno, "ENOTSUP", errno.EOPNOTSUPP)}
+)
+
+
+def _copy_into(fd: int, writer) -> None:
+    """`fd` from its start into `writer`: in the kernel (a reflink where the filesystem has them), else by chunks."""
+    os.lseek(fd, 0, os.SEEK_SET)
+    try:
+        while os.copy_file_range(fd, writer.fileno(), 64 * 1024 * 1024):
+            pass
+        return
+    except AttributeError:
+        pass
+    except OSError as error:
+        if error.errno not in _KERNEL_COPY_UNSUPPORTED:
+            raise
+    writer.seek(0)
+    writer.truncate()
+    os.lseek(fd, 0, os.SEEK_SET)
+    with os.fdopen(os.dup(fd), "rb") as reader:
+        shutil.copyfileobj(reader, writer, length=8 * 1024 * 1024)
+
+
+def move_out(source: str, target: str) -> bool:
+    """UX-1434: the scratch log written into `target`'s own inode; False when `source` is refused.
+
+    `source` sits in a directory the sandbox could write, so it is opened without following a
+    link or waiting on a FIFO, and must be a regular file. Writing into `target` rather than
+    renaming over it keeps everything the destination already has - owner, group, mode, ACLs,
+    hard links, a symlink to it - and a new one gets the caller's umask, as a copy always did.
+    """
+    try:
+        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            print(f"Warning: {source} is a symlink; the raw Plane 2 log was not moved out.", file=sys.stderr)
+            return False
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            print(f"Warning: {source} is not a regular file; the raw Plane 2 log was not moved out.", file=sys.stderr)
+            return False
+        with open(target, "wb") as writer:
+            _copy_into(fd, writer)
+        return True
+    finally:
+        os.close(fd)
+
+
+class PublishInterrupted(Exception):
+    """Ctrl-C while the raw log was being published; `reason` says where the complete trace is kept."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+_KEPT_SCRATCH: dict[str, str] = {}  # a capture's private scratch -> the unpublished trace `capture_scratch` must spare
+
+
+def keep_scratch_log(captured_log: str, scratch: str, name: str) -> Optional[str]:
+    """The complete log renamed inside its own capture's private scratch, owner-only, which `capture_scratch` then keeps."""
+    try:
+        fd = os.open(captured_log, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        os.fchmod(fd, 0o600)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    kept = os.path.join(scratch, name)
+    try:
+        os.rename(captured_log, kept)  # inside the scratch: one filesystem, a name no other capture holds
+    except OSError:
+        kept = captured_log
+    _KEPT_SCRATCH[os.path.abspath(scratch)] = os.path.abspath(kept)
+    return kept
+
+
+def _prune_except(directory: str, kept: str) -> None:
+    """Everything under `directory` removed but `kept` and the directories leading to it."""
+    for entry in os.scandir(directory):
+        if entry.path == kept:
+            continue
+        if entry.is_dir(follow_symlinks=False):
+            if kept.startswith(entry.path + os.sep):
+                _prune_except(entry.path, kept)
+            else:
+                shutil.rmtree(entry.path, ignore_errors=True)
+        else:
+            with contextlib.suppress(OSError):
+                os.remove(entry.path)
+
+
+def publish_raw_log(captured_log: str, raw_log_path: str, scratch: Optional[str] = None) -> Optional[str]:
+    """`copy_out`'s raw log: moved and signalled ready, or why not, the placeholder or partial copy removed."""
+    if not os.path.lexists(captured_log):
+        return None
+    try:
+        with progress.timed("raw log copy-out", say="Moving the raw Plane 2 log out of the scratch..."):
+            moved = move_out(captured_log, raw_log_path)
+    except (OSError, KeyboardInterrupt) as error:
+        with contextlib.suppress(OSError):
+            os.remove(raw_log_path)  # a partial copy must not be parsed as the whole trace
+        kept = keep_scratch_log(captured_log, scratch or os.path.dirname(captured_log), os.path.basename(raw_log_path))
+        where = f"the complete trace is kept at {kept}" if kept else "the trace could not be kept either"
+        if isinstance(error, KeyboardInterrupt):
+            raise PublishInterrupted(f"the raw Plane 2 log's copy to {raw_log_path} was interrupted; {where}") from None
+        return f"the raw Plane 2 log could not be written to {raw_log_path} ({error.strerror or error}); {where}"
+    if moved:
+        progress.raw_log_ready()  # UX-1430's gzip may read it from here on, not before
+        return None
+    with contextlib.suppress(OSError):
+        os.remove(raw_log_path)  # the up-front placeholder must not read as a capture of nothing
+    return f"{captured_log} was not a regular file, so no Plane 2 trace was captured; Plane 1 is kept"
 
 
 def scratch_mkdtemp(project_dir: str, prefix: str) -> str:
@@ -2835,6 +2970,9 @@ def run_traced_build(
             env.pop("BST_TRACE_ADMISSION_BROKER_DIR", None)
             env.pop("BST_TRACE_PROXY_DIR", None)
 
+        refused: list[Optional[str]] = [None]
+        interrupted = False
+
         def copy_out():
             """Move everything the shim wrote out of the scratch.
 
@@ -2846,9 +2984,11 @@ def run_traced_build(
             *common* way a long build ends, far more so than the
             mid-build failure the original comment had in mind.
             """
-            captured_log = os.path.join(bind_dir, "trace.log")
-            if os.path.exists(captured_log):
-                shutil.copyfile(captured_log, raw_log_path)
+            nonlocal interrupted
+            try:
+                refused[0] = publish_raw_log(os.path.join(bind_dir, "trace.log"), raw_log_path, scratch=tmp)
+            except PublishInterrupted as stop:
+                refused[0], interrupted = stop.reason, True
             if argv_log_path is not None and os.path.exists(captured_argv):
                 shutil.copyfile(captured_argv, argv_log_path)
             if diagnostics_path is not None:
@@ -2908,10 +3048,9 @@ def run_traced_build(
                         raise
         except KeyboardInterrupt:
             # The trace is already on disk; `copy_out` in the `finally`
-            # below is what saves it. Re-raised as `CaptureInterrupted`
-            # so callers can tell "the user stopped this" from "bga
-            # crashed" without matching on a signal number.
-            raise CaptureInterrupted("the capture was interrupted; the trace captured so far was kept") from None
+            # below is what saves it. Re-raised after it as
+            # `CaptureInterrupted`, carrying whether Plane 2 survived.
+            interrupted = True
         finally:
             # UX-845: stopped before `copy_out` reads its ledger, and
             # before the FIFO it writes to closes underneath it.
@@ -2978,6 +3117,12 @@ def run_traced_build(
                 for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
                     print(line, file=sys.stderr)
             close_jobserver(jobserver_fifo, jobserver_fd)
+        if interrupted:
+            raise CaptureInterrupted(
+                "the capture was interrupted; the trace captured so far was kept", raw_log_refused=refused[0]
+            )
+        if refused[0]:
+            raise RawLogRefused(refused[0])
         return returncode
 
 
@@ -3634,7 +3779,212 @@ def pair_events(events: list[dict], consume: bool = False) -> list[dict]:
     return sorted(stream_records(ordered), key=lambda r: r["start_ts"])
 
 
-def stream_records(events, counts: Optional[dict[str, int]] = None):
+#: UX-1432: an open record sorts after every closed one at its start, as the serial pass yielded it.
+_OPEN_AT = 1 << 62
+
+#: UX-1432: below this many bytes of log a worker's start-up costs more than its share.
+PARALLEL_PARSE_MIN_BYTES = 64 * 1024 * 1024
+PARALLEL_PARSE_MAX_WORKERS = 8
+
+
+def _shard_of(line: str, shards: int) -> int:
+    """A process's shard: its pid, which every event of one pairing key shares (`_pair_key`)."""
+    pid = line.split(" ", 2)[1]
+    return int(pid[4:]) % shards if pid.startswith("pid=") and pid[4:].isdigit() else 0
+
+
+def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1) -> tuple:
+    """UX-1432: one shard's process records, paired and packed, with each record's place in the log.
+
+    Every shard reads the whole log and parses only its own pids, so pairing
+    within a shard is pairing over the log. Returns `(PackedRecords, counts,
+    events)`.
+    """
+    counts = {"fork_only": 0, "unmatched": 0}
+    positions = array.array("Q")
+    at = [0]
+    parsed = [0]
+
+    def routed(handle):
+        for index, line in enumerate(handle):
+            if line[:1] == "/" or not line.startswith(("START ", "END ")):
+                continue
+            if shards > 1 and _shard_of(line, shards) != shard:
+                continue
+            at[0] = index
+            yield line
+
+    def tagged(events):
+        for event in events:
+            event["_at"] = at[0]
+            parsed[0] += 1
+            yield event
+
+    with _open_maybe_gzipped(raw_log_path) as handle:
+        records = stream_records(tagged(stream_trace_events(routed(handle))), counts, positions)
+        packed = PackedRecords.of(records, positions)
+    return packed, counts, parsed[0]
+
+
+def _shard_main() -> None:
+    """A worker: `argv` is the job (`records` or `opens`), the log, the shard, the shard count, the pickle."""
+    import pickle
+
+    job, path, shard, shards, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+    if job == "opens":
+        result = OpensReader()
+        with _open_maybe_gzipped(path) as handle:
+            for _ in result.divert(handle):
+                pass
+    else:
+        result = shard_records(path, shard, shards)
+    with open(out, "wb") as handle:
+        pickle.dump(result, handle, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+class _Workers:
+    """UX-1432: plain interpreters running `_shard_main`, their pickles beside the log.
+
+    Not `multiprocessing`: spawn re-runs the caller's script, and fork copies UX-1430's thread.
+    """
+
+    def __init__(self, raw_log_path: str):
+        self.path = raw_log_path
+        try:  # beside the log, not in a /tmp that may be memory
+            self._scratch = tempfile.TemporaryDirectory(
+                prefix=".bga-shards-", dir=os.path.dirname(os.path.abspath(raw_log_path))
+            )
+        except OSError:
+            self._scratch = tempfile.TemporaryDirectory(prefix="bga-shards-")
+        self.module, root = _worker_module()
+        self._env = dict(os.environ, BGA_NO_PROGRESS="1")
+        self._env["PYTHONPATH"] = os.pathsep.join(filter(None, (root, self._env.get("PYTHONPATH"))))
+        self._running: list = []
+
+    def start(self, job: str, shard: int = 0, shards: int = 1):
+        out = os.path.join(self._scratch.name, f"{job}-{shard}.pickle")
+        code = f"from {self.module} import _shard_main; _shard_main()"
+        argv = [sys.executable, "-P", "-c", code, job, self.path, str(shard), str(shards), out]
+        try:
+            proc = subprocess.Popen(argv, env=self._env)
+        except OSError:  # EAGAIN at a process limit: the caller does this share itself
+            return None
+        self._running.append(proc)
+        return proc, out
+
+    @staticmethod
+    def result(started):
+        """The worker's pickle, or None when it failed - the caller then does the work itself."""
+        import pickle
+
+        if started is None:
+            return None
+        proc, out = started
+        if proc.wait() != 0 or not os.path.exists(out):
+            return None
+        with open(out, "rb") as handle:
+            result = pickle.load(handle)  # our own worker's file
+        os.remove(out)
+        return result
+
+    def close(self) -> None:
+        for proc in self._running:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self._scratch.cleanup()
+
+
+def _worker_module() -> tuple[str, str]:
+    """This module's importable name and the directory that roots it: `tools.` in a checkout, `bga._tools.` installed."""
+    spec = globals().get("__spec__")
+    name = spec.name if spec is not None and spec.name != "__main__" else "tools.bst_native_build_tracer"
+    root = os.path.dirname(os.path.abspath(__file__))
+    for _ in range(name.count(".")):
+        root = os.path.dirname(root)
+    return name, root
+
+
+#: Where the cgroup hierarchy is mounted, and the file naming this process's place in it.
+CGROUP_ROOT = "/sys/fs/cgroup"
+SELF_CGROUP = "/proc/self/cgroup"
+
+
+def _read_quota(directory: str, files: tuple[str, ...]) -> Optional[int]:
+    """Whole CPUs one cgroup's quota allows, `None` when it sets none."""
+    words: list[str] = []
+    try:
+        for name in files:
+            with open(os.path.join(directory, name)) as handle:
+                words += handle.read().split()[: 3 - len(files)]
+        quota, period = words[0], words[1]
+        return None if quota in ("max", "-1") else max(1, int(quota) // int(period))
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _cgroup_cpu_quotas(cgroup_root: str, self_cgroup: str) -> list[int]:
+    """Each quota on this process's cgroup path, leaf to the visible root (v2 `cpu.max`, v1 `cfs_*`)."""
+    try:
+        with open(self_cgroup, encoding="utf-8") as handle:
+            entries = [line.split(":", 2) for line in handle.read().splitlines() if line.count(":") >= 2]
+    except OSError:
+        return []
+    quotas = []
+    for _hier, controllers, path in entries:
+        if controllers and "cpu" not in controllers.split(","):
+            continue
+        base = os.path.join(cgroup_root, controllers) if controllers else cgroup_root
+        files = ("cpu.cfs_quota_us", "cpu.cfs_period_us") if controllers else ("cpu.max",)
+        names = path.strip("/").split("/") if path.strip("/") else []
+        ancestors = [os.path.join(base, *names[:depth]) for depth in range(len(names), -1, -1)]
+        quotas += [q for q in (_read_quota(directory, files) for directory in ancestors) if q is not None]
+    return quotas
+
+
+def usable_cpus(cgroup_root: Optional[str] = None, self_cgroup: Optional[str] = None) -> int:
+    """The CPUs this process may run on: its affinity, then the tightest cgroup quota on its path."""
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    quotas = _cgroup_cpu_quotas(cgroup_root or CGROUP_ROOT, self_cgroup or SELF_CGROUP)
+    return max(1, min([cpus, *quotas]))
+
+
+def parallel_workers(raw_log_path: str) -> int:
+    """How many shards: one below `PARALLEL_PARSE_MIN_BYTES` or on one usable CPU, else a CPU each up to the cap."""
+    if os.path.getsize(raw_log_path) < PARALLEL_PARSE_MIN_BYTES:
+        return 1
+    return min(usable_cpus(), PARALLEL_PARSE_MAX_WORKERS)
+
+
+def parse_records(raw_log_path: str, workers: int = 1, pool: Optional[_Workers] = None) -> tuple:
+    """`shard_records` over the whole log, in `workers` processes from `pool` when there are several."""
+    if workers <= 1 or pool is None:
+        return shard_records(raw_log_path)
+    started = [pool.start("records", shard, workers) for shard in range(workers)]
+    if all(job is None for job in started):  # every launch refused: one pass, not one per shard
+        return shard_records(raw_log_path)
+    tick = progress.ticker("parsing trace shards", total=workers)
+    packed, counts, parsed = None, {"fork_only": 0, "unmatched": 0}, 0
+    for done, (shard, job) in enumerate(zip(range(workers), started), 1):
+        result = pool.result(job)
+        part, part_counts, part_parsed = result if result is not None else shard_records(raw_log_path, shard, workers)
+        tick.step(done)
+        if packed is None:
+            packed = part
+        else:
+            packed.extend(part)
+        del part, result
+        for key in counts:
+            counts[key] += part_counts[key]
+        parsed += part_parsed
+    tick.done()
+    return packed, counts, parsed
+
+
+def stream_records(events, counts: Optional[dict[str, int]] = None, positions: Optional[array.array] = None):
     """`pair_events`, as the single pass it can be.
 
     Yields each record when its END arrives, then the open ones - so a
@@ -3728,6 +4078,8 @@ def stream_records(events, counts: Optional[dict[str, int]] = None):
             # this corpus, which is the kind of threshold this codebase
             # does not add.
             if pending and pending[-1].get("ppid") != ev.get("ppid"):
+                if positions is not None:
+                    positions.append(ev["_at"])
                 yield _open_record(pending[0], pending[-1], len(pending), "end-lost-pid-reused", bound_ts=ev["ts"])
                 pending.clear()
             pending.append(ev)
@@ -3820,9 +4172,13 @@ def stream_records(events, counts: Optional[dict[str, int]] = None):
             # it is killed.
             if "exit_status" in ev:
                 record["exit_status"] = ev["exit_status"]
+            if positions is not None:
+                positions.append(ev["_at"])
             yield record
     for pending in open_by_key.values():
         for start_ev in pending:
+            if positions is not None:
+                positions.append(_OPEN_AT + start_ev["_at"])
             yield _open_record(start_ev, start_ev, 1)
     pair_tick.done()
 
@@ -4038,13 +4394,55 @@ class PackedRecords:
         self._start = array.array("d")
         self._spine = bytearray()
         self._strings: dict = {}
+        self._specs: list = []  # UX-1432: (keys, codes) per shape, which a pickle can carry
+        self._seq: Optional[array.array] = None
 
     @classmethod
-    def of(cls, records) -> "PackedRecords":
+    def of(cls, records, positions: Optional[array.array] = None) -> "PackedRecords":
+        """`positions` (UX-1432): each record's place in the log, the tie-break after `start_ts`."""
         packed = cls()
         for record in records:
             packed.append(record)
+        if positions is not None:
+            if len(positions) != len(packed):
+                raise ValueError(f"{len(positions)} positions for {len(packed)} records")
+            packed._seq = positions
         return packed
+
+    def __getstate__(self):
+        state = dict(self.__dict__)
+        del state["_shapes"]
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        specs, self._shapes, self._specs = self._specs, [], []
+        for keys, codes in specs:
+            self._build_shape(keys, codes)
+
+    def extend(self, other: "PackedRecords") -> None:
+        """UX-1432: append another store's records, its shapes mapped onto this one's."""
+        known = {spec: index for index, spec in enumerate(self._specs)}
+        remap = []
+        for keys, codes in other._specs:
+            if (keys, codes) not in known:
+                known[(keys, codes)] = len(self._specs)
+                self._build_shape(keys, codes)
+            remap.append(known[(keys, codes)])
+        ours = len(self)
+        self._shape.extend(remap[index] for index in other._shape)
+        base = len(self._numbers)
+        self._number_at.extend(at + base for at in other._number_at)
+        self._numbers += other._numbers
+        base = len(self._objects)
+        self._object_at.extend(at + base for at in other._object_at)
+        self._objects += other._objects
+        self._start.extend(other._start)
+        self._spine += other._spine
+        if self._seq is not None or other._seq is not None:
+            seq = self._seq if self._seq is not None else array.array("Q", range(ours))
+            seq.extend(other._seq if other._seq is not None else range(ours, ours + len(other)))
+            self._seq = seq
 
     def __len__(self):
         return len(self._shape)
@@ -4060,6 +4458,13 @@ class PackedRecords:
             if code == "q" and not -(1 << 63) <= value < 1 << 63:
                 code = "o"
             codes.append(code)
+        index = self._build_shape(signature[0], "".join(codes))
+        if cached:
+            self._shape_ids[signature] = index
+        return index
+
+    def _build_shape(self, keys: tuple, codes: str) -> int:
+        self._specs.append((keys, codes))
         numeric = [i for i, code in enumerate(codes) if code in "dq?"]
         held = [i for i, code in enumerate(codes) if code == "o"]
         # Where each value sits in `numbers + objects + (None,)`.
@@ -4073,7 +4478,7 @@ class PackedRecords:
         ]
         self._shapes.append(
             (
-                signature[0],
+                keys,
                 struct.Struct("<" + "".join(codes[i] for i in numeric)),
                 _picker(numeric),
                 _picker(held),
@@ -4081,8 +4486,6 @@ class PackedRecords:
                 _picker(source),
             )
         )
-        if cached:
-            self._shape_ids[signature] = len(self._shapes) - 1
         return len(self._shapes) - 1
 
     def append(self, record: dict) -> None:
@@ -4112,7 +4515,10 @@ class PackedRecords:
     def merged(self):
         """The records in `merge_record_streams`' order, joined, each a
         fresh dict."""
-        order = array.array("Q", sorted(range(len(self)), key=self._start.__getitem__))
+        order = array.array(
+            "Q", range(len(self)) if self._seq is None else sorted(range(len(self)), key=self._seq.__getitem__)
+        )
+        order = array.array("Q", sorted(order, key=self._start.__getitem__))
         plan = _merge_plan(
             len(order),
             lambda i: self._start[order[i]],
@@ -4189,12 +4595,14 @@ def _is_element_build_driver(cmd: str) -> bool:
     """
     if "--build" in cmd:
         return True
-    return any(os.path.basename(token) in _BUILD_DRIVER_BINARIES for token in cmd.split())
+    if "make" not in cmd and "ninja" not in cmd:  # every driver name holds one of the two
+        return False
+    return any(token.rpartition("/")[2] in _BUILD_DRIVER_BINARIES for token in cmd.split())
 
 
 def _binary_name(cmd: str) -> str:
     first = cmd.split(" ", 1)[0] if cmd else ""
-    return os.path.basename(first) if first else "(unknown)"
+    return first.rpartition("/")[2] if first else "(unknown)"
 
 
 # UX-23: real, confirmed sources of spurious per-element/per-invocation
@@ -5992,33 +6400,49 @@ def read_artifact_contents(project_dir: str, elements: list[str]) -> dict[str, s
     every dependency look unused.
     """
     # Every requested element gets a key: `_list_contents` seeds the
-    # ones it was asked for, and the retry below assigns the rest. An
+    # ones it was asked for, and the halving below assigns the rest. An
     # element that ends up absent would read as "staged nothing" rather
     # than "unknown", which is the one way this function can make every
     # dependency look unused.
     contents: dict[str, set[str]] = {}
     # `UX-519`: the unit is the batch, because after `UX-518` a batch is
     # one `bst` invocation and the per-element step no longer happens.
-    groups = list(_chunks(list(elements), LIST_CONTENTS_CHUNK))
+    groups = list(_chunks(list(elements), LIST_CONTENTS_CHUNK, LIST_CONTENTS_ARGV_BYTES))
     tick = progress.ticker("artifact contents", total=len(groups))
+
+    def read(part: list[str], index: int, calls: int) -> bool:
+        """One call into `contents`; True when `part` needs no retry."""
+        if calls:
+            tick.note(f"{index}/{len(groups)} retry {calls}")
+        found = _list_contents(project_dir, part)
+        if found is not None:
+            contents.update(found)
+        elif len(part) == 1:
+            contents[part[0]] = set()
+        return found is not None or len(part) == 1
+
     for index, group in enumerate(groups, 1):
         tick.step(index)
-        read = _list_contents(project_dir, group)
-        if read is None:
-            # `UX-518`: the group is all-or-nothing. One unresolvable
-            # name exits 255 with an empty stdout and takes every
-            # element beside it, where the per-element loop lost only
-            # that one - so a failed group is retried one at a time.
-            # That pays the old cost exactly when something is wrong,
-            # and never on the path this change exists to speed up.
-            for retried, element in enumerate(group, 1):
-                # `UX-519`: the batch counter cannot move during the
-                # slow path, so the line says what it is doing instead.
-                tick.note(f"{index}/{len(groups)} retry {retried}/{len(group)}")
-                alone = _list_contents(project_dir, [element])
-                contents[element] = (alone or {}).get(element, set())
-            continue
-        contents.update(read)
+        # `UX-518`: a group is all-or-nothing - one unresolvable name exits
+        # 255 and takes every element beside it. UX-1433: a failed part is
+        # halved while one half reads, at most 17 calls for one bad name
+        # among 200; when both halves of a part of at most 200 fail too the
+        # failures are dense, and its names go one call each, as before.
+        calls = 1
+        pending = [] if read(group, index, 0) else [group]
+        while pending:
+            part = pending.pop()
+            failed = []
+            for half in (part[: len(part) // 2], part[len(part) // 2 :]):
+                if not read(half, index, calls):
+                    failed.append(half)
+                calls += 1
+            if len(failed) == 2 and len(part) <= LIST_CONTENTS_DENSE:
+                for name in part:
+                    read([name], index, calls)
+                    calls += 1
+            else:
+                pending += failed
     tick.done()
     return contents
 
@@ -6026,26 +6450,39 @@ def read_artifact_contents(project_dir: str, elements: list[str]) -> dict[str, s
 #: `UX-518`: elements per `bst artifact list-contents` call. The cost is
 #: per *invocation* - measured on `examples/06`, 11 cached elements one
 #: at a time took 14.82s against 1.59s in one call - so the ideal chunk
-#: is "all of them". It is bounded anyway because the output is held in
-#: memory: those same 11 elements print 8,425 lines, so a 1,000-element
-#: closure is a string nobody needs whole. 200 keeps the invocation
-#: count small (1,000 elements is 5 calls, not 1,000) while bounding
-#: the read.
-LIST_CONTENTS_CHUNK = 200
+#: is "all of them". UX-1433: the output is read as a stream, so this
+#: bounds nothing held; argv's length (`LIST_CONTENTS_ARGV_BYTES`) is
+#: the real limit.
+LIST_CONTENTS_CHUNK = 20000
 
 
-def _chunks(items: list[str], size: int):
-    """Batches of `size`, no two names in one sharing a short spelling - `list-contents`
-    heads a junctioned element by that alone (UX-1320)."""
-    groups: list[tuple[list[str], set[str]]] = []
+#: UX-1433: argv bytes per call, far under Linux's 2 MiB `ARG_MAX` with any environment.
+LIST_CONTENTS_ARGV_BYTES = 256 * 1024
+#: A failed part this small whose halves both fail goes one call per name; a larger one is halved.
+LIST_CONTENTS_DENSE = 200
+
+
+def _chunks(items: list[str], size: int, max_bytes: Optional[int] = None):
+    """Batches of `size` (and `max_bytes` of argv), no two names in one sharing a short
+    spelling - `list-contents` heads a junctioned element by that alone (UX-1320)."""
+    groups: list[tuple[list[str], set[str], list[int]]] = []
     for item in items:
         short = item.rsplit(":", 1)[-1]
-        home = next((g for g in groups if len(g[0]) < size and short not in g[1]), None)
+        cost = len(item.encode()) + 1
+        home = next(
+            (
+                g
+                for g in groups
+                if len(g[0]) < size and short not in g[1] and (max_bytes is None or g[2][0] + cost <= max_bytes)
+            ),
+            None,
+        )
         if home is None:
-            groups.append(home := ([], set()))
+            groups.append(home := ([], set(), [0]))
         home[0].append(item)
         home[1].add(short)
-    yield from (names for names, _ in groups)
+        home[2][0] += cost
+    yield from (names for names, _, _ in groups)
 
 
 def _list_contents(project_dir: str, group: list[str]) -> Optional[dict[str, set[str]]]:
@@ -6064,16 +6501,23 @@ def _list_contents(project_dir: str, group: list[str]) -> Optional[dict[str, set
     if not group:
         return {}
     argv = ["bst", "artifact", "list-contents", *group]
-    with progress.timed_call(argv) as call:
-        result = subprocess.run(argv, cwd=project_dir, capture_output=True, text=True)
-        call["exit"] = result.returncode
-    if result.returncode != 0:
-        return None
     # UX-1320: bst heads a junctioned element by its project-relative name.
     wanted = {name.rsplit(":", 1)[-1]: name for name in group} | {name: name for name in group}
     read: dict[str, set[str]] = {name: set() for name in group}
+    with progress.timed_call(argv) as call:
+        # UX-1433: read as it is printed, so a call's size is bounded by argv, not by held output.
+        with subprocess.Popen(
+            argv, cwd=project_dir, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+        ) as proc:
+            _parse_list_contents(proc.stdout, wanted, read)
+        call["exit"] = proc.returncode
+    return read if proc.returncode == 0 else None
+
+
+def _parse_list_contents(lines, wanted: dict[str, str], read: dict[str, set[str]]) -> None:
+    """`list-contents` output into `read`, a heading naming an asked-for element opening its record."""
     current: Optional[str] = None
-    for line in result.stdout.splitlines():
+    for line in lines:
         stripped = line.strip()
         if not stripped:
             continue
@@ -6087,7 +6531,6 @@ def _list_contents(project_dir: str, group: list[str]) -> Optional[dict[str, set
             # element's files in another's set.
             continue
         read[current].add("/" + stripped.lstrip("/"))
-    return read
 
 
 # UX-68: the number of staged files below which "none were opened" says
@@ -6748,7 +7191,7 @@ class _BinaryCost:
         element = record.get("element")
         if not element:
             return
-        binary = os.path.basename((record.get("cmd") or "").split(" ")[0]) or "unknown"
+        binary = (record.get("cmd") or "").split(" ", 1)[0].rpartition("/")[2] or "unknown"
         entry = self.per_element.setdefault(element, {})
         stat = entry.setdefault(binary, {"count": 0, "cpu_us": 0, "wall_s": 0.0, "measured": 0})
         stat["count"] += 1
@@ -6855,7 +7298,7 @@ class _BlockedTime:
         if not element:
             self.pair.append(-1)
             return
-        binary = os.path.basename((record.get("cmd") or "").split(" ")[0]) or "unknown"
+        binary = (record.get("cmd") or "").split(" ", 1)[0].rpartition("/")[2] or "unknown"
         ids = self.pair_ids.setdefault(element, {})
         pair = ids.get(binary)
         if pair is None:
@@ -7409,7 +7852,7 @@ def _executable_candidates(cmd: str) -> list[str]:
             # A flag: whatever the program was, it has already appeared.
             # `sh -c '<script>'` runs a script, not a program named `-c`.
             break
-        base = os.path.basename(token)
+        base = token.rpartition("/")[2]
         candidates.append(base)
         if base not in _ARGV0_WRAPPERS:
             break  # this is the program itself
@@ -8083,45 +8526,79 @@ def load_and_summarize(
     # 340.8 MB peak on a 200,000-process trace, for a list nothing kept.
     # Parsing and pairing are now one pass, and the counts the report
     # needs are filled by the pass that already visits every event.
-    unmatched = {"fork_only": 0, "unmatched": 0}
-    with _open_maybe_gzipped(raw_log_path) as f:
-        events = stream_trace_events(f)
-        first = next(events, None)
-        if first is None and os.path.getsize(raw_log_path) > 0:
-            # UX-38: non-empty file, nothing parseable in it. Almost
-            # always the wrong file (this tool's own JSON report is the
-            # usual culprit); never something to report as "0 processes
-            # traced". Asked of the first event rather than of a list,
-            # because there is no list any more - and one event is the
-            # whole question.
-            raise EmptyTraceError(
-                f"{raw_log_path}: no trace events could be parsed from this file. "
-                "`report` expects a raw trace log (as written by `run --raw-log`). "
-                "If this is a JSON report written by `run`, it is now rendered "
-                "directly - this error means the file is neither."
-            )
-        if first is not None:
-            events = itertools.chain((first,), events)
-        # UX-107: one process, one entry. With the spine running every
-        # dynamically-linked process appears in both streams, and
-        # summing them would double-count exactly the CPU and
-        # concurrency this plane exists to measure. A capture with no
-        # spine records passes through unchanged, which is what keeps
-        # every pre-spine capture parsing byte-identically.
-        # UX-123: counted from the events, since pairing drops them.
-        # UX-169: counted *before* pairing, so the event list could be
-        # dropped the moment the records existed - a quarter of a
-        # gigabyte on a 400k-process trace, alive for no reason at the
-        # exact moment the report's own aggregates were being built.
-        # UX-297: there is no second walk now, and no list to drop. The
-        # pairing pass fills `unmatched` as it runs, because after it
-        # the events are gone - and the open-set that count needs is the
-        # one that loop already keeps. The records are still sorted by
-        # start, which is the order every downstream reader has always
-        # seen; that list is the remaining floor, and it is O(processes)
-        # rather than O(events).
-        # UX-1242: packed, a record a fifth of its dict; `merged()` is the join.
-        records = PackedRecords.of(stream_records(events, unmatched))
+    # UX-1432: parsed and paired in pid shards, one process each on a large log, the opens pass beside them.
+    workers = parallel_workers(raw_log_path)
+    pool = _Workers(raw_log_path) if workers > 1 else None
+    try:
+        opens_job = pool.start("opens") if pool else None
+        # A list the fold empties, so the packed store dies at its `del`, not with this frame.
+        parsed_records = list(parse_records(raw_log_path, workers, pool))
+        return _summarize_records(
+            raw_log_path,
+            parsed_records,
+            pool,
+            opens_job,
+            project_dir=project_dir,
+            invocation_log_path=invocation_log_path,
+            plane1_log_path=plane1_log_path,
+            cpu_samples_path=cpu_samples_path,
+            element_projects=element_projects,
+            element_logs_dir=element_logs_dir,
+        )
+    finally:
+        if pool:
+            pool.close()
+
+
+def _summarize_records(
+    raw_log_path: str,
+    parsed_records: list,
+    pool: Optional[_Workers],
+    opens_job,
+    *,
+    project_dir: Optional[str],
+    invocation_log_path: Optional[str],
+    plane1_log_path: Optional[str],
+    cpu_samples_path: Optional[str],
+    element_projects: Optional[dict[str, str]],
+    element_logs_dir: Optional[str],
+) -> dict:
+    """`load_and_summarize` from its records on: the fold, the opens and the project's reads.
+
+    `parsed_records` is `parse_records`'s result as a list, emptied here: this frame owns the store.
+    """
+    records, unmatched, parsed = parsed_records
+    parsed_records.clear()
+    if not parsed and os.path.getsize(raw_log_path) > 0:
+        # UX-38: non-empty file, nothing parseable in it. Almost
+        # always the wrong file (this tool's own JSON report is the
+        # usual culprit); never something to report as "0 processes
+        # traced".
+        raise EmptyTraceError(
+            f"{raw_log_path}: no trace events could be parsed from this file. "
+            "`report` expects a raw trace log (as written by `run --raw-log`). "
+            "If this is a JSON report written by `run`, it is now rendered "
+            "directly - this error means the file is neither."
+        )
+    # UX-107: one process, one entry. With the spine running every
+    # dynamically-linked process appears in both streams, and
+    # summing them would double-count exactly the CPU and
+    # concurrency this plane exists to measure. A capture with no
+    # spine records passes through unchanged, which is what keeps
+    # every pre-spine capture parsing byte-identically.
+    # UX-123: counted from the events, since pairing drops them.
+    # UX-169: counted *before* pairing, so the event list could be
+    # dropped the moment the records existed - a quarter of a
+    # gigabyte on a 400k-process trace, alive for no reason at the
+    # exact moment the report's own aggregates were being built.
+    # UX-297: there is no second walk now, and no list to drop. The
+    # pairing pass fills `unmatched` as it runs, because after it
+    # the events are gone - and the open-set that count needs is the
+    # one that loop already keeps. The records are still sorted by
+    # start, which is the order every downstream reader has always
+    # seen; that list is the remaining floor, and it is O(processes)
+    # rather than O(events).
+    # UX-1242: packed, a record a fifth of its dict; `merged()` is the join.
     fork_only_exits = unmatched["fork_only"]
     unmatched_ends = unmatched["unmatched"]
 
@@ -8197,8 +8674,12 @@ def load_and_summarize(
     # UX-46: only attempted when a project directory is available, since
     # it needs `bst artifact list-contents` and the project's own
     # declared dependency edges.
-    with _open_maybe_gzipped(raw_log_path) as handle:
-        opens_by_element = parse_open_lines(handle, open_element_overrides=resolved)
+    reader = pool.result(opens_job) if pool else None
+    if reader is not None:
+        opens_by_element = reader.finish(resolved)
+    else:
+        with _open_maybe_gzipped(raw_log_path) as handle:
+            opens_by_element = parse_open_lines(handle, open_element_overrides=resolved)
     # UX-107: the elements this analysis must speak about are not only the
     # ones with opens. An element built entirely by static processes has
     # none at all, and dropping it here is what made the analysis silent
@@ -10044,7 +10525,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                 broker_status_path=broker_status_path,
                 admission_status_path=admission_status_path,
             )
-        except CaptureInterrupted:
+        except CaptureInterrupted as stop:
+            if stop.raw_log_refused:
+                print(f"\nInterrupted, and no Plane 2 trace can be analyzed: {stop.raw_log_refused}", file=sys.stderr)
+                return 130
             # UX-157: everything below this point is salvage, and it is
             # the same salvage a failed build already got. The trace was
             # copied out of the scratch before the exception reached

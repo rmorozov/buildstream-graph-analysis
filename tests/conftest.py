@@ -151,6 +151,9 @@ KNOWN_SKIP_REASONS = {
         "a compiler without libasan cannot build the hook under ASan",
         0,
     ),
+    # `UX-1434`: an existing destination's xattrs (ACLs among them) survive the move; a filesystem
+    # with no `user.*` xattrs cannot hold the stand-in. 0 here and on `ubuntu-latest` (ext4).
+    "no user xattrs on this filesystem": ("a filesystem without user xattrs cannot carry the stand-in ACL", 0),
     "no host toolchain to clone a sysroot off": ("a host with no gcc cannot answer where a file class came from", 0),
     # `UX-925`: the pin's own mutations need something of this host
     # to stage *over* the pin, and the closure to stage it into.

@@ -157,6 +157,7 @@ The rounds themselves:
 [173](round-173.md) ·
 [175](round-175.md) ·
 [176](round-176.md) ·
+[177](round-177.md) ·
 [the guard census of round 64](guard-census-round-64.md)
 
 ## Case studies
@@ -173,3 +174,4 @@ ones to run today (`UX-139`).
 | [`perf-snapshot-view-2026-09-28.md`](perf-snapshot-view-2026-09-28.md) | bga's **own** cost after the build and before the page: the tail's four analyzer runs, a quadratic closure, silent phases, measured at 74, 1,202 and 5,002 elements (`UX-1072`..`UX-1081`) |
 | [`quality-gates-2026-09-29.md`](quality-gates-2026-09-29.md) | the gates themselves: CI's 56-minute PR path and where it goes, the push gate's markdown scan, what the suite guards and what no check covers (`UX-1108`..`UX-1122`) |
 | [`perf-analyze-profile-2026-09-28.md`](perf-analyze-profile-2026-09-28.md) | `bga analyze` after round 150, per stage: graph-only 4.00 s against Plane 1 7.06 s at 5,002 elements; the blast radius decode is 332 of 469 MB (`UX-1106`) |
+| [`perf-snapshot-tail-2026-11-29.md`](perf-snapshot-tail-2026-11-29.md) | the tail at three times freedesktop-sdk: the Plane 2 report is 74% at 1M processes and linear in them; gzip moved beside it (`UX-1430`..`UX-1434`) |

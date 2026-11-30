@@ -218,6 +218,22 @@ def reset_ledger(on_row=None) -> None:
     _ON_ROW = on_row
 
 
+# UX-1430: called once the raw log is final - after the tracer moved it out of the scratch.
+_ON_RAW_LOG_READY = None
+
+
+def set_on_raw_log_ready(callback) -> None:
+    """Attach (or, with None, detach) a callback `raw_log_ready` runs."""
+    global _ON_RAW_LOG_READY
+    _ON_RAW_LOG_READY = callback
+
+
+def raw_log_ready() -> None:
+    """The raw Plane 2 log is at its destination and will not be written again."""
+    if _ON_RAW_LOG_READY is not None:
+        _ON_RAW_LOG_READY()
+
+
 def set_on_row(on_row) -> None:
     """Attach (or replace) the write-back callback without discarding
     rows already recorded - UX-1080's doctor call can land before the

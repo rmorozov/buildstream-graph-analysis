@@ -114,11 +114,22 @@ _RAILED = r"""
     addEventListener("scrollend", () => setTimeout(done, 100), { once: true });
     setTimeout(done, 1000);
   });
+  // Under load the page is still laying out after a fixed wait: measure once height and scrollY hold for 250 ms.
+  const settle = async () => {
+    for (let last = "", i = 0; i < 40; i++) {
+      const now = `${document.documentElement.scrollHeight}:${Math.round(scrollY)}`;
+      if (now === last) return;
+      last = now;
+      await wait(250);
+    }
+  };
   let y = Math.min(9000, document.documentElement.scrollHeight - innerHeight);
   scrollTo(0, y);
   await rest();
+  await settle();
+  y = scrollY;
   // A reread: up to half way and dwell there 2 s, the last place read (UX-1208 follow-up, walk N2).
-  if (CLIMB === "reread") { y = Math.round(y / 2); scrollTo(0, y); await rest(); await wait(2000); }
+  if (CLIMB === "reread") { y = Math.round(y / 2); scrollTo(0, y); await rest(); await wait(2000); await settle(); }
   // UX-1350: the block read, since a scrollY moves under the reader as unrendered sections settle.
   const under = Math.max(0, document.querySelector("body > header").getBoundingClientRect().bottom) + 1;
   const read = document.elementFromPoint(innerWidth / 2, under).closest("main [id]");
@@ -140,6 +151,7 @@ _RAILED = r"""
     addEventListener("popstate", () => setTimeout(done, 1000), { once: true });
     history.back();
   });
+  await settle();
   return { y: Math.round(y), after, back: Math.round(scrollY), height: innerHeight, read: read.id,
            drift: Math.round(read.getBoundingClientRect().top - readTop),
            folded, rail: rail.getAttribute("data-folded") };

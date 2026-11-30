@@ -1,0 +1,84 @@
+# UX-1438: the tail cannot say where the Plane 2 report's time goes
+
+**Priority:** Medium | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) (2026-11-29) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+
+**Guard:** test_the_tail_names_the_reports_parts.py
+
+## Motivation
+
+`tail.json` holds one `Plane 2 report` row, the tail's longest. The owner
+reads it from his field runs, and it cannot say whether the records, the
+correlation, the fold or the opens wait took the time. UX-1436, UX-1437
+and UX-1439 each move one of them, and the largest shard's share is the
+reading UX-1439's sandbox routing needs.
+
+## Decomposition
+
+Input classes: a log parsed in one shard, in several, a snapshot with and without `--jobserver`. Journey: `bga snapshot`'s `tail.json`.
+
+## Decision
+
+```text
+Route:     progress.part(name) records a sub-row into the enclosing timed() row's `parts` list, so tail_us and every total sum top-level rows only
+Files:     bga/progress.py; bga/schemas.py; bga/disclosure.py; tools/bst_native_build_tracer.py; docs/audits/perf-snapshot-tail-2026-11-29.md; tests/unit/test_the_tail_names_the_reports_parts.py
+Guard:     test_the_tail_names_the_reports_parts.py
+Mutation:  part() appending a top-level row reddens the tail_us clause; dropping the `fold` part reddens the names clause
+```
+
+## Required Fix
+
+`progress.part(name)` records a sub-row into the enclosing `timed()` row's
+`parts` list, as `_CURRENT_CALLS` buffers calls, so `tail_us` and every
+total still sum top-level rows only. A part row is `{name, wall_us,
+workers?, shard_records_max_share?}`, with no VmHWM reset. The tracer wraps
+`records`, `correlation`, `fold`, `opens wait`, `declared-vs-used` and, with
+`--jobserver`, `jobserver readers`. `tail/v1` stays at v1: the field is
+additive. `parts[]` is on the `tail_part` vocabulary and the policy.
+
+Rejected: nested `timed()` rows, each a top-level row that double-counts
+the tail; a separate parts file, two ledgers that drift (UX-1078).
+
+## Out of Scope
+
+Worker-side CPU accounting, and parts on any other phase.
+
+## Acceptance Test
+
+A `bga snapshot` on the audit's 248,545-process log writes a `Plane 2
+report` row with all six part names, or five without `--jobserver`, covering
+at least 90% of the row's wall. `bga snapshot --list` totals are unchanged
+against `46463db6`.
+
+## Outcome (round 178, 2026-11-30)
+
+**Gap measured.** Before: the `Plane 2 report` row had `name`, `wall_us`,
+`peak_rss_bytes`, `calls`, `stage` and nothing inside its wall.
+
+**Close measured.** `load_and_summarize` inside `progress.timed`, on a
+generated log (300 sandboxes x 300 processes, 3 shards):
+
+```text
+{"name": "Plane 2 report", "wall_us": 3860489, "parts": [
+ {"name": "records", "wall_us": 1625417, "workers": 3, "shard_records_max_share": 0.3495},
+ {"name": "correlation", "wall_us": 1}, {"name": "fold", "wall_us": 2221031},
+ {"name": "opens wait", "wall_us": 7876}, {"name": "declared-vs-used", "wall_us": 1}]}
+parts / wall = 0.9984
+```
+
+`tail_us` sums the one phase. The 248,545-process log is not in this
+container: its 90% and the `--list` comparison are unmeasured here.
+
+| mutation | reddened |
+|---|---|
+| `part()` also appends a top-level row | the `tail_us` clause and the parts clause, 3 failed |
+| the `fold` part dropped | the names clause, 1 failed |
+| the largest shard's share not noted | the records clause, 1 failed |
+| the part-name policy `B:tail_part` -> `C` | the off-list-name clause, 1 failed |
+| every launch refused, `workers` left at N | the refused-launch clause, 1 failed |
+| the `jobserver readers` part moved out of `timed("Plane 2 report")` | the placement clause, 1 failed |
+
+**Deviation.** The 248,545-process Acceptance log was absent in this container, so
+coverage was measured on a 300x300 generated log: 0.998 of
+`load_and_summarize`. `main`'s row also holds `read_element_projects`,
+`report_block` and `json.dump`, which are not parts. A refused launch of
+every shard reports `workers` 1: one in-process pass is what ran.

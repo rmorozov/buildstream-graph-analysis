@@ -3954,15 +3954,17 @@ def parse_records(
         return _one_shard(raw_log_path, correlating)
     started = [pool.start("records", shard, workers) for shard in range(workers)]
     if all(job is None for job in started):  # every launch refused: one pass, not one per shard
+        progress.part_note(workers=1)  # one in-process pass is what ran
         return _one_shard(raw_log_path, correlating)
     tick = progress.ticker("parsing trace shards", total=workers)
-    stores, durations, counts, parsed = [], _SandboxDurations(), {"fork_only": 0, "unmatched": 0}, 0
+    stores, durations, counts, parsed, sizes = [], _SandboxDurations(), {"fork_only": 0, "unmatched": 0}, 0, []
     for done, (shard, job) in enumerate(zip(range(workers), started), 1):
         result = pool.result(job)
         part, part_durations, part_counts, part_parsed = (
             result if result is not None else shard_records(raw_log_path, shard, workers)
         )
         tick.step(done)
+        sizes.append(len(part))
         stores.append(part)
         durations.merge(part_durations)
         del part, result
@@ -3970,6 +3972,7 @@ def parse_records(
             counts[key] += part_counts[key]
         parsed += part_parsed
     tick.done()
+    progress.part_note(shard_records_max_share=round(max(sizes) / max(sum(sizes), 1), 4))
     return MergedShards(stores, durations), counts, parsed
 
 
@@ -8560,9 +8563,11 @@ def load_and_summarize(
     try:
         opens_job = pool.start("opens") if pool else None
         # A list the fold empties, so the packed store dies at its `del`, not with this frame.
-        parsed_records = list(
-            parse_records(raw_log_path, workers, pool, _correlates(invocation_log_path, plane1_log_path))
-        )
+        with progress.part("records"):
+            progress.part_note(workers=workers)
+            parsed_records = list(
+                parse_records(raw_log_path, workers, pool, _correlates(invocation_log_path, plane1_log_path))
+            )
         return _summarize_records(
             raw_log_path,
             parsed_records,
@@ -8659,27 +8664,28 @@ def _summarize_records(
     # *ordinary* second run of UX-126's loop - never creates the file,
     # and this used to raise FileNotFoundError from inside the capture,
     # after the build, discarding a report that was otherwise complete.
-    # `_correlates`, spelled out so the type checker narrows both paths.
-    if invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path:
-        with open(invocation_log_path, errors="replace") as handle:
-            invocations = [json.loads(line) for line in handle if line.strip()]
-        spans = build_spans_from_wrapped_log(plane1_log_path)
-        # UX-64: give the correlation real intervals rather than start
-        # instants. Under `--builders 4` an instant sits inside four
-        # overlapping spans and resolves almost nothing.
-        logs = element_command_digests(plane1_log_path, element_logs_dir)
-        correlation = correlate_invocations(
-            invocations,
-            spans,
-            durations=records.durations.finish(),
-            command_digests=logs.digests,
-            settled=logs.settled,
-        )
-        correlation["element_logs_missing"] = len(logs.missing)
-        correlation["element_logs_without_commands"] = len(logs.without)
-        correlation["element_logs_unended"] = len(logs.unended)
-        correlation["element_logs_no_sandbox"] = len(logs.no_sandbox)
-        correlation["elements_in_plane1"] = len(spans)
+    with progress.part("correlation"):
+        # `_correlates`, spelled out so the type checker narrows both paths.
+        if invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path:
+            with open(invocation_log_path, errors="replace") as handle:
+                invocations = [json.loads(line) for line in handle if line.strip()]
+            spans = build_spans_from_wrapped_log(plane1_log_path)
+            # UX-64: give the correlation real intervals rather than start
+            # instants. Under `--builders 4` an instant sits inside four
+            # overlapping spans and resolves almost nothing.
+            logs = element_command_digests(plane1_log_path, element_logs_dir)
+            correlation = correlate_invocations(
+                invocations,
+                spans,
+                durations=records.durations.finish(),
+                command_digests=logs.digests,
+                settled=logs.settled,
+            )
+            correlation["element_logs_missing"] = len(logs.missing)
+            correlation["element_logs_without_commands"] = len(logs.without)
+            correlation["element_logs_unended"] = len(logs.unended)
+            correlation["element_logs_no_sandbox"] = len(logs.no_sandbox)
+            correlation["elements_in_plane1"] = len(spans)
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
     resolved, junction_names = resolve_junction_names(sandboxes, element_projects, (correlation or {}).get("resolved"))
 
@@ -8691,13 +8697,14 @@ def _summarize_records(
     # there is no list left to rewrite afterwards.
     # UX-1358: the sampled CPU windows, keyed by the same correction, before the fold drops the records.
     cpu_windows = element_cpu_windows(read_element_cpu_samples(cpu_samples_path or ""), resolved)
-    fold = Plane2Fold(resolved=resolved, cpu_windows=cpu_windows)
-    for record in records.merged():
-        fold.add(record)
-    del records
-    if correlation is not None:
-        correlation["relabelled_processes"] = fold.relabelled
-    report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)
+    with progress.part("fold"):
+        fold = Plane2Fold(resolved=resolved, cpu_windows=cpu_windows)
+        for record in records.merged():
+            fold.add(record)
+        del records
+        if correlation is not None:
+            correlation["relabelled_processes"] = fold.relabelled
+        report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)
     if spine_policy:
         report["spine_policy"] = spine_policy
     report["junction_names"] = junction_names
@@ -8705,12 +8712,13 @@ def _summarize_records(
     # UX-46: only attempted when a project directory is available, since
     # it needs `bst artifact list-contents` and the project's own
     # declared dependency edges.
-    reader = pool.result(opens_job) if pool else None
-    if reader is not None:
-        opens_by_element = reader.finish(resolved)
-    else:
-        with _open_maybe_gzipped(raw_log_path) as handle:
-            opens_by_element = parse_open_lines(handle, open_element_overrides=resolved)
+    with progress.part("opens wait"):
+        reader = pool.result(opens_job) if pool else None
+        if reader is not None:
+            opens_by_element = reader.finish(resolved)
+        else:
+            with _open_maybe_gzipped(raw_log_path) as handle:
+                opens_by_element = parse_open_lines(handle, open_element_overrides=resolved)
     # UX-107: the elements this analysis must speak about are not only the
     # ones with opens. An element built entirely by static processes has
     # none at all, and dropping it here is what made the analysis silent
@@ -8728,23 +8736,24 @@ def _summarize_records(
         element for element, entry in element_coverage.items() if element != "unknown" and not entry["opens_covered"]
     }
     analysed = sorted(set(opens_by_element) | unmeasured)
-    if project_dir and analysed and (opens_by_element or unmeasured):
-        declared = read_declared_build_deps(project_dir, analysed)
-        # UX-1320: a junctioned element's file is not under this project's element path.
-        build_deps = getattr(element_projects, "build_deps", {})
-        declared.update({e: build_deps[e] for e in analysed if e not in declared and e in build_deps})
-        needed = {dep for deps in declared.values() for dep in deps}
-        contents = read_artifact_contents(project_dir, sorted(needed))
-        report["declared_vs_used"] = compute_declared_vs_used(
-            opens_by_element,
-            declared,
-            contents,
-            element_kinds=read_element_kinds(project_dir),
-            # UX-107: computed over the hook-covered processes, and told
-            # to say so - the alternative is a finding that reads "no
-            # unused dependencies" when it means "nobody could look".
-            opens_coverage=element_coverage,
-        )
+    with progress.part("declared-vs-used"):
+        if project_dir and analysed and (opens_by_element or unmeasured):
+            declared = read_declared_build_deps(project_dir, analysed)
+            # UX-1320: a junctioned element's file is not under this project's element path.
+            build_deps = getattr(element_projects, "build_deps", {})
+            declared.update({e: build_deps[e] for e in analysed if e not in declared and e in build_deps})
+            needed = {dep for deps in declared.values() for dep in deps}
+            contents = read_artifact_contents(project_dir, sorted(needed))
+            report["declared_vs_used"] = compute_declared_vs_used(
+                opens_by_element,
+                declared,
+                contents,
+                element_kinds=read_element_kinds(project_dir),
+                # UX-107: computed over the hook-covered processes, and told
+                # to say so - the alternative is a finding that reads "no
+                # unused dependencies" when it means "nobody could look".
+                opens_coverage=element_coverage,
+            )
 
     # UX-105: what the hook *could not* have seen, measured from the
     # staged roots rather than left to a footnote that fires identically
@@ -10662,8 +10671,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                     # UX-847/UX-892: the raw ledger's own pid map and each
                     # element's wrapped-tool pids/end times - read once, here,
                     # for `summarize_jobserver_tokens_by_element` below.
-                    tool_pids, element_ends = read_jobserver_tool_pids(raw_log_path)
-                    pid_to_element = read_pid_to_element(raw_log_path)
+                    with progress.part("jobserver readers"):
+                        tool_pids, element_ends = read_jobserver_tool_pids(raw_log_path)
+                        pid_to_element = read_pid_to_element(raw_log_path)
                 report.update(
                     report_block(
                         {

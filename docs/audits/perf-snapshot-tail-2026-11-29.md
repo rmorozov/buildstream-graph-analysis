@@ -274,7 +274,13 @@ def run():
             seen = dict(invocation_log_path=inv, plane1_log_path=raw + ".build.log", element_logs_dir=raw + ".logs")
         else:
             seen = dict(plane1_log_path=os.path.join(cur, "build.log"))
-        report = t.load_and_summarize(raw, **seen)
+        from bga import progress
+
+        progress.reset_ledger()
+        with progress.timed("Plane 2 report"):
+            report = t.load_and_summarize(raw, **seen)
+        for p in progress.ledger()["phases"][0].get("parts", []):
+            print(f"  {p['name']}: {p['wall_us'] / 1e6:.1f}s {p.get('workers', '')} {p.get('shard_records_max_share', '')}", file=sys.stderr)
         if calls:
             print(f"  (PackedRecords.record {calls[0]} for {report['process_count']} processes)", file=sys.stderr)
         sha = hashlib.sha256(json.dumps(report, sort_keys=True).encode()).hexdigest()[:16]

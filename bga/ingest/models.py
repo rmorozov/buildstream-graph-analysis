@@ -702,6 +702,8 @@ class AnalysisResult:
     resource_blast: Optional[dict] = None
     # UX-1327: the run rolled up by junction prefix; `None` when no element is junctioned.
     by_junction: Optional[dict] = None
+    # UX-1401: the build edges whose removal prunes the closure, priced by work removed; `None` on a section report.
+    pruning_edges: Optional[dict] = None
     # UX-202: Plane 2's own coverage of this build, set by
     # `cli._attach_plane2_capacity` when a Plane 2 report is in hand.
     # `None` without one (UX-697: was set but undeclared).

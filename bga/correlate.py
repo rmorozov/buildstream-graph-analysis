@@ -62,6 +62,16 @@ _COMPUTE_BOUND_CORES = 1.25
 # UX-1358: above this share of its sampled time at or under one core busy, an element is not "already
 # compute-bound" whatever its mean - on fdsdk `bootstrap/gcc.bst` spent 405.6 s of 40.2 min in one autoreconf loop.
 _SERIAL_SHARE_LINE = 0.15
+# UX-1402: microseconds of serial stretch over which an element is not "already compute-bound" whatever its share -
+# fdsdk bootstrap/gcc.bst ran 292 s serial, 13.9% of its sampled span.
+_SERIAL_MINUTES_LINE = 120 * US_PER_S
+# UX-1397: over this share of its span starved by siblings (host idle under one core, below its own uncontended rate),
+# or for a report without starved time, overlapped by sibling builds, an element is not "already compute-bound".
+_STARVED_SHARE_LINE = 0.15
+# UX-1397 review: a starved part under the page's 1 ms resolution is rounding between two sums, not a reading.
+_STARVED_PART_FLOOR_US = 1_000
+# UX-1397: how many overlapping Plane 1 builds a starved line names.
+_SIBLINGS_SHOWN = 3
 # UX-1358: why a join row has no serial share, when its native report has no sampled serial fields at all.
 _SERIAL_NOT_MEASURED = "the native report has no sampled serial time"
 
@@ -280,6 +290,9 @@ class ElementJoin:
     serial_binary: Optional[dict] = None
     # UX-1358: sampled wall time at or under one core busy, its share, and who held it - or `known` false and why.
     serial_stretch: Optional[dict] = None
+    # UX-1397: sampled time starved by sibling builds, and the Plane 1 builds overlapping this one.
+    starved: Optional[dict] = None
+    siblings: Optional[dict] = None
     peak_rss_bytes: Optional[int] = None
     worst_redundancy: Optional[dict] = None
     redundancy_count: int = 0
@@ -426,6 +439,61 @@ def _serial_stretch_view(entry: dict) -> dict:
     }
 
 
+def _starved_view(entry: dict) -> dict:
+    """UX-1397: one `per_element_parallelism` row's starved-time fields, as the join carries them."""
+    if entry.get("starved_unknown") or entry.get("starved_wall_s") is None:
+        return {"known": False, "reason": entry.get("starved_unknown") or "no CPU samples for this element"}
+    return {
+        "known": True,
+        "wall_us": s_to_us(entry["starved_wall_s"]),
+        "lost_us": s_to_us(entry.get("starved_lost_s") or 0.0),
+        "uncontended_cores": entry.get("uncontended_cores"),
+        "span_us": s_to_us(entry.get("element_span_s") or 0.0),
+        # UX-1397 review: absent from a report that published only the aggregates - the cause is then unattributed.
+        "sibling_wall_us": s_to_us(entry.get("starved_sibling_wall_s")),
+        "sibling_lost_us": s_to_us(entry.get("starved_sibling_lost_s")),
+        "unattributed_wall_us": s_to_us(entry.get("starved_unattributed_wall_s")) or 0,
+        "unattributed_lost_us": s_to_us(entry.get("starved_unattributed_lost_s")) or 0,
+        "siblings": [
+            {"element": sibling["element"], "wall_us": s_to_us(sibling["wall_s"])}
+            for sibling in entry.get("starved_siblings") or []
+        ],
+    }
+
+
+def _plane1_siblings(tasks, wanted: set) -> dict[str, dict]:
+    """UX-1397: per wanted element, the other Plane 1 BUILD spans overlapping its own, longest first; none, absent."""
+    from .ingest.models import TaskKind
+
+    # Normalized tasks only: a raw `TaskSpan` carries no clamped start/finish.
+    timed = [(getattr(t, "start_us", None), getattr(t, "finish_us", None), t) for t in tasks or ()]
+    spans = sorted(
+        (start, finish, t.task_key.element_uid)
+        for start, finish, t in timed
+        if t.task_key.task_kind == TaskKind.BUILD and start is not None and finish is not None and finish > start
+    )
+    out: dict[str, dict] = {}
+    for lo, hi, uid in spans:
+        if uid not in wanted:
+            continue
+        cuts = sorted((max(a, lo), min(b, hi), other) for a, b, other in spans if other != uid and a < hi and b > lo)
+        if not cuts:
+            continue
+        by_other: collections.Counter = collections.Counter()
+        union, reach = 0, lo
+        for a, b, other in cuts:
+            by_other[other] += b - a
+            union += max(0, b - max(a, reach))
+            reach = max(reach, b)
+        ranked = sorted(by_other.items(), key=lambda kv: (-kv[1], kv[0]))[:_SIBLINGS_SHOWN]
+        out[uid] = {
+            "span_us": hi - lo,
+            "overlap_us": union,
+            "elements": [{"element": other, "overlap_us": us} for other, us in ranked],
+        }
+    return out
+
+
 def _plane2_view(native_report: dict) -> dict[str, dict]:
     """Per-element Plane 2 facts, keyed by the same element UID."""
     view: dict[str, dict] = {}
@@ -447,6 +515,9 @@ def _plane2_view(native_report: dict) -> dict[str, dict]:
         # UX-1358: absent from a report written before the producer sampled it.
         if "cpu_sampled_s" in entry:
             view[element]["serial_stretch"] = _serial_stretch_view(entry)
+        # UX-1397: absent from a report written before the producer derived it.
+        if "starved_wall_s" in entry:
+            view[element]["starved"] = _starved_view(entry)
 
     cpu_time = native_report.get("cpu_time") or {}
     for element, entry in (cpu_time.get("per_element") or {}).items():
@@ -601,6 +672,24 @@ def _connected_edge_groups(edges: list[tuple]) -> list[list[tuple]]:
     return [sorted(group) for _root, group in sorted(groups.items())]
 
 
+def without_edges(tasks, edges, pruned=frozenset()) -> list:
+    """`tasks` with every `(predecessor, successor)` element pair in `edges` unwired and `pruned` elements gone."""
+    from dataclasses import replace
+
+    removed = set(edges)
+    element_of = {str(task.task_key): task.task_key.element_uid for task in tasks}
+
+    def keep(successor_key: str, dependency_key: str) -> bool:
+        pair = (element_of.get(dependency_key), element_of.get(successor_key))
+        return pair not in removed and pair[0] not in pruned
+
+    return [
+        replace(task, dependencies=[dep for dep in task.dependencies if keep(str(task.task_key), dep)])
+        for task in tasks
+        if task.task_key.element_uid not in pruned
+    ]
+
+
 def project_without_edges(
     tasks,
     run_context,
@@ -617,29 +706,15 @@ def project_without_edges(
     Returns None when there is nothing to replay, rather than a zero that
     would read as "this change saves everything".
     """
-    from dataclasses import replace
-
     from .floors.capacity import compute_default_capacities
     from .replay.scheduler import ReplayScheduler
 
     if not tasks:
         return None
-    removed = set(edges)
-    element_of = {str(task.task_key): task.task_key.element_uid for task in tasks}
-
-    def keep(successor_key: str, dependency_key: str) -> bool:
-        pair = (element_of.get(dependency_key), element_of.get(successor_key))
-        return pair not in removed and pair[0] not in pruned
-
-    rewired = [
-        replace(task, dependencies=[dep for dep in task.dependencies if keep(str(task.task_key), dep)])
-        for task in tasks
-        if task.task_key.element_uid not in pruned
-    ]
     if capacities is None:
         capacities = compute_default_capacities(run_context)
     before = ReplayScheduler(list(tasks), run_context).replay(capacities)
-    after = ReplayScheduler(rewired, run_context).replay(capacities)
+    after = ReplayScheduler(without_edges(tasks, edges, pruned), run_context).replay(capacities)
     return {
         'replayed_baseline_us': before.makespan_us,
         'projected_us': after.makespan_us,
@@ -707,7 +782,30 @@ def _is_next_in_run(previous: str, name: str) -> bool:
     return a.isalnum() and b.isalnum() and ord(b) == ord(a) + 1
 
 
+def _grouped_serial_stretch(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
+    """UX-1402: each element's stretch, never the first member's alone."""
+    stretches = [(e['element'], e.get('serial_stretch') or {}) for e in entries]
+    if not all(s.get('known') for _, s in stretches):
+        return None
+    each = ", ".join(
+        f"{element} {qty.duration(s['wall_us'])} ({qty.share(s.get('share') or 0.0)})"
+        + (f" most in `{s['owners'][0]['signature'][:60]}`" if s.get('owners') else "")
+        for element, s in stretches
+    )
+    jobs = {e.get('requested_jobs') for e in entries}
+    return (
+        f"serial stretch at or under {stretches[0][1].get('cores_line') or 1.25:.2f} cores busy, over the "
+        f"{qty.share(_SERIAL_SHARE_LINE)} or the {qty.duration(_SERIAL_MINUTES_LINE)} line: {each}"
+        + _serial_cause(jobs.pop() if len(jobs) == 1 else None)
+    )
+
+
 def _grouped_line(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
+    """`_grouped_shared_line`, or a finding's own grouped line where one is registered."""
+    return _GROUPED_LINES.get(finding_id, _grouped_shared_line)(finding_id, entries, text)
+
+
+def _grouped_shared_line(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
     """One line standing in for `len(entries)` identical ones.
 
     Returns None for a finding whose per-element figures do not
@@ -796,6 +894,27 @@ def _grouped_line(finding_id: str, entries: list[dict], text: str) -> Optional[s
     return None
 
 
+def _grouped_starved(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
+    """UX-1397: each member's own starved reading under the one heading its id names, never the first member's alone."""
+    each = [
+        (e['element'], dict(_starved_summary(e.get('starved'), e.get('siblings'))).get(finding_id)) for e in entries
+    ]
+    if not all(body for _, body in each):
+        return None
+    return f"{_STARVED_HEADS[finding_id]}, so this does not call them compute-bound: " + "; ".join(
+        f"{element} {body}" for element, body in each
+    )
+
+
+_GROUPED_LINES = {
+    'serial-stretch': _grouped_serial_stretch,
+    **dict.fromkeys(
+        ('starved-by-siblings', 'starved-by-outside-load', 'starved-cause-not-attributed', 'contention-not-measured'),
+        _grouped_starved,
+    ),
+}
+
+
 def _grouped_blocks(actionable: list[dict]) -> list[tuple]:
     """Partition `actionable` into (elements, entries, signature) groups.
 
@@ -852,8 +971,92 @@ def _group_header(elements: list[str], entries: list[dict]) -> str:
     return f"{_name_elements(elements)} ({', '.join(parts)}):"
 
 
-def _compute_bound_step(joined: ElementJoin, impact: str) -> tuple:
-    """UX-1358: compute-bound only under `_SERIAL_SHARE_LINE` of sampled serial time; over it, the stretch; unsampled, unknown."""
+def _compute_bound_step(joined: ElementJoin, impact: str) -> list[tuple]:
+    """UX-1358/UX-1397: "already compute-bound" only when neither the serial step nor the starved step has a line."""
+    serial = _serial_step(joined, impact)
+    steps = [serial] if serial else []
+    for finding_id, body in _starved_summary(joined.starved, joined.siblings):
+        steps.append(
+            (
+                _EVIDENCE_PARALLELISM,
+                finding_id,
+                f"{impact} — {_STARVED_HEADS[finding_id]}: {body}, so this does not call it compute-bound",
+            )
+        )
+    return steps or [
+        (
+            _EVIDENCE_PARALLELISM,
+            'already-compute-bound',
+            f"{impact} — already compute-bound at {joined.cores_busy:.2f} cores busy, so there is nothing to gain "
+            f"from its parallelism; shortening it means less work",
+        )
+    ]
+
+
+# UX-1397: what each starved reading is called, alone and as a group's heading.
+_STARVED_HEADS = {
+    'starved-by-siblings': "starved by sibling builds",
+    'starved-by-outside-load': "starved by load outside this build",
+    'starved-cause-not-attributed': "contention measured, cause not attributed",
+    'contention-not-measured': "contention not measured",
+}
+
+
+def _starved_summary(starved: Optional[dict], siblings: Optional[dict]) -> list[tuple[str, str]]:
+    """UX-1397: `(id, body)` per reading - measured starved time split by whether another element was building in those
+    windows, or unattributed from aggregates alone; else, unmeasured, the Plane 1 sibling overlap."""
+    if starved and starved.get("known"):
+        span_us = starved.get("span_us") or 0
+        if not span_us or starved["wall_us"] <= _STARVED_SHARE_LINE * span_us:
+            return []
+        rate = (
+            f"ran on a host with no core idle, below the {starved.get('uncontended_cores') or 0:.2f} cores busy "
+            f"it reached with one free"
+        )
+
+        def part(wall_us, lost_us, where):
+            return (
+                f"{qty.duration(wall_us)} of its {qty.duration(span_us)} ({qty.share(wall_us / span_us)}) {rate}"
+                f"{where} — about {qty.duration(lost_us)} lost to it"
+            )
+
+        wall_us, lost_us = starved["wall_us"], starved.get("lost_us") or 0
+        if starved.get("sibling_wall_us") is None:
+            return [('starved-cause-not-attributed', part(wall_us, lost_us, ""))]
+        sibling_us, sibling_lost_us = starved["sibling_wall_us"], starved.get("sibling_lost_us") or 0
+        names = ", ".join(f"{s['element']} ({qty.duration(s['wall_us'])})" for s in starved.get("siblings") or [])
+        unknown_us, unknown_lost_us = starved.get("unattributed_wall_us") or 0, starved.get("unattributed_lost_us") or 0
+        steps = []
+        if sibling_us >= _STARVED_PART_FLOOR_US:
+            steps.append(('starved-by-siblings', part(sibling_us, sibling_lost_us, f", beside {names}")))
+        if unknown_us >= _STARVED_PART_FLOOR_US:
+            where = ", while another element may have been building"
+            steps.append(('starved-cause-not-attributed', part(unknown_us, unknown_lost_us, where)))
+        outside_us = wall_us - sibling_us - unknown_us
+        if outside_us >= _STARVED_PART_FLOOR_US:
+            outside_lost_us = lost_us - sibling_lost_us - unknown_lost_us
+            steps.append(
+                ('starved-by-outside-load', part(outside_us, outside_lost_us, ", with no other element building"))
+            )
+        return steps
+    siblings = siblings or {}
+    span_us = siblings.get("span_us") or 0
+    overlap_us = siblings.get("overlap_us") or 0
+    if not span_us or overlap_us < _STARVED_SHARE_LINE * span_us:
+        return []
+    names = ", ".join(sibling["element"] for sibling in siblings.get("elements") or [])
+    reason = (starved or {}).get("reason") or "the native report has no starved time"
+    return [
+        (
+            'contention-not-measured',
+            f"{reason}, beside {names} for {qty.duration(overlap_us)} of its {qty.duration(span_us)} "
+            f"({qty.share(overlap_us / span_us)})",
+        )
+    ]
+
+
+def _serial_step(joined: ElementJoin, impact: str) -> Optional[tuple]:
+    """UX-1358: under both serial lines (share, UX-1402 minutes), nothing; over either, the stretch; unsampled, unknown."""
     stretch = joined.serial_stretch or {"known": False, "reason": _SERIAL_NOT_MEASURED}
     if not stretch.get("known"):
         return (
@@ -863,24 +1066,24 @@ def _compute_bound_step(joined: ElementJoin, impact: str) -> tuple:
             f"({stretch.get('reason') or _SERIAL_NOT_MEASURED}), so this does not call it compute-bound",
         )
     share = stretch.get("share") or 0.0
-    if share <= _SERIAL_SHARE_LINE:
-        return (
-            _EVIDENCE_PARALLELISM,
-            'already-compute-bound',
-            f"{impact} — already compute-bound at {joined.cores_busy:.2f} cores busy, so there is nothing to gain "
-            f"from its parallelism; shortening it means less work",
-        )
+    wall_us = stretch.get("wall_us") or 0
+    over_share = share > _SERIAL_SHARE_LINE
+    if not (over_share or wall_us >= _SERIAL_MINUTES_LINE):
+        return None
     owners = ", ".join(
         f"`{owner['signature'][:60]}` ({qty.duration(owner['wall_us'])})" for owner in stretch.get("owners") or []
     )
     alive = stretch.get("observed_process_concurrency")
     decided_us = stretch['sampled_us'] - stretch.get('contended_us', 0)
+    crossed = [f"the {qty.share(_SERIAL_SHARE_LINE)} line"] if over_share else []
+    if wall_us >= _SERIAL_MINUTES_LINE:
+        crossed.append(f"the {qty.duration(_SERIAL_MINUTES_LINE)} line")
     return (
         _EVIDENCE_PARALLELISM,
         'serial-stretch',
         f"{impact} — {qty.duration(stretch['wall_us'])} of its {qty.duration(decided_us)} sampled with a core free "
-        f"({qty.share(share)}) ran at or under {stretch.get('cores_line') or 1.25:.2f} cores busy, over the "
-        f"{qty.share(_SERIAL_SHARE_LINE)} line"
+        f"({qty.share(share)}) ran at or under {stretch.get('cores_line') or 1.25:.2f} cores busy, over "
+        + " and ".join(crossed)
         + (f", with {alive:.1f} processes alive on average" if alive is not None else "")
         + (f", most of it in {owners}" if owners else "")
         + _serial_cause(joined.requested_jobs),
@@ -1002,7 +1205,7 @@ def _recommend(joined: ElementJoin, memory_envelope_available: bool = False) -> 
             # Deliberately phrased as a *negative* result. Its value is
             # ruling the micro plane out, so the reader stops looking
             # there - not as a thing to go and do.
-            ranked.append(_compute_bound_step(joined, _impact()))
+            ranked.extend(_compute_bound_step(joined, _impact()))
 
     ranked.extend(_width_unused_step(unused, ranked, _impact, joined))
 
@@ -2961,6 +3164,7 @@ def correlate(
     if host_logical and host_physical and host_physical != host_logical:
         host_cores = f" of {hostinfo.core_denominators(host_logical, host_physical)}"
 
+    siblings = _plane1_siblings(tasks, set(plane2))
     joined: list[ElementJoin] = []
     for element in sorted(set(plane1) | set(plane2)):
         p1 = plane1.get(element, {})
@@ -2992,6 +3196,8 @@ def correlate(
             dominant_binary=p2.get("dominant_binary"),
             serial_binary=p2.get("serial_binary"),
             serial_stretch=p2.get("serial_stretch"),
+            starved=p2.get("starved"),
+            siblings=siblings.get(element),
             peak_rss_bytes=p2.get("peak_rss_bytes"),
             worst_redundancy=p2.get("worst_redundancy"),
             redundancy_count=p2.get("redundancy_count", 0),

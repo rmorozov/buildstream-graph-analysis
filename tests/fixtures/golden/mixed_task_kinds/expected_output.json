@@ -97,7 +97,8 @@
             "detail": [
                 "    That is exactly the sum of their individual savings, so they are separate pieces of work that do not overlap",
                 "    In this order: base.bst (8 ms) -> lib.bst (4 ms) -> extra.bst (3 ms)",
-                "    Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 3 enters here and not there"
+                "    Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 3 enters here and not there",
+                "    (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)"
             ],
             "elements": [
                 "base.bst",
@@ -115,7 +116,7 @@
                 "command": "bga blast base.bst <run>"
             },
             "reader": "local-optimizer",
-            "copy_text": "BGA finding: 11 ms (68.8% of the build) is what the top 3 are worth together\n      That is exactly the sum of their individual savings, so they are separate pieces of work that do not overlap\n      In this order: base.bst (8 ms) -> lib.bst (4 ms) -> extra.bst (3 ms)\n      Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 3 enters here and not there\n  joint_saving_us 11 ms\n  sum_of_individual_us 11 ms\n  savings_add True\n  relation add\n  Elements: base.bst, lib.bst, extra.bst\n  Run: golden-fixture-manifest-hash-v1",
+            "copy_text": "BGA finding: 11 ms (68.8% of the build) is what the top 3 are worth together\n      That is exactly the sum of their individual savings, so they are separate pieces of work that do not overlap\n      In this order: base.bst (8 ms) -> lib.bst (4 ms) -> extra.bst (3 ms)\n      Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 3 enters here and not there\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  joint_saving_us 11 ms\n  sum_of_individual_us 11 ms\n  savings_add True\n  relation add\n  Elements: base.bst, lib.bst, extra.bst\n  Run: golden-fixture-manifest-hash-v1",
             "trace_query": "waited-on-flow",
             "trace_queries": [
                 "waited-on-flow",
@@ -127,7 +128,8 @@
             "severity": "medium",
             "title": "2 downstream elements rebuild on a change to the widest-reaching element",
             "detail": [
-                "    base.bst (2 downstream), lib.bst (1 downstream) \u2014 the cost of touching them is not their own duration but everything downstream that has to be built again"
+                "    base.bst (2 downstream), lib.bst (1 downstream) \u2014 the cost of touching them is not their own duration but everything downstream that has to be built again",
+                "    -42.9% of the replayed build is pulled in by one edge: base.bst \u2192 lib.bst"
             ],
             "elements": [
                 "base.bst",
@@ -139,38 +141,8 @@
                 "command": "bga blast base.bst <run>"
             },
             "reader": "recipe-author",
-            "copy_text": "BGA finding: 2 downstream elements rebuild on a change to the widest-reaching element\n      base.bst (2 downstream), lib.bst (1 downstream) \u2014 the cost of touching them is not their own duration but everything downstream that has to be built again\n  Elements: base.bst, lib.bst\n  Run: golden-fixture-manifest-hash-v1",
+            "copy_text": "BGA finding: 2 downstream elements rebuild on a change to the widest-reaching element\n      base.bst (2 downstream), lib.bst (1 downstream) \u2014 the cost of touching them is not their own duration but everything downstream that has to be built again\n      -42.9% of the replayed build is pulled in by one edge: base.bst \u2192 lib.bst\n  Elements: base.bst, lib.bst\n  Run: golden-fixture-manifest-hash-v1",
             "trace_query": "dependency-wait"
-        },
-        {
-            "id": "latent-heavies",
-            "severity": "medium",
-            "title": "1 element off the critical path, worth nothing to fix today",
-            "detail": [
-                "    extra.bst (4 ms) \u2014 they bound how far shortening the chain can go",
-                "    (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)"
-            ],
-            "elements": [
-                "extra.bst"
-            ],
-            "evidence": {
-                "latent_heavies": [
-                    {
-                        "element_uid": "extra.bst",
-                        "duration_us": 4000
-                    }
-                ]
-            },
-            "step": {
-                "text": "Shorten the chain first: these wait off it."
-            },
-            "reader": "recipe-author",
-            "copy_text": "BGA finding: 1 element off the critical path, worth nothing to fix today\n      extra.bst (4 ms) \u2014 they bound how far shortening the chain can go\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  Elements: extra.bst\n  Run: golden-fixture-manifest-hash-v1",
-            "trace_query": "element-commands",
-            "trace_queries": [
-                "element-commands",
-                "executables-in-element"
-            ]
         },
         {
             "id": "fan-in-ranking",
@@ -318,8 +290,7 @@
             "question": "Is my element a problem, and what does changing it cost?",
             "leads_with": "blast-radius-reach",
             "findings": [
-                "blast-radius-reach",
-                "latent-heavies"
+                "blast-radius-reach"
             ]
         },
         {
@@ -1121,33 +1092,6 @@
             "unpublished_inputs": []
         },
         {
-            "claim": "latent-heavies",
-            "kind": "finding",
-            "document": "analyze/v7",
-            "evidence": [
-                {
-                    "path": "latent_heavies[0].duration_us",
-                    "resolved": true,
-                    "value": 4000,
-                    "quantity": "duration_us"
-                }
-            ],
-            "rule": {
-                "name": null,
-                "threshold": null,
-                "comparison": "present",
-                "observed_path": null,
-                "sentence": "Published whenever elements off the critical path are heavy enough to bound how far shortening the chain can go.",
-                "module": "bga/findings.py"
-            },
-            "trace_query": "element-commands",
-            "trace_queries": [
-                "element-commands",
-                "executables-in-element"
-            ],
-            "unpublished_inputs": []
-        },
-        {
             "claim": "fan-in-ranking",
             "kind": "finding",
             "document": "analyze/v7",
@@ -1282,10 +1226,10 @@
         }
     ],
     "document_shape": {
-        "leaves": 858,
+        "leaves": 829,
         "deepest_depth": 6,
         "deepest_path": "findings.[].evidence.rows.[].element_uid",
-        "deeper_than_three": 443,
-        "deeper_than_three_share": 0.5163170163170163
+        "deeper_than_three": 424,
+        "deeper_than_three_share": 0.51145958986731
     }
 }

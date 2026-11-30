@@ -30,10 +30,12 @@ UX-11's own prototype run).
 
 import contextlib
 import fnmatch
+import hashlib
 import json
 import os
 import re
 import select
+import shlex
 import signal
 import subprocess
 import sys
@@ -1232,12 +1234,52 @@ def spine_for_element(
     return spine if verdicts[element] else None
 
 
+def digest_command_lines(lines) -> Optional[str]:
+    """UX-1399: sha256 of the non-blank lines, each already stripped by its reader."""
+    kept = [line for line in lines if line]
+    return hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest() if kept else None
+
+
+def _shell_script(command: list[str]) -> Optional[str]:
+    """The script of `sh [-opts] -c [-opts] SCRIPT`, else None."""
+    if len(command) >= 3 and os.path.basename(command[0]) in ("sh", "bash") and "-c" in command[1:-1]:
+        return command[-1]
+    return None
+
+
+def sandbox_commands(args: list[str]) -> list[str]:
+    """The commands BuildStream's batch script runs, unquoted, in order."""
+    script = _shell_script(split_bwrap_args(args)[1])
+    if script is None:
+        return []
+    lexer = shlex.shlex(script, posix=True, punctuation_chars=True)
+    lexer.whitespace_split, lexer.commenters = True, ""
+    tokens = list(lexer)
+    commands, i = [], 0
+    while i + 4 <= len(tokens):
+        if tokens[i : i + 4] == ["(", "set", "-ex", ";"] and ")" in tokens[i + 4 :]:
+            end = tokens.index(")", i + 4)
+            item = tokens[i + 4 : end]
+            commands.append(_shell_script(item) or shlex.join(item))
+            i = end
+        i += 1
+    return commands or [script]
+
+
+def commands_digest(args: list[str]) -> Optional[str]:
+    """UX-1399: the per-sandbox key a build-root override does not collapse. Never raises."""
+    try:
+        return digest_command_lines(line.strip() for command in sandbox_commands(args) for line in command.splitlines())
+    except Exception:
+        return None
+
+
 def record_invocation(
     log_path: Optional[str],
     invocation_id: int,
     dir_tag: Optional[str],
     spine_traced: bool = False,
-    project: Optional[str] = None,
+    **fields: Optional[str],
 ) -> bool:
     """UX-56: one line per sandbox - `{id, started_at, dir_tag}`.
 
@@ -1269,8 +1311,9 @@ def record_invocation(
                     # policy skipped look identical in the trace, and only one of
                     # them is a coverage gap.
                     "spine_traced": spine_traced,
-                    # UX-1320: `--dir`'s project segment, the half a junctioned name needs.
-                    **({"project": project} if project else {}),
+                    # UX-1320 `project`: `--dir`'s project segment, the half a junctioned name needs.
+                    # UX-1399 `commands_digest`: what the sandbox runs, matched against its element's build log.
+                    **{name: value for name, value in fields.items() if value},
                 },
                 sort_keys=True,
             )
@@ -2003,6 +2046,7 @@ def main() -> int:
         element,
         spine_traced=bool(spine),
         project=extract_element_project(sys.argv[1:]),
+        commands_digest=commands_digest(sys.argv[1:]),
     )
     # UX-146: the bisection a user cannot otherwise perform. With this
     # set the shim is still on `$PATH` and still exec'd by

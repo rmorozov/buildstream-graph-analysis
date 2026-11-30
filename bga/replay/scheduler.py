@@ -11,7 +11,7 @@ import heapq
 import logging
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Optional, Union
 
 from ..floors.capacity import compute_default_capacities
 from ..ingest.models import Graph, RunContext, Trace
@@ -28,7 +28,8 @@ _KNEE_IMPROVEMENT_THRESHOLD = 0.05
 # UX-14 tier 2: a task's real calibration identity - (element_uid,
 # task_kind, phase), i.e. TaskKey minus attempt, the same identity
 # bga/floors/cold.py already uses for its own historical-run matching.
-CalibrationKey = tuple[str, str, str]
+# UX-1405: one capture's own points also carry the attempt.
+CalibrationKey = Union[tuple[str, str, str], tuple[str, str, str, int]]
 
 
 def build_contention_calibration(
@@ -622,7 +623,10 @@ class ReplayScheduler:
                 extrapolated_count = 0
                 for task in self.tasks:
                     cal_key = (task.task_key.element_uid, task.task_key.task_kind.value, task.task_key.phase)
-                    points = contention_calibration.get(cal_key)
+                    # UX-1405: a per-attempt key (one capture's own points) wins over the cross-run one.
+                    points = contention_calibration.get(
+                        (*cal_key, task.task_key.attempt)
+                    ) or contention_calibration.get(cal_key)
                     if not points or len({c for c, _ in points}) < 2:
                         continue  # no real cross-capacity data - keep tier 1's fixed duration
                     duration_us, extrapolated = _interpolate_calibrated_duration(points, cap)

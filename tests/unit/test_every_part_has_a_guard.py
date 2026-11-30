@@ -88,6 +88,8 @@ ANALYSIS_ADDITIONS = {
     "fingerprint",
     # `UX-1327`: the run rolled up by junction prefix.
     "by_junction",
+    # `UX-1401`: the pruning edges, read only by the `pruning-edge` finding.
+    "pruning_edges",
 }
 
 # Likewise for 32.1's six against what `load_run_context` reads.

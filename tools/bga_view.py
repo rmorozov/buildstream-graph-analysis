@@ -558,12 +558,13 @@ def whatif_answer(run: str, elements, edges=()) -> dict:
     import pathlib
 
     from bga.analyzer import BuildEfficiencyAnalyzer
-    from bga.edge_whatif import answer
+    from bga.edge_whatif import answer, native_report_beside
 
     directory = pathlib.Path(run)
     analyzer = BuildEfficiencyAnalyzer()
     analyzer.load(directory)
-    return answer(analyzer, analyzer.analyze(directory), list(elements), list(edges))
+    report = native_report_beside(directory) if edges else None
+    return answer(analyzer, analyzer.analyze(directory), list(elements), list(edges), report)
 
 
 def blast_answer(run: str, target: str) -> dict:

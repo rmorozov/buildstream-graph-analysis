@@ -69,6 +69,7 @@ import bisect
 import contextlib
 import errno
 import fnmatch
+import functools
 import gzip
 import hashlib
 import itertools
@@ -86,8 +87,8 @@ import tempfile
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Iterable
-from typing import Optional
+from collections.abc import Callable, Iterable
+from typing import NamedTuple, Optional
 
 from bga import progress
 
@@ -160,6 +161,7 @@ from .native_trace.bwrap_shim import (
     _COMPILER_SAFE_POLICIES,
     _FD_DIRECT_POLICIES,
     _make_probe_cache_path,
+    digest_command_lines,
     style_for_make_version,
 )
 from .native_trace.bwrap_shim import __file__ as _bwrap_shim_source
@@ -4036,7 +4038,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
             if pending and pending[-1].get("ppid") != ev.get("ppid"):
                 if positions is not None:
                     positions.append(ev["_at"])
-                yield _open_record(pending[0], pending[-1], len(pending), reason="end-lost-pid-reused")
+                yield _open_record(pending[0], pending[-1], len(pending), "end-lost-pid-reused", bound_ts=ev["ts"])
                 pending.clear()
             pending.append(ev)
         elif ev["event"] == "END":
@@ -4139,7 +4141,9 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
     pair_tick.done()
 
 
-def _open_record(start_ev: dict, final_ev: dict, exec_chain: int, reason: str = "no-observed-exit") -> dict:
+def _open_record(
+    start_ev: dict, final_ev: dict, exec_chain: int, reason: str = "no-observed-exit", bound_ts: Optional[float] = None
+) -> dict:
     """A process whose exit was never seen.
 
     `reason` distinguishes the two ways that happens, because they are
@@ -4162,6 +4166,8 @@ def _open_record(start_ev: dict, final_ev: dict, exec_chain: int, reason: str = 
         "open_reason": reason,
         "src": start_ev.get("src", "hook"),
         "exec_chain": exec_chain,
+        # The instant the pid's next holder started: the old process was gone by then.
+        **({"end_bound_ts": bound_ts} if bound_ts is not None else {}),
     }
 
 
@@ -4977,6 +4983,12 @@ SERIAL_CORES_LINE = 1.25
 SERIAL_MIN_COVERAGE = 0.5
 # UX-1358: a low window is serial only with at least this many host cores idle beside it - else contended.
 SERIAL_IDLE_CORES = 1.0
+# UX-1397: the reference rate starved time is read against - a duration-weighted quantile of the free-core windows, so
+# one spike is not the rate - and the free-core seconds it needs before it is a reference at all.
+STARVED_REFERENCE_QUANTILE = 0.75
+STARVED_MIN_FREE_S = 30.0
+# UX-1397 review: how many other elements a starved stretch names, the ones overlapping it longest.
+STARVED_SIBLINGS_SHOWN = 3
 
 
 def _covered(stretches: list[tuple[float, float]]):
@@ -5070,6 +5082,155 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
     return fields
 
 
+def _weighted_quantile(ranked: list[tuple[float, float]], at: float) -> float:
+    """The first `(value, weight)` of the sorted `ranked` whose running weight reaches `at`."""
+    reached = 0.0
+    for value, weight in ranked:
+        reached += weight
+        if reached >= at:
+            return value
+    return ranked[-1][0]
+
+
+def _union_s(cuts: list[tuple[float, float]]) -> float:
+    """Seconds covered by the union of `cuts`."""
+    total, reach = 0.0, float("-inf")
+    for a, b in sorted(cuts):
+        total += max(0.0, b - max(a, reach))
+        reach = max(reach, b)
+    return total
+
+
+class _Runs:
+    """`(start, end, element)` runs sorted by start."""
+
+    def __init__(self, runs):
+        self.runs = sorted(runs)
+
+    def beside_each(self, element: str, windows) -> tuple[list[list[tuple[float, float, str]]], int]:
+        """Per window, in `windows`' order, the other elements' runs overlapping it, and the runs visited to find them.
+
+        One sweep: a run joins once its start passes and leaves once a later-starting window starts after its end."""
+        order = sorted(range(len(windows)), key=lambda i: windows[i][0])
+        found: list[list] = [[] for _ in windows]
+        live: list = []
+        nxt, visits = 0, 0
+        for i in order:
+            a, b = windows[i][0], windows[i][1]
+            while nxt < len(self.runs) and self.runs[nxt][0] < b:
+                if self.runs[nxt][2] != element and self.runs[nxt][1] > a:
+                    live.append(self.runs[nxt])
+                nxt, visits = nxt + 1, visits + 1
+            visits += len(live)
+            live = [run for run in live if run[1] > a]
+            found[i] = [run for run in live if run[0] < b]
+        return found, visits
+
+
+class _ActiveIntervals:
+    """UX-1397 review 3: when each element was certainly building (`certain`: its closed processes, merged) and when it
+    may have been (`maybe`: a lost exit's start to the reuse instant or the trace's end, and every CPU-sampled window).
+    Elsewhere it was certainly absent."""
+
+    def __init__(self, processes: dict[str, tuple[array.array, array.array]], maybe=()):
+        runs = []
+        for element, (starts, ends) in processes.items():
+            reach = None
+            for a, b in sorted(zip(starts, ends)):
+                if reach is not None and a <= reach[1]:
+                    reach[1] = max(reach[1], b)
+                    continue
+                reach = [a, b, element]
+                runs.append(reach)
+        self.certain = _Runs(tuple(run) for run in runs)
+        self.maybe = _Runs(maybe)
+
+
+def _starved_by_siblings(
+    starved: list[tuple[float, float, float]],
+    others: Optional[Callable[[], _ActiveIntervals]],
+    element: str,
+    reference: float,
+) -> dict:
+    """UX-1397 review: of the starved windows `(t0, t1, cores)`, the part another element was certainly building in, and
+    whose; the part only possibly so is unattributed, and the rest is load outside the build.
+
+    `others` None (no intervals) is a cause unknown: the sibling fields stay None, never read as no sibling. It is
+    called only when a window is starved, so a report with none never builds the index."""
+    fields = {
+        "starved_sibling_wall_s": None,
+        "starved_sibling_lost_s": None,
+        "starved_siblings": [],
+        "starved_unattributed_wall_s": None,
+        "starved_unattributed_lost_s": None,
+    }
+    if others is None:
+        return fields
+    wall, lost, unattributed, unattributed_lost, by_name = 0.0, 0.0, 0.0, 0.0, {}
+    certain, maybe = [], []
+    if starved:
+        active = others()
+        certain, maybe = active.certain.beside_each(element, starved)[0], active.maybe.beside_each(element, starved)[0]
+    for (a, b, cores), near, near_maybe in zip(starved, certain, maybe):
+        cuts = [(max(a, s), min(b, e), name) for s, e, name in near]
+        covered = _union_s([(x, y) for x, y, _ in cuts])
+        possible = [(max(a, s), min(b, e)) for s, e, _ in near_maybe]
+        unknown = _union_s([(x, y) for x, y, _ in cuts] + possible) - covered
+        wall += covered
+        lost += covered * (1.0 - cores / reference)
+        unattributed += unknown
+        unattributed_lost += unknown * (1.0 - cores / reference)
+        for x, y, name in cuts:
+            by_name[name] = by_name.get(name, 0.0) + y - x
+    ranked = sorted(by_name.items(), key=lambda kv: (-kv[1], kv[0]))[:STARVED_SIBLINGS_SHOWN]
+    return {
+        "starved_sibling_wall_s": wall,
+        "starved_sibling_lost_s": lost,
+        "starved_siblings": [{"element": name, "wall_s": seconds} for name, seconds in ranked],
+        "starved_unattributed_wall_s": unattributed,
+        "starved_unattributed_lost_s": unattributed_lost,
+    }
+
+
+def _starved_fields(windows, span: tuple[float, float], element: str, others=None) -> dict:
+    """UX-1397: sampled wall on a host with no core idle below the element's own free-core rate, its cost, and the part
+    of it another element of the trace (`others`: a callable for its `_ActiveIntervals`) was certainly building beside it."""
+    lo, hi = span
+    clipped = [(max(a, lo), min(b, hi), cores, idle) for a, b, cores, idle in windows or () if min(b, hi) > max(a, lo)]
+    fields = {
+        "uncontended_cores": None,
+        "starved_wall_s": None,
+        "starved_lost_s": None,
+        "starved_sibling_wall_s": None,
+        "starved_sibling_lost_s": None,
+        "starved_siblings": [],
+        "starved_unattributed_wall_s": None,
+        "starved_unattributed_lost_s": None,
+        "starved_unknown": None,
+    }
+    if not clipped:
+        return fields | {"starved_unknown": "no CPU samples for this element"}
+    free = sorted((cores, b - a) for a, b, cores, idle in clipped if idle is not None and idle >= SERIAL_IDLE_CORES)
+    free_s = sum(w for _, w in free)
+    if free_s < STARVED_MIN_FREE_S:
+        return fields | {
+            "starved_unknown": f"{free_s:.0f} s sampled with a host core idle, under the "
+            f"{STARVED_MIN_FREE_S:.0f} s a reference rate needs"
+        }
+    reference = _weighted_quantile(free, STARVED_REFERENCE_QUANTILE * free_s)
+    starved = [
+        (a, b, cores)
+        for a, b, cores, idle in clipped
+        if idle is not None and idle < SERIAL_IDLE_CORES and cores < reference
+    ]
+    return fields | {
+        "uncontended_cores": reference,
+        "starved_wall_s": sum(b - a for a, b, _ in starved),
+        "starved_lost_s": sum((b - a) * (1.0 - cores / reference) for a, b, cores in starved),
+        **_starved_by_siblings(starved, others, element, reference),
+    }
+
+
 def compute_per_element_parallelism(records: list[dict], cpu_windows: Optional[dict] = None) -> list[dict]:
     """UX-32: for each BuildStream element, how much parallelism its own
     native build system actually achieved - the question Plane 2 exists
@@ -5109,11 +5270,17 @@ class _PerElementParallelism:
         self.span: dict[str, list[float]] = {}
         self.owners: dict[str, list[tuple[float, float, str]]] = {}
         self.processes: dict[str, tuple[array.array, array.array]] = {}
+        # UX-1397 review 3: `(start, reuse instant or None)` of a process with no observed exit.
+        self.unexited: dict[str, list[tuple[float, Optional[float]]]] = {}
+        self.latest = float("-inf")
         self.cpu_windows = cpu_windows or {}
 
     def add(self, r):
         if r["open"] or r["end_ts"] is None:
+            if r.get("start_ts") is not None:
+                self.unexited.setdefault(r["element"], []).append((r["start_ts"], r.get("end_bound_ts")))
             return
+        self.latest = max(self.latest, r["end_ts"])
         element = r["element"]
         if element not in self.starts:
             self.starts[element] = array.array("d")
@@ -5148,8 +5315,20 @@ class _PerElementParallelism:
                 current = self.requested[element]
                 self.requested[element] = value if current is None else max(current, value)
 
+    def _active(self) -> _ActiveIntervals:
+        """Closed processes are certain. A lost exit is only possible: from its start to the trace's last finish when
+        nothing bounds it, to the reuse instant when a reused pid does. Every CPU-sampled window is possible too."""
+        maybe = []
+        for element, lost in self.unexited.items():
+            for at, bound in lost:
+                maybe.append((at, max(at, self.latest if bound is None else bound), element))
+        for element, rows in self.cpu_windows.items():
+            maybe.extend((a, b, element) for a, b, *_ in rows)
+        return _ActiveIntervals(self.processes, maybe)
+
     def finish(self):
         profiles = []
+        active = functools.cache(self._active)
         for element in self.starts:
             work_intervals = list(zip(self.starts[element], self.ends[element]))
             unclassified = self.unclassified[element]
@@ -5187,6 +5366,12 @@ class _PerElementParallelism:
                     "unclassified_binaries": dict(sorted(unclassified.items(), key=lambda kv: -kv[1])),
                     # UX-1358: sampled wall time at <= SERIAL_CORES_LINE cores busy, or unknown and why.
                     **serial,
+                    **_starved_fields(
+                        self.cpu_windows.get(element),
+                        (self.span[element][0], self.span[element][1]),
+                        element,
+                        active,
+                    ),
                 }
             )
         # Two distinct real findings, decided across the whole trace rather
@@ -6676,10 +6861,112 @@ class _SandboxDurations:
         return {key: last[key] - first[key] for key in first.keys() & last.keys() if last[key] >= first[key]}
 
 
+_RUNNING_COMMANDS_RE = re.compile(r"^\[[^\]]*\] START\s+.*: Running commands$")
+_BUILD_END_RE = re.compile(r"^\[[^\]]*\] (?:SUCCESS|FAILURE) .*: Build$")
+# A sandbox starts up to 0.46 s before the BUILD START line its wrapper reads (UX-64).
+DIGEST_SPAN_TOLERANCE_S = 1.0
+
+
+def log_command_digests(path: str) -> list[str]:
+    """UX-1399: one digest per complete `Running commands` block of an element's build log."""
+    return read_build_log(path)[0]
+
+
+def read_build_log(path: str) -> tuple[list[str], bool]:
+    """UX-1399: `(log_command_digests, whether the log reaches its terminal Build line)`."""
+    blocks: list[list[str]] = []
+    inside = ended = False
+    with open(path, errors="replace") as handle:
+        for line in handle:
+            line = line.rstrip("\n")
+            if _RUNNING_COMMANDS_RE.match(line):
+                blocks.append([])
+                inside = True
+            elif inside and (line.startswith("    ") or not line.strip()):
+                blocks[-1].append(line.strip())
+            else:
+                inside = False
+                ended = ended or bool(_BUILD_END_RE.match(line))
+    if inside:
+        blocks.pop()  # cut mid-block: a partial block's digest names nothing, and nothing after it is known
+        ended = False
+    return [digest for digest in map(digest_command_lines, blocks) if digest], ended
+
+
+def _default_element_logs_dir() -> str:
+    try:
+        from .bst_cache_logs import default_log_root
+    except ImportError:  # invoked as a script rather than as a package module
+        from bst_cache_logs import default_log_root
+    return default_log_root()
+
+
+def _read_named_log(element_logs_dir: Optional[str], relative: str) -> Optional[tuple[list[str], bool]]:
+    """`read_build_log` of a regular file inside `element_logs_dir`, else None: Plane 1's text names the path."""
+    if not element_logs_dir:
+        return None
+    root = os.path.realpath(element_logs_dir)
+    candidate = os.path.realpath(os.path.join(root, relative))
+    if os.path.commonpath([root, candidate]) != root:
+        return None
+    try:
+        if not stat.S_ISREG(os.stat(candidate).st_mode):
+            return None
+        return read_build_log(candidate)
+    except OSError:
+        return None
+
+
+class ElementLogs(NamedTuple):
+    """UX-1399: what each element's build logs say about its sandboxes."""
+
+    digests: dict[str, list[str]]  # commands digest -> elements whose complete block it is
+    missing: set[str]  # a log absent, unreadable, or outside the log root
+    without: set[str]  # a log that opens but ends before a complete block
+    unended: set[str]  # a log with a complete block that ends before its terminal Build line
+    no_sandbox: set[str]  # every log complete, with no block
+    settled: set[str]  # every log complete: the element ran exactly its digests
+
+
+def element_command_digests(plane1_log_path: str, element_logs_dir: Optional[str]) -> ElementLogs:
+    """UX-1399: `ElementLogs` over the build logs Plane 1's BUILD START lines name."""
+    try:
+        from .bst_log_to_chrome_trace import BST_LOG_RE
+    except ImportError:  # invoked as a script rather than as a package module
+        from bst_log_to_chrome_trace import BST_LOG_RE
+
+    logs = ElementLogs({}, set(), set(), set(), set(), set())
+    ended: set[str] = set()
+    with open(plane1_log_path, errors="replace") as handle:
+        for line in handle:
+            match = BST_LOG_RE.search(line)
+            if not match or match.group(3).strip() != "build" or match.group(5) != "START":
+                continue
+            relative = match.group(6).strip()
+            if not relative.endswith(".log"):
+                continue
+            element = match.group(4).strip()
+            read = _read_named_log(element_logs_dir, relative)
+            if read is None:
+                logs.missing.add(element)
+                continue
+            found, complete = read
+            (ended if complete else logs.unended if found else logs.without).add(element)
+            for digest in found:
+                if element not in logs.digests.setdefault(digest, []):
+                    logs.digests[digest].append(element)
+    logs.settled.update(ended - logs.missing - logs.without - logs.unended)
+    ran_some = {element for elements in logs.digests.values() for element in elements}
+    logs.no_sandbox.update(logs.settled - ran_some)
+    return logs
+
+
 def correlate_invocations(
     invocations: list[dict],
     build_spans: list[dict],
     durations: Optional[dict[str, float]] = None,
+    command_digests: Optional[dict[str, list[str]]] = None,
+    settled: Optional[set[str]] = None,
 ) -> dict:
     """UX-56/UX-64: recover each sandbox's real element by matching it
     against Plane 1's BUILD spans, when the name Plane 2 captured
@@ -6710,23 +6997,50 @@ def correlate_invocations(
     merely under-resolve, it can attribute a sandbox to the wrong
     element, so it is gone. What cannot be deduced is reported.
 
+    UX-1399: a sandbox whose `commands_digest` names elements in
+    `command_digests` is the one candidate whose BUILD span holds it, within
+    `DIGEST_SPAN_TOLERANCE_S`, when every other element whose span holds it
+    is `settled` - its logs complete, so its digests are all it ran; none,
+    several, or an unsettled holder is ambiguous, never a guess. Timing alone stands in when the
+    digest is absent. A digest naming no element rules out every `settled` candidate: timing chooses among
+    the rest, and none left is unmatched, counted `ruled_out_by_logs`.
+
     Returns:
         `{"resolved": {invocation_id: element}, "ambiguous": [...],
           "unmatched": [...], "certain": int,
           "intervals_used": bool}`.
     """
     durations = durations or {}
+    command_digests = command_digests or {}
     resolved: dict[str, str] = {}
     ambiguous: list[str] = []
     unmatched: list[str] = []
+    mechanisms = {"by_commands": 0, "by_commands_and_timing": 0, "by_timing": 0}
+    settled = settled or set()
+    ruled_out_by_logs = 0
 
     for invocation in invocations:
         key = str(invocation.get("invocation_id"))
+        by_commands = command_digests.get(invocation.get("commands_digest") or "", [])
         started = invocation.get("started_at")
         if started is None:
-            unmatched.append(key)
+            (ambiguous if by_commands else unmatched).append(key)
             continue
         finished = started + durations.get(key, 0.0)
+        if by_commands:
+            holding = [
+                span["element"]
+                for span in build_spans
+                if span["start"] - DIGEST_SPAN_TOLERANCE_S <= started
+                and finished <= span["end"] + DIGEST_SPAN_TOLERANCE_S
+            ]
+            fits = [element for element in holding if element in by_commands]
+            if len(fits) == 1 and all(element in settled for element in holding if element not in fits):
+                resolved[key] = fits[0]
+                mechanisms["by_commands" if len(by_commands) == 1 else "by_commands_and_timing"] += 1
+            else:
+                ambiguous.append(key)
+            continue
         # Matched on the sandbox's **end**, not its start or its whole
         # interval, and that is a measured choice rather than a tidy one.
         #
@@ -6745,6 +7059,11 @@ def correlate_invocations(
         # alone resolved 8 of those 9 sandboxes, against 2 for whole-
         # interval containment.
         matching = [span["element"] for span in build_spans if span["start"] <= finished <= span["end"]]
+        if invocation.get("commands_digest") and matching:
+            # A digest no settled log records rules every settled candidate out: only the unsettled may still hold it.
+            remaining = [element for element in matching if element not in settled]
+            ruled_out_by_logs += not remaining
+            matching = remaining
         if not matching:
             # No span contains the whole interval. Either the sandbox
             # belongs to no BUILD at all, or it outlived every candidate -
@@ -6752,13 +7071,16 @@ def correlate_invocations(
             unmatched.append(key)
         elif len(matching) == 1:
             resolved[key] = matching[0]
+            mechanisms["by_timing"] += 1
         else:
             ambiguous.append(key)
 
     return {
+        **mechanisms,
         "resolved": resolved,
         "ambiguous": sorted(ambiguous),
         "unmatched": sorted(unmatched),
+        "ruled_out_by_logs": ruled_out_by_logs,
         "certain": len(resolved),
         # Whether the match used real intervals or only start instants -
         # the difference between a strong constraint and a weak one, and
@@ -8143,6 +8465,7 @@ def load_and_summarize(
     plane1_log_path: Optional[str] = None,
     cpu_samples_path: Optional[str] = None,
     element_projects: Optional[dict[str, str]] = None,
+    element_logs_dir: Optional[str] = None,
 ) -> dict:
     """Parse a raw trace log into a report.
 
@@ -8178,6 +8501,7 @@ def load_and_summarize(
             plane1_log_path=plane1_log_path,
             cpu_samples_path=cpu_samples_path,
             element_projects=element_projects,
+            element_logs_dir=element_logs_dir,
         )
     finally:
         if pool:
@@ -8195,6 +8519,7 @@ def _summarize_records(
     plane1_log_path: Optional[str],
     cpu_samples_path: Optional[str],
     element_projects: Optional[dict[str, str]],
+    element_logs_dir: Optional[str],
 ) -> dict:
     """`load_and_summarize` from its records on: the fold, the opens and the project's reads.
 
@@ -8269,7 +8594,18 @@ def _summarize_records(
         # UX-64: give the correlation real intervals rather than start
         # instants. Under `--builders 4` an instant sits inside four
         # overlapping spans and resolves almost nothing.
-        correlation = correlate_invocations(invocations, spans, durations=sandbox_durations(records.merged()))
+        logs = element_command_digests(plane1_log_path, element_logs_dir)
+        correlation = correlate_invocations(
+            invocations,
+            spans,
+            durations=sandbox_durations(records.merged()),
+            command_digests=logs.digests,
+            settled=logs.settled,
+        )
+        correlation["element_logs_missing"] = len(logs.missing)
+        correlation["element_logs_without_commands"] = len(logs.without)
+        correlation["element_logs_unended"] = len(logs.unended)
+        correlation["element_logs_no_sandbox"] = len(logs.no_sandbox)
         correlation["elements_in_plane1"] = len(spans)
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
     resolved, junction_names = resolve_junction_names(sandboxes, element_projects, (correlation or {}).get("resolved"))
@@ -8889,6 +9225,28 @@ def _format_declared_vs_used(analysis: dict) -> list[str]:
     return lines
 
 
+def _format_sandbox_attribution(correlation: dict) -> list[str]:
+    """UX-1399: how many sandboxes each mechanism resolved; a count a saved report did not record is omitted."""
+    if "by_commands" not in correlation:
+        return []
+    total = len(correlation["resolved"]) + len(correlation["ambiguous"]) + len(correlation["unmatched"])
+    log_counts = (
+        ("element_logs_missing", "element build log(s) missing or unreadable"),
+        ("element_logs_without_commands", "without a complete Running commands block"),
+        ("element_logs_unended", "ending before their Build line"),
+        ("element_logs_no_sandbox", "complete with no sandbox"),
+    )
+    notes = [f"{correlation[key]} {text}" for key, text in log_counts if key in correlation]
+    if "ruled_out_by_logs" in correlation:
+        notes.append(f"{correlation['ruled_out_by_logs']} sandboxes ruled out of timing by their element logs")
+    return [
+        f"Sandboxes attributed: {len(correlation['resolved'])} of {total} - {correlation['by_commands']} by their "
+        f"commands, {correlation['by_commands_and_timing']} by commands then timing, {correlation['by_timing']} by "
+        f"timing alone; {len(correlation['ambiguous'])} ambiguous, {len(correlation['unmatched'])} unmatched"
+        + (f"; {', '.join(notes)}" if notes else "")
+    ]
+
+
 def _format_text(report: dict) -> str:
     # Every other report this tool prints opens with a banner naming
     # what it is; this one opened straight into a process count, so a
@@ -8938,6 +9296,7 @@ def _format_text(report: dict) -> str:
     if attribution.get("note"):
         lines.append("")
         lines.append(f"ELEMENT ATTRIBUTION UNRELIABLE: {attribution['note']}")
+    lines.extend(_format_sandbox_attribution(report.get("invocation_correlation") or {}))
     lines.extend(_format_cpu_time(report.get("cpu_time") or {}))
     lines.extend(_format_configure_phase(report.get("configure_phase") or {}))
     # UX-69: shown for the elements that actually carry time - the
@@ -9919,6 +10278,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     report_parser.add_argument("--json", action="store_true", help="Emit JSON instead of a human-readable summary")
     report_parser.add_argument("--project-dir", help='UX-46: the BuildStream project this trace came from.')
+    report_parser.add_argument("--invocations", metavar="PATH", help="UX-56: the shim's invocations.jsonl")
+    report_parser.add_argument("--plane1-log", metavar="PATH", help="UX-56: the wrapped Plane 1 build.log")
+    report_parser.add_argument(
+        "--element-logs", metavar="DIR", help="UX-1399: BuildStream's log directory, for the commands key"
+    )
 
     # UX-105 item 3: the census, standalone. It reads files on disk and
     # runs nothing, so it answers "what can Plane 2 not see here?"
@@ -10201,6 +10565,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     plane1_log_path=wrapped_log_path,
                     cpu_samples_path=cpu_samples_path,
                     element_projects=element_projects,
+                    element_logs_dir=_default_element_logs_dir(),
                 )
                 ambiguous = (report.get("junction_names") or {}).get("ambiguous_projects")
                 if ambiguous:
@@ -10366,7 +10731,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(json.dumps(saved, indent=2) if args.json else _format_text(saved))
         return 0
     try:
-        report = load_and_summarize(args.path, project_dir=args.project_dir)
+        report = load_and_summarize(
+            args.path,
+            project_dir=args.project_dir,
+            invocation_log_path=args.invocations,
+            plane1_log_path=args.plane1_log,
+            element_logs_dir=args.element_logs,
+        )
     except (FileNotFoundError, TraceError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1

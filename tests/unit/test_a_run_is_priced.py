@@ -188,7 +188,6 @@ NO_DOCUMENT_WAIVER = {
         "UX-1340, UX-1341 and UX-1344..UX-1346's Outcomes name it; the 0.6.0 release round shipped with no document",
     ),
     "174": ("2026-10-30", "UX-1352, UX-1354 and UX-1355's Outcomes name it; shipped with no document (round-175.md)"),
-    "176": ("2026-11-29", "UX-1391's Outcome names it; its document rides #354, which drops this line when it lands"),
 }
 
 
@@ -357,6 +356,10 @@ DATE_MISMATCH_WAIVER["130"] = (
     "round 130's document states 2026-09-21, the round's "
     "work date and the date of its own commit on the "
     "branch; #249 squash-merged it on 2026-09-22",
+)
+DATE_MISMATCH_WAIVER["176"] = (
+    "2026-11-30",
+    "round 176's document states 2026-11-28, the round's work date; #354 squash-merged it on 2026-11-30",
 )
 
 

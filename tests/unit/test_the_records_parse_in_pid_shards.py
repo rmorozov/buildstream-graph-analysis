@@ -67,13 +67,14 @@ def _serial(path):
 
 
 def _sharded(path, shards):
-    packed, counts = None, {"fork_only": 0, "unmatched": 0}
+    """The shards as a worker hands them back, read through the parent's heap merge (UX-1436)."""
+    stores, durations, counts = [], tracer._SandboxDurations(), {"fork_only": 0, "unmatched": 0}
     for shard in range(shards):
-        part, part_counts, _ = tracer.shard_records(path, shard, shards)
-        part = pickle.loads(pickle.dumps(part))  # what a worker hands back
-        packed = part if packed is None else (packed.extend(part) or packed)
+        part, part_durations, part_counts, _ = pickle.loads(pickle.dumps(tracer.shard_records(path, shard, shards)))
+        stores.append(part)
+        durations.merge(part_durations)
         counts = {key: counts[key] + part_counts[key] for key in counts}
-    return list(packed.merged()), counts
+    return list(tracer.MergedShards(stores, durations).merged()), counts
 
 
 @pytest.fixture
@@ -223,7 +224,7 @@ class TestAWorkerThatCannotStart:
         passes = []
         real_shard = tracer.shard_records
         monkeypatch.setattr(tracer.subprocess, "Popen", refused)
-        monkeypatch.setattr(tracer, "shard_records", lambda *a: passes.append(a[1:]) or real_shard(*a))
+        monkeypatch.setattr(tracer, "shard_records", lambda *a, **k: passes.append(a[1:]) or real_shard(*a, **k))
         assert tracer.load_and_summarize(log) == serial
         assert passes == [()], f"{len(passes)} passes over the log where one does"
 

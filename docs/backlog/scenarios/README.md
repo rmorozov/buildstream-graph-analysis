@@ -34,7 +34,6 @@ task file, which is the only place it ever lived twice.
 | UX-1376 | [`correlate` on a run with no Plane 2 answers in the format it was asked for](UX-1376-correlate-without-plane-2-answers-in-its-format.md) | cli | Low | R3 | 🔴 Not Started |
 | UX-1383 | [a dependabot pip pull request arrives with its lock](UX-1383-a-dependabot-pip-pr-arrives-with-its-lock.md) | guards | Medium | every dependabot pip bump | 🟡 In Progress |
 | UX-1405 | [the builders replay says when its durations were measured contended](UX-1405-the-builders-replay-says-its-durations-were-contended.md) | analysis | High | R5, R1 | 🟡 In Progress |
-| UX-1432 | [the Plane 2 report parses the whole raw log on one core, and only after the build](UX-1432-the-plane2-report-parses-on-one-core-after-the-build.md) | capture | High | R5 | 🟡 In Progress |
 | UX-1436 | [the snapshot walks the merged records twice and joins them on one core](UX-1436-the-snapshot-walks-the-merged-records-twice-on-one-core.md) | capture | High | R5 | 🟡 In Progress |
 | UX-1437 | [the fold derives each command's facts up to four times per record](UX-1437-the-fold-derives-each-commands-facts-up-to-four-times.md) | capture | High | R5 | 🟡 In Progress |
 | UX-1438 | [the tail cannot say where the Plane 2 report's time goes](UX-1438-the-tail-cannot-say-where-the-plane2-reports-time-goes.md) | capture | Medium | R5 | 🟡 In Progress |

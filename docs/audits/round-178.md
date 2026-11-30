@@ -1,7 +1,7 @@
 # Round 178 - the fold leaves the parent's one core
 
-Run on 2026-11-30 on the integration branch `track/round-178` at
-`670810d6`: UX-1436..1440 merged onto #355's head `46463db6`. The
+Run on 2026-11-30 on the integration branch `track/round-178`:
+UX-1436..1440 merged onto #355's last head, squashed as `bba757ae`. The
 measurements, the fixture and the recipe are in
 [`perf-snapshot-tail-2026-11-29.md`](perf-snapshot-tail-2026-11-29.md),
 its Round 178 section.
@@ -26,7 +26,7 @@ shaped rows (UX-1436..1440) are this round's work, so this round takes 178.
   shaped rows record Ruslan allowing.
 - `UX-1439`: the fold runs in sandbox shards, and the parent merges
   partials. At 2M it reads 72.6 / 75.4 s against 95 s, and parent VmHWM
-  is 647 MB (1,551 MB at `46463db6`). Serial equals sharded.
+  is 647 MB (1,551 MB on #355's last head). Serial equals sharded.
 - `UX-1440`: the jobserver readers come from the shards' own pairing.
   At 2M they read 0.0 s (136-144 s before), and the three answers equal
   base at all three sizes.
@@ -44,7 +44,7 @@ shaped rows (UX-1436..1440) are this round's work, so this round takes 178.
 
 ## Measurements
 
-The combined reading: `670810d6` against `46463db6`, four cores, each
+The combined reading: the merged round against #355's last head, four cores, each
 step run alone on a quiet host, `step.py <store> <log> report`, with
 `JOBSERVER=1` for the `--jobserver` columns.
 

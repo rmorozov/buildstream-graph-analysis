@@ -38,7 +38,7 @@ this round takes 177. Its ids start at `UX-1430` to stay clear of #354.
 
 ## Review
 
-Ruslan's review of `cb5a16a6` held eight findings, all answered on the
+Ruslan's first review of #355 held eight findings, all answered on the
 branch with a guard each: the gzip thread publishes only a whole copy
 and shares the partial with its cancel (`UX-1430`); workers start by the
 installed module name, the pool reads usable CPUs, and the packed store

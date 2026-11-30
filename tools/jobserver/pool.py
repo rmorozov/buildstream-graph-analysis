@@ -354,6 +354,7 @@ class PoolController:
             else None
         )
         self.moves = 0
+        self.surplus_max = 0
         self._below_streak = 0
         self._cpu = None  # (busy, total, t) - own delta state
         self._stop = threading.Event()
@@ -486,7 +487,19 @@ class PoolController:
         if self.ledger_path:
             with open(self.ledger_path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        self._note_surplus()
         return row
+
+    def _note_surplus(self) -> None:
+        """UX-1454: the vault never holds more than the pool lent out; more was minted - named once per growth, never absorbed."""
+        surplus = _readable_tokens(self.fd) - self.pool
+        if surplus <= self.surplus_max:
+            return
+        self.surplus_max = surplus
+        if self.ledger_path:
+            row = {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()}
+            with open(self.ledger_path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
 
     def audit_leaks(self) -> list[dict]:
         """UX-852: outstanding wrapper tokens vs. the process table.
@@ -603,6 +616,7 @@ class Broker:
         # tokens back to the still-running element's proxy).
         self.leaks = 0
         self.tokens_refilled = 0
+        self.surplus = 0
         self.ledger_path = ledger_path
         self.decisions_path = scratch.get("decisions")
         self.proxies_dir = scratch.get("proxies_dir")
@@ -703,9 +717,15 @@ class Broker:
             except BlockingIOError:
                 break
             drained += 1
+        # UX-1454: only what was granted goes home; more is a client minting tokens.
+        surplus = max(0, drained - self.granted[element])
+        drained -= surplus
+        if surplus:
+            self.surplus += surplus
+            self._log({"event": "surplus", "element": element, "tokens": surplus, "t": time.time()})
         if drained:
             os.write(self.global_fd, b"+" * drained)
-            self.granted[element] = max(0, self.granted[element] - drained)
+            self.granted[element] -= drained
             self.drains += 1
             self._log({"event": "drain", "element": element, "tokens": drained, "t": time.time()})
         leaked = self.granted[element]

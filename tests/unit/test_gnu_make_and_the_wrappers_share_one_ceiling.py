@@ -57,7 +57,7 @@ def _build(tmp_path, jobs, targets, plus):
     for line in log.read_text().splitlines():
         stamp, delta = line.split()
         events.append((float(stamp), int(delta)))
-    events.sort()
+    events.sort(key=lambda event: (event[0], event[1] < 0))  # a tie counts the start first: never reads low
     running, peak, widths = 0, 0, []
     for _, delta in events:
         running += delta

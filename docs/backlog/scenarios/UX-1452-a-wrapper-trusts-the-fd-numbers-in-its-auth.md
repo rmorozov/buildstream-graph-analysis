@@ -84,14 +84,20 @@ $ python3 -m pytest -q <the eleven wrapper guards>
 
 | # | mutation | reddened |
 |---|---|---|
-| A1 | the old `_common.sh` | 10 of 13 |
-| A2 | `bga_trusted`'s pair arm reads `:` | 4 (closed, one-number, regular file, isolate) |
-| A3 | its `fifo:` arm reads `:` | 2 (missing, regular file) |
+| A1 | the old `_common.sh` | 10 of 13 (12 of 15 with the mixed pairs) |
+| A2 | `bga_trusted`'s pair arm reads `:` | 6 of 15: closed, one-number, regular file, isolate, both mixed pairs |
+| A3 | its `fifo:` arm reads `:` | 3: missing, regular file, patched ninja |
 | A4 | `isolate` opens the pair unchecked | 1 |
 | A5 | patched ninja opens the fifo unchecked | 1 |
+| A6 | the pair arm checks only one half, either one (both verifiers' hold) | 1 of 15, after the mixed-pair cases were added; 0 of 13 before |
 
 A digits-only check on the pair was written first and dropped: no case
 reddened without it, since `-p /dev/fd/abc` already fails.
+
+**Verifier hold, answered.** Both verifiers found a check of one half of
+the pair green: no case had one good half (A3 also read 3, not the 2
+first written). Two cases now pair a live pipe end with a closed
+fd, each way round; 15 pass.
 
 ### Deviation from the Required Fix
 

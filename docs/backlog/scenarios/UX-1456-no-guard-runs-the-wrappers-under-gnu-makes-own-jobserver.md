@@ -68,6 +68,12 @@ $ python3 -m pytest -q tests/unit/test_gnu_make_and_the_wrappers_share_one_ceili
 A2 stayed green until the exit-count clause existed: make finishes on
 its implicit token whatever leaks, so completion is no witness.
 
+**Verifier notes, answered.** A start and an end on the same nanosecond
+are now counted start first, so the peak can read high, never low. Only
+make 4.3's pipe pair runs here; 4.4's `fifo:` is the `bst-examples`
+switch arms'. A leak needs spare slots to show, which is why the
+`-j16` shapes carry the exit-count clause.
+
 ### Deviation from the Required Fix
 
 None.

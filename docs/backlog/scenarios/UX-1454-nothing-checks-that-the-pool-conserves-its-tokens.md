@@ -82,6 +82,12 @@ $ python3 -m pytest -q tests/unit/test_the_pool_never_holds_more_than_its_ceilin
 UX-1455 was found by this guard's walk before it could pass: the first
 sandbox-exit leak ended the broker on the next tick.
 
+**Verifier hold, answered.** "Once per growth" is a new high-water mark.
+The controller cannot see tokens clients hold, so a vault that inflates,
+lends the extra out and inflates again reads the same height twice; its
+`surplus` row is a lower bound on what was minted, never an exact count.
+The broker's `surplus`, read at sandbox exit against `granted`, is exact.
+
 ### Deviation from the Required Fix
 
 None.

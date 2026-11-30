@@ -75,6 +75,18 @@ class TestAnAuthTheWrapperCannotTrustRunsOnTheImplicitToken:
         assert [row["event"] for row in rows] == ["unavailable"]
         assert not (tmp_path / "no").exists(), "nothing created at the named path"
 
+    @pytest.mark.parametrize("half", ["read", "write"])
+    def test_a_pair_with_one_good_half_is_refused(self, tmp_path, half):
+        r, w = os.pipe()
+        os.write(w, b"+++")
+        closed = _closed_fd()
+        auth = f"{r},{closed}" if half == "read" else f"{closed},{w}"
+        proc, argv, rows = _run(tmp_path, auth, pass_fds=(r, w))
+        assert proc.returncode == 0, proc.stderr
+        assert argv == "--threads=1"
+        assert _readable(r) == 3, "no token left the pool through the good half"
+        assert [row["event"] for row in rows] == ["unavailable"]
+
     def test_a_regular_file_on_the_named_fd_is_never_read_or_written(self, tmp_path):
         victim = tmp_path / "victim"
         victim.write_bytes(b"hello world")

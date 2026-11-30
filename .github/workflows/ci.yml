@@ -17,9 +17,9 @@ env:
   BGA_EXPECT_DEV: "1"
   # `UX-939`: pinned so a runner image cannot move the version
   # under the tier. The two track separately - buildstream-plugins
-  # has no 2.8.1 - so they are two keys, and the release-watch
+  # has no 2.8.2 - so they are two keys, and the release-watch
   # routine edits these lines and nothing else.
-  BST_VERSION: "2.8.1"
+  BST_VERSION: "2.8.2"
   BST_PLUGINS_VERSION: "2.8.0"
 
 # `UX-1108`: a newer push to a PR cancels its older run; a push to main

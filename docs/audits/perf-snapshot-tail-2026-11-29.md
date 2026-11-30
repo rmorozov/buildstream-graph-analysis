@@ -115,6 +115,26 @@ the identity is the serial report equal to every shard count's.
 | 2 | a reader during the build, so only the fold is left after it (`UX-1432`'s first shape, unfiled) | the parse's share, at one core during the build |
 | - | analyze, 10.7 s at 3,335 elements | scales with elements, not processes |
 
+## Round 178
+
+The combined reading of `670810d6` (UX-1436..1440 merged) against `46463db6`,
+four cores, each step run alone on a quiet host. `step.py <store> <log> report`;
+`JOBSERVER=1` adds `bga snapshot --jobserver`'s readers.
+
+```text
+log (processes) | base report | new report | base --jobserver | new --jobserver | VmHWM base -> new
+p250k (248,545) | 19.3 / 19.2 s | 11.2 / 10.4 s | 40.1 / 41.1 s | 10.8 / 10.4 s | 248 -> 201 MB
+p1m (998,352)   | 72.9 / 74.1 s | 35.1 / 36.0 s | 164.4 / 157.0 s | 38.8 / 40.0 s | 796 -> 400 MB
+p2m             | 149.3 / 153.6 s | 72.6 / 75.4 s | 300.8 / 300.9 s | 78.4 / 77.7 s | 1551 -> 647 MB
+```
+
+Parent CPU at 2M: 105.7 s base, 6.1 s new. The report's sorted-key sha256 is
+`457aa26224673c64`, `dd4a0b7e01ba8062`, `3d130fe8824af3a0` at the three sizes:
+UX-1439's one re-baseline, with and without `--jobserver`. Base was
+`c99e90f0f33e9d9e`, `3bbe39b4ffa17533`, `eb7a8beef5ca2bd8`. The jobserver answers
+are equal to base: `d1446843a85bb652`, `33fac6d3f434fe7c`, `39b1c8d97f2ad629`.
+Without the invocation log, 2M, one run: 63.0 s, sha `c180bc68ca77cb78`.
+
 ## Recipe
 
 ```bash

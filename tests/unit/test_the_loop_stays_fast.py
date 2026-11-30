@@ -196,7 +196,11 @@ class TestTheSelectorStillSelects:
     # `UX-1368`'s regime guard runs `bga.cli`'s builders line: median 41, p90 70, max 218 over 873.
     # This batch's merged tree (UX-1367/1377/1381's guards, the census growing to 36): median 42, p90 71, max 220 over 884.
     # `UX-1389`'s third rework and `UX-1396`'s guard run `bga.correlate`, `bga.cli`: median 43, p90 71, max 222 over 890.
-    CEILING = {"median": 43, "p90": 71, "max": 222}
+    # `UX-1398`'s guards run `bga.cli`, `bga.ingest.loader`: median 43, p90 71, max 223 over 892.
+    # `UX-1405`'s guard runs `bga.cli`'s builders line and `bga sweep`: median 43, p90 72, max 224 over 898.
+    # `UX-1403`'s guard runs `bga.compare`, `bga.findings`, `bga.cli`: median 43, p90 73, max 225 over 899.
+    # `UX-1401`'s guard runs `bga.cli`, `bga.analyzer`: median 43, p90 73, max 226 over 900.
+    CEILING = {"median": 43, "p90": 73, "max": 226}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

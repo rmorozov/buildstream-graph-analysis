@@ -40,6 +40,7 @@ meaningful once the document they point into exists.
 from typing import Any, Optional
 
 from . import correlate as _correlate
+from . import edge_whatif as _edge_whatif
 from . import findings as _findings
 from . import junction_rollup as _junction_rollup
 from . import schemas as _schemas
@@ -231,6 +232,7 @@ TRACE_QUERIES = {
     "fan-in-ranking": ("dependency-wait",),
     "fan-in-structural": ("dependency-wait",),
     "shared-source-blast": ("dependency-wait",),
+    "pruning-edge": ("dependency-wait",),
     # Resources: what the processes inside the sandbox cost.
     "memory-envelope": ("peak-rss",),
     "cache-transfer-cost": ("sandbox-tax",),
@@ -614,6 +616,21 @@ _CLAIMS = {
             f"Published on an incremental run when a junction of {_junction_rollup.MIN_ELEMENTS} elements or more "
             f"sits {round(_junction_rollup.HIT_SHARE_GAP * 100)} points or more below the top project's hit share.",
             module="bga/junction_rollup.py",
+        ),
+        (),
+    ),
+    # UX-1401: the share is the finding's own evidence, priced by a replay, so no observed path.
+    "pruning-edge": (
+        (),
+        _rule(
+            "PRUNING_SHARE_LINE",
+            _edge_whatif.PRUNING_SHARE_LINE,
+            ">",
+            None,
+            f"Published for the top {_edge_whatif.PROPOSALS_SHOWN} build edges that prune the target's closure "
+            "whose pruned work, replayed gone with every other edge kept, is over this share of the replay; at most "
+            f"{_edge_whatif.PRICED_AT_MOST} replays a run, most pruned first where ordering violations void the bound.",
+            module="bga/edge_whatif.py",
         ),
         (),
     ),

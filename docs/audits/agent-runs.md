@@ -928,6 +928,44 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 175 | general-purpose | sonnet-5-5 | implementer T4: UX-1365, UX-1364, UX-1366 | 1715k | 303 | 112.6 m | $11.90 | complete; 1366 brief premise fixed in apply_resolved_widths; 3 browser tests need tiers | shell guard refused variables and heredocs; page budget 55-60 B headroom forced Host-row logic into Python |
 | 175 | general-purpose | opus-5-5 | integrator: merged 10 rows, sizes adopted | 332k | 130 | 53.6 m | $5.88 | complete; 4 budgets held for owner, 2 pre-existing red | 6 environmental reds came from a shallow clone |
 | 175 | general-purpose | sonnet-5-5 | walker: fdsdk edge what-if page after merge | 131k | 51 | 10.3 m | $1.00 | complete; 2 defects, print and a11y; no repo edits | plain bga view serves stale stored analysis without --reanalyse (UX-1367) |
+| 176 | implementer | opus-5-5 | UX-1398 removed vs moved | 408k | 136 | 51 m | $5.58 | complete; UX-1398 a966a09e | — |
+| 176 | implementer | sonnet-5-5 | UX-1398 verifier holds, rework | 163k | 48 | 40.3 m | $0.80 | complete; holds reworked | — |
+| 176 | implementer | opus-5-5 | UX-1401 pruning proposals | 1674k | 493 | 260.2 m | $27.69 | complete; UX-1401 cf0c1f07 | — |
+| 176 | implementer | opus-5-5 | UX-1399 attribution | 1030k | 244 | 127.8 m | $14.48 | complete; UX-1399 5bdf26b5 | — |
+| 176 | implementer | opus-5-5 | UX-1400 compare cause | 613k | 122 | 69.1 m | $6.65 | complete; UX-1400 51b61407 | — |
+| 176 | implementer | sonnet-5-5 | UX-1400 end-to-end compare guard | 29k | 15 | 3.8 m | $0.16 | complete; guard for UX-1400 | — |
+| 176 | implementer | sonnet-5-5 | UX-1403 one voice | 331k | 102 | 75.6 m | $1.70 | complete; UX-1403 f5553e35 | — |
+| 176 | implementer | sonnet-5-5 | UX-1404 capture cuts | 84k | 48 | 21.7 m | $0.53 | complete; UX-1404 e58c2bc5, reworked | — |
+| 176 | implementer | opus-5-5 | UX-1402 then UX-1397 | 786k | 181 | 120 m | $10.18 | complete; UX-1402 199d12a6, UX-1397 c4b0603b | — |
+| 176 | implementer | opus-5-5 | UX-1405 contended replay | 474k | 179 | 66.6 m | $6.86 | complete; UX-1405 db6eab65 | — |
+| 176 | verifier | sonnet-5-5 | UX-1398 verifier | 46k | 33 | 2.1 m | $0.34 | complete | — |
+| 176 | verifier | haiku-5-5 | UX-1398 blind verifier | 134k | 60 | 15.6 m | $0.30 | complete | — |
+| 176 | verifier | sonnet-5-5 | UX-1399 verifier | 33k | 25 | 2.4 m | $0.26 | complete | — |
+| 176 | verifier | sonnet-5-5 | UX-1399 re-verifier after rework | 48k | 32 | 15.2 m | $0.41 | complete | — |
+| 176 | verifier | haiku-5-5 | UX-1399 blind verifier | 92k | 45 | 6.1 m | $0.07 | complete | — |
+| 176 | verifier | sonnet-5-5 | UX-1400 verifier | 41k | 33 | 4.1 m | $0.27 | complete | — |
+| 176 | verifier | haiku-5-5 | UX-1400 blind verifier | 92k | 72 | 5.6 m | $0.07 | complete | — |
+| 176 | verifier | sonnet-5-5 | UX-1401 verifier | 343k | 57 | 51.2 m | $1.35 | complete | — |
+| 176 | verifier | haiku-5-5 | UX-1401 blind verifier | 487k | 69 | 35.7 m | $0.49 | complete | — |
+| 176 | verifier | sonnet-5-5 | UX-1402 and UX-1397 verifier | 159k | 62 | 28.4 m | $0.91 | complete | — |
+| 176 | verifier | haiku-5-5 | UX-1402 and UX-1397 blind verifier | 113k | 53 | 9.4 m | $0.18 | complete | — |
+| 176 | verifier | sonnet-5-5 | UX-1403 verifier | 86k | 66 | 18.2 m | $0.86 | complete | — |
+| 176 | verifier | haiku-5-5 | UX-1403 blind verifier | 136k | 83 | 8.9 m | $0.33 | complete | — |
+| 176 | verifier | sonnet-5-5 | UX-1404 verifier | 24k | 11 | 1.1 m | $0.15 | complete; pass with two holds | — |
+| 176 | verifier | sonnet-5-5 | UX-1405 verifier | 77k | 43 | 14.6 m | $0.65 | complete | — |
+| 176 | verifier | haiku-5-5 | UX-1405 blind verifier | 146k | 45 | 13.1 m | $0.06 | complete | — |
+| 176 | verifier | haiku-5-5 | UX-1404 blind verifier | 86k | 60 | 8.1 m | $0.07 | complete | — |
+| 176 | architect | opus-5-5 | UX-1399 shape | 76k | 26 | 4.9 m | $1.06 | complete; shaped | — |
+| 176 | architect | opus-5-5 | UX-1400, UX-1403, UX-1404 shape | 86k | 39 | 7 m | $1.48 | complete; shaped | — |
+| 176 | architect | opus-5-5 | UX-1398 and UX-1401 shape | 83k | 36 | 7.6 m | $1.54 | complete; shaped | — |
+| 176 | architect | opus-5-5 | UX-1397, UX-1402, UX-1405 shape | 81k | 32 | 5.4 m | $1.21 | complete; shaped | — |
+| 176 | integrator | sonnet-5-5 | UX-1397..UX-1405 integrator | 361k | 44 | 65.1 m | $1.19 | complete; merged the round | — |
+| 176 | guard-auditor | sonnet-5-5 | guard audit of the round's tests | 74k | 20 | 1.6 m | $0.36 | complete | — |
+| 176 | closer | haiku-5-5 | UX-1398, UX-1400..UX-1403 closer | 101k | 42 | 5.6 m | $0.07 | closed five rows, four held with pending readings, ledger rows, round 176 doc; not committed yet at this row | — |
+| 176 | implementer | sonnet-5-5 | UX-1398 second review rework, resumed once for verifier gaps | 89k | 60 | 22.7 m | — | complete; 2 findings fixed, 9 mutations | Outcome compression dropped the doxygen close; restored on resume |
+| 176 | implementer | sonnet-5-5 | UX-1397 second review rework, resumed once for verifier hold | 97k | 60 | 28.3 m | — | complete; held once, then fixed | first fixture set had no nested processes, the real sandbox shape |
+| 176 | implementer | sonnet-5-5 | UX-1399 second review rework, resumed once for a guard gap | 78k | 50 | 23.2 m | — | complete; 2 findings fixed, 9 mutations | mixed settled/unsettled holders untested until resume |
+| 176 | verifier | sonnet-5-5 | verify the three second-review reworks | 146k | 64 | 23.2 m | — | complete; 2 pass, 1 hold | head log covers 13 s of 2096 s, so the wrapper-END assumption was read on a sample |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -940,7 +978,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the nine hundred and six rows already say: a researcher that reads a document
+What the nine hundred and forty-four rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

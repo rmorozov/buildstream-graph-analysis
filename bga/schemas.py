@@ -1008,7 +1008,41 @@ _EU = (
     ("baseline_makespan_us", "The run replayed over its builders, with the edges."),
     ("makespan_after_us", "The same replay without them and what only they pulled in."),
     ("saving_us", "The difference: the price of the edges, a question rather than a verdict."),
+    ("removed_us", "The part of the saving a replay with only the pruned elements gone keeps: work removed."),
+    ("moved_us", "The rest: work moved alongside other builds, which the replay prices as free."),
+    (
+        "moved_bound_us",
+        "The moved part capped by spare physical cores over each moved chain head's displacement window; "
+        "`null` without Plane 2 or a core count, or when any moved head is unmeasured or overlaps: unbounded by host capacity.",
+    ),
 )
+_EDGE_BOUND = {
+    "moved_bound_cores": {"description": "The cores the bound divides by."},
+    "moved_bound_cores_source": {
+        "description": "Which count the cores are: the host's physical cores, or its logical CPUs when physical are unknown."
+    },
+    "moved_bound_head": {"description": "The moved chain head whose window gives the bound."},
+    "moved_bound_measured_us": {
+        "description": "The bound over the measured moved heads alone, present when another head is unmeasured: "
+        "a subtotal, not a bound on the moved part."
+    },
+    "moved_bound_unmeasured": {
+        "description": "Moved chain heads with no measured CPU rate: their part has no bound; the bound is "
+        "`null` when any head is one."
+    },
+    "moved_bound_overlap": {
+        "description": "Moved chain heads whose windows overlap, so their bounds cannot be summed; the bound is "
+        "`null` when any overlap."
+    },
+    "moved_bound_refusal": {
+        "description": "Why a Plane 2 report beside the run was not read: over the size the viewer parses, unreadable, "
+        "not JSON, or not an object."
+    },
+    "cpu_coverage": {
+        "description": "Builds with Plane 2 CPU of their own; the rest run at the unresolved "
+        "bucket's rate, its CPU over their wall."
+    },
+}
 _WHATIF_HINTS = {
     "run_id": {"description": "The run this projection is over."},
     "selected": {"description": "The elements the caller chose, in the order they were given."},
@@ -1061,7 +1095,11 @@ _WHATIF_HINTS = {
     },
     "edges": {
         "description": "With `--drop-edge`: one replay without the edges, pruning what only they pulled in.",
-        "properties": {"projected": {"properties": {k: {QUANTITY: "duration_us", "description": d} for k, d in _EU}}},
+        "properties": {
+            "projected": {
+                "properties": {**{k: {QUANTITY: "duration_us", "description": d} for k, d in _EU}, **_EDGE_BOUND}
+            }
+        },
     },
 }
 
@@ -1236,6 +1274,8 @@ _COMPARE_ALWAYS_WRITTEN = (
     "baseline_band_skipped_for_host",
     "total_duration_delta_share",
     "findings_diff",
+    "edge_diff",
+    "low_confidence_reasons",
 )
 
 # UX-221: `element_diff` has been emitted since UX-79 and declared by
@@ -1279,6 +1319,10 @@ _COMPARE_OPTIONAL = {
     "total_duration_delta_share": "number",
     # `UX-1277`: findings new, persisting and resolved since the baseline, by id; `null` on a refusal.
     "findings_diff": "object",
+    # `UX-1400`: declared edges removed, added and retyped; `null` without both graphs.
+    "edge_diff": "object",
+    # `UX-1403`: which of baseline_confidence, candidate_confidence, cross_host, build_class made `low_confidence` true.
+    "low_confidence_reasons": "array",
 }
 
 _BLAST_REQUIRED = {
@@ -1408,6 +1452,82 @@ _JOIN_ITEM_PROPERTIES = {
                     "properties": {
                         "signature": {"description": "The normalised command line."},
                         "wall_us": {QUANTITY: "duration_us", "description": "Its wall-clock inside the stretches."},
+                    }
+                },
+            },
+        },
+    },
+    "starved": {
+        "description": "Sampled wall-clock this element ran below its own uncontended rate on a host with no core idle; "
+        "or not known, and why. Absent when the native report predates the measurement.",
+        "properties": {
+            "known": {
+                "description": "Whether CPU samples and 30 s of windows with a host core idle were there to compare."
+            },
+            "reason": {
+                "description": "Why it is unknown: no CPU samples, or under 30 s sampled with a host core idle."
+            },
+            "wall_us": {
+                QUANTITY: "duration_us",
+                "description": "Wall-clock of windows beside under one idle host core, below the uncontended rate.",
+            },
+            "lost_us": {
+                QUANTITY: "duration_us",
+                "description": "The wall-clock that rate gap cost: each window's width times one minus its rate "
+                "over the uncontended one.",
+            },
+            "uncontended_cores": {
+                QUANTITY: "ratio",
+                "description": "Duration-weighted 75th percentile of cores busy over its windows with a host core idle.",
+            },
+            "span_us": {QUANTITY: "duration_us", "description": "The element's own process span it is a part of."},
+            "sibling_wall_us": {
+                QUANTITY: "duration_us",
+                "description": "Of that wall-clock, the part another traced element was certainly building in; null when the "
+                "report published only the aggregates, so the cause is not attributed.",
+            },
+            "sibling_lost_us": {
+                QUANTITY: "duration_us",
+                "description": "Of the rate gap's cost, the part inside that overlap.",
+            },
+            "unattributed_wall_us": {
+                QUANTITY: "duration_us",
+                "description": "Of that wall-clock, the part another element may have been building through (a "
+                "lost exit, a sampled window no recorded process covers): neither a sibling's nor outside load.",
+            },
+            "unattributed_lost_us": {
+                QUANTITY: "duration_us",
+                "description": "Of the rate gap's cost, the part inside that unattributed time.",
+            },
+            "siblings": {
+                GROWS: False,
+                "maxItems": 3,
+                "description": "The traced elements overlapping the starved windows longest, most first.",
+                "items": {
+                    "properties": {
+                        "element": {"description": "The overlapping element."},
+                        "wall_us": {QUANTITY: "duration_us", "description": "Its overlap with the starved windows."},
+                    }
+                },
+            },
+        },
+    },
+    "siblings": {
+        "description": "The other Plane 1 builds overlapping this element's build span; absent when none did.",
+        "properties": {
+            "span_us": {QUANTITY: "duration_us", "description": "This element's Plane 1 build span."},
+            "overlap_us": {
+                QUANTITY: "duration_us",
+                "description": "Wall-clock of that span with at least one other build running.",
+            },
+            "elements": {
+                GROWS: False,
+                "maxItems": 3,
+                "description": "The overlapping builds, longest overlap first.",
+                "items": {
+                    "properties": {
+                        "element": {"description": "The overlapping element."},
+                        "overlap_us": {QUANTITY: "duration_us", "description": "Its overlap with this build."},
                     }
                 },
             },
@@ -1946,6 +2066,31 @@ EVIDENCE_QUANTITIES.update(
                         QUANTITY: "share",
                         "description": "How much of the chain this row's element accounts for.",
                     },
+                }
+            },
+        },
+        # UX-1401: `pruning-edge`'s replay and the edges it priced.
+        "baseline_makespan_us": {QUANTITY: "duration_us", "description": "The run replayed over its builders."},
+        "candidate_edges": {
+            QUANTITY: "count",
+            "description": "Build edges whose removal prunes the target's closure.",
+        },
+        "priced_edges": {
+            QUANTITY: "count",
+            "description": "Of those, the ones replayed; the rest could not beat the line or the third row "
+            "by the baseline less their longest remaining chain or busiest resource, or met the replay cap.",
+        },
+        "edges": {
+            GROWS: False,
+            "maxItems": 3,  # `PROPOSALS_SHOWN`
+            "items": {
+                "properties": {
+                    "removed_us": {
+                        QUANTITY: "duration_us",
+                        "description": "The replay's drop with only the pruned elements gone: work removed, "
+                        "never work moved.",
+                    },
+                    "pruned_count": {QUANTITY: "count", "description": "Elements only this edge pulled in."},
                 }
             },
         },
@@ -5990,6 +6135,13 @@ _COMPARE_HINTS = {
                 "left implicit: no per-element noise band "
                 "exists, so no row's verdict rests on one."
             },
+            "median_ratio": {
+                QUANTITY: "ratio",
+                "description": "The median of candidate over baseline across elements in both runs "
+                "with a baseline of 1 s or more: the uniform drift a slower or faster host gives every "
+                "element. `null` under 5 such elements, where a median is one element or a mean.",
+            },
+            "median_ratio_n": {QUANTITY: "count", "description": "How many elements the median ratio is over."},
             "counts": {
                 # `UX-404`: five counts, none of them declared.
                 "additionalProperties": {QUANTITY: "count"},
@@ -6034,6 +6186,12 @@ _COMPARE_HINTS = {
                             "negative is faster. Absent "
                             "rather than zero when there is "
                             "nothing to subtract.",
+                        },
+                        "residual_us": {
+                            QUANTITY: "duration_us",
+                            "description": "Candidate minus the median ratio times baseline: "
+                            "what this element moved beyond the run's uniform drift. Absent "
+                            "where the element is in one run only or no median ratio was taken.",
                         },
                         "presence": {
                             "enum": ["both", "appeared", "disappeared"],
@@ -6123,6 +6281,15 @@ _COMPARE_HINTS = {
                 QUANTITY: "duration_us",
                 "description": "What that churn cost. The number this block exists to put a figure on.",
             },
+        },
+    },
+    "edge_diff": {
+        "description": "The declared graph's edit between the two runs, keyed on "
+        "(predecessor, successor): edges removed, added, and kept with a different dependency type "
+        "(`unknown` where a graph recorded none). `null` when either run carries no declared edges.",
+        "properties": {
+            "baseline_edge_count": {QUANTITY: "count", "description": "Declared edges in the baseline's graph."},
+            "candidate_edge_count": {QUANTITY: "count", "description": "Declared edges in the candidate's graph."},
         },
     },
     "element_diff": {

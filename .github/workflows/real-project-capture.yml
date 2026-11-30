@@ -91,6 +91,9 @@ on:
       target:
         description: Element whose closure is warmed and then partially rebuilt
         default: components/libxml2.bst
+      cuts:
+        description: Space-separated elements to rebuild with everything above them; empty means the scheduled eight. The target is always added.
+        default: ""
       builders:
         description: bst --builders
         default: "4"
@@ -192,6 +195,8 @@ env:
   # fdsdk CI pushes a commit's artifacts after it lands; two days lets it finish.
   FDSDK_LAG_DAYS: "2"
   TARGET: ${{ github.event.inputs.target || 'components/libxml2.bst' }}
+  # A schedule supplies no inputs, so the eight live here once.
+  CUTS: ${{ github.event.inputs.cuts || 'components/_private/python3-flit-core.bst components/openssl.bst components/expat.bst components/bison.bst components/icu.bst components/doxygen.bst components/which.bst components/ninja.bst' }}
   BUILDERS: ${{ github.event.inputs.builders || '4' }}
   MAX_JOBS: ${{ github.event.inputs.max_jobs || '4' }}
   TRACE_OPENS: ${{ github.event.inputs.trace_opens || 'true' }}
@@ -339,18 +344,18 @@ jobs:
 
       - name: Compute the rebuild set
         run: |
+          if [ -z "${CUTS//[[:space:]]/}" ]; then
+            echo "::error::cuts names no element; leave it empty for the scheduled eight" >&2
+            exit 1
+          fi
+          cut_args=()
+          for cut in $CUTS; do cut_args+=(--cut "$cut"); done
           python3 -m tools.bst_rebuild_set capture/graph-declared.json \
-            --cut components/_private/python3-flit-core.bst \
-            --cut components/openssl.bst \
-            --cut components/expat.bst \
-            --cut components/bison.bst \
-            --cut components/icu.bst \
-            --cut components/doxygen.bst \
-            --cut components/which.bst \
-            --cut components/ninja.bst \
+            "${cut_args[@]}" \
             --cut "$TARGET" \
             | tee capture/rebuild-set.txt
           wc -l < capture/rebuild-set.txt
+        shell: bash
         env:
           PYTHONPATH: ${{ github.workspace }}
 

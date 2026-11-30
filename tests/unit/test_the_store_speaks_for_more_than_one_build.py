@@ -180,6 +180,12 @@ class TestAMixOfMachinesIsNotADistribution:
             other = dict(base, **{field: "different"})
             assert store_aggregate.host_class(base) != store_aggregate.host_class(other), field
 
+    def test_memory_groups_by_the_keyed_gib_not_raw_bytes(self):
+        """`UX-1400`: the field pair's two hosts, 6 MB apart, are one class - the key `bga compare` reads."""
+        base = {"cpu_model": "m", "cpu_count": 4, "memory_bytes": 16765681664}
+        assert store_aggregate.host_class(base) == store_aggregate.host_class(dict(base, memory_bytes=16759390208))
+        assert "16 GiB" in store_aggregate.host_class(base)
+
 
 class TestTheCliAndTheContract:
     def test_the_document_validates_against_its_own_schema(self, tmp_path):

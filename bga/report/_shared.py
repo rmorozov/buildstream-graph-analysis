@@ -184,3 +184,22 @@ def resolve_attribution_hint(key: str, capacity_verdict: Optional[dict] = None) 
         return ATTRIBUTION_CATEGORY_HINTS_BY_KEY.get(key)
     advice, sweep = resource_wait_advice(capacity_verdict)
     return f"{RESOURCE_WAIT_SATURATED} — {advice}{sweep}"
+
+
+_LOW_CONFIDENCE_CLAUSES = {
+    'baseline_confidence': "the baseline run's confidence is below the 'high' band",
+    'candidate_confidence': "the candidate run's confidence is below the 'high' band",
+    'cross_host': "the two runs were measured on different hosts",
+    'build_class': "the two runs declare different build classes",
+}
+
+
+def low_confidence_sentence(comparison) -> str:
+    """UX-1403: why a comparison is low-confidence, from the reasons recorded - never the confidence band alone."""
+    reasons = [r for r in getattr(comparison, 'low_confidence_reasons', None) or [] if r in _LOW_CONFIDENCE_CLAUSES]
+    if not reasons:
+        return "at least one run's confidence is below the 'high' band"
+    clauses = [_LOW_CONFIDENCE_CLAUSES[r] for r in reasons]
+    if len(clauses) == 1:
+        return clauses[0]
+    return ", ".join(clauses[:-1]) + " and " + clauses[-1]

@@ -647,11 +647,6 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Latent heavies \u00b7 # level, # row"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "Fan in ranking \u00b7 # level, # rows"
   },
   {
@@ -1488,6 +1483,11 @@
     "exception": null,
     "role": "summary",
     "text": "Fan in structural \u00b7 # level, # row"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Pruning edge \u00b7 # level, # rows"
   },
   {
     "exception": null,

@@ -28,6 +28,7 @@ from ..compare import (
     regression_gate_failed,
 )
 from ..plural import plural
+from ._shared import low_confidence_sentence
 
 # The handle a CI job greps for to decide between editing its existing
 # comment and posting a new one. Stable across versions by contract: a
@@ -471,7 +472,7 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
         ]
     if comparison.low_confidence:
         lines += [
-            "> At least one run's confidence is below the 'high' band, so the gates "
+            f"> Low confidence: {low_confidence_sentence(comparison)}, so the gates "
             "fail open unless `--fail-on-low-confidence` was passed.",
             "",
         ]

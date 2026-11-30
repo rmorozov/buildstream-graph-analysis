@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""UX-1009: `buildbox-casd`/`buildbox-run` for a host BuildStream 2.8.1's
+"""UX-1009: `buildbox-casd`/`buildbox-run` for a host BuildStream 2.8.2's
 own wheel does not carry one for.
 
-PyPI publishes six `manylinux_2_28_x86_64` wheels for 2.8.1 plus the
+PyPI publishes six `manylinux_2_28_x86_64` wheels for 2.8.2 plus the
 sdist; aarch64 pip builds from the sdist, which bundles neither binary.
 Both are located the same way regardless (`utils._get_host_tool_internal`
 in `_cas/casdprocessmanager.py` and `sandbox/_sandboxbuildboxrun.py`,
-read from the downloaded sdist 2026-09-24): a bare `PATH` lookup, no
+read from the downloaded sdist 2026-11-30): a bare `PATH` lookup, no
 sysroot involved, so there is nothing for `nix_toolchain`'s `-B`/shim
 machinery to do here - staging the pin's own `bin/` onto `PATH` is the
 whole fix.

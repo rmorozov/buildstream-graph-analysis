@@ -1,0 +1,167 @@
+"""UX-1437: the fold derives a record's command facts once, not once per accumulator.
+
+3,335 elements, 246,603 processes, one core: the fold's `add` 4.1 s -> 3.6 s,
+the report's sorted-key sha256 unchanged.
+"""
+
+import hashlib
+import json
+
+import pytest
+
+from tests.unit.test_the_records_parse_in_pid_shards import _log, _serial
+from tools import bst_native_build_tracer as tracer
+
+# `summarize` over `_log`'s records, taken on 46463db6 before the change.
+_SHA_BEFORE = "b8012b98f62fdd60"
+# `_report` over `_with_odd_commands(...)`, taken on 46463db6.
+_SHA_ODD_BEFORE = "a05e1baca430f38c"
+
+
+class _CountingPattern:
+    """A regex that counts the substitutions run through it: runs of the work, not calls of the function."""
+
+    def __init__(self, pattern):
+        self.pattern = pattern
+        self.runs = 0
+
+    def sub(self, replacement, text):
+        self.runs += 1
+        return self.pattern.sub(replacement, text)
+
+
+_ODD_COMMANDS = (
+    "",
+    " /usr/bin/cc -c lead.c",
+    "/usr/bin/cc\t-c\ttab.c",
+    "cc\t-c tab2.c",
+    "/usr/bin/cc1 -c " + "x" * 300 + ".c",
+    "/usr/bin/ld -o out  ",
+    "/usr/bin/",
+)
+_ELEMENTS = ("layer0/e0.bst", "layer1/e1.bst")
+
+
+def _with_odd_commands(records):
+    """The log's records plus, per odd command and element, a process and a child that waits on it."""
+    template = next(r for r in records if not r["open"] and r.get("cpu_us"))
+    out = list(records)
+    for i, cmd in enumerate(_ODD_COMMANDS):
+        for j, element in enumerate(_ELEMENTS):
+            pid, at, length = 5000 + 10 * i + 2 * j, 1000.0 + 1000 * i, {1: 700.0, 4: 900.0, 5: 800.0}.get(i, 500.0)
+            box = {"element": element, "invocation": f"odd-{j}", "cpu_us": 1000}
+            out.append(
+                dict(template, pid=pid, ppid=1, cmd=cmd, start_ts=at, end_ts=at + length, duration_s=length, **box)
+            )
+            child = dict(template, pid=pid + 1, ppid=pid, cmd="/usr/bin/cc -c child.c", **box)
+            out.append(dict(child, start_ts=at + 1, end_ts=at + 2, duration_s=1.0))
+    return out
+
+
+def _report(records):
+    """The fold over `records`, every element sampled serial from the start to past the last process."""
+    windows = {r["element"]: [(0.0, 9000.0, 0.5, 3.0)] for r in records}
+    fold = tracer.Plane2Fold(cpu_windows=windows)
+    for r in records:
+        fold.add(r)
+    return fold.report()
+
+
+@pytest.fixture
+def records(tmp_path):
+    return _serial(_log(tmp_path / "plane2.log"))[0]
+
+
+@pytest.fixture
+def odd(records):
+    return _with_odd_commands(records)
+
+
+def _reaches_a_signature(r):
+    """The two readers, restated from their own guards: the redundancy list and the serial stretches."""
+    redundancy = (
+        not r["open"]
+        and r["element"] != "unknown"
+        and not tracer._is_element_command_block(r)
+        and (not tracer._is_element_name(r["element"]) or not tracer._is_element_build_driver(r["cmd"]))
+    )
+    stretches = (
+        not r["open"]
+        and r["end_ts"] is not None
+        and tracer.classify_binary(tracer._binary_name(r["cmd"])) != "orchestration"
+    )
+    return redundancy, stretches
+
+
+class TestEachCommandIsReadOnce:
+    def test_a_signature_is_normalized_once_per_record_that_reaches_one(self, records, monkeypatch):
+        reached = [_reaches_a_signature(r) for r in records]
+        wanted = sum(a or b for a, b in reached)
+        assert sum(a and b for a, b in reached), "no record reaches both readers"
+        assert len({r["cmd"] for r in records}) < wanted, "no repeated command for a memo to hide behind"
+        counter = _CountingPattern(tracer._NORMALIZE_PATTERNS[0][0])
+        monkeypatch.setattr(tracer, "_NORMALIZE_PATTERNS", [(counter, tracer._NORMALIZE_PATTERNS[0][1])])
+        fold = tracer.Plane2Fold()
+        for r in records:
+            fold.add(r)
+        assert counter.runs == wanted
+
+    def test_the_binary_is_split_once_per_record(self, records, monkeypatch):
+        splits, names = [], []
+        real_split, real_name = tracer._split_binary, tracer._binary_name
+        monkeypatch.setattr(tracer, "_split_binary", lambda cmd: splits.append(cmd) or real_split(cmd))
+        monkeypatch.setattr(tracer, "_binary_name", lambda cmd: names.append(cmd) or real_name(cmd))
+        fold = tracer.Plane2Fold()
+        for r in records:
+            fold.add(r)
+        assert len(splits) == len(records)
+        assert names == []
+
+    def test_a_record_with_no_command_keeps_each_spelling(self):
+        facts = tracer._CommandFacts("")
+        assert (facts.binary, facts.cost_binary) == ("(unknown)", "unknown")
+        facts = tracer._CommandFacts("/usr/bin/")
+        assert (facts.binary, facts.cost_binary) == ("", "unknown")
+
+
+class TestTheReportIsTheSame:
+    def test_the_sorted_key_sha_is_the_one_before(self, records):
+        report = tracer.summarize(records)
+        assert hashlib.sha256(json.dumps(report, sort_keys=True).encode()).hexdigest()[:16] == _SHA_BEFORE
+
+    def test_odd_commands_give_the_report_before(self, odd):
+        report = _report(odd)
+        owners = [o["signature"] for e in report["per_element_parallelism"] for o in e["serial_owners"]]
+        assert any(len(sig) == tracer._SERIAL_SIGNATURE_CHARS for sig in owners), "no signature hit the cap"
+        assert hashlib.sha256(json.dumps(report, sort_keys=True).encode()).hexdigest()[:16] == _SHA_ODD_BEFORE
+
+    def test_the_cost_accumulators_key_an_odd_command_as_they_always_did(self, odd):
+        """The inline expression `_BinaryCost` and `_BlockedTime` each carried before the facts."""
+
+        def keyed(cmd):
+            return (cmd or "").split(" ", 1)[0].rpartition("/")[2] or "unknown"
+
+        fold = tracer.Plane2Fold()
+        for r in odd:
+            fold.add(r)
+        want = {}
+        for r in odd:
+            want.setdefault(r["element"], set()).add(keyed(r["cmd"]))
+        assert fold.binary_cost.observed() == want
+        assert "unknown" in want["layer0/e0.bst"] and "(unknown)" not in want["layer0/e0.bst"]
+        assert set(fold.blocked.pair_names) == {(r["element"], keyed(r["cmd"])) for r in odd}
+
+    def test_an_accumulator_without_facts_reads_the_same(self, records):
+        def folded(make, facts):
+            state = make()
+            for r in records:
+                state.add(r, tracer._CommandFacts(r["cmd"])) if facts else state.add(r)
+            return state
+
+        for make in (tracer._RedundantOperations, tracer._PerElementParallelism, tracer._BinaryCost):
+            with_facts, without = folded(make, True), folded(make, False)
+            if make is tracer._BinaryCost:
+                assert with_facts.observed() == without.observed()
+                assert with_facts.per_element == without.per_element
+            else:
+                assert with_facts.finish() == without.finish()

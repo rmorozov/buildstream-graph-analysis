@@ -4611,7 +4611,32 @@ def normalize_cmd_signature(cmd: str) -> str:
     return normalized
 
 
-def _is_element_command_block(record: dict) -> bool:
+def _split_binary(cmd: str) -> tuple[str, str]:
+    """`(_binary_name(cmd), the binary-cost key)`: one split, two spellings of an empty name."""
+    first = cmd.split(" ", 1)[0] if cmd else ""
+    tail = first.rpartition("/")[2]
+    return (tail if first else "(unknown)"), (tail or "unknown")
+
+
+class _CommandFacts:
+    """`UX-1437`: what the fold reads off one record's command line, derived once and handed to each accumulator."""
+
+    __slots__ = ("cmd", "binary", "cost_binary", "_signature")
+
+    def __init__(self, cmd: str):
+        self.cmd = cmd
+        self.binary, self.cost_binary = _split_binary(cmd or "")
+        self._signature: Optional[str] = None
+
+    @property
+    def signature(self) -> str:
+        """`normalize_cmd_signature(cmd)`, on first read: most records reach no signature."""
+        if self._signature is None:
+            self._signature = normalize_cmd_signature(self.cmd)
+        return self._signature
+
+
+def _is_element_command_block(record: dict, binary: Optional[str] = None) -> bool:
     """True if this process is the sandbox's own top-level command -
     the element's `configure-commands`/`build-commands` block (`UX-73`).
 
@@ -4652,7 +4677,9 @@ def _is_element_command_block(record: dict) -> bool:
     """
     if record.get("ppid") == 1 and record.get("pid") == 2:
         return True
-    return record.get("ppid") == 2 and _binary_name(record.get("cmd") or "") in _SHELL_BINARIES
+    if record.get("ppid") != 2:
+        return False
+    return (_binary_name(record.get("cmd") or "") if binary is None else binary) in _SHELL_BINARIES
 
 
 def _is_element_name(name: Optional[str]) -> bool:
@@ -4721,14 +4748,15 @@ class _RedundantOperations:
         self.unresolved_signatures: dict[str, set] = defaultdict(set)
         self.excluded_command_blocks = 0
 
-    def add(self, r):
+    def add(self, r, facts: Optional[_CommandFacts] = None):
         if r["open"] or r["element"] == "unknown":
             return
-        if _is_element_command_block(r):
+        facts = facts or _CommandFacts(r["cmd"])
+        if _is_element_command_block(r, facts.binary):
             self.excluded_command_blocks += 1
             return
         if not _is_element_name(r["element"]):
-            self.unresolved_signatures[normalize_cmd_signature(r["cmd"])].add(r["element"])
+            self.unresolved_signatures[facts.signature].add(r["element"])
             return
         if _is_element_build_driver(r["cmd"]):
             # UX-37: every element runs `make -f Makefile -jN` and
@@ -4743,7 +4771,7 @@ class _RedundantOperations:
             # really do repeat the same work per element, and are what
             # UX-23 was built to find.
             return
-        signature = normalize_cmd_signature(r["cmd"])
+        signature = facts.signature
         entry = self.by_signature.get(signature)
         if entry is None:
             # A four-slot list, not a dict of four keys. Most signatures
@@ -5275,7 +5303,7 @@ class _PerElementParallelism:
         self.latest = float("-inf")
         self.cpu_windows = cpu_windows or {}
 
-    def add(self, r):
+    def add(self, r, facts: Optional[_CommandFacts] = None):
         if r["open"] or r["end_ts"] is None:
             if r.get("start_ts") is not None:
                 self.unexited.setdefault(r["element"], []).append((r["start_ts"], r.get("end_bound_ts")))
@@ -5294,10 +5322,11 @@ class _PerElementParallelism:
         span[0], span[1] = min(span[0], r["start_ts"]), max(span[1], r["end_ts"])
         self.processes[element][0].append(r["start_ts"])
         self.processes[element][1].append(r["end_ts"])
-        name = _binary_name(r["cmd"])
+        facts = facts or _CommandFacts(r["cmd"])
+        name = facts.binary
         kind = classify_binary(name)
         if kind != "orchestration":
-            signature = sys.intern(normalize_cmd_signature(r["cmd"]).strip()[:_SERIAL_SIGNATURE_CHARS])
+            signature = sys.intern(facts.signature.strip()[:_SERIAL_SIGNATURE_CHARS])
             self.owners[element].append((r["start_ts"], r["end_ts"], signature))
         if kind == "work":
             self.starts[element].append(r["start_ts"])
@@ -7145,11 +7174,11 @@ class _BinaryCost:
     def __init__(self):
         self.per_element: dict[str, dict] = {}
 
-    def add(self, record):
+    def add(self, record, facts: Optional[_CommandFacts] = None):
         element = record.get("element")
         if not element:
             return
-        binary = (record.get("cmd") or "").split(" ", 1)[0].rpartition("/")[2] or "unknown"
+        binary = (facts or _CommandFacts(record.get("cmd") or "")).cost_binary
         entry = self.per_element.setdefault(element, {})
         stat = entry.setdefault(binary, {"count": 0, "cpu_us": 0, "wall_s": 0.0, "measured": 0})
         stat["count"] += 1
@@ -7248,7 +7277,7 @@ class _BlockedTime:
         self.pair = array.array("i")
         self.unparented: dict[str, int] = {}
 
-    def add(self, record):
+    def add(self, record, facts: Optional[_CommandFacts] = None):
         self.start.append(record["start_ts"])
         end = record.get("end_ts")
         self.end.append(self._NONE if end is None or record.get("open") else end)
@@ -7256,7 +7285,7 @@ class _BlockedTime:
         if not element:
             self.pair.append(-1)
             return
-        binary = (record.get("cmd") or "").split(" ", 1)[0].rpartition("/")[2] or "unknown"
+        binary = (facts or _CommandFacts(record.get("cmd") or "")).cost_binary
         ids = self.pair_ids.setdefault(element, {})
         pair = ids.get(binary)
         if pair is None:
@@ -8247,7 +8276,8 @@ class Plane2Fold:
             self.open_records += 1
         else:
             self.matched += 1
-        name = _binary_name(record["cmd"])
+        facts = _CommandFacts(record["cmd"])
+        name = facts.binary
         self.by_binary[name] = self.by_binary.get(name, 0) + 1
         self.by_element[record["element"]] = self.by_element.get(record["element"], 0) + 1
         start = record["start_ts"]
@@ -8260,10 +8290,10 @@ class Plane2Fold:
         self.peak_memory.add(record)
         self.pressure.add(record)
         self.outcomes.add(record)
-        self.binary_cost.add(record)
-        self.blocked.add(record)
-        self.parallelism.add(record)
-        self.redundancy.add(record)
+        self.binary_cost.add(record, facts)
+        self.blocked.add(record, facts)
+        self.parallelism.add(record, facts)
+        self.redundancy.add(record, facts)
         self.coverage.add(record)
         self.opens_coverage.add(record)
         self.sandboxes.add(record)

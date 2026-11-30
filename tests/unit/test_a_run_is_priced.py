@@ -357,6 +357,13 @@ DATE_MISMATCH_WAIVER["130"] = (
     "work date and the date of its own commit on the "
     "branch; #249 squash-merged it on 2026-09-22",
 )
+#: The same shape, two days wide: #354 sat over a weekend.
+DATE_MISMATCH_WAIVER["176"] = (
+    "2026-11-30",
+    "round 176's document states 2026-11-28, the walk's "
+    "own date; #354 squash-merged it on 2026-11-30, and "
+    "the squash is the file's only commit",
+)
 
 
 #: `UX-772`'s verifier: a round whose document states no recognized

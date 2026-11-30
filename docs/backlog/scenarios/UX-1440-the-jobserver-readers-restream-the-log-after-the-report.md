@@ -1,6 +1,6 @@
 # UX-1440: the jobserver's two readers re-stream and re-pair the whole log, serially, after the report
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** UX-1436 | **Found by:** the round 177 architect, shaping the fold after [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md); the owner's field runs pass `--jobserver` (round 178) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-1436 | **Found by:** the round 177 architect, shaping the fold after [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md); the owner's field runs pass `--jobserver` (round 178) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_the_jobserver_reads_come_from_the_shards.py
 
@@ -24,8 +24,8 @@ Journey: `bga snapshot --jobserver`'s `jobserver readers` part.
 ```text
 Route:     each shard taps the records it pairs and returns a JobserverReads (tool pids per element, max end per element, pid -> (rank, element)); the parent merges them and main reads finish() instead of streaming the log twice
 Rejected:  two more workers running the readers - two more full parses of CPU; ranking open records by their START line - serial yields them in the order their keys were first seen
-Files:     tools/bst_native_build_tracer.py (JobserverReads, shard_records, parse_records, MergedShards, load_and_summarize, main); docs/audits/perf-snapshot-tail-2026-11-29.md (step.py JOBSERVER=1); tests/unit/test_the_jobserver_reads_come_from_the_shards.py
-Guard:     test_the_jobserver_reads_come_from_the_shards.py - the shard-derived three equal the serial readers' for 1..8 pid shards and for sandbox shards; no extra pass over the log; main calls neither reader
+Files:     tools/bst_native_build_tracer.py (JobserverReads, shard_records, parse_records, FoldShards, load_and_summarize, main); docs/audits/perf-snapshot-tail-2026-11-29.md (step.py JOBSERVER=1); tests/unit/test_the_jobserver_reads_come_from_the_shards.py
+Guard:     test_the_jobserver_reads_come_from_the_shards.py - the shard-derived three equal the serial readers' for 1..8 shards and for sandbox shards; no extra pass over the log; main calls neither reader
 Mutation:  first record of a pid wins; merge keeping the first shard's pid; open rank by START line; a reader re-streaming in load_and_summarize; main calling the readers; ends not maxed; tool pids not unioned
 ```
 
@@ -46,8 +46,8 @@ Mutation:  first record of a pid wins; merge keeping the first shard's pid; open
   open records in `open_by_key` order, which `seq` does not reproduce.
 - The first START line per key is `born`, a dict in the shard, built only when
   `reads` is on.
-- `parse_records(..., reads=True)` starts the worker job `reads`, merges each
-  shard's reads into `MergedShards.reads` and does a refused or failed share in
+- `parse_records(..., reads=True)` starts the worker job `reads`, sends each
+  shard's reads to the parent in phase A's pickle as `extras`, into `FoldShards.reads`, and does a refused or failed share in
   process with `reads=True`; `load_and_summarize(jobserver_reads=obj)` fills
   `obj`.
 
@@ -59,6 +59,8 @@ Mutation:  first record of a pid wins; merge keeping the first shard's pid; open
 2. `JobserverReads` and the tap in `shard_records`, the merge in
    `parse_records`, `load_and_summarize(jobserver_reads=)`, and `main` reading
    `finish()`. `read_pid_to_element` stays for the Broker's live refresh.
+
+**Integration (round 178).** `MergedShards` is now `FoldShards.reads`, and "pid shards" is UX-1439's sandbox routing; the Outcome's report shas predate that merge, and 670810d6 carries UX-1439's re-baseline.
 
 ## Out of Scope
 
@@ -72,7 +74,7 @@ step.py $S/big $S/p2m.log report`, interleaved pairs against `190339bc` with
 `uptime` before each: the `jobserver readers` part falls to ≤ 5 s; the three
 answers' sha and the report's sorted-key sha are unchanged.
 
-## Outcome (round 178, 2026-11-30)
+## Outcome (round 178, 2026-11-30) — 🟢 Done
 
 **Gap measured.** `190339bc`, `JOBSERVER=1 REPO=<tree> python3 step.py $S/big
 $S/<log> report` (the audit's logs, spine on, four cores, UX-1436's
@@ -116,7 +118,7 @@ sorted-key sha256, both unchanged (UX-1436's values):
 ```
 
 The guard compares the three dicts for equality, not a sha, on a held log and
-`_log`'s random one for 1 to 8 pid shards, three sandbox shards, three worker
+`_log`'s random one for 1 to 8 shards (routed by sandbox since UX-1439), three sandbox shards, three worker
 processes and a failed one. The held log holds the cases a serial last writer
 and the other orders part on: pid 5 ends in two sandboxes and then opens in
 both, the keys first seen a then b while the opens started b then a (serial:
@@ -148,6 +150,6 @@ at 2M: the tap and `born`.
 
 **Note (verifier).** Cheaper than the `born` dict, not implemented: an
 `array('Q')` of first-START lines indexed by `open_by_key` ordinal, or no
-`born` at all under pid sharding, where local yield order is the serial one.
+`born` at all under the pid shards UX-1436 had, where local yield order is the serial one.
 Either would cut the 487 -> 631 MB worker RSS. The `_OPEN_AT +` term needs a
 guard of its own: the line-0 clause holds an open START on line 0.

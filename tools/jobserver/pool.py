@@ -7,6 +7,7 @@ rather than imported, so the pool never reaches back for them.
 """
 
 import array
+import contextlib
 import errno
 import fcntl
 import json
@@ -97,6 +98,14 @@ def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[st
     os.mkfifo(path)
     fd = os.open(path, os.O_RDWR)
     tokens = n - 1 if seed is None else min(seed, n - 1)
+    room = _fit_pipe(fd, tokens)
+    if tokens > room:
+        os.close(fd)
+        os.remove(path)
+        raise ValueError(
+            f"a jobserver of width {n} needs {tokens} bytes of FIFO; this kernel gives {room}"
+            " (/proc/sys/fs/pipe-max-size, pipe-user-pages-soft)"
+        )
     os.write(fd, b"+" * tokens)
     readable = array.array("i", [0])
     fcntl.ioctl(fd, termios.FIONREAD, readable, True)
@@ -105,6 +114,15 @@ def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[st
         os.remove(path)
         raise RuntimeError(f"jobserver FIFO {path} holds {readable[0]} readable bytes after seeding {tokens}")
     return path, fd, tokens
+
+
+def _fit_pipe(fd: int, tokens: int) -> int:
+    """UX-1453: every token sits unread in the FIFO at once, so its buffer must hold them all or the seed write blocks forever."""
+    room = fcntl.fcntl(fd, fcntl.F_GETPIPE_SZ)
+    if tokens > room:
+        with contextlib.suppress(OSError):
+            room = fcntl.fcntl(fd, fcntl.F_SETPIPE_SZ, tokens)
+    return room
 
 
 def opening_seed(

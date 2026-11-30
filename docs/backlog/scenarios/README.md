@@ -35,6 +35,7 @@ task file, which is the only place it ever lived twice.
 | UX-1383 | [a dependabot pip pull request arrives with its lock](UX-1383-a-dependabot-pip-pr-arrives-with-its-lock.md) | guards | Medium | every dependabot pip bump | 🟡 In Progress |
 | UX-1405 | [the builders replay says when its durations were measured contended](UX-1405-the-builders-replay-says-its-durations-were-contended.md) | analysis | High | R5, R1 | 🟡 In Progress |
 | UX-1407 | [the claims register's completeness pattern does not see the short version spelling](UX-1407-the-claims-register-does-not-see-the-short-version-spelling.md) | guards | Low | the next bump | 🔴 Not Started |
+| UX-1451 | [the leak audit judges a wrapper's namespaced pid against the host's process table, so it refills a live holder](UX-1451-the-leak-audit-reads-a-namespaced-pid-against-the-host.md) | capture | High | every jobserver capture with a token-holding wrapper | ⚪ Blocked / Deferred |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

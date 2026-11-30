@@ -144,6 +144,18 @@ bga_run_flto() {
     exec "$real" "$@"
 }
 
+# UX-1452: make closes its fds for a recipe line without `+` but keeps the auth, so a
+# named fd may be closed or reused by an unrelated file; only a FIFO is a pool.
+bga_trusted() {
+    case "$1" in
+        fifo:?*) [ -p "${1#fifo:}" ] ;;
+        *,*)
+            [ -p /dev/fd/"${1%%,*}" ] && [ -p /dev/fd/"${1#*,}" ]
+            ;;
+        *) return 1 ;;
+    esac
+}
+
 bga_hold() {
     # A redirection failure here is fatal to a POSIX `exec` (no command)
     # rather than something `||` can catch - accepted, since a jobserver
@@ -158,6 +170,11 @@ bga_hold() {
     # so the digit-count limit never applies (measured: `exec
     # 15<>/dev/null` fails the same way `dash` here; `exec
     # 9<>/dev/fd/15` does not).
+    bga_trusted "$1" || {
+        echo "bga: $bga_tool: jobserver unavailable ($1): running on the implicit token" >&2
+        bga_ledger unavailable
+        return 0
+    }
     case "$1" in
         fifo:*)
             fifo_path=${1#fifo:}
@@ -220,7 +237,7 @@ bga_run_isolated() {
         esac
         flags="$flags $flag"
     done
-    if [ -n "$pair" ]; then
+    if [ -n "$pair" ] && bga_trusted "$pair"; then
         exec 9<>/dev/fd/"${pair%%,*}"
         export MAKEFLAGS="${flags# } --jobserver-auth=9,9"
     fi
@@ -292,6 +309,7 @@ bga_run_wrapped() {
             bga_client=1
             case $auth in
                 fifo:*)
+                    bga_trusted "$auth" || exec "$real" "$@"
                     exec 9<>"${auth#fifo:}"
                     # Read first by the patch; gcc and make read the trailing --jobserver-auth.
                     export MAKEFLAGS="--jobserver-fds=9,9 $MAKEFLAGS" ;;

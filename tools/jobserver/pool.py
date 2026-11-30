@@ -253,7 +253,7 @@ def _outstanding_wrapper_holders(ledger_path: str) -> dict[int, tuple[str, int]]
         try:
             event = row["event"]
             pid = int(row["pid"])
-        except (ValueError, KeyError):
+        except (ValueError, KeyError, TypeError):  # UX-1455: a sandbox-exit `leaked` row has `pid: null`
             continue
         if event == "acquire":
             outstanding[pid] = (row["tool"], int(row["tokens"]))

@@ -295,6 +295,8 @@ class PoolController:
     tokens on its own; see `audit_leaks` for the liveness test.
     """
 
+    surplus_max = 0  # UX-1454: the highest vault reading above the pool so far
+
     def __init__(
         self,
         fd: int,
@@ -354,7 +356,6 @@ class PoolController:
             else None
         )
         self.moves = 0
-        self.surplus_max = 0
         self._below_streak = 0
         self._cpu = None  # (busy, total, t) - own delta state
         self._stop = threading.Event()
@@ -584,6 +585,8 @@ class Broker:
     scan in front of it for the real capture.
     """
 
+    surplus = 0  # UX-1454: tokens clients returned beyond their grant, kept out of the vault
+
     def __init__(
         self,
         global_fd: int,
@@ -616,7 +619,6 @@ class Broker:
         # tokens back to the still-running element's proxy).
         self.leaks = 0
         self.tokens_refilled = 0
-        self.surplus = 0
         self.ledger_path = ledger_path
         self.decisions_path = scratch.get("decisions")
         self.proxies_dir = scratch.get("proxies_dir")

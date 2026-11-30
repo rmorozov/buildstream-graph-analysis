@@ -7,8 +7,8 @@ and the ranking are in
 [`perf-snapshot-tail-2026-11-29.md`](perf-snapshot-tail-2026-11-29.md).
 
 ```text
-closed   UX-1430 UX-1431 UX-1433 UX-1434
-filed    UX-1432 UX-1433 UX-1434
+closed   UX-1430 UX-1431 UX-1433 UX-1434 UX-1435
+filed    UX-1432 UX-1433 UX-1434 UX-1435
 ```
 
 Round 176 is the outsider-walk round (`UX-1391`'s Outcome, #354), so
@@ -26,6 +26,8 @@ this round takes 177. Its ids start at `UX-1430` to stay clear of #354.
   failed group. 17 calls become 1; 201 after one bad name, at most 17.
 - `UX-1434`: the raw log is written out of the scratch into the
   destination's inode, opened sandbox-safe, in a timed phase.
+- `UX-1435`: the 390px Back guard reads its place once the page has
+  settled; it had redded `make push-check` four runs in four.
 
 ## Still open
 
@@ -50,5 +52,7 @@ one call per element (`UX-1433`); an existing `--raw-log` keeps its mode
 |---|---|---|---|---|---|
 | triager | haiku-5-5 | medium | PR #355 CI reds on 8d397fa3 | 3 real reds, all this round's bookkeeping | — |
 | triager | haiku-5-5 | medium | PR #355 CI red on c2b42adc | 1 real red, UX-1434's phase off the tail vocabulary | — |
+| triager | haiku-5-5 | medium | push-check red on 97378d8b | a flake in the 390px Back guard, not the diff (UX-1435) | — |
+| architect | opus-5-5 | high | further tail wins after UX-1432 | five ranked rows; the fixture skips a `merged()` walk | — |
 
-The session measured and wrote all five rows itself.
+The session measured and wrote all six rows itself.

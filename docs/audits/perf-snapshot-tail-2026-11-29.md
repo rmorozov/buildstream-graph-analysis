@@ -259,7 +259,10 @@ must run before the others, and `analyze` on the older snapshot before
 `compare`). `report` passes the invocation log, the wrapped log and the
 element logs as `bga snapshot` does, unless `NOINV=1`; it prints the
 report's sorted-key sha256, the sandboxes resolved and the parent's and
-workers' CPU, and with `COUNT=1` the parent's `PackedRecords.record` calls:
+workers' CPU, and with `COUNT=1` the parent's `PackedRecords.record` calls.
+`JOBSERVER=1` adds `bga snapshot --jobserver`'s `jobserver readers` part (`UX-1440`):
+the two readers on a tree that has them, the shards' reads on one that
+carries them, and a sha of the three answers:
 
 ```python
 import contextlib, cProfile, hashlib, io, json, os, resource, sys, time
@@ -291,10 +294,19 @@ def run():
         from bga import progress
 
         progress.reset_ledger()
+        jobserver = bool(os.environ.get("JOBSERVER"))  # main's `jobserver readers` part, timed with the report
+        reads = t.JobserverReads() if jobserver and hasattr(t, "JobserverReads") else None
         with progress.timed("Plane 2 report"):
-            report = t.load_and_summarize(raw, **seen)
+            report = t.load_and_summarize(raw, **seen, **({"jobserver_reads": reads} if reads is not None else {}))
+            if jobserver:
+                with progress.part("jobserver readers"):
+                    got = reads.finish() if reads is not None else (*t.read_jobserver_tool_pids(raw), t.read_pid_to_element(raw))
         for p in progress.ledger()["phases"][0].get("parts", []):
             print(f"  {p['name']}: {p['wall_us'] / 1e6:.1f}s {p.get('workers', '')} {p.get('shard_records_max_share', '')}", file=sys.stderr)
+        if jobserver:
+            tool_pids, ends, pids = got
+            body = [{k: sorted(v) for k, v in tool_pids.items()}, ends, {str(k): v for k, v in pids.items()}]
+            print(f"  (jobserver sha {hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:16]}, {len(pids)} pids)", file=sys.stderr)
         if calls:
             print(f"  (PackedRecords.record {calls[0]} for {report['process_count']} processes)", file=sys.stderr)
         sha = hashlib.sha256(json.dumps(report, sort_keys=True).encode()).hexdigest()[:16]
@@ -341,5 +353,6 @@ with contextlib.redirect_stdout(io.StringIO()):
         run()
 hwm = [l for l in open("/proc/self/status") if l.startswith("VmHWM")][0].split()[1]
 cpu = [sum(resource.getrusage(who)[:2]) for who in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN)]
-print(f"{step}\t{time.monotonic() - t0:.1f}s\tVmHWM={int(hwm) // 1024}MB\tCPU parent {cpu[0]:.1f}s workers {cpu[1]:.1f}s", flush=True)
+worker_hwm = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
+print(f"{step}\t{time.monotonic() - t0:.1f}s\tVmHWM={int(hwm) // 1024}MB\tworker max {worker_hwm}MB\tCPU parent {cpu[0]:.1f}s workers {cpu[1]:.1f}s", flush=True)
 ```

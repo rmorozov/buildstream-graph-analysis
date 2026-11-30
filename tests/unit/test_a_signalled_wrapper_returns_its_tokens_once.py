@@ -39,7 +39,7 @@ def _start(tmp_path, shell, *, new_group=False):
     marker = tmp_path / "started"
     tool = tmp_path / "bin" / "ld.lld"
     tool.parent.mkdir()
-    tool.write_text(f'#!/bin/sh\ncase "$1" in --help) exit 0 ;; esac\n: > "{marker}"\nsleep 3\n')
+    tool.write_text(f'#!/bin/sh\ncase "$1" in --help) exit 0 ;; esac\n: > "{marker}"\nsleep 1\n')
     tool.chmod(0o755)
     ledger = tmp_path / "ledger.jsonl"
     env = {

@@ -357,7 +357,11 @@ def capture_scratch(project_dir: str, prefix: str):
     try:
         yield tmp
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        kept = _KEPT_SCRATCH.pop(os.path.abspath(tmp), None)
+        if kept is None:
+            shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            _prune_except(tmp, kept)  # an unpublished trace outlives the capture, in its private 0700 directory
 
 
 class RawLogRefused(TraceError):
@@ -415,33 +419,69 @@ def move_out(source: str, target: str) -> bool:
         os.close(fd)
 
 
-def keep_scratch_log(captured_log: str, places: list[str], name: str) -> Optional[str]:
-    """The scratch's complete log renamed into the first of `places` on its filesystem, so the scratch's removal spares it."""
-    if not stat.S_ISREG(os.lstat(captured_log).st_mode):
+class PublishInterrupted(Exception):
+    """Ctrl-C while the raw log was being published; `reason` says where the complete trace is kept."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+_KEPT_SCRATCH: dict[str, str] = {}  # a capture's private scratch -> the unpublished trace `capture_scratch` must spare
+
+
+def keep_scratch_log(captured_log: str, scratch: str, name: str) -> Optional[str]:
+    """The complete log renamed inside its own capture's private scratch, owner-only, which `capture_scratch` then keeps."""
+    try:
+        fd = os.open(captured_log, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
         return None
-    for place in places:
-        kept = os.path.join(place, name)
-        try:
-            os.rename(captured_log, kept)
-        except OSError:
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        os.fchmod(fd, 0o600)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    kept = os.path.join(scratch, name)
+    try:
+        os.rename(captured_log, kept)  # inside the scratch: one filesystem, a name no other capture holds
+    except OSError:
+        kept = captured_log
+    _KEPT_SCRATCH[os.path.abspath(scratch)] = os.path.abspath(kept)
+    return kept
+
+
+def _prune_except(directory: str, kept: str) -> None:
+    """Everything under `directory` removed but `kept` and the directories leading to it."""
+    for entry in os.scandir(directory):
+        if entry.path == kept:
             continue
-        return kept
-    return None
+        if entry.is_dir(follow_symlinks=False):
+            if kept.startswith(entry.path + os.sep):
+                _prune_except(entry.path, kept)
+            else:
+                shutil.rmtree(entry.path, ignore_errors=True)
+        else:
+            with contextlib.suppress(OSError):
+                os.remove(entry.path)
 
 
-def publish_raw_log(captured_log: str, raw_log_path: str, keep_dir: Optional[str] = None) -> Optional[str]:
+def publish_raw_log(captured_log: str, raw_log_path: str, scratch: Optional[str] = None) -> Optional[str]:
     """`copy_out`'s raw log: moved and signalled ready, or why not, the placeholder or partial copy removed."""
     if not os.path.lexists(captured_log):
         return None
     try:
         with progress.timed("raw log copy-out", say="Moving the raw Plane 2 log out of the scratch..."):
             moved = move_out(captured_log, raw_log_path)
-    except OSError as error:
+    except (OSError, KeyboardInterrupt) as error:
         with contextlib.suppress(OSError):
             os.remove(raw_log_path)  # a partial copy must not be parsed as the whole trace
-        places = [os.path.dirname(os.path.abspath(raw_log_path))] + ([keep_dir] if keep_dir else [])
-        kept = keep_scratch_log(captured_log, places, os.path.basename(raw_log_path) + ".unpublished")
+        kept = keep_scratch_log(captured_log, scratch or os.path.dirname(captured_log), os.path.basename(raw_log_path))
         where = f"the complete trace is kept at {kept}" if kept else "the trace could not be kept either"
+        if isinstance(error, KeyboardInterrupt):
+            raise PublishInterrupted(f"the raw Plane 2 log's copy to {raw_log_path} was interrupted; {where}") from None
         return f"the raw Plane 2 log could not be written to {raw_log_path} ({error.strerror or error}); {where}"
     if moved:
         progress.raw_log_ready()  # UX-1430's gzip may read it from here on, not before
@@ -2944,9 +2984,11 @@ def run_traced_build(
             *common* way a long build ends, far more so than the
             mid-build failure the original comment had in mind.
             """
-            refused[0] = publish_raw_log(
-                os.path.join(bind_dir, "trace.log"), raw_log_path, keep_dir=scratch_dir_or_fallback(project_dir)
-            )
+            nonlocal interrupted
+            try:
+                refused[0] = publish_raw_log(os.path.join(bind_dir, "trace.log"), raw_log_path, scratch=tmp)
+            except PublishInterrupted as stop:
+                refused[0], interrupted = stop.reason, True
             if argv_log_path is not None and os.path.exists(captured_argv):
                 shutil.copyfile(captured_argv, argv_log_path)
             if diagnostics_path is not None:

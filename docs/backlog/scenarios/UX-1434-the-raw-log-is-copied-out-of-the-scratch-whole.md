@@ -58,7 +58,12 @@ published as a capture.
 | chunks retried on any kernel-copy error | `ENOSPC` clauses, 5 failed |
 | a write failure not caught | the kept-trace clauses, 4 failed |
 | the partial copy left in place | 2 failed |
-| no project fallback for the kept trace | the cross-filesystem build clause, 1 failed |
+| the scratch removed whatever it holds | the kept-trace clauses, 4 failed |
+| the kept trace not made owner-only | the private clause, 1 failed |
+| kept beside the scratch, not in it | cross-filesystem and second-capture clauses, 3 failed |
+| Ctrl-C in the copy-out not caught | the Ctrl-C clause, 1 failed |
+| Ctrl-C not carried as interrupted | the Ctrl-C clause, 1 failed |
+| the scratch kept whole | the prune clause, 1 failed |
 | the interrupt drops the refusal | 1 failed |
 | `main` parses after an interrupted refusal | 1 failed |
 | the interrupt raised before `copy_out` | 1 failed |
@@ -69,10 +74,11 @@ caller's umask, a symlink, its group and ACLs, a hard link. Writing into
 it keeps all of them, and costs no more than the base's copy here; the
 row keeps the timed phase and the sandbox-safe open, not a speed-up.
 
-**Fifth review (#355).** A kernel copy falls back to chunks only on
-`ENOSYS`/`EXDEV`/`EINVAL`/`EOPNOTSUPP`. A write that fails removes the
-partial copy and renames the complete scratch log to
-`<destination>.unpublished`, or under `.bga/tmp` across filesystems,
-and the build raises `RawLogRefused` naming it. An interrupt now
-raises after `copy_out`, carrying the refusal; `main` exits 130 without
+**Fifth and sixth reviews (#355).** A kernel copy falls back to chunks
+only on `ENOSYS`/`EXDEV`/`EINVAL`/`EOPNOTSUPP`. A write that fails, or a
+Ctrl-C during it, removes the partial copy and keeps the complete log
+inside the capture's own `mkdtemp` scratch (0700, unique per run, on
+whichever filesystem the scratch landed), made 0600; `capture_scratch`
+prunes everything else and spares it. The build raises `RawLogRefused`,
+or `CaptureInterrupted`, naming the path; `main` exits 130 without
 parsing Plane 2.

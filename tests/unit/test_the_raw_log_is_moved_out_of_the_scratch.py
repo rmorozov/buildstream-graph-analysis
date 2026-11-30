@@ -191,7 +191,7 @@ class TestARefusalIsNotAnEmptyCapture:
 def _stub_build(tmp_path, monkeypatch, make_log, then):
     """`run_traced_build` with no hook or sandbox: the build makes the scratch log with `make_log`, then calls `then`."""
     project = tmp_path / "proj"
-    project.mkdir()
+    project.mkdir(exist_ok=True)
     monkeypatch.setattr(tracer, "compile_hook", lambda d: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda d: "/usr/bin/bwrap")
     monkeypatch.setattr(tracer, "write_bwrap_shim", lambda d: os.path.join(d, "bwrap"))
@@ -268,7 +268,7 @@ class TestAFullDestinationKeepsTheTrace:
             tracer.move_out(str(source), str(tmp_path / "plane2.log"))
         assert chunked == []
 
-    def test_the_complete_trace_is_kept_beside_the_destination(self, tmp_path, monkeypatch):
+    def test_the_complete_trace_is_kept_in_its_scratch(self, tmp_path, monkeypatch):
         data = b"START pid=3\n" * 7509
         source = _scratch_log(tmp_path, data)
         target = tmp_path / "out" / "plane2.log"
@@ -278,63 +278,93 @@ class TestAFullDestinationKeepsTheTrace:
         monkeypatch.setattr(progress, "_ON_RAW_LOG_READY", lambda: ready.append(1))
         monkeypatch.setattr(tracer.os, "copy_file_range", _no_space)
         monkeypatch.setattr(tracer.shutil, "copyfileobj", _no_space)
-        reason = tracer.publish_raw_log(str(source), str(target))
-        kept = tmp_path / "out" / "plane2.log.unpublished"
+        reason = tracer.publish_raw_log(str(source), str(target), scratch=str(tmp_path / "scratch"))
+        kept = tmp_path / "scratch" / "plane2.log"
         assert reason and str(kept) in reason and "No space left" in reason, reason
         assert kept.read_bytes() == data
         assert not target.exists(), "a partial copy must not be parsed as the trace"
         assert ready == []
+        tracer._KEPT_SCRATCH.clear()
 
-    def test_a_trace_kept_survives_the_scratch(self, tmp_path, monkeypatch):
-        def write(path):
-            with open(path, "wb") as handle:
-                handle.write(b"START pid=9\n" * 100)
 
-        monkeypatch.setattr(tracer.os, "copy_file_range", _no_space)
-        monkeypatch.setattr(tracer.shutil, "copyfileobj", _no_space)
-        project, raw_log = _stub_build(tmp_path, monkeypatch, write, lambda: None)
-        with pytest.raises(tracer.RawLogRefused) as caught:
-            tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(raw_log))
-        kept = tmp_path / "plane2.log.unpublished"
-        assert str(kept) in str(caught.value)
-        assert kept.read_bytes() == b"START pid=9\n" * 100
+def _kept_path(message):
+    return message.split("the complete trace is kept at ", 1)[1].split()[0]
+
+
+def _failed_capture(tmp_path, monkeypatch, body, raw_log=None, fail=_no_space):
+    def write(path):
+        with open(path, "wb") as handle:
+            handle.write(body)
+        os.chmod(path, 0o644)  # the hook's mode: private only while its directory is
+
+    monkeypatch.setattr(tracer.os, "copy_file_range", fail)
+    monkeypatch.setattr(tracer.shutil, "copyfileobj", _no_space)
+    project, default_log = _stub_build(tmp_path, monkeypatch, write, lambda: None)
+    raw_log = raw_log or default_log
+    try:
+        tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(raw_log))
+    except (tracer.RawLogRefused, tracer.CaptureInterrupted) as stop:
+        return stop, raw_log
+    except KeyboardInterrupt:
+        pytest.fail("a Ctrl-C in the copy-out escaped as a bare KeyboardInterrupt")
+    pytest.fail("the failed capture raised nothing")
+
+
+class TestAnUnpublishedTraceKeepsItsScratch:
+    def test_the_scratch_keeps_only_the_trace_owner_only(self, tmp_path, monkeypatch):
+        refusal, raw_log = _failed_capture(tmp_path, monkeypatch, b"START pid=9\n" * 100)
+        kept = _kept_path(str(refusal))
+        assert open(kept, "rb").read() == b"START pid=9\n" * 100
+        assert os.stat(kept).st_mode & 0o777 == 0o600
+        scratch = os.path.dirname(kept)
+        assert os.stat(scratch).st_mode & 0o777 == 0o700
+        assert os.listdir(scratch) == [os.path.basename(kept)], "the shim, hook and records leave with the scratch"
         assert not raw_log.exists()
 
-    def test_another_filesystem_keeps_it_in_the_scratch_root(self, tmp_path, monkeypatch):
-        source = _scratch_log(tmp_path)
-        data = source.read_bytes()
-        root = tmp_path / "root"
-        root.mkdir()
-        real_rename = os.rename
+    def test_the_system_temp_scratch_keeps_it_across_filesystems(self, tmp_path, monkeypatch):
+        """The project's `.bga/tmp` unavailable, the destination on another mount: no rename leaves the scratch."""
+        systmp = tmp_path / "systmp"
+        systmp.mkdir()
+        monkeypatch.setattr(tracer.tempfile, "tempdir", str(systmp))
+        real_makedirs, real_rename = os.makedirs, os.rename
+
+        def no_project_scratch(path, *args, **kwargs):
+            if ".bga" in str(path):
+                raise OSError(13, "Permission denied")
+            return real_makedirs(path, *args, **kwargs)
 
         def cross_device(src, dst):
-            if os.path.dirname(dst) != str(root):
+            if not (src.startswith(str(systmp)) and dst.startswith(str(systmp))):
                 raise OSError(18, "Invalid cross-device link")
             real_rename(src, dst)
 
-        monkeypatch.setattr(tracer.os, "copy_file_range", _no_space)
-        monkeypatch.setattr(tracer.shutil, "copyfileobj", _no_space)
+        monkeypatch.setattr(tracer.os, "makedirs", no_project_scratch)
         monkeypatch.setattr(tracer.os, "rename", cross_device)
-        reason = tracer.publish_raw_log(str(source), str(tmp_path / "plane2.log"), keep_dir=str(root))
-        assert (root / "plane2.log.unpublished").read_bytes() == data
-        assert str(root) in reason
+        refusal, _ = _failed_capture(tmp_path, monkeypatch, b"START pid=4\n" * 50)
+        kept = _kept_path(str(refusal))
+        assert kept.startswith(str(systmp)), kept
+        assert open(kept, "rb").read() == b"START pid=4\n" * 50
 
-    def test_the_build_keeps_it_under_the_project_when_the_destination_is_elsewhere(self, tmp_path, monkeypatch):
-        def write(path):
-            with open(path, "wb") as handle:
-                handle.write(b"START pid=9\n")
+    def test_a_second_failed_capture_keeps_the_first(self, tmp_path, monkeypatch):
+        raw_log = tmp_path / "shared-out.log"
+        first, _ = _failed_capture(tmp_path, monkeypatch, b"START pid=1\n" * 7509, raw_log=raw_log)
+        second, _ = _failed_capture(tmp_path, monkeypatch, b"START pid=2\n", raw_log=raw_log)
+        one, two = _kept_path(str(first)), _kept_path(str(second))
+        assert one != two
+        assert open(one, "rb").read() == b"START pid=1\n" * 7509
+        assert open(two, "rb").read() == b"START pid=2\n"
 
-        real_rename = os.rename
 
-        def cross_device(src, dst):
-            if not dst.startswith(str(tmp_path / "proj" / ".bga" / "tmp")):
-                raise OSError(18, "Invalid cross-device link")
-            real_rename(src, dst)
+class TestCtrlCDuringTheCopyOut:
+    def test_the_source_is_kept_and_the_partial_copy_removed(self, tmp_path, monkeypatch):
+        body = b"START pid=5\n" * 7509
 
-        monkeypatch.setattr(tracer.os, "copy_file_range", _no_space)
-        monkeypatch.setattr(tracer.shutil, "copyfileobj", _no_space)
-        project, raw_log = _stub_build(tmp_path, monkeypatch, write, lambda: None)
-        monkeypatch.setattr(tracer.os, "rename", cross_device)
-        with pytest.raises(tracer.RawLogRefused):
-            tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(raw_log))
-        assert (project / ".bga" / "tmp" / "plane2.log.unpublished").read_bytes() == b"START pid=9\n"
+        def four_bytes_then_ctrl_c(src_fd, dst_fd, count):
+            os.write(dst_fd, b"STAR")
+            raise KeyboardInterrupt
+
+        stop, raw_log = _failed_capture(tmp_path, monkeypatch, body, fail=four_bytes_then_ctrl_c)
+        assert isinstance(stop, tracer.CaptureInterrupted), stop
+        assert stop.raw_log_refused and "interrupted" in stop.raw_log_refused, stop.raw_log_refused
+        assert open(_kept_path(stop.raw_log_refused), "rb").read() == body
+        assert not raw_log.exists(), "four bytes must not be parsed as the trace"

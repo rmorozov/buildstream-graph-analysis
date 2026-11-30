@@ -37,13 +37,15 @@ audit's logs.
 
 ## Out of Scope
 
-Rewriting the parse in C; the fold's accumulators themselves.
+Rewriting the parse in C.
 
 ## Acceptance Test
 
 On the audit's 2M-process log, the tail's `Plane 2 report` row reads
-under half of 190 s on a four-core host, with the report's sorted-key
-sha256 unchanged.
+under half of 190 s on a four-core host. The report is identical, by
+sorted-key JSON, between the serial (`workers=1`) path and every shard
+count 1-8, with and without an invocation log, and from one run to the
+next, after the one re-baseline `UX-1439` records (Ruslan, 2026-11-30).
 
 ## Outcome (round 177, 2026-11-29) — 🟡 In Progress: 122.1 s against the 95 s bar
 

@@ -82,6 +82,8 @@ UX-1433 list-contents at 3,335 elements      17 calls               1 call; <= 1
 UX-1434 raw log out of the scratch           2.21 / 1.30 s, untimed 1.39 / 1.27 s in place, phase `raw log copy-out`
 UX-1436 one merged walk, 2M, invocation log  205.0 / 159.3 s        121.0 / 119.8 s (parent CPU 102-104 -> 56-57 s)
         2M, no invocation log                146.9 / 122.9 s        125.5 / 117.3 s (VmHWM 1.5 GB -> 0.98 GB)
+UX-1439 the fold in sandbox shards, 2M, log  121.0 / 129.0 s        84.6 / 83.8 s (parent CPU 58.5-58.9 -> 5.8-5.9 s)
+        248,545, invocation log              17.2 / 16.6 s          13.5 / 12.1 s
 ```
 
 Reports are byte-identical, by sorted-key sha256: `e541fac6468c9a6e` at
@@ -92,6 +94,18 @@ own `5efa1b30`, `26763072` and `97378d8b` all read `e541fac6468c9a6e`
 (the UX-1436 verifier). Against `46463db6`, `UX-1436` keeps
 `2038bb2a44afa309` at 248,545 and `a9911b201972074f` at 2M, and with the
 invocation log `c99e90f0f33e9d9e` and `eb7a8beef5ca2bd8`. The `.gz` unpacks to the same bytes as the plain log.
+
+**Re-baseline (`UX-1439`, Ruslan 2026-11-30, once).** Running seconds
+are summed in integer nanoseconds and finish-time sums with `math.fsum`. On
+the 248,545 and 2M logs that moved the last digits of summed seconds only; it
+can also move a rounded figure across its boundary (`binary_cost.*.by_cpu[].wall_s`
+33.1 -> 33.0 on UX-1437's pinned fixture) and flip `worst_element` where two
+elements' exact sums tie, the first seen now winning (lit0 and lit1 at
+7,300,000,000 ns), which reorders a ranked list among the tied. The sorted-key
+sha256 now reads `457aa26224673c64` at 248,545 and `3d130fe8824af3a0` at
+2M with the invocation log, `357efdb8014aa64e` and `c180bc68ca77cb78`
+without it. The shas above stay as history; from here
+the identity is the serial report equal to every shard count's.
 
 ## Ranked, what is left
 

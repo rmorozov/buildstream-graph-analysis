@@ -58,14 +58,12 @@ p2m             | 149.3 / 153.6 s | 72.6 / 75.4 s | 300.8 / 300.9 s | 78.4 / 77.
 - Parent CPU at 2M: 105.7 s base, 6.1 s new. With `--jobserver`: 255.2 s
   base, 5.6 s new. Worker max RSS at 2M: 412 -> 527 MB (676 MB with
   `--jobserver`).
-- Report sorted-key sha256, new tree: `457aa26224673c64` (248,545),
-  `dd4a0b7e01ba8062` (1M), `3d130fe8824af3a0` (2M). These are UX-1439's
-  re-baseline; base was `c99e90f0f33e9d9e`, `3bbe39b4ffa17533`,
-  `eb7a8beef5ca2bd8`. The same with and without `--jobserver`.
-- Jobserver answers, base and new identical: `d1446843a85bb652`,
-  `33fac6d3f434fe7c`, `39b1c8d97f2ad629`.
+- The report's sorted-key sha256 moved once, with UX-1439's re-baseline, and
+  is the same with and without `--jobserver`. The jobserver answers equal base
+  at all three sizes. The digests are listed in the audit's Round 178 section,
+  not here: they are measurements, not commits.
 - Without the invocation log, new tree, 2M, one run at load 0.22: 63.0 s,
-  VmHWM 640 MB, parent CPU 4.4 s, sha `c180bc68ca77cb78`.
+  VmHWM 640 MB, parent CPU 4.4 s.
 
 ## Agents
 

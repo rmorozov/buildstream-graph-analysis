@@ -966,6 +966,8 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 176 | implementer | sonnet-5-5 | UX-1397 second review rework, resumed once for verifier hold | 97k | 60 | 28.3 m | — | complete; held once, then fixed | first fixture set had no nested processes, the real sandbox shape |
 | 176 | implementer | sonnet-5-5 | UX-1399 second review rework, resumed once for a guard gap | 78k | 50 | 23.2 m | — | complete; 2 findings fixed, 9 mutations | mixed settled/unsettled holders untested until resume |
 | 176 | verifier | sonnet-5-5 | verify the three second-review reworks | 146k | 64 | 23.2 m | — | complete; 2 pass, 1 hold | head log covers 13 s of 2096 s, so the wrapper-END assumption was read on a sample |
+| 179 | verifier | sonnet-5-5 | UX-1450, UX-1452..UX-1456 verifier | 41k | 26 | 9.1 m | — | complete; 6 pass, one weak survivor | a fresh worktree lacks tests/ci_reference.json, so `dev_close_task.py --check` and 5 neighbours red there |
+| 179 | verifier | haiku-5-5 | UX-1450, UX-1452..UX-1456 blind verifier | 101k | 52 | 6.2 m | — | complete; 4 pass, 2 holds | compound shell commands refused in the worktree sandbox, ~6 retries |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -978,7 +980,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the nine hundred and forty-four rows already say: a researcher that reads a document
+What the nine hundred and forty-six rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

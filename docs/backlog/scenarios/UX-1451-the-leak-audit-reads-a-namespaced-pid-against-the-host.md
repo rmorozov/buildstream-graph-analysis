@@ -1,6 +1,6 @@
 # UX-1451: the leak audit judges a wrapper's namespaced pid against the host's process table, so it refills a live holder
 
-**Priority:** High | **Status:** ⚪ Blocked / Deferred | **Depends on:** UX-852, UX-854 | **Blocks:** — | **Found by:** the jobserver corner-case inventory, 2026-11-30 (Ruslan's thread) | **Serves:** every jobserver capture with a token-holding wrapper | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-852, UX-854 | **Blocks:** — | **Found by:** the jobserver corner-case inventory, 2026-11-30 (Ruslan's thread) | **Serves:** every jobserver capture with a token-holding wrapper | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — blocked on the owner's choice of key below; the reproduction is pasted in Motivation
 

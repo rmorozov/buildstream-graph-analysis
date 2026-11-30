@@ -1686,6 +1686,49 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
     return tool_pids, ends
 
 
+class JobserverReads:
+    """UX-1440: `read_jobserver_tool_pids`' and `read_pid_to_element`' answers, taken from the records a shard pairs.
+
+    `pids` is `{pid: (rank, element)}`: a rank is the record's place in the serial pass's yield order, so
+    merging shards of any partition keeps the serial last writer. `tool_pids` and `ends` are a union and a max.
+    """
+
+    def __init__(self):
+        self.tool_pids: dict = {}
+        self.ends: dict = {}
+        self.pids: dict = {}
+
+    def add(self, record: dict, rank: int) -> None:
+        pid, element = record.get("pid"), record.get("element")
+        if pid is None or not element or element == "unknown":
+            return
+        if _binary_name(record.get("cmd") or "") in JOBSERVER_TOOLS:
+            self.tool_pids.setdefault(element, set()).add(pid)
+        end = record.get("end_ts")
+        if end is not None:
+            end_us = int(float(end) * 1_000_000)
+            if end_us > self.ends.get(element, 0):
+                self.ends[element] = end_us
+        held = self.pids.get(pid)
+        if held is None or rank > held[0]:
+            self.pids[pid] = (rank, element)
+
+    def merge(self, other: "JobserverReads") -> None:
+        for element, pids in other.tool_pids.items():
+            self.tool_pids.setdefault(element, set()).update(pids)
+        for element, end_us in other.ends.items():
+            if end_us > self.ends.get(element, 0):
+                self.ends[element] = end_us
+        for pid, held in other.pids.items():
+            mine = self.pids.get(pid)
+            if mine is None or held[0] > mine[0]:
+                self.pids[pid] = held
+
+    def finish(self) -> tuple:
+        """`(tool_pids, element_ends, pid_to_element)`, as the two readers return them."""
+        return self.tool_pids, self.ends, {pid: element for pid, (_rank, element) in self.pids.items()}
+
+
 def count_memory_psi_withdraws(path: str) -> int:
     """UX-850: `withdraw` rows the memory-PSI bound caused, in the same
     ledger `summarize_jobserver_ledger` reads - distinguished only by
@@ -3752,13 +3795,27 @@ def _shard_of(line: str, shards: int) -> int:
     return int(pid[4:]) % shards if pid.startswith("pid=") and pid[4:].isdigit() else 0
 
 
-def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool = True) -> tuple:
+def _ranked(records, positions: array.array, born: dict, taken: JobserverReads):
+    """UX-1440: `records` passed through, each added to `taken` with its rank in the serial yield order."""
+    for record in records:
+        place = positions[-1]  # `stream_records` appends it just before it yields
+        if place < _OPEN_AT:
+            rank = place  # the END's (or the reusing START's) line
+        else:  # the open ones come after, by their key's first START, then their own
+            key = (record.get("invocation") or record["element"], record["pid"], record.get("src", "hook"))
+            rank = ((_OPEN_AT + born[key]) << 40) | (place - _OPEN_AT)
+        taken.add(record, rank)
+        yield record
+
+
+def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool = True, reads: bool = False) -> tuple:
     """UX-1432: one shard's process records, paired, joined and packed, with each entry's global order key.
 
     Every shard reads the whole log and parses only its own pids, so pairing
     and the merge plan (keyed on the pid, UX-1436) within a shard are over the
     log. Returns `(PackedRecords.joined(), its sandbox durations, counts, events)`;
     `join=False`, for one shard nothing correlates, `(PackedRecords, None, counts, events)`.
+    `reads` (UX-1440) appends a fifth, the shard's `JobserverReads`, taken from the unjoined records.
     """
     counts = {"fork_only": 0, "unmatched": 0}
     positions = array.array("Q")
@@ -3774,23 +3831,29 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
             at[0] = index
             yield line
 
+    born: dict = {}  # a key's first START line: the order `stream_records` yields the still-open ones in
+    taken = JobserverReads()
+
     def tagged(events):
         for event in events:
             event["_at"] = at[0]
             parsed[0] += 1
+            if reads and event["event"] == "START":
+                born.setdefault(_pair_key(event), at[0])
             yield event
 
     with _open_maybe_gzipped(raw_log_path) as handle:
         records = stream_records(tagged(stream_trace_events(routed(handle))), counts, positions)
-        packed = PackedRecords.of(records, positions)
+        packed = PackedRecords.of(_ranked(records, positions, born, taken) if reads else records, positions)
+    extra = (taken,) if reads else ()
     if not join:  # one shard and no correlation: `merged()` streams the plan, no second store
-        return packed, None, counts, parsed[0]
+        return (packed, None, counts, parsed[0], *extra)
     durations = _SandboxDurations()
-    return packed.joined(durations), durations, counts, parsed[0]
+    return (packed.joined(durations), durations, counts, parsed[0], *extra)
 
 
 def _shard_main() -> None:
-    """A worker: `argv` is the job (`records` or `opens`), the log, the shard, the shard count, the pickle."""
+    """A worker: `argv` is the job (`records`, `reads` or `opens`), the log, the shard, the shard count, the pickle."""
     import pickle
 
     job, path, shard, shards, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
@@ -3800,7 +3863,7 @@ def _shard_main() -> None:
             for _ in result.divert(handle):
                 pass
     else:
-        result = shard_records(path, shard, shards)
+        result = shard_records(path, shard, shards, reads=job == "reads")
     with open(out, "wb") as handle:
         pickle.dump(result, handle, protocol=pickle.HIGHEST_PROTOCOL)
 
@@ -3923,11 +3986,15 @@ def parallel_workers(raw_log_path: str) -> int:
 
 
 class MergedShards:
-    """UX-1436: the shards' joined stores and their merged sandbox durations; `merged()` walks them once, in order."""
+    """UX-1436: the shards' joined stores and their merged sandbox durations; `merged()` walks them once, in order.
 
-    def __init__(self, stores: list, durations: Optional["_SandboxDurations"]):
+    `reads` (UX-1440): the shards' `JobserverReads` merged, when asked for.
+    """
+
+    def __init__(self, stores: list, durations: Optional["_SandboxDurations"], reads: Optional[JobserverReads] = None):
         self.stores = stores
         self.durations = durations
+        self.reads = reads
 
     def __len__(self):
         return sum(map(len, self.stores))
@@ -3944,25 +4011,33 @@ class MergedShards:
 
 
 def parse_records(
-    raw_log_path: str, workers: int = 1, pool: Optional[_Workers] = None, correlating: bool = True
+    raw_log_path: str,
+    workers: int = 1,
+    pool: Optional[_Workers] = None,
+    correlating: bool = True,
+    reads: bool = False,
 ) -> tuple:
     """`shard_records` over the whole log, in `workers` processes from `pool` when there are several.
 
     Returns `(MergedShards, counts, events)`; one shard not `correlating` carries no durations.
+    `reads` (UX-1440) has each shard take the jobserver's reads; they are `MergedShards.reads`.
     """
     if workers <= 1 or pool is None:
-        return _one_shard(raw_log_path, correlating)
-    started = [pool.start("records", shard, workers) for shard in range(workers)]
+        return _one_shard(raw_log_path, correlating, reads)
+    started = [pool.start("reads" if reads else "records", shard, workers) for shard in range(workers)]
     if all(job is None for job in started):  # every launch refused: one pass, not one per shard
         progress.part_note(workers=1)  # one in-process pass is what ran
-        return _one_shard(raw_log_path, correlating)
+        return _one_shard(raw_log_path, correlating, reads)
     tick = progress.ticker("parsing trace shards", total=workers)
     stores, durations, counts, parsed, sizes = [], _SandboxDurations(), {"fork_only": 0, "unmatched": 0}, 0, []
+    taken = JobserverReads() if reads else None
     for done, (shard, job) in enumerate(zip(range(workers), started), 1):
         result = pool.result(job)
-        part, part_durations, part_counts, part_parsed = (
-            result if result is not None else shard_records(raw_log_path, shard, workers)
-        )
+        if result is None or (reads and len(result) < 5):  # a failed worker: this share, here
+            result = shard_records(raw_log_path, shard, workers, **({"reads": True} if reads else {}))
+        part, part_durations, part_counts, part_parsed, *part_reads = result
+        if taken is not None:
+            taken.merge(part_reads[0])
         tick.step(done)
         sizes.append(len(part))
         stores.append(part)
@@ -3973,12 +4048,12 @@ def parse_records(
         parsed += part_parsed
     tick.done()
     progress.part_note(shard_records_max_share=round(max(sizes) / max(sum(sizes), 1), 4))
-    return MergedShards(stores, durations), counts, parsed
+    return MergedShards(stores, durations, taken), counts, parsed
 
 
-def _one_shard(raw_log_path: str, correlating: bool) -> tuple:
-    store, durations, counts, parsed = shard_records(raw_log_path, join=correlating)
-    return MergedShards([store], durations), counts, parsed
+def _one_shard(raw_log_path: str, correlating: bool, reads: bool = False) -> tuple:
+    store, durations, counts, parsed, *taken = shard_records(raw_log_path, join=correlating, reads=reads)
+    return MergedShards([store], durations, taken[0] if taken else None), counts, parsed
 
 
 def _correlates(invocation_log_path: Optional[str], plane1_log_path: Optional[str]) -> bool:
@@ -8569,6 +8644,7 @@ def load_and_summarize(
     cpu_samples_path: Optional[str] = None,
     element_projects: Optional[dict[str, str]] = None,
     element_logs_dir: Optional[str] = None,
+    jobserver_reads: Optional[JobserverReads] = None,
 ) -> dict:
     """Parse a raw trace log into a report.
 
@@ -8577,7 +8653,8 @@ def load_and_summarize(
     staged. Omitted - the default, and what `report` does without a
     project - the rest of the report is exactly as before.
     `element_projects` (UX-1320, `read_element_projects`) keys a junctioned
-    sandbox by its full Plane 1 name.
+    sandbox by its full Plane 1 name. `jobserver_reads` (UX-1440), when given, is
+    filled by the shards' own pairing, so the jobserver's two readers need no pass.
     """
     # UX-168: stream it. `stream_trace_events` takes the handle directly,
     # so the file is never held as one string beside the events it
@@ -8596,8 +8673,16 @@ def load_and_summarize(
         with progress.part("records"):
             progress.part_note(workers=workers)
             parsed_records = list(
-                parse_records(raw_log_path, workers, pool, _correlates(invocation_log_path, plane1_log_path))
+                parse_records(
+                    raw_log_path,
+                    workers,
+                    pool,
+                    _correlates(invocation_log_path, plane1_log_path),
+                    jobserver_reads is not None,
+                )
             )
+            if jobserver_reads is not None:
+                jobserver_reads.merge(parsed_records[0].reads)
         return _summarize_records(
             raw_log_path,
             parsed_records,
@@ -10670,6 +10755,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     if needs_element_projects(invocation_log_path, args.project_dir)
                     else None
                 )
+                jobserver_reads = JobserverReads() if args.jobserver and jobserver_ledger_path else None
                 report = load_and_summarize(
                     raw_log_path,
                     project_dir=args.project_dir,
@@ -10678,6 +10764,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     cpu_samples_path=cpu_samples_path,
                     element_projects=element_projects,
                     element_logs_dir=_default_element_logs_dir(),
+                    jobserver_reads=jobserver_reads,
                 )
                 ambiguous = (report.get("junction_names") or {}).get("ambiguous_projects")
                 if ambiguous:
@@ -10697,13 +10784,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # import boundary - `report_block` reads none of these
                 # itself, since it never reaches the tracer or `bga`.
                 pid_to_element = tool_pids = element_ends = None
-                if args.jobserver and jobserver_ledger_path:
+                if jobserver_reads is not None:
                     # UX-847/UX-892: the raw ledger's own pid map and each
-                    # element's wrapped-tool pids/end times - read once, here,
-                    # for `summarize_jobserver_tokens_by_element` below.
+                    # element's wrapped-tool pids/end times, from the shards' pass (UX-1440).
                     with progress.part("jobserver readers"):
-                        tool_pids, element_ends = read_jobserver_tool_pids(raw_log_path)
-                        pid_to_element = read_pid_to_element(raw_log_path)
+                        tool_pids, element_ends, pid_to_element = jobserver_reads.finish()
                 report.update(
                     report_block(
                         {

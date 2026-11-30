@@ -38,6 +38,7 @@ task file, which is the only place it ever lived twice.
 | UX-1436 | [the snapshot walks the merged records twice and joins them on one core](UX-1436-the-snapshot-walks-the-merged-records-twice-on-one-core.md) | capture | High | R5 | 🟡 In Progress |
 | UX-1437 | [the fold derives each command's facts up to four times per record](UX-1437-the-fold-derives-each-commands-facts-up-to-four-times.md) | capture | High | R5 | 🟡 In Progress |
 | UX-1438 | [the tail cannot say where the Plane 2 report's time goes](UX-1438-the-tail-cannot-say-where-the-plane2-reports-time-goes.md) | capture | Medium | R5 | 🟡 In Progress |
+| UX-1440 | [the jobserver's two readers re-stream and re-pair the whole log, serially, after the report](UX-1440-the-jobserver-readers-restream-the-log-after-the-report.md) | capture | High | R5 | 🟡 In Progress |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

@@ -74,6 +74,7 @@ import gzip
 import hashlib
 import itertools
 import json
+import math
 import operator
 import os
 import platform
@@ -86,9 +87,10 @@ import sys
 import tempfile
 import threading
 import time
+import zlib
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from typing import NamedTuple, Optional
+from typing import Any, NamedTuple, Optional
 
 from bga import progress
 
@@ -1723,6 +1725,49 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
     except OSError:
         return {}, {}
     return tool_pids, ends
+
+
+class JobserverReads:
+    """UX-1440: `read_jobserver_tool_pids`' and `read_pid_to_element`' answers, taken from the records a shard pairs.
+
+    `pids` is `{pid: (rank, element)}`: a rank is the record's place in the serial pass's yield order, so
+    merging shards of any partition keeps the serial last writer. `tool_pids` and `ends` are a union and a max.
+    """
+
+    def __init__(self):
+        self.tool_pids: dict = {}
+        self.ends: dict = {}
+        self.pids: dict = {}
+
+    def add(self, record: dict, rank: int) -> None:
+        pid, element = record.get("pid"), record.get("element")
+        if pid is None or not element or element == "unknown":
+            return
+        if _binary_name(record.get("cmd") or "") in JOBSERVER_TOOLS:
+            self.tool_pids.setdefault(element, set()).add(pid)
+        end = record.get("end_ts")
+        if end is not None:
+            end_us = int(float(end) * 1_000_000)
+            if end_us > self.ends.get(element, 0):
+                self.ends[element] = end_us
+        held = self.pids.get(pid)
+        if held is None or rank > held[0]:
+            self.pids[pid] = (rank, element)
+
+    def merge(self, other: "JobserverReads") -> None:
+        for element, pids in other.tool_pids.items():
+            self.tool_pids.setdefault(element, set()).update(pids)
+        for element, end_us in other.ends.items():
+            if end_us > self.ends.get(element, 0):
+                self.ends[element] = end_us
+        for pid, held in other.pids.items():
+            mine = self.pids.get(pid)
+            if mine is None or held[0] > mine[0]:
+                self.pids[pid] = held
+
+    def finish(self) -> tuple:
+        """`(tool_pids, element_ends, pid_to_element)`, as the two readers return them."""
+        return self.tool_pids, self.ends, {pid: element for pid, (_rank, element) in self.pids.items()}
 
 
 def count_memory_psi_withdraws(path: str) -> int:
@@ -3787,18 +3832,55 @@ PARALLEL_PARSE_MIN_BYTES = 64 * 1024 * 1024
 PARALLEL_PARSE_MAX_WORKERS = 8
 
 
-def _shard_of(line: str, shards: int) -> int:
-    """A process's shard: its pid, which every event of one pairing key shares (`_pair_key`)."""
-    pid = line.split(" ", 2)[1]
-    return int(pid[4:]) % shards if pid.startswith("pid=") and pid[4:].isdigit() else 0
+def _sandbox_of(line: str) -> Optional[str]:
+    """The `inv=` sandbox `_parse_event_head` reads off a START/END line: the token after `ts=` or `element=`."""
+    cut = line.find(" cmd=")
+    at = line.find(" inv=", 0, cut if cut >= 0 else len(line))
+    if at < 0:
+        return None
+    spaces = line.count(" ", 0, at)  # 3: after `ts=`; 4: after `element=`
+    if spaces != 3 and not (spaces == 4 and line.startswith("element=", line.rfind(" ", 0, at) + 1)):
+        return None
+    end = line.find(" ", at + 1)
+    if end < 0:  # the parser takes the token only with a space after it
+        return None
+    raw = line[at + 5 : end]
+    return None if raw == "none" else raw
 
 
-def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1) -> tuple:
-    """UX-1432: one shard's process records, paired and packed, with each record's place in the log.
+@functools.lru_cache(maxsize=65536)
+def _shard_of_sandbox(sandbox: Optional[str], shards: int) -> int:
+    return 0 if sandbox is None else zlib.crc32(sandbox.encode("utf-8", "surrogatepass")) % shards
 
-    Every shard reads the whole log and parses only its own pids, so pairing
-    within a shard is pairing over the log. Returns `(PackedRecords, counts,
-    events)`.
+
+def _route(line: str, shards: int) -> int:
+    """UX-1439: a process's shard is its sandbox's, so a ppid chain is shard-local; no sandbox is shard 0.
+
+    A record with no sandbox pairs and joins on its element, across elements, so they all stay together."""
+    return _shard_of_sandbox(_sandbox_of(line), shards) if shards > 1 else 0
+
+
+def _ranked(records, positions: array.array, born: dict, taken: JobserverReads):
+    """UX-1440: `records` passed through, each added to `taken` with its rank in the serial yield order."""
+    for record in records:
+        place = positions[-1]  # `stream_records` appends it just before it yields
+        if place < _OPEN_AT:
+            rank = place  # the END's (or the reusing START's) line
+        else:  # the open ones come after, by their key's first START, then their own
+            key = (record.get("invocation") or record["element"], record["pid"], record.get("src", "hook"))
+            rank = ((_OPEN_AT + born[key]) << 40) | (place - _OPEN_AT)
+        taken.add(record, rank)
+        yield record
+
+
+def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool = True, reads: bool = False) -> tuple:
+    """UX-1432: one shard's process records, paired, joined and packed, with each entry's global order key.
+
+    Every shard reads the whole log and parses only its own sandboxes (`_route`), so pairing and the
+    merge plan (keyed on sandbox and pid, UX-1436) within a shard are over the log. Returns
+    `(PackedRecords.joined(), its sandbox durations, counts, events)`; `join=False`, for one shard
+    nothing correlates, `(PackedRecords, None, counts, events)`.
+    `reads` (UX-1440) appends a fifth, the shard's `JobserverReads`, taken from the unjoined records.
     """
     counts = {"fork_only": 0, "unmatched": 0}
     positions = array.array("Q")
@@ -3809,25 +3891,76 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1) -> tuple:
         for index, line in enumerate(handle):
             if line[:1] == "/" or not line.startswith(("START ", "END ")):
                 continue
-            if shards > 1 and _shard_of(line, shards) != shard:
+            if shards > 1 and _route(line, shards) != shard:
                 continue
             at[0] = index
             yield line
+
+    born: dict = {}  # a key's first START line: the order `stream_records` yields the still-open ones in
+    taken = JobserverReads()
 
     def tagged(events):
         for event in events:
             event["_at"] = at[0]
             parsed[0] += 1
+            if reads and event["event"] == "START":
+                born.setdefault(_pair_key(event), at[0])
             yield event
 
     with _open_maybe_gzipped(raw_log_path) as handle:
         records = stream_records(tagged(stream_trace_events(routed(handle))), counts, positions)
-        packed = PackedRecords.of(records, positions)
-    return packed, counts, parsed[0]
+        packed = PackedRecords.of(_ranked(records, positions, born, taken) if reads else records, positions)
+    extra = (taken,) if reads else ()
+    if not join:  # one shard and no correlation: `merged()` streams the plan, no second store
+        return (packed, None, counts, parsed[0], *extra)
+    durations = _SandboxDurations()
+    return (packed.joined(durations), durations, counts, parsed[0], *extra)
+
+
+class _FoldShard:
+    """UX-1439: one shard's two phases - A parses, pairs and joins; B folds once the parent sends `resolved`."""
+
+    def __init__(self, raw_log_path: str, shard: int = 0, shards: int = 1, join: bool = True, reads: bool = False):
+        self.path, self.shard, self.shards, self.join, self.reads = raw_log_path, shard, shards, join, reads
+        self.store: Optional[PackedRecords] = None
+
+    def parse(self) -> tuple:
+        """Phase A: `(sandbox durations, counts, events, records, *anything else the shard returns)`; the store
+        stays here."""
+        asked = {"reads": True} if self.reads else {}  # the call as before when no reads are asked for
+        if self.shards > 1:
+            self.store, durations, counts, parsed, *extra = shard_records(self.path, self.shard, self.shards, **asked)
+        else:
+            self.store, durations, counts, parsed, *extra = shard_records(self.path, join=self.join, **asked)
+        return durations, counts, parsed, len(self.store or ()), *extra
+
+    def fold(self, resolved: dict) -> "Plane2Fold":
+        """Phase B: the store folded in its merged order, then `Plane2Fold.partial`; the store is released."""
+        store, self.store = self.store, None
+        if store is None:
+            raise RuntimeError("phase B before phase A")
+        fold = Plane2Fold(resolved=resolved)
+        for record in store.merged():
+            fold.add(record)
+        return fold.partial(store.order_key if store._kind is not None else None)
+
+
+def fold_shard(raw_log_path: str, shard: int, shards: int, resolved: dict) -> "Plane2Fold":
+    """A shard whose worker failed in phase B, redone in process."""
+    work = _FoldShard(raw_log_path, shard, shards)
+    work.parse()
+    return work.fold(resolved)
+
+
+#: UX-1439: a fold worker's line on stdout once its phase-A pickle is written.
+_PHASE_A_DONE = "bga-shard-parsed"
 
 
 def _shard_main() -> None:
-    """A worker: `argv` is the job (`records` or `opens`), the log, the shard, the shard count, the pickle."""
+    """A worker: `argv` is the job (`fold`, `reads` or `opens`), the log, the shard, the shard count, the pickle.
+
+    `fold` writes phase A's pickle, says so on stdout, then reads the path of `resolved` from stdin; `reads`
+    (UX-1440) is `fold` with the shard's `JobserverReads` in phase A's pickle."""
     import pickle
 
     job, path, shard, shards, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
@@ -3837,7 +3970,15 @@ def _shard_main() -> None:
             for _ in result.divert(handle):
                 pass
     else:
-        result = shard_records(path, shard, shards)
+        work = _FoldShard(path, shard, shards, reads=job == "reads")
+        with open(out + ".a", "wb") as handle:
+            pickle.dump(work.parse(), handle, protocol=pickle.HIGHEST_PROTOCOL)
+        print(_PHASE_A_DONE, flush=True)
+        shared = sys.stdin.readline().strip()
+        if not shared:  # the parent gave up on this shard
+            sys.exit(1)
+        with open(shared, "rb") as handle:
+            result = work.fold(pickle.load(handle))  # our own parent's file
     with open(out, "wb") as handle:
         pickle.dump(result, handle, protocol=pickle.HIGHEST_PROTOCOL)
 
@@ -3865,12 +4006,51 @@ class _Workers:
         out = os.path.join(self._scratch.name, f"{job}-{shard}.pickle")
         code = f"from {self.module} import _shard_main; _shard_main()"
         argv = [sys.executable, "-P", "-c", code, job, self.path, str(shard), str(shards), out]
+        pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True} if job != "opens" else {}
         try:
-            proc = subprocess.Popen(argv, env=self._env)
+            proc = subprocess.Popen(argv, env=self._env, **pipes)
         except OSError:  # EAGAIN at a process limit: the caller does this share itself
             return None
         self._running.append(proc)
         return proc, out
+
+    @staticmethod
+    def parsed(started):
+        """A fold worker's phase-A pickle, or None when it failed - the caller then parses that shard itself."""
+        import pickle
+
+        if started is None:
+            return None
+        proc, out = started
+        for line in proc.stdout:
+            if line.strip() == _PHASE_A_DONE:
+                break
+        else:
+            return None
+        proc.stdout.close()
+        with open(out + ".a", "rb") as handle:
+            result = pickle.load(handle)  # our own worker's file
+        os.remove(out + ".a")
+        return result
+
+    def share(self, value) -> str:
+        """`value` pickled beside the shards, for every worker to read."""
+        import pickle
+
+        path = os.path.join(self._scratch.name, "resolved.pickle")
+        with open(path, "wb") as handle:
+            pickle.dump(value, handle, protocol=pickle.HIGHEST_PROTOCOL)
+        return path
+
+    @staticmethod
+    def send(started, path: str) -> None:
+        """Phase B's go: the shared pickle's path on the worker's stdin. A dead worker fails its `result`."""
+        proc = started[0]
+        try:
+            proc.stdin.write(path + "\n")
+            proc.stdin.close()
+        except OSError:
+            pass
 
     @staticmethod
     def result(started):
@@ -3892,6 +4072,9 @@ class _Workers:
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+            for pipe in (proc.stdin, proc.stdout):
+                if pipe is not None:
+                    pipe.close()
         self._scratch.cleanup()
 
 
@@ -3959,29 +4142,100 @@ def parallel_workers(raw_log_path: str) -> int:
     return min(usable_cpus(), PARALLEL_PARSE_MAX_WORKERS)
 
 
-def parse_records(raw_log_path: str, workers: int = 1, pool: Optional[_Workers] = None) -> tuple:
-    """`shard_records` over the whole log, in `workers` processes from `pool` when there are several."""
+class FoldShards:
+    """UX-1439: phase A's result - per shard `(shard, worker, local)`: a worker waiting for `resolved`, or a
+    `_FoldShard` parsed in process - and the shards' merged sandbox durations."""
+
+    def __init__(self, raw_log_path: str, shards: list, durations: Optional["_SandboxDurations"], pool=None, extras=()):
+        self.path = raw_log_path
+        self.shards = shards
+        self.durations = durations
+        self.pool = pool
+        self.extras = list(extras)  # per shard, what phase A returned past its four
+
+    @property
+    def reads(self) -> Optional[JobserverReads]:
+        """UX-1440: the shards' `JobserverReads` merged - each phase A's fifth - or None when none took them."""
+        taken = [extra[0] for extra in self.extras if extra]
+        if not taken:
+            return None
+        merged = JobserverReads()
+        for part in taken:
+            merged.merge(part)
+        return merged
+
+    def fold(self, resolved: dict) -> list:
+        """Phase B: `resolved` sent to every worker, the in-process shards folded meanwhile, the partials in shard order."""
+        shards, self.shards, pool = self.shards, [], self.pool
+        waiting = [worker for _shard, worker, _local in shards if worker is not None]
+        if waiting and pool is not None:
+            shared = pool.share(resolved)
+            for worker in waiting:
+                pool.send(worker, shared)
+        local = {shard: work.fold(resolved) for shard, _worker, work in shards if work is not None}
+        tick = progress.ticker("folding trace shards", total=len(shards))
+        partials, in_workers = [], 0
+        for done, (shard, worker, _work) in enumerate(shards, 1):
+            partial = local.pop(shard) if worker is None or pool is None else pool.result(worker)
+            in_workers += partial is not None and worker is not None
+            if partial is None:  # the worker failed in phase B
+                partial = fold_shard(self.path, shard, len(shards), resolved)
+            partials.append(partial)
+            tick.step(done)
+        tick.done()
+        progress.part_note(workers=max(1, in_workers))
+        return partials
+
+
+def parse_records(
+    raw_log_path: str,
+    workers: int = 1,
+    pool: Optional[_Workers] = None,
+    correlating: bool = True,
+    reads: bool = False,
+) -> tuple:
+    """Phase A over the whole log, in `workers` sandbox shards from `pool` when there are several.
+
+    Returns `(FoldShards, counts, events)`; one shard not `correlating` carries no durations.
+    `reads` (UX-1440) has each shard take the jobserver's reads in phase A; they are `FoldShards.reads`.
+    """
     if workers <= 1 or pool is None:
-        return shard_records(raw_log_path)
-    started = [pool.start("records", shard, workers) for shard in range(workers)]
+        return _one_shard(raw_log_path, correlating, reads)
+    started = [pool.start("reads" if reads else "fold", shard, workers) for shard in range(workers)]
     if all(job is None for job in started):  # every launch refused: one pass, not one per shard
-        return shard_records(raw_log_path)
+        progress.part_note(workers=1)  # one in-process pass is what ran
+        return _one_shard(raw_log_path, correlating, reads)
     tick = progress.ticker("parsing trace shards", total=workers)
-    packed, counts, parsed = None, {"fork_only": 0, "unmatched": 0}, 0
+    shards, durations, counts, parsed, sizes = [], _SandboxDurations(), {"fork_only": 0, "unmatched": 0}, 0, []
+    extras = []
     for done, (shard, job) in enumerate(zip(range(workers), started), 1):
-        result = pool.result(job)
-        part, part_counts, part_parsed = result if result is not None else shard_records(raw_log_path, shard, workers)
+        result, local = pool.parsed(job), None
+        if result is None:
+            job, local = None, _FoldShard(raw_log_path, shard, workers, reads=reads)
+            result = local.parse()
+        part_durations, part_counts, part_parsed, size, *extra = result
+        extras.append(extra)
         tick.step(done)
-        if packed is None:
-            packed = part
-        else:
-            packed.extend(part)
-        del part, result
+        sizes.append(size)
+        shards.append((shard, job, local))
+        durations.merge(part_durations)
         for key in counts:
             counts[key] += part_counts[key]
         parsed += part_parsed
     tick.done()
-    return packed, counts, parsed
+    progress.part_note(shard_records_max_share=round(max(sizes) / max(sum(sizes), 1), 4))
+    return FoldShards(raw_log_path, shards, durations, pool, extras), counts, parsed
+
+
+def _one_shard(raw_log_path: str, correlating: bool, reads: bool = False) -> tuple:
+    local = _FoldShard(raw_log_path, join=correlating, reads=reads)
+    durations, counts, parsed, _size, *extra = local.parse()
+    return FoldShards(raw_log_path, [(0, None, local)], durations, extras=[extra]), counts, parsed
+
+
+def _correlates(invocation_log_path: Optional[str], plane1_log_path: Optional[str]) -> bool:
+    """UX-64: whether the report correlates sandboxes, and so reads their durations."""
+    return bool(invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path)
 
 
 def stream_records(events, counts: Optional[dict[str, int]] = None, positions: Optional[array.array] = None):
@@ -4396,6 +4650,7 @@ class PackedRecords:
         self._strings: dict = {}
         self._specs: list = []  # UX-1432: (keys, codes) per shape, which a pickle can carry
         self._seq: Optional[array.array] = None
+        self._kind: Optional[bytearray] = None  # UX-1436: set once joined, 0 spine-led and 1 hook-left
 
     @classmethod
     def of(cls, records, positions: Optional[array.array] = None) -> "PackedRecords":
@@ -4515,6 +4770,35 @@ class PackedRecords:
     def merged(self):
         """The records in `merge_record_streams`' order, joined, each a
         fresh dict."""
+        if self._kind is None:
+            for entry, _kind, _seq in self._planned():
+                yield entry
+            return
+        for index in range(len(self)):
+            yield self.record(index)
+
+    def order_key(self, index: int) -> int:
+        """UX-1439: joined entry `index`'s `(start_ts, kind, seq)` as one int, ordered as the tuple is."""
+        bits = struct.unpack("<q", struct.pack("<d", self._start[index]))[0]
+        bits = bits ^ 0x7FFFFFFFFFFFFFFF if bits < 0 else bits  # a negative double's magnitude bits count down
+        kind, seq = self._kind or b"", self._seq or ()  # set once joined
+        return ((bits + (1 << 63)) << 64) | (kind[index] << 63) | seq[index]
+
+    def joined(self, durations: Optional["_SandboxDurations"] = None) -> "PackedRecords":
+        """UX-1436: the merge plan run here, its entries packed in merged order with each one's key
+        `(start_ts, kind, seq)`, and added to `durations`."""
+        out = PackedRecords()
+        out._seq, out._kind = array.array("Q"), bytearray()
+        for entry, kind, seq in self._planned():
+            if durations is not None:
+                durations.add(entry)
+            out.append(entry)
+            out._kind.append(kind)
+            out._seq.append(seq)
+        return out
+
+    def _planned(self):
+        """`(entry, kind, seq)` in merged order: kind 0 spine-led, 1 hook-left, as `_merge_plan` sorts an equal start."""
         order = array.array(
             "Q", range(len(self)) if self._seq is None else sorted(range(len(self)), key=self._seq.__getitem__)
         )
@@ -4525,15 +4809,14 @@ class PackedRecords:
             lambda i: self._spine[order[i]] == 1,
             lambda i: (lambda r: (r.get("invocation"), r["pid"]))(self.record(order[i])),
         )
-        if plan is None:
-            for index in order:
-                entry = self.record(index)
-                entry.setdefault("coverage", COVERAGE_HOOK_ONLY)
-                yield entry
-            return
-        for i, partner in plan:
+        seq = self._seq
+        for i, partner in plan if plan is not None else ((i, _HOOK_LEFT) for i in range(len(order))):
             entry = self.record(order[i])
-            yield _join_entry(entry, None if partner < 0 else self.record(order[partner]), partner)
+            if plan is None:
+                entry.setdefault("coverage", COVERAGE_HOOK_ONLY)
+            else:
+                entry = _join_entry(entry, None if partner < 0 else self.record(order[partner]), partner)
+            yield entry, partner == _HOOK_LEFT, order[i] if seq is None else seq[order[i]]
 
 
 # UX-37: findings below this much recoverable wall-clock are omitted
@@ -4653,7 +4936,32 @@ def normalize_cmd_signature(cmd: str) -> str:
     return normalized
 
 
-def _is_element_command_block(record: dict) -> bool:
+def _split_binary(cmd: str) -> tuple[str, str]:
+    """`(_binary_name(cmd), the binary-cost key)`: one split, two spellings of an empty name."""
+    first = cmd.split(" ", 1)[0] if cmd else ""
+    tail = first.rpartition("/")[2]
+    return (tail if first else "(unknown)"), (tail or "unknown")
+
+
+class _CommandFacts:
+    """`UX-1437`: what the fold reads off one record's command line, derived once and handed to each accumulator."""
+
+    __slots__ = ("cmd", "binary", "cost_binary", "_signature")
+
+    def __init__(self, cmd: str):
+        self.cmd = cmd
+        self.binary, self.cost_binary = _split_binary(cmd or "")
+        self._signature: Optional[str] = None
+
+    @property
+    def signature(self) -> str:
+        """`normalize_cmd_signature(cmd)`, on first read: most records reach no signature."""
+        if self._signature is None:
+            self._signature = normalize_cmd_signature(self.cmd)
+        return self._signature
+
+
+def _is_element_command_block(record: dict, binary: Optional[str] = None) -> bool:
     """True if this process is the sandbox's own top-level command -
     the element's `configure-commands`/`build-commands` block (`UX-73`).
 
@@ -4694,7 +5002,9 @@ def _is_element_command_block(record: dict) -> bool:
     """
     if record.get("ppid") == 1 and record.get("pid") == 2:
         return True
-    return record.get("ppid") == 2 and _binary_name(record.get("cmd") or "") in _SHELL_BINARIES
+    if record.get("ppid") != 2:
+        return False
+    return (_binary_name(record.get("cmd") or "") if binary is None else binary) in _SHELL_BINARIES
 
 
 def _is_element_name(name: Optional[str]) -> bool:
@@ -4744,6 +5054,30 @@ def detect_redundant_operations(records: list[dict]) -> tuple[list[dict], dict]:
     return state.finish()
 
 
+def _ns(seconds: float) -> int:
+    """UX-1439: a duration as whole nanoseconds - the hook's stamps carry nine decimals - so a sum is exact in any order."""
+    return round(seconds * 1e9)
+
+
+def _absorb_first(first: dict, other: dict) -> None:
+    """UX-1439: per map key, the earlier of two shards' first-seen keys."""
+    for key, at in other.items():
+        mine = first.get(key)
+        if mine is None or at < mine:
+            first[key] = at
+
+
+def _first_seen(mapping: dict, first: dict) -> dict:
+    """`mapping` in the order one fold over every record meets its keys: by each key's first-seen key."""
+    return {key: mapping[key] for key in sorted(mapping, key=first.__getitem__)}
+
+
+def _rekey(first: dict, key_of) -> None:
+    """A shard's first-seen record indices as global order keys (`PackedRecords.order_key`)."""
+    for key, at in first.items():
+        first[key] = key_of(at)
+
+
 class _RedundantOperations:
     """`detect_redundant_operations`, one record at a time.
 
@@ -4752,25 +5086,28 @@ class _RedundantOperations:
     command line seen under it - all of which fold. The occurrences
     themselves were only ever read for those four things, and a real
     build has orders of magnitude fewer distinct signatures than
-    processes.
+    processes. `UX-1439`: durations in integer nanoseconds, each first
+    sighting's record index kept, so shards merge to the one-fold result.
     """
 
-    def __init__(self):
-        self.by_signature: dict[str, dict] = {}
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
+        self.by_signature: dict[str, list] = {}
         # Signatures seen under a non-element bucket, so a finding that
         # disappears for lack of a *second* resolved element can be
         # counted rather than silently dropped.
         self.unresolved_signatures: dict[str, set] = defaultdict(set)
         self.excluded_command_blocks = 0
 
-    def add(self, r):
+    def add(self, r, facts: Optional[_CommandFacts] = None):
         if r["open"] or r["element"] == "unknown":
             return
-        if _is_element_command_block(r):
+        facts = facts or _CommandFacts(r["cmd"])
+        if _is_element_command_block(r, facts.binary):
             self.excluded_command_blocks += 1
             return
         if not _is_element_name(r["element"]):
-            self.unresolved_signatures[normalize_cmd_signature(r["cmd"])].add(r["element"])
+            self.unresolved_signatures[facts.signature].add(r["element"])
             return
         if _is_element_build_driver(r["cmd"]):
             # UX-37: every element runs `make -f Makefile -jN` and
@@ -4785,19 +5122,51 @@ class _RedundantOperations:
             # really do repeat the same work per element, and are what
             # UX-23 was built to find.
             return
-        signature = normalize_cmd_signature(r["cmd"])
+        signature = facts.signature
         entry = self.by_signature.get(signature)
         if entry is None:
-            # A four-slot list, not a dict of four keys. Most signatures
+            # A list, not a dict of named keys. Most signatures
             # on a real capture occur once - a compile of one file -
             # and a per-signature dict costs several times what the
             # record it replaced did, which turns a memory fix into a
             # memory regression at the scale this item is about.
-            entry = self.by_signature[signature] = [0, 0.0, r["cmd"], {}]
+            # [count, ns, first cmd, {element: ns}, {element: first index}, first index]
+            entry = self.by_signature[signature] = [0, 0, r["cmd"], {}, {}, self.clock[0]]
+        ns = _ns(r["duration_s"])
         entry[0] += 1
-        entry[1] += r["duration_s"]
+        entry[1] += ns
+        element = r["element"]
         per_element = entry[3]
-        per_element[r["element"]] = per_element.get(r["element"], 0.0) + r["duration_s"]
+        if element not in per_element:
+            per_element[element] = 0
+            entry[4][element] = self.clock[0]
+        per_element[element] += ns
+
+    def rekey(self, key_of) -> None:
+        for entry in self.by_signature.values():
+            entry[5] = key_of(entry[5])
+            _rekey(entry[4], key_of)
+
+    def absorb(self, other: "_RedundantOperations") -> None:
+        for signature, theirs in other.by_signature.items():
+            entry = self.by_signature.get(signature)
+            if entry is None:
+                self.by_signature[signature] = theirs
+                continue
+            entry[0] += theirs[0]
+            entry[1] += theirs[1]
+            if theirs[5] < entry[5]:
+                entry[2], entry[5] = theirs[2], theirs[5]
+            per_element = entry[3]
+            for element, ns in theirs[3].items():
+                per_element[element] = per_element.get(element, 0) + ns
+            _absorb_first(entry[4], theirs[4])
+        for signature, buckets in other.unresolved_signatures.items():
+            self.unresolved_signatures[signature] |= buckets
+        self.excluded_command_blocks += other.excluded_command_blocks
+
+    def reorder(self) -> None:
+        self.by_signature = dict(sorted(self.by_signature.items(), key=lambda kv: kv[1][5]))
 
     def finish(self):
         by_signature = self.by_signature
@@ -4806,7 +5175,7 @@ class _RedundantOperations:
         findings = []
         excluded_unresolved_only = 0
         for signature, occurrence in by_signature.items():
-            count, total_duration_s, example_cmd, per_element_duration = occurrence
+            count, total_ns, example_cmd, per_element_duration, first_seen, _first = occurrence
             elements = sorted(per_element_duration)
             if len(elements) < 2:
                 # UX-73: it would have been a finding only by counting an
@@ -4823,7 +5192,8 @@ class _RedundantOperations:
             # single worst-affected element paid, not the sum. Both are
             # reported, each labelled for what it is; the sum stays because
             # it is the honest "total machine time spent on this" number.
-            worst_element = max(per_element_duration, key=lambda e: per_element_duration[e])
+            # The largest sum, the first-seen element on a tie.
+            worst_element = min(per_element_duration, key=lambda e: (-per_element_duration[e], first_seen[e]))
             findings.append(
                 {
                     "signature": signature,
@@ -4838,11 +5208,11 @@ class _RedundantOperations:
                     # rather than an addition.
                     "element_count": len(elements),
                     "occurrence_count": count,
-                    "total_duration_s": total_duration_s,
+                    "total_duration_s": total_ns / 1e9,
                     # UX-37: an upper bound on recoverable wall-clock, not a
                     # promise - sharing this work would still cost whatever the
                     # shared version costs, and these elements overlapped.
-                    "max_element_duration_s": per_element_duration[worst_element],
+                    "max_element_duration_s": per_element_duration[worst_element] / 1e9,
                     "worst_element": worst_element,
                     "example_cmd": example_cmd,
                 }
@@ -5011,7 +5381,7 @@ def _concurrency_profile(intervals: list[tuple[float, float]]) -> dict:
         "peak": peak,
         "mean": (area / span) if span > 0 else 0.0,
         "span_s": span,
-        "total_lifetime_s": sum(e - s for s, e in intervals),
+        "total_lifetime_s": math.fsum(e - s for s, e in intervals),
     }
 
 
@@ -5051,12 +5421,13 @@ def _covered(stretches: list[tuple[float, float]]):
 def _serial_owners(stretches, candidates) -> list[dict]:
     """Wall seconds each command signature was alive inside the serial stretches, most first."""
     covered = _covered(stretches)
-    by_signature: dict[str, float] = {}
+    by_signature: dict[str, list[float]] = {}
     for start, end, signature in candidates:
         seconds = covered(end) - covered(start)
         if seconds > 0:
-            by_signature[signature] = by_signature.get(signature, 0.0) + seconds
-    ranked = sorted(by_signature.items(), key=lambda kv: (-kv[1], kv[0]))[:SERIAL_OWNERS_SHOWN]
+            by_signature.setdefault(signature, []).append(seconds)
+    summed = ((signature, math.fsum(seconds)) for signature, seconds in by_signature.items())
+    ranked = sorted(summed, key=lambda kv: (-kv[1], kv[0]))[:SERIAL_OWNERS_SHOWN]
     return [{"signature": signature, "wall_s": seconds} for signature, seconds in ranked]
 
 
@@ -5088,7 +5459,7 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
     """UX-1358: sampled serial time, its coverage, and observed process concurrency named apart from it."""
     lo, hi = span
     width = hi - lo
-    lifetime = sum(end - start for start, end in processes)
+    lifetime = math.fsum(end - start for start, end in processes)
     sampled, contended, stretches = _sampled_serial(windows, lo, hi)
     fields = {
         "element_span_s": width,
@@ -5114,7 +5485,7 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
         return fields
     serial_s = sum(b - a for a, b in stretches)
     covered = _covered(stretches)
-    in_serial = sum(covered(end) - covered(start) for start, end in processes)
+    in_serial = math.fsum(covered(end) - covered(start) for start, end in processes)
     fields.update(
         serial_wall_s=serial_s,
         serial_share=serial_s / (sampled - contended),
@@ -5303,21 +5674,34 @@ class _PerElementParallelism:
     which is what the list-based version did with its `defaultdict`.
     """
 
-    def __init__(self, cpu_windows: Optional[dict] = None):
+    def __init__(self, cpu_windows: Optional[dict] = None, clock: Optional[list] = None):
+        self.clock = clock or [0]
         self.starts: dict[str, array.array] = {}
         self.ends: dict[str, array.array] = {}
         self.unclassified: dict[str, dict[str, int]] = {}
         self.requested: dict[str, Optional[int]] = {}
         # UX-1358: every process's span bounds the element; a non-orchestration one can own a serial stretch.
         self.span: dict[str, list[float]] = {}
-        self.owners: dict[str, list[tuple[float, float, str]]] = {}
+        # UX-1439: columns - starts, ends and an index into `signatures` - so a shard's partial pickles flat.
+        self.owners: dict[str, tuple[array.array, array.array, array.array]] = {}
+        self.signatures: list[str] = []
+        self.signature_ids: dict[str, int] = {}
         self.processes: dict[str, tuple[array.array, array.array]] = {}
         # UX-1397 review 3: `(start, reuse instant or None)` of a process with no observed exit.
         self.unexited: dict[str, list[tuple[float, Optional[float]]]] = {}
         self.latest = float("-inf")
         self.cpu_windows = cpu_windows or {}
+        self.first: dict[str, int] = {}
+        self.unclassified_first: dict[tuple[str, str], int] = {}
 
-    def add(self, r):
+    def _signature_id(self, signature: str) -> int:
+        found = self.signature_ids.get(signature)
+        if found is None:
+            found = self.signature_ids[signature] = len(self.signatures)
+            self.signatures.append(signature)
+        return found
+
+    def add(self, r, facts: Optional[_CommandFacts] = None):
         if r["open"] or r["end_ts"] is None:
             if r.get("start_ts") is not None:
                 self.unexited.setdefault(r["element"], []).append((r["start_ts"], r.get("end_bound_ts")))
@@ -5330,23 +5714,30 @@ class _PerElementParallelism:
             self.unclassified[element] = {}
             self.requested[element] = None
             self.span[element] = [r["start_ts"], r["end_ts"]]
-            self.owners[element] = []
+            self.owners[element] = (array.array("d"), array.array("d"), array.array("l"))
             self.processes[element] = (array.array("d"), array.array("d"))
+            self.first[element] = self.clock[0]
         span = self.span[element]
         span[0], span[1] = min(span[0], r["start_ts"]), max(span[1], r["end_ts"])
         self.processes[element][0].append(r["start_ts"])
         self.processes[element][1].append(r["end_ts"])
-        name = _binary_name(r["cmd"])
+        facts = facts or _CommandFacts(r["cmd"])
+        name = facts.binary
         kind = classify_binary(name)
         if kind != "orchestration":
-            signature = sys.intern(normalize_cmd_signature(r["cmd"]).strip()[:_SERIAL_SIGNATURE_CHARS])
-            self.owners[element].append((r["start_ts"], r["end_ts"], signature))
+            owners = self.owners[element]
+            owners[0].append(r["start_ts"])
+            owners[1].append(r["end_ts"])
+            owners[2].append(self._signature_id(facts.signature.strip()[:_SERIAL_SIGNATURE_CHARS]))
         if kind == "work":
             self.starts[element].append(r["start_ts"])
             self.ends[element].append(r["end_ts"])
         elif kind == "unclassified":
             counts = self.unclassified[element]
-            counts[name] = counts.get(name, 0) + 1
+            if name not in counts:
+                counts[name] = 0
+                self.unclassified_first[(element, name)] = self.clock[0]
+            counts[name] += 1
         if name in ("make", "gmake", "ninja"):
             match = _REQUESTED_JOBS_RE.search(r["cmd"])
             if match:
@@ -5356,6 +5747,52 @@ class _PerElementParallelism:
                 value = int(match.group(1))
                 current = self.requested[element]
                 self.requested[element] = value if current is None else max(current, value)
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+        _rekey(self.unclassified_first, key_of)
+
+    def absorb(self, other: "_PerElementParallelism") -> None:
+        ids = array.array("l", map(self._signature_id, other.signatures))
+        for element in other.starts:
+            theirs = other.owners[element]
+            if element not in self.starts:
+                self.starts[element] = other.starts[element]
+                self.ends[element] = other.ends[element]
+                self.span[element] = other.span[element]
+                self.unclassified[element] = other.unclassified[element]
+                self.requested[element] = other.requested[element]
+                self.processes[element] = other.processes[element]
+                self.first[element] = other.first[element]
+                self.owners[element] = (theirs[0], theirs[1], array.array("l", map(ids.__getitem__, theirs[2])))
+                continue
+            self.starts[element].extend(other.starts[element])
+            self.ends[element].extend(other.ends[element])
+            span, own = self.span[element], other.span[element]
+            span[0], span[1] = min(span[0], own[0]), max(span[1], own[1])
+            counts = self.unclassified[element]
+            for name, count in other.unclassified[element].items():
+                counts[name] = counts.get(name, 0) + count
+            requested = [value for value in (self.requested[element], other.requested[element]) if value is not None]
+            self.requested[element] = max(requested, default=None)
+            for column, values in zip(self.processes[element], other.processes[element]):
+                column.extend(values)
+            owners = self.owners[element]
+            owners[0].extend(theirs[0])
+            owners[1].extend(theirs[1])
+            owners[2].extend(map(ids.__getitem__, theirs[2]))
+            self.first[element] = min(self.first[element], other.first[element])
+        _absorb_first(self.unclassified_first, other.unclassified_first)
+        for element, lost in other.unexited.items():
+            self.unexited.setdefault(element, []).extend(lost)
+        self.latest = max(self.latest, other.latest)
+
+    def reorder(self) -> None:
+        self.starts = _first_seen(self.starts, self.first)
+        for element, counts in self.unclassified.items():
+            self.unclassified[element] = {
+                name: counts[name] for name in sorted(counts, key=lambda n: self.unclassified_first[(element, n)])
+            }
 
     def _active(self) -> _ActiveIntervals:
         """Closed processes are certain. A lost exit is only possible: from its start to the trace's last finish when
@@ -5376,11 +5813,12 @@ class _PerElementParallelism:
             unclassified = self.unclassified[element]
             requested_jobs = self.requested[element]
             profile = _concurrency_profile(work_intervals)
+            starts, ends, ids = self.owners[element]
             serial = _serial_fields(
                 self.cpu_windows.get(element),
                 (self.span[element][0], self.span[element][1]),
                 list(zip(*self.processes[element])),
-                self.owners[element],
+                zip(starts, ends, map(self.signatures.__getitem__, ids)),
             )
             profiles.append(
                 {
@@ -5578,6 +6016,10 @@ class _MaxConcurrency:
             return
         self.starts.append(record["start_ts"])
         self.ends.append(record["end_ts"])
+
+    def absorb(self, other: "_MaxConcurrency") -> None:
+        self.starts.extend(other.starts)
+        self.ends.extend(other.ends)
 
     def finish(self):
         """The same sweep, walked over two sorted arrays.
@@ -6569,22 +7011,39 @@ def compute_element_opens_coverage(records: list[dict]) -> dict[str, dict]:
 class _ElementOpensCoverage:
     """`compute_element_opens_coverage`, one record at a time. `UX-297`."""
 
-    def __init__(self):
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
         self.coverage: dict[str, dict] = {}
         self.saw_spine = False
+        self.first: dict[str, int] = {}
 
     def add(self, record):
         if record.get("coverage") in (COVERAGE_BOTH, COVERAGE_SPINE_ONLY):
             self.saw_spine = True
-        entry = self.coverage.setdefault(
-            record.get("element") or "unknown",
-            {"processes": 0, "opens_covered": 0, "spine_only": 0},
-        )
+        element = record.get("element") or "unknown"
+        entry = self.coverage.get(element)
+        if entry is None:
+            entry = self.coverage[element] = {"processes": 0, "opens_covered": 0, "spine_only": 0}
+            self.first[element] = self.clock[0]
         entry["processes"] += 1
         if record.get("coverage") == COVERAGE_SPINE_ONLY:
             entry["spine_only"] += 1
         else:
             entry["opens_covered"] += 1
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+
+    def absorb(self, other: "_ElementOpensCoverage") -> None:
+        self.saw_spine = self.saw_spine or other.saw_spine
+        for element, theirs in other.coverage.items():
+            entry = self.coverage.setdefault(element, dict.fromkeys(theirs, 0))
+            for name, count in theirs.items():
+                entry[name] += count
+        _absorb_first(self.first, other.first)
+
+    def reorder(self) -> None:
+        self.coverage = _first_seen(self.coverage, self.first)
 
     def finish(self):
         if not self.saw_spine:
@@ -6898,6 +7357,13 @@ class _SandboxDurations:
         if end_ts is not None:
             self.last[key] = max(self.last.get(key, end_ts), end_ts)
 
+    def merge(self, other: "_SandboxDurations") -> None:
+        """UX-1436: another shard's partial - the earliest first and the latest last, which is exact."""
+        for key, ts in other.first.items():
+            self.first[key] = min(self.first.get(key, ts), ts)
+        for key, ts in other.last.items():
+            self.last[key] = max(self.last.get(key, ts), ts)
+
     def finish(self):
         first, last = self.first, self.last
         return {key: last[key] - first[key] for key in first.keys() & last.keys() if last[key] >= first[key]}
@@ -7184,22 +7650,52 @@ def compute_binary_cost(records: list[dict], top_n: int = 5) -> dict:
 class _BinaryCost:
     """`compute_binary_cost`, one record at a time. `UX-297`."""
 
-    def __init__(self):
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
         self.per_element: dict[str, dict] = {}
+        self.first: dict[str, int] = {}
+        self.first_binary: dict[tuple[str, str], int] = {}
 
-    def add(self, record):
+    def add(self, record, facts: Optional[_CommandFacts] = None):
         element = record.get("element")
         if not element:
             return
-        binary = (record.get("cmd") or "").split(" ", 1)[0].rpartition("/")[2] or "unknown"
-        entry = self.per_element.setdefault(element, {})
-        stat = entry.setdefault(binary, {"count": 0, "cpu_us": 0, "wall_s": 0.0, "measured": 0})
+        binary = (facts or _CommandFacts(record.get("cmd") or "")).cost_binary
+        entry = self.per_element.get(element)
+        if entry is None:
+            entry = self.per_element[element] = {}
+            self.first[element] = self.clock[0]
+        stat = entry.get(binary)
+        if stat is None:
+            # UX-1439: wall in integer nanoseconds, so shards sum it exactly.
+            stat = entry[binary] = {"count": 0, "cpu_us": 0, "wall_ns": 0, "measured": 0}
+            self.first_binary[(element, binary)] = self.clock[0]
         stat["count"] += 1
         if record.get("cpu_us") is not None:
             stat["cpu_us"] += record["cpu_us"]
             stat["measured"] += 1
         if record.get("duration_s") is not None:
-            stat["wall_s"] += record["duration_s"]
+            stat["wall_ns"] += _ns(record["duration_s"])
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+        _rekey(self.first_binary, key_of)
+
+    def absorb(self, other: "_BinaryCost") -> None:
+        for element, binaries in other.per_element.items():
+            entry = self.per_element.setdefault(element, {})
+            for binary, theirs in binaries.items():
+                stat = entry.setdefault(binary, dict.fromkeys(theirs, 0))
+                for name, value in theirs.items():
+                    stat[name] += value
+        _absorb_first(self.first, other.first)
+        _absorb_first(self.first_binary, other.first_binary)
+
+    def reorder(self) -> None:
+        self.per_element = _first_seen(self.per_element, self.first)
+        for element, binaries in self.per_element.items():
+            order = sorted(binaries, key=lambda b: self.first_binary[(element, b)])
+            self.per_element[element] = {binary: binaries[binary] for binary in order}
 
     def observed(self) -> dict[str, set[str]]:
         """`{element: {binary, ...}}`, uncapped.
@@ -7219,7 +7715,8 @@ class _BinaryCost:
         unparented: Optional[dict[str, int]] = None,
     ):
         result: dict[str, dict] = {}
-        for element, binaries in self.per_element.items():
+        for element, stats in self.per_element.items():
+            binaries = {b: {**v, "wall_s": v["wall_ns"] / 1e9} for b, v in stats.items()}
             waits = (blocked or {}).get(element) or {}
             by_cpu = sorted(binaries.items(), key=lambda kv: -kv[1]["cpu_us"])
             measured_cpu = sum(v["cpu_us"] for v in binaries.values())
@@ -7290,7 +7787,7 @@ class _BlockedTime:
         self.pair = array.array("i")
         self.unparented: dict[str, int] = {}
 
-    def add(self, record):
+    def add(self, record, facts: Optional[_CommandFacts] = None):
         self.start.append(record["start_ts"])
         end = record.get("end_ts")
         self.end.append(self._NONE if end is None or record.get("open") else end)
@@ -7298,7 +7795,7 @@ class _BlockedTime:
         if not element:
             self.pair.append(-1)
             return
-        binary = (record.get("cmd") or "").split(" ", 1)[0].rpartition("/")[2] or "unknown"
+        binary = (facts or _CommandFacts(record.get("cmd") or "")).cost_binary
         ids = self.pair_ids.setdefault(element, {})
         pair = ids.get(binary)
         if pair is None:
@@ -7396,6 +7893,10 @@ class _BlockedTime:
             covered[parent] = total
         return covered
 
+    def totals(self) -> "_BlockedTotals":
+        """UX-1439: the finished sums, which a sandbox shard hands back - every ppid chain is inside it."""
+        return _BlockedTotals(self.finish(), self.unparented)
+
     def finish(self) -> dict[str, dict[str, int]]:
         covered = self._covered()
         cpus = self.rows.cpu
@@ -7410,6 +7911,25 @@ class _BlockedTime:
             per = result.setdefault(element, {})
             per[binary] = per.get(binary, 0) + blocked
         return result
+
+
+class _BlockedTotals:
+    """`_BlockedTime` finished in its shard: `{element: {binary: us}}` and the unparented counts, which sum."""
+
+    def __init__(self, blocked: dict[str, dict[str, int]], unparented: dict[str, int]):
+        self.blocked = blocked
+        self.unparented = unparented
+
+    def absorb(self, other: "_BlockedTotals") -> None:
+        for element, binaries in other.blocked.items():
+            per = self.blocked.setdefault(element, {})
+            for binary, blocked in binaries.items():
+                per[binary] = per.get(binary, 0) + blocked
+        for element, many in other.unparented.items():
+            self.unparented[element] = self.unparented.get(element, 0) + many
+
+    def finish(self) -> dict[str, dict[str, int]]:
+        return self.blocked
 
 
 def compute_peak_memory(records: list[dict]) -> dict:
@@ -7458,6 +7978,14 @@ class _PeakMemory:
             entry["peak_rss_kb"] = max(current or 0, record["max_rss_kb"])
         else:
             entry["unmeasured"] += 1
+
+    def absorb(self, other: "_PeakMemory") -> None:
+        for element, theirs in other.per_element.items():
+            entry = self.per_element.setdefault(element, {"peak_rss_kb": None, "measured": 0, "unmeasured": 0})
+            peaks = [peak for peak in (entry["peak_rss_kb"], theirs["peak_rss_kb"]) if peak is not None]
+            entry["peak_rss_kb"] = max(peaks, default=None)
+            entry["measured"] += theirs["measured"]
+            entry["unmeasured"] += theirs["unmeasured"]
 
     def finish(self):
         per_element = self.per_element
@@ -7514,7 +8042,8 @@ def compute_process_outcomes(records: list[dict]) -> dict:
 class _ProcessOutcomes:
     """`compute_process_outcomes`, one record at a time."""
 
-    def __init__(self):
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
         self.exited_zero = 0
         self.exited_nonzero = 0
         self.by_signal: dict[str, int] = {}
@@ -7522,6 +8051,7 @@ class _ProcessOutcomes:
         #: Only the elements with something to say appear, so this stays
         #: `O(elements that had a failure)` rather than `O(elements)`.
         self.per_element: dict[str, dict] = {}
+        self.first: dict[tuple[str, str], int] = {}
 
     def add(self, record):
         status = record.get("exit_status")
@@ -7541,7 +8071,32 @@ class _ProcessOutcomes:
     def _note(self, element, kind, detail):
         entry = self.per_element.setdefault(element, {"killed": 0, "exited_nonzero": 0, "statuses": {}})
         entry[kind] += 1
-        entry["statuses"][detail] = entry["statuses"].get(detail, 0) + 1
+        if detail not in entry["statuses"]:
+            entry["statuses"][detail] = 0
+            self.first[(element, detail)] = self.clock[0]
+        entry["statuses"][detail] += 1
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+
+    def absorb(self, other: "_ProcessOutcomes") -> None:
+        self.exited_zero += other.exited_zero
+        self.exited_nonzero += other.exited_nonzero
+        self.unknown += other.unknown
+        for signal, count in other.by_signal.items():
+            self.by_signal[signal] = self.by_signal.get(signal, 0) + count
+        for element, theirs in other.per_element.items():
+            entry = self.per_element.setdefault(element, {"killed": 0, "exited_nonzero": 0, "statuses": {}})
+            entry["killed"] += theirs["killed"]
+            entry["exited_nonzero"] += theirs["exited_nonzero"]
+            for detail, count in theirs["statuses"].items():
+                entry["statuses"][detail] = entry["statuses"].get(detail, 0) + count
+        _absorb_first(self.first, other.first)
+
+    def reorder(self) -> None:
+        for element, entry in self.per_element.items():
+            statuses = entry["statuses"]
+            entry["statuses"] = {d: statuses[d] for d in sorted(statuses, key=lambda d: self.first[(element, d)])}
 
     def finish(self):
         measured = self.exited_zero + self.exited_nonzero + sum(self.by_signal.values())
@@ -7636,6 +8191,12 @@ class _ResourcePressure:
         else:
             entry["unmeasured"] += 1
 
+    def absorb(self, other: "_ResourcePressure") -> None:
+        for element, theirs in other.per_element.items():
+            entry = self.per_element.setdefault(element, dict.fromkeys(theirs, 0))
+            for name, value in theirs.items():
+                entry[name] += value
+
     def finish(self):
         per_element = self.per_element
         measured_total = sum(e["measured"] for e in per_element.values())
@@ -7709,17 +8270,25 @@ class _CpuTime:
     the records that have an end, which is what it always meant.
     """
 
-    def __init__(self):
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
         self.per_element: dict[str, dict] = {}
         self.spans: dict[str, list] = {}
         self.spine_sourced = 0
+        self.first: dict[str, int] = {}
 
     def add(self, record):
         element = record["element"]
-        entry = self.per_element.setdefault(
-            element,
-            {"cpu_us": 0, "children_cpu_us": 0, "measured": 0, "unmeasured": 0, "wall_span_s": None},
-        )
+        entry = self.per_element.get(element)
+        if entry is None:
+            entry = self.per_element[element] = {
+                "cpu_us": 0,
+                "children_cpu_us": 0,
+                "measured": 0,
+                "unmeasured": 0,
+                "wall_span_s": None,
+            }
+            self.first[element] = self.clock[0]
         if "cpu_us" in record:
             entry["cpu_us"] += record["cpu_us"]
             entry["children_cpu_us"] += record.get("children_cpu_us", 0)
@@ -7735,6 +8304,26 @@ class _CpuTime:
             else:
                 span[0] = min(span[0], record["start_ts"])
                 span[1] = max(span[1], record["end_ts"])
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+
+    def absorb(self, other: "_CpuTime") -> None:
+        for element, theirs in other.per_element.items():
+            entry = self.per_element.get(element)
+            if entry is None:
+                self.per_element[element] = theirs
+                continue
+            for name in ("cpu_us", "children_cpu_us", "measured", "unmeasured"):
+                entry[name] += theirs[name]
+        for element, (low, high) in other.spans.items():
+            span = self.spans.setdefault(element, [low, high])
+            span[0], span[1] = min(span[0], low), max(span[1], high)
+        self.spine_sourced += other.spine_sourced
+        _absorb_first(self.first, other.first)
+
+    def reorder(self) -> None:
+        self.per_element = _first_seen(self.per_element, self.first)
 
     def finish(self):
         per_element = self.per_element
@@ -8003,6 +8592,10 @@ class _ConfigurePhase:
         return False
 
     def finish(self):
+        return self.totals().finish()
+
+    def totals(self) -> "_ConfigureTotals":
+        """Per element, the classified counts and CPU; UX-1439: a sandbox shard's partial, every chain inside it."""
         # The parent map, last-writer-wins in arrival order - the same
         # rule the record map this replaces followed, and the reason a
         # sandbox that recycles a pid classifies the way it always did.
@@ -8015,18 +8608,19 @@ class _ConfigurePhase:
                 self.roots.discard(key)
 
         per_element: dict[str, dict] = {}
+        first: dict[str, int] = {}
         for index, element in enumerate(self.elements):
-            entry = per_element.setdefault(
-                element,
-                {
+            entry = per_element.get(element)
+            if entry is None:
+                first[element] = index
+                entry = per_element[element] = {
                     "configure_cpu_us": 0,
                     "build_cpu_us": 0,
                     "configure_processes": 0,
                     "build_processes": 0,
                     "measured": 0,
                     "unmeasured": 0,
-                },
-            )
+                }
             configure = self._is_configure(
                 self.rows_sandbox[index], self.rows_pid[index], self.rows_ppid[index], self.rows_root[index]
             )
@@ -8037,7 +8631,31 @@ class _ConfigurePhase:
                 entry["configure_cpu_us" if configure else "build_cpu_us"] += cpu
             else:
                 entry["unmeasured"] += 1
+        return _ConfigureTotals(per_element, first)
 
+
+class _ConfigureTotals:
+    """`_ConfigurePhase` classified: per-element integer counts, which sum across shards, and each one's first record."""
+
+    def __init__(self, per_element: dict[str, dict], first: dict[str, int]):
+        self.per_element = per_element
+        self.first = first
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+
+    def absorb(self, other: "_ConfigureTotals") -> None:
+        for element, theirs in other.per_element.items():
+            entry = self.per_element.setdefault(element, dict.fromkeys(theirs, 0))
+            for name, value in theirs.items():
+                entry[name] += value
+        _absorb_first(self.first, other.first)
+
+    def reorder(self) -> None:
+        self.per_element = _first_seen(self.per_element, self.first)
+
+    def finish(self):
+        per_element = self.per_element
         for entry in per_element.values():
             total_cpu = entry["configure_cpu_us"] + entry["build_cpu_us"]
             entry["configure_share"] = entry["configure_cpu_us"] / total_cpu if total_cpu else None
@@ -8117,10 +8735,12 @@ class _StreamCoverage:
     and the only place a command line is kept.
     """
 
-    def __init__(self):
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
         self.records = 0
         self.counts: dict[str, int] = {}
         self.disagreements: list[dict] = []
+        self.disagreement_at: list[int] = []  # UX-1439: each one's record, the tie-break on an equal delta
         self.reconciled = 0
         self.spine_total = 0
         self.hook_total = 0
@@ -8152,14 +8772,34 @@ class _StreamCoverage:
                     "cmd": record["cmd"][:120],
                 }
             )
+            self.disagreement_at.append(self.clock[0])
+
+    def rekey(self, key_of) -> None:
+        self.disagreement_at = [key_of(at) for at in self.disagreement_at]
+
+    def absorb(self, other: "_StreamCoverage") -> None:
+        for name in (
+            "records",
+            "reconciled",
+            "spine_total",
+            "hook_total",
+            "cpu_from_spine_only",
+            "exec_chains_collapsed",
+        ):
+            setattr(self, name, getattr(self, name) + getattr(other, name))
+        for coverage, count in other.counts.items():
+            self.counts[coverage] = self.counts.get(coverage, 0) + count
+        self.disagreements += other.disagreements
+        self.disagreement_at += other.disagreement_at
 
     def finish(self, fork_only_exits: int = 0, unmatched_ends: int = 0):
         if not self.records:
             return {}
         counts = self.counts
         opens_covered = counts.get(COVERAGE_BOTH, 0) + counts.get(COVERAGE_HOOK_ONLY, 0)
-        disagreements = self.disagreements
-        disagreements.sort(key=lambda entry: -entry["delta_us"])
+        at = self.disagreement_at
+        order = sorted(range(len(self.disagreements)), key=lambda i: (-self.disagreements[i]["delta_us"], at[i]))
+        disagreements = [self.disagreements[i] for i in order]
         # The per-process check above cannot see a *systematic* difference:
         # 663 pairs each within one clock tick still summed to 58.47s against
         # 54.14s on a real examples/06 capture - a 7.4% aggregate gap, and
@@ -8265,18 +8905,22 @@ class Plane2Fold:
         self.by_element: dict[str, int] = {}
         self.wall_start = None
         self.wall_end = None
+        # UX-1439: the record's index in this fold, which each accumulator notes beside a key it meets first.
+        self.clock = clock = [0]
+        self.first_binary: dict[str, int] = {}
+        self.first_element: dict[str, int] = {}
         self.concurrency = _MaxConcurrency()
-        self.cpu_time = _CpuTime()
-        self.configure = _ConfigurePhase()
+        self.cpu_time = _CpuTime(clock)
+        self.configure: Any = _ConfigurePhase()  # a `_ConfigureTotals` once `partial` ran
         self.peak_memory = _PeakMemory()
         self.pressure = _ResourcePressure()
-        self.outcomes = _ProcessOutcomes()
-        self.binary_cost = _BinaryCost()
-        self.blocked = _BlockedTime(self.configure)
-        self.parallelism = _PerElementParallelism(cpu_windows)
-        self.redundancy = _RedundantOperations()
-        self.coverage = _StreamCoverage()
-        self.opens_coverage = _ElementOpensCoverage()
+        self.outcomes = _ProcessOutcomes(clock)
+        self.binary_cost = _BinaryCost(clock)
+        self.blocked: Any = _BlockedTime(self.configure)  # a `_BlockedTotals` once `partial` ran
+        self.parallelism = _PerElementParallelism(cpu_windows, clock)
+        self.redundancy = _RedundantOperations(clock)
+        self.coverage = _StreamCoverage(clock)
+        self.opens_coverage = _ElementOpensCoverage(clock)
         self.sandboxes = _SandboxDurations()
 
     def add(self, record: dict) -> None:
@@ -8284,14 +8928,23 @@ class Plane2Fold:
         if element and record.get("element") != element:
             record["element"] = element
             self.relabelled += 1
-        self.count += 1
+        at = self.clock[0] = self.count
+        self.count = at + 1
         if record["open"]:
             self.open_records += 1
         else:
             self.matched += 1
-        name = _binary_name(record["cmd"])
-        self.by_binary[name] = self.by_binary.get(name, 0) + 1
-        self.by_element[record["element"]] = self.by_element.get(record["element"], 0) + 1
+        facts = _CommandFacts(record["cmd"])
+        name = facts.binary
+        if name not in self.by_binary:
+            self.by_binary[name] = 0
+            self.first_binary[name] = at
+        self.by_binary[name] += 1
+        element = record["element"]
+        if element not in self.by_element:
+            self.by_element[element] = 0
+            self.first_element[element] = at
+        self.by_element[element] += 1
         start = record["start_ts"]
         end = record["end_ts"] if record["end_ts"] is not None else start
         self.wall_start = start if self.wall_start is None else min(self.wall_start, start)
@@ -8302,13 +8955,66 @@ class Plane2Fold:
         self.peak_memory.add(record)
         self.pressure.add(record)
         self.outcomes.add(record)
-        self.binary_cost.add(record)
-        self.blocked.add(record)
-        self.parallelism.add(record)
-        self.redundancy.add(record)
+        self.binary_cost.add(record, facts)
+        self.blocked.add(record, facts)
+        self.parallelism.add(record, facts)
+        self.redundancy.add(record, facts)
         self.coverage.add(record)
         self.opens_coverage.add(record)
         self.sandboxes.add(record)
+
+    #: UX-1439: the accumulators that note a record index beside each key they meet first; all but `coverage`
+    #: publish in that order, and it breaks a tie with it. The rest merge by sums and extremes alone.
+    _KEYED = ("cpu_time", "configure", "outcomes", "binary_cost", "parallelism", "redundancy", "opens_coverage")
+    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked")
+
+    def partial(self, key_of: Optional[Callable[[int], int]] = None) -> "Plane2Fold":
+        """UX-1439: this fold as a sandbox shard hands it back.
+
+        The configure walk and the blocked-time chains finish here - a ppid chain never leaves its sandbox, so
+        never its shard - and `key_of` turns each first-seen record index into the global order key, which
+        `merge` compares across shards. None keeps the indices: one shard, nothing to compare against."""
+        self.blocked = self.blocked.totals()
+        self.configure = self.configure.totals()
+        self.resolved = {}
+        if key_of is not None:
+            _rekey(self.first_binary, key_of)
+            _rekey(self.first_element, key_of)
+            for name in (*self._KEYED, "coverage"):
+                getattr(self, name).rekey(key_of)
+        return self
+
+    @classmethod
+    def merge(cls, partials: list["Plane2Fold"], cpu_windows: Optional[dict] = None) -> "Plane2Fold":
+        """UX-1439: the shards' partials as one fold over every record: integer sums, min and max, and each
+        first-seen order by the least key any shard noted. `report` runs the cross-element finishes on it."""
+        fold, *others = partials
+        for other in others:
+            fold.relabelled += other.relabelled
+            fold.count += other.count
+            fold.matched += other.matched
+            fold.open_records += other.open_records
+            for mine, theirs in ((fold.by_binary, other.by_binary), (fold.by_element, other.by_element)):
+                for key, count in theirs.items():
+                    mine[key] = mine.get(key, 0) + count
+            _absorb_first(fold.first_binary, other.first_binary)
+            _absorb_first(fold.first_element, other.first_element)
+            if fold.wall_start is None:
+                fold.wall_start, fold.wall_end = other.wall_start, other.wall_end
+            elif other.wall_start is not None and fold.wall_end is not None and other.wall_end is not None:
+                fold.wall_start, fold.wall_end = (
+                    min(fold.wall_start, other.wall_start),
+                    max(fold.wall_end, other.wall_end),
+                )
+            for name in (*cls._KEYED, *cls._SUMMED):
+                getattr(fold, name).absorb(getattr(other, name))
+            fold.sandboxes.merge(other.sandboxes)
+        fold.by_binary = _first_seen(fold.by_binary, fold.first_binary)
+        fold.by_element = _first_seen(fold.by_element, fold.first_element)
+        for name in cls._KEYED:
+            getattr(fold, name).reorder()
+        fold.parallelism.cpu_windows = cpu_windows or {}
+        return fold
 
     def observed_binaries(self) -> dict[str, set[str]]:
         """`UX-385`: every binary each element's records named.
@@ -8508,6 +9214,7 @@ def load_and_summarize(
     cpu_samples_path: Optional[str] = None,
     element_projects: Optional[dict[str, str]] = None,
     element_logs_dir: Optional[str] = None,
+    jobserver_reads: Optional[JobserverReads] = None,
 ) -> dict:
     """Parse a raw trace log into a report.
 
@@ -8516,7 +9223,8 @@ def load_and_summarize(
     staged. Omitted - the default, and what `report` does without a
     project - the rest of the report is exactly as before.
     `element_projects` (UX-1320, `read_element_projects`) keys a junctioned
-    sandbox by its full Plane 1 name.
+    sandbox by its full Plane 1 name. `jobserver_reads` (UX-1440), when given, is
+    filled by the shards' own pairing, so the jobserver's two readers need no pass.
     """
     # UX-168: stream it. `stream_trace_events` takes the handle directly,
     # so the file is never held as one string beside the events it
@@ -8526,13 +9234,25 @@ def load_and_summarize(
     # 340.8 MB peak on a 200,000-process trace, for a list nothing kept.
     # Parsing and pairing are now one pass, and the counts the report
     # needs are filled by the pass that already visits every event.
-    # UX-1432: parsed and paired in pid shards, one process each on a large log, the opens pass beside them.
+    # UX-1432, UX-1439: parsed, paired and folded in sandbox shards, a process each on a large log, the opens beside.
     workers = parallel_workers(raw_log_path)
     pool = _Workers(raw_log_path) if workers > 1 else None
     try:
         opens_job = pool.start("opens") if pool else None
         # A list the fold empties, so the packed store dies at its `del`, not with this frame.
-        parsed_records = list(parse_records(raw_log_path, workers, pool))
+        with progress.part("records"):
+            progress.part_note(workers=workers)
+            parsed_records = list(
+                parse_records(
+                    raw_log_path,
+                    workers,
+                    pool,
+                    _correlates(invocation_log_path, plane1_log_path),
+                    jobserver_reads is not None,
+                )
+            )
+            if jobserver_reads is not None:
+                jobserver_reads.merge(parsed_records[0].reads)
         return _summarize_records(
             raw_log_path,
             parsed_records,
@@ -8629,26 +9349,28 @@ def _summarize_records(
     # *ordinary* second run of UX-126's loop - never creates the file,
     # and this used to raise FileNotFoundError from inside the capture,
     # after the build, discarding a report that was otherwise complete.
-    if invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path:
-        with open(invocation_log_path, errors="replace") as handle:
-            invocations = [json.loads(line) for line in handle if line.strip()]
-        spans = build_spans_from_wrapped_log(plane1_log_path)
-        # UX-64: give the correlation real intervals rather than start
-        # instants. Under `--builders 4` an instant sits inside four
-        # overlapping spans and resolves almost nothing.
-        logs = element_command_digests(plane1_log_path, element_logs_dir)
-        correlation = correlate_invocations(
-            invocations,
-            spans,
-            durations=sandbox_durations(records.merged()),
-            command_digests=logs.digests,
-            settled=logs.settled,
-        )
-        correlation["element_logs_missing"] = len(logs.missing)
-        correlation["element_logs_without_commands"] = len(logs.without)
-        correlation["element_logs_unended"] = len(logs.unended)
-        correlation["element_logs_no_sandbox"] = len(logs.no_sandbox)
-        correlation["elements_in_plane1"] = len(spans)
+    with progress.part("correlation"):
+        # `_correlates`, spelled out so the type checker narrows both paths.
+        if invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path:
+            with open(invocation_log_path, errors="replace") as handle:
+                invocations = [json.loads(line) for line in handle if line.strip()]
+            spans = build_spans_from_wrapped_log(plane1_log_path)
+            # UX-64: give the correlation real intervals rather than start
+            # instants. Under `--builders 4` an instant sits inside four
+            # overlapping spans and resolves almost nothing.
+            logs = element_command_digests(plane1_log_path, element_logs_dir)
+            correlation = correlate_invocations(
+                invocations,
+                spans,
+                durations=records.durations.finish(),
+                command_digests=logs.digests,
+                settled=logs.settled,
+            )
+            correlation["element_logs_missing"] = len(logs.missing)
+            correlation["element_logs_without_commands"] = len(logs.without)
+            correlation["element_logs_unended"] = len(logs.unended)
+            correlation["element_logs_no_sandbox"] = len(logs.no_sandbox)
+            correlation["elements_in_plane1"] = len(spans)
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
     resolved, junction_names = resolve_junction_names(sandboxes, element_projects, (correlation or {}).get("resolved"))
 
@@ -8660,13 +9382,15 @@ def _summarize_records(
     # there is no list left to rewrite afterwards.
     # UX-1358: the sampled CPU windows, keyed by the same correction, before the fold drops the records.
     cpu_windows = element_cpu_windows(read_element_cpu_samples(cpu_samples_path or ""), resolved)
-    fold = Plane2Fold(resolved=resolved, cpu_windows=cpu_windows)
-    for record in records.merged():
-        fold.add(record)
-    del records
-    if correlation is not None:
-        correlation["relabelled_processes"] = fold.relabelled
-    report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)
+    with progress.part("fold"):
+        # UX-1439: each sandbox shard folds its own records, in a worker when it has one; the parent merges.
+        partials = records.fold(resolved)
+        del records
+        fold = Plane2Fold.merge(partials, cpu_windows)
+        del partials
+        if correlation is not None:
+            correlation["relabelled_processes"] = fold.relabelled
+        report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)
     if spine_policy:
         report["spine_policy"] = spine_policy
     report["junction_names"] = junction_names
@@ -8674,12 +9398,13 @@ def _summarize_records(
     # UX-46: only attempted when a project directory is available, since
     # it needs `bst artifact list-contents` and the project's own
     # declared dependency edges.
-    reader = pool.result(opens_job) if pool else None
-    if reader is not None:
-        opens_by_element = reader.finish(resolved)
-    else:
-        with _open_maybe_gzipped(raw_log_path) as handle:
-            opens_by_element = parse_open_lines(handle, open_element_overrides=resolved)
+    with progress.part("opens wait"):
+        reader = pool.result(opens_job) if pool else None
+        if reader is not None:
+            opens_by_element = reader.finish(resolved)
+        else:
+            with _open_maybe_gzipped(raw_log_path) as handle:
+                opens_by_element = parse_open_lines(handle, open_element_overrides=resolved)
     # UX-107: the elements this analysis must speak about are not only the
     # ones with opens. An element built entirely by static processes has
     # none at all, and dropping it here is what made the analysis silent
@@ -8697,23 +9422,24 @@ def _summarize_records(
         element for element, entry in element_coverage.items() if element != "unknown" and not entry["opens_covered"]
     }
     analysed = sorted(set(opens_by_element) | unmeasured)
-    if project_dir and analysed and (opens_by_element or unmeasured):
-        declared = read_declared_build_deps(project_dir, analysed)
-        # UX-1320: a junctioned element's file is not under this project's element path.
-        build_deps = getattr(element_projects, "build_deps", {})
-        declared.update({e: build_deps[e] for e in analysed if e not in declared and e in build_deps})
-        needed = {dep for deps in declared.values() for dep in deps}
-        contents = read_artifact_contents(project_dir, sorted(needed))
-        report["declared_vs_used"] = compute_declared_vs_used(
-            opens_by_element,
-            declared,
-            contents,
-            element_kinds=read_element_kinds(project_dir),
-            # UX-107: computed over the hook-covered processes, and told
-            # to say so - the alternative is a finding that reads "no
-            # unused dependencies" when it means "nobody could look".
-            opens_coverage=element_coverage,
-        )
+    with progress.part("declared-vs-used"):
+        if project_dir and analysed and (opens_by_element or unmeasured):
+            declared = read_declared_build_deps(project_dir, analysed)
+            # UX-1320: a junctioned element's file is not under this project's element path.
+            build_deps = getattr(element_projects, "build_deps", {})
+            declared.update({e: build_deps[e] for e in analysed if e not in declared and e in build_deps})
+            needed = {dep for deps in declared.values() for dep in deps}
+            contents = read_artifact_contents(project_dir, sorted(needed))
+            report["declared_vs_used"] = compute_declared_vs_used(
+                opens_by_element,
+                declared,
+                contents,
+                element_kinds=read_element_kinds(project_dir),
+                # UX-107: computed over the hook-covered processes, and told
+                # to say so - the alternative is a finding that reads "no
+                # unused dependencies" when it means "nobody could look".
+                opens_coverage=element_coverage,
+            )
 
     # UX-105: what the hook *could not* have seen, measured from the
     # staged roots rather than left to a footnote that fires identically
@@ -10600,6 +11326,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     if needs_element_projects(invocation_log_path, args.project_dir)
                     else None
                 )
+                jobserver_reads = JobserverReads() if args.jobserver and jobserver_ledger_path else None
                 report = load_and_summarize(
                     raw_log_path,
                     project_dir=args.project_dir,
@@ -10608,6 +11335,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     cpu_samples_path=cpu_samples_path,
                     element_projects=element_projects,
                     element_logs_dir=_default_element_logs_dir(),
+                    jobserver_reads=jobserver_reads,
                 )
                 ambiguous = (report.get("junction_names") or {}).get("ambiguous_projects")
                 if ambiguous:
@@ -10627,12 +11355,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # import boundary - `report_block` reads none of these
                 # itself, since it never reaches the tracer or `bga`.
                 pid_to_element = tool_pids = element_ends = None
-                if args.jobserver and jobserver_ledger_path:
+                if jobserver_reads is not None:
                     # UX-847/UX-892: the raw ledger's own pid map and each
-                    # element's wrapped-tool pids/end times - read once, here,
-                    # for `summarize_jobserver_tokens_by_element` below.
-                    tool_pids, element_ends = read_jobserver_tool_pids(raw_log_path)
-                    pid_to_element = read_pid_to_element(raw_log_path)
+                    # element's wrapped-tool pids/end times, from the shards' pass (UX-1440).
+                    with progress.part("jobserver readers"):
+                        tool_pids, element_ends, pid_to_element = jobserver_reads.finish()
                 report.update(
                     report_block(
                         {

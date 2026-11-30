@@ -80,10 +80,32 @@ UX-1432 pid shards, four cores, 248,545     26.0 s                 15.5 s
         2M                                   190.2 s                122.1 s
 UX-1433 list-contents at 3,335 elements      17 calls               1 call; <= 17 after one bad name, was 201
 UX-1434 raw log out of the scratch           2.21 / 1.30 s, untimed 1.39 / 1.27 s in place, phase `raw log copy-out`
+UX-1436 one merged walk, 2M, invocation log  205.0 / 159.3 s        121.0 / 119.8 s (parent CPU 102-104 -> 56-57 s)
+        2M, no invocation log                146.9 / 122.9 s        125.5 / 117.3 s (VmHWM 1.5 GB -> 0.98 GB)
+UX-1439 the fold in sandbox shards, 2M, log  121.0 / 129.0 s        84.6 / 83.8 s (parent CPU 58.5-58.9 -> 5.8-5.9 s)
+        248,545, invocation log              17.2 / 16.6 s          13.5 / 12.1 s
 ```
 
 Reports are byte-identical, by sorted-key sha256: `e541fac6468c9a6e` at
-248,545, `0e1cf8b8055fc3cc` at 1M, `0f1963acf2f0ec8b` at 2M. The `.gz` unpacks to the same bytes as the plain log.
+248,545, `0e1cf8b8055fc3cc` at 1M, `0f1963acf2f0ec8b` at 2M. The
+report moved at `81dafadd`, the merge of main's #354, which adds six
+`starved_*` fields to all 3,295 `per_element_parallelism` entries; #355's
+own `5efa1b30`, `26763072` and `97378d8b` all read `e541fac6468c9a6e`
+(the UX-1436 verifier). Against `46463db6`, `UX-1436` keeps
+`2038bb2a44afa309` at 248,545 and `a9911b201972074f` at 2M, and with the
+invocation log `c99e90f0f33e9d9e` and `eb7a8beef5ca2bd8`. The `.gz` unpacks to the same bytes as the plain log.
+
+**Re-baseline (`UX-1439`, Ruslan 2026-11-30, once).** Running seconds
+are summed in integer nanoseconds and finish-time sums with `math.fsum`. On
+the 248,545 and 2M logs that moved the last digits of summed seconds only; it
+can also move a rounded figure across its boundary (`binary_cost.*.by_cpu[].wall_s`
+33.1 -> 33.0 on UX-1437's pinned fixture) and flip `worst_element` where two
+elements' exact sums tie, the first seen now winning (lit0 and lit1 at
+7,300,000,000 ns), which reorders a ranked list among the tied. The sorted-key
+sha256 now reads `457aa26224673c64` at 248,545 and `3d130fe8824af3a0` at
+2M with the invocation log, `357efdb8014aa64e` and `c180bc68ca77cb78`
+without it. The shas above stay as history; from here
+the identity is the serial report equal to every shard count's.
 
 ## Ranked, what is left
 
@@ -92,6 +114,26 @@ Reports are byte-identical, by sorted-key sha256: `e541fac6468c9a6e` at
 | 1 | the fold, `Plane2Fold.add` over `merged()`, one core in the parent: 64% of its profile at 248,545 | ~10 min by the 2M line (122 s), was ~16 |
 | 2 | a reader during the build, so only the fold is left after it (`UX-1432`'s first shape, unfiled) | the parse's share, at one core during the build |
 | - | analyze, 10.7 s at 3,335 elements | scales with elements, not processes |
+
+## Round 178
+
+The combined reading of `670810d6` (UX-1436..1440 merged) against `46463db6`,
+four cores, each step run alone on a quiet host. `step.py <store> <log> report`;
+`JOBSERVER=1` adds `bga snapshot --jobserver`'s readers.
+
+```text
+log (processes) | base report | new report | base --jobserver | new --jobserver | VmHWM base -> new
+p250k (248,545) | 19.3 / 19.2 s | 11.2 / 10.4 s | 40.1 / 41.1 s | 10.8 / 10.4 s | 248 -> 201 MB
+p1m (998,352)   | 72.9 / 74.1 s | 35.1 / 36.0 s | 164.4 / 157.0 s | 38.8 / 40.0 s | 796 -> 400 MB
+p2m             | 149.3 / 153.6 s | 72.6 / 75.4 s | 300.8 / 300.9 s | 78.4 / 77.7 s | 1551 -> 647 MB
+```
+
+Parent CPU at 2M: 105.7 s base, 6.1 s new. The report's sorted-key sha256 is
+`457aa26224673c64`, `dd4a0b7e01ba8062`, `3d130fe8824af3a0` at the three sizes:
+UX-1439's one re-baseline, with and without `--jobserver`. Base was
+`c99e90f0f33e9d9e`, `3bbe39b4ffa17533`, `eb7a8beef5ca2bd8`. The jobserver answers
+are equal to base: `d1446843a85bb652`, `33fac6d3f434fe7c`, `39b1c8d97f2ad629`.
+Without the invocation log, 2M, one run: 63.0 s, sha `c180bc68ca77cb78`.
 
 ## Recipe
 
@@ -103,16 +145,24 @@ d=$(ls -d $S/seed/.bga/runs/* | tail -1)
 python3 genlog2.py $d $S/x/native-trace.head.log $S/p1m.log 1000000 1
 cp -r $S/seed $S/big
 for st in report gzip analyze slice compare weigh; do python3 step.py $S/big $S/p1m.log $st; done
+NOINV=1 python3 step.py $S/big $S/p1m.log report   # without the invocation log
 ```
 
 `genlog2.py` (args: a seed snapshot, the template log, output, processes,
-spine 0|1):
+spine 0|1, optionally `--distinct`). Beside the log it writes what `bga
+snapshot` reads with it (`UX-1436`): `.invocations.jsonl`, one sandbox per
+element with its `commands_digest`; `.build.log`, Plane 1 wrapped around
+each sandbox; `.logs/`, each element's build log. The correlation resolves
+3,335 of 3,335 sandboxes. `--distinct` gives each element its own
+`/buildstream-build/<element>/` paths, so compile signatures stop
+repeating 3,335-fold:
 
 ```python
-import gzip, heapq, random, re, sys
+import datetime, gzip, hashlib, heapq, json, os, random, re, sys
 
 snap, template, out_path, total = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 spine = len(sys.argv) > 5 and sys.argv[5] == "1"
+distinct = "--distinct" in sys.argv[6:]  # one build-root path token per element
 rnd = random.Random(7)
 
 # template records: (kind, ts or None, text) - text may span lines
@@ -179,6 +229,8 @@ def stream(idx, el, n):
             last = nt
             text = text.replace("element=buildstream-build", f"element={el}").replace("element=unknown", f"element={el}")
             text = re.sub(r" inv=\S+", f" inv={inv}", text, count=1)
+            if distinct:
+                text = text.replace("/buildstream-build/", f"/buildstream-build/{el}/")
             text = PID.sub(lambda m: f"{m.group(1)}={int(m.group(2)) + pid_off}", text, count=2)
             if t is not None:
                 text = TS.sub(f" ts={nt:.9f}", text, count=1)
@@ -196,14 +248,44 @@ streams = [stream(i, el, c) for i, (el, c) in enumerate(zip(elements, counts))]
 with open(out_path, "w", encoding="utf-8") as out:
     for _, _, text in heapq.merge(*streams, key=lambda x: (x[0], x[1])):
         out.write(text)
+
+
+# the sandboxes as the shim logs them, Plane 1 wrapped around them, and each element's build log
+def stamp(ts):
+    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S,%f")[:-3]
+
+
+plane1, logs = [], out_path + ".logs"
+with open(out_path + ".invocations.jsonl", "w", encoding="utf-8") as inv_out:
+    for idx, el in enumerate(elements):
+        lo, hi = spans[el]
+        hi = max(hi, lo + 30.0)
+        command = f"make -C {el}"
+        inv_out.write(json.dumps({"dir_tag": "buildstream-build", "invocation_id": f"inv{idx}", "spine_traced": spine,
+                                  "started_at": lo, "commands_digest": hashlib.sha256(command.encode()).hexdigest()}) + "\n")
+        rel = f"proj/{idx:05d}-build.log"
+        os.makedirs(os.path.dirname(os.path.join(logs, rel)), exist_ok=True)
+        with open(os.path.join(logs, rel), "w", encoding="utf-8") as log:
+            log.write(f"[--:--:--] START   {el}: Running commands\n\n    {command}\n\n[00:00:01] SUCCESS {el}: Build\n")
+        tag = f"[--:--:--][{idx:08x}][build:{el}]"
+        plane1.append((lo - 0.5, f"[wrapper][{stamp(lo - 0.5)}] INFO: {tag} START   {rel}\n"))
+        plane1.append((hi + 0.5, f"[wrapper][{stamp(hi + 0.5)}] INFO: {tag} SUCCESS {rel}\n"))
+with open(out_path + ".build.log", "w", encoding="utf-8") as wrapped:
+    wrapped.writelines(text for _, text in sorted(plane1))
 ```
 
 `step.py` (args: store, raw log, step; `REPO` picks the tree; `report`
 must run before the others, and `analyze` on the older snapshot before
-`compare`):
+`compare`). `report` passes the invocation log, the wrapped log and the
+element logs as `bga snapshot` does, unless `NOINV=1`; it prints the
+report's sorted-key sha256, the sandboxes resolved and the parent's and
+workers' CPU, and with `COUNT=1` the parent's `PackedRecords.record` calls.
+`JOBSERVER=1` adds `bga snapshot --jobserver`'s `jobserver readers` part (`UX-1440`):
+the two readers on a tree that has them, the shards' reads on one that
+carries them, and a sha of the three answers:
 
 ```python
-import contextlib, cProfile, io, json, os, sys, time
+import contextlib, cProfile, hashlib, io, json, os, resource, sys, time
 
 sys.path.insert(0, os.environ.get("REPO", "/home/user/buildstream-graph-analysis"))
 from tools import bga_snapshot as s
@@ -216,9 +298,40 @@ snaps = sorted(os.path.join(runs, d) for d in os.listdir(runs))
 cur, prev = snaps[-1], snaps[-2]
 
 
+calls = []
+if os.environ.get("COUNT"):  # the parent's decodes; a worker's are its own
+    calls, decode = [0], t.PackedRecords.record
+    t.PackedRecords.record = lambda self, i: (calls.__setitem__(0, calls[0] + 1), decode(self, i))[1]
+
+
 def run():
     if step == "report":
-        report = t.load_and_summarize(raw, plane1_log_path=os.path.join(cur, "build.log"))
+        inv = raw + ".invocations.jsonl"  # genlog2's; NOINV=1 measures without it
+        if os.path.exists(inv) and not os.environ.get("NOINV"):
+            seen = dict(invocation_log_path=inv, plane1_log_path=raw + ".build.log", element_logs_dir=raw + ".logs")
+        else:
+            seen = dict(plane1_log_path=os.path.join(cur, "build.log"))
+        from bga import progress
+
+        progress.reset_ledger()
+        jobserver = bool(os.environ.get("JOBSERVER"))  # main's `jobserver readers` part, timed with the report
+        reads = t.JobserverReads() if jobserver and hasattr(t, "JobserverReads") else None
+        with progress.timed("Plane 2 report"):
+            report = t.load_and_summarize(raw, **seen, **({"jobserver_reads": reads} if reads is not None else {}))
+            if jobserver:
+                with progress.part("jobserver readers"):
+                    got = reads.finish() if reads is not None else (*t.read_jobserver_tool_pids(raw), t.read_pid_to_element(raw))
+        for p in progress.ledger()["phases"][0].get("parts", []):
+            print(f"  {p['name']}: {p['wall_us'] / 1e6:.1f}s {p.get('workers', '')} {p.get('shard_records_max_share', '')}", file=sys.stderr)
+        if jobserver:
+            tool_pids, ends, pids = got
+            body = [{k: sorted(v) for k, v in tool_pids.items()}, ends, {str(k): v for k, v in pids.items()}]
+            print(f"  (jobserver sha {hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:16]}, {len(pids)} pids)", file=sys.stderr)
+        if calls:
+            print(f"  (PackedRecords.record {calls[0]} for {report['process_count']} processes)", file=sys.stderr)
+        sha = hashlib.sha256(json.dumps(report, sort_keys=True).encode()).hexdigest()[:16]
+        corr = report.get("invocation_correlation") or {}
+        print(f"  (sha {sha}, resolved {len(corr.get('resolved', ()))} of {len(open(inv).readlines()) if 'invocation_log_path' in seen else 0})", file=sys.stderr)
         with open(os.path.join(cur, "plane2.json"), "w") as f:
             json.dump(report, f, indent=2)
         from bga.run_store import RESOURCE_NAME, write_resource_profile
@@ -259,5 +372,7 @@ with contextlib.redirect_stdout(io.StringIO()):
     else:
         run()
 hwm = [l for l in open("/proc/self/status") if l.startswith("VmHWM")][0].split()[1]
-print(f"{step}\t{time.monotonic() - t0:.1f}s\tVmHWM={int(hwm) // 1024}MB", flush=True)
+cpu = [sum(resource.getrusage(who)[:2]) for who in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN)]
+worker_hwm = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
+print(f"{step}\t{time.monotonic() - t0:.1f}s\tVmHWM={int(hwm) // 1024}MB\tworker max {worker_hwm}MB\tCPU parent {cpu[0]:.1f}s workers {cpu[1]:.1f}s", flush=True)
 ```

@@ -72,6 +72,7 @@ import fnmatch
 import functools
 import gzip
 import hashlib
+import heapq
 import itertools
 import json
 import operator
@@ -3751,12 +3752,13 @@ def _shard_of(line: str, shards: int) -> int:
     return int(pid[4:]) % shards if pid.startswith("pid=") and pid[4:].isdigit() else 0
 
 
-def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1) -> tuple:
-    """UX-1432: one shard's process records, paired and packed, with each record's place in the log.
+def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool = True) -> tuple:
+    """UX-1432: one shard's process records, paired, joined and packed, with each entry's global order key.
 
     Every shard reads the whole log and parses only its own pids, so pairing
-    within a shard is pairing over the log. Returns `(PackedRecords, counts,
-    events)`.
+    and the merge plan (keyed on the pid, UX-1436) within a shard are over the
+    log. Returns `(PackedRecords.joined(), its sandbox durations, counts, events)`;
+    `join=False`, for one shard nothing correlates, `(PackedRecords, None, counts, events)`.
     """
     counts = {"fork_only": 0, "unmatched": 0}
     positions = array.array("Q")
@@ -3781,7 +3783,10 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1) -> tuple:
     with _open_maybe_gzipped(raw_log_path) as handle:
         records = stream_records(tagged(stream_trace_events(routed(handle))), counts, positions)
         packed = PackedRecords.of(records, positions)
-    return packed, counts, parsed[0]
+    if not join:  # one shard and no correlation: `merged()` streams the plan, no second store
+        return packed, None, counts, parsed[0]
+    durations = _SandboxDurations()
+    return packed.joined(durations), durations, counts, parsed[0]
 
 
 def _shard_main() -> None:
@@ -3917,29 +3922,65 @@ def parallel_workers(raw_log_path: str) -> int:
     return min(usable_cpus(), PARALLEL_PARSE_MAX_WORKERS)
 
 
-def parse_records(raw_log_path: str, workers: int = 1, pool: Optional[_Workers] = None) -> tuple:
-    """`shard_records` over the whole log, in `workers` processes from `pool` when there are several."""
+class MergedShards:
+    """UX-1436: the shards' joined stores and their merged sandbox durations; `merged()` walks them once, in order."""
+
+    def __init__(self, stores: list, durations: Optional["_SandboxDurations"]):
+        self.stores = stores
+        self.durations = durations
+
+    def __len__(self):
+        return sum(map(len, self.stores))
+
+    def merged(self):
+        """`merge_record_streams`' entries: each store's own order, merged on `(start_ts, kind, seq)`."""
+        stores = self.stores
+        if len(stores) == 1:
+            yield from stores[0].merged()
+            return
+        keyed = [zip(s._start, s._kind, s._seq, itertools.repeat(n), range(len(s))) for n, s in enumerate(stores)]
+        for _start, _kind, _seq, n, index in heapq.merge(*keyed):
+            yield stores[n].record(index)
+
+
+def parse_records(
+    raw_log_path: str, workers: int = 1, pool: Optional[_Workers] = None, correlating: bool = True
+) -> tuple:
+    """`shard_records` over the whole log, in `workers` processes from `pool` when there are several.
+
+    Returns `(MergedShards, counts, events)`; one shard not `correlating` carries no durations.
+    """
     if workers <= 1 or pool is None:
-        return shard_records(raw_log_path)
+        return _one_shard(raw_log_path, correlating)
     started = [pool.start("records", shard, workers) for shard in range(workers)]
     if all(job is None for job in started):  # every launch refused: one pass, not one per shard
-        return shard_records(raw_log_path)
+        return _one_shard(raw_log_path, correlating)
     tick = progress.ticker("parsing trace shards", total=workers)
-    packed, counts, parsed = None, {"fork_only": 0, "unmatched": 0}, 0
+    stores, durations, counts, parsed = [], _SandboxDurations(), {"fork_only": 0, "unmatched": 0}, 0
     for done, (shard, job) in enumerate(zip(range(workers), started), 1):
         result = pool.result(job)
-        part, part_counts, part_parsed = result if result is not None else shard_records(raw_log_path, shard, workers)
+        part, part_durations, part_counts, part_parsed = (
+            result if result is not None else shard_records(raw_log_path, shard, workers)
+        )
         tick.step(done)
-        if packed is None:
-            packed = part
-        else:
-            packed.extend(part)
+        stores.append(part)
+        durations.merge(part_durations)
         del part, result
         for key in counts:
             counts[key] += part_counts[key]
         parsed += part_parsed
     tick.done()
-    return packed, counts, parsed
+    return MergedShards(stores, durations), counts, parsed
+
+
+def _one_shard(raw_log_path: str, correlating: bool) -> tuple:
+    store, durations, counts, parsed = shard_records(raw_log_path, join=correlating)
+    return MergedShards([store], durations), counts, parsed
+
+
+def _correlates(invocation_log_path: Optional[str], plane1_log_path: Optional[str]) -> bool:
+    """UX-64: whether the report correlates sandboxes, and so reads their durations."""
+    return bool(invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path)
 
 
 def stream_records(events, counts: Optional[dict[str, int]] = None, positions: Optional[array.array] = None):
@@ -4354,6 +4395,7 @@ class PackedRecords:
         self._strings: dict = {}
         self._specs: list = []  # UX-1432: (keys, codes) per shape, which a pickle can carry
         self._seq: Optional[array.array] = None
+        self._kind: Optional[bytearray] = None  # UX-1436: set once joined, 0 spine-led and 1 hook-left
 
     @classmethod
     def of(cls, records, positions: Optional[array.array] = None) -> "PackedRecords":
@@ -4473,6 +4515,28 @@ class PackedRecords:
     def merged(self):
         """The records in `merge_record_streams`' order, joined, each a
         fresh dict."""
+        if self._kind is None:
+            for entry, _kind, _seq in self._planned():
+                yield entry
+            return
+        for index in range(len(self)):
+            yield self.record(index)
+
+    def joined(self, durations: Optional["_SandboxDurations"] = None) -> "PackedRecords":
+        """UX-1436: the merge plan run here, its entries packed in merged order with each one's key
+        `(start_ts, kind, seq)`, and added to `durations`."""
+        out = PackedRecords()
+        out._seq, out._kind = array.array("Q"), bytearray()
+        for entry, kind, seq in self._planned():
+            if durations is not None:
+                durations.add(entry)
+            out.append(entry)
+            out._kind.append(kind)
+            out._seq.append(seq)
+        return out
+
+    def _planned(self):
+        """`(entry, kind, seq)` in merged order: kind 0 spine-led, 1 hook-left, as `_merge_plan` sorts an equal start."""
         order = array.array(
             "Q", range(len(self)) if self._seq is None else sorted(range(len(self)), key=self._seq.__getitem__)
         )
@@ -4483,15 +4547,14 @@ class PackedRecords:
             lambda i: self._spine[order[i]] == 1,
             lambda i: (lambda r: (r.get("invocation"), r["pid"]))(self.record(order[i])),
         )
-        if plan is None:
-            for index in order:
-                entry = self.record(index)
-                entry.setdefault("coverage", COVERAGE_HOOK_ONLY)
-                yield entry
-            return
-        for i, partner in plan:
+        seq = self._seq
+        for i, partner in plan if plan is not None else ((i, _HOOK_LEFT) for i in range(len(order))):
             entry = self.record(order[i])
-            yield _join_entry(entry, None if partner < 0 else self.record(order[partner]), partner)
+            if plan is None:
+                entry.setdefault("coverage", COVERAGE_HOOK_ONLY)
+            else:
+                entry = _join_entry(entry, None if partner < 0 else self.record(order[partner]), partner)
+            yield entry, partner == _HOOK_LEFT, order[i] if seq is None else seq[order[i]]
 
 
 # UX-37: findings below this much recoverable wall-clock are omitted
@@ -6856,6 +6919,13 @@ class _SandboxDurations:
         if end_ts is not None:
             self.last[key] = max(self.last.get(key, end_ts), end_ts)
 
+    def merge(self, other: "_SandboxDurations") -> None:
+        """UX-1436: another shard's partial - the earliest first and the latest last, which is exact."""
+        for key, ts in other.first.items():
+            self.first[key] = min(self.first.get(key, ts), ts)
+        for key, ts in other.last.items():
+            self.last[key] = max(self.last.get(key, ts), ts)
+
     def finish(self):
         first, last = self.first, self.last
         return {key: last[key] - first[key] for key in first.keys() & last.keys() if last[key] >= first[key]}
@@ -8490,7 +8560,9 @@ def load_and_summarize(
     try:
         opens_job = pool.start("opens") if pool else None
         # A list the fold empties, so the packed store dies at its `del`, not with this frame.
-        parsed_records = list(parse_records(raw_log_path, workers, pool))
+        parsed_records = list(
+            parse_records(raw_log_path, workers, pool, _correlates(invocation_log_path, plane1_log_path))
+        )
         return _summarize_records(
             raw_log_path,
             parsed_records,
@@ -8587,6 +8659,7 @@ def _summarize_records(
     # *ordinary* second run of UX-126's loop - never creates the file,
     # and this used to raise FileNotFoundError from inside the capture,
     # after the build, discarding a report that was otherwise complete.
+    # `_correlates`, spelled out so the type checker narrows both paths.
     if invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path:
         with open(invocation_log_path, errors="replace") as handle:
             invocations = [json.loads(line) for line in handle if line.strip()]
@@ -8598,7 +8671,7 @@ def _summarize_records(
         correlation = correlate_invocations(
             invocations,
             spans,
-            durations=sandbox_durations(records.merged()),
+            durations=records.durations.finish(),
             command_digests=logs.digests,
             settled=logs.settled,
         )

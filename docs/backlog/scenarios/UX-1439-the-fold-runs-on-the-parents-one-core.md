@@ -1,6 +1,6 @@
 # UX-1439: the fold runs on the parent's one core, because its sums depend on order
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** UX-1436, UX-1437 | **Found by:** the round 177 architect, shaping the tail after [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-1436, UX-1437 | **Found by:** the round 177 architect, shaping the tail after [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** test_the_fold_merges_from_sandbox_shards.py
 
@@ -81,7 +81,7 @@ against `190339bc`, readings taken in this container:
   per shard without the global key, routing by pid, folding before
   `resolved`, a dropped partial, a merge keeping one shard's value) reddens it.
 
-## Outcome (round 178, 2026-11-30) — 🟡 In Progress: 84.6 / 83.8 s against UX-1432's 95 s; the shaping's 70 s missed
+## Outcome (round 178, 2026-11-30) — 🟢 Done: 72.6 / 75.4 s at 2M against UX-1432's 95 s; the shaping's 70 s missed
 
 **Gap measured.** `190339bc`, the audit's 2M log (1,983,770 processes) with its
 invocation log, four cores, `REPO=<tree> python3 step.py $S/big $S/p2m.log
@@ -158,3 +158,5 @@ the finishes, noting its `workers`. Phase A's tuple carries any further
 per-shard object to the parent (`FoldShards.extras`), for UX-1440's reads.
 Not measured: 1M (no invocation log on this host) and the `--distinct` log.
 The other track's benchmarks shared the host; each run waited for a quiet one.
+
+**Close (combined reading, `670810d6`).** 72.6 / 75.4 s at 2M with the log, under the 95 s bar; `test_the_fold_merges_from_sandbox_shards.py` 19 of 19.

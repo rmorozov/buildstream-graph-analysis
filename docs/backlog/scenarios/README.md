@@ -36,7 +36,6 @@ task file, which is the only place it ever lived twice.
 | UX-1405 | [the builders replay says when its durations were measured contended](UX-1405-the-builders-replay-says-its-durations-were-contended.md) | analysis | High | R5, R1 | 🟡 In Progress |
 | UX-1437 | [the fold derives each command's facts up to four times per record](UX-1437-the-fold-derives-each-commands-facts-up-to-four-times.md) | capture | High | R5 | 🟡 In Progress |
 | UX-1438 | [the tail cannot say where the Plane 2 report's time goes](UX-1438-the-tail-cannot-say-where-the-plane2-reports-time-goes.md) | capture | Medium | R5 | 🟡 In Progress |
-| UX-1439 | [the fold runs on the parent's one core, because its sums depend on order](UX-1439-the-fold-runs-on-the-parents-one-core.md) | capture | High | R5 | 🟡 In Progress |
 | UX-1440 | [the jobserver's two readers re-stream and re-pair the whole log, serially, after the report](UX-1440-the-jobserver-readers-restream-the-log-after-the-report.md) | capture | High | R5 | 🟡 In Progress |
 
 **The narrative round headings below are retired at round 94**

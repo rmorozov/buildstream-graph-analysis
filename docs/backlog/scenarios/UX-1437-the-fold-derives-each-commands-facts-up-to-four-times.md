@@ -144,3 +144,5 @@ report sha `a05e1baca430f38c` was taken on 46463db6 and matches this tree. The t
 ran 16 failed, 4915 passed: all 16 read `tests/ci_reference.json`,
 `docs/audits/mutation.md` or the touch map, which this worktree does not
 hold (`dev_records.py fetch` needs the network).
+
+**Round 178 note (2026-11-30).** Alone it measured 3.8 s against the 6 s bar. Once UX-1439 moved the fold off the parent, its share can no longer be read apart, so the row stays 🟡 In Progress.

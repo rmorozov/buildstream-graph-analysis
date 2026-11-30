@@ -62,13 +62,13 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           . "$RUNNER_TEMP/venv/bin/activate"
           pip install -q --upgrade pip
-          pip install -q 'BuildStream==2.8.1' 'buildstream-plugins==2.8.0'
+          pip install -q 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0'
           pip install -q -e .
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
           echo "::notice title=bst::$(bst --version 2>&1 | tail -1)"
           bga --help > /dev/null && echo "::notice title=bga::imports"
 
-      # UX-1009: bst 2.8.1's aarch64 install has no buildbox-casd/
+      # UX-1009: bst 2.8.2's aarch64 install has no buildbox-casd/
       # buildbox-run - the wheel bundling both is x86_64-only, and the
       # sdist aarch64 pip falls back to carries neither. Both are a bare
       # PATH lookup (_get_host_tool_internal, read from the sdist), so

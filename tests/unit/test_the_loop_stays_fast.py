@@ -200,7 +200,8 @@ class TestTheSelectorStillSelects:
     # `UX-1405`'s guard runs `bga.cli`'s builders line and `bga sweep`: median 43, p90 72, max 224 over 898.
     # `UX-1403`'s guard runs `bga.compare`, `bga.findings`, `bga.cli`: median 43, p90 73, max 225 over 899.
     # `UX-1401`'s guard runs `bga.cli`, `bga.analyzer`: median 43, p90 73, max 226 over 900.
-    CEILING = {"median": 43, "p90": 73, "max": 226}
+    # `UX-1406` grows the census to 37, so every mapped module gains that one file: median 44, p90 74, max 227 over 900.
+    CEILING = {"median": 44, "p90": 74, "max": 227}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what
@@ -245,8 +246,11 @@ class TestTheSelectorStillSelects:
     #: Same arithmetic: 48 -> 49.
     #: `UX-1381` moved it 35 -> 36 (its guard globs `.claude/agents/`).
     #: Same arithmetic: 49 -> 50.
-    HANDFUL = 50
-    CENSUS_FLOOR = 36
+    #: `UX-1406` moved it 36 -> 37 (its guard walks `.github/`,
+    #: `.circleci/` and `tools/` for a BuildStream install).
+    #: Same arithmetic: 50 -> 51.
+    HANDFUL = 51
+    CENSUS_FLOOR = 37
 
     # Wide because the module's name is how a test invokes it, not
     # because the selector is wrong. `UX-606` argued each one.

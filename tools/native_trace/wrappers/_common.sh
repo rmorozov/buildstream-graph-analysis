@@ -80,6 +80,13 @@ bga_release() {
     bga_ledger release
 }
 
+# UX-1450: pay back once, then die of the signal - bash also runs the EXIT trap on a fatal one.
+bga_on_signal() {
+    bga_release
+    trap - EXIT "$1"
+    kill -s "$1" "$$"
+}
+
 # UX-880: the GCC-driver LTO shim - a grandchild across bwrap cannot
 # open the raw fd `--jobserver-auth` names, so this strips it from the
 # MAKEFLAGS it hands the real compiler unconditionally, and only when
@@ -192,7 +199,10 @@ bga_hold() {
     fi
     bga_held=${#out}
     bga_ledger acquire
-    trap bga_release EXIT INT TERM HUP
+    trap bga_release EXIT
+    trap 'bga_on_signal INT' INT
+    trap 'bga_on_signal TERM' TERM
+    trap 'bga_on_signal HUP' HUP
 }
 
 # UX-1337: a client that joins an fd-pair pool through libuv (ctest >= 3.29)

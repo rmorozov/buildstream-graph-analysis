@@ -218,7 +218,13 @@ cur, prev = snaps[-1], snaps[-2]
 
 def run():
     if step == "report":
-        report = t.load_and_summarize(raw, plane1_log_path=os.path.join(cur, "build.log"))
+        from bga import progress
+
+        progress.reset_ledger()
+        with progress.timed("Plane 2 report"):
+            report = t.load_and_summarize(raw, plane1_log_path=os.path.join(cur, "build.log"))
+        for p in progress.ledger()["phases"][0].get("parts", []):
+            print(f"  {p['name']}: {p['wall_us'] / 1e6:.1f}s {p.get('workers', '')} {p.get('shard_records_max_share', '')}", file=sys.stderr)
         with open(os.path.join(cur, "plane2.json"), "w") as f:
             json.dump(report, f, indent=2)
         from bga.run_store import RESOURCE_NAME, write_resource_profile

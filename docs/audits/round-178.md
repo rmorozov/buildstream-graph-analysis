@@ -12,8 +12,8 @@ open     UX-1437 UX-1438
 filed    none
 ```
 
-Round 177 is PR #355, not merged. Its shaped rows (UX-1436..1440) are this
-round's work, so this round takes 178.
+Round 177 is PR #355, squash-merged as `bba757ae` on 2026-11-30. Its
+shaped rows (UX-1436..1440) are this round's work, so this round takes 178.
 
 ## What closed
 

@@ -364,6 +364,11 @@ DATE_MISMATCH_WAIVER["176"] = (
     "own date; #354 squash-merged it on 2026-11-30, and "
     "the squash is the file's only commit",
 )
+DATE_MISMATCH_WAIVER["177"] = (
+    "2026-12-01",
+    "round 177's document states 2026-11-29; #355 squash-merged it at "
+    "2026-11-30 22:34 UTC, which the squash's +0300 author date reads as 2026-12-01",
+)
 
 
 #: `UX-772`'s verifier: a round whose document states no recognized

@@ -98,6 +98,17 @@ requirement-level read is what reddens it. M7 is the new failure mode
 the discovery introduces - a scan that reaches nothing asserts nothing -
 so the four known sites are a floor the glob must clear.
 
+**The price, measured.** A tree-walking guard is a census member:
+`test_the_selector_carries_the_census.py` reddened on the new file
+because no grep selects it, so it is declared in `tests/tiers.py`'s
+`CENSUS` and the three bounds that read that set move with it -
+`CENSUS_FLOOR` 36 -> 37, `HANDFUL` 50 -> 51, and the selection shape
+`{median 43, p90 73, max 226}` -> `{44, 74, 227}`, since every mapped
+module now carries one more file. The set reads 37 files, 2495
+tests/35.5s at `-n auto`, load 1.5 (was 36 files/2445 tests). That
+cascade is the honest cost of discovery over a list, and it is four
+registers rather than one line.
+
 **Deviation.** The row rides the release-watch bump rather than a
 round: the drift it fixes is live on `main`, and the bump is what
 measured it. The two stale comments beside those install lines moved

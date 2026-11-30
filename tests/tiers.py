@@ -173,6 +173,9 @@ CENSUS = (
     # `UX-940`: walks `bga/` for a versioned claim; a diff adding one
     # names no module this file names.
     "tests/unit/test_a_behaviour_claim_names_the_bst_it_was_read_on.py",
+    # `UX-1406`: walks `.github/`, `.circleci/` and `tools/` for a line
+    # that installs BuildStream; a diff adding one names nothing here.
+    "tests/unit/test_the_pinned_bst_is_the_documented_one.py",
 )
 
 

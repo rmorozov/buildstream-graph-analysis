@@ -1,6 +1,6 @@
 # UX-1436: the snapshot walks the merged records twice and joins them on one core
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** the round 177 architect, shaping the fold after [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the round 177 architect, shaping the fold after [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** test_the_snapshot_walks_the_records_once.py
 
@@ -59,7 +59,7 @@ On the audit's 2M log, four cores, interleaved pairs against `46463db6`:
 - `PackedRecords.record` calls in the parent equal the record count, not
   about 3.5 per record.
 
-## Outcome (round 178, 2026-11-30) — 🟡 In Progress: 104.0 / 100.8 s quiet, single runs, against 105 s
+## Outcome (round 178, 2026-11-30) — 🟢 Done: 72.6 / 75.4 s with the log, 63.0 s without, against 105 s
 
 **Instrument.** The Recipe's `genlog2.py` writes, beside the log,
 `.invocations.jsonl` (one `inv{idx}` per element, `started_at` and a
@@ -129,3 +129,5 @@ one: 986,412 decodes and 255 MB on both trees.
 
 **Open.** Both bars are missed by 12-21 s. What remains is the fold on
 the parent's one core (`UX-1439`).
+
+**Close (round 178, 2026-11-30).** The combined reading of `670810d6`, 2M, four cores, against `46463db6`: 72.6 / 75.4 s with the invocation log and 63.0 s without (one run, load 0.22). Both are under 105 s. The sha bar moved: round 177's shaped rows record Ruslan's answer that the report may be re-baselined once, and UX-1439 made that change. With the log the sha is `3d130fe8824af3a0` (was `eb7a8beef5ca2bd8`); without it, `c180bc68ca77cb78`.

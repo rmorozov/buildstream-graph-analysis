@@ -70,26 +70,33 @@ bga_pidns=$(readlink /proc/self/ns/pid 2>/dev/null) || bga_pidns=
 
 bga_ledger() {
     [ -n "${BST_TRACE_JOBSERVER_LEDGER:-}" ] || return 0
-    printf '{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s,"inv":"%s","pidns":"%s"}\n' \
+    printf '{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s,"inv":"%s","pidns":"%s","element":"%s"}\n' \
         "$1" "$bga_tool" "$$" "$bga_held" "$(date +%s.%N 2>/dev/null || echo 0)" \
-        "${BST_TRACE_INVOCATION:-}" "$bga_pidns" \
+        "${BST_TRACE_INVOCATION:-}" "$bga_pidns" "${BST_TRACE_ELEMENT:-}" \
         >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null || :
 }
 
+# UX-1450: one non-reentrant cleanup for exit and signal alike - a signal
+# arriving mid-repayment is deferred, then re-raised once the books close.
 bga_release() {
+    trap 'bga_pending=INT' INT
+    trap 'bga_pending=TERM' TERM
+    trap 'bga_pending=HUP' HUP
     i=0
     while [ "$i" -lt "$bga_held" ]; do
         printf '+' >&"${bga_wfd:-9}" 2>/dev/null || :
         i=$((i + 1))
     done
     bga_ledger release
+    if [ -n "${bga_pending:-}" ]; then
+        trap - EXIT "$bga_pending"
+        kill -s "$bga_pending" "$$"
+    fi
 }
 
-# UX-1450: pay back once, then die of the signal - bash also runs the EXIT trap on a fatal one.
 bga_on_signal() {
+    bga_pending=$1
     bga_release
-    trap - EXIT "$1"
-    kill -s "$1" "$$"
 }
 
 # UX-880: the GCC-driver LTO shim - a grandchild across bwrap cannot
@@ -155,7 +162,9 @@ bga_trusted() {
     case "$1" in
         fifo:?*) [ -p "${1#fifo:}" ] ;;
         *,*)
-            [ -p /dev/fd/"${1%%,*}" ] && [ -p /dev/fd/"${1#*,}" ]
+            # Both ends must be one pipe: a reused number may name an unrelated one.
+            [ -p /dev/fd/"${1%%,*}" ] && [ -p /dev/fd/"${1#*,}" ] &&
+                [ /dev/fd/"${1%%,*}" -ef /dev/fd/"${1#*,}" ]
             ;;
         *) return 1 ;;
     esac

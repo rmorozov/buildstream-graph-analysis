@@ -89,6 +89,20 @@ $ python3 -m pytest -q tests/unit/test_a_namespaced_holder_is_judged_in_its_own_
 M3 survived until the guard waited for the namespace to empty: a zombie
 left in it let the /proc scan decide first.
 
+### Owner review of `0ced0dea` (2026-12-01)
+
+Held twice. (1) Partial /proc visibility read as death: a member the scan could not read now marks its namespace
+unknown, and unknown is "cannot tell". The scan skips processes at this namespace's depth or above, another
+uid's (non-root) and zombies, so the container's unreadable pid 1 marks nothing. (2) The refund went to
+`pid_to_element[pid]`, another sandbox's pid 5. Rows now carry `element` (`BST_TRACE_ELEMENT`); a namespaced
+holder without one is not refunded by the audit, its sandbox's exit refund pays it.
+
+| mutation | reddened |
+|---|---|
+| unknown namespaces ignored | `test_a_namespace_seen_in_part_cannot_prove_a_holder_dead[holder-unreadable]` |
+| a namespaced pid looked up in the pid map | `[row-names-nothing]` |
+| the row's own `element` ignored | 4 of 14 |
+
 ### Deviation from the Required Fix
 
 The namespace scan is added to option (b): the invocation alone would

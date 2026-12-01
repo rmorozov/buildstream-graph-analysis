@@ -51,3 +51,27 @@ def test_a_pipe_the_kernel_will_not_grow_is_refused_not_hung(tmp_path, monkeypat
     with pytest.raises(ValueError, match="65536"):
         pool.open_jobserver(65538, str(tmp_path))
     assert os.listdir(tmp_path) == []
+
+
+def test_a_small_seed_still_fits_the_pool_its_controller_may_grow_to(tmp_path):
+    """Seed 65536 of width 65538: the controller's first add is byte 65537, past a default pipe."""
+    path, fd, tokens = pool.open_jobserver(65538, str(tmp_path), seed=65536)
+    assert tokens == 65536
+    os.set_blocking(fd, False)
+    assert os.write(fd, b"+") == 1, "room for every token the pool may hold"
+    assert pool._readable_tokens(fd) == 65537
+    pool.close_jobserver(path, fd)
+
+
+def test_a_grant_past_a_proxys_pipe_counts_only_what_landed(tmp_path):
+    """One uncapped element under width 65538: its proxy is a default 64 KiB pipe."""
+    path, vault, _ = pool.open_jobserver(65538, str(tmp_path))
+    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    broker = pool.Broker(vault, proxies, {"a.bst": 0})
+    broker.note_running("a.bst")
+    broker.tick()
+    landed = pool._readable_tokens(proxies["a.bst"])
+    assert broker.granted["a.bst"] == landed
+    assert landed + pool._readable_tokens(vault) == 65537, "the rest went home to the vault"
+    broker.note_done("a.bst")
+    assert pool._readable_tokens(vault) == 65537

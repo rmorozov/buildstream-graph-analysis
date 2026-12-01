@@ -102,3 +102,48 @@ def test_a_stopped_then_continued_wrapper_keeps_its_tokens_until_it_exits(tmp_pa
     assert _readable(fd) == POOL
     assert len(_releases(ledger)) == 1
     os.close(fd)
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT], ids=lambda s: s.name)
+def test_a_signal_during_repayment_pays_once_and_still_kills(tmp_path, shell, sig):
+    """The tool has exited and the bytes are back; the signal lands while the release row is written."""
+    slow, writing = tmp_path / "slow", tmp_path / "writing"
+    real_date = shutil.which("date")
+    stub = tmp_path / "datebin" / "date"
+    stub.parent.mkdir()
+    stub.write_text(f'#!/bin/sh\nif [ -e "{slow}" ]; then : > "{writing}"; sleep 0.5; fi\nexec {real_date} "$@"\n')
+    stub.chmod(0o755)
+    fifo = tmp_path / "jobserver"
+    os.mkfifo(fifo)
+    fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+    os.write(fd, b"+" * POOL)
+    marker = tmp_path / "started"
+    tool = tmp_path / "bin" / "ld.lld"
+    tool.parent.mkdir()
+    tool.write_text(f'#!/bin/sh\ncase "$1" in --help) exit 0 ;; esac\n: > "{marker}"\nsleep 0.2\n: > "{slow}"\n')
+    tool.chmod(0o755)
+    ledger = tmp_path / "ledger.jsonl"
+    env = {
+        **os.environ,
+        "PATH": f"{tool.parent}{os.pathsep}{stub.parent}{os.pathsep}{os.environ['PATH']}",
+        "MAKEFLAGS": f"--jobserver-auth=fifo:{fifo}",
+        "BST_TRACE_WRAPPER_CAP": str(POOL),
+        "BST_TRACE_JOBSERVER_LEDGER": str(ledger),
+        "BGA_WRAPPER_ACQUIRE_MS": "2000",
+    }
+    proc = subprocess.Popen([shell, str(WRAPPERS / "ld.lld")], env=env)
+    for _ in range(500):
+        if writing.exists():
+            break
+        time.sleep(0.01)
+    else:
+        proc.kill()
+        pytest.fail("the release row was never written")
+    assert _readable(fd) == POOL, "the bytes went home before the row"
+    os.kill(proc.pid, sig)
+    proc.wait(timeout=10)
+    assert _readable(fd) == POOL, "paid back once: neither lost nor doubled"
+    assert len(_releases(ledger)) == 1
+    assert proc.returncode == -sig, "dies of the signal, never exit 0"
+    os.close(fd)

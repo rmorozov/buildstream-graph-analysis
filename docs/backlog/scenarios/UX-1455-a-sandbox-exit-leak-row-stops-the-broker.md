@@ -72,6 +72,13 @@ The third case is the opposite direction: a dead wrapper holder logged
 after the `null` row must still be refilled, so the skip cannot be
 widened into skipping the read.
 
+### Owner review of `0ced0dea` (2026-12-01)
+
+Held: the exit refund and the audit paid one holder twice (B granted 5 of 3). `note_done` now writes a `closed`
+row (`cause: sandbox_exit`, no tokens moved) for every outstanding holder of the element - by its row's
+`element`, else the pid map for a host pid - so the audit never sees it again. Mutation: no `closed` rows -
+2 of 5 red, `test_a_holder_its_sandbox_exit_paid_is_never_paid_again[row|pid_map]`.
+
 ### Deviation from the Required Fix
 
 None.

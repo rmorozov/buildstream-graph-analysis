@@ -9,6 +9,7 @@ import errno
 import inspect
 import json
 import os
+import pathlib
 import subprocess
 
 import pytest
@@ -16,6 +17,7 @@ import pytest
 from tools.jobserver import pool
 
 CEILING = 4  # the vault holds CEILING - 1
+REPO = pathlib.Path(__file__).resolve().parents[2]
 
 
 def _one_then_eio(monkeypatch, target=None):
@@ -210,28 +212,32 @@ def admission_home(tmp_path, monkeypatch):
     assert errors == [None, None]
 
 
-#: (the function holding the call, its fd argument) -> the scenarios that drive it.
+#: One row per `_put_tokens` call in `pool.py`: (the function holding it, its fd argument) -> its scenarios.
 SITES = [
-    (("open_jobserver", "fd"), seed),
-    (("PoolController._handle_underload", "self.fd"), grow),
-    (("PoolController.audit_leaks", "self.fd"), controller_audit),
-    (("Broker._repay", "self.global_fd"), broker_repay),
-    (("Broker._audit_wrapper_leaks", "self.proxy_fds[element]"), broker_audit_running),
-    (("Broker._audit_wrapper_leaks", "self.global_fd"), broker_audit_global),
-    (("Broker.tick", "self.proxy_fds[element]"), broker_grant),
-    (("_send_home", "owner.global_fd"), broker_home),
-    (("AdmissionBroker.tick", "fd"), admission_grant),
-    (("_send_home", "owner.global_fd"), admission_home),
+    (("open_jobserver", "fd"), [seed]),
+    (("PoolController._handle_underload", "self.fd"), [grow]),
+    (("PoolController.audit_leaks", "self.fd"), [controller_audit]),
+    (("Broker._repay", "self.global_fd"), [broker_repay]),
+    (("Broker._audit_wrapper_leaks", "self.proxy_fds[element]"), [broker_audit_running]),
+    (("Broker._audit_wrapper_leaks", "self.global_fd"), [broker_audit_global]),
+    (("Broker.tick", "self.proxy_fds[element]"), [broker_grant]),
+    (("_send_home", "owner.global_fd"), [broker_home, admission_home]),
+    (("AdmissionBroker.tick", "fd"), [admission_grant]),
 ]
 
 
-@pytest.mark.parametrize("scenario", [scenario for _site, scenario in SITES], ids=lambda scenario: scenario.__name__)
+@pytest.mark.parametrize(
+    "scenario",
+    [scenario for _site, scenarios in SITES for scenario in scenarios],
+    ids=lambda scenario: scenario.__name__,
+)
 def test_a_write_landing_one_then_eio_is_booked(tmp_path, monkeypatch, scenario):
     scenario(tmp_path, monkeypatch)
 
 
-def _call_sites():
-    sites = []
+def _references(tree):
+    """Each `_put_tokens` call as `(scope, fd)`, and each other reference to it as `(scope, line)`."""
+    calls, strays = [], []
 
     def visit(node, scope):
         for child in ast.iter_child_nodes(node):
@@ -239,15 +245,33 @@ def _call_sites():
                 visit(child, f"{scope}.{child.name}" if scope else child.name)
                 continue
             if isinstance(child, ast.Call) and ast.unparse(child.func) == "_put_tokens":
-                sites.append((scope, ast.unparse(child.args[0])))
+                calls.append((scope, ast.unparse(child.args[0])))
+                for part in [*child.args, *child.keywords]:
+                    visit(part, scope)
+                continue
+            named = getattr(child, "id", None) or (isinstance(child, ast.Attribute) and child.attr)
+            if named == "_put_tokens":
+                strays.append((scope, child.lineno))
             visit(child, scope)
 
-    visit(ast.parse(inspect.getsource(pool)), "")
-    return sites
+    visit(tree, "")
+    return calls, strays
 
 
 def test_the_table_is_every_call_site():
-    assert sorted(set(_call_sites())) == sorted({site for site, _scenario in SITES})
+    """Counted, not deduplicated: a second call in one function needs a row of its own."""
+    calls, _strays = _references(ast.parse(inspect.getsource(pool)))
+    assert sorted(calls) == sorted(site for site, _scenarios in SITES)
+
+
+def test_the_helper_is_only_ever_called_directly():
+    """An alias, or a reference from another module, would be a call site the table never sees."""
+    strays = []
+    for path in sorted(REPO.joinpath("tools").rglob("*.py")):
+        calls, other = _references(ast.parse(path.read_text(encoding="utf-8")))
+        strays += [(path.name, *where) for where in other]
+        strays += [(path.name, *site) for site in calls if path.name != "pool.py"]
+    assert strays == []
 
 
 def test_tokens_the_vault_never_takes_back_read_unbalanced(tmp_path, monkeypatch):

@@ -134,6 +134,8 @@ None.
   rows' verdicts now need `surplus` 0: 2 of 2 red at f7cb3b66.
 - Hold 4: a holder releasing after its exit refund left a second copy in the orphan proxy, balanced. Stop
   drains every proxy; such a byte is surplus, not returned (the vault was paid): 1 of 1 red at d5b6f0eb.
+- Hold 6: `SITES` deduplicated, so a second call in one function or an alias passed (13 of 13 green each
+  at d8f6ab14). One row per call now, counted; any reference not a direct call, in any module, fails.
 
 | finding | mutation | reddened |
 |---|---|---|
@@ -144,3 +146,4 @@ None.
 | hold 5 | the admission stop's send-home removed | 1 |
 | hold 3 | the controller's verdict ignores `surplus_max`; the broker's ignores `surplus` | 1; 1 |
 | hold 4 | no drain of exited proxies at stop; only proxies still lent drained | 1; 1 |
+| hold 6 | a second `_put_tokens` call in `_send_home`; an alias called beside it | 1; 1 |

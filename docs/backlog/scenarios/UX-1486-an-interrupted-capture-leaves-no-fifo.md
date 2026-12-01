@@ -1,6 +1,6 @@
 # UX-1486: SIGTERM left the capture's scratch, vault and proxies behind, and nothing named the signal
 
-**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-679, UX-849 | **Blocks:** — | **Found by:** the jobserver corner-case scenario doc, 2026-12-01 (Ruslan's thread) | **Serves:** every jobserver capture stopped from outside | **Topic:** jobserver | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-679, UX-849 | **Blocks:** — | **Found by:** the jobserver corner-case scenario doc, 2026-12-01 (Ruslan's thread) | **Serves:** every jobserver capture stopped from outside | **Topic:** guards | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** `tests/unit/test_an_interrupted_capture_leaves_no_fifo.py`
 

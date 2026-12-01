@@ -31,7 +31,7 @@ ninja 1.13 under a pipe exceeds `-j2`.
 
 The seven cases pass; each mutation below reddens.
 
-## Outcome (round 180, 2026-12-01) — 🟢 Done
+## Outcome (round 181, 2026-12-01) — 🟢 Done
 
 **Premise:** held. One trap: the pinned client directory also holds
 make 4.4, so a PATH carrying it made "host make" 4.4 (peak 2, negative

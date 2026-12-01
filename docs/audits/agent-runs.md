@@ -972,6 +972,17 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 177 | architect | opus-5-5 | further snapshot-tail wins after UX-1432 | 114k | 42 | 6.5 m | — | five ranked rows; the fixture skips a `merged()` walk every snapshot pays | — |
 | 179 | verifier | sonnet-5-5 | UX-1450, UX-1452..UX-1456 verifier | 41k | 26 | 9.1 m | — | complete; 6 pass, one weak survivor | a fresh worktree lacks tests/ci_reference.json, so `dev_close_task.py --check` and 5 neighbours red there |
 | 179 | verifier | haiku-5-5 | UX-1450, UX-1452..UX-1456 blind verifier | 101k | 52 | 6.2 m | — | complete; 4 pass, 2 holds | compound shell commands refused in the worktree sandbox, ~6 retries |
+| 181 | researcher | sonnet-5-5 | client claims | 40k | — | — | — | complete | — |
+| 181 | implementer | sonnet-5-5 | UX-1480 GNU make 4.4 fifo pool | 36k | — | — | — | complete | — |
+| 181 | implementer | sonnet-5-5 | UX-1481 ninja 1.13 on both auth styles | 44k | — | — | — | complete | — |
+| 181 | implementer | sonnet-5-5 | UX-1482 cargo takes its rustc jobs from the pool | 44k | — | — | — | complete | — |
+| 181 | implementer | sonnet-5-5 | UX-1483 lld 22 has no jobserver client | 40k | — | — | — | complete; row 4's premise false (lld 22.1.8 refuses `--thinlto-jobs=jobserver`) | — |
+| 181 | implementer | sonnet-5-5 | UX-1484 32 clients share three tokens | 51k | — | — | — | complete; corrected in 9864b99b0 | Outcome claimed make 4.4 stayed green under the no-release mutation; reddened 3 of 3 |
+| 181 | implementer | sonnet-5-5 | UX-1486 SIGTERM unwinds a capture | 78k | — | — | — | complete | — |
+| 181 | verifier | sonnet-5-5 | verify four rows (ids not recorded in brief) | 48k | — | — | — | complete | UX-1484 Outcome's no-release claim reddened 3 of 3; corrected in 9864b99b0 |
+| 181 | verifier | haiku-5-5 | blind verifier, four rows (ids not recorded in brief) | 50k | — | — | — | complete | blind; UX-1484 no-release mutation reddened 3 of 3; corrected in 9864b99b0 |
+| 181 | verifier | sonnet-5-5 | verify UX-1482 and UX-1486 | — | — | — | — | pending | run not finished when the round closed |
+| 181 | closer | haiku-5-5 | round 181 close: rows moved, ledger, round document, tiers | — | — | — | — | complete | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -984,7 +995,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the nine hundred and fifty rows already say: a researcher that reads a document
+What the nine hundred and sixty-one rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

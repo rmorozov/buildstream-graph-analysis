@@ -30,7 +30,7 @@ read is non-blocking), so a starved client runs at width 1.
 Three tests pass; an over-claiming wrapper and a release that writes
 nothing back redden them.
 
-## Outcome (round 180, 2026-12-01) — 🟢 Done
+## Outcome (round 181, 2026-12-01) — 🟢 Done
 
 **Premise:** held.
 

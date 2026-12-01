@@ -36,6 +36,8 @@ task file, which is the only place it ever lived twice.
 | UX-1405 | [the builders replay says when its durations were measured contended](UX-1405-the-builders-replay-says-its-durations-were-contended.md) | analysis | High | R5, R1 | 🟡 In Progress |
 | UX-1432 | [the Plane 2 report parses the whole raw log on one core, and only after the build](UX-1432-the-plane2-report-parses-on-one-core-after-the-build.md) | capture | High | R5 | 🟡 In Progress |
 | UX-1407 | [the claims register's completeness pattern does not see the short version spelling](UX-1407-the-claims-register-does-not-see-the-short-version-spelling.md) | guards | Low | the next bump | 🔴 Not Started |
+| UX-1485 | [a token costs a bounded number of operations](UX-1485-a-token-costs-a-bounded-number-of-operations.md) | capture | Medium | every jobserver capture with token-holding wrappers | 🔴 Not Started |
+| UX-1487 | [make -j1 leaves a wrapped lld unpinned](UX-1487-make-j1-leaves-a-wrapped-lld-unpinned.md) | capture | Medium | every wrapped lld under `make -j1` | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

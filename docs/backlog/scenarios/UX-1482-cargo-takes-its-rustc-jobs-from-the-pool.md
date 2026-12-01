@@ -38,7 +38,7 @@ reads sandbox peaks, not rustc. cargo has no skip reason declared in
 Four `+` arms hold the peak at N; the no-`+` arm warns and exceeds 2.
 Dropping the `+` reddens the pipe arms.
 
-## Outcome (round 180, 2026-12-01) — 🟢 Done
+## Outcome (round 181, 2026-12-01) — 🟢 Done
 
 **Premise:** held - unpooled, the 4-core host peaks at 4 rustc under `-j2`.
 

@@ -365,6 +365,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [176](round-176.md) | the outsider walk's round 3 on fdsdk - `UX-1398`, `UX-1400`..`UX-1403` closed; `UX-1397`, `UX-1399`, `UX-1404`, `UX-1405` implemented and held for a field reading |
 | [177](round-177.md) | the snapshot tail at three times freedesktop-sdk - `UX-1430`..`UX-1435` filed; five closed (gzip beside the report, no basename, one `list-contents`, the log copied out in a timed phase, the 390px Back guard settled), `UX-1432`'s pid-sharded parse open at 122 s of a 95 s bar |
 | [179](round-179.md) | the jobserver's corner cases - `UX-1450`..`UX-1456` closed (signals, PID-namespaced leak audit, foreign fds, pipe capacity, conservation, broker crash, real GNU make) |
+| [181](round-181.md) | the jobserver's clients and extremes - `UX-1480`, `UX-1481`, `UX-1482`, `UX-1483`, `UX-1484`, `UX-1486` closed (make 4.4, ninja 1.13, cargo, lld 22, 32 clients, SIGTERM); `UX-1485` and `UX-1487` filed, the first waiting on round 180 |
 
 ## Verification Log
 

@@ -36,7 +36,7 @@ Each: peak <= N, balance 0, rc 0, no `jobserver tokens` in stderr.
 `pytest tests/unit/test_gnu_make_4_4_shares_the_fifo_pool.py` passes; a wrapper
 that over-claims, leaks or mints reddens it.
 
-## Outcome (round 180, 2026-12-01) — 🟢 Done
+## Outcome (round 181, 2026-12-01) — 🟢 Done
 
 **Premise:** held; the one thing to measure (a plain line's auth) is above.
 

@@ -19,6 +19,7 @@ bga_self_dir=$(CDPATH= cd -- "$bga_dir0" && pwd)
 bga_tool=${0##*/}
 bga_held=0
 bga_out=
+bga_tokens=
 bga_acquired=0
 bga_wfd=
 
@@ -80,13 +81,14 @@ bga_ledger() {
 
 # UX-1460: the count comes from what `dd` handed back, so a trap that runs before
 # `bga_held` is set still returns every token taken - and none when the read never ran.
+# UX-1461: the bytes go back as read; `bga_out` ends in the sentinel `x` that kept `$(...)`
+# from stripping a trailing newline, and length is counted in bytes, not locale characters.
 bga_release() {
-    bga_held=${#bga_out}
-    i=0
-    while [ "$i" -lt "$bga_held" ]; do
-        printf '+' >&"${bga_wfd:-9}" 2>/dev/null || :
-        i=$((i + 1))
-    done
+    bga_tokens=${bga_out%x}
+    bga_held=$(LC_ALL=C; printf '%s' "${#bga_tokens}")
+    if [ "$bga_held" -gt 0 ]; then
+        printf '%s' "$bga_tokens" >&"${bga_wfd:-9}" 2>/dev/null || :
+    fi
     if [ "$bga_acquired" = 0 ] && [ "$bga_held" -gt 0 ]; then bga_ledger acquire; bga_acquired=1; fi
     if [ "$bga_acquired" = 1 ]; then bga_ledger release; fi
     bga_out=
@@ -132,7 +134,7 @@ bga_run_flto() {
     stripped=
     for flag in ${MAKEFLAGS:-}; do
         case "$flag" in
-            --jobserver-auth=*) ;;
+            --jobserver-auth=* | --jobserver-fds=*) ;;
             *) stripped="$stripped $flag" ;;
         esac
     done
@@ -234,11 +236,12 @@ bga_hold() {
     trap bga_release EXIT
     bga_arm
     if command -v timeout >/dev/null 2>&1; then
-        bga_out=$(trap '' INT TERM HUP; timeout -s KILL "$acquire_budget" dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null) || :
+        bga_out=$(trap '' INT TERM HUP; timeout -s KILL "$acquire_budget" dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :; printf x)
     else
-        bga_out=$(trap '' INT TERM HUP; dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null) || :
+        bga_out=$(trap '' INT TERM HUP; dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :; printf x)
     fi
-    bga_held=${#bga_out}
+    bga_tokens=${bga_out%x}
+    bga_held=$(LC_ALL=C; printf '%s' "${#bga_tokens}")
     # The acquire row and its flag are one step: a signal in between is replayed after, so
     # no `acquire` row is left without its `release` (the leak audit reads that as a leak).
     bga_sig=
@@ -312,6 +315,7 @@ bga_run_wrapped() {
     for flag in ${MAKEFLAGS:-}; do
         case "$flag" in
             --jobserver-auth=*) auth=${flag#--jobserver-auth=} ;;
+            --jobserver-fds=*) auth=${flag#--jobserver-fds=} ;;
         esac
     done
 

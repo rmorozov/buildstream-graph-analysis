@@ -132,13 +132,12 @@ reads `balanced: false`. 4 of 6 red on 30daecb5 (FIFO 6), 8 passed after.
 ### Review 2 (2026-12-01): no auditor, no withholding
 
 Gap: `--jobserver-pool fixed`, no broker: a refused `release` withheld 3
-tokens no audit would refund, FIFO 3 -> 0. Close: the tracer sets
-`BST_TRACE_JOBSERVER_AUDITED=1` only when a broker or a self-auditing
-controller runs (`wrapper_audit_owned`), the shim carries it in; without it
-the wrapper pays the bytes back. 8 of 17 red on 8a03c24b (2 on the FIFO), 17
-passed; 58 wrapper/shim/tracer files: 880 passed, 29 skipped. Verifier hold:
-the tracer's step is `_name_the_auditor`, driven on real objects (4 red at
-fcf69f7b), its two call sites pinned by AST; 22 passed.
+tokens no audit would refund, FIFO 3 -> 0. Close: `_name_the_auditor` sets
+`BST_TRACE_JOBSERVER_AUDITED=1` only for a broker or a self-auditing
+controller, the shim carries it in; without it the wrapper pays the bytes
+back. 8 of 17 red on 8a03c24b, 17 passed; the verifier's hold (the step
+unguarded) 4 red at fcf69f7b, 22 passed, its two calls pinned by AST. The
+58 wrapper/shim/tracer files at 7afd54a7: 880 passed, 29 skipped.
 
 | mutation | reddened |
 |---|---|

@@ -1276,4 +1276,6 @@ MEDIUM = (
     "tests/unit/test_lld_22_stays_pinned_by_the_wrapper.py",  #    4.7s
     "tests/unit/test_thirty_two_clients_share_three_tokens.py",  #    3.3s
     "tests/unit/test_an_interrupted_capture_leaves_no_fifo.py",  #    2.1s
+    # `UX-1487` review 3, measured single-process on landing.
+    "tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py",  #    4.5s
 )

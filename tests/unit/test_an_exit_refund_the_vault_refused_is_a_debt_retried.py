@@ -277,3 +277,20 @@ def test_tokens_still_lent_at_the_final_row_read_unbalanced(tmp_path):
     broker._write_final()
     final = _final(ledger)
     assert (final["vault"], final["lent"], final["balanced"]) == (0, CEILING - 1, False)
+
+
+def test_a_holder_releasing_after_its_exit_refund_reads_minted(tmp_path):
+    """UX-1462 review 3: the refund already paid the vault for the holder's token; its late `+` in the
+    orphan proxy is a second copy - drained at stop as surplus, never returned, never balanced."""
+    pc, broker, vault, ledger = _books(tmp_path)
+    proxy = broker.proxy_fds["a.bst"]
+    assert len(os.read(proxy, 1)) == 1, "a wrapper holds one"
+    (tmp_path / "px" / "a.bst.done").touch()
+    broker.poll()
+    assert pool._readable_tokens(vault) == CEILING - 1, "2 drained + 1 refunded for the holder gone with it"
+    os.write(proxy, b"+")  # the holder was not gone: it releases into the orphan proxy
+    pc.stop()
+    broker.stop()
+    final = _final(ledger)
+    assert (final["vault"], final["surplus"], final["balanced"]) == (CEILING - 1, 1, False)
+    assert pool._readable_tokens(proxy) == 0, "read at stop, not left behind"

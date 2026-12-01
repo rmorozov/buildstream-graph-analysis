@@ -132,6 +132,8 @@ None.
 - Hold 5: `AdmissionBroker.stop` never sent `unsent` home (vault 0, `unsent` 2); it now does once stopped: 1 of 1 red.
 - Hold 3: a byte minted into a proxy, drained as surplus, read pool 3, vault 3, surplus 1, balanced; both
   rows' verdicts now need `surplus` 0: 2 of 2 red at f7cb3b66.
+- Hold 4: a holder releasing after its exit refund left a second copy in the orphan proxy, balanced. Stop
+  drains every proxy; such a byte is surplus, not returned (the vault was paid): 1 of 1 red at d5b6f0eb.
 
 | finding | mutation | reddened |
 |---|---|---|
@@ -141,3 +143,4 @@ None.
 | hold 2 | the drain's catch narrowed to EAGAIN; a read not booked; no send-home in either broker's tick | 2; 4; 1; 1 |
 | hold 5 | the admission stop's send-home removed | 1 |
 | hold 3 | the controller's verdict ignores `surplus_max`; the broker's ignores `surplus` | 1; 1 |
+| hold 4 | no drain of exited proxies at stop; only proxies still lent drained | 1; 1 |

@@ -1384,6 +1384,8 @@ class Broker:
         self._scan_done()  # UX-1462 review 2: a sandbox that exited after the last poll drains before the books
         for element in [element for element, tokens in self.granted.items() if tokens]:
             self._exit_once(element)  # bst has exited by stop: a proxy still lent, its marker never written
+        for element, fd in self.proxy_fds.items():  # UX-1462 review 3: a `+` after an exit refund is a second copy
+            self._drain_proxy(element, fd)
         self._settle()
         self._audit_wrapper_leaks(self.pid_to_element)  # UX-1462: the same last audit, the broker's own
         self._write_final()

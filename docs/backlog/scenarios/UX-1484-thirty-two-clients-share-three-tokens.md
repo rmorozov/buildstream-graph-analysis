@@ -51,3 +51,9 @@ $ python3 -m pytest -q -p no:randomly tests/unit/test_thirty_two_clients_share_t
 ### Deviation from the Required Fix
 
 None.
+
+### Review answered (PR #361)
+
+Finding 4: the `host` arm ran whichever make the machine had. The arm is now the pinned make 4.4 on `pipe` and on `fifo`.
+Checked for the same dependence in UX-1456's and UX-1480's guards (fixed in their rows); the vault arm uses no make. The arm now reads the auth style the fake linker saw. Mutation: drop the style flag from
+the argv -> `1 failed, 2 passed`.

@@ -1,11 +1,10 @@
 """UX-1484: 32 wrapped clients on a pool of three tokens - the peak of tokens
 held never passes the ceiling, every client exits 0, none is left waiting,
-and the pool reads three tokens afterwards. Arm (a): GNU make 4.3 (pipe)
-and 4.4 (fifo) at `-j3` with 32 `+` recipes; arm (b): the pool's own vault
+and the pool reads three tokens afterwards. Arm (a): the pinned GNU make 4.4 on a pipe
+and on fifo at `-j3` with 32 `+` recipes; arm (b): the pool's own vault
 FIFO from `pool.open_jobserver`, 32 shells each running the real wrapper.
 """
 
-import shutil
 import subprocess
 import time
 
@@ -20,16 +19,16 @@ HANG_GUARD_S = 60
 pytestmark = pytest.mark.timeout(100)
 
 
-def _make_run(tmp_path, make):
+def _make_run(tmp_path, make, style):
     bin_dir = tmp_path / "bin"
     log = tmp_path / "widths.log"
-    jobserver_peak.fake_tool(bin_dir, "ld.lld", log, sleep=0.1)
+    jobserver_peak.fake_tool(bin_dir, "ld.lld", log, sleep=0.1, auth_log=f"{log}.auth")
     names = " ".join(f"t{i}" for i in range(CLIENTS))
     (tmp_path / "Makefile").write_text(f"all: {names}\n{names}:\n\t+ld.lld\n.PHONY: all {names}\n")
     env = jobserver_peak.clean_env([jobserver_peak.WRAPPERS, bin_dir])
     began = time.monotonic()
     proc = subprocess.run(
-        [str(make), f"-j{CEILING}", "-C", str(tmp_path)],
+        [str(make), f"-j{CEILING}", f"--jobserver-style={style}", "-C", str(tmp_path)],
         env=env,
         capture_output=True,
         text=True,
@@ -38,18 +37,13 @@ def _make_run(tmp_path, make):
     wall = time.monotonic() - began
     assert proc.returncode == 0, proc.stderr
     assert "jobserver tokens" not in proc.stderr, "make counted its tokens home and found a gap"
+    assert (tmp_path / "widths.log.auth").read_text().strip() == ("fifo" if style == "fifo" else "fds"), style
     return (*jobserver_peak.peak(log), wall)
 
 
-@pytest.mark.parametrize("which", ["host", "make-4.4"])
-def test_make_with_thirty_two_plus_recipes_never_passes_three(tmp_path, which):
-    if which == "host":
-        make = shutil.which("make")
-        if not make:
-            pytest.skip("GNU make is not installed on the host")
-    else:
-        make = jobserver_peak.client("make")
-    peak, widths, balance, wall = _make_run(tmp_path, make)
+@pytest.mark.parametrize("style", ["pipe", "fifo"])
+def test_make_with_thirty_two_plus_recipes_never_passes_three(tmp_path, style):
+    peak, widths, balance, wall = _make_run(tmp_path, jobserver_peak.client("make"), style)
     assert len(widths) == CLIENTS
     assert balance == 0
     assert peak <= CEILING, f"{peak} threads at once under -j{CEILING}"

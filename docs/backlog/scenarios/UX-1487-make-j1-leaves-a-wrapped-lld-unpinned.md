@@ -78,3 +78,7 @@ $ python3 -m pytest -q tests/unit -k "jobserver or wrapper or pool or make or ni
 - The "`-j2` or wider, no auth, stays unpinned" class had no case (a dead `-jNEVER` arm stayed 9 passed).
   `test_a_wide_make_with_no_auth_is_left_alone` adds it; the same mutation now reddens 2 of 11.
 - The guard reads the flag the wrapper passed, not lld's thread count; lld honouring `--threads=` is lld's contract.
+- `make push-check` (itself a make, so MAKELEVEL=1 reaches pytest) reddened 2 of
+  `test_a_nested_build_can_run_the_ninja_wrapper.py`: the pin fed `-j 1` ahead of a nested configure's
+  `ninja --version`, which the fake ninja read as a build and recursed 16 deep. Probes (`--version`, `--help`,
+  `-t`) now pass untouched; `test_a_probe_under_serial_make_is_left_alone` reddens 3 of 14 without the exemption.

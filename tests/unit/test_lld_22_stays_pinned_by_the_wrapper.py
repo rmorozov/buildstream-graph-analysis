@@ -135,3 +135,14 @@ def test_a_wide_make_with_no_auth_is_left_alone(tmp_path, tool, argv):
     done = _run([tool, *argv.split()], env=env)
     assert done.returncode == 0, done.stderr
     assert out.read_text().split("\n")[:-1] == [argv]
+
+
+@pytest.mark.parametrize("tool,argv", [("ninja", "--version"), ("ninja", "-t targets"), ("ld.lld", "--help")])
+def test_a_probe_under_serial_make_is_left_alone(tmp_path, tool, argv):
+    """A probe runs no jobs; pinning it fed `-j 1` to a nested configure's `ninja --version` (UX-1487)."""
+    bin_dir, out = _argv_tool(tmp_path, tool)
+    env = {**jobserver_peak.clean_env([WRAPPERS, bin_dir]), "MAKELEVEL": "1", "MAKEFLAGS": ""}
+    done = _run([tool, *argv.split()], env=env)
+    assert done.returncode == 0, done.stderr
+    seen = out.read_text().split("\n")[:-1] if out.exists() else []
+    assert seen in ([], [argv]), f"the probe reached the tool as {seen}"  # the shim logs no --help/--version

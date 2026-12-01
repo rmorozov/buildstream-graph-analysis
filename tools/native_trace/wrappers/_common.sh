@@ -303,6 +303,10 @@ bga_serial_pin() {
             -j | -j[0-9]* | --jobs | --jobs=*) return 0 ;;
         esac
     done
+    # A probe runs no jobs, and a fake or wrapped tool may not take -j before it (UX-1487).
+    for arg in "$@"; do
+        case $arg in --version | --help | -t) return 0 ;; esac
+    done
     n=$#
     i=0
     while [ "$i" -lt "$n" ]; do

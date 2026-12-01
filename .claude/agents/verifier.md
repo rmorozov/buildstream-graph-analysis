@@ -21,6 +21,27 @@ same function.
 
 **Report only. Fix nothing.**
 
+## Break it first
+
+Before the gates, attack the change (`UX-1493`). Rounds 179-180's ten
+verifier runs held guards and passed 23 behaviour defects the owner's
+review then reproduced. For each state the diff takes and gives back -
+a token, a row, a file, a holder - try each fault class and write one
+line per class: what you ran and what it printed, or **not applicable:**
+and the reason. A blank class is a finding against this report.
+
+- a signal between the take and the give back;
+- a failed write - ENOSPC through `/dev/full`, EPIPE, a short write;
+- an identity that collides - one pid in two namespaces, a reused fd;
+- a capacity edge - zero, one, a pipe's 64 KiB, an fd limit;
+- scale - a thousand times what the fixture uses;
+- a mode the guards never run - every flag value that reaches the code;
+- two orders of the same two events.
+
+**Read at the writer's strength.** A track an `opus` implementer wrote in
+`tools/jobserver/`, `tools/native_trace/` or the tracer is read by this
+brief launched with `model: opus`; the blind Haiku pass stays beside it.
+
 ## What to do
 
 1. Read the task file you were given. The **Required Fix** is what was

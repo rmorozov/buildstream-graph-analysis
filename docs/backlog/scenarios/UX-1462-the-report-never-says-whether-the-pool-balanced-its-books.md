@@ -103,7 +103,7 @@ Verifier holds: M6-M9; the merge seam `5479ad5d` (a refused `leaked` row re-pars
 
 None.
 
-### Reviews 1 and 2 (2026-12-01)
+### Reviews 1-5 (2026-12-01)
 
 - F3 an unpaid exit refund is `debt`, retried, balanced only at zero (2 of 2 red on 30daecb5); F6 the
   reductions stream, 38.0 MiB to 0.02 at 50,000 rows (`report_block`'s own 56.4 MiB is UX-847's).
@@ -112,29 +112,11 @@ None.
 - Holds: 5 `_done_lock`; 6 a landed count kept through EIO (vault 5); 3 an unread remainder
   `undrained`, re-read, never refunded (vault 3 + proxy 2); 2 stop exits every proxy still lent and
   `balanced` needs `lent` 0 (the broker case now (5, 0, 5)); 4 G5's layers isolated (green: it held).
-
-| finding | mutation | reddened |
-|---|---|---|
-| F3, F6 | no retry; `debt` ignored; the refund left in `granted`; `readlines()`; the first `final` | 1; 1; 2; 5; 1 |
-| G2-G5 | `handle.read()`; the scan after the final row; repayment as `leaked`; seeded after the read | 2 of 13; 1; 1; 1 |
-| holds | unlocked check; landed 0; no re-read; no exit at stop; `vault + lent == pool`; catch removed | 1; 1; 3; 3; 1; 3 |
-
-### Review 3 (2026-12-01)
-
 - H1, H2: a `Put` returned, never raised, every call site booked (10 of 13 red); H3: a worker past its join
   leaves `balanced: null` with `unknown` and no counts (3 of 3). Holds: 1 the shim's give-back keeps the
   contract, a refusal a row (2 of 2); 2 a vault read booked `unsent` at once (5 of 5); 5 admission stop
   sends `unsent` home; 3 a verdict needs `surplus` 0 (2 of 2); 4 stop drains exited proxies, a late `+`
   surplus; 6 `SITES` counted, no alias; 7 a null verdict names its reason (2 of 2).
-
-| finding | mutation | reddened |
-|---|---|---|
-| H1-H3 | a site books `.owed`; raised; truthy; a live thread counted, drained under, audited | own rows, 9 of 9; 11; 1; 1 each |
-| holds 1, 2, 5 | refusal read as landed, `+` inline; catch narrowed, read unbooked; no send-home | 1, 2; 2, 4; 1 each |
-| holds 3, 4, 6, 7 | `surplus` ignored; no stop drain; a second call, an alias; a reason dropped | 1 each |
-
-### Review 4 (2026-12-01)
-
 - K1 a verified-dead holder's refused refund is `debt`, not `outstanding` (was vault 0, outstanding 3,
   balanced; 2 of 2 red at 7410f3d1); K3 `PoolShutdown` stops admission, controller, broker (was final vault
   2, vault 3 after; 5 of 5 at a78b2917); K2 `close` hands each fd to the live pool threads (6 of 6 at cb4a35a5).
@@ -144,11 +126,29 @@ None.
   two holders, 5 the proxy branch's unpaid: green at 9e034814, by mutation. 6 the controller-outlived clause
   deleted: the broker reads its withheld row. 8 the K1 and K3 files leaked 7 fds over 8 tests, now 0.
   Hold 7 moves review 3's admission-stop test: its unread grant goes home too (vault 2 to 3).
+- L2: a report step raising after stop (a `/dev/full` status path) left 5 pool FIFO fds open; one inner
+  `finally` closes them and unlinks the FIFO around every report and copy step, the step's own error
+  raised: 3 of 4 real `run_traced_build` runs red at 66071a30, and the AST pin.
+- L1: an admission proxy read failing at stop was an empty FIFO (vault 2, debt 0, unknown none). A pool
+  FIFO read is tried 3 times; failing past that at stop, and a vault `FIONREAD` failing at a final row,
+  leave every later row `unknown`; a tick's vault drain ends, its tokens unread in the vault: 5 of 6 red
+  at 66071a30. `_drain_proxy` already kept a failing read `undrained`; review 3's vault EIO now persists.
+- L3: the clause review 4's hold 6 deleted is back - a controller past its join with its final row refused let the
+  broker publish vault 3, `no controller final row`; now `unknown` outlived: 1 of 1 red at cf3b5266.
 - Residual, out of scope: a caller can still read `.landed` and ignore `.unsent`.
 
 | finding | mutation | reddened |
 |---|---|---|
+| F3, F6 | no retry; `debt` ignored; the refund left in `granted`; `readlines()`; the first `final` | 1; 1; 2; 5; 1 |
+| G2-G5 | `handle.read()`; the scan after the final row; repayment as `leaked`; seeded after the read | 2 of 13; 1; 1; 1 |
+| holds (F, G) | unlocked check; landed 0; no re-read; no exit at stop; `vault + lent == pool`; catch removed | 1; 1; 3; 3; 1; 3 |
+| H1-H3 | a site books `.owed`; raised; truthy; a live thread counted, drained under, audited | own rows, 9 of 9; 11; 1; 1 each |
+| holds (H) 1, 2, 5 | refusal read as landed, `+` inline; catch narrowed, read unbooked; no send-home | 1, 2; 2, 4; 1 each |
+| holds (H) 3, 4, 6, 7 | `surplus` ignored; no stop drain; a second call, an alias; a reason dropped | 1 each |
 | K1 | either auditor records no unpaid dead; the split ignores them; the broker's dead not owed | 1; 1; 2; 1 |
 | K3 | admission stopped last; its unpaid not owed; its outliving not passed on, or ignored by either row | 4; 1; 2; 1; 1 |
 | K2 | exit closes nothing; close ignores live threads; audit thread no holder; broker, admission, audit exit no hand-off; exited still live; tracer closes proxies, vault | 4; 4; 1; 1; 1; 1; 1; 1; 1 |
-| holds | zombie alive, `Z` unread; raise propagates, not passed on by admission, by the controller, reason dropped; no proxy drain, unbooked; close above stop; first holder closes; proxy unpaid; withheld row ignored | 1; 2; 3; 1; 1; 1; 2; 2; 1; 1; 1; 1 |
+| holds (K) | zombie alive, `Z` unread; raise propagates, not passed on by admission, by the controller, reason dropped; no proxy drain, unbooked; close above stop; first holder closes; proxy unpaid; withheld row ignored | 1; 2; 3; 1; 1; 1; 2; 2; 1; 1; 1; 1 |
+| L2 | teardown not a `finally`; the vault fd left out; `copy_out` out of the try | 4; 5; 1 |
+| L1 | no retry; failure past it empty; admission's reason dropped, ignored; either final row, or the count, 0; a tick's drain raising | 2; 1; 1; 1; 1; 1; 2; 2 |
+| L3 | not passed on in memory; the withheld row ignored (review 3's guard) | 1; 1 |

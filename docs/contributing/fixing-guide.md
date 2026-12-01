@@ -477,7 +477,10 @@ tools/dev_finding_coverage.py  which findings a committed capture really
 tools/dev_track_cost.py      where an implementer track's tokens went,
                              by phase, from the agent transcript (UX-525)
 tools/dev_codex_status.py    what Codex reviewed on a PR, from the bot's
-                             own review, never its marker (UX-1369)
+                             own review, never its marker (UX-1369);
+                             --ask posts the request (UX-1490)
+tools/dev_breaker_due.py     whether a diff's systems code or a named
+                             Invariant: makes the breaker due (UX-1491)
 tools/dev_cloud_setup.sh     a project-thread session's agents, skills and
                              hooks, via .claude/hooks/dispatch_by_repo.py (UX-1371)
 tools/dev_symbols.py         def, callers, importers, fan-in and dead names,

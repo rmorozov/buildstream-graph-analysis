@@ -83,6 +83,9 @@ _STOP_GRACE_S = 1.0  # past a worker's own interval, before stop() stops waiting
 _UNREAD = dict.fromkeys(("pool", "vault", "lent", "debt", "holders", "outstanding", "refills"))
 _OUTLIVED = "a worker thread outlived stop()'s join and may still move tokens"
 _STOP_RAISED = "a pool worker's stop() raised: what it moved after its last row is unread"
+_UNCOUNTED = "a pool FIFO could not be read at stop: the tokens in it are uncounted"
+#: UX-1462 review 5: a failing FIFO read is tried this many times before it is a failure, never an empty FIFO.
+_READ_TRIES = 3
 #: UX-1462 review 3: a null verdict always names why.
 _BROKERS_VERDICT = "a broker owns the audit: its final row carries the verdict"
 _NO_POOL = "no controller final row: no pool to read the vault against"
@@ -182,6 +185,21 @@ def _put_tokens(fd: int, n: int) -> Put:
 _DRAIN_CHUNK = 65536  # a pipe's default capacity: one read takes what a full pool holds
 
 
+def _read_tokens(fd: int, n: int) -> bytes:
+    """UX-1462 review 5: `b""` only for an empty FIFO (EAGAIN) or EOF; any other failure is tried again,
+    `_READ_TRIES` in all, then raised."""
+    tries = 1
+    while True:
+        try:
+            return os.read(fd, n)
+        except BlockingIOError:
+            return b""
+        except OSError:
+            if tries >= _READ_TRIES:
+                raise
+            tries += 1
+
+
 def _drain_vault(owner) -> int:
     """UX-1462 review 3: read the vault dry, each token `owner.unsent` the moment it is read - a failing
     read, or anything later in the tick that raises, leaves it on the books for `_send_home`.
@@ -189,8 +207,8 @@ def _drain_vault(owner) -> int:
     moved = 0
     while True:
         try:
-            got = len(os.read(owner.global_fd, _DRAIN_CHUNK))
-        except OSError:  # empty (EAGAIN), or failing: what was read is already booked
+            got = len(_read_tokens(owner.global_fd, _DRAIN_CHUNK))
+        except OSError:  # failing past its tries: what was read is booked, the rest stays in the vault
             break
         if not got:
             break
@@ -200,15 +218,20 @@ def _drain_vault(owner) -> int:
 
 
 def _drain_into_unsent(owner, fd: int) -> None:
-    """UX-1462 review 4: read `fd` dry, each byte `owner.unsent` the moment it is read."""
-    while True:
-        try:
-            read = len(os.read(fd, 65536))
-        except OSError:  # empty (EAGAIN), or failing: what was read is already booked
-            return
-        if not read:
-            return
+    """UX-1462 review 4: read `fd` dry, each byte `owner.unsent` the moment it is read; a read failing
+    past its tries raises (review 5) - what was read is already booked."""
+    while read := len(_read_tokens(fd, 65536)):
         owner.unsent += read
+
+
+def _count_tokens(fd: int) -> Optional[int]:
+    """UX-1462 review 5: `FIONREAD` for a final row - `None` when the FIFO cannot be counted, never 0."""
+    readable = array.array("i", [0])
+    try:
+        fcntl.ioctl(fd, termios.FIONREAD, readable, True)
+    except OSError:
+        return None
+    return readable[0]
 
 
 def _send_home(owner, carried: Optional[int] = None) -> None:
@@ -1008,14 +1031,14 @@ class PoolController:
         self._sample_vault()
         if not self.ledger_path or self._holders is None:
             return
-        if not self.stopped or self._peer_unknown:
+        vault = _count_tokens(self.fd) if self.stopped and not self._peer_unknown else None
+        if vault is None:
             row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
-            unknown = self._peer_unknown if self.stopped else _OUTLIVED
+            unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED
             _append_row(self.ledger_path, row | {"balanced": None, "unknown": unknown, "t": time.time()})
             return
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         debt, outstanding = _dead_and_live(holders, self._dead_unpaid)
-        vault = _readable_tokens(self.fd)
         row = {
             "event": "final",
             "source": "controller",
@@ -1486,12 +1509,13 @@ class Broker:
         refills, controller = _refills_by_cause(self.ledger_path)
         peer = controller.get("unknown") if controller.get("vault") is None else None  # its counts withheld
         reason = self._peer_unknown or peer if self.stopped else _OUTLIVED
-        if reason:
+        vault = None if reason else _count_tokens(self.global_fd)
+        if reason or vault is None:
             row = controller | {"event": "final", "source": "broker"} | _UNREAD | {"balanced": None}
-            _append_row(self.ledger_path, row | {"unknown": reason, "t": time.time()})
+            _append_row(self.ledger_path, row | {"unknown": reason or _UNCOUNTED, "t": time.time()})
             return
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
-        vault, lent, pool = _readable_tokens(self.global_fd), sum(self.granted.values()), controller.get("pool")
+        lent, pool = sum(self.granted.values()), controller.get("pool")
         dead, outstanding = _dead_and_live(holders, self._dead_unpaid)
         debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead + self._peer_unsent
         surplus = controller.get("surplus", 0) + self.surplus  # UX-1462 review 3: a minted token never balances
@@ -1528,9 +1552,10 @@ class PoolShutdown:
         if self.admission is not None:
             unknown = self._step(self.admission, "admission")
             unsent = self.admission.unsent
-            unknown = unknown or (None if self.admission.stopped else _OUTLIVED)
+            unknown = unknown or self.admission.unknown or (None if self.admission.stopped else _OUTLIVED)
         if self.controller is not None:
             unknown = self._step(self.controller, "pool", peer_unknown=unknown) or unknown
+            unknown = unknown or (None if self.controller.stopped else _OUTLIVED)  # review 5: its row may be refused
         if self.broker is not None:
             self._step(self.broker, "broker", peer_unknown=unknown, peer_unsent=unsent)
 
@@ -1596,6 +1621,7 @@ class AdmissionBroker:
         self._pending: list[dict] = []
         self.grants = 0
         self.unsent = 0  # UX-1462 review 3: read from the vault, refused on the way back
+        self.unknown: Optional[str] = None  # UX-1462 review 5: why its stop could not count every token
         self.interval_s = JOBSERVER_BROKER_INTERVAL_S
         self._stop = threading.Event()
         self._thread = None
@@ -1676,5 +1702,8 @@ class AdmissionBroker:
             self.stopped = not self._thread.is_alive()
         if self.stopped:  # UX-1462 review 3: what the vault refused back goes home once, as `Broker._settle` does
             for fd in self.proxy_fds.values():  # UX-1462 review 4: a grant no shim read goes home with it
-                _drain_into_unsent(self, fd)
+                try:
+                    _drain_into_unsent(self, fd)
+                except OSError:
+                    self.unknown = _UNCOUNTED  # review 5: the proxy cannot be inspected; closing it may lose a token
             _send_home(self)

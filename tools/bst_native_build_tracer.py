@@ -3153,55 +3153,56 @@ def run_traced_build(
             # UX-845/849/1005: stopped before `copy_out` reads the ledger and before the fds close below;
             # UX-1462 review 4: in one order - admission, controller, broker - so the last final row is definitive.
             shutdown = PoolShutdown(pool_controller, broker, admission_broker)
-            shutdown.stop()
-            if pool_controller is not None and jobserver_status_path is not None:
-                with open(jobserver_status_path, "w", encoding="utf-8") as handle:
-                    json.dump({"controller_stopped": pool_controller.stopped}, handle)
-            if broker is not None and broker_status_path is not None:
-                with open(broker_status_path, "w", encoding="utf-8") as handle:
-                    json.dump(
-                        {
-                            "grants": broker.grants,
-                            "drains": broker.drains,
-                            "elements_in_plan": len(broker.plan),
-                            "elements_median_slack": broker.median_slack,
-                            "memory_withheld": broker.memory_withheld,
-                            "leaks": broker.leaks,
-                            "tokens_refilled": broker.tokens_refilled,
-                        },
-                        handle,
+            try:
+                shutdown.stop()
+                if pool_controller is not None and jobserver_status_path is not None:
+                    with open(jobserver_status_path, "w", encoding="utf-8") as handle:
+                        json.dump({"controller_stopped": pool_controller.stopped}, handle)
+                if broker is not None and broker_status_path is not None:
+                    with open(broker_status_path, "w", encoding="utf-8") as handle:
+                        json.dump(
+                            {
+                                "grants": broker.grants,
+                                "drains": broker.drains,
+                                "elements_in_plan": len(broker.plan),
+                                "elements_median_slack": broker.median_slack,
+                                "memory_withheld": broker.memory_withheld,
+                                "leaks": broker.leaks,
+                                "tokens_refilled": broker.tokens_refilled,
+                            },
+                            handle,
+                        )
+                # UX-1005 track C: `admission_status_path` carries the pool's own size and the ranked-grant
+                # count out, the same shape `broker_status_path` already uses.
+                if admission_status_path is not None and admission_pool_size is not None:
+                    wait_total_us = sum(
+                        admission_wait_by_element(read_jobserver_ledger(captured_jobserver_ledger)).values()
                     )
-            # UX-1005 track C: `admission_status_path` carries the pool's own size and the ranked-grant
-            # count out, the same shape `broker_status_path` already uses.
-            if admission_status_path is not None and admission_pool_size is not None:
-                wait_total_us = sum(
-                    admission_wait_by_element(read_jobserver_ledger(captured_jobserver_ledger)).values()
-                )
-                with open(admission_status_path, "w", encoding="utf-8") as handle:
-                    json.dump(
-                        {
-                            "pool_size": admission_pool_size,
-                            "wait_total_us": wait_total_us,
-                            "ranked_grants": (admission_broker.grants if admission_broker is not None else 0),
-                            "ranking_source": admission_ranking_source,
-                        },
-                        handle,
-                    )
-            # UX-1462 review 4: an fd a pool thread that outlived its join may still use is closed by it, on exit.
-            shutdown.close(*proxy_fds.values(), *admission_proxy_fds.values())
-            copy_out()
-            # UX-883: the elements UX-878's compiler-safe scrub silently
-            # narrowed - named here, before `close_jobserver` removes
-            # the FIFO whose dirname the probe cache is keyed under.
-            for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
-                print(line, file=sys.stderr)
-            if jobserver_fifo:
-                auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
-                decisions = read_jobserver_decisions(captured_decisions)
-                for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
+                    with open(admission_status_path, "w", encoding="utf-8") as handle:
+                        json.dump(
+                            {
+                                "pool_size": admission_pool_size,
+                                "wait_total_us": wait_total_us,
+                                "ranked_grants": (admission_broker.grants if admission_broker is not None else 0),
+                                "ranking_source": admission_ranking_source,
+                            },
+                            handle,
+                        )
+                copy_out()
+                # UX-883: the elements UX-878's compiler-safe scrub silently
+                # narrowed - named here, before `close_jobserver` removes
+                # the FIFO whose dirname the probe cache is keyed under.
+                for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
                     print(line, file=sys.stderr)
-            shutdown.close(jobserver_fd)
-            close_jobserver(jobserver_fifo, None)
+                if jobserver_fifo:
+                    auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
+                    decisions = read_jobserver_decisions(captured_decisions)
+                    for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
+                        print(line, file=sys.stderr)
+            finally:
+                # UX-1462 review 5: whatever a step above raised; a pool thread past its join closes them on exit.
+                shutdown.close(*proxy_fds.values(), *admission_proxy_fds.values(), jobserver_fd)
+                close_jobserver(jobserver_fifo, None)
         if interrupted:
             raise CaptureInterrupted(
                 "the capture was interrupted; the trace captured so far was kept", raw_log_refused=refused[0]

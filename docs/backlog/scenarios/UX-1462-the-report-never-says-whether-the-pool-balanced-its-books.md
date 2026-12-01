@@ -137,8 +137,12 @@ None.
 
 - K1: a verified-dead holder whose refund the vault refused through stop stayed `outstanding` (vault 0,
   outstanding 3, balanced). The last audit's unpaid dead are `debt` in both rows: 2 of 2 red at 7410f3d1.
+- K3: the tracer stopped admission after the broker's final row: one deferred return landed after it
+  (final vault 2, balanced false; vault 3 after). `PoolShutdown` stops admission, controller, broker;
+  admission's unpaid tokens are the broker's `debt`, its live thread makes every row unknown: 5 of 5 red.
 - Residual, out of scope: a caller can still read `.landed` and ignore `.unsent`.
 
 | finding | mutation | reddened |
 |---|---|---|
 | K1 | either auditor records no unpaid dead; the split ignores them; the broker's dead not owed | 1; 1; 2; 1 |
+| K3 | admission stopped last; its unpaid not owed; its outliving not passed on, or ignored by either row | 4; 1; 2; 1; 1 |

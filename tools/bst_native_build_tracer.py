@@ -142,7 +142,7 @@ from .jobserver import (
     tokens_by_element,
 )
 from .jobserver.memory import opening_share, read_build_memory, read_cgroup_limit_bytes
-from .jobserver.pool import AUDITED_ENV, capped_width, opening_seed, wrapper_audit_owned
+from .jobserver.pool import AUDITED_ENV, PoolShutdown, capped_width, opening_seed, wrapper_audit_owned
 
 #: UX-901: `JOBSERVER_SERIES_CAP`/`summarize_jobserver_ledger`/
 #: `summarize_jobserver_tokens_by_element`/`tokens_by_element` are
@@ -3117,39 +3117,29 @@ def run_traced_build(
             # `CaptureInterrupted`, carrying whether Plane 2 survived.
             interrupted = True
         finally:
-            # UX-845: stopped before `copy_out` reads its ledger, and
-            # before the FIFO it writes to closes underneath it.
-            if pool_controller is not None:
-                pool_controller.stop()
-                if jobserver_status_path is not None:
-                    with open(jobserver_status_path, "w", encoding="utf-8") as handle:
-                        json.dump({"controller_stopped": pool_controller.stopped}, handle)
-            # UX-849: stopped for the same reason `pool_controller` is -
-            # before `copy_out` reads the shared ledger it also writes
-            # to, and before the proxy fds it holds are closed below.
-            if broker is not None:
-                broker.stop()
-                if broker_status_path is not None:
-                    with open(broker_status_path, "w", encoding="utf-8") as handle:
-                        json.dump(
-                            {
-                                "grants": broker.grants,
-                                "drains": broker.drains,
-                                "elements_in_plan": len(broker.plan),
-                                "elements_median_slack": broker.median_slack,
-                                "memory_withheld": broker.memory_withheld,
-                                "leaks": broker.leaks,
-                                "tokens_refilled": broker.tokens_refilled,
-                            },
-                            handle,
-                        )
-            # UX-1005 track C: stopped for the same reason `broker` is -
-            # before `copy_out`/`close_jobserver` reach what it still
-            # holds open. `admission_status_path` carries the pool's own
-            # size and the ranked-grant count out, the same shape
-            # `broker_status_path` already uses.
-            if admission_broker is not None:
-                admission_broker.stop()
+            # UX-845/849/1005: stopped before `copy_out` reads the ledger and before the fds close below;
+            # UX-1462 review 4: in one order - admission, controller, broker - so the last final row is definitive.
+            shutdown = PoolShutdown(pool_controller, broker, admission_broker)
+            shutdown.stop()
+            if pool_controller is not None and jobserver_status_path is not None:
+                with open(jobserver_status_path, "w", encoding="utf-8") as handle:
+                    json.dump({"controller_stopped": pool_controller.stopped}, handle)
+            if broker is not None and broker_status_path is not None:
+                with open(broker_status_path, "w", encoding="utf-8") as handle:
+                    json.dump(
+                        {
+                            "grants": broker.grants,
+                            "drains": broker.drains,
+                            "elements_in_plan": len(broker.plan),
+                            "elements_median_slack": broker.median_slack,
+                            "memory_withheld": broker.memory_withheld,
+                            "leaks": broker.leaks,
+                            "tokens_refilled": broker.tokens_refilled,
+                        },
+                        handle,
+                    )
+            # UX-1005 track C: `admission_status_path` carries the pool's own size and the ranked-grant
+            # count out, the same shape `broker_status_path` already uses.
             if admission_status_path is not None and admission_pool_size is not None:
                 wait_total_us = sum(
                     admission_wait_by_element(read_jobserver_ledger(captured_jobserver_ledger)).values()

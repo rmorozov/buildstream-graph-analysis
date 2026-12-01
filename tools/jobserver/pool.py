@@ -656,6 +656,7 @@ class PoolController:
     clock = staticmethod(time.monotonic)  # UX-1463: a guard scripts it
     idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: estimated from the vault's readable count
     _vault_at = None  # UX-1463: (clock, readable) at the last sample
+    _peer_outlived = False  # UX-1462 review 4: set by `stop`
 
     def __init__(
         self,
@@ -923,7 +924,9 @@ class PoolController:
             self._audit_thread = threading.Thread(target=self._run_audit, daemon=True)
             self._audit_thread.start()
 
-    def stop(self) -> None:
+    def stop(self, peer_outlived: bool = False) -> None:
+        """`peer_outlived` (UX-1462 review 4): another vault writer is still running - no audit, no count."""
+        self._peer_outlived = peer_outlived
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
@@ -942,7 +945,7 @@ class PoolController:
             if self._audit_thread.is_alive():
                 self._audit_thread.join(timeout=2.0)
             self.stopped = self.stopped and not self._audit_thread.is_alive()
-        if self.stopped:  # UX-1462 review 3: a worker still running owns the tokens - no audit, no count
+        if self.stopped and not peer_outlived:  # UX-1462 review 3: a worker still running owns the tokens
             self.audit_leaks()  # UX-1462: a holder killed after the last audit is refilled before the books close
         self._write_final()
 
@@ -951,7 +954,7 @@ class PoolController:
         self._sample_vault()
         if not self.ledger_path or self._holders is None:
             return
-        if not self.stopped:
+        if not self.stopped or self._peer_outlived:
             row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
             _append_row(self.ledger_path, row | {"balanced": None, "unknown": _OUTLIVED, "t": time.time()})
             return
@@ -998,6 +1001,7 @@ class Broker:
     """
 
     surplus = 0  # UX-1454: tokens clients returned beyond their grant, kept out of the vault
+    _peer_outlived, _peer_unsent = False, 0  # UX-1462 review 4: set by `stop`
 
     def __init__(
         self,
@@ -1393,14 +1397,17 @@ class Broker:
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, peer_outlived: bool = False, peer_unsent: int = 0) -> None:
+        """UX-1462 review 4: `peer_outlived` another vault writer still runs; `peer_unsent` the admission
+        broker's tokens the vault refused back - owed in this row, the last."""
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
             if self._thread.is_alive():
                 self._thread.join(timeout=2 * _STOP_GRACE_S)
             self.stopped = not self._thread.is_alive()
-        if not self.stopped:  # UX-1462 review 3: the poll thread may be mid-exit - touch nothing, claim nothing
+        self._peer_outlived, self._peer_unsent = peer_outlived, peer_unsent
+        if not self.stopped or peer_outlived:  # UX-1462 review 3: a writer may be mid-move - touch nothing
             self._write_final()
             return
         self._scan_done()  # UX-1462 review 2: a sandbox that exited after the last poll drains before the books
@@ -1418,14 +1425,14 @@ class Broker:
         if not self.ledger_path or self._holders is None:
             return
         refills, controller = _refills_by_cause(self.ledger_path)
-        if not self.stopped or controller.get("unknown") == _OUTLIVED:
+        if not self.stopped or self._peer_outlived or controller.get("unknown") == _OUTLIVED:
             row = controller | {"event": "final", "source": "broker"} | _UNREAD | {"balanced": None}
             _append_row(self.ledger_path, row | {"unknown": _OUTLIVED, "t": time.time()})
             return
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         vault, lent, pool = _readable_tokens(self.global_fd), sum(self.granted.values()), controller.get("pool")
         dead, outstanding = _dead_and_live(holders, self._dead_unpaid)
-        debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead
+        debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead + self._peer_unsent
         surplus = controller.get("surplus", 0) + self.surplus  # UX-1462 review 3: a minted token never balances
         row = controller | {
             "event": "final",
@@ -1442,6 +1449,27 @@ class Broker:
             "t": time.time(),
         }
         _append_row(self.ledger_path, row)
+
+
+class PoolShutdown:
+    """UX-1462 review 4: the one shutdown order `run_traced_build` uses. Every writer of the shared vault
+    stops before the last final row is read: admission first (its stop sends `unsent` home), then the
+    controller (its tick grows and withdraws), then the broker, whose row is the definitive one. A thread
+    past its join makes every later row unknown; admission's unpaid tokens are owed in the broker's."""
+
+    def __init__(self, controller, broker, admission):
+        self.controller, self.broker, self.admission = controller, broker, admission
+
+    def stop(self) -> None:
+        unsent, outlived = 0, False
+        if self.admission is not None:
+            self.admission.stop()
+            unsent, outlived = self.admission.unsent, not self.admission.stopped
+        if self.controller is not None:
+            self.controller.stop(peer_outlived=outlived)
+            outlived = outlived or not self.controller.stopped
+        if self.broker is not None:
+            self.broker.stop(peer_outlived=outlived, peer_unsent=unsent)
 
 
 class AdmissionBroker:

@@ -190,16 +190,29 @@ def test_a_probe_under_serial_make_is_left_alone(tmp_path, tool, argv):
 CLANG_LINKS = 4  # the two ThinLTO ceiling links and the two make -j1 links
 
 
-def _path_without_clang(farm):
+def _path_without_clang(farm, path=None):
     """A PATH with every command the host has but clang: one directory of symlinks, first on PATH wins."""
     farm.mkdir()
-    for directory in os.environ["PATH"].split(os.pathsep):
+    seen = set()  # by name: `exists()` follows a link, so a dangling first one read as absent (merged-usr CI)
+    for directory in (os.environ["PATH"] if path is None else path).split(os.pathsep):
         if not os.path.isdir(directory):
             continue
         for name in os.listdir(directory):
-            if not name.startswith("clang") and not (farm / name).exists():
+            if not name.startswith("clang") and name not in seen:
+                seen.add(name)
                 (farm / name).symlink_to(os.path.join(directory, name))
     return str(farm)
+
+
+def test_the_farm_keeps_the_first_of_a_name_on_path(tmp_path):
+    """UX-1483: `/bin` and `/usr/bin` both on PATH name each command twice; a dangling first one is still first."""
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    (first / "tool").symlink_to(tmp_path / "gone")
+    (second / "tool").write_text("#!/bin/sh\n")
+    farm = Path(_path_without_clang(tmp_path / "farm", f"{first}{os.pathsep}{second}{os.pathsep}{first}"))
+    assert os.readlink(farm / "tool") == str(first / "tool")
 
 
 def test_a_host_without_clang_still_runs_the_argv_cases_and_the_canary(tmp_path):

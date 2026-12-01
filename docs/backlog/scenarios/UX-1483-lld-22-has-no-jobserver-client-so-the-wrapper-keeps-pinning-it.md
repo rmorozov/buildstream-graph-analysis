@@ -75,3 +75,7 @@ clang hidden from PATH, re-blanketed: 21 skipped (canary and argv cases included
 | `pytestmark = [pytestmark, needs_clang]` (the blanket back) | the no-clang guard | 1 failed, 20 passed |
 
 On a host with no clang the guard itself skips under the blanket; a host with clang is where it reddens.
+
+CI on `721a0bd6`: the farm raised `FileExistsError` on `/bin/grub-ntldr-img` (merged-usr names a command twice and
+`exists()` follows a dangling first link); it keeps the first of each name, and `exists()` back reddens the farm guard
+and the clang-skip guard under `PATH=/dup:/dup` (1 failed each, `FileExistsError`).

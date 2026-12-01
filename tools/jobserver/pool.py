@@ -8,18 +8,22 @@ rather than imported, so the pool never reaches back for them.
 
 import array
 import contextlib
+import dataclasses
 import errno
 import fcntl
 import json
 import os
 import re
+import select
 import statistics
 import termios
 import threading
 import time
-from typing import Optional
+import weakref
+from typing import Callable, Optional, Union
 
-from ..native_trace.bwrap_shim import JOBSERVER_PINNED
+from ._jsonl import iter_jsonl_rows
+from .decisions import JOBSERVER_PINNED
 from .memory import MemoryGate, read_build_memory
 
 #: Bound by `bst_native_build_tracer` right after it defines its own
@@ -66,6 +70,26 @@ JOBSERVER_AUDIT_INTERVAL_S = 1.0
 #: is about to ask its own `make` to wait on it.
 JOBSERVER_BROKER_INTERVAL_S = 0.1
 
+#: UX-1458: an `error` row's text is cut here, so one error cannot grow the ledger by its message.
+_ERROR_TEXT_MAX = 200
+
+#: UX-1462 review 2: `_HolderTail` reads a backlog this much at a time, never whole.
+_TAIL_CHUNK = 1 << 18
+
+#: UX-1457: how long one token write waits on a full FIFO before handing back the count that landed.
+_PUT_WAIT_S = 0.5
+_STOP_GRACE_S = 1.0  # past a worker's own interval, before stop() stops waiting for it
+#: UX-1462 review 3: the counts a final row withholds when a worker thread outlived its join.
+_UNREAD = dict.fromkeys(("pool", "vault", "lent", "debt", "holders", "outstanding", "refills"))
+_OUTLIVED = "a worker thread outlived stop()'s join and may still move tokens"
+_STOP_RAISED = "a pool worker's stop() raised: what it moved after its last row is unread"
+_UNCOUNTED = "a pool FIFO could not be read at stop: the tokens in it are uncounted"
+#: UX-1462 review 5: a failing FIFO read is tried this many times before it is a failure, never an empty FIFO.
+_READ_TRIES = 3
+#: UX-1462 review 3: a null verdict always names why.
+_BROKERS_VERDICT = "a broker owns the audit: its final row carries the verdict"
+_NO_POOL = "no controller final row: no pool to read the vault against"
+
 try:
     _TICKS_PER_S = float(os.sysconf("SC_CLK_TCK"))
 except (ValueError, OSError, AttributeError):  # pragma: no cover
@@ -105,14 +129,192 @@ def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[st
             f"a jobserver of width {n} needs {n - 1} bytes of FIFO; this kernel gives {room}"
             " (/proc/sys/fs/pipe-max-size, pipe-user-pages-soft)"
         )
-    os.write(fd, b"+" * tokens)
+    seeded = _put_tokens(fd, tokens)
     readable = array.array("i", [0])
     fcntl.ioctl(fd, termios.FIONREAD, readable, True)
-    if readable[0] != tokens:
+    if seeded.unsent or readable[0] != tokens:
         os.close(fd)
         os.remove(path)
         raise RuntimeError(f"jobserver FIFO {path} holds {readable[0]} readable bytes after seeding {tokens}")
     return path, fd, tokens
+
+
+@dataclasses.dataclass(frozen=True)
+class Put:
+    """UX-1462 review 3: what a token write did - never raised, never a bare count. A caller books
+    `landed` and keeps `unsent`; testing it for truth is the misuse this type refuses."""
+
+    owed: int
+    landed: int
+    error: Optional[OSError] = None
+
+    @property
+    def unsent(self) -> int:
+        return self.owed - self.landed
+
+    def __bool__(self):
+        raise TypeError("a Put is not a count: book .landed, keep .unsent")
+
+
+def _put_tokens(fd: int, n: int) -> Put:
+    """UX-1457: write `n` tokens, resuming after a short write, EINTR or EAGAIN; what landed, and the error
+    that stopped it - returned, never raised, so no caller loses a count to an exception."""
+    data = memoryview(b"+" * n)
+    written = 0
+    deadline = time.monotonic() + _PUT_WAIT_S
+    while written < n:
+        try:
+            landed = os.write(fd, data[written:])
+        except InterruptedError:
+            continue
+        except BlockingIOError:
+            landed = 0
+        except OSError as exc:
+            return Put(n, written, exc)
+        written += landed
+        if landed == 0 and written < n:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            poller = select.poll()
+            poller.register(fd, select.POLLOUT)
+            poller.poll(left * 1000)
+    return Put(n, written)
+
+
+def _read_tokens(fd: int, n: int) -> bytes:
+    """UX-1462 review 5: `b""` only for an empty FIFO (EAGAIN) or EOF; any other failure is tried again,
+    `_READ_TRIES` in all, then raised."""
+    tries = 1
+    while True:
+        try:
+            return os.read(fd, n)
+        except BlockingIOError:
+            return b""
+        except OSError:
+            if tries >= _READ_TRIES:
+                raise
+            tries += 1
+
+
+def _drain_vault(owner) -> int:
+    """UX-1462 review 3: read the vault dry, each token `owner.unsent` the moment it is read - a failing
+    read, or anything later in the tick that raises, leaves it on the books for `_send_home`."""
+    moved = 0
+    while True:
+        try:
+            if not _read_tokens(owner.global_fd, 1):
+                break
+        except OSError:  # failing past its tries: what was read is booked, the rest stays in the vault
+            break
+        owner.unsent += 1
+        moved += 1
+    return moved
+
+
+def _drain_into_unsent(owner, fd: int) -> None:
+    """UX-1462 review 4: read `fd` dry, each byte `owner.unsent` the moment it is read; a read failing
+    past its tries raises (review 5) - what was read is already booked."""
+    while read := len(_read_tokens(fd, 65536)):
+        owner.unsent += read
+
+
+def _count_tokens(fd: int) -> Optional[int]:
+    """UX-1462 review 5: `FIONREAD` for a final row - `None` when the FIFO cannot be counted, never 0."""
+    readable = array.array("i", [0])
+    try:
+        fcntl.ioctl(fd, termios.FIONREAD, readable, True)
+    except OSError:
+        return None
+    return readable[0]
+
+
+def _send_home(owner, carried: Optional[int] = None) -> None:
+    """UX-1462 review 3: what a broker read off the vault and did not hand out goes back; what the vault
+    refuses stays `owner.unsent`, sent again next call. A `shortfall` row names only what is refused past
+    `carried`, the debt the tick began with."""
+    if not owner.unsent:
+        return
+    carried = owner.unsent if carried is None else carried
+    put = _put_tokens(owner.global_fd, owner.unsent)
+    owner.unsent = put.unsent
+    if put.unsent > carried:
+        owner._log({"event": "shortfall", "tokens": put.unsent - carried, "t": time.time()})
+
+
+def _dead_and_live(holders: dict, dead_unpaid: dict) -> tuple[int, int]:
+    """UX-1462 review 4: the holders' tokens split - a holder the last audit verified dead but could not
+    refund is owed (`debt`); only the rest is a live holder's `outstanding`."""
+    dead = sum(min(owed, holders[key][1]) for key, owed in dead_unpaid.items() if key in holders)
+    return dead, sum(tokens for _tool, tokens, _element in holders.values()) - dead
+
+
+def _shortfall(owed: int, landed: int) -> dict:
+    """UX-1457: the tokens a refill could not land, named on its row so none vanishes unrecorded."""
+    return {"shortfall": owed - landed} if landed < owed else {}
+
+
+def _append_row(path: Optional[str], row: dict) -> bool:
+    """UX-1458: one ledger append; a disk that refuses it (ENOSPC) costs the row, never the tick."""
+    if not path:
+        return False
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+    except OSError:
+        return False
+    return True
+
+
+def _error_text(exc: Exception) -> str:
+    try:
+        return f"{type(exc).__name__}: {exc}"[:_ERROR_TEXT_MAX]
+    except Exception:  # an unprintable exception still names its type
+        return type(exc).__name__
+
+
+#: UX-1462 review 4: fds teardown handed to pool threads still alive - each closed by the last to exit.
+_HANDOFF_LOCK = threading.Lock()
+_HANDED: list[tuple[int, set]] = []
+_EXITED: "weakref.WeakSet[threading.Thread]" = weakref.WeakSet()
+
+
+def _thread_exits() -> None:
+    """A pool thread's last act: close every fd teardown handed it that no other live thread still holds."""
+    me = threading.current_thread()
+    with _HANDOFF_LOCK:
+        _EXITED.add(me)
+        for fd, holders in list(_HANDED):
+            holders.discard(me)
+            if not holders:
+                _HANDED.remove((fd, holders))
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+
+
+def _run_guarded(owner, step, interval_s: float, loop: str) -> None:
+    """UX-1458: one exception boundary per loop - a failing step writes an `error` row and the thread runs on.
+    The error last written, raised again, is only counted: one `repeats` row when it changes or the loop stops."""
+    last, repeats = "", 0
+
+    def row(text: str, **extra) -> None:
+        _append_row(owner.ledger_path, {"event": "error", "loop": loop, "error": text, "t": time.time(), **extra})
+
+    while not owner._stop.is_set():
+        try:
+            step()
+        except Exception as exc:
+            text = _error_text(exc)
+            if text == last:
+                repeats += 1
+            else:
+                if repeats:
+                    row(last, repeats=repeats)
+                row(text)
+                last, repeats = text, 0
+        owner._stop.wait(interval_s)
+    if repeats:
+        row(last, repeats=repeats)
 
 
 def _fit_pipe(fd: int, tokens: int) -> int:
@@ -248,8 +450,8 @@ class _HolderTail:
     or `closed` row; other rows are skipped. UX-1451: a pid is only unique
     within its sandbox's pid namespace, so the key carries both; `element`
     is the sandbox's own `BST_TRACE_ELEMENT`, empty on a host wrapper.
-    UX-1455 review: `refresh` reads only the complete rows past `offset`,
-    carrying the state, and starts over on a file that is not the one it read."""
+    UX-1459: `refresh` reads only the complete rows past `offset`, carrying
+    the state, and starts over on a file that is not the one it read."""
 
     def __init__(self, path: str):
         self.path = path
@@ -265,16 +467,22 @@ class _HolderTail:
                     self.offset, self.last_line, self.outstanding = 0, b"", {}
                 self.inode = os.fstat(handle.fileno()).st_ino
                 handle.seek(self.offset)
-                chunk = handle.read()
+                carry = b""
+                while chunk := handle.read(_TAIL_CHUNK):  # UX-1462 review 2: a cold backlog in bounded reads
+                    carry = self._take(carry + chunk)
         except OSError:
             return self.outstanding
-        complete = chunk.rfind(b"\n") + 1  # a half-written last row waits for its newline
+        return self.outstanding
+
+    def _take(self, chunk: bytes) -> bytes:
+        """Apply `chunk`'s complete rows; a half-written last row waits for its newline, returned."""
+        complete = chunk.rfind(b"\n") + 1
         if complete:
             self.last_line = chunk[: complete - 1].rsplit(b"\n", 1)[-1][-64:]
         self.offset += complete
         for line in chunk[:complete].splitlines():
             self._apply(line)
-        return self.outstanding
+        return chunk[complete:]
 
     def _same_file(self, handle) -> bool:
         """The inode read before, at least `offset` long, still holding the bytes read last before it."""
@@ -294,9 +502,18 @@ class _HolderTail:
             if event == "acquire":
                 self.outstanding[key] = (row["tool"], int(row["tokens"]), str(row.get("element") or ""))
             elif event in ("release", "leaked", "closed"):
-                self.outstanding.pop(key, None)
+                held = self.outstanding.pop(key, None)
+                short = row.get("shortfall") if event == "leaked" else None
+                if held and isinstance(short, int) and short > 0:  # UX-1457: a partial refill still owes the rest
+                    self.outstanding[key] = (held[0], short, held[2])
         except (ValueError, KeyError, TypeError, AttributeError):  # UX-1455: a sandbox-exit row has `pid: null`
             return
+
+    def settle(self, key: tuple, tool: str, owed: int, landed: int) -> None:
+        """A refill closes its key at once, or leaves it owed the rest, whether or not its row lands."""
+        held = self.outstanding.pop(key, None)
+        if landed < owed:
+            self.outstanding[key] = (tool, owed - landed, held[2] if held else "")
 
 
 def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int, str]]:
@@ -376,7 +593,9 @@ def _host_pid_namespace() -> str:
         return ""
 
 
-def _holder_is_gone(pid: int, inv: str = "", pidns: str = "", members=None) -> bool:
+def _holder_is_gone(
+    pid: int, inv: str = "", pidns: str = "", members: Union[Callable[[], tuple], tuple, None] = None
+) -> bool:
     """UX-852: `kill(pid, 0)` raising `ProcessLookupError` is the
     liveness test - any other outcome (alive, or a signal this process
     may not send) is treated as "cannot tell", not as gone.
@@ -391,7 +610,8 @@ def _holder_is_gone(pid: int, inv: str = "", pidns: str = "", members=None) -> b
     if pidns and pidns != host_ns:
         if sandbox_gone:
             return True
-        table, unknown = members if members is not None else _pid_namespace_members()
+        walked = members() if callable(members) else members or _pid_namespace_members()  # UX-1459: walked on need
+        table, unknown = walked
         if pidns in unknown or "*" in unknown:
             return False
         in_ns = table.get(pidns)
@@ -400,26 +620,38 @@ def _holder_is_gone(pid: int, inv: str = "", pidns: str = "", members=None) -> b
         return sandbox_gone
     try:
         os.kill(pid, 0)
-        return False
     except ProcessLookupError:
         return True
     except OSError:
         return False
+    return _is_zombie(pid)
+
+
+def _is_zombie(pid: int) -> bool:
+    """UX-1462 review 4: a killed, unreaped holder (state `Z`) still answers `kill(pid, 0)` - it is gone."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
+            stat = handle.read()
+    except OSError:
+        return False
+    return stat.rpartition(")")[2].split()[:1] == ["Z"]
 
 
 def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
-    """UX-1451: the outstanding holders judged gone, as `(key, tool,
-    tokens, element)`, with one /proc scan shared by every namespaced
-    holder of this read. UX-1451 review: a holder that released before
-    it exited is gone with no debt, so only an acquire the tail still
+    """UX-1451: the outstanding holders judged gone, as `(key, tool, tokens,
+    element)`, with at most one /proc scan shared by every namespaced
+    holder of this audit. UX-1451 review: only an acquire the tail still
     holds, unchanged, after the liveness test is returned."""
-    members = None
+    walked: list[tuple] = []
+
+    def members() -> tuple:
+        if not walked:
+            walked.append(_pid_namespace_members())
+        return walked[0]
+
     judged = []
     for key, held in list(holders.refresh().items()):
-        pid, inv, pidns = key
-        if pidns and members is None:
-            members = _pid_namespace_members()
-        if _holder_is_gone(pid, inv, pidns, members):
+        if _holder_is_gone(key[0], key[1], key[2], members):
             judged.append((key, held))
     if not judged:
         return []
@@ -434,12 +666,36 @@ def _namespace_unsure(key: tuple) -> bool:
     return bool(pidns and pidns != _host_pid_namespace()) or bool(inv and not pidns)
 
 
-def _write_tokens(fd: int, n: int) -> int:
-    """UX-1453 review: the tokens a nonblocking FIFO actually took - a full one takes fewer than asked."""
-    try:
-        return os.write(fd, b"+" * n)
-    except BlockingIOError:
-        return 0
+#: UX-1460 review 2: set in the sandbox only when an audit refunds wrapper holders - the wrapper's
+#: refused `release` withholds its tokens for that refund, and pays them back itself with none.
+AUDITED_ENV = "BST_TRACE_JOBSERVER_AUDITED"
+
+
+def wrapper_audit_owned(controller, broker) -> bool:
+    """Whether a wrapper holder's open `acquire` will be audited: a broker, or a controller auditing itself."""
+    return broker is not None or (controller is not None and not controller.broker_owns_audit)
+
+
+def _refills_by_cause(path: str) -> tuple[dict, dict]:
+    """UX-1462: tokens written back, by what returned them; `surplus` is a mint, never a refill.
+    Beside them the last `final` row, `{}` with none - one streamed pass (UX-1462 review)."""
+    causes = {"sandbox_exit": 0, "wrapper_audit": 0, "drain_back": 0}
+    final: dict = {}
+    for row in iter_jsonl_rows(path):
+        if not isinstance(row, dict):
+            continue
+        if row.get("event") == "final":
+            final = row
+        tokens = row.get("tokens")
+        if not isinstance(tokens, int):
+            continue
+        if row.get("event") == "drain":
+            causes["drain_back"] += tokens
+        elif row.get("event") == "repaid" and row.get("cause") in causes:  # UX-1462 review 2: a late refill
+            causes[row["cause"]] += tokens
+        elif row.get("event") == "leaked":
+            causes["sandbox_exit" if row.get("pid") is None else "wrapper_audit"] += tokens
+    return causes, final
 
 
 class PoolController:
@@ -463,6 +719,10 @@ class PoolController:
     """
 
     surplus_max = 0  # UX-1454: the highest vault reading above the pool so far
+    clock = staticmethod(time.monotonic)  # UX-1463: a guard scripts it
+    idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: estimated from the vault's readable count
+    _vault_at = None  # UX-1463: (clock, readable) at the last sample
+    _peer_unknown: Optional[str] = None  # UX-1462 review 4: set by `stop`
 
     def __init__(
         self,
@@ -532,7 +792,8 @@ class PoolController:
         # `fixed` mode's report reads this without ever constructing one.
         self.stopped = True
         self.ledger_path = ledger_path
-        self._holders: Optional[_HolderTail] = None
+        self._holders = _HolderTail(ledger_path) if ledger_path else None
+        self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
         if ledger_path:
             open(ledger_path, "w", encoding="utf-8").close()  # truncate/create
         os.set_blocking(fd, False)  # a withdrawal must never block on a client
@@ -611,7 +872,9 @@ class PoolController:
             withheld = self.memory_gate.withhold(self.pool) if self.memory_gate else None
             if withheld:
                 return "hold", withheld
-            os.write(self.fd, b"+")
+            put = _put_tokens(self.fd, 1)
+            if put.unsent:
+                return "hold", "vault full" if put.error is None else f"vault refused: {put.error.strerror}"
             self.pool += 1
             return "add", f"busy {busy_cores}<capacity-1, streak 2"
         return "hold", f"busy {busy_cores}<capacity-1, streak {self._below_streak}"
@@ -653,11 +916,22 @@ class PoolController:
             "action": action,
             "reason": reason,
         }
-        if self.ledger_path:
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        _append_row(self.ledger_path, row)
+        self._sample_vault()
         self._note_surplus()
         return row
+
+    def _sample_vault(self) -> None:
+        """UX-1463: idle counts tokens unread at both ends of an interval, vault_empty one with none at either end.
+        Endpoint estimates: the time between two samples is unobserved, so neither bounds the true figure."""
+        now, readable = self.clock(), _readable_tokens(self.fd)
+        if self._vault_at is not None:
+            dt, was = now - self._vault_at[0], self._vault_at[1]
+            idle = min(readable, was)
+            self.idle_token_s += idle * dt
+            self.vault_empty_s += dt if readable == 0 and was == 0 else 0.0
+            self.sampled_s += dt
+        self._vault_at = (now, readable)
 
     def _note_surplus(self) -> None:
         """UX-1454: the vault never holds more than the pool lent out; more was minted - named once per growth, never absorbed."""
@@ -666,54 +940,54 @@ class PoolController:
             return
         self.surplus_max = surplus
         if self.ledger_path:
-            row = {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()}
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+            _append_row(self.ledger_path, {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()})
 
     def audit_leaks(self) -> list[dict]:
         """UX-852: outstanding wrapper tokens vs. the process table.
 
-        Rebuilt fresh from `ledger_path` every call: a wrapper `acquire`
-        row is outstanding until a `release` *or a `leaked` row of this
-        method's own* closes it, so a pid this call already refilled
-        never surfaces again on a later read of the same file - no
-        separate "already handled" state to keep in sync with it.
-        `_holder_is_gone` is the liveness test. Returns the `leaked`
+        A wrapper `acquire` row is outstanding until a `release` or a
+        `leaked` row closes it; UX-1459: a refill closes it in
+        `_HolderTail` at once, so a `leaked` row the disk refused never
+        refills twice. `_holder_is_gone` is the liveness test. Returns the `leaked`
         rows this call wrote. A no-op when `broker_owns_audit` - the
         `Broker` this ledger also belongs to is the sole auditor.
         """
-        if not self.ledger_path or self.broker_owns_audit:
+        holders = self._holders
+        if holders is None or self.broker_owns_audit:
             return []
-        self._holders = self._holders or _HolderTail(self.ledger_path)
-        leaked_rows = []
-        for key, tool, tokens, _element in _gone_holders(self._holders):
+        leaked_rows, self._dead_unpaid = [], {}
+        for key, tool, tokens, _element in _gone_holders(holders):
             pid = key[0]
-            try:
-                os.write(self.fd, b"+" * tokens)
-            except OSError:
+            landed = _put_tokens(self.fd, tokens).landed
+            if landed < tokens:
+                self._dead_unpaid[key] = tokens - landed  # UX-1462 review 4: verified dead, owed the rest
+            if not landed:
                 continue
+            holders.settle(key, tool, tokens, landed)
             row = {
                 "event": "leaked",
                 "tool": tool,
                 "pid": pid,
-                "tokens": tokens,
+                "tokens": landed,
                 "t": time.time(),
                 **_holder_fields(key),
+                **_shortfall(tokens, landed),
             }
-            with open(self.ledger_path, "a", encoding="utf-8") as ledger:
-                ledger.write(json.dumps(row, separators=(",", ":")) + "\n")
+            _append_row(self.ledger_path, row)
             leaked_rows.append(row)
         return leaked_rows
 
     def _run(self) -> None:
-        while not self._stop.is_set():
-            self.tick()
-            self._stop.wait(self.interval_s)
+        try:
+            _run_guarded(self, self.tick, self.interval_s, "pool")
+        finally:
+            _thread_exits()
 
     def _run_audit(self) -> None:
-        while not self._stop.is_set():
-            self.audit_leaks()
-            self._stop.wait(JOBSERVER_AUDIT_INTERVAL_S)
+        try:
+            _run_guarded(self, self.audit_leaks, JOBSERVER_AUDIT_INTERVAL_S, "audit")
+        finally:
+            _thread_exits()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -722,16 +996,18 @@ class PoolController:
             self._audit_thread = threading.Thread(target=self._run_audit, daemon=True)
             self._audit_thread.start()
 
-    def stop(self) -> None:
+    def stop(self, peer_unknown: Optional[str] = None) -> None:
+        """`peer_unknown` (UX-1462 review 4): why another vault writer may still move tokens - no audit, no count."""
+        self._peer_unknown = peer_unknown
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=self.interval_s + 1.0)
+            self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
             if self._thread.is_alive():
                 # UX-845's verifier: the first join can be outlived by a
                 # tick already in flight - `close_jobserver` removing the
                 # FIFO under it is the hazard, so wait once more rather
                 # than trust the first timeout.
-                self._thread.join(timeout=2.0)
+                self._thread.join(timeout=2 * _STOP_GRACE_S)
             self.stopped = not self._thread.is_alive()
         if self._audit_thread is not None:
             # UX-852's verifier: the audit writes the same fd, so it too
@@ -741,6 +1017,43 @@ class PoolController:
             if self._audit_thread.is_alive():
                 self._audit_thread.join(timeout=2.0)
             self.stopped = self.stopped and not self._audit_thread.is_alive()
+        if self.stopped and not peer_unknown:  # UX-1462 review 3: a worker still running owns the tokens
+            self.audit_leaks()  # UX-1462: a holder killed after the last audit is refilled before the books close
+        self._write_final()
+
+    def _write_final(self) -> None:
+        """UX-1462: the books at stop, vault + outstanding == pool; a broker's later row balances what it lent."""
+        self._sample_vault()
+        if not self.ledger_path or self._holders is None:
+            return
+        vault = _count_tokens(self.fd) if self.stopped and not self._peer_unknown else None
+        if vault is None:
+            row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
+            unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED
+            _append_row(self.ledger_path, row | {"balanced": None, "unknown": unknown, "t": time.time()})
+            return
+        holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
+        debt, outstanding = _dead_and_live(holders, self._dead_unpaid)
+        row = {
+            "event": "final",
+            "source": "controller",
+            "ceiling": self.ceiling,
+            "pool": self.pool,
+            "vault": vault,
+            "lent": 0,
+            "debt": debt,
+            "holders": len(holders),
+            "outstanding": outstanding,
+            "refills": _refills_by_cause(self.ledger_path)[0],
+            "surplus": self.surplus_max,
+            "balanced": None if self.broker_owns_audit else vault + outstanding == self.pool and not self.surplus_max,
+            "unknown": _BROKERS_VERDICT if self.broker_owns_audit else None,
+            "idle_token_s": round(self.idle_token_s, 3),
+            "vault_empty_s": round(self.vault_empty_s, 3),
+            "sampled_s": round(self.sampled_s, 3),
+            "t": time.time(),
+        }
+        _append_row(self.ledger_path, row)
 
 
 class Broker:
@@ -761,6 +1074,8 @@ class Broker:
     """
 
     surplus = 0  # UX-1454: tokens clients returned beyond their grant, kept out of the vault
+    _peer_unknown: Optional[str] = None  # UX-1462 review 4: set by `stop`
+    _peer_unsent = 0
 
     def __init__(
         self,
@@ -794,8 +1109,11 @@ class Broker:
         # tokens back to the still-running element's proxy).
         self.leaks = 0
         self.tokens_refilled = 0
+        self.debt: dict[str, dict[str, int]] = {}  # UX-1462 review: exit refunds unpaid, by cause
+        self.unsent = 0  # UX-1462 review 3: read from the vault, refused on the way back
         self.ledger_path = ledger_path
-        self._holders: Optional[_HolderTail] = None
+        self._holders = _HolderTail(ledger_path) if ledger_path else None
+        self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
         self.decisions_path = scratch.get("decisions")
         self.proxies_dir = scratch.get("proxies_dir")
         # UX-850: memory is a second resource the pool reads - withheld
@@ -811,6 +1129,8 @@ class Broker:
         self._pid_map_read_at = 0.0
         self._decisions_read = 0
         self._done_seen: set = set()
+        self._done_lock = threading.Lock()
+        self._booked: set = set()  # (element, cause): an exit debt's incident row already written
         self.interval_s = JOBSERVER_BROKER_INTERVAL_S
         self._stop = threading.Event()
         self._thread = None
@@ -864,9 +1184,7 @@ class Broker:
         return None if max_jobs is None else max(0, max_jobs - 1)
 
     def _log(self, row: dict) -> None:
-        if self.ledger_path:
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        _append_row(self.ledger_path, row)
 
     def note_running(self, element: str, max_jobs: Optional[int] = None) -> None:
         """A sandbox for `element` started (the shim's own decision row)."""
@@ -887,33 +1205,87 @@ class Broker:
         fd = self.proxy_fds.get(element)
         if fd is None:
             return
-        drained = 0
+        # UX-1462 review 2: owed in full before any I/O; the drain re-tags only what it reads.
+        owed, self.granted[element] = self.granted[element], 0
+        self._owe(element, "undrained", owed)
+        self._drain_proxy(element, fd)
+        if element in self.debt:
+            self._repay(element)
+        self._close_holders_of(element)
+
+    def _drain_proxy(self, element: str, fd: int) -> None:
+        """UX-1462 review 2: each byte read retires one `undrained` token as `drain_back`; a clean empty
+        proxy leaves the rest to a holder gone with the sandbox (`sandbox_exit`). A failing read keeps
+        it `undrained`, re-read on the next tick and at stop - never refunded from nothing."""
+        surplus = 0
         while True:
             try:
                 if not os.read(fd, 1):
                     break
             except BlockingIOError:
                 break
-            drained += 1
-        # UX-1454: only what was granted goes home; more is a client minting tokens.
-        surplus = max(0, drained - self.granted[element])
-        drained -= surplus
+            except OSError:
+                self._note_surplus_of(element, surplus)
+                return
+            if self.debt.get(element, {}).get("undrained"):
+                self._move(element, "undrained", "drain_back")
+            else:
+                surplus += 1  # UX-1454: only what was granted goes home; more is a client minting tokens
+        self._note_surplus_of(element, surplus)
+        self._move(element, "undrained", "sandbox_exit", self.debt.get(element, {}).get("undrained", 0))
+
+    def _move(self, element: str, source: str, cause: str, tokens: int = 1) -> None:
+        if tokens > 0:
+            owed = self.debt[element]
+            owed[source] -= tokens
+            if not owed[source]:
+                del owed[source]
+            self._owe(element, cause, tokens)
+
+    def _note_surplus_of(self, element: str, surplus: int) -> None:
         if surplus:
             self.surplus += surplus
             self._log({"event": "surplus", "element": element, "tokens": surplus, "t": time.time()})
-        if drained:
-            os.write(self.global_fd, b"+" * drained)
-            self.granted[element] -= drained
-            self.drains += 1
-            self._log({"event": "drain", "element": element, "tokens": drained, "t": time.time()})
-        leaked = self.granted[element]
-        if leaked > 0:
-            os.write(self.global_fd, b"+" * leaked)
-            self.granted[element] = 0
-            self.leaks += 1
-            self.tokens_refilled += leaked
-            self._log({"event": "leaked", "element": element, "pid": None, "tokens": leaked, "t": time.time()})
-        self._close_holders_of(element)
+
+    def _owe(self, element: str, cause: str, tokens: int) -> None:
+        """UX-1462 review 2: the refund `element`'s exit owes the vault, by cause - `drain_back` the
+        proxy's own bytes, `sandbox_exit` those a holder gone with the sandbox took."""
+        if tokens > 0:
+            owed = self.debt.setdefault(element, {})
+            owed[cause] = owed.get(cause, 0) + tokens
+
+    def _repay(self, element: str) -> None:
+        """UX-1462 review: an exited element's refund is a debt until the vault takes it, retried every tick.
+        Review 2: a cause's first attempt is the incident - a `drain` row, and one `leaked` row for a
+        holder's tokens; a later landing is a `repaid` row naming its cause, never a second incident.
+        `undrained` tokens are still in the proxy: never refunded, only re-read (`_settle`)."""
+        for cause, owed in sorted(self.debt.pop(element).items()):
+            if cause == "undrained":
+                self._owe(element, cause, owed)
+                continue
+            first = (element, cause) not in self._booked
+            self._booked.add((element, cause))
+            landed = _put_tokens(self.global_fd, owed).landed
+            if landed < owed:
+                self._owe(element, cause, owed - landed)
+            self.tokens_refilled += landed if cause == "sandbox_exit" else 0
+            row = {"element": element, "tokens": landed, "t": time.time()}
+            if first and cause == "drain_back":
+                self.drains += 1
+                self._log({"event": "drain"} | row | _shortfall(owed, landed))
+            elif first:
+                self.leaks += 1
+                self._log({"event": "leaked", "pid": None} | row | _shortfall(owed, landed))
+            elif landed:
+                self._log({"event": "repaid", "cause": cause} | row)
+
+    def _settle(self) -> None:
+        """Every exit debt, each tick and at stop: a proxy a failing read left `undrained` is re-read first."""
+        _send_home(self)
+        for element in list(self.debt):
+            if self.debt[element].get("undrained") and element not in self.running:
+                self._drain_proxy(element, self.proxy_fds[element])
+            self._repay(element)
 
     @staticmethod
     def _holder_element(key: tuple, element: str, pid_to_element: dict) -> Optional[str]:
@@ -924,37 +1296,21 @@ class Broker:
             return element
         return None if _namespace_unsure(key) else pid_to_element.get(key[0])
 
-    def _holder_tail(self) -> _HolderTail:
-        if self._holders is None:
-            self._holders = _HolderTail(self.ledger_path or "")
-        return self._holders
-
     def _close_holders_of(self, element: str) -> None:
         """UX-1455 review: the exit refund above already paid every token
         this sandbox's holders took, so their acquires close here with no
         refund - the audit must never pay them a second time."""
-        if not self.ledger_path:
+        holders = self._holders
+        if holders is None:
             return
-        holders = self._holder_tail()
         for key, (tool, tokens, own) in list(holders.refresh().items()):
             if self._holder_element(key, own, self.pid_to_element) == element:
-                holders.outstanding.pop(key)
+                holders.outstanding.pop(key, None)  # closed whether or not its row lands (UX-1459)
                 self._log(
                     {"event": "closed", "element": element, "tool": tool, "pid": key[0], "tokens": tokens}
                     | {"cause": "sandbox_exit", "t": time.time()}
                     | _holder_fields(key)
                 )
-
-    def _drain_global(self) -> int:
-        moved = 0
-        while True:
-            try:
-                if not os.read(self.global_fd, 1):
-                    break
-            except BlockingIOError:
-                break
-            moved += 1
-        return moved
 
     def _audit_wrapper_leaks(self, pid_to_element: dict) -> None:
         """UX-854's verifier (point 1): when a `Broker` exists, it is the
@@ -967,35 +1323,45 @@ class Broker:
         `PoolController.audit_leaks`'s own row shape plus `element:
         null`. A pid this call already closed with a `leaked` row does
         not resurface: the next read of `ledger_path` pops it."""
-        if not self.ledger_path:
+        holders = self._holders
+        if holders is None:
             return
-        for key, tool, tokens, own in _gone_holders(self._holder_tail()):
+        self._dead_unpaid = {}
+        for key, tool, tokens, own in _gone_holders(holders):
             pid = key[0]
             element = self._holder_element(key, own, pid_to_element)
             if element is None and _namespace_unsure(key):
                 continue  # ownership ambiguous: the sandbox's exit refund pays it (UX-1451 review)
             if element is not None and element in self.running and element in self.proxy_fds:
-                rest = tokens - _write_tokens(self.proxy_fds[element], tokens)
-                if rest:  # a full proxy: the rest goes home, out of the grant
-                    os.write(self.global_fd, b"+" * rest)
-                    self.granted[element] -= rest
+                landed = _put_tokens(self.proxy_fds[element], tokens).landed  # UX-1457: a full proxy owes the rest
+                self._note_unpaid(key, tokens - landed)
+                if not landed:
+                    continue
+                holders.settle(key, tool, tokens, landed)
                 self.leaks += 1
-                self.tokens_refilled += tokens
+                self.tokens_refilled += landed
                 self._log(
-                    {"event": "leaked", "element": element, "pid": pid, "tokens": tokens, "t": time.time()}
+                    {"event": "leaked", "element": element, "pid": pid, "tokens": landed, "t": time.time()}
                     | _holder_fields(key)
+                    | _shortfall(tokens, landed)
                 )
             else:
-                try:
-                    os.write(self.global_fd, b"+" * tokens)
-                except OSError:
+                landed = _put_tokens(self.global_fd, tokens).landed
+                self._note_unpaid(key, tokens - landed)
+                if not landed:
                     continue
+                holders.settle(key, tool, tokens, landed)
                 self.leaks += 1
-                self.tokens_refilled += tokens
+                self.tokens_refilled += landed
                 self._log(
-                    {"event": "leaked", "tool": tool, "pid": pid, "tokens": tokens, "element": None, "t": time.time()}
+                    {"event": "leaked", "tool": tool, "pid": pid, "tokens": landed, "element": None, "t": time.time()}
                     | _holder_fields(key)
+                    | _shortfall(tokens, landed)
                 )
+
+    def _note_unpaid(self, key: tuple, owed: int) -> None:
+        if owed > 0:
+            self._dead_unpaid[key] = owed  # UX-1462 review 4: verified dead, owed the rest
 
     def tick(self, pid_to_element: Optional[dict] = None) -> None:
         """One control step: whatever is readable on the global FIFO
@@ -1005,38 +1371,35 @@ class Broker:
         every token it can use before the next one sees any. UX-854's
         wrapper-leak audit runs every call, independent of whether the
         global FIFO had anything to distribute this tick."""
+        self._settle()
         self._audit_wrapper_leaks(pid_to_element or {})
-        moved = self._drain_global()
-        if moved == 0:
+        carried = self.unsent
+        if not _drain_vault(self):
             return
         order = sorted((self.running & self.proxy_fds.keys()), key=lambda element: (self.slack_for(element), element))
         # UX-850: read once per tick, not per element - `MemAvailable`
         # moves on the host's own clock, not the broker's ordering.
         mem_available = read_build_memory(self.meminfo_path, *self.cgroup_paths)[0] if self.peak_rss else None
-        remaining = moved
         for element in order:
-            if remaining <= 0:
+            if self.unsent <= 0:
                 break
             cap = self._cap_for(element)
-            room = remaining if cap is None else max(0, cap - self.granted[element])
-            grant_n = min(remaining, room)
+            room = self.unsent if cap is None else max(0, cap - self.granted[element])
+            grant_n = min(self.unsent, room)
             if grant_n <= 0:
                 continue
             grant_n = self._memory_gate(element, grant_n, mem_available)
-            if grant_n <= 0:
-                continue
-            grant_n = _write_tokens(self.proxy_fds[element], grant_n)  # a full proxy takes fewer (UX-1453 review)
+            if grant_n > 0:
+                grant_n = _put_tokens(self.proxy_fds[element], grant_n).landed
             if grant_n <= 0:
                 continue
             self.granted[element] += grant_n
+            self.unsent -= grant_n
             self.grants += 1
-            remaining -= grant_n
             self._log({"event": "grant", "element": element, "tokens": grant_n, "t": time.time()})
-        if remaining > 0:
-            # No running element in the plan could take the rest (every
-            # proxy at its cap, or nothing running yet) - hand it back
-            # rather than let it sit lost in this tick's own read.
-            os.write(self.global_fd, b"+" * remaining)
+        # No running element in the plan could take the rest (every proxy at its cap, or nothing
+        # running yet) - hand it back rather than let it sit lost in this tick's own read.
+        _send_home(self, carried)
 
     def _scan_decisions(self) -> None:
         if not self.decisions_path:
@@ -1069,10 +1432,14 @@ class Broker:
         for name in names:
             if not name.endswith(".done"):
                 continue
-            element = name[: -len(".done")]
-            if element not in self._done_seen:
-                self._done_seen.add(element)
-                self.note_done(element)
+            self._exit_once(name[: -len(".done")])
+
+    def _exit_once(self, element: str) -> None:
+        with self._done_lock:  # UX-1462 review 2: a poll thread past its join and stop() scan at once
+            if element in self._done_seen:
+                return
+            self._done_seen.add(element)
+        self.note_done(element)
 
     def _maybe_refresh_pid_to_element(self) -> None:
         """UX-854: the tracer's own `read_pid_to_element` re-streams the
@@ -1098,21 +1465,122 @@ class Broker:
         self.tick(self.pid_to_element)
 
     def _run(self) -> None:
-        while not self._stop.is_set():
-            self.poll()
-            self._stop.wait(self.interval_s)
+        try:
+            _run_guarded(self, self.poll, self.interval_s, "broker")
+        finally:
+            _thread_exits()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, peer_unknown: Optional[str] = None, peer_unsent: int = 0) -> None:
+        """UX-1462 review 4: `peer_unknown` why another vault writer may still move tokens; `peer_unsent`
+        the admission broker's tokens the vault refused back - owed in this row, the last."""
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=self.interval_s + 1.0)
+            self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
             if self._thread.is_alive():
-                self._thread.join(timeout=2.0)
+                self._thread.join(timeout=2 * _STOP_GRACE_S)
             self.stopped = not self._thread.is_alive()
+        self._peer_unknown, self._peer_unsent = peer_unknown, peer_unsent
+        if not self.stopped or peer_unknown:  # UX-1462 review 3: a writer may be mid-move - touch nothing
+            self._write_final()
+            return
+        self._scan_done()  # UX-1462 review 2: a sandbox that exited after the last poll drains before the books
+        for element in [element for element, tokens in self.granted.items() if tokens]:
+            self._exit_once(element)  # bst has exited by stop: a proxy still lent, its marker never written
+        for element, fd in self.proxy_fds.items():  # UX-1462 review 3: a `+` after an exit refund is a second copy
+            self._drain_proxy(element, fd)
+        self._settle()
+        self._audit_wrapper_leaks(self.pid_to_element)  # UX-1462: the same last audit, the broker's own
+        self._write_final()
+
+    def _write_final(self) -> None:
+        """UX-1462: vault == the controller's pool, read once both stopped. An unpaid exit refund is `debt`
+        (UX-1462 review), a token still lent at the final row `lent`: either one reads unbalanced (review 2)."""
+        if not self.ledger_path or self._holders is None:
+            return
+        refills, controller = _refills_by_cause(self.ledger_path)
+        peer = controller.get("unknown") if controller.get("vault") is None else None  # its counts withheld
+        reason = self._peer_unknown or peer if self.stopped else _OUTLIVED
+        vault = None if reason else _count_tokens(self.global_fd)
+        if reason or vault is None:
+            row = controller | {"event": "final", "source": "broker"} | _UNREAD | {"balanced": None}
+            _append_row(self.ledger_path, row | {"unknown": reason or _UNCOUNTED, "t": time.time()})
+            return
+        holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
+        lent, pool = sum(self.granted.values()), controller.get("pool")
+        dead, outstanding = _dead_and_live(holders, self._dead_unpaid)
+        debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead + self._peer_unsent
+        surplus = controller.get("surplus", 0) + self.surplus  # UX-1462 review 3: a minted token never balances
+        row = controller | {
+            "event": "final",
+            "source": "broker",
+            "vault": vault,
+            "lent": lent,
+            "debt": debt,
+            "holders": len(holders),
+            "outstanding": outstanding,
+            "refills": refills,
+            "surplus": surplus,
+            "balanced": None if pool is None else vault == pool and not lent and not debt and not surplus,
+            "unknown": _NO_POOL if pool is None else None,
+            "t": time.time(),
+        }
+        _append_row(self.ledger_path, row)
+
+
+class PoolShutdown:
+    """UX-1462 review 4: the one shutdown order `run_traced_build` uses. Every writer of the shared vault
+    stops before the last final row is read: admission first (its stop sends `unsent` home), then the
+    controller (its tick grows and withdraws), then the broker, whose row is the definitive one. A thread
+    past its join makes every later row unknown; admission's unpaid tokens are owed in the broker's.
+    `close` is the teardown: an fd a live thread may still use is closed by that thread, not under it."""
+
+    def __init__(self, controller, broker, admission):
+        self.controller, self.broker, self.admission = controller, broker, admission
+
+    def stop(self) -> None:
+        """Every step runs: one that raises makes each later row unknown, and `close` still follows."""
+        unknown, unsent = None, 0
+        if self.admission is not None:
+            unknown = self._step(self.admission, "admission")
+            unsent = self.admission.unsent
+            unknown = unknown or self.admission.unknown or (None if self.admission.stopped else _OUTLIVED)
+        if self.controller is not None:
+            unknown = self._step(self.controller, "pool", peer_unknown=unknown) or unknown
+            unknown = unknown or (None if self.controller.stopped else _OUTLIVED)  # review 5: its row may be refused
+        if self.broker is not None:
+            self._step(self.broker, "broker", peer_unknown=unknown, peer_unsent=unsent)
+
+    @staticmethod
+    def _step(worker, loop: str, **peers) -> Optional[str]:
+        try:
+            worker.stop(**peers)
+        except Exception as exc:
+            _append_row(
+                worker.ledger_path,
+                {"event": "error", "loop": f"{loop}-stop", "error": _error_text(exc), "t": time.time()},
+            )
+            return _STOP_RAISED
+        return None
+
+    def close(self, *fds: Optional[int]) -> None:
+        """Each fd closed now, or - while any pool thread outlives its join - handed to those threads, the
+        last of which closes it as it exits: a resumed worker never writes into a reused fd number."""
+        workers = (self.admission, self.controller, self.broker)
+        threads = [getattr(worker, name, None) for worker in workers for name in ("_thread", "_audit_thread")]
+        with _HANDOFF_LOCK:
+            live = {thread for thread in threads if thread is not None and thread.is_alive() and thread not in _EXITED}
+            for fd in fds:
+                if fd is None:
+                    continue
+                if live:
+                    _HANDED.append((fd, set(live)))
+                else:
+                    with contextlib.suppress(OSError):
+                        os.close(fd)
 
 
 class AdmissionBroker:
@@ -1147,6 +1615,8 @@ class AdmissionBroker:
         self._requests_read = 0
         self._pending: list[dict] = []
         self.grants = 0
+        self.unsent = 0  # UX-1462 review 3: read from the vault, refused on the way back
+        self.unknown: Optional[str] = None  # UX-1462 review 5: why its stop could not count every token
         self.interval_s = JOBSERVER_BROKER_INTERVAL_S
         self._stop = threading.Event()
         self._thread = None
@@ -1157,9 +1627,7 @@ class AdmissionBroker:
         return self.plan.get(element, self.median_slack)
 
     def _log(self, row: dict) -> None:
-        if self.ledger_path:
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        _append_row(self.ledger_path, row)
 
     def _scan_requests(self) -> None:
         try:
@@ -1181,17 +1649,6 @@ class AdmissionBroker:
             self._pending.append({"element": element, "pid": pid, "t": row.get("t", 0.0)})
         self._requests_read = len(lines)
 
-    def _drain_global(self) -> int:
-        moved = 0
-        while True:
-            try:
-                if not os.read(self.global_fd, 1):
-                    break
-            except BlockingIOError:
-                break
-            moved += 1
-        return moved
-
     def tick(self) -> None:
         """One control step: rank everything still pending by slack (ties,
         and anything `plan` never named, by arrival - `t`), then hand out
@@ -1199,36 +1656,33 @@ class AdmissionBroker:
         mutation this guards against is exactly "sort by arrival" alone -
         a later, least-slack arrival would then never overtake an
         earlier, high-slack one."""
+        _send_home(self)
         self._scan_requests()
         if not self._pending:
             return
-        remaining = self._drain_global()
-        if remaining <= 0:
+        carried = self.unsent
+        if not _drain_vault(self):
             return
         order = sorted(self._pending, key=lambda request: (self.slack_for(request["element"]), request["t"]))
-        granted = []
         for request in order:
-            if remaining <= 0:
+            if self.unsent <= 0:
                 break
             fd = self.proxy_fds.get(request["element"])
-            if fd is None:
+            if fd is None or _put_tokens(fd, 1).unsent:
                 continue
-            os.write(fd, b"+")
-            remaining -= 1
+            self.unsent -= 1
+            self._pending.remove(request)  # at once: a tick that raises later never admits it twice
             self.grants += 1
-            granted.append(request)
             self._log(
                 {"event": "admission_grant", "element": request["element"], "pid": request["pid"], "t": time.time()}
             )
-        for request in granted:
-            self._pending.remove(request)
-        if remaining > 0:
-            os.write(self.global_fd, b"+" * remaining)
+        _send_home(self, carried)
 
     def _run(self) -> None:
-        while not self._stop.is_set():
-            self.tick()
-            self._stop.wait(self.interval_s)
+        try:
+            _run_guarded(self, self.tick, self.interval_s, "admission")
+        finally:
+            _thread_exits()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -1237,7 +1691,14 @@ class AdmissionBroker:
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=self.interval_s + 1.0)
+            self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
             if self._thread.is_alive():
-                self._thread.join(timeout=2.0)
+                self._thread.join(timeout=2 * _STOP_GRACE_S)
             self.stopped = not self._thread.is_alive()
+        if self.stopped:  # UX-1462 review 3: what the vault refused back goes home once, as `Broker._settle` does
+            for fd in self.proxy_fds.values():  # UX-1462 review 4: a grant no shim read goes home with it
+                try:
+                    _drain_into_unsent(self, fd)
+                except OSError:
+                    self.unknown = _UNCOUNTED  # review 5: the proxy cannot be inspected; closing it may lose a token
+            _send_home(self)

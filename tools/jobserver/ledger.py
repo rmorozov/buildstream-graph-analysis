@@ -12,7 +12,7 @@ import os
 import statistics
 from typing import Optional
 
-from ._jsonl import jsonl_rows
+from ._jsonl import iter_jsonl_rows, jsonl_rows
 from .pool import _PSI_CPU_PATH, _PSI_MEMORY_PATH
 
 #: `UX-892`: how many points one element's width series may publish.
@@ -211,7 +211,7 @@ def summarize_jobserver_ledger(path: str, ceiling: int) -> tuple[int, int, int]:
     """
     moves, pool_min, pool_max = 0, ceiling - 1, ceiling - 1
     seen = False
-    for row in jsonl_rows(path):
+    for row in iter_jsonl_rows(path):
         try:
             pool = row["pool"]
             action = row["action"]
@@ -228,14 +228,17 @@ def summarize_jobserver_ledger(path: str, ceiling: int) -> tuple[int, int, int]:
 def summarize_jobserver_leaks(path: str) -> tuple[int, int]:
     """`(leaks, tokens_refilled)` from a `PoolController` ledger's own
     `leaked` rows (UX-852) - the same skip-per-row tolerance as
-    `summarize_jobserver_ledger` for the shapes this file shares."""
+    `summarize_jobserver_ledger` for the shapes this file shares. UX-1462
+    review 2: a `repaid` row refills a leak already counted, never a new one."""
     leaks, tokens_refilled = 0, 0
-    for row in jsonl_rows(path):
+    for row in iter_jsonl_rows(path):
         try:
+            if row["event"] == "repaid" and row["cause"] != "drain_back":
+                tokens_refilled += int(row["tokens"])
             if row["event"] != "leaked":
                 continue
             tokens_refilled += int(row["tokens"])
-        except (ValueError, KeyError):
+        except (ValueError, KeyError, TypeError):
             continue
         leaks += 1
     return leaks, tokens_refilled
@@ -244,8 +247,45 @@ def summarize_jobserver_leaks(path: str) -> tuple[int, int]:
 def count_rss_withheld(path: str) -> int:
     """UX-1134: `hold` rows the no-plan `MemoryGate` caused (`rss ...` reason)."""
     return sum(
-        1 for row in jsonl_rows(path) if row.get("action") == "hold" and str(row.get("reason", "")).startswith("rss ")
+        1
+        for row in iter_jsonl_rows(path)
+        if row.get("action") == "hold" and str(row.get("reason", "")).startswith("rss ")
     )
+
+
+#: UX-1462: the `final` row's fields `jobserver_pool.conservation` publishes.
+CONSERVATION_KEYS = (
+    "balanced",
+    "unknown",
+    "ceiling",
+    "pool",
+    "vault",
+    "lent",
+    "debt",
+    "holders",
+    "outstanding",
+    "surplus",
+)
+
+
+def summarize_jobserver_books(path: Optional[str]) -> dict:
+    """UX-1462: the last `final` row (the broker's when one ran, it stops second) as
+    `conservation` and `leaks_by_cause`; UX-1463's `token_seconds` beside them; all `None` with no row."""
+    final = None
+    for row in iter_jsonl_rows(path):
+        if isinstance(row, dict) and row.get("event") == "final":
+            final = row
+    if final is None:
+        return {"conservation": None, "leaks_by_cause": None, "token_seconds": None}
+    return {
+        "conservation": {key: final.get(key) for key in CONSERVATION_KEYS},
+        "leaks_by_cause": final.get("refills"),
+        "token_seconds": {
+            "idle_token_s": final.get("idle_token_s"),
+            "vault_empty_s": final.get("vault_empty_s"),
+            "sampled_s": final.get("sampled_s"),
+        },
+    }
 
 
 def _admission_pool_block(admission_status_path: Optional[str]) -> Optional[dict]:
@@ -301,6 +341,7 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
         "controller_stopped": controller_stopped,
         "leaks": leaks,
         "tokens_refilled": tokens_refilled,
+        **summarize_jobserver_books(jobserver_ledger_path if capture["jobserver_pool_mode"] == "dynamic" else None),
     }
     if plan_path and broker_status_path and os.path.exists(broker_status_path):
         with open(broker_status_path, encoding="utf-8") as handle:

@@ -380,6 +380,10 @@ tools/jobserver/__init__.py  the jobserver subtool's declared surface; only
 tools/jobserver/pool.py      the FIFO, the pool controller and the broker
 tools/jobserver/ledger.py    the ledger's rows, and `report_block()`
 tools/jobserver/_jsonl.py    the one tolerant JSON-lines read they share
+tools/jobserver/decisions.py  the decision name `pool.py` compares against,
+                         spelled alike in the shim
+tools/jobserver/fdlimit.py   the soft open-file limit raised to what the proxy
+                         FIFOs need, or a refusal naming it
 tools/jobserver/cached_logs.py  admission's `cached-logs` ranking, read from
                          `bst artifact log`
 tools/jobserver/memory.py    the gate that withholds a token for measured RSS

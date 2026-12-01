@@ -123,6 +123,7 @@ from .jobserver import (
     cached_log_ranking,
     close_jobserver,
     create_jobserver_proxies,
+    fit_proxies_under_fd_limit,
     follow_sandbox_roots,
     jobserver_auth_style,
     open_jobserver,
@@ -141,7 +142,7 @@ from .jobserver import (
     tokens_by_element,
 )
 from .jobserver.memory import opening_share, read_build_memory, read_cgroup_limit_bytes
-from .jobserver.pool import capped_width, opening_seed
+from .jobserver.pool import AUDITED_ENV, PoolShutdown, capped_width, opening_seed, wrapper_audit_owned
 
 #: UX-901: `JOBSERVER_SERIES_CAP`/`summarize_jobserver_ledger`/
 #: `summarize_jobserver_tokens_by_element`/`tokens_by_element` are
@@ -275,6 +276,14 @@ def write_bwrap_shim(shim_dir: str) -> str:
     # bst runs the shim as this user; the owner's bit is all PATH needs.
     os.chmod(shim_path, st.st_mode | stat.S_IXUSR)
     return shim_path
+
+
+def _fit_proxy_fds(elements: int, admission: bool) -> None:
+    """UX-1464: refuse before any FIFO exists, not EMFILE mid-creation; the admission set doubles the need."""
+    try:
+        fit_proxies_under_fd_limit(elements, 2 if admission else 1)
+    except ValueError as error:
+        raise TraceError(str(error)) from error
 
 
 class CaptureInterrupted(TraceError):
@@ -2549,6 +2558,14 @@ def _write_kinds_read(
     return jobserver_kinds_warning(jobserver, element_kinds, diagnostic, path)
 
 
+def _name_the_auditor(env: dict, controller, broker, jobserver_on: bool) -> None:
+    """UX-1460 review 2: a refused release withholds tokens only for an audit that will refund them."""
+    if jobserver_on and wrapper_audit_owned(controller, broker):
+        env[AUDITED_ENV] = "1"
+    else:
+        env.pop(AUDITED_ENV, None)
+
+
 def run_traced_build(
     project_dir: str,
     cmd: list[str],
@@ -2953,6 +2970,7 @@ def run_traced_build(
             )
             proxies_dir = os.path.join(bind_dir, "proxies")
             if element_kinds and slack_plan is not None:
+                _fit_proxy_fds(len(element_kinds), admission_pool_size is not None)
                 proxy_fds = create_jobserver_proxies(proxies_dir, element_kinds)
                 env["BST_TRACE_PROXY_DIR"] = proxies_dir
                 broker = Broker(
@@ -2997,7 +3015,9 @@ def run_traced_build(
             else:
                 env.pop("BST_TRACE_PROXY_DIR", None)
                 env.pop("BST_TRACE_ADMISSION_BROKER_DIR", None)
+            _name_the_auditor(env, pool_controller, broker, jobserver_on=True)
         else:
+            _name_the_auditor(env, None, None, jobserver_on=False)
             env.pop("BST_TRACE_JOBSERVER", None)
             env.pop("BST_TRACE_JOBSERVER_AUTH", None)
             env.pop("BST_TRACE_JOBSERVER_AUTH_MAP", None)
@@ -3097,19 +3117,15 @@ def run_traced_build(
             # `CaptureInterrupted`, carrying whether Plane 2 survived.
             interrupted = True
         finally:
-            # UX-845: stopped before `copy_out` reads its ledger, and
-            # before the FIFO it writes to closes underneath it.
-            if pool_controller is not None:
-                pool_controller.stop()
-                if jobserver_status_path is not None:
+            # UX-845/849/1005: stopped before `copy_out` reads the ledger and before the fds close below;
+            # UX-1462 review 4: in one order - admission, controller, broker - so the last final row is definitive.
+            shutdown = PoolShutdown(pool_controller, broker, admission_broker)
+            try:
+                shutdown.stop()
+                if pool_controller is not None and jobserver_status_path is not None:
                     with open(jobserver_status_path, "w", encoding="utf-8") as handle:
                         json.dump({"controller_stopped": pool_controller.stopped}, handle)
-            # UX-849: stopped for the same reason `pool_controller` is -
-            # before `copy_out` reads the shared ledger it also writes
-            # to, and before the proxy fds it holds are closed below.
-            if broker is not None:
-                broker.stop()
-                if broker_status_path is not None:
+                if broker is not None and broker_status_path is not None:
                     with open(broker_status_path, "w", encoding="utf-8") as handle:
                         json.dump(
                             {
@@ -3123,45 +3139,37 @@ def run_traced_build(
                             },
                             handle,
                         )
-            # UX-1005 track C: stopped for the same reason `broker` is -
-            # before `copy_out`/`close_jobserver` reach what it still
-            # holds open. `admission_status_path` carries the pool's own
-            # size and the ranked-grant count out, the same shape
-            # `broker_status_path` already uses.
-            if admission_broker is not None:
-                admission_broker.stop()
-            if admission_status_path is not None and admission_pool_size is not None:
-                wait_total_us = sum(
-                    admission_wait_by_element(read_jobserver_ledger(captured_jobserver_ledger)).values()
-                )
-                with open(admission_status_path, "w", encoding="utf-8") as handle:
-                    json.dump(
-                        {
-                            "pool_size": admission_pool_size,
-                            "wait_total_us": wait_total_us,
-                            "ranked_grants": (admission_broker.grants if admission_broker is not None else 0),
-                            "ranking_source": admission_ranking_source,
-                        },
-                        handle,
+                # UX-1005 track C: `admission_status_path` carries the pool's own size and the ranked-grant
+                # count out, the same shape `broker_status_path` already uses.
+                if admission_status_path is not None and admission_pool_size is not None:
+                    wait_total_us = sum(
+                        admission_wait_by_element(read_jobserver_ledger(captured_jobserver_ledger)).values()
                     )
-            for fd in proxy_fds.values():
-                with contextlib.suppress(OSError):
-                    os.close(fd)
-            for fd in admission_proxy_fds.values():
-                with contextlib.suppress(OSError):
-                    os.close(fd)
-            copy_out()
-            # UX-883: the elements UX-878's compiler-safe scrub silently
-            # narrowed - named here, before `close_jobserver` removes
-            # the FIFO whose dirname the probe cache is keyed under.
-            for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
-                print(line, file=sys.stderr)
-            if jobserver_fifo:
-                auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
-                decisions = read_jobserver_decisions(captured_decisions)
-                for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
+                    with open(admission_status_path, "w", encoding="utf-8") as handle:
+                        json.dump(
+                            {
+                                "pool_size": admission_pool_size,
+                                "wait_total_us": wait_total_us,
+                                "ranked_grants": (admission_broker.grants if admission_broker is not None else 0),
+                                "ranking_source": admission_ranking_source,
+                            },
+                            handle,
+                        )
+                copy_out()
+                # UX-883: the elements UX-878's compiler-safe scrub silently
+                # narrowed - named here, before `close_jobserver` removes
+                # the FIFO whose dirname the probe cache is keyed under.
+                for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
                     print(line, file=sys.stderr)
-            close_jobserver(jobserver_fifo, jobserver_fd)
+                if jobserver_fifo:
+                    auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
+                    decisions = read_jobserver_decisions(captured_decisions)
+                    for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
+                        print(line, file=sys.stderr)
+            finally:
+                # UX-1462 review 5: whatever a step above raised; a pool thread past its join closes them on exit.
+                shutdown.close(*proxy_fds.values(), *admission_proxy_fds.values(), jobserver_fd)
+                close_jobserver(jobserver_fifo, None)
         if interrupted:
             raise CaptureInterrupted(
                 "the capture was interrupted; the trace captured so far was kept", raw_log_refused=refused[0]
@@ -10965,6 +10973,17 @@ def _CompactRawHelp(prog):
     return CompactRawHelp(prog)
 
 
+def _jobserver_width(text: str) -> int:
+    """UX-1465: `--jobserver`'s argparse `type` - a pool of no tokens, or a negative one, is a usage error."""
+    try:
+        width = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {text!r}") from None
+    if width < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a width the pool can honour (a positive integer)")
+    return width
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     """`argv` defaults to `sys.argv[1:]`, as argparse does.
 
@@ -11043,7 +11062,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     run_parser.add_argument(
         "--jobserver",
-        type=int,
+        type=_jobserver_width,
         default=None,
         metavar="N",
         help="Bind an N-token jobserver into every sandbox (UX-679); `bga` also takes auto|N|off (UX-851).",

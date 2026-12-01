@@ -107,7 +107,7 @@ def test_a_stopped_then_continued_wrapper_keeps_its_tokens_until_it_exits(tmp_pa
 @pytest.mark.parametrize("shell", SHELLS)
 @pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT], ids=lambda s: s.name)
 def test_a_signal_during_repayment_pays_once_and_still_kills(tmp_path, shell, sig):
-    """The tool has exited and the bytes are back; the signal lands while the release row is written."""
+    """The tool has exited; the signal lands while the release row is written, before the bytes go back (UX-1460 review)."""
     slow, writing = tmp_path / "slow", tmp_path / "writing"
     real_date = shutil.which("date")
     stub = tmp_path / "datebin" / "date"
@@ -140,7 +140,7 @@ def test_a_signal_during_repayment_pays_once_and_still_kills(tmp_path, shell, si
     else:
         proc.kill()
         pytest.fail("the release row was never written")
-    assert _readable(fd) == POOL, "the bytes went home before the row"
+    assert _readable(fd) == 0, "the row lands before the bytes go home"
     os.kill(proc.pid, sig)
     proc.wait(timeout=10)
     assert _readable(fd) == POOL, "paid back once: neither lost nor doubled"

@@ -15,6 +15,7 @@ tracer imports these names directly, by name.
 
 from . import pool as _pool
 from .cached_logs import cached_log_ranking, parse_cached_build_seconds, rank_admission, read_cached_build_log
+from .fdlimit import fit_proxies_under_fd_limit
 from .ledger import (
     JOBSERVER_SERIES_CAP,
     admission_wait_by_element,
@@ -68,6 +69,7 @@ __all__ = [
     "cached_log_ranking",
     "close_jobserver",
     "create_jobserver_proxies",
+    "fit_proxies_under_fd_limit",
     "follow_sandbox_roots",
     "jobserver_auth_style",
     "open_jobserver",

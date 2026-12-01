@@ -199,7 +199,13 @@ bga_hold() {
             ;;
     esac
 
-    cap=${BST_TRACE_WRAPPER_CAP:-$(nproc 2>/dev/null || echo 1)}
+    cap=${BST_TRACE_WRAPPER_CAP:-}
+    case $cap in # UX-1465: only a positive integer of at most 6 numerals is a cap (dd refuses a wider one)
+        '' | *[!0-9]* | ???????*) cap= ;;
+        *[!0]*) ;;
+        *) cap= ;;
+    esac
+    [ -n "$cap" ] || cap=$(nproc 2>/dev/null || echo 1)
     # One `dd`, one `read(2)` of up to `$cap` bytes: a short read is
     # the tokens there are, and an empty pool is EAGAIN (`|| :` under
     # `set -e`). UX-1386: `if=`, not stdin - uutils dd ignores `iflag`

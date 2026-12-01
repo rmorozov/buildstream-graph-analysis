@@ -3555,10 +3555,7 @@ def resolve_jobserver_ceiling(
         ceiling = int(value)
     except ValueError:
         return None, None, None
-    # A pool of no tokens is the mode off; a negative one is a typo the
-    # tracer's own parser reports (UX-851's verifier).
-    if ceiling == 0:
-        return 'off', None, None
+    # UX-1465: zero or negative is passed through for the tracer's own parser to refuse (exit 2).
     return ('n', ceiling, max(0, ceiling - 1)) if ceiling > 0 else (None, None, None)
 
 

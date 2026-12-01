@@ -10198,6 +10198,17 @@ def _CompactRawHelp(prog):
     return CompactRawHelp(prog)
 
 
+def _jobserver_width(text: str) -> int:
+    """UX-1465: `--jobserver`'s argparse `type` - a pool of no tokens, or a negative one, is a usage error."""
+    try:
+        width = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {text!r}") from None
+    if width < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a width the pool can honour (a positive integer)")
+    return width
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     """`argv` defaults to `sys.argv[1:]`, as argparse does.
 
@@ -10276,7 +10287,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     run_parser.add_argument(
         "--jobserver",
-        type=int,
+        type=_jobserver_width,
         default=None,
         metavar="N",
         help="Bind an N-token jobserver into every sandbox (UX-679); `bga` also takes auto|N|off (UX-851).",

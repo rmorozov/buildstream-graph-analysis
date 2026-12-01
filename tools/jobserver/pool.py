@@ -13,6 +13,7 @@ import fcntl
 import json
 import os
 import re
+import select
 import statistics
 import termios
 import threading
@@ -67,6 +68,9 @@ JOBSERVER_AUDIT_INTERVAL_S = 1.0
 #: is about to ask its own `make` to wait on it.
 JOBSERVER_BROKER_INTERVAL_S = 0.1
 
+#: UX-1457: how long one token write waits on a full FIFO before handing back the count that landed.
+_PUT_WAIT_S = 0.5
+
 try:
     _TICKS_PER_S = float(os.sysconf("SC_CLK_TCK"))
 except (ValueError, OSError, AttributeError):  # pragma: no cover
@@ -106,7 +110,7 @@ def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[st
             f"a jobserver of width {n} needs {tokens} bytes of FIFO; this kernel gives {room}"
             " (/proc/sys/fs/pipe-max-size, pipe-user-pages-soft)"
         )
-    os.write(fd, b"+" * tokens)
+    _put_tokens(fd, tokens)
     readable = array.array("i", [0])
     fcntl.ioctl(fd, termios.FIONREAD, readable, True)
     if readable[0] != tokens:
@@ -114,6 +118,34 @@ def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[st
         os.remove(path)
         raise RuntimeError(f"jobserver FIFO {path} holds {readable[0]} readable bytes after seeding {tokens}")
     return path, fd, tokens
+
+
+def _put_tokens(fd: int, n: int) -> int:
+    """UX-1457: write `n` tokens, resuming after a short write, EINTR or EAGAIN; the count that landed."""
+    data = memoryview(b"+" * n)
+    written = 0
+    deadline = time.monotonic() + _PUT_WAIT_S
+    while written < n:
+        try:
+            landed = os.write(fd, data[written:])
+        except InterruptedError:
+            continue
+        except BlockingIOError:
+            landed = 0
+        written += landed
+        if landed == 0 and written < n:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            poller = select.poll()
+            poller.register(fd, select.POLLOUT)
+            poller.poll(left * 1000)
+    return written
+
+
+def _shortfall(owed: int, landed: int) -> dict:
+    """UX-1457: the tokens a refill could not land, named on its row so none vanishes unrecorded."""
+    return {"shortfall": owed - landed} if landed < owed else {}
 
 
 def _fit_pipe(fd: int, tokens: int) -> int:
@@ -260,7 +292,10 @@ def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int
         if event == "acquire":
             outstanding[key] = (row["tool"], int(row["tokens"]))
         elif event in ("release", "leaked"):
-            outstanding.pop(key, None)
+            held = outstanding.pop(key, None)
+            short = row.get("shortfall") if event == "leaked" else None
+            if held and isinstance(short, int) and short > 0:  # UX-1457: a partial refill still owes the rest
+                outstanding[key] = (held[0], short)
     return outstanding
 
 
@@ -500,7 +535,8 @@ class PoolController:
             withheld = self.memory_gate.withhold(self.pool) if self.memory_gate else None
             if withheld:
                 return "hold", withheld
-            os.write(self.fd, b"+")
+            if not _put_tokens(self.fd, 1):
+                return "hold", "vault full"
             self.pool += 1
             return "add", f"busy {busy_cores}<capacity-1, streak 2"
         return "hold", f"busy {busy_cores}<capacity-1, streak {self._below_streak}"
@@ -577,16 +613,19 @@ class PoolController:
         for key, tool, tokens in _gone_holders(self.ledger_path):
             pid = key[0]
             try:
-                os.write(self.fd, b"+" * tokens)
+                landed = _put_tokens(self.fd, tokens)
             except OSError:
+                continue
+            if not landed:
                 continue
             row = {
                 "event": "leaked",
                 "tool": tool,
                 "pid": pid,
-                "tokens": tokens,
+                "tokens": landed,
                 "t": time.time(),
                 **_holder_fields(key),
+                **_shortfall(tokens, landed),
             }
             with open(self.ledger_path, "a", encoding="utf-8") as ledger:
                 ledger.write(json.dumps(row, separators=(",", ":")) + "\n")
@@ -789,17 +828,18 @@ class Broker:
             self.surplus += surplus
             self._log({"event": "surplus", "element": element, "tokens": surplus, "t": time.time()})
         if drained:
-            os.write(self.global_fd, b"+" * drained)
+            drained = _put_tokens(self.global_fd, drained)
             self.granted[element] -= drained
             self.drains += 1
             self._log({"event": "drain", "element": element, "tokens": drained, "t": time.time()})
         leaked = self.granted[element]
         if leaked > 0:
-            os.write(self.global_fd, b"+" * leaked)
-            self.granted[element] = 0
+            landed = _put_tokens(self.global_fd, leaked)
+            self.granted[element] -= landed
             self.leaks += 1
-            self.tokens_refilled += leaked
-            self._log({"event": "leaked", "element": element, "pid": None, "tokens": leaked, "t": time.time()})
+            self.tokens_refilled += landed
+            row = {"event": "leaked", "element": element, "pid": None, "tokens": landed, "t": time.time()}
+            self._log(row | _shortfall(leaked, landed))
 
     def _drain_global(self) -> int:
         moved = 0
@@ -832,23 +872,29 @@ class Broker:
                 fd = self.proxy_fds.get(element)
                 if fd is None:
                     continue
-                os.write(fd, b"+" * tokens)
+                landed = _put_tokens(fd, tokens)
+                if not landed:
+                    continue
                 self.leaks += 1
-                self.tokens_refilled += tokens
+                self.tokens_refilled += landed
                 self._log(
-                    {"event": "leaked", "element": element, "pid": pid, "tokens": tokens, "t": time.time()}
+                    {"event": "leaked", "element": element, "pid": pid, "tokens": landed, "t": time.time()}
                     | _holder_fields(key)
+                    | _shortfall(tokens, landed)
                 )
             else:
                 try:
-                    os.write(self.global_fd, b"+" * tokens)
+                    landed = _put_tokens(self.global_fd, tokens)
                 except OSError:
                     continue
+                if not landed:
+                    continue
                 self.leaks += 1
-                self.tokens_refilled += tokens
+                self.tokens_refilled += landed
                 self._log(
-                    {"event": "leaked", "tool": tool, "pid": pid, "tokens": tokens, "element": None, "t": time.time()}
+                    {"event": "leaked", "tool": tool, "pid": pid, "tokens": landed, "element": None, "t": time.time()}
                     | _holder_fields(key)
+                    | _shortfall(tokens, landed)
                 )
 
     def tick(self, pid_to_element: Optional[dict] = None) -> None:
@@ -877,9 +923,10 @@ class Broker:
             if grant_n <= 0:
                 continue
             grant_n = self._memory_gate(element, grant_n, mem_available)
+            if grant_n > 0:
+                grant_n = _put_tokens(self.proxy_fds[element], grant_n)
             if grant_n <= 0:
                 continue
-            os.write(self.proxy_fds[element], b"+" * grant_n)
             self.granted[element] += grant_n
             self.grants += 1
             remaining -= grant_n
@@ -888,7 +935,9 @@ class Broker:
             # No running element in the plan could take the rest (every
             # proxy at its cap, or nothing running yet) - hand it back
             # rather than let it sit lost in this tick's own read.
-            os.write(self.global_fd, b"+" * remaining)
+            landed = _put_tokens(self.global_fd, remaining)
+            if landed < remaining:
+                self._log({"event": "shortfall", "tokens": remaining - landed, "t": time.time()})
 
     def _scan_decisions(self) -> None:
         if not self.decisions_path:
@@ -1063,9 +1112,8 @@ class AdmissionBroker:
             if remaining <= 0:
                 break
             fd = self.proxy_fds.get(request["element"])
-            if fd is None:
+            if fd is None or not _put_tokens(fd, 1):
                 continue
-            os.write(fd, b"+")
             remaining -= 1
             self.grants += 1
             granted.append(request)
@@ -1075,7 +1123,9 @@ class AdmissionBroker:
         for request in granted:
             self._pending.remove(request)
         if remaining > 0:
-            os.write(self.global_fd, b"+" * remaining)
+            landed = _put_tokens(self.global_fd, remaining)
+            if landed < remaining:
+                self._log({"event": "shortfall", "tokens": remaining - landed, "t": time.time()})
 
     def _run(self) -> None:
         while not self._stop.is_set():

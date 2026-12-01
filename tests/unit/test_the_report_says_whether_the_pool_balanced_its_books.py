@@ -5,10 +5,14 @@ outstanding equals the pool it tracks; the report carries it as
 `jobserver_pool.conservation` and `jobserver_pool.leaks_by_cause`.
 """
 
+import builtins
+import errno
 import json
 import os
 import signal
 import subprocess
+
+import pytest
 
 from tools.jobserver import pool, report_block
 
@@ -103,6 +107,35 @@ def test_the_broker_refills_a_holder_killed_after_its_last_tick(tmp_path):
     final = _rows(ledger, "final")[-1]
     assert (final["vault"], final["outstanding"], final["refills"]["wrapper_audit"]) == (5, 0, 2)
     assert final["balanced"] is True
+
+
+def _refuse_next_append(monkeypatch, ledger):
+    """ENOSPC on the next append to `ledger` only: the `leaked` row is lost, the `final` row after it lands."""
+    real, refused = builtins.open, []
+
+    def once(file, mode="r", *args, **kwargs):
+        if str(file) == str(ledger) and "a" in mode and not refused:
+            refused.append(file)
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(file, mode, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", once)
+    return refused
+
+
+@pytest.mark.parametrize("auditor", ["controller", "broker"])
+def test_a_refill_whose_leaked_row_the_disk_refused_is_not_outstanding(tmp_path, monkeypatch, auditor):
+    pc, vault, ledger = _controller(tmp_path, broker_owns_audit=auditor == "broker")
+    broker = pool.Broker(vault, {}, {}, ledger_path=str(ledger)) if auditor == "broker" else None
+    _dead_holder(ledger, vault)
+    if broker is not None:
+        pc.stop()
+    refused = _refuse_next_append(monkeypatch, ledger)
+    (broker or pc).stop()
+    assert refused, "the leaked row's append was refused"
+    final = _rows(ledger, "final")[-1]
+    assert _rows(ledger, "leaked") == []
+    assert (final["vault"], final["outstanding"], final["balanced"]) == (5, 0, True)
 
 
 def test_a_minted_token_unbalances_the_books_in_the_report(tmp_path):

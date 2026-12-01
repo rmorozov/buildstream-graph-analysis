@@ -74,7 +74,7 @@ def _build(tmp_path, make, jobs, plus, extra_env=None):
 def test_a_plus_recipe_keeps_rustc_under_the_ceiling(tmp_path, flavour, jobs):
     make = "make" if flavour == "make" else jobserver_peak.client("make")
     top, stderr = _build(tmp_path, make, jobs, plus=True)
-    assert top <= jobs, f"{top} rustc at once under -j{jobs} ({flavour})"
+    assert 2 <= top <= jobs, f"{top} rustc at once under -j{jobs} ({flavour}): over the ceiling, or never pooled"
     assert "jobserver tokens" not in stderr, "make counted its tokens home and found a gap"
     assert "failed to connect to jobserver" not in stderr
 

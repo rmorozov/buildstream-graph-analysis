@@ -105,7 +105,7 @@ def test_a_signalled_capture_leaves_no_fifo_and_names_the_signal(capture, sig):
     proc.send_signal(sig)
     proc.wait(timeout=60)
     err = proc.err.read_text()
-    assert proc.returncode not in (0, None), err
+    assert proc.returncode == 128 + sig, err  # 130 for INT, 143 for TERM
     assert sig.name in err, err
     assert _fifos(capture.project) == [], _fifos(capture.project)
 

@@ -979,6 +979,7 @@ class Broker:
         self._pid_map_read_at = 0.0
         self._decisions_read = 0
         self._done_seen: set = set()
+        self._done_lock = threading.Lock()
         self.interval_s = JOBSERVER_BROKER_INTERVAL_S
         self._stop = threading.Event()
         self._thread = None
@@ -1266,9 +1267,11 @@ class Broker:
             if not name.endswith(".done"):
                 continue
             element = name[: -len(".done")]
-            if element not in self._done_seen:
+            with self._done_lock:  # UX-1462 review 2: a poll thread past its join and stop() scan at once
+                if element in self._done_seen:
+                    continue
                 self._done_seen.add(element)
-                self.note_done(element)
+            self.note_done(element)
 
     def _maybe_refresh_pid_to_element(self) -> None:
         """UX-854: the tracer's own `read_pid_to_element` re-streams the

@@ -142,13 +142,13 @@ jobserver selection at 50047461: 330 passed, 2 skipped (no `bst`).
 - G5: `note_done` owes all it lent before any I/O, catches a failing read.
   A raising drain write or proxy read: 2 of 2 red on 8a03c24b (after G4,
   the read alone), 5 passed.
+- Hold 5: two scans of one marker exited twice (a barrier between check
+  and add, red at 51f12ac3); `_done_lock` makes it atomic, 6 passed.
 
 | finding | mutation | reddened |
 |---|---|---|
-| G2 | the tail reads `handle.read()` whole | 2 of 13 (17.3 MiB) |
-| G2 | a row split across reads loses its first part | 1 (the 7-byte reads) |
-| G3 | the marker scan after the final row, or none | 1 each |
-| G4 | a repayment written as `leaked`; a drain owed as `sandbox_exit` | 1 each |
-| G4 | `repaid` rows left out of the refills, or of the published leaks | 1 each |
-| G5 | seeded after the read, read errors raised (either alone stays green) | 1 |
-| G5 | a refused repayment's remainder dropped | 3 |
+| G2 | the tail reads `handle.read()`; a split row loses its head | 2 of 13 (17.3 MiB); 1 |
+| G3 | the marker scan after the final row, or none | 1; 1 |
+| G4 | repayment as `leaked`; drain owed as `sandbox_exit`; `repaid` unread by refills, leaks | 1 each |
+| G5 | seeded after the read with errors raised (alone, each green); remainder dropped | 1; 3 |
+| hold 5 | the `.done` check-then-add without its lock | 1 of 6 (two exits) |

@@ -9,6 +9,7 @@ import contextlib
 import errno
 import json
 import os
+import threading
 
 import pytest
 
@@ -139,3 +140,33 @@ def test_an_exit_whose_first_io_raises_still_owes_every_token(tmp_path, monkeypa
     broker.stop()
     final = _final(ledger)
     assert (final["vault"], final["lent"], final["debt"], final["balanced"]) == (CEILING - 1, 0, 0, True)
+
+
+class _SeenAtOnce(set):
+    """A `_done_seen` whose membership test waits for a second scan to make it too."""
+
+    def __init__(self, barrier):
+        super().__init__()
+        self.barrier = barrier
+
+    def __contains__(self, item):
+        seen = super().__contains__(item)  # read first, then wait: both scans read before either adds
+        with contextlib.suppress(threading.BrokenBarrierError):
+            self.barrier.wait()
+        return seen
+
+
+def test_two_scans_of_one_marker_exit_the_sandbox_once(tmp_path, monkeypatch):
+    """A poll thread that outlived its join and `stop()` scan the same marker together."""
+    _pc, broker, _vault, _ledger = _books(tmp_path)
+    exits = []
+    real = broker.note_done
+    monkeypatch.setattr(broker, "note_done", lambda element: (exits.append(element), real(element)))
+    broker._done_seen = _SeenAtOnce(threading.Barrier(2, timeout=0.5))
+    (tmp_path / "px" / "a.bst.done").touch()
+    scans = [threading.Thread(target=broker._scan_done) for _ in range(2)]
+    for scan in scans:
+        scan.start()
+    for scan in scans:
+        scan.join(timeout=5)
+    assert exits == ["a.bst"], "one exit per marker"

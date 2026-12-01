@@ -332,6 +332,26 @@ def _gone_holders(ledger_path: str) -> list[tuple[tuple, str, int]]:
     return gone
 
 
+def _refills_by_cause(rows: list) -> dict:
+    """UX-1462: tokens written back, by what returned them; `surplus` is a mint, never a refill."""
+    causes = {"sandbox_exit": 0, "wrapper_audit": 0, "drain_back": 0}
+    for row in rows:
+        tokens = row.get("tokens") if isinstance(row, dict) else None
+        if not isinstance(tokens, int):
+            continue
+        if row.get("event") == "drain":
+            causes["drain_back"] += tokens
+        elif row.get("event") == "leaked":
+            causes["sandbox_exit" if row.get("pid") is None else "wrapper_audit"] += tokens
+    return causes
+
+
+def _append_row(ledger_path: str, row: dict) -> None:
+    """A row written at stop never raises into the capture's own teardown."""
+    with contextlib.suppress(OSError), open(ledger_path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+
+
 class PoolController:
     """UX-845: the jobserver as a client of its own FIFO.
 
@@ -629,6 +649,31 @@ class PoolController:
             if self._audit_thread.is_alive():
                 self._audit_thread.join(timeout=2.0)
             self.stopped = self.stopped and not self._audit_thread.is_alive()
+        self.audit_leaks()  # UX-1462: a holder killed after the last audit is refilled before the books close
+        self._write_final()
+
+    def _write_final(self) -> None:
+        """UX-1462: the books at stop, vault + outstanding == pool; a broker's later row balances what it lent."""
+        if not self.ledger_path:
+            return
+        holders = _outstanding_wrapper_holders(self.ledger_path)
+        outstanding = sum(tokens for _tool, tokens in holders.values())
+        vault = _readable_tokens(self.fd)
+        row = {
+            "event": "final",
+            "source": "controller",
+            "ceiling": self.ceiling,
+            "pool": self.pool,
+            "vault": vault,
+            "lent": 0,
+            "holders": len(holders),
+            "outstanding": outstanding,
+            "refills": _refills_by_cause(jsonl_rows(self.ledger_path)),
+            "surplus": self.surplus_max,
+            "balanced": None if self.broker_owns_audit else vault + outstanding == self.pool,
+            "t": time.time(),
+        }
+        _append_row(self.ledger_path, row)
 
 
 class Broker:
@@ -965,6 +1010,30 @@ class Broker:
             if self._thread.is_alive():
                 self._thread.join(timeout=2.0)
             self.stopped = not self._thread.is_alive()
+        self._audit_wrapper_leaks(self.pid_to_element)  # UX-1462: the same last audit, the broker's own
+        self._write_final()
+
+    def _write_final(self) -> None:
+        """UX-1462: vault + lent == the controller's pool, read once both stopped; `lent` holds the holders' tokens."""
+        if not self.ledger_path:
+            return
+        rows = jsonl_rows(self.ledger_path)
+        controller = next((row for row in reversed(rows) if isinstance(row, dict) and row.get("event") == "final"), {})
+        holders = _outstanding_wrapper_holders(self.ledger_path)
+        vault, lent, pool = _readable_tokens(self.global_fd), sum(self.granted.values()), controller.get("pool")
+        row = controller | {
+            "event": "final",
+            "source": "broker",
+            "vault": vault,
+            "lent": lent,
+            "holders": len(holders),
+            "outstanding": sum(tokens for _tool, tokens in holders.values()),
+            "refills": _refills_by_cause(rows),
+            "surplus": controller.get("surplus", 0) + self.surplus,
+            "balanced": None if pool is None else vault + lent == pool,
+            "t": time.time(),
+        }
+        _append_row(self.ledger_path, row)
 
 
 class AdmissionBroker:

@@ -19,8 +19,8 @@ import threading
 import time
 from typing import Optional
 
-from ..native_trace.bwrap_shim import JOBSERVER_PINNED
 from ._jsonl import jsonl_rows
+from .decisions import JOBSERVER_PINNED
 from .memory import MemoryGate, read_build_memory
 
 #: Bound by `bst_native_build_tracer` right after it defines its own

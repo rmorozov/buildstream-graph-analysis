@@ -281,7 +281,7 @@ _MAXJOBS_VARS = ("MAXJOBS", "MAX_JOBS")
 _JOB_FLAG_RE = re.compile(r"-j\s*(\d+)|--jobs=(\d+)")
 _BARE_INT_RE = re.compile(r"^(\d+)$")
 
-JOBSERVER_PINNED = "pinned"
+JOBSERVER_PINNED = "pinned"  # also spelled in tools/jobserver/decisions.py: this file ships alone
 JOBSERVER_JOINED = "joined"
 JOBSERVER_CAPPED_PENDING = "capped_pending"
 

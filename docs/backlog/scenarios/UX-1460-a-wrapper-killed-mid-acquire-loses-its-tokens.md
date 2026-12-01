@@ -1,0 +1,113 @@
+# UX-1460: a wrapper killed between its read and its trap loses the tokens it took
+
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1450 | **Blocks:** — | **Found by:** the jobserver scenario doc, round two, 2026-12-01 | **Serves:** every jobserver capture with a token-holding wrapper, cancelled while the link step starts | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+
+**Guard:** `tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py`
+
+## Motivation
+
+`bga_hold` read the pool with `dd` and only then armed `trap bga_release
+EXIT` and the signal traps. A signal in that window kills the wrapper
+by default and the bytes `dd` took go with it. A `dd` shim that has
+written its three bytes and waits, SIGTERM to the wrapper under dash:
+
+```text
+$ python3 -m pytest -q tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py
+98 failed, 2 passed in 102.14s
+```
+
+Armed first, the trap still ran after `out=$(...)` and before
+`bga_held=${#out}`, so it paid back zero: the release has to count what
+`dd` returned, not a variable set a statement later. `timeout` leaves
+its own process group, so a group signal reaches `dd` only on a host
+without `timeout`, where it kills `dd` between its read and its write.
+And a signal between the `acquire` row and `bga_acquired=1` left an
+`acquire` with no `release`, which the leak audit reads as a leak.
+
+## Decomposition
+
+Input classes: SIGTERM, SIGINT, SIGHUP; to the wrapper alone or to its group; `dd` before its read, holding the bytes unwritten, after its write, or the `acquire` row being written; `timeout` present or absent; dash or bash. Journey: `bga capture run --jobserver auto`, cancelled while a link starts.
+
+## Required Fix
+
+`tools/native_trace/wrappers/_common.sh`, `bga_hold`: arm the EXIT and
+signal traps before the read; run the read with INT, TERM and HUP
+ignored (an ignore survives `exec`), and `timeout -s KILL`, so the
+budget still bounds a `dd` that ignores TERM; `bga_release` counts
+`${#bga_out}`. Around the `acquire` row the signal traps only record the
+signal and it is replayed after `bga_acquired=1`; a release that took
+tokens before the row was written writes both rows, so the ledger holds
+`acquire` then `release`, or nothing when nothing was taken.
+
+## Out of Scope
+
+A SIGKILL, which no trap sees (UX-852's audit). Returning the bytes
+themselves rather than `+` (UX-1461). With no `timeout` on PATH a `dd`
+that blocks defers a signal until it exits; a real `dd iflag=nonblock`
+never blocks, and a fix needs a background `dd` and a `wait`. Measured:
+a `dd` shim `exec sleep 5`, no `timeout`, SIGTERM at 0.5 s under dash:
+
+```text
+$ python3 defer.py
+TERM at 0.5 s; wrapper died 4.5 s later, rc -15
+```
+
+## Acceptance Test
+
+`tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py`: for each
+of four `dd`/`date` shims, three signals, two targets, two shells and
+`timeout` present or absent, the pool is back to its three tokens, the
+tool never ran, the wrapper died of the signal, and the ledger reads
+`acquire` then `release` naming three tokens (a group signal also kills
+`date`, so its row may lose its timestamp and be skipped: then never an
+`acquire` alone). A signal before anything was read writes no row. A `dd`
+that ignores TERM and sleeps past a 300 ms budget ends the wrapper in
+under 4 s.
+
+## Outcome
+
+## Outcome (round 180, 2026-12-01) — 🟢 Done
+
+**Premise:** held — a shim past its write lost all three tokens.
+
+### The gap, measured
+
+```text
+$ cp <base _common.sh> tools/native_trace/wrappers/_common.sh   # 980a560d
+$ python3 -m pytest -q -n 3 tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py
+98 failed, 2 passed in 102.14s
+```
+
+### After
+
+```text
+$ python3 -m pytest -q -n 3 tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py
+100 passed in 42.45s
+$ grep -rlE "native_trace/wrappers|_common\.sh" tests --include=*.py | sort | wc -l
+16
+$ python3 -m pytest -q -n 3 $(grep -rlE "native_trace/wrappers|_common\.sh" tests --include=*.py | sort)
+301 passed in 73.66s
+```
+
+### Mutations verified red and reverted (7)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | EXIT and signal traps armed after the read | 72 of 100 |
+| M2 | `trap '' INT TERM HUP` dropped from the read | 12 (a group signal, no `timeout`) |
+| M3 | `bga_release` counts `bga_held`, not what `dd` returned | 72 |
+| M4 | the `bga_acquired` gate on the `release` row removed | 2 (a signal before anything was read) |
+| M5 | `timeout -s KILL` back to `timeout` | 2 (the TERM-ignoring `dd`) |
+| M6 | the record-and-replay traps around the `acquire` row removed | 12 (the `ledger` shim, wrapper alone) |
+| M7 | release no longer writes the `acquire` row it owes | 72 |
+
+With `timeout` present the group signal never reaches `dd` (`timeout`
+calls `setpgid`), so M2 is only visible on the `no-timeout` PATH. The
+TERM-ignoring shim sets `trap '' TERM` itself: a first version that
+relied on the read's own ignore stayed green under M5 (100 passed),
+because `timeout` still terminated its child.
+
+### Deviation from the Required Fix
+
+The replayed signal and the two-row release are additions to the stated
+fix, made so the ledger pairs (reviewer finding).

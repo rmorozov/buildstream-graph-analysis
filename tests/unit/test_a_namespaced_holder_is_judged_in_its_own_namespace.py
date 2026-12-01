@@ -77,6 +77,7 @@ def _sandbox(tmp_path, burn, auditor):
         "BST_TRACE_WRAPPER_CAP": str(POOL),
         "BST_TRACE_JOBSERVER_LEDGER": str(ledger),
         "BGA_WRAPPER_ACQUIRE_MS": "2000",
+        "BST_TRACE_ELEMENT": "a.bst",
     }
     inner = f'i=0; while [ $i -lt {burn} ]; do true & i=$((i+1)); done; wait; sh {WRAPPERS / "ld.lld"} & sleep 30'
     outer = 'BST_TRACE_INVOCATION=$$; export BST_TRACE_INVOCATION; exec "$@"'
@@ -112,7 +113,12 @@ def _auditor(kind, tmp_path, fd, ledger):
         paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem")}
         pc = pool.PoolController(fd, POOL + 1, capacity=10**6, ledger_path=str(ledger), psi_paths=paths)
         return pc.audit_leaks
-    broker = pool.Broker(fd, {}, {}, ledger_path=str(ledger))
+    # The wrapper's FIFO is the element's proxy, as under a real broker; the vault is apart.
+    vault_r, vault_w = os.pipe()
+    os.set_blocking(vault_r, False)
+    broker = pool.Broker(vault_r, {"a.bst": fd}, {"a.bst": 0}, ledger_path=str(ledger))
+    broker.note_running("a.bst")
+    broker.granted["a.bst"] = POOL
     return lambda: broker._audit_wrapper_leaks({})
 
 
@@ -162,7 +168,7 @@ def test_a_killed_sandbox_is_refilled_once(tmp_path, auditor):
     pidns = _rows(ledger, "acquire")[0]["pidns"]
     _end(proc)
     for _ in range(250):
-        if pidns not in pool._pid_namespace_members():
+        if pidns not in pool._pid_namespace_members()[0]:
             break
         time.sleep(0.02)
     else:
@@ -199,3 +205,69 @@ def test_a_sandbox_without_readlink_is_judged_by_its_invocation(tmp_path):
     sandbox.kill()
     sandbox.wait()
     assert pool._holder_is_gone(os.getpid(), str(sandbox.pid)) is True, "the sandbox is gone, whatever pid it named"
+
+
+def _fake_proc(tmp_path, entries):
+    """A /proc with `self` at depth 1 and `{pid: (ns, nspid)}` one namespace down."""
+    proc = tmp_path / "proc"
+    (proc / "self").mkdir(parents=True)
+    (proc / "self" / "status").write_text("State:\tR\nNSpid:\t100\n")
+    for pid, (ns, nspid) in entries.items():
+        (proc / str(pid) / "ns").mkdir(parents=True)
+        (proc / str(pid) / "ns" / "pid").symlink_to(ns)
+        (proc / str(pid) / "status").write_text(f"State:\tS\nNSpid:\t{200 + nspid}\t{nspid}\n")
+    return proc
+
+
+@pytest.mark.parametrize("hidden", [False, True], ids=["complete", "holder-unreadable"])
+def test_a_namespace_seen_in_part_cannot_prove_a_holder_dead(tmp_path, monkeypatch, hidden):
+    """pid 1 of the sandbox readable, the holder's status not: unknown, not gone."""
+    sandbox = subprocess.Popen(["sleep", "30"])
+    proc = _fake_proc(tmp_path, {201: ("pid:[999]", 1), 205: ("pid:[999]", 5)})
+    real_open = open
+
+    def guarded(path, *args, **kwargs):
+        if str(path).endswith("/205/status"):
+            raise PermissionError(13, "Permission denied")
+        return real_open(path, *args, **kwargs)
+
+    if hidden:
+        monkeypatch.setattr(pool, "open", guarded, raising=False)
+    else:
+        (proc / "205" / "status").unlink()
+        (proc / "205" / "ns" / "pid").unlink()
+        (proc / "205" / "ns").rmdir()
+        (proc / "205").rmdir()
+    table = pool._pid_namespace_members(str(proc))
+    try:
+        assert pool._holder_is_gone(5, str(sandbox.pid), "pid:[999]", table) is (not hidden)
+    finally:
+        sandbox.kill()
+        sandbox.wait()
+
+
+def _two_sandbox_broker(tmp_path):
+    ledger = tmp_path / "ledger.jsonl"
+    path, vault, _ = pool.open_jobserver(4, str(tmp_path))
+    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make", "b.bst": "make"})
+    broker = pool.Broker(vault, proxies, {"a.bst": 1, "b.bst": 2}, ledger_path=str(ledger))
+    for element, grant in (("a.bst", 1), ("b.bst", 2)):
+        broker.note_running(element)
+        os.write(proxies[element], b"+" * grant)
+        broker.granted[element] = grant
+    os.read(proxies["a.bst"], 1)  # A's holder, pid 5 of its own namespace, takes A's token and dies
+    return broker, proxies, ledger
+
+
+@pytest.mark.parametrize("stamped", [True, False], ids=["row-names-a", "row-names-nothing"])
+def test_a_dead_holder_is_refunded_to_its_own_sandbox_or_not_at_all(tmp_path, stamped):
+    """B's pid 5 is the latest the trace map saw; A's dead pid 5 must never pay B."""
+    broker, proxies, ledger = _two_sandbox_broker(tmp_path)
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    row = {"event": "acquire", "tool": "ld.lld", "pid": 5, "tokens": 1, "t": 0.0}
+    row |= {"inv": str(gone.pid), "pidns": "pid:[999]"} | ({"element": "a.bst"} if stamped else {})
+    ledger.write_text(json.dumps(row) + "\n")
+    broker._audit_wrapper_leaks({5: "b.bst"})
+    assert pool._readable_tokens(proxies["b.bst"]) == 2, "B holds no more than it was granted"
+    assert pool._readable_tokens(proxies["a.bst"]) == (1 if stamped else 0), "A's own, or deferred to A's exit"

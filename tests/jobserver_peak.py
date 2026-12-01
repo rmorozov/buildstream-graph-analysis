@@ -14,8 +14,15 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 WRAPPERS = REPO / "tools/native_trace/wrappers"
 
 
-def fake_tool(bin_dir, name, log, sleep=0.3):
-    """A tool named `name` whose width is its `--threads=N` (1 without), logged around a sleep."""
+def fake_tool(bin_dir, name, log, sleep=0.3, auth_log=None):
+    """A tool named `name` whose width is its `--threads=N` (1 without), logged around a sleep;
+    `auth_log` names the file that gets `fifo` or `fds` for the `--jobserver-auth` style in MAKEFLAGS."""
+    auth = (
+        f'case "$MAKEFLAGS" in *jobserver-auth=fifo:*) echo fifo > "{auth_log}" ;; '
+        f'*jobserver-auth*) echo fds > "{auth_log}" ;; esac\n'
+        if auth_log
+        else ""
+    )
     bin_dir = pathlib.Path(bin_dir)
     bin_dir.mkdir(parents=True, exist_ok=True)
     tool = bin_dir / name
@@ -25,6 +32,7 @@ def fake_tool(bin_dir, name, log, sleep=0.3):
         "w=1\n"
         'for a in "$@"; do case "$a" in --threads=*) w=${a#--threads=} ;; esac; done\n'
         f'echo "$(date +%s.%N) +$w" >> "{log}"\n'
+        f"{auth}"
         f"sleep {sleep}\n"
         f'echo "$(date +%s.%N) -$w" >> "{log}"\n'
     )

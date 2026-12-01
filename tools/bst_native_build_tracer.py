@@ -124,6 +124,7 @@ from .jobserver import (
     cached_log_ranking,
     close_jobserver,
     create_jobserver_proxies,
+    fit_proxies_under_fd_limit,
     follow_sandbox_roots,
     jobserver_auth_style,
     open_jobserver,
@@ -276,6 +277,14 @@ def write_bwrap_shim(shim_dir: str) -> str:
     # bst runs the shim as this user; the owner's bit is all PATH needs.
     os.chmod(shim_path, st.st_mode | stat.S_IXUSR)
     return shim_path
+
+
+def _fit_proxy_fds(elements: int, admission: bool) -> None:
+    """UX-1464: refuse before any FIFO exists, not EMFILE mid-creation; the admission set doubles the need."""
+    try:
+        fit_proxies_under_fd_limit(elements, 2 if admission else 1)
+    except ValueError as error:
+        raise TraceError(str(error)) from error
 
 
 class CaptureInterrupted(TraceError):
@@ -2986,6 +2995,7 @@ def run_traced_build(
             )
             proxies_dir = os.path.join(bind_dir, "proxies")
             if element_kinds and slack_plan is not None:
+                _fit_proxy_fds(len(element_kinds), admission_pool_size is not None)
                 proxy_fds = create_jobserver_proxies(proxies_dir, element_kinds)
                 env["BST_TRACE_PROXY_DIR"] = proxies_dir
                 broker = Broker(
@@ -10998,6 +11008,17 @@ def _CompactRawHelp(prog):
     return CompactRawHelp(prog)
 
 
+def _jobserver_width(text: str) -> int:
+    """UX-1465: `--jobserver`'s argparse `type` - a pool of no tokens, or a negative one, is a usage error."""
+    try:
+        width = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {text!r}") from None
+    if width < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a width the pool can honour (a positive integer)")
+    return width
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     """`argv` defaults to `sys.argv[1:]`, as argparse does.
 
@@ -11076,7 +11097,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     run_parser.add_argument(
         "--jobserver",
-        type=int,
+        type=_jobserver_width,
         default=None,
         metavar="N",
         help="Bind an N-token jobserver into every sandbox (UX-679); `bga` also takes auto|N|off (UX-851).",

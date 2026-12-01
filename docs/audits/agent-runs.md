@@ -985,6 +985,21 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 178 | closer | haiku-5-5 | round 178 close, fixing guide 7a | 182k | 71 | 8.1 m | $0.51 | four closed, two held in progress | a failed edit script did not stop --move on UX-1440, re-edited before commit; the worktree hook blocked --spread |
 | 179 | verifier | sonnet-5-5 | UX-1450, UX-1452..UX-1456 verifier | 41k | 26 | 9.1 m | — | complete; 6 pass, one weak survivor | a fresh worktree lacks tests/ci_reference.json, so `dev_close_task.py --check` and 5 neighbours red there |
 | 179 | verifier | haiku-5-5 | UX-1450, UX-1452..UX-1456 blind verifier | 101k | 52 | 6.2 m | — | complete; 4 pass, 2 holds | compound shell commands refused in the worktree sandbox, ~6 retries |
+| 180 | implementer | opus-5-5 | track A: UX-1457..UX-1459 pool write safety | 254k | unknown | unknown | unknown | complete; resumed once for 9 verifier findings | wall unknown: runs file gives 2nd leg 1328943 ms, 1st leg 2253150 ms |
+| 180 | implementer | sonnet-5-5 | track B: UX-1460, UX-1461 wrapper acquire and write-back | 178k | unknown | unknown | unknown | complete; commit hook refused UX-1461 without README rows | wall unknown: 2nd leg 1331362 ms, 1st leg 2368795 ms; session committed with closed rows |
+| 180 | implementer | opus-5-5 | track C: UX-1462, UX-1463 conservation and vault token-seconds | 212k | unknown | unknown | unknown | complete; resumed twice | wall unknown: 3rd leg 373112 ms, 1st 1414664 ms, 2nd 587645 ms |
+| 180 | implementer | sonnet-5-5 | track D: UX-1464..UX-1466 proxy fds, width, stand-alone package | 151k | unknown | unknown | unknown | complete; resumed twice | wall unknown: 3rd leg 191832 ms, 1st 829054 ms, 2nd 446459 ms |
+| 180 | verifier | sonnet-5-5 | track D verifier: UX-1464..UX-1466 | 57k | unknown | 22.9 m | unknown | holds UX-1464, UX-1465 | unknown |
+| 180 | verifier | haiku-5-5 | track D blind verifier: UX-1464..UX-1466 | 124k | unknown | 32.4 m | unknown | holds UX-1464, UX-1465 | blind pass overflowed its cap |
+| 180 | verifier | sonnet-5-5 | track C verifier: UX-1462, UX-1463 | 63k | unknown | 10.8 m | unknown | hold UX-1463 | starved read as a proxy for demand |
+| 180 | verifier | haiku-5-5 | track C blind verifier: UX-1462, UX-1463 | 90k | unknown | 13.1 m | unknown | holds UX-1462, UX-1463 | three unguarded clauses |
+| 180 | verifier | sonnet-5-5 | track A verifier: UX-1457..UX-1459 | 69k | unknown | 8.8 m | unknown | pass with notes | silent partial-refill loss noted |
+| 180 | verifier | haiku-5-5 | track A blind verifier: UX-1457..UX-1459 | 129k | unknown | 12.7 m | unknown | holds UX-1457, UX-1459 | unknown |
+| 180 | verifier | sonnet-5-5 | track B verifier: UX-1460, UX-1461 | 57k | unknown | 13.4 m | unknown | pass with notes | unknown |
+| 180 | verifier | haiku-5-5 | track B blind verifier: UX-1460, UX-1461 | 92k | unknown | 21.6 m | unknown | hold UX-1460 | two unguarded clauses |
+| 180 | integrator | opus-5-5 | merge tracks A, C, D | 55k | unknown | 10.1 m | unknown | stopped on the selector ceiling 227 to 228 | unknown |
+| 180 | guard-auditor | sonnet-5-5 | guard audit, all ten rows | 57k | unknown | 5.8 m | unknown | 10 of 10 can fail; 2 partial clauses | unknown |
+| 180 | integrator | opus-5-5 | merge #359 review fixes, both legs | 121k | unknown | 15.1 m | unknown | 8 pool.py hunks; added the closed-row tail guard | unknown |
 | 181 | researcher | sonnet-5-5 | client claims | 40k | — | — | — | complete | — |
 | 181 | implementer | sonnet-5-5 | UX-1480 GNU make 4.4 fifo pool | 36k | — | — | — | complete | — |
 | 181 | implementer | sonnet-5-5 | UX-1481 ninja 1.13 on both auth styles | 44k | — | — | — | complete | — |
@@ -1008,7 +1023,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the nine hundred and seventy-four rows already say: a researcher that reads a document
+What the nine hundred and eighty-nine rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

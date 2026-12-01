@@ -4,8 +4,11 @@ with `int(None)`, raised TypeError, and the broker thread died - every
 later grant lost for the rest of the run. Real FIFOs, real ledger.
 """
 
+import json
 import os
 import time
+
+import pytest
 
 from tools.jobserver import pool
 
@@ -57,3 +60,42 @@ def test_a_wrapper_row_with_a_real_pid_is_still_audited(tmp_path):
         ledger.write(f'{{"event":"acquire","tool":"ld.lld","pid":{child},"tokens":2,"t":0}}\n')
     broker.tick({child: "b.bst"})
     assert pool._readable_tokens(proxies["b.bst"]) == 3, "the dead holder's 2 go back to its proxy"
+
+
+def _dead_pid():
+    child = os.fork()
+    if child == 0:
+        os._exit(0)
+    os.waitpid(child, 0)
+    return child
+
+
+def _acquire_row(path, pid, tokens, **fields):
+    row = {"event": "acquire", "tool": "ld.lld", "pid": pid, "tokens": tokens, "t": time.time(), **fields}
+    with open(path, "a", encoding="utf-8") as ledger:
+        ledger.write(json.dumps(row) + "\n")
+
+
+@pytest.mark.parametrize("owner", ["row", "pid_map"])
+def test_a_holder_its_sandbox_exit_paid_is_never_paid_again(tmp_path, owner):
+    """The review's case: A granted 3, a holder took 2 and died with A; B's next grant is the pool, not 2 more."""
+    broker, vault, proxies = _broker(tmp_path)
+    broker.note_running("a.bst")
+    broker.tick()
+    assert broker.granted["a.bst"] == 3
+    os.read(proxies["a.bst"], 2)
+    pid = _dead_pid()
+    if owner == "row":
+        _acquire_row(broker.ledger_path, pid, 2, element="a.bst")
+    else:
+        _acquire_row(broker.ledger_path, pid, 2)
+        broker.pid_to_element = {pid: "a.bst"}
+    broker.note_done("a.bst")
+    assert pool._readable_tokens(vault) == 3
+    broker.note_running("b.bst")
+    broker.tick(broker.pid_to_element)
+    assert broker.granted["b.bst"] == 3, "the exit refund and the audit paid the same two tokens"
+    assert pool._readable_tokens(vault) + pool._readable_tokens(proxies["b.bst"]) == 3
+    rows = [json.loads(line) for line in open(broker.ledger_path, encoding="utf-8")]
+    assert [r["cause"] for r in rows if r["event"] == "closed"] == ["sandbox_exit"]
+    assert [r for r in rows if r["event"] == "leaked" and r.get("pid") is not None] == []

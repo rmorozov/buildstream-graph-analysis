@@ -46,7 +46,7 @@ $ python3 -m pytest -q -p no:randomly tests/unit/test_thirty_two_clients_share_t
 | # | mutation | reddened |
 |---|---|---|
 | A1 | `bga_held=$cap` | 3 of 3: make "Exiting with 84 jobserver tokens", vault arm "96 tokens held at once from a pool of 3" |
-| A2 | `bga_release` writes nothing back | 2 of 3 (4.3 make's exit count; vault reads 0). No hang: reads never block. make 4.4 stayed green |
+| A2 | `bga_release` writes nothing back | 3 of 3: make 4.3 and 4.4.1 both print `Exiting with 2 jobserver tokens available; should be 3!`; vault reads 0. No hang: reads never block. (The author first read 4.4 green; both verifiers reddened it - the scratch mutation had not reached it.) |
 
 ### Deviation from the Required Fix
 

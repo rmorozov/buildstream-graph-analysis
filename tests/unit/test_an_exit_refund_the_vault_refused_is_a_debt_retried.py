@@ -224,6 +224,25 @@ def test_a_proxy_read_failing_mid_drain_refunds_only_what_it_read(tmp_path, monk
     assert final["refills"] == {"sandbox_exit": 0, "wrapper_audit": 0, "drain_back": CEILING - 1}
 
 
+def test_a_drain_raising_past_the_catch_still_owes_every_token(tmp_path, monkeypatch):
+    """Not an OSError: only the obligation seeded before the first read keeps the tokens on the books."""
+    _pc, broker, vault, _ledger = _books(tmp_path)
+    proxy, real, raised = broker.proxy_fds["a.bst"], os.read, []
+
+    def once(fd, n):
+        if fd == proxy and not raised:
+            raised.append(fd)
+            raise RuntimeError("not an OSError")
+        return real(fd, n)
+
+    monkeypatch.setattr(pool.os, "read", once)
+    with pytest.raises(RuntimeError):
+        broker.note_done("a.bst")
+    monkeypatch.undo()
+    broker.tick()
+    assert _held(vault, broker) == (CEILING - 1, 0), "the next tick drains what the raise left"
+
+
 def test_a_sandbox_with_no_marker_is_drained_at_stop(tmp_path):
     """bst has exited by stop and no sandbox lives: a proxy still lent is an exit."""
     pc, broker, vault, ledger = _books(tmp_path)

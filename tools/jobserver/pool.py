@@ -77,6 +77,10 @@ _TAIL_CHUNK = 1 << 18
 
 #: UX-1457: how long one token write waits on a full FIFO before handing back the count that landed.
 _PUT_WAIT_S = 0.5
+_STOP_GRACE_S = 1.0  # past a worker's own interval, before stop() stops waiting for it
+#: UX-1462 review 3: the counts a final row withholds when a worker thread outlived its join.
+_UNREAD = dict.fromkeys(("pool", "vault", "lent", "debt", "holders", "outstanding", "refills"))
+_OUTLIVED = "a worker thread outlived stop()'s join and may still move tokens"
 
 try:
     _TICKS_PER_S = float(os.sysconf("SC_CLK_TCK"))
@@ -890,13 +894,13 @@ class PoolController:
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=self.interval_s + 1.0)
+            self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
             if self._thread.is_alive():
                 # UX-845's verifier: the first join can be outlived by a
                 # tick already in flight - `close_jobserver` removing the
                 # FIFO under it is the hazard, so wait once more rather
                 # than trust the first timeout.
-                self._thread.join(timeout=2.0)
+                self._thread.join(timeout=2 * _STOP_GRACE_S)
             self.stopped = not self._thread.is_alive()
         if self._audit_thread is not None:
             # UX-852's verifier: the audit writes the same fd, so it too
@@ -906,13 +910,18 @@ class PoolController:
             if self._audit_thread.is_alive():
                 self._audit_thread.join(timeout=2.0)
             self.stopped = self.stopped and not self._audit_thread.is_alive()
-        self.audit_leaks()  # UX-1462: a holder killed after the last audit is refilled before the books close
+        if self.stopped:  # UX-1462 review 3: a worker still running owns the tokens - no audit, no count
+            self.audit_leaks()  # UX-1462: a holder killed after the last audit is refilled before the books close
         self._write_final()
 
     def _write_final(self) -> None:
         """UX-1462: the books at stop, vault + outstanding == pool; a broker's later row balances what it lent."""
         self._sample_vault()
         if not self.ledger_path or self._holders is None:
+            return
+        if not self.stopped:
+            row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
+            _append_row(self.ledger_path, row | {"balanced": None, "unknown": _OUTLIVED, "t": time.time()})
             return
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         outstanding = sum(tokens for _tool, tokens, _element in holders.values())
@@ -1358,10 +1367,13 @@ class Broker:
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=self.interval_s + 1.0)
+            self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
             if self._thread.is_alive():
-                self._thread.join(timeout=2.0)
+                self._thread.join(timeout=2 * _STOP_GRACE_S)
             self.stopped = not self._thread.is_alive()
+        if not self.stopped:  # UX-1462 review 3: the poll thread may be mid-exit - touch nothing, claim nothing
+            self._write_final()
+            return
         self._scan_done()  # UX-1462 review 2: a sandbox that exited after the last poll drains before the books
         for element in [element for element, tokens in self.granted.items() if tokens]:
             self._exit_once(element)  # bst has exited by stop: a proxy still lent, its marker never written
@@ -1375,6 +1387,10 @@ class Broker:
         if not self.ledger_path or self._holders is None:
             return
         refills, controller = _refills_by_cause(self.ledger_path)
+        if not self.stopped or controller.get("unknown"):
+            row = controller | {"event": "final", "source": "broker"} | _UNREAD | {"balanced": None}
+            _append_row(self.ledger_path, row | {"unknown": controller.get("unknown") or _OUTLIVED, "t": time.time()})
+            return
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         vault, lent, pool = _readable_tokens(self.global_fd), sum(self.granted.values()), controller.get("pool")
         debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent

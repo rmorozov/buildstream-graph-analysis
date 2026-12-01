@@ -142,8 +142,13 @@ then 0.02 MiB. Out of scope: `report_block`'s `jobserver_ledger` (UX-847), 56.4 
   now returns a `Put` (landed, error), never raises, and refuses truth; a broker's
   refused remainder is `unsent`, sent next tick, in `debt`. The guard's `SITES`
   table is every call site off the AST: 10 of 13 red on 197bfda6.
+- H3: a poll thread past its join, mid-exit, and stop published vault 0, debt 0,
+  balanced false. A thread outliving its join (either one) now leaves the final row
+  `balanced: null`, `unknown` named, no counts, and stop touches nothing: 3 of 3 red at abf4b593.
 
 | finding | mutation | reddened |
 |---|---|---|
 | H1, H2 | each site books `.owed`, drops `unsent`, or counts a refused `+`/grant | its own rows alone, 9 of 9 |
 | H1, H2 | the error raised; `Put` truthy; `unsent` left out of `debt` | 11; 1; 1 |
+| H3 | the broker counts a live thread, ignores an unknown controller, drains under it; the controller counts, audits | 1 each; 2; 1 |
+| H3 | the report's `conservation` drops `unknown` | 1 |

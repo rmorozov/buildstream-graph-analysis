@@ -103,3 +103,15 @@ def test_an_admission_tick_raising_after_its_read_loses_nothing(tmp_path, monkey
     monkeypatch.undo()
     broker.tick()
     assert _n(vault) + _n(a) == CEILING - 1, "admitted, or sent home"
+
+
+def test_an_admission_stop_sends_its_unsent_tokens_home(tmp_path, monkeypatch):
+    broker, vault, a = _admission(tmp_path)
+    real = os.write
+    monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.01)
+    monkeypatch.setattr(pool.os, "write", lambda fd, data: 0 if fd == vault else real(fd, data))
+    broker.tick()
+    assert (_n(vault), _n(a), broker.unsent) == (0, 1, CEILING - 2), "the vault refused the two left over"
+    monkeypatch.undo()
+    broker.stop()
+    assert (_n(vault), broker.unsent) == (CEILING - 2, 0), "stop sends them home"

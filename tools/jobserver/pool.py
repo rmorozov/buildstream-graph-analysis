@@ -1521,7 +1521,9 @@ class AdmissionBroker:
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=self.interval_s + 1.0)
+            self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
             if self._thread.is_alive():
-                self._thread.join(timeout=2.0)
+                self._thread.join(timeout=2 * _STOP_GRACE_S)
             self.stopped = not self._thread.is_alive()
+        if self.stopped:  # UX-1462 review 3: what the vault refused back goes home once, as `Broker._settle` does
+            _send_home(self)

@@ -129,6 +129,7 @@ None.
   contract (a standalone copy cannot import it); a refusal is a row and a stderr line: 2 of 2 red at 295fc071.
 - Hold 2: a vault read failing part-way, or a tick raising after its read, lost what was read (vault 3
   to 2). Each token read is `unsent` at once, handed out or sent home next tick or at stop: 5 of 5 red.
+- Hold 5: `AdmissionBroker.stop` never sent `unsent` home (vault 0, `unsent` 2); it now does once stopped: 1 of 1 red.
 
 | finding | mutation | reddened |
 |---|---|---|
@@ -136,3 +137,4 @@ None.
 | H3 | broker counts a live thread, ignores an unknown controller, drains under it; controller counts, audits | 1; 1; 1; 2; 1 |
 | hold 1 | a refusal read as landed; not recorded; the `+` written inline | 1; 1; 2 |
 | hold 2 | the drain's catch narrowed to EAGAIN; a read not booked; no send-home in either broker's tick | 2; 4; 1; 1 |
+| hold 5 | the admission stop's send-home removed | 1 |

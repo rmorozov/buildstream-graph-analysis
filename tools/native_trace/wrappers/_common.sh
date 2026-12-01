@@ -18,6 +18,9 @@ if [ "$bga_dir0" = "$0" ]; then bga_dir0=.; fi
 bga_self_dir=$(CDPATH= cd -- "$bga_dir0" && pwd)
 bga_tool=${0##*/}
 bga_held=0
+bga_out=
+bga_tokens=
+bga_acquired=0
 bga_wfd=
 
 # UX-846 (post-merge incident): `$0`'s directory is the *invoked* path's
@@ -76,13 +79,20 @@ bga_ledger() {
         >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null || :
 }
 
+# UX-1460: the count comes from what `dd` handed back, so a trap that runs before
+# `bga_held` is set still returns every token taken - and none when the read never ran.
+# UX-1461: the bytes go back as read; `bga_out` ends in the sentinel `x` that kept `$(...)`
+# from stripping a trailing newline, and length is counted in bytes, not locale characters.
 bga_release() {
-    i=0
-    while [ "$i" -lt "$bga_held" ]; do
-        printf '+' >&"${bga_wfd:-9}" 2>/dev/null || :
-        i=$((i + 1))
-    done
-    bga_ledger release
+    bga_tokens=${bga_out%x}
+    bga_held=$(LC_ALL=C; printf '%s' "${#bga_tokens}")
+    if [ "$bga_held" -gt 0 ]; then
+        printf '%s' "$bga_tokens" >&"${bga_wfd:-9}" 2>/dev/null || :
+    fi
+    if [ "$bga_acquired" = 0 ] && [ "$bga_held" -gt 0 ]; then bga_ledger acquire; bga_acquired=1; fi
+    if [ "$bga_acquired" = 1 ]; then bga_ledger release; fi
+    bga_out=
+    bga_held=0
 }
 
 # UX-1450: pay back once, then die of the signal - bash also runs the EXIT trap on a fatal one.
@@ -90,6 +100,12 @@ bga_on_signal() {
     bga_release
     trap - EXIT "$1"
     kill -s "$1" "$$"
+}
+
+bga_arm() {
+    trap 'bga_on_signal INT' INT
+    trap 'bga_on_signal TERM' TERM
+    trap 'bga_on_signal HUP' HUP
 }
 
 # UX-880: the GCC-driver LTO shim - a grandchild across bwrap cannot
@@ -118,7 +134,7 @@ bga_run_flto() {
     stripped=
     for flag in ${MAKEFLAGS:-}; do
         case "$flag" in
-            --jobserver-auth=*) ;;
+            --jobserver-auth=* | --jobserver-fds=*) ;;
             *) stripped="$stripped $flag" ;;
         esac
     done
@@ -220,17 +236,28 @@ bga_hold() {
     # count (no float parsing, no locale-dependent decimal point).
     acquire_ms=${BGA_WRAPPER_ACQUIRE_MS:-50}
     acquire_budget=$(printf '%d.%03d' "$((acquire_ms / 1000))" "$((acquire_ms % 1000))")
-    if command -v timeout >/dev/null 2>&1; then
-        out=$(timeout "$acquire_budget" dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null) || :
-    else
-        out=$(dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null) || :
-    fi
-    bga_held=${#out}
-    bga_ledger acquire
+    # UX-1460: the traps come first, and the read runs with the three signals ignored
+    # (an ignore survives `exec`) - a signal to the group cannot kill `dd` between its
+    # read and its write, and one to the wrapper waits for the substitution to finish.
     trap bga_release EXIT
-    trap 'bga_on_signal INT' INT
-    trap 'bga_on_signal TERM' TERM
-    trap 'bga_on_signal HUP' HUP
+    bga_arm
+    if command -v timeout >/dev/null 2>&1; then
+        bga_out=$(trap '' INT TERM HUP; timeout -s KILL "$acquire_budget" dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :; printf x)
+    else
+        bga_out=$(trap '' INT TERM HUP; dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :; printf x)
+    fi
+    bga_tokens=${bga_out%x}
+    bga_held=$(LC_ALL=C; printf '%s' "${#bga_tokens}")
+    # The acquire row and its flag are one step: a signal in between is replayed after, so
+    # no `acquire` row is left without its `release` (the leak audit reads that as a leak).
+    bga_sig=
+    trap 'bga_sig=INT' INT
+    trap 'bga_sig=TERM' TERM
+    trap 'bga_sig=HUP' HUP
+    bga_ledger acquire
+    bga_acquired=1
+    bga_arm
+    if [ -n "$bga_sig" ]; then bga_on_signal "$bga_sig"; fi
 }
 
 # UX-1337: a client that joins an fd-pair pool through libuv (ctest >= 3.29)
@@ -294,6 +321,7 @@ bga_run_wrapped() {
     for flag in ${MAKEFLAGS:-}; do
         case "$flag" in
             --jobserver-auth=*) auth=${flag#--jobserver-auth=} ;;
+            --jobserver-fds=*) auth=${flag#--jobserver-fds=} ;;
         esac
     done
 

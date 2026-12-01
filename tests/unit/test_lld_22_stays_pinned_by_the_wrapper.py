@@ -15,7 +15,7 @@ from tests import jobserver_peak
 
 WRAPPERS = jobserver_peak.WRAPPERS
 pytestmark = [
-    pytest.mark.skipif(not shutil.which("clang"), reason="clang is not installed on the host"),
+    pytest.mark.skipif(not shutil.which("clang"), reason="no clang on PATH"),
     pytest.mark.timeout(240),
 ]
 

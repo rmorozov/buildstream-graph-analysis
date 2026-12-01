@@ -79,6 +79,7 @@ import os
 import platform
 import re
 import shutil
+import signal as _signal
 import stat
 import struct
 import subprocess
@@ -287,6 +288,37 @@ class CaptureInterrupted(TraceError):
     def __init__(self, message: str, raw_log_refused: Optional[str] = None):
         super().__init__(message)
         self.raw_log_refused = raw_log_refused  # set when no Plane 2 trace survived the copy-out
+
+
+_INTERRUPT_SIGNAL = "SIGINT"  # the signal that stopped this capture, for its message and exit status
+
+
+def _interrupt_status() -> int:
+    return 128 + int(getattr(_signal, _INTERRUPT_SIGNAL))
+
+
+def _sigterm_is_an_interrupt(run):
+    """SIGTERM unwinds `run` like Ctrl-C, so its `finally` removes the FIFOs and the scratch."""
+
+    @functools.wraps(run)
+    def wrapped(*args, **kwargs):
+        if threading.current_thread() is not threading.main_thread():
+            return run(*args, **kwargs)
+        global _INTERRUPT_SIGNAL
+        _INTERRUPT_SIGNAL = "SIGINT"
+
+        def on_term(_signum, _frame):
+            global _INTERRUPT_SIGNAL
+            _INTERRUPT_SIGNAL = "SIGTERM"
+            raise KeyboardInterrupt
+
+        previous = _signal.signal(_signal.SIGTERM, on_term)
+        try:
+            return run(*args, **kwargs)
+        finally:
+            _signal.signal(_signal.SIGTERM, previous)
+
+    return wrapped
 
 
 class ScratchError(TraceError):
@@ -2504,6 +2536,7 @@ def _write_kinds_read(
     return jobserver_kinds_warning(jobserver, element_kinds, diagnostic, path)
 
 
+@_sigterm_is_an_interrupt
 def run_traced_build(
     project_dir: str,
     cmd: list[str],
@@ -10527,19 +10560,22 @@ def main(argv: Optional[list[str]] = None) -> int:
             )
         except CaptureInterrupted as stop:
             if stop.raw_log_refused:
-                print(f"\nInterrupted, and no Plane 2 trace can be analyzed: {stop.raw_log_refused}", file=sys.stderr)
-                return 130
+                print(
+                    f"\nInterrupted ({_INTERRUPT_SIGNAL}), and no Plane 2 trace can be analyzed: {stop.raw_log_refused}",
+                    file=sys.stderr,
+                )
+                return _interrupt_status()
             # UX-157: everything below this point is salvage, and it is
             # the same salvage a failed build already got. The trace was
             # copied out of the scratch before the exception reached
             # here; what is left is to analyze what there is and say so.
             interrupted = True
-            returncode = 130
+            returncode = _interrupt_status()
             # UX-168 item 4: this used to say "analyzed above" while half
             # the report was still below it. It prints before any of the
             # analysis, so "below" is the whole of it.
             print(
-                "\nInterrupted. Analyzing what was captured before the "
+                f"\nInterrupted ({_INTERRUPT_SIGNAL}). Analyzing what was captured before the "
                 "interrupt - this is a partial build, and every figure "
                 "that follows describes only the elements that finished.",
                 file=sys.stderr,
@@ -10550,10 +10586,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             # with only UX-159's one line to show for it. Nothing was
             # built, so there is nothing to salvage and nothing to resume.
             print(
-                "\nInterrupted before the build started. Nothing was captured and nothing was left behind.",
+                f"\nInterrupted before the build started ({_INTERRUPT_SIGNAL}). Nothing was captured and nothing was left behind.",
                 file=sys.stderr,
             )
-            return 130
+            return _interrupt_status()
         except TraceError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 1
@@ -10751,7 +10787,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 ),
                 file=sys.stderr,
             )
-            return 130
+            return _interrupt_status()
 
     # report
     # UX-38: `run` writes a JSON report and discards the raw log unless

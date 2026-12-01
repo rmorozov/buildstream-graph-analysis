@@ -174,13 +174,32 @@ def _put_tokens(fd: int, n: int) -> Put:
     return Put(n, written)
 
 
-def _send_home(owner, tokens: int) -> None:
-    """UX-1462 review 3: tokens a broker read from the vault and could not hand out go back; what the
-    vault refuses stays `owner.unsent`, sent again on the next call, never dropped."""
-    put = _put_tokens(owner.global_fd, owner.unsent + tokens) if owner.unsent + tokens else Put(0, 0)
-    if tokens and put.unsent > owner.unsent:
-        owner._log({"event": "shortfall", "tokens": put.unsent - owner.unsent, "t": time.time()})
+def _drain_vault(owner) -> int:
+    """UX-1462 review 3: read the vault dry, each token `owner.unsent` the moment it is read - a failing
+    read, or anything later in the tick that raises, leaves it on the books for `_send_home`."""
+    moved = 0
+    while True:
+        try:
+            if not os.read(owner.global_fd, 1):
+                break
+        except OSError:  # empty (EAGAIN), or failing: what was read is already booked
+            break
+        owner.unsent += 1
+        moved += 1
+    return moved
+
+
+def _send_home(owner, carried: Optional[int] = None) -> None:
+    """UX-1462 review 3: what a broker read off the vault and did not hand out goes back; what the vault
+    refuses stays `owner.unsent`, sent again next call. A `shortfall` row names only what is refused past
+    `carried`, the debt the tick began with."""
+    if not owner.unsent:
+        return
+    carried = owner.unsent if carried is None else carried
+    put = _put_tokens(owner.global_fd, owner.unsent)
     owner.unsent = put.unsent
+    if put.unsent > carried:
+        owner._log({"event": "shortfall", "tokens": put.unsent - carried, "t": time.time()})
 
 
 def _shortfall(owed: int, landed: int) -> dict:
@@ -1169,7 +1188,7 @@ class Broker:
 
     def _settle(self) -> None:
         """Every exit debt, each tick and at stop: a proxy a failing read left `undrained` is re-read first."""
-        _send_home(self, 0)
+        _send_home(self)
         for element in list(self.debt):
             if self.debt[element].get("undrained") and element not in self.running:
                 self._drain_proxy(element, self.proxy_fds[element])
@@ -1199,17 +1218,6 @@ class Broker:
                     | {"cause": "sandbox_exit", "t": time.time()}
                     | _holder_fields(key)
                 )
-
-    def _drain_global(self) -> int:
-        moved = 0
-        while True:
-            try:
-                if not os.read(self.global_fd, 1):
-                    break
-            except BlockingIOError:
-                break
-            moved += 1
-        return moved
 
     def _audit_wrapper_leaks(self, pid_to_element: dict) -> None:
         """UX-854's verifier (point 1): when a `Broker` exists, it is the
@@ -1265,20 +1273,19 @@ class Broker:
         global FIFO had anything to distribute this tick."""
         self._settle()
         self._audit_wrapper_leaks(pid_to_element or {})
-        moved = self._drain_global()
-        if moved == 0:
+        carried = self.unsent
+        if not _drain_vault(self):
             return
         order = sorted((self.running & self.proxy_fds.keys()), key=lambda element: (self.slack_for(element), element))
         # UX-850: read once per tick, not per element - `MemAvailable`
         # moves on the host's own clock, not the broker's ordering.
         mem_available = read_build_memory(self.meminfo_path, *self.cgroup_paths)[0] if self.peak_rss else None
-        remaining = moved
         for element in order:
-            if remaining <= 0:
+            if self.unsent <= 0:
                 break
             cap = self._cap_for(element)
-            room = remaining if cap is None else max(0, cap - self.granted[element])
-            grant_n = min(remaining, room)
+            room = self.unsent if cap is None else max(0, cap - self.granted[element])
+            grant_n = min(self.unsent, room)
             if grant_n <= 0:
                 continue
             grant_n = self._memory_gate(element, grant_n, mem_available)
@@ -1287,12 +1294,12 @@ class Broker:
             if grant_n <= 0:
                 continue
             self.granted[element] += grant_n
+            self.unsent -= grant_n
             self.grants += 1
-            remaining -= grant_n
             self._log({"event": "grant", "element": element, "tokens": grant_n, "t": time.time()})
         # No running element in the plan could take the rest (every proxy at its cap, or nothing
         # running yet) - hand it back rather than let it sit lost in this tick's own read.
-        _send_home(self, remaining)
+        _send_home(self, carried)
 
     def _scan_decisions(self) -> None:
         if not self.decisions_path:
@@ -1475,17 +1482,6 @@ class AdmissionBroker:
             self._pending.append({"element": element, "pid": pid, "t": row.get("t", 0.0)})
         self._requests_read = len(lines)
 
-    def _drain_global(self) -> int:
-        moved = 0
-        while True:
-            try:
-                if not os.read(self.global_fd, 1):
-                    break
-            except BlockingIOError:
-                break
-            moved += 1
-        return moved
-
     def tick(self) -> None:
         """One control step: rank everything still pending by slack (ties,
         and anything `plan` never named, by arrival - `t`), then hand out
@@ -1493,30 +1489,27 @@ class AdmissionBroker:
         mutation this guards against is exactly "sort by arrival" alone -
         a later, least-slack arrival would then never overtake an
         earlier, high-slack one."""
-        _send_home(self, 0)
+        _send_home(self)
         self._scan_requests()
         if not self._pending:
             return
-        remaining = self._drain_global()
-        if remaining <= 0:
+        carried = self.unsent
+        if not _drain_vault(self):
             return
         order = sorted(self._pending, key=lambda request: (self.slack_for(request["element"]), request["t"]))
-        granted = []
         for request in order:
-            if remaining <= 0:
+            if self.unsent <= 0:
                 break
             fd = self.proxy_fds.get(request["element"])
             if fd is None or _put_tokens(fd, 1).unsent:
                 continue
-            remaining -= 1
+            self.unsent -= 1
+            self._pending.remove(request)  # at once: a tick that raises later never admits it twice
             self.grants += 1
-            granted.append(request)
             self._log(
                 {"event": "admission_grant", "element": request["element"], "pid": request["pid"], "t": time.time()}
             )
-        for request in granted:
-            self._pending.remove(request)
-        _send_home(self, remaining)
+        _send_home(self, carried)
 
     def _run(self) -> None:
         _run_guarded(self, self.tick, self.interval_s, "admission")

@@ -127,9 +127,12 @@ None.
   named, no counts, nothing touched: 3 of 3 red at abf4b593.
 - Hold 1: the shim's admission give-back suppressed a refused write. `_return_token` keeps the `Put`
   contract (a standalone copy cannot import it); a refusal is a row and a stderr line: 2 of 2 red at 295fc071.
+- Hold 2: a vault read failing part-way, or a tick raising after its read, lost what was read (vault 3
+  to 2). Each token read is `unsent` at once, handed out or sent home next tick or at stop: 5 of 5 red.
 
 | finding | mutation | reddened |
 |---|---|---|
 | H1, H2 | each site books `.owed`, drops `unsent`, counts a refused `+`; raised; truthy; `unsent` out of `debt` | own rows, 9 of 9; 11; 1; 1 |
 | H3 | broker counts a live thread, ignores an unknown controller, drains under it; controller counts, audits | 1; 1; 1; 2; 1 |
 | hold 1 | a refusal read as landed; not recorded; the `+` written inline | 1; 1; 2 |
+| hold 2 | the drain's catch narrowed to EAGAIN; a read not booked; no send-home in either broker's tick | 2; 4; 1; 1 |

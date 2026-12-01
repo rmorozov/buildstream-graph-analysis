@@ -1,7 +1,8 @@
 """UX-1462 review: an element's exit refund the vault refuses is a debt the
 broker retries every tick, not tokens forgotten in `lent`; until it is paid
 the books never read balanced. Real FIFOs; the vault is refused by filling
-its pipe, or by a `_put_tokens` that lands nothing on it.
+its pipe, or by a `_put_tokens` that lands nothing on it. UX-1462 review 2:
+a `.done` marker the last poll missed is read at stop.
 """
 
 import json
@@ -18,7 +19,8 @@ def _books(tmp_path):
     paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem"), "broker_owns_audit": True}
     pc = pool.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(ledger), psi_paths=paths)
     proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
-    broker = pool.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
+    scratch = {"proxies_dir": str(tmp_path / "px")}
+    broker = pool.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger), scratch=scratch)
     broker.note_running("a.bst", max_jobs=CEILING)
     broker.tick()
     assert (pool._readable_tokens(vault), broker.granted["a.bst"]) == (0, CEILING - 1), "a.bst holds all three"
@@ -81,3 +83,15 @@ def test_an_unpaid_debt_never_reads_balanced(tmp_path, monkeypatch):
     }
     conservation = report_block(capture)["jobserver_pool"]["conservation"]
     assert (conservation["debt"], conservation["balanced"]) == (CEILING - 1, False)
+
+
+def test_a_done_marker_after_the_last_poll_is_drained_at_stop(tmp_path):
+    """The last sandbox exits after the broker's last `_scan_done`: stop reads its marker before the books."""
+    pc, broker, vault, ledger = _books(tmp_path)
+    broker.poll()
+    (tmp_path / "px" / "a.bst.done").touch()
+    pc.stop()
+    broker.stop()
+    final = _final(ledger)
+    assert (final["vault"], final["lent"], final["balanced"]) == (CEILING - 1, 0, True), "drained, not lent"
+    assert pool._readable_tokens(vault) == CEILING - 1

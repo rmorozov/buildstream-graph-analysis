@@ -1292,6 +1292,7 @@ class Broker:
             if self._thread.is_alive():
                 self._thread.join(timeout=2.0)
             self.stopped = not self._thread.is_alive()
+        self._scan_done()  # UX-1462 review 2: a sandbox that exited after the last poll drains before the books
         for element in list(self.debt):
             self._repay(element)
         self._audit_wrapper_leaks(self.pid_to_element)  # UX-1462: the same last audit, the broker's own

@@ -134,8 +134,11 @@ jobserver selection at 50047461: 330 passed, 2 skipped (no `bst`).
 - G2: a cold tail (broker-owned audit) read the whole backlog at stop:
   17.3 MiB at 50,000 rows. `_HolderTail` now reads 256 KiB at a time; tails
   cold in the guard: 2 of 12 red on 8a03c24b, 13 passed (1.09 MiB).
+- G3: a `.done` marker after the last poll was never read: vault 0, `lent`
+  3, balanced. `Broker.stop()` scans markers first: 1 of 3 red, 3 passed.
 
 | finding | mutation | reddened |
 |---|---|---|
 | G2 | the tail reads `handle.read()` whole | 2 of 13 (17.3 MiB) |
 | G2 | a row split across reads loses its first part | 1 (the 7-byte reads) |
+| G3 | the marker scan after the final row, or none | 1 each |

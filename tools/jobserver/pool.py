@@ -205,6 +205,13 @@ def _send_home(owner, carried: Optional[int] = None) -> None:
         owner._log({"event": "shortfall", "tokens": put.unsent - carried, "t": time.time()})
 
 
+def _dead_and_live(holders: dict, dead_unpaid: dict) -> tuple[int, int]:
+    """UX-1462 review 4: the holders' tokens split - a holder the last audit verified dead but could not
+    refund is owed (`debt`); only the rest is a live holder's `outstanding`."""
+    dead = sum(min(owed, holders[key][1]) for key, owed in dead_unpaid.items() if key in holders)
+    return dead, sum(tokens for _tool, tokens, _element in holders.values()) - dead
+
+
 def _shortfall(owed: int, landed: int) -> dict:
     """UX-1457: the tokens a refill could not land, named on its row so none vanishes unrecorded."""
     return {"shortfall": owed - landed} if landed < owed else {}
@@ -719,6 +726,7 @@ class PoolController:
         self.stopped = True
         self.ledger_path = ledger_path
         self._holders = _HolderTail(ledger_path) if ledger_path else None
+        self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
         if ledger_path:
             open(ledger_path, "w", encoding="utf-8").close()  # truncate/create
         os.set_blocking(fd, False)  # a withdrawal must never block on a client
@@ -880,10 +888,12 @@ class PoolController:
         holders = self._holders
         if holders is None or self.broker_owns_audit:
             return []
-        leaked_rows = []
+        leaked_rows, self._dead_unpaid = [], {}
         for key, tool, tokens, _element in _gone_holders(holders):
             pid = key[0]
             landed = _put_tokens(self.fd, tokens).landed
+            if landed < tokens:
+                self._dead_unpaid[key] = tokens - landed  # UX-1462 review 4: verified dead, owed the rest
             if not landed:
                 continue
             holders.settle(key, tool, tokens, landed)
@@ -946,7 +956,7 @@ class PoolController:
             _append_row(self.ledger_path, row | {"balanced": None, "unknown": _OUTLIVED, "t": time.time()})
             return
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
-        outstanding = sum(tokens for _tool, tokens, _element in holders.values())
+        debt, outstanding = _dead_and_live(holders, self._dead_unpaid)
         vault = _readable_tokens(self.fd)
         row = {
             "event": "final",
@@ -955,7 +965,7 @@ class PoolController:
             "pool": self.pool,
             "vault": vault,
             "lent": 0,
-            "debt": 0,
+            "debt": debt,
             "holders": len(holders),
             "outstanding": outstanding,
             "refills": _refills_by_cause(self.ledger_path)[0],
@@ -1025,6 +1035,7 @@ class Broker:
         self.unsent = 0  # UX-1462 review 3: read from the vault, refused on the way back
         self.ledger_path = ledger_path
         self._holders = _HolderTail(ledger_path) if ledger_path else None
+        self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
         self.decisions_path = scratch.get("decisions")
         self.proxies_dir = scratch.get("proxies_dir")
         # UX-850: memory is a second resource the pool reads - withheld
@@ -1237,6 +1248,7 @@ class Broker:
         holders = self._holders
         if holders is None:
             return
+        self._dead_unpaid = {}
         for key, tool, tokens, own in _gone_holders(holders):
             pid = key[0]
             element = self._holder_element(key, own, pid_to_element)
@@ -1244,6 +1256,7 @@ class Broker:
                 continue  # ownership ambiguous: the sandbox's exit refund pays it (UX-1451 review)
             if element is not None and element in self.running and element in self.proxy_fds:
                 landed = _put_tokens(self.proxy_fds[element], tokens).landed  # UX-1457: a full proxy owes the rest
+                self._note_unpaid(key, tokens - landed)
                 if not landed:
                     continue
                 holders.settle(key, tool, tokens, landed)
@@ -1256,6 +1269,7 @@ class Broker:
                 )
             else:
                 landed = _put_tokens(self.global_fd, tokens).landed
+                self._note_unpaid(key, tokens - landed)
                 if not landed:
                     continue
                 holders.settle(key, tool, tokens, landed)
@@ -1266,6 +1280,10 @@ class Broker:
                     | _holder_fields(key)
                     | _shortfall(tokens, landed)
                 )
+
+    def _note_unpaid(self, key: tuple, owed: int) -> None:
+        if owed > 0:
+            self._dead_unpaid[key] = owed  # UX-1462 review 4: verified dead, owed the rest
 
     def tick(self, pid_to_element: Optional[dict] = None) -> None:
         """One control step: whatever is readable on the global FIFO
@@ -1406,7 +1424,8 @@ class Broker:
             return
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         vault, lent, pool = _readable_tokens(self.global_fd), sum(self.granted.values()), controller.get("pool")
-        debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent
+        dead, outstanding = _dead_and_live(holders, self._dead_unpaid)
+        debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead
         surplus = controller.get("surplus", 0) + self.surplus  # UX-1462 review 3: a minted token never balances
         row = controller | {
             "event": "final",
@@ -1415,7 +1434,7 @@ class Broker:
             "lent": lent,
             "debt": debt,
             "holders": len(holders),
-            "outstanding": sum(tokens for _tool, tokens, _element in holders.values()),
+            "outstanding": outstanding,
             "refills": refills,
             "surplus": surplus,
             "balanced": None if pool is None else vault == pool and not lent and not debt and not surplus,

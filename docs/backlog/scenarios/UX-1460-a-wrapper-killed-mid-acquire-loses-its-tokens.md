@@ -70,23 +70,12 @@ under 4 s.
 
 **Premise:** held — a shim past its write lost all three tokens.
 
-### The gap, measured
-
-```text
-$ cp <base _common.sh> tools/native_trace/wrappers/_common.sh   # 980a560d
-$ python3 -m pytest -q -n 3 tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py
-98 failed, 2 passed in 102.14s
-```
-
-### After
+### The gap and the close, measured
 
 ```text
 $ python3 -m pytest -q -n 3 tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py
-100 passed in 42.45s
-$ grep -rlE "native_trace/wrappers|_common\.sh" tests --include=*.py | sort | wc -l
-16
-$ python3 -m pytest -q -n 3 $(grep -rlE "native_trace/wrappers|_common\.sh" tests --include=*.py | sort)
-301 passed in 73.66s
+98 failed, 2 passed in 102.14s   # base _common.sh, 980a560d
+100 passed in 42.45s             # after; the 16 wrapper files: 301 passed in 73.66s
 ```
 
 ### Mutations verified red and reverted (7)
@@ -101,13 +90,57 @@ $ python3 -m pytest -q -n 3 $(grep -rlE "native_trace/wrappers|_common\.sh" test
 | M6 | the record-and-replay traps around the `acquire` row removed | 12 (the `ledger` shim, wrapper alone) |
 | M7 | release no longer writes the `acquire` row it owes | 72 |
 
-With `timeout` present the group signal never reaches `dd` (`timeout`
-calls `setpgid`), so M2 is only visible on the `no-timeout` PATH. The
-TERM-ignoring shim sets `trap '' TERM` itself: a first version that
-relied on the read's own ignore stayed green under M5 (100 passed),
-because `timeout` still terminated its child.
+M2 shows only on the `no-timeout` PATH (`timeout` calls `setpgid`); the
+TERM shim ignores TERM itself, or M5 stays green (100 passed).
 
 ### Deviation from the Required Fix
 
 The replayed signal and the two-row release are additions to the stated
 fix, made so the ledger pairs (reviewer finding).
+
+### Review (2026-12-01): the budget killed a read that had taken tokens
+
+Gap: `timeout -s KILL` wrapped the read, so a `dd` slow to hand over its
+bytes died holding them. Close: the budget kills a `count=0` probe; the
+read runs only after it, never under a kill timer. A probe the budget
+expires (`stalled-probe`, `every-call`) means no read: the tool runs on
+its implicit token (`--threads=1`), rows `acquire 0`/`release 0`, the
+FIFO at 3. Residual: a `dd` that answers the probe and then blocks on the
+read (no `iflag=nonblock`) is unbounded. cli.md's `BGA_WRAPPER_ACQUIRE_MS`
+row now says it bounds the probe, not a wait for tokens.
+
+```text
+$ python3 -m pytest -q -n 2 tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py -k budget_that_expires
+6 failed in 1.18s     # base 30daecb5: FIFO 3 -> 0, or the stalled probe's read took 3
+6 passed in 2.42s     # after; the wrapper files 366 passed
+```
+
+| mutation | reddened |
+|---|---|
+| the kill timer back on the read | 2 of 8 (`after-a-read`) |
+| the read runs whatever the probe returned | 4 (`stalled-probe`, `every-call`) + the TERM `dd` |
+| the probe runs with no `timeout` | 4 (`stalled-probe`, `every-call`) |
+| the probe's `-s KILL` dropped (M5) | 2 (the TERM-ignoring `dd`) |
+
+### Review (2026-12-01): a refused `release` row minted the refund
+
+Gap: the bytes went back first and the `release` append's ENOSPC was
+`|| :`, so the audit refunded the open `acquire`: FIFO 3 -> 6. Close:
+the row lands first; a refused row keeps the bytes and fails the step
+(the owner's decision card, 12:07Z: "fail the step, keep tokens"), so the
+audit's refund is the only return; a refused `acquire` returns them
+itself. The audit still refunds a dead holder's `acquire` with no
+`release`; that is safe only because the wrapper now withholds the bytes
+until the row lands. Residual: a SIGKILL between the row and the bytes,
+or a refused byte write, loses them - never minted; the final row reads
+`balanced: false`, guarded with a hand-written `release` and no bytes.
+`test_a_refused_release_row_mints_no_token.py`: 4 of 6 red on 30daecb5
+(FIFO 6); 8 passed after; 362 across the wrapper files.
+
+| mutation | reddened |
+|---|---|
+| a refused `release` still returns the bytes | 4 of 8 (FIFO 6) |
+| a refused `acquire` counted as logged | 2 (FIFO 0) |
+| the kept-token exit takes the tool's 0 | 4 |
+| controller books a shortfall as balanced (`<=`) | 1 (the lost bytes) |
+| broker books a shortfall as balanced (`<=`) | 1 (the lost bytes) |

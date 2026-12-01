@@ -25,8 +25,9 @@ CHILD = textwrap.dedent(
     if hard is None:
         hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
     resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+    held = [os.open(os.devnull, os.O_RDONLY) for _ in range({extra})]
+    out = {{"open": len(os.listdir("/proc/self/fd"))}}
     elements = {{f"e{{i}}.bst": "make" for i in range({n})}}
-    out = {{}}
     try:
         if fit:
             from tools.jobserver import fit_proxies_under_fd_limit
@@ -44,9 +45,9 @@ CHILD = textwrap.dedent(
 )
 
 
-def _run(tmp_path, soft=256, hard=None, fit=True, sets=1):
+def _run(tmp_path, soft=256, hard=None, fit=True, sets=1, extra=0, n=ELEMENTS):
     code = CHILD.format(
-        repo=str(REPO), soft=soft, hard=hard, fit=fit, sets=sets, n=ELEMENTS, proxies=str(tmp_path / "px")
+        repo=str(REPO), soft=soft, hard=hard, fit=fit, sets=sets, n=n, extra=extra, proxies=str(tmp_path / "px")
     )
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
@@ -81,13 +82,36 @@ def test_a_hard_limit_too_low_is_refused_naming_count_and_limit_with_no_fifo(tmp
     assert out["fifos"] == 0
 
 
+def test_descriptors_already_open_count_against_the_limit(tmp_path):
+    """Soft 170 with 150 held: 32 + 128 spare fits 170 but creation met EMFILE after 13."""
+    out = _run(tmp_path, soft=170, extra=150, n=32)
+    assert out.get("made") == 32, out
+    assert out["fifos"] == 32
+    assert out["soft"] >= out["open"] + 32 + SPARE
+
+
+def test_a_hard_limit_the_open_descriptors_leave_too_little_of_is_refused_with_no_fifo(tmp_path):
+    out = _run(tmp_path, soft=170, hard=170, extra=150, n=32)
+    assert out["error"].startswith("ValueError"), out
+    assert "170" in out["error"]
+    assert out["fifos"] == 0
+
+
+def test_the_count_without_an_fd_directory_probes_each_slot(monkeypatch):
+    from tools.jobserver import fdlimit
+
+    listed = fdlimit.open_fd_count()
+    monkeypatch.setattr(fdlimit.os, "listdir", lambda path: (_ for _ in ()).throw(OSError(path)))
+    assert fdlimit.open_fd_count() == listed - 1  # the listing's own fd is not there to count
+
+
 TRACER_CHILD = textwrap.dedent(
     """
-    import json, resource, sys
+    import json, os, resource, sys
     sys.path.insert(0, {repo!r})
     from tools import bst_native_build_tracer as tracer
     resource.setrlimit(resource.RLIMIT_NOFILE, (256, {hard}))
-    out = {{}}
+    out = {{"open": len(os.listdir("/proc/self/fd"))}}
     try:
         tracer._fit_proxy_fds({n}, {admission})
     except tracer.TraceError as error:
@@ -110,7 +134,8 @@ def test_the_tracer_helper_sizes_one_set_or_two_by_admission():
         _tracer(False, "resource.getrlimit(resource.RLIMIT_NOFILE)[1]"),
         _tracer(True, "resource.getrlimit(resource.RLIMIT_NOFILE)[1]"),
     )
-    assert one["soft"] == ELEMENTS + SPARE and two["soft"] == 2 * ELEMENTS + SPARE
+    assert one["soft"] == ELEMENTS + SPARE + one["open"]
+    assert two["soft"] == 2 * ELEMENTS + SPARE + two["open"]
 
 
 def test_the_tracer_helper_turns_a_refusal_into_a_trace_error_naming_the_count():

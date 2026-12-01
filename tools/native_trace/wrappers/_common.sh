@@ -2,7 +2,7 @@
 # will not read the pipe holds tokens instead". `bga_run_wrapped
 # <threads|dashj> "$@"` is the one entry point: find the real tool past
 # this directory on PATH, read MAKEFLAGS for a jobserver auth, acquire
-# up to $BST_TRACE_WRAPPER_CAP tokens non-blockingly (bounded 50ms),
+# up to $BST_TRACE_WRAPPER_CAP tokens non-blockingly (a 50ms-bounded probe first),
 # run the tool with that width plus its own implicit token, and return
 # exactly the tokens read - via a trap, so a killed *child* still
 # leaves the wrapper (the parent, running the tool as a foreground job
@@ -76,7 +76,7 @@ bga_ledger() {
     printf '{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s,"inv":"%s","pidns":"%s","element":"%s"}\n' \
         "$1" "$bga_tool" "$$" "$bga_held" "$(date +%s.%N 2>/dev/null || echo 0)" \
         "${BST_TRACE_INVOCATION:-}" "$bga_pidns" "${BST_TRACE_ELEMENT:-}" \
-        >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null || :
+        >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null
 }
 
 # UX-1450: one non-reentrant cleanup for exit and signal alike - a signal
@@ -85,19 +85,32 @@ bga_ledger() {
 # `bga_held` is set still returns every token taken - and none when the read never ran.
 # UX-1461: the bytes go back as read; `bga_out` ends in the sentinel `x` that kept `$(...)`
 # from stripping a trailing newline, and length is counted in bytes, not locale characters.
+# UX-1460 review: the `release` row lands before the bytes go back - a refused row keeps them
+# for the audit's one refund of the open `acquire`; `bga_acquired=2` is an `acquire` refused, none owed.
 bga_release() {
+    bga_status=$?
     trap 'bga_pending=INT' INT
     trap 'bga_pending=TERM' TERM
     trap 'bga_pending=HUP' HUP
     bga_tokens=${bga_out%x}
     bga_held=$(LC_ALL=C; printf '%s' "${#bga_tokens}")
-    if [ "$bga_held" -gt 0 ]; then
-        printf '%s' "$bga_tokens" >&"${bga_wfd:-9}" 2>/dev/null || :
+    if [ "$bga_acquired" = 0 ] && [ "$bga_held" -gt 0 ]; then
+        if bga_ledger acquire; then bga_acquired=1; else bga_acquired=2; fi
     fi
-    if [ "$bga_acquired" = 0 ] && [ "$bga_held" -gt 0 ]; then bga_ledger acquire; bga_acquired=1; fi
-    if [ "$bga_acquired" = 1 ]; then bga_ledger release; fi
+    bga_kept=
+    if [ "$bga_acquired" = 1 ] && ! bga_ledger release && [ "$bga_held" -gt 0 ]; then
+        bga_kept="the release row was refused; $bga_held token(s) left to the leak audit"
+    elif [ "$bga_held" -gt 0 ] && ! printf '%s' "$bga_tokens" >&"${bga_wfd:-9}" 2>/dev/null; then
+        bga_kept="$bga_held token(s) could not be written back"
+    fi
     bga_out=
     bga_held=0
+    if [ -n "$bga_kept" ]; then echo "bga: $bga_tool: $bga_kept" >&2; fi
+    if [ -n "$bga_kept" ] && [ -z "${bga_pending:-}" ]; then
+        trap - EXIT
+        [ "$bga_status" != 0 ] || bga_status=1
+        exit "$bga_status"
+    fi
     if [ -n "${bga_pending:-}" ]; then
         trap - EXIT "$bga_pending"
         kill -s "$bga_pending" "$$"
@@ -202,7 +215,7 @@ bga_hold() {
     # 9<>/dev/fd/15` does not).
     bga_trusted "$1" || {
         echo "bga: $bga_tool: jobserver unavailable ($1): running on the implicit token" >&2
-        bga_ledger unavailable
+        bga_ledger unavailable || :
         return 0
     }
     case "$1" in
@@ -250,8 +263,14 @@ bga_hold() {
     # read and its write, and one to the wrapper waits for the substitution to finish.
     trap bga_release EXIT
     bga_arm
+    # UX-1460 review: the budget kills only a probe that reads nothing (`count=0`); the read
+    # itself is never killed, since a kill between its read and its write loses the bytes.
     if command -v timeout >/dev/null 2>&1; then
-        bga_out=$(trap '' INT TERM HUP; timeout -s KILL "$acquire_budget" dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :; printf x)
+        bga_out=$(trap '' INT TERM HUP
+            if timeout -s KILL "$acquire_budget" dd if=/dev/fd/9 bs="$cap" count=0 iflag=nonblock 2>/dev/null; then
+                dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :
+            fi
+            printf x)
     else
         bga_out=$(trap '' INT TERM HUP; dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :; printf x)
     fi
@@ -263,8 +282,7 @@ bga_hold() {
     trap 'bga_sig=INT' INT
     trap 'bga_sig=TERM' TERM
     trap 'bga_sig=HUP' HUP
-    bga_ledger acquire
-    bga_acquired=1
+    if bga_ledger acquire; then bga_acquired=1; else bga_acquired=2; fi
     bga_arm
     if [ -n "$bga_sig" ]; then bga_on_signal "$bga_sig"; fi
 }

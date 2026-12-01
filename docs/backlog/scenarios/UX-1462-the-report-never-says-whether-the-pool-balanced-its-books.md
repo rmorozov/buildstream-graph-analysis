@@ -79,31 +79,17 @@ case. The reading is taken in the container, on the FIFOs the test opens.
 
 **Premise:** held — a minted token reached the report as nothing.
 
-### The gap, measured
+### The gap and the close, measured
 
 ```text
-$ python3 -m pytest -q tests/unit/test_the_report_says_whether_the_pool_balanced_its_books.py   # on 980a560d
-10 failed in 0.37s
-```
-
-Every case: `KeyError: 'conservation'`, or no `final` row to unpack.
-
-### After
-
-```text
-$ python3 gap1462.py
+$ python3 -m pytest -q tests/unit/test_the_report_says_whether_the_pool_balanced_its_books.py
+10 failed in 0.37s   # on 980a560d
+10 passed in 0.42s   # after; 30 jobserver files then: 217 passed, 1 warning
+$ python3 gap1462.py   # after
 ledger rows: ['tick', 'tick', 'surplus', 'final']
 vault 6 pool 5
 conservation: {'balanced': False, 'ceiling': 6, 'pool': 5, 'vault': 6, 'lent': 0, 'holders': 0, 'outstanding': 0, 'surplus': 1}
-$ python3 -m pytest -q tests/unit/test_the_report_says_whether_the_pool_balanced_its_books.py
-10 passed in 0.42s
-$ python3 -m pytest -q -n 2 $(grep -l "jobserver\.pool\|jobserver import\|tools.jobserver\|jobserver_ledger\|report_block" tests/unit/*.py)   # 30 files, branch head
-217 passed, 1 warning in 18.00s
 ```
-
-The touching selection (82 files): `1 failed, 3090 passed, 5 skipped`; the
-one red is `test_every_task_file_has_a_row_in_the_table`, the README row
-the session adds at the merge, so the commit ran with `BGA_SKIP_SELECTOR=1`.
 
 ### Mutations verified red and reverted (11)
 
@@ -121,13 +107,9 @@ the session adds at the merge, so the commit ran with `BGA_SKIP_SELECTOR=1`.
 | M10 | the controller's `_write_final` re-parses the ledger, not `self._holders` | 1 of 12: the refused `leaked` row, controller |
 | M11 | the broker's `_write_final` re-parses the ledger | 1 of 12: the refused `leaked` row, broker |
 
-Reverted from the saved copy: `10 passed in 0.25s`.
-
-**Verifier hold, answered.** A holder SIGKILLed after the last audit
-read `balanced: True` at stop, its tokens counted as outstanding; M6
-and M7 are the guard on the last audit each stop now runs. The blind
-verifier's cause swap and `surplus: 0` stayed green on a 3/3 fixture
-and an unasserted surplus; M8 and M9 now redden.
+**Verifier hold, answered.** A holder SIGKILLed after the last audit read
+`balanced: True` at stop; M6 and M7 guard the last audit each stop runs.
+The blind verifier's cause swap and `surplus: 0` stayed green; M8, M9 redden.
 
 **Merge seam (round branch `5479ad5d`).** Each `_write_final` reads the
 audit's settled `_HolderTail`: a refill whose `leaked` row hit ENOSPC
@@ -136,3 +118,38 @@ re-parsed as outstanding 2, `balanced: False`; now `12 passed in 0.22s`.
 ### Deviation from the Required Fix
 
 None.
+
+### Review (2026-12-01): a refused exit refund; a ledger read whole
+
+F3 gap: `note_done` left what the vault refused in `granted`, never
+retried: vault and proxy 0, `lent: 3`, `balanced: true`. Close: the rest
+is `debt`, out of `lent`, repaid every broker tick and at stop (a
+`leaked` row when tokens land); the final row carries `debt`, balanced
+only at zero. `test_an_exit_refund_the_vault_refused_is_a_debt_retried.py`:
+2 of 2 red on 30daecb5, 2 passed after.
+
+F6 gap: `jsonl_rows` built a list for every reduction. Close:
+`iter_jsonl_rows` streams the books, moves, leaks, `rss` holds and both
+`final` rows (one pass for refills and the controller's row).
+`test_reading_the_books_streams_the_ledger.py`, 50,000 rows: 5 of 6 red
+on 30daecb5 (peak 38.0 MiB each), 6 passed after (0.02 MiB). Out of
+scope: `report_block` still publishes the whole ledger as
+`jobserver_ledger` (UX-847's contract) - the same 50,000 rows, 6.1 MB,
+peak 56.4 MiB (`tracemalloc` around `report_block`, at 50047461).
+
+```text
+$ python3 -m pytest -q -n 2 $(grep -rlE "tools\.jobserver|jobserver\.pool|jobserver/pool|jobserver/ledger|PoolController|Broker\(|summarize_jobserver|report_block|_put_tokens|note_done" tests --include=*.py | sort)   # 38 files, at 50047461
+330 passed, 2 skipped, 3 warnings in 17.35s   # the 2: no `bst` on PATH
+```
+
+It replaces "331 passed, 2 skipped", which no command reproduced (verifier: 318).
+
+| finding | mutation | reddened |
+|---|---|---|
+| F3 | no retry in `Broker.tick` | 1 of 2 (vault 0 after the tick) |
+| F3 | `balanced` ignores an unpaid `debt` | 1 (the unpaid case) |
+| F3 | the refund left in `granted` as well | 2 |
+| F6 | the finals' pass over `list(...)` | 1 of 6 (38.0 MiB) |
+| F6 | the books over `jsonl_rows` | 1 |
+| F6 | `iter_jsonl_rows` over `readlines()` | 5 |
+| F6 | the books keep the first `final` row | 1 (the last-row case) |

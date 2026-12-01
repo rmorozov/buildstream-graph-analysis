@@ -110,3 +110,17 @@ what it loses.
 The row's literal reading wrote one `error` row per failing tick; the
 verifier asked for bounded rows. A success between two identical
 errors does not restart the count, so a flapping error is bounded too.
+
+### Review (2026-12-01)
+
+Gap: `_controller` left capacity at `os.cpu_count()`, so on a host of 9 or
+more CPUs `busy_cores=9.0` was not over capacity (`('hold', 3)`, not
+`('withdraw', 1)`). The full-disk pool test now forces `cpu_count` to 16
+and `_controller` passes `capacity=4`.
+
+```text
+$ python3 -m pytest -q tests/unit/test_a_jobserver_thread_outlives_a_failing_tick.py
+base + cpu_count 16:  1 failed, 15 passed       # test_a_full_disk_loses_no_pool_tick
+fixed:                16 passed
+mutation capacity=16: 1 failed, 15 passed       # reverted, 16 passed
+```

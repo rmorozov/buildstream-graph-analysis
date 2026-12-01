@@ -17,7 +17,7 @@ index         dev_close_task.py --counts: 1382 scenarios, 13 open, 1369 closed
 - `UX-1460`: the traps are armed before the read, which runs with INT, TERM and HUP ignored; release counts what was read.
 - `UX-1461`: a wrapper writes back the bytes it read, keeps a newline token, and reads make 4.1's `--jobserver-fds` style.
 - `UX-1462`: the controller and the broker each write a `final` row; `jobserver_pool.conservation` says whether vault plus outstanding equals the pool, with refills by cause.
-- `UX-1463`: `idle_token_s` (a lower bound) and `vault_empty_s` (an upper bound on starvation) are read from the vault's readable count.
+- `UX-1463`: `idle_token_s` and `vault_empty_s` are endpoint estimates from the vault's readable count at each tick; the time between samples is unobserved (review).
 - `UX-1464`: the soft `RLIMIT_NOFILE` is raised to what the proxy sets need before any FIFO exists, or the capture refuses naming both numbers.
 - `UX-1465`: `--jobserver 0`, `-1` and `abc` exit 2; a bad or overlong `BST_TRACE_WRAPPER_CAP` takes the default cap.
 - `UX-1466`: `tools/jobserver` imports only the stdlib and itself; `JOBSERVER_PINNED` moved to `decisions.py`, and the shim keeps a held-equal copy.
@@ -73,7 +73,7 @@ records `pool.py` at 1393 lines after `#359`'s merge, and two new `tools/jobserv
 ## Behaviour changes for the owner
 
 - `--jobserver 0` now exits 2. It used to mean off, since UX-851's merge fix. `off` is the only spelling for no pool.
-- `starved` is published as `vault_empty_s`, an upper bound on starvation. Demand is not observed.
+- `starved` is published as `vault_empty_s`, never a measure of starvation. Demand is not observed.
 
 ## Out of round
 

@@ -36,6 +36,8 @@ SHIMS = {
     "before-read": ': > "$MARK"\nsleep 0.8\nexec "$REAL_DD" "$@"\n',
     "ledger": 'exec "$REAL_DD" "$@"\n',
 }
+# UX-1460 review: the budget's probe reads nothing; each window above is the read's.
+PROBE = 'case " $* " in *" count=0 "*) exec "$REAL_DD" "$@" ;; esac\n'
 # The first `date` is the `acquire` row's timestamp; it sleeps there and marks the window.
 SLOW_DATE = 'if [ ! -e "$MARK" ]; then : > "$MARK"; sleep 0.8; fi\nexec "$REAL_DATE" "$@"\n'
 
@@ -66,7 +68,7 @@ def _start(tmp_path, shell, shim, timeout, pool=POOL):
     bindir = tmp_path / "bin"
     bindir.mkdir()
     dd = bindir / "dd"
-    dd.write_text("#!/bin/sh\n" + SHIMS[shim])
+    dd.write_text("#!/bin/sh\n" + PROBE + SHIMS[shim])
     dd.chmod(0o755)
     if shim == "ledger":
         date = bindir / "date"
@@ -192,4 +194,56 @@ def test_a_signal_before_anything_was_taken_writes_no_row(tmp_path, shell):
     assert not started.exists()
     assert _readable(fd) == 0
     assert not ledger.exists() or _rows(ledger) == []
+    os.close(fd)
+
+
+# UX-1460 review: the budget expiring after the read must not kill the handoff; one expiring
+# before it (a stalled probe) takes nothing and runs the tool on its implicit token.
+HANDOFF_SHIMS = {
+    "every-call": 'out=$("$REAL_DD" "$@" 2>/dev/null; printf x)\nsleep 0.8\nprintf %s "${out%x}"\n',
+    "after-a-read": 'out=$("$REAL_DD" "$@" 2>/dev/null; printf x)\n[ -z "${out%x}" ] || sleep 0.8\nprintf %s "${out%x}"\n',
+    "stalled-probe": 'case " $* " in *" count=0 "*) exec sleep 8 ;; esac\nexec "$REAL_DD" "$@"\n',
+}
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("shim", sorted(HANDOFF_SHIMS))
+def test_a_budget_that_expires_after_the_read_loses_no_token(tmp_path, shell, shim):
+    """Under a 150 ms budget: a `dd` slow to hand over what it read gives the wrapper all three;
+    a probe the budget expires (`every-call`, `stalled-probe`) means no read - the pool ends at three."""
+    fifo = tmp_path / "jobserver"
+    os.mkfifo(fifo)
+    fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+    os.write(fd, b"+" * POOL)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    dd = bindir / "dd"
+    dd.write_text("#!/bin/sh\n" + HANDOFF_SHIMS[shim])
+    dd.chmod(0o755)
+    width = tmp_path / "width"
+    tool = bindir / "ld.lld"
+    tool.write_text(f'#!/bin/sh\ncase "$1" in --help) exit 0 ;; esac\nprintf %s "$1" > "{width}"\n')
+    tool.chmod(0o755)
+    ledger = tmp_path / "ledger.jsonl"
+    env = {
+        **os.environ,
+        "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
+        "REAL_DD": shutil.which("dd"),
+        "MAKEFLAGS": f"--jobserver-auth=fifo:{fifo}",
+        "BST_TRACE_WRAPPER_CAP": str(POOL),
+        "BST_TRACE_JOBSERVER_LEDGER": str(ledger),
+        "BGA_WRAPPER_ACQUIRE_MS": "150",
+    }
+    start = time.monotonic()
+    proc = subprocess.run([shutil.which(shell), str(WRAPPERS / "ld.lld")], env=env, timeout=20, capture_output=True)
+    took = time.monotonic() - start
+    assert proc.returncode == 0, proc.stderr
+    assert _readable(fd) == POOL, "a read the budget cut off after it took the tokens lost them"
+    held = POOL if shim == "after-a-read" else 0
+    rows = _rows(ledger)
+    assert [(row["event"], row["tokens"]) for row in rows] == [("acquire", held), ("release", held)]
+    assert width.read_text() == f"--threads={held + 1}", (
+        "a read past the budget is the wrapper's; none, the implicit token"
+    )
+    assert took < 4, f"the budget held the wrapper {took:.1f} s"
     os.close(fd)

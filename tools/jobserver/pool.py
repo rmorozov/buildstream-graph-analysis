@@ -20,7 +20,7 @@ import threading
 import time
 from typing import Callable, Optional, Union
 
-from ._jsonl import jsonl_rows
+from ._jsonl import iter_jsonl_rows
 from .decisions import JOBSERVER_PINNED
 from .memory import MemoryGate, read_build_memory
 
@@ -544,18 +544,24 @@ def _namespace_unsure(key: tuple) -> bool:
     return bool(pidns and pidns != _host_pid_namespace()) or bool(inv and not pidns)
 
 
-def _refills_by_cause(rows: list) -> dict:
-    """UX-1462: tokens written back, by what returned them; `surplus` is a mint, never a refill."""
+def _refills_by_cause(path: str) -> tuple[dict, dict]:
+    """UX-1462: tokens written back, by what returned them; `surplus` is a mint, never a refill.
+    Beside them the last `final` row, `{}` with none - one streamed pass (UX-1462 review)."""
     causes = {"sandbox_exit": 0, "wrapper_audit": 0, "drain_back": 0}
-    for row in rows:
-        tokens = row.get("tokens") if isinstance(row, dict) else None
+    final: dict = {}
+    for row in iter_jsonl_rows(path):
+        if not isinstance(row, dict):
+            continue
+        if row.get("event") == "final":
+            final = row
+        tokens = row.get("tokens")
         if not isinstance(tokens, int):
             continue
         if row.get("event") == "drain":
             causes["drain_back"] += tokens
         elif row.get("event") == "leaked":
             causes["sandbox_exit" if row.get("pid") is None else "wrapper_audit"] += tokens
-    return causes
+    return causes, final
 
 
 class PoolController:
@@ -580,7 +586,7 @@ class PoolController:
 
     surplus_max = 0  # UX-1454: the highest vault reading above the pool so far
     clock = staticmethod(time.monotonic)  # UX-1463: a guard scripts it
-    idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: integrated from the vault's readable count
+    idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: estimated from the vault's readable count
     _vault_at = None  # UX-1463: (clock, readable) at the last sample
 
     def __init__(
@@ -779,7 +785,8 @@ class PoolController:
         return row
 
     def _sample_vault(self) -> None:
-        """UX-1463: idle counts tokens unread at both ends of an interval, vault_empty one with none at either end."""
+        """UX-1463: idle counts tokens unread at both ends of an interval, vault_empty one with none at either end.
+        Endpoint estimates: the time between two samples is unobserved, so neither bounds the true figure."""
         now, readable = self.clock(), _readable_tokens(self.fd)
         if self._vault_at is not None:
             dt, was = now - self._vault_at[0], self._vault_at[1]
@@ -884,9 +891,10 @@ class PoolController:
             "pool": self.pool,
             "vault": vault,
             "lent": 0,
+            "debt": 0,
             "holders": len(holders),
             "outstanding": outstanding,
-            "refills": _refills_by_cause(jsonl_rows(self.ledger_path)),
+            "refills": _refills_by_cause(self.ledger_path)[0],
             "surplus": self.surplus_max,
             "balanced": None if self.broker_owns_audit else vault + outstanding == self.pool,
             "idle_token_s": round(self.idle_token_s, 3),
@@ -948,6 +956,7 @@ class Broker:
         # tokens back to the still-running element's proxy).
         self.leaks = 0
         self.tokens_refilled = 0
+        self.debt: dict[str, int] = {}  # UX-1462 review: exit refunds the vault has not taken yet
         self.ledger_path = ledger_path
         self._holders = _HolderTail(ledger_path) if ledger_path else None
         self.decisions_path = scratch.get("decisions")
@@ -1051,15 +1060,27 @@ class Broker:
             self.granted[element] -= drained
             self.drains += 1
             self._log({"event": "drain", "element": element, "tokens": drained, "t": time.time()})
-        leaked = self.granted[element]
+        leaked, self.granted[element] = self.granted[element], 0
         if leaked > 0:
-            landed = _put_tokens(self.global_fd, leaked)
-            self.granted[element] -= landed
-            self.leaks += 1
-            self.tokens_refilled += landed
-            row = {"event": "leaked", "element": element, "pid": None, "tokens": landed, "t": time.time()}
-            self._log(row | _shortfall(leaked, landed))
+            self.debt[element] = self.debt.get(element, 0) + leaked
+            self._repay(element, first=True)
         self._close_holders_of(element)
+
+    def _repay(self, element: str, first: bool = False) -> None:
+        """UX-1462 review: an exited element's refund is a debt until the vault takes it, retried every tick;
+        a retry that lands nothing writes no row."""
+        owed = self.debt.pop(element)
+        try:
+            landed = _put_tokens(self.global_fd, owed)
+        except OSError:
+            landed = 0
+        if landed < owed:
+            self.debt[element] = owed - landed
+        self.leaks += first
+        self.tokens_refilled += landed
+        if landed or first:
+            row = {"event": "leaked", "element": element, "pid": None, "tokens": landed, "t": time.time()}
+            self._log(row | _shortfall(owed, landed))
 
     @staticmethod
     def _holder_element(key: tuple, element: str, pid_to_element: dict) -> Optional[str]:
@@ -1144,6 +1165,8 @@ class Broker:
         every token it can use before the next one sees any. UX-854's
         wrapper-leak audit runs every call, independent of whether the
         global FIFO had anything to distribute this tick."""
+        for element in list(self.debt):
+            self._repay(element)
         self._audit_wrapper_leaks(pid_to_element or {})
         moved = self._drain_global()
         if moved == 0:
@@ -1251,27 +1274,31 @@ class Broker:
             if self._thread.is_alive():
                 self._thread.join(timeout=2.0)
             self.stopped = not self._thread.is_alive()
+        for element in list(self.debt):
+            self._repay(element)
         self._audit_wrapper_leaks(self.pid_to_element)  # UX-1462: the same last audit, the broker's own
         self._write_final()
 
     def _write_final(self) -> None:
-        """UX-1462: vault + lent == the controller's pool, read once both stopped; `lent` holds the holders' tokens."""
+        """UX-1462: vault + lent == the controller's pool, read once both stopped; `lent` holds the holders' tokens.
+        An unpaid exit refund is `debt`, beside them in the sum and never balanced (UX-1462 review)."""
         if not self.ledger_path or self._holders is None:
             return
-        rows = jsonl_rows(self.ledger_path)
-        controller = next((row for row in reversed(rows) if isinstance(row, dict) and row.get("event") == "final"), {})
+        refills, controller = _refills_by_cause(self.ledger_path)
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         vault, lent, pool = _readable_tokens(self.global_fd), sum(self.granted.values()), controller.get("pool")
+        debt = sum(self.debt.values())
         row = controller | {
             "event": "final",
             "source": "broker",
             "vault": vault,
             "lent": lent,
+            "debt": debt,
             "holders": len(holders),
             "outstanding": sum(tokens for _tool, tokens, _element in holders.values()),
-            "refills": _refills_by_cause(rows),
+            "refills": refills,
             "surplus": controller.get("surplus", 0) + self.surplus,
-            "balanced": None if pool is None else vault + lent == pool,
+            "balanced": None if pool is None else vault + lent + debt == pool and not debt,
             "t": time.time(),
         }
         _append_row(self.ledger_path, row)

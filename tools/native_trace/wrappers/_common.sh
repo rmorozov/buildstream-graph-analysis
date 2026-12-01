@@ -321,23 +321,54 @@ bga_is_serial() {
             -j | -j[0-9]* | --jobs | --jobs=*) return 1 ;;
         esac
     done
-    # A probe runs no jobs; ninja's `-t` is a tool mode, lld's `-t` is --trace, a real link.
-    for arg in "$@"; do
-        case $arg in --version | --help) return 1 ;; esac
-        if [ "$bga_tool" = ninja ] && [ "$arg" = -t ]; then return 1; fi
-    done
+    # A probe runs no jobs. Only ninja is exempt: a linker's width goes last, where a probe ignores it.
+    if [ "$flag_style" = dashj ]; then bga_ninja_scan "$@"; [ "$bga_probe" = 0 ] || return 1; fi
     return 0
+}
+
+# bga_ninja_scan args...: ninja's getopt ("d:f:j:k:l:nt:vw:C:h", permuting, `--` ends it) in one pass, shared by
+# the probe and the width. Sets bga_probe (-t, -h, --help, --version: no jobs), bga_drops and bga_reps (the recipe's
+# -j; `-vj8` becomes `-v`). UX-888's two repairs stay: a dangling `-j` takes no non-number, `--jobs=` goes.
+bga_ninja_scan() {
+    bga_probe=0
+    bga_drops=' '
+    bga_reps=' '
+    bga_eat=0
+    i=0
+    for arg do
+        i=$((i + 1))
+        [ "$i" != "$bga_eat" ] || continue
+        case $arg in
+            --) break ;;
+            --h | --he | --hel | --help | --vers | --versi | --versio | --version) bga_probe=1; break ;;
+            --jobs=*) bga_drops="$bga_drops$i "; continue ;;
+            -?*) ;;
+            *) continue ;;
+        esac
+        bga_rest=${arg#-}
+        bga_pre=${bga_rest%%[!nv]*}
+        bga_opt=${bga_rest#"$bga_pre"}
+        case $bga_opt in
+            [ht]*) bga_probe=1; break ;;
+            [dfjklwC]*) ;;
+            *) continue ;;
+        esac
+        bga_val=${bga_opt#?}
+        if [ -z "$bga_val" ]; then
+            eval "bga_val=\${$((i + 1))-}"
+            case $bga_opt$bga_val in j | j*[!0-9]*) ;; *) bga_eat=$((i + 1)) ;; esac
+        fi
+        case $bga_opt in j*)
+            if [ -n "$bga_pre" ]; then bga_reps="$bga_reps$i "; eval "bga_rep_$i=-\$bga_pre"; else bga_drops="$bga_drops$i "; fi
+            if [ "$bga_eat" = $((i + 1)) ]; then bga_drops="$bga_drops$bga_eat "; fi ;;
+        esac
+    done
 }
 
 # bga_width_skip <arg> <next>: sets bga_skip to how many args (0-2) are the recipe's own width.
 bga_width_skip() {
     bga_skip=0
     case $bga_style in
-        dashj)
-            case $1 in
-                -j[0-9]* | --jobs=*) bga_skip=1 ;;
-                -j) case $2 in '' | *[!0-9]*) bga_skip=1 ;; *) bga_skip=2 ;; esac ;;
-            esac ;;
         coff)
             # lld-link reads an option case-insensitively, after `/` or `-`, optionally `?`-prefixed.
             case $1 in
@@ -372,8 +403,9 @@ bga_width_flags() {
         *) case $bga_tool in
             ld.gold | gold)
                 if [ "$1" = 1 ]; then bga_wflags=--no-threads; else bga_wflags="--threads --thread-count=$1"; fi
-                # gold refuses a -plugin-opt with no -plugin: re-bounded only where the recipe set one.
-                if [ "$bga_ltojobs" = 1 ]; then bga_wflags="$bga_wflags -plugin-opt=jobs=$1"; fi ;;
+                # gold refuses a -plugin-opt with no -plugin and hands it to the last one; LLVMgold takes the last jobs=
+                # (an @rsp's too), GCC's lto-wrapper opens `jobs=1` as a file: only where the recipe set one, or LLVMgold.
+                case $bga_ltojobs:${bga_plugin##*/} in 1:* | 0:*LLVMgold*) bga_wflags="$bga_wflags -plugin-opt=jobs=$1" ;; esac ;;
             ld.lld | lld | lld-link) bga_wflags="--threads=$1 --thinlto-jobs=$1" ;;
             *) bga_wflags="--threads=$1" ;;
         esac ;;
@@ -389,9 +421,37 @@ bga_refs() {
         j=$((j + 1))
         if [ "$j" = "$bga_dd" ] && [ "$bga_style" != dashj ]; then printf '%s ' "$bga_wflags"; bga_wflags=; fi
         case $bga_drops in *" $j "*) continue ;; esac
+        case $bga_reps in *" $j "*) printf '"$bga_rep_%d" ' "$j"; continue ;; esac
         printf '"${%d}" ' "$j"
     done
     if [ "$bga_style" != dashj ]; then printf '%s' "$bga_wflags"; fi
+}
+
+# bga_linker_scan args...: one pass that never rebuilds argv - the indices to drop, the `--` (COFF only warns
+# on one) and the last plugin named (gold binds a `-plugin-opt` to the last-loaded one).
+bga_linker_scan() {
+    i=0
+    for arg do
+        i=$((i + 1))
+        [ "$i" != "$bga_eat" ] || continue
+        case $arg in
+            --) if [ "$bga_style" != coff ]; then bga_dd=$i; break; fi ;;
+            -plugin | --plugin) eval "bga_plugin=\${$((i + 1))-}"; bga_eat=$((i + 1)); continue ;;
+            -plugin=* | --plugin=*) bga_plugin=${arg#*=}; continue ;;
+            -* | /*) ;;
+            *) continue ;;
+        esac
+        # The forms whose width may be the next arg.
+        case $arg in
+            --threads | -threads | -plugin-opt | --plugin-opt) eval "next=\${$((i + 1))-}" ;;
+            *) next= ;;
+        esac
+        bga_width_skip "$arg" "$next"
+        case $bga_skip in
+            1) bga_drops="$bga_drops$i " ;;
+            2) bga_drops="$bga_drops$i $((i + 1)) " bga_eat=$((i + 1)) ;;
+        esac
+    done
 }
 
 # bga_launch <exec|fork|client> <width> args...: the recipe's own width args are dropped so ours is the
@@ -412,33 +472,15 @@ bga_launch() {
                 bga_style=coff
             fi ;;
     esac
-    # One scan that never rebuilds argv: the indices to drop, and the `--` (COFF only warns on one).
     bga_drops=' '
+    bga_reps=' '
     bga_dd=0
     bga_eat=0
-    i=0
-    for arg do
-        i=$((i + 1))
-        [ "$i" != "$bga_eat" ] || continue
-        case $arg in
-            --) if [ "$bga_style" != coff ]; then bga_dd=$i; break; fi ;;
-            -* | /*) ;;
-            *) continue ;;
-        esac
-        # The forms whose width may be the next arg.
-        case $arg in
-            -j | --threads | -threads | -plugin-opt | --plugin-opt) eval "next=\${$((i + 1))-}" ;;
-            *) next= ;;
-        esac
-        bga_width_skip "$arg" "$next"
-        case $bga_skip in
-            1) bga_drops="$bga_drops$i " ;;
-            2) bga_drops="$bga_drops$i $((i + 1)) " bga_eat=$((i + 1)) ;;
-        esac
-    done
+    bga_plugin=
+    if [ "$bga_style" = dashj ]; then bga_ninja_scan "$@"; else bga_linker_scan "$@"; fi
     bga_wflags=
     if [ "$mode" != client ]; then bga_width_flags "$width"; fi
-    if [ "$bga_drops" != ' ' ] || { [ "$bga_dd" != 0 ] && [ "$bga_style" != dashj ] && [ -n "$bga_wflags" ]; }; then
+    if [ "$bga_drops$bga_reps" != '  ' ] || { [ "$bga_dd" != 0 ] && [ "$bga_style" != dashj ] && [ -n "$bga_wflags" ]; }; then
         bga_argv=$(bga_refs "$#")
         eval "set -- $bga_argv"
         bga_wflags=

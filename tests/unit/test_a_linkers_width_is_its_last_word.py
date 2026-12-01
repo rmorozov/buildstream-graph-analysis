@@ -137,6 +137,15 @@ def test_thinlto_jobs_follow_the_pooled_width(tmp_path):
         ("-plugin p.so -plugin-opt=jobs=8 a.o", "-plugin p.so a.o --no-threads -plugin-opt=jobs=1"),
         ("-plugin p.so -plugin-opt jobs=8 a.o", "-plugin p.so a.o --no-threads -plugin-opt=jobs=1"),
         ("a.o", "a.o --no-threads"),  # gold refuses a -plugin-opt with no -plugin: none is invented
+        # Review 4: LLVMgold takes the last jobs=, one in an @rsp too; GCC's plugin would open `jobs=1` as a file.
+        ("-plugin /l/LLVMgold.so @o.rsp x.o", "-plugin /l/LLVMgold.so @o.rsp x.o --no-threads -plugin-opt=jobs=1"),
+        ("--plugin=/l/LLVMgold-18.so a.o", "--plugin=/l/LLVMgold-18.so a.o --no-threads -plugin-opt=jobs=1"),
+        ("-plugin /g/liblto_plugin.so @o.rsp a.o", "-plugin /g/liblto_plugin.so @o.rsp a.o --no-threads"),
+        (
+            "-plugin /l/LLVMgold.so --plugin /g/liblto_plugin.so a.o",
+            "-plugin /l/LLVMgold.so --plugin /g/liblto_plugin.so a.o --no-threads",
+        ),
+        ("@o.rsp a.o", "@o.rsp a.o --no-threads"),
         ("a.o -- b.o", "a.o --no-threads -- b.o"),  # past `--` gold reads only files
     ],
 )

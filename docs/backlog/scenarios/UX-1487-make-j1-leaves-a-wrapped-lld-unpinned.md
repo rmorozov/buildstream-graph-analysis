@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1483, UX-1485 | **Found by:** UX-1483, 2026-12-01 | **Serves:** every wrapped lld under `make -j1` | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
-**Guard:** `tests/unit/test_lld_22_stays_pinned_by_the_wrapper.py`, `tests/unit/test_gold_is_pinned_without_a_threads_value.py`, `tests/unit/test_a_linkers_width_is_its_last_word.py`, `tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py`
+**Guard:** `tests/unit/test_lld_22_stays_pinned_by_the_wrapper.py`, `tests/unit/test_gold_is_pinned_without_a_threads_value.py`, `tests/unit/test_a_linkers_width_is_its_last_word.py`, `tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py`, `tests/unit/test_a_wrapped_ninja_reads_its_argv_as_ninja_does.py`
 
 ## Motivation
 
@@ -47,73 +47,62 @@ make 4.4.1 -j1: [ -j1]  LEVEL=1     none: []  LEVEL=1     -j2: [ -j2 --jobserver
 outside make: MAKEFLAGS and MAKELEVEL unset
 ```
 
-**Fix:** serial make 4.4.1 leaves MAKEFLAGS empty, so `MAKELEVEL` is "under make": set, with no `-j`/`--jobs` other
-than 1 -> width 1 (`--threads=1`; ninja `-j 1`, its own -j stripped). Outside make, or a wider -jN with no auth, untouched.
-
-**Close measured:** `test_lld_22_stays_pinned_by_the_wrapper.py` `9 passed in 7.06s`; `-k "jobserver or wrapper or pool
-or make or ninja or lld or cargo or token or fifo" -n4` `1035 passed, 8 skipped in 97.95s`.
+**Fix:** `MAKELEVEL` set with no `-j`/`--jobs` other than 1 -> width 1 (`--threads=1`; ninja `-j 1`). Outside make, or
+a wider -jN with no auth, untouched. **Close measured:** `test_lld_22_stays_pinned_by_the_wrapper.py` `9 passed in 7.06s`.
 
 | Mutation | Reddened | Count |
 |---|---|---|
-| drop the `bga_serial_pin` call | both make -j1 lld tests, ninja and lld style cases | 4 failed, 5 passed |
-| drop the `MAKELEVEL` gate (pin outside make) | both outside-make cases | 2 failed, 7 passed |
-| ninja branch execs without `-j 1` | ninja style case | 1 failed, 8 passed |
+| drop the `bga_serial_pin` call / the `MAKELEVEL` gate / ninja's `-j 1` | make -j1 cases / outside make / ninja | 4 / 2 / 1 failed of 9 |
 
 **Deviation:** none.
 
-### Verifier notes, answered
+### Verifier notes and reviews 1-3 (PR #361), answered
 
-- `MAKEFLAGS= ninja -j8` under `make -j4` now reads as serial (`-j8 x` -> `-j 1 x`): kept, the outer -jN is gone with MAKEFLAGS.
-- "-j2 or wider, no auth" had no case: `test_a_wide_make_with_no_auth_is_left_alone`; a dead `-jNEVER` arm reddens 2 of 11.
-- The guard reads the flag passed, not lld's thread count; lld honouring `--threads=` is lld's contract.
-- Probes (`--version`, `--help`, ninja `-t`) pass untouched: under `make push-check` the pin fed a nested `ninja --version`
-  `-j 1` (recursed 16 deep); `test_a_probe_under_serial_make_is_left_alone` reddens 3 of 14 without the exemption.
+- `MAKEFLAGS= ninja -j8` under `make -j4` reads as serial (the outer -jN is gone with MAKEFLAGS); a wide make with no
+  auth is left alone (`-jNEVER` arm reddens 2 of 11); the guard reads the flag passed, lld honouring it is lld's contract.
+- Gold's `--threads` is a boolean: `--no-threads` serial, `--threads --thread-count=W` pooled (serial `--threads=1` 6 of 7).
+- lld 22.1.8 expands @rsp in place and takes the last width (`--threads=0` in `t.rsp`: `-v --threads=1 @t.rsp` rc 1,
+  `-v @t.rsp --threads=1` rc 0), `-flavor` at argv[1] only: a linker's width goes after every recipe arg, lld adds
+  `--thinlto-jobs=W`; the recipe's own width is dropped (width prepended 18 of 24; recipe `--threads N` kept 2 of 27).
+- gold and ninja read past `--` as operands, lld ELF refuses it, COFF only warns: the width goes before `--`, args past
+  it verbatim. COFF (`-flavor link`, `lld-link`): `/threads:W /opt:lldltojobs=W` last, `[/-][?]threads:N` dropped
+  case-insensitively (`/threads:0 /threads:2` rc 0, `-THREADS:0` rc 1; `/opt:lldltojobs=` checked at each, last wins).
+- One argv scan, no rebuild; a rebuild is one `eval set --`. Wrapper-only ms at 4000 objects, before -> after: dash
+  4241 -> 18, bash 19097 -> 71 (`test_a_wrapper_reads_its_args_in_linear_time.py`).
 
-### Review answered (PR #361, first and second)
+| Mutation (review 3) | Count |
+|---|---|
+| no stop at `--` / no COFF dispatch / COFF without `/opt:lldltojobs=W` | 11 / 8 / 4 failed of 53 |
+| the old per-arg rebuild / eval string appended in the parent | 28 / 5 failed of 53 |
 
-1. Gold's `--threads` is a boolean (`--threads=1` rc 1): `--no-threads` serial, `--threads --thread-count=W` pooled, real gold
-   in `test_gold_is_pinned_without_a_threads_value.py`. Serial `--threads=1` 6 failed of 7; pooled `--threads=$w` 1 of 7.
-2. `-t` is a probe for ninja only (lld's is `--trace`): exempt for every tool -> 1 failed, 19 passed.
-3. The recipe's width is dropped: no strip of `--threads=` 3 of 27, of `--threads N` 2 of 27, of gold `--thread-count N` 2 of 7.
-4. lld 22.1.8 expands @rsp in place and takes the last width (`--threads=0` in `t.rsp`: `-v --threads=1 @t.rsp` rc 1,
-   `-v @t.rsp --threads=1` rc 0), `-flavor` at argv[1] only: the width goes after every recipe arg, lld also
-   `--thinlto-jobs=W` (recipe `--thinlto-jobs=`/`-plugin-opt[=| ]jobs=` dropped), gold `-plugin-opt=jobs=W` where it had one.
-   `test_a_linkers_width_is_its_last_word.py`: width prepended 18 failed of 24; for `lld` only 2; lld without
-   `--thinlto-jobs=W` 11; recipe `--thinlto-jobs=` kept 2, `-plugin-opt jobs=` kept 3, gold not re-bounded 2.
+### Review 4 (PR #361), answered
 
-### Review answered (PR #361, third)
+Measured: ninja 1.11.1 and 1.13.1 parse with getopt `"d:f:j:k:l:nt:vw:C:h"` (permuting; `-t` ends the options; `-h`,
+`--help`, `--version` exit), so `ninja -C -j8 all` is directory `-j8`; old wrapper: `chdir to 'all'`, and `-- -t` /
+`-C -t` read as the `-t` probe ran unpinned (review: peak 4). LLVMgold (`gold-plugin.cpp`, same in 18.1.3 and
+22.1.8): `Parallelism = opt` per `jobs=`, the last wins. Host gold 1.16 + LLVMgold 18, five ThinLTO modules, threads by
+`strace -f` `clone`: `jobs=4` in `@opts.rsp` 4, then `-plugin-opt=jobs=1` 1; plugin and jobs both in the rsp, then
+`-plugin-opt=jobs=1` 1; no plugin + `-plugin-opt=jobs=1` rc 1 ("requires --plugin"); gcc 13 `-flto -fuse-ld=gold
+-Wl,-plugin-opt=jobs=1` fails (`lto1: open jobs=1 failed`), bare rc 0. gold and lld 22 answer `--version`/`--help` with
+the width appended (rc 0).
 
-Measured: gold and ninja 1.11.1 read past `--` as operands (`ninja -- -j8` builds target `-j8`); lld 22 ELF, darwin and
-wasm refuse `--` ("unknown argument"); `lld-link` only warns and keeps parsing. COFF (a 20-byte x86-64 header links
-`/dll /noentry`): `/threads:0` rc 1, `/threads:0 /threads:2` rc 0, `-THREADS:0` rc 1 (case-insensitive), `--threads=4`
-"ignoring unknown argument"; `/opt:lldltojobs=bogus /opt:lldltojobs=2` rc 1 (checked at every occurrence, the last
-wins, after `/threads:`). Darwin, wasm and MinGW (`ld.lld -m i386pep`) take `--threads=`/`--thinlto-jobs=`, last wins.
+Fix: `bga_ninja_scan`, one getopt pass shared by the probe and the width: values consumed (attached or next word), a
+`-vj8` cluster becomes `-v`, `--` and `-t` end it; UX-888's dangling `-j` and `--jobs=` repairs kept. A linker is never
+a probe (its width goes last, which a probe ignores). Gold appends `-plugin-opt=jobs=W` when the last plugin named is
+`*LLVMgold*` or the recipe set a `jobs=`, never for GCC's.
 
-Fix (`bga_launch`): one scan, no rebuild, lists drops and the `--` (nothing past it is read); a rebuild is one `eval set --`
-of `"${i}"` printed by a subshell. `-flavor link` or `lld-link` -> `/threads:W /opt:lldltojobs=W` last, `[/-][?]threads:N` dropped.
+Close: the 52 wrapper, linker, ceiling and jobserver files `733 passed, 2 skipped in 58.11s`; with `MAKELEVEL=1
+MAKEFLAGS=` exported `733 passed, 2 skipped in 57.81s`. Before the fix the new ninja file: `10 failed, 2 passed`.
 
-```text
-wrapper-only ms, stub ld.lld, MAKELEVEL=1, best of 3   100   500  1000  2000   4000
-dash before  plain / --threads=8 first / -- midway       11    78   270  1088   4241 (4371, 4309 at 4000)
-dash after   plain / --threads=8 first / -- midway        9     9    11    15     18 / 65 / 54
-bash before  plain                                       22   209   892  3822  19097
-bash after   plain / --threads=8 first / -- midway       15    20    23    36     71 / 208 / 198
-`sh -x` trace bytes 250 -> 1000 objects: before 15.5-15.8x, after 3.6-3.8x (dash and bash, all three)
-```
-
-Guards: `--` verbatim for gold, lld, mold, ninja under sh and bash; a real gold link of a file named `--threads=8`; COFF
-argv, pooled, and real lld 22 `lld -flavor link`/`lld-link` with `/threads:0` in an @rsp; the linear-time file. Close: the 51
-wrapper, linker, ceiling and jobserver files `713 passed, 2 skipped in 60.94s`; with `MAKELEVEL=1 MAKEFLAGS=` exported,
-`713 passed, 2 skipped in 60.19s` (both skips: no `bst`).
-
-| Mutation | Reddened | Count |
+| Mutation (review 4; 5 guard files, 91 cases) | Reddened | Count |
 |---|---|---|
-| no stop at `--` | `--` argv (8), real gold `--` file links (3) | 11 failed, 42 passed |
-| no COFF dispatch | COFF argv 3, pooled 1, real lld 22 COFF 4 | 8 failed, 45 passed |
-| COFF strip case-sensitive / COFF honours `--` | the `-THREADS:3` case / the `-- /threads:9` case | 1 failed, 52 passed each |
-| COFF without `/opt:lldltojobs=W` | COFF argv 3, pooled 1 | 4 failed, 49 passed |
-| eval string appended in the parent | trace with a drop or `--`, dash and bash 4; CPU bash 1 | 5 failed, 48 passed |
-| the old per-arg rebuild | every trace and CPU case 8, `--` 11, COFF and `lld-link` 9 | 28 failed, 25 passed |
+| option values never consume the next word | ninja `-C -j8`, `-vC -j8`, `-C -t` (both ninjas); UX-888 `-j 8` | 7 failed, 84 passed |
+| ninja's `--` does not end the options | ninja `-- -t` (both); `--` verbatim, ninja under sh and bash | 4 failed, 87 passed |
+| a `-vj8` cluster keeps its -j | ninja `-vj8 all` (both) | 2 failed, 89 passed |
+| linkers exempt `--version`/`--help` anywhere again | real gold, files `--version`/`--help` past `--` | 2 failed, 89 passed |
+| gold re-bounds only the recipe's jobs= | gold argv LLVMgold 2; real LLVMgold threads 1 | 3 failed, 88 passed |
+| gold appends jobs= for any plugin | gold argv with GCC's plugin last | 2 failed, 89 passed |
 
-Not done: mold's `--` and a ThinLTO COFF link are unmeasured (no mold, no COFF bitcode here); no `lld-link`, `ld64.lld` or
-`wasm-ld` wrapper is added — an operator's symlink to `lld` gets COFF or the GNU spellings above.
+Not covered: a linker's dropped width is still a pattern match (a `-o --threads=8` output is dropped); a plugin named
+after LLVMgold inside an @rsp gets the jobs=; ninja under `POSIXLY_CORRECT` (no permutation); LLVMgold 22 is not
+loadable by host gold (needs `libLLVM.so.22.1` from the nix closure), so the real run is LLVMgold 18.

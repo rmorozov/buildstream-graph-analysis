@@ -988,6 +988,7 @@ class Broker:
         self._decisions_read = 0
         self._done_seen: set = set()
         self._done_lock = threading.Lock()
+        self._booked: set = set()  # (element, cause): an exit debt's incident row already written
         self.interval_s = JOBSERVER_BROKER_INTERVAL_S
         self._stop = threading.Event()
         self._thread = None
@@ -1062,30 +1063,47 @@ class Broker:
         fd = self.proxy_fds.get(element)
         if fd is None:
             return
-        # UX-1462 review 2: owed in full before any I/O; the drain below re-tags what it reads.
+        # UX-1462 review 2: owed in full before any I/O; the drain re-tags only what it reads.
         owed, self.granted[element] = self.granted[element], 0
-        self._owe(element, "sandbox_exit", owed)
-        drained = 0
+        self._owe(element, "undrained", owed)
+        self._drain_proxy(element, fd)
+        if element in self.debt:
+            self._repay(element)
+        self._close_holders_of(element)
+
+    def _drain_proxy(self, element: str, fd: int) -> None:
+        """UX-1462 review 2: each byte read retires one `undrained` token as `drain_back`; a clean empty
+        proxy leaves the rest to a holder gone with the sandbox (`sandbox_exit`). A failing read keeps
+        it `undrained`, re-read on the next tick and at stop - never refunded from nothing."""
+        surplus = 0
         while True:
             try:
                 if not os.read(fd, 1):
                     break
-            except OSError:  # empty (EAGAIN) or failing: what was not read stays owed
+            except BlockingIOError:
                 break
-            drained += 1
-        # UX-1454: only what was granted goes home; more is a client minting tokens.
-        surplus = max(0, drained - owed)
-        drained -= surplus
+            except OSError:
+                self._note_surplus_of(element, surplus)
+                return
+            if self.debt.get(element, {}).get("undrained"):
+                self._move(element, "undrained", "drain_back")
+            else:
+                surplus += 1  # UX-1454: only what was granted goes home; more is a client minting tokens
+        self._note_surplus_of(element, surplus)
+        self._move(element, "undrained", "sandbox_exit", self.debt.get(element, {}).get("undrained", 0))
+
+    def _move(self, element: str, source: str, cause: str, tokens: int = 1) -> None:
+        if tokens > 0:
+            owed = self.debt[element]
+            owed[source] -= tokens
+            if not owed[source]:
+                del owed[source]
+            self._owe(element, cause, tokens)
+
+    def _note_surplus_of(self, element: str, surplus: int) -> None:
         if surplus:
             self.surplus += surplus
             self._log({"event": "surplus", "element": element, "tokens": surplus, "t": time.time()})
-        if drained:
-            self.debt[element]["sandbox_exit"] -= drained
-            self.debt[element] = {cause: n for cause, n in self.debt[element].items() if n}
-            self._owe(element, "drain_back", drained)
-        if element in self.debt:
-            self._repay(element, first=True)
-        self._close_holders_of(element)
 
     def _owe(self, element: str, cause: str, tokens: int) -> None:
         """UX-1462 review 2: the refund `element`'s exit owes the vault, by cause - `drain_back` the
@@ -1094,11 +1112,17 @@ class Broker:
             owed = self.debt.setdefault(element, {})
             owed[cause] = owed.get(cause, 0) + tokens
 
-    def _repay(self, element: str, first: bool = False) -> None:
+    def _repay(self, element: str) -> None:
         """UX-1462 review: an exited element's refund is a debt until the vault takes it, retried every tick.
-        Review 2: the first attempt is the incident - a `drain` row, and one `leaked` row for a holder's
-        tokens; a later landing is a `repaid` row naming its cause, never a second incident."""
+        Review 2: a cause's first attempt is the incident - a `drain` row, and one `leaked` row for a
+        holder's tokens; a later landing is a `repaid` row naming its cause, never a second incident.
+        `undrained` tokens are still in the proxy: never refunded, only re-read (`_settle`)."""
         for cause, owed in sorted(self.debt.pop(element).items()):
+            if cause == "undrained":
+                self._owe(element, cause, owed)
+                continue
+            first = (element, cause) not in self._booked
+            self._booked.add((element, cause))
             try:
                 landed = _put_tokens(self.global_fd, owed)
             except OSError as exc:
@@ -1115,6 +1139,13 @@ class Broker:
                 self._log({"event": "leaked", "pid": None} | row | _shortfall(owed, landed))
             elif landed:
                 self._log({"event": "repaid", "cause": cause} | row)
+
+    def _settle(self) -> None:
+        """Every exit debt, each tick and at stop: a proxy a failing read left `undrained` is re-read first."""
+        for element in list(self.debt):
+            if self.debt[element].get("undrained") and element not in self.running:
+                self._drain_proxy(element, self.proxy_fds[element])
+            self._repay(element)
 
     @staticmethod
     def _holder_element(key: tuple, element: str, pid_to_element: dict) -> Optional[str]:
@@ -1207,8 +1238,7 @@ class Broker:
         every token it can use before the next one sees any. UX-854's
         wrapper-leak audit runs every call, independent of whether the
         global FIFO had anything to distribute this tick."""
-        for element in list(self.debt):
-            self._repay(element)
+        self._settle()
         self._audit_wrapper_leaks(pid_to_element or {})
         moved = self._drain_global()
         if moved == 0:
@@ -1319,8 +1349,7 @@ class Broker:
                 self._thread.join(timeout=2.0)
             self.stopped = not self._thread.is_alive()
         self._scan_done()  # UX-1462 review 2: a sandbox that exited after the last poll drains before the books
-        for element in list(self.debt):
-            self._repay(element)
+        self._settle()
         self._audit_wrapper_leaks(self.pid_to_element)  # UX-1462: the same last audit, the broker's own
         self._write_final()
 

@@ -128,6 +128,9 @@ then 0.02 MiB. Out of scope: `report_block`'s `jobserver_ledger` (UX-847), 56.4 
 - Hold 5: two scans of one marker exited twice; `_done_lock`: red at 51f12ac3.
 - Hold 6: a write landing 1 then EIO paid it again (vault 5); `_put_tokens`
   attaches `landed` to the error: red at 37bfa140.
+- Hold 3: EIO on a proxy's second read repaid all 3 with 2 still in it (5
+  physical, balanced). The unread part is `undrained`, re-read each tick and
+  at stop, never refunded: 2 of 2 red at 315794bc (vault 3, proxy 2).
 
 | finding | mutation | reddened |
 |---|---|---|
@@ -137,3 +140,4 @@ then 0.02 MiB. Out of scope: `report_block`'s `jobserver_ledger` (UX-847), 56.4 
 | G5 | seeded after the read with errors raised; remainder dropped | 1; 3 |
 | hold 5 | the `.done` check-then-add without its lock | 1 of 6 (two exits) |
 | hold 6 | `landed` attached as 0; `_landed` reads 0 | 1; 1 of 7 |
+| hold 3 | a failing read ends the drain clean; no re-read; `_repay` refunds `undrained` | 2; 3; 2 |

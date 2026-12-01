@@ -199,3 +199,26 @@ def test_a_write_that_lands_one_then_raises_retires_that_one(tmp_path, monkeypat
     broker._repay("a.bst")
     assert pool._readable_tokens(vault) == 1 + CEILING - 1, "4 = the first write's 1 + the 3 repaid: no mint"
     assert broker.debt == {}
+
+
+def _held(vault, broker):
+    return pool._readable_tokens(vault), pool._readable_tokens(broker.proxy_fds["a.bst"])
+
+
+@pytest.mark.parametrize("reread", ["tick", "stop"])
+def test_a_proxy_read_failing_mid_drain_refunds_only_what_it_read(tmp_path, monkeypatch, reread):
+    """EIO on the second read: one token read and repaid, two still in the proxy - owed, never minted."""
+    pc, broker, vault, ledger = _books(tmp_path)
+    monkeypatch.setattr(pool.os, "read", _raising_once(os.read, broker.proxy_fds["a.bst"], after=1))
+    broker.note_done("a.bst")  # the failing read is caught, not raised
+    assert _held(vault, broker) == (1, CEILING - 2), "vault + proxy is the pool: 3, never 5"
+    monkeypatch.undo()
+    if reread == "tick":
+        broker.tick()
+        assert _held(vault, broker) == (CEILING - 1, 0), "re-read from the proxy, then repaid"
+    pc.stop()
+    broker.stop()
+    assert _held(vault, broker) == (CEILING - 1, 0)
+    final = _final(ledger)
+    assert (final["vault"], final["lent"], final["debt"], final["balanced"]) == (CEILING - 1, 0, 0, True)
+    assert final["refills"] == {"sandbox_exit": 0, "wrapper_audit": 0, "drain_back": CEILING - 1}

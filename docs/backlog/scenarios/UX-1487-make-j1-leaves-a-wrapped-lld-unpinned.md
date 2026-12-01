@@ -69,3 +69,12 @@ $ python3 -m pytest -q tests/unit -k "jobserver or wrapper or pool or make or ni
 | ninja branch execs without `-j 1` | ninja style case | 1 failed, 8 passed |
 
 **Deviation:** none.
+
+### Verifier notes, answered
+
+- A recipe that clears MAKEFLAGS under a wide make (`MAKEFLAGS= ninja -j8` under `make -j4`, make 4.4.1) now
+  reads as serial: base `argv: -j8 x`, head `argv: -j 1 x`. Kept: the wrapper cannot see the outer `-jN` once
+  MAKEFLAGS is gone, and width 1 never oversubscribes where the base ran the tool unbounded.
+- The "`-j2` or wider, no auth, stays unpinned" class had no case (a dead `-jNEVER` arm stayed 9 passed).
+  `test_a_wide_make_with_no_auth_is_left_alone` adds it; the same mutation now reddens 2 of 11.
+- The guard reads the flag the wrapper passed, not lld's thread count; lld honouring `--threads=` is lld's contract.

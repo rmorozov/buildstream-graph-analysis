@@ -125,3 +125,13 @@ def test_outside_make_nothing_is_added(tmp_path, tool, argv):
     done = _run([tool, *argv.split()], env=env)
     assert done.returncode == 0, done.stderr
     assert out.read_text().split("\n")[:-1] == [argv]
+
+
+@pytest.mark.parametrize("tool,argv", [("ninja", "-j8 all"), ("ld.lld", "a")])
+def test_a_wide_make_with_no_auth_is_left_alone(tmp_path, tool, argv):
+    """`-j2` or wider with no auth is not serial: the pin stays off (UX-1487's Out of Scope)."""
+    bin_dir, out = _argv_tool(tmp_path, tool)
+    env = {**jobserver_peak.clean_env([WRAPPERS, bin_dir]), "MAKELEVEL": "1", "MAKEFLAGS": " -j4"}
+    done = _run([tool, *argv.split()], env=env)
+    assert done.returncode == 0, done.stderr
+    assert out.read_text().split("\n")[:-1] == [argv]

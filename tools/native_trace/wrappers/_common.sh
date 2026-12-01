@@ -346,6 +346,14 @@ bga_width_skip() {
                     # gold's and mold's bare `--threads` is a boolean: it takes no value.
                     bga_skip=1
                     case $bga_tool in ld.gold | gold) ;; *) case $2 in '' | *[!0-9]*) ;; *) bga_skip=2 ;; esac ;; esac ;;
+            esac
+            # ThinLTO's backend jobs: lld's `--thinlto-jobs=`, lld's and the gold plugin's `-plugin-opt=jobs=`.
+            case $bga_tool in ld.lld | lld | ld.gold | gold)
+                case $1 in
+                    --thinlto-jobs=*) case $bga_tool in *lld) bga_skip=1 ;; esac ;;
+                    -plugin-opt=jobs=* | --plugin-opt=jobs=*) bga_skip=1 bga_ltojobs=1 ;;
+                    -plugin-opt | --plugin-opt) case $2 in jobs=*) bga_skip=2 bga_ltojobs=1 ;; esac ;;
+                esac ;;
             esac ;;
     esac
 }
@@ -355,18 +363,24 @@ bga_width_flags() {
     case $flag_style in
         dashj) bga_wflags="-j $1" ;;
         *) case $bga_tool in
-            ld.gold | gold) if [ "$1" = 1 ]; then bga_wflags=--no-threads; else bga_wflags="--threads --thread-count=$1"; fi ;;
+            ld.gold | gold)
+                if [ "$1" = 1 ]; then bga_wflags=--no-threads; else bga_wflags="--threads --thread-count=$1"; fi
+                # gold refuses a -plugin-opt with no -plugin: re-bounded only where the recipe set one.
+                if [ "$bga_ltojobs" = 1 ]; then bga_wflags="$bga_wflags -plugin-opt=jobs=$1"; fi ;;
+            ld.lld | lld) bga_wflags="--threads=$1 --thinlto-jobs=$1" ;;
             *) bga_wflags="--threads=$1" ;;
         esac ;;
     esac
 }
 
-# bga_launch <exec|fork|client> <width> args...: the recipe's own width args are dropped (lld takes the
-# last --threads) so ours is the only one; `client` passes the rest on with no width.
+# bga_launch <exec|fork|client> <width> args...: the recipe's own width args are dropped so ours is the
+# only one; `client` passes the rest on with no width. A linker's go last, before any `--`: lld and gold
+# take the last width, and an @response file expands in place.
 bga_launch() {
     mode=$1
     width=$2
     shift 2
+    bga_ltojobs=0
     n=$#
     i=0
     while [ "$i" -lt "$n" ]; do
@@ -385,6 +399,21 @@ bga_launch() {
         client) exec "$real" "$@" ;;
     esac
     bga_width_flags "$width"
+    if [ "$flag_style" = threads ]; then
+        n=$#
+        i=0
+        while [ "$i" -lt "$n" ]; do
+            i=$((i + 1))
+            if [ "$1" = -- ] && [ -n "$bga_wflags" ]; then
+                set -- "$@" $bga_wflags
+                bga_wflags=
+            fi
+            set -- "$@" "$1"
+            shift
+        done
+        set -- "$@" $bga_wflags
+        bga_wflags=
+    fi
     case $mode in
         exec) exec "$real" $bga_wflags "$@" ;;
         *) BGA_WRAPPER_FORK="$bga_tool:$$" "$real" $bga_wflags "$@" ;;

@@ -99,3 +99,21 @@ Finding 3: the recipe's `--threads=N`, `-threads=N`, `--threads N` (and gold's `
 set by the wrapper, so it is left alone. Cases: serial 1 and pooled 1..3 against a recipe's 8 or 64. Mutations:
 no strip of `--threads=` -> `3 failed, 24 passed`; no strip of `--threads N` -> `2 failed, 25 passed`; no strip of
 gold's `--thread-count N` -> `2 failed, 5 passed`.
+
+### Review answered (PR #361, second)
+
+Pinned lld 22.1.8: `-v --threads=1 @t.rsp` (`--threads=0` inside) rc 1, `-v @t.rsp --threads=1` rc 0; `lld --threads=1 -flavor
+gnu -v` "lld is a generic driver"; `-plugin-opt[=| ]jobs=N` alias `--thinlto-jobs=N`; `--thinlto-jobs N` is refused (left alone).
+Fix (`bga_launch`): a linker's width goes after every recipe arg, before a `--` (gold reads `--no-threads` past it as a
+file, rc 1), so it is last after @rsp expansion and `-flavor X` stays argv[1]; lld also gets `--thinlto-jobs=W`, the
+recipe's `--thinlto-jobs=`/`-plugin-opt[=| ]jobs=` dropped. Gold gets `-plugin-opt=jobs=W` only in place of the recipe's
+(gold refuses `-plugin-opt` without `-plugin`); mold keeps `--threads=W`, last. Guards: `test_a_linkers_width_is_its_last_word.py`
+(16; real lld 22 for @rsp serial/pooled and generic `-flavor`), a real gold `--` link. Finding 4 (clang skip) is UX-1483's.
+
+| Mutation | Reddened | Count |
+|---|---|---|
+| width prepended (the old order) | @rsp argv+real lld serial/pooled, flavor, gold | 18 failed, 6 passed |
+| prepended for generic `lld` only | both flavor cases | 2 failed, 22 passed |
+| no insert before `--` | gold argv `--`, real gold `--` link | 2 failed, 22 passed |
+| lld without `--thinlto-jobs=W` | 5 thinlto, pooled, @rsp (argv + real) | 11 failed, 13 passed |
+| recipe `--thinlto-jobs=` kept / `-plugin-opt jobs=` kept / gold not re-bounded | 2 / 3 / 2 | 2, 3, 2 failed of 24 |

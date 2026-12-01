@@ -53,7 +53,7 @@ def test_a_real_gold_link_under_make_j1_links(tmp_path):
     done = _run(["ld.gold", "-o", "out", "-e", "_start", "a.o"], cwd=tmp_path, env=_serial_env(bin_dir))
     assert done.returncode == 0, done.stderr
     assert (tmp_path / "out").is_file()
-    assert argv.read_text().split("\n")[:-1] == ["--no-threads -o out -e _start a.o"]
+    assert argv.read_text().split("\n")[:-1] == ["-o out -e _start a.o --no-threads"]
     assert _run([str(tmp_path / "out")]).returncode == 7
 
 
@@ -64,7 +64,7 @@ def test_a_recipes_own_gold_width_does_not_beat_the_serial_pin(tmp_path, given):
     bin_dir, argv = _stage(tmp_path)
     done = _run(["ld.gold", *given.split(), "-o", "out", "-e", "_start", "a.o"], cwd=tmp_path, env=_serial_env(bin_dir))
     assert done.returncode == 0, done.stderr
-    assert argv.read_text().split("\n")[:-1] == ["--no-threads -o out -e _start a.o"]
+    assert argv.read_text().split("\n")[:-1] == ["-o out -e _start a.o --no-threads"]
 
 
 def test_a_real_gold_link_in_a_pool_never_gets_threads_equals_n(tmp_path):
@@ -77,7 +77,16 @@ def test_a_real_gold_link_in_a_pool_never_gets_threads_equals_n(tmp_path):
     assert done.returncode == 0, done.stderr
     assert (tmp_path / "out").is_file()
     (line,) = argv.read_text().split("\n")[:-1]
-    assert line in {"--no-threads -o out -e _start a.o"} | {
-        f"--threads --thread-count={w} -o out -e _start a.o" for w in (2, 3)
+    assert line in {"-o out -e _start a.o --no-threads"} | {
+        f"-o out -e _start a.o --threads --thread-count={w}" for w in (2, 3)
     }, line
     assert "--threads=" not in line
+
+
+def test_a_real_gold_link_past_a_double_dash_keeps_its_width_an_option(tmp_path):
+    """Past `--` gold reads only files (UX-1487 review 2): the width goes before it, or gold opens `--no-threads`."""
+    bin_dir, argv = _stage(tmp_path)
+    done = _run(["ld.gold", "-o", "out", "-e", "_start", "--", "a.o"], cwd=tmp_path, env=_serial_env(bin_dir))
+    assert done.returncode == 0, done.stderr
+    assert argv.read_text().split("\n")[:-1] == ["-o out -e _start --no-threads -- a.o"]
+    assert _run([str(tmp_path / "out")]).returncode == 7

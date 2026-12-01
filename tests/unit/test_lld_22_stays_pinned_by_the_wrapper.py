@@ -105,7 +105,8 @@ def _argv_tool(tmp_path, name):
 
 
 @pytest.mark.parametrize(
-    "tool,recipe,want", [("ninja", "+ninja -j8 all", "-j 1 all"), ("ld.lld", "+ld.lld a", "--threads=1 a")]
+    "tool,recipe,want",
+    [("ninja", "+ninja -j8 all", "-j 1 all"), ("ld.lld", "+ld.lld a", "a --threads=1 --thinlto-jobs=1")],
 )
 def test_each_wrapper_style_pins_its_own_flag_under_make_j1(tmp_path, tool, recipe, want):
     bin_dir, out = _argv_tool(tmp_path, tool)
@@ -143,17 +144,17 @@ def test_lld_dash_t_is_a_trace_link_not_a_probe(tmp_path):
     env = {**jobserver_peak.clean_env([WRAPPERS, bin_dir]), "MAKELEVEL": "1", "MAKEFLAGS": ""}
     done = _run(["ld.lld", "-t", "a.o"], env=env)
     assert done.returncode == 0, done.stderr
-    assert out.read_text().split("\n")[:-1] == ["--threads=1 -t a.o"]
+    assert out.read_text().split("\n")[:-1] == ["-t a.o --threads=1 --thinlto-jobs=1"]
 
 
 @pytest.mark.parametrize("given", ["--threads=8", "--threads 8", "-threads=8"])
 def test_a_recipes_own_width_does_not_beat_the_serial_pin(tmp_path, given):
-    """lld takes the last `--threads`: the recipe's, after the wrapper's, was the width that ran."""
+    """lld takes the last `--threads`: the recipe's is dropped and the wrapper's goes last."""
     bin_dir, out = _argv_tool(tmp_path, "ld.lld")
     env = {**jobserver_peak.clean_env([WRAPPERS, bin_dir]), "MAKELEVEL": "1", "MAKEFLAGS": ""}
     done = _run(["ld.lld", "-o", "x", *given.split(), "a.o"], env=env)
     assert done.returncode == 0, done.stderr
-    assert out.read_text().split("\n")[:-1] == ["--threads=1 -o x a.o"]
+    assert out.read_text().split("\n")[:-1] == ["-o x a.o --threads=1 --thinlto-jobs=1"]
 
 
 @pytest.mark.parametrize("given", ["--threads=64", "--threads 64"])
@@ -166,7 +167,7 @@ def test_a_recipes_own_width_does_not_beat_the_pooled_width(tmp_path, given):
     done = _run([make, "-j3", "--jobserver-style=pipe", "-C", str(tmp_path)], env=env)
     assert done.returncode == 0, done.stderr
     (line,) = out.read_text().split("\n")[:-1]
-    assert line in {f"--threads={w} -o x a.o" for w in (1, 2, 3)}, line
+    assert line in {f"-o x a.o --threads={w} --thinlto-jobs={w}" for w in (1, 2, 3)}, line
 
 
 @pytest.mark.parametrize("tool,argv", [("ninja", "--version"), ("ninja", "-t targets"), ("ld.lld", "--help")])

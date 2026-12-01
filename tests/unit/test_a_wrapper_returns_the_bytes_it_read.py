@@ -75,7 +75,7 @@ def test_the_bytes_taken_are_the_bytes_returned(tmp_path, shell, tokens):
     fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
     os.write(fd, tokens)
     argv, _ = _run(shell, tmp_path, "ld.lld", f"-j4 --jobserver-auth=fifo:{fifo}")
-    assert argv == "--threads=4", "three tokens held plus the implicit one, whatever their bytes"
+    assert argv == "--threads=4 --thinlto-jobs=4", "three tokens held plus the implicit one, whatever their bytes"
     assert _drain(fd) == tokens, "the same bytes, in the same order, are back in the pool"
     os.close(fd)
 
@@ -86,7 +86,7 @@ def test_a_make_4_1_fd_pair_is_held_like_a_4_3_one(tmp_path, shell, flag):
     r, w = os.pipe()
     os.write(w, b"ab+")
     argv, _ = _run(shell, tmp_path, "ld.lld", f"-j4 {flag}={r},{w}", pass_fds=(r, w))
-    assert argv == "--threads=4", f"{flag} names a pool this wrapper holds from"
+    assert argv == "--threads=4 --thinlto-jobs=4", f"{flag} names a pool this wrapper holds from"
     assert _drain(r) == b"ab+"
     os.close(r)
     os.close(w)
@@ -115,7 +115,7 @@ def test_an_empty_pool_runs_the_tool_on_its_implicit_token(tmp_path, shell):
     os.mkfifo(fifo)
     fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
     argv, _ = _run(shell, tmp_path, "ld.lld", f"-j4 --jobserver-auth=fifo:{fifo}")
-    assert argv == "--threads=1"
+    assert argv == "--threads=1 --thinlto-jobs=1"
     assert _drain(fd) == b"", "nothing was taken, so nothing is written back"
     os.close(fd)
 
@@ -129,7 +129,9 @@ def test_the_last_of_two_auths_wins(tmp_path, shell, order):
     os.write(w2, b"b")
     first, last = order
     argv, _ = _run(shell, tmp_path, "ld.lld", f"-j4 {first}={r1},{w1} {last}={r2},{w2}", pass_fds=(r1, w1, r2, w2))
-    assert argv == "--threads=2", "one token in the last pool, three in the first: width says which was read"
+    assert argv == "--threads=2 --thinlto-jobs=2", (
+        "one token in the last pool, three in the first: width says which was read"
+    )
     assert _drain(r2) == b"b", "the last auth's pool was held from and paid back"
     assert _drain(r1) == b"aaa", "the first auth's pool was never touched"
     for fd in (r1, w1, r2, w2):

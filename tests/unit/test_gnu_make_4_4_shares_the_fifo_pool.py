@@ -15,7 +15,7 @@ WRAPPERS = jobserver_peak.WRAPPERS
 pytestmark = pytest.mark.timeout(120)
 
 
-def _run(tmp_path, makefile, jobs, extra=(), subs=()):
+def _run(tmp_path, makefile, jobs, extra=("--jobserver-style=fifo",), subs=()):
     bin_dir = tmp_path / "bin"
     log = tmp_path / "widths.log"
     jobserver_peak.fake_tool(bin_dir, "ld.lld", log)

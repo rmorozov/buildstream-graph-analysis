@@ -12,6 +12,7 @@ guard never skips for want of one.
 
 import argparse
 import os
+import shlex
 import sys
 import time
 
@@ -36,22 +37,20 @@ def default_dir() -> str:
     return os.environ.get(ENV_DIR) or os.path.join(base, "bga", "compat")
 
 
-def _closure_dir(dest: str, tool: str) -> str:
-    # One tree per tool: lld 22's glibc 2.44 and make's 2.40 would both answer `run_prefix`.
-    return os.path.join(dest, "trees", tool)
+def _paths(dest: str, tool: str) -> tuple:
+    # Keyed by the store path's own name: a moved pin finds nothing staged, and each pin keeps its own glibc.
+    key, root = os.path.basename(PINS[tool][0]), os.path.abspath(dest)
+    return os.path.join(root, "trees", key), os.path.join(root, "shims", key, tool)
 
 
 def _write_shim(dest: str, tool: str) -> str:
-    tree = _closure_dir(dest, tool)
+    tree, shim = _paths(dest, tool)
     store, binary = PINS[tool]
-    prefix = nix_toolchain.run_prefix(tree)
-    if not prefix:
-        raise SystemExit(f"compat_clients: {tool}: no loader staged under {tree}")
-    shim = os.path.join(dest, "shims", tool, tool)  # one dir per tool: PATH gains that tool alone
+    prefix = nix_toolchain.run_prefix(tree) or sys.exit(f"compat_clients: {tool}: no loader staged under {tree}")
     os.makedirs(os.path.dirname(shim), exist_ok=True)
-    argv = " ".join(f"'{part}'" for part in prefix)
+    words = " ".join(shlex.quote(part) for part in [*prefix, "--argv0"])
     with open(shim, "w") as handle:
-        handle.write(f'#!/bin/sh\nexec {argv} --argv0 "$0" \'{tree}{store}/{binary}\' "$@"\n')
+        handle.write(f'#!/bin/sh\nexec {words} "$0" {shlex.quote(tree + store + "/" + binary)} "$@"\n')
     os.chmod(shim, 0o700)
     return shim
 
@@ -62,7 +61,7 @@ def stage(dest: str, tools=None, cache_dir=None) -> dict:
     spent = {}
     for tool in tools or sorted(PINS):
         started = time.monotonic()
-        nix_closure.stage_closure(_closure_dir(dest, tool), [PINS[tool][0]], cache_dir)
+        nix_closure.stage_closure(_paths(dest, tool)[0], [PINS[tool][0]], cache_dir)
         _write_shim(dest, tool)
         spent[tool] = time.monotonic() - started
     return spent
@@ -70,7 +69,7 @@ def stage(dest: str, tools=None, cache_dir=None) -> dict:
 
 def shim(tool: str, dest=None):
     """The staged shim's path, or None when it is not staged."""
-    path = os.path.join(dest or default_dir(), "shims", tool, tool)
+    path = _paths(dest or default_dir(), tool)[1]
     return path if os.access(path, os.X_OK) else None
 
 

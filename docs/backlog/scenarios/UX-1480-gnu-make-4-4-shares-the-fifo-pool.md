@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1456 | **Blocks:** — | **Found by:** the jobserver corner-case scenario doc, 2026-12-01 (Ruslan's thread) | **Serves:** every jobserver capture under make 4.4 | **Topic:** guards | **Area:** tests | **Shape:** bounded | **Reading:** container
 
-**Guard:** `tests/unit/test_gnu_make_4_4_shares_the_fifo_pool.py`
+**Guard:** `tests/unit/test_gnu_make_4_4_shares_the_fifo_pool.py`, `tests/unit/test_a_compat_shim_belongs_to_its_pin.py`
 
 ## Motivation
 
@@ -59,3 +59,16 @@ $ python3 -m pytest -q -p no:randomly tests/unit/test_gnu_make_4_4_shares_the_fi
 ### Deviation from the Required Fix
 
 None.
+
+### Review answered (PR #361)
+
+Finding 5: trees and shims were keyed by tool name, so a moved pin met the old tree. Now `trees/<store basename>`
+and `shims/<store basename>/<tool>`; `shim()` is None until the current pin is staged.
+`test_a_compat_shim_belongs_to_its_pin.py::test_a_moved_pin_does_not_find_the_old_shim` stages a fake closure, moves
+the pin's store path, and reads None. Mutation: key by tool again -> `5 failed` of 5.
+
+Finding 6: `_write_shim` now writes `os.path.abspath(dest)` and `shlex.quote` on every word. The guard runs the written
+shim from `/` over a fake loader that echoes its argv, for a dest `it's here` and for a relative dest. Mutations:
+hand-quoted `'{part}'` -> `1 failed, 4 passed`; unquoted target -> `1 failed, 4 passed`; no `abspath` -> `1 failed, 4 passed`.
+
+The fifo guard's `_run` now names `--jobserver-style=fifo` rather than the pinned make's default.

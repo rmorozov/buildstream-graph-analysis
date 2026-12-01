@@ -1550,6 +1550,7 @@ class PoolShutdown:
             unknown = unknown or self.admission.unknown or (None if self.admission.stopped else _OUTLIVED)
         if self.controller is not None:
             unknown = self._step(self.controller, "pool", peer_unknown=unknown) or unknown
+            unknown = unknown or (None if self.controller.stopped else _OUTLIVED)  # review 5: its row may be refused
         if self.broker is not None:
             self._step(self.broker, "broker", peer_unknown=unknown, peer_unsent=unsent)
 

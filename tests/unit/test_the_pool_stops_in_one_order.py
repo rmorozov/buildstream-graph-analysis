@@ -97,6 +97,37 @@ def test_an_admission_return_refused_through_stop_is_owed(tmp_path, monkeypatch,
     assert (final["vault"], final["debt"], final["balanced"]) == (0, CEILING - 1, False), "held by admission, owed"
 
 
+def test_a_controller_past_its_join_is_passed_on_without_its_final_row(tmp_path, monkeypatch, opened):
+    """UX-1462 review 5: its tick held past the join, its final append refused - the broker still knows."""
+    shutdown, _admission, _vault, ledger = _production(tmp_path, opened)
+    pc = shutdown.controller
+    monkeypatch.setattr(pool, "_STOP_GRACE_S", 0.05)
+    entered, release = threading.Event(), threading.Event()
+
+    def tick(*_args):
+        entered.set()
+        release.wait(10)
+
+    real = pool._append_row
+
+    def append(path, row):
+        if (row.get("event"), row.get("source")) == ("final", "controller"):
+            return False  # the disk refused it
+        return real(path, row)
+
+    monkeypatch.setattr(pc, "tick", tick)
+    monkeypatch.setattr(pool, "_append_row", append)
+    pc.interval_s = 0.01
+    pc.start()
+    assert entered.wait(5)
+    shutdown.stop()
+    release.set()
+    pc._thread.join(5)
+    assert pc.stopped is False
+    finals = [(row["source"], row["vault"], row["balanced"], row["unknown"]) for row in _finals(ledger)]
+    assert finals == [("broker", None, None, pool._OUTLIVED)], "no count while the controller may move tokens"
+
+
 @pytest.mark.parametrize("controller", [True, False], ids=["dynamic", "fixed"])
 def test_an_admission_thread_past_its_join_leaves_the_books_unknown(tmp_path, monkeypatch, opened, controller):
     """No row claims a count while admission may still move tokens: the broker's, and the controller's."""

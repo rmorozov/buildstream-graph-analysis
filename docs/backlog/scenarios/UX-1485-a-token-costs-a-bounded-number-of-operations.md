@@ -90,4 +90,4 @@ $ python3 -m pytest -q -p no:randomly tests/unit -k "jobserver or wrapper or poo
 | `_common.sh`: one `readlink` per held token | 2 failed, 13 passed |
 | `_common.sh`: a second `dd` | 2 failed, 13 passed |
 
-**Deviation:** _closer's line._
+**Deviation:** no `_common.sh` change: the helper count was already constant (10 execs at 0, 1, 4 and 16 held tokens under dash), so the wrapper side is a guard only.

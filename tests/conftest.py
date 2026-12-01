@@ -404,6 +404,8 @@ KNOWN_SKIP_REASONS = {
     "this shell is not installed on the host": ("dash and bash each run the wrapper; a host may lack one", 0),
     # `UX-1456`: the host's make is the jobserver the wrappers must honour; every CI image has it.
     "GNU make is not installed on the host": ("make is the reference jobserver, not a dependency", 0),
+    # `UX-1487`: the gold guard links with the host's real `ld.gold`; a minimal image has none.
+    "GNU gold is not installed on the host": ("gold's boolean --threads is only reproduced by the real linker", 0),
     # `UX-1451`: the audit guard builds real pid namespaces; root or an unprivileged user namespace is needed.
     "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 0),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),

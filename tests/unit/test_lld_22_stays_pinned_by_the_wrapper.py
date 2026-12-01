@@ -137,6 +137,38 @@ def test_a_wide_make_with_no_auth_is_left_alone(tmp_path, tool, argv):
     assert out.read_text().split("\n")[:-1] == [argv]
 
 
+def test_lld_dash_t_is_a_trace_link_not_a_probe(tmp_path):
+    """`ld.lld -t` is --trace, a real link: it takes the serial pin and keeps its `-t` (ninja's `-t` is a tool mode)."""
+    bin_dir, out = _argv_tool(tmp_path, "ld.lld")
+    env = {**jobserver_peak.clean_env([WRAPPERS, bin_dir]), "MAKELEVEL": "1", "MAKEFLAGS": ""}
+    done = _run(["ld.lld", "-t", "a.o"], env=env)
+    assert done.returncode == 0, done.stderr
+    assert out.read_text().split("\n")[:-1] == ["--threads=1 -t a.o"]
+
+
+@pytest.mark.parametrize("given", ["--threads=8", "--threads 8", "-threads=8"])
+def test_a_recipes_own_width_does_not_beat_the_serial_pin(tmp_path, given):
+    """lld takes the last `--threads`: the recipe's, after the wrapper's, was the width that ran."""
+    bin_dir, out = _argv_tool(tmp_path, "ld.lld")
+    env = {**jobserver_peak.clean_env([WRAPPERS, bin_dir]), "MAKELEVEL": "1", "MAKEFLAGS": ""}
+    done = _run(["ld.lld", "-o", "x", *given.split(), "a.o"], env=env)
+    assert done.returncode == 0, done.stderr
+    assert out.read_text().split("\n")[:-1] == ["--threads=1 -o x a.o"]
+
+
+@pytest.mark.parametrize("given", ["--threads=64", "--threads 64"])
+def test_a_recipes_own_width_does_not_beat_the_pooled_width(tmp_path, given):
+    """Pooled under make 4.4 -j3: one `--threads=W`, W the wrapper's (1..3), never the recipe's 64."""
+    bin_dir, out = _argv_tool(tmp_path, "ld.lld")
+    (tmp_path / "Makefile").write_text(f"all:\n\t+ld.lld {given} -o x a.o\n")
+    env = jobserver_peak.clean_env([WRAPPERS, bin_dir])
+    make = str(jobserver_peak.client("make"))
+    done = _run([make, "-j3", "--jobserver-style=pipe", "-C", str(tmp_path)], env=env)
+    assert done.returncode == 0, done.stderr
+    (line,) = out.read_text().split("\n")[:-1]
+    assert line in {f"--threads={w} -o x a.o" for w in (1, 2, 3)}, line
+
+
 @pytest.mark.parametrize("tool,argv", [("ninja", "--version"), ("ninja", "-t targets"), ("ld.lld", "--help")])
 def test_a_probe_under_serial_make_is_left_alone(tmp_path, tool, argv):
     """A probe runs no jobs; pinning it fed `-j 1` to a nested configure's `ninja --version` (UX-1487)."""

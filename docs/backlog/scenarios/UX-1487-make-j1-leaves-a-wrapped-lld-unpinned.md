@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1483, UX-1485 | **Found by:** UX-1483, 2026-12-01 | **Serves:** every wrapped lld under `make -j1` | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
-**Guard:** `tests/unit/test_lld_22_stays_pinned_by_the_wrapper.py`
+**Guard:** `tests/unit/test_lld_22_stays_pinned_by_the_wrapper.py`, `tests/unit/test_gold_is_pinned_without_a_threads_value.py`
 
 ## Motivation
 
@@ -82,3 +82,20 @@ $ python3 -m pytest -q tests/unit -k "jobserver or wrapper or pool or make or ni
   `test_a_nested_build_can_run_the_ninja_wrapper.py`: the pin fed `-j 1` ahead of a nested configure's
   `ninja --version`, which the fake ninja read as a build and recursed 16 deep. Probes (`--version`, `--help`,
   `-t`) now pass untouched; `test_a_probe_under_serial_make_is_left_alone` reddens 3 of 14 without the exemption.
+
+### Review answered (PR #361)
+
+Finding 1: gold's `--threads` is a boolean, so `--threads=1`/`=N` is a usage error (`ld.gold --threads=1 ...` rc 1,
+`--no-threads` rc 0, `--thread-count=3` rc 0). Gold now gets `--no-threads` serial and `--threads --thread-count=W`
+pooled. `test_gold_is_pinned_without_a_threads_value.py` links with the host's real `ld.gold` under `MAKELEVEL=1
+MAKEFLAGS=-j1` (exit 0, output runs) and under make 4.4 `-j3` on a pipe; skipped, declared, when the host has no gold.
+Mutations: serial back to `--threads=1` -> `6 failed, 1 passed`; pooled `--threads=$w` -> `1 failed, 6 passed`.
+
+Finding 2: `-t` is a probe for ninja only (lld's is `--trace`, a real link). `test_lld_dash_t_is_a_trace_link_not_a_probe`;
+mutation `-t` exempt for every tool -> `1 failed, 19 passed`.
+
+Finding 3: the recipe's `--threads=N`, `-threads=N`, `--threads N` (and gold's `--thread-count`, `--no-threads`, bare
+`--threads`) are dropped before the wrapper's width, serial and pooled, in one `bga_launch`. `--thinlto-jobs` is not
+set by the wrapper, so it is left alone. Cases: serial 1 and pooled 1..3 against a recipe's 8 or 64. Mutations:
+no strip of `--threads=` -> `3 failed, 24 passed`; no strip of `--threads N` -> `2 failed, 25 passed`; no strip of
+gold's `--thread-count N` -> `2 failed, 5 passed`.

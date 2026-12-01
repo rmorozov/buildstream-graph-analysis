@@ -293,37 +293,81 @@ bga_run_isolated() {
 
 # UX-1487: under make with no auth the build is serial (make -j1 sets none; 4.4 leaves MAKEFLAGS
 # empty with no -j), so a tool that would take every core is pinned to width 1; outside make, untouched.
-bga_serial_pin() {
-    real=$1
-    shift
-    [ -n "${MAKELEVEL:-}" ] || return 0
+bga_is_serial() {
+    [ -n "${MAKELEVEL:-}" ] || return 1
     for flag in ${MAKEFLAGS:-}; do
         case $flag in
             -j1 | --jobs=1) ;;
-            -j | -j[0-9]* | --jobs | --jobs=*) return 0 ;;
+            -j | -j[0-9]* | --jobs | --jobs=*) return 1 ;;
         esac
     done
-    # A probe runs no jobs, and a fake or wrapped tool may not take -j before it (UX-1487).
+    # A probe runs no jobs; ninja's `-t` is a tool mode, lld's `-t` is --trace, a real link.
     for arg in "$@"; do
-        case $arg in --version | --help | -t) return 0 ;; esac
+        case $arg in --version | --help) return 1 ;; esac
+        if [ "$bga_tool" = ninja ] && [ "$arg" = -t ]; then return 1; fi
     done
+    return 0
+}
+
+# bga_width_skip <arg> <next>: sets bga_skip to how many args (0-2) are the recipe's own width.
+bga_width_skip() {
+    bga_skip=0
+    case $flag_style in
+        dashj)
+            case $1 in
+                -j[0-9]* | --jobs=*) bga_skip=1 ;;
+                -j) case $2 in '' | *[!0-9]*) bga_skip=1 ;; *) bga_skip=2 ;; esac ;;
+            esac ;;
+        threads)
+            case $1 in
+                --threads=* | -threads=* | --thread-count=* | --thread-count-initial=* | --thread-count-middle=* | --thread-count-final=* | --no-threads) bga_skip=1 ;;
+                --thread-count | --thread-count-initial | --thread-count-middle | --thread-count-final) bga_skip=2 ;;
+                --threads | -threads)
+                    # gold's and mold's bare `--threads` is a boolean: it takes no value.
+                    bga_skip=1
+                    case $bga_tool in ld.gold | gold) ;; *) case $2 in '' | *[!0-9]*) ;; *) bga_skip=2 ;; esac ;; esac ;;
+            esac ;;
+    esac
+}
+
+# The flags that set this tool's width: gold's `--threads` is a boolean (width: --thread-count).
+bga_width_flags() {
+    case $flag_style in
+        dashj) bga_wflags="-j $1" ;;
+        *) case $bga_tool in
+            ld.gold | gold) if [ "$1" = 1 ]; then bga_wflags=--no-threads; else bga_wflags="--threads --thread-count=$1"; fi ;;
+            *) bga_wflags="--threads=$1" ;;
+        esac ;;
+    esac
+}
+
+# bga_launch <exec|fork|client> <width> args...: the recipe's own width args are dropped (lld takes the
+# last --threads) so ours is the only one; `client` passes the rest on with no width.
+bga_launch() {
+    mode=$1
+    width=$2
+    shift 2
     n=$#
     i=0
     while [ "$i" -lt "$n" ]; do
         i=$((i + 1))
         arg=$1
         shift
-        if [ "$flag_style" = dashj ]; then
-            case $arg in
-                -j[0-9]* | --jobs=*) continue ;;
-                -j) case ${1:-} in '' | *[!0-9]*) : ;; *) shift; i=$((i + 1)) ;; esac; continue ;;
-            esac
-        fi
-        set -- "$@" "$arg"
+        next=
+        if [ "$i" -lt "$n" ]; then next=$1; fi
+        bga_width_skip "$arg" "$next"
+        case $bga_skip in
+            0) set -- "$@" "$arg" ;;
+            2) shift; i=$((i + 1)) ;;
+        esac
     done
-    case $flag_style in
-        dashj) exec "$real" -j 1 "$@" ;;
-        threads) exec "$real" --threads=1 "$@" ;;
+    case $mode in
+        client) exec "$real" "$@" ;;
+    esac
+    bga_width_flags "$width"
+    case $mode in
+        exec) exec "$real" $bga_wflags "$@" ;;
+        *) BGA_WRAPPER_FORK="$bga_tool:$$" "$real" $bga_wflags "$@" ;;
     esac
 }
 
@@ -371,7 +415,7 @@ bga_run_wrapped() {
     done
 
     if [ -z "$auth" ]; then
-        bga_serial_pin "$real" "$@"
+        if bga_is_serial "$@"; then bga_launch exec 1 "$@"; fi
         exec "$real" "$@"
     fi
 
@@ -405,39 +449,9 @@ bga_run_wrapped() {
         bga_hold "$auth"
     fi
 
-    width=$((bga_held + 1))
-    # UX-888: the wrapper owns ninja's -j. Strip the recipe's own
-    # -jN/--jobs=N and a lone -j (dropping a following bare-integer arg,
-    # but leaving a non-integer - a dangling -j from an emptied `${JOBS}`,
-    # e.g. before -C) so the token-held -j<width> below is the only -j
-    # ninja sees. POSIX argv rotation: shift from the front, re-append
-    # kept args to the back, so args with spaces survive.
-    if [ "$flag_style" = dashj ]; then
-        n=$#
-        i=0
-        while [ "$i" -lt "$n" ]; do
-            i=$((i + 1))
-            arg=$1
-            shift
-            case "$arg" in
-                -j[0-9]* | --jobs=*) continue ;;
-                -j)
-                    if [ "$i" -lt "$n" ]; then
-                        case "$1" in
-                            '' | *[!0-9]*) : ;;
-                            *) shift; i=$((i + 1)) ;;
-                        esac
-                    fi
-                    continue ;;
-            esac
-            set -- "$@" "$arg"
-        done
-    fi
+    # UX-888: the wrapper owns the tool's width; the recipe's own is dropped so ours is the only one.
     if [ "$bga_client" = 1 ]; then
-        exec "$real" "$@"
+        bga_launch client 0 "$@"
     fi
-    case "$flag_style" in
-        dashj) BGA_WRAPPER_FORK="$bga_tool:$$" "$real" -j "$width" "$@" ;;
-        *) BGA_WRAPPER_FORK="$bga_tool:$$" "$real" "--threads=$width" "$@" ;;
-    esac
+    bga_launch fork $((bga_held + 1)) "$@"
 }

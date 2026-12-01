@@ -7,6 +7,8 @@ UX-1460 review 2: only for an auditor the tracer names (`BST_TRACE_JOBSERVER_AUD
 with none (`--jobserver-pool fixed`, no broker) the wrapper returns the bytes itself.
 """
 
+import ast
+import inspect
 import json
 import os
 import pathlib
@@ -16,6 +18,7 @@ import types
 
 import pytest
 
+from tools import bst_native_build_tracer as tracer
 from tools.jobserver import pool
 from tools.jobserver.ledger import read_jobserver_ledger
 from tools.native_trace import bwrap_shim
@@ -171,3 +174,40 @@ def test_the_sandbox_carries_the_auditor_only_when_named(monkeypatch, audited):
     argv = bwrap_shim._wrapper_mount([], "/wrappers", "/bind")
     carried = any(argv[i : i + 3] == ["--setenv", AUDITED_ENV, "1"] for i in range(len(argv)))
     assert carried is audited
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [("fixed, no broker", None), ("controller audits", "1"), ("broker", "1"), ("jobserver off", None)],
+)
+def test_the_tracers_env_names_an_auditor_only_when_one_runs(tmp_path, config, expected):
+    """UX-1460 review 2: `run_traced_build`'s own env step, on real controller and broker objects;
+    an inherited `1` is popped wherever no audit runs."""
+    _fifo, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    controller = broker = None
+    if config == "controller audits":
+        controller = _controller(tmp_path, vault, tmp_path / "ledger.jsonl")
+    if config == "broker":
+        psi = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-memory-psi"), "broker_owns_audit": True}
+        controller = pool.PoolController(vault, CEILING, capacity=10**6, psi_paths=psi)
+        broker = _broker(tmp_path, vault, tmp_path / "ledger.jsonl")
+    env = {AUDITED_ENV: "1"}
+    tracer._name_the_auditor(env, controller, broker, jobserver_on=config != "jobserver off")
+    assert env.get(AUDITED_ENV) == expected
+    os.close(vault)
+
+
+def test_run_traced_build_names_the_auditor_only_through_that_step():
+    """Both branches call `_name_the_auditor`, on the pool's own objects; nothing else there touches the variable."""
+    tree = ast.parse(inspect.getsource(tracer.run_traced_build))
+    calls = [
+        ast.unparse(node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "_name_the_auditor"
+    ]
+    assert sorted(calls) == [
+        "_name_the_auditor(env, None, None, jobserver_on=False)",
+        "_name_the_auditor(env, pool_controller, broker, jobserver_on=True)",
+    ]
+    touched = [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == "AUDITED_ENV"]
+    assert touched == [], "the env step is the helper's alone"

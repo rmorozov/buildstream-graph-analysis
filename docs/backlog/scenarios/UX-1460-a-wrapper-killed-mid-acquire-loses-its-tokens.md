@@ -136,11 +136,12 @@ tokens no audit would refund, FIFO 3 -> 0. Close: the tracer sets
 `BST_TRACE_JOBSERVER_AUDITED=1` only when a broker or a self-auditing
 controller runs (`wrapper_audit_owned`), the shim carries it in; without it
 the wrapper pays the bytes back. 8 of 17 red on 8a03c24b (2 on the FIFO), 17
-passed; 58 wrapper/shim/tracer files: 880 passed, 29 skipped.
+passed; 58 wrapper/shim/tracer files: 880 passed, 29 skipped. Verifier hold:
+the tracer's step is `_name_the_auditor`, driven on real objects (4 red at
+fcf69f7b), its two call sites pinned by AST; 22 passed.
 
 | mutation | reddened |
 |---|---|
-| the wrapper withholds with no auditor named | 2 of 17 (FIFO 0) |
-| the wrapper never withholds | 4 (FIFO 6) |
-| a controller whose broker owns the audit counts as one | 1 |
-| the shim never carries the variable | 1 |
+| the wrapper withholds with no auditor; never withholds | 2 of 17 (FIFO 0); 4 (FIFO 6) |
+| a broker-owned controller counts; the shim never carries it | 1; 1 |
+| hold: the env step `if True:`; its pop removed; bypassed at the call | 2; 2; 1 of 22 |

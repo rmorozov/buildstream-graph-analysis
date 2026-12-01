@@ -70,21 +70,12 @@ under 4 s.
 
 **Premise:** held — a shim past its write lost all three tokens.
 
-### The gap, measured
-
-```text
-$ cp <base _common.sh> tools/native_trace/wrappers/_common.sh   # 980a560d
-$ python3 -m pytest -q -n 3 tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py
-98 failed, 2 passed in 102.14s
-```
-
-### After
+### The gap and the close, measured
 
 ```text
 $ python3 -m pytest -q -n 3 tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py
-100 passed in 42.45s
-$ python3 -m pytest -q -n 3 $(grep -rlE "native_trace/wrappers|_common\.sh" tests --include=*.py | sort)
-301 passed in 73.66s
+98 failed, 2 passed in 102.14s   # base _common.sh, 980a560d
+100 passed in 42.45s             # after; the 16 wrapper files: 301 passed in 73.66s
 ```
 
 ### Mutations verified red and reverted (7)
@@ -131,16 +122,21 @@ $ python3 -m pytest -q -n 2 tests/unit/test_a_wrapper_killed_mid_acquire_loses_n
 
 Gap: the bytes went back first and the `release` append's ENOSPC was
 `|| :`, so the audit refunded the open `acquire`: FIFO 3 -> 6. Close:
-the row lands first; a refused row keeps the bytes, exits non-zero, and
-the audit's refund is the only return; a refused `acquire` returns them
-itself. The audit is unchanged: a missing `release` now means the bytes
-never went back. Residual: a SIGKILL between the row and the bytes, or a
-refused byte write, loses them - not minted, and the final row reads
-`balanced: false`. `test_a_refused_release_row_mints_no_token.py`: 4 of
-6 red on 30daecb5 (FIFO 6), 6 passed after; 362 across the wrapper files.
+the row lands first; a refused row keeps the bytes and fails the step
+(the owner's decision card, 12:07Z: "fail the step, keep tokens"), so the
+audit's refund is the only return; a refused `acquire` returns them
+itself. The audit still refunds a dead holder's `acquire` with no
+`release`; that is safe only because the wrapper now withholds the bytes
+until the row lands. Residual: a SIGKILL between the row and the bytes,
+or a refused byte write, loses them - never minted; the final row reads
+`balanced: false`, guarded with a hand-written `release` and no bytes.
+`test_a_refused_release_row_mints_no_token.py`: 4 of 6 red on 30daecb5
+(FIFO 6); 8 passed after; 362 across the wrapper files.
 
 | mutation | reddened |
 |---|---|
-| a refused `release` still returns the bytes | 4 of 6 (FIFO 6) |
+| a refused `release` still returns the bytes | 4 of 8 (FIFO 6) |
 | a refused `acquire` counted as logged | 2 (FIFO 0) |
 | the kept-token exit takes the tool's 0 | 4 |
+| controller books a shortfall as balanced (`<=`) | 1 (the lost bytes) |
+| broker books a shortfall as balanced (`<=`) | 1 (the lost bytes) |

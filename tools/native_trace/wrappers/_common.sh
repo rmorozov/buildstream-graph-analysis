@@ -332,11 +332,16 @@ bga_is_serial() {
 # bga_width_skip <arg> <next>: sets bga_skip to how many args (0-2) are the recipe's own width.
 bga_width_skip() {
     bga_skip=0
-    case $flag_style in
+    case $bga_style in
         dashj)
             case $1 in
                 -j[0-9]* | --jobs=*) bga_skip=1 ;;
                 -j) case $2 in '' | *[!0-9]*) bga_skip=1 ;; *) bga_skip=2 ;; esac ;;
+            esac ;;
+        coff)
+            # lld-link reads an option case-insensitively, after `/` or `-`, optionally `?`-prefixed.
+            case $1 in
+                [/-][Tt][Hh][Rr][Ee][Aa][Dd][Ss]:* | [/-][?][Tt][Hh][Rr][Ee][Aa][Dd][Ss]:*) bga_skip=1 ;;
             esac ;;
         threads)
             case $1 in
@@ -348,9 +353,9 @@ bga_width_skip() {
                     case $bga_tool in ld.gold | gold) ;; *) case $2 in '' | *[!0-9]*) ;; *) bga_skip=2 ;; esac ;; esac ;;
             esac
             # ThinLTO's backend jobs: lld's `--thinlto-jobs=`, lld's and the gold plugin's `-plugin-opt=jobs=`.
-            case $bga_tool in ld.lld | lld | ld.gold | gold)
+            case $bga_tool in ld.lld | lld | lld-link | ld.gold | gold)
                 case $1 in
-                    --thinlto-jobs=*) case $bga_tool in *lld) bga_skip=1 ;; esac ;;
+                    --thinlto-jobs=*) case $bga_tool in *lld*) bga_skip=1 ;; esac ;;
                     -plugin-opt=jobs=* | --plugin-opt=jobs=*) bga_skip=1 bga_ltojobs=1 ;;
                     -plugin-opt | --plugin-opt) case $2 in jobs=*) bga_skip=2 bga_ltojobs=1 ;; esac ;;
                 esac ;;
@@ -360,63 +365,90 @@ bga_width_skip() {
 
 # The flags that set this tool's width: gold's `--threads` is a boolean (width: --thread-count).
 bga_width_flags() {
-    case $flag_style in
+    case $bga_style in
         dashj) bga_wflags="-j $1" ;;
+        # COFF's `/threads:` sets ThinLTO's jobs too, but any later `/opt:lldltojobs=` overrides it.
+        coff) bga_wflags="/threads:$1 /opt:lldltojobs=$1" ;;
         *) case $bga_tool in
             ld.gold | gold)
                 if [ "$1" = 1 ]; then bga_wflags=--no-threads; else bga_wflags="--threads --thread-count=$1"; fi
                 # gold refuses a -plugin-opt with no -plugin: re-bounded only where the recipe set one.
                 if [ "$bga_ltojobs" = 1 ]; then bga_wflags="$bga_wflags -plugin-opt=jobs=$1"; fi ;;
-            ld.lld | lld) bga_wflags="--threads=$1 --thinlto-jobs=$1" ;;
+            ld.lld | lld | lld-link) bga_wflags="--threads=$1 --thinlto-jobs=$1" ;;
             *) bga_wflags="--threads=$1" ;;
         esac ;;
     esac
 }
 
+# bga_refs <n>: args 1..n less the dropped, as `"${i}"`, our width in its place, for one `eval set --`;
+# printed rather than appended to a variable, so the rebuild is linear in dash and bash alike.
+bga_refs() {
+    j=0
+    if [ "$bga_style" = dashj ]; then printf '%s ' "$bga_wflags"; fi
+    while [ "$j" -lt "$1" ]; do
+        j=$((j + 1))
+        if [ "$j" = "$bga_dd" ] && [ "$bga_style" != dashj ]; then printf '%s ' "$bga_wflags"; bga_wflags=; fi
+        case $bga_drops in *" $j "*) continue ;; esac
+        printf '"${%d}" ' "$j"
+    done
+    if [ "$bga_style" != dashj ]; then printf '%s' "$bga_wflags"; fi
+}
+
 # bga_launch <exec|fork|client> <width> args...: the recipe's own width args are dropped so ours is the
-# only one; `client` passes the rest on with no width. A linker's go last, before any `--`: lld and gold
-# take the last width, and an @response file expands in place.
+# only one; `client` passes the rest on with no width. A linker's go last, before a `--` it honours (lld and
+# gold take the last width, and an @response file expands in place); every arg past that `--` is verbatim.
 bga_launch() {
     mode=$1
     width=$2
     shift 2
     bga_ltojobs=0
-    n=$#
+    bga_style=$flag_style
+    # lld's dispatcher reads `-flavor` at argv[1] whatever its own name; `link` is COFF, `/threads:N`.
+    case $bga_tool in
+        ld.lld | lld | lld-link)
+            if [ "${1:-}" = -flavor ]; then
+                case ${2:-} in [Ll][Ii][Nn][Kk]) bga_style=coff ;; esac
+            elif [ "$bga_tool" = lld-link ]; then
+                bga_style=coff
+            fi ;;
+    esac
+    # One scan that never rebuilds argv: the indices to drop, and the `--` (COFF only warns on one).
+    bga_drops=' '
+    bga_dd=0
+    bga_eat=0
     i=0
-    while [ "$i" -lt "$n" ]; do
+    for arg do
         i=$((i + 1))
-        arg=$1
-        shift
-        next=
-        if [ "$i" -lt "$n" ]; then next=$1; fi
+        [ "$i" != "$bga_eat" ] || continue
+        case $arg in
+            --) if [ "$bga_style" != coff ]; then bga_dd=$i; break; fi ;;
+            -* | /*) ;;
+            *) continue ;;
+        esac
+        # The forms whose width may be the next arg.
+        case $arg in
+            -j | --threads | -threads | -plugin-opt | --plugin-opt) eval "next=\${$((i + 1))-}" ;;
+            *) next= ;;
+        esac
         bga_width_skip "$arg" "$next"
         case $bga_skip in
-            0) set -- "$@" "$arg" ;;
-            2) shift; i=$((i + 1)) ;;
+            1) bga_drops="$bga_drops$i " ;;
+            2) bga_drops="$bga_drops$i $((i + 1)) " bga_eat=$((i + 1)) ;;
         esac
     done
-    case $mode in
-        client) exec "$real" "$@" ;;
-    esac
-    bga_width_flags "$width"
-    if [ "$flag_style" = threads ]; then
-        n=$#
-        i=0
-        while [ "$i" -lt "$n" ]; do
-            i=$((i + 1))
-            if [ "$1" = -- ] && [ -n "$bga_wflags" ]; then
-                set -- "$@" $bga_wflags
-                bga_wflags=
-            fi
-            set -- "$@" "$1"
-            shift
-        done
-        set -- "$@" $bga_wflags
+    bga_wflags=
+    if [ "$mode" != client ]; then bga_width_flags "$width"; fi
+    if [ "$bga_drops" != ' ' ] || { [ "$bga_dd" != 0 ] && [ "$bga_style" != dashj ] && [ -n "$bga_wflags" ]; }; then
+        bga_argv=$(bga_refs "$#")
+        eval "set -- $bga_argv"
+        bga_wflags=
+    elif [ "$bga_style" = dashj ]; then
+        set -- $bga_wflags "$@"
         bga_wflags=
     fi
     case $mode in
-        exec) exec "$real" $bga_wflags "$@" ;;
-        *) BGA_WRAPPER_FORK="$bga_tool:$$" "$real" $bga_wflags "$@" ;;
+        fork) BGA_WRAPPER_FORK="$bga_tool:$$" "$real" "$@" $bga_wflags ;;
+        *) exec "$real" "$@" $bga_wflags ;;
     esac
 }
 

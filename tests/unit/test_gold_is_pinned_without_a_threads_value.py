@@ -90,3 +90,14 @@ def test_a_real_gold_link_past_a_double_dash_keeps_its_width_an_option(tmp_path)
     assert done.returncode == 0, done.stderr
     assert argv.read_text().split("\n")[:-1] == ["-o out -e _start --no-threads -- a.o"]
     assert _run([str(tmp_path / "out")]).returncode == 7
+
+
+@pytest.mark.parametrize("name", ["--threads=8", "--no-threads", "--thread-count"])
+def test_a_file_named_like_a_width_past_a_double_dash_is_linked(tmp_path, name):
+    """Review 3: past `--` gold reads only files, so the wrapper must not drop one named like its option."""
+    bin_dir, argv = _stage(tmp_path)
+    (tmp_path / "a.o").rename(tmp_path / name)
+    done = _run(["ld.gold", "-o", "out", "-e", "_start", "--", name], cwd=tmp_path, env=_serial_env(bin_dir))
+    assert done.returncode == 0, done.stderr
+    assert argv.read_text().split("\n")[:-1] == [f"-o out -e _start --no-threads -- {name}"]
+    assert _run([str(tmp_path / "out")]).returncode == 7

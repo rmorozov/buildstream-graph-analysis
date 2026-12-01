@@ -1053,23 +1053,27 @@ class Broker:
         fd = self.proxy_fds.get(element)
         if fd is None:
             return
+        # UX-1462 review 2: owed in full before any I/O; the drain below re-tags what it reads.
+        owed, self.granted[element] = self.granted[element], 0
+        self._owe(element, "sandbox_exit", owed)
         drained = 0
         while True:
             try:
                 if not os.read(fd, 1):
                     break
-            except BlockingIOError:
+            except OSError:  # empty (EAGAIN) or failing: what was not read stays owed
                 break
             drained += 1
         # UX-1454: only what was granted goes home; more is a client minting tokens.
-        surplus = max(0, drained - self.granted[element])
+        surplus = max(0, drained - owed)
         drained -= surplus
         if surplus:
             self.surplus += surplus
             self._log({"event": "surplus", "element": element, "tokens": surplus, "t": time.time()})
-        missing, self.granted[element] = self.granted[element] - drained, 0
-        self._owe(element, "drain_back", drained)
-        self._owe(element, "sandbox_exit", missing)
+        if drained:
+            self.debt[element]["sandbox_exit"] -= drained
+            self.debt[element] = {cause: n for cause, n in self.debt[element].items() if n}
+            self._owe(element, "drain_back", drained)
         if element in self.debt:
             self._repay(element, first=True)
         self._close_holders_of(element)

@@ -139,6 +139,9 @@ jobserver selection at 50047461: 330 passed, 2 skipped (no `bst`).
 - G4: a delayed drain read as two leaks, all `sandbox_exit`. The debt is
   tagged by cause; a late landing is a `repaid` row, never an incident. 2
   drained + 1 held by no one: 1 of 3 red (`sandbox_exit` 3), 3 passed.
+- G5: `note_done` owes all it lent before any I/O, catches a failing read.
+  A raising drain write or proxy read: 2 of 2 red on 8a03c24b (after G4,
+  the read alone), 5 passed.
 
 | finding | mutation | reddened |
 |---|---|---|
@@ -147,3 +150,5 @@ jobserver selection at 50047461: 330 passed, 2 skipped (no `bst`).
 | G3 | the marker scan after the final row, or none | 1 each |
 | G4 | a repayment written as `leaked`; a drain owed as `sandbox_exit` | 1 each |
 | G4 | `repaid` rows left out of the refills, or of the published leaks | 1 each |
+| G5 | seeded after the read, read errors raised (either alone stays green) | 1 |
+| G5 | a refused repayment's remainder dropped | 3 |

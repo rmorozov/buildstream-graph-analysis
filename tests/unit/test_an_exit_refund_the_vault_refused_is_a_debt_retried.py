@@ -5,8 +5,12 @@ its pipe, or by a `_put_tokens` that lands nothing on it. UX-1462 review 2:
 a `.done` marker the last poll missed is read at stop.
 """
 
+import contextlib
+import errno
 import json
 import os
+
+import pytest
 
 from tools.jobserver import pool, report_block
 from tools.jobserver.ledger import summarize_jobserver_leaks
@@ -101,3 +105,37 @@ def test_a_done_marker_after_the_last_poll_is_drained_at_stop(tmp_path):
     final = _final(ledger)
     assert (final["vault"], final["lent"], final["balanced"]) == (CEILING - 1, 0, True), "drained, not lent"
     assert pool._readable_tokens(vault) == CEILING - 1
+
+
+def _raising_once(real, fd, *, after):
+    """`real`, except that the call on `fd` after `after` successful ones raises EIO once."""
+    calls = []
+
+    def call(target, *args):
+        if target == fd:
+            calls.append(target)
+            if len(calls) == after + 1:
+                raise OSError(errno.EIO, "refused")
+        return real(target, *args)
+
+    return call
+
+
+@pytest.mark.parametrize("io", ["drain write", "proxy read"])
+def test_an_exit_whose_first_io_raises_still_owes_every_token(tmp_path, monkeypatch, io):
+    """UX-1462 review 2: the obligation is on the books before any I/O; only what landed retires it."""
+    pc, broker, vault, ledger = _books(tmp_path)
+    if io == "drain write":
+        monkeypatch.setattr(pool, "_put_tokens", _raising_once(pool._put_tokens, vault, after=0))
+    else:
+        monkeypatch.setattr(pool.os, "read", _raising_once(os.read, broker.proxy_fds["a.bst"], after=1))
+    (tmp_path / "px" / "a.bst.done").touch()
+    with contextlib.suppress(OSError):
+        broker.poll()  # the real loop's boundary writes an `error` row and runs on
+    monkeypatch.undo()
+    broker.tick()
+    assert pool._readable_tokens(vault) == CEILING - 1, "every token a.bst was lent is back"
+    pc.stop()
+    broker.stop()
+    final = _final(ledger)
+    assert (final["vault"], final["lent"], final["debt"], final["balanced"]) == (CEILING - 1, 0, 0, True)

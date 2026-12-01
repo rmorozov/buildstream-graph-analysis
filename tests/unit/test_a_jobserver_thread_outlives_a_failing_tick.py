@@ -6,6 +6,7 @@ disk refuses (ENOSPC) loses rows, never tokens or the thread. Real FIFOs.
 import builtins
 import errno
 import json
+import os
 import time
 import types
 
@@ -58,7 +59,7 @@ def _run_for(owner, thread_attr="_thread", seconds=10 * _FAST):
 
 def _controller(tmp_path, **paths):
     path, vault, _ = pool.open_jobserver(4, str(tmp_path))
-    controller = pool.PoolController(vault, 4, ledger_path=str(tmp_path / "ledger.jsonl"), psi_paths=paths)
+    controller = pool.PoolController(vault, 4, ledger_path=str(tmp_path / "ledger.jsonl"), psi_paths=paths, capacity=4)
     controller.interval_s = _FAST
     return controller
 
@@ -137,6 +138,7 @@ def test_a_full_disk_kills_no_loop(tmp_path, monkeypatch, loop):
 
 
 def test_a_full_disk_loses_no_pool_tick(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "cpu_count", lambda: 16)  # a big host must not make 9.0 busy cores "under capacity"
     controller = _controller(tmp_path, broker_owns_audit=True)
     _no_space(monkeypatch, controller.ledger_path)
     for _ in range(2):

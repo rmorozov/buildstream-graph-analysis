@@ -128,14 +128,20 @@ def _get(path):
     return _fetch(API + path)[0]
 
 
-def _post_request(number):
+def request_for(number):
+    """The POST that asks Codex; GitHub refuses a body with no JSON type (415)."""
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     body = json.dumps({"body": REQUEST}).encode()
     request = urllib.request.Request(API + f"/issues/{number}/comments", data=body, method="POST")
     request.add_header("Accept", "application/vnd.github+json")
+    request.add_header("Content-Type", "application/json")
     if token:
         request.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(request, timeout=30) as response:
+    return request
+
+
+def _post_request(number):
+    with urllib.request.urlopen(request_for(number), timeout=30) as response:
         return json.load(response)["html_url"]
 
 

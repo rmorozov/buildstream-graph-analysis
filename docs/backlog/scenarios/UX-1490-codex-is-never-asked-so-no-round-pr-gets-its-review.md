@@ -87,3 +87,8 @@ command than the merge path); 21 passed.
 | line continuation not joined | the eight-words-apart case | 1 failed |
 | `--method=PUT` not read | its case | 1 failed |
 | segments never reset, so another command's PUT counts | `test_everything_else_is_not_read` | 1 failed |
+
+First live `--ask`, #363 at ready (2026-12-01 18:30): `HTTP Error 415:
+Unsupported Media Type` - the POST carried no `Content-Type`. Fixed in
+`request_for`; `test_the_request_is_a_json_post_of_the_ask` reddens with
+the header removed (1 failed, 21 passed). Re-run: `asked: .../pull/363#issuecomment-7321052601`.

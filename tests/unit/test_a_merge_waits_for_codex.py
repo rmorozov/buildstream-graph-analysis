@@ -1,5 +1,6 @@
 """`UX-1490`: a session's merge call waits for Codex, and the tool asks for it."""
 
+import json
 import pathlib
 import sys
 
@@ -89,3 +90,11 @@ def test_dependabot_and_no_code_prs_want_no_review():
     assert codex.exempt("dependabot[bot]", code)
     assert codex.exempt("rmorozov", docs)
     assert codex.exempt("rmorozov", code) is None
+
+
+def test_the_request_is_a_json_post_of_the_ask():
+    """#363 at ready: the first live `--ask` got HTTP 415 with no Content-Type."""
+    request = codex.request_for(363)
+    assert request.get_method() == "POST" and request.full_url.endswith("/issues/363/comments")
+    assert request.get_header("Content-type") == "application/json"
+    assert json.loads(request.data) == {"body": codex.REQUEST}

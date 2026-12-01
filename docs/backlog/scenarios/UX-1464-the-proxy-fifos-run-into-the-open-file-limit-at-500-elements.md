@@ -100,3 +100,27 @@ dropped.
 The brief said raise "toward the hard limit"; the raise stops at what
 the sets need, since every sandbox child inherits the soft limit. The
 brief's "2 fds per element" is the two sets, not two fds in one set.
+
+### Review (2026-12-01)
+
+Gap: the need ignored descriptors already open. Soft 170, 150 held,
+`fit_proxies_under_fd_limit(32, 1)` passed (32 + 128 <= 170) and creation
+met EMFILE at FIFO 18 (the child itself held 4 more than the 150).
+`need` now adds `open_fd_count()` (`/proc/self/fd`, `/dev/fd`, else an
+`fstat` probe).
+
+```text
+$ python3 -m pytest -q tests/unit/test_the_proxies_fit_under_the_open_file_limit.py
+base + 3 new tests:    4 failed, 6 passed    # see below
+fixed:                 10 passed
+$ ... test_the_proxies_fit_under_the_open_file_limit.py test_only_the_tracer_reaches_the_jobserver.py
+fixed:                 17 passed
+no open_fd_count in need:         3 failed   # both new cases, the tracer sizing
+fallback counts 2 per fd:         1 failed   # the probe-each-slot test
+```
+
+Of the 4 base reds, two are the reviewer's scenario (the raise and the
+refusal with 150 held: EMFILE at FIFO 18, then no `ValueError`); the other
+two fail only because the function or expectation is new (`open_fd_count`
+does not exist; the tracer sizing test now expects `elements + SPARE + open`,
+read in the child).

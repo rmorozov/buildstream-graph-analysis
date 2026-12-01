@@ -1,6 +1,6 @@
 # UX-1487: make -j1 leaves a wrapped lld unpinned
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1483, UX-1485 | **Found by:** UX-1483, 2026-12-01 | **Serves:** every wrapped lld under `make -j1` | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1483, UX-1485 | **Found by:** UX-1483, 2026-12-01 | **Serves:** every wrapped lld under `make -j1` | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** `tests/unit/test_lld_22_stays_pinned_by_the_wrapper.py`
 
@@ -39,4 +39,33 @@ the command and output pasted.
 
 ## Outcome
 
-_Not started._
+**Gap measured** (`$M -j1|""|-j2 -C d`, recipe `echo MAKEFLAGS=[$MAKEFLAGS] LEVEL=[$MAKELEVEL]`):
+
+```text
+make 4.3   -j1: [w -j1] LEVEL=1     none: [w] LEVEL=1     -j2: [w -j2 --jobserver-auth=3,4]
+make 4.4.1 -j1: [ -j1]  LEVEL=1     none: []  LEVEL=1     -j2: [ -j2 --jobserver-auth=fifo:/tmp/GMfifoN]
+outside make: MAKEFLAGS and MAKELEVEL unset
+```
+
+Serial make 4.4.1 leaves MAKEFLAGS empty, so `MAKELEVEL` is the "under make" signal.
+
+**Fix:** `bga_serial_pin` in `_common.sh`'s no-auth branch: `MAKELEVEL` set and no `-j`/`--jobs`
+other than 1 in MAKEFLAGS -> `--threads=1` (threads style) or `-j 1` with the recipe's -j stripped
+(dashj). Outside make, or under a wider -jN with no auth, the tool is exec'd untouched.
+
+**Close measured:**
+
+```text
+$ python3 -m pytest -q -p no:randomly tests/unit/test_lld_22_stays_pinned_by_the_wrapper.py
+9 passed in 7.06s
+$ python3 -m pytest -q tests/unit -k "jobserver or wrapper or pool or make or ninja or lld or cargo or token or fifo" -n4
+1035 passed, 8 skipped in 97.95s
+```
+
+| Mutation | Reddened | Count |
+|---|---|---|
+| drop the `bga_serial_pin` call | both make -j1 lld tests, ninja and lld style cases | 4 failed, 5 passed |
+| drop the `MAKELEVEL` gate (pin outside make) | both outside-make cases | 2 failed, 7 passed |
+| ninja branch execs without `-j 1` | ninja style case | 1 failed, 8 passed |
+
+**Deviation:** none.

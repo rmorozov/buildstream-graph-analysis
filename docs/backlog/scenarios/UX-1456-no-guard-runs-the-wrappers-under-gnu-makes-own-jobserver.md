@@ -79,6 +79,8 @@ switch arms'. A leak needs spare slots to show, which is why the
 The runner's make passed no auth to a line without `+`, so the wrapper had nothing to name and stderr was
 empty (`test (3.12)`, job 142467540878). The guard now asserts the message only when the fake tool saw an
 auth in MAKEFLAGS. Mutation: the wrapper's `unavailable` line removed - red here, where make 4.3 keeps the auth.
+On `7d6b3bc8` the runner's make kept a `fifo:` auth (make 4.4), which stays reachable on such a line, so the
+wrapper joined and said nothing. The message is now required for an fd-pair auth only.
 
 ### Deviation from the Required Fix
 

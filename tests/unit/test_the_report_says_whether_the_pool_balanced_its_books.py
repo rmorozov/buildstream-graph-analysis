@@ -222,3 +222,21 @@ def test_no_final_row_reads_as_unknown_not_balanced(tmp_path):
     _pc, _vault, ledger = _controller(tmp_path)
     block = _pool_block(ledger)
     assert block["conservation"] is None and block["leaks_by_cause"] is None
+
+
+def test_a_broker_with_no_controller_row_names_why_it_reads_null(tmp_path):
+    """UX-1462 review 3: a null verdict always says why."""
+    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    ledger = tmp_path / "ledger.jsonl"
+    pool.Broker(vault, {}, {}, ledger_path=str(ledger)).stop()
+    conservation = _pool_block(ledger)["conservation"]
+    assert conservation["balanced"] is None
+    assert "controller" in (conservation["unknown"] or ""), "no pool to read the vault against"
+
+
+def test_a_controller_leaving_the_verdict_to_a_broker_names_why(tmp_path):
+    pc, _vault, ledger = _controller(tmp_path, broker_owns_audit=True)
+    pc.stop()
+    conservation = _pool_block(ledger)["conservation"]
+    assert conservation["balanced"] is None
+    assert "broker" in (conservation["unknown"] or ""), "the verdict is the broker's row, and none was written"

@@ -81,6 +81,9 @@ _STOP_GRACE_S = 1.0  # past a worker's own interval, before stop() stops waiting
 #: UX-1462 review 3: the counts a final row withholds when a worker thread outlived its join.
 _UNREAD = dict.fromkeys(("pool", "vault", "lent", "debt", "holders", "outstanding", "refills"))
 _OUTLIVED = "a worker thread outlived stop()'s join and may still move tokens"
+#: UX-1462 review 3: a null verdict always names why.
+_BROKERS_VERDICT = "a broker owns the audit: its final row carries the verdict"
+_NO_POOL = "no controller final row: no pool to read the vault against"
 
 try:
     _TICKS_PER_S = float(os.sysconf("SC_CLK_TCK"))
@@ -958,6 +961,7 @@ class PoolController:
             "refills": _refills_by_cause(self.ledger_path)[0],
             "surplus": self.surplus_max,
             "balanced": None if self.broker_owns_audit else vault + outstanding == self.pool and not self.surplus_max,
+            "unknown": _BROKERS_VERDICT if self.broker_owns_audit else None,
             "idle_token_s": round(self.idle_token_s, 3),
             "vault_empty_s": round(self.vault_empty_s, 3),
             "sampled_s": round(self.sampled_s, 3),
@@ -1396,9 +1400,9 @@ class Broker:
         if not self.ledger_path or self._holders is None:
             return
         refills, controller = _refills_by_cause(self.ledger_path)
-        if not self.stopped or controller.get("unknown"):
+        if not self.stopped or controller.get("unknown") == _OUTLIVED:
             row = controller | {"event": "final", "source": "broker"} | _UNREAD | {"balanced": None}
-            _append_row(self.ledger_path, row | {"unknown": controller.get("unknown") or _OUTLIVED, "t": time.time()})
+            _append_row(self.ledger_path, row | {"unknown": _OUTLIVED, "t": time.time()})
             return
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         vault, lent, pool = _readable_tokens(self.global_fd), sum(self.granted.values()), controller.get("pool")
@@ -1415,6 +1419,7 @@ class Broker:
             "refills": refills,
             "surplus": surplus,
             "balanced": None if pool is None else vault == pool and not lent and not debt and not surplus,
+            "unknown": _NO_POOL if pool is None else None,
             "t": time.time(),
         }
         _append_row(self.ledger_path, row)

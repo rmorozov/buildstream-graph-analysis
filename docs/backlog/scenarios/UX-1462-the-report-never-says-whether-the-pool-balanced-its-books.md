@@ -136,6 +136,9 @@ None.
   drains every proxy; such a byte is surplus, not returned (the vault was paid): 1 of 1 red at d5b6f0eb.
 - Hold 6: `SITES` deduplicated, so a second call in one function or an alias passed (13 of 13 green each
   at d8f6ab14). One row per call now, counted; any reference not a direct call, in any module, fails.
+- Hold 7: a null verdict with no controller row, or a controller leaving it to a broker that never wrote,
+  named no reason; both now do: 2 of 2 red at 2cf44adb.
+- Residual, out of scope: a caller can still read `.landed` and ignore `.unsent`; the tracer closes fds under a worker past its join.
 
 | finding | mutation | reddened |
 |---|---|---|
@@ -147,3 +150,4 @@ None.
 | hold 3 | the controller's verdict ignores `surplus_max`; the broker's ignores `surplus` | 1; 1 |
 | hold 4 | no drain of exited proxies at stop; only proxies still lent drained | 1; 1 |
 | hold 6 | a second `_put_tokens` call in `_send_home`; an alias called beside it | 1; 1 |
+| hold 7 | either row's reason dropped; any controller reason read as a live worker | 1; 1; 16 |

@@ -146,6 +146,22 @@ def _put_tokens(fd: int, n: int) -> int:
     return written
 
 
+_DRAIN_CHUNK = 65536  # a pipe's default capacity: one read takes what a full pool holds
+
+
+def _drain_fd(fd: int) -> int:
+    """UX-1485: bytes taken from non-blocking `fd` until empty - one bulk `read`, one more to see EAGAIN."""
+    taken = 0
+    while True:
+        try:
+            got = os.read(fd, _DRAIN_CHUNK)
+        except BlockingIOError:
+            return taken
+        if not got:
+            return taken
+        taken += len(got)
+
+
 def _shortfall(owed: int, landed: int) -> dict:
     """UX-1457: the tokens a refill could not land, named on its row so none vanishes unrecorded."""
     return {"shortfall": owed - landed} if landed < owed else {}
@@ -1003,7 +1019,7 @@ class Broker:
 
     def note_done(self, element: str) -> None:
         """`element`'s sandbox exited - drain its proxy back to the
-        global FIFO, non-blocking, one `read` per byte held. UX-854:
+        global FIFO, non-blocking, in bulk reads (UX-1485). UX-854:
         whatever `granted` still exceeds the drained bytes was held by a
         wrapper holder now gone with the sandbox - written back to the
         global FIFO too, as a `leaked` row (`pid: null`, the holders are
@@ -1012,14 +1028,7 @@ class Broker:
         fd = self.proxy_fds.get(element)
         if fd is None:
             return
-        drained = 0
-        while True:
-            try:
-                if not os.read(fd, 1):
-                    break
-            except BlockingIOError:
-                break
-            drained += 1
+        drained = _drain_fd(fd)
         # UX-1454: only what was granted goes home; more is a client minting tokens.
         surplus = max(0, drained - self.granted[element])
         drained -= surplus
@@ -1070,15 +1079,7 @@ class Broker:
                 )
 
     def _drain_global(self) -> int:
-        moved = 0
-        while True:
-            try:
-                if not os.read(self.global_fd, 1):
-                    break
-            except BlockingIOError:
-                break
-            moved += 1
-        return moved
+        return _drain_fd(self.global_fd)
 
     def _audit_wrapper_leaks(self, pid_to_element: dict) -> None:
         """UX-854's verifier (point 1): when a `Broker` exists, it is the
@@ -1333,15 +1334,7 @@ class AdmissionBroker:
         self._requests_read = len(lines)
 
     def _drain_global(self) -> int:
-        moved = 0
-        while True:
-            try:
-                if not os.read(self.global_fd, 1):
-                    break
-            except BlockingIOError:
-                break
-            moved += 1
-        return moved
+        return _drain_fd(self.global_fd)
 
     def tick(self) -> None:
         """One control step: rank everything still pending by slack (ties,

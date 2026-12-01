@@ -357,6 +357,11 @@ DATE_MISMATCH_WAIVER["130"] = (
     "work date and the date of its own commit on the "
     "branch; #249 squash-merged it on 2026-09-22",
 )
+DATE_MISMATCH_WAIVER["180"] = (
+    "2026-12-02",
+    "round 180's document states 2026-12-01, the date of its own commits on the "
+    "branch; #362 squash-merged it at 21:34Z, dated 00:34 +0300 on 2026-12-02",
+)
 #: The same shape, two days wide: #354 sat over a weekend.
 DATE_MISMATCH_WAIVER["176"] = (
     "2026-11-30",

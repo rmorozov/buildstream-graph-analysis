@@ -121,6 +121,7 @@ from .jobserver import (
     cached_log_ranking,
     close_jobserver,
     create_jobserver_proxies,
+    fit_proxies_under_fd_limit,
     follow_sandbox_roots,
     jobserver_auth_style,
     open_jobserver,
@@ -273,6 +274,14 @@ def write_bwrap_shim(shim_dir: str) -> str:
     # bst runs the shim as this user; the owner's bit is all PATH needs.
     os.chmod(shim_path, st.st_mode | stat.S_IXUSR)
     return shim_path
+
+
+def _fit_proxy_fds(elements: int, admission: bool) -> None:
+    """UX-1464: refuse before any FIFO exists, not EMFILE mid-creation; the admission set doubles the need."""
+    try:
+        fit_proxies_under_fd_limit(elements, 2 if admission else 1)
+    except ValueError as error:
+        raise TraceError(str(error)) from error
 
 
 class CaptureInterrupted(TraceError):
@@ -2908,6 +2917,7 @@ def run_traced_build(
             )
             proxies_dir = os.path.join(bind_dir, "proxies")
             if element_kinds and slack_plan is not None:
+                _fit_proxy_fds(len(element_kinds), admission_pool_size is not None)
                 proxy_fds = create_jobserver_proxies(proxies_dir, element_kinds)
                 env["BST_TRACE_PROXY_DIR"] = proxies_dir
                 broker = Broker(

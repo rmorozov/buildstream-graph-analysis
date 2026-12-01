@@ -253,12 +253,20 @@ CONSERVATION_KEYS = ("balanced", "ceiling", "pool", "vault", "lent", "holders", 
 
 def summarize_jobserver_books(path: Optional[str]) -> dict:
     """UX-1462: the last `final` row (the broker's when one ran, it stops second) as
-    `conservation` and `leaks_by_cause`; both `None` when no writer reached stop."""
+    `conservation` and `leaks_by_cause`; UX-1463's `token_seconds` beside them; all `None` with no row."""
     finals = [row for row in jsonl_rows(path) if isinstance(row, dict) and row.get("event") == "final"]
     if not finals:
-        return {"conservation": None, "leaks_by_cause": None}
+        return {"conservation": None, "leaks_by_cause": None, "token_seconds": None}
     final = finals[-1]
-    return {"conservation": {key: final.get(key) for key in CONSERVATION_KEYS}, "leaks_by_cause": final.get("refills")}
+    return {
+        "conservation": {key: final.get(key) for key in CONSERVATION_KEYS},
+        "leaks_by_cause": final.get("refills"),
+        "token_seconds": {
+            "idle_token_s": final.get("idle_token_s"),
+            "vault_empty_s": final.get("vault_empty_s"),
+            "sampled_s": final.get("sampled_s"),
+        },
+    }
 
 
 def _admission_pool_block(admission_status_path: Optional[str]) -> Optional[dict]:

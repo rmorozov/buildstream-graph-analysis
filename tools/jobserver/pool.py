@@ -373,6 +373,9 @@ class PoolController:
     """
 
     surplus_max = 0  # UX-1454: the highest vault reading above the pool so far
+    clock = staticmethod(time.monotonic)  # UX-1463: a guard scripts it
+    idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: integrated from the vault's readable count
+    _vault_at = None  # UX-1463: (clock, readable) at the last sample
 
     def __init__(
         self,
@@ -565,8 +568,20 @@ class PoolController:
         if self.ledger_path:
             with open(self.ledger_path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        self._sample_vault()
         self._note_surplus()
         return row
+
+    def _sample_vault(self) -> None:
+        """UX-1463: idle counts tokens unread at both ends of an interval, vault_empty one with none at either end."""
+        now, readable = self.clock(), _readable_tokens(self.fd)
+        if self._vault_at is not None:
+            dt, was = now - self._vault_at[0], self._vault_at[1]
+            idle = min(readable, was)
+            self.idle_token_s += idle * dt
+            self.vault_empty_s += dt if readable == 0 and was == 0 else 0.0
+            self.sampled_s += dt
+        self._vault_at = (now, readable)
 
     def _note_surplus(self) -> None:
         """UX-1454: the vault never holds more than the pool lent out; more was minted - named once per growth, never absorbed."""
@@ -654,6 +669,7 @@ class PoolController:
 
     def _write_final(self) -> None:
         """UX-1462: the books at stop, vault + outstanding == pool; a broker's later row balances what it lent."""
+        self._sample_vault()
         if not self.ledger_path:
             return
         holders = _outstanding_wrapper_holders(self.ledger_path)
@@ -671,6 +687,9 @@ class PoolController:
             "refills": _refills_by_cause(jsonl_rows(self.ledger_path)),
             "surplus": self.surplus_max,
             "balanced": None if self.broker_owns_audit else vault + outstanding == self.pool,
+            "idle_token_s": round(self.idle_token_s, 3),
+            "vault_empty_s": round(self.vault_empty_s, 3),
+            "sampled_s": round(self.sampled_s, 3),
             "t": time.time(),
         }
         _append_row(self.ledger_path, row)

@@ -1,0 +1,103 @@
+"""UX-1490: a session's merge call waits until `dev_codex_status.py` exits 0.
+
+Seen: `gh api` with PUT on `pulls/<n>/merge`, or on `pulls/<n>/ccr/auto_merge`,
+for this repository (named, or as gh's `{owner}/{repo}`). Every other
+command passes. Round PRs #352-#354 merged 8-43 s after ready, with no
+Codex request ever posted.
+
+Escape hatch: `BGA_CODEX_BLOCKED=<where the blocked review is recorded>`
+in the command, or in the environment - a review that never started is
+recorded as blocked and the PR proceeds (`codex-reviews.md`).
+"""
+
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from no_bulk_add import SEPARATORS, tokens_of, without_heredocs
+
+ESCAPE = "BGA_CODEX_BLOCKED"
+TARGET = re.compile(
+    r"repos/(?:rmorozov/buildstream-graph-analysis|\{owner\}/\{repo\})/pulls/(\d+)/(?:merge|ccr/auto_merge)$"
+)
+
+
+def merge_target(command):
+    """The PR number a PUT merge in `command` names, or None. The method is read
+    anywhere in the endpoint's own command, never by distance from it."""
+    command = without_heredocs(command).replace("\\\n", " ")  # a line continuation is one command
+    words = tokens_of(command) or command.split()
+    segment = []
+    for word in [*words, ";"]:
+        if word not in SEPARATORS:
+            segment.append(word)
+            continue
+        found = next((TARGET.search(w.lstrip("/")) for w in segment if TARGET.search(w.lstrip("/"))), None)
+        if found and _is_put(segment):
+            return int(found.group(1))
+        segment = []
+    return None
+
+
+def _is_put(words):
+    for index, word in enumerate(words):
+        if word in ("-XPUT", "--method=PUT"):
+            return True
+        if word in ("-X", "--method") and index + 1 < len(words) and words[index + 1].upper() == "PUT":
+            return True
+    return False
+
+
+def escaped(command):
+    value = next((w.split("=", 1)[1] for w in command.split() if w.startswith(ESCAPE + "=")), None)
+    return (value or os.environ.get(ESCAPE) or "").strip()
+
+
+def run_status(number):
+    tool = pathlib.Path(__file__).resolve().parents[2] / "tools" / "dev_codex_status.py"
+    try:
+        done = subprocess.run([sys.executable, str(tool), str(number)], capture_output=True, text=True, timeout=90)
+    except subprocess.TimeoutExpired:
+        return 1, "dev_codex_status.py timed out"
+    return done.returncode, done.stdout + done.stderr
+
+
+MESSAGE = """Blocked: #{pr} has no finished Codex review of its code (UX-1490).
+
+{report}
+Ask with `python3 tools/dev_codex_status.py {pr} --ask` and merge once it exits 0.
+If the review never started, record it as blocked in the round document and
+put {escape}=<that document> in the merge command.
+"""
+
+
+def decide(payload, status=run_status):
+    command = (payload.get("tool_input") or {}).get("command") or ""
+    pr = merge_target(command)
+    if pr is None:
+        return 0, ""
+    reason = escaped(command)
+    if reason:
+        return 0, f"CODEX GATE BYPASSED for #{pr}: {ESCAPE}={reason}\n"
+    code, report = status(pr)
+    if code == 0:
+        return 0, ""
+    return 2, MESSAGE.format(pr=pr, report=report.rstrip(), escape=ESCAPE)
+
+
+def main():
+    try:
+        payload = json.load(sys.stdin)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return 0
+    code, message = decide(payload)
+    sys.stderr.write(message)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

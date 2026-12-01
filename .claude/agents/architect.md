@@ -36,6 +36,8 @@ Files:     every path the change writes
 Guard:     the test file and the claim it reads
 Mutation:  the edit that must redden it
 Class:     product | optimization (the cost it cuts, measured) | bookkeeping
+Invariant: what must stay true across processes, and the seeded walk that
+           injects faults against it; none when the row shares no state
 Split:     the tracks, if it is more than one, and which may run in parallel
 Question:  only a fork that changes Ruslan's goal; otherwise none
 ```
@@ -57,6 +59,15 @@ A row whose Files, Guard and Mutation you named is a track:
   where it is read, never committed beside what it counts (`UX-996`).
 - **Retire as you shape.** A guard the row makes redundant is named for
   removal in Files, with the mutation that shows the survivor covers it.
+- **A row that shares state names its invariant** (`UX-1492`). Tokens, a
+  ledger, a pid, a pipe: `Invariant:` names what is conserved (vault +
+  proxies + held = pool) or owned once (a refund), and its Guard extends a
+  seeded walk - `test_the_pool_never_holds_more_than_its_ceiling.py`'s for
+  the jobserver - with injected faults: a signal at each step between take
+  and give back, ENOSPC on each append, a colliding pid. One walk catches a
+  class; a scenario test catches one window, and rounds 179-180 shipped 13
+  race, fault and identity windows past their scenario tests. A named
+  invariant makes the `breaker` due.
 - **Sweep bookkeeping first.** Before shaping a row, check
   `docs/backlog/bookkeeping.md --sweep` (`dev_bookkeeping.py`) - a
   one-line drift belongs there, not a task file (`UX-998`).

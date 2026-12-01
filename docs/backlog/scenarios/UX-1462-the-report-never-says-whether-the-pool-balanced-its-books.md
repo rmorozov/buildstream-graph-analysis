@@ -93,62 +93,47 @@ conservation: {'balanced': False, 'ceiling': 6, 'pool': 5, 'vault': 6, 'lent': 0
 
 | # | mutation | reddened |
 |---|---|---|
-| M1 | the controller balances `vault == pool`, holders dropped | 1 of 10: the holder still out |
-| M2 | the broker balances `vault == pool`, `lent` dropped | 1: the broker's lent tokens |
-| M3, M4 | every `leaked` row a wrapper audit; `surplus` a refill | 1 each: refills by cause |
-| M5 | the report reads the first `final` row, not the last | 1: the broker case's report line |
-| M6, M7 | no last audit in `PoolController.stop()`, `Broker.stop()` | 1 each: the holder killed after the last audit |
-| M8 | the two leak causes swapped | 3: refills by cause, both killed holders |
-| M9 | the final row writes `surplus: 0` | 1: the minted token |
-| M10, M11 | controller's, broker's `_write_final` re-parse the ledger, not `self._holders` | 1 each of 12: the refused `leaked` row |
+| M1-M4 | holders, broker `lent` dropped from the sum; every `leaked` a wrapper audit; `surplus` a refill | 1 each |
+| M5, M9 | the report reads the first `final` row; the final row writes `surplus: 0` | 1 each |
+| M6, M7 | no last audit in `PoolController.stop()`, `Broker.stop()` | 1 each: the holder killed after it |
+| M8 | the two leak causes swapped | 3 |
+| M10, M11 | either `_write_final` re-parses the ledger, not `self._holders` | 1 each of 12 |
 
-Verifier holds: M6-M9 answer a killed holder and a green cause swap; the
-merge seam (`5479ad5d`, a refused `leaked` row re-parsed as outstanding) M10-M11.
+Verifier holds: M6-M9; the merge seam `5479ad5d` (a refused `leaked` row re-parsed), M10-M11.
 
 ### Deviation from the Required Fix
 
 None.
 
-### Review (2026-12-01): a refused exit refund; a ledger read whole
+### Review (2026-12-01)
 
-F3: a refund the vault refused stayed in `granted` (`lent: 3`, balanced);
-now `debt`, repaid every tick and at stop, balanced only at zero. 2 of 2
-red on 30daecb5, 2 passed (`test_an_exit_refund_..._debt_retried.py`).
-
-F6: every reduction streams `iter_jsonl_rows`; 50,000 rows, 5 of 6 red on
-30daecb5 (38.0 MiB), 6 passed (0.02 MiB). Out of scope: `report_block`'s
-whole `jobserver_ledger` (UX-847), 56.4 MiB there. The 38-file `grep -rlE`
-jobserver selection at 50047461: 330 passed, 2 skipped (no `bst`).
+F3: a refund the vault refused stayed in `granted` (balanced); now `debt`,
+repaid every tick and at stop, balanced only at zero: 2 of 2 red on 30daecb5.
+F6: reductions stream `iter_jsonl_rows`; 50,000 rows, 5 of 6 red (38.0 MiB),
+then 0.02 MiB. Out of scope: `report_block`'s `jobserver_ledger` (UX-847), 56.4 MiB.
 
 | finding | mutation | reddened |
 |---|---|---|
-| F3 | no retry in `Broker.tick` | 1 of 2 (vault 0 after the tick) |
-| F3 | `balanced` ignores an unpaid `debt` | 1 (the unpaid case) |
-| F3 | the refund left in `granted` as well | 2 |
-| F6 | the finals' pass over `list(...)`; the books over `jsonl_rows` | 1 each of 6 (38.0 MiB) |
-| F6 | `iter_jsonl_rows` over `readlines()` | 5 |
-| F6 | the books keep the first `final` row | 1 (the last-row case) |
+| F3 | no retry in `tick`; `balanced` ignores `debt`; the refund left in `granted` too | 1; 1; 2 |
+| F6 | finals over `list(...)`, books over `jsonl_rows`; `readlines()`; the first `final` | 1 each; 5; 1 |
 
 ### Review 2 (2026-12-01)
 
-- G2: a cold tail (broker-owned audit) read the whole backlog at stop:
-  17.3 MiB at 50,000 rows. `_HolderTail` now reads 256 KiB at a time; tails
-  cold in the guard: 2 of 12 red on 8a03c24b, 13 passed (1.09 MiB).
-- G3: a `.done` marker after the last poll was never read: vault 0, `lent`
-  3, balanced. `Broker.stop()` scans markers first: 1 of 3 red, 3 passed.
-- G4: a delayed drain read as two leaks, all `sandbox_exit`. The debt is
-  tagged by cause; a late landing is a `repaid` row, never an incident. 2
-  drained + 1 held by no one: 1 of 3 red (`sandbox_exit` 3), 3 passed.
-- G5: `note_done` owes all it lent before any I/O, catches a failing read.
-  A raising drain write or proxy read: 2 of 2 red on 8a03c24b (after G4,
-  the read alone), 5 passed.
-- Hold 5: two scans of one marker exited twice (a barrier between check
-  and add, red at 51f12ac3); `_done_lock` makes it atomic, 6 passed.
+- G2: a cold tail read the whole backlog at stop (17.3 MiB at 50,000 rows);
+  `_HolderTail` reads 256 KiB at a time: 2 of 12 red on 8a03c24b, 1.09 MiB.
+- G3: a `.done` marker after the last poll was never read; `Broker.stop()` scans first: 1 of 3 red.
+- G4: a delayed drain read as two leaks. The debt is tagged by cause; a late
+  landing is a `repaid` row, never an incident: 1 of 3 red (`sandbox_exit` 3).
+- G5: `note_done` owes all it lent before any I/O: 2 of 2 red on 8a03c24b.
+- Hold 5: two scans of one marker exited twice; `_done_lock`: red at 51f12ac3.
+- Hold 6: a write landing 1 then EIO paid it again (vault 5); `_put_tokens`
+  attaches `landed` to the error: red at 37bfa140.
 
 | finding | mutation | reddened |
 |---|---|---|
 | G2 | the tail reads `handle.read()`; a split row loses its head | 2 of 13 (17.3 MiB); 1 |
 | G3 | the marker scan after the final row, or none | 1; 1 |
-| G4 | repayment as `leaked`; drain owed as `sandbox_exit`; `repaid` unread by refills, leaks | 1 each |
-| G5 | seeded after the read with errors raised (alone, each green); remainder dropped | 1; 3 |
+| G4 | repayment as `leaked`; drain owed as `sandbox_exit`; `repaid` unread | 1 each |
+| G5 | seeded after the read with errors raised; remainder dropped | 1; 3 |
 | hold 5 | the `.done` check-then-add without its lock | 1 of 6 (two exits) |
+| hold 6 | `landed` attached as 0; `_landed` reads 0 | 1; 1 of 7 |

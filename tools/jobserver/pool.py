@@ -138,6 +138,9 @@ def _put_tokens(fd: int, n: int) -> int:
             continue
         except BlockingIOError:
             landed = 0
+        except OSError as exc:
+            exc.landed = written  # UX-1462 review 2: what landed before the error stays counted
+            raise
         written += landed
         if landed == 0 and written < n:
             left = deadline - time.monotonic()
@@ -147,6 +150,11 @@ def _put_tokens(fd: int, n: int) -> int:
             poller.register(fd, select.POLLOUT)
             poller.poll(left * 1000)
     return written
+
+
+def _landed(exc: OSError) -> int:
+    """The tokens a `_put_tokens` that raised had already written (UX-1462 review 2)."""
+    return getattr(exc, "landed", 0)
 
 
 def _shortfall(owed: int, landed: int) -> dict:
@@ -828,8 +836,8 @@ class PoolController:
             pid = key[0]
             try:
                 landed = _put_tokens(self.fd, tokens)
-            except OSError:
-                continue
+            except OSError as exc:
+                landed = _landed(exc)
             if not landed:
                 continue
             holders.settle(key, tool, tokens, landed)
@@ -1093,8 +1101,8 @@ class Broker:
         for cause, owed in sorted(self.debt.pop(element).items()):
             try:
                 landed = _put_tokens(self.global_fd, owed)
-            except OSError:
-                landed = 0
+            except OSError as exc:
+                landed = _landed(exc)
             if landed < owed:
                 self._owe(element, cause, owed - landed)
             self.tokens_refilled += landed if cause == "sandbox_exit" else 0
@@ -1178,8 +1186,8 @@ class Broker:
             else:
                 try:
                     landed = _put_tokens(self.global_fd, tokens)
-                except OSError:
-                    continue
+                except OSError as exc:
+                    landed = _landed(exc)
                 if not landed:
                     continue
                 holders.settle(key, tool, tokens, landed)

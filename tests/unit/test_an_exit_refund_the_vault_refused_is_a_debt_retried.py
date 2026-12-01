@@ -170,3 +170,32 @@ def test_two_scans_of_one_marker_exit_the_sandbox_once(tmp_path, monkeypatch):
     for scan in scans:
         scan.join(timeout=5)
     assert exits == ["a.bst"], "one exit per marker"
+
+
+def test_a_write_that_lands_one_then_raises_retires_that_one(tmp_path, monkeypatch):
+    """`os.write` lands one token, then EIO: the one that landed is never paid again."""
+    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    os.read(vault, CEILING - 1)
+    real, writes = os.write, []
+
+    def one_then_eio(fd, data):
+        if fd != vault:
+            return real(fd, data)
+        writes.append(len(data))
+        if len(writes) == 1:
+            return real(fd, bytes(data[:1]))
+        raise OSError(errno.EIO, "refused")
+
+    monkeypatch.setattr(pool.os, "write", one_then_eio)
+    with pytest.raises(OSError) as raised:
+        pool._put_tokens(vault, CEILING - 1)
+    assert getattr(raised.value, "landed", None) == 1
+    writes.clear()
+    broker = pool.Broker(vault, {}, {})
+    broker.debt = {"a.bst": {"drain_back": CEILING - 1}}
+    broker._repay("a.bst")
+    assert broker.debt == {"a.bst": {"drain_back": CEILING - 2}}, "one retired, two still owed"
+    monkeypatch.undo()
+    broker._repay("a.bst")
+    assert pool._readable_tokens(vault) == 1 + CEILING - 1, "4 = the first write's 1 + the 3 repaid: no mint"
+    assert broker.debt == {}

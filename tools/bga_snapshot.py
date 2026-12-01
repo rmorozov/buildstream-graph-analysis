@@ -605,8 +605,10 @@ def _jobserver_value(text: str) -> str:
         ceiling = int(text)
     except ValueError:
         raise argparse.ArgumentTypeError(f"{text!r} is none of auto, off, or an integer") from None
-    if ceiling < 0:
-        raise argparse.ArgumentTypeError(f"{text!r}: a jobserver is never negative")
+    if ceiling < 1:  # UX-1465: `off` is how a snapshot says no pool
+        raise argparse.ArgumentTypeError(
+            f"{text!r}: a width the pool cannot honour (use off, auto or a positive integer)"
+        )
     return text
 
 
@@ -918,7 +920,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(refusal, file=sys.stderr)
         return 2
 
-    if args.jobserver not in ("off", "0") and not bst_run_wrapped.is_bst_command(command):
+    if args.jobserver != "off" and not bst_run_wrapped.is_bst_command(command):
         print(bst_run_wrapped.WRAPPER_JOBSERVER_REFUSAL, file=sys.stderr)
         return 2
 

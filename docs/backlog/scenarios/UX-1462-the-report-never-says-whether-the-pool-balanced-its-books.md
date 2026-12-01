@@ -79,24 +79,16 @@ case. The reading is taken in the container, on the FIFOs the test opens.
 
 **Premise:** held — a minted token reached the report as nothing.
 
-### The gap, measured
+### The gap and the close, measured
 
 ```text
-$ python3 -m pytest -q tests/unit/test_the_report_says_whether_the_pool_balanced_its_books.py   # on 980a560d
-10 failed in 0.37s
-```
-
-### After
-
-```text
-$ python3 gap1462.py
+$ python3 -m pytest -q tests/unit/test_the_report_says_whether_the_pool_balanced_its_books.py
+10 failed in 0.37s   # on 980a560d
+10 passed in 0.42s   # after; 30 jobserver files then: 217 passed, 1 warning
+$ python3 gap1462.py   # after
 ledger rows: ['tick', 'tick', 'surplus', 'final']
 vault 6 pool 5
 conservation: {'balanced': False, 'ceiling': 6, 'pool': 5, 'vault': 6, 'lent': 0, 'holders': 0, 'outstanding': 0, 'surplus': 1}
-$ python3 -m pytest -q tests/unit/test_the_report_says_whether_the_pool_balanced_its_books.py
-10 passed in 0.42s
-$ python3 -m pytest -q -n 2 $(grep -l "jobserver\.pool\|jobserver import\|tools.jobserver\|jobserver_ledger\|report_block" tests/unit/*.py)   # 30 files, branch head
-217 passed, 1 warning in 18.00s
 ```
 
 ### Mutations verified red and reverted (11)
@@ -138,11 +130,19 @@ only at zero. `test_an_exit_refund_the_vault_refused_is_a_debt_retried.py`:
 
 F6 gap: `jsonl_rows` built a list for every reduction. Close:
 `iter_jsonl_rows` streams the books, moves, leaks, `rss` holds and both
-`final` rows (one pass for refills and the controller's row). Residual:
-the report's raw `jobserver_ledger` is the whole ledger by contract
-(UX-847). `test_reading_the_books_streams_the_ledger.py`, 50,000 rows:
-5 of 6 red on 30daecb5 (peak 38.0 MiB each), 6 passed after (0.02 MiB).
-Both: 331 passed, 2 skipped across the 41 pool and ledger files.
+`final` rows (one pass for refills and the controller's row).
+`test_reading_the_books_streams_the_ledger.py`, 50,000 rows: 5 of 6 red
+on 30daecb5 (peak 38.0 MiB each), 6 passed after (0.02 MiB). Out of
+scope: `report_block` still publishes the whole ledger as
+`jobserver_ledger` (UX-847's contract) - the same 50,000 rows, 6.1 MB,
+peak 56.4 MiB (`tracemalloc` around `report_block`, at 50047461).
+
+```text
+$ python3 -m pytest -q -n 2 $(grep -rlE "tools\.jobserver|jobserver\.pool|jobserver/pool|jobserver/ledger|PoolController|Broker\(|summarize_jobserver|report_block|_put_tokens|note_done" tests --include=*.py | sort)   # 38 files, at 50047461
+330 passed, 2 skipped, 3 warnings in 17.35s   # the 2: no `bst` on PATH
+```
+
+It replaces "331 passed, 2 skipped", which no command reproduced (verifier: 318).
 
 | finding | mutation | reddened |
 |---|---|---|

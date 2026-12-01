@@ -168,7 +168,7 @@ def test_a_killed_sandbox_is_refilled_once(tmp_path, auditor):
     pidns = _rows(ledger, "acquire")[0]["pidns"]
     _end(proc)
     for _ in range(250):
-        if pidns not in pool._pid_namespace_members():
+        if pidns not in pool._pid_namespace_members()[0]:
             break
         time.sleep(0.02)
     else:

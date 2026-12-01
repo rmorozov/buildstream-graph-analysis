@@ -43,16 +43,15 @@ def read_jobserver_ledger(path: Optional[str]) -> list:
 
 def tokens_by_element(ledger_rows: list, pid_to_element: dict) -> tuple:
     """UX-847: UX-846's wrapper `acquire` rows, joined to the element
-    that owned the pid - `{element: [(t, tokens), ...]}`, and the count
-    of `acquire` rows no element owns (`unmapped`), for
+    that owned the pid - `{element: [(event, holder, t, tokens), ...]}`,
+    and the count of `acquire` rows no element owns (`unmapped`), for
     `jobserver_tokens_unmapped`.
 
     `UX-892`: `release` rows are kept, because a `release` closes an
-    interval - the wrapper stamps every row with `date +%s.%N` and this
-    reader used to drop it, so "four tokens for two seconds of a
-    ninety-second element" and "four tokens throughout" reduced to the
-    same pair. A malformed row is skipped, not raised on - the same
-    posture every other ledger reader takes.
+    interval. UX-1451 review: a pid is unique only within its sandbox's
+    namespace, so `holder` is `(pid, inv, pidns)` and the element is the
+    row's own; the pid map joins only a row with no invocation (an older
+    or host wrapper's). A malformed row is skipped, not raised on.
     """
     per_element: dict = {}
     unmapped = 0
@@ -65,12 +64,14 @@ def tokens_by_element(ledger_rows: list, pid_to_element: dict) -> tuple:
         pid, tokens = row.get("pid"), row.get("tokens")
         if pid is None or tokens is None:
             continue
-        element = (pid_to_element or {}).get(pid)
+        inv = str(row.get("inv") or "")
+        element = row.get("element") or (None if inv else (pid_to_element or {}).get(pid))
         if element is None:
             if event == "acquire":
                 unmapped += 1
             continue
-        per_element.setdefault(element, []).append((event, pid, row.get("t"), tokens))
+        holder = (pid, inv, str(row.get("pidns") or ""))
+        per_element.setdefault(element, []).append((event, holder, row.get("t"), tokens))
     return per_element, unmapped
 
 
@@ -106,16 +107,16 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
     and counted as open either way.
     """
     ordered = sorted(
-        ((int(float(t) * 1_000_000), event, pid, tokens) for event, pid, t, tokens in events if t is not None),
+        ((int(float(t) * 1_000_000), event, holder, tokens) for event, holder, t, tokens in events if t is not None),
         key=lambda row: row[0],
     )
     held: dict = {}
     series: list = []
-    for t_us, event, pid, tokens in ordered:
+    for t_us, event, holder, tokens in ordered:
         if event == "acquire":
-            held[pid] = tokens
-        elif pid in held:
-            del held[pid]
+            held[holder] = tokens
+        elif holder in held:
+            del held[holder]
         else:
             continue
         series.append([t_us, sum(held.values())])
@@ -155,7 +156,7 @@ def summarize_jobserver_tokens_by_element(
     for element in sorted(set(raw) | set(tool_pids)):
         events = raw.get(element) or []
         acquired = [tokens for event, _pid, _t, tokens in events if event == "acquire"]
-        wrapped_pids = {pid for event, pid, _t, _tokens in events if event == "acquire"}
+        wrapped_pids = {holder[0] for event, holder, _t, _tokens in events if event == "acquire"}
         tools = tool_pids.get(element)
         record: dict = {
             "tokens_held_p50": statistics.median(acquired) if acquired else None,

@@ -6,18 +6,21 @@ lld 22 inside make 4.4 beside other jobs; a shim between wrapper and lld logs
 the width the wrapper passed, and the peak of summed widths stays <= -jN.
 """
 
+import os
 import shutil
 import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 
 from tests import jobserver_peak
 
 WRAPPERS = jobserver_peak.WRAPPERS
-pytestmark = [
-    pytest.mark.skipif(not shutil.which("clang"), reason="no clang on PATH"),
-    pytest.mark.timeout(240),
-]
+pytestmark = pytest.mark.timeout(240)
+# Only the links compile ThinLTO objects; the argv cases and the canary need no compiler (PR #361 review 2).
+needs_clang = pytest.mark.skipif(not shutil.which("clang"), reason="no clang on PATH")
 
 START = "void _start(void){ asm volatile(\"mov $60,%eax\\n mov $7,%edi\\n syscall\"); }\n"
 
@@ -73,6 +76,7 @@ def _link(tmp_path, jobs, make=None):
     return jobserver_peak.peak(log), flags.read_text().split()
 
 
+@needs_clang
 @pytest.mark.parametrize("jobs", [4, 2])
 def test_a_thinlto_link_stays_inside_the_ceiling(tmp_path, jobs):
     (peak, widths, running), _ = _link(tmp_path, jobs)
@@ -81,12 +85,14 @@ def test_a_thinlto_link_stays_inside_the_ceiling(tmp_path, jobs):
     assert subprocess.run([str(tmp_path / "out")]).returncode == 7
 
 
+@needs_clang
 def test_make_j1_hands_the_wrapper_no_jobserver_and_it_pins_threads_1(tmp_path):
     """UX-1487: -j1 has no jobserver auth; the wrapper still pins lld to `--threads=1`, not every core."""
     _, seen = _link(tmp_path, 1)
     assert seen == ["--threads=1"]
 
 
+@needs_clang
 def test_make_j1_on_the_host_make_pins_threads_1_too(tmp_path):
     """make 4.3 sends `w -j1` and no auth: the same pin."""
     _, seen = _link(tmp_path, 1, make=shutil.which("make"))
@@ -179,3 +185,35 @@ def test_a_probe_under_serial_make_is_left_alone(tmp_path, tool, argv):
     assert done.returncode == 0, done.stderr
     seen = out.read_text().split("\n")[:-1] if out.exists() else []
     assert seen in ([], [argv]), f"the probe reached the tool as {seen}"  # the shim logs no --help/--version
+
+
+CLANG_LINKS = 4  # the two ThinLTO ceiling links and the two make -j1 links
+
+
+def _path_without_clang(farm):
+    """A PATH with every command the host has but clang: one directory of symlinks, first on PATH wins."""
+    farm.mkdir()
+    for directory in os.environ["PATH"].split(os.pathsep):
+        if not os.path.isdir(directory):
+            continue
+        for name in os.listdir(directory):
+            if not name.startswith("clang") and not (farm / name).exists():
+                (farm / name).symlink_to(os.path.join(directory, name))
+    return str(farm)
+
+
+def test_a_host_without_clang_still_runs_the_argv_cases_and_the_canary(tmp_path):
+    """PR #361 review 2: only the links that compile ThinLTO objects skip without clang; nothing else does."""
+    me, report = Path(__file__), tmp_path / "junit.xml"
+    env = {**os.environ, "PATH": _path_without_clang(tmp_path / "farm")}
+    inner = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", str(me)]
+    inner += [
+        "-k",
+        f"not {test_a_host_without_clang_still_runs_the_argv_cases_and_the_canary.__name__}",
+    ]  # no recursion
+    done = _run([*inner, f"--junitxml={report}"], env=env, cwd=me.parents[2])
+    outcome = {case.get("name"): [c.tag for c in case] for case in ET.parse(report).getroot().iter("testcase")}
+    skipped = sorted(name for name, tags in outcome.items() if "skipped" in tags)
+    assert done.returncode == 0, done.stdout[-2000:]
+    assert len(skipped) == CLANG_LINKS, f"skipped without clang: {skipped}"
+    assert "test_lld_22_has_no_jobserver_flag" in outcome and len(outcome) - len(skipped) >= 13, sorted(outcome)

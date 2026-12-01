@@ -57,3 +57,21 @@ $ python -m pytest -q -p no:randomly tests/unit/test_lld_22_stays_pinned_by_the_
 
 The first draft's shim read an absent `--threads=` as width 1, so mutation 1
 passed (4 passed); it now reads `nproc`, what unpinned lld does.
+
+### Review answered (PR #361, second)
+
+Finding 4: the module-level clang `skipif` skipped all 17 non-link cases (argv cases and the pinned-lld canary) on a
+host without clang. It is now `needs_clang` on the four links that compile ThinLTO objects only.
+`test_a_host_without_clang_still_runs_the_argv_cases_and_the_canary` reruns the file with clang hidden from PATH (a
+symlink farm of every PATH command but `clang*`) and reads the JUnit report: exactly 4 skipped, the canary run.
+
+```text
+clang hidden from PATH, scoped:      17 passed, 4 skipped in 2.03s
+clang hidden from PATH, re-blanketed: 21 skipped (canary and argv cases included)
+```
+
+| Mutation | Reddened | Count |
+|---|---|---|
+| `pytestmark = [pytestmark, needs_clang]` (the blanket back) | the no-clang guard | 1 failed, 20 passed |
+
+On a host with no clang the guard itself skips under the blanket; a host with clang is where it reddens.

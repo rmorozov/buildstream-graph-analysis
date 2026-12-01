@@ -36,7 +36,7 @@ def test_lld_22_has_no_jobserver_flag():
     assert "invalid job count: jobserver" in refused.stderr
 
 
-def _link(tmp_path, jobs):
+def _link(tmp_path, jobs, make=None):
     """make 4.4 -jN: two fake jobs and a real ThinLTO link through the wrapper."""
     log = tmp_path / "widths.log"
     flags = tmp_path / "flags.log"
@@ -67,7 +67,7 @@ def _link(tmp_path, jobs):
     (tmp_path / "Makefile").write_text(f"all: a b link\na b:\n\t+other\nlink:\n\t{recipe}\n.PHONY: all a b link\n")
     env = jobserver_peak.clean_env([WRAPPERS, bin_dir])
     env["REAL_LLD"] = str(jobserver_peak.client("ld.lld"))
-    proc = _run([str(jobserver_peak.client("make")), f"-j{jobs}", "-C", str(tmp_path)], env=env)
+    proc = _run([str(make or jobserver_peak.client("make")), f"-j{jobs}", "-C", str(tmp_path)], env=env)
     assert proc.returncode == 0, proc.stderr + proc.stdout
     assert "jobserver tokens" not in proc.stderr
     return jobserver_peak.peak(log), flags.read_text().split()
@@ -81,7 +81,47 @@ def test_a_thinlto_link_stays_inside_the_ceiling(tmp_path, jobs):
     assert subprocess.run([str(tmp_path / "out")]).returncode == 7
 
 
-def test_make_j1_hands_the_wrapper_no_jobserver_so_nothing_is_pinned(tmp_path):
-    """Finding (UX-1483): -j1 has no jobserver auth, the wrapper execs lld unpinned (the shim reads that as nproc threads, what lld does)."""
+def test_make_j1_hands_the_wrapper_no_jobserver_and_it_pins_threads_1(tmp_path):
+    """UX-1487: -j1 has no jobserver auth; the wrapper still pins lld to `--threads=1`, not every core."""
     _, seen = _link(tmp_path, 1)
-    assert seen == ["none"]
+    assert seen == ["--threads=1"]
+
+
+def test_make_j1_on_the_host_make_pins_threads_1_too(tmp_path):
+    """make 4.3 sends `w -j1` and no auth: the same pin."""
+    _, seen = _link(tmp_path, 1, make=shutil.which("make"))
+    assert seen == ["--threads=1"]
+
+
+def _argv_tool(tmp_path, name):
+    """A shim `name` that records its argv; `--help` exits clean."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    out = tmp_path / "argv.log"
+    shim = bin_dir / name
+    shim.write_text(f'#!/bin/sh\ncase "$1" in --help|--version) exit 0 ;; esac\necho "$*" >> "{out}"\n')
+    shim.chmod(0o755)
+    return bin_dir, out
+
+
+@pytest.mark.parametrize(
+    "tool,recipe,want", [("ninja", "+ninja -j8 all", "-j 1 all"), ("ld.lld", "+ld.lld a", "--threads=1 a")]
+)
+def test_each_wrapper_style_pins_its_own_flag_under_make_j1(tmp_path, tool, recipe, want):
+    bin_dir, out = _argv_tool(tmp_path, tool)
+    (tmp_path / "Makefile").write_text(f"all:\n\t{recipe}\n")
+    env = jobserver_peak.clean_env([WRAPPERS, bin_dir])
+    done = _run([shutil.which("make"), "-j1", "-C", str(tmp_path)], env=env)
+    assert done.returncode == 0, done.stderr
+    assert out.read_text().split("\n")[:-1] == [want]
+
+
+@pytest.mark.parametrize("tool,argv", [("ninja", "-j8 all"), ("ld.lld", "a")])
+def test_outside_make_nothing_is_added(tmp_path, tool, argv):
+    bin_dir, out = _argv_tool(tmp_path, tool)
+    env = jobserver_peak.clean_env([WRAPPERS, bin_dir])
+    for name in ("MAKEFLAGS", "MAKELEVEL", "MFLAGS"):
+        env.pop(name, None)
+    done = _run([tool, *argv.split()], env=env)
+    assert done.returncode == 0, done.stderr
+    assert out.read_text().split("\n")[:-1] == [argv]

@@ -291,6 +291,38 @@ bga_run_isolated() {
     exec "$real" "$@"
 }
 
+# UX-1487: under make with no auth the build is serial (make -j1 sets none; 4.4 leaves MAKEFLAGS
+# empty with no -j), so a tool that would take every core is pinned to width 1; outside make, untouched.
+bga_serial_pin() {
+    real=$1
+    shift
+    [ -n "${MAKELEVEL:-}" ] || return 0
+    for flag in ${MAKEFLAGS:-}; do
+        case $flag in
+            -j1 | --jobs=1) ;;
+            -j | -j[0-9]* | --jobs | --jobs=*) return 0 ;;
+        esac
+    done
+    n=$#
+    i=0
+    while [ "$i" -lt "$n" ]; do
+        i=$((i + 1))
+        arg=$1
+        shift
+        if [ "$flag_style" = dashj ]; then
+            case $arg in
+                -j[0-9]* | --jobs=*) continue ;;
+                -j) case ${1:-} in '' | *[!0-9]*) : ;; *) shift; i=$((i + 1)) ;; esac; continue ;;
+            esac
+        fi
+        set -- "$@" "$arg"
+    done
+    case $flag_style in
+        dashj) exec "$real" -j 1 "$@" ;;
+        threads) exec "$real" --threads=1 "$@" ;;
+    esac
+}
+
 # `flag_style` is `threads` (--threads=N), `dashj` (-j N), `flto` (UX-880)
 # or `isolate` (UX-1337) - the last two are not token-holders at all.
 bga_run_wrapped() {
@@ -335,6 +367,7 @@ bga_run_wrapped() {
     done
 
     if [ -z "$auth" ]; then
+        bga_serial_pin "$real" "$@"
         exec "$real" "$@"
     fi
 

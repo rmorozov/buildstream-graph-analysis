@@ -6,64 +6,33 @@ linker logs its start and end in nanoseconds with its width; the
 reading is the peak of the summed widths over time, never a wall.
 """
 
-import os
-import pathlib
 import shutil
 import subprocess
 
 import pytest
 
-REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+from tests import jobserver_peak
+
+WRAPPERS = jobserver_peak.WRAPPERS
 NO_MAKE = "GNU make is not installed on the host"
 
 pytestmark = [pytest.mark.skipif(not shutil.which("make"), reason=NO_MAKE), pytest.mark.timeout(120)]
 
 
-def _linker(bin_dir, log):
-    tool = bin_dir / "ld.lld"
-    tool.write_text(
-        "#!/bin/sh\n"
-        'case "$1" in --help) exit 0 ;; esac\n'
-        'case "$1" in --threads=*) w=${1#--threads=} ;; *) w=1 ;; esac\n'
-        f'echo "$(date +%s.%N) +$w" >> "{log}"\n'
-        "sleep 0.3\n"
-        f'echo "$(date +%s.%N) -$w" >> "{log}"\n'
-    )
-    tool.chmod(0o755)
-
-
 def _build(tmp_path, jobs, targets, plus):
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
     log = tmp_path / "widths.log"
-    _linker(bin_dir, log)
+    jobserver_peak.fake_tool(bin_dir, "ld.lld", log)
     names = " ".join(f"t{i}" for i in range(targets))
     prefix = "+" if plus else ""
     (tmp_path / "Makefile").write_text(f"all: {names}\n{names}:\n\t{prefix}ld.lld\n.PHONY: all {names}\n")
-    env = {
-        **os.environ,
-        "PATH": f"{WRAPPERS}{os.pathsep}{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "BGA_WRAPPER_ACQUIRE_MS": "2000",
-    }
-    env.pop("MAKEFLAGS", None)
-    env.pop("BST_TRACE_WRAPPER_CAP", None)
+    env = jobserver_peak.clean_env([WRAPPERS, bin_dir])
     proc = subprocess.run(
         ["make", f"-j{jobs}", "-C", str(tmp_path)], env=env, capture_output=True, text=True, timeout=110
     )
     assert proc.returncode == 0, proc.stderr
     assert "jobserver tokens" not in proc.stderr, "make counted its tokens home and found a gap"
-    events = []
-    for line in log.read_text().splitlines():
-        stamp, delta = line.split()
-        events.append((float(stamp), int(delta)))
-    events.sort(key=lambda event: (event[0], event[1] < 0))  # a tie counts the start first: never reads low
-    running, peak, widths = 0, 0, []
-    for _, delta in events:
-        running += delta
-        peak = max(peak, running)
-        if delta > 0:
-            widths.append(delta)
+    peak, widths, running = jobserver_peak.peak(log)
     assert running == 0
     return peak, widths, proc.stderr
 

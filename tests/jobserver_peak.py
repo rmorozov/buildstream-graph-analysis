@@ -1,0 +1,71 @@
+"""The jobserver guards' shared meter: fake tools that log a start and an
+end in nanoseconds with their width, the peak of the summed widths over
+time, and the pinned modern clients (`tools/compat_clients.py`), staged
+on first use so a guard never skips for want of one.
+"""
+
+import fcntl
+import os
+import pathlib
+
+from tools import compat_clients
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+WRAPPERS = REPO / "tools/native_trace/wrappers"
+
+
+def fake_tool(bin_dir, name, log, sleep=0.3):
+    """A tool named `name` whose width is its `--threads=N` (1 without), logged around a sleep."""
+    bin_dir = pathlib.Path(bin_dir)
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    tool = bin_dir / name
+    tool.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in --help) exit 0 ;; esac\n'
+        "w=1\n"
+        'for a in "$@"; do case "$a" in --threads=*) w=${a#--threads=} ;; esac; done\n'
+        f'echo "$(date +%s.%N) +$w" >> "{log}"\n'
+        f"sleep {sleep}\n"
+        f'echo "$(date +%s.%N) -$w" >> "{log}"\n'
+    )
+    tool.chmod(0o755)
+    return tool
+
+
+def peak(log):
+    """(peak summed width, each start's width, the balance at the end - 0 when every start ended)."""
+    events = []
+    for line in pathlib.Path(log).read_text().splitlines():
+        stamp, delta = line.split()
+        events.append((float(stamp), int(delta)))
+    events.sort(key=lambda event: (event[0], event[1] < 0))  # a tie counts the start first: never reads low
+    running, top, widths = 0, 0, []
+    for _, delta in events:
+        running += delta
+        top = max(top, running)
+        if delta > 0:
+            widths.append(delta)
+    return top, widths, running
+
+
+def client(tool):
+    """The pinned client's shim, staged under a lock so xdist workers stage it once."""
+    dest = compat_clients.default_dir()
+    os.makedirs(dest, exist_ok=True)
+    with open(os.path.join(dest, ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = compat_clients.shim(tool, dest)
+        if path is None:
+            compat_clients.stage(dest, [tool])
+            path = compat_clients.shim(tool, dest)
+    assert path, f"{tool}: staged but no shim under {dest}"
+    return path
+
+
+def clean_env(path_dirs):
+    """The environment a guard's top-level make starts in: no inherited jobserver, wrappers first."""
+    env = {**os.environ, "PATH": os.pathsep.join([*map(str, path_dirs), os.environ["PATH"]])}
+    for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "CARGO_MAKEFLAGS", "BST_TRACE_WRAPPER_CAP"):
+        env.pop(name, None)
+    env["BGA_WRAPPER_ACQUIRE_MS"] = "2000"
+    return env

@@ -39,6 +39,21 @@ task file, which is the only place it ever lived twice.
 | UX-1438 | [the tail cannot say where the Plane 2 report's time goes](UX-1438-the-tail-cannot-say-where-the-plane2-reports-time-goes.md) | capture | Medium | R5 | 🟡 In Progress |
 | UX-1442 | [no document names the Plane 2 report's shards, the raw log's copy-out and gzip thread, or the tail's phases](UX-1442-no-document-names-the-plane2-reports-shard-protocol.md) | docs | Low | R5 | 🔴 Not Started |
 | UX-1443 | [the interrupt guide says whatever the build completed is analyzed; an interrupt in the raw log's copy-out analyzes nothing](UX-1443-the-interrupt-guide-says-a-capture-is-always-analyzed.md) | docs | Low | R5 | 🔴 Not Started |
+| UX-1510 | [no test interleaves the pool's actors or injects a fault at their syscalls, so review finds what the suite cannot](UX-1510-no-test-interleaves-the-pool-actors-or-injects-their-faults.md) | guards | High | R4, R5 | 🔴 Not Started |
+| UX-1511 | [the pool's start, stop and fd teardown live in the tracer, outside the jobserver package](UX-1511-the-pool-lifecycle-and-fd-teardown-live-in-the-tracer.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1512 | [the wrappers acquire and release in shell, so a signal or a timeout can split the read from its ledger row](UX-1512-the-wrappers-acquire-and-release-in-shell-and-a-signal-splits-them.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1513 | [a wrapped tool is never compared with the bare one, so each linker grammar needs its own test](UX-1513-the-wrapped-tool-is-never-compared-with-the-bare-one.md) | guards | Medium | R4 | 🔴 Not Started |
+| UX-1514 | [the report has no token hold times per tool and element](UX-1514-the-report-has-no-token-hold-times.md) | analysis | Medium | R1, R4 | 🔴 Not Started |
+| UX-1515 | [the controller's decisions are not summarized, so an oscillating pool reads as a working one](UX-1515-the-controller-decisions-are-not-summarized.md) | analysis | Medium | R4 | 🔴 Not Started |
+| UX-1516 | [there is no `bga jobserver doctor` that checks what the wrapper will check](UX-1516-there-is-no-jobserver-doctor.md) | cli | Medium | R4 | 🔴 Not Started |
+| UX-1517 | [demand and grant latency are not observed, so starvation cannot be told from an idle pool](UX-1517-demand-and-grant-latency-are-not-observed.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1518 | [the pool's protocol is written only in code and tests](UX-1518-the-jobserver-protocol-is-written-only-in-code.md) | docs | Medium | R4 | 🔴 Not Started |
+| UX-1519 | [the jobserver is an import boundary only, with its client outside it and one 1,680-line module inside](UX-1519-the-jobserver-boundary-is-an-import-boundary-only.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1520 | [no saving or overhead is measured on the hardened jobserver](UX-1520-no-saving-is-measured-on-the-hardened-jobserver.md) | capture | High | R4, R5 | 🔴 Not Started |
+| UX-1521 | [the prebuilt hook needs glibc 2.34, so a portable bundle cannot carry it](UX-1521-the-prebuilt-hook-needs-glibc-2-34.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1522 | [clang's LLVM 22 jobserver, meson/samurai, `cmake --build` and the aarch64 client pins have no guard](UX-1522-four-jobserver-clients-have-no-guard.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1523 | [pid namespaces are tested through `unshare`, never through a real bwrap and buildbox sandbox](UX-1523-pid-namespaces-are-tested-through-unshare-not-bwrap.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1524 | [no test runs the pool for hours or past 200,000 ledger rows](UX-1524-no-test-runs-the-pool-for-hours.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

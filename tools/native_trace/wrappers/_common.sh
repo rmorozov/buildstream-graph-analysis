@@ -250,8 +250,14 @@ bga_hold() {
     # read and its write, and one to the wrapper waits for the substitution to finish.
     trap bga_release EXIT
     bga_arm
+    # UX-1460 review: the budget kills only a probe that reads nothing (`count=0`); the read
+    # itself is never killed, since a kill between its read and its write loses the bytes.
     if command -v timeout >/dev/null 2>&1; then
-        bga_out=$(trap '' INT TERM HUP; timeout -s KILL "$acquire_budget" dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :; printf x)
+        bga_out=$(trap '' INT TERM HUP
+            if timeout -s KILL "$acquire_budget" dd if=/dev/fd/9 bs="$cap" count=0 iflag=nonblock 2>/dev/null; then
+                dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :
+            fi
+            printf x)
     else
         bga_out=$(trap '' INT TERM HUP; dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :; printf x)
     fi

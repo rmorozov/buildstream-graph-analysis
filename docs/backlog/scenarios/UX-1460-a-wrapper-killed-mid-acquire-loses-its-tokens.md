@@ -111,3 +111,23 @@ because `timeout` still terminated its child.
 
 The replayed signal and the two-row release are additions to the stated
 fix, made so the ledger pairs (reviewer finding).
+
+### Review (2026-12-01): the budget killed a read that had taken tokens
+
+Gap: `timeout -s KILL` wrapped the read, so a `dd` slow to hand over its
+bytes died holding them. Close: the budget kills a `count=0` probe; the
+read runs only after it, never under a kill timer. Residual: a `dd` that
+answers the probe and then blocks on the read (no `iflag=nonblock`) is
+unbounded. Shims above pass the probe through.
+
+```text
+$ python3 -m pytest -q -n 2 tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py -k budget_that_expires
+4 failed in 1.27s     # base 30daecb5: FIFO 3 -> 0
+4 passed in 2.35s     # after; whole file 104 passed, the 18 wrapper files 356 passed
+```
+
+| mutation | reddened |
+|---|---|
+| the kill timer back on the read | 2 of 4 (`after-a-read`) |
+| the read runs whatever the probe returned | 2 (the TERM-ignoring `dd`, 8.3 s) |
+| the probe's `-s KILL` dropped (M5) | 2 (the TERM-ignoring `dd`) |

@@ -4139,7 +4139,32 @@ def parallel_workers(raw_log_path: str) -> int:
     """How many shards: one below `PARALLEL_PARSE_MIN_BYTES` or on one usable CPU, else a CPU each up to the cap."""
     if os.path.getsize(raw_log_path) < PARALLEL_PARSE_MIN_BYTES:
         return 1
-    return min(usable_cpus(), PARALLEL_PARSE_MAX_WORKERS)
+    workers = min(usable_cpus(), PARALLEL_PARSE_MAX_WORKERS)
+    if workers > 1 and sampled_shard_share(raw_log_path, workers) > PARALLEL_PARSE_MAX_SHARE:
+        return 1  # UX-1439: one sandbox's work does not spread over sandbox shards
+    return workers
+
+
+#: UX-1439: a shard holding more than this share of the processes ends after the serial pass would.
+PARALLEL_PARSE_MAX_SHARE = 2 / 3
+_SAMPLE_WINDOWS, _SAMPLE_BYTES = 64, 64 * 1024
+
+
+def sampled_shard_share(raw_log_path: str, shards: int) -> float:
+    """The largest sandbox shard's share of the START lines in evenly spaced windows; 0.0 gzipped or with none."""
+    size, counts = os.path.getsize(raw_log_path), [0] * shards
+    with open(raw_log_path, "rb") as handle:
+        if handle.read(2) == b"\x1f\x8b":
+            return 0.0  # no cheap seek into a gzip stream: sharded as before
+        whole = size <= _SAMPLE_WINDOWS * _SAMPLE_BYTES
+        for window in range(1 if whole else _SAMPLE_WINDOWS):
+            handle.seek(0 if whole else size * window // _SAMPLE_WINDOWS)
+            lines = handle.read(size if whole else _SAMPLE_BYTES).split(b"\n")
+            for raw in lines if whole else lines[1:-1]:  # a window's cut lines are not lines
+                if raw.startswith(b"START "):
+                    counts[_route(raw.decode("utf-8", "ignore") + "\n", shards)] += 1
+    total = sum(counts)
+    return max(counts) / total if total else 0.0
 
 
 class FoldShards:

@@ -17,6 +17,7 @@ import zlib
 
 import pytest
 
+from bga import progress
 from tools import bst_native_build_tracer as tracer
 
 T0 = datetime.datetime(2026, 11, 30, 10, 0, tzinfo=datetime.timezone.utc).timestamp()
@@ -338,3 +339,44 @@ def test_an_unwritable_shared_file_releases_the_workers_and_folds_their_shards_h
     assert json.dumps(_report(monkeypatch, capture, 2, True, pool=Watched)) == serial
     assert refused, "the shared file was never written"
     assert pools == [[0, 1, 1]], "the opens worker, then each fold worker released, not killed at close"
+
+
+def _one_sandbox(path, processes=400, sandboxes=1):
+    """The review's skewed shape, small: one sandbox, distinct pids, a START/END pair each, one repeated `as`.
+
+    With several `sandboxes` they run one after another, so a log's first window holds only the first."""
+    lines, each = [], processes // sandboxes
+    for pid in range(2, processes + 2):
+        box = "inv-only" if sandboxes == 1 else f"inv-{(pid - 2) // each}"
+        _process(lines, box, "buildstream-build", pid, 1, pid * 0.01, pid * 0.01 + 0.005, "as -o x.o x.s")
+    lines.sort(key=lambda entry: entry[0])
+    path.write_text("".join(text + "\n" for _, text in lines))
+    return str(path)
+
+
+class TestADominantSandboxParsesSerially:
+    """Sandbox shards cannot split one sandbox: past `PARALLEL_PARSE_MAX_SHARE` the pool is never started."""
+
+    @pytest.fixture(autouse=True, params=[64 * 1024, 512], ids=["whole-file", "windows"])
+    def _four_cpus_and_a_large_log(self, request, monkeypatch):
+        monkeypatch.setattr(tracer, "PARALLEL_PARSE_MIN_BYTES", 0)
+        monkeypatch.setattr(tracer, "usable_cpus", lambda: 4)
+        monkeypatch.setattr(tracer, "_SAMPLE_BYTES", request.param)
+        monkeypatch.setenv("BGA_NO_PROGRESS", "1")
+
+    def test_one_sandbox_runs_the_serial_path_and_gives_the_sharded_report(self, tmp_path, monkeypatch):
+        log = _one_sandbox(tmp_path / "skew.log")
+        pools = []
+        monkeypatch.setattr(tracer, "_Workers", lambda path: pools.append(path) or _InProcessPool(path))
+        progress.reset_ledger()
+        with progress.timed("Plane 2 report"):
+            report = json.dumps(tracer.load_and_summarize(log))
+        records = next(p for p in progress.ledger()["phases"][0]["parts"] if p["name"] == "records")
+        assert pools == [] and records["workers"] == 1
+        monkeypatch.setattr(tracer, "parallel_workers", lambda path: 4)
+        assert json.dumps(tracer.load_and_summarize(log)) == report
+        assert pools, "the forced shards never ran"
+
+    def test_many_sandboxes_keep_their_shards(self, capture, tmp_path):
+        assert tracer.parallel_workers(capture[0]) == 4
+        assert tracer.parallel_workers(_one_sandbox(tmp_path / "in-turn.log", sandboxes=16)) == 4

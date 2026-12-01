@@ -376,3 +376,95 @@ cpu = [sum(resource.getrusage(who)[:2]) for who in (resource.RUSAGE_SELF, resour
 worker_hwm = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
 print(f"{step}\t{time.monotonic() - t0:.1f}s\tVmHWM={int(hwm) // 1024}MB\tworker max {worker_hwm}MB\tCPU parent {cpu[0]:.1f}s workers {cpu[1]:.1f}s", flush=True)
 ```
+
+### The skewed case (review of #358)
+
+Beside the many-sandbox logs, one sandbox doing all the work: 80,000 distinct
+pids, one `inv`, one START/END pair each, a repeated `as` command, no
+invocation sidecar - 70,217,796 bytes, over the 64 MiB threshold. Sandbox
+shards cannot split it, so `parallel_workers` samples 64 windows of 64 KiB and
+stays serial when one shard would hold more than two thirds of the STARTs
+(`UX-1439`). `genskew.py` (args: output, pids, the command's padding):
+
+```python
+"""One sandbox, `n` distinct pids, one START/END pair each, a repeated `as` command; no invocation sidecar."""
+import sys
+
+out_path, n = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 80_000
+pad = int(sys.argv[3]) if len(sys.argv) > 3 else 330
+cmd = "as --64 -o obj/unit.o " + " ".join(["-I/usr/include/x86_64-linux-gnu"] * 64)[:pad]
+head = "pid={} ppid=1 ts={:.9f} element=buildstream-build inv=inv-only"
+with open(out_path, "w", encoding="utf-8") as out:
+    for pid in range(2, n + 2):
+        t = 1000.0 + pid * 0.001
+        out.write(f"START {head.format(pid, t)} cmd={cmd}\n")
+        out.write(f"END {head.format(pid, t + 0.0005)} utime=0.01 stime=0.0 maxrss_kb=2048 cmd={cmd}\n")
+```
+
+```bash
+python3 genskew.py $S/skew.log 80000 315
+REPO=<tree> BGA_NO_PROGRESS=1 python3 timeit.py $S/skew.log   # SHARDS=n forces n; INV=1 passes the sidecars
+```
+
+`timeit.py` times `load_and_summarize` alone and prints the sorted-key sha256
+and the `records` / `fold` parts with their `workers`:
+
+```python
+"""`load_and_summarize` on a log, `REPO` the tree: wall, sha of the sorted-key report, the records/fold parts."""
+import hashlib, json, os, sys, time
+
+sys.path.insert(0, os.environ["REPO"])
+from bga import progress
+from tools import bst_native_build_tracer as t
+
+if os.environ.get("SHARDS"):
+    t.parallel_workers = lambda path, n=int(os.environ["SHARDS"]): n
+raw = sys.argv[1]
+seen = {}
+if os.environ.get("INV"):  # the sidecars `bga snapshot` passes, as step.py does
+    seen = dict(invocation_log_path=raw + ".invocations.jsonl", plane1_log_path=raw + ".build.log", element_logs_dir=raw + ".logs")
+progress.reset_ledger()
+t0 = time.monotonic()
+with progress.timed("Plane 2 report"):
+    report = t.load_and_summarize(raw, **seen)
+wall = time.monotonic() - t0
+parts = {p["name"]: (round(p["wall_us"] / 1e6, 2), p.get("workers")) for p in progress.ledger()["phases"][0].get("parts", [])}
+sha = hashlib.sha256(json.dumps(report, sort_keys=True).encode()).hexdigest()[:16]
+print(f"{wall:.3f}s sha {sha} records {parts.get('records')} fold {parts.get('fold')}")
+```
+
+Reading, four cores, interleaved base / head / fix, `uptime` before each run
+(load 0.55-1.24); `base` is `bba757ae`, `head` `b6ed2a27`, `fix` the review's
+fix. Six runs each, median and range:
+
+```text
+skew (70.2 MB)    base 2.616 s (2.269-2.969)   head 3.302 s (3.041-3.364)   fix 2.489 s (2.327-2.702)
+  records | fold  -                             1.75-2.16 | 1.17-1.32, 4     1.01-1.36 | 1.24-1.45, 1
+p250k, 3 pairs    base 19.284 s (18.838-20.878) fix 10.089 s (9.686-10.510), records 4 workers
+p2m, once         fix 67.729 s, records 51.15 s | fold 13.59 s, 4 workers (Round 178: 72.6 / 75.4 s)
+```
+
+Sorted-key sha256: skew `c88b6c1920fc8484` at base, head, fix and forced 4
+shards; p250k `457aa26224673c64` sharded and at `SHARDS=1`; p2m
+`3d130fe8824af3a0`, as in Round 178. The threshold, from `genmix.py`'s share
+`f` in one sandbox among 200 (same 80,000 pids), three pairs at 1 / 4 shards:
+sample share 0.554 -> 2.21-2.51 / 1.91-2.16 s; 0.694 -> 2.39-2.52 / 2.54-2.57
+s; 0.811 -> 2.15-2.43 / 2.68-2.95 s. Sharding stops paying near two thirds.
+
+`genmix.py` (args: output, pids, `f`):
+
+```python
+"""genskew's shape, with a share `f` of the pids in one sandbox and the rest over 200 others, interleaved."""
+import random, sys
+
+out_path, n, f = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
+cmd = "as --64 -o obj/unit.o " + " ".join(["-I/usr/include/x86_64-linux-gnu"] * 64)[:315]
+rnd = random.Random(5)
+with open(out_path, "w", encoding="utf-8") as out:
+    for pid in range(2, n + 2):
+        box = "inv-big" if rnd.random() < f else f"inv-{rnd.randrange(200)}"
+        head = "pid={} ppid=1 ts={:.9f} element=buildstream-build inv=" + box
+        t = 1000.0 + pid * 0.001
+        out.write(f"START {head.format(pid, t)} cmd={cmd}\n")
+        out.write(f"END {head.format(pid, t + 0.0005)} utime=0.01 stime=0.0 maxrss_kb=2048 cmd={cmd}\n")
+```

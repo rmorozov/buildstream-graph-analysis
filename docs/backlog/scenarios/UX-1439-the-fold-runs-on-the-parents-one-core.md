@@ -174,3 +174,20 @@ two real workers, serial report byte for byte, every worker exited before `close
 |---|---|
 | `pool.share` unguarded | 1: `OSError: [Errno 28]` |
 | released but not waited for: `pool.result` skipped when unpublished | 1: `[[0, None, None]]`, killed at close |
+
+**One dominant sandbox.** Sandbox routing put all of a one-sandbox trace in one
+shard while every worker scanned the file: the review's 70 MB, 80,000-pid shape
+went 1.90 -> 2.45 s. `parallel_workers` now samples 64 x 64 KiB windows and
+stays serial when one shard would hold more than 2/3 of the STARTs
+(`PARALLEL_PARSE_MAX_SHARE`, beside UX-1432's 64 MiB threshold; ~8 ms warm, 19-29 ms
+cold; a gzipped log keeps its shards). Six interleaved runs, medians: skew base
+2.616 / head 3.302 / fix 2.489 s; p250k base 19.284 / fix 10.089 s; p2m fix
+67.729 s once. Shas unchanged: `c88b6c1920fc8484`, `457aa26224673c64`,
+`3d130fe8824af3a0`. Readings and the threshold's three points: the audit's
+"The skewed case". `TestADominantSandboxParsesSerially`, whole-file and windowed:
+
+| mutation | failed |
+|---|---|
+| the share check never applies | 2: no serial path, `pools` non-empty |
+| `PARALLEL_PARSE_MAX_SHARE` 0 / 1 | 2, the many-sandbox clause / 2, the one-sandbox clause |
+| every window read from offset 0 | 1: the in-turn log, windowed |

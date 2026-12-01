@@ -82,6 +82,24 @@ def test_every_launch_refused_reports_the_one_pass_that_ran(tmp_path, monkeypatc
     assert records["workers"] == 1 and "shard_records_max_share" not in records
 
 
+def test_a_partly_refused_start_counts_the_workers_that_parsed(tmp_path, monkeypatch):
+    """Four shards: 2 and 3 refused, 1 started but lost in phase A - one worker parsed, as `fold` counts it."""
+    start, parsed = tracer._Workers.start, tracer._Workers.parsed
+    monkeypatch.setattr(
+        tracer._Workers,
+        "start",
+        lambda self, job, shard=0, shards=1: start(self, job, shard, shards) if shard < 2 else None,
+    )
+    monkeypatch.setattr(
+        tracer._Workers,
+        "parsed",
+        staticmethod(lambda job: None if job and job[1].endswith("-1.pickle") else parsed(job)),
+    )
+    parts = {p["name"]: p for p in _report_row(tmp_path, monkeypatch, 4)[0]["parts"]}
+    assert parts["records"]["workers"] == parts["fold"]["workers"] == 1
+    assert 1 / 4 <= parts["records"]["shard_records_max_share"] <= 1
+
+
 def test_an_off_list_part_name_does_not_travel():
     for name in ("/home/someone/project/secret.bst", "fold"):
         document = schemas.stamp(

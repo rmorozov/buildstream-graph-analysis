@@ -4210,9 +4210,10 @@ def parse_records(
         return _one_shard(raw_log_path, correlating, reads)
     tick = progress.ticker("parsing trace shards", total=workers)
     shards, durations, counts, parsed, sizes = [], _SandboxDurations(), {"fork_only": 0, "unmatched": 0}, 0, []
-    extras = []
+    extras, ran = [], 0
     for done, (shard, job) in enumerate(zip(range(workers), started), 1):
         result, local = pool.parsed(job), None
+        ran += result is not None
         if result is None:
             job, local = None, _FoldShard(raw_log_path, shard, workers, reads=reads)
             result = local.parse()
@@ -4226,7 +4227,8 @@ def parse_records(
             counts[key] += part_counts[key]
         parsed += part_parsed
     tick.done()
-    progress.part_note(shard_records_max_share=round(max(sizes) / max(sum(sizes), 1), 4))
+    # The workers that parsed, as `fold` counts them; a refused or failed shard was this process's.
+    progress.part_note(workers=max(1, ran), shard_records_max_share=round(max(sizes) / max(sum(sizes), 1), 4))
     return FoldShards(raw_log_path, shards, durations, pool, extras), counts, parsed
 
 

@@ -85,3 +85,18 @@ every shard reports `workers` 1: one in-process pass is what ran.
 
 **Round 178 hold (2026-11-30).** Not closed, no status move. The Acceptance asks for six part names at 248,545 processes (five without `--jobserver`), at least 90% coverage, and `bga snapshot --list` totals unchanged against `46463db6`. The combined reading of `670810d6` does not measure those clauses, and the 300x300 reading above is not that log. The row stays 🟡 In Progress until they are run.
 Partial reading, `step.py` at 248,545 on `670810d6`: five part names (six with `JOBSERVER=1`), and the parts sum to 9.8 of 10.6 s of the step's wall (10.2 of 11.2 s with `JOBSERVER=1`). The real row's extra work (`read_element_projects`, `report_block`, `json.dump`) and `--list` are still unmeasured.
+
+## Review of #358 (2026-12-01)
+
+**`records.workers` after a partial refusal.** Four shards, only shard 0
+started: the report matched serial, but the row said `records.workers = 4`
+beside `fold.workers = 1`; only the all-refused branch corrected it.
+`parse_records` now counts the phase-A workers whose pickle arrived and notes
+`max(1, ran)`, `fold`'s convention.
+`test_a_partly_refused_start_counts_the_workers_that_parsed`: shards 2 and 3
+refused, shard 1 started and lost in phase A; both rows say 1.
+
+| mutation | reddened |
+|---|---|
+| the mixed branch notes no `workers` (as at `b6ed2a27`) | the partial clause, `assert 4 == 1` |
+| `ran` counts started jobs, not parsed ones | the partial clause, `assert 2 == 1` |

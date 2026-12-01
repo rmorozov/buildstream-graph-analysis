@@ -243,29 +243,72 @@ def create_jobserver_proxies(proxies_dir: str, elements: dict) -> dict:
     return fds
 
 
-def _outstanding_wrapper_holders(ledger_path: str) -> dict[int, tuple[str, int]]:
-    """UX-852: `{pid: (tool, tokens)}` for every wrapper `acquire` row in
-    `ledger_path` not yet closed by a `release` or a `leaked` row - the
-    same skip-per-row tolerance the other ledger readers use for the
-    shapes (`PoolController` ticks) this file also holds."""
-    outstanding: dict[int, tuple[str, int]] = {}
+def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int]]:
+    """UX-852: `{(pid, inv, pidns): (tool, tokens)}` for every wrapper
+    `acquire` row in `ledger_path` not yet closed by a `release` or a
+    `leaked` row - the same skip-per-row tolerance the other ledger
+    readers use for the shapes (`PoolController` ticks) this file also
+    holds. UX-1451: a pid is only unique within its sandbox's pid
+    namespace, so the key carries the invocation and namespace too."""
+    outstanding: dict[tuple, tuple[str, int]] = {}
     for row in jsonl_rows(ledger_path):
         try:
             event = row["event"]
-            pid = int(row["pid"])
+            key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
         except (ValueError, KeyError, TypeError):  # UX-1455: a sandbox-exit `leaked` row has `pid: null`
             continue
         if event == "acquire":
-            outstanding[pid] = (row["tool"], int(row["tokens"]))
+            outstanding[key] = (row["tool"], int(row["tokens"]))
         elif event in ("release", "leaked"):
-            outstanding.pop(pid, None)
+            outstanding.pop(key, None)
     return outstanding
 
 
-def _holder_is_gone(pid: int) -> bool:
+def _holder_fields(key: tuple) -> dict:
+    """UX-1451: the `inv`/`pidns` a `leaked` row repeats so it closes the
+    same key; absent on rows from a wrapper that ran on the host."""
+    _, inv, pidns = key
+    return {name: value for name, value in (("inv", inv), ("pidns", pidns)) if value}
+
+
+def _pid_namespace_members() -> dict[str, set[int]]:
+    """UX-1451: `{ns/pid link: innermost pids}` over the host's /proc;
+    a process this one may not inspect is left out."""
+    members: dict[str, set[int]] = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            ns = os.readlink(f"/proc/{entry}/ns/pid")
+            with open(f"/proc/{entry}/status", encoding="utf-8") as status:
+                nspid = next(line for line in status if line.startswith("NSpid:"))
+        except (OSError, StopIteration):
+            continue
+        members.setdefault(ns, set()).add(int(nspid.split()[-1]))
+    return members
+
+
+def _holder_is_gone(pid: int, inv: str = "", pidns: str = "", members=None) -> bool:
     """UX-852: `kill(pid, 0)` raising `ProcessLookupError` is the
     liveness test - any other outcome (alive, or a signal this process
-    may not send) is treated as "cannot tell", not as gone."""
+    may not send) is treated as "cannot tell", not as gone.
+    UX-1451: a holder in another pid namespace (`--unshare-pid`) names
+    a pid the host cannot signal: it is gone when its sandbox
+    invocation is, or when its namespace has readable members and none
+    of them is that pid; otherwise "cannot tell". A sandbox with no
+    `readlink` records no namespace: its invocation alone decides."""
+    try:
+        host_ns = os.readlink("/proc/self/ns/pid")
+    except OSError:
+        host_ns = pidns
+    sandbox_gone = inv.isdigit() and _holder_is_gone(int(inv))
+    if pidns and pidns != host_ns:
+        if sandbox_gone:
+            return True
+        in_ns = (members if members is not None else _pid_namespace_members()).get(pidns)
+        return bool(in_ns) and pid not in in_ns
+    if inv.isdigit() and not pidns:
+        return sandbox_gone
     try:
         os.kill(pid, 0)
         return False
@@ -273,6 +316,20 @@ def _holder_is_gone(pid: int) -> bool:
         return True
     except OSError:
         return False
+
+
+def _gone_holders(ledger_path: str) -> list[tuple[tuple, str, int]]:
+    """UX-1451: the outstanding holders judged gone, with one /proc scan
+    shared by every namespaced holder of this read."""
+    members = None
+    gone = []
+    for key, (tool, tokens) in _outstanding_wrapper_holders(ledger_path).items():
+        pid, inv, pidns = key
+        if pidns and members is None:
+            members = _pid_namespace_members()
+        if _holder_is_gone(pid, inv, pidns, members):
+            gone.append((key, tool, tokens))
+    return gone
 
 
 class PoolController:
@@ -517,14 +574,20 @@ class PoolController:
         if not self.ledger_path or self.broker_owns_audit:
             return []
         leaked_rows = []
-        for pid, (tool, tokens) in _outstanding_wrapper_holders(self.ledger_path).items():
-            if not _holder_is_gone(pid):
-                continue  # alive, or a signal this process may not send
+        for key, tool, tokens in _gone_holders(self.ledger_path):
+            pid = key[0]
             try:
                 os.write(self.fd, b"+" * tokens)
             except OSError:
                 continue
-            row = {"event": "leaked", "tool": tool, "pid": pid, "tokens": tokens, "t": time.time()}
+            row = {
+                "event": "leaked",
+                "tool": tool,
+                "pid": pid,
+                "tokens": tokens,
+                "t": time.time(),
+                **_holder_fields(key),
+            }
             with open(self.ledger_path, "a", encoding="utf-8") as ledger:
                 ledger.write(json.dumps(row, separators=(",", ":")) + "\n")
             leaked_rows.append(row)
@@ -762,9 +825,8 @@ class Broker:
         not resurface: the next read of `ledger_path` pops it."""
         if not self.ledger_path:
             return
-        for pid, (tool, tokens) in _outstanding_wrapper_holders(self.ledger_path).items():
-            if not _holder_is_gone(pid):
-                continue
+        for key, tool, tokens in _gone_holders(self.ledger_path):
+            pid = key[0]
             element = pid_to_element.get(pid)
             if element is not None and element in self.running:
                 fd = self.proxy_fds.get(element)
@@ -773,7 +835,10 @@ class Broker:
                 os.write(fd, b"+" * tokens)
                 self.leaks += 1
                 self.tokens_refilled += tokens
-                self._log({"event": "leaked", "element": element, "pid": pid, "tokens": tokens, "t": time.time()})
+                self._log(
+                    {"event": "leaked", "element": element, "pid": pid, "tokens": tokens, "t": time.time()}
+                    | _holder_fields(key)
+                )
             else:
                 try:
                     os.write(self.global_fd, b"+" * tokens)
@@ -783,6 +848,7 @@ class Broker:
                 self.tokens_refilled += tokens
                 self._log(
                     {"event": "leaked", "tool": tool, "pid": pid, "tokens": tokens, "element": None, "t": time.time()}
+                    | _holder_fields(key)
                 )
 
     def tick(self, pid_to_element: Optional[dict] = None) -> None:

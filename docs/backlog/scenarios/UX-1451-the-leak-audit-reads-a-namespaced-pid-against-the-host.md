@@ -1,8 +1,8 @@
 # UX-1451: the leak audit judges a wrapper's namespaced pid against the host's process table, so it refills a live holder
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-852, UX-854 | **Blocks:** — | **Found by:** the jobserver corner-case inventory, 2026-11-30 (Ruslan's thread) | **Serves:** every jobserver capture with a token-holding wrapper | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-852, UX-854 | **Blocks:** — | **Found by:** the jobserver corner-case inventory, 2026-11-30 (Ruslan's thread) | **Serves:** every jobserver capture with a token-holding wrapper | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — blocked on the owner's choice of key below; the reproduction is pasted in Motivation
+**Guard:** `tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py`
 
 ## Motivation
 
@@ -30,12 +30,14 @@ inside one sandbox; `Broker`'s audit and `PoolController`'s.
 
 ## Required Fix
 
-The owner's call (2026-11-30 thread) between: (a) trust sandbox exit
-only for a namespaced holder - its tokens come home at `.done`, which
-`Broker.note_done` already does, and the audit runs only for a holder
-in the host's namespace; (b) tag each `acquire` row with the sandbox's
-invocation id, so the audit asks "is this sandbox alive" instead of
-"is this pid alive". (b) keeps refilling a holder killed mid-build.
+The owner chose (b) on 2026-12-01: each wrapper row carries `inv`
+(`BST_TRACE_INVOCATION`, the shim's pid, which execs into bwrap and so
+lives as long as the sandbox) and `pidns` (`readlink /proc/self/ns/pid`).
+The holder key is `(pid, inv, pidns)`. A holder outside the host's
+namespace is gone when its invocation is, or when its namespace has
+readable members in /proc and none has that innermost `NSpid`. A row
+with `inv` and no `pidns` (a staged sandbox without coreutils) is judged
+by the invocation alone. Host rows keep `kill(pid, 0)`.
 
 ## Out of Scope
 
@@ -49,3 +51,46 @@ its ns pid exists on the host, and a SIGKILLed one is refilled exactly
 once.
 
 ## Outcome
+
+## Outcome (round 179, 2026-12-01) — 🟢 Done
+
+**Premise:** held — the Motivation's reproduction: a live holder refilled, pool 6 of 3.
+
+### The gap, measured
+
+```text
+$ git stash -- tools/jobserver/pool.py tools/native_trace/wrappers/_common.sh
+$ python3 -m pytest -q tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py
+10 failed in 0.79s
+```
+
+The pre-fix wrapper writes neither field, so the four live cases stop at
+that assertion; M1 below reds them on the fields alone.
+
+### After
+
+```text
+$ python3 -m pytest -q tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py
+10 passed in 4.72s  (4.70, 4.70)
+```
+
+### Mutations verified red and reverted (7)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | namespaced rows judged by host `kill(pid, 0)` again | 2 of 10: the live holder whose ns pid is off the host |
+| M2 | no /proc scan: a running sandbox's holder never gone | 2 of 10: killed inside a running sandbox |
+| M3 | the invocation ignored for a namespaced row | 2 of 10: a killed sandbox whose namespace has emptied |
+| M4 | key by `pid` alone | 3 of 10: two sandboxes' pid 5; the leaked rows close nothing |
+| M5 | no invocation branch for a row without `pidns` | 1 of 10 |
+| M6 | wrapper writes an empty `pidns` | 2 of 10 |
+| M7 | `leaked` rows without `inv`/`pidns` | 2 of 10: a second refill of the same holder |
+
+M3 survived until the guard waited for the namespace to empty: a zombie
+left in it let the /proc scan decide first.
+
+### Deviation from the Required Fix
+
+The namespace scan is added to option (b): the invocation alone would
+hold a holder killed mid-build until its sandbox exits. Without
+privilege for `unshare -p` the eight namespace cases skip.

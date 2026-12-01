@@ -1,4 +1,4 @@
-# Round 179 - the jobserver's corner cases: six defects reproduced, five fixed, one blocked on a key
+# Round 179 - the jobserver's corner cases: six defects reproduced and fixed, one guard added
 
 Run on 2026-11-30 (Ruslan's thread "Harden jobserver with corner-case tests"). The inventory found about
 400 jobserver tests across 55 files and none on signals, pipe capacity, foreign fds, PID namespaces or
@@ -6,9 +6,8 @@ token conservation. Probing those scenarios before writing guards reproduced fiv
 the conservation walk found a sixth. Rounds 177 and 178 are another thread's, so this one takes 179.
 
 ```text
-closed        UX-1450 UX-1452 UX-1453 UX-1454 UX-1455 UX-1456
-open          UX-1451 (the leak audit's key: sandbox exit or invocation id - the owner's call)
-index         dev_close_task.py --counts: 1358 scenarios, 10 open, 1348 closed
+closed        UX-1450 UX-1451 UX-1452 UX-1453 UX-1454 UX-1455 UX-1456
+index         dev_close_task.py --counts: 1364 scenarios, 10 open, 1354 closed
 ```
 
 ## What closed
@@ -23,11 +22,9 @@ index         dev_close_task.py --counts: 1358 scenarios, 10 open, 1348 closed
 - `UX-1455`: the broker's own `pid: null` leak row raised `TypeError` on the next tick and ended its thread.
 - `UX-1456`: the host's GNU make 4.3 drives the wrappers: the summed thread peak stays under `-jN`, and
   make's own exit count (`INTERNAL: Exiting with N jobserver tokens`) is the leak witness.
-
-## Still open
-
-- `UX-1451`: wrappers write `$$` from inside `--unshare-pid` and the audit asks the host's `kill(pid, 0)`.
-  Measured: a live holder refilled, pool 6 of 3. `UX-1454`'s `surplus` row now names it; the fix waits on the key.
+- `UX-1451`: wrappers wrote `$$` from inside `--unshare-pid` and the audit asked the host's `kill(pid, 0)`:
+  a live holder refilled, pool 6 of 3. Rows now carry the invocation and pid namespace (the owner's option b,
+  2026-12-01); a namespaced holder is gone when its sandbox is, or when /proc shows its namespace without it.
 
 ## Deviations and holds recorded in the rows
 

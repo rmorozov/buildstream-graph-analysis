@@ -64,10 +64,15 @@ bga_find_real() {
     return 1
 }
 
+# UX-1451: `$$` is a pid in the sandbox's own namespace; the invocation and
+# namespace let the host audit judge it without signalling a stranger.
+bga_pidns=$(readlink /proc/self/ns/pid 2>/dev/null) || bga_pidns=
+
 bga_ledger() {
     [ -n "${BST_TRACE_JOBSERVER_LEDGER:-}" ] || return 0
-    printf '{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s}\n' \
+    printf '{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s,"inv":"%s","pidns":"%s"}\n' \
         "$1" "$bga_tool" "$$" "$bga_held" "$(date +%s.%N 2>/dev/null || echo 0)" \
+        "${BST_TRACE_INVOCATION:-}" "$bga_pidns" \
         >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null || :
 }
 

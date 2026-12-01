@@ -148,6 +148,31 @@ def test_a_minted_token_unbalances_the_books_in_the_report(tmp_path):
     assert conservation["surplus"] == 1
 
 
+def test_a_minted_token_since_taken_still_unbalances_the_books(tmp_path):
+    """UX-1462 review 3: the vault reads the pool again, but a token was minted on the way: surplus 1."""
+    pc, vault, ledger = _controller(tmp_path)
+    os.write(vault, b"+")
+    pc.tick(busy_cores=CEILING - 0.5)
+    os.read(vault, 1)
+    pc.stop()
+    row = _rows(ledger, "final")[-1]
+    assert (row["vault"], row["pool"], row["surplus"], row["balanced"]) == (5, 5, 1, False)
+
+
+def test_a_byte_minted_into_a_proxy_unbalances_the_books(tmp_path):
+    """UX-1462 review 3: drained at exit as surplus and kept out of the vault - still a minted token."""
+    pc, vault, ledger = _controller(tmp_path, broker_owns_audit=True)
+    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    broker = pool.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
+    broker.note_running("a.bst", max_jobs=4)
+    broker.tick()
+    os.write(proxies["a.bst"], b"+")  # a client returned a token it never took
+    pc.stop()
+    broker.stop()
+    row = _rows(ledger, "final")[-1]
+    assert (row["pool"], row["vault"], row["lent"], row["surplus"], row["balanced"]) == (5, 5, 0, 1, False)
+
+
 def test_a_token_an_unlogged_client_kept_unbalances_the_books(tmp_path):
     pc, vault, ledger = _controller(tmp_path)
     os.read(vault, 1)

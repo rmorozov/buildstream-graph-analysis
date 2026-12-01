@@ -957,7 +957,7 @@ class PoolController:
             "outstanding": outstanding,
             "refills": _refills_by_cause(self.ledger_path)[0],
             "surplus": self.surplus_max,
-            "balanced": None if self.broker_owns_audit else vault + outstanding == self.pool,
+            "balanced": None if self.broker_owns_audit else vault + outstanding == self.pool and not self.surplus_max,
             "idle_token_s": round(self.idle_token_s, 3),
             "vault_empty_s": round(self.vault_empty_s, 3),
             "sampled_s": round(self.sampled_s, 3),
@@ -1401,6 +1401,7 @@ class Broker:
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         vault, lent, pool = _readable_tokens(self.global_fd), sum(self.granted.values()), controller.get("pool")
         debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent
+        surplus = controller.get("surplus", 0) + self.surplus  # UX-1462 review 3: a minted token never balances
         row = controller | {
             "event": "final",
             "source": "broker",
@@ -1410,8 +1411,8 @@ class Broker:
             "holders": len(holders),
             "outstanding": sum(tokens for _tool, tokens, _element in holders.values()),
             "refills": refills,
-            "surplus": controller.get("surplus", 0) + self.surplus,
-            "balanced": None if pool is None else vault == pool and not lent and not debt,
+            "surplus": surplus,
+            "balanced": None if pool is None else vault == pool and not lent and not debt and not surplus,
             "t": time.time(),
         }
         _append_row(self.ledger_path, row)

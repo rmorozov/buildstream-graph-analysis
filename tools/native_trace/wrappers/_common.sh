@@ -87,6 +87,7 @@ bga_ledger() {
 # from stripping a trailing newline, and length is counted in bytes, not locale characters.
 # UX-1460 review: the `release` row lands before the bytes go back - a refused row keeps them
 # for the audit's one refund of the open `acquire`; `bga_acquired=2` is an `acquire` refused, none owed.
+# UX-1460 review 2: only when the tracer names an auditor; with none, the wrapper pays them back itself.
 bga_release() {
     bga_status=$?
     trap 'bga_pending=INT' INT
@@ -98,7 +99,8 @@ bga_release() {
         if bga_ledger acquire; then bga_acquired=1; else bga_acquired=2; fi
     fi
     bga_kept=
-    if [ "$bga_acquired" = 1 ] && ! bga_ledger release && [ "$bga_held" -gt 0 ]; then
+    if [ "$bga_acquired" = 1 ] && ! bga_ledger release && [ "$bga_held" -gt 0 ] &&
+        [ "${BST_TRACE_JOBSERVER_AUDITED:-}" = 1 ]; then
         bga_kept="the release row was refused; $bga_held token(s) left to the leak audit"
     elif [ "$bga_held" -gt 0 ] && ! printf '%s' "$bga_tokens" >&"${bga_wfd:-9}" 2>/dev/null; then
         bga_kept="$bga_held token(s) could not be written back"

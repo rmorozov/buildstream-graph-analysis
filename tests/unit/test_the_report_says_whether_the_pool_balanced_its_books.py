@@ -179,7 +179,8 @@ def test_the_broker_balances_what_it_lent_after_the_controller_stops(tmp_path):
     broker.stop()
     controller_row, broker_row = _rows(ledger, "final")
     assert controller_row["balanced"] is None, "a broker holds the lent count"
-    assert (broker_row["vault"], broker_row["lent"], broker_row["pool"], broker_row["balanced"]) == (2, 3, 5, True)
+    books = (broker_row["vault"], broker_row["lent"], broker_row["pool"], broker_row["balanced"])
+    assert books == (5, 0, 5, True), "stop drains a proxy still lent (UX-1462 review 2): 2 drained, 1 refilled"
     assert _pool_block(ledger)["conservation"]["balanced"] is True
 
 

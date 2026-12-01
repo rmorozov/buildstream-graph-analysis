@@ -3,27 +3,35 @@ not return the bytes, or the audit refunds the open `acquire` a second time
 (FIFO 3 -> 6). Real wrapper, real FIFO; the tool repoints the wrapper's
 ledger link at `/dev/full`, so only the rows after it are refused. The
 residual loss - a `release` row whose bytes never went back - is reported.
+UX-1460 review 2: only for an auditor the tracer names (`BST_TRACE_JOBSERVER_AUDITED`);
+with none (`--jobserver-pool fixed`, no broker) the wrapper returns the bytes itself.
 """
 
+import ast
+import inspect
 import json
 import os
 import pathlib
 import shutil
 import subprocess
+import types
 
 import pytest
 
+from tools import bst_native_build_tracer as tracer
 from tools.jobserver import pool
 from tools.jobserver.ledger import read_jobserver_ledger
+from tools.native_trace import bwrap_shim
 
 NO_SHELL = "this shell is not installed on the host"
 SHELLS = [pytest.param(sh, marks=pytest.mark.skipif(not shutil.which(sh), reason=NO_SHELL)) for sh in ("dash", "bash")]
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 CEILING = 4  # the vault holds CEILING - 1
+AUDITED_ENV = "BST_TRACE_JOBSERVER_AUDITED"
 
 
-def _wrapper(tmp_path, shell, fifo, link, *, refuse_after_acquire):
+def _wrapper(tmp_path, shell, fifo, link, *, refuse_after_acquire, audited=True):
     tool = tmp_path / "bin" / "ld.lld"
     tool.parent.mkdir()
     swap = f'ln -sfn /dev/full "{link}"\n' if refuse_after_acquire else ""
@@ -37,6 +45,9 @@ def _wrapper(tmp_path, shell, fifo, link, *, refuse_after_acquire):
         "BST_TRACE_JOBSERVER_LEDGER": str(link),
         "BGA_WRAPPER_ACQUIRE_MS": "2000",
     }
+    env.pop(AUDITED_ENV, None)
+    if audited:
+        env[AUDITED_ENV] = "1"
     run = [shutil.which(shell), str(REPO / "tools/native_trace/wrappers/ld.lld")]
     return subprocess.run(run, env=env, timeout=30, capture_output=True, text=True)
 
@@ -118,3 +129,85 @@ def test_a_release_row_whose_bytes_never_went_back_reads_unbalanced(tmp_path, au
     assert (final["vault"], final["pool"], final["outstanding"]) == (0, CEILING - 1, 0)
     assert final["balanced"] is False, "three tokens lost: the final row reports it"
     os.close(vault)
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_with_no_auditor_a_refused_release_row_returns_the_tokens(tmp_path, shell):
+    """`--jobserver-pool fixed`, no broker: no controller, no audit - withheld bytes would never come back."""
+    fifo, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    ledger, link = tmp_path / "ledger.jsonl", tmp_path / "ledger-link"
+    link.symlink_to(ledger)
+    proc = _wrapper(tmp_path, shell, fifo, link, refuse_after_acquire=True, audited=False)
+    assert pool._readable_tokens(vault) == CEILING - 1, "no auditor: the wrapper pays the tokens back itself"
+    assert proc.returncode == 0, proc.stderr
+    os.close(vault)
+
+
+def _owner(mode, broker):
+    """`run_traced_build`'s own pair: a controller only under `dynamic`, a broker only with a plan."""
+    controller = None
+    if mode != "fixed":
+        controller = types.SimpleNamespace(broker_owns_audit=mode == "dynamic, broker owns")
+    return pool.wrapper_audit_owned(controller, object() if broker else None)
+
+
+@pytest.mark.parametrize(
+    ("mode", "broker", "owned"),
+    [
+        ("fixed", False, False),
+        ("fixed", True, True),
+        ("dynamic", False, True),
+        ("dynamic, broker owns", False, False),
+        ("dynamic, broker owns", True, True),
+    ],
+)
+def test_the_tracer_names_an_auditor_only_when_one_runs(mode, broker, owned):
+    assert pool.AUDITED_ENV == AUDITED_ENV
+    assert _owner(mode, broker) is owned
+
+
+@pytest.mark.parametrize("audited", [True, False])
+def test_the_sandbox_carries_the_auditor_only_when_named(monkeypatch, audited):
+    monkeypatch.delenv(AUDITED_ENV, raising=False)
+    if audited:
+        monkeypatch.setenv(AUDITED_ENV, "1")
+    argv = bwrap_shim._wrapper_mount([], "/wrappers", "/bind")
+    carried = any(argv[i : i + 3] == ["--setenv", AUDITED_ENV, "1"] for i in range(len(argv)))
+    assert carried is audited
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [("fixed, no broker", None), ("controller audits", "1"), ("broker", "1"), ("jobserver off", None)],
+)
+def test_the_tracers_env_names_an_auditor_only_when_one_runs(tmp_path, config, expected):
+    """UX-1460 review 2: `run_traced_build`'s own env step, on real controller and broker objects;
+    an inherited `1` is popped wherever no audit runs."""
+    _fifo, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    controller = broker = None
+    if config == "controller audits":
+        controller = _controller(tmp_path, vault, tmp_path / "ledger.jsonl")
+    if config == "broker":
+        psi = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-memory-psi"), "broker_owns_audit": True}
+        controller = pool.PoolController(vault, CEILING, capacity=10**6, psi_paths=psi)
+        broker = _broker(tmp_path, vault, tmp_path / "ledger.jsonl")
+    env = {AUDITED_ENV: "1"}
+    tracer._name_the_auditor(env, controller, broker, jobserver_on=config != "jobserver off")
+    assert env.get(AUDITED_ENV) == expected
+    os.close(vault)
+
+
+def test_run_traced_build_names_the_auditor_only_through_that_step():
+    """Both branches call `_name_the_auditor`, on the pool's own objects; nothing else there touches the variable."""
+    tree = ast.parse(inspect.getsource(tracer.run_traced_build))
+    calls = [
+        ast.unparse(node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "_name_the_auditor"
+    ]
+    assert sorted(calls) == [
+        "_name_the_auditor(env, None, None, jobserver_on=False)",
+        "_name_the_auditor(env, pool_controller, broker, jobserver_on=True)",
+    ]
+    touched = [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == "AUDITED_ENV"]
+    assert touched == [], "the env step is the helper's alone"

@@ -33,11 +33,11 @@ def _peak(call):
         tracemalloc.stop()
 
 
-@pytest.fixture
-def books(tmp_path):
+@pytest.fixture(params=[True, False], ids=["broker-audits", "controller-audits"])
+def books(tmp_path, request):
     _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
     path = tmp_path / "ledger.jsonl"
-    paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem"), "broker_owns_audit": True}
+    paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem"), "broker_owns_audit": request.param}
     pc = pool.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(path), psi_paths=paths)
     broker = pool.Broker(vault, {}, {}, ledger_path=str(path))
     with open(path, "a", encoding="utf-8") as handle:
@@ -45,17 +45,15 @@ def books(tmp_path):
         handle.write(json.dumps({"action": "hold", "pool": 3, "reason": "rss 1"}) + "\n")
         handle.write(json.dumps({"event": "leaked", "pid": None, "element": "a.bst", "tokens": 2}) + "\n")
         _wrapper_rows(handle, ROWS)
-    pc._holders.refresh()  # the audit thread's tail is caught up before stop
-    broker._holders.refresh()
-    return pc, broker, str(path)
+    return pc, broker, str(path)  # UX-1462 review 2: both tails cold, as a never-run audit thread leaves them
 
 
 def test_the_controller_and_broker_final_rows_stream_the_ledger(books):
     pc, broker, path = books
-    peak = _peak(pc._write_final)
-    assert peak < PEAK_MAX, f"the controller's final row peaked at {peak / 2**20:.1f} MiB"
-    peak = _peak(broker._write_final)
-    assert peak < PEAK_MAX, f"the broker's final row peaked at {peak / 2**20:.1f} MiB"
+    peak = _peak(pc.stop)
+    assert peak < PEAK_MAX, f"the controller's stop peaked at {peak / 2**20:.1f} MiB"
+    peak = _peak(broker.stop)
+    assert peak < PEAK_MAX, f"the broker's stop peaked at {peak / 2**20:.1f} MiB"
     controller_row, broker_row = [row for row in ledger.read_jobserver_ledger(path) if row.get("event") == "final"]
     assert (
         controller_row["refills"] == broker_row["refills"] == {"sandbox_exit": 2, "wrapper_audit": 0, "drain_back": 0}
@@ -90,3 +88,19 @@ def test_the_books_are_the_last_final_row(books):
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps({"event": "final", "source": "broker", "lent": 7}) + "\n")
     assert ledger.summarize_jobserver_books(path)["conservation"]["lent"] == 7
+
+
+def test_a_row_split_across_two_reads_is_read_whole(tmp_path, monkeypatch):
+    """UX-1462 review 2: the tail reads 7 bytes at a time here; every row still lands once."""
+    monkeypatch.setattr(pool, "_TAIL_CHUNK", 7)
+    path = tmp_path / "ledger.jsonl"
+    with open(path, "w", encoding="utf-8") as handle:
+        for pid, event in ((1, "acquire"), (2, "acquire"), (3, "acquire"), (2, "release")):
+            row = {"event": event, "tool": "ld.lld", "pid": pid, "tokens": pid, "inv": "", "pidns": ""}
+            handle.write(json.dumps(row) + "\n")
+        handle.write('{"event": "acquire", "tool": "ld.lld", "pid": 4')  # half-written
+    tail = pool._HolderTail(str(path))
+    assert {key[0]: held[1] for key, held in tail.refresh().items()} == {1: 1, 3: 3}
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(', "tokens": 4}\n')
+    assert {key[0]: held[1] for key, held in tail.refresh().items()} == {1: 1, 3: 3, 4: 4}

@@ -143,7 +143,7 @@ from .jobserver import (
     tokens_by_element,
 )
 from .jobserver.memory import opening_share, read_build_memory, read_cgroup_limit_bytes
-from .jobserver.pool import capped_width, opening_seed
+from .jobserver.pool import AUDITED_ENV, capped_width, opening_seed, wrapper_audit_owned
 
 #: UX-901: `JOBSERVER_SERIES_CAP`/`summarize_jobserver_ledger`/
 #: `summarize_jobserver_tokens_by_element`/`tokens_by_element` are
@@ -2590,6 +2590,14 @@ def _write_kinds_read(
     return jobserver_kinds_warning(jobserver, element_kinds, diagnostic, path)
 
 
+def _name_the_auditor(env: dict, controller, broker, jobserver_on: bool) -> None:
+    """UX-1460 review 2: a refused release withholds tokens only for an audit that will refund them."""
+    if jobserver_on and wrapper_audit_owned(controller, broker):
+        env[AUDITED_ENV] = "1"
+    else:
+        env.pop(AUDITED_ENV, None)
+
+
 @_sigterm_is_an_interrupt
 def run_traced_build(
     project_dir: str,
@@ -3040,7 +3048,9 @@ def run_traced_build(
             else:
                 env.pop("BST_TRACE_PROXY_DIR", None)
                 env.pop("BST_TRACE_ADMISSION_BROKER_DIR", None)
+            _name_the_auditor(env, pool_controller, broker, jobserver_on=True)
         else:
+            _name_the_auditor(env, None, None, jobserver_on=False)
             env.pop("BST_TRACE_JOBSERVER", None)
             env.pop("BST_TRACE_JOBSERVER_AUTH", None)
             env.pop("BST_TRACE_JOBSERVER_AUTH_MAP", None)

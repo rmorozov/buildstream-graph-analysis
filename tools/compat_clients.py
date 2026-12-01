@@ -48,12 +48,12 @@ def _write_shim(dest: str, tool: str) -> str:
     prefix = nix_toolchain.run_prefix(tree)
     if not prefix:
         raise SystemExit(f"compat_clients: {tool}: no loader staged under {tree}")
-    shim = os.path.join(dest, "bin", tool)
+    shim = os.path.join(dest, "shims", tool, tool)  # one dir per tool: PATH gains that tool alone
     os.makedirs(os.path.dirname(shim), exist_ok=True)
     argv = " ".join(f"'{part}'" for part in prefix)
     with open(shim, "w") as handle:
         handle.write(f'#!/bin/sh\nexec {argv} --argv0 "$0" \'{tree}{store}/{binary}\' "$@"\n')
-    os.chmod(shim, 0o755)
+    os.chmod(shim, 0o700)
     return shim
 
 
@@ -71,7 +71,7 @@ def stage(dest: str, tools=None, cache_dir=None) -> dict:
 
 def shim(tool: str, dest=None):
     """The staged shim's path, or None; the caller skips or reds on None."""
-    path = os.path.join(dest or default_dir(), "bin", tool)
+    path = os.path.join(dest or default_dir(), "shims", tool, tool)
     return path if os.access(path, os.X_OK) else None
 
 

@@ -528,6 +528,16 @@ def _namespace_unsure(key: tuple) -> bool:
     return bool(pidns and pidns != _host_pid_namespace()) or bool(inv and not pidns)
 
 
+#: UX-1460 review 2: set in the sandbox only when an audit refunds wrapper holders - the wrapper's
+#: refused `release` withholds its tokens for that refund, and pays them back itself with none.
+AUDITED_ENV = "BST_TRACE_JOBSERVER_AUDITED"
+
+
+def wrapper_audit_owned(controller, broker) -> bool:
+    """Whether a wrapper holder's open `acquire` will be audited: a broker, or a controller auditing itself."""
+    return broker is not None or (controller is not None and not controller.broker_owns_audit)
+
+
 def _refills_by_cause(path: str) -> tuple[dict, dict]:
     """UX-1462: tokens written back, by what returned them; `surplus` is a mint, never a refill.
     Beside them the last `final` row, `{}` with none - one streamed pass (UX-1462 review)."""

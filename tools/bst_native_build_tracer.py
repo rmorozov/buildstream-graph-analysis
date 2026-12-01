@@ -142,7 +142,7 @@ from .jobserver import (
     tokens_by_element,
 )
 from .jobserver.memory import opening_share, read_build_memory, read_cgroup_limit_bytes
-from .jobserver.pool import capped_width, opening_seed
+from .jobserver.pool import AUDITED_ENV, capped_width, opening_seed, wrapper_audit_owned
 
 #: UX-901: `JOBSERVER_SERIES_CAP`/`summarize_jobserver_ledger`/
 #: `summarize_jobserver_tokens_by_element`/`tokens_by_element` are
@@ -3007,7 +3007,13 @@ def run_traced_build(
             else:
                 env.pop("BST_TRACE_PROXY_DIR", None)
                 env.pop("BST_TRACE_ADMISSION_BROKER_DIR", None)
+            # UX-1460 review 2: a refused release withholds tokens only for an audit that will refund them.
+            if wrapper_audit_owned(pool_controller, broker):
+                env[AUDITED_ENV] = "1"
+            else:
+                env.pop(AUDITED_ENV, None)
         else:
+            env.pop(AUDITED_ENV, None)
             env.pop("BST_TRACE_JOBSERVER", None)
             env.pop("BST_TRACE_JOBSERVER_AUTH", None)
             env.pop("BST_TRACE_JOBSERVER_AUTH_MAP", None)

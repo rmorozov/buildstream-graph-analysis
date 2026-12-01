@@ -83,37 +83,26 @@ $ python3 -m pytest -q -n 3 tests/unit/test_a_wrapper_killed_mid_acquire_loses_n
 | # | mutation | reddened |
 |---|---|---|
 | M1 | EXIT and signal traps armed after the read | 72 of 100 |
-| M2 | `trap '' INT TERM HUP` dropped from the read | 12 (a group signal, no `timeout`) |
+| M2 | `trap '' INT TERM HUP` dropped from the read | 12 (a group signal, no `timeout`: it calls `setpgid`) |
 | M3 | `bga_release` counts `bga_held`, not what `dd` returned | 72 |
 | M4 | the `bga_acquired` gate on the `release` row removed | 2 (a signal before anything was read) |
-| M5 | `timeout -s KILL` back to `timeout` | 2 (the TERM-ignoring `dd`) |
+| M5 | `timeout -s KILL` back to `timeout` | 2 (the `dd` that ignores TERM itself) |
 | M6 | the record-and-replay traps around the `acquire` row removed | 12 (the `ledger` shim, wrapper alone) |
 | M7 | release no longer writes the `acquire` row it owes | 72 |
 
-M2 shows only on the `no-timeout` PATH (`timeout` calls `setpgid`); the
-TERM shim ignores TERM itself, or M5 stays green (100 passed).
-
 ### Deviation from the Required Fix
 
-The replayed signal and the two-row release are additions to the stated
-fix, made so the ledger pairs (reviewer finding).
+The replayed signal and the two-row release, added so the ledger pairs.
 
 ### Review (2026-12-01): the budget killed a read that had taken tokens
 
-Gap: `timeout -s KILL` wrapped the read, so a `dd` slow to hand over its
-bytes died holding them. Close: the budget kills a `count=0` probe; the
-read runs only after it, never under a kill timer. A probe the budget
-expires (`stalled-probe`, `every-call`) means no read: the tool runs on
-its implicit token (`--threads=1`), rows `acquire 0`/`release 0`, the
-FIFO at 3. Residual: a `dd` that answers the probe and then blocks on the
-read (no `iflag=nonblock`) is unbounded. cli.md's `BGA_WRAPPER_ACQUIRE_MS`
-row now says it bounds the probe, not a wait for tokens.
-
-```text
-$ python3 -m pytest -q -n 2 tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py -k budget_that_expires
-6 failed in 1.18s     # base 30daecb5: FIFO 3 -> 0, or the stalled probe's read took 3
-6 passed in 2.42s     # after; the wrapper files 366 passed
-```
+Gap: `timeout -s KILL` wrapped the read; a `dd` slow to hand over its
+bytes died holding them. Close: the budget kills a `count=0` probe and the
+read is never under a kill timer; an expired probe means no read (tool on
+`--threads=1`, FIFO at 3). Residual: a `dd` that answers the probe, then
+blocks on the read, is unbounded. cli.md's `BGA_WRAPPER_ACQUIRE_MS` row
+says it bounds the probe. `-k budget_that_expires`: 6 of 6 red on
+30daecb5, 6 passed after; 366 across the wrapper files.
 
 | mutation | reddened |
 |---|---|
@@ -126,21 +115,32 @@ $ python3 -m pytest -q -n 2 tests/unit/test_a_wrapper_killed_mid_acquire_loses_n
 
 Gap: the bytes went back first and the `release` append's ENOSPC was
 `|| :`, so the audit refunded the open `acquire`: FIFO 3 -> 6. Close:
-the row lands first; a refused row keeps the bytes and fails the step
-(the owner's decision card, 12:07Z: "fail the step, keep tokens"), so the
-audit's refund is the only return; a refused `acquire` returns them
-itself. The audit still refunds a dead holder's `acquire` with no
-`release`; that is safe only because the wrapper now withholds the bytes
-until the row lands. Residual: a SIGKILL between the row and the bytes,
-or a refused byte write, loses them - never minted; the final row reads
-`balanced: false`, guarded with a hand-written `release` and no bytes.
-`test_a_refused_release_row_mints_no_token.py`: 4 of 6 red on 30daecb5
-(FIFO 6); 8 passed after; 362 across the wrapper files.
+the row lands first; a refused row keeps the bytes and fails the step (the
+owner's card, 12:07Z), so the audit's refund is the only return. The audit
+still refunds a dead holder's `acquire` with no `release`: safe only
+because the bytes wait for the row. Residual: a SIGKILL between row and
+bytes, or a refused byte write, loses them, never mints; the final row
+reads `balanced: false`. 4 of 6 red on 30daecb5 (FIFO 6), 8 passed after.
 
 | mutation | reddened |
 |---|---|
 | a refused `release` still returns the bytes | 4 of 8 (FIFO 6) |
 | a refused `acquire` counted as logged | 2 (FIFO 0) |
 | the kept-token exit takes the tool's 0 | 4 |
-| controller books a shortfall as balanced (`<=`) | 1 (the lost bytes) |
-| broker books a shortfall as balanced (`<=`) | 1 (the lost bytes) |
+| controller, then broker, books a shortfall as balanced (`<=`) | 1 each (the lost bytes) |
+
+### Review 2 (2026-12-01): no auditor, no withholding
+
+Gap: `--jobserver-pool fixed`, no broker: a refused `release` withheld 3
+tokens no audit would refund, FIFO 3 -> 0. Close: the tracer sets
+`BST_TRACE_JOBSERVER_AUDITED=1` only when a broker or a self-auditing
+controller runs (`wrapper_audit_owned`), the shim carries it in; without it
+the wrapper pays the bytes back. 8 of 17 red on 8a03c24b (2 on the FIFO), 17
+passed; 58 wrapper/shim/tracer files: 880 passed, 29 skipped.
+
+| mutation | reddened |
+|---|---|
+| the wrapper withholds with no auditor named | 2 of 17 (FIFO 0) |
+| the wrapper never withholds | 4 (FIFO 6) |
+| a controller whose broker owns the audit counts as one | 1 |
+| the shim never carries the variable | 1 |

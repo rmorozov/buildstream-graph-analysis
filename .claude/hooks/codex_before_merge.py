@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from no_bulk_add import tokens_of, without_heredocs
+from no_bulk_add import SEPARATORS, tokens_of, without_heredocs
 
 ESCAPE = "BGA_CODEX_BLOCKED"
 TARGET = re.compile(
@@ -27,16 +27,29 @@ TARGET = re.compile(
 
 
 def merge_target(command):
-    """The PR number a PUT merge in `command` names, or None."""
-    words = tokens_of(without_heredocs(command)) or command.split()
-    for index, word in enumerate(words):
-        found = TARGET.search(word.lstrip("/"))
-        if not found:
+    """The PR number a PUT merge in `command` names, or None. The method is read
+    anywhere in the endpoint's own command, never by distance from it."""
+    command = without_heredocs(command).replace("\\\n", " ")  # a line continuation is one command
+    words = tokens_of(command) or command.split()
+    segment = []
+    for word in [*words, ";"]:
+        if word not in SEPARATORS:
+            segment.append(word)
             continue
-        method = [w for w in words[max(0, index - 6) : index + 6] if w.upper().endswith("PUT")]
-        if method:
+        found = next((TARGET.search(w.lstrip("/")) for w in segment if TARGET.search(w.lstrip("/"))), None)
+        if found and _is_put(segment):
             return int(found.group(1))
+        segment = []
     return None
+
+
+def _is_put(words):
+    for index, word in enumerate(words):
+        if word in ("-XPUT", "--method=PUT"):
+            return True
+        if word in ("-X", "--method") and index + 1 < len(words) and words[index + 1].upper() == "PUT":
+            return True
+    return False
 
 
 def escaped(command):

@@ -74,3 +74,16 @@ Acceptance Test: 24 passed.
 
 Deviation: the hook sees a session's merge only; a merge from the GitHub
 page is the owner's and passes, as `UX-762`'s push hook says of its channel.
+
+Codex on `cdfb37a5` (#363): `merge_target` read the method only within six
+words of the endpoint, so `gh api -X PUT -H A:a -H B:b -H C:c -H D:d .../pulls/362/merge`
+returned None and merged ungated. Fixed: the method is read anywhere in the
+endpoint's own command (split on separators, a line continuation joined).
+Three cases added (eight words apart, `--method=PUT`, a PUT in another
+command than the merge path); 21 passed.
+
+| mutation | reddened | count |
+|---|---|---|
+| line continuation not joined | the eight-words-apart case | 1 failed |
+| `--method=PUT` not read | its case | 1 failed |
+| segments never reset, so another command's PUT counts | `test_everything_else_is_not_read` | 1 failed |

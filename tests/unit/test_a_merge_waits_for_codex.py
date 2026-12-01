@@ -17,12 +17,16 @@ MERGES = (
     "gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge -f merge_method=merge",
     "gh api --method PUT /repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
     "git status && gh api -X PUT repos/{owner}/{repo}/pulls/362/ccr/auto_merge -f merge_method=squash",
+    # Codex on #363: the method eight words from the endpoint went unread.
+    "gh api -X PUT \\\n  -H A:a -H B:b -H C:c -H D:d \\\n  repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
+    "gh api --method=PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
 )
 OTHERS = (
     "gh api repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
     "gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/ccr/ready_for_review",
     "gh api -X PUT repos/bst-perf-tools/bga-bench/pulls/362/merge",
     "git commit -m 'gh api -X PUT nothing here'",
+    "gh api -X PUT repos/x/y/pulls/1/ccr/ready_for_review; gh api repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
 )
 
 

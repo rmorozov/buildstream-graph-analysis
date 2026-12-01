@@ -254,7 +254,18 @@ def count_rss_withheld(path: str) -> int:
 
 
 #: UX-1462: the `final` row's fields `jobserver_pool.conservation` publishes.
-CONSERVATION_KEYS = ("balanced", "ceiling", "pool", "vault", "lent", "debt", "holders", "outstanding", "surplus")
+CONSERVATION_KEYS = (
+    "balanced",
+    "unknown",
+    "ceiling",
+    "pool",
+    "vault",
+    "lent",
+    "debt",
+    "holders",
+    "outstanding",
+    "surplus",
+)
 
 
 def summarize_jobserver_books(path: Optional[str]) -> dict:

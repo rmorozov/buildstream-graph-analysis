@@ -1,5 +1,5 @@
 """UX-1485: a token costs a bounded number of operations. Counted, not timed:
-`read(2)` calls on the pool's descriptors in `_drain_global` and `note_done`
+`read(2)` calls on the pool's descriptors in `_drain_vault` and `note_done`
 (drain of 0, 1, 4 and 64 tokens), and helper processes a wrapped tool starts
 (counting shims first on PATH) with 0, 1, 4 and 16 tokens held.
 """
@@ -54,9 +54,9 @@ def test_a_global_drain_reads_a_bounded_number_of_times(tmp_path, reads, cls, to
     broker = getattr(pool, cls)(*args)
     os.write(vault, b"+" * tokens)
     got = []
-    count = _counted(reads, vault, lambda: got.append(broker._drain_global()))
+    count = _counted(reads, vault, lambda: got.append(pool._drain_vault(broker)))
     assert got == [tokens], "the drain still takes every token"
-    assert count <= MAX_READS, f"{cls}._drain_global read {count} times for {tokens} tokens"
+    assert count <= MAX_READS, f"{cls} vault drain read {count} times for {tokens} tokens"
 
 
 @pytest.mark.parametrize("tokens", DRAINS)
@@ -78,7 +78,7 @@ def test_the_reads_do_not_grow_with_the_tokens(tmp_path, reads):
     counts = []
     for tokens in (4, 64):
         os.write(vault, b"+" * tokens)
-        counts.append(_counted(reads, vault, broker._drain_global))
+        counts.append(_counted(reads, vault, lambda: pool._drain_vault(broker)))
     assert counts[0] == counts[1], f"drain of 4 cost {counts[0]} reads, drain of 64 cost {counts[1]}"
 
 

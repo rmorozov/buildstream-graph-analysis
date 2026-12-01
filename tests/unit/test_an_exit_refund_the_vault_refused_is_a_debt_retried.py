@@ -70,7 +70,7 @@ def test_a_refused_exit_refund_is_paid_on_a_later_tick(tmp_path, monkeypatch):
 def test_an_unpaid_debt_never_reads_balanced(tmp_path, monkeypatch):
     pc, broker, vault, ledger = _books(tmp_path)
     real = pool._put_tokens
-    monkeypatch.setattr(pool, "_put_tokens", lambda fd, n: 0 if fd == vault else real(fd, n))
+    monkeypatch.setattr(pool, "_put_tokens", lambda fd, n: pool.Put(n, 0) if fd == vault else real(fd, n))
     broker.note_done("a.bst")
     broker.tick()
     pc.stop()
@@ -127,7 +127,7 @@ def test_an_exit_whose_first_io_raises_still_owes_every_token(tmp_path, monkeypa
     """UX-1462 review 2: the obligation is on the books before any I/O; only what landed retires it."""
     pc, broker, vault, ledger = _books(tmp_path)
     if io == "drain write":
-        monkeypatch.setattr(pool, "_put_tokens", _raising_once(pool._put_tokens, vault, after=0))
+        monkeypatch.setattr(pool.os, "write", _raising_once(os.write, vault, after=0))
     else:
         monkeypatch.setattr(pool.os, "read", _raising_once(os.read, broker.proxy_fds["a.bst"], after=1))
     (tmp_path / "px" / "a.bst.done").touch()
@@ -187,9 +187,8 @@ def test_a_write_that_lands_one_then_raises_retires_that_one(tmp_path, monkeypat
         raise OSError(errno.EIO, "refused")
 
     monkeypatch.setattr(pool.os, "write", one_then_eio)
-    with pytest.raises(OSError) as raised:
-        pool._put_tokens(vault, CEILING - 1)
-    assert getattr(raised.value, "landed", None) == 1
+    put = pool._put_tokens(vault, CEILING - 1)
+    assert (put.landed, put.unsent, getattr(put.error, "errno", None)) == (1, CEILING - 2, errno.EIO), "returned"
     writes.clear()
     broker = pool.Broker(vault, {}, {})
     broker.debt = {"a.bst": {"drain_back": CEILING - 1}}
@@ -280,3 +279,20 @@ def test_tokens_still_lent_at_the_final_row_read_unbalanced(tmp_path):
     broker._write_final()
     final = _final(ledger)
     assert (final["vault"], final["lent"], final["balanced"]) == (0, CEILING - 1, False)
+
+
+def test_a_holder_releasing_after_its_exit_refund_reads_minted(tmp_path):
+    """UX-1462 review 3: the refund already paid the vault for the holder's token; its late `+` in the
+    orphan proxy is a second copy - drained at stop as surplus, never returned, never balanced."""
+    pc, broker, vault, ledger = _books(tmp_path)
+    proxy = broker.proxy_fds["a.bst"]
+    assert len(os.read(proxy, 1)) == 1, "a wrapper holds one"
+    (tmp_path / "px" / "a.bst.done").touch()
+    broker.poll()
+    assert pool._readable_tokens(vault) == CEILING - 1, "2 drained + 1 refunded for the holder gone with it"
+    os.write(proxy, b"+")  # the holder was not gone: it releases into the orphan proxy
+    pc.stop()
+    broker.stop()
+    final = _final(ledger)
+    assert (final["vault"], final["surplus"], final["balanced"]) == (CEILING - 1, 1, False)
+    assert pool._readable_tokens(proxy) == 0, "read at stop, not left behind"

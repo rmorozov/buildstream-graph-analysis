@@ -91,3 +91,7 @@ $ python3 -m pytest -q -p no:randomly tests/unit -k "jobserver or wrapper or poo
 | `_common.sh`: a second `dd` | 2 failed, 13 passed |
 
 **Deviation:** no `_common.sh` change: the helper count was already constant (10 execs at 0, 1, 4 and 16 held tokens under dash), so the wrapper side is a guard only.
+
+### Catch-up with round 180's review fixes
+
+Round 180's acquire (`8a03c24b`, UX-1460 review) splits the read into a `timeout`-bounded `count=0` probe and an unbounded read, so a wrapped tool starts 8 helpers, not 7: 4 `readlink`, `grep`, `timeout`, 2 `dd`. `MAX_HELPERS` is 8 and the `dd` count is 2 at 0, 1, 4 and 16 held; still constant. Mutation: a third `dd` after the read reds both shells (2 failed), reverted green (15 passed).

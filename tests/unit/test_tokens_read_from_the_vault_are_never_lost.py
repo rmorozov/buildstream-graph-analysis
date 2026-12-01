@@ -114,4 +114,4 @@ def test_an_admission_stop_sends_its_unsent_tokens_home(tmp_path, monkeypatch):
     assert (_n(vault), _n(a), broker.unsent) == (0, 1, CEILING - 2), "the vault refused the two left over"
     monkeypatch.undo()
     broker.stop()
-    assert (_n(vault), broker.unsent) == (CEILING - 2, 0), "stop sends them home"
+    assert (_n(vault), _n(a), broker.unsent) == (CEILING - 1, 0, 0), "stop sends them home, and the unread grant"

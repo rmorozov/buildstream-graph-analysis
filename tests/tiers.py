@@ -1278,4 +1278,6 @@ MEDIUM = (
     "tests/unit/test_an_interrupted_capture_leaves_no_fifo.py",  #    2.1s
     # `UX-1487` review 3, measured single-process on landing.
     "tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py",  #    4.5s
+    # `UX-1487` review 4, measured single-process on landing.
+    "tests/unit/test_a_wrapped_ninja_reads_its_argv_as_ninja_does.py",  #   13.0s
 )

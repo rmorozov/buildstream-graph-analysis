@@ -68,6 +68,9 @@ JOBSERVER_AUDIT_INTERVAL_S = 1.0
 #: is about to ask its own `make` to wait on it.
 JOBSERVER_BROKER_INTERVAL_S = 0.1
 
+#: UX-1458: an `error` row's text is cut here, so one error cannot grow the ledger by its message.
+_ERROR_TEXT_MAX = 200
+
 #: UX-1457: how long one token write waits on a full FIFO before handing back the count that landed.
 _PUT_WAIT_S = 0.5
 
@@ -146,6 +149,50 @@ def _put_tokens(fd: int, n: int) -> int:
 def _shortfall(owed: int, landed: int) -> dict:
     """UX-1457: the tokens a refill could not land, named on its row so none vanishes unrecorded."""
     return {"shortfall": owed - landed} if landed < owed else {}
+
+
+def _append_row(path: Optional[str], row: dict) -> bool:
+    """UX-1458: one ledger append; a disk that refuses it (ENOSPC) costs the row, never the tick."""
+    if not path:
+        return False
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+    except OSError:
+        return False
+    return True
+
+
+def _error_text(exc: Exception) -> str:
+    try:
+        return f"{type(exc).__name__}: {exc}"[:_ERROR_TEXT_MAX]
+    except Exception:  # an unprintable exception still names its type
+        return type(exc).__name__
+
+
+def _run_guarded(owner, step, interval_s: float, loop: str) -> None:
+    """UX-1458: one exception boundary per loop - a failing step writes an `error` row and the thread runs on.
+    The error last written, raised again, is only counted: one `repeats` row when it changes or the loop stops."""
+    last, repeats = "", 0
+
+    def row(text: str, **extra) -> None:
+        _append_row(owner.ledger_path, {"event": "error", "loop": loop, "error": text, "t": time.time(), **extra})
+
+    while not owner._stop.is_set():
+        try:
+            step()
+        except Exception as exc:
+            text = _error_text(exc)
+            if text == last:
+                repeats += 1
+            else:
+                if repeats:
+                    row(last, repeats=repeats)
+                row(text)
+                last, repeats = text, 0
+        owner._stop.wait(interval_s)
+    if repeats:
+        row(last, repeats=repeats)
 
 
 def _fit_pipe(fd: int, tokens: int) -> int:
@@ -578,9 +625,7 @@ class PoolController:
             "action": action,
             "reason": reason,
         }
-        if self.ledger_path:
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        _append_row(self.ledger_path, row)
         self._note_surplus()
         return row
 
@@ -591,9 +636,7 @@ class PoolController:
             return
         self.surplus_max = surplus
         if self.ledger_path:
-            row = {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()}
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+            _append_row(self.ledger_path, {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()})
 
     def audit_leaks(self) -> list[dict]:
         """UX-852: outstanding wrapper tokens vs. the process table.
@@ -627,20 +670,15 @@ class PoolController:
                 **_holder_fields(key),
                 **_shortfall(tokens, landed),
             }
-            with open(self.ledger_path, "a", encoding="utf-8") as ledger:
-                ledger.write(json.dumps(row, separators=(",", ":")) + "\n")
+            _append_row(self.ledger_path, row)
             leaked_rows.append(row)
         return leaked_rows
 
     def _run(self) -> None:
-        while not self._stop.is_set():
-            self.tick()
-            self._stop.wait(self.interval_s)
+        _run_guarded(self, self.tick, self.interval_s, "pool")
 
     def _run_audit(self) -> None:
-        while not self._stop.is_set():
-            self.audit_leaks()
-            self._stop.wait(JOBSERVER_AUDIT_INTERVAL_S)
+        _run_guarded(self, self.audit_leaks, JOBSERVER_AUDIT_INTERVAL_S, "audit")
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -790,9 +828,7 @@ class Broker:
         return None if max_jobs is None else max(0, max_jobs - 1)
 
     def _log(self, row: dict) -> None:
-        if self.ledger_path:
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        _append_row(self.ledger_path, row)
 
     def note_running(self, element: str, max_jobs: Optional[int] = None) -> None:
         """A sandbox for `element` started (the shim's own decision row)."""
@@ -999,9 +1035,7 @@ class Broker:
         self.tick(self.pid_to_element)
 
     def _run(self) -> None:
-        while not self._stop.is_set():
-            self.poll()
-            self._stop.wait(self.interval_s)
+        _run_guarded(self, self.poll, self.interval_s, "broker")
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -1058,9 +1092,7 @@ class AdmissionBroker:
         return self.plan.get(element, self.median_slack)
 
     def _log(self, row: dict) -> None:
-        if self.ledger_path:
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        _append_row(self.ledger_path, row)
 
     def _scan_requests(self) -> None:
         try:
@@ -1128,9 +1160,7 @@ class AdmissionBroker:
                 self._log({"event": "shortfall", "tokens": remaining - landed, "t": time.time()})
 
     def _run(self) -> None:
-        while not self._stop.is_set():
-            self.tick()
-            self._stop.wait(self.interval_s)
+        _run_guarded(self, self.tick, self.interval_s, "admission")
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)

@@ -129,6 +129,10 @@ None.
 - L2: a report step raising after stop (a `/dev/full` status path) left 5 pool FIFO fds open; one inner
   `finally` closes them and unlinks the FIFO around every report and copy step, the step's own error
   raised: 3 of 4 real `run_traced_build` runs red at 66071a30, and the AST pin.
+- L1: an admission proxy read failing at stop was an empty FIFO (vault 2, debt 0, unknown none). A pool
+  FIFO read is tried 3 times; failing past that at stop, and a vault `FIONREAD` failing at a final row,
+  leave every later row `unknown`; a tick's vault drain ends, its tokens unread in the vault: 5 of 6 red
+  at 66071a30. `_drain_proxy` already kept a failing read `undrained`; review 3's vault EIO now persists.
 - Residual, out of scope: a caller can still read `.landed` and ignore `.unsent`.
 
 | finding | mutation | reddened |
@@ -144,3 +148,4 @@ None.
 | K2 | exit closes nothing; close ignores live threads; audit thread no holder; broker, admission, audit exit no hand-off; exited still live; tracer closes proxies, vault | 4; 4; 1; 1; 1; 1; 1; 1; 1 |
 | holds (K) | zombie alive, `Z` unread; raise propagates, not passed on by admission, by the controller, reason dropped; no proxy drain, unbooked; close above stop; first holder closes; proxy unpaid; withheld row ignored | 1; 2; 3; 1; 1; 1; 2; 2; 1; 1; 1; 1 |
 | L2 | teardown not a `finally`; the vault fd left out; `copy_out` out of the try | 4; 5; 1 |
+| L1 | no retry; failure past it empty; admission's reason dropped, ignored; either final row, or the count, 0; a tick's drain raising | 2; 1; 1; 1; 1; 1; 2; 2 |

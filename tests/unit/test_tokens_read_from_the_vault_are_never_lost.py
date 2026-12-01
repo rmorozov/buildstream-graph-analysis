@@ -13,13 +13,13 @@ CEILING = 4  # the vault holds CEILING - 1
 _n = pool._readable_tokens
 
 
-def _eio_on_second_read(monkeypatch, fd):
+def _eio_from_second_read(monkeypatch, fd):
     real, calls = os.read, []
 
     def read(target, n):
         if target == fd:
             calls.append(target)
-            if len(calls) == 2:
+            if len(calls) >= 2:  # UX-1462 review 5: past every try - a single EIO is tried again
                 raise OSError(errno.EIO, "refused")
         return real(target, n)
 
@@ -52,7 +52,7 @@ def _final(ledger):
 
 def test_a_vault_read_failing_part_way_loses_nothing(tmp_path, monkeypatch):
     pc, broker, vault, ledger = _broker(tmp_path)
-    _eio_on_second_read(monkeypatch, vault)
+    _eio_from_second_read(monkeypatch, vault)
     assert _step(broker.tick) is None, "a failing read ends the drain, not the tick"
     assert _n(vault) == CEILING - 1, "the one read went home; the two unread never left"
     pc.stop()
@@ -87,7 +87,7 @@ def _admission(tmp_path):
 
 def test_an_admission_read_failing_part_way_loses_nothing(tmp_path, monkeypatch):
     broker, vault, a = _admission(tmp_path)
-    _eio_on_second_read(monkeypatch, vault)
+    _eio_from_second_read(monkeypatch, vault)
     assert _step(broker.tick) is None
     assert (_n(vault), _n(a)) == (CEILING - 2, 1), "the one read admitted a.bst"
 

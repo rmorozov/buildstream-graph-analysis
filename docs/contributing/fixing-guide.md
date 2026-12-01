@@ -389,6 +389,9 @@ tools/nix_store_fetch.py     the examples' pinned make, fetched and
 tools/nix_closure.py         a pin's whole closure, walked through the
                          narinfos and staged at its own store paths, so
                          the tree names nothing it does not carry (UX-927)
+tools/compat_clients.py      the modern jobserver clients pinned as
+                         closures, run through their own loader, for
+                         the compatibility guards (UX-1480)
 tools/nix_toolchain.py       the toolchain axis's own pins - gcc, binutils
                          and cmake as whole closures, and the prefixes
                          and loader derived from what is staged (UX-925)
@@ -584,6 +587,7 @@ tests/cdp.mjs              headless Chrome over CDP, no dependencies (UX-257)
 tests/browser.py           what drives it from a test; every geometric claim goes through here
 tests/pages.py             the exported page every browser guard measures - the *snapshot* is copied, not the run (UX-359)
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)
+tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summed over time, and the pinned clients (UX-1480)
 tests/skip_reasons.py      every skip reason as *written*, parsed not grepped - the census reads what fired (UX-449)
 tests/installed_command_sweep.py  every documented command, run against an installed wheel (UX-325)
 tests/degenerate_store.py  a real store with one row damaged, for both readers (UX-335)

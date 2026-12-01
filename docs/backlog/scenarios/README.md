@@ -34,8 +34,11 @@ task file, which is the only place it ever lived twice.
 | UX-1376 | [`correlate` on a run with no Plane 2 answers in the format it was asked for](UX-1376-correlate-without-plane-2-answers-in-its-format.md) | cli | Low | R3 | 🔴 Not Started |
 | UX-1383 | [a dependabot pip pull request arrives with its lock](UX-1383-a-dependabot-pip-pr-arrives-with-its-lock.md) | guards | Medium | every dependabot pip bump | 🟡 In Progress |
 | UX-1405 | [the builders replay says when its durations were measured contended](UX-1405-the-builders-replay-says-its-durations-were-contended.md) | analysis | High | R5, R1 | 🟡 In Progress |
-| UX-1432 | [the Plane 2 report parses the whole raw log on one core, and only after the build](UX-1432-the-plane2-report-parses-on-one-core-after-the-build.md) | capture | High | R5 | 🟡 In Progress |
 | UX-1407 | [the claims register's completeness pattern does not see the short version spelling](UX-1407-the-claims-register-does-not-see-the-short-version-spelling.md) | guards | Low | the next bump | 🔴 Not Started |
+| UX-1437 | [the fold derives each command's facts up to four times per record](UX-1437-the-fold-derives-each-commands-facts-up-to-four-times.md) | capture | High | R5 | 🟡 In Progress |
+| UX-1438 | [the tail cannot say where the Plane 2 report's time goes](UX-1438-the-tail-cannot-say-where-the-plane2-reports-time-goes.md) | capture | Medium | R5 | 🟡 In Progress |
+| UX-1442 | [no document names the Plane 2 report's shards, the raw log's copy-out and gzip thread, or the tail's phases](UX-1442-no-document-names-the-plane2-reports-shard-protocol.md) | docs | Low | R5 | 🔴 Not Started |
+| UX-1443 | [the interrupt guide says whatever the build completed is analyzed; an interrupt in the raw log's copy-out analyzes nothing](UX-1443-the-interrupt-guide-says-a-capture-is-always-analyzed.md) | docs | Low | R5 | 🔴 Not Started |
 | UX-1485 | [a token costs a bounded number of operations](UX-1485-a-token-costs-a-bounded-number-of-operations.md) | capture | Medium | every jobserver capture with token-holding wrappers | 🔴 Not Started |
 | UX-1487 | [make -j1 leaves a wrapped lld unpinned](UX-1487-make-j1-leaves-a-wrapped-lld-unpinned.md) | capture | Medium | every wrapped lld under `make -j1` | 🔴 Not Started |
 

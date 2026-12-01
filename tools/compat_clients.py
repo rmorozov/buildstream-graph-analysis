@@ -6,8 +6,8 @@ the jobserver) are what a modern build runs and the host lacks. Each is
 a store path whose closure `nix_closure` stages under `--dest`; a shim
 per tool runs it through the closure's own loader with `--argv0` set to
 the shim, so `$(MAKE)` in a recipe names the shim, not an unrunnable
-store path. `shim()` is the guards' one door: absent means skip, unless
-`BGA_COMPAT_REQUIRED` is set (CI), where absent is a red.
+store path. `tests/jobserver_peak.client()` stages on first use, so a
+guard never skips for want of one.
 """
 
 import argparse
@@ -29,7 +29,6 @@ PINS = {
 }
 
 ENV_DIR = "BGA_COMPAT_DIR"
-ENV_REQUIRED = "BGA_COMPAT_REQUIRED"
 
 
 def default_dir() -> str:
@@ -70,7 +69,7 @@ def stage(dest: str, tools=None, cache_dir=None) -> dict:
 
 
 def shim(tool: str, dest=None):
-    """The staged shim's path, or None; the caller skips or reds on None."""
+    """The staged shim's path, or None when it is not staged."""
     path = os.path.join(dest or default_dir(), "shims", tool, tool)
     return path if os.access(path, os.X_OK) else None
 

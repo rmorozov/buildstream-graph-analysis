@@ -5,7 +5,7 @@ This is the mandatory entry point for any agent (human or LLM) picking up a task
 **Start at [`rules.md`](rules.md)** — every rule below as one line with
 its guard, an order of magnitude smaller than this file (`UX-505`). Come
 here for the paragraph behind the rule you are about to break: this file
-is ~60 KB because each one carries the incident that produced it, and
+is ~70 KB because each one carries the incident that produced it, and
 that is why it is trusted, not padding.
 
 **If you have limited context budget: read the card, then only the one task file you selected. Do not read `docs/spec/specification.md` end-to-end. Do not read the whole codebase. Every task file tells you exactly which line ranges to open.**

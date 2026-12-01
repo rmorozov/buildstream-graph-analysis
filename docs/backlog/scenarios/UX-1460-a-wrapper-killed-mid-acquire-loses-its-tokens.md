@@ -83,8 +83,6 @@ $ python3 -m pytest -q -n 3 tests/unit/test_a_wrapper_killed_mid_acquire_loses_n
 ```text
 $ python3 -m pytest -q -n 3 tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py
 100 passed in 42.45s
-$ grep -rlE "native_trace/wrappers|_common\.sh" tests --include=*.py | sort | wc -l
-16
 $ python3 -m pytest -q -n 3 $(grep -rlE "native_trace/wrappers|_common\.sh" tests --include=*.py | sort)
 301 passed in 73.66s
 ```
@@ -101,11 +99,8 @@ $ python3 -m pytest -q -n 3 $(grep -rlE "native_trace/wrappers|_common\.sh" test
 | M6 | the record-and-replay traps around the `acquire` row removed | 12 (the `ledger` shim, wrapper alone) |
 | M7 | release no longer writes the `acquire` row it owes | 72 |
 
-With `timeout` present the group signal never reaches `dd` (`timeout`
-calls `setpgid`), so M2 is only visible on the `no-timeout` PATH. The
-TERM-ignoring shim sets `trap '' TERM` itself: a first version that
-relied on the read's own ignore stayed green under M5 (100 passed),
-because `timeout` still terminated its child.
+M2 shows only on the `no-timeout` PATH (`timeout` calls `setpgid`); the
+TERM shim ignores TERM itself, or M5 stays green (100 passed).
 
 ### Deviation from the Required Fix
 
@@ -131,3 +126,21 @@ $ python3 -m pytest -q -n 2 tests/unit/test_a_wrapper_killed_mid_acquire_loses_n
 | the kill timer back on the read | 2 of 4 (`after-a-read`) |
 | the read runs whatever the probe returned | 2 (the TERM-ignoring `dd`, 8.3 s) |
 | the probe's `-s KILL` dropped (M5) | 2 (the TERM-ignoring `dd`) |
+
+### Review (2026-12-01): a refused `release` row minted the refund
+
+Gap: the bytes went back first and the `release` append's ENOSPC was
+`|| :`, so the audit refunded the open `acquire`: FIFO 3 -> 6. Close:
+the row lands first; a refused row keeps the bytes, exits non-zero, and
+the audit's refund is the only return; a refused `acquire` returns them
+itself. The audit is unchanged: a missing `release` now means the bytes
+never went back. Residual: a SIGKILL between the row and the bytes, or a
+refused byte write, loses them - not minted, and the final row reads
+`balanced: false`. `test_a_refused_release_row_mints_no_token.py`: 4 of
+6 red on 30daecb5 (FIFO 6), 6 passed after; 362 across the wrapper files.
+
+| mutation | reddened |
+|---|---|
+| a refused `release` still returns the bytes | 4 of 6 (FIFO 6) |
+| a refused `acquire` counted as logged | 2 (FIFO 0) |
+| the kept-token exit takes the tool's 0 | 4 |

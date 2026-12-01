@@ -926,7 +926,7 @@ class Broker:
 
     def _holder_tail(self) -> _HolderTail:
         if self._holders is None:
-            self._holders = _HolderTail(self.ledger_path)
+            self._holders = _HolderTail(self.ledger_path or "")
         return self._holders
 
     def _close_holders_of(self, element: str) -> None:

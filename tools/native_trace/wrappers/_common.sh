@@ -2,7 +2,7 @@
 # will not read the pipe holds tokens instead". `bga_run_wrapped
 # <threads|dashj> "$@"` is the one entry point: find the real tool past
 # this directory on PATH, read MAKEFLAGS for a jobserver auth, acquire
-# up to $BST_TRACE_WRAPPER_CAP tokens non-blockingly (bounded 50ms),
+# up to $BST_TRACE_WRAPPER_CAP tokens non-blockingly (a 50ms-bounded probe first),
 # run the tool with that width plus its own implicit token, and return
 # exactly the tokens read - via a trap, so a killed *child* still
 # leaves the wrapper (the parent, running the tool as a foreground job

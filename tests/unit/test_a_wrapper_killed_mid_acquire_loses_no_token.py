@@ -197,18 +197,20 @@ def test_a_signal_before_anything_was_taken_writes_no_row(tmp_path, shell):
     os.close(fd)
 
 
-# UX-1460 review: the budget expiring after the read must not kill the handoff.
+# UX-1460 review: the budget expiring after the read must not kill the handoff; one expiring
+# before it (a stalled probe) takes nothing and runs the tool on its implicit token.
 HANDOFF_SHIMS = {
     "every-call": 'out=$("$REAL_DD" "$@" 2>/dev/null; printf x)\nsleep 0.8\nprintf %s "${out%x}"\n',
     "after-a-read": 'out=$("$REAL_DD" "$@" 2>/dev/null; printf x)\n[ -z "${out%x}" ] || sleep 0.8\nprintf %s "${out%x}"\n',
+    "stalled-probe": 'case " $* " in *" count=0 "*) exec sleep 8 ;; esac\nexec "$REAL_DD" "$@"\n',
 }
 
 
 @pytest.mark.parametrize("shell", SHELLS)
 @pytest.mark.parametrize("shim", sorted(HANDOFF_SHIMS))
 def test_a_budget_that_expires_after_the_read_loses_no_token(tmp_path, shell, shim):
-    """A `dd` slow to hand over what it read, under a 150 ms budget: the tokens reach the
-    wrapper and go back, or were never read - the pool ends at three either way."""
+    """Under a 150 ms budget: a `dd` slow to hand over what it read gives the wrapper all three;
+    a probe the budget expires (`every-call`, `stalled-probe`) means no read - the pool ends at three."""
     fifo = tmp_path / "jobserver"
     os.mkfifo(fifo)
     fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
@@ -232,11 +234,16 @@ def test_a_budget_that_expires_after_the_read_loses_no_token(tmp_path, shell, sh
         "BST_TRACE_JOBSERVER_LEDGER": str(ledger),
         "BGA_WRAPPER_ACQUIRE_MS": "150",
     }
+    start = time.monotonic()
     proc = subprocess.run([shutil.which(shell), str(WRAPPERS / "ld.lld")], env=env, timeout=20, capture_output=True)
+    took = time.monotonic() - start
     assert proc.returncode == 0, proc.stderr
     assert _readable(fd) == POOL, "a read the budget cut off after it took the tokens lost them"
-    if shim == "after-a-read":
-        rows = _rows(ledger)
-        assert [(row["event"], row["tokens"]) for row in rows] == [("acquire", POOL), ("release", POOL)]
-        assert width.read_text() == f"--threads={POOL + 1}", "the read past the budget is the wrapper's to use"
+    held = POOL if shim == "after-a-read" else 0
+    rows = _rows(ledger)
+    assert [(row["event"], row["tokens"]) for row in rows] == [("acquire", held), ("release", held)]
+    assert width.read_text() == f"--threads={held + 1}", (
+        "a read past the budget is the wrapper's; none, the implicit token"
+    )
+    assert took < 4, f"the budget held the wrapper {took:.1f} s"
     os.close(fd)

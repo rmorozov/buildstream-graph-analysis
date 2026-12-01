@@ -222,3 +222,40 @@ def test_a_proxy_read_failing_mid_drain_refunds_only_what_it_read(tmp_path, monk
     final = _final(ledger)
     assert (final["vault"], final["lent"], final["debt"], final["balanced"]) == (CEILING - 1, 0, 0, True)
     assert final["refills"] == {"sandbox_exit": 0, "wrapper_audit": 0, "drain_back": CEILING - 1}
+
+
+def test_a_sandbox_with_no_marker_is_drained_at_stop(tmp_path):
+    """bst has exited by stop and no sandbox lives: a proxy still lent is an exit."""
+    pc, broker, vault, ledger = _books(tmp_path)
+    broker.poll()
+    pc.stop()
+    broker.stop()
+    final = _final(ledger)
+    assert (final["vault"], final["lent"], final["debt"], final["balanced"]) == (CEILING - 1, 0, 0, True)
+    assert _held(vault, broker) == (CEILING - 1, 0)
+
+
+def test_a_proxy_stop_cannot_drain_reads_unbalanced(tmp_path, monkeypatch):
+    pc, broker, vault, ledger = _books(tmp_path)
+    proxy, real = broker.proxy_fds["a.bst"], os.read
+
+    def refused(fd, n):
+        if fd == proxy:
+            raise OSError(errno.EIO, "refused")
+        return real(fd, n)
+
+    monkeypatch.setattr(pool.os, "read", refused)
+    pc.stop()
+    broker.stop()
+    final = _final(ledger)
+    assert (final["vault"], final["lent"], final["debt"], final["balanced"]) == (0, 0, CEILING - 1, False)
+    monkeypatch.undo()
+    assert _held(vault, broker) == (0, CEILING - 1), "never refunded from nothing"
+
+
+def test_tokens_still_lent_at_the_final_row_read_unbalanced(tmp_path):
+    pc, broker, _vault, ledger = _books(tmp_path)
+    pc.stop()
+    broker._write_final()
+    final = _final(ledger)
+    assert (final["vault"], final["lent"], final["balanced"]) == (0, CEILING - 1, False)

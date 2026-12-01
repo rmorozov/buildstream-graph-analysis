@@ -1304,12 +1304,14 @@ class Broker:
         for name in names:
             if not name.endswith(".done"):
                 continue
-            element = name[: -len(".done")]
-            with self._done_lock:  # UX-1462 review 2: a poll thread past its join and stop() scan at once
-                if element in self._done_seen:
-                    continue
-                self._done_seen.add(element)
-            self.note_done(element)
+            self._exit_once(name[: -len(".done")])
+
+    def _exit_once(self, element: str) -> None:
+        with self._done_lock:  # UX-1462 review 2: a poll thread past its join and stop() scan at once
+            if element in self._done_seen:
+                return
+            self._done_seen.add(element)
+        self.note_done(element)
 
     def _maybe_refresh_pid_to_element(self) -> None:
         """UX-854: the tracer's own `read_pid_to_element` re-streams the
@@ -1349,13 +1351,15 @@ class Broker:
                 self._thread.join(timeout=2.0)
             self.stopped = not self._thread.is_alive()
         self._scan_done()  # UX-1462 review 2: a sandbox that exited after the last poll drains before the books
+        for element in [element for element, tokens in self.granted.items() if tokens]:
+            self._exit_once(element)  # bst has exited by stop: a proxy still lent, its marker never written
         self._settle()
         self._audit_wrapper_leaks(self.pid_to_element)  # UX-1462: the same last audit, the broker's own
         self._write_final()
 
     def _write_final(self) -> None:
-        """UX-1462: vault + lent == the controller's pool, read once both stopped; `lent` holds the holders' tokens.
-        An unpaid exit refund is `debt`, beside them in the sum and never balanced (UX-1462 review)."""
+        """UX-1462: vault == the controller's pool, read once both stopped. An unpaid exit refund is `debt`
+        (UX-1462 review), a token still lent at the final row `lent`: either one reads unbalanced (review 2)."""
         if not self.ledger_path or self._holders is None:
             return
         refills, controller = _refills_by_cause(self.ledger_path)
@@ -1372,7 +1376,7 @@ class Broker:
             "outstanding": sum(tokens for _tool, tokens, _element in holders.values()),
             "refills": refills,
             "surplus": controller.get("surplus", 0) + self.surplus,
-            "balanced": None if pool is None else vault + lent + debt == pool and not debt,
+            "balanced": None if pool is None else vault == pool and not lent and not debt,
             "t": time.time(),
         }
         _append_row(self.ledger_path, row)

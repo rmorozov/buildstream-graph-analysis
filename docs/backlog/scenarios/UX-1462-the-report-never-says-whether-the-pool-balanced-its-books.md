@@ -131,6 +131,9 @@ then 0.02 MiB. Out of scope: `report_block`'s `jobserver_ledger` (UX-847), 56.4 
 - Hold 3: EIO on a proxy's second read repaid all 3 with 2 still in it (5
   physical, balanced). The unread part is `undrained`, re-read each tick and
   at stop, never refunded: 2 of 2 red at 315794bc (vault 3, proxy 2).
+- Hold 2: no `.done` marker at all read vault 0, `lent` 3, balanced. Stop
+  exits every proxy still lent; `balanced` needs `lent` 0: 3 of 3 red at
+  9df764c7. The UX-1462 broker case now reads (5, 0, 5); M2's broker half is `not lent`.
 
 | finding | mutation | reddened |
 |---|---|---|
@@ -141,3 +144,4 @@ then 0.02 MiB. Out of scope: `report_block`'s `jobserver_ledger` (UX-847), 56.4 
 | hold 5 | the `.done` check-then-add without its lock | 1 of 6 (two exits) |
 | hold 6 | `landed` attached as 0; `_landed` reads 0 | 1; 1 of 7 |
 | hold 3 | a failing read ends the drain clean; no re-read; `_repay` refunds `undrained` | 2; 3; 2 |
+| hold 2 | no exit at stop; `vault + lent == pool`; a failing read ends the drain clean | 3; 1; 3 |

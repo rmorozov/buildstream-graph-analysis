@@ -9,6 +9,7 @@ import json
 import os
 
 from tools.jobserver import pool, report_block
+from tools.jobserver.ledger import summarize_jobserver_leaks
 
 CEILING = 4  # the vault holds CEILING - 1
 
@@ -41,8 +42,11 @@ def _final(ledger):
 
 
 def test_a_refused_exit_refund_is_paid_on_a_later_tick(tmp_path, monkeypatch):
+    """UX-1462 review 2: a.bst's make keeps one token, so the debt is 2 drained and 1 held by no one -
+    one leak incident, whatever the retries, and each cause's refill under its own name."""
     monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.01)
     pc, broker, vault, ledger = _books(tmp_path)
+    assert len(os.read(broker.proxy_fds["a.bst"], 1)) == 1, "the element's make holds one and exits"
     filler = _fill(vault)
     broker.note_done("a.bst")
     assert len(os.read(vault, filler)) == filler, "the vault has room again"
@@ -53,7 +57,9 @@ def test_a_refused_exit_refund_is_paid_on_a_later_tick(tmp_path, monkeypatch):
     broker.stop()
     final = _final(ledger)
     assert (final["vault"], final["lent"], final["debt"], final["balanced"]) == (CEILING - 1, 0, 0, True)
-    assert final["refills"]["sandbox_exit"] == CEILING - 1
+    assert final["refills"] == {"sandbox_exit": 1, "wrapper_audit": 0, "drain_back": CEILING - 2}
+    assert summarize_jobserver_leaks(str(ledger)) == (1, 1), "published: one incident, one token refilled"
+    assert (broker.leaks, broker.tokens_refilled) == (1, 1)
 
 
 def test_an_unpaid_debt_never_reads_balanced(tmp_path, monkeypatch):

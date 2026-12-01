@@ -562,6 +562,8 @@ def _refills_by_cause(path: str) -> tuple[dict, dict]:
             continue
         if row.get("event") == "drain":
             causes["drain_back"] += tokens
+        elif row.get("event") == "repaid" and row.get("cause") in causes:  # UX-1462 review 2: a late refill
+            causes[row["cause"]] += tokens
         elif row.get("event") == "leaked":
             causes["sandbox_exit" if row.get("pid") is None else "wrapper_audit"] += tokens
     return causes, final
@@ -959,7 +961,7 @@ class Broker:
         # tokens back to the still-running element's proxy).
         self.leaks = 0
         self.tokens_refilled = 0
-        self.debt: dict[str, int] = {}  # UX-1462 review: exit refunds the vault has not taken yet
+        self.debt: dict[str, dict[str, int]] = {}  # UX-1462 review: exit refunds unpaid, by cause
         self.ledger_path = ledger_path
         self._holders = _HolderTail(ledger_path) if ledger_path else None
         self.decisions_path = scratch.get("decisions")
@@ -1065,32 +1067,41 @@ class Broker:
         if surplus:
             self.surplus += surplus
             self._log({"event": "surplus", "element": element, "tokens": surplus, "t": time.time()})
-        if drained:
-            drained = _put_tokens(self.global_fd, drained)
-            self.granted[element] -= drained
-            self.drains += 1
-            self._log({"event": "drain", "element": element, "tokens": drained, "t": time.time()})
-        leaked, self.granted[element] = self.granted[element], 0
-        if leaked > 0:
-            self.debt[element] = self.debt.get(element, 0) + leaked
+        missing, self.granted[element] = self.granted[element] - drained, 0
+        self._owe(element, "drain_back", drained)
+        self._owe(element, "sandbox_exit", missing)
+        if element in self.debt:
             self._repay(element, first=True)
         self._close_holders_of(element)
 
+    def _owe(self, element: str, cause: str, tokens: int) -> None:
+        """UX-1462 review 2: the refund `element`'s exit owes the vault, by cause - `drain_back` the
+        proxy's own bytes, `sandbox_exit` those a holder gone with the sandbox took."""
+        if tokens > 0:
+            owed = self.debt.setdefault(element, {})
+            owed[cause] = owed.get(cause, 0) + tokens
+
     def _repay(self, element: str, first: bool = False) -> None:
-        """UX-1462 review: an exited element's refund is a debt until the vault takes it, retried every tick;
-        a retry that lands nothing writes no row."""
-        owed = self.debt.pop(element)
-        try:
-            landed = _put_tokens(self.global_fd, owed)
-        except OSError:
-            landed = 0
-        if landed < owed:
-            self.debt[element] = owed - landed
-        self.leaks += first
-        self.tokens_refilled += landed
-        if landed or first:
-            row = {"event": "leaked", "element": element, "pid": None, "tokens": landed, "t": time.time()}
-            self._log(row | _shortfall(owed, landed))
+        """UX-1462 review: an exited element's refund is a debt until the vault takes it, retried every tick.
+        Review 2: the first attempt is the incident - a `drain` row, and one `leaked` row for a holder's
+        tokens; a later landing is a `repaid` row naming its cause, never a second incident."""
+        for cause, owed in sorted(self.debt.pop(element).items()):
+            try:
+                landed = _put_tokens(self.global_fd, owed)
+            except OSError:
+                landed = 0
+            if landed < owed:
+                self._owe(element, cause, owed - landed)
+            self.tokens_refilled += landed if cause == "sandbox_exit" else 0
+            row = {"element": element, "tokens": landed, "t": time.time()}
+            if first and cause == "drain_back":
+                self.drains += 1
+                self._log({"event": "drain"} | row | _shortfall(owed, landed))
+            elif first:
+                self.leaks += 1
+                self._log({"event": "leaked", "pid": None} | row | _shortfall(owed, landed))
+            elif landed:
+                self._log({"event": "repaid", "cause": cause} | row)
 
     @staticmethod
     def _holder_element(key: tuple, element: str, pid_to_element: dict) -> Optional[str]:
@@ -1306,7 +1317,7 @@ class Broker:
         refills, controller = _refills_by_cause(self.ledger_path)
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         vault, lent, pool = _readable_tokens(self.global_fd), sum(self.granted.values()), controller.get("pool")
-        debt = sum(self.debt.values())
+        debt = sum(sum(owed.values()) for owed in self.debt.values())
         row = controller | {
             "event": "final",
             "source": "broker",

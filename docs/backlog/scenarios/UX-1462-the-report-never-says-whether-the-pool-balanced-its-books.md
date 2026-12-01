@@ -136,9 +136,14 @@ jobserver selection at 50047461: 330 passed, 2 skipped (no `bst`).
   cold in the guard: 2 of 12 red on 8a03c24b, 13 passed (1.09 MiB).
 - G3: a `.done` marker after the last poll was never read: vault 0, `lent`
   3, balanced. `Broker.stop()` scans markers first: 1 of 3 red, 3 passed.
+- G4: a delayed drain read as two leaks, all `sandbox_exit`. The debt is
+  tagged by cause; a late landing is a `repaid` row, never an incident. 2
+  drained + 1 held by no one: 1 of 3 red (`sandbox_exit` 3), 3 passed.
 
 | finding | mutation | reddened |
 |---|---|---|
 | G2 | the tail reads `handle.read()` whole | 2 of 13 (17.3 MiB) |
 | G2 | a row split across reads loses its first part | 1 (the 7-byte reads) |
 | G3 | the marker scan after the final row, or none | 1 each |
+| G4 | a repayment written as `leaked`; a drain owed as `sandbox_exit` | 1 each |
+| G4 | `repaid` rows left out of the refills, or of the published leaks | 1 each |

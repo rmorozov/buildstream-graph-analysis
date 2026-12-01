@@ -228,14 +228,17 @@ def summarize_jobserver_ledger(path: str, ceiling: int) -> tuple[int, int, int]:
 def summarize_jobserver_leaks(path: str) -> tuple[int, int]:
     """`(leaks, tokens_refilled)` from a `PoolController` ledger's own
     `leaked` rows (UX-852) - the same skip-per-row tolerance as
-    `summarize_jobserver_ledger` for the shapes this file shares."""
+    `summarize_jobserver_ledger` for the shapes this file shares. UX-1462
+    review 2: a `repaid` row refills a leak already counted, never a new one."""
     leaks, tokens_refilled = 0, 0
     for row in iter_jsonl_rows(path):
         try:
+            if row["event"] == "repaid" and row["cause"] != "drain_back":
+                tokens_refilled += int(row["tokens"])
             if row["event"] != "leaked":
                 continue
             tokens_refilled += int(row["tokens"])
-        except (ValueError, KeyError):
+        except (ValueError, KeyError, TypeError):
             continue
         leaks += 1
     return leaks, tokens_refilled

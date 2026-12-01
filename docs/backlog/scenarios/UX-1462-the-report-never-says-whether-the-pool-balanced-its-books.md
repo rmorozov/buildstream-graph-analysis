@@ -99,8 +99,6 @@ $ python3 -m pytest -q -n 2 $(grep -l "jobserver\.pool\|jobserver import\|tools.
 217 passed, 1 warning in 18.00s
 ```
 
-Touching selection: 3090 passed, 1 red (the README row added at the merge).
-
 ### Mutations verified red and reverted (11)
 
 | # | mutation | reddened |
@@ -117,11 +115,9 @@ Touching selection: 3090 passed, 1 red (the README row added at the merge).
 | M10 | the controller's `_write_final` re-parses the ledger, not `self._holders` | 1 of 12: the refused `leaked` row, controller |
 | M11 | the broker's `_write_final` re-parses the ledger | 1 of 12: the refused `leaked` row, broker |
 
-**Verifier hold, answered.** A holder SIGKILLed after the last audit
-read `balanced: True` at stop, its tokens counted as outstanding; M6
-and M7 are the guard on the last audit each stop now runs. The blind
-verifier's cause swap and `surplus: 0` stayed green on a 3/3 fixture
-and an unasserted surplus; M8 and M9 now redden.
+**Verifier hold, answered.** A holder SIGKILLed after the last audit read
+`balanced: True` at stop; M6 and M7 guard the last audit each stop runs.
+The blind verifier's cause swap and `surplus: 0` stayed green; M8, M9 redden.
 
 **Merge seam (round branch `5479ad5d`).** Each `_write_final` reads the
 audit's settled `_HolderTail`: a refill whose `leaked` row hit ENOSPC
@@ -131,18 +127,29 @@ re-parsed as outstanding 2, `balanced: False`; now `12 passed in 0.22s`.
 
 None.
 
-### Review (2026-12-01): a refused exit refund stayed in `lent`
+### Review (2026-12-01): a refused exit refund; a ledger read whole
 
-Gap: `note_done` wrote back what the vault took and left the rest in
-`granted`, never retried: vault and proxy 0, `lent: 3`, `balanced: true`.
-Close: the remainder is `debt`, out of `lent`, repaid on every broker
-tick and at stop (a `leaked` row only when tokens land); the final row
-carries `debt` and is balanced only at zero.
-`test_an_exit_refund_the_vault_refused_is_a_debt_retried.py`: 2 of 2 red
-on 30daecb5, 2 passed after; 325 across the 38 pool and ledger files.
+F3 gap: `note_done` left what the vault refused in `granted`, never
+retried: vault and proxy 0, `lent: 3`, `balanced: true`. Close: the rest
+is `debt`, out of `lent`, repaid every broker tick and at stop (a
+`leaked` row when tokens land); the final row carries `debt`, balanced
+only at zero. `test_an_exit_refund_the_vault_refused_is_a_debt_retried.py`:
+2 of 2 red on 30daecb5, 2 passed after.
 
-| mutation | reddened |
-|---|---|
-| no retry in `Broker.tick` | 1 of 2 (vault 0 after the tick) |
-| `balanced` ignores an unpaid `debt` | 1 (the unpaid case) |
-| the refund left in `granted` as well | 2 |
+F6 gap: `jsonl_rows` built a list for every reduction. Close:
+`iter_jsonl_rows` streams the books, moves, leaks, `rss` holds and both
+`final` rows (one pass for refills and the controller's row). Residual:
+the report's raw `jobserver_ledger` is the whole ledger by contract
+(UX-847). `test_reading_the_books_streams_the_ledger.py`, 50,000 rows:
+5 of 6 red on 30daecb5 (peak 38.0 MiB each), 6 passed after (0.02 MiB).
+Both: 331 passed, 2 skipped across the 41 pool and ledger files.
+
+| finding | mutation | reddened |
+|---|---|---|
+| F3 | no retry in `Broker.tick` | 1 of 2 (vault 0 after the tick) |
+| F3 | `balanced` ignores an unpaid `debt` | 1 (the unpaid case) |
+| F3 | the refund left in `granted` as well | 2 |
+| F6 | the finals' pass over `list(...)` | 1 of 6 (38.0 MiB) |
+| F6 | the books over `jsonl_rows` | 1 |
+| F6 | `iter_jsonl_rows` over `readlines()` | 5 |
+| F6 | the books keep the first `final` row | 1 (the last-row case) |

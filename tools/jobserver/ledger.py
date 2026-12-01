@@ -12,7 +12,7 @@ import os
 import statistics
 from typing import Optional
 
-from ._jsonl import jsonl_rows
+from ._jsonl import iter_jsonl_rows, jsonl_rows
 from .pool import _PSI_CPU_PATH, _PSI_MEMORY_PATH
 
 #: `UX-892`: how many points one element's width series may publish.
@@ -211,7 +211,7 @@ def summarize_jobserver_ledger(path: str, ceiling: int) -> tuple[int, int, int]:
     """
     moves, pool_min, pool_max = 0, ceiling - 1, ceiling - 1
     seen = False
-    for row in jsonl_rows(path):
+    for row in iter_jsonl_rows(path):
         try:
             pool = row["pool"]
             action = row["action"]
@@ -230,7 +230,7 @@ def summarize_jobserver_leaks(path: str) -> tuple[int, int]:
     `leaked` rows (UX-852) - the same skip-per-row tolerance as
     `summarize_jobserver_ledger` for the shapes this file shares."""
     leaks, tokens_refilled = 0, 0
-    for row in jsonl_rows(path):
+    for row in iter_jsonl_rows(path):
         try:
             if row["event"] != "leaked":
                 continue
@@ -244,7 +244,9 @@ def summarize_jobserver_leaks(path: str) -> tuple[int, int]:
 def count_rss_withheld(path: str) -> int:
     """UX-1134: `hold` rows the no-plan `MemoryGate` caused (`rss ...` reason)."""
     return sum(
-        1 for row in jsonl_rows(path) if row.get("action") == "hold" and str(row.get("reason", "")).startswith("rss ")
+        1
+        for row in iter_jsonl_rows(path)
+        if row.get("action") == "hold" and str(row.get("reason", "")).startswith("rss ")
     )
 
 
@@ -255,10 +257,12 @@ CONSERVATION_KEYS = ("balanced", "ceiling", "pool", "vault", "lent", "debt", "ho
 def summarize_jobserver_books(path: Optional[str]) -> dict:
     """UX-1462: the last `final` row (the broker's when one ran, it stops second) as
     `conservation` and `leaks_by_cause`; UX-1463's `token_seconds` beside them; all `None` with no row."""
-    finals = [row for row in jsonl_rows(path) if isinstance(row, dict) and row.get("event") == "final"]
-    if not finals:
+    final = None
+    for row in iter_jsonl_rows(path):
+        if isinstance(row, dict) and row.get("event") == "final":
+            final = row
+    if final is None:
         return {"conservation": None, "leaks_by_cause": None, "token_seconds": None}
-    final = finals[-1]
     return {
         "conservation": {key: final.get(key) for key in CONSERVATION_KEYS},
         "leaks_by_cause": final.get("refills"),

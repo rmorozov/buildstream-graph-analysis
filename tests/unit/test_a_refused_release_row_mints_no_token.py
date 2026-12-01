@@ -12,6 +12,7 @@ import subprocess
 import pytest
 
 from tools.jobserver import pool
+from tools.jobserver.ledger import read_jobserver_ledger
 
 NO_SHELL = "this shell is not installed on the host"
 SHELLS = [pytest.param(sh, marks=pytest.mark.skipif(not shutil.which(sh), reason=NO_SHELL)) for sh in ("dash", "bash")]
@@ -48,7 +49,7 @@ def _broker(tmp_path, fd, ledger):
 
 
 def _final(ledger):
-    return [row for row in pool.jsonl_rows(str(ledger)) if row.get("event") == "final"][-1]
+    return [row for row in read_jobserver_ledger(str(ledger)) if row.get("event") == "final"][-1]
 
 
 @pytest.mark.parametrize("shell", SHELLS)
@@ -59,7 +60,7 @@ def test_a_refused_release_row_leaves_the_refund_to_the_audit(tmp_path, shell, a
     owner = auditor(tmp_path, vault, ledger)
     link.symlink_to(ledger)
     proc = _wrapper(tmp_path, shell, fifo, link, refuse_after_acquire=True)
-    assert [row["event"] for row in pool.jsonl_rows(str(ledger))] == ["acquire"], "only the release was refused"
+    assert [row["event"] for row in read_jobserver_ledger(str(ledger))] == ["acquire"], "only the release was refused"
     owner.stop()
     assert pool._readable_tokens(vault) == CEILING - 1, "returned once: by the audit, never by both"
     assert proc.returncode != 0, "a wrapper that kept its tokens does not report success"

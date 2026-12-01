@@ -20,7 +20,7 @@ import threading
 import time
 from typing import Callable, Optional, Union
 
-from ._jsonl import jsonl_rows
+from ._jsonl import iter_jsonl_rows
 from .decisions import JOBSERVER_PINNED
 from .memory import MemoryGate, read_build_memory
 
@@ -528,18 +528,24 @@ def _namespace_unsure(key: tuple) -> bool:
     return bool(pidns and pidns != _host_pid_namespace()) or bool(inv and not pidns)
 
 
-def _refills_by_cause(rows: list) -> dict:
-    """UX-1462: tokens written back, by what returned them; `surplus` is a mint, never a refill."""
+def _refills_by_cause(path: str) -> tuple[dict, dict]:
+    """UX-1462: tokens written back, by what returned them; `surplus` is a mint, never a refill.
+    Beside them the last `final` row, `{}` with none - one streamed pass (UX-1462 review)."""
     causes = {"sandbox_exit": 0, "wrapper_audit": 0, "drain_back": 0}
-    for row in rows:
-        tokens = row.get("tokens") if isinstance(row, dict) else None
+    final: dict = {}
+    for row in iter_jsonl_rows(path):
+        if not isinstance(row, dict):
+            continue
+        if row.get("event") == "final":
+            final = row
+        tokens = row.get("tokens")
         if not isinstance(tokens, int):
             continue
         if row.get("event") == "drain":
             causes["drain_back"] += tokens
         elif row.get("event") == "leaked":
             causes["sandbox_exit" if row.get("pid") is None else "wrapper_audit"] += tokens
-    return causes
+    return causes, final
 
 
 class PoolController:
@@ -871,7 +877,7 @@ class PoolController:
             "debt": 0,
             "holders": len(holders),
             "outstanding": outstanding,
-            "refills": _refills_by_cause(jsonl_rows(self.ledger_path)),
+            "refills": _refills_by_cause(self.ledger_path)[0],
             "surplus": self.surplus_max,
             "balanced": None if self.broker_owns_audit else vault + outstanding == self.pool,
             "idle_token_s": round(self.idle_token_s, 3),
@@ -1276,8 +1282,7 @@ class Broker:
         An unpaid exit refund is `debt`, beside them in the sum and never balanced (UX-1462 review)."""
         if not self.ledger_path or self._holders is None:
             return
-        rows = jsonl_rows(self.ledger_path)
-        controller = next((row for row in reversed(rows) if isinstance(row, dict) and row.get("event") == "final"), {})
+        refills, controller = _refills_by_cause(self.ledger_path)
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         vault, lent, pool = _readable_tokens(self.global_fd), sum(self.granted.values()), controller.get("pool")
         debt = sum(self.debt.values())
@@ -1289,7 +1294,7 @@ class Broker:
             "debt": debt,
             "holders": len(holders),
             "outstanding": sum(tokens for _tool, tokens, _element in holders.values()),
-            "refills": _refills_by_cause(rows),
+            "refills": refills,
             "surplus": controller.get("surplus", 0) + self.surplus,
             "balanced": None if pool is None else vault + lent + debt == pool and not debt,
             "t": time.time(),

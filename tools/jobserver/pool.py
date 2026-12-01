@@ -71,6 +71,9 @@ JOBSERVER_BROKER_INTERVAL_S = 0.1
 #: UX-1458: an `error` row's text is cut here, so one error cannot grow the ledger by its message.
 _ERROR_TEXT_MAX = 200
 
+#: UX-1462 review 2: `_HolderTail` reads a backlog this much at a time, never whole.
+_TAIL_CHUNK = 1 << 18
+
 #: UX-1457: how long one token write waits on a full FIFO before handing back the count that landed.
 _PUT_WAIT_S = 0.5
 
@@ -345,16 +348,22 @@ class _HolderTail:
                     self.offset, self.last_line, self.outstanding = 0, b"", {}
                 self.inode = os.fstat(handle.fileno()).st_ino
                 handle.seek(self.offset)
-                chunk = handle.read()
+                carry = b""
+                while chunk := handle.read(_TAIL_CHUNK):  # UX-1462 review 2: a cold backlog in bounded reads
+                    carry = self._take(carry + chunk)
         except OSError:
             return self.outstanding
-        complete = chunk.rfind(b"\n") + 1  # a half-written last row waits for its newline
+        return self.outstanding
+
+    def _take(self, chunk: bytes) -> bytes:
+        """Apply `chunk`'s complete rows; a half-written last row waits for its newline, returned."""
+        complete = chunk.rfind(b"\n") + 1
         if complete:
             self.last_line = chunk[: complete - 1].rsplit(b"\n", 1)[-1][-64:]
         self.offset += complete
         for line in chunk[:complete].splitlines():
             self._apply(line)
-        return self.outstanding
+        return chunk[complete:]
 
     def _same_file(self, handle) -> bool:
         """The inode read before, at least `offset` long, still holding the bytes read last before it."""

@@ -468,3 +468,51 @@ with open(out_path, "w", encoding="utf-8") as out:
         out.write(f"START {head.format(pid, t)} cmd={cmd}\n")
         out.write(f"END {head.format(pid, t + 0.0005)} utime=0.01 stime=0.0 maxrss_kb=2048 cmd={cmd}\n")
 ```
+
+#### Compressed (second review of #358)
+
+A snapshot keeps its trace as gzip, and a gzip cannot be sampled in place, so
+the sample read 0.0 and the skewed `.gz` still got four workers, each
+inflating the whole capture. When the log is gzipped and big enough for
+workers, `load_and_summarize` now inflates it once into the shard scratch
+beside the log. It samples that copy, and every reader uses it. The scratch is
+removed at `close`. If the inflation fails, the readers inflate their own
+copies as before. `genskewgz.py` (args: output, pids, path width;
+`565` gives 111,177,796 bytes, 70,026,998 at `gzip -6`):
+
+```python
+"""genskew's shape with one varied path per line, for a gzip that stays over 64 MiB; one sandbox."""
+import random, sys
+
+out_path, n, width = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 585
+rnd = random.Random(11)
+alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+head = "pid={} ppid=1 ts={:.9f} element=buildstream-build inv=inv-only"
+with open(out_path, "w", encoding="utf-8") as out:
+    for pid in range(2, n + 2):
+        t = 1000.0 + pid * 0.001
+        for kind, at, extra in (("START", t, ""), ("END", t + 0.0005, " utime=0.01 stime=0.0 maxrss_kb=2048")):
+            path = "".join(rnd.choices(alphabet, k=width))
+            out.write(f"{kind} {head.format(pid, at)}{extra} cmd=as --64 -o obj/unit.o src/{path}.s\n")
+```
+
+Four cores, interleaved base / head / fix, `uptime` before each (load
+1.43-3.19). The `p*` logs are `gzip -6` of the audit's, with the sidecars
+(`INV=1`):
+
+```text
+skewgz.gz (70.0 MB), 5 runs   base 3.254 s (3.013-3.444)  head 4.210 s (4.173-4.367)  fix 3.130 s (2.894-3.182)
+p1m.gz (155.5 MB), 2 runs     base 72.1 / 70.4 s          head 36.8 / 36.3 s          fix 34.5 / 34.9 s
+p2m.gz (303.1 MB), once       base 147.3 s                head 72.0 s                 fix 67.7 s
+p250k.gz (40.0 MB), once      base 28.3 s                 head 24.6 s                 fix 26.3 s   (under 64 MiB: serial in all three)
+```
+
+Sorted-key sha256: skewgz `c88b6c1920fc8484` at all three trees and at fix
+`SHARDS=1`; p1m `dd4a0b7e01ba8062`, p2m `3d130fe8824af3a0` and p250k
+`457aa26224673c64` at head and fix, the plain logs' shas in Round 178. Base
+gives the pre-re-baseline shas. The serial gz report is not slower at head than
+at base: under cProfile at `SHARDS=1`, both take 10.98 s, with 20,637,954
+and 20,318,527 calls and 0.82 / 0.85 s in `zlib` across two inflations.
+Base's 2.159 s in the review is UX-1432's pid shards, which split the one
+sandbox. Inflating once also drops the serial path's second inflation for the
+opens: `opens wait` goes from 0.49 to 0.06 s.

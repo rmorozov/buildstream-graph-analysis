@@ -4014,6 +4014,19 @@ class _Workers:
         self._running.append(proc)
         return proc, out
 
+    def inflate(self) -> Optional[str]:
+        """The gzipped log inflated once into the scratch, for every reader; None when it cannot be."""
+        plain = os.path.join(self._scratch.name, "plane2.log")
+        try:
+            with gzip.open(self.path, "rb") as source, open(plain, "wb") as out:
+                shutil.copyfileobj(source, out, 1 << 20)
+        except (OSError, EOFError, zlib.error):  # each reader inflates its own, as before
+            with contextlib.suppress(OSError):
+                os.remove(plain)
+            return None
+        self.path = plain
+        return plain
+
     @staticmethod
     def parsed(started):
         """A fold worker's phase-A pickle, or None when it failed - the caller then parses that shard itself."""
@@ -4155,7 +4168,7 @@ def sampled_shard_share(raw_log_path: str, shards: int) -> float:
     size, counts = os.path.getsize(raw_log_path), [0] * shards
     with open(raw_log_path, "rb") as handle:
         if handle.read(2) == b"\x1f\x8b":
-            return 0.0  # no cheap seek into a gzip stream: sharded as before
+            return 0.0  # no cheap seek into a gzip stream: `load_and_summarize` inflates it, then asks again
         whole = size <= _SAMPLE_WINDOWS * _SAMPLE_BYTES
         for window in range(1 if whole else _SAMPLE_WINDOWS):
             handle.seek(0 if whole else size * window // _SAMPLE_WINDOWS)
@@ -9214,6 +9227,11 @@ def load_records(raw_log_path: str, merge: bool = True) -> list[dict]:
     return merge_record_streams(records) if merge else records
 
 
+def _gzipped(path: str) -> bool:
+    with open(path, "rb") as probe:
+        return probe.read(2) == b"\x1f\x8b"
+
+
 def _open_maybe_gzipped(path: str):
     """The raw log, compressed or not (`UX-330`).
 
@@ -9229,9 +9247,7 @@ def _open_maybe_gzipped(path: str):
     `.log` that happens to be compressed is the same file, and a
     reader who renamed it should not get a different answer.
     """
-    with open(path, "rb") as probe:
-        gzipped = probe.read(2) == b"\x1f\x8b"
-    if gzipped:
+    if _gzipped(path):
         return gzip.open(path, "rt", encoding="utf-8", errors="ignore")
     return open(path, encoding="utf-8", errors="ignore")
 
@@ -9268,13 +9284,16 @@ def load_and_summarize(
     workers = parallel_workers(raw_log_path)
     pool = _Workers(raw_log_path) if workers > 1 else None
     try:
-        opens_job = pool.start("opens") if pool else None
         # A list the fold empties, so the packed store dies at its `del`, not with this frame.
         with progress.part("records"):
+            path = pool.inflate() if pool and _gzipped(raw_log_path) else None  # UX-1439: inflated once, then sampled
+            workers = parallel_workers(path) if path else workers
+            path = path or raw_log_path
+            opens_job = pool.start("opens") if pool and workers > 1 else None
             progress.part_note(workers=workers)
             parsed_records = list(
                 parse_records(
-                    raw_log_path,
+                    path,
                     workers,
                     pool,
                     _correlates(invocation_log_path, plane1_log_path),
@@ -9284,10 +9303,11 @@ def load_and_summarize(
             if jobserver_reads is not None:
                 jobserver_reads.merge(parsed_records[0].reads)
         return _summarize_records(
-            raw_log_path,
+            path,
             parsed_records,
             pool,
             opens_job,
+            named=raw_log_path,
             project_dir=project_dir,
             invocation_log_path=invocation_log_path,
             plane1_log_path=plane1_log_path,
@@ -9306,6 +9326,7 @@ def _summarize_records(
     pool: Optional[_Workers],
     opens_job,
     *,
+    named: Optional[str] = None,
     project_dir: Optional[str],
     invocation_log_path: Optional[str],
     plane1_log_path: Optional[str],
@@ -9325,7 +9346,7 @@ def _summarize_records(
         # usual culprit); never something to report as "0 processes
         # traced".
         raise EmptyTraceError(
-            f"{raw_log_path}: no trace events could be parsed from this file. "
+            f"{named or raw_log_path}: no trace events could be parsed from this file. "
             "`report` expects a raw trace log (as written by `run --raw-log`). "
             "If this is a JSON report written by `run`, it is now rendered "
             "directly - this error means the file is neither."

@@ -191,3 +191,21 @@ cold; a gzipped log keeps its shards). Six interleaved runs, medians: skew base
 | the share check never applies | 2: no serial path, `pools` non-empty |
 | `PARALLEL_PARSE_MAX_SHARE` 0 / 1 | 2, the many-sandbox clause / 2, the one-sandbox clause |
 | every window read from offset 0 | 1: the in-turn log, windowed |
+
+**A compressed dominant sandbox (second review, 2026-12-01).** The sample reads
+0.0 for a gzip, so a one-sandbox `plane2.log.gz` over 64 MiB still started four
+workers: 2.159 s at base, 2.816 s at head in the review. A gzipped log that
+qualifies for workers is now inflated once into the shard scratch
+(`_Workers.inflate`), sampled there, and read from there by every worker, the
+opens worker and the fallbacks. Readings, from the audit's "Compressed" section:
+skewgz base 3.254 / head 4.210 / fix 3.130 s (medians of 5); p1m.gz 72.1 /
+36.8 / 34.5 s; p2m.gz 147.3 / 72.0 / 67.7 s; shas unchanged. Head serial is not
+slower than base serial: both take 10.98 s under cProfile. Base was pid-sharded.
+`TestAGzippedLogIsInflatedOnceAndSampled`:
+
+| mutation | failed |
+|---|---|
+| `inflate` returns None | 2: a worker on the `.gz`, both clauses |
+| the inflated copy not re-sampled | 1: the one-sandbox clause starts `opens` |
+| workers handed the `.gz`, not the copy | 1: the many-sandbox clause |
+| an `OSError` from inflating not caught | 1: `[Errno 28]` |

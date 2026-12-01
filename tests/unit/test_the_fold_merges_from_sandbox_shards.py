@@ -8,6 +8,7 @@ row 103.9 s -> see the task file's Outcome.
 
 import datetime
 import errno
+import gzip
 import json
 import math
 import pathlib
@@ -380,3 +381,67 @@ class TestADominantSandboxParsesSerially:
     def test_many_sandboxes_keep_their_shards(self, capture, tmp_path):
         assert tracer.parallel_workers(capture[0]) == 4
         assert tracer.parallel_workers(_one_sandbox(tmp_path / "in-turn.log", sandboxes=16)) == 4
+
+
+class TestAGzippedLogIsInflatedOnceAndSampled:
+    """A gzip cannot be sampled in place: it is inflated once into the shard scratch, sampled, and read from there."""
+
+    @pytest.fixture(autouse=True)
+    def _four_cpus_and_a_large_log(self, monkeypatch):
+        monkeypatch.setattr(tracer, "PARALLEL_PARSE_MIN_BYTES", 0)
+        monkeypatch.setattr(tracer, "usable_cpus", lambda: 4)
+        monkeypatch.setenv("BGA_NO_PROGRESS", "1")
+
+    @staticmethod
+    def _run(log, monkeypatch):
+        """The report, the `records` part, and each worker's job with the log it was given."""
+        started = []
+
+        class Watched(tracer._Workers):
+            def start(self, job, shard=0, shards=1):
+                started.append((job, self.path))
+                return super().start(job, shard, shards)
+
+        monkeypatch.setattr(tracer, "_Workers", Watched)
+        progress.reset_ledger()
+        with progress.timed("Plane 2 report"):
+            report = json.dumps(tracer.load_and_summarize(log))
+        records = next(p for p in progress.ledger()["phases"][0]["parts"] if p["name"] == "records")
+        return report, records, started
+
+    @staticmethod
+    def _gzipped(plain):
+        packed = plain + ".gz"
+        with open(plain, "rb") as source, gzip.open(packed, "wb") as out:
+            out.write(source.read())
+        return packed
+
+    def test_one_sandbox_starts_no_worker_and_gives_the_serial_report(self, tmp_path, monkeypatch):
+        log = self._gzipped(_one_sandbox(tmp_path / "skew.log"))
+        report, records, started = self._run(log, monkeypatch)
+        assert started == [] and records["workers"] == 1
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["skew.log", "skew.log.gz"], "the scratch stayed"
+        monkeypatch.setattr(tracer, "parallel_workers", lambda path: 1)
+        assert json.dumps(tracer.load_and_summarize(log)) == report
+
+    def test_many_sandboxes_shard_over_the_inflated_copy(self, capture, monkeypatch):
+        log = self._gzipped(capture[0])
+        report, records, started = self._run(log, monkeypatch)
+        assert records["workers"] == 4 and len(started) == 5
+        assert all(path.endswith("plane2.log") and not path.startswith(log) for _job, path in started)
+        monkeypatch.setattr(tracer, "parallel_workers", lambda path: 1)
+        assert json.dumps(tracer.load_and_summarize(log)) == report
+
+    def test_a_failed_inflation_reads_the_gzip_as_before(self, capture, monkeypatch):
+        log = self._gzipped(capture[0])
+
+        def full_disk(source, out, length=0):
+            out.write(source.read(100))
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        monkeypatch.setattr(tracer.shutil, "copyfileobj", full_disk)
+        report, records, started = self._run(log, monkeypatch)
+        assert records["workers"] == 4 and {path for _job, path in started} == {log}
+        assert not [p for p in pathlib.Path(log).parent.iterdir() if p.name.startswith(".bga-shards-")]
+        monkeypatch.setattr(tracer, "parallel_workers", lambda path: 1)
+        assert json.dumps(tracer.load_and_summarize(log)) == report

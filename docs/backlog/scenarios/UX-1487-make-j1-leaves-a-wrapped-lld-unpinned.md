@@ -112,5 +112,8 @@ load); a `: "$@"` per scanned arg reds 8 of 8, a string appended per rebuilt arg
 | gold pooled without the phases | gold pooled (7 threads at W=3, against 2) | 1 failed |
 | lld honours `--` again | lld `-o --` bare vs wrapped; `--` verbatim, sh and bash | 3 failed |
 
-Not covered: gold `-o -- a.o` writes `--no-threads` (the width goes before a `--` gold reads as `-o`'s operand; closing
-it needs gold's value-taking grammar); mold is not on the host, its last-wins is unmeasured.
+**Codex 2 (PR #361):** gold 1.16, `MAKEFLAGS=-j1`: bare `-r -o -- a.o` wrote `--`, wrapped `--no-threads`; `-o --plugin-opt=jobs=8` wrapped rc 1. The
+scan eats each value gold takes: the 176 of 681 spellings (`--help`'s 296 names, both dashes, letter runs) that say `missing argument` alone, held exact by
+`test_the_gold_scan_reads_gold_s_own_value_grammar`; bare = wrapped, real gold and lld 22, serial and pooled, 40 rows. Close: 69 files `1024 passed, 21 skipped`,
+also under `MAKELEVEL=1 MAKEFLAGS=`. Mutations (of 84): head 15; long names uneaten 5; letter runs 11; `-EL -dy -pie` as runs 1; `g i V )` in runs 1; `--oformat` 1.
+Not covered: a value option last in an @rsp; options `--help` hides; mold.

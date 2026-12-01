@@ -422,6 +422,39 @@ bga_linker_scan() {
                 eval "next=\${$((i + 1))-}"
                 bga_eat=$((i + 1))
                 case $next in jobs=*) bga_ltojobs=1 ;; esac ;;
+            -*=* | -EL | -dy | -pie | --?) ;;
+            --oformat | -optimize) bga_eat=$((i + 1)) ;;
+            -?*)
+                # gold 1.16's value-taking options (each says `missing argument` alone; UX-1487): an operand is no marker.
+                case ${arg#-} in
+                    Map | -Map | Tbss | -Tbss | Tdata | -Tdata | Trodata-segment | -Trodata-segment | Ttext | -Ttext | \
+                        Ttext-segment | -Ttext-segment | assert | -assert | auxiliary | -auxiliary | \
+                        build-id-chunk-size-for-treehash | -build-id-chunk-size-for-treehash | \
+                        build-id-min-file-size-for-treehash | -build-id-min-file-size-for-treehash | \
+                        compress-debug-sections | -compress-debug-sections | debug | -debug | defsym | -defsym | \
+                        dependency-file | -dependency-file | dynamic-linker | -dynamic-linker | dynamic-list | \
+                        -dynamic-list | entry | -entry | exclude-libs | -exclude-libs | export-dynamic-symbol | \
+                        -export-dynamic-symbol | filter | -filter | fini | -fini | format | -format | fuse-ld | -fuse-ld | \
+                        hash-bucket-empty-fraction | -hash-bucket-empty-fraction | hash-style | -hash-style | icf | -icf | \
+                        icf-iterations | -icf-iterations | incremental-base | -incremental-base | incremental-patch | \
+                        -incremental-patch | init | -init | just-symbols | -just-symbols | keep-unique | -keep-unique | \
+                        library | -library | library-path | -library-path | orphan-handling | -orphan-handling | \
+                        output | -output | print-symbol-counts | -print-symbol-counts | retain-symbols-file | \
+                        -retain-symbols-file | rosegment-gap | -rosegment-gap | rpath | -rpath | rpath-link | -rpath-link | \
+                        script | -script | section-ordering-file | -section-ordering-file | section-start | -section-start | \
+                        soname | -soname | sort-section | -sort-section | spare-dynamic-tags | -spare-dynamic-tags | \
+                        split-stack-adjust-size | -split-stack-adjust-size | stub-group-size | -stub-group-size | sysroot | \
+                        -sysroot | target2 | -target2 | thread-count | -thread-count | thread-count-final | \
+                        -thread-count-final | thread-count-initial | -thread-count-initial | thread-count-middle | \
+                        -thread-count-middle | trace-symbol | -trace-symbol | undefined | -undefined | unresolved-symbols | \
+                        -unresolved-symbols | version-script | -version-script | wrap | -wrap)
+                        bga_eat=$((i + 1)) ;;
+                    -*) ;;
+                    # Not a long option: a run of flag letters ending in a value letter takes the next word.
+                    *[befhlmouyzFILORTY])
+                        bga_mid=${arg%?}
+                        case ${bga_mid#-} in *[!dnpqrstvxEGMNSX\(]*) ;; *) bga_eat=$((i + 1)) ;; esac ;;
+                esac ;;
         esac
     done
 }

@@ -6,9 +6,12 @@ ThinLTO's backend jobs are bounded by the same allocation. Real-lld cases plant
 an invalid width in the response file or argv: lld validates only the last one.
 Review 3: every arg past a `--` is verbatim; `-flavor link` and `lld-link`
 take COFF's `/threads:W /opt:lldltojobs=W`. Codex: no recipe word is dropped.
+Codex 2: a word gold reads as an option's value is never a `--` or a plugin.
 """
 
+import re
 import shutil
+import string
 import struct
 import subprocess
 from pathlib import Path
@@ -240,13 +243,24 @@ def test_real_lld_22_links_coff_with_the_wrappers_width_last(tmp_path, name, pat
 CC = shutil.which("cc") or shutil.which("gcc")
 GOLD = shutil.which("ld.gold")
 # An output name spelled like a width (codex on PR #361): `-o --threads=8` once lost its operand to the drop.
-NAMED_LIKE_A_WIDTH = [("ld.lld", n) for n in ("--threads=8", "--thinlto-jobs=8", "--no-threads", "--")] + [
-    ("ld.gold", n) for n in ("--threads=8", "--no-threads", "--thread-count", "--thread-count-initial", "--threads")
+# Codex 2: a word gold's grammar takes as a value (`-o --`, `-Map --`, `-so --`) is no `--`, plugin or `jobs=`.
+OPERANDS = [
+    ("-o --", "--"),
+    ("-o --plugin-opt=jobs=8", "--plugin-opt=jobs=8"),
+    ("--output --", "--"),
+    ("-o o.o -Map --", "--"),
 ]
+NAMED_LIKE_A_WIDTH = (
+    [("ld.lld", f"-o {n}", n) for n in ("--threads=8", "--thinlto-jobs=8", "--no-threads")]
+    + [("ld.gold", f"-o {n}", n) for n in ("--threads=8", "--no-threads", "--thread-count", "--thread-count-initial")]
+    + [("ld.gold", "-o --threads", "--threads"), ("ld.gold", "-o --plugin=LLVMgold.so", "--plugin=LLVMgold.so")]
+    + [("ld.gold", "-o -plugin --", "-plugin"), ("ld.gold", "-so --", "--"), ("ld.lld", "-o -plugin", "-plugin")]
+    + [(tool, opts, name) for tool in ("ld.lld", "ld.gold") for opts, name in OPERANDS]
+)
 
 
-def _relocatable_link(tmp_path, tool, name, wrapped):
-    """`<tool> -r -o <name> a.o` under make -j1 (no auth), bare or wrapped; returns (rc, stderr, written)."""
+def _relocatable_link(tmp_path, tool, opts, wrapped, pooled):
+    """`<tool> -r <opts> a.o` under make -j1 (no auth) or make -j3, bare or wrapped; returns (rc, stderr, written)."""
     where = tmp_path / ("wrapped" if wrapped else "bare")
     bin_dir = where / "bin"
     bin_dir.mkdir(parents=True)
@@ -256,17 +270,54 @@ def _relocatable_link(tmp_path, tool, name, wrapped):
         (bin_dir / "ld.gold").symlink_to(GOLD)
     (where / "a.c").write_text("int f(int x) { return x; }\n")
     assert _run([CC, "-c", "a.c", "-o", "a.o"], cwd=where).returncode == 0
-    dirs = [WRAPPERS, bin_dir] if wrapped else [bin_dir]
-    env = {**jobserver_peak.clean_env(dirs), "MAKELEVEL": "1", "MAKEFLAGS": "-j1"}
-    done = _run([tool, "-r", "-o", name, "a.o"], cwd=where, env=env)
+    env = jobserver_peak.clean_env([WRAPPERS, bin_dir] if wrapped else [bin_dir])
+    if pooled:
+        (where / "Makefile").write_text(f"all:\n\t+@{tool} -r {opts} a.o\n")
+        make = str(jobserver_peak.client("make"))
+        done = _run([make, "-j3", "--jobserver-style=pipe", "--no-print-directory", "-C", str(where)], env=env)
+    else:
+        done = _run([tool, "-r", *opts.split(), "a.o"], cwd=where, env={**env, "MAKELEVEL": "1", "MAKEFLAGS": "-j1"})
     return done.returncode, done.stderr, sorted(p.name for p in where.iterdir() if p.name.startswith("-"))
 
 
 @pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
-@pytest.mark.parametrize("tool,name", NAMED_LIKE_A_WIDTH)
-def test_an_output_named_like_a_width_links_as_it_does_bare(tmp_path, tool, name):
+@pytest.mark.parametrize("path", ["serial", "pooled"])
+@pytest.mark.parametrize("tool,opts,name", NAMED_LIKE_A_WIDTH)
+def test_an_output_named_like_a_width_links_as_it_does_bare(tmp_path, tool, opts, name, path):
     if tool == "ld.gold" and GOLD is None:
         pytest.skip("GNU gold is not installed on the host")
-    bare = _relocatable_link(tmp_path, tool, name, wrapped=False)
+    bare = _relocatable_link(tmp_path, tool, opts, wrapped=False, pooled=path == "pooled")
     assert bare == (0, "", [name]), bare
-    assert _relocatable_link(tmp_path, tool, name, wrapped=True) == bare
+    assert _relocatable_link(tmp_path, tool, opts, wrapped=True, pooled=path == "pooled") == bare
+
+
+def _gold_takes_a_value(spelling, cwd):
+    return f"{spelling}: missing argument" in _run([GOLD, spelling], cwd=cwd).stderr
+
+
+@pytest.mark.skipif(GOLD is None, reason="GNU gold is not installed on the host")
+def test_the_gold_scan_reads_gold_s_own_value_grammar(tmp_path):
+    """Codex 2 on PR #361: the scan takes the next word as a value exactly where host gold says `missing argument`
+    - every option its `--help` lists, under one dash and two, every letter, and letters run together."""
+    names = set()
+    for line in _run([GOLD, "--help"]).stdout.splitlines():
+        if spec := re.match(r"  (-\S.*?)(?:\s{2,}|$)", line):
+            names |= {re.split(r"[ =\[]", part)[0].lstrip("-") for part in spec.group(1).split(", ")}
+    letters = string.ascii_letters + "()"
+    spellings = sorted(
+        {d + n for n in names if len(n) > 1 for d in ("-", "--")}
+        | {f"-{c}" for c in letters}
+        | {f"-{c}o" for c in letters}
+        | {f"-s{c}" for c in letters}
+        | {"-sxo", "-sxs"}
+    )
+    scan = (
+        f'. "{WRAPPERS / "_common.sh"}"; bga_tool=ld.gold; bga_style=threads\n'
+        'for s do bga_dd=0 bga_eat=0 bga_plugin= bga_ltojobs=0; bga_linker_scan a.o "$s" -- b.o; echo "$bga_dd"; done'
+    )
+    done = _run(["sh", "-c", scan, "sh", *spellings], cwd=tmp_path)
+    assert done.returncode == 0, done.stderr
+    scanned = {s for s, dd in zip(spellings, done.stdout.split(), strict=True) if dd == "0"}
+    gold = {s for s in spellings if _gold_takes_a_value(s, tmp_path)}
+    assert len(gold) > 100, "gold's --help no longer parses"
+    assert (sorted(gold - scanned), sorted(scanned - gold)) == ([], [])

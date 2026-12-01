@@ -119,32 +119,31 @@ then 0.02 MiB. Out of scope: `report_block`'s `jobserver_ledger` (UX-847), 56.4 
 
 ### Review 2 (2026-12-01)
 
-- G2: a cold tail read the whole backlog at stop (17.3 MiB at 50,000 rows);
-  `_HolderTail` reads 256 KiB at a time: 2 of 12 red on 8a03c24b, 1.09 MiB.
-- G3: a `.done` marker after the last poll was never read; `Broker.stop()` scans first: 1 of 3 red.
-- G4: a delayed drain read as two leaks. The debt is tagged by cause; a late
-  landing is a `repaid` row, never an incident: 1 of 3 red (`sandbox_exit` 3).
-- G5: `note_done` owes all it lent before any I/O: 2 of 2 red on 8a03c24b.
-- Hold 5: two scans of one marker exited twice; `_done_lock`: red at 51f12ac3.
-- Hold 6: a write landing 1 then EIO paid it again (vault 5); `_put_tokens`
-  attaches `landed` to the error: red at 37bfa140.
-- Hold 3: EIO on a proxy's second read repaid all 3 with 2 still in it (5
-  physical, balanced). The unread part is `undrained`, re-read each tick and
-  at stop, never refunded: 2 of 2 red at 315794bc (vault 3, proxy 2).
-- Hold 2: no `.done` marker at all read vault 0, `lent` 3, balanced. Stop
-  exits every proxy still lent; `balanced` needs `lent` 0: 3 of 3 red at
-  9df764c7. The UX-1462 broker case now reads (5, 0, 5); M2's broker half is `not lent`.
-- Hold 4: G5's layers alone. A `RuntimeError` past the catch isolates the seed
-  order; hold 3's direct `note_done` the catch. Green at 323da2a2: the code held.
+- G2 a cold tail read 17.3 MiB at 50,000 rows, 256 KiB reads 1.09 MiB (2 of 12 red on 8a03c24b);
+  G3 a marker after the last poll scanned at stop (1 of 3); G4 the debt tagged by cause, a late
+  landing `repaid`, never an incident (1 of 3); G5 owed before any I/O (2 of 2).
+- Holds: 5 one marker one exit, `_done_lock`; 6 a landed count kept through EIO (vault 5);
+  3 an unread proxy remainder `undrained`, re-read, never refunded (vault 3 + proxy 2); 2 stop
+  exits every proxy still lent, `balanced` needs `lent` 0 (the broker case now (5, 0, 5)); 4 a
+  `RuntimeError` past the catch isolates the seed order (green at 323da2a2: the code held).
 
 | finding | mutation | reddened |
 |---|---|---|
-| G2 | the tail reads `handle.read()`; a split row loses its head | 2 of 13 (17.3 MiB); 1 |
-| G3 | the marker scan after the final row, or none | 1; 1 |
-| G4 | repayment as `leaked`; drain owed as `sandbox_exit`; `repaid` unread | 1 each |
-| G5 | seeded after the read with errors raised; remainder dropped | 1; 3 |
-| hold 5 | the `.done` check-then-add without its lock | 1 of 6 (two exits) |
-| hold 6 | `landed` attached as 0; `_landed` reads 0 | 1; 1 of 7 |
-| hold 3 | a failing read ends the drain clean; no re-read; `_repay` refunds `undrained` | 2; 3; 2 |
-| hold 2 | no exit at stop; `vault + lent == pool`; a failing read ends the drain clean | 3; 1; 3 |
-| hold 4 | seeded after the read (catch kept); the `OSError` catch removed (seed kept) | 4, the raise among them; 3, not it |
+| G2 | `handle.read()`; a split row loses its head | 2 of 13; 1 |
+| G3, G4 | marker scan after the final row; repayment as `leaked`; drain as `sandbox_exit` | 1 each |
+| G5, hold 4 | seeded after the read; the `OSError` catch removed | 1, 4; 3 |
+| holds 5, 6 | check-then-add unlocked; landed read as 0 | 1 of 6; 1 of 7 |
+| holds 3, 2 | no re-read; `_repay` refunds `undrained`; no exit at stop; `vault + lent == pool` | 3; 2; 3; 1 |
+
+### Review 3 (2026-12-01)
+
+- H1, H2: a grant into a proxy, and a leak refund into one, dropped the landed
+  count on EIO (vault 0 + proxy 1, granted 0; proxy 4 for 3 lent). `_put_tokens`
+  now returns a `Put` (landed, error), never raises, and refuses truth; a broker's
+  refused remainder is `unsent`, sent next tick, in `debt`. The guard's `SITES`
+  table is every call site off the AST: 10 of 13 red on 197bfda6.
+
+| finding | mutation | reddened |
+|---|---|---|
+| H1, H2 | each site books `.owed`, drops `unsent`, or counts a refused `+`/grant | its own rows alone, 9 of 9 |
+| H1, H2 | the error raised; `Put` truthy; `unsent` left out of `debt` | 11; 1; 1 |

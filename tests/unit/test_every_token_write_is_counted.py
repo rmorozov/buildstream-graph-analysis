@@ -71,7 +71,7 @@ def test_the_helper_lands_every_token_once(tmp_path, monkeypatch, n):
     path, vault, _ = pool.open_jobserver(1, str(tmp_path))
     os.set_blocking(vault, False)
     _Stingy(monkeypatch, vault)
-    assert pool._put_tokens(vault, n) == n
+    assert pool._put_tokens(vault, n).landed == n
     assert _readable(vault) == n, "a resumed write lost or repeated a token"
 
 
@@ -82,7 +82,7 @@ def test_a_full_fifo_returns_the_count_that_landed(tmp_path, monkeypatch):
     os.set_blocking(write_end, False)
     room = fcntl.fcntl(write_end, fcntl.F_SETPIPE_SZ, 65536)
     os.write(write_end, b"x" * (room - 4096))
-    assert pool._put_tokens(write_end, 5000) == 4096
+    assert pool._put_tokens(write_end, 5000).landed == 4096
     assert _readable(read_end) == room
     os.close(read_end)
     os.close(write_end)
@@ -268,7 +268,7 @@ def test_a_full_fifo_is_waited_on_not_spun(monkeypatch):
         return real(fd, data)
 
     monkeypatch.setattr(os, "write", counted)
-    assert pool._put_tokens(full, 10) == 0
+    assert pool._put_tokens(full, 10).landed == 0
     assert len(attempts) <= 3, f"{len(attempts)} write attempts on a full FIFO"
 
 

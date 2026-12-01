@@ -8,6 +8,7 @@ rather than imported, so the pool never reaches back for them.
 
 import array
 import contextlib
+import dataclasses
 import errno
 import fcntl
 import json
@@ -116,18 +117,36 @@ def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[st
             f"a jobserver of width {n} needs {n - 1} bytes of FIFO; this kernel gives {room}"
             " (/proc/sys/fs/pipe-max-size, pipe-user-pages-soft)"
         )
-    _put_tokens(fd, tokens)
+    seeded = _put_tokens(fd, tokens)
     readable = array.array("i", [0])
     fcntl.ioctl(fd, termios.FIONREAD, readable, True)
-    if readable[0] != tokens:
+    if seeded.unsent or readable[0] != tokens:
         os.close(fd)
         os.remove(path)
         raise RuntimeError(f"jobserver FIFO {path} holds {readable[0]} readable bytes after seeding {tokens}")
     return path, fd, tokens
 
 
-def _put_tokens(fd: int, n: int) -> int:
-    """UX-1457: write `n` tokens, resuming after a short write, EINTR or EAGAIN; the count that landed."""
+@dataclasses.dataclass(frozen=True)
+class Put:
+    """UX-1462 review 3: what a token write did - never raised, never a bare count. A caller books
+    `landed` and keeps `unsent`; testing it for truth is the misuse this type refuses."""
+
+    owed: int
+    landed: int
+    error: Optional[OSError] = None
+
+    @property
+    def unsent(self) -> int:
+        return self.owed - self.landed
+
+    def __bool__(self):
+        raise TypeError("a Put is not a count: book .landed, keep .unsent")
+
+
+def _put_tokens(fd: int, n: int) -> Put:
+    """UX-1457: write `n` tokens, resuming after a short write, EINTR or EAGAIN; what landed, and the error
+    that stopped it - returned, never raised, so no caller loses a count to an exception."""
     data = memoryview(b"+" * n)
     written = 0
     deadline = time.monotonic() + _PUT_WAIT_S
@@ -139,7 +158,7 @@ def _put_tokens(fd: int, n: int) -> int:
         except BlockingIOError:
             landed = 0
         except OSError as exc:
-            raise _PartialWrite(written, exc) from exc  # UX-1462 review 2: what landed stays counted
+            return Put(n, written, exc)
         written += landed
         if landed == 0 and written < n:
             left = deadline - time.monotonic()
@@ -148,19 +167,16 @@ def _put_tokens(fd: int, n: int) -> int:
             poller = select.poll()
             poller.register(fd, select.POLLOUT)
             poller.poll(left * 1000)
-    return written
+    return Put(n, written)
 
 
-class _PartialWrite(OSError):
-    """`_put_tokens`'s error, carrying the tokens it had already written (UX-1462 review 2)."""
-
-    def __init__(self, landed: int, exc: OSError):
-        super().__init__(exc.errno, exc.strerror)
-        self.landed = landed
-
-
-def _landed(exc: OSError) -> int:
-    return exc.landed if isinstance(exc, _PartialWrite) else 0
+def _send_home(owner, tokens: int) -> None:
+    """UX-1462 review 3: tokens a broker read from the vault and could not hand out go back; what the
+    vault refuses stays `owner.unsent`, sent again on the next call, never dropped."""
+    put = _put_tokens(owner.global_fd, owner.unsent + tokens) if owner.unsent + tokens else Put(0, 0)
+    if tokens and put.unsent > owner.unsent:
+        owner._log({"event": "shortfall", "tokens": put.unsent - owner.unsent, "t": time.time()})
+    owner.unsent = put.unsent
 
 
 def _shortfall(owed: int, landed: int) -> dict:
@@ -755,8 +771,9 @@ class PoolController:
             withheld = self.memory_gate.withhold(self.pool) if self.memory_gate else None
             if withheld:
                 return "hold", withheld
-            if not _put_tokens(self.fd, 1):
-                return "hold", "vault full"
+            put = _put_tokens(self.fd, 1)
+            if put.unsent:
+                return "hold", "vault full" if put.error is None else f"vault refused: {put.error.strerror}"
             self.pool += 1
             return "add", f"busy {busy_cores}<capacity-1, streak 2"
         return "hold", f"busy {busy_cores}<capacity-1, streak {self._below_streak}"
@@ -840,10 +857,7 @@ class PoolController:
         leaked_rows = []
         for key, tool, tokens, _element in _gone_holders(holders):
             pid = key[0]
-            try:
-                landed = _put_tokens(self.fd, tokens)
-            except OSError as exc:
-                landed = _landed(exc)
+            landed = _put_tokens(self.fd, tokens).landed
             if not landed:
                 continue
             holders.settle(key, tool, tokens, landed)
@@ -976,6 +990,7 @@ class Broker:
         self.leaks = 0
         self.tokens_refilled = 0
         self.debt: dict[str, dict[str, int]] = {}  # UX-1462 review: exit refunds unpaid, by cause
+        self.unsent = 0  # UX-1462 review 3: read from the vault, refused on the way back
         self.ledger_path = ledger_path
         self._holders = _HolderTail(ledger_path) if ledger_path else None
         self.decisions_path = scratch.get("decisions")
@@ -1129,10 +1144,7 @@ class Broker:
                 continue
             first = (element, cause) not in self._booked
             self._booked.add((element, cause))
-            try:
-                landed = _put_tokens(self.global_fd, owed)
-            except OSError as exc:
-                landed = _landed(exc)
+            landed = _put_tokens(self.global_fd, owed).landed
             if landed < owed:
                 self._owe(element, cause, owed - landed)
             self.tokens_refilled += landed if cause == "sandbox_exit" else 0
@@ -1148,6 +1160,7 @@ class Broker:
 
     def _settle(self) -> None:
         """Every exit debt, each tick and at stop: a proxy a failing read left `undrained` is re-read first."""
+        _send_home(self, 0)
         for element in list(self.debt):
             if self.debt[element].get("undrained") and element not in self.running:
                 self._drain_proxy(element, self.proxy_fds[element])
@@ -1209,7 +1222,7 @@ class Broker:
             if element is None and _namespace_unsure(key):
                 continue  # ownership ambiguous: the sandbox's exit refund pays it (UX-1451 review)
             if element is not None and element in self.running and element in self.proxy_fds:
-                landed = _put_tokens(self.proxy_fds[element], tokens)  # UX-1457: a full proxy owes the rest
+                landed = _put_tokens(self.proxy_fds[element], tokens).landed  # UX-1457: a full proxy owes the rest
                 if not landed:
                     continue
                 holders.settle(key, tool, tokens, landed)
@@ -1221,10 +1234,7 @@ class Broker:
                     | _shortfall(tokens, landed)
                 )
             else:
-                try:
-                    landed = _put_tokens(self.global_fd, tokens)
-                except OSError as exc:
-                    landed = _landed(exc)
+                landed = _put_tokens(self.global_fd, tokens).landed
                 if not landed:
                     continue
                 holders.settle(key, tool, tokens, landed)
@@ -1264,20 +1274,16 @@ class Broker:
                 continue
             grant_n = self._memory_gate(element, grant_n, mem_available)
             if grant_n > 0:
-                grant_n = _put_tokens(self.proxy_fds[element], grant_n)
+                grant_n = _put_tokens(self.proxy_fds[element], grant_n).landed
             if grant_n <= 0:
                 continue
             self.granted[element] += grant_n
             self.grants += 1
             remaining -= grant_n
             self._log({"event": "grant", "element": element, "tokens": grant_n, "t": time.time()})
-        if remaining > 0:
-            # No running element in the plan could take the rest (every
-            # proxy at its cap, or nothing running yet) - hand it back
-            # rather than let it sit lost in this tick's own read.
-            landed = _put_tokens(self.global_fd, remaining)
-            if landed < remaining:
-                self._log({"event": "shortfall", "tokens": remaining - landed, "t": time.time()})
+        # No running element in the plan could take the rest (every proxy at its cap, or nothing
+        # running yet) - hand it back rather than let it sit lost in this tick's own read.
+        _send_home(self, remaining)
 
     def _scan_decisions(self) -> None:
         if not self.decisions_path:
@@ -1371,7 +1377,7 @@ class Broker:
         refills, controller = _refills_by_cause(self.ledger_path)
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         vault, lent, pool = _readable_tokens(self.global_fd), sum(self.granted.values()), controller.get("pool")
-        debt = sum(sum(owed.values()) for owed in self.debt.values())
+        debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent
         row = controller | {
             "event": "final",
             "source": "broker",
@@ -1420,6 +1426,7 @@ class AdmissionBroker:
         self._requests_read = 0
         self._pending: list[dict] = []
         self.grants = 0
+        self.unsent = 0  # UX-1462 review 3: read from the vault, refused on the way back
         self.interval_s = JOBSERVER_BROKER_INTERVAL_S
         self._stop = threading.Event()
         self._thread = None
@@ -1470,6 +1477,7 @@ class AdmissionBroker:
         mutation this guards against is exactly "sort by arrival" alone -
         a later, least-slack arrival would then never overtake an
         earlier, high-slack one."""
+        _send_home(self, 0)
         self._scan_requests()
         if not self._pending:
             return
@@ -1482,7 +1490,7 @@ class AdmissionBroker:
             if remaining <= 0:
                 break
             fd = self.proxy_fds.get(request["element"])
-            if fd is None or not _put_tokens(fd, 1):
+            if fd is None or _put_tokens(fd, 1).unsent:
                 continue
             remaining -= 1
             self.grants += 1
@@ -1492,10 +1500,7 @@ class AdmissionBroker:
             )
         for request in granted:
             self._pending.remove(request)
-        if remaining > 0:
-            landed = _put_tokens(self.global_fd, remaining)
-            if landed < remaining:
-                self._log({"event": "shortfall", "tokens": remaining - landed, "t": time.time()})
+        _send_home(self, remaining)
 
     def _run(self) -> None:
         _run_guarded(self, self.tick, self.interval_s, "admission")

@@ -1,15 +1,21 @@
-"""UX-1463: idle token-seconds and empty-vault seconds are integrated from
+"""UX-1463: idle token-seconds and empty-vault seconds are estimated from
 the vault's own readable count (`FIONREAD`) sampled each tick, never from
 the controller's `pool` counter: idle is the tokens unread at both ends of
 an interval times its length, `vault_empty_s` an interval with none
-readable at either end - demand unobserved, so an upper bound on
-starvation. The `final` row and `jobserver_pool.token_seconds` carry them.
+readable at either end. UX-1463 review: endpoint estimates - what happens
+between two samples is unobserved, so neither is a bound, and no page that
+describes them may say so. The `final` row and
+`jobserver_pool.token_seconds` carry them.
 """
 
 import json
 import os
+import pathlib
+import re
 
 from tools.jobserver import pool, report_block
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
 
 CEILING = 6
 BAND = CEILING - 0.5  # within band: the controller never moves
@@ -108,3 +114,29 @@ def test_no_final_row_reads_as_unmeasured_not_zero(tmp_path):
     pc.tick(busy_cores=BAND)
     pc.tick(busy_cores=BAND)
     assert _pool_block(ledger)["token_seconds"] is None
+
+
+def test_activity_entirely_between_two_ticks_is_unobserved(tmp_path):
+    """Every token borrowed just after one tick and back just before the next:
+    the vault was nearly empty all second, and the endpoints read it full."""
+    pc, vault, ledger = _controller(tmp_path, [0, 1, 1])
+    pc.tick(busy_cores=BAND)  # 5 readable
+    taken = os.read(vault, 5)  # at 0.01 s
+    os.write(vault, taken)  # at 0.99 s
+    pc.tick(busy_cores=BAND)  # 5 readable
+    pc.stop()
+    final = _final(ledger)
+    assert (final["idle_token_s"], final["vault_empty_s"], final["sampled_s"]) == (5, 0, 1), "an endpoint estimate"
+
+
+def _described(text, start, end):
+    return text[text.index(start) : text.index(end, text.index(start))]
+
+
+def test_no_page_claims_a_bound_the_endpoint_samples_cannot_hold():
+    cli = (REPO / "docs/guides/cli.md").read_text(encoding="utf-8")
+    task = next((REPO / "docs/backlog/scenarios").glob("UX-1463-*.md")).read_text(encoding="utf-8")
+    pages = {"cli.md": _described(cli, "`jobserver_pool.token_seconds`", "(`UX-1463`)"), "UX-1463": task}
+    for name, text in pages.items():
+        assert not re.search(r"(lower|upper) bound", text), f"{name} claims a bound"
+    assert "unobserved" in pages["cli.md"], "cli.md says the time between samples is unobserved"

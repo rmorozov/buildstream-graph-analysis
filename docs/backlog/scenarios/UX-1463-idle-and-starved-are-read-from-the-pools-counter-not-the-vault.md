@@ -40,9 +40,9 @@ The `final` row carries `idle_token_s`, `vault_empty_s` and `sampled_s`;
 `vault_empty_s` is empty-vault seconds with demand unobserved: who
 waits on an empty FIFO is not readable from `FIONREAD`, so a saturated
 healthy build, every token held and nothing queued, reads fully empty.
-It is an upper bound on starvation, never a measure of it, and seconds,
-not token-seconds. `idle_token_s` stays a lower bound: an interval
-whose ends differ counts only what both ends saw. No schema version
+It is never a measure of starvation, and seconds, not token-seconds.
+Both figures are endpoint estimates (review, below): what happens
+between two samples is unobserved. No schema version
 moves (UX-1462's reading: a key added inside an unenumerated block).
 
 ## Out of Scope
@@ -106,9 +106,28 @@ README row the session adds at the merge, so the commit ran with
 Reverted from the saved copy: `6 passed in 0.26s`.
 
 **Verifier hold, answered.** `starved_s` named a waiting client the pool
-cannot see; renamed `vault_empty_s` and described as an upper bound.
+cannot see; renamed `vault_empty_s`, never a measure of starvation.
 
 ### Deviation from the Required Fix
 
 No starved figure is published: demand on an empty vault is not
-observable from the pool, so `vault_empty_s` stands in as its upper bound.
+observable from the pool; `vault_empty_s` is published in its place.
+
+### Review (2026-12-01): endpoint samples bound nothing
+
+Gap: 5 tokens readable at both ticks, all borrowed just after the first
+and back just before the second, read `idle_token_s` 5 and
+`vault_empty_s` 0 for a second the vault was nearly empty; cli.md
+called each a bound. Close: renamed in prose,
+not in keys - endpoint estimates, the time between samples unobserved,
+in cli.md, `_sample_vault` and this file. Transition accounting is not
+exact: clients read the FIFO with no event the controller can see.
+On 30daecb5 the two new cases ran 1 failed, 1 passed (cli.md's bound);
+after, 8 passed. The between-ticks case pins the blind spot and passes
+on either; it reddens only if the estimate starts seeing the interval.
+
+| mutation | reddened |
+|---|---|
+| cli.md: idle restored as a bound on the true figure | 1 of 8 |
+| cli.md: "unobserved" reworded | 1 |
+| this file: `vault_empty_s` restored as a starvation bound | 1 |

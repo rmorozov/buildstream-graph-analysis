@@ -570,7 +570,7 @@ class PoolController:
 
     surplus_max = 0  # UX-1454: the highest vault reading above the pool so far
     clock = staticmethod(time.monotonic)  # UX-1463: a guard scripts it
-    idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: integrated from the vault's readable count
+    idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: estimated from the vault's readable count
     _vault_at = None  # UX-1463: (clock, readable) at the last sample
 
     def __init__(
@@ -769,7 +769,8 @@ class PoolController:
         return row
 
     def _sample_vault(self) -> None:
-        """UX-1463: idle counts tokens unread at both ends of an interval, vault_empty one with none at either end."""
+        """UX-1463: idle counts tokens unread at both ends of an interval, vault_empty one with none at either end.
+        Endpoint estimates: the time between two samples is unobserved, so neither bounds the true figure."""
         now, readable = self.clock(), _readable_tokens(self.fd)
         if self._vault_at is not None:
             dt, was = now - self._vault_at[0], self._vault_at[1]

@@ -103,6 +103,9 @@ holder without one is not refunded by the audit, its sandbox's exit refund pays 
 | a namespaced pid looked up in the pid map | `[row-names-nothing]` |
 | the row's own `element` ignored | 4 of 14 |
 
+The killed-sandbox wait read the new `(members, unknown)` pair as a dict and stopped waiting; round 180's merge
+found it. Fixed: it reads `[0]`; M3 reds 3 of 14 again.
+
 ### Deviation from the Required Fix
 
 The namespace scan is added to option (b): the invocation alone would

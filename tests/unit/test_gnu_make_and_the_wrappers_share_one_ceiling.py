@@ -27,7 +27,7 @@ def _linker(bin_dir, log):
         'case "$1" in --help) exit 0 ;; esac\n'
         'case "$1" in --threads=*) w=${1#--threads=} ;; *) w=1 ;; esac\n'
         f'echo "$(date +%s.%N) +$w" >> "{log}"\n'
-        f'case "$MAKEFLAGS" in *jobserver-auth*) : > "{log}.auth" ;; esac\n'
+        f'case "$MAKEFLAGS" in *jobserver-auth=fifo:*) echo fifo > "{log}.auth" ;; *jobserver-auth*) echo fds > "{log}.auth" ;; esac\n'
         "sleep 0.3\n"
         f'echo "$(date +%s.%N) -$w" >> "{log}"\n'
     )
@@ -66,7 +66,8 @@ def _build(tmp_path, jobs, targets, plus):
         if delta > 0:
             widths.append(delta)
     assert running == 0
-    return peak, widths, proc.stderr, (tmp_path / "widths.log.auth").exists()
+    auth = tmp_path / "widths.log.auth"
+    return peak, widths, proc.stderr, auth.read_text().strip() if auth.exists() else None
 
 
 @pytest.mark.parametrize("jobs, targets", [(1, 4), (2, 6), (4, 12), (16, 3), (16, 40)])
@@ -84,8 +85,12 @@ def test_a_spare_slot_is_taken_by_the_wrapper(tmp_path):
 
 
 def test_a_line_without_plus_runs_each_tool_on_its_implicit_token(tmp_path):
-    """make 4.3 closes its fds for this line but keeps the auth (UX-1452); a make that drops the auth says nothing."""
-    peak, widths, stderr, auth_kept = _build(tmp_path, 4, targets=8, plus=False)
-    assert widths == [1] * 8
+    """make 4.3 closes its fds for this line but keeps the auth (UX-1452): named, never read. make 4.4's
+    `fifo:` stays reachable, so the wrapper may join; a make that drops the auth leaves nothing to name."""
+    peak, widths, stderr, auth = _build(tmp_path, 4, targets=8, plus=False)
     assert peak <= 4
-    assert not auth_kept or "jobserver unavailable" in stderr, "a kept auth with closed fds is named"
+    if auth == "fds":
+        assert widths == [1] * 8
+        assert "jobserver unavailable" in stderr, "a kept auth with closed fds is named"
+    else:
+        assert "jobserver unavailable" not in stderr

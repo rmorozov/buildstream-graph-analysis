@@ -106,6 +106,21 @@ holder without one is not refunded by the audit, its sandbox's exit refund pays 
 The killed-sandbox wait read the new `(members, unknown)` pair as a dict and stopped waiting; round 180's merge
 found it. Fixed: it reads `[0]`; M3 reds 3 of 14 again.
 
+### Owner review of `8e7c1ce3` (2026-12-01)
+
+Held twice more. (1) A row with a numeric `inv` and no `pidns` (no `readlink`) was joined on the pid map:
+`_namespace_unsure` now covers it, so the audit defers it to the exit refund. (2) The report's per-element
+table joined on the bare pid: two sandboxes' pid 5 became one element and one release closed the other's
+interval. `tokens_by_element` takes the row's `element`, keys intervals by `(pid, inv, pidns)`, and joins the
+pid map only for a row with no `inv`. At `8e7c1ce3` the new report guard reds 3 of 4.
+
+| mutation | reddened |
+|---|---|
+| `inv` without `pidns` not unsure | `test_a_dead_holder_is_refunded_..._at_all[row-names-nothing-no-readlink]` |
+| report ignores the row's `element` | 2 of 4, `test_two_sandboxes_with_one_pid_report_their_own_tokens.py` |
+| report keys intervals by pid alone | `test_one_release_closes_only_its_own_holder` |
+| report joins the pid map for a sandboxed row | `test_a_sandboxed_row_naming_no_element_is_unmapped_not_the_maps` |
+
 ### Deviation from the Required Fix
 
 The namespace scan is added to option (b): the invocation alone would

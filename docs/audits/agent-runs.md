@@ -983,6 +983,8 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 178 | verifier | sonnet-5-5 | UX-1439 verifier | 189k | 72 | 22.3 m | $2.04 | HOLD | dev_sizes red, 7 merge mutants unpinned |
 | 178 | integrator | opus-5-5 | merge 1439 then 1440 through FoldShards | 237k | 47 | 25.8 m | $2.20 | 627dbcd3, 1ff8d048, 670810d6; identity held | — |
 | 178 | closer | haiku-5-5 | round 178 close, fixing guide 7a | 182k | 71 | 8.1 m | $0.51 | four closed, two held in progress | a failed edit script did not stop --move on UX-1440, re-edited before commit; the worktree hook blocked --spread |
+| 179 | verifier | sonnet-5-5 | UX-1450, UX-1452..UX-1456 verifier | 41k | 26 | 9.1 m | — | complete; 6 pass, one weak survivor | a fresh worktree lacks tests/ci_reference.json, so `dev_close_task.py --check` and 5 neighbours red there |
+| 179 | verifier | haiku-5-5 | UX-1450, UX-1452..UX-1456 blind verifier | 101k | 52 | 6.2 m | — | complete; 4 pass, 2 holds | compound shell commands refused in the worktree sandbox, ~6 retries |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -995,7 +997,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the nine hundred and sixty-one rows already say: a researcher that reads a document
+What the nine hundred and sixty-three rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

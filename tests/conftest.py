@@ -400,6 +400,12 @@ KNOWN_SKIP_REASONS = {
         0,
     ),
     "golden has no Plane 2 sibling to lose": ("a fixture-shape gate: the clause needs a run with both planes", 0),
+    # `UX-1450`: the signal guard runs the wrapper under dash and bash; both are on every CI image.
+    "this shell is not installed on the host": ("dash and bash each run the wrapper; a host may lack one", 0),
+    # `UX-1456`: the host's make is the jobserver the wrappers must honour; every CI image has it.
+    "GNU make is not installed on the host": ("make is the reference jobserver, not a dependency", 0),
+    # `UX-1451`: the audit guard builds real pid namespaces; root or an unprivileged user namespace is needed.
+    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 0),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
     "no C compiler on PATH": ("the LD_PRELOAD hook and the spine's fixtures are compiled here", 0),
     "no clang on PATH": ("UX-1374: the hook and spine built with a compiler that is not gcc", 0),

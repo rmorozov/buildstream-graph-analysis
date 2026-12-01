@@ -7,6 +7,7 @@ rather than imported, so the pool never reaches back for them.
 """
 
 import array
+import contextlib
 import errno
 import fcntl
 import json
@@ -19,7 +20,6 @@ import time
 from typing import Optional
 
 from ..native_trace.bwrap_shim import JOBSERVER_PINNED
-from ._jsonl import jsonl_rows
 from .memory import MemoryGate, read_build_memory
 
 #: Bound by `bst_native_build_tracer` right after it defines its own
@@ -97,6 +97,14 @@ def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[st
     os.mkfifo(path)
     fd = os.open(path, os.O_RDWR)
     tokens = n - 1 if seed is None else min(seed, n - 1)
+    room = _fit_pipe(fd, n - 1)  # the pool may grow to n - 1 whatever the seed (UX-1453 review)
+    if n - 1 > room:
+        os.close(fd)
+        os.remove(path)
+        raise ValueError(
+            f"a jobserver of width {n} needs {n - 1} bytes of FIFO; this kernel gives {room}"
+            " (/proc/sys/fs/pipe-max-size, pipe-user-pages-soft)"
+        )
     os.write(fd, b"+" * tokens)
     readable = array.array("i", [0])
     fcntl.ioctl(fd, termios.FIONREAD, readable, True)
@@ -105,6 +113,15 @@ def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[st
         os.remove(path)
         raise RuntimeError(f"jobserver FIFO {path} holds {readable[0]} readable bytes after seeding {tokens}")
     return path, fd, tokens
+
+
+def _fit_pipe(fd: int, tokens: int) -> int:
+    """UX-1453: every token sits unread in the FIFO at once, so its buffer must hold them all or the seed write blocks forever."""
+    room = fcntl.fcntl(fd, fcntl.F_GETPIPE_SZ)
+    if tokens > room:
+        with contextlib.suppress(OSError):
+            room = fcntl.fcntl(fd, fcntl.F_SETPIPE_SZ, tokens)
+    return room
 
 
 def opening_seed(
@@ -225,29 +242,162 @@ def create_jobserver_proxies(proxies_dir: str, elements: dict) -> dict:
     return fds
 
 
-def _outstanding_wrapper_holders(ledger_path: str) -> dict[int, tuple[str, int]]:
-    """UX-852: `{pid: (tool, tokens)}` for every wrapper `acquire` row in
-    `ledger_path` not yet closed by a `release` or a `leaked` row - the
-    same skip-per-row tolerance the other ledger readers use for the
-    shapes (`PoolController` ticks) this file also holds."""
-    outstanding: dict[int, tuple[str, int]] = {}
-    for row in jsonl_rows(ledger_path):
+class _HolderTail:
+    """UX-852: `outstanding` is `{(pid, inv, pidns): (tool, tokens, element)}`
+    for every wrapper `acquire` row not yet closed by a `release`, `leaked`
+    or `closed` row; other rows are skipped. UX-1451: a pid is only unique
+    within its sandbox's pid namespace, so the key carries both; `element`
+    is the sandbox's own `BST_TRACE_ELEMENT`, empty on a host wrapper.
+    UX-1455 review: `refresh` reads only the complete rows past `offset`,
+    carrying the state, and starts over on a file that is not the one it read."""
+
+    def __init__(self, path: str):
+        self.path = path
+        self.offset = 0
+        self.inode: Optional[int] = None
+        self.last_line = b""  # the read file's bytes before `offset`'s newline, up to 64
+        self.outstanding: dict[tuple, tuple[str, int, str]] = {}
+
+    def refresh(self) -> dict[tuple, tuple[str, int, str]]:
         try:
+            with open(self.path, "rb") as handle:
+                if not self._same_file(handle):
+                    self.offset, self.last_line, self.outstanding = 0, b"", {}
+                self.inode = os.fstat(handle.fileno()).st_ino
+                handle.seek(self.offset)
+                chunk = handle.read()
+        except OSError:
+            return self.outstanding
+        complete = chunk.rfind(b"\n") + 1  # a half-written last row waits for its newline
+        if complete:
+            self.last_line = chunk[: complete - 1].rsplit(b"\n", 1)[-1][-64:]
+        self.offset += complete
+        for line in chunk[:complete].splitlines():
+            self._apply(line)
+        return self.outstanding
+
+    def _same_file(self, handle) -> bool:
+        """The inode read before, at least `offset` long, still holding the bytes read last before it."""
+        stat = os.fstat(handle.fileno())
+        if (self.inode is not None and stat.st_ino != self.inode) or stat.st_size < self.offset:
+            return False
+        if not self.last_line:
+            return True
+        handle.seek(self.offset - 1 - len(self.last_line))
+        return handle.read(len(self.last_line)) == self.last_line
+
+    def _apply(self, line: bytes) -> None:
+        try:
+            row = json.loads(line)
             event = row["event"]
-            pid = int(row["pid"])
-        except (ValueError, KeyError):
+            key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
+            if event == "acquire":
+                self.outstanding[key] = (row["tool"], int(row["tokens"]), str(row.get("element") or ""))
+            elif event in ("release", "leaked", "closed"):
+                self.outstanding.pop(key, None)
+        except (ValueError, KeyError, TypeError, AttributeError):  # UX-1455: a sandbox-exit row has `pid: null`
+            return
+
+
+def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int, str]]:
+    """`_HolderTail`'s holders, read once from the start of `ledger_path`."""
+    return _HolderTail(ledger_path).refresh()
+
+
+def _holder_fields(key: tuple) -> dict:
+    """UX-1451: the `inv`/`pidns` a `leaked` row repeats so it closes the
+    same key; absent on rows from a wrapper that ran on the host."""
+    _, inv, pidns = key
+    return {name: value for name, value in (("inv", inv), ("pidns", pidns)) if value}
+
+
+def _nspid(path: str) -> list[int]:
+    """A process's pids, outermost namespace first; `[]` for a zombie, which holds no fd and so no token."""
+    with open(path, encoding="utf-8") as status:
+        fields = dict(line.split(":", 1) for line in status if ":" in line)
+    if fields.get("State", "").strip().startswith("Z"):
+        return []
+    return [int(field) for field in fields["NSpid"].split()]
+
+
+def _scan_one(entry: str, uid: int, host: str, depth: int) -> Optional[tuple[str, Optional[int]]]:
+    """One /proc entry for `_pid_namespace_members`: `(ns, innermost pid)` for a member, `(ns or "*", None)`
+    when it cannot be inventoried, `None` when it is no sandbox member of ours."""
+    try:
+        if uid != 0 and os.stat(entry).st_uid != uid:
+            return None
+        ns: Optional[str] = os.readlink(f"{entry}/ns/pid")
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    except OSError:
+        ns = None
+    if ns == host:
+        return None
+    try:
+        nspid = _nspid(f"{entry}/status")
+    except (FileNotFoundError, ProcessLookupError, KeyError):
+        return None
+    except OSError:
+        return (ns or "*", None)
+    if not nspid or len(nspid) <= depth:
+        return None
+    return (ns, nspid[-1]) if ns else ("*", None)
+
+
+def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], set[str]]:
+    """UX-1451: `{ns/pid link: innermost pids}` for the processes in a pid
+    namespace below this one's, and the namespaces that inventory cannot
+    vouch for: one holding a process whose status was unreadable, or `*`
+    when a process's namespace and depth were both unreadable. A process
+    that vanished mid-scan, at this one's depth or above, of another uid
+    (when not root), or a zombie, is no member of a sandbox of ours."""
+    members: dict[str, set[int]] = {}
+    unknown: set[str] = set()
+    try:
+        depth = len(_nspid(f"{proc}/self/status"))
+    except (OSError, KeyError):
+        depth = 1
+    uid, host = os.getuid(), _host_pid_namespace()
+    for entry in filter(str.isdigit, os.listdir(proc)):
+        seen = _scan_one(f"{proc}/{entry}", uid, host, depth)
+        if seen is None:
             continue
-        if event == "acquire":
-            outstanding[pid] = (row["tool"], int(row["tokens"]))
-        elif event in ("release", "leaked"):
-            outstanding.pop(pid, None)
-    return outstanding
+        if seen[1] is None:
+            unknown.add(seen[0])
+        else:
+            members.setdefault(seen[0], set()).add(seen[1])
+    return members, unknown
 
 
-def _holder_is_gone(pid: int) -> bool:
+def _host_pid_namespace() -> str:
+    try:
+        return os.readlink("/proc/self/ns/pid")
+    except OSError:
+        return ""
+
+
+def _holder_is_gone(pid: int, inv: str = "", pidns: str = "", members=None) -> bool:
     """UX-852: `kill(pid, 0)` raising `ProcessLookupError` is the
     liveness test - any other outcome (alive, or a signal this process
-    may not send) is treated as "cannot tell", not as gone."""
+    may not send) is treated as "cannot tell", not as gone.
+    UX-1451: a holder in another pid namespace (`--unshare-pid`) names
+    a pid the host cannot signal: it is gone when its sandbox
+    invocation is, or when its namespace was fully inventoried with
+    members and none of them is that pid; otherwise "cannot tell". A
+    sandbox with no `readlink` records no namespace: its invocation
+    alone decides."""
+    host_ns = _host_pid_namespace() or pidns
+    sandbox_gone = inv.isdigit() and _holder_is_gone(int(inv))
+    if pidns and pidns != host_ns:
+        if sandbox_gone:
+            return True
+        table, unknown = members if members is not None else _pid_namespace_members()
+        if pidns in unknown or "*" in unknown:
+            return False
+        in_ns = table.get(pidns)
+        return bool(in_ns) and pid not in in_ns
+    if inv.isdigit() and not pidns:
+        return sandbox_gone
     try:
         os.kill(pid, 0)
         return False
@@ -255,6 +405,41 @@ def _holder_is_gone(pid: int) -> bool:
         return True
     except OSError:
         return False
+
+
+def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
+    """UX-1451: the outstanding holders judged gone, as `(key, tool,
+    tokens, element)`, with one /proc scan shared by every namespaced
+    holder of this read. UX-1451 review: a holder that released before
+    it exited is gone with no debt, so only an acquire the tail still
+    holds, unchanged, after the liveness test is returned."""
+    members = None
+    judged = []
+    for key, held in list(holders.refresh().items()):
+        pid, inv, pidns = key
+        if pidns and members is None:
+            members = _pid_namespace_members()
+        if _holder_is_gone(pid, inv, pidns, members):
+            judged.append((key, held))
+    if not judged:
+        return []
+    holders.refresh()  # a dead process wrote its last row before it died
+    return [(key, *held) for key, held in judged if holders.outstanding.get(key) is held]
+
+
+def _namespace_unsure(key: tuple) -> bool:
+    """UX-1451 review: a holder whose pid may be another namespace's - a foreign
+    `pidns`, or an invocation that recorded none - cannot be joined on the pid."""
+    _, inv, pidns = key
+    return bool(pidns and pidns != _host_pid_namespace()) or bool(inv and not pidns)
+
+
+def _write_tokens(fd: int, n: int) -> int:
+    """UX-1453 review: the tokens a nonblocking FIFO actually took - a full one takes fewer than asked."""
+    try:
+        return os.write(fd, b"+" * n)
+    except BlockingIOError:
+        return 0
 
 
 class PoolController:
@@ -276,6 +461,8 @@ class PoolController:
     its own `acquire` row and its trap's `release` never returns its
     tokens on its own; see `audit_leaks` for the liveness test.
     """
+
+    surplus_max = 0  # UX-1454: the highest vault reading above the pool so far
 
     def __init__(
         self,
@@ -345,6 +532,7 @@ class PoolController:
         # `fixed` mode's report reads this without ever constructing one.
         self.stopped = True
         self.ledger_path = ledger_path
+        self._holders: Optional[_HolderTail] = None
         if ledger_path:
             open(ledger_path, "w", encoding="utf-8").close()  # truncate/create
         os.set_blocking(fd, False)  # a withdrawal must never block on a client
@@ -468,7 +656,19 @@ class PoolController:
         if self.ledger_path:
             with open(self.ledger_path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        self._note_surplus()
         return row
+
+    def _note_surplus(self) -> None:
+        """UX-1454: the vault never holds more than the pool lent out; more was minted - named once per growth, never absorbed."""
+        surplus = _readable_tokens(self.fd) - self.pool
+        if surplus <= self.surplus_max:
+            return
+        self.surplus_max = surplus
+        if self.ledger_path:
+            row = {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()}
+            with open(self.ledger_path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
 
     def audit_leaks(self) -> list[dict]:
         """UX-852: outstanding wrapper tokens vs. the process table.
@@ -484,15 +684,22 @@ class PoolController:
         """
         if not self.ledger_path or self.broker_owns_audit:
             return []
+        self._holders = self._holders or _HolderTail(self.ledger_path)
         leaked_rows = []
-        for pid, (tool, tokens) in _outstanding_wrapper_holders(self.ledger_path).items():
-            if not _holder_is_gone(pid):
-                continue  # alive, or a signal this process may not send
+        for key, tool, tokens, _element in _gone_holders(self._holders):
+            pid = key[0]
             try:
                 os.write(self.fd, b"+" * tokens)
             except OSError:
                 continue
-            row = {"event": "leaked", "tool": tool, "pid": pid, "tokens": tokens, "t": time.time()}
+            row = {
+                "event": "leaked",
+                "tool": tool,
+                "pid": pid,
+                "tokens": tokens,
+                "t": time.time(),
+                **_holder_fields(key),
+            }
             with open(self.ledger_path, "a", encoding="utf-8") as ledger:
                 ledger.write(json.dumps(row, separators=(",", ":")) + "\n")
             leaked_rows.append(row)
@@ -553,6 +760,8 @@ class Broker:
     scan in front of it for the real capture.
     """
 
+    surplus = 0  # UX-1454: tokens clients returned beyond their grant, kept out of the vault
+
     def __init__(
         self,
         global_fd: int,
@@ -586,6 +795,7 @@ class Broker:
         self.leaks = 0
         self.tokens_refilled = 0
         self.ledger_path = ledger_path
+        self._holders: Optional[_HolderTail] = None
         self.decisions_path = scratch.get("decisions")
         self.proxies_dir = scratch.get("proxies_dir")
         # UX-850: memory is a second resource the pool reads - withheld
@@ -685,9 +895,15 @@ class Broker:
             except BlockingIOError:
                 break
             drained += 1
+        # UX-1454: only what was granted goes home; more is a client minting tokens.
+        surplus = max(0, drained - self.granted[element])
+        drained -= surplus
+        if surplus:
+            self.surplus += surplus
+            self._log({"event": "surplus", "element": element, "tokens": surplus, "t": time.time()})
         if drained:
             os.write(self.global_fd, b"+" * drained)
-            self.granted[element] = max(0, self.granted[element] - drained)
+            self.granted[element] -= drained
             self.drains += 1
             self._log({"event": "drain", "element": element, "tokens": drained, "t": time.time()})
         leaked = self.granted[element]
@@ -697,6 +913,37 @@ class Broker:
             self.leaks += 1
             self.tokens_refilled += leaked
             self._log({"event": "leaked", "element": element, "pid": None, "tokens": leaked, "t": time.time()})
+        self._close_holders_of(element)
+
+    @staticmethod
+    def _holder_element(key: tuple, element: str, pid_to_element: dict) -> Optional[str]:
+        """UX-1451 review: the sandbox a holder belongs to - its own row's
+        element, else the trace's pid map for a host pid only; a
+        namespaced pid's map entry may be another sandbox's same number."""
+        if element:
+            return element
+        return None if _namespace_unsure(key) else pid_to_element.get(key[0])
+
+    def _holder_tail(self) -> _HolderTail:
+        if self._holders is None:
+            self._holders = _HolderTail(self.ledger_path or "")
+        return self._holders
+
+    def _close_holders_of(self, element: str) -> None:
+        """UX-1455 review: the exit refund above already paid every token
+        this sandbox's holders took, so their acquires close here with no
+        refund - the audit must never pay them a second time."""
+        if not self.ledger_path:
+            return
+        holders = self._holder_tail()
+        for key, (tool, tokens, own) in list(holders.refresh().items()):
+            if self._holder_element(key, own, self.pid_to_element) == element:
+                holders.outstanding.pop(key)
+                self._log(
+                    {"event": "closed", "element": element, "tool": tool, "pid": key[0], "tokens": tokens}
+                    | {"cause": "sandbox_exit", "t": time.time()}
+                    | _holder_fields(key)
+                )
 
     def _drain_global(self) -> int:
         moved = 0
@@ -722,18 +969,22 @@ class Broker:
         not resurface: the next read of `ledger_path` pops it."""
         if not self.ledger_path:
             return
-        for pid, (tool, tokens) in _outstanding_wrapper_holders(self.ledger_path).items():
-            if not _holder_is_gone(pid):
-                continue
-            element = pid_to_element.get(pid)
-            if element is not None and element in self.running:
-                fd = self.proxy_fds.get(element)
-                if fd is None:
-                    continue
-                os.write(fd, b"+" * tokens)
+        for key, tool, tokens, own in _gone_holders(self._holder_tail()):
+            pid = key[0]
+            element = self._holder_element(key, own, pid_to_element)
+            if element is None and _namespace_unsure(key):
+                continue  # ownership ambiguous: the sandbox's exit refund pays it (UX-1451 review)
+            if element is not None and element in self.running and element in self.proxy_fds:
+                rest = tokens - _write_tokens(self.proxy_fds[element], tokens)
+                if rest:  # a full proxy: the rest goes home, out of the grant
+                    os.write(self.global_fd, b"+" * rest)
+                    self.granted[element] -= rest
                 self.leaks += 1
                 self.tokens_refilled += tokens
-                self._log({"event": "leaked", "element": element, "pid": pid, "tokens": tokens, "t": time.time()})
+                self._log(
+                    {"event": "leaked", "element": element, "pid": pid, "tokens": tokens, "t": time.time()}
+                    | _holder_fields(key)
+                )
             else:
                 try:
                     os.write(self.global_fd, b"+" * tokens)
@@ -743,6 +994,7 @@ class Broker:
                 self.tokens_refilled += tokens
                 self._log(
                     {"event": "leaked", "tool": tool, "pid": pid, "tokens": tokens, "element": None, "t": time.time()}
+                    | _holder_fields(key)
                 )
 
     def tick(self, pid_to_element: Optional[dict] = None) -> None:
@@ -773,7 +1025,9 @@ class Broker:
             grant_n = self._memory_gate(element, grant_n, mem_available)
             if grant_n <= 0:
                 continue
-            os.write(self.proxy_fds[element], b"+" * grant_n)
+            grant_n = _write_tokens(self.proxy_fds[element], grant_n)  # a full proxy takes fewer (UX-1453 review)
+            if grant_n <= 0:
+                continue
             self.granted[element] += grant_n
             self.grants += 1
             remaining -= grant_n

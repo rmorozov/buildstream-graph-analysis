@@ -93,10 +93,8 @@ conservation: {'balanced': False, 'ceiling': 6, 'pool': 5, 'vault': 6, 'lent': 0
 
 | # | mutation | reddened |
 |---|---|---|
-| M1-M4 | holders, broker `lent` dropped from the sum; every `leaked` a wrapper audit; `surplus` a refill | 1 each |
-| M5, M9 | the report reads the first `final` row; the final row writes `surplus: 0` | 1 each |
-| M6, M7 | no last audit in `PoolController.stop()`, `Broker.stop()` | 1 each: the holder killed after it |
-| M8 | the two leak causes swapped | 3 |
+| M1-M5, M9 | holders, broker `lent` out of the sum; every `leaked` a wrapper audit; `surplus` a refill; the first `final` read; `surplus: 0` | 1 each |
+| M6-M8 | no last audit in either `stop()`; the two leak causes swapped | 1 each; 3 |
 | M10, M11 | either `_write_final` re-parses the ledger, not `self._holders` | 1 each of 12 |
 
 Verifier holds: M6-M9; the merge seam `5479ad5d` (a refused `leaked` row re-parsed), M10-M11.
@@ -105,50 +103,33 @@ Verifier holds: M6-M9; the merge seam `5479ad5d` (a refused `leaked` row re-pars
 
 None.
 
-### Review (2026-12-01)
+### Reviews 1 and 2 (2026-12-01)
 
-F3: a refund the vault refused stayed in `granted` (balanced); now `debt`,
-repaid every tick and at stop, balanced only at zero: 2 of 2 red on 30daecb5.
-F6: reductions stream `iter_jsonl_rows`; 50,000 rows, 5 of 6 red (38.0 MiB),
-then 0.02 MiB. Out of scope: `report_block`'s `jobserver_ledger` (UX-847), 56.4 MiB.
-
-| finding | mutation | reddened |
-|---|---|---|
-| F3 | no retry in `tick`; `balanced` ignores `debt`; the refund left in `granted` too | 1; 1; 2 |
-| F6 | finals over `list(...)`, books over `jsonl_rows`; `readlines()`; the first `final` | 1 each; 5; 1 |
-
-### Review 2 (2026-12-01)
-
-- G2 a cold tail read 17.3 MiB at 50,000 rows, 256 KiB reads 1.09 MiB (2 of 12 red on 8a03c24b);
-  G3 a marker after the last poll scanned at stop (1 of 3); G4 the debt tagged by cause, a late
-  landing `repaid`, never an incident (1 of 3); G5 owed before any I/O (2 of 2).
-- Holds: 5 one marker one exit, `_done_lock`; 6 a landed count kept through EIO (vault 5);
-  3 an unread proxy remainder `undrained`, re-read, never refunded (vault 3 + proxy 2); 2 stop
-  exits every proxy still lent, `balanced` needs `lent` 0 (the broker case now (5, 0, 5)); 4 a
-  `RuntimeError` past the catch isolates the seed order (green at 323da2a2: the code held).
+- F3 an unpaid exit refund is `debt`, retried, balanced only at zero (2 of 2 red on 30daecb5); F6 the
+  reductions stream, 38.0 MiB to 0.02 at 50,000 rows (`report_block`'s own 56.4 MiB is UX-847's).
+- G2 a cold tail 17.3 MiB to 1.09; G3 a late marker scanned at stop; G4 the debt tagged by cause, a
+  late landing `repaid`; G5 owed before any I/O (2 of 12, 1 of 3, 1 of 3, 2 of 2 red on 8a03c24b).
+- Holds: 5 `_done_lock`; 6 a landed count kept through EIO (vault 5); 3 an unread remainder
+  `undrained`, re-read, never refunded (vault 3 + proxy 2); 2 stop exits every proxy still lent and
+  `balanced` needs `lent` 0 (the broker case now (5, 0, 5)); 4 G5's layers isolated (green: it held).
 
 | finding | mutation | reddened |
 |---|---|---|
-| G2 | `handle.read()`; a split row loses its head | 2 of 13; 1 |
-| G3, G4 | marker scan after the final row; repayment as `leaked`; drain as `sandbox_exit` | 1 each |
-| G5, hold 4 | seeded after the read; the `OSError` catch removed | 1, 4; 3 |
-| holds 5, 6 | check-then-add unlocked; landed read as 0 | 1 of 6; 1 of 7 |
-| holds 3, 2 | no re-read; `_repay` refunds `undrained`; no exit at stop; `vault + lent == pool` | 3; 2; 3; 1 |
+| F3, F6 | no retry; `debt` ignored; the refund left in `granted`; `readlines()`; the first `final` | 1; 1; 2; 5; 1 |
+| G2-G5 | `handle.read()`; the scan after the final row; repayment as `leaked`; seeded after the read | 2 of 13; 1; 1; 1 |
+| holds | unlocked check; landed 0; no re-read; no exit at stop; `vault + lent == pool`; catch removed | 1; 1; 3; 3; 1; 3 |
 
 ### Review 3 (2026-12-01)
 
-- H1, H2: a grant into a proxy, and a leak refund into one, dropped the landed
-  count on EIO (vault 0 + proxy 1, granted 0; proxy 4 for 3 lent). `_put_tokens`
-  now returns a `Put` (landed, error), never raises, and refuses truth; a broker's
-  refused remainder is `unsent`, sent next tick, in `debt`. The guard's `SITES`
-  table is every call site off the AST: 10 of 13 red on 197bfda6.
-- H3: a poll thread past its join, mid-exit, and stop published vault 0, debt 0,
-  balanced false. A thread outliving its join (either one) now leaves the final row
-  `balanced: null`, `unknown` named, no counts, and stop touches nothing: 3 of 3 red at abf4b593.
+- H1, H2: an EIO after one token dropped the landed count (grant: vault 0 + proxy 1, granted 0; refund:
+  proxy 4 for 3). `_put_tokens` returns a `Put`, never raises; `SITES` drives every call site: 10 of 13 red.
+- H3: stop past a live worker's join published vault 0, balanced false; now `balanced: null`, `unknown`
+  named, no counts, nothing touched: 3 of 3 red at abf4b593.
+- Hold 1: the shim's admission give-back suppressed a refused write. `_return_token` keeps the `Put`
+  contract (a standalone copy cannot import it); a refusal is a row and a stderr line: 2 of 2 red at 295fc071.
 
 | finding | mutation | reddened |
 |---|---|---|
-| H1, H2 | each site books `.owed`, drops `unsent`, or counts a refused `+`/grant | its own rows alone, 9 of 9 |
-| H1, H2 | the error raised; `Put` truthy; `unsent` left out of `debt` | 11; 1; 1 |
-| H3 | the broker counts a live thread, ignores an unknown controller, drains under it; the controller counts, audits | 1 each; 2; 1 |
-| H3 | the report's `conservation` drops `unknown` | 1 |
+| H1, H2 | each site books `.owed`, drops `unsent`, counts a refused `+`; raised; truthy; `unsent` out of `debt` | own rows, 9 of 9; 11; 1; 1 |
+| H3 | broker counts a live thread, ignores an unknown controller, drains under it; controller counts, audits | 1; 1; 1; 2; 1 |
+| hold 1 | a refusal read as landed; not recorded; the `+` written inline | 1; 1; 2 |

@@ -66,6 +66,39 @@ def test_no_bare_os_write_outside_the_helper():
     assert owners == ["_put_tokens"], f"os.write outside _put_tokens: {owners}"
 
 
+#: UX-1462 review 3: each module that writes a `+` token, and the one function allowed to.
+TOKEN_HELPERS = {"tools/jobserver/pool.py": "_put_tokens", "tools/native_trace/bwrap_shim.py": "_return_token"}
+
+
+def _token_writes(path):
+    """`(function, line)` for each `os.write` whose arguments hold a `+` byte literal."""
+    found = []
+    for func in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not isinstance(func, ast.FunctionDef):
+            continue
+        for node in ast.walk(func):
+            if not (isinstance(node, ast.Call) and ast.unparse(node.func) == "os.write"):
+                continue
+            literals = [arg for arg in ast.walk(node) if isinstance(arg, ast.Constant) and isinstance(arg.value, bytes)]
+            if any(b"+" in literal.value for literal in literals):
+                found.append((func.name, node.lineno))
+    return found
+
+
+def test_no_token_is_written_outside_its_modules_helper():
+    """The shim is copied standalone and cannot import `_put_tokens`: its own helper keeps the contract."""
+    root = _POOL_SOURCE.parents[2]
+    strays = [
+        (str(path.relative_to(root)), func, line)
+        for path in sorted((root / "tools").rglob("*.py"))
+        for func, line in _token_writes(path)
+        if TOKEN_HELPERS.get(str(path.relative_to(root))) != func
+    ]
+    assert strays == [], f"a `+` written outside its module's token helper: {strays}"
+    for module, helper in TOKEN_HELPERS.items():
+        assert f"def {helper}(" in (root / module).read_text(encoding="utf-8"), f"{module} lost {helper}"
+
+
 @pytest.mark.parametrize("n", [1, 2, 7])
 def test_the_helper_lands_every_token_once(tmp_path, monkeypatch, n):
     path, vault, _ = pool.open_jobserver(1, str(tmp_path))

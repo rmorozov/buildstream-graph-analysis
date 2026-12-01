@@ -791,7 +791,7 @@ class PoolController:
     def _write_final(self) -> None:
         """UX-1462: the books at stop, vault + outstanding == pool; a broker's later row balances what it lent."""
         self._sample_vault()
-        if not self.ledger_path:
+        if not self.ledger_path or self._holders is None:
             return
         holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         outstanding = sum(tokens for _tool, tokens in holders.values())
@@ -1165,7 +1165,7 @@ class Broker:
 
     def _write_final(self) -> None:
         """UX-1462: vault + lent == the controller's pool, read once both stopped; `lent` holds the holders' tokens."""
-        if not self.ledger_path:
+        if not self.ledger_path or self._holders is None:
             return
         rows = jsonl_rows(self.ledger_path)
         controller = next((row for row in reversed(rows) if isinstance(row, dict) and row.get("event") == "final"), {})

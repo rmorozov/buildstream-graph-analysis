@@ -105,7 +105,7 @@ The touching selection (82 files): `1 failed, 3090 passed, 5 skipped`; the
 one red is `test_every_task_file_has_a_row_in_the_table`, the README row
 the session adds at the merge, so the commit ran with `BGA_SKIP_SELECTOR=1`.
 
-### Mutations verified red and reverted (9)
+### Mutations verified red and reverted (11)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -118,6 +118,8 @@ the session adds at the merge, so the commit ran with `BGA_SKIP_SELECTOR=1`.
 | M7 | no `_audit_wrapper_leaks()` in `Broker.stop()` | 1: the broker's killed holder |
 | M8 | the two leak causes swapped | 3: refills by cause, both killed holders |
 | M9 | the final row writes `surplus: 0` | 1: the minted token |
+| M10 | the controller's `_write_final` re-parses the ledger, not `self._holders` | 1 of 12: the refused `leaked` row, controller |
+| M11 | the broker's `_write_final` re-parses the ledger | 1 of 12: the refused `leaked` row, broker |
 
 Reverted from the saved copy: `10 passed in 0.25s`.
 
@@ -126,6 +128,10 @@ read `balanced: True` at stop, its tokens counted as outstanding; M6
 and M7 are the guard on the last audit each stop now runs. The blind
 verifier's cause swap and `surplus: 0` stayed green on a 3/3 fixture
 and an unasserted surplus; M8 and M9 now redden.
+
+**Merge seam (round branch `5479ad5d`).** Each `_write_final` reads the
+audit's settled `_HolderTail`: a refill whose `leaked` row hit ENOSPC
+re-parsed as outstanding 2, `balanced: False`; now `12 passed in 0.22s`.
 
 ### Deviation from the Required Fix
 

@@ -970,6 +970,19 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 177 | triager | haiku-5-5 | PR #355 CI red on c2b42adc | 27k | 6 | 0.4 m | — | 1 real red: `raw log copy-out` missing from the `tail_phase` vocabulary | the touching selector did not pick `test_the_tail_travels_anonymized.py` |
 | 177 | triager | haiku-5-5 | push-check red on 97378d8b, four runs | 49k | 23 | 78.7 m | — | flake: the 390px back-scroll guard, a different case each run; base 26763072 green | its base run took 47 m beside the suite |
 | 177 | architect | opus-5-5 | further snapshot-tail wins after UX-1432 | 114k | 42 | 6.5 m | — | five ranked rows; the fixture skips a `merged()` walk every snapshot pays | — |
+| 178 | implementer | opus-5-5 | UX-1436 the merge plan in the pid shards | 688k | 116 | 87.7 m | $8.01 | merged | HOLD: no-spine durations, one-core regression; fixed |
+| 178 | implementer | sonnet-5-5 | UX-1437 one command parse per record | 231k | 87 | 45.9 m | $1.78 | merged | HOLD: 7 surviving mutations; fixed |
+| 178 | implementer | sonnet-5-5 | UX-1438 tail.json names the report's parts | 231k | 46 | 32.4 m | $1.11 | merged | HOLD: 3 guard gaps; fixed |
+| 178 | verifier | sonnet-5-5 | UX-1438 verifier | 46k | 23 | 7 m | $0.30 | HOLD | 3 guard gaps |
+| 178 | verifier | sonnet-5-5 | UX-1437 verifier | 40k | 20 | 7.6 m | $0.29 | HOLD | 7 surviving mutations |
+| 178 | verifier | sonnet-5-5 | UX-1436 verifier | 89k | 41 | 22.2 m | $0.78 | HOLD | durations hole, one-core regression |
+| 178 | integrator | sonnet-5-5 | merge 1436-1438 onto track/round-178 | 43k | 28 | 15.1 m | $0.30 | 190339bc, gates green | — |
+| 178 | implementer | opus-5-5 | UX-1439 the fold in sandbox shards | 3458k | 245 | 180.2 m | $31.11 | merged | HOLD: dev_sizes red, 7 merge mutants; fixed, 33/36 mutants red |
+| 178 | implementer | sonnet-5-5 | UX-1440 the jobserver readers from the shards | 612k | 65 | 64.3 m | $2.80 | merged | line-0 rank gap; fixed |
+| 178 | verifier | sonnet-5-5 | UX-1440 verifier | 81k | 42 | 17.2 m | $0.69 | PASS after rework | — |
+| 178 | verifier | sonnet-5-5 | UX-1439 verifier | 189k | 72 | 22.3 m | $2.04 | HOLD | dev_sizes red, 7 merge mutants unpinned |
+| 178 | integrator | opus-5-5 | merge 1439 then 1440 through FoldShards | 237k | 47 | 25.8 m | $2.20 | 627dbcd3, 1ff8d048, 670810d6; identity held | — |
+| 178 | closer | haiku-5-5 | round 178 close, fixing guide 7a | 182k | 71 | 8.1 m | $0.51 | four closed, two held in progress | a failed edit script did not stop --move on UX-1440, re-edited before commit; the worktree hook blocked --spread |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -982,7 +995,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the nine hundred and forty-eight rows already say: a researcher that reads a document
+What the nine hundred and sixty-one rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -385,7 +385,7 @@ can look one up.
 
 | key | what it is |
 |---|---|
-| `phases` | One row per phase the tool ran after the build, in order: `name`, `wall_us`, `peak_rss_bytes` (the process's high-water mark reset at the phase's start, `null` off Linux) and the `calls` it made. A phase that did not run has no row. |
+| `phases` | One row per phase the tool ran around the build, in order: `name`, `wall_us`, `peak_rss_bytes` (the process's high-water mark reset at the phase's start, `null` off Linux), the `calls` it made and its `stage` (`before` or `after` the build; only `after` rows sum into bga's tail). The `Plane 2 report` row also carries `parts` (`UX-1438`): `name` and `wall_us` for each named sub-phase inside its wall, never summed into the tail, and on `records` the `workers` that ran and the largest shard's `shard_records_max_share`. A phase that did not run has no row. |
 | `complete` | Whether the tail ran to its end; `false` is one interrupted after the rows it holds. |
 
 `sweep/v1`:

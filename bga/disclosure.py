@@ -233,6 +233,9 @@ VOCABULARIES = {
         ),
         None,
     ),
+    "tail_part": Vocabulary(
+        frozenset({"records", "correlation", "fold", "opens wait", "declared-vs-used", "jobserver readers"}), None
+    ),
     "tail_stage": Vocabulary(frozenset({"before", "after"}), None),
     "phase": Vocabulary(
         frozenset(
@@ -715,6 +718,10 @@ POLICIES = {
         "phases[].wall_us": "C",
         "phases[].peak_rss_bytes": "C",
         "phases[].stage": "B:tail_stage",
+        "phases[].parts[].name": "B:tail_part",
+        "phases[].parts[].wall_us": "C",
+        "phases[].parts[].workers": "C",
+        "phases[].parts[].shard_records_max_share": "C",
         # A call's argv names elements and paths: rebuilt by 6.2's command grammar.
         "phases[].calls[].verb": "F",
         "phases[].calls[].wall_us": "C",

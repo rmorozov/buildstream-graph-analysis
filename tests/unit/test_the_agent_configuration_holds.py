@@ -572,7 +572,7 @@ class TestTheSubagentsAreWellFormed:
     #: this the clause below reads "whoever is not on the editing list",
     #: and widening that list would exempt them silently - which is what
     #: `UX-504`'s fifth mutation did while every clause stayed green.
-    REPORTERS = {"architect", "guard-auditor", "researcher", "triager", "verifier", "walker"}
+    REPORTERS = {"architect", "breaker", "guard-auditor", "researcher", "triager", "verifier", "walker"}
 
     def test_a_reporting_agent_cannot_edit_the_tree(self):
         """A verifier that could fix what it found would be judging its

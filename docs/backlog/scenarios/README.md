@@ -39,8 +39,6 @@ task file, which is the only place it ever lived twice.
 | UX-1438 | [the tail cannot say where the Plane 2 report's time goes](UX-1438-the-tail-cannot-say-where-the-plane2-reports-time-goes.md) | capture | Medium | R5 | 🟡 In Progress |
 | UX-1442 | [no document names the Plane 2 report's shards, the raw log's copy-out and gzip thread, or the tail's phases](UX-1442-no-document-names-the-plane2-reports-shard-protocol.md) | docs | Low | R5 | 🔴 Not Started |
 | UX-1443 | [the interrupt guide says whatever the build completed is analyzed; an interrupt in the raw log's copy-out analyzes nothing](UX-1443-the-interrupt-guide-says-a-capture-is-always-analyzed.md) | docs | Low | R5 | 🔴 Not Started |
-| UX-1485 | [a token costs a bounded number of operations](UX-1485-a-token-costs-a-bounded-number-of-operations.md) | capture | Medium | every jobserver capture with token-holding wrappers | 🔴 Not Started |
-| UX-1487 | [make -j1 leaves a wrapped lld unpinned](UX-1487-make-j1-leaves-a-wrapped-lld-unpinned.md) | capture | Medium | every wrapped lld under `make -j1` | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

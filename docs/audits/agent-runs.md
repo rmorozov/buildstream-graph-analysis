@@ -1011,6 +1011,12 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 181 | verifier | haiku-5-5 | UX-1480, UX-1481, UX-1483, UX-1484 blind verifier | 50k | — | — | — | complete | blind; UX-1484 no-release mutation reddened 3 of 3; corrected in 9864b99b0 |
 | 181 | verifier | sonnet-5-5 | UX-1482, UX-1486 verifier | 42k | 23 | 2.5 m | — | complete; 2 pass, 3 gaps | exit status unguarded and no pooled-peak floor; both closed in b0c6fed97 |
 | 181 | closer | haiku-5-5 | round 181 close: rows moved, ledger, round document, tiers | — | — | — | — | complete | — |
+| 181 | integrator | sonnet-5-5 | merge round 180 into 181 (effort medium) | 36k | — | — | — | complete | — |
+| 181 | implementer | sonnet-5-5 | UX-1485 a token costs a bounded number of operations (effort high) | 62k | — | — | — | complete; one bulk read in `_drain_fd`; helper count already constant, so only the guard landed | — |
+| 181 | implementer | sonnet-5-5 | UX-1487 make -j1 leaves a wrapped lld unpinned (effort medium) | 47k | — | — | — | complete; cleared-MAKEFLAGS narrowing kept and recorded | — |
+| 181 | verifier | sonnet-5-5 | UX-1485, UX-1487 verifier (effort high) | 55k | — | — | — | complete; 1 narrowing, 1 unguarded arm | unguarded wide-no-auth arm closed in fcdc4392c |
+| 181 | verifier | haiku-5-5 | UX-1485, UX-1487 blind verifier (effort high) | 37k | — | — | — | complete; blind | — |
+| 181 | closer | haiku-5-5 | round 181 close: UX-1485, UX-1487 (effort medium) | — | — | — | — | complete | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1023,7 +1029,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the nine hundred and eighty-nine rows already say: a researcher that reads a document
+What the nine hundred and ninety-five rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -74,3 +74,11 @@ is M1; it cannot see a regression inside cargo that M1 does not model.
 ### Deviation from the Required Fix
 
 Mutation (1) of the brief did not redden, measured above; (2) did.
+
+### Review answered (PR #361)
+
+Finding 4: the `make` flavour ran the host make. Both flavours now run the pinned make 4.4, `pipe` and `fifo`
+(`--jobserver-style=` named). On 4.4 a plain line on a pipe keeps `--jobserver-auth=3,4 --jobserver-auth=-2,-2` and cargo
+builds outside the pool (7 rustc at `-j2`) without printing "failed to connect", which only make 4.3 provoked; the plain-line
+case keeps the peak assertion and drops that message; the plus cases read the MAKEFLAGS the rustc wrapper saw, so the style
+make spoke is asserted. Mutation: drop the style flag from the argv -> `3 failed, 2 passed`.

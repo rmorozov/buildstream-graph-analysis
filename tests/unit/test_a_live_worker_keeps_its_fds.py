@@ -178,12 +178,31 @@ def test_an_fd_handed_to_two_threads_closes_when_the_second_exits(tmp_path):
 def test_run_traced_build_closes_the_pool_fds_only_through_the_shutdown():
     tree = ast.parse(inspect.getsource(tracer.run_traced_build))
     calls = [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call)]
-    assert sorted(call for call in calls if call.startswith("shutdown.close(")) == [
-        "shutdown.close(*proxy_fds.values(), *admission_proxy_fds.values())",
-        "shutdown.close(jobserver_fd)",
+    assert [call for call in calls if call.startswith("shutdown.close(")] == [
+        "shutdown.close(*proxy_fds.values(), *admission_proxy_fds.values(), jobserver_fd)"
     ]
     assert [call for call in calls if call.startswith("close_jobserver(")] == ["close_jobserver(jobserver_fifo, None)"]
     assert not [call for call in calls if call.startswith("os.close(")], "no pool fd closed under a live worker"
     at = {ast.unparse(node): node.lineno for node in ast.walk(tree) if isinstance(node, ast.Call)}
     closes = [line for call, line in at.items() if call.startswith(("shutdown.close(", "close_jobserver("))]
     assert at["shutdown.stop()"] < min(closes), "every worker stopped (or found alive) before any fd is closed"
+    teardown = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Try)
+        and [ast.unparse(step) for step in node.finalbody]
+        == [
+            "shutdown.close(*proxy_fds.values(), *admission_proxy_fds.values(), jobserver_fd)",
+            "close_jobserver(jobserver_fifo, None)",
+        ]
+    ]
+    assert len(teardown) == 1, "the fds and the FIFO go in one finally"
+    covered = "\n".join(ast.unparse(step) for step in teardown[0].body)
+    for step in (
+        "shutdown.stop()",
+        "copy_out()",
+        "jobserver_status_path",
+        "broker_status_path",
+        "admission_status_path",
+    ):
+        assert step in covered, f"{step} raising must not skip the teardown (UX-1462 review 5)"

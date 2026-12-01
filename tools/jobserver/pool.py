@@ -139,8 +139,7 @@ def _put_tokens(fd: int, n: int) -> int:
         except BlockingIOError:
             landed = 0
         except OSError as exc:
-            exc.landed = written  # UX-1462 review 2: what landed before the error stays counted
-            raise
+            raise _PartialWrite(written, exc) from exc  # UX-1462 review 2: what landed stays counted
         written += landed
         if landed == 0 and written < n:
             left = deadline - time.monotonic()
@@ -152,9 +151,16 @@ def _put_tokens(fd: int, n: int) -> int:
     return written
 
 
+class _PartialWrite(OSError):
+    """`_put_tokens`'s error, carrying the tokens it had already written (UX-1462 review 2)."""
+
+    def __init__(self, landed: int, exc: OSError):
+        super().__init__(exc.errno, exc.strerror)
+        self.landed = landed
+
+
 def _landed(exc: OSError) -> int:
-    """The tokens a `_put_tokens` that raised had already written (UX-1462 review 2)."""
-    return getattr(exc, "landed", 0)
+    return exc.landed if isinstance(exc, _PartialWrite) else 0
 
 
 def _shortfall(owed: int, landed: int) -> dict:

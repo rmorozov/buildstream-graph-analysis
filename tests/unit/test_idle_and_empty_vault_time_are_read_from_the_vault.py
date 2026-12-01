@@ -116,27 +116,56 @@ def test_no_final_row_reads_as_unmeasured_not_zero(tmp_path):
     assert _pool_block(ledger)["token_seconds"] is None
 
 
+def _true_seconds(timeline):
+    """`(unread token-seconds, empty seconds)` of a piecewise-constant `[(t, readable), ...]`."""
+    idle = empty = 0.0
+    for (t0, readable), (t1, _next) in zip(timeline, timeline[1:]):
+        idle += readable * (t1 - t0)
+        empty += (t1 - t0) if readable == 0 else 0.0
+    return round(idle, 6), round(empty, 6)
+
+
 def test_activity_entirely_between_two_ticks_is_unobserved(tmp_path):
-    """Every token borrowed just after one tick and back just before the next:
-    the vault was nearly empty all second, and the endpoints read it full."""
+    """Every token borrowed just after one tick and back just before the next: the
+    vault was empty 0.98 s of the second, and the endpoints read it full all second."""
     pc, vault, ledger = _controller(tmp_path, [0, 1, 1])
-    pc.tick(busy_cores=BAND)  # 5 readable
-    taken = os.read(vault, 5)  # at 0.01 s
-    os.write(vault, taken)  # at 0.99 s
-    pc.tick(busy_cores=BAND)  # 5 readable
+    pc.tick(busy_cores=BAND)
+    timeline = [(0.0, pool._readable_tokens(vault))]
+    taken = os.read(vault, 5)
+    timeline.append((0.01, pool._readable_tokens(vault)))
+    os.write(vault, taken)
+    timeline.append((0.99, pool._readable_tokens(vault)))
+    pc.tick(busy_cores=BAND)
+    timeline.append((1.0, pool._readable_tokens(vault)))
     pc.stop()
+    assert [readable for _t, readable in timeline] == [5, 0, 5, 5], "read off the FIFO, not assumed"
+    true_idle, true_empty = _true_seconds(timeline)
+    assert (true_idle, true_empty) == (0.1, 0.98)
     final = _final(ledger)
     assert (final["idle_token_s"], final["vault_empty_s"], final["sampled_s"]) == (5, 0, 1), "an endpoint estimate"
+    assert final["idle_token_s"] > true_idle, "idle read 50x the token-seconds really unread"
+    assert final["vault_empty_s"] < true_empty, "0.98 s of empty vault read as none"
 
 
 def _described(text, start, end):
     return text[text.index(start) : text.index(end, text.index(start))]
 
 
+#: UX-1463 review: no bound, however phrased.
+BOUND_CLAIM = re.compile(r"(lower|upper) bound|\bat (least|most)\b|\bno (more|less) than\b", re.I)
+
+
 def test_no_page_claims_a_bound_the_endpoint_samples_cannot_hold():
     cli = (REPO / "docs/guides/cli.md").read_text(encoding="utf-8")
     task = next((REPO / "docs/backlog/scenarios").glob("UX-1463-*.md")).read_text(encoding="utf-8")
-    pages = {"cli.md": _described(cli, "`jobserver_pool.token_seconds`", "(`UX-1463`)"), "UX-1463": task}
+    audit = (REPO / "docs/audits/round-180.md").read_text(encoding="utf-8").splitlines()
+    named = [line for line in audit if re.search(r"idle_token_s|vault_empty_s|token_seconds", line)]
+    assert named, "round-180.md names the figures"
+    pages = {
+        "cli.md": _described(cli, "`jobserver_pool.token_seconds`", "(`UX-1463`)"),
+        "UX-1463": task,
+        "round-180.md": "\n".join(named),
+    }
     for name, text in pages.items():
-        assert not re.search(r"(lower|upper) bound", text), f"{name} claims a bound"
+        assert not BOUND_CLAIM.search(text), f"{name} claims a bound: {BOUND_CLAIM.search(text).group(0)!r}"
     assert "unobserved" in pages["cli.md"], "cli.md says the time between samples is unobserved"

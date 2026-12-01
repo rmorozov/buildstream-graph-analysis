@@ -116,18 +116,25 @@ observable from the pool; `vault_empty_s` is published in its place.
 ### Review (2026-12-01): endpoint samples bound nothing
 
 Gap: 5 tokens readable at both ticks, all borrowed just after the first
-and back just before the second, read `idle_token_s` 5 and
-`vault_empty_s` 0 for a second the vault was nearly empty; cli.md
-called each a bound. Close: renamed in prose,
-not in keys - endpoint estimates, the time between samples unobserved,
-in cli.md, `_sample_vault` and this file. Transition accounting is not
-exact: clients read the FIFO with no event the controller can see.
-On 30daecb5 the two new cases ran 1 failed, 1 passed (cli.md's bound);
-after, 8 passed. The between-ticks case pins the blind spot and passes
-on either; it reddens only if the estimate starts seeing the interval.
+and back just before the second: the FIFO read 5, 0, 5, 5 at 0, 0.01,
+0.99, 1 s - truly 0.1 unread token-seconds and 0.98 s empty - and the
+final row read `idle_token_s` 5, `vault_empty_s` 0; cli.md and
+round-180.md called each a bound. Close: renamed in prose, not in keys -
+endpoint estimates, the time between samples unobserved, in cli.md,
+round-180.md (lines 20, 76), `_sample_vault` and this file. Transition
+accounting is not exact: clients read the FIFO with no event the
+controller can see. The wording guard scans cli.md's sentence, this file
+and round-180.md's lines naming the figures for any bound phrasing
+(`BOUND_CLAIM` in the test); the between-ticks case computes
+the true figures from the FIFO and asserts the estimate differs.
+On 30daecb5 the two new cases ran 1 failed, 1 passed; after, 8 passed.
 
 | mutation | reddened |
 |---|---|
 | cli.md: idle restored as a bound on the true figure | 1 of 8 |
+| cli.md: idle restored as a ceiling on the true one, phrased without "bound" | 1 |
 | cli.md: "unobserved" reworded | 1 |
 | this file: `vault_empty_s` restored as a starvation bound | 1 |
+| round-180.md at HEAD (line 20's bounds back) | 1 |
+| `idle_token_s` accumulates `idle * dt / 2` | 4, the between-ticks case among them |
+| the test's truth read from the two endpoints only | 1 (estimate no longer above it) |

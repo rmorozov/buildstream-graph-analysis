@@ -33,6 +33,19 @@ index         dev_close_task.py --counts: 1364 scenarios, 10 open, 1354 closed
   high-water lower bound, and the broker's exit-time count is the exact one.
 - `tools/jobserver/pool.py` grew 40 lines, adopted in its own `sizes:` commit.
 
+## Owner review of `0ced0dea`
+
+Ruslan's review held six token-conservation findings, each measured on real FIFOs or shells. All six are
+fixed with a guard reddened by its mutation; the tables are in the rows:
+
+- `UX-1450`: a signal during the EXIT trap's own release paid twice.
+- `UX-1451`: partial `/proc` visibility read as death, and a refund was routed by another sandbox's pid.
+- `UX-1452`: two open, unrelated pipes passed as one pair.
+- `UX-1453`: the pipe was fitted to the seed rather than the ceiling, and a grant past a proxy's 64 KiB was booked whole.
+- `UX-1455`: a sandbox exit and the audit refunded one holder twice.
+
+They land as one commit, not one per row: three of them share `Broker`'s refund path.
+
 ## Agents
 
 Ledger rows: `docs/audits/agent-runs.md`, round 179. No implementer, architect or integrator ran: the

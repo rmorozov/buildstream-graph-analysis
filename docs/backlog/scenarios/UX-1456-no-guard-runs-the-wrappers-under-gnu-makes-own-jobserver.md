@@ -74,6 +74,12 @@ make 4.3's pipe pair runs here; 4.4's `fifo:` is the `bst-examples`
 switch arms'. A leak needs spare slots to show, which is why the
 `-j16` shapes carry the exit-count clause.
 
+### CI on `0ced0dea`
+
+The runner's make passed no auth to a line without `+`, so the wrapper had nothing to name and stderr was
+empty (`test (3.12)`, job 142467540878). The guard now asserts the message only when the fake tool saw an
+auth in MAKEFLAGS. Mutation: the wrapper's `unavailable` line removed - red here, where make 4.3 keeps the auth.
+
 ### Deviation from the Required Fix
 
 None.

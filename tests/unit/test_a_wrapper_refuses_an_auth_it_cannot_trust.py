@@ -87,6 +87,17 @@ class TestAnAuthTheWrapperCannotTrustRunsOnTheImplicitToken:
         assert _readable(r) == 3, "no token left the pool through the good half"
         assert [row["event"] for row in rows] == ["unavailable"]
 
+    def test_a_pair_of_two_unrelated_pipes_is_refused(self, tmp_path):
+        """Both numbers open and both pipes, but not one pipe: tokens read from one would go home to the other."""
+        ra, wa = os.pipe()
+        rb, wb = os.pipe()
+        os.write(wa, b"+++")
+        proc, argv, rows = _run(tmp_path, f"{ra},{wb}", pass_fds=(ra, wb))
+        assert proc.returncode == 0, proc.stderr
+        assert argv == "--threads=1"
+        assert (_readable(ra), _readable(rb)) == (3, 0), "no token moved from one pipe to the other"
+        assert [row["event"] for row in rows] == ["unavailable"]
+
     def test_a_regular_file_on_the_named_fd_is_never_read_or_written(self, tmp_path):
         victim = tmp_path / "victim"
         victim.write_bytes(b"hello world")

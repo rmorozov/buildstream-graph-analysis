@@ -76,6 +76,17 @@ $ python3 -m pytest -q tests/unit/test_a_pool_wider_than_its_pipe_is_refused_not
 CAP_SYS_RESOURCE, so that case accepts either a full seed or a refusal
 naming the limit - never a hang.
 
+### Owner review of `0ced0dea` (2026-12-01)
+
+Held twice. (1) The pipe was fitted to the seed: `open_jobserver(65538, seed=65536)` left the controller's first
+add blocking. It now fits `n - 1`. (2) A proxy is a default 64 KiB pipe: a grant of 65,537 landed 65,536 and
+was booked whole. `Broker.tick` now books what `_write_tokens` reports landed; the rest goes home.
+
+| mutation | reddened |
+|---|---|
+| `_fit_pipe(fd, tokens)` | `test_a_small_seed_still_fits_the_pool_its_controller_may_grow_to` |
+| grant booked as asked | `test_a_grant_past_a_proxys_pipe_counts_only_what_landed` |
+
 ### Deviation from the Required Fix
 
 None.

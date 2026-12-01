@@ -689,12 +689,12 @@ LARGE = (
 )
 
 MEDIUM = (
-    # `UX-1450`: 14 signalled wrappers, each a 1 s fake tool. 8.51 / 8.52 / 8.56s single-process.
-    "tests/unit/test_a_signalled_wrapper_returns_its_tokens_once.py",  # 8.5s
+    # `UX-1450`: 18 signalled wrappers, 14 on a 1 s fake tool. 11.98 / 11.88 / 11.85s single-process.
+    "tests/unit/test_a_signalled_wrapper_returns_its_tokens_once.py",  # 11.9s
     # `UX-1456`: 7 real `make -j` builds of 0.3 s fake linkers. 5.62 / 5.76 / 5.53s single-process.
     "tests/unit/test_gnu_make_and_the_wrappers_share_one_ceiling.py",  # 5.6s
-    # `UX-1451`: 8 real pid namespaces holding a wrapper. 4.72 / 4.70 / 4.70s single-process.
-    "tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py",  # 4.7s
+    # `UX-1451`: 8 real pid namespaces holding a wrapper. 2.28 / 1.23s single-process.
+    "tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py",  # 1.8s
     # `UX-1374`: one clang wheel build. 6.37s single-process.
     "tests/unit/test_the_hook_compiles_with_any_available_compiler.py",  # 6.4s
     # `UX-1373`: two wheel builds, network for the build backend. 15.13 / 14.69 / 14.07s single-process.

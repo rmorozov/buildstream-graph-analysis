@@ -73,17 +73,22 @@ bga_pidns=$(readlink /proc/self/ns/pid 2>/dev/null) || bga_pidns=
 
 bga_ledger() {
     [ -n "${BST_TRACE_JOBSERVER_LEDGER:-}" ] || return 0
-    printf '{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s,"inv":"%s","pidns":"%s"}\n' \
+    printf '{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s,"inv":"%s","pidns":"%s","element":"%s"}\n' \
         "$1" "$bga_tool" "$$" "$bga_held" "$(date +%s.%N 2>/dev/null || echo 0)" \
-        "${BST_TRACE_INVOCATION:-}" "$bga_pidns" \
+        "${BST_TRACE_INVOCATION:-}" "$bga_pidns" "${BST_TRACE_ELEMENT:-}" \
         >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null || :
 }
 
+# UX-1450: one non-reentrant cleanup for exit and signal alike - a signal
+# arriving mid-repayment is deferred, then re-raised once the books close.
 # UX-1460: the count comes from what `dd` handed back, so a trap that runs before
 # `bga_held` is set still returns every token taken - and none when the read never ran.
 # UX-1461: the bytes go back as read; `bga_out` ends in the sentinel `x` that kept `$(...)`
 # from stripping a trailing newline, and length is counted in bytes, not locale characters.
 bga_release() {
+    trap 'bga_pending=INT' INT
+    trap 'bga_pending=TERM' TERM
+    trap 'bga_pending=HUP' HUP
     bga_tokens=${bga_out%x}
     bga_held=$(LC_ALL=C; printf '%s' "${#bga_tokens}")
     if [ "$bga_held" -gt 0 ]; then
@@ -93,13 +98,15 @@ bga_release() {
     if [ "$bga_acquired" = 1 ]; then bga_ledger release; fi
     bga_out=
     bga_held=0
+    if [ -n "${bga_pending:-}" ]; then
+        trap - EXIT "$bga_pending"
+        kill -s "$bga_pending" "$$"
+    fi
 }
 
-# UX-1450: pay back once, then die of the signal - bash also runs the EXIT trap on a fatal one.
 bga_on_signal() {
+    bga_pending=$1
     bga_release
-    trap - EXIT "$1"
-    kill -s "$1" "$$"
 }
 
 bga_arm() {
@@ -171,7 +178,9 @@ bga_trusted() {
     case "$1" in
         fifo:?*) [ -p "${1#fifo:}" ] ;;
         *,*)
-            [ -p /dev/fd/"${1%%,*}" ] && [ -p /dev/fd/"${1#*,}" ]
+            # Both ends must be one pipe: a reused number may name an unrelated one.
+            [ -p /dev/fd/"${1%%,*}" ] && [ -p /dev/fd/"${1#*,}" ] &&
+                [ /dev/fd/"${1%%,*}" -ef /dev/fd/"${1#*,}" ]
             ;;
         *) return 1 ;;
     esac

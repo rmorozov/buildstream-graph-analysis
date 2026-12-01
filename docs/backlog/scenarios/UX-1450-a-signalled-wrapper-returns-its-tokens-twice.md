@@ -76,6 +76,18 @@ $ python3 -m pytest -q tests/unit/test_a_signalled_wrapper_returns_its_tokens_on
 An idempotence flag on `bga_release` was tried first and dropped: no
 mutation of it reddened anything once A3's `trap - EXIT` was in.
 
+### Owner review of `0ced0dea` (2026-12-01)
+
+Held: a signal during the EXIT trap's own release paid twice (3 -> 6 under dash and bash). Fixed: `bga_release`
+defers INT/TERM/HUP while it repays, then re-raises; exit and signal share it.
+
+| mutation | reddened |
+|---|---|
+| no deferral in `bga_release` | 4 of 18: `test_a_signal_during_repayment_pays_once_and_still_kills` |
+| no re-raise of the deferred signal | 16 of 18 |
+
+A `paid` flag beside the deferral was tried and dropped: each hid the other's mutation.
+
 ### Deviation from the Required Fix
 
 None.

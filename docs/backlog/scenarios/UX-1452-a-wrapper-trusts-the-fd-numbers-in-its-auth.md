@@ -99,6 +99,11 @@ the pair green: no case had one good half (A3 also read 3, not the 2
 first written). Two cases now pair a live pipe end with a closed
 fd, each way round; 15 pass.
 
+### Owner review of `0ced0dea` (2026-12-01)
+
+Held: two open but unrelated pipes passed as a pair. Fixed: `[ R -ef W ]` (same device and inode, a shell
+builtin), so the same-fd case stays. Mutation: drop `-ef` - 1 of 16 red, `test_a_pair_of_two_unrelated_pipes_is_refused`.
+
 ### Deviation from the Required Fix
 
 None.

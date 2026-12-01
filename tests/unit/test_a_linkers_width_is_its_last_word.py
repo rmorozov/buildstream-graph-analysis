@@ -1,13 +1,14 @@
 """UX-1487 (PR #361, second review): a linker's width is the wrapper's last word.
 lld and gold expand an `@response` file in place and take the last width, so
 the wrapper's `--threads`/`--thinlto-jobs` go after every recipe arg (before a
-`--`), `-flavor X` stays argv[1] for LLVM 22's generic `lld`, and ThinLTO's
-backend jobs are bounded by the same allocation. Real-lld cases plant an
-invalid width in the response file: lld validates only the last one.
+`--` gold honours), `-flavor X` stays argv[1] for LLVM 22's generic `lld`, and
+ThinLTO's backend jobs are bounded by the same allocation. Real-lld cases plant
+an invalid width in the response file or argv: lld validates only the last one.
 Review 3: every arg past a `--` is verbatim; `-flavor link` and `lld-link`
-take COFF's `/threads:W /opt:lldltojobs=W`.
+take COFF's `/threads:W /opt:lldltojobs=W`. Codex: no recipe word is dropped.
 """
 
+import shutil
 import struct
 import subprocess
 from pathlib import Path
@@ -79,15 +80,20 @@ def test_a_response_file_comes_before_the_pooled_width(tmp_path):
     assert line in {f"@link.rsp a.o --threads={w} --thinlto-jobs={w}" for w in (1, 2, 3)}, line
 
 
+# The recipe's own widths, kept on the argv now (codex on PR #361), in their separate-operand spellings too.
+BAD_ARGV = "--threads 0 -plugin-opt jobs=jobserver --plugin-opt=jobs=jobserver"
+
+
+@pytest.mark.parametrize("where", ["@bad.rsp", BAD_ARGV])
 @pytest.mark.parametrize("path", ["serial", "pooled"])
-def test_real_lld_22_takes_the_wrappers_width_over_the_response_files(tmp_path, path):
+def test_real_lld_22_takes_the_wrappers_width_over_the_recipes(tmp_path, path, where):
     """A `--threads=0` or `--thinlto-jobs=jobserver` lld read last is an error: the run passing proves ours was last."""
     bin_dir = _real_lld(tmp_path, "ld.lld")
     (tmp_path / "bad.rsp").write_text(BAD_RSP)
     if path == "serial":
-        done = _run(["ld.lld", "-v", "@bad.rsp"], cwd=tmp_path, env=_serial_env(bin_dir))
+        done = _run(["ld.lld", "-v", *where.split()], cwd=tmp_path, env=_serial_env(bin_dir))
     else:
-        done = _pooled(tmp_path, bin_dir, "ld.lld -v @bad.rsp")
+        done = _pooled(tmp_path, bin_dir, f"ld.lld -v {where}")
     assert done.returncode == 0, done.stderr
     assert "LLD 22" in done.stdout
 
@@ -112,13 +118,12 @@ def test_real_generic_lld_22_still_sees_its_flavor(tmp_path):
     ["--thinlto-jobs=8", "--plugin-opt=jobs=8", "-plugin-opt=jobs=8", "-plugin-opt jobs=8", "--plugin-opt jobs=8"],
 )
 def test_thinlto_jobs_are_bounded_by_the_serial_pin(tmp_path, given):
-    """lld sets ThinLTO jobs from `--threads`, then from `--thinlto-jobs` (or its `-plugin-opt=jobs=` alias)."""
+    """lld sets ThinLTO jobs from `--threads`, then from the last `--thinlto-jobs` (or `-plugin-opt=jobs=` alias):
+    the recipe's stays, ours is the last word (codex on PR #361: a word dropped as a width may be an operand)."""
     bin_dir, out = _argv_tool(tmp_path, "ld.lld")
     done = _run(["ld.lld", "--threads=1", *given.split(), "bitcode.o"], env=_serial_env(bin_dir))
     assert done.returncode == 0, done.stderr
-    (line,) = _logged(out)
-    jobs = [arg for arg in line.split() if "thinlto-jobs" in arg or "jobs=" in arg]
-    assert jobs == ["--thinlto-jobs=1"], line
+    assert _logged(out) == [f"--threads=1 {given} bitcode.o --threads=1 --thinlto-jobs=1"]
 
 
 def test_thinlto_jobs_follow_the_pooled_width(tmp_path):
@@ -127,15 +132,15 @@ def test_thinlto_jobs_follow_the_pooled_width(tmp_path):
     assert done.returncode == 0, done.stderr
     (line,) = _logged(out)
     jobs = [arg for arg in line.split() if "jobs=" in arg]
-    assert jobs in [[f"--thinlto-jobs={w}"] for w in (1, 2, 3)], line
-    assert f"--threads={jobs[0].split('=')[1]}" in line.split(), "one allocation: as many backend jobs as threads"
+    assert jobs[:-1] == ["--thinlto-jobs=64"] and jobs[-1] in {f"--thinlto-jobs={w}" for w in (1, 2, 3)}, line
+    assert line.split()[-2:] == [f"--threads={jobs[-1].split('=')[1]}", jobs[-1]], "one allocation, the last word"
 
 
 @pytest.mark.parametrize(
     "given,want",
     [
-        ("-plugin p.so -plugin-opt=jobs=8 a.o", "-plugin p.so a.o --no-threads -plugin-opt=jobs=1"),
-        ("-plugin p.so -plugin-opt jobs=8 a.o", "-plugin p.so a.o --no-threads -plugin-opt=jobs=1"),
+        ("-plugin p.so -plugin-opt=jobs=8 a.o", "-plugin p.so -plugin-opt=jobs=8 a.o --no-threads -plugin-opt=jobs=1"),
+        ("-plugin p.so -plugin-opt jobs=8 a.o", "-plugin p.so -plugin-opt jobs=8 a.o --no-threads -plugin-opt=jobs=1"),
         ("a.o", "a.o --no-threads"),  # gold refuses a -plugin-opt with no -plugin: none is invented
         # Review 4: LLVMgold takes the last jobs=, one in an @rsp too; GCC's plugin would open `jobs=1` as a file.
         ("-plugin /l/LLVMgold.so @o.rsp x.o", "-plugin /l/LLVMgold.so @o.rsp x.o --no-threads -plugin-opt=jobs=1"),
@@ -157,18 +162,21 @@ def test_gold_takes_its_width_last_and_bounds_a_plugins_jobs(tmp_path, given, wa
 
 
 PAST_DASHES = ["--threads=8", "--no-threads", "--thread-count", "4", "-j8", "-plugin-opt=jobs=8"]
-DASHES_WIDTH = {"ld.gold": "--no-threads", "ld.lld": "--threads=1 --thinlto-jobs=1", "mold": "--threads=1"}
+DASHES_WIDTH = {"ld.gold": "--no-threads", "mold": "--threads=1"}
 
 
 @pytest.mark.parametrize("shell", ["sh", "bash"])
 @pytest.mark.parametrize("tool", ["ld.gold", "ld.lld", "mold", "ninja"])
 def test_every_arg_past_a_double_dash_is_kept_verbatim(tmp_path, tool, shell):
-    """Review 3: past `--` gold and ninja read only operands, so a file named like a width is a file."""
+    """Review 3: past `--` gold and ninja read only operands, so a file named like a width is a file; lld 22
+    refuses a `--`, so one it links with is an operand and its width goes last."""
     bin_dir, out = _argv_tool(tmp_path, tool)
     done = _run([shell, str(WRAPPERS / tool), "-r", "-o", "out", "--", *PAST_DASHES], env=_serial_env(bin_dir))
     assert done.returncode == 0, done.stderr
     rest = " ".join(PAST_DASHES)
-    want = f"-j 1 -r -o out -- {rest}" if tool == "ninja" else f"-r -o out {DASHES_WIDTH[tool]} -- {rest}"
+    want = f"-j 1 -r -o out -- {rest}" if tool == "ninja" else f"-r -o out {DASHES_WIDTH.get(tool)} -- {rest}"
+    if tool == "ld.lld":
+        want = f"-r -o out -- {rest} --threads=1 --thinlto-jobs=1"
     assert _logged(out) == [want]
 
 
@@ -183,19 +191,19 @@ def _coff_dirs(tmp_path, name, real=False):
     [
         (
             "lld -flavor link /threads:8 -THREADS:3 /?Threads:2 /opt:lldltojobs=64 a.obj",
-            "-flavor link /opt:lldltojobs=64 a.obj /threads:1 /opt:lldltojobs=1",
+            "-flavor link /threads:8 -THREADS:3 /?Threads:2 /opt:lldltojobs=64 a.obj /threads:1 /opt:lldltojobs=1",
         ),
-        ("lld -flavor LINK a.obj -- /threads:9", "-flavor LINK a.obj -- /threads:1 /opt:lldltojobs=1"),
-        ("lld-link /threads:8 a.obj --threads=4", "a.obj --threads=4 /threads:1 /opt:lldltojobs=1"),
+        ("lld -flavor LINK a.obj -- /threads:9", "-flavor LINK a.obj -- /threads:9 /threads:1 /opt:lldltojobs=1"),
+        ("lld-link /threads:8 a.obj --threads=4", "/threads:8 a.obj --threads=4 /threads:1 /opt:lldltojobs=1"),
         ("lld -flavor gnu /threads:8 a.o", "-flavor gnu /threads:8 a.o --threads=1 --thinlto-jobs=1"),
         ("lld-link -flavor gnu a.o", "-flavor gnu a.o --threads=1 --thinlto-jobs=1"),
         # Review 4: COFF parses past `--` and takes no value from the next word, so neither hides a width.
-        ("lld-link a.obj -- -threads:9", "a.obj -- /threads:1 /opt:lldltojobs=1"),
-        ("lld-link -plugin /threads:8 a.obj", "-plugin a.obj /threads:1 /opt:lldltojobs=1"),
+        ("lld-link a.obj -- -threads:9", "a.obj -- -threads:9 /threads:1 /opt:lldltojobs=1"),
+        ("lld-link -plugin /threads:8 a.obj", "-plugin /threads:8 a.obj /threads:1 /opt:lldltojobs=1"),
     ],
 )
 def test_lld_link_gets_its_width_in_coff_syntax(tmp_path, argv, want):
-    """COFF takes `/threads:N` case-insensitively and only warns on `--`; to ELF `/threads:8` is a file, kept."""
+    """COFF takes the last `/threads:N`, any case, and only warns on `--`: the recipe's stays, ours goes last."""
     name, *args = argv.split()
     dirs = _coff_dirs(tmp_path, name)
     done = _run([name, *args], env={**jobserver_peak.clean_env([WRAPPERS, *dirs]), "MAKELEVEL": "1", "MAKEFLAGS": ""})
@@ -208,7 +216,7 @@ def test_lld_link_in_a_pool_gets_the_pooled_coff_width(tmp_path):
     done = _pooled(tmp_path, bin_dir, "lld -flavor link /threads:64 a.obj")
     assert done.returncode == 0, done.stderr
     (line,) = _logged(out)
-    assert line in {f"-flavor link a.obj /threads:{w} /opt:lldltojobs={w}" for w in (1, 2, 3)}, line
+    assert line in {f"-flavor link /threads:64 a.obj /threads:{w} /opt:lldltojobs={w}" for w in (1, 2, 3)}, line
 
 
 @pytest.mark.parametrize("name", ["lld", "lld-link"])
@@ -219,7 +227,7 @@ def test_real_lld_22_links_coff_with_the_wrappers_width_last(tmp_path, name, pat
     # The smallest COFF object lld 22 links: an x86-64 file header, no sections, no symbols.
     (tmp_path / "e.obj").write_bytes(struct.pack("<HHIIIHH", 0x8664, 0, 0, 0, 0, 0, 0))
     (tmp_path / "bad.rsp").write_text("/threads:0\n")
-    recipe = f"{name} {'-flavor link ' if name == 'lld' else ''}/dll /noentry /out:x.dll @bad.rsp e.obj"
+    recipe = f"{name} {'-flavor link ' if name == 'lld' else ''}/dll /noentry /out:x.dll @bad.rsp -THREADS:0 e.obj"
     if path == "serial":
         env = {**jobserver_peak.clean_env([WRAPPERS, *dirs]), "MAKELEVEL": "1", "MAKEFLAGS": ""}
         done = _run(recipe.split(), cwd=tmp_path, env=env)
@@ -227,3 +235,38 @@ def test_real_lld_22_links_coff_with_the_wrappers_width_last(tmp_path, name, pat
         done = _pooled(tmp_path, dirs[-1], recipe, dirs[:-1])
     assert done.returncode == 0, done.stderr
     assert (tmp_path / "x.dll").is_file()
+
+
+CC = shutil.which("cc") or shutil.which("gcc")
+GOLD = shutil.which("ld.gold")
+# An output name spelled like a width (codex on PR #361): `-o --threads=8` once lost its operand to the drop.
+NAMED_LIKE_A_WIDTH = [("ld.lld", n) for n in ("--threads=8", "--thinlto-jobs=8", "--no-threads", "--")] + [
+    ("ld.gold", n) for n in ("--threads=8", "--no-threads", "--thread-count", "--thread-count-initial", "--threads")
+]
+
+
+def _relocatable_link(tmp_path, tool, name, wrapped):
+    """`<tool> -r -o <name> a.o` under make -j1 (no auth), bare or wrapped; returns (rc, stderr, written)."""
+    where = tmp_path / ("wrapped" if wrapped else "bare")
+    bin_dir = where / "bin"
+    bin_dir.mkdir(parents=True)
+    if tool == "ld.lld":
+        _real_lld(where, "ld.lld")
+    else:
+        (bin_dir / "ld.gold").symlink_to(GOLD)
+    (where / "a.c").write_text("int f(int x) { return x; }\n")
+    assert _run([CC, "-c", "a.c", "-o", "a.o"], cwd=where).returncode == 0
+    dirs = [WRAPPERS, bin_dir] if wrapped else [bin_dir]
+    env = {**jobserver_peak.clean_env(dirs), "MAKELEVEL": "1", "MAKEFLAGS": "-j1"}
+    done = _run([tool, "-r", "-o", name, "a.o"], cwd=where, env=env)
+    return done.returncode, done.stderr, sorted(p.name for p in where.iterdir() if p.name.startswith("-"))
+
+
+@pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
+@pytest.mark.parametrize("tool,name", NAMED_LIKE_A_WIDTH)
+def test_an_output_named_like_a_width_links_as_it_does_bare(tmp_path, tool, name):
+    if tool == "ld.gold" and GOLD is None:
+        pytest.skip("GNU gold is not installed on the host")
+    bare = _relocatable_link(tmp_path, tool, name, wrapped=False)
+    assert bare == (0, "", [name]), bare
+    assert _relocatable_link(tmp_path, tool, name, wrapped=True) == bare

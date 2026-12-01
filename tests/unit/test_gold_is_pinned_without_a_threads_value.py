@@ -1,7 +1,8 @@
 """UX-1487 (PR #361): gold's `--threads` is a boolean, so `--threads=1` is a
 usage error. The wrapper pins gold with `--no-threads` when serial and
-`--threads --thread-count=W` when pooled; a recipe's own gold width flags
-are dropped. The link tests run the host's real `ld.gold`.
+`--threads` and every phase's `--thread-count*=W` when pooled, last, so a
+recipe's own gold width loses (codex on PR #361: none is dropped). The link
+tests run the host's real `ld.gold`; strace counts the threads it starts.
 """
 
 import shutil
@@ -58,30 +59,64 @@ def test_a_real_gold_link_under_make_j1_links(tmp_path):
     assert _run([str(tmp_path / "out")]).returncode == 7
 
 
-@pytest.mark.parametrize(
-    "given", ["--threads", "--no-threads", "--thread-count=64", "--thread-count 64", "--threads --thread-count=64"]
-)
-def test_a_recipes_own_gold_width_does_not_beat_the_serial_pin(tmp_path, given):
-    bin_dir, argv = _stage(tmp_path)
-    done = _run(["ld.gold", *given.split(), "-o", "out", "-e", "_start", "a.o"], cwd=tmp_path, env=_serial_env(bin_dir))
+STRACE = shutil.which("strace") is not None and _run(["strace", "-o", "/dev/null", "true"]).returncode == 0
+
+
+def _threads(tmp_path, cmd, env):
+    """The threads (`CLONE_THREAD`) `cmd` and its children start, gold's effective width less one; None with no
+    working strace, where the argv assertions still run."""
+    log = tmp_path / "strace.log"
+    trace = ["strace", "-f", "-qq", "-e", "trace=clone,clone3", "-o", str(log)] if STRACE else []
+    done = _run([*trace, *cmd], cwd=tmp_path, env=env)
     assert done.returncode == 0, done.stderr
-    assert argv.read_text().split("\n")[:-1] == ["-o out -e _start a.o --no-threads"]
+    return log.read_text().count("CLONE_THREAD") if STRACE else None
+
+
+# Each starts 7 threads bare on one object (gold 1.16, Ubuntu's 2.42); a phase's count beats `--thread-count`.
+WIDE = ["--threads --thread-count=8", "--threads --thread-count=2 --thread-count-initial=8"]
+
+
+@pytest.mark.parametrize("given", ["--threads", "--no-threads", "--thread-count=64", "--thread-count 64", *WIDE])
+def test_a_recipes_own_gold_width_does_not_beat_the_serial_pin(tmp_path, given):
+    """Codex on PR #361: the recipe's width stays (a word dropped as one may be an operand); gold's last wins."""
+    bin_dir, argv = _stage(tmp_path)
+    cmd = ["ld.gold", *given.split(), "-o", "out", "-e", "_start", "a.o"]
+    assert _threads(tmp_path, cmd, _serial_env(bin_dir)) in (0, None)
+    assert argv.read_text().split("\n")[:-1] == [f"{given} -o out -e _start a.o --no-threads"]
+    if given in WIDE and STRACE:
+        bare = {**jobserver_peak.clean_env([bin_dir]), "MAKELEVEL": "1", "MAKEFLAGS": "-j1"}
+        assert _threads(tmp_path, cmd, bare) == 7, "bare gold must thread, or the case shows no pin"
+
+
+def _pooled_gold(where, dirs, recipe):
+    """make 4.4 -j3 on a pipe runs `recipe` in `where`; returns the threads started."""
+    (where / "Makefile").write_text(f"all:\n\t+{recipe}\n")
+    make = str(jobserver_peak.client("make"))
+    return _threads(where, [make, "-j3", "--jobserver-style=pipe", "-C", str(where)], jobserver_peak.clean_env(dirs))
+
+
+POOLED = "--thread-count 64 --threads --thread-count-initial=8 --thread-count-middle=8 -o out -e _start a.o"
+PHASES = "--thread-count={w} --thread-count-initial={w} --thread-count-middle={w} --thread-count-final={w}"
 
 
 def test_a_real_gold_link_in_a_pool_never_gets_threads_equals_n(tmp_path):
-    """make 4.4 -j3 on a pipe: gold gets `--threads --thread-count=W` (or `--no-threads` at W=1), links, and no `--threads=N`."""
+    """make 4.4 -j3 on a pipe: gold gets `--threads` and every phase's count at W (or `--no-threads` at W=1) last,
+    since a recipe's `--thread-count-initial` beats a later `--thread-count`; the bare recipe starts 63 threads."""
     bin_dir, argv = _stage(tmp_path)
-    (tmp_path / "Makefile").write_text("all:\n\t+ld.gold --thread-count 64 -o out -e _start a.o\n")
-    env = jobserver_peak.clean_env([WRAPPERS, bin_dir])
-    make = str(jobserver_peak.client("make"))
-    done = _run([make, "-j3", "--jobserver-style=pipe", "-C", str(tmp_path)], env=env)
-    assert done.returncode == 0, done.stderr
+    threads = _pooled_gold(tmp_path, [WRAPPERS, bin_dir], f"ld.gold {POOLED}")
     assert (tmp_path / "out").is_file()
     (line,) = argv.read_text().split("\n")[:-1]
-    assert line in {"-o out -e _start a.o --no-threads"} | {
-        f"-o out -e _start a.o --threads --thread-count={w}" for w in (2, 3)
-    }, line
+    ours = {f"{POOLED} --no-threads": 1} | {f"{POOLED} --threads {PHASES.format(w=w)}": w for w in (2, 3)}
+    assert line in ours, line
     assert "--threads=" not in line
+    if not STRACE:
+        return
+    assert threads <= ours[line] - 1, f"{threads} threads at width {ours[line]}"
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    (bare / "a.o").write_bytes((tmp_path / "a.o").read_bytes())
+    (bare / "ld.gold").symlink_to(GOLD)
+    assert _pooled_gold(bare, [bare], f"ld.gold {POOLED}") >= 7, "bare gold must thread, or the case shows no pin"
 
 
 def test_a_real_gold_link_past_a_double_dash_keeps_its_width_an_option(tmp_path):

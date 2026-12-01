@@ -365,35 +365,6 @@ bga_ninja_scan() {
     done
 }
 
-# bga_width_skip <arg> <next>: sets bga_skip to how many args (0-2) are the recipe's own width.
-bga_width_skip() {
-    bga_skip=0
-    case $bga_style in
-        coff)
-            # lld-link reads an option case-insensitively, after `/` or `-`, optionally `?`-prefixed.
-            case $1 in
-                [/-][Tt][Hh][Rr][Ee][Aa][Dd][Ss]:* | [/-][?][Tt][Hh][Rr][Ee][Aa][Dd][Ss]:*) bga_skip=1 ;;
-            esac ;;
-        threads)
-            case $1 in
-                --threads=* | -threads=* | --thread-count=* | --thread-count-initial=* | --thread-count-middle=* | --thread-count-final=* | --no-threads) bga_skip=1 ;;
-                --thread-count | --thread-count-initial | --thread-count-middle | --thread-count-final) bga_skip=2 ;;
-                --threads | -threads)
-                    # gold's and mold's bare `--threads` is a boolean: it takes no value.
-                    bga_skip=1
-                    case $bga_tool in ld.gold | gold) ;; *) case $2 in '' | *[!0-9]*) ;; *) bga_skip=2 ;; esac ;; esac ;;
-            esac
-            # ThinLTO's backend jobs: lld's `--thinlto-jobs=`, lld's and the gold plugin's `-plugin-opt=jobs=`.
-            case $bga_tool in ld.lld | lld | lld-link | ld.gold | gold)
-                case $1 in
-                    --thinlto-jobs=*) case $bga_tool in *lld*) bga_skip=1 ;; esac ;;
-                    -plugin-opt=jobs=* | --plugin-opt=jobs=*) bga_skip=1 bga_ltojobs=1 ;;
-                    -plugin-opt | --plugin-opt) case $2 in jobs=*) bga_skip=2 bga_ltojobs=1 ;; esac ;;
-                esac ;;
-            esac ;;
-    esac
-}
-
 # The flags that set this tool's width: gold's `--threads` is a boolean (width: --thread-count).
 bga_width_flags() {
     case $bga_style in
@@ -402,7 +373,12 @@ bga_width_flags() {
         coff) bga_wflags="/threads:$1 /opt:lldltojobs=$1" ;;
         *) case $bga_tool in
             ld.gold | gold)
-                if [ "$1" = 1 ]; then bga_wflags=--no-threads; else bga_wflags="--threads --thread-count=$1"; fi
+                # A phase's `--thread-count-{initial,middle,final}` beats `--thread-count` wherever it is.
+                if [ "$1" = 1 ]; then
+                    bga_wflags=--no-threads
+                else
+                    bga_wflags="--threads --thread-count=$1 --thread-count-initial=$1 --thread-count-middle=$1 --thread-count-final=$1"
+                fi
                 # gold refuses a -plugin-opt with no -plugin and hands it to the last one; LLVMgold takes the last jobs=
                 # (an @rsp's too), GCC's lto-wrapper opens `jobs=1` as a file: only where the recipe set one, or LLVMgold.
                 case $bga_ltojobs:${bga_plugin##*/} in 1:* | 0:*LLVMgold*) bga_wflags="$bga_wflags -plugin-opt=jobs=$1" ;; esac ;;
@@ -427,37 +403,32 @@ bga_refs() {
     if [ "$bga_style" != dashj ]; then printf '%s' "$bga_wflags"; fi
 }
 
-# bga_linker_scan args...: one pass that never rebuilds argv - the indices to drop, the `--` (COFF only warns
-# on one) and the last plugin named (gold binds a `-plugin-opt` to the last-loaded one).
+# bga_linker_scan args...: one pass that drops nothing, since every linker's width is last-wins (a word
+# matched as a width may be an operand, UX-1487): the `--`, the last plugin named (gold binds a
+# `-plugin-opt` to the last-loaded one) and whether the recipe set a plugin's `jobs=`.
 bga_linker_scan() {
+    # lld refuses a `--` (ELF) or parses past it (COFF), and reads no plugin: there is nothing to find.
+    case $bga_style:$bga_tool in coff:* | *:ld.lld | *:lld | *:lld-link) return 0 ;; esac
     i=0
     for arg do
         i=$((i + 1))
         [ "$i" != "$bga_eat" ] || continue
         case $arg in
-            --) if [ "$bga_style" != coff ]; then bga_dd=$i; break; fi ;;
-            # COFF takes no option's value from the next word: there `-plugin` is an unknown flag.
-            -plugin | --plugin) [ "$bga_style" = coff ] || { eval "bga_plugin=\${$((i + 1))-}"; bga_eat=$((i + 1)); continue; } ;;
-            -plugin=* | --plugin=*) bga_plugin=${arg#*=}; continue ;;
-            -* | /*) ;;
-            *) continue ;;
-        esac
-        # The forms whose width may be the next arg.
-        case $arg in
-            --threads | -threads | -plugin-opt | --plugin-opt) eval "next=\${$((i + 1))-}" ;;
-            *) next= ;;
-        esac
-        bga_width_skip "$arg" "$next"
-        case $bga_skip in
-            1) bga_drops="$bga_drops$i " ;;
-            2) bga_drops="$bga_drops$i $((i + 1)) " bga_eat=$((i + 1)) ;;
+            --) bga_dd=$i; break ;;
+            -plugin | --plugin) eval "bga_plugin=\${$((i + 1))-}"; bga_eat=$((i + 1)) ;;
+            -plugin=* | --plugin=*) bga_plugin=${arg#*=} ;;
+            -plugin-opt=jobs=* | --plugin-opt=jobs=*) bga_ltojobs=1 ;;
+            -plugin-opt | --plugin-opt)
+                eval "next=\${$((i + 1))-}"
+                bga_eat=$((i + 1))
+                case $next in jobs=*) bga_ltojobs=1 ;; esac ;;
         esac
     done
 }
 
-# bga_launch <exec|fork|client> <width> args...: the recipe's own width args are dropped so ours is the
-# only one; `client` passes the rest on with no width. A linker's go last, before a `--` it honours (lld and
-# gold take the last width, and an @response file expands in place); every arg past that `--` is verbatim.
+# bga_launch <exec|fork|client> <width> args...: ninja's own -j is dropped so ours is the only one; `client`
+# passes the rest on with no width. A linker keeps every word and takes ours last, before a `--` it honours
+# (gold; lld 22 refuses one), as lld, gold and LLVMgold take the last width and expand an @rsp in place.
 bga_launch() {
     mode=$1
     width=$2
@@ -573,7 +544,7 @@ bga_run_wrapped() {
         bga_hold "$auth"
     fi
 
-    # UX-888: the wrapper owns the tool's width; the recipe's own is dropped so ours is the only one.
+    # UX-888: the wrapper owns the tool's width; ninja's own is dropped, a linker's outvoted by ours last.
     if [ "$bga_client" = 1 ]; then
         bga_launch client 0 "$@"
     fi

@@ -155,17 +155,17 @@ def test_lld_dash_t_is_a_trace_link_not_a_probe(tmp_path):
 
 @pytest.mark.parametrize("given", ["--threads=8", "--threads 8", "-threads=8"])
 def test_a_recipes_own_width_does_not_beat_the_serial_pin(tmp_path, given):
-    """lld takes the last `--threads`: the recipe's is dropped and the wrapper's goes last."""
+    """lld takes the last `--threads`: the recipe's stays (codex on PR #361) and the wrapper's goes last."""
     bin_dir, out = _argv_tool(tmp_path, "ld.lld")
     env = {**jobserver_peak.clean_env([WRAPPERS, bin_dir]), "MAKELEVEL": "1", "MAKEFLAGS": ""}
     done = _run(["ld.lld", "-o", "x", *given.split(), "a.o"], env=env)
     assert done.returncode == 0, done.stderr
-    assert out.read_text().split("\n")[:-1] == ["-o x a.o --threads=1 --thinlto-jobs=1"]
+    assert out.read_text().split("\n")[:-1] == [f"-o x {given} a.o --threads=1 --thinlto-jobs=1"]
 
 
 @pytest.mark.parametrize("given", ["--threads=64", "--threads 64"])
 def test_a_recipes_own_width_does_not_beat_the_pooled_width(tmp_path, given):
-    """Pooled under make 4.4 -j3: one `--threads=W`, W the wrapper's (1..3), never the recipe's 64."""
+    """Pooled under make 4.4 -j3: the last `--threads=W` is the wrapper's (1..3), never the recipe's 64."""
     bin_dir, out = _argv_tool(tmp_path, "ld.lld")
     (tmp_path / "Makefile").write_text(f"all:\n\t+ld.lld {given} -o x a.o\n")
     env = jobserver_peak.clean_env([WRAPPERS, bin_dir])
@@ -173,7 +173,7 @@ def test_a_recipes_own_width_does_not_beat_the_pooled_width(tmp_path, given):
     done = _run([make, "-j3", "--jobserver-style=pipe", "-C", str(tmp_path)], env=env)
     assert done.returncode == 0, done.stderr
     (line,) = out.read_text().split("\n")[:-1]
-    assert line in {f"-o x a.o --threads={w} --thinlto-jobs={w}" for w in (1, 2, 3)}, line
+    assert line in {f"{given} -o x a.o --threads={w} --thinlto-jobs={w}" for w in (1, 2, 3)}, line
 
 
 @pytest.mark.parametrize("tool,argv", [("ninja", "--version"), ("ninja", "-t targets"), ("ld.lld", "--help")])

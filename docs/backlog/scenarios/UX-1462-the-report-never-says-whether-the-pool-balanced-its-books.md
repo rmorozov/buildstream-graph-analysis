@@ -135,14 +135,15 @@ None.
 
 ### Review 4 (2026-12-01)
 
-- K1: a verified-dead holder whose refund the vault refused through stop stayed `outstanding` (vault 0,
-  outstanding 3, balanced). The last audit's unpaid dead are `debt` in both rows: 2 of 2 red at 7410f3d1.
-- K3: the tracer stopped admission after the broker's final row: one deferred return landed after it
-  (final vault 2, balanced false; vault 3 after). `PoolShutdown` stops admission, controller, broker;
-  admission's unpaid tokens are the broker's `debt`, its live thread makes every row unknown: 5 of 5 red.
-- K2: after a timed-out join the tracer closed the vault and proxies; the resumed broker wrote `+++` into
-  the probe that reused fd 3. `PoolShutdown.close` hands each fd to the live pool threads, the last to
-  exit closes it; the tracer closes none itself: 6 of 6 red at cb4a35a5, 6 passed after.
+- K1 a verified-dead holder's refused refund is `debt`, not `outstanding` (was vault 0, outstanding 3,
+  balanced; 2 of 2 red at 7410f3d1); K3 `PoolShutdown` stops admission, controller, broker (was final vault
+  2, vault 3 after; 5 of 5 at a78b2917); K2 `close` hands each fd to the live pool threads (6 of 6 at cb4a35a5).
+- Holds: 1 a zombie holder (`/proc/<pid>/stat` `Z`) is gone (was vault 0, outstanding 3, balanced); 3 a
+  raising stop makes each later row unknown, the rest and `close` still run (3 of 3); 7 admission drains its
+  proxies at stop (was vault 2, debt 0, balanced false): 6 of 6 red at 9e034814. 2 stop before any close, 4
+  two holders, 5 the proxy branch's unpaid: green at 9e034814, by mutation. 6 the controller-outlived clause
+  deleted: the broker reads its withheld row. 8 the K1 and K3 files leaked 7 fds over 8 tests, now 0.
+  Hold 7 moves review 3's admission-stop test: its unread grant goes home too (vault 2 to 3).
 - Residual, out of scope: a caller can still read `.landed` and ignore `.unsent`.
 
 | finding | mutation | reddened |
@@ -150,3 +151,4 @@ None.
 | K1 | either auditor records no unpaid dead; the split ignores them; the broker's dead not owed | 1; 1; 2; 1 |
 | K3 | admission stopped last; its unpaid not owed; its outliving not passed on, or ignored by either row | 4; 1; 2; 1; 1 |
 | K2 | exit closes nothing; close ignores live threads; audit thread no holder; broker, admission, audit exit no hand-off; exited still live; tracer closes proxies, vault | 4; 4; 1; 1; 1; 1; 1; 1; 1 |
+| holds | zombie alive, `Z` unread; raise propagates, not passed on by admission, by the controller, reason dropped; no proxy drain, unbooked; close above stop; first holder closes; proxy unpaid; withheld row ignored | 1; 2; 3; 1; 1; 1; 2; 2; 1; 1; 1; 1 |

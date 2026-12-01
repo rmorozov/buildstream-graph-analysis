@@ -150,6 +150,31 @@ def test_a_thread_past_its_exit_hand_off_is_not_handed_an_fd(tmp_path):
         os.fstat(fd)
 
 
+def test_an_fd_handed_to_two_threads_closes_when_the_second_exits(tmp_path):
+    exit_first, exit_second, first_done = threading.Event(), threading.Event(), threading.Event()
+
+    def run(go, done=None):
+        go.wait(10)
+        pool._thread_exits()
+        if done is not None:
+            done.set()
+
+    first = threading.Thread(target=run, args=(exit_first, first_done))
+    second = threading.Thread(target=run, args=(exit_second,))
+    first.start()
+    second.start()
+    fd = os.open(tmp_path / "fd", os.O_RDWR | os.O_CREAT)
+    pool.PoolShutdown(types.SimpleNamespace(_thread=first, _audit_thread=second), None, None).close(fd)
+    exit_first.set()
+    assert first_done.wait(5)
+    os.fstat(fd)  # still open: the second thread may still use it
+    exit_second.set()
+    first.join(5)
+    second.join(5)
+    with pytest.raises(OSError):
+        os.fstat(fd)
+
+
 def test_run_traced_build_closes_the_pool_fds_only_through_the_shutdown():
     tree = ast.parse(inspect.getsource(tracer.run_traced_build))
     calls = [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call)]
@@ -159,3 +184,6 @@ def test_run_traced_build_closes_the_pool_fds_only_through_the_shutdown():
     ]
     assert [call for call in calls if call.startswith("close_jobserver(")] == ["close_jobserver(jobserver_fifo, None)"]
     assert not [call for call in calls if call.startswith("os.close(")], "no pool fd closed under a live worker"
+    at = {ast.unparse(node): node.lineno for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    closes = [line for call, line in at.items() if call.startswith(("shutdown.close(", "close_jobserver("))]
+    assert at["shutdown.stop()"] < min(closes), "every worker stopped (or found alive) before any fd is closed"

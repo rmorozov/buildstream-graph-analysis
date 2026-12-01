@@ -245,6 +245,42 @@ class TestFirstCommitDateReadsTheFilesOwnHistory:
         root = self._repo_with_a_document(tmp_path / "r")
         assert reg.first_commit_date("404", repo=root) is None
 
+    def test_the_default_branchs_squash_wins_over_the_branchs_own_add(self, tmp_path):
+        """UX-1441: a branch carrying its pre-squash history reads the date `main` will hold."""
+        root = self._repo_with_a_document(tmp_path / "r")
+        env = ["-c", "user.email=t@t", "-c", "user.name=t"]
+        squash_env = dict(os.environ, GIT_AUTHOR_DATE="2026-02-03T00:00:00", GIT_COMMITTER_DATE="2026-02-03T00:00:00")
+        tree = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD^{tree}"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        squash = subprocess.run(
+            ["git", "-C", str(root), *env, "commit-tree", tree, "-m", "round 9 (#1)"],
+            capture_output=True,
+            text=True,
+            check=True,
+            env=squash_env,
+        ).stdout.strip()
+        subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", squash], check=True)
+        assert reg.first_commit_date("9", repo=root) == "2026-02-03"
+
+    def test_a_round_not_yet_on_the_default_branch_reads_head(self, tmp_path):
+        root = self._repo_with_a_document(tmp_path / "r")
+        env = ["-c", "user.email=t@t", "-c", "user.name=t"]
+        (root / "other.txt").write_text("x", encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), *env, "add", "other.txt"], check=True)
+        subprocess.run(["git", "-C", str(root), *env, "commit", "-q", "-m", "main without round 9"], check=True)
+        tree = subprocess.run(
+            ["git", "-C", str(root), "mktree"], input="", capture_output=True, text=True, check=True
+        ).stdout.strip()
+        empty = subprocess.run(
+            ["git", "-C", str(root), *env, "commit-tree", tree, "-m", "main"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", empty], check=True)
+        assert reg.first_commit_date("9", repo=root) == "2026-02-01"
+
 
 class TestShallowDepthReadsTheMarker:
     """`UX-782`: the number a shallow-clone skip names, read from the

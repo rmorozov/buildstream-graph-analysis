@@ -1,6 +1,6 @@
 # UX-1432: the Plane 2 report parses the whole raw log on one core, and only after the build
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** Ruslan, "bga snapshot still takes about 10+ minutes on my project of 3x free desktop-sdk size" (2026-11-29); [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Ruslan, "bga snapshot still takes about 10+ minutes on my project of 3x free desktop-sdk size" (2026-11-29); [the tail audit](../../audits/perf-snapshot-tail-2026-11-29.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** test_the_records_parse_in_pid_shards.py
 
@@ -37,15 +37,17 @@ audit's logs.
 
 ## Out of Scope
 
-Rewriting the parse in C; the fold's accumulators themselves.
+Rewriting the parse in C.
 
 ## Acceptance Test
 
 On the audit's 2M-process log, the tail's `Plane 2 report` row reads
-under half of 190 s on a four-core host, with the report's sorted-key
-sha256 unchanged.
+under half of 190 s on a four-core host. The report is identical, by
+sorted-key JSON, between the serial (`workers=1`) path and every shard
+count 1-8, with and without an invocation log, and from one run to the
+next, after the one re-baseline `UX-1439` records (Ruslan, 2026-11-30).
 
-## Outcome (round 177, 2026-11-29) — 🟡 In Progress: 122.1 s against the 95 s bar
+## Outcome (round 177, 2026-11-29) — 🟢 Done in round 178: 72.6 / 75.4 s against the 95 s bar
 
 **Decision.** Across cores after the build, Ruslan's choice on the
 card (2026-11-29). The build is measured untouched. The shard is the pid: every
@@ -107,3 +109,5 @@ the visible root, as `tools/jobserver/memory.py` reads memory.
 
 **Third review (#355).** When no record worker starts, the log is read
 once in process, not once per shard.
+
+**Close (round 178, 2026-11-30).** The combined reading of `670810d6` (UX-1436..1440 merged), 2M, four cores, against `46463db6`: report 72.6 / 75.4 s with the invocation log, under the 95 s bar. Identity: the sorted-key sha256 is `457aa26224673c64` at 248,545 and `3d130fe8824af3a0` at 2M, serial equal to sharded, held by UX-1439's guard.

@@ -55,3 +55,9 @@ $ python3 -m pytest -q -p no:randomly tests/unit/test_ninja_1_13_joins_the_pool_
 ### Deviation from the Required Fix
 
 None.
+
+### Review answered (PR #361)
+
+Finding 4: the pipe cases ran the host make (4.3 here, 4.4.1 on the reviewer's host). Every case now runs the pinned make
+4.4 with `--jobserver-style=pipe` or `fifo` named; `HOST_MAKE` and its skip are gone. Mutation: `PIPE` names `fifo` ->
+`2 failed, 4 passed` (the wrapper-holds-tokens case and the bare-ninja negative).

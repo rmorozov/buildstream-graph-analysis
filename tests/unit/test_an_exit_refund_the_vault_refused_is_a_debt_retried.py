@@ -1,0 +1,83 @@
+"""UX-1462 review: an element's exit refund the vault refuses is a debt the
+broker retries every tick, not tokens forgotten in `lent`; until it is paid
+the books never read balanced. Real FIFOs; the vault is refused by filling
+its pipe, or by a `_put_tokens` that lands nothing on it.
+"""
+
+import json
+import os
+
+from tools.jobserver import pool, report_block
+
+CEILING = 4  # the vault holds CEILING - 1
+
+
+def _books(tmp_path):
+    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    ledger = tmp_path / "ledger.jsonl"
+    paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem"), "broker_owns_audit": True}
+    pc = pool.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(ledger), psi_paths=paths)
+    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    broker = pool.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
+    broker.note_running("a.bst", max_jobs=CEILING)
+    broker.tick()
+    assert (pool._readable_tokens(vault), broker.granted["a.bst"]) == (0, CEILING - 1), "a.bst holds all three"
+    return pc, broker, vault, ledger
+
+
+def _fill(fd):
+    filler = 0
+    while True:
+        try:
+            filler += os.write(fd, b"-" * 4096)
+        except BlockingIOError:
+            return filler
+
+
+def _final(ledger):
+    return [row for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == "final"][-1]
+
+
+def test_a_refused_exit_refund_is_paid_on_a_later_tick(tmp_path, monkeypatch):
+    monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.01)
+    pc, broker, vault, ledger = _books(tmp_path)
+    filler = _fill(vault)
+    broker.note_done("a.bst")
+    assert len(os.read(vault, filler)) == filler, "the vault has room again"
+    assert pool._readable_tokens(vault) == 0
+    broker.tick()
+    assert pool._readable_tokens(vault) == CEILING - 1, "the debt is paid with a.bst long gone"
+    pc.stop()
+    broker.stop()
+    final = _final(ledger)
+    assert (final["vault"], final["lent"], final["debt"], final["balanced"]) == (CEILING - 1, 0, 0, True)
+    assert final["refills"]["sandbox_exit"] == CEILING - 1
+
+
+def test_an_unpaid_debt_never_reads_balanced(tmp_path, monkeypatch):
+    pc, broker, vault, ledger = _books(tmp_path)
+    real = pool._put_tokens
+    monkeypatch.setattr(pool, "_put_tokens", lambda fd, n: 0 if fd == vault else real(fd, n))
+    broker.note_done("a.bst")
+    broker.tick()
+    pc.stop()
+    broker.stop()
+    final = _final(ledger)
+    assert final["balanced"] is False, "vault + lent + debt is the pool, but the debt is unpaid"
+    assert (final["vault"], final["lent"], final["debt"]) == (0, 0, CEILING - 1), "owed, not lent"
+    capture = {
+        "jobserver": CEILING,
+        "jobserver_seed": CEILING - 1,
+        "jobserver_auth": "fd",
+        "jobserver_pool_mode": "dynamic",
+        "capacity": CEILING,
+        "jobserver_ledger_path": str(ledger),
+        "jobserver_status_path": None,
+        "plan_path": None,
+        "broker_status_path": None,
+        "element_kinds_present": True,
+        "jobserver_decisions_path": None,
+        "jobserver_wrappers": [],
+    }
+    conservation = report_block(capture)["jobserver_pool"]["conservation"]
+    assert (conservation["debt"], conservation["balanced"]) == (CEILING - 1, False)

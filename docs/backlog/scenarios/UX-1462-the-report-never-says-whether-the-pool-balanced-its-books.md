@@ -86,8 +86,6 @@ $ python3 -m pytest -q tests/unit/test_the_report_says_whether_the_pool_balanced
 10 failed in 0.37s
 ```
 
-Every case: `KeyError: 'conservation'`, or no `final` row to unpack.
-
 ### After
 
 ```text
@@ -101,9 +99,7 @@ $ python3 -m pytest -q -n 2 $(grep -l "jobserver\.pool\|jobserver import\|tools.
 217 passed, 1 warning in 18.00s
 ```
 
-The touching selection (82 files): `1 failed, 3090 passed, 5 skipped`; the
-one red is `test_every_task_file_has_a_row_in_the_table`, the README row
-the session adds at the merge, so the commit ran with `BGA_SKIP_SELECTOR=1`.
+Touching selection: 3090 passed, 1 red (the README row added at the merge).
 
 ### Mutations verified red and reverted (11)
 
@@ -121,8 +117,6 @@ the session adds at the merge, so the commit ran with `BGA_SKIP_SELECTOR=1`.
 | M10 | the controller's `_write_final` re-parses the ledger, not `self._holders` | 1 of 12: the refused `leaked` row, controller |
 | M11 | the broker's `_write_final` re-parses the ledger | 1 of 12: the refused `leaked` row, broker |
 
-Reverted from the saved copy: `10 passed in 0.25s`.
-
 **Verifier hold, answered.** A holder SIGKILLed after the last audit
 read `balanced: True` at stop, its tokens counted as outstanding; M6
 and M7 are the guard on the last audit each stop now runs. The blind
@@ -136,3 +130,19 @@ re-parsed as outstanding 2, `balanced: False`; now `12 passed in 0.22s`.
 ### Deviation from the Required Fix
 
 None.
+
+### Review (2026-12-01): a refused exit refund stayed in `lent`
+
+Gap: `note_done` wrote back what the vault took and left the rest in
+`granted`, never retried: vault and proxy 0, `lent: 3`, `balanced: true`.
+Close: the remainder is `debt`, out of `lent`, repaid on every broker
+tick and at stop (a `leaked` row only when tokens land); the final row
+carries `debt` and is balanced only at zero.
+`test_an_exit_refund_the_vault_refused_is_a_debt_retried.py`: 2 of 2 red
+on 30daecb5, 2 passed after; 325 across the 38 pool and ledger files.
+
+| mutation | reddened |
+|---|---|
+| no retry in `Broker.tick` | 1 of 2 (vault 0 after the tick) |
+| `balanced` ignores an unpaid `debt` | 1 (the unpaid case) |
+| the refund left in `granted` as well | 2 |

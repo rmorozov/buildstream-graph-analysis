@@ -3154,12 +3154,8 @@ def run_traced_build(
                         },
                         handle,
                     )
-            for fd in proxy_fds.values():
-                with contextlib.suppress(OSError):
-                    os.close(fd)
-            for fd in admission_proxy_fds.values():
-                with contextlib.suppress(OSError):
-                    os.close(fd)
+            # UX-1462 review 4: an fd a pool thread that outlived its join may still use is closed by it, on exit.
+            shutdown.close(*proxy_fds.values(), *admission_proxy_fds.values())
             copy_out()
             # UX-883: the elements UX-878's compiler-safe scrub silently
             # narrowed - named here, before `close_jobserver` removes
@@ -3171,7 +3167,8 @@ def run_traced_build(
                 decisions = read_jobserver_decisions(captured_decisions)
                 for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
                     print(line, file=sys.stderr)
-            close_jobserver(jobserver_fifo, jobserver_fd)
+            shutdown.close(jobserver_fd)
+            close_jobserver(jobserver_fifo, None)
         if interrupted:
             raise CaptureInterrupted(
                 "the capture was interrupted; the trace captured so far was kept", raw_log_refused=refused[0]

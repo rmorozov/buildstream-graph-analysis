@@ -140,9 +140,13 @@ None.
 - K3: the tracer stopped admission after the broker's final row: one deferred return landed after it
   (final vault 2, balanced false; vault 3 after). `PoolShutdown` stops admission, controller, broker;
   admission's unpaid tokens are the broker's `debt`, its live thread makes every row unknown: 5 of 5 red.
+- K2: after a timed-out join the tracer closed the vault and proxies; the resumed broker wrote `+++` into
+  the probe that reused fd 3. `PoolShutdown.close` hands each fd to the live pool threads, the last to
+  exit closes it; the tracer closes none itself: 6 of 6 red at cb4a35a5, 6 passed after.
 - Residual, out of scope: a caller can still read `.landed` and ignore `.unsent`.
 
 | finding | mutation | reddened |
 |---|---|---|
 | K1 | either auditor records no unpaid dead; the split ignores them; the broker's dead not owed | 1; 1; 2; 1 |
 | K3 | admission stopped last; its unpaid not owed; its outliving not passed on, or ignored by either row | 4; 1; 2; 1; 1 |
+| K2 | exit closes nothing; close ignores live threads; audit thread no holder; broker, admission, audit exit no hand-off; exited still live; tracer closes proxies, vault | 4; 4; 1; 1; 1; 1; 1; 1; 1 |

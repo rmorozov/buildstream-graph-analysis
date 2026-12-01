@@ -19,6 +19,7 @@ import statistics
 import termios
 import threading
 import time
+import weakref
 from typing import Callable, Optional, Union
 
 from ._jsonl import iter_jsonl_rows
@@ -234,6 +235,25 @@ def _error_text(exc: Exception) -> str:
         return f"{type(exc).__name__}: {exc}"[:_ERROR_TEXT_MAX]
     except Exception:  # an unprintable exception still names its type
         return type(exc).__name__
+
+
+#: UX-1462 review 4: fds teardown handed to pool threads still alive - each closed by the last to exit.
+_HANDOFF_LOCK = threading.Lock()
+_HANDED: list[tuple[int, set]] = []
+_EXITED: "weakref.WeakSet[threading.Thread]" = weakref.WeakSet()
+
+
+def _thread_exits() -> None:
+    """A pool thread's last act: close every fd teardown handed it that no other live thread still holds."""
+    me = threading.current_thread()
+    with _HANDOFF_LOCK:
+        _EXITED.add(me)
+        for fd, holders in list(_HANDED):
+            holders.discard(me)
+            if not holders:
+                _HANDED.remove((fd, holders))
+                with contextlib.suppress(OSError):
+                    os.close(fd)
 
 
 def _run_guarded(owner, step, interval_s: float, loop: str) -> None:
@@ -912,10 +932,16 @@ class PoolController:
         return leaked_rows
 
     def _run(self) -> None:
-        _run_guarded(self, self.tick, self.interval_s, "pool")
+        try:
+            _run_guarded(self, self.tick, self.interval_s, "pool")
+        finally:
+            _thread_exits()
 
     def _run_audit(self) -> None:
-        _run_guarded(self, self.audit_leaks, JOBSERVER_AUDIT_INTERVAL_S, "audit")
+        try:
+            _run_guarded(self, self.audit_leaks, JOBSERVER_AUDIT_INTERVAL_S, "audit")
+        finally:
+            _thread_exits()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -1391,7 +1417,10 @@ class Broker:
         self.tick(self.pid_to_element)
 
     def _run(self) -> None:
-        _run_guarded(self, self.poll, self.interval_s, "broker")
+        try:
+            _run_guarded(self, self.poll, self.interval_s, "broker")
+        finally:
+            _thread_exits()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -1455,7 +1484,8 @@ class PoolShutdown:
     """UX-1462 review 4: the one shutdown order `run_traced_build` uses. Every writer of the shared vault
     stops before the last final row is read: admission first (its stop sends `unsent` home), then the
     controller (its tick grows and withdraws), then the broker, whose row is the definitive one. A thread
-    past its join makes every later row unknown; admission's unpaid tokens are owed in the broker's."""
+    past its join makes every later row unknown; admission's unpaid tokens are owed in the broker's.
+    `close` is the teardown: an fd a live thread may still use is closed by that thread, not under it."""
 
     def __init__(self, controller, broker, admission):
         self.controller, self.broker, self.admission = controller, broker, admission
@@ -1470,6 +1500,22 @@ class PoolShutdown:
             outlived = outlived or not self.controller.stopped
         if self.broker is not None:
             self.broker.stop(peer_outlived=outlived, peer_unsent=unsent)
+
+    def close(self, *fds: Optional[int]) -> None:
+        """Each fd closed now, or - while any pool thread outlives its join - handed to those threads, the
+        last of which closes it as it exits: a resumed worker never writes into a reused fd number."""
+        workers = (self.admission, self.controller, self.broker)
+        threads = [getattr(worker, name, None) for worker in workers for name in ("_thread", "_audit_thread")]
+        with _HANDOFF_LOCK:
+            live = {thread for thread in threads if thread is not None and thread.is_alive() and thread not in _EXITED}
+            for fd in fds:
+                if fd is None:
+                    continue
+                if live:
+                    _HANDED.append((fd, set(live)))
+                else:
+                    with contextlib.suppress(OSError):
+                        os.close(fd)
 
 
 class AdmissionBroker:
@@ -1567,7 +1613,10 @@ class AdmissionBroker:
         _send_home(self, carried)
 
     def _run(self) -> None:
-        _run_guarded(self, self.tick, self.interval_s, "admission")
+        try:
+            _run_guarded(self, self.tick, self.interval_s, "admission")
+        finally:
+            _thread_exits()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)

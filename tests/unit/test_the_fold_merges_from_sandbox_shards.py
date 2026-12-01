@@ -7,6 +7,7 @@ row 103.9 s -> see the task file's Outcome.
 """
 
 import datetime
+import errno
 import json
 import math
 import pathlib
@@ -315,3 +316,25 @@ def test_the_rebaseline_moved_only_the_summed_seconds(capture, monkeypatch):
         assert math.isclose(was, now, rel_tol=0, abs_tol=bound * (1 + 1e-9)), f"{path}: {was} -> {now}"
         moved.add(path)
     assert "binary_cost.strips.bst.binaries[].wall_s" in moved, "the boundary case did not move"
+
+
+def test_an_unwritable_shared_file_releases_the_workers_and_folds_their_shards_here(capture, monkeypatch):
+    """ENOSPC on `resolved.pickle` alone: the serial report, and every waiting worker exited of itself, none killed."""
+    serial = json.dumps(_report(monkeypatch, capture, 1, True, pool=None))
+    real_open, refused, pools = open, [], []
+
+    def full_disk(path, mode="r", *args, **kwargs):
+        if str(path).endswith("resolved.pickle") and "w" in mode:
+            refused.append(path)
+            raise OSError(errno.ENOSPC, "No space left on device", path)
+        return real_open(path, mode, *args, **kwargs)
+
+    class Watched(tracer._Workers):
+        def close(self):
+            pools.append([proc.poll() for proc in self._running])
+            super().close()
+
+    monkeypatch.setattr(tracer, "open", full_disk, raising=False)
+    assert json.dumps(_report(monkeypatch, capture, 2, True, pool=Watched)) == serial
+    assert refused, "the shared file was never written"
+    assert pools == [[0, 1, 1]], "the opens worker, then each fold worker released, not killed at close"

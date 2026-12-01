@@ -160,3 +160,17 @@ Not measured: 1M (no invocation log on this host) and the `--distinct` log.
 The other track's benchmarks shared the host; each run waited for a quiet one.
 
 **Close (combined reading, `670810d6`).** 72.6 / 75.4 s at 2M with the log, under the 95 s bar; `test_the_fold_merges_from_sandbox_shards.py` 19 of 19.
+
+## Review of #358 (2026-12-01)
+
+**`resolved.pickle` unwritable.** ENOSPC on opening it raised out of
+`load_and_summarize` with both workers parsed. `FoldShards.fold` now catches the
+`OSError`, sends each waiting worker an empty path (it exits 1), and redoes its
+shard in process, as for a phase-B failure.
+`test_an_unwritable_shared_file_releases_the_workers_and_folds_their_shards_here`:
+two real workers, serial report byte for byte, every worker exited before `close`.
+
+| mutation | failed |
+|---|---|
+| `pool.share` unguarded | 1: `OSError: [Errno 28]` |
+| released but not waited for: `pool.result` skipped when unpublished | 1: `[[0, None, None]]`, killed at close |

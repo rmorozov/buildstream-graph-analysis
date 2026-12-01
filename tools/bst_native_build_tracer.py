@@ -4169,7 +4169,10 @@ class FoldShards:
         shards, self.shards, pool = self.shards, [], self.pool
         waiting = [worker for _shard, worker, _local in shards if worker is not None]
         if waiting and pool is not None:
-            shared = pool.share(resolved)
+            try:
+                shared = pool.share(resolved)
+            except OSError:  # unpublished: an empty path releases each worker, and its shard is redone here
+                shared = ""
             for worker in waiting:
                 pool.send(worker, shared)
         local = {shard: work.fold(resolved) for shard, _worker, work in shards if work is not None}

@@ -1894,7 +1894,7 @@ def read_cache_key_set_from_plane1_log(plane1_log_path: Optional[str]) -> Option
 #: directory entry), so it is not probed. UX-880's GCC-driver shim (also
 #: in the wrapper directory) is a different mechanism - it never holds a
 #: token, so it is not in this probe either.
-JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "ld.gold", "mold", "ninja")
+JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "lld-link", "ld.gold", "mold", "ninja")
 
 #: The wrapper scripts, bind-mounted read-only ahead of `PATH` (UX-846).
 JOBSERVER_WRAPPERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "native_trace", "wrappers")

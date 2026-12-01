@@ -519,7 +519,7 @@ tools/native_trace/prebuilt.py  the hook and spine a `BGA_HOOK=prebuilt`
                              wheel ships, used while their stamp matches (UX-1373)
 tools/native_trace/wrappers/_common.sh  the jobserver token-holding
                              wrappers' shared logic - `ld.lld`/`lld`/
-                             `ld.gold`/`mold`/`ninja` each source it
+                             `lld-link`/`ld.gold`/`mold`/`ninja` each source it
                              (UX-846)
 ```
 

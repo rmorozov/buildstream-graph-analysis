@@ -173,13 +173,9 @@ def test_every_arg_past_a_double_dash_is_kept_verbatim(tmp_path, tool, shell):
 
 
 def _coff_dirs(tmp_path, name, real=False):
-    """`lld-link` is the lld wrapper under another name, the way an operator's wrapper directory stages one."""
-    dirs = [_real_lld(tmp_path, name) if real else _argv_tool(tmp_path, name)[0]]
-    if name == "lld-link":
-        (tmp_path / "wrap").mkdir()
-        (tmp_path / "wrap" / name).symlink_to(WRAPPERS / "lld")
-        dirs.insert(0, tmp_path / "wrap")
-    return dirs
+    """The real tool's directory; `lld-link` is the shipped wrapper itself (review 4), no symlink to `lld`."""
+    assert (WRAPPERS / name).is_file() and not (WRAPPERS / name).is_symlink()
+    return [_real_lld(tmp_path, name) if real else _argv_tool(tmp_path, name)[0]]
 
 
 @pytest.mark.parametrize(
@@ -193,6 +189,9 @@ def _coff_dirs(tmp_path, name, real=False):
         ("lld-link /threads:8 a.obj --threads=4", "a.obj --threads=4 /threads:1 /opt:lldltojobs=1"),
         ("lld -flavor gnu /threads:8 a.o", "-flavor gnu /threads:8 a.o --threads=1 --thinlto-jobs=1"),
         ("lld-link -flavor gnu a.o", "-flavor gnu a.o --threads=1 --thinlto-jobs=1"),
+        # Review 4: COFF parses past `--` and takes no value from the next word, so neither hides a width.
+        ("lld-link a.obj -- -threads:9", "a.obj -- /threads:1 /opt:lldltojobs=1"),
+        ("lld-link -plugin /threads:8 a.obj", "-plugin a.obj /threads:1 /opt:lldltojobs=1"),
     ],
 )
 def test_lld_link_gets_its_width_in_coff_syntax(tmp_path, argv, want):

@@ -106,3 +106,12 @@ MAKEFLAGS=` exported `733 passed, 2 skipped in 57.81s`. Before the fix the new n
 Not covered: a linker's dropped width is still a pattern match (a `-o --threads=8` output is dropped); a plugin named
 after LLVMgold inside an @rsp gets the jobs=; ninja under `POSIXLY_CORRECT` (no permutation); LLVMgold 22 is not
 loadable by host gold (needs `libLLVM.so.22.1` from the nix closure), so the real run is LLVMgold 18.
+
+**`lld-link` wrapper (review 4 addition):** shipped beside `ld.lld`, `threads` style, COFF by its name: `/threads:W
+/opt:lldltojobs=W` last, `[/-][?]threads:N` dropped past `--` too; `-plugin` consumes nothing in COFF. Real lld 22
+through it with `/threads:0` in `@bad.rsp`: serial and pooled rc 0; `--version`, `/?`, `/help` rc 0 with the width.
+
+| Mutation (`lld-link`; 3 files, 74 cases) | Reddened | Count |
+|---|---|---|
+| the wrapper passes its tool through unsized (`flto`) | COFF argv 4, real lld 22 serial and pooled 2 | 6 failed, 68 passed |
+| COFF takes `-plugin`'s value / stops at `--` | `-plugin /threads:8` / both `--` rows | 1 / 2 failed of 74 |

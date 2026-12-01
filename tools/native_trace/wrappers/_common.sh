@@ -436,7 +436,8 @@ bga_linker_scan() {
         [ "$i" != "$bga_eat" ] || continue
         case $arg in
             --) if [ "$bga_style" != coff ]; then bga_dd=$i; break; fi ;;
-            -plugin | --plugin) eval "bga_plugin=\${$((i + 1))-}"; bga_eat=$((i + 1)); continue ;;
+            # COFF takes no option's value from the next word: there `-plugin` is an unknown flag.
+            -plugin | --plugin) [ "$bga_style" = coff ] || { eval "bga_plugin=\${$((i + 1))-}"; bga_eat=$((i + 1)); continue; } ;;
             -plugin=* | --plugin=*) bga_plugin=${arg#*=}; continue ;;
             -* | /*) ;;
             *) continue ;;

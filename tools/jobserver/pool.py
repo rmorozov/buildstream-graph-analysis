@@ -13,13 +13,13 @@ import fcntl
 import json
 import os
 import re
+import select
 import statistics
 import termios
 import threading
 import time
-from typing import Optional
+from typing import Callable, Optional
 
-from ._jsonl import jsonl_rows
 from .decisions import JOBSERVER_PINNED
 from .memory import MemoryGate, read_build_memory
 
@@ -67,6 +67,12 @@ JOBSERVER_AUDIT_INTERVAL_S = 1.0
 #: is about to ask its own `make` to wait on it.
 JOBSERVER_BROKER_INTERVAL_S = 0.1
 
+#: UX-1458: an `error` row's text is cut here, so one error cannot grow the ledger by its message.
+_ERROR_TEXT_MAX = 200
+
+#: UX-1457: how long one token write waits on a full FIFO before handing back the count that landed.
+_PUT_WAIT_S = 0.5
+
 try:
     _TICKS_PER_S = float(os.sysconf("SC_CLK_TCK"))
 except (ValueError, OSError, AttributeError):  # pragma: no cover
@@ -106,7 +112,7 @@ def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[st
             f"a jobserver of width {n} needs {tokens} bytes of FIFO; this kernel gives {room}"
             " (/proc/sys/fs/pipe-max-size, pipe-user-pages-soft)"
         )
-    os.write(fd, b"+" * tokens)
+    _put_tokens(fd, tokens)
     readable = array.array("i", [0])
     fcntl.ioctl(fd, termios.FIONREAD, readable, True)
     if readable[0] != tokens:
@@ -114,6 +120,78 @@ def open_jobserver(n: int, scratch: str, seed: Optional[int] = None) -> tuple[st
         os.remove(path)
         raise RuntimeError(f"jobserver FIFO {path} holds {readable[0]} readable bytes after seeding {tokens}")
     return path, fd, tokens
+
+
+def _put_tokens(fd: int, n: int) -> int:
+    """UX-1457: write `n` tokens, resuming after a short write, EINTR or EAGAIN; the count that landed."""
+    data = memoryview(b"+" * n)
+    written = 0
+    deadline = time.monotonic() + _PUT_WAIT_S
+    while written < n:
+        try:
+            landed = os.write(fd, data[written:])
+        except InterruptedError:
+            continue
+        except BlockingIOError:
+            landed = 0
+        written += landed
+        if landed == 0 and written < n:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            poller = select.poll()
+            poller.register(fd, select.POLLOUT)
+            poller.poll(left * 1000)
+    return written
+
+
+def _shortfall(owed: int, landed: int) -> dict:
+    """UX-1457: the tokens a refill could not land, named on its row so none vanishes unrecorded."""
+    return {"shortfall": owed - landed} if landed < owed else {}
+
+
+def _append_row(path: Optional[str], row: dict) -> bool:
+    """UX-1458: one ledger append; a disk that refuses it (ENOSPC) costs the row, never the tick."""
+    if not path:
+        return False
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+    except OSError:
+        return False
+    return True
+
+
+def _error_text(exc: Exception) -> str:
+    try:
+        return f"{type(exc).__name__}: {exc}"[:_ERROR_TEXT_MAX]
+    except Exception:  # an unprintable exception still names its type
+        return type(exc).__name__
+
+
+def _run_guarded(owner, step, interval_s: float, loop: str) -> None:
+    """UX-1458: one exception boundary per loop - a failing step writes an `error` row and the thread runs on.
+    The error last written, raised again, is only counted: one `repeats` row when it changes or the loop stops."""
+    last, repeats = "", 0
+
+    def row(text: str, **extra) -> None:
+        _append_row(owner.ledger_path, {"event": "error", "loop": loop, "error": text, "t": time.time(), **extra})
+
+    while not owner._stop.is_set():
+        try:
+            step()
+        except Exception as exc:
+            text = _error_text(exc)
+            if text == last:
+                repeats += 1
+            else:
+                if repeats:
+                    row(last, repeats=repeats)
+                row(text)
+                last, repeats = text, 0
+        owner._stop.wait(interval_s)
+    if repeats:
+        row(last, repeats=repeats)
 
 
 def _fit_pipe(fd: int, tokens: int) -> int:
@@ -243,25 +321,74 @@ def create_jobserver_proxies(proxies_dir: str, elements: dict) -> dict:
     return fds
 
 
-def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int]]:
-    """UX-852: `{(pid, inv, pidns): (tool, tokens)}` for every wrapper
-    `acquire` row in `ledger_path` not yet closed by a `release` or a
-    `leaked` row - the same skip-per-row tolerance the other ledger
-    readers use for the shapes (`PoolController` ticks) this file also
-    holds. UX-1451: a pid is only unique within its sandbox's pid
-    namespace, so the key carries the invocation and namespace too."""
-    outstanding: dict[tuple, tuple[str, int]] = {}
-    for row in jsonl_rows(ledger_path):
+class _HolderTail:
+    """UX-852: `outstanding` is `{(pid, inv, pidns): (tool, tokens)}` for
+    every wrapper `acquire` row not yet closed by a `release` or `leaked`
+    row; other rows are skipped. UX-1451: a pid is only unique within its
+    sandbox's pid namespace, so the key carries both. UX-1459: `refresh`
+    reads only the complete rows past `offset`, carrying the state, and
+    starts over on a file that is not the one it read (`_same_file`)."""
+
+    def __init__(self, path: str):
+        self.path = path
+        self.offset = 0
+        self.inode: Optional[int] = None
+        self.last_line = b""  # the read file's bytes before `offset`'s newline, up to 64
+        self.outstanding: dict[tuple, tuple[str, int]] = {}
+
+    def refresh(self) -> dict[tuple, tuple[str, int]]:
         try:
+            with open(self.path, "rb") as handle:
+                if not self._same_file(handle):
+                    self.offset, self.last_line, self.outstanding = 0, b"", {}
+                self.inode = os.fstat(handle.fileno()).st_ino
+                handle.seek(self.offset)
+                chunk = handle.read()
+        except OSError:
+            return self.outstanding
+        complete = chunk.rfind(b"\n") + 1  # a half-written last row waits for its newline
+        if complete:
+            self.last_line = chunk[: complete - 1].rsplit(b"\n", 1)[-1][-64:]
+        self.offset += complete
+        for line in chunk[:complete].splitlines():
+            self._apply(line)
+        return self.outstanding
+
+    def _same_file(self, handle) -> bool:
+        """The inode read before, at least `offset` long, still holding the bytes read last before it."""
+        stat = os.fstat(handle.fileno())
+        if (self.inode is not None and stat.st_ino != self.inode) or stat.st_size < self.offset:
+            return False
+        if not self.last_line:
+            return True
+        handle.seek(self.offset - 1 - len(self.last_line))
+        return handle.read(len(self.last_line)) == self.last_line
+
+    def _apply(self, line: bytes) -> None:
+        try:
+            row = json.loads(line)
             event = row["event"]
             key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
-        except (ValueError, KeyError, TypeError):  # UX-1455: a sandbox-exit `leaked` row has `pid: null`
-            continue
-        if event == "acquire":
-            outstanding[key] = (row["tool"], int(row["tokens"]))
-        elif event in ("release", "leaked"):
-            outstanding.pop(key, None)
-    return outstanding
+            if event == "acquire":
+                self.outstanding[key] = (row["tool"], int(row["tokens"]))
+            elif event in ("release", "leaked"):
+                held = self.outstanding.pop(key, None)
+                short = row.get("shortfall") if event == "leaked" else None
+                if held and isinstance(short, int) and short > 0:  # UX-1457: a partial refill still owes the rest
+                    self.outstanding[key] = (held[0], short)
+        except (ValueError, KeyError, TypeError, AttributeError):  # UX-1455: a sandbox-exit row has `pid: null`
+            return
+
+    def settle(self, key: tuple, tool: str, owed: int, landed: int) -> None:
+        """A refill closes its key at once, or leaves it owed the rest, whether or not its row lands."""
+        self.outstanding.pop(key, None)
+        if landed < owed:
+            self.outstanding[key] = (tool, owed - landed)
+
+
+def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int]]:
+    """`_HolderTail`'s holders, read once from the start of `ledger_path`."""
+    return _HolderTail(ledger_path).refresh()
 
 
 def _holder_fields(key: tuple) -> dict:
@@ -288,7 +415,7 @@ def _pid_namespace_members() -> dict[str, set[int]]:
     return members
 
 
-def _holder_is_gone(pid: int, inv: str = "", pidns: str = "", members=None) -> bool:
+def _holder_is_gone(pid: int, inv: str = "", pidns: str = "", members: Optional[Callable[[], dict]] = None) -> bool:
     """UX-852: `kill(pid, 0)` raising `ProcessLookupError` is the
     liveness test - any other outcome (alive, or a signal this process
     may not send) is treated as "cannot tell", not as gone.
@@ -305,7 +432,7 @@ def _holder_is_gone(pid: int, inv: str = "", pidns: str = "", members=None) -> b
     if pidns and pidns != host_ns:
         if sandbox_gone:
             return True
-        in_ns = (members if members is not None else _pid_namespace_members()).get(pidns)
+        in_ns = (members or _pid_namespace_members)().get(pidns)  # UX-1459: walked only when a holder needs it
         return bool(in_ns) and pid not in in_ns
     if inv.isdigit() and not pidns:
         return sandbox_gone
@@ -318,16 +445,19 @@ def _holder_is_gone(pid: int, inv: str = "", pidns: str = "", members=None) -> b
         return False
 
 
-def _gone_holders(ledger_path: str) -> list[tuple[tuple, str, int]]:
-    """UX-1451: the outstanding holders judged gone, with one /proc scan
-    shared by every namespaced holder of this read."""
-    members = None
+def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int]]:
+    """UX-1451: the outstanding holders judged gone, with at most one /proc
+    scan shared by every namespaced holder of this audit."""
+    walked: list[dict] = []
+
+    def members() -> dict:
+        if not walked:
+            walked.append(_pid_namespace_members())
+        return walked[0]
+
     gone = []
-    for key, (tool, tokens) in _outstanding_wrapper_holders(ledger_path).items():
-        pid, inv, pidns = key
-        if pidns and members is None:
-            members = _pid_namespace_members()
-        if _holder_is_gone(pid, inv, pidns, members):
+    for key, (tool, tokens) in list(holders.refresh().items()):
+        if _holder_is_gone(key[0], key[1], key[2], members):
             gone.append((key, tool, tokens))
     return gone
 
@@ -422,6 +552,7 @@ class PoolController:
         # `fixed` mode's report reads this without ever constructing one.
         self.stopped = True
         self.ledger_path = ledger_path
+        self._holders = _HolderTail(ledger_path) if ledger_path else None
         if ledger_path:
             open(ledger_path, "w", encoding="utf-8").close()  # truncate/create
         os.set_blocking(fd, False)  # a withdrawal must never block on a client
@@ -500,7 +631,8 @@ class PoolController:
             withheld = self.memory_gate.withhold(self.pool) if self.memory_gate else None
             if withheld:
                 return "hold", withheld
-            os.write(self.fd, b"+")
+            if not _put_tokens(self.fd, 1):
+                return "hold", "vault full"
             self.pool += 1
             return "add", f"busy {busy_cores}<capacity-1, streak 2"
         return "hold", f"busy {busy_cores}<capacity-1, streak {self._below_streak}"
@@ -542,9 +674,7 @@ class PoolController:
             "action": action,
             "reason": reason,
         }
-        if self.ledger_path:
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        _append_row(self.ledger_path, row)
         self._note_surplus()
         return row
 
@@ -555,53 +685,49 @@ class PoolController:
             return
         self.surplus_max = surplus
         if self.ledger_path:
-            row = {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()}
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+            _append_row(self.ledger_path, {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()})
 
     def audit_leaks(self) -> list[dict]:
         """UX-852: outstanding wrapper tokens vs. the process table.
 
-        Rebuilt fresh from `ledger_path` every call: a wrapper `acquire`
-        row is outstanding until a `release` *or a `leaked` row of this
-        method's own* closes it, so a pid this call already refilled
-        never surfaces again on a later read of the same file - no
-        separate "already handled" state to keep in sync with it.
-        `_holder_is_gone` is the liveness test. Returns the `leaked`
+        A wrapper `acquire` row is outstanding until a `release` or a
+        `leaked` row closes it; UX-1459: a refill closes it in
+        `_HolderTail` at once, so a `leaked` row the disk refused never
+        refills twice. `_holder_is_gone` is the liveness test. Returns the `leaked`
         rows this call wrote. A no-op when `broker_owns_audit` - the
         `Broker` this ledger also belongs to is the sole auditor.
         """
-        if not self.ledger_path or self.broker_owns_audit:
+        holders = self._holders
+        if holders is None or self.broker_owns_audit:
             return []
         leaked_rows = []
-        for key, tool, tokens in _gone_holders(self.ledger_path):
+        for key, tool, tokens in _gone_holders(holders):
             pid = key[0]
             try:
-                os.write(self.fd, b"+" * tokens)
+                landed = _put_tokens(self.fd, tokens)
             except OSError:
                 continue
+            if not landed:
+                continue
+            holders.settle(key, tool, tokens, landed)
             row = {
                 "event": "leaked",
                 "tool": tool,
                 "pid": pid,
-                "tokens": tokens,
+                "tokens": landed,
                 "t": time.time(),
                 **_holder_fields(key),
+                **_shortfall(tokens, landed),
             }
-            with open(self.ledger_path, "a", encoding="utf-8") as ledger:
-                ledger.write(json.dumps(row, separators=(",", ":")) + "\n")
+            _append_row(self.ledger_path, row)
             leaked_rows.append(row)
         return leaked_rows
 
     def _run(self) -> None:
-        while not self._stop.is_set():
-            self.tick()
-            self._stop.wait(self.interval_s)
+        _run_guarded(self, self.tick, self.interval_s, "pool")
 
     def _run_audit(self) -> None:
-        while not self._stop.is_set():
-            self.audit_leaks()
-            self._stop.wait(JOBSERVER_AUDIT_INTERVAL_S)
+        _run_guarded(self, self.audit_leaks, JOBSERVER_AUDIT_INTERVAL_S, "audit")
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -683,6 +809,7 @@ class Broker:
         self.leaks = 0
         self.tokens_refilled = 0
         self.ledger_path = ledger_path
+        self._holders = _HolderTail(ledger_path) if ledger_path else None
         self.decisions_path = scratch.get("decisions")
         self.proxies_dir = scratch.get("proxies_dir")
         # UX-850: memory is a second resource the pool reads - withheld
@@ -751,9 +878,7 @@ class Broker:
         return None if max_jobs is None else max(0, max_jobs - 1)
 
     def _log(self, row: dict) -> None:
-        if self.ledger_path:
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        _append_row(self.ledger_path, row)
 
     def note_running(self, element: str, max_jobs: Optional[int] = None) -> None:
         """A sandbox for `element` started (the shim's own decision row)."""
@@ -789,17 +914,18 @@ class Broker:
             self.surplus += surplus
             self._log({"event": "surplus", "element": element, "tokens": surplus, "t": time.time()})
         if drained:
-            os.write(self.global_fd, b"+" * drained)
+            drained = _put_tokens(self.global_fd, drained)
             self.granted[element] -= drained
             self.drains += 1
             self._log({"event": "drain", "element": element, "tokens": drained, "t": time.time()})
         leaked = self.granted[element]
         if leaked > 0:
-            os.write(self.global_fd, b"+" * leaked)
-            self.granted[element] = 0
+            landed = _put_tokens(self.global_fd, leaked)
+            self.granted[element] -= landed
             self.leaks += 1
-            self.tokens_refilled += leaked
-            self._log({"event": "leaked", "element": element, "pid": None, "tokens": leaked, "t": time.time()})
+            self.tokens_refilled += landed
+            row = {"event": "leaked", "element": element, "pid": None, "tokens": landed, "t": time.time()}
+            self._log(row | _shortfall(leaked, landed))
 
     def _drain_global(self) -> int:
         moved = 0
@@ -823,32 +949,41 @@ class Broker:
         `PoolController.audit_leaks`'s own row shape plus `element:
         null`. A pid this call already closed with a `leaked` row does
         not resurface: the next read of `ledger_path` pops it."""
-        if not self.ledger_path:
+        holders = self._holders
+        if holders is None:
             return
-        for key, tool, tokens in _gone_holders(self.ledger_path):
+        for key, tool, tokens in _gone_holders(holders):
             pid = key[0]
             element = pid_to_element.get(pid)
             if element is not None and element in self.running:
                 fd = self.proxy_fds.get(element)
                 if fd is None:
                     continue
-                os.write(fd, b"+" * tokens)
+                landed = _put_tokens(fd, tokens)
+                if not landed:
+                    continue
+                holders.settle(key, tool, tokens, landed)
                 self.leaks += 1
-                self.tokens_refilled += tokens
+                self.tokens_refilled += landed
                 self._log(
-                    {"event": "leaked", "element": element, "pid": pid, "tokens": tokens, "t": time.time()}
+                    {"event": "leaked", "element": element, "pid": pid, "tokens": landed, "t": time.time()}
                     | _holder_fields(key)
+                    | _shortfall(tokens, landed)
                 )
             else:
                 try:
-                    os.write(self.global_fd, b"+" * tokens)
+                    landed = _put_tokens(self.global_fd, tokens)
                 except OSError:
                     continue
+                if not landed:
+                    continue
+                holders.settle(key, tool, tokens, landed)
                 self.leaks += 1
-                self.tokens_refilled += tokens
+                self.tokens_refilled += landed
                 self._log(
-                    {"event": "leaked", "tool": tool, "pid": pid, "tokens": tokens, "element": None, "t": time.time()}
+                    {"event": "leaked", "tool": tool, "pid": pid, "tokens": landed, "element": None, "t": time.time()}
                     | _holder_fields(key)
+                    | _shortfall(tokens, landed)
                 )
 
     def tick(self, pid_to_element: Optional[dict] = None) -> None:
@@ -877,9 +1012,10 @@ class Broker:
             if grant_n <= 0:
                 continue
             grant_n = self._memory_gate(element, grant_n, mem_available)
+            if grant_n > 0:
+                grant_n = _put_tokens(self.proxy_fds[element], grant_n)
             if grant_n <= 0:
                 continue
-            os.write(self.proxy_fds[element], b"+" * grant_n)
             self.granted[element] += grant_n
             self.grants += 1
             remaining -= grant_n
@@ -888,7 +1024,9 @@ class Broker:
             # No running element in the plan could take the rest (every
             # proxy at its cap, or nothing running yet) - hand it back
             # rather than let it sit lost in this tick's own read.
-            os.write(self.global_fd, b"+" * remaining)
+            landed = _put_tokens(self.global_fd, remaining)
+            if landed < remaining:
+                self._log({"event": "shortfall", "tokens": remaining - landed, "t": time.time()})
 
     def _scan_decisions(self) -> None:
         if not self.decisions_path:
@@ -950,9 +1088,7 @@ class Broker:
         self.tick(self.pid_to_element)
 
     def _run(self) -> None:
-        while not self._stop.is_set():
-            self.poll()
-            self._stop.wait(self.interval_s)
+        _run_guarded(self, self.poll, self.interval_s, "broker")
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -1009,9 +1145,7 @@ class AdmissionBroker:
         return self.plan.get(element, self.median_slack)
 
     def _log(self, row: dict) -> None:
-        if self.ledger_path:
-            with open(self.ledger_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        _append_row(self.ledger_path, row)
 
     def _scan_requests(self) -> None:
         try:
@@ -1063,9 +1197,8 @@ class AdmissionBroker:
             if remaining <= 0:
                 break
             fd = self.proxy_fds.get(request["element"])
-            if fd is None:
+            if fd is None or not _put_tokens(fd, 1):
                 continue
-            os.write(fd, b"+")
             remaining -= 1
             self.grants += 1
             granted.append(request)
@@ -1075,12 +1208,12 @@ class AdmissionBroker:
         for request in granted:
             self._pending.remove(request)
         if remaining > 0:
-            os.write(self.global_fd, b"+" * remaining)
+            landed = _put_tokens(self.global_fd, remaining)
+            if landed < remaining:
+                self._log({"event": "shortfall", "tokens": remaining - landed, "t": time.time()})
 
     def _run(self) -> None:
-        while not self._stop.is_set():
-            self.tick()
-            self._stop.wait(self.interval_s)
+        _run_guarded(self, self.tick, self.interval_s, "admission")
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)

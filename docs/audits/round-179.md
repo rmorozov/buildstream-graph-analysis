@@ -46,6 +46,15 @@ fixed with a guard reddened by its mutation; the tables are in the rows:
 
 They land as one commit, not one per row: three of them share `Broker`'s refund path.
 
+## Owner review of `8e7c1ce3`
+
+Four more, two of them merge blockers, one commit for the same reason:
+
+- `UX-1455`: a clean exit between the audit's snapshot and its liveness test minted the holder's tokens again,
+  and 96 sandbox exits re-read the ledger 96 times (5.953 s to 0.078 s with one incremental tail).
+- `UX-1451`: a sandbox with no `readlink` was joined on the pid map, and the report's per-element table joined
+  on the bare pid.
+
 ## Agents
 
 Ledger rows: `docs/audits/agent-runs.md`, round 179. No implementer, architect or integrator ran: the

@@ -259,14 +259,15 @@ def _two_sandbox_broker(tmp_path):
     return broker, proxies, ledger
 
 
+@pytest.mark.parametrize("pidns", ["pid:[999]", ""], ids=["own-ns", "no-readlink"])
 @pytest.mark.parametrize("stamped", [True, False], ids=["row-names-a", "row-names-nothing"])
-def test_a_dead_holder_is_refunded_to_its_own_sandbox_or_not_at_all(tmp_path, stamped):
+def test_a_dead_holder_is_refunded_to_its_own_sandbox_or_not_at_all(tmp_path, stamped, pidns):
     """B's pid 5 is the latest the trace map saw; A's dead pid 5 must never pay B."""
     broker, proxies, ledger = _two_sandbox_broker(tmp_path)
     gone = subprocess.Popen(["true"])
     gone.wait()
     row = {"event": "acquire", "tool": "ld.lld", "pid": 5, "tokens": 1, "t": 0.0}
-    row |= {"inv": str(gone.pid), "pidns": "pid:[999]"} | ({"element": "a.bst"} if stamped else {})
+    row |= {"inv": str(gone.pid), "pidns": pidns} | ({"element": "a.bst"} if stamped else {})
     ledger.write_text(json.dumps(row) + "\n")
     broker._audit_wrapper_leaks({5: "b.bst"})
     assert pool._readable_tokens(proxies["b.bst"]) == 2, "B holds no more than it was granted"

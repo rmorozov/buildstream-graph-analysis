@@ -79,6 +79,23 @@ row (`cause: sandbox_exit`, no tokens moved) for every outstanding holder of the
 `element`, else the pid map for a host pid - so the audit never sees it again. Mutation: no `closed` rows -
 2 of 5 red, `test_a_holder_its_sandbox_exit_paid_is_never_paid_again[row|pid_map]`.
 
+### Owner review of `8e7c1ce3` (2026-12-01)
+
+Held twice, both merge blockers. (1) `note_done` re-read the whole ledger per element: 96 exits over 12,000
+acquire/release pairs, `_scan_done` 5.953 s at `8e7c1ce3`, 0.078 s now. Controller and broker each keep one
+`_HolderTail` that parses only rows past its offset. (2) The audit snapshotted the outstanding acquires and then
+tested liveness, so a wrapper that released and exited between the two was refunded again (vault 3 -> 6). A
+dead process wrote its last row before it died, so `_gone_holders` re-reads the tail after the liveness test and
+returns only an acquire still held unchanged - the same tuple, so a reused pid's new acquire waits for the next
+audit. Guards: a real dash wrapper released inside the window; 96 x 12,000 rows parsed at most twice each.
+At `8e7c1ce3` the window guard reds 4 of 4.
+
+| mutation | reddened |
+|---|---|
+| no re-read after the liveness test | 2 of 4, `test_a_clean_exit_between_snapshot_and_scan_mints_nothing` |
+| re-read checks the key, not the same acquire | 2 of 4, `test_a_key_acquired_again_inside_the_window_...` |
+| `_close_holders_of` reads the ledger from the start | `test_a_batch_of_exits_...`: 2,304,000 rows parsed for 24,000 |
+
 ### Deviation from the Required Fix
 
 None.

@@ -518,7 +518,8 @@ def _holder_is_gone(
 def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
     """UX-1451: the outstanding holders judged gone, as `(key, tool, tokens,
     element)`, with at most one /proc scan shared by every namespaced
-    holder of this audit."""
+    holder of this audit. UX-1451 review: only an acquire the tail still
+    holds, unchanged, after the liveness test is returned."""
     walked: list[tuple] = []
 
     def members() -> tuple:
@@ -526,11 +527,21 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
             walked.append(_pid_namespace_members())
         return walked[0]
 
-    gone = []
-    for key, (tool, tokens, element) in list(holders.refresh().items()):
+    judged = []
+    for key, held in list(holders.refresh().items()):
         if _holder_is_gone(key[0], key[1], key[2], members):
-            gone.append((key, tool, tokens, element))
-    return gone
+            judged.append((key, held))
+    if not judged:
+        return []
+    holders.refresh()  # a dead process wrote its last row before it died
+    return [(key, *held) for key, held in judged if holders.outstanding.get(key) is held]
+
+
+def _namespace_unsure(key: tuple) -> bool:
+    """UX-1451 review: a holder whose pid may be another namespace's - a foreign
+    `pidns`, or an invocation that recorded none - cannot be joined on the pid."""
+    _, inv, pidns = key
+    return bool(pidns and pidns != _host_pid_namespace()) or bool(inv and not pidns)
 
 
 def _refills_by_cause(rows: list) -> dict:
@@ -1057,10 +1068,7 @@ class Broker:
         namespaced pid's map entry may be another sandbox's same number."""
         if element:
             return element
-        pid, _, pidns = key
-        if pidns and pidns != _host_pid_namespace():
-            return None
-        return pid_to_element.get(pid)
+        return None if _namespace_unsure(key) else pid_to_element.get(key[0])
 
     def _close_holders_of(self, element: str) -> None:
         """UX-1455 review: the exit refund above already paid every token
@@ -1098,7 +1106,7 @@ class Broker:
         for key, tool, tokens, own in _gone_holders(holders):
             pid = key[0]
             element = self._holder_element(key, own, pid_to_element)
-            if element is None and key[2] and key[2] != _host_pid_namespace():
+            if element is None and _namespace_unsure(key):
                 continue  # ownership ambiguous: the sandbox's exit refund pays it (UX-1451 review)
             if element is not None and element in self.running and element in self.proxy_fds:
                 landed = _put_tokens(self.proxy_fds[element], tokens)  # UX-1457: a full proxy owes the rest

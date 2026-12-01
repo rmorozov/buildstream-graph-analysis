@@ -89,7 +89,7 @@ $ python3 -m pytest -q tests/unit/test_the_leak_audit_reads_each_row_once.py
 16 passed in 0.43s
 ```
 
-### Mutations verified red and reverted (13)
+### Mutations verified red and reverted (14)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -106,8 +106,11 @@ $ python3 -m pytest -q tests/unit/test_the_leak_audit_reads_each_row_once.py
 | F3 | no inode check | 1: the rotation (its bytes before the offset match) |
 | F4 | `settle` closes a partial refill | 1: the refused partial refill |
 | F5 | no size check | 1: a ledger ending in a blank line |
+| F6 | `_apply` ignores a `closed` row | 1 of 17: the closed row |
 
 Every run reverted to green.
+
+After #359's merge (`9894b8fa`) a `closed` row closes its key in the tail: 17 passed.
 
 ### Deviation from the Required Fix
 

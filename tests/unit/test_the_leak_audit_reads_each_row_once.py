@@ -288,3 +288,21 @@ def test_a_ledger_ending_in_a_blank_line_truncated_is_read_from_its_start(tmp_pa
     open(controller.ledger_path, "w", encoding="utf-8").close()
     _append(controller.ledger_path, event="acquire", tool="ld", pid=_dead_pid(), tokens=1, t=0)
     assert [row["tokens"] for row in controller.audit_leaks()] == [1]
+
+
+def test_a_closed_row_closes_its_holder_in_the_tail(tmp_path):
+    """A sandbox exit's `closed` row, as `note_done` writes it, closes its key alone - read, never popped."""
+    ledger = str(tmp_path / "ledger.jsonl")
+    tail = pool._HolderTail(ledger)
+    for inv, pidns, element in (("100", "pid:[1]", "a.bst"), ("200", "pid:[2]", "b.bst")):
+        _append(ledger, event="acquire", tool="ld", pid=5, tokens=2, t=0, inv=inv, pidns=pidns, element=element)
+    assert len(tail.refresh()) == 2
+    key = (5, "100", "pid:[1]")
+    _append(
+        ledger,
+        **{"event": "closed", "element": "a.bst", "tool": "ld", "pid": key[0], "tokens": 2}
+        | {"cause": "sandbox_exit", "t": 0.0}
+        | pool._holder_fields(key),
+    )
+    assert list(tail.refresh()) == [(5, "200", "pid:[2]")], "carried state"
+    assert list(pool._outstanding_wrapper_holders(ledger)) == [(5, "200", "pid:[2]")], "read from the start"

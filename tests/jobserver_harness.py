@@ -332,21 +332,24 @@ class Harness:
             if client is None:
                 self.violations.append(f"{name} refunded {landed} to {key}, a key no client wrote")
                 return
-            room = [c for c in (client, *self.acquirers.get(key, ())) if self._room(c.unit) >= landed]
-            client = room[0] if room else client  # a reused host pid also repays its earlier, dead holder
-            unit = client.unit
+            shares, left = [], landed
+            for owner in dict.fromkeys((client, *self.acquirers.get(key, ()))):  # a reused host pid's dead holders
+                share = min(left, max(0, self._room(owner.unit)))
+                shares, left = shares + [(owner.unit, share)] * (share > 0), left - share
+            shares += [(client.unit, left)] * (left > 0)
             into = self.proxy_of.get(fd)
             if into is not None and client.fifo != fd:
                 self.violations.append(f"{name} refunded {client.key} of {client.sandbox} into {into}'s proxy")
         elif name == "_repay" and local.get("cause") == "sandbox_exit":
-            unit = ("E", local["element"])
+            shares = [(("E", local["element"]), landed)]
         else:
             return
-        self.refund[unit] = self.refund.get(unit, 0) + landed
-        if self.refund[unit] > self.loss.get(unit, 0):
-            self.violations.append(
-                f"{name} refunded {self.refund[unit]} for {unit}, which lost {self.loss.get(unit, 0)}"
-            )
+        for unit, share in shares:
+            self.refund[unit] = self.refund.get(unit, 0) + share
+            if self.refund[unit] > self.loss.get(unit, 0):
+                self.violations.append(
+                    f"{name} refunded {self.refund[unit]} for {unit}, which lost {self.loss.get(unit, 0)}"
+                )
 
     def _room(self, unit):
         return self.loss.get(unit, 0) - self.refund.get(unit, 0)

@@ -151,6 +151,36 @@ def test_a_dead_holders_key_reused_before_its_refund_keeps_its_tokens_owed(tmp_p
     assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "leaked")] == [2]
 
 
+def test_two_dead_holders_of_one_host_pid_are_refunded_together(tmp_path, monkeypatch):
+    """A host wrapper dies holding 2; the next one on its pid acquires 1 and dies too, with no release. The
+    key owes both: one refund of 3, which the harness books 2 and 1 to the two holders."""
+    harness = _one(tmp_path, monkeypatch, solo=True)
+    first = harness.spawn()
+    harness.take(first, 2)
+    harness.acquire(first)
+    harness.kill(first)
+    harness.reap(first)
+    second = harness.spawn(pid=first.pid)
+    harness.take(second, 1)
+    harness.acquire(second)
+    harness.kill(second)
+    harness.tick("audit")
+    assert harness.count(harness.vault) == 3
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "leaked")] == [3]
+
+
+def test_a_leaked_row_closes_a_reused_host_key_whole(tmp_path):
+    """Another auditor's `leaked` row refunds what the key owes - both holders - so this tail keeps nothing."""
+    rows = [
+        {"event": "acquire", "tool": "make", "pid": 7, "tokens": 2, "inv": "", "pidns": "h"},
+        {"event": "acquire", "tool": "make", "pid": 7, "tokens": 1, "inv": "", "pidns": "h"},
+        {"event": "leaked", "pid": 7, "tokens": 3, "inv": "", "pidns": "h"},
+    ]
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert pool._HolderTail(str(ledger)).refresh() == {}
+
+
 def test_a_sandbox_holders_key_reused_by_another_sandbox_is_repaid_by_its_exit_alone(tmp_path, monkeypatch):
     """Walk seed 2411: b.bst's sandbox reuses a.bst's host pid and namespace, so its first wrapper has the key
     a.bst's dead one had. a.bst's exit refund repays that holder; the key's new acquire owes only its own."""

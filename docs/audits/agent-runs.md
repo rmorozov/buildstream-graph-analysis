@@ -1051,14 +1051,15 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 182 | implementer | opus-5-5 | `UX-1523-ci2` (CI leak example, track 2 of 2) | unknown | unknown | unknown | unknown | example passes: `leaked [(32, 1)] final balanced=True` on b0c61fb67 | — |
 | 182 | implementer | sonnet-5-5 | `UX-1523` guard gap | unknown | unknown | unknown | unknown | unknown | — |
 | 182 | implementer | opus-5-5 | `UX-1526` (pool teardown interrupts) | unknown | unknown | unknown | unknown | complete; moved this round | — |
-| 182 | implementer | opus-5-5 | breaker fixes, pass 1 of 4 | unknown | unknown | unknown | unknown | fix pass 1 of 4 | — |
-| 182 | implementer | opus-5-5 | breaker fixes, pass 2 of 4 | unknown | unknown | unknown | unknown | fix pass 2 of 4 | — |
-| 182 | implementer | opus-5-5 | breaker fixes, pass 3 of 4 | unknown | unknown | unknown | unknown | fix pass 3 of 4 | — |
-| 182 | implementer | opus-5-5 | breaker fixes, pass 4 of 4 | unknown | unknown | unknown | unknown | fix pass 4 of 4 | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 1 of 4: UX-1512, UX-1514, UX-1515, UX-1526 | unknown | unknown | unknown | unknown | fix pass 1 of 4 | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 2 of 4: UX-1512, UX-1528, UX-1535 | unknown | unknown | unknown | unknown | fix pass 2 of 4 | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 3 of 4: UX-1512, UX-1528 | unknown | unknown | unknown | unknown | fix pass 3 of 4 | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 4 of 4: UX-1512, UX-1531, UX-1536 | unknown | unknown | unknown | unknown | fix pass 4 of 4 | — |
 | 182 | verifier | opus-5-5 | `UX-1512A` verifier | unknown | unknown | unknown | unknown | unknown | — |
 | 182 | verifier | opus-5-5 | `UX-1523` verifier | unknown | unknown | unknown | unknown | unknown | — |
-| 182 | verifier | opus-5-5 | `UX-1532` verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | opus-5-5 | `UX-1527` + `UX-1532` verifier (e076c2a4c, 4b04b7ba6) | unknown | unknown | unknown | unknown | unknown | — |
 | 182 | verifier | opus-5-5 | `UX-1526` verifier | unknown | unknown | unknown | unknown | filed `UX-1537` (F3) | — |
+| 182 | verifier | opus-5-5 | round verifier: UX-1512, UX-1514, UX-1515, UX-1526, UX-1528, UX-1531, UX-1535, UX-1536 | unknown | unknown | unknown | unknown | HOLD on UX-1512 (raw-byte element key mismatch); the rest pass | — |
 | 182 | integrator | opus-5-5 | merge batch 182b | unknown | unknown | unknown | unknown | unknown | — |
 | 182 | integrator | opus-5-5 | merge batch 182c | unknown | unknown | unknown | unknown | unknown | — |
 | 182 | integrator | opus-5-5 | merge batch 182d | unknown | unknown | unknown | unknown | unknown | — |

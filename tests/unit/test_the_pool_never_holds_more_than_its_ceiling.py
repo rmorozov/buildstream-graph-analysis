@@ -232,6 +232,30 @@ def test_1533_a_host_pid_reused_while_the_audit_refunds_it_loses_the_new_holder(
         harness.stop()
 
 
+def test_1534_a_vault_bound_sandbox_key_reused_whole_loses_the_dead_holder(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch, elements=("a.bst", "b.bst"), unproxied=("a.bst", "b.bst"))
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    dead = harness.spawn("a.bst")
+    harness.take(dead, 2)
+    harness.acquire(dead)
+    harness.exit_sandbox("a.bst")
+    harness.rng = types.SimpleNamespace(random=lambda: 0.0, choice=lambda freed: freed[0])  # reuse what is freed
+    harness.start_sandbox("b.bst")  # a.bst's host pid and pid namespace
+    harness.rng = None
+    harness.admit("b.bst", via=None)
+    holder = harness.spawn("b.bst")
+    assert holder.key == dead.key
+    harness.take(holder, 1)
+    harness.acquire(holder)
+    harness.finish_client(holder)  # its release closes the key: the dead holder's 2 go with it
+    harness.exit_sandbox("b.bst")
+    for _ in range(3):
+        harness.tick("broker")
+    with pytest.raises(Violation, match="a broker final row names 0 of a 2 shortfall"):
+        harness.stop()
+
+
 def test_a_sandbox_that_starts_and_exits_inside_one_poll_is_granted_after_its_exit(tmp_path, monkeypatch):
     harness = _one(tmp_path, monkeypatch)
     harness.run_to("broker", "listdir")  # this poll read the decisions file before a.bst's row

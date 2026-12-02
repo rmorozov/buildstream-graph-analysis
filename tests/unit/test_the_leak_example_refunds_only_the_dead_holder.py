@@ -4,7 +4,9 @@ The example's own `run.sh` and stub `mold` run behind the shipped wrapper in an 
 (the bst-examples step runs the same files under a real bwrap sandbox); the audit judges them as the
 capture does, and `check_leak.py` must accept the ledger. The pool and the cap the sandbox starts with are
 what the CI step's `--jobserver` resolves to on 2, 4 and 16 cores, as the capture resolves them. An audit
-judging a namespaced pid by the host leaves no refund, which the real-namespace test reads red.
+judging a namespaced pid by the host leaves no refund, which the real-namespace test reads red. The
+capture itself - the example's graph through `run_traced_build`, with and without a broker - has one
+auditor, never none, and leaves a ledger the checker accepts.
 """
 
 import importlib.util
@@ -196,3 +198,76 @@ def _run_example(tmp_path, cores):
 def test_the_example_in_a_real_pid_namespace_leaves_the_ledger_it_claims(tmp_path, cores):
     rows, invocations = _run_example(tmp_path, cores)
     assert _check(rows, invocations, os.readlink("/proc/self/ns/pid")) == [], rows
+
+
+def _example_graph():
+    """`(kinds, deps)` of the example's own elements, as `bst show` gives the capture."""
+    kinds, deps = {}, {}
+    for path in sorted((EXAMPLE / "elements").glob("*.bst")):
+        element = yaml.safe_load(path.read_text())
+        kinds[path.name] = element["kind"]
+        deps[path.name] = [dep if isinstance(dep, str) else dep["filename"] for dep in element.get("depends", [])]
+    return kinds, deps
+
+
+class _Sandbox:
+    """The build: two wrapper holders as `run.sh` leaves them - the live one's sandbox alive, the dead one's gone."""
+
+    gone = ""
+
+    def __init__(self, cmd, cwd=None, env=None, **_kw):
+        fifo = env["BST_TRACE_JOBSERVER"]
+        ledger = pathlib.Path(fifo).parent / "jobserver_ledger.jsonl"
+        fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+        live = {"inv": str(os.getpid()), "element": "leak.bst"}
+        start = time.time()
+        rows = [_row("acquire", 4, start, len(os.read(fd, 1)), **live)]
+        rows.append(_row("acquire", 30, time.time(), len(os.read(fd, 1)), inv=_Sandbox.gone, element="leak.bst"))
+        with ledger.open("a", encoding="utf-8") as handle:
+            handle.writelines(json.dumps(row) + "\n" for row in rows)
+        while time.time() < start + 12 and (time.time() < start + 3.2 or "leaked" not in ledger.read_text()):
+            time.sleep(0.1)
+        os.write(fd, b"+")
+        os.close(fd)
+        with ledger.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(_row("release", 4, time.time(), **live)) + "\n")
+
+    def wait(self):
+        return 0
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    ("admission", "kinds", "plan"),
+    [("", True, False), ("1", True, False), ("", False, True), ("", True, True)],
+    ids=["", "1", "plan-no-kinds", "plan-missing-with-kinds"],
+)
+def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, monkeypatch, admission, kinds, plan):
+    """The CI step's capture (the example's graph, `--jobserver 4`) leaves a ledger `check_leak` accepts; `plan` is a missing `--plan`."""
+    from tools import bst_native_build_tracer as tracer
+
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    monkeypatch.setattr(_Sandbox, "gone", str(gone.pid))
+    monkeypatch.setenv("BGA_ADMISSION", admission)
+    for name in ("compile_hook", "probe_bwrap_shim"):
+        monkeypatch.setattr(tracer, name, lambda _path: None)
+    monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
+    monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)
+    monkeypatch.setattr(tracer.subprocess, "Popen", _Sandbox)
+    monkeypatch.setattr(pool, "_PSI_CPU_PATH", str(tmp_path / "no-psi"))
+    monkeypatch.setattr(pool, "_PSI_MEMORY_PATH", str(tmp_path / "no-mem"))
+    (tmp_path / "proj").mkdir()
+    graph_kinds, deps = _example_graph()
+    ledger = tmp_path / "ledger.jsonl"
+    build = (str(tmp_path / "proj"), ["bst", "build", "all.bst"], str(tmp_path / "trace.log"))
+    graph = {"jobserver": 4, "element_kinds": graph_kinds if kinds else {}, "element_deps": deps}
+    if plan:
+        graph["plan_path"] = str(tmp_path / "missing-analyze.json")
+    brokered = bool(admission) or (plan and kinds)
+    assert tracer.run_traced_build(*build, **graph, jobserver_ledger_path=str(ledger)) == 0
+    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    finals = {row["source"]: row for row in rows if row.get("event") == "final"}
+    assert list(finals) == (["controller", "broker"] if brokered else ["controller"]), finals
+    assert (finals["controller"]["unknown"] == pool._BROKERS_VERDICT) is brokered, "one auditor, never none"
+    assert _check(rows, {str(os.getpid()), _Sandbox.gone}, os.readlink("/proc/self/ns/pid")) == [], rows

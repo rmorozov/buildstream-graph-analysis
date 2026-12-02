@@ -97,11 +97,10 @@ class Pool:
         if spec is None:
             return
         self.fifo, self._vault, _tokens = open_jobserver(spec.width, spec.scratch, seed=spec.seed)
-        ledger = spec.ledger_path
-        if spec.dynamic:
-            self._controller = PoolController(
-                self._vault, spec.width, capacity=spec.capacity, ledger_path=ledger, psi_paths=spec.controller_paths
-            )
+        ledger, brokered = spec.ledger_path, bool(spec.elements) and spec.plan is not None
+        if spec.dynamic:  # UX-1523: the controller defers its audit only to a broker this pool starts
+            paths = {**spec.controller_paths, "broker_owns_audit": brokered}
+            self._controller = PoolController(self._vault, spec.width, spec.capacity, ledger, paths)
             self._controller.start()
         if not spec.elements or spec.plan is None:
             return

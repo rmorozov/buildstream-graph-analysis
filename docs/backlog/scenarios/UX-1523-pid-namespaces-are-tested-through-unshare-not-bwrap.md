@@ -33,4 +33,22 @@ The capture's final row balances and names one leak. Mutation: judge liveness by
 
 ## Decision
 
+Architect, 2026-12-02. Split: A (CI, now) below; B extends UX-1510's walk with partial /proc faults (NSpid absent, /proc/<pid>/ns unreadable, hidden members), after UX-1510.
+
+```text
+Route:     a bst-examples step builds a new example under real bwrap whose recipe runs two wrapped `mold`s through a stub
+           on PATH after the wrapper dir: one SIGKILLs its parent wrapper after acquiring, the other outlives 3 audit
+           intervals and exits; a checker reads the ledger
+Rejected:  unshare -p -f (the status quo); another container runtime; killing from the host
+Files:     examples/12-jobserver-leak/ (new: project.conf, elements, stub mold, check_leak.py); .github/workflows/ci.yml;
+           examples/README.md
+Guard:     examples/12-jobserver-leak/check_leak.py - every wrapper row's pidns differs from the runner's (else vacuous),
+           joins its sandbox by inv; exactly one leaked row, the killed key; none for the live holder; final balanced
+Mutation:  _holder_is_gone judges by host kill(pid, 0)
+Class:     product (R4)
+Invariant: a refund is owned once and only by a dead holder
+```
+
+Estimate A ~150 lines, B ~60, sonnet. A costs one bst-examples job (median 816 s).
+
 ## Outcome

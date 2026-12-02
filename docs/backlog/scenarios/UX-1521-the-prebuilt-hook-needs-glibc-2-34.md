@@ -1,6 +1,6 @@
 # UX-1521: the prebuilt hook needs glibc 2.34, so a portable bundle cannot carry it
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open, no guard named yet
 
@@ -33,5 +33,25 @@ The highest GLIBC version in the hook's dynamic symbols is at or under the basel
 Mutation: build on the host's glibc (red).
 
 ## Decision
+
+Architect, 2026-12-02. Premise corrections: `spine` is already static (`prebuilt.py:76-77`); on glibc 2.39 the hook's symbols above 2.17 are `dlsym@GLIBC_2.34` and `fstat@GLIBC_2.33` (`gcc -shared -fPIC -O2 hook.c -ldl`; `objdump -T`). Split: A below; B, a musl hook, needs a musl toolchain pin and is its own row.
+
+```text
+Route:     CI builds the prebuilt wheel inside quay.io/pypa/manylinux2014_x86_64 (glibc 2.17); prebuilt.build() reads the
+           hook's highest GLIBC_ version from .gnu.version_r and stamps it; setup.py tags the wheel
+           manylinux_2_<stamp>_<arch> from the stamp; a CI step LD_PRELOADs the wheel's hook into `true` on almalinux:8
+           (2.28) and ubuntu:20.04 (2.31)
+Rejected:  `.symver dlsym@GLIBC_2.2.5` (before 2.34 dlsym lives in libdl.so.2); auditwheel (cannot lower a symbol);
+           zig cc (a new toolchain); a hardcoded tag
+Files:     tools/native_trace/prebuilt.py; setup.py; .github/workflows/ci.yml;
+           tests/unit/test_the_prebuilt_wheel_is_tagged_by_its_hooks_glibc.py (new)
+Guard:     tests/unit/test_the_prebuilt_wheel_is_tagged_by_its_hooks_glibc.py - build() stamps what objdump -T names and
+           the tag follows; CI loads the wheel's hook on 2.28 and 2.31
+Mutation:  build on the runner's glibc in CI; stamp a constant "2.17"
+Class:     product (R4)
+Invariant: none
+```
+
+Estimate ~190 lines, sonnet. Lands before UX-1512 (same files).
 
 ## Outcome

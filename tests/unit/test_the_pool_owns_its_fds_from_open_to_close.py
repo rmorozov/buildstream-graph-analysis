@@ -1,10 +1,12 @@
 """UX-1511: each pool fd is closed once - never under a live pool thread that may use it, never twice,
-never left open. A walk of the real `run_traced_build`, one fault per case, 14 distinct: EMFILE at the
+never left open. A walk of the real `run_traced_build`, one fault per case, 19 distinct: EMFILE at the
 k-th proxy, a worker's step held past its join, ENOSPC on each status path, the FIFO unlink raising, an
 interrupt in the build, one in a report step after `copy_out`, one from `PoolController.start` inside
-`Pool.__enter__` (the tracer's `except KeyboardInterrupt` catches only the build's). `os.open`/`os.close`
-are wrapped to book every pool FIFO fd; `/proc/self/fd` is read after. Beside it: the tracer stops the
-pool once, and copies its ledger out only after that stop.
+`Pool.__enter__` (the tracer's `except KeyboardInterrupt` catches only the build's); UX-1526: one from
+each worker's stop, one in a shutdown step before its stop, and an interrupted build whose unlink
+raises. `os.open`/`os.close` are wrapped to book every pool FIFO fd; `/proc/self/fd` is read after;
+every started worker is told to stop once. Beside it: the tracer runs each shutdown step once, and
+copies its ledger out only after the last.
 """
 
 import errno
@@ -26,6 +28,7 @@ HELD = {
     "broker": (pool.Broker, "poll"),
     "admission": (pool.AdmissionBroker, "tick"),
 }
+STEPS = {"admission": pool.AdmissionBroker, "pool": pool.PoolController, "broker": pool.Broker}
 FAULTS = {
     "emfile": range(1, PROXIES + 1),
     "held": sorted(HELD),
@@ -34,10 +37,14 @@ FAULTS = {
     "interrupt": [None],
     "report_interrupt": [None],
     "start_interrupt": [None],
+    "stop_interrupt": sorted(STEPS),
+    "begin_interrupt": [None],
+    "interrupt_unlink": [None],
 }
+INTERRUPTED = ("report_interrupt", "start_interrupt", "stop_interrupt", "begin_interrupt")
 
 
-CASES = [(kind, arg) for kind in sorted(FAULTS) for arg in FAULTS[kind]]  # 14, each once
+CASES = [(kind, arg) for kind in sorted(FAULTS) for arg in FAULTS[kind]]  # 19, each once
 
 
 def fault(seed: int) -> tuple:
@@ -62,7 +69,7 @@ class Books:
 
     def __init__(self, monkeypatch, root: str, emfile_at=None):
         self.open, self.closed, self.opens, self.problems, self.by_worker = {}, {}, 0, [], 0
-        self.threads, self.exited = [], set()
+        self.threads, self.exited, self.started, self.stops = [], set(), set(), {}
         real_open, real_close, real_start, real_exits = os.open, os.close, threading.Thread.start, pool._thread_exits
         proxies = [0]
 
@@ -89,10 +96,10 @@ class Books:
             return real_close(fd)
 
         def start(thread):
-            if isinstance(
-                getattr(getattr(thread, "_target", None), "__self__", None), tuple(c for c, _ in HELD.values())
-            ):
+            worker = getattr(getattr(thread, "_target", None), "__self__", None)
+            if isinstance(worker, tuple(c for c, _ in HELD.values())):
                 self.threads.append(thread)
+                self.started.add(worker)
             return real_start(thread)
 
         def exits():
@@ -103,6 +110,16 @@ class Books:
         monkeypatch.setattr(os, "close", close)
         monkeypatch.setattr(threading.Thread, "start", start)
         monkeypatch.setattr(pool, "_thread_exits", exits)
+
+    def count_stops(self, monkeypatch):
+        """Outermost, so a stop a fault interrupts on entry is still a stop told."""
+        for cls in STEPS.values():
+
+            def stop(worker, *args, _real=cls.stop, **kw):
+                self.stops[worker] = self.stops.get(worker, 0) + 1
+                return _real(worker, *args, **kw)
+
+            monkeypatch.setattr(cls, "stop", stop)
 
 
 def _capture(tmp_path, monkeypatch, popen, **kwargs):
@@ -161,7 +178,28 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
         kwargs, expected = {arg: "/dev/full"}, errno.ENOSPC
     elif kind == "emfile":
         expected = errno.EMFILE
-    elif kind == "unlink":
+    elif kind == "stop_interrupt":
+        cls, told = STEPS[arg], []
+        real_stop = cls.stop
+
+        def interrupted_stop(self, *args, **kw):
+            if not told:
+                told.append(self)
+                raise KeyboardInterrupt
+            return real_stop(self, *args, **kw)
+
+        monkeypatch.setattr(cls, "stop", interrupted_stop)
+    elif kind == "begin_interrupt":
+        real_step, begun = pool.PoolShutdown._step, []
+
+        def interrupted_step(self, *args, **kw):
+            if not begun:
+                begun.append(args)
+                raise KeyboardInterrupt  # in the step, before its worker's stop is entered
+            return real_step(self, *args, **kw)
+
+        monkeypatch.setattr(pool.PoolShutdown, "_step", interrupted_step)
+    if kind in ("unlink", "interrupt_unlink"):
         real_remove = os.remove
 
         def remove(path, *args, **kw):
@@ -170,8 +208,8 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
             return real_remove(path, *args, **kw)
 
         monkeypatch.setattr(os, "remove", remove)
-        expected = errno.EACCES
-    elif kind == "report_interrupt":
+        expected = errno.EACCES if kind == "unlink" else None
+    if kind == "report_interrupt":
         # past `copy_out`, where the tracer's `except KeyboardInterrupt` no longer stands
         def interrupted(*_args, **_kw):
             raise KeyboardInterrupt
@@ -183,15 +221,19 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
             raise KeyboardInterrupt
 
         monkeypatch.setattr(pool.PoolController, "start", start)
-    else:
+    elif kind in ("interrupt", "interrupt_unlink"):
         build = _Build(raises=KeyboardInterrupt())
+    books.count_stops(monkeypatch)
     try:
-        if kind in ("report_interrupt", "start_interrupt"):
+        if kind in INTERRUPTED:
             with pytest.raises(KeyboardInterrupt):
                 _capture(tmp_path, monkeypatch, build, **kwargs)
-        elif kind == "interrupt":
-            with pytest.raises(tracer.CaptureInterrupted):
+        elif kind in ("interrupt", "interrupt_unlink"):
+            with pytest.raises(tracer.CaptureInterrupted) as raised:
                 _capture(tmp_path, monkeypatch, build, **kwargs)
+            if kind == "interrupt_unlink":
+                cause = raised.value.__cause__
+                assert isinstance(cause, PermissionError) and cause.errno == errno.EACCES, repr(cause)
         elif expected is None:
             assert _capture(tmp_path, monkeypatch, build, **kwargs) == 0
         else:
@@ -204,7 +246,11 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
             thread.join(5)
     assert books.opens >= 1 and build.ran is (kind not in ("emfile", "start_interrupt")), (kind, arg, books.opens)
     assert books.problems == [], (kind, arg)
-    assert (books.by_worker > 0) is (kind == "held"), "a worker past its join closes its own fds as it exits"
+    assert not [thread for thread in books.threads if thread.is_alive()], (kind, arg)
+    assert all(books.stops.get(worker) == 1 for worker in books.started), (kind, arg, books.stops)
+    assert set(books.stops.values()) <= {1}, f"a worker told to stop twice ({kind}, {arg})"
+    if kind != "stop_interrupt":  # an interrupted worker may still be exiting when `close` runs
+        assert (books.by_worker > 0) is (kind == "held"), "a worker past its join closes its own fds as it exits"
     assert books.open == {}, f"left open: {sorted(books.open.values())} ({kind}, {arg})"
     assert _fifo_fds() - before == set(), (kind, arg)
 
@@ -216,10 +262,15 @@ def test_the_walk_draws_each_fault_and_argument_once():
 
 
 def test_the_tracer_stops_the_pool_once_and_copies_its_ledger_out_after(tmp_path, monkeypatch):
-    stops, real = [], pool.PoolShutdown.stop
-    monkeypatch.setattr(pool.PoolShutdown, "stop", lambda self: (stops.append(self), real(self))[1])
+    steps, real = [], pool.PoolShutdown._step
+
+    def step(self, worker, loop, **peers):
+        steps.append(loop)
+        return real(self, worker, loop, **peers)
+
+    monkeypatch.setattr(pool.PoolShutdown, "_step", step)
     ledger = tmp_path / "ledger.jsonl"
     assert _capture(tmp_path, monkeypatch, _Build(), jobserver_ledger_path=str(ledger)) == 0
-    assert len(stops) == 1, "one stop, in PoolShutdown's one order"
+    assert steps == ["admission", "pool", "broker"], "each step once, in PoolShutdown's one order"
     finals = [row["source"] for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == "final"]
     assert finals == ["controller", "broker"], "the ledger was copied out before the pool's last row"

@@ -3,7 +3,7 @@
 `with Pool(spec) as pool:` opens the vault, starts the controller, creates the proxies and starts the
 brokers; a raise part way closes what was opened. `pool.env()` is the sandbox's variables, `None` for
 one to unset. `pool.stop()` stops the workers once, in `PoolShutdown`'s order, and returns a frozen
-`PoolStopped`. `__exit__` stops if nothing did, closes each fd once through `PoolShutdown.close` - a
+`PoolStopped`. `__exit__` runs any step no stop began, closes each fd once through `PoolShutdown.close` - a
 worker past its join keeps its own and closes them as it exits - and unlinks the vault FIFO. A close
 error under an in-flight one is a note on it, never its replacement. `Pool(None)` is the pool off.
 """
@@ -74,7 +74,7 @@ class Pool:
         self._proxies: dict = {}
         self._admission_proxies: dict = {}
         self._controller = self._broker = self._admission = None
-        self._stop_ran = False
+        self._teardown: Optional[PoolShutdown] = None  # one, so a re-entered stop runs only steps never begun
         self._stopped: Optional[PoolStopped] = None
 
     def __enter__(self) -> "Pool":
@@ -125,12 +125,12 @@ class Pool:
         }
 
     def _shutdown(self) -> PoolShutdown:
-        return PoolShutdown(self._controller, self._broker, self._admission)
+        if self._teardown is None:
+            self._teardown = PoolShutdown(self._controller, self._broker, self._admission)
+        return self._teardown
 
     def stop(self) -> PoolStopped:
-        if not self._stop_ran:
-            self._stop_ran = True  # a stop that raised is not run twice
-            self._shutdown().stop()
+        self._shutdown().stop()
         if self._stopped is None:
             self._stopped = self._snapshot()
         return self._stopped

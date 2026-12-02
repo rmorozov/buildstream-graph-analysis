@@ -84,9 +84,20 @@ seeds 300 failed 0
 The harness tears shim rows at `TORN_P` (one write in flight at a time); a reader whose
 `_decisions_read` / `_requests_read` exceeds the rows whose write returned is a `Violation`.
 
-Residual, for a bookkeeping row: a row a short write abandons never completes, and the next row joins
-it into one malformed line - both lost (`_complete_rows` on `{"element": "a.bst", "deci` then a whole
-`b.bst` row: `([], 0)`, then `([None], 72)`).
+A row a short write abandons never completes, and the next row joins it into one malformed line - both
+lost (`_complete_rows` on `{"element": "a.bst", "deci` then a whole `b.bst` row: `([], 0)`, then
+`([None], 72)`). Review fix: the loss is named, never silent - each scan logs a `malformed_rows` row
+(`file`, `rows`) for its complete lines that are no JSON object; the kind is on the protocol page.
+
+```text
+$ python3 gap_1531b.py   # scratchpad: that remnant then a whole row in each shim file; poll, tick
+decisions read 1 running []          # at 32d39b220, and this commit: the row is read and lost
+requests read 1 grants 0
+malformed_rows []                                     # 32d39b220
+malformed_rows [('decisions', 1), ('requests', 1)]    # this commit
+$ python3 walk300.py 300   # seeds 0-299 at this commit: no `malformed_rows` row (no write is abandoned)
+seeds 300 failed 0
+```
 
 ### Mutations verified red and reverted
 
@@ -94,3 +105,8 @@ it into one malformed line - both lost (`_complete_rows` on `{"element": "a.bst"
 |---|---|---|---|
 | M1 | count the partial row: `data.splitlines()` for `data[:end]` | both torn tests, walk seeds 3 7 8 12 16 17 18, the site and replay tests | 14 failed, 19 passed |
 | M2 | advance the offset past it: `offset + len(data)` | both torn tests | 2 failed, 31 passed |
+| M3 | `_log_malformed` names none (`lost := 0`) | `test_a_row_a_short_write_abandoned_is_named_with_the_row_it_swallowed` | 1 failed, 54 passed |
+| M4 | the request scan does not call it | the same test | 1 failed, 54 passed |
+| M5 | the decision scan does not call it | the same test | 1 failed, 54 passed |
+
+M3-M5 run over the pool test file and the replay file (55 tests).

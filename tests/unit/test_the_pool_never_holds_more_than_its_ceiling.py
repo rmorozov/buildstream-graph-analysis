@@ -179,6 +179,19 @@ def test_a_torn_last_request_row_is_read_once_it_completes(tmp_path, monkeypatch
     assert harness.admission.grants == 1 and harness.admit("a.bst")
 
 
+def test_a_row_a_short_write_abandoned_is_named_with_the_row_it_swallowed(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch, admission=True)
+    for path in (harness.decisions, harness.requests):
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write('{"element": "a.bst", "deci')  # a short write, never completed
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via="vault")
+    harness.tick("broker")
+    harness.tick("admission")
+    lost = _rows(pathlib.Path(harness.ledger), "malformed_rows")
+    assert sorted((row["file"], row["rows"]) for row in lost) == [("decisions", 1), ("requests", 1)]
+
+
 ELEMENTS = ("a.bst", "b.bst", "c.bst")
 
 

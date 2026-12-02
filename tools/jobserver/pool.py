@@ -291,6 +291,13 @@ def _complete_rows(path: str, offset: int) -> tuple[list, int]:
     return rows, offset + end
 
 
+def _log_malformed(owner, file: str, rows: list) -> None:
+    """UX-1531: a complete line that is no JSON object - a short write's remnant joined to the next row - is
+    lost; a `malformed_rows` row names how many, so the loss is never silent."""
+    if lost := rows.count(None):
+        owner._log({"event": "malformed_rows", "file": file, "rows": lost, "t": time.time()})
+
+
 def _error_text(exc: Exception) -> str:
     try:
         return f"{type(exc).__name__}: {exc}"[:_ERROR_TEXT_MAX]
@@ -1430,6 +1437,7 @@ class Broker:
         if not self.decisions_path:
             return
         rows, self._decisions_offset = _complete_rows(self.decisions_path, self._decisions_offset)
+        _log_malformed(self, "decisions", rows)
         for row in rows:
             element, decision = (row.get("element"), row.get("decision")) if row else (None, None)
             if element and decision and decision != JOBSERVER_PINNED:
@@ -1646,6 +1654,7 @@ class AdmissionBroker:
 
     def _scan_requests(self) -> None:
         rows, self._requests_offset = _complete_rows(self.requests_path, self._requests_offset)
+        _log_malformed(self, "requests", rows)
         for row in rows:
             element, pid = (row.get("element"), row.get("pid")) if row else (None, None)
             if element is None or pid is None:

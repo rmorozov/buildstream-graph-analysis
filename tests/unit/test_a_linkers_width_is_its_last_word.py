@@ -402,6 +402,31 @@ def test_a_backslash_in_an_at_file_links_as_each_gold_reads_it(tmp_path, row, wh
     assert link(wrapped=True, files=files.items()) == bare
 
 
+# Codex 6 and 7: a gold whose grammar is measured reads its \\ @file through the wrapper, so ours stays last - after
+# the file's own widths and plugins; only an unmeasured one puts ours before the file.
+@pytest.mark.parametrize(
+    "version,last",
+    [
+        ("GNU gold (GNU Binutils for Ubuntu 2.42) 1.16", True),
+        ("GNU gold (GNU Binutils 2.44) 1.16", True),
+        ("GNU gold (GNU Binutils 2.43) 1.16", False),
+        ("GNU gold 1.16", False),
+    ],
+)
+def test_a_measured_gold_keeps_ours_after_a_backslash_at_file(tmp_path, version, last):
+    bin_dir, out = _argv_tool(tmp_path, "ld.gold")
+    (bin_dir / "ld.gold").write_text(
+        f'#!/bin/sh\ncase "$1" in --version) echo "{version}"; exit 0 ;; esac\necho "$*" >> "{out}"\n'
+    )
+    (tmp_path / "b.rsp").write_text("--threads --thread-count=8 -o '-a\\b' a.o\n")
+    done = _run(["ld.gold", "-r", "@b.rsp"], cwd=tmp_path, env=_serial_env(bin_dir))
+    assert done.returncode == 0, done.stderr
+    argv = out.read_text().split()
+    assert (
+        argv.index("--no-threads") > argv.index("@b.rsp") if last else argv.index("--no-threads") < argv.index("@b.rsp")
+    )
+
+
 def _gold_takes_a_value(gold, spelling, cwd):
     return f"{spelling}: missing argument" in _run([gold, spelling], cwd=cwd).stderr
 
@@ -453,17 +478,20 @@ RSP_WORDS = [
 ]
 READ_RSP = (
     f'. "{WRAPPERS / "_common.sh"}"\n'
-    'for f do bga_mode=collect bga_k=0 bga_size=0 bga_ats=0; bga_at "$f" 0; t=0\n'
+    'bga_gram=$BGA_GRAM; for f do bga_mode=collect bga_k=0 bga_size=0 bga_ats=0; bga_at "$f" 0; t=0\n'
     '  while [ "$t" -lt "$bga_k" ]; do t=$((t + 1)); eval "printf \'%s\\037\' \\"\\$bga_t_$t\\""; done; printf "\\036"\n'
     "done"
 )
 
 
 @pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
+@pytest.mark.parametrize("which", ["pinned", "host"])
 @pytest.mark.parametrize("shell", ["sh", "bash"])
-def test_the_wrapper_reads_a_response_file_as_gold_does(tmp_path, shell):
-    """libiberty's buildargv: blanks split, '...' literal, "..." escapes only $ ` " \\ and newline, \\newline vanishes."""
-    gold = jobserver_peak.client("ld.gold")
+def test_the_wrapper_reads_a_response_file_as_gold_does(tmp_path, shell, which):
+    """buildargv 2.44: '...' literal, "..." escapes only $ ` " \\ and newline, \\newline vanishes; 2.42: \\ escapes all."""
+    gold = jobserver_peak.client("ld.gold") if which == "pinned" else _host_gold()
+    if gold is None:
+        pytest.skip("no host ld.gold apart from the pinned one")
     (tmp_path / "a.c").write_text("int f(int x) { return x; }\n")
     assert _run([CC, "-c", "a.c", "-o", "a.o"], cwd=tmp_path).returncode == 0
     golds, rsps = [], []
@@ -477,7 +505,8 @@ def test_the_wrapper_reads_a_response_file_as_gold_does(tmp_path, shell):
         done = _run([gold, "-r", f"@{rsp}"], cwd=out)
         assert done.returncode == 0, (word, done.stderr)
         golds.append(next(p.name for p in out.iterdir() if p.name != "w.o"))
-    done = _run([shell, "-c", READ_RSP, shell, *rsps], cwd=tmp_path)
+    grammar = {"pinned": "new", "host": "old"}[which]
+    done = _run([shell, "-c", READ_RSP, shell, *rsps], cwd=tmp_path, env={**os.environ, "BGA_GRAM": grammar})
     assert done.returncode == 0, done.stderr
     words = [record.split("\x1f")[:-1] for record in done.stdout.split("\x1e")[:-1]]
     assert words == [["-o", name, "w.o"] for name in golds]

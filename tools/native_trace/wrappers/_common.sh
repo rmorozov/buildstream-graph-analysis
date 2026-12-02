@@ -439,8 +439,8 @@ bga_linker_scan() {
                 bga_bsl=0 bga_hold=$bga_i
                 if [ -n "$bga_next" ]; then bga_hold=$bga_dgi; fi
                 if bga_at "${arg#@}" 0; then
-                    # gold 2.42 and 2.44 read a \ in an @file differently: ours goes before that file, unread.
-                    if [ "$bga_bsl" = 1 ] && [ "$bga_dd" = 0 ]; then bga_dd=$bga_hold; fi
+                    # A \ in an @file of a gold whose buildargv is unmeasured: ours goes before that file, unread.
+                    if [ "$bga_bsl" = 1 ] && [ "${bga_gram:-}" = unknown ] && [ "$bga_dd" = 0 ]; then bga_dd=$bga_hold; fi
                     if [ "$bga_dd" = "$bga_i" ]; then bga_ddhold=$bga_hold; fi
                     continue
                 fi ;;
@@ -457,7 +457,7 @@ bga_linker_scan() {
     eval "bga_f=\${$bga_dd}"
     bga_mode=collect bga_k=0 bga_size=0 bga_ats=0 bga_bsl=0
     bga_at "${bga_f#@}" 0 || :
-    if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt 1048576 ] || [ "$bga_bsl" = 1 ]; then bga_ddk=0 bga_dd=$bga_ddhold; fi
+    if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt 1048576 ] || { [ "$bga_bsl" = 1 ] && [ "${bga_gram:-}" = unknown ]; }; then bga_ddk=0 bga_dd=$bga_ddhold; fi
 }
 
 # bga_at <file> <depth>: expand @file as libiberty's expandargv does, or fail and leave it a literal word.
@@ -468,12 +468,26 @@ bga_at() {
     case $- in *f*) bga_rsp "$1" "$2" ;; *) set -f; bga_rsp "$1" "$2"; set +f ;; esac
 }
 
+# bga_gold_grammar: which buildargv `$real` reads a \ with - `old` (binutils <= 2.42: a \ escapes any byte, quoted or
+# not, an escaped newline stays), `new` (>= 2.44, below), else `unknown`; probed once, only for an @file holding a \.
+bga_gold_grammar() {
+    bga_gram=unknown
+    [ -n "${real:-}" ] || return 0
+    bga_v=$("$real" --version 2>/dev/null) || return 0
+    bga_v=${bga_v%%"
+"*}
+    case $bga_v in *"Binutils"*" 2."[0-9]*")"*) ;; *) return 0 ;; esac
+    bga_v=${bga_v#*Binutils} bga_v=${bga_v%%")"*} bga_v=${bga_v##* 2.} bga_v=${bga_v%%[!0-9]*}
+    case $bga_v in '' | *[!0-9]*) return 0 ;; esac
+    if [ "$bga_v" -le 42 ]; then bga_gram=old; elif [ "$bga_v" -ge 44 ]; then bga_gram=new; fi
+}
+
 # bga_rsp <file> <depth>: buildargv (binutils 2.44, measured): blanks split; '...' is literal; in "..." a \ escapes
 # only $ ` " \ and newline; a bare \ escapes any byte; an escaped newline vanishes; a nested @file expands in place.
 bga_rsp() {
     local IFS="$bga_blank" bga_line= bga_rest= bga_pre= bga_q= bga_tok= bga_has=0 bga_bs=0 bga_eol=1 bga_one= w=
     while bga_eol=1; IFS= read -r bga_line || { bga_eol=0; [ -n "$bga_line" ]; }; do
-        case $bga_line in *\\*) bga_bsl=1 ;; esac
+        case $bga_line in *\\*) bga_bsl=1; [ -n "${bga_gram:-}" ] || bga_gold_grammar ;; esac
         # Linear tiers: a quote-free line splits on blanks; one spaced by single spaces is read a field at a time.
         case $bga_has$bga_q:$bga_line in
             0:*["$bga_spec"]*) ;;
@@ -498,6 +512,8 @@ bga_rsp() {
         fi
         if [ "$bga_bs" = 1 ]; then
             bga_bs=0
+            if [ "${bga_gram:-}" = old ] && [ "$bga_eol" = 1 ]; then bga_tok="$bga_tok
+"; fi
         elif [ -n "$bga_q" ]; then
             if [ "$bga_eol" = 1 ]; then bga_tok="$bga_tok
 "; fi
@@ -515,10 +531,16 @@ bga_chunk() {
     while [ -n "$bga_rest" ]; do
         case $bga_q in
             \')
-                bga_pre=${bga_rest%%\'*}
+                if [ "${bga_gram:-}" = old ]; then bga_pre=${bga_rest%%[\'\\]*}; else bga_pre=${bga_rest%%\'*}; fi
                 bga_rest=${bga_rest#"$bga_pre"}
                 bga_tok=$bga_tok$bga_pre
-                if [ -n "$bga_rest" ]; then bga_q= bga_rest=${bga_rest#?}; fi ;;
+                case $bga_rest in
+                    \'*) bga_q= bga_rest=${bga_rest#?} ;;
+                    \\) bga_bs=1 bga_rest= ;;
+                    \\*)
+                        bga_rest=${bga_rest#?}
+                        bga_tok=$bga_tok${bga_rest%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
+                esac ;;
             \")
                 bga_pre=${bga_rest%%[\"\\]*}
                 bga_rest=${bga_rest#"$bga_pre"}
@@ -529,7 +551,10 @@ bga_chunk() {
                     \\[\$\`\"\\]*)
                         bga_rest=${bga_rest#?}
                         bga_tok=$bga_tok${bga_rest%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
-                    \\*) bga_tok=$bga_tok\\ bga_rest=${bga_rest#?} ;;
+                    \\*)
+                        bga_rest=${bga_rest#?}
+                        if [ "${bga_gram:-}" != old ]; then bga_tok=$bga_tok\\; continue; fi
+                        bga_tok=$bga_tok${bga_rest%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
                 esac ;;
             *)
                 bga_pre=${bga_rest%%["$bga_spec$IFS"]*}

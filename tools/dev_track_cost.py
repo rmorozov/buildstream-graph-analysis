@@ -503,8 +503,12 @@ def count_word(n):
     """`37` -> `thirty-seven`, `101` -> `one hundred and one`. Built, not
     tabled: the guard that reads the sentence back carries a table, and
     two tables drift. The hundredth row (`UX-794`) is where a table ended."""
+    if n >= 10000:
+        raise ValueError(f"count_word stops at 9999, not {n}")
     if n >= 1000:
-        raise ValueError(f"count_word stops at 999, not {n}")
+        thousands, rest = divmod(n, 1000)
+        head = f"{_UNITS[thousands]} thousand"
+        return f"{head}{' and' if rest < 100 else ''} {count_word(rest)}" if rest else head
     if n >= 100:
         hundreds, rest = divmod(n, 100)
         head = f"{_UNITS[hundreds]} hundred"

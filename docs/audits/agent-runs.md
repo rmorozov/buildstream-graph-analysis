@@ -1017,6 +1017,30 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 181 | verifier | sonnet-5-5 | UX-1485, UX-1487 verifier (effort high) | 55k | — | — | — | complete; 1 narrowing, 1 unguarded arm | unguarded wide-no-auth arm closed in fcdc4392c |
 | 181 | verifier | haiku-5-5 | UX-1485, UX-1487 blind verifier (effort high) | 37k | — | — | — | complete; blind | — |
 | 181 | closer | haiku-5-5 | round 181 close: UX-1485, UX-1487 (effort medium) | — | — | — | — | complete | — |
+| 182 | implementer | sonnet-5-5 | `UX-1518` the jobserver protocol written down (mechanical) | unknown | unknown | unknown | unknown | complete; `docs/design/jobserver-protocol.md` v1, closed | — |
+| 182 | implementer | opus-5-5 | `UX-1511` the pool's lifecycle and fd teardown move to `lifecycle.py` (mechanical) | unknown | unknown | unknown | unknown | complete; closed with a Deviation | — |
+| 182 | implementer | sonnet-5-5 | `UX-1521` the prebuilt hook needs glibc 2.34 (track A, bounded) | unknown | unknown | unknown | unknown | complete; track B split to UX-1525 | — |
+| 182 | implementer | opus-5-5 | `UX-1510` no test interleaves the pool's actors (mechanical) | unknown | unknown | unknown | unknown | in review fixes; not closed | — |
+| 182 | implementer | sonnet-5-5 | `UX-1523A` part A, `examples/18-jobserver-leak` (judgement) | unknown | unknown | unknown | unknown | part A complete; part B open, row In Progress | — |
+| 182 | implementer | sonnet-5-5 | `UX-1518` fix track | unknown | unknown | unknown | unknown | complete | — |
+| 182 | implementer | sonnet-5-5 | `UX-1511` fix track | unknown | unknown | unknown | unknown | complete; review fixes restored 116 passed | — |
+| 182 | implementer | sonnet-5-5 | `UX-1521` fix track (track A) | unknown | unknown | unknown | unknown | complete | — |
+| 182 | implementer | sonnet-5-5 | `UX-1521-relr` fix track (breaker's DT_RELR label) | unknown | unknown | unknown | unknown | complete; merged 927690957 | — |
+| 182 | implementer | sonnet-5-5 | `UX-1523A` fix track (cap pinned at `--jobserver 4`) | unknown | unknown | unknown | unknown | complete; merged 50d639c39 | — |
+| 182 | verifier | sonnet-5-5 | `UX-1518` verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | haiku-5-5 | `UX-1518` blind verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | opus-5-5 | `UX-1511` verifier | unknown | unknown | unknown | unknown | Files list missed three pins; quality_reference cells missed | — |
+| 182 | verifier | haiku-5-5 | `UX-1511` blind verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | sonnet-5-5 | `UX-1521` verifier | unknown | unknown | unknown | unknown | unknown; track B deferred to UX-1525 | — |
+| 182 | verifier | haiku-5-5 | `UX-1521` blind verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | opus-5-5 | `UX-1510` verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | haiku-5-5 | `UX-1510` blind verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | sonnet-5-5 | `UX-1523A` verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | haiku-5-5 | `UX-1523A` blind verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | integrator | sonnet-5-5 | merge `track/ux-1521-relr` | unknown | unknown | unknown | unknown | merged 927690957 | — |
+| 182 | integrator | sonnet-5-5 | merge `track/ux-1523a-fix` | unknown | unknown | unknown | unknown | merged 50d639c39 | — |
+| 182 | breaker | opus-5-5 | round 182 breaker | unknown | unknown | unknown | unknown | DT_RELR label fix; UX-1526 found; UX-1511 ledger 20 -> 9 rows measured | — |
+| 182 | closer | haiku-5-5 | round 182 close: UX-1511, UX-1518, UX-1521 moved; UX-1525..UX-1531 filed | unknown | unknown | unknown | unknown | complete; `dev_track_cost.py --list` printed no transcripts, rows hand-written | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1029,7 +1053,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the nine hundred and ninety-five rows already say: a researcher that reads a document
+What the one thousand and nineteen rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

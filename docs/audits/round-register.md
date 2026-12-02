@@ -166,3 +166,4 @@ Derived by `tools/dev_round_register.py --write` from the committed union: every
 | 179 | 2026-11-30 |
 | 180 | 2026-12-01 |
 | 181 | 2026-12-01 |
+| 182 | 2026-12-02 |

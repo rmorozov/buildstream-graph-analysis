@@ -1,6 +1,6 @@
 # UX-1518: the pool's protocol is written only in code and tests
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** docs | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** docs | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_protocol_names_every_row_kind.py`
 
@@ -100,3 +100,5 @@ back); `--jobserver-auth` is `fd`, `fifo`, `auto`; shell `t` is `date +%s.%N` or
 | `action = self.pool` | the loud failure, `pool.py:846` | 2 failed, 14 passed |
 | `return "probe", 1` in `_withdraw_over_width` (not a decider) | none, as designed | 16 passed |
 | all reverted | none | 16 passed |
+
+**Deviation:** the guard checks row kinds and controller actions, not fields; the Decision narrowed it to kinds, and the review made it fail loudly on writer forms it cannot read.

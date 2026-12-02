@@ -162,6 +162,7 @@ The rounds themselves:
 [179](round-179.md) ·
 [180](round-180.md) ·
 [181](round-181.md) ·
+[182](round-182.md) ·
 [the guard census of round 64](guard-census-round-64.md)
 
 ## Case studies

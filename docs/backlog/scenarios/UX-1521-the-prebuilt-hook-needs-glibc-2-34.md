@@ -1,6 +1,6 @@
 # UX-1521: the prebuilt hook needs glibc 2.34, so a portable bundle cannot carry it
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_the_prebuilt_wheel_is_tagged_by_its_hooks_glibc.py (track A; the 2.28 and 2.31 load is a CI step)
 
@@ -87,3 +87,5 @@ adopted with `dev_sizes.py --adopt --force`); `real-project.md` install glob now
 Breaker fix: `-Wl,-z,pack-relative-relocs` made a hook needing `GLIBC_ABI_DT_RELR` (glibc 2.36) tagged `manylinux_2_34`, the regex dropping non-numeric labels; `GLIBC_ABI_LABELS` now maps DT_RELR 2.36, GNU2_TLS and DT_X86_64_PLT 2.40 (absent from 2.39's `libc.so.6`, present in 2.40's), and an unknown `GLIBC_*` label raises. Mutation: DT_RELR entry dropped -> 2 failed, 14 passed (the table test and the real `-z pack-relative-relocs` build).
 
 Track B (the musl hook) is deferred to UX-1525.
+
+**Deviation:** six files beyond the Decision's list (two docs guides, conftest skip reason, the docs-only job set, the existing wheel-tag test); track B (the musl hook) deferred to UX-1525; the breaker's DT_RELR label fix (prebuilt.py 192 -> 205 lines, owner approved 2026-12-02).

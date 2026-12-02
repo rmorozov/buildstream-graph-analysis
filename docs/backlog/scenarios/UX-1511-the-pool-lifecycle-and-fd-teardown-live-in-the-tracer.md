@@ -1,6 +1,6 @@
 # UX-1511: the pool's start, stop and fd teardown live in the tracer, outside the jobserver package
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1466` | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** `UX-1466` | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_pool_owns_its_fds_from_open_to_close.py`, `tests/unit/test_a_failing_report_step_still_closes_the_pool_fifos.py`, `tests/unit/test_only_the_tracer_reaches_the_jobserver.py`
 
@@ -140,3 +140,5 @@ Review fixes restored: the seven guard files plus the context map read 116 passe
 `getattr(error, "add_note", None)`: `pyproject.toml` pins pyright's `pythonVersion = "3.9"`, where `add_note` is unknown. The retired AST pins - `test_run_traced_build_closes_the_pool_fds_only_through_the_shutdown`,
 `test_run_traced_build_stops_the_pool_only_through_the_shutdown`, `test_run_traced_build_names_the_auditor_only_through_that_step` -
 are M1/M2/M7, M8 and M9's guards now.
+
+**Deviation:** the Files list missed three pins (the auditor AST pin in test_a_refused_release_row_mints_no_token.py, the proxies text pin, the broker test's tracer import) and the quality_reference cells; 8 names joined jobserver __all__; the controller now starts after rank_admission, so the ledger has fewer rows and the final row's sampled_s/idle_token_s describe the build only (breaker r182 measured 20 -> 9 rows; kept as the better reading); add_note stays behind getattr because pyright reads 3.9.

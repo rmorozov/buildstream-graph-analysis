@@ -1,8 +1,8 @@
 # UX-1512: the wrappers acquire and release in shell, so a signal or a timeout can split the read from its ledger row
 
-**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** `UX-1510` | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** `UX-1510` | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py`, `tests/unit/test_the_protocol_names_every_row_kind.py`, `tests/unit/test_a_wrapper_reaches_its_token_helper_or_runs_at_width_one.py`, `tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py`, `tests/unit/test_a_raw_byte_element_is_one_key_whichever_writer_wrote_it.py`
+**Guard:** `tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py`, `tests/unit/test_the_protocol_names_every_row_kind.py`, `tests/unit/test_a_wrapper_reaches_its_token_helper_or_runs_at_width_one.py`, `tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py`, `tests/unit/test_a_raw_byte_element_is_one_key_whichever_writer_wrote_it.py`, `tests/unit/test_a_wheel_carries_its_hook_prebuilt_or_compiles_it.py`
 
 ## Motivation
 
@@ -116,15 +116,11 @@ Haiku; breaker due (named invariant). B ~35 lines, sonnet, after A merges.
 
 ## Outcome
 
-Track A (track B, the wheel, is separate). Retired, as the Decision names: `test_a_wrapper_killed_mid_acquire_loses_no_token.py`
-whole and `test_a_signal_during_repayment_pays_once_and_still_kills` (their `dd`, `date` and `timeout` shims no longer run).
+Track A (track B, the wheel, is separate). Retired, as the Decision names: `test_a_wrapper_killed_mid_acquire_loses_no_token.py` whole and `test_a_signal_during_repayment_pays_once_and_still_kills` (their `dd`, `date` and `timeout` shims no longer run).
 
-**Gap measured** (d9dfad9a8): `_common.sh` 778 lines (`wc -l`); a held tool started `dd` twice and `timeout`
-once in the sandbox (`MAX_HELPERS = 8  # measured: 4 readlink, grep, timeout, dd for the probe, dd for the read`),
-and acquire and release were shell steps a signal could split; the pre-fix reds are UX-1450's, UX-1452's and UX-1460's.
+**Gap measured** (d9dfad9a8): `_common.sh` 778 lines (`wc -l`); a held tool started `dd` twice and `timeout` once in the sandbox (`MAX_HELPERS = 8  # measured: 4 readlink, grep, timeout, dd for the probe, dd for the read`), and acquire and release were shell steps a signal could split; the pre-fix reds are UX-1450's, UX-1452's and UX-1460's.
 
-**Close measured**: `_common.sh` 649 lines; `bga-token` (`token.c`, 400 lines) blocks INT, TERM, HUP and CHLD
-first, takes, writes `acquire`, forks the wrapper with `BGA_TOKEN_GRANT`, writes `release`, then the bytes.
+**Close measured**: `_common.sh` 649 lines; `bga-token` (`token.c`, 400 lines) blocks INT, TERM, HUP and CHLD first, takes, writes `acquire`, forks the wrapper with `BGA_TOKEN_GRANT`, writes `release`, then the bytes.
 
 ```text
 $ python3 -m pytest -n 0 -q tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py
@@ -150,13 +146,7 @@ $ python3 -m pytest -n 2 -q <230 files dev_touching.py --base d9dfad9a8 names th
 | protocol: the C scanner skips a kind it cannot read | `test_a_c_kind_the_scanner_cannot_read_fails_loudly` | 4 failed, 17 passed |
 | protocol: `C_WRITERS = ()` | both-ways table check, derivation | 2 failed, 19 passed |
 
-**Verifier holds H2-H5** (at 5cace25c4). The walk's tool (Python) blocks every signal, writes `ready`, records the first
-and its `si_pid`; every `CATCHABLE` signal goes to the helper alone at the wait (after `ready`), the acquire and the
-release. The wait is the first `sigtimedwait` after the clone: CI's glibc (ubuntu-26.04) masks all around fork's clone
-and restores the held mask, so clone+1 was `sigprocmask` there (simulated: clone+1 47 failed, this 171 passed; the
-clone or the pre-fork wait instead, 47 failed each). The grant child re-runs as `<shell> "$0"` when `$0` has no `/` or
-no +x (`/proc/$$/exe`, `$BASH`, `/bin/sh`); a +x one runs under its shebang's `/bin/sh` even under bash, as before.
-Gap: this commit's guards against 5cace25c4's `token.c` and `_common.sh`:
+**Verifier holds H2-H5** (at 5cace25c4). The walk's tool (Python) blocks every signal, writes `ready`, records the first and its `si_pid`; every `CATCHABLE` signal goes to the helper alone at the wait (after `ready`), the acquire and the release. The wait is the first `sigtimedwait` after the clone: CI's glibc (ubuntu-26.04) masks all around fork's clone and restores the held mask, so clone+1 was `sigprocmask` there (simulated: clone+1 47 failed, this 171 passed; the clone or the pre-fork wait instead, 47 failed each). The grant child re-runs as `<shell> "$0"` when `$0` has no `/` or no +x (`/proc/$$/exe`, `$BASH`, `/bin/sh`); a +x one runs under its shebang's `/bin/sh` even under bash, as before. Gap: this commit's guards against 5cace25c4's `token.c` and `_common.sh`:
 
 ```text
 $ python3 -m pytest -n 1 -q <the two guard files>          (5cace25c4's token.c and _common.sh)
@@ -194,3 +184,10 @@ C `w == n` 2, no leading `\n` 4; `_landed` `==` 65, no leading `\n` 92, last-byt
 RLIMIT_FSIZE `bga_ledger` died of SIGXFSZ (rc 153, no tool): ignored for its write, the default back before the exec, no
 fork. After: `e2e_utf8.py` 1 `final` row, `utf8tear.py` no raise, `glue.py bash` vault 4 balanced. Failed: text-mode
 stream 2; no escape 2, control kept 2; one object a line 2, pool readers 2; no trap 2, no reset 2.
+
+**Track B, the wheel** (8b6722227 ships `bga-token`; this commit the doctor and CI). Gap at 72a6d6d18: `check_compiler` asked
+`find("hook.so")` and `find("spine")` alone, so a stale `token.c` read `ok` with no compiler (`[token.c]` 1 failed, 3 passed).
+Close: it needs all three, its text "prebuilt hook, spine and token helper match"; ci.yml counts 4 prebuilt files and greps
+that text. `-n 1` on the wheel file: 17 passed; on the 118 files `dev_touching.py --base 72a6d6d18` names: 4034 passed, 44
+skipped, 1 failed (`tests/jobserver_longrun.py` off the context map: the next commit's, UX-1524). Mutation: drop
+`find("bga-token")` - `test_doctor_fails_without_a_compiler_once_one_is_stale[token.c]` 1 failed, 3 passed.

@@ -32,13 +32,14 @@ def stamped(tmp_path, monkeypatch):
     """A prebuilt directory whose stamp matches this checkout's sources, with stand-in binaries."""
     dest = tmp_path / "prebuilt"
     dest.mkdir()
-    for name in ("hook.so", "spine"):
+    for name in ("hook.so", "spine", "bga-token"):
         (dest / name).write_bytes(elf(name))
     stamp = {
         "machine": os.uname().machine,
         "compiler": "cc (stand-in) 1.0",
         "sources": {
-            src: native_prebuilt.sha256(os.path.join(native_prebuilt.HERE, src)) for src in ("hook.c", "spine.c")
+            src: native_prebuilt.sha256(os.path.join(native_prebuilt.HERE, src))
+            for src in ("hook.c", "spine.c", "token.c")
         },
     }
     (dest / "stamp.json").write_text(json.dumps(stamp))
@@ -99,15 +100,16 @@ class TestTheCaptureTakesThePrebuiltWithNoCompiler:
         hook = tracer.compile_hook(str(tmp_path))
         assert open(hook, "rb").read(4) == b"\x7fELF"
 
-    def test_doctor_needs_no_compiler_while_both_match(self, stamped, tmp_path, monkeypatch):
+    def test_doctor_needs_no_compiler_while_all_three_match(self, stamped, tmp_path, monkeypatch):
         monkeypatch.setenv("PATH", str(tmp_path / "empty"))
         check = bga_doctor.check_compiler()
         assert check["status"] == bga_doctor.OK, check
         assert "cc (stand-in) 1.0" in check["summary"]
 
-    def test_doctor_fails_without_a_compiler_once_one_is_stale(self, stamped, tmp_path, monkeypatch):
+    @pytest.mark.parametrize("source", ["hook.c", "spine.c", "token.c"])
+    def test_doctor_fails_without_a_compiler_once_one_is_stale(self, stamped, tmp_path, monkeypatch, source):
         dest, stamp = stamped
-        _restamp(dest, stamp, sources={**stamp["sources"], "spine.c": "0" * 64})
+        _restamp(dest, stamp, sources={**stamp["sources"], source: "0" * 64})
         monkeypatch.setenv("PATH", str(tmp_path / "empty"))
         assert bga_doctor.check_compiler()["status"] == bga_doctor.FAIL
 

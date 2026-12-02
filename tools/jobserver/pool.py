@@ -182,6 +182,9 @@ def _put_tokens(fd: int, n: int) -> Put:
     return Put(n, written)
 
 
+_DRAIN_CHUNK = 65536  # a pipe's default capacity: one read takes what a full pool holds
+
+
 def _read_tokens(fd: int, n: int) -> bytes:
     """UX-1462 review 5: `b""` only for an empty FIFO (EAGAIN) or EOF; any other failure is tried again,
     `_READ_TRIES` in all, then raised."""
@@ -199,16 +202,18 @@ def _read_tokens(fd: int, n: int) -> bytes:
 
 def _drain_vault(owner) -> int:
     """UX-1462 review 3: read the vault dry, each token `owner.unsent` the moment it is read - a failing
-    read, or anything later in the tick that raises, leaves it on the books for `_send_home`."""
+    read, or anything later in the tick that raises, leaves it on the books for `_send_home`.
+    UX-1485: in bulk reads, so the cost is constant in the tokens held."""
     moved = 0
     while True:
         try:
-            if not _read_tokens(owner.global_fd, 1):
-                break
+            got = len(_read_tokens(owner.global_fd, _DRAIN_CHUNK))
         except OSError:  # failing past its tries: what was read is booked, the rest stays in the vault
             break
-        owner.unsent += 1
-        moved += 1
+        if not got:
+            break
+        owner.unsent += got
+        moved += got
     return moved
 
 
@@ -1196,7 +1201,7 @@ class Broker:
 
     def note_done(self, element: str) -> None:
         """`element`'s sandbox exited - drain its proxy back to the
-        global FIFO, non-blocking, one `read` per byte held. UX-854:
+        global FIFO, non-blocking, in bulk reads (UX-1485). UX-854:
         whatever `granted` still exceeds the drained bytes was held by a
         wrapper holder now gone with the sandbox - written back to the
         global FIFO too, as a `leaked` row (`pid: null`, the holders are
@@ -1220,17 +1225,17 @@ class Broker:
         surplus = 0
         while True:
             try:
-                if not os.read(fd, 1):
-                    break
+                got = len(os.read(fd, _DRAIN_CHUNK))  # UX-1485: bulk reads, not one per byte
             except BlockingIOError:
                 break
             except OSError:
                 self._note_surplus_of(element, surplus)
                 return
-            if self.debt.get(element, {}).get("undrained"):
-                self._move(element, "undrained", "drain_back")
-            else:
-                surplus += 1  # UX-1454: only what was granted goes home; more is a client minting tokens
+            if not got:
+                break
+            back = min(got, self.debt.get(element, {}).get("undrained", 0))
+            self._move(element, "undrained", "drain_back", back)
+            surplus += got - back  # UX-1454: only what was granted goes home; more is a client minting tokens
         self._note_surplus_of(element, surplus)
         self._move(element, "undrained", "sandbox_exit", self.debt.get(element, {}).get("undrained", 0))
 

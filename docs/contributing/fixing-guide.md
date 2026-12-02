@@ -5,7 +5,7 @@ This is the mandatory entry point for any agent (human or LLM) picking up a task
 **Start at [`rules.md`](rules.md)** — every rule below as one line with
 its guard, an order of magnitude smaller than this file (`UX-505`). Come
 here for the paragraph behind the rule you are about to break: this file
-is ~60 KB because each one carries the incident that produced it, and
+is ~70 KB because each one carries the incident that produced it, and
 that is why it is trusted, not padding.
 
 **If you have limited context budget: read the card, then only the one task file you selected. Do not read `docs/spec/specification.md` end-to-end. Do not read the whole codebase. Every task file tells you exactly which line ranges to open.**
@@ -393,6 +393,9 @@ tools/nix_store_fetch.py     the examples' pinned make, fetched and
 tools/nix_closure.py         a pin's whole closure, walked through the
                          narinfos and staged at its own store paths, so
                          the tree names nothing it does not carry (UX-927)
+tools/compat_clients.py      the modern jobserver clients pinned as
+                         closures, run through their own loader, for
+                         the compatibility guards (UX-1480)
 tools/nix_toolchain.py       the toolchain axis's own pins - gcc, binutils
                          and cmake as whole closures, and the prefixes
                          and loader derived from what is staged (UX-925)
@@ -519,7 +522,7 @@ tools/native_trace/prebuilt.py  the hook and spine a `BGA_HOOK=prebuilt`
                              wheel ships, used while their stamp matches (UX-1373)
 tools/native_trace/wrappers/_common.sh  the jobserver token-holding
                              wrappers' shared logic - `ld.lld`/`lld`/
-                             `ld.gold`/`mold`/`ninja` each source it
+                             `lld-link`/`ld.gold`/`mold`/`ninja` each source it
                              (UX-846)
 ```
 
@@ -591,6 +594,7 @@ tests/cdp.mjs              headless Chrome over CDP, no dependencies (UX-257)
 tests/browser.py           what drives it from a test; every geometric claim goes through here
 tests/pages.py             the exported page every browser guard measures - the *snapshot* is copied, not the run (UX-359)
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)
+tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summed over time, and the pinned clients (UX-1480)
 tests/skip_reasons.py      every skip reason as *written*, parsed not grepped - the census reads what fired (UX-449)
 tests/installed_command_sweep.py  every documented command, run against an installed wheel (UX-325)
 tests/degenerate_store.py  a real store with one row damaged, for both readers (UX-335)

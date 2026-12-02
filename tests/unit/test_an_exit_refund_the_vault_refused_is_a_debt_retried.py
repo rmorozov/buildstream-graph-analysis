@@ -206,9 +206,11 @@ def _held(vault, broker):
 
 @pytest.mark.parametrize("reread", ["tick", "stop"])
 def test_a_proxy_read_failing_mid_drain_refunds_only_what_it_read(tmp_path, monkeypatch, reread):
-    """EIO on the second read: one token read and repaid, two still in the proxy - owed, never minted."""
+    """A short first read, EIO on the second: one token read and repaid, two still in the proxy - owed, never minted."""
     pc, broker, vault, ledger = _books(tmp_path)
-    monkeypatch.setattr(pool.os, "read", _raising_once(os.read, broker.proxy_fds["a.bst"], after=1))
+    proxy, real = broker.proxy_fds["a.bst"], os.read
+    short = lambda fd, n: real(fd, 1 if fd == proxy else n)  # a pipe may return fewer bytes than asked (UX-1485)
+    monkeypatch.setattr(pool.os, "read", _raising_once(short, proxy, after=1))
     broker.note_done("a.bst")  # the failing read is caught, not raised
     assert _held(vault, broker) == (1, CEILING - 2), "vault + proxy is the pool: 3, never 5"
     monkeypatch.undo()

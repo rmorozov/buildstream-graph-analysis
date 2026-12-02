@@ -43,7 +43,7 @@ spends the acquired width:
 | style | passed to the real tool as | shipped example |
 |---|---|---|
 | `dashj` | `-j <width>` | `ninja` |
-| `threads` | `--threads=<width>` | `ld.lld`, `lld`, `ld.gold`, `mold` |
+| `threads` | `--threads=<width>`, last; COFF (`lld-link`, `lld -flavor link`) `/threads:<width> /opt:lldltojobs=<width>` | `ld.lld`, `lld`, `lld-link`, `ld.gold`, `mold` |
 | `flto` | not a token-holder at all — see below | the `flto/` GCC-driver shims |
 | `isolate` | not a token-holder: a reopened copy of an fd-pair auth | `ctest` |
 

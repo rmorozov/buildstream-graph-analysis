@@ -70,7 +70,7 @@ class TestAnAuthTheWrapperCannotTrustRunsOnTheImplicitToken:
         auth = auth.format(closed=_closed_fd(), missing=tmp_path / "no" / "fifo")
         proc, argv, rows = _run(tmp_path, auth)
         assert proc.returncode == 0, proc.stderr
-        assert argv == "--threads=1", "the implicit token alone"
+        assert argv == "--threads=1 --thinlto-jobs=1", "the implicit token alone"
         assert "jobserver unavailable" in proc.stderr
         assert [row["event"] for row in rows] == ["unavailable"]
         assert not (tmp_path / "no").exists(), "nothing created at the named path"
@@ -83,7 +83,7 @@ class TestAnAuthTheWrapperCannotTrustRunsOnTheImplicitToken:
         auth = f"{r},{closed}" if half == "read" else f"{closed},{w}"
         proc, argv, rows = _run(tmp_path, auth, pass_fds=(r, w))
         assert proc.returncode == 0, proc.stderr
-        assert argv == "--threads=1"
+        assert argv == "--threads=1 --thinlto-jobs=1"
         assert _readable(r) == 3, "no token left the pool through the good half"
         assert [row["event"] for row in rows] == ["unavailable"]
 
@@ -94,7 +94,7 @@ class TestAnAuthTheWrapperCannotTrustRunsOnTheImplicitToken:
         os.write(wa, b"+++")
         proc, argv, rows = _run(tmp_path, f"{ra},{wb}", pass_fds=(ra, wb))
         assert proc.returncode == 0, proc.stderr
-        assert argv == "--threads=1"
+        assert argv == "--threads=1 --thinlto-jobs=1"
         assert (_readable(ra), _readable(rb)) == (3, 0), "no token moved from one pipe to the other"
         assert [row["event"] for row in rows] == ["unavailable"]
 
@@ -106,7 +106,7 @@ class TestAnAuthTheWrapperCannotTrustRunsOnTheImplicitToken:
         os.close(fd)
         assert proc.returncode == 0, proc.stderr
         assert victim.read_bytes() == b"hello world"
-        assert argv == "--threads=1"
+        assert argv == "--threads=1 --thinlto-jobs=1"
 
     def test_a_regular_file_named_as_the_fifo_is_left_alone(self, tmp_path):
         victim = tmp_path / "victim"
@@ -114,7 +114,7 @@ class TestAnAuthTheWrapperCannotTrustRunsOnTheImplicitToken:
         proc, argv, _rows = _run(tmp_path, f"fifo:{victim}")
         assert proc.returncode == 0, proc.stderr
         assert victim.read_bytes() == b"hello world"
-        assert argv == "--threads=1"
+        assert argv == "--threads=1 --thinlto-jobs=1"
 
     def test_the_isolate_wrapper_passes_a_closed_pair_through_unopened(self, tmp_path):
         closed = _closed_fd()
@@ -142,7 +142,7 @@ class TestATrustedAuthStillHoldsTokens:
         os.write(w, b"+++")
         proc, argv, rows = _run(tmp_path, f"{r},{w}", pass_fds=(r, w))
         assert proc.returncode == 0, proc.stderr
-        assert argv == "--threads=4"
+        assert argv == "--threads=4 --thinlto-jobs=4"
         assert _readable(r) == 3
         assert [row["event"] for row in rows] == ["acquire", "release"]
 
@@ -153,7 +153,7 @@ class TestATrustedAuthStillHoldsTokens:
         os.write(fd, b"++")
         proc, argv, _rows = _run(tmp_path, f"fifo:{fifo}")
         assert proc.returncode == 0, proc.stderr
-        assert argv == "--threads=3"
+        assert argv == "--threads=3 --thinlto-jobs=3"
         assert _readable(fd) == 2
 
     def test_the_last_auth_in_makeflags_wins(self, tmp_path):
@@ -173,5 +173,5 @@ class TestATrustedAuthStillHoldsTokens:
             ["sh", str(WRAPPERS / "ld.lld")], env=env, pass_fds=(r, w), capture_output=True, text=True, timeout=20
         )
         assert proc.returncode == 0, proc.stderr
-        assert out.read_text().strip() == "--threads=2"
+        assert out.read_text().strip() == "--threads=2 --thinlto-jobs=2"
         assert _readable(r) == 1

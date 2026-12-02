@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R1, R4 | **Topic:** analysis | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** tests/unit/test_the_report_has_hold_times_per_tool_and_element.py, tests/unit/test_a_capture_without_the_jobserver_loses_only_its_ledger.py
+**Guard:** tests/unit/test_the_report_has_hold_times_per_tool_and_element.py, tests/unit/test_a_capture_without_the_jobserver_loses_only_its_ledger.py, tests/unit/test_a_holder_that_took_no_token_is_not_unpaired.py, tests/unit/test_one_malformed_ledger_row_breaks_no_reader.py
 
 ## Motivation
 
@@ -109,3 +109,21 @@ Decision deltas: a zero-token `acquire` is no hold (it holds nothing); `peak_hol
 | list tool not skipped | 1 failed, 9 passed |
 | dict element not skipped | 1 failed, 9 passed |
 | `t` unguarded in `tokens_by_element` and `_width_series` | 1 failed, 9 passed |
+
+**Review fixes 2** (breaker at 0958dbc6c, `t1.sh`): `bga-token` on an empty vault writes `acquire 0`, `release 0`
+(the protocol's `tokens` possibly 0); `_hold_rows` skipped the acquire and kept the release: `unpaired 1`.
+Both zero rows are skipped now: `unpaired 0`, no hold. Guard `test_a_holder_that_took_no_token_is_not_unpaired.py`:
+skip only the zero acquire again (the old line) 4 failed; skip neither 4 failed; restored 4 passed.
+
+**Review fixes 3** (breaker, `tcrash.py`, `dec.py`): `t ""` raised `ValueError` in `_width_series`, a 400-digit `t`
+`OverflowError`, `"cause":7` `TypeError`. Every reader in `ledger.py` and `pool._refills_by_cause` now skips such
+a row; `_hold_rows` counts a non-int wrapper `tokens` or a non-string tool or element as `malformed`. Guard: 29 bad
+rows, each added to one good ledger, every reader and `report_block` unchanged. Pre-fix: 25 failed, 10 passed.
+
+| mutation | reddened | count |
+|---|---|---|
+| `_seconds` catches `ValueError` only; `_width_series` `float(t)` | t 400 digits; t empty, t 1e308 | 2 failed, 33 passed each |
+| `tokens_by_element`: no int `tokens`; int element kept | tokens list/string; element int | 2 / 1 failed |
+| decisions: any cause, any action, any pool; ledger summary any pool | cause, action, pool rows | 2 failed, 33 passed each |
+| leaks: `OverflowError` uncaught; any repaid cause; `_refills_by_cause` unhashable cause | inf, repaid cause list | 1 failed, 34 passed each |
+| rss: no dict check; admission `int(wait_us)`; holds: tokens unchecked, int tool | 4; 3; 1; 1 rows | 4 / 3 / 1 / 1 failed |

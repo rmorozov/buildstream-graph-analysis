@@ -103,7 +103,8 @@ static void put_json(char *row, size_t *n, const char *s)
     }
 }
 
-/* One row, one O_APPEND write: 0 when it landed whole (or there is no ledger), -1 when it was refused. */
+/* One row, one O_APPEND write: 0 when it landed whole (or there is no ledger), -1 when it was refused.
+ * A row is never left unterminated: a torn one before it is ended first, its own torn tail ended after. */
 static int ledger_row(const char *kind, long tokens)
 {
     if (!g_ledger || !*g_ledger)
@@ -113,7 +114,7 @@ static int ledger_row(const char *kind, long tokens)
         ts.tv_sec = ts.tv_nsec = 0;
     char row[ROW_MAX], num[96];
     size_t n = 0;
-    put(row, &n, "{\"event\":\"");
+    put(row, &n, "\n{\"event\":\"");
     put(row, &n, kind);
     put(row, &n, "\",\"tool\":\"");
     put_json(row, &n, g_tool);
@@ -130,12 +131,21 @@ static int ledger_row(const char *kind, long tokens)
     put(row, &n, "\"}\n");
     if (n >= ROW_MAX - 1)
         return -1;
-    int fd = open(g_ledger, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0666);
+    int fd = open(g_ledger, O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC, 0666);
+    if (fd < 0)
+        fd = open(g_ledger, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0666);
     if (fd < 0)
         return -1;
-    ssize_t w = quiet_write(fd, row, n);
+    struct stat st;
+    char last = '\n';
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && pread(fd, &last, 1, st.st_size - 1) != 1)
+        last = '\n';
+    size_t skip = last == '\n' ? 1 : 0; /* the leading newline only ends another writer's torn row */
+    ssize_t w = quiet_write(fd, row + skip, n - skip);
+    if (w > 0 && w < (ssize_t)(n - skip))
+        quiet_write(fd, "\n", 1);
     close(fd);
-    return w == (ssize_t)n ? 0 : -1;
+    return w == (ssize_t)(n - skip) ? 0 : -1;
 }
 
 static int same_fifo(const struct stat *a, const struct stat *b)

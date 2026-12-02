@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1510` | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py`, `tests/unit/test_the_protocol_names_every_row_kind.py`, `tests/unit/test_a_wrapper_reaches_its_token_helper_or_runs_at_width_one.py`
+**Guard:** `tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py`, `tests/unit/test_the_protocol_names_every_row_kind.py`, `tests/unit/test_a_wrapper_reaches_its_token_helper_or_runs_at_width_one.py`, `tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py`
 
 ## Motivation
 
@@ -177,3 +177,15 @@ seeds 0-19 picked: deadline 4, toolkill 3, SIGKILL 2, EAGAIN 2, short 2, ENOSPC 
 | `quiet_write` keeps its own SIGXFSZ (H4) | fsize named (rc -25, not 1), prefilled (no fork), walk | 4 failed, 167 passed |
 | wrapper: `BGA_TOKEN` checked with `-x` alone (H5a) | the directory case, dash and bash | 2 failed, 8 passed |
 | wrapper: re-run by `"$0"` always (H5b) | the no-x case, dash and bash | 2 failed, 8 passed |
+
+**Review fixes** (breaker at 0958dbc6c, its `glue3.py`): a row torn at RLIMIT_FSIZE glued the next holder's `release`;
+the audit refunded it again: `final pool 4 vault 6 surplus 0 balanced false`. `ledger_row` and `_append_row` now
+end a torn line before their row (last byte read first) and their own torn tail after; the controller's and broker's
+`final` reads `surplus` as at least `vault - pool`. After: `vault 4 pool 4 balanced true`, B's `release` parsed.
+
+| mutation (`test_a_torn_ledger_row_swallows_no_other_row.py`) | reddened | count |
+|---|---|---|
+| C: never the leading newline | the holder's release after a torn acquire | 1 failed, 3 passed |
+| C: no newline after its own short write | the ptrace `short` write case | 1 failed, 3 passed |
+| Python: never the leading newline | a Python row after a torn line | 1 failed, 3 passed |
+| controller `final`: `surplus = self.surplus_max` | the vault-above-pool case | 1 failed, 3 passed |

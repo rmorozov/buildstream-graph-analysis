@@ -23,7 +23,7 @@ import time
 import weakref
 from typing import Callable, Optional, Union
 
-from ._jsonl import iter_jsonl_rows, regular_file
+from ._jsonl import iter_jsonl_rows, line_rows, regular_file
 from .decisions import JOBSERVER_PINNED
 from .memory import MemoryGate, read_build_memory
 
@@ -294,12 +294,15 @@ def _landed(written: int, framed: int) -> bool:
     return written >= framed - 1
 
 
-def _json_object(line: bytes) -> Optional[dict]:
-    try:
-        row = json.loads(line)
-    except ValueError:
-        return None
-    return row if isinstance(row, dict) else None
+def _json_objects(line: bytes) -> list:
+    """`line_rows`, each a JSON object or None; `[]` for a blank line."""
+    return [row if isinstance(row, dict) else None for row in line_rows(line)]
+
+
+def _landed_rows(rest: bytes) -> list:
+    """A last line with no newline: its objects when every one parses (it landed through its `}`), else `[]`."""
+    rows = _json_objects(rest)
+    return rows if rows and None not in rows else []
 
 
 def _append_row(path: Optional[str], row: dict) -> bool:
@@ -337,9 +340,9 @@ def _complete_rows(path: str, offset: int) -> tuple[list, int]:
         return [], offset
     end = data.rfind(b"\n") + 1
     lines = data[:end].splitlines()
-    if data[end:].strip() and _json_object(data[end:]) is not None:
-        lines, end = [*lines, data[end:]], len(data)
-    return [_json_object(line) for line in lines if line.strip()], offset + end
+    if last := _landed_rows(data[end:]):
+        return [row for line in lines for row in _json_objects(line)] + last, offset + len(data)
+    return [row for line in lines for row in _json_objects(line)], offset + end
 
 
 def _log_malformed(owner, file: str, rows: list) -> None:
@@ -559,8 +562,9 @@ class _HolderTail:
                 while budget > 0 and (chunk := handle.read(min(_TAIL_CHUNK, budget))):  # UX-1462 review 2: bounded
                     budget -= len(chunk)
                     carry = self._take(carry + chunk)
-                if carry.strip() and _json_object(carry) is not None:  # UX-1512 review 2: landed through its `}`
-                    self._apply(carry)
+                if last := _landed_rows(carry):  # UX-1512 review 2: landed through its `}`
+                    for row in last:
+                        self._apply(row)
                     self._advance(carry)
                 if left > _TAIL_MAX:  # UX-1528 review: the rest is read by the next refresh; this one is unread
                     self.seen = True
@@ -577,8 +581,8 @@ class _HolderTail:
         """Apply `chunk`'s complete rows; a half-written last row waits for its newline, returned."""
         complete = chunk.rfind(b"\n") + 1
         for line in chunk[:complete].splitlines():
-            if line.strip():
-                self._apply(line)
+            for row in _json_objects(line):
+                self._apply(row)
         self._advance(chunk[:complete])
         return chunk[complete:]
 
@@ -598,9 +602,10 @@ class _HolderTail:
         handle.seek(self.last_end - len(self.last_line))
         return handle.read(len(self.last_line)) == self.last_line
 
-    def _apply(self, line: bytes) -> None:
+    def _apply(self, row: Optional[dict]) -> None:
+        if row is None:  # a malformed row moves no holder
+            return
         try:
-            row = json.loads(line)
             event = row["event"]
             key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
             if event == "acquire":

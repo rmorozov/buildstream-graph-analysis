@@ -56,7 +56,9 @@ row is written iff that write got through its closing `}` (`n - 1` of its `n` by
 shorter one is refused. A refused row is a strict prefix of one JSON object, which never parses, and
 the next row's leading newline isolates it, so a refused row is never read and a written one always
 is. Blank lines are framing, skipped by every reader. A last row with no newline is read once it
-parses (it was written); a torn one waits for the next row's newline.
+parses (it was written); a torn one waits for the next row's newline. bash line-buffers, so
+`_common.sh`'s row leaves it as two writes, its leading newline alone, and another writer's row can
+land between them: objects side by side on one line are each a row.
 
 A row is UTF-8. `token.c` and `_common.sh` write a string's bytes above `0x7f` as they are, which
 keeps any byte an element name holds; `pool.py` and `bwrap_shim.py` escape them. So every reader

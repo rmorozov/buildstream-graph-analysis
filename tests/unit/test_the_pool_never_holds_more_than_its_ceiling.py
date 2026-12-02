@@ -299,6 +299,28 @@ def test_a_request_whose_shim_read_a_withdrawn_requests_token_is_not_granted_aga
     assert harness.admit("a.bst#2")  # it reads that token before its request row is read
     harness.tick("admission")  # the withdraw and the request, one scan; the vault holds 1
     assert harness.count(harness.adm["a.bst"]) == 0 and harness.admit("a.bst", via="vault")
+    assert harness.admission._pending == []  # served: it waits for no grant
+    harness.exit_sandbox("a.bst#2")  # its token home
+    harness.rerun("a.bst#2")
+    harness.start_sandbox("a.bst#2")
+    harness.tick("admission")
+    grants = _rows(pathlib.Path(harness.ledger), "admission_grant")
+    assert grants[-1]["pid"] == harness.sandboxes["a.bst#2"].inv and harness.admit("a.bst#2")
+
+
+def test_a_grant_names_a_request_still_waiting_not_a_withdrawn_one(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch, admission=True, twins=("a.bst",))
+    holder = harness.spawn()
+    harness.take(holder, 3)  # the vault empty while both shims wait
+    harness.start_sandbox("a.bst")
+    harness.start_sandbox("a.bst#2")
+    harness.tick("admission")
+    harness.give_up("a.bst")  # its last read: empty
+    harness.withdraw("a.bst")
+    harness.give_back(holder)
+    harness.tick("admission")
+    grants = _rows(pathlib.Path(harness.ledger), "admission_grant")
+    assert [row["pid"] for row in grants] == [harness.sandboxes["a.bst#2"].inv] and harness.admit("a.bst#2")
 
 
 def test_a_withdraw_drains_its_elements_surplus_and_leaves_a_siblings_grant(tmp_path, monkeypatch):

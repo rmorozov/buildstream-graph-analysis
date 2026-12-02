@@ -1679,16 +1679,15 @@ class AdmissionBroker:
         self._requests_read += len(rows)
 
     def _withdraw(self, element: str, pid) -> None:
-        """UX-1527: a withdrawn shim reads its FIFO no more. Its request if still pending, else one of its
-        element's (a sibling read its grant), else a token is surplus and `_drain_withdrawn` takes it."""
+        """UX-1527: a withdrawn shim reads its FIFO no more: its request leaves `_pending` if there, and
+        `_trim_pending` and `_drain_withdrawn` take what its element's other requests no longer need."""
         if not self._open[element, pid]:
             return  # closes no request read
         self._open[element, pid] -= 1
         self._asked[element] -= 1
-        mine = [r for r in self._pending if r["element"] == element]
-        if mine:
-            own = [r for r in mine if r["pid"] == pid]
-            self._pending.remove((own or mine)[-1])
+        own = [r for r in self._pending if (r["element"], r["pid"]) == (element, pid)]
+        if own:
+            self._pending.remove(own[-1])
         self._withdrawn.append((element, pid))
 
     def _drain_withdrawn(self) -> None:
@@ -1708,6 +1707,19 @@ class AdmissionBroker:
             row = {"event": "admission_withdrawn", "element": element, "pid": pid, "tokens": drained}
             self._log(row | {"t": time.time()})
 
+    def _trim_pending(self) -> None:
+        """UX-1527: an element's pending requests never outnumber its requests no token covers (`_asked` less
+        `_sent`); the latest go - a sibling read the token one of them was waiting for."""
+        room: dict = {}
+        kept = []
+        for request in self._pending:
+            element = request["element"]
+            room.setdefault(element, self._asked[element] - self._sent[element])
+            if room[element] > 0:
+                kept.append(request)
+                room[element] -= 1
+        self._pending = kept
+
     def tick(self) -> None:
         """One control step: rank everything still pending by slack (ties,
         and anything `plan` never named, by arrival - `t`), then hand out
@@ -1719,14 +1731,13 @@ class AdmissionBroker:
         carried = self.unsent
         self._scan_requests()
         self._drain_withdrawn()  # one thread: every earlier grant has landed, so each byte is drained or read once
+        self._trim_pending()
         rank = sorted(self._pending, key=lambda request: (self.slack_for(request["element"]), request["t"]))
         for request in rank if self._pending and _drain_vault(self) else []:
             if self.unsent <= 0:
                 break
-            fd, element = self.proxy_fds.get(request["element"]), request["element"]
-            if fd is None or self._sent[element] >= self._asked[element]:  # a sibling read this request's token
-                continue
-            if _put_tokens(fd, 1).unsent:
+            fd = self.proxy_fds.get(request["element"])
+            if fd is None or _put_tokens(fd, 1).unsent:
                 continue
             self.unsent -= 1
             self._sent[request["element"]] += 1

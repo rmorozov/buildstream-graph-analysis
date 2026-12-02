@@ -89,17 +89,16 @@ B two shims: res={2: True, 1: False} ... withdrawn=[(1, 0)]
 $ python3 -m pytest -q <the pool, replay, protocol, fallback, broker-ranking, fd, stop-order and token files>
 2063 passed in 20.49s
 $ python3 walk300.py 300   # scratchpad: the committed walk, seeds 0-299, a.bst and b.bst each with a twin shim
-seeds 300 failed 0
-{'withdraw rows read': 553, 'lost withdraws': 19, 'admission_withdrawn rows': 523, 'tokens drained by a withdraw': 237,
- 'torn requests.jsonl': 193, 'torn decisions.jsonl': 95, "withdraw closed a sibling's request": 4}
+seeds 300 failed 0    # 553 withdraw rows read, 237 tokens drained by a withdraw
 ```
 
 Review fix (scenario B): the token is one per element, not per shim, so the broker keeps it per element.
 Invariant: per element, tokens put in its admission FIFO and not drained (`_sent`) never exceed its
 requests no `withdraw` closed (`_asked`). The shim reads once *before* its `withdraw` row and writes none
 when that read admits it, so a `withdraw` is a request that reads no more; a shim whose request row the disk
-refused does not wait. A `withdraw` closes its request if pending, else a pending sibling's (that sibling
-read its grant), else drains the one surplus token - never the whole FIFO. Rejected: a FIFO per request
+refused does not wait. A `withdraw` drops its own pending request; `_trim_pending` keeps an element's pending
+requests within `_asked - _sent` (the latest go: a sibling read the token one waited for); a withdraw drains
+the surplus token - never the whole FIFO. Rejected: a FIFO per request
 (mkfifo in the shim, a per-request fd in the broker, the harness's proxy model rebuilt).
 `docs/design/jobserver-protocol.md` stays Version 2: "The shim files" and the invariant say so.
 
@@ -111,12 +110,12 @@ undrained, and per request no withdraw row closes (ENOSPC, or killed waiting): m
 Second review (the integrator's walk, seeds 0-2999 at 35f326dc8): seeds 837 1086 2153 2218 2302 2426 2526
 2553 2823 left a token in a twin's FIFO. A twin read the token granted after its sibling's last read before the
 broker read its own request; the withdraw and that request met in one scan, the surplus was absorbed, and the
-request was granted again. A grant now waits while `_sent` >= `_asked` for its element.
+request was granted again. `e076c2a4c` capped the grant at `_asked`; the third review found that served request
+left in `_pending` (a later grant logged under its pid, the vault reread each tick): `_trim_pending` replaces the cap.
 
 ```text
-$ python3 walkrange.py 0 3000   # scratchpad; seeds 0-2999, 300 steps, this commit with UX-1532's
-seeds 0-2999: 37 failed [242, 419, ...]   # every one "judged nothing": each final row refused ENOSPC, as at 35f326dc8
-                                          # no Violation; 837 ... 2823 green
+$ python3 walkrange.py 0 3000   # scratchpad; seeds 0-2999, 300 steps, with UX-1532's
+seeds 0-2999: 37 failed   # each "judged nothing": every final row refused ENOSPC, the same 37 at 35f326dc8; no Violation
 ```
 
 ### Mutations verified red and reverted
@@ -129,8 +128,7 @@ seeds 0-2999: 37 failed [242, 419, ...]   # every one "judged nothing": each fin
 | M4 | the shim writes no withdraw row | the same test | 1 failed, 39 passed |
 | H | the harness's proxy bound off (`> 99`), under M1 / M2 | M1: walk seeds 0 red, 3 failed; M2: 1 failed | the walk's red is the bound's |
 
-M1-M4 over the pool test file and the fallback file (40 tests), at 32d39b220. The review fix's, over the
-pool, replay and fallback files (62 tests):
+M1-M4 over the pool and fallback files (40 tests), at 32d39b220; N, T and W over those and the replay file:
 
 | # | mutation | red | count |
 |---|---|---|---|
@@ -142,4 +140,6 @@ pool, replay and fallback files (62 tests):
 | N6 | the shim waits with no request row | `test_a_shim_whose_request_row_is_refused_does_not_wait_on_the_fifo` | 1 failed, 61 passed |
 | N7 | the shim writes no withdraw row | `..._writes_no_withdraw` | 1 failed, 61 passed |
 | H2 | the harness's proxy bound off, under N2 | the sibling test, on its `_pending` assertion now | 1 failed, 61 passed |
-| C1 | grant with no `_sent` < `_asked` test | `test_a_request_whose_shim_read_a_withdrawn_requests_token_is_not_granted_again`, on the harness's `Violation`; walk seeds 837 ... 2823 | 1 failed, 64 passed |
+| T1 | no `_trim_pending` | the seed-837 and sibling tests, on the harness's `Violation` | 2 failed, 67 passed |
+| T2 | the trim keeps one request more (`>= 0`) | the same two | 2 failed, 67 passed |
+| W1 | a withdraw leaves its own request pending | `test_a_grant_names_a_request_still_waiting_not_a_withdrawn_one` | 1 failed, 69 passed |

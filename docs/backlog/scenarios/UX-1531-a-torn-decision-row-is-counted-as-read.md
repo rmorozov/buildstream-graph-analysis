@@ -125,3 +125,13 @@ badutf8.py cafXFF.bst enospc   before: iter_jsonl_rows []  vault 2 of 4, balance
 
 Red, strict decode back in `line_rows`: 4 failed (`raw_byte_in_an_element[written]`, `[refused]`, the shell row under
 dash and bash); in `_sandboxes`: 1 failed (`the_memory_gate_reads_a_decision_row_with_a_raw_byte`).
+
+### Review 5 (the verifier's hold on review 4's `replace`; here for room)
+
+`replace` read `token.c`'s `caf\xff.bst` as `caf\ufffd.bst` and the shim's escaped element as `caf\udcff.bst`, so with a
+broker the exit never closed the holder: `_audit_wrapper_leaks refunded 4 for ('E', 'caf\udcff.bst'), which lost 2`.
+Every reader now decodes with `surrogateescape`, memory.py's three after a split on `b"\n"`; the verifier's repro after:
+loss 2, refund 2, a `closed` row. `count_memory_psi_withdraws` read the ledger strict and takes `iter_jsonl_rows` now.
+Red (`test_a_raw_byte_element_is_one_key_whichever_writer_wrote_it.py`): `replace` in `line_rows` 6 failed (with the
+torn-row file); in `_read_finished`, `_sandboxes`, `follow_sandbox_roots` 1 each; `splitlines` back 3 and 2; the
+strict psi read 2; `ensure_ascii=False` in the page export 1.

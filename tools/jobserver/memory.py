@@ -181,7 +181,7 @@ class MemoryGate:
             return
         complete = chunk[: chunk.rfind(b"\n") + 1]
         self._offset += len(complete)
-        for raw in complete.decode("utf-8", errors="replace").splitlines():
+        for raw in (line.decode("utf-8", "surrogateescape") for line in complete.split(b"\n")):
             parsed = _end_fields(raw)
             if parsed:
                 element, peak = parsed
@@ -196,7 +196,7 @@ class MemoryGate:
             return sandboxes
         for line in lines:
             try:
-                row = json.loads(line.decode("utf-8", "replace"))  # the pool's rule: a raw byte never hides a row
+                row = json.loads(line.decode("utf-8", "surrogateescape"))  # the pool's rule: `_jsonl.line_rows`
             except ValueError:
                 continue
             if isinstance(row, dict) and isinstance(row.get("pid"), int) and row.get("element"):
@@ -307,9 +307,9 @@ def follow_sandbox_roots(
         return {}, offset
     complete = chunk[: chunk.rfind(b"\n") + 1]
     roots: dict[int, str] = {}
-    for line in complete.decode("utf-8", errors="replace").splitlines():
+    for line in complete.split(b"\n"):
         try:
-            row = json.loads(line)
+            row = json.loads(line.decode("utf-8", "surrogateescape"))
         except ValueError:
             continue
         if not isinstance(row, dict) or not isinstance(row.get(pid_key), int):

@@ -14,7 +14,7 @@ tracer imports these names directly, by name.
 """
 
 from . import pool as _pool
-from ._jsonl import regular_file
+from ._jsonl import iter_jsonl_rows, regular_file
 from .cached_logs import cached_log_ranking, parse_cached_build_seconds, rank_admission, read_cached_build_log
 from .fdlimit import fit_proxies_under_fd_limit
 from .ledger import (
@@ -91,6 +91,7 @@ __all__ = [
     "create_jobserver_proxies",
     "fit_proxies_under_fd_limit",
     "follow_sandbox_roots",
+    "iter_jsonl_rows",
     "jobserver_auth_style",
     "open_jobserver",
     "opening_seed",

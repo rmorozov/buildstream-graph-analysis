@@ -127,6 +127,7 @@ from .jobserver import (
     capped_width,
     fit_proxies_under_fd_limit,
     follow_sandbox_roots,
+    iter_jsonl_rows,
     jobserver_auth_style,
     opening_seed,
     opening_share,
@@ -1856,23 +1857,14 @@ def count_memory_psi_withdraws(path: str) -> int:
     """UX-850: `withdraw` rows the memory-PSI bound caused, in the same
     ledger `summarize_jobserver_ledger` reads - distinguished only by
     `_handle_overload`'s own `memory psi ...` reason text, so no schema
-    change to the row itself was needed."""
-    count = 0
-    try:
-        with open(path, encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if row.get("action") == "withdraw" and str(row.get("reason", "")).startswith("memory psi"):
-                    count += 1
-    except OSError:
-        return 0
-    return count
+    change to the row itself was needed. Read as every ledger reader reads it: a raw byte raises nothing."""
+    return sum(
+        1
+        for row in iter_jsonl_rows(path)
+        if isinstance(row, dict)
+        and row.get("action") == "withdraw"
+        and str(row.get("reason", "")).startswith("memory psi")
+    )
 
 
 def hash_cache_key_lines(text: str) -> dict:

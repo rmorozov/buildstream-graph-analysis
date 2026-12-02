@@ -123,10 +123,11 @@ def _child(fsize):
     _libc.ptrace(PTRACE_TRACEME, 0, None, None)
 
 
-def trace(argv, env, names, fault=None, budget_s=0.0, pass_fds=(), fsize=None, ready=None, cwd=None):
+def trace(argv, env, names, fault=None, budget_s=0.0, pass_fds=(), fsize=None, ready=None, cwd=None, begin=" vault"):
     """Run `argv` traced; `names` maps a readlink target to `vault`/`ledger`; `fault` is (site, kind[, whom]).
 
-    `fsize` is the helper's RLIMIT_FSIZE from exec; `ready(run)` returns before the fault is done."""
+    `fsize` is the helper's RLIMIT_FSIZE from exec; `ready(run)` returns before the fault is done; sites start
+    at the first label ending `begin` (UX-1516: `""` is every syscall from exec)."""
     run = Run()
     proc = subprocess.Popen(
         argv, env=env, start_new_session=True, pass_fds=pass_fds, cwd=cwd, preexec_fn=lambda: _child(fsize)
@@ -162,7 +163,7 @@ def trace(argv, env, names, fault=None, budget_s=0.0, pass_fds=(), fsize=None, r
                 continue
             entry = False
             label = _label(pid, regs, names)
-            started = started or label.endswith(" vault")
+            started = started or label.endswith(begin)
             if not started:
                 continue
             index += 1

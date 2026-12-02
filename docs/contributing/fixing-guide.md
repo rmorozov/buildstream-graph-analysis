@@ -292,6 +292,7 @@ correlate       bga/correlate.py
 diagnostics     bga/diagnostics/
 floors          bga/floors/
 graph           bga/graph/
+jobserver       bga/cli.py         doctor: execs tools/native_trace/token.c's check
 junction-cost   bga/junction_cost.py   the old name of variant-cost
 replay          bga/replay/
 sweep           bga/replay/        the capacity sweep, not a slice of one analysis

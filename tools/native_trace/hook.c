@@ -596,9 +596,9 @@ static int format_rusage(char *buf, size_t size) {
     return (n < 0 || (size_t)n >= size) ? 0 : n;
 }
 
-/* UX-1542: the last `--jobserver-auth=`/`--jobserver-fds=` word of MAKEFLAGS and, when it resolves to a
- * FIFO (the `fifo:` path, or both fds one pipe), `@<dev>:<inode>`: a `-j` make's new pool differs from its
- * sandbox's in one or the other. Empty when MAKEFLAGS names no auth. Read at START only. */
+/* UX-1542: the last `--jobserver-auth=`/`--jobserver-fds=` word of MAKEFLAGS before any `--` and, when it
+ * resolves to a FIFO (the `fifo:` path, or both fds one pipe), `@<dev>:<inode>`: a `-j` make's new pool differs
+ * from its sandbox's in one or the other. Empty when MAKEFLAGS names no auth. Read at START only. */
 static char g_jsauth[600];
 
 static void read_jobserver_auth(void) {
@@ -611,22 +611,25 @@ static void read_jobserver_auth(void) {
     const char *word = NULL;
     size_t len = 0;
     for (const char *p = flags; *p != '\0';) {
-        while (*p == ' ' || *p == '\t') {
+        while (*p == ' ' || *p == '\t' || *p == '\n') {
             p++;
         }
         const char *start = p;
-        while (*p != '\0' && *p != ' ' && *p != '\t') {
+        while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n') {
             p++;
+        }
+        if (p - start == 2 && start[0] == '-' && start[1] == '-') {
+            break; /* UX-1516: make's command-line variables follow, as token.c's last_auth reads them */
         }
         for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
             size_t klen = strlen(keys[k]);
-            if ((size_t)(p - start) > klen && strncmp(start, keys[k], klen) == 0) {
+            if ((size_t)(p - start) >= klen && strncmp(start, keys[k], klen) == 0) {
                 word = start + klen;
                 len = (size_t)(p - word);
             }
         }
     }
-    if (word == NULL || len >= 512) {
+    if (word == NULL || len == 0 || len >= 512) {
         return;
     }
     char value[512];

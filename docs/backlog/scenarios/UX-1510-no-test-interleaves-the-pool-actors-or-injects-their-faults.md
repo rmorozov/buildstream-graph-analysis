@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1492` | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4, R5 | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** test_the_pool_never_holds_more_than_its_ceiling.py · test_each_review_reproduction_replays_under_the_harness.py
 
 ## Motivation
 
@@ -83,3 +83,48 @@ findings, not interleavings. A new defect the walk finds is filed as its own row
 Estimate: ~580 lines (harness ~330, walk ~90, schedules ~160); implementer on opus; opus verifier plus blind Haiku.
 
 ## Outcome
+
+### The gap and the close, measured
+
+```text
+$ python3 -m pytest -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py -k random_walk  # 8c4484af
+M1 tick books grant_n over .landed   20 passed      M2 broker stopped before admission   20 passed
+M3 no refresh() after liveness       20 passed      M4 _drain_proxy back = got           20 failed
+$ python3 -m pytest -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py  # after
+26 passed in 1.78s    # the walk, 20 seeds x 300 steps; 14 syscall sites reached; a seed replays
+$ python3 -m pytest -q tests/unit/test_each_review_reproduction_replays_under_the_harness.py
+16 passed in 0.32s    # #359 258 422 973 873 398; #362 1490 1496 1704 1385 1552 1051 1050 1212 1267 1049 202
+$ hunt.py 0 2000 (p 0.05, join 0.1) and 0 1500 (p 0.2, join 0.3)    # 3500 seeds, the walk unchanged
+0 violations     # under M1 the same hunt reddens 38 of seeds 0-299: it can fail
+```
+
+Per-seed hit rate over seeds 0-299: M1 38, M3 68, M4 60. The four sites off the token path
+(`read_plan_slack`, `read_plan_peak_rss`, `read_mem_available_bytes`, `_nspid`) are named, not reached.
+A handoff held 6 s: `Stall: controller stalled after wait at _run_guarded:320` at 5.01 s.
+
+### Mutations verified red and reverted (19)
+
+Walk seeds red of 20; schedules red of 16; the first message. M1-M4 are the Decision's; R reverts the
+review fix its schedule names; F is the harness's own claim.
+
+| # | mutation | walk | schedules | first message |
+|---|---|---|---|---|
+| M1 | `Broker.tick` books `grant_n` over `.landed` | 4 | 1267 | the quiescent books sum to 6, short of the pool |
+| M2 | `PoolShutdown`: controller, broker, then admission | 14 | 1704, 202 | broker final names 1 of a 7 shortfall |
+| M3 | no `holders.refresh()` after the liveness test | 6 | 422 | refunded 1 for l.bst, which lost 0 |
+| M4 | `_drain_proxy` `back = got` | 4 | none: no reproduction mints | V 10, pool 9; the surplus test's `8 == 6 - 1` |
+| R258 | `note_done` keeps its holders open | 4 | 258 | refunded 3 for a.bst, which lost 2 |
+| R973 | `_holder_element` joins any key on the pid map | 3 | 973, 873 | refunded a.bst's holder into b.bst's proxy |
+| R873 | `_namespace_unsure` drops `inv and not pidns` | 1 | 873 | refunded a.bst's holder into b.bst's proxy |
+| R398 | a partial inventory proves death | 1 | 398 | refunded 1 for a.bst, which lost 0 |
+| R1490 | `Broker.stop` counts while its worker lives | 0 | 1490, 1385 | broker final names 0 of a 3 shortfall; 1385's `is None` |
+| R1496 | `Broker.stop` exits no marker, no lent proxy | 0 | 1496 and 5 more | surplus 3 > the 0 clients minted |
+| R1385 | `PoolShutdown.close` closes under a live worker | 0 | 1385, 1490, 1552 | write on fd 17 after close |
+| R1552 | the controller's `stopped` not propagated | 0 | 1552 | its own assert: the broker's final row counted |
+| R1050 | `_repay` forgets an unpaid remainder | 3 | 1050, 1051 | broker final names 1 of a 4 shortfall; the debt asserts |
+| R1212 | a partial proxy refund skips its settle and row | 0 | 1212 | refunded 4 for a.bst, which lost 3 |
+| R1049 | controller final reads `_dead_unpaid` as live | 0 | 1049 | controller final balanced, vault 0, pool 3 |
+| R202 | an unreadable admission proxy is empty | 0 | 202 | broker final names 0 of a 1 shortfall |
+| F1 | an unreached `os.read` added to `pool.py` | coverage | | `{('_never_called', 1540)} == set()` |
+| F2 | the scheduler unseeded | replay | | the two traces differ |
+| F3 | never quiescent | 20 | | a walk that judged nothing |

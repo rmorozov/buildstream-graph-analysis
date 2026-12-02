@@ -3,16 +3,18 @@
 returned more than it was granted grew the pool for the rest of the run,
 and nothing said so. The broker now returns only what it granted and
 logs the rest as `surplus`; `PoolController` names any vault reading
-above the pool it tracks. A seeded random walk drives grant, client
-take/return, crash and done against real FIFOs and checks the sum.
+above the pool it tracks. UX-1510: a seeded walk of every actor on its
+own thread under faults (`tests/jobserver_harness.py`) checks the sum.
 """
 
+import ast
 import json
 import os
-import random
+import pathlib
 
 import pytest
 
+from tests import jobserver_harness
 from tools.jobserver import pool
 
 CEILING = 6
@@ -85,39 +87,48 @@ class TestThePoolControllerNamesAVaultAboveItsPool:
 
 
 @pytest.mark.parametrize("seed", range(20))
-def test_a_random_walk_keeps_the_sum_at_the_ceiling(tmp_path, seed):
-    """Client takes and honest returns, crashes, minted returns, ticks, done:
-    vault + proxies + held == ceiling - 1 plus what running elements minted,
-    after every step; at the end every token is home and none minted."""
-    rng = random.Random(seed)
-    elements = ("a.bst", "b.bst", "c.bst")
-    broker, vault, proxies, ledger = _broker(tmp_path, elements)
-    held = dict.fromkeys(elements, 0)
-    minted = dict.fromkeys(elements, 0)
-    running = set()
-    for _ in range(400):
-        element = rng.choice(elements)
-        step = rng.random()
-        if element not in running and step < 0.3:
-            broker.note_running(element)
-            running.add(element)
-        elif element in running and step < 0.55 and pool._readable_tokens(proxies[element]):
-            os.read(proxies[element], 1)
-            held[element] += 1
-        elif element in running and step < 0.75 and held[element]:
-            os.write(proxies[element], b"+")
-            held[element] -= 1
-        elif element in running and step < 0.8:
-            os.write(proxies[element], b"+")  # a buggy client mints one
-            minted[element] += 1
-        elif element in running and step < 0.9:
-            broker.note_done(element)  # whatever it still held dies with the sandbox
-            running.discard(element)
-            held[element] = minted[element] = 0
-        broker.tick()
-        in_proxies = sum(pool._readable_tokens(fd) for fd in proxies.values())
-        total = pool._readable_tokens(vault) + in_proxies + sum(held.values())
-        assert total == CEILING - 1 + sum(minted.values())
-    for element in list(running):
-        broker.note_done(element)
-    assert pool._readable_tokens(vault) == CEILING - 1, "every token home, none minted"
+def test_a_seeded_walk_of_every_actor_under_faults_conserves_the_pool(tmp_path, monkeypatch, seed):
+    """300 seeded steps of the real actors and the client model, faults at their sites, then stop and
+    close: the harness checks the invariant after every step and each final row as it lands."""
+    harness = jobserver_harness.walk(tmp_path, monkeypatch, seed, steps=300)
+    assert harness.judged["quiescent"] > 0 and harness.judged["final"] > 0, "a walk that judged nothing"
+
+
+#: Sites no actor reaches: the tracer's plan and meminfo readers, and `_nspid` behind the namespace walk
+#: the virtual process table stands in for.
+_OFF_THE_TOKEN_PATH = {"read_plan_slack", "read_plan_peak_rss", "read_mem_available_bytes", "_nspid"}
+_SYSCALLS = ("os.read", "os.write", "open", "fcntl.ioctl")
+
+
+def _syscall_sites():
+    sites = set()
+
+    def visit(node, function):
+        for child in ast.iter_child_nodes(node):
+            inner = child.name if isinstance(child, ast.FunctionDef) else function
+            if isinstance(child, ast.Call) and ast.unparse(child.func) in _SYSCALLS:
+                sites.add((inner, child.lineno))
+            visit(child, inner)
+
+    visit(ast.parse(pathlib.Path(pool.__file__).read_text()), None)
+    return sites
+
+
+def test_the_walk_reaches_every_syscall_site(tmp_path, monkeypatch):
+    sites = _syscall_sites()
+    assert {function for function, _line in sites} >= _OFF_THE_TOKEN_PATH
+    wanted, reached = {site for site in sites if site[0] not in _OFF_THE_TOKEN_PATH}, set()
+    for seed in range(20):
+        with monkeypatch.context() as patch:
+            reached |= jobserver_harness.walk(tmp_path / str(seed), patch, seed).sites
+        if wanted <= reached:
+            break
+    assert len(wanted) >= 14 and wanted - reached == set()
+
+
+def test_a_seed_replays_step_for_step(tmp_path, monkeypatch):
+    traces = []
+    for run in range(2):
+        with monkeypatch.context() as patch:
+            traces.append(jobserver_harness.walk(tmp_path / str(run), patch, 3).trace)
+    assert traces[0] == traces[1]

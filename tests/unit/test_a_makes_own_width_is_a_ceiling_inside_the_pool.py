@@ -5,9 +5,11 @@ tree's static `bga-token` relay, under a pool of 4: three distinct bytes in a FI
 Each job is a wrapped fake `ld.lld` logging its width; the peak is the summed widths over time. `-j8` peaks at
 4 and `-j2` at 2 under `ceiling`, the vault gets its own bytes back, and every row is the relay's. An idle
 relay holds at most one token; a SIGKILLed one leaves open rows the leak audit refunds. `adaptive` borrows
-past N under an idle parent and a green gate, never with it red. The hook's classifier reads the relay's pipe
-as inside the pool. A seeded fault walk (`token_fault.relay_walk`) holds the books at the relay's steps:
-bytes read from the parent == bytes given back + tokens named by open acquire rows.
+past N under an idle parent and a fresh green gate (or no gate: no controller), never with it red, stale or
+missing, and sends borrowed tokens home first. Command-line variables after MAKEFLAGS' `--` keep the relay's
+auth; a 20-deep `$(MAKE)` recursion runs. The hook's classifier reads the relay's pipe as inside the pool. A
+seeded fault walk (`token_fault.relay_walk`) holds the books: bytes read from the parent == bytes given back +
+tokens named by open acquire rows, less one for a SIGKILL inside its one-syscall window.
 """
 
 import array
@@ -19,6 +21,7 @@ import shutil
 import signal
 import subprocess
 import termios
+import threading
 import time
 
 import pytest
@@ -28,6 +31,7 @@ from tests import jobserver_peak
 from tools import bst_native_build_tracer as tracer
 from tools import compat_clients, nix_store_fetch
 from tools.jobserver.pool import PoolController
+from tools.native_trace import bwrap_shim
 
 pytestmark = pytest.mark.timeout(300)
 WRAPPERS = jobserver_peak.WRAPPERS
@@ -91,38 +95,67 @@ def _pool(tmp_path, style):
     return fd, f"{r},{r}", (r,)
 
 
-def _makefile(work, jobs=16, recipe="+ld.lld"):
+def _makefile(work, jobs=16, recipe="+ld.lld", top=""):
     names = " ".join(f"t{i}" for i in range(jobs))
-    (work / "Makefile").write_text(f"all: {names}\n{names}:\n\t{recipe}\n.PHONY: all {names}\n")
+    (work / "Makefile").write_text(f"all: {names}\n{top}{names}:\n\t{recipe}\n.PHONY: all {names}\n")
 
 
-def _env(tmp_path, helper, make_dir, auth, mode, gate):
+class _Gate:
+    """The controller's gate file: `green`/`red` rewritten every 0.2 s, `stale` green from 2 s ago, `missing`
+    named and never written, None no gate named at all (no controller: `--jobserver-pool fixed`)."""
+
+    def __init__(self, path, state):
+        self.path, self.state, self.stop = path, state, threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self):
+        while True:
+            self.path.write_text(f"{self.state}\n")
+            if self.stop.wait(0.2):
+                return
+
+    def __enter__(self):
+        if self.state == "stale":
+            self.path.write_text("green\n")
+            os.utime(self.path, (time.time() - 2, time.time() - 2))
+        elif self.state in ("green", "red"):
+            self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.stop.set()
+        if self.thread.is_alive():
+            self.thread.join()
+
+
+def _env(tmp_path, helper, make_dir, auth, mode, gate=None, flags=" --jobserver-auth={auth}"):
     bin_dir = tmp_path / "bin"
     # 0.6 s: long beside a job's start on a loaded host, so the peak is the overlap
     jobserver_peak.fake_tool(bin_dir, "ld.lld", tmp_path / "widths.log", sleep=0.6)
     env = jobserver_peak.clean_env([WRAPPERS, make_dir, bin_dir])
     env.update(
-        MAKEFLAGS=f" --jobserver-auth={auth}",
+        MAKEFLAGS=flags.format(auth=auth),
         BGA_TOKEN=helper,
         BST_TRACE_JOBSERVER_LEDGER=str(tmp_path / "ledger.jsonl"),
         BST_TRACE_JOBSERVER_AUDITED="1",
-        BST_TRACE_JOBSERVER_SUBPOOL=mode,
-        BST_TRACE_JOBSERVER_GATE=str(tmp_path / "gate"),
     )
-    if gate:
-        (tmp_path / "gate").write_text(f"{gate}\n")
+    if mode is not None:
+        env["BST_TRACE_JOBSERVER_SUBPOOL"] = mode
+    if gate is not None:
+        env["BST_TRACE_JOBSERVER_GATE"] = str(tmp_path / "gate")
     return env
 
 
-def _build(tmp_path, helper, make_dir, jargs, mode="ceiling", gate="green", style="fifo", **makefile):
+def _build(tmp_path, helper, make_dir, jargs, mode="ceiling", gate=None, style="fifo", flags=None, **makefile):
     work = tmp_path / "work"
     work.mkdir()
     _makefile(work, **makefile)
     fd, auth, fds = _pool(tmp_path, style)
-    env = _env(tmp_path, helper, make_dir, auth, mode, gate)
-    proc = subprocess.run(
-        ["make", *jargs], cwd=work, env=env, pass_fds=fds, capture_output=True, text=True, timeout=120
-    )
+    env = _env(tmp_path, helper, make_dir, auth, mode, gate, *([flags] if flags else []))
+    with _Gate(tmp_path / "gate", gate):
+        proc = subprocess.run(
+            ["make", *jargs], cwd=work, env=env, pass_fds=fds, capture_output=True, text=True, timeout=120
+        )
     for extra in fds:
         os.close(extra)
     assert proc.returncode == 0, proc.stderr
@@ -181,7 +214,7 @@ def test_an_idle_relay_strands_at_most_one_token(tmp_path, helper, make44):
     work.mkdir()
     _makefile(work, jobs=1, recipe="sleep 1.5")
     fd, auth, _ = _pool(tmp_path, "fifo")
-    env = _env(tmp_path, helper, make44, auth, "ceiling", "green")
+    env = _env(tmp_path, helper, make44, auth, "ceiling")
     proc = subprocess.Popen(["make", "-j8"], cwd=work, env=env, stderr=subprocess.PIPE, text=True)
     held = []
     for _ in range(5):
@@ -199,7 +232,7 @@ def test_a_sigkilled_relay_leaves_open_rows_the_audit_refunds(tmp_path, helper, 
     fd, auth, _ = _pool(tmp_path, "fifo")
     ledger = tmp_path / "ledger.jsonl"
     audit = PoolController(os.dup(fd), ceiling=4, ledger_path=str(ledger))  # truncates the ledger: before the run
-    env = _env(tmp_path, helper, make44, auth, "ceiling", "green")
+    env = _env(tmp_path, helper, make44, auth, "ceiling")
     env["BST_TRACE_INVOCATION"] = "inv-1"  # a sandbox's holder: one key, its tokens counted row by row
     proc = subprocess.Popen(["make", "-j8"], cwd=work, env=env, start_new_session=True, stderr=subprocess.DEVNULL)
     try:
@@ -220,17 +253,127 @@ def test_a_sigkilled_relay_leaves_open_rows_the_audit_refunds(tmp_path, helper, 
         os.close(fd)
 
 
-def test_adaptive_borrows_past_n_under_an_idle_parent_and_a_green_gate(tmp_path, helper, make44):
-    peak, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode="adaptive", gate="green")
-    assert peak > 2, f"{peak}: adaptive held -j2 with three idle tokens and the gate green"
+@pytest.mark.parametrize("gate", ["green", None])
+def test_adaptive_borrows_past_n_under_an_idle_parent_and_a_fresh_green_gate_or_none(tmp_path, helper, make44, gate):
+    """No gate named is no controller (`--jobserver-pool fixed`): the pool alone caps, idle tokens are borrowed."""
+    peak, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode="adaptive", gate=gate)
+    assert peak > 2, f"{peak}: adaptive held -j2 with three idle tokens and the gate {gate}"
     _balanced(rows, vault, 2)
 
 
-@pytest.mark.parametrize("gate", ["red", None])
-def test_adaptive_holds_n_while_the_gate_is_not_green(tmp_path, helper, make44, gate):
+@pytest.mark.parametrize("gate", ["red", "stale", "missing"])
+def test_adaptive_holds_n_while_a_named_gate_is_not_fresh_and_green(tmp_path, helper, make44, gate):
     peak, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode="adaptive", gate=gate)
     assert peak == 2, f"{peak} at once under -j2 with the gate {gate}"
     _balanced(rows, vault, 2)
+
+
+def test_adaptive_is_the_default_of_the_wrapper_and_the_switch(tmp_path, helper, make44, monkeypatch):
+    """No policy in the sandbox's env reads adaptive; `capture run` with no switch sets adaptive."""
+    peak, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode=None)
+    assert peak > 2, f"{peak}: no policy set held -j2 under an idle pool"
+    _balanced(rows, vault, 2)
+
+    class Parsed(Exception):
+        pass
+
+    def stop(self, args=None, namespace=None):
+        raise Parsed(original(self, args, namespace))
+
+    original = tracer.argparse.ArgumentParser.parse_args
+    monkeypatch.setattr(tracer.argparse.ArgumentParser, "parse_args", stop)
+    with pytest.raises(Parsed) as parsed:
+        tracer.main(["run", "--jobserver", "4", str(tmp_path), str(tmp_path / "r.json"), "--", "bst", "build", "a.bst"])
+    assert parsed.value.args[0].jobserver_subpool == "adaptive"
+
+
+def test_an_unknown_policy_is_said_and_read_as_adaptive(tmp_path, helper, make44):
+    peak, _, rows, stderr = _build(tmp_path, helper, make44, ["-j2"], mode="cieling")
+    assert "BST_TRACE_JOBSERVER_SUBPOOL=cieling is none of off|ceiling|widen|adaptive" in stderr, stderr
+    assert peak > 2 and _relayed(rows), (peak, rows)
+
+
+def test_borrowed_tokens_go_home_first_once_the_parent_is_empty(tmp_path, helper, make44):
+    """-j2 over three long jobs: the relay borrows the parent's last idle token for the lookahead, then, the vault
+    empty, sends that lookahead home - one token back in the vault while make still runs, and no flapping."""
+    work = tmp_path / "work"
+    work.mkdir()
+    _makefile(work, jobs=3, recipe="sleep 1.5")
+    fd, auth, _ = _pool(tmp_path, "fifo")
+    env = _env(tmp_path, helper, make44, auth, "adaptive")
+    proc = subprocess.Popen(["make", "-j2"], cwd=work, env=env, stderr=subprocess.PIPE, text=True)
+    seen = []
+    for _ in range(4):
+        time.sleep(0.25)
+        seen.append((_readable(fd), _open(_rows(tmp_path / "ledger.jsonl"))))
+    assert proc.wait(timeout=30) == 0, proc.stderr.read()
+    rows = _rows(tmp_path / "ledger.jsonl")
+    os.close(fd)
+    assert seen[1:] == [(1, 2)] * 3, f"(vault, held) {seen}: the borrowed lookahead stayed out"
+    assert sum(r["event"] == "acquire" for r in rows) <= 4, f"{len(rows)} rows: the relay flapped"
+
+
+@pytest.mark.parametrize(
+    "tail",
+    ["-- CC=gcc", "--", r"-- A=1 B=x\ y", "-- X=--jobserver-auth=evil CC=gcc", "-- CC=gcc --jobserver-auth=fifo:/gone"],
+    ids=["one-var", "bare", "spaced", "auth-valued", "auth-named"],
+)
+def test_command_line_variables_keep_the_relays_auth(tmp_path, helper, real_make, tail):
+    """make exports `ks -j4 --jobserver-auth=... -- VARS`: the relay's auth goes before the `--`, the variables
+    stay as they are, and nothing after the `--` is an auth - a value, or a word a pre-fix relay put there."""
+    peak, vault, rows, stderr = _build(
+        tmp_path,
+        helper,
+        real_make,
+        ["-j8"],
+        flags=f"ks -j4 --jobserver-auth={{auth}} {tail}",
+        top='\t@echo "[$(CC)] [$(B)] [$(X)]" > vars.txt\n',
+    )
+    # Past 4 is a pool of its own, 1 serial; a loaded host can cost the last overlap, so 3 reads as the pool's.
+    assert 2 < peak <= 4, f"{peak} at once under a pool of 4 with MAKEFLAGS ending {tail!r}"
+    assert "forced in submake" not in stderr, stderr
+    _balanced(rows, vault, 8)
+    want = {"-- CC=gcc": "[gcc] [] []", "--": "[cc] [] []", r"-- A=1 B=x\ y": "[cc] [x y] []"}
+    want["-- X=--jobserver-auth=evil CC=gcc"] = "[gcc] [] [--jobserver-auth=evil]"
+    want["-- CC=gcc --jobserver-auth=fifo:/gone"] = "[gcc] [] []"  # a variable named like an auth: no auth
+    assert (tmp_path / "work" / "vars.txt").read_text().strip() == want[tail]
+
+
+def test_a_twenty_deep_make_recursion_runs_through_the_wrappers(tmp_path, helper, make44):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "Makefile").write_text(
+        "all:\n\t+@if [ $(D) -lt 20 ]; then $(MAKE) -s D=$$(($(D) + 1)); else echo deep; fi\n"
+    )
+    fd, auth, _ = _pool(tmp_path, "fifo")
+    env = _env(tmp_path, helper, make44, auth, "ceiling")
+    proc = subprocess.run(["make", "-s", "D=1"], cwd=work, env=env, capture_output=True, text=True, timeout=120)
+    os.close(fd)
+    assert (proc.returncode, proc.stdout.strip()) == (0, "deep"), proc.stderr[-600:]
+
+
+def test_a_make_that_finds_the_wrapper_again_with_no_make_between_is_refused(tmp_path, helper):
+    """A `make` script on PATH that runs `make`: no real make raises MAKELEVEL, so the 17th entry is refused."""
+    loop = tmp_path / "loop"
+    loop.mkdir()
+    (loop / "make").write_text('#!/bin/sh\nmake "$@"\n')
+    (loop / "make").chmod(0o755)
+    fd, auth, _ = _pool(tmp_path, "fifo")
+    env = _env(tmp_path, helper, loop, auth, "ceiling")
+    proc = subprocess.run(["make", "all"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+    os.close(fd)
+    assert proc.returncode == 127 and "16 deep with no make between" in proc.stderr, proc.stderr[-400:]
+
+
+def test_the_shim_hands_each_sandbox_the_policy_and_only_a_written_gate(monkeypatch):
+    monkeypatch.setenv("BST_TRACE_JOBSERVER_SUBPOOL", "ceiling")
+    monkeypatch.setenv("BST_TRACE_JOBSERVER_GATE", "/host/bind/jobserver_memory_gate")
+    mount = bwrap_shim._wrapper_mount([], "/wrappers", "/bind")
+    pairs = {mount[i + 1]: mount[i + 2] for i, word in enumerate(mount) if word == "--setenv"}
+    assert pairs["BST_TRACE_JOBSERVER_SUBPOOL"] == "ceiling"
+    assert pairs["BST_TRACE_JOBSERVER_GATE"] == "/bind/jobserver_memory_gate"
+    monkeypatch.delenv("BST_TRACE_JOBSERVER_GATE")
+    assert "BST_TRACE_JOBSERVER_GATE" not in bwrap_shim._wrapper_mount([], "/wrappers", "/bind")
 
 
 def test_widen_drops_the_width_and_off_leaves_it(tmp_path, helper, make44):
@@ -256,7 +399,7 @@ def test_a_recursive_make_comes_back_through_the_wrapper(tmp_path, helper, make4
     _makefile(work)
     (work / "Top.mk").write_text("all:\n\t+$(MAKE) -j2 -f Makefile\n")
     fd, auth, _ = _pool(tmp_path, "fifo")
-    env = _env(tmp_path, helper, make44, auth, "ceiling", "green")
+    env = _env(tmp_path, helper, make44, auth, "ceiling")
     proc = subprocess.run(["make", "-f", "Top.mk"], cwd=work, env=env, capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stderr
     peak, _, _ = jobserver_peak.peak(tmp_path / "widths.log")
@@ -300,7 +443,7 @@ def test_the_classifier_reads_the_relays_pipe_as_inside_the_pool(tmp_path, helpe
     work.mkdir()
     _makefile(work, jobs=4)
     fd, auth, fds = _pool(tmp_path, "fd")
-    env = _env(tmp_path, helper, make44, auth, "ceiling", "green")
+    env = _env(tmp_path, helper, make44, auth, "ceiling")
     env.update(LD_PRELOAD=str(hook), BST_TRACE_LOG=str(tmp_path / "plane2.log"), BST_TRACE_ELEMENT="relayed.bst")
     subprocess.run(["sh", "-c", "make -j8"], cwd=work, env=env, pass_fds=fds, check=True, capture_output=True)
     os.close(fd)
@@ -349,6 +492,29 @@ def test_a_clean_relay_takes_records_copies_and_gives_back(clean):
     assert steps.count("read vault") == steps.count("write vault") >= 3, "every token taken went home"
 
 
+#: The relay's two lost-token windows, one syscall wide, as `run`'s: a kill at the acquire row's write has read
+#: the byte and named it nowhere; one at the write home has closed its row. Writing the row first would mint.
+LOSES = ("write ledger acquire", "write vault")
+
+
+@X86
+@pytest.mark.parametrize(
+    "label", ["write ledger acquire", "write other", "read other", "write ledger release", "write vault"]
+)
+def test_a_sigkill_at_each_relay_step_loses_only_inside_its_window(tmp_path, helper, make44, clean, label):
+    fault = ((label, 0), "SIGKILL", "self")
+    run, vault, rows = _walk(tmp_path, helper, make44, fault)
+    lost = 1 if label in LOSES else 0
+    assert run.applied and len(vault) + _open(rows) == len(SEED) - lost, (fault, vault, rows)
+
+
+@X86
+def test_a_child_pipe_that_refuses_the_copy_sends_the_token_home_at_once(tmp_path, helper, make44, clean):
+    run, vault, rows = _walk(tmp_path, helper, make44, (("write other", 0), "ENOSPC"))
+    assert run.applied and run.returncode == 0 and sorted(vault) == sorted(SEED), (vault, rows)
+    assert [r["event"] for r in rows[:2]] == ["acquire", "release"], rows
+
+
 @X86
 @pytest.mark.parametrize("seed", range(12))
 def test_a_seeded_fault_at_a_relay_step_keeps_the_books(tmp_path, helper, make44, clean, seed):
@@ -358,10 +524,59 @@ def test_a_seeded_fault_at_a_relay_step_keeps_the_books(tmp_path, helper, make44
     assert run.applied, f"the step never came: {where}"
     assert len(set(vault)) == len(vault) and set(vault) <= set(SEED), f"minted: {where}"
     if fault[1] == "SIGKILL":
-        assert len(vault) + _open(rows) <= len(SEED), f"minted: {where}"  # a kill between a read and its row loses
+        lost = 1 if fault[0][0] in LOSES else 0
+        assert len(vault) + _open(rows) == len(SEED) - lost, f"read != given back + open rows - {lost}: {where}"
         return
     assert len(vault) + _open(rows) == len(SEED), f"read != given back + open rows: {where}"
     refused = fault[1] in ("ENOSPC", "short") and fault[0][0] == "write ledger release"
     assert _open(rows) == (1 if refused else 0), where
     if fault[1] in token_fault.CATCHABLE:
         assert run.returncode == -token_fault.signum(fault[1]), f"the held signal is not its death: {where}"
+
+
+# --- the gate file the controller writes ----------------------------------------------------------------
+
+GB = 1 << 30
+PAGE = os.sysconf("SC_PAGE_SIZE")
+
+
+def _gate_controller(tmp_path, planned_peak=None):
+    """A controller over a 16-slot pool; with `planned_peak`, a `--plan` build: no measured gate on the pool's
+    adds, one running `giant.bst` sandbox (1 GB live), the plan's peak its finished one, 16 GB available."""
+    from tools import jobserver
+
+    paths = {"gate": str(tmp_path / "gate"), "memory": str(tmp_path / "no-psi"), "seed": 4}
+    if planned_peak is not None:
+        proc = tmp_path / "proc"
+        for pid, ppid, rss in ((1, 0, 8 * PAGE), (100, 1, 2 * PAGE), (101, 100, GB)):
+            (proc / str(pid)).mkdir(parents=True)
+            (proc / str(pid) / "stat").write_text(f"{pid} (x) S {ppid} " + "0 " * 19 + f"{rss // PAGE} 0 0\n")
+        (tmp_path / "decisions.jsonl").write_text(json.dumps({"element": "giant.bst", "pid": 100}) + "\n")
+        (tmp_path / "trace.log").write_text("")
+        (tmp_path / "meminfo").write_text(f"MemTotal: 33554432 kB\nMemAvailable: {16 * GB // 1024} kB\n")
+        paths["gate_rss"] = {
+            "trace_log": str(tmp_path / "trace.log"),
+            "decisions": str(tmp_path / "decisions.jsonl"),
+            "peak_rss": {"giant.bst": planned_peak},
+        }
+        paths.update(proc_root=str(proc), meminfo=str(tmp_path / "meminfo"), self_cgroup=str(tmp_path / "none"))
+    (tmp_path / "fifo").mkdir()
+    _path, fd, _ = jobserver.open_jobserver(16, str(tmp_path / "fifo"), seed=4)
+    return PoolController(fd, 16, capacity=16, psi_paths=paths)
+
+
+def test_the_gate_file_reads_red_under_memory_pressure(tmp_path):
+    controller = _gate_controller(tmp_path)
+    controller.tick(busy_cores=15.0, psi_some10=0.0, psi_mem10=0.0)
+    assert (tmp_path / "gate").read_text() == "green\n"
+    controller.tick(busy_cores=15.0, psi_some10=0.0, psi_mem10=50.0)
+    assert (tmp_path / "gate").read_text() == "red\n"
+
+
+@pytest.mark.parametrize("planned, state", [(3 * GB, "red\n"), (GB, "green\n")])
+def test_a_planned_builds_gate_reads_the_plans_peak(tmp_path, planned, state):
+    """Planned peak x (4 pool + 1 live + 1 + 1 reserve) against 16 GB free + 1 GB live: 21 GB is red, 7 GB green."""
+    controller = _gate_controller(tmp_path, planned)
+    assert controller.memory_gate is None, "a --plan build's adds are the broker's to gate"
+    controller.tick(busy_cores=15.0, psi_some10=0.0, psi_mem10=0.0)
+    assert (tmp_path / "gate").read_text() == state

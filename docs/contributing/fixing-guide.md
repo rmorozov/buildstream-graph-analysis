@@ -603,6 +603,7 @@ tests/trace_processor.py   the one gate for the optional Perfetto reader, and it
 tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summed over time, and the pinned clients (UX-1480)
 tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
+tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
 tests/skip_reasons.py      every skip reason as *written*, parsed not grepped - the census reads what fired (UX-449)
 tests/installed_command_sweep.py  every documented command, run against an installed wheel (UX-325)
 tests/degenerate_store.py  a real store with one row damaged, for both readers (UX-335)

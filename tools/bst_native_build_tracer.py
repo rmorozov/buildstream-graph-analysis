@@ -2979,6 +2979,11 @@ def run_traced_build(
             compile_token(bind_dir)  # UX-1512: the wrappers exec it from the bind, as `BGA_TOKEN`
             env["BST_TRACE_WRAPPER_DIR"] = JOBSERVER_WRAPPERS_DIR
             env["BST_TRACE_WRAPPER_CAP"] = str(jobserver)
+            # UX-1543: a controller writes the gate; with none (`fixed`) no gate is named and a relay borrows on idle alone.
+            if jobserver_pool == "dynamic":
+                env["BST_TRACE_JOBSERVER_GATE"] = os.path.join(bind_dir, "jobserver_memory_gate")
+            else:
+                env.pop("BST_TRACE_JOBSERVER_GATE", None)
             # UX-881: an operator's own wrapper directory (and augment/
             # replace mode), carried the same way as the auth map and
             # the LTO cap above - `bwrap_shim.py` resolves what it means.
@@ -3059,6 +3064,11 @@ def run_traced_build(
                 controller_paths={
                     "seed": jobserver_seed,
                     "gate": os.path.join(bind_dir, "jobserver_memory_gate"),  # UX-1543: what an adaptive relay reads
+                    "gate_rss": {
+                        "trace_log": os.path.join(bind_dir, "trace.log"),
+                        "decisions": captured_decisions,
+                        "peak_rss": read_plan_peak_rss(plan_path) if plan_path else {},
+                    },
                     # UX-1134: no plan, so measured RSS gates the pool's adds.
                     **(
                         {}
@@ -3086,6 +3096,7 @@ def run_traced_build(
             env.pop("BST_TRACE_JOBSERVER_ENV", None)
             env.pop("BST_TRACE_WRAPPER_DIR", None)
             env.pop("BST_TRACE_WRAPPER_CAP", None)
+            env.pop("BST_TRACE_JOBSERVER_GATE", None)
             env.pop("BST_TRACE_LTO_CAP", None)
             env.pop("BST_TRACE_WRAPPER_DIR_OVERRIDE", None)
             env.pop("BST_TRACE_WRAPPER_MODE", None)

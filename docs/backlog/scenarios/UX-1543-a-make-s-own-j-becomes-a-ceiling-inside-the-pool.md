@@ -70,70 +70,77 @@ alone): `adaptive` reaches `widen`'s peak when the pool is idle and `ceiling`'s 
 
 ### The gap, measured
 
+Readings: `python3 tests/subpool_measure.py repro MODE N [GATE|none] [VARS]` (FIFO pool of 4, make 4.4.1, 16 jobs
+of 0.3 s); `off` is the tree before this row. The peak is the jobs' own start/end log, not the hook.
+
 ```text
-$ git show 739cdfd87:tools/native_trace/wrappers/make   -> fatal: ... not in '739cdfd87' (no make wrapper, no relay)
-# run.py: FIFO pool of 4 (3 tokens), MAKEFLAGS=" --jobserver-auth=fifo:...", make 4.4.1, 16 jobs of 0.3 s
--j8 off   make: warning: -j8 forced in submake: resetting jobserver mode.   peak 8  vault 3  rows 0
--j2 off   make: warning: -j2 forced in submake: resetting jobserver mode.   peak 2  vault 3  rows 0
+-j8 off              make: warning: -j8 forced in submake: resetting jobserver mode.  peak 8  vault 3  rows 0
+-j8 ceiling CC=gcc   (ae58c3179's relay: auth written after `--`, a variable)          peak 1  vault 3  1/1
+20-deep $(MAKE)      (ae58c3179's depth count restored, `old-depth-increment`)  the 20-deep guard: 1 failed
 ```
 
-`off` is the tree before this row: the width make was given is a second pool beside ours, 8 jobs where the pool
-allows 4, and nothing in the ledger holds them.
-
-### After
+### The close, measured
 
 ```text
--j8 ceiling            peak 4  vault 3  acquire/release make-relay 3/3  subpool 15:5927351
--j2 ceiling            peak 2  vault 3  1/1
--j2 adaptive (green)   peak 4  vault 3  4/4
--j2 adaptive (red)     peak 2  vault 3  1/1
+-j8 ceiling                       peak 4  vault 3  acquire/release 3/3
+-j2 ceiling                       peak 2  vault 3  1/1
+-j8 ceiling / adaptive CC=gcc     peak 4  vault 3  3/3      -- --jobserver-auth=fifo:/gone   peak 4  3/3
+-j2 adaptive green | red | amber  peak 4 3/3 | 2 1/1 | 2 1/1
+20-deep $(MAKE) through the wrappers: exit 0; a wrapper refound with no make between: 127 at 16
 $ python3 -m pytest -n 1 -q tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py
-43 passed in 198.28s   # 4.4.1 and 4.2.1, fifo and fd parents; 12 seeded fault-walk runs; argv spellings
-$ dev_touching.py --base 739cdfd87 --list | pytest -n 1   (579 files)
-5 failed, 11169 passed, 192 skipped in 1884.18s; the 5 fixed (gate opener, two exempt pool sites, help cap,
-two env rows) and the 15 files the fixes added, with them: 356 passed in 17.02s
+70 passed in 350.32s   # 4.4.1 and 4.2.1; 5 variable tails; 20-deep; seeded and SIGKILL walks; gates
+$ python3 -m pytest -n 1 -q <81 files naming a touched module>   2 failed, 3639 passed, 22 skipped in 510.95s
+# the gate env unclassified as a bind path, subpool_measure.py off the context map: both fixed, 891 + 20 passed
 ```
 
-A relay holds at most N-1 parent tokens (one row each) and strands at most one; the vault gets its own bytes
-back (`abc` in, `abc` out). A SIGKILLed relay leaves 3 open rows; `audit_leaks` refunds 3, once. The relay costs
-0.018 s CPU over a 5 s idle wait (100 wakeups/s). The controller writes the gate file each tick; no client-visible
-gate signal existed, so `jobserver_memory_gate` is new: `red` on a memory cause, memory PSI over, or
-`withhold(pool)`, and an absent file is not green (so `adaptive` under `--jobserver-pool fixed` holds N).
+The relay drops the parent's auth and `-j` before `--`, writes its own there, and copies the variables verbatim.
+`BGA_MAKE_DEPTH` is `MAKELEVEL:n`: n counts only re-entries with no real make between. The gate file is named
+only with a controller (`--jobserver-pool dynamic`); a relay reads `green` written within 750 ms (3 ticks) and
+holds on red, stale or absent. Under `--jobserver-pool fixed` no gate is named and `adaptive` borrows on idle
+parent tokens alone (`jobserver.md`). A `--plan` build's gate reads the plan's peak RSS (3 GB planned on 16 GB
+red, 1 GB green). An unknown `BST_TRACE_JOBSERVER_SUBPOOL` is said once and read as `adaptive`.
 
-Three arms, 4-core container (load average 6-9 from other sessions), `$(MAKE) -j4` over 16 jobs of fixed CPU
-work and 64 MiB each, pool of 16 (`idle`: 15 tokens in the vault; `busy`: 3), gate written `green`:
+Lost-token windows, one syscall each, as in `run`: a SIGKILL at the `acquire` row's write (token read, no row)
+or at the write home (`release` row written, byte not home) loses that one token; the row on the other side would
+mint. Bound: one token per kill. The SIGKILL walk asserts `vault + open rows == seeded - 1` at those two sites
+and `== seeded` at every other. A copy the child pipe refuses goes home at once (`release` row, parent write).
+
+Three arms, `python3 tests/subpool_measure.py arms`: `$(MAKE) -j4`, 16 jobs of fixed CPU and 64 MiB, pool of 16
+(`idle` 15 tokens, `busy` 3), no gate named; 4-core container, load average 1.6-1.9:
 
 ```text
-arm       pool  peak  host cores busy  build cores  mem peak   oom  wall (two readings)
-ceiling   idle     4  3.95 / 3.97      1.73 / 2.01   320 MiB    0   12.2 / 9.1 s
-widen     idle    16  3.98 / 3.99      2.30 / 1.95  1262 MiB    0    8.4 / 10.0 s
-adaptive  idle    16  3.97 / 3.98      2.30 / 1.97  1262 MiB    0    8.0 / 9.7 s
-ceiling   busy     4  3.89 / 3.95      2.57 / 1.79   319 MiB    0    7.4 / 11.8 s
-widen     busy     4  3.97 / 3.83      2.27 / 2.25   319 MiB    0    8.4 / 8.4 s
-adaptive  busy     4  3.99 / 3.88      1.99 / 2.56   319 MiB    0    9.6 / 7.3 s
+arm       pool  peak  host cores busy  build cores  mem peak   oom  wall
+ceiling   idle     4  3.90             2.31          319 MiB    0   8.0 s
+widen     idle    16  3.98             2.57         1261 MiB    0   7.1 s
+adaptive  idle    16  3.99             2.43         1262 MiB    0   7.5 s
+ceiling   busy     4  3.97             2.23          320 MiB    0   8.4 s
+widen     busy     4  3.87             2.95          319 MiB    0   6.1 s
+adaptive  busy     4  3.91             3.00          319 MiB    0   6.4 s
 ```
 
-`adaptive` reaches `widen`'s peak on the idle pool and `ceiling`'s on the busy one. On 4 cores widening buys no
-core (busy is 4 in every arm) and costs 4x the memory; wall is inside this host's noise (7.3-12.2 s for one
-width). The 16-core arm is pending: no such host here.
+`adaptive` reaches `widen`'s peak on the idle pool and `ceiling`'s on the busy one. Build cores rose 2.31 to
+2.43 idle (an earlier, louder reading 1.87 to 2.13); host cores were saturated (3.9+) in every arm, so on this
+host widening's core gain cannot show; it costs 4x the memory. The 16-core three-arm reading is a follow-up,
+filed by the coordinator.
 
-Residuals: a relay nested under a relay writes no row, so the classifier names it an escape; a SIGKILLed relay
-leaves make up to N-1 tokens over the pool until it exits; `ledger._width_series` keys one width per holder, so
-a relay's series reads 1, not its sum; `--jobserver-subpool` is hidden from `capture run --help` (at its 72-line
-cap), documented in `cli.md`; the bst arm (a real sandbox) is not run here.
+Residuals: a relay nested under a relay writes no row (the classifier names it an escape); a SIGKILLed relay
+leaves make up to N-1 tokens over the pool until it exits; `ledger._width_series` reads a relay's series as 1;
+`--jobserver-subpool` is hidden from `capture run --help` (72-line cap), documented in `cli.md`; no bst arm.
 
-### Mutations verified red and reverted (7; `mutate.py`, each from a copy)
+### Mutations verified red and reverted (22; `python3 tests/subpool_measure.py mutate`)
 
-| # | mutation | reddened |
-|---|---|---|
-| A1 | the relay keeps N-1 idle (pre-fill N-1) | strands-at-most-one, 1 of 1 |
-| A2 | the wrapper drops `-jN` with no relay | `-j2` peaks at 2, 2 of 2 (4.4.1, 4.2.1) |
-| A3 | `BST_TRACE_JOBSERVER_LEDGER` kept in the subtree | pool of four, 4 of 4: `ld.lld` rows appear |
-| A4 | adaptive borrows with the gate red | gate red / absent, 2 of 2 |
-| M5 | the classifier ignores the relays' `subpool` | classifier, 1 of 1 |
-| M6 | the holder tail overwrites a relay's rows (no sum) | SIGKILL audit, 1 of 1 (refunds 1, not 3) |
-| M7 | a refused `acquire` row keeps its byte | fault walk, 2 of 12 seeds |
+Each from a copy, its guard at `-n 1 -k`, the file restored from the copy; `MUTATIONS` holds each edit.
 
-M6 went green with no invocation id (a host pid's rows already sum, `UX-1532`); the guard now runs as a sandbox
-holder (`BST_TRACE_INVOCATION`). A first A1 (pre-fill only at start) stayed green: the next tick returned the
-extras, so the pre-fill is the lookahead, and A1 mutates that.
+```text
+adaptive-ignores-gate (3 failed)              auth-after-dashdash (10 failed)
+auth-read-past-dashdash (2 failed, 8 passed)  classifier-ignores-subpool (1 failed)
+gate-always-green (2 failed, 1 passed)        gate-never-stale (1 failed, 2 passed)
+holders-do-not-sum (1 failed)                 keep-one-always (1 failed)
+ledger-in-subtree (4 failed)                  no-gate-is-red (1 failed, 1 passed)
+no-give-on-copy-fail (1 failed)               no-quiet-floor (1 failed)
+no-relay (2 failed)                           old-depth-increment (1 failed)
+plan-gate-unarmed (1 failed, 1 passed)        prefill-n-1 (1 failed)
+refused-acquire-kept (2 failed, 10 passed)    shim-drops-gate (1 failed)
+shim-drops-subpool (1 failed)                 switch-default-ceiling (1 failed)
+unknown-policy-silent (1 failed)              wrapper-default-ceiling (1 failed)
+```

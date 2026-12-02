@@ -625,6 +625,7 @@ bga_run_wrapped() {
     auth=
     for flag in ${MAKEFLAGS:-}; do
         case "$flag" in
+            --) break ;; # make's command-line variables: a value is never an auth (UX-1543)
             --jobserver-auth=*) auth=${flag#--jobserver-auth=} ;;
             --jobserver-fds=*) auth=${flag#--jobserver-fds=} ;;
         esac
@@ -757,22 +758,32 @@ bga_run_make() {
         exit 127
     fi
     export BGA_WRAPPER_TOOL="$bga_tool:$$"
-    case ${BGA_WRAPPER_DEPTH:-0} in '' | *[!0-9]*) BGA_WRAPPER_DEPTH=0 ;; esac
-    if [ "${BGA_WRAPPER_DEPTH:-0}" -ge 16 ]; then
-        echo "bga: $bga_tool: wrapper re-entered itself (nested 16 deep)" >&2
+    # A real make between two wrappers raised MAKELEVEL: only a re-entry with no make between them counts.
+    bga_level=${MAKELEVEL:-0} bga_n=1
+    case ${BGA_MAKE_DEPTH:-} in "$bga_level":[0-9]*) bga_n=$((${BGA_MAKE_DEPTH#*:} + 1)) ;; esac
+    if [ "$bga_n" -gt 16 ]; then
+        echo "bga: $bga_tool: wrapper re-entered itself (16 deep with no make between)" >&2
         exit 127
     fi
-    export BGA_WRAPPER_DEPTH=$((${BGA_WRAPPER_DEPTH:-0} + 1))
+    export BGA_MAKE_DEPTH="$bga_level:$bga_n"
     real=$(bga_find_real) || {
         echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
         exit 127
     }
     auth=
     for flag in ${MAKEFLAGS:-}; do
-        case $flag in --jobserver-auth=* | --jobserver-fds=*) auth=${flag#*=} ;; esac
+        case $flag in
+            --) break ;;
+            --jobserver-auth=* | --jobserver-fds=*) auth=${flag#*=} ;;
+        esac
     done
     bga_mode=${BST_TRACE_JOBSERVER_SUBPOOL:-adaptive}
-    case $bga_mode in off | ceiling | widen | adaptive) ;; *) bga_mode=adaptive ;; esac
+    case $bga_mode in
+        off | ceiling | widen | adaptive) ;;
+        *)
+            echo "bga: $bga_tool: BST_TRACE_JOBSERVER_SUBPOOL=$bga_mode is none of off|ceiling|widen|adaptive: adaptive" >&2
+            bga_mode=adaptive ;;
+    esac
     if [ -z "$auth" ] || [ "$bga_mode" = off ] || ! bga_trusted "$auth"; then bga_make_exec "$@"; fi
     bga_make_scan "$@"
     case $bga_mw in

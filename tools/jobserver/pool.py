@@ -866,7 +866,9 @@ class PoolController:
         ledger unlocked. `psi_paths["seed"]` (UX-858, same cap): where
         the pool starts - `ceiling - 1` when absent, matching
         `open_jobserver`'s own default seed. `psi_paths["gate"]` (UX-1543):
-        the file each tick writes `green` or `red` to, the memory gate a relay reads."""
+        the file each tick writes `green` or `red` to, the memory gate a relay reads;
+        `psi_paths["gate_rss"]` (`trace_log`, `decisions`, `peak_rss`) arms that file's own
+        measured gate on a `--plan` build, the plan's peaks its finished ones."""
         psi_paths = psi_paths or {}
         self.broker_owns_audit = bool(psi_paths.get("broker_owns_audit"))
         self.fd = fd
@@ -905,6 +907,16 @@ class PoolController:
             else None
         )
         self.gate_path = psi_paths.get("gate")
+        self.gate_memory = self.memory_gate
+        planned = psi_paths.get("gate_rss")
+        if self.gate_memory is None and planned:
+            self.gate_memory = MemoryGate(
+                planned["trace_log"],
+                planned["decisions"],
+                lambda: read_build_memory(meminfo, *cgroup)[0],
+                psi_paths.get("proc_root") or "/proc",
+            )
+            self.gate_memory.finished_peak.update(planned.get("peak_rss") or {})
         self.moves = 0
         self._below_streak = 0
         self._cpu = None  # (busy, total, t) - own delta state
@@ -1051,7 +1063,7 @@ class PoolController:
         if not self.gate_path:
             return
         red = cause in MEMORY_CAUSES or (psi_mem10 is not None and psi_mem10 > self.memory_psi_bound)
-        red = red or bool(self.memory_gate and self.memory_gate.withhold(self.pool))
+        red = red or bool(self.gate_memory and self.gate_memory.withhold(self.pool))
         try:
             with open(f"{self.gate_path}.tmp", "w", encoding="utf-8", opener=regular_file) as handle:
                 handle.write("red\n" if red else "green\n")

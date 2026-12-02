@@ -173,8 +173,9 @@ A recipe's `make -j8` (or `$(MAKE) -j8`) under the pool would otherwise leave it
 
 `-j1` stays a pin and a bare `-j` joins the pool uncapped, under every policy but `off`. An idle relay holds
 at most one token. A `MAKEFLAGS += -jN` inside a Makefile is out of the wrapper's reach and is still reported.
-`adaptive` borrows only while the controller's gate file says `green`: under `--jobserver-pool fixed`
-there is no controller, and `adaptive` holds N as `ceiling` does.
+Under `--jobserver-pool dynamic` `adaptive` borrows only while the controller's gate file is fresh (written
+in the last 750 ms) and says `green`. Under `--jobserver-pool fixed` there is no controller and no gate:
+`adaptive` borrows on the pool's idle tokens alone, the pool's own width the cap.
 
 ## What is not measured yet
 

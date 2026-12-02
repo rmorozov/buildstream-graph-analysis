@@ -51,6 +51,7 @@
 #define AUTH_MAX 4096
 #define BORROW_MAX 4096L /* the most tokens an adaptive relay holds at once */
 #define TICK_NS 10000000L
+#define GATE_FRESH_MS 750L /* three of PoolController's 0.25 s ticks: an older gate file reads red */
 
 static const char *g_tool = "";
 static const char *g_ledger;
@@ -239,6 +240,8 @@ static const char *last_auth(const char *flags, char *out, int *fds)
         const char *word = flags;
         while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
             flags++;
+        if (flags - word == 2 && word[0] == '-' && word[1] == '-')
+            break; /* make's command-line variables follow: a value is never an auth (UX-1543) */
         size_t skip = 0;
         if (strncmp(word, "--jobserver-auth=", 17) == 0)
             skip = 17;
@@ -360,8 +363,8 @@ static int usage(void)
 
 /* UX-1543: a relay's books. `bytes` are the parent tokens it holds, as read; `kept` are owed to the audit. */
 struct relay {
-    int vault, own, audited, adaptive;
-    long width, held, kept, cap;
+    int vault, own, audited, adaptive, quiet;
+    long width, held, kept, cap, floor;
     char *bytes;
     const char *gate;
 };
@@ -372,23 +375,36 @@ static long readable(int fd)
     return ioctl(fd, FIONREAD, &n) == 0 && n > 0 ? n : 0;
 }
 
-/* The pool's memory gate as its controller last wrote it: green only when a regular file says `green`. */
+/* The controller's memory gate: no gate named is no controller (the pool alone caps); a named one is green only
+ * when a regular file says `green` and was written within GATE_FRESH_MS. */
 static int gate_green(const char *path)
 {
     char buf[8] = {0};
     struct stat st;
-    int fd = path && *path ? open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC) : -1;
+    struct timespec now;
+    if (!path || !*path)
+        return 1;
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
         return 0;
     ssize_t n = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) ? read(fd, buf, sizeof buf - 1) : -1;
     close(fd);
-    return n >= 5 && strncmp(buf, "green", 5) == 0;
+    if (n < 5 || strncmp(buf, "green", 5) != 0 || clock_gettime(CLOCK_REALTIME, &now) != 0)
+        return 0;
+    long age = (long)(now.tv_sec - st.st_mtim.tv_sec) * 1000 + (now.tv_nsec - st.st_mtim.tv_nsec) / 1000000;
+    return age >= -GATE_FRESH_MS && age <= GATE_FRESH_MS;
 }
 
-/* Past N only while the parent has an idle token and the gate is green (adaptive). */
-static int relay_borrows(const struct relay *r)
+/* Past N only while the parent has an idle token and the gate is green (adaptive). After the relay sent a
+ * borrowed token home the vault's idle count includes it: only a count above that floor is someone else's. */
+static int relay_borrows(struct relay *r)
 {
-    return r->adaptive && r->held < r->cap && readable(r->vault) > 0 && gate_green(r->gate);
+    long idle = r->adaptive && r->held < r->cap ? readable(r->vault) : 0;
+    if (r->quiet && idle > r->floor)
+        r->quiet = 0;
+    else if (r->quiet && idle < r->floor)
+        r->floor = idle;
+    return !r->quiet && idle > 0 && gate_green(r->gate);
 }
 
 /* One token home: its `release` row, then the parent byte it was read as (UX-1460's order). */
@@ -424,22 +440,30 @@ static void relay_take(struct relay *r)
 static void relay_step(struct relay *r)
 {
     long idle = readable(r->own);
-    int borrow = r->held >= r->width - 1 && relay_borrows(r);
-    long keep = r->held <= r->width - 1 || borrow ? 1 : 0;
+    if (r->held <= r->width - 1)
+        r->quiet = 0;
+    int borrow = r->held >= r->width - 1 && relay_borrows(r), returned = 0;
     char sink;
-    while (idle > keep && r->held > 0 && read(r->own, &sink, 1) == 1) {
+    while (idle > (r->held <= r->width - 1 || borrow ? 1 : 0) && r->held > 0 && read(r->own, &sink, 1) == 1) {
+        returned |= !borrow && r->held > r->width - 1 && idle == 1;
         idle--;
         relay_give(r);
+    }
+    if (returned) { /* a borrowed lookahead went home first: the idle token now in the vault is ours */
+        r->quiet = 1;
+        r->floor = readable(r->vault);
     }
     if (idle == 0 && (r->held < r->width - 1 || borrow))
         relay_take(r);
 }
 
-/* MAKEFLAGS less every auth word, plus the child pipe's in the spelling the parent's was given. */
+/* MAKEFLAGS less every auth and -j word, plus the child pipe's auth in the spelling the parent's was given, all
+ * before a `--`: what follows it is make's command-line variables, kept as they are. */
 static char *child_flags(const char *flags, int fds, int rd, int wr)
 {
     size_t room = (flags ? strlen(flags) : 0) + 64;
     char *out = malloc(room), *at = out;
+    const char *vars = NULL;
     if (!out)
         return NULL;
     while (flags && *flags) {
@@ -448,11 +472,18 @@ static char *child_flags(const char *flags, int fds, int rd, int wr)
         const char *word = flags;
         while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
             flags++;
-        if (word == flags || !strncmp(word, "--jobserver-auth=", 17) || !strncmp(word, "--jobserver-fds=", 16))
+        if (flags - word == 2 && word[0] == '-' && word[1] == '-') {
+            vars = word;
+            break;
+        }
+        if (word == flags || !strncmp(word, "--jobserver-auth=", 17) || !strncmp(word, "--jobserver-fds=", 16) ||
+            !strncmp(word, "-j", 2) || !strncmp(word, "--jobs", 6))
             continue;
         at += sprintf(at, " %.*s", (int)(flags - word), word);
     }
-    sprintf(at, " --jobserver-%s=%d,%d", fds ? "fds" : "auth", rd, wr);
+    at += sprintf(at, " --jobserver-%s=%d,%d", fds ? "fds" : "auth", rd, wr);
+    if (vars)
+        sprintf(at, " %s", vars);
     return out;
 }
 
@@ -493,7 +524,7 @@ static int relay_serial(char **cmd, const char *path, const sigset_t *old, const
 /* `relay N`: a sub-pool of N-1 slots backed by the parent pool, one ledger row per parent token. */
 static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
 {
-    struct relay r = {-1, -1, 0, 1, 0, 0, 0, 0, NULL, NULL};
+    struct relay r = {-1, -1, 0, 1, 0, 0, 0, 0, 0, 0, NULL, NULL};
     const char *argv0 = NULL;
     int i = 3;
     if (argc < 3 || parse_int(argv[2], argv[2] + strlen(argv[2]), CAP_MAX, &r.width) || r.width < 2)

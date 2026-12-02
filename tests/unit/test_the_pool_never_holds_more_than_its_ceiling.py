@@ -214,8 +214,8 @@ def test_a_ledger_that_existed_is_never_read_as_empty_once_deleted(tmp_path, mon
     assert tail.refresh() == answer
 
 
-#: Defects the walk found, each kept out of it by name (`Harness.unfaulted`, `rerun_proxied`)
-#: until its own row fixes it: these assert the harness's verdict, red once fixed.
+#: Defects the walk found, each kept out of it by name (`Harness.unfaulted`) until its own row fixes it:
+#: these assert the harness's verdict, red once fixed.
 Violation = jobserver_harness.Violation
 
 
@@ -380,16 +380,65 @@ def test_an_exit_listed_in_a_poll_whose_decisions_read_failed_waits_for_its_row(
     assert harness.final_rows()[-1]["balanced"] is True and harness.broker.surplus == 0
 
 
-def test_a_second_sandbox_of_one_element_is_never_drained(tmp_path, monkeypatch):
+def test_a_second_sandbox_of_one_element_is_drained(tmp_path, monkeypatch):
+    """UX-1530: each sandbox's marker is `<element>.<shim pid>.done`, so the second is not the first's name."""
     harness = _one(tmp_path, monkeypatch)
     for _run in range(2):
         harness.start_sandbox("a.bst")
         harness.admit("a.bst", via=None)
-        harness.tick("broker")  # granted 3
+        harness.tick("broker")
+        assert harness.broker.granted["a.bst"] == 3
         harness.exit_sandbox("a.bst")
-        harness.tick("broker")  # the second `.done` is the first's name: `_exit_once` passes it
-    with pytest.raises(Violation, match="surplus 3 > the 0 clients minted"):
-        harness.stop()
+        harness.tick("broker")
+        assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True and harness.broker.surplus == 0
+
+
+def test_the_shims_marker_names_the_sandbox_the_broker_reads(tmp_path, monkeypatch):
+    """UX-1530: the shim's `.done` path parses to its element and the pid its decision row carries."""
+    (tmp_path / "a.bst.fifo").touch()
+    monkeypatch.setenv("BST_TRACE_PROXY_DIR", str(tmp_path))
+    _fifo, done = bwrap_shim._element_proxy_paths("a.bst", pinned=False)
+    assert pool._done_marker(os.path.basename(done)[: -len(".done")]) == ("a.bst", os.getpid())
+    assert pool._done_marker("a.bst") == ("a.bst", None)  # a legacy marker ends every sandbox of it
+
+
+def test_concurrent_sandboxes_of_one_element_drain_its_proxy_once_both_exit(tmp_path, monkeypatch):
+    """UX-1530: two live sandboxes share a.bst's proxy; the first exit leaves it lent, the second drains it."""
+    harness = _one(tmp_path, monkeypatch, twins=("a.bst",))
+    harness.sandboxes["a.bst#2"].twin = False  # the broker hears of it: its decision row and its marker
+    for key in ("a.bst", "a.bst#2"):
+        harness.start_sandbox(key)
+        harness.admit(key, via=None)
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 3
+    harness.exit_sandbox("a.bst")
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 3 and harness.broker.running == {"a.bst"}
+    harness.exit_sandbox("a.bst#2")
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True
+
+
+def test_a_reused_shim_pid_re_arms_its_marker(tmp_path, monkeypatch):
+    """UX-1530: the second sandbox has the first's shim pid; its decision row re-arms `(element, pid)`. The
+    first's marker is still listed, so it reads as exited at once: granted nothing, never stranded."""
+    harness = _one(tmp_path, monkeypatch)
+    for _run in range(2):
+        harness.rng = types.SimpleNamespace(random=lambda: 0.0, choice=lambda freed: freed[0])  # reuse what is freed
+        harness.start_sandbox("a.bst")
+        harness.rng = None
+        harness.admit("a.bst", via=None)
+        harness.tick("broker")
+        harness.exit_sandbox("a.bst")
+        harness.tick("broker")
+        assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    assert harness.broker._done_seen == {("a.bst", harness.sandboxes["a.bst"].inv)}
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True
 
 
 def test_a_torn_last_decision_row_is_read_once_it_completes(tmp_path, monkeypatch):

@@ -1893,7 +1893,7 @@ def _element_proxy_paths(element: Optional[str], pinned: bool) -> tuple[Optional
     fifo_path = os.path.join(proxy_dir, f"{element}.fifo")
     if not os.path.exists(fifo_path):
         return None, None
-    return fifo_path, os.path.join(proxy_dir, f"{element}.done")
+    return fifo_path, os.path.join(proxy_dir, f"{element}.{os.getpid()}.done")  # UX-1530: the decision row's pid
 
 
 def _resolve_proxy_auth(proxy_fifo: Optional[str]) -> tuple[Optional[int], Optional[str]]:

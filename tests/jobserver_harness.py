@@ -762,7 +762,7 @@ class Harness:
             box.token = 1
         box.state = "running"
         if self.broker is not None and not box.twin:
-            row = {"element": box.element, "decision": "jobserver", "max_jobs": max_jobs}
+            row = {"element": box.element, "decision": "jobserver", "max_jobs": max_jobs, "pid": box.inv}
             self._append(self.decisions, row, self._torn(torn), box)
         return True
 
@@ -891,15 +891,11 @@ class Harness:
         self.free_pids.append(box.inv)
         self.free_ns.append(box.ns)
         if box.element in self.proxies and not box.twin:
-            (self.tmp / "px" / f"{box.element}.done").touch()
+            (self.tmp / "px" / f"{box.element}.{box.inv}.done").touch()
 
     def rerun(self, key):
         """The element's sandbox runs again: a new shim, a new or recycled pid and namespace, pids from 5."""
         self.sandboxes[key].state = "idle"
-
-    #: Left out of the walk, a defect its own test replays: a proxied element's second sandbox
-    #: (`_exit_once` takes one `.done` per element).
-    rerun_proxied = False
 
     def _world_step(self):
         rng, events = self.rng, []
@@ -928,11 +924,7 @@ class Harness:
                     events.append((self.exit_sandbox, key, rng.random() < 0.5))
             elif box.state == "zombie" and rng.random() < REAP_P:
                 events.append((self.reap_sandbox, key))
-            elif (
-                box.state == "exited"
-                and rng.random() < RERUN_P
-                and (self.rerun_proxied or box.twin or box.element not in self.proxies)
-            ):
+            elif box.state == "exited" and rng.random() < RERUN_P:
                 events.append((self.rerun, key))
         if self.solo:
             events.append((self._spawn_random, None))

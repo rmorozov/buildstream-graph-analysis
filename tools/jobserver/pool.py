@@ -350,6 +350,12 @@ def _read_rows(path: str, offset: int) -> Optional[tuple[list, int]]:
     return [row for line in lines for row in _json_objects(line)], offset + end
 
 
+def _done_marker(stem: str) -> tuple[str, Optional[int]]:
+    """UX-1530: `<element>.<shim pid>.done` -> (element, pid); a legacy `<element>.done` -> (element, None)."""
+    element, _dot, pid = stem.rpartition(".")
+    return (element, int(pid)) if element and pid.isdigit() else (stem, None)
+
+
 def _log_malformed(owner, file: str, rows: list) -> None:
     """UX-1531: a complete line that is no JSON object - a short write's remnant joined to the next row - is
     lost; a `malformed_rows` row names how many, so the loss is never silent."""
@@ -1253,7 +1259,8 @@ class Broker:
         self._pid_map_interval_s = 1.0
         self._pid_map_read_at = 0.0
         self._decisions_read = self._decisions_offset = 0  # complete rows; the byte after the last
-        self._done_seen: set = set()
+        self._done_seen: set = set()  # (element, shim pid): a `.done` marker already applied
+        self._live: dict[str, set] = {}  # UX-1530: element -> shim pids whose sandbox has not exited
         self._done_lock = threading.Lock()
         self._booked: set = set()  # (element, cause): an exit debt's incident row already written
         self.interval_s = JOBSERVER_BROKER_INTERVAL_S
@@ -1549,9 +1556,16 @@ class Broker:
         for row in rows:
             element, decision = (row.get("element"), row.get("decision")) if row else (None, None)
             if element and decision and decision != JOBSERVER_PINNED:
-                self.note_running(element, row.get("max_jobs"))
+                self._started(element, row.get("pid"), row.get("max_jobs"))
         self._decisions_read += len(rows)
         return True
+
+    def _started(self, element: str, pid, max_jobs) -> None:
+        """UX-1530: a sandbox is its (element, shim pid); a pid reused re-arms its marker."""
+        with self._done_lock:
+            self._done_seen.discard((element, pid))
+            self._live.setdefault(element, set()).add(pid)
+        self.note_running(element, max_jobs)
 
     def _list_done(self) -> list:
         if not self.proxies_dir:
@@ -1560,17 +1574,24 @@ class Broker:
             names = os.listdir(self.proxies_dir)
         except OSError:
             return []
-        return [name[: -len(".done")] for name in names if name.endswith(".done")]
+        return [_done_marker(name[: -len(".done")]) for name in names if name.endswith(".done")]
 
     def _scan_done(self, listed: Optional[list] = None) -> None:
-        for element in self._list_done() if listed is None else listed:
-            self._exit_once(element)
+        for element, pid in self._list_done() if listed is None else listed:
+            self._exit_once(element, pid)
 
-    def _exit_once(self, element: str) -> None:
+    def _exit_once(self, element: str, pid: Optional[int] = None) -> None:
+        """UX-1530: the proxy is shared by an element's sandboxes - drained once none is live; pid None is all."""
         with self._done_lock:  # UX-1462 review 2: a poll thread past its join and stop() scan at once
-            if element in self._done_seen:
+            if (element, pid) in self._done_seen:
                 return
-            self._done_seen.add(element)
+            self._done_seen.add((element, pid))
+            live = self._live.setdefault(element, set())
+            if pid is None:
+                live.clear()
+            live.discard(pid)
+            if live:
+                return
         self.note_done(element)
 
     def _maybe_refresh_pid_to_element(self) -> None:

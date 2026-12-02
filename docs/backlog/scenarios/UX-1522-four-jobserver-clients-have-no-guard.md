@@ -1,8 +1,8 @@
 # UX-1522: clang's LLVM 22 jobserver, meson/samurai, `cmake --build` and the aarch64 client pins have no guard
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_cmake_build_stays_under_the_ceiling.py`, `tests/unit/test_samurai_under_meson_runs_outside_the_pool.py`, `tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py`
 
 ## Motivation
 
@@ -50,3 +50,49 @@ Invariant: none
 Estimate ~260 lines, sonnet.
 
 ## Outcome
+
+Gap measured: of the three, only `cmake --build` reaches a jobserver client; clang 22's driver
+and samurai 1.3 read none (pinned `wm26sna...-clang-22.1.8`, `al31sgr...-samurai-1.3`):
+
+```text
+$ clang --offload-jobs=jobserver -ffreestanding -c m.c    # strace -f under make 4.4 -j3 fifo
+clang: warning: argument unused during compilation: '--offload-jobs=jobserver'   (fifo opened 0 times)
+$ clang -### --offload-jobs=jobserver -x hip --offload-arch=gfx906 --offload-new-driver ...
+ "clang-linker-wrapper" ... "--wrapper-jobs=jobserver"     # the only lines naming it
+$ clang -### -flto=thin -flto-jobs=jobserver m.c  ->  error: invalid integral value 'jobserver'
+$ clang -### -flto=jobserver m.c                  ->  "-flto=full"
+$ strings samu | grep -ci makeflags               ->  0
+$ make 4.4 -j2: +meson compile (samu backend), 12 x 0.3 s edges  ->  wall 0.92 s, peak 6
+```
+
+Close measured (all 12 cases; the shims staged on first use, nothing skipped):
+
+```text
+$ python3 -m pytest -p no:xdist -q tests/unit/test_cmake_build_stays_under_the_ceiling.py      6 passed in 10.24s
+$ python3 -m pytest -p no:xdist -q tests/unit/test_samurai_under_meson_runs_outside_the_pool.py   3 passed in 5.25s
+$ python3 -m pytest -p no:xdist -q tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py  3 passed in 0.31s
+```
+
+Staging, cold (empty `--dest` and `--cache-dir`, `python3 -m tools.compat_clients`, all eight x86_64 pins):
+
+```text
+clang 21.9s  cmake 10.8s  meson 7.6s  samu 0.3s  |  ld.lld 2.2s  ld.gold 1.1s  make 0.5s  ninja 0.4s
+wall 44.8 s; 2.8 GB staged, 1.9 GB fetched cache - inside the few-minutes budget
+```
+
+aarch64: each row read by narinfo `References` - `kv7zvami...-glibc-2.44-57` (lld, clang, samu,
+meson's python) and `jjjpj4p9...-glibc-2.40-224` (make, ninja); `file` on the fetched samu, make
+and ninja NARs reads `ARM aarch64`. Not run: no aarch64 host here.
+
+| # | mutation | reddened | count |
+|---|---|---|---|
+| M1 | `under_make` recipe `+MAKEFLAGS= {recipe}` (strip the auth) | cmake: Makefiles peak 1, Ninja peak 6 | 6 failed, 3 passed |
+| M2 | `under_make` adds a sibling that drains the pool and never returns a token | cmake: peak 1, or make's `jobserver tokens` gap | 6 failed, 3 passed |
+| M3 | samu canary: `meson compile -C build -j 2` | `2 at once ... samurai joined the pool` | 2 failed, 1 passed |
+| M4 | clang compile adds `-Wno-unused-command-line-argument` | the unused-argument case | 1 failed, 2 passed |
+| M5 | clang `-###` with `--offload-jobs=2` | the linker-wrapper case | 1 failed, 2 passed |
+| M6 | clang `-flto-jobs=2` | the LTO-spelling case | 1 failed, 2 passed |
+| M7 | `compat_clients` script shim without `PYTHONPATH` (fresh `BGA_COMPAT_DIR`) | `No module named 'mesonbuild'` | 3 failed |
+
+M1 and M2 leave the samu canary green (3 passed): samurai ignores the pool, which is its claim.
+

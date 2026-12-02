@@ -53,7 +53,6 @@ task file, which is the only place it ever lived twice.
 | UX-1517 | [demand and grant latency are not observed, so starvation cannot be told from an idle pool](UX-1517-demand-and-grant-latency-are-not-observed.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1519 | [the jobserver is an import boundary only, with its client outside it and one 1,680-line module inside](UX-1519-the-jobserver-boundary-is-an-import-boundary-only.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1520 | [no saving or overhead is measured on the hardened jobserver](UX-1520-no-saving-is-measured-on-the-hardened-jobserver.md) | capture | High | R4, R5 | 🔴 Not Started |
-| UX-1522 | [clang's LLVM 22 jobserver, meson/samurai, `cmake --build` and the aarch64 client pins have no guard](UX-1522-four-jobserver-clients-have-no-guard.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1523 | [pid namespaces are tested through `unshare`, never through a real bwrap and buildbox sandbox](UX-1523-pid-namespaces-are-tested-through-unshare-not-bwrap.md) | capture | Medium | R4 | 🟡 In Progress |
 | UX-1524 | [no test runs the pool for hours or past 200,000 ledger rows](UX-1524-no-test-runs-the-pool-for-hours.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1525 | [the prebuilt hook has no musl build, so an Alpine or musl host cannot load it](UX-1525-the-prebuilt-hook-has-no-musl-build.md) | capture | Medium | R4 | 🔴 Not Started |

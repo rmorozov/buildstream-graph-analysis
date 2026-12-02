@@ -58,6 +58,11 @@ the next row's leading newline isolates it, so a refused row is never read and a
 is. Blank lines are framing, skipped by every reader. A last row with no newline is read once it
 parses (it was written); a torn one waits for the next row's newline.
 
+A row is UTF-8. `token.c` and `_common.sh` write a string's bytes above `0x7f` as they are, which
+keeps any byte an element name holds; `pool.py` and `bwrap_shim.py` escape them. So every reader
+reads bytes and decodes each line alone: a row cut inside a multibyte character is one malformed
+line, never an error. `_common.sh` escapes `"` and `\` and writes a control character as `?`.
+
 ### Controller actions
 
 A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,

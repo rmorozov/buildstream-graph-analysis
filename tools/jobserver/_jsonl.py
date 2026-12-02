@@ -26,12 +26,12 @@ def iter_jsonl_rows(path: Optional[str]) -> Iterator:
     if not path:
         return
     try:
-        with open(path, encoding="utf-8", opener=regular_file) as handle:
+        with open(path, "rb", opener=regular_file) as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
                     continue
-                try:
+                try:  # bytes, decoded per line: a row torn inside a UTF-8 character is one malformed row
                     yield json.loads(line)
                 except ValueError:
                     continue

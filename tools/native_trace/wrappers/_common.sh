@@ -65,17 +65,37 @@ bga_find_real() {
 # namespace let the host audit judge it without signalling a stranger.
 bga_pidns=$(readlink /proc/self/ns/pid 2>/dev/null) || bga_pidns=
 
+# `$1` as a JSON string's body, in `bga_s`: `"` and `\` escaped, a control character written as `?` - no fork.
+bga_json() {
+    bga_in=$1 bga_s=
+    while :; do
+        bga_pre=${bga_in%%[[:cntrl:]\"\\]*}
+        [ "$bga_pre" = "$bga_in" ] && break
+        bga_s=$bga_s$bga_pre bga_in=${bga_in#"$bga_pre"}
+        case $bga_in in
+            \"* | \\*) bga_s=$bga_s\\${bga_in%"${bga_in#?}"} ;;
+            *) bga_s=$bga_s? ;;
+        esac
+        bga_in=${bga_in#?}
+    done
+    bga_s=$bga_s$bga_in
+}
+
 bga_ledger() {
     [ -n "${BST_TRACE_JOBSERVER_LEDGER:-}" ] || return 0
     bga_t=$(date +%s.%N 2>/dev/null)
     # A date without %N prints `<s>.%N` or `<s>.` (UX-1523's CI run); the row stays JSON whatever date prints.
     case "$bga_t" in *[!0-9.]* | *. | .* | *.*.* | '') bga_t=$(date +%s 2>/dev/null) ;; esac
     case "$bga_t" in *[!0-9.]* | *. | .* | *.*.* | '') bga_t=0 ;; esac
+    bga_json "$bga_tool"
+    bga_row="{\"event\":\"$1\",\"tool\":\"$bga_s\",\"pid\":$$,\"tokens\":$bga_held,\"t\":$bga_t"
+    bga_json "${BST_TRACE_INVOCATION:-}"
+    bga_row="$bga_row,\"inv\":\"$bga_s\""
+    bga_json "$bga_pidns"
+    bga_row="$bga_row,\"pidns\":\"$bga_s\""
+    bga_json "${BST_TRACE_ELEMENT:-}"
     # Framed `\n{...}\n`: a torn row before it is isolated, never glued (UX-1512 review 2, the protocol page).
-    printf '\n{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s,"inv":"%s","pidns":"%s","element":"%s"}\n' \
-        "$1" "$bga_tool" "$$" "$bga_held" "$bga_t" \
-        "${BST_TRACE_INVOCATION:-}" "$bga_pidns" "${BST_TRACE_ELEMENT:-}" \
-        >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null
+    printf '\n%s"element":"%s"}\n' "$bga_row," "$bga_s" >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null
 }
 
 # UX-880: the GCC-driver LTO shim - a grandchild across bwrap cannot

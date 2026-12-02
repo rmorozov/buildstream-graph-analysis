@@ -117,15 +117,12 @@ at PSI avg10 40 with the fix: no `leaked` row, final `pool 0 vault 0 holders 1 o
 |---|---|
 | `pool.py`: `_holder_is_gone` judges by host `kill(pid, 0)` | the real-namespace test at 2, 4, 16 cores: 3 failed, 17 passed (was 1 failed, 13 passed of 14 collected) |
 | stub `mold kill` does not kill | the real-namespace test at 2, 4, 16 cores: 3 failed, 17 passed |
-| `LIVE_INTERVALS = 0` | `test_a_ledger_with_one_fact_wrong_fails[_holding_nothing_long]` |
-| the runner's own pidns accepted | `test_a_pid_namespace_that_is_the_runners_own_is_vacuous` |
-| the `inv` join dropped | `test_a_sandbox_the_capture_never_recorded_does_not_join` |
-| a refund after the live release accepted | `...[_refunded_after_the_live_released]` |
-| `outstanding` ignored | `...[_still_outstanding]` |
-| `balanced` ignored | `...[_unbalanced]` |
+| `LIVE_INTERVALS = 0`; a refund after the live release accepted | `test_a_ledger_with_one_fact_wrong_fails[_holding_nothing_long]`; `...[_refunded_after_the_live_released]` |
+| the runner's own pidns accepted; the `inv` join dropped | `test_a_pid_namespace_that_is_the_runners_own_is_vacuous`; `test_a_sandbox_the_capture_never_recorded_does_not_join` |
+| `outstanding` ignored; `balanced` ignored | `...[_still_outstanding]`; `...[_unbalanced]` |
 | `AUDIT_INTERVAL_S = 2.0` | `test_the_audit_interval_it_counts_in_is_the_pools` |
-| the CI step's `check_leak.py` line dropped | `test_the_ci_step_stages_captures_and_checks_what_it_claims` (first run green on a substring test; now a line match) |
-| the notice not under `always()` | `test_the_ci_notice_prints_what_was_observed_and_warns_when_nothing_was` |
+| the CI step's `check_leak.py` line dropped; the notice not under `always()` | `test_the_ci_step_stages_captures_and_checks_what_it_claims` (a line match); `test_the_ci_notice_prints_what_was_observed_and_warns_when_nothing_was` |
+| round 182, CI 2: a failure prints no `details`; ticks uncounted; the final's fields dropped; `details` on a pass too | `test_a_failing_check_prints_each_non_tick_row_and_the_ticks_after_its_verdict` (three), `test_a_passing_check_prints_its_summary_alone`: 1 failed, 1 passed each (`-k check_prints`) |
 | review: `run.sh` drops the `BST_TRACE_WRAPPER_CAP=1` pin (cap 4, pool 3) | the real-namespace test at 2, 4, 16: 3 failed, 17 passed |
 | review: the CI step back to `--jobserver auto` | `test_the_ci_pool_seeds_both_holders_on_any_core_count[1]`, `[2]` and the real-namespace `[2]`: 3 failed, 17 passed |
 | review: `BST_TRACE_WRAPPER_CAP=1` back on the CI capture line | `test_the_ci_step_stages_captures_and_checks_what_it_claims`: 1 failed, 19 passed |

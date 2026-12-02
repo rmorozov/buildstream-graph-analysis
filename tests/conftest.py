@@ -411,8 +411,8 @@ KNOWN_SKIP_REASONS = {
     "no host ld.gold apart from the pinned one": ("the second gold grammar needs a second gold", 0),
     # `UX-1487` review 4: the host ninja is one of the two real ninjas the argv grammar is read against.
     "no ninja on the host PATH": ("ninja 1.11 from the host beside the pinned 1.13", 0),
-    # `UX-1451`: the audit guard builds real pid namespaces; root or an unprivileged user namespace is needed.
-    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 0),
+    # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4).
+    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 11),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
     # `UX-1521`: the guard builds with -z pack-relative-relocs; 0 where the linker lacks it or emits no DT_RELR need.
     "the toolchain cannot link -z pack-relative-relocs": ("the DT_RELR floor guard needs a linker with the flag", 0),

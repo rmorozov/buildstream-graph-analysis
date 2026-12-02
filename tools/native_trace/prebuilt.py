@@ -183,11 +183,12 @@ def find(name: str, prebuilt_dir=None, source_dir=HERE):
 
 
 def build(dest: str, cc: list, source_dir: str = HERE) -> dict:
-    """Compile both into `dest` and stamp them; any compile failure raises, so a wheel never ships half."""
+    """Compile all three into `dest` and stamp them; any compile failure raises, so a wheel never ships half."""
     os.makedirs(dest, exist_ok=True)
     for argv in (
         hook_argv(cc, os.path.join(dest, "hook.so"), source_dir),
         spine_argv(cc, os.path.join(dest, "spine"), source_dir),
+        token_argv(cc, os.path.join(dest, "bga-token"), source_dir),
     ):
         result = subprocess.run(argv, capture_output=True, text=True)
         if result.returncode != 0:

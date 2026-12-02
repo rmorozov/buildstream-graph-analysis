@@ -695,6 +695,8 @@ MEDIUM = (
     "tests/unit/test_gnu_make_and_the_wrappers_share_one_ceiling.py",  # 5.6s
     # `UX-1451`: 8 real pid namespaces holding a wrapper. 2.28 / 1.23s single-process.
     "tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py",  # 1.8s
+    # `UX-1510`: 20 + up to 20 seeded walks of the pool's threads, 300 steps each. 2.13 / 2.27 / 2.43s single-process.
+    "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  # 2.3s
     # `UX-1374`: one clang wheel build. 6.37s single-process.
     "tests/unit/test_the_hook_compiles_with_any_available_compiler.py",  # 6.4s
     # `UX-1373`: two wheel builds, network for the build backend. 15.13 / 14.69 / 14.07s single-process.

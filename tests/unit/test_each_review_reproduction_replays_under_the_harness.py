@@ -72,6 +72,25 @@ def test_359_973_a_dead_holder_whose_pid_another_sandbox_reuses_credits_no_other
     harness.close()
 
 
+def test_359_422_a_pid_reused_between_the_audits_reads_is_not_refunded(tmp_path, monkeypatch):
+    harness = _harness(tmp_path, monkeypatch, solo=True)
+    first = harness.spawn()
+    harness.take(first, 3)
+    harness.acquire(first)
+    harness.run_to("audit", "kill")  # the tail read holds its acquire
+    harness.finish_client(first)
+    harness.reap(first)
+    harness.run_to("audit", "open", "refresh")  # no such pid: judged gone; the re-read is next
+    second = harness.spawn(pid=first.pid)  # the same key, a new process
+    harness.take(second, 2)
+    harness.acquire(second)
+    harness.tick("audit")
+    assert harness.refund == {} and harness.count(harness.vault) == 1
+    harness.finish_client(second)
+    assert _final(harness)["balanced"] is True
+    harness.close()
+
+
 def test_359_873_an_invocation_with_no_namespace_tag_credits_no_other_proxy(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, AB, unproxied=A)  # a's sandbox binds the vault itself
     _run(harness, "b.bst", max_jobs=2)
@@ -229,6 +248,19 @@ def test_362_1049_a_refund_refused_through_stop_never_reads_balanced_without_a_b
     harness.kill(holder)
     final = _final(harness, fault=lambda actor: "EIO" if actor.site == "write" else None)
     assert final["balanced"] is False and final["debt"] == 3
+    harness.close()
+
+
+def test_362_1049_a_refund_refused_through_stop_is_debt_with_a_broker_too(tmp_path, monkeypatch):
+    harness = _harness(tmp_path, monkeypatch, unproxied=A)  # a binds the vault: its dead holder is the audit's
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    holder = harness.spawn("a.bst")
+    harness.take(holder, 3)
+    harness.acquire(holder)
+    harness.kill(holder)
+    final = _final(harness, fault=lambda actor: "EIO" if actor.site == "write" else None)
+    assert final["source"] == "broker" and final["debt"] == 3 and final["outstanding"] == 0
     harness.close()
 
 

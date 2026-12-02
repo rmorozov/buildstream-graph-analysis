@@ -241,6 +241,21 @@ def test_a_grant_a_sibling_shim_read_leaves_no_request_open_when_the_first_withd
     assert harness.admit("a.bst", via="vault")
 
 
+def test_a_request_whose_shim_read_a_withdrawn_requests_token_is_not_granted_again(tmp_path, monkeypatch):
+    """Walk seed 837: the second shim reads the token granted after the first's last read, before the broker
+    reads the first's withdraw and the second's request in one scan; that request is already served."""
+    harness = _one(tmp_path, monkeypatch, ceiling=3, admission=True, twins=("a.bst",))
+    harness.start_sandbox("a.bst")
+    harness.run_to("admission", "write", "_put_tokens")  # the grant, parked at its write
+    harness.give_up("a.bst")  # its last read: empty
+    harness.tick("admission")  # the grant lands
+    harness.withdraw("a.bst")
+    harness.start_sandbox("a.bst#2")
+    assert harness.admit("a.bst#2")  # it reads that token before its request row is read
+    harness.tick("admission")  # the withdraw and the request, one scan; the vault holds 1
+    assert harness.count(harness.adm["a.bst"]) == 0 and harness.admit("a.bst", via="vault")
+
+
 def test_a_withdraw_drains_its_elements_surplus_and_leaves_a_siblings_grant(tmp_path, monkeypatch):
     harness = _one(tmp_path, monkeypatch, admission=True, twins=("a.bst",))
     holder = harness.spawn()

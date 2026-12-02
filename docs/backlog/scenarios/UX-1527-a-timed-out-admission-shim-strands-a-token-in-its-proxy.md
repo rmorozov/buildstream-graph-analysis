@@ -108,6 +108,17 @@ broker never hears of it, UX-1530's second sandbox); `give_up` is the last read,
 quiescence an element's FIFO may hold one token per shim with its request open, per withdraw row unread or
 undrained, and per request no withdraw row closes (ENOSPC, or killed waiting): more is a `Violation`.
 
+Second review (the integrator's walk, seeds 0-2999 at 35f326dc8): seeds 837 1086 2153 2218 2302 2426 2526
+2553 2823 left a token in a twin's FIFO. A twin read the token granted after its sibling's last read before the
+broker read its own request; the withdraw and that request met in one scan, the surplus was absorbed, and the
+request was granted again. A grant now waits while `_sent` >= `_asked` for its element.
+
+```text
+$ python3 walkrange.py 0 3000   # scratchpad; seeds 0-2999, 300 steps, this commit with UX-1532's
+seeds 0-2999: 37 failed [242, 419, ...]   # every one "judged nothing": each final row refused ENOSPC, as at 35f326dc8
+                                          # no Violation; 837 ... 2823 green
+```
+
 ### Mutations verified red and reverted
 
 | # | mutation | red | count |
@@ -131,3 +142,4 @@ pool, replay and fallback files (62 tests):
 | N6 | the shim waits with no request row | `test_a_shim_whose_request_row_is_refused_does_not_wait_on_the_fifo` | 1 failed, 61 passed |
 | N7 | the shim writes no withdraw row | `..._writes_no_withdraw` | 1 failed, 61 passed |
 | H2 | the harness's proxy bound off, under N2 | the sibling test, on its `_pending` assertion now | 1 failed, 61 passed |
+| C1 | grant with no `_sent` < `_asked` test | `test_a_request_whose_shim_read_a_withdrawn_requests_token_is_not_granted_again`, on the harness's `Violation`; walk seeds 837 ... 2823 | 1 failed, 64 passed |

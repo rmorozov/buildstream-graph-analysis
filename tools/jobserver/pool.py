@@ -1717,8 +1717,10 @@ class AdmissionBroker:
         for request in rank if self._pending and _drain_vault(self) else []:
             if self.unsent <= 0:
                 break
-            fd = self.proxy_fds.get(request["element"])
-            if fd is None or _put_tokens(fd, 1).unsent:
+            fd, element = self.proxy_fds.get(request["element"]), request["element"]
+            if fd is None or self._sent[element] >= self._asked[element]:  # a sibling read this request's token
+                continue
+            if _put_tokens(fd, 1).unsent:
                 continue
             self.unsent -= 1
             self._sent[request["element"]] += 1

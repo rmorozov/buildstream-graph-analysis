@@ -1656,28 +1656,52 @@ def _admitted_via_broker(
         fd = os.open(proxy_path, os.O_RDONLY | os.O_NONBLOCK)
     except OSError:
         return False
+    requests_path = os.path.join(broker_dir, "requests.jsonl")
     try:
-        requests_path = os.path.join(broker_dir, "requests.jsonl")
-        with contextlib.suppress(OSError), open(requests_path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"element": element, "pid": pid, "t": time.time()}) + "\n")
-        deadline = time.time() + timeout_s
-        while True:
-            remaining = deadline - time.time()
-            if remaining <= 0:
-                return False
-            try:
-                readable, _, _ = select.select([fd], [], [], remaining)
-            except OSError:
-                return False
-            if not readable:
-                return False
-            try:
-                if os.read(fd, 1):
-                    return True
-            except OSError:
-                return False
+        if not _append_request(requests_path, {"element": element, "pid": pid, "t": time.time()}):
+            return False  # no request row: a token in this FIFO is another request's
+        if _granted_within(fd, timeout_s) or _read_once(fd):
+            return True
+        # UX-1527: after its last read, so a withdraw row is a request that reads no more
+        _append_request(requests_path, {"event": "withdraw", "element": element, "pid": pid, "t": time.time()})
+        return False
     finally:
         os.close(fd)
+
+
+def _read_once(fd: int) -> bool:
+    try:
+        return bool(os.read(fd, 1))
+    except OSError:
+        return False
+
+
+def _append_request(requests_path: str, row: dict) -> bool:
+    try:
+        with open(requests_path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+    except OSError:
+        return False
+    return True
+
+
+def _granted_within(fd: int, timeout_s: float) -> bool:
+    deadline = time.time() + timeout_s
+    while True:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return False
+        try:
+            readable, _, _ = select.select([fd], [], [], remaining)
+        except OSError:
+            return False
+        if not readable:
+            return False
+        try:
+            if os.read(fd, 1):
+                return True
+        except OSError:
+            return False
 
 
 def _record_admission_wait(ledger_path: Optional[str], element: Optional[str], wait_us: int) -> None:

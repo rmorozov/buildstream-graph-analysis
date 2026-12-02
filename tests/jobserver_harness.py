@@ -72,6 +72,7 @@ _PROC_STAT = re.compile(r"/proc/(\d+)/stat")
 _WAKES = {"controller": 4, "audit": 1}  # ticks a second; the brokers' 10 is the default
 _QUIET = ("start", "wait", "join")  # sites between steps: no token is in a local variable there
 _BLOCKS = (*_QUIET, "poll")  # sites a real thread sleeps at: the scheduler moves on from them
+_WAITING = ("admitting", "withdrawing", "fallback")  # a shim waiting on its admission token
 _NAMES = {
     "PoolController._run": "controller",
     "PoolController._run_audit": "audit",
@@ -178,14 +179,24 @@ class Client:
 
 
 class Sandbox:
-    def __init__(self, element):
-        self.element, self.inv, self.ns, self.runs = element, None, None, 0
+    def __init__(self, element, twin=False):
+        self.element, self.twin, self.inv, self.ns, self.runs = element, twin, None, None, 0
         self.state, self.token, self.next_pid, self.tries, self.decided = "idle", 0, 5, 0, 0
+        self.withdrawals, self.unwithdrawn = [], 0  # its withdraw rows' indexes; requests no withdraw row closes
 
 
 class Harness:
     def __init__(
-        self, tmp_path, monkeypatch, seed=None, solo=False, elements=None, ceiling=10, admission=True, unproxied=()
+        self,
+        tmp_path,
+        monkeypatch,
+        seed=None,
+        solo=False,
+        elements=None,
+        ceiling=10,
+        admission=True,
+        unproxied=(),
+        twins=(),
     ):
         self.rng = random.Random(seed) if seed is not None else None
         self.cpu_rng = random.Random(f"cpu-{seed}")
@@ -197,9 +208,14 @@ class Harness:
         self.violations, self.sites, self.closed, self.final, self.after_close = [], {}, set(), None, False
         self.loss, self.refund, self.x_lost, self.minted, self.minted_in = {}, {}, 0, 0, {}
         self.clients, self.acquirer, self.next_host, self.pid_map = [], {}, 3000, {}
+        self.acquirers = {}  # key -> every client that wrote an acquire under it, a reused key's included
         self.free_pids, self.free_ns, self.next_ns, self.torn, self.seq, self.decided = [], [], 4026532000, None, 0, 0
+        self.complete = {}  # path -> rows whose write returned: a reader counting more read a torn one
+        self.lost_withdraws = 0  # a withdraw row the disk refused: its proxy may strand one token until stop
         self.attempts = {"controller": {}, "broker": {}}  # this audit pass's refunds: key -> [owed, landed]
         self.sandboxes = {e: Sandbox(e) for e in self.elements}
+        # a twin: the element's second shim (`<element>#2`), admission only - the broker never hears of it
+        self.sandboxes |= {f"{e}#2": Sandbox(e, twin=True) for e in twins}
         self.busy, self.total, self.cpu_script = 0, 0, []  # busy cores / capacity, one per tick
         self._patch(monkeypatch)
         self._build(admission and not solo)
@@ -316,19 +332,27 @@ class Harness:
             if client is None:
                 self.violations.append(f"{name} refunded {landed} to {key}, a key no client wrote")
                 return
-            unit = client.unit
+            shares, left = [], landed
+            for owner in dict.fromkeys((client, *self.acquirers.get(key, ()))):  # a reused host pid's dead holders
+                share = min(left, max(0, self._room(owner.unit)))
+                shares, left = shares + [(owner.unit, share)] * (share > 0), left - share
+            shares += [(client.unit, left)] * (left > 0)
             into = self.proxy_of.get(fd)
             if into is not None and client.fifo != fd:
                 self.violations.append(f"{name} refunded {client.key} of {client.sandbox} into {into}'s proxy")
         elif name == "_repay" and local.get("cause") == "sandbox_exit":
-            unit = ("E", local["element"])
+            shares = [(("E", local["element"]), landed)]
         else:
             return
-        self.refund[unit] = self.refund.get(unit, 0) + landed
-        if self.refund[unit] > self.loss.get(unit, 0):
-            self.violations.append(
-                f"{name} refunded {self.refund[unit]} for {unit}, which lost {self.loss.get(unit, 0)}"
-            )
+        for unit, share in shares:
+            self.refund[unit] = self.refund.get(unit, 0) + share
+            if self.refund[unit] > self.loss.get(unit, 0):
+                self.violations.append(
+                    f"{name} refunded {self.refund[unit]} for {unit}, which lost {self.loss.get(unit, 0)}"
+                )
+
+    def _room(self, unit):
+        return self.loss.get(unit, 0) - self.refund.get(unit, 0)
 
     def _close(self, fd):
         if fd in self.pool_fds:
@@ -408,7 +432,7 @@ class Harness:
         if str(path).startswith("/proc/"):
             return self._proc(str(path))
         if "a" in mode:
-            self._complete_torn()  # O_APPEND: an append waits for the row already being written
+            self._complete_torn(str(path))  # O_APPEND: an append waits for the row already being written
         return builtins.open(path, mode, *args, **kwargs)
 
     def _proc(self, path):
@@ -426,10 +450,11 @@ class Harness:
         table, unknown = {}, set()
         for box in self.sandboxes.values():
             if box.state == "running":
-                table[box.ns] = {1} | {c.pid for c in self.clients if c.alive and c.sandbox == box.element}
+                mine = () if box.twin else (c.pid for c in self.clients if c.alive and c.sandbox == box.element)
+                table[box.ns] = {1} | set(mine)
         if fault == "partial":
-            for box in sorted(self.sandboxes.values(), key=lambda b: b.element):
-                live = sorted(c.pid for c in self.clients if c.alive and c.sandbox == box.element)
+            for box in sorted(self.sandboxes.values(), key=lambda b: (b.element, b.twin)):
+                live = sorted(c.pid for c in self.clients if c.alive and c.sandbox == box.element and not box.twin)
                 if box.state == "running" and live:
                     table[box.ns].discard(live[-1])  # its status unreadable: the namespace is not vouched for
                     unknown.add(box.ns)
@@ -449,7 +474,7 @@ class Harness:
 
     def _host_pids(self):
         """Every host pid `kill(pid, 0)` answers: shims and sandboxes, host wrappers, alive or zombie."""
-        boxes = {b.inv for b in self.sandboxes.values() if b.state in ("admitting", "running", "zombie")}
+        boxes = {b.inv for b in self.sandboxes.values() if b.state in (*_WAITING, "running", "zombie")}
         return boxes | {c.pid for c in self.clients if c.sandbox is None and (c.alive or c.zombie)}
 
     def _zombie_pids(self):
@@ -601,6 +626,12 @@ class Harness:
     def check(self):
         if self.violations:
             raise Violation(f"{self.violations[0]}; last steps {self.trace[-12:]}")
+        for worker, attr, path in (
+            (self.broker, "_decisions_read", "decisions"),
+            (self.admission, "_requests_read", "requests"),
+        ):
+            if worker is not None and getattr(worker, attr) > self.complete.get(getattr(self, path), 0):
+                raise Violation(f"{attr} {getattr(worker, attr)} counts a torn row; last steps {self.trace[-12:]}")
         if self.after_close:
             return
         books = self.books()
@@ -624,6 +655,17 @@ class Harness:
             out = self.count(fd) + sum(c.held for c in self.clients if c.alive and c.fifo == fd)
             if out > lent + self.minted_in.get(element, 0):
                 raise Violation(f"{element}'s proxy and holders have {out}, lent {lent}; last {self.trace[-12:]}")
+        for element, fd in self.adm.items():
+            if self.count(fd) > self._readable(element):
+                raise Violation(f"{element}'s admission proxy holds a token no shim will read; last {self.trace[-12:]}")
+
+    def _readable(self, element):
+        """Tokens its admission proxy may hold: one per shim whose request is open, one per withdraw row
+        the broker has yet to read or drain for, one per request whose shim left no withdraw row."""
+        admission, boxes = self.admission, [b for b in self.sandboxes.values() if b.element == element]
+        unread = sum(i >= admission._requests_read for box in boxes for i in box.withdrawals)
+        undrained = sum(e == element for e, _pid in admission._withdrawn)
+        return sum((b.state in ("admitting", "withdrawing")) + b.unwithdrawn for b in boxes) + unread + undrained
 
     def books(self):
         workers = [w for w in (self.broker, self.admission) if w is not None]
@@ -680,39 +722,65 @@ class Harness:
     def _append(self, path, row, torn=False, by=None):
         """One shim or wrapper row; `torn`, a reader sees its first half until `by`'s write returns."""
         self._complete_torn(path)
+        torn = torn and self.torn is None  # one write in flight at a time
+        index = self.complete.setdefault(path, 0)
+        self.complete[path] += 0 if torn else 1
         line = json.dumps(row) + "\n"
         cut = len(line) // 2 if torn else len(line)
         with builtins.open(path, "a", encoding="utf-8") as handle:
             handle.write(line[:cut])
         if cut < len(line):
             self.torn = (path, line[cut:], by)
+        return index
 
     def _complete_torn(self, path=None):
         if self.torn is not None and path in (None, self.torn[0]):
             (torn_path, rest, _by), self.torn = self.torn, None
             with builtins.open(torn_path, "a", encoding="utf-8") as handle:
                 handle.write(rest)
+            self.complete[torn_path] += 1
 
-    def start_sandbox(self, element):
+    def _torn(self, torn):
+        """A shim row torn as given, else at `TORN_P` in a walk."""
+        return torn if torn is not None else self.rng is not None and self.rng.random() < TORN_P
+
+    def start_sandbox(self, key, torn=None):
         """A shim starts it: a host pid and a pid namespace, either one perhaps a reaped one's."""
-        box = self.sandboxes[element]
+        box = self.sandboxes[key]
         box.state, box.inv, box.ns, box.next_pid, box.tries = "admitting", self._alloc_pid(), self._alloc_ns(), 5, 0
         box.runs += 1
-        if element in self.adm:  # the shim asks only through a FIFO the tracer made
-            self._append(self.requests, {"element": element, "pid": box.inv, "t": self.clock})
+        if box.element in self.adm:  # the shim asks only through a FIFO the tracer made
+            row = {"element": box.element, "pid": box.inv, "t": self.clock}
+            self._append(self.requests, row, self._torn(torn), box)
 
-    def admit(self, element, via="proxy", max_jobs=4):
+    def admit(self, key, via="proxy", max_jobs=4, torn=None):
         """Its admission token from its own proxy or the vault - or, `via=None`, a sandbox with no admission pool."""
-        box = self.sandboxes[element]
+        box = self.sandboxes[key]
         if via is not None:
-            if not self._take(self.adm[element] if via == "proxy" else self.vault, 1):
+            if not self._take(self.adm[box.element] if via == "proxy" else self.vault, 1):
                 return False
             box.token = 1
         box.state = "running"
-        if self.broker is not None:
-            self._append(self.decisions, {"element": element, "decision": "jobserver", "max_jobs": max_jobs})
+        if self.broker is not None and not box.twin:
+            row = {"element": box.element, "decision": "jobserver", "max_jobs": max_jobs}
+            self._append(self.decisions, row, self._torn(torn), box)
             box.decided = self.decided = self.decided + 1
         return True
+
+    def give_up(self, key):
+        """The shim's grant wait times out: its one non-blocking read admits it, else its withdraw row is due."""
+        if not self.admit(key):
+            self.sandboxes[key].state = "withdrawing"
+
+    def withdraw(self, key, lost=False, torn=None):
+        """Its withdraw row (`lost`: the disk refused it), after its last read; it blocks on the vault."""
+        box = self.sandboxes[key]
+        if lost:
+            box.unwithdrawn, self.lost_withdraws = box.unwithdrawn + 1, self.lost_withdraws + 1
+        else:
+            row = {"event": "withdraw", "element": box.element, "pid": box.inv, "t": self.clock}
+            box.withdrawals.append(self._append(self.requests, row, self._torn(torn), box))
+        box.state = "fallback"
 
     def spawn(self, element=None, tagged=True, nspid=True, pid=None):
         """A wrapper process: in `element`'s sandbox (its own pid namespace) or, with None, on the host - as
@@ -748,6 +816,7 @@ class Harness:
         client.acquired = 2 if refuse else 1
         if not refuse:
             self.acquirer[client.key] = client
+            self.acquirers.setdefault(client.key, []).append(client)
             self._append(self.ledger, self._row(client, "acquire"), torn, client)
         client.state = "acquired"
 
@@ -804,30 +873,30 @@ class Harness:
             "element": client.element,
         }
 
-    def exit_sandbox(self, element, reap=True):
+    def exit_sandbox(self, key, reap=True):
         """Its processes die with it; the sandbox is a zombie until its shim reaps it (`reap_sandbox`)."""
-        box = self.sandboxes[element]
+        box = self.sandboxes[key]
         for client in self.clients:
-            if client.sandbox == element:
+            if client.sandbox == box.element and not box.twin:
                 self._die(client)
         box.state = "zombie"
         if reap:
-            self.reap_sandbox(element)
+            self.reap_sandbox(key)
 
-    def reap_sandbox(self, element):
+    def reap_sandbox(self, key):
         """The shim reaps it: its admission token home, its pid and namespace free, then its `.done` marker."""
-        box = self.sandboxes[element]
+        box = self.sandboxes[key]
         if box.token:
             os.write(self.vault, b"+")
         box.state, box.token = "exited", 0
         self.free_pids.append(box.inv)
         self.free_ns.append(box.ns)
-        if element in self.proxies:
-            (self.tmp / "px" / f"{element}.done").touch()
+        if box.element in self.proxies and not box.twin:
+            (self.tmp / "px" / f"{box.element}.done").touch()
 
-    def rerun(self, element):
+    def rerun(self, key):
         """The element's sandbox runs again: a new shim, a new or recycled pid and namespace, pids from 5."""
-        self.sandboxes[element].state = "idle"
+        self.sandboxes[key].state = "idle"
 
     #: Left out of the walk, each a defect its own test replays: a proxied element's second sandbox
     #: (`_exit_once` takes one `.done` per element), and an exit before the broker reads its decision row.
@@ -838,27 +907,37 @@ class Harness:
 
     def _world_step(self):
         rng, events = self.rng, []
-        running = [b for b in self.sandboxes.values() if b.state in ("admitting", "running")]
-        for box in self.sandboxes.values():
-            if box.state == "idle" and len(running) < 4:
-                events.append((self.start_sandbox, box.element))
+        running = [b for b in self.sandboxes.values() if b.state in (*_WAITING, "running")]
+        for key, box in self.sandboxes.items():
+            if self.torn is not None and self.torn[2] is box:
+                events.append((self._complete_torn,))  # the shim's write returns before it does anything else
+            elif box.state == "idle" and len(running) < 4:
+                events.append((self.start_sandbox, key))
             elif box.state == "admitting":
-                box.tries += 1  # the shim's 5 s grant wait is 50 broker ticks: fallback is rare
-                fallback = box.element not in self.adm or (box.tries > 4 and rng.random() < 0.2)
-                via = "vault" if fallback else "proxy"
-                events.append((self.admit, box.element, via))
+                box.tries += 1  # the shim's 5 s grant wait is 50 broker ticks: a give-up is rare
+                if box.element not in self.adm:
+                    events.append((self.admit, key, "vault"))
+                elif box.tries > 4 and rng.random() < 0.2:
+                    events.append((self.give_up, key))
+                else:
+                    events.append((self.admit, key, "proxy"))
+            elif box.state == "withdrawing":
+                events.append((self.withdraw, key, rng.random() < FAULT_P))
+            elif box.state == "fallback":
+                events.append((self.admit, key, "vault"))
             elif box.state == "running":
-                events.append((self._spawn_random, box.element))
-                if box.next_pid > 5 and self._may_exit(box) and rng.random() < 0.35:
-                    events.append((self.exit_sandbox, box.element, rng.random() < 0.5))
+                if not box.twin:
+                    events.append((self._spawn_random, box.element))
+                if (box.twin or box.next_pid > 5) and self._may_exit(box) and rng.random() < 0.35:
+                    events.append((self.exit_sandbox, key, rng.random() < 0.5))
             elif box.state == "zombie" and rng.random() < REAP_P:
-                events.append((self.reap_sandbox, box.element))
+                events.append((self.reap_sandbox, key))
             elif (
                 box.state == "exited"
                 and rng.random() < RERUN_P
-                and (self.rerun_proxied or box.element not in self.proxies)
+                and (self.rerun_proxied or box.twin or box.element not in self.proxies)
             ):
-                events.append((self.rerun, box.element))
+                events.append((self.rerun, key))
         if self.solo:
             events.append((self._spawn_random, None))
         for client in self.clients:
@@ -904,16 +983,18 @@ class Harness:
 
     def end_build(self):
         """bst exits: every sandbox exits and is reaped, a host wrapper finishes or dies (a zombie stays one)."""
+        self._complete_torn()  # the write in flight returns first
         for _ in range(3):
             if all(self._may_exit(box) for box in self.sandboxes.values() if box.state == "running"):
                 break
             self.tick("broker")  # `exit_undecided`: no sandbox exits before its decision row is read
-        for box in self.sandboxes.values():
+        for key, box in self.sandboxes.items():
             if box.state == "running":
-                self.exit_sandbox(box.element)
+                self.exit_sandbox(key)
             elif box.state == "zombie":
-                self.reap_sandbox(box.element)
-            elif box.state == "admitting":
+                self.reap_sandbox(key)
+            elif box.state in _WAITING:
+                box.unwithdrawn += box.state != "fallback"  # killed with its request open: no withdraw row
                 box.state = "gave up"
         for client in self.clients:
             if client.alive:
@@ -957,7 +1038,9 @@ class Harness:
 def walk(tmp_path, monkeypatch, seed, steps=300):
     """One seed: `steps` seeded steps, the build's end, stop under faults, close; checked throughout."""
     tmp_path.mkdir(parents=True, exist_ok=True)
-    harness = Harness(tmp_path, monkeypatch, seed=seed, solo=seed % 5 == 4, unproxied=("h.bst", "p.bst"))
+    harness = Harness(
+        tmp_path, monkeypatch, seed=seed, solo=seed % 5 == 4, unproxied=("h.bst", "p.bst"), twins=("a.bst", "b.bst")
+    )
     for _ in range(steps):
         harness.step()
     harness.end_build()

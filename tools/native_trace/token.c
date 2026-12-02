@@ -5,10 +5,11 @@
  * takes up to N tokens from the pool `MAKEFLAGS` names, appends `acquire`,
  * forks the wrapper again with `BGA_TOKEN_GRANT=T:<this pid>:<width>`, waits
  * for it, appends `release`, then writes back exactly the bytes it read.
- * INT, TERM, HUP and CHLD stay blocked from the first instruction to exit,
- * so no signal lands between a read and its row or between a row and its
- * bytes: one that arrives is forwarded to the tool and re-raised once the
- * books close. The rows and their order are docs/design/jobserver-protocol.md;
+ * Every catchable signal whose default kills (`caught`, the realtime ones)
+ * and CHLD stay blocked from the first instruction to exit, so no signal
+ * lands between a read and its row or between a row and its bytes: one that
+ * arrives is forwarded to the tool and re-raised once the books close. The
+ * rows and their order are docs/design/jobserver-protocol.md;
  * static, like the spine, because a sandbox may have no dynamic loader.
  */
 #define _GNU_SOURCE
@@ -18,6 +19,7 @@
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +33,9 @@
 #ifndef O_CLOEXEC
 #define O_CLOEXEC 02000000
 #endif
+#ifndef SIGSTKFLT
+#define SIGSTKFLT SIGHUP /* an arch without it: a repeat is a no-op */
+#endif
 #ifndef CPU_COUNT
 #define CPU_COUNT(set) 1
 #endif
@@ -42,6 +47,35 @@
 static const char *g_tool = "";
 static const char *g_ledger;
 static char g_pidns[256];
+
+/* A write's own SIGPIPE or SIGXFSZ, blocked here, is its errno (EPIPE, EFBIG), never a signal held for the tool. */
+static ssize_t quiet_write(int fd, const void *buf, size_t n)
+{
+    sigset_t before, own;
+    sigemptyset(&before);
+    sigpending(&before);
+    ssize_t w = write(fd, buf, n);
+    int e = errno, s = w < 0 && e == EPIPE ? SIGPIPE : w < 0 && e == EFBIG ? SIGXFSZ : 0;
+    if (s && !sigismember(&before, s)) {
+        struct timespec zero = {0, 0};
+        sigemptyset(&own);
+        sigaddset(&own, s);
+        sigtimedwait(&own, NULL, &zero);
+    }
+    errno = e;
+    return w;
+}
+
+static void say(const char *fmt, ...)
+{
+    char line[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    if (n > 0)
+        quiet_write(2, line, (size_t)n < sizeof line ? (size_t)n : sizeof line - 1);
+}
 
 static void put(char *row, size_t *n, const char *s)
 {
@@ -99,7 +133,7 @@ static int ledger_row(const char *kind, long tokens)
     int fd = open(g_ledger, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0666);
     if (fd < 0)
         return -1;
-    ssize_t w = write(fd, row, n);
+    ssize_t w = quiet_write(fd, row, n);
     close(fd);
     return w == (ssize_t)n ? 0 : -1;
 }
@@ -259,7 +293,7 @@ static int give_back(int fd, const char *buf, long n)
     return 0;
 }
 
-/* A held INT, TERM or HUP, consumed, or 0. */
+/* A held signal other than CHLD, consumed, or 0. */
 static int pending(const sigset_t *catch)
 {
     sigset_t only = *catch;
@@ -280,6 +314,14 @@ static void reraise(int sig)
     _exit(128 + sig);
 }
 
+/* A signal ignored on entry stays ignored, as a shell's trap left it (nohup's HUP). */
+static void hold(sigset_t *set, int sig)
+{
+    struct sigaction sa;
+    if (sigaction(sig, NULL, &sa) == 0 && sa.sa_handler != SIG_IGN)
+        sigaddset(set, sig);
+}
+
 static int usage(void)
 {
     fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n", stderr);
@@ -288,17 +330,17 @@ static int usage(void)
 
 int main(int argc, char **argv)
 {
-    static const int caught[] = {SIGINT, SIGTERM, SIGHUP};
+    /* signal(7)'s Term and Core defaults but KILL and the synchronous faults (SEGV BUS ILL FPE TRAP SYS). */
+    static const int caught[] = {SIGHUP,  SIGINT,  SIGQUIT,   SIGABRT, SIGUSR1, SIGUSR2, SIGPIPE, SIGALRM,
+                                 SIGTERM, SIGSTKFLT, SIGXCPU, SIGXFSZ, SIGVTALRM, SIGPROF, SIGIO, SIGPWR};
     sigset_t catch, old;
     struct sigaction chld;
     sigemptyset(&catch);
     sigaddset(&catch, SIGCHLD);
-    for (size_t k = 0; k < sizeof caught / sizeof caught[0]; k++) {
-        struct sigaction sa;
-        /* A signal ignored on entry stays ignored, as a shell's trap left it (nohup's HUP). */
-        if (sigaction(caught[k], NULL, &sa) == 0 && sa.sa_handler != SIG_IGN)
-            sigaddset(&catch, caught[k]);
-    }
+    for (size_t k = 0; k < sizeof caught / sizeof caught[0]; k++)
+        hold(&catch, caught[k]);
+    for (int s = SIGRTMIN; s <= SIGRTMAX; s++)
+        hold(&catch, s);
     sigprocmask(SIG_BLOCK, &catch, &old);
     sigaction(SIGCHLD, NULL, &chld);
     signal(SIGCHLD, SIG_DFL);
@@ -343,8 +385,7 @@ int main(int argc, char **argv)
         vault = -1;
     }
     if (vault < 0) {
-        fprintf(stderr, "bga: %s: jobserver unavailable (%s): running on the implicit token\n", g_tool,
-                auth ? auth : "");
+        say("bga: %s: jobserver unavailable (%s): running on the implicit token\n", g_tool, auth ? auth : "");
         ledger_row("unavailable", 0);
     } else {
         held = take(vault, buf, cap, budget);
@@ -364,7 +405,7 @@ int main(int argc, char **argv)
         _exit(127);
     }
     if (child < 0 && !sig)
-        fprintf(stderr, "bga: %s: cannot fork: %s\n", g_tool, strerror(errno));
+        say("bga: %s: cannot fork: %s\n", g_tool, strerror(errno));
     while (child > 0) {
         int s = sigwaitinfo(&catch, NULL);
         if (s == SIGCHLD) {
@@ -383,10 +424,10 @@ int main(int argc, char **argv)
     /* The owner's order (UX-1460 review): the row, then the bytes; a refused row under an auditor keeps them. */
     int kept = 0;
     if (acquired == 1 && ledger_row("release", held) != 0 && held > 0 && audited && strcmp(audited, "1") == 0) {
-        fprintf(stderr, "bga: %s: the release row was refused; %ld token(s) left to the leak audit\n", g_tool, held);
+        say("bga: %s: the release row was refused; %ld token(s) left to the leak audit\n", g_tool, held);
         kept = 1;
     } else if (held > 0 && give_back(vault, buf, held) != 0) {
-        fprintf(stderr, "bga: %s: %ld token(s) could not be written back\n", g_tool, held);
+        say("bga: %s: %ld token(s) could not be written back\n", g_tool, held);
         kept = 1;
     }
     sig = sig ? sig : pending(&catch);

@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1510` | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py`, `tests/unit/test_the_protocol_names_every_row_kind.py`
+**Guard:** `tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py`, `tests/unit/test_the_protocol_names_every_row_kind.py`, `tests/unit/test_a_wrapper_reaches_its_token_helper_or_runs_at_width_one.py`
 
 ## Motivation
 
@@ -49,14 +49,17 @@ the pre-fix reds those rows already record. The Required Fix's order (bytes back
 
 ```text
 Route:     the wrapper does the argv-free work (guard, find real, probe, auth) and execs `$BGA_TOKEN run --tool T
-           --cap N --budget-ms M -- "$0" "$@"`; bga-token (static C, same pid) blocks INT/TERM/HUP/CHLD, parses
+           --cap N --budget-ms M -- "$0" "$@"`; bga-token (static C, same pid) blocks CHLD and every catchable
+           signal whose default kills (session, verifier H3: signal(7)'s Term and Core rows and the realtime ones,
+           less KILL and the faults SEGV BUS ILL FPE TRAP SYS), parses
            fifo:/R,W/--jobserver-fds, checks one FIFO by st_dev+st_ino, opens a fresh O_RDWR description, polls to
            the deadline, reads <= cap bytes once, appends `acquire` in one O_APPEND write, forks a child that sets
            BGA_TOKEN_GRANT=T:<helper pid>:<held+1>, restores the mask and execs the wrapper; the wrapper honours the
            grant only when it names its own tool and $PPID, unsets it, and `bga_launch exec <width>`; the helper
            forwards a held signal to the child, waits, appends `release` (refused + AUDITED=1: keeps the bytes,
            exits 1), writes the exact bytes back, then re-raises a held signal or exits with the child's status.
-           Untrusted auth: `unavailable`, width 1. $BGA_TOKEN missing or not executable: `unavailable`, width 1
+           Untrusted auth: `unavailable`, width 1. $BGA_TOKEN missing or not an executable file: `unavailable`,
+           width 1
 Rejected:  an argv placeholder (gold's width-1 form is one word, width>1 is four-five, _common.sh:377-381: the count
            of words depends on the width); the helper owning argv (Out of Scope: argv pinning stays in shell); a
            shell fallback (keeps the race the owner's direction removes); BGA_WRAPPER_FORK on the child (trips :705)
@@ -146,3 +149,31 @@ $ python3 -m pytest -n 2 -q <230 files dev_touching.py --base d9dfad9a8 names th
 | ignore `BST_TRACE_JOBSERVER_AUDITED` | named seed 362-98, walk | 4 failed, 22 passed |
 | protocol: the C scanner skips a kind it cannot read | `test_a_c_kind_the_scanner_cannot_read_fails_loudly` | 4 failed, 17 passed |
 | protocol: `C_WRITERS = ()` | both-ways table check, derivation | 2 failed, 19 passed |
+
+**Verifier holds H2-H5** (opus verifier at 5cace25c4). The walk's tool is now Python that blocks every signal, writes
+`ready`, and records the first one and its sender (`si_pid`); every `CATCHABLE` signal is sent to the helper alone at
+the wait (after `ready`), and at the acquire and release appends. The grant child re-runs as `<shell> "$0"` when `$0`
+has no `/` or no +x (`/proc/$$/exe`, else `$BASH`, else `/bin/sh`); a +x wrapper re-runs under its shebang's
+`/bin/sh` even when bash ran it, as before. Gap: this commit's guards against 5cace25c4's `token.c` and `_common.sh`:
+
+```text
+$ python3 -m pytest -n 1 -q <the two guard files>          (5cace25c4's token.c and _common.sh)
+141 failed, 30 passed   (wait site 44 = 47 but INT TERM HUP; acquire/release 88; walk 6; named xfsz 2; fsize 1)
+4 failed, 6 passed      (no-x under dash and bash: rc 127; BGA_TOKEN a directory under dash and bash: rc 126)
+$ python3 -m pytest -n 1 -q <the same, this commit>
+171 passed in 16.78s; 10 passed in 2.79s
+clean run's sites: poll vault, read vault, getpid, openat, sigpending, write ledger acquire, close, getpid,
+  sigtimedwait, clone, sigtimedwait, wait4, getpid, openat, sigpending, write ledger release, close, write vault,
+  sigtimedwait, exit_group
+seeds 0-19 picked: deadline 4, toolkill 3, SIGKILL 2, EAGAIN 2, short 2, ENOSPC 1, fsize 1, SIGQUIT 1, SIGRTMIN+n 4
+```
+
+| mutation (`tokens` the walk's file, `wrapper` the width-one file) | reddened | count |
+|---|---|---|
+| delete `kill(child, s)` (H2) | every wait-site test: the tool never names the helper | 47 failed, 124 passed |
+| drop SIGINT from `caught[]` (H2) | SIGINT at the wait, the acquire and the release | 3 failed, 168 passed |
+| `caught[]` back to INT TERM HUP, no realtime loop (H3) | the 44 others at all three sites, walk, named, fsize | 141 failed, 30 passed |
+| drop SIGXFSZ from `caught[]` (H4) | fsize named and prefilled, XFSZ at three sites, walk | 7 failed, 164 passed |
+| `quiet_write` keeps its own SIGXFSZ (H4) | fsize named (rc -25, not 1), prefilled (no fork), walk | 4 failed, 167 passed |
+| wrapper: `BGA_TOKEN` checked with `-x` alone (H5a) | the directory case, dash and bash | 2 failed, 8 passed |
+| wrapper: re-run by `"$0"` always (H5b) | the no-x case, dash and bash | 2 failed, 8 passed |

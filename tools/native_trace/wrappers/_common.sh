@@ -639,11 +639,18 @@ bga_run_wrapped() {
         bga_launch client 0 "$@"
     fi
     # UX-1512: the helper takes, records and returns the tokens; without one the tool runs on its implicit token.
-    if [ -z "${BGA_TOKEN:-}" ] || [ ! -x "$BGA_TOKEN" ]; then
+    if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
         echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): running on the implicit token" >&2
         bga_ledger unavailable || :
         bga_launch exec 1 "$@"
     fi
+    # The grant child is this wrapper again: by path when that runs (its shebang's /bin/sh, under bash too), else by this shell.
+    set -- "$0" "$@"
+    case $1 in */*) [ -f "$1" ] && [ -x "$1" ] ;; *) false ;; esac || {
+        bga_sh=$(readlink "/proc/$$/exe" 2>/dev/null) || bga_sh=
+        [ -f "$bga_sh" ] && [ -x "$bga_sh" ] || bga_sh=${BASH:-/bin/sh}
+        set -- "$bga_sh" "$@"
+    }
     exec "$BGA_TOKEN" run --tool "$bga_tool" --cap "${BST_TRACE_WRAPPER_CAP:-}" \
-        --budget-ms "${BGA_WRAPPER_ACQUIRE_MS:-50}" -- "$0" "$@"
+        --budget-ms "${BGA_WRAPPER_ACQUIRE_MS:-50}" -- "$@"
 }

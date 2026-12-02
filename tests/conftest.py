@@ -407,7 +407,7 @@ KNOWN_SKIP_REASONS = {
     ),
     "golden has no Plane 2 sibling to lose": ("a fixture-shape gate: the clause needs a run with both planes", 0),
     # `UX-1450`: the signal guard runs the wrapper under dash and bash; both are on every CI image.
-    "the ptrace fault walk reads x86_64 registers": ("UX-1512's walk of the token helper; CI is x86_64", 26),
+    "the ptrace fault walk reads x86_64 registers": ("UX-1512's walk of the token helper; CI is x86_64", 171),
     "this shell is not installed on the host": ("dash and bash each run the wrapper; a host may lack one", 0),
     # `UX-1456`: the host's make is the jobserver the wrappers must honour; every CI image has it.
     "GNU make is not installed on the host": ("make is the reference jobserver, not a dependency", 0),

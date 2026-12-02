@@ -1655,22 +1655,31 @@ def _admitted_via_broker(
         return False
     requests_path = os.path.join(broker_dir, "requests.jsonl")
     try:
-        _append_request(requests_path, {"element": element, "pid": pid, "t": time.time()})
-        if _granted_within(fd, timeout_s):
+        if not _append_request(requests_path, {"element": element, "pid": pid, "t": time.time()}):
+            return False  # no request row: a token in this FIFO is another request's
+        if _granted_within(fd, timeout_s) or _read_once(fd):
             return True
-        # UX-1527: withdrawn, the broker drains this proxy; a grant that landed first is read here, once
+        # UX-1527: after its last read, so a withdraw row is a request that reads no more
         _append_request(requests_path, {"event": "withdraw", "element": element, "pid": pid, "t": time.time()})
-        try:
-            return bool(os.read(fd, 1))
-        except OSError:
-            return False
+        return False
     finally:
         os.close(fd)
 
 
-def _append_request(requests_path: str, row: dict) -> None:
-    with contextlib.suppress(OSError), open(requests_path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(row) + "\n")
+def _read_once(fd: int) -> bool:
+    try:
+        return bool(os.read(fd, 1))
+    except OSError:
+        return False
+
+
+def _append_request(requests_path: str, row: dict) -> bool:
+    try:
+        with open(requests_path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+    except OSError:
+        return False
+    return True
 
 
 def _granted_within(fd: int, timeout_s: float) -> bool:

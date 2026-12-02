@@ -7,6 +7,7 @@ rather than imported, so the pool never reaches back for them.
 """
 
 import array
+import collections
 import contextlib
 import dataclasses
 import errno
@@ -1636,7 +1637,11 @@ class AdmissionBroker:
         self.ledger_path = ledger_path
         self._requests_read = self._requests_offset = 0  # complete rows; the byte after the last
         self._pending: list[dict] = []
-        self._withdrawn: dict = {}  # UX-1527: element -> pid of a withdrawn request whose proxy is owed a drain
+        # UX-1527: per element, tokens put in its FIFO and not drained never exceed requests no withdraw closed
+        self._asked: collections.Counter = collections.Counter()  # element -> requests read, not withdrawn
+        self._sent: collections.Counter = collections.Counter()  # element -> tokens put in its FIFO, not drained
+        self._open: collections.Counter = collections.Counter()  # (element, pid) -> requests read, not withdrawn
+        self._withdrawn: list = []  # (element, pid) of withdraw rows read and not yet drained for
         self.grants = 0
         self.unsent = 0  # UX-1462 review 3: read from the vault, refused on the way back
         self.unknown: Optional[str] = None  # UX-1462 review 5: why its stop could not count every token
@@ -1660,21 +1665,41 @@ class AdmissionBroker:
             if element is None or pid is None:
                 continue
             if row.get("event") == "withdraw":
-                self._pending = [r for r in self._pending if (r["element"], r["pid"]) != (element, pid)]
-                self._withdrawn[element] = pid
+                self._withdraw(element, pid)
                 continue
+            self._open[element, pid] += 1
+            self._asked[element] += 1
             self._pending.append({"element": element, "pid": pid, "t": row.get("t", 0.0)})
         self._requests_read += len(rows)
 
+    def _withdraw(self, element: str, pid) -> None:
+        """UX-1527: a withdrawn shim reads its FIFO no more. Its request if still pending, else one of its
+        element's (a sibling read its grant), else a token is surplus and `_drain_withdrawn` takes it."""
+        if not self._open[element, pid]:
+            return  # closes no request read
+        self._open[element, pid] -= 1
+        self._asked[element] -= 1
+        mine = [r for r in self._pending if r["element"] == element]
+        if mine:
+            own = [r for r in mine if r["pid"] == pid]
+            self._pending.remove((own or mine)[-1])
+        self._withdrawn.append((element, pid))
+
     def _drain_withdrawn(self) -> None:
-        """UX-1527: a withdrawn shim reads its proxy no more - what a grant left there, before or after its
-        last read, goes to unsent; a read failing past its tries raises and the drain waits for the next tick."""
-        for element, pid in list(self._withdrawn.items()):
-            before, fd = self.unsent, self.proxy_fds.get(element)
-            if fd is not None:
-                _drain_into_unsent(self, fd)
-            del self._withdrawn[element]
-            row = {"event": "admission_withdrawn", "element": element, "pid": pid, "tokens": self.unsent - before}
+        """UX-1527: each withdraw drains its element's surplus (`_sent` over `_asked`) into unsent; a read
+        failing past its tries raises and the drain waits for the next tick."""
+        while self._withdrawn:
+            element, pid = self._withdrawn[0]
+            fd, drained = self.proxy_fds.get(element), 0
+            while fd is not None and self._sent[element] > self._asked[element]:
+                got = len(_read_tokens(fd, self._sent[element] - self._asked[element]))
+                if not got:
+                    break
+                self.unsent += got
+                self._sent[element] -= got
+                drained += got
+            self._withdrawn.pop(0)
+            row = {"event": "admission_withdrawn", "element": element, "pid": pid, "tokens": drained}
             self._log(row | {"t": time.time()})
 
     def tick(self) -> None:
@@ -1696,6 +1721,7 @@ class AdmissionBroker:
             if fd is None or _put_tokens(fd, 1).unsent:
                 continue
             self.unsent -= 1
+            self._sent[request["element"]] += 1
             self._pending.remove(request)  # at once: a tick that raises later never admits it twice
             self.grants += 1
             self._log(

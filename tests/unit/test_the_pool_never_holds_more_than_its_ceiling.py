@@ -203,8 +203,8 @@ def test_three_timed_out_admission_requests_strand_no_token(tmp_path, monkeypatc
         harness.start_sandbox(element)
     harness.tick("admission")
     for element in ELEMENTS:
-        harness.give_up(element)
-        harness.last_read(element)
+        harness.give_up(element)  # its last read: empty
+        harness.withdraw(element)
     harness.give_back(holder)
     harness.tick("admission")
     assert harness.count(harness.vault) == 3 and [harness.count(harness.adm[e]) for e in ELEMENTS] == [0, 0, 0]
@@ -216,26 +216,69 @@ def test_a_grant_after_the_shims_last_read_goes_home(tmp_path, monkeypatch):
     harness = _one(tmp_path, monkeypatch, admission=True)
     harness.start_sandbox("a.bst")
     harness.run_to("admission", "write", "_put_tokens")  # the grant, parked at its write into a.bst's proxy
-    harness.give_up("a.bst")
-    harness.last_read("a.bst")  # empty: it falls back to the vault
+    harness.give_up("a.bst")  # its last read: empty
+    harness.withdraw("a.bst")  # it falls back to the vault
     harness.tick("admission")  # the grant lands after that last read
     harness.tick("admission")
     assert harness.count(harness.vault) == 3 and harness.count(harness.adm["a.bst"]) == 0
     assert harness.admit("a.bst", via="vault")
 
 
-def test_a_timed_out_shim_withdraws_then_takes_a_grant_that_landed(tmp_path, monkeypatch):
+def test_a_grant_a_sibling_shim_read_leaves_no_request_open_when_the_first_withdraws(tmp_path, monkeypatch):
+    """Scenario B: two shims of a.bst share its FIFO; the second reads the token ranked for the first, which
+    withdraws. The withdraw closes the second's request, so the token the second returns stays home."""
+    harness = _one(tmp_path, monkeypatch, ceiling=2, admission=True, twins=("a.bst",))
+    harness.start_sandbox("a.bst")
+    harness.start_sandbox("a.bst#2")
+    harness.tick("admission")  # the pool's one token, ranked for the first request
+    assert harness.admit("a.bst#2")  # the second shim reads it
+    harness.give_up("a.bst")  # its last read: empty
+    harness.withdraw("a.bst")
+    harness.tick("admission")
+    harness.exit_sandbox("a.bst#2")  # its token home
+    harness.tick("admission")
+    assert harness.admission._pending == [] and harness.count(harness.adm["a.bst"]) == 0
+    assert harness.admit("a.bst", via="vault")
+
+
+def test_a_withdraw_drains_its_elements_surplus_and_leaves_a_siblings_grant(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch, admission=True, twins=("a.bst",))
+    holder = harness.spawn()
+    harness.take(holder, 3)  # the vault empty while both shims wait
+    harness.start_sandbox("a.bst")
+    harness.start_sandbox("a.bst#2")
+    harness.tick("admission")
+    harness.give_up("a.bst")  # its last read: empty
+    harness.give_back(holder)
+    harness.tick("admission")  # both requests granted after that read: two tokens in a.bst's FIFO
+    harness.withdraw("a.bst")
+    harness.tick("admission")  # one is surplus; the other is the second shim's
+    assert harness.count(harness.adm["a.bst"]) == 1 and harness.admit("a.bst#2")
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "admission_withdrawn")] == [1]
+
+
+def test_a_timed_out_shim_takes_a_grant_that_landed_and_writes_no_withdraw(tmp_path, monkeypatch):
     os.mkfifo(tmp_path / "a.bst.fifo")
     keeper = os.open(tmp_path / "a.bst.fifo", os.O_RDWR)
     monkeypatch.setattr(bwrap_shim, "select", types.SimpleNamespace(select=lambda *_: ([], [], [])))  # times out
-    os.write(keeper, b"+")  # a grant landed between the timeout and the withdraw
     try:
+        os.write(keeper, b"+")  # a grant landed between the timeout and the last read
         assert bwrap_shim._admitted_via_broker(str(tmp_path), "a.bst", 7, timeout_s=1.0) is True
+        assert bwrap_shim._admitted_via_broker(str(tmp_path), "a.bst", 8, timeout_s=1.0) is False
         rows = [json.loads(line) for line in (tmp_path / "requests.jsonl").read_text().splitlines()]
-        assert [(row.get("event"), row["element"], row["pid"]) for row in rows] == [
-            (None, "a.bst", 7),
-            ("withdraw", "a.bst", 7),
-        ]
+        assert [(row.get("event"), row["pid"]) for row in rows] == [(None, 7), (None, 8), ("withdraw", 8)]
+    finally:
+        os.close(keeper)
+
+
+def test_a_shim_whose_request_row_is_refused_does_not_wait_on_the_fifo(tmp_path, monkeypatch):
+    os.mkfifo(tmp_path / "a.bst.fifo")
+    keeper = os.open(tmp_path / "a.bst.fifo", os.O_RDWR)
+    os.mkdir(tmp_path / "requests.jsonl")  # the append fails: no request row
+    try:
+        os.write(keeper, b"+")  # another request's grant
+        assert bwrap_shim._admitted_via_broker(str(tmp_path), "a.bst", 7, timeout_s=1.0) is False
+        assert pool._count_tokens(keeper) == 1  # left for the request it was granted to
     finally:
         os.close(keeper)
 

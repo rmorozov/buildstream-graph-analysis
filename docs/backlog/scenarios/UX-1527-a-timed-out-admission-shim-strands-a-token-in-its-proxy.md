@@ -72,35 +72,41 @@ $ python3 gap_1527.py   # scratchpad; harness a/b/c.bst, ceiling 4: a host holde
                         # each times out, the holder gives 3 back, tick - at 700262582 (UX-1531)
 vault 0 proxies [1, 1, 1]
 vault admits [0, 0, 0]
+$ python3 v1527/b.py    # review hold, scenario B: two shims of a.bst share its FIFO, pool 2, one token - at 32d39b220
+B two shims: res={2: True, 1: False} ... withdrawn=[(1, 0)]      # pid 2 read pid 1's grant; the drain took 0
+  both sandboxes done: {'vault': 1, 'proxies': {'a.bst': 1}, ...}  # pid 2's request granted later, never read (4/4)
 ```
 
 ### The close, measured
 
 ```text
-$ python3 gap_1527.py   # this commit: each shim withdraws and reads once
+$ python3 gap_1527.py   # each shim withdraws after its last read
 vault 3 proxies [0, 0, 0]
 vault admits [1, 1, 1]
-$ python3 -m pytest -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py -k "strand or goes_home or withdraws"
-3 passed, 33 deselected in 0.99s
-$ python3 -m pytest -n 2 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py \
-    tests/unit/test_each_review_reproduction_replays_under_the_harness.py \
-    tests/unit/test_the_protocol_names_every_row_kind.py tests/unit/test_admission_falls_back_when_the_broker_is_gone.py
-74 passed in 5.26s
-$ python3 walk300.py 300   # scratchpad: the committed walk, seeds 0-299
+$ python3 v1527/b.py    # review fix, three runs (the steal raced in two)
+B two shims: res={2: True, 1: False} ... withdrawn=[(1, 0)]
+  both sandboxes done: {'vault': 2, 'proxies': {'a.bst': 0}, ...} total=2 pending=[]
+$ python3 -m pytest -q <the pool, replay, protocol, fallback, broker-ranking, fd, stop-order and token files>
+2063 passed in 20.49s
+$ python3 walk300.py 300   # scratchpad: the committed walk, seeds 0-299, a.bst and b.bst each with a twin shim
 seeds 300 failed 0
-{'torn requests.jsonl': 202, 'withdraw rows read': 795, 'lost withdraws': 37, 'admission_withdrawn rows': 753,
- 'tokens drained by a withdraw': 180, 'torn decisions.jsonl': 98}
+{'withdraw rows read': 553, 'lost withdraws': 19, 'admission_withdrawn rows': 523, 'tokens drained by a withdraw': 237,
+ 'torn requests.jsonl': 193, 'torn decisions.jsonl': 95, "withdraw closed a sibling's request": 4}
 ```
 
-The walk's fallback is `Harness.give_up` (the withdraw row: lost to ENOSPC at `FAULT_P`, torn at `TORN_P`)
-then `last_read`; a shim that fell back blocks on the vault only. At quiescence an admission proxy may hold
-one token for a shim still to read it, one per withdraw row the broker has not drained for, and one per
-request no withdraw row closes (ENOSPC, or killed while waiting at the build's end): more is a `Violation`.
-`docs/design/jobserver-protocol.md` is Version 2: `withdraw`, `admission_withdrawn`, "The shim files".
+Review fix (scenario B): the token is one per element, not per shim, so the broker keeps it per element.
+Invariant: per element, tokens put in its admission FIFO and not drained (`_sent`) never exceed its
+requests no `withdraw` closed (`_asked`). The shim reads once *before* its `withdraw` row and writes none
+when that read admits it, so a `withdraw` is a request that reads no more; a shim whose request row the disk
+refused does not wait. A `withdraw` closes its request if pending, else a pending sibling's (that sibling
+read its grant), else drains the one surplus token - never the whole FIFO. Rejected: a FIFO per request
+(mkfifo in the shim, a per-request fd in the broker, the harness's proxy model rebuilt).
+`docs/design/jobserver-protocol.md` stays Version 2: "The shim files" and the invariant say so.
 
-Residual, the Decision's: the drain takes the element's whole FIFO, so a second shim of the same element
-still waiting loses a byte meant for it and falls back after 5 s - conserved, a delay; the harness runs one
-shim per element and does not reach it.
+The harness: `Harness(twins=...)` gives an element a second shim (`<element>#2`, admission only - the
+broker never hears of it, UX-1530's second sandbox); `give_up` is the last read, `withdraw` the row. At
+quiescence an element's FIFO may hold one token per shim with its request open, per withdraw row unread or
+undrained, and per request no withdraw row closes (ENOSPC, or killed waiting): more is a `Violation`.
 
 ### Mutations verified red and reverted
 
@@ -112,4 +118,16 @@ shim per element and does not reach it.
 | M4 | the shim writes no withdraw row | the same test | 1 failed, 39 passed |
 | H | the harness's proxy bound off (`> 99`), under M1 / M2 | M1: walk seeds 0 red, 3 failed; M2: 1 failed | the walk's red is the bound's |
 
-Run over the pool test file and `test_admission_falls_back_when_the_broker_is_gone.py` (40 tests).
+M1-M4 over the pool test file and the fallback file (40 tests), at 32d39b220. The review fix's, over the
+pool, replay and fallback files (62 tests):
+
+| # | mutation | red | count |
+|---|---|---|---|
+| N1 | `_withdraw` closes nothing | 16 walk seeds, all four withdraw tests, the site and replay tests | 22 failed, 40 passed |
+| N2 | close only its own pending request (32d39b220's) | `test_a_grant_a_sibling_shim_read_leaves_no_request_open_...`, on the harness's `Violation`; `walk300.py`: seeds 92 151 213 241 | 1 failed, 61 passed |
+| N3 | drain the whole FIFO | `test_a_withdraw_drains_its_elements_surplus_...`, the site test | 2 failed, 60 passed |
+| N4 | the shim skips its last read | `test_a_timed_out_shim_takes_a_grant_that_landed_and_writes_no_withdraw` | 1 failed, 61 passed |
+| N5 | the shim writes `withdraw` though its last read admitted it | the same test | 1 failed, 61 passed |
+| N6 | the shim waits with no request row | `test_a_shim_whose_request_row_is_refused_does_not_wait_on_the_fifo` | 1 failed, 61 passed |
+| N7 | the shim writes no withdraw row | `..._writes_no_withdraw` | 1 failed, 61 passed |
+| H2 | the harness's proxy bound off, under N2 | the sibling test, on its `_pending` assertion now | 1 failed, 61 passed |

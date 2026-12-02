@@ -250,7 +250,7 @@ def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, m
     gone.wait()
     monkeypatch.setattr(_Sandbox, "gone", str(gone.pid))
     monkeypatch.setenv("BGA_ADMISSION", admission)
-    for name in ("compile_hook", "probe_bwrap_shim"):
+    for name in ("compile_hook", "compile_token", "probe_bwrap_shim"):
         monkeypatch.setattr(tracer, name, lambda _path: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
     monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)

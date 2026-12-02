@@ -2076,6 +2076,32 @@ jobs:
           python3 examples/check_shape_property.py late-peak "$OUT/trace.log" \
             giant.bst 2 | tee "$OUT/property.txt"
 
+      - name: Build + capture 18-jobserver-leak (UX-1523)
+        # Two wrapped `mold`s in one real bwrap sandbox: one SIGKILLs its own wrapper after
+        # acquiring, one outlives 3 audit intervals. `BST_TRACE_WRAPPER_CAP=1` leaves a token for
+        # each. `check_leak.py` exits non-zero without two wrapper rows in a pid namespace of
+        # their own, joined to a recorded sandbox, or when the audit refunds anything but the dead one.
+        run: |
+          set -euo pipefail
+          PROJ=examples/18-jobserver-leak
+          OUT=artifacts/18-jobserver-leak
+          mkdir -p "$OUT"
+          "$PROJ/stage_applets.sh"
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          BST_TRACE_WRAPPER_CAP=1 bga capture run --run-dir "$OUT/run" --jobserver auto \
+            --invocation-log "$OUT/invocations.jsonl" \
+            "$PROJ" "$OUT/plane2.json" -- bst build all.bst
+          cp "$OUT/plane2.json.jobserver_ledger.jsonl" "$OUT/ledger.jsonl"
+          python3 "$PROJ/check_leak.py" "$OUT/ledger.jsonl" "$OUT/invocations.jsonl" 2>&1 | tee "$OUT/check.txt"
+
+      - name: 18's leak check, as a notice (UX-1523)
+        # What the check observed, or a warning that it never ran; reads, never gates.
+        if: always()
+        run: |
+          f=artifacts/18-jobserver-leak/check.txt
+          if [ -s "$f" ]; then echo "::notice title=UX-1523 18-jobserver-leak::$(head -c 400 "$f")"
+          else echo "::warning title=UX-1523 18-jobserver-leak::no check line - the build or its check did not run"; fi
+
       - name: UX-1132 shape properties as notices
         # Below the noisy builds, whatever they did: annotations are what a session reads.
         if: always()

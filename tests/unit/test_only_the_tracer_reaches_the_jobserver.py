@@ -4,7 +4,7 @@ An AST walk, the same shape as `test_no_absolute_tools_import_survives`:
 only `tools/bst_native_build_tracer.py` may import `tools.jobserver`,
 only a name in its `__all__` (never a submodule reached directly), and
 `bga/**` and the package itself may never import it or reach back into
-the tracer/`bga`. The shim is the one exception, named below.
+the tracer/`bga`.
 """
 
 import ast
@@ -17,9 +17,8 @@ TRACER = REPO / "tools" / "bst_native_build_tracer.py"
 #: the one other legitimate import, named so the sweep does not flag it.
 THIS_FILE = pathlib.Path(__file__).resolve()
 
-#: The shim names the tracer's own `Broker` may import - `bwrap_shim.py`
-#: is the one thing besides stdlib `tools/jobserver/` may reach.
-SHIM_ALLOWED_NAMES = {"JOBSERVER_PINNED"}
+#: `tools/jobserver/` imports no shim name (UX-1466): it spells its own.
+SHIM_ALLOWED_NAMES: set = set()
 
 
 def _all_names() -> set:
@@ -125,7 +124,7 @@ class TestThePackageReachesNeitherTracerNorBga:
             for lineno, detail in _package_import_sites(path):
                 offenders.append(f"{path.relative_to(REPO)}:{lineno} {detail}")
         assert not offenders, (
-            "tools/jobserver/ imports stdlib and the shim only, never the "
+            "tools/jobserver/ imports stdlib and itself only, never the "
             "tracer or bga (UX-901's Decision):\n  " + "\n  ".join(offenders)
         )
 

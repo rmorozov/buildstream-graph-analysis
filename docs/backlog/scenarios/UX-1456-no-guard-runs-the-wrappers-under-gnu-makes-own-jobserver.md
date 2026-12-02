@@ -85,3 +85,10 @@ wrapper joined and said nothing. The message is now required for an fd-pair auth
 ### Deviation from the Required Fix
 
 None.
+
+### Review answered (PR #361)
+
+Finding 4: the guard ran the host's make, so its auth style was whatever the host shipped (4.3 pipe, 4.4.1 fifo).
+It now runs the pinned make 4.4 on `--jobserver-style=pipe` and `fifo`, both parametrized, and the plain-line case
+asserts the style it asked for (`auth == fds|fifo`). Mutation: drop the style flag from the make argv ->
+`1 failed, 13 passed` (the plain-line case; the others hold their peak on either style).

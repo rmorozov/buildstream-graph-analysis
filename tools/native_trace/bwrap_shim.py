@@ -281,7 +281,7 @@ _MAXJOBS_VARS = ("MAXJOBS", "MAX_JOBS")
 _JOB_FLAG_RE = re.compile(r"-j\s*(\d+)|--jobs=(\d+)")
 _BARE_INT_RE = re.compile(r"^(\d+)$")
 
-JOBSERVER_PINNED = "pinned"
+JOBSERVER_PINNED = "pinned"  # also spelled in tools/jobserver/decisions.py: this file ships alone
 JOBSERVER_JOINED = "joined"
 JOBSERVER_CAPPED_PENDING = "capped_pending"
 
@@ -779,6 +779,8 @@ def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optio
         "BST_TRACE_JOBSERVER_LEDGER",
         os.path.join(bind_dst, "jobserver_ledger.jsonl"),
     ]
+    if os.environ.get("BST_TRACE_JOBSERVER_AUDITED") == "1":  # UX-1460 review 2: the tracer names an auditor
+        mount += ["--setenv", "BST_TRACE_JOBSERVER_AUDITED", "1"]
     if caps.get("wrapper_cap"):
         mount += ["--setenv", "BST_TRACE_WRAPPER_CAP", str(caps["wrapper_cap"])]
     if caps.get("lto_cap"):
@@ -1734,11 +1736,32 @@ def run_admitted(
         os.close(fd)
         os._exit(_exec_or_run(real_bwrap, argv, stderr_path, proxy_done_path))
     _, status = os.waitpid(pid, 0)
-    with contextlib.suppress(OSError):
-        os.write(fd, b"+")
+    landed, error = _return_token(fd)
     os.close(fd)
     _record_admission_wait(ledger_path, element, wait_us)
+    if not landed:
+        _record_refused_release(ledger_path, element, error)
     return exit_like(status)
+
+
+def _return_token(fd: int) -> tuple[int, Optional[OSError]]:
+    """UX-1462 review 3: `pool._put_tokens`' contract for the one admission token - what landed and the
+    error, returned, never raised. This file runs as a standalone copy, so it cannot import the pool's."""
+    while True:
+        try:
+            return os.write(fd, b"+"), None
+        except InterruptedError:
+            continue
+        except OSError as error:
+            return 0, error
+
+
+def _record_refused_release(ledger_path: Optional[str], element: Optional[str], error: Optional[OSError]) -> None:
+    """The admission token the pool refused back: named on stderr and in the ledger, never lost in silence."""
+    print(f"bga: the admission token for {element} could not be returned: {error}", file=sys.stderr)
+    row = {"event": "admission_release_refused", "element": element, "pid": os.getpid(), "tokens": 1}
+    with contextlib.suppress(OSError), open(ledger_path or os.devnull, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row | {"error": str(error), "t": time.time()}) + "\n")
 
 
 def _dispatch(

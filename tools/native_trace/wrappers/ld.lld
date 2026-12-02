@@ -1,6 +1,5 @@
 #!/bin/sh
-# UX-846: ld.lld does not read a jobserver pipe below LLVM 22 (or ever,
-# for gold/mold) - this holds tokens for it instead of oversubscribing.
+# UX-846: ld.lld has no jobserver client (lld 22 refuses `--thinlto-jobs=jobserver`, UX-1483; gold/mold never had one) - this holds tokens for it instead of oversubscribing.
 set -eu
 # UX-918: `${var%/*}`, not `dirname` - a staged sandbox has no coreutils.
 _bga_self=$(readlink -f -- "$0" 2>/dev/null || printf '%s\n' "$0")

@@ -1268,4 +1268,16 @@ MEDIUM = (
     "tests/unit/test_physical_cores_are_context_beside_the_logical_denominator.py",  #    3.5s
     "tests/unit/test_a_build_tool_source_reach_is_expected.py",  #    1.6s
     "tests/unit/test_an_edge_what_if_prunes_the_closure_it_alone_pulled.py",  #    6.6s
+    # `UX-1480`..`UX-1486`, tiered on landing: real make, ninja and cargo under the wrappers. Measured
+    # one file per process: 10.43 / 10.15 / 7.23 / 4.74 / 3.34 / 2.09s.
+    "tests/unit/test_gnu_make_4_4_shares_the_fifo_pool.py",  #   10.4s
+    "tests/unit/test_ninja_1_13_joins_the_pool_on_both_auth_styles.py",  #   10.2s
+    "tests/unit/test_cargo_takes_its_rustc_jobs_from_the_pool.py",  #    7.2s
+    "tests/unit/test_lld_22_stays_pinned_by_the_wrapper.py",  #    4.7s
+    "tests/unit/test_thirty_two_clients_share_three_tokens.py",  #    3.3s
+    "tests/unit/test_an_interrupted_capture_leaves_no_fifo.py",  #    2.1s
+    # `UX-1487` review 3, measured single-process on landing.
+    "tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py",  #    4.5s
+    # `UX-1487` review 4, measured single-process on landing.
+    "tests/unit/test_a_wrapped_ninja_reads_its_argv_as_ninja_does.py",  #   13.0s
 )

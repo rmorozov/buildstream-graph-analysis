@@ -1545,31 +1545,41 @@ class PoolShutdown:
 
     def __init__(self, controller, broker, admission):
         self.controller, self.broker, self.admission = controller, broker, admission
+        self._begun: dict = {}  # UX-1526: loop -> its step's outcome, written once worker.stop is entered
 
     def stop(self) -> None:
-        """Every step runs: one that raises makes each later row unknown, and `close` still follows."""
-        unknown, unsent = None, 0
-        if self.admission is not None:
-            unknown = self._step(self.admission, "admission")
-            unsent = self.admission.unsent
-            unknown = unknown or self.admission.unknown or (None if self.admission.stopped else _OUTLIVED)
-        if self.controller is not None:
-            unknown = self._step(self.controller, "pool", peer_unknown=unknown) or unknown
-            unknown = unknown or (None if self.controller.stopped else _OUTLIVED)  # review 5: its row may be refused
-        if self.broker is not None:
-            self._step(self.broker, "broker", peer_unknown=unknown, peer_unsent=unsent)
+        """Each step not yet begun runs; one that raises makes each later row unknown, and `close` still follows.
+        A BaseException in a step sets that worker's `_stop`, lets the rest run, then the first is re-raised."""
+        unknown, first = None, None
+        for loop, worker in (("admission", self.admission), ("pool", self.controller), ("broker", self.broker)):
+            if worker is None:
+                continue
+            try:
+                if loop not in self._begun:
+                    peers = {} if loop == "admission" else {"peer_unknown": unknown}
+                    if loop == "broker":
+                        peers["peer_unsent"] = self.admission.unsent if self.admission is not None else 0
+                    self._step(worker, loop, **peers)
+                stopped = None if worker.stopped else _OUTLIVED  # review 5: its row may be refused
+                unknown = self._begun[loop] or unknown or getattr(worker, "unknown", None) or stopped
+            except BaseException as raised:
+                first, unknown = first or raised, unknown or _STOP_RAISED
+                worker._stop.set()  # its thread exits at its next check and closes what `close` hands it
+        if first is not None:
+            raise first
 
-    @staticmethod
-    def _step(worker, loop: str, **peers) -> Optional[str]:
+    def _step(self, worker, loop: str, **peers) -> None:
+        outcome = _STOP_RAISED
         try:
             worker.stop(**peers)
+            outcome = None
         except Exception as exc:
             _append_row(
                 worker.ledger_path,
                 {"event": "error", "loop": f"{loop}-stop", "error": _error_text(exc), "t": time.time()},
             )
-            return _STOP_RAISED
-        return None
+        finally:
+            self._begun[loop] = outcome
 
     def close(self, *fds: Optional[int]) -> None:
         """Each fd closed now, or - while any pool thread outlives its join - handed to those threads, the

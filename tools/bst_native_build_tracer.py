@@ -302,6 +302,7 @@ class CaptureInterrupted(TraceError):
         self.raw_log_refused = raw_log_refused  # set when no Plane 2 trace survived the copy-out
 
 
+_CAPTURE_INTERRUPTED = "the capture was interrupted; the trace captured so far was kept"
 _INTERRUPT_SIGNAL = "SIGINT"  # the signal that stopped this capture, for its message and exit status
 
 
@@ -3078,59 +3079,63 @@ def run_traced_build(
             if cpu_samples_path
             else contextlib.nullcontext()
         )
-        with Pool(pool_spec) as pool:
-            for name, value in pool.env().items():
-                if value is None:
-                    env.pop(name, None)
-                else:
-                    env[name] = value
-            jobserver_fifo = pool.env()["BST_TRACE_JOBSERVER"]
-            try:
-                with sampler, cpu_sampler, progress.timed_build():
-                    if not is_bst_command(cmd):
-                        # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
-                        log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
-                        env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
-                        returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
-                    elif wrapped_log_path is not None:
-                        with open(wrapped_log_path, "w", encoding="utf-8") as out_f:
-                            returncode = run_wrapped(project_dir, cmd, out_f, env=env, inhibit=inhibit)
+        try:
+            with Pool(pool_spec) as pool:
+                for name, value in pool.env().items():
+                    if value is None:
+                        env.pop(name, None)
                     else:
-                        # UX-157: same own-group treatment as the wrapped
-                        # path, so an interrupt here cannot orphan the build.
-                        proc = subprocess.Popen(cmd, cwd=project_dir, env=env, start_new_session=True)
-                        try:
-                            returncode = proc.wait()
-                        except BaseException:
-                            shutdown_build_group(proc)
-                            raise
-            except KeyboardInterrupt:
-                # The trace is already on disk; `copy_out` in the `finally`
-                # below is what saves it. Re-raised after it as
-                # `CaptureInterrupted`, carrying whether Plane 2 survived.
-                interrupted = True
-            finally:
-                # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
-                _write_pool_status(
-                    pool.stop(),
-                    (jobserver_status_path, broker_status_path, admission_status_path),
-                    (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
-                )
-                copy_out()
-                # UX-883: the elements UX-878's compiler-safe scrub silently
-                # narrowed - named here, before `Pool` removes
-                # the FIFO whose dirname the probe cache is keyed under.
-                for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
-                    print(line, file=sys.stderr)
-                if jobserver_fifo:
-                    auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
-                    decisions = read_jobserver_decisions(captured_decisions)
-                    for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
+                        env[name] = value
+                jobserver_fifo = pool.env()["BST_TRACE_JOBSERVER"]
+                try:
+                    with sampler, cpu_sampler, progress.timed_build():
+                        if not is_bst_command(cmd):
+                            # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
+                            log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
+                            env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
+                            returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
+                        elif wrapped_log_path is not None:
+                            with open(wrapped_log_path, "w", encoding="utf-8") as out_f:
+                                returncode = run_wrapped(project_dir, cmd, out_f, env=env, inhibit=inhibit)
+                        else:
+                            # UX-157: same own-group treatment as the wrapped
+                            # path, so an interrupt here cannot orphan the build.
+                            proc = subprocess.Popen(cmd, cwd=project_dir, env=env, start_new_session=True)
+                            try:
+                                returncode = proc.wait()
+                            except BaseException:
+                                shutdown_build_group(proc)
+                                raise
+                except KeyboardInterrupt:
+                    # The trace is already on disk; `copy_out` in the `finally`
+                    # below is what saves it. Re-raised after it as
+                    # `CaptureInterrupted`, carrying whether Plane 2 survived.
+                    interrupted = True
+                finally:
+                    # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
+                    _write_pool_status(
+                        pool.stop(),
+                        (jobserver_status_path, broker_status_path, admission_status_path),
+                        (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
+                    )
+                    copy_out()
+                    # UX-883: the elements UX-878's compiler-safe scrub silently
+                    # narrowed - named here, before `Pool` removes
+                    # the FIFO whose dirname the probe cache is keyed under.
+                    for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
                         print(line, file=sys.stderr)
+                    if jobserver_fifo:
+                        auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
+                        decisions = read_jobserver_decisions(captured_decisions)
+                        for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
+                            print(line, file=sys.stderr)
+        except BaseException as error:
+            if not interrupted:
+                raise
+            # UX-1526: a teardown that fails after an interrupt is its cause, never its replacement
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0]) from error
         if interrupted:
-            raise CaptureInterrupted(
-                "the capture was interrupted; the trace captured so far was kept", raw_log_refused=refused[0]
-            )
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0])
         if refused[0]:
             raise RawLogRefused(refused[0])
         return returncode

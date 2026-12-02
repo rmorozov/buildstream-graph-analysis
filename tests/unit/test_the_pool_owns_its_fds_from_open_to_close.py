@@ -1,14 +1,15 @@
 """UX-1511: each pool fd is closed once - never under a live pool thread that may use it, never twice,
-never left open. A seeded walk of the real `run_traced_build`, 20 seeds, one fault each - EMFILE at the
+never left open. A walk of the real `run_traced_build`, one fault per case, 14 distinct: EMFILE at the
 k-th proxy, a worker's step held past its join, ENOSPC on each status path, the FIFO unlink raising, an
-interrupt in the build - with `os.open`/`os.close` wrapped to book every pool FIFO fd; `/proc/self/fd`
-read after. Beside it: the tracer stops the pool once, and copies its ledger out only after that stop.
+interrupt in the build, one in a report step after `copy_out`, one from `PoolController.start` inside
+`Pool.__enter__` (the tracer's `except KeyboardInterrupt` catches only the build's). `os.open`/`os.close`
+are wrapped to book every pool FIFO fd; `/proc/self/fd` is read after. Beside it: the tracer stops the
+pool once, and copies its ledger out only after that stop.
 """
 
 import errno
 import json
 import os
-import random
 import stat
 import threading
 
@@ -31,12 +32,16 @@ FAULTS = {
     "enospc": STATUS,
     "unlink": [None],
     "interrupt": [None],
+    "report_interrupt": [None],
+    "start_interrupt": [None],
 }
 
 
+CASES = [(kind, arg) for kind in sorted(FAULTS) for arg in FAULTS[kind]]  # 14, each once
+
+
 def fault(seed: int) -> tuple:
-    kind = sorted(FAULTS)[seed % len(FAULTS)]
-    return kind, random.Random(seed).choice(list(FAULTS[kind]))
+    return CASES[seed % len(CASES)]
 
 
 def _fifo_fds() -> set:
@@ -132,7 +137,7 @@ class _Build:
         return 0
 
 
-@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize("seed", range(len(CASES)))
 def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(tmp_path, monkeypatch, seed):
     kind, arg = fault(seed)
     before = _fifo_fds()
@@ -166,10 +171,25 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
 
         monkeypatch.setattr(os, "remove", remove)
         expected = errno.EACCES
+    elif kind == "report_interrupt":
+        # past `copy_out`, where the tracer's `except KeyboardInterrupt` no longer stands
+        def interrupted(*_args, **_kw):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(tracer, "lto_preflight_warnings", interrupted)
+    elif kind == "start_interrupt":
+
+        def start(self):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(pool.PoolController, "start", start)
     else:
         build = _Build(raises=KeyboardInterrupt())
     try:
-        if kind == "interrupt":
+        if kind in ("report_interrupt", "start_interrupt"):
+            with pytest.raises(KeyboardInterrupt):
+                _capture(tmp_path, monkeypatch, build, **kwargs)
+        elif kind == "interrupt":
             with pytest.raises(tracer.CaptureInterrupted):
                 _capture(tmp_path, monkeypatch, build, **kwargs)
         elif expected is None:
@@ -182,15 +202,17 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
         release.set()
         for thread in books.threads:
             thread.join(5)
-    assert books.opens >= 1 and build.ran is (kind != "emfile"), (kind, arg, books.opens)
+    assert books.opens >= 1 and build.ran is (kind not in ("emfile", "start_interrupt")), (kind, arg, books.opens)
     assert books.problems == [], (kind, arg)
     assert (books.by_worker > 0) is (kind == "held"), "a worker past its join closes its own fds as it exits"
     assert books.open == {}, f"left open: {sorted(books.open.values())} ({kind}, {arg})"
     assert _fifo_fds() - before == set(), (kind, arg)
 
 
-def test_the_walk_draws_every_fault():
-    assert {fault(seed)[0] for seed in range(20)} == set(FAULTS)
+def test_the_walk_draws_each_fault_and_argument_once():
+    drawn = [fault(seed) for seed in range(len(CASES))]
+    assert len(set(drawn)) == len(drawn) == sum(map(len, FAULTS.values())), drawn
+    assert {kind for kind, _ in drawn} == set(FAULTS)
 
 
 def test_the_tracer_stops_the_pool_once_and_copies_its_ledger_out_after(tmp_path, monkeypatch):

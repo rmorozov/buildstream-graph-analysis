@@ -75,8 +75,9 @@ Estimate: ~150 production lines, ~170 test lines; implementer on opus, opus veri
 
 **Invariant:** each pool fd is closed once - never under a live pool thread that may use it, never
 twice, never left open. Held by the seeded walk: `os.open`/`os.close`/`Thread.start`/`_thread_exits`
-wrapped, 20 seeds, faults `emfile` k=1..4, `held` controller/broker/admission, `enospc` on all three
-status paths, `unlink`, `interrupt`; `/proc/self/fd` read after.
+wrapped, 14 distinct cases (each once): `emfile` k=1..4, `held` controller/broker/admission, `enospc` on
+all three status paths, `unlink`, `interrupt`, `report_interrupt` (a KeyboardInterrupt in a report step after
+`copy_out`), `start_interrupt` (one from `PoolController.start` inside `__enter__`); `/proc/self/fd` read after.
 
 ### The gap, measured
 
@@ -95,8 +96,9 @@ E   AssertionError: left open: [.../bind/admission_proxies/leaf-a.bst.fifo, .../
 EMFILE at proxy k leaked the vault and the k-1 proxies opened before it (UX-1494 item 2); the
 unlink's EACCES replaced the status write's ENOSPC (item 3); `from .jobserver.pool import` passed the
 boundary guard. The held/enospc/unlink/interrupt seeds were green at base (UX-1462's fixes).
-`grep -c jobserver tools/bst_native_build_tracer.py`: 235 -> 212; `jobserver_fd|proxy_fds|PoolShutdown|
-close_jobserver|create_jobserver_proxies`: 31 -> 2 (`_fit_proxy_fds`, its def and call).
+`grep -c jobserver tools/bst_native_build_tracer.py`: 235 -> 212; `grep -oE "jobserver_fd|proxy_fds|PoolShutdown|
+close_jobserver|create_jobserver_proxies" | wc -l`: 29 (25 lines) at 80ac608cf -> 2 (`_fit_proxy_fds`, its def and
+call); `test_the_tracer_names_no_pool_fd` holds it, `_fit_proxy_fds` the one allowed name.
 
 ### The close, measured
 
@@ -113,7 +115,7 @@ $ python3 -m pytest -n 2 -q $(python3 tools/dev_touching.py --base 80ac608cf --l
 The one red was `test_every_doc_path_a_help_string_names_exists`: `docs/audits/mutation.md`, an
 ignored record absent from the worktree; copied in, the file reads 8 passed.
 
-### Mutations verified red and reverted (9)
+### Mutations verified red and reverted (14)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -126,7 +128,15 @@ ignored record absent from the worktree; copied in, the file reads 8 passed.
 | M7 | `_close_fds` closes each fd directly, no hand-off to a live worker | 4 (seeds 2, 7, 12, 17: the `held` seeds) |
 | M8 | `Pool.stop` not idempotent | 1 (one `PoolShutdown.stop` per capture) |
 | M9 | `Pool.env` never names the auditor | 3 (`controller audits`, `broker`, `fixed, broker`) |
+| MX | `__exit__` returns early, no `_close`, when the error is not an `Exception` | 1 (`report_interrupt`, seed 11) |
+| MV | `__enter__` catches `except Exception` for `BaseException` | 1 (`start_interrupt`, seed 12) |
+| MN | the tracer calls `close_jobserver(-1)` directly | 1 (`test_the_tracer_names_no_pool_fd`) |
+| MB | the tracer: `from . import jobserver as _js_pkg`, then `_js_pkg.pool.opening_seed` | 1 (the boundary guard) |
+| MB2 | the tracer: `from tools import jobserver as _js_pkg`, then `_js_pkg.memory.opening_share` | 1 (the boundary guard) |
+| MC | the scanner stops reading `from X import name` as `X.name` | 2 (the bypass self-tests) |
 
-Restored: 56 passed on the four guard files. The retired AST pins - `test_run_traced_build_closes_the_pool_fds_only_through_the_shutdown`,
+M1-M9 were run on the 20-seed walk, their seed numbers are that walk's; the review's walk is 14 cases, one seed each.
+Review fixes restored: the seven guard files plus the context map read 116 passed. `Pool._close` keeps its
+`getattr(error, "add_note", None)`: `pyproject.toml` pins pyright's `pythonVersion = "3.9"`, where `add_note` is unknown. The retired AST pins - `test_run_traced_build_closes_the_pool_fds_only_through_the_shutdown`,
 `test_run_traced_build_stops_the_pool_only_through_the_shutdown`, `test_run_traced_build_names_the_auditor_only_through_that_step` -
 are M1/M2/M7, M8 and M9's guards now.

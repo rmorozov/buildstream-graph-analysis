@@ -378,6 +378,8 @@ tools/hang_witness.py        what a quiet build waits on: processes, FIFOs,
 tools/jobserver/__init__.py  the jobserver subtool's declared surface; only
                          the tracer imports it (UX-901)
 tools/jobserver/pool.py      the FIFO, the pool controller and the broker
+tools/jobserver/lifecycle.py  `Pool`, the pool from its first open to its last close:
+                         vault, workers, proxies, their fds
 tools/jobserver/ledger.py    the ledger's rows, and `report_block()`
 tools/jobserver/_jsonl.py    the one tolerant JSON-lines read they share
 tools/jobserver/decisions.py  the decision name `pool.py` compares against,

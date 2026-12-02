@@ -214,8 +214,8 @@ def test_a_ledger_that_existed_is_never_read_as_empty_once_deleted(tmp_path, mon
     assert tail.refresh() == answer
 
 
-#: Defects the walk found, each kept out of it by name (`Harness.unfaulted`, `exit_undecided`,
-#: `rerun_proxied`) until its own row fixes it: these assert the harness's verdict, red once fixed.
+#: Defects the walk found, each kept out of it by name (`Harness.unfaulted`, `rerun_proxied`)
+#: until its own row fixes it: these assert the harness's verdict, red once fixed.
 Violation = jobserver_harness.Violation
 
 
@@ -342,17 +342,42 @@ def test_1534_a_vault_bound_sandbox_key_reused_whole_loses_the_dead_holder(tmp_p
         harness.stop()
 
 
-def test_a_sandbox_that_starts_and_exits_inside_one_poll_is_granted_after_its_exit(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("site", "where", "lent"),
+    [("listdir", "", 0), ("open", "_read_rows", 3)],
+    ids=["before the listing", "after the listing"],
+)
+def test_a_sandbox_that_starts_and_exits_inside_one_poll_is_drained_by_the_next(
+    tmp_path, monkeypatch, site, where, lent
+):
+    """UX-1529: a marker listed has its decision row read in the same poll; one written after the listing
+    is granted once, then drained by the next poll."""
     harness = _one(tmp_path, monkeypatch)
-    harness.run_to("broker", "listdir")  # this poll read the decisions file before a.bst's row
+    harness.run_to("broker", site, where)
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
     harness.exit_sandbox("a.bst")
-    harness.tick("broker")  # its `.done`: nothing granted yet, nothing drained
-    harness.tick("broker")  # its decision row: running again
-    assert harness.broker.granted["a.bst"] == 3 and harness.count(harness.vault) == 0
-    with pytest.raises(Violation, match="surplus 3 > the 0 clients minted"):
-        harness.stop()
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == lent and harness.count(harness.vault) == 3 - lent
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True and harness.broker.surplus == 0
+
+
+def test_an_exit_listed_in_a_poll_whose_decisions_read_failed_waits_for_its_row(tmp_path, monkeypatch):
+    """UX-1529: the read fails after the listing; the exit applied anyway would precede its own decision row."""
+    harness = _one(tmp_path, monkeypatch)
+    harness.run_to("broker", "listdir")
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.exit_sandbox("a.bst")
+    harness.run_to("broker", "open", "_read_rows", fault="EIO")
+    harness.tick("broker")
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True and harness.broker.surplus == 0
 
 
 def test_a_second_sandbox_of_one_element_is_never_drained(tmp_path, monkeypatch):
@@ -551,8 +576,8 @@ _SITES = {
     ("_read_tokens", "os.read"): (1, PAUSED),
     ("_count_tokens", "fcntl.ioctl"): (1, PAUSED),
     ("_append_row", "open"): (1, PAUSED),
-    ("_complete_rows", "open"): (1, PAUSED),
-    ("_complete_rows", "os.fstat"): (1, "the handle `_complete_rows` just opened: the walk never replaces the file"),
+    ("_read_rows", "open"): (1, PAUSED),
+    ("_read_rows", "os.fstat"): (1, "the handle `_read_rows` just opened: the walk never replaces the file"),
     ("_thread_exits", "os.close"): (1, _CLOSE),
     ("_fit_pipe", "fcntl.fcntl"): (2, _SETUP),
     ("_readable_tokens", "fcntl.ioctl"): (1, PAUSED),
@@ -588,7 +613,7 @@ _SITES = {
     ("PoolController._try_withdraw", "os.read"): (1, PAUSED),
     ("Broker.__init__", "os.set_blocking"): (1, _SETUP),
     ("Broker._drain_proxy", "os.read"): (1, PAUSED),
-    ("Broker._scan_done", "os.listdir"): (1, PAUSED),
+    ("Broker._list_done", "os.listdir"): (1, PAUSED),
     ("AdmissionBroker.__init__", "os.set_blocking"): (1, _SETUP),
 }
 
@@ -628,7 +653,7 @@ def test_the_walk_interleaves_and_faults_every_paused_site(tmp_path, monkeypatch
         if how in (PAUSED, UNFAULTED, _RETRIED)
     }
     seen = {}
-    for seed in range(20):
+    for seed in range(50):
         with monkeypatch.context() as patch:
             for site, marks in jobserver_harness.walk(tmp_path / str(seed), patch, seed).sites.items():
                 seen.setdefault(site, set()).update(marks)

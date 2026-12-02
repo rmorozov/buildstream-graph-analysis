@@ -332,12 +332,17 @@ def _complete_rows(path: str, offset: int) -> tuple[list, int]:
     """UX-1531: one entry per row from byte `offset` (its JSON object, else None) and the offset after the last
     row read; blank lines are framing. A last row with no newline is read once it parses (UX-1512 review 2: it
     landed through its `}`); a torn one is left for the next poll. An unreadable file reads as nothing new."""
+    return _read_rows(path, offset) or ([], offset)
+
+
+def _read_rows(path: str, offset: int) -> Optional[tuple[list, int]]:
+    """`_complete_rows`, None for an unreadable file (UX-1529: the broker defers exits it listed)."""
     try:
         with open(path, "rb", opener=regular_file) as handle:
             handle.seek(offset)
             data = handle.read(min(max(os.fstat(handle.fileno()).st_size - offset, 0), _TAIL_MAX))
     except OSError:
-        return [], offset
+        return None
     end = data.rfind(b"\n") + 1
     lines = data[:end].splitlines()
     if last := _landed_rows(data[end:]):
@@ -1532,28 +1537,34 @@ class Broker:
         # running yet) - hand it back rather than let it sit lost in this tick's own read.
         _send_home(self, carried)
 
-    def _scan_decisions(self) -> None:
+    def _scan_decisions(self) -> bool:
+        """False when the decisions file could not be read: a listed marker's row may be unread."""
         if not self.decisions_path:
-            return
-        rows, self._decisions_offset = _complete_rows(self.decisions_path, self._decisions_offset)
+            return True
+        read = _read_rows(self.decisions_path, self._decisions_offset)
+        if read is None:
+            return False
+        rows, self._decisions_offset = read
         _log_malformed(self, "decisions", rows)
         for row in rows:
             element, decision = (row.get("element"), row.get("decision")) if row else (None, None)
             if element and decision and decision != JOBSERVER_PINNED:
                 self.note_running(element, row.get("max_jobs"))
         self._decisions_read += len(rows)
+        return True
 
-    def _scan_done(self) -> None:
+    def _list_done(self) -> list:
         if not self.proxies_dir:
-            return
+            return []
         try:
             names = os.listdir(self.proxies_dir)
         except OSError:
-            return
-        for name in names:
-            if not name.endswith(".done"):
-                continue
-            self._exit_once(name[: -len(".done")])
+            return []
+        return [name[: -len(".done")] for name in names if name.endswith(".done")]
+
+    def _scan_done(self, listed: Optional[list] = None) -> None:
+        for element in self._list_done() if listed is None else listed:
+            self._exit_once(element)
 
     def _exit_once(self, element: str) -> None:
         with self._done_lock:  # UX-1462 review 2: a poll thread past its join and stop() scan at once
@@ -1580,8 +1591,9 @@ class Broker:
         distribute. Split from `tick()` so a guard can drive the
         distribution directly against a scripted population instead of
         real decision/`.done` files."""
-        self._scan_decisions()
-        self._scan_done()
+        done = self._list_done()  # UX-1529: listed first - a marker's decision row was written before it
+        if self._scan_decisions():
+            self._scan_done(done)
         self._maybe_refresh_pid_to_element()
         self.tick(self.pid_to_element)
 

@@ -181,7 +181,7 @@ class Client:
 class Sandbox:
     def __init__(self, element, twin=False):
         self.element, self.twin, self.inv, self.ns, self.runs = element, twin, None, None, 0
-        self.state, self.token, self.next_pid, self.tries, self.decided = "idle", 0, 5, 0, 0
+        self.state, self.token, self.next_pid, self.tries = "idle", 0, 5, 0
         self.withdrawals, self.unwithdrawn = [], 0  # its withdraw rows' indexes; requests no withdraw row closes
 
 
@@ -209,7 +209,7 @@ class Harness:
         self.loss, self.refund, self.x_lost, self.minted, self.minted_in = {}, {}, 0, 0, {}
         self.clients, self.acquirer, self.next_host, self.pid_map = [], {}, 3000, {}
         self.acquirers = {}  # key -> every client that wrote an acquire under it, a reused key's included
-        self.free_pids, self.free_ns, self.next_ns, self.torn, self.seq, self.decided = [], [], 4026532000, None, 0, 0
+        self.free_pids, self.free_ns, self.next_ns, self.torn, self.seq = [], [], 4026532000, None, 0
         self.complete = {}  # path -> rows whose write returned: a reader counting more read a torn one
         self.lost_withdraws = 0  # a withdraw row the disk refused: its proxy may strand one token until stop
         self.attempts = {"controller": {}, "broker": {}}  # this audit pass's refunds: key -> [owed, landed]
@@ -764,7 +764,6 @@ class Harness:
         if self.broker is not None and not box.twin:
             row = {"element": box.element, "decision": "jobserver", "max_jobs": max_jobs}
             self._append(self.decisions, row, self._torn(torn), box)
-            box.decided = self.decided = self.decided + 1
         return True
 
     def give_up(self, key):
@@ -898,12 +897,9 @@ class Harness:
         """The element's sandbox runs again: a new shim, a new or recycled pid and namespace, pids from 5."""
         self.sandboxes[key].state = "idle"
 
-    #: Left out of the walk, each a defect its own test replays: a proxied element's second sandbox
-    #: (`_exit_once` takes one `.done` per element), and an exit before the broker reads its decision row.
-    rerun_proxied = exit_undecided = False
-
-    def _may_exit(self, box):
-        return self.exit_undecided or self.broker is None or self.broker._decisions_read >= box.decided
+    #: Left out of the walk, a defect its own test replays: a proxied element's second sandbox
+    #: (`_exit_once` takes one `.done` per element).
+    rerun_proxied = False
 
     def _world_step(self):
         rng, events = self.rng, []
@@ -928,7 +924,7 @@ class Harness:
             elif box.state == "running":
                 if not box.twin:
                     events.append((self._spawn_random, box.element))
-                if (box.twin or box.next_pid > 5) and self._may_exit(box) and rng.random() < 0.35:
+                if (box.twin or box.next_pid > 5) and rng.random() < 0.35:
                     events.append((self.exit_sandbox, key, rng.random() < 0.5))
             elif box.state == "zombie" and rng.random() < REAP_P:
                 events.append((self.reap_sandbox, key))
@@ -984,10 +980,6 @@ class Harness:
     def end_build(self):
         """bst exits: every sandbox exits and is reaped, a host wrapper finishes or dies (a zombie stays one)."""
         self._complete_torn()  # the write in flight returns first
-        for _ in range(3):
-            if all(self._may_exit(box) for box in self.sandboxes.values() if box.state == "running"):
-                break
-            self.tick("broker")  # `exit_undecided`: no sandbox exits before its decision row is read
         for key, box in self.sandboxes.items():
             if box.state == "running":
                 self.exit_sandbox(key)

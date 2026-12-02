@@ -1,10 +1,11 @@
 """UX-1511: each pool fd is closed once - never under a live pool thread that may use it, never twice,
-never left open. A walk of the real `run_traced_build`, one fault per case, 19 distinct: EMFILE at the
+never left open. A walk of the real `run_traced_build`, one fault per case, 23 distinct: EMFILE at the
 k-th proxy, a worker's step held past its join, ENOSPC on each status path, the FIFO unlink raising, an
 interrupt in the build, one in a report step after `copy_out`, one from `PoolController.start` inside
 `Pool.__enter__` (the tracer's `except KeyboardInterrupt` catches only the build's); UX-1526: one from
 each worker's stop, one in a shutdown step before its stop, and an interrupted build whose unlink
-raises. `os.open`/`os.close` are wrapped to book every pool FIFO fd; `/proc/self/fd` is read after;
+raises; UX-1526 review: an interrupt at the k-th close of `PoolShutdown.close`, raised before or after
+it. `os.open`/`os.close` are wrapped to book every pool FIFO fd; `/proc/self/fd` is read after;
 every started worker is told to stop once. Beside it: the tracer runs each shutdown step once, and
 copies its ledger out only after the last.
 """
@@ -13,6 +14,7 @@ import errno
 import json
 import os
 import stat
+import sys
 import threading
 
 import pytest
@@ -40,8 +42,9 @@ FAULTS = {
     "stop_interrupt": sorted(STEPS),
     "begin_interrupt": [None],
     "interrupt_unlink": [None],
+    "close_interrupt": [("before", 1), ("before", 3), ("after", 2), ("after", 4)],
 }
-INTERRUPTED = ("report_interrupt", "start_interrupt", "stop_interrupt", "begin_interrupt")
+INTERRUPTED = ("report_interrupt", "start_interrupt", "stop_interrupt", "begin_interrupt", "close_interrupt")
 
 
 CASES = [(kind, arg) for kind in sorted(FAULTS) for arg in FAULTS[kind]]  # 19, each once
@@ -154,6 +157,23 @@ class _Build:
         return 0
 
 
+def _interrupt_close(monkeypatch, when: str, k: int) -> None:
+    """A KeyboardInterrupt at `PoolShutdown.close`'s k-th `os.close`, before the close or after it."""
+    booked, counted = os.close, []
+
+    def close(fd):
+        if sys._getframe(1).f_code is not pool.PoolShutdown.close.__code__ or len(counted) >= k:
+            return booked(fd)
+        counted.append(fd)
+        if len(counted) < k:
+            return booked(fd)
+        if when == "after":
+            booked(fd)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "close", close)
+
+
 @pytest.mark.parametrize("seed", range(len(CASES)))
 def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(tmp_path, monkeypatch, seed):
     kind, arg = fault(seed)
@@ -223,6 +243,8 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
         monkeypatch.setattr(pool.PoolController, "start", start)
     elif kind in ("interrupt", "interrupt_unlink"):
         build = _Build(raises=KeyboardInterrupt())
+    elif kind == "close_interrupt":
+        _interrupt_close(monkeypatch, *arg)
     books.count_stops(monkeypatch)
     try:
         if kind in INTERRUPTED:

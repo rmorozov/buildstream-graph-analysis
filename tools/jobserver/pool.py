@@ -301,6 +301,15 @@ def _append_row(path: Optional[str], row: dict) -> bool:
     return written == len(data)
 
 
+def _fd_identity(fd: int) -> Optional[tuple[int, int]]:
+    """The file `fd` names, `None` once it is closed."""
+    try:
+        stat = os.fstat(fd)
+    except OSError:
+        return None
+    return stat.st_dev, stat.st_ino
+
+
 def _error_text(exc: Exception) -> str:
     try:
         return f"{type(exc).__name__}: {exc}"[:_ERROR_TEXT_MAX]
@@ -1643,14 +1652,22 @@ class PoolShutdown:
         threads = [getattr(worker, name, None) for worker in workers for name in ("_thread", "_audit_thread")]
         with _HANDOFF_LOCK:
             live = {thread for thread in threads if thread is not None and thread.is_alive() and thread not in _EXITED}
-            for fd in fds:
-                if fd is None:
-                    continue
-                if live:
-                    _HANDED.append((fd, set(live)))
-                else:
+            owned = [fd for fd in fds if fd is not None]
+            if live:
+                _HANDED.extend([(fd, set(live)) for fd in owned])
+                return
+            seen: dict = {}  # UX-1526 review: each fd's file before any close, so an interrupt closes the rest once
+            try:
+                for fd in owned:
+                    seen[fd] = _fd_identity(fd)
+                for fd in owned:
                     with contextlib.suppress(OSError):
                         os.close(fd)
+            finally:
+                for fd in owned:
+                    if fd not in seen or (seen[fd] is not None and _fd_identity(fd) == seen[fd]):
+                        with contextlib.suppress(OSError):
+                            os.close(fd)
 
 
 class AdmissionBroker:

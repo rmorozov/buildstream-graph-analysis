@@ -109,3 +109,14 @@ $ python3 -m pytest -n 1 -q $(python3 tools/dev_touching.py --base 5564c4290 --l
 
 `python3 .../mutate.py` per row: the file restored from a pre-mutation copy, `PYTHONDONTWRITEBYTECODE=1`; 21
 passed after the last revert.
+
+**Review fixes** (breaker at 0958dbc6c, `closeint.py`: a real SIGINT at the third `os.close` in
+`PoolShutdown.close`): `_close_fds` forgets its fds before `close`, so the interrupt left 7 of 9 FIFO fds open.
+`close` now reads each fd's file first and, in a `finally`, closes every fd still naming its own file: 0 of 9
+open, none twice. The walk adds `close_interrupt` (before close 1 and 3, after close 2 and 4): 23 cases, 25 passed.
+
+| mutation | reddened | count |
+|---|---|---|
+| the pre-fix loop, no `finally` | seeds 1-4 (every `close_interrupt`) | 4 failed, 21 passed |
+| the `finally` closes every fd again | 18 seeds: closed twice | 18 failed, 7 passed |
+| the `finally` closes only fds never identified | seeds 1-4 | 4 failed, 21 passed |

@@ -500,19 +500,14 @@ _UNITS = (
 
 
 def count_word(n):
-    """`37` -> `thirty-seven`, `101` -> `one hundred and one`. Built, not
-    tabled: the guard that reads the sentence back carries a table, and
-    two tables drift. The hundredth row (`UX-794`) is where a table ended."""
+    """`37` -> `thirty-seven`, `1019` -> `one thousand and nineteen`: built, not tabled, since the guard carries the table (`UX-794`)."""
     if n >= 10000:
         raise ValueError(f"count_word stops at 9999, not {n}")
-    if n >= 1000:
-        thousands, rest = divmod(n, 1000)
-        head = f"{_UNITS[thousands]} thousand"
-        return f"{head}{' and' if rest < 100 else ''} {count_word(rest)}" if rest else head
     if n >= 100:
-        hundreds, rest = divmod(n, 100)
-        head = f"{_UNITS[hundreds]} hundred"
-        return f"{head} and {count_word(rest)}" if rest else head
+        size, word = (1000, "thousand") if n >= 1000 else (100, "hundred")
+        top, rest = divmod(n, size)
+        head = f"{_UNITS[top]} {word}"
+        return f"{head}{' and' if rest < 100 else ''} {count_word(rest)}" if rest else head
     if n < 20:
         return _UNITS[n]
     tens, unit = divmod(n, 10)

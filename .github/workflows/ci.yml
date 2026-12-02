@@ -1148,9 +1148,10 @@ jobs:
         run: |
           set -euo pipefail
           # CC=gcc: the image's `cc` may be the system gcc 4.8, which has no <stdatomic.h>.
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CC=gcc -e BGA_HOOK=prebuilt \
+          # Root for yum: the static spine needs glibc-static, which the image lacks (ld: cannot find -lc).
+          docker run --rm -e HOME=/tmp -e CC=gcc -e BGA_HOOK=prebuilt -e OWNER="$(id -u):$(id -g)" \
             -v "$PWD:/src" -w /src quay.io/pypa/manylinux2014_x86_64 \
-            bash -c '/opt/python/cp312-cp312/bin/python -m pip install --user build && /opt/python/cp312-cp312/bin/python -m build --wheel --outdir dist-portable/'
+            bash -c 'set -e; yum install -y -q glibc-static; /opt/python/cp312-cp312/bin/python -m pip install build; /opt/python/cp312-cp312/bin/python -m build --wheel --outdir dist-portable/; chown -R "$OWNER" dist-portable build'
           ls dist-portable/*-py3-none-manylinux_2_17_x86_64.whl
           mkdir portable && unzip -p dist-portable/*.whl '*native_trace/prebuilt/hook.so' > portable/hook.so
 

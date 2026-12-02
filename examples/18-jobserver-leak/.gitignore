@@ -1,0 +1,4 @@
+# stage_applets.sh: the coreutils closure beside the busybox shell in files/runtime/bin.
+files/runtime/usr/
+files/runtime/lib/
+files/runtime/lib64/

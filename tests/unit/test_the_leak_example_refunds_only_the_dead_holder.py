@@ -110,6 +110,14 @@ def test_a_ledger_with_one_fact_wrong_fails(damage):
     assert _check(damage(_good())), damage.__name__
 
 
+def test_a_killed_holder_that_took_no_token_is_named_as_no_leak_set_up():
+    """CI's second reading: the books balance, no `leaked` row, because the killed wrapper held nothing."""
+    rows = _without_the_refund(_good())
+    rows[1] = {**rows[1], "tokens": 0}
+    problems = _check(rows)
+    assert len(problems) == 1 and "acquired no token" in problems[0], problems
+
+
 def test_a_pid_namespace_that_is_the_runners_own_is_vacuous():
     rows = [{**row, "pidns": RUNNER} if "pidns" in row else row for row in _good()]
     assert any("vacuous" in problem for problem in _check(rows))
@@ -121,6 +129,31 @@ def test_a_sandbox_the_capture_never_recorded_does_not_join():
 
 def test_the_audit_interval_it_counts_in_is_the_pools():
     assert check_leak.AUDIT_INTERVAL_S == pool.JOBSERVER_AUDIT_INTERVAL_S
+
+
+def _main(tmp_path, capsys, rows):
+    ledger, invocations = tmp_path / "ledger.jsonl", tmp_path / "invocations.jsonl"
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    invocations.write_text(json.dumps({"invocation_id": 77}) + "\n")
+    code = check_leak.main([str(ledger), str(invocations)])
+    return code, capsys.readouterr().out.splitlines()
+
+
+def test_a_failing_check_prints_each_non_tick_row_and_the_ticks_after_its_verdict(tmp_path, capsys):
+    tick = {"t_us": 99_000_000, "pool": 2, "action": "withdraw", "reason": "psi 12.0>10.0"}
+    rows = [tick, *_without_the_refund(_good())]
+    rows[-1] |= {"refills": {"wrapper_audit": 0}}
+    code, out = _main(tmp_path, capsys, rows)
+    verdict = next(n for n, line in enumerate(out) if line.startswith("UX-1523: expected one leaked row"))
+    shown = out[verdict + 1 :]
+    assert code == 1 and [line.split()[1] for line in shown[:-1]] == ["acquire", "acquire", "release", "final"], out
+    assert shown[0] == "  t+1.00s acquire pid=4 tokens=1 inv=77", shown
+    assert '"refills": {"wrapper_audit": 0}' in shown[3], shown
+    assert shown[-1] == '  pool ticks: {"withdraw (psi 12.0>10.0)": 1}', shown
+
+
+def test_a_passing_check_prints_its_summary_alone(tmp_path, capsys):
+    assert _main(tmp_path, capsys, _good()) == (0, [check_leak.summary(_good(), os.readlink("/proc/self/ns/pid"))])
 
 
 def _step(name):

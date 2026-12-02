@@ -6,6 +6,7 @@ once and only by a dead holder: exactly one `leaked` row, naming the holder
 that never released, none for the one that released after the audit had looked
 at it for 3 intervals, and a final row that balances. Every wrapper row must
 carry a pid namespace other than this process's, or the join it checks is vacuous.
+A killed holder that acquired no token is owed nothing: the example's failure, not the audit's.
 """
 
 import json
@@ -49,7 +50,11 @@ def _verdict(rows, acquires, released):
             f"the live holder was held {kept['t'] - live[0]['t']:.1f}s, under {LIVE_INTERVALS} audit intervals"
         )
     leaked = [row for row in rows if row.get("event") == "leaked"]
-    if [_key(row) for row in leaked] != [_key(dead[0])]:
+    if not dead[0].get("tokens"):
+        problems.append(
+            f"the killed holder {_key(dead[0])} acquired no token: no refund was owed, so the example set up no leak"
+        )
+    elif [_key(row) for row in leaked] != [_key(dead[0])]:
         problems.append(f"expected one leaked row for {_key(dead[0])}, saw {[_key(row) for row in leaked]}")
     elif leaked[0]["t"] >= kept["t"]:
         problems.append("the refund came after the live holder released: no audit saw both alive at once")
@@ -79,6 +84,32 @@ def summary(rows, runner_pidns):
     )
 
 
+_FINAL_FIELDS = ("source", "pool", "vault", "lent", "debt", "holders", "outstanding", "surplus", "refills", "unknown")
+
+
+def details(rows):
+    """What a failure needs to name its path: every non-tick row, then the pool controller's ticks counted by action."""
+    ticks = [row for row in rows if "action" in row]
+    start = min([row["t_us"] / 1e6 for row in ticks if "t_us" in row] + [row["t"] for row in rows if "t" in row] or [0])
+    lines = []
+    for row in rows:
+        if "action" in row:
+            continue
+        line = (
+            f"  t+{row.get('t', start) - start:.2f}s {row.get('event')} pid={row.get('pid')} tokens={row.get('tokens')}"
+        )
+        line += f" inv={row.get('inv')}" if row.get("inv") else ""
+        if row.get("event") == "final":
+            line += " " + json.dumps({key: row.get(key) for key in _FINAL_FIELDS}, sort_keys=True)
+        lines.append(line)
+    actions = {}
+    for row in ticks:
+        key = row["action"] if row["action"] in ("hold", "add") else f"{row['action']} ({row.get('reason')})"
+        actions[key] = actions.get(key, 0) + 1
+    lines.append(f"  pool ticks: {json.dumps(actions, sort_keys=True)}")
+    return lines
+
+
 def _jsonl(path):
     with open(path, encoding="utf-8") as handle:
         return [json.loads(line) for line in handle if line.strip()]
@@ -89,10 +120,12 @@ def main(argv=None):
     rows = _jsonl(argv[0])
     invocations = {str(row.get("invocation_id")) for row in _jsonl(argv[1])}
     runner = os.readlink("/proc/self/ns/pid")
-    print(summary(rows, runner))
+    print(summary(rows, runner), flush=True)
     problems = check(rows, invocations, runner)
     if problems:
-        sys.exit("UX-1523: " + "; ".join(problems))
+        print("UX-1523: " + "; ".join(problems), flush=True)
+        print("\n".join(details(rows)), flush=True)
+        return 1
     return 0
 
 

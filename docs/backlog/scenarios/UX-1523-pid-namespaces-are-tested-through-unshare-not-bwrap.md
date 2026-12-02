@@ -129,8 +129,9 @@ at PSI avg10 40 with the fix: no `leaked` row, final `pool 0 vault 0 holders 1 o
 | review: `run.sh` drops the `BST_TRACE_WRAPPER_CAP=1` pin (cap 4, pool 3) | the real-namespace test at 2, 4, 16: 3 failed, 17 passed |
 | review: the CI step back to `--jobserver auto` | `test_the_ci_pool_seeds_both_holders_on_any_core_count[1]`, `[2]` and the real-namespace `[2]`: 3 failed, 17 passed |
 | review: `BST_TRACE_WRAPPER_CAP=1` back on the CI capture line | `test_the_ci_step_stages_captures_and_checks_what_it_claims`: 1 failed, 19 passed |
-| round 182: the base's tracer and `lifecycle.py` (CI's code) | `test_the_capture_audits_the_dead_holder_with_or_without_a_broker[]` (`-k`): 1 failed, 1 passed, `expected one leaked row for (30, ...), saw []` |
+| round 182: the base's tracer and `lifecycle.py` (CI's code) | `test_the_capture_audits_the_dead_holder_with_or_without_a_broker[]` (`-k`): 1 failed, 1 passed, `one auditor, never none` |
 | round 182: `Pool._open` passes `broker_owns_audit: True` | the same `[]`: 1 failed, 21 passed |
 | round 182: `Pool._open` passes `broker_owns_audit: False` (two auditors) | `...[1]`: 1 failed, 21 passed, `one auditor, never none` |
+| verifier: `brokered = spec.plan is not None` (0 auditors, `--plan` with no kinds); `bool(spec.elements) and bool(spec.plan)` (2 auditors, kinds with plan `{}`) | `[plan-no-kinds]`, `[plan-missing-with-kinds]`: 1 failed, 3 passed each; `True` / `False` / `bool(spec.elements)`: 2 failed, 2 failed, green (equivalent: no elements without a ranking) |
 
 **Deviation:** `examples/18-jobserver-leak/`, not `12-` (`12-junctioned` exists); `stage_applets.sh` added because the sysroot lacks `dd`, `readlink`, `timeout` and `date`; the capture pinned at `--jobserver 4` and `run.sh` pins the wrapper cap, both after review.

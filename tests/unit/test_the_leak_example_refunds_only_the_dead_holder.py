@@ -237,9 +237,13 @@ class _Sandbox:
 
 
 @pytest.mark.timeout(60)
-@pytest.mark.parametrize("admission", ["", "1"])
-def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, monkeypatch, admission):
-    """The CI step's capture (the example's graph, `--jobserver 4`, no `--plan`) leaves a ledger `check_leak` accepts."""
+@pytest.mark.parametrize(
+    ("admission", "kinds", "plan"),
+    [("", True, False), ("1", True, False), ("", False, True), ("", True, True)],
+    ids=["", "1", "plan-no-kinds", "plan-missing-with-kinds"],
+)
+def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, monkeypatch, admission, kinds, plan):
+    """The CI step's capture (the example's graph, `--jobserver 4`) leaves a ledger `check_leak` accepts; `plan` is a missing `--plan`."""
     from tools import bst_native_build_tracer as tracer
 
     gone = subprocess.Popen(["true"])
@@ -254,13 +258,16 @@ def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, m
     monkeypatch.setattr(pool, "_PSI_CPU_PATH", str(tmp_path / "no-psi"))
     monkeypatch.setattr(pool, "_PSI_MEMORY_PATH", str(tmp_path / "no-mem"))
     (tmp_path / "proj").mkdir()
-    kinds, deps = _example_graph()
+    graph_kinds, deps = _example_graph()
     ledger = tmp_path / "ledger.jsonl"
     build = (str(tmp_path / "proj"), ["bst", "build", "all.bst"], str(tmp_path / "trace.log"))
-    graph = {"jobserver": 4, "element_kinds": kinds, "element_deps": deps}
+    graph = {"jobserver": 4, "element_kinds": graph_kinds if kinds else {}, "element_deps": deps}
+    if plan:
+        graph["plan_path"] = str(tmp_path / "missing-analyze.json")
+    brokered = bool(admission) or (plan and kinds)
     assert tracer.run_traced_build(*build, **graph, jobserver_ledger_path=str(ledger)) == 0
     rows = [json.loads(line) for line in ledger.read_text().splitlines()]
     finals = {row["source"]: row for row in rows if row.get("event") == "final"}
-    assert list(finals) == (["controller", "broker"] if admission else ["controller"]), finals
-    assert (finals["controller"]["unknown"] == pool._BROKERS_VERDICT) is bool(admission), "one auditor, never none"
+    assert list(finals) == (["controller", "broker"] if brokered else ["controller"]), finals
+    assert (finals["controller"]["unknown"] == pool._BROKERS_VERDICT) is brokered, "one auditor, never none"
     assert _check(rows, {str(os.getpid()), _Sandbox.gone}, os.readlink("/proc/self/ns/pid")) == [], rows

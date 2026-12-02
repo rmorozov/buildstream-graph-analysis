@@ -68,6 +68,8 @@ task file, which is the only place it ever lived twice.
 | UX-1539 | [the seed-walk figures live only in session scratchpads, so the round counts cannot be reproduced from the tree](UX-1539-the-seed-walk-figures-live-only-in-session-scratchpads-so-the-round-counts-cannot-be-reproduced-from-the-tree.md) | guards | Low | — | 🔴 Not Started |
 | UX-1540 | [five jobserver tests fail once under host load and pass alone, and no row or ledger names them](UX-1540-five-jobserver-tests-fail-once-under-host-load-and-pass-alone-and-no-row-or-ledger-names-them.md) | guards | Medium | — | 🔴 Not Started |
 | UX-1541 | [the holder tail is quadratic on a newline-free run](UX-1541-the-holder-tail-is-quadratic-on-a-newline-free-run.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1542 | [a make with its own -j leaves the pool and no report says so](UX-1542-a-make-with-its-own-j-leaves-the-pool-and-no-report-says-so.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1543 | [a make's own -j becomes a ceiling inside the pool](UX-1543-a-make-s-own-j-becomes-a-ceiling-inside-the-pool.md) | capture | High | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

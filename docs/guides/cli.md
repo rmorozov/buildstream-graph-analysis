@@ -151,7 +151,7 @@ flags, not variables (`--trace-opens`, `--trace-spine`, `--jobserver`).
 | `BGA_RATE` | unset: no block | unset it | none | adds the *In Your Units* block to `bga analyze` and `bga whatif`, converting build seconds at `<amount> <unit>/machine-hour` (or `/build-hour`). Unset, nothing is converted and no block is printed; malformed, the block says why rather than staying silent | `bga/report/rate.py` |
 | `BGA_REQUESTED_AT` | unset: `CI_PIPELINE_CREATED_AT`, else none | unset it | none | the ISO-8601 instant a capture publishes as `requested_at_us`, and the `queue_wait_us` it derives from that. `CI_PIPELINE_CREATED_AT` is the fallback, and the published `requested_at_source` says which was used | `tools/_run_context_common.py` |
 | `BGA_TRACE_PROCESSOR` | unset: `PATH`, then the pinned download | unset it | none | the Perfetto `trace_processor_shell` the canned-question runner uses, ahead of `PATH` and ahead of the pinned download | `tests/trace_processor.py` |
-| `BGA_COMPAT_DIR` | unset: `~/.cache/bga/compat` | unset it | about 750 MB on disk, 14 s to stage cold | where the jobserver guards stage the pinned make 4.4.1, ninja 1.13.1 and lld 22.1.8 closures and their shims (`UX-1480`); read only by the test suite | `tools/compat_clients.py` |
+| `BGA_COMPAT_DIR` | unset: `~/.cache/bga/compat` | unset it | about 820 MB on disk, 22 s to stage cold | where the jobserver guards stage the pinned make 4.4.1, ninja 1.13.1, lld 22.1.8 and gold 1.16 (binutils 2.44) closures and their shims (`UX-1480`); read only by the test suite | `tools/compat_clients.py` |
 
 ### Set by `bga` itself, listed for debugging
 

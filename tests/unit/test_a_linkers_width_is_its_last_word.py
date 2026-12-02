@@ -241,7 +241,6 @@ def test_real_lld_22_links_coff_with_the_wrappers_width_last(tmp_path, name, pat
 
 
 CC = shutil.which("cc") or shutil.which("gcc")
-GOLD = shutil.which("ld.gold")
 # An output name spelled like a width (codex on PR #361): `-o --threads=8` once lost its operand to the drop.
 # Codex 2: a word gold's grammar takes as a value (`-o --`, `-Map --`, `-so --`) is no `--`, plugin or `jobs=`.
 OPERANDS = [
@@ -267,7 +266,7 @@ def _relocatable_link(tmp_path, tool, opts, wrapped, pooled):
     if tool == "ld.lld":
         _real_lld(where, "ld.lld")
     else:
-        (bin_dir / "ld.gold").symlink_to(GOLD)
+        (bin_dir / "ld.gold").symlink_to(jobserver_peak.client("ld.gold"))
     (where / "a.c").write_text("int f(int x) { return x; }\n")
     assert _run([CC, "-c", "a.c", "-o", "a.o"], cwd=where).returncode == 0
     env = jobserver_peak.clean_env([WRAPPERS, bin_dir] if wrapped else [bin_dir])
@@ -284,23 +283,20 @@ def _relocatable_link(tmp_path, tool, opts, wrapped, pooled):
 @pytest.mark.parametrize("path", ["serial", "pooled"])
 @pytest.mark.parametrize("tool,opts,name", NAMED_LIKE_A_WIDTH)
 def test_an_output_named_like_a_width_links_as_it_does_bare(tmp_path, tool, opts, name, path):
-    if tool == "ld.gold" and GOLD is None:
-        pytest.skip("GNU gold is not installed on the host")
     bare = _relocatable_link(tmp_path, tool, opts, wrapped=False, pooled=path == "pooled")
     assert bare == (0, "", [name]), bare
     assert _relocatable_link(tmp_path, tool, opts, wrapped=True, pooled=path == "pooled") == bare
 
 
-def _gold_takes_a_value(spelling, cwd):
-    return f"{spelling}: missing argument" in _run([GOLD, spelling], cwd=cwd).stderr
+def _gold_takes_a_value(gold, spelling, cwd):
+    return f"{spelling}: missing argument" in _run([gold, spelling], cwd=cwd).stderr
 
 
-@pytest.mark.skipif(GOLD is None, reason="GNU gold is not installed on the host")
 def test_the_gold_scan_reads_gold_s_own_value_grammar(tmp_path):
-    """Codex 2 on PR #361: the scan takes the next word as a value exactly where host gold says `missing argument`
+    """Codex 2 on PR #361: the scan takes the next word as a value exactly where gold says `missing argument`
     - every option its `--help` lists, under one dash and two, every letter, and letters run together."""
-    names = set()
-    for line in _run([GOLD, "--help"]).stdout.splitlines():
+    names, gold = set(), jobserver_peak.client("ld.gold")
+    for line in _run([gold, "--help"]).stdout.splitlines():
         if spec := re.match(r"  (-\S.*?)(?:\s{2,}|$)", line):
             names |= {re.split(r"[ =\[]", part)[0].lstrip("-") for part in spec.group(1).split(", ")}
     letters = string.ascii_letters + "()"
@@ -318,6 +314,6 @@ def test_the_gold_scan_reads_gold_s_own_value_grammar(tmp_path):
     done = _run(["sh", "-c", scan, "sh", *spellings], cwd=tmp_path)
     assert done.returncode == 0, done.stderr
     scanned = {s for s, dd in zip(spellings, done.stdout.split(), strict=True) if dd == "0"}
-    gold = {s for s in spellings if _gold_takes_a_value(s, tmp_path)}
-    assert len(gold) > 100, "gold's --help no longer parses"
-    assert (sorted(gold - scanned), sorted(scanned - gold)) == ([], [])
+    takes = {s for s in spellings if _gold_takes_a_value(gold, s, tmp_path)}
+    assert len(takes) > 100, "gold's --help no longer parses"
+    assert (sorted(takes - scanned), sorted(scanned - takes)) == ([], [])

@@ -2,7 +2,7 @@
 usage error. The wrapper pins gold with `--no-threads` when serial and
 `--threads` and every phase's `--thread-count*=W` when pooled, last, so a
 recipe's own gold width loses (codex on PR #361: none is dropped). The link
-tests run the host's real `ld.gold`; strace counts the threads it starts.
+tests run the pinned binutils 2.44 `ld.gold` (UX-1480); strace counts its threads.
 """
 
 import shutil
@@ -14,12 +14,9 @@ import pytest
 from tests import jobserver_peak
 
 WRAPPERS = jobserver_peak.WRAPPERS
-GOLD = shutil.which("ld.gold")
-NO_GOLD = "GNU gold is not installed on the host"
 START = 'void _start(void){ asm volatile("mov $60,%eax\\n mov $7,%edi\\n syscall"); }\n'
 
 pytestmark = [
-    pytest.mark.skipif(GOLD is None, reason=NO_GOLD),
     pytest.mark.skipif(not (shutil.which("cc") or shutil.which("gcc")), reason="no C compiler on PATH"),
     pytest.mark.timeout(240),
 ]
@@ -38,9 +35,9 @@ def _stage(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     argv = tmp_path / "argv.log"
-    shim = bin_dir / "ld.gold"
+    shim, gold = bin_dir / "ld.gold", jobserver_peak.client("ld.gold")
     shim.write_text(
-        f'#!/bin/sh\ncase "$1" in --help|--version) exec "{GOLD}" "$@" ;; esac\necho "$*" >> "{argv}"\nexec "{GOLD}" "$@"\n'
+        f'#!/bin/sh\ncase "$1" in --help|--version) exec "{gold}" "$@" ;; esac\necho "$*" >> "{argv}"\nexec "{gold}" "$@"\n'
     )
     shim.chmod(0o755)
     return bin_dir, argv
@@ -72,7 +69,7 @@ def _threads(tmp_path, cmd, env):
     return log.read_text().count("CLONE_THREAD") if STRACE else None
 
 
-# Each starts 7 threads bare on one object (gold 1.16, Ubuntu's 2.42); a phase's count beats `--thread-count`.
+# Each starts 7 threads bare on one object (gold 1.16, binutils 2.44); a phase's count beats `--thread-count`.
 WIDE = ["--threads --thread-count=8", "--threads --thread-count=2 --thread-count-initial=8"]
 
 
@@ -115,7 +112,7 @@ def test_a_real_gold_link_in_a_pool_never_gets_threads_equals_n(tmp_path):
     bare = tmp_path / "bare"
     bare.mkdir()
     (bare / "a.o").write_bytes((tmp_path / "a.o").read_bytes())
-    (bare / "ld.gold").symlink_to(GOLD)
+    (bare / "ld.gold").symlink_to(jobserver_peak.client("ld.gold"))
     assert _pooled_gold(bare, [bare], f"ld.gold {POOLED}") >= 7, "bare gold must thread, or the case shows no pin"
 
 
@@ -140,9 +137,13 @@ def test_a_file_named_like_a_width_past_a_double_dash_is_linked(tmp_path, name):
     assert _run([str(tmp_path / "out")]).returncode == 7
 
 
+LLVMGOLD = "no clang, strace, ld.gold or matching LLVMgold.so on the host"
+
+
 def _llvmgold():
-    """The host LLVMgold matching the host clang's major (bitcode reads forward only), or None."""
-    if not (shutil.which("clang") and shutil.which("strace")):
+    """The host LLVMgold matching the host clang's major (bitcode reads forward only), or None. Host gold loads it:
+    the pinned gold's loader cannot reach the host's `libffi.so.8`."""
+    if not (shutil.which("clang") and shutil.which("strace") and shutil.which("ld.gold")):
         return None
     major = _run(["clang", "-dumpversion"]).stdout.split(".")[0]
     plugin = Path(f"/usr/lib/llvm-{major}/lib/LLVMgold.so")
@@ -158,7 +159,7 @@ def _backend_threads(tmp_path, env):
     return log.read_text().count("CLONE_THREAD")
 
 
-@pytest.mark.skipif(_llvmgold() is None, reason="no clang, strace or matching LLVMgold.so on the host")
+@pytest.mark.skipif(_llvmgold() is None, reason=LLVMGOLD)
 def test_llvmgold_takes_the_serial_width_over_a_response_files_jobs(tmp_path):
     """Review 4: LLVMgold's last `jobs=` wins (gold-plugin.cpp, the same 18.1.3 to 22.1.8); the wrapper's goes last."""
     for i in range(1, 5):
@@ -170,7 +171,7 @@ def test_llvmgold_takes_the_serial_width_over_a_response_files_jobs(tmp_path):
     (tmp_path / "opts.rsp").write_text("-plugin-opt=jobs=4\n")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "ld.gold").symlink_to(GOLD)
+    (bin_dir / "ld.gold").symlink_to(shutil.which("ld.gold"))
     bare = _backend_threads(tmp_path, {**jobserver_peak.clean_env([bin_dir]), "MAKELEVEL": "1", "MAKEFLAGS": ""})
     assert bare > 1, f"bare LLVMgold ran {bare} backend thread(s): the case cannot show a missing pin"
     assert _backend_threads(tmp_path, _serial_env(bin_dir)) == 1

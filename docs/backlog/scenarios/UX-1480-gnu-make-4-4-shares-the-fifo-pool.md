@@ -72,3 +72,26 @@ shim from `/` over a fake loader that echoes its argv, for a dest `it's here` an
 hand-quoted `'{part}'` -> `1 failed, 4 passed`; unquoted target -> `1 failed, 4 passed`; no `abspath` -> `1 failed, 4 passed`.
 
 The fifo guard's `_run` now names `--jobserver-style=fifo` rather than the pinned make's default.
+
+### Review answered: gold pinned (CI on PR #361)
+
+Gap: `test (3.12)` passed 14,257 and the census failed it - 15 skips for `GNU gold is not installed on the host`
+(8 allowed); ubuntu-24.04 has no `ld.gold`. Pin: `ld.gold` -> `nix_toolchain`'s x86_64 binutils,
+`i7mdvml...-binutils-2.44` (`bin/ld.gold`, GNU gold 1.16; 9 paths, 79 MB). Cold: `compat_clients.py --tool ld.gold`
+4.7 s; all four pins 21.6 s, 823 MB. Its value grammar equals host gold's (Ubuntu 2.42): 681 spellings, 176 take a
+value, none differ. The LLVMgold case keeps host gold - the pinned loader cannot reach `libffi.so.8` - under its
+own reason, now naming `ld.gold`; `GNU gold is not installed on the host` is gone from `KNOWN_SKIP_REASONS`.
+
+```text
+$ PATH=<every PATH dir symlinked but ld.gold> BGA_COMPAT_DIR=<empty> python3 -m pytest -q -rs \
+    tests/unit/test_gold_is_pinned_without_a_threads_value.py tests/unit/test_a_linkers_width_is_its_last_word.py \
+    tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py
+SKIPPED [1] tests/unit/test_gold_is_pinned_without_a_threads_value.py:162: no clang, strace, ld.gold or matching LLVMgold.so on the host
+106 passed, 1 skipped in 20.37s
+```
+
+| # | mutation, host gold hidden | reddened |
+|---|---|---|
+| G1 | `_stage` execs `shutil.which("ld.gold")` | `14 failed, 1 skipped` |
+| G2 | grammar guard and `_relocatable_link` read host gold | `25 failed, 59 passed` |
+| G3 | the host-gold `pytest.skip` restored | `test_every_declared_skip_reason_is_known`: `1 failed` |

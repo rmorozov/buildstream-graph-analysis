@@ -404,10 +404,9 @@ KNOWN_SKIP_REASONS = {
     "this shell is not installed on the host": ("dash and bash each run the wrapper; a host may lack one", 0),
     # `UX-1456`: the host's make is the jobserver the wrappers must honour; every CI image has it.
     "GNU make is not installed on the host": ("make is the reference jobserver, not a dependency", 0),
-    # `UX-1487`: the gold guard links with the host's real `ld.gold`; a minimal image has none.
-    "GNU gold is not installed on the host": ("gold's boolean --threads is only reproduced by the real linker", 0),
-    # `UX-1487` review 4: real LLVMgold's backend threads, counted with strace over a ThinLTO link.
-    "no clang, strace or matching LLVMgold.so on the host": ("LLVMgold's last jobs= is only shown by a real link", 0),
+    # `UX-1487` review 4: real LLVMgold's backend threads, counted with strace over a ThinLTO link by host gold
+    # (`UX-1480`: the pinned gold cannot load the host's plugin); CI's runner has no `ld.gold`.
+    "no clang, strace, ld.gold or matching LLVMgold.so on the host": ("LLVMgold's jobs= needs a real link", 0),
     # `UX-1487` review 4: the host ninja is one of the two real ninjas the argv grammar is read against.
     "no ninja on the host PATH": ("ninja 1.11 from the host beside the pinned 1.13", 0),
     # `UX-1451`: the audit guard builds real pid namespaces; root or an unprivileged user namespace is needed.

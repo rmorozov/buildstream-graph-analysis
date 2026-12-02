@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """UX-1480: pinned jobserver clients for the compatibility guards.
 
-make 4.4 (`fifo:`), ninja 1.13 (its own client) and lld 22 (ThinLTO on
-the jobserver) are what a modern build runs and the host lacks. Each is
-a store path whose closure `nix_closure` stages under `--dest`; a shim
-per tool runs it through the closure's own loader with `--argv0` set to
-the shim, so `$(MAKE)` in a recipe names the shim, not an unrunnable
-store path. `tests/jobserver_peak.client()` stages on first use, so a
-guard never skips for want of one.
+make 4.4 (`fifo:`), ninja 1.13, lld 22 (ThinLTO) are what a modern build runs
+and the host lacks, gold 1.16 what CI's runner lacks. Each is a store path
+whose closure `nix_closure` stages under `--dest`; a shim per tool runs it
+through the closure's own loader with `--argv0` set to the shim, so `$(MAKE)`
+in a recipe names the shim, not an unrunnable store path. `client()` in
+`tests/jobserver_peak` stages on first use: a guard never skips for want of one.
 """
 
 import argparse
@@ -27,6 +26,7 @@ PINS = {
     "make": ("/nix/store/fnvsac4yaw2146ig4p54xnnm6b6alkjw-gnumake-4.4.1", "bin/make"),
     "ninja": ("/nix/store/xlyizfr1j0c5v3yzv73zds9b0jzkqv8h-ninja-1.13.1", "bin/ninja"),
     "ld.lld": ("/nix/store/7f1kk05hksbv87prinv2h1bqxw8jlg47-lld-22.1.8", "bin/ld.lld"),
+    "ld.gold": (nix_toolchain.TOOLCHAIN_PINS["x86_64"]["binutils"]["store_path"], "bin/ld.gold"),
 }
 
 ENV_DIR = "BGA_COMPAT_DIR"

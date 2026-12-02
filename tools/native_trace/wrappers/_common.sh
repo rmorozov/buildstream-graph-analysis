@@ -433,7 +433,13 @@ bga_linker_scan() {
         bga_i=$((bga_i + 1))
         bga_k=0
         case $arg in
-            @?*) if bga_at "${arg#@}" 0; then continue; fi ;;
+            @?*)
+                bga_bsl=0
+                if bga_at "${arg#@}" 0; then
+                    # gold 2.42 and 2.44 read a \ in an @file differently: ours goes before that file, unread.
+                    if [ "$bga_bsl" = 1 ] && [ "$bga_dd" = 0 ]; then bga_dd=$bga_i; fi
+                    continue
+                fi ;;
             -?*) ;;
             *) [ -n "$bga_next" ] || continue ;; # an operand, no option's value: nothing to read
         esac
@@ -445,9 +451,9 @@ bga_linker_scan() {
     [ "$bga_ddk" != 0 ] || return 0
     # The `--` is inside @file `$bga_dd`: its words, for `bga_refs`, unless they pass 1 MiB (half of ARG_MAX at an 8 MiB stack).
     eval "bga_f=\${$bga_dd}"
-    bga_mode=collect bga_k=0 bga_size=0 bga_ats=0
+    bga_mode=collect bga_k=0 bga_size=0 bga_ats=0 bga_bsl=0
     bga_at "${bga_f#@}" 0 || :
-    if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt 1048576 ]; then bga_ddk=0; fi
+    if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt 1048576 ] || [ "$bga_bsl" = 1 ]; then bga_ddk=0; fi
 }
 
 # bga_at <file> <depth>: expand @file as libiberty's expandargv does, or fail and leave it a literal word.
@@ -463,6 +469,7 @@ bga_at() {
 bga_rsp() {
     local IFS="$bga_blank" bga_line= bga_rest= bga_pre= bga_q= bga_tok= bga_has=0 bga_bs=0 bga_eol=1 bga_one= w=
     while bga_eol=1; IFS= read -r bga_line || { bga_eol=0; [ -n "$bga_line" ]; }; do
+        case $bga_line in *\\*) bga_bsl=1 ;; esac
         # Linear tiers: a quote-free line splits on blanks; one spaced by single spaces is read a field at a time.
         case $bga_has$bga_q:$bga_line in
             0:*["$bga_spec"]*) ;;

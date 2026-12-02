@@ -10,6 +10,8 @@ Codex 2: a word gold reads as an option's value is never a `--` or a plugin.
 Codex 3: gold's @files are read as gold reads them, a `--` in one inlined.
 """
 
+import functools
+import os
 import re
 import shutil
 import string
@@ -274,7 +276,7 @@ NAMED_LIKE_A_WIDTH = (
 )
 
 
-def _relocatable_link(tmp_path, tool, opts, wrapped, pooled, files=(), tail="a.o"):
+def _relocatable_link(tmp_path, tool, opts, wrapped, pooled, files=(), tail="a.o", gold=None):
     """`<tool> -r <opts> a.o` under make -j1 (no auth) or make -j3, bare or wrapped; returns (rc, stderr, written)."""
     where = tmp_path / ("wrapped" if wrapped else "bare")
     bin_dir = where / "bin"
@@ -284,7 +286,7 @@ def _relocatable_link(tmp_path, tool, opts, wrapped, pooled, files=(), tail="a.o
     if tool == "ld.lld":
         _real_lld(where, "ld.lld")
     else:
-        (bin_dir / "ld.gold").symlink_to(jobserver_peak.client("ld.gold"))
+        (bin_dir / "ld.gold").symlink_to(gold or jobserver_peak.client("ld.gold"))
     (where / "a.c").write_text("int f(int x) { return x; }\n")
     assert _run([CC, "-c", "a.c", "-o", "a.o"], cwd=where).returncode == 0
     env = jobserver_peak.clean_env([WRAPPERS, bin_dir] if wrapped else [bin_dir])
@@ -368,6 +370,29 @@ def test_a_response_file_links_as_it_does_bare(tmp_path, row, path):
     bare = _relocatable_link(tmp_path, tool, opts, False, path == "pooled", files.items(), tail)
     assert (bare[0] != 0, bare[2]) == (rc != 0, written), bare
     assert _relocatable_link(tmp_path, tool, opts, True, path == "pooled", files.items(), tail) == bare
+
+
+# Codex 4 on PR #361: gold 2.42 and 2.44 read a \ in an @file differently, so ours goes before such a file, unread.
+BACKSLASH_RSP = {"b.rsp": "-o '-a\\b' --\n"}
+
+
+def _host_gold():
+    found = shutil.which("ld.gold")
+    pinned = jobserver_peak.client("ld.gold")
+    return found if found and os.path.realpath(found) != os.path.realpath(pinned) else None
+
+
+@pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
+@pytest.mark.parametrize("path", ["serial", "pooled"])
+@pytest.mark.parametrize("which", ["pinned", "host"])
+def test_a_backslash_in_an_at_file_links_as_each_gold_reads_it(tmp_path, which, path):
+    gold = jobserver_peak.client("ld.gold") if which == "pinned" else _host_gold()
+    if gold is None:
+        pytest.skip("no host ld.gold apart from the pinned one")
+    link = functools.partial(_relocatable_link, tmp_path, "ld.gold", "@b.rsp", pooled=path == "pooled", gold=gold)
+    bare = link(wrapped=False, files=BACKSLASH_RSP.items())
+    assert bare[0] == 0 and len(bare[2]) == 1, bare
+    assert link(wrapped=True, files=BACKSLASH_RSP.items()) == bare
 
 
 def _gold_takes_a_value(gold, spelling, cwd):

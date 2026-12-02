@@ -115,5 +115,5 @@ every `CLONE_THREAD` in the tree, refused clone3s too (ENOSYS: 3 lines, 2 thread
 left with nothing gets ours before it (both `missing argument`); a plugin in one counts. Dash ms, 1000 -> 4000 objects: @file 13.7 -> 30.9, quoted 19.8 -> 57.2,
 inlined 33.1 -> 108.9 (run-wise: 199 -> 3093). lld 22 refuses `--` in an @file too; a value option last links wrapped as `-o --threads=1` where bare is rc 1,
 unchanged: it needs lld's 130 value spellings. Close: 46 files `708 passed, 5 skipped`, also under `MAKELEVEL=1 MAKEFLAGS=`. Mutations (of 139): @files unread
-13, nested 2, no inlining 1, dangling takes ours 4, `\` escapes all in `"..."` 2, double blanks field-wise 2, all run-wise 4, no size fallback 2 (rc 126). Not
-covered: mold; lld `--rsp-quoting`.
+13, nested 2, no inlining 1, dangling takes ours 4, `\` escapes all in `"..."` 2, double blanks field-wise 2, all run-wise 4, no size fallback 2 (rc 126).
+**Codex 4:** gold 2.42 reads `-o 'a\b'` as `ab`, 2.44 as `a\b`: an @file with a `\` is not read, ours before it. No bail: host 2 red. Not covered: mold, lld `--rsp-quoting`.

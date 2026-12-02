@@ -16,6 +16,8 @@ WRITERS = (
     "tools/jobserver/*.py",
     "tools/native_trace/bwrap_shim.py",
 )
+#: `UX-1512`: every C writer, read for `ledger_row("<kind>", ...)`.
+C_WRITERS = ("tools/native_trace/token.c",)
 #: Every file under these directories is a shell writer, whatever its name.
 SHELL_WRITER_DIRS = ("tools/native_trace/wrappers",)
 CONTROLLER = ("tools/jobserver/pool.py", "PoolController")
@@ -33,6 +35,9 @@ def _writer_files():
         matched = sorted(path for path in (REPO / directory).rglob("*") if path.is_file())
         assert matched, f"shell writer directory {directory} holds no file"
         files += matched
+    for name in C_WRITERS:
+        assert (REPO / name).is_file(), f"C writer {name} is not in the tree"
+        files.append(REPO / name)
     return files
 
 
@@ -80,11 +85,33 @@ def _sh_kinds_in(source, name):
     return kinds
 
 
+def _c_kinds_in(source, name):
+    """The kind of each `ledger_row(` call: a string literal first argument; anything else fails loudly."""
+    source = re.sub(r"/\*.*?\*/|//[^\n]*", lambda m: "\n" * m.group().count("\n"), source, flags=re.S)
+    kinds = set()
+    for number, line in enumerate(source.splitlines(), 1):
+        if re.match(r"\s*(?:static\s+)?int\s+ledger_row\s*\(", line):
+            continue  # the function definition itself
+        for call in re.finditer(r"(?<!\w)ledger_row\s*\((?P<rest>.*)", line):
+            arg = re.match(r'\s*"([a-z_]+)"\s*,', call["rest"])
+            assert arg, (
+                f"{name}:{number}: a `ledger_row` call whose kind the guard cannot read as a literal: {line.strip()}"
+            )
+            kinds.add(arg.group(1))
+    return kinds
+
+
+def _kinds_in(path, text, name):
+    if path.suffix == ".py":
+        return _py_kinds_in(text, name)
+    return _c_kinds_in(text, name) if path.suffix == ".c" else _sh_kinds_in(text, name)
+
+
 def written_kinds(files=None):
     kinds = set()
     for path in files or _writer_files():
         text, name = path.read_text(encoding="utf-8", errors="replace"), path.relative_to(REPO)
-        kinds |= _py_kinds_in(text, name) if path.suffix == ".py" else _sh_kinds_in(text, name)
+        kinds |= _kinds_in(path, text, name)
     return kinds
 
 
@@ -155,7 +182,9 @@ def test_every_controller_action_is_in_the_protocol_and_the_reverse():
 
 def test_the_derivation_reads_each_kind_of_writer():
     kinds = written_kinds()
-    assert {"acquire", "admission_wait", "final"} <= kinds, kinds  # the shell, the shim, the pool
+    assert {"acquire", "admission_wait", "final"} <= kinds, kinds  # the helper, the shim, the pool
+    assert {"acquire", "release", "unavailable"} <= written_kinds([REPO / C_WRITERS[0]])
+    assert "unavailable" in written_kinds([REPO / SHELL_WRITER_DIRS[0] / "_common.sh"])
     assert {"hold", "add", "withdraw", "withdraw_held"} <= written_actions()
 
 
@@ -205,3 +234,19 @@ def test_a_conditional_action_names_both_branches_and_other_methods_are_not_read
         '    def other(self):\n        return "c", 1\n'
     )
     assert _actions_in(source, "w.py", "C", ("tick",)) == {"a", "b"}
+
+
+@pytest.mark.parametrize(
+    "line", ["ledger_row(kind, 0);", 'ledger_row("a" "b", 0);', 'ledger_row(x ? "a" : "b", 0);', "ledger_row("]
+)
+def test_a_c_kind_the_scanner_cannot_read_fails_loudly(line):
+    with pytest.raises(AssertionError, match=r"w\.c:2: a `ledger_row` call"):
+        _c_kinds_in(f"/* header */\n    {line}\n", "w.c")
+
+
+def test_the_c_forms_that_name_a_kind_are_read():
+    source = (
+        "static int ledger_row(const char *kind, long tokens)\n{\n}\n/* ledger_row(no, 0) */\n"
+        '// ledger_row(nor, 0)\nif (ledger_row("a", 0) == 0)\n    x = ledger_row( "b", held);\n'
+    )
+    assert _c_kinds_in(source, "w.c") == {"a", "b"}

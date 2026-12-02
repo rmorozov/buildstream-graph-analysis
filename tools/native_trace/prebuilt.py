@@ -20,7 +20,7 @@ import subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
 PREBUILT_DIR = os.path.join(HERE, "prebuilt")
 STAMP = "stamp.json"
-SOURCES = {"hook.so": "hook.c", "spine": "spine.c"}
+SOURCES = {"hook.so": "hook.c", "spine": "spine.c", "bga-token": "token.c"}
 # UX-1374: `$CC` first, then these in order; any of them builds both.
 CANDIDATES = ("cc", "gcc", "clang")
 SHT_GNU_VERNEED = 0x6FFFFFFE
@@ -143,6 +143,11 @@ def spine_argv(cc: list, out: str, source_dir: str = HERE) -> list:
     return [*cc, "-static", "-O2", "-Wall", "-Wextra", "-o", out, os.path.join(source_dir, "spine.c")]
 
 
+def token_argv(cc: list, out: str, source_dir: str = HERE) -> list:
+    # UX-1512: static like the spine; the wrappers exec it inside the sandbox.
+    return [*cc, "-static", "-O2", "-Wall", "-Wextra", "-o", out, os.path.join(source_dir, "token.c")]
+
+
 def sha256(path: str) -> str:
     with open(path, "rb") as fh:
         return hashlib.sha256(fh.read()).hexdigest()
@@ -165,7 +170,7 @@ def wheel_platform(plat: str, prebuilt_dir: str) -> str:
 
 
 def find(name: str, prebuilt_dir=None, source_dir=HERE):
-    """The prebuilt `hook.so` or `spine`, or None: absent, built elsewhere, or older than its source."""
+    """The prebuilt `hook.so`, `spine` or `bga-token`, or None: absent, built elsewhere, or older than its source."""
     prebuilt_dir = prebuilt_dir or PREBUILT_DIR
     stamp = read_stamp(prebuilt_dir)
     path = os.path.join(prebuilt_dir, name)

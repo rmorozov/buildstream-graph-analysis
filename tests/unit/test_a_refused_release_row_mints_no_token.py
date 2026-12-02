@@ -193,7 +193,7 @@ def test_the_tracers_env_names_an_auditor_only_when_one_runs(tmp_path, monkeypat
     an inherited `1` is popped wherever no audit runs."""
     monkeypatch.setenv(AUDITED_ENV, "1")
     monkeypatch.setenv("BGA_ADMISSION", "1")
-    for name in ("compile_hook", "probe_bwrap_shim"):
+    for name in ("compile_hook", "compile_token", "probe_bwrap_shim"):
         monkeypatch.setattr(tracer, name, lambda _path: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
     monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)

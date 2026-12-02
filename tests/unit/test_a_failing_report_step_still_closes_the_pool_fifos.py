@@ -29,6 +29,7 @@ def _fifo_fds():
 def _run(tmp_path, monkeypatch, **paths):
     monkeypatch.setenv("BGA_ADMISSION", "1")
     monkeypatch.setattr(tracer, "compile_hook", lambda d: None)
+    monkeypatch.setattr(tracer, "compile_token", lambda d: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda d: "/usr/bin/bwrap")
     monkeypatch.setattr(tracer, "write_bwrap_shim", lambda d: os.path.join(d, "bwrap"))
     monkeypatch.setattr(tracer, "probe_bwrap_shim", lambda p: None)

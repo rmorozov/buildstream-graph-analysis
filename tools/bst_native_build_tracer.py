@@ -184,6 +184,7 @@ STATIC_BINARY_DISCLAIMER = (
 
 _HOOK_C = os.path.join(os.path.dirname(__file__), "native_trace", "hook.c")
 _SPINE_C = os.path.join(os.path.dirname(__file__), "native_trace", "spine.c")
+_TOKEN_C = os.path.join(os.path.dirname(__file__), "native_trace", "token.c")
 
 
 class TraceError(RuntimeError):
@@ -235,6 +236,20 @@ def compile_spine(build_dir: str) -> str:
     if result.returncode != 0:
         raise TraceError(f"failed to compile {_SPINE_C}:\n{result.stderr}")
     return spine_bin
+
+
+def compile_token(build_dir: str) -> str:
+    """UX-1512: the jobserver token helper the wrappers exec, static and beside the spine, built like it."""
+    token_bin = os.path.join(build_dir, "bga-token")
+    prebuilt = native_prebuilt.find("bga-token")
+    if prebuilt is not None:
+        shutil.copy2(prebuilt, token_bin)
+        return token_bin
+    cc = c_compiler("jobserver token helper")
+    result = subprocess.run(native_prebuilt.token_argv(cc, token_bin), capture_output=True, text=True)
+    if result.returncode != 0:
+        raise TraceError(f"failed to compile {_TOKEN_C}:\n{result.stderr}")
+    return token_bin
 
 
 def install_bwrap_shim(shim_dir: str) -> str:
@@ -2909,6 +2924,7 @@ def run_traced_build(
             # bound straight from the tree rather than staged, and
             # capped at this pool's own ceiling (its widest possible
             # ask, whatever the dynamic pool does to it afterwards).
+            compile_token(bind_dir)  # UX-1512: the wrappers exec it from the bind, as `BGA_TOKEN`
             env["BST_TRACE_WRAPPER_DIR"] = JOBSERVER_WRAPPERS_DIR
             env["BST_TRACE_WRAPPER_CAP"] = str(jobserver)
             # UX-881: an operator's own wrapper directory (and augment/

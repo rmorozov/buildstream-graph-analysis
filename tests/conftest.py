@@ -36,6 +36,7 @@ import os
 import pathlib
 
 import pytest
+import token_fault
 from tiers import LARGE, MEDIUM
 
 # UX-264: where the one DOM shim lives, as an absolute file URL.
@@ -46,6 +47,11 @@ from tiers import LARGE, MEDIUM
 # directory that test happened to choose. Published here, inherited by
 # every subprocess, and independent of cwd.
 os.environ["BGA_DOM_SHIM"] = (pathlib.Path(__file__).resolve().parent / "dom_shim.mjs").as_uri()
+
+# UX-1512: the wrappers exec `$BGA_TOKEN`; every test's environment carries this tree's build of it.
+_TOKEN = token_fault.build_helper()
+if _TOKEN:
+    os.environ["BGA_TOKEN"] = _TOKEN
 
 # UX-238: which tier each collected test is in.
 #
@@ -401,6 +407,7 @@ KNOWN_SKIP_REASONS = {
     ),
     "golden has no Plane 2 sibling to lose": ("a fixture-shape gate: the clause needs a run with both planes", 0),
     # `UX-1450`: the signal guard runs the wrapper under dash and bash; both are on every CI image.
+    "the ptrace fault walk reads x86_64 registers": ("UX-1512's walk of the token helper; CI is x86_64", 26),
     "this shell is not installed on the host": ("dash and bash each run the wrapper; a host may lack one", 0),
     # `UX-1456`: the host's make is the jobserver the wrappers must honour; every CI image has it.
     "GNU make is not installed on the host": ("make is the reference jobserver, not a dependency", 0),

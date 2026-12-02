@@ -778,6 +778,9 @@ def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optio
         "--setenv",
         "BST_TRACE_JOBSERVER_LEDGER",
         os.path.join(bind_dst, "jobserver_ledger.jsonl"),
+        "--setenv",
+        "BGA_TOKEN",
+        os.path.join(bind_dst, "bga-token"),  # UX-1512: the tracer compiles it into the bind; replace mode too
     ]
     if os.environ.get("BST_TRACE_JOBSERVER_AUDITED") == "1":  # UX-1460 review 2: the tracer names an auditor
         mount += ["--setenv", "BST_TRACE_JOBSERVER_AUDITED", "1"]

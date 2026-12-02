@@ -516,6 +516,8 @@ tools/native_trace/hook.c    Plane 2's LD_PRELOAD hook: a START line as the
                              linker loads it, an END line as the process exits
 tools/native_trace/spine.c   the ptrace spine - what the hook cannot see,
                              because a static executable never loads it (UX-106)
+tools/native_trace/token.c   `bga-token`, the static jobserver client a wrapper
+                             execs: take, row, run, row, give back
 tools/native_trace/trackevent.py  Perfetto's own TrackEvent format, written as
                              a stream by the stdlib (UX-298, Direction 15)
 tools/native_trace/bwrap_shim.py  a `bwrap` shim ahead of the real one in
@@ -598,6 +600,7 @@ tests/pages.py             the exported page every browser guard measures - the 
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)
 tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summed over time, and the pinned clients (UX-1480)
 tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults
+tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
 tests/skip_reasons.py      every skip reason as *written*, parsed not grepped - the census reads what fired (UX-449)
 tests/installed_command_sweep.py  every documented command, run against an installed wheel (UX-325)
 tests/degenerate_store.py  a real store with one row damaged, for both readers (UX-335)

@@ -8,6 +8,7 @@ only, never the tracer or `bga`.
 """
 
 import json
+import math
 import os
 import statistics
 from typing import Optional
@@ -124,6 +125,85 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
     if held and end_us is not None:
         series.append([int(end_us), 0])
     return series, open_intervals
+
+
+def _holder_key(row: dict) -> tuple:
+    return (row.get("pid"), str(row.get("inv") or ""), str(row.get("pidns") or ""))
+
+
+def _hold_stats(spans: list, untimed: int, audited: int) -> dict:
+    """`spans` are `(start, end)` seconds of holds a `release` closed; p95 is nearest-rank, peak the most spans open at once."""
+    seconds = sorted(end - start for start, end in spans)
+    edges = sorted([(end, 0) for _start, end in spans] + [(start, 1) for start, _end in spans])
+    live = peak = 0
+    for _t, opens in edges:
+        live += 1 if opens else -1
+        peak = max(peak, live)
+    return {
+        "holds": len(spans),
+        "p50_s": round(statistics.median(seconds), 6) if seconds else None,
+        "p95_s": round(seconds[math.ceil(0.95 * len(seconds)) - 1], 6) if seconds else None,
+        "max_s": round(seconds[-1], 6) if seconds else None,
+        "peak_holders": peak,
+        "untimed": untimed,
+        "audited": audited,
+    }
+
+
+def _hold_rows(ledger_rows: list) -> list:
+    """The rows that open or close a holder, in `t` order; an untimed row keeps its file position."""
+    rows, last = [], 0.0
+    for row in ledger_rows or []:
+        if (
+            not isinstance(row, dict)
+            or row.get("pid") is None
+            or row.get("event") not in ("acquire", "release", "leaked", "closed")
+        ):
+            continue
+        if row["event"] == "acquire" and not row.get("tokens"):
+            continue  # a zero-token acquire holds nothing
+        last = float(row.get("t") or 0) or last
+        rows.append((last, len(rows), row))
+    return [row for _t, _n, row in sorted(rows, key=lambda item: item[:2])]
+
+
+def _book_hold(groups: dict, acquire: dict, end_row: dict, pid_to_element: Optional[dict]) -> None:
+    inv = str(acquire.get("inv") or "")
+    element = acquire.get("element") or (None if inv else (pid_to_element or {}).get(acquire.get("pid")))
+    start, end = float(acquire.get("t") or 0), float(end_row.get("t") or 0)
+    for kind, name in (("by_tool", acquire.get("tool")), ("by_element", element)):
+        if name is None:
+            continue
+        spans, counts = groups[kind].setdefault(name, ([], {"untimed": 0, "audited": 0}))
+        if end_row["event"] != "release":
+            counts["audited"] += 1
+        elif start <= 0 or end <= 0:
+            counts["untimed"] += 1
+        else:
+            spans.append((start, end))
+
+
+def summarize_jobserver_holds(ledger_rows: list, pid_to_element: Optional[dict] = None) -> dict:
+    """UX-1514: hold seconds per tool and per element, `{"by_tool": {...}, "by_element": {...}}`.
+
+    An `acquire` pairs with the next `release` of the same `(pid, inv, pidns)` in `t` order, first in
+    first out, so a reused pid keeps both holds. A hold a `leaked` or `closed` row ended is `audited`
+    (its end is an audit tick, an upper bound) and a hold with `t` 0 or absent at either end is `untimed`
+    (a sandbox without coreutils writes 0); neither enters the seconds. A hold never closed is in neither."""
+    open_holds: dict = {}
+    groups: dict = {"by_tool": {}, "by_element": {}}
+    for row in _hold_rows(ledger_rows):
+        key = _holder_key(row)
+        if row["event"] == "acquire":
+            open_holds.setdefault(key, []).append(row)
+        elif open_holds.get(key):
+            _book_hold(groups, open_holds[key].pop(0), row, pid_to_element)
+    return {
+        kind: {
+            name: _hold_stats(spans, counts["untimed"], counts["audited"]) for name, (spans, counts) in named.items()
+        }
+        for kind, named in groups.items()
+    }
 
 
 def summarize_jobserver_tokens_by_element(
@@ -392,4 +472,5 @@ def report_block(capture: dict) -> dict:
         )
         block["jobserver_tokens_by_element"] = by_element
         block["jobserver_tokens_unmapped"] = unmapped
+        block["jobserver_holds"] = summarize_jobserver_holds(ledger_rows, capture.get("pid_to_element"))
     return block

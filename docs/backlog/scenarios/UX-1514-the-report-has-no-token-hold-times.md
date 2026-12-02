@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R1, R4 | **Topic:** analysis | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** tests/unit/test_the_report_has_hold_times_per_tool_and_element.py, tests/unit/test_a_capture_without_the_jobserver_loses_only_its_ledger.py
 
 ## Motivation
 
@@ -53,3 +53,35 @@ Invariant: none - a reader of a closed file
 Estimate ~70 production + 90 test lines, sonnet. Runs with UX-1515 as one track after UX-1510 merges.
 
 ## Outcome
+
+**Gap measured.** `report_block()` writes `jobserver_ledger`, `jobserver_tokens_by_element` and `jobserver_tokens_unmapped` from the ledger, no hold time.
+
+```text
+$ git show e441d37b4:tools/jobserver/ledger.py | grep -c jobserver_holds
+0
+```
+
+**Close measured.** `summarize_jobserver_holds` (ledger.py) pairs acquire with release FIFO on
+`(pid, inv, pidns)`; `report_block` adds `jobserver_holds`: `by_tool` and `by_element`, each
+`holds, p50_s, p95_s, max_s, peak_holders, untimed, audited`. Fixture: pid 7 in two namespaces
+(5 s and 1 s, overlapping), pid 9 with t 0.
+
+```text
+$ python3 -m pytest -n 2 -q tests/unit/test_the_report_has_hold_times_per_tool_and_element.py \
+    tests/unit/test_a_capture_without_the_jobserver_loses_only_its_ledger.py
+8 passed in 1.77s
+fixture read back: holds 2, p50_s 3.0, p95_s 5.0, max_s 5.0, peak_holders 2, untimed 1, audited 0
+```
+
+`dev_sizes.py --check`: `tools/jobserver/ledger.py` file_lines 395 -> 475, `tools/jobserver/__init__.py`
+109 -> 111 (not adopted).
+
+Decision deltas: a zero-token `acquire` is no hold (it holds nothing); a hold with no `release`
+is in neither seconds nor `audited`; `peak_holders` counts release-closed holds only.
+
+| Mutation | Red |
+|---|---|
+| join on bare pid | 1 failed, 5 passed (three known holds: max 4.0, not 5.0) |
+| overwrite per key (`open_holds[key] = [row]`) | 1 failed, 5 passed (reused pid) |
+| t 0 counted as a 0 s hold | 1 failed, 5 passed (untimed 0, p50 moved) |
+| p95 = max | 1 failed, 5 passed (nearest-rank case) |

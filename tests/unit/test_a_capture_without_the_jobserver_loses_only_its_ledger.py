@@ -53,7 +53,7 @@ def test_report_block_emits_only_jobserver_keys(tmp_path):
     )
     # The dynamic/ledger branch actually ran - a guard that never reaches
     # it would pass a `report_block` that dropped this whole branch too.
-    assert "jobserver_ledger" in block and "jobserver_tokens_by_element" in block
+    assert {"jobserver_ledger", "jobserver_tokens_by_element", "jobserver_holds"} <= set(block)
 
 
 def _diff_paths(before, after, prefix=()):

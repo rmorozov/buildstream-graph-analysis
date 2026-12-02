@@ -12,6 +12,7 @@ import os
 import platform
 import random
 import resource
+import shutil
 import subprocess
 import sys
 import time
@@ -63,11 +64,12 @@ def _wait_for(ledger, needle: bytes, proc) -> None:
         time.sleep(0.005)
 
 
-def _frame_len(tool: str, pid: int, tokens: int) -> int:
+def _frame_len(tool: str, pid: int, tokens: int, element: str = "e.bst") -> int:
     """`token.c`'s frame for this row: `t` is ten digits, a dot and nine, whatever the second."""
     ns = os.readlink("/proc/self/ns/pid")
     body = {"event": "acquire", "tool": tool, "pid": pid, "tokens": tokens, "t": 0, "inv": "", "pidns": ns}
-    return len(pool._ledger_frame({**body, "element": "e.bst"})) - 1 + len("1796000000.000000000")
+    row = json.dumps({**body, "element": element}, separators=(",", ":"), ensure_ascii=False)
+    return len(row.encode()) + 2 - 1 + len("1796000000.000000000")
 
 
 def test_a_holders_release_after_a_torn_row_still_closes_it(tmp_path, helper):
@@ -274,3 +276,101 @@ def test_a_shim_request_cut_short_is_read_iff_the_shim_says_it_was_written(tmp_p
     rows, _offset = pool._complete_rows(str(requests), 0)
     withdraw = [{"element": "x.bst", "event": "withdraw", "pid": 11, "t": 1.0}] if landed else []
     assert landed is (short == 1) and [row for row in rows if row] == [first, *withdraw, later], requests.read_bytes()
+
+
+def test_a_helper_row_torn_inside_a_utf8_character_stops_no_reader(tmp_path, helper):
+    """The third review's `e2e_utf8`: `token.c` writes an element's bytes as they are, so a row cut inside `é`
+    is one malformed line; stop reads past it, refunds nothing twice and writes its final row."""
+    fifo, vault, ledger, controller = _controller(tmp_path)
+    ledger.write_bytes(b"")
+    element = "caf\u00e9.bst"
+
+    def limited():
+        limit = _frame_len("A", os.getpid(), 2, element) - len('\u00e9.bst"}\n'.encode()) + 1
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    argv = [helper, "run", "--tool", "A", "--cap", "2", "--", "true"]
+    env = _env(fifo, ledger) | {"BST_TRACE_ELEMENT": element}
+    run = subprocess.run(argv, env=env, preexec_fn=limited, capture_output=True, text=True)
+    assert run.returncode == 0 and ledger.read_bytes().endswith(b"caf\xc3"), (run.stderr, ledger.read_bytes())
+    controller.stop()
+    assert _books(ledger, vault) == (WIDTH - 1, WIDTH - 1, 0, True), ledger.read_bytes()
+
+
+def test_a_line_torn_inside_a_utf8_character_is_one_malformed_row(tmp_path):
+    """The third review's `utf8tear`: every reader skips the line, none raises, and the scan counts it."""
+    ledger = tmp_path / "ledger.jsonl"
+    rows = [_acquire(1), {**_acquire(2), "element": "caf\u00e9.bst"}, {**_acquire(1), "event": "release"}]
+    frames = [b"\n" + json.dumps(row, ensure_ascii=False).encode() + b"\n" for row in rows]
+    torn = frames[1][: frames[1].index(b"\xc3") + 1]
+    final = {"event": "final", "tokens": 9}
+    ledger.write_bytes(frames[0] + torn + frames[2] + pool._ledger_frame(final))
+    kept = [rows[0], rows[2], final]
+    assert list(iter_jsonl_rows(str(ledger))) == kept
+    assert read_jobserver_ledger(str(ledger)) == kept
+    assert pool._refills_by_cause(str(ledger))[1] == final
+    assert pool._complete_rows(str(ledger), 0)[0] == [rows[0], None, rows[2], final]
+    assert pool._HolderTail(str(ledger)).refresh() == {}
+
+
+ODD = ['a"b\\c', "t\tab", "n\nl", "caf\u00e9.bst", "", '\\"\\']
+
+
+@pytest.mark.parametrize("shell", ["dash", "bash"])
+def test_a_shell_row_escapes_what_json_must(tmp_path, shell):
+    """`bga_ledger` writes `inv` and `element` from the environment: a quote or a backslash is escaped, a
+    control character written as `?`, so every row parses and keeps its fields."""
+    if not shutil.which(shell):
+        pytest.skip("this shell is not installed on the host")
+    ledger, common = tmp_path / "ledger.jsonl", os.path.join(REPO, "tools/native_trace/wrappers/_common.sh")
+    for name in ODD:
+        env = {**os.environ, "BST_TRACE_JOBSERVER_LEDGER": str(ledger), "BST_TRACE_ELEMENT": name}
+        script = f". {common}; bga_tool='m\"k'; bga_ledger unavailable"
+        subprocess.run([shell, "-c", script], env=env | {"BST_TRACE_INVOCATION": name}, check=True)
+    rows = list(iter_jsonl_rows(str(ledger)))
+    expected = [name.replace("\t", "?").replace("\n", "?") for name in ODD]
+    assert [(row["element"], row["inv"], row["tool"]) for row in rows] == [(e, e, 'm"k') for e in expected]
+
+
+@pytest.mark.skipif(not shutil.which("strace"), reason="strace holds the shell between its row's writes")
+@pytest.mark.parametrize("shell", ["dash", "bash"])
+def test_a_helper_row_landing_inside_a_shell_row_glues_nothing(tmp_path, helper, shell):
+    """The third review's `glue.py`: bash writes a row's leading newline alone, so a helper's acquire cut at its
+    newline lands between that and the body; both rows are read, and the holder is refunded once."""
+    if not shutil.which(shell):
+        pytest.skip("this shell is not installed on the host")
+    fifo, vault, ledger, controller = _controller(tmp_path)
+    ledger.write_bytes(b"")
+    env, common = _env(fifo, ledger), os.path.join(REPO, "tools/native_trace/wrappers/_common.sh")
+    hold = ["strace", "-o", os.devnull, "-e", "trace=write", "-e", "inject=write:delay_exit=2000000:when=1"]
+    shell_row = subprocess.Popen([*hold, shell, "-c", f". {common}; bga_tool=make; bga_ledger unavailable"], env=env)
+    _wait_for(ledger, b"\n", shell_row)
+    size = ledger.stat().st_size
+
+    def limited():
+        limit = size + _frame_len("A", os.getpid(), 2) - 1
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    run = subprocess.run([helper, "run", "--tool", "A", "--cap", "2", "--", "true"], env=env, preexec_fn=limited)
+    assert shell_row.wait(10) == 0 and run.returncode == 1, ledger.read_bytes()
+    events = [(row["event"], row["tool"]) for row in read_jobserver_ledger(str(ledger)) if "tool" in row]
+    assert sorted(events) == [("acquire", "A"), ("unavailable", "make")], ledger.read_bytes()
+    controller.stop()
+    assert _books(ledger, vault) == (WIDTH - 1, WIDTH - 1, 0, True), ledger.read_bytes()
+
+
+def test_rows_a_split_write_put_on_one_line_are_each_read(tmp_path):
+    """Read at once and across two polls: a row cut at its newline, then another writer's body with no newline
+    before it; every reader reads both, and the tail holds the first."""
+    ledger = tmp_path / "ledger.jsonl"
+    first, second = pool._ledger_frame(_acquire(1)), pool._ledger_frame({**_acquire(2), "event": "unavailable"})
+    ledger.write_bytes(b"\n" + first[:-1])
+    tail, (scanned, offset) = pool._HolderTail(str(ledger)), pool._complete_rows(str(ledger), 0)
+    assert tail.refresh() == {(1, "", ""): ("t", 1, "")} and scanned == [_acquire(1)]
+    with open(ledger, "ab") as handle:
+        handle.write(second[1:])
+    later, _offset = pool._complete_rows(str(ledger), offset)
+    rows = [_acquire(1), {**_acquire(2), "event": "unavailable"}]
+    assert list(iter_jsonl_rows(str(ledger))) == rows and scanned + later == rows, ledger.read_bytes()
+    assert pool._complete_rows(str(ledger), 0)[0] == rows
+    assert tail.refresh() == pool._HolderTail(str(ledger)).refresh() == {(1, "", ""): ("t", 1, "")}

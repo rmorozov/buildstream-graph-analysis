@@ -502,7 +502,10 @@ def probe_ninja(real_bwrap: str, opts: list[str], cache_path: Optional[str], tim
     cannot run just means no ninja client, the safer of the two guesses.
     """
     if cache_path:
-        with contextlib.suppress(OSError, ValueError), open(cache_path, encoding="utf-8") as handle:
+        with (
+            contextlib.suppress(OSError, ValueError),
+            open(cache_path, encoding="utf-8", opener=_regular_file) as handle,
+        ):
             return json.load(handle)
     result = {"available": False, "version": None, "jobserver_client": None}
     try:
@@ -517,7 +520,7 @@ def probe_ninja(real_bwrap: str, opts: list[str], cache_path: Optional[str], tim
     except (OSError, subprocess.TimeoutExpired):
         pass
     if cache_path:
-        with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8") as handle:
+        with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8", opener=_regular_file) as handle:
             json.dump(result, handle)
     return result
 
@@ -547,7 +550,10 @@ def probe_make(real_bwrap: str, opts: list[str], cache_path: Optional[str], time
     cannot run just means an absent sandbox make, exactly
     `style_for_make_version`'s own "fd" case."""
     if cache_path:
-        with contextlib.suppress(OSError, ValueError), open(cache_path, encoding="utf-8") as handle:
+        with (
+            contextlib.suppress(OSError, ValueError),
+            open(cache_path, encoding="utf-8", opener=_regular_file) as handle,
+        ):
             return json.load(handle)
     result = {"available": False, "version": None}
     try:
@@ -558,7 +564,7 @@ def probe_make(real_bwrap: str, opts: list[str], cache_path: Optional[str], time
     except (OSError, subprocess.TimeoutExpired):
         pass
     if cache_path:
-        with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8") as handle:
+        with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8", opener=_regular_file) as handle:
             json.dump(result, handle)
     return result
 
@@ -1162,7 +1168,7 @@ def record_argv(log_path: str, argv: list[str], limit: int) -> bool:
     try:
         recorded = 0
         try:
-            with open(log_path, encoding="utf-8") as handle:
+            with open(log_path, encoding="utf-8", opener=_regular_file) as handle:
                 recorded = sum(1 for _ in handle)
         except FileNotFoundError:
             pass
@@ -1192,7 +1198,7 @@ def record_argv(log_path: str, argv: list[str], limit: int) -> bool:
         line = json.dumps(record, sort_keys=True) + "\n"
         # One write() of one line, appended - the same atomicity argument
         # the trace hook's own single-write rule rests on.
-        fd = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        fd = _regular_file(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             os.write(fd, line.encode("utf-8"))
         finally:
@@ -1229,10 +1235,10 @@ def spine_for_element(
     """
     if not spine or policy != "auto":
         return spine
-    if element is None:
-        return spine  # name unrecoverable - trace it
+    if element is None or census_path is None:
+        return spine  # name unrecoverable, or no census to consult - trace it
     try:
-        with open(census_path, encoding="utf-8") as handle:
+        with open(census_path, encoding="utf-8", opener=_regular_file) as handle:
             verdicts = json.load(handle)
     except (OSError, ValueError, TypeError):
         return spine  # no census to consult - trace it
@@ -1326,7 +1332,7 @@ def record_invocation(
             )
             + "\n"
         )
-        fd = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        fd = _regular_file(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             os.write(fd, line.encode("utf-8"))
         finally:
@@ -1466,7 +1472,7 @@ def record_diagnostics(
             "jobserver_fifo_sandbox": jobserver_fifo_sandbox,
         }
         line = json.dumps(record, sort_keys=True) + "\n"
-        fd = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        fd = _regular_file(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             os.write(fd, line.encode("utf-8"))
         finally:
@@ -1540,7 +1546,7 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
     os.close(write_fd)
     status = None
     try:
-        with open(stderr_path, "wb") as sink:
+        with open(stderr_path, "wb", opener=_regular_file) as sink:
             while True:
                 if _readable(read_fd, timeout=1.0):
                     chunk = os.read(read_fd, 65536)
@@ -1610,7 +1616,7 @@ def run_and_mark_done(real_bwrap: str, argv: list[str], done_path: str) -> int:
                 os._exit(127)
     _, status = os.waitpid(pid, 0)
     with contextlib.suppress(OSError):
-        open(done_path, "w").close()
+        open(done_path, "w", opener=_regular_file).close()
     return exit_like(status)
 
 
@@ -1672,9 +1678,9 @@ def _read_once(fd: int) -> bool:
         return False
 
 
-def _regular_file(path, flags: int) -> int:
+def _regular_file(path, flags: int, mode: int = 0o666) -> int:
     """UX-1528 review: the pool's `regular_file` opener (a FIFO never blocks, a symlink or a directory never opens)."""
-    fd = os.open(path, flags | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
+    fd = os.open(path, flags | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, mode)
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
         raise OSError(errno.EINVAL, "not a regular file", path)
@@ -1962,7 +1968,7 @@ def _element_kind_env(element: Optional[str]) -> Optional[str]:
     if not path or element is None:
         return None
     try:
-        with open(path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8", opener=_regular_file) as handle:
             kinds = json.load(handle)
     except (OSError, ValueError):
         return None
@@ -1981,7 +1987,7 @@ def _annotation_style(element: Optional[str]) -> Optional[str]:
     if not path or element is None:
         return None
     try:
-        with open(path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8", opener=_regular_file) as handle:
             auth_map = json.load(handle)
     except (OSError, ValueError):
         return None
@@ -2238,7 +2244,7 @@ def _exec_or_run(real_bwrap: str, argv: list[str], stderr_path: Optional[str], p
             status = exit_like(run_teed(real_bwrap, argv, stderr_path))
             if proxy_done_path:
                 with contextlib.suppress(OSError):
-                    open(proxy_done_path, "w").close()
+                    open(proxy_done_path, "w", opener=_regular_file).close()
             return status
         except OSError as error:
             # Falling through to the plain exec is the safe direction: a

@@ -14,6 +14,7 @@ tracer imports these names directly, by name.
 """
 
 from . import pool as _pool
+from ._jsonl import regular_file
 from .cached_logs import cached_log_ranking, parse_cached_build_seconds, rank_admission, read_cached_build_log
 from .fdlimit import fit_proxies_under_fd_limit
 from .ledger import (
@@ -104,6 +105,7 @@ __all__ = [
     "read_mem_available_bytes",
     "read_plan_peak_rss",
     "read_plan_slack",
+    "regular_file",
     "report_block",
     "sandbox_children",
     "sandbox_tree",

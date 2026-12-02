@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1510` | **Found by:** the round-182 UX-1510 review-fix harness | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`, `tests/unit/test_a_ledger_the_sandbox_replaced_blocks_no_reader.py`
+**Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`, `tests/unit/test_a_ledger_the_sandbox_replaced_blocks_no_reader.py`, `tests/unit/test_a_file_the_sandbox_replaced_in_the_bind_freezes_no_reader.py`
 
 ## Motivation
 
@@ -117,14 +117,9 @@ H2 reproduced: flip.py, a ledger that existed, first read EIO, then deleted: ref
 - Not fixed, owned by `UX-1530`: a re-run of the same element before the next good read closes the new run's holder
   too (`_unclosed` is keyed by element): paid late, never lost or doubled.
 
-| # | mutation | red |
-|---|---|---|
-| R1 | `PoolController._write_final` withholds on a failed read again (drops `not self.broker_owns_audit`) | 1: `test_a_controller_that_cannot_read_the_ledger_leaves_the_broker_its_verdict` |
-| R2 | the missing-ledger branch tests `self.inode`, not `self.seen` | 1: `existed_is_never_read_as_empty[first read failed, deleted]` |
-| R3 | a missing ledger always answers `{}` | 2: `[first read failed, deleted]`, `[read, deleted]` |
-| R4 | a missing ledger always answers None | 1: `[never existed]` |
-| R5 | a failed open does not set `seen` | 1: `[first read failed, deleted]` |
-| R6 | `refresh` answers None for a good read of an empty file | 1: `[read, deleted, recreated empty]` |
+Red: R1 `_write_final` withholds on a failed read again 1 (`..._leaves_the_broker_its_verdict`); R2 the missing-ledger
+branch tests `inode`, not `seen` 1 (`[first read failed, deleted]`); R3 a missing ledger always `{}` 2; R4 always None
+1 (`[never existed]`); R5 a failed open leaves `seen` unset 1; R6 None for a good read of an empty file 1.
 
 ```text
 $ python3 -m pytest -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py \
@@ -134,6 +129,11 @@ $ hunt.py 0 300   # the walk, this pool.py
 refresh EIO injected 417 ... None red 0 of 300 []
 ```
 
-**Review fixes** (breaker at 9a8561130, `fifo.py`: a FIFO ledger hung `stop`): every ledger and shim-file reader and
-appender opens through `regular_file` (`O_NONBLOCK|O_NOFOLLOW`, EINVAL unless `S_ISREG`); a refresh reads at most `_TAIL_MAX`
-and what was there at its open, None while behind. Red (25): no NONBLOCK 5, no S_ISREG 1, no NOFOLLOW 4, no cap 1, shim 1+1.
+**Review fixes** (breakers at 9a8561130 `fifo.py`; b0c61fb67 `fifo_dec.py`, `fifo_ctl.py`, `mint.py`): a FIFO ledger hung
+`stop`, a FIFO decisions file froze the controller (0 ticks, stop 3.25 s), and the helper wrote its row into the vault
+the ledger linked to (268 of 4). Every open of a bind file (ledger, shim files, the memory gate, `follow_sandbox_roots`,
+`read_invocations`, the raw log, the probe cache, copy-out) takes `regular_file` (`O_NONBLOCK|O_NOFOLLOW`, EINVAL unless
+`S_ISREG`), a refresh reads at most `_TAIL_MAX`; `token.c` opens O_NONBLOCK and refuses all but a regular file. The
+second guard holds every open in the pool package and the shim, and every call handed a bind path. After: 0.003 s; 10
+rows, stop 0.00 s; vault 4. Failed: NONBLOCK 5, S_ISREG 1, NOFOLLOW 4, cap 1, shim 2; `_sandboxes` 4, roots 3, trace log
+3, raw log 2, invocations 2, shim count 2, `copyfile`, copytree, `move_out`, stream 1 each; C S_ISREG 1, O_NONBLOCK 1.

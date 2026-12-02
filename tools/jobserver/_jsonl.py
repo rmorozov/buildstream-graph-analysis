@@ -18,6 +18,31 @@ def regular_file(path, flags: int) -> int:
     return fd
 
 
+_DECODER = json.JSONDecoder()
+
+
+def line_rows(line: bytes) -> list:
+    """Each JSON value on one line, then None for a remainder that does not parse. Bytes, decoded per line, so a
+    row torn inside a UTF-8 character is one malformed row; values side by side are rows a split write put on
+    one line (bash flushes a row's leading newline alone), each read (UX-1512 review 3)."""
+    try:
+        text = line.decode("utf-8")
+    except UnicodeDecodeError:
+        return [None]
+    rows: list = []
+    at, end = 0, len(text)
+    while True:
+        while at < end and text[at] in " \t\r\n":
+            at += 1
+        if at == end:
+            return rows
+        try:
+            row, at = _DECODER.raw_decode(text, at)
+        except ValueError:
+            return [*rows, None]
+        rows.append(row)
+
+
 def iter_jsonl_rows(path: Optional[str]) -> Iterator:
     """Each parsed line of `path`, one at a time; blank and malformed lines
     skipped, nothing when the path is absent, unreadable or not a regular file -
@@ -26,15 +51,9 @@ def iter_jsonl_rows(path: Optional[str]) -> Iterator:
     if not path:
         return
     try:
-        with open(path, encoding="utf-8", opener=regular_file) as handle:
+        with open(path, "rb", opener=regular_file) as handle:
             for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    yield json.loads(line)
-                except ValueError:
-                    continue
+                yield from (row for row in line_rows(line) if row is not None)
     except OSError:
         return
 

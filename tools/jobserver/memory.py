@@ -11,6 +11,8 @@ import json
 import os
 from typing import Callable, Optional
 
+from ._jsonl import regular_file
+
 try:
     _PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
 except (ValueError, OSError, AttributeError):  # pragma: no cover
@@ -172,7 +174,7 @@ class MemoryGate:
 
     def _read_finished(self) -> None:
         try:
-            with open(self.trace_log, "rb") as handle:
+            with open(self.trace_log, "rb", opener=regular_file) as handle:
                 handle.seek(self._offset)
                 chunk = handle.read()
         except OSError:
@@ -188,7 +190,7 @@ class MemoryGate:
     def _sandboxes(self) -> dict[int, str]:
         sandboxes: dict[int, str] = {}
         try:
-            with open(self.decisions, encoding="utf-8") as handle:
+            with open(self.decisions, "rb", opener=regular_file) as handle:
                 lines = handle.readlines()
         except OSError:
             return sandboxes
@@ -197,7 +199,7 @@ class MemoryGate:
                 row = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(row.get("pid"), int) and row.get("element"):
+            if isinstance(row, dict) and isinstance(row.get("pid"), int) and row.get("element"):
                 sandboxes[row["pid"]] = row["element"]
         return sandboxes
 
@@ -298,7 +300,7 @@ def follow_sandbox_roots(
     roots without `--jobserver`; `unnamed` is the element a row without one is filed under, else it is skipped.
     """
     try:
-        with open(decisions, "rb") as handle:
+        with open(decisions, "rb", opener=regular_file) as handle:
             handle.seek(offset)
             chunk = handle.read()
     except OSError:

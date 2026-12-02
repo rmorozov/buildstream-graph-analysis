@@ -1653,28 +1653,43 @@ def _admitted_via_broker(
         fd = os.open(proxy_path, os.O_RDONLY | os.O_NONBLOCK)
     except OSError:
         return False
+    requests_path = os.path.join(broker_dir, "requests.jsonl")
     try:
-        requests_path = os.path.join(broker_dir, "requests.jsonl")
-        with contextlib.suppress(OSError), open(requests_path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"element": element, "pid": pid, "t": time.time()}) + "\n")
-        deadline = time.time() + timeout_s
-        while True:
-            remaining = deadline - time.time()
-            if remaining <= 0:
-                return False
-            try:
-                readable, _, _ = select.select([fd], [], [], remaining)
-            except OSError:
-                return False
-            if not readable:
-                return False
-            try:
-                if os.read(fd, 1):
-                    return True
-            except OSError:
-                return False
+        _append_request(requests_path, {"element": element, "pid": pid, "t": time.time()})
+        if _granted_within(fd, timeout_s):
+            return True
+        # UX-1527: withdrawn, the broker drains this proxy; a grant that landed first is read here, once
+        _append_request(requests_path, {"event": "withdraw", "element": element, "pid": pid, "t": time.time()})
+        try:
+            return bool(os.read(fd, 1))
+        except OSError:
+            return False
     finally:
         os.close(fd)
+
+
+def _append_request(requests_path: str, row: dict) -> None:
+    with contextlib.suppress(OSError), open(requests_path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row) + "\n")
+
+
+def _granted_within(fd: int, timeout_s: float) -> bool:
+    deadline = time.time() + timeout_s
+    while True:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return False
+        try:
+            readable, _, _ = select.select([fd], [], [], remaining)
+        except OSError:
+            return False
+        if not readable:
+            return False
+        try:
+            if os.read(fd, 1):
+                return True
+        except OSError:
+            return False
 
 
 def _record_admission_wait(ledger_path: Optional[str], element: Optional[str], wait_us: int) -> None:

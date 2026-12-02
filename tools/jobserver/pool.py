@@ -1628,6 +1628,7 @@ class AdmissionBroker:
         self.ledger_path = ledger_path
         self._requests_read = self._requests_offset = 0  # complete rows; the byte after the last
         self._pending: list[dict] = []
+        self._withdrawn: dict = {}  # UX-1527: element -> pid of a withdrawn request whose proxy is owed a drain
         self.grants = 0
         self.unsent = 0  # UX-1462 review 3: read from the vault, refused on the way back
         self.unknown: Optional[str] = None  # UX-1462 review 5: why its stop could not count every token
@@ -1649,8 +1650,23 @@ class AdmissionBroker:
             element, pid = (row.get("element"), row.get("pid")) if row else (None, None)
             if element is None or pid is None:
                 continue
+            if row.get("event") == "withdraw":
+                self._pending = [r for r in self._pending if (r["element"], r["pid"]) != (element, pid)]
+                self._withdrawn[element] = pid
+                continue
             self._pending.append({"element": element, "pid": pid, "t": row.get("t", 0.0)})
         self._requests_read += len(rows)
+
+    def _drain_withdrawn(self) -> None:
+        """UX-1527: a withdrawn shim reads its proxy no more - what a grant left there, before or after its
+        last read, goes to unsent; a read failing past its tries raises and the drain waits for the next tick."""
+        for element, pid in list(self._withdrawn.items()):
+            before, fd = self.unsent, self.proxy_fds.get(element)
+            if fd is not None:
+                _drain_into_unsent(self, fd)
+            del self._withdrawn[element]
+            row = {"event": "admission_withdrawn", "element": element, "pid": pid, "tokens": self.unsent - before}
+            self._log(row | {"t": time.time()})
 
     def tick(self) -> None:
         """One control step: rank everything still pending by slack (ties,
@@ -1660,14 +1676,11 @@ class AdmissionBroker:
         a later, least-slack arrival would then never overtake an
         earlier, high-slack one."""
         _send_home(self)
-        self._scan_requests()
-        if not self._pending:
-            return
         carried = self.unsent
-        if not _drain_vault(self):
-            return
-        order = sorted(self._pending, key=lambda request: (self.slack_for(request["element"]), request["t"]))
-        for request in order:
+        self._scan_requests()
+        self._drain_withdrawn()  # one thread: every earlier grant has landed, so each byte is drained or read once
+        rank = sorted(self._pending, key=lambda request: (self.slack_for(request["element"]), request["t"]))
+        for request in rank if self._pending and _drain_vault(self) else []:
             if self.unsent <= 0:
                 break
             fd = self.proxy_fds.get(request["element"])

@@ -11,11 +11,13 @@ import ast
 import json
 import os
 import pathlib
+import types
 
 import pytest
 
 from tests import jobserver_harness
 from tools.jobserver import pool
+from tools.native_trace import bwrap_shim
 
 CEILING = 6
 
@@ -175,6 +177,54 @@ def test_a_torn_last_request_row_is_read_once_it_completes(tmp_path, monkeypatch
     harness._complete_torn()
     harness.tick("admission")
     assert harness.admission.grants == 1 and harness.admit("a.bst")
+
+
+ELEMENTS = ("a.bst", "b.bst", "c.bst")
+
+
+def test_three_timed_out_admission_requests_strand_no_token(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch, elements=ELEMENTS, admission=True)
+    holder = harness.spawn()
+    harness.take(holder, 3)  # the vault empty for the whole wait
+    for element in ELEMENTS:
+        harness.start_sandbox(element)
+    harness.tick("admission")
+    for element in ELEMENTS:
+        harness.give_up(element)
+        harness.last_read(element)
+    harness.give_back(holder)
+    harness.tick("admission")
+    assert harness.count(harness.vault) == 3 and [harness.count(harness.adm[e]) for e in ELEMENTS] == [0, 0, 0]
+    assert all(harness.admit(element, via="vault") for element in ELEMENTS)
+    assert len(_rows(pathlib.Path(harness.ledger), "admission_withdrawn")) == 3
+
+
+def test_a_grant_after_the_shims_last_read_goes_home(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch, admission=True)
+    harness.start_sandbox("a.bst")
+    harness.run_to("admission", "write", "_put_tokens")  # the grant, parked at its write into a.bst's proxy
+    harness.give_up("a.bst")
+    harness.last_read("a.bst")  # empty: it falls back to the vault
+    harness.tick("admission")  # the grant lands after that last read
+    harness.tick("admission")
+    assert harness.count(harness.vault) == 3 and harness.count(harness.adm["a.bst"]) == 0
+    assert harness.admit("a.bst", via="vault")
+
+
+def test_a_timed_out_shim_withdraws_then_takes_a_grant_that_landed(tmp_path, monkeypatch):
+    os.mkfifo(tmp_path / "a.bst.fifo")
+    keeper = os.open(tmp_path / "a.bst.fifo", os.O_RDWR)
+    monkeypatch.setattr(bwrap_shim, "select", types.SimpleNamespace(select=lambda *_: ([], [], [])))  # times out
+    os.write(keeper, b"+")  # a grant landed between the timeout and the withdraw
+    try:
+        assert bwrap_shim._admitted_via_broker(str(tmp_path), "a.bst", 7, timeout_s=1.0) is True
+        rows = [json.loads(line) for line in (tmp_path / "requests.jsonl").read_text().splitlines()]
+        assert [(row.get("event"), row["element"], row["pid"]) for row in rows] == [
+            (None, "a.bst", 7),
+            ("withdraw", "a.bst", 7),
+        ]
+    finally:
+        os.close(keeper)
 
 
 PAUSED, UNFAULTED = "paused, interleaved and faulted", "paused and interleaved: a fault is its defect test's"

@@ -72,6 +72,7 @@ _PROC_STAT = re.compile(r"/proc/(\d+)/stat")
 _WAKES = {"controller": 4, "audit": 1}  # ticks a second; the brokers' 10 is the default
 _QUIET = ("start", "wait", "join")  # sites between steps: no token is in a local variable there
 _BLOCKS = (*_QUIET, "poll")  # sites a real thread sleeps at: the scheduler moves on from them
+_WAITING = ("admitting", "withdrawing", "fallback")  # a shim waiting on its admission token
 _NAMES = {
     "PoolController._run": "controller",
     "PoolController._run_audit": "audit",
@@ -181,6 +182,7 @@ class Sandbox:
     def __init__(self, element):
         self.element, self.inv, self.ns, self.runs = element, None, None, 0
         self.state, self.token, self.next_pid, self.tries, self.decided = "idle", 0, 5, 0, 0
+        self.withdrawals, self.unwithdrawn = [], 0  # its withdraw rows' indexes; requests no withdraw row closes
 
 
 class Harness:
@@ -199,6 +201,7 @@ class Harness:
         self.clients, self.acquirer, self.next_host, self.pid_map = [], {}, 3000, {}
         self.free_pids, self.free_ns, self.next_ns, self.torn, self.seq, self.decided = [], [], 4026532000, None, 0, 0
         self.complete = {}  # path -> rows whose write returned: a reader counting more read a torn one
+        self.lost_withdraws = 0  # a withdraw row the disk refused: its proxy may strand one token until stop
         self.attempts = {"controller": {}, "broker": {}}  # this audit pass's refunds: key -> [owed, landed]
         self.sandboxes = {e: Sandbox(e) for e in self.elements}
         self.busy, self.total, self.cpu_script = 0, 0, []  # busy cores / capacity, one per tick
@@ -449,7 +452,7 @@ class Harness:
 
     def _host_pids(self):
         """Every host pid `kill(pid, 0)` answers: shims and sandboxes, host wrappers, alive or zombie."""
-        boxes = {b.inv for b in self.sandboxes.values() if b.state in ("admitting", "running", "zombie")}
+        boxes = {b.inv for b in self.sandboxes.values() if b.state in (*_WAITING, "running", "zombie")}
         return boxes | {c.pid for c in self.clients if c.sandbox is None and (c.alive or c.zombie)}
 
     def _zombie_pids(self):
@@ -631,6 +634,16 @@ class Harness:
             out = self.count(fd) + sum(c.held for c in self.clients if c.alive and c.fifo == fd)
             if out > lent + self.minted_in.get(element, 0):
                 raise Violation(f"{element}'s proxy and holders have {out}, lent {lent}; last {self.trace[-12:]}")
+        for element, fd in self.adm.items():
+            if self.count(fd) > self._readable(element):
+                raise Violation(f"{element}'s admission proxy holds a token no shim will read; last {self.trace[-12:]}")
+
+    def _readable(self, element):
+        """Tokens its admission proxy may hold: one for a shim still to read it, one per withdraw row the
+        broker has yet to drain for, one per request whose shim left no withdraw row."""
+        box, admission = self.sandboxes[element], self.admission
+        owed = [i for i in box.withdrawals if i >= admission._requests_read or element in admission._withdrawn]
+        return (box.state in ("admitting", "withdrawing")) + len(owed) + box.unwithdrawn
 
     def books(self):
         workers = [w for w in (self.broker, self.admission) if w is not None]
@@ -686,7 +699,7 @@ class Harness:
         """One shim or wrapper row; `torn`, a reader sees its first half until `by`'s write returns."""
         self._complete_torn(path)
         torn = torn and self.torn is None  # one write in flight at a time
-        self.complete.setdefault(path, 0)
+        index = self.complete.setdefault(path, 0)
         self.complete[path] += 0 if torn else 1
         line = json.dumps(row) + "\n"
         cut = len(line) // 2 if torn else len(line)
@@ -694,6 +707,7 @@ class Harness:
             handle.write(line[:cut])
         if cut < len(line):
             self.torn = (path, line[cut:], by)
+        return index
 
     def _complete_torn(self, path=None):
         if self.torn is not None and path in (None, self.torn[0]):
@@ -727,6 +741,21 @@ class Harness:
             self._append(self.decisions, row, self._torn(torn), box)
             box.decided = self.decided = self.decided + 1
         return True
+
+    def give_up(self, element, lost=False, torn=None):
+        """The shim's grant wait times out: its withdraw row (`lost`: the disk refused it), then `last_read`."""
+        box = self.sandboxes[element]
+        if lost:
+            box.unwithdrawn, self.lost_withdraws = box.unwithdrawn + 1, self.lost_withdraws + 1
+        else:
+            row = {"event": "withdraw", "element": element, "pid": box.inv, "t": self.clock}
+            box.withdrawals.append(self._append(self.requests, row, self._torn(torn), box))
+        box.state = "withdrawing"
+
+    def last_read(self, element):
+        """Its one non-blocking read after the withdraw: a grant that landed admits it, else it blocks on the vault."""
+        if not self.admit(element):
+            self.sandboxes[element].state = "fallback"
 
     def spawn(self, element=None, tagged=True, nspid=True, pid=None):
         """A wrapper process: in `element`'s sandbox (its own pid namespace) or, with None, on the host - as
@@ -852,17 +881,24 @@ class Harness:
 
     def _world_step(self):
         rng, events = self.rng, []
-        running = [b for b in self.sandboxes.values() if b.state in ("admitting", "running")]
+        running = [b for b in self.sandboxes.values() if b.state in (*_WAITING, "running")]
         for box in self.sandboxes.values():
             if self.torn is not None and self.torn[2] is box:
                 events.append((self._complete_torn,))  # the shim's write returns before it does anything else
             elif box.state == "idle" and len(running) < 4:
                 events.append((self.start_sandbox, box.element))
             elif box.state == "admitting":
-                box.tries += 1  # the shim's 5 s grant wait is 50 broker ticks: fallback is rare
-                fallback = box.element not in self.adm or (box.tries > 4 and rng.random() < 0.2)
-                via = "vault" if fallback else "proxy"
-                events.append((self.admit, box.element, via))
+                box.tries += 1  # the shim's 5 s grant wait is 50 broker ticks: a give-up is rare
+                if box.element not in self.adm:
+                    events.append((self.admit, box.element, "vault"))
+                elif box.tries > 4 and rng.random() < 0.2:
+                    events.append((self.give_up, box.element, rng.random() < FAULT_P))
+                else:
+                    events.append((self.admit, box.element, "proxy"))
+            elif box.state == "withdrawing":
+                events.append((self.last_read, box.element))
+            elif box.state == "fallback":
+                events.append((self.admit, box.element, "vault"))
             elif box.state == "running":
                 events.append((self._spawn_random, box.element))
                 if box.next_pid > 5 and self._may_exit(box) and rng.random() < 0.35:
@@ -930,7 +966,8 @@ class Harness:
                 self.exit_sandbox(box.element)
             elif box.state == "zombie":
                 self.reap_sandbox(box.element)
-            elif box.state == "admitting":
+            elif box.state in _WAITING:
+                box.unwithdrawn += box.state == "admitting"  # killed while it waited: no withdraw row
                 box.state = "gave up"
         for client in self.clients:
             if client.alive:

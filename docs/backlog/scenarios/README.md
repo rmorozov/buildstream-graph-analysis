@@ -68,6 +68,7 @@ task file, which is the only place it ever lived twice.
 | UX-1532 | [a reused host pid's `acquire` erases a dead holder's tokens from the books](UX-1532-a-reused-host-pid-erases-a-dead-holders-tokens.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1533 | [a host pid reused while the audit refunds it loses the new holder's tokens](UX-1533-a-host-pid-reused-while-the-audit-refunds-it-loses-the-new-holder.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1534 | [a vault-bound sandbox's holder key reused whole loses the dead holder's tokens](UX-1534-a-sandbox-key-reused-whole-loses-a-dead-holders-tokens.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1535 | [a second interrupt during pool teardown leaks a worker or its fds](UX-1535-a-second-interrupt-during-pool-teardown-leaks-a-worker-or-its-fds.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

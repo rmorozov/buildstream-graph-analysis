@@ -12,11 +12,11 @@ import os
 import termios
 import time
 
-from tools import bst_native_build_tracer as tracer
+from tools import jobserver
 
 
 def _controller(tmp_path, ceiling=4, capacity=4, psi_path=None, seed=None, **kwargs):
-    path, fd, tokens = tracer.open_jobserver(ceiling, str(tmp_path), seed=seed)
+    path, fd, tokens = jobserver.open_jobserver(ceiling, str(tmp_path), seed=seed)
     # UX-858's verifier: open_jobserver clamps a seed above the ceiling
     # the same way PoolController does, so this asserts the clamped
     # value, not the raw one a caller passed.
@@ -28,7 +28,7 @@ def _controller(tmp_path, ceiling=4, capacity=4, psi_path=None, seed=None, **kwa
     # arg-count cap folded this into `psi_paths` - kept as a `psi_path`
     # kwarg here so every existing call site stays unchanged.
     psi_path = psi_path or str(tmp_path / "no-psi")
-    pc = tracer.PoolController(
+    pc = jobserver.PoolController(
         fd,
         ceiling,
         capacity=capacity,
@@ -60,7 +60,7 @@ class TestThePoolFollowsBusyCoresWithinOneTick:
         assert row["action"] == "withdraw"
         assert pc.pool == 2, "one tick, one token - not deferred"
         pc.stop()
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
     def test_two_low_samples_add_one_token(self, tmp_path):
         pc, path, fd, ledger = _controller(tmp_path)
@@ -72,7 +72,7 @@ class TestThePoolFollowsBusyCoresWithinOneTick:
         assert second["action"] == "add"
         assert pc.pool == 3, "the very next tick after the streak completes"
         pc.stop()
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
 
 class TestThePoolNeverCrossesItsBounds:
@@ -83,7 +83,7 @@ class TestThePoolNeverCrossesItsBounds:
         assert pc.pool == 0
         assert all(row["pool"] >= 0 for row in _rows(ledger))
         pc.stop()
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
     def test_addition_never_goes_above_ceiling_minus_one(self, tmp_path):
         pc, path, fd, ledger = _controller(tmp_path, ceiling=4)
@@ -92,7 +92,7 @@ class TestThePoolNeverCrossesItsBounds:
         assert pc.pool == 3, "the ceiling is N-1, already the starting pool"
         assert all(row["pool"] <= 3 for row in _rows(ledger))
         pc.stop()
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
 
 class TestTheTwoSampleHysteresisHoldsOnAnOscillatingSeries:
@@ -107,7 +107,7 @@ class TestTheTwoSampleHysteresisHoldsOnAnOscillatingSeries:
         actions = {row["action"] for row in _rows(ledger)}
         assert "add" not in actions, "the oscillation never held low for two consecutive samples"
         pc.stop()
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
 
 class TestAHeldTokenIsRecordedRatherThanCrashing:
@@ -124,7 +124,7 @@ class TestAHeldTokenIsRecordedRatherThanCrashing:
         assert row["action"] == "withdraw_held"
         assert pc.pool == 3, "nothing was actually read back, so no change"
         pc.stop()
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
     def test_the_pool_shrinks_once_a_token_is_returned(self, tmp_path):
         """UX-845's Required Fix: a `withdraw_held` tick does nothing, and
@@ -143,7 +143,7 @@ class TestAHeldTokenIsRecordedRatherThanCrashing:
         assert retried["action"] == "withdraw"
         assert pc.pool == 2
         pc.stop()
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
 
 class TestTheLedgerRowsCarryTheSampleThatCausedEachMove:
@@ -157,7 +157,7 @@ class TestTheLedgerRowsCarryTheSampleThatCausedEachMove:
         assert rows[0]["action"] == "withdraw"
         assert rows[1]["busy_cores"] == 0.7 and rows[1]["psi_some10"] == 42.0
         assert rows[1]["action"] == "withdraw", "PSI over the bound overrides a low busy reading"
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
 
 class TestTheFloorNeverAttemptsAWithdrawal:
@@ -177,7 +177,7 @@ class TestTheFloorNeverAttemptsAWithdrawal:
         assert pc.moves == 1, "only the first, real withdrawal counts"
         assert os.read(fd, 1) == b"+", "the stray byte is still there, unread"
         pc.stop()
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
 
 class TestStopActuallyWaitsForTheThread:
@@ -186,8 +186,8 @@ class TestStopActuallyWaitsForTheThread:
     the first timeout."""
 
     def test_a_slow_tick_in_flight_is_still_caught_by_the_second_join(self, tmp_path):
-        path, fd, tokens = tracer.open_jobserver(4, str(tmp_path))
-        pc = tracer.PoolController(
+        path, fd, tokens = jobserver.open_jobserver(4, str(tmp_path))
+        pc = jobserver.PoolController(
             fd, 4, capacity=4, psi_paths={"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-memory-psi")}
         )
 
@@ -201,7 +201,7 @@ class TestStopActuallyWaitsForTheThread:
         pc.stop()
         assert pc.stopped is True
         assert not pc._thread.is_alive()
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
 
 class TestAHostWithPSIReadsItsOwnFile:
@@ -241,7 +241,7 @@ class TestThePoolGrowsTowardTheMachineNotItsOpeningSeed:
         assert readings[-1] <= ceiling - 1, "never crosses the ceiling"
         assert _readable(fd) == pc.pool, "the FIFO holds exactly what the pool tracks"
         pc.stop()
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
     def test_a_seed_above_the_ceiling_clamps_rather_than_starting_full(self, tmp_path):
         """UX-858's verifier: a hand-typed `--jobserver-seed` above the
@@ -251,4 +251,4 @@ class TestThePoolGrowsTowardTheMachineNotItsOpeningSeed:
         assert pc.pool == 3
         assert _readable(fd) == 3, "open_jobserver clamps the FIFO the same way"
         pc.stop()
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)

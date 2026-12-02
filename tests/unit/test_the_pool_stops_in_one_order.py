@@ -3,19 +3,17 @@ controller, broker - so the last final row is read after every mutator of the sh
 stopped. An admission return deferred to stop lands before it, one the vault refuses is owed in it,
 an admission thread past its join makes it unknown; a grant no shim read goes home; a stop that
 raises makes each later row unknown and the rest still run. Real FIFOs, the production objects.
+That the tracer stops it once, through `Pool`, is held by `test_the_pool_owns_its_fds_from_open_to_close.py`.
 """
 
-import ast
 import contextlib
 import errno
-import inspect
 import json
 import os
 import threading
 
 import pytest
 
-from tools import bst_native_build_tracer as tracer
 from tools.jobserver import pool
 
 CEILING = 4  # the vault holds CEILING - 1
@@ -191,19 +189,3 @@ def test_a_stop_that_raises_leaves_every_later_row_unknown_and_the_rest_run(tmp_
     shutdown.close(vault)
     with pytest.raises(OSError):
         os.fstat(vault)
-
-
-def test_run_traced_build_stops_the_pool_only_through_the_shutdown():
-    tree = ast.parse(inspect.getsource(tracer.run_traced_build))
-    built = [
-        ast.unparse(node)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and ast.unparse(node.func) == "PoolShutdown"
-    ]
-    assert built == ["PoolShutdown(pool_controller, broker, admission_broker)"]
-    stops = [
-        ast.unparse(node.func)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "stop"
-    ]
-    assert stops == ["shutdown.stop"], "no worker stopped out of order"

@@ -7,7 +7,7 @@ scripted `/proc` root and meminfo, real hook END lines.
 import json
 import os
 
-from tools import bst_native_build_tracer as tracer
+from tools import jobserver
 from tools.jobserver import report_block
 
 GB = 1 << 30
@@ -43,14 +43,14 @@ def _controller(tmp_path, *, live, finished, available, seed=4, drained=True, sa
     meminfo.write_text(f"MemTotal: 33554432 kB\nMemAvailable: {available // 1024} kB\n")
     scratch = tmp_path / "fifo"
     scratch.mkdir()
-    _path, fd, _tokens = tracer.open_jobserver(16, str(scratch), seed=seed)
+    _path, fd, _tokens = jobserver.open_jobserver(16, str(scratch), seed=seed)
     if drained:
         os.read(fd, seed)
     ledger = str(tmp_path / "ledger.jsonl")
     paths = {"seed": seed, "trace_log": str(trace_log), "decisions": str(decisions)}
     paths.update({"meminfo": str(meminfo), "proc_root": str(proc), "memory": str(tmp_path / "no-psi")})
     paths["self_cgroup"] = str(tmp_path / "no-cgroup")  # UX-1282: the runner's own cgroup cap must not bind
-    return tracer.PoolController(fd, 16, capacity=16, ledger_path=ledger, psi_paths=paths), ledger
+    return jobserver.PoolController(fd, 16, capacity=16, ledger_path=ledger, psi_paths=paths), ledger
 
 
 def _two_low_ticks(controller):

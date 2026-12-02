@@ -9,6 +9,7 @@ the tracer/`bga`.
 
 import ast
 import pathlib
+import re
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 JOBSERVER_PKG = REPO / "tools" / "jobserver"
@@ -33,35 +34,59 @@ def _module_paths() -> list:
     return sorted(p for root in ("bga", "tools") for p in (REPO / root).rglob("*.py"))
 
 
-def _jobserver_import_sites(path: pathlib.Path):
-    """`(lineno, kind, detail)` for every way `path` reaches
-    `tools.jobserver` - a whole-package import, a submodule import, or
-    a `from tools.jobserver import NAME` naming something outside
-    `__all__`."""
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    all_names = _all_names()
-    found = []
+def _dotted(node: ast.AST) -> str:
+    """`a.b.c` for a chain of attributes on a name, else empty."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    return ".".join([node.id, *reversed(parts)]) if isinstance(node, ast.Name) else ""
+
+
+def _sites_in(source: str, package: list, all_names: set) -> list:
+    """`(lineno, kind, detail)` for every way `source` reaches `tools.jobserver`: a package import
+    (`from X import name` read as `X.name`, so `from tools import jobserver` and `from . import
+    jobserver` count), a submodule, a name outside `__all__`, or an attribute of a package alias
+    that is not in `__all__` (`_js.pool.opening_seed`)."""
+    tree = ast.parse(source)
+    found, aliases = [], {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name == "tools.jobserver":
                     found.append((node.lineno, "package", alias.name))
+                    if alias.asname:
+                        aliases[alias.asname] = alias.name
                 elif alias.name.startswith("tools.jobserver."):
                     found.append((node.lineno, "submodule", alias.name))
         elif isinstance(node, ast.ImportFrom):
-            module = node.module or ""
-            is_absolute_pkg = module == "tools.jobserver"
-            is_absolute_submodule = module.startswith("tools.jobserver.")
-            is_relative_submodule = (
-                node.level > 0 and module in ("pool", "ledger") and path.is_relative_to(JOBSERVER_PKG)
-            )
-            if is_absolute_submodule:
+            base = package[: len(package) - (node.level - 1)] if node.level else []
+            module = ".".join([*base, *([node.module] if node.module else [])])
+            if module.startswith("tools.jobserver."):
                 found.append((node.lineno, "submodule", module))
-            elif is_absolute_pkg and not is_relative_submodule:
-                for alias in node.names:
-                    if alias.name not in all_names:
-                        found.append((node.lineno, "undeclared", f"{module}.{alias.name}"))
-    return found
+            for alias in node.names:
+                full = f"{module}.{alias.name}"
+                if full == "tools.jobserver":
+                    found.append((node.lineno, "package", full))
+                    aliases[alias.asname or alias.name] = full
+                elif module == "tools.jobserver" and alias.name not in all_names:
+                    found.append((node.lineno, "undeclared", full))
+    reached = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            head, _, rest = _dotted(node).partition(".")
+            chain = f"{aliases[head]}.{rest}" if head in aliases else _dotted(node)
+            if chain.startswith("tools.jobserver."):
+                name = chain.split(".")[2]
+                if name not in all_names:
+                    reached.add((node.lineno, "attribute", f"tools.jobserver.{name}"))
+    return found + sorted(reached)
+
+
+def _jobserver_import_sites(path: pathlib.Path):
+    """`_sites_in` for the file `path`."""
+    package = list(path.relative_to(REPO).parent.parts)
+    return _sites_in(path.read_text(encoding="utf-8"), package, _all_names())
 
 
 class TestOnlyTheTracerImportsTheJobserver:
@@ -81,7 +106,7 @@ class TestOnlyTheTracerImportsTheJobserver:
         offenders = [
             f"{TRACER.relative_to(REPO)}:{lineno} {kind} {detail}"
             for lineno, kind, detail in _jobserver_import_sites(TRACER)
-            if kind != "package"
+            if kind != "package"  # the tracer is the one importer; what it reaches through it is checked
         ]
         assert not offenders, (
             "the tracer must reach tools.jobserver only through its "
@@ -115,6 +140,34 @@ def _package_import_sites(path: pathlib.Path):
             if "bst_native_build_tracer" in module:
                 found.append((node.lineno, f"from {module} import ..."))
     return found
+
+
+BYPASSES = {
+    "from . import jobserver as _js": "package",
+    "from tools import jobserver as _js": "package",
+    "import tools.jobserver as _js": "package",
+    "from .jobserver import pool": "undeclared",
+    "from .jobserver.pool import opening_seed": "submodule",
+}
+
+
+class TestTheBoundaryHasNoBypass:
+    def test_every_way_round_the_all_list_is_seen(self):
+        for line, kind in BYPASSES.items():
+            sites = _sites_in(line + "\n", ["tools"], _all_names())
+            assert {k for _, k, _ in sites} == {kind}, (line, sites)
+
+    def test_a_submodule_reached_through_a_package_alias_is_seen(self):
+        for line in (
+            "from . import jobserver as _js",
+            "from tools import jobserver as _js",
+            "import tools.jobserver as _js",
+        ):
+            sites = _sites_in(f"{line}\n_js.pool.opening_seed(1)\n_js.Pool\n", ["tools"], _all_names())
+            assert (2, "attribute", "tools.jobserver.pool") in sites, (line, sites)
+            assert not [site for site in sites if site[2].endswith("Pool")], sites
+        sites = _sites_in("import tools.jobserver\ntools.jobserver.memory.x\n", ["tools"], _all_names())
+        assert (2, "attribute", "tools.jobserver.memory") in sites, sites
 
 
 class TestThePackageReachesNeitherTracerNorBga:
@@ -160,3 +213,24 @@ def test_the_tracer_binds_both_readers():
 
     assert pool.cpu_sampler is tracer.read_cpu_sample
     assert pool.pid_to_element_reader is tracer.read_pid_to_element
+
+
+POOL_NAMES = re.compile(
+    r"jobserver_fd|proxy_fds|PoolShutdown|close_jobserver|create_jobserver_proxies|open_jobserver\("
+)
+#: the one name that contains a token: the open-file-limit fit, which opens no pool fd (UX-1511)
+POOL_NAME_ALLOWED = "_fit_proxy_fds"
+
+
+def _pool_names(source: str) -> list:
+    return POOL_NAMES.findall(source.replace(POOL_NAME_ALLOWED, ""))
+
+
+def test_the_tracer_names_no_pool_fd():
+    """The pool's fds are `Pool`'s from open to close; the tracer calls `with Pool(...)` and `pool.stop()`."""
+    assert _pool_names(TRACER.read_text(encoding="utf-8")) == []
+
+
+def test_the_name_scan_sees_a_pool_name_and_spares_the_fit():
+    assert _pool_names("close_jobserver(fd)\nproxy_fds = 1") == ["close_jobserver", "proxy_fds"]
+    assert _pool_names("_fit_proxy_fds(1, False)") == []

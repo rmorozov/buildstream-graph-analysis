@@ -1,0 +1,225 @@
+"""UX-1511: each pool fd is closed once - never under a live pool thread that may use it, never twice,
+never left open. A walk of the real `run_traced_build`, one fault per case, 14 distinct: EMFILE at the
+k-th proxy, a worker's step held past its join, ENOSPC on each status path, the FIFO unlink raising, an
+interrupt in the build, one in a report step after `copy_out`, one from `PoolController.start` inside
+`Pool.__enter__` (the tracer's `except KeyboardInterrupt` catches only the build's). `os.open`/`os.close`
+are wrapped to book every pool FIFO fd; `/proc/self/fd` is read after. Beside it: the tracer stops the
+pool once, and copies its ledger out only after that stop.
+"""
+
+import errno
+import json
+import os
+import stat
+import threading
+
+import pytest
+
+from tools import bst_native_build_tracer as tracer
+from tools.jobserver import pool
+
+ELEMENTS = {"leaf-a.bst": "cmake", "giant.bst": "cmake"}
+PROXIES = 2 * len(ELEMENTS)  # a build proxy and an admission proxy each
+STATUS = ("jobserver_status_path", "broker_status_path", "admission_status_path")
+HELD = {
+    "controller": (pool.PoolController, "tick"),
+    "broker": (pool.Broker, "poll"),
+    "admission": (pool.AdmissionBroker, "tick"),
+}
+FAULTS = {
+    "emfile": range(1, PROXIES + 1),
+    "held": sorted(HELD),
+    "enospc": STATUS,
+    "unlink": [None],
+    "interrupt": [None],
+    "report_interrupt": [None],
+    "start_interrupt": [None],
+}
+
+
+CASES = [(kind, arg) for kind in sorted(FAULTS) for arg in FAULTS[kind]]  # 14, each once
+
+
+def fault(seed: int) -> tuple:
+    return CASES[seed % len(CASES)]
+
+
+def _fifo_fds() -> set:
+    fds = set()
+    for name in os.listdir("/proc/self/fd"):
+        try:
+            if stat.S_ISFIFO(os.fstat(int(name)).st_mode) and not os.readlink(f"/proc/self/fd/{name}").startswith(
+                "pipe:"
+            ):
+                fds.add(int(name))
+        except OSError:
+            continue
+    return fds
+
+
+class Books:
+    """Every pool FIFO fd's open and close, the pool threads, and each close a pool thread could still race."""
+
+    def __init__(self, monkeypatch, root: str, emfile_at=None):
+        self.open, self.closed, self.opens, self.problems, self.by_worker = {}, {}, 0, [], 0
+        self.threads, self.exited = [], set()
+        real_open, real_close, real_start, real_exits = os.open, os.close, threading.Thread.start, pool._thread_exits
+        proxies = [0]
+
+        def opened(path, flags, *args, **kwargs):
+            if str(path).endswith(".fifo"):
+                proxies[0] += 1
+                if proxies[0] == emfile_at:
+                    raise OSError(errno.EMFILE, "Too many open files")
+            fd = real_open(path, flags, *args, **kwargs)
+            self.closed.pop(fd, None)
+            if str(path).startswith(root) and stat.S_ISFIFO(os.fstat(fd).st_mode):
+                self.open[fd], self.opens = str(path), self.opens + 1
+            return fd
+
+        def close(fd):
+            if fd in self.open:
+                me = threading.current_thread()
+                live = [t for t in self.threads if t.is_alive() and t is not me and t not in self.exited]
+                if live:
+                    self.problems.append(f"{self.open[fd]} closed under {len(live)} live pool thread(s)")
+                self.closed[fd], self.by_worker = self.open.pop(fd), self.by_worker + (me in self.threads)
+            elif fd in self.closed:
+                self.problems.append(f"{self.closed[fd]} closed twice")
+            return real_close(fd)
+
+        def start(thread):
+            if isinstance(
+                getattr(getattr(thread, "_target", None), "__self__", None), tuple(c for c, _ in HELD.values())
+            ):
+                self.threads.append(thread)
+            return real_start(thread)
+
+        def exits():
+            self.exited.add(threading.current_thread())
+            real_exits()
+
+        monkeypatch.setattr(os, "open", opened)
+        monkeypatch.setattr(os, "close", close)
+        monkeypatch.setattr(threading.Thread, "start", start)
+        monkeypatch.setattr(pool, "_thread_exits", exits)
+
+
+def _capture(tmp_path, monkeypatch, popen, **kwargs):
+    monkeypatch.setenv("BGA_ADMISSION", "1")
+    for name in ("compile_hook", "probe_bwrap_shim"):
+        monkeypatch.setattr(tracer, name, lambda _path: None)
+    monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
+    monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)
+    monkeypatch.setattr(tracer.subprocess, "Popen", popen)
+    (tmp_path / "proj").mkdir(exist_ok=True)
+    deps = dict.fromkeys(ELEMENTS, [])
+    trace = str(tmp_path / "trace.log")
+    project = str(tmp_path / "proj")
+    return tracer.run_traced_build(
+        project, ["bst", "build", "all.bst"], trace, jobserver=4, element_kinds=ELEMENTS, element_deps=deps, **kwargs
+    )
+
+
+class _Build:
+    def __init__(self, entered=None, raises=None):
+        self.entered, self.raises, self.ran = entered, raises, False
+
+    def __call__(self, cmd, cwd=None, env=None, **_kw):
+        self.ran = True
+        if self.raises is not None:
+            raise self.raises
+        if self.entered is not None:
+            assert self.entered.wait(5), "the held worker never reached its step"
+        return self
+
+    def wait(self):
+        return 0
+
+
+@pytest.mark.parametrize("seed", range(len(CASES)))
+def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(tmp_path, monkeypatch, seed):
+    kind, arg = fault(seed)
+    before = _fifo_fds()
+    books = Books(monkeypatch, str(tmp_path), emfile_at=arg if kind == "emfile" else None)
+    entered, release = threading.Event(), threading.Event()
+    build, kwargs, expected = _Build(), {}, None
+    if kind == "held":
+        monkeypatch.setattr(pool, "_STOP_GRACE_S", 0.05)
+        cls, step = HELD[arg]
+        real = getattr(cls, step)
+
+        def held(self, *args, **kw):
+            if threading.current_thread() in books.threads and not entered.is_set():
+                entered.set()
+                release.wait(10)
+            return real(self, *args, **kw)
+
+        monkeypatch.setattr(cls, step, held)
+        build = _Build(entered=entered)
+    elif kind == "enospc":
+        kwargs, expected = {arg: "/dev/full"}, errno.ENOSPC
+    elif kind == "emfile":
+        expected = errno.EMFILE
+    elif kind == "unlink":
+        real_remove = os.remove
+
+        def remove(path, *args, **kw):
+            if os.path.basename(str(path)) == "jobserver":
+                raise PermissionError(errno.EACCES, "refused", str(path))
+            return real_remove(path, *args, **kw)
+
+        monkeypatch.setattr(os, "remove", remove)
+        expected = errno.EACCES
+    elif kind == "report_interrupt":
+        # past `copy_out`, where the tracer's `except KeyboardInterrupt` no longer stands
+        def interrupted(*_args, **_kw):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(tracer, "lto_preflight_warnings", interrupted)
+    elif kind == "start_interrupt":
+
+        def start(self):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(pool.PoolController, "start", start)
+    else:
+        build = _Build(raises=KeyboardInterrupt())
+    try:
+        if kind in ("report_interrupt", "start_interrupt"):
+            with pytest.raises(KeyboardInterrupt):
+                _capture(tmp_path, monkeypatch, build, **kwargs)
+        elif kind == "interrupt":
+            with pytest.raises(tracer.CaptureInterrupted):
+                _capture(tmp_path, monkeypatch, build, **kwargs)
+        elif expected is None:
+            assert _capture(tmp_path, monkeypatch, build, **kwargs) == 0
+        else:
+            with pytest.raises(OSError) as raised:
+                _capture(tmp_path, monkeypatch, build, **kwargs)
+            assert raised.value.errno == expected, raised.value
+    finally:
+        release.set()
+        for thread in books.threads:
+            thread.join(5)
+    assert books.opens >= 1 and build.ran is (kind not in ("emfile", "start_interrupt")), (kind, arg, books.opens)
+    assert books.problems == [], (kind, arg)
+    assert (books.by_worker > 0) is (kind == "held"), "a worker past its join closes its own fds as it exits"
+    assert books.open == {}, f"left open: {sorted(books.open.values())} ({kind}, {arg})"
+    assert _fifo_fds() - before == set(), (kind, arg)
+
+
+def test_the_walk_draws_each_fault_and_argument_once():
+    drawn = [fault(seed) for seed in range(len(CASES))]
+    assert len(set(drawn)) == len(drawn) == sum(map(len, FAULTS.values())), drawn
+    assert {kind for kind, _ in drawn} == set(FAULTS)
+
+
+def test_the_tracer_stops_the_pool_once_and_copies_its_ledger_out_after(tmp_path, monkeypatch):
+    stops, real = [], pool.PoolShutdown.stop
+    monkeypatch.setattr(pool.PoolShutdown, "stop", lambda self: (stops.append(self), real(self))[1])
+    ledger = tmp_path / "ledger.jsonl"
+    assert _capture(tmp_path, monkeypatch, _Build(), jobserver_ledger_path=str(ledger)) == 0
+    assert len(stops) == 1, "one stop, in PoolShutdown's one order"
+    finals = [row["source"] for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == "final"]
+    assert finals == ["controller", "broker"], "the ledger was copied out before the pool's last row"

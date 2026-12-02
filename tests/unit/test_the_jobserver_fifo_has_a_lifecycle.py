@@ -10,29 +10,30 @@ import os
 import pytest
 
 from tools import bst_native_build_tracer as tracer
+from tools import jobserver
 from tools.native_trace.bwrap_shim import build_shim_argv
 
 
 class TestOpenJobserverSeedsExactlyNMinusOneTokens:
     def test_a_pool_of_4_holds_three_readable_tokens_and_removes_on_close(self, tmp_path):
-        path, fd, tokens = tracer.open_jobserver(4, str(tmp_path))
+        path, fd, tokens = jobserver.open_jobserver(4, str(tmp_path))
         assert tokens == 3
         assert os.read(fd, 4) == b"+++"
 
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
         assert not os.path.exists(path)
 
     def test_a_pool_of_1_writes_zero_tokens(self, tmp_path):
         """An empty pool: only the implicit token every client already
         holds - the FIFO exists, but nothing is readable from it."""
-        path, fd, tokens = tracer.open_jobserver(1, str(tmp_path))
+        path, fd, tokens = jobserver.open_jobserver(1, str(tmp_path))
         assert tokens == 0
         os.set_blocking(fd, False)
         with pytest.raises(BlockingIOError):
             os.read(fd, 1)
 
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
 
 class TestJobserverAuthStyleFollowsMake:

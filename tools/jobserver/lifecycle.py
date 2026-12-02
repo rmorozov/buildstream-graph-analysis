@@ -1,0 +1,181 @@
+"""UX-1511: the pool from its first open to its last close - the vault, the workers, the proxies, their fds.
+
+`with Pool(spec) as pool:` opens the vault, starts the controller, creates the proxies and starts the
+brokers; a raise part way closes what was opened. `pool.env()` is the sandbox's variables, `None` for
+one to unset. `pool.stop()` stops the workers once, in `PoolShutdown`'s order, and returns a frozen
+`PoolStopped`. `__exit__` stops if nothing did, closes each fd once through `PoolShutdown.close` - a
+worker past its join keeps its own and closes them as it exits - and unlinks the vault FIFO. A close
+error under an in-flight one is a note on it, never its replacement. `Pool(None)` is the pool off.
+"""
+
+import dataclasses
+import os
+from typing import Optional
+
+from .pool import (
+    AUDITED_ENV,
+    AdmissionBroker,
+    Broker,
+    PoolController,
+    PoolShutdown,
+    create_jobserver_proxies,
+    open_jobserver,
+    wrapper_audit_owned,
+)
+
+
+def _create(elements: dict, directory: str, into: dict) -> None:
+    for element, kind in elements.items():  # one at a time: a raise leaks none opened
+        into.update(create_jobserver_proxies(directory, {element: kind}))
+
+
+@dataclasses.dataclass(frozen=True)
+class PoolSpec:
+    """`width` tokens in a FIFO under `scratch`; one proxy per `elements` entry only with a `plan`."""
+
+    width: int
+    scratch: str
+    seed: Optional[int] = None
+    dynamic: bool = True
+    capacity: Optional[int] = None
+    ledger_path: Optional[str] = None
+    controller_paths: dict = dataclasses.field(default_factory=dict)
+    admission: bool = False
+    elements: Optional[dict] = None
+    plan: Optional[dict] = None
+    broker_scratch: dict = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass(frozen=True)
+class BrokerCounts:
+    grants: int
+    drains: int
+    elements_in_plan: int
+    elements_median_slack: float
+    memory_withheld: int
+    leaks: int
+    tokens_refilled: int
+
+
+@dataclasses.dataclass(frozen=True)
+class PoolStopped:
+    """The workers at stop; `None` for one that never ran."""
+
+    controller_stopped: Optional[bool] = None
+    broker: Optional[BrokerCounts] = None
+    admission_grants: int = 0
+
+
+class Pool:
+    def __init__(self, spec: Optional[PoolSpec]):
+        self.spec = spec
+        self.fifo: Optional[str] = None
+        self._vault: Optional[int] = None
+        self._proxies: dict = {}
+        self._admission_proxies: dict = {}
+        self._controller = self._broker = self._admission = None
+        self._stop_ran = False
+        self._stopped: Optional[PoolStopped] = None
+
+    def __enter__(self) -> "Pool":
+        try:
+            self._open()
+        except BaseException as error:
+            self._close(error)
+            raise
+        return self
+
+    def __exit__(self, _kind, error, _trace) -> bool:
+        self._close(error)
+        return False
+
+    def _dir(self, name: str) -> str:
+        return os.path.join(self.spec.scratch, name) if self.spec else ""
+
+    def _open(self) -> None:
+        spec = self.spec
+        if spec is None:
+            return
+        self.fifo, self._vault, _tokens = open_jobserver(spec.width, spec.scratch, seed=spec.seed)
+        ledger = spec.ledger_path
+        if spec.dynamic:
+            self._controller = PoolController(
+                self._vault, spec.width, capacity=spec.capacity, ledger_path=ledger, psi_paths=spec.controller_paths
+            )
+            self._controller.start()
+        if not spec.elements or spec.plan is None:
+            return
+        _create(spec.elements, self._dir("proxies"), self._proxies)
+        scratch = {**spec.broker_scratch, "proxies_dir": self._dir("proxies")}
+        self._broker = Broker(self._vault, self._proxies, spec.plan, ledger_path=ledger, scratch=scratch)
+        self._broker.start()
+        if spec.admission:
+            _create(spec.elements, self._dir("admission_proxies"), self._admission_proxies)
+            requests = os.path.join(self._dir("admission_proxies"), "requests.jsonl")
+            self._admission = AdmissionBroker(self._vault, self._admission_proxies, spec.plan, requests, ledger)
+            self._admission.start()
+
+    def env(self) -> dict:
+        admission = self.spec is not None and self.spec.admission
+        return {
+            "BST_TRACE_JOBSERVER": self.fifo,
+            "BST_TRACE_ADMISSION_POOL": self.fifo if admission else None,
+            "BST_TRACE_PROXY_DIR": self._dir("proxies") if self._broker is not None else None,
+            "BST_TRACE_ADMISSION_BROKER_DIR": self._dir("admission_proxies") if self._admission is not None else None,
+            AUDITED_ENV: "1" if wrapper_audit_owned(self._controller, self._broker) else None,
+        }
+
+    def _shutdown(self) -> PoolShutdown:
+        return PoolShutdown(self._controller, self._broker, self._admission)
+
+    def stop(self) -> PoolStopped:
+        if not self._stop_ran:
+            self._stop_ran = True  # a stop that raised is not run twice
+            self._shutdown().stop()
+        if self._stopped is None:
+            self._stopped = self._snapshot()
+        return self._stopped
+
+    def _snapshot(self) -> PoolStopped:
+        broker = self._broker
+        counts = None
+        if broker is not None:
+            counts = BrokerCounts(
+                broker.grants,
+                broker.drains,
+                len(broker.plan),
+                broker.median_slack,
+                broker.memory_withheld,
+                broker.leaks,
+                broker.tokens_refilled,
+            )
+        return PoolStopped(
+            self._controller.stopped if self._controller is not None else None,
+            counts,
+            self._admission.grants if self._admission is not None else 0,
+        )
+
+    def _close_fds(self) -> None:
+        fds = [*self._proxies.values(), *self._admission_proxies.values(), self._vault]
+        self._proxies, self._admission_proxies, self._vault = {}, {}, None  # forgotten first: closed once
+        self._shutdown().close(*fds)
+
+    def _unlink(self) -> None:
+        fifo, self.fifo = self.fifo, None
+        if fifo is not None:
+            os.remove(fifo)
+
+    def _close(self, error: Optional[BaseException]) -> None:
+        failure = None
+        for step in (self.stop, self._close_fds, self._unlink):
+            try:
+                step()
+            except BaseException as raised:
+                failure = failure or raised
+        if failure is None:
+            return
+        if error is None:
+            raise failure
+        add_note = getattr(error, "add_note", None)  # pyright reads 3.9; every Python this runs on has it
+        if add_note is not None:
+            add_note(f"closing the jobserver pool also raised {failure!r}")

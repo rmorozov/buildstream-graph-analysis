@@ -703,6 +703,8 @@ MEDIUM = (
     "tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py",  # 7.2s
     # `UX-1535`: two pools torn down under two interrupts, 5 s joins. 2.54s single-process.
     "tests/unit/test_a_second_interrupt_during_teardown_leaks_no_worker_or_fd.py",  # 2.5s
+    # `UX-1536`: real dash and bash wrappers with a held count, one static scan. 6.31s single-process.
+    "tests/unit/test_a_shell_written_row_carries_no_tokens.py",  # 6.3s
     # `UX-1510`: 20 + up to 20 seeded walks of the pool's threads, 300 steps each. 2.13 / 2.27 / 2.43s single-process.
     "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  # 2.3s
     # `UX-1374`: one clang wheel build. 6.37s single-process.

@@ -2,6 +2,8 @@
 site, and one site may take a fault: a signal to the helper or its group, SIGKILL, the tool killed, a ledger
 append refused (ENOSPC), cut short or past RLIMIT_FSIZE, a write-back refused once (EAGAIN), or the poll's
 deadline passed. `CATCHABLE` is signal(7)'s Term and Core set less KILL and the synchronous faults.
+UX-1543: a site may be `(label, nth)`, the nth syscall so labelled (a relay's ticks move indices between runs);
+`relay_walk(seed, sites)` picks a fault and a labelled step of the relay's for it.
 
 x86_64 only (the registers are read by name). The helper is traced with PTRACE_SYSCALL from exec; its
 forked child is not traced. `build_helper` is the one build of this tree's `token.c` the suite runs.
@@ -13,6 +15,7 @@ import hashlib
 import json
 import os
 import pathlib
+import random
 import resource
 import signal
 import subprocess
@@ -28,6 +31,7 @@ PTRACE_O_TRACESYSGOOD, PTRACE_O_EXITKILL = 1, 0x100000
 WALL = 0x40000000
 SYSCALLS = {0: "read", 1: "write", 3: "close", 7: "poll", 14: "sigprocmask", 39: "getpid", 56: "clone", 61: "wait4"}
 SYSCALLS.update({62: "kill", 127: "sigpending", 128: "sigtimedwait", 231: "exit_group", 257: "openat"})
+SYSCALLS.update({16: "ioctl", 22: "pipe", 293: "pipe2"})
 STANDARD = "HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM STKFLT XCPU XFSZ VTALRM PROF IO PWR"
 RT = [f"SIGRTMIN+{k}" for k in range(signal.SIGRTMAX - signal.SIGRTMIN + 1)]
 CATCHABLE = (*(f"SIG{name}" for name in STANDARD.split()), *RT)
@@ -163,7 +167,8 @@ def trace(argv, env, names, fault=None, budget_s=0.0, pass_fds=(), fsize=None, r
                 continue
             index += 1
             run.sites.append(label)
-            if fault is not None and index == fault[0]:
+            at = fault[0] if fault is not None else None
+            if at == index or (isinstance(at, tuple) and at == (label, run.sites.count(label) - 1)):
                 if ready is not None:
                     ready(run)
                 pending_exit = _apply(pid, regs, run, fault, budget_s, names)
@@ -199,3 +204,31 @@ def _apply(pid, regs, run, fault, budget_s, names):
     regs.orig_rax = MASK  # -1: the kernel skips the call, and its exit takes the forced result
     _ptrace(PTRACE_SETREGS, pid, None, ctypes.byref(regs))
     return {"ENOSPC": -errno.ENOSPC, "EAGAIN": -errno.EAGAIN, "deadline": 0}[kind]
+
+
+#: UX-1543: the relay's steps a fault can land on, by label: each holds a token between two of its moves.
+RELAY_STEPS = {
+    "signal": (
+        "read vault",
+        "write ledger acquire",
+        "write other",
+        "read other",
+        "write ledger release",
+        "write vault",
+    ),
+    "SIGKILL": ("write ledger acquire", "write other", "read other", "write ledger release", "write vault"),
+    "ENOSPC": ("write ledger acquire", "write ledger release"),
+    "short": ("write ledger acquire", "write ledger release"),
+    "EAGAIN": ("write vault",),
+}
+
+
+def relay_walk(seed, sites):
+    """A seed picks a fault, a relay step it can land on and an occurrence of that step in `sites` (a clean run)."""
+    rng = random.Random(seed)
+    kind = rng.choice(sorted(RELAY_STEPS))
+    label = rng.choice([step for step in RELAY_STEPS[kind] if step in sites])
+    nth = rng.randrange(sites.count(label))
+    if kind == "signal":
+        return ((label, nth), rng.choice(CATCHABLE), "self")
+    return ((label, nth), kind, "self") if kind == "SIGKILL" else ((label, nth), kind)

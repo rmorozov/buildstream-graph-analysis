@@ -1811,9 +1811,11 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
     return tool_pids, ends
 
 
-def read_jobserver_escapes(raw_log_path: str) -> Optional[dict]:
-    """UX-1542: `{element: [escape, ...]}` (`pool_escapes`), or None when no START carried `jsauth=`."""
-    fold = pool_escapes.Fold()
+def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None) -> Optional[dict]:
+    """UX-1542: `{element: [escape, ...]}` (`pool_escapes`), or None when no START carried `jsauth=`.
+
+    UX-1543: a relay's pipe, named by its ledger rows, is inside the pool."""
+    fold = pool_escapes.Fold(pool_escapes.relay_subpools(read_jobserver_ledger(ledger_path)))
     try:
         with _open_maybe_gzipped(raw_log_path) as handle:
             for line in handle:
@@ -1960,7 +1962,7 @@ def read_cache_key_set_from_plane1_log(plane1_log_path: Optional[str]) -> Option
 #: directory entry), so it is not probed. UX-880's GCC-driver shim (also
 #: in the wrapper directory) is a different mechanism - it never holds a
 #: token, so it is not in this probe either.
-JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "lld-link", "ld.gold", "mold", "ninja")
+JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "lld-link", "ld.gold", "mold", "ninja", "make")  # UX-1543: make relays
 
 #: The wrapper scripts, bind-mounted read-only ahead of `PATH` (UX-846).
 JOBSERVER_WRAPPERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "native_trace", "wrappers")
@@ -3056,6 +3058,7 @@ def run_traced_build(
                 ledger_path=captured_jobserver_ledger,
                 controller_paths={
                     "seed": jobserver_seed,
+                    "gate": os.path.join(bind_dir, "jobserver_memory_gate"),  # UX-1543: what an adaptive relay reads
                     # UX-1134: no plan, so measured RSS gates the pool's adds.
                     **(
                         {}
@@ -11117,6 +11120,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         f"{JOBSERVER_POOL_INTERVAL_S:g}s; fixed keeps the static seed.",
     )
     run_parser.add_argument(
+        "--jobserver-subpool",
+        choices=("off", "ceiling", "widen", "adaptive"),
+        default="adaptive",
+        help=argparse.SUPPRESS,  # UX-1543: `capture run --help` is at its 72-line cap; docs/guides/cli.md has it
+    )
+    run_parser.add_argument(
         "--jobserver-capacity",
         type=int,
         default=None,
@@ -11266,6 +11275,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # UX-841: resolved once, here - `run_traced_build` and the report
         # both need the same answer, and `auto` shells out only once.
         jobserver_auth = jobserver_auth_style(args.jobserver_auth) if args.jobserver else None
+        os.environ["BST_TRACE_JOBSERVER_SUBPOOL"] = getattr(args, "jobserver_subpool", "adaptive")  # UX-1543
         # UX-858: resolved once, here too - the FIFO's seed, the report,
         # and the fixed-mode fallback pool bounds all read this one value.
         jobserver_seed = (
@@ -11502,7 +11512,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # `jobserver*` key - stays here rather than in `report_block`.
                 report["project_max_jobs"] = project_max_jobs
                 report["jobserver_seed_bound"] = jobserver_seed_bound
-                report["jobserver_escapes"] = read_jobserver_escapes(raw_log_path) if args.jobserver else None
+                report["jobserver_escapes"] = (
+                    read_jobserver_escapes(raw_log_path, jobserver_ledger_path) if args.jobserver else None
+                )
                 with open(args.output, "w", encoding="utf-8") as f:
                     json.dump(report, f, indent=2)
                 # UX-296: and the two capacity scalars the store's aggregate

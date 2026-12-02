@@ -6,7 +6,8 @@ its `dev:ino` differs from the root's (both resolved), else when its word differ
 ancestor's that resolved (a plain recipe's fds are closed; a `9,9` re-export is the same pipe). The
 **escape** is the process that minted that foreign pool (the parent of the outermost foreign process),
 or a make whose argv carries `-jN` (N > 1) or a bare `-j` beside the root's auth: a bare `-j` hands its
-children no auth. Its descendants are its whole subtree. Pure: the tracer feeds it parsed heads.
+children no auth. Its descendants are its whole subtree. A relay's pipe (UX-1543: its ledger rows'
+`subpool`) is inside the pool. Pure: the tracer feeds it parsed heads and the relays' rows.
 """
 
 import os
@@ -90,13 +91,24 @@ def gain_bound(work_us, wall_us, used, idle=None):
     return useful, max(0, round((reach - used) / useful * wall_us))
 
 
+def relay_subpools(rows) -> dict:
+    """UX-1543: `{(dev, ino): width}` from the relays' ledger rows - each a sub-pool inside the pool."""
+    out: dict = {}
+    for row in rows or []:
+        dev, _, ino = str(row.get("subpool") or "").partition(":") if isinstance(row, dict) else ("", "", "")
+        if dev.isdigit() and ino.isdigit() and isinstance(row.get("width"), int):
+            out[(int(dev), int(ino))] = row["width"]
+    return out
+
+
 class Fold:
     """Process heads in log order -> `{element: [escape, ...]}`; one sandbox's pids are one namespace.
 
     An unended START of a known pid with the same ppid is an exec (a new image); any other is a new
     process. A SIGKILLed process whose pid a sibling reuses reads as that sibling's exec: a known limit."""
 
-    def __init__(self):
+    def __init__(self, subpools=None):
+        self.subpools = subpools or {}
         self._sandboxes: dict = {}
         self._current: dict = {}
         self.authed = 0
@@ -128,18 +140,20 @@ class Fold:
     def escapes(self) -> dict:
         out: dict = {}
         for procs in self._sandboxes.values():
-            for escape in _classify(procs):
+            for escape in _classify(procs, self.subpools):
                 out.setdefault(escape.pop("element"), []).append(escape)
         for rows in out.values():
             rows.sort(key=lambda row: row["pid"])
         return out
 
 
-def _foreign(proc) -> bool:
-    """A resolved id against the root's; else the word against the nearest ancestor's that resolved."""
+def _foreign(proc, subpools=None) -> bool:
+    """A resolved id against the root's and the relays'; else the word against the nearest ancestor's that resolved."""
     if proc is None or proc["word"] is None or proc["root"]["word"] is None:
         return False
     root = proc["root"]
+    if proc["ident"] is not None and proc["ident"] in (subpools or {}):
+        return False
     if proc["ident"] is not None and root["ident"] is not None:
         return proc["ident"] != root["ident"]
     ref = proc["parent"]
@@ -147,15 +161,15 @@ def _foreign(proc) -> bool:
         ref = ref["parent"]
     if ref is None or ref is root:
         return proc["word"] != root["word"]
-    return _foreign(ref) or proc["word"] != ref["word"]
+    return _foreign(ref, subpools) or proc["word"] != ref["word"]
 
 
-def _minters(procs: list) -> dict:
+def _minters(procs: list, subpools=None) -> dict:
     minted: dict = {}
     for proc in procs:
-        if _foreign(proc):
+        if _foreign(proc, subpools):
             top = proc
-            while _foreign(top["parent"]):
+            while _foreign(top["parent"], subpools):
                 top = top["parent"]
             minter = top["parent"] or top
             minted[id(minter)] = minter
@@ -190,9 +204,9 @@ def _wall_us(minter, ended: list):
     return round((max(p["end"] for p in ended) - min(p["start"] for p in ended)) * 1e6) if ended else None
 
 
-def _classify(procs: list) -> list:
+def _classify(procs: list, subpools=None) -> list:
     rows = []
-    for minter in _minters(procs).values():
+    for minter in _minters(procs, subpools).values():
         under = _subtree(minter)
         parent = minter["parent"]
         measured = [p for p in under if p["cpu_us"] is not None]
@@ -210,7 +224,7 @@ def _classify(procs: list) -> list:
                 "width": argv_width,
                 "parent": {"pid": parent["pid"], "cmd": " ".join(program_argv(parent["cmd"]))} if parent else None,
                 "pool_auth": minter["root"]["word"],
-                "foreign_auths": sorted({p["word"] for p in under if _foreign(p)}),
+                "foreign_auths": sorted({p["word"] for p in under if _foreign(p, subpools)}),
                 "descendants": len(under),
                 "descendant_cpu_us": work_us,
                 "descendant_cpu_measured": len(measured),

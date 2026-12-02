@@ -158,6 +158,24 @@ rows carry the same fact: `forced_style` and `forced_by`
 (`command_line` or `annotation`), absent when nothing forced the
 element or it was pinned.
 
+## A sub-make's own `-jN`
+
+A recipe's `make -j8` (or `$(MAKE) -j8`) under the pool would otherwise leave it with a pool of its own
+(`UX-1542` reports it). The shipped `make` wrapper reads that `-jN` per
+`--jobserver-subpool` (`UX-1543`, `bga capture run`'s flag, passed to the tracer):
+
+| policy | what `make -jN` gets | use it for |
+|---|---|---|
+| `adaptive` (default) | at most N jobs, more while the pool has an idle token and the memory gate is green; borrowed tokens go back first | most builds: the `-jN` is a habit, the pool decides |
+| `ceiling` | at most N jobs, all drawn from the pool | a `-jN` that caps memory or a Makefile racy above N |
+| `widen` | the `-jN` dropped: make joins the pool uncapped | a `-jN` known to be a habit |
+| `off` | the `-jN` stands: a pool of its own beside ours | comparing against the unwrapped build |
+
+`-j1` stays a pin and a bare `-j` joins the pool uncapped, under every policy but `off`. An idle relay holds
+at most one token. A `MAKEFLAGS += -jN` inside a Makefile is out of the wrapper's reach and is still reported.
+`adaptive` borrows only while the controller's gate file says `green`: under `--jobserver-pool fixed`
+there is no controller, and `adaptive` holds N as `ceiling` does.
+
 ## What is not measured yet
 
 One arm64 host with slow cores carries every row. Two critical chains, a

@@ -789,7 +789,12 @@ def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optio
         "--setenv",
         "BGA_TOKEN",
         os.path.join(bind_dst, "bga-token"),  # UX-1512: the tracer compiles it into the bind; replace mode too
+        "--setenv",
+        "BST_TRACE_JOBSERVER_GATE",
+        os.path.join(bind_dst, "jobserver_memory_gate"),  # UX-1543: the controller writes it, a relay reads it
     ]
+    if os.environ.get("BST_TRACE_JOBSERVER_SUBPOOL"):
+        mount += ["--setenv", "BST_TRACE_JOBSERVER_SUBPOOL", os.environ["BST_TRACE_JOBSERVER_SUBPOOL"]]
     if os.environ.get("BST_TRACE_JOBSERVER_AUDITED") == "1":  # UX-1460 review 2: the tracer names an auditor
         mount += ["--setenv", "BST_TRACE_JOBSERVER_AUDITED", "1"]
     if caps.get("wrapper_cap"):

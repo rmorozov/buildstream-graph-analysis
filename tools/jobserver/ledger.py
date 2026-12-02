@@ -55,9 +55,22 @@ def _seconds(value: object) -> Optional[float]:
         return None
     try:
         seconds = float(value)
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
     return seconds if math.isfinite(seconds) else None
+
+
+def _count(value: object) -> bool:
+    """A row's `tokens` or `pool`: an int, never a bool."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _t_us(value: object) -> Optional[int]:
+    """A row's `t` as integer microseconds, `None` when it is absent, empty, or not a finite number of them."""
+    seconds = None if value is None or value == "" else _seconds(value)
+    if seconds is None or not math.isfinite(seconds * 1_000_000):
+        return None
+    return int(seconds * 1_000_000)
 
 
 def tokens_by_element(ledger_rows: list, pid_to_element: dict) -> tuple:
@@ -83,13 +96,17 @@ def tokens_by_element(ledger_rows: list, pid_to_element: dict) -> tuple:
         pid, tokens = row.get("pid"), row.get("tokens")
         if pid is None or tokens is None:
             continue
-        if not _scalar(pid) or not _scalar(row.get("element"), True) or _seconds(row.get("t")) is None:
+        if not _scalar(pid) or not _count(tokens) or not _scalar(row.get("element"), True):
+            continue
+        if _seconds(row.get("t")) is None:
             continue
         inv = str(row.get("inv") or "")
         element = row.get("element") or (None if inv else (pid_to_element or {}).get(pid))
         if element is None:
             if event == "acquire":
                 unmapped += 1
+            continue
+        if not isinstance(element, str):  # the elements are sorted: one int among them raises
             continue
         holder = (pid, inv, str(row.get("pidns") or ""))
         per_element.setdefault(element, []).append((event, holder, row.get("t"), tokens))
@@ -109,9 +126,9 @@ def admission_wait_by_element(ledger_rows: list) -> dict:
         if not isinstance(row, dict) or row.get("event") != "admission_wait":
             continue
         element, wait_us = row.get("element"), row.get("wait_us")
-        if element is None or wait_us is None:
+        if not isinstance(element, str) or not _count(wait_us):
             continue
-        totals[element] = totals.get(element, 0) + int(wait_us)
+        totals[element] = totals.get(element, 0) + wait_us
     return totals
 
 
@@ -128,11 +145,7 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
     and counted as open either way.
     """
     ordered = sorted(
-        (
-            (int(float(t) * 1_000_000), event, holder, tokens)
-            for event, holder, t, tokens in events
-            if t is not None and _seconds(t) is not None
-        ),
+        ((_t_us(t), event, holder, tokens) for event, holder, t, tokens in events if _t_us(t) is not None),
         key=lambda row: row[0],
     )
     held: dict = {}
@@ -191,16 +204,17 @@ def _hold_rows(ledger_rows: list) -> tuple:
             continue
         if row.get("pid") is None or row.get("event") not in ("acquire", "release", "leaked", "closed"):
             continue
-        t = _seconds(row.get("t"))
+        t, wrapper = _seconds(row.get("t")), row["event"] in ("acquire", "release")
         if (
             t is None
             or not _scalar(row["pid"])
-            or not _scalar(row.get("tool"), True)
-            or not _scalar(row.get("element"), True)
+            or not isinstance(row.get("tool"), (str, type(None)))
+            or not isinstance(row.get("element"), (str, type(None)))
+            or (wrapper and not _count(row.get("tokens")))
         ):
             malformed += 1
             continue
-        if row["event"] in ("acquire", "release") and not row.get("tokens"):
+        if wrapper and not row["tokens"]:
             continue  # a helper that took no token writes `acquire 0` and `release 0`: neither opens nor closes
         latest = max(latest, t)
         last = t or last
@@ -251,7 +265,8 @@ def summarize_jobserver_holds(ledger_rows: list, pid_to_element: Optional[dict] 
     `_lower_bound_s` (acquire to the audit row's `t`, or to the ledger's last `t`). A hold with `t` 0 or
     absent at either end is `untimed` (a sandbox without coreutils writes 0). A `release` with nothing
     open (a clock step put it before its acquire) is `unpaired`; a row with a non-numeric or non-finite
-    `t`, or an unhashable pid, tool or element, is `malformed` and skipped."""
+    `t`, an unhashable pid, a tool or element not a string, or an `acquire`/`release` whose `tokens` is not an
+    int, is `malformed` and skipped; a zero-token `acquire` or `release` is neither."""
     rows, malformed, last_t = _hold_rows(ledger_rows)
     open_holds: dict = {}
     groups: dict = {"by_tool": {}, "by_element": {}}
@@ -360,11 +375,9 @@ def summarize_jobserver_ledger(path: str, ceiling: int) -> tuple[int, int, int]:
     moves, pool_min, pool_max = 0, ceiling - 1, ceiling - 1
     seen = False
     for row in iter_jsonl_rows(path):
-        try:
-            pool = row["pool"]
-            action = row["action"]
-        except KeyError:
+        if not isinstance(row, dict) or not _count(row.get("pool")) or "action" not in row:
             continue
+        pool, action = row["pool"], row["action"]
         pool_min = pool if not seen else min(pool_min, pool)
         pool_max = pool if not seen else max(pool_max, pool)
         seen = True
@@ -381,10 +394,12 @@ def summarize_jobserver_decisions(path: Optional[str]) -> dict:
     counts: dict = {}
     reversals, last_move = 0, None
     for index, row in enumerate(
-        r for r in iter_jsonl_rows(path) if isinstance(r, dict) and "action" in r and "pool" in r
+        r
+        for r in iter_jsonl_rows(path)
+        if isinstance(r, dict) and isinstance(r.get("action"), str) and _count(r.get("pool"))
     ):
         action = row["action"]
-        if row.get("cause") is not None:
+        if isinstance(row.get("cause"), str):  # a cause of another type cannot be sorted beside the rest
             counts[(action, row["cause"])] = counts.get((action, row["cause"]), 0) + 1
         if action not in ("add", "withdraw"):
             continue
@@ -406,12 +421,12 @@ def summarize_jobserver_leaks(path: str) -> tuple[int, int]:
     leaks, tokens_refilled = 0, 0
     for row in iter_jsonl_rows(path):
         try:
-            if row["event"] == "repaid" and row["cause"] != "drain_back":
+            if row["event"] == "repaid" and isinstance(row["cause"], str) and row["cause"] != "drain_back":
                 tokens_refilled += int(row["tokens"])
             if row["event"] != "leaked":
                 continue
             tokens_refilled += int(row["tokens"])
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, OverflowError):
             continue
         leaks += 1
     return leaks, tokens_refilled
@@ -422,7 +437,7 @@ def count_rss_withheld(path: str) -> int:
     return sum(
         1
         for row in iter_jsonl_rows(path)
-        if row.get("action") == "hold" and str(row.get("reason", "")).startswith("rss ")
+        if isinstance(row, dict) and row.get("action") == "hold" and str(row.get("reason", "")).startswith("rss ")
     )
 
 

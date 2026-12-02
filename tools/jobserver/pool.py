@@ -731,8 +731,8 @@ def _refills_by_cause(path: str) -> tuple[dict, dict]:
             continue
         if row.get("event") == "drain":
             causes["drain_back"] += tokens
-        elif row.get("event") == "repaid" and row.get("cause") in causes:  # UX-1462 review 2: a late refill
-            causes[row["cause"]] += tokens
+        elif row.get("event") == "repaid" and str(row.get("cause")) in causes:  # UX-1462 review 2: a late refill
+            causes[str(row["cause"])] += tokens
         elif row.get("event") == "leaked":
             causes["sandbox_exit" if row.get("pid") is None else "wrapper_audit"] += tokens
     return causes, final

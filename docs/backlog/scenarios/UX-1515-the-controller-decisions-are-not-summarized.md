@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** analysis | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** tests/unit/test_the_controller_decisions_are_summarized.py
+**Guard:** tests/unit/test_the_controller_decisions_are_summarized.py, tests/unit/test_one_malformed_ledger_row_breaks_no_reader.py
 
 ## Motivation
 
@@ -89,3 +89,7 @@ Decision deltas: `MemoryGate.withhold` changes its return from `str` to `(cause,
 | a cause outside the tuple (`in_band` to `inband`) | 2 failed, 7 passed |
 | window `<= REVERSAL_TICKS + 1` | 1 failed, 8 passed |
 | `MemoryGate.withhold` cause `rss_gate` | 1 failed, 8 passed |
+
+**Review fixes** (breaker at 0958dbc6c, `dec.py`): a control row with `"cause":7` beside string causes raised
+`TypeError` at `sorted`, and one bad row killed `report_block`. A control row is now a string `action` and an int
+`pool`, and only a string `cause` is counted; the table and its mutations are UX-1514's review fixes 3.

@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1510` | **Found by:** the round-182 UX-1510 review-fix harness | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`
+**Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`, `tests/unit/test_a_ledger_the_sandbox_replaced_blocks_no_reader.py`
 
 ## Motivation
 
@@ -133,3 +133,7 @@ $ python3 -m pytest -q tests/unit/test_the_pool_never_holds_more_than_its_ceilin
 $ hunt.py 0 300   # the walk, this pool.py
 refresh EIO injected 417 ... None red 0 of 300 []
 ```
+
+**Review fixes** (breaker at 9a8561130, `fifo.py`: a FIFO ledger hung `stop`): every ledger and shim-file reader and
+appender opens through `regular_file` (`O_NONBLOCK|O_NOFOLLOW`, EINVAL unless `S_ISREG`); a refresh reads at most `_TAIL_MAX`
+and what was there at its open, None while behind. Red (25): no NONBLOCK 5, no S_ISREG 1, no NOFOLLOW 4, no cap 1, shim 1+1.

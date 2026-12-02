@@ -23,7 +23,7 @@ import time
 import weakref
 from typing import Callable, Optional, Union
 
-from ._jsonl import iter_jsonl_rows
+from ._jsonl import iter_jsonl_rows, regular_file
 from .decisions import JOBSERVER_PINNED
 from .memory import MemoryGate, read_build_memory
 
@@ -97,6 +97,7 @@ _ERROR_TEXT_MAX = 200
 
 #: UX-1462 review 2: `_HolderTail` reads a backlog this much at a time, never whole.
 _TAIL_CHUNK = 1 << 18
+_TAIL_MAX = 1 << 30  # UX-1528 review: one refresh reads at most this, and never past the size it opened
 
 #: UX-1457: how long one token write waits on a full FIFO before handing back the count that landed.
 _PUT_WAIT_S = 0.5
@@ -308,7 +309,7 @@ def _append_row(path: Optional[str], row: dict) -> bool:
         return False
     data = _ledger_frame(row)
     try:
-        with open(path, "ab", buffering=0) as handle:
+        with open(path, "ab", buffering=0, opener=regular_file) as handle:
             written = handle.write(data) or 0
     except OSError:
         return False
@@ -329,9 +330,9 @@ def _complete_rows(path: str, offset: int) -> tuple[list, int]:
     row read; blank lines are framing. A last row with no newline is read once it parses (UX-1512 review 2: it
     landed through its `}`); a torn one is left for the next poll. An unreadable file reads as nothing new."""
     try:
-        with open(path, "rb") as handle:
+        with open(path, "rb", opener=regular_file) as handle:
             handle.seek(offset)
-            data = handle.read()
+            data = handle.read(min(max(os.fstat(handle.fileno()).st_size - offset, 0), _TAIL_MAX))
     except OSError:
         return [], offset
     end = data.rfind(b"\n") + 1
@@ -548,17 +549,22 @@ class _HolderTail:
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         try:
-            with open(self.path, "rb") as handle:
+            with open(self.path, "rb", opener=regular_file) as handle:
                 if not self._same_file(handle):
                     self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
-                self.inode = os.fstat(handle.fileno()).st_ino
+                stat = os.fstat(handle.fileno())
+                self.inode, left = stat.st_ino, stat.st_size - self.offset
                 handle.seek(self.offset)
-                carry = b""
-                while chunk := handle.read(_TAIL_CHUNK):  # UX-1462 review 2: a cold backlog in bounded reads
+                carry, budget = b"", min(left, _TAIL_MAX)
+                while budget > 0 and (chunk := handle.read(min(_TAIL_CHUNK, budget))):  # UX-1462 review 2: bounded
+                    budget -= len(chunk)
                     carry = self._take(carry + chunk)
                 if carry.strip() and _json_object(carry) is not None:  # UX-1512 review 2: landed through its `}`
                     self._apply(carry)
                     self._advance(carry)
+                if left > _TAIL_MAX:  # UX-1528 review: the rest is read by the next refresh; this one is unread
+                    self.seen = True
+                    return None
         except FileNotFoundError:
             return None if self.seen else self.outstanding  # a ledger never written holds no acquire
         except OSError:

@@ -552,6 +552,7 @@ _SITES = {
     ("_count_tokens", "fcntl.ioctl"): (1, PAUSED),
     ("_append_row", "open"): (1, PAUSED),
     ("_complete_rows", "open"): (1, PAUSED),
+    ("_complete_rows", "os.fstat"): (1, "the handle `_complete_rows` just opened: the walk never replaces the file"),
     ("_thread_exits", "os.close"): (1, _CLOSE),
     ("_fit_pipe", "fcntl.fcntl"): (2, _SETUP),
     ("_readable_tokens", "fcntl.ioctl"): (1, PAUSED),

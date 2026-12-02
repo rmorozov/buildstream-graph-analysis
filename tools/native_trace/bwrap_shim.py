@@ -29,6 +29,7 @@ UX-11's own prototype run).
 """
 
 import contextlib
+import errno
 import fnmatch
 import hashlib
 import json
@@ -37,6 +38,7 @@ import re
 import select
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -1670,12 +1672,21 @@ def _read_once(fd: int) -> bool:
         return False
 
 
+def _regular_file(path, flags: int) -> int:
+    """UX-1528 review: the pool's `regular_file` opener (a FIFO never blocks, a symlink or a directory never opens)."""
+    fd = os.open(path, flags | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(errno.EINVAL, "not a regular file", path)
+    return fd
+
+
 def _append_framed(path: str, row: dict) -> bool:
     """UX-1512 review 2: the pool's framing (a newline, the object, a newline) in one write, landed iff it got through its `}` - a
     torn row before it is isolated, never glued (docs/design/jobserver-protocol.md). This file runs standalone."""
     data = ("\n" + json.dumps(row, sort_keys=True) + "\n").encode("utf-8")
     try:
-        with open(path, "ab", buffering=0) as handle:
+        with open(path, "ab", buffering=0, opener=_regular_file) as handle:
             written = handle.write(data) or 0
     except OSError:
         return False

@@ -64,10 +64,13 @@ and that costs the row alone (`UX-1536`).
 
 A row is UTF-8 where its writer can make it so. `token.c` and `_common.sh` write a string's bytes
 above `0x7f` as they are (the build sets `BST_TRACE_ELEMENT`, and it need not be UTF-8); `pool.py`
-and `bwrap_shim.py` escape them. So every reader reads bytes and decodes each line alone, a byte
-that is not UTF-8 replaced by U+FFFD: a written row is read whatever bytes it holds, the same bytes
-read as the same holder key, and a row cut inside a character still never parses. `_common.sh`
-escapes `"` and `\` and writes a control character as `?`.
+and `bwrap_shim.py` hold the same bytes as a `surrogateescape` str and write it JSON-escaped
+(`\udcff` for `0xff`). So every reader reads bytes, splits a line on `\n` alone and decodes it with
+`surrogateescape`: a written row is read whatever bytes it holds, one element's bytes read as one
+str whichever writer wrote them (the holder key, the plan's and the decisions' `element`), and a
+row cut inside a character still never parses. A str read so is written back through `json.dumps`'s
+default ASCII escape, never encoded strictly. `_common.sh` escapes `"` and `\` and writes a control
+character as `?`.
 
 ### Controller actions
 

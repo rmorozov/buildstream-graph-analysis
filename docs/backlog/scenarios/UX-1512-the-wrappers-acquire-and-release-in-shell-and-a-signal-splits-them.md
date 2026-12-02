@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1510` | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py`, `tests/unit/test_the_protocol_names_every_row_kind.py`, `tests/unit/test_a_wrapper_reaches_its_token_helper_or_runs_at_width_one.py`, `tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py`
+**Guard:** `tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py`, `tests/unit/test_the_protocol_names_every_row_kind.py`, `tests/unit/test_a_wrapper_reaches_its_token_helper_or_runs_at_width_one.py`, `tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py`, `tests/unit/test_a_raw_byte_element_is_one_key_whichever_writer_wrote_it.py`
 
 ## Motivation
 

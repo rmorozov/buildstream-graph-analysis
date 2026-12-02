@@ -394,7 +394,7 @@ def test_a_raw_byte_in_an_element_hides_no_row(tmp_path, helper, release):
     events = [row["event"] for row in read_jobserver_ledger(str(ledger)) if row.get("tool") == "A"]
     assert events == (["acquire", "release"] if release == "written" else ["acquire"]), ledger.read_bytes()
     assert {held[2] for held in pool._HolderTail(str(ledger)).refresh().values()} == (
-        set() if release == "written" else {"caf\ufffd.bst"}
+        set() if release == "written" else {RAW}
     )
     controller.stop()
     leaked = [row["tokens"] for row in read_jobserver_ledger(str(ledger)) if row.get("event") == "leaked"]
@@ -404,15 +404,15 @@ def test_a_raw_byte_in_an_element_hides_no_row(tmp_path, helper, release):
 
 @pytest.mark.parametrize("shell", ["dash", "bash"])
 def test_a_shell_row_with_a_raw_byte_is_read(tmp_path, shell):
-    """`bga_ledger` writes a raw byte as it is, as `token.c` does; the readers read the row, the byte replaced."""
+    """`bga_ledger` writes a raw byte as it is, as `token.c` does; the readers read the row, the byte escaped."""
     if not shutil.which(shell):
         pytest.skip("this shell is not installed on the host")
     ledger, common = tmp_path / "ledger.jsonl", os.path.join(REPO, "tools/native_trace/wrappers/_common.sh")
     env = {**os.environ, "BST_TRACE_JOBSERVER_LEDGER": str(ledger), "BST_TRACE_ELEMENT": RAW}
     subprocess.run([shell, "-c", f". {common}; bga_tool=make; bga_ledger unavailable"], env=env, check=True)
     assert b"caf\xff.bst" in ledger.read_bytes()
-    assert [row["element"] for row in iter_jsonl_rows(str(ledger))] == ["caf\ufffd.bst"]
-    assert [row["element"] for row in pool._complete_rows(str(ledger), 0)[0]] == ["caf\ufffd.bst"]
+    assert [row["element"] for row in iter_jsonl_rows(str(ledger))] == [RAW]
+    assert [row["element"] for row in pool._complete_rows(str(ledger), 0)[0]] == [RAW]
 
 
 def test_the_memory_gate_reads_a_decision_row_with_a_raw_byte(tmp_path):
@@ -420,4 +420,4 @@ def test_the_memory_gate_reads_a_decision_row_with_a_raw_byte(tmp_path):
     decisions = tmp_path / "decisions.jsonl"
     decisions.write_bytes(b'{"pid": 5, "element": "caf\\xff.bst"}\n'.replace(b"\\xff", b"\xff"))
     gate = memory.MemoryGate(str(tmp_path / "trace.log"), str(decisions), lambda: None)
-    assert gate._sandboxes() == memory.follow_sandbox_roots(str(decisions), 0)[0] == {5: "caf\ufffd.bst"}
+    assert gate._sandboxes() == memory.follow_sandbox_roots(str(decisions), 0)[0] == {5: RAW}

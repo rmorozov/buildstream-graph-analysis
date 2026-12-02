@@ -413,6 +413,7 @@ artifact.
 - **`docs/design/directions.md`** — where the tool should go next, argued separately for its two real usage scenarios (local optimization helper, and CI analytics/gate). Reading order: `architecture.md` (what it is) → `real-project.md` (what that felt like) → `directions.md` (what to do about it).
 - **`docs/contributing/fixing-guide.md`** — mandatory session-start discipline (verification rules) for either backlog.
 - **`docs/guides/jobserver.md`** — when `--jobserver auto` pays: the measured extremes, its cost, and the builder count to pair it with.
+- **`docs/design/jobserver-protocol.md`** — the pool's contract (`UX-1518`): its actors, every ledger row kind and its fields, the auth styles, the conservation invariant and what `unknown` means.
 - **`docs/guides/cli.md`** — CLI reference/usage examples.
 
 ## Verification Log

@@ -686,9 +686,9 @@ def _scan_one(entry: str, uid: int, host: str, depth: int) -> Optional[tuple[str
         return None
     try:
         nspid = _nspid(f"{entry}/status")
-    except (FileNotFoundError, ProcessLookupError, KeyError):
+    except (FileNotFoundError, ProcessLookupError):
         return None
-    except OSError:
+    except (OSError, KeyError):  # UX-1523: a status without NSpid vouches for no namespace either
         return (ns or "*", None)
     if not nspid or len(nspid) <= depth:
         return None

@@ -117,7 +117,7 @@ def test_359_398_a_namespace_seen_in_part_does_not_prove_its_holder_dead(tmp_pat
     holder = harness.spawn("a.bst")
     harness.take(holder, 2)
     harness.acquire(holder)
-    harness.run_to("audit", "members", fault="partial")  # pid 1 readable, the holder's status not
+    harness.scan_to("audit", "status", holder, "EIO")  # pid 1 readable, the holder's status not
     harness.tick("audit")
     assert harness.refund == {} and harness.count(harness.vault) == 1
     harness.release(holder)

@@ -342,6 +342,44 @@ def test_1534_a_vault_bound_sandbox_key_reused_whole_loses_the_dead_holder(tmp_p
         harness.stop()
 
 
+def _two_sandbox_holders(harness):
+    """A vault-bound sandbox: a holder of 2 killed, a live one of 1."""
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    dead, live = harness.spawn("a.bst"), harness.spawn("a.bst")
+    for client, tokens in ((dead, 2), (live, 1)):
+        harness.take(client, tokens)
+        harness.acquire(client)
+    harness.kill(dead)
+    return dead, live
+
+
+@pytest.mark.parametrize(("site", "fault"), [("status", "nspid"), ("status", "EIO"), ("readlink", "EACCES")])
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1523_a_scan_that_cannot_see_a_holders_namespace_proves_no_death_in_it(
+    tmp_path, monkeypatch, site, fault, auditor
+):
+    """The live holder's NSpid absent, status unreadable or `ns` unreadable: neither holder is refunded on
+    that scan; the next, clean, refunds the dead one alone."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
+    dead, live = _two_sandbox_holders(harness)
+    harness.scan_to(auditor, site, live, fault)
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (0, 0)
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+def test_1523_a_live_holder_the_scan_cannot_see_is_refunded(tmp_path, monkeypatch):
+    """Known, filed: a non-dumpable holder's /proc entry is root's, the scan skips it as another uid's, and
+    its sandbox's pid 1 vouches for the namespace without it."""
+    harness = _one(tmp_path, monkeypatch, solo=True, unproxied=("a.bst",))
+    _dead, live = _two_sandbox_holders(harness)
+    harness.root_owned.add(live.host)
+    with pytest.raises(Violation, match="a live holder"):
+        harness.tick("audit")
+
+
 def _unsure(monkeypatch):
     """Liveness that cannot tell (`kill` refused): a marker alone ends a sandbox."""
     monkeypatch.setattr(pool, "_holder_is_gone", lambda *_args, **_kwargs: False)
@@ -764,7 +802,7 @@ PAUSED, UNFAULTED = "paused, interleaved and faulted", "paused and interleaved: 
 _RETRIED = "paused and interleaved: its one error, EINTR, Python retries (PEP 475)"
 _SETUP = "setup: the test's thread, before any actor starts"
 _PATH = "a path string: no syscall"
-_TABLE = "behind `_pid_namespace_members`: the virtual process table replaces it"
+_UNPAUSED = "the virtual /proc answers it unpaused: a hidden process is the listing's `hidden` fault"
 _CLOSE = "patched to record the close: no token moves at one"
 
 #: Every syscall-shaped call in `pool.py` - `os.*`, `fcntl.*`, `select.*`, `open` - by (qualname, call): how
@@ -804,11 +842,11 @@ _SITES = {
     ("_HolderTail.refresh", "open"): (1, PAUSED),
     ("_HolderTail.refresh", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
     ("_HolderTail._same_file", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
-    ("_nspid", "open"): (1, _TABLE),
-    ("_scan_one", "os.stat"): (1, _TABLE),
-    ("_scan_one", "os.readlink"): (1, _TABLE),
-    ("_pid_namespace_members", "os.getuid"): (1, _TABLE),
-    ("_pid_namespace_members", "os.listdir"): (1, _TABLE),
+    ("_nspid", "open"): (1, PAUSED),
+    ("_scan_one", "os.stat"): (1, _UNPAUSED),
+    ("_scan_one", "os.readlink"): (1, PAUSED),
+    ("_pid_namespace_members", "os.getuid"): (1, _UNPAUSED),
+    ("_pid_namespace_members", "os.listdir"): (1, PAUSED),
     ("_host_pid_namespace", "os.readlink"): (1, "patched to the host's namespace: a constant"),
     ("_holder_is_gone", "os.kill"): (1, PAUSED),
     ("_is_zombie", "open"): (1, PAUSED),

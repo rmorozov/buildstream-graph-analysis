@@ -414,6 +414,12 @@ KNOWN_SKIP_REASONS = {
     # `UX-1451`: the audit guard builds real pid namespaces; root or an unprivileged user namespace is needed.
     "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 0),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
+    # `UX-1521`: the guard builds with -z pack-relative-relocs; 0 where the linker lacks it or emits no DT_RELR need.
+    "the toolchain cannot link -z pack-relative-relocs": ("the DT_RELR floor guard needs a linker with the flag", 0),
+    "the linker emits no GLIBC_ABI_DT_RELR need": (
+        "the DT_RELR floor guard needs glibc 2.36+ headers on the build host",
+        0,
+    ),
     "no C compiler on PATH": ("the LD_PRELOAD hook and the spine's fixtures are compiled here", 0),
     "no objdump on PATH": ("UX-1521: the independent reader of the hook's symbol versions is binutils", 0),
     "no clang on PATH": ("UX-1374: the hook and spine built with a compiler that is not gcc", 0),

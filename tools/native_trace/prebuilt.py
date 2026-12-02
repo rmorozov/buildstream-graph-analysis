@@ -26,6 +26,8 @@ CANDIDATES = ("cc", "gcc", "clang")
 SHT_GNU_VERNEED = 0x6FFFFFFE
 # pip lists nothing below manylinux_2_5, so a hook needing 2.3.4 is tagged 2_5.
 MANYLINUX_MIN_MINOR = 5
+# Non-numeric GLIBC_ labels as the glibc that first defines them (DT_RELR: 2.36 NEWS; the others: absent from 2.39's libc.so.6, present in 2.40's).
+GLIBC_ABI_LABELS = {"GLIBC_ABI_DT_RELR": (2, 36), "GLIBC_ABI_DT_X86_64_PLT": (2, 40), "GLIBC_ABI_GNU2_TLS": (2, 40)}
 # (e_machine, EI_CLASS, EI_DATA) by `platform.machine()`: a cross or `-mx32` `$CC` exits 0, so the binary is asked.
 ELF_TARGET = {
     "x86_64": (62, 2, 1),
@@ -93,9 +95,20 @@ def glibc_floor(path: str):
     parsed = elf_sections(data)
     if parsed is None:
         return None
-    matches = (re.fullmatch(r"GLIBC_(\d+(?:\.\d+)+)", label) for label in verneed_labels(data, *parsed))
-    found = [tuple(int(part) for part in m.group(1).split(".")) for m in matches if m]
+    found = [v for v in map(label_version, verneed_labels(data, *parsed)) if v]
     return ".".join(map(str, max(found))) if found else None
+
+
+def label_version(label: str):
+    """The (major, minor, ...) glibc a version label needs, None for a non-glibc label or GLIBC_PRIVATE; unknown GLIBC_ABI_* raises."""
+    if not label.startswith("GLIBC_") or label == "GLIBC_PRIVATE":
+        return None
+    if label in GLIBC_ABI_LABELS:
+        return GLIBC_ABI_LABELS[label]
+    m = re.fullmatch(r"GLIBC_(\d+(?:\.\d+)+)", label)
+    if m is None:
+        raise ValueError(f"BGA_HOOK=prebuilt: unknown glibc label {label!r}; add it to GLIBC_ABI_LABELS")
+    return tuple(int(part) for part in m.group(1).split("."))
 
 
 def runs_here(path: str) -> bool:

@@ -699,6 +699,10 @@ MEDIUM = (
     "tests/unit/test_the_leak_example_refunds_only_the_dead_holder.py",  # 14.0s
     # `UX-1512`: 171 ptrace walks of the static token helper. 10.16 / 9.63s single-process, `--durations=0`.
     "tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py",  # 9.9s
+    # `UX-1512`: 118 real-helper tears, two-writer walks and strace'd shells. 7.18s single-process.
+    "tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py",  # 7.2s
+    # `UX-1535`: two pools torn down under two interrupts, 5 s joins. 2.54s single-process.
+    "tests/unit/test_a_second_interrupt_during_teardown_leaks_no_worker_or_fd.py",  # 2.5s
     # `UX-1510`: 20 + up to 20 seeded walks of the pool's threads, 300 steps each. 2.13 / 2.27 / 2.43s single-process.
     "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  # 2.3s
     # `UX-1374`: one clang wheel build. 6.37s single-process.

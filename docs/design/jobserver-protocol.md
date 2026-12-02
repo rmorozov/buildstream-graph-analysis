@@ -58,7 +58,9 @@ the next row's leading newline isolates it, so a refused row is never read and a
 is. Blank lines are framing, skipped by every reader. A last row with no newline is read once it
 parses (it was written); a torn one waits for the next row's newline. bash line-buffers, so
 `_common.sh`'s row leaves it as two writes, its leading newline alone, and another writer's row can
-land between them: objects side by side on one line are each a row.
+land between them: objects side by side on one line are each a row. A row `_common.sh` writes
+never carries tokens (`"tokens":0`): a torn frame between its two writes can glue and lose it,
+and that costs the row alone (`UX-1536`).
 
 A row is UTF-8 where its writer can make it so. `token.c` and `_common.sh` write a string's bytes
 above `0x7f` as they are (the build sets `BST_TRACE_ELEMENT`, and it need not be UTF-8); `pool.py`

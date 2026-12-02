@@ -15,7 +15,6 @@ bga_dir0=${0%/*}
 if [ "$bga_dir0" = "$0" ]; then bga_dir0=.; fi
 bga_self_dir=$(CDPATH= cd -- "$bga_dir0" && pwd)
 bga_tool=${0##*/}
-bga_held=0
 
 # UX-846 (post-merge incident): `$0`'s directory is the *invoked* path's
 # directory, not necessarily the wrapper directory on `PATH` - a symlink,
@@ -88,7 +87,7 @@ bga_ledger() {
     case "$bga_t" in *[!0-9.]* | *. | .* | *.*.* | '') bga_t=$(date +%s 2>/dev/null) ;; esac
     case "$bga_t" in *[!0-9.]* | *. | .* | *.*.* | '') bga_t=0 ;; esac
     bga_json "$bga_tool"
-    bga_row="{\"event\":\"$1\",\"tool\":\"$bga_s\",\"pid\":$$,\"tokens\":$bga_held,\"t\":$bga_t"
+    bga_row="{\"event\":\"$1\",\"tool\":\"$bga_s\",\"pid\":$$,\"tokens\":0,\"t\":$bga_t"
     bga_json "${BST_TRACE_INVOCATION:-}"
     bga_row="$bga_row,\"inv\":\"$bga_s\""
     bga_json "$bga_pidns"

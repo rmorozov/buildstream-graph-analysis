@@ -1,0 +1,157 @@
+# The jobserver protocol
+
+**Version:** 1
+
+The pool's contract: who moves tokens, what each actor writes to the one
+ledger, how a client finds the pool, and what must hold when it stops.
+Read from `tools/jobserver/*.py`, `tools/native_trace/bwrap_shim.py` and
+every file under `tools/native_trace/wrappers/`; the code is the source, this page
+is the contract an extraction (`UX-1512`'s compiled client) keeps.
+`tests/unit/test_the_protocol_names_every_row_kind.py` holds the two row
+tables below to the writers in both directions.
+
+## Versioning
+
+The version is one integer for the page, not a field on a row. It is
+bumped when a row kind, an action, an auth style or the invariant is added,
+removed or changes meaning; a field added to an existing row does not bump it.
+
+## The pool
+
+A token is one byte, `+`. The vault is the global FIFO. `ceiling` is the
+build's width; the pool lends at most `ceiling - 1` tokens, because every
+`make` also holds one implicit token that is never written. The pool seeds
+at `ceiling - 1` unless `--jobserver-seed` clamps it lower.
+
+## Actors
+
+| Actor | Where | What it does |
+|---|---|---|
+| wrapper client | `wrappers/_common.sh` | In a sandbox: reads the tool's tokens from the vault with one non-blocking `dd`, writes an `acquire` row, runs the tool, writes `release`, writes the bytes back. Traps `INT`, `TERM` and `HUP` so exit and signal share one cleanup |
+| `PoolController` | `pool.py` | Owns the pool size. Every 0.25 s writes one control row and moves the pool by at most one token (`add`, `withdraw`); every 1 s audits leaks unless a `Broker` exists |
+| `Broker` | `pool.py` | Needs `--plan`. Every 0.1 s moves what the vault holds into the proxy FIFO of the running element with the least slack, drains a proxy when its sandbox exits, and is then the sole auditor of wrapper holders |
+| `AdmissionBroker` | `pool.py` | Ranks the sandbox starts waiting on an admission token (`bwrap_shim.py`) by slack and grants one token per request through the element's own admission FIFO |
+| admission client | `bwrap_shim.py` | Takes one token before `bwrap` starts, via the `AdmissionBroker` or the raw vault on timeout; writes `admission_wait`; returns the token, or names its refusal |
+| leak audit | `PoolController.audit_leaks`, `Broker._audit_wrapper_leaks` | Finds an `acquire` row with no `release`, `leaked` or `closed` row whose holder is gone, and writes the tokens back |
+| `PoolShutdown` | `pool.py` | The one stop order: admission, then controller, then broker, so every writer of the vault has stopped before the last `final` row counts it |
+
+A holder is keyed `(pid, inv, pidns)`: a pid is unique only inside its
+sandbox's pid namespace, so `inv` (the invocation) and `pidns` travel with
+every row that opens or closes it. A holder is gone when `kill(pid, 0)`
+finds no process (or finds a zombie, state `Z`, which holds no token), or its
+sandbox invocation is gone, or its fully inventoried namespace no longer lists
+it; any other answer is "cannot tell" and nothing is refunded.
+
+## The ledger
+
+One JSONL file per capture, `<output>.jobserver_ledger.jsonl` (`BST_TRACE_JOBSERVER_LEDGER`
+in the sandbox). Every actor appends to it; a failed append (full disk) costs
+the row, never the build. Two shapes share it.
+
+### Controller actions
+
+A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
+`pool`, `action`, `reason`. `action` is one of four, written by
+`PoolController.tick`.
+
+| Action | Meaning |
+|---|---|
+| `hold` | Nothing moved: in band, a streak under two, vault full, tokens idle, memory withheld, or the pool at its floor |
+| `add` | One `+` written to the vault; `pool` rose by one |
+| `withdraw` | One token read back and kept; `pool` fell by one |
+| `withdraw_held` | A withdrawal was due and every token was held; nothing moved |
+
+### Event rows
+
+Every other row has an `event`. `t` is `time.time()` in Python and
+`date +%s.%N` in a wrapper row (`0` when `date` fails); `tokens` is a count of
+bytes. A `shortfall` field is present only when a refill landed fewer tokens
+than it owed. A wrapper row always carries `inv` and `pidns` (possibly empty);
+a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
+
+| Kind | Writer | File | Fields |
+|---|---|---|---|
+| `acquire` | wrapper client | `_common.sh` | `tool`, `pid`, `tokens` (bytes read, possibly 0), `t`, `inv`, `pidns`, `element`. Opens a holder |
+| `release` | wrapper client | `_common.sh` | the `acquire` fields; `tokens` is what the wrapper holds at exit. Written before the bytes go back; closes the holder |
+| `unavailable` | wrapper client | `_common.sh` | the `acquire` fields; the auth was not a pool the wrapper trusts, the tool runs on its implicit token |
+| `admission_wait` | admission client | `bwrap_shim.py` | `element`, `pid`, `wait_us`, `t` |
+| `admission_release_refused` | admission client | `bwrap_shim.py` | `element`, `pid`, `tokens` (always 1), `error`, `t` |
+| `admission_grant` | `AdmissionBroker` | `pool.py` | `element`, `pid`, `t` |
+| `grant` | `Broker` | `pool.py` | `element`, `tokens`, `t`: tokens landed in the element's proxy |
+| `memory_withheld` | `Broker` | `pool.py` | `element`, `tokens`, `mem_available`, `peak_rss`, `reserved`, `t`: a grant refused for memory |
+| `drain` | `Broker` | `pool.py` | `element`, `tokens`, `t`, `shortfall`: the first refill of a proxy's unspent tokens to the vault |
+| `repaid` | `Broker` | `pool.py` | `element`, `tokens`, `t`, `cause`: a later landing of a refill whose first attempt fell short |
+| `closed` | `Broker` | `pool.py` | `element`, `tool`, `pid`, `tokens`, `cause` (`sandbox_exit`), `t`, `inv`, `pidns`: closes a holder the exit refund already paid |
+| `leaked` | leak audit, `Broker` | `pool.py` | `pid`, `tokens`, `t`, `inv`, `pidns`, `shortfall`, and by writer: controller audit `tool`, no `element`; broker audit of a running element's holder `element`, no `tool`; broker audit of any other holder `tool`, `element: null`; sandbox exit `element`, `pid: null`, no `tool`. Refilled tokens of a holder that never closed |
+| `surplus` | `PoolController`, `Broker` | `pool.py` | controller: `tokens`, `pool`, `t`, once per growth; broker: `element`, `tokens`, `t`. Tokens that exist beyond what was lent: minted by a client, never absorbed |
+| `shortfall` | `Broker`, `AdmissionBroker` | `pool.py` | `tokens`, `t`: tokens read off the vault that it refused back, held and sent again |
+| `error` | every worker loop, `PoolShutdown` | `pool.py` | `loop` (`pool`, `audit`, `broker`, `admission`, or `<loop>-stop`), `error` (cut at 200 characters), `t`, `repeats` when the same error recurred |
+| `final` | `PoolController`, `Broker` | `pool.py` | the books at stop, below |
+
+A `leaked` row from a sandbox exit has `pid: null` and never closes a
+holder; the audit's `leaked` row repeats `inv` and `pidns` so it closes the
+`acquire` it refunds. A `shortfall` field on `leaked` leaves the rest owed.
+
+## Auth styles
+
+A client learns the pool from the last `--jobserver-auth=` or
+`--jobserver-fds=` word of `MAKEFLAGS`.
+
+| Style | Form | Client reads it by |
+|---|---|---|
+| `fifo:` | `--jobserver-auth=fifo:PATH` | opening `PATH`; trusted only when it is a FIFO |
+| `R,W` | `--jobserver-auth=R,W` | the inherited descriptors, reopened as `/dev/fd/R` and `/dev/fd/W`; trusted only when both are one pipe |
+| `--jobserver-fds` | `--jobserver-fds=R,W` | the same pair as `R,W`, the spelling of make below 4.2 |
+
+A value no check trusts is not a pool: the wrapper writes `unavailable` and
+the tool runs on its implicit token. `bga capture run --jobserver-auth` picks
+`fd`, `fifo` or `auto` (the default; it resolves to `fd`) for the build, and `public: bga: jobserver-auth:` overrides one
+element (`off`, `fd`, `fifo`, `flto`; `docs/guides/jobserver.md`).
+
+## The conservation invariant
+
+Name the tokens: `V` in the vault, `P` in the proxies, `H` held by live
+clients, `U` read off the vault and not yet sent back, `D` owed by an exited
+element and not yet refunded, `O` owed for dead holders. After every step:
+
+```text
+V + sum(P) + H  <=  pool  <=  ceiling - 1
+```
+
+At quiescence the sum is equal, `V + sum(P) + H + U + D + O == pool`. An
+`acquire` the ledger refused opens no holder: the wrapper writes its bytes back
+itself, so no term counts them. No token is minted (`surplus` names one that was) and none is lost without a
+row. Nothing moves after the `final` row.
+
+The `final` row is the check. The controller's reads
+`vault + outstanding == pool` and no `surplus`; the broker's, written last,
+reads `vault == pool` with nothing `lent`, no `debt` and no `surplus`. A
+reader takes the last `final` row. Its fields: `source`, `ceiling`, `pool`,
+`vault`, `lent`, `debt`, `holders`, `outstanding`, `refills`, `surplus`,
+`balanced`, `unknown`, `idle_token_s`, `vault_empty_s`, `sampled_s`, `t`.
+`refills` splits the tokens written back by cause: `sandbox_exit`,
+`wrapper_audit`, `drain_back`.
+
+## What `unknown` means
+
+`balanced` is `true` (every token is home), `false` (counted, and a token is
+missing, owed or minted) or `null`. `null` comes with an `unknown` string
+that says why. Only a row whose books were not read (the first three causes
+below) also nulls `pool`, `vault`, `lent`, `debt`, `holders`,
+`outstanding` and `refills`; the controller's such row lacks `surplus`,
+`idle_token_s`, `vault_empty_s` and `sampled_s` too. An uncounted pool is
+never reported as a balanced one. The other two causes carry counts: under a
+`Broker` the controller's `final` row has real counts and `balanced: null`;
+the broker's row with no controller row before it has real `vault`, `lent`
+and the rest, and `pool: null`.
+
+| `unknown` | Cause |
+|---|---|
+| a worker thread outlived stop()'s join and may still move tokens | a thread was still running at the join timeout |
+| a pool worker's stop() raised: what it moved after its last row is unread | `PoolShutdown` caught an exception in a step |
+| a pool FIFO could not be read at stop: the tokens in it are uncounted | the vault (`self.fd` for the controller, `global_fd` for the broker) failed one `FIONREAD` count, with no retry (`_READ_TRIES` bounds only reads of tokens); no admission proxy is counted at stop |
+| a broker owns the audit: its final row carries the verdict | the controller's row when a `Broker` ran; its counts are real and its `balanced` is `null`, the broker's row decides |
+| no controller final row: no pool to read the vault against | the broker's row with no controller row before it |
+
+A later writer inherits an earlier writer's `unknown`: once one actor may
+still move tokens, every later `final` row is unknown.

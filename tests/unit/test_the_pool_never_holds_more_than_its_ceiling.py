@@ -94,30 +94,29 @@ def test_a_seeded_walk_of_every_actor_under_faults_conserves_the_pool(tmp_path, 
     assert harness.judged["quiescent"] > 0 and harness.judged["final"] > 0, "a walk that judged nothing"
 
 
-#: Defects the walk found, each kept out of it by name (`Harness.unfaulted`, `exit_undecided`,
-#: `rerun_proxied`) until its own row fixes it: these assert the harness's verdict, red once fixed.
-Violation = jobserver_harness.Violation
-
-
 def _one(tmp_path, monkeypatch, **kwargs):
     return jobserver_harness.Harness(
         tmp_path, monkeypatch, **{"elements": ("a.bst",), "ceiling": 4, "admission": False} | kwargs
     )
 
 
-def test_a_failed_re_read_after_the_liveness_test_refunds_a_holder_that_released(tmp_path, monkeypatch):
+def test_a_failed_re_read_after_the_liveness_test_refunds_nothing(tmp_path, monkeypatch):
+    """UX-1528: the holder released between the liveness test and the failed re-read; no audit pays it."""
     harness = _one(tmp_path, monkeypatch, solo=True)
     holder = harness.spawn()
     harness.take(holder, 3)
     harness.acquire(holder)
     harness.run_to("audit", "kill")
     harness.finish_client(holder)  # release row, bytes back, exit
-    with pytest.raises(Violation, match=r"refunded 3 for \('c', 0\), which lost 0"):
-        harness.run_to("audit", "open", "refresh", fault="EIO")  # `refresh` answers with the tail it read last
-        harness.tick("audit")
+    harness.run_to("audit", "open", "refresh", fault="EIO")
+    harness.tick("audit")
+    harness.tick("audit")  # the next clean audit reads the release row
+    assert (harness.loss.get(holder.unit, 0), harness.refund.get(holder.unit, 0)) == (0, 0)
+    assert harness.controller._holders.outstanding == {}
 
 
-def test_a_failed_read_at_a_sandbox_exit_leaves_its_paid_holders_to_be_refunded_again(tmp_path, monkeypatch):
+def test_a_failed_read_at_a_sandbox_exit_closes_its_holders_on_the_next_read(tmp_path, monkeypatch):
+    """UX-1528: the exit refund paid the holder; the failed read leaves it unclosed, the next good read closes it."""
     harness = _one(tmp_path, monkeypatch, ceiling=5)
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
@@ -126,9 +125,94 @@ def test_a_failed_read_at_a_sandbox_exit_leaves_its_paid_holders_to_be_refunded_
     harness.take(holder, 2)
     harness.acquire(holder)
     harness.exit_sandbox("a.bst")
-    with pytest.raises(Violation, match=r"refunded 4 for \('E', 'a.bst'\), which lost 2"):
-        harness.run_to("broker", "open", "refresh", fault="EIO")  # `_close_holders_of` closes none
-        harness.tick("broker")  # the audit pays the exit refund's 2 again
+    harness.run_to("broker", "open", "refresh", fault="EIO")  # `_close_holders_of` reads nothing
+    assert harness.broker._unclosed == {"a.bst"}
+    harness.tick("broker")
+    harness.tick("broker")  # the next audit's good read closes it before judging anyone
+    unit = ("E", "a.bst")
+    assert (harness.loss.get(unit), harness.refund.get(unit)) == (2, 2)
+    assert harness.broker._unclosed == set() and harness.broker._holders.outstanding == {}
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "closed")] == [2]
+
+
+@pytest.mark.parametrize("solo", [True, False], ids=["controller", "broker"])
+def test_a_failed_ledger_read_at_stop_writes_an_unknown_final_row(tmp_path, monkeypatch, solo):
+    """UX-1528: each final row's holders come from a read; a failed one withholds the verdict and names why."""
+    harness = _one(tmp_path, monkeypatch, solo=solo)
+    holder = harness.spawn()
+    harness.take(holder, 2)
+    harness.acquire(holder)
+    landed = len(harness.final_rows())
+
+    def eio(actor):
+        late = len(harness.final_rows()) > landed or solo  # the broker's row: after the controller's landed
+        return "EIO" if late and actor.site == "open" and actor.where.startswith("refresh") else None
+
+    harness.stop(fault=eio)
+    rows = [(row["source"], row["balanced"], row["unknown"]) for row in harness.final_rows()]
+    clean = [] if solo else [("controller", None, pool._BROKERS_VERDICT)]  # its own read was clean
+    assert rows == [*clean, ("controller" if solo else "broker", None, pool._UNTAILED)]
+
+
+def test_a_controller_that_cannot_read_the_ledger_leaves_the_broker_its_verdict(tmp_path, monkeypatch):
+    """UX-1528 review: the controller's holders are informational under a broker; the broker's own clean read decides."""
+    harness = _one(tmp_path, monkeypatch, solo=False)
+    holder = harness.spawn()
+    harness.take(holder, 2)
+    harness.acquire(holder)
+    landed = len(harness.final_rows())
+
+    def eio(actor):  # only the reads before the controller's row lands
+        early = len(harness.final_rows()) == landed
+        return "EIO" if early and actor.site == "open" and actor.where.startswith("refresh") else None
+
+    harness.stop(fault=eio)
+    controller, broker = harness.final_rows()
+    assert (controller["source"], controller["unknown"], controller["holders"]) == (
+        "controller",
+        pool._BROKERS_VERDICT,
+        None,
+    )
+    assert controller["pool"] is not None and controller["vault"] is not None
+    assert (broker["source"], broker["balanced"], broker["unknown"]) == ("broker", False, None)
+    assert broker["outstanding"] == 2  # the holder's tokens, named by the broker's own read
+
+
+@pytest.mark.parametrize(
+    ("steps", "answer"),
+    [
+        ((), {}),
+        (("eio", "delete"), None),
+        (("read", "delete"), None),
+        (("read", "delete", "empty"), {}),
+    ],
+    ids=["never existed", "first read failed, deleted", "read, deleted", "read, deleted, recreated empty"],
+)
+def test_a_ledger_that_existed_is_never_read_as_empty_once_deleted(tmp_path, monkeypatch, steps, answer):
+    """UX-1528 review: existence is the path's, not a good read's; only a never-written ledger holds no acquire."""
+    path, tail = tmp_path / "ledger.jsonl", pool._HolderTail(str(tmp_path / "ledger.jsonl"))
+    row = {"event": "acquire", "tool": "make", "pid": 7, "tokens": 3, "inv": "", "pidns": "", "element": ""}
+    if steps:
+        path.write_text(json.dumps(row) + "\n")
+    for step in steps:
+        if step == "eio":
+            monkeypatch.setattr(
+                pool, "open", lambda *_a, **_k: (_ for _ in ()).throw(OSError(5, "injected")), raising=False
+            )
+            assert tail.refresh() is None
+            monkeypatch.undo()
+        elif step == "read":
+            assert tail.refresh() == {(7, "", ""): ("make", 3, "")}
+        elif step == "delete":
+            path.unlink()
+        else:
+            path.write_text("")
+    assert tail.refresh() == answer
+
+
+#: Defects the walk found, each kept out of it by name (`Harness.unfaulted`, `exit_undecided`,
+#: `rerun_proxied`) until its own row fixes it: these assert the harness's verdict, red once fixed.
+Violation = jobserver_harness.Violation
 
 
 def test_a_sandbox_that_starts_and_exits_inside_one_poll_is_granted_after_its_exit(tmp_path, monkeypatch):
@@ -194,7 +278,7 @@ _SITES = {
     ("create_jobserver_proxies", "os.mkfifo"): (1, _SETUP),
     ("create_jobserver_proxies", "os.open"): (1, _SETUP),
     ("create_jobserver_proxies", "os.set_blocking"): (1, _SETUP),
-    ("_HolderTail.refresh", "open"): (1, UNFAULTED),
+    ("_HolderTail.refresh", "open"): (1, PAUSED),
     ("_HolderTail.refresh", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
     ("_HolderTail._same_file", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
     ("_nspid", "open"): (1, _TABLE),

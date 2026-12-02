@@ -105,6 +105,7 @@ _UNREAD = dict.fromkeys(("pool", "vault", "lent", "debt", "holders", "outstandin
 _OUTLIVED = "a worker thread outlived stop()'s join and may still move tokens"
 _STOP_RAISED = "a pool worker's stop() raised: what it moved after its last row is unread"
 _UNCOUNTED = "a pool FIFO could not be read at stop: the tokens in it are uncounted"
+_UNTAILED = "the ledger could not be read at stop: its holders are uncounted"
 #: UX-1462 review 5: a failing FIFO read is tried this many times before it is a failure, never an empty FIFO.
 _READ_TRIES = 3
 #: UX-1462 review 3: a null verdict always names why.
@@ -477,16 +478,18 @@ class _HolderTail:
     within its sandbox's pid namespace, so the key carries both; `element`
     is the sandbox's own `BST_TRACE_ELEMENT`, empty on a host wrapper.
     UX-1459: `refresh` reads only the complete rows past `offset`, carrying
-    the state, and starts over on a file that is not the one it read."""
+    the state, and starts over on a file that is not the one it read.
+    UX-1528: a read that fails answers None, never the tail it read last."""
 
     def __init__(self, path: str):
         self.path = path
         self.offset = 0
         self.inode: Optional[int] = None
+        self.seen = False  # UX-1528: the path existed at some open, read or not
         self.last_line = b""  # the read file's bytes before `offset`'s newline, up to 64
         self.outstanding: dict[tuple, tuple[str, int, str]] = {}
 
-    def refresh(self) -> dict[tuple, tuple[str, int, str]]:
+    def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         try:
             with open(self.path, "rb") as handle:
                 if not self._same_file(handle):
@@ -496,8 +499,12 @@ class _HolderTail:
                 carry = b""
                 while chunk := handle.read(_TAIL_CHUNK):  # UX-1462 review 2: a cold backlog in bounded reads
                     carry = self._take(carry + chunk)
+        except FileNotFoundError:
+            return None if self.seen else self.outstanding  # a ledger never written holds no acquire
         except OSError:
-            return self.outstanding
+            self.seen = True  # a path that failed to open exists: deleted later, it is not a never-written one
+            return None
+        self.seen = True
         return self.outstanding
 
     def _take(self, chunk: bytes) -> bytes:
@@ -544,7 +551,7 @@ class _HolderTail:
 
 def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int, str]]:
     """`_HolderTail`'s holders, read once from the start of `ledger_path`."""
-    return _HolderTail(ledger_path).refresh()
+    return _HolderTail(ledger_path).refresh() or {}
 
 
 def _holder_fields(key: tuple) -> dict:
@@ -675,13 +682,12 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
             walked.append(_pid_namespace_members())
         return walked[0]
 
-    judged = []
-    for key, held in list(holders.refresh().items()):
+    judged, tail = [], holders.refresh()
+    for key, held in list((tail or {}).items()):
         if _holder_is_gone(key[0], key[1], key[2], members):
             judged.append((key, held))
-    if not judged:
+    if not judged or holders.refresh() is None:  # a dead process wrote its last row before it died
         return []
-    holders.refresh()  # a dead process wrote its last row before it died
     return [(key, *held) for key, held in judged if holders.outstanding.get(key) is held]
 
 
@@ -1054,13 +1060,15 @@ class PoolController:
         if not self.ledger_path or self._holders is None:
             return
         vault = _count_tokens(self.fd) if self.stopped and not self._peer_unknown else None
-        if vault is None:
+        holders = None if vault is None else self._holders.refresh()  # a refill whose row was refused stays closed
+        if vault is None or (holders is None and not self.broker_owns_audit):
             row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
             unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED
+            unknown = _UNTAILED if vault is not None else unknown
             _append_row(self.ledger_path, row | {"balanced": None, "unknown": unknown, "t": time.time()})
             return
-        holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
-        debt, outstanding = _dead_and_live(holders, self._dead_unpaid)
+        # UX-1528 review: a broker owns the verdict and reads the ledger itself; its holders here are informational
+        debt, outstanding = (None, None) if holders is None else _dead_and_live(holders, self._dead_unpaid)
         row = {
             "event": "final",
             "source": "controller",
@@ -1069,11 +1077,13 @@ class PoolController:
             "vault": vault,
             "lent": 0,
             "debt": debt,
-            "holders": len(holders),
+            "holders": None if holders is None else len(holders),
             "outstanding": outstanding,
             "refills": _refills_by_cause(self.ledger_path)[0],
             "surplus": self.surplus_max,
-            "balanced": None if self.broker_owns_audit else vault + outstanding == self.pool and not self.surplus_max,
+            "balanced": None
+            if outstanding is None or self.broker_owns_audit
+            else vault + outstanding == self.pool and not self.surplus_max,
             "unknown": _BROKERS_VERDICT if self.broker_owns_audit else None,
             "idle_token_s": round(self.idle_token_s, 3),
             "vault_empty_s": round(self.vault_empty_s, 3),
@@ -1141,6 +1151,7 @@ class Broker:
         self.ledger_path = ledger_path
         self._holders = _HolderTail(ledger_path) if ledger_path else None
         self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
+        self._unclosed: set = set()  # UX-1528: exited sandboxes whose holders a failed read left open
         self.decisions_path = scratch.get("decisions")
         self.proxies_dir = scratch.get("proxies_dir")
         # UX-850: memory is a second resource the pool reads - withheld
@@ -1326,18 +1337,29 @@ class Broker:
     def _close_holders_of(self, element: str) -> None:
         """UX-1455 review: the exit refund above already paid every token
         this sandbox's holders took, so their acquires close here with no
-        refund - the audit must never pay them a second time."""
+        refund - the audit must never pay them a second time. UX-1528: a failed
+        read leaves `element` in `_unclosed`, closed by the next good read."""
+        if self._holders is not None:
+            self._unclosed.add(element)
+            self._closed_tail()
+
+    def _closed_tail(self) -> Optional[dict]:
+        """UX-1528: the tail, read once, each `_unclosed` sandbox's holders closed from it; None on a failed read."""
         holders = self._holders
-        if holders is None:
-            return
-        for key, (tool, tokens, own) in list(holders.refresh().items()):
-            if self._holder_element(key, own, self.pid_to_element) == element:
+        tail = holders.refresh() if holders is not None else None
+        if holders is None or tail is None:
+            return None
+        for key, (tool, tokens, own) in list(tail.items()):
+            element = self._holder_element(key, own, self.pid_to_element)
+            if element in self._unclosed:
                 holders.outstanding.pop(key, None)  # closed whether or not its row lands (UX-1459)
                 self._log(
                     {"event": "closed", "element": element, "tool": tool, "pid": key[0], "tokens": tokens}
                     | {"cause": "sandbox_exit", "t": time.time()}
                     | _holder_fields(key)
                 )
+        self._unclosed.clear()
+        return tail
 
     def _audit_wrapper_leaks(self, pid_to_element: dict) -> None:
         """UX-854's verifier (point 1): when a `Broker` exists, it is the
@@ -1351,7 +1373,7 @@ class Broker:
         null`. A pid this call already closed with a `leaked` row does
         not resurface: the next read of `ledger_path` pops it."""
         holders = self._holders
-        if holders is None:
+        if holders is None or (self._unclosed and self._closed_tail() is None):  # UX-1528: closed before any audit
             return
         self._dead_unpaid = {}
         for key, tool, tokens, own in _gone_holders(holders):
@@ -1532,11 +1554,12 @@ class Broker:
         peer = controller.get("unknown") if controller.get("vault") is None else None  # its counts withheld
         reason = self._peer_unknown or peer if self.stopped else _OUTLIVED
         vault = None if reason else _count_tokens(self.global_fd)
-        if reason or vault is None:
+        holders = None if reason or vault is None else self._closed_tail()  # a refused refill row stays closed
+        if holders is None:
             row = controller | {"event": "final", "source": "broker"} | _UNREAD | {"balanced": None}
-            _append_row(self.ledger_path, row | {"unknown": reason or _UNCOUNTED, "t": time.time()})
+            unknown = reason or (_UNCOUNTED if vault is None else _UNTAILED)
+            _append_row(self.ledger_path, row | {"unknown": unknown, "t": time.time()})
             return
-        holders = self._holders.refresh()  # the tail's state: a refill whose row the disk refused stays closed
         lent, pool = sum(self.granted.values()), controller.get("pool")
         dead, outstanding = _dead_and_live(holders, self._dead_unpaid)
         debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead + self._peer_unsent

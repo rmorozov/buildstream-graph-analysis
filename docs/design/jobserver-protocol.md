@@ -159,7 +159,7 @@ reader takes the last `final` row. Its fields: `source`, `ceiling`, `pool`,
 
 `balanced` is `true` (every token is home), `false` (counted, and a token is
 missing, owed or minted) or `null`. `null` comes with an `unknown` string
-that says why. Only a row whose books were not read (the first three causes
+that says why. Only a row whose books were not read (the first four causes
 below) also nulls `pool`, `vault`, `lent`, `debt`, `holders`,
 `outstanding` and `refills`; the controller's such row lacks `surplus`,
 `idle_token_s`, `vault_empty_s` and `sampled_s` too. An uncounted pool is
@@ -173,7 +173,8 @@ and the rest, and `pool: null`.
 | a worker thread outlived stop()'s join and may still move tokens | a thread was still running at the join timeout |
 | a pool worker's stop() raised: what it moved after its last row is unread | `PoolShutdown` caught an exception in a step |
 | a pool FIFO could not be read at stop: the tokens in it are uncounted | the vault (`self.fd` for the controller, `global_fd` for the broker) failed one `FIONREAD` count, with no retry (`_READ_TRIES` bounds only reads of tokens); no admission proxy is counted at stop |
-| a broker owns the audit: its final row carries the verdict | the controller's row when a `Broker` ran; its counts are real and its `balanced` is `null`, the broker's row decides |
+| the ledger could not be read at stop: its holders are uncounted | the writer's read of the ledger's wrapper holders failed, and the row is its verdict's; a failed read is never the tail read last (`UX-1528`) |
+| a broker owns the audit: its final row carries the verdict | the controller's row when a `Broker` ran; its counts are real and its `balanced` is `null`, the broker's row decides; a failed read of the ledger there nulls only its `holders`, `debt` and `outstanding`, the broker reads for itself |
 | no controller final row: no pool to read the vault against | the broker's row with no controller row before it |
 
 A later writer inherits an earlier writer's `unknown`: once one actor may

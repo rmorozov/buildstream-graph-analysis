@@ -64,8 +64,8 @@ A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
 ### Event rows
 
 Every other row has an `event`. `t` is `time.time()` in Python and
-`date +%s.%N` in a wrapper row (`0` when `date` fails); `tokens` is a count of
-bytes. A `shortfall` field is present only when a refill landed fewer tokens
+`date +%s.%N` in a wrapper row (`date +%s` when that is not a number, `0`
+when neither is); `tokens` is a count of bytes. A `shortfall` field is present only when a refill landed fewer tokens
 than it owed. A wrapper row always carries `inv` and `pidns` (possibly empty);
 a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 

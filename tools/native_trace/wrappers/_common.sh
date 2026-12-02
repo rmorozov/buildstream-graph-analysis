@@ -73,8 +73,12 @@ bga_pidns=$(readlink /proc/self/ns/pid 2>/dev/null) || bga_pidns=
 
 bga_ledger() {
     [ -n "${BST_TRACE_JOBSERVER_LEDGER:-}" ] || return 0
+    bga_t=$(date +%s.%N 2>/dev/null)
+    # A date without %N prints `<s>.%N` or `<s>.` (UX-1523's CI run); the row stays JSON whatever date prints.
+    case "$bga_t" in *[!0-9.]* | *. | .* | *.*.* | '') bga_t=$(date +%s 2>/dev/null) ;; esac
+    case "$bga_t" in *[!0-9.]* | *. | .* | *.*.* | '') bga_t=0 ;; esac
     printf '{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s,"inv":"%s","pidns":"%s","element":"%s"}\n' \
-        "$1" "$bga_tool" "$$" "$bga_held" "$(date +%s.%N 2>/dev/null || echo 0)" \
+        "$1" "$bga_tool" "$$" "$bga_held" "$bga_t" \
         "${BST_TRACE_INVOCATION:-}" "$bga_pidns" "${BST_TRACE_ELEMENT:-}" \
         >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null
 }

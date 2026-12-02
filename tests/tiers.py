@@ -1295,4 +1295,6 @@ MEDIUM = (
     # `UX-1522`, measured single-process on landing: 10.24 / 5.25s.
     "tests/unit/test_cmake_build_stays_under_the_ceiling.py",  #   10.2s
     "tests/unit/test_samurai_under_meson_runs_outside_the_pool.py",  #    5.3s
+    # Warm 0.67s; it alone stages clang 22, 21.9s cold - the lld row above is the precedent.
+    "tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py",  #    0.7s
 )

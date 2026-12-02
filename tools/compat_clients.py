@@ -2,7 +2,8 @@
 """UX-1480: pinned jobserver clients for the compatibility guards.
 
 make 4.4 (`fifo:`), ninja 1.13, lld 22 (ThinLTO) are what a modern build runs
-and the host lacks, gold 1.16 what CI's runner lacks. Each is a store path
+and the host lacks, gold 1.16 what CI's runner lacks; UX-1522 adds clang 22,
+meson 1.12, samurai 1.3, cmake 4.1 and the aarch64 row. Each is a store path
 whose closure `nix_closure` stages under `--dest`; a shim per tool runs it
 through the closure's own loader with `--argv0` set to the shim, so `$(MAKE)`
 in a recipe names the shim, not an unrunnable store path. `client()` in
@@ -49,6 +50,8 @@ ARCH_PINS = {
 }
 #: The x86_64 row: CI's runner and the dev container.
 PINS = ARCH_PINS["x86_64"]
+#: What the CLI stages without `--all`: clang's closure alone is 1.6 GB.
+DEFAULT = ("ld.gold", "ld.lld", "make", "ninja")
 
 ENV_DIR = "BGA_COMPAT_DIR"
 
@@ -59,9 +62,8 @@ def default_dir() -> str:
 
 
 def pins(arch=None) -> dict:
-    """This machine's row: `PINS` on x86_64, `ARCH_PINS` elsewhere (KeyError for an unpinned arch)."""
-    arch = arch or platform.machine()
-    return PINS if arch == "x86_64" else ARCH_PINS[arch]
+    """This machine's row of `ARCH_PINS` (KeyError for an unpinned arch)."""
+    return ARCH_PINS[arch or platform.machine()]
 
 
 def _paths(dest: str, tool: str) -> tuple:
@@ -70,23 +72,30 @@ def _paths(dest: str, tool: str) -> tuple:
     return os.path.join(root, "trees", key), os.path.join(root, "shims", key, tool)
 
 
+def _binary_line(target: str, prefix: list) -> str:
+    return "exec " + " ".join(shlex.quote(part) for part in [*prefix, "--argv0"]) + f' "$0" {shlex.quote(target)}'
+
+
+def _script_line(tree: str, store: str, target: str, prefix: list):
+    """A Python-script pin's (meson) exec line, or None: its interpreter finds its prefix by its own path."""
+    head = b""
+    if os.path.isfile(target):
+        with open(target, "rb") as handle:
+            head = handle.readline()
+    if not head.startswith(b"#!"):
+        return None
+    site = shlex.quote(":".join(glob.glob(f"{tree}{store}/lib/python*/site-packages")))
+    words = " ".join(shlex.quote(part) for part in [*prefix, tree + head[2:].split()[0].decode(), target])
+    return f"PYTHONPATH={site} exec {words}"
+
+
 def _write_shim(dest: str, tool: str) -> str:
     tree, shim = _paths(dest, tool)
     store, binary = pins()[tool]
     prefix = nix_toolchain.run_prefix(tree) or sys.exit(f"compat_clients: {tool}: no loader staged under {tree}")
     os.makedirs(os.path.dirname(shim), exist_ok=True)
     target = tree + store + "/" + binary
-    head = b""
-    if os.path.isfile(target):
-        with open(target, "rb") as handle:
-            head = handle.readline()
-    if head.startswith(b"#!"):  # a Python script (meson): its interpreter finds its prefix by its own path
-        site = glob.glob(f"{tree}{store}/lib/python*/site-packages")
-        line = f"PYTHONPATH={shlex.quote(':'.join(site))} exec " + " ".join(
-            shlex.quote(part) for part in [*prefix, tree + head[2:].split()[0].decode(), target]
-        )
-    else:
-        line = "exec " + " ".join(shlex.quote(part) for part in [*prefix, "--argv0"]) + f' "$0" {shlex.quote(target)}'
+    line = _script_line(tree, store, target, prefix) or _binary_line(target, prefix)
     with open(shim, "w") as handle:
         handle.write(f'#!/bin/sh\n{line} "$@"\n')
     os.chmod(shim, 0o700)
@@ -114,11 +123,12 @@ def shim(tool: str, dest=None):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--dest", default=None, help=f"default ${ENV_DIR} or ~/.cache/bga/compat")
-    parser.add_argument("--tool", action="append", choices=sorted(PINS), help="default: every pin")
+    parser.add_argument("--tool", action="append", choices=sorted(PINS), help=f"default: {', '.join(DEFAULT)}")
+    parser.add_argument("--all", action="store_true", help="every pin: adds clang, cmake, meson, samu")
     parser.add_argument("--cache-dir", default=None)
     args = parser.parse_args(argv)
     dest = args.dest or default_dir()
-    for tool, seconds in stage(dest, args.tool, args.cache_dir).items():
+    for tool, seconds in stage(dest, sorted(pins()) if args.all else args.tool or DEFAULT, args.cache_dir).items():
         print(f"{tool}\t{shim(tool, dest)}\t{seconds:.1f}s")
     return 0
 

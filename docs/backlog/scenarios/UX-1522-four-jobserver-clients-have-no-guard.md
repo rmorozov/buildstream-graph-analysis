@@ -70,7 +70,7 @@ Close measured (all 12 cases; the shims staged on first use, nothing skipped):
 ```text
 $ python3 -m pytest -p no:xdist -q tests/unit/test_cmake_build_stays_under_the_ceiling.py      6 passed in 10.24s
 $ python3 -m pytest -p no:xdist -q tests/unit/test_samurai_under_meson_runs_outside_the_pool.py   3 passed in 5.25s
-$ python3 -m pytest -p no:xdist -q tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py  3 passed in 0.31s
+$ python3 -m pytest -p no:xdist -q tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py  3 passed in 0.67s
 ```
 
 Staging, cold (empty `--dest` and `--cache-dir`, `python3 -m tools.compat_clients`, all eight x86_64 pins):
@@ -89,10 +89,16 @@ and ninja NARs reads `ARM aarch64`. Not run: no aarch64 host here.
 | M1 | `under_make` recipe `+MAKEFLAGS= {recipe}` (strip the auth) | cmake: Makefiles peak 1, Ninja peak 6 | 6 failed, 3 passed |
 | M2 | `under_make` adds a sibling that drains the pool and never returns a token | cmake: peak 1, or make's `jobserver tokens` gap | 6 failed, 3 passed |
 | M3 | samu canary: `meson compile -C build -j 2` | `2 at once ... samurai joined the pool` | 2 failed, 1 passed |
-| M4 | clang compile adds `-Wno-unused-command-line-argument` | the unused-argument case | 1 failed, 2 passed |
+| M4 | clang under the hook (`hook.c`, `BST_TRACE_OPENS`): a preloaded constructor opens the fifo in clang | `clang pid(s) [...] opened the pool's fifo ...: clang joined the pool` | 1 failed, 2 passed |
+| M4b | a wrapper opens the fifo, then runs clang as its child | same message, the wrapper's pid | 1 failed, 2 passed |
 | M5 | clang `-###` with `--offload-jobs=2` | the linker-wrapper case | 1 failed, 2 passed |
 | M6 | clang `-flto-jobs=2` | the LTO-spelling case | 1 failed, 2 passed |
+| M8 | `pins()` returns `PINS` whatever the arch | `test_a_moved_pin_does_not_find_the_old_shim[aarch64]` | 1 failed, 5 passed |
 | M7 | `compat_clients` script shim without `PYTHONPATH` (fresh `BGA_COMPAT_DIR`) | `No module named 'mesonbuild'` | 3 failed |
 
 M1 and M2 leave the samu canary green (3 passed): samurai ignores the pool, which is its claim.
+A wrapper that opens the fifo and then `exec`s clang stays green (3 passed): `hook.c` writes a
+process's opens in its destructor, so an open before `exec` is never recorded.
+Verifier hold answered: M4 replaces the warning-text mutation; `pins()` reads `ARCH_PINS[arch]`
+(M8); `compat_clients.py` stages make, ninja, lld and gold by default, `--all` all eight.
 

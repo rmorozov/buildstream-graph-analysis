@@ -373,7 +373,12 @@ def test_a_response_file_links_as_it_does_bare(tmp_path, row, path):
 
 
 # Codex 4 on PR #361: gold 2.42 and 2.44 read a \ in an @file differently, so ours goes before such a file, unread.
-BACKSLASH_RSP = {"b.rsp": "-o '-a\\b' --\n"}
+# Codex 5: an @file that is an option's value stays its value - ours goes before the option.
+BACKSLASH_RSP = {
+    "a whole command": ("@b.rsp", {"b.rsp": "-o '-a\\b' --\n"}),
+    "an option's value": ("-o @b.rsp", {"b.rsp": "'-a\\b'\n"}),
+    "an option's value, then a double dash": ("-o @b.rsp", {"b.rsp": "'-a\\b' --\n"}),
+}
 
 
 def _host_gold():
@@ -385,14 +390,16 @@ def _host_gold():
 @pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
 @pytest.mark.parametrize("path", ["serial", "pooled"])
 @pytest.mark.parametrize("which", ["pinned", "host"])
-def test_a_backslash_in_an_at_file_links_as_each_gold_reads_it(tmp_path, which, path):
+@pytest.mark.parametrize("row", BACKSLASH_RSP)
+def test_a_backslash_in_an_at_file_links_as_each_gold_reads_it(tmp_path, row, which, path):
     gold = jobserver_peak.client("ld.gold") if which == "pinned" else _host_gold()
     if gold is None:
         pytest.skip("no host ld.gold apart from the pinned one")
-    link = functools.partial(_relocatable_link, tmp_path, "ld.gold", "@b.rsp", pooled=path == "pooled", gold=gold)
-    bare = link(wrapped=False, files=BACKSLASH_RSP.items())
+    opts, files = BACKSLASH_RSP[row]
+    link = functools.partial(_relocatable_link, tmp_path, "ld.gold", opts, pooled=path == "pooled", gold=gold)
+    bare = link(wrapped=False, files=files.items())
     assert bare[0] == 0 and len(bare[2]) == 1, bare
-    assert link(wrapped=True, files=BACKSLASH_RSP.items()) == bare
+    assert link(wrapped=True, files=files.items()) == bare
 
 
 def _gold_takes_a_value(gold, spelling, cwd):

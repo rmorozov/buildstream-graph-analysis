@@ -426,6 +426,7 @@ bga_linker_scan() {
     bga_next=
     bga_ddk=0
     bga_dgi=0
+    bga_ddhold=0
     bga_ats=0
     bga_mode=scan
     bga_i=0
@@ -434,10 +435,13 @@ bga_linker_scan() {
         bga_k=0
         case $arg in
             @?*)
-                bga_bsl=0
+                # An option still owed a value owns this @file's first word: a fallback goes before that option.
+                bga_bsl=0 bga_hold=$bga_i
+                if [ -n "$bga_next" ]; then bga_hold=$bga_dgi; fi
                 if bga_at "${arg#@}" 0; then
                     # gold 2.42 and 2.44 read a \ in an @file differently: ours goes before that file, unread.
-                    if [ "$bga_bsl" = 1 ] && [ "$bga_dd" = 0 ]; then bga_dd=$bga_i; fi
+                    if [ "$bga_bsl" = 1 ] && [ "$bga_dd" = 0 ]; then bga_dd=$bga_hold; fi
+                    if [ "$bga_dd" = "$bga_i" ]; then bga_ddhold=$bga_hold; fi
                     continue
                 fi ;;
             -?*) ;;
@@ -453,7 +457,7 @@ bga_linker_scan() {
     eval "bga_f=\${$bga_dd}"
     bga_mode=collect bga_k=0 bga_size=0 bga_ats=0 bga_bsl=0
     bga_at "${bga_f#@}" 0 || :
-    if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt 1048576 ] || [ "$bga_bsl" = 1 ]; then bga_ddk=0; fi
+    if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt 1048576 ] || [ "$bga_bsl" = 1 ]; then bga_ddk=0 bga_dd=$bga_ddhold; fi
 }
 
 # bga_at <file> <depth>: expand @file as libiberty's expandargv does, or fail and leave it a literal word.

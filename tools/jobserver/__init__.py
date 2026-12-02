@@ -39,7 +39,9 @@ from .memory import (
     sandbox_tree,
 )
 from .pool import (
+    CONTROLLER_CAUSES,
     JOBSERVER_POOL_INTERVAL_S,
+    REVERSAL_TICKS,
     AdmissionBroker,
     Broker,
     PoolController,
@@ -71,12 +73,14 @@ def bind_pid_to_element_reader(reader) -> None:
 __all__ = [
     "AdmissionBroker",
     "Broker",
+    "CONTROLLER_CAUSES",
     "JOBSERVER_POOL_INTERVAL_S",
     "JOBSERVER_SERIES_CAP",
     "Pool",
     "PoolController",
     "PoolSpec",
     "PoolStopped",
+    "REVERSAL_TICKS",
     "admission_wait_by_element",
     "bind_cpu_sampler",
     "bind_pid_to_element_reader",

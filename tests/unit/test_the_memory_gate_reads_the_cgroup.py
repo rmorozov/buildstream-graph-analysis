@@ -106,8 +106,8 @@ def test_the_gate_holds_under_a_cap_where_meminfo_alone_grants(tmp_path):
     # 2 GB per job x a handful of jobs fits 60 GB available, not 1 GB of cgroup headroom.
     meminfo, root, membership = _v2(tmp_path, "max", 4 * GB, current=3 * GB)
     assert _gate(tmp_path / "host", lambda: read_mem_available_bytes(meminfo)).withhold(0) is None
-    reason = _gate(tmp_path / "capped", lambda: read_build_memory(meminfo, root, membership)[0]).withhold(0)
-    assert (reason or "").startswith("rss "), reason
+    cause, reason = _gate(tmp_path / "capped", lambda: read_build_memory(meminfo, root, membership)[0]).withhold(0)
+    assert (cause, reason.startswith("rss ")) == ("rss_over", True), reason
 
 
 def test_the_pool_controller_and_the_broker_read_the_cgroup(tmp_path):

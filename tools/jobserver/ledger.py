@@ -14,7 +14,7 @@ import statistics
 from typing import Optional
 
 from ._jsonl import iter_jsonl_rows, jsonl_rows
-from .pool import _PSI_CPU_PATH, _PSI_MEMORY_PATH
+from .pool import _PSI_CPU_PATH, _PSI_MEMORY_PATH, REVERSAL_TICKS
 
 #: `UX-892`: how many points one element's width series may publish.
 #: `UX-297`'s rule - the report carries reductions and the raw rows stay
@@ -305,6 +305,31 @@ def summarize_jobserver_ledger(path: str, ceiling: int) -> tuple[int, int, int]:
     return moves, pool_min, pool_max
 
 
+def summarize_jobserver_decisions(path: Optional[str]) -> dict:
+    """UX-1515: the control rows by `(action, cause)`, and how often the pool reversed.
+
+    A reversal is a move (`add`/`withdraw`) against the previous move's direction within
+    `REVERSAL_TICKS` control rows; `hold` and `withdraw_held` move nothing and are not counted."""
+    counts: dict = {}
+    reversals, last_move = 0, None
+    for index, row in enumerate(
+        r for r in iter_jsonl_rows(path) if isinstance(r, dict) and "action" in r and "pool" in r
+    ):
+        action = row["action"]
+        if row.get("cause") is not None:
+            counts[(action, row["cause"])] = counts.get((action, row["cause"]), 0) + 1
+        if action not in ("add", "withdraw"):
+            continue
+        if last_move and last_move[1] != action and index - last_move[0] <= REVERSAL_TICKS:
+            reversals += 1
+        last_move = (index, action)
+    return {
+        "by_cause": [{"action": a, "cause": c, "count": n} for (a, c), n in sorted(counts.items())],
+        "reversals": reversals,
+        "rule": f"a move against the previous move's direction within {REVERSAL_TICKS} control rows; hold and withdraw_held are not moves",
+    }
+
+
 def summarize_jobserver_leaks(path: str) -> tuple[int, int]:
     """`(leaks, tokens_refilled)` from a `PoolController` ledger's own
     `leaked` rows (UX-852) - the same skip-per-row tolerance as
@@ -395,11 +420,13 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
     controller_stopped = True
     leaks, tokens_refilled = 0, 0
     psi_memory_withdraws, memory_withheld, rss_withheld = 0, 0, 0
+    decisions = None
     if capture["jobserver_pool_mode"] == "dynamic" and jobserver_ledger_path:
         moves, pool_min, pool_max = summarize_jobserver_ledger(jobserver_ledger_path, jobserver)
         if os.path.exists(jobserver_ledger_path):
             leaks, tokens_refilled = summarize_jobserver_leaks(jobserver_ledger_path)
             rss_withheld = count_rss_withheld(jobserver_ledger_path)
+            decisions = summarize_jobserver_decisions(jobserver_ledger_path)
         if psi_withdraw_counter:
             psi_memory_withdraws = psi_withdraw_counter(jobserver_ledger_path)
         if jobserver_status_path and os.path.exists(jobserver_status_path):
@@ -421,6 +448,7 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
         "controller_stopped": controller_stopped,
         "leaks": leaks,
         "tokens_refilled": tokens_refilled,
+        "decisions": decisions,
         **summarize_jobserver_books(jobserver_ledger_path if capture["jobserver_pool_mode"] == "dynamic" else None),
     }
     if plan_path and broker_status_path and os.path.exists(broker_status_path):

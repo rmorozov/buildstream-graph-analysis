@@ -185,9 +185,9 @@ RLIMIT_FSIZE `bga_ledger` died of SIGXFSZ (rc 153, no tool): ignored for its wri
 fork. After: `e2e_utf8.py` 1 `final` row, `utf8tear.py` no raise, `glue.py bash` vault 4 balanced. Failed: text-mode
 stream 2; no escape 2, control kept 2; one object a line 2, pool readers 2; no trap 2, no reset 2.
 
-**Track B, the wheel** (8b6722227 ships `bga-token`; this commit the doctor and CI). Gap at 72a6d6d18: `check_compiler` asked
+**Track B, the wheel** (8b6722227 ships `bga-token`; a0a4b5759 the doctor and CI). Gap at 72a6d6d18: `check_compiler` asked
 `find("hook.so")` and `find("spine")` alone, so a stale `token.c` read `ok` with no compiler (`[token.c]` 1 failed, 3 passed).
 Close: it needs all three, its text "prebuilt hook, spine and token helper match"; ci.yml counts 4 prebuilt files and greps
-that text. `-n 1` on the wheel file: 17 passed; on the 118 files `dev_touching.py --base 72a6d6d18` names: 4034 passed, 44
-skipped, 1 failed (`tests/jobserver_longrun.py` off the context map: the next commit's, UX-1524). Mutation: drop
-`find("bga-token")` - `test_doctor_fails_without_a_compiler_once_one_is_stale[token.c]` 1 failed, 3 passed.
+that text. At a0a4b5759 (the verifier's reading), the 165 files `dev_touching.py --base 72a6d6d18` names, `-n 1`: 4968
+passed, 45 skipped, 0 failed. A follow-up commit guards a missing `bga-token` and a stamp lacking `token.c` (doctor FAIL
+both); the wheel file 19 passed. Mutation: drop `find("bga-token")` - `[token.c]` and both new cases, 3 failed, 3 passed.

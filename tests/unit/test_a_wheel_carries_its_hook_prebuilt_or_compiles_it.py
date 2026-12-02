@@ -113,6 +113,18 @@ class TestTheCaptureTakesThePrebuiltWithNoCompiler:
         monkeypatch.setenv("PATH", str(tmp_path / "empty"))
         assert bga_doctor.check_compiler()["status"] == bga_doctor.FAIL
 
+    @pytest.mark.parametrize("gap", ["no bga-token binary", "a stamp older than token.c"])
+    def test_doctor_fails_without_a_compiler_when_the_token_helper_is_not_shipped(
+        self, stamped, tmp_path, monkeypatch, gap
+    ):
+        dest, stamp = stamped
+        if gap == "no bga-token binary":
+            (dest / "bga-token").unlink()
+        else:
+            _restamp(dest, stamp, sources={k: v for k, v in stamp["sources"].items() if k != "token.c"})
+        monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+        assert bga_doctor.check_compiler()["status"] == bga_doctor.FAIL
+
 
 def _tree(tmp_path):
     """The files a wheel build reads, copied out so its build/ never touches the checkout."""

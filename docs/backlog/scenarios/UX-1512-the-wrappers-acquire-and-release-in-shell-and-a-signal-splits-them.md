@@ -183,10 +183,9 @@ seeds 0-19 picked: deadline 4, toolkill 3, SIGKILL 2, EAGAIN 2, short 2, ENOSPC 
 its `\n` refused yet later valid (vault 6 of 4; 2 of 4) and raced another appender. Every writer now writes `\n{...}\n`,
 reads nothing, and counts it written iff it got through its `}`; readers skip blank lines and read a parsing last row
 with no newline once (protocol Version 3). `final`'s `surplus` is at least `vault - pool`. After: `acqm1.py`,
-`nminus1.py` cuts 0-3 balanced; `race.py` cannot arm. Guard `test_a_torn_ledger_row_swallows_no_other_row.py`.
-Failed: C written iff `w == n` 2, no leading `\n` 4; `_landed` `==` 65, no leading `\n` 92, a last-byte read between
-open and write 35; tail, `_complete_rows` no parsing last row 16, 14, blank lines as rows 60; shim `==` 1, no leading
-`\n` 3; controller `surplus = self.surplus_max` (pass 1) 1.
+`nminus1.py` cuts 0-3 balanced; `race.py` cannot arm. Guard `test_a_torn_ledger_row_swallows_no_other_row.py`. Failed:
+C `w == n` 2, no leading `\n` 4; `_landed` `==` 65, no leading `\n` 92, last-byte read before the write 35; tail,
+`_complete_rows` no parsing last row 16, 14, blank lines as rows 60; shim `==` 1, no `\n` 3; `surplus_max` (pass 1) 1.
 
 **Review 3** (breaker at b0c61fb67): a helper row cut inside `é` raised `UnicodeDecodeError` out of `iter_jsonl_rows`
 (`stop` raised, no `final` row): readers decode per line; writers keep their bytes (protocol page); `_common.sh` escapes

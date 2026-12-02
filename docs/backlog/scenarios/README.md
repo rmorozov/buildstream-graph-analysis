@@ -65,6 +65,7 @@ task file, which is the only place it ever lived twice.
 | UX-1529 | [a sandbox that starts and exits inside one broker poll is granted the vault after its exit](UX-1529-a-sandbox-that-exits-inside-one-poll-is-granted-after-its-exit.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1530 | [an element's second sandbox is never drained, because `_exit_once` accepts one `.done` per element](UX-1530-an-elements-second-sandbox-is-never-drained.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1531 | [a half-written last decision row is counted as read, so that element never runs](UX-1531-a-torn-decision-row-is-counted-as-read.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1532 | [a reused host pid's `acquire` erases a dead holder's tokens from the books](UX-1532-a-reused-host-pid-erases-a-dead-holders-tokens.md) | capture | High | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

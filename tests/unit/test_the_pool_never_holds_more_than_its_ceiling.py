@@ -133,6 +133,51 @@ def test_a_failed_read_at_a_sandbox_exit_leaves_its_paid_holders_to_be_refunded_
         harness.tick("broker")  # the audit pays the exit refund's 2 again
 
 
+def test_a_dead_holders_key_reused_before_its_refund_keeps_its_tokens_owed(tmp_path, monkeypatch):
+    """Walk seed 2264: a host wrapper dies holding 2; its pid, reaped, is the next wrapper's, which acquires 1
+    under the same key and releases it. The release closes the newest acquire; the audit refunds the 2."""
+    harness = _one(tmp_path, monkeypatch, solo=True)
+    dead = harness.spawn()
+    harness.take(dead, 2)
+    harness.acquire(dead)
+    harness.kill(dead)
+    harness.reap(dead)
+    reuse = harness.spawn(pid=dead.pid)
+    harness.take(reuse, 1)
+    harness.acquire(reuse)  # the dead holder's (pid, inv, pidns)
+    harness.finish_client(reuse)
+    harness.tick("audit")
+    assert harness.count(harness.vault) == 3
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "leaked")] == [2]
+
+
+def test_a_sandbox_holders_key_reused_by_another_sandbox_is_repaid_by_its_exit_alone(tmp_path, monkeypatch):
+    """Walk seed 2411: b.bst's sandbox reuses a.bst's host pid and namespace, so its first wrapper has the key
+    a.bst's dead one had. a.bst's exit refund repays that holder; the key's new acquire owes only its own."""
+    harness = _one(tmp_path, monkeypatch, elements=("a.bst", "b.bst"), unproxied=("b.bst",))
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")  # granted 3
+    dead = harness.spawn("a.bst")
+    harness.take(dead, 2)
+    harness.acquire(dead)
+    harness.exit_sandbox("a.bst")  # the holder dies with it; its `.done` is not yet read
+    harness.rng = types.SimpleNamespace(random=lambda: 0.0, choice=lambda freed: freed[0])  # reuse what is freed
+    harness.start_sandbox("b.bst")
+    harness.rng = None
+    harness.admit("b.bst", via=None)
+    holder = harness.spawn("b.bst")
+    assert holder.key == dead.key
+    harness.take(holder, 1)  # from the vault: b.bst binds no proxy
+    harness.acquire(holder)
+    harness.tick("broker")  # a.bst's `.done`: its exit refund
+    harness.finish_client(holder)
+    harness.tick("broker")  # the audit finds the key gone
+    harness.exit_sandbox("b.bst")
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True
+
+
 def test_a_sandbox_that_starts_and_exits_inside_one_poll_is_granted_after_its_exit(tmp_path, monkeypatch):
     harness = _one(tmp_path, monkeypatch)
     harness.run_to("broker", "listdir")  # this poll read the decisions file before a.bst's row

@@ -492,12 +492,13 @@ class _HolderTail:
         self.inode: Optional[int] = None
         self.last_line = b""  # the read file's bytes before `offset`'s newline, up to 64
         self.outstanding: dict[tuple, tuple[str, int, str]] = {}
+        self._prior: dict[tuple, int] = {}  # UX-1532: a reused key's tokens its earlier, unclosed holders owe
 
     def refresh(self) -> dict[tuple, tuple[str, int, str]]:
         try:
             with open(self.path, "rb") as handle:
                 if not self._same_file(handle):
-                    self.offset, self.last_line, self.outstanding = 0, b"", {}
+                    self.offset, self.last_line, self.outstanding, self._prior = 0, b"", {}, {}
                 self.inode = os.fstat(handle.fileno()).st_ino
                 handle.seek(self.offset)
                 carry = b""
@@ -533,9 +534,14 @@ class _HolderTail:
             event = row["event"]
             key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
             if event == "acquire":
-                self.outstanding[key] = (row["tool"], int(row["tokens"]), str(row.get("element") or ""))
+                earlier = None if key[1] else self.outstanding.get(key)  # a sandbox's exit refund repays its own
+                self._prior[key] = earlier[1] if earlier else 0  # UX-1532: a reused host pid's dead holder still owes
+                tokens = int(row["tokens"]) + self._prior[key]
+                self.outstanding[key] = (row["tool"], tokens, str(row.get("element") or ""))
             elif event in ("release", "leaked", "closed"):
-                held = self.outstanding.pop(key, None)
+                held, prior = self.outstanding.pop(key, None), self._prior.pop(key, 0)
+                if held and prior and event == "release":  # a release closes the newest acquire alone
+                    self.outstanding[key] = (held[0], prior, held[2])
                 short = row.get("shortfall") if event == "leaked" else None
                 if held and isinstance(short, int) and short > 0:  # UX-1457: a partial refill still owes the rest
                     self.outstanding[key] = (held[0], short, held[2])

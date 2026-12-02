@@ -208,6 +208,7 @@ class Harness:
         self.violations, self.sites, self.closed, self.final, self.after_close = [], {}, set(), None, False
         self.loss, self.refund, self.x_lost, self.minted, self.minted_in = {}, {}, 0, 0, {}
         self.clients, self.acquirer, self.next_host, self.pid_map = [], {}, 3000, {}
+        self.acquirers = {}  # key -> every client that wrote an acquire under it, a reused key's included
         self.free_pids, self.free_ns, self.next_ns, self.torn, self.seq, self.decided = [], [], 4026532000, None, 0, 0
         self.complete = {}  # path -> rows whose write returned: a reader counting more read a torn one
         self.lost_withdraws = 0  # a withdraw row the disk refused: its proxy may strand one token until stop
@@ -331,6 +332,8 @@ class Harness:
             if client is None:
                 self.violations.append(f"{name} refunded {landed} to {key}, a key no client wrote")
                 return
+            room = [c for c in (client, *self.acquirers.get(key, ())) if self._room(c.unit) >= landed]
+            client = room[0] if room else client  # a reused host pid also repays its earlier, dead holder
             unit = client.unit
             into = self.proxy_of.get(fd)
             if into is not None and client.fifo != fd:
@@ -344,6 +347,9 @@ class Harness:
             self.violations.append(
                 f"{name} refunded {self.refund[unit]} for {unit}, which lost {self.loss.get(unit, 0)}"
             )
+
+    def _room(self, unit):
+        return self.loss.get(unit, 0) - self.refund.get(unit, 0)
 
     def _close(self, fd):
         if fd in self.pool_fds:
@@ -805,6 +811,7 @@ class Harness:
         client.acquired = 2 if refuse else 1
         if not refuse:
             self.acquirer[client.key] = client
+            self.acquirers.setdefault(client.key, []).append(client)
             self._append(self.ledger, self._row(client, "acquire"), torn, client)
         client.state = "acquired"
 

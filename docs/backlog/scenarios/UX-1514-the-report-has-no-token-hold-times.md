@@ -76,8 +76,7 @@ fixture read back: holds 2, p50_s 3.0, p95_s 5.0, max_s 5.0, peak_holders 2, unt
 `dev_sizes.py --check`: `tools/jobserver/ledger.py` file_lines 395 -> 475, `tools/jobserver/__init__.py`
 109 -> 111 (not adopted).
 
-Decision deltas: a zero-token `acquire` is no hold (it holds nothing); a hold with no `release`
-is in neither seconds nor `audited`; `peak_holders` counts release-closed holds only.
+Decision deltas: a zero-token `acquire` is no hold (it holds nothing); `peak_holders` counts release-closed holds only.
 
 | Mutation | Red |
 |---|---|
@@ -85,3 +84,28 @@ is in neither seconds nor `audited`; `peak_holders` counts release-closed holds 
 | overwrite per key (`open_holds[key] = [row]`) | 1 failed, 5 passed (reused pid) |
 | t 0 counted as a 0 s hold | 1 failed, 5 passed (untimed 0, p50 moved) |
 | p95 = max | 1 failed, 5 passed (nearest-rank case) |
+
+**Review fixes.** The verifier held that the longest holds were the ones left out (a hold with no
+`release` was in neither seconds nor `audited`, so `max_s` and `p95_s` were understated), that
+`in t order` was unguarded, that a clock step dropped a hold silently, and that one bad row raised.
+
+- Per tool and element: `open` and `open_lower_bound_s` (acquire to the ledger's last `t`),
+  `audited_lower_bound_s` (acquire to the `leaked`/`closed` row's `t`); `max_s` stays completed holds.
+- Top level of `jobserver_holds`: `unpaired` (a `release` with nothing open; its acquire is `open`),
+  `malformed` (non-dict row, non-numeric or non-finite `t`, unhashable pid, tool or element: skipped).
+- `tokens_by_element` and `_width_series` skip the same rows instead of `float("abc")` raising.
+
+| Review mutation | Red (tests/unit/test_the_report_has_hold_times_per_tool_and_element.py) |
+|---|---|
+| no `sorted` in `_hold_rows` | 2 failed, 8 passed (out-of-order file, clock step) |
+| orphan release not counted | 1 failed, 9 passed |
+| open holds not booked | 2 failed, 8 passed |
+| `open_lower_bound_s` None | 1 failed, 9 passed |
+| `audited_lower_bound_s` None | 1 failed, 9 passed |
+| open end 0 not the last `t` | 1 failed, 9 passed |
+| `float("abc")` not caught | 1 failed, 9 passed |
+| non-finite `t` kept | 1 failed, 9 passed |
+| list pid not skipped | 1 failed, 9 passed |
+| list tool not skipped | 1 failed, 9 passed |
+| dict element not skipped | 1 failed, 9 passed |
+| `t` unguarded in `tokens_by_element` and `_width_series` | 1 failed, 9 passed |

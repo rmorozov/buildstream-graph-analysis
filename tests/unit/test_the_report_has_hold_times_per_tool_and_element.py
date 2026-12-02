@@ -18,6 +18,26 @@ def _row(event, pid, t, *, inv="i", pidns="n1", tool="make", element="e1", token
     }
 
 
+_CAPTURE = {
+    "jobserver": 4,
+    "jobserver_seed": 3,
+    "jobserver_auth": "fd",
+    "jobserver_pool_mode": "dynamic",
+    "capacity": 4,
+    "jobserver_ledger_path": None,
+    "jobserver_status_path": None,
+    "plan_path": None,
+    "broker_status_path": None,
+    "element_kinds_present": True,
+    "jobserver_decisions_path": None,
+    "jobserver_wrappers": None,
+    "pid_to_element": {},
+    "tool_pids": {},
+    "element_ends": {},
+    "psi_withdraw_counter": lambda _path: 0,
+}
+
+
 def _pair(pid, start, end, **kw):
     return [_row("acquire", pid, start, **kw), _row("release", pid, end, **kw)]
 
@@ -89,23 +109,54 @@ def test_two_tools_and_a_pid_map_for_a_row_without_an_element():
 def test_the_report_block_carries_the_holds(tmp_path):
     ledger = tmp_path / "jobserver_ledger.jsonl"
     ledger.write_text("".join(json.dumps(row) + "\n" for row in _three_holds()))
-    capture = {
-        "jobserver": 4,
-        "jobserver_seed": 3,
-        "jobserver_auth": "fd",
-        "jobserver_pool_mode": "dynamic",
-        "capacity": 4,
-        "jobserver_ledger_path": str(ledger),
-        "jobserver_status_path": None,
-        "plan_path": None,
-        "broker_status_path": None,
-        "element_kinds_present": True,
-        "jobserver_decisions_path": None,
-        "jobserver_wrappers": None,
-        "pid_to_element": {},
-        "tool_pids": {},
-        "element_ends": {},
-        "psi_withdraw_counter": lambda _path: 0,
-    }
+    capture = {**_CAPTURE, "jobserver_ledger_path": str(ledger)}
     assert report_block(capture)["jobserver_holds"] == summarize_jobserver_holds(_three_holds())
     assert report_block({**capture, "jobserver_ledger_path": None}).get("jobserver_holds") is None
+
+
+def test_rows_out_of_file_order_pair_in_t_order():
+    rows = [_row("release", 7, 105.0), _row("acquire", 7, 100.0)]
+    holds = summarize_jobserver_holds(rows)
+    assert (holds["by_tool"]["make"]["holds"], holds["by_tool"]["make"]["max_s"], holds["unpaired"]) == (1, 5.0, 0)
+
+
+def test_a_clock_step_is_counted_unpaired_and_open_not_dropped():
+    holds = summarize_jobserver_holds([_row("acquire", 7, 5.0), _row("release", 7, 3.0)])
+    make = holds["by_tool"]["make"]
+    assert (holds["unpaired"], make["holds"], make["open"], make["max_s"]) == (1, 0, 1, None)
+
+
+def test_the_longest_holds_are_reported_as_lower_bounds():
+    rows = [
+        *_pair(1, 100.0, 102.0),
+        _row("acquire", 7, 100.0),
+        _row("leaked", 7, 160.0),
+        _row("acquire", 8, 105.0, element="e2"),
+        *_pair(9, 110.0, 120.0),
+    ]
+    holds = summarize_jobserver_holds(rows)
+    make = holds["by_tool"]["make"]
+    assert (make["holds"], make["max_s"], make["p95_s"]) == (2, 10.0, 10.0)
+    assert (make["audited"], make["audited_lower_bound_s"]) == (1, 60.0)
+    assert (make["open"], make["open_lower_bound_s"]) == (1, 55.0)
+    assert holds["by_element"]["e2"]["open_lower_bound_s"] == 55.0
+    assert holds["by_element"]["e1"]["open"] == 0 and holds["by_element"]["e1"]["open_lower_bound_s"] is None
+
+
+def test_a_malformed_row_is_counted_and_never_raises_from_the_report(tmp_path):
+    bad = [
+        _row("acquire", 20, "abc"),
+        _row("acquire", 21, float("nan")),
+        _row("release", 22, float("inf")),
+        _row("acquire", [1], 5.0),
+        _row("acquire", 23, 5.0, tool=["make"]),
+        _row("release", 24, 5.0, element={"x": 1}),
+    ]
+    rows = [*_pair(7, 100.0, 103.0), *bad]
+    holds = summarize_jobserver_holds([*rows, "not a row"])
+    assert (holds["malformed"], holds["by_tool"]["make"]["holds"], holds["by_tool"]["make"]["max_s"]) == (7, 1, 3.0)
+    ledger = tmp_path / "jobserver_ledger.jsonl"
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    block = report_block({**_CAPTURE, "jobserver_ledger_path": str(ledger)})
+    assert block["jobserver_holds"]["malformed"] == 6
+    assert block["jobserver_holds"]["by_tool"]["make"]["max_s"] == 3.0

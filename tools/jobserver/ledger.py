@@ -42,6 +42,24 @@ def read_jobserver_ledger(path: Optional[str]) -> list:
     return jsonl_rows(path)
 
 
+def _scalar(value: object, nullable: bool = False) -> bool:
+    """A ledger id a dict key can hold: an int or a str, `None` too when `nullable`."""
+    return (value is None and nullable) or (isinstance(value, (int, str)) and not isinstance(value, bool))
+
+
+def _seconds(value: object) -> Optional[float]:
+    """A row's `t` as finite seconds, 0.0 when absent or empty, `None` when it is not a finite number."""
+    if value is None or value == "":
+        return 0.0
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        seconds = float(value)
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) else None
+
+
 def tokens_by_element(ledger_rows: list, pid_to_element: dict) -> tuple:
     """UX-847: UX-846's wrapper `acquire` rows, joined to the element
     that owned the pid - `{element: [(event, holder, t, tokens), ...]}`,
@@ -64,6 +82,8 @@ def tokens_by_element(ledger_rows: list, pid_to_element: dict) -> tuple:
             continue
         pid, tokens = row.get("pid"), row.get("tokens")
         if pid is None or tokens is None:
+            continue
+        if not _scalar(pid) or not _scalar(row.get("element"), True) or _seconds(row.get("t")) is None:
             continue
         inv = str(row.get("inv") or "")
         element = row.get("element") or (None if inv else (pid_to_element or {}).get(pid))
@@ -108,7 +128,11 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
     and counted as open either way.
     """
     ordered = sorted(
-        ((int(float(t) * 1_000_000), event, holder, tokens) for event, holder, t, tokens in events if t is not None),
+        (
+            (int(float(t) * 1_000_000), event, holder, tokens)
+            for event, holder, t, tokens in events
+            if t is not None and _seconds(t) is not None
+        ),
         key=lambda row: row[0],
     )
     held: dict = {}
@@ -131,8 +155,9 @@ def _holder_key(row: dict) -> tuple:
     return (row.get("pid"), str(row.get("inv") or ""), str(row.get("pidns") or ""))
 
 
-def _hold_stats(spans: list, untimed: int, audited: int) -> dict:
+def _hold_stats(group: dict) -> dict:
     """`spans` are `(start, end)` seconds of holds a `release` closed; p95 is nearest-rank, peak the most spans open at once."""
+    spans = group["spans"]
     seconds = sorted(end - start for start, end in spans)
     edges = sorted([(end, 0) for _start, end in spans] + [(start, 1) for start, _end in spans])
     live = peak = 0
@@ -145,64 +170,107 @@ def _hold_stats(spans: list, untimed: int, audited: int) -> dict:
         "p95_s": round(seconds[math.ceil(0.95 * len(seconds)) - 1], 6) if seconds else None,
         "max_s": round(seconds[-1], 6) if seconds else None,
         "peak_holders": peak,
-        "untimed": untimed,
-        "audited": audited,
+        "untimed": group["untimed"],
+        "audited": group["audited"],
+        "audited_lower_bound_s": _longest(group["audited_s"]),
+        "open": group["open"],
+        "open_lower_bound_s": _longest(group["open_s"]),
     }
 
 
-def _hold_rows(ledger_rows: list) -> list:
-    """The rows that open or close a holder, in `t` order; an untimed row keeps its file position."""
-    rows, last = [], 0.0
+def _longest(seconds: list) -> Optional[float]:
+    return round(max(seconds), 6) if seconds else None
+
+
+def _hold_rows(ledger_rows: list) -> tuple:
+    """`(rows, malformed, last_t)`: the rows that open or close a holder in `t` order (an untimed row keeps its file position), the rows skipped as malformed, the latest `t` read."""
+    rows, last, malformed, latest = [], 0.0, 0, 0.0
     for row in ledger_rows or []:
+        if not isinstance(row, dict):
+            malformed += 1
+            continue
+        if row.get("pid") is None or row.get("event") not in ("acquire", "release", "leaked", "closed"):
+            continue
+        t = _seconds(row.get("t"))
         if (
-            not isinstance(row, dict)
-            or row.get("pid") is None
-            or row.get("event") not in ("acquire", "release", "leaked", "closed")
+            t is None
+            or not _scalar(row["pid"])
+            or not _scalar(row.get("tool"), True)
+            or not _scalar(row.get("element"), True)
         ):
+            malformed += 1
             continue
         if row["event"] == "acquire" and not row.get("tokens"):
             continue  # a zero-token acquire holds nothing
-        last = float(row.get("t") or 0) or last
+        latest = max(latest, t)
+        last = t or last
         rows.append((last, len(rows), row))
-    return [row for _t, _n, row in sorted(rows, key=lambda item: item[:2])]
+    return [row for _t, _n, row in sorted(rows, key=lambda item: item[:2])], malformed, latest
 
 
-def _book_hold(groups: dict, acquire: dict, end_row: dict, pid_to_element: Optional[dict]) -> None:
+def _holder_names(acquire: dict, pid_to_element: Optional[dict]) -> tuple:
     inv = str(acquire.get("inv") or "")
     element = acquire.get("element") or (None if inv else (pid_to_element or {}).get(acquire.get("pid")))
-    start, end = float(acquire.get("t") or 0), float(end_row.get("t") or 0)
-    for kind, name in (("by_tool", acquire.get("tool")), ("by_element", element)):
+    return (("by_tool", acquire.get("tool")), ("by_element", element))
+
+
+def _group(groups: dict, kind: str, name: str) -> dict:
+    return groups[kind].setdefault(
+        name, {"spans": [], "untimed": 0, "audited": 0, "audited_s": [], "open": 0, "open_s": []}
+    )
+
+
+def _book_hold(
+    groups: dict, acquire: dict, end_row: Optional[dict], last_t: float, pid_to_element: Optional[dict]
+) -> None:
+    """`end_row` None books a hold still held at the ledger's last `t`, a lower bound."""
+    start = float(acquire.get("t") or 0)
+    end = last_t if end_row is None else float(end_row.get("t") or 0)
+    for kind, name in _holder_names(acquire, pid_to_element):
         if name is None:
             continue
-        spans, counts = groups[kind].setdefault(name, ([], {"untimed": 0, "audited": 0}))
-        if end_row["event"] != "release":
-            counts["audited"] += 1
+        group = _group(groups, kind, name)
+        if end_row is None:
+            group["open"] += 1
+            group["open_s"].extend([max(0.0, end - start)] if start > 0 else [])
+        elif end_row["event"] != "release":
+            group["audited"] += 1
+            group["audited_s"].extend([max(0.0, end - start)] if start > 0 and end > 0 else [])
         elif start <= 0 or end <= 0:
-            counts["untimed"] += 1
+            group["untimed"] += 1
         else:
-            spans.append((start, end))
+            group["spans"].append((start, end))
 
 
 def summarize_jobserver_holds(ledger_rows: list, pid_to_element: Optional[dict] = None) -> dict:
-    """UX-1514: hold seconds per tool and per element, `{"by_tool": {...}, "by_element": {...}}`.
+    """UX-1514: hold seconds per tool and per element, `{"by_tool": {...}, "by_element": {...}, "unpaired": n, "malformed": n}`.
 
     An `acquire` pairs with the next `release` of the same `(pid, inv, pidns)` in `t` order, first in
-    first out, so a reused pid keeps both holds. A hold a `leaked` or `closed` row ended is `audited`
-    (its end is an audit tick, an upper bound) and a hold with `t` 0 or absent at either end is `untimed`
-    (a sandbox without coreutils writes 0); neither enters the seconds. A hold never closed is in neither."""
+    first out, so a reused pid keeps both holds; p50/p95/max are completed holds only. A hold a `leaked`
+    or `closed` row ended is `audited`, one never ended is `open`; each reports its longest as a
+    `_lower_bound_s` (acquire to the audit row's `t`, or to the ledger's last `t`). A hold with `t` 0 or
+    absent at either end is `untimed` (a sandbox without coreutils writes 0). A `release` with nothing
+    open (a clock step put it before its acquire) is `unpaired`; a row with a non-numeric or non-finite
+    `t`, or an unhashable pid, tool or element, is `malformed` and skipped."""
+    rows, malformed, last_t = _hold_rows(ledger_rows)
     open_holds: dict = {}
     groups: dict = {"by_tool": {}, "by_element": {}}
-    for row in _hold_rows(ledger_rows):
+    unpaired = 0
+    for row in rows:
         key = _holder_key(row)
         if row["event"] == "acquire":
             open_holds.setdefault(key, []).append(row)
         elif open_holds.get(key):
-            _book_hold(groups, open_holds[key].pop(0), row, pid_to_element)
+            _book_hold(groups, open_holds[key].pop(0), row, last_t, pid_to_element)
+        elif row["event"] == "release":
+            unpaired += 1
+    for acquires in open_holds.values():
+        for acquire in acquires:
+            _book_hold(groups, acquire, None, last_t, pid_to_element)
     return {
-        kind: {
-            name: _hold_stats(spans, counts["untimed"], counts["audited"]) for name, (spans, counts) in named.items()
-        }
-        for kind, named in groups.items()
+        **{kind: {name: _hold_stats(group) for name, group in named.items()} for kind, named in groups.items()},
+        "unpaired": unpaired,
+        "malformed": malformed,
     }
 
 

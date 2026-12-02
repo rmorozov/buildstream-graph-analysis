@@ -394,10 +394,11 @@ class Harness:
         frame = sys._getframe(1)
         if "a" in mode and frame.f_code.co_name == "_append_row":
             row = frame.f_locals.get("row") or {}
-            if self._park("append", frame, event=row.get("event"), source=row.get("source")):
-                _raise("ENOSPC")
+            refused = self._park("append", frame, event=row.get("event"), source=row.get("source"))
             if row.get("event") == "final":
-                self._judge_final(row)
+                self._judge_final(row, landed=not refused)  # a refused row's verdict was still computed: judged
+            if refused:
+                _raise("ENOSPC")
         elif self._park("open", frame, path=str(path)):
             proc = _PROC_STAT.fullmatch(str(path))
             if proc:  # an unreadable stat proves nothing: the zombie its kill saw is excused
@@ -577,9 +578,8 @@ class Harness:
                     break
                 self.resume(actor.name, self._fault(actor))
 
-    #: Sites the walk pauses at but never faults, each a defect its own test replays: `_HolderTail.refresh`
-    #: answers a failed read with the tail it read last, as if current.
-    unfaulted = frozenset({("_HolderTail.refresh", "open")})
+    #: Sites the walk pauses at but never faults, each a defect its own test replays.
+    unfaulted: frozenset = frozenset()
 
     def _fault(self, actor):
         kinds = () if actor.key in self.unfaulted else FAULTS.get(actor.site)
@@ -641,7 +641,7 @@ class Harness:
             "MS": self.minted - surplus,
         }
 
-    def _judge_final(self, row):
+    def _judge_final(self, row, landed=True):
         """At the append: the row's verdict against the real vault and the controller's real pool."""
         vault, pool_n, verdict = self.count(self.vault), self.controller.pool, row.get("balanced")
         named = sum(row.get(k) or 0 for k in ("debt", "lent", "outstanding"))
@@ -652,9 +652,11 @@ class Harness:
             self.violations.append(f"a {row['source']} final row names {named} of a {pool_n - vault} shortfall")
         elif verdict is None and not row.get("unknown"):
             self.violations.append(f"a {row['source']} final row withholds its verdict and names no reason")
-        if row.get("vault") is not None:
+        if (
+            row.get("vault") is not None and row.get("outstanding") is not None
+        ):  # a broker's controller row may not read
             self._judge_dead(row)
-        if verdict is not None:
+        if verdict is not None and landed:
             self.final = row
 
     def _judge_dead(self, row):

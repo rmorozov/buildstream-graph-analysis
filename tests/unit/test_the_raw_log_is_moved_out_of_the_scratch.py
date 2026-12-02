@@ -193,6 +193,7 @@ def _stub_build(tmp_path, monkeypatch, make_log, then):
     project = tmp_path / "proj"
     project.mkdir(exist_ok=True)
     monkeypatch.setattr(tracer, "compile_hook", lambda d: None)
+    monkeypatch.setattr(tracer, "compile_token", lambda d: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda d: "/usr/bin/bwrap")
     monkeypatch.setattr(tracer, "write_bwrap_shim", lambda d: os.path.join(d, "bwrap"))
     monkeypatch.setattr(tracer, "probe_bwrap_shim", lambda p: None)

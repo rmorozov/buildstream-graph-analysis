@@ -32,8 +32,8 @@ bga_run_wrapped <flag_style> "$@"
 
 `bga_run_wrapped` does the rest: finds the real tool further down
 `PATH` (never itself — the second half below), reads a jobserver auth
-from `MAKEFLAGS`, acquires tokens non-blockingly, runs the real tool
-with that width, and returns exactly the tokens it held.
+from `MAKEFLAGS`, and hands the tokens to the helper below, which runs
+the real tool with that width and returns exactly the tokens it held.
 
 ## `<flag_style>`
 
@@ -85,14 +85,41 @@ under the real tool is a descendant, not a repeat, and any chain stops at
 copy produced in production once (32,000 processes, a container
 restart).
 
-## The token-return trap
+## The token helper (`BGA_TOKEN`)
 
-Tokens acquired must be returned even when the wrapped tool is killed:
-the reference sets `trap bga_release EXIT INT TERM HUP` immediately
-after acquiring, so the parent shell process (running the tool as a
-foreground job, not exec'ing into it for the token-holding styles)
-always gives them back. A wrapper that is itself killed (not its
-child) leaks until the next audit pass.
+A shell cannot read a token and record it as one step a signal cannot
+split, so the token-holding styles do not acquire in shell (`UX-1512`).
+After the argv-free work (finding the real tool, the `--help` probe) the
+wrapper execs `$BGA_TOKEN run --tool T --cap N --budget-ms M -- "$0" "$@"`
+in its own pid (`-- <shell> "$0" "$@"` when `$0` has no `/` or no +x, the
+shell running it re-reads it; a +x wrapper re-runs under its shebang's
+`/bin/sh` even when `bash` ran it). `BGA_TOKEN` is the static `bga-token` the capture
+compiles from `tools/native_trace/token.c` into its bind and sets in
+every sandbox that mounts a wrapper directory, in `replace` mode too.
+The helper:
+
+- blocks `CHLD` and every catchable signal whose default kills (`HUP`
+  `INT` `QUIT` `ABRT` `USR1` `USR2` `PIPE` `ALRM` `TERM` `STKFLT` `XCPU`
+  `XFSZ` `VTALRM` `PROF` `IO` `PWR`, the realtime ones) before anything
+  else - its own `SIGXFSZ` or `SIGPIPE` on a ledger append is that row
+  refused;
+- trusts the auth only when it names one FIFO (`st_dev` and `st_ino`),
+  else writes `unavailable` and grants width 1;
+- waits up to `BGA_WRAPPER_ACQUIRE_MS` for the vault, reads up to
+  `$BST_TRACE_WRAPPER_CAP` bytes in one `read`, and appends `acquire`;
+- forks the wrapper again with `BGA_TOKEN_GRANT=T:<helper pid>:<width>`,
+  which the wrapper honours only when it names its own tool and `$PPID`,
+  and execs the real tool at that width;
+- forwards a signal it receives to the tool, waits for the tool, appends
+  `release`, writes back exactly the bytes it read, then dies of the
+  signal it held, or exits with the tool's status.
+
+A `release` row the ledger refuses under an auditor
+(`BST_TRACE_JOBSERVER_AUDITED=1`) leaves the bytes to the audit's one
+refund and exits 1. Only SIGKILL still loses tokens, until the next
+audit pass. With `BGA_TOKEN` unset or not an executable file the wrapper writes
+`unavailable` and runs its tool on the implicit token. An operator's own
+wrapper may exec the same helper the same way.
 
 ## What `--wrapper-dir-mode` changes
 

@@ -4,9 +4,9 @@
 
 The pool's contract: who moves tokens, what each actor writes to the one
 ledger, how a client finds the pool, and what must hold when it stops.
-Read from `tools/jobserver/*.py`, `tools/native_trace/bwrap_shim.py` and
-every file under `tools/native_trace/wrappers/`; the code is the source, this page
-is the contract an extraction (`UX-1512`'s compiled client) keeps.
+Read from `tools/jobserver/*.py`, `tools/native_trace/bwrap_shim.py`,
+`tools/native_trace/token.c` and every file under `tools/native_trace/wrappers/`;
+the code is the source, this page the contract `token.c` (`UX-1512`'s compiled client) keeps.
 `tests/unit/test_the_protocol_names_every_row_kind.py` holds the two row
 tables below to the writers in both directions.
 
@@ -27,7 +27,7 @@ at `ceiling - 1` unless `--jobserver-seed` clamps it lower.
 
 | Actor | Where | What it does |
 |---|---|---|
-| wrapper client | `wrappers/_common.sh` | In a sandbox: reads the tool's tokens from the vault with one non-blocking `dd`, writes an `acquire` row, runs the tool, writes `release`, writes the bytes back. Traps `INT`, `TERM` and `HUP` so exit and signal share one cleanup |
+| wrapper client | `token.c`, `wrappers/_common.sh` | In a sandbox the wrapper execs `bga-token` (`$BGA_TOKEN`) in its own pid. It blocks `CHLD` and every catchable signal whose default kills (signal(7)'s Term and Core rows, realtime too, less `KILL` and the faults `SEGV` `BUS` `ILL` `FPE` `TRAP` `SYS`), waits up to `BGA_WRAPPER_ACQUIRE_MS` for the vault, reads the tool's tokens in one `read`, writes an `acquire` row, forks the tool, writes `release`, then writes back the bytes it read. A signal is forwarded to the tool and re-raised once the bytes are home; its own `SIGXFSZ` or `SIGPIPE` on a ledger append is the row refused (`EFBIG`, `EPIPE`) |
 | `PoolController` | `pool.py` | Owns the pool size. Every 0.25 s writes one control row and moves the pool by at most one token (`add`, `withdraw`); every 1 s audits leaks unless a `Broker` exists |
 | `Broker` | `pool.py` | Needs `--plan`. Every 0.1 s moves what the vault holds into the proxy FIFO of the running element with the least slack, drains a proxy when its sandbox exits, and is then the sole auditor of wrapper holders |
 | `AdmissionBroker` | `pool.py` | Ranks the sandbox starts waiting on an admission token (`bwrap_shim.py`) by slack and grants one token per request through the element's own admission FIFO |
@@ -51,8 +51,8 @@ the row, never the build. Two shapes share it.
 ### Controller actions
 
 A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
-`pool`, `action`, `reason`. `action` is one of four, written by
-`PoolController.tick`.
+`pool`, `action`, `cause`, `reason`. `action` is one of four, written by
+`PoolController.tick`; `cause` is one of the closed set below and `reason` is its free text (it embeds numbers).
 
 | Action | Meaning |
 |---|---|
@@ -61,19 +61,43 @@ A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
 | `withdraw` | One token read back and kept; `pool` fell by one |
 | `withdraw_held` | A withdrawal was due and every token was held; nothing moved |
 
+### Controller causes
+
+`CONTROLLER_CAUSES` in `pool.py` is this set. The report counts rows by `(action, cause)` in
+`jobserver_pool.decisions`, with `reversals`: a move against the previous move's direction within
+`REVERSAL_TICKS` (4, one second) control rows.
+
+| Cause | With action | Meaning |
+|---|---|---|
+| `no_sample` | `hold` | no CPU sample yet |
+| `in_band` | `hold` | busy cores within the band |
+| `pool_floor` | `hold` | overloaded with an empty pool |
+| `streak` | `hold` | underloaded, fewer than two samples in a row |
+| `tokens_idle` | `hold` | underloaded, but tokens sit unread in the vault |
+| `rss_unsettled` | `hold` | memory gate: a running job's peak not yet settled |
+| `rss_over` | `hold` | memory gate: one more job would not fit |
+| `vault_full` | `hold` | the vault took no token |
+| `vault_refused` | `hold` | the vault write failed |
+| `underload` | `add` | two samples below `capacity - 1` |
+| `memory_psi` | `withdraw`, `withdraw_held` | memory pressure over its bound |
+| `cpu_psi` | `withdraw`, `withdraw_held` | CPU pressure over its bound |
+| `busy_over` | `withdraw`, `withdraw_held` | busy cores above `capacity` |
+| `rss_over_width` | `withdraw` | the width already out does not fit the memory |
+
 ### Event rows
 
-Every other row has an `event`. `t` is `time.time()` in Python and
-`date +%s.%N` in a wrapper row (`date +%s` when that is not a number, `0`
-when neither is); `tokens` is a count of bytes. A `shortfall` field is present only when a refill landed fewer tokens
+Every other row has an `event`. `t` is `time.time()` in Python,
+`clock_gettime(CLOCK_REALTIME)` in `token.c` and `date +%s.%N` in a row the
+shell writes (`date +%s` when that is not a number, `0` when neither is);
+`tokens` is a count of bytes. A `shortfall` field is present only when a refill landed fewer tokens
 than it owed. A wrapper row always carries `inv` and `pidns` (possibly empty);
 a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 
 | Kind | Writer | File | Fields |
 |---|---|---|---|
-| `acquire` | wrapper client | `_common.sh` | `tool`, `pid`, `tokens` (bytes read, possibly 0), `t`, `inv`, `pidns`, `element`. Opens a holder |
-| `release` | wrapper client | `_common.sh` | the `acquire` fields; `tokens` is what the wrapper holds at exit. Written before the bytes go back; closes the holder |
-| `unavailable` | wrapper client | `_common.sh` | the `acquire` fields; the auth was not a pool the wrapper trusts, the tool runs on its implicit token |
+| `acquire` | wrapper client | `token.c` | `tool`, `pid`, `tokens` (bytes read, possibly 0), `t`, `inv`, `pidns`, `element`. Opens a holder |
+| `release` | wrapper client | `token.c` | the `acquire` fields; `tokens` is what the helper holds at exit. Written before the bytes go back; closes the holder |
+| `unavailable` | wrapper client | `token.c`, `_common.sh` | the `acquire` fields; the auth was not a pool the helper trusts, or the wrapper found no `$BGA_TOKEN`: the tool runs on its implicit token |
 | `admission_wait` | admission client | `bwrap_shim.py` | `element`, `pid`, `wait_us`, `t` |
 | `admission_release_refused` | admission client | `bwrap_shim.py` | `element`, `pid`, `tokens` (always 1), `error`, `t` |
 | `admission_grant` | `AdmissionBroker` | `pool.py` | `element`, `pid`, `t` |
@@ -99,11 +123,11 @@ A client learns the pool from the last `--jobserver-auth=` or
 
 | Style | Form | Client reads it by |
 |---|---|---|
-| `fifo:` | `--jobserver-auth=fifo:PATH` | opening `PATH`; trusted only when it is a FIFO |
-| `R,W` | `--jobserver-auth=R,W` | the inherited descriptors, reopened as `/dev/fd/R` and `/dev/fd/W`; trusted only when both are one pipe |
+| `fifo:` | `--jobserver-auth=fifo:PATH` | opening `PATH` read-write; trusted only when it is a FIFO and the opened file is that one (`st_dev`, `st_ino`) |
+| `R,W` | `--jobserver-auth=R,W` | the inherited descriptors, trusted only when both are one pipe (`st_dev`, `st_ino`); `R` reopened read-write through `/proc/self/fd`, a description of its own |
 | `--jobserver-fds` | `--jobserver-fds=R,W` | the same pair as `R,W`, the spelling of make below 4.2 |
 
-A value no check trusts is not a pool: the wrapper writes `unavailable` and
+A value no check trusts is not a pool: the helper writes `unavailable` and
 the tool runs on its implicit token. `bga capture run --jobserver-auth` picks
 `fd`, `fifo` or `auto` (the default; it resolves to `fd`) for the build, and `public: bga: jobserver-auth:` overrides one
 element (`off`, `fd`, `fifo`, `flto`; `docs/guides/jobserver.md`).
@@ -119,7 +143,7 @@ V + sum(P) + H  <=  pool  <=  ceiling - 1
 ```
 
 At quiescence the sum is equal, `V + sum(P) + H + U + D + O == pool`. An
-`acquire` the ledger refused opens no holder: the wrapper writes its bytes back
+`acquire` the ledger refused opens no holder: the helper writes its bytes back
 itself, so no term counts them. No token is minted (`surplus` names one that was) and none is lost without a
 row. Nothing moves after the `final` row.
 
@@ -136,7 +160,7 @@ reader takes the last `final` row. Its fields: `source`, `ceiling`, `pool`,
 
 `balanced` is `true` (every token is home), `false` (counted, and a token is
 missing, owed or minted) or `null`. `null` comes with an `unknown` string
-that says why. Only a row whose books were not read (the first three causes
+that says why. Only a row whose books were not read (the first four causes
 below) also nulls `pool`, `vault`, `lent`, `debt`, `holders`,
 `outstanding` and `refills`; the controller's such row lacks `surplus`,
 `idle_token_s`, `vault_empty_s` and `sampled_s` too. An uncounted pool is
@@ -150,7 +174,8 @@ and the rest, and `pool: null`.
 | a worker thread outlived stop()'s join and may still move tokens | a thread was still running at the join timeout |
 | a pool worker's stop() raised: what it moved after its last row is unread | `PoolShutdown` caught an exception in a step |
 | a pool FIFO could not be read at stop: the tokens in it are uncounted | the vault (`self.fd` for the controller, `global_fd` for the broker) failed one `FIONREAD` count, with no retry (`_READ_TRIES` bounds only reads of tokens); no admission proxy is counted at stop |
-| a broker owns the audit: its final row carries the verdict | the controller's row when a `Broker` ran; its counts are real and its `balanced` is `null`, the broker's row decides |
+| the ledger could not be read at stop: its holders are uncounted | the writer's read of the ledger's wrapper holders failed, and the row is its verdict's; a failed read is never the tail read last (`UX-1528`) |
+| a broker owns the audit: its final row carries the verdict | the controller's row when a `Broker` ran; its counts are real and its `balanced` is `null`, the broker's row decides; a failed read of the ledger there nulls only its `holders`, `debt` and `outstanding`, the broker reads for itself |
 | no controller final row: no pool to read the vault against | the broker's row with no controller row before it |
 
 A later writer inherits an earlier writer's `unknown`: once one actor may

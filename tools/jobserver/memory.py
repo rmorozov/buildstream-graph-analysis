@@ -157,7 +157,7 @@ def _descendants(root: int, children: dict[int, list[int]]) -> list[int]:
 
 class MemoryGate:
     """`withhold(pool)` is `None` when one more token fits, else the
-    ledger reason (`rss ...`) it is held for."""
+    `(cause, reason)` (`rss ...`) it is held for."""
 
     def __init__(
         self, trace_log: str, decisions: str, mem_available: Callable[[], Optional[int]], proc_root: str = "/proc"
@@ -231,14 +231,15 @@ class MemoryGate:
         per_job = max(max(live_max[e], self.finished_peak.get(e, 0)) for e in live_max)
         return per_job, len(live_max), available, live_total
 
-    def withhold(self, pool: int) -> Optional[str]:
+    def withhold(self, pool: int) -> Optional[tuple[str, str]]:
+        """`(cause, reason)` when one more token does not fit, else `None`."""
         measured = self._measure()
         if measured is None:
-            return self._unsettled
+            return ("rss_unsettled", self._unsettled) if self._unsettled else None
         per_job, live, available, live_total = measured
         jobs = pool + live + 1 + MEMORY_RESERVE_JOBS
         if per_job * jobs > available + live_total:
-            return f"rss {per_job}x{jobs}>{available}+{live_total}"
+            return "rss_over", f"rss {per_job}x{jobs}>{available}+{live_total}"
         return None
 
     def over(self, pool: int) -> bool:

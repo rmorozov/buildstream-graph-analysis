@@ -35,8 +35,16 @@ recipe reaches it too) finds `-jN` (N > 1) beside an inherited auth. It then run
 
 An idle relay strands at most one token. That bound is the price of a demand signal the jobserver protocol lacks.
 `-j1` stays a pin (serial, no relay); a bare `-j` (no number) joins the parent uncapped. `MAKEFLAGS += -jN` in a
-Makefile is out of the wrapper's reach: `UX-1542` still reports it. A switch (`--jobserver-subpool off|on`, default
-on once measured) leaves the old behaviour reachable.
+Makefile is out of the wrapper's reach: `UX-1542` still reports it.
+
+A hard ceiling can starve a wide make in a wide pool (`-j8` under a pool of 40 with the rest idle). Why `-jN` is
+hardcoded decides what widening costs: a memory cap (the memory gate already judges it), a Makefile racy above N
+(widening breaks builds), or habit (widening is free). So the width is a policy, not a constant:
+`--jobserver-subpool off|ceiling|widen|adaptive`. `ceiling` holds N; `widen` drops `-jN` and joins the parent;
+`adaptive` holds N and borrows past it only while the parent has an idle token and the memory gate is green, and
+returns borrowed tokens first. **`adaptive` is the default** (Ruslan, 2026-12-02: the jobserver in bst exists to
+gain performance, and BuildStream's own `max-jobs` 8 is already careful). The three-arm measurement below still
+lands with the row, to show the default costs nothing where `ceiling` would have been right.
 
 Record the decision on the protocol page, Version 4.
 
@@ -50,5 +58,10 @@ A pool of 4 and an element running `make -j8` over 16 one-second jobs: the peak 
 never 8, and the element's books close balanced. The same element under `-j2` peaks at 2 with a free pool of 4.
 SIGKILL the relay mid-build: the audit refunds every token it held. Mutations: let the relay pre-fill N-1 tokens
 (the idle-strand count rises past 1, red); drop the `-jN` without a relay (peak 4 under `-j2`, red).
+
+Three arms, `ceiling`, `widen`, `adaptive`, on an example whose sub-make runs `-j4` over work wide enough for 16, on
+the 4-core runner and a 16-core host, read by peak width, cores busy, memory peak and OOM count (never the wall
+alone): `adaptive` reaches `widen`'s peak when the pool is idle and `ceiling`'s when it is full. Mutation:
+`adaptive` borrows with the memory gate red (red).
 
 ## Outcome

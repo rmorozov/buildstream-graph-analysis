@@ -423,6 +423,8 @@ bga_refs() {
 bga_linker_scan() {
     # lld refuses a `--` (ELF) or parses past it (COFF), and reads no plugin: there is nothing to find.
     case $bga_style:$bga_tool in coff:* | *:ld.lld | *:lld | *:lld-link) return 0 ;; esac
+    # execve's limits are bytes: under a UTF-8 locale bash's ${#x} counts characters.
+    local LC_ALL=C
     bga_next=
     bga_ddk=0
     bga_dgi=0

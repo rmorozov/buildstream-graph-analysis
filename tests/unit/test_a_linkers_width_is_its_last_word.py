@@ -454,6 +454,17 @@ def test_an_inlined_at_file_fits_the_exec_s_own_budget(tmp_path, stack, words, p
     assert out.read_text().startswith(want)
 
 
+# Codex 10: the 128 KiB word limit is bytes - 70,000 two-byte characters pass it in any shell and locale.
+@pytest.mark.parametrize("shell", ["sh", "bash"])
+def test_a_word_over_the_exec_limit_is_measured_in_bytes(tmp_path, shell):
+    bin_dir, out = _argv_tool(tmp_path, "ld.gold")
+    (tmp_path / "r.rsp").write_text("-o out -u " + "\u00e9" * 70_000 + " -- e.o\n", encoding="utf-8")
+    env = {**_serial_env(bin_dir), "LC_ALL": "C.UTF-8"}
+    done = _run([shell, str(WRAPPERS / "ld.gold"), "@r.rsp"], cwd=tmp_path, env=env)
+    assert done.returncode == 0, done.stderr
+    assert out.read_text().startswith("--no-threads @r.rsp")
+
+
 def _gold_takes_a_value(gold, spelling, cwd):
     return f"{spelling}: missing argument" in _run([gold, spelling], cwd=cwd).stderr
 

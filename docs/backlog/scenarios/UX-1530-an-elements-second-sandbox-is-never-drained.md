@@ -72,11 +72,11 @@ $ sweep_tree.py <tree> 0 3000
 ```text
 $ python3 -m pytest -n 1 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py \
     tests/unit/test_an_exit_refund_the_vault_refused_is_a_debt_retried.py
-85 passed
+88 passed
 $ test_zz_attack.py, its marker names moved to nonces, r4 asserting no parse        # the same repros
 7 passed: r1b/r1c granted 3 after the stale marker; r2/r2b drained; r3 balanced; r5 listed as `c/a.bst`
 $ python3 -m tests.jobserver_harness 0 3000
-3 red of 3000: 2056, 2873 (class H), 2223 (class S)
+2 red of 3000: 2211, 2573, both class H        # 3 before the second review fix: 2056 2873 (H), 2223 (S)
 ```
 
 The shim draws a 64-bit nonce (`_resolve_kind_and_probe`), writes it in its decision row beside its pid, and names
@@ -89,17 +89,23 @@ twins are real sandboxes with rows and markers, and a shim is killed before its 
 Red seeds, by class, against 72a6d6d18 (`python3 -m tests.jobserver_harness`, `fin.py` books at the failure):
 
 - H, pre-existing: a dead host wrapper's (`('c', n)`) tokens neither refunded nor named at the final row - 94 on
-  72a6d6d18 and 6e27c8abf, 1133 and 1717 on 6e27c8abf, 2056 and 2873 now. No sandbox or proxy is involved.
-- S, new to the walk with real twins: a sandbox of an element starts and takes tokens left in the shared proxy after
-  the broker's decisions read, before it drains a sibling's exit; the drain books them as a dead holder's and
-  refunds them (2223: `_repay refunded 2 for ('E', 'b.bst'), which lost 0`). Any design reading decisions then
-  draining has the window; a row should own it.
+  72a6d6d18 and 6e27c8abf, 1133 and 1717 on 6e27c8abf, 2211 and 2573 now. No sandbox or proxy is involved.
+- S, fixed here: a sandbox of an element started and took tokens left in the shared proxy between the decisions
+  read and a sibling's drain, which booked them a dead holder's and refunded them (2223: `_repay refunded 2 for
+  ('E', 'b.bst'), which lost 0`). A drain now keeps what it found missing lent (`unclaimed`); a row for the element
+  read later claims it (`claimed`), else after `_CLAIM_READS` (1) more good read with none live it is refunded, and
+  stop refunds it all. K = 1: a shim writes its row before its sandbox runs, so any sibling that took tokens before
+  the drain has a whole row on disk, which the first read opened after the drain returns. No decisions file: at once.
+  Seed 2223 no longer replays it (the start-time reads moved the schedule; refund-at-once is 0 red of 3000), so the
+  hand interleaving `test_a_sibling_that_takes_proxy_tokens_before_the_drain_owns_them` is its guard.
 
-`_holder_is_gone` has no start time: a reused shim pid keeps a dead sandbox live until the reuser exits (no mint).
+Shim liveness (`_shim_is_gone`) is `_holder_is_gone` plus `/proc/<pid>/stat` field 22 against the start time read
+when the row was: a reused pid reads as gone. The holder audit keeps its own test. The harness gives every host pid
+a start time, a reused one a later one.
 
-### Mutations verified red and reverted (9)
+### Mutations verified red and reverted (13)
 
-Against the two files above (85 tests), `-n 1`, each file restored from a copy.
+Against the two files above (88 tests), `-n 1`, each file restored from a copy.
 
 | # | mutation | red |
 |---|---|---|
@@ -112,3 +118,7 @@ Against the two files above (85 tests), `-n 1`, each file restored from a copy.
 | M7 | the decision row without its nonce | 3: the marker test, each element |
 | M8 | every shim draws the same nonce | 1: `test_each_shim_draws_its_own_nonce` |
 | M9 | walk twins write no decision row | 2: concurrent twin, `the_walk_exits_one_of_two_live` |
+| M10 | refund the missing remainder at once | 2: the sibling interleaving, `refunded_after_one_read` |
+| M11 | no start-time comparison | 1: `test_a_shim_pid_reused_before_the_probe_reads_as_gone` |
+| M12 | a later row claims nothing | 1: the sibling interleaving |
+| M13 | unclaimed never expires | 2: `refunded_after_one_read`, `a_failed_read_at_a_sandbox_exit_closes_its_holders` |

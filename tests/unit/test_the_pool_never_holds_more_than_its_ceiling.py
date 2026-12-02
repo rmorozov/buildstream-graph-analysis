@@ -542,6 +542,62 @@ def test_a_shim_gone_without_its_marker_is_an_exit(tmp_path, monkeypatch):
     assert harness.final_rows()[-1]["balanced"] is True
 
 
+def test_a_sibling_that_takes_proxy_tokens_before_the_drain_owns_them(tmp_path, monkeypatch):
+    """UX-1530 review: a.bst starts and takes 2 between the broker's decisions read and its drain of a.bst#2's
+    exit; the drain reads back 1 and keeps 2 lent, which a.bst's row claims at the next read."""
+    harness = _one(tmp_path, monkeypatch, twins=("a.bst",))
+    harness.start_sandbox("a.bst#2")
+    harness.admit("a.bst#2", via=None)
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 3
+    harness.exit_sandbox("a.bst#2")
+    harness.run_to("broker", "read", "_drain_proxy")  # past the decisions read: a.bst's row comes too late for it
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    holder = harness.spawn("a.bst")
+    harness.take(holder, 2)
+    harness.tick("broker")
+    assert harness.broker.debt == {"a.bst": {"unclaimed": 2}} and harness.count(harness.vault) == 1
+    harness.tick("broker")
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "claimed")] == [2]
+    assert harness.broker.granted["a.bst"] == 3  # the 2 it claimed, and the 1 the vault held
+    harness.finish_client(holder)
+    harness.exit_sandbox("a.bst")
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True
+
+
+def test_a_missing_remainder_no_sandbox_claims_is_refunded_after_one_read(tmp_path, monkeypatch):
+    """UX-1530 review: a dead holder's 2, kept lent through one decisions read, then refunded as before."""
+    harness = _one(tmp_path, monkeypatch)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")
+    harness.take(harness.spawn("a.bst"), 2)
+    harness.exit_sandbox("a.bst")
+    harness.tick("broker")
+    assert harness.broker.debt == {"a.bst": {"unclaimed": 2}} and harness.count(harness.vault) == 1
+    harness.tick("broker")
+    assert harness.broker.debt == {} and harness.count(harness.vault) == 3
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "leaked")] == [2]
+
+
+def test_a_shim_pid_reused_before_the_probe_reads_as_gone(tmp_path, monkeypatch):
+    """UX-1530 review: a.bst's shim dies with no marker and a host process takes its pid; the start time differs."""
+    harness = _one(tmp_path, monkeypatch)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 3
+    shim = harness.sandboxes["a.bst"].shim
+    harness.kill_shim("a.bst")
+    harness.spawn(pid=shim)  # alive: `kill(pid, 0)` answers for it
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+
+
 def test_a_torn_last_decision_row_is_read_once_it_completes(tmp_path, monkeypatch):
     harness = _one(tmp_path, monkeypatch)
     harness.start_sandbox("a.bst")
@@ -756,6 +812,7 @@ _SITES = {
     ("_host_pid_namespace", "os.readlink"): (1, "patched to the host's namespace: a constant"),
     ("_holder_is_gone", "os.kill"): (1, PAUSED),
     ("_is_zombie", "open"): (1, PAUSED),
+    ("_start_time", "open"): (1, PAUSED),
     ("PoolController.__init__", "os.cpu_count"): (1, _SETUP),
     ("PoolController.__init__", "os.path.exists"): (2, _SETUP),
     ("PoolController.__init__", "open"): (1, _SETUP),
@@ -803,7 +860,7 @@ def test_the_walk_interleaves_and_faults_every_paused_site(tmp_path, monkeypatch
         if how in (PAUSED, UNFAULTED, _RETRIED)
     }
     seen = {}
-    for seed in range(50):
+    for seed in range(100):
         with monkeypatch.context() as patch:
             for site, marks in jobserver_harness.walk(tmp_path / str(seed), patch, seed).sites.items():
                 seen.setdefault(site, set()).update(marks)

@@ -215,7 +215,7 @@ class Harness:
         self.clients, self.acquirer, self.next_host, self.pid_map = [], {}, 3000, {}
         self.acquirers = {}  # key -> every client that wrote an acquire under it, a reused key's included
         self.free_pids, self.free_ns, self.next_ns, self.torn, self.seq = [], [], 4026532000, None, 0
-        self.nonces = 0
+        self.nonces, self.starts, self.born = 0, {}, 0  # starts: host pid -> its start time, a reused one's later
         self.complete = {}  # path -> rows whose write returned: a reader counting more read a torn one
         self.lost_withdraws = 0  # a withdraw row the disk refused: its proxy may strand one token until stop
         self.attempts = {"controller": {}, "broker": {}}  # this audit pass's refunds: key -> [owed, landed]
@@ -445,10 +445,11 @@ class Harness:
         """`/proc/<pid>/stat` from the virtual process table: `Z` for a zombie, `S` for a live pid."""
         proc = _PROC_STAT.fullmatch(path)
         pid = int(proc[1]) if proc else None
+        tail = f"1 1 0 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 {self.starts.get(pid, 0)}"  # field 22: when it started
         if pid in self._zombie_pids():
-            return io.StringIO(f"{pid} (sh) Z 1 1")
+            return io.StringIO(f"{pid} (sh) Z {tail}")
         if pid in self._host_pids():
-            return io.StringIO(f"{pid} (sh) S 1 1")
+            return io.StringIO(f"{pid} (sh) S {tail}")
         raise FileNotFoundError(errno.ENOENT, "no such process in the virtual table", path)
 
     def _members(self, proc="/proc"):
@@ -493,9 +494,15 @@ class Harness:
         if self.free_pids and self.rng is not None and self.rng.random() < REUSE_P:
             pid = self.rng.choice(sorted(self.free_pids))
             self.free_pids.remove(pid)
-            return pid
-        self.next_host += 1
-        return self.next_host
+        else:
+            self.next_host += 1
+            pid = self.next_host
+        return self._born(pid)
+
+    def _born(self, pid):
+        self.born += 1
+        self.starts[pid] = self.born  # later than any start so far
+        return pid
 
     def _alloc_ns(self):
         """A pid namespace's inode: nsfs recycles a freed one as `_alloc_pid` does a pid."""
@@ -658,7 +665,8 @@ class Harness:
         if whole != pool_n + mints:
             raise Violation(f"books {books} sum to {whole}, pool {pool_n}; last steps {self.trace[-12:]}")
         for element, fd in self.proxies.items():
-            lent = self.broker.granted[element] + self.broker.debt.get(element, {}).get("undrained", 0)
+            owed = self.broker.debt.get(element, {})
+            lent = self.broker.granted[element] + owed.get("undrained", 0) + owed.get("unclaimed", 0)
             out = self.count(fd) + sum(c.held for c in self.clients if c.alive and c.fifo == fd)
             if out > lent + self.minted_in.get(element, 0):
                 raise Violation(f"{element}'s proxy and holders have {out}, lent {lent}; last {self.trace[-12:]}")
@@ -794,7 +802,7 @@ class Harness:
         """A wrapper process: in `element`'s sandbox (its own pid namespace) or, with None, on the host - as
         `pid` when given, a reaped one's."""
         if element is None:
-            pid, inv, pidns, tag, fifo = pid or self._alloc_pid(), "", HOST_NS, "", self.vault
+            pid, inv, pidns, tag, fifo = self._born(pid) if pid else self._alloc_pid(), "", HOST_NS, "", self.vault
         else:
             box = self.sandboxes[element]
             pid, box.next_pid = box.next_pid, box.next_pid + 1

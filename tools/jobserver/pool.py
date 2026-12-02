@@ -101,6 +101,7 @@ _TAIL_MAX = 1 << 30  # UX-1528 review: one refresh reads at most this, and never
 
 #: UX-1457: how long one token write waits on a full FIFO before handing back the count that landed.
 _PUT_WAIT_S = 0.5
+_CLAIM_READS = 1  # UX-1530 review: a sandbox's row is written before it runs - the first read after a drain has it
 _UNREAD_POLLS = 10  # UX-1529 review: a decisions file unreadable this long no longer holds its markers' exits
 _STOP_GRACE_S = 1.0  # past a worker's own interval, before stop() stops waiting for it
 #: UX-1462 review 3: the counts a final row withholds when a worker thread outlived its join.
@@ -770,6 +771,20 @@ def _is_zombie(pid: int) -> bool:
     return stat.rpartition(")")[2].split()[:1] == ["Z"]
 
 
+def _start_time(pid: int) -> Optional[int]:
+    """UX-1530 review: `/proc/<pid>/stat`'s starttime (field 22); None when unreadable."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
+            return int(handle.read().rpartition(")")[2].split()[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _shim_is_gone(pid: int, start: Optional[int]) -> bool:
+    """UX-1530 review: `_holder_is_gone`, or a pid started since it was first seen - another process's now."""
+    return _holder_is_gone(pid) or start is not None and _start_time(pid) not in (start, None)
+
+
 def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
     """UX-1451: the outstanding holders judged gone, as `(key, tool, tokens,
     element)`, with at most one /proc scan shared by every namespaced
@@ -1270,6 +1285,9 @@ class Broker:
         self._done_seen: set = set()  # (element, nonce): a sandbox already exited
         self._live: dict[str, dict] = {}  # UX-1530: element -> {nonce: shim pid} of sandboxes not yet exited
         self._unread_polls = 0  # UX-1529 review: polls in a row the decisions file could not be read
+        self._good_reads = 0  # UX-1530 review: decisions reads that succeeded
+        self._unclaimed_at: dict[str, int] = {}  # element -> `_good_reads` when its unclaimed tokens were drained
+        self._stopping = False
         self._done_lock = threading.Lock()
         self._booked: set = set()  # (element, cause): an exit debt's incident row already written
         self.interval_s = JOBSERVER_BROKER_INTERVAL_S
@@ -1373,7 +1391,12 @@ class Broker:
             self._move(element, "undrained", "drain_back", back)
             surplus += got - back  # UX-1454: only what was granted goes home; more is a client minting tokens
         self._note_surplus_of(element, surplus)
-        self._move(element, "undrained", "sandbox_exit", self.debt.get(element, {}).get("undrained", 0))
+        missing = self.debt.get(element, {}).get("undrained", 0)
+        if missing and self.decisions_path and not self._stopping:  # UX-1530 review: a sibling may hold them
+            self._move(element, "undrained", "unclaimed", missing)
+            self._unclaimed_at[element] = self._good_reads
+            return
+        self._move(element, "undrained", "sandbox_exit", missing)
 
     def _move(self, element: str, source: str, cause: str, tokens: int = 1) -> None:
         if tokens > 0:
@@ -1401,7 +1424,7 @@ class Broker:
         holder's tokens; a later landing is a `repaid` row naming its cause, never a second incident.
         `undrained` tokens are still in the proxy: never refunded, only re-read (`_settle`)."""
         for cause, owed in sorted(self.debt.pop(element).items()):
-            if cause == "undrained":
+            if cause in ("undrained", "unclaimed"):
                 self._owe(element, cause, owed)
                 continue
             first = (element, cause) not in self._booked
@@ -1561,15 +1584,36 @@ class Broker:
         if read is None:
             return False
         rows, self._decisions_offset = read
+        self._good_reads += 1
         _log_malformed(self, "decisions", rows)
         for row in rows:
             element, decision = (row.get("element"), row.get("decision")) if row else (None, None)
             if element and decision and decision != JOBSERVER_PINNED:
+                pid = row.get("pid")
+                start = _start_time(pid) if isinstance(pid, int) else None
                 with self._done_lock:  # UX-1530: a sandbox is its (element, nonce); the pid is for liveness
-                    self._live.setdefault(element, {})[row.get("nonce")] = row.get("pid")
+                    self._live.setdefault(element, {})[row.get("nonce")] = (pid, start)
                 self.note_running(element, row.get("max_jobs"))
+                self._claim(element)
         self._decisions_read += len(rows)
         return True
+
+    def _claim(self, element: str) -> None:
+        """UX-1530 review: tokens a drain found missing are lent again to the sandbox started since."""
+        tokens = self.debt.get(element, {}).pop("unclaimed", 0)
+        self._unclaimed_at.pop(element, None)
+        if tokens:
+            self.granted[element] += tokens
+            self._log({"event": "claimed", "element": element, "tokens": tokens, "t": time.time()})
+        if element in self.debt and not self.debt[element]:
+            del self.debt[element]
+
+    def _expire_unclaimed(self) -> None:
+        """Unclaimed `_CLAIM_READS` reads after their drain, with no sandbox of the element live: a holder's, gone."""
+        for element, mark in list(self._unclaimed_at.items()):
+            if self._good_reads - mark >= _CLAIM_READS and not self._live.get(element):
+                del self._unclaimed_at[element]
+                self._move(element, "unclaimed", "sandbox_exit", self.debt.get(element, {}).get("unclaimed", 0))
 
     def _list_done(self) -> list:
         if not self.proxies_dir:
@@ -1602,8 +1646,8 @@ class Broker:
         return [
             (element, nonce)
             for element, live in list(self._live.items())
-            for nonce, pid in list(live.items())
-            if isinstance(pid, int) and _holder_is_gone(pid)
+            for nonce, (pid, start) in list(live.items())
+            if isinstance(pid, int) and _shim_is_gone(pid, start)
         ]
 
     def _exit_dead_shims(self, dead: list) -> None:
@@ -1641,6 +1685,7 @@ class Broker:
         if self._unread_polls == 0 or self._unread_polls >= _UNREAD_POLLS:
             self._scan_done(done)
         self._exit_dead_shims(dead)
+        self._expire_unclaimed()
         self._maybe_refresh_pid_to_element()
         self.tick(self.pid_to_element)
 
@@ -1667,12 +1712,15 @@ class Broker:
         if not self.stopped or peer_unknown:  # UX-1462 review 3: a writer may be mid-move - touch nothing
             self._write_final()
             return
+        self._stopping = True  # UX-1530 review: no sandbox runs after stop - nothing is left to claim
         self._scan_done()  # UX-1462 review 2: a sandbox that exited after the last poll drains before the books
         for element in [element for element, tokens in self.granted.items() if tokens]:
             self._live.pop(element, None)  # bst has exited by stop: a proxy still lent, its marker never written
             self.note_done(element)
         for element, fd in self.proxy_fds.items():  # UX-1462 review 3: a `+` after an exit refund is a second copy
             self._drain_proxy(element, fd)
+        for element in list(self._unclaimed_at):
+            self._move(element, "unclaimed", "sandbox_exit", self.debt.get(element, {}).get("unclaimed", 0))
         self._settle()
         self._audit_wrapper_leaks(self.pid_to_element)  # UX-1462: the same last audit, the broker's own
         self._write_final()

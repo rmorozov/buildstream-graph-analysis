@@ -51,6 +51,7 @@ NOT_THE_BIND = {
     ("tools/jobserver/pool.py", "read_mem_available_bytes", "path"): KERNEL,
     ("tools/jobserver/pool.py", "read_psi_some_avg10", "path"): KERNEL,
     ("tools/jobserver/pool.py", "_is_zombie", "f'/proc/{pid}/stat'"): KERNEL,
+    ("tools/jobserver/pool.py", "_start_time", "f'/proc/{pid}/stat'"): KERNEL,
     ("tools/jobserver/pool.py", "__init__", "ledger_path"): "truncated as the pool is made: " + BEFORE,
     ("tools/native_trace/bwrap_shim.py", "_regular_file", "path"): "the opener itself",
     ("tools/native_trace/bwrap_shim.py", "run_admitted", "pool_path"): FIFO,

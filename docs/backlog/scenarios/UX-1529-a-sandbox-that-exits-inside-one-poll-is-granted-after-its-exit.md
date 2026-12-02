@@ -64,9 +64,9 @@ $ sweep_tree.py 72a6d6d18-with-early-exits 0 500
 ```text
 $ python3 -m pytest -n 1 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py \
     tests/unit/test_an_exit_refund_the_vault_refused_is_a_debt_retried.py
-85 passed
+88 passed
 $ python3 -m tests.jobserver_harness 0 3000        # the sweep, committed with the review fix
-3 red of 3000 (classes in UX-1530's Outcome; none is this row's)
+2 red of 3000 (classes in UX-1530's Outcome; none is this row's)
 ```
 
 `poll` lists the markers, probes shim liveness (UX-1530), reads the decisions, then applies the listed exits. A
@@ -80,7 +80,7 @@ asserts both cases with liveness unsure (`kill` refused), the only state in whic
 
 ### Mutations verified red and reverted (4)
 
-Against the two files above (85 tests), `-n 1`, `pool.py` restored from a copy.
+Against the two files above (85 tests at 9f7b5633a), `-n 1`, `pool.py` restored from a copy.
 
 | # | mutation | red |
 |---|---|---|

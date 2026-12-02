@@ -144,10 +144,8 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
     its interval is closed at the element's span end when one is known
     and counted as open either way.
     """
-    ordered = sorted(
-        ((_t_us(t), event, holder, tokens) for event, holder, t, tokens in events if _t_us(t) is not None),
-        key=lambda row: row[0],
-    )
+    timed = [(t_us, event, holder, tokens) for event, holder, t, tokens in events if (t_us := _t_us(t)) is not None]
+    ordered = sorted(timed, key=lambda row: row[0])
     held: dict = {}
     series: list = []
     for t_us, event, holder, tokens in ordered:

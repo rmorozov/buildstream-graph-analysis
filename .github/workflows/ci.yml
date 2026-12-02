@@ -2090,6 +2090,13 @@ jobs:
           mkdir -p "$OUT"
           "$PROJ/stage_applets.sh"
           rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          # The pool withdraws above PSI avg10 10: wait out the previous example's pressure (up to 90 s) or the wrappers get no token to leak.
+          for _ in $(seq 90); do
+            p=$(sed -n 's/^some avg10=\([0-9.]*\).*/\1/p' /proc/pressure/cpu 2>/dev/null || true)
+            awk -v p="${p:-0}" 'BEGIN { exit !(p < 5) }' && break
+            sleep 1
+          done
+          echo "cpu pressure avg10 before the capture: ${p:-absent}"
           bga capture run --run-dir "$OUT/run" --jobserver 4 \
             --invocation-log "$OUT/invocations.jsonl" \
             "$PROJ" "$OUT/plane2.json" -- bst build all.bst

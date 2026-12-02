@@ -1,7 +1,7 @@
 # Round 180 - the jobserver's second round of corner cases: ten rows in four tracks
 
 Run on 2026-12-01 (the jobserver scenario doc, round two). Stacked on round 179 (PR #359); #359's review
-fixes are merged in at `9894b8fa`. The rows are the shaped list's round two (rows 9, 8, 13, 6, 5, 15, 16,
+fixes are merged in at #362's 9894b8fa, squashed into `2a97919a`. The rows are the shaped list's round two (rows 9, 8, 13, 6, 5, 15, 16,
 12, 10, 20). The gap and close numbers are in each row's Outcome.
 
 ```text
@@ -33,7 +33,7 @@ index         dev_close_task.py --counts: 1382 scenarios, 13 open, 1369 closed
 
 Resumes: A once, for nine verifier findings; C twice (a wording and stop audit, then the seam guard);
 D twice; B's commit hook refused `UX-1461` while its README rows were absent, and the session committed it
-with the closed rows (`a960be41`).
+with the closed rows (#362's a960be41, squashed into `2a97919a`).
 
 ## Verifier holds
 
@@ -48,18 +48,18 @@ Every hold below was fixed before merge.
 
 ## Integration seams
 
-- Track A's tail against track C's final rows: both write holder state. Guard: `tests/unit/test_the_report_says_whether_the_pool_balanced_its_books.py`, added in `f4a89b99` (`UX-1462`).
+- Track A's tail against track C's final rows: both write holder state. Guard: `tests/unit/test_the_report_says_whether_the_pool_balanced_its_books.py`, added in #362's f4a89b99, squashed into `2a97919a` (`UX-1462`).
 - `#359`'s send-home of a full proxy's rest is replaced by owed-rest, agreed on `#359`'s thread.
-- A `closed` row rule: the tail closes a holder on a `closed` row. Guard: `tests/unit/test_the_leak_audit_reads_each_row_once.py`, in `359e221d` (`UX-1459`).
+- A `closed` row rule: the tail closes a holder on a `closed` row. Guard: `tests/unit/test_the_leak_audit_reads_each_row_once.py`, in #362's 359e221d, squashed into `2a97919a` (`UX-1459`).
 
 ## Selector ceiling
 
 The integrator stopped on track D's selector ceiling. `UX-1465`'s `bga.cli` guard raised
-`tests/unit/test_the_loop_stays_fast.py` `CEILING["max"]` from 227 to 228 over 924 (`a960be41`).
+`tests/unit/test_the_loop_stays_fast.py` `CEILING["max"]` from 227 to 228 over 924 (#362's a960be41, squashed into `2a97919a`).
 
 ## Sizes
 
-`6b7e5c90` adopts the growth in `tests/quality_reference.json`: `bga/cli.py` 4091 to 4088, `tools/bga_snapshot.py`
+#362's 6b7e5c90, squashed into `2a97919a` adopts the growth in `tests/quality_reference.json`: `bga/cli.py` 4091 to 4088, `tools/bga_snapshot.py`
 2128 to 2130, `tools/bst_native_build_tracer.py` 11569 to 11590 (longest function 620 to 621). Its message
 records `pool.py` at 1393 lines after `#359`'s merge, and two new `tools/jobserver` modules.
 
@@ -81,7 +81,7 @@ records `pool.py` at 1393 lines after `#359`'s merge, and two new `tools/jobserv
 
 ## Deviations
 
-- `UX-1461` was committed by the session, not the track, after the commit hook refused it without its README rows (`a960be41`).
+- `UX-1461` was committed by the session, not the track, after the commit hook refused it without its README rows (#362's a960be41, squashed into `2a97919a`).
 
 ## Agents
 

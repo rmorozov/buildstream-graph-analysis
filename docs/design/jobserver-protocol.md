@@ -181,6 +181,20 @@ the tool runs on its implicit token. `bga capture run --jobserver-auth` picks
 `fd`, `fifo` or `auto` (the default; it resolves to `fd`) for the build, and `public: bga: jobserver-auth:` overrides one
 element (`off`, `fd`, `fifo`, `flto`; `docs/guides/jobserver.md`).
 
+## Pool escapes
+
+The hook writes the auth a process inherited on its START line, `jsauth=<word>[@<ino>]`: the
+last `--jobserver-auth=` or `--jobserver-fds=` word of `MAKEFLAGS`, and the FIFO's inode when the
+`fifo:` path, or both fds as one pipe, resolve. A sandbox root's is the injected auth. A process
+is under a **foreign** pool when its inode differs from the root's (both resolved), else when its
+word does; make 4.4's `-2,-2` (its fds closed for a plain recipe) is no pool. An **escape** is the
+process that minted a foreign pool, or a make whose argv carries `-jN` (N > 1) beside the root's
+auth. `tools/native_trace/pool_escapes.py` classifies; the Plane 2 report's `jobserver_escapes`
+names each per element with its width (argv's N, else unknown), its parent and its foreign
+descendants' CPU. make 4.4.1 prints `-jN forced in submake: resetting jobserver mode.` (or `in
+makefile`); 4.2.1 prints `-jN forced in submake: disabling jobserver mode.` and keeps a Makefile's
+`MAKEFLAGS += -jN` in the pool, so it escapes on argv alone (`UX-1542`).
+
 ## The conservation invariant
 
 Name the tokens: `V` in the vault, `P` in the proxies, `H` held by live

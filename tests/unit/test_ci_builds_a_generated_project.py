@@ -169,6 +169,7 @@ class TestTheCensusCanBeToldAboutARunOutsideTheTree:
             "jobs-waiting",
             "serial-stretch",
             "native-finding-on-every-element",
+            "pool-escape",
         }
         for name in census.UNREACHABLE:
             assert name in FINDING_READERS, name

@@ -825,6 +825,14 @@ _CLAIMS = {
         ),
         (),
     ),
+    "pool-escape": (
+        (),
+        _unconditional(
+            "Published when a Plane 2 capture's `jobserver_escapes` names a process that left its sandbox's pool: "
+            "a process under an auth other than the sandbox root's, or a make with `-jN` (N > 1) beside it."
+        ),
+        (),
+    ),
     "native-finding-on-every-element": (
         (),
         _unconditional(

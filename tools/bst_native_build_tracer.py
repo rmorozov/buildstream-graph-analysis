@@ -163,6 +163,7 @@ __all__ = [
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
+from .native_trace import pool_escapes
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -1808,6 +1809,39 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
     except OSError:
         return {}, {}
     return tool_pids, ends
+
+
+def read_jobserver_escapes(raw_log_path: str) -> Optional[dict]:
+    """UX-1542: `{element: [escape, ...]}` (`pool_escapes`), or None when no START carried `jsauth=`."""
+    fold = pool_escapes.Fold()
+    try:
+        with _open_maybe_gzipped(raw_log_path) as handle:
+            for line in handle:
+                if not line.startswith(("START ", "END ")):
+                    continue
+                if line[0] == "E" and not fold.authed:
+                    continue  # no auth seen yet: no END can belong to an escape's descendants
+                line = line.rstrip("\r\n")
+                head = _parse_event_head_fast(line) or _parse_event_head(line)
+                if head is None:
+                    continue
+                event, fields, element, invocation, rusage, source, _exit, cmd, jsauth = head
+                if source != "hook":
+                    continue  # the spine's record of the same pid carries no auth and is no exec
+                sandbox = invocation or element
+                try:
+                    pid, ppid = int(fields["pid"]), int(fields["ppid"])
+                except (KeyError, ValueError):
+                    continue
+                if event == "START":
+                    fold.start(sandbox, (element, pid, ppid, cmd, jsauth))
+                elif {"utime", "stime"} <= rusage.keys():
+                    fold.end(sandbox, pid, int(round((rusage["utime"] + rusage["stime"]) * 1e6)))
+                else:
+                    fold.end(sandbox, pid, None)
+    except OSError:
+        return None
+    return fold.escapes() if fold.authed else None
 
 
 class JobserverReads:
@@ -3549,6 +3583,7 @@ def _parse_event_head(line: str):
     # with an empty command line.
     source = "hook"
     exit_status = None
+    jsauth = None
     while not remaining.startswith("cmd="):
         next_space = remaining.find(" ")
         if next_space == -1:
@@ -3557,6 +3592,10 @@ def _parse_event_head(line: str):
         key, _, value = token.partition("=")
         if key == "src":
             source = value
+            remaining = candidate
+            continue
+        if key == "jsauth":  # UX-1542: the jobserver auth a START inherited
+            jsauth = value
             remaining = candidate
             continue
         if key == "exit":
@@ -3572,7 +3611,7 @@ def _parse_event_head(line: str):
         remaining = candidate
 
     cmd = remaining[4:] if remaining.startswith("cmd=") else ""
-    return event, fields, element, invocation, rusage, source, exit_status, cmd
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth
 
 
 def _parse_event_head_fast(line: str):
@@ -3602,10 +3641,13 @@ def _parse_event_head_fast(line: str):
     rusage: dict[str, float] = {}
     source = "hook"
     exit_status = None
+    jsauth = None
     for token in tokens[at:]:
         key, _, value = token.partition("=")
         if key == "src":
             source = value
+        elif key == "jsauth":
+            jsauth = value
         elif key == "exit":
             exit_status = value
         elif key in _RUSAGE_INT_KEYS or key in _RUSAGE_KEYS:
@@ -3615,7 +3657,7 @@ def _parse_event_head_fast(line: str):
                 return None
         else:
             return None
-    return event, fields, element, invocation, rusage, source, exit_status, cmd
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth
 
 
 def stream_trace_events(lines, total_lines: Optional[int] = None):
@@ -3645,7 +3687,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
         head = _parse_event_head_fast(line) or _parse_event_head(line)
         if head is None:
             continue
-        event, fields, element, invocation, rusage, source, exit_status, cmd = head
+        event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth = head
         # UX-1240: a record lives until the sort; its repeated strings are shared.
         element = sys.intern(element)
         if invocation is not None:
@@ -11461,6 +11503,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # `jobserver*` key - stays here rather than in `report_block`.
                 report["project_max_jobs"] = project_max_jobs
                 report["jobserver_seed_bound"] = jobserver_seed_bound
+                report["jobserver_escapes"] = read_jobserver_escapes(raw_log_path) if args.jobserver else None
                 with open(args.output, "w", encoding="utf-8") as f:
                     json.dump(report, f, indent=2)
                 # UX-296: and the two capacity scalars the store's aggregate

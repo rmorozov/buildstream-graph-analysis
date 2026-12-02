@@ -453,11 +453,19 @@ bga_linker_scan() {
     # A value-taking option with nothing after it: gold refuses the link, and ours must not become its value.
     if [ -n "$bga_next" ] && [ "$bga_dd" = 0 ]; then bga_dd=$bga_dgi; fi
     [ "$bga_ddk" != 0 ] || return 0
-    # The `--` is inside @file `$bga_dd`: its words, for `bga_refs`, unless they pass 1 MiB (half of ARG_MAX at an 8 MiB stack).
+    # The `--` is inside @file `$bga_dd`: its words, for `bga_refs`, while argv and env stay within half the kernel's
+    # ARG_MAX (stack rlimit / 4, at least 128 KiB) and 1 MiB.
+    bga_cap=1048576 bga_v=$(ulimit -s 2>/dev/null) || bga_v=
+    case $bga_v in
+        '' | *[!0-9]*) ;;
+        *) bga_v=$((bga_v * 256)); [ "$bga_v" -ge 131072 ] || bga_v=131072; [ $((bga_v / 2)) -ge "$bga_cap" ] || bga_cap=$((bga_v / 2)) ;;
+    esac
+    bga_v=$(export -p) bga_cap=$((bga_cap - ${#bga_v}))
+    for bga_v do bga_cap=$((bga_cap - ${#bga_v} - 9)); done
     eval "bga_f=\${$bga_dd}"
     bga_mode=collect bga_k=0 bga_size=0 bga_ats=0 bga_bsl=0
     bga_at "${bga_f#@}" 0 || :
-    if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt 1048576 ] || { [ "$bga_bsl" = 1 ] && [ "${bga_gram:-}" = unknown ]; }; then bga_ddk=0 bga_dd=$bga_ddhold; fi
+    if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt "$bga_cap" ] || { [ "$bga_bsl" = 1 ] && [ "${bga_gram:-}" = unknown ]; }; then bga_ddk=0 bga_dd=$bga_ddhold; fi
 }
 
 # bga_at <file> <depth>: expand @file as libiberty's expandargv does, or fail and leave it a literal word.

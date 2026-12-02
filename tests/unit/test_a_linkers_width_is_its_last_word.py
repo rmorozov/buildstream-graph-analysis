@@ -436,6 +436,24 @@ def test_a_measured_gold_keeps_ours_after_a_backslash_at_file(tmp_path, version,
     )
 
 
+# Codex 9: ARG_MAX is a quarter of the stack rlimit, so an @file inlined under 8 MiB stays an @file under 1 MiB.
+# The budget is half of it, less the env: 500 words fit 1 MiB of stack alone, not beside 80 KB of env.
+INLINED, KEPT = "-o out --no-threads -- ", "--no-threads @r.rsp"
+
+
+@pytest.mark.parametrize(
+    "stack,words,pad,want",
+    [("8192", 3500, 0, INLINED), ("1024", 3500, 0, KEPT), ("1024", 500, 0, INLINED), ("1024", 500, 80_000, KEPT)],
+)
+def test_an_inlined_at_file_fits_the_exec_s_own_budget(tmp_path, stack, words, pad, want):
+    bin_dir, out = _argv_tool(tmp_path, "ld.gold")
+    (tmp_path / "r.rsp").write_text("-o out -- " + " ".join(["./" * 40 + "e.o"] * words) + "\n")
+    env = {**_serial_env(bin_dir), "BGA_PAD": "x" * pad}
+    done = _run(["sh", "-c", f"ulimit -s {stack} && exec ld.gold @r.rsp"], cwd=tmp_path, env=env)
+    assert done.returncode == 0, done.stderr
+    assert out.read_text().startswith(want)
+
+
 def _gold_takes_a_value(gold, spelling, cwd):
     return f"{spelling}: missing argument" in _run([gold, spelling], cwd=cwd).stderr
 

@@ -594,14 +594,14 @@ bga_word() {
     [ "$bga_dd" = 0 ] || return 0
     case $bga_next in
         '') ;;
-        plugin) bga_plugin=$1 bga_next=; return 0 ;;
+        plugin) bga_plugin=$1 bga_ltojobs=0 bga_next=; return 0 ;;
         popt) case $1 in jobs=*) bga_ltojobs=1 ;; esac; bga_next=; return 0 ;;
         *) bga_next=; return 0 ;;
     esac
     case $1 in
         --) bga_dd=$bga_i bga_ddk=$bga_k ;;
         -plugin | --plugin) bga_next=plugin ;;
-        -plugin=* | --plugin=*) bga_plugin=${1#*=} ;;
+        -plugin=* | --plugin=*) bga_plugin=${1#*=} bga_ltojobs=0 ;;
         -plugin-opt=jobs=* | --plugin-opt=jobs=*) bga_ltojobs=1 ;;
         -plugin-opt | --plugin-opt) bga_next=popt ;;
         -*=* | -EL | -dy | -pie | --?) ;;

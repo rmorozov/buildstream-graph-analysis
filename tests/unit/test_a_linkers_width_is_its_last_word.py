@@ -156,6 +156,15 @@ def test_thinlto_jobs_follow_the_pooled_width(tmp_path):
             "-plugin /l/LLVMgold.so --plugin /g/liblto_plugin.so a.o",
             "-plugin /l/LLVMgold.so --plugin /g/liblto_plugin.so a.o --no-threads",
         ),
+        # Codex 8: a jobs= belongs to the plugin before it, so LLVMgold's never makes GCC's last plugin take ours.
+        (
+            "-plugin /l/LLVMgold.so -plugin-opt=jobs=8 -plugin /g/liblto_plugin.so a.o",
+            "-plugin /l/LLVMgold.so -plugin-opt=jobs=8 -plugin /g/liblto_plugin.so a.o --no-threads",
+        ),
+        (
+            "-plugin /l/LLVMgold.so -plugin-opt jobs=8 --plugin=/g/liblto_plugin.so a.o",
+            "-plugin /l/LLVMgold.so -plugin-opt jobs=8 --plugin=/g/liblto_plugin.so a.o --no-threads",
+        ),
         ("@o.rsp a.o", "@o.rsp a.o --no-threads"),
         ("a.o -- b.o", "a.o --no-threads -- b.o"),  # past `--` gold reads only files
         # Codex 3: gold reads an @file in place, so a plugin it names is the plugin, and a `--` in it ends the options.

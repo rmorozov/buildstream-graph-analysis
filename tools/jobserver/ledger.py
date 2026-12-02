@@ -410,10 +410,11 @@ def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iter
     `closed` row ends it, then `("end", unpaired, malformed, last_t, open_holds)`. A hold is `(start, names,
     index)`, the row itself not kept. Rows are taken in `(t, file position)` order, an untimed row keeping
     the previous row's `t`, through an `_ORDER_WINDOW`-row heap: exact while no row is written that many rows
-    out of `t` order."""
+    out of `t` order; a row keyed before one already taken is counted in `out_of_order`, since it may mispair."""
     window: list = []
     pairing = _Pairing(pid_to_element)
-    malformed, last, latest = 0, 0.0, 0.0
+    malformed = out_of_order = 0
+    last, latest, taken = 0.0, 0.0, (-math.inf, -1)
     for seq, raw in enumerate(ledger_rows or []):
         read = _hold_row(raw)
         malformed += read == ()
@@ -421,13 +422,16 @@ def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iter
             continue
         t, row = read
         latest, last = max(latest, t), t or last
+        out_of_order += (last, seq) < taken  # keyed before a row already paired: it may pair with the wrong hold
         heapq.heappush(window, (last, seq, row))
         if len(window) > _ORDER_WINDOW:
-            yield from pairing.take(heapq.heappop(window)[2])
+            oldest = heapq.heappop(window)
+            taken = oldest[:2]
+            yield from pairing.take(oldest[2])
     while window:
         yield from pairing.take(heapq.heappop(window)[2])
     still_open = [hold for held in pairing.opens.values() for hold in held]
-    yield ("end", pairing.unpaired, malformed, latest, still_open)
+    yield ("end", pairing.unpaired, malformed, latest, still_open, out_of_order)
 
 
 def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[dict] = None) -> dict:
@@ -440,7 +444,8 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
     absent at either end is `untimed` (a sandbox without coreutils writes 0). A `release` with nothing
     open (a clock step put it before its acquire) is `unpaired`; a row with a non-numeric or non-finite
     `t`, an unhashable pid, a tool or element not a string, or an `acquire`/`release` whose `tokens` is not an
-    int, is `malformed` and skipped; a zero-token `acquire` or `release` is neither.
+    int, is `malformed` and skipped; a zero-token `acquire` or `release` is neither. A row written more than
+    `_ORDER_WINDOW` rows behind its `t` order is `out_of_order`: paired late, it may close the wrong hold.
 
     UX-1524: two streamed passes, so `ledger_rows` is re-iterable. The first keeps each group's completed
     durations as 8-byte floats and one byte per hold saying whether it completed; the second sweeps
@@ -448,7 +453,7 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
     ledger_rows = _reiterable(ledger_rows)
     groups: dict = {"by_tool": {}, "by_element": {}}
     completed = bytearray()
-    unpaired = malformed = 0
+    unpaired = malformed = out_of_order = 0
     for event in _paired_holds(ledger_rows, pid_to_element):
         if event[0] == "open":
             completed.append(0)
@@ -456,7 +461,7 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
             _, hold, end_event, end = event
             completed[hold[2]] = _book_hold(groups, hold, end_event, end)
         else:
-            _, unpaired, malformed, last_t, still_open = event
+            _, unpaired, malformed, last_t, still_open, out_of_order = event
             for hold in still_open:
                 _book_hold(groups, hold, None, last_t)
     peaks: dict = {}
@@ -474,6 +479,7 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
         },
         "unpaired": unpaired,
         "malformed": malformed,
+        "out_of_order": out_of_order,
     }
 
 

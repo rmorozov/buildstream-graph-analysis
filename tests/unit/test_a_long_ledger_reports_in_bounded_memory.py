@@ -5,18 +5,20 @@ reductions `plane2/v4` publishes, malformed rows rejected alike.
 """
 
 import json
+import random
 import tracemalloc
 
 import pytest
 
 from bga.correlate import compute_jobserver_block
-from bga.plane2 import JOBSERVER_REDUCTIONS, SCHEMA, jobserver_reductions
+from bga.plane2 import JOBSERVER_REDUCTIONS, SCHEMA, _reduce_ledger, jobserver_reductions
 from tools.bga_timeline import jobserver_pool_series
 from tools.jobserver import report_block
 from tools.jobserver._jsonl import jsonl_rows
 from tools.jobserver.ledger import (
     JOBSERVER_SERIES_CAP,
     _width_series,
+    ledger_reductions,
     summarize_jobserver_holds,
     summarize_jobserver_tokens_by_element,
     tokens_by_element,
@@ -224,6 +226,46 @@ def test_a_row_far_out_of_order_still_draws_the_series_in_t_order():
         record["tokens_held_series"] == whole[:JOBSERVER_SERIES_CAP] and record["tokens_series_open"] == open_intervals
     )
     assert record["tokens_held_series"][0] == [50_000_000, 3]
+
+
+_VALUES = [None, True, False, 0, 1, 3, -2, 2.5, float("nan"), float("inf"), "3", "e.bst", 7, [1], {"x": 1}]
+
+
+def _random_row(rng):
+    """A tick or an admission wait whose every field may be malformed, or a row of neither kind."""
+    kind = rng.random()
+    if kind < 0.45:
+        row = {"action": "hold", "busy_cores": rng.choice([*_VALUES, 1.0, 6.5, 7.0, 8.0])}
+        row.update(pool=rng.choice([*_VALUES, 0, 0, 2, 2]), t_us=rng.choice([*_VALUES, T0_US, T0_US + 1000]))
+    elif kind < 0.9:
+        row = {"event": "admission_wait", "element": rng.choice([*_VALUES, "a.bst"]), "wait_us": rng.choice(_VALUES)}
+    else:
+        row = rng.choice(["x", 3, {"event": "acquire", "pid": 1, "tokens": 1, "t": 1.0}])
+    for key in [key for key in row if rng.random() < 0.05] if isinstance(row, dict) else []:
+        del row[key]
+    return row
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_the_two_reducers_agree_on_any_ledger(seed):
+    """`tools` stands alone (UX-1466) and `bga` never imports it, so the reduction is written twice; same input,
+    same four outputs, malformed rows included."""
+    rng = random.Random(seed)
+    rows = [_random_row(rng) for _ in range(rng.randint(0, 200))]
+    capacity = rng.choice([None, 0, 4, 8])
+    assert ledger_reductions(rows, capacity) == _reduce_ledger(rows, capacity)
+
+
+def test_a_row_written_behind_the_pairing_window_is_counted():
+    rows = [
+        _wrapper(event, n, 100.0 + n + (event == "release") * 0.5)
+        for n in range(600)
+        for event in ("acquire", "release")
+    ]
+    assert summarize_jobserver_holds([*rows[:-2], rows[-1], rows[-2]]) == summarize_jobserver_holds(rows)
+    late = _wrapper("release", 999, 99.0)
+    holds = summarize_jobserver_holds([*rows, late, _wrapper("acquire", 999, 98.0)])
+    assert holds["out_of_order"] == 2 and holds["unpaired"] == 1
 
 
 if __name__ == "__main__":  # the hand measurement: `python3 -m tests.unit.<this module> ticks|holds ROWS ...`

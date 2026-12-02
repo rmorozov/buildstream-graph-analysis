@@ -122,6 +122,12 @@ The guard runs at 10k/50k rows of each shape, tracemalloc not RSS: ticks within 
 | pair in file order; peak without its heap; no disorder rebuild | t-order pairing x2; tie peak; far-late row | 2 / 1 / 1 failed |
 | v3 fallback: no shares / no waits / timeline every tick | correlate / correlate, waits / timeline | 1 / 2 / 1 failed |
 | CLI derives from the raw list only | `test_reads_the_admission_wait_a_v4_report_publishes` | 1 failed, 4 passed |
+| one copy only: bool or NaN `busy_cores`, float `wait_us`, series without its last tick | the two reducers agree (40 seeds) | 18 / 32 / 31 / 8 failed |
+| `out_of_order` never counted / every row counted | the row behind the window | 1 failed each |
+
+`jobserver_holds.out_of_order` counts a row written more than 1,024 rows behind its `t` order, which may mispair.
+`tools/jobserver` imports no `bga` (UX-1466), so the reduction stays in two copies, held equal on 40 seeded
+ledgers of malformed rows.
 
 Surfaces beyond the Decision's list, all the `plane2/v4` bump's chain: `bga/{bundle,disclosure,run_store,schemas}.py`;
 spec 32, `architecture.md`, `json-contracts.md`, `anonymized-bundle.md`, `in-step-parallelism.md`; `CHANGELOG.md`'s

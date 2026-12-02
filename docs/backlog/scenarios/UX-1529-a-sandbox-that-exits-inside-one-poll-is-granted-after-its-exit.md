@@ -54,34 +54,47 @@ Invariant: every token granted to a proxy is drained, by a later exit or at stop
 $ python3 -m pytest -n 1 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py \
     -k "inside_one_poll or decisions_read_failed or seeded_walk"      # the new tests and harness on 72a6d6d18's pool.py
 [before the listing]   E   assert (3 == 0)              # granted 3 after its exit, never drained
-[after the listing]    Stall: broker never reached open _read_rows       # the read had no name of its own
-decisions_read_failed  Stall: broker never reached open _read_rows
 3 failed, 20 passed     # the 20 committed walk seeds miss it
-$ many.py 0 500         # walk(seed), exit_undecided dropped, 72a6d6d18's pool.py
+$ sweep_tree.py 72a6d6d18-with-early-exits 0 500
 16 red of 500: 15 "surplus 3 > the 0 clients minted" (36 51 61 75 120 146 148 ...), 1 seed 94 (below)
 ```
 
 ### The close, measured
 
 ```text
-$ python3 -m pytest -n 1 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py
-57 passed
-$ many.py 0 500         # the same walk, this pool.py
-1 red of 500: seed 94 "a controller final row names 0 of a 6 shortfall" - red on 72a6d6d18 with exit_undecided kept
+$ python3 -m pytest -n 1 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py \
+    tests/unit/test_an_exit_refund_the_vault_refused_is_a_debt_retried.py
+85 passed
+$ python3 -m tests.jobserver_harness 0 3000        # the sweep, committed with the review fix
+3 red of 3000 (classes in UX-1530's Outcome; none is this row's)
 ```
 
-The decision as written failed walk seed 3: the listing saw `m.bst.done`, the decisions read that followed failed
-(`_complete_rows` reads EIO as "nothing new"), the exit applied, and the next poll read the decision and granted 3 that
-were never drained. `_read_rows` now returns None for an unreadable file and `poll` applies its listed exits only after
-a good read; `_complete_rows` keeps its contract on top of it. `_SITES` renames `_scan_done`/`_complete_rows` to
-`_list_done`/`_read_rows`; the site-coverage walk widens from 20 to 50 seeds, because with early exits allowed the first
-seed to interleave `_put_tokens`' `select.poll` is 47 (it was 1 on 72a6d6d18, the only one of 0-29).
+`poll` lists the markers, probes shim liveness (UX-1530), reads the decisions, then applies the listed exits. A
+listed exit waits for a good read: `_read_rows` returns None for an unreadable file and `([], offset)` for an absent
+one (no file yet is no row yet). After `_UNREAD_POLLS` (10) unreadable polls in a row the listed exits apply and one
+`decisions_unread` row names it; a row read later runs for one poll, until the liveness test ends it.
 
-### Mutations verified red and reverted (2)
+Residual: a sandbox that exits after the listing is granted once, then drained by the next poll; with the liveness
+test able to tell, the same poll drops it before the grant. `test_a_sandbox_that_starts_and_exits_inside_one_poll`
+asserts both cases with liveness unsure (`kill` refused), the only state in which order and gate decide.
 
-Against `test_the_pool_never_holds_more_than_its_ceiling.py` (57 tests), `-n 1`, `pool.py` restored from a copy.
+### Mutations verified red and reverted (4)
+
+Against the two files above (85 tests), `-n 1`, `pool.py` restored from a copy.
 
 | # | mutation | red |
 |---|---|---|
-| M1 | today's order: `_scan_decisions` then `_scan_done(self._list_done())` | 2: both `inside_one_poll` cases |
-| M2 | the listed exits applied whether or not the decisions read succeeded | 4: `decisions_read_failed`, walk seed 3, site coverage, replay |
+| M1 | today's order: the decisions read before the listing | 3: both `inside_one_poll` cases, `decisions_read_failed` |
+| M2 | the listed exits applied whether or not the decisions read succeeded | 2: `decisions_read_failed`, `unreadable_for_ten_polls` |
+| M3 | an unreadable file never applies its listed exits | 1: `unreadable_for_ten_polls` |
+| M4 | an absent decisions file read as unreadable | 1: `test_an_absent_decisions_file_holds_no_exit` |
+
+### Review fixes (the verifier's hold on fd65de889)
+
+- F2: M2 survived at 6e27c8abf (60 passed) because a decision row re-armed the marker. With the re-arm gone M2 reddens
+  only with liveness unsure, so `decisions_read_failed` now runs that way and asserts no grant after each poll.
+- An absent or permanently unreadable decisions file deferred every listed exit forever: absent now reads as no rows,
+  EIO is retried 10 polls (M3, M4).
+- The closed row's note now states the after-listing residual.
+- The site-coverage walk widens from 20 to 50 seeds: with early exits allowed, the first seed to interleave
+  `_put_tokens`' `select.poll` is 47 (it was 1 on 72a6d6d18, the only one of 0-29).

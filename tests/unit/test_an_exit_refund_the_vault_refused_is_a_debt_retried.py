@@ -104,7 +104,7 @@ def test_a_done_marker_after_the_last_poll_is_drained_at_stop(tmp_path):
     """The last sandbox exits after the broker's last `_scan_done`: stop reads its marker before the books."""
     pc, broker, vault, ledger = _books(tmp_path)
     broker.poll()
-    (tmp_path / "px" / "a.bst.done").touch()
+    (tmp_path / "px" / "a.bst.0123456789abcdef.done").touch()
     pc.stop()
     broker.stop()
     final = _final(ledger)
@@ -134,7 +134,7 @@ def test_an_exit_whose_first_io_raises_still_owes_every_token(tmp_path, monkeypa
         monkeypatch.setattr(pool.os, "write", _raising_once(os.write, vault, after=0))
     else:
         monkeypatch.setattr(pool.os, "read", _raising_once(os.read, broker.proxy_fds["a.bst"], after=1))
-    (tmp_path / "px" / "a.bst.done").touch()
+    (tmp_path / "px" / "a.bst.0123456789abcdef.done").touch()
     with contextlib.suppress(OSError):
         broker.poll()  # the real loop's boundary writes an `error` row and runs on
     monkeypatch.undo()
@@ -167,7 +167,7 @@ def test_two_scans_of_one_marker_exit_the_sandbox_once(tmp_path, monkeypatch):
     real = broker.note_done
     monkeypatch.setattr(broker, "note_done", lambda element: (exits.append(element), real(element)))
     broker._done_seen = _SeenAtOnce(threading.Barrier(2, timeout=0.5))
-    (tmp_path / "px" / "a.bst.done").touch()
+    (tmp_path / "px" / "a.bst.0123456789abcdef.done").touch()
     scans = [threading.Thread(target=broker._scan_done) for _ in range(2)]
     for scan in scans:
         scan.start()
@@ -291,7 +291,7 @@ def test_a_holder_releasing_after_its_exit_refund_reads_minted(tmp_path):
     pc, broker, vault, ledger = _books(tmp_path)
     proxy = broker.proxy_fds["a.bst"]
     assert len(os.read(proxy, 1)) == 1, "a wrapper holds one"
-    (tmp_path / "px" / "a.bst.done").touch()
+    (tmp_path / "px" / "a.bst.0123456789abcdef.done").touch()
     broker.poll()
     assert pool._readable_tokens(vault) == CEILING - 1, "2 drained + 1 refunded for the holder gone with it"
     os.write(proxy, b"+")  # the holder was not gone: it releases into the orphan proxy

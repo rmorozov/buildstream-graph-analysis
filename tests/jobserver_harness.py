@@ -26,13 +26,17 @@ import functools
 import io
 import json
 import os
+import pathlib
 import random
 import re
 import sys
+import tempfile
 import termios
 import threading
 import time
 import types
+
+import pytest
 
 from tools.jobserver import _jsonl, pool
 
@@ -181,6 +185,7 @@ class Client:
 class Sandbox:
     def __init__(self, element, twin=False):
         self.element, self.twin, self.inv, self.ns, self.runs = element, twin, None, None, 0
+        self.shim, self.nonce = None, None  # the decision row's pid, alive until its marker; its nonce
         self.state, self.token, self.next_pid, self.tries = "idle", 0, 5, 0
         self.withdrawals, self.unwithdrawn = [], 0  # its withdraw rows' indexes; requests no withdraw row closes
 
@@ -210,11 +215,12 @@ class Harness:
         self.clients, self.acquirer, self.next_host, self.pid_map = [], {}, 3000, {}
         self.acquirers = {}  # key -> every client that wrote an acquire under it, a reused key's included
         self.free_pids, self.free_ns, self.next_ns, self.torn, self.seq = [], [], 4026532000, None, 0
+        self.nonces = 0
         self.complete = {}  # path -> rows whose write returned: a reader counting more read a torn one
         self.lost_withdraws = 0  # a withdraw row the disk refused: its proxy may strand one token until stop
         self.attempts = {"controller": {}, "broker": {}}  # this audit pass's refunds: key -> [owed, landed]
         self.sandboxes = {e: Sandbox(e) for e in self.elements}
-        # a twin: the element's second shim (`<element>#2`), admission only - the broker never hears of it
+        # a twin: the element's second sandbox (`<element>#2`), concurrent with the first: no clients of its own
         self.sandboxes |= {f"{e}#2": Sandbox(e, twin=True) for e in twins}
         self.busy, self.total, self.cpu_script = 0, 0, []  # busy cores / capacity, one per tick
         self._patch(monkeypatch)
@@ -474,7 +480,8 @@ class Harness:
 
     def _host_pids(self):
         """Every host pid `kill(pid, 0)` answers: shims and sandboxes, host wrappers, alive or zombie."""
-        boxes = {b.inv for b in self.sandboxes.values() if b.state in (*_WAITING, "running", "zombie")}
+        live = [b for b in self.sandboxes.values() if b.state in (*_WAITING, "running", "zombie")]
+        boxes = {b.inv for b in live} | {b.shim for b in live}
         return boxes | {c.pid for c in self.clients if c.sandbox is None and (c.alive or c.zombie)}
 
     def _zombie_pids(self):
@@ -748,6 +755,7 @@ class Harness:
         """A shim starts it: a host pid and a pid namespace, either one perhaps a reaped one's."""
         box = self.sandboxes[key]
         box.state, box.inv, box.ns, box.next_pid, box.tries = "admitting", self._alloc_pid(), self._alloc_ns(), 5, 0
+        box.shim, box.nonce, self.nonces = self._alloc_pid(), f"{self.nonces:016x}", self.nonces + 1
         box.runs += 1
         if box.element in self.adm:  # the shim asks only through a FIFO the tracer made
             row = {"element": box.element, "pid": box.inv, "t": self.clock}
@@ -761,8 +769,9 @@ class Harness:
                 return False
             box.token = 1
         box.state = "running"
-        if self.broker is not None and not box.twin:
-            row = {"element": box.element, "decision": "jobserver", "max_jobs": max_jobs, "pid": box.inv}
+        if self.broker is not None:
+            row = {"element": box.element, "decision": "jobserver", "max_jobs": max_jobs, "pid": box.shim}
+            row["nonce"] = box.nonce
             self._append(self.decisions, row, self._torn(torn), box)
         return True
 
@@ -890,8 +899,21 @@ class Harness:
         box.state, box.token = "exited", 0
         self.free_pids.append(box.inv)
         self.free_ns.append(box.ns)
-        if box.element in self.proxies and not box.twin:
-            (self.tmp / "px" / f"{box.element}.{box.inv}.done").touch()
+        if box.element in self.proxies:
+            flat = box.element.replace("%", "%25").replace("/", "%2F")
+            (self.tmp / "px" / f"{flat}.{box.nonce}.done").touch()
+        self.free_pids.append(box.shim)  # the shim exits after its marker
+
+    def kill_shim(self, key):
+        """Its shim dies before its marker (killed, or the write refused): the sandbox with it, no `.done`, and
+        the admission token it held lost (X)."""
+        box = self.sandboxes[key]
+        if box.state == "running":
+            self.exit_sandbox(key, reap=False)
+        self.x_lost += box.token
+        box.state, box.token = "exited", 0
+        self.free_pids += [box.inv, box.shim]
+        self.free_ns.append(box.ns)
 
     def rerun(self, key):
         """The element's sandbox runs again: a new shim, a new or recycled pid and namespace, pids from 5."""
@@ -922,8 +944,10 @@ class Harness:
                     events.append((self._spawn_random, box.element))
                 if (box.twin or box.next_pid > 5) and rng.random() < 0.35:
                     events.append((self.exit_sandbox, key, rng.random() < 0.5))
+                if rng.random() < FAULT_P:
+                    events.append((self.kill_shim, key))
             elif box.state == "zombie" and rng.random() < REAP_P:
-                events.append((self.reap_sandbox, key))
+                events.append((self.reap_sandbox if rng.random() >= FAULT_P else self.kill_shim, key))
             elif box.state == "exited" and rng.random() < RERUN_P:
                 events.append((self.rerun, key))
         if self.solo:
@@ -1039,3 +1063,22 @@ def walk(tmp_path, monkeypatch, seed, steps=300):
         raise Stall(f"shutdown never finished: {harness.trace[-12:]}")
     harness.close()
     return harness
+
+
+def sweep(first, last):
+    """`walk` over seeds `first` to `last - 1`: `(seed, the error)` for each one red."""
+    red = []
+    for seed in range(first, last):
+        with tempfile.TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch:
+            try:
+                walk(pathlib.Path(tmp), patch, seed)
+            except AssertionError as exc:
+                red.append((seed, f"{type(exc).__name__}: {str(exc).split('; last')[0]}"))
+    return red
+
+
+if __name__ == "__main__":  # python3 -m tests.jobserver_harness FIRST LAST
+    found = sweep(int(sys.argv[1]), int(sys.argv[2]))
+    print(f"{len(found)} red of {int(sys.argv[2]) - int(sys.argv[1])}")
+    for seed, error in found:
+        print(seed, error)

@@ -46,23 +46,25 @@ Files:     tools/jobserver/pool.py, tools/native_trace/bwrap_shim.py, tests/jobs
 Mutation:  key `_done_seen` by element only
 ```
 
+The verifier's hold on 6e27c8abf replaced the pid with a per-sandbox nonce and dropped the legacy marker (Outcome).
+
 ## Outcome
 
 ### The gap, measured
 
-No build log was read: this machine has no `bst`, `bwrap` or `buildbox-run` (`which` prints nothing), and no committed
-capture carries an invocation log, so the per-element sandbox count is not measured. The Decision fixes it regardless.
+No build log was read: this machine has no `bst`, `bwrap` or `buildbox-run`, and no committed capture carries an
+invocation log, so the per-element sandbox count is not measured. The Decision fixes it regardless.
 
 ```text
-$ python3 -m pytest -n 1 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py  # the new tests and harness
-    # (rerun_proxied dropped, markers `<element>.done`) on fd65de889's pool.py
-test_a_second_sandbox_of_one_element_is_drained                         assert (3 == 0)
-test_concurrent_sandboxes_of_one_element_drain_its_proxy_once_both_exit assert (0 == 3)   # drained at the first exit
-test_a_reused_shim_pid_re_arms_its_marker                               assert (3 == 0)
-walk seeds 3 10 11                                                      surplus 4 > the 1 clients minted, ...
-8 failed, 51 passed
-$ many.py 0 500         # the same walk on fd65de889's pool.py
-69 red of 500 (3 10 11 30 35 43 68 71 ...), "surplus 3 > the 0 clients minted"
+$ python3 -m pytest -n 1 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py  # on fd65de889's pool.py,
+    # the new harness with `<element>.done` markers
+second sandbox, concurrent twin: assert (3 == 0), assert (0 == 3); walk seeds 3 10 11 red; 8 failed, 51 passed
+$ test_zz_attack.py -k "r1b or r1c or r2 or r2b or r3 or r4 or r5"   # the verifier's repros on 6e27c8abf
+r1c: a reused shim pid's stale marker drains the live sandbox (`_repay refunded 3 ... lost 0`); r2: a lost
+marker strands every later sandbox of the element; r3: a legacy marker then an unmarked exit unbalances the stop;
+r4: `a.123` parses as pid 123; r5: `c/a.bst`'s marker sits in `px/c/`, never listed
+$ sweep_tree.py <tree> 0 3000
+72a6d6d18: 1 red (94)          6e27c8abf: 3 red (94 1133 1717)
 ```
 
 ### The close, measured
@@ -70,22 +72,43 @@ $ many.py 0 500         # the same walk on fd65de889's pool.py
 ```text
 $ python3 -m pytest -n 1 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py \
     tests/unit/test_an_exit_refund_the_vault_refused_is_a_debt_retried.py
-74 passed
-$ many.py 0 500         # walk(seed), proxied elements rerun, this pool.py
-1 red of 500: seed 94 "a controller final row names 0 of a 6 shortfall" - red on 72a6d6d18 too
+85 passed
+$ test_zz_attack.py, its marker names moved to nonces, r4 asserting no parse        # the same repros
+7 passed: r1b/r1c granted 3 after the stale marker; r2/r2b drained; r3 balanced; r5 listed as `c/a.bst`
+$ python3 -m tests.jobserver_harness 0 3000
+3 red of 3000: 2056, 2873 (class H), 2223 (class S)
 ```
 
-A reused shim pid re-arms its pair, but the first sandbox's marker is still in the directory, so the poll that reads
-the second decision also lists that marker: the second sandbox reads as exited at once, granted nothing and never
-stranded. Unlinking the marker would close it; the Decision rejected that.
+The shim draws a 64-bit nonce (`_resolve_kind_and_probe`), writes it in its decision row beside its pid, and names
+its marker `<element, % and / escaped>.<nonce>.done` in the directory the broker lists. The broker keys a sandbox by
+(element, nonce), parses only `[0-9a-f]{16}`, drains the shared proxy once none is live, and ends a sandbox whose
+shim pid the audit's `_holder_is_gone` calls gone (probed before the decisions read) - a lost marker no longer
+strands the element. Legacy `<element>.done` and the re-arm are gone; stop drains every lent proxy directly. The walk's
+twins are real sandboxes with rows and markers, and a shim is killed before its marker at `FAULT_P`.
 
-### Mutations verified red and reverted (4)
+Red seeds, by class, against 72a6d6d18 (`python3 -m tests.jobserver_harness`, `fin.py` books at the failure):
 
-Against the two files above (74 tests), `-n 1`, each file restored from a copy.
+- H, pre-existing: a dead host wrapper's (`('c', n)`) tokens neither refunded nor named at the final row - 94 on
+  72a6d6d18 and 6e27c8abf, 1133 and 1717 on 6e27c8abf, 2056 and 2873 now. No sandbox or proxy is involved.
+- S, new to the walk with real twins: a sandbox of an element starts and takes tokens left in the shared proxy after
+  the broker's decisions read, before it drains a sibling's exit; the drain books them as a dead holder's and
+  refunds them (2223: `_repay refunded 2 for ('E', 'b.bst'), which lost 0`). Any design reading decisions then
+  draining has the window; a row should own it.
+
+`_holder_is_gone` has no start time: a reused shim pid keeps a dead sandbox live until the reuser exits (no mint).
+
+### Mutations verified red and reverted (9)
+
+Against the two files above (85 tests), `-n 1`, each file restored from a copy.
 
 | # | mutation | red |
 |---|---|---|
-| M1 | `_done_seen` keyed by element only (add, test and re-arm) | 7: second sandbox, concurrent twin, pid reuse, walk seeds 3 and 10, site coverage, replay |
-| M2 | `_exit_once` drains whether or not another sandbox is live | 1: the concurrent twin |
-| M3 | a decision row no longer re-arms its (element, pid) | 1: the pid reuse |
-| M4 | the shim writes `<element>.done` again | 1: `test_the_shims_marker_names_the_sandbox_the_broker_reads` |
+| M1 | `_exit_once` dedupes by element only | 4: second sandbox, concurrent twin, ten polls, site coverage |
+| M2 | drain whether or not another sandbox is live | 1: the concurrent twin |
+| M3 | the shim names its marker by its pid | 3: `test_the_shims_marker_names_the_sandbox_the_broker_reads` |
+| M4 | the liveness drop removed | 2: `a_shim_gone_without_its_marker`, `unreadable_for_ten_polls` |
+| M5 | the shim does not escape `/` and `%` | 2: the nested elements |
+| M6 | the nonce parsed as `\w{16}` | 2: uppercase and Arabic-Indic digits |
+| M7 | the decision row without its nonce | 3: the marker test, each element |
+| M8 | every shim draws the same nonce | 1: `test_each_shim_draws_its_own_nonce` |
+| M9 | walk twins write no decision row | 2: concurrent twin, `the_walk_exits_one_of_two_live` |

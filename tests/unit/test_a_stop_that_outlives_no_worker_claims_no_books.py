@@ -58,7 +58,7 @@ def test_an_exit_in_flight_at_stop_leaves_the_broker_books_unknown(tmp_path, mon
         return real(fd, data)
 
     monkeypatch.setattr(pool.os, "write", write)
-    (tmp_path / "px" / "a.bst.done").touch()
+    (tmp_path / "px" / "a.bst.0123456789abcdef.done").touch()
     broker.interval_s = 0.01
     broker.start()
     assert entered.wait(5), "the poll thread reached its vault write"

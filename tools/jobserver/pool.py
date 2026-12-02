@@ -101,6 +101,7 @@ _TAIL_MAX = 1 << 30  # UX-1528 review: one refresh reads at most this, and never
 
 #: UX-1457: how long one token write waits on a full FIFO before handing back the count that landed.
 _PUT_WAIT_S = 0.5
+_UNREAD_POLLS = 10  # UX-1529 review: a decisions file unreadable this long no longer holds its markers' exits
 _STOP_GRACE_S = 1.0  # past a worker's own interval, before stop() stops waiting for it
 #: UX-1462 review 3: the counts a final row withholds when a worker thread outlived its join.
 _UNREAD = dict.fromkeys(("pool", "vault", "lent", "debt", "holders", "outstanding", "refills"))
@@ -341,6 +342,8 @@ def _read_rows(path: str, offset: int) -> Optional[tuple[list, int]]:
         with open(path, "rb", opener=regular_file) as handle:
             handle.seek(offset)
             data = handle.read(min(max(os.fstat(handle.fileno()).st_size - offset, 0), _TAIL_MAX))
+    except FileNotFoundError:
+        return [], offset  # UX-1529 review: no file yet is no row yet
     except OSError:
         return None
     end = data.rfind(b"\n") + 1
@@ -350,10 +353,15 @@ def _read_rows(path: str, offset: int) -> Optional[tuple[list, int]]:
     return [row for line in lines for row in _json_objects(line)], offset + end
 
 
-def _done_marker(stem: str) -> tuple[str, Optional[int]]:
-    """UX-1530: `<element>.<shim pid>.done` -> (element, pid); a legacy `<element>.done` -> (element, None)."""
-    element, _dot, pid = stem.rpartition(".")
-    return (element, int(pid)) if element and pid.isdigit() else (stem, None)
+_MARKER = re.compile(r"(.+)\.([0-9a-f]{16})\.done", re.DOTALL)
+
+
+def _done_marker(name: str) -> Optional[tuple[str, str]]:
+    """UX-1530: `<element, `%` and `/` escaped>.<the shim's nonce>.done` -> (element, nonce); else None."""
+    match = _MARKER.fullmatch(name)
+    if match is None:
+        return None
+    return re.sub("%(25|2F)", lambda code: "%" if code[1] == "25" else "/", match[1]), match[2]
 
 
 def _log_malformed(owner, file: str, rows: list) -> None:
@@ -1259,8 +1267,9 @@ class Broker:
         self._pid_map_interval_s = 1.0
         self._pid_map_read_at = 0.0
         self._decisions_read = self._decisions_offset = 0  # complete rows; the byte after the last
-        self._done_seen: set = set()  # (element, shim pid): a `.done` marker already applied
-        self._live: dict[str, set] = {}  # UX-1530: element -> shim pids whose sandbox has not exited
+        self._done_seen: set = set()  # (element, nonce): a sandbox already exited
+        self._live: dict[str, dict] = {}  # UX-1530: element -> {nonce: shim pid} of sandboxes not yet exited
+        self._unread_polls = 0  # UX-1529 review: polls in a row the decisions file could not be read
         self._done_lock = threading.Lock()
         self._booked: set = set()  # (element, cause): an exit debt's incident row already written
         self.interval_s = JOBSERVER_BROKER_INTERVAL_S
@@ -1556,16 +1565,11 @@ class Broker:
         for row in rows:
             element, decision = (row.get("element"), row.get("decision")) if row else (None, None)
             if element and decision and decision != JOBSERVER_PINNED:
-                self._started(element, row.get("pid"), row.get("max_jobs"))
+                with self._done_lock:  # UX-1530: a sandbox is its (element, nonce); the pid is for liveness
+                    self._live.setdefault(element, {})[row.get("nonce")] = row.get("pid")
+                self.note_running(element, row.get("max_jobs"))
         self._decisions_read += len(rows)
         return True
-
-    def _started(self, element: str, pid, max_jobs) -> None:
-        """UX-1530: a sandbox is its (element, shim pid); a pid reused re-arms its marker."""
-        with self._done_lock:
-            self._done_seen.discard((element, pid))
-            self._live.setdefault(element, set()).add(pid)
-        self.note_running(element, max_jobs)
 
     def _list_done(self) -> list:
         if not self.proxies_dir:
@@ -1574,25 +1578,42 @@ class Broker:
             names = os.listdir(self.proxies_dir)
         except OSError:
             return []
-        return [_done_marker(name[: -len(".done")]) for name in names if name.endswith(".done")]
+        return [marker for marker in map(_done_marker, names) if marker]
 
     def _scan_done(self, listed: Optional[list] = None) -> None:
-        for element, pid in self._list_done() if listed is None else listed:
-            self._exit_once(element, pid)
+        for element, nonce in self._list_done() if listed is None else listed:
+            self._exit_once(element, nonce)
 
-    def _exit_once(self, element: str, pid: Optional[int] = None) -> None:
-        """UX-1530: the proxy is shared by an element's sandboxes - drained once none is live; pid None is all."""
+    def _exit_once(self, element: str, nonce: Optional[str]) -> None:
+        """UX-1530: the proxy is shared by an element's sandboxes - drained once none of them is live."""
         with self._done_lock:  # UX-1462 review 2: a poll thread past its join and stop() scan at once
-            if (element, pid) in self._done_seen:
+            if (element, nonce) in self._done_seen:
                 return
-            self._done_seen.add((element, pid))
-            live = self._live.setdefault(element, set())
-            if pid is None:
-                live.clear()
-            live.discard(pid)
+            self._done_seen.add((element, nonce))
+            live = self._live.get(element, {})
+            live.pop(nonce, None)
             if live:
                 return
         self.note_done(element)
+
+    def _dead_shims(self) -> list:
+        """UX-1530 review: sandboxes whose shim is gone, marker or not (killed, its write refused) - the audit's
+        liveness test, taken before the decisions read so a sandbox started since is known when they exit."""
+        return [
+            (element, nonce)
+            for element, live in list(self._live.items())
+            for nonce, pid in list(live.items())
+            if isinstance(pid, int) and _holder_is_gone(pid)
+        ]
+
+    def _exit_dead_shims(self, dead: list) -> None:
+        for element, nonce in dead:
+            live = self._live.get(element, {})
+            with self._done_lock:  # its marker may have been applied before its row was read
+                self._done_seen.add((element, nonce))
+                if live.pop(nonce, False) is False or live:
+                    continue
+            self.note_done(element)
 
     def _maybe_refresh_pid_to_element(self) -> None:
         """UX-854: the tracer's own `read_pid_to_element` re-streams the
@@ -1613,8 +1634,13 @@ class Broker:
         distribution directly against a scripted population instead of
         real decision/`.done` files."""
         done = self._list_done()  # UX-1529: listed first - a marker's decision row was written before it
-        if self._scan_decisions():
+        dead = self._dead_shims()
+        self._unread_polls = 0 if self._scan_decisions() else self._unread_polls + 1
+        if self._unread_polls == _UNREAD_POLLS:
+            self._log({"event": "decisions_unread", "polls": _UNREAD_POLLS, "markers": len(done), "t": time.time()})
+        if self._unread_polls == 0 or self._unread_polls >= _UNREAD_POLLS:
             self._scan_done(done)
+        self._exit_dead_shims(dead)
         self._maybe_refresh_pid_to_element()
         self.tick(self.pid_to_element)
 
@@ -1643,7 +1669,8 @@ class Broker:
             return
         self._scan_done()  # UX-1462 review 2: a sandbox that exited after the last poll drains before the books
         for element in [element for element, tokens in self.granted.items() if tokens]:
-            self._exit_once(element)  # bst has exited by stop: a proxy still lent, its marker never written
+            self._live.pop(element, None)  # bst has exited by stop: a proxy still lent, its marker never written
+            self.note_done(element)
         for element, fd in self.proxy_fds.items():  # UX-1462 review 3: a `+` after an exit refund is a second copy
             self._drain_proxy(element, fd)
         self._settle()

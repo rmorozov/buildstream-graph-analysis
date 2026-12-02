@@ -208,6 +208,30 @@ def test_a_sandbox_holders_key_reused_by_another_sandbox_is_repaid_by_its_exit_a
     assert harness.final_rows()[-1]["balanced"] is True
 
 
+def _dead_host_holder(harness, tokens):
+    holder = harness.spawn()
+    harness.take(holder, tokens)
+    harness.acquire(holder)
+    harness.kill(holder)
+    harness.reap(holder)
+    return holder
+
+
+def test_1533_a_host_pid_reused_while_the_audit_refunds_it_loses_the_new_holder(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch, solo=True)
+    dead = _dead_host_holder(harness, 2)
+    harness.run_to("audit", "write")  # judged gone, its refund not yet written
+    reuse = harness.spawn(pid=dead.pid)
+    harness.take(reuse, 1)
+    harness.acquire(reuse)
+    harness.tick("audit")  # refund 2, `settle`; the next read: the acquire, then the `leaked` row closing it
+    harness.kill(reuse)
+    harness.reap(reuse)
+    harness.tick("audit")
+    with pytest.raises(Violation, match="a controller final row names 0 of a 1 shortfall"):
+        harness.stop()
+
+
 def test_a_sandbox_that_starts_and_exits_inside_one_poll_is_granted_after_its_exit(tmp_path, monkeypatch):
     harness = _one(tmp_path, monkeypatch)
     harness.run_to("broker", "listdir")  # this poll read the decisions file before a.bst's row

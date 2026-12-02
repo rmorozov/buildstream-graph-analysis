@@ -73,3 +73,30 @@ tests/unit/test_the_protocol_names_every_row_kind.py`: 4 passed in 0.33s. The wr
 | a `ghost` row on the page, no writer (the reverse) | same first test, lists `['ghost']` beside `['grant']` | 1 failed, 3 passed |
 | a new `tools/jobserver/zz_probe.py` with `{"event": ...}` | same first test, lists `['lifecycle_probe']` | 1 failed, 3 passed |
 | all reverted | none | 4 passed |
+
+Review fixes (two verifiers' holds): the scanner now fails loudly, naming file:line, on a writer form it cannot
+read as a string literal: `"event"` in a dict literal, `dict(event=...)` or `x["event"] = ...`; a `bga_ledger`
+argument that is not a bare, `"x"` or `'x'` word; a controller action that is not a literal or a conditional of
+literals. Shell writers are every file under `tools/native_trace/wrappers/` (`SHELL_WRITER_DIRS`), the
+`bga_ledger()` definition skipped; actions are read only in `ACTION_METHODS` (`tick`, `_handle_overload`,
+`_handle_underload`), so a string-first return elsewhere in `PoolController` is not counted. No real writer
+tripped the loud failure. The page now says: `null` counts only on rows whose books were not read; the
+controller's null row lacks `surplus`, `idle_token_s`, `vault_empty_s`, `sampled_s`; `_count_tokens` is one
+`FIONREAD`, no retry, over `self.fd` and `global_fd` only; `leaked` fields by writer; a zombie is a gone
+holder; the invariant's `X` term dropped (a refused `acquire` opens no holder, the wrapper writes the bytes
+back); `--jobserver-auth` is `fd`, `fifo`, `auto`; shell `t` is `date +%s.%N` or 0. Fields stay unguarded.
+
+| review mutation | reddened | count |
+|---|---|---|
+| `bga_ledger "probe"` / `'probe'` in `_common.sh` | first test, lists `['probe']` | 1 failed, 15 passed |
+| `bga_ledger "$k"` / `bga_ledger $k` in `_common.sh` | the loud failure, `_common.sh:780`, and the derivation test | 2 failed, 14 passed |
+| new `wrappers/zz_probe.sh` / `wrappers/flto/zz_probe` with `bga_ledger probe` | first test, lists `['probe']` | 1 failed, 15 passed |
+| `return dict(event="probe", t=0)` in `pool.py` | first test, lists `['probe']` | 1 failed, 15 passed |
+| `dict(event=kind)` / `{"event": kind}` (a parameter) in `pool.py` | the loud failure, `pool.py:1713` | 2 failed, 14 passed |
+| `r["event"] = "probe"` in `pool.py` | first test, lists `['probe']` | 1 failed, 15 passed |
+| `r["event"] = kind` in `pool.py` | the loud failure, `pool.py:1713` | 2 failed, 14 passed |
+| `("probe" if self else "hold"), x` in `_handle_underload` | second test, lists `['probe']` | 1 failed, 15 passed |
+| `action = "probe" if self.pool else "hold"` | second test, `['probe']` and `['withdraw_held']` | 2 failed, 14 passed |
+| `action = self.pool` | the loud failure, `pool.py:846` | 2 failed, 14 passed |
+| `return "probe", 1` in `_withdraw_over_width` (not a decider) | none, as designed | 16 passed |
+| all reverted | none | 16 passed |

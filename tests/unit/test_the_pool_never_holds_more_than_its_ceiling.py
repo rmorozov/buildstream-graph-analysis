@@ -370,12 +370,51 @@ def test_1523_a_scan_that_cannot_see_a_holders_namespace_proves_no_death_in_it(
     assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
 
 
-def test_1523_a_live_holder_the_scan_cannot_see_is_refunded(tmp_path, monkeypatch):
-    """Known, filed: a non-dumpable holder's /proc entry is root's, the scan skips it as another uid's, and
-    its sandbox's pid 1 vouches for the namespace without it."""
+@pytest.mark.parametrize("who", ["holder", "pid 1"])
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1523_a_non_dumpable_process_proves_no_death_until_it_goes(tmp_path, monkeypatch, who, auditor):
+    """Its /proc dir stays the pool's uid, its `ns` link root's: the scan reads `*`, and nothing is refunded."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
+    dead, live = _two_sandbox_holders(harness)
+    harness.nondumpable.add(live.host if who == "holder" else harness.sandboxes["a.bst"].init)
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (0, 0)
+    harness.nondumpable.clear()
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1523_a_namespace_with_no_member_in_sight_proves_no_death(tmp_path, monkeypatch, auditor):
+    """Every process of the sandbox another euid's: the uid filter leaves the namespace no member."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
+    dead, live = _two_sandbox_holders(harness)
+    harness.sandboxes["a.bst"].foreign = True
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (0, 0)
+    harness.sandboxes["a.bst"].foreign = False
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["two-level", "three-level"])
+@pytest.mark.parametrize("reaped", [False, True], ids=["zombie", "reaped"])
+def test_1523_a_dead_holder_is_judged_by_its_innermost_pid_zombie_or_reaped(tmp_path, monkeypatch, nested, reaped):
+    """`NSpid: host [mid] inner`; a killed holder its parent has not reaped reads `State: Z`, no member."""
+    harness = _one(tmp_path, monkeypatch, solo=True, unproxied=("a.bst",), nested=("a.bst",) * nested)
+    dead, live = _two_sandbox_holders(harness)
+    if reaped:
+        harness.reap(dead)
+    harness.tick("audit")
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+def test_1523_a_live_holder_of_another_euid_is_refunded(tmp_path, monkeypatch):
+    """Known, to be filed: a holder whose euid is not the pool's - the uid filter skips its /proc entry, and its
+    sandbox's pid 1 vouches for the namespace without it."""
     harness = _one(tmp_path, monkeypatch, solo=True, unproxied=("a.bst",))
     _dead, live = _two_sandbox_holders(harness)
-    harness.root_owned.add(live.host)
+    harness.foreign.add(live.host)
     with pytest.raises(Violation, match="a live holder"):
         harness.tick("audit")
 
@@ -802,7 +841,7 @@ PAUSED, UNFAULTED = "paused, interleaved and faulted", "paused and interleaved: 
 _RETRIED = "paused and interleaved: its one error, EINTR, Python retries (PEP 475)"
 _SETUP = "setup: the test's thread, before any actor starts"
 _PATH = "a path string: no syscall"
-_UNPAUSED = "the virtual /proc answers it unpaused: a hidden process is the listing's `hidden` fault"
+_UNPAUSED = "the virtual /proc answers it unpaused: another euid's process is the listing's `foreign` fault"
 _CLOSE = "patched to record the close: no token moves at one"
 
 #: Every syscall-shaped call in `pool.py` - `os.*`, `fcntl.*`, `select.*`, `open` - by (qualname, call): how

@@ -62,13 +62,15 @@ Estimate A ~150 lines, B ~60, sonnet. A costs one bst-examples job (620-964s, me
 ```text
 $ git grep -c "jobserver_ledger\|BST_TRACE_JOBSERVER_LEDGER\|check_leak" 0be08bf14 -- .github/workflows/ci.yml examples
 0be08bf14:examples/11-serial-giant/graviton_arms.sh:2          (ci.yml: 0)
+$ grep -n "RUNTIME_BINARIES=(" -A1 examples/stage_cpp_toolchain.sh
+53:RUNTIME_BINARIES=(
+54-  /usr/bin/env /usr/bin/sh /usr/bin/uname /usr/bin/sort /usr/bin/cat
 ```
 
 **Part A, the close measured.** `examples/18-jobserver-leak/`: `leak.bst` (`kind: autotools`, the wrapper directory
 leads PATH) runs two wrapped `mold`s onto a stub - `live` sleeps 6 s, `kill` SIGKILLs its wrapper; `stage_applets.sh`
-stages dd, timeout, readlink and date. The step captures at `--jobserver 4` (`run.sh` pins `BST_TRACE_WRAPPER_CAP=1`:
-the outcome no longer depends on the runner's cores) and runs `check_leak.py`; a notice under `always()` prints it.
-The same `run.sh` in `unshare -p -f`, the audit polling as the controller does:
+stages dd, timeout, readlink and date. The step captures, runs `check_leak.py`, and a notice under `always()` prints
+it. The same `run.sh` in `unshare -p -f`, the audit polling as the controller does:
 
 ```text
 acquire pid 26 inv 20591 pidns pid:[4026532266]   leaked pid 26 tokens 1   release pid 2 (held 4.0s)
@@ -76,62 +78,60 @@ final: pool 3 vault 3 outstanding 0 refills {wrapper_audit: 1} balanced true
 check_leak: wrapper rows 2 in pidns ['pid:[4026532266]'] (runner pid:[4026531836]); leaked [(26, 1)]; final balanced=True
 ```
 
-CI on PR #365, reading 1: `leaked []`, no auditor - `broker_owns_audit` assumed a broker wherever kinds existed, but
-one starts only with a ranking; `Pool._open` now sets it to whether it starts one (replayed: `leaked pid 30 tokens 1`,
-balanced). Reading 2 (PSI avg10 4.65, the step now waits for < 5): `leaked []; balanced=True` - the killed holder
-took no token (replayed on CI's timeline: 0 tokens gives exactly CI's final). No product bug: the check names it
-(`acquired no token`) and a failure prints the ledger's rows and ticks by reason. Guard file 20 passed; 251 touching
-files at `-n 2`: 5779 passed, 110 skipped.
+With `_holder_is_gone` judging by the host: no `leaked` row, `outstanding 1`, `expected one leaked row ..., saw []`.
+Review: `--jobserver auto` capped the wrapper at the cores (4 cores: live took 3 of 3, killed 0); the step runs
+`--jobserver 4` and `run.sh` pins `BST_TRACE_WRAPPER_CAP=1`. A test patching its own `_host_kill` was removed. MEDIUM
+(13.77 / 14.21 s). CI on PR #365, reading 1: `leaked []`, no auditor - a broker starts only with a ranking, so
+`Pool._open` now sets `broker_owns_audit` to whether it starts one (replayed: `leaked pid 30 tokens 1`, balanced); its
+pool was withdrawn under the previous example's PSI (`idle_token_s 0.751`), so the step waits for avg10 < 5. Reading 2
+(avg10 4.65): `leaked []; balanced=True`. Replayed on CI's timeline: killed holder 1 token - `leaked [(30, 1)]` t+6.88
+after the live release t+6.20 (a namespace the audit cannot inventory is refunded only at its sandbox's exit); 0
+tokens - CI's final exactly. The setup failed, not the product: the check names it (`acquired no token`) and prints
+the rows and ticks by reason. Guard file 20 passed; 251 touching files at `-n 2`: 5779 passed, 110 skipped.
 
-**Part B, the gap measured** (at `25727897d`). The walk's `_pid_namespace_members` was a stub, so `_nspid` and
-`_scan_one` never ran; on a virtual /proc the scan reads (status, `ns` link, uid, listing), faults `nspid` (no NSpid
-line), `EIO`, `EACCES` and `hidden`:
+**Part B, the gap measured** (at `25727897d`): the walk stubbed `_pid_namespace_members`, so `_nspid` and `_scan_one`
+never ran. On a virtual /proc (listing, uid, `ns` link, status; faults `nspid`, `EIO`, `EACCES`), `_scan_one` read a
+status without NSpid as no member, so pid 1, seen, proved a live holder dead - all 49:
 
 ```text
 $ python3 -m tests.jobserver_harness 0 3000        # the stub: 2 red (2211, 2573: a broker final row names 0 of a 3/5)
 49 red of 3000
 6 Violation: _audit_wrapper_leaks refunded (6, '3005', 'pid:[4026532003]') in c.bst: a live holder
-$ pytest -n 1 tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py -k 1523
-FAILED ...[audit-status-nspid]  FAILED ...[broker-status-nspid]       2 failed, 5 passed
 ```
 
-`_scan_one` read a status with no NSpid (`KeyError`) as no member, so a sandbox whose pid 1 was seen proved the
-holder dead: all 49 are that refund of a live holder.
-
-**Part B, the close measured.** `_scan_one`: a status without NSpid vouches for no namespace (`(ns or "*", None)`),
-as an unreadable one did. The harness serves `/proc` itself and checks that no live sandbox holder is refunded;
-`_nspid`'s open, `_scan_one`'s readlink and the scan's listdir moved from named to paused, interleaved and faulted.
+**Part B, the close measured.** A status without NSpid vouches for nothing (`(ns or "*", None)`); such a holder waits
+for its sandbox's exit - a leak, never a mint. The harness models (measured on 6.18): a non-dumpable process keeps its
+dir's uid, its `ns` link EACCES (status stays 0444), so the scan reads `*` (`nondumpable`, bwrap's pid 1); a sandbox of
+another euid (`foreign`: no member in sight); a killed sandbox client `State: Z` until reaped; `NSpid` of three fields
+(`nested`). No live sandbox holder may be refunded, and none read `Z` may be judged alive. `_nspid`'s open,
+`_scan_one`'s readlink and the scan's listdir are paused, interleaved and faulted. `test_359_398` ported to `scan_to`.
+A live holder of an euid not the pool's is skipped by the uid filter and refunded while pid 1 is seen: pinned in
+`test_1523_a_live_holder_of_another_euid_is_refunded` (expects the Violation), to be filed.
 
 ```text
 $ python3 -m tests.jobserver_harness 0 3000
 0 red of 3000
-$ pytest -n 1 tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py
-81 passed in 7.65s
+$ pytest -n 1 tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py tests/unit/test_each_review_reproduction_replays_under_the_harness.py
+109 passed in 11.00s
 ```
 
-127 touching files at `-n 1`: 4105 passed, 4 skipped, 1 failed - `test_359_398_...` drove the stub's `members` fault;
-ported to `scan_to(..., "EIO")` on the holder's status, red under the first B mutation, green with it reverted.
-
-A hidden live holder - non-dumpable, so its `/proc/<pid>` is root's and the uid filter skips it - is still refunded
-while its sandbox's pid 1 is seen: pinned as `test_1523_a_live_holder_the_scan_cannot_see_is_refunded` (expects the
-Violation), to be filed. The walk's `hidden` fault hides only a sandbox's pid 1 (setuid bwrap): no false death.
-
-**Mutations** (each reverted from a copy; the guard red, then green):
+**Mutations** (each reverted from a copy; red, then green):
 
 | mutation | red |
 |---|---|
-| A: `_holder_is_gone` judges by host `kill(pid, 0)`; the stub `mold kill` does not kill; `run.sh` drops the cap pin | the real-namespace test at 2, 4, 16 cores: 3 failed, 17 passed each |
-| A: `LIVE_INTERVALS = 0`; the runner's own pidns accepted; the `inv` join dropped; `outstanding`/`balanced` ignored; `AUDIT_INTERVAL_S = 2.0` | `test_a_ledger_with_one_fact_wrong_fails[...]`, `..._is_vacuous`, `..._does_not_join`, `test_the_audit_interval_...`: each red |
-| A: the CI step's `check_leak.py` line dropped; the notice not under `always()`; `--jobserver auto`; the cap pin on the CI line | `test_the_ci_step_...`, `test_the_ci_notice_...`, `..._on_any_core_count[1]`/`[2]`: each red |
-| A: `details` dropped or on a pass; the `acquired no token` branch `if False:` | `-k check_prints`: 1 failed, 1 passed each; `..._no_leak_set_up`: 1 failed, 9 passed |
-| A: `Pool._open` passes `broker_owns_audit` `True` / `False`; the base's tracer | `..._with_or_without_a_broker[]`/`[1]`: 1 failed each, `one auditor, never none` |
-| A, verifier: `brokered = spec.plan is not None`; `bool(spec.elements) and bool(spec.plan)` | `[plan-no-kinds]`, `[plan-missing-with-kinds]`: 1 failed, 3 passed each |
-| B: `_holder_is_gone` drops `if pidns in unknown or "*" in unknown: return False` (a partial inventory proves death) | 11 failed, 70 passed (six `[*-status-*]`/`[*-readlink-*]`, walk seeds 2, 6, 7); sweep 220 red of 3000 |
-| B: `_scan_one` reads `KeyError` as no member again (a missing NSpid reads as gone) | 6 failed, 75 passed (`[audit-status-nspid]`, `[broker-status-nspid]`, seeds 6, 7); sweep 49 red |
-| B: that, and the harness's live-holder check dropped | 6 failed; sweep 44 red (the check alone sees 5 seeds) |
-| B: the harness's status ignores the `nspid` fault | 2 failed, 79 passed (`[*-status-nspid]`) |
-| B: the harness's stat ignores `root_owned` | `test_1523_a_live_holder_the_scan_cannot_see_is_refunded`: 1 failed, 80 passed |
+| A: host `kill(pid, 0)`; stub `mold kill` does not kill; `run.sh` drops the cap pin; CI back to `--jobserver auto` | real-namespace test at 2, 4, 16 cores: 3 failed, 17 passed each (host kill was 1 failed, 13 passed of 14) |
+| A: `LIVE_INTERVALS = 0`; a refund after the live release accepted | `test_a_ledger_with_one_fact_wrong_fails[_holding_nothing_long]`; `[_refunded_after_the_live_released]` |
+| A: runner's own pidns accepted; `inv` join dropped; `outstanding` / `balanced` ignored | `..._runners_own_is_vacuous`; `..._never_recorded_does_not_join`; `[_still_outstanding]`; `[_unbalanced]` |
+| A: `AUDIT_INTERVAL_S = 2.0`; CI's `check_leak.py` line dropped; notice not under `always()`; the cap pin on CI's line | `test_the_audit_interval_...`; `test_the_ci_step_...` (a line match; the pin 1 failed, 19 passed); `test_the_ci_notice_...` |
+| A: no `details`; ticks uncounted; final's fields dropped; `details` on a pass / `acquired no token` branch `if False:`; `is None` | `-k check_prints`: 1 failed, 1 passed each / `..._no_leak_set_up`: 1 failed, 9 passed each |
+| A: the base's tracer; `Pool._open` passes `True`; passes `False` | `..._with_or_without_a_broker[]`: 1 failed, 1 passed; `[]`, `[1]`: 1 failed, 21 passed |
+| A, verifier: `spec.plan is not None`; `bool(spec.elements) and bool(spec.plan)` | `[plan-no-kinds]`, `[plan-missing-with-kinds]`: 1 failed, 3 passed each; `bool(spec.elements)` green - equivalent, no elements without a ranking |
+| B: drop `if pidns in unknown or "*" in unknown: return False` | 13 failed, 96 passed; sweep 209 red |
+| B: `KeyError` read as no member (a missing NSpid reads as gone) | 3 failed, 106 passed (`[*-status-nspid]`); sweep 55 red |
+| B: `bool(in_ns) and pid not in in_ns` -> `pid not in (in_ns or ())` | `test_1523_a_namespace_with_no_member_in_sight_...[audit]`, `[broker]`: 3 failed, 106 passed; sweep 25 red |
+| B: `_nspid` drops its `State: Z` check | 27 failed, 82 passed; sweep 351 red |
+| B: `nspid[-1]` -> `nspid[1]` | `[*-three-level]`: 4 failed, 105 passed; sweep 161 red; with nesting unmodelled, green |
+| B, harness: stat ignores another euid; readlink ignores non-dumpable; status ignores `nspid` | 3 failed (`..._no_member_...`, the pin); 4 failed (`..._non_dumpable_...`); 2 failed |
 
-**Deviation:** A: `examples/18-` (`12-` taken), `stage_applets.sh` added, the capture pinned at `--jobserver 4`. B: a
-product fix in `pool.py` (the defect the walk found); the hidden-holder defect pinned, not fixed; the new sites move
-the walk's draws, so the stub's 2 red seeds (the host-wrapper class) no longer reproduce on this sweep.
+**Deviation:** A: `examples/18-` (`12-` taken), `stage_applets.sh`, the capture at `--jobserver 4`. B: a `pool.py` fix;
+the other-euid defect pinned; new sites move the walk's draws, so the stub's 2 red host-wrapper seeds do not reproduce.

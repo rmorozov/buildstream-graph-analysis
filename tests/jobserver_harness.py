@@ -17,8 +17,8 @@ acquire row or proxy covers, M - S client-minted tokens not yet caught as surplu
   final row    balanced -> V == pool;  False -> pool - V <= debt + lent + outstanding + X;  a dead
                holder's unpaid refund is debt, never outstanding;  None -> a reason;  after one that
                counts no token moves;  no I/O on a closed fd
-  liveness     a holder whose pid answered kill(0) as a zombie is judged gone;  no live sandbox holder
-               is refunded
+  liveness     a holder whose pid answered kill(0), or whose status the scan read, as a zombie is judged
+               gone;  no live sandbox holder is refunded
 """
 
 import builtins
@@ -56,7 +56,9 @@ FAULTS = {
     "kill": ("EPERM",),
     "status": ("EIO", "nspid"),  # nspid: a status with no NSpid line
     "readlink": ("EACCES",),  # a process's /proc/<pid>/ns/pid
-    "proc": ("EIO", "hidden"),  # hidden: from this listing on, each running sandbox's init is root's
+    # nondumpable: each running sandbox's pid 1 drops privilege, its `ns` unreadable; foreign: one running
+    # sandbox's processes run as another euid, the uid filter skips them all
+    "proc": ("EIO", "nondumpable", "foreign"),
 }
 _ERRORS = {
     "EIO": (OSError, errno.EIO),
@@ -82,7 +84,7 @@ CALLS = {
 }
 _PROC_STAT = re.compile(r"/proc/(\d+)/stat")
 _PROC_STATUS, _PROC_NS = re.compile(r"/proc/(\d+|self)/status"), re.compile(r"/proc/(\d+)/ns/pid")
-UID = 1000
+UID, OTHER_UID = 1000, 1001
 _WAKES = {"controller": 4, "audit": 1}  # ticks a second; the brokers' 10 is the default
 _QUIET = ("start", "wait", "join")  # sites between steps: no token is in a local variable there
 _BLOCKS = (*_QUIET, "poll")  # sites a real thread sleeps at: the scheduler moves on from them
@@ -122,6 +124,7 @@ class Actor:
         self.name, self.site, self.where, self.info = name, None, "", {}
         self.fault, self.done, self.started = None, False, False
         self.key, self.parked_at, self.zombie_kills, self.judged = None, 0, [], {}
+        self.zombies_read = set()  # holder keys whose status this scan read as `Z`
         self.go = threading.Event()
 
 
@@ -198,6 +201,7 @@ class Sandbox:
         self.element, self.twin, self.inv, self.ns, self.runs = element, twin, None, None, 0
         self.shim, self.nonce = None, None  # the decision row's pid, alive until its marker; its nonce
         self.init = None  # its pid 1's host pid, a /proc entry while it runs
+        self.foreign, self.nested = False, False  # every process of it another euid's; one pid namespace deeper
         self.state, self.token, self.next_pid, self.tries = "idle", 0, 5, 0
         self.withdrawals, self.unwithdrawn = [], 0  # its withdraw rows' indexes; requests no withdraw row closes
 
@@ -214,6 +218,7 @@ class Harness:
         admission=True,
         unproxied=(),
         twins=(),
+        nested=(),
     ):
         self.rng = random.Random(seed) if seed is not None else None
         self.cpu_rng = random.Random(f"cpu-{seed}")
@@ -234,8 +239,11 @@ class Harness:
         self.sandboxes = {e: Sandbox(e) for e in self.elements}
         # a twin: the element's second sandbox (`<element>#2`), concurrent with the first: no clients of its own
         self.sandboxes |= {f"{e}#2": Sandbox(e, twin=True) for e in twins}
+        for element in nested:
+            self.sandboxes[element].nested = True  # NSpid: host, its parent sandbox's, its own
         self.busy, self.total, self.cpu_script = 0, 0, []  # busy cores / capacity, one per tick
-        self.inner, self.next_inner, self.root_owned = {}, 100000, set()  # host pid -> sandbox process; uid 0's
+        self.inner, self.next_inner = {}, 100000  # host pid -> the sandbox process it is
+        self.foreign, self.nondumpable = set(), set()  # host pids of another euid; whose `ns` link is root's
         self._patch(monkeypatch)
         self._build(admission and not solo)
 
@@ -403,7 +411,8 @@ class Harness:
             actor.zombie_kills.append(pid)
 
     def _is_gone(self, pid, inv="", pidns="", members=None):
-        """The real liveness test; a holder it calls alive after a zombie answered its kill is a violation."""
+        """The real liveness test; a holder it calls alive after a zombie answered its kill, or after the scan read
+        its status `Z` in a namespace it vouched for, is a violation."""
         actor = self._me()
         mark = len(actor.zombie_kills) if actor else 0
         gone = self._real_is_gone(pid, inv, pidns, members)
@@ -411,6 +420,10 @@ class Harness:
             zombies = [p for p in actor.zombie_kills[mark:] if p in self._zombie_pids()]
             if zombies:
                 self.violations.append(f"holder {(pid, inv, pidns)} judged alive; pid {zombies[0]} is a zombie")
+            if (pid, inv, pidns) in actor.zombies_read and pidns not in ("", HOST_NS) and members is not None:
+                table, unknown = members() if callable(members) else members
+                if table.get(pidns) and pidns not in unknown and "*" not in unknown:
+                    self.violations.append(f"holder {(pid, inv, pidns)} judged alive; its status read `Z`")
         return gone
 
     def _gone(self, holders):
@@ -429,17 +442,22 @@ class Harness:
         ns = _PROC_NS.fullmatch(path)
         if ns is None:
             return os.readlink(path, *args, **kwargs)
-        if self._park("readlink", sys._getframe(1), path=path):
+        if self._park("readlink", sys._getframe(1), path=path) or int(ns[1]) in self.nondumpable:
             _raise("EACCES")  # ptrace access refused: a non-dumpable process's
         return self._ns_of(int(ns[1]), path)[0]
 
     def _listdir(self, path="."):
         if path == "/proc":
-            fault = self._park("proc", sys._getframe(1), path=path)
+            fault, actor = self._park("proc", sys._getframe(1), path=path), self._me()
+            if actor is not None:
+                actor.zombies_read = set()
             if fault == "EIO":
                 _raise("EIO")
-            if fault == "hidden":  # a setuid bwrap: its pid 1 is root's, and the scan skips another uid's
-                self.root_owned |= {b.init for b in self.sandboxes.values() if b.state == "running"}
+            running = [b for _key, b in sorted(self.sandboxes.items()) if b.state == "running"]
+            if fault == "nondumpable":  # bwrap's pid 1 after its privilege drop: dir ours, `ns` root's
+                self.nondumpable |= {b.init for b in running}
+            if fault == "foreign" and running:
+                running[0].foreign = True  # for this run: the namespace has no member the scan sees
             return ["self", *sorted(map(str, self._host_pids() | self._inner_pids()))]
         if self._park("listdir", sys._getframe(1), path=path):
             _raise("EIO")
@@ -450,12 +468,15 @@ class Harness:
         if entry is None:
             return os.stat(path, *args, **kwargs)
         self._ns_of(int(entry[1]), path)
-        return types.SimpleNamespace(st_uid=0 if int(entry[1]) in self.root_owned else UID)
+        owner = self.inner.get(int(entry[1]))
+        box = self.sandboxes[owner.sandbox] if isinstance(owner, Client) else owner
+        foreign = int(entry[1]) in self.foreign or box is not None and box.foreign
+        return types.SimpleNamespace(st_uid=OTHER_UID if foreign else UID)  # a non-dumpable one's dir stays its own
 
     def _inner_pids(self):
-        """The host pids of every process inside a running sandbox: its pid 1, and its live clients."""
+        """The host pids of every process inside a running sandbox: its pid 1, and its live or zombie clients."""
         boxes = [b for b in self.sandboxes.values() if b.state == "running"]
-        clients = {c.host for c in self.clients if c.alive and c.sandbox is not None}
+        clients = {c.host for c in self.clients if (c.alive or c.zombie) and c.sandbox is not None}
         return {b.init for b in boxes} | clients
 
     def _ns_of(self, host, path):
@@ -463,10 +484,12 @@ class Harness:
         if host in self._host_pids():
             return HOST_NS, [host]
         owner = self.inner.get(host)
-        if isinstance(owner, Client) and owner.alive:
-            return self.sandboxes[owner.sandbox].ns, [host, owner.pid]
+        box = self.sandboxes[owner.sandbox] if isinstance(owner, Client) else owner
+        mid = [host + 1_000_000] if box is not None and box.nested else []  # its pid in the middle namespace
+        if isinstance(owner, Client) and (owner.alive or owner.zombie):
+            return box.ns, [host, *mid, owner.pid]
         if isinstance(owner, Sandbox) and owner.state == "running" and owner.init == host:
-            return owner.ns, [host, 1]
+            return owner.ns, [host, *mid, 1]
         raise FileNotFoundError(errno.ENOENT, "no such process in the virtual table", path)
 
     def _poll(self, timeout_ms=None):
@@ -515,7 +538,11 @@ class Harness:
         """`/proc/<pid>/status`: its state, and - unless `nspid` is False - its pids, outermost first."""
         entry = _PROC_STATUS.fullmatch(path)[1]
         pids = [1] if entry == "self" else self._ns_of(int(entry), path)[1]
-        state = "Z" if entry != "self" and int(entry) in self._zombie_pids() else "S"
+        owner = None if entry == "self" else self.inner.get(int(entry))
+        zombie = isinstance(owner, Client) and owner.zombie
+        if zombie and nspid and self._me() is not None:
+            self._me().zombies_read.add(owner.key)
+        state = "Z" if zombie or entry != "self" and int(entry) in self._zombie_pids() else "S"
         return io.StringIO(f"Name:\tsh\nState:\t{state}\n" + ("NSpid:\t" + "\t".join(map(str, pids)) + "\n") * nspid)
 
     def _cpu(self):
@@ -821,7 +848,7 @@ class Harness:
         box = self.sandboxes[key]
         box.state, box.inv, box.ns, box.next_pid, box.tries = "admitting", self._alloc_pid(), self._alloc_ns(), 5, 0
         box.shim, box.nonce, self.nonces = self._alloc_pid(), f"{self.nonces:016x}", self.nonces + 1
-        box.init = self._inner(box)
+        box.init, box.foreign = self._inner(box), False
         box.runs += 1
         if box.element in self.adm:  # the shim asks only through a FIFO the tracer made
             row = {"element": box.element, "pid": box.inv, "t": self.clock}
@@ -935,13 +962,14 @@ class Harness:
                 self.loss[client.unit] = self.loss.get(client.unit, 0) + client.held
             else:
                 self.x_lost += client.held
-        client.zombie = client.zombie or (client.alive and client.sandbox is None)
+        client.zombie = client.zombie or client.alive  # a sandbox's until its parent reaps it, or the sandbox ends
         client.held, client.state = 0, "dead"
 
     def reap(self, client):
         """Its parent waits for it: the pid is free for `_alloc_pid` to hand out again."""
         client.zombie = False
-        self.free_pids.append(client.pid)
+        if client.sandbox is None:
+            self.free_pids.append(client.pid)
 
     def _row(self, client, event):
         return {
@@ -961,6 +989,8 @@ class Harness:
         for client in self.clients:
             if client.sandbox == box.element and not box.twin:
                 self._die(client)
+        for client in self.clients:
+            client.zombie = client.zombie and not (client.sandbox == box.element and not box.twin)  # pid 1 is gone
         box.state = "zombie"
         if reap:
             self.reap_sandbox(key)
@@ -1121,7 +1151,13 @@ def walk(tmp_path, monkeypatch, seed, steps=300):
     """One seed: `steps` seeded steps, the build's end, stop under faults, close; checked throughout."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     harness = Harness(
-        tmp_path, monkeypatch, seed=seed, solo=seed % 5 == 4, unproxied=("h.bst", "p.bst"), twins=("a.bst", "b.bst")
+        tmp_path,
+        monkeypatch,
+        seed=seed,
+        solo=seed % 5 == 4,
+        unproxied=("h.bst", "p.bst"),
+        twins=("a.bst", "b.bst"),
+        nested=("c.bst", "h.bst"),
     )
     for _ in range(steps):
         harness.step()

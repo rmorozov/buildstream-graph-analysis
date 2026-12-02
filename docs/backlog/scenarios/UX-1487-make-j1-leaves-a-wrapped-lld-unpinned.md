@@ -69,25 +69,21 @@ a wider -jN with no auth, untouched. **Close measured:** `test_lld_22_stays_pinn
 
 ### Review 4 (PR #361), answered
 
-ninja 1.11.1 and 1.13.1 parse with getopt `"d:f:j:k:l:nt:vw:C:h"` (permuting; `-t` ends the options; `-h`, `--help`,
-`--version` exit), so `ninja -C -j8 all` is directory `-j8` (old wrapper: `chdir to 'all'`; `-- -t`, `-C -t` ran unpinned
-as a probe). LLVMgold (`gold-plugin.cpp`, 18.1.3 = 22.1.8) takes the last `jobs=`: host gold 1.16 + LLVMgold 18, five
-ThinLTO modules, `strace -f` threads: `jobs=4` in `@opts.rsp` 4, then `-plugin-opt=jobs=1` 1; no plugin rc 1; gcc 13's
-lto-wrapper opens `jobs=1` as a file. Fix: `bga_ninja_scan`, one getopt pass for probe and width (`-vj8` becomes `-v`;
-UX-888's repairs kept); a linker is never a probe; gold appends `-plugin-opt=jobs=W` for a last `*LLVMgold*` plugin or a
-recipe `jobs=`. Close: 52 files `733 passed, 2 skipped`, the same under `MAKELEVEL=1 MAKEFLAGS=`. Mutations (of 91):
-values never consume the next word 7; `--` not ending options 4; `-vj8` keeps -j 2; linkers exempt `--version` 2; gold
-re-bounds only the recipe's jobs= 3; jobs= for any plugin 2. `lld-link` shipped, COFF by its name (real lld 22,
-`/threads:0` in `@bad.rsp`, serial and pooled rc 0); mutations (of 74): unsized 6, COFF `-plugin` value 1, COFF stops at
-`--` 2. Not covered: an LLVMgold-named plugin inside an @rsp; ninja under `POSIXLY_CORRECT`; LLVMgold 22 (host gold
-cannot load it), so the real run is LLVMgold 18.
+ninja 1.11.1 and 1.13.1 parse with getopt `"d:f:j:k:l:nt:vw:C:h"` (permuting; `-t` ends the options; `-h`, `--help`, `--version` exit), so `ninja -C -j8 all` is
+directory `-j8` (old wrapper: `chdir to 'all'`; `-- -t`, `-C -t` ran unpinned as a probe). LLVMgold (`gold-plugin.cpp`, 18.1.3 = 22.1.8) takes the last `jobs=`:
+host gold 1.16 + LLVMgold 18, five ThinLTO modules, `strace -f` threads: `jobs=4` in `@opts.rsp` 4, then `-plugin-opt=jobs=1` 1; no plugin rc 1; gcc 13's
+lto-wrapper opens `jobs=1` as a file. Fix: `bga_ninja_scan`, one getopt pass for probe and width (`-vj8` becomes `-v`; UX-888's repairs kept); a linker is never
+a probe; gold appends `-plugin-opt=jobs=W` for a last `*LLVMgold*` plugin or a recipe `jobs=`. Close: 52 files `733 passed, 2 skipped`, the same under
+`MAKELEVEL=1 MAKEFLAGS=`. Mutations (of 91): values never consume the next word 7; `--` not ending options 4; `-vj8` keeps -j 2; linkers exempt `--version` 2;
+gold re-bounds only the recipe's jobs= 3; jobs= for any plugin 2. `lld-link` shipped, COFF by its name (real lld 22, `/threads:0` in `@bad.rsp`, serial and
+pooled rc 0); mutations (of 74): unsized 6, COFF `-plugin` value 1, COFF stops at `--` 2. Not covered: an LLVMgold-named plugin inside an @rsp; ninja under
+`POSIXLY_CORRECT`; LLVMgold 22 (host gold cannot load it), so the real run is LLVMgold 18.
 
 ### Codex (PR #361), answered
 
-The linker scan dropped any word matching a width, operands too: bare `ld.lld -r -o --threads=8 a.o` rc 0, wrapped under
-`MAKELEVEL=1 MAKEFLAGS=-j1` "no input files". Every spelling measured last-wins, so nothing is dropped. lld 22:
-`--threads 0 --threads=1` rc 0, `--threads=1 --threads 0` rc 1, `-plugin-opt jobs=jobserver --thinlto-jobs=1` rc 0,
-COFF `-THREADS:0 /threads:1` rc 0. Host gold 1.16, 31 objects, `strace -f` `CLONE_THREAD` (W-1):
+The linker scan dropped any word matching a width, operands too: bare `ld.lld -r -o --threads=8 a.o` rc 0, wrapped under `MAKELEVEL=1 MAKEFLAGS=-j1` "no input
+files". Every spelling measured last-wins, so nothing is dropped. lld 22: `--threads 0 --threads=1` rc 0, `--threads=1 --threads 0` rc 1, `-plugin-opt
+jobs=jobserver --thinlto-jobs=1` rc 0, COFF `-THREADS:0 /threads:1` rc 0. Host gold 1.16, 31 objects, `strace -f` `CLONE_THREAD` (W-1):
 
 ```text
 --threads --thread-count=6 --no-threads 0       --no-threads --threads --thread-count=6 5
@@ -97,12 +93,11 @@ initial/middle/final=6, --thread-count=2, then each phase =2 last: 1
 ```
 
 Fix: `bga_linker_scan` drops nothing (it finds `--`, the plugin, a recipe `jobs=`); gold's pooled width sets every phase
-(`--thread-count{,-initial,-middle,-final}=W`); lld 22 refuses `--` (`a.o -- b.o` rc 1), so its width always goes last
-(`-o -- a.o` now links as bare). Guards that asserted a recipe width absent assert ours last and prove it by exit status
-(lld `--threads 0`, `-plugin-opt jobs=jobserver` on argv; COFF `-THREADS:0`) or gold's threads (0 serial; at most W-1
-pooled, 63 bare). Close: 59 files `943 passed, 2 skipped`, the same under `MAKELEVEL=1 MAKEFLAGS=`. The linear-time
-guard now runs gold (lld no longer scans) and reads rusage (`os.times` ticks 10ms: `dash: 1ms -> 10ms` red once under
-load); a `: "$@"` per scanned arg reds 8 of 8, a string appended per rebuilt arg 4 of 8.
+(`--thread-count{,-initial,-middle,-final}=W`); lld 22 refuses `--` (`a.o -- b.o` rc 1), so its width always goes last (`-o -- a.o` now links as bare). Guards
+that asserted a recipe width absent assert ours last and prove it by exit status (lld `--threads 0`, `-plugin-opt jobs=jobserver` on argv; COFF `-THREADS:0`) or
+gold's threads (0 serial; at most W-1 pooled, 63 bare). Close: 59 files `943 passed, 2 skipped`, the same under `MAKELEVEL=1 MAKEFLAGS=`. The linear-time guard
+now runs gold (lld no longer scans) and reads rusage (`os.times` ticks 10ms: `dash: 1ms -> 10ms` red once under load); a `: "$@"` per scanned arg reds 8 of 8, a
+string appended per rebuilt arg 4 of 8.
 
 | Mutation (3 files, 88 cases) | Reddened | Count |
 |---|---|---|
@@ -117,3 +112,8 @@ scan eats each value gold takes: the 176 of 681 spellings (`--help`'s 296 names,
 `test_the_gold_scan_reads_gold_s_own_value_grammar`; bare = wrapped, real gold and lld 22, serial and pooled, 40 rows. Close: 69 files `1024 passed, 21 skipped`,
 also under `MAKELEVEL=1 MAKEFLAGS=`. Mutations (of 84): head 15; long names uneaten 5; letter runs 11; `-EL -dy -pie` as runs 1; `g i V )` in runs 1; `--oformat` 1.
 Not covered: a value option last in an @rsp; options `--help` hides; mold.
+
+**CI (2e26e03d, test 3.12):** `5 threads at width 3`; here 2 in 52 pooled runs (loaded, `taskset`, strace-injected delays). gold 2.44's
+`set_thread_count(n)` creates `n - threads_`, and its three phase callers pass the option (disassembly): at `--thread-count*=3` exactly 2, so no width leaked and the bound
+holds. The guard counted every `CLONE_THREAD` in the tree, refused clone3s too (ENOSYS: 3 lines, 2 threads): now `-z`, gold's pid, the lines in the message.
+Mutations (of 16): no `-z` 1; gold never matched 4; no phases 1; every process 1.

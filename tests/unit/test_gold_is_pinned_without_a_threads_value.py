@@ -5,8 +5,10 @@ recipe's own gold width loses (codex on PR #361: none is dropped). The link
 tests run the pinned binutils 2.44 `ld.gold` (UX-1480); strace counts its threads.
 """
 
+import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -59,14 +61,44 @@ def test_a_real_gold_link_under_make_j1_links(tmp_path):
 STRACE = shutil.which("strace") is not None and _run(["strace", "-o", "/dev/null", "true"]).returncode == 0
 
 
-def _threads(tmp_path, cmd, env):
-    """The threads (`CLONE_THREAD`) `cmd` and its children start, gold's effective width less one; None with no
-    working strace, where the argv assertions still run."""
+def _clones(log):
+    """The `CLONE_THREAD` clones that returned a thread (`-z`) in a process whose last exec ran gold: gold 2.44 calls
+    `pthread_create` W-1 times at W, and a clone3 refused or restarted is no thread, nor another process's."""
+    gold, lines = set(), []
+    for line in log.read_text().splitlines():
+        pid = line.split(maxsplit=1)[0]
+        if " execve(" in line:
+            (gold.add if '/bin/ld.gold"' in line else gold.discard)(pid)
+        elif "CLONE_THREAD" in line and pid in gold:
+            lines.append(line)
+    return lines
+
+
+def _threads(tmp_path, cmd, env, inject=()):
+    """The threads gold starts under `cmd`, its effective width less one; None with no working strace, where the
+    argv assertions still run."""
     log = tmp_path / "strace.log"
-    trace = ["strace", "-f", "-qq", "-e", "trace=clone,clone3", "-o", str(log)] if STRACE else []
-    done = _run([*trace, *cmd], cwd=tmp_path, env=env)
+    trace = ["strace", "-f", "-qq", "-z", "-s", "4096", "-e", "trace=clone,clone3,execve", *inject, "-o", str(log)]
+    done = _run([*(trace if STRACE else []), *cmd], cwd=tmp_path, env=env)
     assert done.returncode == 0, done.stderr
-    return log.read_text().count("CLONE_THREAD") if STRACE else None
+    return len(_clones(log)) if STRACE else None
+
+
+def test_a_refused_clone3_is_not_a_thread(tmp_path):
+    """glibc retries a clone3 refused with ENOSYS as clone: two `CLONE_THREAD` lines, one thread; and a thread
+    another process in the tree starts is not gold's."""
+    if not STRACE:
+        return
+    _stage(tmp_path)
+    cmd = [str(jobserver_peak.client("ld.gold")), "--threads", "--thread-count=3", "-o", "out", "-e", "_start", "a.o"]
+    other = [sys.executable, "-c", "import threading; t = threading.Thread(target=int); t.start(); t.join()"]
+    both = ["sh", "-c", f"{shlex.join(cmd)} && {shlex.join(other)}"]
+    assert _threads(tmp_path, both, jobserver_peak.clean_env([])) == 2
+    refused = ("-e", "inject=clone3:error=ENOSYS")
+    assert _threads(tmp_path, cmd, jobserver_peak.clean_env([]), refused) == 2
+    raw = ["strace", "-f", "-qq", "-e", "trace=clone,clone3", *refused, "-o", "raw.log", *cmd]
+    assert _run(raw, cwd=tmp_path).returncode == 0
+    assert (tmp_path / "raw.log").read_text().count("CLONE_THREAD") == 3, "the injection no longer reaches clone3"
 
 
 # Each starts 7 threads bare on one object (gold 1.16, binutils 2.44); a phase's count beats `--thread-count`.
@@ -108,7 +140,7 @@ def test_a_real_gold_link_in_a_pool_never_gets_threads_equals_n(tmp_path):
     assert "--threads=" not in line
     if not STRACE:
         return
-    assert threads <= ours[line] - 1, f"{threads} threads at width {ours[line]}"
+    assert threads <= ours[line] - 1, f"{threads} threads at width {ours[line]}: {_clones(tmp_path / 'strace.log')}"
     bare = tmp_path / "bare"
     bare.mkdir()
     (bare / "a.o").write_bytes((tmp_path / "a.o").read_bytes())

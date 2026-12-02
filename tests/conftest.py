@@ -415,6 +415,7 @@ KNOWN_SKIP_REASONS = {
     "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 0),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
     "no C compiler on PATH": ("the LD_PRELOAD hook and the spine's fixtures are compiled here", 0),
+    "no objdump on PATH": ("UX-1521: the independent reader of the hook's symbol versions is binutils", 0),
     "no clang on PATH": ("UX-1374: the hook and spine built with a compiler that is not gcc", 0),
     "no PATH": (
         "the doctor's remedy text is about resolving a command, so an "

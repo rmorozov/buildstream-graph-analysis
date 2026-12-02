@@ -274,7 +274,7 @@ image with no compiler, build the other kind once on a machine of the
 same architecture and install that instead (`UX-1373`):
 
 ```bash
-BGA_HOOK=prebuilt pip wheel --no-deps -w dist ./buildstream-graph-analysis   # bga-*-py3-none-linux_<arch>.whl
+BGA_HOOK=prebuilt pip wheel --no-deps -w dist ./buildstream-graph-analysis   # bga-*-py3-none-manylinux_2_<glibc>_<arch>.whl
 pip install dist/bga-*-linux_*.whl
 ```
 

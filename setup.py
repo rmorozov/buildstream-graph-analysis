@@ -26,11 +26,15 @@ def _prebuilt_module():
     return module
 
 
+def _prebuilt_dest(build_lib):
+    return os.path.join(build_lib, "bga", "_tools", "native_trace", "prebuilt")
+
+
 class BuildPy(build_py):
     def run(self):
         super().run()
         if MODE == "prebuilt":
-            dest = os.path.join(self.build_lib, "bga", "_tools", "native_trace", "prebuilt")
+            dest = _prebuilt_dest(self.build_lib)
             prebuilt = _prebuilt_module()
             cc, reason = prebuilt.compiler()
             if cc is None:
@@ -47,8 +51,12 @@ class Distribution(_Distribution):
 class BdistWheel(bdist_wheel):
     def get_tag(self):
         python, abi, plat = super().get_tag()
+        if MODE != "prebuilt":
+            return python, abi, plat
         # Native code, but no Python ABI: one wheel per machine serves every supported Python.
-        return ("py3", "none", plat) if MODE == "prebuilt" else (python, abi, plat)
+        # `build` has run by now; the stamp names the glibc the hook needs, so the tag says what the build host's libc gave it.
+        build_lib = self.get_finalized_command("build").build_lib
+        return "py3", "none", _prebuilt_module().wheel_platform(plat, _prebuilt_dest(build_lib))
 
 
 setup(distclass=Distribution, cmdclass={"build_py": BuildPy, "bdist_wheel": BdistWheel})

@@ -11,8 +11,10 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shlex
 import shutil
+import struct
 import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,6 +23,7 @@ STAMP = "stamp.json"
 SOURCES = {"hook.so": "hook.c", "spine": "spine.c"}
 # UX-1374: `$CC` first, then these in order; any of them builds both.
 CANDIDATES = ("cc", "gcc", "clang")
+SHT_GNU_VERNEED = 0x6FFFFFFE
 # (e_machine, EI_CLASS, EI_DATA) by `platform.machine()`: a cross or `-mx32` `$CC` exits 0, so the binary is asked.
 ELF_TARGET = {
     "x86_64": (62, 2, 1),
@@ -43,6 +46,46 @@ def elf_target(path: str):
     if len(head) < 20 or head[:4] != b"\x7fELF" or head[5] not in (1, 2):
         return None
     return int.from_bytes(head[18:20], "little" if head[5] == 1 else "big"), head[4], head[5]
+
+
+def glibc_floor(path: str):
+    """The highest `GLIBC_x.y` in the ELF's `.gnu.version_r` as "x.y", or None (static, musl, no symbol versions).
+
+    Read from the section headers, not `objdump -T`: a manylinux image or a bare build host need not carry binutils.
+    """
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] not in (1, 2) or data[5] not in (1, 2):
+        return None
+    end = "<" if data[5] == 1 else ">"
+    if data[4] == 2:
+        (shoff,) = struct.unpack_from(end + "Q", data, 40)
+        shentsize, shnum = struct.unpack_from(end + "HH", data, 58)
+        fields = "IIQQQQII"
+    else:
+        (shoff,) = struct.unpack_from(end + "I", data, 32)
+        shentsize, shnum = struct.unpack_from(end + "HH", data, 46)
+        fields = "IIIIIIII"
+    # (name, type, flags, addr, offset, size, link, info)
+    sections = [struct.unpack_from(end + fields, data, shoff + i * shentsize) for i in range(shnum)]
+    found = []
+    for sec in sections:
+        if sec[1] != SHT_GNU_VERNEED:
+            continue
+        strtab = sections[sec[6]][4]
+        off = sec[4]
+        for _ in range(sec[7]):
+            _, cnt, _, aux, nxt = struct.unpack_from(end + "HHIII", data, off)
+            aoff = off + aux
+            for _ in range(cnt):
+                _, _, _, name, anext = struct.unpack_from(end + "IHHII", data, aoff)
+                label = data[strtab + name : data.index(b"\0", strtab + name)].decode("ascii", "replace")
+                match = re.fullmatch(r"GLIBC_(\d+(?:\.\d+)+)", label)
+                if match:
+                    found.append(tuple(int(part) for part in match.group(1).split(".")))
+                aoff += anext
+            off += nxt
+    return ".".join(map(str, max(found))) if found else None
 
 
 def runs_here(path: str) -> bool:
@@ -90,6 +133,14 @@ def read_stamp(prebuilt_dir=None):
         return None
 
 
+def wheel_platform(plat: str, prebuilt_dir: str) -> str:
+    """`linux_<arch>` as `manylinux_2_<minor>_<arch>` from the stamp's glibc; any other platform, or no glibc, as given."""
+    glibc = (read_stamp(prebuilt_dir) or {}).get("glibc")
+    if not glibc or not plat.startswith("linux_"):
+        return plat
+    return f"manylinux_2_{int(glibc.split('.')[1])}_{plat[len('linux_') :]}"
+
+
 def find(name: str, prebuilt_dir=None, source_dir=HERE):
     """The prebuilt `hook.so` or `spine`, or None: absent, built elsewhere, or older than its source."""
     prebuilt_dir = prebuilt_dir or PREBUILT_DIR
@@ -123,6 +174,7 @@ def build(dest: str, cc: list, source_dir: str = HERE) -> dict:
     stamp = {
         "machine": platform.machine(),
         "compiler": version[0] if version else " ".join(cc),
+        "glibc": glibc_floor(os.path.join(dest, "hook.so")),
         "sources": {src: sha256(os.path.join(source_dir, src)) for src in SOURCES.values()},
     }
     with open(os.path.join(dest, STAMP), "w") as fh:

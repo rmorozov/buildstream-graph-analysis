@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** tests/unit/test_the_prebuilt_wheel_is_tagged_by_its_hooks_glibc.py (track A; the 2.28 and 2.31 load is a CI step)
 
 ## Motivation
 
@@ -55,3 +55,25 @@ Invariant: none
 Estimate ~190 lines, sonnet. Lands before UX-1512 (same files).
 
 ## Outcome
+
+Track A. Chose the `.gnu.version_r` read in `prebuilt.glibc_floor` (stdlib `struct`) over `objdump -T`: a manylinux
+image or a bare build host need not carry binutils, and `build()` runs inside `setup.py`'s isolated build. The unit
+guard uses `objdump -T` as the independent reader (skipped when absent).
+
+**Gap measured** (`gcc -shared -fPIC -O2 hook.c -ldl`, glibc 2.39, `nm -D --undefined-only`): versions needed are
+2.2.5, 2.3, 2.3.4, 2.4, 2.17 (`clock_gettime`), 2.33 (`fstat`), 2.34 (`dlsym`); highest 2.34. Before: the wheel
+was `py3-none-linux_x86_64` whatever the hook needed. hook.c calls nothing past 2.17 and `-ldl` is already in
+`hook_argv`, so it should build under 2.17 unchanged (not run: no manylinux container here).
+
+**Close measured**: `BGA_HOOK=prebuilt pip wheel .` on this host gives `bga-0.6.3-py3-none-manylinux_2_34_x86_64.whl`,
+stamp `"glibc": "2.34"`. `pytest -n 2 -q` on the new guard and `test_a_wheel_carries_its_hook_prebuilt_or_compiles_it.py`:
+21 passed. CI job `prebuilt-portable` (build in `manylinux2014_x86_64`, expect `manylinux_2_17_x86_64`, `LD_PRELOAD`
+into `true` on `almalinux:8` and `ubuntu:20.04`) is not run locally.
+
+| mutation | red | count |
+|---|---|---|
+| stamp the constant `"2.17"` | the stamp-equals-objdump test, the wheel-name test | 2 failed, 4 passed |
+| hardcode `manylinux_2_17_` in `wheel_platform` | the 2.28 parametrization, the wheel-name test | 2 failed, 4 passed |
+| `glibc_floor` returns the lowest version, not the highest | the stamp-equals-objdump test | 1 failed, 5 passed |
+| `setup.py` returns the host `linux_<arch>` and ignores the stamp | the wheel-name test | 1 failed, 5 passed |
+| build on the runner's glibc in CI (Decision's mutation) | not runnable here: the CI `ls ...manylinux_2_17_x86_64.whl` and the 2.28/2.31 load go red on a 2.34 hook | CI only |

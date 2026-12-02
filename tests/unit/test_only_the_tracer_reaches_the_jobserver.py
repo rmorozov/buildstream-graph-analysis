@@ -33,11 +33,20 @@ def _module_paths() -> list:
     return sorted(p for root in ("bga", "tools") for p in (REPO / root).rglob("*.py"))
 
 
+def _absolute(path: pathlib.Path, node: ast.ImportFrom) -> str:
+    """UX-1511: a relative `from .jobserver.pool import` resolved against `path`'s package."""
+    if not node.level:
+        return node.module or ""
+    package = list(path.relative_to(REPO).parent.parts)
+    base = package[: len(package) - (node.level - 1)]
+    return ".".join([*base, *([node.module] if node.module else [])])
+
+
 def _jobserver_import_sites(path: pathlib.Path):
     """`(lineno, kind, detail)` for every way `path` reaches
-    `tools.jobserver` - a whole-package import, a submodule import, or
-    a `from tools.jobserver import NAME` naming something outside
-    `__all__`."""
+    `tools.jobserver`, absolute or relative - a whole-package import, a
+    submodule import, or a `from tools.jobserver import NAME` naming
+    something outside `__all__`."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     all_names = _all_names()
     found = []
@@ -49,15 +58,10 @@ def _jobserver_import_sites(path: pathlib.Path):
                 elif alias.name.startswith("tools.jobserver."):
                     found.append((node.lineno, "submodule", alias.name))
         elif isinstance(node, ast.ImportFrom):
-            module = node.module or ""
-            is_absolute_pkg = module == "tools.jobserver"
-            is_absolute_submodule = module.startswith("tools.jobserver.")
-            is_relative_submodule = (
-                node.level > 0 and module in ("pool", "ledger") and path.is_relative_to(JOBSERVER_PKG)
-            )
-            if is_absolute_submodule:
+            module = _absolute(path, node)
+            if module.startswith("tools.jobserver."):
                 found.append((node.lineno, "submodule", module))
-            elif is_absolute_pkg and not is_relative_submodule:
+            elif module == "tools.jobserver":
                 for alias in node.names:
                     if alias.name not in all_names:
                         found.append((node.lineno, "undeclared", f"{module}.{alias.name}"))

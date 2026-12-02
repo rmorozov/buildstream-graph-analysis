@@ -147,5 +147,4 @@ def test_the_tracer_passes_admission_and_fits_before_any_creation():
     """The call site's own argument is read as text: the capture run is not cheap to drive."""
     source = (REPO / "tools" / "bst_native_build_tracer.py").read_text(encoding="utf-8")
     fit = source.index("_fit_proxy_fds(len(element_kinds), admission_pool_size is not None)")
-    assert fit < source.index("proxy_fds = create_jobserver_proxies(")
-    assert fit < source.index("admission_proxy_fds = create_jobserver_proxies(")
+    assert fit < source.index("with Pool(pool_spec) as pool:"), "UX-1511: `Pool` creates both proxy sets on entry"

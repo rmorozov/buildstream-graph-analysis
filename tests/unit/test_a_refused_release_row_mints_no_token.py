@@ -7,8 +7,6 @@ UX-1460 review 2: only for an auditor the tracer names (`BST_TRACE_JOBSERVER_AUD
 with none (`--jobserver-pool fixed`, no broker) the wrapper returns the bytes itself.
 """
 
-import ast
-import inspect
 import json
 import os
 import pathlib
@@ -176,38 +174,36 @@ def test_the_sandbox_carries_the_auditor_only_when_named(monkeypatch, audited):
     assert carried is audited
 
 
+KINDS = {"element_kinds": {"a.bst": "make"}, "element_deps": {"a.bst": []}}
+
+
 @pytest.mark.parametrize(
     ("config", "expected"),
-    [("fixed, no broker", None), ("controller audits", "1"), ("broker", "1"), ("jobserver off", None)],
+    [
+        ({"jobserver": CEILING, "jobserver_pool": "fixed"}, None),
+        ({"jobserver": CEILING}, "1"),
+        ({"jobserver": CEILING, **KINDS}, "1"),
+        ({"jobserver": CEILING, "jobserver_pool": "fixed", **KINDS}, "1"),
+        ({}, None),
+    ],
+    ids=["fixed, no broker", "controller audits", "broker", "fixed, broker", "jobserver off"],
 )
-def test_the_tracers_env_names_an_auditor_only_when_one_runs(tmp_path, config, expected):
-    """UX-1460 review 2: `run_traced_build`'s own env step, on real controller and broker objects;
+def test_the_tracers_env_names_an_auditor_only_when_one_runs(tmp_path, monkeypatch, config, expected):
+    """UX-1460 review 2, UX-1511: the env `run_traced_build` hands the build, from the pool it starts;
     an inherited `1` is popped wherever no audit runs."""
-    _fifo, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
-    controller = broker = None
-    if config == "controller audits":
-        controller = _controller(tmp_path, vault, tmp_path / "ledger.jsonl")
-    if config == "broker":
-        psi = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-memory-psi"), "broker_owns_audit": True}
-        controller = pool.PoolController(vault, CEILING, capacity=10**6, psi_paths=psi)
-        broker = _broker(tmp_path, vault, tmp_path / "ledger.jsonl")
-    env = {AUDITED_ENV: "1"}
-    tracer._name_the_auditor(env, controller, broker, jobserver_on=config != "jobserver off")
-    assert env.get(AUDITED_ENV) == expected
-    os.close(vault)
+    monkeypatch.setenv(AUDITED_ENV, "1")
+    monkeypatch.setenv("BGA_ADMISSION", "1")
+    for name in ("compile_hook", "probe_bwrap_shim"):
+        monkeypatch.setattr(tracer, name, lambda _path: None)
+    monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
+    monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)
+    seen = {}
 
+    def popen(cmd, cwd=None, env=None, **_kw):
+        seen["env"] = env
+        return types.SimpleNamespace(wait=lambda: 0)
 
-def test_run_traced_build_names_the_auditor_only_through_that_step():
-    """Both branches call `_name_the_auditor`, on the pool's own objects; nothing else there touches the variable."""
-    tree = ast.parse(inspect.getsource(tracer.run_traced_build))
-    calls = [
-        ast.unparse(node)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and ast.unparse(node.func) == "_name_the_auditor"
-    ]
-    assert sorted(calls) == [
-        "_name_the_auditor(env, None, None, jobserver_on=False)",
-        "_name_the_auditor(env, pool_controller, broker, jobserver_on=True)",
-    ]
-    touched = [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == "AUDITED_ENV"]
-    assert touched == [], "the env step is the helper's alone"
+    monkeypatch.setattr(tracer.subprocess, "Popen", popen)
+    (tmp_path / "proj").mkdir()
+    tracer.run_traced_build(str(tmp_path / "proj"), ["bst", "build", "a.bst"], str(tmp_path / "trace.log"), **config)
+    assert seen["env"].get(AUDITED_ENV) == expected

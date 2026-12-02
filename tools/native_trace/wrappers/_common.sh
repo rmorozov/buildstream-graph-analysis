@@ -71,7 +71,8 @@ bga_ledger() {
     # A date without %N prints `<s>.%N` or `<s>.` (UX-1523's CI run); the row stays JSON whatever date prints.
     case "$bga_t" in *[!0-9.]* | *. | .* | *.*.* | '') bga_t=$(date +%s 2>/dev/null) ;; esac
     case "$bga_t" in *[!0-9.]* | *. | .* | *.*.* | '') bga_t=0 ;; esac
-    printf '{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s,"inv":"%s","pidns":"%s","element":"%s"}\n' \
+    # Framed `\n{...}\n`: a torn row before it is isolated, never glued (UX-1512 review 2, the protocol page).
+    printf '\n{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s,"inv":"%s","pidns":"%s","element":"%s"}\n' \
         "$1" "$bga_tool" "$$" "$bga_held" "$bga_t" \
         "${BST_TRACE_INVOCATION:-}" "$bga_pidns" "${BST_TRACE_ELEMENT:-}" \
         >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null

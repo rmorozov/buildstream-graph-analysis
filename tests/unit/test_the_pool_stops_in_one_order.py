@@ -21,7 +21,7 @@ CEILING = 4  # the vault holds CEILING - 1
 
 def _finals(ledger):
     with open(ledger, encoding="utf-8") as handle:
-        return [row for row in map(json.loads, handle) if row.get("event") == "final"]
+        return [row for row in map(json.loads, filter(str.strip, handle)) if row.get("event") == "final"]
 
 
 def _final(ledger):
@@ -184,7 +184,7 @@ def test_a_stop_that_raises_leaves_every_later_row_unknown_and_the_rest_run(tmp_
     assert [finals[source]["unknown"] for source in later] == [pool._STOP_RAISED] * len(later)
     assert all(finals[source]["vault"] is None for source in later), "no count claimed after it"
     with open(ledger, encoding="utf-8") as handle:
-        errors = [row for row in map(json.loads, handle) if row.get("event") == "error"]
+        errors = [row for row in map(json.loads, filter(str.strip, handle)) if row.get("event") == "error"]
     assert [row["error"] for row in errors] == ["RuntimeError: injected"]
     shutdown.close(vault)
     with pytest.raises(OSError):

@@ -1391,13 +1391,7 @@ def record_jobserver_decision(
         forced = kind_context.get("forced_auth")
         if forced and decision != JOBSERVER_PINNED:
             record["forced_style"], record["forced_by"] = forced
-        line = json.dumps(record, sort_keys=True) + "\n"
-        fd = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
-        try:
-            os.write(fd, line.encode("utf-8"))
-        finally:
-            os.close(fd)
-        return True
+        return _append_framed(log_path, record)
     except Exception:
         return False
 
@@ -1676,13 +1670,20 @@ def _read_once(fd: int) -> bool:
         return False
 
 
-def _append_request(requests_path: str, row: dict) -> bool:
+def _append_framed(path: str, row: dict) -> bool:
+    """UX-1512 review 2: the pool's framing (a newline, the object, a newline) in one write, landed iff it got through its `}` - a
+    torn row before it is isolated, never glued (docs/design/jobserver-protocol.md). This file runs standalone."""
+    data = ("\n" + json.dumps(row, sort_keys=True) + "\n").encode("utf-8")
     try:
-        with open(requests_path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(row) + "\n")
+        with open(path, "ab", buffering=0) as handle:
+            written = handle.write(data) or 0
     except OSError:
         return False
-    return True
+    return written >= len(data) - 1
+
+
+def _append_request(requests_path: str, row: dict) -> bool:
+    return _append_framed(requests_path, row)
 
 
 def _granted_within(fd: int, timeout_s: float) -> bool:
@@ -1713,11 +1714,7 @@ def _record_admission_wait(ledger_path: Optional[str], element: Optional[str], w
     if not ledger_path:
         return
     row = {"event": "admission_wait", "element": element, "pid": os.getpid(), "wait_us": wait_us, "t": time.time()}
-    try:
-        with open(ledger_path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(row) + "\n")
-    except OSError:
-        pass
+    _append_framed(ledger_path, row)
 
 
 def run_admitted(
@@ -1787,8 +1784,8 @@ def _record_refused_release(ledger_path: Optional[str], element: Optional[str], 
     """The admission token the pool refused back: named on stderr and in the ledger, never lost in silence."""
     print(f"bga: the admission token for {element} could not be returned: {error}", file=sys.stderr)
     row = {"event": "admission_release_refused", "element": element, "pid": os.getpid(), "tokens": 1}
-    with contextlib.suppress(OSError), open(ledger_path or os.devnull, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(row | {"error": str(error), "t": time.time()}) + "\n")
+    if ledger_path:
+        _append_framed(ledger_path, row | {"error": str(error), "t": time.time()})
 
 
 def _dispatch(

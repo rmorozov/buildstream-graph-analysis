@@ -47,7 +47,7 @@ def _broker(tmp_path, peak_rss=None):
 
 def _final(ledger):
     with open(ledger, encoding="utf-8") as handle:
-        return [row for row in map(json.loads, handle) if row.get("event") == "final"][-1]
+        return [row for row in map(json.loads, filter(str.strip, handle)) if row.get("event") == "final"][-1]
 
 
 def test_a_vault_read_failing_part_way_loses_nothing(tmp_path, monkeypatch):

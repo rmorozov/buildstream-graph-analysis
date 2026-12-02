@@ -32,7 +32,11 @@ def _controller(tmp_path, times):
 
 
 def _final(ledger):
-    (row,) = [row for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == "final"]
+    (row,) = [
+        row
+        for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines()))
+        if row.get("event") == "final"
+    ]
     return row
 
 

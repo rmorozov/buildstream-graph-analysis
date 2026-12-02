@@ -72,7 +72,7 @@ def test_a_pool_of_one_serializes_the_second_shim_behind_the_first(tmp_path):
         f"the two sandboxes overlapped: wall {overall_elapsed:.2f}s for two {sleep_s}s sandboxes on a pool of 1"
     )
 
-    rows = [json.loads(line) for line in open(ledger_path, encoding="utf-8")]
+    rows = [json.loads(line) for line in open(ledger_path, encoding="utf-8") if line.strip()]
     waits = {row["element"]: row["wait_us"] for row in rows if row["event"] == "admission_wait"}
     assert set(waits) == {"mod-a.bst", "mod-b.bst"}
     # Whichever ran second waited roughly the other's sleep for its token.

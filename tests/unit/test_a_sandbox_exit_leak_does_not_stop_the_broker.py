@@ -96,6 +96,6 @@ def test_a_holder_its_sandbox_exit_paid_is_never_paid_again(tmp_path, owner):
     broker.tick(broker.pid_to_element)
     assert broker.granted["b.bst"] == 3, "the exit refund and the audit paid the same two tokens"
     assert pool._readable_tokens(vault) + pool._readable_tokens(proxies["b.bst"]) == 3
-    rows = [json.loads(line) for line in open(broker.ledger_path, encoding="utf-8")]
+    rows = [json.loads(line) for line in open(broker.ledger_path, encoding="utf-8") if line.strip()]
     assert [r["cause"] for r in rows if r["event"] == "closed"] == ["sandbox_exit"]
     assert [r for r in rows if r["event"] == "leaked" and r.get("pid") is not None] == []

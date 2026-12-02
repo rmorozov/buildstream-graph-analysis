@@ -1,6 +1,6 @@
 # The jobserver protocol
 
-**Version:** 2
+**Version:** 3
 
 The pool's contract: who moves tokens, what each actor writes to the one
 ledger, how a client finds the pool, and what must hold when it stops.
@@ -47,6 +47,16 @@ it; any other answer is "cannot tell" and nothing is refunded.
 One JSONL file per capture, `<output>.jobserver_ledger.jsonl` (`BST_TRACE_JOBSERVER_LEDGER`
 in the sandbox). Every actor appends to it; a failed append (full disk) costs
 the row, never the build. Two shapes share it.
+
+### Framing
+
+Every writer of the ledger, the decisions file and `requests.jsonl` (`token.c`, `_common.sh`,
+`pool.py`, `bwrap_shim.py`) writes a row as `\n{...}\n` in one `write`, and reads nothing first. A
+row is written iff that write got through its closing `}` (`n - 1` of its `n` bytes or more); a
+shorter one is refused. A refused row is a strict prefix of one JSON object, which never parses, and
+the next row's leading newline isolates it, so a refused row is never read and a written one always
+is. Blank lines are framing, skipped by every reader. A last row with no newline is read once it
+parses (it was written); a torn one waits for the next row's newline.
 
 ### Controller actions
 
@@ -121,9 +131,9 @@ holder; the audit's `leaked` row repeats `inv` and `pidns` so it closes the
 
 ## The shim files
 
-Beside the ledger, a shim writes three things the brokers read; each JSONL file is read in complete rows
-only, from where the last read stopped, so a row still being written waits for the next poll; a complete
-line that is no JSON object is skipped and counted in a `malformed_rows` row.
+Beside the ledger, a shim writes three things the brokers read; each JSONL file is framed as the ledger
+is and read in written rows only, from where the last read stopped, so a row still being written waits for
+the next poll; a complete line that is no JSON object is skipped and counted in a `malformed_rows` row.
 
 | File | Where | Writer | Content |
 |---|---|---|---|

@@ -185,6 +185,8 @@ def _apply(pid, regs, run, fault, budget_s, names):
         size = os.path.getsize(ledger) if os.path.exists(ledger) else 0
         resource.prlimit(pid, resource.RLIMIT_FSIZE, (size, size))
         return None
+    if kind == "pause":  # nothing: `ready(run)` ran while the helper sat at this syscall's entry
+        return None
     if kind == "toolkill":
         os.kill(run.child, signal.SIGKILL)
         return None

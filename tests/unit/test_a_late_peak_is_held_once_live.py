@@ -68,7 +68,7 @@ def test_a_link_at_four_compiles_is_held_unsettled(tmp_path):
     assert row["reason"] == f"rss unsettled giant.bst live {4 * COMPILE}>finished {COMPILE}", row
     assert controller.pool == 4
     with open(ledger, encoding="utf-8") as handle:
-        rows = [json.loads(line) for line in handle]
+        rows = [json.loads(line) for line in handle if line.strip()]
     assert rows[-1]["reason"].startswith("rss unsettled giant.bst"), rows[-1]
 
 

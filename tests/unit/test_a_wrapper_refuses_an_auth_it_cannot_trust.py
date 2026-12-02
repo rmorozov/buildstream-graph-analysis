@@ -49,7 +49,7 @@ def _run(tmp_path, auth, *, pass_fds=(), name="ld.lld", args=()):
     proc = subprocess.run(
         ["sh", str(WRAPPERS / name), *args], env=env, pass_fds=pass_fds, capture_output=True, text=True, timeout=20
     )
-    rows = [json.loads(line) for line in ledger.read_text().splitlines()] if ledger.exists() else []
+    rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()] if ledger.exists() else []
     return proc, (out.read_text().strip() if out.exists() else None), rows
 
 

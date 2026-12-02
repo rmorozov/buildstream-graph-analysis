@@ -20,7 +20,9 @@ CEILING = 6
 
 
 def _rows(ledger, event):
-    return [row for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == event]
+    return [
+        row for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines())) if row.get("event") == event
+    ]
 
 
 def _controller(tmp_path, broker_owns_audit=False):

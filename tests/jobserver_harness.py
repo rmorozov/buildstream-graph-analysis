@@ -1022,7 +1022,7 @@ class Harness:
     def final_rows(self):
         self._complete_torn()
         with builtins.open(self.ledger, encoding="utf-8") as handle:
-            return [row for row in map(json.loads, handle) if row.get("event") == "final"]
+            return [row for row in map(json.loads, filter(str.strip, handle)) if row.get("event") == "final"]
 
     def close(self):
         """The tracer's teardown, then every thread that outlived it runs to its exit."""

@@ -294,5 +294,9 @@ def test_the_tracer_stops_the_pool_once_and_copies_its_ledger_out_after(tmp_path
     ledger = tmp_path / "ledger.jsonl"
     assert _capture(tmp_path, monkeypatch, _Build(), jobserver_ledger_path=str(ledger)) == 0
     assert steps == ["admission", "pool", "broker"], "each step once, in PoolShutdown's one order"
-    finals = [row["source"] for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == "final"]
+    finals = [
+        row["source"]
+        for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines()))
+        if row.get("event") == "final"
+    ]
     assert finals == ["controller", "broker"], "the ledger was copied out before the pool's last row"

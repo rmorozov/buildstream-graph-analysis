@@ -51,7 +51,9 @@ def _readable(fd):
 def _rows(ledger, event):
     if not ledger.exists():
         return []
-    return [row for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == event]
+    return [
+        row for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines())) if row.get("event") == event
+    ]
 
 
 def _sandbox(tmp_path, burn, auditor):

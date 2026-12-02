@@ -1,24 +1,32 @@
-"""UX-1512 review: a ledger row cut short (EFBIG, ENOSPC) leaves no unterminated line for the next row to glue
-onto. End to end: the real static `bga-token` holds 2 tokens while a second one, under RLIMIT_FSIZE, tears
-its `acquire` row; the holder's `release` still parses, so the audit refunds nothing and the books balance.
-Beside it: Python's `_append_row` ends a torn line before its own row, and a `final` row that reads the
-vault above the pool states that surplus.
+"""UX-1512 review 2: every writer frames a row `\\n{...}\\n` in one write and reads nothing first; a row is
+written iff the write got through its `}`. So a refused row never parses, a written one always does, and no
+row glues onto another. End to end with the real static `bga-token`: a torn row before a holder's release
+(the first review's glue), an acquire and a release cut at their last byte and the one before it (the
+second review's mint and loss), and a torn row landing while a holder sits at its release write (the
+second review's race), and a shim request cut the same ways. Beside them, two properties over random cuts and polls: the Python writer, with a
+foreign torn row landing between its open and its write, and every reader against the written rows.
 """
 
 import json
 import os
 import platform
+import random
 import resource
 import subprocess
+import sys
 import time
 
 import pytest
 import token_fault
 
 from tools.jobserver import pool
+from tools.jobserver._jsonl import iter_jsonl_rows
 from tools.jobserver.ledger import read_jobserver_ledger
+from tools.native_trace import bwrap_shim
 
 WIDTH = 5  # the vault holds WIDTH - 1
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+X86_ONLY = "the ptrace fault walk reads x86_64 registers"
 
 
 @pytest.fixture(scope="module")
@@ -36,20 +44,38 @@ def _controller(tmp_path):
     return fifo, vault, ledger, pool.PoolController(vault, WIDTH, None, str(ledger), paths)
 
 
-def _final(ledger) -> dict:
-    return [row for row in read_jobserver_ledger(str(ledger)) if row.get("event") == "final"][-1]
-
-
-def test_a_holders_release_after_a_torn_acquire_still_closes_it(tmp_path, helper):
-    fifo, vault, ledger, controller = _controller(tmp_path)
+def _env(fifo, ledger) -> dict:
     env = {**os.environ, "MAKEFLAGS": f"-j{WIDTH} --jobserver-auth=fifo:{fifo}", "BST_TRACE_ELEMENT": "e.bst"}
-    env.update(BST_TRACE_JOBSERVER_LEDGER=str(ledger), BST_TRACE_JOBSERVER_AUDITED="1")
-    holder = subprocess.Popen([helper, "run", "--tool", "B", "--cap", "2", "--", "sleep", "0.3"], env=env)
+    return env | {"BST_TRACE_JOBSERVER_LEDGER": str(ledger), "BST_TRACE_JOBSERVER_AUDITED": "1"}
+
+
+def _books(ledger, vault) -> tuple:
+    """The vault read now and the last `final` row's verdict; the controller is never started, so its only
+    rows are stop's (audit, then final) - nothing of Python's lands between the helpers' rows."""
+    final = [row for row in read_jobserver_ledger(str(ledger)) if row.get("event") == "final"][-1]
+    return pool._readable_tokens(vault), final["vault"], final["surplus"], final["balanced"]
+
+
+def _wait_for(ledger, needle: bytes, proc) -> None:
     deadline = time.monotonic() + 10
-    while b'"acquire"' not in (ledger.read_bytes() if ledger.exists() else b""):
-        assert time.monotonic() < deadline and holder.poll() is None, "the holder never wrote its acquire"
-        time.sleep(0.01)
-    limit = ledger.stat().st_size + 40  # the next row lands 40 bytes and stops
+    while needle not in (ledger.read_bytes() if ledger.exists() else b""):
+        assert time.monotonic() < deadline and proc.poll() is None, f"never wrote {needle!r}"
+        time.sleep(0.005)
+
+
+def _frame_len(tool: str, pid: int, tokens: int) -> int:
+    """`token.c`'s frame for this row: `t` is ten digits, a dot and nine, whatever the second."""
+    ns = os.readlink("/proc/self/ns/pid")
+    body = {"event": "acquire", "tool": tool, "pid": pid, "tokens": tokens, "t": 0, "inv": "", "pidns": ns}
+    return len(pool._ledger_frame({**body, "element": "e.bst"})) - 1 + len("1796000000.000000000")
+
+
+def test_a_holders_release_after_a_torn_row_still_closes_it(tmp_path, helper):
+    fifo, vault, ledger, controller = _controller(tmp_path)
+    env = _env(fifo, ledger)
+    holder = subprocess.Popen([helper, "run", "--tool", "B", "--cap", "2", "--", "sleep", "0.3"], env=env)
+    _wait_for(ledger, b'"acquire"', holder)
+    limit = ledger.stat().st_size + 40
 
     def torn():
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
@@ -57,40 +83,156 @@ def test_a_holders_release_after_a_torn_acquire_still_closes_it(tmp_path, helper
     torn_run = subprocess.run([helper, "run", "--tool", "A", "--cap", "1", "--", "true"], env=env, preexec_fn=torn)
     assert torn_run.returncode == 0 and ledger.stat().st_size == limit, "the second helper's row was not torn"
     assert holder.wait(10) == 0
-    controller.stop()  # never started: no Python row lands between the torn one and the release
-    rows = read_jobserver_ledger(str(ledger))
-    releases = [row for row in rows if row.get("event") == "release" and row.get("tool") == "B"]
-    leaked = [row for row in rows if row.get("event") == "leaked"]
-    assert releases and not leaked, ledger.read_text()
-    final = _final(ledger)
-    assert (final["vault"], final["pool"], final["balanced"]) == (WIDTH - 1, WIDTH - 1, True), final
+    controller.stop()
+    releases = [row for row in read_jobserver_ledger(str(ledger)) if row.get("event") == "release"]
+    assert [row["tool"] for row in releases] == ["B"], ledger.read_text()
+    assert _books(ledger, vault) == (WIDTH - 1, WIDTH - 1, 0, True), ledger.read_text()
 
 
-def _traced(tmp_path, helper, fault=None):
+@pytest.mark.parametrize("short", [1, 2], ids=["cut-at-its-newline", "cut-at-its-brace"])
+def test_an_acquire_cut_at_its_end_is_refunded_exactly_once(tmp_path, helper, short):
+    """Short 1: written, its release refused at the limit, so the audit refunds; short 2: refused, so the helper
+    returns its bytes and the audit has no holder. Either way the vault ends at the pool, never above it."""
+    fifo, vault, ledger, controller = _controller(tmp_path)
+    ledger.write_bytes(b"")
+
+    def limited():
+        limit = _frame_len("A", os.getpid(), 2) - short
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    argv = [helper, "run", "--tool", "A", "--cap", "2", "--", "true"]
+    run = subprocess.run(argv, env=_env(fifo, ledger), preexec_fn=limited, capture_output=True, text=True)
+    assert run.returncode == (1 if short == 1 else 0), run.stderr
+    assert ledger.read_bytes().endswith(b'"}' if short == 1 else b'"'), ledger.read_bytes()
+    controller.stop()
+    assert _books(ledger, vault) == (WIDTH - 1, WIDTH - 1, 0, True), ledger.read_text()
+
+
+@pytest.mark.parametrize("short", [1, 2], ids=["cut-at-its-newline", "cut-at-its-brace"])
+def test_a_release_cut_at_its_end_loses_no_token(tmp_path, helper, short):
+    """Short 1: written, so the helper returns its bytes and the audit refunds nothing; short 2: refused, so the
+    helper keeps them and the audit refunds. Either way the vault ends at the pool, never below it."""
+    fifo, vault, ledger, controller = _controller(tmp_path)
+    argv = [helper, "run", "--tool", "A", "--cap", "2", "--", "sleep", "0.5"]
+    proc = subprocess.Popen(argv, env=_env(fifo, ledger), stderr=subprocess.PIPE, text=True)
+    _wait_for(ledger, b'"acquire"', proc)
+    size = ledger.stat().st_size
+    limit = size + size - short  # the release frames as long as the acquire ("release" is 7 bytes too)
+    resource.prlimit(proc.pid, resource.RLIMIT_FSIZE, (limit, limit))
+    assert proc.wait(10) == (0 if short == 1 else 1), proc.stderr.read() if proc.stderr else ""
+    controller.stop()
+    assert _books(ledger, vault) == (WIDTH - 1, WIDTH - 1, 0, True), ledger.read_text()
+
+
+@pytest.mark.skipif(platform.machine() != "x86_64", reason=X86_ONLY)
+def test_a_torn_row_landing_while_a_holder_writes_its_release_glues_nothing(tmp_path, helper):
+    """The holder sits at its release `write` (ptrace) while a second helper tears its acquire; a writer that
+    read the ledger's last byte before that `write` would glue its release onto the torn row."""
     vault, ledger = tmp_path / "vault", tmp_path / "ledger.jsonl"
     os.mkfifo(vault)
     fd = os.open(vault, os.O_RDWR | os.O_NONBLOCK)
-    os.write(fd, b"ab")
+    os.write(fd, b"+++")
     env = {"PATH": os.environ["PATH"], "MAKEFLAGS": f"-j4 --jobserver-auth=fifo:{vault}"}
-    env["BST_TRACE_JOBSERVER_LEDGER"] = str(ledger)
+    env |= {"BST_TRACE_JOBSERVER_LEDGER": str(ledger), "BST_TRACE_ELEMENT": "e.bst"}
     names = {os.path.realpath(vault): "vault", os.path.realpath(ledger): "ledger"}
-    argv = [helper, "run", "--tool", "ld", "--cap", "2", "--budget-ms", "200", "--", "true"]
+    argv = [helper, "run", "--tool", "A", "--cap", "2", "--budget-ms", "200", "--", "true"]
+    clean = token_fault.trace(argv, env, names, None)
+    ledger.write_bytes(b"")
+    site = clean.sites.index("write ledger release")
+
+    def tear(_run):
+        limit = ledger.stat().st_size + 30
+
+        def torn():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+        subprocess.run([helper, "run", "--tool", "B", "--cap", "1", "--", "true"], env=env, preexec_fn=torn)
+        assert ledger.stat().st_size == limit, "the second helper's row was not torn"
+
     try:
-        return token_fault.trace(argv, env, names, fault, 0.25, cwd=tmp_path), ledger
+        run = token_fault.trace(argv, env, names, (site, "pause"), 0.25, ready=tear, cwd=tmp_path)
     finally:
         os.close(fd)
+    assert run.applied and run.sites[site] == "write ledger release", run.sites
+    events = [(row["event"], row["tool"]) for row in read_jobserver_ledger(str(ledger))]
+    assert events == [("acquire", "A"), ("release", "A")], ledger.read_bytes()
 
 
-@pytest.mark.skipif(platform.machine() != "x86_64", reason="the ptrace fault walk reads x86_64 registers")
-def test_the_helpers_own_short_write_is_ended_by_a_newline(tmp_path, helper):
-    (tmp_path / "clean").mkdir()
-    (tmp_path / "short").mkdir()
-    clean, _ = _traced(tmp_path / "clean", helper)
-    site = clean.sites.index("write ledger acquire")
-    run, ledger = _traced(tmp_path / "short", helper, (site, "short"))
-    assert run.applied and run.returncode == 0, run.sites
-    torn = ledger.read_bytes()
-    assert torn.endswith(b"\n") and read_jobserver_ledger(str(ledger)) == [], torn
+def _acquire(pid: int) -> dict:
+    return {"event": "acquire", "tool": "t", "pid": pid, "tokens": 1, "t": float(pid)}
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_the_python_writer_lands_each_row_it_says_it_wrote(tmp_path, monkeypatch, seed):
+    """A foreign row, cut anywhere, lands between `_append_row`'s open and its write; every row it reports
+    written parses once, in order, and no foreign refused row does."""
+    rng, ledger, written = random.Random(seed), tmp_path / "ledger.jsonl", []
+    real_open, foreign = open, []
+
+    class Late:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return self.handle.__exit__(*exc)
+
+        def __getattr__(self, name):
+            return getattr(self.handle, name)
+
+        def write(self, data):
+            if foreign:
+                with real_open(ledger, "ab") as other:
+                    other.write(foreign.pop())
+            return self.handle.write(data)
+
+    def late_open(path, mode="r", *args, **kwargs):
+        handle = real_open(path, mode, *args, **kwargs)
+        return Late(handle) if str(path) == str(ledger) and "a" in mode else handle
+
+    monkeypatch.setattr(pool, "open", late_open, raising=False)
+    for pid in range(1, rng.randint(2, 12)):
+        if rng.random() < 0.5:
+            frame = pool._ledger_frame(_acquire(1000 + pid))
+            cut = rng.choice([len(frame) - 1, len(frame) - 2, rng.randrange(1, len(frame) - 1)])
+            foreign.append(frame[:cut])
+            written += [_acquire(1000 + pid)] if pool._landed(cut, len(frame)) else []
+        if pool._append_row(str(ledger), _acquire(pid)):
+            written.append(_acquire(pid))
+    assert list(iter_jsonl_rows(str(ledger))) == written, ledger.read_bytes()
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_every_reader_reads_the_written_rows_once_wherever_it_polls(tmp_path, seed):
+    """Frames cut at random lengths (the last byte, the brace, anywhere), each appended in two parts with a poll
+    between and after; the tail, the shim-file scan and the stream each read exactly the written rows."""
+    rng, ledger = random.Random(seed), tmp_path / "ledger.jsonl"
+    ledger.write_bytes(b"")
+    tail, offset, scanned, written, frames = pool._HolderTail(str(ledger)), 0, [], [], []
+    for pid in range(1, rng.randint(2, 14)):
+        frame = pool._ledger_frame(_acquire(pid))
+        n = len(frame)
+        cut = rng.choice([n, n, n - 1, n - 2, rng.randrange(0, n)])
+        frames.append((frame[:cut], pool._landed(cut, n)))
+        written += [_acquire(pid)] if pool._landed(cut, n) else []
+        split = rng.randrange(0, cut + 1)
+        for part in (frame[:split], frame[split:cut]):
+            with open(ledger, "ab") as handle:
+                handle.write(part)
+            assert tail.refresh() is not None
+            rows, offset = pool._complete_rows(str(ledger), offset)
+            scanned += rows
+    torn_then_ended = sum(
+        1
+        for i, (part, landed) in enumerate(frames)
+        if not landed and part.strip() and any(f[:1] for f, _ in frames[i + 1 :])
+    )
+    assert list(iter_jsonl_rows(str(ledger))) == written, ledger.read_bytes()
+    assert [row for row in scanned if row is not None] == written, ledger.read_bytes()
+    assert scanned.count(None) == torn_then_ended, (scanned, ledger.read_bytes())
+    assert set(tail.outstanding) == {(row["pid"], "", "") for row in written}, ledger.read_bytes()
 
 
 def test_a_python_row_after_a_torn_line_parses(tmp_path):
@@ -106,5 +248,29 @@ def test_a_final_row_that_reads_the_vault_above_the_pool_states_the_surplus(tmp_
     _fifo, vault, ledger, controller = _controller(tmp_path)
     os.write(vault, b"++")  # minted, and no tick ran to see it
     controller.stop()
-    final = _final(ledger)
+    final = [row for row in read_jobserver_ledger(str(ledger)) if row.get("event") == "final"][-1]
     assert (final["vault"], final["pool"], final["surplus"], final["balanced"]) == (WIDTH + 1, WIDTH - 1, 2, False)
+
+
+TORN_SHIM_ROW = """import resource, sys
+from tools.native_trace import bwrap_shim
+resource.setrlimit(resource.RLIMIT_FSIZE, (int(sys.argv[2]), int(sys.argv[2])))
+print(bwrap_shim._append_request(sys.argv[1], {"event": "withdraw", "element": "x.bst", "pid": 11, "t": 1.0}))
+"""
+
+
+@pytest.mark.parametrize("short", [1, 2, 30])
+def test_a_shim_request_cut_short_is_read_iff_the_shim_says_it_was_written(tmp_path, short):
+    """The admission shim's `requests.jsonl` (the second review's torn `withdraw`): framed as the ledger is."""
+    requests = tmp_path / "requests.jsonl"
+    first = {"element": "x.bst", "pid": 11, "t": 0.5}
+    assert bwrap_shim._append_request(str(requests), first)
+    size = requests.stat().st_size
+    limit = size + size + len('"event": "withdraw", ') - short  # the withdraw's frame, `sort_keys` and all
+    argv = [sys.executable, "-c", TORN_SHIM_ROW, str(requests), str(limit)]
+    landed = subprocess.run(argv, capture_output=True, text=True, check=True, cwd=REPO).stdout.strip() == "True"
+    later = {"element": "y.bst", "pid": 22, "t": 2.0}
+    assert bwrap_shim._append_request(str(requests), later)
+    rows, _offset = pool._complete_rows(str(requests), 0)
+    withdraw = [{"element": "x.bst", "event": "withdraw", "pid": 11, "t": 1.0}] if landed else []
+    assert landed is (short == 1) and [row for row in rows if row] == [first, *withdraw, later], requests.read_bytes()

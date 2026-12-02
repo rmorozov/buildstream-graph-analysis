@@ -63,7 +63,9 @@ def _start(tmp_path, shell, *, new_group=False):
 
 
 def _releases(ledger):
-    return [row for row in map(json.loads, ledger.read_text().splitlines()) if row["event"] == "release"]
+    return [
+        row for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines())) if row["event"] == "release"
+    ]
 
 
 @pytest.mark.parametrize("shell", SHELLS)

@@ -105,7 +105,7 @@ def _acquired(tmp_path, shell, cap):
     }
     subprocess.run([shell, str(WRAPPERS / "ld.lld")], env=env, timeout=30, check=True)
     os.close(fd)
-    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
     return cores, next(r["tokens"] for r in rows if r["event"] == "acquire")
 
 

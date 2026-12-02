@@ -27,7 +27,7 @@ def opened():
 
 def _finals(ledger):
     with open(ledger, encoding="utf-8") as handle:
-        return [row for row in map(json.loads, handle) if row.get("event") == "final"]
+        return [row for row in map(json.loads, filter(str.strip, handle)) if row.get("event") == "final"]
 
 
 def _production(tmp_path, opened, elements=("a.bst",), controller=True):

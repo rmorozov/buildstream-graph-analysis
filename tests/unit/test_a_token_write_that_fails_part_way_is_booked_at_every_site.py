@@ -68,7 +68,7 @@ def _holder(ledger, fd, element=""):
 
 def _final(ledger):
     with open(ledger, encoding="utf-8") as handle:
-        return [row for row in map(json.loads, handle) if row.get("event") == "final"][-1]
+        return [row for row in map(json.loads, filter(str.strip, handle)) if row.get("event") == "final"][-1]
 
 
 def _broker(tmp_path, running=True):

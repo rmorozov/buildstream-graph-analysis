@@ -222,7 +222,7 @@ def _run_example(tmp_path, cores):
         pytest.fail("the example's sandbox never finished")
     controller.stop()
     os.close(fd)
-    return [json.loads(line) for line in ledger.read_text().splitlines()], {str(proc.pid)}
+    return [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()], {str(proc.pid)}
 
 
 @needs_pidns
@@ -299,7 +299,7 @@ def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, m
         graph["plan_path"] = str(tmp_path / "missing-analyze.json")
     brokered = bool(admission) or (plan and kinds)
     assert tracer.run_traced_build(*build, **graph, jobserver_ledger_path=str(ledger)) == 0
-    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
     finals = {row["source"]: row for row in rows if row.get("event") == "final"}
     assert list(finals) == (["controller", "broker"] if brokered else ["controller"]), finals
     assert (finals["controller"]["unknown"] == pool._BROKERS_VERDICT) is brokered, "one auditor, never none"

@@ -126,5 +126,7 @@ def test_the_pool_controller_and_the_broker_read_the_cgroup(tmp_path):
     broker = jobserver.Broker(fd, proxy_fds, {"a": 10}, ledger_path=str(ledger), scratch=broker_scratch)
     broker.note_running("a", max_jobs=3)
     broker.tick()
-    rows = [json.loads(line) for line in ledger.read_text().splitlines() if '"memory_withheld"' in line]
+    rows = [
+        json.loads(line) for line in ledger.read_text().splitlines() if line.strip() and '"memory_withheld"' in line
+    ]
     assert rows and rows[0]["mem_available"] == GB, rows

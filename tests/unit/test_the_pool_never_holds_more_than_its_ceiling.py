@@ -33,7 +33,9 @@ def _broker(tmp_path, elements=("a.bst", "b.bst", "c.bst")):
 def _rows(ledger, event):
     if not ledger.exists():
         return []
-    return [row for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == event]
+    return [
+        row for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines())) if row.get("event") == event
+    ]
 
 
 class TestASurplusReturnIsNotMinted:
@@ -509,7 +511,7 @@ def test_a_timed_out_shim_takes_a_grant_that_landed_and_writes_no_withdraw(tmp_p
         os.write(keeper, b"+")  # a grant landed between the timeout and the last read
         assert bwrap_shim._admitted_via_broker(str(tmp_path), "a.bst", 7, timeout_s=1.0) is True
         assert bwrap_shim._admitted_via_broker(str(tmp_path), "a.bst", 8, timeout_s=1.0) is False
-        rows = [json.loads(line) for line in (tmp_path / "requests.jsonl").read_text().splitlines()]
+        rows = [json.loads(line) for line in (tmp_path / "requests.jsonl").read_text().splitlines() if line.strip()]
         assert [(row.get("event"), row["pid"]) for row in rows] == [(None, 7), (None, 8), ("withdraw", 8)]
     finally:
         os.close(keeper)
@@ -550,8 +552,6 @@ _SITES = {
     ("_count_tokens", "fcntl.ioctl"): (1, PAUSED),
     ("_append_row", "open"): (1, PAUSED),
     ("_complete_rows", "open"): (1, PAUSED),
-    ("_append_row", "os.fstat"): (1, "the ledger the paused open returned: no token moves at it"),
-    ("_append_row", "os.pread"): (1, "the ledger the paused open returned: no token moves at it"),
     ("_thread_exits", "os.close"): (1, _CLOSE),
     ("_fit_pipe", "fcntl.fcntl"): (2, _SETUP),
     ("_readable_tokens", "fcntl.ioctl"): (1, PAUSED),

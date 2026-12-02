@@ -46,7 +46,7 @@ def _run_shim(tmp_path, argv, cmdline_map=None, annotations=None, no_inject=Fals
         env["BST_TRACE_NO_INJECT"] = "1"
     proc = subprocess.run([sys.executable, SHIM, *argv], env=env, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
-    return json.loads(log.read_text().splitlines()[0])
+    return json.loads(next(filter(str.strip, log.read_text().splitlines())))
 
 
 def _forced(row):

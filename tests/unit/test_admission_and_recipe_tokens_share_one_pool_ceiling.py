@@ -98,7 +98,7 @@ def _recipe_draws(pool_path, ledger_path, hold_s, deadline):
 
 
 def _peak_concurrent_holds_from_lines(lines):
-    rows = [json.loads(line) for line in lines]
+    rows = [json.loads(line) for line in lines if line.strip()]
     waits = {row["element"]: row["wait_us"] for row in rows if row.get("event") == "admission_wait"}
     events = []
     for row in rows:

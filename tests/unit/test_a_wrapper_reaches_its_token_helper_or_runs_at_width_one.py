@@ -49,7 +49,11 @@ def _run(tmp_path, shell, token, executable=True):
     except BlockingIOError:
         vault = b""
     os.close(fd)
-    rows = [json.loads(line)["event"] for line in ledger.read_text().splitlines()] if ledger.exists() else []
+    rows = (
+        [json.loads(line)["event"] for line in ledger.read_text().splitlines() if line.strip()]
+        if ledger.exists()
+        else []
+    )
     tool = argv.read_text().split() if argv.exists() else None
     return proc, sorted(vault), rows, tool
 

@@ -43,7 +43,11 @@ def _fill(fd):
 
 
 def _final(ledger):
-    return [row for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == "final"][-1]
+    return [
+        row
+        for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines()))
+        if row.get("event") == "final"
+    ][-1]
 
 
 def test_a_refused_exit_refund_is_paid_on_a_later_tick(tmp_path, monkeypatch):

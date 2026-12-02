@@ -1422,7 +1422,7 @@ def _decide_through_the_real_gate(tmp_path, monkeypatch, kind, argv, ninja_body,
     log_path = str(tmp_path / "decisions.jsonl")
     record_jobserver_decision(log_path, argv, "el", 4, kind_context=kind_context)
     with open(log_path, encoding="utf-8") as handle:
-        record = json.loads(handle.readline())
+        record = json.loads(next(filter(str.strip, handle)))
     return record["policy"], marker
 
 

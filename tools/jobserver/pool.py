@@ -282,24 +282,37 @@ def _shortfall(owed: int, landed: int) -> dict:
     return {"shortfall": owed - landed} if landed < owed else {}
 
 
+def _ledger_frame(row: dict) -> bytes:
+    """UX-1512 review 2: one row as every writer frames it, a newline, the object, a newline - the leading one isolates a torn
+    row before it, so nothing is read before a write and nothing glues."""
+    return b"\n" + json.dumps(row, separators=(",", ":")).encode("utf-8") + b"\n"
+
+
+def _landed(written: int, framed: int) -> bool:
+    """A row landed iff its write got through its `}`; anything shorter is a prefix no reader parses."""
+    return written >= framed - 1
+
+
+def _json_object(line: bytes) -> Optional[dict]:
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return None
+    return row if isinstance(row, dict) else None
+
+
 def _append_row(path: Optional[str], row: dict) -> bool:
     """UX-1458: one ledger append; a disk that refuses it (ENOSPC) costs the row, never the tick.
-    UX-1512 review: a torn row before it is ended first, and its own torn tail after, so no row is glued."""
+    UX-1512 review 2: `_ledger_frame` in one write, landed iff it got through its `}`."""
     if not path:
         return False
-    data = (json.dumps(row, separators=(",", ":")) + "\n").encode("utf-8")
+    data = _ledger_frame(row)
     try:
-        with open(path, "a+b", buffering=0) as handle:
-            size = os.fstat(handle.fileno()).st_size
-            if size and os.pread(handle.fileno(), 1, size - 1) != b"\n":
-                data = b"\n" + data
+        with open(path, "ab", buffering=0) as handle:
             written = handle.write(data) or 0
-            if 0 < written < len(data):
-                with contextlib.suppress(OSError):
-                    handle.write(b"\n")
     except OSError:
         return False
-    return written == len(data)
+    return _landed(written, len(data))
 
 
 def _fd_identity(fd: int) -> Optional[tuple[int, int]]:
@@ -312,8 +325,9 @@ def _fd_identity(fd: int) -> Optional[tuple[int, int]]:
 
 
 def _complete_rows(path: str, offset: int) -> tuple[list, int]:
-    """UX-1531: one entry per complete line from byte `offset` (its JSON object, else None) and the offset
-    after the last newline; a torn last row is left for the next poll. An unreadable file reads as nothing new."""
+    """UX-1531: one entry per row from byte `offset` (its JSON object, else None) and the offset after the last
+    row read; blank lines are framing. A last row with no newline is read once it parses (UX-1512 review 2: it
+    landed through its `}`); a torn one is left for the next poll. An unreadable file reads as nothing new."""
     try:
         with open(path, "rb") as handle:
             handle.seek(offset)
@@ -321,14 +335,10 @@ def _complete_rows(path: str, offset: int) -> tuple[list, int]:
     except OSError:
         return [], offset
     end = data.rfind(b"\n") + 1
-    rows = []
-    for line in data[:end].splitlines():
-        try:
-            row = json.loads(line) if line.strip() else None
-        except ValueError:
-            row = None
-        rows.append(row if isinstance(row, dict) else None)
-    return rows, offset + end
+    lines = data[:end].splitlines()
+    if data[end:].strip() and _json_object(data[end:]) is not None:
+        lines, end = [*lines, data[end:]], len(data)
+    return [_json_object(line) for line in lines if line.strip()], offset + end
 
 
 def _log_malformed(owner, file: str, rows: list) -> None:
@@ -531,7 +541,8 @@ class _HolderTail:
         self.offset = 0
         self.inode: Optional[int] = None
         self.seen = False  # UX-1528: the path existed at some open, read or not
-        self.last_line = b""  # the read file's bytes before `offset`'s newline, up to 64
+        self.last_line = b""  # the last row read, up to its last 64 bytes, ending at `last_end`
+        self.last_end = 0
         self.outstanding: dict[tuple, tuple[str, int, str]] = {}
         self._prior: dict[tuple, int] = {}  # UX-1532: a reused key's tokens its earlier, unclosed holders owe
 
@@ -539,12 +550,15 @@ class _HolderTail:
         try:
             with open(self.path, "rb") as handle:
                 if not self._same_file(handle):
-                    self.offset, self.last_line, self.outstanding, self._prior = 0, b"", {}, {}
+                    self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
                 self.inode = os.fstat(handle.fileno()).st_ino
                 handle.seek(self.offset)
                 carry = b""
                 while chunk := handle.read(_TAIL_CHUNK):  # UX-1462 review 2: a cold backlog in bounded reads
                     carry = self._take(carry + chunk)
+                if carry.strip() and _json_object(carry) is not None:  # UX-1512 review 2: landed through its `}`
+                    self._apply(carry)
+                    self._advance(carry)
         except FileNotFoundError:
             return None if self.seen else self.outstanding  # a ledger never written holds no acquire
         except OSError:
@@ -556,21 +570,26 @@ class _HolderTail:
     def _take(self, chunk: bytes) -> bytes:
         """Apply `chunk`'s complete rows; a half-written last row waits for its newline, returned."""
         complete = chunk.rfind(b"\n") + 1
-        if complete:
-            self.last_line = chunk[: complete - 1].rsplit(b"\n", 1)[-1][-64:]
-        self.offset += complete
         for line in chunk[:complete].splitlines():
-            self._apply(line)
+            if line.strip():
+                self._apply(line)
+        self._advance(chunk[:complete])
         return chunk[complete:]
 
+    def _advance(self, read: bytes) -> None:
+        self.offset += len(read)
+        text = read.rstrip(b"\n")
+        if text:  # blank lines are framing: the last row read stays the check
+            self.last_line, self.last_end = text.rsplit(b"\n", 1)[-1][-64:], self.offset - (len(read) - len(text))
+
     def _same_file(self, handle) -> bool:
-        """The inode read before, at least `offset` long, still holding the bytes read last before it."""
+        """The inode read before, at least `offset` long, still holding the last row read where it was."""
         stat = os.fstat(handle.fileno())
         if (self.inode is not None and stat.st_ino != self.inode) or stat.st_size < self.offset:
             return False
         if not self.last_line:
             return True
-        handle.seek(self.offset - 1 - len(self.last_line))
+        handle.seek(self.last_end - len(self.last_line))
         return handle.read(len(self.last_line)) == self.last_line
 
     def _apply(self, line: bytes) -> None:

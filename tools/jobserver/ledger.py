@@ -200,8 +200,8 @@ def _hold_rows(ledger_rows: list) -> tuple:
         ):
             malformed += 1
             continue
-        if row["event"] == "acquire" and not row.get("tokens"):
-            continue  # a zero-token acquire holds nothing
+        if row["event"] in ("acquire", "release") and not row.get("tokens"):
+            continue  # a helper that took no token writes `acquire 0` and `release 0`: neither opens nor closes
         latest = max(latest, t)
         last = t or last
         rows.append((last, len(rows), row))

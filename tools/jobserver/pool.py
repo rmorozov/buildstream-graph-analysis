@@ -48,6 +48,27 @@ _MEMINFO_PATH = "/proc/meminfo"
 _CGROUP_ROOT = "/sys/fs/cgroup"
 _SELF_CGROUP = "/proc/self/cgroup"
 
+#: UX-1515: the closed set of `cause` values a control row carries, one per reason the controller has.
+CONTROLLER_CAUSES = (
+    "no_sample",
+    "in_band",
+    "pool_floor",
+    "streak",
+    "tokens_idle",
+    "rss_unsettled",
+    "rss_over",
+    "vault_full",
+    "vault_refused",
+    "underload",
+    "memory_psi",
+    "cpu_psi",
+    "busy_over",
+    "rss_over_width",
+)
+
+#: UX-1515: a move against the previous move's direction within this many control rows (1 s) is a reversal.
+REVERSAL_TICKS = 4
+
 #: UX-845 / Direction 20 argument 2: how often the pool is reconsidered -
 #: an order of magnitude faster than `make -l`'s one-minute EMA, read
 #: only at job start.
@@ -834,7 +855,7 @@ class PoolController:
         psi_over: bool,
         psi_mem10: Optional[float] = None,
         psi_mem_over: bool = False,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str, str]:
         """`busy_cores`/PSI is over the bound - withdraw one token, unless
         the pool is already empty (the verifier's floor edge: nothing to
         read, so no attempt is made and no move is counted). UX-850:
@@ -842,18 +863,16 @@ class PoolController:
         `memory psi` text - survives even when CPU is also over."""
         self._below_streak = 0
         if self.pool == 0:
-            return "hold", "pool at floor"
+            return "hold", "pool_floor", "pool at floor"
         action = "withdraw_held"
         if self._try_withdraw():
             self.pool -= 1
             action = "withdraw"
         if psi_mem_over:
-            reason = f"memory psi {psi_mem10}>{self.memory_psi_bound}"
-        elif psi_over:
-            reason = f"psi {psi_some10}>{self.psi_bound}"
-        else:
-            reason = f"busy {busy_cores}>capacity {self.capacity}"
-        return action, reason
+            return action, "memory_psi", f"memory psi {psi_mem10}>{self.memory_psi_bound}"
+        if psi_over:
+            return action, "cpu_psi", f"psi {psi_some10}>{self.psi_bound}"
+        return action, "busy_over", f"busy {busy_cores}>capacity {self.capacity}"
 
     def _withdraw_over_width(self) -> bool:
         """UX-1339: the width already out does not fit the memory - read one unread token back."""
@@ -865,7 +884,7 @@ class PoolController:
             return True
         return False
 
-    def _handle_underload(self, busy_cores: float) -> tuple[str, str]:
+    def _handle_underload(self, busy_cores: float) -> tuple[str, str, str]:
         """Below `capacity - 1` - the two-sample hysteresis before a
         `+` lands, gated by the ceiling."""
         self._below_streak += 1
@@ -873,16 +892,18 @@ class PoolController:
             # UX-1134: a `+` while tokens sit unread widens the pool before the phase that will use it is measured.
             idle = _readable_tokens(self.fd) if self.memory_gate else 0
             if idle:
-                return "hold", f"tokens idle {idle}"
+                return "hold", "tokens_idle", f"tokens idle {idle}"
             withheld = self.memory_gate.withhold(self.pool) if self.memory_gate else None
             if withheld:
-                return "hold", withheld
+                return "hold", withheld[0], withheld[1]
             put = _put_tokens(self.fd, 1)
             if put.unsent:
-                return "hold", "vault full" if put.error is None else f"vault refused: {put.error.strerror}"
+                if put.error is None:
+                    return "hold", "vault_full", "vault full"
+                return "hold", "vault_refused", f"vault refused: {put.error.strerror}"
             self.pool += 1
-            return "add", f"busy {busy_cores}<capacity-1, streak 2"
-        return "hold", f"busy {busy_cores}<capacity-1, streak {self._below_streak}"
+            return "add", "underload", f"busy {busy_cores}<capacity-1, streak 2"
+        return "hold", "streak", f"busy {busy_cores}<capacity-1, streak {self._below_streak}"
 
     def tick(
         self, busy_cores: Optional[float] = None, psi_some10: Optional[float] = None, psi_mem10: Optional[float] = None
@@ -896,19 +917,19 @@ class PoolController:
             psi_some10 = read_psi_some_avg10(self.psi_path)
         if psi_mem10 is None and self.psi_memory_present:
             psi_mem10 = read_psi_some_avg10(self.psi_memory_path)
-        action, reason = "hold", "no sample yet"
+        action, cause, reason = "hold", "no_sample", "no sample yet"
         if busy_cores is not None:
             psi_over = psi_some10 is not None and psi_some10 > self.psi_bound
             psi_mem_over = psi_mem10 is not None and psi_mem10 > self.memory_psi_bound
             if busy_cores > self.capacity or psi_over or psi_mem_over:
-                action, reason = self._handle_overload(busy_cores, psi_some10, psi_over, psi_mem10, psi_mem_over)
+                action, cause, reason = self._handle_overload(busy_cores, psi_some10, psi_over, psi_mem10, psi_mem_over)
             elif busy_cores < self.capacity - 1:
-                action, reason = self._handle_underload(busy_cores)
+                action, cause, reason = self._handle_underload(busy_cores)
             else:
                 self._below_streak = 0
-                reason = f"busy {busy_cores} within band"
+                cause, reason = "in_band", f"busy {busy_cores} within band"
         if action == "hold" and self._withdraw_over_width():
-            action, reason = "withdraw", "rss over width"
+            action, cause, reason = "withdraw", "rss_over_width", "rss over width"
         if action in ("add", "withdraw"):
             self.moves += 1
             self.memory_psi_withdraws += reason.startswith("memory psi") and action == "withdraw"
@@ -919,6 +940,7 @@ class PoolController:
             "psi_mem10": psi_mem10,
             "pool": self.pool,
             "action": action,
+            "cause": cause,
             "reason": reason,
         }
         _append_row(self.ledger_path, row)

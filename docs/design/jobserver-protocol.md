@@ -51,8 +51,8 @@ the row, never the build. Two shapes share it.
 ### Controller actions
 
 A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
-`pool`, `action`, `reason`. `action` is one of four, written by
-`PoolController.tick`.
+`pool`, `action`, `cause`, `reason`. `action` is one of four, written by
+`PoolController.tick`; `cause` is one of the closed set below and `reason` is its free text (it embeds numbers).
 
 | Action | Meaning |
 |---|---|
@@ -60,6 +60,29 @@ A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
 | `add` | One `+` written to the vault; `pool` rose by one |
 | `withdraw` | One token read back and kept; `pool` fell by one |
 | `withdraw_held` | A withdrawal was due and every token was held; nothing moved |
+
+### Controller causes
+
+`CONTROLLER_CAUSES` in `pool.py` is this set. The report counts rows by `(action, cause)` in
+`jobserver_pool.decisions`, with `reversals`: a move against the previous move's direction within
+`REVERSAL_TICKS` (4, one second) control rows.
+
+| Cause | With action | Meaning |
+|---|---|---|
+| `no_sample` | `hold` | no CPU sample yet |
+| `in_band` | `hold` | busy cores within the band |
+| `pool_floor` | `hold` | overloaded with an empty pool |
+| `streak` | `hold` | underloaded, fewer than two samples in a row |
+| `tokens_idle` | `hold` | underloaded, but tokens sit unread in the vault |
+| `rss_unsettled` | `hold` | memory gate: a running job's peak not yet settled |
+| `rss_over` | `hold` | memory gate: one more job would not fit |
+| `vault_full` | `hold` | the vault took no token |
+| `vault_refused` | `hold` | the vault write failed |
+| `underload` | `add` | two samples below `capacity - 1` |
+| `memory_psi` | `withdraw`, `withdraw_held` | memory pressure over its bound |
+| `cpu_psi` | `withdraw`, `withdraw_held` | CPU pressure over its bound |
+| `busy_over` | `withdraw`, `withdraw_held` | busy cores above `capacity` |
+| `rss_over_width` | `withdraw` | the width already out does not fit the memory |
 
 ### Event rows
 

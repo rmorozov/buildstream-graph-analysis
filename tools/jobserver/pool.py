@@ -282,15 +282,23 @@ def _shortfall(owed: int, landed: int) -> dict:
 
 
 def _append_row(path: Optional[str], row: dict) -> bool:
-    """UX-1458: one ledger append; a disk that refuses it (ENOSPC) costs the row, never the tick."""
+    """UX-1458: one ledger append; a disk that refuses it (ENOSPC) costs the row, never the tick.
+    UX-1512 review: a torn row before it is ended first, and its own torn tail after, so no row is glued."""
     if not path:
         return False
+    data = (json.dumps(row, separators=(",", ":")) + "\n").encode("utf-8")
     try:
-        with open(path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        with open(path, "a+b", buffering=0) as handle:
+            size = os.fstat(handle.fileno()).st_size
+            if size and os.pread(handle.fileno(), 1, size - 1) != b"\n":
+                data = b"\n" + data
+            written = handle.write(data) or 0
+            if 0 < written < len(data):
+                with contextlib.suppress(OSError):
+                    handle.write(b"\n")
     except OSError:
         return False
-    return True
+    return written == len(data)
 
 
 def _error_text(exc: Exception) -> str:
@@ -1069,6 +1077,7 @@ class PoolController:
             return
         # UX-1528 review: a broker owns the verdict and reads the ledger itself; its holders here are informational
         debt, outstanding = (None, None) if holders is None else _dead_and_live(holders, self._dead_unpaid)
+        surplus = max(self.surplus_max, vault - self.pool)  # UX-1512 review: a vault read above the pool is a mint
         row = {
             "event": "final",
             "source": "controller",
@@ -1080,10 +1089,10 @@ class PoolController:
             "holders": None if holders is None else len(holders),
             "outstanding": outstanding,
             "refills": _refills_by_cause(self.ledger_path)[0],
-            "surplus": self.surplus_max,
+            "surplus": surplus,
             "balanced": None
             if outstanding is None or self.broker_owns_audit
-            else vault + outstanding == self.pool and not self.surplus_max,
+            else vault + outstanding == self.pool and not surplus,
             "unknown": _BROKERS_VERDICT if self.broker_owns_audit else None,
             "idle_token_s": round(self.idle_token_s, 3),
             "vault_empty_s": round(self.vault_empty_s, 3),
@@ -1564,6 +1573,7 @@ class Broker:
         dead, outstanding = _dead_and_live(holders, self._dead_unpaid)
         debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead + self._peer_unsent
         surplus = controller.get("surplus", 0) + self.surplus  # UX-1462 review 3: a minted token never balances
+        surplus = surplus if pool is None else max(surplus, vault - pool)  # UX-1512 review: what it read
         row = controller | {
             "event": "final",
             "source": "broker",

@@ -73,6 +73,7 @@ import fnmatch
 import functools
 import gzip
 import hashlib
+import io
 import itertools
 import json
 import math
@@ -138,6 +139,7 @@ from .jobserver import (
     read_jobserver_ledger,
     read_plan_peak_rss,
     read_plan_slack,
+    regular_file,
     report_block,
     sandbox_children,
     sandbox_tree,
@@ -1591,7 +1593,7 @@ def _read_make_probe(cache_path: Optional[str]) -> dict:
     if not cache_path:
         return {}
     try:
-        with open(cache_path, encoding="utf-8") as handle:
+        with open(cache_path, encoding="utf-8", opener=regular_file) as handle:
             return json.load(handle)
     except (OSError, ValueError):
         return {}
@@ -1718,6 +1720,28 @@ def lto_preflight_warnings(decisions: list, jobserver_fifo: Optional[str]) -> li
     return lines
 
 
+@contextlib.contextmanager
+def _open_regular_log(path: str):
+    """`_open_maybe_gzipped` for a log in the sandbox's rw bind: a regular file opened without waiting or
+    following a link, else OSError (UX-1528 review 2)."""
+    with open(path, "rb", opener=regular_file) as raw:
+        gzipped = raw.read(2) == b"\x1f\x8b"
+        raw.seek(0)
+        with io.TextIOWrapper(gzip.GzipFile(fileobj=raw) if gzipped else raw, "utf-8", "ignore") as text:
+            yield text
+
+
+def _copy_regular(source: str, target: str) -> bool:
+    """`shutil.copyfile` for a file in the sandbox's rw bind: False, nothing written, unless it is a regular file."""
+    try:
+        fd = regular_file(source, os.O_RDONLY)
+    except OSError:
+        return False
+    with open(fd, "rb") as handle, open(target, "wb") as out:
+        shutil.copyfileobj(handle, out)
+    return True
+
+
 def read_pid_to_element(raw_log_path: str) -> dict:
     """UX-847: pid -> element, from the same raw log `load_and_summarize`
     already folds - `stream_records`' own `pid`/`element` fields
@@ -1729,7 +1753,7 @@ def read_pid_to_element(raw_log_path: str) -> dict:
     """
     pid_to_element: dict = {}
     try:
-        with _open_maybe_gzipped(raw_log_path) as handle:
+        with _open_regular_log(raw_log_path) as handle:
             for record in stream_records(stream_trace_events(handle)):
                 pid, element = record.get("pid"), record.get("element")
                 if pid is not None and element and element != "unknown":
@@ -3058,14 +3082,12 @@ def run_traced_build(
             except PublishInterrupted as stop:
                 refused[0], interrupted = stop.reason, True
             if argv_log_path is not None and os.path.exists(captured_argv):
-                shutil.copyfile(captured_argv, argv_log_path)
+                _copy_regular(captured_argv, argv_log_path)
             if diagnostics_path is not None:
                 # Created empty when the shim never ran, deliberately:
                 # zero invocations is this file's most important reading,
                 # and an absent file reads as "the flag did not work".
-                if os.path.exists(captured_diagnostics):
-                    shutil.copyfile(captured_diagnostics, diagnostics_path)
-                else:
+                if not (os.path.exists(captured_diagnostics) and _copy_regular(captured_diagnostics, diagnostics_path)):
                     open(diagnostics_path, "w").close()
                 # UX-148: the per-invocation stderr the shim tee'd. It is
                 # written beside the record *inside the scratch*, which
@@ -3074,11 +3096,14 @@ def run_traced_build(
                 # time anyone reads the summary that points at them.
                 captured_stderr = captured_diagnostics + ".stderr"
                 if os.path.isdir(captured_stderr):
-                    shutil.copytree(captured_stderr, diagnostics_path + ".stderr", dirs_exist_ok=True)
+                    target = diagnostics_path + ".stderr"  # a link is copied as a link, never followed
+                    shutil.copytree(
+                        captured_stderr, target, symlinks=True, copy_function=_copy_regular, dirs_exist_ok=True
+                    )
             if invocation_log_path is not None and os.path.exists(captured_invocations):
-                shutil.copyfile(captured_invocations, invocation_log_path)
+                _copy_regular(captured_invocations, invocation_log_path)
             if jobserver_ledger_path is not None and os.path.exists(captured_jobserver_ledger):
-                shutil.copyfile(captured_jobserver_ledger, jobserver_ledger_path)
+                _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
                 # UX-916: enriched on the way out, not copied - the probe
                 # cache this reads dies with the FIFO.
@@ -10531,7 +10556,7 @@ def read_invocations(path: str) -> list[dict]:
     """Every invocation record in a diagnostics file, fingerprint aside."""
     rows = []
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
+        with open(path, encoding="utf-8", errors="replace", opener=regular_file) as handle:
             for line in handle:
                 line = line.strip()
                 if not line:

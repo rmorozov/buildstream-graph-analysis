@@ -464,6 +464,7 @@ class _HolderTail:
         self.path = path
         self.offset = 0
         self.inode: Optional[int] = None
+        self.seen = False  # UX-1528: the path existed at some open, read or not
         self.last_line = b""  # the read file's bytes before `offset`'s newline, up to 64
         self.outstanding: dict[tuple, tuple[str, int, str]] = {}
 
@@ -478,9 +479,11 @@ class _HolderTail:
                 while chunk := handle.read(_TAIL_CHUNK):  # UX-1462 review 2: a cold backlog in bounded reads
                     carry = self._take(carry + chunk)
         except FileNotFoundError:
-            return None if self.inode is not None else self.outstanding  # a ledger never written holds no acquire
+            return None if self.seen else self.outstanding  # a ledger never written holds no acquire
         except OSError:
+            self.seen = True  # a path that failed to open exists: deleted later, it is not a never-written one
             return None
+        self.seen = True
         return self.outstanding
 
     def _take(self, chunk: bytes) -> bytes:
@@ -1036,13 +1039,14 @@ class PoolController:
             return
         vault = _count_tokens(self.fd) if self.stopped and not self._peer_unknown else None
         holders = None if vault is None else self._holders.refresh()  # a refill whose row was refused stays closed
-        if vault is None or holders is None:
+        if vault is None or (holders is None and not self.broker_owns_audit):
             row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
             unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED
             unknown = _UNTAILED if vault is not None else unknown
             _append_row(self.ledger_path, row | {"balanced": None, "unknown": unknown, "t": time.time()})
             return
-        debt, outstanding = _dead_and_live(holders, self._dead_unpaid)
+        # UX-1528 review: a broker owns the verdict and reads the ledger itself; its holders here are informational
+        debt, outstanding = (None, None) if holders is None else _dead_and_live(holders, self._dead_unpaid)
         row = {
             "event": "final",
             "source": "controller",
@@ -1051,11 +1055,13 @@ class PoolController:
             "vault": vault,
             "lent": 0,
             "debt": debt,
-            "holders": len(holders),
+            "holders": None if holders is None else len(holders),
             "outstanding": outstanding,
             "refills": _refills_by_cause(self.ledger_path)[0],
             "surplus": self.surplus_max,
-            "balanced": None if self.broker_owns_audit else vault + outstanding == self.pool and not self.surplus_max,
+            "balanced": None
+            if outstanding is None or self.broker_owns_audit
+            else vault + outstanding == self.pool and not self.surplus_max,
             "unknown": _BROKERS_VERDICT if self.broker_owns_audit else None,
             "idle_token_s": round(self.idle_token_s, 3),
             "vault_empty_s": round(self.vault_empty_s, 3),

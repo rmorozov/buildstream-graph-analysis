@@ -94,8 +94,42 @@ Against `test_the_pool_never_holds_more_than_its_ceiling.py` (33 tests), `-n 2`,
 |---|---|---|
 | M1 | `refresh` answers the last tail on `OSError` | 4: both stop-row cases, the re-read, the sandbox exit |
 | M2 | `_audit_wrapper_leaks` drops the `_unclosed` retry | 1: the sandbox exit (`refunded 4 ... lost 2`) |
-| M3 | the retry runs after `_gone_holders` (audit first) | 2: the sandbox exit, the walk's site coverage |
+| M3 | the retry runs after `_gone_holders` (audit first) | 2 in this form: the sandbox exit, the walk's site coverage; 1 in the verifier's (retry call emptied, the sandbox exit) |
 | M4 | `_gone_holders` ignores a failed re-read | 1: the re-read (`refunded 3 for ('c', 0)`) |
 | M5 | `PoolController._write_final` falls back to the stale tail | 1: the stop row `[controller]` |
 | M6 | `Broker._write_final` falls back to the stale tail | 1: the stop row `[broker]` |
 | M7 | `refresh` drops its missing-ledger branch (never read: empty) | 1 of the 1935 jobserver tests: `test_a_broker_with_no_controller_row_names_why_it_reads_null` |
+
+### Review fixes (the attacking verifier's two holds)
+
+```text
+H1 reproduced: broker-owned run, EIO on the controller's stop-time refresh, the broker's own read clean
+  [('controller', None, 'the ledger could not be read at stop: its holders are uncounted', pool None, vault None),
+   ('broker',     None, 'the ledger could not be read at stop: its holders are uncounted', pool None, vault None)]
+H2 reproduced: flip.py, a ledger that existed, first read EIO, then deleted: refresh() == {} (read as never written)
+```
+
+- H1: under `broker_owns_audit` a failed read at the controller's stop keeps `pool` and `vault` and nulls only `holders`,
+  `debt`, `outstanding` (informational there); the broker's own read decides, `_UNTAILED` only when its own read fails.
+- H2: `_HolderTail.seen` is set at any open, read or not; a missing file answers None once seen, `{}` only if never.
+- Deviation from the Decision's "no protocol change": `_UNTAILED` is a new `unknown` reason and
+  `docs/design/jobserver-protocol.md` gained a row (and its `broker owns the audit` row a clause).
+- Not fixed, owned by `UX-1530`: a re-run of the same element before the next good read closes the new run's holder
+  too (`_unclosed` is keyed by element): paid late, never lost or doubled.
+
+| # | mutation | red |
+|---|---|---|
+| R1 | `PoolController._write_final` withholds on a failed read again (drops `not self.broker_owns_audit`) | 1: `test_a_controller_that_cannot_read_the_ledger_leaves_the_broker_its_verdict` |
+| R2 | the missing-ledger branch tests `self.inode`, not `self.seen` | 1: `existed_is_never_read_as_empty[first read failed, deleted]` |
+| R3 | a missing ledger always answers `{}` | 2: `[first read failed, deleted]`, `[read, deleted]` |
+| R4 | a missing ledger always answers None | 1: `[never existed]` |
+| R5 | a failed open does not set `seen` | 1: `[first read failed, deleted]` |
+| R6 | `refresh` answers None for a good read of an empty file | 1: `[read, deleted, recreated empty]` |
+
+```text
+$ python3 -m pytest -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py \
+    tests/unit/test_each_review_reproduction_replays_under_the_harness.py
+56 passed in 2.87s
+$ hunt.py 0 300   # the walk, this pool.py
+refresh EIO injected 417 ... None red 0 of 300 []
+```

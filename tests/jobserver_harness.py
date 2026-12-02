@@ -652,7 +652,9 @@ class Harness:
             self.violations.append(f"a {row['source']} final row names {named} of a {pool_n - vault} shortfall")
         elif verdict is None and not row.get("unknown"):
             self.violations.append(f"a {row['source']} final row withholds its verdict and names no reason")
-        if row.get("vault") is not None:
+        if (
+            row.get("vault") is not None and row.get("outstanding") is not None
+        ):  # a broker's controller row may not read
             self._judge_dead(row)
         if verdict is not None and landed:
             self.final = row

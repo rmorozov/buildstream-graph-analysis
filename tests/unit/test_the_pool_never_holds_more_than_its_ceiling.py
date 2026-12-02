@@ -154,6 +154,62 @@ def test_a_failed_ledger_read_at_stop_writes_an_unknown_final_row(tmp_path, monk
     assert rows == [*clean, ("controller" if solo else "broker", None, pool._UNTAILED)]
 
 
+def test_a_controller_that_cannot_read_the_ledger_leaves_the_broker_its_verdict(tmp_path, monkeypatch):
+    """UX-1528 review: the controller's holders are informational under a broker; the broker's own clean read decides."""
+    harness = _one(tmp_path, monkeypatch, solo=False)
+    holder = harness.spawn()
+    harness.take(holder, 2)
+    harness.acquire(holder)
+    landed = len(harness.final_rows())
+
+    def eio(actor):  # only the reads before the controller's row lands
+        early = len(harness.final_rows()) == landed
+        return "EIO" if early and actor.site == "open" and actor.where.startswith("refresh") else None
+
+    harness.stop(fault=eio)
+    controller, broker = harness.final_rows()
+    assert (controller["source"], controller["unknown"], controller["holders"]) == (
+        "controller",
+        pool._BROKERS_VERDICT,
+        None,
+    )
+    assert controller["pool"] is not None and controller["vault"] is not None
+    assert (broker["source"], broker["balanced"], broker["unknown"]) == ("broker", False, None)
+    assert broker["outstanding"] == 2  # the holder's tokens, named by the broker's own read
+
+
+@pytest.mark.parametrize(
+    ("steps", "answer"),
+    [
+        ((), {}),
+        (("eio", "delete"), None),
+        (("read", "delete"), None),
+        (("read", "delete", "empty"), {}),
+    ],
+    ids=["never existed", "first read failed, deleted", "read, deleted", "read, deleted, recreated empty"],
+)
+def test_a_ledger_that_existed_is_never_read_as_empty_once_deleted(tmp_path, monkeypatch, steps, answer):
+    """UX-1528 review: existence is the path's, not a good read's; only a never-written ledger holds no acquire."""
+    path, tail = tmp_path / "ledger.jsonl", pool._HolderTail(str(tmp_path / "ledger.jsonl"))
+    row = {"event": "acquire", "tool": "make", "pid": 7, "tokens": 3, "inv": "", "pidns": "", "element": ""}
+    if steps:
+        path.write_text(json.dumps(row) + "\n")
+    for step in steps:
+        if step == "eio":
+            monkeypatch.setattr(
+                pool, "open", lambda *_a, **_k: (_ for _ in ()).throw(OSError(5, "injected")), raising=False
+            )
+            assert tail.refresh() is None
+            monkeypatch.undo()
+        elif step == "read":
+            assert tail.refresh() == {(7, "", ""): ("make", 3, "")}
+        elif step == "delete":
+            path.unlink()
+        else:
+            path.write_text("")
+    assert tail.refresh() == answer
+
+
 #: Defects the walk found, each kept out of it by name (`Harness.unfaulted`, `exit_undecided`,
 #: `rerun_proxied`) until its own row fixes it: these assert the harness's verdict, red once fixed.
 Violation = jobserver_harness.Violation

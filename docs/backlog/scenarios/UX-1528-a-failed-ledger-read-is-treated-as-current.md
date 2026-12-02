@@ -1,6 +1,6 @@
 # UX-1528: a failed ledger read is treated as current, so a holder is refunded twice or not at all
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1510` | **Found by:** the round-182 UX-1510 review-fix harness | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** `UX-1510` | **Found by:** the round-182 UX-1510 review-fix harness | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`, `tests/unit/test_a_ledger_the_sandbox_replaced_blocks_no_reader.py`, `tests/unit/test_a_file_the_sandbox_replaced_in_the_bind_freezes_no_reader.py`
 

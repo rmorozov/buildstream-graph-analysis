@@ -1,6 +1,6 @@
 # UX-1532: a reused host pid's `acquire` erases a dead holder's tokens from the books
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1510` | **Found by:** the round-182 integrator's seed walk (seeds 0-2999) on the UX-1527 twins harness | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** `UX-1510` | **Found by:** the round-182 integrator's seed walk (seeds 0-2999) on the UX-1527 twins harness | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`
 

@@ -369,6 +369,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [180](round-180.md) | the jobserver's second round of corner cases - `UX-1457`..`UX-1466` closed (token writes counted, tick boundary, offset ledger read, traps before the acquire read, the bytes written back, conservation and vault-read token-seconds, proxy fd limit, refused widths, stand-alone package) |
 | [181](round-181.md) | the jobserver's clients and extremes - `UX-1480`, `UX-1481`, `UX-1482`, `UX-1483`, `UX-1484`, `UX-1486` closed (make 4.4, ninja 1.13, cargo, lld 22, 32 clients, SIGTERM); then, on round 180, `UX-1485` (bulk pool reads) and `UX-1487` (serial make pins width 1) closed |
 | [182](round-182.md) | the jobserver's extraction, batch 1 - `UX-1511` (pool lifecycle moves to `lifecycle.py`), `UX-1518` (protocol document v1), `UX-1521` (prebuilt hook, glibc 2.34) closed; `UX-1523` part A in progress; `UX-1525`..`UX-1531` filed (musl hook, interrupt during teardown, admission token stranded, failed ledger read, sandbox exit in one poll, second sandbox, torn decision row) |
+| [183](round-183.md) | the jobserver's second wave - `UX-1514`, `UX-1515`, `UX-1526`..`UX-1528`, `UX-1531`, `UX-1532` closed; `UX-1512` and `UX-1523` in progress; `UX-1537`..`UX-1540` filed |
 
 ## Verification Log
 

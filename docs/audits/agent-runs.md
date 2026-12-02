@@ -1041,6 +1041,37 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 182 | integrator | sonnet-5-5 | merge `track/ux-1523a-fix` | unknown | unknown | unknown | unknown | merged 50d639c39 | — |
 | 182 | breaker | opus-5-5 | round 182 breaker | unknown | unknown | unknown | unknown | DT_RELR label fix; UX-1526 found; UX-1511 ledger 20 -> 9 rows measured | — |
 | 182 | closer | haiku-5-5 | round 182 close: UX-1511, UX-1518, UX-1521 moved; UX-1525..UX-1531 filed | unknown | unknown | unknown | unknown | complete; `dev_track_cost.py --list` printed no transcripts, rows hand-written | — |
+| 182 | implementer | opus-5-5 | `UX-1528` fix track (failed ledger read) | unknown | unknown | unknown | unknown | complete; moved this round | — |
+| 182 | implementer | opus-5-5 | `UX-1527/1531` fix track, resumption 1 of 3 | unknown | unknown | unknown | unknown | resumption 1 of 3 | — |
+| 182 | implementer | opus-5-5 | `UX-1527/1531` fix track, resumption 2 of 3 | unknown | unknown | unknown | unknown | resumption 2 of 3 | — |
+| 182 | implementer | opus-5-5 | `UX-1527/1531` fix track, resumption 3 of 3 | unknown | unknown | unknown | unknown | resumption 3 of 3; both rows complete | — |
+| 182 | implementer | opus-5-5 | `UX-1512A` fix track (part A: static C helper, framing, signals) | unknown | unknown | unknown | unknown | part A landed | — |
+| 182 | implementer | opus-5-5 | `UX-1512A` CI fix | unknown | unknown | unknown | unknown | CI fix for part A | — |
+| 182 | implementer | opus-5-5 | `UX-1523-ci` (CI leak example, track 1 of 2) | unknown | unknown | unknown | unknown | CI track 1 of 2 | — |
+| 182 | implementer | opus-5-5 | `UX-1523-ci2` (CI leak example, track 2 of 2) | unknown | unknown | unknown | unknown | example passes: `leaked [(32, 1)] final balanced=True` on b0c61fb67 | — |
+| 182 | implementer | sonnet-5-5 | `UX-1523` guard gap | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | implementer | opus-5-5 | `UX-1526` (pool teardown interrupts) | unknown | unknown | unknown | unknown | complete; moved this round | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 1 of 4: UX-1512, UX-1514, UX-1515, UX-1526 | unknown | unknown | unknown | unknown | fix pass 1 of 4 | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 2 of 4: UX-1512, UX-1528, UX-1535 | unknown | unknown | unknown | unknown | fix pass 2 of 4 | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 3 of 4: UX-1512, UX-1528 | unknown | unknown | unknown | unknown | fix pass 3 of 4 | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 4 of 4: UX-1512, UX-1531, UX-1536 | unknown | unknown | unknown | unknown | fix pass 4 of 4 | — |
+| 182 | verifier | opus-5-5 | `UX-1512A` verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | opus-5-5 | `UX-1523` verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | opus-5-5 | `UX-1527` + `UX-1532` verifier (e076c2a4c, 4b04b7ba6) | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | opus-5-5 | `UX-1526` verifier | unknown | unknown | unknown | unknown | filed `UX-1537` (F3) | — |
+| 182 | verifier | opus-5-5 | round verifier: UX-1512, UX-1514, UX-1515, UX-1526, UX-1528, UX-1531, UX-1535, UX-1536 | unknown | unknown | unknown | unknown | HOLD on UX-1512 (raw-byte element key mismatch); the rest pass | — |
+| 182 | integrator | opus-5-5 | merge batch 182b | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | integrator | opus-5-5 | merge batch 182c | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | integrator | opus-5-5 | merge batch 182d | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | breaker | opus-5-5 | breaker pass 1 of 4 | unknown | unknown | unknown | unknown | 4 found | — |
+| 182 | breaker | opus-5-5 | breaker pass 2 of 4 | unknown | unknown | unknown | unknown | 6 found | — |
+| 182 | breaker | opus-5-5 | breaker pass 3 of 4 | unknown | unknown | unknown | unknown | 5 found | — |
+| 182 | breaker | opus-5-5 | breaker pass 4 of 4 | unknown | unknown | unknown | unknown | 2 found; side-by-side reader 0 forged in 48,132 fuzzed lines | — |
+| 182 | triager | sonnet-5-5 | red-log triage 1 of 4 | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | triager | sonnet-5-5 | red-log triage 2 of 4 | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | triager | sonnet-5-5 | red-log triage 3 of 4 | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | triager | sonnet-5-5 | red-log triage 4 of 4 | unknown | unknown | unknown | unknown | unknown | — |
+| 183 | closer | haiku-5-5 | round 183 close: UX-1514, UX-1515, UX-1526..UX-1528, UX-1531, UX-1532 moved; UX-1537..UX-1540 filed | unknown | unknown | unknown | unknown | complete; rows hand-written to the ledger | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1053,7 +1084,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand and nineteen rows already say: a researcher that reads a document
+What the one thousand and forty-nine rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

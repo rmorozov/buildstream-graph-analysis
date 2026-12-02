@@ -253,15 +253,80 @@ def coverage_additions(report: Optional[dict]) -> dict:
     return carried
 
 
-def jobserver_admission_wait(report: dict) -> dict:
-    """`UX-1524`: the report's `jobserver_admission_wait_by_element`; a `plane2/v3` report carries the raw
-    `jobserver_ledger` instead, and the same reduction is derived from it."""
-    published = report.get("jobserver_admission_wait_by_element")
-    if isinstance(published, dict):
-        return published
-    from .normalize.timestamps import admission_wait_by_element_from_ledger
+#: `UX-1524`: the reductions `plane2/v4` publishes in place of the raw `jobserver_ledger`.
+JOBSERVER_REDUCTIONS = (
+    "jobserver_shares",
+    "jobserver_admission_wait_by_element",
+    "jobserver_pool_series",
+    "jobserver_rows_rejected",
+)
 
-    return admission_wait_by_element_from_ledger(report.get("jobserver_ledger") or [])
+
+def _count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _tick(row: dict) -> Optional[tuple]:
+    """`(busy_cores, pool, t_us)` of a well-formed tick: `busy_cores` None or a finite number, the others ints."""
+    busy, pool, t_us = row.get("busy_cores"), row.get("pool"), row.get("t_us")
+    finite = isinstance(busy, (int, float)) and not isinstance(busy, bool) and abs(busy) < float("inf")
+    if not (busy is None or finite) or not isinstance(pool, int) or not _count(pool) or not isinstance(t_us, int):
+        return None
+    return (busy, pool, t_us) if _count(t_us) else None
+
+
+def jobserver_reductions(report: dict) -> dict:
+    """`UX-1524`: the report's four `JOBSERVER_REDUCTIONS`; a `plane2/v3` report carries the raw
+    `jobserver_ledger` instead, reduced here under `tools.jobserver.ledger.ledger_reductions`'s rule (`bga`
+    never imports `tools`): `wait_us`, `pool` and `t_us` ints and never bools, `element` a str, `busy_cores`
+    None or a finite number, any other row rejected."""
+    if all(key in report for key in JOBSERVER_REDUCTIONS):
+        return {key: report[key] for key in JOBSERVER_REDUCTIONS}
+    return _reduce_ledger(report.get("jobserver_ledger") or [], (report.get("jobserver_pool") or {}).get("capacity"))
+
+
+def _reduce_ledger(rows: list, capacity: Optional[int]) -> dict:
+    ticks = idle = starved = 0
+    waits: dict = {}
+    rejected = {"admission_wait": 0, "tick": 0}
+    series: list = []
+    tail = None
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if row.get("event") == "admission_wait":
+            element, wait_us = row.get("element"), row.get("wait_us")
+            if isinstance(element, str) and _count(wait_us):
+                waits[element] = waits.get(element, 0) + wait_us
+            else:
+                rejected["admission_wait"] += 1
+            continue
+        if "action" not in row:
+            continue
+        tick = _tick(row)
+        if tick is None:
+            rejected["tick"] += 1
+            continue
+        busy, pool, t_us = tick
+        ticks += 1
+        if capacity and busy is not None and busy < capacity - 1:
+            idle, starved = idle + (pool > 0), starved + (pool == 0)
+        if series and series[-1][1] == pool:
+            tail = [t_us, pool]
+        else:
+            series.append([t_us, pool])
+            tail = None
+    shared = bool(ticks and capacity)
+    return {
+        "jobserver_shares": {
+            "tokens_idle_share": idle / ticks if shared else 0.0,
+            "tokens_starved_share": starved / ticks if shared else 0.0,
+            "ticks": ticks,
+        },
+        "jobserver_admission_wait_by_element": waits,
+        "jobserver_pool_series": series + ([tail] if tail else []),
+        "jobserver_rows_rejected": rejected,
+    }
 
 
 def shape_of(report: Optional[dict]) -> Optional[str]:

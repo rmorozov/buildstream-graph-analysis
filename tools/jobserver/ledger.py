@@ -7,11 +7,12 @@ log's pid map) rather than re-read here - this module imports stdlib
 only, never the tracer or `bga`.
 """
 
+import heapq
 import json
 import math
 import os
-import statistics
-from collections.abc import Iterable
+from array import array
+from collections.abc import Iterable, Iterator
 from typing import Optional
 
 from ._jsonl import iter_jsonl_rows, jsonl_rows
@@ -72,20 +73,9 @@ def _t_us(value: object) -> Optional[int]:
     return int(seconds * 1_000_000)
 
 
-def tokens_by_element(ledger_rows: Iterable, pid_to_element: dict) -> tuple:
-    """UX-847: UX-846's wrapper `acquire` rows, joined to the element
-    that owned the pid - `{element: [(event, holder, t, tokens), ...]}`,
-    and the count of `acquire` rows no element owns (`unmapped`), for
-    `jobserver_tokens_unmapped`.
-
-    `UX-892`: `release` rows are kept, because a `release` closes an
-    interval. UX-1451 review: a pid is unique only within its sandbox's
-    namespace, so `holder` is `(pid, inv, pidns)` and the element is the
-    row's own; the pid map joins only a row with no invocation (an older
-    or host wrapper's). A malformed row is skipped, not raised on.
-    """
-    per_element: dict = {}
-    unmapped = 0
+def _token_rows(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterator[tuple]:
+    """`(element, event, holder, t, tokens)` for each well-formed wrapper row; `element` is None for an
+    `acquire` no element owns. A malformed row, or a `release` no element owns, is skipped."""
     for row in ledger_rows or []:
         if not isinstance(row, dict):
             continue
@@ -103,12 +93,32 @@ def tokens_by_element(ledger_rows: Iterable, pid_to_element: dict) -> tuple:
         element = row.get("element") or (None if inv else (pid_to_element or {}).get(pid))
         if element is None:
             if event == "acquire":
-                unmapped += 1
+                yield None, event, None, None, tokens
             continue
         if not isinstance(element, str):  # the elements are sorted: one int among them raises
             continue
-        holder = (pid, inv, str(row.get("pidns") or ""))
-        per_element.setdefault(element, []).append((event, holder, row.get("t"), tokens))
+        yield element, event, (pid, inv, str(row.get("pidns") or "")), row.get("t"), tokens
+
+
+def tokens_by_element(ledger_rows: Iterable, pid_to_element: dict) -> tuple:
+    """UX-847: UX-846's wrapper `acquire` rows, joined to the element
+    that owned the pid - `{element: [(event, holder, t, tokens), ...]}`,
+    and the count of `acquire` rows no element owns (`unmapped`), for
+    `jobserver_tokens_unmapped`.
+
+    `UX-892`: `release` rows are kept, because a `release` closes an
+    interval. UX-1451 review: a pid is unique only within its sandbox's
+    namespace, so `holder` is `(pid, inv, pidns)` and the element is the
+    row's own; the pid map joins only a row with no invocation (an older
+    or host wrapper's). A malformed row is skipped, not raised on.
+    """
+    per_element: dict = {}
+    unmapped = 0
+    for element, event, holder, t, tokens in _token_rows(ledger_rows, pid_to_element):
+        if element is None:
+            unmapped += 1
+        else:
+            per_element.setdefault(element, []).append((event, holder, t, tokens))
     return per_element, unmapped
 
 
@@ -138,13 +148,20 @@ def _number(value: object) -> Optional[float]:
     return value
 
 
+def _busy(value: object) -> bool:
+    """A tick's `busy_cores`: `None` (no sample yet) or a finite number, never a bool."""
+    return value is None or _number(value) is not None
+
+
 def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
     """UX-1524: what plane2.json publishes in place of the raw ledger, in one pass - `jobserver_shares`
-    (`bga.correlate.compute_jobserver_shares` over the `action` rows), `jobserver_admission_wait_by_element`
-    (`admission_wait_by_element`) and `jobserver_pool_series`: `[t_us, pool]` at the first tick, each tick
-    whose pool differs from the last point, and the last tick. A malformed row is skipped."""
+    over the `action` rows, `jobserver_admission_wait_by_element`, `jobserver_pool_series` (`[t_us, pool]` at
+    the first tick, each tick whose pool differs from the last point, and the last tick) and
+    `jobserver_rows_rejected`. One rule, `bga.plane2`'s too: `wait_us`, `pool` and `t_us` are ints and never
+    bools, `element` a str, `busy_cores` None or a finite number; any other row of either kind is rejected."""
     ticks = idle = starved = 0
     waits: dict = {}
+    rejected = {"admission_wait": 0, "tick": 0}
     series: list = []
     tail = None
     for row in ledger_rows or ():
@@ -154,20 +171,23 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
             element, wait_us = row.get("element"), row.get("wait_us")
             if isinstance(element, str) and _count(wait_us):
                 waits[element] = waits.get(element, 0) + wait_us
+            else:
+                rejected["admission_wait"] += 1
             continue
         if "action" not in row:
             continue
-        ticks += 1
-        busy, level = _number(row.get("busy_cores")), _number(row.get("pool"))
-        if capacity and busy is not None and level is not None and busy < capacity - 1:
-            idle, starved = idle + (level > 0), starved + (level == 0)
-        pool = row.get("pool")
-        if not _count(pool) or _number(row.get("t_us")) is None:
+        busy, pool, t_us = row.get("busy_cores"), row.get("pool"), row.get("t_us")
+        if not (_busy(busy) and isinstance(pool, int) and _count(pool) and isinstance(t_us, int) and _count(t_us)):
+            rejected["tick"] += 1
             continue
+        ticks += 1
+        level = _number(busy)
+        if capacity and level is not None and level < capacity - 1:
+            idle, starved = idle + (pool > 0), starved + (pool == 0)
         if series and series[-1][1] == pool:
-            tail = [row["t_us"], pool]
+            tail = [t_us, pool]
         else:
-            series.append([row["t_us"], pool])
+            series.append([t_us, pool])
             tail = None
     shared = bool(ticks and capacity)
     return {
@@ -178,6 +198,7 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
         },
         "jobserver_admission_wait_by_element": waits,
         "jobserver_pool_series": series + ([tail] if tail else []),
+        "jobserver_rows_rejected": rejected,
     }
 
 
@@ -211,96 +232,202 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
     return series, open_intervals
 
 
+#: `UX-1524`: events a width series holds back to apply a slightly out-of-order element in `t` order.
+_WIDTH_WINDOW = 16
+
+
+class _Width:
+    """One element's width series as its rows stream past: events wait in a `_WIDTH_WINDOW` heap and are
+    applied in `(t_us, seq)` order, keeping only the holders still held and the first `JOBSERVER_SERIES_CAP`
+    points. An event older than one already applied marks the element `disordered`, rebuilt by `_width_series`."""
+
+    __slots__ = ("count", "disordered", "heap", "held", "last", "points", "total")
+
+    def __init__(self) -> None:
+        self.heap: list = []
+        self.last: tuple = (-math.inf, -1)
+        self.held: dict = {}
+        self.points: list = []
+        self.total = self.count = 0
+        self.disordered = False
+
+    def feed(self, t_us: int, seq: int, event: str, holder: tuple, tokens: int) -> None:
+        if self.disordered:
+            return
+        if (t_us, seq) < self.last:
+            self.disordered, self.heap, self.held, self.points = True, [], {}, []
+            return
+        heapq.heappush(self.heap, (t_us, seq, event, holder, tokens))
+        if len(self.heap) > _WIDTH_WINDOW:
+            self._apply(*heapq.heappop(self.heap))
+
+    def _apply(self, t_us: int, seq: int, event: str, holder: tuple, tokens: int) -> None:
+        self.last = (t_us, seq)
+        if event == "acquire":
+            self.total += tokens - self.held.get(holder, 0)
+            self.held[holder] = tokens
+        elif holder in self.held:
+            self.total -= self.held.pop(holder)
+        else:
+            return
+        self.count += 1
+        if len(self.points) < JOBSERVER_SERIES_CAP:
+            self.points.append([t_us, self.total])
+
+    def finish(self, end_us: Optional[int]) -> tuple:
+        """`(points, how many the whole series had, open intervals)` - `_width_series`'s, capped."""
+        while self.heap:
+            self._apply(*heapq.heappop(self.heap))
+        closing = [[int(end_us), 0]] if self.held and end_us is not None else []
+        return (self.points + closing)[:JOBSERVER_SERIES_CAP], self.count + len(closing), len(self.held)
+
+
+class LedgerRows:
+    """`iter_jsonl_rows(path)` anew each time it is iterated: a reducer's second pass without a list."""
+
+    def __init__(self, path: Optional[str]) -> None:
+        self.path = path
+
+    def __iter__(self) -> Iterator:
+        return iter_jsonl_rows(self.path)
+
+
+def _reiterable(rows: Optional[Iterable]) -> Iterable:
+    """`rows` itself unless it is a one-shot iterator, which is listed so it can be read twice."""
+    if rows is None:
+        return []
+    return list(rows) if iter(rows) is rows else rows
+
+
 def _holder_key(row: dict) -> tuple:
     return (row.get("pid"), str(row.get("inv") or ""), str(row.get("pidns") or ""))
 
 
-def _hold_stats(group: dict) -> dict:
-    """`spans` are `(start, end)` seconds of holds a `release` closed; p95 is nearest-rank, peak the most spans open at once."""
-    spans = group["spans"]
-    seconds = sorted(end - start for start, end in spans)
-    edges = sorted([(end, 0) for _start, end in spans] + [(start, 1) for start, _end in spans])
-    live = peak = 0
-    for _t, opens in edges:
-        live += 1 if opens else -1
-        peak = max(peak, live)
+def _kth(values: array, k: int) -> float:
+    """The `k`-th smallest of `values` (0-based), selected in place - no sorted copy of a night's holds."""
+    lo, hi = 0, len(values) - 1
+    while lo < hi:
+        pivot, i, j = values[(lo + hi) // 2], lo, hi
+        while i <= j:
+            while values[i] < pivot:
+                i += 1
+            while values[j] > pivot:
+                j -= 1
+            if i <= j:
+                values[i], values[j] = values[j], values[i]
+                i, j = i + 1, j - 1
+        if k <= j:
+            hi = j
+        elif k >= i:
+            lo = i
+        else:
+            return values[k]
+    return values[k]
+
+
+def _hold_stats(group: dict, peak: int) -> dict:
+    """`seconds` holds each completed hold's duration; p50 is the median, p95 nearest-rank."""
+    seconds, n = group["seconds"], len(group["seconds"])
+    median = 0.0
+    if n:
+        median = _kth(seconds, n // 2) if n % 2 else (_kth(seconds, n // 2 - 1) + _kth(seconds, n // 2)) / 2
     return {
-        "holds": len(spans),
-        "p50_s": round(statistics.median(seconds), 6) if seconds else None,
-        "p95_s": round(seconds[math.ceil(0.95 * len(seconds)) - 1], 6) if seconds else None,
-        "max_s": round(seconds[-1], 6) if seconds else None,
+        "holds": n,
+        "p50_s": round(median, 6) if n else None,
+        "p95_s": round(_kth(seconds, math.ceil(0.95 * n) - 1), 6) if n else None,
+        "max_s": round(max(seconds), 6) if n else None,
         "peak_holders": peak,
         "untimed": group["untimed"],
         "audited": group["audited"],
-        "audited_lower_bound_s": _longest(group["audited_s"]),
+        "audited_lower_bound_s": _rounded(group["audited_s"]),
         "open": group["open"],
-        "open_lower_bound_s": _longest(group["open_s"]),
+        "open_lower_bound_s": _rounded(group["open_s"]),
     }
 
 
-def _longest(seconds: list) -> Optional[float]:
-    return round(max(seconds), 6) if seconds else None
+def _rounded(seconds: Optional[float]) -> Optional[float]:
+    return None if seconds is None else round(seconds, 6)
 
 
-def _hold_rows(ledger_rows: Iterable) -> tuple:
-    """`(rows, malformed, last_t)`: the rows that open or close a holder in `t` order (an untimed row keeps its file position), the rows skipped as malformed, the latest `t` read."""
-    rows, last, malformed, latest = [], 0.0, 0, 0.0
-    for row in ledger_rows or []:
-        if not isinstance(row, dict):
-            malformed += 1
-            continue
-        if row.get("pid") is None or row.get("event") not in ("acquire", "release", "leaked", "closed"):
-            continue
-        t, wrapper = _seconds(row.get("t")), row["event"] in ("acquire", "release")
-        if (
-            t is None
-            or not _scalar(row["pid"])
-            or not isinstance(row.get("tool"), (str, type(None)))
-            or not isinstance(row.get("element"), (str, type(None)))
-            or (wrapper and not _count(row.get("tokens")))
-        ):
-            malformed += 1
-            continue
-        if wrapper and not row["tokens"]:
-            continue  # a helper that took no token writes `acquire 0` and `release 0`: neither opens nor closes
-        latest = max(latest, t)
-        last = t or last
-        rows.append((last, len(rows), row))
-    return [row for _t, _n, row in sorted(rows, key=lambda item: item[:2])], malformed, latest
+def _hold_row(row: object) -> Optional[tuple]:
+    """`(t, row)` for a row that opens or ends a hold, `None` for one that does neither, `()` for a malformed one."""
+    if not isinstance(row, dict):
+        return ()
+    if row.get("pid") is None or row.get("event") not in ("acquire", "release", "leaked", "closed"):
+        return None
+    t, wrapper = _seconds(row.get("t")), row["event"] in ("acquire", "release")
+    if (
+        t is None
+        or not _scalar(row["pid"])
+        or not isinstance(row.get("tool"), (str, type(None)))
+        or not isinstance(row.get("element"), (str, type(None)))
+        or (wrapper and not _count(row.get("tokens")))
+    ):
+        return ()
+    if wrapper and not row["tokens"]:
+        return None  # a helper that took no token writes `acquire 0` and `release 0`: neither opens nor closes
+    return t, row
 
 
 def _holder_names(acquire: dict, pid_to_element: Optional[dict]) -> tuple:
     inv = str(acquire.get("inv") or "")
     element = acquire.get("element") or (None if inv else (pid_to_element or {}).get(acquire.get("pid")))
-    return (("by_tool", acquire.get("tool")), ("by_element", element))
-
-
-def _group(groups: dict, kind: str, name: str) -> dict:
-    return groups[kind].setdefault(
-        name, {"spans": [], "untimed": 0, "audited": 0, "audited_s": [], "open": 0, "open_s": []}
+    return tuple(
+        (kind, name) for kind, name in (("by_tool", acquire.get("tool")), ("by_element", element)) if name is not None
     )
 
 
-def _book_hold(
-    groups: dict, acquire: dict, end_row: Optional[dict], last_t: float, pid_to_element: Optional[dict]
-) -> None:
-    """`end_row` None books a hold still held at the ledger's last `t`, a lower bound."""
-    start = float(acquire.get("t") or 0)
-    end = last_t if end_row is None else float(end_row.get("t") or 0)
-    for kind, name in _holder_names(acquire, pid_to_element):
-        if name is None:
+#: `UX-1524`: ledger rows held back to pair holds in `t` order without listing the ledger.
+_ORDER_WINDOW = 1024
+
+
+class _Pairing:
+    """Holds open per `(pid, inv, pidns)`, each paired first in first out as rows are taken in `t` order."""
+
+    def __init__(self, pid_to_element: Optional[dict]) -> None:
+        self.pid_to_element = pid_to_element
+        self.opens: dict = {}
+        self.unpaired = self.index = 0
+
+    def take(self, row: dict) -> Iterator[tuple]:
+        holder = _holder_key(row)
+        if row["event"] == "acquire":
+            hold = (float(row.get("t") or 0), _holder_names(row, self.pid_to_element), self.index)
+            self.index += 1
+            self.opens.setdefault(holder, []).append(hold)
+            yield ("open", hold)
+        elif self.opens.get(holder):
+            hold = self.opens[holder].pop(0)
+            if not self.opens[holder]:
+                del self.opens[holder]
+            yield ("close", hold, row["event"], float(row.get("t") or 0))
+        elif row["event"] == "release":
+            self.unpaired += 1
+
+
+def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterator[tuple]:
+    """Streams `("open", hold)` at each `acquire`, `("close", hold, event, t)` when a `release`, `leaked` or
+    `closed` row ends it, then `("end", unpaired, malformed, last_t, open_holds)`. A hold is `(start, names,
+    index)`, the row itself not kept. Rows are taken in `(t, file position)` order, an untimed row keeping
+    the previous row's `t`, through an `_ORDER_WINDOW`-row heap: exact while no row is written that many rows
+    out of `t` order."""
+    window: list = []
+    pairing = _Pairing(pid_to_element)
+    malformed, last, latest = 0, 0.0, 0.0
+    for seq, raw in enumerate(ledger_rows or []):
+        read = _hold_row(raw)
+        malformed += read == ()
+        if not read:
             continue
-        group = _group(groups, kind, name)
-        if end_row is None:
-            group["open"] += 1
-            group["open_s"].extend([max(0.0, end - start)] if start > 0 else [])
-        elif end_row["event"] != "release":
-            group["audited"] += 1
-            group["audited_s"].extend([max(0.0, end - start)] if start > 0 and end > 0 else [])
-        elif start <= 0 or end <= 0:
-            group["untimed"] += 1
-        else:
-            group["spans"].append((start, end))
+        t, row = read
+        latest, last = max(latest, t), t or last
+        heapq.heappush(window, (last, seq, row))
+        if len(window) > _ORDER_WINDOW:
+            yield from pairing.take(heapq.heappop(window)[2])
+    while window:
+        yield from pairing.take(heapq.heappop(window)[2])
+    still_open = [hold for held in pairing.opens.values() for hold in held]
+    yield ("end", pairing.unpaired, malformed, latest, still_open)
 
 
 def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[dict] = None) -> dict:
@@ -313,27 +440,111 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
     absent at either end is `untimed` (a sandbox without coreutils writes 0). A `release` with nothing
     open (a clock step put it before its acquire) is `unpaired`; a row with a non-numeric or non-finite
     `t`, an unhashable pid, a tool or element not a string, or an `acquire`/`release` whose `tokens` is not an
-    int, is `malformed` and skipped; a zero-token `acquire` or `release` is neither."""
-    rows, malformed, last_t = _hold_rows(ledger_rows)
-    open_holds: dict = {}
+    int, is `malformed` and skipped; a zero-token `acquire` or `release` is neither.
+
+    UX-1524: two streamed passes, so `ledger_rows` is re-iterable. The first keeps each group's completed
+    durations as 8-byte floats and one byte per hold saying whether it completed; the second sweeps
+    `peak_holders`, the most completed holds open at once, through a `_Peak` per group."""
+    ledger_rows = _reiterable(ledger_rows)
     groups: dict = {"by_tool": {}, "by_element": {}}
-    unpaired = 0
-    for row in rows:
-        key = _holder_key(row)
-        if row["event"] == "acquire":
-            open_holds.setdefault(key, []).append(row)
-        elif open_holds.get(key):
-            _book_hold(groups, open_holds[key].pop(0), row, last_t, pid_to_element)
-        elif row["event"] == "release":
-            unpaired += 1
-    for acquires in open_holds.values():
-        for acquire in acquires:
-            _book_hold(groups, acquire, None, last_t, pid_to_element)
+    completed = bytearray()
+    unpaired = malformed = 0
+    for event in _paired_holds(ledger_rows, pid_to_element):
+        if event[0] == "open":
+            completed.append(0)
+        elif event[0] == "close":
+            _, hold, end_event, end = event
+            completed[hold[2]] = _book_hold(groups, hold, end_event, end)
+        else:
+            _, unpaired, malformed, last_t, still_open = event
+            for hold in still_open:
+                _book_hold(groups, hold, None, last_t)
+    peaks: dict = {}
+    for event in _paired_holds(ledger_rows, pid_to_element):
+        if event[0] == "end" or not completed[event[1][2]]:
+            continue
+        edge = (event[1][0], 1) if event[0] == "open" else (event[3], 0)
+        for name in event[1][1]:
+            (peaks.get(name) or peaks.setdefault(name, _Peak())).feed(edge)
+    peak = {name: sweep.finish() for name, sweep in peaks.items()}
     return {
-        **{kind: {name: _hold_stats(group) for name, group in named.items()} for kind, named in groups.items()},
+        **{
+            kind: {name: _hold_stats(group, peak.get((kind, name), 0)) for name, group in named.items()}
+            for kind, named in groups.items()
+        },
         "unpaired": unpaired,
         "malformed": malformed,
     }
+
+
+#: `UX-1524`: hold edges a peak sweep holds back to read slightly out-of-order rows in `t` order.
+_PEAK_WINDOW = 16
+
+
+class _Peak:
+    """The most completed holds open at once, swept over `(t, 0 for an end, 1 for a start)` edges as they
+    stream past in a `_PEAK_WINDOW` heap - exact while no row is that many edges out of `t` order."""
+
+    __slots__ = ("heap", "live", "peak")
+
+    def __init__(self) -> None:
+        self.heap: list = []
+        self.live = self.peak = 0
+
+    def feed(self, edge: tuple) -> None:
+        heapq.heappush(self.heap, edge)
+        if len(self.heap) > _PEAK_WINDOW:
+            self._apply(heapq.heappop(self.heap))
+
+    def _apply(self, edge: tuple) -> None:
+        self.live += 1 if edge[1] else -1
+        self.peak = max(self.peak, self.live)
+
+    def finish(self) -> int:
+        while self.heap:
+            self._apply(heapq.heappop(self.heap))
+        return self.peak
+
+
+def _book_hold(groups: dict, hold: tuple, end_event: Optional[str], end: float) -> int:
+    """Books one hold under its tool and its element; `end_event` None is one still held at the ledger's
+    last `t`, a lower bound. 1 when the hold completed, timed at both ends."""
+    start = hold[0]
+    timed = start > 0 and end > 0
+    for kind, name in hold[1]:
+        group = groups[kind].get(name) or groups[kind].setdefault(
+            name, {"seconds": array("d"), "untimed": 0, "audited": 0, "audited_s": None, "open": 0, "open_s": None}
+        )
+        if end_event is None:
+            group["open"] += 1
+            if start > 0:
+                group["open_s"] = max(group["open_s"] or 0.0, max(0.0, end - start))
+        elif end_event != "release":
+            group["audited"] += 1
+            if timed:
+                group["audited_s"] = max(group["audited_s"] or 0.0, max(0.0, end - start))
+        elif not timed:
+            group["untimed"] += 1
+        else:
+            group["seconds"].append(end - start)
+    return int(end_event == "release" and timed)
+
+
+def _median(counts: dict) -> Optional[float]:
+    """`statistics.median` of a `{value: how many}` histogram."""
+    n = sum(counts.values())
+    if not n:
+        return None
+    low = high = None
+    seen = 0
+    for value in sorted(counts):
+        seen += counts[value]
+        if low is None and seen > (n - 1) // 2:
+            low = value
+        if seen > n // 2:
+            high = value
+            break
+    return low if n % 2 or low is None or high is None else (low + high) / 2
 
 
 def summarize_jobserver_tokens_by_element(
@@ -359,33 +570,74 @@ def summarize_jobserver_tokens_by_element(
     `{element: t_us}` for closing a leaked interval. Both optional: the
     share is `None` without the first, which is the honest answer, not
     1.0.
+
+    UX-1524: one streamed pass - per element a histogram of the tokens acquired, the wrapped pids among its
+    tools, and a `_Width`; a second pass collects only a `disordered` element's rows. `ledger_rows` is
+    re-iterable.
     """
-    raw, unmapped = tokens_by_element(ledger_rows, pid_to_element)
+    ledger_rows = _reiterable(ledger_rows)
     tool_pids = tool_pids_by_element or {}
-    by_element: dict = {}
-    for element in sorted(set(raw) | set(tool_pids)):
-        events = raw.get(element) or []
-        acquired = [tokens for event, _pid, _t, tokens in events if event == "acquire"]
-        wrapped_pids = {holder[0] for event, holder, _t, _tokens in events if event == "acquire"}
-        tools = tool_pids.get(element)
-        record: dict = {
-            "tokens_held_p50": statistics.median(acquired) if acquired else None,
-            "tokens_held_max": max(acquired) if acquired else None,
-            # The wrapped share, as a number, the way `UX-891` publishes
-            # `lb_cpu_coverage`. `None` where the tools are unknown.
-            "tokens_series_coverage": (len(wrapped_pids & tools) / len(tools) if tools else None),
-        }
-        series, open_intervals = _width_series(events, (element_end_us or {}).get(element))
-        # Absent rather than empty: a zero-width series reads as an
-        # element that held nothing, and a row with no `t` at all is a
-        # row this series cannot be built from - the scalars above
-        # still stand.
-        if series:
-            record["tokens_held_series"] = series[:JOBSERVER_SERIES_CAP]
-            record["tokens_series_truncated"] = len(series) > JOBSERVER_SERIES_CAP
-            record["tokens_series_open"] = open_intervals
-        by_element[element] = record
+    states, unmapped = _token_states(ledger_rows, pid_to_element, tool_pids)
+    late: dict = {element: [] for element, state in states.items() if state[2].disordered}
+    if late:
+        for element, event, holder, t, tokens in _token_rows(ledger_rows, pid_to_element):
+            if element in late:
+                late[element].append((event, holder, t, tokens))
+    by_element = {
+        element: _token_record(
+            states.get(element) or ({}, set(), _Width()),
+            tool_pids.get(element),
+            (element_end_us or {}).get(element),
+            late.get(element),
+        )
+        for element in sorted(set(states) | set(tool_pids))
+    }
     return by_element, unmapped
+
+
+def _token_states(ledger_rows: Iterable, pid_to_element: Optional[dict], tool_pids: dict) -> tuple:
+    """`({element: (tokens-acquired histogram, wrapped tool pids, _Width)}, unmapped)`, in one pass."""
+    states: dict = {}
+    unmapped = 0
+    for seq, (element, event, holder, t, tokens) in enumerate(_token_rows(ledger_rows, pid_to_element)):
+        if element is None:
+            unmapped += 1
+            continue
+        state = states.get(element) or states.setdefault(element, ({}, set(), _Width()))
+        if event == "acquire":
+            state[0][tokens] = state[0].get(tokens, 0) + 1
+            if holder[0] in (tool_pids.get(element) or ()):
+                state[1].add(holder[0])
+        t_us = _t_us(t)
+        if t_us is not None:
+            state[2].feed(t_us, seq, event, holder, tokens)
+    return states, unmapped
+
+
+def _token_record(state: tuple, tools: Optional[set], end_us: Optional[int], late: Optional[list]) -> dict:
+    """One element's `jobserver_tokens_by_element` record; `late` holds a disordered element's rows."""
+    acquired, wrapped, width = state
+    record: dict = {
+        "tokens_held_p50": _median(acquired),
+        "tokens_held_max": max(acquired) if acquired else None,
+        # The wrapped share, as a number, the way `UX-891` publishes
+        # `lb_cpu_coverage`. `None` where the tools are unknown.
+        "tokens_series_coverage": (len(wrapped) / len(tools) if tools else None),
+    }
+    if late is not None:
+        whole, open_intervals = _width_series(late, end_us)
+        series, length = whole[:JOBSERVER_SERIES_CAP], len(whole)
+    else:
+        series, length, open_intervals = width.finish(end_us)
+    # Absent rather than empty: a zero-width series reads as an
+    # element that held nothing, and a row with no `t` at all is a
+    # row this series cannot be built from - the scalars above
+    # still stand.
+    if series:
+        record["tokens_held_series"] = series
+        record["tokens_series_truncated"] = length > JOBSERVER_SERIES_CAP
+        record["tokens_series_open"] = open_intervals
+    return record
 
 
 def jobserver_auth_style(requested: str, make_version_output: Optional[str] = None) -> str:
@@ -624,16 +876,15 @@ def report_block(capture: dict) -> dict:
     }
     if jobserver and jobserver_ledger_path:
         # UX-1524: each reduction streams the file; the raw rows stay in the ledger, never in plane2.json.
-        block.update(ledger_reductions(iter_jsonl_rows(jobserver_ledger_path), capture["capacity"]))
+        rows = LedgerRows(jobserver_ledger_path)
+        block.update(ledger_reductions(rows, capture["capacity"]))
         by_element, unmapped = summarize_jobserver_tokens_by_element(
-            iter_jsonl_rows(jobserver_ledger_path),
+            rows,
             capture.get("pid_to_element") or {},
             capture.get("tool_pids"),
             capture.get("element_ends"),
         )
         block["jobserver_tokens_by_element"] = by_element
         block["jobserver_tokens_unmapped"] = unmapped
-        block["jobserver_holds"] = summarize_jobserver_holds(
-            iter_jsonl_rows(jobserver_ledger_path), capture.get("pid_to_element")
-        )
+        block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))
     return block

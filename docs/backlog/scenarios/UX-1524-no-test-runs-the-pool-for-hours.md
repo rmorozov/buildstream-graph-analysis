@@ -54,6 +54,8 @@ Invariant: each appended byte is read once per reader and the final row balances
 
 Open question for Ruslan (B): may plane2.json stop carrying the raw `jobserver_ledger`? Estimate A ~220, B ~200 lines, opus. A after UX-1510; B after UX-1517.
 
+Answered: Ruslan, 2026-12-02, "plane2.json publishes reductions".
+
 ## Outcome
 
 **Part A.** `tests/jobserver_longrun.py` drives the real `Broker`, `AdmissionBroker` and `MemoryGate` on a scripted
@@ -78,44 +80,50 @@ $ python3 -m pytest -n 1 -q tests/unit/test_the_pool_reads_each_input_once_over_
 | `_complete_rows` reads from offset 0 | `[decisions]` x3, `[requests]` x3 | 6 failed, 23 passed |
 | `Broker.stop` drains no lent proxy | the final row x3 | 3 failed, 26 passed |
 
-**Part B, gap measured.** `report_block` read the ledger into one list and published it as `jobserver_ledger`.
-Ledger: ticks and admission waits scale, 1,000 elements, one acquire/release pair each, 40 pool moves
-(`tests/unit/test_a_long_ledger_reports_in_bounded_memory.py::_write_ledger`); tracemalloc peak of `report_block`,
-`len(json.dumps(block))`, base `52a6e0fc7`:
+**Part B, gap measured.** `report_block` read the ledger into one list, published it as `jobserver_ledger`, and kept
+every hold row (dicts, sorted) for `jobserver_holds` and every wrapper event for the width series. tracemalloc peak of
+`report_block` and `len(json.dumps(block))`, `python3 -m tests.unit.test_a_long_ledger_reports_in_bounded_memory
+ticks|holds ROWS...` (`ticks`: ticks and admission waits scale, 1,000 elements; `holds`: acquire/release pairs over 40):
 
 ```text
-rows    10000 peak   9,351,117 B  plane2 block  1,516,649 B
-rows   100000 peak  62,108,925 B  plane2 block  9,796,649 B
-rows  1000000 peak 593,392,117 B  plane2 block 92,596,649 B
+52a6e0fc7  ticks rows 10000 / 100000 / 1000000  peak 9,351,117 / 62,108,925 / 593,392,117 B  block 1.5 / 9.8 / 92.6 MB
+dafd42565  ticks rows 1000000  peak 3,227,149 B (the verifier's run: 3.6 MB)
+dafd42565  holds rows 10000 / 50000 / 200000    peak 11,311,507 / 52,826,867 / 208,170,231 B  (~1,040 B a row)
 ```
 
-**Part B, close measured.** `plane2/v4`: `report_block` streams the file per reduction and publishes
-`jobserver_shares`, `jobserver_admission_wait_by_element` and `jobserver_pool_series` (first tick, each change, last
-tick) instead of the list; `bga.correlate`, `bga.cli` (via `plane2.jobserver_admission_wait`) and `bga_timeline` read those, and derive the same three from a
-`plane2/v3` report's raw list. `plane2/v3` is inventoried as read, never written (spec 32, architecture, contracts
-guide); the disclosure policy and the bundle's command paths cover both ids.
+**Part B, close measured.** `plane2/v4` (`plane2/v3` read, never written): `report_block` streams the file per
+reduction and publishes `jobserver_shares`, `jobserver_admission_wait_by_element`, `jobserver_pool_series` and
+`jobserver_rows_rejected`. The series keeps the first tick, each change and the last tick, so a plateau's interior
+ticks are dropped. Holds pair in `t` order through a 1,024-row window and keep per group the completed durations
+(`array('d')`, p50/p95 selected in place) plus one byte per hold; `peak_holders` is swept in a second pass through a
+16-edge heap; the width series applies events through a 16-event heap per element and rebuilds an element whose rows
+arrive further out of order. Rule, both shapes: `wait_us`, `pool`, `t_us` ints never bools, `element` a str,
+`busy_cores` None or finite; the rest is counted in `jobserver_rows_rejected`. `bga.plane2.jobserver_reductions`
+serves correlate, the CLI and the timeline, publishing or deriving from a v3 raw list. Against `52a6e0fc7`'s reducers,
+5,000 random ledgers (clock steps, untimed, leaks, malformed, swapped rows): 0 differences.
 
 ```text
-rows    10000 peak   3,587,725 B  plane2 block    412,943 B
-rows    50000 peak   3,227,269 B  plane2 block    413,946 B
-rows  1000000 peak   3,227,149 B  plane2 block    414,947 B
+holds rows 10000 / 50000 / 1000000  peak 2,168,214 / 2,284,054 / 10,728,168 B  (17.8 B a hold past 50k)  block 0.20 MB
+ticks rows 10000 / 50000 / 1000000  peak 2,532,219 / 2,171,219 / 2,170,163 B  block 0.41 MB
 $ python3 -m pytest -n 1 -q tests/unit/test_a_long_ledger_reports_in_bounded_memory.py
-5 passed in 8.56s
+8 passed in 21.59s
 ```
+
+The guard runs at 10k/50k rows of each shape, tracemalloc not RSS: ticks within 1.1x, holds within 20 B a hold; the
+1M rows above are hand runs of the command shown.
 
 | B mutation | reddened | count |
 |---|---|---|
-| publish the raw list | peak, block size | 2 failed, 3 passed |
-| reduce from `read_jobserver_ledger` (a list), publish nothing | peak | 1 failed, 4 passed |
-| series keeps every tick | peak, block size, timeline | 3 failed, 2 passed |
-| series drops the last tick | timeline | 1 failed, 4 passed |
-| idle at `busy <= capacity - 1` | correlate | 1 failed, 4 passed |
-| waits keyed, not summed | correlate, admission wait | 2 failed, 3 passed |
-| v3 fallback: no shares / no waits derived | correlate / correlate, admission wait | 1 / 2 failed |
-| v3 fallback: timeline keeps every tick | timeline | 1 failed, 4 passed |
+| publish the raw list | ticks peak, block size, holds peak | 3 failed, 3 passed |
+| keep the hold row dicts / p50 off a sorted list / no width window / keep emptied holder lists | holds peak | 1 failed each |
+| series keeps every tick / drops the last tick | peak, size, timeline / timeline | 3 / 1 failed |
+| `_count(wait_us)` relaxed (tools); element unchecked (bga) | malformed parity | 1 failed each |
+| no `_count(pool)` in the tick | the shapes fixture raises | 3 errors |
+| pair in file order; peak without its heap; no disorder rebuild | t-order pairing x2; tie peak; far-late row | 2 / 1 / 1 failed |
+| v3 fallback: no shares / no waits / timeline every tick | correlate / correlate, waits / timeline | 1 / 2 / 1 failed |
+| CLI derives from the raw list only | `test_reads_the_admission_wait_a_v4_report_publishes` | 1 failed, 4 passed |
 
-Bound: `report_block` holds O(elements + holds + pool moves), not O(rows) - `jobserver_holds` and the width series
-keep every wrapper hold (UX-1514's exact p50/p95), so the guard fixes the holds and scales ticks and waits.
 Surfaces beyond the Decision's list, all the `plane2/v4` bump's chain: `bga/{bundle,disclosure,run_store,schemas}.py`;
 spec 32, `architecture.md`, `json-contracts.md`, `anonymized-bundle.md`, `in-step-parallelism.md`; `CHANGELOG.md`'s
-Unreleased row (`breaking`); two goldens' `document_shape` (+2 leaves: one more contract id); seven tests' pinned ids.
+Unreleased row (`breaking`); two goldens' `document_shape`, the shard fixtures' stamp and two fold digests (stamp only:
+the v3 stamp restores both); seven tests' pinned ids.

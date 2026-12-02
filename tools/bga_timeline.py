@@ -650,20 +650,11 @@ def jobserver_pool_series(snapshot: Optional[str]) -> list[tuple]:
             report = json.load(handle)
     except (OSError, ValueError):
         return []
-    published = report.get("jobserver_pool_series")
-    if isinstance(published, list):
-        return [(t_us, pool) for t_us, pool in published]
-    series: list = []
-    tail = None
-    for row in report.get("jobserver_ledger") or []:
-        if not (isinstance(row, dict) and "action" in row and "t_us" in row and "pool" in row):
-            continue
-        if series and series[-1][1] == row["pool"]:
-            tail = (row["t_us"], row["pool"])
-        else:
-            series.append((row["t_us"], row["pool"]))
-            tail = None
-    return series + ([tail] if tail else [])
+    from bga.plane2 import jobserver_reductions
+
+    if not isinstance(report, dict):
+        return []
+    return [(t_us, pool) for t_us, pool in jobserver_reductions(report)["jobserver_pool_series"]]
 
 
 def jobserver_element_series(snapshot: Optional[str]) -> dict:

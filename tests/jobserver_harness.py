@@ -198,6 +198,7 @@ class Harness:
         self.loss, self.refund, self.x_lost, self.minted, self.minted_in = {}, {}, 0, 0, {}
         self.clients, self.acquirer, self.next_host, self.pid_map = [], {}, 3000, {}
         self.free_pids, self.free_ns, self.next_ns, self.torn, self.seq, self.decided = [], [], 4026532000, None, 0, 0
+        self.complete = {}  # path -> rows whose write returned: a reader counting more read a torn one
         self.attempts = {"controller": {}, "broker": {}}  # this audit pass's refunds: key -> [owed, landed]
         self.sandboxes = {e: Sandbox(e) for e in self.elements}
         self.busy, self.total, self.cpu_script = 0, 0, []  # busy cores / capacity, one per tick
@@ -407,7 +408,7 @@ class Harness:
         if str(path).startswith("/proc/"):
             return self._proc(str(path))
         if "a" in mode:
-            self._complete_torn()  # O_APPEND: an append waits for the row already being written
+            self._complete_torn(str(path))  # O_APPEND: an append waits for the row already being written
         return builtins.open(path, mode, *args, **kwargs)
 
     def _proc(self, path):
@@ -601,6 +602,12 @@ class Harness:
     def check(self):
         if self.violations:
             raise Violation(f"{self.violations[0]}; last steps {self.trace[-12:]}")
+        for worker, attr, path in (
+            (self.broker, "_decisions_read", "decisions"),
+            (self.admission, "_requests_read", "requests"),
+        ):
+            if worker is not None and getattr(worker, attr) > self.complete.get(getattr(self, path), 0):
+                raise Violation(f"{attr} {getattr(worker, attr)} counts a torn row; last steps {self.trace[-12:]}")
         if self.after_close:
             return
         books = self.books()
@@ -678,6 +685,9 @@ class Harness:
     def _append(self, path, row, torn=False, by=None):
         """One shim or wrapper row; `torn`, a reader sees its first half until `by`'s write returns."""
         self._complete_torn(path)
+        torn = torn and self.torn is None  # one write in flight at a time
+        self.complete.setdefault(path, 0)
+        self.complete[path] += 0 if torn else 1
         line = json.dumps(row) + "\n"
         cut = len(line) // 2 if torn else len(line)
         with builtins.open(path, "a", encoding="utf-8") as handle:
@@ -690,16 +700,21 @@ class Harness:
             (torn_path, rest, _by), self.torn = self.torn, None
             with builtins.open(torn_path, "a", encoding="utf-8") as handle:
                 handle.write(rest)
+            self.complete[torn_path] += 1
 
-    def start_sandbox(self, element):
+    def _torn(self, torn):
+        """A shim row torn as given, else at `TORN_P` in a walk."""
+        return torn if torn is not None else self.rng is not None and self.rng.random() < TORN_P
+
+    def start_sandbox(self, element, torn=None):
         """A shim starts it: a host pid and a pid namespace, either one perhaps a reaped one's."""
         box = self.sandboxes[element]
         box.state, box.inv, box.ns, box.next_pid, box.tries = "admitting", self._alloc_pid(), self._alloc_ns(), 5, 0
         box.runs += 1
         if element in self.adm:  # the shim asks only through a FIFO the tracer made
-            self._append(self.requests, {"element": element, "pid": box.inv, "t": self.clock})
+            self._append(self.requests, {"element": element, "pid": box.inv, "t": self.clock}, self._torn(torn), box)
 
-    def admit(self, element, via="proxy", max_jobs=4):
+    def admit(self, element, via="proxy", max_jobs=4, torn=None):
         """Its admission token from its own proxy or the vault - or, `via=None`, a sandbox with no admission pool."""
         box = self.sandboxes[element]
         if via is not None:
@@ -708,7 +723,8 @@ class Harness:
             box.token = 1
         box.state = "running"
         if self.broker is not None:
-            self._append(self.decisions, {"element": element, "decision": "jobserver", "max_jobs": max_jobs})
+            row = {"element": element, "decision": "jobserver", "max_jobs": max_jobs}
+            self._append(self.decisions, row, self._torn(torn), box)
             box.decided = self.decided = self.decided + 1
         return True
 
@@ -838,7 +854,9 @@ class Harness:
         rng, events = self.rng, []
         running = [b for b in self.sandboxes.values() if b.state in ("admitting", "running")]
         for box in self.sandboxes.values():
-            if box.state == "idle" and len(running) < 4:
+            if self.torn is not None and self.torn[2] is box:
+                events.append((self._complete_torn,))  # the shim's write returns before it does anything else
+            elif box.state == "idle" and len(running) < 4:
                 events.append((self.start_sandbox, box.element))
             elif box.state == "admitting":
                 box.tries += 1  # the shim's 5 s grant wait is 50 broker ticks: fallback is rare
@@ -902,6 +920,7 @@ class Harness:
 
     def end_build(self):
         """bst exits: every sandbox exits and is reaped, a host wrapper finishes or dies (a zombie stays one)."""
+        self._complete_torn()  # the write in flight returns first
         for _ in range(3):
             if all(self._may_exit(box) for box in self.sandboxes.values() if box.state == "running"):
                 break

@@ -156,6 +156,27 @@ def test_a_second_sandbox_of_one_element_is_never_drained(tmp_path, monkeypatch)
         harness.stop()
 
 
+def test_a_torn_last_decision_row_is_read_once_it_completes(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None, torn=True)
+    harness.tick("broker")
+    assert "a.bst" not in harness.broker.running and harness.broker.granted["a.bst"] == 0
+    harness._complete_torn()
+    harness.tick("broker")
+    assert "a.bst" in harness.broker.running and harness.broker.granted["a.bst"] == 3
+
+
+def test_a_torn_last_request_row_is_read_once_it_completes(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch, admission=True)
+    harness.start_sandbox("a.bst", torn=True)
+    harness.tick("admission")
+    assert harness.admission._pending == [] and harness.count(harness.adm["a.bst"]) == 0
+    harness._complete_torn()
+    harness.tick("admission")
+    assert harness.admission.grants == 1 and harness.admit("a.bst")
+
+
 PAUSED, UNFAULTED = "paused, interleaved and faulted", "paused and interleaved: a fault is its defect test's"
 _RETRIED = "paused and interleaved: its one error, EINTR, Python retries (PEP 475)"
 _SETUP = "setup: the test's thread, before any actor starts"
@@ -178,6 +199,7 @@ _SITES = {
     ("_read_tokens", "os.read"): (1, PAUSED),
     ("_count_tokens", "fcntl.ioctl"): (1, PAUSED),
     ("_append_row", "open"): (1, PAUSED),
+    ("_complete_rows", "open"): (1, PAUSED),
     ("_thread_exits", "os.close"): (1, _CLOSE),
     ("_fit_pipe", "fcntl.fcntl"): (2, _SETUP),
     ("_readable_tokens", "fcntl.ioctl"): (1, PAUSED),
@@ -212,10 +234,8 @@ _SITES = {
     ("PoolController._try_withdraw", "os.read"): (1, PAUSED),
     ("Broker.__init__", "os.set_blocking"): (1, _SETUP),
     ("Broker._drain_proxy", "os.read"): (1, PAUSED),
-    ("Broker._scan_decisions", "open"): (1, PAUSED),
     ("Broker._scan_done", "os.listdir"): (1, PAUSED),
     ("AdmissionBroker.__init__", "os.set_blocking"): (1, _SETUP),
-    ("AdmissionBroker._scan_requests", "open"): (1, PAUSED),
 }
 
 

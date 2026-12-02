@@ -271,6 +271,26 @@ def _append_row(path: Optional[str], row: dict) -> bool:
     return True
 
 
+def _complete_rows(path: str, offset: int) -> tuple[list, int]:
+    """UX-1531: one entry per complete line from byte `offset` (its JSON object, else None) and the offset
+    after the last newline; a torn last row is left for the next poll. An unreadable file reads as nothing new."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(offset)
+            data = handle.read()
+    except OSError:
+        return [], offset
+    end = data.rfind(b"\n") + 1
+    rows = []
+    for line in data[:end].splitlines():
+        try:
+            row = json.loads(line) if line.strip() else None
+        except ValueError:
+            row = None
+        rows.append(row if isinstance(row, dict) else None)
+    return rows, offset + end
+
+
 def _error_text(exc: Exception) -> str:
     try:
         return f"{type(exc).__name__}: {exc}"[:_ERROR_TEXT_MAX]
@@ -1132,7 +1152,7 @@ class Broker:
         self.pid_to_element: dict = {}
         self._pid_map_interval_s = 1.0
         self._pid_map_read_at = 0.0
-        self._decisions_read = 0
+        self._decisions_read = self._decisions_offset = 0  # complete rows; the byte after the last
         self._done_seen: set = set()
         self._done_lock = threading.Lock()
         self._booked: set = set()  # (element, cause): an exit debt's incident row already written
@@ -1409,23 +1429,12 @@ class Broker:
     def _scan_decisions(self) -> None:
         if not self.decisions_path:
             return
-        try:
-            with open(self.decisions_path, encoding="utf-8") as handle:
-                lines = handle.readlines()
-        except OSError:
-            return
-        for line in lines[self._decisions_read :]:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            element, decision = row.get("element"), row.get("decision")
+        rows, self._decisions_offset = _complete_rows(self.decisions_path, self._decisions_offset)
+        for row in rows:
+            element, decision = (row.get("element"), row.get("decision")) if row else (None, None)
             if element and decision and decision != JOBSERVER_PINNED:
                 self.note_running(element, row.get("max_jobs"))
-        self._decisions_read = len(lines)
+        self._decisions_read += len(rows)
 
     def _scan_done(self) -> None:
         if not self.proxies_dir:
@@ -1617,7 +1626,7 @@ class AdmissionBroker:
         self.median_slack = statistics.median(self.plan.values()) if self.plan else 0
         self.requests_path = requests_path
         self.ledger_path = ledger_path
-        self._requests_read = 0
+        self._requests_read = self._requests_offset = 0  # complete rows; the byte after the last
         self._pending: list[dict] = []
         self.grants = 0
         self.unsent = 0  # UX-1462 review 3: read from the vault, refused on the way back
@@ -1635,24 +1644,13 @@ class AdmissionBroker:
         _append_row(self.ledger_path, row)
 
     def _scan_requests(self) -> None:
-        try:
-            with open(self.requests_path, encoding="utf-8") as handle:
-                lines = handle.readlines()
-        except OSError:
-            return
-        for line in lines[self._requests_read :]:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            element, pid = row.get("element"), row.get("pid")
+        rows, self._requests_offset = _complete_rows(self.requests_path, self._requests_offset)
+        for row in rows:
+            element, pid = (row.get("element"), row.get("pid")) if row else (None, None)
             if element is None or pid is None:
                 continue
             self._pending.append({"element": element, "pid": pid, "t": row.get("t", 0.0)})
-        self._requests_read = len(lines)
+        self._requests_read += len(rows)
 
     def tick(self) -> None:
         """One control step: rank everything still pending by slack (ties,

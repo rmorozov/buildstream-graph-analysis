@@ -150,18 +150,19 @@ $ python3 -m pytest -n 2 -q <230 files dev_touching.py --base d9dfad9a8 names th
 | protocol: the C scanner skips a kind it cannot read | `test_a_c_kind_the_scanner_cannot_read_fails_loudly` | 4 failed, 17 passed |
 | protocol: `C_WRITERS = ()` | both-ways table check, derivation | 2 failed, 19 passed |
 
-**Verifier holds H2-H5** (opus verifier at 5cace25c4). The walk's tool is now Python that blocks every signal, writes
-`ready`, and records the first one and its sender (`si_pid`); every `CATCHABLE` signal is sent to the helper alone at
-the wait (after `ready`), and at the acquire and release appends. The grant child re-runs as `<shell> "$0"` when `$0`
-has no `/` or no +x (`/proc/$$/exe`, else `$BASH`, else `/bin/sh`); a +x wrapper re-runs under its shebang's
-`/bin/sh` even when bash ran it, as before. Gap: this commit's guards against 5cace25c4's `token.c` and `_common.sh`:
+**Verifier holds H2-H5** (at 5cace25c4). The walk's tool (Python) blocks every signal, writes `ready`, records the first
+and its `si_pid`; every `CATCHABLE` signal goes to the helper alone at the wait (after `ready`), the acquire and the
+release. The wait is the first `sigtimedwait` after the clone: CI's glibc (ubuntu-26.04) masks all around fork's clone
+and restores the held mask, so clone+1 was `sigprocmask` there (simulated: clone+1 47 failed, this 171 passed; the
+clone or the pre-fork wait instead, 47 failed each). The grant child re-runs as `<shell> "$0"` when `$0` has no `/` or
+no +x (`/proc/$$/exe`, `$BASH`, `/bin/sh`); a +x one runs under its shebang's `/bin/sh` even under bash, as before.
+Gap: this commit's guards against 5cace25c4's `token.c` and `_common.sh`:
 
 ```text
 $ python3 -m pytest -n 1 -q <the two guard files>          (5cace25c4's token.c and _common.sh)
 141 failed, 30 passed   (wait site 44 = 47 but INT TERM HUP; acquire/release 88; walk 6; named xfsz 2; fsize 1)
 4 failed, 6 passed      (no-x under dash and bash: rc 127; BGA_TOKEN a directory under dash and bash: rc 126)
-$ python3 -m pytest -n 1 -q <the same, this commit>
-171 passed in 16.78s; 10 passed in 2.79s
+$ python3 -m pytest -n 1 -q <the same, this commit>     171 passed in 16.78s; 10 passed in 2.79s
 clean run's sites: poll vault, read vault, getpid, openat, sigpending, write ledger acquire, close, getpid,
   sigtimedwait, clone, sigtimedwait, wait4, getpid, openat, sigpending, write ledger release, close, write vault,
   sigtimedwait, exit_group

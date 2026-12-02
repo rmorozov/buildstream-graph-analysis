@@ -26,8 +26,8 @@ TOKEN_C = REPO / "tools/native_trace/token.c"
 PTRACE_TRACEME, PTRACE_SYSCALL, PTRACE_GETREGS, PTRACE_SETREGS, PTRACE_SETOPTIONS = 0, 24, 12, 13, 0x4200
 PTRACE_O_TRACESYSGOOD, PTRACE_O_EXITKILL = 1, 0x100000
 WALL = 0x40000000
-SYSCALLS = {0: "read", 1: "write", 3: "close", 7: "poll", 39: "getpid", 56: "clone", 61: "wait4", 62: "kill"}
-SYSCALLS.update({127: "sigpending", 128: "sigtimedwait", 231: "exit_group", 257: "openat"})
+SYSCALLS = {0: "read", 1: "write", 3: "close", 7: "poll", 14: "sigprocmask", 39: "getpid", 56: "clone", 61: "wait4"}
+SYSCALLS.update({62: "kill", 127: "sigpending", 128: "sigtimedwait", 231: "exit_group", 257: "openat"})
 STANDARD = "HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM STKFLT XCPU XFSZ VTALRM PROF IO PWR"
 RT = [f"SIGRTMIN+{k}" for k in range(signal.SIGRTMAX - signal.SIGRTMIN + 1)]
 CATCHABLE = (*(f"SIG{name}" for name in STANDARD.split()), *RT)

@@ -97,6 +97,8 @@ def _ready(tmp_path):
     """The tool has blocked its signals: one sent now is one it records, never one that kills it."""
 
     def wait(run):
+        if run.child is None:
+            pytest.fail(f"no tool forked yet, so this site is not the wait: {run.sites}")
         for _ in range(1000):
             if (tmp_path / "ready").exists():
                 return
@@ -184,14 +186,18 @@ def test_a_seeded_fault_at_a_seeded_site_keeps_the_books(tmp_path, helper, clean
     _check(run, vault, rows, fault, clean)
 
 
+def _wait_site(sites):
+    """The parent's wait: its first `sigtimedwait` after the clone (glibc 2.41+'s fork masks around the clone)."""
+    return sites.index("sigtimedwait", sites.index("clone") + 1)
+
+
 @pytest.mark.parametrize("name", token_fault.CATCHABLE)
 def test_every_signal_sent_while_the_tool_runs_is_forwarded_then_is_the_helpers_death(tmp_path, helper, clean, name):
-    """The wait (the site after the clone), the helper alone signalled: only its forwarding reaches the tool."""
-    site = clean.sites.index("clone") + 1
-    assert clean.sites[site] == "sigtimedwait", clean.sites
+    """The wait, the helper alone signalled: only its forwarding reaches the tool."""
+    site = _wait_site(clean.sites)
     fault = (site, name, "self")
     run, vault, rows = _go(tmp_path, helper, fault, linger=LINGER, ready=_ready(tmp_path))
-    assert run.applied, run.sites
+    assert run.applied and run.sites[site] == "sigtimedwait", ", ".join(run.sites)
     _check(run, vault, rows, fault, clean)
     assert run.record == f"{token_fault.signum(name)} {run.pid}", f"{name} was not forwarded: {run.record}"
 

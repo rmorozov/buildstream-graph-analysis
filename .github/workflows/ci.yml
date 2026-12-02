@@ -1129,12 +1129,12 @@ jobs:
           "
 
       - name: Both wheel kinds build, and only the prebuilt one carries binaries
-        # UX-1373: BGA_HOOK=prebuilt is a py3-none-<platform> wheel with the hook, the spine and their stamp.
+        # UX-1373, UX-1512: BGA_HOOK=prebuilt is a py3-none-<platform> wheel with the hook, the spine, bga-token and their stamp.
         run: |
           set -euo pipefail
           BGA_HOOK=prebuilt python -m build --wheel --outdir dist-prebuilt/
           ls dist-prebuilt/*-py3-none-manylinux_2_*_x86_64.whl
-          [ "$(unzip -l dist-prebuilt/*.whl | grep -cE 'native_trace/prebuilt/(hook\.so|spine|stamp\.json)$')" = 3 ]
+          [ "$(unzip -l dist-prebuilt/*.whl | grep -cE 'native_trace/prebuilt/(hook\.so|spine|bga-token|stamp\.json)$')" = 4 ]
           [ "$(unzip -l dist/*.whl | grep -cE 'native_trace/prebuilt/')" = 0 ]
 
   prebuilt-portable:
@@ -1236,7 +1236,7 @@ jobs:
           cd /tmp/theirproject/proj
           unset PYTHONPATH
           bga doctor . | tee /tmp/doctor.txt
-          grep -q "prebuilt hook and spine match" /tmp/doctor.txt
+          grep -q "prebuilt hook, spine and token helper match" /tmp/doctor.txt
           bga snapshot --diagnose -- bst --builders 2 build all.bst
           # UX-1347: auto binds native_trace/wrappers into the sandbox, which only package-data ships;
           # the artifacts go first, or the second build is all cache hits and no sandbox runs.

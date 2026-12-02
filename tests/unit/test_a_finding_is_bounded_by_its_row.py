@@ -194,18 +194,18 @@ class TestTheSentenceCorrelateWritesIsUnchanged:
 class TestTheContractMoved:
     """Removing a published key is a version, not an addition."""
 
-    def test_the_report_stamps_v3(self):
-        assert plane2.SCHEMA == "plane2/v3"
+    def test_the_report_stamps_v4(self):
+        assert plane2.SCHEMA == "plane2/v4"
 
     def test_the_shape_it_replaced_is_inventoried_as_read(self):
-        assert plane2.PREVIOUS_SCHEMA == "plane2/v2"
+        assert plane2.REDUNDANCY_SCHEMA == "plane2/v2"
         assert "plane2/v2" in contracts.superseded(), (
             "the shape a store is full of is not declared as one the tool still opens"
         )
         assert "plane2/v2" not in contracts.printable()
 
     def test_the_whole_chain_is_still_openable(self):
-        for shape in (plane2.SCHEMA, plane2.PREVIOUS_SCHEMA, plane2.LEGACY_SCHEMA):
+        for shape in (plane2.SCHEMA, plane2.PREVIOUS_SCHEMA, plane2.REDUNDANCY_SCHEMA, plane2.LEGACY_SCHEMA):
             assert shape in contracts.ids(), shape
 
     def test_an_unstamped_report_still_reads_as_the_legacy_shape(self):

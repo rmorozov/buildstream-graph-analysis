@@ -11,7 +11,7 @@ list is ~1.5 GB, parsed at a measured 2.9x bytes-to-RAM by anything
 that opened the file.
 
 So a report written from `UX-297` onward carries the reductions alone
-and stamps itself `plane2/v3`. The records live where they were always
+and stamps itself `plane2/v4`. The records live where they were always
 written: the raw trace log the snapshot keeps (`plane2.log.gz`), which
 is what the timeline is rendered from and what
 `bst_native_build_tracer.load_records` reads when something genuinely
@@ -29,7 +29,12 @@ import json
 import os
 from typing import Optional
 
-SCHEMA = "plane2/v3"
+SCHEMA = "plane2/v4"
+
+# `UX-1524`: v4 publishes `jobserver_shares`, `jobserver_admission_wait_by_element` and
+# `jobserver_pool_series` in place of the raw `jobserver_ledger` - a list as long as the night's
+# ledger, read by three reductions. A reader given v3 derives the same three from the list.
+PREVIOUS_SCHEMA = "plane2/v3"
 
 # `UX-384`: v3 removed `elements` from each `redundant_operations`
 # finding. `UX-375` capped that population at 40 rows and the *names
@@ -50,7 +55,7 @@ SCHEMA = "plane2/v3"
 # what makes this a version rather than an addition, on the precedent
 # `UX-297` set when it removed the per-process record list for the same
 # reason.
-PREVIOUS_SCHEMA = "plane2/v2"
+REDUNDANCY_SCHEMA = "plane2/v2"
 
 # The unstamped shape every capture wrote before `UX-297`: the same
 # aggregates, plus the record list. Named rather than left as "the old
@@ -61,7 +66,7 @@ LEGACY_SCHEMA = "plane2/v1"
 # Read, never written. `bga.contracts` inventories them as superseded,
 # so a release can say which shapes it still opens as well as which it
 # emits - an old store is full of both kinds.
-SUPERSEDED = (PREVIOUS_SCHEMA, LEGACY_SCHEMA)
+SUPERSEDED = (PREVIOUS_SCHEMA, REDUNDANCY_SCHEMA, LEGACY_SCHEMA)
 
 RECORDS_KEY = "processes"
 
@@ -99,7 +104,7 @@ JOIN = "join"  #: a field on an `element_join` row (`UX-382`)
 TERMINAL = "terminal"  #: deliberately terminal-only, with a reason
 
 #: `{block: (destination, where, why)}` for every top-level key a
-#: `plane2/v3` report carries. `where` is the payload key or the join
+#: `plane2/v4` report carries. `where` is the payload key or the join
 #: field it lands on; for a terminal-only block it is empty and `why`
 #: carries the reason.
 DESTINATIONS = {
@@ -246,6 +251,82 @@ def coverage_additions(report: Optional[dict]) -> dict:
             value = {key: member for key, member in value.items() if key != "per_element"}
         carried[name] = value
     return carried
+
+
+#: `UX-1524`: the reductions `plane2/v4` publishes in place of the raw `jobserver_ledger`.
+JOBSERVER_REDUCTIONS = (
+    "jobserver_shares",
+    "jobserver_admission_wait_by_element",
+    "jobserver_pool_series",
+    "jobserver_rows_rejected",
+)
+
+
+def _count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _tick(row: dict) -> Optional[tuple]:
+    """`(busy_cores, pool, t_us)` of a well-formed tick: `busy_cores` None or a finite number, the others ints."""
+    busy, pool, t_us = row.get("busy_cores"), row.get("pool"), row.get("t_us")
+    finite = isinstance(busy, (int, float)) and not isinstance(busy, bool) and abs(busy) < float("inf")
+    if not (busy is None or finite) or not isinstance(pool, int) or not _count(pool) or not isinstance(t_us, int):
+        return None
+    return (busy, pool, t_us) if _count(t_us) else None
+
+
+def jobserver_reductions(report: dict) -> dict:
+    """`UX-1524`: the report's four `JOBSERVER_REDUCTIONS`; a `plane2/v3` report carries the raw
+    `jobserver_ledger` instead, reduced here under `tools.jobserver.ledger.ledger_reductions`'s rule (`bga`
+    never imports `tools`): `wait_us`, `pool` and `t_us` ints and never bools, `element` a str, `busy_cores`
+    None or a finite number, any other row rejected."""
+    if all(key in report for key in JOBSERVER_REDUCTIONS):
+        return {key: report[key] for key in JOBSERVER_REDUCTIONS}
+    return _reduce_ledger(report.get("jobserver_ledger") or [], (report.get("jobserver_pool") or {}).get("capacity"))
+
+
+def _reduce_ledger(rows: list, capacity: Optional[int]) -> dict:
+    ticks = idle = starved = 0
+    waits: dict = {}
+    rejected = {"admission_wait": 0, "tick": 0}
+    series: list = []
+    tail = None
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if row.get("event") == "admission_wait":
+            element, wait_us = row.get("element"), row.get("wait_us")
+            if isinstance(element, str) and _count(wait_us):
+                waits[element] = waits.get(element, 0) + wait_us
+            else:
+                rejected["admission_wait"] += 1
+            continue
+        if "action" not in row:
+            continue
+        tick = _tick(row)
+        if tick is None:
+            rejected["tick"] += 1
+            continue
+        busy, pool, t_us = tick
+        ticks += 1
+        if capacity and busy is not None and busy < capacity - 1:
+            idle, starved = idle + (pool > 0), starved + (pool == 0)
+        if series and series[-1][1] == pool:
+            tail = [t_us, pool]
+        else:
+            series.append([t_us, pool])
+            tail = None
+    shared = bool(ticks and capacity)
+    return {
+        "jobserver_shares": {
+            "tokens_idle_share": idle / ticks if shared else 0.0,
+            "tokens_starved_share": starved / ticks if shared else 0.0,
+            "ticks": ticks,
+        },
+        "jobserver_admission_wait_by_element": waits,
+        "jobserver_pool_series": series + ([tail] if tail else []),
+        "jobserver_rows_rejected": rejected,
+    }
 
 
 def shape_of(report: Optional[dict]) -> Optional[str]:

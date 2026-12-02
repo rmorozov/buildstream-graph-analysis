@@ -792,9 +792,11 @@ def _resolve_admission_wait(args: argparse.Namespace) -> dict:
             native_report = json.load(handle)
     except (OSError, json.JSONDecodeError):
         return {}
-    from .normalize.timestamps import admission_wait_by_element_from_ledger
+    from .plane2 import jobserver_reductions
 
-    return admission_wait_by_element_from_ledger(native_report.get('jobserver_ledger') or [])
+    if not isinstance(native_report, dict):
+        return {}
+    return jobserver_reductions(native_report)["jobserver_admission_wait_by_element"]
 
 
 def analyzed(args: argparse.Namespace, section: Optional[str] = None):

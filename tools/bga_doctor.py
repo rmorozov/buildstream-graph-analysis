@@ -162,17 +162,17 @@ def check_bwrap() -> dict:
 
 
 def check_compiler() -> dict:
-    """A C compiler for the hook and the spine: the capture's own choice, and the hook compiled once."""
+    """A C compiler for the hook, the spine and the token helper: the capture's own choice, and the hook compiled once."""
     from .bst_native_build_tracer import TraceError, c_compiler, compile_hook
     from .native_trace import prebuilt as native_prebuilt
 
-    # UX-1373: a prebuilt wheel's hook and spine stand in for a compiler while their stamp matches.
-    if native_prebuilt.find("hook.so") and native_prebuilt.find("spine"):
+    # UX-1373, UX-1512: a prebuilt wheel's three binaries stand in for a compiler while their stamp matches.
+    if all(native_prebuilt.find(name) for name in ("hook.so", "spine", "bga-token")):
         stamp = native_prebuilt.read_stamp() or {}
         return _check(
             "c-compiler",
             OK,
-            f"the wheel's prebuilt hook and spine match their sources ({stamp.get('compiler', 'unknown compiler')}); "
+            f"the wheel's prebuilt hook, spine and token helper match their sources ({stamp.get('compiler', 'unknown compiler')}); "
             "no C compiler needed",
         )
     remedy = "apt-get install -y build-essential, or point CC at any C compiler such as clang (Plane 1 and Plane 3 work without it; only `bga capture` needs it)"

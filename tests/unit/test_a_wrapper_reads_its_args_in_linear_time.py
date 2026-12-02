@@ -4,6 +4,7 @@ every word each command expanded, at 250 and 1000 objects under dash and bash
 (a rebuilt-per-arg argv is 15.6x, linear 3.8x). Then the child's CPU time at
 1000 and 4000, best of three, against a bound twice the linear ratio. Codex:
 lld no longer scans, so gold (which finds its `--` and rebuilds) is measured.
+Codex 3: a quoted @file holding a `--`, read and inlined, is measured too.
 """
 
 import resource
@@ -29,16 +30,20 @@ def _stub(tmp_path):
     return {**jobserver_peak.clean_env([WRAPPERS, bin_dir]), "MAKELEVEL": "1", "MAKEFLAGS": ""}
 
 
-def _args(kind, n):
+def _args(kind, n, tmp_path):
     objs = [f"obj/dir/file{i}.o" for i in range(n)]
+    # Codex 3: a quoted @file holding a `--` is read word by word and inlined, ours before its `--`.
+    rsp = tmp_path / f"objs{n}.rsp"
+    rsp.write_text(" ".join(f'"{o}"' for o in [*objs[: n // 2], "--", *objs[n // 2 :]]) + "\n")
     return {
         "plain": objs,
         "a recipe width": ["--threads=8", *objs],
         "a double dash": [*objs[: n // 2], "--", *objs[n // 2 :]],
+        "a quoted @file with a double dash": [f"@{rsp}"],
     }[kind]
 
 
-KINDS = ["plain", "a recipe width", "a double dash"]
+KINDS = ["plain", "a recipe width", "a double dash", "a quoted @file with a double dash"]
 
 
 @pytest.mark.parametrize("shell", SHELLS)
@@ -50,7 +55,7 @@ def test_the_trace_grows_linearly_with_the_objects(tmp_path, shell, kind):
         log = tmp_path / f"trace{n}"
         with log.open("w") as err:
             done = subprocess.run(
-                [shell, "-x", str(WRAPPERS / TOOL), *_args(kind, n)], env=env, stderr=err, timeout=240
+                [shell, "-x", str(WRAPPERS / TOOL), *_args(kind, n, tmp_path)], env=env, stderr=err, timeout=240
             )
         assert done.returncode == 0, log.read_text()[-2000:]
         sizes.append(log.stat().st_size)
@@ -70,8 +75,9 @@ def _cpu(cmd, env):
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-def test_the_cpu_grows_linearly_with_the_objects(tmp_path, shell):
+@pytest.mark.parametrize("kind", ["a double dash", "a quoted @file with a double dash"])
+def test_the_cpu_grows_linearly_with_the_objects(tmp_path, shell, kind):
     """The rebuild path (a `--` to put the width before): its cost is not only words expanded, but `${N}` lookups."""
     env = _stub(tmp_path)
-    small, large = (_cpu([shell, str(WRAPPERS / TOOL), *_args("a double dash", n)], env) for n in (1000, 4000))
-    assert large < MAX_RATIO * small, f"{shell}: {small * 1000:.0f}ms -> {large * 1000:.0f}ms for 4x the objects"
+    small, large = (_cpu([shell, str(WRAPPERS / TOOL), *_args(kind, n, tmp_path)], env) for n in (1000, 4000))
+    assert large < MAX_RATIO * small, f"{shell} {kind}: {small * 1000:.0f}ms -> {large * 1000:.0f}ms for 4x the objects"

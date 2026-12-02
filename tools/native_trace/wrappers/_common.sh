@@ -395,7 +395,21 @@ bga_refs() {
     if [ "$bga_style" = dashj ]; then printf '%s ' "$bga_wflags"; fi
     while [ "$j" -lt "$1" ]; do
         j=$((j + 1))
-        if [ "$j" = "$bga_dd" ] && [ "$bga_style" != dashj ]; then printf '%s ' "$bga_wflags"; bga_wflags=; fi
+        if [ "$j" = "$bga_dd" ] && [ "$bga_style" != dashj ]; then
+            # A `--` inside @file `$j`: its words take its place, ours before the `--` (`bga_ddk`).
+            if [ "$bga_ddk" != 0 ]; then
+                t=0
+                while [ "$t" -lt "$bga_k" ]; do
+                    t=$((t + 1))
+                    if [ "$t" = "$bga_ddk" ]; then printf '%s ' "$bga_wflags"; fi
+                    printf '"$bga_t_%d" ' "$t"
+                done
+                bga_wflags=
+                continue
+            fi
+            printf '%s ' "$bga_wflags"
+            bga_wflags=
+        fi
         case $bga_drops in *" $j "*) continue ;; esac
         case $bga_reps in *" $j "*) printf '"$bga_rep_%d" ' "$j"; continue ;; esac
         printf '"${%d}" ' "$j"
@@ -403,60 +417,192 @@ bga_refs() {
     if [ "$bga_style" != dashj ]; then printf '%s' "$bga_wflags"; fi
 }
 
-# bga_linker_scan args...: one pass that drops nothing, since every linker's width is last-wins (a word
-# matched as a width may be an operand, UX-1487): the `--`, the last plugin named (gold binds a
-# `-plugin-opt` to the last-loaded one) and whether the recipe set a plugin's `jobs=`.
+# bga_linker_scan args...: one pass over the argv gold reads, every readable @file expanded in place, that drops
+# nothing, since every linker's width is last-wins (UX-1487): where ours goes (`bga_dd`, a `--` or a value-taking
+# option left with no value), the last plugin named and whether the recipe set a plugin's `jobs=`.
 bga_linker_scan() {
     # lld refuses a `--` (ELF) or parses past it (COFF), and reads no plugin: there is nothing to find.
     case $bga_style:$bga_tool in coff:* | *:ld.lld | *:lld | *:lld-link) return 0 ;; esac
-    i=0
+    bga_next=
+    bga_ddk=0
+    bga_dgi=0
+    bga_ats=0
+    bga_mode=scan
+    bga_i=0
     for arg do
-        i=$((i + 1))
-        [ "$i" != "$bga_eat" ] || continue
+        bga_i=$((bga_i + 1))
+        bga_k=0
         case $arg in
-            --) bga_dd=$i; break ;;
-            -plugin | --plugin) eval "bga_plugin=\${$((i + 1))-}"; bga_eat=$((i + 1)) ;;
-            -plugin=* | --plugin=*) bga_plugin=${arg#*=} ;;
-            -plugin-opt=jobs=* | --plugin-opt=jobs=*) bga_ltojobs=1 ;;
-            -plugin-opt | --plugin-opt)
-                eval "next=\${$((i + 1))-}"
-                bga_eat=$((i + 1))
-                case $next in jobs=*) bga_ltojobs=1 ;; esac ;;
-            -*=* | -EL | -dy | -pie | --?) ;;
-            --oformat | -optimize) bga_eat=$((i + 1)) ;;
-            -?*)
-                # gold 1.16's value-taking options (each says `missing argument` alone; UX-1487): an operand is no marker.
-                case ${arg#-} in
-                    Map | -Map | Tbss | -Tbss | Tdata | -Tdata | Trodata-segment | -Trodata-segment | Ttext | -Ttext | \
-                        Ttext-segment | -Ttext-segment | assert | -assert | auxiliary | -auxiliary | \
-                        build-id-chunk-size-for-treehash | -build-id-chunk-size-for-treehash | \
-                        build-id-min-file-size-for-treehash | -build-id-min-file-size-for-treehash | \
-                        compress-debug-sections | -compress-debug-sections | debug | -debug | defsym | -defsym | \
-                        dependency-file | -dependency-file | dynamic-linker | -dynamic-linker | dynamic-list | \
-                        -dynamic-list | entry | -entry | exclude-libs | -exclude-libs | export-dynamic-symbol | \
-                        -export-dynamic-symbol | filter | -filter | fini | -fini | format | -format | fuse-ld | -fuse-ld | \
-                        hash-bucket-empty-fraction | -hash-bucket-empty-fraction | hash-style | -hash-style | icf | -icf | \
-                        icf-iterations | -icf-iterations | incremental-base | -incremental-base | incremental-patch | \
-                        -incremental-patch | init | -init | just-symbols | -just-symbols | keep-unique | -keep-unique | \
-                        library | -library | library-path | -library-path | orphan-handling | -orphan-handling | \
-                        output | -output | print-symbol-counts | -print-symbol-counts | retain-symbols-file | \
-                        -retain-symbols-file | rosegment-gap | -rosegment-gap | rpath | -rpath | rpath-link | -rpath-link | \
-                        script | -script | section-ordering-file | -section-ordering-file | section-start | -section-start | \
-                        soname | -soname | sort-section | -sort-section | spare-dynamic-tags | -spare-dynamic-tags | \
-                        split-stack-adjust-size | -split-stack-adjust-size | stub-group-size | -stub-group-size | sysroot | \
-                        -sysroot | target2 | -target2 | thread-count | -thread-count | thread-count-final | \
-                        -thread-count-final | thread-count-initial | -thread-count-initial | thread-count-middle | \
-                        -thread-count-middle | trace-symbol | -trace-symbol | undefined | -undefined | unresolved-symbols | \
-                        -unresolved-symbols | version-script | -version-script | wrap | -wrap)
-                        bga_eat=$((i + 1)) ;;
-                    -*) ;;
-                    # Not a long option: a run of flag letters ending in a value letter takes the next word.
-                    *[befhlmouyzFILORTY])
-                        bga_mid=${arg%?}
-                        case ${bga_mid#-} in *[!dnpqrstvxEGMNSX\(]*) ;; *) bga_eat=$((i + 1)) ;; esac ;;
+            @?*) if bga_at "${arg#@}" 0; then continue; fi ;;
+            -?*) ;;
+            *) [ -n "$bga_next" ] || continue ;; # an operand, no option's value: nothing to read
+        esac
+        bga_word "$arg"
+        [ "$bga_dd" = 0 ] || break
+    done
+    # A value-taking option with nothing after it: gold refuses the link, and ours must not become its value.
+    if [ -n "$bga_next" ] && [ "$bga_dd" = 0 ]; then bga_dd=$bga_dgi; fi
+    [ "$bga_ddk" != 0 ] || return 0
+    # The `--` is inside @file `$bga_dd`: its words, for `bga_refs`, unless they pass 1 MiB (half of ARG_MAX at an 8 MiB stack).
+    eval "bga_f=\${$bga_dd}"
+    bga_mode=collect bga_k=0 bga_size=0 bga_ats=0
+    bga_at "${bga_f#@}" 0 || :
+    if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt 1048576 ]; then bga_ddk=0; fi
+}
+
+# bga_at <file> <depth>: expand @file as libiberty's expandargv does, or fail and leave it a literal word.
+bga_at() {
+    [ -f "$1" ] && [ -r "$1" ] && [ "$2" -lt 32 ] && [ "$bga_ats" -lt 2000 ] || return 1
+    bga_ats=$((bga_ats + 1))
+    if [ -z "${bga_spec:-}" ]; then bga_odd=$(printf '\r\v\f') bga_blank=$(printf ' \t') bga_spec="'\"\\$bga_odd"; fi
+    case $- in *f*) bga_rsp "$1" "$2" ;; *) set -f; bga_rsp "$1" "$2"; set +f ;; esac
+}
+
+# bga_rsp <file> <depth>: buildargv (binutils 2.44, measured): blanks split; '...' is literal; in "..." a \ escapes
+# only $ ` " \ and newline; a bare \ escapes any byte; an escaped newline vanishes; a nested @file expands in place.
+bga_rsp() {
+    local IFS="$bga_blank" bga_line= bga_rest= bga_pre= bga_q= bga_tok= bga_has=0 bga_bs=0 bga_eol=1 bga_one= w=
+    while bga_eol=1; IFS= read -r bga_line || { bga_eol=0; [ -n "$bga_line" ]; }; do
+        # Linear tiers: a quote-free line splits on blanks; one spaced by single spaces is read a field at a time.
+        case $bga_has$bga_q:$bga_line in
+            0:*["$bga_spec"]*) ;;
+            0:*) for w in $bga_line; do bga_tokw "$w" "$2"; done; continue ;;
+        esac
+        case $bga_line in " "* | *" " | *"  "* | *["$bga_odd${IFS#?}"]*) bga_one=0 ;; *) bga_one=1 ;; esac
+        if [ "$bga_one" = 1 ]; then
+            bga_one=
+            for w in $bga_line; do
+                if [ -z "$bga_one" ]; then
+                    bga_one=1
+                elif [ -n "$bga_q" ] || [ "$bga_bs" = 1 ]; then
+                    bga_tok="$bga_tok " bga_bs=0
+                elif [ "$bga_has" = 1 ]; then
+                    bga_tokw "$bga_tok" "$2"
+                    bga_tok= bga_has=0
+                fi
+                bga_chunk "$w" "$2"
+            done
+        else
+            bga_chunk "$bga_line" "$2"
+        fi
+        if [ "$bga_bs" = 1 ]; then
+            bga_bs=0
+        elif [ -n "$bga_q" ]; then
+            if [ "$bga_eol" = 1 ]; then bga_tok="$bga_tok
+"; fi
+        elif [ "$bga_has" = 1 ]; then
+            bga_tokw "$bga_tok" "$2"
+            bga_tok= bga_has=0
+        fi
+    done <"$1"
+    if [ "$bga_has" = 1 ]; then bga_tokw "$bga_tok" "$2"; fi
+}
+
+# bga_chunk <text> <depth>: buildargv over `text`, in `bga_rsp`'s state; a run at a time, so a long run is one copy.
+bga_chunk() {
+    bga_rest=$1
+    while [ -n "$bga_rest" ]; do
+        case $bga_q in
+            \')
+                bga_pre=${bga_rest%%\'*}
+                bga_rest=${bga_rest#"$bga_pre"}
+                bga_tok=$bga_tok$bga_pre
+                if [ -n "$bga_rest" ]; then bga_q= bga_rest=${bga_rest#?}; fi ;;
+            \")
+                bga_pre=${bga_rest%%[\"\\]*}
+                bga_rest=${bga_rest#"$bga_pre"}
+                bga_tok=$bga_tok$bga_pre
+                case $bga_rest in
+                    \"*) bga_q= bga_rest=${bga_rest#?} ;;
+                    \\) bga_bs=1 bga_rest= ;;
+                    \\[\$\`\"\\]*)
+                        bga_rest=${bga_rest#?}
+                        bga_tok=$bga_tok${bga_rest%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
+                    \\*) bga_tok=$bga_tok\\ bga_rest=${bga_rest#?} ;;
+                esac ;;
+            *)
+                bga_pre=${bga_rest%%["$bga_spec$IFS"]*}
+                bga_rest=${bga_rest#"$bga_pre"}
+                if [ -n "$bga_pre" ]; then bga_tok=$bga_tok$bga_pre bga_has=1; fi
+                case $bga_rest in
+                    \'* | \"*) bga_q=${bga_rest%"${bga_rest#?}"} bga_has=1 bga_rest=${bga_rest#?} ;;
+                    \\) bga_bs=1 bga_has=1 bga_rest= ;;
+                    \\*)
+                        bga_rest=${bga_rest#?}
+                        bga_tok=$bga_tok${bga_rest%"${bga_rest#?}"} bga_has=1 bga_rest=${bga_rest#?} ;;
+                    ?*)
+                        bga_rest=${bga_rest#?}
+                        if [ "$bga_has" = 1 ]; then bga_tokw "$bga_tok" "$2"; fi
+                        bga_tok= bga_has=0 ;;
                 esac ;;
         esac
     done
+}
+
+# bga_tokw <word> <depth>: one word of an @file - a nested @file, or the next word gold reads.
+bga_tokw() {
+    case $1 in @?*) if bga_at "${1#@}" $(($2 + 1)); then return 0; fi ;; esac
+    bga_k=$((bga_k + 1))
+    if [ "$bga_mode" = scan ]; then
+        case $1 in -?*) ;; *) [ -n "$bga_next" ] || return 0 ;; esac
+        bga_word "$1"
+        return 0
+    fi
+    eval "bga_t_$bga_k=\$1"
+    # execve refuses a word over 128 KiB (MAX_ARG_STRLEN) whatever the total: such a file is not inlined.
+    if [ "${#1}" -ge 131072 ]; then bga_size=1048577; else bga_size=$((bga_size + ${#1} + 9)); fi
+}
+
+# bga_word <word>: gold's grammar, one word at a time (`bga_next`: what the last option still takes).
+bga_word() {
+    [ "$bga_dd" = 0 ] || return 0
+    case $bga_next in
+        '') ;;
+        plugin) bga_plugin=$1 bga_next=; return 0 ;;
+        popt) case $1 in jobs=*) bga_ltojobs=1 ;; esac; bga_next=; return 0 ;;
+        *) bga_next=; return 0 ;;
+    esac
+    case $1 in
+        --) bga_dd=$bga_i bga_ddk=$bga_k ;;
+        -plugin | --plugin) bga_next=plugin ;;
+        -plugin=* | --plugin=*) bga_plugin=${1#*=} ;;
+        -plugin-opt=jobs=* | --plugin-opt=jobs=*) bga_ltojobs=1 ;;
+        -plugin-opt | --plugin-opt) bga_next=popt ;;
+        -*=* | -EL | -dy | -pie | --?) ;;
+        --oformat | -optimize) bga_next=eat ;;
+        -?*)
+            # gold 1.16's value-taking options (each says `missing argument` alone; UX-1487): an operand is no marker.
+            case ${1#-} in
+                Map | -Map | Tbss | -Tbss | Tdata | -Tdata | Trodata-segment | -Trodata-segment | Ttext | -Ttext | \
+                    Ttext-segment | -Ttext-segment | assert | -assert | auxiliary | -auxiliary | \
+                    build-id-chunk-size-for-treehash | -build-id-chunk-size-for-treehash | \
+                    build-id-min-file-size-for-treehash | -build-id-min-file-size-for-treehash | \
+                    compress-debug-sections | -compress-debug-sections | debug | -debug | defsym | -defsym | \
+                    dependency-file | -dependency-file | dynamic-linker | -dynamic-linker | dynamic-list | \
+                    -dynamic-list | entry | -entry | exclude-libs | -exclude-libs | export-dynamic-symbol | \
+                    -export-dynamic-symbol | filter | -filter | fini | -fini | format | -format | fuse-ld | -fuse-ld | \
+                    hash-bucket-empty-fraction | -hash-bucket-empty-fraction | hash-style | -hash-style | icf | -icf | \
+                    icf-iterations | -icf-iterations | incremental-base | -incremental-base | incremental-patch | \
+                    -incremental-patch | init | -init | just-symbols | -just-symbols | keep-unique | -keep-unique | \
+                    library | -library | library-path | -library-path | orphan-handling | -orphan-handling | \
+                    output | -output | print-symbol-counts | -print-symbol-counts | retain-symbols-file | \
+                    -retain-symbols-file | rosegment-gap | -rosegment-gap | rpath | -rpath | rpath-link | -rpath-link | \
+                    script | -script | section-ordering-file | -section-ordering-file | section-start | -section-start | \
+                    soname | -soname | sort-section | -sort-section | spare-dynamic-tags | -spare-dynamic-tags | \
+                    split-stack-adjust-size | -split-stack-adjust-size | stub-group-size | -stub-group-size | sysroot | \
+                    -sysroot | target2 | -target2 | thread-count | -thread-count | thread-count-final | \
+                    -thread-count-final | thread-count-initial | -thread-count-initial | thread-count-middle | \
+                    -thread-count-middle | trace-symbol | -trace-symbol | undefined | -undefined | unresolved-symbols | \
+                    -unresolved-symbols | version-script | -version-script | wrap | -wrap)
+                    bga_next=eat ;;
+                -*) ;;
+                # Not a long option: a run of flag letters ending in a value letter takes the next word.
+                *[befhlmouyzFILORTY])
+                    bga_mid=${1%?}
+                    case ${bga_mid#-} in *[!dnpqrstvxEGMNSX\(]*) ;; *) bga_next=eat ;; esac ;;
+            esac ;;
+    esac
+    if [ -n "$bga_next" ]; then bga_dgi=$bga_i; fi
 }
 
 # bga_launch <exec|fork|client> <width> args...: ninja's own -j is dropped so ours is the only one; `client`
@@ -480,6 +626,7 @@ bga_launch() {
     bga_drops=' '
     bga_reps=' '
     bga_dd=0
+    bga_ddk=0
     bga_eat=0
     bga_plugin=
     if [ "$bga_style" = dashj ]; then bga_ninja_scan "$@"; else bga_linker_scan "$@"; fi

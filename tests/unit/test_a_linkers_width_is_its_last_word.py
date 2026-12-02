@@ -7,6 +7,7 @@ an invalid width in the response file or argv: lld validates only the last one.
 Review 3: every arg past a `--` is verbatim; `-flavor link` and `lld-link`
 take COFF's `/threads:W /opt:lldltojobs=W`. Codex: no recipe word is dropped.
 Codex 2: a word gold reads as an option's value is never a `--` or a plugin.
+Codex 3: gold's @files are read as gold reads them, a `--` in one inlined.
 """
 
 import re
@@ -155,11 +156,26 @@ def test_thinlto_jobs_follow_the_pooled_width(tmp_path):
         ),
         ("@o.rsp a.o", "@o.rsp a.o --no-threads"),
         ("a.o -- b.o", "a.o --no-threads -- b.o"),  # past `--` gold reads only files
+        # Codex 3: gold reads an @file in place, so a plugin it names is the plugin, and a `--` in it ends the options.
+        ("@p.rsp a.o", "@p.rsp a.o --no-threads -plugin-opt=jobs=1"),
+        ("@pv.rsp /l/LLVMgold.so a.o", "@pv.rsp /l/LLVMgold.so a.o --no-threads -plugin-opt=jobs=1"),
+        ("a.o @dd.rsp", "a.o -o out --no-threads -- b.o"),
+        # Not inlined: execve refuses a word over 128 KiB, and past 1 MiB in all (half ARG_MAX) ours goes before it.
+        ("a.o @long.rsp", "a.o --no-threads @long.rsp"),
+        ("a.o @many.rsp", "a.o --no-threads @many.rsp"),
     ],
 )
 def test_gold_takes_its_width_last_and_bounds_a_plugins_jobs(tmp_path, given, want):
     bin_dir, out = _argv_tool(tmp_path, "ld.gold")
-    done = _run(["ld.gold", *given.split()], env=_serial_env(bin_dir))
+    for name, text in {
+        "p.rsp": "-plugin /l/LLVMgold.so\n",
+        "pv.rsp": "-plugin\n",
+        "dd.rsp": "-o out -- b.o\n",
+        "long.rsp": f"-o out -- {'b' * 2**17}.o\n",
+        "many.rsp": "-- " + " ".join(f"o{i}.o" for i in range(2**16)),
+    }.items():
+        (tmp_path / name).write_text(text)
+    done = _run(["ld.gold", *given.split()], cwd=tmp_path, env=_serial_env(bin_dir))
     assert done.returncode == 0, done.stderr
     assert _logged(out) == [want]
 
@@ -258,11 +274,13 @@ NAMED_LIKE_A_WIDTH = (
 )
 
 
-def _relocatable_link(tmp_path, tool, opts, wrapped, pooled):
+def _relocatable_link(tmp_path, tool, opts, wrapped, pooled, files=(), tail="a.o"):
     """`<tool> -r <opts> a.o` under make -j1 (no auth) or make -j3, bare or wrapped; returns (rc, stderr, written)."""
     where = tmp_path / ("wrapped" if wrapped else "bare")
     bin_dir = where / "bin"
     bin_dir.mkdir(parents=True)
+    for name, text in files:
+        (where / name).write_text(text)
     if tool == "ld.lld":
         _real_lld(where, "ld.lld")
     else:
@@ -271,12 +289,14 @@ def _relocatable_link(tmp_path, tool, opts, wrapped, pooled):
     assert _run([CC, "-c", "a.c", "-o", "a.o"], cwd=where).returncode == 0
     env = jobserver_peak.clean_env([WRAPPERS, bin_dir] if wrapped else [bin_dir])
     if pooled:
-        (where / "Makefile").write_text(f"all:\n\t+@{tool} -r {opts} a.o\n")
+        (where / "Makefile").write_text(f"all:\n\t+@{tool} -r {opts} {tail}\n")
         make = str(jobserver_peak.client("make"))
         done = _run([make, "-j3", "--jobserver-style=pipe", "--no-print-directory", "-C", str(where)], env=env)
     else:
-        done = _run([tool, "-r", *opts.split(), "a.o"], cwd=where, env={**env, "MAKELEVEL": "1", "MAKEFLAGS": "-j1"})
-    return done.returncode, done.stderr, sorted(p.name for p in where.iterdir() if p.name.startswith("-"))
+        argv = [tool, "-r", *opts.split(), *tail.split()]
+        done = _run(argv, cwd=where, env={**env, "MAKELEVEL": "1", "MAKEFLAGS": "-j1"})
+    stderr = done.stderr.replace(str(where), "<where>")
+    return done.returncode, stderr, sorted(p.name for p in where.iterdir() if p.name.startswith("-"))
 
 
 @pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
@@ -286,6 +306,68 @@ def test_an_output_named_like_a_width_links_as_it_does_bare(tmp_path, tool, opts
     bare = _relocatable_link(tmp_path, tool, opts, wrapped=False, pooled=path == "pooled")
     assert bare == (0, "", [name]), bare
     assert _relocatable_link(tmp_path, tool, opts, wrapped=True, pooled=path == "pooled") == bare
+
+
+# Codex 3 on PR #361: gold expands an @file before it parses, so the scan reads the expanded words; a `--` inside one is
+# inlined with ours before it, and a value option left with nothing takes no width of ours (gold refuses it bare).
+RSP_ROWS = {
+    "a double dash in an @file": ("ld.gold", "@r.rsp", {"r.rsp": "-o --threads=8 --\n"}, "a.o", 0, ["--threads=8"]),
+    "-o last in an @file, a width-named file next": (
+        "ld.gold",
+        "@o.rsp --threads=8",
+        {"o.rsp": "-o\n"},
+        "a.o",
+        0,
+        ["--threads=8"],
+    ),
+    "-o last in an @file, a double dash next": ("ld.gold", "@o.rsp --", {"o.rsp": "-o\n"}, "a.o", 0, ["--"]),
+    "-o last in the last @file": ("ld.gold", "a.o @o.rsp", {"o.rsp": "-o\n"}, "", 1, []),
+    "-o last on the argv": ("ld.gold", "a.o -o", {}, "", 1, []),
+    "a nested @file holding a double dash": (
+        "ld.gold",
+        "@n.rsp",
+        {"n.rsp": "@r.rsp\n", "r.rsp": "-o --no-threads --\n"},
+        "a.o",
+        0,
+        ["--no-threads"],
+    ),
+    "quoted words with blanks": (
+        "ld.gold",
+        "@q.rsp",
+        {"q.rsp": "-o \"--threads  8\" '--'\n"},
+        "a.o",
+        0,
+        ["--threads  8"],
+    ),
+    "an unreadable @file": ("ld.gold", "-o --threads=8 @gone.rsp", {}, "a.o", 1, []),
+    "lld: -o last in an @file, a width-named file next": (
+        "ld.lld",
+        "@o.rsp --threads=8",
+        {"o.rsp": "-o\n"},
+        "a.o",
+        0,
+        ["--threads=8"],
+    ),
+    "lld: quoted words with blanks": ("ld.lld", "@q.rsp", {"q.rsp": "-o '--threads 8'\n"}, "a.o", 0, ["--threads 8"]),
+    "lld: a nested @file": (
+        "ld.lld",
+        "@n.rsp",
+        {"n.rsp": "@o.rsp\n", "o.rsp": "-o --no-threads\n"},
+        "a.o",
+        0,
+        ["--no-threads"],
+    ),
+}
+
+
+@pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
+@pytest.mark.parametrize("path", ["serial", "pooled"])
+@pytest.mark.parametrize("row", RSP_ROWS)
+def test_a_response_file_links_as_it_does_bare(tmp_path, row, path):
+    tool, opts, files, tail, rc, written = RSP_ROWS[row]
+    bare = _relocatable_link(tmp_path, tool, opts, False, path == "pooled", files.items(), tail)
+    assert (bare[0] != 0, bare[2]) == (rc != 0, written), bare
+    assert _relocatable_link(tmp_path, tool, opts, True, path == "pooled", files.items(), tail) == bare
 
 
 def _gold_takes_a_value(gold, spelling, cwd):
@@ -317,3 +399,53 @@ def test_the_gold_scan_reads_gold_s_own_value_grammar(tmp_path):
     takes = {s for s in spellings if _gold_takes_a_value(gold, s, tmp_path)}
     assert len(takes) > 100, "gold's --help no longer parses"
     assert (sorted(takes - scanned), sorted(scanned - takes)) == ([], [])
+
+
+# Codex 3: each an `-o` value in an @file, read by gold 2.44 (the file it writes) and by the wrapper's own reader.
+RSP_WORDS = [
+    "plain",
+    '"x  y"',
+    "'p\\ q'",
+    "r\\ s",
+    '"u\\"v"',
+    '"a\\b"',
+    '"a\\$b"',
+    "'m\nn'",
+    "k\\\nl",
+    '"d\\\ne"',
+    "w\r",
+    'ab"cd"ef',
+    "ab'c  d'ef",
+    "\\\\x",
+    "'t\tu'",
+]
+READ_RSP = (
+    f'. "{WRAPPERS / "_common.sh"}"\n'
+    'for f do bga_mode=collect bga_k=0 bga_size=0 bga_ats=0; bga_at "$f" 0; t=0\n'
+    '  while [ "$t" -lt "$bga_k" ]; do t=$((t + 1)); eval "printf \'%s\\037\' \\"\\$bga_t_$t\\""; done; printf "\\036"\n'
+    "done"
+)
+
+
+@pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
+@pytest.mark.parametrize("shell", ["sh", "bash"])
+def test_the_wrapper_reads_a_response_file_as_gold_does(tmp_path, shell):
+    """libiberty's buildargv: blanks split, '...' literal, "..." escapes only $ ` " \\ and newline, \\newline vanishes."""
+    gold = jobserver_peak.client("ld.gold")
+    (tmp_path / "a.c").write_text("int f(int x) { return x; }\n")
+    assert _run([CC, "-c", "a.c", "-o", "a.o"], cwd=tmp_path).returncode == 0
+    golds, rsps = [], []
+    for i, word in enumerate(RSP_WORDS):
+        rsp = tmp_path / f"w{i}.rsp"
+        rsp.write_text(f"-o {word}\tw.o", newline="")
+        rsps.append(str(rsp))
+        out = tmp_path / f"o{i}"
+        out.mkdir()
+        (out / "w.o").write_bytes((tmp_path / "a.o").read_bytes())
+        done = _run([gold, "-r", f"@{rsp}"], cwd=out)
+        assert done.returncode == 0, (word, done.stderr)
+        golds.append(next(p.name for p in out.iterdir() if p.name != "w.o"))
+    done = _run([shell, "-c", READ_RSP, shell, *rsps], cwd=tmp_path)
+    assert done.returncode == 0, done.stderr
+    words = [record.split("\x1f")[:-1] for record in done.stdout.split("\x1e")[:-1]]
+    assert words == [["-o", name, "w.o"] for name in golds]

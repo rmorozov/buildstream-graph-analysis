@@ -6,6 +6,7 @@ once and only by a dead holder: exactly one `leaked` row, naming the holder
 that never released, none for the one that released after the audit had looked
 at it for 3 intervals, and a final row that balances. Every wrapper row must
 carry a pid namespace other than this process's, or the join it checks is vacuous.
+A killed holder that acquired no token is owed nothing: the example's failure, not the audit's.
 """
 
 import json
@@ -49,7 +50,11 @@ def _verdict(rows, acquires, released):
             f"the live holder was held {kept['t'] - live[0]['t']:.1f}s, under {LIVE_INTERVALS} audit intervals"
         )
     leaked = [row for row in rows if row.get("event") == "leaked"]
-    if [_key(row) for row in leaked] != [_key(dead[0])]:
+    if not dead[0].get("tokens"):
+        problems.append(
+            f"the killed holder {_key(dead[0])} acquired no token: no refund was owed, so the example set up no leak"
+        )
+    elif [_key(row) for row in leaked] != [_key(dead[0])]:
         problems.append(f"expected one leaked row for {_key(dead[0])}, saw {[_key(row) for row in leaked]}")
     elif leaked[0]["t"] >= kept["t"]:
         problems.append("the refund came after the live holder released: no audit saw both alive at once")

@@ -110,6 +110,14 @@ def test_a_ledger_with_one_fact_wrong_fails(damage):
     assert _check(damage(_good())), damage.__name__
 
 
+def test_a_killed_holder_that_took_no_token_is_named_as_no_leak_set_up():
+    """CI's second reading: the books balance, no `leaked` row, because the killed wrapper held nothing."""
+    rows = _without_the_refund(_good())
+    rows[1] = {**rows[1], "tokens": 0}
+    problems = _check(rows)
+    assert len(problems) == 1 and "acquired no token" in problems[0], problems
+
+
 def test_a_pid_namespace_that_is_the_runners_own_is_vacuous():
     rows = [{**row, "pidns": RUNNER} if "pidns" in row else row for row in _good()]
     assert any("vacuous" in problem for problem in _check(rows))

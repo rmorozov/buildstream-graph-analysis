@@ -83,33 +83,35 @@ final: pool 3 vault 3 outstanding 0 refills {wrapper_audit: 1} balanced true
 check_leak: wrapper rows 2 in pidns ['pid:[4026532266]'] (runner pid:[4026531836]); leaked [(26, 1)]; final balanced=True
 ```
 
-With `_holder_is_gone` judging by the host: no `leaked` row, `outstanding 1`, the checker exits `UX-1523:
-expected one leaked row for (26, ...), saw []`. The CI step with a fake `bga`: that ledger exit 0 and a `::notice`;
-no wrapper rows exit 1 (`expected 2 wrapper acquire rows, saw 0`); no sidecar ledger exit 1 and `::warning no check line`.
+With `_holder_is_gone` judging by the host: no `leaked` row, `outstanding 1`, `expected one leaked row ..., saw []`.
+A fake `bga`: that ledger exit 0 with a `::notice`; no wrapper rows, or no sidecar ledger, exit 1 with the reason.
 The guard file 20 passed after review; 251 touching files at `-n 2`: 5779 passed, 110 skipped; lint, sizes, close clean.
 
-**Review fix: the outcome no longer depends on the runner's cores.** The tracer's wrapper cap is the pool ceiling;
-`--jobserver auto` made it the core count with seed `cores - 1`: on 4 cores live took 3 of 3, killed 0. The step
-runs `--jobserver 4` (ceiling 4, seed 3) and `run.sh` exports `BST_TRACE_WRAPPER_CAP=1`. The real-namespace test
-runs at 2, 4 and 16 cores from `resolve_jobserver_ceiling` on the step's own `--jobserver`; a test that patched its
-own `_host_kill` passed whatever `pool.py` did and was removed. The file is MEDIUM (13.77 / 14.21s single-process).
+**Review fix: the outcome no longer depends on the runner's cores.** `--jobserver auto` made the wrapper cap the core
+count with seed `cores - 1` (4 cores: live took 3 of 3, killed 0); the step runs `--jobserver 4` (seed 3), `run.sh`
+exports `BST_TRACE_WRAPPER_CAP=1`, and the real-namespace test runs at 2, 4 and 16 cores from the step's own flag. A
+test that patched its own `_host_kill` passed whatever `pool.py` did and was removed. MEDIUM (13.77 / 14.21s).
 
-**CI on PR #365 (round 182): no auditor ran.** The step failed `leaked []; final balanced=None`, the controller's
-final row `"unknown": "a broker owns the audit: ..."`, `pool 0, vault 0, holders 1, outstanding 0`, no broker row.
-`broker_owns_audit` was `element_kinds and (plan_path or element_deps)`, but a broker starts only with a ranking,
-which without `--plan` needs `BGA_ADMISSION=1` (opt-in since `925c1a6f3`): every default `--jobserver` capture of a
-graph with a dependency had no auditor. `run_traced_build` replayed (the example's graph, a dead namespaced holder):
+**CI on PR #365 (round 182), reading 1:** `leaked []; final balanced=None`, the controller's final `"unknown": "a
+broker owns the audit"`, no broker row. `broker_owns_audit` was `element_kinds and (plan_path or element_deps)`, but a
+broker starts only with a ranking (`--plan`, or `BGA_ADMISSION=1`, opt-in since `925c1a6f3`): a default `--jobserver`
+capture of any dependency graph had no auditor. Replayed through `run_traced_build`: no `leaked` row before; `leaked
+pid 30 tokens 1`, final `pool 3 vault 3 outstanding 0 balanced True` once `Pool._open` set it to whether it starts a
+broker. That run's pool was withdrawn to 0 under the previous example's PSI (`idle_token_s 0.751` = 2+1 tokens over
+0.25 s ticks); the step now waits for avg10 < 5. "The bwrap shim was never reached" is separate: the invocation joined.
+
+**Reading 2** (avg10 4.65): `leaked []; final balanced=True` and no other problem, so `outstanding 0` - with no broker
+there is no other refund path, so the killed holder held nothing. The capture replayed on CI's timeline:
 
 ```text
-before: AUDITED unset, no proxy dir; no leaked row; final controller pool 1 vault 0 outstanding 1 "a broker owns the audit"
-after:  AUDITED=1; leaked pid 30 tokens 1; final controller pool 3 vault 3 outstanding 0 balanced True
+killed holder 1 token:  leaked [(30, 1)] t+6.88, live release t+6.20 -> "the refund came after the live holder released"
+killed holder 0 tokens: leaked []; final pool 3 vault 3 holders 1 outstanding 0 balanced True -> CI's reading exactly
 ```
 
-`Pool._open` now sets `broker_owns_audit` to whether it starts a broker. Not fixed, a second cause: the run began
-3.5 s after 17-late-peak-giant's 4-way LTO build and the controller withdrew all 3 seed tokens before the sandbox
-(`pool 0`; `idle_token_s 0.751` = 2+1 tokens over 0.25 s ticks): both wrappers acquired 0, so none is owed. Replayed
-at PSI avg10 40 with the fix: no `leaked` row, final `pool 0 vault 0 holders 1 outstanding 0`, CI's own numbers.
-"The bwrap shim was never reached" is separate: the invocation joined (`Sandboxes attributed: 1 of 1`).
+No product bug and no refund row missing: the setup failed. The check names it (`acquired no token`), and a failure
+prints the ledger's rows and the pool's ticks counted by reason: a withdrawal mid-build, or the 50 ms acquire probe
+(the unshare guard sets `BGA_WRAPPER_ACQUIRE_MS=2000`, the CI step does not). The 1-token replay also shows a
+namespace the audit cannot inventory is refunded only once its sandbox exits, after the live release.
 
 **Mutations** (each reverted from a copy; the guard red, then 20 passed):
 
@@ -123,6 +125,7 @@ at PSI avg10 40 with the fix: no `leaked` row, final `pool 0 vault 0 holders 1 o
 | `AUDIT_INTERVAL_S = 2.0` | `test_the_audit_interval_it_counts_in_is_the_pools` |
 | the CI step's `check_leak.py` line dropped; the notice not under `always()` | `test_the_ci_step_stages_captures_and_checks_what_it_claims` (a line match); `test_the_ci_notice_prints_what_was_observed_and_warns_when_nothing_was` |
 | round 182, CI 2: a failure prints no `details`; ticks uncounted; the final's fields dropped; `details` on a pass too | `test_a_failing_check_prints_each_non_tick_row_and_the_ticks_after_its_verdict` (three), `test_a_passing_check_prints_its_summary_alone`: 1 failed, 1 passed each (`-k check_prints`) |
+| round 182, CI 2: the `acquired no token` branch `if False:`; `is None` (a 0 passes) | `test_a_killed_holder_that_took_no_token_is_named_as_no_leak_set_up`: 1 failed, 9 passed each (`-k`) |
 | review: `run.sh` drops the `BST_TRACE_WRAPPER_CAP=1` pin (cap 4, pool 3) | the real-namespace test at 2, 4, 16: 3 failed, 17 passed |
 | review: the CI step back to `--jobserver auto` | `test_the_ci_pool_seeds_both_holders_on_any_core_count[1]`, `[2]` and the real-namespace `[2]`: 3 failed, 17 passed |
 | review: `BST_TRACE_WRAPPER_CAP=1` back on the CI capture line | `test_the_ci_step_stages_captures_and_checks_what_it_claims`: 1 failed, 19 passed |

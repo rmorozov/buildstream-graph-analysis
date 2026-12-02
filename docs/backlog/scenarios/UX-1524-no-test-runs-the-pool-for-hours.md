@@ -73,25 +73,35 @@ $ python3 -m pytest -n 0 -q tests/unit/test_the_pool_reads_each_input_once_over_
 3 failed, 18 passed in 2.25s      (sandboxes, seeds 0-2)
 ```
 
-**Close measured**: `_sandboxes` tails from `_roots_offset`, its map kept; a file shorter than the offset restarts
-it empty; `regular_file` opens and `surrogateescape` decoding kept. Guard: 40,000 rows, 1,000 elements, 3 seeds.
+**Close measured**: `_sandboxes` tails from `_roots_offset` in 64 KiB reads, its map kept; it starts over, empty,
+when the inode changed, the file is shorter than the offset, or the last 64 bytes consumed are no longer where they were
+(the verifier's truncate-and-regrow probe: 192 of 400 new rows missing before, 0 after). `regular_file` opens and
+`surrogateescape` decoding kept. Guard: 40,000 rows, 1,000 elements, 3 seeds, the gate's map checked against a whole
+read every tick, plus the direct cases (regrown, shorter, replaced, torn, a 4 MiB first read).
 
 ```text
 $ python3 tests/jobserver_longrun.py 1000000 1000 1000
-max (read - appended) per reader: {'audit': 64, 'decisions': 43, 'requests': 10, 'sandboxes': 44, 'finished': 26}
-bytes read: {'audit': 71877540, 'decisions': 3124215, 'requests': 4413330, 'sandboxes': 21973875, 'finished': 1177950}
-final: [... ('broker', True, None)]       wall 5.9s peak rss 35888 KiB
-$ python3 -m pytest -n 0 -q tests/unit/test_the_pool_reads_each_input_once_over_a_long_run.py
-21 passed in 1.16s
+max (read - allowed) per reader, <= 0 holds: {'audit': 0, 'decisions': 0, 'requests': 0, 'sandboxes': 0, 'finished': 0}
+bytes read: {'audit': 71877540, 'decisions': 3124215, 'requests': 4413330, 'sandboxes': 22007347, 'finished': 1177950}
+final: [... ('broker', True, None)]       wall 5.6s peak rss 36180 KiB
+$ python3 -m pytest -n 1 -q tests/unit/test_the_pool_reads_each_input_once_over_a_long_run.py
+29 passed in 3.86s
 ```
 
 | mutation | reddened | count |
 |---|---|---|
-| `readlines()` back in `_sandboxes` | `[seed0-2-sandboxes]` | 3 failed, 18 passed |
-| `_complete_rows` reads from offset 0 | `[seed0-2-decisions]`, `[seed0-2-requests]` | 6 failed, 15 passed |
-| `Broker.stop` drains no lent proxy | `test_the_final_row_balances[seed0-2]` | 3 failed, 18 passed |
+| `readlines()` back in `_sandboxes` | `[sandboxes]` x3, the 4 MiB read | 4 failed, 25 passed |
+| the reset as `if False:` | regrown, shorter, replaced; the every-tick map x3 | 6 failed, 23 passed |
+| advance by `len(chunk)`, not the complete rows | `[sandboxes]` x3 | 3 failed, 26 passed |
+| drop the inode comparison | replaced | 1 failed, 28 passed |
+| drop the last-bytes comparison | regrown | 1 failed, 28 passed |
+| one `read()`, not 64 KiB chunks | the 4 MiB read (peak under 1 MiB) | 1 failed, 28 passed |
+| re-read 100 bytes (one row) a tick | `[sandboxes]` x3 | 3 failed, 26 passed |
+| `_complete_rows` reads from offset 0 | `[decisions]` x3, `[requests]` x3 | 6 failed, 23 passed |
+| `Broker.stop` drains no lent proxy | the final row x3 | 3 failed, 26 passed |
 
-Bound: read <= appended + one row (`max_row`): a torn row is read again, `_HolderTail._same_file` re-reads 64 bytes.
-Seen, not fixed: `_complete_rows` keeps its offset past a truncate, so `decisions` read 3.1 MB of the 22.0 MB
-`sandboxes` read from the same file - the broker skips the rows written below its old offset.
-
+Bound, per reader and tick: the bytes appended since its last call, plus its own torn last row (bytes past the last
+newline then), plus the bytes it re-reads to know the file - 64 for the ledger audit and the gate, 0 for the rest.
+Peak memory: asserted on the gate's read (tracemalloc, a 4 MiB log under 1 MiB); the map itself holds every pid a
+decision row named, as the whole read did. Seen, not fixed (pool.py, another track's): `_complete_rows` keeps its
+offset past a truncate, so `decisions` read 3.1 MB of the 22.0 MB `sandboxes` read from the same file.

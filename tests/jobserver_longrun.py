@@ -25,6 +25,8 @@ CEILING = 8
 PROXIES = 8  # elements with a FIFO; the plan and the rows name every element
 FAULTS = ("none", "none", "append", "truncate", "half")
 FILES = ("ledger", "decisions", "requests", "trace")
+# bytes a reader re-reads each tick to know the file is the one it read: `_HolderTail.last_line`, `_roots_last`
+IDENTITY = {"audit": 64, "sandboxes": memory._ROW_CHECK}
 # reader -> (the file it tails, how one tick calls it)
 READERS = {
     "audit": ("ledger", lambda run: run.broker.tick({})),
@@ -78,7 +80,6 @@ class Run:
         self.counts: dict = {}
         self.pending: dict = {}  # file -> the rest of a row cut at the end of a tick
         self.written = 0
-        self.max_row = 0
         self.pidns = os.readlink("/proc/self/ns/pid")
         _, vault, _ = pool.open_jobserver(CEILING, root)
         self.vault = vault
@@ -113,7 +114,6 @@ class Run:
         out = {name: [self.pending.pop(name, b"")] for name in FILES}
         for i in range(self.written, self.written + batch):
             kind, data = self._row(i)
-            self.max_row = max(self.max_row, len(data))
             out[kind].append(data)
         self.written += batch
         if fault == "half" and len(out[victim]) > 1:
@@ -133,10 +133,33 @@ class Run:
 
         return counted
 
-    def go(self):
-        """`(table, finals)`: per tick and reader `(bytes read, bytes appended since its last call)`."""
+    def _tail(self, path):
+        """`(size, bytes past the last newline)`: what a reader that read it all leaves for the next tick."""
+        with open(path, "rb") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, size - 4096))
+            data = handle.read()
+        return size, len(data) - data.rfind(b"\n") - 1
+
+    def _roots(self):
+        """The gate's map as a whole read of the decision log gives it."""
+        roots = {}
+        with open(self.paths["decisions"], "rb") as handle:
+            data = handle.read()
+        for line in data[: data.rfind(b"\n") + 1].split(b"\n"):
+            try:
+                row = json.loads(line.decode("utf-8", "surrogateescape"))
+            except ValueError:
+                continue
+            if isinstance(row, dict) and isinstance(row.get("pid"), int) and row.get("element"):
+                roots[row["pid"]] = row["element"]
+        return roots
+
+    def go(self, check_roots=False):
+        """`(table, finals)`: per tick and reader `(bytes read, bytes it may read)` - those appended since its last
+        call, its torn last row and `IDENTITY`; `roots_ok` per tick with `check_roots`."""
         batch = max(1, self.rows // self.ticks)
-        last = dict.fromkeys(READERS, 0)
+        last = dict.fromkeys(READERS, (0, 0))
         truncated = dict.fromkeys(READERS, False)
         table = []
         real_time = pool.time
@@ -157,12 +180,14 @@ class Run:
                 row = {"tick": int(self.clock), "fault": fault, "victim": victim}
                 for reader, (name, call) in READERS.items():
                     path = self.paths[name]
-                    size = os.path.getsize(path)
-                    appended = size if truncated[reader] else size - last[reader]
+                    size, tail = self._tail(path)
+                    was, torn = (0, 0) if truncated[reader] else last[reader]
                     before = self.counts.get(path, 0)
-                    call(self)
-                    row[reader] = (self.counts.get(path, 0) - before, appended)
-                    last[reader], truncated[reader] = size, False
+                    got = call(self)
+                    row[reader] = (self.counts.get(path, 0) - before, size - was + torn + IDENTITY.get(reader, 0))
+                    last[reader], truncated[reader] = (size, tail), False
+                    if check_roots and reader == "sandboxes":
+                        row["roots_ok"] = got == self._roots()
                 table.append(row)
             for name, rest in self.pending.items():
                 with open(self.paths[name], "ab") as handle:
@@ -180,13 +205,13 @@ class Run:
             os.close(fd)
 
 
-def run(root, rows, elements, ticks, seed=0):
+def run(root, rows, elements, ticks, seed=0, check_roots=False):
     longrun = Run(root, rows, elements, ticks, seed)
     try:
-        table, finals = longrun.go()
+        table, finals = longrun.go(check_roots)
     finally:
         longrun.close()
-    return table, finals, longrun.max_row
+    return table, finals
 
 
 if __name__ == "__main__":
@@ -196,10 +221,10 @@ if __name__ == "__main__":
     args = [int(a) for a in sys.argv[1:4]] + [1_000_000, 1_000, 1_000][len(sys.argv[1:4]) :]
     start = time.monotonic()
     with tempfile.TemporaryDirectory() as root:
-        table, finals, max_row = run(root, *args)
+        table, finals = run(root, *args)
     over = {r: max(t[r][0] - t[r][1] for t in table) for r in READERS}
-    print(f"rows {args[0]} elements {args[1]} ticks {len(table)} max_row {max_row} B")
-    print("max (read - appended) per reader:", over)
+    print(f"rows {args[0]} elements {args[1]} ticks {len(table)}")
+    print("max (read - allowed) per reader, <= 0 holds:", over)
     print("bytes read:", {r: sum(t[r][0] for t in table) for r in READERS})
     print("final:", [(f["source"], f["balanced"], f.get("unknown")) for f in finals])
     print(f"wall {time.monotonic() - start:.1f}s peak rss {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss} KiB")

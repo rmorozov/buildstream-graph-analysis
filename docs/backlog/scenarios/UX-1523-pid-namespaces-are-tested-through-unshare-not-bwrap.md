@@ -57,9 +57,7 @@ Estimate A ~150 lines, B ~60, sonnet. A costs one bst-examples job (620-964s, me
 
 ## Outcome
 
-Part A only (CI side); part B (partial /proc faults, after UX-1510) is open.
-
-**The gap measured** (at `0be08bf14`):
+**The gap measured** (at `0be08bf14`; part A, the CI side - part B, partial /proc faults after UX-1510, is open):
 
 ```text
 $ git grep -c "jobserver_ledger\|BST_TRACE_JOBSERVER_LEDGER\|check_leak" 0be08bf14 -- .github/workflows/ci.yml examples
@@ -69,16 +67,12 @@ $ grep -n "RUNTIME_BINARIES=(" -A1 examples/stage_cpp_toolchain.sh
 54-  /usr/bin/env /usr/bin/sh /usr/bin/uname /usr/bin/sort /usr/bin/cat
 ```
 
-No CI step read a jobserver ledger, and the sysroot every example builds in stages no `dd` or `readlink`:
-a wrapper there takes no token and records no pid namespace, so an example built on it would have joined nothing.
+No CI step read a ledger; the sysroot stages no `dd` or `readlink`, so a wrapper there would join nothing.
 
-**The close measured.** `examples/18-jobserver-leak/` (not `12-`: `12-junctioned` is taken): `leak.bst`
-(`kind: autotools`, so MAKEFLAGS joins and the wrapper directory leads PATH) runs `run.sh`, which starts
-two `mold`s through the shipped wrapper onto a stub on PATH after it - `live` sleeps `LEAK_LIVE_S` (6),
-`kill` SIGKILLs `$PPID`, the wrapper that holds its token. `stage_applets.sh` stages dd, timeout, readlink
-and date with their libraries (chroot-checked: `dd (coreutils) 9.4`). The `bst-examples` step captures it
-under `--jobserver 4` (review fix below), runs `check_leak.py` on the ledger and the
-invocation record, and a `::notice` step under `always()` prints what the check observed.
+**The close measured.** `examples/18-jobserver-leak/`: `leak.bst` (`kind: autotools`, so the wrapper directory
+leads PATH) runs `run.sh`: two wrapped `mold`s onto a stub - `live` sleeps `LEAK_LIVE_S` (6), `kill` SIGKILLs its
+wrapper. `stage_applets.sh` stages dd, timeout, readlink and date with their libraries. The step captures under
+`--jobserver 4`, runs `check_leak.py` on the ledger and invocation record; a notice under `always()` prints it.
 
 The same `run.sh` and stub in `unshare -p -f`, the audit polling as the controller does:
 
@@ -90,30 +84,32 @@ check_leak: wrapper rows 2 in pidns ['pid:[4026532266]'] (runner pid:[4026531836
 ```
 
 With `_holder_is_gone` judging by the host: no `leaked` row, `outstanding 1`, the checker exits `UX-1523:
-expected one leaked row for (26, ...), saw []`. The CI step run with a fake `bga` and that ledger:
+expected one leaked row for (26, ...), saw []`. The CI step with a fake `bga`: that ledger exit 0 and a `::notice`;
+no wrapper rows exit 1 (`expected 2 wrapper acquire rows, saw 0`); no sidecar ledger exit 1 and `::warning no check line`.
+The guard file 20 passed after review; 251 touching files at `-n 2`: 5779 passed, 110 skipped; lint, sizes, close clean.
+
+**Review fix: the outcome no longer depends on the runner's cores.** The tracer's wrapper cap is the pool ceiling;
+`--jobserver auto` made it the core count with seed `cores - 1`: on 4 cores live took 3 of 3, killed 0. The step
+runs `--jobserver 4` (ceiling 4, seed 3) and `run.sh` exports `BST_TRACE_WRAPPER_CAP=1`. The real-namespace test
+runs at 2, 4 and 16 cores from `resolve_jobserver_ceiling` on the step's own `--jobserver`; a test that patched its
+own `_host_kill` passed whatever `pool.py` did and was removed. The file is MEDIUM (13.77 / 14.21s single-process).
+
+**CI on PR #365 (round 182): no auditor ran.** The step failed `leaked []; final balanced=None`, the controller's
+final row `"unknown": "a broker owns the audit: ..."`, `pool 0, vault 0, holders 1, outstanding 0`, no broker row.
+`broker_owns_audit` was `element_kinds and (plan_path or element_deps)`, but a broker starts only with a ranking,
+which without `--plan` needs `BGA_ADMISSION=1` (opt-in since `925c1a6f3`): every default `--jobserver` capture of a
+graph with a dependency had no auditor. `run_traced_build` replayed (the example's graph, a dead namespaced holder):
 
 ```text
-good ledger        exit=0   ::notice ... wrapper rows 2 ... leaked [(26, 1)]; final balanced=True
-no wrapper rows    exit=1   UX-1523: expected 2 wrapper acquire rows, saw 0   (and the notice carries it)
-no sidecar ledger  exit=1   cp: cannot stat '...plane2.json.jobserver_ledger.jsonl'; notice: ::warning no check line
+before: AUDITED unset, no proxy dir; no leaked row; final controller pool 1 vault 0 outstanding 1 "a broker owns the audit"
+after:  AUDITED=1; leaked pid 30 tokens 1; final controller pool 3 vault 3 outstanding 0 balanced True
 ```
 
-`python3 -m pytest tests/unit/test_the_leak_example_refunds_only_the_dead_holder.py` 14 passed (20 after the review fix); the 251
-files `dev_touching.py --base 0be08bf14` selects, at `-n 2`: 5779 passed, 110 skipped; `make lint`,
-`dev_sizes.py --check`, `dev_close_task.py --check` clean. Only CI can say the real bwrap run behaves as the
-`unshare` one: that the staged GNU applets run under busybox `sh`, and that the audit's `/proc` scan sees the
-sandbox's namespace.
-
-**Review fix: the outcome no longer depends on the runner's cores.** The tracer sets `BST_TRACE_WRAPPER_CAP` to the
-pool ceiling (`tools/bst_native_build_tracer.py:2913`, over the step's `=1`); `--jobserver auto` makes that the core
-count with a seed of `cores - 1` (`bga/cli.py:3528`): on 4 cores a wrapper asked 4 of 3 tokens (live took 3, killed
-0, no `leaked` row), on 2 cores the seed is 1. Fixed in the example, the tracer untouched: the step runs
-`--jobserver 4` (ceiling 4, seed 3) and `run.sh` exports `BST_TRACE_WRAPPER_CAP=1`, so each wrapper holds 1 of 3, the
-live one confirmed (`live.started`) before the killed one starts. The real-namespace test runs at 2, 4 and 16
-cores, taking pool, seed and starting cap from `resolve_jobserver_ceiling` on the CI step's own `--jobserver`;
-`test_the_ci_pool_seeds_both_holders_on_any_core_count` holds the seed. `test_a_liveness_judged_by_the_host_fails_the_checker`
-patched its own `_host_kill`, so it passed whatever `pool.py` did: removed, the real-namespace test carries that
-mutation. The file is MEDIUM (13.77 / 14.21s single-process); its skip reason was already in `KNOWN_SKIP_REASONS`.
+`Pool._open` now sets `broker_owns_audit` to whether it starts a broker. Not fixed, a second cause: the run began
+3.5 s after 17-late-peak-giant's 4-way LTO build and the controller withdrew all 3 seed tokens before the sandbox
+(`pool 0`; `idle_token_s 0.751` = 2+1 tokens over 0.25 s ticks): both wrappers acquired 0, so none is owed. Replayed
+at PSI avg10 40 with the fix: no `leaked` row, final `pool 0 vault 0 holders 1 outstanding 0`, CI's own numbers.
+"The bwrap shim was never reached" is separate: the invocation joined (`Sandboxes attributed: 1 of 1`).
 
 **Mutations** (each reverted from a copy; the guard red, then 20 passed):
 
@@ -133,5 +129,8 @@ mutation. The file is MEDIUM (13.77 / 14.21s single-process); its skip reason wa
 | review: `run.sh` drops the `BST_TRACE_WRAPPER_CAP=1` pin (cap 4, pool 3) | the real-namespace test at 2, 4, 16: 3 failed, 17 passed |
 | review: the CI step back to `--jobserver auto` | `test_the_ci_pool_seeds_both_holders_on_any_core_count[1]`, `[2]` and the real-namespace `[2]`: 3 failed, 17 passed |
 | review: `BST_TRACE_WRAPPER_CAP=1` back on the CI capture line | `test_the_ci_step_stages_captures_and_checks_what_it_claims`: 1 failed, 19 passed |
+| round 182: the base's tracer and `lifecycle.py` (CI's code) | `test_the_capture_audits_the_dead_holder_with_or_without_a_broker[]` (`-k`): 1 failed, 1 passed, `expected one leaked row for (30, ...), saw []` |
+| round 182: `Pool._open` passes `broker_owns_audit: True` | the same `[]`: 1 failed, 21 passed |
+| round 182: `Pool._open` passes `broker_owns_audit: False` (two auditors) | `...[1]`: 1 failed, 21 passed, `one auditor, never none` |
 
 **Deviation:** `examples/18-jobserver-leak/`, not `12-` (`12-junctioned` exists); `stage_applets.sh` added because the sysroot lacks `dd`, `readlink`, `timeout` and `date`; the capture pinned at `--jobserver 4` and `run.sh` pins the wrapper cap, both after review.

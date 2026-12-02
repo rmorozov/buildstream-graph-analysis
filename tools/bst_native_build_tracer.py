@@ -2989,8 +2989,6 @@ def run_traced_build(
                 capacity=jobserver_capacity,
                 ledger_path=captured_jobserver_ledger,
                 controller_paths={
-                    # UX-854's verifier: a plan means the broker owns this ledger's audit, not the controller.
-                    "broker_owns_audit": bool(element_kinds and (plan_path or element_deps)),
                     "seed": jobserver_seed,
                     # UX-1134: no plan, so measured RSS gates the pool's adds.
                     **(

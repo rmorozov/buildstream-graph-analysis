@@ -2233,10 +2233,14 @@ def compute_jobserver_block(
     if not native_report or not native_report.get("jobserver"):
         return None
     pool = native_report.get("jobserver_pool") or {}
-    idle_share, starved_share = compute_jobserver_shares(
-        native_report.get("jobserver_ledger") or [], pool.get("capacity")
-    )
-    from .normalize.timestamps import admission_wait_by_element_from_ledger
+    shares = native_report.get("jobserver_shares")
+    if isinstance(shares, dict):  # UX-1524: published; an older report carries the raw ledger instead
+        idle_share, starved_share = shares.get("tokens_idle_share", 0.0), shares.get("tokens_starved_share", 0.0)
+    else:
+        idle_share, starved_share = compute_jobserver_shares(
+            native_report.get("jobserver_ledger") or [], pool.get("capacity")
+        )
+    from .plane2 import jobserver_admission_wait
 
     peak_by_element = {
         entry["element"]: entry.get("peak_work_concurrency")
@@ -2248,7 +2252,7 @@ def compute_jobserver_block(
         native_report.get("jobserver_decisions") or [],
         tokens_by_element,
         peak_by_element=peak_by_element,
-        admission_wait_by_element=admission_wait_by_element_from_ledger(native_report.get("jobserver_ledger") or []),
+        admission_wait_by_element=jobserver_admission_wait(native_report),
         project_max_jobs=native_report.get("project_max_jobs"),
     )
     return {

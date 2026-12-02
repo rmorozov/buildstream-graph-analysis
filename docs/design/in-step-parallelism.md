@@ -181,7 +181,7 @@ this axis has to be CPU-weighted.**
    very fixture that array was 813 records, 458 KB of the original
    584 KB (`tests/fixtures/macro_micro/README.md`). A
    floor derived from the log would depend on an optional, unversioned
-   file. A floor derived from `cpu_time` depends on `plane2/v3`.
+   file. A floor derived from `cpu_time` depends on `plane2/v4`.
 
 ## 4. How the certified lower bound changes
 

@@ -11,6 +11,7 @@ import json
 import math
 import os
 import statistics
+from collections.abc import Iterable
 from typing import Optional
 
 from ._jsonl import iter_jsonl_rows, jsonl_rows
@@ -32,13 +33,11 @@ def read_jobserver_decisions(path: Optional[str]) -> list:
 
 
 def read_jobserver_ledger(path: Optional[str]) -> list:
-    """UX-847: the raw ledger, one dict per line, for `report["jobserver_
-    ledger"]`. Two row shapes share this file - `PoolController.tick`'s
-    (`action`, `pool`, `busy_cores`, ...) and UX-846's wrapper rows
-    (`event`, `tool`, `pid`, `tokens`, `t`) - and both are kept
-    unmodified: this is the raw list `analyze/v6`'s `jobserver` block
-    reads, not a summary. Same tolerant posture as
-    `read_jobserver_decisions`."""
+    """UX-847: the raw ledger, one dict per line. Two row shapes share this
+    file - `PoolController.tick`'s (`action`, `pool`, `busy_cores`, ...) and
+    UX-846's wrapper rows (`event`, `tool`, `pid`, `tokens`, `t`) - both kept
+    unmodified. UX-1524: never published; `report_block` streams the file.
+    Same tolerant posture as `read_jobserver_decisions`."""
     return jsonl_rows(path)
 
 
@@ -73,7 +72,7 @@ def _t_us(value: object) -> Optional[int]:
     return int(seconds * 1_000_000)
 
 
-def tokens_by_element(ledger_rows: list, pid_to_element: dict) -> tuple:
+def tokens_by_element(ledger_rows: Iterable, pid_to_element: dict) -> tuple:
     """UX-847: UX-846's wrapper `acquire` rows, joined to the element
     that owned the pid - `{element: [(event, holder, t, tokens), ...]}`,
     and the count of `acquire` rows no element owns (`unmapped`), for
@@ -130,6 +129,56 @@ def admission_wait_by_element(ledger_rows: list) -> dict:
             continue
         totals[element] = totals.get(element, 0) + wait_us
     return totals
+
+
+def _number(value: object) -> Optional[float]:
+    """A finite int or float as itself, else `None` (a bool is not a number here)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return value
+
+
+def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
+    """UX-1524: what plane2.json publishes in place of the raw ledger, in one pass - `jobserver_shares`
+    (`bga.correlate.compute_jobserver_shares` over the `action` rows), `jobserver_admission_wait_by_element`
+    (`admission_wait_by_element`) and `jobserver_pool_series`: `[t_us, pool]` at the first tick, each tick
+    whose pool differs from the last point, and the last tick. A malformed row is skipped."""
+    ticks = idle = starved = 0
+    waits: dict = {}
+    series: list = []
+    tail = None
+    for row in ledger_rows or ():
+        if not isinstance(row, dict):
+            continue
+        if row.get("event") == "admission_wait":
+            element, wait_us = row.get("element"), row.get("wait_us")
+            if isinstance(element, str) and _count(wait_us):
+                waits[element] = waits.get(element, 0) + wait_us
+            continue
+        if "action" not in row:
+            continue
+        ticks += 1
+        busy, level = _number(row.get("busy_cores")), _number(row.get("pool"))
+        if capacity and busy is not None and level is not None and busy < capacity - 1:
+            idle, starved = idle + (level > 0), starved + (level == 0)
+        pool = row.get("pool")
+        if not _count(pool) or _number(row.get("t_us")) is None:
+            continue
+        if series and series[-1][1] == pool:
+            tail = [row["t_us"], pool]
+        else:
+            series.append([row["t_us"], pool])
+            tail = None
+    shared = bool(ticks and capacity)
+    return {
+        "jobserver_shares": {
+            "tokens_idle_share": idle / ticks if shared else 0.0,
+            "tokens_starved_share": starved / ticks if shared else 0.0,
+            "ticks": ticks,
+        },
+        "jobserver_admission_wait_by_element": waits,
+        "jobserver_pool_series": series + ([tail] if tail else []),
+    }
 
 
 def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
@@ -193,7 +242,7 @@ def _longest(seconds: list) -> Optional[float]:
     return round(max(seconds), 6) if seconds else None
 
 
-def _hold_rows(ledger_rows: list) -> tuple:
+def _hold_rows(ledger_rows: Iterable) -> tuple:
     """`(rows, malformed, last_t)`: the rows that open or close a holder in `t` order (an untimed row keeps its file position), the rows skipped as malformed, the latest `t` read."""
     rows, last, malformed, latest = [], 0.0, 0, 0.0
     for row in ledger_rows or []:
@@ -254,7 +303,7 @@ def _book_hold(
             group["spans"].append((start, end))
 
 
-def summarize_jobserver_holds(ledger_rows: list, pid_to_element: Optional[dict] = None) -> dict:
+def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[dict] = None) -> dict:
     """UX-1514: hold seconds per tool and per element, `{"by_tool": {...}, "by_element": {...}, "unpaired": n, "malformed": n}`.
 
     An `acquire` pairs with the next `release` of the same `(pid, inv, pidns)` in `t` order, first in
@@ -288,7 +337,7 @@ def summarize_jobserver_holds(ledger_rows: list, pid_to_element: Optional[dict] 
 
 
 def summarize_jobserver_tokens_by_element(
-    ledger_rows: list,
+    ledger_rows: Iterable,
     pid_to_element: dict,
     tool_pids_by_element: Optional[dict] = None,
     element_end_us: Optional[dict] = None,
@@ -574,12 +623,17 @@ def report_block(capture: dict) -> dict:
         "jobserver_wrappers": capture["jobserver_wrappers"],
     }
     if jobserver and jobserver_ledger_path:
-        ledger_rows = read_jobserver_ledger(jobserver_ledger_path)
-        block["jobserver_ledger"] = ledger_rows
+        # UX-1524: each reduction streams the file; the raw rows stay in the ledger, never in plane2.json.
+        block.update(ledger_reductions(iter_jsonl_rows(jobserver_ledger_path), capture["capacity"]))
         by_element, unmapped = summarize_jobserver_tokens_by_element(
-            ledger_rows, capture.get("pid_to_element") or {}, capture.get("tool_pids"), capture.get("element_ends")
+            iter_jsonl_rows(jobserver_ledger_path),
+            capture.get("pid_to_element") or {},
+            capture.get("tool_pids"),
+            capture.get("element_ends"),
         )
         block["jobserver_tokens_by_element"] = by_element
         block["jobserver_tokens_unmapped"] = unmapped
-        block["jobserver_holds"] = summarize_jobserver_holds(ledger_rows, capture.get("pid_to_element"))
+        block["jobserver_holds"] = summarize_jobserver_holds(
+            iter_jsonl_rows(jobserver_ledger_path), capture.get("pid_to_element")
+        )
     return block

@@ -73,10 +73,10 @@ def _partition():
 
 
 def _describing_line(path):
-    """The row that describes `plane2/v3` in one document."""
+    """The row that describes the live `plane2` id in one document."""
     text = (REPO / path).read_text(encoding="utf-8")
     for line in text.splitlines():
-        if "`plane2/v3`" in line and line.lstrip().startswith("|"):
+        if f"`{plane2.SCHEMA}`" in line and line.lstrip().startswith("|"):
             return line
     raise AssertionError(f"{path} does not describe {plane2.SCHEMA}")
 

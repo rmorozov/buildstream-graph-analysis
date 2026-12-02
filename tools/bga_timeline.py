@@ -634,11 +634,11 @@ def host_series(snapshot: str) -> list[tuple]:
 
 def jobserver_pool_series(snapshot: Optional[str]) -> list[tuple]:
     """UX-847: `(wall-clock microseconds, pool)` from `plane2.json`'s
-    embedded `jobserver_ledger` - `PoolController.tick` rows only (an
-    `action` row), never a wrapper's `event` row (UX-846), which does
-    not move the pool. `t_us` is already wall-clock microseconds since
-    the epoch (`PoolController.tick` stamps it with `time.time()`), so
-    unlike `host_series` this needs no monotonic-to-wall walk.
+    `jobserver_pool_series` (UX-1524: the first tick, each change, the last
+    tick); a report older than it carries the raw `jobserver_ledger`, reduced
+    here the same way - `PoolController.tick` rows only (an `action` row),
+    never a wrapper's `event` row (UX-846). `t_us` is already wall-clock
+    microseconds since the epoch, so this needs no monotonic-to-wall walk.
 
     `[]` when the snapshot has no `plane2.json`, or the mode did not
     run - a counter track with nothing to plot is simply not drawn.
@@ -650,11 +650,20 @@ def jobserver_pool_series(snapshot: Optional[str]) -> list[tuple]:
             report = json.load(handle)
     except (OSError, ValueError):
         return []
-    return [
-        (row["t_us"], row["pool"])
-        for row in report.get("jobserver_ledger") or []
-        if isinstance(row, dict) and "action" in row and "t_us" in row and "pool" in row
-    ]
+    published = report.get("jobserver_pool_series")
+    if isinstance(published, list):
+        return [(t_us, pool) for t_us, pool in published]
+    series: list = []
+    tail = None
+    for row in report.get("jobserver_ledger") or []:
+        if not (isinstance(row, dict) and "action" in row and "t_us" in row and "pool" in row):
+            continue
+        if series and series[-1][1] == row["pool"]:
+            tail = (row["t_us"], row["pool"])
+        else:
+            series.append((row["t_us"], row["pool"]))
+            tail = None
+    return series + ([tail] if tail else [])
 
 
 def jobserver_element_series(snapshot: Optional[str]) -> dict:

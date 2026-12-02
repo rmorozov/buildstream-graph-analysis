@@ -11,7 +11,7 @@ list is ~1.5 GB, parsed at a measured 2.9x bytes-to-RAM by anything
 that opened the file.
 
 So a report written from `UX-297` onward carries the reductions alone
-and stamps itself `plane2/v3`. The records live where they were always
+and stamps itself `plane2/v4`. The records live where they were always
 written: the raw trace log the snapshot keeps (`plane2.log.gz`), which
 is what the timeline is rendered from and what
 `bst_native_build_tracer.load_records` reads when something genuinely
@@ -29,7 +29,12 @@ import json
 import os
 from typing import Optional
 
-SCHEMA = "plane2/v3"
+SCHEMA = "plane2/v4"
+
+# `UX-1524`: v4 publishes `jobserver_shares`, `jobserver_admission_wait_by_element` and
+# `jobserver_pool_series` in place of the raw `jobserver_ledger` - a list as long as the night's
+# ledger, read by three reductions. A reader given v3 derives the same three from the list.
+PREVIOUS_SCHEMA = "plane2/v3"
 
 # `UX-384`: v3 removed `elements` from each `redundant_operations`
 # finding. `UX-375` capped that population at 40 rows and the *names
@@ -50,7 +55,7 @@ SCHEMA = "plane2/v3"
 # what makes this a version rather than an addition, on the precedent
 # `UX-297` set when it removed the per-process record list for the same
 # reason.
-PREVIOUS_SCHEMA = "plane2/v2"
+REDUNDANCY_SCHEMA = "plane2/v2"
 
 # The unstamped shape every capture wrote before `UX-297`: the same
 # aggregates, plus the record list. Named rather than left as "the old
@@ -61,7 +66,7 @@ LEGACY_SCHEMA = "plane2/v1"
 # Read, never written. `bga.contracts` inventories them as superseded,
 # so a release can say which shapes it still opens as well as which it
 # emits - an old store is full of both kinds.
-SUPERSEDED = (PREVIOUS_SCHEMA, LEGACY_SCHEMA)
+SUPERSEDED = (PREVIOUS_SCHEMA, REDUNDANCY_SCHEMA, LEGACY_SCHEMA)
 
 RECORDS_KEY = "processes"
 
@@ -99,7 +104,7 @@ JOIN = "join"  #: a field on an `element_join` row (`UX-382`)
 TERMINAL = "terminal"  #: deliberately terminal-only, with a reason
 
 #: `{block: (destination, where, why)}` for every top-level key a
-#: `plane2/v3` report carries. `where` is the payload key or the join
+#: `plane2/v4` report carries. `where` is the payload key or the join
 #: field it lands on; for a terminal-only block it is empty and `why`
 #: carries the reason.
 DESTINATIONS = {
@@ -246,6 +251,17 @@ def coverage_additions(report: Optional[dict]) -> dict:
             value = {key: member for key, member in value.items() if key != "per_element"}
         carried[name] = value
     return carried
+
+
+def jobserver_admission_wait(report: dict) -> dict:
+    """`UX-1524`: the report's `jobserver_admission_wait_by_element`; a `plane2/v3` report carries the raw
+    `jobserver_ledger` instead, and the same reduction is derived from it."""
+    published = report.get("jobserver_admission_wait_by_element")
+    if isinstance(published, dict):
+        return published
+    from .normalize.timestamps import admission_wait_by_element_from_ledger
+
+    return admission_wait_by_element_from_ledger(report.get("jobserver_ledger") or [])
 
 
 def shape_of(report: Optional[dict]) -> Optional[str]:

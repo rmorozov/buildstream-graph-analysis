@@ -6,10 +6,12 @@ controller's stop returns. A FIFO nobody holds (an open that would block), one t
 """
 
 import os
+import subprocess
 import threading
 import time
 
 import pytest
+import token_fault
 
 from tools.jobserver import pool
 from tools.jobserver._jsonl import iter_jsonl_rows
@@ -90,3 +92,30 @@ def test_a_refresh_reads_at_most_its_cap_and_answers_unread_until_caught_up(tmp_
     tail = pool._HolderTail(str(ledger))
     assert [tail.refresh(), tail.offset] == [None, 2 * len(frames[0])], "the first refresh read past its cap"
     assert sorted(key[0] for key in tail.refresh()) == [1, 2, 3, 4]
+
+
+@pytest.fixture(scope="module")
+def helper():
+    built = token_fault.build_helper()
+    if built is None:
+        pytest.fail("this tree's token.c did not build")
+    return built
+
+
+@pytest.mark.parametrize("shape", ["vault", "fifo", "dir"])
+def test_the_helper_writes_no_row_into_what_is_not_a_regular_file(tmp_path, helper, shape):
+    """The third review's `mint.py`: the ledger a symlink to the vault FIFO, so `token.c`'s row went into the
+    vault (272 of a pool of 4). A link is still followed, but to a regular file only: refused, the tokens go back
+    and the vault holds the pool; a FIFO nobody reads and a directory refuse the same way, without blocking."""
+    fifo, vault, _ = pool.open_jobserver(5, str(tmp_path))
+    ledger = tmp_path / "ledger.jsonl"
+    if shape == "vault":
+        ledger.symlink_to(fifo)
+    elif shape == "fifo":
+        os.mkfifo(ledger)
+    else:
+        ledger.mkdir()
+    env = {**os.environ, "MAKEFLAGS": f"-j5 --jobserver-auth=fifo:{fifo}", "BST_TRACE_JOBSERVER_LEDGER": str(ledger)}
+    argv = [helper, "run", "--tool", "A", "--cap", "2", "--", "true"]
+    run = subprocess.run(argv, env=env | {"BST_TRACE_ELEMENT": "e.bst"}, capture_output=True, text=True, timeout=10)
+    assert run.returncode == 0 and pool._readable_tokens(vault) == 4, (run.stderr, pool._readable_tokens(vault))

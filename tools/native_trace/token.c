@@ -131,9 +131,16 @@ static int ledger_row(const char *kind, long tokens)
     put(row, &n, "\"}\n");
     if (n >= ROW_MAX - 1)
         return -1;
-    int fd = open(g_ledger, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0666);
+    /* A link is followed (the ledger may be one), but only to a regular file: a FIFO the sandbox linked here is
+     * the vault or no reader at all, and a row written into it mints tokens or blocks (UX-1528 review 3). */
+    int fd = open(g_ledger, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0666);
     if (fd < 0)
         return -1;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return -1;
+    }
     ssize_t w = quiet_write(fd, row, n);
     close(fd);
     return w >= (ssize_t)n - 1 ? 0 : -1;

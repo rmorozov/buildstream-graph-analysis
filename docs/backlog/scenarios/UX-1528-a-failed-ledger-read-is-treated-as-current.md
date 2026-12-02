@@ -129,11 +129,11 @@ $ hunt.py 0 300   # the walk, this pool.py
 refresh EIO injected 417 ... None red 0 of 300 []
 ```
 
-**Review fixes** (breakers at 9a8561130 `fifo.py`, b0c61fb67 `fifo_dec.py`, `fifo_ctl.py`): a FIFO ledger hung `stop`; a
-FIFO decisions file froze the controller (0 ticks, stop 3.25 s). Every open of a bind file (the ledger, shim files, the
-memory gate's reads, `follow_sandbox_roots`, `read_invocations`, the broker's raw log, the probe cache, copy-out) goes
-through `regular_file` (`O_NONBLOCK|O_NOFOLLOW`, EINVAL unless `S_ISREG`); a refresh reads at most `_TAIL_MAX`. The second
-guard holds every open in the pool package and the shim, and every call `run_traced_build` hands a bind path. After:
-readers 0.003 s; 10 rows, stop 0.00 s. Failed per mutation: no NONBLOCK 5, no S_ISREG 1, no NOFOLLOW 4, no cap 1, shim
-1+1; `_sandboxes` 4, `follow_sandbox_roots` 3, trace log 3, raw log 2, `read_invocations` 2, shim count 2; `copyfile`
-back, copytree keywords, `move_out` NOFOLLOW, stream opener 1 each.
+**Review fixes** (breakers at 9a8561130 `fifo.py`; b0c61fb67 `fifo_dec.py`, `fifo_ctl.py`, `mint.py`): a FIFO ledger hung
+`stop`, a FIFO decisions file froze the controller (0 ticks, stop 3.25 s), and the helper wrote its row into the vault
+the ledger linked to (268 of 4). Every open of a bind file (ledger, shim files, the memory gate, `follow_sandbox_roots`,
+`read_invocations`, the raw log, the probe cache, copy-out) takes `regular_file` (`O_NONBLOCK|O_NOFOLLOW`, EINVAL unless
+`S_ISREG`), a refresh reads at most `_TAIL_MAX`; `token.c` opens O_NONBLOCK and refuses all but a regular file. The
+second guard holds every open in the pool package and the shim, and every call handed a bind path. After: 0.003 s; 10
+rows, stop 0.00 s; vault 4. Failed: NONBLOCK 5, S_ISREG 1, NOFOLLOW 4, cap 1, shim 2; `_sandboxes` 4, roots 3, trace log
+3, raw log 2, invocations 2, shim count 2, `copyfile`, copytree, `move_out`, stream 1 each; C S_ISREG 1, O_NONBLOCK 1.

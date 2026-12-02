@@ -1133,9 +1133,38 @@ jobs:
         run: |
           set -euo pipefail
           BGA_HOOK=prebuilt python -m build --wheel --outdir dist-prebuilt/
-          ls dist-prebuilt/*-py3-none-linux_x86_64.whl
+          ls dist-prebuilt/*-py3-none-manylinux_2_*_x86_64.whl
           [ "$(unzip -l dist-prebuilt/*.whl | grep -cE 'native_trace/prebuilt/(hook\.so|spine|stamp\.json)$')" = 3 ]
           [ "$(unzip -l dist/*.whl | grep -cE 'native_trace/prebuilt/')" = 0 ]
+
+  prebuilt-portable:
+    # UX-1521: the prebuilt hook is built under glibc 2.17 and loaded on 2.28 and 2.31, so its tag is earned.
+    # A `container:` job would run node actions on glibc 2.17; docker run keeps checkout on the runner.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the prebuilt wheel inside manylinux2014 (glibc 2.17)
+        run: |
+          set -euo pipefail
+          # CC=gcc: the image's `cc` may be the system gcc 4.8, which has no <stdatomic.h>.
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CC=gcc -e BGA_HOOK=prebuilt \
+            -v "$PWD:/src" -w /src quay.io/pypa/manylinux2014_x86_64 \
+            bash -c '/opt/python/cp312-cp312/bin/python -m pip install --user build && /opt/python/cp312-cp312/bin/python -m build --wheel --outdir dist-portable/'
+          ls dist-portable/*-py3-none-manylinux_2_17_x86_64.whl
+          mkdir portable && unzip -p dist-portable/*.whl '*native_trace/prebuilt/hook.so' > portable/hook.so
+
+      - name: The wheel's hook loads on glibc 2.28 and 2.31
+        run: |
+          set -euo pipefail
+          # ld.so prints "cannot be preloaded ... ignored" and exits 0 for a missing or empty hook, so the step
+          # fails on that message and on the hook's own START line being absent from its trace log.
+          for image in almalinux:8 ubuntu:20.04; do
+            rm -f portable/trace.log portable/stderr.txt
+            docker run --rm -v "$PWD/portable:/p" -e LD_PRELOAD=/p/hook.so -e BST_TRACE_LOG=/p/trace.log "$image" true 2>portable/stderr.txt
+            if grep -q 'cannot be preloaded' portable/stderr.txt; then cat portable/stderr.txt; exit 1; fi
+            grep -q '^START ' portable/trace.log
+          done
 
   installed-capture:
     # UX-150: the shape real users deploy in - a wheel built from a

@@ -188,8 +188,9 @@ open and write 35; tail, `_complete_rows` no parsing last row 16, 14, blank line
 `\n` 3; controller `surplus = self.surplus_max` (pass 1) 1.
 
 **Review 3** (breaker at b0c61fb67): a helper row cut inside `é` raised `UnicodeDecodeError` out of `iter_jsonl_rows`
-(`stop` raised, no `final` row): readers decode per line, a bad line malformed; writers keep their bytes (protocol page);
-`_common.sh` escapes `"` and `\`, a control character `?`. bash line-buffers: a shell row is two writes, its `\n` alone
-(strace; `printf '%s'` and `echo` split it too), and a helper row at `n - 1` between them glued (vault 2 of 4): a line's
-objects side by side are each a row. After: `e2e_utf8.py` 1 `final` row; `utf8tear.py` no raise; `glue.py bash` vault 4,
-balanced. Failed: text-mode stream 2; no `"`/`\` escape 2, control kept 2; one object a line 2, pool readers 2.
+(`stop` raised, no `final` row): readers decode per line; writers keep their bytes (protocol page); `_common.sh` escapes
+`"`, `\`, a control character `?`. bash line-buffers: a shell row is two writes, its `\n` alone (strace; `printf '%s'`,
+`echo` too), and a helper row at `n - 1` between glued (vault 2 of 4): a line's objects side by side are each a row. Past
+RLIMIT_FSIZE `bga_ledger` died of SIGXFSZ (rc 153, no tool): ignored for its write, the default back before the exec, no
+fork. After: `e2e_utf8.py` 1 `final` row, `utf8tear.py` no raise, `glue.py bash` vault 4 balanced. Failed: text-mode
+stream 2; no escape 2, control kept 2; one object a line 2, pool readers 2; no trap 2, no reset 2.

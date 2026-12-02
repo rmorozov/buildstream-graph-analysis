@@ -8,7 +8,9 @@ the pool through the helper. Real wrapper copy, real FIFO, a fake `ld.lld` that 
 import json
 import os
 import pathlib
+import resource
 import shutil
+import signal
 import subprocess
 
 import pytest
@@ -22,14 +24,18 @@ WRAPPERS = REPO / "tools/native_trace/wrappers"
 POOL = b"abc"
 
 
-def _run(tmp_path, shell, token, executable=True):
+def _run(tmp_path, shell, token, executable=True, fsize=None):
     wrappers = tmp_path / "W"
     shutil.copytree(WRAPPERS, wrappers)
     if not executable:
         (wrappers / "ld.lld").chmod(0o644)
     real, argv = tmp_path / "bin" / "ld.lld", tmp_path / "argv"
     real.parent.mkdir()
-    real.write_text(f'#!/bin/sh\ncase "$1" in --help) exit 0 ;; esac\nprintf "%s\\n" "$*" > "{argv}"\n')
+    sigign = tmp_path / "sigign"
+    status = f'while read -r k v; do [ "$k" = SigIgn: ] && printf "%s\\n" "$v" > "{sigign}"; done'
+    real.write_text(
+        f'#!/bin/sh\ncase "$1" in --help) exit 0 ;; esac\nprintf "%s\\n" "$*" > "{argv}"\n{status} < /proc/self/status\n:\n'
+    )
     real.chmod(0o755)
     fifo, ledger = tmp_path / "jobserver", tmp_path / "ledger.jsonl"
     os.mkfifo(fifo)
@@ -43,7 +49,15 @@ def _run(tmp_path, shell, token, executable=True):
     }
     if token is not None:
         env["BGA_TOKEN"] = str(token)
-    proc = subprocess.run([shell, str(wrappers / "ld.lld"), "in.o"], env=env, capture_output=True, timeout=60)
+    if fsize is not None:  # the ledger past RLIMIT_FSIZE, the tool's own files under it
+        ledger.write_bytes(b'{"event":"before"}\n' * 4)
+
+    def limited():
+        if fsize is not None:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (fsize, resource.RLIM_INFINITY))
+
+    argv_ = [shell, str(wrappers / "ld.lld"), "in.o"]
+    proc = subprocess.run(argv_, env=env, capture_output=True, timeout=60, preexec_fn=limited)
     try:
         vault = os.read(fd, 16)
     except BlockingIOError:
@@ -85,3 +99,14 @@ def test_a_helper_that_is_not_an_executable_file_is_unavailable_at_width_one(tmp
     assert proc.returncode == 0, proc.stderr.decode()
     assert tool[:2] == ["in.o", "--threads=1"] and rows == ["unavailable"], (tool, rows, proc.stderr.decode())
     assert vault == sorted(POOL), "the pool is not touched"
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_ledger_past_the_file_size_limit_costs_the_row_never_the_tool(tmp_path, shell):
+    """The third review's LOW: `bga_ledger` past RLIMIT_FSIZE killed the wrapper with SIGXFSZ (rc 153, the tool
+    never ran). The row is refused; the tool runs at width one, with SIGXFSZ at its default, not ignored."""
+    proc, vault, rows, tool = _run(tmp_path, shell, None, fsize=64)
+    assert proc.returncode == 0, (proc.returncode, proc.stderr.decode())
+    assert tool[:2] == ["in.o", "--threads=1"] and rows == ["before"] * 4 and vault == sorted(POOL), (tool, rows)
+    ignored = int((tmp_path / "sigign").read_text(), 16)
+    assert not ignored & (1 << (signal.SIGXFSZ - 1)), f"the tool inherited SIGXFSZ ignored: SigIgn {ignored:#x}"

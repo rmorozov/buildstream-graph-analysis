@@ -95,7 +95,10 @@ bga_ledger() {
     bga_row="$bga_row,\"pidns\":\"$bga_s\""
     bga_json "${BST_TRACE_ELEMENT:-}"
     # Framed `\n{...}\n`: a torn row before it is isolated, never glued (UX-1512 review 2, the protocol page).
+    # SIGXFSZ ignored for this write alone: past RLIMIT_FSIZE it costs the row, never the tool, which gets it back.
+    trap '' XFSZ
     printf '\n%s"element":"%s"}\n' "$bga_row," "$bga_s" >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null
+    trap - XFSZ
 }
 
 # UX-880: the GCC-driver LTO shim - a grandchild across bwrap cannot

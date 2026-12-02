@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1510` | **Found by:** the round-182 UX-1510 review-fix harness | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`
+**Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`, `tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py`
 
 ## Motivation
 
@@ -110,3 +110,18 @@ seeds 300 failed 0
 | M5 | the decision scan does not call it | the same test | 1 failed, 54 passed |
 
 M3-M5 run over the pool test file and the replay file (55 tests).
+
+### Review 4 (UX-1512's framing; here for room: UX-1512 and UX-1528 are at 80 lines)
+
+`badutf8.py` (breaker at a6d66a987): `token.c` writes `BST_TRACE_ELEMENT=caf\xff.bst` raw, and every reader decoded a
+line as strict UTF-8, so the helper's rows were unreadable though counted landed. `line_rows` and the memory gate's
+`_sandboxes` now decode with `replace`; the same bytes read as the same holder key (protocol page).
+
+```text
+badutf8.py cafXFF.bst plain    before: iter_jsonl_rows []  tail {}       after: ['acquire', 'release']   vault 4, balanced
+badutf8.py cafXFF.bst enospc   before: iter_jsonl_rows []  vault 2 of 4, balanced False, no leaked row
+                               after:  ['acquire'], tail ('A', 2, 'caf\ufffd.bst'), leaked 2, vault 4, balanced True
+```
+
+Red, strict decode back in `line_rows`: 4 failed (`raw_byte_in_an_element[written]`, `[refused]`, the shell row under
+dash and bash); in `_sandboxes`: 1 failed (`the_memory_gate_reads_a_decision_row_with_a_raw_byte`).

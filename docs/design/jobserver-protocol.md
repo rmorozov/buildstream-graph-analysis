@@ -60,10 +60,12 @@ parses (it was written); a torn one waits for the next row's newline. bash line-
 `_common.sh`'s row leaves it as two writes, its leading newline alone, and another writer's row can
 land between them: objects side by side on one line are each a row.
 
-A row is UTF-8. `token.c` and `_common.sh` write a string's bytes above `0x7f` as they are, which
-keeps any byte an element name holds; `pool.py` and `bwrap_shim.py` escape them. So every reader
-reads bytes and decodes each line alone: a row cut inside a multibyte character is one malformed
-line, never an error. `_common.sh` escapes `"` and `\` and writes a control character as `?`.
+A row is UTF-8 where its writer can make it so. `token.c` and `_common.sh` write a string's bytes
+above `0x7f` as they are (the build sets `BST_TRACE_ELEMENT`, and it need not be UTF-8); `pool.py`
+and `bwrap_shim.py` escape them. So every reader reads bytes and decodes each line alone, a byte
+that is not UTF-8 replaced by U+FFFD: a written row is read whatever bytes it holds, the same bytes
+read as the same holder key, and a row cut inside a character still never parses. `_common.sh`
+escapes `"` and `\` and writes a control character as `?`.
 
 ### Controller actions
 

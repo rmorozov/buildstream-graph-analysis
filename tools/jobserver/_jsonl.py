@@ -22,13 +22,11 @@ _DECODER = json.JSONDecoder()
 
 
 def line_rows(line: bytes) -> list:
-    """Each JSON value on one line, then None for a remainder that does not parse. Bytes, decoded per line, so a
-    row torn inside a UTF-8 character is one malformed row; values side by side are rows a split write put on
-    one line (bash flushes a row's leading newline alone), each read (UX-1512 review 3)."""
-    try:
-        text = line.decode("utf-8")
-    except UnicodeDecodeError:
-        return [None]
+    """Each JSON value on one line, then None for a remainder that does not parse. Bytes, decoded per line with
+    `replace`, so a writer's raw bytes (`token.c` writes an element's as they are) never make a written row
+    unreadable, and the same bytes read as the same key; values side by side are rows a split write put on one
+    line (bash flushes a row's leading newline alone), each read (UX-1512 reviews 3, 4)."""
+    text = line.decode("utf-8", "replace")
     rows: list = []
     at, end = 0, len(text)
     while True:

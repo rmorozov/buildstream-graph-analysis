@@ -196,7 +196,7 @@ class MemoryGate:
             return sandboxes
         for line in lines:
             try:
-                row = json.loads(line)
+                row = json.loads(line.decode("utf-8", "replace"))  # the pool's rule: a raw byte never hides a row
             except ValueError:
                 continue
             if isinstance(row, dict) and isinstance(row.get("pid"), int) and row.get("element"):

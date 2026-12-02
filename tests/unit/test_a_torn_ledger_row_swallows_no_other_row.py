@@ -20,7 +20,7 @@ import time
 import pytest
 import token_fault
 
-from tools.jobserver import pool
+from tools.jobserver import memory, pool
 from tools.jobserver._jsonl import iter_jsonl_rows
 from tools.jobserver.ledger import read_jobserver_ledger
 from tools.native_trace import bwrap_shim
@@ -374,3 +374,50 @@ def test_rows_a_split_write_put_on_one_line_are_each_read(tmp_path):
     assert list(iter_jsonl_rows(str(ledger))) == rows and scanned + later == rows, ledger.read_bytes()
     assert pool._complete_rows(str(ledger), 0)[0] == rows
     assert tail.refresh() == pool._HolderTail(str(ledger)).refresh() == {(1, "", ""): ("t", 1, "")}
+
+
+RAW = os.fsdecode(b"caf\xff.bst")  # not UTF-8: the build sets `BST_TRACE_ELEMENT`, and its bytes reach the row
+
+
+@pytest.mark.parametrize("release", ["written", "refused"])
+def test_a_raw_byte_in_an_element_hides_no_row(tmp_path, helper, release):
+    """The fourth review's `badutf8.py`: `token.c` writes `caf\\xff.bst` as it is. Every reader reads its rows, the
+    tail joins acquire and release on one key, and a refused release (ENOSPC's shape) is refunded once."""
+    fifo, vault, ledger, controller = _controller(tmp_path)
+    argv = [helper, "run", "--tool", "A", "--cap", "2", "--", "sleep", "0.5"]
+    proc = subprocess.Popen(argv, env=_env(fifo, ledger) | {"BST_TRACE_ELEMENT": RAW}, stderr=subprocess.PIPE)
+    _wait_for(ledger, b'"acquire"', proc)
+    if release == "refused":
+        size = ledger.stat().st_size
+        resource.prlimit(proc.pid, resource.RLIMIT_FSIZE, (size, size))
+    assert proc.wait(10) == (0 if release == "written" else 1), proc.stderr.read() if proc.stderr else ""
+    events = [row["event"] for row in read_jobserver_ledger(str(ledger)) if row.get("tool") == "A"]
+    assert events == (["acquire", "release"] if release == "written" else ["acquire"]), ledger.read_bytes()
+    assert {held[2] for held in pool._HolderTail(str(ledger)).refresh().values()} == (
+        set() if release == "written" else {"caf\ufffd.bst"}
+    )
+    controller.stop()
+    leaked = [row["tokens"] for row in read_jobserver_ledger(str(ledger)) if row.get("event") == "leaked"]
+    assert leaked == ([] if release == "written" else [2]), ledger.read_bytes()
+    assert _books(ledger, vault) == (WIDTH - 1, WIDTH - 1, 0, True), ledger.read_bytes()
+
+
+@pytest.mark.parametrize("shell", ["dash", "bash"])
+def test_a_shell_row_with_a_raw_byte_is_read(tmp_path, shell):
+    """`bga_ledger` writes a raw byte as it is, as `token.c` does; the readers read the row, the byte replaced."""
+    if not shutil.which(shell):
+        pytest.skip("this shell is not installed on the host")
+    ledger, common = tmp_path / "ledger.jsonl", os.path.join(REPO, "tools/native_trace/wrappers/_common.sh")
+    env = {**os.environ, "BST_TRACE_JOBSERVER_LEDGER": str(ledger), "BST_TRACE_ELEMENT": RAW}
+    subprocess.run([shell, "-c", f". {common}; bga_tool=make; bga_ledger unavailable"], env=env, check=True)
+    assert b"caf\xff.bst" in ledger.read_bytes()
+    assert [row["element"] for row in iter_jsonl_rows(str(ledger))] == ["caf\ufffd.bst"]
+    assert [row["element"] for row in pool._complete_rows(str(ledger), 0)[0]] == ["caf\ufffd.bst"]
+
+
+def test_the_memory_gate_reads_a_decision_row_with_a_raw_byte(tmp_path):
+    """The memory gate's own two readers of the decisions file take the same rule."""
+    decisions = tmp_path / "decisions.jsonl"
+    decisions.write_bytes(b'{"pid": 5, "element": "caf\\xff.bst"}\n'.replace(b"\\xff", b"\xff"))
+    gate = memory.MemoryGate(str(tmp_path / "trace.log"), str(decisions), lambda: None)
+    assert gate._sandboxes() == memory.follow_sandbox_roots(str(decisions), 0)[0] == {5: "caf\ufffd.bst"}

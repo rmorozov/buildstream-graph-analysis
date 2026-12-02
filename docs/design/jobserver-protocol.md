@@ -1,6 +1,6 @@
 # The jobserver protocol
 
-**Version:** 1
+**Version:** 2
 
 The pool's contract: who moves tokens, what each actor writes to the one
 ledger, how a client finds the pool, and what must hold when it stops.
@@ -30,8 +30,8 @@ at `ceiling - 1` unless `--jobserver-seed` clamps it lower.
 | wrapper client | `token.c`, `wrappers/_common.sh` | In a sandbox the wrapper execs `bga-token` (`$BGA_TOKEN`) in its own pid. It blocks `CHLD` and every catchable signal whose default kills (signal(7)'s Term and Core rows, realtime too, less `KILL` and the faults `SEGV` `BUS` `ILL` `FPE` `TRAP` `SYS`), waits up to `BGA_WRAPPER_ACQUIRE_MS` for the vault, reads the tool's tokens in one `read`, writes an `acquire` row, forks the tool, writes `release`, then writes back the bytes it read. A signal is forwarded to the tool and re-raised once the bytes are home; its own `SIGXFSZ` or `SIGPIPE` on a ledger append is the row refused (`EFBIG`, `EPIPE`) |
 | `PoolController` | `pool.py` | Owns the pool size. Every 0.25 s writes one control row and moves the pool by at most one token (`add`, `withdraw`); every 1 s audits leaks unless a `Broker` exists |
 | `Broker` | `pool.py` | Needs `--plan`. Every 0.1 s moves what the vault holds into the proxy FIFO of the running element with the least slack, drains a proxy when its sandbox exits, and is then the sole auditor of wrapper holders |
-| `AdmissionBroker` | `pool.py` | Ranks the sandbox starts waiting on an admission token (`bwrap_shim.py`) by slack and grants one token per request through the element's own admission FIFO |
-| admission client | `bwrap_shim.py` | Takes one token before `bwrap` starts, via the `AdmissionBroker` or the raw vault on timeout; writes `admission_wait`; returns the token, or names its refusal |
+| `AdmissionBroker` | `pool.py` | Ranks the sandbox starts waiting on an admission token (`bwrap_shim.py`) by slack and grants one token per request through the element's own admission FIFO; on a withdrawn request drains that FIFO's surplus back |
+| admission client | `bwrap_shim.py` | Takes one token before `bwrap` starts, via the `AdmissionBroker` or, after a 5 s timeout, one empty read and its `withdraw` row, the raw vault; writes `admission_wait`; returns the token, or names its refusal |
 | leak audit | `PoolController.audit_leaks`, `Broker._audit_wrapper_leaks` | Finds an `acquire` row with no `release`, `leaked` or `closed` row whose holder is gone, and writes the tokens back |
 | `PoolShutdown` | `pool.py` | The one stop order: admission, then controller, then broker, so every writer of the vault has stopped before the last `final` row counts it |
 
@@ -101,6 +101,8 @@ a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 | `admission_wait` | admission client | `bwrap_shim.py` | `element`, `pid`, `wait_us`, `t` |
 | `admission_release_refused` | admission client | `bwrap_shim.py` | `element`, `pid`, `tokens` (always 1), `error`, `t` |
 | `admission_grant` | `AdmissionBroker` | `pool.py` | `element`, `pid`, `t` |
+| `withdraw` | admission client | `bwrap_shim.py` | `element`, `pid`, `t`: a `requests.jsonl` row, never the ledger's (below) |
+| `admission_withdrawn` | `AdmissionBroker` | `pool.py` | `element`, `pid`, `tokens`, `t`: a `withdraw` applied; `tokens` drained from the element's admission FIFO (its surplus), held and sent home |
 | `grant` | `Broker` | `pool.py` | `element`, `tokens`, `t`: tokens landed in the element's proxy |
 | `memory_withheld` | `Broker` | `pool.py` | `element`, `tokens`, `mem_available`, `peak_rss`, `reserved`, `t`: a grant refused for memory |
 | `drain` | `Broker` | `pool.py` | `element`, `tokens`, `t`, `shortfall`: the first refill of a proxy's unspent tokens to the vault |
@@ -109,12 +111,35 @@ a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 | `leaked` | leak audit, `Broker` | `pool.py` | `pid`, `tokens`, `t`, `inv`, `pidns`, `shortfall`, and by writer: controller audit `tool`, no `element`; broker audit of a running element's holder `element`, no `tool`; broker audit of any other holder `tool`, `element: null`; sandbox exit `element`, `pid: null`, no `tool`. Refilled tokens of a holder that never closed |
 | `surplus` | `PoolController`, `Broker` | `pool.py` | controller: `tokens`, `pool`, `t`, once per growth; broker: `element`, `tokens`, `t`. Tokens that exist beyond what was lent: minted by a client, never absorbed |
 | `shortfall` | `Broker`, `AdmissionBroker` | `pool.py` | `tokens`, `t`: tokens read off the vault that it refused back, held and sent again |
+| `malformed_rows` | `Broker`, `AdmissionBroker` | `pool.py` | `file` (`decisions` or `requests`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost |
 | `error` | every worker loop, `PoolShutdown` | `pool.py` | `loop` (`pool`, `audit`, `broker`, `admission`, or `<loop>-stop`), `error` (cut at 200 characters), `t`, `repeats` when the same error recurred |
 | `final` | `PoolController`, `Broker` | `pool.py` | the books at stop, below |
 
 A `leaked` row from a sandbox exit has `pid: null` and never closes a
 holder; the audit's `leaked` row repeats `inv` and `pidns` so it closes the
 `acquire` it refunds. A `shortfall` field on `leaked` leaves the rest owed.
+
+## The shim files
+
+Beside the ledger, a shim writes three things the brokers read; each JSONL file is read in complete rows
+only, from where the last read stopped, so a row still being written waits for the next poll; a complete
+line that is no JSON object is skipped and counted in a `malformed_rows` row.
+
+| File | Where | Writer | Content |
+|---|---|---|---|
+| decisions | `BST_TRACE_JOBSERVER_DECISIONS` | `bwrap_shim.py`, before `bwrap` runs | one row per sandbox: `element`, `max_jobs`, `decision`, `kind`, `policy`, `pid`; the `Broker` notes the element running unless `decision` is `pinned` |
+| `<element>.done` | `BST_TRACE_PROXY_DIR` | `bwrap_shim.py`, after `waitpid` | empty; the `Broker` drains the element's proxy once per element |
+| `requests.jsonl` | `BST_TRACE_ADMISSION_BROKER_DIR` | admission client | a request `{element, pid, t}`, then, if no grant came in 5 s and one more read found none, `{event: withdraw, element, pid, t}` |
+| `<element>.fifo` | `BST_TRACE_ADMISSION_BROKER_DIR` | `AdmissionBroker` | the element's admission FIFO, shared by every shim of that element: one token per granted request |
+
+A shim whose request the disk refused does not wait: a token in its FIFO is another request's. A shim
+that times out reads its FIFO once without blocking (a byte admits it, and it writes no `withdraw`), else
+appends `withdraw`, closes the FIFO and blocks on the vault: a `withdraw` row is a request that reads no
+more. Tokens are one per element, not per shim, so the `AdmissionBroker` keeps, per element, the tokens
+it put in the FIFO and has not drained at most its requests no `withdraw` closed. A `withdraw` closes that
+request if still pending, else a pending one of its element (a sibling read its grant), else drains the
+one token now surplus, before the tick's grants. A `withdraw` the disk refused leaves at most one token in
+that FIFO until stop drains every admission FIFO.
 
 ## Auth styles
 
@@ -142,7 +167,8 @@ element and not yet refunded, `O` owed for dead holders. After every step:
 V + sum(P) + H  <=  pool  <=  ceiling - 1
 ```
 
-At quiescence the sum is equal, `V + sum(P) + H + U + D + O == pool`. An
+At quiescence the sum is equal, `V + sum(P) + H + U + D + O == pool`, and an admission FIFO holds at most one
+token per request of its element no `withdraw` has closed and no token has admitted. An
 `acquire` the ledger refused opens no holder: the helper writes its bytes back
 itself, so no term counts them. No token is minted (`surplus` names one that was) and none is lost without a
 row. Nothing moves after the `final` row.

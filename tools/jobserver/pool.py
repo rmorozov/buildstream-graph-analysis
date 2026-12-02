@@ -7,6 +7,7 @@ rather than imported, so the pool never reaches back for them.
 """
 
 import array
+import collections
 import contextlib
 import dataclasses
 import errno
@@ -293,6 +294,33 @@ def _append_row(path: Optional[str], row: dict) -> bool:
     return True
 
 
+def _complete_rows(path: str, offset: int) -> tuple[list, int]:
+    """UX-1531: one entry per complete line from byte `offset` (its JSON object, else None) and the offset
+    after the last newline; a torn last row is left for the next poll. An unreadable file reads as nothing new."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(offset)
+            data = handle.read()
+    except OSError:
+        return [], offset
+    end = data.rfind(b"\n") + 1
+    rows = []
+    for line in data[:end].splitlines():
+        try:
+            row = json.loads(line) if line.strip() else None
+        except ValueError:
+            row = None
+        rows.append(row if isinstance(row, dict) else None)
+    return rows, offset + end
+
+
+def _log_malformed(owner, file: str, rows: list) -> None:
+    """UX-1531: a complete line that is no JSON object - a short write's remnant joined to the next row - is
+    lost; a `malformed_rows` row names how many, so the loss is never silent."""
+    if lost := rows.count(None):
+        owner._log({"event": "malformed_rows", "file": file, "rows": lost, "t": time.time()})
+
+
 def _error_text(exc: Exception) -> str:
     try:
         return f"{type(exc).__name__}: {exc}"[:_ERROR_TEXT_MAX]
@@ -488,12 +516,13 @@ class _HolderTail:
         self.seen = False  # UX-1528: the path existed at some open, read or not
         self.last_line = b""  # the read file's bytes before `offset`'s newline, up to 64
         self.outstanding: dict[tuple, tuple[str, int, str]] = {}
+        self._prior: dict[tuple, int] = {}  # UX-1532: a reused key's tokens its earlier, unclosed holders owe
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         try:
             with open(self.path, "rb") as handle:
                 if not self._same_file(handle):
-                    self.offset, self.last_line, self.outstanding = 0, b"", {}
+                    self.offset, self.last_line, self.outstanding, self._prior = 0, b"", {}, {}
                 self.inode = os.fstat(handle.fileno()).st_ino
                 handle.seek(self.offset)
                 carry = b""
@@ -533,9 +562,14 @@ class _HolderTail:
             event = row["event"]
             key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
             if event == "acquire":
-                self.outstanding[key] = (row["tool"], int(row["tokens"]), str(row.get("element") or ""))
+                earlier = None if key[1] else self.outstanding.get(key)  # a sandbox's exit refund repays its own
+                self._prior[key] = earlier[1] if earlier else 0  # UX-1532: a reused host pid's dead holder still owes
+                tokens = int(row["tokens"]) + self._prior[key]
+                self.outstanding[key] = (row["tool"], tokens, str(row.get("element") or ""))
             elif event in ("release", "leaked", "closed"):
-                held = self.outstanding.pop(key, None)
+                held, prior = self.outstanding.pop(key, None), self._prior.pop(key, 0)
+                if held and prior and event == "release":  # a release closes the newest acquire alone
+                    self.outstanding[key] = (held[0], prior, held[2])
                 short = row.get("shortfall") if event == "leaked" else None
                 if held and isinstance(short, int) and short > 0:  # UX-1457: a partial refill still owes the rest
                     self.outstanding[key] = (held[0], short, held[2])
@@ -1165,7 +1199,7 @@ class Broker:
         self.pid_to_element: dict = {}
         self._pid_map_interval_s = 1.0
         self._pid_map_read_at = 0.0
-        self._decisions_read = 0
+        self._decisions_read = self._decisions_offset = 0  # complete rows; the byte after the last
         self._done_seen: set = set()
         self._done_lock = threading.Lock()
         self._booked: set = set()  # (element, cause): an exit debt's incident row already written
@@ -1453,23 +1487,13 @@ class Broker:
     def _scan_decisions(self) -> None:
         if not self.decisions_path:
             return
-        try:
-            with open(self.decisions_path, encoding="utf-8") as handle:
-                lines = handle.readlines()
-        except OSError:
-            return
-        for line in lines[self._decisions_read :]:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            element, decision = row.get("element"), row.get("decision")
+        rows, self._decisions_offset = _complete_rows(self.decisions_path, self._decisions_offset)
+        _log_malformed(self, "decisions", rows)
+        for row in rows:
+            element, decision = (row.get("element"), row.get("decision")) if row else (None, None)
             if element and decision and decision != JOBSERVER_PINNED:
                 self.note_running(element, row.get("max_jobs"))
-        self._decisions_read = len(lines)
+        self._decisions_read += len(rows)
 
     def _scan_done(self) -> None:
         if not self.proxies_dir:
@@ -1672,8 +1696,13 @@ class AdmissionBroker:
         self.median_slack = statistics.median(self.plan.values()) if self.plan else 0
         self.requests_path = requests_path
         self.ledger_path = ledger_path
-        self._requests_read = 0
+        self._requests_read = self._requests_offset = 0  # complete rows; the byte after the last
         self._pending: list[dict] = []
+        # UX-1527: per element, tokens put in its FIFO and not drained never exceed requests no withdraw closed
+        self._asked: collections.Counter = collections.Counter()  # element -> requests read, not withdrawn
+        self._sent: collections.Counter = collections.Counter()  # element -> tokens put in its FIFO, not drained
+        self._open: collections.Counter = collections.Counter()  # (element, pid) -> requests read, not withdrawn
+        self._withdrawn: list = []  # (element, pid) of withdraw rows read and not yet drained for
         self.grants = 0
         self.unsent = 0  # UX-1462 review 3: read from the vault, refused on the way back
         self.unknown: Optional[str] = None  # UX-1462 review 5: why its stop could not count every token
@@ -1690,24 +1719,61 @@ class AdmissionBroker:
         _append_row(self.ledger_path, row)
 
     def _scan_requests(self) -> None:
-        try:
-            with open(self.requests_path, encoding="utf-8") as handle:
-                lines = handle.readlines()
-        except OSError:
-            return
-        for line in lines[self._requests_read :]:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            element, pid = row.get("element"), row.get("pid")
+        rows, self._requests_offset = _complete_rows(self.requests_path, self._requests_offset)
+        _log_malformed(self, "requests", rows)
+        for row in rows:
+            element, pid = (row.get("element"), row.get("pid")) if row else (None, None)
             if element is None or pid is None:
                 continue
+            if row.get("event") == "withdraw":
+                self._withdraw(element, pid)
+                continue
+            self._open[element, pid] += 1
+            self._asked[element] += 1
             self._pending.append({"element": element, "pid": pid, "t": row.get("t", 0.0)})
-        self._requests_read = len(lines)
+        self._requests_read += len(rows)
+
+    def _withdraw(self, element: str, pid) -> None:
+        """UX-1527: a withdrawn shim reads its FIFO no more: its request leaves `_pending` if there, and
+        `_trim_pending` and `_drain_withdrawn` take what its element's other requests no longer need."""
+        if not self._open[element, pid]:
+            return  # closes no request read
+        self._open[element, pid] -= 1
+        self._asked[element] -= 1
+        own = [r for r in self._pending if (r["element"], r["pid"]) == (element, pid)]
+        if own:
+            self._pending.remove(own[-1])
+        self._withdrawn.append((element, pid))
+
+    def _drain_withdrawn(self) -> None:
+        """UX-1527: each withdraw drains its element's surplus (`_sent` over `_asked`) into unsent; a read
+        failing past its tries raises and the drain waits for the next tick."""
+        while self._withdrawn:
+            element, pid = self._withdrawn[0]
+            fd, drained = self.proxy_fds.get(element), 0
+            while fd is not None and self._sent[element] > self._asked[element]:
+                got = len(_read_tokens(fd, self._sent[element] - self._asked[element]))
+                if not got:
+                    break
+                self.unsent += got
+                self._sent[element] -= got
+                drained += got
+            self._withdrawn.pop(0)
+            row = {"event": "admission_withdrawn", "element": element, "pid": pid, "tokens": drained}
+            self._log(row | {"t": time.time()})
+
+    def _trim_pending(self) -> None:
+        """UX-1527: an element's pending requests never outnumber its requests no token covers (`_asked` less
+        `_sent`); the latest go - a sibling read the token one of them was waiting for."""
+        room: dict = {}
+        kept = []
+        for request in self._pending:
+            element = request["element"]
+            room.setdefault(element, self._asked[element] - self._sent[element])
+            if room[element] > 0:
+                kept.append(request)
+                room[element] -= 1
+        self._pending = kept
 
     def tick(self) -> None:
         """One control step: rank everything still pending by slack (ties,
@@ -1717,20 +1783,19 @@ class AdmissionBroker:
         a later, least-slack arrival would then never overtake an
         earlier, high-slack one."""
         _send_home(self)
-        self._scan_requests()
-        if not self._pending:
-            return
         carried = self.unsent
-        if not _drain_vault(self):
-            return
-        order = sorted(self._pending, key=lambda request: (self.slack_for(request["element"]), request["t"]))
-        for request in order:
+        self._scan_requests()
+        self._drain_withdrawn()  # one thread: every earlier grant has landed, so each byte is drained or read once
+        self._trim_pending()
+        rank = sorted(self._pending, key=lambda request: (self.slack_for(request["element"]), request["t"]))
+        for request in rank if self._pending and _drain_vault(self) else []:
             if self.unsent <= 0:
                 break
             fd = self.proxy_fds.get(request["element"])
             if fd is None or _put_tokens(fd, 1).unsent:
                 continue
             self.unsent -= 1
+            self._sent[request["element"]] += 1
             self._pending.remove(request)  # at once: a tick that raises later never admits it twice
             self.grants += 1
             self._log(

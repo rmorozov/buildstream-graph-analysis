@@ -3,16 +3,18 @@
 returned more than it was granted grew the pool for the rest of the run,
 and nothing said so. The broker now returns only what it granted and
 logs the rest as `surplus`; `PoolController` names any vault reading
-above the pool it tracks. A seeded random walk drives grant, client
-take/return, crash and done against real FIFOs and checks the sum.
+above the pool it tracks. UX-1510: a seeded walk of every actor on its
+own thread under faults (`tests/jobserver_harness.py`) checks the sum.
 """
 
+import ast
 import json
 import os
-import random
+import pathlib
 
 import pytest
 
+from tests import jobserver_harness
 from tools.jobserver import pool
 
 CEILING = 6
@@ -85,39 +87,188 @@ class TestThePoolControllerNamesAVaultAboveItsPool:
 
 
 @pytest.mark.parametrize("seed", range(20))
-def test_a_random_walk_keeps_the_sum_at_the_ceiling(tmp_path, seed):
-    """Client takes and honest returns, crashes, minted returns, ticks, done:
-    vault + proxies + held == ceiling - 1 plus what running elements minted,
-    after every step; at the end every token is home and none minted."""
-    rng = random.Random(seed)
-    elements = ("a.bst", "b.bst", "c.bst")
-    broker, vault, proxies, ledger = _broker(tmp_path, elements)
-    held = dict.fromkeys(elements, 0)
-    minted = dict.fromkeys(elements, 0)
-    running = set()
-    for _ in range(400):
-        element = rng.choice(elements)
-        step = rng.random()
-        if element not in running and step < 0.3:
-            broker.note_running(element)
-            running.add(element)
-        elif element in running and step < 0.55 and pool._readable_tokens(proxies[element]):
-            os.read(proxies[element], 1)
-            held[element] += 1
-        elif element in running and step < 0.75 and held[element]:
-            os.write(proxies[element], b"+")
-            held[element] -= 1
-        elif element in running and step < 0.8:
-            os.write(proxies[element], b"+")  # a buggy client mints one
-            minted[element] += 1
-        elif element in running and step < 0.9:
-            broker.note_done(element)  # whatever it still held dies with the sandbox
-            running.discard(element)
-            held[element] = minted[element] = 0
-        broker.tick()
-        in_proxies = sum(pool._readable_tokens(fd) for fd in proxies.values())
-        total = pool._readable_tokens(vault) + in_proxies + sum(held.values())
-        assert total == CEILING - 1 + sum(minted.values())
-    for element in list(running):
-        broker.note_done(element)
-    assert pool._readable_tokens(vault) == CEILING - 1, "every token home, none minted"
+def test_a_seeded_walk_of_every_actor_under_faults_conserves_the_pool(tmp_path, monkeypatch, seed):
+    """300 seeded steps of the real actors and the client model, faults at their sites, then stop and
+    close: the harness checks the invariant after every step and each final row as it lands."""
+    harness = jobserver_harness.walk(tmp_path, monkeypatch, seed, steps=300)
+    assert harness.judged["quiescent"] > 0 and harness.judged["final"] > 0, "a walk that judged nothing"
+
+
+#: Defects the walk found, each kept out of it by name (`Harness.unfaulted`, `exit_undecided`,
+#: `rerun_proxied`) until its own row fixes it: these assert the harness's verdict, red once fixed.
+Violation = jobserver_harness.Violation
+
+
+def _one(tmp_path, monkeypatch, **kwargs):
+    return jobserver_harness.Harness(
+        tmp_path, monkeypatch, **{"elements": ("a.bst",), "ceiling": 4, "admission": False} | kwargs
+    )
+
+
+def test_a_failed_re_read_after_the_liveness_test_refunds_a_holder_that_released(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch, solo=True)
+    holder = harness.spawn()
+    harness.take(holder, 3)
+    harness.acquire(holder)
+    harness.run_to("audit", "kill")
+    harness.finish_client(holder)  # release row, bytes back, exit
+    with pytest.raises(Violation, match=r"refunded 3 for \('c', 0\), which lost 0"):
+        harness.run_to("audit", "open", "refresh", fault="EIO")  # `refresh` answers with the tail it read last
+        harness.tick("audit")
+
+
+def test_a_failed_read_at_a_sandbox_exit_leaves_its_paid_holders_to_be_refunded_again(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch, ceiling=5)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")  # granted 3
+    holder = harness.spawn("a.bst")
+    harness.take(holder, 2)
+    harness.acquire(holder)
+    harness.exit_sandbox("a.bst")
+    with pytest.raises(Violation, match=r"refunded 4 for \('E', 'a.bst'\), which lost 2"):
+        harness.run_to("broker", "open", "refresh", fault="EIO")  # `_close_holders_of` closes none
+        harness.tick("broker")  # the audit pays the exit refund's 2 again
+
+
+def test_a_sandbox_that_starts_and_exits_inside_one_poll_is_granted_after_its_exit(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch)
+    harness.run_to("broker", "listdir")  # this poll read the decisions file before a.bst's row
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.exit_sandbox("a.bst")
+    harness.tick("broker")  # its `.done`: nothing granted yet, nothing drained
+    harness.tick("broker")  # its decision row: running again
+    assert harness.broker.granted["a.bst"] == 3 and harness.count(harness.vault) == 0
+    with pytest.raises(Violation, match="surplus 3 > the 0 clients minted"):
+        harness.stop()
+
+
+def test_a_second_sandbox_of_one_element_is_never_drained(tmp_path, monkeypatch):
+    harness = _one(tmp_path, monkeypatch)
+    for _run in range(2):
+        harness.start_sandbox("a.bst")
+        harness.admit("a.bst", via=None)
+        harness.tick("broker")  # granted 3
+        harness.exit_sandbox("a.bst")
+        harness.tick("broker")  # the second `.done` is the first's name: `_exit_once` passes it
+    with pytest.raises(Violation, match="surplus 3 > the 0 clients minted"):
+        harness.stop()
+
+
+PAUSED, UNFAULTED = "paused, interleaved and faulted", "paused and interleaved: a fault is its defect test's"
+_RETRIED = "paused and interleaved: its one error, EINTR, Python retries (PEP 475)"
+_SETUP = "setup: the test's thread, before any actor starts"
+_PATH = "a path string: no syscall"
+_TABLE = "behind `_pid_namespace_members`: the virtual process table replaces it"
+_CLOSE = "patched to record the close: no token moves at one"
+
+#: Every syscall-shaped call in `pool.py` - `os.*`, `fcntl.*`, `select.*`, `open` - by (qualname, call): how
+#: many, and how the walk meets it. A site not named here, or named with another count, is red.
+_SITES = {
+    ("<module>", "os.sysconf"): (1, "import time: a constant"),
+    ("open_jobserver", "os.path.join"): (1, _PATH),
+    ("open_jobserver", "os.mkfifo"): (1, _SETUP),
+    ("open_jobserver", "os.open"): (1, _SETUP),
+    ("open_jobserver", "os.close"): (2, _SETUP),
+    ("open_jobserver", "os.remove"): (2, _SETUP),
+    ("open_jobserver", "fcntl.ioctl"): (1, _SETUP),
+    ("_put_tokens", "os.write"): (1, PAUSED),
+    ("_put_tokens", "select.poll"): (1, _RETRIED),
+    ("_read_tokens", "os.read"): (1, PAUSED),
+    ("_count_tokens", "fcntl.ioctl"): (1, PAUSED),
+    ("_append_row", "open"): (1, PAUSED),
+    ("_thread_exits", "os.close"): (1, _CLOSE),
+    ("_fit_pipe", "fcntl.fcntl"): (2, _SETUP),
+    ("_readable_tokens", "fcntl.ioctl"): (1, PAUSED),
+    ("close_jobserver", "os.close"): (1, "the tracer's teardown: the walk's is `PoolShutdown.close`"),
+    ("close_jobserver", "os.remove"): (1, "the tracer's teardown: the walk's is `PoolShutdown.close`"),
+    ("PoolShutdown.close", "os.close"): (1, _CLOSE),
+    ("read_plan_slack", "open"): (1, "the tracer's plan reader: no actor calls it"),
+    ("read_plan_peak_rss", "open"): (1, "the tracer's plan reader: no actor calls it"),
+    ("read_mem_available_bytes", "open"): (1, "reached only with a `peak_rss` plan: the walk grants without one"),
+    ("read_psi_some_avg10", "open"): (1, PAUSED),
+    ("create_jobserver_proxies", "os.makedirs"): (2, _SETUP),
+    ("create_jobserver_proxies", "os.path.join"): (1, _PATH),
+    ("create_jobserver_proxies", "os.path.dirname"): (1, _PATH),
+    ("create_jobserver_proxies", "os.mkfifo"): (1, _SETUP),
+    ("create_jobserver_proxies", "os.open"): (1, _SETUP),
+    ("create_jobserver_proxies", "os.set_blocking"): (1, _SETUP),
+    ("_HolderTail.refresh", "open"): (1, UNFAULTED),
+    ("_HolderTail.refresh", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
+    ("_HolderTail._same_file", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
+    ("_nspid", "open"): (1, _TABLE),
+    ("_scan_one", "os.stat"): (1, _TABLE),
+    ("_scan_one", "os.readlink"): (1, _TABLE),
+    ("_pid_namespace_members", "os.getuid"): (1, _TABLE),
+    ("_pid_namespace_members", "os.listdir"): (1, _TABLE),
+    ("_host_pid_namespace", "os.readlink"): (1, "patched to the host's namespace: a constant"),
+    ("_holder_is_gone", "os.kill"): (1, PAUSED),
+    ("_is_zombie", "open"): (1, PAUSED),
+    ("PoolController.__init__", "os.cpu_count"): (1, _SETUP),
+    ("PoolController.__init__", "os.path.exists"): (2, _SETUP),
+    ("PoolController.__init__", "open"): (1, _SETUP),
+    ("PoolController.__init__", "os.set_blocking"): (1, _SETUP),
+    ("PoolController._try_withdraw", "os.read"): (1, PAUSED),
+    ("Broker.__init__", "os.set_blocking"): (1, _SETUP),
+    ("Broker._drain_proxy", "os.read"): (1, PAUSED),
+    ("Broker._scan_decisions", "open"): (1, PAUSED),
+    ("Broker._scan_done", "os.listdir"): (1, PAUSED),
+    ("AdmissionBroker.__init__", "os.set_blocking"): (1, _SETUP),
+    ("AdmissionBroker._scan_requests", "open"): (1, PAUSED),
+}
+
+
+def _syscall_sites():
+    found = {}
+
+    def visit(node, scope):
+        for child in ast.iter_child_nodes(node):
+            inner = scope
+            if isinstance(child, (ast.FunctionDef, ast.ClassDef)):
+                inner = child.name if scope == "<module>" else f"{scope}.{child.name}"
+                if isinstance(node, ast.FunctionDef):
+                    inner = f"{scope}.<locals>.{child.name}"
+            if isinstance(child, ast.Call):
+                call = ast.unparse(child.func)
+                if call == "open" or call.split(".")[0] in ("os", "fcntl", "select"):
+                    found[(scope, call)] = found.get((scope, call), 0) + 1
+            visit(child, inner)
+
+    visit(ast.parse(pathlib.Path(pool.__file__).read_text()), "<module>")
+    return found
+
+
+def test_every_syscall_site_in_the_pool_is_paused_or_named_exempt():
+    found, named = _syscall_sites(), {site: count for site, (count, _how) in _SITES.items()}
+    new = {site: count for site, count in found.items() if named.get(site) != count}
+    assert (new, named.keys() - found.keys()) == ({}, set()), "a site the harness neither pauses nor exempts"
+
+
+def test_the_walk_interleaves_and_faults_every_paused_site(tmp_path, monkeypatch):
+    """Reached is not enough: another actor or the world moves while it waits there, and - unless its
+    defect test owns the fault - a fault lands there, over the committed seeds."""
+    wanted = {
+        site: {"reached", "interleaved"} | ({"faulted"} if how == PAUSED else set())
+        for site, (_count, how) in _SITES.items()
+        if how in (PAUSED, UNFAULTED, _RETRIED)
+    }
+    seen = {}
+    for seed in range(20):
+        with monkeypatch.context() as patch:
+            for site, marks in jobserver_harness.walk(tmp_path / str(seed), patch, seed).sites.items():
+                seen.setdefault(site, set()).update(marks)
+        short = {site: sorted(marks - seen.get(site, set())) for site, marks in wanted.items()}
+        short = {site: marks for site, marks in short.items() if marks}
+        if not short:
+            break
+    assert short == {}
+    assert jobserver_harness.Harness.unfaulted == {site for site, (_n, how) in _SITES.items() if how == UNFAULTED}
+
+
+def test_a_seed_replays_step_for_step(tmp_path, monkeypatch):
+    traces = []
+    for run in range(2):
+        with monkeypatch.context() as patch:
+            traces.append(jobserver_harness.walk(tmp_path / str(run), patch, 3).trace)
+    assert traces[0] == traces[1]

@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1450 | **Blocks:** — | **Found by:** the jobserver scenario doc, round two, 2026-12-01 | **Serves:** every jobserver capture with a token-holding wrapper, cancelled while the link step starts | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
-**Guard:** `tests/unit/test_a_wrapper_killed_mid_acquire_loses_no_token.py`
+**Guard:** `tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py` (`UX-1512` retired the file this row added: its `dd` and `date` shims no longer run)
 
 ## Motivation
 

@@ -1,0 +1,441 @@
+/* UX-1512: bga-token, the jobserver client a token-holding wrapper execs.
+ *
+ * `bga-token run --tool T --cap N --budget-ms M -- wrapper args...`: the
+ * wrapper keeps the argv work in shell and execs this in its own pid. It
+ * takes up to N tokens from the pool `MAKEFLAGS` names, appends `acquire`,
+ * forks the wrapper again with `BGA_TOKEN_GRANT=T:<this pid>:<width>`, waits
+ * for it, appends `release`, then writes back exactly the bytes it read.
+ * Every catchable signal whose default kills (`caught`, the realtime ones)
+ * and CHLD stay blocked from the first instruction to exit, so no signal
+ * lands between a read and its row or between a row and its bytes: one that
+ * arrives is forwarded to the tool and re-raised once the books close. The
+ * rows and their order are docs/design/jobserver-protocol.md;
+ * static, like the spine, because a sandbox may have no dynamic loader.
+ */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <poll.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+/* glibc 2.17 (manylinux2014) has both; the fallbacks keep an older header building. */
+#ifndef O_CLOEXEC
+#define O_CLOEXEC 02000000
+#endif
+#ifndef SIGSTKFLT
+#define SIGSTKFLT SIGHUP /* an arch without it: a repeat is a no-op */
+#endif
+#ifndef CPU_COUNT
+#define CPU_COUNT(set) 1
+#endif
+
+#define CAP_MAX 999999L
+#define ROW_MAX 8192
+#define AUTH_MAX 4096
+
+static const char *g_tool = "";
+static const char *g_ledger;
+static char g_pidns[256];
+
+/* A write's own SIGPIPE or SIGXFSZ, blocked here, is its errno (EPIPE, EFBIG), never a signal held for the tool. */
+static ssize_t quiet_write(int fd, const void *buf, size_t n)
+{
+    sigset_t before, own;
+    sigemptyset(&before);
+    sigpending(&before);
+    ssize_t w = write(fd, buf, n);
+    int e = errno, s = w < 0 && e == EPIPE ? SIGPIPE : w < 0 && e == EFBIG ? SIGXFSZ : 0;
+    if (s && !sigismember(&before, s)) {
+        struct timespec zero = {0, 0};
+        sigemptyset(&own);
+        sigaddset(&own, s);
+        sigtimedwait(&own, NULL, &zero);
+    }
+    errno = e;
+    return w;
+}
+
+static void say(const char *fmt, ...)
+{
+    char line[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    if (n > 0)
+        quiet_write(2, line, (size_t)n < sizeof line ? (size_t)n : sizeof line - 1);
+}
+
+static void put(char *row, size_t *n, const char *s)
+{
+    while (*s && *n < ROW_MAX - 1)
+        row[(*n)++] = *s++;
+}
+
+/* A JSON string body: an element name may hold a quote. */
+static void put_json(char *row, size_t *n, const char *s)
+{
+    char esc[8];
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') {
+            esc[0] = '\\';
+            esc[1] = (char)c;
+            esc[2] = 0;
+            put(row, n, esc);
+        } else if (c < 0x20) {
+            snprintf(esc, sizeof esc, "\\u%04x", c);
+            put(row, n, esc);
+        } else if (*n < ROW_MAX - 1) {
+            row[(*n)++] = (char)c;
+        }
+    }
+}
+
+/* One row, one O_APPEND write: 0 when it landed whole (or there is no ledger), -1 when it was refused. */
+static int ledger_row(const char *kind, long tokens)
+{
+    if (!g_ledger || !*g_ledger)
+        return 0;
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0)
+        ts.tv_sec = ts.tv_nsec = 0;
+    char row[ROW_MAX], num[96];
+    size_t n = 0;
+    put(row, &n, "{\"event\":\"");
+    put(row, &n, kind);
+    put(row, &n, "\",\"tool\":\"");
+    put_json(row, &n, g_tool);
+    snprintf(num, sizeof num, "\",\"pid\":%ld,\"tokens\":%ld,\"t\":%ld.%09ld,\"inv\":\"", (long)getpid(), tokens,
+             (long)ts.tv_sec, (long)ts.tv_nsec);
+    put(row, &n, num);
+    const char *inv = getenv("BST_TRACE_INVOCATION");
+    put_json(row, &n, inv ? inv : "");
+    put(row, &n, "\",\"pidns\":\"");
+    put_json(row, &n, g_pidns);
+    put(row, &n, "\",\"element\":\"");
+    const char *element = getenv("BST_TRACE_ELEMENT");
+    put_json(row, &n, element ? element : "");
+    put(row, &n, "\"}\n");
+    if (n >= ROW_MAX - 1)
+        return -1;
+    int fd = open(g_ledger, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0666);
+    if (fd < 0)
+        return -1;
+    ssize_t w = quiet_write(fd, row, n);
+    close(fd);
+    return w == (ssize_t)n ? 0 : -1;
+}
+
+static int same_fifo(const struct stat *a, const struct stat *b)
+{
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
+static int parse_int(const char *s, const char *end, long max, long *out)
+{
+    long v = 0;
+    if (s == end)
+        return -1;
+    for (; s < end; s++) {
+        if (*s < '0' || *s > '9' || v > (max - (*s - '0')) / 10)
+            return -1;
+        v = v * 10 + (*s - '0');
+    }
+    *out = v;
+    return 0;
+}
+
+static int parse_pair(const char *auth, int *r, int *w)
+{
+    const char *comma = strchr(auth, ',');
+    long a, b;
+    if (!comma || parse_int(auth, comma, INT_MAX, &a) || parse_int(comma + 1, comma + strlen(comma), INT_MAX, &b))
+        return -1;
+    *r = (int)a;
+    *w = (int)b;
+    return 0;
+}
+
+/* The one trust rule (UX-1452): the auth names one FIFO, both ends of a pair alike; `id` is that FIFO. */
+static int token_check(const char *auth, struct stat *id)
+{
+    if (strncmp(auth, "fifo:", 5) == 0)
+        return auth[5] && stat(auth + 5, id) == 0 && S_ISFIFO(id->st_mode) ? 0 : -1;
+    int r, w;
+    struct stat ws;
+    if (parse_pair(auth, &r, &w) || fstat(r, id) || fstat(w, &ws))
+        return -1;
+    return S_ISFIFO(id->st_mode) && S_ISFIFO(ws.st_mode) && same_fifo(id, &ws) ? 0 : -1;
+}
+
+/* A fresh description of the checked FIFO (UX-1337: never the one make shares), or -1 if it is not that FIFO. */
+static int vault_open(const char *auth, const struct stat *id)
+{
+    char path[64];
+    const char *p = auth + 5;
+    int r, w;
+    if (strncmp(auth, "fifo:", 5) != 0) {
+        if (parse_pair(auth, &r, &w))
+            return -1;
+        snprintf(path, sizeof path, "/proc/self/fd/%d", r);
+        p = path;
+    }
+    int fd = open(p, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    struct stat st;
+    if (fd < 0)
+        return -1;
+    if (fstat(fd, &st) != 0 || !same_fifo(&st, id)) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+/* The value of the last `--jobserver-auth=` or `--jobserver-fds=` word, as make's own clients read it. */
+static const char *last_auth(const char *flags, char *out)
+{
+    const char *found = NULL;
+    size_t len = 0;
+    while (flags && *flags) {
+        while (*flags == ' ' || *flags == '\t' || *flags == '\n')
+            flags++;
+        const char *word = flags;
+        while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
+            flags++;
+        size_t skip = 0;
+        if (strncmp(word, "--jobserver-auth=", 17) == 0)
+            skip = 17;
+        else if (strncmp(word, "--jobserver-fds=", 16) == 0)
+            skip = 16;
+        if (skip) {
+            found = word + skip;
+            len = (size_t)(flags - found);
+        }
+    }
+    if (!found || len >= AUTH_MAX)
+        return NULL;
+    memcpy(out, found, len);
+    out[len] = 0;
+    return out;
+}
+
+static long count_or(const char *s, long max, long fallback)
+{
+    long v;
+    return s && parse_int(s, s + strlen(s), max, &v) == 0 && v > 0 ? v : fallback;
+}
+
+static long cpus(void)
+{
+    cpu_set_t set;
+    if (sched_getaffinity(0, sizeof set, &set) == 0 && CPU_COUNT(&set) > 0)
+        return CPU_COUNT(&set);
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return n > 0 ? n : 1;
+}
+
+static long mono_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Up to `cap` bytes in one read, waiting at most `budget` ms for the first; another client's win is a retry. */
+static long take(int fd, char *buf, long cap, long budget)
+{
+    long deadline = mono_ms() + budget;
+    for (;;) {
+        long left = deadline - mono_ms();
+        if (left < 0)
+            return 0;
+        struct pollfd p = {fd, POLLIN, 0};
+        int r = poll(&p, 1, left > INT_MAX ? INT_MAX : (int)left);
+        if (r < 0 && errno != EINTR)
+            return 0;
+        if (r <= 0)
+            continue;
+        ssize_t n = read(fd, buf, (size_t)cap);
+        if (n > 0)
+            return n;
+        if (n == 0 || (errno != EAGAIN && errno != EINTR))
+            return 0;
+    }
+}
+
+static int give_back(int fd, const char *buf, long n)
+{
+    int tries = 0;
+    while (n > 0) {
+        ssize_t w = write(fd, buf, (size_t)n);
+        if (w > 0) {
+            buf += w;
+            n -= w;
+        } else if (w < 0 && errno == EAGAIN && tries++ < 100) {
+            struct pollfd p = {fd, POLLOUT, 0};
+            poll(&p, 1, 100);
+        } else if (!(w < 0 && errno == EINTR)) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* A held signal other than CHLD, consumed, or 0. */
+static int pending(const sigset_t *catch)
+{
+    sigset_t only = *catch;
+    struct timespec zero = {0, 0};
+    sigdelset(&only, SIGCHLD);
+    int s = sigtimedwait(&only, NULL, &zero);
+    return s > 0 ? s : 0;
+}
+
+static void reraise(int sig)
+{
+    sigset_t one;
+    signal(sig, SIG_DFL);
+    kill(getpid(), sig);
+    sigemptyset(&one);
+    sigaddset(&one, sig);
+    sigprocmask(SIG_UNBLOCK, &one, NULL);
+    _exit(128 + sig);
+}
+
+/* A signal ignored on entry stays ignored, as a shell's trap left it (nohup's HUP). */
+static void hold(sigset_t *set, int sig)
+{
+    struct sigaction sa;
+    if (sigaction(sig, NULL, &sa) == 0 && sa.sa_handler != SIG_IGN)
+        sigaddset(set, sig);
+}
+
+static int usage(void)
+{
+    fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n", stderr);
+    return 2;
+}
+
+int main(int argc, char **argv)
+{
+    /* signal(7)'s Term and Core defaults but KILL and the synchronous faults (SEGV BUS ILL FPE TRAP SYS). */
+    static const int caught[] = {SIGHUP,  SIGINT,  SIGQUIT,   SIGABRT, SIGUSR1, SIGUSR2, SIGPIPE, SIGALRM,
+                                 SIGTERM, SIGSTKFLT, SIGXCPU, SIGXFSZ, SIGVTALRM, SIGPROF, SIGIO, SIGPWR};
+    sigset_t catch, old;
+    struct sigaction chld;
+    sigemptyset(&catch);
+    sigaddset(&catch, SIGCHLD);
+    for (size_t k = 0; k < sizeof caught / sizeof caught[0]; k++)
+        hold(&catch, caught[k]);
+    for (int s = SIGRTMIN; s <= SIGRTMAX; s++)
+        hold(&catch, s);
+    sigprocmask(SIG_BLOCK, &catch, &old);
+    sigaction(SIGCHLD, NULL, &chld);
+    signal(SIGCHLD, SIG_DFL);
+
+    const char *cap_s = NULL, *budget_s = NULL;
+    int i = 2;
+    if (argc < 2 || strcmp(argv[1], "run") != 0)
+        return usage();
+    for (; i < argc && strcmp(argv[i], "--") != 0; i += 2) {
+        if (i + 1 >= argc)
+            return usage();
+        if (strcmp(argv[i], "--tool") == 0)
+            g_tool = argv[i + 1];
+        else if (strcmp(argv[i], "--cap") == 0)
+            cap_s = argv[i + 1];
+        else if (strcmp(argv[i], "--budget-ms") == 0)
+            budget_s = argv[i + 1];
+        else
+            return usage();
+    }
+    if (i + 1 >= argc)
+        return usage();
+    char **cmd = argv + i + 1;
+    long cap = count_or(cap_s, CAP_MAX, cpus());
+    long budget = 50;
+    if (budget_s && parse_int(budget_s, budget_s + strlen(budget_s), 86400000L, &budget) != 0)
+        budget = 50;
+    g_ledger = getenv("BST_TRACE_JOBSERVER_LEDGER");
+    const char *audited = getenv("BST_TRACE_JOBSERVER_AUDITED");
+    ssize_t ns = readlink("/proc/self/ns/pid", g_pidns, sizeof g_pidns - 1);
+    g_pidns[ns > 0 ? ns : 0] = 0;
+
+    char auth_buf[AUTH_MAX];
+    const char *auth = last_auth(getenv("MAKEFLAGS"), auth_buf);
+    struct stat id;
+    int vault = auth && token_check(auth, &id) == 0 ? vault_open(auth, &id) : -1;
+    char *buf = vault >= 0 ? malloc((size_t)cap) : NULL;
+    long held = 0;
+    int acquired = 0; /* 0 no pool, 1 the `acquire` row landed, 2 it was refused: none owed */
+    if (vault >= 0 && !buf) {
+        close(vault);
+        vault = -1;
+    }
+    if (vault < 0) {
+        say("bga: %s: jobserver unavailable (%s): running on the implicit token\n", g_tool, auth ? auth : "");
+        ledger_row("unavailable", 0);
+    } else {
+        held = take(vault, buf, cap, budget);
+        acquired = ledger_row("acquire", held) == 0 ? 1 : 2;
+    }
+
+    char grant[512];
+    snprintf(grant, sizeof grant, "%s:%ld:%ld", g_tool, (long)getpid(), held + 1);
+    int sig = pending(&catch), status = 0;
+    pid_t child = sig ? -1 : fork();
+    if (child == 0) {
+        setenv("BGA_TOKEN_GRANT", grant, 1);
+        sigaction(SIGCHLD, &chld, NULL);
+        sigprocmask(SIG_SETMASK, &old, NULL);
+        execvp(cmd[0], cmd);
+        fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, cmd[0], strerror(errno));
+        _exit(127);
+    }
+    if (child < 0 && !sig)
+        say("bga: %s: cannot fork: %s\n", g_tool, strerror(errno));
+    while (child > 0) {
+        int s = sigwaitinfo(&catch, NULL);
+        if (s == SIGCHLD) {
+            if (waitpid(child, &status, WNOHANG) == child)
+                break;
+        } else if (s > 0) {
+            sig = sig ? sig : s;
+            kill(child, s);
+        } else if (errno != EINTR) {
+            while (waitpid(child, &status, 0) < 0 && errno == EINTR)
+                ;
+            break;
+        }
+    }
+
+    /* The owner's order (UX-1460 review): the row, then the bytes; a refused row under an auditor keeps them. */
+    int kept = 0;
+    if (acquired == 1 && ledger_row("release", held) != 0 && held > 0 && audited && strcmp(audited, "1") == 0) {
+        say("bga: %s: the release row was refused; %ld token(s) left to the leak audit\n", g_tool, held);
+        kept = 1;
+    } else if (held > 0 && give_back(vault, buf, held) != 0) {
+        say("bga: %s: %ld token(s) could not be written back\n", g_tool, held);
+        kept = 1;
+    }
+    sig = sig ? sig : pending(&catch);
+    if (sig)
+        reraise(sig);
+    int code = child < 0                ? 126
+               : WIFEXITED(status)      ? WEXITSTATUS(status)
+               : WIFSIGNALED(status)    ? 128 + WTERMSIG(status)
+                                        : 1;
+    return kept && code == 0 ? 1 : code;
+}

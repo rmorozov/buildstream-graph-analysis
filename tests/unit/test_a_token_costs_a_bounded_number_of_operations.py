@@ -17,7 +17,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 WRAPPERS = REPO / "tools/native_trace/wrappers"
 DRAINS = (0, 1, 4, 64)
 MAX_READS = 2  # measured after the fix: one bulk read, one to see EAGAIN
-MAX_HELPERS = 8  # measured: 4 readlink, grep, timeout, dd for the probe, dd for the read
+MAX_HELPERS = 9  # measured (UX-1512): 4 readlink in each of the two wrapper passes, grep
 HELPERS = ("readlink", "grep", "timeout", "dd", "date", "nproc", "cat", "head", "sed", "basename", "dirname")
 
 
@@ -128,6 +128,5 @@ def test_a_wrapped_tool_starts_a_constant_number_of_helpers(tmp_path, shell):
         runs[held] = _helpers(run, shell, held)
     for held, helpers in runs.items():
         assert len(helpers) <= MAX_HELPERS, f"{held} held: {helpers}"
-        assert helpers.count("dd") == 2, f"{held} held: one probe and one read for the whole acquire, got {helpers}"
-        assert helpers.count("timeout") == 1, f"{held} held: {helpers}"
+        assert not {"dd", "timeout", "date"} & set(helpers), f"{held} held: bga-token takes and records, got {helpers}"
     assert len(runs[16]) <= len(runs[1]), "more tokens held must not start more helpers"

@@ -39,6 +39,7 @@ class TestBuildStampsWhatTheSymbolTableNames:
         src.mkdir()
         (src / "hook.c").write_text("#include <stdlib.h>\nvoid *f(void){return malloc(1);}\n")
         (src / "spine.c").write_text("int main(void){return 0;}\n")
+        (src / "token.c").write_text("int main(void){return 0;}\n")  # UX-1512: stamped beside the other two
         stamp = prebuilt.build(str(tmp_path / "out"), [CC], str(src))
         assert stamp["glibc"] == objdump_floor(str(tmp_path / "out" / "hook.so"))
         assert tuple(map(int, stamp["glibc"].split("."))) < (2, 17)

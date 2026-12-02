@@ -107,7 +107,7 @@ class Books:
 
 def _capture(tmp_path, monkeypatch, popen, **kwargs):
     monkeypatch.setenv("BGA_ADMISSION", "1")
-    for name in ("compile_hook", "probe_bwrap_shim"):
+    for name in ("compile_hook", "compile_token", "probe_bwrap_shim"):
         monkeypatch.setattr(tracer, name, lambda _path: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
     monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)

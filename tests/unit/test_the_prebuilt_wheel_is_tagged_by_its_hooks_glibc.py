@@ -78,3 +78,49 @@ class TestTheBuiltWheelIsTaggedByItsOwnStamp:
             stamp = json.loads(zf.read(next(n for n in zf.namelist() if n.endswith("prebuilt/stamp.json"))))
         minor = stamp["glibc"].split(".")[1]
         assert wheel.name.endswith(f"-py3-none-manylinux_2_{minor}_{os.uname().machine}.whl"), (wheel.name, stamp)
+
+
+@needs_cc
+class TestANonNumericGlibcLabelIsAFloorToo:
+    def test_a_dt_relr_hook_is_tagged_2_36_or_more(self, tmp_path):
+        try:
+            stamp = prebuilt.build(str(tmp_path), [CC, "-Wl,-z,pack-relative-relocs"])
+        except RuntimeError:
+            pytest.skip("the toolchain cannot link -z pack-relative-relocs")
+        labels = set(prebuilt.verneed_labels(*_sections(tmp_path / "hook.so")))
+        if "GLIBC_ABI_DT_RELR" not in labels:
+            pytest.skip("the linker emits no GLIBC_ABI_DT_RELR need")
+        assert tuple(map(int, stamp["glibc"].split("."))) >= (2, 36)
+        minor = int(prebuilt.wheel_platform("linux_x86_64", str(tmp_path)).split("_")[2])
+        assert minor >= 36
+
+    def test_an_unknown_glibc_label_raises(self, tmp_path, monkeypatch):
+        (tmp_path / "x.c").write_text("int f(void){return 0;}\n")
+        subprocess.run([CC, "-shared", "-fPIC", "-o", str(tmp_path / "x.so"), str(tmp_path / "x.c")], check=True)
+        monkeypatch.setattr(prebuilt, "verneed_labels", lambda *a: iter(["GLIBC_2.17", "GLIBC_ABI_FROM_THE_FUTURE"]))
+        with pytest.raises(ValueError, match="GLIBC_ABI_FROM_THE_FUTURE"):
+            prebuilt.glibc_floor(str(tmp_path / "x.so"))
+
+
+class TestLabelVersion:
+    @pytest.mark.parametrize(
+        "label, want",
+        [
+            ("GLIBC_2.34", (2, 34)),
+            ("GLIBC_2.3.4", (2, 3, 4)),
+            ("GLIBC_ABI_DT_RELR", (2, 36)),
+            ("GLIBC_PRIVATE", None),
+            ("libm.so.6", None),
+        ],
+    )
+    def test_each_label_maps_to_its_floor(self, label, want):
+        assert prebuilt.label_version(label) == want
+
+    def test_every_table_entry_is_a_glibc_version(self):
+        assert all(k.startswith("GLIBC_ABI_") and v >= (2, 36) for k, v in prebuilt.GLIBC_ABI_LABELS.items())
+
+
+def _sections(path):
+    data = path.read_bytes()
+    end, sections = prebuilt.elf_sections(data)
+    return data, end, sections

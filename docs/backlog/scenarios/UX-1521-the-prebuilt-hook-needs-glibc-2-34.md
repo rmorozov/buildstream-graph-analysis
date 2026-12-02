@@ -84,4 +84,6 @@ Review fixes: `glibc_floor` split into `elf_sections` and `verneed_labels` (long
 adopted with `dev_sizes.py --adopt --force`); `real-project.md` install glob now `manylinux_*.whl`; `wheel_platform` clamps to
 `manylinux_2_5`.
 
+Breaker fix: `-Wl,-z,pack-relative-relocs` made a hook needing `GLIBC_ABI_DT_RELR` (glibc 2.36) tagged `manylinux_2_34`, the regex dropping non-numeric labels; `GLIBC_ABI_LABELS` now maps DT_RELR 2.36, GNU2_TLS and DT_X86_64_PLT 2.40 (absent from 2.39's `libc.so.6`, present in 2.40's), and an unknown `GLIBC_*` label raises. Mutation: DT_RELR entry dropped -> 2 failed, 14 passed (the table test and the real `-z pack-relative-relocs` build).
+
 Track B (the musl hook) is deferred to UX-1525.

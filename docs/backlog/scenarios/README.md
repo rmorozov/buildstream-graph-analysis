@@ -54,7 +54,7 @@ task file, which is the only place it ever lived twice.
 | UX-1520 | [no saving or overhead is measured on the hardened jobserver](UX-1520-no-saving-is-measured-on-the-hardened-jobserver.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-1522 | [clang's LLVM 22 jobserver, meson/samurai, `cmake --build` and the aarch64 client pins have no guard](UX-1522-four-jobserver-clients-have-no-guard.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1523 | [pid namespaces are tested through `unshare`, never through a real bwrap and buildbox sandbox](UX-1523-pid-namespaces-are-tested-through-unshare-not-bwrap.md) | capture | Medium | R4 | 🟡 In Progress |
-| UX-1524 | [no test runs the pool for hours or past 200,000 ledger rows](UX-1524-no-test-runs-the-pool-for-hours.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1524 | [no test runs the pool for hours or past 200,000 ledger rows](UX-1524-no-test-runs-the-pool-for-hours.md) | capture | Medium | R4 | 🟡 In Progress |
 | UX-1525 | [the prebuilt hook has no musl build, so an Alpine or musl host cannot load it](UX-1525-the-prebuilt-hook-has-no-musl-build.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1529 | [a sandbox that starts and exits inside one broker poll is granted the vault after its exit](UX-1529-a-sandbox-that-exits-inside-one-poll-is-granted-after-its-exit.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1530 | [an element's second sandbox is never drained, because `_exit_once` accepts one `.done` per element](UX-1530-an-elements-second-sandbox-is-never-drained.md) | capture | Low | R4 | 🔴 Not Started |

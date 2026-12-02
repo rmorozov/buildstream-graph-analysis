@@ -1,0 +1,205 @@
+"""UX-1524: the pool's file readers over a long synthetic run - the bytes each takes per tick, and the final row.
+
+A seeded writer appends `rows` rows naming `elements` elements to the four files the pool tails - the wrapper
+ledger (an acquire and its release by this live host pid), the decision log, the admission requests (a request
+and its withdraw) and the trace log's END lines - one batch per scripted tick. Each tick then calls every reader
+once, alone, on the real `Broker`, `AdmissionBroker` and `PoolController`'s `MemoryGate`, counting the bytes its
+`open(...)` hands it; `PoolShutdown` writes the final rows. A tick's fault, seeded: `append` (a burst five times
+the batch), `truncate` (one file emptied) or `half` (one file's last row cut, its rest written next tick).
+`python3 tests/jobserver_longrun.py [rows] [elements] [ticks]` prints the summary; 1,000,000 1,000 1,000 is the
+full run."""
+
+import json
+import os
+import random
+import sys
+import tempfile
+import types
+
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from tools.jobserver import memory, pool
+
+CEILING = 8
+PROXIES = 8  # elements with a FIFO; the plan and the rows name every element
+FAULTS = ("none", "none", "append", "truncate", "half")
+FILES = ("ledger", "decisions", "requests", "trace")
+# reader -> (the file it tails, how one tick calls it)
+READERS = {
+    "audit": ("ledger", lambda run: run.broker.tick({})),
+    "decisions": ("decisions", lambda run: run.broker._scan_decisions()),
+    "requests": ("requests", lambda run: run.admission.tick()),
+    "sandboxes": ("decisions", lambda run: run.gate._sandboxes()),
+    "finished": ("trace", lambda run: run.gate._read_finished()),
+}
+
+
+class _Counted:
+    """A read handle that adds every byte it returns to `counts[path]`."""
+
+    def __init__(self, real, counts, path):
+        self._real, self._counts, self._path = real, counts, path
+
+    def _n(self, data):
+        self._counts[self._path] = self._counts.get(self._path, 0) + len(data)
+        return data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self._real.close()
+
+    def __iter__(self):
+        return (self._n(line) for line in self._real)
+
+    def read(self, *args):
+        return self._n(self._real.read(*args))
+
+    def readline(self, *args):
+        return self._n(self._real.readline(*args))
+
+    def readlines(self, *args):
+        return [self._n(line) for line in self._real.readlines(*args)]
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+class Run:
+    def __init__(self, root, rows, elements, ticks, seed):
+        self.root, self.rows, self.ticks, self.rng = root, rows, ticks, random.Random(seed)
+        self.elements = [f"e{i:04d}.bst" for i in range(elements)]
+        self.paths = {name: os.path.join(root, f"{name}.jsonl") for name in FILES}
+        for path in self.paths.values():
+            open(path, "wb").close()
+        self.clock = 0.0
+        self.counts: dict = {}
+        self.pending: dict = {}  # file -> the rest of a row cut at the end of a tick
+        self.written = 0
+        self.max_row = 0
+        self.pidns = os.readlink("/proc/self/ns/pid")
+        _, vault, _ = pool.open_jobserver(CEILING, root)
+        self.vault = vault
+        plan = {element: i % 97 for i, element in enumerate(self.elements)}
+        named = dict.fromkeys(self.elements[:PROXIES], "make")
+        self.broker_fds = pool.create_jobserver_proxies(os.path.join(root, "bpx"), named)
+        self.admit_fds = pool.create_jobserver_proxies(os.path.join(root, "apx"), named)
+        ledger = self.paths["ledger"]
+        scratch = {"decisions": self.paths["decisions"]}
+        self.broker = pool.Broker(vault, self.broker_fds, plan, ledger_path=ledger, scratch=scratch)
+        self.admission = pool.AdmissionBroker(vault, self.admit_fds, plan, self.paths["requests"], ledger)
+        paths = {"broker_owns_audit": True, "trace_log": self.paths["trace"], "decisions": self.paths["decisions"]}
+        self.controller = pool.PoolController(vault, CEILING, capacity=CEILING, ledger_path=ledger, psi_paths=paths)
+        self.gate = self.controller.memory_gate
+
+    def _row(self, i):
+        element, t = self.elements[i % len(self.elements)], self.clock
+        kind = FILES[i % 4]
+        if kind == "ledger":
+            key = {"tool": "cc", "pid": os.getpid(), "inv": "", "pidns": self.pidns, "element": element, "tokens": 1}
+            text = "\n".join(json.dumps({"event": ev, **key, "t": t}) for ev in ("acquire", "release"))
+        elif kind == "decisions":
+            text = json.dumps({"element": element, "decision": "proxy", "max_jobs": 4, "pid": 100000 + i, "t": t})
+        elif kind == "requests":
+            row = {"element": element, "pid": 200000 + i, "t": t}
+            text = json.dumps(row) + "\n" + json.dumps({"event": "withdraw", **row})
+        else:
+            text = f"END pid={300000 + i} element={element} maxrss_kb={4 + i % 13} cmd=cc"
+        return kind, (text + "\n").encode()
+
+    def _write(self, batch, fault, victim):
+        out = {name: [self.pending.pop(name, b"")] for name in FILES}
+        for i in range(self.written, self.written + batch):
+            kind, data = self._row(i)
+            self.max_row = max(self.max_row, len(data))
+            out[kind].append(data)
+        self.written += batch
+        if fault == "half" and len(out[victim]) > 1:
+            last = out[victim].pop()
+            out[victim].append(last[: len(last) // 2])
+            self.pending[victim] = last[len(last) // 2 :]
+        for name, parts in out.items():
+            with open(self.paths[name], "ab") as handle:
+                handle.write(b"".join(parts))
+
+    def _counting(self):
+        real = open
+
+        def counted(file, mode="r", *args, **kwargs):
+            handle = real(file, mode, *args, **kwargs)
+            return _Counted(handle, self.counts, str(file)) if "r" in mode and "+" not in mode else handle
+
+        return counted
+
+    def go(self):
+        """`(table, finals)`: per tick and reader `(bytes read, bytes appended since its last call)`."""
+        batch = max(1, self.rows // self.ticks)
+        last = dict.fromkeys(READERS, 0)
+        truncated = dict.fromkeys(READERS, False)
+        table = []
+        real_time = pool.time
+        clock = types.SimpleNamespace(time=lambda: self.clock, monotonic=lambda: self.clock, sleep=lambda s: None)
+        pool.open = memory.open = self._counting()
+        pool.time = clock
+        try:
+            while self.written < self.rows:
+                self.clock += 1.0
+                fault = self.rng.choice(FAULTS)
+                victim = self.rng.choice(FILES)
+                if fault == "truncate":
+                    with open(self.paths[victim], "ab") as handle:
+                        handle.write(self.pending.pop(victim, b""))
+                    open(self.paths[victim], "wb").close()
+                    truncated.update({r: True for r, (f, _) in READERS.items() if f == victim})
+                self._write(min(batch * (5 if fault == "append" else 1), self.rows - self.written), fault, victim)
+                row = {"tick": int(self.clock), "fault": fault, "victim": victim}
+                for reader, (name, call) in READERS.items():
+                    path = self.paths[name]
+                    size = os.path.getsize(path)
+                    appended = size if truncated[reader] else size - last[reader]
+                    before = self.counts.get(path, 0)
+                    call(self)
+                    row[reader] = (self.counts.get(path, 0) - before, appended)
+                    last[reader], truncated[reader] = size, False
+                table.append(row)
+            for name, rest in self.pending.items():
+                with open(self.paths[name], "ab") as handle:
+                    handle.write(rest)
+            self.pending = {}
+            pool.PoolShutdown(self.controller, self.broker, self.admission).stop()
+        finally:
+            del pool.open, memory.open
+            pool.time = real_time
+        finals = [row for row in pool.iter_jsonl_rows(self.paths["ledger"]) if row.get("event") == "final"]
+        return table, finals
+
+    def close(self):
+        for fd in [self.vault, *self.broker_fds.values(), *self.admit_fds.values()]:
+            os.close(fd)
+
+
+def run(root, rows, elements, ticks, seed=0):
+    longrun = Run(root, rows, elements, ticks, seed)
+    try:
+        table, finals = longrun.go()
+    finally:
+        longrun.close()
+    return table, finals, longrun.max_row
+
+
+if __name__ == "__main__":
+    import resource
+    import time
+
+    args = [int(a) for a in sys.argv[1:4]] + [1_000_000, 1_000, 1_000][len(sys.argv[1:4]) :]
+    start = time.monotonic()
+    with tempfile.TemporaryDirectory() as root:
+        table, finals, max_row = run(root, *args)
+    over = {r: max(t[r][0] - t[r][1] for t in table) for r in READERS}
+    print(f"rows {args[0]} elements {args[1]} ticks {len(table)} max_row {max_row} B")
+    print("max (read - appended) per reader:", over)
+    print("bytes read:", {r: sum(t[r][0] for t in table) for r in READERS})
+    print("final:", [(f["source"], f["balanced"], f.get("unknown")) for f in finals])
+    print(f"wall {time.monotonic() - start:.1f}s peak rss {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss} KiB")

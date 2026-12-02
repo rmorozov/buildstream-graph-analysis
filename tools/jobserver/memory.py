@@ -171,6 +171,8 @@ class MemoryGate:
         self.finished_peak: dict[str, int] = {}
         self._offset = 0
         self._unsettled: Optional[str] = None
+        self._roots: dict[int, str] = {}  # UX-1524: the decision rows read so far, tailed from `_roots_offset`
+        self._roots_offset = 0
 
     def _read_finished(self) -> None:
         try:
@@ -188,20 +190,24 @@ class MemoryGate:
                 self.finished_peak[element] = max(peak, self.finished_peak.get(element, 0))
 
     def _sandboxes(self) -> dict[int, str]:
-        sandboxes: dict[int, str] = {}
         try:
             with open(self.decisions, "rb", opener=regular_file) as handle:
-                lines = handle.readlines()
+                if os.fstat(handle.fileno()).st_size < self._roots_offset:  # truncated: its sandboxes went with it
+                    self._roots, self._roots_offset = {}, 0
+                handle.seek(self._roots_offset)
+                chunk = handle.read()
         except OSError:
-            return sandboxes
-        for line in lines:
+            return {}
+        complete = chunk[: chunk.rfind(b"\n") + 1]
+        self._roots_offset += len(complete)
+        for line in complete.split(b"\n"):
             try:
                 row = json.loads(line.decode("utf-8", "surrogateescape"))  # the pool's rule: `_jsonl.line_rows`
             except ValueError:
                 continue
             if isinstance(row, dict) and isinstance(row.get("pid"), int) and row.get("element"):
-                sandboxes[row["pid"]] = row["element"]
-        return sandboxes
+                self._roots[row["pid"]] = row["element"]
+        return dict(self._roots)
 
     def _measure(self) -> Optional[tuple[int, int, int, int]]:
         """`(per_job, live jobs, available, live_total)`; `None` with nothing to read or a job unsettled (`_unsettled`)."""

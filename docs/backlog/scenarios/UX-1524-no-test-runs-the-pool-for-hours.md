@@ -1,8 +1,8 @@
 # UX-1524: no test runs the pool for hours or past 200,000 ledger rows
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_the_pool_reads_each_input_once_over_a_long_run.py`
 
 ## Motivation
 
@@ -55,3 +55,43 @@ Invariant: each appended byte is read once per reader and the final row balances
 Open question for Ruslan (B): may plane2.json stop carrying the raw `jobserver_ledger`? Estimate A ~220, B ~200 lines, opus. A after UX-1510; B after UX-1517.
 
 ## Outcome
+
+Part A (part B, `report_block`'s raw list, is a later track). `tests/jobserver_longrun.py` drives the real `Broker`,
+`AdmissionBroker` and `PoolController`'s `MemoryGate` on a scripted clock; each tick's seeded fault is none, an append
+burst (5x), a truncate or a half-written last row. Confirmed: `_scan_decisions` and `_scan_requests` already tail
+`_complete_rows` from an offset (UX-1531); the one whole-file reader left was `MemoryGate._sandboxes` (`readlines()`).
+
+**Gap measured** (72a6d6d18's `memory.py`, `python3 tests/jobserver_longrun.py 1000000 1000 1000`):
+
+```text
+rows 1000000 elements 1000 ticks 544 max_row 276 B
+max (read - appended) per reader: {'audit': 64, 'decisions': 43, 'requests': 10, 'sandboxes': 3102000, 'finished': 26}
+bytes read: {'audit': 71877540, 'decisions': 3124215, 'requests': 4413330, 'sandboxes': 501009282, 'finished': 1177950}
+final: [('controller', None, 'a broker owns the audit: its final row carries the verdict'), ('broker', True, None)]
+wall 14.8s peak rss 37396 KiB
+$ python3 -m pytest -n 0 -q tests/unit/test_the_pool_reads_each_input_once_over_a_long_run.py
+3 failed, 18 passed in 2.25s      (sandboxes, seeds 0-2)
+```
+
+**Close measured**: `_sandboxes` tails from `_roots_offset`, its map kept; a file shorter than the offset restarts
+it empty; `regular_file` opens and `surrogateescape` decoding kept. Guard: 40,000 rows, 1,000 elements, 3 seeds.
+
+```text
+$ python3 tests/jobserver_longrun.py 1000000 1000 1000
+max (read - appended) per reader: {'audit': 64, 'decisions': 43, 'requests': 10, 'sandboxes': 44, 'finished': 26}
+bytes read: {'audit': 71877540, 'decisions': 3124215, 'requests': 4413330, 'sandboxes': 21973875, 'finished': 1177950}
+final: [... ('broker', True, None)]       wall 5.9s peak rss 35888 KiB
+$ python3 -m pytest -n 0 -q tests/unit/test_the_pool_reads_each_input_once_over_a_long_run.py
+21 passed in 1.16s
+```
+
+| mutation | reddened | count |
+|---|---|---|
+| `readlines()` back in `_sandboxes` | `[seed0-2-sandboxes]` | 3 failed, 18 passed |
+| `_complete_rows` reads from offset 0 | `[seed0-2-decisions]`, `[seed0-2-requests]` | 6 failed, 15 passed |
+| `Broker.stop` drains no lent proxy | `test_the_final_row_balances[seed0-2]` | 3 failed, 18 passed |
+
+Bound: read <= appended + one row (`max_row`): a torn row is read again, `_HolderTail._same_file` re-reads 64 bytes.
+Seen, not fixed: `_complete_rows` keeps its offset past a truncate, so `decisions` read 3.1 MB of the 22.0 MB
+`sandboxes` read from the same file - the broker skips the rows written below its old offset.
+

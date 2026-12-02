@@ -1,6 +1,6 @@
 # UX-1514: the report has no token hold times per tool and element
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R1, R4 | **Topic:** analysis | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R1, R4 | **Topic:** analysis | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_the_report_has_hold_times_per_tool_and_element.py, tests/unit/test_a_capture_without_the_jobserver_loses_only_its_ledger.py, tests/unit/test_a_holder_that_took_no_token_is_not_unpaired.py, tests/unit/test_one_malformed_ledger_row_breaks_no_reader.py
 

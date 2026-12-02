@@ -47,10 +47,8 @@ task file, which is the only place it ever lived twice.
 | UX-1499 | [two jobserver refusals shipped in round 180 and no guide names them: the open-file limit, and a width of 0 or less](UX-1499-two-jobserver-refusals-name-no-guide.md) | docs | Low | `--jobserver N --plan` on a large project, and a script that passes `--jobserver 0` | 🔴 Not Started |
 | UX-1500 | [the browser share drifted to 61.9% under fresh CI records, past its 60.4% ledger, with no open row owning the cut](UX-1500-the-browser-share-drifted-past-its-ledger-with-no-owner.md) | guards | Low | every pull request | 🔴 Not Started |
 | UX-1510 | [no test interleaves the pool's actors or injects a fault at their syscalls, so review finds what the suite cannot](UX-1510-no-test-interleaves-the-pool-actors-or-injects-their-faults.md) | guards | High | R4, R5 | 🔴 Not Started |
-| UX-1512 | [the wrappers acquire and release in shell, so a signal or a timeout can split the read from its ledger row](UX-1512-the-wrappers-acquire-and-release-in-shell-and-a-signal-splits-them.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1512 | [the wrappers acquire and release in shell, so a signal or a timeout can split the read from its ledger row](UX-1512-the-wrappers-acquire-and-release-in-shell-and-a-signal-splits-them.md) | capture | High | R4 | 🟡 In Progress |
 | UX-1513 | [a wrapped tool is never compared with the bare one, so each linker grammar needs its own test](UX-1513-the-wrapped-tool-is-never-compared-with-the-bare-one.md) | guards | Medium | R4 | 🔴 Not Started |
-| UX-1514 | [the report has no token hold times per tool and element](UX-1514-the-report-has-no-token-hold-times.md) | analysis | Medium | R1, R4 | 🔴 Not Started |
-| UX-1515 | [the controller's decisions are not summarized, so an oscillating pool reads as a working one](UX-1515-the-controller-decisions-are-not-summarized.md) | analysis | Medium | R4 | 🔴 Not Started |
 | UX-1516 | [there is no `bga jobserver doctor` that checks what the wrapper will check](UX-1516-there-is-no-jobserver-doctor.md) | cli | Medium | R4 | 🔴 Not Started |
 | UX-1517 | [demand and grant latency are not observed, so starvation cannot be told from an idle pool](UX-1517-demand-and-grant-latency-are-not-observed.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1519 | [the jobserver is an import boundary only, with its client outside it and one 1,680-line module inside](UX-1519-the-jobserver-boundary-is-an-import-boundary-only.md) | capture | Medium | R4 | 🔴 Not Started |
@@ -59,17 +57,16 @@ task file, which is the only place it ever lived twice.
 | UX-1523 | [pid namespaces are tested through `unshare`, never through a real bwrap and buildbox sandbox](UX-1523-pid-namespaces-are-tested-through-unshare-not-bwrap.md) | capture | Medium | R4 | 🟡 In Progress |
 | UX-1524 | [no test runs the pool for hours or past 200,000 ledger rows](UX-1524-no-test-runs-the-pool-for-hours.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1525 | [the prebuilt hook has no musl build, so an Alpine or musl host cannot load it](UX-1525-the-prebuilt-hook-has-no-musl-build.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1526 | [an interrupt during pool teardown leaves the controller and broker running](UX-1526-an-interrupt-during-pool-teardown-leaves-workers-running.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1527 | [a timed-out admission shim strands a token in an unread admission proxy](UX-1527-a-timed-out-admission-shim-strands-a-token-in-its-proxy.md) | capture | High | R4 | 🔴 Not Started |
-| UX-1528 | [a failed ledger read is treated as current, so a holder is refunded twice or not at all](UX-1528-a-failed-ledger-read-is-treated-as-current.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1529 | [a sandbox that starts and exits inside one broker poll is granted the vault after its exit](UX-1529-a-sandbox-that-exits-inside-one-poll-is-granted-after-its-exit.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1530 | [an element's second sandbox is never drained, because `_exit_once` accepts one `.done` per element](UX-1530-an-elements-second-sandbox-is-never-drained.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-1531 | [a half-written last decision row is counted as read, so that element never runs](UX-1531-a-torn-decision-row-is-counted-as-read.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1532 | [a reused host pid's `acquire` erases a dead holder's tokens from the books](UX-1532-a-reused-host-pid-erases-a-dead-holders-tokens.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1533 | [a host pid reused while the audit refunds it loses the new holder's tokens](UX-1533-a-host-pid-reused-while-the-audit-refunds-it-loses-the-new-holder.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1534 | [a vault-bound sandbox's holder key reused whole loses the dead holder's tokens](UX-1534-a-sandbox-key-reused-whole-loses-a-dead-holders-tokens.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1535 | [a second interrupt during pool teardown leaks a worker or its fds](UX-1535-a-second-interrupt-during-pool-teardown-leaks-a-worker-or-its-fds.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1536 | [a shell row glued behind a torn helper row is lost, and the ledger counts no malformed line](UX-1536-a-shell-row-glued-behind-a-torn-helper-row-is-lost-and-the-ledger-counts-no-malformed-line.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1537 | [an interrupt escaping the tracer's pool stop skips the copy-out and the pool status, so the books close in a deleted file](UX-1537-an-interrupt-escaping-the-tracers-pool-stop-skips-the-copy-out-and-the-pool-status-so-the-books-close-in-a-deleted-file.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1538 | [the capture's no-plane-2 diagnosis says the shim was never reached when a static sysroot ran it](UX-1538-the-captures-no-plane-2-diagnosis-says-the-shim-was-never-reached-when-a-static-sysroot-ran-it.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1539 | [the seed-walk figures live only in session scratchpads, so the round counts cannot be reproduced from the tree](UX-1539-the-seed-walk-figures-live-only-in-session-scratchpads-so-the-round-counts-cannot-be-reproduced-from-the-tree.md) | guards | Low | — | 🔴 Not Started |
+| UX-1540 | [five jobserver tests fail once under host load and pass alone, and no row or ledger names them](UX-1540-five-jobserver-tests-fail-once-under-host-load-and-pass-alone-and-no-row-or-ledger-names-them.md) | guards | Medium | — | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

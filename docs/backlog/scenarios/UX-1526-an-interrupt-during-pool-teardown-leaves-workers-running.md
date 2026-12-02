@@ -1,6 +1,6 @@
 # UX-1526: an interrupt during pool teardown leaves the controller and broker running
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1511` | **Found by:** the round-182 UX-1511 opus verifier and breaker | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1511` | **Found by:** the round-182 UX-1511 opus verifier and breaker | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_pool_owns_its_fds_from_open_to_close.py`
 

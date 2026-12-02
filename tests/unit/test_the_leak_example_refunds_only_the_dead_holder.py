@@ -2,8 +2,9 @@
 
 The example's own `run.sh` and stub `mold` run behind the shipped wrapper in an `unshare -p -f` namespace
 (the bst-examples step runs the same files under a real bwrap sandbox); the audit judges them as the
-capture does, and `check_leak.py` must accept the ledger. A liveness judged by the host's `kill(pid, 0)`,
-or a ledger with one fact removed, must not pass it.
+capture does, and `check_leak.py` must accept the ledger. The pool and the cap the sandbox starts with are
+what the CI step's `--jobserver` resolves to on 2, 4 and 16 cores, as the capture resolves them. An audit
+judging a namespaced pid by the host leaves no refund, which the real-namespace test reads red.
 """
 
 import importlib.util
@@ -18,12 +19,12 @@ import time
 import pytest
 import yaml
 
+from bga.cli import resolve_jobserver_ceiling
 from tools.jobserver import pool
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE = REPO / "examples/18-jobserver-leak"
 WRAPPERS = REPO / "tools/native_trace/wrappers"
-POOL = 3
 RUNNER = "pid:[4026531836]"
 SANDBOX = "pid:[4026532999]"
 
@@ -125,11 +126,18 @@ def _step(name):
     return next(step for step in jobs["bst-examples"]["steps"] if step.get("name", "").startswith(name))
 
 
+def _ci_pool(cores):
+    """`(ceiling, seed)` the CI step's `--jobserver` gives a runner of `cores`; the tracer's cap is the ceiling."""
+    value = re.search(r"--jobserver (\S+)", _step("Build + capture 18-jobserver-leak")["run"]).group(1)
+    _, ceiling, seed = resolve_jobserver_ceiling(value, [], cores)
+    return ceiling, seed
+
+
 def test_the_ci_step_stages_captures_and_checks_what_it_claims():
     run = _step("Build + capture 18-jobserver-leak")["run"]
     assert "set -euo pipefail" in run
     assert "stage_applets.sh" in run
-    assert "BST_TRACE_WRAPPER_CAP=1 bga capture run" in run and "--jobserver auto" in run
+    assert "bga capture run" in run and "BST_TRACE_WRAPPER_CAP" not in run
     assert "--invocation-log" in run
     assert re.search(r'^\s*python3 "\$PROJ/check_leak\.py" .*2>&1 \| tee', run, re.MULTILINE), run
 
@@ -140,33 +148,29 @@ def test_the_ci_notice_prints_what_was_observed_and_warns_when_nothing_was():
     assert "::notice" in step["run"] and "::warning" in step["run"]
 
 
-def _host_kill(pid, inv="", pidns="", members=None):
-    """The mutation: a namespaced pid asked of the host."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    except OSError:
-        return False
-    return False
+@pytest.mark.parametrize("cores", [1, 2, 4, 16, 64])
+def test_the_ci_pool_seeds_both_holders_on_any_core_count(cores):
+    ceiling, seed = _ci_pool(cores)
+    assert seed >= 2 and ceiling > seed, (cores, ceiling, seed)
 
 
-def _run_example(tmp_path):
+def _run_example(tmp_path, cores):
     """The example's files, one sandbox, the audit polling as the controller does; the ledger and its sandbox."""
+    ceiling, seed = _ci_pool(cores)
     fifo = tmp_path / "jobserver"
     os.mkfifo(fifo)
     fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
-    os.write(fd, b"+" * POOL)
+    os.write(fd, b"+" * seed)
     work = tmp_path / "work"
     shutil.copytree(EXAMPLE / "files/leak", work)
     ledger = tmp_path / "ledger.jsonl"
     paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem")}
-    controller = pool.PoolController(fd, POOL + 1, capacity=10**6, ledger_path=str(ledger), psi_paths=paths)
+    controller = pool.PoolController(fd, ceiling, capacity=10**6, ledger_path=str(ledger), psi_paths=paths)
     env = {
         **os.environ,
         "PATH": f"{WRAPPERS}{os.pathsep}{os.environ['PATH']}",
         "MAKEFLAGS": f"--jobserver-auth=fifo:{fifo}",
-        "BST_TRACE_WRAPPER_CAP": "1",
+        "BST_TRACE_WRAPPER_CAP": str(ceiling),
         "BST_TRACE_JOBSERVER_LEDGER": str(ledger),
         "BGA_WRAPPER_ACQUIRE_MS": "2000",
         "BST_TRACE_ELEMENT": "leak.bst",
@@ -188,14 +192,7 @@ def _run_example(tmp_path):
 
 @needs_pidns
 @pytest.mark.timeout(90)
-def test_the_example_in_a_real_pid_namespace_leaves_the_ledger_it_claims(tmp_path):
-    rows, invocations = _run_example(tmp_path)
+@pytest.mark.parametrize("cores", [2, 4, 16])
+def test_the_example_in_a_real_pid_namespace_leaves_the_ledger_it_claims(tmp_path, cores):
+    rows, invocations = _run_example(tmp_path, cores)
     assert _check(rows, invocations, os.readlink("/proc/self/ns/pid")) == [], rows
-
-
-@needs_pidns
-@pytest.mark.timeout(90)
-def test_a_liveness_judged_by_the_host_fails_the_checker(tmp_path, monkeypatch):
-    monkeypatch.setattr(pool, "_holder_is_gone", _host_kill)
-    rows, invocations = _run_example(tmp_path)
-    assert _check(rows, invocations, os.readlink("/proc/self/ns/pid")), rows

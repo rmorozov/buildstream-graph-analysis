@@ -695,6 +695,8 @@ MEDIUM = (
     "tests/unit/test_gnu_make_and_the_wrappers_share_one_ceiling.py",  # 5.6s
     # `UX-1451`: 8 real pid namespaces holding a wrapper. 2.28 / 1.23s single-process.
     "tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py",  # 1.8s
+    # `UX-1523`: 3 real pid-namespace runs of the leak example, 4 s of live holder each. 13.77 / 14.21s single-process.
+    "tests/unit/test_the_leak_example_refunds_only_the_dead_holder.py",  # 14.0s
     # `UX-1374`: one clang wheel build. 6.37s single-process.
     "tests/unit/test_the_hook_compiles_with_any_available_compiler.py",  # 6.4s
     # `UX-1373`: two wheel builds, network for the build backend. 15.13 / 14.69 / 14.07s single-process.

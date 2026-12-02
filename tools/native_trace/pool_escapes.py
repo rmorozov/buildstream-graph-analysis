@@ -1,9 +1,12 @@
 """UX-1542: the processes that left their sandbox's jobserver pool, read off the hook's START `jsauth=`.
 
-The injected auth is a sandbox root's own (bwrap's `--setenv` hands it to every process). A process is
-under a **foreign** auth when its inode differs from the root's (both resolved), else when its word does.
-The **escape** is the process that minted that foreign pool (the parent of the outermost foreign process),
-or a make whose argv carries `-jN` (N > 1) beside the root's auth. Pure: the tracer feeds it parsed heads.
+The injected auth is a process tree's root's own (bwrap's `--setenv` hands it to every process); a root
+with none was injected nothing, and nothing under it escapes. A process is under a **foreign** auth when
+its `dev:ino` differs from the root's (both resolved), else when its word differs from its nearest
+ancestor's that resolved (a plain recipe's fds are closed; a `9,9` re-export is the same pipe). The
+**escape** is the process that minted that foreign pool (the parent of the outermost foreign process),
+or a make whose argv carries `-jN` (N > 1) or a bare `-j` beside the root's auth: a bare `-j` hands its
+children no auth. Its descendants are its whole subtree. Pure: the tracer feeds it parsed heads.
 """
 
 import os
@@ -24,18 +27,21 @@ _LOADER_VALUE_OPTIONS = frozenset(
 _LOADER = re.compile(r"^ld(-linux)?[-.\w]*\.so(\.\d+)*$")
 _MAKES = frozenset({"make", "gmake"})
 _JOBS = re.compile(r"^(?:-j|--jobs=)(\d+)$")
-
-
 _CLOSED = re.compile(r"^-\d+,-\d+$")
+UNLIMITED = "unlimited"
+#: The heaviest descendants an escape lists by name; the count and the CPU total cover the rest.
+TOP_DESCENDANTS = 20
 
 
 def split_auth(field):
-    """`word@ino` -> `(word, ino)`; `ino` is None when the hook could not resolve one.
+    """`word@dev:ino` -> `(word, (dev, ino))`; the id is None when the hook could not resolve one.
 
     make 4.4 hands a plain recipe `-2,-2` (its fds closed): no pool at all, so `(None, None)`."""
-    word, at, ino = field.rpartition("@")
-    word, ino = (word, int(ino)) if at and ino.isdigit() else (field, None)
-    return (None, None) if _CLOSED.match(word) else (word, ino)
+    word, at, ident = field.rpartition("@")
+    dev, colon, ino = ident.partition(":")
+    resolved = at and colon and dev.isdigit() and ino.isdigit()
+    word, ident = (word, (int(dev), int(ino))) if resolved else (field, None)
+    return (None, None) if _CLOSED.match(word) else (word, ident)
 
 
 def program_argv(cmd: str) -> list:
@@ -55,16 +61,17 @@ def program_argv(cmd: str) -> list:
 
 
 def width(cmd: str):
-    """The N of the last `-jN`/`--jobs=N` (or `-j N`/`--jobs N`) word when over 1, else None: `-j1` mints no pool."""
+    """The last `-jN`/`--jobs=N`/`-j N`/`--jobs N` when N > 1, `UNLIMITED` for a bare `-j`/`--jobs`, else None."""
     found = None
     argv = program_argv(cmd)
     for index, word in enumerate(argv[1:], 1):
         match = _JOBS.match(word)
         if match:
             found = int(match.group(1))
-        elif word in ("-j", "--jobs") and index + 1 < len(argv) and argv[index + 1].isdigit():
-            found = int(argv[index + 1])
-    return found if found and found > 1 else None
+        elif word in ("-j", "--jobs"):
+            following = argv[index + 1] if index + 1 < len(argv) else ""
+            found = int(following) if following.isdigit() else UNLIMITED
+    return found if found == UNLIMITED or (found and found > 1) else None
 
 
 def is_make(cmd: str) -> bool:
@@ -72,8 +79,22 @@ def is_make(cmd: str) -> bool:
     return bool(argv) and os.path.basename(argv[0]) in _MAKES
 
 
+def gain_bound(work_us, wall_us, used, idle=None):
+    """`(useful width, saving bound us)`: useful width is work over wall, a lower bound with no dependency
+    graph; the saving is at most `(min(useful, used + idle) - used) / useful * wall`, idle unbounded when
+    unknown. None where an input is."""
+    if not work_us or not wall_us or not isinstance(used, int):
+        return None, None
+    useful = work_us / wall_us
+    reach = useful if idle is None else min(useful, used + idle)
+    return useful, max(0, round((reach - used) / useful * wall_us))
+
+
 class Fold:
-    """Process heads in log order -> `{element: [escape, ...]}`; one sandbox's pids are one namespace."""
+    """Process heads in log order -> `{element: [escape, ...]}`; one sandbox's pids are one namespace.
+
+    An unended START of a known pid with the same ppid is an exec (a new image); any other is a new
+    process. A SIGKILLed process whose pid a sibling reuses reads as that sibling's exec: a known limit."""
 
     def __init__(self):
         self._sandboxes: dict = {}
@@ -81,25 +102,28 @@ class Fold:
         self.authed = 0
 
     def start(self, sandbox, head):
-        """`head` is `(element, pid, ppid, cmd, jsauth)`; `jsauth` None when the START carried none."""
-        element, pid, ppid, cmd, jsauth = head
+        """`head` is `(element, pid, ppid, ts, cmd, jsauth)`; `jsauth` None when the START carried none."""
+        element, pid, ppid, ts, cmd, jsauth = head
         key = (sandbox, pid)
         proc = self._current.get(key)
-        word, ino = split_auth(jsauth) if jsauth else (None, None)
+        word, ident = split_auth(jsauth) if jsauth else (None, None)
         self.authed += word is not None
-        if proc is not None and not proc["ended"]:  # an exec: the same process, a new image
-            proc.update(cmd=cmd, word=word, ino=ino)
+        if proc is not None and not proc["ended"] and proc["ppid"] == ppid:
+            proc.update(cmd=cmd, word=word, ident=ident)
             return
         parent = self._current.get((sandbox, ppid))
-        proc = {"pid": pid, "element": element, "cmd": cmd, "word": word, "ino": ino, "parent": parent}
-        proc.update(ended=False, cpu_us=None)
+        proc = {"pid": pid, "ppid": ppid, "element": element, "cmd": cmd, "word": word, "ident": ident}
+        proc.update(parent=parent, children=[], ended=False, cpu_us=None, start=ts, end=None)
+        proc["root"] = parent["root"] if parent else proc
+        if parent:
+            parent["children"].append(proc)
         self._current[key] = proc
         self._sandboxes.setdefault(sandbox, []).append(proc)
 
-    def end(self, sandbox, pid, cpu_us):
+    def end(self, sandbox, pid, ts, cpu_us):
         proc = self._current.get((sandbox, pid))
         if proc is not None and not proc["ended"]:
-            proc["ended"], proc["cpu_us"] = True, cpu_us
+            proc["ended"], proc["end"], proc["cpu_us"] = True, ts, cpu_us
 
     def escapes(self) -> dict:
         out: dict = {}
@@ -111,44 +135,95 @@ class Fold:
         return out
 
 
-def _classify(procs: list) -> list:
-    root = next((proc for proc in procs if proc["word"] is not None), None)
-    if root is None:
-        return []
-
-    def foreign(proc):
-        if proc is None or proc["word"] is None:
-            return False
-        if proc["ino"] is not None and root["ino"] is not None:
-            return proc["ino"] != root["ino"]
+def _foreign(proc) -> bool:
+    """A resolved id against the root's; else the word against the nearest ancestor's that resolved."""
+    if proc is None or proc["word"] is None or proc["root"]["word"] is None:
+        return False
+    root = proc["root"]
+    if proc["ident"] is not None and root["ident"] is not None:
+        return proc["ident"] != root["ident"]
+    ref = proc["parent"]
+    while ref is not None and ref["ident"] is None and ref is not root:
+        ref = ref["parent"]
+    if ref is None or ref is root:
         return proc["word"] != root["word"]
+    return _foreign(ref) or proc["word"] != ref["word"]
 
+
+def _minters(procs: list) -> dict:
     minted: dict = {}
     for proc in procs:
-        if foreign(proc):
+        if _foreign(proc):
             top = proc
-            while foreign(top["parent"]):
+            while _foreign(top["parent"]):
                 top = top["parent"]
             minter = top["parent"] or top
-            minted.setdefault(id(minter), (minter, []))[1].append(proc)
-        elif proc["word"] is not None and is_make(proc["cmd"]) and width(proc["cmd"]):
-            minted.setdefault(id(proc), (proc, []))
+            minted[id(minter)] = minter
+        elif proc["root"]["word"] is not None and proc["word"] is not None:
+            if is_make(proc["cmd"]) and width(proc["cmd"]):
+                minted[id(proc)] = proc
+    return minted
+
+
+def _subtree(proc) -> list:
+    out, stack = [], list(proc["children"])
+    while stack:
+        child = stack.pop()
+        out.append(child)
+        stack.extend(child["children"])
+    return out
+
+
+def _peak(leaves: list):
+    edges = sorted(edge for p in leaves if p["end"] is not None for edge in ((p["start"], 1), (p["end"], -1)))
+    level = peak = 0
+    for _ts, step in edges:
+        level += step
+        peak = max(peak, level)
+    return peak or None
+
+
+def _wall_us(minter, ended: list):
+    """The escape's own lifetime, which holds its children's exec time; else its ended subtree's span."""
+    if minter["end"] is not None:
+        return round((minter["end"] - minter["start"]) * 1e6)
+    return round((max(p["end"] for p in ended) - min(p["start"] for p in ended)) * 1e6) if ended else None
+
+
+def _classify(procs: list) -> list:
     rows = []
-    for minter, under in minted.values():
+    for minter in _minters(procs).values():
+        under = _subtree(minter)
         parent = minter["parent"]
-        cpu = [proc["cpu_us"] for proc in under if proc["cpu_us"] is not None]
+        measured = [p for p in under if p["cpu_us"] is not None]
+        heavy = sorted(measured, key=lambda p: (-p["cpu_us"], p["pid"]))[:TOP_DESCENDANTS]
+        wall_us = _wall_us(minter, [p for p in under if p["end"] is not None])
+        work_us = sum(p["cpu_us"] for p in measured) if len(measured) == len(under) else None
+        argv_width = width(minter["cmd"])
+        used = argv_width if isinstance(argv_width, int) else _peak([p for p in under if not p["children"]])
+        useful, saving = gain_bound(work_us, wall_us, used)
         rows.append(
             {
                 "element": minter["element"],
                 "pid": minter["pid"],
                 "cmd": " ".join(program_argv(minter["cmd"])),
-                "width": width(minter["cmd"]),
+                "width": argv_width,
                 "parent": {"pid": parent["pid"], "cmd": " ".join(program_argv(parent["cmd"]))} if parent else None,
-                "pool_auth": root["word"],
-                "foreign_auths": sorted({proc["word"] for proc in under}),
+                "pool_auth": minter["root"]["word"],
+                "foreign_auths": sorted({p["word"] for p in under if _foreign(p)}),
                 "descendants": len(under),
-                "descendant_cpu_us": sum(cpu) if len(cpu) == len(under) else None,
-                "descendant_cpu_measured": len(cpu),
+                "descendant_cpu_us": work_us,
+                "descendant_cpu_measured": len(measured),
+                "descendants_top": [
+                    {"pid": p["pid"], "cmd": " ".join(program_argv(p["cmd"]))[:120], "cpu_us": p["cpu_us"]}
+                    for p in heavy
+                ],
+                "wall_us": wall_us,
+                "width_used": used,
+                "width_used_source": "argv" if isinstance(argv_width, int) else "observed peak",
+                "useful_width": round(useful, 2) if useful is not None else None,
+                "idle_tokens": None,
+                "saving_bound_us": saving,
             }
         )
     return rows

@@ -1,9 +1,11 @@
 """UX-1542: a make that sets its own width under an injected jobserver auth is named a pool escape.
 
-The compiled hook runs over real makes (4.4.1 and 4.2.1, the pins staged on first use) in three sandboxes sharing one
-injected pool: `sh -c -e "make -j8"`, a Makefile saying `MAKEFLAGS += -j4`, and a plain `make`. The trace's
-`jsauth=` field is what names them; 4.2.1 keeps a Makefile's `-j4` in the pool (measured: 4.01 s for four
-1 s jobs on one token), so it names only the argv case there.
+The compiled hook runs over real makes (4.4.1 and 4.2.1, the pins staged on first use), one sandbox per
+case, each handed one injected pool: `make -j8`, a Makefile saying `MAKEFLAGS += -j4`, a bare `make -j`
+(its children get no auth: argv alone names it), and five that must not be named - a plain `make`,
+`make -j1`, the wrappers' `9,9` re-export of the same pipe, a stale first auth word, and a sandbox
+handed no auth at all. 4.2.1 keeps a Makefile's `-j4` in the pool (4.01 s for four 1 s jobs on one
+token), so it names no Makefile case. The classifier's arithmetic is held on a synthetic fold.
 """
 
 import os
@@ -16,6 +18,7 @@ from bga import findings
 from tests import jobserver_peak
 from tools import bst_native_build_tracer as tracer
 from tools import compat_clients, nix_store_fetch
+from tools.native_trace import pool_escapes
 
 pytestmark = [
     pytest.mark.timeout(240),
@@ -23,10 +26,17 @@ pytestmark = [
 ]
 
 RECIPES = "all: a b c d\na b c d:\n\t@echo $@\n"
+STALE = "--jobserver-auth=fifo:/nonexistent "
+#: element -> (the makefile it writes, its command, MAKEFLAGS prefix or None for no auth at all)
 CASES = {
-    "argv.bst": ("Makefile", "{make} -j8"),
-    "makefile.bst": ("GNUmakefile", "{make}"),
-    "plain.bst": ("Makefile", "{make}"),
+    "argv.bst": ("Makefile", "{make} -j8", ""),
+    "makefile.bst": ("GNUmakefile", "{make}", ""),
+    "unlimited.bst": ("Makefile", "{make} -j", ""),
+    "plain.bst": ("Makefile", "{make}", ""),
+    "j1.bst": ("Makefile", "{make} -j1", ""),
+    "reexport.bst": ("Makefile", 'exec 9<>/dev/fd/{fd}; MAKEFLAGS=" --jobserver-auth=9,9" {make}', ""),
+    "stale-first.bst": ("Makefile", "{make}", STALE),
+    "off.bst": ("Makefile", "{make} -j4; {make} -B -j4", None),
 }
 
 
@@ -44,36 +54,41 @@ def _hook(tmp_path):
     return str(hook)
 
 
-def _pool(tmp_path, style):
-    """The sandbox's injected auth, as `bwrap_shim` writes it: one FIFO, `fd,fd` or `fifo:PATH`."""
-    fifo = str(tmp_path / "pool")
+def _pool(tmp_path, name, style):
+    """An injected auth, as `bwrap_shim` writes it: one FIFO, `fd,fd` or `fifo:PATH`."""
+    fifo = str(tmp_path / name)
     os.mkfifo(fifo)
     fd = os.open(fifo, os.O_RDWR)
     os.write(fd, b"+")
     return fd, (f"{fd},{fd}" if style == "fd" else f"fifo:{fifo}")
 
 
-def _capture(tmp_path, make, style):
-    hook, log = _hook(tmp_path), tmp_path / "plane2.log"
-    fd, auth = _pool(tmp_path, style)
-    for index, (element, (makefile, command)) in enumerate(CASES.items()):
-        work = tmp_path / element
-        work.mkdir()
-        (work / "Makefile").write_text(RECIPES)
-        if makefile == "GNUmakefile":
-            (work / makefile).write_text("MAKEFLAGS += -j4\ninclude Makefile\n")
-        env = jobserver_peak.clean_env([])
-        env.update(
-            MAKEFLAGS=f" --jobserver-auth={auth}",
-            LD_PRELOAD=hook,
-            BST_TRACE_LOG=str(log),
-            BST_TRACE_ELEMENT=element,
-            BST_TRACE_INVOCATION=f"inv-{index}",
-        )
-        cmd = ["sh", "-c", "-e", command.format(make=make)]
-        subprocess.run(cmd, cwd=work, env=env, pass_fds=(fd,), check=True, capture_output=True, timeout=120)
+def _run(tmp_path, hook, make, style, element, case, invocation, tag):
+    makefile, command, prefix = case
+    work = tmp_path / f"{element}-{tag}"
+    work.mkdir()
+    (work / "Makefile").write_text(RECIPES)
+    if makefile == "GNUmakefile":
+        (work / makefile).write_text("MAKEFLAGS += -j4\ninclude Makefile\n")
+    fd, auth = _pool(tmp_path, f"pool-{element}-{tag}", style)
+    env = jobserver_peak.clean_env([])
+    env.update(LD_PRELOAD=hook, BST_TRACE_LOG=str(tmp_path / "plane2.log"), BST_TRACE_ELEMENT=element)
+    if invocation:
+        env["BST_TRACE_INVOCATION"] = invocation
+    if prefix is not None:
+        env["MAKEFLAGS"] = f" {prefix}--jobserver-auth={auth}"
+    cmd = ["sh", "-c", "-e", command.format(make=make, fd=fd)]
+    subprocess.run(cmd, cwd=work, env=env, pass_fds=(fd,), check=True, capture_output=True, timeout=120)
     os.close(fd)
-    return tracer.read_jobserver_escapes(str(log))
+
+
+def _capture(tmp_path, make, style):
+    hook = _hook(tmp_path)
+    for index, (element, case) in enumerate(CASES.items()):
+        _run(tmp_path, hook, make, style, element, case, f"inv-{index}", index)
+    for tag in ("once", "twice"):  # one element twice with no invocation id, a pool each
+        _run(tmp_path, hook, make, style, "twice.bst", CASES["plain.bst"], "", tag)
+    return tracer.read_jobserver_escapes(str(tmp_path / "plane2.log"))
 
 
 def _widths(escapes):
@@ -81,23 +96,65 @@ def _widths(escapes):
 
 
 @pytest.mark.parametrize("style", ["fd", "fifo"])
-def test_make_4_4_names_width_8_and_unknown_and_not_the_plain_make(tmp_path, style):
+def test_make_4_4_names_width_8_unknown_and_unlimited_and_nothing_else(tmp_path, style):
     escapes = _capture(tmp_path, jobserver_peak.client("make"), style)
-    assert _widths(escapes) == {"argv.bst": [8], "makefile.bst": [None]}
+    assert _widths(escapes) == {"argv.bst": [8], "makefile.bst": [None], "unlimited.bst": ["unlimited"]}
     for rows in escapes.values():
+        assert os.path.basename(rows[0]["cmd"].split()[0]) == "make", rows[0]
         assert rows[0]["parent"]["cmd"].startswith("sh -c -e"), rows[0]
         assert rows[0]["descendants"] == 4 and rows[0]["descendant_cpu_us"] is not None, rows[0]
+        assert len(rows[0]["descendants_top"]) == 4, rows[0]
 
 
-def test_make_4_2_names_the_argv_width_and_keeps_its_makefile_in_the_pool(tmp_path, monkeypatch):
+def test_make_4_2_names_the_argv_widths_and_keeps_its_makefile_in_the_pool(tmp_path, monkeypatch):
     escapes = _capture(tmp_path, _make42(monkeypatch), "fd")
-    assert _widths(escapes) == {"argv.bst": [8]}
+    assert _widths(escapes) == {"argv.bst": [8], "unlimited.bst": ["unlimited"]}
+    assert escapes["argv.bst"][0]["foreign_auths"], "4.2.1's -j8 children carry a pipe of their own"
 
 
-def test_the_finding_names_each_element_its_width_and_its_parent(tmp_path):
+def test_the_finding_names_each_element_its_width_its_parent_and_its_bound(tmp_path):
     escapes = _capture(tmp_path, jobserver_peak.client("make"), "fd")
     [found] = findings._pool_escape_finding({"jobserver_escapes": escapes})
-    assert found["id"] == "pool-escape" and found["elements"] == ["argv.bst", "makefile.bst"]
-    argv, makefile = found["detail"]
-    assert "(width 8)" in argv and "(width unknown)" in makefile, found["detail"]
+    assert found["id"] == "pool-escape" and found["elements"] == ["argv.bst", "makefile.bst", "unlimited.bst"]
+    argv, makefile, unlimited = found["detail"]
+    assert "(width 8)" in argv and "(width unknown)" in makefile and "(width unlimited)" in unlimited
     assert "parent `sh -c -e" in argv and "4 descendants" in makefile, found["detail"]
+    assert "against 8 (argv)" in argv and "(observed peak)" in makefile and "idle tokens unknown" in argv
+
+
+def _fold(rows):
+    """A synthetic sandbox: `(pid, ppid, start, end, cmd, jsauth, cpu_s)` per process, in log order."""
+    fold = pool_escapes.Fold()
+    for pid, ppid, start, _end, cmd, auth, _cpu in rows:
+        fold.start("inv", ("e.bst", pid, ppid, start, cmd, auth))
+    for pid, _ppid, _start, end, _cmd, _auth, cpu in rows:
+        if end is not None:
+            fold.end("inv", pid, end, cpu * 1_000_000)
+    return fold.escapes()
+
+
+ROOT = (2, 1, 0.0, 10.0, "sh -c -e make", "5,5@9:100", 0.0)
+
+
+def test_a_foreign_word_with_no_inode_is_named():
+    """make 4.3 re-mints a pipe whose fds a plain recipe has closed: its children carry only a new word."""
+    rows = [ROOT, (3, 2, 0.1, 9.0, "make", "5,5@9:100", 0.1), (4, 3, 0.2, 2.2, "cc", "3,4", 2.0)]
+    assert _widths(_fold(rows)) == {"e.bst": [None]}
+
+
+def test_a_reused_pid_with_another_parent_is_another_descendant():
+    rows = [ROOT, (3, 2, 0.1, 9.0, "make -j2", "5,5@9:100", 0.1)]
+    rows += [(4, 3, 0.2, None, "cc a", "fifo:/g@9:7", 1.0), (5, 3, 0.3, 4.0, "sh", "fifo:/g@9:7", 0.0)]
+    rows += [(4, 5, 1.0, 3.0, "cc b", "fifo:/g@9:7", 1.0)]  # pid 4 SIGKILLed, then reused under pid 5
+    assert _fold(rows)["e.bst"][0]["descendants"] == 3
+
+
+def test_the_gain_bound_is_work_over_wall_against_the_width_used():
+    """Four 2 s-CPU leaves in a make that lived 2 s: useful width 4 against `-j2`, so at most (4 - 2) / 4 * 2 s."""
+    rows = [ROOT, (3, 2, 1.0, 3.0, "make -j2", "5,5@9:100", 0.0)]
+    rows += [(4 + i, 3, 1.0, 3.0, f"cc {i}", "fifo:/g@9:7", 2.0) for i in range(4)]
+    [row] = _fold(rows)["e.bst"]
+    assert (row["useful_width"], row["width_used"], row["saving_bound_us"]) == (4.0, 2, 1_000_000)
+    assert pool_escapes.gain_bound(4_000_000, 2_000_000, 2, idle=1) == (2.0, 0)
+    assert pool_escapes.gain_bound(8_000_000, 2_000_000, 2, idle=1) == (4.0, 500_000)
+    assert pool_escapes.gain_bound(None, 2_000_000, 2) == (None, None)

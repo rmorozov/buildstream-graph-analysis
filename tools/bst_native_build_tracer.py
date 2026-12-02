@@ -1830,15 +1830,14 @@ def read_jobserver_escapes(raw_log_path: str) -> Optional[dict]:
                     continue  # the spine's record of the same pid carries no auth and is no exec
                 sandbox = invocation or element
                 try:
-                    pid, ppid = int(fields["pid"]), int(fields["ppid"])
+                    pid, ppid, ts = int(fields["pid"]), int(fields["ppid"]), float(fields["ts"])
                 except (KeyError, ValueError):
                     continue
                 if event == "START":
-                    fold.start(sandbox, (element, pid, ppid, cmd, jsauth))
-                elif {"utime", "stime"} <= rusage.keys():
-                    fold.end(sandbox, pid, int(round((rusage["utime"] + rusage["stime"]) * 1e6)))
+                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth))
                 else:
-                    fold.end(sandbox, pid, None)
+                    cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
+                    fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)))
     except OSError:
         return None
     return fold.escapes() if fold.authed else None

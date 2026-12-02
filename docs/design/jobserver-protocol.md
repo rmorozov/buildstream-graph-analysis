@@ -183,17 +183,19 @@ element (`off`, `fd`, `fifo`, `flto`; `docs/guides/jobserver.md`).
 
 ## Pool escapes
 
-The hook writes the auth a process inherited on its START line, `jsauth=<word>[@<ino>]`: the
-last `--jobserver-auth=` or `--jobserver-fds=` word of `MAKEFLAGS`, and the FIFO's inode when the
-`fifo:` path, or both fds as one pipe, resolve. A sandbox root's is the injected auth. A process
-is under a **foreign** pool when its inode differs from the root's (both resolved), else when its
-word does; make 4.4's `-2,-2` (its fds closed for a plain recipe) is no pool. An **escape** is the
-process that minted a foreign pool, or a make whose argv carries `-jN` (N > 1) beside the root's
-auth. `tools/native_trace/pool_escapes.py` classifies; the Plane 2 report's `jobserver_escapes`
-names each per element with its width (argv's N, else unknown), its parent and its foreign
-descendants' CPU. make 4.4.1 prints `-jN forced in submake: resetting jobserver mode.` (or `in
-makefile`); 4.2.1 prints `-jN forced in submake: disabling jobserver mode.` and keeps a Makefile's
-`MAKEFLAGS += -jN` in the pool, so it escapes on argv alone (`UX-1542`).
+The hook writes the auth a process inherited on its START line, `jsauth=<word>[@<dev>:<ino>]`: the
+last `--jobserver-auth=` or `--jobserver-fds=` word of `MAKEFLAGS`, and the FIFO's device and inode
+when the `fifo:` path, or both fds as one pipe, resolve. A process tree's root carries the injected
+auth; a root with none was injected nothing, and nothing under it escapes. A process is under a
+**foreign** pool when its `dev:ino` differs from the root's (both resolved), else when its word differs
+from its nearest ancestor's that resolved; make 4.4's `-2,-2` (fds closed for a plain recipe) is no
+pool, and a `9,9` re-export of the same pipe is the same pool. An **escape** is the process that minted
+a foreign pool, or a make whose argv carries `-jN` (N > 1) or a bare `-j` (its children get no auth)
+beside the root's auth. `tools/native_trace/pool_escapes.py` classifies; the Plane 2 report's
+`jobserver_escapes` names each per element with its width (argv's N, `unlimited`, else unknown), its
+parent, its subtree's CPU and a saving bound. make 4.4.1 and 4.3 print `-jN forced in submake:
+resetting jobserver mode.` (or `in makefile`); 4.2.1 prints `-jN forced in submake: disabling jobserver
+mode.` and keeps a Makefile's `MAKEFLAGS += -jN` in the pool (`UX-1542`).
 
 ## The conservation invariant
 

@@ -597,7 +597,7 @@ static int format_rusage(char *buf, size_t size) {
 }
 
 /* UX-1542: the last `--jobserver-auth=`/`--jobserver-fds=` word of MAKEFLAGS and, when it resolves to a
- * FIFO (the `fifo:` path, or both fds one pipe), `@<inode>`: a `-j` make's new pool differs from its
+ * FIFO (the `fifo:` path, or both fds one pipe), `@<dev>:<inode>`: a `-j` make's new pool differs from its
  * sandbox's in one or the other. Empty when MAKEFLAGS names no auth. Read at START only. */
 static char g_jsauth[600];
 
@@ -647,7 +647,8 @@ static void read_jobserver_auth(void) {
                    st.st_ino == wst.st_ino;
     }
     if (have_ino) {
-        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s@%lu", value, (unsigned long)st.st_ino);
+        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s@%lu:%lu", value, (unsigned long)st.st_dev,
+                 (unsigned long)st.st_ino);
     } else {
         snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s", value);
     }

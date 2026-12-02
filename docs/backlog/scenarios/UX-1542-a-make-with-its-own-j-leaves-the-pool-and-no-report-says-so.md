@@ -47,59 +47,76 @@ field from the START line (red).
 
 ## Outcome (round 184, 2026-12-02) — 🟢 Done
 
-**Premise:** held — under an injected auth a make with its own `-jN` runs a private pool, and nothing said so.
+**Premise:** held — under an injected auth a make with its own width runs a private pool, and nothing said so.
 
 ### The gap, measured
 
 ```text
-$ git show 72a6d6d18:tools/native_trace/hook.c | grep -c jsauth          -> 0
-$ git grep -n resetting 72a6d6d18 -- tools bga tests                       -> 2 hits, neither about make
-# measure.py: sh -c -e "<make> ...", MAKEFLAGS=" -j2 --jobserver-auth=<R,W | fifo:P>", one token
-make 4.4.1 -j8         make: warning: -j8 forced in submake: resetting jobserver mode.   child: -j8 --jobserver-auth=fifo:/tmp/GMfifo4822
-make 4.4.1 +=-j4       make: warning: -j4 forced in makefile: resetting jobserver mode.  child: -j4 --jobserver-auth=fifo:/tmp/GMfifo4829
-make 4.2.1 -j8 (fd)    make42: warning: -jN forced in submake: disabling jobserver mode. child: -j8 --jobserver-auth=5,6 (injected 3,4)
-make 4.2.1 +=-j4 (fd)  (no warning)                                                     child: -j4 --jobserver-auth=3,4, fds closed
-# timing.py: four 1 s jobs, MAKEFLAGS += -j4, one-token pool
-make 4.4.1: 1.01 s (left the pool)          make 4.2.1: 4.01 s (stayed in it)
+$ git show 72a6d6d18:tools/native_trace/hook.c | grep -c jsauth   -> 0 (no reader of the auth a process held)
+# sh -c "<make> <argv>", MAKEFLAGS=" -j2 --jobserver-auth=R,W", one pipe, one token; the warning, and a recipe's MAKEFLAGS
+4.4.1 -j8     -j8 forced in submake: resetting jobserver mode.    child: -j8 --jobserver-auth=fifo:/tmp/GMfifo4822
+4.4.1 +=-j4   -j4 forced in makefile: resetting jobserver mode.   child: -j4 --jobserver-auth=fifo:/tmp/GMfifo4829
+4.3   -j8     -j8 forced in submake: resetting jobserver mode.    child: -j8 --jobserver-auth=5,6 (injected 3,4)
+4.3   +=-j4   -j4 forced in makefile: resetting jobserver mode.   child: -j4 --jobserver-auth=3,4, a new pipe, fds closed
+4.2.1 -j8     -jN forced in submake: disabling jobserver mode.    child: -j8 --jobserver-auth=5,6
+4.2.1 +=-j4   (none)                                              child: -j4 --jobserver-auth=3,4, the same pool
+-j (all 3)    -j0 forced in submake: resetting (4.2.1: -jN ... disabling)   child: -j, no auth at all
+$ T='import os,subprocess,sys,time; r,w=os.pipe(); env={k:v for k,v in os.environ.items() if k!="MAKELEVEL"}; \
+  env["MAKEFLAGS"]=f" -j2 --jobserver-auth={r},{w}"; t=time.monotonic(); \
+  subprocess.run(["sh","-c",sys.argv[1]],env=env,pass_fds=(r,w),capture_output=True); print(round(time.monotonic()-t,2))'
+$ python3 -c "$T" "<make> -f Makefile.t"   # MAKEFLAGS += -j4 over four `sleep 1`; Makefile.s the same, plain
+GNU Make 4.4.1: mf+=-j4 1.01s  -j 1.01s  plain 4.01s
+GNU Make 4.2.1: mf+=-j4 4.01s  -j 1.01s  plain 4.01s
+GNU Make 4.3:   mf+=-j4 1.01s  -j 1.01s  plain 4.01s
 ```
 
-4.4.1 leaves the pool both ways; 4.2.1 leaves it on argv only. make 4.2.1 is the nix_store_fetch `make-4.2` pin,
-which the guard stages as a compat client on first use (a fresh `BGA_COMPAT_DIR`: 4 passed, both shims staged). A plain 4.4.1 recipe child under fd auth sees `-2,-2`
-(fds closed), which is no pool, not a foreign one.
+Every make leaves the pool on `-jN` and on a bare `-j`; 4.4.1 and 4.3 also on a Makefile's `+= -j4`, 4.2.1 does not.
+4.3's re-minted pipe reused the injected `3,4`, so a two-fd injection can read the same word: the shim's `N,N`
+cannot. 4.2.1 is nix_store_fetch's `make-4.2` pin, which the guard stages as a compat client on first use.
 
 ### After
 
 ```text
 $ python3 -m pytest -p no:xdist -q tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py
-....                                                                     [100%]
-4 passed in 1.29s
-# the same capture (4.4.1, fd), read_jobserver_escapes:
-argv.bst 8 .../make -j8 | parent: sh -c -e .../make -j8 | auth 3,3 ['fifo:/tmp/GMfifo30290'] 4 6462
-makefile.bst None .../make | parent: sh -c -e .../make | auth 3,3 ['fifo:/tmp/GMfifo30296'] 4 6038
-# finding: "2 elements left the jobserver pool for a make of their own — escape-argv.bst at width 8"
-# second pass, 100k processes all carrying jsauth: 1.41 s, against 1.13 s for stream_trace_events alone
+7 passed in 1.66s
+# 4.4.1, fd: argv.bst 8 | makefile.bst None | unlimited.bst unlimited; plain, -j1, 9,9 re-export, stale first
+# word, no injected auth, one element twice without inv: none named. One row (dbg capture):
+argv.bst 8 desc 4 cpu_us 4766 wall_us 5555 used 8 argv useful 0.86 bound_us 0
+$ python3 -c "...read_jobserver_escapes(big.log) ... stream_trace_events(big.log)"   # 100k START/END pairs, jsauth
+read_jobserver_escapes 0.82s  stream_trace_events 0.62s   (0.80/0.52, 0.85/0.60 on two reruns)
+$ dev_touching.py --base 72a6d6d18 | pytest -n 1   # at db5fae12e
+2 failed, 6796 passed: test_every_skip_reason_is_declared (an undeclared skip) and
+test_ci_builds_a_generated_project::...declared_pair (the unreachable set); both fixed before db5fae12e
+$ dev_touching.py --base 27f9b160b | pytest -n 1   # these fixes
+6224 passed, 108 skipped in 551.11s
 ```
 
-```text
-$ python3 tools/dev_touching.py --base 72a6d6d18 --list | xargs python3 -m pytest -n 1 -q
-2 failed, 6796 passed, 108 skipped in 662.97s   # a skip reason, the census's declared set: both fixed, 32 passed
-```
+The selector missed the context map and the member count: `pool_escapes.py` was untracked when it ran. The bst
+arm (`escapes.bst`, CI's `Capture 10-jobserver's pool escapes (UX-1542)`) first runs in CI: no bst here.
 
-The START line carries `jsauth=<word>[@<ino>]`; `pool_escapes.py` names the argv make at width 8 and the Makefile
-make at unknown, on fd and fifo auth; plain `make` is not named; 4.2.1 names only argv. `escapes.bst` in
-examples/10-jobserver and CI's `Capture 10-jobserver's pool escapes (UX-1542)` step carry the bst capture: no bst
-here, so that arm first runs in CI.
+### Mutations verified red and reverted (13; `mutate.py`, each from a copy)
 
-### Mutations verified red and reverted (2)
-
-| # | mutation | reddened |
+| # | mutation | reddened (of 7) |
 |---|---|---|
-| A1 | classify from argv only (`foreign()` returns False) | both 4.4.1 cases and the finding: 3 failed, 1 passed (4.2.1 is argv-only) |
-| A2 | drop the field (`hook.c` writes `""` for `g_jsauth`) | all four: 4 failed |
+| A1 | argv only (`_foreign` False) | 5: both 4.4.1, 4.2.1, finding, foreign-word |
+| A2 | hook drops `jsauth` | 4: both 4.4.1, 4.2.1, finding |
+| M3 | words only (no `dev:ino`) | 4: the `9,9` re-export is named |
+| M5 | no argv branch | 4: bare `-j` hands its children no auth |
+| M6 | no `ld.so --argv0` strip | 4 |
+| M7 | width `>= 1` | 4: `-j1` named |
+| M8 | no fstat of an fd pair | 4: the re-export is named |
+| M9 | `dev:ino` only | 2: 4.2.1's `5,6` children, foreign-word |
+| M10 | first auth word | 4: the stale first word |
+| M11 | one root per sandbox | 4: an element run twice without inv |
+| M12 | first authed process is the root | 4: no injected auth, two `make -j4` |
+| G1 | bound over the width used | 1: the gain arithmetic |
+| G2 | any unended pid is an exec | 1: a reused pid |
 
 ### Deviation from the Required Fix
 
-One `pool-escape` finding with one detail line per element, not one finding per element: ids are unique per
-document (`test_a_finding_says_whether_it_is_new_since_the_baseline.py:124`). Foreign is the inode when both
-resolve, else the word: `bga_run_isolated` re-exports the same pipe as `9,9`, which word-or-inode would name.
-
+One `pool-escape` finding, a detail line per element: ids are unique per document. Descendants are the escape's
+subtree, its 20 heaviest by name with CPU seconds, the rest a count and a total. The gain bound is
+`(useful - used) / useful * wall`, useful = subtree CPU over the escape's lifetime (a lower bound: no dependency
+graph), used = argv's N else the observed peak of its leaves; idle tokens are unknown because the ledger carries
+only the run's `idle_token_s`, no series. Known limit: a SIGKILLed process whose pid a sibling under the same
+parent reuses reads as an exec.

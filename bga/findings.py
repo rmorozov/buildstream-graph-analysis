@@ -2607,9 +2607,18 @@ def _escape_line(element: str, row: dict) -> str:
     parent = (row.get('parent') or {}).get('cmd') or 'no traced parent'
     cpu = row.get('descendant_cpu_us')
     spent = f"{cpu / 1e6:.2f} CPU seconds" if cpu is not None else "CPU unmeasured"
+    top = (row.get('descendants_top') or [{}])[0]
+    heaviest = f", the heaviest `{top['cmd'][:40]}` {top['cpu_us'] / 1e6:.2f} s" if top else ""
+    bound = row.get('saving_bound_us')
+    gain = (
+        f"; useful width at least {row['useful_width']:.2f} (CPU over wall) against {row['width_used']} "
+        f"({row['width_used_source']}), more pool tokens save at most {bound / 1e6:.2f} s (idle tokens unknown)"
+        if bound is not None
+        else "; saving bound unknown"
+    )
     return (
         f"    {element}: `{row['cmd'][:80]}` ({width}), parent `{parent[:60]}`; "
-        f"{plural(row['descendants'], 'descendant')} under its own pool, {spent}"
+        f"{plural(row['descendants'], 'descendant')} under its own pool, {spent}{heaviest}{gain}"
     )
 
 

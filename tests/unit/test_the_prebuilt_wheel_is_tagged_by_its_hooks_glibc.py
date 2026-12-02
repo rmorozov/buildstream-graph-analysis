@@ -50,6 +50,12 @@ class TestTheTagFollowsTheStamp:
         (tmp_path / "stamp.json").write_text(json.dumps({"glibc": glibc}))
         assert prebuilt.wheel_platform("linux_x86_64", str(tmp_path)) == tag
 
+    @pytest.mark.parametrize("glibc", ["2.3.4", "2.4"])
+    def test_a_hook_needing_less_than_2_5_is_tagged_manylinux_2_5(self, tmp_path, glibc):
+        # pip lists no manylinux tag below 2_5, so manylinux_2_3 would never install.
+        (tmp_path / "stamp.json").write_text(json.dumps({"glibc": glibc}))
+        assert prebuilt.wheel_platform("linux_x86_64", str(tmp_path)) == "manylinux_2_5_x86_64"
+
     def test_a_stamp_without_glibc_keeps_the_linux_tag(self, tmp_path):
         (tmp_path / "stamp.json").write_text(json.dumps({"glibc": None}))
         assert prebuilt.wheel_platform("linux_x86_64", str(tmp_path)) == "linux_x86_64"

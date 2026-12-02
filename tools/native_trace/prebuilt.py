@@ -24,6 +24,8 @@ SOURCES = {"hook.so": "hook.c", "spine": "spine.c"}
 # UX-1374: `$CC` first, then these in order; any of them builds both.
 CANDIDATES = ("cc", "gcc", "clang")
 SHT_GNU_VERNEED = 0x6FFFFFFE
+# pip lists nothing below manylinux_2_5, so a hook needing 2.3.4 is tagged 2_5.
+MANYLINUX_MIN_MINOR = 5
 # (e_machine, EI_CLASS, EI_DATA) by `platform.machine()`: a cross or `-mx32` `$CC` exits 0, so the binary is asked.
 ELF_TARGET = {
     "x86_64": (62, 2, 1),
@@ -48,13 +50,8 @@ def elf_target(path: str):
     return int.from_bytes(head[18:20], "little" if head[5] == 1 else "big"), head[4], head[5]
 
 
-def glibc_floor(path: str):
-    """The highest `GLIBC_x.y` in the ELF's `.gnu.version_r` as "x.y", or None (static, musl, no symbol versions).
-
-    Read from the section headers, not `objdump -T`: a manylinux image or a bare build host need not carry binutils.
-    """
-    with open(path, "rb") as fh:
-        data = fh.read()
+def elf_sections(data: bytes):
+    """(byte order, section headers) of an ELF image, or None; a header is (name, type, flags, addr, offset, size, link, info)."""
     if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] not in (1, 2) or data[5] not in (1, 2):
         return None
     end = "<" if data[5] == 1 else ">"
@@ -66,9 +63,11 @@ def glibc_floor(path: str):
         (shoff,) = struct.unpack_from(end + "I", data, 32)
         shentsize, shnum = struct.unpack_from(end + "HH", data, 46)
         fields = "IIIIIIII"
-    # (name, type, flags, addr, offset, size, link, info)
-    sections = [struct.unpack_from(end + fields, data, shoff + i * shentsize) for i in range(shnum)]
-    found = []
+    return end, [struct.unpack_from(end + fields, data, shoff + i * shentsize) for i in range(shnum)]
+
+
+def verneed_labels(data: bytes, end: str, sections: list):
+    """Every version label a `.gnu.version_r` section names."""
     for sec in sections:
         if sec[1] != SHT_GNU_VERNEED:
             continue
@@ -79,12 +78,23 @@ def glibc_floor(path: str):
             aoff = off + aux
             for _ in range(cnt):
                 _, _, _, name, anext = struct.unpack_from(end + "IHHII", data, aoff)
-                label = data[strtab + name : data.index(b"\0", strtab + name)].decode("ascii", "replace")
-                match = re.fullmatch(r"GLIBC_(\d+(?:\.\d+)+)", label)
-                if match:
-                    found.append(tuple(int(part) for part in match.group(1).split(".")))
+                yield data[strtab + name : data.index(b"\0", strtab + name)].decode("ascii", "replace")
                 aoff += anext
             off += nxt
+
+
+def glibc_floor(path: str):
+    """The highest `GLIBC_x.y` in the ELF's `.gnu.version_r` as "x.y", or None (static, musl, no symbol versions).
+
+    Read from the section headers, not `objdump -T`: a manylinux image or a bare build host need not carry binutils.
+    """
+    with open(path, "rb") as fh:
+        data = fh.read()
+    parsed = elf_sections(data)
+    if parsed is None:
+        return None
+    matches = (re.fullmatch(r"GLIBC_(\d+(?:\.\d+)+)", label) for label in verneed_labels(data, *parsed))
+    found = [tuple(int(part) for part in m.group(1).split(".")) for m in matches if m]
     return ".".join(map(str, max(found))) if found else None
 
 
@@ -134,11 +144,11 @@ def read_stamp(prebuilt_dir=None):
 
 
 def wheel_platform(plat: str, prebuilt_dir: str) -> str:
-    """`linux_<arch>` as `manylinux_2_<minor>_<arch>` from the stamp's glibc; any other platform, or no glibc, as given."""
+    """`linux_<arch>` as `manylinux_2_<minor>_<arch>` from the stamp's glibc, at least 2_5; else as given."""
     glibc = (read_stamp(prebuilt_dir) or {}).get("glibc")
     if not glibc or not plat.startswith("linux_"):
         return plat
-    return f"manylinux_2_{int(glibc.split('.')[1])}_{plat[len('linux_') :]}"
+    return f"manylinux_2_{max(int(glibc.split('.')[1]), MANYLINUX_MIN_MINOR)}_{plat[len('linux_') :]}"
 
 
 def find(name: str, prebuilt_dir=None, source_dir=HERE):
@@ -178,6 +188,5 @@ def build(dest: str, cc: list, source_dir: str = HERE) -> dict:
         "sources": {src: sha256(os.path.join(source_dir, src)) for src in SOURCES.values()},
     }
     with open(os.path.join(dest, STAMP), "w") as fh:
-        json.dump(stamp, fh, indent=2, sort_keys=True)
-        fh.write("\n")
+        fh.write(json.dumps(stamp, indent=2, sort_keys=True) + "\n")
     return stamp

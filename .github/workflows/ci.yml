@@ -1157,8 +1157,13 @@ jobs:
       - name: The wheel's hook loads on glibc 2.28 and 2.31
         run: |
           set -euo pipefail
+          # ld.so prints "cannot be preloaded ... ignored" and exits 0 for a missing or empty hook, so the step
+          # fails on that message and on the hook's own START line being absent from its trace log.
           for image in almalinux:8 ubuntu:20.04; do
-            docker run --rm -v "$PWD/portable:/p:ro" -e LD_PRELOAD=/p/hook.so "$image" true
+            rm -f portable/trace.log portable/stderr.txt
+            docker run --rm -v "$PWD/portable:/p" -e LD_PRELOAD=/p/hook.so -e BST_TRACE_LOG=/p/trace.log "$image" true 2>portable/stderr.txt
+            if grep -q 'cannot be preloaded' portable/stderr.txt; then cat portable/stderr.txt; exit 1; fi
+            grep -q '^START ' portable/trace.log
           done
 
   installed-capture:

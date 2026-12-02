@@ -67,13 +67,21 @@ was `py3-none-linux_x86_64` whatever the hook needed. hook.c calls nothing past 
 
 **Close measured**: `BGA_HOOK=prebuilt pip wheel .` on this host gives `bga-0.6.3-py3-none-manylinux_2_34_x86_64.whl`,
 stamp `"glibc": "2.34"`. `pytest -n 2 -q` on the new guard and `test_a_wheel_carries_its_hook_prebuilt_or_compiles_it.py`:
-21 passed. CI job `prebuilt-portable` (build in `manylinux2014_x86_64`, expect `manylinux_2_17_x86_64`, `LD_PRELOAD`
+23 passed. CI job `prebuilt-portable` (build in `manylinux2014_x86_64`, expect `manylinux_2_17_x86_64`, `LD_PRELOAD`
 into `true` on `almalinux:8` and `ubuntu:20.04`) is not run locally.
 
 | mutation | red | count |
 |---|---|---|
-| stamp the constant `"2.17"` | the stamp-equals-objdump test, the wheel-name test | 2 failed, 4 passed |
-| hardcode `manylinux_2_17_` in `wheel_platform` | the 2.28 parametrization, the wheel-name test | 2 failed, 4 passed |
-| `glibc_floor` returns the lowest version, not the highest | the stamp-equals-objdump test | 1 failed, 5 passed |
-| `setup.py` returns the host `linux_<arch>` and ignores the stamp | the wheel-name test | 1 failed, 5 passed |
+| stamp the constant `"2.17"` | the stamp-equals-objdump test, the less-needing-hook test (not the wheel-name test: name and stamp still agree) | 2 failed, 6 passed |
+| hardcode `manylinux_2_17_` in `wheel_platform` | the 2.28 parametrization, both below-2_5 cases, the wheel-name test | 4 failed, 4 passed |
+| `glibc_floor` returns the lowest version, not the highest | the stamp-equals-objdump test, the wheel-name test | 2 failed, 6 passed |
+| `setup.py` returns the host `linux_<arch>` and ignores the stamp | the wheel-name test | 1 failed, 7 passed |
+| `wheel_platform` without the 2_5 clamp (review fix) | `test_a_hook_needing_less_than_2_5_is_tagged_manylinux_2_5[2.3.4]` and `[2.4]` | 2 failed, 6 passed |
+| the CI load step as first written (`LD_PRELOAD` into `true`, exit code only), run with an empty `hook.so` | ld.so prints "cannot be preloaded ... ignored" and the step exits 0; the fixed step (stderr grep plus the hook's `START` line in `BST_TRACE_LOG`) exits 1; the real host-built `hook.so` exits 0 | local shell harness around `/usr/bin/true` |
 | build on the runner's glibc in CI (Decision's mutation) | not runnable here: the CI `ls ...manylinux_2_17_x86_64.whl` and the 2.28/2.31 load go red on a 2.34 hook | CI only |
+
+Review fixes: `glibc_floor` split into `elf_sections` and `verneed_labels` (longest function back to 26; `file_lines` 131 -> 192
+adopted with `dev_sizes.py --adopt --force`); `real-project.md` install glob now `manylinux_*.whl`; `wheel_platform` clamps to
+`manylinux_2_5`.
+
+Track B (the musl hook) is deferred to UX-1525.

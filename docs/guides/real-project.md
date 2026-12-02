@@ -275,7 +275,7 @@ same architecture and install that instead (`UX-1373`):
 
 ```bash
 BGA_HOOK=prebuilt pip wheel --no-deps -w dist ./buildstream-graph-analysis   # bga-*-py3-none-manylinux_2_<glibc>_<arch>.whl
-pip install dist/bga-*-linux_*.whl
+pip install dist/bga-*-manylinux_*.whl
 ```
 
 It carries both binaries and a stamp of their sources' sha256; a capture

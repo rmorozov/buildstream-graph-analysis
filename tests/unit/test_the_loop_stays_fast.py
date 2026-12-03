@@ -203,7 +203,8 @@ class TestTheSelectorStillSelects:
     # `UX-1406` grows the census to 37, so every mapped module gains that one file: median 44, p90 74, max 227 over 900.
     # `UX-1465`'s guard runs `bga.cli`'s jobserver width parse: median 44, p90 74, max 228 over 924.
     # Round 182's merged tree (UX-1510/1511/1521/1523's guards run `bga.cli`'s capture path): median 44, p90 74, max 229 over 962.
-    CEILING = {"median": 44, "p90": 74, "max": 229}
+    # Round 184's merged tree (UX-1516's doctor guard runs `bga.cli`): median 44, p90 74, max 230 over 983.
+    CEILING = {"median": 44, "p90": 74, "max": 230}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

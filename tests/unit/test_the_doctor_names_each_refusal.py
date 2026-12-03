@@ -111,7 +111,7 @@ def test_each_refusal_is_named_and_no_case_takes_a_token(tmp_path, helper, vault
     ident = f"{os.stat(path).st_dev}:{os.stat(path).st_ino}"
     for name, (code, verdict) in seen.items():
         if name.startswith("trusted"):
-            assert code == 0 and verdict == f"verdict  trusted: one FIFO {ident}, 3 token(s) idle in it", verdict
+            assert code == 0 and verdict == f"verdict  trusted: one FIFO {ident}, 3 tokens idle in it", verdict
         else:
             assert code == 1 and verdict.startswith(
                 f"verdict  refused: {name.split(' after')[0].split(' when')[0]} -"

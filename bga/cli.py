@@ -2386,7 +2386,9 @@ def _say_doctor(fields: dict, code: int) -> int:
 
     lines = [f"auth     {get('auth') or '-'}  (the last --jobserver-auth/-fds word of MAKEFLAGS before `--`)"]
     if get('verdict') == 'trusted':
-        lines.append(f"verdict  trusted: one FIFO {get('fifo')}, {get('idle')} token(s) idle in it")
+        idle = get('idle')
+        said = plural(int(idle), 'token') if idle.isdigit() else f"{idle or '?'} tokens"
+        lines.append(f"verdict  trusted: one FIFO {get('fifo')}, {said} idle in it")
     else:
         lines.append(f"verdict  refused: {get('verdict')} - a wrapped tool runs on its implicit token")
     if not os.environ.get('BST_TRACE_JOBSERVER_LEDGER'):

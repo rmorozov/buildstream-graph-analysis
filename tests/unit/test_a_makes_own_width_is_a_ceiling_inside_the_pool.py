@@ -146,12 +146,16 @@ def _env(tmp_path, helper, make_dir, auth, mode, gate=None, flags=" --jobserver-
     return env
 
 
-def _build(tmp_path, helper, make_dir, jargs, mode="ceiling", gate=None, style="fifo", flags=None, **makefile):
+def _build(
+    tmp_path, helper, make_dir, jargs, mode="ceiling", gate=None, style="fifo", flags=None, acquire_ms=None, **makefile
+):
     work = tmp_path / "work"
     work.mkdir()
     _makefile(work, **makefile)
     fd, auth, fds = _pool(tmp_path, style)
     env = _env(tmp_path, helper, make_dir, auth, mode, gate, *([flags] if flags else []))
+    if acquire_ms is not None:
+        env["BGA_WRAPPER_ACQUIRE_MS"] = str(acquire_ms)
     with _Gate(tmp_path / "gate", gate):
         proc = subprocess.run(
             ["make", *jargs], cwd=work, env=env, pass_fds=fds, capture_output=True, text=True, timeout=120
@@ -196,7 +200,9 @@ def _balanced(rows, vault, width):
 
 @pytest.mark.parametrize("style", ["fifo", "fd"])
 def test_a_pool_of_four_holds_make_j8_to_four_and_the_books_balance(tmp_path, helper, real_make, style):
-    peak, vault, rows, stderr = _build(tmp_path, helper, real_make, ["-j8"], style=style)
+    # The wrappers' own 50 ms: at the meter's 2 s two jobs' wrappers waited out a third's token in their make
+    # slots, peak 3 in 4 of 12 runs alone (round 184); 48 of 48 reached 4 at 50 ms.
+    peak, vault, rows, stderr = _build(tmp_path, helper, real_make, ["-j8"], style=style, acquire_ms=50)
     assert peak == 4, f"{peak} at once under a pool of 4"
     assert "forced in submake" not in stderr, stderr
     _balanced(rows, vault, 8)

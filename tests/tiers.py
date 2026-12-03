@@ -688,6 +688,8 @@ LARGE = (
     "tests/unit/test_forward_returns_to_the_offset_it_left.py",  #   17.0s
     # `UX-1513`, 61 cases at -n 1 on 4 loaded cores, pool 2, alone: 98.7 / 99.7s (verifier).
     "tests/unit/test_a_wrapped_tool_matches_the_bare_one.py",  #   99.7s
+    # `UX-1522`: it alone stages clang 22 - 21.9s cold, as every CI runner is (warm 0.67s).
+    "tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py",  #   21.9s
 )
 
 MEDIUM = (
@@ -1297,6 +1299,4 @@ MEDIUM = (
     # `UX-1522`, measured single-process on landing: 10.24 / 5.25s.
     "tests/unit/test_cmake_build_stays_under_the_ceiling.py",  #   10.2s
     "tests/unit/test_samurai_under_meson_runs_outside_the_pool.py",  #    5.3s
-    # Warm 0.67s; it alone stages clang 22, 21.9s cold - the lld row above is the precedent.
-    "tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py",  #    0.7s
 )

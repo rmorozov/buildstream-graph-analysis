@@ -10,6 +10,7 @@ import os
 import pathlib
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -24,6 +25,7 @@ from tools.jobserver.pool import _readable_tokens as pool_readable
 from tools.native_trace import prebuilt
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+TOKEN_C = REPO / "tools/native_trace/token.c"
 DEADLINE_MS, REFILL_S, CAP = 300, 0.2, 3
 POLL_S = 0.05  # one wrapper poll budget: the slack a loaded host adds to a wake-up
 #: The syscall a held-off helper sleeps in (`run`: poll; a relay between steps: rt_sigtimedwait), by arch.
@@ -41,9 +43,8 @@ static int bga_stepped_clock(clockid_t id, struct timespec *ts)
 }
 #define clock_gettime bga_stepped_clock
 """
-#: `long` as 32 bits, the i686 and armv7l prebuilts' model: every header `token.c` reads first, then the type;
-#: CLOCK_MONOTONIC starts 1 s short of 2**31 ns, so a wait read through 32 bits anywhere crosses the wrap.
-LONG32 = """#define _GNU_SOURCE
+#: Every header `token.c` reads, so a model's `#define` after them reaches its code alone.
+HEADERS = """#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -62,7 +63,12 @@ LONG32 = """#define _GNU_SOURCE
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-static int64_t bga_mono_base = -1;
+"""
+#: `long` as 32 bits, the i686 and armv7l prebuilts' model; CLOCK_MONOTONIC starts 1 s short of 2**31 ns, so a
+#: wait read through 32 bits anywhere crosses the wrap.
+LONG32 = (
+    HEADERS
+    + """static int64_t bga_mono_base = -1;
 static int bga_monotonic_near_a_wrap(clockid_t id, struct timespec *ts)
 {
     int r = clock_gettime(id, ts);
@@ -79,6 +85,19 @@ static int bga_monotonic_near_a_wrap(clockid_t id, struct timespec *ts)
 #define clock_gettime bga_monotonic_near_a_wrap
 #define long int
 """
+)
+#: `int64_t` as `long long`, not `long`, as on i686 and armv7l: a 64-bit value printed `%ld` fails -Wformat.
+INT64_LL = (
+    HEADERS
+    + """#undef PRId64
+#define PRId64 "lld"
+#undef INT64_C
+#define INT64_C(c) c##LL
+#define int64_t long long
+"""
+)
+#: The prebuilt's warnings (`prebuilt.token_argv`), a format mismatch an error.
+FORMAT_FLAGS = ["-fsyntax-only", "-Wall", "-Wextra", "-Werror=format"]
 
 
 @pytest.fixture(scope="module")
@@ -187,6 +206,29 @@ def test_a_wait_past_2_15_s_reads_back_where_long_is_32_bits(tmp_path_factory):
     row = _acquire(rows)
     assert (row["want"], row["got"]) == (1, 1), row
     assert held <= row["wait_s"] <= held + POLL_S, (held, row)
+
+
+def test_every_64_bit_value_is_printed_as_one_where_int64_is_long_long(tmp_path):
+    """Breaker, UX-1517: x86_64's `int64_t` is `long`, so `%ld` passes here and misprints on i686 and armv7l."""
+    header = tmp_path / "int64ll.h"
+    header.write_text(INT64_LL, encoding="utf-8")
+    cc, why = prebuilt.compiler()
+    assert cc is not None, why
+    checked = subprocess.run([*cc, *FORMAT_FLAGS, "-include", str(header), str(TOKEN_C)], capture_output=True)
+    assert checked.returncode == 0, checked.stderr.decode(errors="replace")
+
+
+@pytest.mark.parametrize("target", ["i686-linux-gnu", "armv7-linux-gnueabihf"])
+def test_token_c_has_no_format_warning_on_a_32_bit_target(target):
+    """The same check on the prebuilt's real 32-bit targets, where clang and their headers are installed."""
+    if not shutil.which("clang"):
+        pytest.skip("no clang to cross-check with; the int64-as-long-long model above holds the format")
+    checked = subprocess.run(["clang", f"--target={target}", *FORMAT_FLAGS, str(TOKEN_C)], capture_output=True)
+    stderr = checked.stderr.decode(errors="replace")
+    missing = [line for line in stderr.splitlines() if "fatal error" in line and "file not found" in line]
+    if missing:
+        pytest.skip(f"no {target} headers on this host ({missing[0].split(': ', 1)[-1]}); the model above holds it")
+    assert checked.returncode == 0, stderr
 
 
 def test_a_relays_lookahead_is_refill_latency_not_a_client_wait(tmp_path, helper):

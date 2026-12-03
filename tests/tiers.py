@@ -686,8 +686,8 @@ LARGE = (
     "tests/unit/test_the_page_checks_its_verdicts_agree.py",  #   23.1s
     # Round 169's merged tree, alone in one process: 16.92 / 16.97s.
     "tests/unit/test_forward_returns_to_the_offset_it_left.py",  #   17.0s
-    # `UX-1513`, 60 cases at -n 1 on 4 loaded cores, alone: 72.5 / 68.2s.
-    "tests/unit/test_a_wrapped_tool_matches_the_bare_one.py",  #   68.2s
+    # `UX-1513`, 61 cases at -n 1 on 4 loaded cores, pool 2, alone: 98.7 / 99.7s (verifier).
+    "tests/unit/test_a_wrapped_tool_matches_the_bare_one.py",  #   99.7s
 )
 
 MEDIUM = (

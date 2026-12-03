@@ -7,6 +7,7 @@ on first use so a guard never skips for want of one.
 import fcntl
 import os
 import pathlib
+import subprocess
 
 from tools import compat_clients
 
@@ -77,3 +78,14 @@ def clean_env(path_dirs):
         env.pop(name, None)
     env["BGA_WRAPPER_ACQUIRE_MS"] = "2000"
     return env
+
+
+def under_make(cwd, recipe, jobs, env, log, style="fifo", timeout=110):
+    """`+recipe` as the one job of the pinned make 4.4 at `-jN`: (peak, widths, balance) of `log`."""
+    cwd = pathlib.Path(cwd)
+    (cwd / "Makefile").write_text(f"all:\n\t+{recipe}\n.PHONY: all\n")
+    cmd = [client("make"), f"-j{jobs}", f"--jobserver-style={style}", "-C", str(cwd)]
+    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "jobserver tokens" not in proc.stderr, "make counted its tokens home and found a gap"
+    return peak(log)

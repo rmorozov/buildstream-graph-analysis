@@ -139,6 +139,8 @@ def test_inside_a_capture_the_doctor_names_the_policy_and_the_gate(tmp_path, hel
         env = {"BST_TRACE_JOBSERVER_LEDGER": ledger, "BST_TRACE_JOBSERVER_SUBPOOL": policy}
         if gate_env:
             env["BST_TRACE_JOBSERVER_GATE"] = gate_env
+            if os.path.exists(gate_env):
+                os.utime(gate_env)  # fresh is 750 ms; the cases before it can take longer on a loaded runner
         lines = _doctor(helper, flags, **env).stdout.splitlines()
         said[policy] = (lines[2], lines[3])
     assert said["ceiling"][0].startswith("subpool  ceiling") and "none named" in said["ceiling"][1]

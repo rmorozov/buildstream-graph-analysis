@@ -60,6 +60,14 @@ task file, which is the only place it ever lived twice.
 | UX-1539 | [the seed-walk figures live only in session scratchpads, so the round counts cannot be reproduced from the tree](UX-1539-the-seed-walk-figures-live-only-in-session-scratchpads-so-the-round-counts-cannot-be-reproduced-from-the-tree.md) | guards | Low | — | 🔴 Not Started |
 | UX-1540 | [five jobserver tests fail once under host load and pass alone, and no row or ledger names them](UX-1540-five-jobserver-tests-fail-once-under-host-load-and-pass-alone-and-no-row-or-ledger-names-them.md) | guards | Medium | — | 🔴 Not Started |
 | UX-1541 | [the holder tail is quadratic on a newline-free run](UX-1541-the-holder-tail-is-quadratic-on-a-newline-free-run.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1544 | [a dead host wrapper's c-tokens are neither refunded nor named in the broker's final row](UX-1544-a-dead-host-wrapper-s-c-tokens-are-neither-refunded-nor-named-in-the-brokers-final-row.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1545 | [the pool does not notice a truncated decisions file, so the broker skips rows written after a truncate](UX-1545-the-pool-does-not-notice-a-truncated-decisions-file-so-the-broker-skips-rows-written-after-a-truncate.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1546 | [the tracer's Plane 2 readers decode with replace, so a raw-byte element name shows as two keys](UX-1546-the-tracers-plane-2-readers-decode-with-replace-so-a-raw-byte-element-name-shows-as-two-keys.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1547 | [a live holder whose euid differs from the pool's is refunded while alive](UX-1547-a-live-holder-whose-euid-differs-from-the-pool-s-is-refunded-while-alive.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1548 | [the 16-core three-arm subpool measurement (ceiling, widen, adaptive) is pending](UX-1548-the-16-core-three-arm-subpool-measurement-ceiling-widen-adaptive-is-pending.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1549 | [samurai under meson has no jobserver client, and its children inherit the root auth](UX-1549-samurai-under-meson-has-no-jobserver-client-and-its-children-inherit-the-root-auth.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1550 | [the hook writes a process's opens only at exit, so opens made before an exec are lost](UX-1550-the-hook-writes-a-process-s-opens-only-at-exit-so-opens-made-before-an-exec-are-lost.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1551 | [the ninja auth append in common.sh pushes MAKEFLAGS past the exec limit, so wrapped ninja exits 126](UX-1551-the-ninja-auth-append-in-common-sh-pushes-makeflags-past-the-exec-limit-so-wrapped-ninja-exits-126-where-bare-ninja-runs.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

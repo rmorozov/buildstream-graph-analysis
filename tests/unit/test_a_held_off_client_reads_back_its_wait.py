@@ -1,15 +1,17 @@
 """`UX-1517`: a client held off the pool for a known time reads that wait back off its own `acquire` row, on
-CLOCK_MONOTONIC whatever the wall clock does; a relay's parent acquire records its wait the same way; the report
-publishes each element's wait p50/p95/max and short-acquire share, and the broker's `final` row each running
-element's `proxy_empty_s`, an endpoint estimate no page calls a bound.
+CLOCK_MONOTONIC whatever the wall clock does; a relay's parent acquire records its refill latency, published
+apart from the clients' waits; the report publishes each element's wait p50/p95/max and short-acquire share, and
+the broker's `final` row each running element's `proxy_empty_s`, an endpoint estimate no page calls a bound.
 """
 
 import json
+import math
 import os
 import pathlib
 import platform
 import re
 import subprocess
+import sys
 import time
 
 import pytest
@@ -114,7 +116,7 @@ def test_a_client_refilled_at_200ms_reads_back_200ms(tmp_path, helper):
     row = _acquire(rows)
     assert (row["want"], row["got"], row["tokens"]) == (CAP, CAP, CAP), row
     assert REFILL_S <= held <= row["wait_s"] <= held + POLL_S, (held, row)
-    waits = summarize_jobserver_waits(rows)["by_element"]["e.bst"]
+    waits = summarize_jobserver_waits(rows)["by_element"]["e.bst"]["waits"]
     assert (waits["max_s"], waits["short"]) == (round(row["wait_s"], 6), 0), waits
 
 
@@ -123,7 +125,7 @@ def test_a_client_never_refilled_waits_its_deadline_and_gets_nothing(tmp_path, h
     row = _acquire(rows)
     assert (row["want"], row["got"]) == (CAP, 0), row
     assert DEADLINE_MS / 1000 <= row["wait_s"] <= DEADLINE_MS / 1000 + POLL_S, row
-    assert summarize_jobserver_waits(rows)["by_element"]["e.bst"]["short_share"] == 1.0
+    assert summarize_jobserver_waits(rows)["by_element"]["e.bst"]["waits"]["short_share"] == 1.0
 
 
 def test_a_wall_clock_step_is_not_a_wait(tmp_path, stepped_helper):
@@ -134,12 +136,72 @@ def test_a_wall_clock_step_is_not_a_wait(tmp_path, stepped_helper):
     assert REFILL_S <= held <= row["wait_s"] <= held + POLL_S, (held, row)
 
 
-def test_a_relays_parent_acquire_records_its_wait(tmp_path, helper):
+def test_a_relays_lookahead_is_refill_latency_not_a_client_wait(tmp_path, helper):
+    """The child never asks for a token: the relay's wait is its own pipe's refill, published apart."""
     argv = [helper, "relay", "2", "--mode", "ceiling", "--", "sleep", "1"]
     rows, held = _held_off(tmp_path, argv, "relay", 1)
     row = _acquire(rows)
     assert (row["tool"], row["want"], row["got"]) == ("make-relay", 1, 1), row
     assert REFILL_S <= held <= row["wait_s"] <= held + POLL_S, (held, row)
+    published = summarize_jobserver_waits(rows)["by_element"]["e.bst"]
+    assert published["waits"] is None and published["refill"]["acquires"] == 1, published
+
+
+#: A make stand-in: drains the relay's lookahead, hands it back (demand met), drains it again, then waits on `.go`.
+_CHILD = """
+import os, re, sys, time
+marks = sys.argv[1]
+rd, wr = map(int, re.search(r"--jobserver-(?:auth|fds)=(\\d+),(\\d+)", os.environ["MAKEFLAGS"]).groups())
+os.set_blocking(rd, False)
+def take():
+    while True:
+        try:
+            return os.read(rd, 1)
+        except BlockingIOError:
+            time.sleep(0.002)
+token = take()
+time.sleep(0.3)
+os.write(wr, token)
+time.sleep(0.05)
+token = take()
+open(marks + ".dry", "w").close()
+while not os.path.exists(marks + ".go"):
+    time.sleep(0.002)
+os.write(wr, token)
+"""
+
+
+def test_a_relays_refill_starts_when_its_pipe_last_ran_dry(tmp_path, helper):
+    """A token handed back into the pipe meets the demand: the next refill is timed from the second dry pipe."""
+    vault, ledger, child, marks = tmp_path / "vault", tmp_path / "ledger.jsonl", tmp_path / "child.py", tmp_path / "m"
+    child.write_text(_CHILD, encoding="utf-8")
+    os.mkfifo(vault)
+    fd = os.open(vault, os.O_RDWR | os.O_NONBLOCK)
+    os.write(fd, b"+")  # the lookahead, read at once
+    env = {"PATH": os.environ["PATH"], "MAKEFLAGS": f"-j4 --jobserver-auth=fifo:{vault}"}
+    env.update(BST_TRACE_JOBSERVER_LEDGER=str(ledger), BST_TRACE_ELEMENT="e.bst")
+    try:
+        proc = subprocess.Popen(
+            [helper, "relay", "3", "--mode", "ceiling", "--", sys.executable, child, marks], env=env
+        )
+        give_up = time.monotonic() + 10
+        while not os.path.exists(f"{marks}.dry"):
+            assert proc.poll() is None and time.monotonic() < give_up, "the child never drained the pipe twice"
+            time.sleep(0.001)
+        seen = time.monotonic()
+        while time.monotonic() < seen + REFILL_S:
+            time.sleep(0.002)
+        os.write(fd, b"+")
+        held = time.monotonic() - seen
+        while ledger.read_bytes().count(b'"acquire"') < 2:
+            assert proc.poll() is None and time.monotonic() < give_up, "the relay never refilled its pipe"
+            time.sleep(0.002)
+        pathlib.Path(f"{marks}.go").touch()
+        assert proc.wait(timeout=10) == 0
+    finally:
+        os.close(fd)
+    refill = [row for row in read_jobserver_ledger(str(ledger)) if row.get("event") == "acquire"][-1]
+    assert REFILL_S - POLL_S <= refill["wait_s"] <= held + POLL_S, (held, refill)
 
 
 def _acq(wait, got=2, want=2, element="e.bst", **extra):
@@ -147,15 +209,31 @@ def _acq(wait, got=2, want=2, element="e.bst", **extra):
     return {**row, "want": want, "got": got, "wait_s": wait, **extra}
 
 
+#: Each refused by `_wait_row`: a wait no finite non-negative number, a count no int, or counts that disagree.
+MALFORMED = {
+    "str wait": _acq("0.5"),
+    "negative wait": _acq(-1.0),
+    "bool wait": _acq(True),
+    "inf wait": _acq(math.inf),
+    "nan wait": _acq(math.nan),
+    "bool want": _acq(0.5, want=True),
+    "bool got": _acq(0.5, got=True, want=2, tokens=1),
+    "got past want": _acq(0.5, got=3, want=2),
+    "want 0": _acq(0.0, got=0, want=0),
+    "got not tokens": _acq(0.5, got=2, want=2, tokens=1),
+}
+
+
 def test_the_report_publishes_each_elements_wait_percentiles_and_short_share(tmp_path):
     rows = [_acq(n / 100, got=1 if n % 4 == 0 else 2) for n in range(20, 0, -1)]
     rows += [{k: v for k, v in _acq(0.5).items() if k not in ("want", "got", "wait_s")}]  # a shell's row
-    rows += [_acq("0.5"), _acq(-1.0), _acq(0.5, want=True), _acq(0.5, element="")]
+    rows += [*MALFORMED.values(), _acq(0.5, element="")]
+    rows += [_acq(0.3, got=1, want=1, tokens=1, subpool="15:9", width=2)]  # a relay's refill, apart
     waits = summarize_jobserver_waits(rows)
-    assert waits["by_element"] == {
-        "e.bst": {"acquires": 20, "p50_s": 0.105, "p95_s": 0.19, "max_s": 0.2, "short": 5, "short_share": 0.25}
-    }
-    assert (waits["unmeasured"], waits["malformed"], waits["unmapped"]) == (1, 3, 1)
+    clients = {"acquires": 20, "p50_s": 0.105, "p95_s": 0.19, "max_s": 0.2, "short": 5, "short_share": 0.25}
+    relay = {"acquires": 1, "p50_s": 0.3, "p95_s": 0.3, "max_s": 0.3, "short": 0, "short_share": 0.0}
+    assert waits["by_element"] == {"e.bst": {"waits": clients, "refill": relay}}
+    assert (waits["unmeasured"], waits["malformed"], waits["unmapped"]) == (1, len(MALFORMED), 1)
     ledger = tmp_path / "ledger.jsonl"
     ledger.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     capture = {
@@ -175,19 +253,37 @@ def test_the_report_publishes_each_elements_wait_percentiles_and_short_share(tmp
     assert report_block(capture)["jobserver_waits"] == waits
 
 
+@pytest.mark.parametrize("name", sorted(MALFORMED))
+def test_a_malformed_wait_is_refused_alone(name):
+    waits = summarize_jobserver_waits([MALFORMED[name], _acq(0.1)])
+    assert (waits["malformed"], waits["by_element"]["e.bst"]["waits"]["acquires"]) == (1, 1), waits
+
+
+def test_the_pid_map_names_only_a_row_with_no_invocation():
+    """A sandboxed row (`inv` set) is unique only in its namespace: its pid never joins the host's map."""
+    rows = [_acq(0.1, element="", pid=8), _acq(0.2, element="", pid=8, inv="")]
+    waits = summarize_jobserver_waits(rows, {8: "host.bst"})
+    assert waits["unmapped"] == 1 and waits["by_element"]["host.bst"]["waits"]["max_s"] == 0.2, waits
+
+
 def test_the_broker_counts_a_proxy_empty_at_both_ends_of_a_tick(tmp_path):
     _path, vault, seeded = jobserver.open_jobserver(2, str(tmp_path))
     os.read(vault, seeded)
     proxies = jobserver.create_jobserver_proxies(str(tmp_path / "proxies"), {"a.bst": "make"})
     ledger = tmp_path / "ledger.jsonl"
     broker = jobserver.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
-    clock = iter([0.0, 1.0, 2.0, 3.0])
+    clock = iter([0.0, 1.0, 2.0, 3.0, 4.0])
     broker.clock = lambda: next(clock)
     broker.note_running("a.bst", 4)
-    for _ in range(3):  # 0 to 2 s: the proxy reads empty after every tick
+    for _ in range(2):  # 0 to 1 s: the proxy reads empty after both ticks
         broker.tick()
     os.write(vault, b"+")
-    broker.tick()  # 3 s: the token lands in the proxy, so 2 to 3 s is not empty at both ends
+    broker.tick()  # 2 s: the token lands in the proxy, so 1 to 2 s is not empty at both ends
+    assert pool_readable(proxies["a.bst"]) == 1
+    os.read(proxies["a.bst"], 1)  # a client takes it
+    broker.tick()  # 3 s: empty again, but 2 s read one
+    broker.tick()  # 4 s: 3 to 4 s empty at both ends
+    os.write(proxies["a.bst"], b"+")  # the client's token home before stop drains the proxy
     broker.stop()
     final = [row for row in read_jobserver_ledger(str(ledger)) if row.get("event") == "final"][-1]
     assert final["proxy_empty_s"] == {"a.bst": 2.0}, final

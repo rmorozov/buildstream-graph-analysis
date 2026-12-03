@@ -474,10 +474,8 @@ static void relay_give(struct relay *r)
 static void relay_take(struct relay *r)
 {
     char c;
-    if (r->held >= r->cap) {
-        r->want_since = 0;
-        return;
-    }
+    if (r->held >= r->cap)
+        return; /* unreachable from relay_step: it takes only below N-1, or borrowing below cap */
     if (!r->want_since)
         r->want_since = mono_ns();
     if (read(r->vault, &c, 1) != 1)

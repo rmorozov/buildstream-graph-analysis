@@ -145,10 +145,13 @@ a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 `UX-1517`: an `acquire` from `token.c` carries its wait. `want` is the tokens it asked for (`--cap`; a relay's 1),
 `got` the tokens read (`tokens`), `wait_s` seconds on `CLOCK_MONOTONIC`, one clock across sandboxes: `run`'s
 from its first poll of the vault to the read that took them, or to its deadline (`BGA_WRAPPER_ACQUIRE_MS`) with
-`got` 0; a relay's from the first 10 ms step that found its pipe dry and took nothing to the step that read
-the parent token, so it is measured to that step, and a demand met before then is no wait. A relay writes a row
-only for a token it read, so its `got` is `want`. The wait of a native `make` or `ninja` on the FIFO is not
-recorded. The report's `jobserver_waits` publishes per element the p50, p95 and max `wait_s` and the share of
+`got` 0. A process stopped (`SIGSTOP`) while it waits counts the stopped time too, past its deadline if need be:
+the clock runs while it does not. A relay's `wait_s` is refill latency, not a client's wait: from the first 10 ms
+step that found its pipe dry and took nothing to the step that read the parent token, whether or not make wanted
+a token then, reset when a token comes back into the pipe; a relay writes a row only for a token it read, so its
+`got` is `want`. Only the difference is recorded, never the two instants. The wait of a native `make` or
+`ninja` on the FIFO is not recorded. The report's `jobserver_waits` publishes per element `waits` (the clients')
+and `refill` (the relays' rows, those with a `subpool`), each the p50, p95 and max `wait_s` and the share of
 acquires with `got < want`; the broker's `final` row carries `proxy_empty_s`, per running element the seconds
 its proxy read empty after the grants at both ends of a 0.1 s tick, an endpoint estimate as `vault_empty_s` is:
 what happens between two ticks is unobserved, and an empty proxy no client wanted reads the same as one a

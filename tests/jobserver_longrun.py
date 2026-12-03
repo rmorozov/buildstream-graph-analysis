@@ -25,8 +25,9 @@ CEILING = 8
 PROXIES = 8  # elements with a FIFO; the plan and the rows name every element
 FAULTS = ("none", "none", "append", "truncate", "half")
 FILES = ("ledger", "decisions", "requests", "trace")
-# bytes a reader re-reads each tick to know the file is the one it read: `_HolderTail.last_line`, `_roots_last`
-IDENTITY = {"audit": 64, "sandboxes": memory._ROW_CHECK}
+# bytes a reader re-reads each tick to know the file is the one it read: `_HolderTail.last_line` (its whole last
+# row), `_roots_last`
+IDENTITY = {"audit": lambda run: len(run.broker._holders.last_line), "sandboxes": lambda run: memory._ROW_CHECK}
 # reader -> (the file it tails, how one tick calls it)
 READERS = {
     "audit": ("ledger", lambda run: run.broker.tick({})),
@@ -182,9 +183,12 @@ class Run:
                     path = self.paths[name]
                     size, tail = self._tail(path)
                     was, torn = (0, 0) if truncated[reader] else last[reader]
-                    before = self.counts.get(path, 0)
+                    before, may = (
+                        self.counts.get(path, 0),
+                        size - was + torn + IDENTITY.get(reader, lambda run: 0)(self),
+                    )
                     got = call(self)
-                    row[reader] = (self.counts.get(path, 0) - before, size - was + torn + IDENTITY.get(reader, 0))
+                    row[reader] = (self.counts.get(path, 0) - before, may)
                     last[reader], truncated[reader] = (size, tail), False
                     if check_roots and reader == "sandboxes":
                         row["roots_ok"] = got == self._roots()

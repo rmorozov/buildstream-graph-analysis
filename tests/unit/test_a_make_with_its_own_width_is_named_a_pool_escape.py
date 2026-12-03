@@ -158,3 +158,15 @@ def test_the_gain_bound_is_work_over_wall_against_the_width_used():
     assert pool_escapes.gain_bound(4_000_000, 2_000_000, 2, idle=1) == (2.0, 0)
     assert pool_escapes.gain_bound(8_000_000, 2_000_000, 2, idle=1) == (4.0, 500_000)
     assert pool_escapes.gain_bound(None, 2_000_000, 2) == (None, None)
+
+
+def test_a_relays_pipe_is_read_off_its_process_with_no_ledger_row():
+    """Breaker, round 184: the relay is static, so its pid keeps the `make` wrapper's START; its make child's new
+    pipe is inside the pool at the wrapper's `-j8`, and so is a relay nested under it. No relay row is read."""
+    wrapper = "/bin/sh /.bga/wrappers/make -j{}"
+    rows = [ROOT, (3, 2, 0.1, None, wrapper.format(8), "5,5@9:100", 0.0), (4, 3, 0.2, 9.0, "make", "6,7@9:200", 0.1)]
+    rows += [(5, 4, 0.3, None, wrapper.format(4), "6,7@9:200", 0.0), (6, 5, 0.4, 8.0, "make", "6,7@9:300", 0.1)]
+    rows += [(7 + i, 6, 0.5, 2.0, f"cc {i}", "6,7@9:300", 1.0) for i in range(4)]
+    assert _fold(rows) == {}
+    script = [row if row[0] not in (3, 5) else (*row[:4], "/bin/sh ./make -j8", *row[5:]) for row in rows]
+    assert _widths(_fold(script)) == {"e.bst": [8]}, "only the wrappers' own script is a relay"

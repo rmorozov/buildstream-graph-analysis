@@ -30,8 +30,8 @@ import token_fault
 from tests import jobserver_peak
 from tools import bst_native_build_tracer as tracer
 from tools import compat_clients, nix_store_fetch
-from tools.jobserver.pool import PoolController
 from tools.jobserver.ledger import summarize_jobserver_holds
+from tools.jobserver.pool import PoolController
 from tools.native_trace import bwrap_shim
 
 pytestmark = pytest.mark.timeout(300)
@@ -443,23 +443,40 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     assert out.stdout.strip() == "|".join(SPELLINGS[words]), out
 
 
-@pytest.mark.skipif(shutil.which("cc") is None and shutil.which("gcc") is None, reason="no C compiler on PATH")
-def test_the_classifier_reads_the_relays_pipe_as_inside_the_pool(tmp_path, helper, make44):
+def _traced(tmp_path, helper, make44, jargs, case="rows", **makefile):
+    """`make JARGS` under the hook, the relay's pipe a pool of 3: `(escapes, escapes read without the ledger)`."""
     hook = tmp_path / "hook.so"
     cc = shutil.which("cc") or shutil.which("gcc")
     subprocess.run([cc, "-shared", "-fPIC", "-O2", "-o", str(hook), tracer._HOOK_C, "-ldl"], check=True)
     work = tmp_path / "work"
     work.mkdir()
-    _makefile(work, jobs=4)
+    _makefile(work, **makefile)
+    if case == "nested":  # the inner relay's subtree has no ledger: it writes no row
+        (work / "Inner.mk").write_text((work / "Makefile").read_text())
+        (work / "Makefile").write_text("all:\n\t+$(MAKE) -j4 -f Inner.mk\n")
     fd, auth, fds = _pool(tmp_path, "fd")
+    if case == "no token":
+        os.read(fd, len(SEED))
     env = _env(tmp_path, helper, make44, auth, "ceiling")
+    if case == "refused":  # every row refused (no such directory), as ENOSPC refuses them
+        env["BST_TRACE_JOBSERVER_LEDGER"] = str(tmp_path / "gone" / "ledger.jsonl")
     env.update(LD_PRELOAD=str(hook), BST_TRACE_LOG=str(tmp_path / "plane2.log"), BST_TRACE_ELEMENT="relayed.bst")
-    subprocess.run(["sh", "-c", "make -j8"], cwd=work, env=env, pass_fds=fds, check=True, capture_output=True)
+    subprocess.run(["sh", "-c", f"make {jargs}"], cwd=work, env=env, pass_fds=fds, check=True, capture_output=True)
     os.close(fd)
-    ledger = str(tmp_path / "ledger.jsonl")
-    assert tracer.read_jobserver_escapes(str(tmp_path / "plane2.log"), ledger) == {}
-    unread = tracer.read_jobserver_escapes(str(tmp_path / "plane2.log"))
-    assert list(unread) == ["relayed.bst"], "without the relay's rows its pipe reads as a pool of its own"
+    log, ledger = str(tmp_path / "plane2.log"), str(tmp_path / "ledger.jsonl")
+    return tracer.read_jobserver_escapes(log, ledger), tracer.read_jobserver_escapes(log)
+
+
+NEEDS_CC = pytest.mark.skipif(shutil.which("cc") is None and shutil.which("gcc") is None, reason="no C compiler")
+
+
+@NEEDS_CC
+@pytest.mark.parametrize("case", ["rows", "no token", "refused", "nested"])
+def test_the_classifier_reads_the_relays_pipe_as_inside_the_pool(tmp_path, helper, make44, case):
+    """Breaker, round 184: a relay is read off its process (the wrapper's START, its make child's new pipe), so a
+    relay that never acquired, whose rows were all refused, or nested under another with no ledger is no escape."""
+    escapes, unread = _traced(tmp_path, helper, make44, "-j8", case, jobs=4)
+    assert escapes == {} and unread == {}, (escapes, unread)
 
 
 # --- the relay under ptrace: one fault at one labelled step per run --------------------------------------

@@ -201,8 +201,10 @@ beside the root's auth. `tools/native_trace/pool_escapes.py` classifies; the Pla
 parent, its subtree's CPU and a saving bound. make 4.4.1 and 4.3 print `-jN forced in submake:
 resetting jobserver mode.` (or `in makefile`); 4.2.1 prints `-jN forced in submake: disabling jobserver
 mode.` and keeps a Makefile's `MAKEFLAGS += -jN` in the pool (`UX-1542`). A relay's pipe, the `subpool` of
-its ledger rows, is inside the pool at its rows' `width` (`UX-1543`); a relay nested under a relay writes
-no row, so its pipe still reads as foreign.
+its ledger rows, is inside the pool at its rows' `width` (`UX-1543`); so is the pipe a relay's make child
+carries, read off the processes (the static relay keeps the `make` wrapper's START, `-jN` and all), so a relay
+that wrote no row - none acquired, every row refused, or nested under a relay - is inside it too. A
+Makefile's own `MAKEFLAGS += -jN` under a relay is still an escape: make mints that pool past the relay's reach.
 
 ## The conservation invariant
 

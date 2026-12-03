@@ -7,7 +7,8 @@ ancestor's that resolved (a plain recipe's fds are closed; a `9,9` re-export is 
 **escape** is the process that minted that foreign pool (the parent of the outermost foreign process),
 or a make whose argv carries `-jN` (N > 1) or a bare `-j` beside the root's auth: a bare `-j` hands its
 children no auth. Its descendants are its whole subtree. A relay's pipe (UX-1543: its ledger rows'
-`subpool`) is inside the pool. Pure: the tracer feeds it parsed heads and the relays' rows.
+`subpool`, or the pipe a relay's make child carries) is inside the pool. Pure: the tracer feeds it parsed
+heads and the relays' rows.
 """
 
 import os
@@ -89,6 +90,15 @@ def gain_bound(work_us, wall_us, used, idle=None):
     useful = work_us / wall_us
     reach = useful if idle is None else min(useful, used + idle)
     return useful, max(0, round((reach - used) / useful * wall_us))
+
+
+def is_relay(cmd: str) -> bool:
+    """UX-1543: the `make` wrapper that became `bga-token relay N` - a static binary the hook never sees, so its pid
+    keeps the wrapper's own START (`sh .../wrappers/make -jN`). A wrapper that exec'd make reads as that make."""
+    argv = program_argv(cmd)
+    script = argv[1] if len(argv) > 1 else ""
+    named = os.path.basename(script) in _MAKES and os.path.basename(os.path.dirname(script)) == "wrappers"
+    return named and isinstance(width(cmd), int)
 
 
 def relay_subpools(rows) -> dict:
@@ -204,8 +214,21 @@ def _wall_us(minter, ended: list):
     return round((max(p["end"] for p in ended) - min(p["start"] for p in ended)) * 1e6) if ended else None
 
 
+def _relayed(procs: list) -> dict:
+    """`{(dev, ino): width}` of the pipes relays handed their makes, read off the processes: no ledger row needed,
+    so a relay that never acquired, or one nested under another (its ledger unset), is inside the pool too."""
+    return {
+        proc["ident"]: width(proc["parent"]["cmd"])
+        for proc in procs
+        if proc["parent"] is not None
+        and proc["ident"] not in (None, proc["root"]["ident"])
+        and is_relay(proc["parent"]["cmd"])
+    }
+
+
 def _classify(procs: list, subpools=None) -> list:
     rows = []
+    subpools = {**(subpools or {}), **_relayed(procs)}
     for minter in _minters(procs, subpools).values():
         under = _subtree(minter)
         parent = minter["parent"]

@@ -864,7 +864,7 @@ class Harness:
         box.state = "running"
         if self.broker is not None:
             row = {"element": box.element, "decision": "jobserver", "max_jobs": max_jobs, "pid": box.shim}
-            row["nonce"] = box.nonce
+            row["nonce"], row["start"] = box.nonce, self.starts[box.shim]  # the shim's own, read at its write
             self._append(self.decisions, row, self._torn(torn), box)
         return True
 

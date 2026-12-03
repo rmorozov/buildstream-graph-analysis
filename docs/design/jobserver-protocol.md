@@ -154,7 +154,7 @@ the next poll; a complete line that is no JSON object is skipped and counted in 
 
 | File | Where | Writer | Content |
 |---|---|---|---|
-| decisions | `BST_TRACE_JOBSERVER_DECISIONS` | `bwrap_shim.py`, before `bwrap` runs | one row per sandbox: `element`, `max_jobs`, `decision`, `kind`, `policy`, `pid` (the shim's), `nonce` (16 hex digits, the sandbox's own); the `Broker` notes the element running unless `decision` is `pinned` |
+| decisions | `BST_TRACE_JOBSERVER_DECISIONS` | `bwrap_shim.py`, before `bwrap` runs | one row per sandbox: `element`, `max_jobs`, `decision`, `kind`, `policy`, `pid` (the shim's), `nonce` (16 hex digits, the sandbox's own), `start` (the shim's own `/proc/self/stat` starttime: a later holder of its pid is another process); the `Broker` notes the element running unless `decision` is `pinned` |
 | `<element>.<nonce>.done` | `BST_TRACE_PROXY_DIR` | `bwrap_shim.py`, after `waitpid` | empty; `<element>` with `%` and `/` written `%25` and `%2F`, `nonce` its decision row's; the `Broker` drains the element's proxy once no sandbox of it is live - a marker, or a dead `pid`, ends one |
 | `requests.jsonl` | `BST_TRACE_ADMISSION_BROKER_DIR` | admission client | a request `{element, pid, t}`, then, if no grant came in 5 s and one more read found none, `{event: withdraw, element, pid, t}` |
 | `<element>.fifo` | `BST_TRACE_ADMISSION_BROKER_DIR` | `AdmissionBroker` | the element's admission FIFO, shared by every shim of that element: one token per granted request |

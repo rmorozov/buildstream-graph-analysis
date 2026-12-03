@@ -1625,8 +1625,9 @@ class Broker:
         for row in rows:
             element, decision = (row.get("element"), row.get("decision")) if row else (None, None)
             if element and decision and decision != JOBSERVER_PINNED:
-                pid = row.get("pid")
-                start = _start_time(pid) if isinstance(pid, int) else None
+                pid, start = row.get("pid"), row.get("start")
+                if not isinstance(start, int) or isinstance(start, bool):  # an older shim's row: read it now
+                    start = _start_time(pid) if isinstance(pid, int) else None
                 with self._done_lock:  # UX-1530: a sandbox is its (element, nonce); the pid is for liveness
                     self._live.setdefault(element, {})[row.get("nonce")] = (pid, start)
                 self.note_running(element, row.get("max_jobs"))

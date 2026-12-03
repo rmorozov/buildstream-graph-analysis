@@ -1346,6 +1346,15 @@ def record_invocation(
         return False
 
 
+def _own_start_time() -> Optional[int]:
+    """`/proc/self/stat`'s starttime (field 22), clock ticks since boot; None when unreadable."""
+    try:
+        with open("/proc/self/stat", encoding="utf-8", errors="replace") as handle:
+            return int(handle.read().rpartition(")")[2].split()[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
 def record_jobserver_decision(
     log_path: Optional[str],
     opts: list[str],
@@ -1398,6 +1407,7 @@ def record_jobserver_decision(
             # UX-1134: the host pid the pool's memory gate walks from (execv keeps it for bwrap).
             "pid": os.getpid(),
             "nonce": kind_context.get("nonce"),
+            "start": _own_start_time(),  # the broker tells this shim from a later holder of its pid by it
         }
         if unresolved:
             record["element_unresolved"] = True

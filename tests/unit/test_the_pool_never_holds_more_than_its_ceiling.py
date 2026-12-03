@@ -531,6 +531,14 @@ def test_the_shims_marker_names_the_sandbox_the_broker_reads(tmp_path, monkeypat
     assert json.loads(rows.read_text().strip())["nonce"] == nonce
 
 
+def test_the_shims_row_carries_its_own_start_time(tmp_path):
+    """Breaker, round 184: `start` is the writer's `/proc/self/stat` field 22, the value the broker's liveness
+    test reads for its pid - this process's, here, since the shim writes from its own pid."""
+    rows = tmp_path / "decisions.jsonl"
+    bwrap_shim.record_jobserver_decision(str(rows), [], "a.bst", None, kind_context={"nonce": "0" * 16})
+    assert json.loads(rows.read_text().strip())["start"] == pool._start_time(os.getpid()) is not None
+
+
 def test_each_shim_draws_its_own_nonce():
     """UX-1530 review: the nonce `main` passes to both the decision row and the marker."""
     nonces = {bwrap_shim._resolve_kind_and_probe("a.bst", None, None, None, "/bin/true")["nonce"] for _ in range(2)}
@@ -615,6 +623,23 @@ def test_a_shim_gone_without_its_marker_is_an_exit(tmp_path, monkeypatch):
         (harness.kill_shim if kill else harness.exit_sandbox)("a.bst")
         harness.tick("broker")
         assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True
+
+
+def test_a_shim_killed_before_its_row_is_read_is_an_exit_whoever_holds_its_pid(tmp_path, monkeypatch):
+    """Breaker, round 184: the row carries the shim's own start time, so a pid reused before the broker read the
+    row is another process's - the sandbox ends at that read's poll. Read at the read, it stayed live for good."""
+    harness = _one(tmp_path, monkeypatch)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    shim = harness.sandboxes["a.bst"].shim
+    harness.kill_shim("a.bst")
+    assert harness.spawn(pid=shim).pid == shim  # a host process born since, on the shim's pid
+    for _ in range(3):
+        harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0 and "a.bst" not in harness.broker.running
+    assert harness.count(harness.vault) == 3
     harness.stop()
     assert harness.final_rows()[-1]["balanced"] is True
 

@@ -74,6 +74,7 @@ task file, which is the only place it ever lived twice.
 | UX-1558 | [a SIGINT inside Broker.stop leaves the books with no verdict and a reason naming a row that never comes](UX-1558-a-sigint-inside-broker-stop-leaves-the-books-with-no-verdict-and-a-reason-naming-a-row-that-never-comes.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1559 | [a -j width with leading whitespace is read by make but neither relayed by the wrapper nor read by jobs_word](UX-1559-a-j-width-with-leading-whitespace-is-read-by-make-but-neither-relayed-by-the-wrapper-nor-read-by-jobs-word.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1560 | [the serial fallback drops the pool's auth, so a nested make mints its own pool](UX-1560-the-serial-fallback-drops-the-pool-s-auth-so-a-nested-make-mints-its-own-pool.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1561 | [is_relay grants a cut wrapper but not an unread one, so a nested relay's make reads as an escape](UX-1561-is-relay-grants-a-cut-wrapper-but-not-an-unread-one-so-a-nested-relay-s-make-reads-as-an-escape.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

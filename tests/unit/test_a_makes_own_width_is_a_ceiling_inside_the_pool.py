@@ -17,6 +17,7 @@ import fcntl
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -255,9 +256,9 @@ def test_a_sigkilled_relay_leaves_open_rows_the_audit_refunds(tmp_path, helper, 
         refunded = audit.audit_leaks()
         assert [(r["tool"], r["tokens"]) for r in refunded] == [("make-relay", 3)], refunded
         assert _readable(fd) == len(SEED) and audit.audit_leaks() == [], "refunded once"
-    finally:
         held = summarize_jobserver_holds(_rows(ledger))["by_tool"]["make-relay"]
         assert (held["audited"], held["open"]) == (3, 0), "one leaked row closes the relay's three holds"
+    finally:
         os.killpg(proc.pid, signal.SIGKILL)
         os.close(fd)
 
@@ -477,6 +478,19 @@ def test_the_classifier_reads_the_relays_pipe_as_inside_the_pool(tmp_path, helpe
     relay that never acquired, whose rows were all refused, or nested under another with no ledger is no escape."""
     escapes, unread = _traced(tmp_path, helper, make44, "-j8", case, jobs=4)
     assert escapes == {} and unread == {}, (escapes, unread)
+
+
+@NEEDS_CC
+def test_a_makefiles_own_width_under_a_relay_is_an_escape_at_its_observed_peak(tmp_path, helper, make44):
+    """Breaker, round 184: `MAKEFLAGS += -j16` under a `-j2` relay is a pool make 4.4 mints itself, out of the
+    relay's reach - named, its width unknown, `width_used` the most jobs seen at once (it read 4 at a peak of 14)."""
+    escapes, _ = _traced(tmp_path, helper, make44, "-j2", jobs=16, top="MAKEFLAGS += -j16\n")
+    [row] = escapes["relayed.bst"]
+    log = tmp_path / "widths.log"
+    log.write_text(re.sub(r" ([+-])\d+$", r" \g<1>1", log.read_text(), flags=re.M))  # one job a tool, any width
+    tools = jobserver_peak.peak(log)[0]
+    assert (row["width"], row["width_used_source"]) == (None, "observed peak") and row["foreign_auths"], row
+    assert 2 < tools <= row["width_used"] <= 16, (row["width_used"], tools)
 
 
 # --- the relay under ptrace: one fault at one labelled step per run --------------------------------------

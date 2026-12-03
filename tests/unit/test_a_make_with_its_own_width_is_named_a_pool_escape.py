@@ -160,6 +160,18 @@ def test_the_gain_bound_is_work_over_wall_against_the_width_used():
     assert pool_escapes.gain_bound(None, 2_000_000, 2) == (None, None)
 
 
+def test_the_observed_width_is_the_most_jobs_at_once_not_the_leaves():
+    """Breaker, round 184 (read 4 at a peak of 14): a job is a make's child - here a wrapper that exec'd static
+    `bga-token`, no END, its tool ending at 3 s - not the short helpers its subtree's leaves are."""
+    rows = [ROOT, (3, 2, 0.1, 9.0, "make", "5,5@9:100", 0.1)]
+    for i in range(4):
+        rows += [(10 + i, 3, 1.0, None, "sh /w/ld.lld", "fifo:/g@9:7", 0.0)]
+        rows += [(20 + i, 10 + i, 1.1, 3.0, "ld.lld", "fifo:/g@9:7", 1.0)]
+        rows += [(30 + i, 20 + i, 1.2 + 0.4 * i, 1.3 + 0.4 * i, "date", "fifo:/g@9:7", 0.0)]
+    [row] = _fold(rows)["e.bst"]
+    assert (row["width"], row["width_used"], row["width_used_source"]) == (None, 4, "observed peak")
+
+
 def test_a_relays_pipe_is_read_off_its_process_with_no_ledger_row():
     """Breaker, round 184: the relay is static, so its pid keeps the `make` wrapper's START; its make child's new
     pipe is inside the pool at the wrapper's `-j8`, and so is a relay nested under it. No relay row is read."""

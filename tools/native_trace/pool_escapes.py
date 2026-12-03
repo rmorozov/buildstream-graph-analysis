@@ -198,8 +198,9 @@ def _subtree(proc) -> list:
     return out
 
 
-def _peak(leaves: list):
-    edges = sorted(edge for p in leaves if p["end"] is not None for edge in ((p["start"], 1), (p["end"], -1)))
+def _peak(leaves: list, end=lambda p: p["end"]):
+    spans = [(p["start"], end(p)) for p in leaves]
+    edges = sorted(edge for start, stop in spans if stop is not None for edge in ((start, 1), (stop, -1)))
     level = peak = 0
     for _ts, step in edges:
         level += step
@@ -226,6 +227,18 @@ def _relayed(procs: list) -> dict:
     }
 
 
+def _last_end(proc):
+    """Its own END, else its subtree's last: a wrapper that exec'd static `bga-token` writes none."""
+    ends = [p["end"] for p in (proc, *_subtree(proc)) if p["end"] is not None]
+    return proc["end"] if proc["end"] is not None else max(ends, default=None)
+
+
+def _jobs_peak(under: list):
+    """The most jobs at once: a make's children that are no make themselves, each one slot; else the leaves."""
+    jobs = [p for p in under if p["parent"] is not None and is_make(p["parent"]["cmd"]) and not is_make(p["cmd"])]
+    return _peak(jobs, _last_end) if jobs else _peak([p for p in under if not p["children"]])
+
+
 def _classify(procs: list, subpools=None) -> list:
     rows = []
     subpools = {**(subpools or {}), **_relayed(procs)}
@@ -237,7 +250,7 @@ def _classify(procs: list, subpools=None) -> list:
         wall_us = _wall_us(minter, [p for p in under if p["end"] is not None])
         work_us = sum(p["cpu_us"] for p in measured) if len(measured) == len(under) else None
         argv_width = width(minter["cmd"])
-        used = argv_width if isinstance(argv_width, int) else _peak([p for p in under if not p["children"]])
+        used = argv_width if isinstance(argv_width, int) else _jobs_peak(under)
         useful, saving = gain_bound(work_us, wall_us, used)
         rows.append(
             {

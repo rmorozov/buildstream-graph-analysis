@@ -117,6 +117,11 @@ arm (`escapes.bst`, CI's `Capture 10-jobserver's pool escapes (UX-1542)`) first 
 One `pool-escape` finding, a detail line per element: ids are unique per document. Descendants are the escape's
 subtree, its 20 heaviest by name with CPU seconds, the rest a count and a total. The gain bound is
 `(useful - used) / useful * wall`, useful = subtree CPU over the escape's lifetime (a lower bound: no dependency
-graph), used = argv's N else the observed peak of its leaves; idle tokens are unknown because the ledger carries
+graph), used = argv's N else the observed peak of its jobs; idle tokens are unknown because the ledger carries
 only the run's `idle_token_s`, no series. Known limit: a SIGKILLed process whose pid a sibling under the same
 parent reuses reads as an exec.
+
+**Breaker, round 184.** With no argv N, `width_used` is the most jobs at once - a make's children, each to its
+subtree's last END - not the leaves, which read 4 at a peak of 14 for `MAKEFLAGS += -j16` under a `-j2` relay (leaves:
+1 failed; own END: 1 failed). That escape stands: make mints it past the relay's reach. The escape reader streams the
+ledger it listed (1,037 MB RSS at 1M rows): flat peak, 10k to 50k rows (listed: 1 failed).

@@ -56,6 +56,7 @@ static int bga_back(clockid_t id, struct timespec *ts)
 }
 #define clock_gettime bga_back
 """
+PAST_2038 = 630_720_000  # twenty years
 #: Every header `token.c` reads, so a model's `#define` after them reaches its code alone.
 HEADERS = """#define _GNU_SOURCE
 #include <errno.h>
@@ -78,7 +79,7 @@ HEADERS = """#define _GNU_SOURCE
 #include <unistd.h>
 """
 #: `long` as 32 bits, the i686 and armv7l prebuilts' model; CLOCK_MONOTONIC starts 1 s short of 2**31 ns, so a
-#: wait read through 32 bits anywhere crosses the wrap.
+#: wait read through 32 bits anywhere crosses the wrap, and CLOCK_REALTIME runs `PAST_2038` s on, past 2**31 s.
 LONG32 = (
     HEADERS
     + """static int64_t bga_mono_base = -1;
@@ -86,6 +87,8 @@ static int bga_monotonic_near_a_wrap(clockid_t id, struct timespec *ts)
 {
     int r = clock_gettime(id, ts);
     int64_t ns = (int64_t)ts->tv_sec * 1000000000 + ts->tv_nsec;
+    if (id == CLOCK_REALTIME && r == 0)
+        ts->tv_sec += 630720000;
     if (id != CLOCK_MONOTONIC || r != 0)
         return r;
     if (bga_mono_base < 0)
@@ -219,6 +222,21 @@ def test_a_wait_past_2_15_s_reads_back_where_long_is_32_bits(tmp_path_factory):
     row = _acquire(rows)
     assert (row["want"], row["got"]) == (1, 1), row
     assert held <= row["wait_s"] <= held + POLL_S, (held, row)
+    assert abs(row["t"] - time.time() - PAST_2038) < 60, ("a wall time past 2038 truncated", row)
+
+
+def test_a_gate_49_7_days_old_reads_stale_where_long_is_32_bits(tmp_path_factory):
+    """Breaker, UX-1517: 2**32 ms and 300 ms old wrapped a 32-bit age to 300 ms, under the 750 ms freshness."""
+    root = tmp_path_factory.mktemp("gate32")
+    helper = _built_with(root, LONG32)
+    gate = root / "gate"
+    gate.write_text("green\n", encoding="utf-8")
+    aged = time.time() + PAST_2038 - (2**32 + 300) / 1000
+    os.utime(gate, (aged, aged))
+    env = {"PATH": os.environ["PATH"], "MAKEFLAGS": "-j4", "BST_TRACE_JOBSERVER_GATE": str(gate)}
+    out = subprocess.run([helper, "check"], env=env, capture_output=True, text=True, check=False).stdout
+    (line,) = [line.split("\t") for line in out.splitlines() if line.startswith("gate\t")]
+    assert line[1] == "stale" and abs(int(line[3]) - (2**32 + 300)) < 60_000, out
 
 
 def test_a_clock_gone_back_writes_no_wait_rather_than_zero(tmp_path):

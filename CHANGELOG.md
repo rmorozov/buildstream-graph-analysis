@@ -68,14 +68,18 @@ was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
 
 ## Unreleased
 
+What has landed since `0.6.3` and not been cut. The state below is
+this tree's, and the kind in the table is what the next cut would be
+(`UX-1078`).
+
 **Contract delta:** `plane2/v4` - `plane2.json` publishes `jobserver_shares`,
 `jobserver_admission_wait_by_element` and `jobserver_pool_series` where it carried the raw
 `jobserver_ledger` (`UX-1524`); `plane2/v3` is read, never written. A bumped contract makes the
-next cut `breaking`.
+next cut `breaking`. **Commands:** `jobserver` (`bga jobserver doctor`, `UX-1516`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
-commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
+commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
 ```
 
 ## 0.6.3 — a stale analysis says so, and Ubuntu 26.04 (2026-11-27)

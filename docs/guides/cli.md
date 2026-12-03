@@ -1455,6 +1455,10 @@ Is the cache getting worse? A series of runs, not a pair — `bga cache-trend @p
 
 Pack a capture into one file, load one, or resolve pseudonyms. See [its modes](#carrying-a-capture-to-another-machine-ux-520), and [`sharing-a-capture.md`](sharing-a-capture.md) for the five steps in order.
 
+## `bga jobserver`
+
+`bga jobserver doctor`: why does a pool not reach a tool? It runs `bga-token check` (`$BGA_TOKEN` inside a capture, else this tree's, built) in the caller's environment, inherited fds included - the same check a wrapper runs before it takes a token - and prints the auth word (the last `--jobserver-auth=`/`--jobserver-fds=` of `MAKEFLAGS` before `--`), `trusted` with the FIFO and its idle tokens or the first refusal (`no auth`, `malformed auth`, `missing fifo`, `not a fifo`, `closed fd`, `not a pipe`, `unrelated pipe pair`, `reopen failed`, `auth too long` at 512 bytes), and inside a capture the subpool policy and the memory gate. It takes no token. Exit 0 trusted, 1 refused, 2 no verdict or an unwritten answer (`UX-1516`).
+
 ## `bga view`
 
 Open a run's report in a browser (`tools.bga_view`). See [the page, chapter by chapter](viewer.md).

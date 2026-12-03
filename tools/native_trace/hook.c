@@ -596,10 +596,25 @@ static int format_rusage(char *buf, size_t size) {
     return (n < 0 || (size_t)n >= size) ? 0 : n;
 }
 
-/* UX-1542: the last `--jobserver-auth=`/`--jobserver-fds=` word of MAKEFLAGS and, when it resolves to a
- * FIFO (the `fifo:` path, or both fds one pipe), `@<dev>:<inode>`: a `-j` make's new pool differs from its
- * sandbox's in one or the other. Empty when MAKEFLAGS names no auth. Read at START only. */
+/* UX-1542: the last `--jobserver-auth=`/`--jobserver-fds=` word of MAKEFLAGS before any `--` and, when it
+ * resolves to a FIFO (the `fifo:` path, or both fds one pipe), `@<dev>:<inode>`: a `-j` make's new pool differs
+ * from its sandbox's in one or the other. Empty when MAKEFLAGS names no auth. Read at START only. */
 static char g_jsauth[600];
+
+/* One fd of an `R,W` pair, digits only and at most INT_MAX, as token.c's parse_pair reads it (UX-1516), or -1. */
+static long fd_number(const char *s, const char *end) {
+    long v = 0;
+    if (s == end) {
+        return -1;
+    }
+    for (; s < end; s++) {
+        if (*s < '0' || *s > '9' || v > (INT_MAX - (*s - '0')) / 10) {
+            return -1;
+        }
+        v = v * 10 + (*s - '0');
+    }
+    return v;
+}
 
 static void read_jobserver_auth(void) {
     g_jsauth[0] = '\0';
@@ -611,22 +626,25 @@ static void read_jobserver_auth(void) {
     const char *word = NULL;
     size_t len = 0;
     for (const char *p = flags; *p != '\0';) {
-        while (*p == ' ' || *p == '\t') {
+        while (*p == ' ' || *p == '\t' || *p == '\n') {
             p++;
         }
         const char *start = p;
-        while (*p != '\0' && *p != ' ' && *p != '\t') {
+        while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n') {
             p++;
+        }
+        if (p - start == 2 && start[0] == '-' && start[1] == '-') {
+            break; /* UX-1516: make's command-line variables follow, as token.c's last_auth reads them */
         }
         for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
             size_t klen = strlen(keys[k]);
-            if ((size_t)(p - start) > klen && strncmp(start, keys[k], klen) == 0) {
+            if ((size_t)(p - start) >= klen && strncmp(start, keys[k], klen) == 0) {
                 word = start + klen;
                 len = (size_t)(p - word);
             }
         }
     }
-    if (word == NULL || len >= 512) {
+    if (word == NULL || len == 0 || len >= 512) {
         return;
     }
     char value[512];
@@ -637,12 +655,12 @@ static void read_jobserver_auth(void) {
     if (strncmp(value, "fifo:", 5) == 0) {
         have_ino = stat(value + 5, &st) == 0 && S_ISFIFO(st.st_mode);
     } else {
-        char *comma = NULL;
-        long rfd = strtol(value, &comma, 10);
-        long wfd = (comma != NULL && *comma == ',') ? strtol(comma + 1, NULL, 10) : -1;
+        const char *comma = strchr(value, ',');
+        long rfd = comma != NULL ? fd_number(value, comma) : -1;
+        long wfd = comma != NULL ? fd_number(comma + 1, value + len) : -1;
         struct stat wst;
         /* Both ends one pipe: make closes them for a plain recipe, and a reused number may name another. */
-        have_ino = comma != value && rfd >= 0 && wfd >= 0 && fstat((int)rfd, &st) == 0 &&
+        have_ino = rfd >= 0 && wfd >= 0 && fstat((int)rfd, &st) == 0 &&
                    fstat((int)wfd, &wst) == 0 && S_ISFIFO(st.st_mode) && st.st_dev == wst.st_dev &&
                    st.st_ino == wst.st_ino;
     }

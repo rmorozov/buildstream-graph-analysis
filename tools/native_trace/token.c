@@ -15,7 +15,8 @@
  * UX-1543: `relay N -- make ...` runs make on a pipe of its own backed by
  * the parent pool, at most N-1 tokens (adaptive: more while the parent has
  * one idle and the memory gate is green), one row per parent token; `as
- * NAME -- cmd` execs cmd with argv[0] NAME.
+ * NAME -- cmd` execs cmd with argv[0] NAME. UX-1516: `check` prints the
+ * auth `run` would judge, its verdict and the gate, and takes no token.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -48,7 +49,7 @@
 
 #define CAP_MAX 999999L
 #define ROW_MAX 8192
-#define AUTH_MAX 4096
+#define AUTH_MAX 512 /* the hook's `jsauth=` buffer: a longer word is no pool to either (UX-1516) */
 #define BORROW_MAX 4096L /* the most tokens an adaptive relay holds at once */
 #define TICK_NS 10000000L
 #define GATE_FRESH_MS 750L /* three of PoolController's 0.25 s ticks: an older gate file reads red */
@@ -194,16 +195,31 @@ static int parse_pair(const char *auth, int *r, int *w)
     return 0;
 }
 
+/* UX-1516: token_check's verdicts by number, as `check` names them; 0 is trusted. */
+static const char *const REFUSAL[] = {"trusted",    "no auth",   "malformed auth", "missing fifo",
+                                      "not a fifo", "closed fd", "not a pipe",     "unrelated pipe pair",
+                                      "reopen failed", "auth too long"};
+enum { TRUSTED, NO_AUTH, MALFORMED, MISSING_FIFO, NOT_FIFO, CLOSED_FD, NOT_PIPE, UNRELATED_PAIR, REOPEN_FAILED,
+       TOO_LONG };
+static int g_auth_long; /* last_auth found a last word of AUTH_MAX bytes or more */
+
 /* The one trust rule (UX-1452): the auth names one FIFO, both ends of a pair alike; `id` is that FIFO. */
 static int token_check(const char *auth, struct stat *id)
 {
-    if (strncmp(auth, "fifo:", 5) == 0)
-        return auth[5] && stat(auth + 5, id) == 0 && S_ISFIFO(id->st_mode) ? 0 : -1;
+    if (strncmp(auth, "fifo:", 5) == 0) {
+        if (!auth[5])
+            return MALFORMED;
+        return stat(auth + 5, id) != 0 ? MISSING_FIFO : S_ISFIFO(id->st_mode) ? TRUSTED : NOT_FIFO;
+    }
     int r, w;
     struct stat ws;
-    if (parse_pair(auth, &r, &w) || fstat(r, id) || fstat(w, &ws))
-        return -1;
-    return S_ISFIFO(id->st_mode) && S_ISFIFO(ws.st_mode) && same_fifo(id, &ws) ? 0 : -1;
+    if (parse_pair(auth, &r, &w))
+        return MALFORMED;
+    if (fstat(r, id) || fstat(w, &ws))
+        return CLOSED_FD;
+    if (!S_ISFIFO(id->st_mode) || !S_ISFIFO(ws.st_mode))
+        return NOT_PIPE;
+    return same_fifo(id, &ws) ? TRUSTED : UNRELATED_PAIR;
 }
 
 /* A fresh description of the checked FIFO (UX-1337: never the one make shares), or -1 if it is not that FIFO. */
@@ -254,6 +270,7 @@ static const char *last_auth(const char *flags, char *out, int *fds)
                 *fds = skip == 16;
         }
     }
+    g_auth_long = found && len >= AUTH_MAX;
     if (!found || len >= AUTH_MAX)
         return NULL;
     memcpy(out, found, len);
@@ -356,7 +373,8 @@ static int usage(void)
 {
     fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
           "       bga-token relay N [--mode ceiling|adaptive] [--argv0 NAME] -- command [args...]\n"
-          "       bga-token as NAME -- command [args...]\n",
+          "       bga-token as NAME -- command [args...]\n"
+          "       bga-token check\n",
           stderr);
     return 2;
 }
@@ -375,24 +393,36 @@ static long readable(int fd)
     return ioctl(fd, FIONREAD, &n) == 0 && n > 0 ? n : 0;
 }
 
+static const char *const GATE[] = {"none", "green", "missing", "red", "stale"};
+enum { GATE_NONE, GATE_GREEN, GATE_MISSING, GATE_RED, GATE_STALE };
+
 /* The controller's memory gate: no gate named is no controller (the pool alone caps); a named one is green only
- * when a regular file says `green` and was written within GATE_FRESH_MS. */
-static int gate_green(const char *path)
+ * when a regular file says `green` and was written within GATE_FRESH_MS. `age` is its age in ms when read. */
+static int gate_state(const char *path, long *age)
 {
     char buf[8] = {0};
     struct stat st;
     struct timespec now;
     if (!path || !*path)
-        return 1;
+        return GATE_NONE;
     int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
-        return 0;
+        return GATE_MISSING;
     ssize_t n = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) ? read(fd, buf, sizeof buf - 1) : -1;
     close(fd);
-    if (n < 5 || strncmp(buf, "green", 5) != 0 || clock_gettime(CLOCK_REALTIME, &now) != 0)
-        return 0;
-    long age = (long)(now.tv_sec - st.st_mtim.tv_sec) * 1000 + (now.tv_nsec - st.st_mtim.tv_nsec) / 1000000;
-    return age >= -GATE_FRESH_MS && age <= GATE_FRESH_MS;
+    if (n < 0 || clock_gettime(CLOCK_REALTIME, &now) != 0)
+        return GATE_MISSING;
+    *age = (long)(now.tv_sec - st.st_mtim.tv_sec) * 1000 + (now.tv_nsec - st.st_mtim.tv_nsec) / 1000000;
+    if (n < 5 || strncmp(buf, "green", 5) != 0)
+        return GATE_RED;
+    return *age >= -GATE_FRESH_MS && *age <= GATE_FRESH_MS ? GATE_GREEN : GATE_STALE;
+}
+
+static int gate_green(const char *path)
+{
+    long age = 0;
+    int state = gate_state(path, &age);
+    return state == GATE_NONE || state == GATE_GREEN;
 }
 
 /* Past N only while the parent has an idle token and the gate is green (adaptive). After the relay sent a
@@ -630,6 +660,51 @@ static int as_main(int argc, char **argv, const sigset_t *old, const struct siga
     return 127;
 }
 
+/* A value `check` echoes, its control bytes and `\` as `\xHH`: one value never reads as two lines or fields. */
+static void put_text(const char *s)
+{
+    for (; s && *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c < 0x20 || c == 0x7f || c == '\\')
+            printf("\\x%02x", c);
+        else
+            putchar(c);
+    }
+}
+
+/* UX-1516: `check` judges MAKEFLAGS' auth as `run` and `relay` do and stops before any read: the vault's readable
+ * count is all it takes, so a signal at any instruction leaves the pool as it found it. */
+static int check_main(const sigset_t *catch)
+{
+    char auth_buf[AUTH_MAX];
+    struct stat id;
+    long idle = -1, age = 0;
+    const char *auth = last_auth(getenv("MAKEFLAGS"), auth_buf, NULL);
+    int why = g_auth_long ? TOO_LONG : !auth || !*auth ? NO_AUTH : token_check(auth, &id);
+    int vault = why ? -1 : vault_open(auth, &id);
+    if (!why && vault < 0)
+        why = REOPEN_FAILED;
+    if (vault >= 0) {
+        idle = readable(vault);
+        close(vault);
+    }
+    const char *gate = getenv("BST_TRACE_JOBSERVER_GATE");
+    int state = gate_state(gate, &age);
+    fputs("auth\t", stdout);
+    put_text(auth);
+    printf("\nverdict\t%s\n", REFUSAL[why]);
+    if (!why)
+        printf("fifo\t%lu:%lu\nidle\t%ld\n", (unsigned long)id.st_dev, (unsigned long)id.st_ino, idle);
+    printf("gate\t%s\t", GATE[state]);
+    put_text(gate);
+    printf("\t%ld\n", age);
+    int unsaid = fflush(stdout) != 0 || ferror(stdout); /* an answer nobody got is no verdict: exit 3 */
+    int sig = pending(catch);
+    if (sig)
+        reraise(sig);
+    return unsaid ? 3 : why ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     /* signal(7)'s Term and Core defaults but KILL and the synchronous faults (SEGV BUS ILL FPE TRAP SYS). */
@@ -651,6 +726,8 @@ int main(int argc, char **argv)
         return relay_main(argc, argv, &catch, &old, &chld);
     if (argc >= 2 && strcmp(argv[1], "as") == 0)
         return as_main(argc, argv, &old, &chld);
+    if (argc == 2 && strcmp(argv[1], "check") == 0)
+        return check_main(&catch);
     const char *cap_s = NULL, *budget_s = NULL;
     int i = 2;
     if (argc < 2 || strcmp(argv[1], "run") != 0)

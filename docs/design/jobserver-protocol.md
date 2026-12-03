@@ -172,7 +172,7 @@ that FIFO until stop drains every admission FIFO.
 ## Auth styles
 
 A client learns the pool from the last `--jobserver-auth=` or
-`--jobserver-fds=` word of `MAKEFLAGS`.
+`--jobserver-fds=` word of `MAKEFLAGS` before any `--`; a word of 512 bytes or more is no pool (`UX-1516`).
 
 | Style | Form | Client reads it by |
 |---|---|---|
@@ -181,14 +181,15 @@ A client learns the pool from the last `--jobserver-auth=` or
 | `--jobserver-fds` | `--jobserver-fds=R,W` | the same pair as `R,W`, the spelling of make below 4.2 |
 
 A value no check trusts is not a pool: the helper writes `unavailable` and
-the tool runs on its implicit token. `bga capture run --jobserver-auth` picks
+the tool runs on its implicit token. `bga-token check` (`bga jobserver doctor`, `UX-1516`) runs the same
+check, names the first refusal, and reads the vault's count without taking a token. `bga capture run --jobserver-auth` picks
 `fd`, `fifo` or `auto` (the default; it resolves to `fd`) for the build, and `public: bga: jobserver-auth:` overrides one
 element (`off`, `fd`, `fifo`, `flto`; `docs/guides/jobserver.md`).
 
 ## Pool escapes
 
 The hook writes the auth a process inherited on its START line, `jsauth=<word>[@<dev>:<ino>]`: the
-last `--jobserver-auth=` or `--jobserver-fds=` word of `MAKEFLAGS`, and the FIFO's device and inode
+last `--jobserver-auth=` or `--jobserver-fds=` word of `MAKEFLAGS` before any `--` (the word the helper judges), and the FIFO's device and inode
 when the `fifo:` path, or both fds as one pipe, resolve. A process tree's root carries the injected
 auth; a root with none was injected nothing, and nothing under it escapes. A process is under a
 **foreign** pool when its `dev:ino` differs from the root's (both resolved), else when its word differs

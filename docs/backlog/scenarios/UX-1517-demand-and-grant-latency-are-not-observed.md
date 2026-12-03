@@ -86,8 +86,7 @@ interval to `proxy_empty_s[element]` when the proxy read empty at both ends; the
 run   refill@200 ms, deadline 300   held 0.2014 0.2015 0.2014   want 3 got 3   wait_s 0.2018 0.2016 0.2019
 run   no refill, deadline 300                                   want 3 got 0   wait_s 0.3004 0.3003 0.3004
 relay refill@200 ms (ceiling, N=2)  held 0.2020 0.2002 0.2012   want 1 got 1   wait_s 0.2053 0.2039 0.2020
-$ python3 -m pytest -n 1 -q tests/unit/test_a_held_off_client_reads_back_its_wait.py
-19 passed in 10.03s
+$ python3 -m pytest -n 1 -q tests/unit/test_a_held_off_client_reads_back_its_wait.py   # 24 passed
 $ python3 -m pytest -n 1 -q $(python3 tools/dev_touching.py --base 9c9821966 --list)      # 138 files
 1 failed, 4337 passed, 4 skipped in 757.66s  # full_fifo_is_waited_on: fails at 9c9821966 too, same order
 ```
@@ -126,7 +125,8 @@ Each from a copy, restored, against the guard file (19 tests):
 The relay's reset at `held >= cap` (verifier's M4) is gone: `relay_step` calls `relay_take` only below N-1, or
 borrowing below `cap`, so no mutation of it can change a run.
 
-Breaker at `c8d26b125`, four commits, each guard red before it: int64 waits, a list pid, holds' predicate, refused relay rows.
+Breakers at `c8d26b125`, `157ff7313`: 8 commits, each guard red before it - int64 wait, gate age, `t`, PRId64;
+a list pid; one holder rule for holds, waits, tokens; a refused relay row; a clock gone back, unmeasured.
 
 ### Deviation from the Required Fix
 

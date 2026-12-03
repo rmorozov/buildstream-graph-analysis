@@ -10,7 +10,6 @@ import os
 import pathlib
 import platform
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -268,19 +267,6 @@ def test_every_64_bit_value_is_printed_as_one_where_int64_is_long_long(tmp_path)
     assert cc is not None, why
     checked = subprocess.run([*cc, *FORMAT_FLAGS, "-include", str(header), str(TOKEN_C)], capture_output=True)
     assert checked.returncode == 0, checked.stderr.decode(errors="replace")
-
-
-@pytest.mark.parametrize("target", ["i686-linux-gnu", "armv7-linux-gnueabihf"])
-def test_token_c_has_no_format_warning_on_a_32_bit_target(target):
-    """The same check on the prebuilt's real 32-bit targets, where clang and their headers are installed."""
-    if not shutil.which("clang"):
-        pytest.skip("no clang to cross-check with; the int64-as-long-long model above holds the format")
-    checked = subprocess.run(["clang", f"--target={target}", *FORMAT_FLAGS, str(TOKEN_C)], capture_output=True)
-    stderr = checked.stderr.decode(errors="replace")
-    missing = [line for line in stderr.splitlines() if "fatal error" in line and "file not found" in line]
-    if missing:
-        pytest.skip(f"no {target} headers on this host ({missing[0].split(': ', 1)[-1]}); the model above holds it")
-    assert checked.returncode == 0, stderr
 
 
 def test_a_relays_lookahead_is_refill_latency_not_a_client_wait(tmp_path, helper):

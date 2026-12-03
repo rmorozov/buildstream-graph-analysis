@@ -98,10 +98,13 @@ def _token_rows(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterat
             continue
         if not isinstance(element, str):  # the elements are sorted: one int among them raises
             continue
-        holder = (pid, inv, str(row.get("pidns") or ""))
-        if row.get("subpool") is not None:  # UX-1543: a relay's key carries its pipe, so its rows add
-            holder += (str(row["subpool"]),)
-        yield element, event, holder, row.get("t"), tokens
+        yield element, event, _holder(row, pid, inv), row.get("t"), tokens
+
+
+def _holder(row: dict, pid, inv: str) -> tuple:
+    """`(pid, inv, pidns)`; a relay's key carries its pipe too (UX-1543), so its rows add."""
+    holder = (pid, inv, str(row.get("pidns") or ""))
+    return holder if row.get("subpool") is None else (*holder, str(row["subpool"]))
 
 
 def tokens_by_element(ledger_rows: Iterable, pid_to_element: dict) -> tuple:

@@ -228,6 +228,24 @@ def test_a_row_far_out_of_order_still_draws_the_series_in_t_order():
     assert record["tokens_held_series"][0] == [50_000_000, 3]
 
 
+def _relay(event, t, pid=7, element="w.bst"):
+    """UX-1543: a relay's row - one token each, its key's rows adding, as `pool._HolderTail` reads them."""
+    return {**_wrapper(event, pid, t, element), "tool": "make-relay", "subpool": "15:9", "width": 8}
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_a_relays_rows_add_in_the_width_series(late):
+    """Breaker, round 184: three 1-token acquires under one key are 3 held, not 1 - streamed and rebuilt alike."""
+    rows = [_relay("acquire", 10.0 + n) for n in range(3)] + [_relay("release", 20.0 + n) for n in range(3)]
+    rows += [_wrapper("acquire", 1, 11.5, tokens=2), _wrapper("release", 1, 12.5, tokens=2)]
+    if late:  # written behind 40 later rows: the element's series is rebuilt by `_width_series`
+        rows = [_wrapper("acquire", 100 + n, 300.0 + n) for n in range(40)] + rows
+    series = summarize_jobserver_tokens_by_element(rows, {})[0]["w.bst"]["tokens_held_series"]
+    widths = [width for t, width in series if t < 100_000_000]
+    assert widths == [1, 2, 4, 5, 3, 2, 1, 0], series
+    assert [w for t, w in _width_series(tokens_by_element(rows, {})[0]["w.bst"])[0] if t < 100_000_000] == widths
+
+
 _VALUES = [None, True, False, 0, 1, 3, -2, 2.5, float("nan"), float("inf"), "3", "e.bst", 7, [1], {"x": 1}]
 
 

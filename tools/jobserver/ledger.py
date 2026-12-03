@@ -97,7 +97,10 @@ def _token_rows(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterat
             continue
         if not isinstance(element, str):  # the elements are sorted: one int among them raises
             continue
-        yield element, event, (pid, inv, str(row.get("pidns") or "")), row.get("t"), tokens
+        holder = (pid, inv, str(row.get("pidns") or ""))
+        if row.get("subpool") is not None:  # UX-1543: a relay's key carries its pipe, so its rows add
+            holder += (str(row["subpool"]),)
+        yield element, event, holder, row.get("t"), tokens
 
 
 def tokens_by_element(ledger_rows: Iterable, pid_to_element: dict) -> tuple:
@@ -219,17 +222,29 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
     held: dict = {}
     series: list = []
     for t_us, event, holder, tokens in ordered:
-        if event == "acquire":
-            held[holder] = tokens
-        elif holder in held:
-            del held[holder]
-        else:
+        if not _held(held, event, holder, tokens):
             continue
         series.append([t_us, sum(held.values())])
     open_intervals = len(held)
     if held and end_us is not None:
         series.append([int(end_us), 0])
     return series, open_intervals
+
+
+def _held(held: dict, event: str, holder: tuple, tokens: int) -> bool:
+    """One row applied to `{holder: tokens}`, as `pool._HolderTail` reads it: a relay's rows (a 4-part
+    key) add and subtract one token each, a wrapper's `acquire` sets its holder and its `release` ends it.
+    False for a release of nothing held."""
+    relay = len(holder) > 3
+    if event == "acquire":
+        held[holder] = held.get(holder, 0) + tokens if relay else tokens
+        return True
+    if holder not in held:
+        return False
+    held_tokens = held.pop(holder)
+    if relay and held_tokens - tokens > 0:
+        held[holder] = held_tokens - tokens
+    return True
 
 
 #: `UX-1524`: events a width series holds back to apply a slightly out-of-order element in `t` order.
@@ -263,13 +278,10 @@ class _Width:
 
     def _apply(self, t_us: int, seq: int, event: str, holder: tuple, tokens: int) -> None:
         self.last = (t_us, seq)
-        if event == "acquire":
-            self.total += tokens - self.held.get(holder, 0)
-            self.held[holder] = tokens
-        elif holder in self.held:
-            self.total -= self.held.pop(holder)
-        else:
+        before = self.held.get(holder, 0)
+        if not _held(self.held, event, holder, tokens):
             return
+        self.total += self.held.get(holder, 0) - before
         self.count += 1
         if len(self.points) < JOBSERVER_SERIES_CAP:
             self.points.append([t_us, self.total])

@@ -1393,6 +1393,7 @@ def record_jobserver_decision(
             "policy": policy,
             # UX-1134: the host pid the pool's memory gate walks from (execv keeps it for bwrap).
             "pid": os.getpid(),
+            "nonce": kind_context.get("nonce"),
         }
         if unresolved:
             record["element_unresolved"] = True
@@ -1878,7 +1879,7 @@ def _project_max_jobs_env() -> Optional[int]:
         return None
 
 
-def _element_proxy_paths(element: Optional[str], pinned: bool) -> tuple[Optional[str], Optional[str]]:
+def _element_proxy_paths(element: Optional[str], pinned: bool, nonce: str) -> tuple[Optional[str], Optional[str]]:
     """UX-849: `(proxy_fifo, done_path)` when `BST_TRACE_PROXY_DIR` names
     a proxy the tracer pre-created for this element, else `(None,
     None)` - the shim binds the global FIFO as today. `pinned` (Direction
@@ -1893,7 +1894,8 @@ def _element_proxy_paths(element: Optional[str], pinned: bool) -> tuple[Optional
     fifo_path = os.path.join(proxy_dir, f"{element}.fifo")
     if not os.path.exists(fifo_path):
         return None, None
-    return fifo_path, os.path.join(proxy_dir, f"{element}.done")
+    flat = element.replace("%", "%25").replace("/", "%2F")  # UX-1530 review: beside the broker's listing
+    return fifo_path, os.path.join(proxy_dir, f"{flat}.{nonce}.done")
 
 
 def _resolve_proxy_auth(proxy_fifo: Optional[str]) -> tuple[Optional[int], Optional[str]]:
@@ -2025,6 +2027,7 @@ def _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_j
         "wrapper_mode": os.environ.get("BST_TRACE_WRAPPER_MODE"),
         # UX-1310: a no-inject sandbox forces nothing, so its row names nothing.
         "forced_auth": None if os.environ.get("BST_TRACE_NO_INJECT") == "1" else _forced_auth_source(element),
+        "nonce": os.urandom(8).hex(),  # UX-1530 review: this sandbox's own, in its decision row and its marker
     }
     active = jobserver_fd is not None or jobserver_fifo is not None
     if not active:
@@ -2141,7 +2144,7 @@ def main() -> int:
     # Make 4.3 (this box, CI) rejects `fifo:` outright.
     opts_now, _cmd_now = split_bwrap_args(sys.argv[1:])
     pinned_now = jobserver_decision(parse_element_max_jobs(opts_now), project_max_jobs) == JOBSERVER_PINNED
-    proxy_fifo_host, proxy_done_path = _element_proxy_paths(element, pinned_now)
+    proxy_fifo_host, proxy_done_path = _element_proxy_paths(element, pinned_now, kind_context["nonce"])
     proxy_fd, proxy_fifo = _resolve_proxy_auth(proxy_fifo_host)
     # UX-874: the host chose `fifo:` from *its own* `make --version`
     # (jobserver_auth_style, UX-841) - narrowed here, per element.

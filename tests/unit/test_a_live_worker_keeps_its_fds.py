@@ -50,7 +50,7 @@ def _broker(tmp_path, monkeypatch, vault):
         return real(fd, data)
 
     monkeypatch.setattr(pool.os, "write", write)
-    (tmp_path / "px" / "a.bst.done").touch()
+    (tmp_path / "px" / "a.bst.0123456789abcdef.done").touch()
     return pool.PoolShutdown(None, broker, None), broker, list(proxies.values()), entered, release
 
 

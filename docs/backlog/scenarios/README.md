@@ -53,10 +53,7 @@ task file, which is the only place it ever lived twice.
 | UX-1519 | [the jobserver is an import boundary only, with its client outside it and one 1,680-line module inside](UX-1519-the-jobserver-boundary-is-an-import-boundary-only.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1520 | [no saving or overhead is measured on the hardened jobserver](UX-1520-no-saving-is-measured-on-the-hardened-jobserver.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-1522 | [clang's LLVM 22 jobserver, meson/samurai, `cmake --build` and the aarch64 client pins have no guard](UX-1522-four-jobserver-clients-have-no-guard.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1523 | [pid namespaces are tested through `unshare`, never through a real bwrap and buildbox sandbox](UX-1523-pid-namespaces-are-tested-through-unshare-not-bwrap.md) | capture | Medium | R4 | 🟡 In Progress |
 | UX-1525 | [the prebuilt hook has no musl build, so an Alpine or musl host cannot load it](UX-1525-the-prebuilt-hook-has-no-musl-build.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1529 | [a sandbox that starts and exits inside one broker poll is granted the vault after its exit](UX-1529-a-sandbox-that-exits-inside-one-poll-is-granted-after-its-exit.md) | capture | High | R4 | 🔴 Not Started |
-| UX-1530 | [an element's second sandbox is never drained, because `_exit_once` accepts one `.done` per element](UX-1530-an-elements-second-sandbox-is-never-drained.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1533 | [a host pid reused while the audit refunds it loses the new holder's tokens](UX-1533-a-host-pid-reused-while-the-audit-refunds-it-loses-the-new-holder.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1534 | [a vault-bound sandbox's holder key reused whole loses the dead holder's tokens](UX-1534-a-sandbox-key-reused-whole-loses-a-dead-holders-tokens.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1535 | [a second interrupt during pool teardown leaks a worker or its fds](UX-1535-a-second-interrupt-during-pool-teardown-leaks-a-worker-or-its-fds.md) | capture | Low | R4 | 🔴 Not Started |

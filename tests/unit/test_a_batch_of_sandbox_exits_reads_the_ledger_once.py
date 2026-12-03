@@ -31,7 +31,7 @@ def test_a_batch_of_exits_parses_each_ledger_row_about_once(tmp_path, monkeypatc
     monkeypatch.setattr(pool._HolderTail, "_apply", lambda self, line: parsed.append(1) or real(self, line))
     for name in names:
         broker.note_running(name)
-        (proxies_dir / f"{name}.done").touch()
+        (proxies_dir / f"{name}.0123456789abcdef.done").touch()
     broker._scan_done()
     assert broker.running == set(), "every exit was seen"
     assert len(parsed) <= 2 * (2 * PAIRS), f"{len(parsed)} rows parsed for {2 * PAIRS} in the ledger"

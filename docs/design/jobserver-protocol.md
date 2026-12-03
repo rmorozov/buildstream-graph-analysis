@@ -135,6 +135,8 @@ a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 | `leaked` | leak audit, `Broker` | `pool.py` | `pid`, `tokens`, `t`, `inv`, `pidns`, `shortfall`, and by writer: controller audit `tool`, no `element`; broker audit of a running element's holder `element`, no `tool`; broker audit of any other holder `tool`, `element: null`; sandbox exit `element`, `pid: null`, no `tool`. Refilled tokens of a holder that never closed |
 | `surplus` | `PoolController`, `Broker` | `pool.py` | controller: `tokens`, `pool`, `t`, once per growth; broker: `element`, `tokens`, `t`. Tokens that exist beyond what was lent: minted by a client, never absorbed |
 | `shortfall` | `Broker`, `AdmissionBroker` | `pool.py` | `tokens`, `t`: tokens read off the vault that it refused back, held and sent again |
+| `claimed` | `Broker` | `pool.py` | `element`, `tokens`, `t`: tokens a drain found missing from the proxy, lent again to a sandbox of the element whose row was read after it; unclaimed after one more decisions read with none live, they are a gone holder's `leaked` |
+| `decisions_unread` | `Broker` | `pool.py` | `polls`, `markers`, `t`: the decisions file unreadable for `polls` polls in a row; the `markers` listed are applied without their rows from then on |
 | `malformed_rows` | `Broker`, `AdmissionBroker` | `pool.py` | `file` (`decisions` or `requests`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost |
 | `error` | every worker loop, `PoolShutdown` | `pool.py` | `loop` (`pool`, `audit`, `broker`, `admission`, or `<loop>-stop`), `error` (cut at 200 characters), `t`, `repeats` when the same error recurred |
 | `final` | `PoolController`, `Broker` | `pool.py` | the books at stop, below |
@@ -151,8 +153,8 @@ the next poll; a complete line that is no JSON object is skipped and counted in 
 
 | File | Where | Writer | Content |
 |---|---|---|---|
-| decisions | `BST_TRACE_JOBSERVER_DECISIONS` | `bwrap_shim.py`, before `bwrap` runs | one row per sandbox: `element`, `max_jobs`, `decision`, `kind`, `policy`, `pid`; the `Broker` notes the element running unless `decision` is `pinned` |
-| `<element>.done` | `BST_TRACE_PROXY_DIR` | `bwrap_shim.py`, after `waitpid` | empty; the `Broker` drains the element's proxy once per element |
+| decisions | `BST_TRACE_JOBSERVER_DECISIONS` | `bwrap_shim.py`, before `bwrap` runs | one row per sandbox: `element`, `max_jobs`, `decision`, `kind`, `policy`, `pid` (the shim's), `nonce` (16 hex digits, the sandbox's own); the `Broker` notes the element running unless `decision` is `pinned` |
+| `<element>.<nonce>.done` | `BST_TRACE_PROXY_DIR` | `bwrap_shim.py`, after `waitpid` | empty; `<element>` with `%` and `/` written `%25` and `%2F`, `nonce` its decision row's; the `Broker` drains the element's proxy once no sandbox of it is live - a marker, or a dead `pid`, ends one |
 | `requests.jsonl` | `BST_TRACE_ADMISSION_BROKER_DIR` | admission client | a request `{element, pid, t}`, then, if no grant came in 5 s and one more read found none, `{event: withdraw, element, pid, t}` |
 | `<element>.fifo` | `BST_TRACE_ADMISSION_BROKER_DIR` | `AdmissionBroker` | the element's admission FIFO, shared by every shim of that element: one token per granted request |
 

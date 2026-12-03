@@ -214,8 +214,8 @@ def test_a_ledger_that_existed_is_never_read_as_empty_once_deleted(tmp_path, mon
     assert tail.refresh() == answer
 
 
-#: Defects the walk found, each kept out of it by name (`Harness.unfaulted`, `exit_undecided`,
-#: `rerun_proxied`) until its own row fixes it: these assert the harness's verdict, red once fixed.
+#: Defects the walk found, each kept out of it by name (`Harness.unfaulted`) until its own row fixes it:
+#: these assert the harness's verdict, red once fixed.
 Violation = jobserver_harness.Violation
 
 
@@ -342,29 +342,337 @@ def test_1534_a_vault_bound_sandbox_key_reused_whole_loses_the_dead_holder(tmp_p
         harness.stop()
 
 
-def test_a_sandbox_that_starts_and_exits_inside_one_poll_is_granted_after_its_exit(tmp_path, monkeypatch):
+def _two_sandbox_holders(harness):
+    """A vault-bound sandbox: a holder of 2 killed, a live one of 1."""
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    dead, live = harness.spawn("a.bst"), harness.spawn("a.bst")
+    for client, tokens in ((dead, 2), (live, 1)):
+        harness.take(client, tokens)
+        harness.acquire(client)
+    harness.kill(dead)
+    return dead, live
+
+
+@pytest.mark.parametrize(("site", "fault"), [("status", "nspid"), ("status", "EIO"), ("readlink", "EACCES")])
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1523_a_scan_that_cannot_see_a_holders_namespace_proves_no_death_in_it(
+    tmp_path, monkeypatch, site, fault, auditor
+):
+    """The live holder's NSpid absent, status unreadable or `ns` unreadable: neither holder is refunded on
+    that scan; the next, clean, refunds the dead one alone."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
+    dead, live = _two_sandbox_holders(harness)
+    harness.scan_to(auditor, site, live, fault)
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (0, 0)
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+@pytest.mark.parametrize("who", ["holder", "pid 1"])
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1523_a_non_dumpable_process_proves_no_death_until_it_goes(tmp_path, monkeypatch, who, auditor):
+    """Its /proc dir stays the pool's uid, its `ns` link root's: the scan reads `*`, and nothing is refunded."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
+    dead, live = _two_sandbox_holders(harness)
+    harness.nondumpable.add(live.host if who == "holder" else harness.sandboxes["a.bst"].init)
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (0, 0)
+    harness.nondumpable.clear()
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1523_a_namespace_with_no_member_in_sight_proves_no_death(tmp_path, monkeypatch, auditor):
+    """Every process of the sandbox another euid's: the uid filter leaves the namespace no member."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
+    dead, live = _two_sandbox_holders(harness)
+    harness.sandboxes["a.bst"].foreign = True
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (0, 0)
+    harness.sandboxes["a.bst"].foreign = False
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["two-level", "three-level"])
+@pytest.mark.parametrize("reaped", [False, True], ids=["zombie", "reaped"])
+def test_1523_a_dead_holder_is_judged_by_its_innermost_pid_zombie_or_reaped(tmp_path, monkeypatch, nested, reaped):
+    """`NSpid: host [mid] inner`; a killed holder its parent has not reaped reads `State: Z`, no member."""
+    harness = _one(tmp_path, monkeypatch, solo=True, unproxied=("a.bst",), nested=("a.bst",) * nested)
+    dead, live = _two_sandbox_holders(harness)
+    if reaped:
+        harness.reap(dead)
+    harness.tick("audit")
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+def test_1523_a_live_holder_of_another_euid_is_refunded(tmp_path, monkeypatch):
+    """Known, to be filed: a holder whose euid is not the pool's - the uid filter skips its /proc entry, and its
+    sandbox's pid 1 vouches for the namespace without it."""
+    harness = _one(tmp_path, monkeypatch, solo=True, unproxied=("a.bst",))
+    _dead, live = _two_sandbox_holders(harness)
+    harness.foreign.add(live.host)
+    with pytest.raises(Violation, match="a live holder"):
+        harness.tick("audit")
+
+
+def _unsure(monkeypatch):
+    """Liveness that cannot tell (`kill` refused): a marker alone ends a sandbox."""
+    monkeypatch.setattr(pool, "_holder_is_gone", lambda *_args, **_kwargs: False)
+
+
+@pytest.mark.parametrize(
+    ("site", "where", "lent"),
+    [("listdir", "", 0), ("open", "_read_rows", 3)],
+    ids=["before the listing", "after the listing"],
+)
+def test_a_sandbox_that_starts_and_exits_inside_one_poll_is_drained_by_the_next(
+    tmp_path, monkeypatch, site, where, lent
+):
+    """UX-1529: a marker listed has its decision row read in the same poll; one written after the listing
+    is granted once, then drained by the next poll (liveness unsure: with it, the same poll drops it)."""
     harness = _one(tmp_path, monkeypatch)
-    harness.run_to("broker", "listdir")  # this poll read the decisions file before a.bst's row
+    _unsure(monkeypatch)
+    harness.run_to("broker", site, where)
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
     harness.exit_sandbox("a.bst")
-    harness.tick("broker")  # its `.done`: nothing granted yet, nothing drained
-    harness.tick("broker")  # its decision row: running again
-    assert harness.broker.granted["a.bst"] == 3 and harness.count(harness.vault) == 0
-    with pytest.raises(Violation, match="surplus 3 > the 0 clients minted"):
-        harness.stop()
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == lent and harness.count(harness.vault) == 3 - lent
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True and harness.broker.surplus == 0
 
 
-def test_a_second_sandbox_of_one_element_is_never_drained(tmp_path, monkeypatch):
+def test_an_exit_listed_in_a_poll_whose_decisions_read_failed_waits_for_its_row(tmp_path, monkeypatch):
+    """UX-1529: the read fails after the listing; the exit applied anyway precedes its own decision row,
+    which the next poll would then grant (liveness unsure)."""
     harness = _one(tmp_path, monkeypatch)
+    _unsure(monkeypatch)
+    harness.run_to("broker", "listdir")
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.exit_sandbox("a.bst")
+    harness.run_to("broker", "open", "_read_rows", fault="EIO")
+    for _ in range(2):
+        harness.tick("broker")
+        assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True and harness.broker.surplus == 0
+
+
+def test_a_decisions_file_unreadable_for_ten_polls_applies_the_exits_it_held(tmp_path, monkeypatch):
+    """UX-1529 review: EIO is retried, then the listed exits apply and a `decisions_unread` row names it."""
+    harness = _one(tmp_path, monkeypatch)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.exit_sandbox("a.bst")
+    sandbox = ("a.bst", harness.sandboxes["a.bst"].nonce)
+    for poll in range(1, pool._UNREAD_POLLS + 1):
+        harness.run_to("broker", "open", "_read_rows", fault="EIO")
+        harness.tick("broker")
+        assert (sandbox in harness.broker._done_seen) == (poll == pool._UNREAD_POLLS)
+    assert [(row["polls"], row["markers"]) for row in _rows(pathlib.Path(harness.ledger), "decisions_unread")] == [
+        (pool._UNREAD_POLLS, 1)
+    ]
+    harness.tick("broker")  # the row read late: running for one poll, until the liveness test ends it
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0 and harness.broker.running == set()
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True
+
+
+def test_an_absent_decisions_file_holds_no_exit(tmp_path):
+    """UX-1529 review: no decisions file yet is no row yet, never an unreadable one."""
+    _path, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    scratch = {"decisions": str(tmp_path / "absent.jsonl"), "proxies_dir": str(tmp_path / "px")}
+    broker = pool.Broker(vault, proxies, {"a.bst": 0}, scratch=scratch)
+    broker.note_running("a.bst")
+    (tmp_path / "px" / "a.bst.0123456789abcdef.done").touch()
+    broker.poll()
+    assert broker.running == set() and broker._unread_polls == 0
+
+
+def test_a_second_sandbox_of_one_element_is_drained(tmp_path, monkeypatch):
+    """UX-1530: each sandbox's marker is `<element>.<its shim's nonce>.done`, so the second is not the first's."""
+    harness = _one(tmp_path, monkeypatch)
+    _unsure(monkeypatch)
     for _run in range(2):
         harness.start_sandbox("a.bst")
         harness.admit("a.bst", via=None)
-        harness.tick("broker")  # granted 3
+        harness.tick("broker")
+        assert harness.broker.granted["a.bst"] == 3
         harness.exit_sandbox("a.bst")
-        harness.tick("broker")  # the second `.done` is the first's name: `_exit_once` passes it
-    with pytest.raises(Violation, match="surplus 3 > the 0 clients minted"):
-        harness.stop()
+        harness.tick("broker")
+        assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True and harness.broker.surplus == 0
+
+
+@pytest.mark.parametrize("element", ["a.bst", "components/core.bst", "x%2F/y.bst"])
+def test_the_shims_marker_names_the_sandbox_the_broker_reads(tmp_path, monkeypatch, element):
+    """UX-1530: the shim's marker sits in the directory the broker lists and parses to its element and the
+    nonce its decision row carries."""
+    nonce = "0123456789abcdef"
+    fifo = tmp_path / f"{element}.fifo"
+    fifo.parent.mkdir(parents=True, exist_ok=True)
+    fifo.touch()
+    monkeypatch.setenv("BST_TRACE_PROXY_DIR", str(tmp_path))
+    _fifo, done = bwrap_shim._element_proxy_paths(element, False, nonce)
+    assert os.path.dirname(done) == str(tmp_path)
+    assert pool._done_marker(os.path.basename(done)) == (element, nonce)
+    rows = tmp_path / "decisions.jsonl"
+    bwrap_shim.record_jobserver_decision(str(rows), [], element, None, kind_context={"nonce": nonce})
+    assert json.loads(rows.read_text().strip())["nonce"] == nonce
+
+
+def test_each_shim_draws_its_own_nonce():
+    """UX-1530 review: the nonce `main` passes to both the decision row and the marker."""
+    nonces = {bwrap_shim._resolve_kind_and_probe("a.bst", None, None, None, "/bin/true")["nonce"] for _ in range(2)}
+    assert len(nonces) == 2 and all(pool._done_marker(f"a.bst.{nonce}.done") for nonce in nonces)
+
+
+@pytest.mark.parametrize("name", ["a.bst.done", "a.123.done", "a.bst.0123456789ABCDEF.done", "a." + "١" * 16 + ".done"])
+def test_a_marker_without_a_nonce_is_no_marker(name):
+    assert pool._done_marker(name) is None
+
+
+def test_concurrent_sandboxes_of_one_element_drain_its_proxy_once_both_exit(tmp_path, monkeypatch):
+    """UX-1530: two live sandboxes share a.bst's proxy; the first exit leaves it lent, the second drains it."""
+    harness = _one(tmp_path, monkeypatch, twins=("a.bst",))
+    _unsure(monkeypatch)
+    for key in ("a.bst", "a.bst#2"):
+        harness.start_sandbox(key)
+        harness.admit(key, via=None)
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 3
+    harness.exit_sandbox("a.bst")
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 3 and harness.broker.running == {"a.bst"}
+    harness.exit_sandbox("a.bst#2")
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True
+
+
+def test_the_walk_exits_one_of_two_live_sandboxes_of_an_element(tmp_path, monkeypatch):
+    """UX-1530 review: the walk's twins are real sandboxes, so an exit that leaves another live is walked."""
+    kept = []
+    real = pool.Broker._exit_once
+
+    def counted(self, element, nonce):
+        kept.append(len(self._live.get(element, {})) > 1 and nonce in self._live[element])
+        return real(self, element, nonce)
+
+    for seed in range(20):
+        with monkeypatch.context() as patch:
+            patch.setattr(pool.Broker, "_exit_once", counted)
+            jobserver_harness.walk(tmp_path / str(seed), patch, seed)
+        if any(kept):
+            break
+    assert any(kept)
+
+
+def test_a_reused_shim_pid_never_ends_the_new_sandbox(tmp_path, monkeypatch):
+    """UX-1530 review: the second sandbox has the first's shim pid; the first's marker names another nonce."""
+    harness = _one(tmp_path, monkeypatch)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")
+    harness.exit_sandbox("a.bst")
+    harness.tick("broker")
+    first = harness.sandboxes["a.bst"].shim
+    harness.rng = types.SimpleNamespace(random=lambda: 0.0, choice=lambda freed: freed[0])  # reuse what is freed
+    harness.start_sandbox("a.bst")
+    harness.rng = None
+    assert harness.sandboxes["a.bst"].shim == first
+    harness.admit("a.bst", via=None)
+    for _ in range(2):
+        harness.tick("broker")
+        assert harness.broker.granted["a.bst"] == 3, "the first's marker drained the live second"
+    harness.exit_sandbox("a.bst")
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True
+
+
+def test_a_shim_gone_without_its_marker_is_an_exit(tmp_path, monkeypatch):
+    """UX-1530 review: a killed shim writes no `.done`; the audit's liveness test ends its sandbox, so a later
+    sandbox of the element is drained at its own exit."""
+    harness = _one(tmp_path, monkeypatch)
+    for kill in (True, False):
+        harness.start_sandbox("a.bst")
+        harness.admit("a.bst", via=None)
+        harness.tick("broker")
+        assert harness.broker.granted["a.bst"] == 3
+        (harness.kill_shim if kill else harness.exit_sandbox)("a.bst")
+        harness.tick("broker")
+        assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True
+
+
+def test_a_sibling_that_takes_proxy_tokens_before_the_drain_owns_them(tmp_path, monkeypatch):
+    """UX-1530 review: a.bst starts and takes 2 between the broker's decisions read and its drain of a.bst#2's
+    exit; the drain reads back 1 and keeps 2 lent, which a.bst's row claims at the next read."""
+    harness = _one(tmp_path, monkeypatch, twins=("a.bst",))
+    harness.start_sandbox("a.bst#2")
+    harness.admit("a.bst#2", via=None)
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 3
+    harness.exit_sandbox("a.bst#2")
+    harness.run_to("broker", "read", "_drain_proxy")  # past the decisions read: a.bst's row comes too late for it
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    holder = harness.spawn("a.bst")
+    harness.take(holder, 2)
+    harness.tick("broker")
+    assert harness.broker.debt == {"a.bst": {"unclaimed": 2}} and harness.count(harness.vault) == 1
+    harness.tick("broker")
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "claimed")] == [2]
+    assert harness.broker.granted["a.bst"] == 3  # the 2 it claimed, and the 1 the vault held
+    harness.finish_client(holder)
+    harness.exit_sandbox("a.bst")
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
+    harness.stop()
+    assert harness.final_rows()[-1]["balanced"] is True
+
+
+def test_a_missing_remainder_no_sandbox_claims_is_refunded_after_one_read(tmp_path, monkeypatch):
+    """UX-1530 review: a dead holder's 2, kept lent through one decisions read, then refunded as before."""
+    harness = _one(tmp_path, monkeypatch)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")
+    harness.take(harness.spawn("a.bst"), 2)
+    harness.exit_sandbox("a.bst")
+    harness.tick("broker")
+    assert harness.broker.debt == {"a.bst": {"unclaimed": 2}} and harness.count(harness.vault) == 1
+    harness.tick("broker")
+    assert harness.broker.debt == {} and harness.count(harness.vault) == 3
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "leaked")] == [2]
+
+
+def test_a_shim_pid_reused_before_the_probe_reads_as_gone(tmp_path, monkeypatch):
+    """UX-1530 review: a.bst's shim dies with no marker and a host process takes its pid; the start time differs."""
+    harness = _one(tmp_path, monkeypatch)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 3
+    shim = harness.sandboxes["a.bst"].shim
+    harness.kill_shim("a.bst")
+    harness.spawn(pid=shim)  # alive: `kill(pid, 0)` answers for it
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 0 and harness.count(harness.vault) == 3
 
 
 def test_a_torn_last_decision_row_is_read_once_it_completes(tmp_path, monkeypatch):
@@ -533,7 +841,7 @@ PAUSED, UNFAULTED = "paused, interleaved and faulted", "paused and interleaved: 
 _RETRIED = "paused and interleaved: its one error, EINTR, Python retries (PEP 475)"
 _SETUP = "setup: the test's thread, before any actor starts"
 _PATH = "a path string: no syscall"
-_TABLE = "behind `_pid_namespace_members`: the virtual process table replaces it"
+_UNPAUSED = "the virtual /proc answers it unpaused: another euid's process is the listing's `foreign` fault"
 _CLOSE = "patched to record the close: no token moves at one"
 
 #: Every syscall-shaped call in `pool.py` - `os.*`, `fcntl.*`, `select.*`, `open` - by (qualname, call): how
@@ -551,8 +859,8 @@ _SITES = {
     ("_read_tokens", "os.read"): (1, PAUSED),
     ("_count_tokens", "fcntl.ioctl"): (1, PAUSED),
     ("_append_row", "open"): (1, PAUSED),
-    ("_complete_rows", "open"): (1, PAUSED),
-    ("_complete_rows", "os.fstat"): (1, "the handle `_complete_rows` just opened: the walk never replaces the file"),
+    ("_read_rows", "open"): (1, PAUSED),
+    ("_read_rows", "os.fstat"): (1, "the handle `_read_rows` just opened: the walk never replaces the file"),
     ("_thread_exits", "os.close"): (1, _CLOSE),
     ("_fit_pipe", "fcntl.fcntl"): (2, _SETUP),
     ("_readable_tokens", "fcntl.ioctl"): (1, PAUSED),
@@ -573,14 +881,15 @@ _SITES = {
     ("_HolderTail.refresh", "open"): (1, PAUSED),
     ("_HolderTail.refresh", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
     ("_HolderTail._same_file", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
-    ("_nspid", "open"): (1, _TABLE),
-    ("_scan_one", "os.stat"): (1, _TABLE),
-    ("_scan_one", "os.readlink"): (1, _TABLE),
-    ("_pid_namespace_members", "os.getuid"): (1, _TABLE),
-    ("_pid_namespace_members", "os.listdir"): (1, _TABLE),
+    ("_nspid", "open"): (1, PAUSED),
+    ("_scan_one", "os.stat"): (1, _UNPAUSED),
+    ("_scan_one", "os.readlink"): (1, PAUSED),
+    ("_pid_namespace_members", "os.getuid"): (1, _UNPAUSED),
+    ("_pid_namespace_members", "os.listdir"): (1, PAUSED),
     ("_host_pid_namespace", "os.readlink"): (1, "patched to the host's namespace: a constant"),
     ("_holder_is_gone", "os.kill"): (1, PAUSED),
     ("_is_zombie", "open"): (1, PAUSED),
+    ("_start_time", "open"): (1, PAUSED),
     ("PoolController.__init__", "os.cpu_count"): (1, _SETUP),
     ("PoolController.__init__", "os.path.exists"): (2, _SETUP),
     ("PoolController.__init__", "open"): (1, _SETUP),
@@ -588,7 +897,7 @@ _SITES = {
     ("PoolController._try_withdraw", "os.read"): (1, PAUSED),
     ("Broker.__init__", "os.set_blocking"): (1, _SETUP),
     ("Broker._drain_proxy", "os.read"): (1, PAUSED),
-    ("Broker._scan_done", "os.listdir"): (1, PAUSED),
+    ("Broker._list_done", "os.listdir"): (1, PAUSED),
     ("AdmissionBroker.__init__", "os.set_blocking"): (1, _SETUP),
 }
 
@@ -628,7 +937,7 @@ def test_the_walk_interleaves_and_faults_every_paused_site(tmp_path, monkeypatch
         if how in (PAUSED, UNFAULTED, _RETRIED)
     }
     seen = {}
-    for seed in range(20):
+    for seed in range(100):
         with monkeypatch.context() as patch:
             for site, marks in jobserver_harness.walk(tmp_path / str(seed), patch, seed).sites.items():
                 seen.setdefault(site, set()).update(marks)

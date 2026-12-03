@@ -287,6 +287,29 @@ def test_a_ledger_grown_between_the_two_passes_is_read_without_raising():
     assert summarize_jobserver_holds(Growing())["by_tool"]["make"]["holds"] == 1
 
 
+def test_a_row_appended_with_an_earlier_t_books_no_peak_to_another_hold():
+    """Breaker 184b #4: a hold's index followed heap pop order, so a row appended between the passes with an earlier
+    `t` shifted every later index and an open hold read another's completion. Each tool reads as the snapshot does."""
+    first = [
+        _wrapper("acquire", 1, 1.0, "never"),
+        _wrapper("acquire", 2, 2.0, "done"),
+        _wrapper("release", 2, 3.0, "done"),
+    ]
+    late = [_wrapper("acquire", 3, 0.5, "late")]  # another writer's row, stamped before the first pass's
+
+    class Growing:
+        read = False
+
+        def __iter__(self):
+            yield from [*first, *late] if self.read else first
+            self.read = True
+
+    def peaks(rows):
+        return {name: held["peak_holders"] for name, held in summarize_jobserver_holds(rows)["by_element"].items()}
+
+    assert peaks(Growing()) == {"never": 0, "done": 1} == peaks(first), peaks(Growing())
+
+
 def _escape_peak(tmp_path, rows):
     """`read_jobserver_escapes`' tracemalloc peak over a ledger of `rows` relay rows across 50 sub-pools."""
     ledger, log = tmp_path / f"relays-{rows}.jsonl", tmp_path / "plane2.log"

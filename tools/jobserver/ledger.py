@@ -407,13 +407,12 @@ class _Pairing:
     def __init__(self, pid_to_element: Optional[dict]) -> None:
         self.pid_to_element = pid_to_element
         self.opens: dict = {}
-        self.unpaired = self.index = 0
+        self.unpaired = 0
 
-    def take(self, row: dict) -> Iterator[tuple]:
+    def take(self, seq: int, row: dict) -> Iterator[tuple]:
         holder = _holder_key(row)
-        if row["event"] == "acquire":
-            hold = (float(row.get("t") or 0), _holder_names(row, self.pid_to_element), self.index, row["tokens"])
-            self.index += 1
+        if row["event"] == "acquire":  # a hold's index is its row's file position: a row appended shifts none
+            hold = (float(row.get("t") or 0), _holder_names(row, self.pid_to_element), seq, row["tokens"])
             self.opens.setdefault(holder, []).append(hold)
             yield ("open", hold)
         elif self.opens.get(holder):
@@ -436,7 +435,7 @@ class _Pairing:
 def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterator[tuple]:
     """Streams `("open", hold)` at each `acquire`, `("close", hold, event, t)` when a `release`, `leaked` or
     `closed` row ends it, then `("end", unpaired, malformed, last_t, open_holds)`. A hold is `(start, names,
-    index, tokens)`, the row itself not kept. Rows are taken in `(t, file position)` order, an untimed row keeping
+    row position, tokens)`, the row itself not kept. Rows are taken in `(t, file position)` order, an untimed row keeping
     the previous row's `t`, through an `_ORDER_WINDOW`-row heap: exact while no row is written that many rows
     out of `t` order; a row keyed before one already taken is counted in `out_of_order`, since it may mispair."""
     window: list = []
@@ -455,9 +454,9 @@ def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iter
         if len(window) > _ORDER_WINDOW:
             oldest = heapq.heappop(window)
             taken = max(taken, oldest[:2])  # a late row popped first must not lower the mark: count rows
-            yield from pairing.take(oldest[2])
+            yield from pairing.take(*oldest[1:])
     while window:
-        yield from pairing.take(heapq.heappop(window)[2])
+        yield from pairing.take(*heapq.heappop(window)[1:])
     still_open = [hold for held in pairing.opens.values() for hold in held]
     yield ("end", pairing.unpaired, malformed, latest, still_open, out_of_order)
 
@@ -476,15 +475,15 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
     `_ORDER_WINDOW` rows behind its `t` order is `out_of_order`: paired late, it may close the wrong hold.
 
     UX-1524: two streamed passes, so `ledger_rows` is re-iterable. The first keeps each group's completed
-    durations as 8-byte floats and one byte per hold saying whether it completed; the second sweeps
-    `peak_holders`, the most completed holds open at once, through a `_Peak` per group."""
+    durations as 8-byte floats and one byte per row to the last acquire, saying whether its hold completed; the
+    second sweeps `peak_holders`, the most completed holds open at once, through a `_Peak` per group."""
     ledger_rows = _reiterable(ledger_rows)
     groups: dict = {"by_tool": {}, "by_element": {}}
     completed = bytearray()
     unpaired = malformed = out_of_order = 0
     for event in _paired_holds(ledger_rows, pid_to_element):
         if event[0] == "open":
-            completed.append(0)
+            completed.extend(bytes(max(0, event[1][2] + 1 - len(completed))))
         elif event[0] == "close":
             _, hold, end_event, end = event
             completed[hold[2]] = _book_hold(groups, hold, end_event, end)

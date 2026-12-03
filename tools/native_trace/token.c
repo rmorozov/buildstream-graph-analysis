@@ -137,13 +137,12 @@ static int ledger_row(const char *kind, long tokens)
     put_json(row, &n, g_tool);
     snprintf(num, sizeof num, "\",\"pid\":%ld,\"tokens\":%ld", (long)getpid(), tokens);
     put(row, &n, num);
-    if (g_want >= 0 && strcmp(kind, "acquire") == 0) {
-        int64_t wait = g_wait_ns > 0 ? g_wait_ns : 0;
+    if (g_want >= 0 && g_wait_ns >= 0 && strcmp(kind, "acquire") == 0) { /* a clock gone back: no wait, not 0 */
         snprintf(num, sizeof num, ",\"want\":%ld,\"got\":%ld,\"wait_s\":%" PRId64 ".%09" PRId64, g_want, tokens,
-                 wait / INT64_C(1000000000), wait % INT64_C(1000000000));
+                 g_wait_ns / INT64_C(1000000000), g_wait_ns % INT64_C(1000000000));
         put(row, &n, num);
     }
-    snprintf(num, sizeof num, ",\"t\":%ld.%09ld,\"inv\":\"", (long)ts.tv_sec, (long)ts.tv_nsec);
+    snprintf(num, sizeof num, ",\"t\":%" PRId64 ".%09ld,\"inv\":\"", (int64_t)ts.tv_sec, (long)ts.tv_nsec);
     put(row, &n, num);
     const char *inv = getenv("BST_TRACE_INVOCATION");
     put_json(row, &n, inv ? inv : "");
@@ -423,7 +422,7 @@ enum { GATE_NONE, GATE_GREEN, GATE_MISSING, GATE_RED, GATE_STALE };
 
 /* The controller's memory gate: no gate named is no controller (the pool alone caps); a named one is green only
  * when a regular file says `green` and was written within GATE_FRESH_MS. `age` is its age in ms when read. */
-static int gate_state(const char *path, long *age)
+static int gate_state(const char *path, int64_t *age)
 {
     char buf[8] = {0};
     struct stat st;
@@ -437,7 +436,7 @@ static int gate_state(const char *path, long *age)
     close(fd);
     if (n < 0 || clock_gettime(CLOCK_REALTIME, &now) != 0)
         return GATE_MISSING;
-    *age = (long)(now.tv_sec - st.st_mtim.tv_sec) * 1000 + (now.tv_nsec - st.st_mtim.tv_nsec) / 1000000;
+    *age = ((int64_t)now.tv_sec - st.st_mtim.tv_sec) * 1000 + (now.tv_nsec - st.st_mtim.tv_nsec) / 1000000;
     if (n < 5 || strncmp(buf, "green", 5) != 0)
         return GATE_RED;
     return *age >= -GATE_FRESH_MS && *age <= GATE_FRESH_MS ? GATE_GREEN : GATE_STALE;
@@ -445,7 +444,7 @@ static int gate_state(const char *path, long *age)
 
 static int gate_green(const char *path)
 {
-    long age = 0;
+    int64_t age = 0;
     int state = gate_state(path, &age);
     return state == GATE_NONE || state == GATE_GREEN;
 }
@@ -715,7 +714,8 @@ static int check_main(const sigset_t *catch)
 {
     char auth_buf[AUTH_MAX];
     struct stat id;
-    long idle = -1, age = 0;
+    long idle = -1;
+    int64_t age = 0;
     const char *auth = last_auth(getenv("MAKEFLAGS"), auth_buf, NULL);
     int why = g_auth_long ? TOO_LONG : !auth || !*auth ? NO_AUTH : token_check(auth, &id);
     int vault = why ? -1 : vault_open(auth, &id);
@@ -734,7 +734,7 @@ static int check_main(const sigset_t *catch)
         printf("fifo\t%lu:%lu\nidle\t%ld\n", (unsigned long)id.st_dev, (unsigned long)id.st_ino, idle);
     printf("gate\t%s\t", GATE[state]);
     put_text(gate);
-    printf("\t%ld\n", age);
+    printf("\t%" PRId64 "\n", age);
     int unsaid = fflush(stdout) != 0 || ferror(stdout); /* an answer nobody got is no verdict: exit 3 */
     int sig = pending(catch);
     if (sig)

@@ -146,7 +146,8 @@ a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 `got` the tokens read (`tokens`), `wait_s` seconds on `CLOCK_MONOTONIC`, one clock across sandboxes: `run`'s
 from its first poll of the vault to the read that took them, or to its deadline (`BGA_WRAPPER_ACQUIRE_MS`) with
 `got` 0. A process stopped (`SIGSTOP`) while it waits counts the stopped time too, past its deadline if need be:
-the clock runs while it does not. A relay's `wait_s` is refill latency, not a client's wait: from the first 10 ms
+the clock runs while it does not. A difference below 0 (a clock gone back) writes none of the three: the wait
+is unmeasured, never 0 s. A relay's `wait_s` is refill latency, not a client's wait: from the first 10 ms
 step that found its pipe dry and took nothing to the step that read the parent token, whether or not make wanted
 a token then, reset when a token comes back into the pipe, not when its row was refused; a relay writes a row only for a token it read, so its
 `got` is `want`. Only the difference is recorded, never the two instants. The wait of a native `make` or

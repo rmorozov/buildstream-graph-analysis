@@ -77,6 +77,7 @@ task file, which is the only place it ever lived twice.
 | UX-1561 | [is_relay grants a cut wrapper but not an unread one, so a nested relay's make reads as an escape](UX-1561-is-relay-grants-a-cut-wrapper-but-not-an-unread-one-so-a-nested-relay-s-make-reads-as-an-escape.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1562 | [bga_make_scan is quadratic in a word's length and in the argument count](UX-1562-bga-make-scan-is-quadratic-in-a-word-s-length-and-in-the-argument-count.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1563 | [the wrapper and jobs_word disagree with make on negative, abbreviated and empty -j spellings](UX-1563-the-wrapper-and-jobs-word-disagree-with-make-on-negative-abbreviated-and-empty-j-spellings.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1564 | [a trace record can claim argv=whole over a missing command](UX-1564-a-trace-record-can-claim-argv-whole-over-a-missing-command.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

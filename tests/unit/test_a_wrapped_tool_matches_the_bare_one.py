@@ -1,12 +1,14 @@
 """UX-1513: for each wrapped tool and each argv shape `tests/wrapper_argv_shapes.py` yields, the pinned real
-tool runs bare and wrapped under make 4.4 -j4; both exit alike and write the same bytes, and wrapped the summed
-width never passes 4. A linker's width is logged by a shim before the real one, reading its argv - @files
+tool runs bare and wrapped under make 4.4 -j2; both exit alike and write the same bytes, and wrapped the summed
+width never passes 2. A linker's width is logged by a shim before the real one, reading its argv - @files
 expanded, `--` ending the options - as the linker does; ninja's and make's are their jobs, one each.
 `BGA_SHAPES_SEED` replays another seed.
 """
 
+import functools
 import hashlib
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -17,21 +19,13 @@ import pytest
 from tests import jobserver_peak
 from tests import wrapper_argv_shapes as grammar
 
-N = 4
+N = 2  # below ninja's default width (asserted), so a client that falls back to it shows
 SEED = os.environ.get("BGA_SHAPES_SEED", "1513")
 CC = shutil.which("cc") or shutil.which("gcc")
 pytestmark = [pytest.mark.timeout(240), pytest.mark.skipif(CC is None, reason="no C compiler on PATH")]
 REAL = {"ld.lld": "ld.lld", "lld": "ld.lld", "ld.gold": "ld.gold", "ninja": "ninja", "make": "make"}
-# Found here, not this row's fix: ninja 1.13 takes MAKEFLAGS' last auth, past `--` too; the client path passes it on.
-PAST_DASHES = pytest.mark.xfail(reason="ninja 1.13 reads an auth past MAKEFLAGS' `--`", raises=AssertionError)
-
-
-def _marks(tool, shape):
-    return [PAST_DASHES] if tool == "ninja" and shape.style == "fifo" and "--jobserver-auth" in shape.outer else []
-
-
 CASES = [
-    pytest.param(tool, shape, id=f"{tool}:{kind}{i}:{shape.argv}", marks=_marks(tool, shape))
+    pytest.param(tool, shape, id=f"{tool}:{kind}{i}:{shape.argv}")
     for tool in REAL
     for kind, pool in (("pin", grammar.PINNED.get(tool, [])), ("seed", grammar.shapes(tool, SEED)))
     for i, shape in enumerate(pool)
@@ -122,7 +116,7 @@ def _stage(root, tool, shape, log, objects):
 
 
 def _run(root, tool, shape, wrapped, objects):
-    """The top-level make -j4 over `shape`; returns (exit status, sha256 per file, peak width, jobs run, stderr)."""
+    """The top-level make -jN over `shape`; returns (exit status, sha256 per file, peak width, jobs run, stderr)."""
     log = root / "widths.log"
     bin_dir, work = _stage(root, tool, shape, log, objects)
     env = jobserver_peak.clean_env([*([jobserver_peak.WRAPPERS] if wrapped else []), bin_dir])
@@ -142,8 +136,16 @@ def _run(root, tool, shape, wrapped, objects):
 
 @pytest.mark.parametrize("tool,shape", CASES)
 def test_the_wrapped_tool_exits_and_writes_as_the_bare_one_within_the_pool(tmp_path, tool, shape, objects):
+    if tool == "ninja":
+        assert _ninja_default() > N, f"ninja's default width {_ninja_default()} is not above the pool: a fallback hides"
     bare = _run(tmp_path / "bare", tool, shape, False, objects)
     assert bare[3], f"bare ran no job: the shape shows nothing\n{bare[4]}"
     wrapped = _run(tmp_path / "wrapped", tool, shape, True, objects)
     assert wrapped[:2] == bare[:2], f"bare {bare[0]} {bare[1]}\nwrapped {wrapped[0]} {wrapped[1]}\n{wrapped[4]}"
     assert wrapped[2] <= N, f"{wrapped[2]} at once under make -j{N} (bare {bare[2]})"
+
+
+@functools.cache
+def _ninja_default():
+    shown = subprocess.run([jobserver_peak.client("ninja"), "--help"], capture_output=True, text=True)
+    return int(re.search(r"-j N .*\[default=(\d+)", shown.stdout + shown.stderr).group(1))

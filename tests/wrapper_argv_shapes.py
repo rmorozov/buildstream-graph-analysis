@@ -70,7 +70,7 @@ NINJA_CASES = [
     ("-- -t", "."),
 ]
 PINNED = {
-    "ninja": [Shape(argv) for argv, _ in NINJA_CASES] + [Shape("-j8 -- -j9")],
+    "ninja": [Shape(argv) for argv, _ in NINJA_CASES] + [Shape("-j8 -- -j9"), Shape("-j8 all", outer=OUTER[3])],
     "ld.gold": [Shape("@w.rsp", (("w.rsp", "--threads --thread-count=8 -r a.o -o out.o -- b.o\n"),))]
     + ([Shape(f"-plugin {PLUGIN} @p.rsp -r a.o b.o -o out.o", (("p.rsp", "-plugin-opt=jobs=8\n"),))] if PLUGIN else []),
     "make": [

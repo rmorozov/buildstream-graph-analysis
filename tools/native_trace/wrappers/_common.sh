@@ -650,6 +650,10 @@ bga_run_wrapped() {
             1.1[3-9]* | 1.[2-9][0-9]* | [2-9]*) bga_client=1 ;;
         esac
         case $auth in fifo:*) ;; *) bga_client=0 ;; esac
+        # ninja 1.13 reads MAKEFLAGS' last auth, past `--` too (UX-1513); make reads a variable there, so ours goes last.
+        if [ "$bga_client" = 1 ]; then
+            case " $MAKEFLAGS " in *" -- "*) export MAKEFLAGS="$MAKEFLAGS --jobserver-auth=$auth" ;; esac
+        fi
         # UX-1316: the pre-1.13 community patch (ninja PR #1140) is a client of an fd pair only, named nowhere but its binary.
         if [ "$bga_client" = 0 ] && LC_ALL=C grep -q 'ignoring GNU make jobserver' "$real" 2>/dev/null; then
             bga_client=1

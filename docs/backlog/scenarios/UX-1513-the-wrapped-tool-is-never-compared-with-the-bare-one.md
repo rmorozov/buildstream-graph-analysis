@@ -62,11 +62,11 @@ Session, 2026-12-02: the grammar table carries the make wrapper's argv forms too
 ## Outcome (round 184, 2026-12-02) — 🟢 Done
 
 **Premise:** held in part — the three #361 shapes were guarded (the Decision); no guard ran make, or any tool
-under a pool, bare against wrapped. The new guard's first green-path run found a defect no guard held.
+under a pool, bare against wrapped. The new guard's first run found a wrapper defect no guard held; fixed here.
 
 ### The gap, measured
 
-`tests/unit/test_a_wrapped_tool_matches_the_bare_one.py` on 1f7ff9db5, before the case below was marked:
+`tests/unit/test_a_wrapped_tool_matches_the_bare_one.py` on 1f7ff9db5 (pool 4 then):
 
 ```text
 $ python3 -m pytest -n 1 -q tests/unit/test_a_wrapped_tool_matches_the_bare_one.py tests/unit/test_a_wrapped_ninja_reads_its_argv_as_ninja_does.py
@@ -77,47 +77,50 @@ ninja: error: Could not initialize jobserver: Error opening fifo for reading: No
 ```
 
 ninja 1.13 takes MAKEFLAGS' last auth, one inside a command-line variable past `--` too, fails to open it and
-runs at its own default width (6 on 4 cores); the wrapper's client path (fifo) hands MAKEFLAGS on verbatim.
-Not this row's fix: the case carries a non-strict `xfail` on exactly that trigger (ninja, fifo, an auth word
-in the top make's variables) and the defect goes to the session for a row.
+runs at its own default width (`--help`: 6 on 4 cores); the wrapper's fifo client path passed MAKEFLAGS on as is.
 
 ### The close, measured
+
+Fix (`_common.sh`, ninja's 1.13 client path only): when MAKEFLAGS holds a `--`, ` --jobserver-auth=<trusted>`
+is appended, so ninja's last auth is the pool's; make reads that word as a variable, never an auth, and its
+own path (UX-1543) is untouched. By hand, the appended MAKEFLAGS: `Jobserver mode detected`, `[1/6]`, no error.
 
 `tests/wrapper_argv_shapes.py`: a grammar table per tool (ld.lld, generic `lld -flavor gnu`, ld.gold with GCC's
 LTO plugin, ninja 1.13, make 4.4.1) and `shapes(tool, seed)`: 8 per tool per seed, options with values, widths
 before and after, `--`, a run of words in an @file (nested at 0.4), the top make's `VAR=` (MAKEFLAGS' `-- ...`)
-and the auth style. Pinned: the ninja file's 6 CASES (moved here, that file imports them), `-j8 -- -j9`, gold's
-`@rsp` with `-plugin-opt=jobs=8` and with `--` after a width, and the 11 make forms. Each runs bare and wrapped
-under pinned make 4.4.1 `-j4`; a linker's width is a shim's log before the real one.
+and the auth style. Pinned: the ninja file's 6 CASES (moved here, that file imports them), `-j8 -- -j9`,
+`-j8 all` under `VAR='x --jobserver-auth=fifo:/gone'`, gold's `@rsp` with `-plugin-opt=jobs=8` and with `--`
+after a width, and the 11 make forms. Each runs bare and wrapped under pinned make 4.4.1 `-j2`; a linker's
+width is a shim's log before the real one. The pool is 2 so ninja's default (asserted above it, from its own
+`--help`) shows when a client falls back: with the pool at 6, that assertion fails `assert 6 > 6`.
 
 ```text
-$ python3 -m pytest -n 1 -q tests/unit/test_a_wrapped_tool_matches_the_bare_one.py
-58 passed, 1 xfailed, 1 xpassed in 68.15s
 $ python3 -m pytest -n 1 -q <both files>
-70 passed, 1 xfailed, 1 xpassed in 81.10s
-bare, seed 1513: 34 of 60 shapes peak above 4 (24 at most); 7 exit non-zero (lld refusing `--`, -k's `bad`)
+73 passed in 112.95s
+bare, seed 1513 at pool 4: 34 of 60 shapes peak above 4 (24 at most); 7 exit non-zero (lld refusing `--`, -k)
 ```
 
-### Mutations verified red and reverted (5)
+### Mutations verified red and reverted (6)
 
 | # | mutation (`tools/native_trace/wrappers/_common.sh`) | reddened |
 |---|---|---|
-| A1 | drop `C` from `bga_ninja_scan`'s `[dfjklwC]` | 4 of 15 ninja cases (`-C -j8 all`, `-vC -j8 all`, 2 seeded) |
-| A2 | delete `bga_ninja_scan`'s `--) break` | 1 of 15 ninja (`-j8 -- -j9`; seed7 is the xfail) |
-| A3 | `bga_refs`: `if [ "$bga_ddk" != 0 ]` -> `if false` (no `--` inlining) | 3 of 10 gold (`@w.rsp`: 18 at once) |
+| A1 | drop `C` from `bga_ninja_scan`'s `[dfjklwC]` | 5 of 16 ninja (`-C -j8 all`, `-vC -j8 all`, 3 seeded) |
+| A2 | delete `bga_ninja_scan`'s `--) break` | 2 of 16 ninja (`-j8 -- -j9`, seed7) |
+| A3 | `bga_refs`: `if [ "$bga_ddk" != 0 ]` -> `if false` (no `--` inlining) | 3 of 10 gold (`@w.rsp`) |
 | A4 | make reads `-C`'s value as a width: `[CfIoWE]` -> `[fIoWE]` | 4 of 19 make (`-C -j8 all`, 3 seeded) |
 | A5 | delete `bga_run_make`'s auth-loop `--) break` | 3 of 19 make (`-j8 all` with `VAR='x --jobserver-auth=...'`) |
+| A6 | drop the append (its `case` line -> `:`) | 2 of 16 ninja (`-j8 all` pinned, seed7: `6 at once under make -j2`) |
 
 A5 first passed 19/19: `VAR=--jobserver-auth=...` is one word, `VAR=...`, that no loop reads as an auth; the
-value now holds a space, so MAKEFLAGS' `VAR=x\ --jobserver-auth=...` splits.
+value now holds a space, so MAKEFLAGS' `VAR=x\ --jobserver-auth=...` splits. A6 first deleted the line and left
+an empty `if` body: 16 of 16 red on a syntax error, not the guard; rerun as a no-op.
 
 ### Deviation from the Required Fix
 
-ninja's `--jobs=8` and a dangling `-j` are not generated: the wrapper repairs both on purpose (UX-888), so
-bare and wrapped exit apart; `bad` is a goal only beside `-k`; one seeded ninja case is a reported `xfail`.
+A wrapper fix inside a guard row (the session's call); ninja's `--jobs=8` and a dangling `-j` are not
+generated, as the wrapper repairs both on purpose (UX-888); `bad` is a goal only beside `-k`.
 
 ```text
-$ python3 -m ruff check <4 files>; python3 -m ruff format --check <4 files>
-All checks passed!
-4 files already formatted
+$ make lint
+rc=0
 ```

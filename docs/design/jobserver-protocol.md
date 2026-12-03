@@ -199,7 +199,8 @@ a foreign pool, or a make whose argv carries `-jN` (N > 1) or a bare `-j` (its c
 beside the root's auth. `tools/native_trace/pool_escapes.py` classifies; the Plane 2 report's
 `jobserver_escapes` names each per element with its width (argv's N, `unlimited`, else unknown), its
 parent, its subtree's CPU and a saving bound; with no N, `width_used` is the most jobs seen at once (a make's
-children, each to its subtree's last END). make 4.4.1 and 4.3 print `-jN forced in submake:
+children, each to its subtree's last END; a recipe shell around a sub-make is none, its slot that make's
+implicit token). make 4.4.1 and 4.3 print `-jN forced in submake:
 resetting jobserver mode.` (or `in makefile`); 4.2.1 prints `-jN forced in submake: disabling jobserver
 mode.` and keeps a Makefile's `MAKEFLAGS += -jN` in the pool (`UX-1542`). A relay's pipe, the `subpool` of
 its ledger rows, is inside the pool at its rows' `width` (`UX-1543`); so is the pipe a relay's make child

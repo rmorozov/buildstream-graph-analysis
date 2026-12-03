@@ -172,6 +172,17 @@ def test_the_observed_width_is_the_most_jobs_at_once_not_the_leaves():
     assert (row["width"], row["width_used"], row["width_used_source"]) == (None, 4, "observed peak")
 
 
+def test_a_recipe_shell_around_a_sub_make_is_no_job_of_its_own():
+    """Breaker 184b #1 (read 5 at a true 4): `+cd sub && $(MAKE)`'s shell holds the slot that is the sub-make's
+    implicit token, so its three tools and the top make's one other tool are four jobs, not five."""
+    rows = [ROOT, (3, 2, 0.1, 9.0, "make", "5,5@9:100", 0.1)]
+    rows += [(4, 3, 0.2, 8.0, "sh -c cd sub && make", "fifo:/g@9:7", 0.0), (5, 4, 0.3, 7.9, "make", "fifo:/g@9:7", 0.1)]
+    rows += [(10 + i, 5, 1.0, 3.0, "ld.lld", "fifo:/g@9:7", 1.0) for i in range(3)]
+    rows += [(20, 3, 1.0, 3.0, "ld.lld", "fifo:/g@9:7", 1.0)]
+    [row] = _fold(rows)["e.bst"]
+    assert (row["width_used"], row["width_used_source"]) == (4, "observed peak"), row
+
+
 def test_a_relays_pipe_is_read_off_its_process_with_no_ledger_row():
     """Breaker, round 184: the relay is static, so its pid keeps the `make` wrapper's START; its make child's new
     pipe is inside the pool at the wrapper's `-j8`, and so is a relay nested under it. No relay row is read."""

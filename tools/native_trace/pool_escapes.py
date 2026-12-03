@@ -234,8 +234,17 @@ def _last_end(proc):
 
 
 def _jobs_peak(under: list):
-    """The most jobs at once: a make's children that are no make themselves, each one slot; else the leaves."""
-    jobs = [p for p in under if p["parent"] is not None and is_make(p["parent"]["cmd"]) and not is_make(p["cmd"])]
+    """The most jobs at once: a make's children that are no make themselves, each one slot; else the leaves.
+
+    A job around a sub-make (`sh -c "cd sub && make"`) is none: its slot is that make's implicit token."""
+    jobs = [
+        p
+        for p in under
+        if p["parent"] is not None
+        and is_make(p["parent"]["cmd"])
+        and not is_make(p["cmd"])
+        and not any(is_make(q["cmd"]) for q in _subtree(p))
+    ]
     return _peak(jobs, _last_end) if jobs else _peak([p for p in under if not p["children"]])
 
 

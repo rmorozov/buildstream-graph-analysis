@@ -724,6 +724,8 @@ bga_make_scan() {
         [ "$bga_j" = 1 ] || continue
         if [ -n "$bga_kept" ]; then bga_reps="$bga_reps$i "; eval "bga_rep_$i=-\$bga_kept"; else bga_drops="$bga_drops$i "; fi
     done
+    # A decimal width's leading zeros are make's too: `-j04` is `-j4`, `-j00` is `-j0`.
+    case $bga_mw in '' | *[!0-9]*) ;; *) while [ "${bga_mw#0}" != "$bga_mw" ] && [ -n "${bga_mw#0}" ]; do bga_mw=${bga_mw#0}; done ;; esac
 }
 
 # A -j with no value attached takes the next word when it is all digits (make's own rule), else is unlimited.
@@ -793,7 +795,7 @@ bga_run_make() {
     case $bga_mw in
         '' | 1) bga_make_exec "$@" ;;
         unlimited) ;;
-        *[!0-9]* | 0*) bga_make_exec "$@" ;;
+        *[!0-9]* | 0) bga_make_exec "$@" ;;
     esac
     eval "set -- $(bga_make_refs $#)"
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi

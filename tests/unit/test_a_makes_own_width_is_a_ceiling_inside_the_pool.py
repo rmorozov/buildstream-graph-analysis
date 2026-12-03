@@ -436,6 +436,14 @@ SPELLINGS = {
     "-j1 x": ("1", "x"),
     "-- -j8": ("", "-- -j8"),
     "V=-j8 all": ("", "V=-j8 all"),
+    "-j04 all": ("4", "all"),
+    "-j 04 all": ("4", "all"),
+    "--jobs=04 all": ("4", "all"),
+    "--jobs 004 all": ("4", "all"),
+    "-kj04 all": ("4", "-k all"),
+    "-j010 all": ("10", "all"),
+    "-j00 all": ("0", "all"),
+    "-j0 all": ("0", "all"),
 }
 
 
@@ -445,6 +453,25 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     out = subprocess.run(["sh", "-c", script, "make", *words.split()], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "|".join(SPELLINGS[words]), out
     assert pool_escapes.jobs_word(words.split()) == SPELLINGS[words][0], "the classifier reads what the wrapper does"
+
+
+@pytest.mark.parametrize("jargs", [["-j08"], ["-j", "08"], ["--jobs=08"], ["-kj08"]])
+def test_a_zero_padded_width_is_relayed_like_its_number(tmp_path, helper, make44, jargs):
+    """Codex on #365: `-j08` matched `0*` and left the pool (peak 8 under a pool of 4, make's reset)."""
+    peak, vault, rows, stderr = _build(tmp_path, helper, make44, jargs, mode="adaptive", jobs=8, acquire_ms=50)
+    assert peak <= 4 and "forced in submake" not in stderr, (peak, stderr)
+    _balanced(rows, vault, 8)
+
+
+def test_a_zero_width_is_left_to_make(tmp_path, helper, make44):
+    work = tmp_path / "work"
+    work.mkdir()
+    _makefile(work, jobs=2)
+    fd, auth, fds = _pool(tmp_path, "fd")
+    env = _env(tmp_path, helper, make44, auth, "adaptive")
+    proc = subprocess.run(["make", "-j00"], cwd=work, env=env, pass_fds=fds, capture_output=True, text=True)
+    os.close(fd)
+    assert proc.returncode == 2 and "-j" in proc.stderr and _rows(tmp_path / "ledger.jsonl") == [], proc.stderr
 
 
 def _traced(tmp_path, helper, make44, jargs, case="rows", **makefile):

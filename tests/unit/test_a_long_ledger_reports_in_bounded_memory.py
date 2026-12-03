@@ -5,7 +5,10 @@ reductions `plane2/v4` publishes, malformed rows rejected alike.
 """
 
 import json
+import pathlib
 import random
+import subprocess
+import sys
 import tracemalloc
 
 import pytest
@@ -25,6 +28,7 @@ from tools.jobserver.ledger import (
     tokens_by_element,
 )
 
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 ELEMENTS = 1000
 MOVES = 40  # the pool's changes over the whole run, at every scale
 CAPACITY = 8
@@ -95,15 +99,25 @@ def _capture(ledger):
     }
 
 
-def _measured(tmp_path, rows, write=_write_ledger):
-    ledger = tmp_path / f"ledger-{rows}.jsonl"
-    write(ledger, rows)
+def _peak_here(ledger):
     tracemalloc.start()
     try:
         block = report_block(_capture(ledger))
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
+    return peak, block
+
+
+def _measured(tmp_path, rows, write=_write_ledger):
+    ledger = tmp_path / f"ledger-{rows}.jsonl"
+    write(ledger, rows)
+    # a fresh interpreter: inside push-check this file read 26 B a hold, alone 17 (tracemalloc sees the whole process)
+    code = f"import json, sys; from tests.unit.{pathlib.Path(__file__).stem} import _peak_here; json.dump(_peak_here(sys.argv[1]), sys.stdout)"
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(ledger)], cwd=ROOT, capture_output=True, check=True, text=True
+    )
+    peak, block = json.loads(out.stdout)
     return peak, len(json.dumps(block)), block
 
 
@@ -413,8 +427,6 @@ def test_a_row_written_behind_the_pairing_window_is_counted():
 
 
 if __name__ == "__main__":  # the hand measurement: `python3 -m tests.unit.<this module> ticks|holds ROWS ...`
-    import pathlib
-    import sys
     import tempfile
 
     with tempfile.TemporaryDirectory() as root:

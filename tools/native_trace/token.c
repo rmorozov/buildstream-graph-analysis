@@ -137,10 +137,9 @@ static int ledger_row(const char *kind, long tokens)
     put_json(row, &n, g_tool);
     snprintf(num, sizeof num, "\",\"pid\":%ld,\"tokens\":%ld", (long)getpid(), tokens);
     put(row, &n, num);
-    if (g_want >= 0 && strcmp(kind, "acquire") == 0) {
-        int64_t wait = g_wait_ns > 0 ? g_wait_ns : 0;
+    if (g_want >= 0 && g_wait_ns >= 0 && strcmp(kind, "acquire") == 0) { /* a clock gone back: no wait, not 0 */
         snprintf(num, sizeof num, ",\"want\":%ld,\"got\":%ld,\"wait_s\":%" PRId64 ".%09" PRId64, g_want, tokens,
-                 wait / INT64_C(1000000000), wait % INT64_C(1000000000));
+                 g_wait_ns / INT64_C(1000000000), g_wait_ns % INT64_C(1000000000));
         put(row, &n, num);
     }
     snprintf(num, sizeof num, ",\"t\":%ld.%09ld,\"inv\":\"", (long)ts.tv_sec, (long)ts.tv_nsec);

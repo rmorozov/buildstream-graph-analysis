@@ -43,6 +43,19 @@ static int bga_stepped_clock(clockid_t id, struct timespec *ts)
 }
 #define clock_gettime bga_stepped_clock
 """
+#: CLOCK_MONOTONIC 5 s earlier from the third read on: the take's first two reads, then a clock gone back.
+BACK = """#define _GNU_SOURCE
+#include <time.h>
+static int bga_reads;
+static int bga_back(clockid_t id, struct timespec *ts)
+{
+    int r = clock_gettime(id, ts);
+    if (id == CLOCK_MONOTONIC && r == 0 && bga_reads++ > 1)
+        ts->tv_sec -= 5;
+    return r;
+}
+#define clock_gettime bga_back
+"""
 #: Every header `token.c` reads, so a model's `#define` after them reaches its code alone.
 HEADERS = """#define _GNU_SOURCE
 #include <errno.h>
@@ -206,6 +219,27 @@ def test_a_wait_past_2_15_s_reads_back_where_long_is_32_bits(tmp_path_factory):
     row = _acquire(rows)
     assert (row["want"], row["got"]) == (1, 1), row
     assert held <= row["wait_s"] <= held + POLL_S, (held, row)
+
+
+def test_a_clock_gone_back_writes_no_wait_rather_than_zero(tmp_path):
+    """Breaker, UX-1517: a negative difference is no measurement; the row lands, its wait unmeasured, never 0 s."""
+    helper = _built_with(tmp_path, BACK)
+    vault, ledger = tmp_path / "vault", tmp_path / "ledger.jsonl"
+    os.mkfifo(vault)
+    fd = os.open(vault, os.O_RDWR | os.O_NONBLOCK)
+    os.write(fd, b"+" * CAP)
+    env = {"PATH": os.environ["PATH"], "MAKEFLAGS": f"-j4 --jobserver-auth=fifo:{vault}"}
+    env.update(BST_TRACE_JOBSERVER_LEDGER=str(ledger), BST_TRACE_ELEMENT="e.bst")
+    try:
+        assert subprocess.run(_run(helper), env=env, check=False).returncode == 0
+        assert pool_readable(fd) == CAP, "every token read went home"
+    finally:
+        os.close(fd)
+    rows = read_jobserver_ledger(str(ledger))
+    row = _acquire(rows)
+    assert row["tokens"] == CAP and not {"want", "got", "wait_s"} & row.keys(), row
+    waits = summarize_jobserver_waits(rows)
+    assert (waits["unmeasured"], waits["by_element"]) == (1, {}), waits
 
 
 def test_every_64_bit_value_is_printed_as_one_where_int64_is_long_long(tmp_path):

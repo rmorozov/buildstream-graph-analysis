@@ -1114,6 +1114,9 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 184 | verifier | opus-5-5 | UX-1519 | unknown | unknown | unknown | unknown | HOLD, fixed | a runtime import was caught into an error row the guard never read |
 | 184 | verifier | haiku-5-5 | UX-1519 | unknown | unknown | unknown | unknown | HOLD, fixed | the env inventory cited the shim; worker-module guard read one file |
 | 184 | breaker | opus-5-5 | UX-1519 at 21729fea9 | unknown | unknown | unknown | unknown | no failure from the split; 1 older filed as UX-1558 | a deleted run dir lost the one unbalanced ledger |
+| 184 | implementer | opus-5-5 | Codex on #365: UX-1543, UX-1554 | unknown | unknown | unknown | unknown | merged, 2 fix passes | the hook framing first cost 6 KB of thread stack |
+| 184 | verifier | opus-5-5 | UX-1543, UX-1554 | unknown | unknown | unknown | unknown | HOLD, fixed | stack, unguarded cut branches, anonymizer, -j+4 |
+| 184 | verifier | haiku-5-5 | UX-1543, UX-1554 | unknown | unknown | unknown | unknown | HOLD, fixed | Outcome figures did not reproduce |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1126,7 +1129,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand and ninety-two rows already say: a researcher that reads a document
+What the one thousand and ninety-five rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

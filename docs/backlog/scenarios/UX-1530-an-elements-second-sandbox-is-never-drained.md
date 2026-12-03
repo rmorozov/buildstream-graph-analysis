@@ -122,3 +122,9 @@ Against the two files above (88 tests), `-n 1`, each file restored from a copy.
 | M11 | no start-time comparison | 1: `test_a_shim_pid_reused_before_the_probe_reads_as_gone` |
 | M12 | a later row claims nothing | 1: the sibling interleaving |
 | M13 | unclaimed never expires | 2: `refunded_after_one_read`, `a_failed_read_at_a_sandbox_exit_closes_its_holders` |
+
+**Breaker, round 184.** The shim writes its own start time in its row: a pid reused before the read stayed live
+(`test_a_shim_killed_before_its_row_is_read_is_an_exit_whoever_holds_its_pid`; start read at the read: 1 failed).
+The walk checks every dead sandbox drained within 13 polls (`_UNREAD_POLLS` + 3), 0 red of 3000 unmutated; red of
+3000: shim start time 46, shim death ends the sandbox 876, the row's start 19. Keep-missing-lent and glued rows: 0
+(also at 10 polls), held by the sibling interleaving (3 failed) and the torn-row file (5 failed).

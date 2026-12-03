@@ -46,6 +46,7 @@ HOST_NS = "pid:[4026531836]"
 WATCHDOG_S = 5.0
 FAULT_P, JOIN_TIMEOUT_P = 0.05, 0.1
 REAP_P, REUSE_P, TORN_P, RERUN_P = 0.3, 0.5, 0.1, 0.1  # a world event's odds; REUSE_P a reaped pid's
+DRAIN_POLLS = pool._UNREAD_POLLS + 3  # a gone sandbox's drain: its row may be read that late, then one poll on
 FAULTS = {
     "write": ("EIO", "ENOSPC", "short", "EAGAIN", "EINTR"),
     "read": ("EIO", "short"),  # EAGAIN on a read says empty: never injected over bytes still there
@@ -244,6 +245,7 @@ class Harness:
         self.busy, self.total, self.cpu_script = 0, 0, []  # busy cores / capacity, one per tick
         self.inner, self.next_inner = {}, 100000  # host pid -> the sandbox process it is
         self.foreign, self.nondumpable = set(), set()  # host pids of another euid; whose `ns` link is root's
+        self.polls, self.gone_at = 0, {}  # broker polls completed; element -> the count when its last shim died
         self._patch(monkeypatch)
         self._build(admission and not solo)
 
@@ -606,6 +608,7 @@ class Harness:
             self.proxies = pool.create_jobserver_proxies(str(tmp / "px"), dict.fromkeys(self.proxied, "make"))
             scratch = {"decisions": self.decisions, "proxies_dir": str(tmp / "px"), "raw_log_path": "virtual"}
             self.broker = pool.Broker(self.vault, self.proxies, plan, self.ledger, scratch)
+            self.broker.poll = functools.partial(self._counted_poll, self.broker.poll)
         if admission:
             self.adm = pool.create_jobserver_proxies(str(tmp / "adm"), dict.fromkeys(self.proxied, "make"))
             self.requests = str(tmp / "adm" / "requests.jsonl")
@@ -615,6 +618,10 @@ class Harness:
         for worker in (self.controller, self.broker, self.admission):
             if worker is not None:
                 worker.start()
+
+    def _counted_poll(self, poll):
+        poll()
+        self.polls += 1
 
     # -- the scheduler --------------------------------------------------------------------------
 
@@ -732,6 +739,7 @@ class Harness:
                 raise Violation(f"{attr} {getattr(worker, attr)} counts a torn row; last steps {self.trace[-12:]}")
         if self.after_close:
             return
+        self._check_drained()
         books = self.books()
         v, total, pool_n, mints = books["V"], books["V"] + books["P"] + books["H"], self.controller.pool, books["MS"]
         if not v <= pool_n <= self.ceiling - 1:
@@ -757,6 +765,22 @@ class Harness:
         for element, fd in self.adm.items():
             if self.count(fd) > self._readable(element):
                 raise Violation(f"{element}'s admission proxy holds a token no shim will read; last {self.trace[-12:]}")
+
+    def _check_drained(self):
+        """An element whose every shim is gone is drained within `DRAIN_POLLS` broker polls: its proxy no longer
+        lent, nor the element running - however its shims died, marker or none, and whoever holds their pids now."""
+        for element in self.proxies if self.broker is not None else ():
+            if any(
+                b.element == element and b.state in (*_WAITING, "running", "zombie") for b in self.sandboxes.values()
+            ):
+                self.gone_at.pop(element, None)
+                continue
+            since = self.polls - self.gone_at.setdefault(element, self.polls)
+            if since >= DRAIN_POLLS and (self.broker.granted[element] or element in self.broker.running):
+                self.violations.append(
+                    f"{element}'s shims all gone {since} polls ago, its proxy still lent"
+                    f" ({self.broker.granted[element]}) or the element running"
+                )
 
     def _readable(self, element):
         """Tokens its admission proxy may hold: one per shim whose request is open, one per withdraw row
@@ -1159,18 +1183,23 @@ def walk(tmp_path, monkeypatch, seed, steps=300):
         twins=("a.bst", "b.bst"),
         nested=("c.bst", "h.bst"),
     )
-    for _ in range(steps):
-        harness.step()
-    harness.end_build()
-    for _ in range(harness.rng.randint(0, 20)):
-        harness.step(world=False)
-    harness.begin_shutdown()
-    for _ in range(3000):
-        if harness.actors["shutdown"].done:
-            break
-        harness.step(world=False)
-    else:
-        raise Stall(f"shutdown never finished: {harness.trace[-12:]}")
+    try:
+        for _ in range(steps):
+            harness.step()
+        harness.end_build()
+        for _ in range(harness.rng.randint(0, 20)):
+            harness.step(world=False)
+        harness.begin_shutdown()
+        for _ in range(3000):
+            if harness.actors["shutdown"].done:
+                break
+            harness.step(world=False)
+        else:
+            raise Stall(f"shutdown never finished: {harness.trace[-12:]}")
+    except AssertionError:
+        for fd in harness.pool_fds - harness.closed:  # a red walk's parked threads never close them: a sweep runs out
+            os.close(fd)
+        raise
     harness.close()
     return harness
 

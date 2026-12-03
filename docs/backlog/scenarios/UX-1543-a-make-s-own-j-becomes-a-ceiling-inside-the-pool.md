@@ -118,29 +118,29 @@ widen     busy     4  3.87             2.95          319 MiB    0   6.1 s
 adaptive  busy     4  3.91             3.00          319 MiB    0   6.4 s
 ```
 
-`adaptive` reaches `widen`'s peak on the idle pool and `ceiling`'s on the busy one. Build cores rose 2.31 to
-2.43 idle (an earlier, louder reading 1.87 to 2.13); host cores were saturated (3.9+) in every arm, so on this
-host widening's core gain cannot show; it costs 4x the memory. The 16-core three-arm reading is a follow-up,
-filed by the coordinator.
+`adaptive` reaches `widen`'s peak idle and `ceiling`'s busy. Build cores rose 2.31 to 2.43 idle (an earlier, louder
+reading 1.87 to 2.13); host cores were saturated (3.9+) in every arm, so widening's core gain cannot show on this
+host; it costs 4x the memory. The 16-core three-arm reading is a follow-up, filed by the coordinator.
 
-Residuals: a relay nested under a relay writes no row (the classifier names it an escape); a SIGKILLed relay
-leaves make up to N-1 tokens over the pool until it exits; `ledger._width_series` reads a relay's series as 1;
-`--jobserver-subpool` is hidden from `capture run --help` (72-line cap), documented in `cli.md`; no bst arm.
+Residuals: a SIGKILLed relay leaves make up to N-1 tokens over the pool until it exits; `--jobserver-subpool` is
+hidden from `capture run --help` (72-line cap), documented in `cli.md`; no bst arm.
 
 ### Mutations verified red and reverted (22; `python3 tests/subpool_measure.py mutate`)
 
 Each from a copy, its guard at `-n 1 -k`, the file restored from the copy; `MUTATIONS` holds each edit.
 
 ```text
-adaptive-ignores-gate (3 failed)              auth-after-dashdash (10 failed)
-auth-read-past-dashdash (2 failed, 8 passed)  classifier-ignores-subpool (1 failed)
-gate-always-green (2 failed, 1 passed)        gate-never-stale (1 failed, 2 passed)
-holders-do-not-sum (1 failed)                 keep-one-always (1 failed)
-ledger-in-subtree (4 failed)                  no-gate-is-red (1 failed, 1 passed)
-no-give-on-copy-fail (1 failed)               no-quiet-floor (1 failed)
-no-relay (2 failed)                           old-depth-increment (1 failed)
-plan-gate-unarmed (1 failed, 1 passed)        prefill-n-1 (1 failed)
-refused-acquire-kept (2 failed, 10 passed)    shim-drops-gate (1 failed)
-shim-drops-subpool (1 failed)                 switch-default-ceiling (1 failed)
-unknown-policy-silent (1 failed)              wrapper-default-ceiling (1 failed)
+adaptive-ignores-gate (3 failed)  no-give-on-copy-fail (1 failed)  no-relay (2 failed)  plan-gate-unarmed (1 failed, 1 passed)
+auth-after-dashdash (10 failed)  auth-read-past-dashdash (2 failed, 8 passed)  keep-one-always (1 failed)  no-quiet-floor (1 failed)
+classifier-ignores-subpool (1 failed)  no-gate-is-red (1 failed, 1 passed)  shim-drops-subpool (1 failed)
+gate-always-green (2 failed, 1 passed)  old-depth-increment (1 failed)  prefill-n-1 (1 failed)  switch-default-ceiling (1 failed)
+gate-never-stale (1 failed, 2 passed)  holders-do-not-sum (1 failed)  shim-drops-gate (1 failed)  wrapper-default-ceiling (1 failed)
+ledger-in-subtree (4 failed)  refused-acquire-kept (2 failed, 10 passed)  unknown-policy-silent (1 failed)
 ```
+
+**Breaker, round 184.** A relay is read off its process too (the wrapper's START with `-jN`, its make child's new
+pipe): none acquired, rows all refused, or nested is no escape (4 cases; off: 4 failed). Its rows add in the width
+series, 1 2 4 5 3 2 1 0 not 1 (set: 2 failed); one `leaked` row closes the holds its tokens cover (one per row: 1
+failed); the holder tail keeps a whole last row, a relay's rows sharing their last 64 bytes (64: 1 failed). Pool of
+four: at the meter's 2 s acquire two wrapped jobs sat 0.6 s in `poll` on make's slots, peak 3 in 4 of 12 alone (also
+at `1f7ff9db5`); at the wrappers' 50 ms, 48 of 48 reached 4.

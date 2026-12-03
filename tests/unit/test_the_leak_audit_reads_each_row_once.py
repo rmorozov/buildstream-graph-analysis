@@ -241,6 +241,26 @@ def test_a_truncated_ledger_regrown_past_the_offset_is_read_from_its_start(tmp_p
     assert [row["tokens"] for row in controller.audit_leaks()] == [1], "the new head read, the old holder forgotten"
 
 
+def test_a_relays_rows_rewritten_in_place_are_read_again(tmp_path):
+    """Breaker, round 184: a relay's rows differ only in `event` and `t`, both outside a row's last 64 bytes - the
+    same inode rewritten to the same length was taken for the file read, three phantom tokens still outstanding."""
+    path = tmp_path / "ledger.jsonl"
+    relay = {"tool": "make-relay", "pid": 7, "tokens": 1, "inv": "inv-1", "pidns": "pid:[4026531836]"}
+    relay.update(element="e.bst", subpool="15:74805", width=8)
+
+    def write(events, t, mode):
+        with open(path, mode, encoding="utf-8") as handle:
+            handle.write(
+                "".join(f"\n{json.dumps({'event': e, 't': t + n * 1e-9, **relay})}\n" for n, e in enumerate(events))
+            )
+
+    write(["acquire"] * 3, 1.0, "w")
+    tail = pool._HolderTail(str(path))
+    assert tail.refresh() == {(7, "inv-1", "pid:[4026531836]"): ("make-relay", 3, "e.bst")}
+    write(["acquire", "release", "release"], 2.0, "r+")  # same inode, same length, same last 64 bytes
+    assert tail.refresh() == {} == pool._HolderTail(str(path)).refresh()
+
+
 def test_a_ledger_rotated_to_a_new_inode_is_read_from_its_start(tmp_path):
     """A new file whose bytes before the old offset happen to match: only the inode tells them apart."""
     controller, vault = _controller(tmp_path)

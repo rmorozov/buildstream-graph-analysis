@@ -100,6 +100,7 @@ _ERROR_TEXT_MAX = 200
 
 #: UX-1462 review 2: `_HolderTail` reads a backlog this much at a time, never whole.
 _TAIL_CHUNK = 1 << 18
+_ROW_KEEP = 8192  # token.c's ROW_MAX: a whole row, since a relay's rows share their last 64 bytes
 _TAIL_MAX = 1 << 30  # UX-1528 review: one refresh reads at most this, and never past the size it opened
 
 #: UX-1457: how long one token write waits on a full FIFO before handing back the count that landed.
@@ -568,7 +569,7 @@ class _HolderTail:
         self.offset = 0
         self.inode: Optional[int] = None
         self.seen = False  # UX-1528: the path existed at some open, read or not
-        self.last_line = b""  # the last row read, up to its last 64 bytes, ending at `last_end`
+        self.last_line = b""  # the last row read, up to `_ROW_KEEP` bytes of it, ending at `last_end`
         self.last_end = 0
         self.outstanding: dict[tuple, tuple[str, int, str]] = {}
         self._prior: dict[tuple, int] = {}  # UX-1532: a reused key's tokens its earlier, unclosed holders owe
@@ -613,7 +614,10 @@ class _HolderTail:
         self.offset += len(read)
         text = read.rstrip(b"\n")
         if text:  # blank lines are framing: the last row read stays the check
-            self.last_line, self.last_end = text.rsplit(b"\n", 1)[-1][-64:], self.offset - (len(read) - len(text))
+            self.last_line, self.last_end = (
+                text.rsplit(b"\n", 1)[-1][-_ROW_KEEP:],
+                self.offset - (len(read) - len(text)),
+            )
 
     def _same_file(self, handle) -> bool:
         """The inode read before, at least `offset` long, still holding the last row read where it was."""

@@ -1844,7 +1844,7 @@ def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None)
                 head = _parse_event_head_fast(line) or _parse_event_head(line)
                 if head is None:
                     continue
-                event, fields, element, invocation, rusage, source, _exit, cmd, jsauth = head
+                event, fields, element, invocation, rusage, source, _exit, cmd, jsauth, framing = head
                 if source != "hook":
                     continue  # the spine's record of the same pid carries no auth and is no exec
                 sandbox = invocation or element
@@ -1853,7 +1853,7 @@ def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None)
                 except (KeyError, ValueError):
                     continue
                 if event == "START":
-                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth))
+                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing))
                 else:
                     cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
                     fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)))
@@ -3614,6 +3614,7 @@ def _parse_event_head(line: str):
     source = "hook"
     exit_status = None
     jsauth = None
+    framing = None
     while not remaining.startswith("cmd="):
         next_space = remaining.find(" ")
         if next_space == -1:
@@ -3632,6 +3633,10 @@ def _parse_event_head(line: str):
             exit_status = value
             remaining = candidate
             continue
+        if key == "argv":  # UX-1554: `cmd=` is framed, `whole` or `cut`; absent, space-joined
+            framing = value
+            remaining = candidate
+            continue
         if key not in _RUSAGE_KEYS and key not in _RUSAGE_INT_KEYS:
             break
         try:
@@ -3641,7 +3646,11 @@ def _parse_event_head(line: str):
         remaining = candidate
 
     cmd = remaining[4:] if remaining.startswith("cmd=") else ""
-    return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth, framing
+
+
+#: The head's word-valued keys: the spine's `src`/`exit`, UX-1542's `jsauth`, UX-1554's `argv`.
+_HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv"})
 
 
 def _parse_event_head_fast(line: str):
@@ -3669,17 +3678,11 @@ def _parse_event_head_fast(line: str):
         invocation = None if raw == "none" else raw
         at += 1
     rusage: dict[str, float] = {}
-    source = "hook"
-    exit_status = None
-    jsauth = None
+    named: dict[str, str] = {}
     for token in tokens[at:]:
         key, _, value = token.partition("=")
-        if key == "src":
-            source = value
-        elif key == "jsauth":
-            jsauth = value
-        elif key == "exit":
-            exit_status = value
+        if key in _HEAD_WORDS:
+            named[key] = value
         elif key in _RUSAGE_INT_KEYS or key in _RUSAGE_KEYS:
             try:
                 rusage[key] = int(value) if key in _RUSAGE_INT_KEYS else float(value)
@@ -3687,7 +3690,8 @@ def _parse_event_head_fast(line: str):
                 return None
         else:
             return None
-    return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth
+    source, exit_status = named.get("src", "hook"), named.get("exit")
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, named.get("jsauth"), named.get("argv")
 
 
 def stream_trace_events(lines, total_lines: Optional[int] = None):
@@ -3717,7 +3721,9 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
         head = _parse_event_head_fast(line) or _parse_event_head(line)
         if head is None:
             continue
-        event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth = head
+        event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth, framing = head
+        if framing is not None:
+            cmd = pool_escapes.display(cmd, framing)
         # UX-1240: a record lives until the sort; its repeated strings are shared.
         element = sys.intern(element)
         if invocation is not None:

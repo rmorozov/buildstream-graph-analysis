@@ -7,8 +7,9 @@ ancestor's that resolved (a plain recipe's fds are closed; a `9,9` re-export is 
 **escape** is the process that minted that foreign pool (the parent of the outermost foreign process),
 or a make whose argv carries `-jN` (N > 1) or a bare `-j` beside the root's auth: a bare `-j` hands its
 children no auth. Its descendants are its whole subtree. A relay's pipe (UX-1543: its ledger rows'
-`subpool`, or the pipe a relay's make child carries) is inside the pool. Pure: the tracer feeds it parsed
-heads and the relays' rows.
+`subpool`, or the pipe a relay's make child carries) is inside the pool, and no process on it escapes by its
+argv. argv is read framed when the START says `argv=` (UX-1554), its width unknown when cut. Pure: the
+tracer feeds it parsed heads and the relays' rows.
 """
 
 import os
@@ -47,19 +48,36 @@ def split_auth(field):
     return (None, None) if _CLOSED.match(word) else (word, ident)
 
 
-def program_argv(cmd: str) -> list:
+_ESCAPE = re.compile(r"\\x([0-9a-f]{2})")
+#: UX-1554: the hook's `argv=`: `cmd=` framed (`hook.c`'s `frame_argv`), whole or cut; absent, space-joined.
+FRAMED = frozenset({"whole", "cut"})
+
+
+def words(cmd: str, framing=None) -> list:
+    """A `cmd=` value's argv: framed, split on ' ' and each hex escape decoded; unframed, split on whitespace."""
+    if framing not in FRAMED:
+        return cmd.split()
+    return [_ESCAPE.sub(lambda hit: chr(int(hit.group(1), 16)), word) for word in cmd.split(" ")]
+
+
+def display(cmd: str, framing=None) -> str:
+    """A framed `cmd=` as the space-joined line an unframed one is."""
+    return " ".join(words(cmd, framing)) if framing in FRAMED and "\\" in cmd else cmd
+
+
+def program_argv(cmd: str, framing=None) -> list:
     """The program's own argv: an explicit loader's options dropped, its `--argv0` the program's name."""
-    words = cmd.split()
-    if not words or not _LOADER.match(os.path.basename(words[0])):
-        return words
+    words_ = words(cmd, framing)
+    if not words_ or not _LOADER.match(os.path.basename(words_[0])):
+        return words_
     at, argv0 = 1, None
-    while at < len(words) and words[at].startswith("--"):
-        if words[at] in _LOADER_VALUE_OPTIONS and at + 1 < len(words):
-            argv0 = words[at + 1] if words[at] == "--argv0" else argv0
+    while at < len(words_) and words_[at].startswith("--"):
+        if words_[at] in _LOADER_VALUE_OPTIONS and at + 1 < len(words_):
+            argv0 = words_[at + 1] if words_[at] == "--argv0" else argv0
             at += 2
         else:
             at += 1
-    rest = words[at:]
+    rest = words_[at:]
     return [argv0, *rest[1:]] if argv0 and rest else rest
 
 
@@ -124,16 +142,19 @@ def jobs_word(args: list) -> str:
     return (found.lstrip("0") or "0") if _DIGITS.match(found) else found
 
 
-def width(cmd: str):
-    """The last `-j`'s N when N > 1 (`jobs_word`), `UNLIMITED` for a bare `-j`/`--jobs`, else None."""
-    found = jobs_word(program_argv(cmd)[1:])
+def width(cmd: str, framing=None):
+    """The last `-j`'s N when N > 1 (`jobs_word`), `UNLIMITED` for a bare `-j`/`--jobs`, else None: always None
+    (unknown) for a cut argv, whose last `-j` may be past the cut."""
+    if framing == "cut":
+        return None
+    found = jobs_word(program_argv(cmd, framing)[1:])
     if found == UNLIMITED:
         return UNLIMITED
     return int(found) if _DIGITS.match(found) and int(found) > 1 else None
 
 
-def is_make(cmd: str) -> bool:
-    argv = program_argv(cmd)
+def is_make(cmd: str, framing=None) -> bool:
+    argv = program_argv(cmd, framing)
     return bool(argv) and os.path.basename(argv[0]) in _MAKES
 
 
@@ -148,13 +169,14 @@ def gain_bound(work_us, wall_us, used, idle=None):
     return useful, max(0, round((reach - used) / useful * wall_us))
 
 
-def is_relay(cmd: str) -> bool:
+def is_relay(cmd: str, framing=None) -> bool:
     """UX-1543: the `make` wrapper that became `bga-token relay N` - a static binary the hook never sees, so its pid
-    keeps the wrapper's own START (`sh .../wrappers/make -jN`). A wrapper that exec'd make reads as that make."""
-    argv = program_argv(cmd)
+    keeps the wrapper's own START (`sh .../wrappers/make -jN`). A wrapper that exec'd make reads as that make.
+    A cut wrapper argv (UX-1554) may hold its `-jN` past the cut: one with a new pipe below it is a relay."""
+    argv = program_argv(cmd, framing)
     script = argv[1] if len(argv) > 1 else ""
     named = os.path.basename(script) in _MAKES and os.path.basename(os.path.dirname(script)) == "wrappers"
-    return named and isinstance(width(cmd), int)
+    return named and (framing == "cut" or isinstance(width(cmd, framing), int))
 
 
 def relay_subpools(rows) -> dict:
@@ -180,17 +202,20 @@ class Fold:
         self.authed = 0
 
     def start(self, sandbox, head):
-        """`head` is `(element, pid, ppid, ts, cmd, jsauth)`; `jsauth` None when the START carried none."""
-        element, pid, ppid, ts, cmd, jsauth = head
+        """`head` is `(element, pid, ppid, ts, cmd, jsauth[, framing])`; `jsauth` None when the START carried none,
+        `framing` the START's `argv=` (UX-1554), None for a capture before it."""
+        element, pid, ppid, ts, cmd, jsauth, *rest = head
+        framing = rest[0] if rest else None
         key = (sandbox, pid)
         proc = self._current.get(key)
         word, ident = split_auth(jsauth) if jsauth else (None, None)
         self.authed += word is not None
         if proc is not None and not proc["ended"] and proc["ppid"] == ppid:
-            proc.update(cmd=cmd, word=word, ident=ident)
+            proc.update(cmd=cmd, framing=framing, word=word, ident=ident)
             return
         parent = self._current.get((sandbox, ppid))
-        proc = {"pid": pid, "ppid": ppid, "element": element, "cmd": cmd, "word": word, "ident": ident}
+        proc = {"pid": pid, "ppid": ppid, "element": element, "cmd": cmd, "framing": framing, "word": word}
+        proc["ident"] = ident
         proc.update(parent=parent, children=[], ended=False, cpu_us=None, start=ts, end=None)
         proc["root"] = parent["root"] if parent else proc
         if parent:
@@ -240,7 +265,8 @@ def _minters(procs: list, subpools=None) -> dict:
             minter = top["parent"] or top
             minted[id(minter)] = minter
         elif proc["root"]["word"] is not None and proc["word"] is not None:
-            if is_make(proc["cmd"]) and width(proc["cmd"]):
+            on_relay = proc["ident"] is not None and proc["ident"] in (subpools or {})  # its width is the relay's
+            if not on_relay and is_make(proc["cmd"], proc["framing"]) and width(proc["cmd"], proc["framing"]):
                 minted[id(proc)] = proc
     return minted
 
@@ -278,11 +304,11 @@ def _relayed(procs: list) -> dict:
     """`{(dev, ino): width}` of the pipes relays handed their makes, read off the processes: no ledger row needed,
     so a relay that never acquired, or one nested under another (its ledger unset), is inside the pool too."""
     return {
-        proc["ident"]: width(proc["parent"]["cmd"])
+        proc["ident"]: width(proc["parent"]["cmd"], proc["parent"]["framing"])
         for proc in procs
         if proc["parent"] is not None
         and proc["ident"] not in (None, proc["root"]["ident"])
-        and is_relay(proc["parent"]["cmd"])
+        and is_relay(proc["parent"]["cmd"], proc["parent"]["framing"])
     }
 
 
@@ -292,9 +318,9 @@ def _last_end(proc):
     return proc["end"] if proc["end"] is not None else max(ends, default=None)
 
 
-def _is_driver(cmd: str) -> bool:
+def _is_driver(proc) -> bool:
     """A make or a ninja: its children are the jobs, each one slot."""
-    argv = program_argv(cmd)
+    argv = program_argv(proc["cmd"], proc["framing"])
     return bool(argv) and os.path.basename(argv[0]) in _DRIVERS
 
 
@@ -304,7 +330,7 @@ def _job_spans(job) -> list:
     spans, at = [], job["start"]
     if end is None:
         return spans
-    driven = sorted((q["start"], _last_end(q) or end) for q in _subtree(job) if _is_driver(q["cmd"]))
+    driven = sorted((q["start"], _last_end(q) or end) for q in _subtree(job) if _is_driver(q))
     for start, stop in driven:
         if start > at:
             spans.append((at, min(start, end)))
@@ -314,7 +340,7 @@ def _job_spans(job) -> list:
 
 def _jobs_peak(under: list):
     """The most jobs at once: a driver's children that are no driver themselves (`_job_spans`); else the leaves."""
-    jobs = [p for p in under if p["parent"] is not None and _is_driver(p["parent"]["cmd"]) and not _is_driver(p["cmd"])]
+    jobs = [p for p in under if p["parent"] is not None and _is_driver(p["parent"]) and not _is_driver(p)]
     if not jobs:
         return _peak([p for p in under if not p["children"]])
     return _spans_peak([span for job in jobs for span in _job_spans(job)])
@@ -330,23 +356,30 @@ def _classify(procs: list, subpools=None) -> list:
         heavy = sorted(measured, key=lambda p: (-p["cpu_us"], p["pid"]))[:TOP_DESCENDANTS]
         wall_us = _wall_us(minter, [p for p in under if p["end"] is not None])
         work_us = sum(p["cpu_us"] for p in measured) if len(measured) == len(under) else None
-        argv_width = width(minter["cmd"])
+        argv_width = width(minter["cmd"], minter["framing"])
         used = argv_width if isinstance(argv_width, int) else _jobs_peak(under)
         useful, saving = gain_bound(work_us, wall_us, used)
         rows.append(
             {
                 "element": minter["element"],
                 "pid": minter["pid"],
-                "cmd": " ".join(program_argv(minter["cmd"])),
+                "cmd": " ".join(program_argv(minter["cmd"], minter["framing"])),
+                "argv": minter["framing"] or "unframed",
                 "width": argv_width,
-                "parent": {"pid": parent["pid"], "cmd": " ".join(program_argv(parent["cmd"]))} if parent else None,
+                "parent": {"pid": parent["pid"], "cmd": " ".join(program_argv(parent["cmd"], parent["framing"]))}
+                if parent
+                else None,
                 "pool_auth": minter["root"]["word"],
                 "foreign_auths": sorted({p["word"] for p in under if _foreign(p, subpools)}),
                 "descendants": len(under),
                 "descendant_cpu_us": work_us,
                 "descendant_cpu_measured": len(measured),
                 "descendants_top": [
-                    {"pid": p["pid"], "cmd": " ".join(program_argv(p["cmd"]))[:120], "cpu_us": p["cpu_us"]}
+                    {
+                        "pid": p["pid"],
+                        "cmd": " ".join(program_argv(p["cmd"], p["framing"]))[:120],
+                        "cpu_us": p["cpu_us"],
+                    }
                     for p in heavy
                 ],
                 "wall_us": wall_us,

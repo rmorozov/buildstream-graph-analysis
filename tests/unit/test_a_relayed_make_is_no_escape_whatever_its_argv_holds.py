@@ -68,6 +68,27 @@ def test_the_hook_frames_each_word_and_cuts_only_between_escapes(tmp_path, hook,
     assert shown[0] == " ".join(argv), shown[0]
 
 
+def test_a_head_that_leaves_no_room_for_argv_writes_no_stack_bytes(tmp_path, hook):
+    """Breaker on #365's Codex answers: a head of 8176-8190 B wrote `argv=whole cmd=` over uninitialised stack."""
+    env = {"LD_PRELOAD": str(hook), "BST_TRACE_LOG": str(tmp_path / "t.log")}
+    for size in range(7600, 8200, 3):
+        subprocess.run(["/bin/true", "xyz"], env={**env, "BST_TRACE_ELEMENT": "e" * size}, check=True)
+    raw = (tmp_path / "t.log").read_bytes()
+    lines = raw.split(b"\n")
+    assert raw.count(b"\0") == 0, [line[-40:] for line in lines if b"\0" in line][:2]
+    assert raw.endswith(b"\n") and len(lines) == 2 * 200 + 1, len(lines)
+    framings = collections.Counter()
+    for line in lines[:-1]:
+        assert line.startswith((b"START ", b"END ")) and len(line) < 8192, line[:20]
+        head = tracer._parse_event_head(line.decode("utf-8", "surrogateescape"))
+        if head is not None and b" cmd=" in line:
+            cmd, framing = head[7], head[9]
+            framings[framing] += 1
+            assert framing in ("cut", "whole") and _FRAMED.fullmatch(cmd), (framing, line[-40:])
+            assert framing == "cut" or pool_escapes.words(cmd, framing) == ["/bin/true", "xyz"], line[-40:]
+    assert framings["cut"] and framings["whole"], framings
+
+
 def test_a_cmdline_the_hook_could_not_open_says_unread(tmp_path, hook):
     """`ulimit -n 32` and every descriptor taken: the END record opens its log, never /proc/self/cmdline."""
     fill = _program(tmp_path, FDFILL)

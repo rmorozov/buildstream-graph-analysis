@@ -708,7 +708,7 @@ bga_make_scan() {
         esac
         bga_rest=${arg#-} bga_kept= bga_j=0
         while [ -n "$bga_rest" ]; do
-            bga_c=${bga_rest%"${bga_rest#?}"} bga_rest=${bga_rest#?}
+            bga_c=${bga_rest%%"${bga_rest#?}"} bga_rest=${bga_rest#?}
             case $bga_c in
                 j)
                     bga_j=1
@@ -726,7 +726,18 @@ bga_make_scan() {
     done
     # A decimal width's sign and leading zeros are make's too: `-j+04` is `-j4`, `-j00` is `-j0`.
     case $bga_mw in +[0-9]*) bga_mw=${bga_mw#+} ;; esac
-    case $bga_mw in '' | *[!0-9]*) ;; *) while [ "${bga_mw#0}" != "$bga_mw" ] && [ -n "${bga_mw#0}" ]; do bga_mw=${bga_mw#0}; done ;; esac
+    case $bga_mw in '' | *[!0-9]*) ;; 0?*) bga_mw=$(bga_strip_zeros "$bga_mw") ;; esac
+}
+
+# bga_strip_zeros <digits>, in a subshell (it sets IFS): split on `0`, drop one empty field per leading zero, rejoin.
+# Linear in dash and bash, where a `${w#0}` per zero, or `${w#"$zeros"}`, is quadratic.
+bga_strip_zeros() {
+    bga_z=${1%%[!0]*} IFS=0
+    set -- ${1}x
+    shift "${#bga_z}"
+    bga_z="$*"
+    bga_z=${bga_z%x}
+    printf '%s' "${bga_z:-0}"
 }
 
 # A -j with no value attached takes the next word when it is all digits (make's own rule), else is unlimited.

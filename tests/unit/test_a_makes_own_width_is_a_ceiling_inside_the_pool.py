@@ -461,6 +461,29 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     assert pool_escapes.jobs_word(words.split()) == SPELLINGS[words][0], "the classifier reads what the wrapper does"
 
 
+def _scanned(args, shell="sh"):
+    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; printf %s "$bga_mw"'
+    return subprocess.run([shell, "-c", script, "make", *args], capture_output=True, text=True, check=True).stdout
+
+
+@pytest.mark.parametrize("args", [["-j8\n"], ["-j", "8\n"], ["--jobs=8\n"], ["--jobs", "8\n"], ["-j08\n"], ["-j+8\n"]])
+def test_a_width_with_a_trailing_newline_is_no_width(args):
+    """Breaker on #365's Codex answers: `$` matched before a final newline, so `-j8<NL>` (make: rc 2) read as 8."""
+    assert pool_escapes.jobs_word(args) == _scanned(args) and _scanned(args) not in ("8", "08"), _scanned(args)
+    framed = " ".join(["make", *args]).replace("\n", "\\x0a")
+    assert pool_escapes.width(framed, "whole") != 8 and pool_escapes.width("make -j8", "whole") == 8
+
+
+@pytest.mark.parametrize("tail", ["8", "8" + "0" * 50000, "0", "1" * 50000], ids=["8", "8 then zeros", "0", "ones"])
+def test_a_long_zero_padded_width_is_read_in_linear_time(tail):
+    """Breaker on #365's Codex answers: one `${w#0}` per zero cost 54 s in dash for 131000 of them."""
+    word = "0" * 50000 + tail
+    start = time.monotonic()
+    found = _scanned(["-j" + word], shutil.which("dash") or "sh")
+    assert time.monotonic() - start < 1.0, time.monotonic() - start
+    assert found == pool_escapes.jobs_word(["-j" + word]) == (tail.lstrip("0") or "0")
+
+
 @pytest.mark.parametrize("jargs", [["-j08"], ["-j", "08"], ["--jobs=08"], ["-kj08"], ["-j+8"]])
 def test_a_zero_padded_width_is_relayed_like_its_number(tmp_path, helper, make44, jargs):
     """Codex on #365: `-j08` matched `0*` and left the pool (peak 8 under a pool of 4, make's reset); `-j+8` too."""

@@ -779,7 +779,7 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
                         event, (int)g_pid, (int)getppid(), ts, g_element ? g_element : "unknown",
                         g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth);
     size_t len = 0;
-    if (head > 0 && (size_t)head + 16 < sizeof(line)) {
+    if (head > 0 && (size_t)head < sizeof(line) - 1) { /* `frame_argv` cuts to the room left, even none */
         size_t framed;
         int state = frame_argv(line + head, sizeof(line) - 1 - (size_t)head, &framed);
         char *mark = line + head - strlen("whole cmd=");

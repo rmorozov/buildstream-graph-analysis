@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🟢 Done | **Depends on:** `UX-1542`, `UX-1543` | **Found by:** the round-184 breaker pass 3 (F1, F2) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_a_relayed_make_is_no_escape_whatever_its_argv_holds.py`
+**Guard:** `tests/unit/test_a_relayed_make_is_no_escape_whatever_its_argv_holds.py`, `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py`
 
 ## Motivation
 
@@ -99,6 +99,13 @@ Guard, `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py`: `zer
 `zero_width_is_left_to_make`, `width_past_the_relay`, 14 spellings in the parity sweep. Mutations: the wrapper's
 zeros (11 failed of 29) and the port's (7 of 24) at `bde2cad0a`, the wrapper's sign (4 of 37), the port's sign (3 of 30), a
 relay past 999999 (1 of 1).
+
+### Breaker on the Codex answers
+
+A 8176-8190 B head wrote `argv=whole cmd=` over unwritten stack (`frame_argv` gets the room left, `cut` at none):
+breaker `long.py`, `'e'*8100`: START 8190 B with a NUL, now 8189 B `argv=cut`. `-j8<NL>` (make: rc 2) read as 8 (`\Z`).
+The wrapper's zero strip and first letter were quadratic: `-j<131000 0s>8` in dash 54.0 s, now 0.022 s (bash 0.133).
+Mutations red: `head + 16` (1 of 1), `$` (6 of 6), per-zero loop (4 of 4, 60.6 s), `%` letter (3 of 4), no `shift` (4 of 4).
 
 ### Deviation from the Required Fix
 

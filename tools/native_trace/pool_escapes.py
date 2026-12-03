@@ -31,7 +31,7 @@ _LOADER = re.compile(r"^ld(-linux)?[-.\w]*\.so(\.\d+)*$")
 _MAKES = frozenset({"make", "gmake"})
 _DRIVERS = _MAKES | {"ninja"}
 _CLOSED = re.compile(r"^-\d+,-\d+$")
-_DIGITS = re.compile(r"^[0-9]+$")
+_DIGITS = re.compile(r"^[0-9]+\Z")  # `$` matches before a final newline: `-j8<NL>` is no width to make
 _SIGNED = re.compile(r"^\+[0-9]")
 #: `bga-token relay`'s CAP_MAX: a wider `-j` is left to make, which wraps it mod 2^32 (4.4.1).
 RELAY_MAX = 999999

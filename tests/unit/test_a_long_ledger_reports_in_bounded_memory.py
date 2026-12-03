@@ -273,6 +273,20 @@ def test_late_rows_are_counted_one_by_one():
     assert summarize_jobserver_holds([*rows, *late])["out_of_order"] == 3
 
 
+def test_a_ledger_grown_between_the_two_passes_is_read_without_raising():
+    """A suspect the breaker named, real: the second pass met a hold the first never booked (IndexError)."""
+
+    class Growing:
+        read = False  # a pass read to its end: the next one finds a hold appended since
+
+        def __iter__(self):
+            extra = [_wrapper("acquire", 50, 40.0), _wrapper("release", 50, 41.0)] if self.read else []
+            yield from [_wrapper("acquire", 1, 10.0), _wrapper("release", 1, 11.0), *extra]
+            self.read = True
+
+    assert summarize_jobserver_holds(Growing())["by_tool"]["make"]["holds"] == 1
+
+
 def _escape_peak(tmp_path, rows):
     """`read_jobserver_escapes`' tracemalloc peak over a ledger of `rows` relay rows across 50 sub-pools."""
     ledger, log = tmp_path / f"relays-{rows}.jsonl", tmp_path / "plane2.log"

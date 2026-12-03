@@ -124,6 +124,9 @@ The guard runs at 10k/50k rows of each shape, tracemalloc not RSS: ticks within 
 | CLI derives from the raw list only | `test_reads_the_admission_wait_a_v4_report_publishes` | 1 failed, 4 passed |
 | one copy only: bool or NaN `busy_cores`, float `wait_us`, series without its last tick | the two reducers agree (40 seeds) | 18 / 32 / 31 / 8 failed |
 | `out_of_order` never counted / every row counted | the row behind the window | 1 failed each |
+| Breaker 184: a 10**400 `busy_cores` raised OverflowError; both now reject past `sys.float_info.max` - reverted to `math.isfinite` (tools) / `< inf` (bga) | the reducers agree (huge ints added); `report_block` rejects the row | 37 / 22 failed; 1 failed |
+| Breaker 184: three late releases counted 1 - the mark lowered by the late row popped first | late rows one by one | 1 failed |
+| Breaker 184 suspect, real: a ledger grown between the passes raised IndexError - unguarded index | grown between passes | 1 failed |
 
 `jobserver_holds.out_of_order` counts a row written more than 1,024 rows behind its `t` order, which may mispair.
 `tools/jobserver` imports no `bga` (UX-1466), so the reduction stays in two copies, held equal on 40 seeded

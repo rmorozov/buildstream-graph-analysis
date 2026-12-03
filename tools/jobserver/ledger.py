@@ -491,8 +491,8 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
                 _book_hold(groups, hold, None, last_t)
     peaks: dict = {}
     for event in _paired_holds(ledger_rows, pid_to_element):
-        if event[0] == "end" or not completed[event[1][2]]:
-            continue
+        if event[0] == "end" or event[1][2] >= len(completed) or not completed[event[1][2]]:
+            continue  # a hold the first pass never read (the ledger grew between them) has no duration
         edge = (event[1][0], 1) if event[0] == "open" else (event[3], 0)
         for name in event[1][1]:
             (peaks.get(name) or peaks.setdefault(name, _Peak())).feed(edge)

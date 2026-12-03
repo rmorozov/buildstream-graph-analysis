@@ -2385,12 +2385,14 @@ def _say_doctor(fields: dict, code: int) -> int:
         return (fields.get(key, []) + [''] * 3)[n]
 
     width, _, pipe = (os.environ.get('BGA_TOKEN_RELAY') or '').partition('@')  # set by a relay for its make
-    width = width if width.isdigit() and pipe else ''
+    trusted = get('verdict') == 'trusted'
+    # A make below the relay may mint its own FIFO and inherit the variable: the relay is this auth's only on its pipe.
+    width = width if width.isdigit() and pipe and trusted and get('fifo') == pipe else ''
     lines = [f"auth     {get('auth') or '-'}  (the last --jobserver-auth/-fds word of MAKEFLAGS before `--`)"]
-    if get('verdict') == 'trusted':
+    if trusted:
         idle = get('idle')
         said = plural(int(idle), 'token') if idle.isdigit() else f"{idle or '?'} tokens"
-        what = f"a relay's pipe {pipe} of width {width}" if width and get('fifo') == pipe else f"one FIFO {get('fifo')}"
+        what = f"a relay's pipe {pipe} of width {width}" if width else f"one FIFO {get('fifo')}"
         lines.append(f"verdict  trusted: {what}, {said} idle in it")
     else:
         lines.append(f"verdict  refused: {get('verdict')} - a wrapped tool runs on its implicit token")

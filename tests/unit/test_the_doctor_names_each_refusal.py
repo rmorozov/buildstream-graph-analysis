@@ -168,6 +168,23 @@ def test_inside_a_relayed_recipe_the_doctor_names_the_relay_and_its_width(tmp_pa
     assert lines[2].startswith("capture  under a relay of width 3 (") and lines[3].startswith("subpool  ceiling")
 
 
+def test_under_a_make_that_minted_its_own_pool_the_doctor_claims_no_relay(tmp_path, helper, vault):
+    """Breaker 184b #3: `BGA_TOKEN_RELAY` outlives a make below the relay that mints its own FIFO (`MAKEFLAGS +=
+    -j4`); the doctor named that make's pool the relay's. Its auth is not the relay's pipe, so no relay is claimed."""
+    _fd, path = vault
+    env = {k: v for k, v in jobserver_peak.clean_env([]).items() if not k.startswith("BST_TRACE_JOBSERVER")}
+    env.update(MAKEFLAGS=f" --jobserver-auth=fifo:{path}", PYTHONPATH=REPO, BST_TRACE_JOBSERVER_SUBPOOL="ceiling")
+    env["BST_TRACE_JOBSERVER_LEDGER"] = str(tmp_path / "ledger.jsonl")
+    (tmp_path / "Makefile").write_text(
+        f"MAKEFLAGS += -j4\nall:\n\t+@{sys.executable} -m bga.cli jobserver doctor --helper {helper}\n"
+    )
+    argv = [helper, "relay", "3", "--mode", "ceiling", "--", jobserver_peak.client("make"), "-f", "Makefile"]
+    done = subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    lines = done.stdout.splitlines()
+    assert done.returncode == 0 and lines[1].startswith("verdict  trusted: one FIFO "), (done.stdout, done.stderr)
+    assert "relay" not in done.stdout and lines[2].startswith("capture  not inside one"), done.stdout
+
+
 def test_an_echoed_value_is_one_line_and_an_unwritten_answer_is_no_verdict(tmp_path, helper, vault):
     _fd, path = vault
     flags, ledger = f" --jobserver-auth=fifo:{path}", str(tmp_path / "ledger.jsonl")

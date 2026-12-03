@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """UX-1542: the pool-escape step's own check.
 
-`escapes.bst` captured under `--jobserver auto` names `escape-argv.bst` at width 8 and
-`escape-makefile.bst` at an unknown width; 10's own auto capture names neither plain make
-(`mod-a.bst`, `mod-b.bst`); `bga analyze` publishes `pool-escape` over both escape elements.
+`escapes.bst` captured under `--jobserver auto --jobserver-subpool off` names `escape-argv.bst` at width 8
+and `escape-makefile.bst` at an unknown width; 10's own auto capture names neither plain make
+(`mod-a.bst`, `mod-b.bst`); `bga analyze` publishes `pool-escape` over both escape elements. Under the
+default subpool (UX-1543) the argv `-j8` is relayed inside the pool, and only the Makefile's width escapes.
 
-Usage: check_pool_escapes.py <plane2-escapes.json> <plane2-auto.json> <analyze-escapes.json>
+Usage: check_pool_escapes.py <plane2-escapes.json> <plane2-auto.json> <analyze-escapes.json> <plane2-relayed.json>
 """
 
 import json
@@ -28,9 +29,12 @@ def _named(escapes, element):
 
 
 def main(argv):
-    escapes_path, auto_path, analyze_path = argv[1:4]
-    escapes, auto = _escapes(escapes_path), _escapes(auto_path)
+    escapes_path, auto_path, analyze_path, relayed_path = argv[1:5]
+    escapes, auto, relayed = _escapes(escapes_path), _escapes(auto_path), _escapes(relayed_path)
     failures = []
+    for element, want in (("escape-argv.bst", False), ("escape-makefile.bst", True)):
+        if bool(_named(relayed, element)) != want:
+            failures.append(f"{element}: under the default subpool named {_named(relayed, element)}, want named={want}")
     for element, widths in WANT.items():
         got = sorted({row["width"] for row in _named(escapes, element)}, key=str)
         print(f"{element}: widths {got}")

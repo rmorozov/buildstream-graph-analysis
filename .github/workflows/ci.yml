@@ -1886,12 +1886,19 @@ jobs:
           set -euo pipefail
           PROJ=examples/10-jobserver
           OUT=artifacts/10-jobserver
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
           bga capture run --run-dir "$OUT/run-escapes" --jobserver auto \
+            --jobserver-subpool off \
             "$PROJ" "$OUT/plane2-escapes.json" -- bst build escapes.bst
           bga analyze "$OUT/run-escapes" --plane2 "$OUT/plane2-escapes.json" \
             -f json -o "$OUT/analyze-escapes.json"
+          # the default subpool (UX-1543) keeps the argv -j8 in the pool
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          bga capture run --run-dir "$OUT/run-relayed" --jobserver auto \
+            "$PROJ" "$OUT/plane2-relayed.json" -- bst build escapes.bst
           python3 "$PROJ/check_pool_escapes.py" "$OUT/plane2-escapes.json" \
-            "$OUT/plane2-auto.json" "$OUT/analyze-escapes.json"
+            "$OUT/plane2-auto.json" "$OUT/analyze-escapes.json" \
+            "$OUT/plane2-relayed.json"
 
       - name: Build + capture + compare 11-serial-giant (UX-857)
         # The server's shape: a 40-core server caps one element's

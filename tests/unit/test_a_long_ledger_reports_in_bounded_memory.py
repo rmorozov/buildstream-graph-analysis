@@ -13,6 +13,7 @@ import pytest
 from bga.correlate import compute_jobserver_block
 from bga.plane2 import JOBSERVER_REDUCTIONS, SCHEMA, _reduce_ledger, jobserver_reductions
 from tools.bga_timeline import jobserver_pool_series
+from tools.bst_native_build_tracer import read_jobserver_escapes
 from tools.jobserver import report_block
 from tools.jobserver._jsonl import jsonl_rows
 from tools.jobserver.ledger import (
@@ -244,6 +245,29 @@ def test_a_relays_rows_add_in_the_width_series(late):
     widths = [width for t, width in series if t < 100_000_000]
     assert widths == [1, 2, 4, 5, 3, 2, 1, 0], series
     assert [w for t, w in _width_series(tokens_by_element(rows, {})[0]["w.bst"])[0] if t < 100_000_000] == widths
+
+
+def _escape_peak(tmp_path, rows):
+    """`read_jobserver_escapes`' tracemalloc peak over a ledger of `rows` relay rows across 50 sub-pools."""
+    ledger, log = tmp_path / f"relays-{rows}.jsonl", tmp_path / "plane2.log"
+    with open(ledger, "w", encoding="utf-8") as out:
+        for n in range(rows):
+            row = {**_relay("acquire" if n % 2 else "release", 1.0 + n, pid=n % 50), "subpool": f"15:{n % 50}"}
+            out.write(json.dumps(row) + "\n")
+    log.write_text("START pid=2 ppid=1 ts=1.0 element=e.bst inv=i jsauth=3,3@15:999 cmd=sh -c make\n")
+    tracemalloc.start()
+    try:
+        assert read_jobserver_escapes(str(log), str(ledger)) == {}
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+def test_the_escape_reader_streams_the_ledger(tmp_path):
+    """Breaker, round 184: the reader listed the whole ledger, 1,037 MB RSS at 1M rows; its peak is now the
+    sub-pools it keeps, flat from 10k rows to 50k."""
+    small, large = _escape_peak(tmp_path, SMALL), _escape_peak(tmp_path, LARGE)
+    assert large <= 1.1 * small, f"peak {small} B at {SMALL} relay rows, {large} B at {LARGE}"
 
 
 _VALUES = [None, True, False, 0, 1, 3, -2, 2.5, float("nan"), float("inf"), "3", "e.bst", 7, [1], {"x": 1}]

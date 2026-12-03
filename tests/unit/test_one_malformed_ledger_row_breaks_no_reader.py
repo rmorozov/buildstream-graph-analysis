@@ -14,12 +14,26 @@ GOOD = [
     {"t_us": 1, "pool": 4, "action": "add", "cause": "idle", "reason": "x"},
     {"t_us": 2, "pool": 5, "action": "hold", "cause": "no_sample", "reason": "rss 1"},
     {"event": "acquire", "tool": "ninja", "pid": 7, "tokens": 2, "t": 1.0, "inv": "i", "element": "e.bst"},
+    {
+        "event": "acquire",
+        "tool": "cc",
+        "pid": 6,
+        "tokens": 1,
+        "t": 1.5,
+        "element": "e.bst",
+        "want": 2,
+        "got": 1,
+        "wait_s": 0.25,
+    },
+    {"event": "release", "tool": "cc", "pid": 6, "tokens": 1, "t": 2.0, "element": "e.bst"},
     {"event": "release", "tool": "ninja", "pid": 7, "tokens": 2, "t": 3.0, "inv": "i", "element": "e.bst"},
     {"event": "admission_wait", "element": "e.bst", "pid": 3, "wait_us": 100, "t": 1.0},
     {"event": "leaked", "tool": "ld", "pid": 9, "tokens": 1, "t": 2.0},
     {"event": "repaid", "element": "e.bst", "tokens": 1, "t": 2.5, "cause": "sandbox_exit"},
 ]
 HOLDER = '{"event":"acquire","tool":"bad","pid":8,"tokens":2,"t":1.0,"inv":"j","element":"x.bst"}'
+#: UX-1517 breaker: a measured acquire with no element and no invocation reaches the waits reader's pid map.
+UNOWNED = '{"event":"acquire","tool":"cc","pid":%s,"tokens":1,"t":1.0,"want":1,"got":1,"wait_s":0.5}'
 BIG = "1" + "0" * 400
 
 
@@ -42,6 +56,8 @@ BAD = {
     "tokens inf": _holder(tokens="1e400"),
     "tokens 400 digits": _holder(tokens=BIG),
     "pid list": _holder(pid="[8]"),
+    "pid list, unowned wait": UNOWNED % "[8]",
+    "pid dict, unowned wait": UNOWNED % '{"a": 1}',
     "tool int": _holder(tool="7"),
     "element int": _holder(element="7"),
     "element list": _holder(element="[7]"),
@@ -67,6 +83,7 @@ def _read(path) -> dict:
     """Every reader, projected onto what the good rows give."""
     rows = L.read_jobserver_ledger(str(path))
     holds = L.summarize_jobserver_holds(rows, {})
+    waits = L.summarize_jobserver_waits(rows, {6: "e.bst"})
     by_element, _unmapped = L.summarize_jobserver_tokens_by_element(rows, {}, None, {"e.bst": 9_000_000})
     decisions = L.summarize_jobserver_decisions(str(path))
     capture = {
@@ -98,6 +115,8 @@ def _read(path) -> dict:
         "books": L.summarize_jobserver_books(str(path)),
         "refills": pool._refills_by_cause(str(path)),
         "report holds": block["jobserver_holds"]["by_tool"].get("ninja"),
+        "waits": waits["by_element"].get("e.bst"),
+        "report waits": block["jobserver_waits"]["by_element"].get("e.bst"),
     }
 
 

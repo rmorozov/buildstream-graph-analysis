@@ -538,7 +538,7 @@ def summarize_jobserver_waits(ledger_rows: Iterable, pid_to_element: Optional[di
     for row in ledger_rows or ():
         if not isinstance(row, dict) or row.get("event") != "acquire":
             continue
-        read = _wait_row(row)
+        read = _wait_row(row) if _scalar(row.get("pid"), True) else ()  # a pid no dict key holds
         if not read:
             unmeasured += read is None
             malformed += read == ()

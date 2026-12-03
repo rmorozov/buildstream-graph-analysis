@@ -297,7 +297,8 @@ def test_a_full_fifo_is_waited_on_not_spun(monkeypatch):
     attempts = []
 
     def counted(fd, data):
-        attempts.append(fd)
+        if fd == full:  # another test's leftover thread writes its own fds meanwhile
+            attempts.append(fd)
         return real(fd, data)
 
     monkeypatch.setattr(os, "write", counted)

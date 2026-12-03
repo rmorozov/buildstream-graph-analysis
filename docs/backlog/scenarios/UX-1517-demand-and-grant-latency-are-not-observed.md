@@ -126,6 +126,8 @@ Each from a copy, restored, against the guard file (19 tests):
 The relay's reset at `held >= cap` (verifier's M4) is gone: `relay_step` calls `relay_take` only below N-1, or
 borrowing below `cap`, so no mutation of it can change a run.
 
+Breaker at `c8d26b125`, four commits, each guard red before it: int64 waits, a list pid, holds' predicate, refused relay rows.
+
 ### Deviation from the Required Fix
 
 Native make/ninja waits are not recorded (owner: wrapped now, native later). Wait start and grant time are not

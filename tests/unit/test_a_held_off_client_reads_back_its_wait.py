@@ -257,6 +257,36 @@ def test_a_relays_refill_starts_when_its_pipe_last_ran_dry(tmp_path, helper):
     assert REFILL_S - POLL_S <= refill["wait_s"] <= held + POLL_S, (held, refill)
 
 
+def test_a_relays_refused_row_keeps_its_wait_running(tmp_path, helper):
+    """Breaker, UX-1517: a refused `acquire` sends the token home with the demand unmet; the landed row's wait
+    runs from the first step that wanted it. The ledger path is a directory (every row refused) until removed."""
+    vault, ledger = tmp_path / "vault", tmp_path / "ledger.jsonl"
+    os.mkfifo(vault)
+    ledger.mkdir()
+    fd = os.open(vault, os.O_RDWR | os.O_NONBLOCK)
+    os.write(fd, b"+")
+    env = {"PATH": os.environ["PATH"], "MAKEFLAGS": f"-j4 --jobserver-auth=fifo:{vault}"}
+    env.update(BST_TRACE_JOBSERVER_LEDGER=str(ledger), BST_TRACE_ELEMENT="e.bst")
+    calls = SLEEPS.get(platform.machine(), {}).get("relay")
+    assert calls, f"no syscall table for {platform.machine()}"
+    try:
+        proc = subprocess.Popen([helper, "relay", "2", "--mode", "ceiling", "--", "sleep", "1"], env=env)
+        give_up = time.monotonic() + 10
+        while _sleeping_in(proc.pid) not in calls:
+            assert proc.poll() is None and time.monotonic() < give_up, "the relay never reached its loop"
+            time.sleep(0.001)
+        seen = time.monotonic()
+        while time.monotonic() < seen + REFILL_S:
+            time.sleep(0.002)
+        ledger.rmdir()  # the next row creates the file and lands
+        held = time.monotonic() - seen
+        assert proc.wait(timeout=10) == 0
+    finally:
+        os.close(fd)
+    row = _acquire(read_jobserver_ledger(str(ledger)))
+    assert held <= row["wait_s"] <= held + POLL_S, (held, row)
+
+
 def _acq(wait, got=2, want=2, element="e.bst", **extra):
     row = {"event": "acquire", "tool": "cc", "pid": 7, "tokens": got, "t": 1.0, "inv": "i", "element": element}
     return {**row, "want": want, "got": got, "wait_s": wait, **extra}

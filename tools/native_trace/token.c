@@ -487,12 +487,12 @@ static void relay_take(struct relay *r)
         return;
     g_want = 1;
     g_wait_ns = mono_ns() - r->want_since;
-    r->want_since = 0;
-    if (ledger_row("acquire", 1) != 0) {
+    if (ledger_row("acquire", 1) != 0) { /* the token went home: the demand is still unmet, its wait runs on */
         if (give_back(r->vault, &c, 1) != 0)
             say("bga: %s: 1 token could not be written back\n", g_tool);
         return;
     }
+    r->want_since = 0;
     r->bytes[r->held++] = c;
     if (give_back(r->own, &c, 1) != 0)
         relay_give(r);

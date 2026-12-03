@@ -52,14 +52,18 @@ def split_auth(field):
 
 
 _ESCAPE = re.compile(r"\\x([0-9a-f]{2})")
-#: UX-1554: the hook's `argv=`: `cmd=` framed (`hook.c`'s `frame_argv`), whole or cut; absent, space-joined.
-FRAMED = frozenset({"whole", "cut"})
+#: UX-1554: the hook's `argv=`: `cmd=` framed (`hook.c`'s `frame_argv`), whole, cut or unread; absent, space-joined.
+FRAMED = frozenset({"whole", "cut", "unread"})
+#: The readings whose last `-j` may be missing from the line.
+PARTIAL = frozenset({"cut", "unread"})
 
 
 def words(cmd: str, framing=None) -> list:
     """A `cmd=` value's argv: framed, split on ' ' and each hex escape decoded; unframed, split on whitespace."""
     if framing not in FRAMED:
         return cmd.split()
+    if not cmd:
+        return []
     return [_ESCAPE.sub(lambda hit: chr(int(hit.group(1), 16)), word) for word in cmd.split(" ")]
 
 
@@ -148,8 +152,8 @@ def jobs_word(args: list) -> str:
 
 def width(cmd: str, framing=None):
     """The last `-j`'s N when N > 1 (`jobs_word`), `UNLIMITED` for a bare `-j`/`--jobs`, else None: always None
-    (unknown) for a cut argv, whose last `-j` may be past the cut."""
-    if framing == "cut":
+    (unknown) for a cut or unread argv, whose last `-j` may be past the cut."""
+    if framing in PARTIAL:
         return None
     found = jobs_word(program_argv(cmd, framing)[1:])
     if found == UNLIMITED:

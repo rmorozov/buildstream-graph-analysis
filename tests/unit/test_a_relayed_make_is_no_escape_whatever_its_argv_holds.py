@@ -1,9 +1,11 @@
 """UX-1554: the hook frames argv in `cmd=` and marks a cut one, so the escape classifier reads a make's real words.
 
-The hook writes `argv=whole|cut` before `cmd=` and each byte that is whitespace, a control or `\\` as `\\xHH`;
-a line without `argv=` is an older capture, split on whitespace and said `unframed`. Real make 4.4.1 under the
-wrapper and relay, pool of 4: `NINJAFLAGS='-v -j8'` and a 4 KB argv before `-j4` are no escape, at most
-min(N, 4) tools at once. A cut make argv's width is unknown; a process on a relay's pipe is never an escape.
+The hook writes `argv=whole|cut|unread` before `cmd=` and each byte that is whitespace, a control or `\\` as
+`\\xHH`, streamed into its one 8 KB line (a cut never splits an escape; the END record's stack no deeper than
+before); a line without `argv=` is an older capture, split on whitespace and said `unframed`. Real make 4.4.1
+under the wrapper and relay, pool of 4: `NINJAFLAGS='-v -j8'`, a 4 KB argv before `-j4` and a 9 KB one before
+`-j2` are no escape, at most min(N, 4) tools at once. A cut or unread make argv's width is unknown; a process
+on a relay's pipe is never an escape.
 """
 
 import re
@@ -22,6 +24,10 @@ CC = shutil.which("cc") or shutil.which("gcc")
 pytestmark = [pytest.mark.timeout(300), pytest.mark.skipif(CC is None, reason="no C compiler on PATH")]
 SPACED = "NINJAFLAGS='-v -j8'"
 LONG = " ".join(f"V{i}={'x' * 60}" for i in range(70)) + " -j4"
+CUT = " ".join(f"V{i}={'x' * 60}" for i in range(140)) + " -j2"
+#: The smallest thread stack the END record ran on at 012d45b36 (glibc x86_64, 256-byte bisection), plus 1 KB.
+STACK = 25344 + 1024
+_FRAMED = re.compile(r"(?:[^\\]|\\x[0-9a-f]{2})*")
 
 
 @pytest.fixture(scope="module")
@@ -31,23 +37,65 @@ def hook(tmp_path_factory):
     return out
 
 
-def _starts(log):
-    return [tracer._parse_event_head(line) for line in log.read_text().splitlines() if line.startswith("START ")]
+def _program(tmp_path, source):
+    (tmp_path / "p.c").write_text(source)
+    subprocess.run([CC, "-O2", "-o", str(tmp_path / "p"), str(tmp_path / "p.c"), "-lpthread"], check=True)
+    return str(tmp_path / "p")
+
+
+def _records(log, kind="START "):
+    raw = log.read_bytes().split(b"\n")
+    return [line.decode("utf-8", "surrogateescape") for line in raw if line.startswith(kind.encode())]
 
 
 @pytest.mark.parametrize("element", ["e.bst", "e" * 7000], ids=["short", "7 KB element"])
-def test_the_hook_frames_each_word_and_marks_a_cut_argv(tmp_path, hook, element):
-    """A word keeps its spaces, tabs, newlines and backslashes; argv past 4 KB, or a line too long, says `cut`."""
+def test_the_hook_frames_each_word_and_cuts_only_between_escapes(tmp_path, hook, element):
+    """A word keeps its spaces, tabs, newlines and backslashes; past the 8 KB line, `cut`, every escape whole."""
     argv = ["/bin/echo", "a b", "t\tn\nx", "c\\x20d", "", "z"]
     env = {"LD_PRELOAD": str(hook), "BST_TRACE_LOG": str(tmp_path / "t.log"), "BST_TRACE_ELEMENT": element}
-    subprocess.run(argv, env=env, check=True, capture_output=True)
-    subprocess.run(["/bin/echo", "y" * 5000, "-j4"], env=env, check=True, capture_output=True)
-    (*_, cmd, _auth, framing), (*_, long_cmd, _, long_framing) = _starts(tmp_path / "t.log")
-    if len(element) < 100:
-        assert framing == "whole" and pool_escapes.words(cmd, framing) == argv, cmd
-    assert long_framing == "cut" and pool_escapes.words(long_cmd, long_framing)[-1] != "-j4", long_cmd[-40:]
+    spaced = [["/bin/echo", "y" * pad, fill * 3000] for pad in range(4) for fill in (" ", "\\")]  # every alignment
+    runs = [argv, ["/bin/echo", "y" * 9000, "-j4"], *spaced]
+    for run in runs:
+        subprocess.run(run, env=env, capture_output=True)
+    lines = _records(tmp_path / "t.log")
+    assert len(lines) == len(runs), [line[:60] for line in lines]
+    (*_, cmd, _auth, framing), *cuts = [tracer._parse_event_head(line) for line in lines]
+    assert framing == "whole" and pool_escapes.words(cmd, framing) == argv, cmd
+    for (*_, cut, _, how), line in zip(cuts, lines[1:]):
+        assert how == "cut" and len(line) < 8192 and _FRAMED.fullmatch(cut), (how, len(line), cut[-12:])
     shown = [e["cmd"] for e in tracer.stream_trace_events((tmp_path / "t.log").read_text().splitlines())]
-    assert len(element) > 100 or shown[0] == " ".join(argv), shown[0]
+    assert shown[0] == " ".join(argv), shown[0]
+
+
+def test_a_cmdline_the_hook_could_not_open_says_unread(tmp_path, hook):
+    """`ulimit -n 32` and every descriptor taken: the END record opens its log, never /proc/self/cmdline."""
+    fill = _program(tmp_path, FDFILL)
+    env = {"LD_PRELOAD": str(hook), "BST_TRACE_LOG": str(tmp_path / "t.log"), "BST_TRACE_ELEMENT": "e.bst"}
+    subprocess.run(["sh", "-c", f"ulimit -n 32; exec {fill}"], env=env, check=True)
+    [end] = _records(tmp_path / "t.log", "END ")
+    assert tracer._parse_event_head(end)[7:] == ("", None, "unread"), end
+    assert pool_escapes.width("", "unread") is None and pool_escapes.words("", "unread") == []
+
+
+FDFILL = "#include <fcntl.h>\n#include <unistd.h>\nint main(void){int l=-1,f;while((f=open(\"/dev/null\",0))>=0)l=f;close(l);return 0;}\n"
+THREAD = """#include <pthread.h>
+#include <stdlib.h>
+static void *run(void *a) { (void)a; exit(0); }
+int main(int c, char **v) {
+    pthread_attr_t at; pthread_t t;
+    pthread_attr_init(&at);
+    if (pthread_attr_setstacksize(&at, strtoul(v[1], 0, 0))) return 3;
+    pthread_create(&t, &at, run, 0); pthread_join(t, 0); return 1;
+}
+"""
+
+
+def test_the_end_record_runs_on_the_thread_stack_it_did_before(tmp_path, hook):
+    """A thread that calls `exit` runs the END record on its own stack: framing argv must not deepen it."""
+    thread = _program(tmp_path, THREAD)
+    env = {"LD_PRELOAD": str(hook), "BST_TRACE_LOG": str(tmp_path / "t.log"), "BST_TRACE_ELEMENT": "e.bst"}
+    done = subprocess.run([thread, str(STACK)], env=env, capture_output=True)
+    assert done.returncode == 0 and _records(tmp_path / "t.log", "END "), done
 
 
 def _relayed(tmp_path, hook, helper, make44, flags, mode="ceiling", top="make -j8", style="fd"):  # noqa: F811
@@ -71,14 +119,17 @@ def _unframed(log):
     """The same capture as a hook before UX-1554 wrote it: no `argv=`, words joined by spaces."""
     out = log.with_name("unframed.log")
     lines = log.read_text().splitlines(keepends=True)
-    hit = re.compile(r" argv=(whole|cut) cmd=(.*)$")
+    hit = re.compile(r" argv=(whole|cut|unread) cmd=(.*)$")
     out.write_text("".join(hit.sub(lambda m: " cmd=" + pool_escapes.display(m[2], m[1]), line) for line in lines))
     return out
 
 
-@pytest.mark.parametrize("flags, width", [(SPACED, 8), (LONG, 4)], ids=["spaced", "4 KB"])
-def test_a_relayed_make_is_no_escape_whatever_its_argv_holds(tmp_path, hook, helper, make44, flags, width):  # noqa: F811
-    log, ledger, tools = _relayed(tmp_path, hook, helper, make44, flags)
+@pytest.mark.parametrize(
+    "flags, width, style", [(SPACED, 8, "fd"), (LONG, 4, "fd"), (CUT, 2, "fifo")], ids=["spaced", "4 KB", "9 KB cut"]
+)
+def test_a_relayed_make_is_no_escape_whatever_its_argv_holds(tmp_path, hook, helper, make44, flags, width, style):  # noqa: F811
+    """The breaker's fd pool; the 9 KB case on a FIFO, where a make that widened would run 4 under `-j2`."""
+    log, ledger, tools = _relayed(tmp_path, hook, helper, make44, flags, style=style)
     escapes = tracer.read_jobserver_escapes(str(log), str(ledger)), tracer.read_jobserver_escapes(str(log))
     assert escapes == ({}, {}), escapes
     assert tools <= min(width, 4), tools
@@ -109,7 +160,7 @@ def _fold(rows, subpools=None):
 
 
 def test_a_cut_make_argv_reads_its_width_as_unknown():
-    """`make -j8 V0=...` cut at 4 KB: its last `-j` may be past the cut; named only by the pool it minted."""
+    """`make -j8 V0=...` cut or unread: its last `-j` may be past the cut; named only by the pool it minted."""
     cut = "make -j8 " + " ".join(f"V{i}=x" for i in range(9))
     root = (1, 0, "sh -c make", "3,4@1:1", "whole")
     assert _fold([root, (2, 1, cut, "3,4@1:1", "cut")]) == {}

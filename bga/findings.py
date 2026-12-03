@@ -2604,7 +2604,9 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
 
 def _escape_line(element: str, row: dict) -> str:
     width = f"width {row['width']}" if row.get('width') else "width unknown"
-    width += {"cut": ", argv cut at 4 KB", "unframed": ", argv read space-split"}.get(str(row.get('argv')), "")
+    width += {"cut": ", argv cut at 8 KB", "unread": ", argv unread", "unframed": ", argv read space-split"}.get(
+        str(row.get('argv')), ""
+    )
     parent = (row.get('parent') or {}).get('cmd') or 'no traced parent'
     cpu = row.get('descendant_cpu_us')
     spent = f"{cpu / 1e6:.2f} CPU seconds" if cpu is not None else "CPU unmeasured"

@@ -673,33 +673,65 @@ static void read_jobserver_auth(void) {
 }
 
 /* UX-1554: `cmd=`'s argv, words joined by one space, a byte that is whitespace, a control or `\` written
- * `\xHH`: a reader splits on ' ' and a word keeps its spaces. Returns 1 when `raw` or `out` cut it. */
-static int frame_argv(char *out, size_t cap, const char *raw, size_t n, int cut) {
+ * `\xHH`: a reader splits on ' ' and a word keeps its spaces. Streamed from /proc/self/cmdline into `out`
+ * (`cap` bytes, never an escape split): 0 whole, 1 cut, 2 unread. */
+#define ARGV_WHOLE 0
+#define ARGV_CUT 1
+#define ARGV_UNREAD 2
+static int frame_argv(char *out, size_t cap, size_t *len) {
     static const char hex[] = "0123456789abcdef";
+    char chunk[256];
     size_t at = 0;
-    if (!cut && n > 0 && raw[n - 1] == '\0') {
-        n--; /* the last word's terminator, not an empty word after it */
+    int sep = 0, state = ARGV_WHOLE;
+    *len = 0;
+    int cfd = open("/proc/self/cmdline", O_RDONLY);
+    if (cfd < 0) {
+        return ARGV_UNREAD;
     }
-    for (size_t i = 0; i < n; i++) {
-        unsigned char c = (unsigned char)raw[i];
-        int escaped = c != '\0' && (c <= ' ' || c == 0x7f || c == '\\');
-        if (at + (escaped ? 4 : 1) >= cap) {
-            cut = 1;
+    for (;;) {
+        ssize_t got = read(cfd, chunk, sizeof(chunk));
+        if (got <= 0) {
+            state = got < 0 ? ARGV_CUT : state;
             break;
         }
-        if (c == '\0') {
-            out[at++] = ' ';
-        } else if (escaped) {
-            out[at++] = '\\';
-            out[at++] = 'x';
-            out[at++] = hex[c >> 4];
-            out[at++] = hex[c & 15];
-        } else {
-            out[at++] = (char)c;
+        for (ssize_t i = 0; i < got && state == ARGV_WHOLE; i++) {
+            unsigned char c = (unsigned char)chunk[i];
+            if (c == '\0') {
+                if (sep) { /* an empty word: the separator before it */
+                    if (at + 1 > cap) {
+                        state = ARGV_CUT;
+                        break;
+                    }
+                    out[at++] = ' ';
+                }
+                sep = 1; /* written before the next word, so the last terminator is none */
+                continue;
+            }
+            int escaped = c <= ' ' || c == 0x7f || c == '\\';
+            if (at + (size_t)sep + (escaped ? 4 : 1) > cap) {
+                state = ARGV_CUT;
+                break;
+            }
+            if (sep) {
+                out[at++] = ' ';
+                sep = 0;
+            }
+            if (escaped) {
+                out[at++] = '\\';
+                out[at++] = 'x';
+                out[at++] = hex[c >> 4];
+                out[at++] = hex[c & 15];
+            } else {
+                out[at++] = (char)c;
+            }
+        }
+        if (state != ARGV_WHOLE) {
+            break;
         }
     }
-    out[at] = '\0';
-    return cut;
+    close(cfd);
+    *len = at;
+    return state;
 }
 
 static void write_trace_line(const char *event, double ts, int with_rusage) {
@@ -718,22 +750,6 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
         g_in_hook = outer;
         return;
     }
-    char raw[4096];
-    size_t n = 0;
-    int cut = 0;
-    int cfd = open("/proc/self/cmdline", O_RDONLY);
-    if (cfd >= 0) {
-        ssize_t got;
-        while (n < sizeof(raw) && (got = read(cfd, raw + n, sizeof(raw) - n)) > 0) {
-            n += (size_t)got;
-        }
-        char more;
-        cut = n == sizeof(raw) && read(cfd, &more, 1) == 1;
-        close(cfd);
-    }
-    char cmdline[6144];
-    cut = frame_argv(cmdline, sizeof(cmdline), raw, n, cut);
-
     /* UX-379: 160 fitted the six fields `UX-45`/`UX-63` wrote with
      * little to spare; twelve need more. Oversized on purpose -
      * `format_rusage` returns 0 when the line does not fit, which
@@ -759,36 +775,32 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
      * after cmd=". `argv=` says it is framed (`frame_argv`) and whole
      * or cut. Anything appended after `cmd=` would be unparseable. */
     char line[8192];
-    int len = snprintf(line, sizeof(line),
-                       "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s%s argv=%s cmd=%s\n",
-                       event, (int)g_pid, (int)getppid(), ts,
-                       g_element ? g_element : "unknown",
-                       g_invocation ? g_invocation : "none", rusage,
-                       with_rusage ? "" : g_jsauth, cut ? "cut" : "whole", cmdline);
-    size_t framed = strlen(cmdline);
-    if (len > 0 && (size_t)len >= sizeof(line) && framed > 0) {
-        /* A head too long for the line (an element's name): cut argv to fit, never mid-escape, and say so. */
-        size_t over = (size_t)len - (sizeof(line) - 1);
-        size_t keep = over < framed ? framed - over : 0;
-        for (size_t k = keep > 3 ? keep - 3 : 0; k < keep; k++) {
-            if (cmdline[k] == '\\') {
-                keep = k;
-                break;
-            }
+    int head = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s%s argv=whole cmd=",
+                        event, (int)g_pid, (int)getppid(), ts, g_element ? g_element : "unknown",
+                        g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth);
+    size_t len = 0;
+    if (head > 0 && (size_t)head + 16 < sizeof(line)) {
+        size_t framed;
+        int state = frame_argv(line + head, sizeof(line) - 1 - (size_t)head, &framed);
+        char *mark = line + head - strlen("whole cmd=");
+        if (state == ARGV_CUT) { /* `cut` is two bytes shorter than `whole` */
+            memcpy(mark, "cut cmd=", 8);
+            memmove(mark + 8, line + head, framed);
+            len = (size_t)head - 2 + framed;
+        } else if (state == ARGV_UNREAD) {
+            memcpy(mark, "unread cmd=", 11);
+            len = (size_t)(mark - line) + 11;
+        } else {
+            len = (size_t)head + framed;
         }
-        cmdline[keep] = '\0';
-        len = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s%s argv=cut cmd=%s\n",
-                       event, (int)g_pid, (int)getppid(), ts, g_element ? g_element : "unknown",
-                       g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth, cmdline);
+        line[len++] = '\n';
+    } else if (head > 0) {
+        /* A head past the line (an element's name): cut short, still one newline-ended record. */
+        len = sizeof(line) - 1;
+        line[len - 1] = '\n';
     }
     if (len > 0) {
-        /* Truncated by snprintf (an over-long cmdline) still ends in a
-         * newline, so a partial record can never swallow the next one. */
-        if ((size_t)len >= sizeof(line)) {
-            len = (int)sizeof(line) - 1;
-            line[len - 1] = '\n';
-        }
-        ssize_t written = write(fd, line, (size_t)len);
+        ssize_t written = write(fd, line, len);
         (void)written;
     }
     close(fd);

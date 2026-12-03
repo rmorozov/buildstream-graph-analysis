@@ -22,11 +22,13 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,7 +62,8 @@ static const char *g_ledger;
 static char g_pidns[256];
 static char g_subpool[64]; /* UX-1543: a relay's rows name its child pipe, `dev:ino`, and its width */
 static long g_width;
-static long g_want = -1, g_wait_ns; /* UX-1517: the next `acquire` row's demand and its wait */
+static long g_want = -1; /* UX-1517: the next `acquire` row's demand, and its wait: */
+static int64_t g_wait_ns; /* 64 bits where `long` is 32 (i686, armv7l): 2.15 s of ns wraps it */
 
 /* A write's own SIGPIPE or SIGXFSZ, blocked here, is its errno (EPIPE, EFBIG), never a signal held for the tool. */
 static ssize_t quiet_write(int fd, const void *buf, size_t n)
@@ -135,8 +138,9 @@ static int ledger_row(const char *kind, long tokens)
     snprintf(num, sizeof num, "\",\"pid\":%ld,\"tokens\":%ld", (long)getpid(), tokens);
     put(row, &n, num);
     if (g_want >= 0 && strcmp(kind, "acquire") == 0) {
-        snprintf(num, sizeof num, ",\"want\":%ld,\"got\":%ld,\"wait_s\":%ld.%09ld", g_want, tokens,
-                 g_wait_ns / 1000000000L, g_wait_ns % 1000000000L);
+        int64_t wait = g_wait_ns > 0 ? g_wait_ns : 0;
+        snprintf(num, sizeof num, ",\"want\":%ld,\"got\":%ld,\"wait_s\":%" PRId64 ".%09" PRId64, g_want, tokens,
+                 wait / INT64_C(1000000000), wait % INT64_C(1000000000));
         put(row, &n, num);
     }
     snprintf(num, sizeof num, ",\"t\":%ld.%09ld,\"inv\":\"", (long)ts.tv_sec, (long)ts.tv_nsec);
@@ -301,29 +305,29 @@ static long cpus(void)
     return n > 0 ? n : 1;
 }
 
-static long mono_ms(void)
+static int64_t mono_ms(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 /* UX-1517: one clock across sandboxes - a wall step never reads as a wait. */
-static long mono_ns(void)
+static int64_t mono_ns(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long)ts.tv_sec * 1000000000L + ts.tv_nsec;
+    return (int64_t)ts.tv_sec * INT64_C(1000000000) + ts.tv_nsec;
 }
 
 /* Up to `cap` bytes in one read, waiting at most `budget` ms for the first; another client's win is a retry.
  * `g_wait_ns` is first poll to the read that took them, or to the deadline. */
 static long take(int fd, char *buf, long cap, long budget)
 {
-    long start = mono_ns(), deadline = mono_ms() + budget;
+    int64_t start = mono_ns(), deadline = mono_ms() + budget;
     g_want = cap;
     for (;;) {
-        long left = deadline - mono_ms();
+        int64_t left = deadline - mono_ms();
         g_wait_ns = mono_ns() - start;
         if (left < 0)
             return 0;
@@ -402,7 +406,8 @@ static int usage(void)
 /* UX-1543: a relay's books. `bytes` are the parent tokens it holds, as read; `kept` are owed to the audit. */
 struct relay {
     int vault, own, audited, adaptive, quiet;
-    long width, held, kept, cap, floor, want_since; /* want_since: the first step that found demand unmet, or 0 */
+    long width, held, kept, cap, floor;
+    int64_t want_since; /* the first step that found demand unmet, or 0 */
     char *bytes;
     const char *gate;
 };

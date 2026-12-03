@@ -41,6 +41,44 @@ static int bga_stepped_clock(clockid_t id, struct timespec *ts)
 }
 #define clock_gettime bga_stepped_clock
 """
+#: `long` as 32 bits, the i686 and armv7l prebuilts' model: every header `token.c` reads first, then the type;
+#: CLOCK_MONOTONIC starts 1 s short of 2**31 ns, so a wait read through 32 bits anywhere crosses the wrap.
+LONG32 = """#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <poll.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+static int64_t bga_mono_base = -1;
+static int bga_monotonic_near_a_wrap(clockid_t id, struct timespec *ts)
+{
+    int r = clock_gettime(id, ts);
+    int64_t ns = (int64_t)ts->tv_sec * 1000000000 + ts->tv_nsec;
+    if (id != CLOCK_MONOTONIC || r != 0)
+        return r;
+    if (bga_mono_base < 0)
+        bga_mono_base = ns;
+    ns += (INT64_C(1) << 31) - 1000000000 - bga_mono_base; /* a signed 32-bit ns count wraps 1 s after the first read */
+    ts->tv_sec = (time_t)(ns / 1000000000);
+    ts->tv_nsec = (long)(ns % 1000000000);
+    return r;
+}
+#define clock_gettime bga_monotonic_near_a_wrap
+#define long int
+"""
 
 
 @pytest.fixture(scope="module")
@@ -51,17 +89,21 @@ def helper():
     return built
 
 
-@pytest.fixture(scope="module")
-def stepped_helper(tmp_path_factory):
-    """This tree's `token.c` with every CLOCK_REALTIME read stepped an hour past the one before."""
-    root = tmp_path_factory.mktemp("stepped")
-    header, out = root / "stepped.h", root / "bga-token"
-    header.write_text(STEPPED, encoding="utf-8")
+def _built_with(root, prelude):
+    """This tree's `token.c` built with `prelude` included before its first line."""
+    header, out = root / "prelude.h", root / "bga-token"
+    header.write_text(prelude, encoding="utf-8")
     cc, why = prebuilt.compiler()
     assert cc is not None, why
     built = subprocess.run([*prebuilt.token_argv(cc, str(out)), "-include", str(header)], capture_output=True)
     assert built.returncode == 0, built.stderr.decode(errors="replace")
     return str(out)
+
+
+@pytest.fixture(scope="module")
+def stepped_helper(tmp_path_factory):
+    """This tree's `token.c` with every CLOCK_REALTIME read stepped an hour past the one before."""
+    return _built_with(tmp_path_factory.mktemp("stepped"), STEPPED)
 
 
 def _sleeping_in(pid):
@@ -72,7 +114,7 @@ def _sleeping_in(pid):
         return None
 
 
-def _held_off(tmp_path, argv, mode, refill):
+def _held_off(tmp_path, argv, mode, refill, after=REFILL_S):
     """Run `argv` on an empty vault; once it sleeps waiting, write `refill` tokens `REFILL_S` later (none: never).
     Returns its rows and the seconds from first seeing it wait to the refill landing (None with no refill)."""
     calls = SLEEPS.get(platform.machine(), {}).get(mode)
@@ -91,7 +133,7 @@ def _held_off(tmp_path, argv, mode, refill):
             time.sleep(0.001)
         seen = time.monotonic()
         if refill:
-            while time.monotonic() < seen + REFILL_S:
+            while time.monotonic() < seen + after:
                 time.sleep(0.002)
             os.write(fd, b"+" * refill)
             held = time.monotonic() - seen
@@ -134,6 +176,17 @@ def test_a_wall_clock_step_is_not_a_wait(tmp_path, stepped_helper):
     row = _acquire(rows)
     assert release["t"] - row["t"] > 3000, "the wall clock stepped inside the helper"
     assert REFILL_S <= held <= row["wait_s"] <= held + POLL_S, (held, row)
+
+
+def test_a_wait_past_2_15_s_reads_back_where_long_is_32_bits(tmp_path_factory):
+    """Breaker, UX-1517: 2.15 s of nanoseconds wraps a 32-bit `long`; the row must still parse and read the wait."""
+    root = tmp_path_factory.mktemp("long32")
+    helper = _built_with(root, LONG32)
+    argv = [helper, "run", "--tool", "cc", "--cap", "1", "--budget-ms", "5000", "--", "true"]
+    rows, held = _held_off(root, argv, "run", 1, after=2.3)
+    row = _acquire(rows)
+    assert (row["want"], row["got"]) == (1, 1), row
+    assert held <= row["wait_s"] <= held + POLL_S, (held, row)
 
 
 def test_a_relays_lookahead_is_refill_latency_not_a_client_wait(tmp_path, helper):

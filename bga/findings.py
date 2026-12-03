@@ -2649,7 +2649,9 @@ def _pool_escape_finding(report: dict) -> list[dict]:
                 'element_count': len(escapes),
                 'escape_count': len(lines),
                 'widths': [r.get('width') for _e, r in lines],
-                'descendant_cpu_us': sum(cpu),
+                # Codex on #365: one unmeasured escape makes the total unknown, never a smaller number.
+                'descendant_cpu_us': sum(cpu) if len(cpu) == len(lines) else None,
+                'descendant_cpu_unmeasured': len(lines) - len(cpu),
             },
             step=_step(
                 f"Drop the -jN {first}'s build command or Makefile sets, so its make joins the pool it was handed."

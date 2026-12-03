@@ -69,6 +69,13 @@ pass  head         failures  fixed  filed
 
 Each pass attacked only the previous pass's fixes; the regressions fell 4, 2, 0.
 
+## Codex
+
+| Head | Finding | Answer |
+|---|---|---|
+| `012d45b36` | P1/P2: `-j0N` spellings escape; argv split on spaces | fixed in `UX-1554`; edges filed `UX-1559`..`UX-1564` |
+| `cdf782406` | P2: one unmeasured escape sums to a smaller CPU total | fixed: the total is unknown, `descendant_cpu_unmeasured` counts them (no-`sum` mutation: 1 failed) |
+
 ## CI
 
 Not run at this close. The gate is the session's (fixing guide §7a, step 7).

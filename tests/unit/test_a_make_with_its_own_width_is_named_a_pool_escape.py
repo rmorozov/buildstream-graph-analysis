@@ -218,3 +218,13 @@ def test_a_relays_pipe_is_read_off_its_process_with_no_ledger_row():
     assert _fold(rows) == {}
     script = [row if row[0] not in (3, 5) else (*row[:4], "/bin/sh ./make -j8", *row[5:]) for row in rows]
     assert _widths(_fold(script)) == {"e.bst": [8]}, "only the wrappers' own script is a relay"
+
+
+def test_an_unmeasured_escape_leaves_the_cpu_total_unknown():
+    rows = [ROOT, (3, 2, 0.1, 4.0, "make -j2", "5,5@9:100", 0.1), (4, 3, 0.2, 3.0, "cc a", "fifo:/g@9:7", 1.0)]
+    rows += [(5, 2, 5.0, 9.0, "make -j2", "5,5@9:100", 0.1), (6, 5, 5.1, None, "cc b", "fifo:/g@9:8", 1.0)]
+    escapes = _fold(rows)
+    assert [r["descendant_cpu_us"] is None for r in escapes["e.bst"]] == [False, True], escapes
+    [found] = findings._pool_escape_finding({"jobserver_escapes": escapes})
+    evidence = found["evidence"]
+    assert evidence["descendant_cpu_us"] is None and evidence["descendant_cpu_unmeasured"] == 1, evidence

@@ -72,6 +72,7 @@ task file, which is the only place it ever lived twice.
 | UX-1553 | [a relay's hold stats read one token per row while it holds N-1](UX-1553-a-relay-s-hold-stats-read-one-token-per-row-while-it-holds-n-1.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1554 | [the escape classifier reads argv from a space-joined 4096-byte line, so a relayed make reads as an escape](UX-1554-the-escape-classifier-reads-argv-from-a-space-joined-4096-byte-line-so-a-relayed-make-reads-as-an-escape.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1555 | [a ledger appended or rotated between the two passes changes the hold pairing](UX-1555-a-ledger-appended-or-rotated-between-the-two-passes-changes-the-hold-pairing.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1556 | [width_used misses a ninja not named ninja and work beside a background sub-make](UX-1556-width-used-misses-a-ninja-not-named-ninja-and-work-beside-a-background-sub-make.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

@@ -58,8 +58,16 @@ index         derived: `dev_close_task.py --counts` (printed, not committed)
 ## Breaker
 
 The breaker attacked `34f08c648` from its invariants: 9 failures and 2 suspects. The fix track landed 17 commits, fast-
-forwarded to `7190d9c25`, and fixed 11 findings and 6 merge seams. The breaker's second pass on `7190d9c25` is not in
-this close's record.
+forwarded to `7190d9c25`, and fixed 11 findings and 6 merge seams.
+
+```text
+pass  head         failures  fixed  filed
+2     7190d9c25    4         4      UX-1552 UX-1553 (suspects)
+3     0783a3280    5         2      UX-1554 UX-1555 (older than the round)
+4     3e14ba880    2         0      UX-1556 (older than the round); the hold key held 300 fuzz seeds
+```
+
+Each pass attacked only the previous pass's fixes; the regressions fell 4, 2, 0.
 
 ## CI
 

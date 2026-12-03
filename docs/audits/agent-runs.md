@@ -1104,6 +1104,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 184 | implementer | opus-5-5 | breaker pass 2 fixes: UX-1516, UX-1524, UX-1542, UX-1543 | unknown | unknown | unknown | unknown | merged; fixed 4 findings, S1 left for an owner call | — |
 | 184 | breaker | opus-5-5 | breaker pass 3 on 0783a3280 | unknown | unknown | unknown | unknown | 5 failures and 4 suspects; 2 regressions, 3 older filed as UX-1554, UX-1555 | — |
 | 184 | implementer | opus-5-5 | breaker pass 3 fixes: UX-1524, UX-1542 | unknown | unknown | unknown | unknown | merged; fixed 2 regressions | — |
+| 184 | breaker | opus-5-5 | breaker pass 4 on 3e14ba880 | unknown | unknown | unknown | unknown | 2 failures, older than the fixes, filed as UX-1556; the hold key held | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1116,7 +1117,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand and eighty-two rows already say: a researcher that reads a document
+What the one thousand and eighty-three rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

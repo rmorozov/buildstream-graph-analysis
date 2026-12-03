@@ -310,6 +310,36 @@ def test_a_row_appended_with_an_earlier_t_books_no_peak_to_another_hold():
     assert peaks(Growing()) == {"never": 0, "done": 1} == peaks(first), peaks(Growing())
 
 
+class _TicksThenHolds:
+    """`ticks` controller rows, then `ELEMENTS` holds: re-iterable, generated, so a million rows cost no file."""
+
+    def __init__(self, ticks):
+        self.ticks = ticks
+
+    def __iter__(self):
+        tick = {"t_us": T0_US, "busy_cores": 1.0, "psi_some10": None, "pool": 4, "action": "hold"}
+        yield from (tick for _ in range(self.ticks))
+        for n in range(ELEMENTS):
+            yield _wrapper("acquire", 10_000 + n, 1.0 + n, f"e{n:04d}.bst")
+            yield _wrapper("release", 10_000 + n, 2.0 + n, f"e{n:04d}.bst")
+
+
+def _holds_peak(ticks):
+    tracemalloc.start()
+    try:
+        assert summarize_jobserver_holds(_TicksThenHolds(ticks))["by_tool"]["make"]["holds"] == ELEMENTS
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+def test_a_million_rows_before_the_holds_cost_the_pairing_nothing():
+    """Breaker 184c #4: a hold keyed by its row's file position kept a byte per row up to the last acquire, 1.51x
+    `report_block`'s peak at 1M ticks; keyed by its acquire's count it keeps a byte per hold."""
+    small, large = _holds_peak(SMALL), _holds_peak(1_000_000)
+    assert large <= 1.1 * small, f"peak {small} B at {SMALL} ticks, {large} B at 1,000,000"
+
+
 def _escape_peak(tmp_path, rows):
     """`read_jobserver_escapes`' tracemalloc peak over a ledger of `rows` relay rows across 50 sub-pools."""
     ledger, log = tmp_path / f"relays-{rows}.jsonl", tmp_path / "plane2.log"

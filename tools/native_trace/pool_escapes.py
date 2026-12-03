@@ -28,6 +28,7 @@ _LOADER_VALUE_OPTIONS = frozenset(
 )
 _LOADER = re.compile(r"^ld(-linux)?[-.\w]*\.so(\.\d+)*$")
 _MAKES = frozenset({"make", "gmake"})
+_DRIVERS = _MAKES | {"ninja"}
 _CLOSED = re.compile(r"^-\d+,-\d+$")
 _DIGITS = re.compile(r"^[0-9]+$")
 UNLIMITED = "unlimited"
@@ -253,7 +254,10 @@ def _subtree(proc) -> list:
 
 
 def _peak(leaves: list, end=lambda p: p["end"]):
-    spans = [(p["start"], end(p)) for p in leaves]
+    return _spans_peak([(p["start"], end(p)) for p in leaves])
+
+
+def _spans_peak(spans: list):
     edges = sorted(edge for start, stop in spans if stop is not None for edge in ((start, 1), (stop, -1)))
     level = peak = 0
     for _ts, step in edges:
@@ -287,19 +291,32 @@ def _last_end(proc):
     return proc["end"] if proc["end"] is not None else max(ends, default=None)
 
 
-def _jobs_peak(under: list):
-    """The most jobs at once: a make's children that are no make themselves, each one slot; else the leaves.
+def _is_driver(cmd: str) -> bool:
+    """A make or a ninja: its children are the jobs, each one slot."""
+    argv = program_argv(cmd)
+    return bool(argv) and os.path.basename(argv[0]) in _DRIVERS
 
-    A job around a sub-make (`sh -c "cd sub && make"`) is none: its slot is that make's implicit token."""
-    jobs = [
-        p
-        for p in under
-        if p["parent"] is not None
-        and is_make(p["parent"]["cmd"])
-        and not is_make(p["cmd"])
-        and not any(is_make(q["cmd"]) for q in _subtree(p))
-    ]
-    return _peak(jobs, _last_end) if jobs else _peak([p for p in under if not p["children"]])
+
+def _job_spans(job) -> list:
+    """The job's life less its driver descendants' (`sh -c "cd sub && make"`): its slot is their implicit token then."""
+    end = _last_end(job)
+    spans, at = [], job["start"]
+    if end is None:
+        return spans
+    driven = sorted((q["start"], _last_end(q) or end) for q in _subtree(job) if _is_driver(q["cmd"]))
+    for start, stop in driven:
+        if start > at:
+            spans.append((at, min(start, end)))
+        at = max(at, stop)
+    return [*spans, (at, end)] if at < end else spans
+
+
+def _jobs_peak(under: list):
+    """The most jobs at once: a driver's children that are no driver themselves (`_job_spans`); else the leaves."""
+    jobs = [p for p in under if p["parent"] is not None and _is_driver(p["parent"]["cmd"]) and not _is_driver(p["cmd"])]
+    if not jobs:
+        return _peak([p for p in under if not p["children"]])
+    return _spans_peak([span for job in jobs for span in _job_spans(job)])
 
 
 def _classify(procs: list, subpools=None) -> list:

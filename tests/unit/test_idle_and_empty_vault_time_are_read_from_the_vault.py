@@ -109,7 +109,7 @@ def test_the_report_carries_both_next_to_conservation(tmp_path):
     pc.stop()
     os.write(vault, b"+++++")
     block = _pool_block(ledger)
-    assert block["token_seconds"] == {"idle_token_s": 0, "vault_empty_s": 2, "sampled_s": 4}
+    assert block["token_seconds"] == {"idle_token_s": 0, "vault_empty_s": 2, "sampled_s": 4, "proxy_empty_s": None}
     assert block["conservation"] is not None
 
 

@@ -120,7 +120,7 @@ a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 
 | Kind | Writer | File | Fields |
 |---|---|---|---|
-| `acquire` | wrapper client, relay | `token.c` | `tool`, `pid`, `tokens` (bytes read, possibly 0), `t`, `inv`, `pidns`, `element`. Opens a holder. A relay's (`tool` `make-relay`) also carries `subpool` (its pipe's `dev:ino`) and `width` (N), `tokens` 1: its rows under one key add, its holder the sum still open |
+| `acquire` | wrapper client, relay | `token.c` | `tool`, `pid`, `tokens` (bytes read, possibly 0), `t`, `inv`, `pidns`, `element`, `want`, `got`, `wait_s` (below). Opens a holder. A relay's (`tool` `make-relay`) also carries `subpool` (its pipe's `dev:ino`) and `width` (N), `tokens` 1: its rows under one key add, its holder the sum still open |
 | `release` | wrapper client | `token.c` | the `acquire` fields; `tokens` is what the helper holds at exit. Written before the bytes go back; closes the holder |
 | `unavailable` | wrapper client, relay | `token.c`, `_common.sh` | the `acquire` fields; the auth was not a pool the helper trusts, or the wrapper found no `$BGA_TOKEN`: the tool runs on its implicit token |
 | `admission_wait` | admission client | `bwrap_shim.py` | `element`, `pid`, `wait_us`, `t` |
@@ -141,6 +141,21 @@ a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 | `malformed_rows` | `Broker`, `AdmissionBroker` | `pool.py` | `file` (`decisions` or `requests`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost |
 | `error` | every worker loop, `PoolShutdown` | `pool.py` | `loop` (`pool`, `audit`, `broker`, `admission`, or `<loop>-stop`), `error` (cut at 200 characters), `t`, `repeats` when the same error recurred |
 | `final` | `PoolController`, `Broker` | `pool.py` | the books at stop, below |
+
+`UX-1517`: an `acquire` from `token.c` carries its wait. `want` is the tokens it asked for (`--cap`; a relay's 1),
+`got` the tokens read (`tokens`), `wait_s` seconds on `CLOCK_MONOTONIC`, one clock across sandboxes: `run`'s
+from its first poll of the vault to the read that took them, or to its deadline (`BGA_WRAPPER_ACQUIRE_MS`) with
+`got` 0. A process stopped (`SIGSTOP`) while it waits counts the stopped time too, past its deadline if need be:
+the clock runs while it does not. A relay's `wait_s` is refill latency, not a client's wait: from the first 10 ms
+step that found its pipe dry and took nothing to the step that read the parent token, whether or not make wanted
+a token then, reset when a token comes back into the pipe; a relay writes a row only for a token it read, so its
+`got` is `want`. Only the difference is recorded, never the two instants. The wait of a native `make` or
+`ninja` on the FIFO is not recorded. The report's `jobserver_waits` publishes per element `waits` (the clients')
+and `refill` (the relays' rows, those with a `subpool`), each the p50, p95 and max `wait_s` and the share of
+acquires with `got < want`; the broker's `final` row carries `proxy_empty_s`, per running element the seconds
+its proxy read empty after the grants at both ends of a 0.1 s tick, an endpoint estimate as `vault_empty_s` is:
+what happens between two ticks is unobserved, and an empty proxy no client wanted reads the same as one a
+client waited on.
 
 A `leaked` row from a sandbox exit has `pid: null` and never closes a
 holder; the audit's `leaked` row repeats `inv` and `pidns` so it closes the
@@ -230,7 +245,7 @@ The `final` row is the check. The controller's reads
 reads `vault == pool` with nothing `lent`, no `debt` and no `surplus`. A
 reader takes the last `final` row. Its fields: `source`, `ceiling`, `pool`,
 `vault`, `lent`, `debt`, `holders`, `outstanding`, `refills`, `surplus`,
-`balanced`, `unknown`, `idle_token_s`, `vault_empty_s`, `sampled_s`, `t`.
+`balanced`, `unknown`, `idle_token_s`, `vault_empty_s`, `sampled_s`, `t`; the broker's adds `proxy_empty_s`.
 `refills` splits the tokens written back by cause: `sandbox_exit`,
 `wrapper_audit`, `drain_back`.
 

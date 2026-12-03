@@ -75,6 +75,8 @@ def _write_holds(path, rows):
                 if 0 <= n < holds:
                     row = {"tool": "ninja", "pid": 10_000 + n, "inv": "i", "pidns": "p", "tokens": 1 + n % 4}
                     t = 1.79e9 + n * 0.01 + (0.025 + n % 7 * 0.001 if event == "release" else 0)
+                    if event == "acquire":  # UX-1517: waits stream in a pass of their own, after the holds
+                        row.update(want=4, got=row["tokens"], wait_s=n % 50 * 0.001)
                     out.write(json.dumps({"event": event, **row, "element": f"e{n % HOLD_ELEMENTS}.bst", "t": t}))
                     out.write("\n")
 

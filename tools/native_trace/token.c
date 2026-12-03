@@ -17,6 +17,7 @@
  * one idle and the memory gate is green), one row per parent token; `as
  * NAME -- cmd` execs cmd with argv[0] NAME. UX-1516: `check` prints the
  * auth `run` would judge, its verdict and the gate, and takes no token.
+ * UX-1517: an `acquire` row carries `want`, `got` and `wait_s`, on CLOCK_MONOTONIC.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -59,6 +60,7 @@ static const char *g_ledger;
 static char g_pidns[256];
 static char g_subpool[64]; /* UX-1543: a relay's rows name its child pipe, `dev:ino`, and its width */
 static long g_width;
+static long g_want = -1, g_wait_ns; /* UX-1517: the next `acquire` row's demand and its wait */
 
 /* A write's own SIGPIPE or SIGXFSZ, blocked here, is its errno (EPIPE, EFBIG), never a signal held for the tool. */
 static ssize_t quiet_write(int fd, const void *buf, size_t n)
@@ -130,8 +132,14 @@ static int ledger_row(const char *kind, long tokens)
     put(row, &n, kind);
     put(row, &n, "\",\"tool\":\"");
     put_json(row, &n, g_tool);
-    snprintf(num, sizeof num, "\",\"pid\":%ld,\"tokens\":%ld,\"t\":%ld.%09ld,\"inv\":\"", (long)getpid(), tokens,
-             (long)ts.tv_sec, (long)ts.tv_nsec);
+    snprintf(num, sizeof num, "\",\"pid\":%ld,\"tokens\":%ld", (long)getpid(), tokens);
+    put(row, &n, num);
+    if (g_want >= 0 && strcmp(kind, "acquire") == 0) {
+        snprintf(num, sizeof num, ",\"want\":%ld,\"got\":%ld,\"wait_s\":%ld.%09ld", g_want, tokens,
+                 g_wait_ns / 1000000000L, g_wait_ns % 1000000000L);
+        put(row, &n, num);
+    }
+    snprintf(num, sizeof num, ",\"t\":%ld.%09ld,\"inv\":\"", (long)ts.tv_sec, (long)ts.tv_nsec);
     put(row, &n, num);
     const char *inv = getenv("BST_TRACE_INVOCATION");
     put_json(row, &n, inv ? inv : "");
@@ -300,12 +308,23 @@ static long mono_ms(void)
     return (long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-/* Up to `cap` bytes in one read, waiting at most `budget` ms for the first; another client's win is a retry. */
+/* UX-1517: one clock across sandboxes - a wall step never reads as a wait. */
+static long mono_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long)ts.tv_sec * 1000000000L + ts.tv_nsec;
+}
+
+/* Up to `cap` bytes in one read, waiting at most `budget` ms for the first; another client's win is a retry.
+ * `g_wait_ns` is first poll to the read that took them, or to the deadline. */
 static long take(int fd, char *buf, long cap, long budget)
 {
-    long deadline = mono_ms() + budget;
+    long start = mono_ns(), deadline = mono_ms() + budget;
+    g_want = cap;
     for (;;) {
         long left = deadline - mono_ms();
+        g_wait_ns = mono_ns() - start;
         if (left < 0)
             return 0;
         struct pollfd p = {fd, POLLIN, 0};
@@ -315,6 +334,7 @@ static long take(int fd, char *buf, long cap, long budget)
         if (r <= 0)
             continue;
         ssize_t n = read(fd, buf, (size_t)cap);
+        g_wait_ns = mono_ns() - start;
         if (n > 0)
             return n;
         if (n == 0 || (errno != EAGAIN && errno != EINTR))
@@ -382,7 +402,7 @@ static int usage(void)
 /* UX-1543: a relay's books. `bytes` are the parent tokens it holds, as read; `kept` are owed to the audit. */
 struct relay {
     int vault, own, audited, adaptive, quiet;
-    long width, held, kept, cap, floor;
+    long width, held, kept, cap, floor, want_since; /* want_since: the first step that found demand unmet, or 0 */
     char *bytes;
     const char *gate;
 };
@@ -454,8 +474,15 @@ static void relay_give(struct relay *r)
 static void relay_take(struct relay *r)
 {
     char c;
-    if (r->held >= r->cap || read(r->vault, &c, 1) != 1)
+    if (r->held >= r->cap)
+        return; /* unreachable from relay_step: it takes only below N-1, or borrowing below cap */
+    if (!r->want_since)
+        r->want_since = mono_ns();
+    if (read(r->vault, &c, 1) != 1)
         return;
+    g_want = 1;
+    g_wait_ns = mono_ns() - r->want_since;
+    r->want_since = 0;
     if (ledger_row("acquire", 1) != 0) {
         if (give_back(r->vault, &c, 1) != 0)
             say("bga: %s: 1 token could not be written back\n", g_tool);
@@ -485,6 +512,8 @@ static void relay_step(struct relay *r)
     }
     if (idle == 0 && (r->held < r->width - 1 || borrow))
         relay_take(r);
+    else
+        r->want_since = 0; /* demand met: the next wait starts when the pipe next runs dry */
 }
 
 /* MAKEFLAGS less every auth and -j word, plus the child pipe's auth in the spelling the parent's was given, all
@@ -554,7 +583,7 @@ static int relay_serial(char **cmd, const char *path, const sigset_t *old, const
 /* `relay N`: a sub-pool of N-1 slots backed by the parent pool, one ledger row per parent token. */
 static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
 {
-    struct relay r = {-1, -1, 0, 1, 0, 0, 0, 0, 0, 0, NULL, NULL};
+    struct relay r = {-1, -1, 0, 1, 0, 0, 0, 0, 0, 0, 0, NULL, NULL};
     const char *argv0 = NULL;
     int i = 3;
     if (argc < 3 || parse_int(argv[2], argv[2] + strlen(argv[2]), CAP_MAX, &r.width) || r.width < 2)

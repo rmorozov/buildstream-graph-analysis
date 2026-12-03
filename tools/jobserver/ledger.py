@@ -512,6 +512,66 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
     }
 
 
+def _wait_row(row: dict) -> Optional[tuple]:
+    """`(want, got, wait_s)` of an `acquire` row's wait, `None` for one without it, `()` for a malformed one:
+    `want` 1 or more, `got` from 0 to `want` and equal to `tokens`, `wait_s` a finite number not below 0."""
+    if not any(key in row for key in ("want", "got", "wait_s")):
+        return None
+    want, got, tokens, wait = row.get("want"), row.get("got"), row.get("tokens"), _number(row.get("wait_s"))
+    if not (isinstance(want, int) and isinstance(got, int) and _count(want) and _count(got) and _count(tokens)):
+        return ()
+    if wait is None or wait < 0 or want < 1 or not 0 <= got <= want or got != tokens:
+        return ()
+    return want, got, float(wait)
+
+
+def summarize_jobserver_waits(ledger_rows: Iterable, pid_to_element: Optional[dict] = None) -> dict:
+    """UX-1517: per element, `waits` off its clients' `acquire` rows and `refill` off its relays' (a `subpool` row),
+    each `{acquires, p50_s, p95_s, max_s, short, short_share}` or `None`, beside `unmeasured`, `unmapped` and
+    `malformed` counts. A client's wait is the helper's first poll to its read or deadline, on CLOCK_MONOTONIC; a
+    relay's is how long its pipe went dry before a parent token refilled it, whether or not make wanted one then.
+    `short` counts acquires that read fewer tokens than they wanted (`got < want`). An `acquire` with no `wait_s`
+    (a shell or older helper's) is `unmeasured`, one no element owns `unmapped`, one `_wait_row` refuses
+    `malformed`. One streamed pass; its memory grows 8 bytes a measured acquire."""
+    groups: dict = {}
+    unmeasured = unmapped = malformed = 0
+    for row in ledger_rows or ():
+        if not isinstance(row, dict) or row.get("event") != "acquire":
+            continue
+        read = _wait_row(row)
+        if not read:
+            unmeasured += read is None
+            malformed += read == ()
+            continue
+        inv = str(row.get("inv") or "")
+        element = row.get("element") or (None if inv else (pid_to_element or {}).get(row.get("pid")))
+        if not isinstance(element, str):
+            unmapped += 1
+            continue
+        want, got, wait = read
+        key = (element, "waits" if row.get("subpool") is None else "refill")
+        group = groups.get(key) or groups.setdefault(key, {"seconds": array("d"), "short": 0})
+        group["seconds"].append(wait)
+        group["short"] += got < want
+    by_element: dict = {}
+    for (element, kind), group in sorted(groups.items()):
+        by_element.setdefault(element, {"waits": None, "refill": None})[kind] = _wait_stats(group)
+    return {"by_element": by_element, "unmeasured": unmeasured, "unmapped": unmapped, "malformed": malformed}
+
+
+def _wait_stats(group: dict) -> dict:
+    seconds, n = group["seconds"], len(group["seconds"])
+    median = _kth(seconds, n // 2) if n % 2 else (_kth(seconds, n // 2 - 1) + _kth(seconds, n // 2)) / 2
+    return {
+        "acquires": n,
+        "p50_s": round(median, 6),
+        "p95_s": round(_kth(seconds, math.ceil(0.95 * n) - 1), 6),
+        "max_s": round(max(seconds), 6),
+        "short": group["short"],
+        "short_share": group["short"] / n,
+    }
+
+
 #: `UX-1524`: hold edges a peak sweep holds back to read slightly out-of-order rows in `t` order.
 _PEAK_WINDOW = 16
 
@@ -806,6 +866,7 @@ def summarize_jobserver_books(path: Optional[str]) -> dict:
             "idle_token_s": final.get("idle_token_s"),
             "vault_empty_s": final.get("vault_empty_s"),
             "sampled_s": final.get("sampled_s"),
+            "proxy_empty_s": final.get("proxy_empty_s"),
         },
     }
 
@@ -922,4 +983,5 @@ def report_block(capture: dict) -> dict:
         block["jobserver_tokens_by_element"] = by_element
         block["jobserver_tokens_unmapped"] = unmapped
         block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))
+        block["jobserver_waits"] = summarize_jobserver_waits(rows, capture.get("pid_to_element"))
     return block

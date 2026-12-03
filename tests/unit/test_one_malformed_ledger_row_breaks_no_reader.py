@@ -31,7 +31,8 @@ GOOD = [
     {"event": "leaked", "tool": "ld", "pid": 9, "tokens": 1, "t": 2.0},
     {"event": "repaid", "element": "e.bst", "tokens": 1, "t": 2.5, "cause": "sandbox_exit"},
 ]
-HOLDER = '{"event":"acquire","tool":"bad","pid":8,"tokens":2,"t":1.0,"inv":"j","element":"x.bst","want":2,"got":2,"wait_s":0.5}'
+#: A holder on the projected element, so a reader that takes a bad row changes what `_read` sees.
+HOLDER = '{"event":"acquire","tool":"bad","pid":8,"tokens":2,"t":1.0,"inv":"j","element":"e.bst","want":2,"got":2,"wait_s":0.5}'
 #: UX-1517 breaker: a measured acquire with no element and no invocation reaches the waits reader's pid map.
 UNOWNED = '{"event":"acquire","tool":"cc","pid":%s,"tokens":1,"t":1.0,"want":1,"got":1,"wait_s":0.5}'
 BIG = "1" + "0" * 400
@@ -43,11 +44,13 @@ def _holder(**bad):
     return text + "".join(f', "{key}": {value}' for key, value in bad.items()) + "}"
 
 
+#: A hold reader takes these three (an absent `t`, a finite one, a count): they go to `x.bst`, off the projection.
+ELSEWHERE = '"x.bst"'
 #: One raw line each; the value is written as JSON text, so `1e400` reads back as inf and BIG as a 401-digit int.
 BAD = {
-    "t empty": _holder(t='""'),
+    "t empty": _holder(t='""', element=ELSEWHERE),
     "t 400 digits": _holder(t=BIG),
-    "t 1e308": _holder(t="1e308"),
+    "t 1e308": _holder(t="1e308", element=ELSEWHERE),
     "t inf": _holder(t="1e400"),
     "t string inf": _holder(t='"1e400"'),
     "t list": _holder(t="[1]"),
@@ -56,7 +59,7 @@ BAD = {
     "tokens string": _holder(tokens='"2"'),
     "tokens list": _holder(tokens="[2]"),
     "tokens inf": _holder(tokens="1e400"),
-    "tokens 400 digits": _holder(tokens=BIG),
+    "tokens 400 digits": _holder(tokens=BIG, element=ELSEWHERE),
     "pid list": _holder(pid="[8]"),
     "pid list, unowned wait": UNOWNED % "[8]",
     "pid dict, unowned wait": UNOWNED % '{"a": 1}',

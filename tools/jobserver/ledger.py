@@ -84,11 +84,7 @@ def _token_rows(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterat
         if event not in ("acquire", "release"):
             continue
         pid, tokens = row.get("pid"), row.get("tokens")
-        if pid is None or tokens is None:
-            continue
-        if not _scalar(pid) or not _count(tokens) or not _scalar(row.get("element"), True):
-            continue
-        if _seconds(row.get("t")) is None:
+        if pid is None or not _holder_row_ok(row):  # what the hold and wait readers refuse, this one refuses too
             continue
         inv = str(row.get("inv") or "")
         element = row.get("element") or (None if inv else (pid_to_element or {}).get(pid))

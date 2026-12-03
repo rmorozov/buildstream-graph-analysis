@@ -2384,14 +2384,21 @@ def _say_doctor(fields: dict, code: int) -> int:
     def get(key: str, n: int = 0) -> str:
         return (fields.get(key, []) + [''] * 3)[n]
 
+    width, _, pipe = (os.environ.get('BGA_TOKEN_RELAY') or '').partition('@')  # set by a relay for its make
+    width = width if width.isdigit() and pipe else ''
     lines = [f"auth     {get('auth') or '-'}  (the last --jobserver-auth/-fds word of MAKEFLAGS before `--`)"]
     if get('verdict') == 'trusted':
         idle = get('idle')
         said = plural(int(idle), 'token') if idle.isdigit() else f"{idle or '?'} tokens"
-        lines.append(f"verdict  trusted: one FIFO {get('fifo')}, {said} idle in it")
+        what = f"a relay's pipe {pipe} of width {width}" if width and get('fifo') == pipe else f"one FIFO {get('fifo')}"
+        lines.append(f"verdict  trusted: {what}, {said} idle in it")
     else:
         lines.append(f"verdict  refused: {get('verdict')} - a wrapped tool runs on its implicit token")
-    if not os.environ.get('BST_TRACE_JOBSERVER_LEDGER'):
+    if width:  # the relay unset the ledger for its subtree: its own rows count these tokens
+        lines.append(
+            f"capture  under a relay of width {width} (a make's own -j{width}), which writes this subtree's rows"
+        )
+    if not width and not os.environ.get('BST_TRACE_JOBSERVER_LEDGER'):
         lines.append("capture  not inside one (no BST_TRACE_JOBSERVER_LEDGER): no subpool policy or gate to read")
     else:
         policy = os.environ.get('BST_TRACE_JOBSERVER_SUBPOOL') or 'adaptive'

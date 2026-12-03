@@ -612,7 +612,10 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     int sig = pending(catch), status = 0;
     pid_t child = sig ? -1 : fork();
     if (child == 0) {
+        char relay[96];
+        snprintf(relay, sizeof relay, "%ld@%s", r.width, g_subpool);
         setenv("MAKEFLAGS", child_mf, 1);
+        setenv("BGA_TOKEN_RELAY", relay, 1); /* `N@dev:ino`: the doctor names the relay its pipe belongs to */
         unsetenv("BST_TRACE_JOBSERVER_LEDGER"); /* the subtree's tokens are the relay's: its rows alone count them */
         unsetenv("BST_TRACE_JOBSERVER_AUDITED");
         restore(old, chld);

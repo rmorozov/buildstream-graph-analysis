@@ -104,12 +104,12 @@ SIGKILL, at each: the vault holds 3 after all 142; a SIGTERM at `exit_group`, pa
 
 ### The verifier's hold, answered
 
-The 512-byte bound is the hook's buffer, kept: `AUTH_MAX` is 512, so a last word of 512 bytes or more is no pool
-to `run`, `relay` and `check` (`auth too long`) as to the hook (no `jsauth=`). The hook parses `R,W` with
-`fd_number`, digits only up to `INT_MAX`, as `parse_pair` does. `check` writes a control byte or `\` it echoes as
-`\xHH`; an unwritten answer is exit 3. The doctor reads only its five keys; no verdict, any other exit, or its own
-stdout refusing (ENOSPC) is exit 2. The verifier's `parity.py`: 22 of 25 agree; the 3 that differ are that script's
-artefacts (`splitlines()` splits `\v`/`\r`; it does not unescape).
+The 512-byte bound is the hook's buffer, kept: `AUTH_MAX` is 512, so a last word of 512 bytes or more is no pool to
+`run`, `relay` and `check` (`auth too long`) as to the hook (no `jsauth=`). The hook parses `R,W` with `fd_number`,
+digits only up to `INT_MAX`, as `parse_pair` does. `check` writes a control byte or `\` it echoes as `\xHH`; an
+unwritten answer is exit 3. The doctor reads only its five keys; no verdict, any other exit, or its own stdout
+refusing (ENOSPC) is exit 2. The verifier's `parity.py`: 22 of 25 agree; the 3 that differ are that script's artefacts
+(`splitlines()` splits `\v`/`\r`; it does not unescape).
 
 ```text
 $ bga-token check >/dev/full                                           rc=3
@@ -125,9 +125,9 @@ BST_TRACE_JOBSERVER_GATE=$'/a\nverdict\tpwned'                         gate     
 | F5 `AUTH_MAX` 4096 | refusals, parity | 2 failed, 5 passed |
 | F6 `put_text` escapes nothing | echoed value / unwritten answer | 1 failed, 6 passed |
 | F7 `check` ignores a failed flush; the doctor catches only `ValueError` | the same | 1 failed, 6 passed each |
+| Breaker 184: in a relayed recipe it said `not inside one` and `one FIFO`; the relay's `BGA_TOKEN_RELAY=N@dev:ino` dropped | relayed recipe: names the relay, width 3, its pipe | 1 failed |
 | reverted from copies | | 7 passed in 7.98s |
 
-**Deviation:** `hook.c`, `UX-1542`'s code, changed. Measured on make 4.3,
-`make -j2 'X=a --jobserver-auth=fifo:/evil' 'Y=a -- b'` passes the recipe
-`MAKEFLAGS=[ -j2 --jobserver-auth=3,4 -- Y=a\ --\ b X=a\ --jobserver-auth=fifo:/evil]`: `1f7ff9db5`'s hook wrote
-`jsauth=fifo:/evil`, this one `jsauth=3,4@15:12524932`, and `check` judges `3,4` (trusted).
+**Deviation:** `hook.c`, `UX-1542`'s code, changed. Measured on make 4.3, `make -j2 'X=a --jobserver-auth=fifo:/evil'
+'Y=a -- b'` passes the recipe `MAKEFLAGS=[ -j2 --jobserver-auth=3,4 -- Y=a\ --\ b X=a\ --jobserver-auth=fifo:/evil]`:
+`1f7ff9db5`'s hook wrote `jsauth=fifo:/evil`, this one `jsauth=3,4@15:12524932`, and `check` judges `3,4` (trusted).

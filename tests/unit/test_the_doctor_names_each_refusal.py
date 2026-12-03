@@ -9,6 +9,7 @@ the word `check` judges is the hook's START `jsauth=` word for the same MAKEFLAG
 
 import array
 import fcntl
+import json
 import os
 import re
 import shutil
@@ -147,6 +148,24 @@ def test_inside_a_capture_the_doctor_names_the_policy_and_the_gate(tmp_path, hel
     os.utime(gate, (1, 1))
     lines = _doctor(helper, flags, BST_TRACE_JOBSERVER_LEDGER=ledger, BST_TRACE_JOBSERVER_GATE=str(gate)).stdout
     assert "gate     stale" in lines and "subpool  adaptive  (" in lines, lines
+
+
+def test_inside_a_relayed_recipe_the_doctor_names_the_relay_and_its_width(tmp_path, helper, vault):
+    """Breaker, round 184: under a relay the ledger is unset and the auth is the relay's pipe - the doctor said
+    "not inside one" and "one FIFO". It names the relay, its width and its pipe, which its rows carry."""
+    _fd, path = vault
+    env = {k: v for k, v in jobserver_peak.clean_env([]).items() if not k.startswith("BST_TRACE_JOBSERVER")}
+    env.update(MAKEFLAGS=f" --jobserver-auth=fifo:{path}", PYTHONPATH=REPO, BST_TRACE_JOBSERVER_SUBPOOL="ceiling")
+    env["BST_TRACE_JOBSERVER_LEDGER"] = str(tmp_path / "ledger.jsonl")
+    doctor = [sys.executable, "-m", "bga.cli", "jobserver", "doctor", "--helper", helper]
+    argv = [helper, "relay", "3", "--mode", "ceiling", "--", *doctor]
+    done = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60)
+    [pipe] = {row["subpool"] for row in map(json.loads, (tmp_path / "ledger.jsonl").read_text().split())}
+    lines = done.stdout.splitlines()
+    assert done.returncode == 0 and re.fullmatch(
+        rf"verdict  trusted: a relay's pipe {pipe} of width 3, \d+ tokens? idle in it", lines[1]
+    ), done.stdout
+    assert lines[2].startswith("capture  under a relay of width 3 (") and lines[3].startswith("subpool  ceiling")
 
 
 def test_an_echoed_value_is_one_line_and_an_unwritten_answer_is_no_verdict(tmp_path, helper, vault):

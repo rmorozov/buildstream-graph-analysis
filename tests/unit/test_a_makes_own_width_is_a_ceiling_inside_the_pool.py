@@ -468,7 +468,9 @@ def _traced(tmp_path, helper, make44, jargs, case="rows", **makefile):
     return tracer.read_jobserver_escapes(log, ledger), tracer.read_jobserver_escapes(log)
 
 
-NEEDS_CC = pytest.mark.skipif(shutil.which("cc") is None and shutil.which("gcc") is None, reason="no C compiler")
+NEEDS_CC = pytest.mark.skipif(
+    shutil.which("cc") is None and shutil.which("gcc") is None, reason="no C compiler on PATH"
+)
 
 
 @NEEDS_CC

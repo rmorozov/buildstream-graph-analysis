@@ -5,16 +5,17 @@ The hook writes `argv=whole|cut|unread` before `cmd=` and each byte that is whit
 before); a line without `argv=` is an older capture, split on whitespace and said `unframed`. Real make 4.4.1
 under the wrapper and relay, pool of 4: `NINJAFLAGS='-v -j8'`, a 4 KB argv before `-j4` and a 9 KB one before
 `-j2` are no escape, at most min(N, 4) tools at once. A cut or unread make argv's width is unknown; a process
-on a relay's pipe is never an escape.
+on a relay's pipe is never an escape; the anonymizer classifies a framed word's pieces as an unframed line's.
 """
 
+import collections
 import re
 import shutil
 import subprocess
 
 import pytest
 
-from bga import findings
+from bga import anonymize, disclosure, findings
 from tests import jobserver_peak
 from tests.unit.test_a_makes_own_width_is_a_ceiling_inside_the_pool import _env, _makefile, _pool, helper, make44  # noqa: F401
 from tools import bst_native_build_tracer as tracer
@@ -174,3 +175,20 @@ def test_a_make_on_a_relays_pipe_is_never_an_escape_by_its_words():
     assert _fold([root, on_relay], {(1, 9): 8}) == {}
     [row] = _fold([root, (2, 1, on_relay[2], "3,4@1:1", None)])["e.bst"]
     assert (row["width"], row["argv"]) == (8, "unframed"), row
+
+
+CURL = "curl -H {} https://example.org/a"
+
+
+@pytest.mark.parametrize("framing", ["whole", None])
+def test_the_anonymizer_drops_a_credential_inside_a_framed_word(tmp_path, framing):
+    """Framed, `Authorization: Bearer sekrit123` is one word: its pieces are classified, its boundary kept."""
+    header = "Authorization:\\x20Bearer\\x20sekrit123" if framing else "Authorization: Bearer sekrit123"
+    mark = f" argv={framing}" if framing else ""
+    line = f"START pid=1 ts=1.0{mark} cmd={CURL.format(header)}\n"
+    counts: collections.Counter = collections.Counter()
+    pmap = anonymize.PseudonymMap(str(tmp_path / "map.json"))
+    out = anonymize.tokenize_line(line, b"k" * 32, pmap, disclosure.VOCABULARIES["binary"].allowed, counts=counts)
+    cmd = out.rstrip("\n").split(" cmd=", 1)[1]
+    assert "sekrit123" not in out and counts["F credential"] == 1, out
+    assert len(pool_escapes.words(cmd, framing)) == (4 if framing else 6), cmd

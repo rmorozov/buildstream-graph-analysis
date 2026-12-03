@@ -10,7 +10,7 @@ import subprocess
 
 import pytest
 
-from tests import jobserver_peak
+from tests import jobserver_peak, wrapper_argv_shapes
 
 WRAPPERS = jobserver_peak.WRAPPERS
 pytestmark = pytest.mark.timeout(240)
@@ -25,15 +25,8 @@ build all: phony p1 p2 p3 p4
 build normal: phony p1 p2 p3 p4
 build -t: phony p1 p2 p3 p4
 """
-# (the recipe's argv, the directory holding build.ninja)
-CASES = [
-    ("-C -j8 all", "-j8"),
-    ("-C -t all", "-t"),
-    ("-vC -j8 all", "-j8"),
-    ("-vj8 all", "."),
-    ("-- normal", "."),
-    ("-- -t", "."),
-]
+# (the recipe's argv, the directory holding build.ninja): UX-1513's pinned ninja shapes
+CASES = wrapper_argv_shapes.NINJA_CASES
 
 
 def _ninja(version, bin_dir):

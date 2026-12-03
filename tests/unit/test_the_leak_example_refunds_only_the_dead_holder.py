@@ -22,11 +22,12 @@ import pytest
 import yaml
 
 from bga.cli import resolve_jobserver_ceiling
-from tools.jobserver import pool
+from tests import jobserver_harness
+from tools.jobserver import controller as controller_mod
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE = REPO / "examples/18-jobserver-leak"
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 RUNNER = "pid:[4026531836]"
 SANDBOX = "pid:[4026532999]"
 
@@ -128,7 +129,7 @@ def test_a_sandbox_the_capture_never_recorded_does_not_join():
 
 
 def test_the_audit_interval_it_counts_in_is_the_pools():
-    assert check_leak.AUDIT_INTERVAL_S == pool.JOBSERVER_AUDIT_INTERVAL_S
+    assert check_leak.AUDIT_INTERVAL_S == controller_mod.JOBSERVER_AUDIT_INTERVAL_S
 
 
 def _main(tmp_path, capsys, rows):
@@ -200,7 +201,7 @@ def _run_example(tmp_path, cores):
     shutil.copytree(EXAMPLE / "files/leak", work)
     ledger = tmp_path / "ledger.jsonl"
     paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem")}
-    controller = pool.PoolController(fd, ceiling, capacity=10**6, ledger_path=str(ledger), psi_paths=paths)
+    controller = controller_mod.PoolController(fd, ceiling, capacity=10**6, ledger_path=str(ledger), psi_paths=paths)
     env = {
         **os.environ,
         "PATH": f"{WRAPPERS}{os.pathsep}{os.environ['PATH']}",
@@ -288,8 +289,8 @@ def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, m
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
     monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)
     monkeypatch.setattr(tracer.subprocess, "Popen", _Sandbox)
-    monkeypatch.setattr(pool, "_PSI_CPU_PATH", str(tmp_path / "no-psi"))
-    monkeypatch.setattr(pool, "_PSI_MEMORY_PATH", str(tmp_path / "no-mem"))
+    jobserver_harness.patch_actors(monkeypatch, "_PSI_CPU_PATH", str(tmp_path / "no-psi"))
+    jobserver_harness.patch_actors(monkeypatch, "_PSI_MEMORY_PATH", str(tmp_path / "no-mem"))
     (tmp_path / "proj").mkdir()
     graph_kinds, deps = _example_graph()
     ledger = tmp_path / "ledger.jsonl"
@@ -302,5 +303,5 @@ def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, m
     rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
     finals = {row["source"]: row for row in rows if row.get("event") == "final"}
     assert list(finals) == (["controller", "broker"] if brokered else ["controller"]), finals
-    assert (finals["controller"]["unknown"] == pool._BROKERS_VERDICT) is brokered, "one auditor, never none"
+    assert (finals["controller"]["unknown"] == controller_mod._BROKERS_VERDICT) is brokered, "one auditor, never none"
     assert _check(rows, {str(os.getpid()), _Sandbox.gone}, os.readlink("/proc/self/ns/pid")) == [], rows

@@ -17,7 +17,7 @@ import sys
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 SHELLS = [
     pytest.param(sh, marks=pytest.mark.skipif(not shutil.which(sh), reason="this shell is not installed on the host"))
     for sh in ("dash", "bash")

@@ -130,8 +130,8 @@ def _literal(node):
 def _written_causes():
     """Every string literal a controller step or the memory gate puts in the cause position."""
     causes = set()
-    pool = ast.parse((REPO / "tools/jobserver/pool.py").read_text(encoding="utf-8"))
-    controller = next(n for n in pool.body if isinstance(n, ast.ClassDef) and n.name == "PoolController")
+    module = ast.parse((REPO / "tools/jobserver/controller.py").read_text(encoding="utf-8"))
+    controller = next(n for n in module.body if isinstance(n, ast.ClassDef) and n.name == "PoolController")
     for method in (n for n in controller.body if isinstance(n, ast.FunctionDef)):
         if method.name not in ("tick", "_handle_overload", "_handle_underload"):
             continue

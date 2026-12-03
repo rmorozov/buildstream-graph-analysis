@@ -8,8 +8,8 @@ import json
 import os
 
 from tools import jobserver
+from tools.jobserver._io import capped_width, opening_seed
 from tools.jobserver.memory import MemoryGate, opening_share
-from tools.jobserver.pool import capped_width, opening_seed
 
 GB = 1 << 30
 PAGE = os.sysconf("SC_PAGE_SIZE")

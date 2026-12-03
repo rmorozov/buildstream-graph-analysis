@@ -16,8 +16,9 @@ from array import array
 from collections.abc import Iterable, Iterator
 from typing import Optional
 
+from ._io import _PSI_CPU_PATH, _PSI_MEMORY_PATH
 from ._jsonl import iter_jsonl_rows, jsonl_rows
-from .pool import _PSI_CPU_PATH, _PSI_MEMORY_PATH, REVERSAL_TICKS
+from .controller import REVERSAL_TICKS
 
 #: `UX-892`: how many points one element's width series may publish.
 #: `UX-297`'s rule - the report carries reductions and the raw rows stay
@@ -236,7 +237,7 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
 
 
 def _held(held: dict, event: str, holder: tuple, tokens: int) -> bool:
-    """One row applied to `{holder: tokens}`, as `pool._HolderTail` reads it: a relay's rows (a 4-part
+    """One row applied to `{holder: tokens}`, as `audit._HolderTail` reads it: a relay's rows (a 4-part
     key) add and subtract one token each, a wrapper's `acquire` sets its holder and its `release` ends it.
     False for a release of nothing held."""
     relay = len(holder) > 3
@@ -419,7 +420,7 @@ class _Pairing:
             yield ("open", hold)
         elif self.opens.get(holder):
             # A release closes one hold; an audit's `leaked` or `closed` row every hold its tokens cover, at least
-            # one - a relay's N one-token acquires are refunded by one row (`pool._HolderTail` closes them alike).
+            # one - a relay's N one-token acquires are refunded by one row (`audit._HolderTail` closes them alike).
             left = row.get("tokens") if row["event"] != "release" and _count(row.get("tokens")) else 0
             while True:
                 hold = self.opens[holder].pop(0)

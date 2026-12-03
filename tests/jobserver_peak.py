@@ -12,7 +12,7 @@ import subprocess
 from tools import compat_clients
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 
 
 def fake_tool(bin_dir, name, log, sleep=0.3, auth_log=None):

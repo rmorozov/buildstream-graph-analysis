@@ -8,7 +8,8 @@ has no pool of its own, so its own guard uses none either."""
 import json
 import os
 
-from tools.jobserver.pool import AdmissionBroker, create_jobserver_proxies, open_jobserver
+from tools.jobserver._io import create_jobserver_proxies, open_jobserver
+from tools.jobserver.admission import AdmissionBroker
 
 
 def _readable(fd) -> int:

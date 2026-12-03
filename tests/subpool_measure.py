@@ -26,7 +26,8 @@ sys.path.insert(0, str(REPO))
 from tests import jobserver_peak, token_fault
 
 GUARD = "tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py"
-C, SH, POOL = "tools/native_trace/token.c", "tools/native_trace/wrappers/_common.sh", "tools/jobserver/pool.py"
+C, SH = "tools/jobserver/client/token.c", "tools/jobserver/client/wrappers/_common.sh"
+AUDIT, CONTROLLER = "tools/jobserver/audit.py", "tools/jobserver/controller.py"
 #: name -> (file, text, its mutation, the guard's -k)
 MUTATIONS = {
     "prefill-n-1": (
@@ -54,7 +55,7 @@ MUTATIONS = {
         "if False:",
         "classifier",
     ),
-    "holders-do-not-sum": (POOL, 'if "subpool" in row and event in ("acquire", "release"):', "if False:", "sigkilled"),
+    "holders-do-not-sum": (AUDIT, 'if "subpool" in row and event in ("acquire", "release"):', "if False:", "sigkilled"),
     "refused-acquire-kept": (
         C,
         '        if (give_back(r->vault, &c, 1) != 0)\n            say("bga: %s: 1 token could not be written back\\n", g_tool);\n        return;',
@@ -80,12 +81,12 @@ MUTATIONS = {
         "twenty_deep",
     ),
     "gate-always-green": (
-        POOL,
+        CONTROLLER,
         'handle.write("red\\n" if red else "green\\n")',
         'handle.write("green\\n")',
         "gate_file or planned",
     ),
-    "plan-gate-unarmed": (POOL, "if self.gate_memory is None and planned:", "if False:", "planned"),
+    "plan-gate-unarmed": (CONTROLLER, "if self.gate_memory is None and planned:", "if False:", "planned"),
     "wrapper-default-ceiling": (
         SH,
         "${BST_TRACE_JOBSERVER_SUBPOOL:-adaptive}",

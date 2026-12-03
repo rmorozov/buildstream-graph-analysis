@@ -16,17 +16,20 @@ import types
 import pytest
 
 from tests import jobserver_harness
-from tools.jobserver import pool
+from tools.jobserver import _io
+from tools.jobserver import audit as audit_mod
+from tools.jobserver import broker as broker_mod
+from tools.jobserver import controller as controller_mod
 from tools.native_trace import bwrap_shim
 
 CEILING = 6
 
 
 def _broker(tmp_path, elements=("a.bst", "b.bst", "c.bst")):
-    path, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), dict.fromkeys(elements, "make"))
+    path, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), dict.fromkeys(elements, "make"))
     ledger = tmp_path / "ledger.jsonl"
-    broker = pool.Broker(vault, proxies, {e: i for i, e in enumerate(elements)}, ledger_path=str(ledger))
+    broker = broker_mod.Broker(vault, proxies, {e: i for i, e in enumerate(elements)}, ledger_path=str(ledger))
     return broker, vault, proxies, ledger
 
 
@@ -46,7 +49,7 @@ class TestASurplusReturnIsNotMinted:
         assert broker.granted["a.bst"] == CEILING - 1
         os.write(proxies["a.bst"], b"+++")
         broker.note_done("a.bst")
-        assert pool._readable_tokens(vault) == CEILING - 1
+        assert _io._readable_tokens(vault) == CEILING - 1
         assert [row["tokens"] for row in _rows(ledger, "surplus")] == [3]
         assert broker.surplus == 3
 
@@ -55,17 +58,17 @@ class TestASurplusReturnIsNotMinted:
         broker.note_running("a.bst")
         broker.tick()
         broker.note_done("a.bst")
-        assert pool._readable_tokens(vault) == CEILING - 1
+        assert _io._readable_tokens(vault) == CEILING - 1
         assert _rows(ledger, "surplus") == []
         assert broker.surplus == 0
 
 
 class TestThePoolControllerNamesAVaultAboveItsPool:
     def _controller(self, tmp_path):
-        path, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+        path, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
         ledger = tmp_path / "ledger.jsonl"
         paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem")}
-        pc = pool.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(ledger), psi_paths=paths)
+        pc = controller_mod.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(ledger), psi_paths=paths)
         return pc, vault, ledger
 
     def test_an_inflated_vault_writes_one_surplus_row_per_growth(self, tmp_path):
@@ -154,8 +157,8 @@ def test_a_failed_ledger_read_at_stop_writes_an_unknown_final_row(tmp_path, monk
 
     harness.stop(fault=eio)
     rows = [(row["source"], row["balanced"], row["unknown"]) for row in harness.final_rows()]
-    clean = [] if solo else [("controller", None, pool._BROKERS_VERDICT)]  # its own read was clean
-    assert rows == [*clean, ("controller" if solo else "broker", None, pool._UNTAILED)]
+    clean = [] if solo else [("controller", None, controller_mod._BROKERS_VERDICT)]  # its own read was clean
+    assert rows == [*clean, ("controller" if solo else "broker", None, _io._UNTAILED)]
 
 
 def test_a_controller_that_cannot_read_the_ledger_leaves_the_broker_its_verdict(tmp_path, monkeypatch):
@@ -174,7 +177,7 @@ def test_a_controller_that_cannot_read_the_ledger_leaves_the_broker_its_verdict(
     controller, broker = harness.final_rows()
     assert (controller["source"], controller["unknown"], controller["holders"]) == (
         "controller",
-        pool._BROKERS_VERDICT,
+        controller_mod._BROKERS_VERDICT,
         None,
     )
     assert controller["pool"] is not None and controller["vault"] is not None
@@ -194,14 +197,14 @@ def test_a_controller_that_cannot_read_the_ledger_leaves_the_broker_its_verdict(
 )
 def test_a_ledger_that_existed_is_never_read_as_empty_once_deleted(tmp_path, monkeypatch, steps, answer):
     """UX-1528 review: existence is the path's, not a good read's; only a never-written ledger holds no acquire."""
-    path, tail = tmp_path / "ledger.jsonl", pool._HolderTail(str(tmp_path / "ledger.jsonl"))
+    path, tail = tmp_path / "ledger.jsonl", audit_mod._HolderTail(str(tmp_path / "ledger.jsonl"))
     row = {"event": "acquire", "tool": "make", "pid": 7, "tokens": 3, "inv": "", "pidns": "", "element": ""}
     if steps:
         path.write_text(json.dumps(row) + "\n")
     for step in steps:
         if step == "eio":
-            monkeypatch.setattr(
-                pool, "open", lambda *_a, **_k: (_ for _ in ()).throw(OSError(5, "injected")), raising=False
+            jobserver_harness.patch_actors(
+                monkeypatch, "open", lambda *_a, **_k: (_ for _ in ()).throw(OSError(5, "injected"))
             )
             assert tail.refresh() is None
             monkeypatch.undo()
@@ -264,7 +267,7 @@ def test_a_leaked_row_closes_a_reused_host_key_whole(tmp_path):
     ]
     ledger = tmp_path / "ledger.jsonl"
     ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    assert pool._HolderTail(str(ledger)).refresh() == {}
+    assert audit_mod._HolderTail(str(ledger)).refresh() == {}
 
 
 def test_a_sandbox_holders_key_reused_by_another_sandbox_is_repaid_by_its_exit_alone(tmp_path, monkeypatch):
@@ -421,7 +424,7 @@ def test_1523_a_live_holder_of_another_euid_is_refunded(tmp_path, monkeypatch):
 
 def _unsure(monkeypatch):
     """Liveness that cannot tell (`kill` refused): a marker alone ends a sandbox."""
-    monkeypatch.setattr(pool, "_holder_is_gone", lambda *_args, **_kwargs: False)
+    jobserver_harness.patch_actors(monkeypatch, "_holder_is_gone", lambda *_args, **_kwargs: False)
 
 
 @pytest.mark.parametrize(
@@ -472,12 +475,12 @@ def test_a_decisions_file_unreadable_for_ten_polls_applies_the_exits_it_held(tmp
     harness.admit("a.bst", via=None)
     harness.exit_sandbox("a.bst")
     sandbox = ("a.bst", harness.sandboxes["a.bst"].nonce)
-    for poll in range(1, pool._UNREAD_POLLS + 1):
+    for poll in range(1, broker_mod._UNREAD_POLLS + 1):
         harness.run_to("broker", "open", "_read_rows", fault="EIO")
         harness.tick("broker")
-        assert (sandbox in harness.broker._done_seen) == (poll == pool._UNREAD_POLLS)
+        assert (sandbox in harness.broker._done_seen) == (poll == broker_mod._UNREAD_POLLS)
     assert [(row["polls"], row["markers"]) for row in _rows(pathlib.Path(harness.ledger), "decisions_unread")] == [
-        (pool._UNREAD_POLLS, 1)
+        (broker_mod._UNREAD_POLLS, 1)
     ]
     harness.tick("broker")  # the row read late: running for one poll, until the liveness test ends it
     harness.tick("broker")
@@ -488,10 +491,10 @@ def test_a_decisions_file_unreadable_for_ten_polls_applies_the_exits_it_held(tmp
 
 def test_an_absent_decisions_file_holds_no_exit(tmp_path):
     """UX-1529 review: no decisions file yet is no row yet, never an unreadable one."""
-    _path, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    _path, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
     scratch = {"decisions": str(tmp_path / "absent.jsonl"), "proxies_dir": str(tmp_path / "px")}
-    broker = pool.Broker(vault, proxies, {"a.bst": 0}, scratch=scratch)
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 0}, scratch=scratch)
     broker.note_running("a.bst")
     (tmp_path / "px" / "a.bst.0123456789abcdef.done").touch()
     broker.poll()
@@ -525,7 +528,7 @@ def test_the_shims_marker_names_the_sandbox_the_broker_reads(tmp_path, monkeypat
     monkeypatch.setenv("BST_TRACE_PROXY_DIR", str(tmp_path))
     _fifo, done = bwrap_shim._element_proxy_paths(element, False, nonce)
     assert os.path.dirname(done) == str(tmp_path)
-    assert pool._done_marker(os.path.basename(done)) == (element, nonce)
+    assert _io._done_marker(os.path.basename(done)) == (element, nonce)
     rows = tmp_path / "decisions.jsonl"
     bwrap_shim.record_jobserver_decision(str(rows), [], element, None, kind_context={"nonce": nonce})
     assert json.loads(rows.read_text().strip())["nonce"] == nonce
@@ -536,18 +539,18 @@ def test_the_shims_row_carries_its_own_start_time(tmp_path):
     test reads for its pid - this process's, here, since the shim writes from its own pid."""
     rows = tmp_path / "decisions.jsonl"
     bwrap_shim.record_jobserver_decision(str(rows), [], "a.bst", None, kind_context={"nonce": "0" * 16})
-    assert json.loads(rows.read_text().strip())["start"] == pool._start_time(os.getpid()) is not None
+    assert json.loads(rows.read_text().strip())["start"] == audit_mod._start_time(os.getpid()) is not None
 
 
 def test_each_shim_draws_its_own_nonce():
     """UX-1530 review: the nonce `main` passes to both the decision row and the marker."""
     nonces = {bwrap_shim._resolve_kind_and_probe("a.bst", None, None, None, "/bin/true")["nonce"] for _ in range(2)}
-    assert len(nonces) == 2 and all(pool._done_marker(f"a.bst.{nonce}.done") for nonce in nonces)
+    assert len(nonces) == 2 and all(_io._done_marker(f"a.bst.{nonce}.done") for nonce in nonces)
 
 
 @pytest.mark.parametrize("name", ["a.bst.done", "a.123.done", "a.bst.0123456789ABCDEF.done", "a." + "١" * 16 + ".done"])
 def test_a_marker_without_a_nonce_is_no_marker(name):
-    assert pool._done_marker(name) is None
+    assert _io._done_marker(name) is None
 
 
 def test_concurrent_sandboxes_of_one_element_drain_its_proxy_once_both_exit(tmp_path, monkeypatch):
@@ -572,7 +575,7 @@ def test_concurrent_sandboxes_of_one_element_drain_its_proxy_once_both_exit(tmp_
 def test_the_walk_exits_one_of_two_live_sandboxes_of_an_element(tmp_path, monkeypatch):
     """UX-1530 review: the walk's twins are real sandboxes, so an exit that leaves another live is walked."""
     kept = []
-    real = pool.Broker._exit_once
+    real = broker_mod.Broker._exit_once
 
     def counted(self, element, nonce):
         kept.append(len(self._live.get(element, {})) > 1 and nonce in self._live[element])
@@ -580,7 +583,7 @@ def test_the_walk_exits_one_of_two_live_sandboxes_of_an_element(tmp_path, monkey
 
     for seed in range(20):
         with monkeypatch.context() as patch:
-            patch.setattr(pool.Broker, "_exit_once", counted)
+            patch.setattr(broker_mod.Broker, "_exit_once", counted)
             jobserver_harness.walk(tmp_path / str(seed), patch, seed)
         if any(kept):
             break
@@ -857,7 +860,7 @@ def test_a_shim_whose_request_row_is_refused_does_not_wait_on_the_fifo(tmp_path,
     try:
         os.write(keeper, b"+")  # another request's grant
         assert bwrap_shim._admitted_via_broker(str(tmp_path), "a.bst", 7, timeout_s=1.0) is False
-        assert pool._count_tokens(keeper) == 1  # left for the request it was granted to
+        assert _io._count_tokens(keeper) == 1  # left for the request it was granted to
     finally:
         os.close(keeper)
 
@@ -869,7 +872,7 @@ _PATH = "a path string: no syscall"
 _UNPAUSED = "the virtual /proc answers it unpaused: another euid's process is the listing's `foreign` fault"
 _CLOSE = "patched to record the close: no token moves at one"
 
-#: Every syscall-shaped call in `pool.py` - `os.*`, `fcntl.*`, `select.*`, `open` - by (qualname, call): how
+#: Every syscall-shaped call in the actor modules - `os.*`, `fcntl.*`, `select.*`, `open` - by (qualname, call): how
 #: many, and how the walk meets it. A site not named here, or named with another count, is red.
 _SITES = {
     ("<module>", "os.sysconf"): (1, "import time: a constant"),
@@ -945,7 +948,8 @@ def _syscall_sites():
                     found[(scope, call)] = found.get((scope, call), 0) + 1
             visit(child, inner)
 
-    visit(ast.parse(pathlib.Path(pool.__file__).read_text()), "<module>")
+    for module in jobserver_harness.ACTORS:
+        visit(ast.parse(pathlib.Path(module.__file__).read_text()), "<module>")
     return found
 
 

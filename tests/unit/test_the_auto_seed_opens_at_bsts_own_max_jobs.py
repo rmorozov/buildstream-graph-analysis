@@ -10,7 +10,7 @@ import os
 from bga import cli
 from tools import bst_native_build_tracer as tracer
 from tools import jobserver
-from tools.jobserver.pool import opening_seed
+from tools.jobserver._io import opening_seed
 
 GB = 1 << 30
 PAGE = os.sysconf("SC_PAGE_SIZE")

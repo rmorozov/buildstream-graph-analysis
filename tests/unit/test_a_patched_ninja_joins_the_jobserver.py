@@ -9,7 +9,7 @@ import pathlib
 import subprocess
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 NEEDLE = "# ninja: warning: -jN forced on command line; ignoring GNU make jobserver.\n"
 # Prints argv and MAKEFLAGS, then whether fd 9 reads a token from the pool.
 REPORT = """case " $* " in *" --version "*) echo 1.10.2; exit 0 ;; *" --help "*) exit 0 ;; esac

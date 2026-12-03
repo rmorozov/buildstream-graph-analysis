@@ -10,7 +10,8 @@ import threading
 
 import pytest
 
-from tools.jobserver import pool
+from tests import jobserver_harness
+from tools.jobserver import _io
 from tools.jobserver.lifecycle import Pool, PoolSpec
 
 ELEMENTS = {f"e{i}.bst": "cmake" for i in range(4)}
@@ -36,7 +37,7 @@ def _spec(tmp_path) -> PoolSpec:
 
 
 def test_1535_a_second_interrupt_inside_close_leaves_every_fifo_fd_open(tmp_path, monkeypatch):
-    before, real, calls = _fifo_fds(), pool._fd_identity, []
+    before, real, calls = _fifo_fds(), _io._fd_identity, []
 
     def identity(fd):
         calls.append(fd)
@@ -45,7 +46,7 @@ def test_1535_a_second_interrupt_inside_close_leaves_every_fifo_fd_open(tmp_path
         return real(fd)
 
     with pytest.raises(KeyboardInterrupt), Pool(_spec(tmp_path)):
-        monkeypatch.setattr(pool, "_fd_identity", identity)
+        jobserver_harness.patch_actors(monkeypatch, "_fd_identity", identity)
     left = _fifo_fds() - before
     try:
         assert len(left) == 9, "UX-1535 fixed? this pin becomes the guard: every fd closed"

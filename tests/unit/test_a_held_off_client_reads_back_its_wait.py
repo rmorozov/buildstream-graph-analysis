@@ -19,12 +19,12 @@ import token_fault
 
 from tools import jobserver
 from tools.jobserver import report_block
+from tools.jobserver._io import _readable_tokens as pool_readable
 from tools.jobserver.ledger import read_jobserver_ledger, summarize_jobserver_books, summarize_jobserver_waits
-from tools.jobserver.pool import _readable_tokens as pool_readable
 from tools.native_trace import prebuilt
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-TOKEN_C = REPO / "tools/native_trace/token.c"
+TOKEN_C = REPO / "tools/jobserver/client/token.c"
 DEADLINE_MS, REFILL_S, CAP = 300, 0.2, 3
 POLL_S = 0.05  # one wrapper poll budget: the slack a loaded host adds to a wake-up
 #: The syscall a held-off helper sleeps in (`run`: poll; a relay between steps: rt_sigtimedwait), by arch.

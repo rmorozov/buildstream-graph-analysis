@@ -16,10 +16,14 @@ import sys
 import tempfile
 import types
 
+import pytest
+
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tools.jobserver import memory, pool
+from tests import jobserver_harness
+from tools.jobserver import _io, _jsonl, broker, controller, memory, shutdown
+from tools.jobserver import admission as admission_mod
 
 CEILING = 8
 PROXIES = 8  # elements with a FIFO; the plan and the rows name every element
@@ -82,18 +86,20 @@ class Run:
         self.pending: dict = {}  # file -> the rest of a row cut at the end of a tick
         self.written = 0
         self.pidns = os.readlink("/proc/self/ns/pid")
-        _, vault, _ = pool.open_jobserver(CEILING, root)
+        _, vault, _ = _io.open_jobserver(CEILING, root)
         self.vault = vault
         plan = {element: i % 97 for i, element in enumerate(self.elements)}
         named = dict.fromkeys(self.elements[:PROXIES], "make")
-        self.broker_fds = pool.create_jobserver_proxies(os.path.join(root, "bpx"), named)
-        self.admit_fds = pool.create_jobserver_proxies(os.path.join(root, "apx"), named)
+        self.broker_fds = _io.create_jobserver_proxies(os.path.join(root, "bpx"), named)
+        self.admit_fds = _io.create_jobserver_proxies(os.path.join(root, "apx"), named)
         ledger = self.paths["ledger"]
         scratch = {"decisions": self.paths["decisions"]}
-        self.broker = pool.Broker(vault, self.broker_fds, plan, ledger_path=ledger, scratch=scratch)
-        self.admission = pool.AdmissionBroker(vault, self.admit_fds, plan, self.paths["requests"], ledger)
+        self.broker = broker.Broker(vault, self.broker_fds, plan, ledger_path=ledger, scratch=scratch)
+        self.admission = admission_mod.AdmissionBroker(vault, self.admit_fds, plan, self.paths["requests"], ledger)
         paths = {"broker_owns_audit": True, "trace_log": self.paths["trace"], "decisions": self.paths["decisions"]}
-        self.controller = pool.PoolController(vault, CEILING, capacity=CEILING, ledger_path=ledger, psi_paths=paths)
+        self.controller = controller.PoolController(
+            vault, CEILING, capacity=CEILING, ledger_path=ledger, psi_paths=paths
+        )
         self.gate = self.controller.memory_gate
 
     def _row(self, i):
@@ -163,10 +169,11 @@ class Run:
         last = dict.fromkeys(READERS, (0, 0))
         truncated = dict.fromkeys(READERS, False)
         table = []
-        real_time = pool.time
         clock = types.SimpleNamespace(time=lambda: self.clock, monotonic=lambda: self.clock, sleep=lambda s: None)
-        pool.open = memory.open = self._counting()
-        pool.time = clock
+        patch = pytest.MonkeyPatch()
+        memory.open = counting = self._counting()
+        jobserver_harness.patch_actors(patch, "open", counting)
+        jobserver_harness.patch_actors(patch, "time", clock)
         try:
             while self.written < self.rows:
                 self.clock += 1.0
@@ -197,11 +204,11 @@ class Run:
                 with open(self.paths[name], "ab") as handle:
                     handle.write(rest)
             self.pending = {}
-            pool.PoolShutdown(self.controller, self.broker, self.admission).stop()
+            shutdown.PoolShutdown(self.controller, self.broker, self.admission).stop()
         finally:
-            del pool.open, memory.open
-            pool.time = real_time
-        finals = [row for row in pool.iter_jsonl_rows(self.paths["ledger"]) if row.get("event") == "final"]
+            del memory.open
+            patch.undo()
+        finals = [row for row in _jsonl.iter_jsonl_rows(self.paths["ledger"]) if row.get("event") == "final"]
         return table, finals
 
     def close(self):

@@ -2,7 +2,7 @@
 
 `bga capture run --wrapper-dir PATH` (`UX-881`) lets an operator mount
 their own directory of wrapper scripts alongside, or instead of, the
-one `bga` ships (`tools/native_trace/wrappers/`). This is what a script
+one `bga` ships (`tools/jobserver/client/wrappers/`). This is what a script
 in that directory must do to behave the way the shipped ones do.
 
 ## Why a wrapper directory at all
@@ -94,7 +94,7 @@ wrapper execs `$BGA_TOKEN run --tool T --cap N --budget-ms M -- "$0" "$@"`
 in its own pid (`-- <shell> "$0" "$@"` when `$0` has no `/` or no +x, the
 shell running it re-reads it; a +x wrapper re-runs under its shebang's
 `/bin/sh` even when `bash` ran it). `BGA_TOKEN` is the static `bga-token` the capture
-compiles from `tools/native_trace/token.c` into its bind and sets in
+compiles from `tools/jobserver/client/token.c` into its bind and sets in
 every sandbox that mounts a wrapper directory, in `replace` mode too.
 The helper:
 

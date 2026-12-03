@@ -21,6 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PREBUILT_DIR = os.path.join(HERE, "prebuilt")
 STAMP = "stamp.json"
 SOURCES = {"hook.so": "hook.c", "spine": "spine.c", "bga-token": "token.c"}
+CLIENT_DIR = os.path.join(os.path.dirname(HERE), "jobserver", "client")  # UX-1519: token.c, beside its wrappers
 # UX-1374: `$CC` first, then these in order; any of them builds both.
 CANDIDATES = ("cc", "gcc", "clang")
 SHT_GNU_VERNEED = 0x6FFFFFFE
@@ -133,19 +134,24 @@ def compiler(environ=None):
     return None, f"no C compiler ({'/'.join(CANDIDATES)}) found on PATH"
 
 
-def hook_argv(cc: list, out: str, source_dir: str = HERE) -> list:
+def source_path(src: str, source_dir=None) -> str:
+    """`src` under `source_dir`, else where this tree keeps it."""
+    return os.path.join(source_dir or (CLIENT_DIR if src == "token.c" else HERE), src)
+
+
+def hook_argv(cc: list, out: str, source_dir=None) -> list:
     # -ldl for UX-46's dlsym(RTLD_NEXT): needed before glibc 2.34, harmless after.
-    return [*cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-o", out, os.path.join(source_dir, "hook.c"), "-ldl"]
+    return [*cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-o", out, source_path("hook.c", source_dir), "-ldl"]
 
 
-def spine_argv(cc: list, out: str, source_dir: str = HERE) -> list:
+def spine_argv(cc: list, out: str, source_dir=None) -> list:
     # UX-106: static, because a sandbox may have no dynamic loader at all.
-    return [*cc, "-static", "-O2", "-Wall", "-Wextra", "-o", out, os.path.join(source_dir, "spine.c")]
+    return [*cc, "-static", "-O2", "-Wall", "-Wextra", "-o", out, source_path("spine.c", source_dir)]
 
 
-def token_argv(cc: list, out: str, source_dir: str = HERE) -> list:
+def token_argv(cc: list, out: str, source_dir=None) -> list:
     # UX-1512: static like the spine; the wrappers exec it inside the sandbox.
-    return [*cc, "-static", "-O2", "-Wall", "-Wextra", "-o", out, os.path.join(source_dir, "token.c")]
+    return [*cc, "-static", "-O2", "-Wall", "-Wextra", "-o", out, source_path("token.c", source_dir)]
 
 
 def sha256(path: str) -> str:
@@ -169,20 +175,20 @@ def wheel_platform(plat: str, prebuilt_dir: str) -> str:
     return f"manylinux_2_{max(int(glibc.split('.')[1]), MANYLINUX_MIN_MINOR)}_{plat[len('linux_') :]}"
 
 
-def find(name: str, prebuilt_dir=None, source_dir=HERE):
+def find(name: str, prebuilt_dir=None, source_dir=None):
     """The prebuilt `hook.so`, `spine` or `bga-token`, or None: absent, built elsewhere, or older than its source."""
     prebuilt_dir = prebuilt_dir or PREBUILT_DIR
     stamp = read_stamp(prebuilt_dir)
     path = os.path.join(prebuilt_dir, name)
     if stamp is None or stamp.get("machine") != platform.machine() or not runs_here(path):
         return None
-    source = os.path.join(source_dir, SOURCES[name])
+    source = source_path(SOURCES[name], source_dir)
     if not os.path.isfile(source) or stamp.get("sources", {}).get(SOURCES[name]) != sha256(source):
         return None
     return path
 
 
-def build(dest: str, cc: list, source_dir: str = HERE) -> dict:
+def build(dest: str, cc: list, source_dir=None) -> dict:
     """Compile all three into `dest` and stamp them; any compile failure raises, so a wheel never ships half."""
     os.makedirs(dest, exist_ok=True)
     for argv in (
@@ -204,7 +210,7 @@ def build(dest: str, cc: list, source_dir: str = HERE) -> dict:
         "machine": platform.machine(),
         "compiler": version[0] if version else " ".join(cc),
         "glibc": glibc_floor(os.path.join(dest, "hook.so")),
-        "sources": {src: sha256(os.path.join(source_dir, src)) for src in SOURCES.values()},
+        "sources": {src: sha256(source_path(src, source_dir)) for src in SOURCES.values()},
     }
     with open(os.path.join(dest, STAMP), "w") as fh:
         fh.write(json.dumps(stamp, indent=2, sort_keys=True) + "\n")

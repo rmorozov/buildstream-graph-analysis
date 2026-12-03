@@ -1238,7 +1238,7 @@ jobs:
           bga doctor . | tee /tmp/doctor.txt
           grep -q "prebuilt hook, spine and token helper match" /tmp/doctor.txt
           bga snapshot --diagnose -- bst --builders 2 build all.bst
-          # UX-1347: auto binds native_trace/wrappers into the sandbox, which only package-data ships;
+          # UX-1347: auto binds jobserver/client/wrappers into the sandbox, which only package-data ships;
           # the artifacts go first, or the second build is all cache hits and no sandbox runs.
           bst artifact delete --deps all all.bst
           bga snapshot --diagnose --jobserver auto -- bst --builders 2 build all.bst

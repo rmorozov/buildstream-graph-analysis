@@ -30,11 +30,9 @@ UX-11's own prototype run).
 
 import contextlib
 import errno
-import fnmatch
 import hashlib
 import json
 import os
-import re
 import select
 import shlex
 import signal
@@ -271,218 +269,29 @@ def extract_element_project(opts: list[str]) -> Optional[str]:
     return None
 
 
-# make/autotools compose `MAKEFLAGS: -j%{max-jobs}`; cmake composes
-# `JOBS: -j%{max-jobs}` too, but meson composes `JOBS` as a bare
-# integer (verified: `bst show --format '%{env}'` on a `notparallel`
-# meson element prints `JOBS: 1`, not `JOBS: -j1`) - so `JOBS` alone
-# also accepts a bare int, `MAKEFLAGS` never does.
-_JOB_SETENV_VARS = ("MAKEFLAGS", "JOBS", "MAXJOBS", "MAX_JOBS")
-# UX-1007: `JOBS` and these carry a bare integer; `MAKEFLAGS` never does.
-_BARE_INT_VARS = ("JOBS", "MAXJOBS", "MAX_JOBS")
-_MAXJOBS_VARS = ("MAXJOBS", "MAX_JOBS")
-_JOB_FLAG_RE = re.compile(r"-j\s*(\d+)|--jobs=(\d+)")
-_BARE_INT_RE = re.compile(r"^(\d+)$")
+# >>> shim_policy: `write_bwrap_shim` splices tools/jobserver/shim_policy.py's source over these lines (UX-1519)
+from ..jobserver.shim_policy import (
+    _AUTH_OVERRIDE_STYLES,
+    _COMPILER_SAFE_POLICIES,
+    _FD_DIRECT_POLICIES,
+    _MAKE_CONSUMER_POLICIES,
+    _NINJA_CAPABLE_KINDS,
+    JOBSERVER_PINNED,
+    _make_probe_cache_path,
+    _project_max_jobs_env,
+    _respect_composed,
+    _setenv_value,
+    compiler_safe_auth,
+    jobserver_decision,
+    kind_job_env,
+    ninja_is_client,
+    parse_element_max_jobs,
+    recipe_promise,
+    resolve_auth_override,
+    style_for_make_version,
+)
 
-JOBSERVER_PINNED = "pinned"  # also spelled in tools/jobserver/decisions.py: this file ships alone
-JOBSERVER_JOINED = "joined"
-JOBSERVER_CAPPED_PENDING = "capped_pending"
-
-
-def parse_element_max_jobs(opts: list[str]) -> Optional[int]:
-    """UX-842/UX-843: the element's own `-jK`, read from BuildStream's
-    own composed `--setenv MAKEFLAGS`/`--setenv JOBS` - the argv-level
-    fact that a `notparallel` pin (`-j1`, or meson's bare `1`) really
-    is. `None` when neither shape matches (no `-j` at all)."""
-    for i, opt in enumerate(opts):
-        if opt == "--setenv" and i + 2 < len(opts) and opts[i + 1] in _JOB_SETENV_VARS:
-            value = opts[i + 2]
-            match = _JOB_FLAG_RE.search(value) if opts[i + 1] not in _MAXJOBS_VARS else None
-            if match:
-                return int(match.group(1) or match.group(2))
-            if opts[i + 1] in _BARE_INT_VARS:
-                bare = _BARE_INT_RE.match(value.strip())
-                if bare:
-                    return int(bare.group(1))
-    for name, prefix in _declared_prefixes(os.environ.get("BST_TRACE_JOBSERVER_ENV")):
-        own = _setenv_value(opts, name)
-        if own is not None and _declared_width(own, prefix) is not None:
-            return _declared_width(own, prefix)
-    return None
-
-
-def jobserver_decision(element_max_jobs: Optional[int], project_max_jobs: Optional[int]) -> str:
-    """UX-842: `pinned` (`-j1` - no injection at all), `joined` (`-jK`
-    equal to the project's own `max-jobs`, no `-j` entry at all, or the
-    project's `max-jobs` itself unknown - `project_max_jobs_unknown`),
-    `capped_pending` (any other `K` - joins uncapped until `UX-849`'s
-    proxy caps it)."""
-    if element_max_jobs == 1:
-        return JOBSERVER_PINNED
-    if element_max_jobs is None or project_max_jobs is None:
-        return JOBSERVER_JOINED
-    if element_max_jobs == project_max_jobs:
-        return JOBSERVER_JOINED
-    return JOBSERVER_CAPPED_PENDING
-
-
-JOBSERVER_UNKNOWN_KIND = "unknown_kind"
-
-# UX-843: cmake and meson compose `JOBS: -j%{max-jobs}` as a literal
-# flag on the generator's own command line - beside a jobserver auth
-# that resets `make` (Motivation). make/autotools already join via
-# MAKEFLAGS alone; cargo is a client and only needs its own env unset.
-_MAKE_LIKE_KINDS = frozenset({"make", "autotools"})
-_NINJA_CAPABLE_KINDS = frozenset({"cmake", "meson"})
-
-
-def compiler_safe_auth(auth_value: str, sandbox_fifo_path: Optional[str], make_below_44: bool) -> Optional[str]:
-    """UX-878: the `MAKEFLAGS` auth an *unwrapped* native jobserver
-    client (gcc's lto-wrapper, cargo) reads directly - unlike `ninja`/
-    `ld.*`/`mold`, no shell wrapper stands between it and the string bga
-    injected. A `fifo:` auth is already path-based and stands. A raw
-    `fd` auth is only valid for a direct child - gcc's lto-wrapper is a
-    deep grandchild, so the fd number is not open there (measured:
-    GCC-13 ICE, `opts-common.cc:2123`) - rewritten to `fifo:
-    <sandbox_fifo_path>` instead, which gcc-13 reopens by path. Unless a
-    sub-4.4 make shares the recipe and would reject that `fifo:` outright
-    (UX-874): then `None`, so the caller scrubs the auth for both rather
-    than re-arm either defect."""
-    if "fifo:" in auth_value:
-        return auth_value
-    if make_below_44:
-        return None
-    return f"--jobserver-auth=fifo:{sandbox_fifo_path}"
-
-
-def _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, base_policy):
-    """UX-843/UX-859: `JOBS` emptied, `MAKEFLAGS` injected, gated on
-    what the sandbox's own `ninja --version`/`--help` probe found -
-    shared by the cmake/meson table row and a table-less kind that
-    spends `JOBS` itself (`base_policy` names the no-ninja-info case)."""
-    if ninja_probe and ninja_probe.get("available"):
-        if ninja_probe.get("jobserver_client"):
-            return [("JOBS", ""), ("MAKEFLAGS", auth_value)], [], "ninja_client"
-        if wrappers_dir:
-            # UX-846's ninja wrapper reads the auth from MAKEFLAGS.
-            return [("JOBS", ""), ("MAKEFLAGS", auth_value)], [], "ninja_wrapper"
-        return [], [], "ninja_static"
-    return [("JOBS", ""), ("MAKEFLAGS", auth_value)], [], base_policy
-
-
-def kind_job_env(kind, auth_value, ninja_probe=None, wrappers_dir=None, jobs_present=None):
-    """The `(setenv_pairs, unsetenv_vars, policy)` this element's kind
-    gets, applied only for a `joined`/`capped_pending` decision.
-    `ninja_probe` is `{"available", "jobserver_client"}` or `None` (not
-    run, or no ninja in the sandbox - the make path, same injection as
-    a plain make generator). `jobs_present` (UX-859, default `None` so
-    every prior caller stands) is whether BuildStream's own composed
-    argv set `JOBS` for this sandbox - a kind outside the table gets
-    the cmake treatment under it (policy `jobs_env`) rather than
-    `unknown_kind` when it carries one, since `JOBS` is the recipe's
-    own promise to spend it, whatever its kind; UX-1003: `"MAKEFLAGS"`
-    (`recipe_promise`) reads as a make recipe. UX-1304: with none of
-    them, a `bga-jobserver-env` declaration sets each `NAME` (`declared_env`)."""
-    if kind in _MAKE_LIKE_KINDS:
-        return [("MAKEFLAGS", auth_value)], [], "make"
-    if kind == "cargo":
-        return [("MAKEFLAGS", auth_value)], ["CARGO_BUILD_JOBS"], "cargo"
-    if kind in _NINJA_CAPABLE_KINDS:
-        return _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, "cmake_meson")
-    if jobs_present == "MAKEFLAGS":
-        return [("MAKEFLAGS", auth_value)], [], "make"
-    if jobs_present == "MAXJOBS":
-        return [("MAKEFLAGS", auth_value)], [], "maxjobs_env"
-    if jobs_present == "DECLARED":
-        return [], [], JOBSERVER_UNKNOWN_KIND
-    if jobs_present:
-        return _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, "jobs_env")
-    declared = declared_job_env(os.environ.get("BST_TRACE_JOBSERVER_ENV"), _project_max_jobs_env())
-    if declared:
-        return [*declared, ("MAKEFLAGS", auth_value)], [], "declared_env"
-    return [], [], JOBSERVER_UNKNOWN_KIND
-
-
-def _declared_prefixes(declared: Optional[str]) -> list:
-    """UX-1304: `BST_TRACE_JOBSERVER_ENV`'s `NAME=PREFIX,...` as `(NAME, PREFIX)` pairs."""
-    pairs = []
-    for entry in (declared or "").split(","):
-        name, sep, prefix = entry.strip().partition("=")
-        if sep and name.strip() and prefix.strip():
-            pairs.append((name.strip(), prefix.strip()))
-    return pairs
-
-
-def declared_job_env(declared: Optional[str], width: Optional[int]) -> list:
-    """UX-1304: `project.conf`'s `bga-jobserver-env` (`NAME=PREFIX,...`, the
-    tracer's `BST_TRACE_JOBSERVER_ENV`) as `(NAME, PREFIX + width)` pairs, the
-    way BuildStream composes `JOBS: -j%{max-jobs}`; `[]` with either unknown, or
-    a width of 1 - the build target's `%{max-jobs}`, which a `notparallel` target reports."""
-    if width is None or width <= 1:
-        return []
-    return [(name, f"{prefix}{width}") for name, prefix in _declared_prefixes(declared)]
-
-
-def _declared_width(value: str, prefix: str) -> Optional[int]:
-    """UX-1304: a composed declared `NAME`'s width - its value with `PREFIX` stripped, an integer."""
-    rest = value.strip()
-    if rest.startswith(prefix):
-        rest = rest[len(prefix) :].strip()
-    bare = _BARE_INT_RE.match(rest)
-    return int(bare.group(1)) if bare else None
-
-
-def _respect_composed(pairs: list, opts: list[str]) -> list:
-    """UX-1304: under `declared_env`, a composed `MAKEFLAGS` keeps its contents
-    with the auth appended."""
-    kept = []
-    for var, value in pairs:
-        own = _setenv_value(opts, var)
-        if var == "MAKEFLAGS" and own:
-            value = f"{own} {value}"
-        kept.append((var, value))
-    return kept
-
-
-_MAKEFLAGS_JOBS_RE = re.compile(r"(?:^|\s)-j\s*\d")
-
-
-def recipe_promise(opts: list[str]):
-    """UX-1003: `"JOBS"`, `"MAKEFLAGS"` or `None` - which of BuildStream's own
-    `--setenv`s promises this sandbox spends a width, for a kind the shim cannot
-    name (a shared `build-root` hides it). `JOBS` wins; a `MAKEFLAGS` counts
-    only with a `-jN`; UX-1007: a bare-integer `MAXJOBS`/`MAX_JOBS` reads `"MAXJOBS"`."""
-    if _setenv_value(opts, "JOBS") is not None:
-        return "JOBS"
-    if _MAKEFLAGS_JOBS_RE.search(_setenv_value(opts, "MAKEFLAGS") or ""):
-        return "MAKEFLAGS"
-    for name in _MAXJOBS_VARS:
-        if _BARE_INT_RE.match((_setenv_value(opts, name) or "").strip()):
-            return "MAXJOBS"
-    # UX-1304: a declared `NAME` BuildStream composed is the recipe's own width - inject nothing.
-    for name, _prefix in _declared_prefixes(os.environ.get("BST_TRACE_JOBSERVER_ENV")):
-        if _setenv_value(opts, name) is not None:
-            return "DECLARED"
-    return None
-
-
-def parse_ninja_help(text: str) -> bool:
-    """UX-843: does `ninja --help`'s text name a jobserver client? 1.11.1
-    on this box does not (pasted in the task file's Outcome); a ninja
-    that speaks the protocol names it in its own help text."""
-    return "jobserver" in text.lower()
-
-
-_NINJA_VERSION_RE = re.compile(r"^(\d+)\.(\d+)")
-# UX-1001: 1.13's client never names itself in `--help` - read the version too.
-_NINJA_CLIENT_MIN_VERSION = (1, 13)
-
-
-def ninja_is_client(version: Optional[str], helptext: str) -> bool:
-    """UX-843/UX-1001: a help text naming the jobserver, or a version at or
-    past the first release that ships the client (1.13.0)."""
-    match = _NINJA_VERSION_RE.match((version or "").strip())
-    by_version = bool(match) and (int(match.group(1)), int(match.group(2))) >= _NINJA_CLIENT_MIN_VERSION
-    return by_version or parse_ninja_help(helptext)
+# <<< shim_policy
 
 
 def _probe_tool_version(real_bwrap: str, opts: list[str], tool: str, timeout: float) -> subprocess.CompletedProcess:
@@ -525,22 +334,6 @@ def probe_ninja(real_bwrap: str, opts: list[str], cache_path: Optional[str], tim
     return result
 
 
-_MAKE_VERSION_RE = re.compile(r"GNU Make (\d+)\.(\d+)")
-_MAKE_JOBSERVER_AUTH_MIN_VERSION = (4, 4)
-
-
-def style_for_make_version(make_version_output: Optional[str]) -> str:
-    """UX-841's cutoff, shared: `"fifo"` for GNU Make >= 4.4, `"fd"`
-    otherwise (absent/unparseable included). `jobserver_auth_style`'s
-    host pick and UX-874's sandbox probe below both apply this one
-    function rather than each carrying its own regex and tuple."""
-    match = _MAKE_VERSION_RE.search(make_version_output or "")
-    if not match:
-        return "fd"
-    version = (int(match.group(1)), int(match.group(2)))
-    return "fifo" if version >= _MAKE_JOBSERVER_AUTH_MIN_VERSION else "fd"
-
-
 def probe_make(real_bwrap: str, opts: list[str], cache_path: Optional[str], timeout: float = 5.0) -> dict:
     """UX-874: `make --version` run through this same sandbox argv -
     `probe_ninja`'s own shape, cached at `cache_path`
@@ -567,74 +360,6 @@ def probe_make(real_bwrap: str, opts: list[str], cache_path: Optional[str], time
         with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8", opener=_regular_file) as handle:
             json.dump(result, handle)
     return result
-
-
-def _make_probe_cache_path(jobserver_path: Optional[str], element: Optional[str]) -> Optional[str]:
-    """UX-874 (verifier): `ninja_probe.json`'s own cache is shared by
-    the whole capture (one `dirname(BST_TRACE_JOBSERVER)`, set once in
-    `run_traced_build`) - real for ninja (one generator per build) but
-    wrong for make: two make-kind elements can genuinely tar-stage
-    different makes (the junctioned/toolchain shape), and a shared key
-    would hand the second element the first one's stale answer,
-    reproducing the exact defect this item fixes. Keyed per element
-    (`main`'s own `element`, already derived by `extract_element_name`)
-    - `ninja_probe.json`'s per-capture cache is unchanged, a separate,
-    pre-existing matter."""
-    if not jobserver_path:
-        return None
-    tag = (element or "unknown").replace("/", "_")
-    return os.path.join(os.path.dirname(jobserver_path), f"make_probe-{tag}.json")
-
-
-# UX-877: `kind_job_env`'s own policy names whose MAKEFLAGS a *make*
-# reads - ninja_client/ninja_wrapper/ninja_static hand MAKEFLAGS (or
-# nothing) to ninja, not make, so fifo is never a problem for them.
-_MAKE_CONSUMER_POLICIES = frozenset({"make", "cargo", "cmake_meson", "jobs_env", "declared_env"})
-
-# UX-878: of those, the policies whose MAKEFLAGS an *unwrapped* native
-# jobserver client (gcc-lto, cargo) reads directly - "make" excluded,
-# since its MAKEFLAGS consumer is make itself, a direct child, for which
-# a raw fd is valid. UX-1001/UX-1006: both ninja policies too - ninja 1.13 reads only `fifo:`, gcc's lto1 deadlocks on a blocking fd pair.
-_COMPILER_SAFE_POLICIES = frozenset(
-    {"cmake_meson", "jobs_env", "declared_env", "cargo", "ninja_client", "ninja_wrapper"}
-)
-
-# UX-913: of those, the policies whose MAKEFLAGS consumer is `make`
-# itself - a direct child, for which a raw fd is valid - so the scrub
-# does not apply and the auth stands (it cost every make-4.3 cmake
-# element its jobserver: `11-serial-giant` read `peak 2` against a
-# ceiling of 4). The `flto/` shims are NOT mounted with it - they need
-# `dirname`, which a staged-toolchain sandbox has not got; an element
-# that also drives LTO takes the `flto` override.
-_FD_DIRECT_POLICIES = frozenset({"cmake_meson"})
-
-# UX-879: the styles a per-element override may force. UX-880: `flto`
-# added - keeps the raw auth like `fd` (falls through `_forced_auth`
-# the same way), and is the glob a wrapper-directory GCC-driver shim
-# (tools/native_trace/wrappers/gcc et al.) reads `-flto` for.
-_AUTH_OVERRIDE_STYLES = frozenset({"fd", "fifo", "off", "flto"})
-
-
-def resolve_auth_override(auth_map_str: Optional[str], element: Optional[str]) -> Optional[str]:
-    """`BST_TRACE_JOBSERVER_AUTH_MAP`'s own serialization -
-    `style:glob[,glob];style:glob...` (`bga capture run
-    --jobserver-auth-override`, UX-879) - resolved against one element
-    name. First matching style wins across the `;`-separated groups.
-    `None` for an empty/absent map, no element name, or no glob match -
-    the caller's own auto/compiler_safe path then stands unchanged.
-    Pure (no I/O), so this is unit-testable without a sandbox.
-    """
-    if not auth_map_str or not element:
-        return None
-    for group in auth_map_str.split(";"):
-        style, sep, globs = group.partition(":")
-        style = style.strip()
-        if not sep or style not in _AUTH_OVERRIDE_STYLES:
-            continue
-        for glob in globs.split(","):
-            if glob.strip() and fnmatch.fnmatch(element, glob.strip()):
-                return style
-    return None
 
 
 def _forced_auth(override: str, auth_value: str, ctx: dict) -> Optional[str]:
@@ -714,21 +439,6 @@ def sandbox_make_auth_style(
 # parents for /.bga/wrappers: Read-only file system`, measured live).
 # Key-invisible like `bind_dst` itself, so no cache key ever names it.
 WRAPPER_BIND_SUBDIR = "wrappers"
-
-
-def _setenv_value(opts: list[str], name: str) -> Optional[str]:
-    """The value of BuildStream's own `--setenv <name> <value>`, if any.
-
-    UX-846: bwrap's last `--setenv` for a variable wins outright rather
-    than merging (measured with a real `bwrap --setenv PATH a --setenv
-    PATH b` - `$PATH` inside came out `b`, not `a:b`) - so a wrapper
-    `PATH` splice has to read BuildStream's own value and prepend to it,
-    not just append a second `--setenv`.
-    """
-    for i, opt in enumerate(opts):
-        if opt == "--setenv" and i + 1 < len(opts) and opts[i + 1] == name and i + 2 < len(opts):
-            return opts[i + 2]
-    return None
 
 
 def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optional[dict] = None) -> list[str]:
@@ -1801,7 +1511,7 @@ def run_admitted(
 
 
 def _return_token(fd: int) -> tuple[int, Optional[OSError]]:
-    """UX-1462 review 3: `pool._put_tokens`' contract for the one admission token - what landed and the
+    """UX-1462 review 3: `_io._put_tokens`' contract for the one admission token - what landed and the
     error, returned, never raised. This file runs as a standalone copy, so it cannot import the pool's."""
     while True:
         try:
@@ -1881,16 +1591,6 @@ def open_jobserver_fd() -> tuple[Optional[int], Optional[str]]:
     if os.environ.get("BST_TRACE_JOBSERVER_AUTH") == "fifo":
         return None, jobserver_path
     return _open_inheritable_rdwr(jobserver_path), None
-
-
-def _project_max_jobs_env() -> Optional[int]:
-    """UX-842: `BST_TRACE_PROJECT_MAX_JOBS`, parsed defensively - unset
-    or unparseable both mean "unknown", and every `-jK` then joins."""
-    raw = os.environ.get("BST_TRACE_PROJECT_MAX_JOBS")
-    try:
-        return int(raw) if raw else None
-    except ValueError:
-        return None
 
 
 def _element_proxy_paths(element: Optional[str], pinned: bool, nonce: str) -> tuple[Optional[str], Optional[str]]:

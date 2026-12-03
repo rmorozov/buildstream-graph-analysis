@@ -34,7 +34,7 @@ def _fake_bwrap(path, sleep_s):
 def _seed_pool(path, tokens=1):
     """A FIFO's buffer is discarded once every fd on it closes - the
     seeding fd has to outlive the test, the same reason `open_jobserver`
-    (`tools/jobserver/pool.py`) keeps its own fd open for the FIFO's
+    (`tools/jobserver/_io.py`) keeps its own fd open for the FIFO's
     whole life. Returns the fd so the caller can hold it."""
     os.mkfifo(path)
     fd = os.open(path, os.O_RDWR)

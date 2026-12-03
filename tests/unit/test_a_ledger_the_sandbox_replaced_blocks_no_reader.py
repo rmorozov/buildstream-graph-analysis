@@ -13,7 +13,9 @@ import time
 import pytest
 import token_fault
 
-from tools.jobserver import pool
+from tests import jobserver_harness
+from tools.jobserver import _io, audit
+from tools.jobserver import controller as controller_mod
 from tools.jobserver._jsonl import iter_jsonl_rows
 from tools.native_trace import bwrap_shim
 
@@ -30,7 +32,7 @@ def replaced(request, tmp_path):
             held.append(os.open(ledger, os.O_RDWR | os.O_NONBLOCK))
     elif request.param == "symlink":
         real = tmp_path / "elsewhere.jsonl"
-        real.write_bytes(pool._ledger_frame(ROW))
+        real.write_bytes(_io._ledger_frame(ROW))
         ledger.symlink_to(real)
     else:
         ledger.mkdir()
@@ -54,11 +56,11 @@ def _bounded(call, path, seconds=3.0):
 
 
 def test_the_holder_tail_answers_unread(replaced):
-    assert _bounded(lambda: pool._HolderTail(str(replaced)).refresh(), replaced) is None
+    assert _bounded(lambda: audit._HolderTail(str(replaced)).refresh(), replaced) is None
 
 
 def test_the_shim_file_scan_reads_nothing(replaced):
-    assert _bounded(lambda: pool._complete_rows(str(replaced), 0), replaced) == ([], 0)
+    assert _bounded(lambda: _io._complete_rows(str(replaced), 0), replaced) == ([], 0)
 
 
 def test_the_stream_reads_nothing(replaced):
@@ -66,7 +68,7 @@ def test_the_stream_reads_nothing(replaced):
 
 
 def test_the_pool_appender_refuses_the_row(replaced):
-    assert _bounded(lambda: pool._append_row(str(replaced), ROW), replaced) is False
+    assert _bounded(lambda: _io._append_row(str(replaced), ROW), replaced) is False
 
 
 def test_the_shim_appender_refuses_the_row(replaced):
@@ -74,11 +76,11 @@ def test_the_shim_appender_refuses_the_row(replaced):
 
 
 def test_a_controllers_stop_returns(tmp_path, replaced):
-    _fifo, vault, _ = pool.open_jobserver(4, str(tmp_path))
+    _fifo, vault, _ = _io.open_jobserver(4, str(tmp_path))
     paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem"), "broker_owns_audit": False}
-    controller = pool.PoolController(vault, 4, None, str(tmp_path / "first.jsonl"), paths)
+    controller = controller_mod.PoolController(vault, 4, None, str(tmp_path / "first.jsonl"), paths)
     controller.ledger_path = str(replaced)  # swapped after the capture created it
-    controller._holders = pool._HolderTail(str(replaced))
+    controller._holders = audit._HolderTail(str(replaced))
     started = time.monotonic()
     assert _bounded(lambda: controller.stop() or "returned", replaced) == "returned"
     assert time.monotonic() - started < 3, "stop waited on the replaced ledger"
@@ -86,10 +88,10 @@ def test_a_controllers_stop_returns(tmp_path, replaced):
 
 def test_a_refresh_reads_at_most_its_cap_and_answers_unread_until_caught_up(tmp_path, monkeypatch):
     ledger = tmp_path / "ledger.jsonl"
-    frames = [pool._ledger_frame(dict(ROW, pid=pid)) for pid in range(1, 5)]
+    frames = [_io._ledger_frame(dict(ROW, pid=pid)) for pid in range(1, 5)]
     ledger.write_bytes(b"".join(frames))
-    monkeypatch.setattr(pool, "_TAIL_MAX", 2 * len(frames[0]))
-    tail = pool._HolderTail(str(ledger))
+    jobserver_harness.patch_actors(monkeypatch, "_TAIL_MAX", 2 * len(frames[0]))
+    tail = audit._HolderTail(str(ledger))
     assert [tail.refresh(), tail.offset] == [None, 2 * len(frames[0])], "the first refresh read past its cap"
     assert sorted(key[0] for key in tail.refresh()) == [1, 2, 3, 4]
 
@@ -107,7 +109,7 @@ def test_the_helper_writes_no_row_into_what_is_not_a_regular_file(tmp_path, help
     """The third review's `mint.py`: the ledger a symlink to the vault FIFO, so `token.c`'s row went into the
     vault (272 of a pool of 4). A link is still followed, but to a regular file only: refused, the tokens go back
     and the vault holds the pool; a FIFO nobody reads and a directory refuse the same way, without blocking."""
-    fifo, vault, _ = pool.open_jobserver(5, str(tmp_path))
+    fifo, vault, _ = _io.open_jobserver(5, str(tmp_path))
     ledger = tmp_path / "ledger.jsonl"
     if shape == "vault":
         ledger.symlink_to(fifo)
@@ -118,4 +120,4 @@ def test_the_helper_writes_no_row_into_what_is_not_a_regular_file(tmp_path, help
     env = {**os.environ, "MAKEFLAGS": f"-j5 --jobserver-auth=fifo:{fifo}", "BST_TRACE_JOBSERVER_LEDGER": str(ledger)}
     argv = [helper, "run", "--tool", "A", "--cap", "2", "--", "true"]
     run = subprocess.run(argv, env=env | {"BST_TRACE_ELEMENT": "e.bst"}, capture_output=True, text=True, timeout=10)
-    assert run.returncode == 0 and pool._readable_tokens(vault) == 4, (run.stderr, pool._readable_tokens(vault))
+    assert run.returncode == 0 and _io._readable_tokens(vault) == 4, (run.stderr, _io._readable_tokens(vault))

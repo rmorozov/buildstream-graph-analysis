@@ -9,8 +9,8 @@ import json
 import os
 
 from tools import jobserver
+from tools.jobserver._io import read_mem_available_bytes
 from tools.jobserver.memory import MemoryGate, read_build_memory, read_cgroup_limit_bytes
-from tools.jobserver.pool import read_mem_available_bytes
 
 GB = 1 << 30
 PAGE = os.sysconf("SC_PAGE_SIZE")

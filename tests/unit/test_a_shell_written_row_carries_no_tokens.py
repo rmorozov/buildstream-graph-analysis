@@ -13,7 +13,7 @@ import pytest
 
 from tools.jobserver._jsonl import iter_jsonl_rows
 
-COMMON = pathlib.Path(__file__).resolve().parents[2] / "tools/native_trace/wrappers/_common.sh"
+COMMON = pathlib.Path(__file__).resolve().parents[2] / "tools/jobserver/client/wrappers/_common.sh"
 
 
 def test_every_tokens_field_the_shell_writes_is_a_literal_zero():

@@ -13,7 +13,7 @@ import json
 import os
 import sys
 
-#: `tools.jobserver.pool.JOBSERVER_AUDIT_INTERVAL_S`, held equal by the unit guard.
+#: `tools.jobserver.controller.JOBSERVER_AUDIT_INTERVAL_S`, held equal by the unit guard.
 AUDIT_INTERVAL_S = 1.0
 LIVE_INTERVALS = 3
 

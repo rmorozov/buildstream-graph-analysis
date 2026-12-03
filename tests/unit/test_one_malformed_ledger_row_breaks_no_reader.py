@@ -1,14 +1,14 @@
 """UX-1514 review: a sandbox writes the ledger, so any row may be malformed; every reader skips it and reads
 the rest unchanged. Each bad row is added to one good ledger; every reader of `tools/jobserver/ledger.py`,
-`pool._refills_by_cause` and `report_block` must return what the good ledger alone gives for its good rows.
+`audit._refills_by_cause` and `report_block` must return what the good ledger alone gives for its good rows.
 """
 
 import json
 
 import pytest
 
+from tools.jobserver import audit
 from tools.jobserver import ledger as L
-from tools.jobserver import pool
 
 GOOD = [
     {"t_us": 1, "pool": 4, "action": "add", "cause": "idle", "reason": "x"},
@@ -118,7 +118,7 @@ def _read(path) -> dict:
         "leaks": L.summarize_jobserver_leaks(str(path)),
         "rss": L.count_rss_withheld(str(path)),
         "books": L.summarize_jobserver_books(str(path)),
-        "refills": pool._refills_by_cause(str(path)),
+        "refills": audit._refills_by_cause(str(path)),
         "report holds": block["jobserver_holds"]["by_tool"].get("ninja"),
         "waits": waits["by_element"].get("e.bst"),
         "report waits": block["jobserver_waits"]["by_element"].get("e.bst"),

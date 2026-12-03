@@ -35,8 +35,8 @@ def _body():
 @pytest.mark.parametrize(
     "path",
     (
-        "tools/jobserver/pool.py",
-        "tools/native_trace/wrappers/_common.sh",
+        "tools/jobserver/broker.py",
+        "tools/jobserver/client/wrappers/_common.sh",
         "tools/native_trace/hook.c",
         "tools/bst_native_build_tracer.py",
     ),

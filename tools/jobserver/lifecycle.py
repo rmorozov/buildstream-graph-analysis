@@ -12,16 +12,12 @@ import dataclasses
 import os
 from typing import Optional
 
-from .pool import (
-    AUDITED_ENV,
-    AdmissionBroker,
-    Broker,
-    PoolController,
-    PoolShutdown,
-    create_jobserver_proxies,
-    open_jobserver,
-    wrapper_audit_owned,
-)
+from ._io import create_jobserver_proxies, open_jobserver
+from .admission import AdmissionBroker
+from .audit import AUDITED_ENV, wrapper_audit_owned
+from .broker import Broker
+from .controller import PoolController
+from .shutdown import PoolShutdown
 
 
 def _create(elements: dict, directory: str, into: dict) -> None:

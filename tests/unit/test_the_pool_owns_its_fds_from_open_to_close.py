@@ -19,18 +19,21 @@ import threading
 
 import pytest
 
+from tests import jobserver_harness
 from tools import bst_native_build_tracer as tracer
-from tools.jobserver import pool
+from tools.jobserver import _io, broker, controller
+from tools.jobserver import admission as admission_mod
+from tools.jobserver import shutdown as shutdown_mod
 
 ELEMENTS = {"leaf-a.bst": "cmake", "giant.bst": "cmake"}
 PROXIES = 2 * len(ELEMENTS)  # a build proxy and an admission proxy each
 STATUS = ("jobserver_status_path", "broker_status_path", "admission_status_path")
 HELD = {
-    "controller": (pool.PoolController, "tick"),
-    "broker": (pool.Broker, "poll"),
-    "admission": (pool.AdmissionBroker, "tick"),
+    "controller": (controller.PoolController, "tick"),
+    "broker": (broker.Broker, "poll"),
+    "admission": (admission_mod.AdmissionBroker, "tick"),
 }
-STEPS = {"admission": pool.AdmissionBroker, "pool": pool.PoolController, "broker": pool.Broker}
+STEPS = {"admission": admission_mod.AdmissionBroker, "pool": controller.PoolController, "broker": broker.Broker}
 FAULTS = {
     "emfile": range(1, PROXIES + 1),
     "held": sorted(HELD),
@@ -73,7 +76,7 @@ class Books:
     def __init__(self, monkeypatch, root: str, emfile_at=None):
         self.open, self.closed, self.opens, self.problems, self.by_worker = {}, {}, 0, [], 0
         self.threads, self.exited, self.started, self.stops = [], set(), set(), {}
-        real_open, real_close, real_start, real_exits = os.open, os.close, threading.Thread.start, pool._thread_exits
+        real_open, real_close, real_start, real_exits = os.open, os.close, threading.Thread.start, _io._thread_exits
         proxies = [0]
 
         def opened(path, flags, *args, **kwargs):
@@ -112,7 +115,7 @@ class Books:
         monkeypatch.setattr(os, "open", opened)
         monkeypatch.setattr(os, "close", close)
         monkeypatch.setattr(threading.Thread, "start", start)
-        monkeypatch.setattr(pool, "_thread_exits", exits)
+        jobserver_harness.patch_actors(monkeypatch, "_thread_exits", exits)
 
     def count_stops(self, monkeypatch):
         """Outermost, so a stop a fault interrupts on entry is still a stop told."""
@@ -162,7 +165,7 @@ def _interrupt_close(monkeypatch, when: str, k: int) -> None:
     booked, counted = os.close, []
 
     def close(fd):
-        if sys._getframe(1).f_code is not pool.PoolShutdown.close.__code__ or len(counted) >= k:
+        if sys._getframe(1).f_code is not shutdown_mod.PoolShutdown.close.__code__ or len(counted) >= k:
             return booked(fd)
         counted.append(fd)
         if len(counted) < k:
@@ -182,7 +185,7 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
     entered, release = threading.Event(), threading.Event()
     build, kwargs, expected = _Build(), {}, None
     if kind == "held":
-        monkeypatch.setattr(pool, "_STOP_GRACE_S", 0.05)
+        jobserver_harness.patch_actors(monkeypatch, "_STOP_GRACE_S", 0.05)
         cls, step = HELD[arg]
         real = getattr(cls, step)
 
@@ -210,7 +213,7 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
 
         monkeypatch.setattr(cls, "stop", interrupted_stop)
     elif kind == "begin_interrupt":
-        real_step, begun = pool.PoolShutdown._step, []
+        real_step, begun = shutdown_mod.PoolShutdown._step, []
 
         def interrupted_step(self, *args, **kw):
             if not begun:
@@ -218,7 +221,7 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
                 raise KeyboardInterrupt  # in the step, before its worker's stop is entered
             return real_step(self, *args, **kw)
 
-        monkeypatch.setattr(pool.PoolShutdown, "_step", interrupted_step)
+        monkeypatch.setattr(shutdown_mod.PoolShutdown, "_step", interrupted_step)
     if kind in ("unlink", "interrupt_unlink"):
         real_remove = os.remove
 
@@ -240,7 +243,7 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
         def start(self):
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(pool.PoolController, "start", start)
+        monkeypatch.setattr(controller.PoolController, "start", start)
     elif kind in ("interrupt", "interrupt_unlink"):
         build = _Build(raises=KeyboardInterrupt())
     elif kind == "close_interrupt":
@@ -284,13 +287,13 @@ def test_the_walk_draws_each_fault_and_argument_once():
 
 
 def test_the_tracer_stops_the_pool_once_and_copies_its_ledger_out_after(tmp_path, monkeypatch):
-    steps, real = [], pool.PoolShutdown._step
+    steps, real = [], shutdown_mod.PoolShutdown._step
 
     def step(self, worker, loop, **peers):
         steps.append(loop)
         return real(self, worker, loop, **peers)
 
-    monkeypatch.setattr(pool.PoolShutdown, "_step", step)
+    monkeypatch.setattr(shutdown_mod.PoolShutdown, "_step", step)
     ledger = tmp_path / "ledger.jsonl"
     assert _capture(tmp_path, monkeypatch, _Build(), jobserver_ledger_path=str(ledger)) == 0
     assert steps == ["admission", "pool", "broker"], "each step once, in PoolShutdown's one order"

@@ -31,8 +31,8 @@ import token_fault
 from tests import jobserver_peak
 from tools import bst_native_build_tracer as tracer
 from tools import compat_clients, nix_store_fetch
+from tools.jobserver.controller import PoolController
 from tools.jobserver.ledger import summarize_jobserver_holds
-from tools.jobserver.pool import PoolController
 from tools.native_trace import bwrap_shim, pool_escapes
 
 pytestmark = pytest.mark.timeout(300)

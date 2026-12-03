@@ -188,7 +188,7 @@ STATIC_BINARY_DISCLAIMER = (
 
 _HOOK_C = os.path.join(os.path.dirname(__file__), "native_trace", "hook.c")
 _SPINE_C = os.path.join(os.path.dirname(__file__), "native_trace", "spine.c")
-_TOKEN_C = os.path.join(os.path.dirname(__file__), "native_trace", "token.c")
+_TOKEN_C = native_prebuilt.source_path("token.c")
 
 
 class TraceError(RuntimeError):
@@ -275,6 +275,21 @@ def install_bwrap_shim(shim_dir: str) -> str:
     return real_bwrap
 
 
+#: UX-1519: the shim's jobserver policy, spliced whole into the written shim - which ships as one file.
+_SHIM_POLICY_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jobserver", "shim_policy.py")
+SHIM_POLICY_BEGIN, SHIM_POLICY_END = "# >>> shim_policy", "# <<< shim_policy\n"
+
+
+def splice_shim_policy(shim: str, policy: str) -> str:
+    """`shim` with the lines from its `# >>> shim_policy` marker to its end marker replaced by `policy`, markers kept."""
+    head, begin, rest = shim.partition(SHIM_POLICY_BEGIN)
+    marked, end, tail = rest.partition(SHIM_POLICY_END)
+    if not begin or not end:
+        raise TraceError("the bwrap shim has no shim_policy markers to splice its jobserver policy into")
+    policy = policy if policy.endswith("\n") else policy + "\n"
+    return head + begin + marked.split("\n", 1)[0] + "\n" + policy + end + tail
+
+
 def write_bwrap_shim(shim_dir: str) -> str:
     """Materialize the shim as `<shim_dir>/bwrap`, executable.
 
@@ -289,6 +304,8 @@ def write_bwrap_shim(shim_dir: str) -> str:
     shim_path = os.path.join(shim_dir, "bwrap")
     with open(_bwrap_shim_source, encoding="utf-8") as handle:
         source = handle.read()
+    with open(_SHIM_POLICY_SOURCE, encoding="utf-8") as handle:
+        source = splice_shim_policy(source, handle.read())
     if source.startswith("#!"):
         source = f"#!{sys.executable}\n" + source.split("\n", 1)[1]
     with open(shim_path, "w", encoding="utf-8") as handle:
@@ -1965,7 +1982,7 @@ def read_cache_key_set_from_plane1_log(plane1_log_path: Optional[str]) -> Option
 JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "lld-link", "ld.gold", "mold", "ninja", "make")  # UX-1543: make relays
 
 #: The wrapper scripts, bind-mounted read-only ahead of `PATH` (UX-846).
-JOBSERVER_WRAPPERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "native_trace", "wrappers")
+JOBSERVER_WRAPPERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jobserver", "client", "wrappers")
 
 
 def admission_enabled() -> bool:

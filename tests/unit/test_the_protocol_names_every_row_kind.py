@@ -17,10 +17,10 @@ WRITERS = (
     "tools/native_trace/bwrap_shim.py",
 )
 #: `UX-1512`: every C writer, read for `ledger_row("<kind>", ...)`.
-C_WRITERS = ("tools/native_trace/token.c",)
+C_WRITERS = ("tools/jobserver/client/token.c",)
 #: Every file under these directories is a shell writer, whatever its name.
-SHELL_WRITER_DIRS = ("tools/native_trace/wrappers",)
-CONTROLLER = ("tools/jobserver/pool.py", "PoolController")
+SHELL_WRITER_DIRS = ("tools/jobserver/client/wrappers",)
+CONTROLLER = ("tools/jobserver/controller.py", "PoolController")
 #: The `PoolController` methods that decide a control row's action; `tick` delegates to the other two.
 ACTION_METHODS = ("tick", "_handle_overload", "_handle_underload")
 

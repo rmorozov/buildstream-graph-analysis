@@ -15,7 +15,8 @@ import time
 import pytest
 
 from tools import bst_native_build_tracer as tracer
-from tools.jobserver import memory, pool
+from tools.jobserver import _io, memory
+from tools.jobserver import controller as controller_mod
 from tools.jobserver.ledger import read_jobserver_ledger
 from tools.native_trace import bwrap_shim
 
@@ -23,7 +24,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 REGULAR = {"regular_file", "_regular_file"}
 OPENS = {"open", "os.open", "gzip.open", "io.open"}
 HELD = ["tools/jobserver/_jsonl.py", "tools/jobserver/ledger.py", "tools/jobserver/memory.py"]
-HELD += ["tools/jobserver/pool.py", "tools/native_trace/bwrap_shim.py"]
+HELD += [f"tools/jobserver/{name}.py" for name in ("_io", "audit", "controller", "broker", "admission", "shutdown")]
+HELD += ["tools/native_trace/bwrap_shim.py"]
 KERNEL = "a kernel file under /proc or the cgroup mount"
 BEFORE = "writes the bind before any sandbox runs"
 FIFO = "a jobserver FIFO, opened as one on purpose"
@@ -43,16 +45,16 @@ NOT_THE_BIND = {
     ("tools/jobserver/memory.py", "read_build_memory", "meminfo"): KERNEL,
     ("tools/jobserver/memory.py", "_proc_table", "os.path.join(proc_root, name, 'stat')"): KERNEL,
     ("tools/jobserver/memory.py", "_task_children", "f'{proc_root}/{pid}/task/{tid}/children'"): KERNEL,
-    ("tools/jobserver/pool.py", "open_jobserver", "path"): FIFO,
-    ("tools/jobserver/pool.py", "create_jobserver_proxies", "path"): FIFO,
-    ("tools/jobserver/pool.py", "_nspid", "path"): KERNEL,
-    ("tools/jobserver/pool.py", "read_plan_slack", "path"): "the `--plan` file the user named",
-    ("tools/jobserver/pool.py", "read_plan_peak_rss", "path"): "the `--plan` file the user named",
-    ("tools/jobserver/pool.py", "read_mem_available_bytes", "path"): KERNEL,
-    ("tools/jobserver/pool.py", "read_psi_some_avg10", "path"): KERNEL,
-    ("tools/jobserver/pool.py", "_is_zombie", "f'/proc/{pid}/stat'"): KERNEL,
-    ("tools/jobserver/pool.py", "_start_time", "f'/proc/{pid}/stat'"): KERNEL,
-    ("tools/jobserver/pool.py", "__init__", "ledger_path"): "truncated as the pool is made: " + BEFORE,
+    ("tools/jobserver/_io.py", "open_jobserver", "path"): FIFO,
+    ("tools/jobserver/_io.py", "create_jobserver_proxies", "path"): FIFO,
+    ("tools/jobserver/audit.py", "_nspid", "path"): KERNEL,
+    ("tools/jobserver/_io.py", "read_plan_slack", "path"): "the `--plan` file the user named",
+    ("tools/jobserver/_io.py", "read_plan_peak_rss", "path"): "the `--plan` file the user named",
+    ("tools/jobserver/_io.py", "read_mem_available_bytes", "path"): KERNEL,
+    ("tools/jobserver/_io.py", "read_psi_some_avg10", "path"): KERNEL,
+    ("tools/jobserver/audit.py", "_is_zombie", "f'/proc/{pid}/stat'"): KERNEL,
+    ("tools/jobserver/audit.py", "_start_time", "f'/proc/{pid}/stat'"): KERNEL,
+    ("tools/jobserver/controller.py", "__init__", "ledger_path"): "truncated as the pool is made: " + BEFORE,
     ("tools/native_trace/bwrap_shim.py", "_regular_file", "path"): "the opener itself",
     ("tools/native_trace/bwrap_shim.py", "run_admitted", "pool_path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "_open_inheritable_rdwr", "path"): FIFO,
@@ -255,9 +257,9 @@ def test_a_controller_whose_decisions_and_trace_log_are_fifos_ticks_and_stops(tm
     decisions, trace_log, ledger = tmp_path / "decisions.jsonl", tmp_path / "trace.log", tmp_path / "ledger.jsonl"
     os.mkfifo(decisions)
     os.mkfifo(trace_log)
-    _fifo, vault, _ = pool.open_jobserver(5, str(tmp_path))
+    _fifo, vault, _ = _io.open_jobserver(5, str(tmp_path))
     paths = {"trace_log": str(trace_log), "decisions": str(decisions), "cpu": str(tmp_path / "no-psi")}
-    controller = pool.PoolController(vault, 5, None, str(ledger), paths)
+    controller = controller_mod.PoolController(vault, 5, None, str(ledger), paths)
     controller.start()
     deadline = time.monotonic() + 10
     while not [row for row in read_jobserver_ledger(str(ledger)) if "action" in row]:

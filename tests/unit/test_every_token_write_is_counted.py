@@ -13,9 +13,12 @@ import subprocess
 
 import pytest
 
-from tools.jobserver import pool
+from tests import jobserver_harness
+from tools.jobserver import _io, admission
+from tools.jobserver import broker as broker_mod
+from tools.jobserver import controller as controller_mod
 
-_POOL_SOURCE = pathlib.Path(pool.__file__)
+_POOL_SOURCE = pathlib.Path(_io.__file__)
 
 
 class _Stingy:
@@ -39,7 +42,7 @@ class _Stingy:
 
 
 def _readable(fd):
-    return pool._readable_tokens(fd)
+    return _io._readable_tokens(fd)
 
 
 def _dead_pid():
@@ -54,9 +57,12 @@ def _acquire(ledger, pid, tokens):
 
 
 def test_no_bare_os_write_outside_the_helper():
-    tree = ast.parse(_POOL_SOURCE.read_text(encoding="utf-8"))
     owners = []
-    for func in ast.walk(tree):
+    for func in (
+        node
+        for module in jobserver_harness.ACTORS
+        for node in ast.walk(ast.parse(pathlib.Path(module.__file__).read_text(encoding="utf-8")))
+    ):
         if isinstance(func, ast.FunctionDef):
             for node in ast.walk(func):
                 target = node.func if isinstance(node, ast.Call) else None
@@ -67,7 +73,7 @@ def test_no_bare_os_write_outside_the_helper():
 
 
 #: UX-1462 review 3: each module that writes a `+` token, and the one function allowed to.
-TOKEN_HELPERS = {"tools/jobserver/pool.py": "_put_tokens", "tools/native_trace/bwrap_shim.py": "_return_token"}
+TOKEN_HELPERS = {"tools/jobserver/_io.py": "_put_tokens", "tools/native_trace/bwrap_shim.py": "_return_token"}
 
 
 def _token_writes(path):
@@ -101,21 +107,21 @@ def test_no_token_is_written_outside_its_modules_helper():
 
 @pytest.mark.parametrize("n", [1, 2, 7])
 def test_the_helper_lands_every_token_once(tmp_path, monkeypatch, n):
-    path, vault, _ = pool.open_jobserver(1, str(tmp_path))
+    path, vault, _ = _io.open_jobserver(1, str(tmp_path))
     os.set_blocking(vault, False)
     _Stingy(monkeypatch, vault)
-    assert pool._put_tokens(vault, n).landed == n
+    assert _io._put_tokens(vault, n).landed == n
     assert _readable(vault) == n, "a resumed write lost or repeated a token"
 
 
 def test_a_full_fifo_returns_the_count_that_landed(tmp_path, monkeypatch):
     """The real kernel: one free page takes 4,096 of 5,000 tokens, then EAGAIN."""
-    monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.05, raising=False)
+    jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.05)
     read_end, write_end = os.pipe()
     os.set_blocking(write_end, False)
     room = fcntl.fcntl(write_end, fcntl.F_SETPIPE_SZ, 65536)
     os.write(write_end, b"x" * (room - 4096))
-    assert pool._put_tokens(write_end, 5000).landed == 4096
+    assert _io._put_tokens(write_end, 5000).landed == 4096
     assert _readable(read_end) == room
     os.close(read_end)
     os.close(write_end)
@@ -124,13 +130,13 @@ def test_a_full_fifo_returns_the_count_that_landed(tmp_path, monkeypatch):
 def test_the_seed_lands_whole(tmp_path, monkeypatch):
     real = os.write
     monkeypatch.setattr(os, "write", lambda fd, data: real(fd, bytes(data[:1])))
-    path, vault, seeded = pool.open_jobserver(5, str(tmp_path))
+    path, vault, seeded = _io.open_jobserver(5, str(tmp_path))
     assert (seeded, _readable(vault)) == (4, 4)
 
 
 def test_the_controller_counts_the_token_it_adds(tmp_path, monkeypatch):
-    path, vault, _ = pool.open_jobserver(4, str(tmp_path), seed=1)
-    controller = pool.PoolController(vault, 4, capacity=8, psi_paths={"seed": 1})
+    path, vault, _ = _io.open_jobserver(4, str(tmp_path), seed=1)
+    controller = controller_mod.PoolController(vault, 4, capacity=8, psi_paths={"seed": 1})
     _Stingy(monkeypatch, vault)
     controller.tick(busy_cores=0.0, psi_some10=0.0, psi_mem10=0.0)
     row = controller.tick(busy_cores=0.0, psi_some10=0.0, psi_mem10=0.0)
@@ -139,9 +145,9 @@ def test_the_controller_counts_the_token_it_adds(tmp_path, monkeypatch):
 
 
 def test_the_controller_audit_refills_every_token(tmp_path, monkeypatch):
-    path, vault, _ = pool.open_jobserver(4, str(tmp_path))
+    path, vault, _ = _io.open_jobserver(4, str(tmp_path))
     ledger = str(tmp_path / "ledger.jsonl")
-    controller = pool.PoolController(vault, 4, ledger_path=ledger)
+    controller = controller_mod.PoolController(vault, 4, ledger_path=ledger)
     os.read(vault, 3)
     _acquire(ledger, _dead_pid(), 3)
     _Stingy(monkeypatch, vault)
@@ -151,9 +157,9 @@ def test_the_controller_audit_refills_every_token(tmp_path, monkeypatch):
 
 
 def _broker(tmp_path, width=4):
-    path, vault, _ = pool.open_jobserver(width, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make", "b.bst": "make"})
-    broker = pool.Broker(vault, proxies, {"a.bst": 1, "b.bst": 2}, ledger_path=str(tmp_path / "ledger.jsonl"))
+    path, vault, _ = _io.open_jobserver(width, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make", "b.bst": "make"})
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 1, "b.bst": 2}, ledger_path=str(tmp_path / "ledger.jsonl"))
     return broker, vault, proxies
 
 
@@ -167,7 +173,7 @@ def test_a_grant_counts_what_landed_in_the_proxy(tmp_path, monkeypatch):
 
 def test_a_grant_the_proxy_cannot_hold_goes_back_to_the_vault(tmp_path, monkeypatch):
     """The real kernel: a proxy with one free page takes 4,096 of an 8,000-token grant."""
-    monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.05, raising=False)
+    jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.05)
     broker, vault, proxies = _broker(tmp_path, width=8001)
     room = fcntl.fcntl(proxies["a.bst"], fcntl.F_SETPIPE_SZ, 65536)
     os.write(proxies["a.bst"], b"x" * (room - 4096))
@@ -202,11 +208,11 @@ def test_the_broker_audit_refills_every_token(tmp_path, monkeypatch, running):
 
 
 def test_an_admission_grant_counts_what_landed(tmp_path, monkeypatch):
-    path, vault, _ = pool.open_jobserver(4, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make"})
+    path, vault, _ = _io.open_jobserver(4, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make"})
     requests = tmp_path / "requests.jsonl"
     requests.write_text('{"element":"a.bst","pid":7,"t":1}\n', encoding="utf-8")
-    broker = pool.AdmissionBroker(vault, proxies, {"a.bst": 1}, str(requests))
+    broker = admission.AdmissionBroker(vault, proxies, {"a.bst": 1}, str(requests))
     _Stingy(monkeypatch, vault, proxies["a.bst"])
     broker.tick()
     assert (broker.grants, _readable(proxies["a.bst"]), _readable(vault)) == (1, 1, 2)
@@ -229,11 +235,11 @@ def _fifteen_of_sixteen_pages():
 def _refill_path(tmp_path, path_name, full):
     ledger = str(tmp_path / "ledger.jsonl")
     if path_name == "controller":
-        owner = pool.PoolController(full, 2, ledger_path=ledger)
+        owner = controller_mod.PoolController(full, 2, ledger_path=ledger)
         return owner, owner.audit_leaks
-    path, vault, _ = pool.open_jobserver(2, str(tmp_path))
+    path, vault, _ = _io.open_jobserver(2, str(tmp_path))
     proxies = {"a.bst": full} if path_name == "broker to the proxy" else {}
-    owner = pool.Broker(full if path_name == "broker to the vault" else vault, proxies, {}, ledger_path=ledger)
+    owner = broker_mod.Broker(full if path_name == "broker to the vault" else vault, proxies, {}, ledger_path=ledger)
     open(ledger, "w", encoding="utf-8").close()
     owner.note_running("a.bst")
     return owner, lambda: owner._audit_wrapper_leaks(owner.pid_to_element)
@@ -242,11 +248,11 @@ def _refill_path(tmp_path, path_name, full):
 @pytest.mark.parametrize("path_name", ["controller", "broker to the vault", "broker to the proxy"])
 def test_a_partial_refill_owes_the_rest(tmp_path, monkeypatch, path_name):
     """10,000 owed into one free page: 4,096 land, the 5,904 left stay owed and land next audit."""
-    monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.05, raising=False)
+    jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.05)
     read_end, full = _fifteen_of_sixteen_pages()
     owner, audit = _refill_path(tmp_path, path_name, full)
     dead = _dead_pid()
-    if isinstance(owner, pool.Broker):
+    if isinstance(owner, broker_mod.Broker):
         owner.pid_to_element = {dead: "a.bst"}
     _acquire(owner.ledger_path, dead, 10_000)
     audit()
@@ -267,7 +273,7 @@ def _refusing(monkeypatch, fd):
         return real(target, data)
 
     monkeypatch.setattr(os, "write", refuse)
-    monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.01, raising=False)
+    jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.01)
 
 
 def test_a_remainder_the_vault_refuses_is_a_row(tmp_path, monkeypatch):
@@ -278,11 +284,11 @@ def test_a_remainder_the_vault_refuses_is_a_row(tmp_path, monkeypatch):
 
 
 def test_an_admission_remainder_the_vault_refuses_is_a_row(tmp_path, monkeypatch):
-    path, vault, _ = pool.open_jobserver(4, str(tmp_path))
+    path, vault, _ = _io.open_jobserver(4, str(tmp_path))
     requests = tmp_path / "requests.jsonl"
     requests.write_text('{"element":"unproxied.bst","pid":7,"t":1}\n', encoding="utf-8")
     ledger = tmp_path / "ledger.jsonl"
-    broker = pool.AdmissionBroker(vault, {}, {}, str(requests), str(ledger))
+    broker = admission.AdmissionBroker(vault, {}, {}, str(requests), str(ledger))
     _refusing(monkeypatch, vault)
     broker.tick()
     assert [row["tokens"] for row in _rows(ledger) if row.get("event") == "shortfall"] == [3]
@@ -290,7 +296,7 @@ def test_an_admission_remainder_the_vault_refuses_is_a_row(tmp_path, monkeypatch
 
 def test_a_full_fifo_is_waited_on_not_spun(monkeypatch):
     """Counted, not timed: a FIFO full for the whole wait takes two write attempts, not thousands."""
-    monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.2, raising=False)
+    jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.2)
     read_end, full = _fifteen_of_sixteen_pages()
     os.write(full, b"x" * 4096)
     real = os.write
@@ -302,15 +308,15 @@ def test_a_full_fifo_is_waited_on_not_spun(monkeypatch):
         return real(fd, data)
 
     monkeypatch.setattr(os, "write", counted)
-    assert pool._put_tokens(full, 10).landed == 0
+    assert _io._put_tokens(full, 10).landed == 0
     assert len(attempts) <= 3, f"{len(attempts)} write attempts on a full FIFO"
 
 
 def test_the_controller_counts_no_add_a_full_vault_refused(monkeypatch):
-    monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.01, raising=False)
+    jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.01)
     read_end, full = _fifteen_of_sixteen_pages()
     os.write(full, b"x" * 4096)
-    controller = pool.PoolController(full, 4, capacity=8, psi_paths={"seed": 1})
+    controller = controller_mod.PoolController(full, 4, capacity=8, psi_paths={"seed": 1})
     controller.tick(busy_cores=0.0, psi_some10=0.0, psi_mem10=0.0)
     row = controller.tick(busy_cores=0.0, psi_some10=0.0, psi_mem10=0.0)
     assert (row["action"], controller.pool, _readable(read_end)) == ("hold", 1, 65536)

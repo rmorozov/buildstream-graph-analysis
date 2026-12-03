@@ -13,23 +13,25 @@ import threading
 
 import pytest
 
-from tools.jobserver import pool, report_block
+from tests import jobserver_harness
+from tools.jobserver import _io, controller, report_block
+from tools.jobserver import broker as broker_mod
 from tools.jobserver.ledger import summarize_jobserver_leaks
 
 CEILING = 4  # the vault holds CEILING - 1
 
 
 def _books(tmp_path):
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
     ledger = tmp_path / "ledger.jsonl"
     paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem"), "broker_owns_audit": True}
-    pc = pool.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(ledger), psi_paths=paths)
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    pc = controller.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(ledger), psi_paths=paths)
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
     scratch = {"proxies_dir": str(tmp_path / "px")}
-    broker = pool.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger), scratch=scratch)
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger), scratch=scratch)
     broker.note_running("a.bst", max_jobs=CEILING)
     broker.tick()
-    assert (pool._readable_tokens(vault), broker.granted["a.bst"]) == (0, CEILING - 1), "a.bst holds all three"
+    assert (_io._readable_tokens(vault), broker.granted["a.bst"]) == (0, CEILING - 1), "a.bst holds all three"
     return pc, broker, vault, ledger
 
 
@@ -53,15 +55,15 @@ def _final(ledger):
 def test_a_refused_exit_refund_is_paid_on_a_later_tick(tmp_path, monkeypatch):
     """UX-1462 review 2: a.bst's make keeps one token, so the debt is 2 drained and 1 held by no one -
     one leak incident, whatever the retries, and each cause's refill under its own name."""
-    monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.01)
+    jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.01)
     pc, broker, vault, ledger = _books(tmp_path)
     assert len(os.read(broker.proxy_fds["a.bst"], 1)) == 1, "the element's make holds one and exits"
     filler = _fill(vault)
     broker.note_done("a.bst")
     assert len(os.read(vault, filler)) == filler, "the vault has room again"
-    assert pool._readable_tokens(vault) == 0
+    assert _io._readable_tokens(vault) == 0
     broker.tick()
-    assert pool._readable_tokens(vault) == CEILING - 1, "the debt is paid with a.bst long gone"
+    assert _io._readable_tokens(vault) == CEILING - 1, "the debt is paid with a.bst long gone"
     pc.stop()
     broker.stop()
     final = _final(ledger)
@@ -73,8 +75,10 @@ def test_a_refused_exit_refund_is_paid_on_a_later_tick(tmp_path, monkeypatch):
 
 def test_an_unpaid_debt_never_reads_balanced(tmp_path, monkeypatch):
     pc, broker, vault, ledger = _books(tmp_path)
-    real = pool._put_tokens
-    monkeypatch.setattr(pool, "_put_tokens", lambda fd, n: pool.Put(n, 0) if fd == vault else real(fd, n))
+    real = _io._put_tokens
+    jobserver_harness.patch_actors(
+        monkeypatch, "_put_tokens", lambda fd, n: _io.Put(n, 0) if fd == vault else real(fd, n)
+    )
     broker.note_done("a.bst")
     broker.tick()
     pc.stop()
@@ -109,7 +113,7 @@ def test_a_done_marker_after_the_last_poll_is_drained_at_stop(tmp_path):
     broker.stop()
     final = _final(ledger)
     assert (final["vault"], final["lent"], final["balanced"]) == (CEILING - 1, 0, True), "drained, not lent"
-    assert pool._readable_tokens(vault) == CEILING - 1
+    assert _io._readable_tokens(vault) == CEILING - 1
 
 
 def _raising_once(real, fd, *, after):
@@ -131,15 +135,15 @@ def test_an_exit_whose_first_io_raises_still_owes_every_token(tmp_path, monkeypa
     """UX-1462 review 2: the obligation is on the books before any I/O; only what landed retires it."""
     pc, broker, vault, ledger = _books(tmp_path)
     if io == "drain write":
-        monkeypatch.setattr(pool.os, "write", _raising_once(os.write, vault, after=0))
+        monkeypatch.setattr(_io.os, "write", _raising_once(os.write, vault, after=0))
     else:
-        monkeypatch.setattr(pool.os, "read", _raising_once(os.read, broker.proxy_fds["a.bst"], after=1))
+        monkeypatch.setattr(_io.os, "read", _raising_once(os.read, broker.proxy_fds["a.bst"], after=1))
     (tmp_path / "px" / "a.bst.0123456789abcdef.done").touch()
     with contextlib.suppress(OSError):
         broker.poll()  # the real loop's boundary writes an `error` row and runs on
     monkeypatch.undo()
     broker.tick()
-    assert pool._readable_tokens(vault) == CEILING - 1, "every token a.bst was lent is back"
+    assert _io._readable_tokens(vault) == CEILING - 1, "every token a.bst was lent is back"
     pc.stop()
     broker.stop()
     final = _final(ledger)
@@ -178,7 +182,7 @@ def test_two_scans_of_one_marker_exit_the_sandbox_once(tmp_path, monkeypatch):
 
 def test_a_write_that_lands_one_then_raises_retires_that_one(tmp_path, monkeypatch):
     """`os.write` lands one token, then EIO: the one that landed is never paid again."""
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
     os.read(vault, CEILING - 1)
     real, writes = os.write, []
 
@@ -190,22 +194,22 @@ def test_a_write_that_lands_one_then_raises_retires_that_one(tmp_path, monkeypat
             return real(fd, bytes(data[:1]))
         raise OSError(errno.EIO, "refused")
 
-    monkeypatch.setattr(pool.os, "write", one_then_eio)
-    put = pool._put_tokens(vault, CEILING - 1)
+    monkeypatch.setattr(_io.os, "write", one_then_eio)
+    put = _io._put_tokens(vault, CEILING - 1)
     assert (put.landed, put.unsent, getattr(put.error, "errno", None)) == (1, CEILING - 2, errno.EIO), "returned"
     writes.clear()
-    broker = pool.Broker(vault, {}, {})
+    broker = broker_mod.Broker(vault, {}, {})
     broker.debt = {"a.bst": {"drain_back": CEILING - 1}}
     broker._repay("a.bst")
     assert broker.debt == {"a.bst": {"drain_back": CEILING - 2}}, "one retired, two still owed"
     monkeypatch.undo()
     broker._repay("a.bst")
-    assert pool._readable_tokens(vault) == 1 + CEILING - 1, "4 = the first write's 1 + the 3 repaid: no mint"
+    assert _io._readable_tokens(vault) == 1 + CEILING - 1, "4 = the first write's 1 + the 3 repaid: no mint"
     assert broker.debt == {}
 
 
 def _held(vault, broker):
-    return pool._readable_tokens(vault), pool._readable_tokens(broker.proxy_fds["a.bst"])
+    return _io._readable_tokens(vault), _io._readable_tokens(broker.proxy_fds["a.bst"])
 
 
 @pytest.mark.parametrize("reread", ["tick", "stop"])
@@ -214,7 +218,7 @@ def test_a_proxy_read_failing_mid_drain_refunds_only_what_it_read(tmp_path, monk
     pc, broker, vault, ledger = _books(tmp_path)
     proxy, real = broker.proxy_fds["a.bst"], os.read
     short = lambda fd, n: real(fd, 1 if fd == proxy else n)  # a pipe may return fewer bytes than asked (UX-1485)
-    monkeypatch.setattr(pool.os, "read", _raising_once(short, proxy, after=1))
+    monkeypatch.setattr(_io.os, "read", _raising_once(short, proxy, after=1))
     broker.note_done("a.bst")  # the failing read is caught, not raised
     assert _held(vault, broker) == (1, CEILING - 2), "vault + proxy is the pool: 3, never 5"
     monkeypatch.undo()
@@ -240,7 +244,7 @@ def test_a_drain_raising_past_the_catch_still_owes_every_token(tmp_path, monkeyp
             raise RuntimeError("not an OSError")
         return real(fd, n)
 
-    monkeypatch.setattr(pool.os, "read", once)
+    monkeypatch.setattr(_io.os, "read", once)
     with pytest.raises(RuntimeError):
         broker.note_done("a.bst")
     monkeypatch.undo()
@@ -268,7 +272,7 @@ def test_a_proxy_stop_cannot_drain_reads_unbalanced(tmp_path, monkeypatch):
             raise OSError(errno.EIO, "refused")
         return real(fd, n)
 
-    monkeypatch.setattr(pool.os, "read", refused)
+    monkeypatch.setattr(_io.os, "read", refused)
     pc.stop()
     broker.stop()
     final = _final(ledger)
@@ -293,10 +297,10 @@ def test_a_holder_releasing_after_its_exit_refund_reads_minted(tmp_path):
     assert len(os.read(proxy, 1)) == 1, "a wrapper holds one"
     (tmp_path / "px" / "a.bst.0123456789abcdef.done").touch()
     broker.poll()
-    assert pool._readable_tokens(vault) == CEILING - 1, "2 drained + 1 refunded for the holder gone with it"
+    assert _io._readable_tokens(vault) == CEILING - 1, "2 drained + 1 refunded for the holder gone with it"
     os.write(proxy, b"+")  # the holder was not gone: it releases into the orphan proxy
     pc.stop()
     broker.stop()
     final = _final(ledger)
     assert (final["vault"], final["surplus"], final["balanced"]) == (CEILING - 1, 1, False)
-    assert pool._readable_tokens(proxy) == 0, "read at stop, not left behind"
+    assert _io._readable_tokens(proxy) == 0, "read at stop, not left behind"

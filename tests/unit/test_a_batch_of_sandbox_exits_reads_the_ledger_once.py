@@ -6,7 +6,8 @@ before the broker could grant again. The count is ledger rows parsed.
 import json
 import time
 
-from tools.jobserver import pool
+from tools.jobserver import _io, audit
+from tools.jobserver import broker as broker_mod
 
 ELEMENTS = 96
 PAIRS = 12_000
@@ -14,11 +15,11 @@ PAIRS = 12_000
 
 def test_a_batch_of_exits_parses_each_ledger_row_about_once(tmp_path, monkeypatch):
     names = [f"e{i:02d}.bst" for i in range(ELEMENTS)]
-    _, vault, _ = pool.open_jobserver(4, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(4, str(tmp_path))
     proxies_dir = tmp_path / "px"
-    proxies = pool.create_jobserver_proxies(str(proxies_dir), dict.fromkeys(names, "make"))
+    proxies = _io.create_jobserver_proxies(str(proxies_dir), dict.fromkeys(names, "make"))
     ledger = tmp_path / "ledger.jsonl"
-    broker = pool.Broker(
+    broker = broker_mod.Broker(
         vault, proxies, dict.fromkeys(names, 1), ledger_path=str(ledger), scratch={"proxies_dir": str(proxies_dir)}
     )
     with open(ledger, "w", encoding="utf-8") as handle:
@@ -27,8 +28,8 @@ def test_a_batch_of_exits_parses_each_ledger_row_about_once(tmp_path, monkeypatc
             handle.write(json.dumps({"event": "acquire", **row}) + "\n")
             handle.write(json.dumps({"event": "release", **row}) + "\n")
     parsed = []
-    real = pool._HolderTail._apply
-    monkeypatch.setattr(pool._HolderTail, "_apply", lambda self, line: parsed.append(1) or real(self, line))
+    real = audit._HolderTail._apply
+    monkeypatch.setattr(audit._HolderTail, "_apply", lambda self, line: parsed.append(1) or real(self, line))
     for name in names:
         broker.note_running(name)
         (proxies_dir / f"{name}.0123456789abcdef.done").touch()

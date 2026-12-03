@@ -5,7 +5,7 @@ reaches. A seeded `Random` or a script picks the next actor and the fault at its
 `_common.sh`'s client (take, acquire row, release row, give back - killable between any two, a row
 torn until its write returns) and of a sandbox (admission, a zombie until reaped, exit marker) is the
 rest of the world; a reaped pid or namespace is handed out again, and a virtual /proc the scan reads.
-0 production lines: `monkeypatch` on `pool`'s globals and `_jsonl.open`. Time is virtual; a 5 s wall
+0 production lines: `monkeypatch` on each `ACTORS` module's globals and `_jsonl.open`. Time is virtual; a 5 s wall
 watchdog per handoff names the site.
 
 V vault, P proxies (FIONREAD outside the seam), H held by live clients and sandboxes, U unsent, D
@@ -31,6 +31,7 @@ import os
 import pathlib
 import random
 import re
+import select
 import sys
 import tempfile
 import termios
@@ -40,13 +41,31 @@ import types
 
 import pytest
 
-from tools.jobserver import _jsonl, pool
+from tools.jobserver import _io, _jsonl
+from tools.jobserver import admission as _admission
+from tools.jobserver import audit as _audit
+from tools.jobserver import broker as _broker
+from tools.jobserver import controller as _controller
+from tools.jobserver import shutdown as _shutdown
+
+#: UX-1519: every module an actor runs in; a seam is patched in each module that binds its name.
+ACTORS = (_io, _audit, _controller, _broker, _admission, _shutdown)
+ACTOR_FILES = frozenset(module.__file__ for module in ACTORS)
+
+
+def patch_actors(mp, name, value):
+    """`name` replaced in every actor module that binds it - each from-import is a binding of its own - or,
+    bound in none (a builtin such as `open`), shadowed in each."""
+    bound = [module for module in ACTORS if hasattr(module, name)]
+    for module in bound or ACTORS:
+        mp.setattr(module, name, value, raising=False)
+
 
 HOST_NS = "pid:[4026531836]"
 WATCHDOG_S = 5.0
 FAULT_P, JOIN_TIMEOUT_P = 0.05, 0.1
 REAP_P, REUSE_P, TORN_P, RERUN_P = 0.3, 0.5, 0.1, 0.1  # a world event's odds; REUSE_P a reaped pid's
-DRAIN_POLLS = pool._UNREAD_POLLS + 3  # a gone sandbox's drain: its row may be read that late, then one poll on
+DRAIN_POLLS = _broker._UNREAD_POLLS + 3  # a gone sandbox's drain: its row may be read that late, then one poll on
 FAULTS = {
     "write": ("EIO", "ENOSPC", "short", "EAGAIN", "EINTR"),
     "read": ("EIO", "short"),  # EAGAIN on a read says empty: never injected over bytes still there
@@ -69,7 +88,7 @@ _ERRORS = {
     "EPERM": (PermissionError, errno.EPERM),
     "EACCES": (PermissionError, errno.EACCES),
 }
-#: The `pool.py` call each parking kind stands for: the key `test_the_walk_reaches_every_syscall_site` reads.
+#: The actor modules' call each parking kind stands for: the key `test_the_walk_reaches_every_syscall_site` reads.
 CALLS = {
     "read": "os.read",
     "write": "os.write",
@@ -253,10 +272,8 @@ class Harness:
 
     def _patch(self, mp):
         thread = functools.partial(HarnessThread, harness=self)
-        mp.setattr(
-            pool,
-            "os",
-            _Module(
+        seams = {
+            "os": _Module(
                 os,
                 read=self._read,
                 write=self._write,
@@ -267,22 +284,19 @@ class Harness:
                 stat=self._stat,
                 getuid=lambda: UID,
             ),
-        )
-        mp.setattr(pool, "fcntl", _Module(fcntl, ioctl=self._ioctl))
-        mp.setattr(pool, "threading", _Module(threading, Thread=thread, Event=lambda: VirtualEvent(self)))
-        mp.setattr(pool, "time", _Module(time, monotonic=lambda: self.clock, time=lambda: self.clock))
-        mp.setattr(
-            pool,
-            "select",
-            _Module(pool.select, poll=lambda: types.SimpleNamespace(register=lambda *_: None, poll=self._poll)),
-        )
-        mp.setattr(pool, "cpu_sampler", self._cpu)
-        mp.setattr(pool, "pid_to_element_reader", lambda _path: dict(self.pid_map))
-        mp.setattr(pool, "open", self._open, raising=False)
+            "fcntl": _Module(fcntl, ioctl=self._ioctl),
+            "threading": _Module(threading, Thread=thread, Event=lambda: VirtualEvent(self)),
+            "time": _Module(time, monotonic=lambda: self.clock, time=lambda: self.clock),
+            "select": _Module(select, poll=lambda: types.SimpleNamespace(register=lambda *_: None, poll=self._poll)),
+            "cpu_sampler": self._cpu,
+            "pid_to_element_reader": lambda _path: dict(self.pid_map),
+            "_holder_is_gone": self._is_gone,
+            "_gone_holders": self._gone,
+        }
+        self._real_is_gone, self._real_gone = _audit._holder_is_gone, _audit._gone_holders
+        for name, seam in {**seams, "open": self._open}.items():
+            patch_actors(mp, name, seam)
         mp.setattr(_jsonl, "open", self._open, raising=False)
-        self._real_is_gone, self._real_gone = pool._holder_is_gone, pool._gone_holders
-        mp.setattr(pool, "_holder_is_gone", self._is_gone)
-        mp.setattr(pool, "_gone_holders", self._gone)
 
     def _me(self):
         return self._by_ident.get(threading.get_ident())
@@ -292,7 +306,7 @@ class Harness:
         if actor is None:
             return None
         actor.site, actor.where, actor.info = kind, f"{frame.f_code.co_name}:{frame.f_lineno}", info
-        in_pool = kind in CALLS and frame.f_code.co_filename == pool.__file__
+        in_pool = kind in CALLS and frame.f_code.co_filename in ACTOR_FILES
         actor.key, actor.parked_at = (frame.f_code.co_qualname, CALLS[kind]) if in_pool else None, self.seq
         if actor.key is not None:
             self.sites.setdefault(actor.key, set()).add("reached")
@@ -596,23 +610,23 @@ class Harness:
 
     def _build(self, admission):
         tmp, elements = self.tmp, self.elements
-        _path, self.vault, _ = pool.open_jobserver(self.ceiling, str(tmp))
+        _path, self.vault, _ = _io.open_jobserver(self.ceiling, str(tmp))
         psi = tmp / "psi"
         psi.write_text("some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
         self.ledger, self.decisions = str(tmp / "ledger.jsonl"), str(tmp / "decisions.jsonl")
         plan = {e: 10 * i for i, e in enumerate(elements)}
         self.proxies, self.adm, self.broker, self.admission = {}, {}, None, None
         paths = {"cpu": str(psi), "memory": str(psi), "broker_owns_audit": not self.solo}
-        self.controller = pool.PoolController(self.vault, self.ceiling, self.ceiling, self.ledger, paths)
+        self.controller = _controller.PoolController(self.vault, self.ceiling, self.ceiling, self.ledger, paths)
         if not self.solo:
-            self.proxies = pool.create_jobserver_proxies(str(tmp / "px"), dict.fromkeys(self.proxied, "make"))
+            self.proxies = _io.create_jobserver_proxies(str(tmp / "px"), dict.fromkeys(self.proxied, "make"))
             scratch = {"decisions": self.decisions, "proxies_dir": str(tmp / "px"), "raw_log_path": "virtual"}
-            self.broker = pool.Broker(self.vault, self.proxies, plan, self.ledger, scratch)
+            self.broker = _broker.Broker(self.vault, self.proxies, plan, self.ledger, scratch)
             self.broker.poll = functools.partial(self._counted_poll, self.broker.poll)
         if admission:
-            self.adm = pool.create_jobserver_proxies(str(tmp / "adm"), dict.fromkeys(self.proxied, "make"))
+            self.adm = _io.create_jobserver_proxies(str(tmp / "adm"), dict.fromkeys(self.proxied, "make"))
             self.requests = str(tmp / "adm" / "requests.jsonl")
-            self.admission = pool.AdmissionBroker(self.vault, self.adm, plan, self.requests, self.ledger)
+            self.admission = _admission.AdmissionBroker(self.vault, self.adm, plan, self.requests, self.ledger)
         self.proxy_of = {fd: e for e, fd in self.proxies.items()}
         self.pool_fds = {self.vault, *self.proxies.values(), *self.adm.values()}
         for worker in (self.controller, self.broker, self.admission):
@@ -1140,7 +1154,7 @@ class Harness:
     # -- shutdown -------------------------------------------------------------------------------
 
     def begin_shutdown(self):
-        self.shutdown = pool.PoolShutdown(self.controller, self.broker, self.admission)
+        self.shutdown = _shutdown.PoolShutdown(self.controller, self.broker, self.admission)
         HarnessThread(target=self.shutdown.stop, harness=self, name="shutdown", daemon=True).start()
 
     def stop(self, timeouts=(), fault=lambda actor: None):

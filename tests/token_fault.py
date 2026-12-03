@@ -24,7 +24,7 @@ import threading
 import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TOKEN_C = REPO / "tools/native_trace/token.c"
+TOKEN_C = REPO / "tools/jobserver/client/token.c"
 
 PTRACE_TRACEME, PTRACE_SYSCALL, PTRACE_GETREGS, PTRACE_SETREGS, PTRACE_SETOPTIONS = 0, 24, 12, 13, 0x4200
 PTRACE_O_TRACESYSGOOD, PTRACE_O_EXITKILL = 1, 0x100000

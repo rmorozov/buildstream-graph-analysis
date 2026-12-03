@@ -8,7 +8,7 @@ import subprocess
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-COMMON = REPO / "tools/native_trace/wrappers/_common.sh"
+COMMON = REPO / "tools/jobserver/client/wrappers/_common.sh"
 
 DATES = {
     "gnu": None,

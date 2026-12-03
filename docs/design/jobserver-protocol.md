@@ -5,7 +5,7 @@
 The pool's contract: who moves tokens, what each actor writes to the one
 ledger, how a client finds the pool, and what must hold when it stops.
 Read from `tools/jobserver/*.py`, `tools/native_trace/bwrap_shim.py`,
-`tools/native_trace/token.c` and every file under `tools/native_trace/wrappers/`;
+`tools/jobserver/client/token.c` and every file under `tools/jobserver/client/wrappers/`;
 the code is the source, this page the contract `token.c` (`UX-1512`'s compiled client) keeps.
 `tests/unit/test_the_protocol_names_every_row_kind.py` holds the two row
 tables below to the writers in both directions.
@@ -29,12 +29,12 @@ at `ceiling - 1` unless `--jobserver-seed` clamps it lower.
 |---|---|---|
 | wrapper client | `token.c`, `wrappers/_common.sh` | In a sandbox the wrapper execs `bga-token` (`$BGA_TOKEN`) in its own pid. It blocks `CHLD` and every catchable signal whose default kills (signal(7)'s Term and Core rows, realtime too, less `KILL` and the faults `SEGV` `BUS` `ILL` `FPE` `TRAP` `SYS`), waits up to `BGA_WRAPPER_ACQUIRE_MS` for the vault, reads the tool's tokens in one `read`, writes an `acquire` row, forks the tool, writes `release`, then writes back the bytes it read. A signal is forwarded to the tool and re-raised once the bytes are home; its own `SIGXFSZ` or `SIGPIPE` on a ledger append is the row refused (`EFBIG`, `EPIPE`) |
 | relay | `token.c`, `wrappers/make` | `UX-1543`: a `make` with `-jN` (N > 1) beside a trusted auth runs as `bga-token relay N -- make <argv without -jN>`, in the wrapper's pid, signals held as the wrapper client's. make gets an anonymous pipe of the relay's (`--jobserver-auth=R,W`, or `--jobserver-fds=` if that was the parent's spelling, placed before MAKEFLAGS' `--`, every old auth and `-j` word dropped, the command-line variables after the `--` kept as they are) and argv[0] `make`, and its subtree runs with `BST_TRACE_JOBSERVER_LEDGER` and `_AUDITED` unset and `BGA_TOKEN_RELAY=N@<dev>:<ino>` (its width and pipe, which `bga jobserver doctor` names when the auth it judges is that pipe: a make below that mints its own FIFO inherits the variable). Every 10 ms the relay reads the pipe's `FIONREAD`: past one idle token it reads the extras back and returns as many parent tokens (borrowed ones first); at none it takes one parent token, up to N-1 held (`ceiling`), or past N-1 while the vault has an idle token and the gate is green (`adaptive`, the default): no gate named is no controller, and the pool alone caps; a named one is green only when its file says `green` and is under 750 ms old (three ticks). Past N-1 no idle token is kept once the vault is empty: the lookahead goes home first, and the relay borrows again only when the vault holds more than that token. Each parent token is one `acquire` and one `release` row, `tokens` 1; the bytes go home as they were read. A SIGKILLed relay leaves make running on what its pipe holds (up to N-1 tokens past the pool until make exits); its open rows are the audit's. A SIGKILL between a vault read and its `acquire` row, or between a `release` row and the write home, loses that one token, as `run`'s does: writing either row on the other side would mint |
-| `PoolController` | `pool.py` | Owns the pool size. Every 0.25 s writes one control row and moves the pool by at most one token (`add`, `withdraw`); every 1 s audits leaks unless a `Broker` exists |
-| `Broker` | `pool.py` | Needs `--plan`. Every 0.1 s moves what the vault holds into the proxy FIFO of the running element with the least slack, drains a proxy when its sandbox exits, and is then the sole auditor of wrapper holders |
-| `AdmissionBroker` | `pool.py` | Ranks the sandbox starts waiting on an admission token (`bwrap_shim.py`) by slack and grants one token per request through the element's own admission FIFO; on a withdrawn request drains that FIFO's surplus back |
+| `PoolController` | `controller.py` | Owns the pool size. Every 0.25 s writes one control row and moves the pool by at most one token (`add`, `withdraw`); every 1 s audits leaks unless a `Broker` exists |
+| `Broker` | `broker.py` | Needs `--plan`. Every 0.1 s moves what the vault holds into the proxy FIFO of the running element with the least slack, drains a proxy when its sandbox exits, and is then the sole auditor of wrapper holders |
+| `AdmissionBroker` | `admission.py` | Ranks the sandbox starts waiting on an admission token (`bwrap_shim.py`) by slack and grants one token per request through the element's own admission FIFO; on a withdrawn request drains that FIFO's surplus back |
 | admission client | `bwrap_shim.py` | Takes one token before `bwrap` starts, via the `AdmissionBroker` or, after a 5 s timeout, one empty read and its `withdraw` row, the raw vault; writes `admission_wait`; returns the token, or names its refusal |
 | leak audit | `PoolController.audit_leaks`, `Broker._audit_wrapper_leaks` | Finds an `acquire` row with no `release`, `leaked` or `closed` row whose holder is gone, and writes the tokens back |
-| `PoolShutdown` | `pool.py` | The one stop order: admission, then controller, then broker, so every writer of the vault has stopped before the last `final` row counts it |
+| `PoolShutdown` | `shutdown.py` | The one stop order: admission, then controller, then broker, so every writer of the vault has stopped before the last `final` row counts it |
 
 A holder is keyed `(pid, inv, pidns)`: a pid is unique only inside its
 sandbox's pid namespace, so `inv` (the invocation) and `pidns` travel with
@@ -52,7 +52,7 @@ the row, never the build. Two shapes share it.
 ### Framing
 
 Every writer of the ledger, the decisions file and `requests.jsonl` (`token.c`, `_common.sh`,
-`pool.py`, `bwrap_shim.py`) writes a row as `\n{...}\n` in one `write`, and reads nothing first. A
+`tools/jobserver/`, `bwrap_shim.py`) writes a row as `\n{...}\n` in one `write`, and reads nothing first. A
 row is written iff that write got through its closing `}` (`n - 1` of its `n` bytes or more); a
 shorter one is refused. A refused row is a strict prefix of one JSON object, which never parses, and
 the next row's leading newline isolates it, so a refused row is never read and a written one always
@@ -64,7 +64,7 @@ never carries tokens (`"tokens":0`): a torn frame between its two writes can glu
 and that costs the row alone (`UX-1536`).
 
 A row is UTF-8 where its writer can make it so. `token.c` and `_common.sh` write a string's bytes
-above `0x7f` as they are (the build sets `BST_TRACE_ELEMENT`, and it need not be UTF-8); `pool.py`
+above `0x7f` as they are (the build sets `BST_TRACE_ELEMENT`, and it need not be UTF-8); `tools/jobserver/`
 and `bwrap_shim.py` hold the same bytes as a `surrogateescape` str and write it JSON-escaped
 (`\udcff` for `0xff`). So every reader reads bytes, splits a line on `\n` alone and decodes it with
 `surrogateescape`: a written row is read whatever bytes it holds, one element's bytes read as one
@@ -88,7 +88,7 @@ A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
 
 ### Controller causes
 
-`CONTROLLER_CAUSES` in `pool.py` is this set. The report counts rows by `(action, cause)` in
+`CONTROLLER_CAUSES` in `controller.py` is this set. The report counts rows by `(action, cause)` in
 `jobserver_pool.decisions`, with `reversals`: a move against the previous move's direction within
 `REVERSAL_TICKS` (4, one second) control rows.
 
@@ -116,7 +116,7 @@ Every other row has an `event`. `t` is `time.time()` in Python,
 shell writes (`date +%s` when that is not a number, `0` when neither is);
 `tokens` is a count of bytes. A `shortfall` field is present only when a refill landed fewer tokens
 than it owed. A wrapper row always carries `inv` and `pidns` (possibly empty);
-a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
+a `leaked` or `closed` row from `tools/jobserver/` carries each only when non-empty.
 
 | Kind | Writer | File | Fields |
 |---|---|---|---|
@@ -125,22 +125,22 @@ a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 | `unavailable` | wrapper client, relay | `token.c`, `_common.sh` | the `acquire` fields; the auth was not a pool the helper trusts, or the wrapper found no `$BGA_TOKEN`: the tool runs on its implicit token |
 | `admission_wait` | admission client | `bwrap_shim.py` | `element`, `pid`, `wait_us`, `t` |
 | `admission_release_refused` | admission client | `bwrap_shim.py` | `element`, `pid`, `tokens` (always 1), `error`, `t` |
-| `admission_grant` | `AdmissionBroker` | `pool.py` | `element`, `pid`, `t` |
+| `admission_grant` | `AdmissionBroker` | `admission.py` | `element`, `pid`, `t` |
 | `withdraw` | admission client | `bwrap_shim.py` | `element`, `pid`, `t`: a `requests.jsonl` row, never the ledger's (below) |
-| `admission_withdrawn` | `AdmissionBroker` | `pool.py` | `element`, `pid`, `tokens`, `t`: a `withdraw` applied; `tokens` drained from the element's admission FIFO (its surplus), held and sent home |
-| `grant` | `Broker` | `pool.py` | `element`, `tokens`, `t`: tokens landed in the element's proxy |
-| `memory_withheld` | `Broker` | `pool.py` | `element`, `tokens`, `mem_available`, `peak_rss`, `reserved`, `t`: a grant refused for memory |
-| `drain` | `Broker` | `pool.py` | `element`, `tokens`, `t`, `shortfall`: the first refill of a proxy's unspent tokens to the vault |
-| `repaid` | `Broker` | `pool.py` | `element`, `tokens`, `t`, `cause`: a later landing of a refill whose first attempt fell short |
-| `closed` | `Broker` | `pool.py` | `element`, `tool`, `pid`, `tokens`, `cause` (`sandbox_exit`), `t`, `inv`, `pidns`: closes a holder the exit refund already paid |
-| `leaked` | leak audit, `Broker` | `pool.py` | `pid`, `tokens`, `t`, `inv`, `pidns`, `shortfall`, and by writer: controller audit `tool`, no `element`; broker audit of a running element's holder `element`, no `tool`; broker audit of any other holder `tool`, `element: null`; sandbox exit `element`, `pid: null`, no `tool`. Refilled tokens of a holder that never closed |
-| `surplus` | `PoolController`, `Broker` | `pool.py` | controller: `tokens`, `pool`, `t`, once per growth; broker: `element`, `tokens`, `t`. Tokens that exist beyond what was lent: minted by a client, never absorbed |
-| `shortfall` | `Broker`, `AdmissionBroker` | `pool.py` | `tokens`, `t`: tokens read off the vault that it refused back, held and sent again |
-| `claimed` | `Broker` | `pool.py` | `element`, `tokens`, `t`: tokens a drain found missing from the proxy, lent again to a sandbox of the element whose row was read after it; unclaimed after one more decisions read with none live, they are a gone holder's `leaked` |
-| `decisions_unread` | `Broker` | `pool.py` | `polls`, `markers`, `t`: the decisions file unreadable for `polls` polls in a row; the `markers` listed are applied without their rows from then on |
-| `malformed_rows` | `Broker`, `AdmissionBroker` | `pool.py` | `file` (`decisions` or `requests`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost |
-| `error` | every worker loop, `PoolShutdown` | `pool.py` | `loop` (`pool`, `audit`, `broker`, `admission`, or `<loop>-stop`), `error` (cut at 200 characters), `t`, `repeats` when the same error recurred |
-| `final` | `PoolController`, `Broker` | `pool.py` | the books at stop, below |
+| `admission_withdrawn` | `AdmissionBroker` | `admission.py` | `element`, `pid`, `tokens`, `t`: a `withdraw` applied; `tokens` drained from the element's admission FIFO (its surplus), held and sent home |
+| `grant` | `Broker` | `broker.py` | `element`, `tokens`, `t`: tokens landed in the element's proxy |
+| `memory_withheld` | `Broker` | `broker.py` | `element`, `tokens`, `mem_available`, `peak_rss`, `reserved`, `t`: a grant refused for memory |
+| `drain` | `Broker` | `broker.py` | `element`, `tokens`, `t`, `shortfall`: the first refill of a proxy's unspent tokens to the vault |
+| `repaid` | `Broker` | `broker.py` | `element`, `tokens`, `t`, `cause`: a later landing of a refill whose first attempt fell short |
+| `closed` | `Broker` | `broker.py` | `element`, `tool`, `pid`, `tokens`, `cause` (`sandbox_exit`), `t`, `inv`, `pidns`: closes a holder the exit refund already paid |
+| `leaked` | leak audit, `Broker` | `controller.py`, `broker.py` | `pid`, `tokens`, `t`, `inv`, `pidns`, `shortfall`, and by writer: controller audit `tool`, no `element`; broker audit of a running element's holder `element`, no `tool`; broker audit of any other holder `tool`, `element: null`; sandbox exit `element`, `pid: null`, no `tool`. Refilled tokens of a holder that never closed |
+| `surplus` | `PoolController`, `Broker` | `controller.py`, `broker.py` | controller: `tokens`, `pool`, `t`, once per growth; broker: `element`, `tokens`, `t`. Tokens that exist beyond what was lent: minted by a client, never absorbed |
+| `shortfall` | `Broker`, `AdmissionBroker` | `broker.py`, `admission.py` | `tokens`, `t`: tokens read off the vault that it refused back, held and sent again |
+| `claimed` | `Broker` | `broker.py` | `element`, `tokens`, `t`: tokens a drain found missing from the proxy, lent again to a sandbox of the element whose row was read after it; unclaimed after one more decisions read with none live, they are a gone holder's `leaked` |
+| `decisions_unread` | `Broker` | `broker.py` | `polls`, `markers`, `t`: the decisions file unreadable for `polls` polls in a row; the `markers` listed are applied without their rows from then on |
+| `malformed_rows` | `Broker`, `AdmissionBroker` | `broker.py`, `admission.py` | `file` (`decisions` or `requests`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost |
+| `error` | every worker loop, `PoolShutdown` | `_io.py`, `shutdown.py` | `loop` (`pool`, `audit`, `broker`, `admission`, or `<loop>-stop`), `error` (cut at 200 characters), `t`, `repeats` when the same error recurred |
+| `final` | `PoolController`, `Broker` | `controller.py`, `broker.py` | the books at stop, below |
 
 `UX-1517`: an `acquire` from `token.c` carries its wait. `want` is the tokens it asked for (`--cap`; a relay's 1),
 `got` the tokens read (`tokens`), `wait_s` seconds on `CLOCK_MONOTONIC`, one clock across sandboxes: `run`'s

@@ -14,6 +14,9 @@ import re
 REPO = pathlib.Path(__file__).resolve().parents[2]
 JOBSERVER_PKG = REPO / "tools" / "jobserver"
 TRACER = REPO / "tools" / "bst_native_build_tracer.py"
+#: UX-1519: the shim reaches its own jobserver policy, and nothing else of the package - spliced in when written.
+SHIM = REPO / "tools" / "native_trace" / "bwrap_shim.py"
+SHIM_REACHES = {(SHIM, "submodule", "tools.jobserver.shim_policy")}
 #: This guard itself reads `__all__` to check the tracer's own import -
 #: the one other legitimate import, named so the sweep does not flag it.
 THIS_FILE = pathlib.Path(__file__).resolve()
@@ -47,7 +50,7 @@ def _sites_in(source: str, package: list, all_names: set) -> list:
     """`(lineno, kind, detail)` for every way `source` reaches `tools.jobserver`: a package import
     (`from X import name` read as `X.name`, so `from tools import jobserver` and `from . import
     jobserver` count), a submodule, a name outside `__all__`, or an attribute of a package alias
-    that is not in `__all__` (`_js.pool.opening_seed`)."""
+    that is not in `__all__` (`_js._io.opening_seed`)."""
     tree = ast.parse(source)
     found, aliases = [], {}
     for node in ast.walk(tree):
@@ -96,7 +99,8 @@ class TestOnlyTheTracerImportsTheJobserver:
             if path in (TRACER, THIS_FILE) or path.is_relative_to(JOBSERVER_PKG):
                 continue
             for lineno, kind, detail in _jobserver_import_sites(path):
-                offenders.append(f"{path.relative_to(REPO)}:{lineno} {kind} {detail}")
+                if (path, kind, detail) not in SHIM_REACHES:
+                    offenders.append(f"{path.relative_to(REPO)}:{lineno} {kind} {detail}")
         assert not offenders, (
             "only tools/bst_native_build_tracer.py may import "
             "tools.jobserver (UX-901's import boundary):\n  " + "\n  ".join(offenders)
@@ -146,8 +150,8 @@ BYPASSES = {
     "from . import jobserver as _js": "package",
     "from tools import jobserver as _js": "package",
     "import tools.jobserver as _js": "package",
-    "from .jobserver import pool": "undeclared",
-    "from .jobserver.pool import opening_seed": "submodule",
+    "from .jobserver import broker": "undeclared",
+    "from .jobserver._io import opening_seed": "submodule",
 }
 
 
@@ -163,8 +167,8 @@ class TestTheBoundaryHasNoBypass:
             "from tools import jobserver as _js",
             "import tools.jobserver as _js",
         ):
-            sites = _sites_in(f"{line}\n_js.pool.opening_seed(1)\n_js.Pool\n", ["tools"], _all_names())
-            assert (2, "attribute", "tools.jobserver.pool") in sites, (line, sites)
+            sites = _sites_in(f"{line}\n_js._io.opening_seed(1)\n_js.Pool\n", ["tools"], _all_names())
+            assert (2, "attribute", "tools.jobserver._io") in sites, (line, sites)
             assert not [site for site in sites if site[2].endswith("Pool")], sites
         sites = _sites_in("import tools.jobserver\ntools.jobserver.memory.x\n", ["tools"], _all_names())
         assert (2, "attribute", "tools.jobserver.memory") in sites, sites
@@ -182,18 +186,16 @@ class TestThePackageReachesNeitherTracerNorBga:
         )
 
     def test_the_shim_names_the_package_may_import_are_declared(self):
-        """`bwrap_shim` is the one non-stdlib import the package may make
-        - only the names this file declares, from `pool.py` alone."""
+        """No module of the package imports a name from `bwrap_shim` beyond the ones this file declares."""
         import ast as _ast
 
-        pool = JOBSERVER_PKG / "pool.py"
-        tree = _ast.parse(pool.read_text(encoding="utf-8"), filename=str(pool))
         shim_names = set()
-        for node in _ast.walk(tree):
-            if isinstance(node, _ast.ImportFrom) and node.module and (node.module.endswith("bwrap_shim")):
-                shim_names.update(alias.name for alias in node.names)
+        for path in sorted(JOBSERVER_PKG.glob("*.py")):
+            for node in _ast.walk(_ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
+                if isinstance(node, _ast.ImportFrom) and node.module and (node.module.endswith("bwrap_shim")):
+                    shim_names.update(alias.name for alias in node.names)
         assert shim_names == SHIM_ALLOWED_NAMES, (
-            f"pool.py imports {shim_names or 'nothing'} from the shim; the declared list is {SHIM_ALLOWED_NAMES}"
+            f"the package imports {shim_names or 'nothing'} from the shim; the declared list is {SHIM_ALLOWED_NAMES}"
         )
 
     def test_the_scan_actually_reads_modules(self):
@@ -209,10 +211,10 @@ def test_the_tracer_binds_both_readers():
     """An unbound reader degrades silently (no busy-core signal, no live
     pid refresh), so importing the tracer must leave both bound to its own."""
     from tools import bst_native_build_tracer as tracer
-    from tools.jobserver import pool
+    from tools.jobserver import broker, controller
 
-    assert pool.cpu_sampler is tracer.read_cpu_sample
-    assert pool.pid_to_element_reader is tracer.read_pid_to_element
+    assert controller.cpu_sampler is tracer.read_cpu_sample
+    assert broker.pid_to_element_reader is tracer.read_pid_to_element
 
 
 POOL_NAMES = re.compile(

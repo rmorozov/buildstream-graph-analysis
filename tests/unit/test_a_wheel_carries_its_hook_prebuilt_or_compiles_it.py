@@ -38,8 +38,7 @@ def stamped(tmp_path, monkeypatch):
         "machine": os.uname().machine,
         "compiler": "cc (stand-in) 1.0",
         "sources": {
-            src: native_prebuilt.sha256(os.path.join(native_prebuilt.HERE, src))
-            for src in ("hook.c", "spine.c", "token.c")
+            src: native_prebuilt.sha256(native_prebuilt.source_path(src)) for src in ("hook.c", "spine.c", "token.c")
         },
     }
     (dest / "stamp.json").write_text(json.dumps(stamp))
@@ -191,7 +190,7 @@ class TestBothWheelKindsBuild:
         with zipfile.ZipFile(wheels[0]) as zf:
             stamp = json.loads(zf.read(next(n for n in zf.namelist() if n.endswith("prebuilt/stamp.json"))))
         for src in ("hook.c", "spine.c", "token.c"):
-            assert stamp["sources"][src] == native_prebuilt.sha256(os.path.join(native_prebuilt.HERE, src))
+            assert stamp["sources"][src] == native_prebuilt.sha256(native_prebuilt.source_path(src))
 
     def test_the_source_wheel_is_pure_and_carries_no_binary(self, wheels):
         assert wheels[1].name.endswith("-py3-none-any.whl"), wheels[1].name

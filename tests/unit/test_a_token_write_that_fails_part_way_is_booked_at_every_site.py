@@ -1,6 +1,6 @@
 """UX-1462 review 3: every `_put_tokens` call site through one fixture - the first write on the fd
 lands one token, the next raises EIO once. What landed is booked once, the rest is kept and paid
-later, and no write error escapes the step. Real FIFOs. The table is every call site in `pool.py`,
+later, and no write error escapes the step. Real FIFOs. The table is every call site in the actor modules,
 read off its AST, so a new site needs a row.
 """
 
@@ -14,10 +14,13 @@ import subprocess
 
 import pytest
 
-from tools.jobserver import pool
+from tests import jobserver_harness
+from tools.jobserver import _io, admission, controller
+from tools.jobserver import broker as broker_mod
 
 CEILING = 4  # the vault holds CEILING - 1
 REPO = pathlib.Path(__file__).resolve().parents[2]
+ACTOR_FILES = {pathlib.Path(name).name for name in jobserver_harness.ACTOR_FILES}
 
 
 def _one_then_eio(monkeypatch, target=None):
@@ -33,7 +36,7 @@ def _one_then_eio(monkeypatch, target=None):
                 raise OSError(errno.EIO, "refused")
         return real(fd, data)
 
-    monkeypatch.setattr(pool.os, "write", write)
+    monkeypatch.setattr(_io.os, "write", write)
 
 
 def _step(step, *args):
@@ -45,7 +48,7 @@ def _step(step, *args):
     return None
 
 
-_n = pool._readable_tokens
+_n = _io._readable_tokens
 
 
 def _psi(tmp_path, **extra):
@@ -72,11 +75,11 @@ def _final(ledger):
 
 
 def _broker(tmp_path, running=True):
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
     ledger = tmp_path / "ledger.jsonl"
-    pc = pool.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path, broker_owns_audit=True))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
-    broker = pool.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
+    pc = controller.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path, broker_owns_audit=True))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
     if running:
         broker.note_running("a.bst", max_jobs=CEILING)
     return pc, broker, vault, ledger
@@ -92,13 +95,13 @@ def _balanced(pc, broker, ledger):
 def seed(tmp_path, monkeypatch):
     _one_then_eio(monkeypatch)
     with pytest.raises(RuntimeError):
-        pool.open_jobserver(CEILING, str(tmp_path))
+        _io.open_jobserver(CEILING, str(tmp_path))
     assert not (tmp_path / "jobserver").exists(), "a vault seeded short is refused, not opened"
 
 
 def grow(tmp_path, monkeypatch):
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path), seed=1)
-    pc = pool.PoolController(vault, CEILING, CEILING, None, _psi(tmp_path, seed=1))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path), seed=1)
+    pc = controller.PoolController(vault, CEILING, CEILING, None, _psi(tmp_path, seed=1))
     _one_then_eio(monkeypatch, vault)
     errors = [_step(pc.tick, 0.0) for _ in range(3)]  # streak 2 adds one; the next add is refused
     assert (pc.pool, _n(vault)) == (2, 2), "the pool counts only the token that landed"
@@ -108,9 +111,9 @@ def grow(tmp_path, monkeypatch):
 
 
 def controller_audit(tmp_path, monkeypatch):
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
     ledger = tmp_path / "ledger.jsonl"
-    pc = pool.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path))
+    pc = controller.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path))
     _holder(ledger, vault)
     _one_then_eio(monkeypatch, vault)
     errors = [_step(pc.audit_leaks), _step(pc.audit_leaks)]
@@ -183,12 +186,12 @@ def broker_home(tmp_path, monkeypatch):
 
 
 def _admission(tmp_path, *elements):
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make", "b.bst": "make"})
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make", "b.bst": "make"})
     requests = tmp_path / "requests.jsonl"
     rows = [{"element": element, "pid": 7 + i, "t": i} for i, element in enumerate(elements)]
     requests.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-    broker = pool.AdmissionBroker(vault, proxies, {"a.bst": 0, "b.bst": 1}, str(requests))
+    broker = admission.AdmissionBroker(vault, proxies, {"a.bst": 0, "b.bst": 1}, str(requests))
     return broker, vault, proxies["a.bst"], proxies["b.bst"]
 
 
@@ -212,7 +215,7 @@ def admission_home(tmp_path, monkeypatch):
     assert errors == [None, None]
 
 
-#: One row per `_put_tokens` call in `pool.py`: (the function holding it, its fd argument) -> its scenarios.
+#: One row per `_put_tokens` call in the actor modules: (the function holding it, its fd argument) -> its scenarios.
 SITES = [
     (("open_jobserver", "fd"), [seed]),
     (("PoolController._handle_underload", "self.fd"), [grow]),
@@ -260,7 +263,9 @@ def _references(tree):
 
 def test_the_table_is_every_call_site():
     """Counted, not deduplicated: a second call in one function needs a row of its own."""
-    calls, _strays = _references(ast.parse(inspect.getsource(pool)))
+    calls = [
+        site for module in jobserver_harness.ACTORS for site in _references(ast.parse(inspect.getsource(module)))[0]
+    ]
     assert sorted(calls) == sorted(site for site, _scenarios in SITES)
 
 
@@ -270,14 +275,14 @@ def test_the_helper_is_only_ever_called_directly():
     for path in sorted(REPO.joinpath("tools").rglob("*.py")):
         calls, other = _references(ast.parse(path.read_text(encoding="utf-8")))
         strays += [(path.name, *where) for where in other]
-        strays += [(path.name, *site) for site in calls if path.name != "pool.py"]
+        strays += [(path.name, *site) for site in calls if path.name not in ACTOR_FILES]
     assert strays == []
 
 
 def test_tokens_the_vault_never_takes_back_read_unbalanced(tmp_path, monkeypatch):
     pc, broker, vault, ledger = _broker(tmp_path, running=False)
     real = os.write
-    monkeypatch.setattr(pool.os, "write", lambda fd, data: _refuse() if fd == vault else real(fd, data))
+    monkeypatch.setattr(_io.os, "write", lambda fd, data: _refuse() if fd == vault else real(fd, data))
     broker.tick()
     pc.stop()
     broker.stop()
@@ -291,8 +296,8 @@ def _refuse():
 
 def test_a_put_is_not_a_count(tmp_path, monkeypatch):
     """`if not _put_tokens(...)` read a count; the result refuses to be read as one."""
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
     _one_then_eio(monkeypatch, vault)
-    put = pool._put_tokens(vault, 1)
+    put = _io._put_tokens(vault, 1)
     with pytest.raises(TypeError):
         bool(put)

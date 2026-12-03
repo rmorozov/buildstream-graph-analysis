@@ -59,6 +59,7 @@ NOT_THE_BIND = {
     ("tools/native_trace/bwrap_shim.py", "_admitted_via_broker", "proxy_path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/cmdline'"): KERNEL,
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/stat'"): KERNEL,
+    ("tools/native_trace/bwrap_shim.py", "_own_start_time", "'/proc/self/stat'"): KERNEL,
 }
 
 #: every call `run_traced_build` hands a bind path to: the tracer functions that open it (each held to a

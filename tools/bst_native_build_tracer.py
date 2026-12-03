@@ -163,6 +163,7 @@ __all__ = [
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
+from .native_trace import pool_escapes
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -1810,6 +1811,40 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
     return tool_pids, ends
 
 
+def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None) -> Optional[dict]:
+    """UX-1542: `{element: [escape, ...]}` (`pool_escapes`), or None when no START carried `jsauth=`.
+
+    UX-1543: a relay's pipe, named by its ledger rows, is inside the pool."""
+    fold = pool_escapes.Fold(pool_escapes.relay_subpools(read_jobserver_ledger(ledger_path)))
+    try:
+        with _open_maybe_gzipped(raw_log_path) as handle:
+            for line in handle:
+                if not line.startswith(("START ", "END ")):
+                    continue
+                if line[0] == "E" and not fold.authed:
+                    continue  # no auth seen yet: no END can belong to an escape's descendants
+                line = line.rstrip("\r\n")
+                head = _parse_event_head_fast(line) or _parse_event_head(line)
+                if head is None:
+                    continue
+                event, fields, element, invocation, rusage, source, _exit, cmd, jsauth = head
+                if source != "hook":
+                    continue  # the spine's record of the same pid carries no auth and is no exec
+                sandbox = invocation or element
+                try:
+                    pid, ppid, ts = int(fields["pid"]), int(fields["ppid"]), float(fields["ts"])
+                except (KeyError, ValueError):
+                    continue
+                if event == "START":
+                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth))
+                else:
+                    cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
+                    fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)))
+    except OSError:
+        return None
+    return fold.escapes() if fold.authed else None
+
+
 class JobserverReads:
     """UX-1440: `read_jobserver_tool_pids`' and `read_pid_to_element`' answers, taken from the records a shard pairs.
 
@@ -1927,7 +1962,7 @@ def read_cache_key_set_from_plane1_log(plane1_log_path: Optional[str]) -> Option
 #: directory entry), so it is not probed. UX-880's GCC-driver shim (also
 #: in the wrapper directory) is a different mechanism - it never holds a
 #: token, so it is not in this probe either.
-JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "lld-link", "ld.gold", "mold", "ninja")
+JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "lld-link", "ld.gold", "mold", "ninja", "make")  # UX-1543: make relays
 
 #: The wrapper scripts, bind-mounted read-only ahead of `PATH` (UX-846).
 JOBSERVER_WRAPPERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "native_trace", "wrappers")
@@ -2944,6 +2979,11 @@ def run_traced_build(
             compile_token(bind_dir)  # UX-1512: the wrappers exec it from the bind, as `BGA_TOKEN`
             env["BST_TRACE_WRAPPER_DIR"] = JOBSERVER_WRAPPERS_DIR
             env["BST_TRACE_WRAPPER_CAP"] = str(jobserver)
+            # UX-1543: a controller writes the gate; with none (`fixed`) no gate is named and a relay borrows on idle alone.
+            if jobserver_pool == "dynamic":
+                env["BST_TRACE_JOBSERVER_GATE"] = os.path.join(bind_dir, "jobserver_memory_gate")
+            else:
+                env.pop("BST_TRACE_JOBSERVER_GATE", None)
             # UX-881: an operator's own wrapper directory (and augment/
             # replace mode), carried the same way as the auth map and
             # the LTO cap above - `bwrap_shim.py` resolves what it means.
@@ -3023,6 +3063,12 @@ def run_traced_build(
                 ledger_path=captured_jobserver_ledger,
                 controller_paths={
                     "seed": jobserver_seed,
+                    "gate": os.path.join(bind_dir, "jobserver_memory_gate"),  # UX-1543: what an adaptive relay reads
+                    "gate_rss": {
+                        "trace_log": os.path.join(bind_dir, "trace.log"),
+                        "decisions": captured_decisions,
+                        "peak_rss": read_plan_peak_rss(plan_path) if plan_path else {},
+                    },
                     # UX-1134: no plan, so measured RSS gates the pool's adds.
                     **(
                         {}
@@ -3050,6 +3096,7 @@ def run_traced_build(
             env.pop("BST_TRACE_JOBSERVER_ENV", None)
             env.pop("BST_TRACE_WRAPPER_DIR", None)
             env.pop("BST_TRACE_WRAPPER_CAP", None)
+            env.pop("BST_TRACE_JOBSERVER_GATE", None)
             env.pop("BST_TRACE_LTO_CAP", None)
             env.pop("BST_TRACE_WRAPPER_DIR_OVERRIDE", None)
             env.pop("BST_TRACE_WRAPPER_MODE", None)
@@ -3549,6 +3596,7 @@ def _parse_event_head(line: str):
     # with an empty command line.
     source = "hook"
     exit_status = None
+    jsauth = None
     while not remaining.startswith("cmd="):
         next_space = remaining.find(" ")
         if next_space == -1:
@@ -3557,6 +3605,10 @@ def _parse_event_head(line: str):
         key, _, value = token.partition("=")
         if key == "src":
             source = value
+            remaining = candidate
+            continue
+        if key == "jsauth":  # UX-1542: the jobserver auth a START inherited
+            jsauth = value
             remaining = candidate
             continue
         if key == "exit":
@@ -3572,7 +3624,7 @@ def _parse_event_head(line: str):
         remaining = candidate
 
     cmd = remaining[4:] if remaining.startswith("cmd=") else ""
-    return event, fields, element, invocation, rusage, source, exit_status, cmd
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth
 
 
 def _parse_event_head_fast(line: str):
@@ -3602,10 +3654,13 @@ def _parse_event_head_fast(line: str):
     rusage: dict[str, float] = {}
     source = "hook"
     exit_status = None
+    jsauth = None
     for token in tokens[at:]:
         key, _, value = token.partition("=")
         if key == "src":
             source = value
+        elif key == "jsauth":
+            jsauth = value
         elif key == "exit":
             exit_status = value
         elif key in _RUSAGE_INT_KEYS or key in _RUSAGE_KEYS:
@@ -3615,7 +3670,7 @@ def _parse_event_head_fast(line: str):
                 return None
         else:
             return None
-    return event, fields, element, invocation, rusage, source, exit_status, cmd
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth
 
 
 def stream_trace_events(lines, total_lines: Optional[int] = None):
@@ -3645,7 +3700,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
         head = _parse_event_head_fast(line) or _parse_event_head(line)
         if head is None:
             continue
-        event, fields, element, invocation, rusage, source, exit_status, cmd = head
+        event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth = head
         # UX-1240: a record lives until the sort; its repeated strings are shared.
         element = sys.intern(element)
         if invocation is not None:
@@ -11076,6 +11131,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         f"{JOBSERVER_POOL_INTERVAL_S:g}s; fixed keeps the static seed.",
     )
     run_parser.add_argument(
+        "--jobserver-subpool",
+        choices=("off", "ceiling", "widen", "adaptive"),
+        default="adaptive",
+        help=argparse.SUPPRESS,  # UX-1543: `capture run --help` is at its 72-line cap; docs/guides/cli.md has it
+    )
+    run_parser.add_argument(
         "--jobserver-capacity",
         type=int,
         default=None,
@@ -11225,6 +11286,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # UX-841: resolved once, here - `run_traced_build` and the report
         # both need the same answer, and `auto` shells out only once.
         jobserver_auth = jobserver_auth_style(args.jobserver_auth) if args.jobserver else None
+        os.environ["BST_TRACE_JOBSERVER_SUBPOOL"] = getattr(args, "jobserver_subpool", "adaptive")  # UX-1543
         # UX-858: resolved once, here too - the FIFO's seed, the report,
         # and the fixed-mode fallback pool bounds all read this one value.
         jobserver_seed = (
@@ -11461,6 +11523,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # `jobserver*` key - stays here rather than in `report_block`.
                 report["project_max_jobs"] = project_max_jobs
                 report["jobserver_seed_bound"] = jobserver_seed_bound
+                report["jobserver_escapes"] = (
+                    read_jobserver_escapes(raw_log_path, jobserver_ledger_path) if args.jobserver else None
+                )
                 with open(args.output, "w", encoding="utf-8") as f:
                     json.dump(report, f, indent=2)
                 # UX-296: and the two capacity scalars the store's aggregate

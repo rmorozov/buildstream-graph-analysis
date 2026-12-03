@@ -520,6 +520,8 @@ tools/native_trace/token.c   `bga-token`, the static jobserver client a wrapper
                              execs: take, row, run, row, give back
 tools/native_trace/trackevent.py  Perfetto's own TrackEvent format, written as
                              a stream by the stdlib (UX-298, Direction 15)
+tools/native_trace/pool_escapes.py  the processes that left their sandbox's
+                             jobserver pool, from the hook's `jsauth=` (UX-1542)
 tools/native_trace/bwrap_shim.py  a `bwrap` shim ahead of the real one in
                              `$PATH`, so the hook reaches inside the sandbox
 tools/native_trace/prebuilt.py  the hook and spine a `BGA_HOOK=prebuilt`
@@ -602,6 +604,7 @@ tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summe
 tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
+tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
 tests/skip_reasons.py      every skip reason as *written*, parsed not grepped - the census reads what fired (UX-449)
 tests/installed_command_sweep.py  every documented command, run against an installed wheel (UX-325)
 tests/degenerate_store.py  a real store with one row damaged, for both readers (UX-335)

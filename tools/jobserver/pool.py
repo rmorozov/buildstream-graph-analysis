@@ -67,6 +67,9 @@ CONTROLLER_CAUSES = (
     "rss_over_width",
 )
 
+#: UX-1543: the causes that are the memory gate's own; any of them, or the gate withholding, writes the gate file red.
+MEMORY_CAUSES = frozenset({"rss_unsettled", "rss_over", "rss_over_width", "memory_psi"})
+
 #: UX-1515: a move against the previous move's direction within this many control rows (1 s) is a reversal.
 REVERSAL_TICKS = 4
 
@@ -628,7 +631,12 @@ class _HolderTail:
         try:
             event = row["event"]
             key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
-            if event == "acquire":
+            if "subpool" in row and event in ("acquire", "release"):  # UX-1543: a relay's rows are one token each
+                held = self.outstanding.pop(key, None)
+                tokens = (held[1] if held else 0) + (1 if event == "acquire" else -1) * int(row["tokens"])
+                if tokens > 0:
+                    self.outstanding[key] = (row["tool"], tokens, str(row.get("element") or ""))
+            elif event == "acquire":
                 earlier = None if key[1] else self.outstanding.get(key)  # a sandbox's exit refund repays its own
                 self._prior[key] = earlier[1] if earlier else 0  # UX-1532: a reused host pid's dead holder still owes
                 tokens = int(row["tokens"]) + self._prior[key]
@@ -891,7 +899,10 @@ class PoolController:
         never spins its thread, rather than the two racing the same
         ledger unlocked. `psi_paths["seed"]` (UX-858, same cap): where
         the pool starts - `ceiling - 1` when absent, matching
-        `open_jobserver`'s own default seed."""
+        `open_jobserver`'s own default seed. `psi_paths["gate"]` (UX-1543):
+        the file each tick writes `green` or `red` to, the memory gate a relay reads;
+        `psi_paths["gate_rss"]` (`trace_log`, `decisions`, `peak_rss`) arms that file's own
+        measured gate on a `--plan` build, the plan's peaks its finished ones."""
         psi_paths = psi_paths or {}
         self.broker_owns_audit = bool(psi_paths.get("broker_owns_audit"))
         self.fd = fd
@@ -929,6 +940,17 @@ class PoolController:
             if psi_paths.get("trace_log") and psi_paths.get("decisions")
             else None
         )
+        self.gate_path = psi_paths.get("gate")
+        self.gate_memory = self.memory_gate
+        planned = psi_paths.get("gate_rss")
+        if self.gate_memory is None and planned:
+            self.gate_memory = MemoryGate(
+                planned["trace_log"],
+                planned["decisions"],
+                lambda: read_build_memory(meminfo, *cgroup)[0],
+                psi_paths.get("proc_root") or "/proc",
+            )
+            self.gate_memory.finished_peak.update(planned.get("peak_rss") or {})
         self.moves = 0
         self._below_streak = 0
         self._cpu = None  # (busy, total, t) - own delta state
@@ -1065,9 +1087,23 @@ class PoolController:
             "reason": reason,
         }
         _append_row(self.ledger_path, row)
+        self._write_gate(cause, psi_mem10)
         self._sample_vault()
         self._note_surplus()
         return row
+
+    def _write_gate(self, cause: str, psi_mem10: Optional[float]) -> None:
+        """UX-1543: `red` when this tick's cause is the gate's, memory PSI is over, or one more job would not fit."""
+        if not self.gate_path:
+            return
+        red = cause in MEMORY_CAUSES or (psi_mem10 is not None and psi_mem10 > self.memory_psi_bound)
+        red = red or bool(self.gate_memory and self.gate_memory.withhold(self.pool))
+        try:
+            with open(f"{self.gate_path}.tmp", "w", encoding="utf-8", opener=regular_file) as handle:
+                handle.write("red\n" if red else "green\n")
+            os.replace(f"{self.gate_path}.tmp", self.gate_path)
+        except OSError:
+            pass
 
     def _sample_vault(self) -> None:
         """UX-1463: idle counts tokens unread at both ends of an interval, vault_empty one with none at either end.

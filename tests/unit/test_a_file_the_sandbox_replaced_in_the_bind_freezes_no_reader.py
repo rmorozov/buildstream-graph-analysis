@@ -88,6 +88,7 @@ CONSUMERS = {
     "env['BST_TRACE_ELEMENT_KINDS']": SHIM,
     "env['BST_TRACE_INVOCATION_LOG']": SHIM,
     "env['BST_TRACE_JOBSERVER_DECISIONS']": SHIM,
+    "env['BST_TRACE_JOBSERVER_GATE']": "a relay's: token.c opens it O_NONBLOCK, reads a regular file only (UX-1543)",
 }
 
 

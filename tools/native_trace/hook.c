@@ -596,6 +596,64 @@ static int format_rusage(char *buf, size_t size) {
     return (n < 0 || (size_t)n >= size) ? 0 : n;
 }
 
+/* UX-1542: the last `--jobserver-auth=`/`--jobserver-fds=` word of MAKEFLAGS and, when it resolves to a
+ * FIFO (the `fifo:` path, or both fds one pipe), `@<dev>:<inode>`: a `-j` make's new pool differs from its
+ * sandbox's in one or the other. Empty when MAKEFLAGS names no auth. Read at START only. */
+static char g_jsauth[600];
+
+static void read_jobserver_auth(void) {
+    g_jsauth[0] = '\0';
+    const char *flags = getenv("MAKEFLAGS");
+    if (flags == NULL) {
+        return;
+    }
+    static const char *const keys[] = {"--jobserver-auth=", "--jobserver-fds="};
+    const char *word = NULL;
+    size_t len = 0;
+    for (const char *p = flags; *p != '\0';) {
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        const char *start = p;
+        while (*p != '\0' && *p != ' ' && *p != '\t') {
+            p++;
+        }
+        for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
+            size_t klen = strlen(keys[k]);
+            if ((size_t)(p - start) > klen && strncmp(start, keys[k], klen) == 0) {
+                word = start + klen;
+                len = (size_t)(p - word);
+            }
+        }
+    }
+    if (word == NULL || len >= 512) {
+        return;
+    }
+    char value[512];
+    memcpy(value, word, len);
+    value[len] = '\0';
+    struct stat st;
+    int have_ino = 0;
+    if (strncmp(value, "fifo:", 5) == 0) {
+        have_ino = stat(value + 5, &st) == 0 && S_ISFIFO(st.st_mode);
+    } else {
+        char *comma = NULL;
+        long rfd = strtol(value, &comma, 10);
+        long wfd = (comma != NULL && *comma == ',') ? strtol(comma + 1, NULL, 10) : -1;
+        struct stat wst;
+        /* Both ends one pipe: make closes them for a plain recipe, and a reused number may name another. */
+        have_ino = comma != value && rfd >= 0 && wfd >= 0 && fstat((int)rfd, &st) == 0 &&
+                   fstat((int)wfd, &wst) == 0 && S_ISFIFO(st.st_mode) && st.st_dev == wst.st_dev &&
+                   st.st_ino == wst.st_ino;
+    }
+    if (have_ino) {
+        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s@%lu:%lu", value, (unsigned long)st.st_dev,
+                 (unsigned long)st.st_ino);
+    } else {
+        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s", value);
+    }
+}
+
 static void write_trace_line(const char *event, double ts, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
@@ -655,10 +713,11 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
      * after it would be unparseable. */
     char line[8192];
     int len = snprintf(line, sizeof(line),
-                       "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s cmd=%s\n",
+                       "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s%s cmd=%s\n",
                        event, (int)g_pid, (int)getppid(), ts,
                        g_element ? g_element : "unknown",
-                       g_invocation ? g_invocation : "none", rusage, cmdline);
+                       g_invocation ? g_invocation : "none", rusage,
+                       with_rusage ? "" : g_jsauth, cmdline);
     if (len > 0) {
         /* Truncated by snprintf (an over-long cmdline) still ends in a
          * newline, so a partial record can never swallow the next one. */
@@ -831,6 +890,7 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     /* No rusage on START: a process that has just been exec'd has
      * consumed no CPU worth recording, and emitting a near-zero value
      * would invite it being read as a measurement. */
+    read_jobserver_auth();
     write_trace_line("START", monotonic_seconds(), 0);
 }
 

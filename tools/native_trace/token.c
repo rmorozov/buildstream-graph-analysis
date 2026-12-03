@@ -11,6 +11,11 @@
  * arrives is forwarded to the tool and re-raised once the books close. The
  * rows and their order are docs/design/jobserver-protocol.md;
  * static, like the spine, because a sandbox may have no dynamic loader.
+ *
+ * UX-1543: `relay N -- make ...` runs make on a pipe of its own backed by
+ * the parent pool, at most N-1 tokens (adaptive: more while the parent has
+ * one idle and the memory gate is green), one row per parent token; `as
+ * NAME -- cmd` execs cmd with argv[0] NAME.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -23,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -43,10 +49,15 @@
 #define CAP_MAX 999999L
 #define ROW_MAX 8192
 #define AUTH_MAX 4096
+#define BORROW_MAX 4096L /* the most tokens an adaptive relay holds at once */
+#define TICK_NS 10000000L
+#define GATE_FRESH_MS 750L /* three of PoolController's 0.25 s ticks: an older gate file reads red */
 
 static const char *g_tool = "";
 static const char *g_ledger;
 static char g_pidns[256];
+static char g_subpool[64]; /* UX-1543: a relay's rows name its child pipe, `dev:ino`, and its width */
+static long g_width;
 
 /* A write's own SIGPIPE or SIGXFSZ, blocked here, is its errno (EPIPE, EFBIG), never a signal held for the tool. */
 static ssize_t quiet_write(int fd, const void *buf, size_t n)
@@ -128,7 +139,14 @@ static int ledger_row(const char *kind, long tokens)
     put(row, &n, "\",\"element\":\"");
     const char *element = getenv("BST_TRACE_ELEMENT");
     put_json(row, &n, element ? element : "");
-    put(row, &n, "\"}\n");
+    if (*g_subpool) {
+        put(row, &n, "\",\"subpool\":\"");
+        put(row, &n, g_subpool);
+        snprintf(num, sizeof num, "\",\"width\":%ld}\n", g_width);
+        put(row, &n, num);
+    } else {
+        put(row, &n, "\"}\n");
+    }
     if (n >= ROW_MAX - 1)
         return -1;
     /* A link is followed (the ledger may be one), but only to a regular file: a FIFO the sandbox linked here is
@@ -212,7 +230,7 @@ static int vault_open(const char *auth, const struct stat *id)
 }
 
 /* The value of the last `--jobserver-auth=` or `--jobserver-fds=` word, as make's own clients read it. */
-static const char *last_auth(const char *flags, char *out)
+static const char *last_auth(const char *flags, char *out, int *fds)
 {
     const char *found = NULL;
     size_t len = 0;
@@ -222,6 +240,8 @@ static const char *last_auth(const char *flags, char *out)
         const char *word = flags;
         while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
             flags++;
+        if (flags - word == 2 && word[0] == '-' && word[1] == '-')
+            break; /* make's command-line variables follow: a value is never an auth (UX-1543) */
         size_t skip = 0;
         if (strncmp(word, "--jobserver-auth=", 17) == 0)
             skip = 17;
@@ -230,6 +250,8 @@ static const char *last_auth(const char *flags, char *out)
         if (skip) {
             found = word + skip;
             len = (size_t)(flags - found);
+            if (fds)
+                *fds = skip == 16;
         }
     }
     if (!found || len >= AUTH_MAX)
@@ -332,8 +354,280 @@ static void hold(sigset_t *set, int sig)
 
 static int usage(void)
 {
-    fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n", stderr);
+    fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
+          "       bga-token relay N [--mode ceiling|adaptive] [--argv0 NAME] -- command [args...]\n"
+          "       bga-token as NAME -- command [args...]\n",
+          stderr);
     return 2;
+}
+
+/* UX-1543: a relay's books. `bytes` are the parent tokens it holds, as read; `kept` are owed to the audit. */
+struct relay {
+    int vault, own, audited, adaptive, quiet;
+    long width, held, kept, cap, floor;
+    char *bytes;
+    const char *gate;
+};
+
+static long readable(int fd)
+{
+    int n = 0;
+    return ioctl(fd, FIONREAD, &n) == 0 && n > 0 ? n : 0;
+}
+
+/* The controller's memory gate: no gate named is no controller (the pool alone caps); a named one is green only
+ * when a regular file says `green` and was written within GATE_FRESH_MS. */
+static int gate_green(const char *path)
+{
+    char buf[8] = {0};
+    struct stat st;
+    struct timespec now;
+    if (!path || !*path)
+        return 1;
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+        return 0;
+    ssize_t n = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) ? read(fd, buf, sizeof buf - 1) : -1;
+    close(fd);
+    if (n < 5 || strncmp(buf, "green", 5) != 0 || clock_gettime(CLOCK_REALTIME, &now) != 0)
+        return 0;
+    long age = (long)(now.tv_sec - st.st_mtim.tv_sec) * 1000 + (now.tv_nsec - st.st_mtim.tv_nsec) / 1000000;
+    return age >= -GATE_FRESH_MS && age <= GATE_FRESH_MS;
+}
+
+/* Past N only while the parent has an idle token and the gate is green (adaptive). After the relay sent a
+ * borrowed token home the vault's idle count includes it: only a count above that floor is someone else's. */
+static int relay_borrows(struct relay *r)
+{
+    long idle = r->adaptive && r->held < r->cap ? readable(r->vault) : 0;
+    if (r->quiet && idle > r->floor)
+        r->quiet = 0;
+    else if (r->quiet && idle < r->floor)
+        r->floor = idle;
+    return !r->quiet && idle > 0 && gate_green(r->gate);
+}
+
+/* One token home: its `release` row, then the parent byte it was read as (UX-1460's order). */
+static void relay_give(struct relay *r)
+{
+    char c = r->bytes[--r->held];
+    if (ledger_row("release", 1) != 0 && r->audited) {
+        say("bga: %s: the release row was refused; 1 token left to the leak audit\n", g_tool);
+        r->kept++;
+    } else if (give_back(r->vault, &c, 1) != 0) {
+        say("bga: %s: 1 token could not be written back\n", g_tool);
+        r->kept++;
+    }
+}
+
+/* One parent token: read, its `acquire` row, then a copy into the child pipe; a refused row sends it home. */
+static void relay_take(struct relay *r)
+{
+    char c;
+    if (r->held >= r->cap || read(r->vault, &c, 1) != 1)
+        return;
+    if (ledger_row("acquire", 1) != 0) {
+        if (give_back(r->vault, &c, 1) != 0)
+            say("bga: %s: 1 token could not be written back\n", g_tool);
+        return;
+    }
+    r->bytes[r->held++] = c;
+    if (give_back(r->own, &c, 1) != 0)
+        relay_give(r);
+}
+
+/* Demand is the child pipe emptied: at most one idle token there, at most N-1 held unless borrowing. */
+static void relay_step(struct relay *r)
+{
+    long idle = readable(r->own);
+    if (r->held <= r->width - 1)
+        r->quiet = 0;
+    int borrow = r->held >= r->width - 1 && relay_borrows(r), returned = 0;
+    char sink;
+    while (idle > (r->held <= r->width - 1 || borrow ? 1 : 0) && r->held > 0 && read(r->own, &sink, 1) == 1) {
+        returned |= !borrow && r->held > r->width - 1 && idle == 1;
+        idle--;
+        relay_give(r);
+    }
+    if (returned) { /* a borrowed lookahead went home first: the idle token now in the vault is ours */
+        r->quiet = 1;
+        r->floor = readable(r->vault);
+    }
+    if (idle == 0 && (r->held < r->width - 1 || borrow))
+        relay_take(r);
+}
+
+/* MAKEFLAGS less every auth and -j word, plus the child pipe's auth in the spelling the parent's was given, all
+ * before a `--`: what follows it is make's command-line variables, kept as they are. */
+static char *child_flags(const char *flags, int fds, int rd, int wr)
+{
+    size_t room = (flags ? strlen(flags) : 0) + 64;
+    char *out = malloc(room), *at = out;
+    const char *vars = NULL;
+    if (!out)
+        return NULL;
+    while (flags && *flags) {
+        while (*flags == ' ' || *flags == '\t' || *flags == '\n')
+            flags++;
+        const char *word = flags;
+        while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
+            flags++;
+        if (flags - word == 2 && word[0] == '-' && word[1] == '-') {
+            vars = word;
+            break;
+        }
+        if (word == flags || !strncmp(word, "--jobserver-auth=", 17) || !strncmp(word, "--jobserver-fds=", 16) ||
+            !strncmp(word, "-j", 2) || !strncmp(word, "--jobs", 6))
+            continue;
+        at += sprintf(at, " %.*s", (int)(flags - word), word);
+    }
+    at += sprintf(at, " --jobserver-%s=%d,%d", fds ? "fds" : "auth", rd, wr);
+    if (vars)
+        sprintf(at, " %s", vars);
+    return out;
+}
+
+static int low_fd_moved(int *fd)
+{
+    if (*fd >= 3)
+        return 0;
+    int moved = fcntl(*fd, F_DUPFD, 3);
+    close(*fd);
+    *fd = moved;
+    return moved < 0;
+}
+
+static void restore(const sigset_t *old, const struct sigaction *chld)
+{
+    sigaction(SIGCHLD, chld, NULL);
+    sigprocmask(SIG_SETMASK, old, NULL);
+}
+
+/* No pool the relay trusts: the command runs serial, on its implicit token. */
+static int relay_serial(char **cmd, const char *path, const sigset_t *old, const struct sigaction *chld)
+{
+    int n = 0;
+    while (cmd[n])
+        n++;
+    char **argv = calloc((size_t)n + 2, sizeof *argv);
+    if (!argv)
+        return 126;
+    argv[0] = cmd[0];
+    argv[1] = "-j1";
+    memcpy(argv + 2, cmd + 1, (size_t)n * sizeof *argv);
+    restore(old, chld);
+    execvp(path, argv);
+    fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
+    return 127;
+}
+
+/* `relay N`: a sub-pool of N-1 slots backed by the parent pool, one ledger row per parent token. */
+static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
+{
+    struct relay r = {-1, -1, 0, 1, 0, 0, 0, 0, 0, 0, NULL, NULL};
+    const char *argv0 = NULL;
+    int i = 3;
+    if (argc < 3 || parse_int(argv[2], argv[2] + strlen(argv[2]), CAP_MAX, &r.width) || r.width < 2)
+        return usage();
+    for (; i < argc && strcmp(argv[i], "--") != 0; i += 2) {
+        if (i + 1 >= argc)
+            return usage();
+        if (strcmp(argv[i], "--mode") == 0 && (!strcmp(argv[i + 1], "ceiling") || !strcmp(argv[i + 1], "adaptive")))
+            r.adaptive = strcmp(argv[i + 1], "adaptive") == 0;
+        else if (strcmp(argv[i], "--argv0") == 0)
+            argv0 = argv[i + 1];
+        else
+            return usage();
+    }
+    if (i + 1 >= argc)
+        return usage();
+    char **cmd = argv + i + 1;
+    const char *path = cmd[0];
+    if (argv0)
+        cmd[0] = (char *)argv0;
+    g_tool = "make-relay";
+    g_ledger = getenv("BST_TRACE_JOBSERVER_LEDGER");
+    const char *audited = getenv("BST_TRACE_JOBSERVER_AUDITED");
+    r.audited = audited && strcmp(audited, "1") == 0;
+    r.gate = getenv("BST_TRACE_JOBSERVER_GATE");
+    ssize_t ns = readlink("/proc/self/ns/pid", g_pidns, sizeof g_pidns - 1);
+    g_pidns[ns > 0 ? ns : 0] = 0;
+
+    char auth_buf[AUTH_MAX], fdpath[64];
+    int fds = 0, p[2] = {-1, -1};
+    const char *flags = getenv("MAKEFLAGS");
+    const char *auth = last_auth(flags, auth_buf, &fds);
+    struct stat id, ps, os;
+    r.vault = auth && token_check(auth, &id) == 0 ? vault_open(auth, &id) : -1;
+    r.cap = r.adaptive && BORROW_MAX > r.width - 1 ? BORROW_MAX : r.width - 1;
+    r.bytes = malloc((size_t)r.cap);
+    if (r.vault >= 0 && r.bytes && pipe(p) == 0 && !low_fd_moved(&p[0]) && !low_fd_moved(&p[1])) {
+        snprintf(fdpath, sizeof fdpath, "/proc/self/fd/%d", p[0]);
+        r.own = open(fdpath, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        if (r.own >= 0 && (fstat(p[0], &ps) || fstat(r.own, &os) || !same_fifo(&ps, &os))) {
+            close(r.own);
+            r.own = -1;
+        }
+    }
+    char *child_mf = r.own >= 0 ? child_flags(flags, fds, p[0], p[1]) : NULL;
+    if (!child_mf) {
+        say("bga: %s: jobserver unavailable (%s): running serial\n", g_tool, auth ? auth : "");
+        ledger_row("unavailable", 0);
+        return relay_serial(cmd, path, old, chld);
+    }
+    snprintf(g_subpool, sizeof g_subpool, "%lu:%lu", (unsigned long)ps.st_dev, (unsigned long)ps.st_ino);
+    g_width = r.width;
+    relay_take(&r); /* the lookahead: make's first extra job finds it */
+
+    int sig = pending(catch), status = 0;
+    pid_t child = sig ? -1 : fork();
+    if (child == 0) {
+        setenv("MAKEFLAGS", child_mf, 1);
+        unsetenv("BST_TRACE_JOBSERVER_LEDGER"); /* the subtree's tokens are the relay's: its rows alone count them */
+        unsetenv("BST_TRACE_JOBSERVER_AUDITED");
+        restore(old, chld);
+        execvp(path, cmd);
+        fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
+        _exit(127);
+    }
+    close(p[0]);
+    close(p[1]);
+    if (child < 0 && !sig)
+        say("bga: %s: cannot fork: %s\n", g_tool, strerror(errno));
+    while (child > 0) {
+        struct timespec tick = {0, TICK_NS};
+        int s = sigtimedwait(catch, NULL, &tick);
+        if (s > 0 && s != SIGCHLD) {
+            sig = sig ? sig : s;
+            kill(child, s);
+        }
+        if (waitpid(child, &status, WNOHANG) == child)
+            break;
+        relay_step(&r);
+    }
+    char sink[256];
+    while (read(r.own, sink, sizeof sink) > 0)
+        ;
+    while (r.held > 0)
+        relay_give(&r);
+    sig = sig ? sig : pending(catch);
+    if (sig)
+        reraise(sig);
+    int code = child < 0 ? 126 : WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 1;
+    return r.kept && code == 0 ? 1 : code;
+}
+
+/* `as NAME`: the command with argv[0] NAME, so make's `$(MAKE)` names the wrapper on PATH, not the real path. */
+static int as_main(int argc, char **argv, const sigset_t *old, const struct sigaction *chld)
+{
+    if (argc < 5 || strcmp(argv[3], "--") != 0)
+        return usage();
+    const char *path = argv[4];
+    argv[4] = argv[2];
+    restore(old, chld);
+    execvp(path, argv + 4);
+    fprintf(stderr, "bga: cannot run %s: %s\n", path, strerror(errno));
+    return 127;
 }
 
 int main(int argc, char **argv)
@@ -353,6 +647,10 @@ int main(int argc, char **argv)
     sigaction(SIGCHLD, NULL, &chld);
     signal(SIGCHLD, SIG_DFL);
 
+    if (argc >= 2 && strcmp(argv[1], "relay") == 0)
+        return relay_main(argc, argv, &catch, &old, &chld);
+    if (argc >= 2 && strcmp(argv[1], "as") == 0)
+        return as_main(argc, argv, &old, &chld);
     const char *cap_s = NULL, *budget_s = NULL;
     int i = 2;
     if (argc < 2 || strcmp(argv[1], "run") != 0)
@@ -382,7 +680,7 @@ int main(int argc, char **argv)
     g_pidns[ns > 0 ? ns : 0] = 0;
 
     char auth_buf[AUTH_MAX];
-    const char *auth = last_auth(getenv("MAKEFLAGS"), auth_buf);
+    const char *auth = last_auth(getenv("MAKEFLAGS"), auth_buf, NULL);
     struct stat id;
     int vault = auth && token_check(auth, &id) == 0 ? vault_open(auth, &id) : -1;
     char *buf = vault >= 0 ? malloc((size_t)cap) : NULL;

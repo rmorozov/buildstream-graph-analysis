@@ -625,6 +625,7 @@ bga_run_wrapped() {
     auth=
     for flag in ${MAKEFLAGS:-}; do
         case "$flag" in
+            --) break ;; # make's command-line variables: a value is never an auth (UX-1543)
             --jobserver-auth=*) auth=${flag#--jobserver-auth=} ;;
             --jobserver-fds=*) auth=${flag#--jobserver-fds=} ;;
         esac
@@ -680,4 +681,122 @@ bga_run_wrapped() {
     }
     exec "$BGA_TOKEN" run --tool "$bga_tool" --cap "${BST_TRACE_WRAPPER_CAP:-}" \
         --budget-ms "${BGA_WRAPPER_ACQUIRE_MS:-50}" -- "$@"
+}
+
+# bga_make_scan args...: make's options in one pass (getopt permutes; `--` ends them). Sets bga_mw (the last -j's
+# value, `unlimited` for a bare one, empty for none) and the words that drop it: `bga_drops`, `bga_reps` (`-kj8` -> `-k`).
+bga_make_scan() {
+    bga_mw= bga_drops=' ' bga_reps=' ' bga_eat=0 i=0
+    for arg do
+        i=$((i + 1))
+        [ "$i" != "$bga_eat" ] || continue
+        eval "bga_next=\${$((i + 1))-}"
+        case $arg in
+            --) break ;;
+            --jobs=*) bga_mw=${arg#--jobs=} bga_drops="$bga_drops$i "; continue ;;
+            --jobs) bga_drops="$bga_drops$i "; bga_make_jval; continue ;;
+            --directory | --file | --makefile | --include-dir | --old-file | --assume-old | --new-file | --assume-new | \
+                --what-if | --eval | --jobserver-style | --jobserver-auth | --jobserver-fds | --sync-mutex)
+                bga_eat=$((i + 1)); continue ;;
+            --*) continue ;;
+            -?*) ;;
+            *) continue ;;
+        esac
+        bga_rest=${arg#-} bga_kept= bga_j=0
+        while [ -n "$bga_rest" ]; do
+            bga_c=${bga_rest%"${bga_rest#?}"} bga_rest=${bga_rest#?}
+            case $bga_c in
+                j)
+                    bga_j=1
+                    if [ -n "$bga_rest" ]; then bga_mw=$bga_rest bga_rest=; else bga_make_jval; fi ;;
+                [CfIoWE])
+                    # A value-taking option: the rest of the word, else the next word, is its value.
+                    if [ -z "$bga_rest" ]; then bga_eat=$((i + 1)); fi
+                    bga_kept=$bga_kept$bga_c$bga_rest bga_rest= ;;
+                [lO]) bga_kept=$bga_kept$bga_c$bga_rest bga_rest= ;;
+                *) bga_kept=$bga_kept$bga_c ;;
+            esac
+        done
+        [ "$bga_j" = 1 ] || continue
+        if [ -n "$bga_kept" ]; then bga_reps="$bga_reps$i "; eval "bga_rep_$i=-\$bga_kept"; else bga_drops="$bga_drops$i "; fi
+    done
+}
+
+# A -j with no value attached takes the next word when it is all digits (make's own rule), else is unlimited.
+bga_make_jval() {
+    case $bga_next in
+        '' | *[!0-9]*) bga_mw=unlimited ;;
+        *) bga_mw=$bga_next bga_eat=$((i + 1)) bga_drops="$bga_drops$bga_eat " ;;
+    esac
+}
+
+# bga_make_refs <n>: args 1..n less every -j, as `"${i}"`, for one `eval set --`.
+bga_make_refs() {
+    j=0
+    while [ "$j" -lt "$1" ]; do
+        j=$((j + 1))
+        case $bga_drops in *" $j "*) continue ;; esac
+        case $bga_reps in *" $j "*) printf '"$bga_rep_%d" ' "$j"; continue ;; esac
+        printf '"${%d}" ' "$j"
+    done
+}
+
+# The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
+bga_make_exec() {
+    if [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ]; then
+        exec "$BGA_TOKEN" as "$bga_tool" -- "$real" "$@"
+    fi
+    exec "$real" "$@"
+}
+
+# UX-1543: `-jN` (N > 1) beside a trusted inherited auth is a ceiling inside the pool, per
+# BST_TRACE_JOBSERVER_SUBPOOL: `ceiling`/`adaptive` (the default) relay it, `widen` drops it, `off` leaves it.
+# `-j1` stays a pin; a bare `-j` is dropped, so make joins the parent uncapped. No auth: untouched.
+bga_run_make() {
+    if [ "${BGA_WRAPPER_TOOL:-}" = "$bga_tool:$$" ]; then
+        echo "bga: $bga_tool: wrapper re-entered itself" >&2
+        exit 127
+    fi
+    export BGA_WRAPPER_TOOL="$bga_tool:$$"
+    # A real make between two wrappers raised MAKELEVEL: only a re-entry with no make between them counts.
+    bga_level=${MAKELEVEL:-0} bga_n=1
+    case ${BGA_MAKE_DEPTH:-} in "$bga_level":[0-9]*) bga_n=$((${BGA_MAKE_DEPTH#*:} + 1)) ;; esac
+    if [ "$bga_n" -gt 16 ]; then
+        echo "bga: $bga_tool: wrapper re-entered itself (16 deep with no make between)" >&2
+        exit 127
+    fi
+    export BGA_MAKE_DEPTH="$bga_level:$bga_n"
+    real=$(bga_find_real) || {
+        echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
+        exit 127
+    }
+    auth=
+    for flag in ${MAKEFLAGS:-}; do
+        case $flag in
+            --) break ;;
+            --jobserver-auth=* | --jobserver-fds=*) auth=${flag#*=} ;;
+        esac
+    done
+    bga_mode=${BST_TRACE_JOBSERVER_SUBPOOL:-adaptive}
+    case $bga_mode in
+        off | ceiling | widen | adaptive) ;;
+        *)
+            echo "bga: $bga_tool: BST_TRACE_JOBSERVER_SUBPOOL=$bga_mode is none of off|ceiling|widen|adaptive: adaptive" >&2
+            bga_mode=adaptive ;;
+    esac
+    if [ -z "$auth" ] || [ "$bga_mode" = off ] || ! bga_trusted "$auth"; then bga_make_exec "$@"; fi
+    bga_make_scan "$@"
+    case $bga_mw in
+        '' | 1) bga_make_exec "$@" ;;
+        unlimited) ;;
+        *[!0-9]* | 0*) bga_make_exec "$@" ;;
+    esac
+    eval "set -- $(bga_make_refs $#)"
+    if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
+    if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
+        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw runs serial" >&2
+        bga_ledger unavailable || :
+        exec "$real" -j1 "$@"
+    fi
+    exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"
 }

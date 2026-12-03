@@ -1879,6 +1879,20 @@ jobs:
             exit 1
           }
 
+      - name: Capture 10-jobserver's pool escapes (UX-1542)
+        # Two elements that set their own width under the injected auth;
+        # the step above's auto capture holds the plain makes.
+        run: |
+          set -euo pipefail
+          PROJ=examples/10-jobserver
+          OUT=artifacts/10-jobserver
+          bga capture run --run-dir "$OUT/run-escapes" --jobserver auto \
+            "$PROJ" "$OUT/plane2-escapes.json" -- bst build escapes.bst
+          bga analyze "$OUT/run-escapes" --plane2 "$OUT/plane2-escapes.json" \
+            -f json -o "$OUT/analyze-escapes.json"
+          python3 "$PROJ/check_pool_escapes.py" "$OUT/plane2-escapes.json" \
+            "$OUT/plane2-auto.json" "$OUT/analyze-escapes.json"
+
       - name: Build + capture + compare 11-serial-giant (UX-857)
         # The server's shape: a 40-core server caps one element's
         # `max-jobs` at 8 by default - an llvm-sized element alone on

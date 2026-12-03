@@ -1,6 +1,6 @@
 # The jobserver protocol
 
-**Version:** 3
+**Version:** 4
 
 The pool's contract: who moves tokens, what each actor writes to the one
 ledger, how a client finds the pool, and what must hold when it stops.
@@ -28,6 +28,7 @@ at `ceiling - 1` unless `--jobserver-seed` clamps it lower.
 | Actor | Where | What it does |
 |---|---|---|
 | wrapper client | `token.c`, `wrappers/_common.sh` | In a sandbox the wrapper execs `bga-token` (`$BGA_TOKEN`) in its own pid. It blocks `CHLD` and every catchable signal whose default kills (signal(7)'s Term and Core rows, realtime too, less `KILL` and the faults `SEGV` `BUS` `ILL` `FPE` `TRAP` `SYS`), waits up to `BGA_WRAPPER_ACQUIRE_MS` for the vault, reads the tool's tokens in one `read`, writes an `acquire` row, forks the tool, writes `release`, then writes back the bytes it read. A signal is forwarded to the tool and re-raised once the bytes are home; its own `SIGXFSZ` or `SIGPIPE` on a ledger append is the row refused (`EFBIG`, `EPIPE`) |
+| relay | `token.c`, `wrappers/make` | `UX-1543`: a `make` with `-jN` (N > 1) beside a trusted auth runs as `bga-token relay N -- make <argv without -jN>`, in the wrapper's pid, signals held as the wrapper client's. make gets an anonymous pipe of the relay's (`--jobserver-auth=R,W`, or `--jobserver-fds=` if that was the parent's spelling, placed before MAKEFLAGS' `--`, every old auth and `-j` word dropped, the command-line variables after the `--` kept as they are) and argv[0] `make`, and its subtree runs with `BST_TRACE_JOBSERVER_LEDGER` and `_AUDITED` unset. Every 10 ms the relay reads the pipe's `FIONREAD`: past one idle token it reads the extras back and returns as many parent tokens (borrowed ones first); at none it takes one parent token, up to N-1 held (`ceiling`), or past N-1 while the vault has an idle token and the gate is green (`adaptive`, the default): no gate named is no controller, and the pool alone caps; a named one is green only when its file says `green` and is under 750 ms old (three ticks). Past N-1 no idle token is kept once the vault is empty: the lookahead goes home first, and the relay borrows again only when the vault holds more than that token. Each parent token is one `acquire` and one `release` row, `tokens` 1; the bytes go home as they were read. A SIGKILLed relay leaves make running on what its pipe holds (up to N-1 tokens past the pool until make exits); its open rows are the audit's. A SIGKILL between a vault read and its `acquire` row, or between a `release` row and the write home, loses that one token, as `run`'s does: writing either row on the other side would mint |
 | `PoolController` | `pool.py` | Owns the pool size. Every 0.25 s writes one control row and moves the pool by at most one token (`add`, `withdraw`); every 1 s audits leaks unless a `Broker` exists |
 | `Broker` | `pool.py` | Needs `--plan`. Every 0.1 s moves what the vault holds into the proxy FIFO of the running element with the least slack, drains a proxy when its sandbox exits, and is then the sole auditor of wrapper holders |
 | `AdmissionBroker` | `pool.py` | Ranks the sandbox starts waiting on an admission token (`bwrap_shim.py`) by slack and grants one token per request through the element's own admission FIFO; on a withdrawn request drains that FIFO's surplus back |
@@ -119,9 +120,9 @@ a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 
 | Kind | Writer | File | Fields |
 |---|---|---|---|
-| `acquire` | wrapper client | `token.c` | `tool`, `pid`, `tokens` (bytes read, possibly 0), `t`, `inv`, `pidns`, `element`. Opens a holder |
+| `acquire` | wrapper client, relay | `token.c` | `tool`, `pid`, `tokens` (bytes read, possibly 0), `t`, `inv`, `pidns`, `element`. Opens a holder. A relay's (`tool` `make-relay`) also carries `subpool` (its pipe's `dev:ino`) and `width` (N), `tokens` 1: its rows under one key add, its holder the sum still open |
 | `release` | wrapper client | `token.c` | the `acquire` fields; `tokens` is what the helper holds at exit. Written before the bytes go back; closes the holder |
-| `unavailable` | wrapper client | `token.c`, `_common.sh` | the `acquire` fields; the auth was not a pool the helper trusts, or the wrapper found no `$BGA_TOKEN`: the tool runs on its implicit token |
+| `unavailable` | wrapper client, relay | `token.c`, `_common.sh` | the `acquire` fields; the auth was not a pool the helper trusts, or the wrapper found no `$BGA_TOKEN`: the tool runs on its implicit token |
 | `admission_wait` | admission client | `bwrap_shim.py` | `element`, `pid`, `wait_us`, `t` |
 | `admission_release_refused` | admission client | `bwrap_shim.py` | `element`, `pid`, `tokens` (always 1), `error`, `t` |
 | `admission_grant` | `AdmissionBroker` | `pool.py` | `element`, `pid`, `t` |
@@ -157,6 +158,7 @@ the next poll; a complete line that is no JSON object is skipped and counted in 
 | `<element>.<nonce>.done` | `BST_TRACE_PROXY_DIR` | `bwrap_shim.py`, after `waitpid` | empty; `<element>` with `%` and `/` written `%25` and `%2F`, `nonce` its decision row's; the `Broker` drains the element's proxy once no sandbox of it is live - a marker, or a dead `pid`, ends one |
 | `requests.jsonl` | `BST_TRACE_ADMISSION_BROKER_DIR` | admission client | a request `{element, pid, t}`, then, if no grant came in 5 s and one more read found none, `{event: withdraw, element, pid, t}` |
 | `<element>.fifo` | `BST_TRACE_ADMISSION_BROKER_DIR` | `AdmissionBroker` | the element's admission FIFO, shared by every shim of that element: one token per granted request |
+| `jobserver_memory_gate` | `BST_TRACE_JOBSERVER_GATE`, named only when a `PoolController` runs | `PoolController`, every tick | `green` or `red` (a memory cause this tick, memory PSI over, or one more job would not fit; on a `--plan` build the gate's RSS reading takes the plan's peaks as finished ones); read by an `adaptive` relay, which borrows only on a fresh `green` - an absent or older file reads red |
 
 A shim whose request the disk refused does not wait: a token in its FIFO is another request's. A shim
 that times out reads its FIFO once without blocking (a byte admits it, and it writes no `withdraw`), else
@@ -183,10 +185,28 @@ the tool runs on its implicit token. `bga capture run --jobserver-auth` picks
 `fd`, `fifo` or `auto` (the default; it resolves to `fd`) for the build, and `public: bga: jobserver-auth:` overrides one
 element (`off`, `fd`, `fifo`, `flto`; `docs/guides/jobserver.md`).
 
+## Pool escapes
+
+The hook writes the auth a process inherited on its START line, `jsauth=<word>[@<dev>:<ino>]`: the
+last `--jobserver-auth=` or `--jobserver-fds=` word of `MAKEFLAGS`, and the FIFO's device and inode
+when the `fifo:` path, or both fds as one pipe, resolve. A process tree's root carries the injected
+auth; a root with none was injected nothing, and nothing under it escapes. A process is under a
+**foreign** pool when its `dev:ino` differs from the root's (both resolved), else when its word differs
+from its nearest ancestor's that resolved; make 4.4's `-2,-2` (fds closed for a plain recipe) is no
+pool, and a `9,9` re-export of the same pipe is the same pool. An **escape** is the process that minted
+a foreign pool, or a make whose argv carries `-jN` (N > 1) or a bare `-j` (its children get no auth)
+beside the root's auth. `tools/native_trace/pool_escapes.py` classifies; the Plane 2 report's
+`jobserver_escapes` names each per element with its width (argv's N, `unlimited`, else unknown), its
+parent, its subtree's CPU and a saving bound. make 4.4.1 and 4.3 print `-jN forced in submake:
+resetting jobserver mode.` (or `in makefile`); 4.2.1 prints `-jN forced in submake: disabling jobserver
+mode.` and keeps a Makefile's `MAKEFLAGS += -jN` in the pool (`UX-1542`). A relay's pipe, the `subpool` of
+its ledger rows, is inside the pool at its rows' `width` (`UX-1543`); a relay nested under a relay writes
+no row, so its pipe still reads as foreign.
+
 ## The conservation invariant
 
 Name the tokens: `V` in the vault, `P` in the proxies, `H` held by live
-clients, `U` read off the vault and not yet sent back, `D` owed by an exited
+clients (a relay's `H` is the tokens its open `acquire` rows name), `U` read off the vault and not yet sent back, `D` owed by an exited
 element and not yet refunded, `O` owed for dead holders. After every step:
 
 ```text
@@ -197,7 +217,8 @@ At quiescence the sum is equal, `V + sum(P) + H + U + D + O == pool`, and an adm
 token per request of its element no `withdraw` has closed and no token has admitted. An
 `acquire` the ledger refused opens no holder: the helper writes its bytes back
 itself, so no term counts them. No token is minted (`surplus` names one that was) and none is lost without a
-row. Nothing moves after the `final` row.
+row. A relay keeps its own books after every step: bytes read from the parent == bytes given back + the
+tokens its open `acquire` rows name, less at most one token a SIGKILL caught in one of its two one-syscall windows; the bytes in its pipe are copies, never pool tokens. Nothing moves after the `final` row.
 
 The `final` row is the check. The controller's reads
 `vault + outstanding == pool` and no `surplus`; the broker's, written last,

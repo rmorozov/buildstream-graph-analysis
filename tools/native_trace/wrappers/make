@@ -1,0 +1,9 @@
+#!/bin/sh
+# UX-846, UX-1543: a make's own -jN under an inherited auth is a ceiling inside the pool, through bga-token's relay.
+set -eu
+# UX-918: `${var%/*}`, not `dirname` - a staged sandbox has no coreutils.
+_bga_self=$(readlink -f -- "$0" 2>/dev/null || printf '%s\n' "$0")
+_bga_dir=${_bga_self%/*}
+if [ "$_bga_dir" = "$_bga_self" ]; then _bga_dir=.; fi
+. "$(CDPATH= cd -- "$_bga_dir" && pwd)/_common.sh"
+bga_run_make "$@"

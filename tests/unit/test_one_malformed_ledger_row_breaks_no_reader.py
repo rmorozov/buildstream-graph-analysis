@@ -31,7 +31,7 @@ GOOD = [
     {"event": "leaked", "tool": "ld", "pid": 9, "tokens": 1, "t": 2.0},
     {"event": "repaid", "element": "e.bst", "tokens": 1, "t": 2.5, "cause": "sandbox_exit"},
 ]
-HOLDER = '{"event":"acquire","tool":"bad","pid":8,"tokens":2,"t":1.0,"inv":"j","element":"x.bst"}'
+HOLDER = '{"event":"acquire","tool":"bad","pid":8,"tokens":2,"t":1.0,"inv":"j","element":"x.bst","want":2,"got":2,"wait_s":0.5}'
 #: UX-1517 breaker: a measured acquire with no element and no invocation reaches the waits reader's pid map.
 UNOWNED = '{"event":"acquire","tool":"cc","pid":%s,"tokens":1,"t":1.0,"want":1,"got":1,"wait_s":0.5}'
 BIG = "1" + "0" * 400
@@ -51,6 +51,8 @@ BAD = {
     "t inf": _holder(t="1e400"),
     "t string inf": _holder(t='"1e400"'),
     "t list": _holder(t="[1]"),
+    "t string": _holder(t='"x"'),
+    "pid null": _holder(pid="null"),
     "tokens string": _holder(tokens='"2"'),
     "tokens list": _holder(tokens="[2]"),
     "tokens inf": _holder(tokens="1e400"),
@@ -132,6 +134,24 @@ def test_a_malformed_row_is_skipped_by_every_reader(tmp_path, baseline, name):
     path = tmp_path / "ledger.jsonl"
     path.write_text("".join(json.dumps(row) + "\n" for row in GOOD) + BAD[name] + "\n")
     assert _read(path) == baseline, BAD[name]
+
+
+def _acquire(text):
+    row = json.loads(text)
+    return row if isinstance(row, dict) and row.get("event") == "acquire" else None
+
+
+@pytest.mark.parametrize("name", sorted(name for name in BAD if _acquire(BAD[name])))
+def test_the_wait_reader_refuses_what_the_hold_reader_refuses(name):
+    """UX-1517 breaker: one acquire, its wait fields agreeing with its tokens - the readers agree on malformed and
+    on taking it."""
+    row = _acquire(BAD[name])
+    if isinstance(row.get("tokens"), int) and row["tokens"] > 0:
+        row["want"] = row["got"] = row["tokens"]
+    rows = [row]
+    holds, waits = L.summarize_jobserver_holds(rows), L.summarize_jobserver_waits(rows)
+    assert waits["malformed"] == holds["malformed"], BAD[name]
+    assert bool(waits["by_element"]) == bool(holds["by_element"] or holds["by_tool"]), BAD[name]
 
 
 @pytest.mark.parametrize("name", ["t 400 digits", "t inf", "t list", "tokens string", "tool int", "element int"])

@@ -375,18 +375,24 @@ def _hold_row(row: object) -> Optional[tuple]:
         return ()
     if row.get("pid") is None or row.get("event") not in ("acquire", "release", "leaked", "closed"):
         return None
-    t, wrapper = _seconds(row.get("t")), row["event"] in ("acquire", "release")
-    if (
-        t is None
-        or not _scalar(row["pid"])
-        or not isinstance(row.get("tool"), (str, type(None)))
-        or not isinstance(row.get("element"), (str, type(None)))
-        or (wrapper and not _count(row.get("tokens")))
-    ):
+    t = _seconds(row.get("t"))
+    if t is None or not _holder_row_ok(row):
         return ()
-    if wrapper and not row["tokens"]:
+    if row["event"] in ("acquire", "release") and not row["tokens"]:
         return None  # a helper that took no token writes `acquire 0` and `release 0`: neither opens nor closes
     return t, row
+
+
+def _holder_row_ok(row: dict) -> bool:
+    """A holder row with a pid the readers take: `t` a finite number, the pid hashable, `tool` and `element` a str
+    or absent, a wrapper row's `tokens` a count. The hold and the wait readers refuse alike (UX-1517 breaker)."""
+    return (
+        _seconds(row.get("t")) is not None
+        and _scalar(row["pid"])
+        and isinstance(row.get("tool"), (str, type(None)))
+        and isinstance(row.get("element"), (str, type(None)))
+        and (row["event"] not in ("acquire", "release") or _count(row.get("tokens")))
+    )
 
 
 def _holder_names(acquire: dict, pid_to_element: Optional[dict]) -> tuple:
@@ -538,7 +544,9 @@ def summarize_jobserver_waits(ledger_rows: Iterable, pid_to_element: Optional[di
     for row in ledger_rows or ():
         if not isinstance(row, dict) or row.get("event") != "acquire":
             continue
-        read = _wait_row(row) if _scalar(row.get("pid"), True) else ()  # a pid no dict key holds
+        if row.get("pid") is None:
+            continue  # no holder, as the hold reader reads it
+        read = _wait_row(row) if _holder_row_ok(row) else ()
         if not read:
             unmeasured += read is None
             malformed += read == ()

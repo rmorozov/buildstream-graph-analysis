@@ -1082,7 +1082,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 184 | implementer | opus-5-5 | UX-1522 | unknown | unknown | unknown | merged, 1 fix | unknown |
 | 184 | implementer | opus-5-5 | UX-1516 | unknown | unknown | unknown | merged, 1 fix | unknown |
 | 184 | implementer | opus-5-5 | UX-1513 | unknown | unknown | unknown | merged, 1 fix | unknown |
-| 184 | implementer | opus-5-5 | breaker fixes on 34f08c648 | unknown | unknown | unknown | merged; fixed 11 findings and 6 merge seams | unknown |
+| 184 | implementer | opus-5-5 | breaker fixes on 34f08c648: UX-1516, UX-1524, UX-1529, UX-1530, UX-1542, UX-1543 | unknown | unknown | unknown | merged; fixed 11 findings and 6 merge seams | unknown |
 | 184 | verifier | sonnet-5-5 | UX-1512, UX-1524 (part A) | unknown | unknown | unknown | HOLD, fixed | unknown |
 | 184 | verifier | haiku-5-5 | UX-1512, UX-1524 (part A) | unknown | unknown | unknown | HOLD, fixed | unknown |
 | 184 | verifier | opus-5-5 | UX-1529, UX-1530 | unknown | unknown | unknown | HOLD, fixed | unknown |

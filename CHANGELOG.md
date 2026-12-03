@@ -78,6 +78,12 @@ this tree's, and the kind in the table is what the next cut would be
 apart, its relays' refill latency (not a client's wait), and `jobserver_pool.token_seconds.proxy_empty_s`
 (`UX-1517`); `plane2/v3` is read, never written. A bumped contract makes the next cut `breaking`. **Commands:** `jobserver` (`bga jobserver doctor`, `UX-1516`).
 
+**Upgrade note:** a `plane2.log` START or END line carries `argv=whole|cut|unread` before `cmd=`, its argv
+framed: words joined by one space, a byte that is whitespace, a control or `\` written `\xHH` (`UX-1554`);
+a START carries `jsauth=`, the jobserver auth it inherited (`UX-1542`). An older `bga` stops at the unknown
+key and reads such a line's `cmd` as empty; this one reads a capture without `argv=` as before, its escape
+rows saying `argv: unframed`.
+
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap

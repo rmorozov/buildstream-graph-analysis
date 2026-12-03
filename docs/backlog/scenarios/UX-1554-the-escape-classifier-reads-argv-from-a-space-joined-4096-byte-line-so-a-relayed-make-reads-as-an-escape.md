@@ -42,61 +42,68 @@ Both inputs above: no escape, peak <= min(N, P). Mutations: split on whitespace 
 
 ### The gap, measured
 
-`python3 rec3.py <dir> "nested:<flags>"` (the breaker's, repointed at this tree): make 4.4.1 behind the wrapper and
-relay, fd pool of 3 tokens (P = 4), `make -j8` whose recipe runs `$(MAKE) <flags> -f Inner.mk` over 12 tools.
+`python3 tests/argv_measure.py repro FLAGS` (`BGA_TREE=<012d45b36 export>`): fd pool of 3 tokens (P = 4), make 4.4.1
+behind the wrapper and relay, `make -j8` whose recipe runs `$(MAKE) FLAGS -f Inner.mk` over 12 one-slot tools.
 
 ```text
-nested:'NINJAFLAGS=-v -j8'    ESCAPE cmd 'make NINJAFLAGS=-v -j8 -f Inner.mk' width 8 width_used 8 source argv
-nested:V0=<60 x>..V69 -j4     ESCAPE cmd '/bin/sh .../wrappers/make V0=... V4=xxx' (cut at 4095) width None
+NINJAFLAGS='-v -j8'        ESCAPE 'make NINJAFLAGS=-v -j8 -f Inner.mk' width 8 source argv   tools at once 4
+V0..V69=<60 x> -j4 (4 KB)  ESCAPE '/bin/sh .../wrappers/make V0..' width None foreign ['7,8']   tools at once 3
+V0..V139 -j2 (9 KB)        ESCAPE '/bin/sh .../wrappers/make V0..' width None foreign ['7,8']   tools at once 2
 ```
 
 ### The close, measured
 
-The hook writes `argv=whole|cut` before `cmd=`; `frame_argv` joins words with one space and writes a byte that
-is whitespace, a control or `\` as `\xHH`. `/proc/self/cmdline` past 4096 bytes, or a head too long for the 8 KB
-line, says `cut` (never mid-escape). Both tracer parsers read `argv=`; the record's `cmd` is shown decoded, so the
-page reads as before. `pool_escapes` splits a framed `cmd=` on ' ', an unframed one on whitespace, and names the
-reading in each escape row (`argv`: `whole`/`cut`/`unframed`, and the finding line). A cut argv's width is
-unknown; a cut wrapper with a new pipe below it is a relay; a make on a relay's pipe is no escape by its words.
+The hook streams `/proc/self/cmdline` through 256 bytes into its one 8 KB line: words joined by one space, a byte
+that is whitespace, a control or `\` written `\xHH`, `argv=whole|cut|unread` before `cmd=`. A cut never splits an
+escape; an open that fails says `unread`. Both tracer parsers read `argv=` (the record's `cmd` decoded, the page
+unchanged); `pool_escapes` reads framed words and names the reading in each escape row (`argv`, and the finding
+line); a cut or unread argv's width is unknown, a cut wrapper with a new pipe below it is a relay, a make on a
+relay's pipe no escape by its words; the anonymizer classifies a framed word's pieces as an unframed line's.
 
 ```text
-nested:'NINJAFLAGS=-v -j8'    escapes {}   tools at once 4 <= min(8, 4)
-nested:V0=<60 x>..V69 -j4     escapes {}   tools at once 4 <= min(4, 4)
-$ python3 -m pytest -n 1 -q tests/unit/test_a_relayed_make_is_no_escape_whatever_its_argv_holds.py
-8 passed in 33.08s
-$ python3 -m pytest -n 1 -q <tools/dev_touching.py --base 012d45b36 --list: 248 of 981 files, 11 chunks>
-6317 passed, 106 skipped, 0 failed   # the UX-1543 file's 90 alone (361 s)
+same three inputs                   escapes 0   tools at once 4, 4, 2  (<= min(N, 4))
+argv_measure.py stack               smallest thread stack 25344 (012d45b36), 31488 (d7a2c4107), 21504 now
+ulimit -n 32, descriptors full      END argv=whole cmd= (d7a2c4107)  ->  argv=unread cmd=
+$ python3 -m pytest -n 1 -q <the two guard files>     111 passed in 422.78s
+$ python3 -m pytest -n 1 -q <dev_touching.py --base 012d45b36: 341 files, 12 chunks, less the two>
+7523 passed, 108 skipped, 0 failed
 ```
 
-### Mutations verified red and reverted (6; each from a copy, the guard file at `-n 1`)
+### Mutations verified red and reverted (11; `python3 tests/argv_measure.py mutate`, the guard at `-n 1`)
 
-| # | mutation | reddened |
-|---|---|---|
-| A1 | the hook joins on space (space not escaped) | the round trip, the no-relay `off` make: 2 failed, 6 passed |
-| A2 | the reader splits a framed `cmd=` on whitespace, undecoded | the same two: 2 failed, 6 passed |
-| A3 | drop the truncation mark (`whole` always) | both cut round trips, the 4 KB relay: 3 failed, 5 passed |
-| A4 | a cut argv's width read | the cut make: 1 failed, 7 passed |
-| A5 | a make on a relay's pipe named by its words | the unframed relayed make, the synthetic: 2 failed, 6 passed |
-| A6 | a cut wrapper argv is no relay | the 4 KB relay: 1 failed, 7 passed |
+```text
+hook-joins-on-space (3 failed)   reader-splits-on-whitespace (3 failed)   no-cut-mark (3 failed)
+escape-split-at-cut (2 failed)   unread-is-whole (1 failed)   stack-buffer-back (1 failed)   cut-width-read (1 failed)
+relay-pipe-argv-escapes (2 failed)   cut-wrapper-not-a-relay (1 failed)   anonymizer-ignores-framing (1 failed)
+relay-widens (4 failed: the 9 KB case's `tools <= min(2, 4)` alone, 4; the fd cases on make's `write jobserver`)
+```
 
-A1 alone leaves the spaced relayed case green: A5's rule covers it, so the `off` case (no relay) holds A1.
+`hook-joins-on-space` leaves the spaced relayed case green (`relay-pipe-argv-escapes`' rule covers it): the `off`
+case, no relay, holds it. `escape-split-at-cut` was green on one 3000-space argv (its escapes fell on the cut);
+four alignments of space and `\` hold it.
 
 ### Codex on #365 (UX-1543's Outcome is at its 80 lines)
 
-`-j04` matched `0*` and left the pool. `bga_make_scan` and `jobs_word` now drop a decimal width's leading zeros
-(`-j04`, `-j 04`, `--jobs=04`, `-kj04` read 4; `-j00` reads 0 and stays make's, exit 2); `bde2cad0a`.
+A zero-padded or signed width left the pool; one past `bga-token relay`'s 999999 failed the build. `bga_make_scan`
+and `jobs_word` drop a sign and leading zeros (`-j04`, `-j 04`, `--jobs=04`, `-kj04`, `-j+4` read 4; `-j00` stays
+make's, exit 2); past 999999 the wrapper leaves `-jN` to make (4.4.1 wraps it mod 2^32) and says so.
 
 ```text
-python3 repA.py (pool of 4, 8 tools, adaptive and ceiling alike)
-before  -j8 peak 4 relay rows 6 | -j08, -j 08, --jobs=08, -kj08  peak 8 relay rows 0, "resetting jobserver mode"
-after   all five                 peak 4 relay rows 6
+python3 tests/argv_measure.py pad SPELLING (FIFO pool of 4, 8 tools, adaptive)
+012d45b36  -j8 peak 4 relay rows 6 | -j08 peak 8 rows 0 reset
+d7a2c4107  -j+8 peak 8 rows 0 reset | -j4294967297 rc 2 (relay: usage)
+now        -j8 -j08 -j+8 peak 4 rows 6 | -j4294967297 rc 0 peak 1 rows 0 reset, "past the relay's 999999"
 ```
 
-Guard: `test_a_zero_padded_width_is_relayed_like_its_number` (4), `test_a_zero_width_is_left_to_make`, 8 spellings
-in the parity sweep of `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py` (90 passed, 361 s).
-Mutations: drop the wrapper's normalization (`-k 'zero or spelling'`: 11 failed, 18 passed); drop `jobs_word`'s
-(`-k spelling`: 7 failed, 17 passed).
+Guard, `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py`: `zero_padded` (5),
+`zero_width_is_left_to_make`, `width_past_the_relay`, 14 spellings in the parity sweep. Mutations: the wrapper's
+zeros (11 failed of 29) and the port's (7 of 24) at `bde2cad0a`, the wrapper's sign (4 of 37), the port's sign (3 of 30), a
+relay past 999999 (1 of 1).
 
 ### Deviation from the Required Fix
 
-None. The spine's `cmd=` stays space-joined (read `unframed`; the escape classifier reads hook records only).
+Beyond the Decomposition: the tracer's two parsers (`argv=`, one branch less in the fast one, its stale C901
+baseline row dropped), `bga/findings.py` (the reading in the finding line), `bga/anonymize.py` (framed argv),
+the `make` wrapper and `jobs_word` (Codex's `-j04`, folded here), `tests/argv_measure.py`, and the CHANGELOG,
+protocol and CLI pages (older `bga` reads a framed line's `cmd` as empty). The spine's `cmd=` stays space-joined
+(read `unframed`; the classifier reads hook records only); a head past 8 KB still writes no `cmd=`, as before.

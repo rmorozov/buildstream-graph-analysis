@@ -224,6 +224,13 @@ carries, read off the processes (the static relay keeps the `make` wrapper's STA
 that wrote no row - none acquired, every row refused, or nested under a relay - is inside it too. A
 Makefile's own `MAKEFLAGS += -jN` under a relay is still an escape: make mints that pool past the relay's reach.
 
+argv is read off the START's `cmd=` as the hook framed it (`UX-1554`): `argv=whole` says the words are joined by
+one space with a byte that is whitespace, a control or `\` written `\xHH`, so `NINJAFLAGS='-v -j8'` is one word;
+`argv=cut` says the line ran out (8 KB) and `argv=unread` that `/proc/self/cmdline` would not open, and either
+reads the width as unknown. A cut `make` wrapper with a new pipe below it is a relay, and a process on a relay's
+pipe is never an escape by its argv. A line with no `argv=` (a capture before it) is split on whitespace. Each
+escape row's `argv` says which: `whole`, `cut`, `unread` or `unframed`.
+
 ## The conservation invariant
 
 Name the tokens: `V` in the vault, `P` in the proxies, `H` held by live

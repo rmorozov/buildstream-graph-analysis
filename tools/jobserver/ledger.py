@@ -451,7 +451,7 @@ def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iter
         heapq.heappush(window, (last, seq, row))
         if len(window) > _ORDER_WINDOW:
             oldest = heapq.heappop(window)
-            taken = oldest[:2]
+            taken = max(taken, oldest[:2])  # a late row popped first must not lower the mark: count rows
             yield from pairing.take(oldest[2])
     while window:
         yield from pairing.take(heapq.heappop(window)[2])

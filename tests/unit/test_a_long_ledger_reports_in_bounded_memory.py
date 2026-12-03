@@ -261,6 +261,18 @@ def test_one_audit_row_closes_every_hold_its_tokens_cover(event):
     assert (held["make"]["audited"], held["make"]["open"], held["make-relay"]["open"]) == (1, 0, 3)
 
 
+def test_late_rows_are_counted_one_by_one():
+    """Breaker, round 184: three releases written behind the pairing window are three rows out of order, not
+    one - a late row taken first must not lower the mark the next is read against."""
+    rows = [
+        _relay(event, 100.0 + n + (event == "release") * 0.5, pid=n)
+        for n in range(600)
+        for event in ("acquire", "release")
+    ]
+    late = [_relay("release", 50.0 + n, pid=9000 + n) for n in range(3)]
+    assert summarize_jobserver_holds([*rows, *late])["out_of_order"] == 3
+
+
 def _escape_peak(tmp_path, rows):
     """`read_jobserver_escapes`' tracemalloc peak over a ledger of `rows` relay rows across 50 sub-pools."""
     ledger, log = tmp_path / f"relays-{rows}.jsonl", tmp_path / "plane2.log"

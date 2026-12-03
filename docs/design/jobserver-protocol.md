@@ -170,7 +170,7 @@ that FIFO until stop drains every admission FIFO.
 ## Auth styles
 
 A client learns the pool from the last `--jobserver-auth=` or
-`--jobserver-fds=` word of `MAKEFLAGS` before any `--`.
+`--jobserver-fds=` word of `MAKEFLAGS` before any `--`; a word of 512 bytes or more is no pool (`UX-1516`).
 
 | Style | Form | Client reads it by |
 |---|---|---|

@@ -49,7 +49,7 @@
 
 #define CAP_MAX 999999L
 #define ROW_MAX 8192
-#define AUTH_MAX 4096
+#define AUTH_MAX 512 /* the hook's `jsauth=` buffer: a longer word is no pool to either (UX-1516) */
 #define BORROW_MAX 4096L /* the most tokens an adaptive relay holds at once */
 #define TICK_NS 10000000L
 #define GATE_FRESH_MS 750L /* three of PoolController's 0.25 s ticks: an older gate file reads red */
@@ -198,8 +198,10 @@ static int parse_pair(const char *auth, int *r, int *w)
 /* UX-1516: token_check's verdicts by number, as `check` names them; 0 is trusted. */
 static const char *const REFUSAL[] = {"trusted",    "no auth",   "malformed auth", "missing fifo",
                                       "not a fifo", "closed fd", "not a pipe",     "unrelated pipe pair",
-                                      "reopen failed"};
-enum { TRUSTED, NO_AUTH, MALFORMED, MISSING_FIFO, NOT_FIFO, CLOSED_FD, NOT_PIPE, UNRELATED_PAIR, REOPEN_FAILED };
+                                      "reopen failed", "auth too long"};
+enum { TRUSTED, NO_AUTH, MALFORMED, MISSING_FIFO, NOT_FIFO, CLOSED_FD, NOT_PIPE, UNRELATED_PAIR, REOPEN_FAILED,
+       TOO_LONG };
+static int g_auth_long; /* last_auth found a last word of AUTH_MAX bytes or more */
 
 /* The one trust rule (UX-1452): the auth names one FIFO, both ends of a pair alike; `id` is that FIFO. */
 static int token_check(const char *auth, struct stat *id)
@@ -268,6 +270,7 @@ static const char *last_auth(const char *flags, char *out, int *fds)
                 *fds = skip == 16;
         }
     }
+    g_auth_long = found && len >= AUTH_MAX;
     if (!found || len >= AUTH_MAX)
         return NULL;
     memcpy(out, found, len);
@@ -657,6 +660,18 @@ static int as_main(int argc, char **argv, const sigset_t *old, const struct siga
     return 127;
 }
 
+/* A value `check` echoes, its control bytes and `\` as `\xHH`: one value never reads as two lines or fields. */
+static void put_text(const char *s)
+{
+    for (; s && *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c < 0x20 || c == 0x7f || c == '\\')
+            printf("\\x%02x", c);
+        else
+            putchar(c);
+    }
+}
+
 /* UX-1516: `check` judges MAKEFLAGS' auth as `run` and `relay` do and stops before any read: the vault's readable
  * count is all it takes, so a signal at any instruction leaves the pool as it found it. */
 static int check_main(const sigset_t *catch)
@@ -665,7 +680,7 @@ static int check_main(const sigset_t *catch)
     struct stat id;
     long idle = -1, age = 0;
     const char *auth = last_auth(getenv("MAKEFLAGS"), auth_buf, NULL);
-    int why = !auth || !*auth ? NO_AUTH : token_check(auth, &id);
+    int why = g_auth_long ? TOO_LONG : !auth || !*auth ? NO_AUTH : token_check(auth, &id);
     int vault = why ? -1 : vault_open(auth, &id);
     if (!why && vault < 0)
         why = REOPEN_FAILED;
@@ -675,15 +690,19 @@ static int check_main(const sigset_t *catch)
     }
     const char *gate = getenv("BST_TRACE_JOBSERVER_GATE");
     int state = gate_state(gate, &age);
-    printf("auth\t%s\nverdict\t%s\n", auth ? auth : "", REFUSAL[why]);
+    fputs("auth\t", stdout);
+    put_text(auth);
+    printf("\nverdict\t%s\n", REFUSAL[why]);
     if (!why)
         printf("fifo\t%lu:%lu\nidle\t%ld\n", (unsigned long)id.st_dev, (unsigned long)id.st_ino, idle);
-    printf("gate\t%s\t%s\t%ld\n", GATE[state], gate ? gate : "", age);
-    fflush(stdout);
+    printf("gate\t%s\t", GATE[state]);
+    put_text(gate);
+    printf("\t%ld\n", age);
+    int unsaid = fflush(stdout) != 0 || ferror(stdout); /* an answer nobody got is no verdict: exit 3 */
     int sig = pending(catch);
     if (sig)
         reraise(sig);
-    return why ? 1 : 0;
+    return unsaid ? 3 : why ? 1 : 0;
 }
 
 int main(int argc, char **argv)

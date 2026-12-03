@@ -10,6 +10,7 @@ the word `check` judges is the hook's START `jsauth=` word for the same MAKEFLAG
 import array
 import fcntl
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,21 @@ def _doctor(helper, flags, fds=(), **extra):
     return subprocess.run(argv, env=env, pass_fds=fds, capture_output=True, text=True, timeout=60)
 
 
+def _long_fifo(tmp_path, size):
+    """A FIFO whose `fifo:PATH` word is `size` bytes: the hook's 512-byte buffer is the bound both read."""
+    base = tmp_path / f"long{size}"
+    need, parts = size - len(f"fifo:{base}/"), []
+    while need > 200:
+        parts.append("d" * 199)  # 199 and its `/`
+        need -= 200
+    parts.append("f" * need)
+    path = base.joinpath(*parts)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.mkfifo(path)
+    assert len(f"fifo:{path}") == size
+    return path
+
+
 def _cases(tmp_path, vault_path, vault_fd):
     regular = tmp_path / "regular"
     regular.write_text("+")
@@ -67,6 +83,8 @@ def _cases(tmp_path, vault_path, vault_fd):
     cases = {
         "no auth": (" -j4", ()),
         "no auth after --": (f" -j4 -- X=--jobserver-auth=fifo:{vault_path}", ()),
+        "no auth when empty": (f" --jobserver-auth=fifo:{vault_path} --jobserver-auth=", ()),
+        "auth too long": (f" --jobserver-auth=fifo:{_long_fifo(tmp_path, 512)}", ()),
         "missing fifo": (f" --jobserver-auth=fifo:{tmp_path / 'gone'}", ()),
         "not a fifo": (f" --jobserver-auth=fifo:{regular}", ()),
         "not a pipe": (f" --jobserver-fds={reg},{reg}", (reg,)),
@@ -95,7 +113,9 @@ def test_each_refusal_is_named_and_no_case_takes_a_token(tmp_path, helper, vault
         if name.startswith("trusted"):
             assert code == 0 and verdict == f"verdict  trusted: one FIFO {ident}, 3 token(s) idle in it", verdict
         else:
-            assert code == 1 and verdict.startswith(f"verdict  refused: {name.replace(' after --', '')} -"), verdict
+            assert code == 1 and verdict.startswith(
+                f"verdict  refused: {name.split(' after')[0].split(' when')[0]} -"
+            ), verdict
     assert os.read(fd, 8) == SEED
 
 
@@ -107,7 +127,14 @@ def test_inside_a_capture_the_doctor_names_the_policy_and_the_gate(tmp_path, hel
     gate = tmp_path / "gate"
     gate.write_text("green\n")
     said = {}
-    for policy, gate_env in (("ceiling", ""), ("bogus", str(gate)), ("widen", str(tmp_path / "nogate"))):
+    (tmp_path / "redgate").write_text("red\n")
+    cases = (
+        ("ceiling", ""),
+        ("bogus", str(gate)),
+        ("widen", str(tmp_path / "nogate")),
+        ("off", str(tmp_path / "redgate")),
+    )
+    for policy, gate_env in cases:
         env = {"BST_TRACE_JOBSERVER_LEDGER": ledger, "BST_TRACE_JOBSERVER_SUBPOOL": policy}
         if gate_env:
             env["BST_TRACE_JOBSERVER_GATE"] = gate_env
@@ -116,9 +143,26 @@ def test_inside_a_capture_the_doctor_names_the_policy_and_the_gate(tmp_path, hel
     assert said["ceiling"][0].startswith("subpool  ceiling") and "none named" in said["ceiling"][1]
     assert said["bogus"][0].startswith("subpool  adaptive ('bogus' is none of") and "green" in said["bogus"][1]
     assert said["widen"][0].startswith("subpool  widen") and said["widen"][1].startswith("gate     missing")
+    assert said["off"][0].startswith("subpool  off") and said["off"][1].startswith("gate     red, "), said["off"]
     os.utime(gate, (1, 1))
     lines = _doctor(helper, flags, BST_TRACE_JOBSERVER_LEDGER=ledger, BST_TRACE_JOBSERVER_GATE=str(gate)).stdout
     assert "gate     stale" in lines and "subpool  adaptive  (" in lines, lines
+
+
+def test_an_echoed_value_is_one_line_and_an_unwritten_answer_is_no_verdict(tmp_path, helper, vault):
+    _fd, path = vault
+    flags, ledger = f" --jobserver-auth=fifo:{path}", str(tmp_path / "ledger.jsonl")
+    forged = f"{tmp_path}/g\nverdict\tforged\\"
+    done = _doctor(helper, flags, BST_TRACE_JOBSERVER_LEDGER=ledger, BST_TRACE_JOBSERVER_GATE=forged)
+    assert done.returncode == 0 and done.stdout.splitlines()[1].startswith("verdict  trusted"), done
+    assert done.stdout.splitlines()[3] == f"gate     missing: {tmp_path}/g\\x0averdict\\x09forged\\x5c reads red", done
+    with open("/dev/full", "w") as full:
+        env = {"MAKEFLAGS": flags, "PATH": os.environ["PATH"]}
+        assert subprocess.run([helper, "check"], env=env, stdout=full).returncode == 3
+        env.update(PYTHONPATH=REPO)
+        argv = [sys.executable, "-m", "bga.cli", "jobserver", "doctor", "--helper", helper]
+        done = subprocess.run(argv, env=env, stdout=full, stderr=subprocess.PIPE, text=True)
+    assert done.returncode == 2 and "No space left" in done.stderr, done
 
 
 @pytest.mark.parametrize("kind", ["SIGTERM", "SIGKILL"])
@@ -141,6 +185,12 @@ FLAGS = [
     " --jobserver-auth=fifo:{a} --jobserver-auth=",
     " -j4 -- --jobserver-auth=fifo:{a}",
     " --jobserver-auth=fifo:{b} --jobserver-fds={fd},{fd}",
+    " --jobserver-auth=",
+    " --jobserver-auth={fd},{fd}x",
+    " --jobserver-auth=+{fd},+{fd}",
+    " --jobserver-auth=fifo:{b} --jobserver-auth=fifo:{l511}",
+    " --jobserver-auth=fifo:{b} --jobserver-auth=fifo:{l512}",
+    " --jobserver-auth=fifo:{l513}",
 ]
 
 
@@ -152,15 +202,17 @@ def test_check_judges_the_word_the_hook_writes(tmp_path, helper, vault):
     subprocess.run([cc, "-shared", "-fPIC", "-O2", "-o", str(hook), tracer._HOOK_C, "-ldl"], check=True)
     pair = os.open(path, os.O_RDWR | os.O_NONBLOCK)
     log = tmp_path / "plane2.log"
+    longs = {f"l{size}": _long_fifo(tmp_path, size) for size in (511, 512, 513)}
     for index, template in enumerate(FLAGS):
-        flags = template.format(a=tmp_path / "missing", b=path, fd=pair)
+        flags = template.format(a=tmp_path / "missing", b=path, fd=pair, **longs)
         env = jobserver_peak.clean_env([])
         env.update(MAKEFLAGS=flags)
         check = subprocess.run([helper, "check"], env=env, pass_fds=(pair,), capture_output=True, text=True)
-        judged = dict(line.split("\t", 1) for line in check.stdout.splitlines())
+        judged = dict(line.split("\t", 1) for line in check.stdout.split("\n") if line)
+        judged["auth"] = re.sub(r"\\x([0-9a-f]{2})", lambda m: chr(int(m.group(1), 16)), judged["auth"])
         env.update(LD_PRELOAD=str(hook), BST_TRACE_LOG=str(log), BST_TRACE_INVOCATION=f"inv-{index}")
         subprocess.run(["sh", "-c", ":"], env=env, pass_fds=(pair,), check=True)
-        start = [line for line in log.read_text().splitlines() if f"inv=inv-{index}" in line][0]
+        start = [line for line in log.read_text().split("\n") if f"inv=inv-{index}" in line][0]
         written = next((word[len("jsauth=") :] for word in start.split(" ") if word.startswith("jsauth=")), "")
         word, _, ident = written.partition("@")
         assert word == judged["auth"], (flags, start)

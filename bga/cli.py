@@ -2359,31 +2359,53 @@ def cmd_jobserver_doctor(args: argparse.Namespace) -> int:
         print(f"Error: no bga-token helper: {exc}", file=sys.stderr)
         return 2
     try:
-        done = subprocess.run([helper, 'check'], close_fds=False, capture_output=True, text=True)
+        done = subprocess.run(
+            [helper, 'check'], close_fds=False, capture_output=True, text=True, errors='backslashreplace'
+        )
     finally:
         if scratch is not None:
             scratch.cleanup()
-    fields = {line.split('\t', 1)[0]: line.split('\t')[1:] for line in done.stdout.splitlines() if '\t' in line}
-    if 'verdict' not in fields:
-        print(
-            f"Error: {helper} check answered nothing (exit {done.returncode}): {done.stderr.strip()}", file=sys.stderr
-        )
+    fields: dict = {}
+    for line in done.stdout.split('\n'):  # check escapes control bytes; a line it did not write is not read
+        key, _, rest = line.partition('\t')
+        if key in ('auth', 'verdict', 'fifo', 'idle', 'gate') and key not in fields:
+            fields[key] = rest.split('\t')
+    if done.returncode not in (0, 1) or 'verdict' not in fields:
+        print(f"Error: {helper} check gave no verdict (exit {done.returncode}): {done.stderr.strip()}", file=sys.stderr)
         return 2
-    auth, verdict = fields['auth'][0], fields['verdict'][0]
-    print(f"auth     {auth or '-'}  (the last --jobserver-auth/-fds word of MAKEFLAGS before `--`)")
-    if verdict == 'trusted':
-        print(f"verdict  trusted: one FIFO {fields['fifo'][0]}, {fields['idle'][0]} token(s) idle in it")
+    return _say_doctor(fields, done.returncode)
+
+
+def _say_doctor(fields: dict, code: int) -> int:
+    """The doctor's lines, written at once: a stdout that refuses them (ENOSPC) is exit 2, never a verdict."""
+
+    def get(key: str, n: int = 0) -> str:
+        return (fields.get(key, []) + [''] * 3)[n]
+
+    lines = [f"auth     {get('auth') or '-'}  (the last --jobserver-auth/-fds word of MAKEFLAGS before `--`)"]
+    if get('verdict') == 'trusted':
+        lines.append(f"verdict  trusted: one FIFO {get('fifo')}, {get('idle')} token(s) idle in it")
     else:
-        print(f"verdict  refused: {verdict} - a wrapped tool runs on its implicit token")
+        lines.append(f"verdict  refused: {get('verdict')} - a wrapped tool runs on its implicit token")
     if not os.environ.get('BST_TRACE_JOBSERVER_LEDGER'):
-        print("capture  not inside one (no BST_TRACE_JOBSERVER_LEDGER): no subpool policy or gate to read")
-        return done.returncode
-    policy = os.environ.get('BST_TRACE_JOBSERVER_SUBPOOL') or 'adaptive'
-    said = policy if policy in _SUBPOOL_POLICIES else f"adaptive ({policy!r} is none of {'|'.join(_SUBPOOL_POLICIES)})"
-    print(f"subpool  {said}  (a make's own -jN, per BST_TRACE_JOBSERVER_SUBPOOL)")
-    state, path, age = (fields['gate'] + ['', '', ''])[:3]
-    print(f"gate     {_GATE_SAYS.get(state, state).format(age=age, path=path)}")
-    return done.returncode
+        lines.append("capture  not inside one (no BST_TRACE_JOBSERVER_LEDGER): no subpool policy or gate to read")
+    else:
+        policy = os.environ.get('BST_TRACE_JOBSERVER_SUBPOOL') or 'adaptive'
+        known = policy in _SUBPOOL_POLICIES
+        said = policy if known else f"adaptive ({policy!r} is none of {'|'.join(_SUBPOOL_POLICIES)})"
+        lines.append(f"subpool  {said}  (a make's own -jN, per BST_TRACE_JOBSERVER_SUBPOOL)")
+        state = get('gate')
+        lines.append(f"gate     {_GATE_SAYS.get(state, state).format(age=get('gate', 2), path=get('gate', 1))}")
+    try:
+        sys.stdout.write('\n'.join(lines) + '\n')
+        sys.stdout.flush()
+    except BrokenPipeError:
+        raise
+    except OSError as exc:
+        _stop_writing_to_stdout()
+        print(f"Error: the doctor's answer was not written: {exc}", file=sys.stderr)
+        return 2
+    return code
 
 
 def cmd_bundle(args: argparse.Namespace) -> int:

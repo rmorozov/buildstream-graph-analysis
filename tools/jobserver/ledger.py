@@ -409,15 +409,23 @@ class _Pairing:
     def take(self, row: dict) -> Iterator[tuple]:
         holder = _holder_key(row)
         if row["event"] == "acquire":
-            hold = (float(row.get("t") or 0), _holder_names(row, self.pid_to_element), self.index)
+            hold = (float(row.get("t") or 0), _holder_names(row, self.pid_to_element), self.index, row["tokens"])
             self.index += 1
             self.opens.setdefault(holder, []).append(hold)
             yield ("open", hold)
         elif self.opens.get(holder):
-            hold = self.opens[holder].pop(0)
-            if not self.opens[holder]:
-                del self.opens[holder]
-            yield ("close", hold, row["event"], float(row.get("t") or 0))
+            # A release closes one hold; an audit's `leaked` or `closed` row every hold its tokens cover, at least
+            # one - a relay's N one-token acquires are refunded by one row (`pool._HolderTail` closes them alike).
+            left = row.get("tokens") if row["event"] != "release" and _count(row.get("tokens")) else 0
+            while True:
+                hold = self.opens[holder].pop(0)
+                left -= hold[3]
+                yield ("close", hold, row["event"], float(row.get("t") or 0))
+                if not self.opens[holder]:
+                    del self.opens[holder]
+                    break
+                if self.opens[holder][0][3] > left:
+                    break
         elif row["event"] == "release":
             self.unpaired += 1
 
@@ -425,7 +433,7 @@ class _Pairing:
 def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterator[tuple]:
     """Streams `("open", hold)` at each `acquire`, `("close", hold, event, t)` when a `release`, `leaked` or
     `closed` row ends it, then `("end", unpaired, malformed, last_t, open_holds)`. A hold is `(start, names,
-    index)`, the row itself not kept. Rows are taken in `(t, file position)` order, an untimed row keeping
+    index, tokens)`, the row itself not kept. Rows are taken in `(t, file position)` order, an untimed row keeping
     the previous row's `t`, through an `_ORDER_WINDOW`-row heap: exact while no row is written that many rows
     out of `t` order; a row keyed before one already taken is counted in `out_of_order`, since it may mispair."""
     window: list = []

@@ -247,6 +247,20 @@ def test_a_relays_rows_add_in_the_width_series(late):
     assert [w for t, w in _width_series(tokens_by_element(rows, {})[0]["w.bst"])[0] if t < 100_000_000] == widths
 
 
+@pytest.mark.parametrize("event", ["leaked", "closed"])
+def test_one_audit_row_closes_every_hold_its_tokens_cover(event):
+    """Breaker, round 184: a relay's three 1-token holds, refunded by one row of 3 - audited 3, open 0; a
+    shortfall leaves the rest open, and a wrapper's one 2-token hold is closed by its row of 2 alone."""
+    rows = [_relay("acquire", 10.0 + n) for n in range(3)] + [_wrapper("acquire", 1, 11.0, tokens=2)]
+    audit = {key: _relay(event, 30.0)[key] for key in ("event", "pid", "inv", "pidns", "t")}
+    held = summarize_jobserver_holds([*rows, {**audit, "tokens": 3}])["by_tool"]
+    assert (held["make-relay"]["audited"], held["make-relay"]["open"]) == (3, 0)
+    held = summarize_jobserver_holds([*rows, {**audit, "tokens": 2, "shortfall": 1}])["by_tool"]
+    assert (held["make-relay"]["audited"], held["make-relay"]["open"]) == (2, 1)
+    held = summarize_jobserver_holds([*rows, {**audit, "pid": 1, "tokens": 2}])["by_tool"]
+    assert (held["make"]["audited"], held["make"]["open"], held["make-relay"]["open"]) == (1, 0, 3)
+
+
 def _escape_peak(tmp_path, rows):
     """`read_jobserver_escapes`' tracemalloc peak over a ledger of `rows` relay rows across 50 sub-pools."""
     ledger, log = tmp_path / f"relays-{rows}.jsonl", tmp_path / "plane2.log"

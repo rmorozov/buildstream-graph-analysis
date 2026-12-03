@@ -31,6 +31,7 @@ from tests import jobserver_peak
 from tools import bst_native_build_tracer as tracer
 from tools import compat_clients, nix_store_fetch
 from tools.jobserver.pool import PoolController
+from tools.jobserver.ledger import summarize_jobserver_holds
 from tools.native_trace import bwrap_shim
 
 pytestmark = pytest.mark.timeout(300)
@@ -255,6 +256,8 @@ def test_a_sigkilled_relay_leaves_open_rows_the_audit_refunds(tmp_path, helper, 
         assert [(r["tool"], r["tokens"]) for r in refunded] == [("make-relay", 3)], refunded
         assert _readable(fd) == len(SEED) and audit.audit_leaks() == [], "refunded once"
     finally:
+        held = summarize_jobserver_holds(_rows(ledger))["by_tool"]["make-relay"]
+        assert (held["audited"], held["open"]) == (3, 0), "one leaked row closes the relay's three holds"
         os.killpg(proc.pid, signal.SIGKILL)
         os.close(fd)
 

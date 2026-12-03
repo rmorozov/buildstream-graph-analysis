@@ -144,7 +144,7 @@ a `leaked` or `closed` row from `pool.py` carries each only when non-empty.
 
 A `leaked` row from a sandbox exit has `pid: null` and never closes a
 holder; the audit's `leaked` row repeats `inv` and `pidns` so it closes the
-`acquire` it refunds. A `shortfall` field on `leaked` leaves the rest owed.
+`acquire` rows it refunds - a relay's one-token rows as many as its `tokens` cover. A `shortfall` field on `leaked` leaves the rest owed.
 
 ## The shim files
 

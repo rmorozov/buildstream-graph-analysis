@@ -28,8 +28,8 @@ _LOADER_VALUE_OPTIONS = frozenset(
 )
 _LOADER = re.compile(r"^ld(-linux)?[-.\w]*\.so(\.\d+)*$")
 _MAKES = frozenset({"make", "gmake"})
-_JOBS = re.compile(r"^(?:-j|--jobs=)(\d+)$")
 _CLOSED = re.compile(r"^-\d+,-\d+$")
+_DIGITS = re.compile(r"^[0-9]+$")
 UNLIMITED = "unlimited"
 #: The heaviest descendants an escape lists by name; the count and the CPU total cover the rest.
 TOP_DESCENDANTS = 20
@@ -62,18 +62,72 @@ def program_argv(cmd: str) -> list:
     return [argv0, *rest[1:]] if argv0 and rest else rest
 
 
+#: make's long options that take the next word as their value, as `wrappers/_common.sh`'s `bga_make_scan` reads them.
+_LONG_VALUED = frozenset(
+    {
+        "--directory",
+        "--file",
+        "--makefile",
+        "--include-dir",
+        "--old-file",
+        "--assume-old",
+        "--new-file",
+        "--assume-new",
+        "--what-if",
+        "--eval",
+        "--jobserver-style",
+        "--jobserver-auth",
+        "--jobserver-fds",
+        "--sync-mutex",
+    }
+)
+
+
+def _jval(following: str, at: int):
+    """A `-j` with no value attached takes the next word when it is all digits (make's own rule), else is unlimited."""
+    return (following, at + 1) if _DIGITS.match(following) else (UNLIMITED, at)
+
+
+def _cluster(rest: str, following: str, at: int, found: str):
+    """One short-option word less its `-`: `(found, at)` past it, a value-taking letter eating the rest or next word."""
+    while rest:
+        letter, rest = rest[0], rest[1:]
+        if letter == "j":
+            found, at = (rest, at) if rest else _jval(following, at)
+            rest = ""
+        elif letter in "CfIoWE":
+            at, rest = at + (not rest), ""
+        elif letter in "lO":
+            rest = ""
+    return found, at
+
+
+def jobs_word(args: list) -> str:
+    """The last `-j`'s value as make's getopt reads `args` (`bga_make_scan`'s port): clustered short options
+    (`-kj4`), a value-taking one eating the next word, `--` ending them; `unlimited` for a bare one, '' for none."""
+    found, at = "", 0
+    while at < len(args):
+        arg, at = args[at], at + 1
+        following = args[at] if at < len(args) else ""
+        if arg == "--":
+            break
+        if arg.startswith("--jobs="):
+            found = arg[len("--jobs=") :]
+        elif arg == "--jobs":
+            found, at = _jval(following, at)
+        elif arg in _LONG_VALUED:
+            at += 1
+        elif arg.startswith("-") and not arg.startswith("--"):
+            found, at = _cluster(arg[1:], following, at, found)
+    return found
+
+
 def width(cmd: str):
-    """The last `-jN`/`--jobs=N`/`-j N`/`--jobs N` when N > 1, `UNLIMITED` for a bare `-j`/`--jobs`, else None."""
-    found = None
-    argv = program_argv(cmd)
-    for index, word in enumerate(argv[1:], 1):
-        match = _JOBS.match(word)
-        if match:
-            found = int(match.group(1))
-        elif word in ("-j", "--jobs"):
-            following = argv[index + 1] if index + 1 < len(argv) else ""
-            found = int(following) if following.isdigit() else UNLIMITED
-    return found if found == UNLIMITED or (found and found > 1) else None
+    """The last `-j`'s N when N > 1 (`jobs_word`), `UNLIMITED` for a bare `-j`/`--jobs`, else None."""
+    found = jobs_word(program_argv(cmd)[1:])
+    if found == UNLIMITED:
+        return UNLIMITED
+    return int(found) if _DIGITS.match(found) and int(found) > 1 else None
 
 
 def is_make(cmd: str) -> bool:

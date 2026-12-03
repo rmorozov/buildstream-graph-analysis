@@ -33,7 +33,7 @@ from tools import bst_native_build_tracer as tracer
 from tools import compat_clients, nix_store_fetch
 from tools.jobserver.ledger import summarize_jobserver_holds
 from tools.jobserver.pool import PoolController
-from tools.native_trace import bwrap_shim
+from tools.native_trace import bwrap_shim, pool_escapes
 
 pytestmark = pytest.mark.timeout(300)
 WRAPPERS = jobserver_peak.WRAPPERS
@@ -428,6 +428,8 @@ SPELLINGS = {
     "-kj 8 all": ("8", "-k all"),
     "-C d -j8 all": ("8", "-C d all"),
     "-j4 -C -j8": ("4", "-C -j8"),
+    "-j4 -C dir -j8": ("8", "-C dir"),
+    "-kj4 -f Inner.mk": ("4", "-k -f Inner.mk"),
     "-Cj8 all": ("", "-Cj8 all"),
     "-l 8 -j": ("unlimited", "-l 8"),
     "-j -k": ("unlimited", "-k"),
@@ -442,6 +444,7 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs $#)"; echo "$bga_mw|$*"'
     out = subprocess.run(["sh", "-c", script, "make", *words.split()], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "|".join(SPELLINGS[words]), out
+    assert pool_escapes.jobs_word(words.split()) == SPELLINGS[words][0], "the classifier reads what the wrapper does"
 
 
 def _traced(tmp_path, helper, make44, jargs, case="rows", **makefile):
@@ -452,9 +455,9 @@ def _traced(tmp_path, helper, make44, jargs, case="rows", **makefile):
     work = tmp_path / "work"
     work.mkdir()
     _makefile(work, **makefile)
-    if case == "nested":  # the inner relay's subtree has no ledger: it writes no row
+    if case.startswith("nested"):  # the inner relay's subtree has no ledger: it writes no row
         (work / "Inner.mk").write_text((work / "Makefile").read_text())
-        (work / "Makefile").write_text("all:\n\t+$(MAKE) -j4 -f Inner.mk\n")
+        (work / "Makefile").write_text(f"all:\n\t+$(MAKE) {'-kj4' if case == 'nested -kj4' else '-j4'} -f Inner.mk\n")
     fd, auth, fds = _pool(tmp_path, "fd")
     if case == "no token":
         os.read(fd, len(SEED))
@@ -474,10 +477,11 @@ NEEDS_CC = pytest.mark.skipif(
 
 
 @NEEDS_CC
-@pytest.mark.parametrize("case", ["rows", "no token", "refused", "nested"])
+@pytest.mark.parametrize("case", ["rows", "no token", "refused", "nested", "nested -kj4"])
 def test_the_classifier_reads_the_relays_pipe_as_inside_the_pool(tmp_path, helper, make44, case):
     """Breaker, round 184: a relay is read off its process (the wrapper's START, its make child's new pipe), so a
-    relay that never acquired, whose rows were all refused, or nested under another with no ledger is no escape."""
+    relay that never acquired, whose rows were all refused, or nested under another with no ledger is no escape;
+    nor one spelled `-kj4` (184b #2: the classifier read no width in it, so no relay)."""
     escapes, unread = _traced(tmp_path, helper, make44, "-j8", case, jobs=4)
     assert escapes == {} and unread == {}, (escapes, unread)
 

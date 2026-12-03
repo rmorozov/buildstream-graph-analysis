@@ -196,7 +196,7 @@ auth; a root with none was injected nothing, and nothing under it escapes. A pro
 from its nearest ancestor's that resolved; make 4.4's `-2,-2` (fds closed for a plain recipe) is no
 pool, and a `9,9` re-export of the same pipe is the same pool. An **escape** is the process that minted
 a foreign pool, or a make whose argv carries `-jN` (N > 1) or a bare `-j` (its children get no auth)
-beside the root's auth. `tools/native_trace/pool_escapes.py` classifies; the Plane 2 report's
+beside the root's auth, its last `-j` read as the `make` wrapper reads it (clustered `-kj4`, `-C -j8` a directory). `tools/native_trace/pool_escapes.py` classifies; the Plane 2 report's
 `jobserver_escapes` names each per element with its width (argv's N, `unlimited`, else unknown), its
 parent, its subtree's CPU and a saving bound; with no N, `width_used` is the most jobs seen at once (a make's
 children, each to its subtree's last END; a recipe shell around a sub-make is none, its slot that make's

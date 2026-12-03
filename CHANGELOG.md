@@ -74,8 +74,9 @@ this tree's, and the kind in the table is what the next cut would be
 
 **Contract delta:** `plane2/v4` - `plane2.json` publishes `jobserver_shares`,
 `jobserver_admission_wait_by_element` and `jobserver_pool_series` where it carried the raw
-`jobserver_ledger` (`UX-1524`); `plane2/v3` is read, never written. A bumped contract makes the
-next cut `breaking`. **Commands:** `jobserver` (`bga jobserver doctor`, `UX-1516`).
+`jobserver_ledger` (`UX-1524`), and adds `jobserver_waits`, each element's client waits on the pool, and
+`jobserver_pool.token_seconds.proxy_empty_s` (`UX-1517`); `plane2/v3` is read, never written. A bumped
+contract makes the next cut `breaking`. **Commands:** `jobserver` (`bga jobserver doctor`, `UX-1516`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

@@ -64,12 +64,17 @@ def _wait_for(ledger, needle: bytes, proc) -> None:
         time.sleep(0.005)
 
 
+def _wait_len(tokens: int) -> int:
+    """UX-1517: an acquire's `want`/`got`/`wait_s` (a wait under 10 s), which its release does not carry."""
+    return len(f',"want":{tokens},"got":{tokens},"wait_s":0.000000000')
+
+
 def _frame_len(tool: str, pid: int, tokens: int, element: str = "e.bst") -> int:
     """`token.c`'s frame for this row: `t` is ten digits, a dot and nine, whatever the second."""
     ns = os.readlink("/proc/self/ns/pid")
     body = {"event": "acquire", "tool": tool, "pid": pid, "tokens": tokens, "t": 0, "inv": "", "pidns": ns}
     row = json.dumps({**body, "element": element}, separators=(",", ":"), ensure_ascii=False)
-    return len(row.encode()) + 2 - 1 + len("1796000000.000000000")
+    return len(row.encode()) + 2 - 1 + len("1796000000.000000000") + _wait_len(tokens)
 
 
 def test_a_holders_release_after_a_torn_row_still_closes_it(tmp_path, helper):
@@ -119,7 +124,9 @@ def test_a_release_cut_at_its_end_loses_no_token(tmp_path, helper, short):
     proc = subprocess.Popen(argv, env=_env(fifo, ledger), stderr=subprocess.PIPE, text=True)
     _wait_for(ledger, b'"acquire"', proc)
     size = ledger.stat().st_size
-    limit = size + size - short  # the release frames as long as the acquire ("release" is 7 bytes too)
+    limit = (
+        size + size - _wait_len(2) - short
+    )  # the release frames as the acquire less its wait ("release" is 7 bytes too)
     resource.prlimit(proc.pid, resource.RLIMIT_FSIZE, (limit, limit))
     assert proc.wait(10) == (0 if short == 1 else 1), proc.stderr.read() if proc.stderr else ""
     controller.stop()

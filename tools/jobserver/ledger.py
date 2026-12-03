@@ -512,6 +512,63 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
     }
 
 
+def _wait_row(row: dict) -> Optional[tuple]:
+    """`(want, got, wait_s)` of an `acquire` row's wait, `None` for one without it, `()` for a malformed one."""
+    if not any(key in row for key in ("want", "got", "wait_s")):
+        return None
+    want, got, wait = row.get("want"), row.get("got"), _number(row.get("wait_s"))
+    if not (isinstance(want, int) and isinstance(got, int) and _count(want) and _count(got)):
+        return ()
+    return (want, got, float(wait)) if wait is not None and wait >= 0 and got >= 0 and want >= 0 else ()
+
+
+def summarize_jobserver_waits(ledger_rows: Iterable, pid_to_element: Optional[dict] = None) -> dict:
+    """UX-1517: each element's client waits off its `acquire` rows' `wait_s`, `{"by_element": {element: {acquires,
+    p50_s, p95_s, max_s, short, short_share}}, "unmeasured": n, "unmapped": n, "malformed": n}`. A wait is the
+    helper's first poll to its read or deadline (a relay's: its first step to find demand unmet), on CLOCK_MONOTONIC;
+    `short` counts acquires that read fewer tokens than they wanted (`got < want`). An `acquire` with no `wait_s`
+    (a shell or older helper's) is `unmeasured`, one no element owns `unmapped`, one whose fields are not counts
+    and a finite wait `malformed`. One streamed pass: 8 bytes a measured acquire."""
+    groups: dict = {}
+    unmeasured = unmapped = malformed = 0
+    for row in ledger_rows or ():
+        if not isinstance(row, dict) or row.get("event") != "acquire":
+            continue
+        read = _wait_row(row)
+        if not read:
+            unmeasured += read is None
+            malformed += read == ()
+            continue
+        inv = str(row.get("inv") or "")
+        element = row.get("element") or (None if inv else (pid_to_element or {}).get(row.get("pid")))
+        if not isinstance(element, str):
+            unmapped += 1
+            continue
+        want, got, wait = read
+        group = groups.get(element) or groups.setdefault(element, {"seconds": array("d"), "short": 0})
+        group["seconds"].append(wait)
+        group["short"] += got < want
+    return {
+        "by_element": {element: _wait_stats(group) for element, group in sorted(groups.items())},
+        "unmeasured": unmeasured,
+        "unmapped": unmapped,
+        "malformed": malformed,
+    }
+
+
+def _wait_stats(group: dict) -> dict:
+    seconds, n = group["seconds"], len(group["seconds"])
+    median = _kth(seconds, n // 2) if n % 2 else (_kth(seconds, n // 2 - 1) + _kth(seconds, n // 2)) / 2
+    return {
+        "acquires": n,
+        "p50_s": round(median, 6),
+        "p95_s": round(_kth(seconds, math.ceil(0.95 * n) - 1), 6),
+        "max_s": round(max(seconds), 6),
+        "short": group["short"],
+        "short_share": group["short"] / n,
+    }
+
+
 #: `UX-1524`: hold edges a peak sweep holds back to read slightly out-of-order rows in `t` order.
 _PEAK_WINDOW = 16
 
@@ -806,6 +863,7 @@ def summarize_jobserver_books(path: Optional[str]) -> dict:
             "idle_token_s": final.get("idle_token_s"),
             "vault_empty_s": final.get("vault_empty_s"),
             "sampled_s": final.get("sampled_s"),
+            "proxy_empty_s": final.get("proxy_empty_s"),
         },
     }
 
@@ -922,4 +980,5 @@ def report_block(capture: dict) -> dict:
         block["jobserver_tokens_by_element"] = by_element
         block["jobserver_tokens_unmapped"] = unmapped
         block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))
+        block["jobserver_waits"] = summarize_jobserver_waits(rows, capture.get("pid_to_element"))
     return block

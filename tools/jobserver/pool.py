@@ -1269,6 +1269,7 @@ class Broker:
     surplus = 0  # UX-1454: tokens clients returned beyond their grant, kept out of the vault
     _peer_unknown: Optional[str] = None  # UX-1462 review 4: set by `stop`
     _peer_unsent = 0
+    clock = staticmethod(time.monotonic)  # UX-1517: a guard scripts it
 
     def __init__(
         self,
@@ -1331,6 +1332,8 @@ class Broker:
         self._done_lock = threading.Lock()
         self._booked: set = set()  # (element, cause): an exit debt's incident row already written
         self.interval_s = JOBSERVER_BROKER_INTERVAL_S
+        self.proxy_empty_s: dict = {}  # UX-1517: per running element, estimated as the vault's `vault_empty_s`
+        self._proxy_at: dict = {}  # element -> (clock, readable) after the last tick's grants
         self._stop = threading.Event()
         self._thread = None
         self.stopped = True
@@ -1590,6 +1593,7 @@ class Broker:
         self._audit_wrapper_leaks(pid_to_element or {})
         carried = self.unsent
         if not _drain_vault(self):
+            self._sample_proxies()
             return
         order = sorted((self.running & self.proxy_fds.keys()), key=lambda element: (self.slack_for(element), element))
         # UX-850: read once per tick, not per element - `MemAvailable`
@@ -1615,6 +1619,20 @@ class Broker:
         # No running element in the plan could take the rest (every proxy at its cap, or nothing
         # running yet) - hand it back rather than let it sit lost in this tick's own read.
         _send_home(self, carried)
+        self._sample_proxies()
+
+    def _sample_proxies(self) -> None:
+        """UX-1517: a running element's proxy empty after the grants at both ends of an interval counts it in
+        `proxy_empty_s`. An endpoint estimate, as `vault_empty_s`: who waited is the client's `wait_s`."""
+        now = self.clock()
+        for element in sorted(self.running & self.proxy_fds.keys()):
+            readable = _readable_tokens(self.proxy_fds[element])
+            was_at, was = self._proxy_at.get(element, (now, None))
+            empty = was == 0 and readable == 0
+            self.proxy_empty_s[element] = self.proxy_empty_s.get(element, 0.0) + (now - was_at if empty else 0.0)
+            self._proxy_at[element] = (now, readable)
+        for element in self._proxy_at.keys() - self.running:
+            del self._proxy_at[element]
 
     def _scan_decisions(self) -> bool:
         """False when the decisions file could not be read: a listed marker's row may be unread."""
@@ -1779,7 +1797,8 @@ class Broker:
         if holders is None:
             row = controller | {"event": "final", "source": "broker"} | _UNREAD | {"balanced": None}
             unknown = reason or (_UNCOUNTED if vault is None else _UNTAILED)
-            _append_row(self.ledger_path, row | {"unknown": unknown, "t": time.time()})
+            row |= {"unknown": unknown, "proxy_empty_s": self._proxy_empty(), "t": time.time()}
+            _append_row(self.ledger_path, row)
             return
         lent, pool = sum(self.granted.values()), controller.get("pool")
         dead, outstanding = _dead_and_live(holders, self._dead_unpaid)
@@ -1798,9 +1817,13 @@ class Broker:
             "surplus": surplus,
             "balanced": None if pool is None else vault == pool and not lent and not debt and not surplus,
             "unknown": _NO_POOL if pool is None else None,
+            "proxy_empty_s": self._proxy_empty(),
             "t": time.time(),
         }
         _append_row(self.ledger_path, row)
+
+    def _proxy_empty(self) -> dict:
+        return {element: round(seconds, 3) for element, seconds in sorted(self.proxy_empty_s.items())}
 
 
 class PoolShutdown:

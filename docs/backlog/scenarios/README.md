@@ -68,6 +68,8 @@ task file, which is the only place it ever lived twice.
 | UX-1549 | [samurai under meson has no jobserver client, and its children inherit the root auth](UX-1549-samurai-under-meson-has-no-jobserver-client-and-its-children-inherit-the-root-auth.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1550 | [the hook writes a process's opens only at exit, so opens made before an exec are lost](UX-1550-the-hook-writes-a-process-s-opens-only-at-exit-so-opens-made-before-an-exec-are-lost.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1551 | [the ninja auth append in common.sh pushes MAKEFLAGS past the exec limit, so wrapped ninja exits 126](UX-1551-the-ninja-auth-append-in-common-sh-pushes-makeflags-past-the-exec-limit-so-wrapped-ninja-exits-126-where-bare-ninja-runs.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1552 | [a reused pid in one sandbox reads closed in the holder tail and open in the holds summary](UX-1552-a-reused-pid-in-one-sandbox-reads-closed-in-the-holder-tail-and-open-in-the-holds-summary.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1553 | [a relay's hold stats read one token per row while it holds N-1](UX-1553-a-relay-s-hold-stats-read-one-token-per-row-while-it-holds-n-1.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

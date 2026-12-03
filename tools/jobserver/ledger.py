@@ -11,6 +11,7 @@ import heapq
 import json
 import math
 import os
+import sys
 from array import array
 from collections.abc import Iterable, Iterator
 from typing import Optional
@@ -144,11 +145,15 @@ def admission_wait_by_element(ledger_rows: list) -> dict:
     return totals
 
 
+#: The largest finite float: `bga.plane2._tick` holds `busy_cores` to the same bound.
+_FLOAT_MAX = sys.float_info.max
+
+
 def _number(value: object) -> Optional[float]:
     """A finite int or float as itself, else `None` (a bool is not a number here)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return value
+    return value if abs(value) <= _FLOAT_MAX else None  # NaN, inf and an int no float holds all fail it
 
 
 def _busy(value: object) -> bool:

@@ -271,6 +271,8 @@ def test_the_escape_reader_streams_the_ledger(tmp_path):
 
 
 _VALUES = [None, True, False, 0, 1, 3, -2, 2.5, float("nan"), float("inf"), "3", "e.bst", 7, [1], {"x": 1}]
+#: `10**400`, `-10**400`: ints no float holds (breaker, round 184: `math.isfinite` raised on one); `2**1023` does.
+_VALUES += [10**400, -(10**400), 2**1023]
 
 
 def _random_row(rng):
@@ -286,6 +288,13 @@ def _random_row(rng):
     for key in [key for key in row if rng.random() < 0.05] if isinstance(row, dict) else []:
         del row[key]
     return row
+
+
+def test_a_busy_count_no_float_holds_is_a_rejected_row_not_a_raise(tmp_path):
+    """Breaker, round 184: one tick with a 400-digit `busy_cores` raised OverflowError out of `report_block`."""
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text(json.dumps({"t_us": T0_US, "busy_cores": 10**400, "pool": 2, "action": "hold"}) + "\n")
+    assert report_block(_capture(ledger))["jobserver_rows_rejected"] == {"admission_wait": 0, "tick": 1}
 
 
 @pytest.mark.parametrize("seed", range(40))

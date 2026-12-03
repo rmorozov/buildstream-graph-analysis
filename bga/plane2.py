@@ -27,6 +27,7 @@ mystery about the tool.
 
 import json
 import os
+import sys
 from typing import Optional
 
 SCHEMA = "plane2/v4"
@@ -269,7 +270,7 @@ def _count(value: object) -> bool:
 def _tick(row: dict) -> Optional[tuple]:
     """`(busy_cores, pool, t_us)` of a well-formed tick: `busy_cores` None or a finite number, the others ints."""
     busy, pool, t_us = row.get("busy_cores"), row.get("pool"), row.get("t_us")
-    finite = isinstance(busy, (int, float)) and not isinstance(busy, bool) and abs(busy) < float("inf")
+    finite = isinstance(busy, (int, float)) and not isinstance(busy, bool) and abs(busy) <= sys.float_info.max
     if not (busy is None or finite) or not isinstance(pool, int) or not _count(pool) or not isinstance(t_us, int):
         return None
     return (busy, pool, t_us) if _count(t_us) else None

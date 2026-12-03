@@ -444,6 +444,12 @@ SPELLINGS = {
     "-j010 all": ("10", "all"),
     "-j00 all": ("0", "all"),
     "-j0 all": ("0", "all"),
+    "-j+4 all": ("4", "all"),
+    "--jobs=+04 all": ("4", "all"),
+    "-kj+4 all": ("4", "-k all"),
+    "-j+ all": ("+", "all"),
+    "-j +4 all": ("unlimited", "+4 all"),
+    "-j4294967297 all": ("4294967297", "all"),
 }
 
 
@@ -455,9 +461,9 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     assert pool_escapes.jobs_word(words.split()) == SPELLINGS[words][0], "the classifier reads what the wrapper does"
 
 
-@pytest.mark.parametrize("jargs", [["-j08"], ["-j", "08"], ["--jobs=08"], ["-kj08"]])
+@pytest.mark.parametrize("jargs", [["-j08"], ["-j", "08"], ["--jobs=08"], ["-kj08"], ["-j+8"]])
 def test_a_zero_padded_width_is_relayed_like_its_number(tmp_path, helper, make44, jargs):
-    """Codex on #365: `-j08` matched `0*` and left the pool (peak 8 under a pool of 4, make's reset)."""
+    """Codex on #365: `-j08` matched `0*` and left the pool (peak 8 under a pool of 4, make's reset); `-j+8` too."""
     peak, vault, rows, stderr = _build(tmp_path, helper, make44, jargs, mode="adaptive", jobs=8, acquire_ms=50)
     assert peak <= 4 and "forced in submake" not in stderr, (peak, stderr)
     _balanced(rows, vault, 8)
@@ -472,6 +478,13 @@ def test_a_zero_width_is_left_to_make(tmp_path, helper, make44):
     proc = subprocess.run(["make", "-j00"], cwd=work, env=env, pass_fds=fds, capture_output=True, text=True)
     os.close(fd)
     assert proc.returncode == 2 and "-j" in proc.stderr and _rows(tmp_path / "ledger.jsonl") == [], proc.stderr
+
+
+def test_a_width_past_the_relay_is_left_to_make_and_said(tmp_path, helper, make44):
+    """`-j4294967297`: past `bga-token relay`'s 999999 (it refused, and the build failed); make 4.4.1 wraps it to 1."""
+    peak, vault, rows, stderr = _build(tmp_path, helper, make44, ["-j4294967297"], mode="adaptive", jobs=4)
+    assert _relayed(rows) == [] and peak == 1 and "past the relay's 999999" in stderr, (peak, rows, stderr)
+    assert pool_escapes.width("make -j4294967297") is None, "make's own wrap: unknown to the classifier"
 
 
 def _traced(tmp_path, helper, make44, jargs, case="rows", **makefile):

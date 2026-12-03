@@ -32,6 +32,9 @@ _MAKES = frozenset({"make", "gmake"})
 _DRIVERS = _MAKES | {"ninja"}
 _CLOSED = re.compile(r"^-\d+,-\d+$")
 _DIGITS = re.compile(r"^[0-9]+$")
+_SIGNED = re.compile(r"^\+[0-9]")
+#: `bga-token relay`'s CAP_MAX: a wider `-j` is left to make, which wraps it mod 2^32 (4.4.1).
+RELAY_MAX = 999999
 UNLIMITED = "unlimited"
 #: The heaviest descendants an escape lists by name; the count and the CPU total cover the rest.
 TOP_DESCENDANTS = 20
@@ -124,7 +127,7 @@ def _cluster(rest: str, following: str, at: int, found: str):
 def jobs_word(args: list) -> str:
     """The last `-j`'s value as make's getopt reads `args` (`bga_make_scan`'s port): clustered short options
     (`-kj4`), a value-taking one eating the next word, `--` ending them; `unlimited` for a bare one, '' for none.
-    A decimal width loses its leading zeros (`04` -> `4`, `00` -> `0`)."""
+    A decimal width loses its sign and leading zeros (`+04` -> `4`, `00` -> `0`)."""
     found, at = "", 0
     while at < len(args):
         arg, at = args[at], at + 1
@@ -139,6 +142,7 @@ def jobs_word(args: list) -> str:
             at += 1
         elif arg.startswith("-") and not arg.startswith("--"):
             found, at = _cluster(arg[1:], following, at, found)
+    found = found[1:] if _SIGNED.match(found) else found
     return (found.lstrip("0") or "0") if _DIGITS.match(found) else found
 
 
@@ -150,7 +154,9 @@ def width(cmd: str, framing=None):
     found = jobs_word(program_argv(cmd, framing)[1:])
     if found == UNLIMITED:
         return UNLIMITED
-    return int(found) if _DIGITS.match(found) and int(found) > 1 else None
+    if not _DIGITS.match(found) or len(found) > len(str(RELAY_MAX)):
+        return None  # past the relay, make's own wrap: unknown here
+    return int(found) if int(found) > 1 else None
 
 
 def is_make(cmd: str, framing=None) -> bool:

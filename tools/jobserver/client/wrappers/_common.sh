@@ -724,7 +724,8 @@ bga_make_scan() {
         [ "$bga_j" = 1 ] || continue
         if [ -n "$bga_kept" ]; then bga_reps="$bga_reps$i "; eval "bga_rep_$i=-\$bga_kept"; else bga_drops="$bga_drops$i "; fi
     done
-    # A decimal width's leading zeros are make's too: `-j04` is `-j4`, `-j00` is `-j0`.
+    # A decimal width's sign and leading zeros are make's too: `-j+04` is `-j4`, `-j00` is `-j0`.
+    case $bga_mw in +[0-9]*) bga_mw=${bga_mw#+} ;; esac
     case $bga_mw in '' | *[!0-9]*) ;; *) while [ "${bga_mw#0}" != "$bga_mw" ] && [ -n "${bga_mw#0}" ]; do bga_mw=${bga_mw#0}; done ;; esac
 }
 
@@ -796,6 +797,9 @@ bga_run_make() {
         '' | 1) bga_make_exec "$@" ;;
         unlimited) ;;
         *[!0-9]* | 0) bga_make_exec "$@" ;;
+        ???????*)
+            echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999: make reads it itself (4.4 wraps it mod 2^32)" >&2
+            bga_make_exec "$@" ;;
     esac
     eval "set -- $(bga_make_refs $#)"
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi

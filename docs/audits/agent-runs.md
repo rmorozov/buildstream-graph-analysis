@@ -1072,34 +1072,36 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 182 | triager | sonnet-5-5 | red-log triage 3 of 4 | unknown | unknown | unknown | unknown | unknown | — |
 | 182 | triager | sonnet-5-5 | red-log triage 4 of 4 | unknown | unknown | unknown | unknown | unknown | — |
 | 183 | closer | haiku-5-5 | round 183 close: UX-1514, UX-1515, UX-1526..UX-1528, UX-1531, UX-1532 moved; UX-1537..UX-1540 filed | unknown | unknown | unknown | unknown | complete; rows hand-written to the ledger | — |
-| 184 | architect | unknown | round 184 shaping | unknown | unknown | unknown | shaped 12 rows | unknown |
-| 184 | implementer | opus-5-5 | UX-1529, UX-1530 | unknown | unknown | unknown | merged, 3 fix passes | unknown |
-| 184 | implementer | opus-5-5 | UX-1542 | unknown | unknown | unknown | merged, 1 fix | unknown |
-| 184 | implementer | opus-5-5 | UX-1512B, UX-1524A | unknown | unknown | unknown | merged, 1 fix | unknown |
-| 184 | implementer | opus-5-5 | UX-1524B | unknown | unknown | unknown | merged, 2 fixes | unknown |
-| 184 | implementer | opus-5-5 | UX-1543 | unknown | unknown | unknown | merged, 1 fix | unknown |
-| 184 | implementer | opus-5-5 | UX-1523B | unknown | unknown | unknown | merged, 1 fix | unknown |
-| 184 | implementer | opus-5-5 | UX-1522 | unknown | unknown | unknown | merged, 1 fix | unknown |
-| 184 | implementer | opus-5-5 | UX-1516 | unknown | unknown | unknown | merged, 1 fix | unknown |
-| 184 | implementer | opus-5-5 | UX-1513 | unknown | unknown | unknown | merged, 1 fix | unknown |
-| 184 | implementer | opus-5-5 | breaker fixes on 34f08c648: UX-1516, UX-1524, UX-1529, UX-1530, UX-1542, UX-1543 | unknown | unknown | unknown | merged; fixed 11 findings and 6 merge seams | unknown |
-| 184 | verifier | sonnet-5-5 | UX-1512, UX-1524 (part A) | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | haiku-5-5 | UX-1512, UX-1524 (part A) | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | opus-5-5 | UX-1529, UX-1530 | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | haiku-5-5 | UX-1529, UX-1530 | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | opus-5-5 | UX-1542 | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | haiku-5-5 | UX-1542 | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | sonnet-5-5 | UX-1524 (part B) | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | haiku-5-5 | UX-1524 (part B) | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | opus-5-5 | UX-1543 | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | haiku-5-5 | UX-1543 | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | opus-5-5 | UX-1523 | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | sonnet-5-5 | UX-1522 | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | opus-5-5 | UX-1516 | unknown | unknown | unknown | HOLD, fixed | unknown |
-| 184 | verifier | sonnet-5-5 | UX-1513 | unknown | unknown | unknown | PASS | unknown |
-| 184 | integrator | opus-5-5 | merge of three tracks | unknown | unknown | unknown | merged three tracks; cut off by a container restart | unknown |
-| 184 | breaker | opus-5-5 | breaker pass on 34f08c648 | unknown | unknown | unknown | 9 failures and 2 suspects | unknown |
-| 184 | closer | haiku-5-5 | round 184 close: UX-1512, UX-1513, UX-1516, UX-1522..UX-1524, UX-1529, UX-1530, UX-1542, UX-1543 moved; UX-1544..UX-1551 filed | unknown | unknown | unknown | complete; rows hand-written to the ledger | unknown |
+| 184 | architect | unknown | round 184 shaping | unknown | unknown | unknown | unknown | shaped 12 rows | unknown |
+| 184 | implementer | opus-5-5 | UX-1529, UX-1530 | unknown | unknown | unknown | unknown | merged, 3 fix passes | unknown |
+| 184 | implementer | opus-5-5 | UX-1542 | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1512B, UX-1524A | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1524B | unknown | unknown | unknown | unknown | merged, 2 fixes | unknown |
+| 184 | implementer | opus-5-5 | UX-1543 | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1523B | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1522 | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1516 | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1513 | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | breaker fixes on 34f08c648: UX-1516, UX-1524, UX-1529, UX-1530, UX-1542, UX-1543 | unknown | unknown | unknown | unknown | merged; fixed 11 findings and 6 merge seams | unknown |
+| 184 | verifier | sonnet-5-5 | UX-1512, UX-1524 (part A) | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | haiku-5-5 | UX-1512, UX-1524 (part A) | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | opus-5-5 | UX-1529, UX-1530 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | haiku-5-5 | UX-1529, UX-1530 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | opus-5-5 | UX-1542 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | haiku-5-5 | UX-1542 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | sonnet-5-5 | UX-1524 (part B) | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | haiku-5-5 | UX-1524 (part B) | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | opus-5-5 | UX-1543 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | haiku-5-5 | UX-1543 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | opus-5-5 | UX-1523 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | sonnet-5-5 | UX-1522 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | opus-5-5 | UX-1516 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | sonnet-5-5 | UX-1513 | unknown | unknown | unknown | unknown | PASS | unknown |
+| 184 | integrator | opus-5-5 | merge of three tracks | unknown | unknown | unknown | unknown | merged three tracks; cut off by a container restart | unknown |
+| 184 | breaker | opus-5-5 | breaker pass on 34f08c648 | unknown | unknown | unknown | unknown | 9 failures and 2 suspects | unknown |
+| 184 | closer | haiku-5-5 | round 184 close: UX-1512, UX-1513, UX-1516, UX-1522..UX-1524, UX-1529, UX-1530, UX-1542, UX-1543 moved; UX-1544..UX-1551 filed | unknown | unknown | unknown | unknown | complete; rows hand-written to the ledger | unknown |
+| 184 | breaker | opus-5-5 | breaker pass 2 on 7190d9c25 | unknown | unknown | unknown | unknown | 4 failures and 3 suspects | first attempt lost to a container restart |
+| 184 | implementer | opus-5-5 | breaker pass 2 fixes: UX-1516, UX-1524, UX-1542, UX-1543 | unknown | unknown | unknown | unknown | merged; fixed 4 findings, S1 left for an owner call | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1112,7 +1114,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand and seventy-eight rows already say: a researcher that reads a document
+What the one thousand and eighty rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

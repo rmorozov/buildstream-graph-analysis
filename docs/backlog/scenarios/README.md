@@ -79,6 +79,7 @@ task file, which is the only place it ever lived twice.
 | UX-1566 | [the pool-escape saving bound is read off average utilisation](UX-1566-the-pool-escape-saving-bound-is-read-off-average-utilisation.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1630 | [bga_json and bga_chunk still copy the rest once per special character](UX-1630-bga-json-and-bga-chunk-still-copy-the-rest-once-per-special-character.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1631 | [a wrapper sources _common.sh under its tool's argv, and bash pays quadratic time for it](UX-1631-a-wrapper-sources-common-sh-under-its-tools-argv-and-bash-pays-quadratic-time-for-it.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1632 | [a command-line MAKEFLAGS assignment carries a width the wrapper does not read](UX-1632-a-command-line-makeflags-assignment-carries-a-width-the-wrapper-does-not-read.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

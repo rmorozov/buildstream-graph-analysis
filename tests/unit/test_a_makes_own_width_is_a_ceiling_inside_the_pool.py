@@ -449,7 +449,7 @@ SPELLINGS = {
     "-kj+4 all": ("4", "-k all"),
     "-j+ all": ("+", "all"),
     "-j +4 all": ("unlimited", "+4 all"),
-    "-j4294967297 all": ("4294967297", "all"),
+    "-j4294967297 all": ("1", "all"),
 }
 
 
@@ -481,7 +481,8 @@ def test_a_long_zero_padded_width_is_read_in_linear_time(tail):
     start = time.monotonic()
     found = _scanned(["-j" + word], shutil.which("dash") or "sh")
     assert time.monotonic() - start < 1.0, time.monotonic() - start
-    assert found == pool_escapes.jobs_word(["-j" + word]) == (tail.lstrip("0") or "0")
+    # make 4.4.1 reads past 2^64-1 as UINT_MAX, no -j at all (UX-1563)
+    assert found == pool_escapes.jobs_word(["-j" + word]) == {"8": "8", "0": "0"}.get(tail, "4294967295")
 
 
 @pytest.mark.parametrize("jargs", [["-j08"], ["-j", "08"], ["--jobs=08"], ["-kj08"], ["-j+8"]])
@@ -561,11 +562,19 @@ def test_a_zero_width_is_left_to_make(tmp_path, helper, make44):
     assert proc.returncode == 2 and "-j" in proc.stderr and _rows(tmp_path / "ledger.jsonl") == [], proc.stderr
 
 
-def test_a_width_past_the_relay_is_left_to_make_and_said(tmp_path, helper, make44):
-    """`-j4294967297`: past `bga-token relay`'s 999999 (it refused, and the build failed); make 4.4.1 wraps it to 1."""
-    peak, vault, rows, stderr = _build(tmp_path, helper, make44, ["-j4294967297"], mode="adaptive", jobs=4)
-    assert _relayed(rows) == [] and peak == 1 and "past the relay's 999999" in stderr, (peak, rows, stderr)
-    assert pool_escapes.width("make -j4294967297") is None, "make's own wrap: unknown to the classifier"
+def test_a_width_past_the_relay_is_left_to_make_and_said(tmp_path, helper):
+    """`-j4295967296`: make 4.4.1 reads 1000000, past `bga-token relay`'s 999999 (it refused, and the build failed),
+    so make gets it as written and the wrapper says so. A stub stands in: a make that wide fills its own pipe."""
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    (stub / "make").write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    (stub / "make").chmod(0o755)
+    fd, auth, _ = _pool(tmp_path, "fifo")
+    env = _env(tmp_path, helper, stub, auth, "adaptive")
+    done = subprocess.run(["make", "-j4295967296", "all"], env=env, capture_output=True, text=True, timeout=60)
+    os.close(fd)
+    assert done.stdout.split() == ["-j4295967296", "all"] and "past the relay's 999999" in done.stderr, done
+    assert _rows(tmp_path / "ledger.jsonl") == [] and pool_escapes.width("make -j4295967296") is None
 
 
 #: UX-1563: args -> (make 4.4.1's width, None when it refuses; the wrapper's and jobs_word's read). A negative wraps
@@ -595,6 +604,14 @@ SPELLED = {
     ("--mak", "Makefile", "-j3"): ("3", "3"),
     ("--jo", "8"): (None, ""),
     ("--assume", "x", "-j3"): (None, "3"),
+    ("-j4294967304",): ("8", "8"),
+    ("-j4294967297",): ("1", "1"),
+    ("-j30064771080",): ("8", "8"),
+    ("-j-30064771064",): ("8", "8"),
+    ("-j-18446744073709551615",): ("1", "1"),
+    ("-j-18446744073709551616",): ("", "4294967295"),
+    ("-j18446744073709551615",): ("", "4294967295"),
+    ("-j18446744069414584328",): ("8", "8"),
 }
 
 
@@ -651,12 +668,11 @@ def test_the_wrapper_leaves_a_word_make_takes_and_a_width_make_refuses_to_make(t
     assert rc == direct.returncode and flags == direct.stdout.partition("MF=")[2].splitlines()[:1], (rc, flags, stderr)
 
 
-def test_a_negative_width_is_relayed_as_make_wraps_it(tmp_path, helper, make44):
-    """Breaker F2: make 4.4.1 reads `-j-4294967288` as 8 (peak 8 under a pool of 4, make's reset); relayed, 8 is a
-    ceiling."""
-    peak, vault, rows, stderr = _build(
-        tmp_path, helper, make44, ["-j-4294967288"], mode="adaptive", jobs=8, acquire_ms=50
-    )
+@pytest.mark.parametrize("jargs", [["-j-4294967288"], ["-j4294967304"]], ids=repr)
+def test_a_wrapped_width_is_relayed_as_make_wraps_it(tmp_path, helper, make44, jargs):
+    """Breaker F2, verifier on UX-1563: make 4.4.1 reads both as 8 (peak 8 under a pool of 4, make's reset); relayed,
+    8 is a ceiling."""
+    peak, vault, rows, stderr = _build(tmp_path, helper, make44, jargs, mode="adaptive", jobs=8, acquire_ms=50)
     assert peak <= 4 and "forced in submake" not in stderr, (peak, stderr)
     _balanced(rows, vault, 8)
 

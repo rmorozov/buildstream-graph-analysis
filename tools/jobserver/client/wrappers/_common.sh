@@ -828,8 +828,8 @@ bga_strip_zeros() {
     bga_z=${bga_z:-0}
 }
 
-# bga_make_jval <value>: a -j value as make 4.4.1's strtoul reads it (C-locale whitespace, a sign, digits; a negative
-# wraps mod 2^32, UINT_MAX past 2^64), into bga_mw; 1, the value left as written, when make refuses it.
+# bga_make_jval <value>: a -j value as make 4.4.1's strtoul reads it (C-locale whitespace, a sign, digits; wrapped
+# mod 2^32, UINT_MAX past 2^64), into bga_mw; 1, the value left as written, when make refuses it.
 bga_make_jval() {
     bga_mw=$1
     case $1 in
@@ -838,7 +838,7 @@ bga_make_jval() {
     esac
     case $bga_mw in -*) bga_neg=1 bga_mw=${bga_mw#-} ;; +*) bga_neg= bga_mw=${bga_mw#+} ;; *) bga_neg= ;; esac
     case $bga_mw in '' | *[!0-9]*) bga_mw=$1; return 1 ;; 0*) bga_strip_zeros "$bga_mw"; bga_mw=$bga_z ;; esac
-    if [ -n "$bga_neg" ] && [ "$bga_mw" != 0 ]; then bga_make_wrap; fi
+    if [ -n "$bga_neg" ] || [ "${#bga_mw}" -gt 9 ]; then bga_make_wrap; fi
     [ "$bga_mw" != 0 ]
 }
 
@@ -856,17 +856,20 @@ bga_make_ws() {
     [ "$bga_all" = "$bga_mw" ]
 }
 
-# bga_make_wrap: bga_mw, a negative's digits less leading zeros, as strtoul and then make's unsigned int read it.
+# bga_make_wrap: bga_mw, digits less leading zeros (negated when bga_neg), as strtoul and then make's unsigned int
+# read them: mod 2^32, and UINT_MAX (no -j at all) past 2^64-1, either sign.
 bga_make_wrap() {
     if [ "${#bga_mw}" -gt 20 ]; then bga_mw=4294967295; return 0; fi
     bga_hi=0 bga_lo=$bga_mw
+    # Ten digits a side, the low ten led by a 1 so a leading 0 is not read as octal.
     if [ "${#bga_mw}" -gt 10 ]; then bga_hi=${bga_mw%??????????} bga_lo=1${bga_mw#"$bga_hi"}; fi
     bga_lo=$((bga_lo % 10000000000))
     if [ "${#bga_mw}" = 20 ] && { [ "$bga_hi" -gt 1844674407 ] || { [ "$bga_hi" = 1844674407 ] && [ "$bga_lo" -gt 3709551615 ]; }; }; then
         bga_mw=4294967295
         return 0
     fi
-    bga_mw=$(((4294967296 - (bga_hi % 4294967296 * 1410065408 + bga_lo) % 4294967296) % 4294967296))
+    bga_mw=$(((bga_hi % 4294967296 * 1410065408 + bga_lo) % 4294967296))
+    if [ -n "$bga_neg" ]; then bga_mw=$(((4294967296 - bga_mw) % 4294967296)); fi
 }
 
 # The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
@@ -919,7 +922,7 @@ bga_run_make() {
         unlimited) ;;
         *[!0-9]* | 0) bga_make_exec "$@" ;;
         ???????*)
-            echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999: make reads it itself (4.4 wraps it mod 2^32)" >&2
+            echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999 (make 4.4.1's width, read mod 2^32): make reads it itself" >&2
             bga_make_exec "$@" ;;
     esac
     eval "set -- $(bga_make_refs "$@")"

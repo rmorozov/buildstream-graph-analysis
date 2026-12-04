@@ -85,23 +85,38 @@ jobs_word restructured under C901 (NUL for "no word"): those four files 186 pass
 
 A value make refuses (empty, 0, no number, `-junlimited`) ends the scan with status 1 and `bga_run_make` execs the
 real make unchanged, so `-j '' -j8` is refused as make refuses it. `jobs_word` returns it as written and stops. A
-negative wraps mod 2^32 in the shell's 64-bit arithmetic on two 10-digit halves; past 2^64 it is 4294967295, which
-the existing past-the-relay note names. A separate word after `-j` is the width only when all digits or empty.
+width wraps mod 2^32 in the shell's 64-bit arithmetic on two 10-digit halves, either sign; past 2^64-1 it is
+4294967295, which the past-the-relay note names. A separate word after `-j` is the width only when all digits or empty.
 
-### Mutations verified red and reverted (3)
+### Mutations verified red and reverted (6)
 
 | # | mutation | reddened |
 |---|---|---|
 | A1 | the negative-wrap branch (`bga_make_wrap`) dropped from `bga_make_jval` | 7 parity rows (`'4294967288' == '8'`, ...) and the `-j-4294967288` relay build: 8 failed |
 | A2 | `bga_make_long`'s prefix branch never matching | 6 abbreviation rows, the every-prefix sweep, the wrapper's `--what`/`--include` rc and MAKEFLAGS: 9 failed |
 | A3 | an empty word after `-j` read as no value | 4 empty rows and the wrapper's three `''` rc rows: 7 failed |
+| A4 | the positive wrap dropped (`[ "${#bga_mw}" -gt 9 ]` out of `bga_make_jval`) | 6 parity rows, 2 zero-led sweep rows, the `-j4294967304` build: 9 failed |
+| A5 | `[ "$bga_lo" -gt 3709551615 ]` -> `-ge` | the `-j-18446744073709551615` row: 1 failed |
+| A6 | `bga_lo=1${...}` -> `bga_lo=${...}` (the low half's octal guard) | `-j30064771080`, `-j-30064771064`: 2 failed |
 
 ### Deviation from the Required Fix
 
-None in the shell. A positive width past 2^32 that make wraps into 2..999999 (`-j4294967304` runs 8) is still left
-to make with the past-the-relay note, as `test_a_width_past_the_relay_is_left_to_make_and_said` pins; 4.2.1 refuses a
-negative, a sign and whitespace, which the wrapper reads as 4.4.1 does. `pool_escapes._LONG_VALUED` and `_SIGNED` are
-no longer read (outside `jobs_word`/`_jval`, lane 5a's).
+None. 4.2.1 refuses a negative, a sign and whitespace, which the wrapper reads as 4.4.1 does.
+
+### Verifier hold, answered
+
+A positive width past 2^32 escaped: `['-j4294967304']` under a FIFO pool of 4 peaked 8 with 0 relay rows, make reading
+8. It now wraps as a negative does and is relayed; only a width whose wrap stays past 999999 keeps the note, so
+`test_a_width_past_the_relay_is_left_to_make_and_said` moved to `-j4295967296` (make reads 1000000) on a stub make,
+since make 4.4.1 at a width that wide fills its own pipe and hangs (`probe.py`: `-j1000000` timed out, `-j65536`
+ran). Boundary rows at 2^64-1 and 2^64 either sign and at a zero-led low half were added (A5, A6 green before).
+`jobs_word` shares the shell's long table (`_MAKE_LONGS`); `_LONG_VALUED` and `_SIGNED` are gone.
+
+```text
+wrapcheck.py: dash, bash, jobs_word == model on 14 values (4294967304 -> 8, -18446744073709551616 -> 4294967295, ...)
+the ceiling, linear and two escape files: 203 passed in 251.26s; the 63 wrapper-naming files: 1471 passed, 1 skipped
+dev_sizes.py --check: sizes ok: 186 file(s)
+```
 
 ```text
 make lint: clean

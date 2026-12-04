@@ -795,9 +795,32 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
         }
         line[len++] = '\n';
     } else if (head > 0) {
-        /* A head past the line (an element's name): cut short, still one newline-ended record. */
-        len = sizeof(line) - 1;
-        line[len - 1] = '\n';
+        /* UX-1564: a head past the line cuts the element's name, then the invocation's (rusage and jsauth always
+         * fit); no argv byte kept is a cut argv, never `whole`. */
+        static const char inv_key[] = " inv=", cut[] = " argv=cut cmd=\n";
+        const char *element = g_element ? g_element : "unknown";
+        const char *inv = g_invocation ? g_invocation : "none";
+        const char *words = with_rusage ? rusage : g_jsauth;
+        size_t words_len = strlen(words);
+        int fixed = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=", event, (int)g_pid,
+                             (int)getppid(), ts);
+        size_t need = (size_t)fixed + (sizeof(inv_key) - 1) + words_len + (sizeof(cut) - 1);
+        if (fixed > 0 && need < sizeof(line)) {
+            size_t room = sizeof(line) - 1 - need;
+            size_t inv_kept = strnlen(inv, room);
+            size_t kept = strnlen(element, room - inv_kept);
+            len = (size_t)fixed;
+            memcpy(line + len, element, kept);
+            len += kept;
+            memcpy(line + len, inv_key, sizeof(inv_key) - 1);
+            len += sizeof(inv_key) - 1;
+            memcpy(line + len, inv, inv_kept);
+            len += inv_kept;
+            memcpy(line + len, words, words_len);
+            len += words_len;
+            memcpy(line + len, cut, sizeof(cut) - 1);
+            len += sizeof(cut) - 1;
+        }
     }
     if (len > 0) {
         ssize_t written = write(fd, line, len);

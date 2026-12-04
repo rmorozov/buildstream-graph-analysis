@@ -32,7 +32,7 @@ from ._io import (
     read_psi_some_avg10,
 )
 from ._jsonl import regular_file
-from .audit import _forgotten_fields, _gone_holders, _holder_fields, _HolderTail, _refills_by_cause
+from .audit import _closed_empty, _forgotten_fields, _gone_holders, _holder_fields, _HolderTail, _refills_by_cause
 from .memory import MemoryGate, read_build_memory
 
 #: Bound by `bst_native_build_tracer` right after it defines its own
@@ -399,6 +399,9 @@ class PoolController:
         leaked_rows, self._dead_unpaid = [], {}
         for key, tool, tokens, own in _gone_holders(holders):  # UX-1552: each element's holds on a key apart
             pid = key[0]
+            if not tokens:  # UX-1657: nothing to refund, but the hold is closed
+                _append_row(self.ledger_path, _closed_empty(holders, key, tool, own) | {"t": time.time()})
+                continue
             landed = _put_tokens(self.fd, tokens).landed
             if landed < tokens:  # UX-1462 review 4: verified dead, owed the rest
                 self._dead_unpaid[key] = self._dead_unpaid.get(key, 0) + tokens - landed

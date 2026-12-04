@@ -36,6 +36,7 @@ from ._io import (
     _thread_exits,
 )
 from .audit import (
+    _closed_empty,
     _forgotten_fields,
     _gone_holders,
     _holder_fields,
@@ -368,6 +369,9 @@ class Broker:
             element = self._holder_element(key, own, pid_to_element)
             if element is None and _namespace_unsure(key):
                 continue  # ownership ambiguous: the sandbox's exit refund pays it (UX-1451 review)
+            if not tokens:  # UX-1657: nothing to refund, but the hold is closed
+                self._log(_closed_empty(holders, key, tool, own) | {"element": element, "t": time.time()})
+                continue
             if element is not None and element in self.running and element in self.proxy_fds:
                 landed = _put_tokens(self.proxy_fds[element], tokens).landed  # UX-1457: a full proxy owes the rest
                 self._note_unpaid(key, tokens - landed)

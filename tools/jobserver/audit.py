@@ -286,6 +286,17 @@ def _forgotten_fields(holders: _HolderTail) -> dict:
     return {"restarted": holders.restarts, "forgotten": list(holders.forgotten.values())}
 
 
+def _closed_empty(holders: "_HolderTail", key: tuple, tool: str, own: str) -> dict:
+    """UX-1657: a dead holder owing no token closes with a zero-token `closed` row - no refund, so no `leaked`."""
+    group = next((group for group in holders.scopes(key) if group[-1][3] == own), [])
+    closes = holders.close(key, group) if group else {}
+    return (
+        {"event": "closed", "tool": tool, "pid": key[0], "tokens": 0, "cause": "dead_holder"}
+        | _holder_fields(key)
+        | closes
+    )
+
+
 def _holder_fields(key: tuple) -> dict:
     """UX-1451: the `inv`/`pidns` (and UX-1534's `start`) a `leaked` row repeats so it
     closes the same key; absent on rows from a wrapper that ran on the host."""

@@ -9,12 +9,14 @@ only, never the tracer or `bga`.
 
 import errno
 import heapq
+import itertools
 import json
 import math
 import os
 import sys
 import zlib
 from array import array
+from collections import OrderedDict
 from collections.abc import Iterable, Iterator
 from typing import Optional
 
@@ -561,44 +563,64 @@ _ORDER_WINDOW = 1024
 
 
 class _Pairing:
-    """Holds open per `(pid, inv, pidns)`, as rows are taken in `t` order: a release closes the newest (UX-1583)."""
+    """Holds open per `(pid, inv, pidns)`, as rows are taken in `t` order: a release closes the newest (UX-1583).
+    UX-1584: `opens` is `{holder: {element: {n: hold}}}`, `n` the order taken - a row costs the holds it closes."""
 
     def __init__(self, pid_to_element: Optional[dict]) -> None:
         self.pid_to_element = pid_to_element
         self.opens: dict = {}
         self.unpaired = 0
+        self.taken = 0
 
     def take(self, key: int, row: dict) -> Iterator[tuple]:
         holder = _holder_key(row)
         if row["event"] == "acquire":  # a hold's key is its acquire's place among the file's: an append shifts none
             hold = (float(row.get("t") or 0), _holder_names(row, self.pid_to_element), key, row["tokens"])
-            self.opens.setdefault(holder, []).append((str(row.get("element") or ""), hold))
+            self.taken += 1
+            owners = self.opens.setdefault(holder, {})
+            owners.setdefault(str(row.get("element") or ""), OrderedDict())[self.taken] = hold
             yield ("open", hold)
         elif self.opens.get(holder):
             # A release closes the newest hold, a relay's (one token a row) as many newest as its tokens cover
             # (UX-1583, `audit._HolderTail`'s); an audit's `leaked` or `closed` row every hold of its `of` element
             # (any, without one) its tokens cover oldest first, at least one - `audit._closing`'s rule (UX-1552).
-            held, of = self.opens[holder], str(row.get("of") or "")
-            release, relay = row["event"] == "release", "subpool" in row or row.get("tool") == "dtlto"
-            if release:
-                scope = list(range(len(held) - 1, -1, -1)) if relay else [len(held) - 1]
-            else:
-                scope = [i for i, (own, _) in enumerate(held) if "of" not in row or own == of]
-            left = row.get("tokens") if _count(row.get("tokens")) else 0
-            taken = []
-            for i in scope:
-                if taken and held[i][1][3] > left:
+            owners, left = self.opens[holder], row.get("tokens") if _count(row.get("tokens")) else 0
+            taken: list = []
+            for n, own, hold in _closable(owners, row):
+                if taken and hold[3] > left:
                     break
-                taken.append(i)
-                left -= held[i][1][3]
-            closed = [held[i][1] for i in taken]
-            held[:] = [pair for i, pair in enumerate(held) if i not in taken]
-            for hold in closed:
+                taken.append((n, own, hold))
+                left -= hold[3]
+            for n, own, hold in taken:
+                del owners[own][n]
+                if not owners[own]:
+                    del owners[own]
                 yield ("close", hold, row["event"], float(row.get("t") or 0))
-            if not held:
+            if not owners:
                 del self.opens[holder]
         elif row["event"] == "release":
             self.unpaired += 1
+
+
+def _closable(owners: dict, row: dict) -> Iterable:
+    """`(n, element, hold)` in the order `row` closes them: a release's newest first, a closing row's oldest."""
+    if row["event"] == "release":
+        relay = "subpool" in row or row.get("tool") == "dtlto"
+        return _newest_first(owners) if relay else itertools.islice(_newest_first(owners), 1)
+    if "of" in row:
+        of = str(row.get("of") or "")
+        return _entries(of, owners.get(of, {}).items())
+    return heapq.merge(*(_entries(own, held.items()) for own, held in owners.items()))
+
+
+def _newest_first(owners: dict) -> Iterator[tuple]:
+    """`(n, element, hold)` of `owners`' holds, newest taken first - read lazily, so a release costs what it closes."""
+    cursors = [_entries(own, reversed(held.items())) for own, held in owners.items()]
+    return cursors[0] if len(cursors) == 1 else heapq.merge(*cursors, key=lambda entry: -entry[0])
+
+
+def _entries(own: str, items: Iterable) -> Iterator[tuple]:
+    return ((n, own, hold) for n, hold in items)
 
 
 def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterator[tuple]:
@@ -628,7 +650,7 @@ def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iter
             yield from pairing.take(*oldest[2:])
     while window:
         yield from pairing.take(*heapq.heappop(window)[2:])
-    still_open = [hold for held in pairing.opens.values() for _own, hold in held]
+    still_open = [hold for owners in pairing.opens.values() for held in owners.values() for hold in held.values()]
     yield ("end", pairing.unpaired, malformed, latest, still_open, out_of_order)
 
 

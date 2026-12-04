@@ -1113,7 +1113,7 @@ def _time_concentration_findings(
                 _finding(
                     'chain-graph',
                     SEVERITY_INFO,
-                    f"{zero} have zero slack, all on the critical path — a saving is worth its own duration",
+                    f"{zero} have zero slack — a saving is worth its own duration",
                     evidence={'zero_slack_share': density, 'zero_slack_off_path': 0},
                     step=_none("how far a saving reaches, not a defect"),
                 )

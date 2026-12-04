@@ -152,6 +152,8 @@ FINDING_READERS = {
     "configure-share": "recipe-author",
     # UX-1358: a serial stretch is the recipe's to shorten.
     "serial-stretch": "recipe-author",
+    # UX-1572: what bigger hosts would buy is a fleet-sizing question.
+    "host-saturated": "capacity-operator",
     # UX-1542: a make that left the pool makes the pool's own readings untrustworthy.
     "pool-escape": "ci-gatekeeper",
     # UX-680: R4, the task's own; R5's section needs Plane 2 and half (a) fires without it.
@@ -2644,6 +2646,7 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
                 ),
             )
         )
+    out.extend(_host_saturated_finding(result, _plane2_view(report)))
     out.extend(_width_unused_finding(result, _plane2_view(report)))
     out.extend(_pool_escape_finding(report))
     phase = report.get('configure_phase') or {}
@@ -2663,6 +2666,62 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
             | {'section': 'configure_phase'}
         )
     return out
+
+
+def _host_saturated_finding(result: AnalysisResult, plane2: dict) -> list[dict]:
+    """UX-1572: an element over half the wall that keeps its host busy, projected onto 8, 16 and 32 cores."""
+    from . import element_scaling
+    from .correlate import _declared_elements
+
+    capacity = getattr(result, 'plane2_capacity', None) or {}
+    total = getattr(result, 'total_duration_us', None)
+    signals = getattr(result, 'signals', None) or {}
+    # A name Plane 1 never declared is not an element (UX-66); no signals at all skips the check, as correlate does.
+    declared = _declared_elements({'elements': signals, 'critical_path_detail': signals.get('critical_path_detail')})
+    host_memory = (getattr(result, 'memory_envelope', None) or {}).get('host_memory_bytes')
+    found = []
+    for element, row in plane2.items():
+        if declared and element not in declared:
+            continue
+        scaling = element_scaling.project(
+            row, total, capacity.get('host_cpu_count'), capacity.get('host_physical_cores'), host_memory
+        )
+        if scaling and scaling['host_bound'] and scaling['projections']:
+            found.append((element, scaling))
+    if not found:
+        return []
+    element, scaling = max(found, key=lambda item: item[1]['wall_us'])
+    at = next((p for p in scaling['projections'] if p['cores'] == 16), scaling['projections'][-1])
+    busy, cores = scaling['cores_busy'], scaling['host_cores']
+    head = f"{qty.duration(at['wall_us'])} at best on {at['cores']} cores, from {qty.duration(scaling['wall_us'])}"
+    title = f"{head}: {element} keeps {busy:.2f} of {cores} busy"
+    if len(title) > 100:
+        title = f"{head}: the longest element keeps {busy:.2f} of {cores} busy"
+    detail = [f"    {element}: {element_scaling.scaling_sentence(scaling)}"]
+    memory = element_scaling.memory_sentence(scaling.get('memory'))
+    if memory:
+        detail.append(f"    {element}: {memory}")
+    return [
+        _finding(
+            'host-saturated',
+            SEVERITY_MEDIUM,
+            title,
+            detail=detail,
+            elements=[element],
+            evidence={
+                'cores_busy': round(busy, 2),
+                'host_cpu_count': cores,
+                'cpu_us': scaling['cpu_us'],
+                'serial_us': scaling['serial_wall_us'],
+                'projected_wall_us': {str(p['cores']): p['wall_us'] for p in scaling['projections']},
+            },
+            step=_step(
+                f"Weigh a bigger host for {element} against what it costs: the projection is a lower bound "
+                "and ninja's own chain is not modelled."
+            ),
+        )
+        | {'section': 'element_join'}
+    ]
 
 
 def _escape_line(element: str, row: dict) -> str:

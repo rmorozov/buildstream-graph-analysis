@@ -41,6 +41,7 @@ from typing import Any, Optional
 
 from . import correlate as _correlate
 from . import edge_whatif as _edge_whatif
+from . import element_scaling as _element_scaling
 from . import exposure as _exposure
 from . import findings as _findings
 from . import junction_rollup as _junction_rollup
@@ -824,6 +825,19 @@ _CLAIMS = {
             "of its sandbox's processes per tick) — the line over which `bga correlate` refuses to call it "
             "already compute-bound.",
             module="bga/correlate.py",
+        ),
+        (),
+    ),
+    "host-saturated": (
+        (),
+        _rule(
+            "HOST_BOUND_SHARE",
+            _element_scaling.HOST_BOUND_SHARE,
+            ">=",
+            None,
+            "An element longer than half the Plane 1 wall kept at least this share of the host's logical cores busy; "
+            "its projection is serial + (CPU - serial CPU) / N, a lower bound.",
+            module="bga/element_scaling.py",
         ),
         (),
     ),

@@ -1940,6 +1940,15 @@ _EVIDENCE_FIELDS = {
     "granted_jobs": ("count", "The width BuildStream resolved for the element: the cores its busy figure is out of."),
     "saving_share_floor": ("share", "The least share of the build a saving must be for the line to fire."),
     "width_share_ceiling": ("share", "Cores busy over granted width must be under this for the line to fire."),
+    # `UX-1572`: host-saturated's figures.
+    "serial_us": (
+        "duration_us",
+        "Wall-clock the element spent at or under the serial line, which the projection keeps whole.",
+    ),
+    "projected_wall_us": (
+        "duration_us",
+        "The element's wall on that many logical cores, a lower bound: ninja's own chain is not modelled.",
+    ),
     "swapped_out_pages": ("count", "Pages written to swap across the named windows — `pswpout`'s delta, summed."),
     "violation_count": (
         "count",

@@ -43,7 +43,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import hostinfo, schemas, sweep_curve
+from . import element_scaling, hostinfo, schemas, sweep_curve
 from . import plane2 as plane2_shape
 from . import shown as qty
 from .findings import SEVERITY_HIGH, SEVERITY_INFO, SEVERITY_MEDIUM
@@ -181,6 +181,7 @@ _EVIDENCE_SERIALIZATION = 3
 _EVIDENCE_MEMORY = 4
 _EVIDENCE_REDUNDANCY = 5
 _EVIDENCE_DECLARED_VS_USED = 6
+_EVIDENCE_NOT_HOST_BOUND = 7
 
 _EVIDENCE_SEVERITY = {
     _EVIDENCE_PARALLELISM: SEVERITY_HIGH,
@@ -192,6 +193,8 @@ _EVIDENCE_SEVERITY = {
     # verdict". Its severity says the same thing in a field a machine can
     # read.
     _EVIDENCE_DECLARED_VS_USED: SEVERITY_INFO,
+    # UX-1572: a negative result - the host was not what bound it.
+    _EVIDENCE_NOT_HOST_BOUND: SEVERITY_INFO,
 }
 
 # A finding below the gate above still earns a line when Plane 2 says the
@@ -529,7 +532,7 @@ def _plane2_view(native_report: dict) -> dict[str, dict]:
         # A ratio over a span shorter than the page's 1 ms resolution is not a measurement.
         span = entry.get("wall_span_s")
         record["cores_busy"] = entry.get("cpu_per_wall_second") if span is None or span >= _MIN_RATIO_SPAN_S else None
-        record["cpu_coverage"] = entry.get("coverage")
+        record.update(cpu_coverage=entry.get("coverage"), wall_span_us=s_to_us(span))
         # `UX-383`: the ratio reached the join and the quantity did not,
         # so "this element was CPU-bound" was answerable on the page and
         # "and it burned four minutes doing it" was not.
@@ -1143,7 +1146,39 @@ def _name_host_cores(steps: list, host_cores: str) -> None:
             step['text'] = step['text'].replace(" cores busy", f" cores busy{host_cores}", 1)
 
 
-def _recommend(joined: ElementJoin, memory_envelope_available: bool = False) -> list[str]:
+def _envelope_tail(envelope: Optional[dict]) -> str:
+    """What the peak-memory row says of the memory envelope, and why when there is none (UX-104, UX-1576)."""
+    if not envelope:
+        return (
+            " — multiply by however many elements build concurrently before raising `builders` "
+            "(the capture recorded no host memory, so this cannot do it for you)"
+        )
+    if envelope.get('at_observed_builders'):
+        return " — see the memory envelope above for what that means for `builders`"
+    measured, builders = envelope.get('elements_measured'), envelope.get('builders')
+    if not builders:
+        return " — the capture recorded no builders count, so there is no envelope at it to compare"
+    return (
+        f" — no envelope at `builders` {builders}: peaks were measured for {_count(measured, 'element')}, "
+        f"fewer than the {builders} builders, so nothing sums to {builders} elements"
+    )
+
+
+def _scaling_steps(scaling: Optional[dict]) -> list[tuple]:
+    """UX-1572's line and UX-1576's, where `element_scaling.project` found the element over half the wall."""
+    if not scaling:
+        return []
+    rank, step_id = (
+        (_EVIDENCE_PARALLELISM, 'host-saturated')
+        if scaling['host_bound']
+        else (_EVIDENCE_NOT_HOST_BOUND, 'not-host-bound')
+    )
+    steps = [(rank, step_id, element_scaling.scaling_sentence(scaling))]
+    memory = element_scaling.memory_sentence(scaling.get('memory'))
+    return steps + ([(_EVIDENCE_MEMORY, 'memory-in-element', memory)] if memory else [])
+
+
+def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None) -> list[str]:
     """Turn one element's two-plane picture into directed next steps.
 
     Only fires where the join actually adds something. A Plane 2 finding
@@ -1257,28 +1292,16 @@ def _recommend(joined: ElementJoin, memory_envelope_available: bool = False) -> 
             )
 
         if joined.peak_rss_bytes and joined.peak_rss_bytes >= _PEAK_RSS_NOTABLE_BYTES:
-            # UX-104: the trailing instruction used to be "multiply by
-            # however many elements build concurrently before raising
-            # `builders`". Where the capture recorded the host's RAM the
-            # tool does that multiplication itself, once, in the memory
-            # envelope above - so this row states the element's own
-            # measurement and points there rather than handing over
-            # arithmetic it can do.
             ranked.append(
                 (
                     _EVIDENCE_MEMORY,
                     'peak-memory',
                     f"its largest single process peaked at "
-                    f"{joined.peak_rss_bytes / MIB:.0f} MB resident"
-                    + (
-                        " — see the memory envelope above for what that means for `builders`"
-                        if memory_envelope_available
-                        else " — multiply by however many elements build concurrently "
-                        "before raising `builders` (the capture recorded no host "
-                        "memory, so this cannot do it for you)"
-                    ),
+                    f"{joined.peak_rss_bytes / MIB:.0f} MiB resident" + _envelope_tail(memory_envelope),
                 )
             )
+
+        ranked.extend(_scaling_steps(scaling))
 
         redundancy = joined.worst_redundancy
         redundancy_s = ((redundancy or {}).get("max_element_duration_us") or 0) / US_PER_S
@@ -3200,14 +3223,11 @@ def correlate(
     # fact about the build's shape rather than about any one element -
     # and computed *before* the rows, because whether it exists decides
     # what those rows say.
-    memory_envelope = compute_memory_envelope(
-        native_report,
-        getattr(run_context, 'max_jobs', None),
-        # UX-341: the capture records both in MB (`run-context.json` is
-        # an input, with its own conventions); the payload is in bytes.
-        mb_to_bytes(getattr(run_context, 'memory_budget_mb', None) or getattr(run_context, 'host_memory_mb', None)),
+    # UX-341: the capture records both in MB (`run-context.json` is an input); the payload is in bytes.
+    host_memory_bytes = mb_to_bytes(
+        getattr(run_context, 'memory_budget_mb', None) or getattr(run_context, 'host_memory_mb', None)
     )
-    memory_envelope_available = bool(memory_envelope.get('at_observed_builders'))
+    memory_envelope = compute_memory_envelope(native_report, getattr(run_context, 'max_jobs', None), host_memory_bytes)
 
     # UX-1364: " of 4 logical / 2 physical" only where the two differ.
     host_logical = getattr(run_context, 'host_cpu_count', None)
@@ -3259,7 +3279,14 @@ def correlate(
         # ends in. Recommendations are what a reader acts on, so they are
         # what must not be produced; the row still exists in `elements`,
         # labelled, rather than vanishing.
-        entry.recommendations = _recommend(entry, memory_envelope_available) if entry.declared else []
+        scaling = element_scaling.project(
+            p2,
+            analysis.get("total_duration_us"),
+            host_logical,
+            host_physical,
+            host_memory_bytes,
+        )
+        entry.recommendations = _recommend(entry, memory_envelope, scaling) if entry.declared else []
         _name_host_cores(entry.recommendations, host_cores)
         joined.append(entry)
 

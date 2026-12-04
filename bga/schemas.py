@@ -1492,7 +1492,7 @@ _JOIN_ITEM_PROPERTIES = {
                 "`reference` is null.",
             },
             "reference": {
-                "description": "How that rate was taken: `sibling_free`, or null from a native report that took it "
+                "description": "How that rate was taken: over windows where no sibling element ran, or null from a native report that took it "
                 "over windows with a host core free."
             },
             "span_us": {QUANTITY: "duration_us", "description": "The element's own process span it is a part of."},

@@ -488,7 +488,10 @@ class Broker:
             del self.debt[element]
 
     def _expire_unclaimed(self) -> None:
-        """Unclaimed `_CLAIM_READS` reads after their drain, with no sandbox of the element live: a holder's, gone."""
+        """Unclaimed `_CLAIM_READS` reads after their drain, with no sandbox of the element live: a holder's, gone.
+        UX-1656: once the decisions file started over, a live sandbox's row may be lost - nothing expires before stop."""
+        if self._decisions_at.restarts:
+            return
         for element, mark in list(self._unclaimed_at.items()):
             if self._good_reads - mark >= _CLAIM_READS and not self._live.get(element):
                 del self._unclaimed_at[element]

@@ -293,6 +293,7 @@ class _Cursor:
     file: Optional[tuple[int, int]] = None
     last: bytes = b""
     lines: Optional["_Applied"] = dataclasses.field(default=None, compare=False)
+    restarts: int = dataclasses.field(default=0, compare=False)  # UX-1656: each start over, whose unread rows are lost
 
 
 class _Applied:
@@ -354,7 +355,7 @@ def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
         with open(path, "rb", opener=regular_file) as handle:
             stat = os.fstat(handle.fileno())
             if not _same_rows(handle, stat, cursor):  # UX-1545: replaced, or truncated and maybe regrown
-                cursor = _Cursor(lines=cursor.lines.restarted() if cursor.lines else None)
+                cursor = _Cursor(lines=cursor.lines.restarted() if cursor.lines else None, restarts=cursor.restarts + 1)
             handle.seek(cursor.offset)
             data = handle.read(min(max(stat.st_size - cursor.offset, 0), _TAIL_MAX))
     except FileNotFoundError:
@@ -368,7 +369,7 @@ def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
     read = data if last else data[:end]
     rows += last if last and lines.fresh(data[end:]) else []
     tail = (cursor.last + read[-_ROW_CHECK:])[-_ROW_CHECK:]
-    return rows, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail, lines)
+    return rows, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail, lines, cursor.restarts)
 
 
 _MARKER = re.compile(r"(.+)\.([0-9a-f]{16})\.done", re.DOTALL)

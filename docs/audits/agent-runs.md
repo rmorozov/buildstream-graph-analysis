@@ -1121,6 +1121,16 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 184 | implementer | opus-5-5 | UX-1554 breaker fixes + filing UX-1554, UX-1559, UX-1560, UX-1561 | 101529 | 65 | 1522 s | unknown | merged | — |
 | 184 | verifier | haiku-5-5 | UX-1554, UX-1559, UX-1560, UX-1561 | 86118 | 44 | 600 s | unknown | PASS, all hold | blind; effort high |
 | 184 | breaker | opus-5-5 | breaker on b30593ad1 (UX-1554) | 127736 | 53 | 2150 s | unknown | 7 Low reproduced; filed UX-1562, UX-1563, UX-1564 | — |
+| 188 | implementer | opus-5-5 | UX-1564 UX-1550 UX-1557 track A, initial | 224k | unknown | unknown | unknown | complete | unknown |
+| 188 | implementer | opus-5-5 | UX-1564 UX-1550 UX-1557 track A, verifier-hold fixes | 295k | unknown | unknown | unknown | complete | unknown |
+| 188 | implementer | opus-5-5 | UX-1564 UX-1550 UX-1557 track A, breaker fix | 345k | unknown | unknown | unknown | merged (d31d117e6) | unknown |
+| 188 | implementer | opus-5-5 | UX-1525 track B | 150.8k | 124 | 2171 s | unknown | complete | unknown |
+| 188 | implementer | opus-5-5 | UX-1525 track B, hold fix | 180k | unknown | unknown | unknown | complete | unknown |
+| 188 | verifier | opus-5-5 | UX-1525 verifier | 96k | unknown | unknown | unknown | HOLD, 2 holds, fixed | rate-limited once, resumed |
+| 188 | verifier | haiku-5-5 | UX-1525 verifier | 33.7k | 8 | 44 s | unknown | HOLD, fixed | CI-only acceptance test |
+| 188 | verifier | opus-5-5 | UX-1564 UX-1550 UX-1557 verifier | 129.6k | 86 | 1426 s | unknown | HOLD, fixed | UX-1564 shard reader; UX-1550 guard gaps; UX-1557 format |
+| 188 | verifier | haiku-5-5 | UX-1564 UX-1550 UX-1557 verifier | 114.4k | 53 | 323 s | unknown | HOLD, fixed | UX-1564 shard reader |
+| 188 | breaker | opus-5-5 | breaker pass 1 on da2526ea2 | 146.7k | 91 | 851 s | unknown | 5 failures: 2 regressions fixed, UX-1611 and UX-1612 filed, 1 low fixed | unknown |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1133,7 +1143,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand and ninety-nine rows already say: a researcher that reads a document
+What the one thousand one hundred and nine rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

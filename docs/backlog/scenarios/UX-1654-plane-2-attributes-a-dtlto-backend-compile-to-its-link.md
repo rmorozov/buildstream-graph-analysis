@@ -1,8 +1,8 @@
 # UX-1654: Plane 2 attributes a DTLTO backend compile to the link that spawned it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan's DTLTO thread, 2026-12-04 (prototype and readings: /mnt/project-files/dtlto-2026-12-04/) | **Serves:** R1, R2 | **Topic:** capture | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Ruslan's DTLTO thread, 2026-12-04 (prototype and readings: /mnt/project-files/dtlto-2026-12-04/) | **Serves:** R1, R2 | **Topic:** capture | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_dtlto_backend_is_credited_to_its_link.py`
 
 ## Motivation
 
@@ -51,3 +51,37 @@ A DTLTO link of the 12-module fixture: its serial owner is the link, not 12 back
 Mutation: drop the post-pass (12 owners and peak 13, red).
 
 ## Outcome
+
+**The gap measured** (`PYTHONPATH=. python3 measure.py`, the 12-module fixture of the guard, post-pass dropped):
+
+```text
+parallel fixture   peak 13  work_process_count 13
+sequential, -j1    serial_owners [ld.lld -o app 100.0 s, clang -c ... m0 6.0 s, clang -c ... m1 6.0 s]  (12 backend owners, top 3 shown)
+```
+
+**The close measured** (same fixture, post-pass in):
+
+```text
+parallel fixture   peak 12  work_process_count 13
+sequential, -j1    serial_owners [ld.lld -o app 100.0 s]
+python3 -m pytest -q tests/unit/test_a_dtlto_backend_is_credited_to_its_link.py   8 passed
+python3 -m pytest -n 2 -q <dev_touching.py --list, 189 files>   5068 passed, 13 failed, 64 skipped
+  the 13: tests/ci_reference.json unfetched in the worktree; after `tools/dev_records.py fetch` the 7 files holding them: 144 passed
+```
+
+Golden snapshot and report schema: no test in the 189 moved; `per_element_parallelism` keeps its keys.
+`tests/quality_reference.json` adopted `tools/bst_native_build_tracer.py` file_lines 11700 -> 11809 (`dev_sizes.py --adopt --force`).
+
+**Mutations** (`tools/bst_native_build_tracer.py` restored from a copy after each; guard file run):
+
+| mutation | red | count |
+|---|---|---|
+| M1 `resolve` returns before the post-pass | link reads peak 13; serial owner not the link; shard merge peak 13 | 3 failed, 5 passed |
+| M2 `bga-token` removed from `ORCHESTRATION_BINARIES` | the distributor is orchestration | 1 failed, 7 passed |
+| M3 link work interval kept whole | peak 13 (direct and merged) | 2 failed, 6 passed |
+| M4 ancestor test drops the span containment | a backend whose parent pid was an earlier, finished link | 1 failed, 7 passed |
+| M5 backend owner entries kept | serial owner is 12 signatures | 1 failed, 7 passed |
+
+M4 survived the first six tests (the guard did not discriminate a recycled parent pid); the eighth test was added for it.
+
+**Deviations from the Decision.** (1) The backend's owner entry is dropped, not relabelled with the link's signature: the link's interval already spans it, so a relabel sums N+1 overlapping intervals under one signature (a `-j1` stretch would credit the link N+1 times its wall). (2) `work_process_count` stays the original process count (13); peak, mean, lifetime and span read the link split into its backend-free stretches. (3) "Name the module" (Required Fix) is not done: the Decision does not carry it and no field exists for it. (4) `ld.lld`/`lld` only; a link with no observed exit, or a backend outside the link's span, stays untouched.

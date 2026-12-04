@@ -94,7 +94,6 @@ task file, which is the only place it ever lived twice.
 | UX-1651 | [a ThinLTO link's backends take their width from the pool, one backend per token](UX-1651-a-thinlto-links-backends-take-their-width-from-the-pool.md) | capture | High | R5, R1 | 🔴 Not Started |
 | UX-1652 | [the lld wrapper opts a ThinLTO link into DTLTO when lld can and a matching clang is known](UX-1652-the-lld-wrapper-opts-a-thinlto-link-into-dtlto.md) | capture | High | R5, R1 | 🔴 Not Started |
 | UX-1653 | [DTLTO is read against the static pin and no jobserver on a real ThinLTO element](UX-1653-dtlto-is-read-against-the-pin-on-a-real-thinlto-element.md) | capture | Medium | R5, R1 | 🔴 Not Started |
-| UX-1654 | [Plane 2 attributes a DTLTO backend compile to the link that spawned it](UX-1654-plane-2-attributes-a-dtlto-backend-compile-to-its-link.md) | capture | Low | R1, R2 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

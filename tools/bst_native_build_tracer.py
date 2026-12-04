@@ -5490,6 +5490,7 @@ ORCHESTRATION_BINARIES = frozenset(
         "cc",
         "c++",
         "clang-wrapper",  # compiler *drivers* - they exec cc1/as/ld
+        "bga-token",  # UX-1654: the DTLTO distributor; the backends it starts are the work
     }
 )
 
@@ -5807,10 +5808,31 @@ def compute_per_element_parallelism(records: list[dict], cpu_windows: Optional[d
     the same reason `compute_max_concurrency` excludes open ones.
     `cpu_windows` is `element_cpu_windows`' output, the serial fields' input.
     """
-    state = _PerElementParallelism(cpu_windows)
-    for record in records:
+    clock = [0]
+    configure = _ConfigurePhase()
+    state = _PerElementParallelism(cpu_windows, clock, configure)
+    for at, record in enumerate(records):
+        clock[0] = at
+        configure.add(record)
         state.add(record)
     return state.finish()
+
+
+_LLD_LINKERS = frozenset({"ld.lld", "lld"})
+_THINLTO_INDEX = "-fthinlto-index="
+_ANCESTOR_DEPTH = 64  # a DTLTO tree is link -> distributor -> backend; the cap only stops a pid cycle
+
+
+def _uncovered(start: float, end: float, busy: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """`[start, end]` minus the union of `busy`, as the intervals left."""
+    left, reach = [], start
+    for a, b in sorted(busy):
+        if a > reach:
+            left.append((reach, min(a, end)))
+        reach = max(reach, b)
+    if reach < end:
+        left.append((reach, end))
+    return left
 
 
 class _PerElementParallelism:
@@ -5824,8 +5846,15 @@ class _PerElementParallelism:
     which is what the list-based version did with its `defaultdict`.
     """
 
-    def __init__(self, cpu_windows: Optional[dict] = None, clock: Optional[list] = None):
+    def __init__(
+        self, cpu_windows: Optional[dict] = None, clock: Optional[list] = None, rows: Optional["_ConfigurePhase"] = None
+    ):
         self.clock = clock or [0]
+        # UX-1654: the fold's process rows, to find a ThinLTO backend's link; dropped by `resolve`.
+        self.rows = rows
+        self.links: list[tuple[int, float, float, int, int, str]] = []
+        self.backends: list[tuple[int, float, float, int, str]] = []
+        self.reshaped: dict[str, int] = {}
         self.starts: dict[str, array.array] = {}
         self.ends: dict[str, array.array] = {}
         self.unclassified: dict[str, dict[str, int]] = {}
@@ -5874,6 +5903,7 @@ class _PerElementParallelism:
         facts = facts or _CommandFacts(r["cmd"])
         name = facts.binary
         kind = classify_binary(name)
+        self._note_thinlto(r, name, kind)
         if kind != "orchestration":
             owners = self.owners[element]
             owners[0].append(r["start_ts"])
@@ -5898,11 +5928,88 @@ class _PerElementParallelism:
                 current = self.requested[element]
                 self.requested[element] = value if current is None else max(current, value)
 
+    def _note_thinlto(self, r, name: str, kind: str) -> None:
+        """UX-1654: an `ld.lld`, or a ThinLTO backend, with where its owner and work entries are about to land."""
+        if self.rows is None:
+            return
+        element = r["element"]
+        owner_at = len(self.owners[element][0])
+        if name in _LLD_LINKERS:
+            work_at = len(self.starts[element]) if kind == "work" else -1
+            self.links.append((self.clock[0], r["start_ts"], r["end_ts"], owner_at, work_at, element))
+        elif _THINLTO_INDEX in r["cmd"] and kind != "orchestration":
+            self.backends.append((self.clock[0], r["start_ts"], r["end_ts"], owner_at, element))
+
     def rekey(self, key_of) -> None:
         _rekey(self.first, key_of)
         _rekey(self.unclassified_first, key_of)
 
+    @staticmethod
+    def _link_of(rows, backend, by_key: dict, parent: dict):
+        """The nearest `ld.lld` ancestor of a ThinLTO backend whose span holds it, or None."""
+        row, start, end, _, element = backend
+        sandbox = rows.rows_sandbox[row]
+        current = rows.rows_ppid[row]
+        for _ in range(_ANCESTOR_DEPTH):
+            if current == rows._NO_PARENT:
+                return None
+            key = rows._key(sandbox, current)
+            for link in by_key.get(key, ()):
+                if link[5] == element and link[1] <= start and end <= link[2]:
+                    return link
+            current = parent.get(key, rows._NO_PARENT)
+        return None
+
+    def resolve(self) -> None:
+        """UX-1654: a DTLTO backend belongs to the `ld.lld` that spawned it, which it is not a separate owner beside.
+
+        The backend's wall is already inside the link's, so its owner entry is dropped (the link's stands) and the
+        link's work interval keeps only the stretches with no backend alive. Idempotent; runs before shards merge."""
+        links, backends, rows = self.links, self.backends, self.rows
+        self.links, self.backends, self.rows = [], [], None
+        if not (links and backends and rows):
+            return
+        by_key: dict[int, list] = {}
+        for link in links:
+            by_key.setdefault(rows._key(rows.rows_sandbox[link[0]], rows.rows_pid[link[0]]), []).append(link)
+        parent = {
+            rows._key(rows.rows_sandbox[i], rows.rows_pid[i]): rows.rows_ppid[i] for i in range(len(rows.rows_pid))
+        }
+        dropped: dict[str, set[int]] = {}
+        covered: dict[tuple, list[tuple[float, float]]] = {}
+        for backend in backends:
+            link = self._link_of(rows, backend, by_key, parent)
+            if link is not None:
+                dropped.setdefault(backend[4], set()).add(backend[3])
+                covered.setdefault(link, []).append((backend[1], backend[2]))
+        for element, gone in dropped.items():
+            starts, ends, ids = self.owners[element]
+            keep = [i for i in range(len(starts)) if i not in gone]
+            self.owners[element] = (
+                array.array("d", (starts[i] for i in keep)),
+                array.array("d", (ends[i] for i in keep)),
+                array.array("l", (ids[i] for i in keep)),
+            )
+        self._split_links(covered)
+
+    def _split_links(self, covered: dict) -> None:
+        """Each link's work interval becomes the stretches with no backend of it alive."""
+        reshaped: dict[str, dict[int, list[tuple[float, float]]]] = {}
+        for link, busy in covered.items():
+            if link[4] >= 0:
+                reshaped.setdefault(link[5], {})[link[4]] = _uncovered(link[1], link[2], busy)
+        for element, pieces in reshaped.items():
+            starts, ends = array.array("d"), array.array("d")
+            for at, (a, b) in enumerate(zip(self.starts[element], self.ends[element])):
+                for x, y in pieces.get(at, [(a, b)]):
+                    starts.append(x)
+                    ends.append(y)
+            self.reshaped[element] = self.reshaped.get(element, 0) + len(starts) - len(self.starts[element])
+            self.starts[element], self.ends[element] = starts, ends
+
     def absorb(self, other: "_PerElementParallelism") -> None:
+        for element, delta in other.reshaped.items():
+            self.reshaped[element] = self.reshaped.get(element, 0) + delta
         ids = array.array("l", map(self._signature_id, other.signatures))
         for element in other.starts:
             theirs = other.owners[element]
@@ -5956,6 +6063,7 @@ class _PerElementParallelism:
         return _ActiveIntervals(self.processes, maybe)
 
     def finish(self):
+        self.resolve()
         profiles = []
         active = functools.cache(self._active)
         for element in self.starts:
@@ -5973,7 +6081,7 @@ class _PerElementParallelism:
             profiles.append(
                 {
                     "element": element,
-                    "work_process_count": len(work_intervals),
+                    "work_process_count": len(work_intervals) - self.reshaped.get(element, 0),
                     "peak_work_concurrency": profile["peak"],
                     "mean_work_concurrency": profile["mean"],
                     "work_span_s": profile["span_s"],
@@ -9067,7 +9175,7 @@ class Plane2Fold:
         self.outcomes = _ProcessOutcomes(clock)
         self.binary_cost = _BinaryCost(clock)
         self.blocked: Any = _BlockedTime(self.configure)  # a `_BlockedTotals` once `partial` ran
-        self.parallelism = _PerElementParallelism(cpu_windows, clock)
+        self.parallelism = _PerElementParallelism(cpu_windows, clock, self.configure)
         self.redundancy = _RedundantOperations(clock)
         self.coverage = _StreamCoverage(clock)
         self.opens_coverage = _ElementOpensCoverage(clock)
@@ -9124,6 +9232,7 @@ class Plane2Fold:
         The configure walk and the blocked-time chains finish here - a ppid chain never leaves its sandbox, so
         never its shard - and `key_of` turns each first-seen record index into the global order key, which
         `merge` compares across shards. None keeps the indices: one shard, nothing to compare against."""
+        self.parallelism.resolve()
         self.blocked = self.blocked.totals()
         self.configure = self.configure.totals()
         self.resolved = {}

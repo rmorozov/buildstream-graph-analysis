@@ -276,6 +276,7 @@ class Client:
         self.sandbox, self.fifo, self.unit = sandbox, fifo, unit
         self.state, self.held, self.acquired, self.released, self.zombie = "new", 0, 0, False, False
         self.gen = 0  # the ledger generation its acquire row went to
+        self.erased = None  # the row whose signature its acquire's erasure is: a tail held it (1642), or none had
         self.host = pid  # its /proc entry: a sandbox's process has a host pid besides its own
 
     @property
@@ -677,6 +678,8 @@ class Harness:
         self._complete_torn(path)  # a write in flight lands before the file changes under it
         self.landed[f"{kind} {pathlib.Path(path).stem}"] += 1
         if kind in ("truncate", "rotate") and os.path.exists(path):
+            if path == self.ledger:
+                self._erase(self.gen.get(path, 0))
             self.gen[path] = self.gen.get(path, 0) + 1
         if kind == "truncate" and os.path.exists(path):
             os.truncate(path, 0)
@@ -697,6 +700,14 @@ class Harness:
                 self._append(path, filler | {"filler": self.fillers, "t": self.clock})
                 if os.path.getsize(path) > max(readers, default=0):
                     break
+
+    def _erase(self, gen):
+        """Each acquire row in ledger generation `gen` is erased: one a tail held is dropped by its restart (UX-1642);
+        one no tail had read yet is gone before any could (UX-1643)."""
+        tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
+        for c in self.clients:
+            if c.acquired == 1 and c.gen == gen and c.erased is None:
+                c.erased = "UX-1642" if any(c.key in tail.outstanding for tail in tails) else "UX-1643"
 
     def _proc(self, path):
         """`/proc/<pid>/stat` from the virtual process table: `Z` for a zombie, `S` for a live pid."""
@@ -888,7 +899,7 @@ class Harness:
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
     kept_out: frozenset = frozenset(
-        {"UX-1534", "UX-1535", "UX-1545", "UX-1552", "UX-1555", "UX-1558", "UX-1641", "UX-1642"}
+        {"UX-1534", "UX-1535", "UX-1545", "UX-1552", "UX-1555", "UX-1558", "UX-1641", "UX-1642", "UX-1643"}
     )
 
     def _fault(self, actor):
@@ -1125,13 +1136,13 @@ class Harness:
             self.final = row
 
     def _replaced(self):
-        """Tokens dead vault-bound holders still owe, kept out by their row's signature: an acquire row in a ledger
-        a truncate or rotate has since replaced (`UX-1642`); a sandbox key a later acquire reused whole (`UX-1534`)."""
+        """Tokens dead vault-bound holders still owe, kept out by their row's signature: an acquire row a truncate or
+        rotate erased (`Client.erased`: `UX-1642`, `UX-1643`); a sandbox key a later acquire reused whole (`UX-1534`)."""
         now, owed = self.gen.get(self.ledger, 0), 0
         for c in self.clients:
             if c.alive or c.unit[0] != "c" or c.acquired != 1 or c.released:
                 continue
-            replaced = "UX-1642" in self.kept_out and c.gen < now
+            replaced = c.gen < now and c.erased in self.kept_out
             reused = c.inv and any(d.key == c.key and d.id > c.id and d.acquired == 1 for d in self.clients)
             if replaced or "UX-1534" in self.kept_out and reused:
                 owed += max(0, self._room(c.unit))
@@ -1235,6 +1246,12 @@ class Harness:
             else:
                 pid, box.next_pid = box.next_pid, box.next_pid + 1
             inv, pidns, tag = str(box.inv), box.ns if nspid else "", element if tagged else ""
+            if any(
+                c.pid == pid and c.inv == inv and c.sandbox == element and (c.alive or c.zombie) for c in self.clients
+            ):
+                raise Stall(
+                    f"pid {pid} is still held in {element}'s pid namespace: a kernel hands out a reaped one only"
+                )
             fifo = self.proxies.get(element, self.vault)  # a sandbox binds its proxy, or the vault with none
             self.pid_map[pid] = element  # the trace's map keeps the latest sandbox with this pid
         cid = len(self.clients)

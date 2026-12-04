@@ -131,6 +131,8 @@ def test_1552_a_reused_pid_in_one_sandbox_reads_closed_in_the_tail_and_open_in_t
     harness.tick("broker")  # granted 3
     dead = _holder(harness, "a.bst")
     harness.kill(dead)
+    harness.reap(dead)  # a kernel hands out a reaped pid only
+    harness.sandboxes["a.bst"].reaped.remove(dead.pid)
     harness.sandboxes["a.bst"].next_pid = dead.pid  # the sandbox's pid namespace hands its pid out again
     reuse = _holder(harness, "a.bst")
     assert reuse.key == dead.key
@@ -151,19 +153,28 @@ def test_1641_a_second_report_pass_that_cannot_open_the_ledger_reads_every_peak_
         harness.finish("report")
 
 
-@pytest.mark.parametrize("kind", ["truncate", "rotate", "before any read"])
+@pytest.mark.parametrize("kind", ["truncate", "rotate"])
 def test_1642_a_ledger_replaced_under_the_audit_drops_a_dead_holder_from_the_final_row(tmp_path, monkeypatch, kind):
     harness = _harness(tmp_path, monkeypatch, "UX-1642", solo=True)
     holder = _holder(harness, tokens=2)
-    if kind == "before any read":
-        harness.file_fault(harness.ledger, "truncate")  # its acquire row gone before the tail read it
-    else:
-        harness.tick("audit")  # its acquire read: the tail holds it
+    harness.tick("audit")  # its acquire read: the tail holds it
     harness.kill(holder)
-    if kind != "before any read":
-        harness.run_to("audit", "open", "refresh", fault=kind)  # the tail meets it shorter, or missing
-        harness.file_fault(harness.ledger, "create")
+    harness.run_to("audit", "open", "refresh", fault=kind)  # the tail meets it shorter, or missing
+    harness.file_fault(harness.ledger, "create")
+    assert holder.erased == "UX-1642"
     with _open_defect("UX-1642", "a controller final row names 0 of a 2 shortfall"):
+        harness.stop()
+
+
+@pytest.mark.parametrize("kind", ["truncate", "rotate"])
+def test_1643_an_acquire_erased_before_any_tail_read_it_leaves_an_unexplained_shortfall(tmp_path, monkeypatch, kind):
+    harness = _harness(tmp_path, monkeypatch, "UX-1643", solo=True)
+    holder = _holder(harness, tokens=2)
+    harness.file_fault(harness.ledger, kind)  # its acquire row gone before the tail read it: no restart drops it
+    harness.file_fault(harness.ledger, "create")
+    harness.kill(holder)
+    assert holder.erased == "UX-1643"
+    with _open_defect("UX-1643", "a controller final row names 0 of a 2 shortfall"):
         harness.stop()
 
 

@@ -123,8 +123,9 @@ def test_1555_a_ledger_rotated_between_the_reports_passes_reads_as_neither_file(
 
 
 @pytest.mark.parametrize("end", ["closed", "release"])
-def test_1552_a_reused_pid_in_one_sandbox_reads_closed_in_the_tail_and_open_in_the_summary(tmp_path, monkeypatch, end):
-    harness = _harness(tmp_path, monkeypatch, "UX-1552", ceiling=5)
+def test_1552_a_reused_pid_in_one_sandbox_reads_alike_in_the_tail_and_the_summary(tmp_path, monkeypatch, end):
+    """Fixed: both readers close the oldest holds a closing row's tokens cover, so they agree per key."""
+    harness = _harness(tmp_path, monkeypatch, "UX-1552", ceiling=5, stamped=False)  # start-less: the key reused whole
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
     harness.tick("broker")  # granted 3
@@ -137,11 +138,13 @@ def test_1552_a_reused_pid_in_one_sandbox_reads_closed_in_the_tail_and_open_in_t
     assert reuse.key == dead.key
     if end == "closed":
         harness.exit_sandbox("a.bst")
-        harness.tick("broker")  # the `.done`: one `closed` row, the key's 1 token
+        harness.tick("broker")  # the `.done`: one `closed` row, both holds' 2 tokens
     else:
         harness.finish_client(reuse)  # walk seed 110: two acquires, one release
-    with _open_defect("UX-1552", r"reads closed in the holder tail and 1 open in the holds summary"):
-        harness.report_check()
+    harness.report_check()
+    assert harness.violations == []
+    held = {reuse.key: ("make", 1, "a.bst")} if end == "release" else {}  # the dead holder's 1 stays open
+    assert jobserver_harness._audit._HolderTail(harness.ledger).refresh() == held
 
 
 def test_1641_a_second_report_pass_that_cannot_open_the_ledger_reads_every_peak_as_0(tmp_path, monkeypatch):

@@ -70,6 +70,7 @@ def patch_actors(mp, name, value):
 HOST_NS = "pid:[4026531836]"
 WATCHDOG_S = 5.0
 FAULT_P, JOIN_TIMEOUT_P = 0.05, 0.1
+RARE_P = {("_boottime_ticks", "open"): 0.5}  # reached 6 times in the tier's 100 seeds: FAULT_P lands at none
 INTERRUPT_P, FILE_P, REPORT_FILE_P, REPORT_P, CLOSE_INTERRUPT_P = 0.03, 0.01, 0.2, 0.5, 0.3  # UX-1640's faults
 WORLD_FILE_P, CREATE_P, STOP_INTERRUPTS, SECOND_INTERRUPT_P = (
     0.015,
@@ -182,6 +183,16 @@ def _interrupt(frame, default):
         handler(signal.SIGINT, frame)
         return
     raise KeyboardInterrupt("injected interrupt")
+
+
+def _outside_the_step(frame):
+    """Whether `frame` runs in `PoolShutdown._step` past its `interrupts.step()`: the error row its handler writes."""
+    stopping = False
+    while frame is not None:
+        if frame.f_code.co_qualname == "PoolShutdown._step":
+            return not stopping
+        stopping, frame = stopping or frame.f_code.co_name == "stop", frame.f_back
+    return False
 
 
 class _Module(types.ModuleType):
@@ -956,7 +967,7 @@ class Harness:
     unfaulted: frozenset = frozenset()
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
-    kept_out: frozenset = frozenset({"UX-1534", "UX-1545", "UX-1552", "UX-1555", "UX-1641", "UX-1642", "UX-1643"})
+    kept_out: frozenset = frozenset({"UX-1545", "UX-1555", "UX-1641", "UX-1642", "UX-1643"})
 
     def _fault(self, actor):
         rng = self.rng
@@ -974,12 +985,14 @@ class Harness:
         ):
             return rng.choice(FILE_FAULTS)
         kinds = () if actor.key in self.unfaulted else FAULTS.get(actor.site)
-        return rng.choice(kinds) if kinds and rng.random() < FAULT_P else None
+        return rng.choice(kinds) if kinds and rng.random() < RARE_P.get(actor.key, FAULT_P) else None
 
     def _interruptible(self, actor):
         """Kept out by its row's signature: a second interrupt while the first is handled (`UX-1535`) - in the
         step it landed in, or at the handler's set - else a first one in the last worker's step (`UX-1558`)."""
         handler = actor.site == "set" and actor.frame.f_code.co_qualname == "_completed"
+        if _outside_the_step(actor.frame):  # a real SIGINT there waits for the teardown's end (`_Interrupts._on`)
+            return False
         if handler or any(actor.inside("PoolShutdown._step", loop=loop) for loop in self.interrupted_loops):
             return "UX-1535" not in self.kept_out
         owner = "broker" if self.broker is not None else "pool"
@@ -1100,7 +1113,7 @@ class Harness:
         for row in _jsonl.iter_jsonl_rows(self.ledger):
             if isinstance(row, dict) and row.get("event") in ("acquire", "release", "leaked", "closed"):
                 try:
-                    key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
+                    key = _audit._row_key(row)  # UX-1534: a stamped row's key carries its start
                 except (KeyError, TypeError, ValueError):
                     continue
                 rows.setdefault(key, []).append(row)
@@ -1114,8 +1127,7 @@ class Harness:
         for key, held in rows.items():
             summary = _ledger.summarize_jobserver_holds(held)
             opened = sum(group["open"] for group in summary["by_tool"].values())
-            reused = key[1] and sum(row["event"] == "acquire" for row in held) > 1
-            if (opened > 0) != (key in tail) and not ("UX-1552" in self.kept_out and reused):
+            if (opened > 0) != (key in tail):
                 self.violations.append(
                     f"holder key {key} reads {'open' if key in tail else 'closed'} in the holder tail and"
                     f" {opened} open in the holds summary"
@@ -1193,14 +1205,12 @@ class Harness:
 
     def _replaced(self):
         """Tokens dead vault-bound holders still owe, kept out by their row's signature: an acquire row a truncate or
-        rotate erased (`Client.erased`: `UX-1642`, `UX-1643`); a sandbox key a later acquire reused whole (`UX-1534`)."""
+        rotate erased (`Client.erased`: `UX-1642`, `UX-1643`)."""
         now, owed = self.gen.get(self.ledger, 0), 0
         for c in self.clients:
             if c.alive or c.unit[0] != "c" or c.acquired != 1 or c.released:
                 continue
-            replaced = c.gen < now and c.erased in self.kept_out
-            reused = c.inv and any(d.key == c.key and d.id > c.id and d.acquired == 1 for d in self.clients)
-            if replaced or "UX-1534" in self.kept_out and reused:
+            if c.gen < now and c.erased in self.kept_out:
                 owed += max(0, self._room(c.unit))
         return owed
 

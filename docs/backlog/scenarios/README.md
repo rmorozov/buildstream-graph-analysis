@@ -56,10 +56,9 @@ task file, which is the only place it ever lived twice.
 | UX-1539 | [the seed-walk figures live only in session scratchpads, so the round counts cannot be reproduced from the tree](UX-1539-the-seed-walk-figures-live-only-in-session-scratchpads-so-the-round-counts-cannot-be-reproduced-from-the-tree.md) | guards | Low | — | 🔴 Not Started |
 | UX-1540 | [five jobserver tests fail once under host load and pass alone, and no row or ledger names them](UX-1540-five-jobserver-tests-fail-once-under-host-load-and-pass-alone-and-no-row-or-ledger-names-them.md) | guards | Medium | — | 🔴 Not Started |
 | UX-1541 | [the holder tail is quadratic on a newline-free run](UX-1541-the-holder-tail-is-quadratic-on-a-newline-free-run.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1544 | [a dead host wrapper's c-tokens are neither refunded nor named in the broker's final row](UX-1544-a-dead-host-wrapper-s-c-tokens-are-neither-refunded-nor-named-in-the-brokers-final-row.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1544 | [a dead host wrapper's c-tokens are neither refunded nor named in the broker's final row](UX-1544-a-dead-host-wrapper-s-c-tokens-are-neither-refunded-nor-named-in-the-brokers-final-row.md) | capture | High | R4 | 🟡 In Progress |
 | UX-1545 | [the pool does not notice a truncated decisions file, so the broker skips rows written after a truncate](UX-1545-the-pool-does-not-notice-a-truncated-decisions-file-so-the-broker-skips-rows-written-after-a-truncate.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1546 | [the tracer's Plane 2 readers decode with replace, so a raw-byte element name shows as two keys](UX-1546-the-tracers-plane-2-readers-decode-with-replace-so-a-raw-byte-element-name-shows-as-two-keys.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-1547 | [a live holder whose euid differs from the pool's is refunded while alive](UX-1547-a-live-holder-whose-euid-differs-from-the-pool-s-is-refunded-while-alive.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1548 | [the 16-core three-arm subpool measurement (ceiling, widen, adaptive) is pending](UX-1548-the-16-core-three-arm-subpool-measurement-ceiling-widen-adaptive-is-pending.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1549 | [samurai under meson has no jobserver client, and its children inherit the root auth](UX-1549-samurai-under-meson-has-no-jobserver-client-and-its-children-inherit-the-root-auth.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1550 | [the hook writes a process's opens only at exit, so opens made before an exec are lost](UX-1550-the-hook-writes-a-process-s-opens-only-at-exit-so-opens-made-before-an-exec-are-lost.md) | capture | Low | R4 | 🔴 Not Started |
@@ -77,6 +76,8 @@ task file, which is the only place it ever lived twice.
 | UX-1564 | [a trace record can claim argv=whole over a missing command](UX-1564-a-trace-record-can-claim-argv-whole-over-a-missing-command.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1565 | [the escape reader holds every finished process until the log ends](UX-1565-the-escape-reader-holds-every-finished-process-until-the-log-ends.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1566 | [the pool-escape saving bound is read off average utilisation](UX-1566-the-pool-escape-saving-bound-is-read-off-average-utilisation.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1581 | [under `hidepid=2` a live holder of another euid is refunded](UX-1581-under-hidepid-a-live-holder-of-another-euid-is-refunded.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1582 | [a scan reads every other-euid `/proc` entry twice](UX-1582-a-scan-reads-every-other-euid-entry-twice.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

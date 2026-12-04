@@ -142,3 +142,31 @@ def test_a_pass_over_a_closed_snapshot_is_a_failure_never_another_file(tmp_path)
         os.close(reused)
     assert all(row["pid"] < 100 for row in rest) and later == [], (rest, later)
     assert rows.failures == 2, rows.failures
+
+
+def _ticks(path, pool, n):
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.writelines(
+            json.dumps({"action": "hold", "busy_cores": 1.0, "pool": pool, "t_us": 1000 + i}) + "\n" for i in range(n)
+        )
+
+
+def test_a_file_rewritten_inside_the_first_pass_publishes_no_reduction(tmp_path, monkeypatch):
+    """Rewritten in place, past its size, between pass 1's first and second chunk: `ledger_reductions` ran whole on
+    mixed bytes and saw no failure; a later pass's CRC differs, so the report withholds every reduction."""
+    path = str(tmp_path / "ledger.jsonl")
+    _ticks(path, 3, 2000)  # past one 64 KiB chunk
+    real, calls = os.pread, []
+
+    def rewrite(fd, size, at):
+        calls.append(at)
+        if len(calls) == 2:
+            _ticks(path, 5, 4000)
+        return real(fd, size, at)
+
+    monkeypatch.setattr(os, "pread", rewrite)
+    block = ledger.report_block(_capture(path))
+    assert block["jobserver_shares"]["unreadable"] and block["jobserver_shares"]["ticks"] is None, block
+    assert block["jobserver_pool_series"] == [] and block["jobserver_rows_rejected"] is None, block
+    assert {key: block[key] for key in UNKNOWN} == UNKNOWN, block
+    assert block["jobserver_holds"]["unreadable"] and block["jobserver_waits"]["unreadable"], block

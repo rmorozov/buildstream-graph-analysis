@@ -332,15 +332,19 @@ class Broker:
         tail = holders.refresh() if holders is not None else None
         if holders is None or tail is None:
             return None
-        for key, (tool, tokens, own) in list(tail.items()):
-            element = self._holder_element(key, own, self.pid_to_element)
-            if element in self._unclosed:
-                holders.outstanding.pop(key, None)  # closed whether or not its row lands (UX-1459)
-                self._log(
-                    {"event": "closed", "element": element, "tool": tool, "pid": key[0], "tokens": tokens}
-                    | {"cause": "sandbox_exit", "t": time.time()}
-                    | _holder_fields(key)
-                )
+        for key, holds in list(holders.holds.items()):
+            for element in sorted(self._unclosed):  # UX-1552: a reused key's holds each close with their own sandbox
+                mine = [h for h in holds if self._holder_element(key, h[3], self.pid_to_element) == element]
+                for own in dict.fromkeys(hold[3] for hold in mine):  # one row per acquire `element`: its `of`
+                    group = [hold for hold in mine if hold[3] == own]
+                    tokens = sum(hold[1] for hold in group)
+                    closes = holders.close(key, group)  # closed whether or not its row lands (UX-1459)
+                    self._log(
+                        {"event": "closed", "element": element, "tool": group[-1][2], "pid": key[0], "tokens": tokens}
+                        | {"cause": "sandbox_exit", "t": time.time()}
+                        | _holder_fields(key)
+                        | closes
+                    )
         self._unclosed.clear()
         return tail
 
@@ -369,12 +373,13 @@ class Broker:
                 self._note_unpaid(key, tokens - landed)
                 if not landed:
                     continue
-                holders.settle(key, tool, tokens, landed)
+                closes = holders.settle(key, tool, tokens, landed, own)
                 self.leaks += 1
                 self.tokens_refilled += landed
                 self._log(
                     {"event": "leaked", "element": element, "pid": pid, "tokens": landed, "t": time.time()}
                     | _holder_fields(key)
+                    | closes
                     | _shortfall(tokens, landed)
                 )
             else:
@@ -382,18 +387,19 @@ class Broker:
                 self._note_unpaid(key, tokens - landed)
                 if not landed:
                     continue
-                holders.settle(key, tool, tokens, landed)
+                closes = holders.settle(key, tool, tokens, landed, own)
                 self.leaks += 1
                 self.tokens_refilled += landed
                 self._log(
                     {"event": "leaked", "tool": tool, "pid": pid, "tokens": landed, "element": None, "t": time.time()}
                     | _holder_fields(key)
+                    | closes
                     | _shortfall(tokens, landed)
                 )
 
     def _note_unpaid(self, key: tuple, owed: int) -> None:
         if owed > 0:
-            self._dead_unpaid[key] = owed  # UX-1462 review 4: verified dead, owed the rest
+            self._dead_unpaid[key] = self._dead_unpaid.get(key, 0) + owed  # UX-1462 review 4: dead, owed the rest
 
     def tick(self, pid_to_element: Optional[dict] = None) -> None:
         """One control step: whatever is readable on the global FIFO

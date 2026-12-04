@@ -397,14 +397,14 @@ class PoolController:
         if holders is None or self.broker_owns_audit:
             return []
         leaked_rows, self._dead_unpaid = [], {}
-        for key, tool, tokens, _element in _gone_holders(holders):
+        for key, tool, tokens, own in _gone_holders(holders):  # UX-1552: each element's holds on a key apart
             pid = key[0]
             landed = _put_tokens(self.fd, tokens).landed
-            if landed < tokens:
-                self._dead_unpaid[key] = tokens - landed  # UX-1462 review 4: verified dead, owed the rest
+            if landed < tokens:  # UX-1462 review 4: verified dead, owed the rest
+                self._dead_unpaid[key] = self._dead_unpaid.get(key, 0) + tokens - landed
             if not landed:
                 continue
-            holders.settle(key, tool, tokens, landed)
+            closes = holders.settle(key, tool, tokens, landed, own)
             row = {
                 "event": "leaked",
                 "tool": tool,
@@ -412,6 +412,7 @@ class PoolController:
                 "tokens": landed,
                 "t": time.time(),
                 **_holder_fields(key),
+                **closes,
                 **_shortfall(tokens, landed),
             }
             _append_row(self.ledger_path, row)

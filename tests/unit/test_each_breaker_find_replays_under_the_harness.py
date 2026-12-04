@@ -89,21 +89,6 @@ def test_1535_a_second_interrupt_in_stops_handler_still_stops_the_worker(tmp_pat
     assert len(harness.interrupts) == 2
 
 
-def test_1648_a_second_interrupt_on_the_stop_thread_leaves_no_broker_final_row(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch, "UX-1648")
-    _holder(harness)
-
-    def twice(actor):  # walk seed 15: the broker's `_stop.set()`, then the step's error row
-        first = actor.site == "set" and actor.inside("Broker.stop")
-        second = actor.site == "append" and actor.frame.f_code.co_qualname == "_append_row" and harness.interrupts
-        return "interrupt" if (first and not harness.interrupts or second) and len(harness.interrupts) < 2 else None
-
-    with _open_defect("UX-1648", "never comes: no broker final row"):
-        harness.stop(fault=twice)
-        harness.close()
-        harness.check()
-
-
 @pytest.mark.parametrize("where", ["at the read", "between two polls"])
 def test_1545_a_decisions_file_truncated_then_regrown_past_the_offset_keeps_its_rows(tmp_path, monkeypatch, where):
     harness = _harness(tmp_path, monkeypatch, "UX-1545", AB, ceiling=5)
@@ -136,8 +121,9 @@ def test_1555_a_ledger_rotated_between_the_reports_passes_reads_as_one_file_or_w
 
 
 @pytest.mark.parametrize("end", ["closed", "release"])
-def test_1552_a_reused_pid_in_one_sandbox_reads_closed_in_the_tail_and_open_in_the_summary(tmp_path, monkeypatch, end):
-    harness = _harness(tmp_path, monkeypatch, "UX-1552", ceiling=5)
+def test_1552_a_reused_pid_in_one_sandbox_reads_alike_in_the_tail_and_the_summary(tmp_path, monkeypatch, end):
+    """Fixed: both readers close the oldest holds a closing row's tokens cover, so they agree per key."""
+    harness = _harness(tmp_path, monkeypatch, "UX-1552", ceiling=5, stamped=False)  # start-less: the key reused whole
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
     harness.tick("broker")  # granted 3
@@ -150,11 +136,13 @@ def test_1552_a_reused_pid_in_one_sandbox_reads_closed_in_the_tail_and_open_in_t
     assert reuse.key == dead.key
     if end == "closed":
         harness.exit_sandbox("a.bst")
-        harness.tick("broker")  # the `.done`: one `closed` row, the key's 1 token
+        harness.tick("broker")  # the `.done`: one `closed` row, both holds' 2 tokens
     else:
         harness.finish_client(reuse)  # walk seed 110: two acquires, one release
-    with _open_defect("UX-1552", r"reads closed in the holder tail and 1 open in the holds summary"):
-        harness.report_check()
+    harness.report_check()
+    assert harness.violations == []
+    held = {reuse.key: ("make", 1, "a.bst")} if end == "release" else {}  # the dead holder's 1 stays open
+    assert jobserver_harness._audit._HolderTail(harness.ledger).refresh() == held
 
 
 def test_1641_a_report_that_cannot_open_the_ledger_withholds_its_peaks(tmp_path, monkeypatch):

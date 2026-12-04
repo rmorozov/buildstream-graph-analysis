@@ -1,6 +1,6 @@
 # UX-1648: the harness injects a KeyboardInterrupt on a thread no real signal reaches
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1640` | **Found by:** the round-186 breaker, pass 6 (`walkseeds.py`, `walkwhy.py`, /mnt/project-files/round-186-breaker/) | **Serves:** R4 | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1640` | **Found by:** the round-186 breaker, pass 6 (`walkseeds.py`, `walkwhy.py`, /mnt/project-files/round-186-breaker/) | **Serves:** R4 | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -36,3 +36,29 @@ The storm mask leak (`UX-1649`).
 `walkseeds.py 0 200`: 0 red. Mutation: allow an off-main-thread interrupt again (seeds 46 and 120 red).
 
 ## Outcome
+## Outcome (round 193, 2026-12-04) — 🟢 Done
+
+**Premise:** falsified — `UX-1655` showed the stopper is the main thread, so a real SIGINT does reach it. The
+seeds were real defects, not unreachable interleavings, and restricting injection to the main thread would have
+hidden them.
+
+### The gap, measured
+
+The seeds' red signature ("the books end with no verdict and no reason") is `UX-1655`'s, reproduced with real
+signals by `early.py early` (see that row). Lane 1's `_outside_the_step` (PR 374) and `UX-1655` close it in the pool.
+
+### After
+
+```text
+$ python3 -m tests.jobserver_harness 0 200      # UX-1648 in no keep-out, round 193's tree
+0 red of 200
+real	0m15.419s
+```
+
+### Mutations verified red and reverted (0)
+
+No guard of its own. `UX-1655`'s three guards and the suite's walk hold it.
+
+### Deviation from the Required Fix
+
+The harness still injects on any actor's thread; the Required Fix rested on the falsified premise.

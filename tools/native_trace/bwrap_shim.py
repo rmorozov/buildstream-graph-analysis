@@ -441,6 +441,15 @@ def sandbox_make_auth_style(
 WRAPPER_BIND_SUBDIR = "wrappers"
 
 
+def _policy_env() -> list[str]:
+    """UX-1543, UX-1652: the capture's jobserver policy flags, as `--setenv` words for each one set."""
+    words: list[str] = []
+    for name in ("BST_TRACE_JOBSERVER_SUBPOOL", "BST_TRACE_JOBSERVER_LTO"):
+        if os.environ.get(name):
+            words += ["--setenv", name, os.environ[name]]
+    return words
+
+
 def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optional[dict] = None) -> list[str]:
     """UX-846: the wrappers bound read-only ahead of BuildStream's own
     `PATH` (bwrap: the last `--setenv` wins outright, measured), with
@@ -502,8 +511,7 @@ def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optio
     ]
     if os.environ.get("BST_TRACE_JOBSERVER_GATE"):  # UX-1543: named only when a controller writes it
         mount += ["--setenv", "BST_TRACE_JOBSERVER_GATE", os.path.join(bind_dst, "jobserver_memory_gate")]
-    if os.environ.get("BST_TRACE_JOBSERVER_SUBPOOL"):
-        mount += ["--setenv", "BST_TRACE_JOBSERVER_SUBPOOL", os.environ["BST_TRACE_JOBSERVER_SUBPOOL"]]
+    mount += _policy_env()
     if os.environ.get("BST_TRACE_JOBSERVER_AUDITED") == "1":  # UX-1460 review 2: the tracer names an auditor
         mount += ["--setenv", "BST_TRACE_JOBSERVER_AUDITED", "1"]
     if caps.get("wrapper_cap"):

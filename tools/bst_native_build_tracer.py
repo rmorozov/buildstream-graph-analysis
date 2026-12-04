@@ -11295,6 +11295,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         help=argparse.SUPPRESS,  # UX-1543: `capture run --help` is at its 72-line cap; docs/guides/cli.md has it
     )
     run_parser.add_argument(
+        "--jobserver-lto",
+        choices=("pin", "dtlto"),
+        default="pin",
+        help=argparse.SUPPRESS,  # UX-1652: help is at its cap; docs/guides/cli.md has it
+    )
+    run_parser.add_argument(
         "--jobserver-capacity",
         type=int,
         default=None,
@@ -11445,6 +11451,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # both need the same answer, and `auto` shells out only once.
         jobserver_auth = jobserver_auth_style(args.jobserver_auth) if args.jobserver else None
         os.environ["BST_TRACE_JOBSERVER_SUBPOOL"] = getattr(args, "jobserver_subpool", "adaptive")  # UX-1543
+        os.environ["BST_TRACE_JOBSERVER_LTO"] = getattr(args, "jobserver_lto", "pin")  # UX-1652
         # UX-858: resolved once, here too - the FIFO's seed, the report,
         # and the fixed-mode fallback pool bounds all read this one value.
         jobserver_seed = (

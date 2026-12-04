@@ -88,6 +88,11 @@ empty is not passed. `jobs_word` folds the same values.
 | `MAKEFLAGS=` then `+=j8`, ` MAKEFLAGS=-j8`: read by make, not by the scan | read now (5 `ASSIGNED` rows) |
 | bash 15x on 32000 words past `--` (`eval` of `${i}` each) | `bga_make_rest` shifts once and loops `for`; `test_32000_words_past_a_double_dash_are_read_inside_their_bound`, the `eval` restored: 0.98 -> 11.68 s, red |
 | a value make expands (`$(N)`, `\8`), and `+=` past an inherited `--` | not read: `UX-1711` |
+| verifier: `MAKEFLAGS+=j8` alone, `MAKEFLAGS=-j -j0`, `=-j2 -- k` then `+=-j3` (make: 8, unlimited, 3) | read as make does (3 rows); the bare-`-j` and `--` reset lines each restored: 2 failed |
+| verifier: `?=` unfiled | named in `UX-1710` |
+
+`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 959 -> 986 (`dev_sizes.py --adopt --force`).
+A lone `MAKEFLAGS+=-j8` is not passed at all, so make's children get the MAKEFLAGS make builds, as with no assignment.
 
 ### Deviation from the Required Fix
 

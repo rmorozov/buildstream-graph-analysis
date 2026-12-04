@@ -490,6 +490,9 @@ ASSIGNED = {
     ("MAKEFLAGS=", "MAKEFLAGS+=j8"): ("8", "[MAKEFLAGS=]"),
     (" MAKEFLAGS=-j8",): ("8", "[MAKEFLAGS=]"),
     ("MAKEFLAGS=n -j8",): ("8", "[MAKEFLAGS=-n]"),
+    ("MAKEFLAGS+=j8",): ("8", ""),
+    ("MAKEFLAGS=-j -j0",): ("unlimited", "[MAKEFLAGS=-j0]"),
+    ("MAKEFLAGS=-j2 -- k", "MAKEFLAGS+=-j3"): ("3", "[MAKEFLAGS=-- k]"),
 }
 
 

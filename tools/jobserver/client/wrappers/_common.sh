@@ -1046,7 +1046,8 @@ bga_make_mf() {
     bga_r=${bga_r#"${bga_r%%[!\ \	]*}"}
     bga_s1=$bga_mw bga_s2=$bga_want bga_s3=$i bga_s4=$1 bga_s5=$2
     if [ "$bga_op" != += ]; then bga_fw= bga_fwant= bga_fend= bga_fn=0 bga_rn=0; fi
-    bga_fset=1 bga_kept= bga_drop=
+    # `--` ends one assignment's words, not the next one's (make 4.4.1, measured).
+    bga_fset=1 bga_kept= bga_drop= bga_fend=
     bga_ifs_keep
     bga_glob=+f
     case $- in *f*) bga_glob=-f ;; esac
@@ -1063,6 +1064,8 @@ bga_make_mf() {
     bga_mw=$bga_fw bga_want=$bga_fwant
     for bga_v do
         if [ -n "$bga_fend" ]; then bga_kept=${bga_kept:+$bga_kept }$bga_v; continue; fi
+        # A bare -j before a word that is not its value is unlimited, whatever that word then is.
+        case $bga_want:$bga_v in j:*[!0-9]*) bga_fw=unlimited ;; esac
         bga_make_word "$bga_v"
         case $bga_do in
             end) bga_fend=1 bga_kept=${bga_kept:+$bga_kept }$bga_v ;;

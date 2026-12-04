@@ -146,7 +146,7 @@ def jobs_word(args: list) -> str:
         if not hit:
             continue
         value = [w for w in re.split("[ \t]+", hit[2]) if w]
-        fold = fold if hit[1] == "+=" else []
+        fold = fold[: fold.index("--")] if "--" in fold and hit[1] == "+=" else fold if hit[1] == "+=" else []
         if not fold and value and not (value[0][0] == "-" or "=" in value[0]):
             value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
         fold += value

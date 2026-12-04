@@ -75,6 +75,9 @@ the per-string limit. The fork is paid only where an auth is appended (a ninja 1
 | an exported `BASH` chose the probe's shell (rc 127 read as "past ARG_MAX"); `BASH_ENV` ran in it | the probe execs `/bin/sh`, its output discarded; `test_the_size_probe_runs_no_shell_the_environment_names`, `${BASH:-/bin/sh}` restored: 1 failed |
 | a `#!` tool whose interpreter path is 230 bytes: the probe said fits, the exec failed | the probe carries 256 more bytes (BINPRM_BUF_SIZE); unguarded, read against the breaker's `edge3.py` shape only |
 
+The verifier found the guard blind to the probe's argv and filename terms (a `/bin/true "$@"` probe stays green):
+its run is 1000 bytes under bare ninja's limit with a 3048-byte append, so only the environment term decides.
+
 ### Deviation from the Required Fix
 
 The Acceptance Test's run is 1000 bytes under bare ninja's largest padding, not at it: the wrapper's own exec (its

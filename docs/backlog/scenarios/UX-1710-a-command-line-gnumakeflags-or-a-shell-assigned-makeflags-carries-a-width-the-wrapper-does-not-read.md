@@ -1,4 +1,4 @@
-# UX-1710: a command-line GNUMAKEFLAGS, or a shell-assigned MAKEFLAGS, carries a width the wrapper does not read
+# UX-1710: a command-line GNUMAKEFLAGS, or a shell-assigned or conditional MAKEFLAGS, carries a width the wrapper does not read
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1632` | **Found by:** UX-1632's track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
@@ -8,12 +8,13 @@
 
 `UX-1632` reads a command-line `MAKEFLAGS=`, `+=`, `:=`, `::=` and `:::=`. make 4.4.1 reads two more spellings
 `bga_make_scan` and `pool_escapes.jobs_word` pass as plain words: `GNUMAKEFLAGS=-j8`, and `MAKEFLAGS!=echo -j8`,
-whose value is a shell command's output.
+whose value is a shell command's output, and `MAKEFLAGS?=-j8`, read when nothing is inherited.
 
 ```text
 probe2.py (UX-1632's scratch), make 4.4.1, 12 sleeping jobs, peak at once:
 GNUMAKEFLAGS=-j8 8 (MAKEFLAGS a recipe sees: " -j8 --jobserver-auth=fifo:/tmp/GMfifo1861 -- GNUMAKEFLAGS=-j8")
 MAKEFLAGS!=echo -j8 8
+MAKEFLAGS?=-j8 8 with no MAKEFLAGS inherited (verifier, round 194); under a FIFO pool make 4.4.1 segfaults (rc -11) on it
 ```
 
 ## Decomposition

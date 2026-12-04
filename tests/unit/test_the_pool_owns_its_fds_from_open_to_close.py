@@ -165,7 +165,7 @@ def _interrupt_close(monkeypatch, when: str, k: int) -> None:
     booked, counted = os.close, []
 
     def close(fd):
-        if sys._getframe(1).f_code is not shutdown_mod.PoolShutdown.close.__code__ or len(counted) >= k:
+        if sys._getframe(1).f_code is not shutdown_mod.PoolShutdown._close.__code__ or len(counted) >= k:
             return booked(fd)
         counted.append(fd)
         if len(counted) < k:
@@ -289,9 +289,9 @@ def test_the_walk_draws_each_fault_and_argument_once():
 def test_the_tracer_stops_the_pool_once_and_copies_its_ledger_out_after(tmp_path, monkeypatch):
     steps, real = [], shutdown_mod.PoolShutdown._step
 
-    def step(self, worker, loop, **peers):
+    def step(self, worker, loop, *args, **peers):
         steps.append(loop)
-        return real(self, worker, loop, **peers)
+        return real(self, worker, loop, *args, **peers)
 
     monkeypatch.setattr(shutdown_mod.PoolShutdown, "_step", step)
     ledger = tmp_path / "ledger.jsonl"

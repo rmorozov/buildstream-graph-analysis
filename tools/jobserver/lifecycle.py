@@ -17,7 +17,7 @@ from .admission import AdmissionBroker
 from .audit import AUDITED_ENV, wrapper_audit_owned
 from .broker import Broker
 from .controller import PoolController
-from .shutdown import PoolShutdown
+from .shutdown import PoolShutdown, _teardown_signals
 
 
 def _create(elements: dict, directory: str, into: dict) -> None:
@@ -82,7 +82,8 @@ class Pool:
         return self
 
     def __exit__(self, _kind, error, _trace) -> bool:
-        self._close(error)
+        with _teardown_signals():  # UX-1535: no signal falls between the fds forgotten and the fds closed
+            self._close(error)
         return False
 
     def _dir(self, name: str) -> str:

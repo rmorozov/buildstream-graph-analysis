@@ -149,10 +149,13 @@ static int ledger_row(const char *kind, long tokens)
     put(row, &n, "\",\"pidns\":\"");
     put_json(row, &n, g_pidns);
     put(row, &n, "\"");
-    const char *start = getenv("BGA_TOKEN_START"); /* UX-1534: `_common.sh`'s `/proc/$$/stat` starttime, this pid's */
-    if (start && *start && strlen(start) < 20 && strspn(start, "0123456789") == strlen(start)) {
+    char me[32]; /* UX-1534: `_common.sh` exports `pid:starttime`; an ancestor's pid, or no number, writes none */
+    snprintf(me, sizeof me, "%ld:", (long)getpid());
+    const char *start = getenv("BGA_TOKEN_START");
+    const char *digits = start && strncmp(start, me, strlen(me)) == 0 ? start + strlen(me) : "";
+    if (*digits >= '1' && *digits <= '9' && strlen(digits) < 19 && strspn(digits, "0123456789") == strlen(digits)) {
         put(row, &n, ",\"start\":");
-        put(row, &n, start);
+        put(row, &n, digits);
     }
     put(row, &n, ",\"element\":\"");
     const char *element = getenv("BST_TRACE_ELEMENT");

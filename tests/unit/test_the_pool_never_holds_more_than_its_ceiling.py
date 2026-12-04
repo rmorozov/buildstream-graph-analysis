@@ -397,9 +397,12 @@ def test_a_reused_pids_release_closes_its_own_hold_in_both_readers(tmp_path):
     assert (holds["ninja"]["open"], holds["make"]["open"]) == (1, 0)
 
 
-def test_the_real_helper_writes_its_own_start_time_on_both_rows(tmp_path):
-    """UX-1534: `_common.sh` reads `/proc/$$/stat`'s starttime and `bga-token`, exec'd in that pid, writes it on
-    its `acquire` and `release`: the tail keys the holder by it, and the release closes that key."""
+#: An ancestor's export, as a wrapper above this one leaves it: `pid:start` of this test's own process.
+ANCESTOR = f"{os.getpid()}:{audit_mod._start_time(os.getpid())}"
+
+
+def _helper_in_sh(tmp_path, prelude):
+    """`bga-token run` exec'd by `sh` after `prelude`, holding 2 tokens until its stdin gets a line."""
     helper = token_fault.build_helper()
     if helper is None:
         pytest.fail("this tree's token.c did not build")
@@ -408,9 +411,26 @@ def test_the_real_helper_writes_its_own_start_time_on_both_rows(tmp_path):
     fd = os.open(vault, os.O_RDWR | os.O_NONBLOCK)
     os.write(fd, b"++")
     env = {"PATH": os.environ["PATH"], "MAKEFLAGS": f"-j3 --jobserver-auth=fifo:{vault}"}
-    env |= {"BST_TRACE_JOBSERVER_LEDGER": str(ledger), "BGA_TOKEN_START": "1"}  # an ancestor's, overwritten
-    script = f'. "{COMMON_SH}"; exec "$0" run --tool ninja --cap 2 --budget-ms 1000 -- sh -c "read line"'
-    child = subprocess.Popen(["sh", "-c", script, helper], env=env, stdin=subprocess.PIPE)
+    env |= {"BST_TRACE_JOBSERVER_LEDGER": str(ledger), "BGA_TOKEN_START": ANCESTOR}
+    script = f'{prelude}; exec "$0" run --tool ninja --cap 2 --budget-ms 1000 -- sh -c "read line"'
+    return ledger, subprocess.Popen(["sh", "-c", script, helper], env=env, stdin=subprocess.PIPE), fd
+
+
+@pytest.mark.parametrize("prelude", [":", "export BGA_TOKEN_START=$$:0123", "export BGA_TOKEN_START=$$:"])
+def test_the_real_helper_writes_no_start_it_cannot_vouch_for(tmp_path, prelude):
+    """UX-1534 review: an ancestor's `pid:start`, a start with a leading zero, or none, writes no `start` - never a
+    live holder judged gone on another process's start, nor a row JSON cannot read."""
+    ledger, child, fd = _helper_in_sh(tmp_path, prelude)
+    child.communicate(b"\n", timeout=10)
+    os.close(fd)
+    rows = _rows(ledger, "acquire") + _rows(ledger, "release")
+    assert [row["event"] for row in rows] == ["acquire", "release"] and not any("start" in row for row in rows)
+
+
+def test_the_real_helper_writes_its_own_start_time_on_both_rows(tmp_path):
+    """UX-1534: `_common.sh` reads `/proc/$$/stat`'s starttime and `bga-token`, exec'd in that pid, writes it on
+    its `acquire` and `release`: the tail keys the holder by it, and the release closes that key."""
+    ledger, child, fd = _helper_in_sh(tmp_path, f'. "{COMMON_SH}"')
     try:
         while not _rows(ledger, "acquire"):
             assert child.poll() is None, "the helper exited before its acquire row"

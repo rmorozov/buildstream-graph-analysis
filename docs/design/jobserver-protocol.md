@@ -40,7 +40,7 @@ A holder is keyed `(pid, inv, pidns, start)`: a pid is unique only inside its
 sandbox's pid namespace, so `inv` (the invocation) and `pidns` travel with
 every row that opens or closes it. `UX-1534` (version 5): `start` is the process's
 `/proc/<pid>/stat` starttime, which `_common.sh` reads for `$$` and passes as
-`BGA_TOKEN_START` to the `bga-token` it execs in that pid; a pid and namespace
+`BGA_TOKEN_START=<pid>:<start>` to the `bga-token` it execs in that pid (another pid's is ignored); a pid and namespace
 both recycled are another holder. A row without `start` (no `/proc`) keys
 `(pid, inv, pidns)`. A holder is gone when `kill(pid, 0)`
 finds no process (or finds a zombie, state `Z`, which holds no token), or a host

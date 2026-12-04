@@ -66,28 +66,44 @@ $ python3 -m pytest -n 1 -q tests/unit/test_a_dead_vault_holders_key_reused_by_t
 2 passed in 0.72s
 ```
 
-`_common.sh` reads `/proc/$$/stat` field 22 with builtins and exports it as `BGA_TOKEN_START`; `token.c`,
-exec'd in that pid, writes it as `start` on every row (8 lines: a getenv, a digits check, the field).
-`audit._row_key` and `ledger._holder_key` key `(pid, inv, pidns, start)`, or the old three without one;
-`_holder_fields` repeats it on `leaked` and `closed`; `_gone_holders` also judges a host holder gone when its
-pid answers with another start (`_restarted`). The pin is now
-`test_a_vault_bound_sandbox_key_reused_whole_keeps_the_dead_holder_owed`: vault 3, final row balanced. The
-harness client writes its start (`stamped`, on by default; the walk's odd seeds write none, as a helper with no
-`/proc`); the UX-1532/1533 schedules run `stamped=False`, the reuse they pin being a start-less row's. Protocol
-version 5; `BGA_TOKEN_START` has its row in `docs/guides/cli.md`.
+`_common.sh` reads `/proc/$$/stat` field 22 with builtins and exports `BGA_TOKEN_START=<pid>:<start>`;
+`token.c`, exec'd in that pid, writes `start` on every row only when the pid is its own and the start has no
+leading zero (9 lines). `audit._row_key` and `ledger._holder_key` key `(pid, inv, pidns, start)`, or the old
+three without one; `_holder_fields` repeats it; `_gone_holders` also judges a host holder gone when its pid
+answers with another start (`_restarted`). The harness client writes its start (`stamped`; the walk's odd seeds
+write none); the UX-1532/1533 schedules run `stamped=False`. Protocol version 5; `BGA_TOKEN_START` has its row
+in `docs/guides/cli.md`.
 
-### Mutations verified red and reverted (5)
+### Review hold (verifier F3, F4; re-measured after merging track B, 121 tests in the two files)
+
+```text
+# F4 at 599318655: r3.py (an inherited start), r7.py (`BGA_TOKEN_START=0123`), scratchpad p/
+row pid 2201 start 73067 real start 73095 alive True
+judged gone while alive: [((2201, '', 'pid:[4026531836]', 73067), 'ninja', 2, '')]
+file 0123 rc 0 vault back 2 start fields ['BAD JSON: ,"start":0123,"element', 'BAD JSON: ...']
+# after: r3 `start None`, `judged gone while alive: []`; r7 every start field `absent`
+$ python3 -m tests.jobserver_harness 0 4500; python3 -m tests.jobserver_harness 4500 9000
+0 red of 4500
+0 red of 4500
+```
+
+F3: after `UX-1552`, a start-less reused sandbox key keeps the dead hold too, so `stamped=False` alone no longer
+reddens this file's pin or `UX-1544`'s replays; the start alone separates the host shape whose pid a live
+process holds (A1). The sandbox pins redden with both separators gone (A1b).
 
 | # | mutation | reddened |
 |---|---|---|
-| A1 | no client writes a start (`self.stamped = False`) | the pin, the live-pid test, both UX-1544 replays; 4 failed, 94 passed |
-| A2 | liveness ignores the start (`_restarted` returns False) | `test_a_dead_host_holders_pid_held_by_a_live_process_is_refunded`; 1 failed, 96 passed |
-| A3 | `ledger._holder_key` drops the start | `test_a_reused_pids_release_closes_its_own_hold_in_both_readers`; 1 failed, 96 passed |
-| A4 | `_common.sh` sets no start of its own (the inherited `1` stays) | `test_the_real_helper_writes_its_own_start_time_on_both_rows`; 1 failed, 96 passed |
-| A5 | `token.c` writes no start | the same test, `KeyError: 'start'`; 1 failed, 96 passed |
+| A1 | no client writes a start (`self.stamped = False`) | `test_a_dead_host_holders_pid_held_by_a_live_process_is_refunded`; 1 failed, 120 passed |
+| A1b | A1, and a sandbox acquire overwrites its key (`UX-1532`'s rule) | the pin, both `UX-1544` replays (`0 of a 2`, `0 of a 3`); 12 failed, 109 passed |
+| A2 | liveness ignores the start (`_restarted` returns False) | the live-pid test; 1 failed, 120 passed |
+| A3 | `ledger._holder_key` drops the start | `test_a_reused_pids_release_closes_its_own_hold_in_both_readers`; 1 failed, 120 passed |
+| A4 | `_common.sh` sets no start (the ancestor's `pid:start` stays) | `test_the_real_helper_writes_its_own_start_time_on_both_rows`; 1 failed, 120 passed |
+| A5 | `token.c` writes no start | the same test; 1 failed, 120 passed |
+| A6 | `token.c` takes any pid's start | `test_the_real_helper_writes_no_start_it_cannot_vouch_for[:]`; 1 failed, 120 passed |
+| A7 | `token.c` takes a leading zero | `..._cannot_vouch_for[export BGA_TOKEN_START=$$:0123]`; 1 failed, 120 passed |
 
-Rejected: dropping the start in `audit._row_key` alone reddens 30 (the harness's key disagrees with the
-reader's: "a key no client wrote"), which is not the claim; A1 drops it on both sides.
+Rejected: dropping the start in `audit._row_key` alone reddens 38 of 121 ("a key no client wrote": the harness
+and the reader disagree), not the claim.
 
 ### Deviation from the Required Fix
 

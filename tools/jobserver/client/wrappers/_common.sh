@@ -576,48 +576,91 @@ bga_dtlto() {
     return 1
 }
 
-# bga_dtlto_scan args...: the argv and, through every @-word (a quote stripped), each @file's text - no tokenizing: the
-# substring `thinlto-distributor` anywhere means a distributor of the user's own, and the pin stays (1); 64 files at most.
+# bga_dtlto_scan args...: the argv and each @file it reaches (64 at most), every `"`, `'` and `\` dropped and nothing
+# tokenized: `thinlto-distributor` anywhere, or an @-reference no reading of which opens, keeps the pin (1).
 bga_dtlto_scan() {
-    bga_f0=$- bga_seen=' ' bga_files=0 bga_pending=
+    bga_seen=' ' bga_files=0 bga_pending=
     for bga_a do
         bga_dtlto_word "$bga_a" || return 1
-        case $bga_a in @?*) bga_dtlto_queue "${bga_a#@}" ;; esac
+        case $bga_a in @?*) bga_t=${bga_a#@} bga_q=1; bga_dtlto_ref . || return 1 ;; esac
     done
     while [ -n "$bga_pending" ]; do
         bga_cur=${bga_pending%%"
 "*}
         bga_pending=${bga_pending#*"
 "}
-        [ -f "$bga_cur" ] && [ -r "$bga_cur" ] || continue
         bga_files=$((bga_files + 1))
         if [ "$bga_files" -gt 64 ]; then
             echo "bga: $bga_tool: DTLTO not used: more than 64 @files: the pin stays" >&2
             return 1
         fi
-        set -f
+        bga_dir=${bga_cur%/*}
+        [ "$bga_dir" != "$bga_cur" ] || bga_dir=.
         while IFS= read -r bga_l || [ -n "$bga_l" ]; do
-            bga_dtlto_word "$bga_l" || { case $bga_f0 in *f*) ;; *) set +f ;; esac; return 1; }
-            for bga_w in $bga_l; do
-                bga_w=${bga_w#[\"\']}
-                case $bga_w in
-                    @?*)
-                        bga_w=${bga_w#@}
-                        bga_dtlto_queue "${bga_w%[\"\']}" ;;
-                    -thinlto-remote-compiler | --thinlto-remote-compiler | -thinlto-remote-compiler=* | --thinlto-remote-compiler=*) bga_given=1 ;;
+            bga_dtlto_word "$bga_l" || return 1
+            bga_t=" $bga_s"
+            while :; do
+                case $bga_t in
+                    *[[:space:]]@[![:space:]]*) bga_t=${bga_t#*[[:space:]]@} ;;
+                    *) break ;;
                 esac
+                case $bga_t in [[:space:]]*) continue ;; esac
+                bga_dtlto_ref "$bga_dir" || return 1
             done
         done <"$bga_cur"
-        case $bga_f0 in *f*) ;; *) set +f ;; esac
     done
 }
 
-# One argv word or @file line: `thinlto-distributor` in it (`-arg`, quoted, single dash, split) is the user's own - 1.
+# One argv word or @file line, its quotes and backslashes dropped into `bga_s` (`bga_q` 1 if it had any):
+# `thinlto-distributor` in it is the user's own (1); `thinlto-remote-compiler` but its `-arg` forms, the user's compiler.
 bga_dtlto_word() {
-    case $1 in
+    bga_s=$1 bga_q=0
+    case $bga_s in *[\"\'\\]*) bga_q=1 ;; esac
+    if [ "$bga_q" = 1 ]; then
+        bga_o=
+        while :; do
+            case $bga_s in
+                *[\"\'\\]*)
+                    bga_o=$bga_o${bga_s%%[\"\'\\]*}
+                    bga_s=${bga_s#*[\"\'\\]} ;;
+                *) break ;;
+            esac
+        done
+        bga_s=$bga_o$bga_s
+    fi
+    case $bga_s in
         *thinlto-distributor*) echo "bga: $bga_tool: DTLTO not used: the link line names a thinlto-distributor of its own: the pin stays" >&2; return 1 ;;
-        -thinlto-remote-compiler | --thinlto-remote-compiler | -thinlto-remote-compiler=* | --thinlto-remote-compiler=*) bga_given=1 ;;
     esac
+    bga_t=$bga_s
+    while :; do
+        case $bga_t in
+            *thinlto-remote-compiler*) bga_t=${bga_t#*thinlto-remote-compiler} ;;
+            *) return 0 ;;
+        esac
+        case $bga_t in -arg* | -prepend-arg*) ;; *) bga_given=1 ;; esac
+    done
+}
+
+# The @-reference starting `bga_t` from a file in dir $1: its first word, and on a line that had quotes or backslashes
+# every longer run to the line's end too, each from the cwd and from $1; every one that opens is read; none - 1.
+bga_dtlto_ref() {
+    bga_c= bga_r=$bga_t bga_hit=0
+    while :; do
+        bga_w=${bga_r%%[[:space:]]*}
+        bga_c=$bga_c$bga_w
+        bga_r=${bga_r#"$bga_w"}
+        if [ -f "$bga_c" ] && [ -r "$bga_c" ]; then bga_dtlto_queue "$bga_c"; bga_hit=1; fi
+        case $bga_c in
+            /*) ;;
+            *) if [ "$1" != . ] && [ -f "$1/$bga_c" ] && [ -r "$1/$bga_c" ]; then bga_dtlto_queue "$1/$bga_c"; bga_hit=1; fi ;;
+        esac
+        [ "$bga_q" = 1 ] && [ -n "$bga_r" ] || break
+        bga_c=$bga_c${bga_r%"${bga_r#?}"}
+        bga_r=${bga_r#?}
+    done
+    [ "$bga_hit" = 1 ] && return 0
+    echo "bga: $bga_tool: DTLTO not used: @${bga_t%%[[:space:]]*} cannot be opened: the pin stays" >&2
+    return 1
 }
 
 # A file once: its resolved path is the key, so a cycle or a second name for one file is read a single time.

@@ -101,9 +101,12 @@ def _token_rows(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterat
 
 
 def _holder(row: dict, pid, inv: str) -> tuple:
-    """`(pid, inv, pidns)`; a relay's key carries its pipe too (UX-1543), so its rows add."""
+    """`(pid, inv, pidns)`; a relay's key carries its pipe too (UX-1543), a DTLTO distributor's its tool (UX-1651),
+    so their one-token rows add."""
     holder = (pid, inv, str(row.get("pidns") or ""))
-    return holder if row.get("subpool") is None else (*holder, str(row["subpool"]))
+    if row.get("subpool") is not None:
+        return (*holder, str(row["subpool"]))
+    return (*holder, "dtlto") if row.get("tool") == "dtlto" else holder
 
 
 def tokens_by_element(ledger_rows: Iterable, pid_to_element: dict) -> tuple:

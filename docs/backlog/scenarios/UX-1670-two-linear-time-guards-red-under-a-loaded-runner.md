@@ -1,6 +1,6 @@
 # UX-1670: two linear-time guards red under a loaded runner
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the merge steward, PR 372's `test (3.12)` job run 47378419468, twice, 2026-12-04 | **Serves:** R4 | **Topic:** guards | **Area:** tests | **Shape:** bounded | **Reading:** runner
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the merge steward, PR 372's `test (3.12)` job run 47378419468, twice, 2026-12-04 | **Serves:** R4 | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** runner:test
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

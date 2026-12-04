@@ -13,6 +13,13 @@ only on return, so `admission.unsent` stays 3 where the truth is 2. A real storm
 final rows still withhold (`finals3.py 2356`: `balanced: null`, `unknown: STOP_RAISED`), so the stale figure is read
 only by the harness's quiescent books check; the docstring "returned, never raised" is false for `BaseException`.
 
+## Decomposition
+
+surfaces: `_put_tokens` and `_send_home` in `tools/jobserver/_io.py`; the harness's books check
+guards: a KeyboardInterrupt after a short write, at each `os.write` of a multi-byte refund
+gap: a raise between two writes loses `written`; the harness then counts a stale `unsent`
+track: judgement — book per write in the pool, or skip a raised worker in the harness
+
 ## Required Fix
 
 Book each landed write before the next one can raise, so `unsent` is true after a `KeyboardInterrupt` out of

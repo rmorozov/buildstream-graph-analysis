@@ -12,6 +12,13 @@ token goes unclaimed (`tools/jobserver/broker.py:252`), and `_expire_unclaimed` 
 `sandbox_exit` while client c11 still holds it: a minted token. The ledger tail stops refunding after a restart
 (`UX-1642`); the decisions reader has no such gate. 1 of 5001 seeds (0..5000).
 
+## Decomposition
+
+surfaces: the decisions reader and `_expire_unclaimed` in `tools/jobserver/broker.py`
+guards: a decisions.jsonl truncate or replace between a client's decision row and the broker's read, with a twin sandbox
+gap: the ledger tail gates refunds after a restart; the decisions reader does not
+track: judgement — what proves a token unheld once the decisions are lost
+
 ## Required Fix
 
 After the decisions reader restarts on a truncate or a replace, `_expire_unclaimed` refunds nothing it cannot prove

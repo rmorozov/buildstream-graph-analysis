@@ -78,7 +78,7 @@ task file, which is the only place it ever lived twice.
 | UX-1648 | [the harness injects a KeyboardInterrupt on a thread no real signal reaches](UX-1648-the-harness-injects-a-keyboardinterrupt-on-a-thread-no-real-signal-reaches.md) | guards | Medium | R4 | 🔴 Not Started |
 | UX-1649 | [a SIGINT storm with a second thread alive leaves the teardown's mask blocked](UX-1649-a-sigint-storm-with-a-second-thread-alive-leaves-the-teardowns-mask-blocked.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1650 | [a SIGINT between two writes of `_put_tokens` leaves `_send_home`'s books stale](UX-1650-a-sigint-between-two-writes-of-put-tokens-leaves-send-home-books-stale.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1653 | [DTLTO is read against the static pin and no jobserver on a real ThinLTO element](UX-1653-dtlto-is-read-against-the-pin-on-a-real-thinlto-element.md) | capture | Medium | R5, R1 | 🔴 Not Started |
+| UX-1653 | [DTLTO is read against the static pin and no jobserver on a real ThinLTO element](UX-1653-dtlto-is-read-against-the-pin-on-a-real-thinlto-element.md) | capture | Medium | R5, R1 | 🟡 In Progress |
 | UX-1655 | [a SIGINT storm on the main thread stops the pool with no broker verdict and no reason](UX-1655-a-sigint-storm-on-the-main-thread-stops-the-pool-with-no-broker-verdict-and-no-reason.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1656 | [a truncated decisions file lets the broker refund a token a live client holds](UX-1656-a-truncated-decisions-file-lets-the-broker-refund-a-token-a-live-client-holds.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1657 | [a dead zero-token holder is never closed](UX-1657-a-dead-zero-token-holder-is-never-closed.md) | capture | Low | R4 | 🔴 Not Started |

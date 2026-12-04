@@ -14,6 +14,13 @@ retries. `poolstorm5.py`: 5 of 136 real storms ended with no broker final row an
 real `os.kill`s) reproduces it every run; mode `none` writes both rows. This is the signature `UX-1648` attributed to
 an unreachable thread: the stopper is the main thread and a real signal reaches it.
 
+## Decomposition
+
+surfaces: `_teardown_signals`, `PoolShutdown._step` and `Pool.__exit__` in `tools/jobserver/shutdown.py`
+guards: SIGINT as the guard is built, in `Broker.stop`, and at the error-row append, on the main thread
+gap: an `early` signal leaves the block unguarded and `_begun` blocks the retry
+track: judgement — which step owns the retry after a raise at its own error row
+
 ## Required Fix
 
 Stop ends in a verdict or a reason under any SIGINT sequence: an `early` signal keeps the block guarded, and a raise

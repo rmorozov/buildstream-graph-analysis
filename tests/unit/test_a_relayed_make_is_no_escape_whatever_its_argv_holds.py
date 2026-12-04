@@ -17,7 +17,13 @@ import pytest
 
 from bga import anonymize, disclosure, findings
 from tests import jobserver_peak
-from tests.unit.test_a_makes_own_width_is_a_ceiling_inside_the_pool import _env, _makefile, _pool, helper, make44  # noqa: F401
+from tests.unit.test_a_makes_own_width_is_a_ceiling_inside_the_pool import (  # noqa: F401
+    _env,
+    _makefile,
+    _pool,
+    helper,
+    make44,
+)
 from tools import bst_native_build_tracer as tracer
 from tools.native_trace import pool_escapes
 
@@ -196,6 +202,47 @@ def test_a_make_on_a_relays_pipe_is_never_an_escape_by_its_words():
     assert _fold([root, on_relay], {(1, 9): 8}) == {}
     [row] = _fold([root, (2, 1, on_relay[2], "3,4@1:1", None)])["e.bst"]
     assert (row["width"], row["argv"]) == (8, "unframed"), row
+
+
+def test_an_escape_whose_argv_is_unread_names_no_make():
+    """UX-1561, breaker 185c's one row: an unread argv and bga's nested relay read alike, so no make and no `-jN`."""
+    root, unread = (
+        (1, 0, "sh -c make", "3,4@1:1", "whole"),
+        [(2, 1, "", "3,4@1:1", "unread"), (3, 2, "", "6,7", "unread")],
+    )
+    escapes = _fold([root, *unread])
+    assert [(r["cmd"], r["argv"], r["width"], r["foreign_auths"]) for r in escapes["e.bst"]] == [
+        ("", "unread", None, ["6,7"])
+    ]
+    [found] = findings._pool_escape_finding({"jobserver_escapes": escapes})
+    said = " ".join([found["title"], *found["detail"], found["step"]["text"]])
+    assert "make of their own" not in said and "-jN" not in said and "argv the hook could not read" in said, said
+    assert "/proc mounted" in found["step"]["text"] and "file descriptors" in found["step"]["text"], found["step"]
+
+
+def test_mixed_escapes_count_the_makes_apart_from_the_unread():
+    """UX-1561: two elements with only an unread row and one with `make -j8` - one make, two unread, in 100 characters."""
+    root = (1, 0, "sh -c make", "3,4@1:1", "whole")
+    unread = _fold([root, (2, 1, "", "3,4@1:1", "unread"), (3, 2, "", "6,7", "unread")])["e.bst"]
+    named = _fold([root, (2, 1, "make -j8", "3,4@1:1", "whole")])["e.bst"]
+    [mixed] = findings._pool_escape_finding({"jobserver_escapes": {"a.bst": unread, "b.bst": named, "c.bst": unread}})
+    title = mixed["title"]
+    assert title.startswith("3 elements left the jobserver pool: 1 for a make of its own") and len(title) <= 100
+    assert title.endswith(", 2 with argv unread") and "-jN b.bst" in mixed["step"]["text"], title
+    assert "could not read" in mixed["detail"][0] and "`make -j8` (width 8)" in mixed["detail"][1], mixed
+
+
+def test_a_pool_started_by_no_make_names_its_program_and_no_jn():
+    """Breaker, round 189: `python3 setup.py` minting a pool of its own read "a make of their own", step "-jN"."""
+    root = (1, 0, "sh -c build", "5,5@1:1", "whole")
+    rows = [root, (2, 1, "python3 setup.py", "5,5@1:1", "whole"), (3, 2, "cc", "7,7@1:5", "whole")]
+    [found] = findings._pool_escape_finding({"jobserver_escapes": _fold(rows)})
+    said = " ".join([found["title"], *found["detail"], found["step"]["text"]])
+    assert "make" not in said and "-jN" not in said, said
+    assert "started a pool of its own" in found["title"] and "`python3 setup.py`" in found["step"]["text"], found
+    rows[1] = (2, 1, "/usr/bin/gmake -C sub", "5,5@1:1", "whole")
+    [made] = findings._pool_escape_finding({"jobserver_escapes": _fold(rows)})
+    assert "make of" in made["title"] and "-jN" in made["step"]["text"], made
 
 
 CURL = "curl -H {} https://example.org/a"

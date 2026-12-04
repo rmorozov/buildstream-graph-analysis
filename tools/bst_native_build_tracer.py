@@ -1832,7 +1832,7 @@ def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None)
     """UX-1542: `{element: [escape, ...]}` (`pool_escapes`), or None when no START carried `jsauth=`.
 
     UX-1543: a relay's pipe, named by its ledger rows, is inside the pool."""
-    fold = pool_escapes.Fold(pool_escapes.relay_subpools(iter_jsonl_rows(ledger_path)))  # streamed, never listed
+    fold = pool_escapes.Fold(pool_escapes.relay_subpools(iter_jsonl_rows(ledger_path)), pool_escapes.SLACK)
     try:
         with _open_maybe_gzipped(raw_log_path) as handle:
             for line in handle:
@@ -10523,7 +10523,9 @@ def _looks_mis_split(record: dict) -> bool:
     return "--" in command[1:]
 
 
-def format_untraced_build_warning(process_count: int, sandbox_tasks: Optional[int]) -> Optional[str]:
+def format_untraced_build_warning(
+    process_count: int, sandbox_tasks: Optional[int], report: Optional[dict] = None
+) -> Optional[str]:
     """A Plane 2 capture that saw nothing while sandboxes ran, said loudly.
 
     `UX-405`: the shape this exists for traced **0 of 87** processes and
@@ -10541,17 +10543,14 @@ def format_untraced_build_warning(process_count: int, sandbox_tasks: Optional[in
     """
     if process_count or not sandbox_tasks:
         return None
+    from .bst_untraced_cause import untraced_cause
+
+    cause = untraced_cause(report or {})
     return (
         f"\nPLANE 2 CAPTURED NOTHING: the build ran {sandbox_tasks} sandbox "
         f"task(s) and the hook recorded 0 processes, so this snapshot has no "
         f"second plane - every per-element CPU, memory and binary figure "
-        f"below is absent rather than zero.\n"
-        f"  What produces this: the bwrap shim was never reached. Check that "
-        f"`bwrap` resolves to bga's shim inside the build (a `PATH` bga "
-        f"cannot control, a sandbox that resets the environment), and re-run "
-        f"with --diagnose - it records what the shim received, and an "
-        f"invocation count of 0 separates 'never called' from 'called and "
-        f"failed'."
+        f"below is absent rather than zero.\n" + cause
     )
 
 
@@ -11637,7 +11636,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             # `UX-405`: after the report, on stderr, so it survives a
             # `> report.txt` and is the last thing a terminal shows.
             untraced = format_untraced_build_warning(
-                report.get("process_count") or 0, count_build_tasks(wrapped_log_path)
+                report.get("process_count") or 0, count_build_tasks(wrapped_log_path), report
             )
             if untraced:
                 print(untraced, file=sys.stderr)

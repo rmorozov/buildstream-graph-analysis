@@ -1,8 +1,8 @@
 # UX-1538: the capture's no-plane-2 diagnosis says the shim was never reached when a static sysroot ran it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the UX-1523 CI investigation | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the UX-1523 CI investigation | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
-**Guard:** none — open; the fixture lands with the fix
+**Guard:** tests/unit/test_a_static_sysroot_is_not_called_a_missed_shim.py
 
 ## Motivation
 
@@ -28,3 +28,15 @@ Making the hook see static applets. The verdict's exit status.
 The fixture prints no "never reached" text and names the static-applet case. Mutation: restore the old sentence (red).
 
 ## Outcome
+
+Gap measured: with 0 hook processes and the shim attributed, `format_untraced_build_warning` printed "the bwrap shim was never reached" unconditionally.
+
+Close measured: the function takes the report; `bst_untraced_cause.untraced_cause` counts the shim as run when `invocation_correlation` has resolved + ambiguous + unmatched > 0 (the attribution line's total) and then says "the shim ran in N sandbox(es) and the hook recorded nothing - most likely a static (busybox-style) sysroot", naming a hook .so load failure and an unwritable BST_TRACE_LOG as reading the same. Otherwise the old text. The verdict and exit status are untouched. `dev_sizes.py --check` exits 0; `docs/guides/real-project.md` troubleshooting updated.
+
+| mutation | red |
+|---|---|
+| count only `resolved` in `shim_ran_count` | `test_an_ambiguous_or_unmatched_invocation_is_still_a_shim_that_ran` (1 failed, 5 passed) |
+| `main()` passes `None` for the report | `test_main_hands_the_report_to_the_warning` (1 failed, 5 passed) |
+| invert the `if not sandboxes` branch (old text always for a ran shim) | 4 failed, 2 passed |
+
+Deviation: the cause text and witness live in a new `tools/bst_untraced_cause.py` because `dev_sizes.py` allows `bst_native_build_tracer.py` no growth in file lines.

@@ -3210,12 +3210,22 @@ def run_traced_build(
                     interrupted = True
                 finally:
                     # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
-                    _write_pool_status(
-                        pool.stop(),
-                        (jobserver_status_path, broker_status_path, admission_status_path),
-                        (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
-                    )
-                    copy_out()
+                    halted = None
+                    try:
+                        pool.stop()
+                    except BaseException as raised:  # UX-1537: the status and the copy land first, then this
+                        halted = raised
+                    try:
+                        if pool.stopped is not None:
+                            _write_pool_status(
+                                pool.stopped,
+                                (jobserver_status_path, broker_status_path, admission_status_path),
+                                (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
+                            )
+                    finally:
+                        copy_out()
+                    if halted is not None:
+                        raise halted
                     # UX-883: the elements UX-878's compiler-safe scrub silently
                     # narrowed - named here, before `Pool` removes
                     # the FIFO whose dirname the probe cache is keyed under.

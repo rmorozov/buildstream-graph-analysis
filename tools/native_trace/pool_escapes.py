@@ -29,7 +29,8 @@ _LOADER_VALUE_OPTIONS = frozenset(
 )
 _LOADER = re.compile(r"^ld(-linux)?[-.\w]*\.so(\.\d+)*$")
 _MAKES = frozenset({"make", "gmake"})
-_DRIVERS = _MAKES | {"ninja"}
+#: Build drivers by their own name (UX-1556): CMake's `ninja-build`, samurai's `samu`; each child is one job.
+_DRIVERS = _MAKES | {"ninja", "ninja-build", "samu", "samurai"}
 _CLOSED = re.compile(r"^-\d+,-\d+$")
 _DIGITS = re.compile(r"^[0-9]+\Z")  # `$` matches before a final newline: `-j8<NL>` is no width to make
 _SIGNED = re.compile(r"^\+[0-9]")
@@ -266,14 +267,13 @@ def _foreign(proc, subpools=None) -> bool:
 
 
 def _minters(procs: list, subpools=None) -> dict:
+    """The non-foreign parent of each outermost foreign process, and each make with its own width."""
     minted: dict = {}
     for proc in procs:
         if _foreign(proc, subpools):
-            top = proc
-            while _foreign(top["parent"], subpools):
-                top = top["parent"]
-            minter = top["parent"] or top
-            minted[id(minter)] = minter
+            minter = proc["parent"]
+            if not _foreign(minter, subpools):
+                minted[id(minter)] = minter
         elif proc["root"]["word"] is not None and proc["word"] is not None:
             on_relay = proc["ident"] is not None and proc["ident"] in (subpools or {})  # its width is the relay's
             if not on_relay and is_make(proc["cmd"], proc["framing"]) and width(proc["cmd"], proc["framing"]):
@@ -322,43 +322,83 @@ def _relayed(procs: list) -> dict:
     }
 
 
-def _last_end(proc):
-    """Its own END, else its subtree's last: a wrapper that exec'd static `bga-token` writes none."""
-    ends = [p["end"] for p in (proc, *_subtree(proc)) if p["end"] is not None]
-    return proc["end"] if proc["end"] is not None else max(ends, default=None)
-
-
 def _is_driver(proc) -> bool:
-    """A make or a ninja: its children are the jobs, each one slot."""
+    """A make, a ninja or a samurai by its program's name: its children are the jobs, each one slot."""
     argv = program_argv(proc["cmd"], proc["framing"])
     return bool(argv) and os.path.basename(argv[0]) in _DRIVERS
 
 
-def _job_spans(job) -> list:
-    """The job's life less its driver descendants' (`sh -c "cd sub && make"`): its slot is their implicit token then."""
-    end = _last_end(job)
-    spans, at = [], job["start"]
+def _merge(intervals) -> list:
+    """Sorted intervals, overlapping or touching ones joined: `_gaps` reads a union the same as its parts."""
+    out: list = []
+    for start, stop in sorted(intervals):
+        if out and start <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], stop))
+        else:
+            out.append((start, stop))
+    return out
+
+
+def _gaps(start, end, driven: list):
+    """`[start, end)` less the driven intervals (each a driver's life: its slot is their implicit token then), and
+    the driven part inside it."""
+    gaps, at = [], start
+    for lo, hi in driven:
+        if lo > at:
+            gaps.append((at, min(lo, end)))
+        at = max(at, hi)
+    if at < end:
+        gaps.append((at, end))
+    return gaps, [(max(lo, start), min(hi, end)) for lo, hi in driven if max(lo, start) < min(hi, end)]
+
+
+def _clip(spans, cover: list) -> list:
+    return [(max(a, lo), min(b, hi)) for a, b in spans for lo, hi in cover if max(a, lo) < min(b, hi)]
+
+
+def _slot_spans(start, end, fixed: list, open_at, beside) -> list:
+    """A non-driver's slot: its life (to its subtree's last END) less its driver descendants', and while one runs,
+    its other children's own slots (`+$(MAKE) & tool; wait`: the tool runs beside the sub-make's jobs)."""
     if end is None:
-        return spans
-    driven = sorted((q["start"], _last_end(q) or end) for q in _subtree(job) if _is_driver(q))
-    for start, stop in driven:
-        if start > at:
-            spans.append((at, min(start, end)))
-        at = max(at, stop)
-    return [*spans, (at, end)] if at < end else spans
+        return []
+    driven = _merge([*fixed, (open_at, end)]) if open_at is not None else fixed
+    gaps, cover = _gaps(start, end, driven)
+    return [*gaps, *_clip(beside, cover)] if cover else gaps
 
 
-def _jobs_peak(under: list):
-    """The most jobs at once: a driver's children that are no driver themselves (`_job_spans`); else the leaves."""
+def _slots(procs: list) -> dict:
+    """`{id: slot spans}` for every non-driver, bottom-up in one pass (parents START before their children)."""
+    last, sub, drv, spans = {}, {}, {}, {}
+    for proc in reversed(procs):
+        kids = proc["children"]
+        below = max((sub[id(k)] for k in kids if sub[id(k)] is not None), default=None)
+        sub[id(proc)] = below if proc["end"] is None else max(proc["end"], below if below is not None else proc["end"])
+        last[id(proc)] = proc["end"] if proc["end"] is not None else below
+        fixed = _merge([iv for k in kids for iv in drv[id(k)][0]])
+        open_at = min((drv[id(k)][1] for k in kids if drv[id(k)][1] is not None), default=None)
+        if not _is_driver(proc):
+            beside = [span for k in kids if id(k) in spans for span in spans[id(k)]]
+            spans[id(proc)] = _slot_spans(proc["start"], last[id(proc)], fixed, open_at, beside)
+        elif last[id(proc)] is not None:
+            fixed = _merge([*fixed, (proc["start"], last[id(proc)])])
+        else:
+            open_at = proc["start"] if open_at is None else min(open_at, proc["start"])
+        drv[id(proc)] = (fixed, open_at)
+    return spans
+
+
+def _jobs_peak(under: list, slots: dict):
+    """The most jobs at once: a driver's children that are no driver themselves (`_slot_spans`); else the leaves."""
     jobs = [p for p in under if p["parent"] is not None and _is_driver(p["parent"]) and not _is_driver(p)]
     if not jobs:
         return _peak([p for p in under if not p["children"]])
-    return _spans_peak([span for job in jobs for span in _job_spans(job)])
+    return _spans_peak([span for job in jobs for span in slots[id(job)]])
 
 
 def _classify(procs: list, subpools=None) -> list:
     rows = []
     subpools = {**(subpools or {}), **_relayed(procs)}
+    slots = _slots(procs)
     for minter in _minters(procs, subpools).values():
         under = _subtree(minter)
         parent = minter["parent"]
@@ -367,7 +407,7 @@ def _classify(procs: list, subpools=None) -> list:
         wall_us = _wall_us(minter, [p for p in under if p["end"] is not None])
         work_us = sum(p["cpu_us"] for p in measured) if len(measured) == len(under) else None
         argv_width = width(minter["cmd"], minter["framing"])
-        used = argv_width if isinstance(argv_width, int) else _jobs_peak(under)
+        used = argv_width if isinstance(argv_width, int) else _jobs_peak(under, slots)
         useful, saving = gain_bound(work_us, wall_us, used)
         rows.append(
             {

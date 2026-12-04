@@ -224,6 +224,7 @@ class TestLeaks:
             "tokens": 2,
             "t": leaked[0]["t"],
             "seq": 1,
+            "of": "",
         }
         assert broker.leaks == 1
         assert broker.tokens_refilled == 2
@@ -269,6 +270,7 @@ class TestLeaks:
             "element": None,
             "t": leaked[0]["t"],
             "seq": 1,  # UX-1533: the acquire it closes
+            "of": "",  # UX-1552: its holds' element
         }
 
 
@@ -310,6 +312,7 @@ class TestExclusiveAudit:
             "element": None,
             "t": rows[0]["t"],
             "seq": 1,
+            "of": "",
         }
 
 

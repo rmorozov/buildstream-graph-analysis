@@ -111,16 +111,8 @@ class _HolderTail:
             elif event == "release" and holds:  # a release closes the newest acquire alone
                 self.holds[key] = holds[:-1] if not relay else _less_newest(holds, tokens)  # UX-1543: one token each
             elif event in ("leaked", "closed") and holds:
-                bound = row.get("seq")
-                reach = bound if isinstance(bound, int) and not isinstance(bound, bool) else holds[-1][0]
-                short = row.get("shortfall") if event == "leaked" else None
-                short = short if isinstance(short, int) and short > 0 else 0
-                partial = short > 0
-                closed = [h for h in holds if h[0] <= reach] if partial else _covered(holds, reach, row.get("tokens"))
-                kept = holds[len(closed) :]
-                if closed and partial:  # UX-1457: a partial refill still owes the rest
-                    kept.insert(0, (closed[-1][0], short, closed[-1][2], closed[-1][3]))
-                if not closed:
+                kept = _closing(holds, row, event)
+                if kept is None:
                     return
                 self.holds[key] = kept
             else:
@@ -138,19 +130,50 @@ class _HolderTail:
             return
         self.outstanding[key] = (holds[-1][2], sum(hold[1] for hold in holds), holds[-1][3])
 
+    def scope(self, key: tuple) -> list:
+        """UX-1552 F1: the key's holds an audit refunds - the newest's own `element`, never a reused key's
+        other sandbox's, whose exit refund paid it."""
+        holds = self.holds.get(key, [])
+        return [hold for hold in holds if hold[3] == holds[-1][3]]
+
     def close(self, key: tuple, holds: list) -> dict:
-        """UX-1552: exactly `holds` of `key` closed, whether or not their `closed` row lands; its `seq`."""
+        """UX-1552: exactly `holds` of `key`, one `element`, closed whether or not their row lands; the row's
+        `seq` and `of` - every hold of that element through `seq`, so each reader closes the same ones."""
         self.holds[key] = [hold for hold in self.holds.get(key, []) if hold not in holds]
         self._sync(key)
-        return {"seq": holds[-1][0]}
+        return {"seq": holds[-1][0], "of": holds[-1][3]}
 
     def settle(self, key: tuple, tool: str, owed: int, landed: int) -> dict:
-        """A refill closes its key's holds at once, or leaves them owed the rest, whether or not its row lands;
-        the row's `seq` names the newest acquire it closes (UX-1533)."""
-        holds = self.holds.get(key) or [(0, 0, tool, "")]
-        self.holds[key] = [(holds[-1][0], owed - landed, tool, holds[-1][3])] if landed < owed else []
-        self._sync(key)
-        return {"seq": holds[-1][0]} if holds[-1][0] else {}
+        """A refill closes the key's `scope` at once, or leaves it owed the rest, whether or not its row lands;
+        the row's `seq` names the newest acquire it closes (UX-1533), `of` their element (UX-1552)."""
+        mine = self.scope(key)
+        if not mine:
+            self.holds[key] = [(0, owed - landed, tool, "")] if landed < owed else []
+            self._sync(key)
+            return {}
+        closes = self.close(key, mine)
+        if landed < owed:
+            self.holds[key] = sorted(self.holds.get(key, []) + [(mine[-1][0], owed - landed, tool, mine[-1][3])])
+            self._sync(key)
+        return closes
+
+
+def _closing(holds: list, row: dict, event: str) -> Optional[list]:
+    """The holds a `leaked` or `closed` row leaves open; None when it closes none. UX-1552: those of its `of`
+    element (any, on a row without one), oldest first through its `seq`, as many as its `tokens` cover, at
+    least one - `ledger._Pairing`'s rule; a `shortfall` closes them all and leaves that much owed (UX-1457)."""
+    bound, of = row.get("seq"), str(row.get("of") or "")
+    scope = [hold for hold in holds if "of" not in row or hold[3] == of]
+    reach = bound if isinstance(bound, int) and not isinstance(bound, bool) else holds[-1][0]
+    short = row.get("shortfall") if event == "leaked" else None
+    short = short if isinstance(short, int) and short > 0 else 0
+    closed = [h for h in scope if h[0] <= reach] if short else _covered(scope, reach, row.get("tokens"))
+    if not closed:
+        return None
+    kept = [hold for hold in holds if hold not in closed]
+    if short:
+        kept = sorted(kept + [(closed[-1][0], short, closed[-1][2], closed[-1][3])])
+    return kept
 
 
 def _row_key(row: dict) -> tuple:
@@ -383,7 +406,8 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
             judged.append((key, held))
     if not judged or holders.refresh() is None:  # a dead process wrote its last row before it died
         return []
-    return [(key, *held) for key, held in judged if holders.outstanding.get(key) is held]
+    owed = [(key, held) for key, held in judged if holders.outstanding.get(key) is held]
+    return [(key, held[0], sum(hold[1] for hold in holders.scope(key)), held[2]) for key, held in owed]
 
 
 def _namespace_unsure(key: tuple) -> bool:

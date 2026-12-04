@@ -340,7 +340,7 @@ def test_a_leaked_row_closes_the_acquires_through_its_seq_in_every_reader(tmp_pa
     rows = [first | {"tokens": 1}, {"event": "leaked", "pid": 7, "tokens": 2, "inv": "", "pidns": "h"} | closes]
     with ledger.open("a") as handle:
         handle.write("".join(json.dumps(row) + "\n" for row in rows))
-    assert closes == {"seq": 1}
+    assert closes == {"seq": 1, "of": ""}
     assert tail.refresh() == audit_mod._HolderTail(str(ledger)).refresh() == {(7, "", "h"): ("make", 1, "")}
 
 
@@ -457,6 +457,78 @@ def test_a_closed_rows_token_count_closes_the_same_holds_in_both_readers(tmp_pat
     holds = ledger_mod.summarize_jobserver_holds(ledger_mod.LedgerRows(str(ledger)))["by_tool"]["make"]
     assert audit_mod._HolderTail(str(ledger)).refresh() == {(5, "300", "pid:[9]"): ("make", 1, "a.bst")}
     assert (holds["audited"], holds["open"]) == (1, 1)
+
+
+def test_an_audit_refunds_a_reused_keys_newest_element_alone(tmp_path):
+    """UX-1552 F1 (`r6.py`): m.bst's untagged holder of 3 its exit refund paid, then o.bst's 1 on the key reused;
+    the audit owes o.bst's 1, never 4, and its `leaked` row closes o.bst's hold alone in every reader."""
+    key = {"pid": 6, "inv": "3001", "pidns": "pid:[4026532001]", "tool": "make", "t": 1.0}
+    ledger = tmp_path / "ledger.jsonl"
+    with ledger.open("w", encoding="utf-8") as handle:
+        for tokens, element in ((3, ""), (1, "o.bst")):
+            handle.write(json.dumps({"event": "acquire", "tokens": tokens, "element": element} | key) + "\n")
+    tail, held = audit_mod._HolderTail(str(ledger)), (6, "3001", "pid:[4026532001]")
+    tail.refresh()
+    assert [hold[1] for hold in tail.scope(held)] == [1]
+    with ledger.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"event": "leaked", "tokens": 1} | key | tail.settle(held, "make", 1, 1)) + "\n")
+    holds = ledger_mod.summarize_jobserver_holds(ledger_mod.LedgerRows(str(ledger)))["by_tool"]["make"]
+    assert tail.refresh() == audit_mod._HolderTail(str(ledger)).refresh() == {held: ("make", 3, "")}
+    assert (holds["audited"], holds["open"]) == (1, 1)
+
+
+def test_a_proxied_sandboxs_untagged_holder_is_never_refunded_into_the_next_sandbox(tmp_path, monkeypatch):
+    """UX-1552 F1, walk seed 5191's shape: m.bst's exit refund pays its untagged holder; o.bst reuses the key."""
+    harness = _one(tmp_path, monkeypatch, elements=("m.bst", "o.bst"), stamped=False)
+    harness.start_sandbox("m.bst")
+    harness.admit("m.bst", via=None)
+    harness.tick("broker")  # m.bst granted 3
+    dead = harness.spawn("m.bst", tagged=False)
+    harness.take(dead, 3)
+    harness.acquire(dead)
+    harness.exit_sandbox("m.bst")
+    harness.rng = types.SimpleNamespace(random=lambda: 0.0, choice=lambda freed: freed[0])  # reuse what is freed
+    harness.start_sandbox("o.bst")
+    harness.rng = None
+    harness.admit("o.bst", via=None)
+    harness.tick("broker")  # m.bst's exit refund; o.bst granted
+    holder = harness.spawn("o.bst")
+    assert holder.key == dead.key
+    harness.take(holder, 1)
+    harness.acquire(holder)
+    harness.kill(holder)
+    for _ in range(3):
+        harness.tick("broker")
+    harness.exit_sandbox("o.bst")
+    harness.stop()
+    assert harness.count(harness.vault) == harness.controller.pool
+
+
+@pytest.mark.parametrize(
+    "acquires",
+    [[("b.bst", 2), ("a.bst", 1)], [("a.bst", 1), ("b.bst", 2), ("a.bst", 1)], [("a.bst", 1), ("b.bst", 2)]],
+    ids=["r1-older-hold-closes-second", "probe52-interleaved", "in-order"],
+)
+@pytest.mark.parametrize("exits", [("a.bst",), ("a.bst", "b.bst")])
+def test_a_sandbox_exits_closed_rows_leave_the_same_holds_open_in_every_reader(tmp_path, acquires, exits):
+    """UX-1552 F2: start-less holds of two sandboxes on one key; the broker writes `closed` for the exits; its tail,
+    a fresh tail and the hold summary keep the same holds open, whatever order the holds and exits come in."""
+    broker, _vault, _proxies, ledger = _broker(tmp_path, ("a.bst", "b.bst"))
+    key = {"pid": 5, "inv": "300", "pidns": "pid:[9]", "tool": "make", "t": 1.0}
+    with ledger.open("w", encoding="utf-8") as handle:
+        for element, tokens in acquires:
+            handle.write(json.dumps({"event": "acquire", "tokens": tokens, "element": element} | key) + "\n")
+    broker._unclosed.update(exits)
+    broker._closed_tail()
+    left = [element for element, _ in acquires if element not in exits]
+    by_element = ledger_mod.summarize_jobserver_holds(ledger_mod.LedgerRows(str(ledger)))["by_element"]
+    tails = (broker._holders.refresh(), audit_mod._HolderTail(str(ledger)).refresh())
+    assert {element: group["open"] for element, group in by_element.items() if group["open"]} == (
+        {left[0]: len(left)} if left else {}
+    )
+    assert [tail.get((5, "300", "pid:[9]"), ("", 0, ""))[1] for tail in tails] == [
+        sum(t for e, t in acquires if e in left)
+    ] * 2
 
 
 def _two_sandbox_holders(harness):

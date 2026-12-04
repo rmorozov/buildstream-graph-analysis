@@ -332,16 +332,16 @@ class Broker:
         for key, holds in list(holders.holds.items()):
             for element in sorted(self._unclosed):  # UX-1552: a reused key's holds each close with their own sandbox
                 mine = [h for h in holds if self._holder_element(key, h[3], self.pid_to_element) == element]
-                if not mine:
-                    continue
-                tokens = sum(hold[1] for hold in mine)
-                closes = holders.close(key, mine)  # closed whether or not its row lands (UX-1459)
-                self._log(
-                    {"event": "closed", "element": element, "tool": mine[-1][2], "pid": key[0], "tokens": tokens}
-                    | {"cause": "sandbox_exit", "t": time.time()}
-                    | _holder_fields(key)
-                    | closes
-                )
+                for own in dict.fromkeys(hold[3] for hold in mine):  # one row per acquire `element`: its `of`
+                    group = [hold for hold in mine if hold[3] == own]
+                    tokens = sum(hold[1] for hold in group)
+                    closes = holders.close(key, group)  # closed whether or not its row lands (UX-1459)
+                    self._log(
+                        {"event": "closed", "element": element, "tool": group[-1][2], "pid": key[0], "tokens": tokens}
+                        | {"cause": "sandbox_exit", "t": time.time()}
+                        | _holder_fields(key)
+                        | closes
+                    )
         self._unclosed.clear()
         return tail
 

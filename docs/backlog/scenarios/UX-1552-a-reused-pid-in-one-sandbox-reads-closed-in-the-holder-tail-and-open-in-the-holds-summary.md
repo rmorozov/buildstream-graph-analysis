@@ -69,19 +69,47 @@ a sandbox exit's `closed` rows close exactly that sandbox's holds on a key (`Bro
 hold's element, `_HolderTail.close`), so a reused key's later holder is never closed, nor its earlier one
 refunded twice.
 
-### Mutations verified red and reverted (4)
+### Review hold (verifier F1, F2; at 599318655, this tree merged with track B)
+
+```text
+$ python3 -m pytest -n 2 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py   # new tests, old code
+E   tests.jobserver_harness.Violation: _audit_wrapper_leaks refunded 3 for ('E', 'o.bst'), which lost 0
+E   AssertionError: assert {'a.bst': 1} == {'b.bst': 1}       # r1: the summary keeps a.bst's hold open, not b.bst's
+7 failed, 112 passed in 4.25s
+# after
+121 passed in 4.40s     # with tests/unit/test_a_dead_vault_holders_..._leaves_the_books.py
+$ python3 -m tests.jobserver_harness 0 4500; python3 -m tests.jobserver_harness 4500 9000
+0 red of 4500
+0 red of 4500
+```
+
+F1 (seed 5191, `r6.py`): an audit refunded every hold on a reused key under its newest's element, the earlier
+sandbox's untagged hold its exit refund had paid included. It now refunds the newest hold's `element` alone
+(`_HolderTail.scope`). F2 (`r1.py`, `probe52.py`): a `closed` row's count reached another sandbox's older hold.
+Each closing row now carries `of`, the `element` its holds' acquires carried; the tail (`audit._closing`) and
+the summary (`_Pairing.take`) close only holds of that element, and a sandbox exit writes one row per element.
+Pinned: `test_an_audit_refunds_a_reused_keys_newest_element_alone` (r6, three readers),
+`test_a_proxied_sandboxs_untagged_holder_is_never_refunded_into_the_next_sandbox` (seed 5191's shape), and
+`test_a_sandbox_exits_closed_rows_leave_the_same_holds_open_in_every_reader` (r1, probe52, in order; one exit or
+both: the broker's tail, a fresh tail and the summary agree). Seed 5191 itself is green at 599318655: the merge
+moved its trajectory.
+
+### Mutations verified red and reverted (7; 121 tests)
 
 | # | mutation | reddened |
 |---|---|---|
-| A1 | the tail closes the whole key (`if True else _covered(`) | `test_a_closed_rows_token_count_closes_the_same_holds_in_both_readers`; 1 failed, 97 passed |
-| A2 | UX-1532 Q3's analogue: a sandbox exit closes by the key's newest hold's element | `..._repaid_by_its_exit_alone`, "refunded ... in b.bst: a live holder"; 1 failed, 97 passed |
-| A3 | UX-1532's overwrite back on a sandbox key | the new test; 1 failed, 97 passed |
-| A4 | UX-1532 Q1: every acquire overwrites | `..._keeps_its_tokens_owed`, `test_two_dead_holders_...`, the new test; 3 failed, 95 passed |
+| A1 | the tail closes the whole key (`if True else _covered(`) | `test_a_closed_rows_token_count_closes_the_same_holds_in_both_readers`; 1 failed |
+| A2 | a sandbox exit closes by the key's newest hold's element | 3 of the F2 cases, `..._repaid_by_its_exit_alone`; 4 failed |
+| A3 | UX-1532's overwrite back on a sandbox key | the new test; 1 failed, 97 passed (before F1/F2) |
+| A4 | UX-1532 Q1: every acquire overwrites | `..._keeps_its_tokens_owed`, `test_two_dead_holders_...`, the new test; 3 failed, 95 passed (before) |
+| F1 | the audit refunds every hold on the key (`scope` returns them all) | both F1 tests; 2 failed |
+| F2a | the tail ignores `of` | the r6 test, 4 F2 cases; 5 failed |
+| F2b | the summary ignores `of` | 3 F2 cases; 3 failed |
 
 ### Deviation from the Required Fix
 
-None. A sandbox exit whose holds on a reused key are not the oldest writes a count other readers apply to the
-older holds: start-less rows only, since `UX-1534` keys such holders apart.
+Closing rows carry `of`, beyond the Required Fix's token count: the count alone reached another sandbox's hold.
+A key whose newest hold is untagged in a namespace hides its earlier holds from the audit until it closes.
 
 ```text
 $ make lint

@@ -137,8 +137,8 @@ a `leaked` or `closed` row from `tools/jobserver/` carries each only when non-em
 | `memory_withheld` | `Broker` | `broker.py` | `element`, `tokens`, `mem_available`, `peak_rss`, `reserved`, `t`: a grant refused for memory |
 | `drain` | `Broker` | `broker.py` | `element`, `tokens`, `t`, `shortfall`: the first refill of a proxy's unspent tokens to the vault |
 | `repaid` | `Broker` | `broker.py` | `element`, `tokens`, `t`, `cause`: a later landing of a refill whose first attempt fell short |
-| `closed` | `Broker` | `broker.py` | `element`, `tool`, `pid`, `tokens`, `cause` (`sandbox_exit`), `t`, `inv`, `pidns`, `start`, `seq`: closes a holder the exit refund already paid |
-| `leaked` | leak audit, `Broker` | `controller.py`, `broker.py` | `pid`, `tokens`, `t`, `inv`, `pidns`, `start`, `seq`, `shortfall`, and by writer: controller audit `tool`, no `element`; broker audit of a running element's holder `element`, no `tool`; broker audit of any other holder `tool`, `element: null`; sandbox exit `element`, `pid: null`, no `tool`. Refilled tokens of a holder that never closed |
+| `closed` | `Broker` | `broker.py` | `element`, `tool`, `pid`, `tokens`, `cause` (`sandbox_exit`), `t`, `inv`, `pidns`, `start`, `seq`, `of`: closes a holder the exit refund already paid |
+| `leaked` | leak audit, `Broker` | `controller.py`, `broker.py` | `pid`, `tokens`, `t`, `inv`, `pidns`, `start`, `seq`, `of`, `shortfall`, and by writer: controller audit `tool`, no `element`; broker audit of a running element's holder `element`, no `tool`; broker audit of any other holder `tool`, `element: null`; sandbox exit `element`, `pid: null`, no `tool`. Refilled tokens of a holder that never closed |
 | `surplus` | `PoolController`, `Broker` | `controller.py`, `broker.py` | controller: `tokens`, `pool`, `t`, once per growth; broker: `element`, `tokens`, `t`. Tokens that exist beyond what was lent: minted by a client, never absorbed |
 | `shortfall` | `Broker`, `AdmissionBroker` | `broker.py`, `admission.py` | `tokens`, `t`: tokens read off the vault that it refused back, held and sent again |
 | `claimed` | `Broker` | `broker.py` | `element`, `tokens`, `t`: tokens a drain found missing from the proxy, lent again to a sandbox of the element whose row was read after it; unclaimed after one more decisions read with none live, they are a gone holder's `leaked` |
@@ -169,8 +169,11 @@ holder; the audit's `leaked` row repeats `inv`, `pidns` and `start` so it closes
 `UX-1533`: `seq` on a `leaked` or `closed` row is the ledger's count of `acquire` rows through the newest one it
 closes; an `acquire` of its key past that count, read after the audit judged the holder, stays open.
 `UX-1552`: a key's open `acquire` rows are holds, oldest first; `release` closes the newest, and a `leaked` or
-`closed` row the oldest its `tokens` cover through its `seq`, at least one (a `shortfall` closes all of them
-and leaves that much owed). The rest stay open, read as a leak, in the audit and in `bga analyze` alike.
+`closed` row, among the holds whose `acquire` carried its `of` element (every hold, on a row without `of`), the
+oldest its `tokens` cover through its `seq`, at least one (a `shortfall` closes all of them
+and leaves that much owed). The rest stay open, read as a leak, in the audit and in `bga analyze` alike. A
+sandbox exit writes one `closed` row per `element` its holds on a key carried; an audit refunds a key's holds of
+its newest hold's `element` alone, so a reused key never sums one sandbox's holds into another's refund.
 
 ## The shim files
 

@@ -419,21 +419,28 @@ class _Pairing:
         holder = _holder_key(row)
         if row["event"] == "acquire":  # a hold's key is its acquire's place among the file's: an append shifts none
             hold = (float(row.get("t") or 0), _holder_names(row, self.pid_to_element), key, row["tokens"])
-            self.opens.setdefault(holder, []).append(hold)
+            self.opens.setdefault(holder, []).append((str(row.get("element") or ""), hold))
             yield ("open", hold)
         elif self.opens.get(holder):
-            # A release closes one hold; an audit's `leaked` or `closed` row every hold its tokens cover, at least
-            # one - a relay's N one-token acquires are refunded by one row (`audit._HolderTail` closes them alike).
-            left = row.get("tokens") if row["event"] != "release" and _count(row.get("tokens")) else 0
-            while True:
-                hold = self.opens[holder].pop(0)
-                left -= hold[3]
+            # A release closes one hold; an audit's `leaked` or `closed` row every hold of its `of` element (any,
+            # without one) its tokens cover, at least one - `audit._closing`'s rule (UX-1552).
+            held, of = self.opens[holder], str(row.get("of") or "")
+            scope = [
+                i for i, (own, _) in enumerate(held) if row["event"] != "release" and ("of" not in row or own == of)
+            ]
+            left = row.get("tokens") if _count(row.get("tokens")) else 0
+            taken = []
+            for i in scope if row["event"] != "release" else [0]:
+                if taken and held[i][1][3] > left:
+                    break
+                taken.append(i)
+                left -= held[i][1][3]
+            closed = [held[i][1] for i in taken]
+            held[:] = [pair for i, pair in enumerate(held) if i not in taken]
+            for hold in closed:
                 yield ("close", hold, row["event"], float(row.get("t") or 0))
-                if not self.opens[holder]:
-                    del self.opens[holder]
-                    break
-                if self.opens[holder][0][3] > left:
-                    break
+            if not held:
+                del self.opens[holder]
         elif row["event"] == "release":
             self.unpaired += 1
 
@@ -465,7 +472,7 @@ def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iter
             yield from pairing.take(*oldest[2:])
     while window:
         yield from pairing.take(*heapq.heappop(window)[2:])
-    still_open = [hold for held in pairing.opens.values() for hold in held]
+    still_open = [hold for held in pairing.opens.values() for _own, hold in held]
     yield ("end", pairing.unpaired, malformed, latest, still_open, out_of_order)
 
 

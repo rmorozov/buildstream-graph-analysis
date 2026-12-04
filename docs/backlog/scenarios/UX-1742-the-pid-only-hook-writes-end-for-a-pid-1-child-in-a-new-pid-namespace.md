@@ -1,6 +1,6 @@
 # UX-1742: the pid-only hook writes END for a pid-1 child in a new pid namespace
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's deep breaker on PR 380 (`c68602f59`), 2026-12-04 (`/mnt/project-files/steward-breaker-2026-12-04/brk380/REPORT.md`), item 5 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's deep breaker on PR 380 (`c68602f59`), 2026-12-04 (`/mnt/project-files/steward-breaker-2026-12-04/brk380/REPORT.md`), item 5 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -16,7 +16,7 @@ LD_PRELOAD=head_pid.so ./ns`: the pid-only build writes 2 ENDs, the page build 1
 surfaces: `tools/native_trace/hook.c` (`is_mine`)
 guards: none
 gap: a pid compared across pid namespaces
-track: bounded (also compare `getppid()`, or the pid namespace's inode from `/proc/self/ns/pid`)
+track: judgement (also compare `getppid()`, or the pid namespace's inode from `/proc/self/ns/pid`)
 
 ## Required Fix
 

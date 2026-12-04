@@ -202,17 +202,7 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
             series.append([t_us, pool])
             tail = None
     if _failures(ledger_rows) != failed:
-        return {
-            "jobserver_shares": {
-                "tokens_idle_share": None,
-                "tokens_starved_share": None,
-                "ticks": None,
-                "unreadable": "reductions",
-            },
-            "jobserver_admission_wait_by_element": None,
-            "jobserver_pool_series": [],
-            "jobserver_rows_rejected": None,
-        }
+        return _unread_reductions("reductions")
     shared = bool(ticks and capacity)
     return {
         "jobserver_shares": {
@@ -224,6 +214,41 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
         "jobserver_pool_series": series + ([tail] if tail else []),
         "jobserver_rows_rejected": rejected,
     }
+
+
+def _unread_reductions(why: str) -> dict:
+    """`ledger_reductions`' block for a ledger not read whole (UX-1641): no figure, `unreadable` saying why."""
+    return {
+        "jobserver_shares": {"tokens_idle_share": None, "tokens_starved_share": None, "ticks": None, "unreadable": why},
+        "jobserver_admission_wait_by_element": None,
+        "jobserver_pool_series": [],
+        "jobserver_rows_rejected": None,
+    }
+
+
+def _unread_holds(why: str) -> dict:
+    return {
+        "by_tool": {},
+        "by_element": {},
+        "unpaired": None,
+        "malformed": None,
+        "out_of_order": None,
+        "unreadable": why,
+    }
+
+
+def _unread_waits(why: str) -> dict:
+    return {"by_element": {}, "unmeasured": None, "unmapped": None, "malformed": None, "unreadable": why}
+
+
+def _blank_unread(block: dict) -> None:
+    """Every ledger figure in `block` withheld, each keeping the reason its own pass gave (UX-1641 breaker)."""
+    if "unreadable" not in block["jobserver_shares"]:
+        block.update(_unread_reductions("another pass"))
+    block["jobserver_tokens_by_element"] = block["jobserver_tokens_unmapped"] = None
+    for key, unread in (("jobserver_holds", _unread_holds), ("jobserver_waits", _unread_waits)):
+        if "unreadable" not in block[key]:
+            block[key] = unread("another pass")
 
 
 def _width_series(events: list, end_us: Optional[int] = None, relays: Optional["_RelayPeaks"] = None) -> tuple:
@@ -633,15 +658,7 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
             (peaks.get(name) or peaks.setdefault(name, _Peak())).feed(edge)
     failed.append(_failures(ledger_rows))
     if failed[0] != failed[-1]:
-        unreadable = "durations" if failed[0] != failed[1] else "peaks"
-        return {
-            "by_tool": {},
-            "by_element": {},
-            "unpaired": None,
-            "malformed": None,
-            "out_of_order": None,
-            "unreadable": unreadable,
-        }
+        return _unread_holds("durations" if failed[0] != failed[1] else "peaks")
     peak = {name: sweep.finish() for name, sweep in peaks.items()}
     return {
         **{
@@ -700,7 +717,7 @@ def summarize_jobserver_waits(ledger_rows: Iterable, pid_to_element: Optional[di
         group["seconds"].append(wait)
         group["short"] += got < want
     if _failures(ledger_rows) != failed:
-        return {"by_element": {}, "unmeasured": None, "unmapped": None, "malformed": None, "unreadable": "waits"}
+        return _unread_waits("waits")
     by_element: dict = {}
     for (element, kind), group in sorted(groups.items()):
         by_element.setdefault(element, {"waits": None, "refill": None})[kind] = _wait_stats(group)
@@ -1141,4 +1158,6 @@ def report_block(capture: dict) -> dict:
             block["jobserver_tokens_unmapped"] = unmapped
             block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))
             block["jobserver_waits"] = summarize_jobserver_waits(rows, capture.get("pid_to_element"))
+        if rows.failures:  # a later pass's failure says an earlier one may have read a file changing under it
+            _blank_unread(block)
     return block

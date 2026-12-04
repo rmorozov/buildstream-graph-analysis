@@ -412,14 +412,18 @@ def test_1523_a_dead_holder_is_judged_by_its_innermost_pid_zombie_or_reaped(tmp_
     assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
 
 
-def test_1523_a_live_holder_of_another_euid_is_refunded(tmp_path, monkeypatch):
-    """Known, to be filed: a holder whose euid is not the pool's - the uid filter skips its /proc entry, and its
-    sandbox's pid 1 vouches for the namespace without it."""
-    harness = _one(tmp_path, monkeypatch, solo=True, unproxied=("a.bst",))
-    _dead, live = _two_sandbox_holders(harness)
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1547_a_live_holder_of_another_euid_is_not_refunded(tmp_path, monkeypatch, auditor):
+    """Its /proc entry is read whatever its euid; its `ns` link refused, the scan reads `*` and refunds nothing
+    until it is seen again; then only the dead holder."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
+    dead, live = _two_sandbox_holders(harness)
     harness.foreign.add(live.host)
-    with pytest.raises(Violation, match="a live holder"):
-        harness.tick("audit")
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (0, 0)
+    harness.foreign.clear()
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
 
 
 def _unsure(monkeypatch):
@@ -910,9 +914,7 @@ _SITES = {
     ("_HolderTail.refresh", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
     ("_HolderTail._same_file", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
     ("_nspid", "open"): (1, PAUSED),
-    ("_scan_one", "os.stat"): (1, _UNPAUSED),
     ("_scan_one", "os.readlink"): (1, PAUSED),
-    ("_pid_namespace_members", "os.getuid"): (1, _UNPAUSED),
     ("_pid_namespace_members", "os.listdir"): (1, PAUSED),
     ("_host_pid_namespace", "os.readlink"): (1, "patched to the host's namespace: a constant"),
     ("_holder_is_gone", "os.kill"): (1, PAUSED),

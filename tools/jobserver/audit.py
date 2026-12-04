@@ -144,12 +144,10 @@ def _nspid(path: str) -> list[int]:
     return [int(field) for field in fields["NSpid"].split()]
 
 
-def _scan_one(entry: str, uid: int, host: str, depth: int) -> Optional[tuple[str, Optional[int]]]:
-    """One /proc entry for `_pid_namespace_members`: `(ns, innermost pid)` for a member, `(ns or "*", None)`
-    when it cannot be inventoried, `None` when it is no sandbox member of ours."""
+def _scan_one(entry: str, host: str, depth: int) -> Optional[tuple[str, Optional[int]]]:
+    """One /proc entry for `_pid_namespace_members`, whatever its euid (UX-1547): `(ns, innermost pid)` for a
+    member, `(ns or "*", None)` when it cannot be inventoried, `None` when it is no sandbox member of ours."""
     try:
-        if uid != 0 and os.stat(entry).st_uid != uid:
-            return None
         ns: Optional[str] = os.readlink(f"{entry}/ns/pid")
     except (FileNotFoundError, ProcessLookupError):
         return None
@@ -173,17 +171,17 @@ def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], se
     namespace below this one's, and the namespaces that inventory cannot
     vouch for: one holding a process whose status was unreadable, or `*`
     when a process's namespace and depth were both unreadable. A process
-    that vanished mid-scan, at this one's depth or above, of another uid
-    (when not root), or a zombie, is no member of a sandbox of ours."""
+    that vanished mid-scan, at this one's depth or above, or a zombie, is no
+    member of a sandbox of ours; one of another euid is read like any other."""
     members: dict[str, set[int]] = {}
     unknown: set[str] = set()
     try:
         depth = len(_nspid(f"{proc}/self/status"))
     except (OSError, KeyError):
         depth = 1
-    uid, host = os.getuid(), _host_pid_namespace()
+    host = _host_pid_namespace()
     for entry in filter(str.isdigit, os.listdir(proc)):
-        seen = _scan_one(f"{proc}/{entry}", uid, host, depth)
+        seen = _scan_one(f"{proc}/{entry}", host, depth)
         if seen is None:
             continue
         if seen[1] is None:

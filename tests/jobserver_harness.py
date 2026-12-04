@@ -460,6 +460,8 @@ class Harness:
             return os.readlink(path, *args, **kwargs)
         if self._park("readlink", sys._getframe(1), path=path) or int(ns[1]) in self.nondumpable:
             _raise("EACCES")  # ptrace access refused: a non-dumpable process's
+        if self._stat(f"/proc/{ns[1]}").st_uid != UID:
+            _raise("EACCES")  # UX-1547: and another euid's, to an auditor that is not root
         return self._ns_of(int(ns[1]), path)[0]
 
     def _listdir(self, path="."):

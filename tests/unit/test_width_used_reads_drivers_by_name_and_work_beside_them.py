@@ -122,7 +122,7 @@ def test_a_600_deep_recursion_classifies_in_a_tenth_of_a_second():
         cmd = "make" if level % 2 else "/bin/sh -c make"
         rows += [(10 + level, 9 + level if level else 3, 1.0 + level, 5e3 - level, cmd, OWN)]
     rows += [(10 + depth, 9 + depth, 1.0 + depth, 1.5 + depth, "tool", OWN)]
-    began = time.perf_counter()
+    began = time.process_time()  # CPU: a loaded runner read 0.105 s of wall here (UX-1670)
     used = _make_row(rows)
-    elapsed = time.perf_counter() - began
+    elapsed = time.process_time() - began
     assert used == 1 and elapsed < 0.1, (used, elapsed)

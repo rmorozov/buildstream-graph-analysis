@@ -164,7 +164,7 @@ class _HolderTail:
         try:
             event = row["event"]
             key = _row_key(row)
-            relay = "subpool" in row
+            relay = "subpool" in row or row.get("tool") == "dtlto"  # UX-1651: one token a row
             tokens = int(row["tokens"]) if event == "acquire" or relay and event == "release" else 0
             holds = self.holds.get(key, [])
             if event == "acquire":

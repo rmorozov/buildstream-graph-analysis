@@ -42,6 +42,7 @@ from .cache_effectiveness import (
     POOR_HIT_RATIO,
     TRANSFER_SHARE_NOTABLE,
 )
+from .edge_whatif import PROPOSALS_SHOWN
 from .ingest.models import AnalysisResult
 from .plural import plural
 from .units import GIB, human_bytes
@@ -481,13 +482,26 @@ def _junction_cache_findings(result: AnalysisResult) -> list[dict]:
     ]
 
 
+def _read_edges(result: AnalysisResult) -> set[tuple[str, str]]:
+    """`(predecessor, successor)` pairs whose successor opened at least one of the predecessor's files."""
+    declared = (getattr(result, 'plane2_report', None) or {}).get('declared_vs_used') or {}
+    return {
+        (row['dependency'], row['element']) for row in declared.get('used') or [] if (row.get('opened_files') or 0) > 0
+    }
+
+
 def _pruning_edge_findings(result: AnalysisResult) -> list[dict]:
     """UX-1401: the build edges whose removal prunes the most work, each a priced question for the recipe author."""
     proposed = getattr(result, 'pruning_edges', None) or {}
-    rows = proposed.get('edges') or []
+    rows = proposed.get('ranked') or proposed.get('edges') or []
     if not rows:
         return []
     before = proposed['baseline_makespan_us']
+    read = _read_edges(result)  # UX-1574: an edge Plane 2 saw opened is not a question for the recipe author
+    set_aside = [row for row in rows if tuple(row['edge']) in read]
+    rows = [row for row in rows if tuple(row['edge']) not in read][:PROPOSALS_SHOWN]
+    if not rows:
+        return []
     top = rows[0]
     predecessor, successor = top['edge']
     said = {predecessor: 'the predecessor above', successor: 'the successor above'}  # each element named once
@@ -505,6 +519,8 @@ def _pruning_edge_findings(result: AnalysisResult) -> list[dict]:
         if every
         else f"the rest bounded under {qty.share(proposed['share_line'])} of the {qty.duration(before)} replay or the third row"
     )
+    if set_aside:
+        detail.append(f"    {plural(len(set_aside), 'read edge')} set aside: the saving needs the recipe to change")
     detail.append(
         f"    {proposed['priced_edges']} of {plural(proposed['candidate_edges'], 'build edge')} pruning the "
         f"target's closure replayed; {skipped}" + (f"; at most {cap} replays a run" if cap else "")
@@ -520,6 +536,7 @@ def _pruning_edge_findings(result: AnalysisResult) -> list[dict]:
                 'baseline_makespan_us': before,
                 'candidate_edges': proposed['candidate_edges'],
                 'priced_edges': proposed['priced_edges'],
+                'read_edges': len(set_aside),
                 'edges': [
                     {
                         'predecessor': row['edge'][0],

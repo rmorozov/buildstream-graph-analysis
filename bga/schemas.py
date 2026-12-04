@@ -2080,6 +2080,10 @@ EVIDENCE_QUANTITIES.update(
             "description": "Of those, the ones replayed; the rest could not beat the line or the third row "
             "by the baseline less their longest remaining chain or busiest resource, or met the replay cap.",
         },
+        "read_edges": {
+            QUANTITY: "count",
+            "description": "Proposed edges set aside because Plane 2 saw the successor open the predecessor's files.",
+        },
         "edges": {
             GROWS: False,
             "maxItems": 3,  # `PROPOSALS_SHOWN`

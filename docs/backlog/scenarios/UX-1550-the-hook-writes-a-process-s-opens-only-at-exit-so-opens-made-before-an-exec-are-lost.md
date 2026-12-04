@@ -52,22 +52,14 @@ Mutation:  the pre-exec write dropped; the owner check dropped (vfork case)
 
 **Premise:** held — a wrapper's open before `exec` is absent at `096c0fd03`.
 
-### The gap, measured
+### The gap and the close, measured
 
 `WT=<worktree> python3 execrepro.py HOOK` (scratchpad: `sh -c 'exec 3<>"$FIFO"; exec "$D/clang" -c x.c'`,
-`BST_TRACE_OPENS=1`, the log read by `parse_open_records`), the hook built from `096c0fd03`:
+`BST_TRACE_OPENS=1`, the log read by `parse_open_records`), the hook built from `096c0fd03`, then this row's:
 
 ```text
-OPENS headers: ['OPENS pid=22416 element=w.bst inv=none']
-fifo recorded: False | paths: ['true']
-```
-
-The shell's own image (`dash`) is lost the same way: only the canary's destructor ever wrote.
-
-### After
-
-```text
-fifo recorded: True | paths: ['dash', 'jobserver.fifo', 'true']     (two OPENS blocks, pid 22421)
+096c0fd03: fifo recorded: False | paths: ['true']                     (one OPENS block, pid 22416)
+this row:  fifo recorded: True | paths: ['dash', 'jobserver.fifo', 'true']     (two OPENS blocks, pid 22421)
 $ python3 -m pytest -n 2 -q <dev_touching.py --base de310628e --list: 52 files> <the guard>
 2961 passed, 30 skipped in 96.59s
 ```
@@ -97,30 +89,38 @@ as max; a record goes out when only a counter moved. `read_opens.py` (brk188): f
 fork_dup 6 -> 2, failexec dirfd 0, dropped 0 -> 3, 1, nspid 4 -> 2. D1 img dropped (10 red), D2 no dedup (4),
 D3/D4 count-only record (2, 1), D5 `g_img` unset (9).
 
-Pass 2: `img` came from AT_RANDOM, the stack canary's source; it is now `getrandom(GRND_NONBLOCK)`, else clock,
-pid and a stack address. A `pthread_atfork` child handler empties the window and counters and takes a fresh
-`img` (the hash set kept: 256 KiB a fork; `g_pid` kept, `UX-1620`). The record snapshots its counters before
-`snprintf`. The reader moves a pid's total by an image's growth. Scratchpad `p2/`, `d31d117e6` → this commit:
+Pass 2: `img` came from AT_RANDOM, the stack canary's source; it is now `getrandom(GRND_NONBLOCK)`, else the clock
+and the pid (both already in the log; two images of one pid collide only on one nanosecond reading, then read as
+one). The record snapshots its counters before `snprintf`; the reader moves a pid's total by an image's growth.
+
+Pass 3 found pass 2's `pthread_atfork` child handler unsafe; it is withdrawn, the d31d117e6 fork design kept:
+
+- `daemon()`: the handler emptied the arena but kept the hash set, so the daemon's re-open of A was dropped.
+- a library's own atfork child handler runs first: its open recorded, then wiped, its hash kept.
+- a fork from a signal handler inside `record_open`: a stale offset, `unique=2` over 6 paths, the child's open lost.
+- the same inside `write_open_record`: the parent's counters under the child's new img, read relative=4, not 2.
+
+The fork child's under-count (pass 2 #2: its own opens folded into its parent's by max) and `_Fork`/raw clone are
+`UX-1613`. Scratchpad `p2/`, `p3/` (the breaker's scripts; `hook_old` is pass 2's), `d31d117e6` → this commit:
 
 ```text
-canary.sh   canary=2558b40dbb422c00 img=2558b40dbb422c49 -> canary 45ad26fa1f8e1300, img 883acfba24474c1d
-forkmax.sh  C dirfd 4 -> 6 (3 + 3)    bash subshell relative 4 -> 5    fork_scale 2 (52 -> 2 blocks), nspid 2
-scale.py    50,000 images of one pid read in 82.9 s -> 0.13 s
-saidrace.sh (gdb holds A between snprintf and said; B's dirfd open lands): before, one block dirfd=0, read 0;
-            after, `part=1 relative=1 dirfd=1` follows, read dirfd 1
+canary.sh    canary=2558b40dbb422c00 img=2558b40dbb422c49 -> canary bba195cb14e74b00, img fa1a7d4a1ce39078
+scale.py     50,000 images of one pid read in 82.9 s -> 0.13 s
+saidrace.sh  (gdb holds A between snprintf and said; B's dirfd open lands): one block dirfd=0, read 0 ->
+             `part=1 relative=1 dirfd=1` follows, read dirfd 1
+daemonre.sh  daemon, paths recorded: hook_old B -> A, B (unique=3)
+imgleak.sh   getrandom refused: img^pid<<40^ts_ns = 0000000000003da5, no stack address
 ```
 
 | # | mutation (guard file and fuzz file) | reddened |
 |---|---|---|
-| E1 | `fresh_img` returns AT_RANDOM's first 8 bytes | `fork_child`, `subshell`, `not_the_stack_canary`: 3 |
-| E2 | no `pthread_atfork` | `fork_child`, `subshell`, `two_namespaces`: 3 |
-| E3 | the handler keeps the counters | the same three: 3 |
-| E4 | the handler does not take `g_owner` | `fork_child`: 1 |
-| E5 | the reader re-sums a pid's images per header | `twenty_thousand_images` (30.35 s): 1 |
+| F1 | `fresh_img` returns AT_RANDOM's first 8 bytes | `not_the_stack_canary`: 1 |
+| F2 | the reader re-sums a pid's images per header | `twenty_thousand_images` (31.45 s): 1 |
+| F3 | `pthread_atfork(NULL, NULL, NULL)` in the constructor | `registers_no_fork_handler`: 1 |
+| F4 | each block its own image (no dedup) | `fork_childs_copy`, `two_namespaces`, `family[fexecve]`, fuzz: 4 |
 
 Each reverted: 24 passed. The said race has no deterministic guard: `saidrace.sh` above is its reading.
 
 ### Deviation from the Required Fix
 
-The fix also writes a fork child's own opens between fork and exec (a shell's `cmd < file`), under its parent's
-pid (`g_pid` kept: `UX-1620`); a vfork child still writes nothing.
+None. A fork child's own opens between fork and exec stay folded into its parent's by max (`UX-1613`).

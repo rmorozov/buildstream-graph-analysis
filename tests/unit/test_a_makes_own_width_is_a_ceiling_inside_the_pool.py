@@ -492,6 +492,52 @@ def test_a_zero_padded_width_is_relayed_like_its_number(tmp_path, helper, make44
     _balanced(rows, vault, 8)
 
 
+#: UX-1559: args -> (make 4.4.1's width, None when it refuses; the wrapper's and jobs_word's read). strtoul skips
+#: C-locale whitespace before a width; a separate word is a width only when all digits.
+WHITESPACE = {
+    ("-j 8",): ("8", "8"),
+    ("-j\t4",): ("4", "4"),
+    ("-j\n4",): ("4", "4"),
+    ("-j\v4",): ("4", "4"),
+    ("-j\f4",): ("4", "4"),
+    ("-j\r4",): ("4", "4"),
+    ("--jobs= +08",): ("8", "8"),
+    ("-kj \t\v8",): ("8", "8"),
+    ("-j", " 8"): ("unlimited", "unlimited"),
+    ("-j 8 ",): (None, " 8 "),
+    ("-j 8 9",): (None, " 8 9"),
+    ("-j\x1c8",): (None, "\x1c8"),
+}
+
+
+def _makes_width(make_dir, args, work):
+    """make's own reading of `args`: the -j in the MAKEFLAGS it hands its recipe, None when it refuses them."""
+    (work / "Makefile").write_text(
+        ".PHONY: all FORCE\nall:\n\t@echo 'MF=$(MAKEFLAGS)'\nFORCE:\n%: FORCE\n\t@echo 'MF=$(MAKEFLAGS)'\n"
+    )
+    env = jobserver_peak.clean_env([make_dir])
+    done = subprocess.run(["make", *args], cwd=work, env=env, capture_output=True, text=True, timeout=30)
+    if done.returncode:
+        return None
+    hit = re.search(r"(?:^| )-j(\d*)(?: |$)", done.stdout.partition("MF=")[2].splitlines()[0])
+    return "" if not hit else (hit[1] or "unlimited")
+
+
+@pytest.mark.parametrize("args", WHITESPACE, ids=repr)
+def test_a_width_after_whitespace_is_read_as_make_reads_it(tmp_path, make44, args):
+    made, read = WHITESPACE[args]
+    assert _makes_width(make44, args, tmp_path) == made
+    assert _scanned(list(args)) == read == pool_escapes.jobs_word(list(args)), (_scanned(list(args)), read)
+
+
+@pytest.mark.parametrize("jargs", [["-j 8"], ["--jobs= +08"]], ids=repr)
+def test_a_width_after_whitespace_is_relayed_like_its_number(tmp_path, helper, make44, jargs):
+    """UX-1559: make reads `-j' 8'` as 8 (peak 8 under a pool of 4, make's reset); relayed, it is a ceiling."""
+    peak, vault, rows, stderr = _build(tmp_path, helper, make44, jargs, mode="adaptive", jobs=8, acquire_ms=50)
+    assert peak <= 4 and "forced in submake" not in stderr, (peak, stderr)
+    _balanced(rows, vault, 8)
+
+
 def test_a_zero_width_is_left_to_make(tmp_path, helper, make44):
     work = tmp_path / "work"
     work.mkdir()

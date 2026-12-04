@@ -131,7 +131,7 @@ def _cluster(rest: str, following: str, at: int, found: str):
 def jobs_word(args: list) -> str:
     """The last `-j`'s value as make's getopt reads `args` (`bga_make_scan`'s port): clustered short options
     (`-kj4`), a value-taking one eating the next word, `--` ending them; `unlimited` for a bare one, '' for none.
-    A decimal width loses its sign and leading zeros (`+04` -> `4`, `00` -> `0`)."""
+    A width reads as make 4.4.1's strtoul: C-locale whitespace, a sign, digits (`+04` -> `4`, `00` -> `0`)."""
     found, at = "", 0
     while at < len(args):
         arg, at = args[at], at + 1
@@ -146,8 +146,8 @@ def jobs_word(args: list) -> str:
             at += 1
         elif arg.startswith("-") and not arg.startswith("--"):
             found, at = _cluster(arg[1:], following, at, found)
-    found = found[1:] if _SIGNED.match(found) else found
-    return (found.lstrip("0") or "0") if _DIGITS.match(found) else found
+    read = re.fullmatch(r"[ \t\n\v\f\r]*\+?([0-9]+)", found)
+    return (read[1].lstrip("0") or "0") if read else found
 
 
 def width(cmd: str, framing=None):

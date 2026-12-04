@@ -1,6 +1,6 @@
 # UX-1631: a wrapper sources _common.sh under its tool's argv, and bash pays quadratic time for it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1562` | **Found by:** UX-1562's track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1562` | **Found by:** UX-1562's track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -24,7 +24,7 @@ surfaces: the source line of each wrapper script in `tools/jobserver/client/wrap
 `ld.lld`, `lld`, `lld-link`, `mold`, `ctest`, `flto`)
 guards: none yet
 gap: no test bounds a wrapper's start-up by its argument count
-track: bounded (source from a function with no arguments)
+track: judgement (source from a function with no arguments, in nine wrapper scripts)
 
 ## Required Fix
 

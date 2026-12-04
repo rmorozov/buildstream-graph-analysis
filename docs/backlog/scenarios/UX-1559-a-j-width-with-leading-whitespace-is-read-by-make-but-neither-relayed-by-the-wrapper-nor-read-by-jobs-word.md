@@ -1,8 +1,8 @@
 # UX-1559: a -j width with leading whitespace is read by make but neither relayed by the wrapper nor read by jobs_word
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1543`, `UX-1554` | **Found by:** breaker on #365 Codex answers, 2026-12-03 (F3) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1543`, `UX-1554` | **Found by:** breaker on #365 Codex answers, 2026-12-03 (F3) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py`
 
 ## Motivation
 
@@ -38,4 +38,44 @@ Widths make itself rejects; the `UX-1554` framing.
 `-j' 8'` and `--jobs=' +08'` under a pool of 4: peak ≤ 4, relay rows written; parity sweep rows for each
 whitespace spelling. Mutation: the wrapper's whitespace skip dropped (red).
 
-## Outcome
+## Outcome (round 185, 2026-12-04) — 🟢 Done
+
+**Premise:** held — make 4.4.1 skips the six C-locale spaces before a width; the wrapper and `jobs_word` did not.
+
+### The gap, measured
+
+```text
+probe.py (scratch) on make 4.4.1, the MAKEFLAGS a recipe sees:
+'-j 8' -> -j8   '-j\t4' '-j\n4' '-j\v4' '-j\f4' '-j\r4' -> -j4   '--jobs= +08' -> -j8   ['-j', ' 8'] -> -j (unlimited)
+'-j 8 ' '-j\x1c8' '-j\xa08' '-j- 8' -> rc 2
+jobs_word before: ['-j 8'] ' 8', ['--jobs= +08'] ' +08', ['-j\t4'] '\t4'; width() None for each
+the ceiling test with the wrapper's skip dropped: -j' 8' and --jobs=' +08' peak 8 under a pool of 4; 8 parity rows red
+```
+
+A separate word `' 8'` is not the width (make's next-word rule is all digits), so only an attached value is read.
+
+### After
+
+```text
+jobs_word after: ['-j 8'] '8', ['--jobs= +08'] '8', ['-j\t4'] '4'
+test_a_width_after_whitespace_is_read_as_make_reads_it: 12 rows, make 4.4.1, the wrapper and jobs_word agree
+test_a_width_after_whitespace_is_relayed_like_its_number: peak <= 4, relay rows balanced at width 8 (2 rows)
+the ceiling file and UX-1562's file: 128 passed in 195.91s
+```
+
+`bga_make_jval` reads each value as strtoul: whitespace (one IFS split on the six characters, `bga_make_ws`), a `+`,
+digits; anything else is left as written for make to refuse. `jobs_word` reads it with the same character set.
+
+### Mutations verified red and reverted (1)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the wrapper's whitespace skip (`[[:space:]]*) bga_make_ws`) dropped | 8 parity rows (`' 8' == '8'`, ...) and both relay builds (`8 <= 4`): 10 failed |
+
+### Deviation from the Required Fix
+
+None. 4.2.1 refuses `-j' 8'` (its width is all digits); the wrapper reads it as 4.4.1 does, the ground truth taken.
+
+```text
+make lint: clean
+```

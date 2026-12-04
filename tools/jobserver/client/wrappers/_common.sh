@@ -814,11 +814,29 @@ bga_strip_zeros() {
     bga_z=${bga_z:-0}
 }
 
-# bga_make_jval <value>: a -j value into bga_mw, its sign and leading zeros make's too (`+04` is 4, `00` is 0).
+# bga_make_jval <value>: a -j value as make 4.4.1's strtoul reads a width (C-locale whitespace, a sign, digits) into
+# bga_mw, its sign and leading zeros make's too (`+04` is 4, `00` is 0); one it cannot read is left as written.
 bga_make_jval() {
     bga_mw=$1
+    case $1 in
+        *[!0-9+[:space:]]* | *[[:space:]]) ;;
+        [[:space:]]*) bga_make_ws "$1" || bga_mw=$1 ;;
+    esac
     case $bga_mw in +[0-9]*) bga_mw=${bga_mw#+} ;; esac
-    case $bga_mw in '' | *[!0-9]*) ;; 0?*) bga_strip_zeros "$bga_mw"; bga_mw=$bga_z ;; esac
+    case $bga_mw in '' | *[!0-9]*) bga_mw=$1 ;; 0?*) bga_strip_zeros "$bga_mw"; bga_mw=$bga_z ;; esac
+}
+
+# bga_make_ws <value>: the value less its leading whitespace, in bga_mw, by one split on it; 1 when more follows.
+bga_make_ws() {
+    bga_ifs=$IFS
+    IFS=$(printf ' \t\n\v\f\r.')
+    IFS=${IFS%.}
+    set -- $1
+    eval "bga_mw=\${$#}"
+    IFS=
+    bga_all="$*"
+    IFS=$bga_ifs
+    [ "$bga_all" = "$bga_mw" ]
 }
 
 # The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.

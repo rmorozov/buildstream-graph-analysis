@@ -17,7 +17,8 @@
  * one idle and the memory gate is green), one row per parent token; `as
  * NAME -- cmd` execs cmd with argv[0] NAME. UX-1516: `check` prints the
  * auth `run` would judge, its verdict and the gate, and takes no token.
- * UX-1517: an `acquire` row carries `want`, `got` and `wait_s`, on CLOCK_MONOTONIC.
+ * UX-1517: an `acquire` row carries `want`, `got` and `wait_s`, on CLOCK_MONOTONIC. UX-1651: `dtlto JSON` is
+ * lld's ThinLTO distributor: a backend per slot lld holds, one more per token, one row pair per token.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -397,7 +398,8 @@ static int usage(void)
     fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
           "       bga-token relay N [--mode ceiling|adaptive] [--argv0 NAME] -- command [args...]\n"
           "       bga-token as NAME -- command [args...]\n"
-          "       bga-token check\n",
+          "       bga-token check\n"
+          "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] JSON\n",
           stderr);
     return 2;
 }
@@ -742,6 +744,504 @@ static int check_main(const sigset_t *catch)
     return unsaid ? 3 : why ? 1 : 0;
 }
 
+/* UX-1651: lld's DTLTO job file, read whole; only `common.args` and `jobs[].args` are kept. */
+#define JSON_DEPTH 256
+struct strv {
+    char **v;
+    long n, room;
+};
+struct json {
+    const char *at, *end, *start, *why;
+    long where, njobs, jroom;
+    int depth, have_common, have_jobs;
+    struct strv common, *jobs, *cur;
+};
+enum { J_SKIP, J_ROOT, J_COMMON, J_JOBS, J_JOB, J_ARGS, J_ARG };
+
+static int json_fail(struct json *j, const char *why)
+{
+    if (!j->why) {
+        j->why = why;
+        j->where = (long)(j->at - j->start);
+    }
+    return -1;
+}
+
+static int strv_push(struct strv *s, char *item)
+{
+    if (s->n + 1 >= s->room) {
+        long room = s->room ? s->room * 2 : 16;
+        char **v = realloc(s->v, (size_t)room * sizeof *v);
+        if (!v)
+            return -1;
+        s->v = v;
+        s->room = room;
+    }
+    s->v[s->n++] = item;
+    s->v[s->n] = NULL;
+    return 0;
+}
+
+static void json_ws(struct json *j)
+{
+    while (j->at < j->end && (*j->at == ' ' || *j->at == '\t' || *j->at == '\n' || *j->at == '\r'))
+        j->at++;
+}
+
+static int json_lit(struct json *j, const char *word)
+{
+    size_t n = strlen(word);
+    if ((size_t)(j->end - j->at) < n || memcmp(j->at, word, n) != 0)
+        return json_fail(j, "unknown literal");
+    j->at += n;
+    return 0;
+}
+
+static int json_digits(struct json *j)
+{
+    if (j->at >= j->end || *j->at < '0' || *j->at > '9')
+        return json_fail(j, "expected a digit");
+    while (j->at < j->end && *j->at >= '0' && *j->at <= '9')
+        j->at++;
+    return 0;
+}
+
+static int json_number(struct json *j)
+{
+    if (*j->at == '-')
+        j->at++;
+    if (j->at < j->end && *j->at == '0')
+        j->at++;
+    else if (json_digits(j))
+        return -1;
+    if (j->at < j->end && *j->at == '.' && (j->at++, json_digits(j)))
+        return -1;
+    if (j->at < j->end && (*j->at == 'e' || *j->at == 'E')) {
+        j->at++;
+        if (j->at < j->end && (*j->at == '+' || *j->at == '-'))
+            j->at++;
+        return json_digits(j);
+    }
+    return 0;
+}
+
+static int json_hex4(struct json *j, unsigned *cp)
+{
+    *cp = 0;
+    if (j->end - j->at < 4)
+        return json_fail(j, "short \\u escape");
+    for (int k = 0; k < 4; k++, j->at++) {
+        char c = *j->at;
+        int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (d < 0)
+            return json_fail(j, "bad \\u escape");
+        *cp = *cp * 16 + (unsigned)d;
+    }
+    return 0;
+}
+
+/* A string with every escape decoded, `\u` surrogate pairs to UTF-8; `out` NULL reads and drops it. */
+static int json_string(struct json *j, char **out)
+{
+    const char *q = ++j->at;
+    while (q < j->end && *q != '"')
+        q += *q == '\\' ? 2 : 1;
+    char *buf = out ? malloc((size_t)(q - j->at) + 1) : NULL; /* decoded is never longer than raw */
+    size_t n = 0;
+    if (out && !buf)
+        return json_fail(j, "out of memory");
+    while (j->at < j->end) {
+        unsigned char c = (unsigned char)*j->at;
+        unsigned cp = c;
+        if (c == '"') {
+            j->at++;
+            if (buf) {
+                buf[n] = 0;
+                *out = buf;
+            }
+            return 0;
+        }
+        if (c < 0x20) {
+            free(buf);
+            return json_fail(j, "control byte in a string");
+        }
+        if (c != '\\') {
+            j->at++;
+            if (buf)
+                buf[n++] = (char)c;
+            continue;
+        }
+        if (j->end - j->at < 2)
+            break;
+        const char *esc = j->at;
+        char e = j->at[1];
+        j->at += 2;
+        static const char named[] = "\"\\/bfnrt", as[] = "\"\\/\b\f\n\r\t";
+        const char *plain = e ? strchr(named, e) : NULL;
+        if (plain) {
+            if (buf)
+                buf[n++] = as[plain - named];
+            continue;
+        }
+        if (e != 'u' || json_hex4(j, &cp)) {
+            free(buf);
+            j->at = esc;
+            return json_fail(j, "bad escape");
+        }
+        if (cp >= 0xD800 && cp <= 0xDBFF) {
+            unsigned lo;
+            if (j->end - j->at < 2 || j->at[0] != '\\' || j->at[1] != 'u' || (j->at += 2, json_hex4(j, &lo)) ||
+                lo < 0xDC00 || lo > 0xDFFF) {
+                free(buf);
+                return json_fail(j, "unpaired surrogate");
+            }
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+        } else if ((cp >= 0xDC00 && cp <= 0xDFFF) || cp == 0) {
+            free(buf);
+            return json_fail(j, cp ? "unpaired surrogate" : "NUL in a string");
+        }
+        if (!buf)
+            continue;
+        if (cp < 0x80) {
+            buf[n++] = (char)cp;
+        } else if (cp < 0x800) {
+            buf[n++] = (char)(0xC0 | cp >> 6);
+            buf[n++] = (char)(0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+            buf[n++] = (char)(0xE0 | cp >> 12);
+            buf[n++] = (char)(0x80 | (cp >> 6 & 0x3F));
+            buf[n++] = (char)(0x80 | (cp & 0x3F));
+        } else {
+            buf[n++] = (char)(0xF0 | cp >> 18);
+            buf[n++] = (char)(0x80 | (cp >> 12 & 0x3F));
+            buf[n++] = (char)(0x80 | (cp >> 6 & 0x3F));
+            buf[n++] = (char)(0x80 | (cp & 0x3F));
+        }
+    }
+    free(buf);
+    return json_fail(j, "unterminated string");
+}
+
+static int json_value(struct json *j, int what);
+
+static int json_object(struct json *j, int what)
+{
+    j->at++;
+    json_ws(j);
+    if (j->at < j->end && *j->at == '}')
+        return j->at++, 0;
+    for (;;) {
+        char *key = NULL;
+        json_ws(j);
+        if (j->at >= j->end || *j->at != '"')
+            return json_fail(j, "expected a key");
+        if (json_string(j, &key))
+            return -1;
+        json_ws(j);
+        int sub = J_SKIP;
+        if (what == J_ROOT && strcmp(key, "common") == 0)
+            sub = J_COMMON;
+        else if (what == J_ROOT && strcmp(key, "jobs") == 0)
+            sub = J_JOBS;
+        else if ((what == J_COMMON || what == J_JOB) && strcmp(key, "args") == 0)
+            sub = J_ARGS;
+        free(key);
+        if (j->at >= j->end || *j->at != ':')
+            return json_fail(j, "expected ':'");
+        j->at++;
+        if (sub == J_ARGS) {
+            j->cur = what == J_COMMON ? &j->common : &j->jobs[j->njobs - 1];
+            j->cur->n = 0;
+            j->have_common |= what == J_COMMON;
+        }
+        j->have_jobs |= sub == J_JOBS;
+        if (json_value(j, sub))
+            return -1;
+        json_ws(j);
+        if (j->at < j->end && *j->at == ',') {
+            j->at++;
+            continue;
+        }
+        if (j->at < j->end && *j->at == '}')
+            return j->at++, 0;
+        return json_fail(j, "expected ',' or '}'");
+    }
+}
+
+static int json_array(struct json *j, int what)
+{
+    j->at++;
+    json_ws(j);
+    if (what == J_JOBS)
+        j->njobs = 0;
+    if (j->at < j->end && *j->at == ']')
+        return j->at++, 0;
+    for (;;) {
+        int sub = what == J_JOBS ? J_JOB : what == J_ARGS ? J_ARG : J_SKIP;
+        if (sub == J_JOB) {
+            if (j->njobs >= j->jroom) {
+                long room = j->jroom ? j->jroom * 2 : 64;
+                struct strv *v = realloc(j->jobs, (size_t)room * sizeof *v);
+                if (!v)
+                    return json_fail(j, "out of memory");
+                j->jobs = v;
+                j->jroom = room;
+            }
+            j->jobs[j->njobs++] = (struct strv){NULL, 0, 0};
+        }
+        if (json_value(j, sub))
+            return -1;
+        json_ws(j);
+        if (j->at < j->end && *j->at == ',') {
+            j->at++;
+            continue;
+        }
+        if (j->at < j->end && *j->at == ']')
+            return j->at++, 0;
+        return json_fail(j, "expected ',' or ']'");
+    }
+}
+
+static int json_value(struct json *j, int what)
+{
+    json_ws(j);
+    if (j->at >= j->end)
+        return json_fail(j, "unexpected end");
+    char c = *j->at, want = what == J_ROOT || what == J_COMMON || what == J_JOB ? '{'
+                           : what == J_JOBS || what == J_ARGS              ? '['
+                           : what == J_ARG                                 ? '"'
+                                                                           : 0;
+    if (want && c != want)
+        return json_fail(j, want == '{' ? "expected an object" : want == '[' ? "expected an array" : "expected a string");
+    if (j->depth >= JSON_DEPTH)
+        return json_fail(j, "nested too deep");
+    j->depth++;
+    int r;
+    char *s = NULL;
+    if (c == '{')
+        r = json_object(j, what);
+    else if (c == '[')
+        r = json_array(j, what);
+    else if (c == '"')
+        r = json_string(j, what == J_ARG ? &s : NULL) || (s && strv_push(j->cur, s) && json_fail(j, "out of memory"));
+    else if (c == 't' || c == 'f' || c == 'n')
+        r = json_lit(j, c == 't' ? "true" : c == 'f' ? "false" : "null");
+    else if (c == '-' || (c >= '0' && c <= '9'))
+        r = json_number(j);
+    else
+        r = json_fail(j, "unexpected byte");
+    j->depth--;
+    return r;
+}
+
+/* The file whole; 0, or -1 with `why` and `where` set. */
+static int json_read(struct json *j, const char *path)
+{
+    size_t n = 0, room = 1 << 16;
+    char *buf = malloc(room);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    memset(j, 0, sizeof *j);
+    if (fd < 0 || !buf) {
+        j->why = strerror(errno);
+        if (fd >= 0)
+            close(fd);
+        return -1;
+    }
+    for (;;) {
+        if (n == room) {
+            char *more = realloc(buf, room *= 2);
+            if (!more) {
+                j->why = "out of memory";
+                close(fd);
+                return -1;
+            }
+            buf = more;
+        }
+        ssize_t r = read(fd, buf + n, room - n);
+        if (r < 0 && errno == EINTR)
+            continue;
+        if (r < 0) {
+            j->why = strerror(errno);
+            close(fd);
+            return -1;
+        }
+        if (r == 0)
+            break;
+        n += (size_t)r;
+    }
+    close(fd);
+    j->start = j->at = buf;
+    j->end = buf + n;
+    if (json_value(j, J_ROOT))
+        return -1;
+    json_ws(j);
+    if (j->at != j->end)
+        return json_fail(j, "trailing bytes");
+    if (!j->have_common)
+        return json_fail(j, "no common.args");
+    return j->have_jobs ? 0 : json_fail(j, "no jobs");
+}
+
+/* One backend: common.args then its own, the entry mask and CHLD back, no pool fd (the vault is O_CLOEXEC). */
+static pid_t dtlto_spawn(const struct json *j, long k, const sigset_t *old, const struct sigaction *chld)
+{
+    const struct strv *job = &j->jobs[k];
+    char **args = malloc((size_t)(j->common.n + job->n + 1) * sizeof *args);
+    if (!args)
+        return -1;
+    memcpy(args, j->common.v, (size_t)j->common.n * sizeof *args);
+    if (job->n)
+        memcpy(args + j->common.n, job->v, (size_t)job->n * sizeof *args);
+    args[j->common.n + job->n] = NULL;
+    pid_t p = fork();
+    if (p == 0) {
+        restore(old, chld);
+        execvp(args[0], args);
+        fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, args[0], strerror(errno));
+        _exit(127);
+    }
+    free(args);
+    return p;
+}
+
+/* `dtlto`: lld's ThinLTO distributor. The `--slots` lld holds run a backend each; every further one runs on a
+ * token read from the pool, one `acquire` row per token; a freed slot starts the next pending backend, and a
+ * token goes home once none is pending. Held slots are never written to the pool. */
+static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
+{
+    long slots = 1, cap = cpus();
+    const char *compiler = NULL, *file = NULL;
+    for (int i = 2; i < argc; i++) {
+        const char *a = argv[i], *end = a + strlen(a);
+        if (strncmp(a, "--slots=", 8) == 0 && parse_int(a + 8, end, CAP_MAX, &slots) == 0 && slots > 0)
+            continue;
+        if (strncmp(a, "--cap=", 6) == 0 && parse_int(a + 6, end, CAP_MAX, &cap) == 0)
+            continue;
+        if (strncmp(a, "--compiler=", 11) == 0 && a[11])
+            compiler = a + 11;
+        else if (i == argc - 1 && strncmp(a, "--", 2) != 0)
+            file = a;
+        else
+            return usage();
+    }
+    if (!file)
+        return usage();
+    g_tool = "dtlto";
+    struct json j;
+    if (json_read(&j, file)) {
+        if (j.start)
+            say("bga: dtlto: %s: malformed at byte %ld: %s\n", file, j.where, j.why);
+        else
+            say("bga: dtlto: cannot read %s: %s\n", file, j.why);
+        return 2;
+    }
+    if (j.common.n == 0 || !*j.common.v[0]) {
+        if (!compiler) {
+            say("bga: dtlto: %s: common.args[0] is empty and no --compiler= names one\n", file);
+            return 2;
+        }
+        if (j.common.n)
+            j.common.v[0] = (char *)compiler;
+        else if (strv_push(&j.common, (char *)compiler))
+            return 2;
+    }
+    g_ledger = getenv("BST_TRACE_JOBSERVER_LEDGER");
+    const char *audited = getenv("BST_TRACE_JOBSERVER_AUDITED");
+    ssize_t ns = readlink("/proc/self/ns/pid", g_pidns, sizeof g_pidns - 1);
+    g_pidns[ns > 0 ? ns : 0] = 0;
+    if (cap > j.njobs - slots)
+        cap = j.njobs > slots ? j.njobs - slots : 0; /* a token past the last backend is never read */
+
+    struct relay r = {.vault = -1, .own = -1, .audited = audited && strcmp(audited, "1") == 0, .cap = cap};
+    char auth_buf[AUTH_MAX];
+    const char *flags = getenv("MAKEFLAGS"), *auth = last_auth(flags, auth_buf, NULL);
+    struct stat id;
+    r.vault = auth && token_check(auth, &id) == 0 ? vault_open(auth, &id) : -1;
+    r.bytes = malloc((size_t)cap + 1);
+    pid_t *pids = calloc((size_t)(slots + cap), sizeof *pids);
+    if (!r.bytes || !pids)
+        return 2;
+    if (r.vault < 0) { /* a serial make's recipe gets no auth: its slots alone; outside make, the cap too */
+        say("bga: dtlto: jobserver unavailable (%s): running on %ld slot(s)\n", auth ? auth : "",
+            flags ? slots : slots + cap);
+        ledger_row("unavailable", 0);
+        slots += flags ? 0 : cap;
+        r.cap = 0;
+    }
+
+    long next = 0, running = 0;
+    int sig = pending(catch), stop = sig != 0, failed = 0, backoff = 0;
+    int64_t want_since = 0;
+    for (;;) {
+        while (!stop && next < j.njobs && running < slots + r.held) {
+            pid_t p = dtlto_spawn(&j, next, old, chld);
+            if (p < 0) {
+                say("bga: dtlto: cannot fork: %s\n", strerror(errno));
+                failed = stop = 1;
+                break;
+            }
+            pids[running++] = p;
+            next++;
+        }
+        int want = !stop && next < j.njobs && r.held < r.cap;
+        char c;
+        if (!want)
+            want_since = 0;
+        else if (!want_since)
+            want_since = mono_ns();
+        if (want && !backoff && read(r.vault, &c, 1) == 1) {
+            g_want = 1;
+            g_wait_ns = mono_ns() - want_since;
+            if (ledger_row("acquire", 1) == 0) {
+                r.bytes[r.held++] = c;
+                want_since = 0;
+            } else { /* no row, no holder: the byte goes home and the demand waits a tick */
+                if (give_back(r.vault, &c, 1) != 0)
+                    say("bga: dtlto: 1 token could not be written back\n");
+                backoff = 1;
+            }
+            continue;
+        }
+        while (r.held > 0 && (stop || next >= j.njobs) && r.held > running - slots)
+            relay_give(&r);
+        if (running == 0 && (stop || next >= j.njobs))
+            break;
+        struct timespec tick = {0, TICK_NS}, zero = {0, 0};
+        int s;
+        if (want && !backoff) {
+            struct pollfd pv = {r.vault, POLLIN, 0};
+            poll(&pv, 1, TICK_NS / 1000000);
+            s = sigtimedwait(catch, NULL, &zero);
+        } else {
+            s = sigtimedwait(catch, NULL, want ? &tick : NULL);
+            backoff = 0;
+        }
+        if (s > 0 && s != SIGCHLD) {
+            sig = sig ? sig : s;
+            stop = 1;
+            for (long k = 0; k < running; k++)
+                kill(pids[k], s);
+        }
+        int status;
+        pid_t done;
+        while ((done = waitpid(-1, &status, WNOHANG)) > 0) {
+            for (long k = 0; k < running; k++)
+                if (pids[k] == done) {
+                    pids[k] = pids[--running];
+                    break;
+                }
+            if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+                failed = stop = 1; /* the running ones finish; nothing new starts */
+        }
+    }
+    while (r.held > 0)
+        relay_give(&r);
+    sig = sig ? sig : pending(catch);
+    if (sig)
+        reraise(sig);
+    return failed || r.kept ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     /* signal(7)'s Term and Core defaults but KILL and the synchronous faults (SEGV BUS ILL FPE TRAP SYS). */
@@ -765,6 +1265,8 @@ int main(int argc, char **argv)
         return as_main(argc, argv, &old, &chld);
     if (argc == 2 && strcmp(argv[1], "check") == 0)
         return check_main(&catch);
+    if (argc >= 2 && strcmp(argv[1], "dtlto") == 0)
+        return dtlto_main(argc, argv, &catch, &old, &chld);
     const char *cap_s = NULL, *budget_s = NULL;
     int i = 2;
     if (argc < 2 || strcmp(argv[1], "run") != 0)

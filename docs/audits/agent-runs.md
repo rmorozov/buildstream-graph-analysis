@@ -1121,11 +1121,12 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 184 | implementer | opus-5-5 | UX-1554 breaker fixes + filing UX-1554, UX-1559, UX-1560, UX-1561 | 101529 | 65 | 1522 s | unknown | merged | — |
 | 184 | verifier | haiku-5-5 | UX-1554, UX-1559, UX-1560, UX-1561 | 86118 | 44 | 600 s | unknown | PASS, all hold | blind; effort high |
 | 184 | breaker | opus-5-5 | breaker on b30593ad1 (UX-1554) | 127736 | 53 | 2150 s | unknown | 7 Low reproduced; filed UX-1562, UX-1563, UX-1564 | — |
-| 185 | implementer | opus-5-5 | track A: UX-1533, UX-1534, UX-1544, UX-1552 | n/a | n/a | n/a | n/a | merged | UX-1544 is named here and in track B; no verifier row of this round names it |
-| 185 | implementer | opus-5-5 | track B: UX-1547, UX-1544 | n/a | n/a | n/a | n/a | merged | UX-1544 named here too (see track A) |
+| 185 | implementer | opus-5-5 | track A: UX-1533, UX-1534, UX-1544, UX-1552 | n/a | n/a | n/a | n/a | merged | UX-1544's replays flipped here, read by the second UX-1547 verifier |
+| 185 | implementer | opus-5-5 | track B: UX-1547, UX-1544 | n/a | n/a | n/a | n/a | merged | UX-1544 replays pinned at 5884e6eb3 |
 | 185 | verifier | opus-5-5 | UX-1547 verifier, first read | n/a | n/a | n/a | n/a | HOLD, fixed in 27c62ea2c | — |
-| 185 | verifier | opus-5-5 | UX-1547 re-verify, second read | n/a | n/a | n/a | n/a | HOLD, fixed in 2bc371cf6 | — |
-| 185 | verifier | haiku-5-5 | UX-1547 verifier (blind) | n/a | n/a | n/a | n/a | outcome not recorded in the close brief | — |
+| 185 | verifier | opus-5-5 | UX-1547 re-verify, second read, UX-1544 replays at 27c62ea2c | n/a | n/a | n/a | n/a | HOLD, fixed in 2bc371cf6 | — |
+| 185 | verifier | haiku-5-5 | UX-1547 verifier (blind) | n/a | n/a | n/a | n/a | PASS, two minor findings (absent record files; a renamed test id) | — |
+| 185 | closer | haiku-5-5 | round 185 close: UX-1533, UX-1534, UX-1544, UX-1547, UX-1552 | n/a | n/a | n/a | n/a | committed; push-check red on cadence and the verifier pairing | ran the full suite through push-check |
 | 185 | verifier | opus-5-5 | track A verifier: UX-1533, UX-1534, UX-1552 | n/a | n/a | n/a | n/a | HOLD on UX-1534, UX-1552; fixed | — |
 | 185 | verifier | haiku-5-5 | track A verifier (blind): UX-1533, UX-1534, UX-1552 | n/a | n/a | n/a | n/a | HOLD on UX-1534, UX-1552; fixed | — |
 | 185 | breaker | opus-5-5 | breaker pass 1 of 2: UX-1534, UX-1547, UX-1552 | n/a | n/a | n/a | n/a | findings fixed in d792eb0a4 (UX-1534), cb4710abb (UX-1552) | — |
@@ -1142,7 +1143,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and eight rows already say: a researcher that reads a document
+What the one thousand one hundred and nine rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

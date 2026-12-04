@@ -69,24 +69,23 @@ Not run at this close. The gate is the session's (fixing guide §7a, step 7).
 
 ## Open at the close
 
-- `UX-1544` is named by both implementer tracks, and no verifier row of this round names it. The ledger pairing guard
-  (`test_a_merged_track_names_its_verifier.py`) reds on it until a verifier row, or a recorded decline in the task file,
-  says why.
-- The `haiku` verifier row for `UX-1547` has no recorded outcome in the close brief.
+- `UX-1544` has no verifier row of its own: its replays were read by the second `UX-1547` verifier at `27c62ea2c`
+  and flipped under track A's verified key.
 
 ## Agents
 
-Ledger rows: `docs/audits/agent-runs.md`, 9 rows for round 185. Tokens, tool calls, wall and cost are `n/a`: the close
-brief carried no figures, and `dev_track_cost.py --list` found no transcripts. Effort is `unknown` for the same reason.
+Ledger rows: `docs/audits/agent-runs.md`, 11 rows for round 185. Tokens, tool calls, wall and cost are `n/a`: the close
+brief carried no figures, and `dev_track_cost.py --list` found no transcripts.
 
 | role | model | effort | task | outcome | cost |
 |---|---|---|---|---|---|
-| implementer | opus | unknown | track A: `UX-1533`, `UX-1534`, `UX-1544`, `UX-1552` | merged | n/a |
-| implementer | opus | unknown | track B: `UX-1547`, `UX-1544` | merged | n/a |
-| verifier | opus | unknown | `UX-1547`, first read | HOLD, fixed in `27c62ea2c` | n/a |
-| verifier | opus | unknown | `UX-1547`, re-verify | HOLD, fixed in `2bc371cf6` | n/a |
-| verifier | haiku | unknown | `UX-1547` (blind) | outcome not recorded | n/a |
-| verifier | opus | unknown | track A: `UX-1533`, `UX-1534`, `UX-1552` | HOLD on `UX-1534`, `UX-1552`; fixed | n/a |
-| verifier | haiku | unknown | track A (blind): `UX-1533`, `UX-1534`, `UX-1552` | HOLD on `UX-1534`, `UX-1552`; fixed | n/a |
-| breaker | opus | unknown | pass 1 of 2: `UX-1534`, `UX-1547`, `UX-1552` | findings fixed in `d792eb0a4`, `cb4710abb` | n/a |
-| breaker | opus | unknown | pass 2 of 2: `UX-1534`, `UX-1547`, `UX-1552` | finding fixed in `552f10ffd`; no pass 3 | n/a |
+| implementer | opus | high | track A: `UX-1533`, `UX-1534`, `UX-1544`, `UX-1552` | merged | n/a |
+| implementer | opus | high | track B: `UX-1547`, `UX-1544` | merged | n/a |
+| verifier | opus | high | `UX-1547`, first read | HOLD, fixed in `27c62ea2c` | n/a |
+| verifier | opus | high | `UX-1547`, re-verify, `UX-1544` replays | HOLD, fixed in `2bc371cf6` | n/a |
+| verifier | haiku | high | `UX-1547` (blind) | PASS, two minor findings | n/a |
+| verifier | opus | high | track A: `UX-1533`, `UX-1534`, `UX-1552` | HOLD on `UX-1534`, `UX-1552`; fixed | n/a |
+| verifier | haiku | high | track A (blind): `UX-1533`, `UX-1534`, `UX-1552` | HOLD on `UX-1534`, `UX-1552`; fixed | n/a |
+| breaker | opus | high | pass 1 of 2: `UX-1534`, `UX-1547`, `UX-1552` | findings fixed in `d792eb0a4`, `cb4710abb` | n/a |
+| breaker | opus | high | pass 2 of 2: `UX-1534`, `UX-1547`, `UX-1552` | finding fixed in `552f10ffd`; no pass 3 | n/a |
+| closer | haiku | medium | round 185 close | committed | n/a |

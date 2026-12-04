@@ -1832,7 +1832,7 @@ def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None)
     """UX-1542: `{element: [escape, ...]}` (`pool_escapes`), or None when no START carried `jsauth=`.
 
     UX-1543: a relay's pipe, named by its ledger rows, is inside the pool."""
-    fold = pool_escapes.Fold(pool_escapes.relay_subpools(iter_jsonl_rows(ledger_path)))  # streamed, never listed
+    fold = pool_escapes.Fold(pool_escapes.relay_subpools(iter_jsonl_rows(ledger_path)), pool_escapes.SLACK)
     try:
         with _open_maybe_gzipped(raw_log_path) as handle:
             for line in handle:

@@ -159,8 +159,8 @@ def test_the_saving_bound_is_the_wall_less_the_longest_process():
     assert pool_escapes.gain_bound(8_000_000, 2_000_000, 2, longest_us=1_000_000, idle=1) == (4.0, 0)
     assert pool_escapes.gain_bound(4_000_000, 2_000_000, 2) == (2.0, None)
     assert pool_escapes.gain_bound(None, 2_000_000, 2, longest_us=1) == (None, None)
-    outside = {"start": 3.0, "end": 4.0, "children": []}
-    assert pool_escapes._longest_leaf_us([outside], {"start": 0.0, "end": 2.0}) == 0, "a leaf past the END counts 0"
+    late = [ROOT, (3, 2, 1.0, 3.0, "make -j2", "5,5@9:100", 0.0), (4, 3, 3.5, 4.5, "cc late", "fifo:/g@9:7", 1.0)]
+    assert _fold(late)["e.bst"][0]["longest_job_us"] == 0, "a leaf past the END counts 0"
 
 
 J2, P = (3, 2, 0.0, 2.0, "make -j2", "5,5@9:100", 0.0), "fifo:/g@9:7"

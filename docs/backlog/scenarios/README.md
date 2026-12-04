@@ -66,7 +66,6 @@ task file, which is the only place it ever lived twice.
 | UX-1610 | [a short-written record is spliced onto the next process's record and read as one](UX-1610-a-short-written-record-is-spliced-onto-the-next-and-read-as-one.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1611 | [the opens reader keeps a cut final OPENS block](UX-1611-the-opens-reader-keeps-a-cut-final-opens-block.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1612 | [an OPENS record is not written for a long element name](UX-1612-an-opens-record-is-not-written-for-a-long-element-name.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1620 | [a forked child that exits through exit() writes END under its parent's pid](UX-1620-a-forked-child-that-exits-writes-end-under-its-parents-pid.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1630 | [bga_json and bga_chunk still copy the rest once per special character](UX-1630-bga-json-and-bga-chunk-still-copy-the-rest-once-per-special-character.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1631 | [a wrapper sources _common.sh under its tool's argv, and bash pays quadratic time for it](UX-1631-a-wrapper-sources-common-sh-under-its-tools-argv-and-bash-pays-quadratic-time-for-it.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1632 | [a command-line MAKEFLAGS assignment carries a width the wrapper does not read](UX-1632-a-command-line-makeflags-assignment-carries-a-width-the-wrapper-does-not-read.md) | capture | Low | R4 | 🔴 Not Started |

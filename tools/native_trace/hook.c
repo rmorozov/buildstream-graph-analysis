@@ -1185,6 +1185,8 @@ __attribute__((constructor)) static void bst_trace_start(void) {
 }
 
 __attribute__((destructor)) static void bst_trace_end(void) {
-    write_trace_line("END", monotonic_seconds(), 1);
+    if (is_mine(MARK_PROCESS, g_pid)) { /* UX-1620: a fork child that exits has no START, so writes no END */
+        write_trace_line("END", monotonic_seconds(), 1);
+    }
     write_open_record();
 }

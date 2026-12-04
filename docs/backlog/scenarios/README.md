@@ -88,6 +88,12 @@ task file, which is the only place it ever lived twice.
 | UX-1661 | [`jobserver-protocol.md` says the shim files are read "from where the last read stopped", and `UX-1545` and `UX-1645` read a truncated or replaced one again from its start](UX-1661-the-protocol-page-says-the-shim-files-are-read-from-where-the-last-read-stopped-and-a-truncated-or-replaced-file-is-read-again-from-its-start.md) | docs | Low | a writer of a shim file, or a reader reconciling the books after a truncate | 🔴 Not Started |
 | UX-1680 | [analyze attaches the Plane 2 report beside a published capture instead of only naming it](UX-1680-analyze-attaches-the-plane-2-report-beside-a-published-capture.md) | analysis | Medium | R1, R2 | 🔴 Not Started |
 | UX-1681 | [a published capture keeps its raw trace long enough to re-derive a tracer-side instrument](UX-1681-a-capture-keeps-its-raw-trace-long-enough-to-re-derive-an-instrument.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1682 | [a non-finite hook timestamp aborts the native report](UX-1682-a-non-finite-hook-timestamp-aborts-the-native-report.md) | capture | Medium | — | 🔴 Not Started |
+| UX-1683 | [a spine cmdline cut at 4095 bytes carries no argv=cut marker](UX-1683-a-spine-cmdline-cut-at-4095-bytes-carries-no-argv-cut-marker.md) | capture | Medium | — | 🔴 Not Started |
+| UX-1684 | [the touching map never selects the findings say-each-thing-once guard](UX-1684-the-touching-map-never-selects-the-findings-say-each-thing-once-guard.md) | guards | Medium | — | 🔴 Not Started |
+| UX-1685 | [the viewer has no marker for compare's host_speed and different_work verdicts](UX-1685-the-viewer-has-no-marker-for-compares-host-speed-and-different-work-verdicts.md) | viewer | Low | — | 🔴 Not Started |
+| UX-1686 | [the capacity-hint test builds its pool by hand, so it can drift from the cli's](UX-1686-the-capacity-hint-test-builds-its-pool-by-hand.md) | guards | Low | — | 🔴 Not Started |
+| UX-1687 | [a killed in-driver clang stays open, and a reused pid's -cc1 child drops it from the count](UX-1687-a-killed-in-driver-clang-stays-open-and-a-reused-pid-drops-it.md) | capture | Low | — | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

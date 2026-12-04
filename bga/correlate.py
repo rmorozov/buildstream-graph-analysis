@@ -448,6 +448,8 @@ def _starved_view(entry: dict) -> dict:
         "wall_us": s_to_us(entry["starved_wall_s"]),
         "lost_us": s_to_us(entry.get("starved_lost_s") or 0.0),
         "uncontended_cores": entry.get("uncontended_cores"),
+        # UX-1571 review: how the producer took that rate; absent from a report that took it with a host core free.
+        "reference": entry.get("uncontended_reference"),
         "span_us": s_to_us(entry.get("element_span_s") or 0.0),
         # UX-1397 review: absent from a report that published only the aggregates - the cause is then unattributed.
         "sibling_wall_us": s_to_us(entry.get("starved_sibling_wall_s")),
@@ -1009,10 +1011,14 @@ def _starved_summary(starved: Optional[dict], siblings: Optional[dict]) -> list[
         span_us = starved.get("span_us") or 0
         if not span_us or starved["wall_us"] <= _STARVED_SHARE_LINE * span_us:
             return []
-        rate = (
-            f"ran on a host with no core idle, below the {starved.get('uncontended_cores') or 0:.2f} cores busy "
-            f"it reached with one free"
-        )
+        cores = starved.get("uncontended_cores") or 0
+        if starved.get("reference") == "sibling_free":
+            rate = (
+                f"ran below the {cores:.2f} cores busy it reached with no other element building, while other work "
+                f"held the cores it lacked"
+            )
+        else:
+            rate = f"ran on a host with no core idle, below the {cores:.2f} cores busy it reached with one free"
 
         def part(wall_us, lost_us, where):
             return (

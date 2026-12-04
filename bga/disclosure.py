@@ -275,6 +275,7 @@ VOCABULARIES = {
     "parallelism_finding": Vocabulary(
         frozenset({"pinned_to_one_job", "underachieved_requested_jobs", "granted_width_unknown"}), None
     ),
+    "starved_reference": Vocabulary(frozenset({"sibling_free"}), None),
     "jobserver_auth": Vocabulary(frozenset({"fd", "fifo"}), None),
     "jobserver_mode": Vocabulary(frozenset({"off", "auto", "n"}), None),
     "jobserver_seed_bound": Vocabulary(frozenset({"max_jobs", "cores", "typed", "cgroup"}), None),
@@ -617,6 +618,7 @@ POLICIES = {
         },
         "per_element_parallelism[].serial_unknown": "F",
         "per_element_parallelism[].starved_unknown": "F",
+        "per_element_parallelism[].uncontended_reference": "B:starved_reference",
         "per_element_parallelism[].starved_siblings[].element": "A",
         "per_element_parallelism[].starved_siblings[].wall_s": "C",
         "per_element_parallelism[].serial_owners[].signature": "F",

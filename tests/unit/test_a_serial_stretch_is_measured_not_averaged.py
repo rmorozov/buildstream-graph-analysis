@@ -166,8 +166,8 @@ def test_children_reaped_between_ticks_count_as_cores(tmp_path):
     decisions = [{"element": ELEMENT, "pid": 5100}]
     rows = _sample(tmp_path, [_tree(10, 0), _tree(11, eight_s)], decisions, host=[(1000, 1000), (1200, 1400)])
     windows = element_cpu_windows(rows)
-    ((t0, t1, cores, idle),) = windows[ELEMENT]
-    assert (t0, t1) == (0.0, TICK) and cores == pytest.approx(4.0, abs=0.01), windows
+    ((t0, t1, cores, idle, host),) = windows[ELEMENT]
+    assert (t0, t1) == (0.0, TICK) and cores == pytest.approx(4.0, abs=0.01) and host == 4, windows
     assert idle == pytest.approx(4 * 400 / 600), windows
     records = [_record(0.0, TICK, "make -j4", 3)] + [_record(0.1, 1.9, f"cc1 f{i}.c", 10 + i) for i in range(4)]
     assert _profile(records, windows)["serial_wall_s"] == pytest.approx(0.0)

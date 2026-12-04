@@ -319,7 +319,7 @@ def _log_malformed(owner, file: str, rows: list) -> None:
         owner._log({"event": "malformed_rows", "file": file, "rows": lost, "t": time.time()})
 
 
-def _error_text(exc: Exception) -> str:
+def _error_text(exc: BaseException) -> str:
     try:
         return f"{type(exc).__name__}: {exc}"[:_ERROR_TEXT_MAX]
     except Exception:  # an unprintable exception still names its type

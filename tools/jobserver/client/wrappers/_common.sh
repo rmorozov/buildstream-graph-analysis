@@ -652,14 +652,14 @@ bga_dtlto_word() {
     case $bga_s in
         *thinlto-distributor*) echo "bga: $bga_tool: DTLTO not used: the link line names a thinlto-distributor of its own: the pin stays" >&2; return 1 ;;
     esac
-    bga_t=$bga_s
-    while :; do
-        case $bga_t in
-            *thinlto-remote-compiler*) bga_t=${bga_t#*thinlto-remote-compiler} ;;
-            *) return 0 ;;
-        esac
-        case $bga_t in -arg* | -prepend-arg*) ;; *) bga_given=1 ;; esac
+    case $bga_s in *thinlto-remote-compiler*) ;; *) return 0 ;; esac
+    # An option word, not a file name that holds the text (Codex on #376).
+    case $- in *f*) bga_nf=0 ;; *) bga_nf=1; set -f ;; esac
+    for bga_w in $bga_s; do
+        case $bga_w in -thinlto-remote-compiler | -thinlto-remote-compiler=* | --thinlto-remote-compiler | --thinlto-remote-compiler=*) bga_given=1 ;; esac
     done
+    if [ "$bga_nf" = 1 ]; then set +f; fi
+    return 0
 }
 
 # The @-reference starting `bga_t` from a file in dir $1: its first word, and on a line that had quotes or backslashes

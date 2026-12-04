@@ -437,3 +437,14 @@ def test_lld_flag_is_parsed_set_in_the_environment_and_handed_to_each_sandbox(tm
         ] == value
     monkeypatch.delenv("BST_TRACE_JOBSERVER_LTO")
     assert "BST_TRACE_JOBSERVER_LTO" not in bwrap_shim._wrapper_mount([], "/wrappers", "/bind")
+
+
+@pytest.mark.parametrize("where", ["argv", "rsp"])
+def test_a_file_name_holding_the_option_text_is_no_remote_compiler(tmp_path, where):
+    """Codex on #376: `-o thinlto-remote-compiler.so` named no compiler, so none was added and the link failed."""
+    own = ["-o", "thinlto-remote-compiler.so"]
+    if where == "rsp":
+        (tmp_path / "names.rsp").write_text("-o thinlto-remote-compiler.so\n")
+        own = [f"@{tmp_path}/names.rsp"]
+    argv, err, farm = _link(tmp_path, LINK + own)
+    assert argv == LINK + own + _dtlto(farm) + PIN and err == "", (argv, err)

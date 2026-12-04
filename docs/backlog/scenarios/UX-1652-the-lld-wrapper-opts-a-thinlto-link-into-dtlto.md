@@ -74,8 +74,7 @@ user's distributor         -> -shared -o out.so a.o --thinlto-distributor=/x/d -
 remote-compiler given      -> -shared -o out.so a.o --thinlto-remote-compiler=/x/clang --thinlto-distributor=$BGA_TOKEN --thinlto-distributor-arg=dtlto --thinlto-distributor-arg=--slots=4 --threads=4 --thinlto-jobs=4
 ```
 
-Real link: pinned lld/clang 22.1.8, make 4.4.1 `-j4` beside two `sleep 3` jobs, 6 modules x 40 functions, the
-`clang` beside lld logging each backend (`test_a_real_thinlto_link_keeps_the_summed_width_at_four_and_matches_in_process`):
+Real link (pinned lld/clang 22.1.8, make 4.4.1 `-j4`, two `sleep 3` jobs, 6 modules x 40 functions):
 
 ```text
 exec line: ... --thinlto-distributor-arg=--slots=2 --thinlto-remote-compiler=<farm>/clang --threads=2 --thinlto-jobs=2
@@ -116,7 +115,8 @@ Verifier H1-H4 held; each fixed in the second commit, guard now 32 tests (`-n 2`
   `--thinlto-"distributor"=`, `@we\\ird.rsp` reach `userdist.sh`; a `--thinlto-remote-"compiler"=` in an rsp runs
   both backends, ours appends none, bytes equal in-process. 44 passed x3 (`-n 2`, 9.8 s each). Codex on #376: a
   `\` decodes more ways than one, so a decoy `weird.rsp` beside `@we\\ird.rsp` opted in; an @file line naming an
-  `@` beside a `\` now keeps the pin (S5).
+  `@` beside a `\` now keeps the pin (S5). And `-o thinlto-remote-compiler.so` read as a given compiler: only an
+  option word counts now (argv and rsp: 2 failed, 44 passed on the prior wrapper).
 
 | mutation | reddened | count |
 |---|---|---|

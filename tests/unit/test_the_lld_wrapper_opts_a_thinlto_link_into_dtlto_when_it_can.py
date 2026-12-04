@@ -1,16 +1,19 @@
 """UX-1652: under `BST_TRACE_JOBSERVER_LTO=dtlto` the `ld.lld` wrapper adds `--thinlto-distributor=$BGA_TOKEN
 --thinlto-distributor-arg=dtlto --thinlto-distributor-arg=--slots=<width>` to the exec line lld receives, and a
 `--thinlto-remote-compiler=` when a `clang` beside lld reports lld's version - only for an ELF lld that names the
-flag, with no distributor of its own on the line. Anything else, and the default `pin`, execs as before.
+flag, with no `thinlto-distributor` anywhere on the line or in its @files. Anything else, and `pin`, execs as before.
 """
 
 import os
 import pathlib
+import shutil
 import subprocess
 
 import pytest
 
 from tests import jobserver_peak
+from tools import bst_native_build_tracer as tracer
+from tools.native_trace import bwrap_shim
 
 pytestmark = pytest.mark.timeout(120)
 WRAPPERS = jobserver_peak.WRAPPERS
@@ -19,6 +22,7 @@ SCRUB = (
     "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "BST_TRACE_WRAPPER_CAP", "BST_TRACE_JOBSERVER_LTO",
     "BGA_WRAPPER_TOOL", "BGA_WRAPPER_FORK", "BGA_WRAPPER_DEPTH", "BGA_TOKEN_GRANT",
 )  # fmt: skip
+PROBE = "for a; do last=$a; done; case \"$last\" in --help|--version) ;; *) printf '%s\\n' \"$@\" > \"{argv}\" ;; esac"
 
 
 def _farm(tmp_path, lld_version="22.1.8", flag=True, clang_version="22.1.8", names=("ld.lld", "lld", "lld-link")):
@@ -30,9 +34,9 @@ def _farm(tmp_path, lld_version="22.1.8", flag=True, clang_version="22.1.8", nam
     for name in names:
         script = farm / name
         script.write_text(
-            "#!/bin/sh\n"
-            f'case "$1" in --help) printf "{helptext}"; exit 0 ;; --version) echo "Ubuntu LLD {lld_version} (compatible'
-            f' with GNU linkers)"; exit 0 ;; esac\nprintf "%s\\n" "$@" > "{log}"\n'
+            "#!/bin/sh\n" + PROBE.format(argv=log) + "\n"
+            f'case "$last" in --help) printf "{helptext}"; exit 0 ;; --version) echo "Ubuntu LLD {lld_version} (compatible'
+            ' with GNU linkers)"; exit 0 ;; esac\n'
         )
         script.chmod(0o755)
     if clang_version:
@@ -50,28 +54,36 @@ def _env(farm, extra):
     return env
 
 
-def _link(tmp_path, args, *, tool="ld.lld", lto="dtlto", pool=True, **farm_args):
-    """Run `sh wrappers/<tool> args` on a pool of 3 tokens at cap 3 (width 4): (the argv lld got, stderr)."""
-    farm, log = _farm(tmp_path, **farm_args)
+def _run(tmp_path, farm, args, *, tool="ld.lld", lto="dtlto", pool=True, cap="3"):
+    """`sh wrappers/<tool> args` on a pool of 3 tokens at cap `cap` (width 4, or 1 with no pool): the process."""
     extra = {"BST_TRACE_JOBSERVER_LTO": lto} if lto else {}
     fd = None
     if not pool:
         extra.update(MAKELEVEL="1", MAKEFLAGS="w")  # a make -j1 sets no auth: width 1, no token to take
-    if pool:
+    else:
         path = tmp_path / "pool"
         os.mkfifo(path)
         fd = os.open(path, os.O_RDWR)
         os.write(fd, b"+++")
         os.set_inheritable(fd, True)
-        extra.update(MAKEFLAGS=f"--jobserver-auth={fd},{fd}", BST_TRACE_WRAPPER_CAP="3")
+        extra.update(MAKEFLAGS=f"--jobserver-auth={fd},{fd}")
+        if cap:
+            extra["BST_TRACE_WRAPPER_CAP"] = cap
     try:
-        proc = subprocess.run(
+        return subprocess.run(
             ["sh", str(WRAPPERS / tool), *args], env=_env(farm, extra), pass_fds=(fd,) if pool else (),
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, timeout=60, cwd=tmp_path,
         )  # fmt: skip
     finally:
         if fd is not None:
             os.close(fd)
+            path.unlink()
+
+
+def _link(tmp_path, args, *, tool="ld.lld", lto="dtlto", pool=True, cap="3", **farm_args):
+    """The argv a logging fake lld got, its stderr and its farm."""
+    farm, log = _farm(tmp_path, **farm_args)
+    proc = _run(tmp_path, farm, args, tool=tool, lto=lto, pool=pool, cap=cap)
     assert proc.returncode == 0, proc.stderr
     return log.read_text().splitlines(), proc.stderr, farm
 
@@ -79,9 +91,10 @@ def _link(tmp_path, args, *, tool="ld.lld", lto="dtlto", pool=True, **farm_args)
 PIN = ["--threads=4", "--thinlto-jobs=4"]
 
 
-def _dtlto(farm, remote=True):
+def _dtlto(farm, remote=True, cap=0):
     token = os.environ["BGA_TOKEN"]
     flags = [f"--thinlto-distributor={token}", "--thinlto-distributor-arg=dtlto", "--thinlto-distributor-arg=--slots=4"]
+    flags += [f"--thinlto-distributor-arg=--cap={cap}"] if cap is not None else []
     return flags + ([f"--thinlto-remote-compiler={farm}/clang"] if remote else [])
 
 
@@ -92,6 +105,13 @@ def test_a_matching_clang_opts_in_and_the_pin_stays_for_lld_own_phases(tmp_path)
     argv, err, farm = _link(tmp_path, LINK)
     assert argv == LINK + _dtlto(farm) + PIN, argv
     assert err == ""
+
+
+@pytest.mark.parametrize("cap, extra", [("3", 0), ("5", 2), ("4", 1), (None, None)])
+def test_the_distributor_may_take_only_what_the_wrapper_cap_leaves_it(tmp_path, cap, extra):
+    """Width 4 holds 3 tokens: a cap of 5 leaves 2, a cap of 4 leaves 1, an unset cap the distributor's own."""
+    argv, _, farm = _link(tmp_path, LINK, cap=cap)
+    assert argv == LINK + _dtlto(farm, cap=extra) + PIN, argv
 
 
 @pytest.mark.parametrize("lto", ["pin", None, "bogus"])
@@ -113,17 +133,45 @@ def test_no_clang_of_lld_own_version_keeps_the_pin_and_says_why(tmp_path, beside
     assert "DTLTO not used" in err and "no clang 22.1.8 beside" in err, err
 
 
-@pytest.mark.parametrize("how", ["joined", "single dash", "split", "rsp"])
-def test_a_distributor_of_the_users_own_wins_and_the_wrapper_steps_aside(tmp_path, how):
-    own = {
+DISTRIBUTOR_RSP = '"--thinlto-distributor={d}/userdist.sh" --thinlto-distributor-arg=py\n'
+
+
+def _own(tmp_path, how):
+    """The words that put a distributor of the user's own on the line, written under `tmp_path`."""
+    (tmp_path / "opts.rsp").write_text(DISTRIBUTOR_RSP.replace('"', "").format(d="/x"))
+    (tmp_path / "quoted.rsp").write_text(DISTRIBUTOR_RSP.format(d="/x"))
+    (tmp_path / "outer.rsp").write_text(f"-O1 @{tmp_path}/quoted.rsp\n")
+    (tmp_path / "quotedref.rsp").write_text(f'"@{tmp_path}/quoted.rsp"\n')
+    (tmp_path / "loop.rsp").write_text(f"@{tmp_path}/loop.rsp @{tmp_path}/quoted.rsp\n")
+    return {
         "joined": ["--thinlto-distributor=/x/d"],
         "single dash": ["-thinlto-distributor=/x/d"],
         "split": ["--thinlto-distributor", "/x/d"],
+        "arg only": ["--thinlto-distributor-arg=--verbose"],
         "rsp": [f"@{tmp_path}/opts.rsp"],
+        "quoted rsp": [f"@{tmp_path}/quoted.rsp"],
+        "nested rsp": [f"@{tmp_path}/outer.rsp"],
+        "nested quoted": [f"@{tmp_path}/quotedref.rsp"],
+        "cycle": [f"@{tmp_path}/loop.rsp"],
     }[how]
-    (tmp_path / "opts.rsp").write_text("--thinlto-distributor=/x/d --thinlto-distributor-arg=py\n")
-    argv, _, _ = _link(tmp_path, LINK + own)
+
+
+@pytest.mark.parametrize(
+    "how", ["joined", "single dash", "split", "arg only", "rsp", "quoted rsp", "nested rsp", "nested quoted", "cycle"]
+)
+def test_a_distributor_of_the_users_own_wins_and_the_wrapper_steps_aside(tmp_path, how):
+    own = _own(tmp_path, how)
+    argv, err, _ = _link(tmp_path, LINK + own)
     assert argv == LINK + own + PIN
+    assert "DTLTO not used" in err and "thinlto-distributor of its own" in err, err
+
+
+def test_an_rsp_cycle_naming_no_distributor_is_read_once_and_opts_in(tmp_path):
+    (tmp_path / "a.rsp").write_text(f"-O1 @{tmp_path}/b.rsp\n")
+    (tmp_path / "b.rsp").write_text(f'"@{tmp_path}/a.rsp" @{tmp_path}/a.rsp\n')
+    own = [f"@{tmp_path}/a.rsp"]
+    argv, err, farm = _link(tmp_path, LINK + own)
+    assert argv == LINK + own + _dtlto(farm) + PIN and err == "", (argv, err)
 
 
 def test_a_remote_compiler_on_the_line_is_used_and_not_added_twice(tmp_path):
@@ -133,9 +181,7 @@ def test_a_remote_compiler_on_the_line_is_used_and_not_added_twice(tmp_path):
     assert err == ""
 
 
-def test_the_flavor_decides_gnu_opts_in_and_coff_does_not(tmp_path):
-    gnu, _, farm = _link(tmp_path, ["-flavor", "gnu", *LINK], tool="lld")
-    assert gnu == ["-flavor", "gnu", *LINK] + _dtlto(farm) + PIN
+def test_a_coff_flavor_is_never_opted_in(tmp_path):
     for n, (tool, args) in enumerate([("lld", ["-flavor", "link"]), ("lld-link", [])]):
         sub = tmp_path / f"coff{n}"
         sub.mkdir()
@@ -163,30 +209,40 @@ def _compile(tmp_path, clang, env, lto, name="m", functions=30):
     return f"{name}.o"
 
 
-def _real_farm(tmp_path, lld, clang):
-    """A farm whose `ld.lld` logs its exec line then runs pinned lld 22, and whose `clang` logs each backend."""
+def _real_farm(tmp_path, lld, clang, names=("ld.lld",)):
+    """A farm whose lld names log their exec line then run pinned lld 22 (as that name), `clang` logging each backend."""
     farm = tmp_path / "farm"
     farm.mkdir()
     argv, backends = tmp_path / "argv", tmp_path / "backends.log"
-    (farm / "ld.lld").write_text(
-        f'#!/bin/sh\ncase "$1" in --help|--version) ;; *) printf "%s\\n" "$@" > "{argv}" ;; esac\nexec "{lld}" "$@"\n'
-    )
+    shebang, body = pathlib.Path(lld).read_text().split("\n", 1)  # the shim execs lld's loader with `--argv0 "$0"`
+    for name in names:
+        (farm / name).write_text(f"{shebang}\n{PROBE.format(argv=argv)}\n{body}")
     (farm / "clang").write_text(
         f'#!/bin/sh\ncase "$1" in --version) exec "{clang}" "$@" ;; esac\n'
         f'echo "$(date +%s.%N) +1" >> "{backends}"; "{clang}" "$@"; rc=$?\necho "$(date +%s.%N) -1" >> "{backends}"\nexit $rc\n'
     )
-    for name in ("ld.lld", "clang"):
-        (farm / name).chmod(0o755)
+    for path in farm.iterdir():
+        path.chmod(0o755)
     return farm, argv, backends
 
 
-def test_a_real_thinlto_link_keeps_the_summed_width_at_four_and_matches_in_process(tmp_path):
-    clang, lld, make = (jobserver_peak.client(tool) for tool in ("clang", "ld.lld", "make"))
-    env = {
+def _clang_env():
+    return {
         **os.environ,
         "CLANG_SPAWN_CC1": "0",
     }  # the pinned clang runs through its loader: a spawned -cc1 is not clang
-    objs = [_compile(tmp_path, clang, env, True, f"m{n}") for n in range(6)]
+
+
+@pytest.mark.parametrize("arm", ["pinned make 4.4 fifo", "host make pipe"])
+def test_a_real_thinlto_link_keeps_the_summed_width_at_four_and_matches_in_process(tmp_path, arm):
+    clang, lld = (jobserver_peak.client(tool) for tool in ("clang", "ld.lld"))
+    if arm == "pinned make 4.4 fifo":
+        make, style = jobserver_peak.client("make"), ["--jobserver-style=fifo"]
+    else:  # make 4.3 on this container and on CI's runner; a 4.4 is asked for its pipe
+        make = shutil.which("make")
+        version = subprocess.run([make, "--version"], capture_output=True, text=True).stdout.split()[2]
+        style = ["--jobserver-style=pipe"] if tuple(map(int, version.split(".")[:2])) >= (4, 4) else []
+    objs = [_compile(tmp_path, clang, _clang_env(), True, f"m{n}") for n in range(6)]
     farm, argv, backends = _real_farm(tmp_path, lld, clang)
     sleepers = tmp_path / "sleepers.log"
     (tmp_path / "Makefile").write_text(
@@ -197,8 +253,9 @@ def test_a_real_thinlto_link_keeps_the_summed_width_at_four_and_matches_in_proce
     )
     run_env = jobserver_peak.clean_env([farm])
     run_env.update(CLANG_SPAWN_CC1="0", BST_TRACE_JOBSERVER_LTO="dtlto")
-    cmd = [make, "-j4", "--jobserver-style=fifo", "-C", str(tmp_path)]
-    proc = subprocess.run(cmd, env=run_env, capture_output=True, text=True, timeout=100)
+    proc = subprocess.run(
+        [make, "-j4", *style, "-C", str(tmp_path)], env=run_env, capture_output=True, text=True, timeout=100
+    )
     assert proc.returncode == 0, proc.stderr
     subprocess.run([lld, "--thinlto-jobs=1", "-shared", "-o", "inproc.so", *objs], cwd=tmp_path, check=True)
     lines = argv.read_text().splitlines()
@@ -217,29 +274,106 @@ def test_a_real_thinlto_link_keeps_the_summed_width_at_four_and_matches_in_proce
 
 def test_a_non_lto_link_under_the_dtlto_arm_keeps_the_pin_and_the_bytes(tmp_path):
     clang, lld = (jobserver_peak.client(tool) for tool in ("clang", "ld.lld"))
-    env = {**os.environ, "CLANG_SPAWN_CC1": "0"}
-    obj = _compile(tmp_path, clang, env, False)
+    obj = _compile(tmp_path, clang, _clang_env(), False)
     farm, argv, _ = _real_farm(tmp_path, lld, clang)
     out = {}
     for lto in ("pin", "dtlto"):
-        path = tmp_path / "pool"
-        os.mkfifo(path)
-        fd = os.open(path, os.O_RDWR)
-        os.write(fd, b"+++")
-        os.set_inheritable(fd, True)
-        try:
-            run_env = _env(farm, {"MAKEFLAGS": f"--jobserver-auth={fd},{fd}", "BST_TRACE_WRAPPER_CAP": "3"})
-            run_env["BST_TRACE_JOBSERVER_LTO"] = lto
-            cmd = ["sh", str(WRAPPERS / "ld.lld"), "-shared", "-o", f"{lto}.so", obj]
-            proc = subprocess.run(
-                cmd, cwd=tmp_path, env=run_env, pass_fds=(fd,), capture_output=True, text=True, timeout=60
-            )
-        finally:
-            os.close(fd)
-            path.unlink()
+        proc = _run(tmp_path, farm, ["-shared", "-o", f"{lto}.so", obj], lto=lto)
         assert proc.returncode == 0, proc.stderr
         lines = argv.read_text().splitlines()
         assert lines[-2:] == ["--threads=4", "--thinlto-jobs=4"], lines
         assert any("--slots=4" in line for line in lines) == (lto == "dtlto"), lines
         out[lto] = (tmp_path / f"{lto}.so").read_bytes()
     assert out["pin"] == out["dtlto"]
+
+
+def test_a_real_lld_driver_opts_in_under_flavor_gnu_and_no_other(tmp_path):
+    """`lld` with no `-flavor` prints its generic driver text: the probe must name the flavor it is asked for."""
+    clang, lld = (jobserver_peak.client(tool) for tool in ("clang", "ld.lld"))
+    objs = [_compile(tmp_path, clang, _clang_env(), True, f"m{n}", functions=4) for n in range(3)]
+    farm, argv, _ = _real_farm(tmp_path, lld, clang, names=("ld.lld", "lld"))
+    proc = _run(tmp_path, farm, ["-flavor", "gnu", "-shared", "-o", "gnu.so", *objs], tool="lld")
+    assert proc.returncode == 0, proc.stderr
+    lines = argv.read_text().splitlines()
+    assert "--thinlto-distributor-arg=--slots=4" in lines and lines[-2:] == PIN, lines
+    subprocess.run([lld, "--thinlto-jobs=1", "-shared", "-o", "inproc.so", *objs], cwd=tmp_path, check=True)
+    assert (tmp_path / "gnu.so").read_bytes() == (tmp_path / "inproc.so").read_bytes()
+    for flavor in ("wasm", "darwin"):
+        _run(
+            tmp_path, farm, ["-flavor", flavor, "-o", "x", objs[0]], tool="lld"
+        )  # lld refuses the objects: the argv is read
+        lines = argv.read_text().splitlines()
+        assert not any("thinlto-distributor" in line for line in lines), (flavor, lines)
+        assert lines[-2:] == PIN, (flavor, lines)
+
+
+@pytest.mark.parametrize("how", ["quoted rsp", "nested rsp"])
+def test_a_real_lld_runs_the_users_distributor_from_an_rsp_not_ours(tmp_path, how):
+    clang, lld = (jobserver_peak.client(tool) for tool in ("clang", "ld.lld"))
+    objs = [_compile(tmp_path, clang, _clang_env(), True, f"m{n}", functions=4) for n in range(2)]
+    farm, argv, backends = _real_farm(tmp_path, lld, clang)
+    mine = tmp_path / "userdist.log"
+    (tmp_path / "userdist.sh").write_text(f'#!/bin/sh\necho "$@" >> {mine}\nexit 7\n')
+    (tmp_path / "userdist.sh").chmod(0o755)
+    own = _own(tmp_path, how)
+    (tmp_path / "quoted.rsp").write_text(DISTRIBUTOR_RSP.format(d=tmp_path))
+    proc = _run(tmp_path, farm, ["-shared", "-o", "x.so", *objs, *own])
+    assert mine.exists(), f"the user's distributor never ran: {proc.stderr[-300:]}"
+    assert proc.returncode != 0 and "dtlto" not in mine.read_text() and "--slots" not in mine.read_text()
+    assert not any("--slots" in line for line in argv.read_text().splitlines())
+    assert not backends.exists(), "no backend ran through our remote compiler"
+
+
+def test_lld_flag_is_parsed_set_in_the_environment_and_handed_to_each_sandbox(tmp_path, monkeypatch):
+    class Parsed(Exception):
+        pass
+
+    def parse(extra):
+        original = tracer.argparse.ArgumentParser.parse_args
+
+        def stop(self, args=None, namespace=None):
+            raise Parsed(original(self, args, namespace))
+
+        monkeypatch.setattr(tracer.argparse.ArgumentParser, "parse_args", stop)
+        argv = [
+            "run",
+            "--jobserver",
+            "4",
+            *extra,
+            str(tmp_path),
+            str(tmp_path / "r.json"),
+            "--",
+            "bst",
+            "build",
+            "a.bst",
+        ]
+        with pytest.raises(Parsed) as parsed:
+            tracer.main(argv)
+        return parsed.value.args[0].jobserver_lto
+
+    assert parse([]) == "pin"
+    assert parse(["--jobserver-lto", "dtlto"]) == "dtlto"
+    with pytest.raises(SystemExit):
+        parse(["--jobserver-lto", "all"])
+
+    class Reached(Exception):
+        pass
+
+    def reached(*args, **kwargs):
+        raise Reached
+
+    monkeypatch.undo()
+    monkeypatch.setattr(tracer, "read_jobserver_metadata_for_build", reached)
+    for value in ("pin", "dtlto"):
+        monkeypatch.setenv("BST_TRACE_JOBSERVER_LTO", "stale")
+        argv = ["run", "--jobserver", "4", "--jobserver-lto", value, str(tmp_path), str(tmp_path / "r.json")]
+        with pytest.raises(Reached):
+            tracer.main([*argv, "--", "bst", "build", "a.bst"])
+        assert os.environ["BST_TRACE_JOBSERVER_LTO"] == value
+        monkeypatch.setenv("BST_TRACE_JOBSERVER_LTO", value)
+        mount = bwrap_shim._wrapper_mount([], "/wrappers", "/bind")
+        assert {mount[i + 1]: mount[i + 2] for i, word in enumerate(mount) if word == "--setenv"}[
+            "BST_TRACE_JOBSERVER_LTO"
+        ] == value
+    monkeypatch.delenv("BST_TRACE_JOBSERVER_LTO")
+    assert "BST_TRACE_JOBSERVER_LTO" not in bwrap_shim._wrapper_mount([], "/wrappers", "/bind")

@@ -89,6 +89,7 @@ class _HolderTail:
         read = b"".join(carry + [chunk[:complete]])
         for line in read.splitlines():
             for row in _json_objects(line):
+                self.malformed += row is None  # UX-1536: named at stop; a malformed line is never resynced
                 self._apply(row)
         self._advance(read)
         carry[:] = [chunk[complete:]] if complete < len(chunk) else []

@@ -138,7 +138,7 @@ a `leaked` or `closed` row from `tools/jobserver/` carries each only when non-em
 | `shortfall` | `Broker`, `AdmissionBroker` | `broker.py`, `admission.py` | `tokens`, `t`: tokens read off the vault that it refused back, held and sent again |
 | `claimed` | `Broker` | `broker.py` | `element`, `tokens`, `t`: tokens a drain found missing from the proxy, lent again to a sandbox of the element whose row was read after it; unclaimed after one more decisions read with none live, they are a gone holder's `leaked` |
 | `decisions_unread` | `Broker` | `broker.py` | `polls`, `markers`, `t`: the decisions file unreadable for `polls` polls in a row; the `markers` listed are applied without their rows from then on |
-| `malformed_rows` | `Broker`, `AdmissionBroker` | `broker.py`, `admission.py` | `file` (`decisions` or `requests`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost |
+| `malformed_rows` | `Broker`, `AdmissionBroker`, `PoolController` | `broker.py`, `admission.py`, `controller.py` | `file` (`decisions` or `requests`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost; `file: ledger` (`UX-1536`), once at stop by the verdict's owner: ledger lines the holder tail lost, a newline-free run past 1 MiB among them |
 | `error` | every worker loop, `PoolShutdown` | `_io.py`, `shutdown.py` | `loop` (`pool`, `audit`, `broker`, `admission`, or `<loop>-stop`), `error` (cut at 200 characters), `t`, `repeats` when the same error recurred |
 | `final` | `PoolController`, `Broker` | `controller.py`, `broker.py` | the books at stop, below |
 

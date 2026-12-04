@@ -22,6 +22,7 @@ from ._io import (
     _append_row,
     _count_tokens,
     _dead_and_live,
+    _log_malformed,
     _put_tokens,
     _readable_tokens,
     _run_guarded,
@@ -433,6 +434,9 @@ class PoolController:
             self._audit_thread = threading.Thread(target=self._run_audit, daemon=True)
             self._audit_thread.start()
 
+    def _log(self, row: dict) -> None:
+        _append_row(self.ledger_path, row)
+
     def stop(self, peer_unknown: Optional[str] = None) -> None:
         """`peer_unknown` (UX-1462 review 4): why another vault writer may still move tokens - no audit, no count."""
         self._peer_unknown = peer_unknown
@@ -465,6 +469,8 @@ class PoolController:
             return
         vault = _count_tokens(self.fd) if self.stopped and not self._peer_unknown else None
         holders = None if vault is None else self._holders.refresh()  # a refill whose row was refused stays closed
+        if not self.broker_owns_audit:  # UX-1536: the verdict's owner names the ledger lines it lost
+            _log_malformed(self, "ledger", self._holders.malformed)
         if vault is None or (holders is None and not self.broker_owns_audit):
             row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
             unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED

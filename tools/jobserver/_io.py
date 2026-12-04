@@ -14,7 +14,7 @@ import termios
 import threading
 import time
 import weakref
-from typing import Optional
+from typing import Optional, Union
 
 from ._jsonl import line_rows, regular_file
 
@@ -312,10 +312,10 @@ def _done_marker(name: str) -> Optional[tuple[str, str]]:
     return re.sub("%(25|2F)", lambda code: "%" if code[1] == "25" else "/", match[1]), match[2]
 
 
-def _log_malformed(owner, file: str, rows: list) -> None:
+def _log_malformed(owner, file: str, rows: Union[list, int]) -> None:
     """UX-1531: a complete line that is no JSON object - a short write's remnant joined to the next row - is
-    lost; a `malformed_rows` row names how many, so the loss is never silent."""
-    if lost := rows.count(None):
+    lost; a `malformed_rows` row names how many, so the loss is never silent. UX-1536: `rows` a count as is."""
+    if lost := rows if isinstance(rows, int) else rows.count(None):
         owner._log({"event": "malformed_rows", "file": file, "rows": lost, "t": time.time()})
 
 

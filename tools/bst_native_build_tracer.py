@@ -3481,9 +3481,15 @@ class OpensReader:
         # `dropped`/`relative`/`dirfd` are each a running per-process
         # total the process re-reports in every window, so the largest
         # value seen for a pid is that pid's total.
-        for pid_key, value in (("dropped_by_pid", dropped), ("relative_by_pid", relative), ("dirfd_by_pid", dirfd)):
+        keyed = (("dropped_by_pid", dropped), ("relative_by_pid", relative), ("dirfd_by_pid", dirfd))
+        part, parts, bases = int(_part or 0), entry.setdefault("parts", {}), entry.setdefault("bases", {})
+        if part <= parts.get(pid, -1):  # UX-1550: `part` restarts in the pid's next image (an exec): totals add
+            bases[pid] = {pid_key: entry[pid_key].get(pid, 0) for pid_key, _ in keyed}
+        parts[pid] = part
+        base = bases.get(pid, {})
+        for pid_key, value in keyed:
             by_pid = entry[pid_key]
-            by_pid[pid] = max(by_pid.get(pid, 0), int(value or 0))
+            by_pid[pid] = max(by_pid.get(pid, 0), base.get(pid_key, 0) + int(value or 0))
         return int(unique)
 
     def finish(self, open_element_overrides: Optional[dict[str, str]] = None) -> dict[str, dict]:

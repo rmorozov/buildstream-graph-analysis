@@ -26,6 +26,7 @@ REFERENCE = textwrap.dedent('''
     def reference_parse_open_lines(lines, open_element_overrides=None, intern=sys.intern):
         open_element_overrides = open_element_overrides or {}
         per_element = {}
+        images = {}  # UX-1550: (element, inv, pid) -> its last part, the totals of its earlier images, its total
         entry = None
         remaining = 0
         for raw in lines:
@@ -42,6 +43,10 @@ REFERENCE = textwrap.dedent('''
                     entry["paths"].add(intern(line))
                 continue
             pid, element, invocation, unique, dropped, _part, relative, dirfd = match.groups()
+            image = images.setdefault((element, invocation, pid), {"part": -1, "base": {}, "total": {}})
+            if int(_part or 0) <= image["part"]:
+                image["base"] = dict(image["total"])
+            image["part"] = int(_part or 0)
             if invocation and invocation != "none":
                 element = open_element_overrides.get(invocation, element)
             entry = per_element.setdefault(element, {
@@ -54,8 +59,10 @@ REFERENCE = textwrap.dedent('''
                 ("relative", "relative_by_pid", relative),
                 ("dirfd", "dirfd_by_pid", dirfd),
             ):
+                total = max(image["total"].get(pid_key, 0), image["base"].get(pid_key, 0) + int(raw or 0))
+                image["total"][pid_key] = total
                 by_pid = entry[pid_key]
-                by_pid[pid] = max(by_pid.get(pid, 0), int(raw or 0))
+                by_pid[pid] = max(by_pid.get(pid, 0), total)
                 entry[count_key] = sum(by_pid.values())
             entry["processes"] = len(entry["dropped_by_pid"])
             remaining = int(unique)

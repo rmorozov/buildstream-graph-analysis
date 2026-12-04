@@ -1,6 +1,6 @@
 # UX-1510: no test interleaves the pool's actors or injects a fault at their syscalls, so review finds what the suite cannot
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1492` | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4, R5 | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** `UX-1492` | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4, R5 | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_the_pool_never_holds_more_than_its_ceiling.py · test_each_review_reproduction_replays_under_the_harness.py
 
@@ -98,14 +98,12 @@ $ hunt.py 0 2000 (p 0.05, join 0.1) and 0 1500 (p 0.2, join 0.3)    # 3500 seeds
 0 violations     # under M1 the same hunt reddens 38 of seeds 0-299: it can fail
 ```
 
-Per-seed hit rate over seeds 0-299: M1 38, M3 68, M4 60. The four sites off the token path
-(`read_plan_slack`, `read_plan_peak_rss`, `read_mem_available_bytes`, `_nspid`) are named, not reached.
-A handoff held 6 s: `Stall: controller stalled after wait at _run_guarded:320` at 5.01 s.
+Per-seed hit rate over seeds 0-299: M1 38, M3 68, M4 60. A handoff held 6 s: `Stall: controller stalled after wait at
+_run_guarded:320` at 5.01 s.
 
 ### Mutations verified red and reverted (19)
 
-Walk seeds red of 20; schedules red of 16; the first message. M1-M4 are the Decision's; R reverts the
-review fix its schedule names; F is the harness's own claim.
+Walk seeds red of 20; schedules red of 16; M1-M4 the Decision's, R the review fixes, F the harness's claim.
 
 | # | mutation | walk | schedules | first message |
 |---|---|---|---|---|
@@ -131,11 +129,8 @@ review fix its schedule names; F is the harness's own claim.
 
 ### Review fixes
 
-The walk is MEDIUM in `tests/tiers.py` (2.13 / 2.27 / 2.43 s single-process). The site test is an exact
-table of `pool.py`'s 50 `os.*`/`fcntl.*`/`select.*`/`open` sites by qualname, 15 paused and 35 exempt with
-a why; a second test needs each paused one reached, interleaved and faulted by seed 10 of 20. Debt and
-outstanding are judged apart; wrappers and sandboxes are zombies until reaped; reaped pids and namespaces
-are reused; kill raises EPERM; a client row is torn until its write returns; a short read of 0 stays 0.
+The walk is MEDIUM in `tests/tiers.py` (2.13 / 2.27 / 2.43 s). The site test is a table of `pool.py`'s 50 sites (15
+paused, 35 exempt); each paused site is reached, interleaved and faulted by seed 10 of 20.
 
 ```text
 $ hunt.py 0 300 <revert>       # pool.py mutated in memory; before at f0d93f84e, after at this commit
@@ -148,8 +143,7 @@ M1 (control) tick books grant_n over .landed         25/300
 none                                         0/300   0/1000 (seeds 0-999)
 ```
 
-The new pauses and faults found these. Each is kept out of the walk by name and pinned by a test that
-expects the harness's `Violation` (the `keep-the-guards-able-to-fail` hook refuses `xfail`). None is filed yet:
+The new pauses and faults found these, kept out by name and pinned to expect `Violation`. None is filed yet:
 
 - `_HolderTail.refresh` answers EIO with the tail it last read. `_gone_holders`' re-read then refunds a
   holder that released (3 refunded, 0 lost), and `_close_holders_of` leaves paid holders for the audit
@@ -159,6 +153,12 @@ expects the harness's `Violation` (the `keep-the-guards-able-to-fail` hook refus
 - An element's second sandbox is never drained: `_exit_once` takes one `.done` per element. Kept out by `rerun_proxied`.
 - Not pinned: `_scan_decisions` counts a half-written last row as read, so its element never runs.
 
-Deviation (the blind verifier): Required Fix said 48 reproductions; the Decision narrowed it to 16 (5 to
-UX-1512, 1 to UX-1511, 26 not interleavings). The Shape header reads mechanical while the Decomposition
-says judgement. The tracks wrote ~1,100 lines at f0d93f84e against ~580 estimated, ~1,440 with these fixes.
+Deviation (the blind verifier): Required Fix said 48 reproductions; the Decision narrowed it to 16 (5 to UX-1512, 1 to
+UX-1511, 26 not interleavings). The Shape header reads mechanical while the Decomposition says judgement. The tracks
+wrote ~1,100 lines at f0d93f84e against ~580 estimated, ~1,440 with these fixes.
+
+**Closed in round 191.** The harness landed in round 182 (`f0d93f84e`, `0bfbf835f`). On `096c0fd03`, M1
+(`broker.py:423`, `grant_n = _put_tokens(...)` for `_put_tokens(...).landed`) gives `2 failed, 19 passed` on `python3 -m
+pytest -q -p no:randomly tests/unit/test_each_review_reproduction_replays_under_the_harness.py
+tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py -k "1267 or seeded_walk"` (`362_1267`, walk seed 7);
+reverted. UX-1640 carries the faults it lacked.

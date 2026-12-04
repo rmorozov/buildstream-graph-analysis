@@ -277,7 +277,7 @@ class Client:
         self.sandbox, self.fifo, self.unit = sandbox, fifo, unit
         self.state, self.held, self.acquired, self.released, self.zombie = "new", 0, 0, False, False
         self.gen = 0  # the ledger generation its acquire row went to
-        self.erased = None  # the row whose signature its acquire's erasure is: a tail held it (1642), or none had
+        self.erased = None  # its acquire's erasure: a tail held it (1642), none had and truncated (1643), or "rotated"
         self.host = pid  # its /proc entry: a sandbox's process has a host pid besides its own
 
     @property
@@ -381,6 +381,9 @@ class Harness:
             patch_actors(mp, name, seam)
         mp.setattr(_jsonl, "open", self._open, raising=False)
         mp.setattr(_ledger, "regular_file", self._open_regular, raising=False)  # UX-1555: the report's one open
+
+    def _on_main(self, actor):
+        return any(a is actor and ident == threading.main_thread().ident for ident, a in self._by_ident.items())
 
     def _me(self):
         return self._by_ident.get(threading.get_ident())
@@ -584,9 +587,9 @@ class Harness:
         foreign = int(entry[1]) in self.foreign or box is not None and box.foreign
         return types.SimpleNamespace(st_uid=OTHER_UID if foreign else UID)  # a non-dumpable one's dir stays its own
 
-    def _read_rows(self, path, offset):
+    def _read_rows(self, path, cursor):
         """The real `_read_rows`; after a good read of the decisions file, no complete row in it went unread."""
-        read = self._real_read_rows(path, offset)
+        read = self._real_read_rows(path, cursor)
         if read is not None and path == self.decisions and self._me() is not None and os.path.exists(path):
             self.read_rows.update(json.dumps(row, sort_keys=True) for row in read[0] if row is not None)
             with builtins.open(path, "rb") as handle:
@@ -596,7 +599,7 @@ class Harness:
                 skipped = [row for row in skipped if not self.row_gen.get(json.dumps(row, sort_keys=True), 0)]
             if skipped:
                 self.violations.append(
-                    f"the broker's decisions read at offset {offset} skipped {len(skipped)} complete row(s), the"
+                    f"the broker's decisions read at offset {cursor.offset} skipped {len(skipped)} complete row(s), the"
                     f" first {skipped[0].get('element')}'s: its offset outlived a truncate"
                 )
         return read
@@ -707,7 +710,7 @@ class Harness:
         self.landed[f"{kind} {pathlib.Path(path).stem}"] += 1
         if kind in ("truncate", "rotate") and os.path.exists(path):
             if path == self.ledger:
-                self._erase(self.gen.get(path, 0))
+                self._erase(self.gen.get(path, 0), kind)
             self.gen[path] = self.gen.get(path, 0) + 1
         if kind == "truncate" and os.path.exists(path):
             os.truncate(path, 0)
@@ -717,7 +720,7 @@ class Harness:
         elif kind == "create" and not os.path.exists(path):
             builtins.open(path, "w").close()
         elif kind == "regrow":
-            readers = [self.broker._decisions_offset] if path == self.decisions and self.broker else []
+            readers = [self.broker._decisions_at.offset] if path == self.decisions and self.broker else []
             tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
             readers += [tail.offset for tail in tails] if path == self.ledger else []
             while True:
@@ -729,13 +732,14 @@ class Harness:
                 if os.path.getsize(path) > max(readers, default=0):
                     break
 
-    def _erase(self, gen):
+    def _erase(self, gen, kind):
         """Each acquire row in ledger generation `gen` is erased: one a tail held is dropped by its restart (UX-1642);
-        one no tail had read yet is gone before any could (UX-1643)."""
+        one no tail had read yet is gone before any could - unseen when truncated (UX-1643), a restart when rotated."""
         tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
         for c in self.clients:
             if c.acquired == 1 and c.gen == gen and c.erased is None:
-                c.erased = "UX-1642" if any(c.key in tail.outstanding for tail in tails) else "UX-1643"
+                held = any(c.key in tail.outstanding for tail in tails)
+                c.erased = "UX-1642" if held else "UX-1643" if kind == "truncate" else "rotated"
 
     def _proc(self, path):
         """`/proc/<pid>/stat` from the virtual process table: `Z` for a zombie, `S` for a live pid."""
@@ -926,7 +930,7 @@ class Harness:
     unfaulted: frozenset = frozenset()
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
-    kept_out: frozenset = frozenset({"UX-1534", "UX-1545", "UX-1552", "UX-1555", "UX-1641", "UX-1642", "UX-1643"})
+    kept_out: frozenset = frozenset({"UX-1534", "UX-1552", "UX-1643", "UX-1648"})
 
     def _fault(self, actor):
         rng = self.rng
@@ -948,7 +952,10 @@ class Harness:
 
     def _interruptible(self, actor):
         """Kept out by its row's signature: a second interrupt while the first is handled (`UX-1535`) - in the
-        step it landed in, or at the handler's set - else a first one in the last worker's step (`UX-1558`)."""
+        step it landed in, or at the handler's set - else a first one in the last worker's step (`UX-1558`); a second
+        one on a thread not the main one, which no real SIGINT reaches (`UX-1648`)."""
+        if self.landed["stop interrupt"] and "UX-1648" in self.kept_out and not self._on_main(actor):
+            return False
         handler = actor.site == "set" and actor.frame.f_code.co_qualname == "_completed"
         if handler or any(actor.inside("PoolShutdown._step", loop=loop) for loop in self.interrupted_loops):
             return "UX-1535" not in self.kept_out

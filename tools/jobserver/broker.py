@@ -11,9 +11,11 @@ from typing import Optional
 from ._io import (
     _CGROUP_ROOT,
     _DRAIN_CHUNK,
+    _FORGOTTEN,
     _MEMINFO_PATH,
     _OUTLIVED,
     _SELF_CGROUP,
+    _START,
     _STOP_GRACE_S,
     _UNCOUNTED,
     _UNREAD,
@@ -34,6 +36,7 @@ from ._io import (
     _thread_exits,
 )
 from .audit import (
+    _forgotten_fields,
     _gone_holders,
     _holder_fields,
     _HolderTail,
@@ -133,7 +136,7 @@ class Broker:
         self.pid_to_element: dict = {}
         self._pid_map_interval_s = 1.0
         self._pid_map_read_at = 0.0
-        self._decisions_read = self._decisions_offset = 0  # complete rows; the byte after the last
+        self._decisions_read, self._decisions_at = 0, _START  # complete rows; where the last ended
         self._done_seen: set = set()  # (element, nonce): a sandbox already exited
         self._live: dict[str, dict] = {}  # UX-1530: element -> {nonce: shim pid} of sandboxes not yet exited
         self._unread_polls = 0  # UX-1529 review: polls in a row the decisions file could not be read
@@ -449,10 +452,10 @@ class Broker:
         """False when the decisions file could not be read: a listed marker's row may be unread."""
         if not self.decisions_path:
             return True
-        read = _read_rows(self.decisions_path, self._decisions_offset)
+        read = _read_rows(self.decisions_path, self._decisions_at)
         if read is None:
             return False
-        rows, self._decisions_offset = read
+        rows, self._decisions_at = read
         self._good_reads += 1
         _log_malformed(self, "decisions", rows)
         for row in rows:
@@ -605,6 +608,7 @@ class Broker:
         reason = self._peer_unknown or peer if self.stopped else _OUTLIVED
         vault = None if reason else _count_tokens(self.global_fd)
         holders = None if reason or vault is None else self._closed_tail()  # a refused refill row stays closed
+        _log_malformed(self, "ledger", self._holders.lost)  # UX-1536: the ledger lines the tail lost
         if holders is None:
             row = controller | {"event": "final", "source": "broker"} | _UNREAD | {"balanced": None}
             unknown = reason or (_UNCOUNTED if vault is None else _UNTAILED)
@@ -616,6 +620,8 @@ class Broker:
         debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead + self._peer_unsent
         surplus = controller.get("surplus", 0) + self.surplus  # UX-1462 review 3: a minted token never balances
         surplus = surplus if pool is None else max(surplus, vault - pool)  # UX-1512 review: what it read
+        forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
+        cut = forgotten or "restarted" in controller  # UX-1643: a cut the controller's tail saw, and this one read past
         row = controller | {
             "event": "final",
             "source": "broker",
@@ -626,8 +632,9 @@ class Broker:
             "outstanding": outstanding,
             "refills": refills,
             "surplus": surplus,
-            "balanced": None if pool is None else vault == pool and not lent and not debt and not surplus,
-            "unknown": _NO_POOL if pool is None else None,
+            "balanced": None if pool is None or cut else vault == pool and not lent and not debt and not surplus,
+            "unknown": _NO_POOL if pool is None else _FORGOTTEN if cut else None,
+            **forgotten,
             "proxy_empty_s": self._proxy_empty(),
             "t": time.time(),
         }

@@ -6,7 +6,6 @@ whose sandbox still lives. Counted rows and counted walks, not timings.
 
 import builtins
 import errno
-import fcntl
 import json
 import os
 import subprocess
@@ -287,8 +286,7 @@ def test_a_partial_refill_stays_owed_in_memory(tmp_path, monkeypatch):
     """The `leaked` row with its `shortfall` refused by the disk: the 5,904 are still owed."""
     jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.05)
     read_end, full = os.pipe()
-    fcntl.fcntl(full, fcntl.F_SETPIPE_SZ, 65536)
-    os.write(full, b"x" * 61440)
+    os.write(full, b"x" * (jobserver_harness.pipe_room(full) - 4096))
     controller = controller_mod.PoolController(full, 2, ledger_path=str(tmp_path / "ledger.jsonl"))
     _append(controller.ledger_path, event="acquire", tool="ld", pid=_dead_pid(), tokens=10_000, t=0)
     real = builtins.open

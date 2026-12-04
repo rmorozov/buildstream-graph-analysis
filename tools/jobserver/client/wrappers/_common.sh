@@ -574,6 +574,150 @@ bga_word() {
     if [ -n "$bga_next" ]; then bga_dgi=$bga_i; fi
 }
 
+# UX-1652: `BST_TRACE_JOBSERVER_LTO=dtlto` hands a ThinLTO link's backends to `bga-token dtlto` (UX-1651) instead of pinning
+# lld's in-process pool. `bga_dtlto args...` returns 0 only for an lld that names the flag, whose line (and every @file it
+# reaches) says nothing of `thinlto-distributor`, and whose remote compiler is known; `bga_remote` is the one to add.
+bga_dtlto() {
+    bga_remote=
+    bga_given=0
+    bga_pf=
+    if [ "$bga_tool" = lld ]; then
+        case ${1:-}:${2:-} in
+            -flavor:gnu) bga_pf="-flavor gnu" ;;
+            *) echo "bga: $bga_tool: DTLTO not used: lld without -flavor gnu: the pin stays" >&2; return 1 ;;
+        esac
+    fi
+    bga_dtlto_scan "$@" || return 1
+    bga_h=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$real" $bga_pf --help 2>&1) || :
+    case $bga_h in
+        *--thinlto-distributor=*) ;;
+        *) echo "bga: $bga_tool: DTLTO not used: $real --help names no --thinlto-distributor=: the pin stays" >&2; return 1 ;;
+    esac
+    [ "$bga_given" = 0 ] || return 0
+    bga_v=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$real" $bga_pf --version 2>/dev/null) || :
+    bga_v=${bga_v%%"
+"*}
+    case $bga_v in *"LLD "[0-9]*) bga_v=${bga_v#*"LLD "} bga_v=${bga_v%%[!0-9.]*} ;; *) bga_v= ;; esac
+    if [ -z "$bga_v" ]; then
+        echo "bga: $bga_tool: DTLTO not used: $real --version names no LLD X.Y.Z: the pin stays" >&2
+        return 1
+    fi
+    bga_rd=${real%/*}
+    [ "$bga_rd" != "$real" ] || bga_rd=.
+    bga_rr=$(bga_resolve "$real")
+    for bga_c in "$bga_rd/clang" "${bga_rr%/*}/clang"; do
+        [ -f "$bga_c" ] && [ -x "$bga_c" ] || continue
+        bga_cv=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$bga_c" --version 2>/dev/null) || :
+        bga_cv=${bga_cv%%"
+"*}
+        case $bga_cv in *"clang version "[0-9]*) bga_cv=${bga_cv#*"clang version "} bga_cv=${bga_cv%%[!0-9.]*} ;; *) continue ;; esac
+        if [ "$bga_cv" = "$bga_v" ]; then bga_remote=$bga_c; return 0; fi
+    done
+    echo "bga: $bga_tool: DTLTO not used: no clang $bga_v beside $real: the pin stays" >&2
+    return 1
+}
+
+# bga_dtlto_scan args...: the argv and each @file it reaches (64 at most), every `"`, `'` and `\` dropped and nothing
+# tokenized: `thinlto-distributor` anywhere, or an @-reference no reading of which opens, keeps the pin (1).
+bga_dtlto_scan() {
+    bga_seen=' ' bga_files=0 bga_pending=
+    for bga_a do
+        bga_dtlto_word "$bga_a" || return 1
+        case $bga_a in @?*) bga_t=${bga_a#@} bga_q=1; bga_dtlto_ref . || return 1 ;; esac
+    done
+    while [ -n "$bga_pending" ]; do
+        bga_cur=${bga_pending%%"
+"*}
+        bga_pending=${bga_pending#*"
+"}
+        bga_files=$((bga_files + 1))
+        if [ "$bga_files" -gt 64 ]; then
+            echo "bga: $bga_tool: DTLTO not used: more than 64 @files: the pin stays" >&2
+            return 1
+        fi
+        bga_dir=${bga_cur%/*}
+        [ "$bga_dir" != "$bga_cur" ] || bga_dir=.
+        while IFS= read -r bga_l || [ -n "$bga_l" ]; do
+            bga_dtlto_word "$bga_l" || return 1
+            # A backslash decodes more than one way (Codex on #376): an @-reference beside one keeps the pin.
+            case $bga_l in *\\*@* | *@*\\*)
+                echo "bga: $bga_tool: DTLTO not used: an @file line with a backslash names another @file: the pin stays" >&2
+                return 1 ;;
+            esac
+            bga_t=" $bga_s"
+            while :; do
+                case $bga_t in
+                    *[[:space:]]@[![:space:]]*) bga_t=${bga_t#*[[:space:]]@} ;;
+                    *) break ;;
+                esac
+                case $bga_t in [[:space:]]*) continue ;; esac
+                bga_dtlto_ref "$bga_dir" || return 1
+            done
+        done <"$bga_cur"
+    done
+}
+
+# One argv word or @file line, its quotes and backslashes dropped into `bga_s` (`bga_q` 1 if it had any):
+# `thinlto-distributor` in it is the user's own (1); `thinlto-remote-compiler` but its `-arg` forms, the user's compiler.
+bga_dtlto_word() {
+    bga_s=$1 bga_q=0
+    case $bga_s in *[\"\'\\]*) bga_q=1 ;; esac
+    if [ "$bga_q" = 1 ]; then
+        bga_o=
+        while :; do
+            case $bga_s in
+                *[\"\'\\]*)
+                    bga_o=$bga_o${bga_s%%[\"\'\\]*}
+                    bga_s=${bga_s#*[\"\'\\]} ;;
+                *) break ;;
+            esac
+        done
+        bga_s=$bga_o$bga_s
+    fi
+    case $bga_s in
+        *thinlto-distributor*) echo "bga: $bga_tool: DTLTO not used: the link line names a thinlto-distributor of its own: the pin stays" >&2; return 1 ;;
+    esac
+    case $bga_s in *thinlto-remote-compiler*) ;; *) return 0 ;; esac
+    # An option word, not a file name that holds the text (Codex on #376).
+    case $- in *f*) bga_nf=0 ;; *) bga_nf=1; set -f ;; esac
+    for bga_w in $bga_s; do
+        case $bga_w in -thinlto-remote-compiler | -thinlto-remote-compiler=* | --thinlto-remote-compiler | --thinlto-remote-compiler=*) bga_given=1 ;; esac
+    done
+    if [ "$bga_nf" = 1 ]; then set +f; fi
+    return 0
+}
+
+# The @-reference starting `bga_t` from a file in dir $1: its first word, and on a line that had quotes or backslashes
+# every longer run to the line's end too, each from the cwd and from $1; every one that opens is read; none - 1.
+bga_dtlto_ref() {
+    bga_c= bga_r=$bga_t bga_hit=0
+    while :; do
+        bga_w=${bga_r%%[[:space:]]*}
+        bga_c=$bga_c$bga_w
+        bga_r=${bga_r#"$bga_w"}
+        if [ -f "$bga_c" ] && [ -r "$bga_c" ]; then bga_dtlto_queue "$bga_c"; bga_hit=1; fi
+        case $bga_c in
+            /*) ;;
+            *) if [ "$1" != . ] && [ -f "$1/$bga_c" ] && [ -r "$1/$bga_c" ]; then bga_dtlto_queue "$1/$bga_c"; bga_hit=1; fi ;;
+        esac
+        [ "$bga_q" = 1 ] && [ -n "$bga_r" ] || break
+        bga_c=$bga_c${bga_r%"${bga_r#?}"}
+        bga_r=${bga_r#?}
+    done
+    [ "$bga_hit" = 1 ] && return 0
+    echo "bga: $bga_tool: DTLTO not used: @${bga_t%%[[:space:]]*} cannot be opened: the pin stays" >&2
+    return 1
+}
+
+# A file once: its resolved path is the key, so a cycle or a second name for one file is read a single time.
+bga_dtlto_queue() {
+    bga_k=$(bga_resolve "$1")
+    case $bga_seen in *" $bga_k "*) return 0 ;; esac
+    bga_seen="$bga_seen$bga_k "
+    bga_pending="$bga_pending$1
+"
+}
+
 # bga_launch <exec|client> <width> args...: ninja's own -j is dropped so ours is the only one; `client`
 # passes the rest on with no width. A linker keeps every word and takes ours last, before a `--` it honours
 # (gold; lld 22 refuses one), as lld, gold and LLVMgold take the last width and expand an @rsp in place.
@@ -601,6 +745,24 @@ bga_launch() {
     if [ "$bga_style" = dashj ]; then bga_ninja_scan "$@"; else bga_linker_scan "$@"; fi
     bga_wflags=
     if [ "$mode" != client ]; then bga_width_flags "$width"; fi
+    # Only the grant child (`bga_granted`): the width is tokens this wrapper holds, the distributor's first slots.
+    if [ "${bga_granted:-}" = 1 ] && [ "${BST_TRACE_JOBSERVER_LTO:-pin}" = dtlto ]; then
+        case $bga_tool in
+            ld.lld | lld)
+                if bga_dtlto "$@"; then
+                    set -- "$@" "--thinlto-distributor=$BGA_TOKEN" --thinlto-distributor-arg=dtlto "--thinlto-distributor-arg=--slots=$width"
+                    # The wrapper's cap is the link's: the tokens it holds (width - 1) are spent, the distributor may take the rest.
+                    case ${BST_TRACE_WRAPPER_CAP:-} in
+                        '' | *[!0-9]* | ???????*) ;;
+                        *)
+                            bga_xcap=$((BST_TRACE_WRAPPER_CAP - width + 1))
+                            [ "$bga_xcap" -ge 0 ] || bga_xcap=0
+                            set -- "$@" "--thinlto-distributor-arg=--cap=$bga_xcap" ;;
+                    esac
+                    [ -z "$bga_remote" ] || set -- "$@" "--thinlto-remote-compiler=$bga_remote"
+                fi ;;
+        esac
+    fi
     if [ "$bga_drops$bga_reps" != '  ' ] || { [ "$bga_dd" != 0 ] && [ "$bga_style" != dashj ] && [ -n "$bga_wflags" ]; }; then
         bga_argv=$(bga_refs "$#")
         eval "set -- $bga_argv"
@@ -667,6 +829,7 @@ bga_run_wrapped() {
                         echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
                         exit 127
                     }
+                    bga_granted=1
                     bga_launch exec "$bga_width" "$@" ;;
             esac ;;
     esac

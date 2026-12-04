@@ -1002,9 +1002,32 @@ static void write_open_record(void) {
 
 /* UX-1613: a fork child's first record writes the window it copied under the identity it copied, then takes its
  * own; a window is always written under the identity it was recorded under. A forked page reads 0 (WIPEONFORK). */
+#ifndef KCMP_VM
+#define KCMP_VM 1
+#endif
+/* 1 when this process shares its parent's memory (a vfork child), 0 when not, -1 when kcmp cannot say. */
+static int shares_parents_memory(void) {
+#ifdef SYS_kcmp
+    int saved = errno;
+    long same = syscall(SYS_kcmp, (pid_t)syscall(SYS_getpid), getppid(), KCMP_VM, 0UL, 0UL);
+    errno = saved;
+    return same == 0 ? 1 : same > 0 ? 0 : -1;
+#else
+    return -1;
+#endif
+}
+
+/* A fork child that has not taken its window: never a vfork child, whose window is its parent's memory, written
+ * meanwhile by the parent's other threads. With the page, an intact one is the owner's or a vfork child's. */
+static int forked_unowned(void) {
+    if (g_mark != NULL) {
+        return g_mark[MARK_WINDOW] == 0 && shares_parents_memory() != 1;
+    }
+    return syscall(SYS_getpid) != g_open_pid && shares_parents_memory() == 0;
+}
+
 static void own_window(void) {
-    /* The pid too: a vfork grandchild of an unowned fork child takes the shared page, and gives the window back. */
-    while ((g_mark != NULL && g_mark[MARK_WINDOW] == 0) || syscall(SYS_getpid) != g_open_pid) {
+    while (forked_unowned()) {
         int saved = errno; /* a failed write of the copy must not show through the program's open */
         flush_open_window();
         errno = saved;

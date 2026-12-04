@@ -20,6 +20,7 @@ PROGRAM_C = r"""
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdio.h>
@@ -30,6 +31,9 @@ PROGRAM_C = r"""
 #include <unistd.h>
 static void o(const char *p) { close(open(p, O_RDONLY)); }
 static void at(int d, int n) { for (int i = 0; i < n; i++) close(openat(d, "r1", O_RDONLY)); }
+static volatile int stop;
+static long spun;
+static void *spin(void *arg) { for (; !stop; spun++) o("r1"); return arg; }
 int main(int argc, char **argv) {
     const char *mode = argv[1];
     printf("pid=%d\n", (int)getpid());
@@ -49,6 +53,19 @@ int main(int argc, char **argv) {
         if (daemon(1, 1) != 0) return 1;
         o("A");
         o("B");
+        return 0;
+    }
+    if (!strcmp(mode, "mtvfork")) { /* a thread opens nonstop while 300 vfork children open 3 each and _exit */
+        pthread_t t;
+        pthread_create(&t, NULL, spin, NULL);
+        for (int i = 0; i < 300; i++) {
+            pid_t c = vfork();
+            if (c == 0) { o("c1"); o("c2"); o("c3"); _exit(0); }
+            waitpid(c, NULL, 0);
+        }
+        stop = 1;
+        pthread_join(t, NULL);
+        printf("made=%ld\n", spun + 900);
         return 0;
     }
     if (!strcmp(mode, "vforked")) { /* a fork child vforks first; its vfork child opens 1, it 2 */
@@ -102,7 +119,7 @@ def built(request, tmp_path_factory):
     hook = where / "hook.so"
     subprocess.run([CC, "-shared", "-fPIC", "-O2", *flags, "-o", str(hook), tracer._HOOK_C, "-ldl"], check=True)
     (where / "program.c").write_text(PROGRAM_C)
-    subprocess.run([CC, "-O2", "-o", str(where / "program"), str(where / "program.c")], check=True)
+    subprocess.run([CC, "-O2", "-pthread", "-o", str(where / "program"), str(where / "program.c")], check=True)
     return request.param, str(hook), str(where / "program")
 
 
@@ -160,6 +177,20 @@ def test_a_failed_write_of_the_copy_leaves_the_childs_errno(built, tmp_path):
     assert out.endswith("errno=0\n") and "fd=-1" not in out, out
 
 
+def test_a_vfork_child_leaves_a_threaded_parents_window_alone(built, tmp_path):
+    _kind, hook, program = built
+    log = tmp_path / "trace.log"
+    env = dict(os.environ, LD_PRELOAD=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="f.bst")
+    for name in ("r1", "c1", "c2", "c3"):
+        (tmp_path / name).write_text("")
+    out = subprocess.run([program, "mtvfork"], env=env, cwd=tmp_path, check=True, capture_output=True, text=True)
+    made = int(re.search(r"made=(\d+)", out.stdout).group(1))
+    opens = tracer.parse_open_records(log.read_text())["f.bst"]
+
+    # The vfork children record into their parent's window, racing its thread: main loses 0.7% that way.
+    assert opens["processes"] == 1 and opens["relative"] >= 0.9 * made, (opens["processes"], opens["relative"], made)
+
+
 def test_a_daemon_records_its_parents_opens_and_its_own(built, tmp_path):
     _kind, hook, program = built
     _opens(hook, [program, "daemon"], tmp_path)
@@ -176,7 +207,7 @@ def test_a_child_with_its_parents_pid_in_another_namespace_counts_apart(tmp_path
     hook, program = tmp_path / "hook.so", tmp_path / "program"
     subprocess.run([CC, "-shared", "-fPIC", "-O2", "-o", str(hook), tracer._HOOK_C, "-ldl"], check=True)
     (tmp_path / "program.c").write_text(PROGRAM_C)
-    subprocess.run([CC, "-O2", "-o", str(program), str(tmp_path / "program.c")], check=True)
+    subprocess.run([CC, "-O2", "-pthread", "-o", str(program), str(tmp_path / "program.c")], check=True)
     if subprocess.run(["unshare", "-rpf", "--mount-proc", "true"], capture_output=True).returncode != 0:
         pytest.skip("unshare cannot make a pid namespace on this host")
     opens = _opens(str(hook), [str(program), "nspid"], tmp_path, prefix=("unshare", "-rpf", "--mount-proc"))

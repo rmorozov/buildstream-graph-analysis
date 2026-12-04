@@ -103,10 +103,21 @@ Two finds, both fixed here (scratchpad `brk197/`):
   were never written (exec). Ownership now also tests the pid, so the fork child takes the window back.
 - `en.c`: the copy's write fails (no log directory) and its errno showed through the child's successful open.
 
-Paying for the first: a raw `getpid` per recorded open. `opn` (100,000 opens of 200 files) under main's hook:
-0.086 s, 0.088 s; this row's: 0.096 s, 0.115 s.
+After the deep breaker's fix an intact page costs no syscall. `opn` (100,000 opens of 200 files) under main's
+hook took 0.095 s and 0.083 s; this row's took 0.080 s and 0.116 s, within the spread.
 
-### Mutations verified red and reverted (7)
+### The steward's deep breaker (`c68602f59`), answered
+
+A vfork child that opened ran `own_window` in its parent's memory, while the parent's other threads were still
+writing to it. Python 3.13's `subprocess` vforks, and its child opens `/proc/self/fd`. `run.py <hook> prog mtvfork 300`
+(one thread opens nonstop, 300 vfork children open 3 each): `c68602f59` read 11,295 of 19,293 opens and 172
+processes; now 19,191 of 19,312 and 1 process (main loses 0.7%, the children's race into the shared window).
+`py_mt.py 200`: START 198 of 201, now 201. A vfork child never takes the window. With the page, an intact page
+means the owner or a vfork child. With a wiped page, `kcmp(KCMP_VM)` against the parent stops a vfork grandchild
+of an unowned fork child. Without the page, only a child `kcmp` calls separate takes it. Items 3-5 are filed as
+`UX-1740`..`UX-1742`.
+
+### Mutations verified red and reverted (10)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -117,6 +128,9 @@ Paying for the first: a raw `getpid` per recorded open. `opn` (100,000 opens of 
 | A5 | the exec path tests the pid alone | `test_one_pid_in_two_namespaces_writes_its_window_once`, 1 |
 | A6 | ownership by the page alone (breaker find 1) | the vfork-first child, both tails, and pid-only's 3 above, 7 |
 | A7 | `errno = saved` removed (breaker find 2) | the failed write of the copy, both builds, 2 |
+| B1 | the pid-only test without `kcmp` | the threaded parent's vfork children (`pid-only`), 1 |
+| B2 | the page's test without `kcmp` | the vfork-first child (`page`), both tails, 2 |
+| B3 | `c68602f59`'s test: a wiped page or another pid | the threaded parent's vfork children (`page`), 1 |
 
 A4 first survived: with C2's one open and P's two, the max (3) equals the sum. P now opens two more after its
 child, so the sum is 5 and the max 4. The `g_in_hook` hold has no guard: reaching it takes gdb at a source line.

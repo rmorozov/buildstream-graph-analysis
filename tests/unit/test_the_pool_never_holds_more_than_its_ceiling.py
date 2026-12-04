@@ -540,11 +540,14 @@ def test_a_release_on_a_reused_key_closes_the_newest_hold_in_every_reader(tmp_pa
     assert _open_in_three_readers(tmp_path / "ledger.jsonl", rows) == [{(1, 2)}] * 3
 
 
-_R1 = [("acquire", "b.bst", 2, {}), ("acquire", "a.bst", 1, {}), ("closed", "a.bst", 1, {"of": "a.bst", "seq": 2})]
-_R2 = [("acquire", "", 2, {}), ("acquire", "", 1, {}), ("release", "", 1, {})]
-
-
-@pytest.mark.parametrize("rows", [_R1, _R2], ids=["r1-of", "r2-newest"])
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [("acquire", "b.bst", 2, {}), ("acquire", "a.bst", 1, {}), ("closed", "a.bst", 1, {"of": "a.bst", "seq": 2})],
+        [("acquire", "", 2, {}), ("acquire", "", 1, {}), ("release", "", 1, {})],
+    ],
+    ids=["r1-of", "r2-newest"],
+)
 def test_the_walks_readers_check_holds_on_a_reused_key(tmp_path, monkeypatch, rows):
     """UX-1585: `Harness.readers_check`, the walk's last check, over UX-1552 F2's r1 (a `closed` row of the newer
     element) and UX-1583's r2 (a release on a reused pid) - the auditing tail, a fresh one and the summary agree."""
@@ -610,31 +613,62 @@ def test_a_stop_refunds_every_dead_element_on_a_reused_key(tmp_path):
     assert (final["vault"], final["outstanding"], final["debt"], final["balanced"]) == (5, 0, 0, True)
 
 
-def test_a_proxied_sandboxs_untagged_holder_is_never_refunded_into_the_next_sandbox(tmp_path, monkeypatch):
-    """UX-1552 F1, walk seed 5191's shape: m.bst's exit refund pays its untagged holder; o.bst reuses the key."""
+def _exit_paid_untagged(tmp_path, monkeypatch, reuse=True):
+    """UX-1552 F1, walk seed 5191's shape: m.bst's exit refund pays its untagged holder; o.bst reuses the key.
+    Without `reuse`, seed 390's: two untagged holders of m.bst, 2 and 1, its exit refund paying both."""
     harness = _one(tmp_path, monkeypatch, elements=("m.bst", "o.bst"), stamped=False)
     harness.start_sandbox("m.bst")
     harness.admit("m.bst", via=None)
     harness.tick("broker")  # m.bst granted 3
-    dead = harness.spawn("m.bst", tagged=False)
-    harness.take(dead, 3)
-    harness.acquire(dead)
+    dead = []
+    for tokens in (3,) if reuse else (2, 1):
+        dead.append(harness.spawn("m.bst", tagged=False))
+        harness.take(dead[-1], tokens)
+        harness.acquire(dead[-1])
     harness.exit_sandbox("m.bst")
-    harness.rng = types.SimpleNamespace(random=lambda: 0.0, choice=lambda freed: freed[0])  # reuse what is freed
-    harness.start_sandbox("o.bst")
-    harness.rng = None
-    harness.admit("o.bst", via=None)
+    if reuse:
+        harness.rng = types.SimpleNamespace(random=lambda: 0.0, choice=lambda freed: freed[0])  # reuse what is freed
+        harness.start_sandbox("o.bst")
+        harness.rng = None
+        harness.admit("o.bst", via=None)
     harness.tick("broker")  # m.bst's exit refund; o.bst granted
-    holder = harness.spawn("o.bst")
-    assert holder.key == dead.key
-    harness.take(holder, 1)
-    harness.acquire(holder)
-    harness.kill(holder)
-    for _ in range(3):
-        harness.tick("broker")
-    harness.exit_sandbox("o.bst")
+    if reuse:
+        holder = harness.spawn("o.bst")
+        assert holder.key == dead[0].key
+        harness.take(holder, 1)
+        harness.acquire(holder)
+        harness.kill(holder)
+        for _ in range(3):
+            harness.tick("broker")
+        harness.exit_sandbox("o.bst")
     harness.stop()
+    return harness
+
+
+def test_a_proxied_sandboxs_untagged_holder_is_never_refunded_into_the_next_sandbox(tmp_path, monkeypatch):
+    harness = _exit_paid_untagged(tmp_path, monkeypatch)
     assert harness.count(harness.vault) == harness.controller.pool
+
+
+@pytest.mark.parametrize("reuse", [True, False], ids=["f1final-reused-key", "seed-390-one-sandbox"])
+def test_a_final_row_whose_books_pass_the_ceiling_is_not_balanced(tmp_path, monkeypatch, reuse):
+    """UX-1586 (`f1final.py`): the exit-paid untagged hold stays open in the books (UX-1721), so vault +
+    outstanding passes the ceiling; the broker's final row never reads that as balanced."""
+    harness = _exit_paid_untagged(tmp_path, monkeypatch, reuse)
+    final = harness.final_rows()[-1]
+    assert (final["source"], final["vault"], final["outstanding"]) == ("broker", 3, 3)
+    assert final["vault"] + final["outstanding"] > final["ceiling"] == harness.ceiling
+    assert final["balanced"] is False
+
+
+@pytest.mark.parametrize("reuse", [True, False], ids=["f1final-reused-key", "seed-390-one-sandbox"])
+def test_1721_an_exit_paid_untagged_hold_stays_outstanding(tmp_path, monkeypatch, reuse):
+    """UX-1721, open: no exit closes the untagged hold its refund paid, so the walk's strong check, kept out, reddens.
+    Once it passes, UX-1721 has landed: flip this pin and drop UX-1721 from `kept_out`."""
+    harness = _exit_paid_untagged(tmp_path, monkeypatch, reuse)
+    harness.kept_out = harness.kept_out - {"UX-1721"}
+    with pytest.raises(jobserver_harness.Violation, match=r"broker final row: vault \+ outstanding 6 > ceiling 4"):
+        harness.readers_check()
 
 
 @pytest.mark.parametrize(

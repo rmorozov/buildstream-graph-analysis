@@ -65,7 +65,7 @@ naming the key and each reader's holds. The readers' contract, excluded exactly:
 - a ledger rotated away at the end: nothing to read.
 
 A restarted tail needs no exclusion: it reads the current file whole, as the fresh one does. Every final row's
-`vault + outstanding <= ceiling` (plus the unlanded rows' tokens) is in, kept out by `UX-1586` until it lands:
+`vault + outstanding <= ceiling` (plus the unlanded rows' tokens) is in, kept out by `UX-1586` until it lands (since `UX-1586`'s close: kept out by `UX-1721`, and no final row past the ceiling reads balanced, always):
 
 ```text
 $ python3 -m tests.jobserver_harness 0 6000 --release UX-1586          # 3 runs of 2000
@@ -91,7 +91,7 @@ first): the check's discriminator for those is the unit test over r1 and r2 writ
 
 ### Deviation from the Required Fix
 
-The final-row half is kept out (`kept_out` `UX-1586`); A1 reddens a unit test, not a seed.
+The final-row half is kept out (`kept_out` `UX-1586`, now `UX-1721`); A1 reddens a unit test, not a seed.
 
 ```text
 $ make lint

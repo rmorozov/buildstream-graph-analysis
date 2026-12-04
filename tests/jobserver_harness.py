@@ -989,7 +989,7 @@ class Harness:
     unfaulted: frozenset = frozenset()
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
-    kept_out: frozenset = frozenset({"UX-1643", "UX-1586"})
+    kept_out: frozenset = frozenset({"UX-1643", "UX-1721"})
 
     def _fault(self, actor):
         rng = self.rng
@@ -1126,18 +1126,18 @@ class Harness:
 
     def readers_check(self):
         """UX-1585: the auditing actor's `_HolderTail`, a fresh one and `_paired_holds`' end name the same open holds
-        per key, each by the acquire row it opened on, with its tokens; every final row's vault and outstanding fit
-        in the ceiling (UX-1586)."""
+        per key, each by the acquire row it opened on, with its tokens. A final row whose vault and outstanding pass
+        its ceiling never reads balanced (UX-1586); that none does is UX-1721's, kept out until it lands."""
         self._complete_torn()
         if not os.path.exists(self.ledger):  # rotated away at the end: no reader reads it
             return
         unread = sum(row.get("tokens") or 0 for row, _holders, _restarts in self.unlanded)  # no reader can close
-        for row in self.final_rows() if "UX-1586" not in self.kept_out else ():
-            if (row.get("vault") or 0) + (row.get("outstanding") or 0) > self.ceiling + unread:
-                raise Violation(
-                    f"a {row['source']} final row: vault {row['vault']} + outstanding {row['outstanding']}"
-                    f" > ceiling {self.ceiling}"
-                )
+        for row in self.final_rows():
+            books, ceiling = (row.get("vault") or 0) + (row.get("outstanding") or 0), row.get("ceiling")
+            if isinstance(ceiling, int) and books > ceiling and row.get("balanced") is True:
+                raise Violation(f"a {row['source']} final row reads balanced, vault + outstanding {books} > {ceiling}")
+            if "UX-1721" not in self.kept_out and books > self.ceiling + unread:
+                raise Violation(f"a {row['source']} final row: vault + outstanding {books} > ceiling {self.ceiling}")
         owner = self.broker if self.broker is not None else self.controller
         auditing = owner._holders
         if auditing is None or auditing.refresh() is None:

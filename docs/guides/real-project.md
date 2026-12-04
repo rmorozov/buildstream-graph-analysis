@@ -275,7 +275,7 @@ same architecture and install that instead (`UX-1373`):
 
 ```bash
 BGA_HOOK=prebuilt pip wheel --no-deps -w dist ./buildstream-graph-analysis   # bga-*-py3-none-manylinux_2_<glibc>_<arch>.whl
-pip install dist/bga-*-manylinux_*.whl
+pip install dist/bga-*linux_*.whl   # on Alpine (musl): bga-*-py3-none-musllinux_1_<minor>_<arch>.whl
 ```
 
 It carries both binaries and a stamp of their sources' sha256; a capture
@@ -284,6 +284,8 @@ were built on, and otherwise compiles as before. `bga doctor` says which.
 The sandbox's glibc must be at least the newest symbol version the hook
 asks for — `GLIBC_2.34` when built on Ubuntu 24.04 (`objdump -T hook.so`)
 — the same floor a hook compiled at capture time on that host has.
+A musl hook has no symbol versions; its tag carries the build host's
+musl, read from its loader (`UX-1525`).
 
 `--single-branch` because this repository doubles as the capture archive
 (`UX-77`): `captures/*` branches — twelve as of 2026-09-07 (`git

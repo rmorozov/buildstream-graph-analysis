@@ -80,3 +80,23 @@ $ python3 -m pytest -n 2 -q $(python3 tools/dev_touching.py --base b34703f41 --l
 | `audit.py`: count every row | broker, clean ledger | 2 failed, 2 passed |
 
 Each reverted from the scratch copy; 4 passed after.
+
+### Verifier hold: a row torn at the end when the pool stops
+
+The tail kept a torn last line as carry, and stop's own row completed it after the read, so it was never counted.
+`_HolderTail.torn` records a read that ended inside a line (not one landed through its `}`); the stop counts
+`lost` (`malformed + torn`). Under a broker the controller's final row completes the line and the broker's read
+counts it as malformed, so it is named once.
+
+```text
+$ python3 ptorn.py   # the verifier's probe: a frame's first 20 bytes at EOF, controller.stop() - at 303bc6b7d
+malformed_rows [] tail.malformed 0
+$ python3 ptorn.py   # this commit
+malformed_rows [{'event': 'malformed_rows', 'file': 'ledger', 'rows': 1, 't': 1796353876.8926616}] tail.malformed 0
+```
+
+| mutation in `audit.py` | reddened | run |
+|---|---|---|
+| `lost` ignores `torn` (the carry at stop) | torn at the end [controller] | 1 failed, 6 passed |
+| `torn = any(carry)` (a landed last row counted) | clean ledger [landed-through-its-brace] | 1 failed, 6 passed |
+| `torn` sticky across reads | torn at the end [broker] (named twice) | 1 failed, 6 passed |

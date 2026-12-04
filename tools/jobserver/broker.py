@@ -608,7 +608,7 @@ class Broker:
         reason = self._peer_unknown or peer if self.stopped else _OUTLIVED
         vault = None if reason else _count_tokens(self.global_fd)
         holders = None if reason or vault is None else self._closed_tail()  # a refused refill row stays closed
-        _log_malformed(self, "ledger", self._holders.malformed)  # UX-1536: the ledger lines the tail lost
+        _log_malformed(self, "ledger", self._holders.lost)  # UX-1536: the ledger lines the tail lost
         if holders is None:
             row = controller | {"event": "final", "source": "broker"} | _UNREAD | {"balanced": None}
             unknown = reason or (_UNCOUNTED if vault is None else _UNTAILED)

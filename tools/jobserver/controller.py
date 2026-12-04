@@ -471,7 +471,7 @@ class PoolController:
         vault = _count_tokens(self.fd) if self.stopped and not self._peer_unknown else None
         holders = None if vault is None else self._holders.refresh()  # a refill whose row was refused stays closed
         if not self.broker_owns_audit:  # UX-1536: the verdict's owner names the ledger lines it lost
-            _log_malformed(self, "ledger", self._holders.malformed)
+            _log_malformed(self, "ledger", self._holders.lost)
         if vault is None or (holders is None and not self.broker_owns_audit):
             row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
             unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED

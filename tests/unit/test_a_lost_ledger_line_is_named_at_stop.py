@@ -12,7 +12,7 @@ import subprocess
 import pytest
 import token_fault
 
-from tools.jobserver import _io
+from tools.jobserver import _io, audit
 from tools.jobserver import broker as broker_mod
 from tools.jobserver import controller as controller_mod
 from tools.jobserver._jsonl import iter_jsonl_rows
@@ -87,9 +87,29 @@ def test_the_broker_names_the_ledger_line_it_lost_and_the_controller_does_not(tm
     assert _named(ledger) == [("ledger", 1)], ledger.read_bytes()
 
 
-def test_a_clean_ledger_names_nothing(tmp_path):
+@pytest.mark.parametrize("cut", [0, 1], ids=["whole", "landed-through-its-brace"])
+def test_a_clean_ledger_names_nothing(tmp_path, cut):
     _fifo, _vault, ledger, controller = _controller(tmp_path, False)
+    frame = _io._ledger_frame({"event": "unavailable", "tool": "make", "pid": 1, "tokens": 0, "t": 1.0})
     with open(ledger, "ab") as handle:
-        handle.write(_io._ledger_frame({"event": "unavailable", "tool": "make", "pid": 1, "tokens": 0, "t": 1.0}))
+        handle.write(frame[: len(frame) - cut])
+    tail = audit._HolderTail(str(ledger))
+    assert tail.refresh() == {} and tail.lost == 0  # one read: a row landed through its `}` is no torn line
     controller.stop()
     assert _named(ledger) == []
+
+
+@pytest.mark.parametrize("broker_owns_audit", [False, True], ids=["controller", "broker"])
+def test_a_row_torn_at_the_end_when_the_pool_stops_is_named_once(tmp_path, broker_owns_audit):
+    """The verifier's `ptorn.py`: stop's own row would complete the torn line after the tail read it."""
+    _fifo, vault, ledger, controller = _controller(tmp_path, broker_owns_audit)
+    torn = _io._ledger_frame({"event": "acquire", "tool": "cc", "pid": 1, "tokens": 0, "t": 1.0})[:20]
+    with open(ledger, "ab") as handle:
+        handle.write(torn)
+    broker = broker_mod.Broker(vault, {}, {}, ledger_path=str(ledger)) if broker_owns_audit else None
+    if broker:
+        assert broker._holders.refresh() == {}  # it read the torn line too
+    controller.stop()
+    if broker:
+        broker.stop()
+    assert _named(ledger) == [("ledger", 1)], ledger.read_bytes()

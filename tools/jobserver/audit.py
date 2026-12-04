@@ -39,6 +39,7 @@ class _HolderTail:
         self.malformed = 0  # UX-1541: lines lost, a run past `_LINE_MAX` among them
         self._dropping = False  # inside a line past `_LINE_MAX`, read up to its newline and dropped
         self.forgotten: dict[tuple, dict] = {}  # UX-1642: per holder, open when a replaced ledger restarted the tail
+        self.torn = False  # UX-1536 review: the last read ended inside a line, which a stop's own row would glue
         self.restarts = 0  # UX-1642 review: every start over - a row landed after the last read is lost with it
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
@@ -60,6 +61,7 @@ class _HolderTail:
                     for row in last:
                         self._apply(row)
                     self._advance(b"".join(carry))
+                self.torn = any(carry) and not last
                 if left > _TAIL_MAX:  # UX-1528 review: the rest is read by the next refresh; this one is unread
                     self.seen = True
                     return None
@@ -97,6 +99,11 @@ class _HolderTail:
                 self._apply(row)
         self._advance(read)
         carry[:] = [chunk[complete:]] if complete < len(chunk) else []
+
+    @property
+    def lost(self) -> int:
+        """UX-1536: ledger lines lost - the malformed ones, and a torn last line, read as one at stop."""
+        return self.malformed + self.torn
 
     def _forget(self) -> None:
         """UX-1642: a replaced ledger's rows are not the ones read; the holders read are named, never refilled."""

@@ -89,6 +89,8 @@ task file, which is the only place it ever lived twice.
 | UX-1645 | [the admission broker's requests.jsonl reader does not notice a truncate, so a request written after it is never granted](UX-1645-the-admission-brokers-requests-jsonl-reader-does-not-notice-a-truncate-so-a-request-written-after-it-is-never-granted.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1646 | [_HolderTail checks the file's identity, then reads, so a truncate and regrow between the two loses an acquire](UX-1646-holdertail-checks-the-files-identity-then-reads-so-a-truncate-and-regrow-between-the-two-loses-an-acquire.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1647 | [the harness attributes an erased acquire by holder key, so a reused host pid signs a UX-1643 case as UX-1642](UX-1647-the-harness-attributes-an-erased-acquire-by-holder-key-so-a-reused-host-pid-signs-a-ux-1643-case-as-ux-1642.md) | guards | Low | R5 | 🔴 Not Started |
+| UX-1648 | [the harness injects a KeyboardInterrupt on a thread no real signal reaches](UX-1648-the-harness-injects-a-keyboardinterrupt-on-a-thread-no-real-signal-reaches.md) | guards | Medium | R4 | 🔴 Not Started |
+| UX-1649 | [a SIGINT storm with a second thread alive leaves the teardown's mask blocked](UX-1649-a-sigint-storm-with-a-second-thread-alive-leaves-the-teardowns-mask-blocked.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

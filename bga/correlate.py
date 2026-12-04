@@ -43,7 +43,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import hostinfo, schemas, sweep_curve
+from . import element_scaling, hostinfo, schemas, sweep_curve
 from . import plane2 as plane2_shape
 from . import shown as qty
 from .findings import SEVERITY_HIGH, SEVERITY_INFO, SEVERITY_MEDIUM
@@ -181,6 +181,7 @@ _EVIDENCE_SERIALIZATION = 3
 _EVIDENCE_MEMORY = 4
 _EVIDENCE_REDUNDANCY = 5
 _EVIDENCE_DECLARED_VS_USED = 6
+_EVIDENCE_NOT_HOST_BOUND = 7
 
 _EVIDENCE_SEVERITY = {
     _EVIDENCE_PARALLELISM: SEVERITY_HIGH,
@@ -192,6 +193,8 @@ _EVIDENCE_SEVERITY = {
     # verdict". Its severity says the same thing in a field a machine can
     # read.
     _EVIDENCE_DECLARED_VS_USED: SEVERITY_INFO,
+    # UX-1572: a negative result - the host was not what bound it.
+    _EVIDENCE_NOT_HOST_BOUND: SEVERITY_INFO,
 }
 
 # A finding below the gate above still earns a line when Plane 2 says the
@@ -529,7 +532,7 @@ def _plane2_view(native_report: dict) -> dict[str, dict]:
         # A ratio over a span shorter than the page's 1 ms resolution is not a measurement.
         span = entry.get("wall_span_s")
         record["cores_busy"] = entry.get("cpu_per_wall_second") if span is None or span >= _MIN_RATIO_SPAN_S else None
-        record["cpu_coverage"] = entry.get("coverage")
+        record.update(cpu_coverage=entry.get("coverage"), wall_span_us=s_to_us(span))
         # `UX-383`: the ratio reached the join and the quantity did not,
         # so "this element was CPU-bound" was answerable on the page and
         # "and it burned four minutes doing it" was not.
@@ -1143,7 +1146,19 @@ def _name_host_cores(steps: list, host_cores: str) -> None:
             step['text'] = step['text'].replace(" cores busy", f" cores busy{host_cores}", 1)
 
 
-def _recommend(joined: ElementJoin, memory_envelope_available: bool = False) -> list[str]:
+def _scaling_steps(scaling: Optional[dict]) -> list[tuple]:
+    """UX-1572's line, where `element_scaling.project` found the element over half the wall."""
+    if not scaling:
+        return []
+    rank, step_id = (
+        (_EVIDENCE_PARALLELISM, 'host-saturated')
+        if scaling['host_bound']
+        else (_EVIDENCE_NOT_HOST_BOUND, 'not-host-bound')
+    )
+    return [(rank, step_id, element_scaling.scaling_sentence(scaling))]
+
+
+def _recommend(joined: ElementJoin, memory_envelope_available: bool = False, scaling=None) -> list[str]:
     """Turn one element's two-plane picture into directed next steps.
 
     Only fires where the join actually adds something. A Plane 2 finding
@@ -1279,6 +1294,8 @@ def _recommend(joined: ElementJoin, memory_envelope_available: bool = False) -> 
                     ),
                 )
             )
+
+        ranked.extend(_scaling_steps(scaling))
 
         redundancy = joined.worst_redundancy
         redundancy_s = ((redundancy or {}).get("max_element_duration_us") or 0) / US_PER_S
@@ -3221,7 +3238,13 @@ def correlate(
         # ends in. Recommendations are what a reader acts on, so they are
         # what must not be produced; the row still exists in `elements`,
         # labelled, rather than vanishing.
-        entry.recommendations = _recommend(entry, memory_envelope_available) if entry.declared else []
+        scaling = element_scaling.project(
+            p2,
+            analysis.get("total_duration_us"),
+            host_logical,
+            host_physical,
+        )
+        entry.recommendations = _recommend(entry, memory_envelope_available, scaling) if entry.declared else []
         _name_host_cores(entry.recommendations, host_cores)
         joined.append(entry)
 

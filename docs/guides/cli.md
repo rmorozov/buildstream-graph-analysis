@@ -819,11 +819,12 @@ never silently folded into an unestimated blast.
 | `native-finding-on-every-element` | info | a Plane 2 finding id that every traced element carries (work processes, scored against a graph width), said once and dropped from each `element_join` row; `evidence.finding_ids` names them (`UX-1366`). Needs `--plane2` |
 | `configure-share` | medium | configure is at least 10% of measured CPU, from `configure_phase` (`UX-1255`). Needs `--plane2` |
 | `serial-stretch` | medium | elements that spent over 15% of their uncontended sampled time at or under 1.25 cores busy — the line over which `bga correlate` refuses "already compute-bound" — counted, with the longest and the command that held most of it (`UX-1358`). Needs `--plane2` from a capture whose per-element CPU sampler ran |
+| `host-saturated` | medium | the longest element over half the Plane 1 wall that kept at least 90% of its host's logical cores busy, with its wall on 8, 16 and 32 logical cores — serial + (CPU - serial CPU) / N, a lower bound, ninja's own chain unmodelled (`UX-1572`). Needs `--plane2` with CPU samples |
 | `pool-escape` | medium | elements in which a process left the jobserver pool for one of its own — under an auth other than its sandbox root's (the hook's `jsauth=`), or a make with `-jN` beside it — each named with its width (`-jN`, `unlimited` for a bare `-j`, else unknown), its parent, its subtree's CPU with the heaviest descendant, and a saving bound: useful width (CPU over wall) against the width used, idle tokens unknown (`UX-1542`). The line says when argv was cut at 8 KB, unread, or read space-split from a capture before `argv=` framing (`UX-1554`). Needs `--plane2` from a `--jobserver` capture |
 | `remote-execution-whatif` | info | what remote execution would buy, priced two ways and never summed (`UX-680`): `bga sweep`'s own unbounded-builder row (BuildStream REAPI moves whole sandboxes, so it removes the builder cap) and Plane 2's compiler/linker CPU on the critical path (compiler-level RE like recc/reclient moves compiles out of the sandbox, so it removes compile seconds from the agent). `evidence.additive` is always `false` - both remove the same critical-path seconds. The compiler-offload half needs `--plane2` and a capture with `binary_cost`; without one, only the builder-cap half publishes |
 | `shared-source-blast` | medium | one repository's ref decides most of this build's rebuilds: any commit to it rebuilds N of M elements, because its direct elements key on its ref rather than on the files they stage (`UX-171`). When every dependent takes the direct elements through build dependencies only, the headline says so and nothing else changes: a static library has build-only dependents too, so it is no tool role (`UX-1366`; row key `resource_blast.rows[].build_only_reach`). Needs a run whose `sources.json` the extraction wrote |
 
-`bga correlate --format json` → `.actionable[].recommendations[].id` (12) and `.restructuring[].id` (1):
+`bga correlate --format json` → `.actionable[].recommendations[].id` (14) and `.restructuring[].id` (1):
 
 | id | severity | what it says |
 |---|---|---|
@@ -837,6 +838,8 @@ never silently folded into an unestimated blast.
 | `cpu-concentration` | high | one binary is most of its measured CPU |
 | `serialization-point` | high | a single process holds a material share of its wall time |
 | `peak-memory` | medium | its largest process's peak RSS, to multiply by concurrency |
+| `host-saturated` | high | an element over half the Plane 1 wall that kept at least 90% of its host's logical cores busy: its wall on 8, 16 and 32 logical cores, a lower bound (`UX-1572`) |
+| `not-host-bound` | info | an element over half the Plane 1 wall under that line: "not host-bound at X of N logical cores busy", no projection (`UX-1572`) |
 | `redundant-operation` | medium | it pays for an operation other elements also run |
 | `declared-not-used` | info | opened no file staged by a declared build dependency — evidence, not a verdict |
 | `unread-gating-chain` | high | a *group* of never-read edges chains elements along the critical path (`UX-82`) |

@@ -1,6 +1,6 @@
 # UX-1640: the harness injects no interrupt, truncate or rotation and reads no report reader, so six breaker finds replay nowhere
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1510` | **Found by:** the round-191 lane 6 thread, reading the harness against the breaker finds filed since round 182 (UX-1533..1566) | **Serves:** R4, R5 | **Topic:** guards | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** `UX-1510` | **Found by:** the round-191 lane 6 thread, reading the harness against the breaker finds filed since round 182 (UX-1533..1566) | **Serves:** R4, R5 | **Topic:** guards | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** test_the_pool_never_holds_more_than_its_ceiling.py · test_each_breaker_find_replays_under_the_harness.py
 
@@ -58,8 +58,7 @@ $ git archive 72a6d6d18 tools tests | tar -x -C D; cd D; python3 -c '... walk(tm
 94 Violation a controller final row names 0 of a 6 shortfall
 ```
 
-Seed 94's `('c', 0)` is a vault-bound sandbox holder whose (pid, inv, pidns) the next sandbox reuses whole:
-`UX-1534`'s window, as lane 1 found. `UX-1544` gets no schedule of its own; `test_1534_*` pins it.
+Seed 94's `('c', 0)` is `UX-1534`'s window (a vault-bound holder whose pid the next sandbox reuses).
 
 ### The close, measured
 
@@ -88,13 +87,10 @@ Each keep-out is its row's own signature; released one at a time (`... A B --rel
 | `UX-1642` | 37 | a controller (30) / broker (7) final row names N of an N shortfall: a tail that held it restarted |
 | `UX-1643` | 14 | a controller (12) / broker (2) final row names N of an N shortfall: no tail ever read its acquire |
 
-Fix-shaped walks (`tools/` mutated as the fix would, the row released, the same four ranges, reverted):
-`UX-1558` (`_step` catches `BaseException`, writes its error row, re-raises) 0 red - a second interrupt on that
-row is `UX-1535`'s; `UX-1552` (a `closed` row closes every hold) 1 red, seed 869, the `release` end, which is the
-pin's second case (walk seed 110's two acquires, one release); `UX-1642` (a restarted tail keeps its holders) 35 red,
-21 `audit_leaks refunded N ... which lost N` - a restart loses releases as well as acquires, so its fix must
-withhold the verdict, not keep the tail; seed 294 is `test_1642_a_release_row_a_truncate_took_is_never_refunded`.
-The breaker's withholding tail: 0 red with `UX-1642` released; releasing `UX-1643` too reddens seeds 974 and 989.
+Fix-shaped walks (`tools/` mutated as its fix, reverted): `UX-1558` (`_step` catches `BaseException`) 0 red; `UX-1552`
+(a `closed` row closes every hold) 1 red, seed 869, the pin's 2nd case; `UX-1642` (a restarted tail keeps its holders)
+35 red, 21 `audit_leaks refunded N ... which lost N`: a restart loses releases too, so its fix must withhold the
+verdict; seed 294 pins it. The breaker's tail: 0 red with `UX-1642` released; with `UX-1643` too, seeds 974, 989 red.
 
 ### Mutations (pins + walk file, `pytest -q -p no:randomly` on both, then `jobserver_harness 0 20`; reverted from a copy, `git diff --stat -- tools` empty after)
 
@@ -122,8 +118,12 @@ The breaker's withholding tail: 0 red with `UX-1642` released; releasing `UX-164
 | R4 `_same_file` drops its `last_line` check | walk seed 4: `audit_leaks refunded 2 for ('c', 0), which lost 0` | 2 failed, 108 passed |
 | R5 a missing ledger reads its last tail | `test_a_failed_re_read_...[rotate]`, 2 `UX-1528` deletion tests | 3 failed, 107 passed |
 
-F1641 and F1641' also make `iter_jsonl_rows` raise for every caller, so the report raises in walk seeds 1, 7, 14, 18:
-the extra reds are the crude mutation's, not the pin's. F1545's extra red is the site table meeting its new `fstat`.
+F1641 and F1641' make `iter_jsonl_rows` raise (seeds 1, 7, 14, 18: the crude mutation's reds); F1545's is its `fstat`.
 
-World changes beyond the first round: a sandbox hands a reaped pid out again, never a held one (`Stall`; seed 869 is
-`UX-1534`'s, now kept out); a stop that raised runs again, as `Pool._close` does, so R3 reddens.
+World changes: reaped pids are reused, never held ones (`Stall`); a raised stop reruns; R3 reddens.
+
+`112f6d72d` hooks `ledger.regular_file` into the report oracle (a no-op on main). `b67f76aeb` (breaker pass 2):
+`unreadable` excuses a dropped group only after a failed pass; dropping `failed and` reddens
+`test_an_unreadable_reason_excuses_a_dropped_group_only_when_a_pass_failed[dropped, unreadable]`; walk seeds 0-999: 0
+red (`python3 -m tests.jobserver_harness 0 1000`). Deviation: Required Fix named six schedules; `UX-1544` is `UX-1534`'s
+window, so it was not pinned twice; `tests/tiers.py` unchanged. Filed: UX-1641..1647.

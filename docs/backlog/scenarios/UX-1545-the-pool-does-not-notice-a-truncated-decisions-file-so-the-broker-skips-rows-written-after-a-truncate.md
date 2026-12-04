@@ -76,3 +76,26 @@ $ python3 -m pytest -n 2 -q $(python3 tools/dev_touching.py --base 096c0fd03 --l
 | `_same_rows` drops `st_size < offset` | nothing: the last-bytes read past a shorter end differs anyway | 4 passed |
 
 Each reverted from the scratch copy; 4 passed after. The size check is a shortcut, not a discriminating guard.
+
+### Verifier hold: a restart re-applied rows already read
+
+A restart re-read rows into reader state never reset (`_asked`, `_open`, `_pending`, `_live`). The cursor now
+carries `seen`, a 16-byte digest per line applied, kept across a restart; a line already applied is skipped.
+
+```text
+$ python3 p1545.py   # the verifier's probe - at bc6f86bcf
+copy-replace: first scan 3  second scan 4 asked {'a0.bst': 2, 'a1.bst': 2, 'a2.bst': 2, 'c0.bst': 1}
+partial truncate: first scan 3  second scan 5 asked {'a0.bst': 2, 'a1.bst': 2, 'a2.bst': 1, 'z0.bst': 1, ...}
+$ python3 p1545.py   # this commit
+copy-replace: first scan 3  second scan 1 asked {'a0.bst': 1, 'a1.bst': 1, 'a2.bst': 1, 'c0.bst': 1}
+partial truncate: first scan 3  second scan 3 asked {'a0.bst': 1, 'a1.bst': 1, 'a2.bst': 1, 'z0.bst': 1, ...}
+```
+
+| mutation in `_io.py` | reddened | run |
+|---|---|---|
+| `_unseen` never skips | replaced file, never applied again | 2 failed, 3 passed |
+| a restart drops `seen` (`cursor = _START`) | replaced file, never applied again | 2 failed, 3 passed |
+| `_same_rows` drops the inode check | replaced file | 1 failed, 4 passed |
+
+Not closed: a file rewritten with different earlier rows but the same 64 bytes at the old offset is not seen as
+replaced (the probe's third shape); its new earlier rows stay unread.

@@ -6,6 +6,7 @@ import array
 import contextlib
 import dataclasses
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -283,11 +284,13 @@ def _fd_identity(fd: int) -> Optional[tuple[int, int]]:
 @dataclasses.dataclass(frozen=True)
 class _Cursor:
     """UX-1545: where a shim-file reader stopped - the byte after its last row, the file's `(st_dev, st_ino)`,
-    and the last bytes it read, so a replaced or truncated file is read again from 0, as `memory.py` does."""
+    and the last bytes it read, so a replaced or truncated file is read again from 0, as `memory.py` does.
+    UX-1545 review: `seen` holds a digest per line applied, kept across a restart, so none is applied twice."""
 
     offset: int = 0
     file: Optional[tuple[int, int]] = None
     last: bytes = b""
+    seen: Optional[set] = dataclasses.field(default=None, compare=False)
 
 
 _START = _Cursor()
@@ -317,7 +320,7 @@ def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
         with open(path, "rb", opener=regular_file) as handle:
             stat = os.fstat(handle.fileno())
             if not _same_rows(handle, stat, cursor):  # UX-1545: replaced, or truncated and maybe regrown
-                cursor = _START
+                cursor = _Cursor(seen=cursor.seen)
             handle.seek(cursor.offset)
             data = handle.read(min(max(stat.st_size - cursor.offset, 0), _TAIL_MAX))
     except FileNotFoundError:
@@ -325,11 +328,25 @@ def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
     except OSError:
         return None
     end = data.rfind(b"\n") + 1
-    rows = [row for line in data[:end].splitlines() for row in _json_objects(line)]
+    seen = cursor.seen if cursor.seen is not None else set()
+    rows = [row for line in data[:end].splitlines() if _unseen(seen, line) for row in _json_objects(line)]
     last = _landed_rows(data[end:])
     read = data if last else data[:end]
+    rows += last if last and _unseen(seen, data[end:]) else []
     tail = (cursor.last + read[-_ROW_CHECK:])[-_ROW_CHECK:]
-    return rows + last, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail)
+    return rows, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail, seen)
+
+
+def _unseen(seen: set, line: bytes) -> bool:
+    """A line not applied before, now marked applied; a blank line is framing, always passed."""
+    text = line.strip()
+    if not text:
+        return True
+    digest = hashlib.blake2b(text, digest_size=16).digest()
+    if digest in seen:
+        return False
+    seen.add(digest)
+    return True
 
 
 _MARKER = re.compile(r"(.+)\.([0-9a-f]{16})\.done", re.DOTALL)

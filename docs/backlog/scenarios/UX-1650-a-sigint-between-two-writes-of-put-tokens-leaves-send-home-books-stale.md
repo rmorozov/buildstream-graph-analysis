@@ -53,15 +53,26 @@ $ python3 -m tests.jobserver_harness 2356 2357
 ```
 
 The fix books in the pool, not the harness. `_put_tokens(fd, n, owner)` subtracts each landed write from
-`owner.unsent` before it loops to the next `os.write`, and `_send_home` passes its owner. A `KeyboardInterrupt` out
-of the second write now leaves `unsent` at the true figure. The docstring now says an interrupt still raises.
-One window is left: the bytecode between `os.write` returning and the booking. Only a masked thread closes it.
+`owner.unsent` before it loops to the next `os.write`, and `_send_home` passes its owner.
 
-### Mutations verified red and reverted (1)
+The round-193 breaker found the wider window: a real SIGINT that lands inside the `os.write` raises at that call's
+end, before any booking. It read `put_window.py` under `dense.sh` (real FIFO, real storm) at 80 of 83 interrupts
+out of `_send_home` unbalanced, base and branch alike. On the main thread `_send_home` now runs under
+`_signals_held`, which records the signals and re-raises the first after the booking:
+
+```text
+$ python3 put_window.py <d> N 3000 & dense.sh $! INT 200      # N = 1, 64, 4096
+trials=3000 interrupts=72 unbalanced=0
+trials=3000 interrupts=60 unbalanced=0
+trials=3000 interrupts=78 unbalanced=0
+```
+
+### Mutations verified red and reverted (2)
 
 | # | mutation | reddened |
 |---|---|---|
 | A1 | book after the loop again (`owner.unsent = put.unsent`, no owner passed) | the short-write unit test and the seed-2356 walk, 2 |
+| A2 | `_send_home` without `_signals_held` | `test_a_real_sigint_inside_the_write_raises_after_the_booking`, 1 |
 
 ### Deviation from the Required Fix
 

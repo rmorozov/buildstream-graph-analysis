@@ -1,7 +1,9 @@
 """UX-1650: `_send_home` books each landed write before the next `os.write` can raise, so a KeyboardInterrupt
-between two writes leaves `unsent` true; seeds 2356 and 2357 of the harness walk, and the same cut in one call."""
+between two writes leaves `unsent` true; seeds 2356 and 2357 of the harness walk, and the same cut in one call.
+A real SIGINT landing inside the write raises only after the booking (the round-193 breaker)."""
 
 import os
+import signal
 import types
 
 import pytest
@@ -34,5 +36,29 @@ def test_an_interrupt_after_a_short_write_leaves_unsent_true(monkeypatch):
         assert len(os.read(read, 16)) == 1
         assert owner.unsent == 2
     finally:
+        os.close(read)
+        os.close(write)
+
+
+def test_a_real_sigint_inside_the_write_raises_after_the_booking(monkeypatch):
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    read, write = os.pipe()
+    owner = types.SimpleNamespace(global_fd=write, unsent=8, _log=lambda row: None)
+    real = os.write
+
+    def lands_then_signalled(fd, data):
+        landed = real(fd, data)
+        os.kill(os.getpid(), signal.SIGINT)  # its handler runs at this call's end, past the bytes it moved
+        return landed
+
+    monkeypatch.setattr(os, "write", lands_then_signalled)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            _io._send_home(owner)
+        monkeypatch.undo()
+        assert (len(os.read(read, 64)), owner.unsent) == (8, 0)
+        assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    finally:
+        signal.signal(signal.SIGINT, before)
         os.close(read)
         os.close(write)

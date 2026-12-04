@@ -12,6 +12,7 @@ import json
 import os
 import re
 import select
+import signal
 import termios
 import threading
 import time
@@ -214,6 +215,39 @@ def _count_tokens(fd: int) -> Optional[int]:
     return readable[0]
 
 
+_HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # the signals a Python handler turns into raises
+
+
+@contextlib.contextmanager
+def _signals_held():
+    """UX-1650 breaker: on the main thread, a signal's handler runs after the block, not at the end of the `os.write`
+    it landed in - a raise there loses what the write moved. Elsewhere no handler runs, so nothing is swapped."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    held, saved = [], {}
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+    try:
+        for sig in _HELD:
+            handler = signal.getsignal(sig)
+            if callable(handler):
+                saved[sig] = handler  # kept before the swap, so the restore below never loses it
+                signal.signal(sig, lambda signum, _frame: held.append(signum))
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+        try:
+            for sig, handler in saved.items():
+                signal.signal(sig, handler)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, before)
+        if held:
+            signal.raise_signal(signal.SIGTERM if signal.SIGTERM in held else held[0])
+
+
 def _send_home(owner, carried: Optional[int] = None) -> None:
     """UX-1462 review 3: what a broker read off the vault and did not hand out goes back; what the vault
     refuses stays `owner.unsent`, sent again next call. A `shortfall` row names only what is refused past
@@ -221,7 +255,8 @@ def _send_home(owner, carried: Optional[int] = None) -> None:
     if not owner.unsent:
         return
     carried = owner.unsent if carried is None else carried
-    put = _put_tokens(owner.global_fd, owner.unsent, owner)
+    with _signals_held():  # the write and its booking are one step
+        put = _put_tokens(owner.global_fd, owner.unsent, owner)
     if put.unsent > carried:
         owner._log({"event": "shortfall", "tokens": put.unsent - carried, "t": time.time()})
 

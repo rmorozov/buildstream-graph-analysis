@@ -218,8 +218,9 @@ class PoolController:
         self.ledger_path = ledger_path
         self._holders = _HolderTail(ledger_path) if ledger_path else None
         self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
-        if ledger_path:
-            open(ledger_path, "w", encoding="utf-8").close()  # truncate/create
+        if self._holders is not None:
+            open(self._holders.path, "w", encoding="utf-8").close()  # truncate/create
+            self._holders.refresh()  # UX-1643: the tail knows the file from its start, so an erased row is a cut
         os.set_blocking(fd, False)  # a withdrawal must never block on a client
 
     def _sample_busy_cores(self) -> Optional[float]:

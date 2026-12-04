@@ -621,6 +621,7 @@ class Broker:
         surplus = controller.get("surplus", 0) + self.surplus  # UX-1462 review 3: a minted token never balances
         surplus = surplus if pool is None else max(surplus, vault - pool)  # UX-1512 review: what it read
         forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
+        cut = forgotten or "restarted" in controller  # UX-1643: a cut the controller's tail saw, and this one read past
         row = controller | {
             "event": "final",
             "source": "broker",
@@ -631,8 +632,8 @@ class Broker:
             "outstanding": outstanding,
             "refills": refills,
             "surplus": surplus,
-            "balanced": None if pool is None or forgotten else vault == pool and not lent and not debt and not surplus,
-            "unknown": _NO_POOL if pool is None else _FORGOTTEN if forgotten else None,
+            "balanced": None if pool is None or cut else vault == pool and not lent and not debt and not surplus,
+            "unknown": _NO_POOL if pool is None else _FORGOTTEN if cut else None,
             **forgotten,
             "proxy_empty_s": self._proxy_empty(),
             "t": time.time(),

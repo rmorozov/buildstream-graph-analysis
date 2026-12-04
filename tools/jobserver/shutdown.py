@@ -29,7 +29,7 @@ class _Interrupts:
         self.pending: list = []
         self.stepping = False
         self.closed = False
-        self.before = None  # the caller's mask, read once by the guard that owns the swap
+        self.before: Optional[set] = None  # the caller's mask, read once by the guard that owns the swap
 
     def _on(self, signum, frame):
         if self.closed or self.stepping:
@@ -60,6 +60,7 @@ def _swapped_in(guard: _Interrupts) -> _Interrupts:
         if (found := next(nested, None)) is not None:
             return found
         guard.before = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+    before = guard.before
     signal.pthread_sigmask(signal.SIG_BLOCK, _DEFERRED)
     for sig in _DEFERRED:
         handler = signal.getsignal(sig)
@@ -67,7 +68,7 @@ def _swapped_in(guard: _Interrupts) -> _Interrupts:
             guard.saved[sig] = handler  # kept before the swap: a resumed swap never loses what it replaced
         if sig in guard.saved and handler != guard._on:
             signal.signal(sig, guard._on)
-    signal.pthread_sigmask(signal.SIG_SETMASK, guard.before)
+    signal.pthread_sigmask(signal.SIG_SETMASK, before)
     return guard
 
 

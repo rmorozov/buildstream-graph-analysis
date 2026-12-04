@@ -2,6 +2,7 @@
 one as the teardown guard is built, one in `Broker.stop`, one at the error row's append - and a raise that cuts
 the rows short leaves them to the next stop, as `Pool.__exit__` runs it."""
 
+import contextlib
 import json
 import os
 import pathlib
@@ -97,10 +98,8 @@ def test_a_raise_at_the_error_rows_append_leaves_the_rows_to_the_next_stop(tmp_p
     monkeypatch.setattr(shutdown, "_append_row", cut_at_the_error_row)
     teardown = shutdown.PoolShutdown(None, _Worker(ledger), None)
     for _ in range(2):  # the stop, then the one `Pool.__exit__` runs
-        try:
+        with contextlib.suppress(KeyboardInterrupt):
             teardown.stop()
-        except KeyboardInterrupt:
-            pass
     assert _broker_rows(ledger) == [("error", "broker-stop"), ("final", "broker")]
     teardown.stop()
     assert len(_broker_rows(ledger)) == 2  # written once
@@ -118,10 +117,9 @@ def test_an_interrupt_as_the_guard_is_built_still_guards_the_block(monkeypatch):
 
     monkeypatch.setattr(shutdown._Interrupts, "__init__", interrupted)
     try:
-        with pytest.raises(KeyboardInterrupt):
-            with shutdown._teardown_signals() as guard:
-                signal.raise_signal(signal.SIGINT)  # deferred: the block runs guarded all the same
-                inside.append(list(guard.pending))
+        with pytest.raises(KeyboardInterrupt), shutdown._teardown_signals() as guard:
+            signal.raise_signal(signal.SIGINT)  # deferred: the block runs guarded all the same
+            inside.append(list(guard.pending))
         assert inside == [[signal.SIGINT]]
         assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
     finally:

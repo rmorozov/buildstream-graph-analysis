@@ -25,10 +25,10 @@ def upstream_exposure(
         return []
     _downstream, upstream = compute_reachability(graph)
     order = element_order(graph)  # ties in graph order, so renaming elements does not reorder them
-    # Cheapest bound first: the duration times every upstream element, whatever its kind.
+    # Cheapest bound first: the duration times every upstream element, off the bitset so only survivors decode.
     bounded = sorted(
         (
-            (duration * len(upstream.get(uid) or ()), uid)
+            (duration * upstream.count(uid), uid)
             for uid, duration in durations.items()
             if duration and is_building_kind(kinds.get(uid))
         ),

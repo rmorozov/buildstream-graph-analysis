@@ -109,3 +109,21 @@ def test_a_run_with_no_build_task_ranks_nothing(tmp_path):
     analyzer = BuildEfficiencyAnalyzer()
     analyzer.load(run)
     assert analyzer.analyze(run).upstream_exposure == []
+
+
+def test_the_bound_decodes_only_the_elements_that_survive_pruning(monkeypatch):
+    from bga.exposure import upstream_exposure
+    from bga.graph.edg import ReachabilitySets
+    from bga.ingest.models import DependencyEdge, Element, Graph
+
+    uids = [f"e{k:03d}.bst" for k in range(400)]
+    graph = Graph(
+        elements=[Element(uid=uid, element_kind="manual") for uid in uids],
+        dependencies=[DependencyEdge(a, b) for a, b in zip(uids, uids[1:])],
+    )
+    decoded = []
+    original = ReachabilitySets.__getitem__
+    monkeypatch.setattr(ReachabilitySets, "__getitem__", lambda self, uid: decoded.append(uid) or original(self, uid))
+    rows = upstream_exposure(graph, dict.fromkeys(uids, 1_000_000), dict.fromkeys(uids, "manual"))
+    assert [row["element_uid"] for row in rows] == uids[:-4:-1]
+    assert sorted(set(decoded)) == sorted(uids[:-4:-1]), len(set(decoded))

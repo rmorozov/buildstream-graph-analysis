@@ -81,3 +81,19 @@ json-contracts.md (`upstream_building_count`, 658 keys) and README's "110 lines"
 | rank by `upstream_building` alone (bound and sort) | ranking, stack, title, pruned-walk | 4 failed, 1 passed |
 | count every upstream element (stack counted) | test_a_stack_is_not_a_trigger, title | 2 failed, 3 passed |
 | `blast` `upstream_building = 0` | test_blast_prints_what_builds_beneath_the_element | 1 failed, 4 passed |
+
+**Codex review** (#366 at 738ff096, P2): the bound read `len(upstream.get(uid))`, decoding and caching every measured
+element's ancestor set before pruning. It now reads `upstream.count(uid)`, the bitset's popcount; only survivors decode.
+
+```text
+$ PYTHONPATH=. python3 repro1578.py    (3,000-element chain, equal durations, manual kinds, under tracemalloc)
+738ff096:   time=7.079s retained=252.9MiB peak=253.5MiB decoded_sets=3000
+this fix:   time=0.016s retained=0.5MiB   peak=1.0MiB   decoded_sets=3      (same three rows, 2999/2998/2997)
+```
+
+Guard: `test_the_bound_decodes_only_the_elements_that_survive_pruning` (400-element chain: the decoded uids are the
+three returned), beside the unchanged pruned-walk test; 7 passed.
+
+| mutation | reddened | count |
+|---|---|---|
+| the bound reads `len(upstream.get(uid) or ())` again | the decode guard | 1 failed, 6 passed |

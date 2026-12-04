@@ -82,6 +82,7 @@
 #include <stdatomic.h>
 #include <string.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -665,8 +666,8 @@ static void read_jobserver_auth(void) {
                    st.st_ino == wst.st_ino;
     }
     if (have_ino) {
-        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s@%lu:%lu", value, (unsigned long)st.st_dev,
-                 (unsigned long)st.st_ino);
+        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s@%" PRIu64 ":%" PRIu64, value, (uint64_t)st.st_dev,
+                 (uint64_t)st.st_ino);
     } else {
         snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s", value);
     }

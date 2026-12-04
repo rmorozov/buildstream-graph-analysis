@@ -13,6 +13,7 @@ import json
 import math
 import os
 import sys
+import zlib
 from array import array
 from collections.abc import Iterable, Iterator
 from typing import Optional
@@ -167,7 +168,8 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
     over the `action` rows, `jobserver_admission_wait_by_element`, `jobserver_pool_series` (`[t_us, pool]` at
     the first tick, each tick whose pool differs from the last point, and the last tick) and
     `jobserver_rows_rejected`. One rule, `bga.plane2`'s too: `wait_us`, `pool` and `t_us` are ints and never
-    bools, `element` a str, `busy_cores` None or a finite number; any other row of either kind is rejected."""
+    bools, `element` a str, `busy_cores` None or a finite number; any other row of either kind is rejected.
+    """
     ticks = idle = starved = 0
     waits: dict = {}
     rejected = {"admission_wait": 0, "tick": 0}
@@ -342,7 +344,8 @@ class LedgerRows:
     """The ledger's rows each time it is iterated: a reducer's second pass without a list. UX-1555: the first
     iteration opens the file once and fixes its size; every pass reads that open file up to that size, so an
     append or a rotation between passes is never read. A context manager; closing ends the snapshot. `failures`
-    counts each pass an open (but of a missing file) or a read failed, so a reducer can tell a short pass (UX-1641)."""
+    counts each pass an open (but of a missing file) or a read failed, the file ended short of that size, its bytes
+    differ from the first whole pass's (a truncate and rewrite), or the snapshot was closed under it (UX-1641)."""
 
     def __init__(self, path: Optional[str]) -> None:
         self.path = path
@@ -350,6 +353,7 @@ class LedgerRows:
         self._size = 0
         self._opened = False
         self._unopenable = False
+        self._crc: Optional[int] = None
         self.failures = 0
 
     def __enter__(self) -> "LedgerRows":
@@ -380,26 +384,41 @@ class LedgerRows:
         if not self._opened:
             self._snapshot()
         if self._fd is None:
-            self.failures += self._unopenable
+            self.failures += self._unopenable or self._size > 0  # unopenable, or closed after the open
             return iter(())
         return (row for line in self._lines(self._fd) for row in line_rows(line) if row is not None)
 
     def _lines(self, fd: int) -> Iterator[bytes]:
-        """The lines of the first `_size` bytes, read with `pread` so passes never share a file offset."""
-        at, tail = 0, b""
-        try:
-            while at < self._size:
-                chunk = os.pread(fd, min(1 << 16, self._size - at), at)
-                if not chunk:
-                    break
-                at += len(chunk)
-                *lines, tail = (tail + chunk).split(b"\n")
-                yield from lines
-        except OSError:
+        """The lines of the first `_size` bytes, read with `pread` so passes never share a file offset; each chunk
+        is searched alone and a line's parts joined once, so a newline-free run reads in linear time."""
+        at, parts, crc = 0, [], 0
+        while at < self._size:
+            try:
+                chunk = os.pread(fd, min(1 << 16, self._size - at), at) if self._fd == fd else b""
+            except OSError:
+                chunk = b""
+            if not chunk:  # a read error, a file truncated under the snapshot, or the snapshot closed
+                self.failures += 1
+                return
+            at, crc = at + len(chunk), zlib.crc32(chunk, crc)
+            start = 0
+            while (end := chunk.find(b"\n", start)) >= 0:
+                parts.append(chunk[start:end])
+                yield b"".join(parts)
+                parts, start = [], end + 1
+            if start < len(chunk):
+                parts.append(chunk[start:])
+        if self._crc is None:
+            self._crc = crc
+        elif crc != self._crc:  # the same size, other bytes: rewritten under the snapshot
             self.failures += 1
-            return
-        if tail:
-            yield tail
+        if parts:
+            yield b"".join(parts)
+
+
+def _failures(rows: object) -> int:
+    """A `LedgerRows`' failed passes so far (UX-1641); any other iterable never fails one."""
+    return getattr(rows, "failures", 0)
 
 
 def _reiterable(rows: Optional[Iterable]) -> Iterable:
@@ -576,7 +595,7 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
     durations as 8-byte floats and one byte per acquire, saying whether its hold completed; the second sweeps
     `peak_holders`, the most completed holds open at once, through a `_Peak` per group. UX-1641: a pass a
     `LedgerRows` could not read whole leaves no figure, `unreadable` naming it (`durations` or `peaks`)."""
-    failed = [getattr(ledger_rows, "failures", 0)]
+    failed = [_failures(ledger_rows)]
     ledger_rows = _reiterable(ledger_rows)
     groups: dict = {"by_tool": {}, "by_element": {}}
     completed = bytearray()
@@ -591,7 +610,7 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
             _, unpaired, malformed, last_t, still_open, out_of_order = event
             for hold in still_open:
                 _book_hold(groups, hold, None, last_t)
-    failed.append(getattr(ledger_rows, "failures", 0))
+    failed.append(_failures(ledger_rows))
     peaks: dict = {}
     for event in _paired_holds(ledger_rows, pid_to_element):
         if event[0] == "end" or event[1][2] >= len(completed) or not completed[event[1][2]]:
@@ -599,7 +618,7 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
         edge = (event[1][0], 1) if event[0] == "open" else (event[3], 0)
         for name in event[1][1]:
             (peaks.get(name) or peaks.setdefault(name, _Peak())).feed(edge)
-    failed.append(getattr(ledger_rows, "failures", 0))
+    failed.append(_failures(ledger_rows))
     if failed[0] != failed[-1]:
         unreadable = "durations" if failed[0] != failed[1] else "peaks"
         return {

@@ -63,3 +63,12 @@ def test_thirty_thousand_letters_cost_under_four_times_ten_thousand(shell):
 
     small, large = best(10000), best(30000)
     assert large < 4 * small, (small, large)
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_32000_words_past_a_double_dash_are_read_inside_their_bound(shell):
+    """UX-1632: the words past `--` are read for a MAKEFLAGS assignment; an `eval` of `${i}` each was 15x in bash."""
+    small, _ = _timed(shell, ARGS, ["-j8", "--", *["t"] * 8000], bound={"dash": 10, "bash": 40}[shell])
+    took, found = _timed(shell, ARGS, ["-j8", "--", *["t"] * 32000], bound={"dash": 10, "bash": 40}[shell])
+    assert found == "8|32001", (took, found)
+    assert took < 8 * max(small, 0.05), (small, took)

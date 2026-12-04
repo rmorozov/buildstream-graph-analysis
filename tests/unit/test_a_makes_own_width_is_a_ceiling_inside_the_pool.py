@@ -485,6 +485,11 @@ ASSIGNED = {
     ("MAKEFLAGS=-j8\n-k",): ("", "[MAKEFLAGS=-j8\n-k]"),
     ("-C", "MAKEFLAGS=-j8"): ("", "[-C][MAKEFLAGS=-j8]"),
     ("MAKEFLAGS?=-j8",): ("", "[MAKEFLAGS?=-j8]"),
+    ("MAKEFLAGS=-j8 n", "all"): ("8", "[MAKEFLAGS=- n][all]"),
+    ("MAKEFLAGS=-j8", "MAKEFLAGS+=n"): ("8", "[MAKEFLAGS=][MAKEFLAGS+=- n]"),
+    ("MAKEFLAGS=", "MAKEFLAGS+=j8"): ("8", "[MAKEFLAGS=]"),
+    (" MAKEFLAGS=-j8",): ("8", "[MAKEFLAGS=]"),
+    ("MAKEFLAGS=n -j8",): ("8", "[MAKEFLAGS=-n]"),
 }
 
 
@@ -498,6 +503,14 @@ def test_a_command_line_makeflags_width_is_read_and_dropped(shell, args):
     out = subprocess.run([shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True)
     assert out.stdout == "|".join(ASSIGNED[args]), out
     assert pool_escapes.jobs_word(list(args)) == ASSIGNED[args][0], "the classifier reads what the wrapper does"
+
+
+@pytest.mark.parametrize("args", [["MAKEFLAGS=-j8 n", "all"], ["MAKEFLAGS=-j8", "MAKEFLAGS+=n", "all"]], ids=repr)
+def test_a_dropped_width_promotes_no_word_to_a_switch(tmp_path, helper, make44, args):
+    """Breaker, round 194: `MAKEFLAGS=n` reads as `-n`, so every recipe was a dry run (no `+` here to hide it)."""
+    peak, vault, rows, stderr = _build(tmp_path, helper, make44, args, recipe="ld.lld", acquire_ms=50)
+    assert 0 < peak <= 4, f"{peak} at once under a pool of 4"
+    _balanced(rows, vault, 8)
 
 
 @pytest.mark.parametrize("word", ["MAKEFLAGS=-j8", "MAKEFLAGS+=-j8"])

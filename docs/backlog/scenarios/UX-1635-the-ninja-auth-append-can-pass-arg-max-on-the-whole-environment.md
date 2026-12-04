@@ -68,6 +68,13 @@ the per-string limit. The fork is paid only where an auth is appended (a ninja 1
 | A1 | the probe skipped (`if false`) | the padded run: rc 126, `Argument list too long`: 1 failed |
 | A2 | the probe always failing (`if true`) | the appended runs at room: 2 failed (the variable-auth row, the 100000-under row) |
 
+### Breaker, answered
+
+| finding | answer |
+|---|---|
+| an exported `BASH` chose the probe's shell (rc 127 read as "past ARG_MAX"); `BASH_ENV` ran in it | the probe execs `/bin/sh`, its output discarded; `test_the_size_probe_runs_no_shell_the_environment_names`, `${BASH:-/bin/sh}` restored: 1 failed |
+| a `#!` tool whose interpreter path is 230 bytes: the probe said fits, the exec failed | the probe carries 256 more bytes (BINPRM_BUF_SIZE); unguarded, read against the breaker's `edge3.py` shape only |
+
 ### Deviation from the Required Fix
 
 The Acceptance Test's run is 1000 bytes under bare ninja's largest padding, not at it: the wrapper's own exec (its

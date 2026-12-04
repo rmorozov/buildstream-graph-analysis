@@ -807,15 +807,18 @@ bga_ninja_auth() {
     export MAKEFLAGS="$bga_mf"
 }
 
-# bga_fits <makeflags> args...: whether `$real args` would exec with MAKEFLAGS set so, read off an exec of this shell
+# bga_fits <makeflags> args...: whether `$real args` would exec with MAKEFLAGS set so, read off an exec of /bin/sh
 # that carries at least as many bytes and pointers (`$real` as its filename and argv[0], twice) - one fork.
 bga_fits() {
+    bga_pad256=________________________________________________________________
+    bga_pad256=$bga_pad256$bga_pad256$bga_pad256$bga_pad256
     (
         MAKEFLAGS=$1
         export MAKEFLAGS
         shift
-        exec "${BASH:-/bin/sh}" -c : "$real" "$real" "$@"
-    ) 2>/dev/null
+        # 256 more: a `#!` tool's exec carries its interpreter's path too (BINPRM_BUF_SIZE).
+        exec /bin/sh -c : "$real" "$real" "$bga_pad256" "$@"
+    ) >/dev/null 2>&1
 }
 
 # `flag_style` is `threads` (--threads=N), `dashj` (-j N), `flto` (UX-880)
@@ -972,7 +975,7 @@ bga_make_refs() {
 
 bga_make_walk() {
     local LC_ALL=C
-    bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset=
+    bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=0 bga_rn=0
     shift
     for arg do
         i=$((i + 1))
@@ -1008,9 +1011,10 @@ bga_make_walk() {
 bga_make_rest() {
     i=$1
     shift
-    while [ "$i" -lt "$#" ]; do
+    shift "$i"
+    # `for` over what is left: an `eval` of `${i}` per word is quadratic in bash.
+    for arg do
         i=$((i + 1))
-        eval "arg=\${$i}"
         bga_do=k
         bga_make_mf "$arg" "$i"
         case $bga_do in
@@ -1025,8 +1029,10 @@ bga_make_rest() {
 # read as `-word`, a refused -j skipped, `--` ending it; `+=` reads on from the words before it. The width read goes
 # to bga_fw (bga_fwant `j` for a bare -j last), and the word less its -j to bga_mfa_<i>.
 bga_make_mf() {
-    case $1 in MAKEFLAGS[=+:\ \	]*) ;; *) return 0 ;; esac
-    bga_r=${1#MAKEFLAGS}
+    case $1 in MAKEFLAGS[=+:\ \	]* | [\ \	]*MAKEFLAGS*) ;; *) return 0 ;; esac
+    bga_r=${1#"${1%%[!\ \	]*}"}
+    case $bga_r in MAKEFLAGS*) ;; *) return 0 ;; esac
+    bga_r=${bga_r#MAKEFLAGS}
     bga_r=${bga_r#"${bga_r%%[!\ \	]*}"}
     case $bga_r in
         =*) bga_op== ;;
@@ -1039,7 +1045,7 @@ bga_make_mf() {
     bga_r=${bga_r#"$bga_op"}
     bga_r=${bga_r#"${bga_r%%[!\ \	]*}"}
     bga_s1=$bga_mw bga_s2=$bga_want bga_s3=$i bga_s4=$1 bga_s5=$2
-    if [ "$bga_op" != += ]; then bga_fw= bga_fwant= bga_fend=; fi
+    if [ "$bga_op" != += ]; then bga_fw= bga_fwant= bga_fend= bga_fn=0 bga_rn=0; fi
     bga_fset=1 bga_kept= bga_drop=
     bga_ifs_keep
     bga_glob=+f
@@ -1049,9 +1055,11 @@ bga_make_mf() {
     set -- $bga_r
     bga_ifs_back
     set "$bga_glob"
-    if [ "$#" -gt 0 ] && [ "$bga_op" != += ]; then
+    # make reads the first word of the whole value so, whichever assignment brought it.
+    if [ "$#" -gt 0 ] && [ "${bga_fn:-0}" = 0 ]; then
         case $1 in -* | *=*) ;; *) bga_first=-$1; shift; set -- "$bga_first" "$@" ;; esac
     fi
+    bga_fn=$((${bga_fn:-0} + $#))
     bga_mw=$bga_fw bga_want=$bga_fwant
     for bga_v do
         if [ -n "$bga_fend" ]; then bga_kept=${bga_kept:+$bga_kept }$bga_v; continue; fi
@@ -1066,6 +1074,9 @@ bga_make_mf() {
         bga_fw=$bga_mw
     done
     bga_fwant=$bga_want
+    # A -j dropped from the front would make the next word first, read as switches (`-j8 n` as `-n`): a lone `-` leads.
+    case ${bga_rn:-0}:$bga_kept in 0:-* | 0:*=* | 0:) ;; 0:*) bga_drop=1 bga_kept="- $bga_kept" ;; esac
+    if [ -n "$bga_kept" ]; then bga_rn=$((${bga_rn:-0} + 1)); fi
     if [ -n "$bga_drop" ]; then eval "bga_mfa_$bga_s5=\"MAKEFLAGS\$bga_op\$bga_kept\""; else eval "bga_mfa_$bga_s5=\$bga_s4"; fi
     bga_mw=$bga_s1 bga_want=$bga_s2 i=$bga_s3 bga_do=a
     # make 4.4.1 segfaults on an empty `MAKEFLAGS+=` (rc 139, measured): an append left empty is not passed.

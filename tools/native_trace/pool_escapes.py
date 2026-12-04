@@ -127,7 +127,7 @@ def _cluster(rest: str, following: str, at: int, found: str):
 
 
 #: UX-1632: a command-line MAKEFLAGS assignment make 4.4.1 decodes as switches (`?=` and `!=` are not read here).
-_ASSIGNED = re.compile(r"MAKEFLAGS[ \t]*(:::=|::=|:=|\+=|=)[ \t]*(.*)", re.S)
+_ASSIGNED = re.compile(r"[ \t]*MAKEFLAGS[ \t]*(:::=|::=|:=|\+=|=)[ \t]*(.*)", re.S)
 
 
 def jobs_word(args: list) -> str:
@@ -146,11 +146,10 @@ def jobs_word(args: list) -> str:
         if not hit:
             continue
         value = [w for w in re.split("[ \t]+", hit[2]) if w]
-        if hit[1] != "+=":
-            fold = value[:1] and [value[0] if value[0][0] == "-" or "=" in value[0] else "-" + value[0]]
-            fold += value[1:]
-        else:
-            fold += value
+        fold = fold if hit[1] == "+=" else []
+        if not fold and value and not (value[0][0] == "-" or "=" in value[0]):
+            value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
+        fold += value
     return _read(fold, False)[0]
 
 

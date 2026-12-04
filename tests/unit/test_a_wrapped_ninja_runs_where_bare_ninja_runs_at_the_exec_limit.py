@@ -138,3 +138,12 @@ def test_past_arg_max_with_the_environment_ninja_reads_makeflags_as_given_and_it
     assert "past execve's ARG_MAX: ninja reads MAKEFLAGS as given" in done.stderr, done.stderr[-300:]
     done, seen, _ = _run(tmp_path, flags, env_extra=_padded(low - 100000))
     assert done.returncode == 0 and seen == f"{flags} --jobserver-auth=fifo:{fifo}", "room for it: appended"
+
+
+@pytest.mark.parametrize("extra", [{"BASH": "/nonexistent"}, {"BASH_ENV": "/nonexistent/exit1"}], ids=repr)
+def test_the_size_probe_runs_no_shell_the_environment_names(tmp_path, extra):
+    """Breaker, round 194: an exported BASH chose the probe's shell (rc 127 read as "past ARG_MAX")."""
+    flags = f"-j4 --jobserver-auth=fifo:{tmp_path / 'f'} -- V=x"
+    done, seen, _ = _run(tmp_path, flags, env_extra=extra)
+    assert done.returncode == 0 and seen == f"{flags} --jobserver-auth=fifo:{tmp_path / 'f'}", done.stderr[-300:]
+    assert "ARG_MAX" not in done.stderr

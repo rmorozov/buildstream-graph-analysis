@@ -80,7 +80,16 @@ empty is not passed. `jobs_word` folds the same values.
 | A1 | `bga_make_mf` returns at once (the assignment branch dropped) | 2 relay builds (peak 8, 11) and 26 scan rows: 28 failed |
 | A2 | `jobs_word` reads no assignment (`assigned[:0]`) | 26 rows, the shell's agreeing: 26 failed |
 
+### Breaker, answered
+
+| finding | answer |
+|---|---|
+| `MAKEFLAGS=-j8 n` relayed as `MAKEFLAGS=n`, read as `-n`: every recipe a dry run | a value's first word is read as `-word` whichever assignment brings it, and a rewrite whose front was dropped leads with a lone `-` (make 4.4.1: `MAKEFLAGS=- n` runs, `- -j8` reads 8); `test_a_dropped_width_promotes_no_word_to_a_switch`, red with the `-` lead dropped (2 failed) |
+| `MAKEFLAGS=` then `+=j8`, ` MAKEFLAGS=-j8`: read by make, not by the scan | read now (5 `ASSIGNED` rows) |
+| bash 15x on 32000 words past `--` (`eval` of `${i}` each) | `bga_make_rest` shifts once and loops `for`; `test_32000_words_past_a_double_dash_are_read_inside_their_bound`, the `eval` restored: 0.98 -> 11.68 s, red |
+| a value make expands (`$(N)`, `\8`), and `+=` past an inherited `--` | not read: `UX-1711` |
+
 ### Deviation from the Required Fix
 
 `MAKEFLAGS=` keeps its operator: make's children see the rewritten literal value and lose the relay's auth, as
-they lose the parent's under bare make; `+=` keeps it. `GNUMAKEFLAGS=`, `?=` and `!=` are not read (UX-1710).
+they lose the parent's under bare make; `+=` keeps it. `GNUMAKEFLAGS=`, `?=` and `!=` are not read (UX-1710); nor a value make expands (UX-1711).

@@ -2612,11 +2612,16 @@ def _escape_line(element: str, row: dict) -> str:
     spent = f"{cpu / 1e6:.2f} CPU seconds" if cpu is not None else "CPU unmeasured"
     top = (row.get('descendants_top') or [{}])[0]
     heaviest = f", the heaviest `{top['cmd'][:40]}` {top['cpu_us'] / 1e6:.2f} s" if top else ""
-    bound = row.get('saving_bound_us')
+    bound, useful = row.get('saving_bound_us'), row.get('useful_width')
     gain = (
-        f"; useful width at least {row['useful_width']:.2f} (CPU over wall) against {row['width_used']} "
-        f"({row['width_used_source']}), more pool tokens save at most {bound / 1e6:.2f} s (idle tokens unknown)"
-        if bound is not None
+        f"; useful width at least {useful:.2f} (CPU over wall) against {row['width_used']} ({row['width_used_source']})"
+        if useful is not None
+        else ""
+    )
+    gain += (
+        f"; no schedule beats its longest single process, {row['longest_job_us'] / 1e6:.2f} s (a multi-threaded "
+        f"jobserver client excepted), so more pool tokens save at most {bound / 1e6:.2f} s (idle tokens unknown)"
+        if bound is not None and row.get('longest_job_us') is not None
         else "; saving bound unknown"
     )
     return (

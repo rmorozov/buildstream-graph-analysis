@@ -59,6 +59,16 @@ ACTORS = (_io, _audit, _controller, _broker, _admission, _shutdown)
 ACTOR_FILES = frozenset(module.__file__ for module in ACTORS)
 
 
+def mount_id(path):
+    """UX-1581: the id of the mount `path` is on, read as the scan reads it - from an O_PATH handle's fdinfo."""
+    fd = os.open(path, os.O_PATH | os.O_DIRECTORY)
+    try:
+        info = pathlib.Path(f"/proc/self/fdinfo/{fd}").read_text().split()
+    finally:
+        os.close(fd)
+    return info[info.index("mnt_id:") + 1]
+
+
 def pipe_room(fd):
     """The pipe's bytes: 16 pages, or its own size once the user's `pipe-user-pages-soft` is spent (UX-1670)."""
     try:
@@ -365,6 +375,7 @@ class Harness:
         self.foreign, self.nondumpable = set(), set()  # host pids of another euid; whose `ns` link is root's
         self.parents = {}  # host pid -> the PPid its status reads, where a test sets one
         self.mount, self.hidden = "rw", set()  # UX-1581: /proc's super options; host pids it does not list
+        self.idmaps = {"uid_map": "0 0 4294967295", "gid_map": "0 0 4294967295"}  # the auditors' user namespace
         self.me = {"Uid": f"{UID}\t" * 4, "Gid": f"{UID}\t" * 4, "Groups": "", "CapEff": "0" * 16}  # auditors'
         self.polls, self.gone_at = 0, {}  # broker polls completed; element -> the count when its last shim died
         self.interrupts, self.raised, self._sigint = [], [], signal.getsignal(signal.SIGINT)  # UX-1640
@@ -785,6 +796,10 @@ class Harness:
             return io.StringIO(f"monotonic           0         0\nboottime  {self.boottime:>18}         0\n")
         if path == "/proc/self/mountinfo":
             return io.StringIO(f"22 27 0:21 / /proc rw,relatime - proc proc {self.mount}\n")
+        if re.fullmatch(r"/proc/self/fdinfo/\d+", path):  # the mount /proc is: mountinfo's 22
+            return io.StringIO("pos:\t0\nflags:\t012200000\nmnt_id:\t22\nino:\t1\n")
+        if path.removeprefix("/proc/self/") in self.idmaps:
+            return io.StringIO(self.idmaps[path.removeprefix("/proc/self/")] + "\n")
         proc = _PROC_STAT.fullmatch(path)
         pid = int(proc[1]) if proc else None
         start = self.starts.get(pid, 0) + 100 * self.boottime  # field 22, on the reader's clock

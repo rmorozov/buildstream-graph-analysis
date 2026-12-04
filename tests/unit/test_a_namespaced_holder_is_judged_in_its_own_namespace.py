@@ -221,7 +221,9 @@ def _fake_proc(tmp_path, entries):
     proc = tmp_path / "proc"
     (proc / "self").mkdir(parents=True)
     (proc / "self" / "status").write_text("State:\tR\nNSpid:\t100\n")
-    (proc / "self" / "mountinfo").write_text(f"1 1 0:1 / {os.path.realpath(proc)} rw - proc proc rw\n")
+    (proc / "self" / "fdinfo").symlink_to("/proc/self/fdinfo")
+    mounted = jobserver_harness.mount_id(proc)
+    (proc / "self" / "mountinfo").write_text(f"{mounted} 1 0:1 / /proc rw - proc proc rw\n")
     for pid, (ns, nspid) in entries.items():
         (proc / str(pid) / "ns").mkdir(parents=True)
         (proc / str(pid) / "ns" / "pid").symlink_to(ns)
@@ -308,11 +310,24 @@ def _children(pid):
     pytest.fail(f"{pid} started no child")
 
 
+_MOVED = "mount -t tmpfs t /mnt && mkdir /mnt/x && mount -t proc -o hidepid=2 proc /mnt/x"
+_MOUNTS = {
+    "hidepid=2": ("mount -t proc -o hidepid=2 proc /proc", [False, False]),
+    "empty-source": ("mount -t proc -o hidepid=2 '' /proc", [False, False]),
+    "listed-before-the-mount-below": (
+        f"{_MOVED} && mount -t proc proc /proc && mount --move /mnt/x /proc",
+        [False] * 2,
+    ),
+    "hidepid=0": ("mount -t proc -o hidepid=0 proc /proc", [False, True]),
+}
+
+
 @pytest.mark.skipif(not _hidepid_host(), reason="needs root, unshare -m, setpriv, nsenter and a hidepid proc mount")
-@pytest.mark.parametrize(("mount", "verdicts"), [("hidepid=2", [False, False]), ("hidepid=0", [False, True])])
+@pytest.mark.parametrize(("mount", "verdicts"), _MOUNTS.values(), ids=_MOUNTS)
 def test_1581_a_root_holder_hidepid_hides_is_not_refunded(mount, verdicts):
     """UX-1581 on a real kernel: a sandbox of 65534, a root `sleep` entered into it (pid 2), an auditor of 65534.
-    Under hidepid=2 its pid 1 alone is listed: nothing is refunded; shown, the setns'd holder alone is unknown."""
+    Under hidepid=2 its pid 1 alone is listed: nothing is refunded - whatever the source, whatever mountinfo's
+    order; shown, the setns'd holder alone is unknown."""
     sandbox = subprocess.Popen([*_NOBODY, "unshare", "-U", "-r", "-p", "-f", "sleep", "60"])
     holder, init = None, _children(sandbox.pid)
     try:
@@ -320,7 +335,7 @@ def test_1581_a_root_holder_hidepid_hides_is_not_refunded(mount, verdicts):
         _children(holder.pid)
         ns = os.readlink(f"/proc/{init}/ns/pid")
         judge = [*_NOBODY, "python3", "-c", _JUDGE, str(sandbox.pid), ns]
-        script = f'mount -t proc -o {mount} proc /proc && exec "$@"'
+        script = f'{mount} && exec "$@"'
         out = subprocess.run(["unshare", "-m", "sh", "-c", script, "sh", *judge], cwd=REPO, capture_output=True)
         assert json.loads(out.stdout or b"null") == verdicts, out.stderr.decode()
     finally:
@@ -346,11 +361,11 @@ def _counted_scan(tmp_path, monkeypatch, euid, reuse=None):
     reads, real_open, real_stat, stats = collections.Counter(), open, os.stat, {}
 
     def opened(path, *args, **kwargs):
-        reads[tuple(str(path).split("/")[-2:])] += 1
+        reads[tuple(str(path).split("/")[-2:])] += "/self/" not in str(path)
         return real_open(path, *args, **kwargs)
 
     def readlink(path, *args, **kwargs):
-        reads[(str(path).split("/")[-3], "ns")] += 1
+        reads[(str(path).split("/")[-3], "ns")] += "/self/" not in str(path)
         return os.readlink(path, *args, **kwargs)
 
     jobserver_harness.patch_actors(monkeypatch, "open", opened)
@@ -360,7 +375,7 @@ def _counted_scan(tmp_path, monkeypatch, euid, reuse=None):
     for _scan in range(2):
         reads.clear()
         table = audit_mod._pid_namespace_members(str(proc))
-        seen.append((table, {key: count for key, count in reads.items() if key[0] != "self"}))
+        seen.append((table, {key: count for key, count in reads.items() if count}))
         if reuse:
             (proc / "300" / "ns" / "pid").unlink()
             (proc / "300" / "ns" / "pid").symlink_to("pid:[999]")

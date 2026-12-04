@@ -816,28 +816,48 @@ def test_1547_a_parent_read_before_its_pid_is_reused_places_nothing(tmp_path, mo
 _PTRACE = {"CapEff": f"{1 << 19:016x}"}
 
 
+_CHILD = "0 1000 1"  # an id map below the initial user namespace
+
+
 @pytest.mark.parametrize(
-    ("mount", "me", "hidden", "dead"),
+    ("mount", "me", "maps", "hidden", "dead"),
     [
-        ("rw,hidepid=invisible", {}, True, 0),
-        ("rw,hidepid=2,gid=4242", {"Groups": "7 4242"}, False, 2),
-        ("rw,hidepid=1,gid=4242", {"Gid": "4242\t" * 4}, False, 2),
-        ("rw,hidepid=2", _PTRACE, False, 2),
-        ("rw,hidepid=ptraceable,gid=4242", {"Groups": "4242"}, True, 0),
-        ("rw,hidepid=off", {}, False, 2),
+        ("rw,hidepid=invisible", {}, {}, True, 0),
+        ("rw,hidepid=2,gid=4242", {"Groups": "7 4242"}, {}, False, 2),
+        ("rw,hidepid=1,gid=4242", {"Gid": "7\t7\t7\t4242"}, {}, False, 2),
+        ("rw,hidepid=1,gid=4242", {"Gid": "4242\t4242\t4242\t7"}, {}, True, 0),
+        ("rw,hidepid=2,gid=4242", {"Groups": "4242"}, {"gid_map": _CHILD}, True, 0),
+        ("rw,hidepid=2", _PTRACE, {}, False, 2),
+        ("rw,hidepid=2", _PTRACE, {"uid_map": _CHILD}, True, 0),
+        ("rw,hidepid=2", _PTRACE, {"uid_map": None}, True, 0),
+        ("rw,hidepid=ptraceable,gid=4242", {"Groups": "4242"}, {}, True, 0),
+        ("rw,hidepid=off", {}, {}, False, 2),
     ],
-    ids=["hidden", "gid-group", "gid-fsgid", "cap-sys-ptrace", "ptraceable-gid-exempts-nothing", "off"],
+    ids=[
+        "hidden",
+        "gid-group",
+        "gid-fsgid",
+        "gid-egid-not-fsgid",
+        "gid-in-a-child-userns",
+        "cap-sys-ptrace",
+        "cap-in-a-child-userns",
+        "cap-no-uid-map",
+        "ptraceable-gid-exempts-nothing",
+        "off",
+    ],
 )
 @pytest.mark.parametrize("auditor", ["audit", "broker"])
 def test_1581_under_hidepid_a_hidden_live_holder_is_not_refunded(
-    tmp_path, monkeypatch, mount, me, hidden, dead, auditor
+    tmp_path, monkeypatch, mount, me, maps, hidden, dead, auditor
 ):
     """A /proc that hides another euid's live holder vouches for no namespace: nothing is refunded until a scan
-    can see it - unless CAP_SYS_PTRACE, or the mount's `gid=` for hidepid 1 or 2, shows the auditor everything."""
+    can see it - unless CAP_SYS_PTRACE, or the mount's `gid=` (the fsgid's, or a group's) for hidepid 1 or 2, shows
+    the auditor everything; each only from the initial user namespace."""
     harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
     dead_holder, live = _two_sandbox_holders(harness)
     harness.foreign.add(live.host)
     harness.mount, harness.me = mount, harness.me | me
+    harness.idmaps = {name: text for name, text in (harness.idmaps | maps).items() if text is not None}
     if hidden:
         harness.hidden.add(live.host)
     harness.tick(auditor)
@@ -850,23 +870,30 @@ def test_1581_under_hidepid_a_hidden_live_holder_is_not_refunded(
 @pytest.mark.parametrize(
     ("mounts", "hides"),
     [
-        (["{proc} rw - proc proc rw"], False),
-        (["{proc} rw - proc proc rw", "{proc} rw - proc proc rw,hidepid=2"], True),
-        (["{proc} rw - proc proc rw,hidepid=2", "{proc} rw - proc proc rw"], False),
-        (["/elsewhere rw - proc proc rw"], True),
+        ([("id", "proc rw")], False),
+        ([("id", "proc rw,hidepid=2"), ("other", "proc rw")], True),
+        ([("other", "proc rw,hidepid=2"), ("id", "proc rw")], False),
+        ([("id", " rw,hidepid=invisible")], True),
+        ([("other", "proc rw,<ff>"), ("id", "proc rw")], False),
+        ([("other", "proc rw")], True),
         ([], True),
         (None, True),
     ],
-    ids=["shown", "last-hides", "last-shows", "no-entry", "empty", "unreadable"],
+    ids=["shown", "its-id-hides", "its-id-shows", "empty-source", "a-byte-not-utf-8", "no-id", "empty", "unreadable"],
 )
-def test_1581_the_proc_mounts_last_entry_decides_and_an_unread_one_hides(tmp_path, mounts, hides):
-    proc = tmp_path / "my proc"
+@pytest.mark.parametrize("fdinfo", [True, False], ids=["", "no-fdinfo"])
+def test_1581_the_mount_found_by_its_id_decides_and_an_unread_one_hides(tmp_path, mounts, hides, fdinfo):
+    """UX-1581: the mountinfo line whose id is the one `proc`'s fdinfo names, whatever the order (6.8+ lists by
+    id, not by stacking); its super options the last field. No line, no id, or nothing read: it hides."""
+    proc = tmp_path / "proc"
     (proc / "self").mkdir(parents=True)
+    if fdinfo:
+        (proc / "self" / "fdinfo").symlink_to("/proc/self/fdinfo")
+    ids = {"id": jobserver_harness.mount_id(proc), "other": "1"}
     if mounts is not None:
-        where = str(proc).replace(" ", "\\040")
-        text = "".join(f"1 1 0:1 / {line.format(proc=where)}\n" for line in mounts)
-        (proc / "self" / "mountinfo").write_text(text)
-    assert audit_mod._proc_hides(str(proc), {}) is hides
+        text = "".join(f"{ids[which]} 1 0:1 / /proc rw,relatime - proc {sb}\n" for which, sb in mounts)
+        (proc / "self" / "mountinfo").write_bytes(text.encode().replace(b"<ff>", b"\xff"))
+    assert audit_mod._proc_hides(str(proc), {}) is (hides or not fdinfo)
 
 
 def _unsure(monkeypatch):
@@ -1360,8 +1387,9 @@ _SITES = {
     ("_HolderTail.refresh", "os.fstat"): (2, "the handle `refresh` just opened: a file fault lands at its open"),
     ("_HolderTail.refresh", "os.pread"): (1, "the handle `refresh` just opened: a file fault lands at its open"),
     ("_status_fields", "open"): (1, PAUSED),
-    ("_proc_hides", "open"): (1, PAUSED),
-    ("_proc_hides", "os.path.realpath"): (1, "the mount point `proc` names: no token moves at it"),
+    ("_proc_text", "open"): (1, PAUSED),
+    ("_mount_options", "os.open"): (1, "an O_PATH handle on the /proc mount, for its mount id: no token moves at it"),
+    ("_mount_options", "os.close"): (1, "an O_PATH handle on the /proc mount, for its mount id: no token moves at it"),
     ("_read_entry", "os.readlink"): (1, PAUSED),
     ("_scan_one", "os.stat"): (1, _UNPAUSED),
     ("_pid_namespace_members", "os.listdir"): (1, PAUSED),

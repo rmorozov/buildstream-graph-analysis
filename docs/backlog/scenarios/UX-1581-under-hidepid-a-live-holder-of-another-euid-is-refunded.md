@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1547` | **Found by:** the round-185 opus verifier of `UX-1547` at `845046e2e`, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py` (`test_1581_under_hidepid_a_hidden_live_holder_is_not_refunded`, `test_1581_the_proc_mounts_last_entry_decides_and_an_unread_one_hides`); the kernel case: `tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py` (`test_1581_a_root_holder_hidepid_hides_is_not_refunded`)
+**Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py` (`test_1581_under_hidepid_a_hidden_live_holder_is_not_refunded`, `test_1581_the_mount_found_by_its_id_decides_and_an_unread_one_hides`); the kernel case: `tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py` (`test_1581_a_root_holder_hidepid_hides_is_not_refunded`)
 
 ## Motivation
 
@@ -54,40 +54,51 @@ base unknown=[] members=[1] live2_gone=True dead7_gone=True      # the live root
 
 ### After
 
-`_pid_namespace_members` reads `{proc}/self/mountinfo` once: the last entry whose mount point is `realpath(proc)`,
-its super options' `hidepid`. Anything but `0`/`off` adds `*` to `unknown`, unless `CapEff` (from the one
-`{proc}/self/status` read, which now also gives the depth) has bit 19, or - for hidepid 1 and 2 only - `gid=` is
-the auditor's fsgid or a supplementary group (the kernel's `has_pid_permissions`: `ptraceable` checks ptrace
-alone). Unreadable, or no entry: `*`. The harness models the mount (`mount`, `hidden`, the auditor's `me` fields).
+`_pid_namespace_members` reads the mount `proc` is: an `O_PATH` handle's `mnt_id` (`{proc}/self/fdinfo`), the
+`{proc}/self/mountinfo` line with that id, its super options the last field. A `hidepid` but `0`/`off` adds `*`
+to `unknown`, unless - from the initial user namespace alone (`{proc}/self/uid_map`, `gid_map` the identity) -
+`CapEff` (from the one self status read, which also gives the depth) has bit 19, or for hidepid 1 and 2 `gid=` is
+the fsgid or a supplementary group (`has_pid_permissions`: `ptraceable` checks ptrace alone). Any read that
+fails, no id or no line: `*`. Every /proc file is decoded `surrogateescape`. The harness models the mount, its
+id, the id maps, `hidden` and the auditor's `me` fields.
+
+The verifier's held findings, on the kernel (`kernel_case.py <mount script>`; `base` is `0a23b5fe`):
 
 ```text
--- hidepid=2
+-- mount -t proc -o hidepid=2 '' /proc                       # an empty source: the options the last field
+base unknown=[] members=[1] live2_gone=True dead7_gone=True
 work unknown=['*'] members=[1] live2_gone=False dead7_gone=False
--- hidepid=0
-work unknown=["('pid:[4026532264]', 2)", "('pid:[4026532266]', 2)"] members=[1] live2_gone=False dead7_gone=True
+-- hidepid=2 at /mnt/x, a plain proc at /proc, mount --move /mnt/x /proc   # mountinfo lists 81 (on top) before 82
+base unknown=[] members=[1] live2_gone=True dead7_gone=True
+work unknown=['*'] members=[1] live2_gone=False dead7_gone=False
 $ pytest -n 2 test_the_pool_never_holds_more_than_its_ceiling.py test_a_namespaced_holder_is_judged_in_its_own_namespace.py \
-    -k "1581 or 1547 or 1523 or syscall_site"
-48 passed in 3.79s
+    test_a_file_the_sandbox_replaced_in_the_bind_freezes_no_reader.py test_the_leak_audit_reads_each_row_once.py \
+    test_every_skip_reason_is_declared.py
+237 passed in 8.58s
 ```
 
 `*` withholds every namespaced refund on such a host until the sandbox's invocation exits (the safe direction).
 
-### Mutations verified red and reverted (8, of `-k 1581`, 20 tests)
+### Mutations verified red and reverted (11, of `-k 1581`, 41 tests)
 
 | # | mutation | reddened |
 |---|---|---|
-| M1 | the hidepid check removed (`unknown` starts empty) | hidden x2, ptraceable x2, the kernel `hidepid=2` case; 5 failed |
+| M1 | the hidepid check removed | hidden, ptraceable, egid, both child-userns, no-uid-map x2, 3 kernel cases; 15 failed |
 | M2 | the CapEff bit ignored | `cap-sys-ptrace` x2; 2 failed |
 | M3 | the `gid=` exemption removed | `gid-group` x2, `gid-fsgid` x2; 4 failed |
 | M4 | `ptraceable` exempted by `gid=` | `ptraceable-gid-exempts-nothing` x2; 2 failed |
-| M5 | the first matching entry decides, not the last | `last-hides`, `last-shows`, the kernel `hidepid=2` case; 3 failed |
-| M6 | an unreadable mountinfo shows | `unreadable`; 1 failed |
-| M7 | no matching entry shows | `no-entry`, `empty`; 2 failed |
-| M8 | the mount point's octal escapes not decoded | `shown`, `last-shows` (a `my proc` path); 2 failed |
+| F1 | the super options the third field | `empty-source`, the kernel `empty-source`; 2 failed |
+| F2 | the first line on proc's mount point, not its id | `shown`, `its-id-shows`, `a-byte-not-utf-8`, 3 kernel cases; 6 failed |
+| F2b | no line or id shows | `empty`, `no-id`; 2 failed |
+| F3 | CapEff from any user namespace | `cap-in-a-child-userns` x2, `cap-no-uid-map` x2; 4 failed |
+| F4 | `gid=` from any user namespace | `gid-in-a-child-userns` x2; 2 failed |
+| F5 | mountinfo decoded strictly | `a-byte-not-utf-8`; 1 failed |
+| G | the fsgid read from Gid's first field | `gid-fsgid` x2, `gid-egid-not-fsgid` x2; 4 failed |
 
-**Deviation:** the session's decision let `gid=` exempt every hidepid; the kernel exempts only 1 and 2, so
-`ptraceable` with the auditor's gid still adds `*`. `_nspid` now parses a dict `_status_fields` reads (the
-self status gives depth, fsgid, groups and CapEff in one read; the `_SITES` and `NOT_THE_BIND` rows renamed);
-`tests/jobserver_harness.py` (lane 6's) took `mount`, `hidden` and the self status's `me` fields, walk() untouched;
-`tests/conftest.py` declares the kernel case's skip reason. CAP_SYS_PTRACE is read in the auditor's own user
-namespace; one below the holders' would trust a listing that still hides them - unmeasured.
+The first close's M5-M8 (last entry, octal escapes) went with the mount-point match. A kernel case of an auditor
+in `unshare -U -r` did not discriminate F3 (its scan saw no member either way) and was dropped.
+
+**Deviation:** the session's decision let `gid=` exempt every hidepid; the kernel exempts only 1 and 2. `_nspid`
+parses a dict `_status_fields` reads (`_SITES`, `NOT_THE_BIND` rows renamed); `tests/jobserver_harness.py` (lane
+6's) took the mount, its id, the id maps, `hidden` and `me`, plus `mount_id()`, walk() untouched;
+`tests/conftest.py` declares the kernel case's skip reason (4 params).

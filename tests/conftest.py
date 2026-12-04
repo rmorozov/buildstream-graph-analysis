@@ -427,8 +427,8 @@ KNOWN_SKIP_REASONS = {
     "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 3),
     # `UX-1534` breaker 2: a real `unshare --time`; a non-root CI runner is refused it (2 params, not measured on CI).
     "this host cannot make a time namespace (CAP_SYS_ADMIN)": ("the wrapper's clock test needs a time namespace", 2),
-    # `UX-1581`: a hidepid=2 proc mounted in a mount namespace; a non-root CI runner is refused it (2 params).
-    "needs root, unshare -m, setpriv, nsenter and a hidepid proc mount": ("the hidepid kernel case mounts proc", 2),
+    # `UX-1581`: a hidepid=2 proc mounted in a mount namespace; a non-root CI runner is refused it (4 params).
+    "needs root, unshare -m, setpriv, nsenter and a hidepid proc mount": ("the hidepid kernel case mounts proc", 4),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
     # `UX-1521`: the guard builds with -z pack-relative-relocs; 0 where the linker lacks it or emits no DT_RELR need.
     "the toolchain cannot link -z pack-relative-relocs": ("the DT_RELR floor guard needs a linker with the flag", 0),

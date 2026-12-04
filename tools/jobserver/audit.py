@@ -3,7 +3,6 @@ process is gone, read from `/proc` in its own pid namespace.
 """
 
 import os
-import re
 from typing import Callable, Optional, Union
 
 from ._io import _TAIL_MAX, _json_objects, _landed_rows
@@ -429,33 +428,54 @@ def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], se
 
 _CAP_SYS_PTRACE = 19
 _SHOWS = ("0", "off")  # hidepid values that hide nothing; 1/noaccess, 2/invisible, 4/ptraceable hide
+_INITIAL = ["0", "0", "4294967295"]  # an id map's one line in the initial user namespace
 
 
 def _proc_hides(proc: str, me: dict[str, str]) -> bool:
-    """UX-1581: whether `proc`'s mount may hide or refuse another euid's process to this one: its last
-    mountinfo entry's `hidepid`, unless CAP_SYS_PTRACE or (for 1 and 2) its `gid=` exempts us; unreadable: it may."""
-    if int(me.get("CapEff", "0").strip() or "0", 16) >> _CAP_SYS_PTRACE & 1:
-        return False
+    """UX-1581: whether `proc`'s mount may hide or refuse another euid's process to this one: its `hidepid`,
+    unless CAP_SYS_PTRACE or (for 1 and 2) its `gid=` exempts us - each only in the initial user namespace,
+    where the cap reaches every process and `gid=` is our gid. Any read that fails: it may."""
     try:
-        with open(f"{proc}/self/mountinfo", encoding="utf-8") as mounts:
-            lines = mounts.read().splitlines()
-    except OSError:
+        options = _mount_options(proc)
+        if options is None:
+            return True
+        hidepid = options.get("hidepid", "0")
+        if hidepid in _SHOWS:
+            return False
+        if int(me.get("CapEff", "0").strip() or "0", 16) >> _CAP_SYS_PTRACE & 1 and _initial(proc, "uid_map"):
+            return False
+        groups = [*me.get("Gid", "").split()[3:4], *me.get("Groups", "").split()]
+        gid = hidepid not in ("4", "ptraceable") and options.get("gid") in groups
+        return not (gid and _initial(proc, "gid_map"))
+    except (OSError, ValueError):
         return True
-    where, options = os.path.realpath(proc), None
-    for line in lines:
-        mount, _sep, sb = line.partition(" - ")
-        point = re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), (mount.split() + [""] * 5)[4])
-        if point == where:
-            options = {
-                name: value for name, _eq, value in (o.partition("=") for o in (sb.split() + [""] * 3)[2].split(","))
-            }
-    if options is None:
-        return True
-    hidepid = options.get("hidepid", "0")
-    if hidepid in _SHOWS:
-        return False
-    groups = [*me.get("Gid", "").split()[3:4], *me.get("Groups", "").split()]
-    return hidepid in ("4", "ptraceable") or options.get("gid") not in groups
+
+
+def _mount_options(proc: str) -> Optional[dict[str, str]]:
+    """UX-1581: the super options of the mount `proc` is, its mountinfo line found by its mount id; None when
+    either is not read."""
+    fd = os.open(proc, os.O_PATH | os.O_DIRECTORY)
+    try:
+        info = _proc_text(f"{proc}/self/fdinfo/{fd}").split()
+    finally:
+        os.close(fd)
+    mnt_id = info[info.index("mnt_id:") + 1] if "mnt_id:" in info[:-1] else None
+    for line in _proc_text(f"{proc}/self/mountinfo").splitlines():
+        if mnt_id is not None and line.split(" ", 1)[0] == mnt_id:
+            options = (line.partition(" - ")[2].split() or [""])[-1]  # the last field: a source may be empty
+            return {name: value for name, _eq, value in (o.partition("=") for o in options.split(","))}
+    return None
+
+
+def _initial(proc: str, name: str) -> bool:
+    """Whether `{proc}/self/<name>` (`uid_map`, `gid_map`) is the initial user namespace's identity map."""
+    return [line.split() for line in _proc_text(f"{proc}/self/{name}").splitlines()] == [_INITIAL]
+
+
+def _proc_text(path: str) -> str:
+    """A /proc file's text, a byte that is not UTF-8 escaped, never raised."""
+    with open(path, encoding="utf-8", errors="surrogateescape") as handle:
+        return handle.read()
 
 
 def _same_depth_parent(pid: int, procs: dict, proc: str) -> tuple[Optional[int], bool]:

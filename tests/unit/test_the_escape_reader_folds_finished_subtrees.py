@@ -231,21 +231,31 @@ head = "element=e.bst inv=i"
 with open(log, "w") as out:
     out.write(f"START pid=2 ppid=1 ts=1.0 {head} jsauth=5,5@9:100 argv=whole cmd=sh -c make\n")
     under = 3 if shape == "live make" else 2
-    if shape != "flat":
+    if shape in ("live make", "pinned"):
         cmd = "make" if shape == "live make" else "sh -c a;b"  # a live make; a dash shell, which ENDs never
         out.write(f"START pid=3 ppid=2 ts=1.5 {head} jsauth=5,5@9:100 argv=whole cmd={cmd}\n")
     for i in range(n):
-        pid, ts = 1000 + i % 30000, 2.0 + i * 1e-3
-        out.write(f"START pid={pid} ppid={under} ts={ts:.6f} {head} jsauth=5,5@9:100 argv=whole cmd=cc -c f{i}.c\n")
-        out.write(f"END pid={pid} ppid={under} ts={ts + 5e-4:.6f} {head} utime=0.0004 stime=0.0001 argv=whole cmd=cc\n")
+        pid, ts, where = 1000 + i % 30000, 2.0 + i * 1e-3, head
+        if shape == "parents":  # a shell, each its own pid, that ran one cc: a released parent, a ghost
+            pid = 40000 + i
+            out.write(f"START pid={pid} ppid=2 ts={ts:.6f} {head} jsauth=5,5@9:100 argv=whole cmd=sh -c cc\n")
+            out.write(f"END pid={pid} ppid=2 ts={ts + 9e-4:.6f} {head} utime=0 stime=0 argv=whole cmd=sh\n")
+            under, pid = pid, pid + 1
+        if shape == "sandboxes":  # an invocation of its own: a sandbox read to its end
+            where = f"element=e.bst inv=i{i}"
+            out.write(f"START pid=2 ppid=1 ts={ts:.6f} {where} jsauth=5,5@9:100 argv=whole cmd=sh -c cc\n")
+            out.write(f"END pid=2 ppid=1 ts={ts + 9e-4:.6f} {where} utime=0 stime=0 argv=whole cmd=sh\n")
+        out.write(f"START pid={pid} ppid={under} ts={ts:.6f} {where} jsauth=5,5@9:100 argv=whole cmd=cc -c f{i}.c\n")
+        out.write(f"END pid={pid} ppid={under} ts={ts + 5e-4:.6f} {where} utime=0.0004 stime=0.0001 argv=whole cmd=cc\n")
     if shape == "live make":
         out.write(f"END pid=3 ppid=2 ts={3.0 + n * 1e-3:.6f} {head} utime=0.1 stime=0.1 argv=whole cmd=make\n")
-peak, end = [0], tracer.pool_escapes.Fold.end
+peak, end = [0, 0], tracer.pool_escapes.Fold.end
 
 
 def sampled(fold, *args):
     end(fold, *args)
-    if args[1] % 1000 == 0:  # every 1,000th pid's END: the blocks Python holds then
+    peak[1] += 1
+    if peak[1] % 1000 == 0:  # every 1,000th END: the blocks Python holds then
         peak[0] = max(peak[0], sys.getallocatedblocks())
 
 
@@ -255,9 +265,9 @@ before = sys.getallocatedblocks()
 found = tracer.read_jobserver_escapes(log)
 print(peak[0] - before, found)
 """
-#: Peak blocks Python holds (`sys.getallocatedblocks`) over the read: 22,133 measured (the slack's 1,000 processes
-#: in flight); one int kept per finished child, 220,133 at 200,000 children.
-MEMORY_BOUND = 50_000
+#: Peak blocks Python holds (`sys.getallocatedblocks`) over the read: 22,133 measured with leaves (the slack's 1,000
+#: processes in flight), 66,794 with parents (2,000, and 4,096 ghosts); one int per finished child, 220,133.
+MEMORY_BOUND = 100_000
 
 
 def _growth_blocks(tmp_path, children, shape):
@@ -273,11 +283,12 @@ def _growth_blocks(tmp_path, children, shape):
     return int(growth)
 
 
-@pytest.mark.parametrize("shape", ["flat", "live make", "pinned"])
+@pytest.mark.parametrize("shape", ["flat", "live make", "pinned", "parents", "sandboxes"])
 def test_the_readers_memory_follows_live_processes_not_finished_ones(tmp_path, shape):
     """Codex on #365: 200,000 finished children under one inherited auth added 208,140 KiB of peak RSS; a live make
     between them and the root (`live make`), or one sibling that never ENDs (`pinned`), held 803,308 blocks at
-    `bf8343552`. Peak RSS moved too little to see one int a child: Python reuses the arenas its imports freed."""
+    `bf8343552`; a shell per child (`parents`) kept 198,999 ghosts, a sandbox per child (`sandboxes`) every
+    sandbox, at `953e2d438`. Peak RSS moved too little to see one int a child: Python reuses its imports' arenas."""
     small, large = _growth_blocks(tmp_path, 20_000, shape), _growth_blocks(tmp_path, 200_000, shape)
     assert large < MEMORY_BOUND, f"{large} blocks at 200,000 children"
     assert large < 2 * max(small, MEMORY_BOUND // 4), f"{small} blocks at 20,000, {large} at 200,000"

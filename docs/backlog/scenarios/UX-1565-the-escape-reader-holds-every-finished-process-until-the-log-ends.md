@@ -76,7 +76,7 @@ dead, or (log open) pending while an unended child may still END. A dead complet
 stale END) or its own late END (CPU to the nearest unreleased ancestor). An exec into a driver after its START was
 swept moves its children's slots into its ancestors' jobs.
 
-### Mutations verified red and reverted (13)
+### Mutations verified red and reverted (16)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -93,8 +93,13 @@ swept moves its children's slots into its ancestors' jobs.
 | A1' | `_DRIVERS = _MAKES \| {"ninja"}` (UX-1556's) | njb, samu real, the named-driver folds — 3 failed |
 | A2' | `_slot` covered reads 0 (UX-1556's shell uncounted) | the beside fold — 1 failed |
 | B3' | `_NO_CLIENT` without `samu` (UX-1549's) | the meson canary — 1 failed |
+| D11 | ghosts uncapped | memory, `parents`, 1,238,760 blocks — 1 failed |
+| D12 | no sandbox retired (`range(0)`) | memory, `sandboxes`, 10,799,546 blocks — 1 failed |
+| D13 | a retired root keeps its self-reference | memory, `sandboxes`, 114,509 blocks (gc-timed) — 1 failed |
 
-Peak RSS (`ru_maxrss`) moved 680 KiB under D2: the read reuses arenas its imports freed, so the guard counts blocks.
+Breaker on `953e2d438`: a shell per child held 1,836,067 blocks at 200,000, a sandbox per child 10,599,925. Ghosts
+are now a 4,096 LRU per sandbox; an idle sandbox is read to its end and dropped, rows kept: `parents` 69,720 / 69,719
+blocks at 20,000 / 200,000, `sandboxes` 13,984 / 13,989 (bound 100,000; D2 is why blocks, not peak RSS).
 
 ### Deviation from the Required Fix
 
@@ -105,3 +110,5 @@ children (approximation 2, declared). Streaming approximations, declared: a proc
 ended reads dead until a child or its END comes (the gap and its slot past the release are lost); one beside a
 driver with no END counts from its first child or END; a line logged past `SLACK` is swept out of order. The 40,000
 clause is 2 s and 8x for 4x, not 1 s: 0.77 s here, and CI clocks move 2x. The read is 1.6x `bf8343552`'s.
+Declared too: a late child of a parent released over 4,096 ghosts before is a root; a line of a sandbox after it was
+retired (1,024 idle lines, all ENDed; 65,536 with an unended process) starts that sandbox afresh.

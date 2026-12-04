@@ -327,13 +327,24 @@ class _Stats:
             self.last = last if self.last is None else max(self.last, last)
 
 
+#: Released parents a sandbox keeps as ghosts (a late child's or END's), oldest dropped first: 4,096 x ~6 blocks.
+GHOSTS = 4096
+#: Lines a sandbox with every process ENDed may go unwritten before it is read to its end and dropped; one with a
+#: process that never ENDs (dash), `STALE_LINES`. A line of it after that starts it afresh.
+IDLE_LINES, STALE_LINES = 1024, 65536
+
+
 class _Sandbox:
-    __slots__ = ("current", "ghosts", "roots", "pools", "rows", "heap", "seq", "newest", "group", "dirty", "final")
+    __slots__ = (
+        "current", "ghosts", "roots", "pools", "rows", "heap", "seq", "newest", "group", "dirty", "final", "open",
+        "touched",
+    )  # fmt: skip
 
     def __init__(self, subpools):
         self.current, self.ghosts, self.roots, self.pools, self.rows = {}, {}, {}, dict(subpools), []
         self.heap, self.seq, self.dirty, self.final = [], itertools.count(), [], False
         self.newest = self.group = float("-inf")
+        self.open = self.touched = 0
 
 
 class Fold:
@@ -350,6 +361,8 @@ class Fold:
         self.subpools = subpools or {}
         self.slack = slack
         self._sandboxes: dict = {}
+        self._done: list = []  # the rows of sandboxes read to their end and dropped
+        self._lines = 0
         self.authed = 0
 
     def start(self, sandbox, head):
@@ -374,8 +387,9 @@ class Fold:
                 parent = _resurrect(box, ppid)
             box.ghosts.pop(pid, None)
             proc = _new(box, parent, (pid, ppid, element, cmd, framing, word, ident, ts, None, None))
+            box.open += 1
             _push(box, ts, 1, proc, _BIRTH)
-        self._advance(box, ts)
+        self._advance(sandbox, box, ts)
 
     def end(self, sandbox, pid, ts, cpu_us):
         box = self._sandboxes.get(sandbox)
@@ -386,31 +400,55 @@ class Fold:
             _late_end(box, pid, ts, cpu_us)
         elif proc is not None and proc["end"] is None:
             proc["end"], proc["cpu_us"] = ts, cpu_us
+            box.open -= 1
             if proc["parent"] is not None:
                 proc["parent"]["open"] -= 1
             proc["sub_end"] = max(ts, proc["sub_end"] or ts)
             _extend(box, proc["parent"], ts)
             _push(box, ts, 0, proc, _DEATH)
-        self._advance(box, ts)
+        self._advance(sandbox, box, ts)
 
-    def _advance(self, box, ts):
+    def _advance(self, sandbox, box, ts):
         if ts > box.newest:
             box.newest = ts
-        if self.slack is not None and box.heap and box.heap[0][0] < box.newest - self.slack:
+        if self.slack is None:
+            return
+        if box.heap and box.heap[0][0] < box.newest - self.slack:
             _sweep(box, box.newest - self.slack)
+        self._lines += 1
+        box.touched = self._lines
+        boxes = self._sandboxes
+        boxes[sandbox] = boxes.pop(sandbox)  # the least recently written first
+        for _ in range(2):
+            name, old = next(iter(boxes.items()))
+            idle = self._lines - old.touched
+            if idle < IDLE_LINES:
+                return
+            del boxes[name]
+            if old.open and idle < STALE_LINES:
+                boxes[name] = old  # a process of it may still END: look again later
+            else:
+                self._done += _emitted(old)
 
     def escapes(self) -> dict:
         out: dict = {}
-        for box in self._sandboxes.values():
-            _finish(box)
-            for row, minter in box.rows:
-                parent = minter["parent"]
-                row["parent"] = {"pid": parent["pid"], "cmd": " ".join(parent["argv"])} if parent else None
-                row["pool_auth"] = minter["root"]["word"]
-                out.setdefault(minter["element"], []).append(row)
+        rows = [row for box in self._sandboxes.values() for row in _emitted(box)]
+        for element, row in [*self._done, *rows]:
+            out.setdefault(element, []).append(row)
         for rows in out.values():
             rows.sort(key=lambda row: row["pid"])
         return out
+
+
+def _emitted(box) -> list:
+    """`[(element, row)]` for a sandbox read to its end, every process released."""
+    _finish(box)
+    out = []
+    for row, minter in box.rows:
+        parent = minter["parent"]
+        row["parent"] = {"pid": parent["pid"], "cmd": " ".join(parent["argv"])} if parent else None
+        out.append((minter["element"], row))
+    return out
 
 
 def _new(box, parent, fields, attach=True):
@@ -480,6 +518,7 @@ def _resurrect(box, pid):
     proc = _new(box, parent, fields[:-1], attach=parent is not None and not parent["released"])
     proc.update(state=_DEAD, sdrv=proc["drv"], kids=True, counted=True)
     _place(box, proc, relay=False)
+    box.open += proc["end"] is None
     return proc
 
 
@@ -783,17 +822,20 @@ def _release(box, proc, foreign, reason):
     stats = proc["stats"] or _Stats()
     if reason:
         box.rows.append((_row(proc, reason, stats), proc))
+        box.rows[-1][0]["pool_auth"] = proc["root"]["word"]
     proc["released"] = True
     pid, parent = proc["pid"], proc["parent"]
+    box.open -= proc["end"] is None
     if box.current.get(pid) is proc:
         del box.current[pid]
         if proc["kids"]:
-            fields = ("ppid", "element", "cmd", "framing", "word", "ident", "start", "end", "cpu_us", "parent")
-            box.ghosts[pid] = (pid, *(proc[field] for field in fields))
+            _ghost(box, proc)
     if proc["stats"] is not None or proc["jobs"] is not None:
         proc.update(stats=None, jobs=None, leaves=None)
     if parent is None or parent["released"] or id(proc) not in parent["children"]:
         box.roots.pop(id(proc), None)
+        if box.final and proc["root"] is proc:
+            proc["root"] = None  # its own: a cycle the collector, not the refcount, would free
         return None
     into = parent["stats"] = parent["stats"] or _Stats()
     into.add(stats)
@@ -805,6 +847,20 @@ def _release(box, proc, foreign, reason):
     if not proc["kids"] and proc["end"] is not None and proc["root"]["word"] is not None:
         _longest(proc)
     return parent
+
+
+def _ghost(box, proc):
+    """Its START's fields, its parent's own objects where equal (fewer blocks); past `GHOSTS`, the oldest dropped."""
+    parent, ghosts = proc["parent"], box.ghosts
+    element, word, ident = (
+        parent[key] if parent is not None and parent[key] == proc[key] else proc[key]
+        for key in ("element", "word", "ident")
+    )
+    fields = (proc["ppid"], element, proc["cmd"], proc["framing"], word, ident, proc["start"], proc["end"], None)
+    ghosts.pop(proc["pid"], None)
+    ghosts[proc["pid"]] = (proc["pid"], *fields, parent)
+    if len(ghosts) > GHOSTS:
+        del ghosts[next(iter(ghosts))]
 
 
 def _longest(leaf):

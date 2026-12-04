@@ -1,6 +1,6 @@
 # UX-1564: a trace record can claim argv=whole over a missing command
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1554` | **Found by:** breaker on #365's breaker-fix commit b30593ad1, 2026-12-03 (F3, F4) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1554` | **Found by:** breaker on #365's breaker-fix commit b30593ad1, 2026-12-03 (F3, F4) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_record_never_claims_a_whole_argv_it_lacks.py`
 

@@ -1,6 +1,6 @@
 # UX-1557: the relay prints st_ino as unsigned long, so a 64-bit inode is cut on 32-bit targets
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1543` | **Found by:** the round-184 `UX-1517` breaker fix's `long` sweep of `token.c` | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1543` | **Found by:** the round-184 `UX-1517` breaker fix's `long` sweep of `token.c` | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_held_off_client_reads_back_its_wait.py`
 

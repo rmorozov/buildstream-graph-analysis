@@ -1288,7 +1288,7 @@ _SITES = {
     ("PoolShutdown._close", "os.close"): (1, _CLOSE),
     ("PoolShutdown._close_if_same", "os.close"): (1, _CLOSE),
     ("_ledger_size", "os.stat"): (1, "teardown's (UX-1558): where a stop's rows begin, no token moves at it"),
-    ("_final_since", "open"): (1, "teardown's (UX-1558): read only after a stop raised, no token moves at it"),
+    ("_written_since", "open"): (1, "teardown's (UX-1558): read only after a stop raised, no token moves at it"),
     ("_fd_identity", "os.fstat"): (1, "teardown's: no token moves at it; an interrupt lands at its call (UX-1640)"),
     ("read_plan_slack", "open"): (1, "the tracer's plan reader: no actor calls it"),
     ("read_plan_peak_rss", "open"): (1, "the tracer's plan reader: no actor calls it"),

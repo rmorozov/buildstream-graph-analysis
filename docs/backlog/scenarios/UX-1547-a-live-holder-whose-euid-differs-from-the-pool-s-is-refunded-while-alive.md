@@ -60,35 +60,45 @@ unrelated container of another euid ran, with no row naming the withheld tokens.
 
 ### After
 
-The scan reads every entry whatever its euid. A process whose `ns` link is refused keeps its NSpid and PPid: a parent
-at its own depth shares its namespace (setns can only enter a descendant), so a readable one places it; else its
-topmost same-depth ancestor, if a pid 1, excludes every namespace whose pid 1 is seen. Only `(ns, pid)` it may be is
-unknown, and `_holder_is_gone` withholds that pair alone. The harness refuses another euid's `ns` link, as the kernel
-does to a non-root auditor, and its status carries `PPid`.
+The scan reads every entry whatever its euid, its start (`stat` field 22) first. A process whose `ns` link is refused
+keeps its NSpid and PPid: a parent at its own depth shares its namespace (setns enters only a descendant), so a
+readable one places it, if that parent started no later than it and reads the same start again after the child's
+entry (a pid reused on either side of the two reads fails one or the other; no start, no inference). Else its
+topmost same-depth ancestor, if a pid 1, excludes every namespace whose pid 1 is seen. Only the `(ns, pid)` pairs it
+may be are unknown, and `_holder_is_gone` withholds those alone. The harness refuses another euid's `ns` link, as
+the kernel does to a non-root auditor; its status carries `PPid`, a sandbox process's `stat` its start.
 
 ```text
-HEAD       unknown=["('pid:[4026532266]', 2)", "('pid:[4026532269]', 2)"] members=[1] live2_gone=False dead7_gone=True
+HEAD  pidns=pid:[4026532266] unknown=["('pid:[4026532266]', 2)"] members=[1] live2_gone=False dead7_gone=True
 $ pytest -n 2 test_the_pool_never_holds_more_than_its_ceiling.py test_a_namespaced_holder_is_judged_in_its_own_namespace.py \
     test_the_leak_audit_reads_each_row_once.py test_a_dead_vault_holders_key_reused_by_the_next_sandbox_leaves_the_books.py
-132 passed in 3.47s
+139 passed in 5.76s
 $ python3 -m tests.jobserver_harness 0 3000
 0 red of 3000
 ```
 
-The setns'd root `sleep` has its parent outside, so it stays unknown in both depth-2 namespaces; pid 7 is refunded.
+The setns'd root `sleep` has its parent outside, so it stays unknown in the sandbox's namespace; pid 7 is refunded.
 Three `UX-1523` tests moved from `(0, 0)` to `(2, 0)` on the blind scan: a refused `ns` link (`readlink` EACCES, a
 non-dumpable holder or pid 1) now places the process, so the dead holder is refunded at once and the live one never.
 `test_1523_a_non_dumpable_process_proves_no_death_until_it_goes` is renamed `..._is_placed_by_its_status`.
-Filed: `UX-1581` (`hidepid=2` hides the holder outright), `UX-1582` (the scan's cost per other-euid entry).
+Filed: `UX-1581` (`hidepid=2` hides the holder outright), `UX-1582` (the scan's cost; it also notes the safe-direction
+delay of a blind sandbox pid 1 beside a root container). Start ticks are 10 ms: a pid reused within one tick passes.
 
-### Mutations verified red and reverted (4)
+### Mutations verified red and reverted (9, of `-k "1547 or 1523"`, 27 tests)
 
-| # | mutation | reddened (of `-k "1547 or 1523"`, 20) |
+| # | mutation | reddened |
 |---|---|---|
-| A1 | the uid filter restored in `_scan_one` | `test_1547_a_live_holder_..._not_refunded` x2: Violation "a live holder"; 2 failed |
-| A2 | the unknown global again: a refused `ns` link adds `*` instead of `_place_blind` | the unrelated-container guard x2, the live-holder guard x2, the 1523 readlink and non-dumpable cases x6; 10 failed |
-| A3 | depth and pid only: the pid-1 exclusion dropped from `_place_blind` | `test_1547_a_foreign_process_in_an_unrelated_namespace_...` x2; 2 failed |
-| A4 | in `_place_blind`, the scoped `(ns, pid)` replaced by `*` | the non-dumpable pid-1 case x2; 2 failed - the unrelated container never reaches the line (its pid 1 is excluded first) |
+| A1 | the uid filter restored in `_scan_one` | live-holder, setns, both parent-reused guards; 7 failed |
+| A2 | the unknown global: a refused `ns` link adds `*` instead of `_place_blind` | 15 failed, every placement guard |
+| A3 | the pid-1 exclusion dropped | the unrelated-container guard x2; 2 failed |
+| A4 | in `_place_blind`, the scoped `(ns, pid)` replaced by `*` | the non-dumpable pid-1 case x2, setns and parent-reused guards; 5 failed |
+| M1 | `_place_blind` adds nothing to unknown | setns and both parent-reused guards; 5 failed |
+| M2 | the parent-depth check dropped | `..._one_namespace_deeper_vouches_for_nothing_above` x2; 2 failed |
+| M3 | `_holder_is_gone` drops the `(pidns, pid)` check | setns and parent-reused guards; 4 failed |
+| S | the start check dropped (`if False:`) | both pid-reuse guards; 3 failed |
+| S2 | only the parent's second start read dropped | `..._a_parent_read_before_its_pid_is_reused_places_nothing`; 1 failed |
 
-**Deviation:** `tests/jobserver_harness.py` (lane 6's) took the `ns` refusal for another euid, a `PPid` line and the
-scoped pair in its zombie check. The rename `pool.py` -> `audit.py` is the split's.
+**Deviation:** `tests/jobserver_harness.py` (lane 6's) took the `ns` refusal for another euid, `PPid`, a test's
+`parents` map, a sandbox process's `stat` and start, and the scoped pair in its zombie check. `audit.py` grows
+318 -> ~350 lines (the size gate, adopted at close); `_start_time`'s path names its `proc`, so
+`test_a_file_the_sandbox_replaced_in_the_bind_freezes_no_reader.py`'s KERNEL row is renamed to match. The rename `pool.py` -> `audit.py` is the split's.

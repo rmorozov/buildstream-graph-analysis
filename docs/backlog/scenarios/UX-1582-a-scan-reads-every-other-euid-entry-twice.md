@@ -14,6 +14,11 @@ one `stat` skipped it. The verifier's reading, per `_pid_namespace_members` call
 148 /proc entries:     base 0.2 ms   head 1.7 ms
 ```
 
+The `UX-1547` hold answer adds a `stat` read per entry (its start, read first) and one more per same-depth parent of
+a blind process. Beside the cost, a safe-direction delay: with a sandbox's pid 1 blind and a root container beside
+it, a blind process at the container's top places nothing, so dead holders at small inner pids are withheld until
+the container exits.
+
 ## Decomposition
 
 surfaces: `_scan_one` and `_pid_namespace_members` in `tools/jobserver/audit.py`

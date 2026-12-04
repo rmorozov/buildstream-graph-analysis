@@ -146,10 +146,12 @@ def _nspid(path: str) -> tuple[list[int], Optional[int]]:
     return [int(field) for field in fields["NSpid"].split()], ppid
 
 
-def _scan_one(entry: str, host: str, depth: int) -> Optional[tuple]:
-    """One /proc entry for `_pid_namespace_members`, whatever its euid (UX-1547): `(ns, NSpid, PPid)` for a
-    process below this namespace, `ns` None when its link is refused; `(ns or "*", None, None)` when it cannot
-    be inventoried; `None` when it is no sandbox member of ours."""
+def _scan_one(proc: str, pid: int, host: str, depth: int) -> Optional[tuple]:
+    """One /proc entry for `_pid_namespace_members`, whatever its euid (UX-1547): `(ns, NSpid, PPid, start)`
+    for a process below this namespace, `ns` None when its link is refused; `(ns or "*", None)` when it cannot
+    be inventoried; `None` when it is no sandbox member of ours. `start` is read first: a later read of the
+    same start proves the pid was this process throughout."""
+    entry, start = f"{proc}/{pid}", _start_time(pid, proc)
     try:
         ns: Optional[str] = os.readlink(f"{entry}/ns/pid")
     except (FileNotFoundError, ProcessLookupError):
@@ -163,10 +165,10 @@ def _scan_one(entry: str, host: str, depth: int) -> Optional[tuple]:
     except (FileNotFoundError, ProcessLookupError):
         return None
     except (OSError, KeyError):  # UX-1523: a status without NSpid vouches for no namespace either
-        return (ns or "*", None, None)
+        return (ns or "*", None)
     if not nspid or len(nspid) <= depth:
         return None
-    return (ns, nspid, ppid)
+    return (ns, nspid, ppid, start)
 
 
 def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], set]:
@@ -184,7 +186,7 @@ def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], se
         depth = 1
     host, procs = _host_pid_namespace(), {}
     for entry in filter(str.isdigit, os.listdir(proc)):
-        seen = _scan_one(f"{proc}/{entry}", host, depth)
+        seen = _scan_one(proc, int(entry), host, depth)
         if seen is None:
             continue
         if seen[1] is None:
@@ -193,32 +195,45 @@ def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], se
             procs[int(entry)] = seen
     members: dict[str, set[int]] = {}
     depths: dict[str, int] = {}
-    for ns, nspid, _ppid in procs.values():
+    for ns, nspid, _ppid, _start in procs.values():
         if ns:
             members.setdefault(ns, set()).add(nspid[-1])
             depths[ns] = len(nspid)
-    for pid, (ns, _pids, _ppid) in procs.items():
+    for pid, (ns, *_rest) in procs.items():
         if not ns:
-            _place_blind(pid, procs, members, depths, unknown)
+            _place_blind(pid, procs, (members, depths, unknown), proc)
     return members, unknown
 
 
-def _place_blind(pid: int, procs: dict, members: dict[str, set[int]], depths: dict[str, int], unknown: set) -> None:
+def _same_depth_parent(pid: int, procs: dict, proc: str) -> tuple[Optional[int], bool]:
+    """`(its parent, True)` when that parent is at its depth and provably the process the scan read - started no
+    later than it, and still the start the scan read; `(None, True)` at a shallower or absent parent;
+    `(None, False)` when it cannot be proved."""
+    _ns, nspid, ppid, start = procs[pid]
+    parent = procs.get(ppid)
+    if parent is None or len(parent[1]) != len(nspid):
+        return None, True
+    if start is None or parent[3] is None or parent[3] > start or _start_time(ppid, proc) != parent[3]:
+        return None, False  # its pid reused between the two reads, or no start to tell by
+    return ppid, True
+
+
+def _place_blind(pid: int, procs: dict, books: tuple, proc: str) -> None:
     """UX-1547: a parent at a process's own depth shares its namespace; else its topmost same-depth ancestor,
     a pid 1, is its namespace's - so it may be only a namespace of its depth whose pid 1 is not seen."""
+    members, depths, unknown = books
     nspid = procs[pid][1]
-    top, seen = pid, {pid}
+    top, seen, proved = pid, {pid}, True
     while True:
-        ns, _pids, ppid = procs[top]
-        if ns:
-            members[ns].add(nspid[-1])
+        if procs[top][0]:
+            members[procs[top][0]].add(nspid[-1])
             return
-        parent = procs.get(ppid)
-        if parent is None or len(parent[1]) != len(nspid) or ppid in seen:
+        parent, proved = _same_depth_parent(top, procs, proc)
+        if parent is None or parent in seen:
             break
-        top = ppid
+        top = parent
         seen.add(top)
-    root = procs[top][1][-1] == 1
+    root = proved and procs[top][1][-1] == 1
     for ns, ns_depth in depths.items():
         if ns_depth == len(nspid) and not (root and 1 in members[ns]):
             unknown.add((ns, nspid[-1]))
@@ -275,10 +290,10 @@ def _is_zombie(pid: int) -> bool:
     return stat.rpartition(")")[2].split()[:1] == ["Z"]
 
 
-def _start_time(pid: int) -> Optional[int]:
+def _start_time(pid: int, proc: str = "/proc") -> Optional[int]:
     """UX-1530 review: `/proc/<pid>/stat`'s starttime (field 22); None when unreadable."""
     try:
-        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
+        with open(f"{proc}/{pid}/stat", encoding="utf-8", errors="replace") as handle:
             return int(handle.read().rpartition(")")[2].split()[19])
     except (OSError, IndexError, ValueError):
         return None

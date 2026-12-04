@@ -446,6 +446,99 @@ def test_1547_a_foreign_process_in_an_unrelated_namespace_leaves_a_dead_holder_r
     assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
 
 
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1547_a_setns_holder_of_another_euid_is_never_refunded(tmp_path, monkeypatch, auditor):
+    """Entered from outside (its parent the host's): nothing places it, so its pid stays unknown in the sandbox."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
+    dead, live = _two_sandbox_holders(harness)
+    harness.foreign.add(live.host)
+    harness.parents[live.host] = harness.sandboxes["a.bst"].inv
+    harness.tick(auditor)
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1547_a_blind_process_one_namespace_deeper_vouches_for_nothing_above(tmp_path, monkeypatch, auditor):
+    """A nested container of another euid, its pid 1 a child of the sandbox's pid 1, its own pid 5 the dead
+    holder's: a parent at another depth is in another namespace, so the dead holder is refunded."""
+    harness = _one(
+        tmp_path,
+        monkeypatch,
+        solo=auditor == "audit",
+        elements=("a.bst", "z.bst"),
+        unproxied=("a.bst",),
+        nested=("z.bst",),
+    )
+    dead, live = _two_sandbox_holders(harness)
+    harness.start_sandbox("z.bst")
+    harness.admit("z.bst", via=None)
+    harness.sandboxes["z.bst"].foreign = True
+    harness.parents[harness.sandboxes["z.bst"].init] = harness.sandboxes["a.bst"].init
+    assert harness.spawn("z.bst").pid == dead.pid
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1547_a_parent_pid_reused_between_the_two_reads_places_nothing(tmp_path, monkeypatch, auditor):
+    """The verifier's kernel case: the scan reads the blind holder, its parent dies and its host pid goes to a
+    process of another sandbox at the same depth before the scan reads it. That one started later: no parent."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", elements=("a.bst", "z.bst"), unproxied=("a.bst",))
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.start_sandbox("z.bst")
+    harness.admit("z.bst", via=None)
+    live, parent = harness.spawn("a.bst"), harness.spawn("a.bst")
+    harness.take(live, 2)
+    harness.acquire(live)
+    harness.foreign.add(live.host)
+    harness.parents[live.host] = parent.host
+    harness.scan_to(auditor, "status", live, None)
+    harness.kill(parent)
+    harness.reap(parent)
+    reuser = harness.spawn("z.bst")
+    del harness.inner[reuser.host]
+    reuser.host = parent.host
+    harness.inner[parent.host] = reuser
+    harness._born(parent.host)  # its start: later than the holder's
+    harness.tick(auditor)
+    assert harness.refund.get(live.unit, 0) == 0
+
+
+def test_1547_a_parent_read_before_its_pid_is_reused_places_nothing(tmp_path, monkeypatch):
+    """The other side: the scan reads the parent's entry first; it dies, a process of another sandbox takes its
+    pid and becomes the blind process's parent. Its start, read again, is not the one the scan read."""
+    harness = _one(tmp_path, monkeypatch, solo=True, elements=("a.bst", "z.bst"))
+    for element in ("a.bst", "z.bst"):
+        harness.start_sandbox(element)
+        harness.admit(element, via=None)
+    parent, gone_child = harness.spawn("a.bst"), harness.spawn("a.bst")
+    real_status = harness._status
+
+    def status(path, nspid=True):
+        read = real_status(path, nspid)
+        if path == f"/proc/{parent.host}/status":  # the parent's entry read: now the world moves
+            for dying in (parent, gone_child):
+                harness.kill(dying)
+                harness.reap(dying)
+            for old in (parent, gone_child):
+                new = harness.spawn("z.bst")
+                del harness.inner[new.host]
+                new.host = old.host
+                harness.inner[old.host] = new
+                harness._born(old.host)
+            harness.foreign.add(gone_child.host)
+            harness.parents[gone_child.host] = parent.host
+        return read
+
+    monkeypatch.setattr(harness, "_status", status)
+    members, unknown = audit_mod._pid_namespace_members()
+    blind = harness.inner[gone_child.host].pid
+    assert blind not in members[harness.sandboxes["a.bst"].ns]
+    assert (harness.sandboxes["z.bst"].ns, blind) in unknown
+
+
 def _unsure(monkeypatch):
     """Liveness that cannot tell (`kill` refused): a marker alone ends a sandbox."""
     jobserver_harness.patch_actors(monkeypatch, "_holder_is_gone", lambda *_args, **_kwargs: False)

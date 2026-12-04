@@ -264,6 +264,7 @@ class Harness:
         self.busy, self.total, self.cpu_script = 0, 0, []  # busy cores / capacity, one per tick
         self.inner, self.next_inner = {}, 100000  # host pid -> the sandbox process it is
         self.foreign, self.nondumpable = set(), set()  # host pids of another euid; whose `ns` link is root's
+        self.parents = {}  # host pid -> the PPid its status reads, where a test sets one
         self.polls, self.gone_at = 0, {}  # broker polls completed; element -> the count when its last shim died
         self._patch(monkeypatch)
         self._build(admission and not solo)
@@ -550,6 +551,9 @@ class Harness:
             return io.StringIO(f"{pid} (sh) Z {tail}")
         if pid in self._host_pids():
             return io.StringIO(f"{pid} (sh) S {tail}")
+        if pid in self._inner_pids():  # UX-1547: a sandbox process's start, read by the scan
+            owner = self.inner[pid]
+            return io.StringIO(f"{pid} (sh) {'Z' if getattr(owner, 'zombie', False) else 'S'} {tail}")
         raise FileNotFoundError(errno.ENOENT, "no such process in the virtual table", path)
 
     def _status(self, path, nspid=True):
@@ -563,6 +567,7 @@ class Harness:
         state = "Z" if zombie or entry != "self" and int(entry) in self._zombie_pids() else "S"
         box = self.sandboxes[owner.sandbox] if isinstance(owner, Client) else owner
         ppid = 0 if entry == "self" else box.init if isinstance(owner, Client) else box.inv if box else 1
+        ppid = self.parents.get(None if entry == "self" else int(entry), ppid)  # a test's own process tree
         head = f"Name:\tsh\nState:\t{state}\nPPid:\t{ppid}\n"
         return io.StringIO(head + ("NSpid:\t" + "\t".join(map(str, pids)) + "\n") * nspid)
 
@@ -949,7 +954,7 @@ class Harness:
         """A host pid for a process inside a sandbox: new each time, so no seed's other draws move."""
         self.next_inner += 1
         self.inner[self.next_inner] = process
-        return self.next_inner
+        return self._born(self.next_inner)
 
     def _take(self, fd, cap):
         try:

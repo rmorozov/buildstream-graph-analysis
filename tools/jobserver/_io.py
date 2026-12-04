@@ -73,7 +73,7 @@ _UNCOUNTED = "a pool FIFO could not be read at stop: the tokens in it are uncoun
 _UNTAILED = "the ledger could not be read at stop: its holders are uncounted"
 
 
-_FORGOTTEN = "the ledger was truncated or replaced under the audit: the holders it had read are uncounted"
+_FORGOTTEN = "the ledger was truncated or replaced under the audit: its holders are uncounted"
 
 
 #: UX-1462 review 5: a failing FIFO read is tried this many times before it is a failure, never an empty FIFO.

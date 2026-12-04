@@ -30,6 +30,7 @@ class _HolderTail:
         self.path = path
         self.offset = 0
         self.inode: Optional[int] = None
+        self.mtime: Optional[int] = None  # UX-1642 review: at the last read
         self.seen = False  # UX-1528: the path existed at some open, read or not
         self.last_line = b""  # the last row read, up to `_ROW_KEEP` bytes of it, ending at `last_end`
         self.last_end = 0
@@ -37,8 +38,8 @@ class _HolderTail:
         self._prior: dict[tuple, int] = {}  # UX-1532: a reused key's tokens its earlier, unclosed holders owe
         self.malformed = 0  # UX-1541: lines lost, a run past `_LINE_MAX` among them
         self._dropping = False  # inside a line past `_LINE_MAX`, read up to its newline and dropped
-        self.forgotten: list[dict] = []  # UX-1642: the holders open when a replaced ledger made the tail start over
-        self.restarts = 0  # starts over that forgot a holder
+        self.forgotten: dict[tuple, dict] = {}  # UX-1642: per holder, open when a replaced ledger restarted the tail
+        self.restarts = 0  # UX-1642 review: every start over - a row landed after the last read is lost with it
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         try:
@@ -48,7 +49,7 @@ class _HolderTail:
                     self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
                     self._dropping = False
                 stat = os.fstat(handle.fileno())
-                self.inode, left = stat.st_ino, stat.st_size - self.offset
+                self.inode, self.mtime, left = stat.st_ino, stat.st_mtime_ns, stat.st_size - self.offset
                 handle.seek(self.offset)
                 carry: list[bytes] = []
                 budget = min(left, _TAIL_MAX)
@@ -99,11 +100,15 @@ class _HolderTail:
 
     def _forget(self) -> None:
         """UX-1642: a replaced ledger's rows are not the ones read; the holders read are named, never refilled."""
-        if self.outstanding:
-            self.restarts += 1
-            for key, (tool, tokens, element) in self.outstanding.items():
-                row = {"pid": key[0], **_holder_fields(key), "tool": tool, "tokens": tokens, "element": element}
-                self.forgotten.append(row)
+        self.restarts += 1
+        for key, (tool, tokens, element) in self.outstanding.items():
+            self.forgotten[key] = {
+                "pid": key[0],
+                **_holder_fields(key),
+                "tool": tool,
+                "tokens": tokens,
+                "element": element,
+            }
 
     def _advance(self, read: bytes) -> None:
         self.offset += len(read)
@@ -119,6 +124,8 @@ class _HolderTail:
         stat = os.fstat(handle.fileno())
         if (self.inode is not None and stat.st_ino != self.inode) or stat.st_size < self.offset:
             return False
+        if stat.st_size == self.offset and self.mtime is not None and stat.st_mtime_ns != self.mtime:
+            return False  # UX-1642 review: an append-only file changed and no longer: what landed was cut away
         if not self.last_line:
             return True
         handle.seek(self.last_end - len(self.last_line))
@@ -163,10 +170,10 @@ def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int
 
 
 def _forgotten_fields(holders: _HolderTail) -> dict:
-    """UX-1642: a final row's `restarted` and `forgotten` once the tail forgot a holder, else nothing."""
+    """UX-1642: a final row's `restarted` and `forgotten` once the tail started over, else nothing."""
     if not holders.restarts:
         return {}
-    return {"restarted": holders.restarts, "forgotten": holders.forgotten}
+    return {"restarted": holders.restarts, "forgotten": list(holders.forgotten.values())}
 
 
 def _holder_fields(key: tuple) -> dict:

@@ -144,3 +144,6 @@ The verifier held the code and the guard: M9-M11 stayed green (17 passed) and tw
   `-j4`, `s1` holding a slot, 3 backends held, the recipe shell SIGKILLed: no start after, all gone, pool 3 (3 runs,
   21 passed each). Drop the prctl: `of 4 backends, some started after the kill`, 1 failed, 20 passed. The
   `getppid()` re-check (a parent dead before the prctl) is unguarded: no deterministic way into that window.
+
+Codex on #376: the report's width series (`ledger._held`) still read a distributor's one-token rows as a wrapper's,
+`[1, 1, 1, 0]` for three acquires and three releases; its holder key now adds them, `[1, 2, 3, 2, 1, 0]` (red before).

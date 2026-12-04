@@ -407,3 +407,18 @@ def test_a_killed_parent_takes_the_distributor_and_its_backends_and_the_pool_is_
         mk.wait(timeout=20)
         with contextlib.suppress(ProcessLookupError):
             os.killpg(mk.pid, signal.SIGKILL)
+
+
+def test_the_width_series_adds_a_distributors_one_token_rows():
+    """Codex on #376: three one-token acquires then three releases read widths 1 2 3 2 1 0, not 1 1 1 0."""
+    from tools.bst_native_build_tracer import summarize_jobserver_tokens_by_element
+
+    t0, pid, element = 1_700_000_000.0, 4001, "app.bst"
+    rows = [
+        {"event": e, "tool": "dtlto", "pid": pid, "tokens": 1, "t": t0 + i}
+        for i, e in enumerate(["acquire"] * 3 + ["release"] * 3)
+    ]
+    by_element, _ = summarize_jobserver_tokens_by_element(
+        rows, {pid: element}, {element: {pid}}, {element: int((t0 + 9) * 1e6)}
+    )
+    assert [w for _, w in by_element[element]["tokens_held_series"]] == [1, 2, 3, 2, 1, 0]

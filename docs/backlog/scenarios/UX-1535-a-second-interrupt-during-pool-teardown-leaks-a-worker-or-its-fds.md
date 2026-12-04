@@ -77,7 +77,9 @@ $ pytest -q tests/unit/test_a_second_interrupt_during_teardown_leaks_no_worker_o
 | A12 | the entry's interrupt dropped when the block raises too (breaker pass 3: 21 of 80 swallowed) | `test_an_entry_interrupt_outranks_an_error_the_block_raises` |
 | A13 | `Pool.__exit__` tries its guarded close once (breaker pass 3: 8 of 60 skipped it) | `..._before_the_guard_is_in_place_still_closes` |
 | A14 | the retried close's own error outranks the early interrupt (breaker pass 4: 3 of 580 swallowed) | `..._outranks_an_error_the_retried_close_raises` |
-| A15 | the restore runs once (Codex on #368: a worker thread takes the SIGINT, its handler raises mid-restore) | `..._another_thread_took_during_the_restore_still_restores_everything` |
+| A15 | `_on` stops forwarding once the guard is closed (Codex on #368: a worker thread takes the SIGINT mid-restore) | `..._another_thread_took_during_the_restore_still_restores_everything` |
+| A16 | `guard.closed` never set / the mask not given back before the restore | the same test / `test_an_entry_cut_after_its_mask_still_gives_the_mask_back` |
+| A17 | `closed` set before the mask goes back: survives; only a signal inside the swap's masked window tells them apart | none |
 
 Breaker pass 1 (on the narrow version) found 7 failures; 5 sat in windows the widening closes, the sixth (a
 second interrupt in the tracer's status write and copy) is `UX-1590`, and a storm suspect in `open_jobserver` is
@@ -88,6 +90,8 @@ call into `__exit__`) at 8 of 60 sniped SIGINTs, against 3 of 60 before this row
 again, up to 3 times, when an interrupt lands before the guard is in place (A13). Pass 4 left 1 of 240 at `__exit__`'s own
 loop header, and 5 of 580 a `KeyboardInterrupt` CPython drops inside a `WeakSet` callback (`_weakrefset.py:39`). Still open, by design: a signal before `Pool.__exit__`'s first
 bytecode, and a press waits up to the remaining joins (6.35 s measured with all three workers held, `delay.py`).
+Codex's P2 first got a retried restore; breaker pass 5 still left the mask blocked in 3 to 10 of 20000 and `_on` in place,
+so the mask now goes back first, while `_on` still records, and a closed guard's `_on` forwards to the handler it replaced.
 Scripts: /mnt/project-files/round-186-breaker/.
 
 ### Deviation from the Required Fix

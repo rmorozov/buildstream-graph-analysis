@@ -21,15 +21,17 @@ _TRIES = 3  # UX-1535: a bookkeeping step a raise cut short is run again this ma
 
 class _Interrupts:
     """UX-1535: one teardown's signals. Inside `step()` the first raises through its own handler; anywhere
-    else, or after that first, each is recorded and the earliest re-sent once the teardown ends."""
+    else, or after that first, each is recorded and the earliest re-sent once the teardown ends. Once `closed`,
+    a handler a cut restore left in place forwards to the one it replaced."""
 
     def __init__(self):
         self.saved: dict = {}
         self.pending: list = []
         self.stepping = False
+        self.closed = False
 
     def _on(self, signum, frame):
-        if self.stepping:
+        if self.closed or self.stepping:
             self.stepping = False
             self.saved[signum](signum, frame)
             return
@@ -53,7 +55,7 @@ def _teardown_signals():
         guard = _Interrupts()
         if threading.current_thread() is threading.main_thread():
             outer = {getattr(signal.getsignal(sig), "__self__", None) for sig in _DEFERRED}
-            nested = next((found for found in outer if isinstance(found, _Interrupts)), None)
+            nested = next((found for found in outer if isinstance(found, _Interrupts) and not found.closed), None)
             if nested is not None:
                 guard = nested
             else:
@@ -79,19 +81,23 @@ def _teardown_signals():
 
 
 def _given_back(guard: _Interrupts, owner: bool, before) -> None:
-    """The mask blocks this thread only: a signal another thread takes still raises here, so the restore runs again."""
+    """A mask blocks this thread only, so a restore another thread's signal cuts short leaves a handler that forwards:
+    the mask goes back first, then each handler."""
     if not owner:
         return
+    if before is not None:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)  # while `_on` still records: nothing raises here
+    guard.closed = True
 
     def restore():
-        if before is not None:
-            signal.pthread_sigmask(signal.SIG_BLOCK, _DEFERRED)
         for sig, handler in guard.saved.items():
             signal.signal(sig, handler)
-        if before is not None:
-            signal.pthread_sigmask(signal.SIG_SETMASK, before)
 
-    late = _completed(restore)
+    late = None
+    try:
+        restore()
+    except BaseException as raised:  # what it left in place forwards; the mask went back first
+        late = raised
     if guard.pending:  # one: each later interrupt would cut the caller's own cleanup; a TERM outranks
         signal.raise_signal(signal.SIGTERM if signal.SIGTERM in guard.pending else guard.pending[0])
     if late is not None:

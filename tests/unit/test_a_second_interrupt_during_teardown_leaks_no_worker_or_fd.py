@@ -9,6 +9,7 @@ import os
 import signal
 import stat
 import threading
+import time
 
 import pytest
 
@@ -198,7 +199,10 @@ def test_a_signal_during_the_handler_restore_leaves_no_handler_swapped(monkeypat
     try:
         with pytest.raises(KeyboardInterrupt), shutdown._teardown_signals():
             monkeypatch.setattr(signal, "signal", restore)
-        assert signal.getsignal(signal.SIGTERM) is _as_the_tracer_does
+        with pytest.raises(KeyboardInterrupt):
+            os.kill(os.getpid(), signal.SIGTERM)  # a TERM after the guard reaches the tracer's handler
+            for _ in range(100):
+                time.sleep(0.001)
     finally:
         real(signal.SIGTERM, previous)
 
@@ -272,7 +276,26 @@ def test_a_signal_another_thread_took_during_the_restore_still_restores_everythi
     try:
         with pytest.raises(KeyboardInterrupt), shutdown._teardown_signals():
             monkeypatch.setattr(signal, "signal", restore)
-        assert signal.getsignal(signal.SIGTERM) is _as_the_tracer_does, "every handler given back"
         assert not set(shutdown._DEFERRED) & signal.pthread_sigmask(signal.SIG_BLOCK, []), "the mask given back"
+        with pytest.raises(KeyboardInterrupt):
+            os.kill(os.getpid(), signal.SIGTERM)  # a TERM after the guard reaches the tracer's handler
+            for _ in range(100):
+                time.sleep(0.001)
     finally:
         real(signal.SIGTERM, previous)
+
+
+def test_an_entry_cut_after_its_mask_still_gives_the_mask_back(monkeypatch):
+    real, calls = signal.pthread_sigmask, []
+
+    def mask(how, signals):
+        calls.append(how)
+        given = real(how, signals)
+        if len(calls) == 2:  # the entry's block landed; its own unblock never runs
+            raise KeyboardInterrupt
+        return given
+
+    monkeypatch.setattr(signal, "pthread_sigmask", mask)
+    with pytest.raises(KeyboardInterrupt), shutdown._teardown_signals():
+        pass
+    assert not set(shutdown._DEFERRED) & real(signal.SIG_BLOCK, [])

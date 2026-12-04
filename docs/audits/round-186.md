@@ -28,16 +28,18 @@ guard.
 
 ## Breaker
 
-Two passes, both opus, on the narrow version and then on its fix.
+Five passes, all opus, on the narrow version and then on each fix.
 
 - Pass 1 attacked the narrow version: 7 failures reproduced, 5 closed by widening the guard, `UX-1590` and `UX-1591`
   filed; 3 unguarded mutations (M15, M23, M24) now guarded.
 - Pass 2 attacked the fix. Its one new failure was a signal at the guard's own entry (14 of 60), fixed and guarded;
   2 unguarded mutations (N2, N10) now guarded. Re-runs came back at 0 of 2000, 0 of 20000 and 0 of 1000.
+- Pass 5 attacked the answer to Codex's P2: a retried restore still left the mask blocked in 3 to 10 of 20000.
+  The restore now gives the mask back first, and a closed guard's `_on` forwards.
 
 ## Agents
 
-Ledger rows: `docs/audits/agent-runs.md`, four rows for round 186, all launched by the session. The session wrote the
+Ledger rows: `docs/audits/agent-runs.md`, eight rows for round 186, all launched by the session. The session wrote the
 code itself (a judgement row), so no implementer ran. Cost is `unknown`: the brief carried no transcript paths and
 `dev_track_cost.py --ledger` was not run against them.
 
@@ -49,6 +51,7 @@ code itself (a judgement row), so no implementer ran. Cost is `unknown`: the bri
 | breaker pass 2 | opus | high | `UX-1535`, `UX-1558` (resumed) | 1 new, fixed and guarded | 157k | 23 | 17.6 m |
 | breaker pass 3 | opus | high | `UX-1535` (resumed) | 2: entry interrupt dropped (21 of 80), pre-guard close skipped (8 of 60); both fixed | 27k | 25 | 13.4 m |
 | breaker pass 4 | opus | high | `UX-1535` (resumed) | 1: early interrupt lost to a retried close's error (3 of 580), fixed; 1 of 240 left | 9k | 10 | 22 m |
+| breaker pass 5 | opus | high | `UX-1535`, Codex's P2 (resumed) | 1: the retried restore left the mask blocked (3 to 10 of 20000); fixed | 9k | 7 | 1.4 m |
 | researcher | sonnet | high | architecture review 43 | UX-1592..UX-1595 filed | 213k | 113 | 10.1 m |
 
 The pass-2 figure is cumulative for the resumed agent, cut once by a 5-hour usage limit at 02:21Z.

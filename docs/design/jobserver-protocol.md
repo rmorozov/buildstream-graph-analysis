@@ -122,7 +122,7 @@ a `leaked` or `closed` row from `tools/jobserver/` carries each only when non-em
 |---|---|---|---|
 | `acquire` | wrapper client, relay | `token.c` | `tool`, `pid`, `tokens` (bytes read, possibly 0), `t`, `inv`, `pidns`, `element`, `want`, `got`, `wait_s` (below). Opens a holder. A relay's (`tool` `make-relay`) also carries `subpool` (its pipe's `dev:ino`) and `width` (N), `tokens` 1: its rows under one key add, its holder the sum still open |
 | `release` | wrapper client | `token.c` | the `acquire` fields; `tokens` is what the helper holds at exit. Written before the bytes go back; closes the holder |
-| `unavailable` | wrapper client, relay | `token.c`, `_common.sh` | the `acquire` fields; the auth was not a pool the helper trusts, or the wrapper found no `$BGA_TOKEN`: the tool runs on its implicit token |
+| `unavailable` | wrapper client, relay | `token.c`, `_common.sh` | the `acquire` fields; the auth was not a pool the helper trusts, or the wrapper found no `$BGA_TOKEN`: the tool runs on its implicit token; a relayed make's `-jN` is dropped instead, the auth kept, so it joins the pool uncapped (`UX-1560`) |
 | `admission_wait` | admission client | `bwrap_shim.py` | `element`, `pid`, `wait_us`, `t` |
 | `admission_release_refused` | admission client | `bwrap_shim.py` | `element`, `pid`, `tokens` (always 1), `error`, `t` |
 | `admission_grant` | `AdmissionBroker` | `admission.py` | `element`, `pid`, `t` |
@@ -193,7 +193,7 @@ A client learns the pool from the last `--jobserver-auth=` or
 | Style | Form | Client reads it by |
 |---|---|---|
 | `fifo:` | `--jobserver-auth=fifo:PATH` | opening `PATH` read-write; trusted only when it is a FIFO and the opened file is that one (`st_dev`, `st_ino`) |
-| `R,W` | `--jobserver-auth=R,W` | the inherited descriptors, trusted only when both are one pipe (`st_dev`, `st_ino`); `R` reopened read-write through `/proc/self/fd`, a description of its own |
+| `R,W` | `--jobserver-auth=R,W` | the inherited descriptors, trusted only when both are one pipe (`st_dev`, `st_ino`); `R` reopened read-write through `/proc/self/fd`, a description of its own. With `/dev/fd` unusable the make wrapper asks `bga-token check`, or says the pool is unchecked when there is no helper (`UX-1560`) |
 | `--jobserver-fds` | `--jobserver-fds=R,W` | the same pair as `R,W`, the spelling of make below 4.2 |
 
 A value no check trusts is not a pool: the helper writes `unavailable` and

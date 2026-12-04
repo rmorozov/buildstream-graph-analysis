@@ -11,18 +11,22 @@ import ast
 import json
 import os
 import pathlib
+import subprocess
 import types
 
 import pytest
+import token_fault
 
 from tests import jobserver_harness
 from tools.jobserver import _io
 from tools.jobserver import audit as audit_mod
 from tools.jobserver import broker as broker_mod
 from tools.jobserver import controller as controller_mod
+from tools.jobserver import ledger as ledger_mod
 from tools.native_trace import bwrap_shim
 
 CEILING = 6
+COMMON_SH = pathlib.Path(__file__).resolve().parents[2] / "tools/jobserver/client/wrappers/_common.sh"
 
 
 def _broker(tmp_path, elements=("a.bst", "b.bst", "c.bst")):
@@ -225,7 +229,7 @@ Violation = jobserver_harness.Violation
 def test_a_dead_holders_key_reused_before_its_refund_keeps_its_tokens_owed(tmp_path, monkeypatch):
     """Walk seed 2264: a host wrapper dies holding 2; its pid, reaped, is the next wrapper's, which acquires 1
     under the same key and releases it. The release closes the newest acquire; the audit refunds the 2."""
-    harness = _one(tmp_path, monkeypatch, solo=True)
+    harness = _one(tmp_path, monkeypatch, solo=True, stamped=False)
     dead = harness.spawn()
     harness.take(dead, 2)
     harness.acquire(dead)
@@ -243,7 +247,7 @@ def test_a_dead_holders_key_reused_before_its_refund_keeps_its_tokens_owed(tmp_p
 def test_two_dead_holders_of_one_host_pid_are_refunded_together(tmp_path, monkeypatch):
     """A host wrapper dies holding 2; the next one on its pid acquires 1 and dies too, with no release. The
     key owes both: one refund of 3, which the harness books 2 and 1 to the two holders."""
-    harness = _one(tmp_path, monkeypatch, solo=True)
+    harness = _one(tmp_path, monkeypatch, solo=True, stamped=False)
     first = harness.spawn()
     harness.take(first, 2)
     harness.acquire(first)
@@ -273,7 +277,7 @@ def test_a_leaked_row_closes_a_reused_host_key_whole(tmp_path):
 def test_a_sandbox_holders_key_reused_by_another_sandbox_is_repaid_by_its_exit_alone(tmp_path, monkeypatch):
     """Walk seed 2411: b.bst's sandbox reuses a.bst's host pid and namespace, so its first wrapper has the key
     a.bst's dead one had. a.bst's exit refund repays that holder; the key's new acquire owes only its own."""
-    harness = _one(tmp_path, monkeypatch, elements=("a.bst", "b.bst"), unproxied=("b.bst",))
+    harness = _one(tmp_path, monkeypatch, elements=("a.bst", "b.bst"), unproxied=("b.bst",), stamped=False)
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
     harness.tick("broker")  # granted 3
@@ -309,7 +313,7 @@ def _dead_host_holder(harness, tokens):
 def test_a_leaked_row_never_closes_an_acquire_its_audit_had_not_read(tmp_path, monkeypatch):
     """UX-1533 (verifier probe P5): the audit is parked at its refund write while the dead holder's pid acquires 1
     and dies; its `leaked` row names the acquire it refunded (`seq`), so the reused pid's stays owed and is refunded."""
-    harness = _one(tmp_path, monkeypatch, solo=True)
+    harness = _one(tmp_path, monkeypatch, solo=True, stamped=False)
     dead = _dead_host_holder(harness, 2)
     harness.run_to("audit", "write")  # judged gone, its refund not yet written
     reuse = harness.spawn(pid=dead.pid)
@@ -340,7 +344,9 @@ def test_a_leaked_row_closes_the_acquires_through_its_seq_in_every_reader(tmp_pa
     assert tail.refresh() == audit_mod._HolderTail(str(ledger)).refresh() == {(7, "", "h"): ("make", 1, "")}
 
 
-def test_1534_a_vault_bound_sandbox_key_reused_whole_loses_the_dead_holder(tmp_path, monkeypatch):
+def test_a_vault_bound_sandbox_key_reused_whole_keeps_the_dead_holder_owed(tmp_path, monkeypatch):
+    """UX-1534 (walk seed 94): b.bst's sandbox reuses a.bst's host pid and namespace and its first wrapper a.bst's
+    dead holder's pid; the start time on each row keeps the two holders apart, so the dead one's 2 are refunded."""
     harness = _one(tmp_path, monkeypatch, elements=("a.bst", "b.bst"), unproxied=("a.bst", "b.bst"))
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
@@ -353,15 +359,71 @@ def test_1534_a_vault_bound_sandbox_key_reused_whole_loses_the_dead_holder(tmp_p
     harness.rng = None
     harness.admit("b.bst", via=None)
     holder = harness.spawn("b.bst")
-    assert holder.key == dead.key
+    assert holder.key[:3] == dead.key[:3]
     harness.take(holder, 1)
     harness.acquire(holder)
-    harness.finish_client(holder)  # its release closes the key: the dead holder's 2 go with it
+    harness.finish_client(holder)  # its release closes its own acquire alone
     harness.exit_sandbox("b.bst")
     for _ in range(3):
         harness.tick("broker")
-    with pytest.raises(Violation, match="a broker final row names 0 of a 2 shortfall"):
-        harness.stop()
+    harness.stop()
+    assert harness.count(harness.vault) == 3
+    assert harness.final_rows()[-1]["balanced"] is True
+
+
+def test_a_dead_host_holders_pid_held_by_a_live_process_is_refunded(tmp_path, monkeypatch):
+    """UX-1534: the pid answers `kill(pid, 0)`, but with another start time - its holder is gone, refunded at once."""
+    harness = _one(tmp_path, monkeypatch, solo=True)
+    dead = _dead_host_holder(harness, 2)
+    reuse = harness.spawn(pid=dead.pid)
+    harness.take(reuse, 1)
+    harness.acquire(reuse)  # alive, holding 1
+    harness.tick("audit")
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "leaked")] == [2]
+    assert harness.count(harness.vault) == 2
+
+
+def test_a_reused_pids_release_closes_its_own_hold_in_both_readers(tmp_path):
+    """UX-1534: a `start` apart, the release closes the later process's hold, not the older one's."""
+    rows = [
+        {"event": "acquire", "tool": "ninja", "pid": 5, "tokens": 2, "t": 1.0, "inv": "9", "pidns": "n", "start": 20},
+        {"event": "acquire", "tool": "make", "pid": 5, "tokens": 1, "t": 2.0, "inv": "9", "pidns": "n", "start": 30},
+        {"event": "release", "tool": "make", "pid": 5, "tokens": 1, "t": 3.0, "inv": "9", "pidns": "n", "start": 30},
+    ]
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    holds = ledger_mod.summarize_jobserver_holds(rows)["by_tool"]
+    assert audit_mod._HolderTail(str(ledger)).refresh() == {(5, "9", "n", 20): ("ninja", 2, "")}
+    assert (holds["ninja"]["open"], holds["make"]["open"]) == (1, 0)
+
+
+def test_the_real_helper_writes_its_own_start_time_on_both_rows(tmp_path):
+    """UX-1534: `_common.sh` reads `/proc/$$/stat`'s starttime and `bga-token`, exec'd in that pid, writes it on
+    its `acquire` and `release`: the tail keys the holder by it, and the release closes that key."""
+    helper = token_fault.build_helper()
+    if helper is None:
+        pytest.fail("this tree's token.c did not build")
+    vault, ledger = tmp_path / "vault", tmp_path / "ledger.jsonl"
+    os.mkfifo(vault)
+    fd = os.open(vault, os.O_RDWR | os.O_NONBLOCK)
+    os.write(fd, b"++")
+    env = {"PATH": os.environ["PATH"], "MAKEFLAGS": f"-j3 --jobserver-auth=fifo:{vault}"}
+    env |= {"BST_TRACE_JOBSERVER_LEDGER": str(ledger), "BGA_TOKEN_START": "1"}  # an ancestor's, overwritten
+    script = f'. "{COMMON_SH}"; exec "$0" run --tool ninja --cap 2 --budget-ms 1000 -- sh -c "read line"'
+    child = subprocess.Popen(["sh", "-c", script, helper], env=env, stdin=subprocess.PIPE)
+    try:
+        while not _rows(ledger, "acquire"):
+            assert child.poll() is None, "the helper exited before its acquire row"
+        (acquire,) = _rows(ledger, "acquire")
+        live = audit_mod._start_time(acquire["pid"])
+        held = audit_mod._HolderTail(str(ledger)).refresh()
+    finally:
+        child.communicate(b"\n", timeout=10)
+        os.close(fd)
+    (release,) = _rows(ledger, "release")
+    assert acquire["pid"] == child.pid and acquire["start"] == release["start"] == live > 1
+    assert list(held) == [(child.pid, "", acquire["pidns"], live)]
+    assert audit_mod._HolderTail(str(ledger)).refresh() == {}
 
 
 def _two_sandbox_holders(harness):

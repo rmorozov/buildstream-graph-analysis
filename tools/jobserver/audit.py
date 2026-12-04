@@ -16,7 +16,7 @@ _ROW_KEEP = 8192  # token.c's ROW_MAX: a whole row, since a relay's rows share t
 
 
 class _HolderTail:
-    """UX-852: `outstanding` is `{(pid, inv, pidns): (tool, tokens, element)}`
+    """UX-852: `outstanding` is `{(pid, inv, pidns[, start]): (tool, tokens, element)}`
     for every wrapper `acquire` row not yet closed by a `release`, `leaked`
     or `closed` row; other rows are skipped. UX-1451: a pid is only unique
     within its sandbox's pid namespace, so the key carries both; `element`
@@ -100,7 +100,7 @@ class _HolderTail:
             return
         try:
             event = row["event"]
-            key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
+            key = _row_key(row)
             relay = "subpool" in row
             tokens = int(row["tokens"]) if event == "acquire" or relay and event == "release" else 0
             holds = self.holds.get(key, [])
@@ -146,6 +146,13 @@ class _HolderTail:
         return {"seq": holds[-1][0]} if holds[-1][0] else {}
 
 
+def _row_key(row: dict) -> tuple:
+    """`(pid, inv, pidns)`, and UX-1534's `start` when the row carries one: a reused pid is another holder."""
+    key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
+    start = row.get("start")
+    return (*key, start) if isinstance(start, int) and not isinstance(start, bool) and start > 0 else key
+
+
 def _less_newest(holds: list, tokens: int) -> list:
     """`holds` with `tokens` taken from the newest first."""
     holds = list(holds)
@@ -163,10 +170,10 @@ def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int
 
 
 def _holder_fields(key: tuple) -> dict:
-    """UX-1451: the `inv`/`pidns` a `leaked` row repeats so it closes the
-    same key; absent on rows from a wrapper that ran on the host."""
-    _, inv, pidns = key
-    return {name: value for name, value in (("inv", inv), ("pidns", pidns)) if value}
+    """UX-1451: the `inv`/`pidns` (and UX-1534's `start`) a `leaked` row repeats so it
+    closes the same key; absent on rows from a wrapper that ran on the host."""
+    fields = (("inv", key[1]), ("pidns", key[2]), ("start", key[3] if len(key) > 3 else None))
+    return {name: value for name, value in fields if value}
 
 
 def _nspid(path: str) -> list[int]:
@@ -306,7 +313,7 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
 
     judged, tail = [], holders.refresh()
     for key, held in list((tail or {}).items()):
-        if _holder_is_gone(key[0], key[1], key[2], members):
+        if _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key):
             judged.append((key, held))
     if not judged or holders.refresh() is None:  # a dead process wrote its last row before it died
         return []
@@ -316,8 +323,13 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
 def _namespace_unsure(key: tuple) -> bool:
     """UX-1451 review: a holder whose pid may be another namespace's - a foreign
     `pidns`, or an invocation that recorded none - cannot be joined on the pid."""
-    _, inv, pidns = key
+    inv, pidns = key[1], key[2]
     return bool(pidns and pidns != _host_pid_namespace()) or bool(inv and not pidns)
+
+
+def _restarted(key: tuple) -> bool:
+    """UX-1534: a host holder whose pid answers with another start time is another process's now."""
+    return len(key) > 3 and not _namespace_unsure(key) and _start_time(key[0]) not in (key[3], None)
 
 
 #: UX-1460 review 2: set in the sandbox only when an audit refunds wrapper holders - the wrapper's

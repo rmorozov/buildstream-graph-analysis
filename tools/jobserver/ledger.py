@@ -317,7 +317,10 @@ def _reiterable(rows: Optional[Iterable]) -> Iterable:
 
 
 def _holder_key(row: dict) -> tuple:
-    return (row.get("pid"), str(row.get("inv") or ""), str(row.get("pidns") or ""))
+    """`audit._row_key`'s: UX-1534's `start` keeps a reused pid's holds apart."""
+    start = row.get("start")
+    key = (row.get("pid"), str(row.get("inv") or ""), str(row.get("pidns") or ""))
+    return (*key, start) if isinstance(start, int) and not isinstance(start, bool) and start > 0 else key
 
 
 def _kth(values: array, k: int) -> float:

@@ -206,10 +206,11 @@ class Client:
         self.sandbox, self.fifo, self.unit = sandbox, fifo, unit
         self.state, self.held, self.acquired, self.released, self.zombie = "new", 0, 0, False, False
         self.host = pid  # its /proc entry: a sandbox's process has a host pid besides its own
+        self.start = None  # UX-1534: its /proc/self/stat starttime, on its rows when the harness is `stamped`
 
     @property
     def key(self):
-        return (self.pid, self.inv, self.pidns)
+        return (self.pid, self.inv, self.pidns) + ((self.start,) if self.start else ())
 
     @property
     def alive(self):
@@ -239,8 +240,10 @@ class Harness:
         unproxied=(),
         twins=(),
         nested=(),
+        stamped=True,
     ):
         self.rng = random.Random(seed) if seed is not None else None
+        self.stamped = stamped  # UX-1534: the client writes its start time, as `token.c` does
         self.cpu_rng = random.Random(f"cpu-{seed}")
         self.tmp, self.solo, self.ceiling = tmp_path, solo, ceiling
         self.elements = tuple(elements or tuple(f"{name}.bst" for name in "abcdefghijklmnop"))
@@ -557,7 +560,7 @@ class Harness:
         owner = None if entry == "self" else self.inner.get(int(entry))
         zombie = isinstance(owner, Client) and owner.zombie
         if zombie and nspid and self._me() is not None:
-            self._me().zombies_read.add(owner.key)
+            self._me().zombies_read.add(owner.key[:3])
         state = "Z" if zombie or entry != "self" and int(entry) in self._zombie_pids() else "S"
         return io.StringIO(f"Name:\tsh\nState:\t{state}\n" + ("NSpid:\t" + "\t".join(map(str, pids)) + "\n") * nspid)
 
@@ -937,6 +940,8 @@ class Harness:
         client = Client(cid, pid, inv, pidns, tag, element, fifo, unit)
         if element is not None:
             client.host = self._inner(client)
+            self._born(client.host)
+        client.start = self.starts[client.host] if self.stamped else None
         self.clients.append(client)
         return client
 
@@ -1019,7 +1024,7 @@ class Harness:
             "inv": client.inv,
             "pidns": client.pidns,
             "element": client.element,
-        }
+        } | ({"start": client.start} if client.start else {})
 
     def exit_sandbox(self, key, reap=True):
         """Its processes die with it; the sandbox is a zombie until its shim reaps it (`reap_sandbox`)."""
@@ -1196,6 +1201,7 @@ def walk(tmp_path, monkeypatch, seed, steps=300):
         unproxied=("h.bst", "p.bst"),
         twins=("a.bst", "b.bst"),
         nested=("c.bst", "h.bst"),
+        stamped=seed % 2 == 0,  # UX-1534: odd seeds' clients write no start time, as a helper with no /proc
     )
     try:
         for _ in range(steps):

@@ -148,7 +148,13 @@ static int ledger_row(const char *kind, long tokens)
     put_json(row, &n, inv ? inv : "");
     put(row, &n, "\",\"pidns\":\"");
     put_json(row, &n, g_pidns);
-    put(row, &n, "\",\"element\":\"");
+    put(row, &n, "\"");
+    const char *start = getenv("BGA_TOKEN_START"); /* UX-1534: `_common.sh`'s `/proc/$$/stat` starttime, this pid's */
+    if (start && *start && strlen(start) < 20 && strspn(start, "0123456789") == strlen(start)) {
+        put(row, &n, ",\"start\":");
+        put(row, &n, start);
+    }
+    put(row, &n, ",\"element\":\"");
     const char *element = getenv("BST_TRACE_ELEMENT");
     put_json(row, &n, element ? element : "");
     if (*g_subpool) {

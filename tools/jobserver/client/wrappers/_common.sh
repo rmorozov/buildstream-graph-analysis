@@ -64,6 +64,20 @@ bga_find_real() {
 # namespace let the host audit judge it without signalling a stranger.
 bga_pidns=$(readlink /proc/self/ns/pid 2>/dev/null) || bga_pidns=
 
+# UX-1534: this pid's starttime (`/proc/$$/stat` field 22), which `bga-token` keeps across its exec and writes on
+# its rows: a later process on the pid is another holder. Builtins only; no /proc, no start.
+bga_start=
+if { IFS= read -r bga_stat </proc/$$/stat; } 2>/dev/null; then
+    bga_stat=${bga_stat##*) } bga_field=3
+    while [ "$bga_field" -lt 22 ]; do
+        bga_stat=${bga_stat#* } bga_field=$((bga_field + 1))
+    done
+    bga_start=${bga_stat%% *}
+    case $bga_start in '' | *[!0-9]*) bga_start= ;; esac
+fi
+BGA_TOKEN_START=$bga_start
+export BGA_TOKEN_START
+
 # `$1` as a JSON string's body, in `bga_s`: `"` and `\` escaped, a control character written as `?` - no fork.
 bga_json() {
     bga_in=$1 bga_s=

@@ -48,8 +48,9 @@ class _Interrupts:
 def _teardown_signals():
     """UX-1535: an `_Interrupts` over the block, its handlers swapped in and out with the signals masked. A signal
     that lands while they are swapped in waits for the block's end like one inside it."""
-    guard, owner, early, before = _Interrupts(), False, None, None
+    guard, owner, early, before = None, False, None, None
     try:
+        guard = _Interrupts()
         if threading.current_thread() is threading.main_thread():
             outer = {getattr(signal.getsignal(sig), "__self__", None) for sig in _DEFERRED}
             nested = next((found for found in outer if isinstance(found, _Interrupts)), None)
@@ -64,10 +65,13 @@ def _teardown_signals():
                 signal.pthread_sigmask(signal.SIG_SETMASK, before)
     except BaseException as raised:
         early = raised
+    guard = guard or _Interrupts()
     try:
         yield guard
-    except BaseException:
+    except BaseException as raised:
         _given_back(guard, owner, before)
+        if early is not None and not isinstance(raised, KeyboardInterrupt):
+            raise early from raised  # the entry's interrupt is the caller's, whatever the block raised
         raise
     _given_back(guard, owner, before)
     if early is not None:

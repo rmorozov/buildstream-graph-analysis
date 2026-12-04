@@ -13,7 +13,7 @@ import threading
 import pytest
 
 from tests import jobserver_harness
-from tools.jobserver import _io, broker, shutdown
+from tools.jobserver import _io, broker, lifecycle, shutdown
 from tools.jobserver.lifecycle import Pool, PoolSpec
 
 ELEMENTS = {f"e{i}.bst": "cmake" for i in range(4)}
@@ -211,3 +211,31 @@ def test_the_teardown_gives_a_callers_own_mask_back():
         assert signal.SIGINT in signal.pthread_sigmask(signal.SIG_BLOCK, [])
     finally:
         signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGINT])
+
+
+def test_an_entry_interrupt_outranks_an_error_the_block_raises(monkeypatch):
+    real, calls = signal.pthread_sigmask, []
+
+    def mask(how, signals):
+        calls.append(how)
+        if len(calls) == 1:
+            raise KeyboardInterrupt
+        return real(how, signals)
+
+    monkeypatch.setattr(signal, "pthread_sigmask", mask)
+    with pytest.raises(KeyboardInterrupt), shutdown._teardown_signals():
+        raise FileNotFoundError("the FIFO's unlink")
+
+
+def test_an_interrupt_before_the_guard_is_in_place_still_closes(tmp_path, monkeypatch):
+    before, real, calls = _fifo_fds(), shutdown._teardown_signals, []
+
+    def guard():
+        calls.append(True)
+        if len(calls) == 1:  # contextlib's own entry, before the guard's `try`
+            raise KeyboardInterrupt
+        return real()
+
+    with pytest.raises(KeyboardInterrupt), Pool(_spec(tmp_path)):
+        monkeypatch.setattr(lifecycle, "_teardown_signals", guard)
+    assert not _fifo_fds() - before

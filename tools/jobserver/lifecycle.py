@@ -82,8 +82,19 @@ class Pool:
         return self
 
     def __exit__(self, _kind, error, _trace) -> bool:
-        with _teardown_signals():  # UX-1535: no signal falls between the fds forgotten and the fds closed
-            self._close(error)
+        early, began = None, []
+        for _ in range(3):  # UX-1535: an interrupt before the guard is in place lets the close start again
+            try:
+                with _teardown_signals():  # no signal falls between the fds forgotten and the fds closed
+                    began.append(True)
+                    self._close(error)
+                break
+            except BaseException as raised:
+                if began:
+                    raise
+                early = early or raised
+        if early is not None:
+            raise early
         return False
 
     def _dir(self, name: str) -> str:

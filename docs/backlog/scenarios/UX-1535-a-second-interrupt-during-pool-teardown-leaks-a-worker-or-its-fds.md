@@ -74,12 +74,16 @@ $ pytest -q tests/unit/test_a_second_interrupt_during_teardown_leaks_no_worker_o
 | A9 | the guard's entry lets a signal escape (breaker pass 2: 14 of 60 sniped SIGINTs skipped `_close`) | `..._at_the_guards_own_entry_still_waits_for_the_teardown` |
 | A10 | no mask around the handler restore (breaker N2: 1225 of 20000 left SIGTERM swapped) | `..._during_the_handler_restore_leaves_no_handler_swapped` |
 | A11 | `SIG_UNBLOCK` where `SIG_SETMASK, before` (breaker N10) | `test_the_teardown_gives_a_callers_own_mask_back` |
+| A12 | the entry's interrupt dropped when the block raises too (breaker pass 3: 21 of 80 swallowed) | `test_an_entry_interrupt_outranks_an_error_the_block_raises` |
+| A13 | `Pool.__exit__` tries its guarded close once (breaker pass 3: 8 of 60 skipped it) | `..._before_the_guard_is_in_place_still_closes` |
 
 Breaker pass 1 (on the narrow version) found 7 failures; 5 sat in windows the widening closes, the sixth (a
 second interrupt in the tracer's status write and copy) is `UX-1590`, and a storm suspect in `open_jobserver` is
 `UX-1591`. Pass 2 re-ran them: 0 of 2000 (`onesig.py`, `reenter.py`), 0 of 20000 (`restore2.py`), 0 of 1000
 (`storm.py`), `on_term` 200 of 200 (`twokinds.py`), 1 of 1500 (`tracer1.py`, the `UX-1590` step). Its one new
-find, a signal at the guard's own entry, is A9. Still open, by design: a signal before `Pool.__exit__`'s first
+find, a signal at the guard's own entry, is A9. Pass 3 found A12, and measured the window still open before the guard's `try` (contextlib's `__enter__`, the
+call into `__exit__`) at 8 of 60 sniped SIGINTs, against 3 of 60 before this row; `Pool.__exit__` now starts its guarded close
+again, up to 3 times, when an interrupt lands before the guard is in place (A13). Still open, by design: a signal before `Pool.__exit__`'s first
 bytecode, and a press waits up to the remaining joins (6.35 s measured with all three workers held, `delay.py`).
 Scripts: /mnt/project-files/round-186-breaker/.
 

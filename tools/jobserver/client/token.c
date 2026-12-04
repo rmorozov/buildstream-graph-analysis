@@ -34,6 +34,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/prctl.h>
 #include <sys/signalfd.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -1110,6 +1111,11 @@ static pid_t dtlto_spawn(const struct json *j, long k, const sigset_t *old, cons
  * token goes home once none is pending. Held slots are never written to the pool. */
 static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
 {
+    /* lld gone, its slots are make's again: SIGTERM (caught) ends the backends and returns the tokens (UX-1651). */
+    pid_t parent = getppid();
+    prctl(PR_SET_PDEATHSIG, SIGTERM);
+    if (getppid() != parent)
+        kill(getpid(), SIGTERM);
     long slots = 1, cap = cpus();
     const char *compiler = NULL, *file = NULL;
     for (int i = 2; i < argc; i++) {

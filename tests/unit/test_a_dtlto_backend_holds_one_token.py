@@ -5,6 +5,7 @@ it is byte-identical to the in-process one. No width rests on wall time: backend
 (`waits`), sleepers on a file a backend or the link writes, each wait bounded so a mutation reads red, not hung.
 """
 
+import contextlib
 import json
 import os
 import pathlib
@@ -344,3 +345,65 @@ def test_a_real_lld_link_holds_width_two_beside_sleepers_and_matches_in_process(
     assert (starts, balance, after) == (6, 0, 0), "every backend ran while the sleepers held their tokens"
     assert before == 2, f"{before} backends at once beside two sleepers under make -j4"
     assert pathlib.Path(tmp_path / "out.so").read_bytes() == (tmp_path / "inproc.so").read_bytes()
+
+
+def _alive(pid):
+    try:
+        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+
+
+def test_a_killed_parent_takes_the_distributor_and_its_backends_and_the_pool_is_whole(tmp_path, helper):
+    """The distributor's parent (lld) SIGKILLed mid-run under make 4.4 -j4: no backend starts after it, every
+    backend and the distributor end, and the pool reads make's 3 tokens again while `s1` still runs."""
+    go, done, pids, log = tmp_path / "go", tmp_path / "done", tmp_path / "pids", tmp_path / "jobs.log"
+    script = (
+        f'echo "$$ $PPID" >> {pids}; echo "$(date +%s.%N) +1" >> {log}; '
+        + BOUND.format(cond=f"[ ! -e {go} ]")
+        + f'; echo "$(date +%s.%N) -1" >> {log}'
+    )
+    path = tmp_path / "jobs.json"
+    jobs = [{"args": [str(i)], "inputs": []} for i in range(12)]
+    path.write_text(json.dumps({"common": {"args": ["/bin/sh", "-c", script, "x"]}, "jobs": jobs}))
+    hold = BOUND.format(cond=f"[ ! -e {done} ]").replace("$", "$$")
+    (tmp_path / "Makefile").write_text(
+        "all: s1 link\n"
+        f"s1:\n\t{hold}\n"
+        f'link:\n\t+@echo "$$$$ $$MAKEFLAGS" > {tmp_path}/flags; {helper} dtlto {path}; echo end\n'
+        ".PHONY: all s1 link\n"
+    )
+    argv = [str(jobserver_peak.client("make")), "-j4", "--jobserver-style=fifo", "-C", str(tmp_path)]
+    mk = subprocess.Popen(
+        argv, env=_env(), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    fd = -1
+    try:
+        deadline = time.monotonic() + 10
+        while (not pids.exists() or len(pids.read_text().splitlines()) < 3) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        parent, flags = (tmp_path / "flags").read_text().split(" ", 1)
+        fd = os.open(re.search(r"--jobserver-auth=fifo:(\S+)", flags).group(1), os.O_RDWR | os.O_NONBLOCK)
+        assert len(pids.read_text().splitlines()) == 3 and _io._readable_tokens(fd) == 0, "s1, a held slot, 2 tokens"
+        distributor = int(pids.read_text().split()[1])
+        os.kill(int(parent), signal.SIGKILL)
+        killed = time.time()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            backends = [int(line.split()[0]) for line in pids.read_text().splitlines()]
+            if not any(map(_alive, [*backends, distributor])) and _io._readable_tokens(fd) == 3:
+                break
+            time.sleep(0.02)
+        time.sleep(0.2)  # where an orphan would start the next pending backend on a freed token
+        starts = [float(t) for t, d in (line.split() for line in log.read_text().splitlines()) if d == "+1"]
+        assert not [t for t in starts if t > killed], f"of {len(starts)} backends, some started after the kill"
+        assert not [p for p in [*backends, distributor] if _alive(p)], "a backend or the distributor outlived lld"
+        assert _io._readable_tokens(fd) == 3, "make -j4 with s1 alone running: 3 tokens in the pool"
+    finally:
+        done.touch()
+        go.touch()
+        if fd >= 0:
+            os.close(fd)
+        mk.wait(timeout=20)
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(mk.pid, signal.SIGKILL)

@@ -15,7 +15,7 @@ a controller final row names 0 of a 2 shortfall      (truncate and rotate both)
 ```
 
 The tail knew it had started over, so it could have withheld the verdict. The trace directory is a read-write bind,
-so a sandbox can replace the ledger. Walk: 9 of seeds 0-999 red with the keep-out released.
+so a sandbox can replace the ledger. Walk: 37 of seeds 0-999 red with the keep-out released (`python3 -m tests.jobserver_harness 0 1000 --release UX-1642`, at 9069a0b7b); an acquire erased before any tail read it is `UX-1643`'s, not this row's.
 
 ## Decomposition
 

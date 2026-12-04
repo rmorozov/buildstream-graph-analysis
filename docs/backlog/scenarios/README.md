@@ -74,7 +74,7 @@ task file, which is the only place it ever lived twice.
 | UX-1581 | [under `hidepid=2` a live holder of another euid is refunded](UX-1581-under-hidepid-a-live-holder-of-another-euid-is-refunded.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1582 | [a scan reads every other-euid `/proc` entry twice](UX-1582-a-scan-reads-every-other-euid-entry-twice.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1583 | [a `release` on a reused key closes the newest hold in the tail and the oldest in the summary](UX-1583-a-release-on-a-reused-key-closes-the-newest-hold-in-the-tail-and-the-oldest-in-the-summary.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-1584 | [a relay row costs every hold open on its key, in both readers](UX-1584-a-relay-row-costs-every-hold-open-on-its-key-in-both-readers.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1584 | [a relay row costs every hold open on its key, in both readers](UX-1584-a-relay-row-costs-every-hold-open-on-its-key-in-both-readers.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1585 | [the harness never compares its ledger readers](UX-1585-the-harness-never-compares-its-ledger-readers.md) | guards | Medium | R4 | 🔴 Not Started |
 | UX-1586 | [a reused key's final row books an exit-paid hold as outstanding](UX-1586-a-reused-keys-final-row-books-an-exit-paid-hold-as-outstanding.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1590 | [a second interrupt in the tracer's status write or copy-out loses the books](UX-1590-a-second-interrupt-in-the-tracers-status-write-or-copy-out-loses-the-books.md) | capture | Medium | R4 | 🔴 Not Started |

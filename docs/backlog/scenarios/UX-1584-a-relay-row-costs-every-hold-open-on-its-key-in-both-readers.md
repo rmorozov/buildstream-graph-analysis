@@ -1,6 +1,6 @@
 # UX-1584: a relay row costs every hold open on its key, in both readers
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1552` | **Found by:** the round-185 breaker on `99a3ac233` (`scale.py`, `scale_close.py`), 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1552` | **Found by:** the round-185 breaker on `99a3ac233` (`scale.py`, `scale_close.py`), 2026-12-04; Codex on PR 374 (P2, `audit.py:112`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

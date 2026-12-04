@@ -47,15 +47,35 @@ These are the session's, recorded in the rows' Outcomes:
 
 ## Measurement
 
-Key figure, as the session's brief gave it (the command and fixture are not in the closer's brief; the session pastes them
-with the gate):
+Command (the guard's reader, run per shape at 200,000 children; peak `sys.getallocatedblocks()` over the read, in a subprocess):
 
-- 200,000 finished children: peak allocated blocks 803,308 under the v1 live-make shape, 22,133 after the change.
-- Flat 313,892 KiB RSS at `096c0fd03`, about 22k blocks.
+```text
+PYTHONPATH=.:tests python3 -c "from tests.unit import test_the_escape_reader_folds_finished_subtrees as t; \
+  print(t._growth_blocks(<tmp dir>, 200000, '<shape>'))"      # also: pytest -q tests/unit/test_the_escape_reader_folds_finished_subtrees.py
+```
+
+Fixture: `READER` in `tests/unit/test_the_escape_reader_folds_finished_subtrees.py`, N finished `cc` children under one auth.
+
+| shape | before | after |
+|---|---|---|
+| flat | 20,987 | 22,111 |
+| live make (a live make between the children and the root) | 803,308 | 22,133 |
+| parents (a shell per child, a ghost each) | 1,836,067 | 69,719 |
+| sandboxes (an invocation per child) | 10,599,925 | 13,989 |
+
+Re-run at the merged head by the integrator: flat 22,112, live make 22,139, parents 69,719, sandboxes 13,989 (a few
+blocks move between runs). The guard's bound is 100,000 at 200,000 children and under 2x for 10x the children.
+
+Flat 313,892 KiB RSS at `096c0fd03`, about 22k blocks.
 
 ## Breaker
 
-A breaker pass on the round diff was running at close. Its row is not in this document; the session adds it.
+One pass on the merged round head (`953e2d438`, sonnet, medium) found two failures and one suspect:
+
+- High: the reader's `ghosts` and finished sandboxes grew without bound (the `parents` and `sandboxes` shapes above);
+  fixed in `db8bb3498` (bounds the reader's ghosts, retires idle sandboxes).
+- Medium: a pool started by a program that is not a make was worded as a make's; fixed in `81b6d2130`.
+- The size cells the two fixes grew were adopted in `52025fb67`.
 
 ## Codex
 
@@ -75,7 +95,7 @@ Not asked at this close. The round PR asks Codex once when marked ready (`dev_co
 
 ## Agents
 
-Ledger rows: `docs/audits/agent-runs.md`, ten rows for round 189 (the breaker and the closer are not in this table). Tokens,
+Ledger rows: `docs/audits/agent-runs.md`, thirteen rows for round 189 (the closer is not in this table). Tokens,
 wall and cost are derived by `dev_track_cost.py --ledger` from each run's transcript; `—` where the tool printed no dollar
 figure (its note: a model with no row in PRICES). Effort is the `effort` each run's metadata records.
 
@@ -91,3 +111,6 @@ figure (its note: a model with no row in PRICES). Effort is the `effort` each ru
 | verifier | opus | high | UX-1556, UX-1549, UX-1565 | UX-1556 PASS, UX-1549 PASS, UX-1565 HOLD | 341k | 38.8 m | $3.62 |
 | verifier | haiku | high | UX-1556, UX-1549, UX-1565 | UX-1556 PASS, UX-1549 PASS, UX-1565 HOLD | 237k | 15.9 m | $0.32 |
 | integrator | opus | high | round 189 integration | merged main and three tracks; README row, findings wording, closed chunk split, size adopt | 384k | 63.5 m | $3.36 |
+| breaker | sonnet | medium | Breaker pass on round 189 diff | 2 found (High, Medium), 1 suspect | 53k | 2.1 m | $0.23 |
+| implementer | opus | high | UX-1565, UX-1561 breaker fixes (resume) | both fixed on the branch | 384k | 20.7 m | $5.30 |
+| integrator | sonnet | high | Finish main catch-up and gate | merged main 997f28a1; closed chunk back at 128 rows; size cells adopted | 63k | 3.9 m | $0.41 |

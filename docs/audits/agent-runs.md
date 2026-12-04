@@ -1145,6 +1145,9 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 189 | verifier | opus-5-5 | UX-1556, UX-1549, UX-1565 verifier | 341k | 52 | 38.8 m | $3.62 | UX-1556 PASS, UX-1549 PASS, UX-1565 HOLD | tracing why C7 stayed green cost most; the Outcome's mutation wording did not say which line it changed |
 | 189 | verifier | haiku-5-5 | UX-1556, UX-1549, UX-1565 verifier | 237k | 47 | 15.9 m | $0.32 | UX-1556 PASS, UX-1549 PASS, UX-1565 HOLD | Acceptance Test numbers changed without a recorded deviation; twin generator needed an exec-after-children arm |
 | 189 | integrator | opus-5-5 | round 189 integration | 384k | 75 | 63.5 m | $3.36 | merged main and three tracks; fixed the README row, findings wording for no-client drivers, closed chunk split, size adopt | — |
+| 189 | breaker | sonnet-5-5 | Breaker pass on round 189 diff (effort medium) | 53k | 12 | 2.1 m | $0.23 | 2 found (reader ghosts and finished sandboxes unbounded, High; a non-make minter worded as a make, Medium), 1 suspect | budget cheap: no fresh differential fuzz of Fold against the frozen classifier, no signal/ENOSPC pass |
+| 189 | implementer | opus-5-5 | UX-1565, UX-1561 breaker fixes (resume, effort high) | 384k | 39 | 20.7 m | $5.30 | both found fixed on the branch (bounds the reader's ghosts; a pool started by a program that is not a make) | re-reading the merged round head's two failures; tokens are the resume's own span (09:51-10:11), the 2809k row ends before it |
+| 189 | integrator | sonnet-5-5 | Finish main catch-up and gate (effort high) | 63k | 30 | 3.9 m | $0.41 | merged main 997f28a1 (rounds 186, review 43), closed/0011.md back to 128 rows, regenerated register, adopted size cells; push-check below | ledger, index and direction rows kept from both sides; transcript read before the push-check ran |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1157,7 +1160,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and fifteen rows already say: a researcher that reads a document
+What the one thousand one hundred and twenty-six rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

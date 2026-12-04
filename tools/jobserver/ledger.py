@@ -230,7 +230,7 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
         if not _held(held, event, holder, tokens):
             continue
         series.append([t_us, sum(held.values())])
-    open_intervals = len(held)
+    open_intervals = _open_rows(held)
     if held and end_us is not None:
         series.append([int(end_us), 0])
     return series, open_intervals
@@ -250,6 +250,11 @@ def _held(held: dict, event: str, holder: tuple, tokens: int) -> bool:
     if relay and held_tokens - tokens > 0:
         held[holder] = held_tokens - tokens
     return True
+
+
+def _open_rows(held: dict) -> int:
+    """The acquire rows `held` leaves open: a relay's tokens, one row each (UX-1553), a wrapper's one."""
+    return sum(tokens if len(holder) > 3 else 1 for holder, tokens in held.items())
 
 
 #: `UX-1524`: events a width series holds back to apply a slightly out-of-order element in `t` order.
@@ -296,7 +301,7 @@ class _Width:
         while self.heap:
             self._apply(*heapq.heappop(self.heap))
         closing = [[int(end_us), 0]] if self.held and end_us is not None else []
-        return (self.points + closing)[:JOBSERVER_SERIES_CAP], self.count + len(closing), len(self.held)
+        return (self.points + closing)[:JOBSERVER_SERIES_CAP], self.count + len(closing), _open_rows(self.held)
 
 
 class LedgerRows:
@@ -734,7 +739,7 @@ def summarize_jobserver_tokens_by_element(
                 late[element].append((event, holder, t, tokens))
     by_element = {
         element: _token_record(
-            states.get(element) or ({}, set(), _Width()),
+            states.get(element) or ({}, set(), _Width(), {}),
             tool_pids.get(element),
             (element_end_us or {}).get(element),
             late.get(element),
@@ -745,27 +750,48 @@ def summarize_jobserver_tokens_by_element(
 
 
 def _token_states(ledger_rows: Iterable, pid_to_element: Optional[dict], tool_pids: dict) -> tuple:
-    """`({element: (tokens-acquired histogram, wrapped tool pids, _Width)}, unmapped)`, in one pass."""
+    """`({element: (tokens-held histogram, wrapped tool pids, _Width, open relays)}, unmapped)`, in one pass.
+    A wrapper's hold is its `acquire`'s tokens; a relay's (UX-1553) the most its rows held open at once."""
     states: dict = {}
     unmapped = 0
     for seq, (element, event, holder, t, tokens) in enumerate(_token_rows(ledger_rows, pid_to_element)):
         if element is None:
             unmapped += 1
             continue
-        state = states.get(element) or states.setdefault(element, ({}, set(), _Width()))
-        if event == "acquire":
+        state = states.get(element) or states.setdefault(element, ({}, set(), _Width(), {}))
+        if len(holder) > 3:
+            _relay_hold(state, event, holder, tokens)
+        elif event == "acquire":
             state[0][tokens] = state[0].get(tokens, 0) + 1
-            if holder[0] in (tool_pids.get(element) or ()):
-                state[1].add(holder[0])
+        if event == "acquire" and holder[0] in (tool_pids.get(element) or ()):
+            state[1].add(holder[0])
         t_us = _t_us(t)
         if t_us is not None:
             state[2].feed(t_us, seq, event, holder, tokens)
+    for acquired, _, _, relays in states.values():
+        for _, peak in relays.values():
+            acquired[peak] = acquired.get(peak, 0) + 1
     return states, unmapped
+
+
+def _relay_hold(state: tuple, event: str, holder: tuple, tokens: int) -> None:
+    """A relay's row summed into `[held, peak]`; a hold ends, booking its peak, when its rows are all released."""
+    acquired, relays = state[0], state[3]
+    if event == "acquire":
+        hold = relays.setdefault(holder, [0, 0])
+        hold[0] += tokens
+        hold[1] = max(hold[1], hold[0])
+    elif holder in relays:
+        hold = relays[holder]
+        hold[0] -= tokens
+        if hold[0] <= 0:
+            acquired[hold[1]] = acquired.get(hold[1], 0) + 1
+            del relays[holder]
 
 
 def _token_record(state: tuple, tools: Optional[set], end_us: Optional[int], late: Optional[list]) -> dict:
     """One element's `jobserver_tokens_by_element` record; `late` holds a disordered element's rows."""
-    acquired, wrapped, width = state
+    acquired, wrapped, width, _ = state
     record: dict = {
         "tokens_held_p50": _median(acquired),
         "tokens_held_max": max(acquired) if acquired else None,

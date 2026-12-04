@@ -437,8 +437,10 @@ quoted from the code that prints it.
 
 **The capture says `PLANE 2 CAPTURED NOTHING`** (`format_untraced_build_warning`,
 `tools/bst_native_build_tracer.py`). The build ran sandbox tasks and the
-hook recorded 0 processes, so `bwrap` never resolved to bga's shim inside
-the build. The message tells you to re-run with `--diagnose`; the next
+hook recorded 0 processes. When no sandbox was attributed, `bwrap` never
+resolved to bga's shim inside the build; when the shim ran, the message
+says so and names the likely cause - a static (busybox-style) sysroot, a
+hook `.so` that failed to load, or an unwritable `BST_TRACE_LOG`. The message tells you to re-run with `--diagnose`; the next
 section reads what that prints.
 
 **The capture stops before the build with `the bwrap shim at <path> ...`**

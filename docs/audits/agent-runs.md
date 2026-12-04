@@ -1121,6 +1121,14 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 184 | implementer | opus-5-5 | UX-1554 breaker fixes + filing UX-1554, UX-1559, UX-1560, UX-1561 | 101529 | 65 | 1522 s | unknown | merged | — |
 | 184 | verifier | haiku-5-5 | UX-1554, UX-1559, UX-1560, UX-1561 | 86118 | 44 | 600 s | unknown | PASS, all hold | blind; effort high |
 | 184 | breaker | opus-5-5 | breaker on b30593ad1 (UX-1554) | 127736 | 53 | 2150 s | unknown | 7 Low reproduced; filed UX-1562, UX-1563, UX-1564 | — |
+| 186 | verifier | opus-5-5 | UX-1535 UX-1537 UX-1558 (effort high) | 64k | 33 | 16 m | unknown | 1535 HOLD (the narrow deferral left a window: a real SIGINT between `except` and the deferral leaked all 9 fds); 1537 PASS; 1558 PASS | sigbroker.py repro the task cites is not on disk; the regression grep pulled dev-tool files that fail in a worktree without fetched records |
+| 186 | verifier | haiku-5-5 | UX-1535 UX-1537 UX-1558 (blind, effort high) | 47k | 12 | 9.8 m | unknown | 1535 HOLD (the row's mutation reddened only a direct test, the pins were held by the retry); 1537 PASS; 1558 PASS | named mutation targets the wrong guard; sigbroker.py absent |
+| 186 | breaker | opus-5-5 | breaker pass 1: UX-1535 UX-1537 UX-1558 | 116k | 67 | 34.1 m | unknown | 7 failures reproduced (5 closed by widening the guard); UX-1590 filed; UX-1591 filed as suspect; M15, M23, M24 now guarded | a timer thread cannot hit microsecond windows; a separate spammer process was needed |
+| 186 | breaker | opus-5-5 | breaker pass 2: UX-1535 UX-1558 (resumed) | 157k | 23 | 17.6 m | unknown | 1 new failure (a signal at the guard's own entry, 14 of 60), fixed and guarded; N2, N10 now guarded; re-runs at 0 of 2000, 0 of 20000, 0 of 1000 | cumulative for the resumed agent, cut once by a 5-hour usage limit at 02:21Z; a sniper process aimed at a CLOCK_MONOTONIC target was needed; ~3 runs lost to timeouts |
+| 186 | breaker | opus-5-5 | breaker pass 3: UX-1535 (resumed) | 27k | 25 | 13.4 m | unknown | 2 failures: an entry interrupt dropped when the block also raised (21 of 80), fixed and guarded; the window before the guard's `try` (8 of 60) left as the row's Out of Scope; one storm suspect unexplained | instrumentation shrank the window it was meant to observe |
+| 186 | breaker | opus-5-5 | breaker pass 4: UX-1535 (resumed) | 9k | 10 | 22 m | unknown | 1 failure: an early interrupt lost when the retried close raised (3 of 580), fixed and guarded; `__exit__`'s loop header 1 of 240 left; a CPython WeakSet callback drops 5 of 580 | a pre-guard window of a few microseconds needs ~100 sniped runs per hit |
+| 186 | researcher | sonnet | architecture review 43 (effort high) | 213k | 113 | 10.1 m | unknown | four rows filed, UX-1592..UX-1595, nothing fixed; UX-1495 shrunk to two sentences | the 283-line protocol page has a guard on its kinds and actions only; the rest was spot-checked |
+| 186 | breaker | opus-5-5 | breaker pass 5: Codex's P2 fix on c122ec1a6 | 9k | 7 | 1.4 m | unknown | 1 failure: the retried restore still left the mask blocked (3 to 10 of 20000) and `_on` in place; fixed by forwarding from a closed guard | a mutant, `closed` before the mask, survives: the window is the swap's own |
 | 191 | implementer | opus-5-5 | UX-1640 harness, with UX-1641 and UX-1642 (three sittings, summed) | 486821 | unknown | 5129 s | unknown | complete; closed this round | three sittings: 271218 tokens / 2192 s, 73064 / 1999 s, 142539 / 938 s; the later sittings also touched UX-1643..UX-1646 |
 | 191 | verifier | opus-5-5 | UX-1640 verifier, UX-1641, UX-1642 | 101710 | unknown | 942 s | unknown | HOLD | — |
 | 191 | verifier | haiku-5-5 | UX-1640 verifier | 73045 | unknown | 537 s | unknown | HOLD | — |
@@ -1139,7 +1147,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and five rows already say: a researcher that reads a document
+What the one thousand one hundred and thirteen rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

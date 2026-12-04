@@ -926,9 +926,7 @@ class Harness:
     unfaulted: frozenset = frozenset()
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
-    kept_out: frozenset = frozenset(
-        {"UX-1534", "UX-1535", "UX-1545", "UX-1552", "UX-1555", "UX-1558", "UX-1641", "UX-1642", "UX-1643"}
-    )
+    kept_out: frozenset = frozenset({"UX-1534", "UX-1545", "UX-1552", "UX-1555", "UX-1641", "UX-1642", "UX-1643"})
 
     def _fault(self, actor):
         rng = self.rng
@@ -951,7 +949,7 @@ class Harness:
     def _interruptible(self, actor):
         """Kept out by its row's signature: a second interrupt while the first is handled (`UX-1535`) - in the
         step it landed in, or at the handler's set - else a first one in the last worker's step (`UX-1558`)."""
-        handler = actor.site == "set" and actor.frame.f_code.co_qualname == "PoolShutdown.stop"
+        handler = actor.site == "set" and actor.frame.f_code.co_qualname == "_completed"
         if handler or any(actor.inside("PoolShutdown._step", loop=loop) for loop in self.interrupted_loops):
             return "UX-1535" not in self.kept_out
         owner = "broker" if self.broker is not None else "pool"

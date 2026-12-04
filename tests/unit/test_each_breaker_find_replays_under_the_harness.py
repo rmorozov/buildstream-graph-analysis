@@ -53,7 +53,7 @@ def _two_holds_then_the_report_between_its_passes(harness):
     assert len(harness.snapshots) == 1
 
 
-def test_1558_a_sigint_inside_broker_stop_leaves_a_reason_naming_a_row_that_never_comes(tmp_path, monkeypatch):
+def test_1558_a_sigint_inside_broker_stop_leaves_a_final_row_naming_itself(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, "UX-1558")
     _holder(harness, tokens=2)
 
@@ -61,33 +61,31 @@ def test_1558_a_sigint_inside_broker_stop_leaves_a_reason_naming_a_row_that_neve
         return "interrupt" if actor.site == "join" and actor.inside("Broker.stop") else None
 
     harness.stop(fault=at_the_brokers_join)
-    with _open_defect("UX-1558", "defers its verdict to the broker's final row, which never comes"):
-        harness.close()
+    harness.close()
     assert [type(exc) for _name, exc in harness.raised] == [KeyboardInterrupt]
 
 
-def test_1535_a_second_interrupt_inside_close_leaves_every_fd_open(tmp_path, monkeypatch):
+def test_1535_a_second_interrupt_inside_close_still_closes_every_fd(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, "UX-1535", AB, admission=True)
     harness.stop()
-    with _open_defect("UX-1535", r"fds \[\d+(, \d+){4}\] never closed"):
-        harness.close(interrupts=(0, 1))  # its identity pass's first `_fd_identity`, then its `finally`'s first close
+    harness.close(interrupts=(0, 5))  # its identity pass's first `_fd_identity`, then the first of its five closes
     assert [where for _name, where in harness.interrupts] == [
-        ("PoolShutdown.close", "_fd_identity"),
-        ("PoolShutdown.close", "os.close"),
+        ("PoolShutdown._close", "_fd_identity"),
+        ("PoolShutdown._close", "os.close"),
     ]
+    assert [type(exc) for _name, exc in harness.raised] == [KeyboardInterrupt]  # deferred to the close's end
 
 
-def test_1535_a_second_interrupt_in_stops_handler_leaves_the_worker_running(tmp_path, monkeypatch):
+def test_1535_a_second_interrupt_in_stops_handler_still_stops_the_worker(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, "UX-1535")
 
     def twice(actor):  # a double Ctrl-C: the controller's own `_stop.set()`, then the handler's set of it
-        handler = actor.site == "set" and actor.frame.f_code.co_qualname == "PoolShutdown.stop"
+        handler = actor.site == "set" and actor.frame.f_code.co_qualname == "_completed"
         first = actor.site == "set" and actor.inside("PoolController.stop")
         return "interrupt" if (first or handler) and len(harness.interrupts) < 2 else None
 
     harness.stop(fault=twice)
-    with _open_defect("UX-1535", "controller runs on 2000 steps after close: no stop reached it"):
-        harness.close()
+    harness.close()
     assert len(harness.interrupts) == 2
 
 

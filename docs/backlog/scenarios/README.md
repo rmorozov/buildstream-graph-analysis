@@ -65,14 +65,12 @@ task file, which is the only place it ever lived twice.
 | UX-1548 | [the 16-core three-arm subpool measurement (ceiling, widen, adaptive) is pending](UX-1548-the-16-core-three-arm-subpool-measurement-ceiling-widen-adaptive-is-pending.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1549 | [samurai under meson has no jobserver client, and its children inherit the root auth](UX-1549-samurai-under-meson-has-no-jobserver-client-and-its-children-inherit-the-root-auth.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1550 | [the hook writes a process's opens only at exit, so opens made before an exec are lost](UX-1550-the-hook-writes-a-process-s-opens-only-at-exit-so-opens-made-before-an-exec-are-lost.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-1551 | [the ninja auth append in common.sh pushes MAKEFLAGS past the exec limit, so wrapped ninja exits 126](UX-1551-the-ninja-auth-append-in-common-sh-pushes-makeflags-past-the-exec-limit-so-wrapped-ninja-exits-126-where-bare-ninja-runs.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1552 | [a reused pid in one sandbox reads closed in the holder tail and open in the holds summary](UX-1552-a-reused-pid-in-one-sandbox-reads-closed-in-the-holder-tail-and-open-in-the-holds-summary.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1553 | [a relay's hold stats read one token per row while it holds N-1](UX-1553-a-relay-s-hold-stats-read-one-token-per-row-while-it-holds-n-1.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1555 | [a ledger appended or rotated between the two passes changes the hold pairing](UX-1555-a-ledger-appended-or-rotated-between-the-two-passes-changes-the-hold-pairing.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1556 | [width_used misses a ninja not named ninja and work beside a background sub-make](UX-1556-width-used-misses-a-ninja-not-named-ninja-and-work-beside-a-background-sub-make.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1557 | [the relay prints st_ino as unsigned long, so a 64-bit inode is cut on 32-bit targets](UX-1557-the-relay-prints-st-ino-as-unsigned-long-so-a-64-bit-inode-is-cut-on-32-bit-targets.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1558 | [a SIGINT inside Broker.stop leaves the books with no verdict and a reason naming a row that never comes](UX-1558-a-sigint-inside-broker-stop-leaves-the-books-with-no-verdict-and-a-reason-naming-a-row-that-never-comes.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1560 | [the serial fallback drops the pool's auth, so a nested make mints its own pool](UX-1560-the-serial-fallback-drops-the-pool-s-auth-so-a-nested-make-mints-its-own-pool.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1561 | [is_relay grants a cut wrapper but not an unread one, so a nested relay's make reads as an escape](UX-1561-is-relay-grants-a-cut-wrapper-but-not-an-unread-one-so-a-nested-relay-s-make-reads-as-an-escape.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1564 | [a trace record can claim argv=whole over a missing command](UX-1564-a-trace-record-can-claim-argv-whole-over-a-missing-command.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1565 | [the escape reader holds every finished process until the log ends](UX-1565-the-escape-reader-holds-every-finished-process-until-the-log-ends.md) | capture | Medium | R4 | 🔴 Not Started |
@@ -80,6 +78,7 @@ task file, which is the only place it ever lived twice.
 | UX-1630 | [bga_json and bga_chunk still copy the rest once per special character](UX-1630-bga-json-and-bga-chunk-still-copy-the-rest-once-per-special-character.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1631 | [a wrapper sources _common.sh under its tool's argv, and bash pays quadratic time for it](UX-1631-a-wrapper-sources-common-sh-under-its-tools-argv-and-bash-pays-quadratic-time-for-it.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1632 | [a command-line MAKEFLAGS assignment carries a width the wrapper does not read](UX-1632-a-command-line-makeflags-assignment-carries-a-width-the-wrapper-does-not-read.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1635 | [the ninja auth append can pass ARG_MAX on the whole environment](UX-1635-the-ninja-auth-append-can-pass-arg-max-on-the-whole-environment.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

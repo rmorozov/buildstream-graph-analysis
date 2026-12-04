@@ -166,8 +166,21 @@ bga_trusted() {
         fifo:?*) [ -p "${1#fifo:}" ] ;;
         *,*)
             # Both ends must be one pipe: a reused number may name an unrelated one.
-            [ -p /dev/fd/"${1%%,*}" ] && [ -p /dev/fd/"${1#*,}" ] &&
-                [ /dev/fd/"${1%%,*}" -ef /dev/fd/"${1#*,}" ]
+            if [ -d /dev/fd/ ]; then
+                [ -p /dev/fd/"${1%%,*}" ] && [ -p /dev/fd/"${1#*,}" ] &&
+                    [ /dev/fd/"${1%%,*}" -ef /dev/fd/"${1#*,}" ]
+            elif [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ]; then
+                # UX-1560: no /proc - the helper fstats the fds; `reopen failed` is a pool it cannot reopen.
+                bga_t=$(printf '\t.') bga_n='
+'
+                case $bga_n$(MAKEFLAGS="--jobserver-auth=$1" "$BGA_TOKEN" check 2>/dev/null)$bga_n in
+                    *"${bga_n}verdict${bga_t%.}trusted$bga_n"* | *"${bga_n}verdict${bga_t%.}reopen failed$bga_n"*) ;;
+                    *) false ;;
+                esac
+            else
+                echo "bga: $bga_tool: /dev/fd unusable and no token helper: the pool $1 is unchecked, not relayed" >&2 || :
+                false
+            fi
             ;;
         *) return 1 ;;
     esac
@@ -574,6 +587,34 @@ bga_launch() {
     exec "$real" "$@" $bga_wflags
 }
 
+# bga_bytes <s>, in a subshell (it sets LC_ALL): its length in bytes, which is what execve counts.
+bga_bytes() {
+    LC_ALL=C
+    printf '%s' "${#1}"
+}
+
+# UX-1551: MAKEFLAGS plus ninja's auth, within execve's MAX_ARG_STRLEN (131072 bytes with `MAKEFLAGS=` and the NUL).
+# Past it: as given when no variable holds an auth word (ninja's last is ours), else the earlier auth words dropped;
+# still past it, ninja runs on MAKEFLAGS as bare ninja would, and stderr says so.
+bga_ninja_auth() {
+    bga_mf="$MAKEFLAGS --jobserver-auth=$auth"
+    [ "$(bga_bytes "$bga_mf")" -gt 131061 ] || { export MAKEFLAGS="$bga_mf"; return 0; }
+    bga_head=${MAKEFLAGS%% -- *}
+    case ${MAKEFLAGS#"$bga_head"} in *--jobserver-auth=* | *--jobserver-fds=*) ;; *) return 0 ;; esac
+    bga_mf= bga_glob=
+    case $- in *f*) ;; *) bga_glob=1; set -f ;; esac
+    for bga_w in $bga_head; do
+        case $bga_w in --jobserver-auth=* | --jobserver-fds=*) ;; *) bga_mf="$bga_mf $bga_w" ;; esac
+    done
+    [ -z "$bga_glob" ] || set +f
+    bga_mf="${bga_mf# }${MAKEFLAGS#"$bga_head"} --jobserver-auth=$auth"
+    if [ "$(bga_bytes "$bga_mf")" -gt 131061 ]; then
+        echo "bga: $bga_tool: MAKEFLAGS and our auth pass execve's 131072-byte string limit: ninja reads MAKEFLAGS as given" >&2 || :
+        return 0
+    fi
+    export MAKEFLAGS="$bga_mf"
+}
+
 # `flag_style` is `threads` (--threads=N), `dashj` (-j N), `flto` (UX-880)
 # or `isolate` (UX-1337) - the last two are not token-holders at all.
 bga_run_wrapped() {
@@ -655,7 +696,7 @@ bga_run_wrapped() {
         case $auth in fifo:*) ;; *) bga_client=0 ;; esac
         # ninja 1.13 reads MAKEFLAGS' last auth, past `--` too (UX-1513); make reads a variable there, so ours goes last.
         if [ "$bga_client" = 1 ]; then
-            case " $MAKEFLAGS " in *" -- "*) export MAKEFLAGS="$MAKEFLAGS --jobserver-auth=$auth" ;; esac
+            case " $MAKEFLAGS " in *" -- "*) bga_ninja_auth ;; esac
         fi
         # UX-1316: the pre-1.13 community patch (ninja PR #1140) is a client of an fd pair only, named nowhere but its binary.
         if [ "$bga_client" = 0 ] && LC_ALL=C grep -q 'ignoring GNU make jobserver' "$real" 2>/dev/null; then
@@ -928,9 +969,22 @@ bga_run_make() {
     eval "set -- $(bga_make_refs "$@")"
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
-        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw runs serial" >&2
         bga_ledger unavailable || :
-        exec "$real" -j1 "$@"
+        # A make before 4.4 stops on a fifo auth and sh has no open that neither creates nor blocks: serial.
+        case $auth in
+            fifo:*)
+                case $("$real" --help 2>/dev/null) in
+                    *jobserver-style*) ;;
+                    *)
+                        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}), no fifo auth in this make: -j$bga_mw runs serial" >&2 || :
+                        exec "$real" -j1 "$@" ;;
+                esac ;;
+        esac
+        # UX-1560: -j1 would drop the auth for the subtree; without -jN make joins the pool, uncapped.
+        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw not applied, joining the pool uncapped" >&2 || :
+        # No `as` without the helper: $(MAKE) is argv[0], a path past the wrapper, unless MAKE names it (env beats default).
+        export MAKE="${MAKE:-$bga_tool}"
+        exec "$real" "$@"
     fi
     exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"
 }

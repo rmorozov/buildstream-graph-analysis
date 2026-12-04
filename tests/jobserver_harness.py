@@ -584,9 +584,9 @@ class Harness:
         foreign = int(entry[1]) in self.foreign or box is not None and box.foreign
         return types.SimpleNamespace(st_uid=OTHER_UID if foreign else UID)  # a non-dumpable one's dir stays its own
 
-    def _read_rows(self, path, offset):
+    def _read_rows(self, path, cursor):
         """The real `_read_rows`; after a good read of the decisions file, no complete row in it went unread."""
-        read = self._real_read_rows(path, offset)
+        read = self._real_read_rows(path, cursor)
         if read is not None and path == self.decisions and self._me() is not None and os.path.exists(path):
             self.read_rows.update(json.dumps(row, sort_keys=True) for row in read[0] if row is not None)
             with builtins.open(path, "rb") as handle:
@@ -596,7 +596,7 @@ class Harness:
                 skipped = [row for row in skipped if not self.row_gen.get(json.dumps(row, sort_keys=True), 0)]
             if skipped:
                 self.violations.append(
-                    f"the broker's decisions read at offset {offset} skipped {len(skipped)} complete row(s), the"
+                    f"the broker's decisions read at offset {cursor.offset} skipped {len(skipped)} complete row(s), the"
                     f" first {skipped[0].get('element')}'s: its offset outlived a truncate"
                 )
         return read
@@ -717,7 +717,7 @@ class Harness:
         elif kind == "create" and not os.path.exists(path):
             builtins.open(path, "w").close()
         elif kind == "regrow":
-            readers = [self.broker._decisions_offset] if path == self.decisions and self.broker else []
+            readers = [self.broker._decisions_at.offset] if path == self.decisions and self.broker else []
             tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
             readers += [tail.offset for tail in tails] if path == self.ledger else []
             while True:

@@ -1,6 +1,6 @@
 # UX-1591: opening the pool under a signal storm once read an empty seed
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** none | **Found by:** the round-186 breaker (`poolspam.py`, first version), 1 occurrence | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** none | **Found by:** the round-186 breaker (`poolspam.py`, first version), 1 occurrence | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — suspect, unreproduced
 

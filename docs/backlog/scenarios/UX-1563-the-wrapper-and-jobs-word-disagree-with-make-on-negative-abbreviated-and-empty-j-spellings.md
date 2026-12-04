@@ -51,7 +51,7 @@ Leading whitespace before a width (`UX-1559`); the trace framing (`UX-1564`); th
 match make's rc and MAKEFLAGS; `-j ''` is rc 2 in the wrapper as in make. Parity sweep rows for each. Mutation: the
 negative-wrap branch dropped in `bga_make_jval` (red).
 
-## Outcome (round 185, 2026-12-04) — 🟢 Done
+## Outcome (round 190, 2026-12-04) — 🟢 Done
 
 **Premise:** held — measured on make 4.4.1 (`compat_clients.PINS["make"]`), the ground truth taken.
 

@@ -63,7 +63,7 @@ A 131000-letter cluster and a 32000-argument `-j8` run under dash and bash each 
 (figure set on the first run and pasted), and the time ratio between 10k and 30k letters stays under 4x.
 Mutation: the per-letter `${bga_rest#?}` copy restored at `:709-711` (red).
 
-## Outcome (round 185, 2026-12-04) — 🟢 Done
+## Outcome (round 190, 2026-12-04) — 🟢 Done
 
 **Premise:** held — the cluster cut and the argument scan were quadratic; measured on this host, slower than the
 breaker's.

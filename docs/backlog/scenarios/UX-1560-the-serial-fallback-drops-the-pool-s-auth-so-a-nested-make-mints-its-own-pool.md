@@ -39,7 +39,7 @@ A pool the build never had; the relay's width arithmetic.
 `notoken.py`, `unread_fifo.py` and `flat_real.py` shapes: peak ≤ 4 under a pool of 4. Mutation: the fallback's
 `-j1` back (red).
 
-## Outcome (round 185, 2026-12-04) — 🟢 Done
+## Outcome (round 190, 2026-12-04) — 🟢 Done
 
 **Premise:** held — each of the three shapes ran 8 wide under a pool of 4, on make 4.4.1 and 4.2.1 alike.
 

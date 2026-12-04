@@ -36,7 +36,7 @@ Ninja's own argument parsing; make, which reads the auth from `MAKEFLAGS` before
 `big.py` at 131,001 characters exits 0 wrapped, as bare does. Mutation: restore the unbounded append, and wrapped exits 126
 (red).
 
-## Outcome (round 185, 2026-12-04) — 🟢 Done
+## Outcome (round 190, 2026-12-04) — 🟢 Done
 
 **Premise:** held — at 131,001 characters bare ninja ran and wrapped ninja exited 126.
 

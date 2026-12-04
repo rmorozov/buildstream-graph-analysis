@@ -38,7 +38,7 @@ Widths make itself rejects; the `UX-1554` framing.
 `-j' 8'` and `--jobs=' +08'` under a pool of 4: peak ≤ 4, relay rows written; parity sweep rows for each
 whitespace spelling. Mutation: the wrapper's whitespace skip dropped (red).
 
-## Outcome (round 185, 2026-12-04) — 🟢 Done
+## Outcome (round 190, 2026-12-04) — 🟢 Done
 
 **Premise:** held — make 4.4.1 skips the six C-locale spaces before a width; the wrapper and `jobs_word` did not.
 

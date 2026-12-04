@@ -1,7 +1,8 @@
 """UX-1640: the breaker finds since round 182 that `tests/jobserver_harness.py` could not reach - an interrupt in
 teardown, a decisions file or ledger changed under its reader, the holds report beside the holder tail - each a
 named schedule of the real actors. Every one is a still-open row, pinned at the harness's `Violation` naming it and
-kept out of the walk by that row's id (`Harness.kept_out`); fixed, its pin is flipped to assert the schedule passes.
+kept out of the walk by that row's signature (`Harness.kept_out`), which its pin releases; fixed, the pin is flipped
+to assert the schedule passes.
 """
 
 import contextlib
@@ -10,12 +11,16 @@ import re
 import pytest
 
 from tests.jobserver_harness import Harness, Violation
+from tests.unit import test_the_pool_never_holds_more_than_its_ceiling as walk_tests
 
 A, AB = ("a.bst",), ("a.bst", "b.bst")
 
 
-def _harness(tmp_path, monkeypatch, elements=A, **kwargs):
-    return Harness(tmp_path, monkeypatch, elements=elements, **{"ceiling": 4, "admission": False} | kwargs)
+def _harness(tmp_path, monkeypatch, row, elements=A, **kwargs):
+    """A harness with `row`'s keep-out released: its pin judges what the walk excuses."""
+    harness = Harness(tmp_path, monkeypatch, elements=elements, **{"ceiling": 4, "admission": False} | kwargs)
+    harness.kept_out -= {row}
+    return harness
 
 
 @contextlib.contextmanager
@@ -48,7 +53,7 @@ def _two_holds_then_the_report_between_its_passes(harness):
 
 
 def test_1558_a_sigint_inside_broker_stop_leaves_a_reason_naming_a_row_that_never_comes(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch)
+    harness = _harness(tmp_path, monkeypatch, "UX-1558")
     _holder(harness, tokens=2)
 
     def at_the_brokers_join(actor):
@@ -61,7 +66,7 @@ def test_1558_a_sigint_inside_broker_stop_leaves_a_reason_naming_a_row_that_neve
 
 
 def test_1535_a_second_interrupt_inside_close_leaves_every_fd_open(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch, AB, admission=True)
+    harness = _harness(tmp_path, monkeypatch, "UX-1535", AB, admission=True)
     harness.stop()
     with _open_defect("UX-1535", r"fds \[\d+(, \d+){4}\] never closed"):
         harness.close(interrupts=(0, 1))  # its identity pass's first `_fd_identity`, then its `finally`'s first close
@@ -72,12 +77,12 @@ def test_1535_a_second_interrupt_inside_close_leaves_every_fd_open(tmp_path, mon
 
 
 def test_1535_a_second_interrupt_in_stops_handler_leaves_the_worker_running(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch)
+    harness = _harness(tmp_path, monkeypatch, "UX-1535")
 
-    def twice(actor):  # the controller's own `_stop.set()`, then the handler's set of it
+    def twice(actor):  # a double Ctrl-C: the controller's own `_stop.set()`, then the handler's set of it
         handler = actor.site == "set" and actor.frame.f_code.co_qualname == "PoolShutdown.stop"
         first = actor.site == "set" and actor.inside("PoolController.stop")
-        return "interrupt" if first or handler else None
+        return "interrupt" if (first or handler) and len(harness.interrupts) < 2 else None
 
     harness.stop(fault=twice)
     with _open_defect("UX-1535", "controller runs on 2000 steps after close: no stop reached it"):
@@ -85,22 +90,30 @@ def test_1535_a_second_interrupt_in_stops_handler_leaves_the_worker_running(tmp_
     assert len(harness.interrupts) == 2
 
 
-def test_1545_a_decisions_file_truncated_then_regrown_past_the_offset_loses_its_rows(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch, AB, ceiling=5)
+@pytest.mark.parametrize("where", ["at the read", "between two polls"])
+def test_1545_a_decisions_file_truncated_then_regrown_past_the_offset_loses_its_rows(tmp_path, monkeypatch, where):
+    harness = _harness(tmp_path, monkeypatch, "UX-1545", AB, ceiling=5)
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
     harness.tick("broker")  # a.bst's row read: the offset past it
-    harness.run_to("broker", "open", "_read_rows", fault="truncate")  # length 0, the same inode
+    if where == "at the read":
+        harness.run_to("broker", "open", "_read_rows", fault="truncate")  # length 0, the same inode
+    else:
+        harness.file_fault(harness.decisions, "truncate")  # no read sees it shorter than its offset
     harness.start_sandbox("b.bst")
     harness.admit("b.bst", via=None)  # its row at byte 0
     with _open_defect("UX-1545", r"decisions read at offset \d+ skipped \d+ complete row\(s\), the first b.bst's"):
-        harness.run_to("broker", "open", "_read_rows", fault="regrow")
+        if where == "at the read":
+            harness.run_to("broker", "open", "_read_rows", fault="regrow")
+        else:
+            harness.file_fault(harness.decisions, "regrow")
+            harness.tick("broker")
 
 
 def test_1555_a_ledger_rotated_between_the_reports_passes_reads_as_neither_file(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch, solo=True)
+    harness = _harness(tmp_path, monkeypatch, "UX-1555", solo=True)
     _two_holds_then_the_report_between_its_passes(harness)
-    harness.file_fault(harness.ledger, "rotate")
+    harness.file_fault(harness.ledger, "rotate")  # renamed away: the next row makes the path again
     first = _holder(harness)
     _holder(harness)  # two holds open at once in the new file; the first ends
     harness.finish_client(first)
@@ -110,9 +123,9 @@ def test_1555_a_ledger_rotated_between_the_reports_passes_reads_as_neither_file(
         harness.finish("report")
 
 
-def test_1552_a_reused_pid_in_one_sandbox_reads_closed_in_the_tail_and_open_in_the_summary(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch, ceiling=5)
-    harness.kept_out -= {"UX-1552"}
+@pytest.mark.parametrize("end", ["closed", "release"])
+def test_1552_a_reused_pid_in_one_sandbox_reads_closed_in_the_tail_and_open_in_the_summary(tmp_path, monkeypatch, end):
+    harness = _harness(tmp_path, monkeypatch, "UX-1552", ceiling=5)
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
     harness.tick("broker")  # granted 3
@@ -121,32 +134,52 @@ def test_1552_a_reused_pid_in_one_sandbox_reads_closed_in_the_tail_and_open_in_t
     harness.sandboxes["a.bst"].next_pid = dead.pid  # the sandbox's pid namespace hands its pid out again
     reuse = _holder(harness, "a.bst")
     assert reuse.key == dead.key
-    harness.exit_sandbox("a.bst")
-    harness.tick("broker")  # the `.done`: one `closed` row, the key's 1 token
+    if end == "closed":
+        harness.exit_sandbox("a.bst")
+        harness.tick("broker")  # the `.done`: one `closed` row, the key's 1 token
+    else:
+        harness.finish_client(reuse)  # walk seed 110: two acquires, one release
     with _open_defect("UX-1552", r"reads closed in the holder tail and 1 open in the holds summary"):
         harness.report_check()
 
 
 def test_1641_a_second_report_pass_that_cannot_open_the_ledger_reads_every_peak_as_0(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch, solo=True)
+    harness = _harness(tmp_path, monkeypatch, "UX-1641", solo=True)
     _two_holds_then_the_report_between_its_passes(harness)
     with _open_defect("UX-1641", r"peak_holders \{'make': 0\}, each pass's file alone \[\{'make': 1\}, \{\}\]"):
         harness.resume("report", "EIO")
         harness.finish("report")
 
 
-@pytest.mark.parametrize("kind", ["truncate", "rotate"])
+@pytest.mark.parametrize("kind", ["truncate", "rotate", "before any read"])
 def test_1642_a_ledger_replaced_under_the_audit_drops_a_dead_holder_from_the_final_row(tmp_path, monkeypatch, kind):
-    harness = _harness(tmp_path, monkeypatch, solo=True)
+    harness = _harness(tmp_path, monkeypatch, "UX-1642", solo=True)
     holder = _holder(harness, tokens=2)
-    harness.tick("audit")  # its acquire read: the tail holds it
+    if kind == "before any read":
+        harness.file_fault(harness.ledger, "truncate")  # its acquire row gone before the tail read it
+    else:
+        harness.tick("audit")  # its acquire read: the tail holds it
     harness.kill(holder)
-    harness.run_to("audit", "open", "refresh", fault=kind)  # the tail starts over on what it finds
+    if kind != "before any read":
+        harness.run_to("audit", "open", "refresh", fault=kind)  # the tail meets it shorter, or missing
+        harness.file_fault(harness.ledger, "create")
     with _open_defect("UX-1642", "a controller final row names 0 of a 2 shortfall"):
         harness.stop()
 
 
+def test_1642_a_release_row_a_truncate_took_is_never_refunded(tmp_path, monkeypatch):
+    """Walk seed 294 under a fix that keeps the tail's holders across a restart: one that released is paid again."""
+    harness = _harness(tmp_path, monkeypatch, "UX-1642", solo=True)
+    holder = _holder(harness, tokens=2)
+    harness.tick("audit")  # its acquire read: the tail holds it
+    harness.finish_client(holder)  # its release row, its tokens home, its exit
+    harness.file_fault(harness.ledger, "truncate")  # the release row gone before the tail read it
+    harness.tick("audit")
+    harness.stop()
+    assert harness.refund == {}, "UX-1642's fix may not keep a holder whose release row the truncate took"
+
+
 def test_each_row_kept_out_of_the_walk_has_its_pin():
-    pins = [name for name in globals() if name.startswith("test_")]
+    pins = [name for module in (globals(), vars(walk_tests)) for name in module if name.startswith("test_")]
     unpinned = {row for row in Harness.kept_out if not any(pin.startswith(f"test_{row[3:]}_") for pin in pins)}
     assert unpinned == set(), "a row kept out of the walk needs the schedule that replays it"

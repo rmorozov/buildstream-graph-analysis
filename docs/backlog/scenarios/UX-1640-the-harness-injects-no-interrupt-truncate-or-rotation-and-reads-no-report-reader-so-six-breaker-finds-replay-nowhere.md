@@ -53,68 +53,76 @@ schedule passes - red); drop the report check (the `UX-1552` schedule passes - r
 
 ```text
 $ git show 4e90d211f:tests/jobserver_harness.py | grep -cE "KeyboardInterrupt|truncate|rotate|summarize_jobserver_holds"
-0          # no interrupt, no file fault, no report reader: none of the six rows has a schedule to replay in
-$ python3 old/72a6d6d18 walk seed 94 (scratch tree, the walk's books at the failure)
-a controller final row names 0 of a 6 shortfall    # ('c', 0): pid 5 in sandbox 3002/4026532002 acquired 3 and died;
-                                                   # n.bst's sandbox reused 3002 + the ns, its pid 5 acquired 1, released
+0
+$ git archive 72a6d6d18 tools tests | tar -x -C D; cd D; python3 -c '... walk(tmp, monkeypatch, 94)'
+94 Violation a controller final row names 0 of a 6 shortfall
 ```
 
-Seeds 94 (72a6d6d18), 1133 and 1717 (6e27c8abf) are all that shape: a vault-bound sandbox holder (`('c', n)`) whose
-(pid, inv, pidns) the next sandbox's first wrapper reuses whole - `UX-1534`'s window, which `test_1534_*` pins under
-the broker. No host wrapper is involved; 2056 is green at 72a6d6d18. So `UX-1544` has no schedule of its own here.
+Seed 94's `('c', 0)` is a vault-bound sandbox holder whose (pid, inv, pidns) the next sandbox reuses whole:
+`UX-1534`'s window, as lane 1 found. `UX-1544` gets no schedule of its own; `test_1534_*` pins it.
 
 ### The close, measured
 
 ```text
-$ python3 -m pytest -q tests/unit/test_each_breaker_find_replays_under_the_harness.py     # at 096c0fd03's tools/
-10 passed    # each pin meets its Violation:
-UX-1558  a controller final row defers its verdict to the broker's final row, which never comes: no broker final
-         row, no broker-stop error row
-UX-1535  fds [3, 4, 5, 6, 7] never closed                         (a second interrupt in close's `finally`)
-UX-1535  controller runs on 2000 steps after close: no stop reached it   (a second one before the handler's set)
-UX-1545  the broker's decisions read at offset 115 skipped 1 complete row(s), the first b.bst's
-UX-1552  holder key (5, '3001', 'pid:[4026532001]') reads closed in the holder tail and 1 open in the holds summary
-UX-1555  the holds report reads as no file its passes opened: peak_holders {'make': 2}, each pass's file alone
-         [{'make': 1}, {'make': 1}]                                (rotated between the passes)
-UX-1641  ... peak_holders {'make': 0}, each pass's file alone [{'make': 1}, {}]   (the second pass's open fails)
-UX-1642  a controller final row names 0 of a 2 shortfall           (truncate, rotate: the tail starts over)
-$ python3 -m tests.jobserver_harness 0 1000   (4 processes, the walk with every new fault on)
+$ python3 -m pytest -q -p no:randomly tests/unit/test_each_breaker_find_replays_under_the_harness.py   (x3)
+14 passed in 0.83s / 0.66s / 0.69s       each pin meets its own row's Violation
+$ python3 -m pytest -q -p no:randomly tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py   (x3)
+95 passed in 5.83s / 6.04s / 6.08s       MEDIUM, as before
+$ python3 -m tests.jobserver_harness A B --landed      (A-B = 0-250, 250-500, 500-750, 750-1000; summed)
 0 red of 1000
-$ stats over seeds 0-199: stop interrupted 78 (86 interrupts, 8 seeds two), close interrupted 60, report ran 106,
-  1118 report checks, 16 regrows; a sandbox's reaped pid is handed out again in it (new: `Sandbox.reaped`)
+stop interrupt=689, stop again=430, close interrupt=279, report=515, report check=5616,
+truncate ledger=445 decisions=375, regrow ledger=456 decisions=346, rotate ledger=461 decisions=335,
+create ledger=226 decisions=206
+$ python3 -m tests.jobserver_harness 0 20 --landed     (the tier's seeds; the reach test asserts every kind >= 1)
+0 red of 20     fewest: close interrupt=3, create decisions=5, rotate decisions=6, create ledger=6
 ```
 
-Each still-open row is kept out of the walk by id (`Harness.kept_out`); released alone over seeds 0-999 it reddens
-`UX-1535` 9, `UX-1552` 1, `UX-1555` 32, `UX-1641` 11, `UX-1642` 9; over 0-299 `UX-1545` 16, `UX-1558` 89. The walk file
-reads 6.60 / 6.63 / 6.09 s against 4.78 / 4.96 / 5.06 s at its base on one host (MEDIUM); the site walk needs 41 seeds.
-The new file reads 0.35 s (small, unlisted). `dev_touching.py --base 4e90d211f`: 60 files, 3321 passed, 4 skipped.
+The keep-out is each row's own signature (`Harness.kept_out`), not its fault kind; released one at a time
+(`... A B --release UX-NNNN`, same four ranges), each reddens only its own message:
 
-### Mutations (pins red of 10; reverted from a copy, `git diff --stat -- tools` empty after)
+| released | red of 1000 | message |
+|---|---|---|
+| `UX-1534` | 1 | seed 869: a controller final row names 1 of a 8 shortfall (in-sandbox pid reuse) |
+| `UX-1535` | 10 | admission 6, controller 4: runs on 2000 steps after close: no stop reached it |
+| `UX-1545` | 316 | the broker's decisions read at offset N skipped N complete row(s) |
+| `UX-1552` | 1 | seed 869: holder key ... reads closed in the holder tail and 1 open in the holds summary |
+| `UX-1555` | 31 | the holds report reads as no file its passes opened (pass generations differ) |
+| `UX-1558` | 356 | 168 defers its verdict to the broker's final row; 188 the books end with no verdict |
+| `UX-1641` | 13 | the holds report reads as no file its passes opened (a pass's open failed) |
+| `UX-1642` | 49 | a controller (41) / broker (8) final row names N of an N shortfall |
 
-| # | mutation | red | message |
-|---|---|---|---|
-| A1 | the interrupt fault a no-op | 1558, 1535 x2 | `UX-1558 fixed? Its schedule passes: flip this pin` |
-| A2 | `truncate` keeps the length | 1545, 1642[truncate] | `UX-1545 fixed? ...` |
-| A3 | `report_check` returns at once | 1552 | `UX-1552 fixed? ...` |
-| P1 | `rotate` a no-op | 1555, 1642[rotate] | `UX-1555 fixed? ...` |
-| P2 | the report's two-pass judgement dropped | 1555, 1641 | `UX-1641 fixed? ...` |
-| P3 | `_judge_final`'s shortfall rule dropped | 1642 x2 | `UX-1642 fixed? ...` |
-| P4 | close's run-out dropped | 1535 (stop) | another Violation: the books end with no verdict and no reason |
-| P5 | a kept-out id with no pin (`UX-1649`) | the registry test | a row kept out of the walk needs the schedule that replays it |
-| F1 | fix-shaped: `_step` catches `BaseException` | 1558 | flips; 1535 (stop): its first interrupt is swallowed, `1 == 2` |
-| F2 | fix-shaped: `_read_rows` restarts at 0 past the end | 1545 | flips |
-| F3 | fix-shaped: a `closed` row closes every hold | 1552 | flips |
-| F4 | fix-shaped: a replaced tail keeps its holders | 1642 x2 | flips |
+Fix-shaped walks (`tools/` mutated as the fix would, the row released, the same four ranges, reverted):
+`UX-1558` (`_step` catches `BaseException`, writes its error row, re-raises) 0 red - a second interrupt on that
+row is `UX-1535`'s; `UX-1552` (a `closed` row closes every hold) 1 red, seed 869, the `release` end, which is the
+pin's second case (walk seed 110's two acquires, one release); `UX-1642` (a restarted tail keeps its holders) 35 red,
+21 `audit_leaks refunded N ... which lost N` - a restart loses releases as well as acquires, so its fix must
+withhold the verdict, not keep the tail; seed 294 is `test_1642_a_release_row_a_truncate_took_is_never_refunded`.
 
-F1-F4 mutate `tools/` in place, as each row's fix would: each pin fails for its defect's reason, not the harness's.
+### Mutations (pins + walk file, `pytest -q -p no:randomly` on both, then `jobserver_harness 0 20`; reverted from a copy, `git diff --stat -- tools` empty after)
 
-### Deviations
+| mutation | red | count |
+|---|---|---|
+| A1 the interrupt fault a no-op | 1558, 1535 x2 flip; the reach test | 4 failed, 105 passed |
+| A2 `truncate` keeps the length | 1545 x2, 1642[truncate, before any read] flip | 4 failed, 105 passed |
+| A3 `report_check` returns at once | 1552 x2 flip; the reach test | 3 failed, 106 passed |
+| `rotate` a no-op | 1555, 1642[rotate] flip; the reach test | 3 failed, 106 passed |
+| the report's two-pass judgement dropped | 1555, 1641 flip | 2 failed, 107 passed |
+| `_judge_final`'s shortfall rule dropped | 1642 x3 flip; 1533, 1534 | 5 failed, 104 passed |
+| close's run-out dropped | 1535 (stop): another Violation; walk seed 13 fds | 3 failed, 106 passed |
+| the interrupt-thread clause dropped | `test_an_interrupt_lands_only_on_the_thread_...` | 1 failed, 108 passed |
+| a kept-out id with no pin (`UX-1649`) | the registry test | 1 failed, 108 passed |
+| F1558 `_step` writes its row, re-raises | 1558 flips | 1 failed, 108 passed |
+| F1545 `st_size < offset` restarts at 0 | 1545[at the read] flips; [between two polls] stays: no read sees it short | 2 failed, 107 passed |
+| F1552 a `closed` row closes every hold | 1552[closed] flips; [release] stays | 1 failed, 108 passed |
+| F1641 a failed pass withholds its peaks | 1641 flips | 7 failed, 102 passed |
+| F1641' a failed pass reads 0, says unknown | 1641 stays a pin (peak 0 + unknown is red) | 6 failed, 103 passed |
+| F1642 a restarted tail keeps its holders | 1642[truncate, rotate] flip; seed-294 guard; R5 guard | 7 failed, 102 passed |
+| R3 `_step` sets `_begun` only on success | walk 9 of 20: `admission told to stop 2 times` | 11 failed, 98 passed |
+| R4 `_same_file` drops its `last_line` check | walk seed 4: `audit_leaks refunded 2 for ('c', 0), which lost 0` | 2 failed, 107 passed |
+| R5 a missing ledger reads its last tail | `test_a_failed_re_read_...[rotate]`, 2 `UX-1528` deletion tests | 3 failed, 106 passed |
 
-- `UX-1544`: not pinned - its seeds are `UX-1534`'s window (above); a second schedule would duplicate `test_1534_*`.
-- Two defects outside the six, pinned and kept out: `UX-1641` (`iter_jsonl_rows` swallows a failed open, so a
-  second pass reads every completed hold's peak as 0) and `UX-1642` (`_HolderTail` restarts on a truncated or rotated
-  ledger and the final row reads `balanced: False` naming none of the holders it dropped). Both to be filed.
-- A world change beyond the brief: a sandbox's reaped pid is reused in it, so the walk can reach `UX-1552`.
-- `tests/tiers.py` untouched: the walk stays MEDIUM, and a comment edit there selects the whole suite (986 files).
-- `PoolShutdown.close` runs on the test's thread, so an interrupt there calls the installed SIGINT handler; `stop`
-  runs on a harness thread, where a fix's `signal.signal` would raise `ValueError` - a deferral fix must not need one.
+F1641 and F1641' also make `iter_jsonl_rows` raise for every caller, so the report raises in walk seeds 1, 7, 14, 18:
+the extra reds are the crude mutation's, not the pin's. F1545's extra red is the site table meeting its new `fstat`.
+
+World changes beyond the first round, each so a row's mechanism is reachable: a sandbox hands a reaped pid out again
+(seed 869 is then `UX-1534`'s, now kept out); a stop that raised is run again, as `Pool._close` does, so R3 reddens.

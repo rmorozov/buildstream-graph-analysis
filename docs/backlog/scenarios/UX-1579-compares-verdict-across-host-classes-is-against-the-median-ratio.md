@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R3 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** tests/unit/test_a_cross_host_verdict_reads_against_the_median_ratio.py
 
 ## Motivation
 
@@ -44,3 +44,28 @@ Invariant: none
 Split:     track E
 Question:  none
 ```
+
+## Outcome
+
+Gap measured (`bga compare C/run D/run`, EPYC 7763 vs Xeon 8573C, before the change):
+
+```text
+Verdict: IMPROVED (... -11.9%)
+```
+
+Close measured (same command, after):
+
+```text
+Verdict: NO CHANGE BEYOND HOST SPEED
+  the hosts differ; total x0.881, median element x0.875 - the build moved with the host, not beyond it
+```
+
+Mutation:
+
+| mutation | reddened | count |
+|---|---|---|
+| skip the host_speed branch (`elif False:`) in `_compare_results` | `test_uniform_drift_across_hosts_is_host_speed` | 1 failed, 3 passed |
+
+Reverted: 4 passed.
+
+Deviation: `VERDICT_MARKERS` has six shapes for six kinds and the validator refuses a shared one, so `host_speed` took a new `square-open` in `MARKER_SHAPES`; `views.js` draws any unknown shape as the diamond polygon, as it does `square`, so the trend glyph is not yet distinct. The three guides name the label (`test_the_compare_schema_names_every_verdict.py`).

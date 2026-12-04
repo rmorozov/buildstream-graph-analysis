@@ -1875,6 +1875,10 @@ def format_compare_text(comparison) -> str:
         from ..compare import different_work_line
 
         reason = f"The two runs built different elements: {different_work_line(comparison.element_deltas)}"
+    if comparison.verdict_kind == 'host_speed':
+        from ..compare import host_speed_line
+
+        reason = host_speed_line(comparison)
     if reason:
         lines.append(f"Verdict: {head.upper()}")
         lines.append(f"  {reason}")

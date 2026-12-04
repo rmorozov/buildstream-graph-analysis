@@ -89,21 +89,6 @@ def test_1535_a_second_interrupt_in_stops_handler_still_stops_the_worker(tmp_pat
     assert len(harness.interrupts) == 2
 
 
-def test_1648_a_second_interrupt_on_the_stop_thread_leaves_no_broker_final_row(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch, "UX-1648")
-    _holder(harness)
-
-    def twice(actor):  # walk seed 15: the broker's `_stop.set()`, then the step's error row
-        first = actor.site == "set" and actor.inside("Broker.stop")
-        second = actor.site == "append" and actor.frame.f_code.co_qualname == "_append_row" and harness.interrupts
-        return "interrupt" if (first and not harness.interrupts or second) and len(harness.interrupts) < 2 else None
-
-    with _open_defect("UX-1648", "never comes: no broker final row"):
-        harness.stop(fault=twice)
-        harness.close()
-        harness.check()
-
-
 @pytest.mark.parametrize("where", ["at the read", "between two polls"])
 def test_1545_a_decisions_file_truncated_then_regrown_past_the_offset_keeps_its_rows(tmp_path, monkeypatch, where):
     harness = _harness(tmp_path, monkeypatch, "UX-1545", AB, ceiling=5)

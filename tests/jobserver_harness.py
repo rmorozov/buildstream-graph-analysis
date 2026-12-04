@@ -400,9 +400,6 @@ class Harness:
         mp.setattr(_jsonl, "open", self._open, raising=False)
         mp.setattr(_ledger, "regular_file", self._open_regular, raising=False)  # UX-1555: the report's one open
 
-    def _on_main(self, actor):
-        return any(a is actor and ident == threading.main_thread().ident for ident, a in self._by_ident.items())
-
     def _me(self):
         return self._by_ident.get(threading.get_ident())
 
@@ -971,7 +968,7 @@ class Harness:
     unfaulted: frozenset = frozenset()
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
-    kept_out: frozenset = frozenset({"UX-1643", "UX-1648"})
+    kept_out: frozenset = frozenset({"UX-1643"})
 
     def _fault(self, actor):
         rng = self.rng
@@ -993,10 +990,7 @@ class Harness:
 
     def _interruptible(self, actor):
         """Kept out by its row's signature: a second interrupt while the first is handled (`UX-1535`) - in the
-        step it landed in, or at the handler's set - else a first one in the last worker's step (`UX-1558`); a second
-        one on a thread not the main one, which no real SIGINT reaches (`UX-1648`)."""
-        if self.landed["stop interrupt"] and "UX-1648" in self.kept_out and not self._on_main(actor):
-            return False
+        step it landed in, or at the handler's set - else a first one in the last worker's step (`UX-1558`)."""
         handler = actor.site == "set" and actor.frame.f_code.co_qualname == "_completed"
         if _outside_the_step(actor.frame):  # a real SIGINT there waits for the teardown's end (`_Interrupts._on`)
             return False

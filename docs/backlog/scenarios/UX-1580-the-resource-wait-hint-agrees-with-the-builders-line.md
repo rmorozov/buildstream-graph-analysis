@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** tests/unit/test_capacity_aware_hints.py
 
 ## Motivation
 
@@ -44,3 +44,31 @@ Invariant: none
 Split:     track D
 Question:  none
 ```
+
+## Outcome
+
+Gap measured (`bga analyze D/run`, before):
+
+```text
+    -> builder slots, downloads or uploads were saturated — replay more builders with bga sweep to find the knee point
+Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores, ...
+```
+
+Close measured (same command):
+
+```text
+    -> builder slots, downloads or uploads were saturated — builders x max-jobs = 16 already covers 4 cores; the Builders line proposes 3, so more builders is not the lever; bga sweep shows the shape of the curve either way
+```
+
+JSON `attribution_hints.resource_wait_us` carries the same sentence minus the step's sweep clause. The Builders line
+(`result.builder_pool_recommendation`: `configured`, `builders`, `host_cpu_count`) is read as given, never re-derived.
+Guard: 14 passed in 0.27s (5 new). With `--plane2` the wait-category step and the capacity step lead Plane 2's hint with the
+same sentence (`_plane2_hint_after_proposal`), so text and JSON both name the proposal. 838 passed over the files naming resource wait or hints.
+
+| Mutation | Reddened | Count |
+|---|---|---|
+| `_builders_already_cover` result ignored (`covered := None`) | test_a_proposal_of_fewer_builders_on_covered_cores... | 1 failed, 10 passed (before the end-to-end test) |
+| json.py drops the pool argument | test_the_finding_and_the_json_hint_both_carry_the_proposal | 1 failed, 11 passed |
+| findings.py `pool = None` | same | 1 failed, 11 passed |
+| `and builders * jobs >= cores` dropped | test_builders_times_jobs_under_the_cores_keeps_the_advice | 1 failed, 13 passed |
+| Plane 2 hint not led by the proposal | test_a_proposal_of_fewer_builders_leads_plane2s_hint_too | 1 failed, 13 passed |

@@ -1770,6 +1770,15 @@ def _plane2_capacity_hint(result: AnalysisResult, category: str) -> Optional[str
     return None
 
 
+def _plane2_hint_after_proposal(result: AnalysisResult, category: str) -> Optional[str]:
+    """UX-1580: Plane 2's hint, led by the Builders line's proposal when builders x max-jobs already cover the cores."""
+    from .report._shared import _builders_already_cover
+
+    hint = _plane2_capacity_hint(result, category)
+    covered = _builders_already_cover(getattr(result, 'builder_pool_recommendation', None))
+    return f"{covered}; {hint}" if hint and covered else hint
+
+
 def _opportunity_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
     attribution = result.attribution or {}
     total = result.total_duration_us
@@ -1810,19 +1819,17 @@ def _opportunity_findings(result: AnalysisResult, chain_bound: bool) -> list[dic
     # top-level import back into it is a cycle.
     from .report._shared import resolve_attribution_hint, resource_wait_step
 
-    hint = resolve_attribution_hint(
-        top_category,
-        getattr(result, 'capacity_verdict', None),
-    )
+    pool = getattr(result, 'builder_pool_recommendation', None)
+    hint = resolve_attribution_hint(top_category, getattr(result, 'capacity_verdict', None), pool)
     if top_category == 'resource_wait_us':
         # UX-1271: this run's saturated resource, and the sentence names the command the step hands over.
-        hint = f"{_saturated_resource(result)} — {resource_wait_step(getattr(result, 'capacity_verdict', None))}"
+        hint = f"{_saturated_resource(result)} — {resource_wait_step(getattr(result, 'capacity_verdict', None), pool)}"
     # UX-83: and conditioned on Plane 2, when Plane 2 is in hand. The
     # static RESOURCE WAIT hint says "try --capacity N with a higher N",
     # which on a measured-saturated host is the opposite of the fix - and
     # on one real dual-plane capture the tool said exactly that while its
     # own `correlate` output named a pinned element worth -32.4%.
-    plane2_hint = _plane2_capacity_hint(result, top_category)
+    plane2_hint = _plane2_hint_after_proposal(result, top_category)
     if plane2_hint:
         hint = plane2_hint
     return [
@@ -3068,8 +3075,10 @@ def _capacity_step(result: AnalysisResult) -> tuple[str, str]:
         )
     from .report._shared import resolve_attribution_hint
 
-    hint = _plane2_capacity_hint(result, 'resource_wait_us') or resolve_attribution_hint(
-        'resource_wait_us', getattr(result, 'capacity_verdict', None)
+    hint = _plane2_hint_after_proposal(result, 'resource_wait_us') or resolve_attribution_hint(
+        'resource_wait_us',
+        getattr(result, 'capacity_verdict', None),
+        getattr(result, 'builder_pool_recommendation', None),
     )
     hint = (hint or "time more builders with bga sweep").replace('`', '').rstrip('.')
     return f"The step this run supports is a builders step, measured: {hint}", hint

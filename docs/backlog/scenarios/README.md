@@ -92,6 +92,7 @@ task file, which is the only place it ever lived twice.
 | UX-1648 | [the harness injects a KeyboardInterrupt on a thread no real signal reaches](UX-1648-the-harness-injects-a-keyboardinterrupt-on-a-thread-no-real-signal-reaches.md) | guards | Medium | R4 | 🔴 Not Started |
 | UX-1649 | [a SIGINT storm with a second thread alive leaves the teardown's mask blocked](UX-1649-a-sigint-storm-with-a-second-thread-alive-leaves-the-teardowns-mask-blocked.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1653 | [DTLTO is read against the static pin and no jobserver on a real ThinLTO element](UX-1653-dtlto-is-read-against-the-pin-on-a-real-thinlto-element.md) | capture | Medium | R5, R1 | 🟡 In Progress |
+| UX-1658 | [a real capture of a DTLTO link gives the backend post-pass no chain to walk](UX-1658-a-real-capture-of-a-dtlto-link-gives-the-post-pass-no-chain.md) | capture | Medium | R1, R2 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

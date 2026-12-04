@@ -107,3 +107,6 @@ The verifier held on four points; each is fixed in the second commit.
 | S7 the link pattern is `ld.lld` only | `lld`, `ld.lld-17` | 2 failed, 15 passed |
 
 M1-M5 rerun on the new code: 9, 1, 8, 1, 2 failed. "Nearest versus farthest lld" no longer discriminates: every work ancestor is split, so the nested-link test holds the whole-chain walk (S5) instead.
+
+Breaker, 2026-12-04: on a real hooked capture the pass has no chain to walk (static `bga-token`, lld's
+unclosed record); filed as `UX-1658`.

@@ -136,13 +136,28 @@ def test_no_clang_of_lld_own_version_keeps_the_pin_and_says_why(tmp_path, beside
 DISTRIBUTOR_RSP = '"--thinlto-distributor={d}/userdist.sh" --thinlto-distributor-arg=py\n'
 
 
-def _own(tmp_path, how):
+#: Spellings lld's GNU tokenizer reads as `--thinlto-distributor=` and a scan that tokenizes can miss (UX-1652 breaker).
+HIDDEN = {
+    "space path": '"@sub dir/inner.rsp"\n',
+    "backslash": "--thinlto-distri\\butor={d}/userdist.sh\n",
+    "quote splice": '--thinlto-"distributor"={d}/userdist.sh\n',
+    "escaped path": "@we\\\\ird.rsp\n",  # lld opens `we\ird.rsp`; the stripped `weird.rsp` is not there
+}
+
+
+def _own(tmp_path, how, d="/x"):
     """The words that put a distributor of the user's own on the line, written under `tmp_path`."""
-    (tmp_path / "opts.rsp").write_text(DISTRIBUTOR_RSP.replace('"', "").format(d="/x"))
-    (tmp_path / "quoted.rsp").write_text(DISTRIBUTOR_RSP.format(d="/x"))
+    (tmp_path / "opts.rsp").write_text(DISTRIBUTOR_RSP.replace('"', "").format(d=d))
+    (tmp_path / "quoted.rsp").write_text(DISTRIBUTOR_RSP.format(d=d))
     (tmp_path / "outer.rsp").write_text(f"-O1 @{tmp_path}/quoted.rsp\n")
     (tmp_path / "quotedref.rsp").write_text(f'"@{tmp_path}/quoted.rsp"\n')
     (tmp_path / "loop.rsp").write_text(f"@{tmp_path}/loop.rsp @{tmp_path}/quoted.rsp\n")
+    if how in HIDDEN:
+        (tmp_path / "sub dir").mkdir()
+        (tmp_path / "sub dir" / "inner.rsp").write_text(DISTRIBUTOR_RSP.format(d=d))
+        (tmp_path / "we\\ird.rsp").write_text(DISTRIBUTOR_RSP.format(d=d))
+        (tmp_path / "hidden.rsp").write_text(HIDDEN[how].format(d=d))
+        return ["@hidden.rsp"]
     return {
         "joined": ["--thinlto-distributor=/x/d"],
         "single dash": ["-thinlto-distributor=/x/d"],
@@ -157,13 +172,34 @@ def _own(tmp_path, how):
 
 
 @pytest.mark.parametrize(
-    "how", ["joined", "single dash", "split", "arg only", "rsp", "quoted rsp", "nested rsp", "nested quoted", "cycle"]
+    "how",
+    [
+        "joined",
+        "single dash",
+        "split",
+        "arg only",
+        "rsp",
+        "quoted rsp",
+        "nested rsp",
+        "nested quoted",
+        "cycle",
+        *HIDDEN,
+    ],
 )
 def test_a_distributor_of_the_users_own_wins_and_the_wrapper_steps_aside(tmp_path, how):
     own = _own(tmp_path, how)
     argv, err, _ = _link(tmp_path, LINK + own)
     assert argv == LINK + own + PIN
-    assert "DTLTO not used" in err and "thinlto-distributor of its own" in err, err
+    why = "@weird.rsp cannot be opened" if how == "escaped path" else "thinlto-distributor of its own"
+    assert "DTLTO not used" in err and why in err, err
+
+
+@pytest.mark.parametrize("own, missing", [("@outer.rsp", "@missing.rsp"), ("@nowhere.rsp", "@nowhere.rsp")])
+def test_an_rsp_that_cannot_be_opened_keeps_the_pin_and_names_it(tmp_path, own, missing):
+    (tmp_path / "outer.rsp").write_text("-O1 @missing.rsp\n")
+    argv, err, _ = _link(tmp_path, [*LINK, own])
+    assert argv == [*LINK, own, *PIN]
+    assert f"DTLTO not used: {missing} cannot be opened" in err, err
 
 
 def test_an_rsp_cycle_naming_no_distributor_is_read_once_and_opts_in(tmp_path):
@@ -307,7 +343,7 @@ def test_a_real_lld_driver_opts_in_under_flavor_gnu_and_no_other(tmp_path):
         assert lines[-2:] == PIN, (flavor, lines)
 
 
-@pytest.mark.parametrize("how", ["quoted rsp", "nested rsp"])
+@pytest.mark.parametrize("how", ["quoted rsp", "nested rsp", *HIDDEN])
 def test_a_real_lld_runs_the_users_distributor_from_an_rsp_not_ours(tmp_path, how):
     clang, lld = (jobserver_peak.client(tool) for tool in ("clang", "ld.lld"))
     objs = [_compile(tmp_path, clang, _clang_env(), True, f"m{n}", functions=4) for n in range(2)]
@@ -315,13 +351,36 @@ def test_a_real_lld_runs_the_users_distributor_from_an_rsp_not_ours(tmp_path, ho
     mine = tmp_path / "userdist.log"
     (tmp_path / "userdist.sh").write_text(f'#!/bin/sh\necho "$@" >> {mine}\nexit 7\n')
     (tmp_path / "userdist.sh").chmod(0o755)
-    own = _own(tmp_path, how)
-    (tmp_path / "quoted.rsp").write_text(DISTRIBUTOR_RSP.format(d=tmp_path))
+    own = _own(tmp_path, how, d=tmp_path)
     proc = _run(tmp_path, farm, ["-shared", "-o", "x.so", *objs, *own])
     assert mine.exists(), f"the user's distributor never ran: {proc.stderr[-300:]}"
     assert proc.returncode != 0 and "dtlto" not in mine.read_text() and "--slots" not in mine.read_text()
     assert not any("--slots" in line for line in argv.read_text().splitlines())
     assert not backends.exists(), "no backend ran through our remote compiler"
+
+
+def test_a_real_lld_runs_a_remote_compiler_hidden_in_an_rsp_not_ours(tmp_path):
+    clang, lld = (jobserver_peak.client(tool) for tool in ("clang", "ld.lld"))
+    objs = [_compile(tmp_path, clang, _clang_env(), True, f"m{n}", functions=4) for n in range(2)]
+    farm, argv, backends = _real_farm(tmp_path, lld, clang)
+    mine = tmp_path / "userclang.log"
+    (tmp_path / "userclang").write_text(f'#!/bin/sh\necho "$@" >> {mine}\nexec "{clang}" "$@"\n')
+    (tmp_path / "userclang").chmod(0o755)
+    (tmp_path / "hidden.rsp").write_text(f'--thinlto-remote-"compiler"={tmp_path}/userclang\n')
+    proc = _run(tmp_path, farm, ["-shared", "-o", "x.so", *objs, "@hidden.rsp"])
+    assert proc.returncode == 0, proc.stderr
+    lines = argv.read_text().splitlines()
+    assert "--thinlto-distributor-arg=dtlto" in lines and not [w for w in lines if "remote-compiler" in w], lines
+    assert len(mine.read_text().splitlines()) == 2, "each backend ran through the user's remote compiler"
+    assert not backends.exists(), "no backend ran through ours"
+    subprocess.run([lld, "--thinlto-jobs=1", "-shared", "-o", "inproc.so", *objs], cwd=tmp_path, check=True)
+    assert (tmp_path / "x.so").read_bytes() == (tmp_path / "inproc.so").read_bytes()
+
+
+def test_a_remote_compiler_arg_alone_is_no_remote_compiler(tmp_path):
+    own = ["--thinlto-remote-compiler-arg=-O2", "--thinlto-remote-compiler-prepend-arg=-v"]
+    argv, err, farm = _link(tmp_path, LINK + own)
+    assert argv == LINK + own + _dtlto(farm) + PIN and err == "", (argv, err)
 
 
 def test_lld_flag_is_parsed_set_in_the_environment_and_handed_to_each_sandbox(tmp_path, monkeypatch):

@@ -137,3 +137,10 @@ The verifier held the code and the guard: M9-M11 stayed green (17 passed) and tw
   7.56 s, 9.74 s; quiet 5.63 s, 5.38 s, 5.21 s.
 - Watch 5: the wait polls the vault beside a `signalfd` of the caught set, so a freed slot wakes it at once:
   2000 `/bin/true`, `--cap=3`, dry pool: 20.40 s before, 1.89 s after (`dry.py`, this container).
+- Breaker: lld SIGKILLed mid-distribution orphaned the distributor, which took the freed tokens (`p1.py ... SIGKILL`:
+  `pool 0 live backends 7`; make 4.4 `p7.py`: peak 7 at `-j4`). Now `PR_SET_PDEATHSIG` = SIGTERM first, and a
+  `getppid()` differing from the entry's sends it at once; the catch path ends backends and returns tokens. After:
+  `p1.py`: 4 backends started, none after the kill, none alive, pool 3. Guard `..._killed_parent_...`: make 4.4
+  `-j4`, `s1` holding a slot, 3 backends held, the recipe shell SIGKILLed: no start after, all gone, pool 3 (3 runs,
+  21 passed each). Drop the prctl: `of 4 backends, some started after the kill`, 1 failed, 20 passed. The
+  `getppid()` re-check (a parent dead before the prctl) is unguarded: no deterministic way into that window.

@@ -100,34 +100,35 @@ out.so 98c05bcfd2b74267  inproc.so 98c05bcfd2b74267
 
 ### Deviation
 
-None from the Decision. Added surfaces not in the Decomposition: `tools/bst_native_build_tracer.py` and
-`tools/native_trace/bwrap_shim.py` (the flag and its sandbox env, as `--jobserver-subpool`), three docs. `shim_policy.py`
-carries no env allowlist for the subpool, so it is untouched. A given remote compiler skips the version check.
+None from the Decision. Added surfaces: `tools/bst_native_build_tracer.py`, `tools/native_trace/bwrap_shim.py` (the flag
+and its sandbox env, as `--jobserver-subpool`), three docs; `shim_policy.py` untouched. A given compiler skips the version check.
 
 ### Review answered
 
 Verifier H1-H4 held; each fixed in the second commit, guard now 32 tests (`-n 2`, 3 runs: 32 passed each).
 
-- H1 `@rsp`: the scan reads no tokens. Any argv word, or any line of an `@file` reached through `@`-words (a quote
-  stripped, 64 files, a visited set keyed on the resolved path), containing `thinlto-distributor` keeps the pin and
-  says so. Real lld 22: a quoted rsp and a nested rsp reach the user's `userdist.sh`, which gets no `dtlto`/`--slots`.
-- H2 flavor: for `lld` the probes run as `lld -flavor gnu --help`/`--version`, and only `-flavor gnu` opts in. A real
-  `lld` (a copy of the pinned shim named `lld`) under `-flavor gnu` links byte-identical to in-process with
-  `--slots=4`; `-flavor wasm`/`darwin` keep the pin. The old `bga_style = threads` test became dead and went.
-- H3 flag: the parser (default `pin`, `dtlto`, a bad choice refused), `main` setting the env, `_wrapper_mount`
-  carrying it and omitting it unset: one test, as the subpool's.
-- H4 cap: `--thinlto-distributor-arg=--cap=<BST_TRACE_WRAPPER_CAP - (width - 1)>`; cap 3 -> 0, 5 -> 2, 4 -> 1, unset ->
-  none. The floor at 0 is unreachable (`run` grants at most cap + 1) and unguarded.
-- Pipe auth: the real link also runs under host make 4.3 (`--jobserver-auth=R,W`): summed peak <= 4, 6 backends at
-  width 2, bytes equal.
+- H1 `@rsp`: no tokenizing; `thinlto-distributor` in any argv word or line of an `@file` reached (64 files, a visited
+  set on the resolved path) keeps the pin. Real lld 22: quoted and nested rsp reach the user's `userdist.sh`.
+- H2 `lld` opts in under `-flavor gnu` only (real link byte-identical). H3 parser, env, mount: one test. H4
+  `--cap=<BST_TRACE_WRAPPER_CAP - (width - 1)>`. Host make 4.3 (`R,W`): summed peak <= 4, width 2, bytes equal.
+- Breaker: a scan keeping tokens missed three GNU spellings lld reads, and lld takes the last distributor, ours.
+  Now every `"`, `'`, `\` is dropped from a word or line before matching; an `@` reference is read from its first
+  word and, on a line that had any, every longer run to the line's end (cwd and the file's dir); none opening keeps
+  the pin with `@<ref> cannot be opened`; `thinlto-remote-compiler` anywhere but its `-arg` forms is the user's.
+  Base `0d89c23f0`: 11 of 44 red. Real lld 22: `"@sub dir/inner.rsp"`, `--thinlto-distri\butor=`,
+  `--thinlto-"distributor"=`, `@we\\ird.rsp` reach `userdist.sh`; a `--thinlto-remote-"compiler"=` in an rsp runs
+  both backends, ours appends none, bytes equal in-process. 44 passed x3 (`-n 2`, 9.8 s each).
 
 | mutation | reddened | count |
 |---|---|---|
 | N4 own distributor: the exact word only | single dash, split, arg-only, quoted/nested rsp, real x2 | 9 failed, 23 passed |
 | N5 no `@`-word followed past argv | nested rsp, nested quoted, cycle, real nested | 4 failed, 28 passed |
 | N6 no visited set | the cycle naming none (64-file bound) | 1 failed, 31 passed |
-| N8 the `--help` probe drops the flavor | real `lld -flavor gnu` | 1 failed, 31 passed |
-| N9 any `-flavor` probed as gnu | real flavor test, coff flavor | 2 failed, 30 passed |
+| N8 `--help` probed with no flavor / N9 any `-flavor` probed as gnu | real `-flavor gnu` / + coff | 1 / 2 failed of 32 |
 | N10 no `--cap` / N11 `--cap` = the whole cap | the cap table, opt-in lines | 6 failed, 26 passed (each) |
 | N12 `_policy_env` drops LTO / N13 tracer sets no env / N14 parser defaults `dtlto` | the flag test | 1 failed, 31 passed (each) |
 | N20 a quote kept on an `@`-word | nested quoted | 1 failed, 31 passed |
+| S1 no stripping | own x5, real x3, hidden remote compiler | 9 failed, 35 passed |
+| S2 an unopenable `@` opts in | `@we\\ird.rsp` x2, missing nested, missing argv | 4 failed, 40 passed |
+| S3 `-arg` forms count as given | remote-compiler-arg alone | 1 failed, 43 passed |
+| S4 only an `@`'s first word | space path (fake; real keeps the pin anyway) | 1 failed, 43 passed |

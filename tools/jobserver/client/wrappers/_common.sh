@@ -533,6 +533,64 @@ bga_word() {
     if [ -n "$bga_next" ]; then bga_dgi=$bga_i; fi
 }
 
+# UX-1652: `BST_TRACE_JOBSERVER_LTO=dtlto` hands a ThinLTO link's backends to `bga-token dtlto` (UX-1651) instead of pinning
+# lld's in-process pool. `bga_dtlto args...` returns 0 only for an lld that names the flag, whose argv has no
+# distributor of its own and whose remote compiler is known; `bga_remote` is the one to add ('' when argv names it).
+bga_dtlto() {
+    bga_remote=
+    bga_given=0
+    bga_stop=0
+    bga_f0=$-
+    for bga_a do
+        case $bga_a in
+            @?*)
+                [ -f "${bga_a#@}" ] && [ -r "${bga_a#@}" ] || continue
+                set -f
+                while IFS= read -r bga_l || [ -n "$bga_l" ]; do
+                    for bga_w in $bga_l; do bga_dtlto_word "$bga_w"; done
+                done <"${bga_a#@}"
+                case $bga_f0 in *f*) ;; *) set +f ;; esac ;;
+            *) bga_dtlto_word "$bga_a" ;;
+        esac
+    done
+    [ "$bga_stop" = 0 ] || return 1
+    bga_h=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$real" --help 2>&1) || :
+    case $bga_h in
+        *--thinlto-distributor=*) ;;
+        *) echo "bga: $bga_tool: DTLTO not used: $real --help names no --thinlto-distributor=: the pin stays" >&2; return 1 ;;
+    esac
+    [ "$bga_given" = 0 ] || return 0
+    bga_v=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$real" --version 2>/dev/null) || :
+    bga_v=${bga_v%%"
+"*}
+    case $bga_v in *"LLD "[0-9]*) bga_v=${bga_v#*"LLD "} bga_v=${bga_v%%[!0-9.]*} ;; *) bga_v= ;; esac
+    if [ -z "$bga_v" ]; then
+        echo "bga: $bga_tool: DTLTO not used: $real --version names no LLD X.Y.Z: the pin stays" >&2
+        return 1
+    fi
+    bga_rd=${real%/*}
+    [ "$bga_rd" != "$real" ] || bga_rd=.
+    bga_rr=$(bga_resolve "$real")
+    for bga_c in "$bga_rd/clang" "${bga_rr%/*}/clang"; do
+        [ -f "$bga_c" ] && [ -x "$bga_c" ] || continue
+        bga_cv=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$bga_c" --version 2>/dev/null) || :
+        bga_cv=${bga_cv%%"
+"*}
+        case $bga_cv in *"clang version "[0-9]*) bga_cv=${bga_cv#*"clang version "} bga_cv=${bga_cv%%[!0-9.]*} ;; *) continue ;; esac
+        if [ "$bga_cv" = "$bga_v" ]; then bga_remote=$bga_c; return 0; fi
+    done
+    echo "bga: $bga_tool: DTLTO not used: no clang $bga_v beside $real: the pin stays" >&2
+    return 1
+}
+
+# One word of the link line: a user's distributor stops the opt-in, a remote compiler of its own satisfies it.
+bga_dtlto_word() {
+    case $1 in
+        -thinlto-distributor | --thinlto-distributor | -thinlto-distributor=* | --thinlto-distributor=*) bga_stop=1 ;;
+        -thinlto-remote-compiler | --thinlto-remote-compiler | -thinlto-remote-compiler=* | --thinlto-remote-compiler=*) bga_given=1 ;;
+    esac
+}
+
 # bga_launch <exec|client> <width> args...: ninja's own -j is dropped so ours is the only one; `client`
 # passes the rest on with no width. A linker keeps every word and takes ours last, before a `--` it honours
 # (gold; lld 22 refuses one), as lld, gold and LLVMgold take the last width and expand an @rsp in place.
@@ -560,6 +618,16 @@ bga_launch() {
     if [ "$bga_style" = dashj ]; then bga_ninja_scan "$@"; else bga_linker_scan "$@"; fi
     bga_wflags=
     if [ "$mode" != client ]; then bga_width_flags "$width"; fi
+    # Only the grant child (`bga_granted`): the width is tokens this wrapper holds, the distributor's first slots.
+    if [ "${bga_granted:-}" = 1 ] && [ "${BST_TRACE_JOBSERVER_LTO:-pin}" = dtlto ] && [ "$bga_style" = threads ]; then
+        case $bga_tool in
+            ld.lld | lld)
+                if bga_dtlto "$@"; then
+                    set -- "$@" "--thinlto-distributor=$BGA_TOKEN" --thinlto-distributor-arg=dtlto "--thinlto-distributor-arg=--slots=$width"
+                    [ -z "$bga_remote" ] || set -- "$@" "--thinlto-remote-compiler=$bga_remote"
+                fi ;;
+        esac
+    fi
     if [ "$bga_drops$bga_reps" != '  ' ] || { [ "$bga_dd" != 0 ] && [ "$bga_style" != dashj ] && [ -n "$bga_wflags" ]; }; then
         bga_argv=$(bga_refs "$#")
         eval "set -- $bga_argv"
@@ -598,6 +666,7 @@ bga_run_wrapped() {
                         echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
                         exit 127
                     }
+                    bga_granted=1
                     bga_launch exec "$bga_width" "$@" ;;
             esac ;;
     esac

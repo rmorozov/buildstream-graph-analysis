@@ -110,6 +110,9 @@ An `eval "bga_next=\${$((i + 1))-}"` per argument restored did not redden the 32
 
 `bga_make_refs` takes the args (`bga_make_refs "$@"`), not a count; `bga_json` and `bga_chunk` lost their
 per-special whole-rest match but still copy the rest per special and strip a run by offset (filed, `UX-1630`).
+They stay `UX-1630`'s, not a modest change: POSIX sh's one linear prefix removal is a one-character IFS split, and
+their delimiters include tab and newline, which collapse under one, so linear costs a fork per call or a bash-only
+path. Residual at 30000 characters (`bench9.py`): dash 0.29-0.44 s, bash 1.66-3.86 s (243.5 s before).
 
 ```text
 the wrapper-naming test files (63): 1409 passed, 1 skipped in 494.31s

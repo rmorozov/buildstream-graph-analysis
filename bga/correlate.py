@@ -2472,6 +2472,11 @@ SPLIT_PATH_SHARE = 0.10
 # that raising its job count would not.
 SPLIT_MEAN_CONCURRENCY = 2.0
 
+# UX-1573: the depth-1 source subtrees the line names; the rest stay in Plane 2's `compile_cost_by_subtree`.
+SPLIT_SUBTREES_SHOWN = 3
+# ...and the unattributed share it names, at or above this.
+SPLIT_UNATTRIBUTED_NAMED = 0.05
+
 # UX-682: below this share of each element's own rebuilds, two elements
 # co-rebuilding is coincidence rather than the coupling a consolidation
 # would exploit.
@@ -2688,6 +2693,7 @@ def _split_candidates(analysis, native_report) -> list[dict]:
         for entry in (native_report.get('per_element_parallelism') or [])
         if entry.get('element')
     }
+    by_subtree = native_report.get('compile_cost_by_subtree') or {}
     findings = []
     for element in path:
         share = (durations.get(element) or 0) / horizon
@@ -2695,6 +2701,8 @@ def _split_candidates(analysis, native_report) -> list[dict]:
         mean = entry.get('mean_work_concurrency') or 0
         if share < SPLIT_PATH_SHARE or mean < SPLIT_MEAN_CONCURRENCY:
             continue
+        block = by_subtree.get(element) or {}
+        subtrees, unattributed = _top_subtrees(block), _unattributed(block)
         findings.append(
             {
                 'id': 'split-candidate',
@@ -2707,8 +2715,11 @@ def _split_candidates(analysis, native_report) -> list[dict]:
                 'title': (
                     f"{element} holds {qty.share(share)} of the critical path and runs "
                     f"{mean:.2f} concurrent work processes inside one element "
-                    f"({entry.get('work_process_count')} of them)"
+                    f"({entry.get('work_process_count')} of them)" + _subtree_clause(subtrees, unattributed)
                 ),
+                # UX-1573: the top depth-1 source subtrees by the compiler proper's CPU, the evidence a split reads.
+                'compile_subtrees': subtrees,
+                'compile_unattributed_share': unattributed,
                 # The caveat is identical for every candidate, so it is
                 # carried separately and the renderer prints it once. Four
                 # candidates used to mean four verbatim copies of the same
@@ -2724,6 +2735,33 @@ def _split_candidates(analysis, native_report) -> list[dict]:
             }
         )
     return findings
+
+
+def _top_subtrees(block) -> list[dict]:
+    """UX-1573: an element's top `SPLIT_SUBTREES_SHOWN` depth-1 subtrees with CPU, each a share of its compiler CPU."""
+    whole = block.get('compiler_cpu_us') or 0
+    rows = [row for row in block.get('depth_1') or [] if row['cpu_us'] > 0] if whole else []
+    return [
+        {'subtree': row['subtree'], 'cpu_us': row['cpu_us'], 'share': row['cpu_us'] / whole}
+        for row in rows[:SPLIT_SUBTREES_SHOWN]
+    ]
+
+
+def _unattributed(block) -> Optional[float]:
+    """The share of the compiler CPU no subtree holds (relative, cut, pathless or outside the tree); None without."""
+    whole = block.get('compiler_cpu_us') or 0
+    return (block.get('unkeyed') or {}).get('cpu_us', 0) / whole if whole else None
+
+
+def _subtree_clause(subtrees, unattributed) -> str:
+    named = ', '.join(
+        f"{'(top level)' if row['subtree'] == '.' else row['subtree']} {qty.duration(row['cpu_us'])} "
+        f"({qty.share(row['share'])})"
+        for row in subtrees
+    )
+    if unattributed is not None and unattributed >= SPLIT_UNATTRIBUTED_NAMED:
+        named += f"{'; ' if named else ''}{qty.share(unattributed)} unattributed"
+    return f"; compiler CPU by source subtree: {named}" if named else ''
 
 
 def _consumers_by_element(dependencies) -> dict:

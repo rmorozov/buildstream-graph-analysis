@@ -164,7 +164,7 @@ __all__ = [
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
-from .native_trace import pool_escapes
+from .native_trace import pool_escapes, source_subtree
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -3775,6 +3775,8 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
                 # `hook` so every capture taken before the spine existed
                 # keeps one honest answer rather than None.
                 "src": source,
+                # UX-1573: its input path may be the part cut.
+                **({"argv_cut": True} if framing == "cut" else {}),
             }
         except (KeyError, ValueError):
             continue
@@ -4554,6 +4556,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 # on it, and every consumer that reports coverage needs
                 # to know which stream a process came from.
                 "src": start_ev.get("src", "hook"),
+                **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
             }
             # UX-45: real CPU time, from the END event's own getrusage.
             # Absent for a trace captured with a pre-UX-45 hook, and the
@@ -4619,6 +4622,7 @@ def _open_record(
         "exec_chain": exec_chain,
         # The instant the pid's next holder started: the old process was gone by then.
         **({"end_bound_ts": bound_ts} if bound_ts is not None else {}),
+        **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
     }
 
 
@@ -9141,6 +9145,7 @@ class Plane2Fold:
         self.pressure = _ResourcePressure()
         self.outcomes = _ProcessOutcomes(clock)
         self.binary_cost = _BinaryCost(clock)
+        self.subtrees = source_subtree.SubtreeCost()
         self.blocked: Any = _BlockedTime(self.configure)  # a `_BlockedTotals` once `partial` ran
         self.parallelism = _PerElementParallelism(cpu_windows, clock)
         self.redundancy = _RedundantOperations(clock)
@@ -9181,6 +9186,7 @@ class Plane2Fold:
         self.pressure.add(record)
         self.outcomes.add(record)
         self.binary_cost.add(record, facts)
+        self.subtrees.add(record, facts.cost_binary)
         self.blocked.add(record, facts)
         self.parallelism.add(record, facts)
         self.redundancy.add(record, facts)
@@ -9191,7 +9197,7 @@ class Plane2Fold:
     #: UX-1439: the accumulators that note a record index beside each key they meet first; all but `coverage`
     #: publish in that order, and it breaks a tie with it. The rest merge by sums and extremes alone.
     _KEYED = ("cpu_time", "configure", "outcomes", "binary_cost", "parallelism", "redundancy", "opens_coverage")
-    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked")
+    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees")
 
     def partial(self, key_of: Optional[Callable[[int], int]] = None) -> "Plane2Fold":
         """UX-1439: this fold as a sandbox shard hands it back.
@@ -9320,6 +9326,8 @@ def _summarize_folded(
         # UX-69: where the time went inside each element, not how many
         # times something ran.
         "binary_cost": fold.binary_cost.finish(blocked=fold.blocked.finish(), unparented=fold.blocked.unparented),
+        # UX-1573: each element's compiler-proper CPU by source subtree, beside the binaries it sums.
+        "compile_cost_by_subtree": fold.subtrees.finish(),
         # UX-32: per-element achieved parallelism - the question this
         # plane exists to answer. See compute_per_element_parallelism.
         "per_element_parallelism": fold.parallelism.finish(),

@@ -512,6 +512,34 @@ def test_the_real_helper_writes_its_own_start_time_on_both_rows(tmp_path):
     assert audit_mod._HolderTail(str(ledger)).refresh() == {}
 
 
+def _open_in_three_readers(ledger, rows):
+    """Each reader's open holds as `{(acquire ordinal, tokens)}`: a tail refreshed at every row, a fresh one, and
+    `_paired_holds`' end - the tail's `seq` counts acquires from 1, the pairing's key from 0."""
+    auditing = audit_mod._HolderTail(str(ledger))
+    for row in rows:
+        with ledger.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+        auditing.refresh()
+    fresh = audit_mod._HolderTail(str(ledger))
+    fresh.refresh()
+    *_, end = ledger_mod._paired_holds(ledger_mod.LedgerRows(str(ledger)), None)
+    return [
+        {(seq, tokens) for holds in tail.holds.values() for seq, tokens, *_ in holds} for tail in (auditing, fresh)
+    ] + [{(hold[2] + 1, hold[3]) for hold in end[4]}]
+
+
+def test_a_release_on_a_reused_key_closes_the_newest_hold_in_every_reader(tmp_path):
+    """UX-1583 (`r2.py`): a start-less key, `acquire` 2 (its holder SIGKILLed), `acquire` 1 on the reused pid,
+    `release` 1 - the release is the newest acquirer's, so every reader keeps the first hold open."""
+    key = {"pid": 5, "inv": "", "pidns": "h"}
+    rows = [
+        {"event": "acquire", "tool": "make", "tokens": 2, "t": 1.0} | key,
+        {"event": "acquire", "tool": "ninja", "tokens": 1, "t": 2.0} | key,
+        {"event": "release", "tool": "ninja", "tokens": 1, "t": 3.0} | key,
+    ]
+    assert _open_in_three_readers(tmp_path / "ledger.jsonl", rows) == [{(1, 2)}] * 3
+
+
 def test_a_closed_rows_token_count_closes_the_same_holds_in_both_readers(tmp_path):
     """UX-1552 (breaker S1, `reuse.py`): one sandbox key, its holder SIGKILLed, its pid reused, then `closed`
     tokens 1 - each reader closes the oldest hold its count covers and keeps the other open."""

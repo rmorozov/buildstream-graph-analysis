@@ -561,7 +561,7 @@ _ORDER_WINDOW = 1024
 
 
 class _Pairing:
-    """Holds open per `(pid, inv, pidns)`, each paired first in first out as rows are taken in `t` order."""
+    """Holds open per `(pid, inv, pidns)`, as rows are taken in `t` order: a release closes the newest (UX-1583)."""
 
     def __init__(self, pid_to_element: Optional[dict]) -> None:
         self.pid_to_element = pid_to_element
@@ -575,15 +575,18 @@ class _Pairing:
             self.opens.setdefault(holder, []).append((str(row.get("element") or ""), hold))
             yield ("open", hold)
         elif self.opens.get(holder):
-            # A release closes one hold; an audit's `leaked` or `closed` row every hold of its `of` element (any,
-            # without one) its tokens cover, at least one - `audit._closing`'s rule (UX-1552).
+            # A release closes the newest hold, a relay's (one token a row) as many newest as its tokens cover
+            # (UX-1583, `audit._HolderTail`'s); an audit's `leaked` or `closed` row every hold of its `of` element
+            # (any, without one) its tokens cover oldest first, at least one - `audit._closing`'s rule (UX-1552).
             held, of = self.opens[holder], str(row.get("of") or "")
-            scope = [
-                i for i, (own, _) in enumerate(held) if row["event"] != "release" and ("of" not in row or own == of)
-            ]
+            release, relay = row["event"] == "release", "subpool" in row or row.get("tool") == "dtlto"
+            if release:
+                scope = list(range(len(held) - 1, -1, -1)) if relay else [len(held) - 1]
+            else:
+                scope = [i for i, (own, _) in enumerate(held) if "of" not in row or own == of]
             left = row.get("tokens") if _count(row.get("tokens")) else 0
             taken = []
-            for i in scope if row["event"] != "release" else [0]:
+            for i in scope:
                 if taken and held[i][1][3] > left:
                     break
                 taken.append(i)
@@ -632,8 +635,9 @@ def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iter
 def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[dict] = None) -> dict:
     """UX-1514: hold seconds per tool and per element, `{"by_tool": {...}, "by_element": {...}, "unpaired": n, "malformed": n}`.
 
-    An `acquire` pairs with the next `release` of the same `(pid, inv, pidns)` in `t` order, first in
-    first out, so a reused pid keeps both holds; p50/p95/max are completed holds only. A hold a `leaked`
+    A `release` closes the newest hold open on its `(pid, inv, pidns)` in `t` order, last in first out
+    (UX-1583: the newest acquirer is the pid's live process), so a reused pid keeps both holds; p50/p95/max
+    are completed holds only. A hold a `leaked`
     or `closed` row ended is `audited`, one never ended is `open`; each reports its longest as a
     `_lower_bound_s` (acquire to the audit row's `t`, or to the ledger's last `t`). A hold with `t` 0 or
     absent at either end is `untimed` (a sandbox without coreutils writes 0). A `release` with nothing

@@ -81,6 +81,10 @@ task file, which is the only place it ever lived twice.
 | UX-1584 | [a relay row costs every hold open on its key, in both readers](UX-1584-a-relay-row-costs-every-hold-open-on-its-key-in-both-readers.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1585 | [the harness never compares its ledger readers](UX-1585-the-harness-never-compares-its-ledger-readers.md) | guards | Medium | R4 | 🔴 Not Started |
 | UX-1586 | [a reused key's final row books an exit-paid hold as outstanding](UX-1586-a-reused-keys-final-row-books-an-exit-paid-hold-as-outstanding.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1592 | [`examples/README.md` counts six projects and names two applets the wrapper no longer runs, and its `10-jobserver` section knows four elements of seven](UX-1592-the-examples-readme-counts-six-projects-and-names-two-applets-the-wrapper-no-longer-runs.md) | docs | Low | a reader running the examples, and the next session that stages a sandbox for a wrapper | 🔴 Not Started |
+| UX-1593 | [five `plane2.json` jobserver keys shipped in this window have no guide, and no `bga` command reads four of them](UX-1593-the-plane2-jobserver-reductions-are-named-by-no-guide.md) | docs | Low | R4 — an operator asking where the pool's tokens were held, waited for or taken | 🔴 Not Started |
+| UX-1594 | [`tools-native_trace.md` and `architecture.md` say the tracer is the jobserver package's only caller and list the pool alone, and `UX-1519` put the client and the shim's policy in it](UX-1594-the-jobserver-area-chapter-says-the-tracer-is-its-only-caller-and-lists-the-package-before-its-split.md) | docs | Low | a session reading the area page before touching `tools/jobserver/` | 🔴 Not Started |
+| UX-1595 | [the wrapper contract names one entry point, and the shipped `make` wrapper, its relay and `bga-token as` are in it nowhere](UX-1595-the-wrapper-contract-has-no-entry-for-the-make-wrapper-its-relay-or-the-as-mode.md) | docs | Low | an operator writing a `--wrapper-dir` in `replace` mode | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

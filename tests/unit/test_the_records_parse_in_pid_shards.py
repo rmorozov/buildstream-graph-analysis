@@ -8,6 +8,7 @@ is the one-pass result.
 
 import heapq
 import itertools
+import json
 import pickle
 import random
 
@@ -15,15 +16,29 @@ import pytest
 
 from tools import bst_native_build_tracer as tracer
 
+MAKES = "shared/make.bst"
+#: UX-1577 review: built in sandbox `inv-7` alone, never shard 0 at 2, 3 or 5 shards - the merge's first-seen branch.
+ONCE, ONCE_BOX = "shared/once.bst", 7
 
-def _log(path, seed=3, sandboxes=12, processes=60):
+
+def _log(path, seed=3, sandboxes=12, processes=60, makes=False):
     """Every pairing class: exec chains, a reused pid under a new parent, ENDs
     with no START from either stream, processes still open at the end, both
-    streams, `inv=none`, OPENS blocks, a multi-line command and equal stamps."""
+    streams, `inv=none`, OPENS blocks, a multi-line command and equal stamps.
+    `makes`: each sandbox also runs a 3 s `make -j1` (odd) or `make -j4` (even) of `MAKES`, and `inv-7` a 3 s
+    `make -j1` of `ONCE` (UX-1577)."""
     rnd = random.Random(seed)
     lines = []
     for box in range(sandboxes):
         inv = "none" if box == 3 else f"inv-{box}"
+        built = [(MAKES, box * 10 + 1.0, f"make -j{1 if box % 2 else 4} install", 600)] if makes else []
+        if makes and box == ONCE_BOX:
+            built.append((ONCE, box * 10 + 5.0, "make -j1", 601))
+        for owner, t0, cmd, pid in built:
+            head = f"pid={pid} ppid=1 element={owner} inv={inv}"
+            lines.append((t0, f"START {head.replace(' element', f' ts={t0:.6f} element')} cmd={cmd}"))
+            end = f"END {head.replace(' element', f' ts={t0 + 3:.6f} element')} exit=0 utime=0.1 stime=0.0 cmd={cmd}"
+            lines.append((t0 + 3, end))
         element = f"layer{box % 3}/e{box}.bst"
         for n in range(processes):
             pid = 2 + n % 23  # reused within the sandbox
@@ -119,6 +134,33 @@ class TestShardsAreTheOnePassResult:
         monkeypatch.setattr(tracer, "parallel_workers", lambda path: 2)
         monkeypatch.setattr(tracer._Workers, "result", staticmethod(lambda started: (started[0].wait(), None)[1]))
         assert tracer.load_and_summarize(log) == serial
+
+
+def _samples(path):
+    """`MAKES` and `ONCE` sampled at half a core beside three idle host cores, every 2 s from 0 to 130 s: all serial."""
+    stamps = range(0, 132, 2)
+    rows = [{"t": t, "host_busy_jiffies": t * 100, "host_total_jiffies": t * 400, "host_cores": 4} for t in stamps]
+    for root, element in (("root-m", MAKES), ("root-o", ONCE)):
+        rows += [{"pid": 1, "root": root, "element": element, "t": t, "cpu_us": t * 500_000} for t in stamps]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return str(path)
+
+
+class TestTheJobsIntervalsAreTheOnePassOnes:
+    def test_every_worker_count_gives_the_serial_j1_cover(self, tmp_path, monkeypatch):
+        """UX-1577: each shard keeps its sandboxes' make -jN intervals, and the merge is the one-pass union."""
+        log, samples = _log(tmp_path / "makes.log", makes=True), _samples(tmp_path / "cpu.jsonl")
+        serial = tracer.load_and_summarize(log, cpu_samples_path=samples)
+        (row,) = [row for row in serial["per_element_parallelism"] if row["element"] == MAKES]
+        assert row["serial_wall_s"] == pytest.approx(113.0) and row["requested_jobs"] == 4, row
+        assert row["serial_wall_under_jobs_one_s"] == pytest.approx(6 * 3.0), row
+        (once,) = [row for row in serial["per_element_parallelism"] if row["element"] == ONCE]
+        assert once["serial_wall_under_jobs_one_s"] == pytest.approx(3.0), once
+        for workers in (2, 3, 5):
+            assert len({tracer._shard_of_sandbox(f"inv-{box}", workers) for box in (1, 5, 7, 9, 11)}) > 1
+            assert tracer._shard_of_sandbox(f"inv-{ONCE_BOX}", workers) != 0
+            monkeypatch.setattr(tracer, "parallel_workers", lambda path, n=workers: n)
+            assert tracer.load_and_summarize(log, cpu_samples_path=samples) == serial, workers
 
 
 class TestTheShardRule:

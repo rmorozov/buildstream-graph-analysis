@@ -5,7 +5,9 @@ holds: a linker driver waiting on its linker (two processes, one core) is serial
 a low window on a saturated host is contention, not serial; children reaped between ticks still count; the
 invocation log alone starts the sampler; and an element with no samples is unknown - correlate then says so
 instead of "already compute-bound". Low sampled CPU never says no job count shortens a stretch: a `make -j1`
-over independent compiles is named as a possible narrow setting (review 2).
+over independent compiles is named as a possible narrow setting (review 2) - only when a live -j1 invocation covers
+half the stretch as the innermost one alive, never for a `make -j1 install` that ended before it or a `-j8` sub-make
+under it, never from a report without the field, and in a group only when every member's is (UX-1577).
 """
 
 import json
@@ -16,7 +18,7 @@ import subprocess
 
 import pytest
 
-from bga.correlate import _SERIAL_SHARE_LINE, ElementJoin, _plane2_view, _recommend
+from bga.correlate import _SERIAL_SHARE_LINE, ElementJoin, _grouped_serial_stretch, _plane2_view, _recommend
 from tools.bst_native_build_tracer import (
     _TICKS_PER_S,
     SERIAL_CORES_LINE,
@@ -58,6 +60,7 @@ def test_a_parent_waiting_on_its_child_is_two_processes_and_one_core():
 
 def _make_j1_records():
     rows = [_record(0.0, 100.0, "sh -c -e build", 1), _record(0.0, 100.0, "make -j1", 2)]
+    rows.append(_record(20.0, 80.0, "make -j1 -C sub", 3))  # a sub-make inside it: its cover is not counted twice
     # Five independent translation units, one after another only because make was given -j1.
     rows += [_record(20.0 * i, 20.0 * i + 20.0, f"cc1 -quiet unit{i}.c -o unit{i}.o", 10 + i) for i in range(5)]
     return rows
@@ -66,9 +69,71 @@ def _make_j1_records():
 def test_a_make_j1_over_five_independent_compiles_is_named_as_a_possible_narrow_setting():
     row = _profile(_make_j1_records(), _flat(1.0))
     assert row["requested_jobs"] == 1 and row["serial_wall_s"] == pytest.approx(100.0), row
+    assert row["serial_wall_under_jobs_one_s"] == pytest.approx(100.0), row
     text = {step["id"]: step["text"] for step in _recommend(_joined(row))}["serial-stretch"]
     assert "no job count" not in text, text
     assert "asked for -j1, so this may be a narrow job setting a wider -j could shorten" in text, text
+
+
+def _install_j1_records():
+    """gcc-base on D: an unflagged make compiles 0-60 s, `make -j1 install` 60-65 s, then the stripper holds 65-100 s."""
+    rows = [_record(0.0, 100.0, "sh -c -e build", 1), _record(0.0, 60.0, "make", 2)]
+    rows += [_record(0.0, 60.0, f"cc1 -quiet unit{i}.c -o unit{i}.o", 10 + i) for i in range(4)]
+    rows += [_record(60.0, 65.0, "make -j1 DESTDIR=/buildstream-install install", 3)]
+    rows += [_record(65.0, 100.0, "freedesktop-sdk-stripper", 4), _record(65.0, 80.0, "strip libgcc_s.so.1", 5)]
+    return rows + [_record(80.0, 100.0, "objcopy --only-keep-debug cc1", 6)]
+
+
+def _neutral(text):
+    return "-j1" not in text and text.endswith("cannot tell a dependency chain from a narrow job setting")
+
+
+def test_a_make_j1_install_beside_a_stretch_it_does_not_own_names_no_cause():
+    row = _profile(_install_j1_records(), {ELEMENT: _flat(4.0, 0.0, 60.0)[ELEMENT] + _flat(1.0, 60.0, 100.0)[ELEMENT]})
+    assert row["requested_jobs"] == 1 and row["serial_wall_s"] == pytest.approx(40.0), row
+    assert row["serial_wall_under_jobs_one_s"] == pytest.approx(5.0), row
+    text = {step["id"]: step["text"] for step in _recommend(_joined(row))}["serial-stretch"]
+    assert _neutral(text), text
+
+
+def test_a_report_without_the_j1_cover_names_no_cause():
+    row = _profile(_make_j1_records(), _flat(1.0))
+    del row["serial_wall_under_jobs_one_s"]
+    text = {step["id"]: step["text"] for step in _recommend(_joined(row))}["serial-stretch"]
+    assert _neutral(text), text
+
+
+def _cause(rows):
+    row = _profile(rows, _flat(1.0))
+    return row, {step["id"]: step["text"] for step in _recommend(_joined(row))}["serial-stretch"]
+
+
+@pytest.mark.parametrize("sub", [(5.0, 95.0), (0.0, 100.0)], ids=["nested", "same-stamps"])
+def test_a_wider_sub_make_under_a_make_j1_owns_its_time(sub):
+    # UX-1577 review: the innermost live make decides; on a tie the -j1 claim is not made.
+    rows = [_record(0.0, 100.0, "make -j1", 2), _record(*sub, "make -j8 -C sub", 3)]
+    row, text = _cause(rows + [_record(20.0 * i, 20.0 * i + 20.0, f"cc1 u{i}.c", 10 + i) for i in range(5)])
+    assert row["serial_wall_under_jobs_one_s"] == pytest.approx(100.0 - (sub[1] - sub[0])), row
+    assert _neutral(text), text
+
+
+@pytest.mark.parametrize(("cover", "named"), [(40.0, False), (60.0, True)], ids=["40%", "60%"])
+def test_the_j1_cause_needs_half_the_stretch(cover, named):
+    rows = [_record(0.0, 100.0, "sh -c -e build", 1), _record(0.0, cover, "make -j1", 2)]
+    row, text = _cause(rows + [_record(20.0 * i, 20.0 * i + 20.0, f"cc1 u{i}.c", 10 + i) for i in range(5)])
+    assert row["serial_wall_under_jobs_one_s"] == pytest.approx(cover), row
+    assert ("asked for -j1" in text) is named and _neutral(text) is not named, text
+
+
+@pytest.mark.parametrize(("covers", "named"), [((60.0, 70.0), True), ((60.0, 40.0), False)], ids=["both", "one-under"])
+def test_a_group_names_the_j1_cause_only_when_every_member_has_it(covers, named):
+    entries = []
+    for n, cover in enumerate(covers):
+        rows = [_record(0.0, 100.0, "sh -c -e build", 1), _record(0.0, cover, "make -j1", 2)]
+        row, _text = _cause(rows + [_record(20.0 * i, 20.0 * i + 20.0, f"cc1 u{i}.c", 10 + i) for i in range(5)])
+        entries.append({"element": f"e{n}.bst", "serial_stretch": _joined(row).serial_stretch})
+    text = _grouped_serial_stretch("serial-stretch", entries, "")
+    assert ("asked for -j1" in text) is named and _neutral(text) is not named, text
 
 
 def test_a_serial_stretch_without_a_j1_names_no_cause():
@@ -166,8 +231,8 @@ def test_children_reaped_between_ticks_count_as_cores(tmp_path):
     decisions = [{"element": ELEMENT, "pid": 5100}]
     rows = _sample(tmp_path, [_tree(10, 0), _tree(11, eight_s)], decisions, host=[(1000, 1000), (1200, 1400)])
     windows = element_cpu_windows(rows)
-    ((t0, t1, cores, idle),) = windows[ELEMENT]
-    assert (t0, t1) == (0.0, TICK) and cores == pytest.approx(4.0, abs=0.01), windows
+    ((t0, t1, cores, idle, host),) = windows[ELEMENT]
+    assert (t0, t1) == (0.0, TICK) and cores == pytest.approx(4.0, abs=0.01) and host == 4, windows
     assert idle == pytest.approx(4 * 400 / 600), windows
     records = [_record(0.0, TICK, "make -j4", 3)] + [_record(0.1, 1.9, f"cc1 f{i}.c", 10 + i) for i in range(4)]
     assert _profile(records, windows)["serial_wall_s"] == pytest.approx(0.0)

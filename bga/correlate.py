@@ -432,6 +432,8 @@ def _serial_stretch_view(entry: dict) -> dict:
         "known": True,
         "wall_us": s_to_us(entry["serial_wall_s"]),
         "share": entry.get("serial_share"),
+        # UX-1577: absent from a report written before the producer measured it - the -j1 cause then goes unnamed.
+        "jobs_one_us": s_to_us(entry.get("serial_wall_under_jobs_one_s")),
         "owners": [
             {"signature": owner["signature"], "wall_us": s_to_us(owner["wall_s"])}
             for owner in entry.get("serial_owners") or []
@@ -448,6 +450,8 @@ def _starved_view(entry: dict) -> dict:
         "wall_us": s_to_us(entry["starved_wall_s"]),
         "lost_us": s_to_us(entry.get("starved_lost_s") or 0.0),
         "uncontended_cores": entry.get("uncontended_cores"),
+        # UX-1571 review: how the producer took that rate; absent from a report that took it with a host core free.
+        "reference": entry.get("uncontended_reference"),
         "span_us": s_to_us(entry.get("element_span_s") or 0.0),
         # UX-1397 review: absent from a report that published only the aggregates - the cause is then unattributed.
         "sibling_wall_us": s_to_us(entry.get("starved_sibling_wall_s")),
@@ -792,11 +796,10 @@ def _grouped_serial_stretch(finding_id: str, entries: list[dict], text: str) -> 
         + (f" most in `{s['owners'][0]['signature'][:60]}`" if s.get('owners') else "")
         for element, s in stretches
     )
-    jobs = {e.get('requested_jobs') for e in entries}
     return (
         f"serial stretch at or under {stretches[0][1].get('cores_line') or 1.25:.2f} cores busy, over the "
         f"{qty.share(_SERIAL_SHARE_LINE)} or the {qty.duration(_SERIAL_MINUTES_LINE)} line: {each}"
-        + _serial_cause(jobs.pop() if len(jobs) == 1 else None)
+        + _serial_cause(all(_under_jobs_one(s) for _, s in stretches))
     )
 
 
@@ -1009,10 +1012,14 @@ def _starved_summary(starved: Optional[dict], siblings: Optional[dict]) -> list[
         span_us = starved.get("span_us") or 0
         if not span_us or starved["wall_us"] <= _STARVED_SHARE_LINE * span_us:
             return []
-        rate = (
-            f"ran on a host with no core idle, below the {starved.get('uncontended_cores') or 0:.2f} cores busy "
-            f"it reached with one free"
-        )
+        cores = starved.get("uncontended_cores") or 0
+        if starved.get("reference") == "sibling_free":
+            rate = (
+                f"ran below the {cores:.2f} cores busy it reached with no other element building, while other work "
+                f"held the cores it lacked"
+            )
+        else:
+            rate = f"ran on a host with no core idle, below the {cores:.2f} cores busy it reached with one free"
 
         def part(wall_us, lost_us, where):
             return (
@@ -1086,15 +1093,21 @@ def _serial_step(joined: ElementJoin, impact: str) -> Optional[tuple]:
         + " and ".join(crossed)
         + (f", with {alive:.1f} processes alive on average" if alive is not None else "")
         + (f", most of it in {owners}" if owners else "")
-        + _serial_cause(joined.requested_jobs),
+        + _serial_cause(_under_jobs_one(stretch)),
     )
 
 
-def _serial_cause(requested_jobs: Optional[int]) -> str:
+def _under_jobs_one(stretch: dict) -> bool:
+    """UX-1577: a live make/ninja `-j1` invocation covered at least half the serial stretch."""
+    under_us = stretch.get("jobs_one_us")
+    return under_us is not None and 2 * under_us >= (stretch.get("wall_us") or 0) > 0
+
+
+def _serial_cause(under_jobs_one: bool) -> str:
     """UX-1358 review 2: low sampled CPU cannot tell a dependency chain from a narrow job setting."""
-    if requested_jobs == 1:
+    if under_jobs_one:
         return (
-            ": its make/ninja asked for -j1, so this may be a narrow job setting a wider -j could shorten "
+            ": the make/ninja live over it asked for -j1, so this may be a narrow job setting a wider -j could shorten "
             "rather than a dependency chain"
         )
     return ": the sampling shows low parallelism here, and cannot tell a dependency chain from a narrow job setting"

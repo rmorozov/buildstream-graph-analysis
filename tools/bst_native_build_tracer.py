@@ -73,6 +73,7 @@ import fnmatch
 import functools
 import gzip
 import hashlib
+import heapq
 import io
 import itertools
 import json
@@ -1508,8 +1509,8 @@ def attach_element_cpu_series(report: dict, path: Optional[str]) -> None:
         report.setdefault("cpu_time", {})["per_element_series"] = series
 
 
-def _host_idle_windows(rows: list) -> list[tuple[float, float, float]]:
-    """UX-1358: `[(t0, t1, idle cores)]` from the sampler's host rows, tick to tick."""
+def _host_idle_windows(rows: list) -> list[tuple[float, float, float, int]]:
+    """UX-1358: `[(t0, t1, idle cores, host cores)]` from the sampler's host rows, tick to tick."""
     ticks = sorted(
         (float(row["t"]), row["host_busy_jiffies"], row["host_total_jiffies"], row.get("host_cores") or 0)
         for row in rows or []
@@ -1518,15 +1519,15 @@ def _host_idle_windows(rows: list) -> list[tuple[float, float, float]]:
     out = []
     for (t0, busy0, total0, _), (t1, busy1, total1, cores) in zip(ticks, ticks[1:]):
         if t1 > t0 and total1 > total0:
-            out.append((t0, t1, cores * (1.0 - (busy1 - busy0) / (total1 - total0))))
+            out.append((t0, t1, cores * (1.0 - (busy1 - busy0) / (total1 - total0)), cores))
     return out
 
 
-def _idle_over(host: list[tuple[float, float, float]], ends: list[float], a: float, b: float) -> Optional[float]:
+def _idle_over(host: list[tuple[float, float, float, int]], ends: list[float], a: float, b: float) -> Optional[float]:
     """Time-weighted idle cores of `host` (window ends `ends`) over [a, b]; `None` where none overlaps it."""
     seconds = weighted = 0.0
     for start in range(bisect.bisect_right(ends, a), len(host)):
-        h0, h1, idle = host[start]
+        h0, h1, idle, _cores = host[start]
         if h0 >= b:
             break
         overlap = min(b, h1) - max(a, h0)
@@ -1537,7 +1538,7 @@ def _idle_over(host: list[tuple[float, float, float]], ends: list[float], a: flo
 
 
 def element_cpu_windows(rows: list, resolved: Optional[dict] = None) -> dict[str, list[tuple]]:
-    """UX-1358: `{element: [(t0_s, t1_s, cores, host idle cores)]}`, disjoint and sorted, from the sampler's rows.
+    """UX-1358: `{element: [(t0_s, t1_s, cores, host idle cores, host cores)]}`, disjoint and sorted, from the sampler's rows.
 
     A root's level at a tick is its tree's `cpu_us + reaped_us`, so a child reaped between ticks stays in it;
     the rate is the level's rise over the window, never a count of live processes. A root is keyed by
@@ -1546,6 +1547,8 @@ def element_cpu_windows(rows: list, resolved: Optional[dict] = None) -> dict[str
     """
     resolved = resolved or {}
     host = _host_idle_windows(rows)
+    # UX-1571 review: the host's logical cores, so a window knows what other work held beside it.
+    logical: Optional[int] = max((cores for _a, _b, _idle, cores in host), default=0) or None
     ends = [window[1] for window in host]
     levels: dict = {}
     for row in rows or []:
@@ -1570,7 +1573,8 @@ def element_cpu_windows(rows: list, resolved: Optional[dict] = None) -> dict[str
         active, rate, at = 0, 0.0, None
         for ts, delta, part_rate in events:
             if active > 0 and at is not None and ts > at:
-                out.append((at, ts, rate, _idle_over(host, ends, at, ts)))
+                idle = _idle_over(host, ends, at, ts)
+                out.append((at, ts, rate, idle, None if idle is None else logical))
             active += delta
             rate = rate + delta * part_rate if active else 0.0
             at = ts
@@ -5546,10 +5550,16 @@ SERIAL_CORES_LINE = 1.25
 SERIAL_MIN_COVERAGE = 0.5
 # UX-1358: a low window is serial only with at least this many host cores idle beside it - else contended.
 SERIAL_IDLE_CORES = 1.0
-# UX-1397: the reference rate starved time is read against - a duration-weighted quantile of the free-core windows, so
-# one spike is not the rate - and the free-core seconds it needs before it is a reference at all.
+# UX-1397, UX-1571: the reference rate starved time is read against - a duration-weighted quantile of the sampled time
+# no other element was building in, so one spike is not the rate - and the seconds of it needed before it is a reference.
 STARVED_REFERENCE_QUANTILE = 0.75
 STARVED_MIN_FREE_S = 30.0
+# UX-1571 review: a window is starved only when other work held the cores it lacked - at least this many, and at
+# least this share of its gap to the reference; an element that left cores idle starved itself.
+STARVED_TAKEN_FLOOR = 0.5
+STARVED_TAKEN_SHARE = 0.5
+# UX-1571 review: how the reference was taken, published so a reader words a report from before it the old way.
+STARVED_REFERENCE_KIND = "sibling_free"
 # UX-1397 review: how many other elements a starved stretch names, the ones overlapping it longest.
 STARVED_SIBLINGS_SHOWN = 3
 
@@ -5589,7 +5599,7 @@ def _sampled_serial(windows, lo: float, hi: float) -> tuple[float, float, list[t
     is contended: the element may have been runnable on more cores than it got, so it is neither serial nor not.
     """
     sampled, contended, stretches = 0.0, 0.0, []
-    for a, b, cores, idle in windows or ():
+    for a, b, cores, idle, *_ in windows or ():
         a, b = max(a, lo), min(b, hi)
         if b <= a:
             continue
@@ -5606,8 +5616,34 @@ def _sampled_serial(windows, lo: float, hi: float) -> tuple[float, float, list[t
     return sampled, contended, stretches
 
 
-def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dict:
-    """UX-1358: sampled serial time, its coverage, and observed process concurrency named apart from it."""
+def _innermost_jobs_one(invocations) -> list[tuple[float, float]]:
+    """UX-1577 review: the sorted, disjoint stretches in which the innermost live make/ninja `-jN` - the latest
+    started of those alive, `(start, end, N)` - asked for one job; a `-j8` sub-make under a `-j1` owns its time. A tie
+    goes to the one ending first, then to the wider: the -j1 claim is never made on a tie."""
+    order = sorted(invocations)
+    times = sorted({t for start, end, _ in order for t in (start, end)})
+    live: list[tuple[float, float, int]] = []
+    out: list[tuple[float, float]] = []
+    nxt = 0
+    for t0, t1 in zip(times, times[1:]):
+        while nxt < len(order) and order[nxt][0] <= t0:
+            start, end, jobs = order[nxt]
+            heapq.heappush(live, (-start, end, -jobs))
+            nxt += 1
+        while live and live[0][1] <= t0:
+            heapq.heappop(live)
+        if not live or live[0][2] != -1:
+            continue
+        if out and out[-1][1] == t0:
+            out[-1] = (out[-1][0], t1)
+        else:
+            out.append((t0, t1))
+    return out
+
+
+def _serial_fields(windows, span: tuple[float, float], processes, owners, jobs=()) -> dict:
+    """UX-1358: sampled serial time, its coverage, and observed process concurrency named apart from it; UX-1577: the
+    part of it the innermost live make/ninja `-jN` (`jobs`, its `(start, end, N)`s) held at `-j1`."""
     lo, hi = span
     width = hi - lo
     lifetime = math.fsum(end - start for start, end in processes)
@@ -5624,6 +5660,7 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
         "serial_unknown": None,
         "serial_owners": [],
         "observed_process_concurrency_in_serial": None,
+        "serial_wall_under_jobs_one_s": None,
     }
     if sampled <= 0:
         fields["serial_unknown"] = "no CPU samples for this element"
@@ -5642,6 +5679,7 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
         serial_share=serial_s / (sampled - contended),
         serial_owners=_serial_owners(stretches, owners),
         observed_process_concurrency_in_serial=(in_serial / serial_s) if serial_s > 0 else None,
+        serial_wall_under_jobs_one_s=math.fsum(covered(b) - covered(a) for a, b in _innermost_jobs_one(jobs)),
     )
     return fields
 
@@ -5666,28 +5704,42 @@ def _union_s(cuts: list[tuple[float, float]]) -> float:
 
 
 class _Runs:
-    """`(start, end, element)` runs sorted by start."""
+    """`(start, end, element)` runs sorted by start, and per power-of-two length class (UX-1571 review) so a query
+    starts at the first run of each class that can still reach its earliest window, not at the trace's first run."""
 
     def __init__(self, runs):
         self.runs = sorted(runs)
+        classes: dict[int, list] = {}
+        for run in self.runs:
+            classes.setdefault(math.frexp(run[1] - run[0])[1], []).append(run)
+        # A run of class `e` is shorter than 2**e, so one starting before `t - 2**e` ends before `t`.
+        self.classes = [(2.0**e, rows, [row[0] for row in rows]) for e, rows in sorted(classes.items())]
 
     def beside_each(self, element: str, windows) -> tuple[list[list[tuple[float, float, str]]], int]:
         """Per window, in `windows`' order, the other elements' runs overlapping it, and the runs visited to find them.
 
-        One sweep: a run joins once its start passes and leaves once a later-starting window starts after its end."""
+        One sweep per length class: a run joins once its start passes and leaves once a later-starting window starts
+        after its end."""
         order = sorted(range(len(windows)), key=lambda i: windows[i][0])
         found: list[list] = [[] for _ in windows]
-        live: list = []
-        nxt, visits = 0, 0
-        for i in order:
-            a, b = windows[i][0], windows[i][1]
-            while nxt < len(self.runs) and self.runs[nxt][0] < b:
-                if self.runs[nxt][2] != element and self.runs[nxt][1] > a:
-                    live.append(self.runs[nxt])
-                nxt, visits = nxt + 1, visits + 1
-            visits += len(live)
-            live = [run for run in live if run[1] > a]
-            found[i] = [run for run in live if run[0] < b]
+        visits = 0
+        if not order:
+            return found, visits
+        first = windows[order[0]][0]
+        for reach, runs, starts in self.classes:
+            live: list = []
+            nxt = bisect.bisect_left(starts, first - reach)
+            for i in order:
+                a, b = windows[i][0], windows[i][1]
+                while nxt < len(runs) and runs[nxt][0] < b:
+                    if runs[nxt][2] != element and runs[nxt][1] > a:
+                        live.append(runs[nxt])
+                    nxt, visits = nxt + 1, visits + 1
+                visits += len(live)
+                live = [run for run in live if run[1] > a]
+                found[i].extend(run for run in live if run[0] < b)
+        for near in found:
+            near.sort()
         return found, visits
 
 
@@ -5711,29 +5763,13 @@ class _ActiveIntervals:
 
 
 def _starved_by_siblings(
-    starved: list[tuple[float, float, float]],
-    others: Optional[Callable[[], _ActiveIntervals]],
-    element: str,
-    reference: float,
+    starved: list[tuple[float, float, float]], active: _ActiveIntervals, element: str, reference: float
 ) -> dict:
     """UX-1397 review: of the starved windows `(t0, t1, cores)`, the part another element was certainly building in, and
-    whose; the part only possibly so is unattributed, and the rest is load outside the build.
-
-    `others` None (no intervals) is a cause unknown: the sibling fields stay None, never read as no sibling. It is
-    called only when a window is starved, so a report with none never builds the index."""
-    fields = {
-        "starved_sibling_wall_s": None,
-        "starved_sibling_lost_s": None,
-        "starved_siblings": [],
-        "starved_unattributed_wall_s": None,
-        "starved_unattributed_lost_s": None,
-    }
-    if others is None:
-        return fields
+    whose; the part only possibly so is unattributed, and the rest is load outside the build."""
     wall, lost, unattributed, unattributed_lost, by_name = 0.0, 0.0, 0.0, 0.0, {}
     certain, maybe = [], []
     if starved:
-        active = others()
         certain, maybe = active.certain.beside_each(element, starved)[0], active.maybe.beside_each(element, starved)[0]
     for (a, b, cores), near, near_maybe in zip(starved, certain, maybe):
         cuts = [(max(a, s), min(b, e), name) for s, e, name in near]
@@ -5756,12 +5792,35 @@ def _starved_by_siblings(
     }
 
 
+def _absent_s(windows, element: str, active: _ActiveIntervals) -> list[float]:
+    """Per window `(t0, t1, ...)`, its seconds in which every other element was certainly absent."""
+    certain = active.certain.beside_each(element, windows)[0]
+    maybe = active.maybe.beside_each(element, windows)[0]
+    return [
+        b - a - _union_s([(max(a, s), min(b, e)) for s, e, _ in (*near, *near_maybe)])
+        for (a, b, *_), near, near_maybe in zip(windows, certain, maybe)
+    ]
+
+
+def _taken(cores: float, idle: Optional[float], host: Optional[float], reference: float) -> bool:
+    """UX-1571 review: other work held the cores a window below `reference` lacked; unsampled idle or host, never."""
+    if idle is None or host is None:
+        return False
+    return host - idle - cores >= max(STARVED_TAKEN_FLOOR, STARVED_TAKEN_SHARE * (reference - cores))
+
+
 def _starved_fields(windows, span: tuple[float, float], element: str, others=None) -> dict:
-    """UX-1397: sampled wall on a host with no core idle below the element's own free-core rate, its cost, and the part
-    of it another element of the trace (`others`: a callable for its `_ActiveIntervals`) was certainly building beside it."""
+    """UX-1397: sampled wall below the element's own rate with no other element building while other work held the
+    cores it lacked, its cost, and the part another element of the trace (`others`: a callable for its
+    `_ActiveIntervals`) was certainly building beside it. UX-1571: the rate is read whatever the host idle."""
     lo, hi = span
-    clipped = [(max(a, lo), min(b, hi), cores, idle) for a, b, cores, idle in windows or () if min(b, hi) > max(a, lo)]
+    clipped = [
+        (max(a, lo), min(b, hi), cores, idle, rest[0] if rest else None)
+        for a, b, cores, idle, *rest in windows or ()
+        if min(b, hi) > max(a, lo)
+    ]
     fields = {
+        "uncontended_reference": STARVED_REFERENCE_KIND,
         "uncontended_cores": None,
         "starved_wall_s": None,
         "starved_lost_s": None,
@@ -5774,24 +5833,28 @@ def _starved_fields(windows, span: tuple[float, float], element: str, others=Non
     }
     if not clipped:
         return fields | {"starved_unknown": "no CPU samples for this element"}
-    free = sorted((cores, b - a) for a, b, cores, idle in clipped if idle is not None and idle >= SERIAL_IDLE_CORES)
+    if others is None:
+        return fields | {"starved_unknown": "no process intervals to tell when no other element was building"}
+    active = others()
+    absent = _absent_s(clipped, element, active)
+    free = sorted((cores, seconds) for (_, _, cores, *_), seconds in zip(clipped, absent) if seconds > 0)
     free_s = sum(w for _, w in free)
     if free_s < STARVED_MIN_FREE_S:
         return fields | {
-            "starved_unknown": f"{free_s:.0f} s sampled with a host core idle, under the "
+            "starved_unknown": f"{free_s:.0f} s sampled with no other element building, under the "
             f"{STARVED_MIN_FREE_S:.0f} s a reference rate needs"
         }
     reference = _weighted_quantile(free, STARVED_REFERENCE_QUANTILE * free_s)
     starved = [
         (a, b, cores)
-        for a, b, cores, idle in clipped
-        if idle is not None and idle < SERIAL_IDLE_CORES and cores < reference
+        for a, b, cores, idle, host in clipped
+        if cores < reference and _taken(cores, idle, host, reference)
     ]
     return fields | {
         "uncontended_cores": reference,
         "starved_wall_s": sum(b - a for a, b, _ in starved),
         "starved_lost_s": sum((b - a) * (1.0 - cores / reference) for a, b, cores in starved),
-        **_starved_by_siblings(starved, others, element, reference),
+        **_starved_by_siblings(starved, active, element, reference),
     }
 
 
@@ -5838,6 +5901,8 @@ class _PerElementParallelism:
         self.signatures: list[str] = []
         self.signature_ids: dict[str, int] = {}
         self.processes: dict[str, tuple[array.array, array.array]] = {}
+        # UX-1577: each make/ninja `-jN` invocation's start, end and N.
+        self.jobs: dict[str, tuple[array.array, array.array, array.array]] = {}
         # UX-1397 review 3: `(start, reuse instant or None)` of a process with no observed exit.
         self.unexited: dict[str, list[tuple[float, Optional[float]]]] = {}
         self.latest = float("-inf")
@@ -5867,6 +5932,7 @@ class _PerElementParallelism:
             self.span[element] = [r["start_ts"], r["end_ts"]]
             self.owners[element] = (array.array("d"), array.array("d"), array.array("l"))
             self.processes[element] = (array.array("d"), array.array("d"))
+            self.jobs[element] = (array.array("d"), array.array("d"), array.array("l"))
             self.first[element] = self.clock[0]
         span = self.span[element]
         span[0], span[1] = min(span[0], r["start_ts"]), max(span[1], r["end_ts"])
@@ -5896,6 +5962,10 @@ class _PerElementParallelism:
                 # invocations (configure probes, install), and the
                 # real build one is the one that asked for the most.
                 value = int(match.group(1))
+                jobs = self.jobs[element]
+                jobs[0].append(r["start_ts"])
+                jobs[1].append(r["end_ts"])
+                jobs[2].append(value)
                 current = self.requested[element]
                 self.requested[element] = value if current is None else max(current, value)
 
@@ -5914,6 +5984,7 @@ class _PerElementParallelism:
                 self.unclassified[element] = other.unclassified[element]
                 self.requested[element] = other.requested[element]
                 self.processes[element] = other.processes[element]
+                self.jobs[element] = other.jobs[element]
                 self.first[element] = other.first[element]
                 self.owners[element] = (theirs[0], theirs[1], array.array("l", map(ids.__getitem__, theirs[2])))
                 continue
@@ -5927,6 +5998,8 @@ class _PerElementParallelism:
             requested = [value for value in (self.requested[element], other.requested[element]) if value is not None]
             self.requested[element] = max(requested, default=None)
             for column, values in zip(self.processes[element], other.processes[element]):
+                column.extend(values)
+            for column, values in zip(self.jobs[element], other.jobs[element]):
                 column.extend(values)
             owners = self.owners[element]
             owners[0].extend(theirs[0])
@@ -5970,6 +6043,7 @@ class _PerElementParallelism:
                 (self.span[element][0], self.span[element][1]),
                 list(zip(*self.processes[element])),
                 zip(starts, ends, map(self.signatures.__getitem__, ids)),
+                list(zip(*self.jobs[element])),
             )
             profiles.append(
                 {

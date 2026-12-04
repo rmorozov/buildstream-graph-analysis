@@ -1444,6 +1444,11 @@ _JOIN_ITEM_PROPERTIES = {
                 QUANTITY: "ratio",
                 "description": "Processes alive on average inside those windows: alive, not running on a CPU.",
             },
+            "jobs_one_us": {
+                QUANTITY: "duration_us",
+                "description": "Of that wall-clock, the part a live make or ninja -j1 invocation of this element "
+                "covered; null when the native report predates it.",
+            },
             "owners": {
                 GROWS: False,
                 "maxItems": 3,
@@ -1458,18 +1463,20 @@ _JOIN_ITEM_PROPERTIES = {
         },
     },
     "starved": {
-        "description": "Sampled wall-clock this element ran below its own uncontended rate on a host with no core idle; "
-        "or not known, and why. Absent when the native report predates the measurement.",
+        "description": "Sampled wall-clock this element ran below its own uncontended rate while other work held the "
+        "cores it lacked; or not known, and why. Absent when the native report predates the measurement.",
         "properties": {
             "known": {
-                "description": "Whether CPU samples and 30 s of windows with a host core idle were there to compare."
+                "description": "Whether CPU samples and 30 s sampled with no other element building were there to "
+                "compare."
             },
             "reason": {
-                "description": "Why it is unknown: no CPU samples, or under 30 s sampled with a host core idle."
+                "description": "Why it is unknown: no CPU samples, or under 30 s sampled with no other element building."
             },
             "wall_us": {
                 QUANTITY: "duration_us",
-                "description": "Wall-clock of windows beside under one idle host core, below the uncontended rate.",
+                "description": "Wall-clock of windows below the uncontended rate while other work held the cores "
+                "they lacked (beside under one idle host core when `reference` is null).",
             },
             "lost_us": {
                 QUANTITY: "duration_us",
@@ -1478,7 +1485,13 @@ _JOIN_ITEM_PROPERTIES = {
             },
             "uncontended_cores": {
                 QUANTITY: "ratio",
-                "description": "Duration-weighted 75th percentile of cores busy over its windows with a host core idle.",
+                "description": "Duration-weighted 75th percentile of cores busy over the sampled time no other "
+                "element was building in, whatever the host idle; over its windows with a host core free when "
+                "`reference` is null.",
+            },
+            "reference": {
+                "description": "How that rate was taken: `sibling_free`, or null from a native report that took it "
+                "over windows with a host core free."
             },
             "span_us": {QUANTITY: "duration_us", "description": "The element's own process span it is a part of."},
             "sibling_wall_us": {

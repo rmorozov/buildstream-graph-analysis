@@ -18,6 +18,24 @@ guards: lld 20 (no flag: keep the pin); lld 22 with no matching clang (keep the 
 `--thinlto-distributor=` (step aside); `--thinlto-remote-compiler=` given; a non-LTO link (unchanged)
 track: judgement — the remote-compiler search order, and lld's own `--threads` while the distributor holds tokens
 
+## Decision
+
+The session's, 2026-12-04.
+
+- **Opt-in.** `capture --jobserver-lto=pin|dtlto`, default `pin`, reaching the sandbox as
+  `BST_TRACE_JOBSERVER_LTO` the way `--jobserver-subpool` reaches it as `BST_TRACE_JOBSERVER_SUBPOOL`.
+- **No double count, no idle tokens.** The wrapper keeps the `run` path: tokens taken, width granted, lld pinned
+  at that width for its own phases. At `bga_launch` it adds `--thinlto-distributor=$BGA_TOKEN
+  --thinlto-distributor-arg=dtlto --thinlto-distributor-arg=--slots=<width>`: while lld waits on the distributor,
+  its granted tokens are the distributor's first slots, and the distributor takes more only beyond them. A non-LTO
+  link ignores the flags and keeps today's pin.
+- **When.** ELF flavor only (`ld.lld`, `lld -flavor gnu`); not `lld-link`. Only when the real lld's `--help`
+  names `--thinlto-distributor=` (probed like the jobserver probe), the argv carries no `--thinlto-distributor=`
+  of its own (a user's distributor wins, the wrapper steps aside to today's pin), and a remote compiler is known.
+- **Remote compiler.** The argv's own `--thinlto-remote-compiler=` (clang put it there); else `clang` in the real
+  `ld.lld`'s directory whose version (`clang version X.Y.Z`) equals lld's (`LLD X.Y.Z`); passed as
+  `--thinlto-remote-compiler=`. None found: today's pin, and an `unavailable`-style stderr line naming why.
+
 ## Required Fix
 
 Under the jobserver's auto arm only, on a ThinLTO link: a given remote compiler, else `clang` beside the real

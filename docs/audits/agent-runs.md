@@ -1195,6 +1195,10 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 190 | breaker | sonnet-5-5 | UX-1562 1559 1563 1560 1551 breaker | 51k | 23 | 3.4 m | $0.36 | no failures reproduced | — |
 | 190 | closer | haiku-5-5 | round 190 close (lane 5b) | 82k | 29 | 2.8 m | $0.04 | rows and derived counts printed; ledger rows, round 190 document, register and history written | the five Outcome headers read round 185, not 190; figures to the last response before this row |
 | 192 | researcher | sonnet-5-5 | architecture review 44 (effort high) | 150k | 62 | unknown | unknown | three rows filed, UX-1659..UX-1661, nothing fixed; UX-1592..UX-1595 and UX-1495 still open | tokens estimated from the live context, not read from a meter; the 27 closes were found by diffing the closed ids against review 43's commit, as no marker names them |
+| 194 | session | opus-5-5 | session: UX-1631, UX-1632, UX-1635 (judgement shape, the session's own) | — | — | — | — | rows moved by their commits (479c3614, fea2c836, d17bcc13); breaker and verifier answered in a7db1578, c6b747ae | no counts given for the session's own work; UX-1630 measured in 89f0366f |
+| 194 | breaker | opus-5-5 | UX-1632 UX-1631 UX-1635 breaker | 106.6k | 54 | 10.3 m | unknown | 6 findings reproduced; fixed in a7db1578 except the expansion class, filed UX-1711 | dry-run promotion (MAKEFLAGS=-j8 n read as -n); bash's eval scan past `--` (32000 words: 0.98 s fixed, 11.68 s with the eval restored) |
+| 194 | verifier | sonnet-5-5 | UX-1632 UX-1631 UX-1635 verifier (effort high) | 163.9k | 81 | 33.9 m | unknown | HOLD UX-1632; PASS UX-1631; PASS UX-1635 with a guard-sensitivity gap | MAKEFLAGS+=j8, bare -j then -j0, -- then +=, ?= unfiled (UX-1710), bash scale past `--`; the probe's argv and filename terms are unguarded |
+| 194 | closer | haiku-5-5 | round 194 close (make wrapper follow-ups) | unknown | unknown | unknown | unknown | no rows moved (UX-1631 1632 1635 moved by their commits; UX-1630 open; UX-1710 1711 filed); ledger rows, round 194 document, register and history written | round 192 has a ledger row and no document: `dev_round_register.py --check` and two test_a_run_is_priced cases red before this close; figures to the last response before this row |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1207,7 +1211,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and seventy-three rows already say: a researcher that reads a document
+What the one thousand one hundred and seventy-seven rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

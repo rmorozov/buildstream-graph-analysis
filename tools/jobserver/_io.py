@@ -285,12 +285,14 @@ def _fd_identity(fd: int) -> Optional[tuple[int, int]]:
 class _Cursor:
     """UX-1545: where a shim-file reader stopped - the byte after its last row, the file's `(st_dev, st_ino)`,
     and the last bytes it read, so a replaced or truncated file is read again from 0, as `memory.py` does.
-    UX-1545 review: `seen` holds a digest per line applied, kept across a restart, so none is applied twice."""
+    UX-1545 review: `applied` counts each line's copies applied, kept across a restart, `here` its copies in this
+    file; a copy is applied only past the count applied, so none twice and an identical torn line still counts."""
 
     offset: int = 0
     file: Optional[tuple[int, int]] = None
     last: bytes = b""
-    seen: Optional[set] = dataclasses.field(default=None, compare=False)
+    applied: Optional[dict] = dataclasses.field(default=None, compare=False)
+    here: Optional[dict] = dataclasses.field(default=None, compare=False)
 
 
 _START = _Cursor()
@@ -320,7 +322,7 @@ def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
         with open(path, "rb", opener=regular_file) as handle:
             stat = os.fstat(handle.fileno())
             if not _same_rows(handle, stat, cursor):  # UX-1545: replaced, or truncated and maybe regrown
-                cursor = _Cursor(seen=cursor.seen)
+                cursor = _Cursor(applied=cursor.applied)
             handle.seek(cursor.offset)
             data = handle.read(min(max(stat.st_size - cursor.offset, 0), _TAIL_MAX))
     except FileNotFoundError:
@@ -328,24 +330,26 @@ def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
     except OSError:
         return None
     end = data.rfind(b"\n") + 1
-    seen = cursor.seen if cursor.seen is not None else set()
-    rows = [row for line in data[:end].splitlines() if _unseen(seen, line) for row in _json_objects(line)]
+    applied = cursor.applied if cursor.applied is not None else {}
+    here = cursor.here if cursor.here is not None else {}  # a restart starts its own
+    rows = [row for line in data[:end].splitlines() if _unseen(applied, here, line) for row in _json_objects(line)]
     last = _landed_rows(data[end:])
     read = data if last else data[:end]
-    rows += last if last and _unseen(seen, data[end:]) else []
+    rows += last if last and _unseen(applied, here, data[end:]) else []
     tail = (cursor.last + read[-_ROW_CHECK:])[-_ROW_CHECK:]
-    return rows, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail, seen)
+    return rows, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail, applied, here)
 
 
-def _unseen(seen: set, line: bytes) -> bool:
-    """A line not applied before, now marked applied; a blank line is framing, always passed."""
+def _unseen(applied: dict, here: dict, line: bytes) -> bool:
+    """This file's Nth copy of `line`, applied iff fewer than N were; a blank line is framing, always passed."""
     text = line.strip()
     if not text:
         return True
     digest = hashlib.blake2b(text, digest_size=16).digest()
-    if digest in seen:
+    here[digest] = copy = here.get(digest, 0) + 1
+    if copy <= applied.get(digest, 0):
         return False
-    seen.add(digest)
+    applied[digest] = copy
     return True
 
 

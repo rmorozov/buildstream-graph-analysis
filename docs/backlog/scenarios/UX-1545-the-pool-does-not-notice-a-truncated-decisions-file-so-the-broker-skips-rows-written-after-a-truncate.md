@@ -99,3 +99,14 @@ partial truncate: first scan 3  second scan 3 asked {'a0.bst': 1, 'a1.bst': 1, '
 
 Not closed: a file rewritten with different earlier rows but the same 64 bytes at the old offset is not seen as
 replaced (the probe's third shape); its new earlier rows stay unread.
+
+Review 2: a whole row is unique (requests carry `pid` and `t`, decisions a random `nonce`), but two shims'
+requests for one element torn before `pid` leave byte-identical malformed lines (`{"element": "a.bst", "`), and
+the digest set counted the second as applied. The cursor now counts copies: `applied` per line across restarts,
+`here` in this file; the Nth copy is applied iff fewer than N were. A copy-replace with a third torn copy reads
+`[None]`, two identical torn lines read `[None, None]`.
+
+| mutation in `_io.py` | reddened | run |
+|---|---|---|
+| `if digest in applied` (the digest set) | identical lines each count once | 1 failed, 5 passed |
+| a restart keeps `here` | replaced file, never applied again, identical lines | 3 failed, 3 passed |

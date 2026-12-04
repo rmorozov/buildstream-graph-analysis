@@ -108,3 +108,16 @@ def test_rows_read_before_a_restart_are_never_applied_again(tmp_path, vault):
         reader._scan_requests()
     assert dict(readers[0]._asked) == {"a0.bst": 1, "a1.bst": 1, "a2.bst": 1, "c0.bst": 1}
     assert dict(readers[1]._asked) == {"a0.bst": 1, "a1.bst": 1, "a2.bst": 1, "z0.bst": 1, "z1.bst": 1, "z2.bst": 1}
+
+
+def test_identical_lines_each_count_once_and_a_restart_counts_only_the_new_copy(tmp_path):
+    """Two shims' requests for one element torn before their `pid` leave byte-identical malformed lines."""
+    path, other = tmp_path / "requests.jsonl", tmp_path / "next.jsonl"
+    torn = b'\n{"element": "a.bst", "'
+    path.write_bytes(torn * 2 + b"\n")
+    rows, cursor = _io._complete_rows(str(path), _io._START)
+    assert rows == [None, None]
+    other.write_bytes(torn * 3 + b"\n")
+    other.rename(path)  # a copy of the lines read plus a third torn one
+    later, _cursor = _io._complete_rows(str(path), cursor)
+    assert later == [None]

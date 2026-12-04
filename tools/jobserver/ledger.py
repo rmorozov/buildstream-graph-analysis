@@ -17,7 +17,7 @@ from collections.abc import Iterable, Iterator
 from typing import Optional
 
 from ._io import _PSI_CPU_PATH, _PSI_MEMORY_PATH
-from ._jsonl import iter_jsonl_rows, jsonl_rows
+from ._jsonl import iter_jsonl_rows, jsonl_rows, line_rows, regular_file
 from .controller import REVERSAL_TICKS
 
 #: `UX-892`: how many points one element's width series may publish.
@@ -300,13 +300,62 @@ class _Width:
 
 
 class LedgerRows:
-    """`iter_jsonl_rows(path)` anew each time it is iterated: a reducer's second pass without a list."""
+    """The ledger's rows each time it is iterated: a reducer's second pass without a list. UX-1555: the first
+    iteration opens the file once and fixes its size; every pass reads that open file up to that size, so an
+    append or a rotation between passes is never read. A context manager; closing ends the snapshot."""
 
     def __init__(self, path: Optional[str]) -> None:
         self.path = path
+        self._fd: Optional[int] = None
+        self._size = 0
+        self._opened = False
+
+    def __enter__(self) -> "LedgerRows":
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
+
+    def close(self) -> None:
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd = None
+
+    __del__ = close
+
+    def _snapshot(self) -> None:
+        self._opened = True
+        if not self.path:
+            return
+        try:
+            self._fd = regular_file(self.path, os.O_RDONLY)
+            self._size = os.fstat(self._fd).st_size
+        except OSError:
+            self.close()
 
     def __iter__(self) -> Iterator:
-        return iter_jsonl_rows(self.path)
+        if not self._opened:
+            self._snapshot()
+        if self._fd is None:
+            return iter(())
+        return (row for line in _lines(self._fd, self._size) for row in line_rows(line) if row is not None)
+
+
+def _lines(fd: int, size: int) -> Iterator[bytes]:
+    """The lines of `fd`'s first `size` bytes, read with `pread` so passes never share a file offset."""
+    at, tail = 0, b""
+    try:
+        while at < size:
+            chunk = os.pread(fd, min(1 << 16, size - at), at)
+            if not chunk:
+                break
+            at += len(chunk)
+            *lines, tail = (tail + chunk).split(b"\n")
+            yield from lines
+    except OSError:
+        return
+    if tail:
+        yield tail
 
 
 def _reiterable(rows: Optional[Iterable]) -> Iterable:
@@ -977,16 +1026,16 @@ def report_block(capture: dict) -> dict:
     }
     if jobserver and jobserver_ledger_path:
         # UX-1524: each reduction streams the file; the raw rows stay in the ledger, never in plane2.json.
-        rows = LedgerRows(jobserver_ledger_path)
-        block.update(ledger_reductions(rows, capture["capacity"]))
-        by_element, unmapped = summarize_jobserver_tokens_by_element(
-            rows,
-            capture.get("pid_to_element") or {},
-            capture.get("tool_pids"),
-            capture.get("element_ends"),
-        )
-        block["jobserver_tokens_by_element"] = by_element
-        block["jobserver_tokens_unmapped"] = unmapped
-        block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))
-        block["jobserver_waits"] = summarize_jobserver_waits(rows, capture.get("pid_to_element"))
+        with LedgerRows(jobserver_ledger_path) as rows:
+            block.update(ledger_reductions(rows, capture["capacity"]))
+            by_element, unmapped = summarize_jobserver_tokens_by_element(
+                rows,
+                capture.get("pid_to_element") or {},
+                capture.get("tool_pids"),
+                capture.get("element_ends"),
+            )
+            block["jobserver_tokens_by_element"] = by_element
+            block["jobserver_tokens_unmapped"] = unmapped
+            block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))
+            block["jobserver_waits"] = summarize_jobserver_waits(rows, capture.get("pid_to_element"))
     return block

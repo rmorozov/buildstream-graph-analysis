@@ -1126,6 +1126,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 186 | breaker | opus-5-5 | breaker pass 1: UX-1535 UX-1537 UX-1558 | 116k | 67 | 34.1 m | unknown | 7 failures reproduced (5 closed by widening the guard); UX-1590 filed; UX-1591 filed as suspect; M15, M23, M24 now guarded | a timer thread cannot hit microsecond windows; a separate spammer process was needed |
 | 186 | breaker | opus-5-5 | breaker pass 2: UX-1535 UX-1558 (resumed) | 157k | 23 | 17.6 m | unknown | 1 new failure (a signal at the guard's own entry, 14 of 60), fixed and guarded; N2, N10 now guarded; re-runs at 0 of 2000, 0 of 20000, 0 of 1000 | cumulative for the resumed agent, cut once by a 5-hour usage limit at 02:21Z; a sniper process aimed at a CLOCK_MONOTONIC target was needed; ~3 runs lost to timeouts |
 | 186 | breaker | opus-5-5 | breaker pass 3: UX-1535 (resumed) | 27k | 25 | 13.4 m | unknown | 2 failures: an entry interrupt dropped when the block also raised (21 of 80), fixed and guarded; the window before the guard's `try` (8 of 60) left as the row's Out of Scope; one storm suspect unexplained | instrumentation shrank the window it was meant to observe |
+| 186 | breaker | opus-5-5 | breaker pass 4: UX-1535 (resumed) | 9k | 10 | 22 m | unknown | 1 failure: an early interrupt lost when the retried close raised (3 of 580), fixed and guarded; `__exit__`'s loop header 1 of 240 left; a CPython WeakSet callback drops 5 of 580 | a pre-guard window of a few microseconds needs ~100 sniped runs per hit |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1138,7 +1139,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and four rows already say: a researcher that reads a document
+What the one thousand one hundred and five rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

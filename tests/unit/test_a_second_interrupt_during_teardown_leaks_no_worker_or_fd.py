@@ -239,3 +239,20 @@ def test_an_interrupt_before_the_guard_is_in_place_still_closes(tmp_path, monkey
     with pytest.raises(KeyboardInterrupt), Pool(_spec(tmp_path)):
         monkeypatch.setattr(lifecycle, "_teardown_signals", guard)
     assert not _fifo_fds() - before
+
+
+def test_an_early_interrupt_outranks_an_error_the_retried_close_raises(tmp_path, monkeypatch):
+    real, calls = shutdown._teardown_signals, []
+
+    def guard():
+        calls.append(True)
+        if len(calls) == 1:
+            raise KeyboardInterrupt
+        return real()
+
+    def unlink(_pool):
+        raise FileNotFoundError("the FIFO is gone")
+
+    with pytest.raises(KeyboardInterrupt), Pool(_spec(tmp_path)):
+        monkeypatch.setattr(lifecycle, "_teardown_signals", guard)
+        monkeypatch.setattr(Pool, "_unlink", unlink)

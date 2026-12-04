@@ -76,6 +76,7 @@ $ pytest -q tests/unit/test_a_second_interrupt_during_teardown_leaks_no_worker_o
 | A11 | `SIG_UNBLOCK` where `SIG_SETMASK, before` (breaker N10) | `test_the_teardown_gives_a_callers_own_mask_back` |
 | A12 | the entry's interrupt dropped when the block raises too (breaker pass 3: 21 of 80 swallowed) | `test_an_entry_interrupt_outranks_an_error_the_block_raises` |
 | A13 | `Pool.__exit__` tries its guarded close once (breaker pass 3: 8 of 60 skipped it) | `..._before_the_guard_is_in_place_still_closes` |
+| A14 | the retried close's own error outranks the early interrupt (breaker pass 4: 3 of 580 swallowed) | `..._outranks_an_error_the_retried_close_raises` |
 
 Breaker pass 1 (on the narrow version) found 7 failures; 5 sat in windows the widening closes, the sixth (a
 second interrupt in the tracer's status write and copy) is `UX-1590`, and a storm suspect in `open_jobserver` is
@@ -83,7 +84,8 @@ second interrupt in the tracer's status write and copy) is `UX-1590`, and a stor
 (`storm.py`), `on_term` 200 of 200 (`twokinds.py`), 1 of 1500 (`tracer1.py`, the `UX-1590` step). Its one new
 find, a signal at the guard's own entry, is A9. Pass 3 found A12, and measured the window still open before the guard's `try` (contextlib's `__enter__`, the
 call into `__exit__`) at 8 of 60 sniped SIGINTs, against 3 of 60 before this row; `Pool.__exit__` now starts its guarded close
-again, up to 3 times, when an interrupt lands before the guard is in place (A13). Still open, by design: a signal before `Pool.__exit__`'s first
+again, up to 3 times, when an interrupt lands before the guard is in place (A13). Pass 4 left 1 of 240 at `__exit__`'s own
+loop header, and 5 of 580 a `KeyboardInterrupt` CPython drops inside a `WeakSet` callback (`_weakrefset.py:39`). Still open, by design: a signal before `Pool.__exit__`'s first
 bytecode, and a press waits up to the remaining joins (6.35 s measured with all three workers held, `delay.py`).
 Scripts: /mnt/project-files/round-186-breaker/.
 

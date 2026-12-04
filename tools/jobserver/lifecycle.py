@@ -90,6 +90,8 @@ class Pool:
                     self._close(error)
                 break
             except BaseException as raised:
+                if began and early is not None and not isinstance(raised, KeyboardInterrupt):
+                    raise early from raised  # the interrupt is the caller's, whatever the close raised
                 if began:
                     raise
                 early = early or raised

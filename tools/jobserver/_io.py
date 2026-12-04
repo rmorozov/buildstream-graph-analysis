@@ -3,6 +3,7 @@ plan/PSI/meminfo readers and the worker-loop guard. Stdlib and its siblings only
 """
 
 import array
+import bisect
 import contextlib
 import dataclasses
 import fcntl
@@ -285,14 +286,41 @@ def _fd_identity(fd: int) -> Optional[tuple[int, int]]:
 class _Cursor:
     """UX-1545: where a shim-file reader stopped - the byte after its last row, the file's `(st_dev, st_ino)`,
     and the last bytes it read, so a replaced or truncated file is read again from 0, as `memory.py` does.
-    UX-1545 review: `applied` counts each line's copies applied, kept across a restart, `here` its copies in this
-    file; a copy is applied only past the count applied, so none twice and an identical torn line still counts."""
+    UX-1545 review: `lines` holds the lines applied, kept across a restart, so none is applied twice."""
 
     offset: int = 0
     file: Optional[tuple[int, int]] = None
     last: bytes = b""
-    applied: Optional[dict] = dataclasses.field(default=None, compare=False)
-    here: Optional[dict] = dataclasses.field(default=None, compare=False)
+    lines: Optional["_Applied"] = dataclasses.field(default=None, compare=False)
+
+
+class _Applied:
+    """UX-1545 review 3: a 64-bit digest per line applied, about 9 bytes a row. `before` the earlier files' lines,
+    sorted, each re-read copy taking one (`taken`); `since` this file's new lines. An identical line past the
+    copies applied is new, so two identical torn lines count twice and a re-read copy never."""
+
+    def __init__(self, before: Optional[array.array] = None):
+        self.before = before if before is not None else array.array("Q")
+        self.taken = bytearray(len(self.before))
+        self.since = array.array("Q")
+
+    def restarted(self) -> "_Applied":
+        return _Applied(array.array("Q", sorted(self.before + self.since)))
+
+    def fresh(self, line: bytes) -> bool:
+        """`line` not applied before, now marked applied; a blank line is framing, always passed."""
+        text = line.strip()
+        if not text:
+            return True
+        digest = int.from_bytes(hashlib.blake2b(text, digest_size=8).digest(), "little")
+        i = bisect.bisect_left(self.before, digest)
+        while i < len(self.before) and self.before[i] == digest:
+            if not self.taken[i]:
+                self.taken[i] = 1
+                return False
+            i += 1
+        self.since.append(digest)
+        return True
 
 
 _START = _Cursor()
@@ -322,7 +350,7 @@ def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
         with open(path, "rb", opener=regular_file) as handle:
             stat = os.fstat(handle.fileno())
             if not _same_rows(handle, stat, cursor):  # UX-1545: replaced, or truncated and maybe regrown
-                cursor = _Cursor(applied=cursor.applied)
+                cursor = _Cursor(lines=cursor.lines.restarted() if cursor.lines else None)
             handle.seek(cursor.offset)
             data = handle.read(min(max(stat.st_size - cursor.offset, 0), _TAIL_MAX))
     except FileNotFoundError:
@@ -330,27 +358,13 @@ def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
     except OSError:
         return None
     end = data.rfind(b"\n") + 1
-    applied = cursor.applied if cursor.applied is not None else {}
-    here = cursor.here if cursor.here is not None else {}  # a restart starts its own
-    rows = [row for line in data[:end].splitlines() if _unseen(applied, here, line) for row in _json_objects(line)]
+    lines = cursor.lines if cursor.lines is not None else _Applied()
+    rows = [row for line in data[:end].splitlines() if lines.fresh(line) for row in _json_objects(line)]
     last = _landed_rows(data[end:])
     read = data if last else data[:end]
-    rows += last if last and _unseen(applied, here, data[end:]) else []
+    rows += last if last and lines.fresh(data[end:]) else []
     tail = (cursor.last + read[-_ROW_CHECK:])[-_ROW_CHECK:]
-    return rows, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail, applied, here)
-
-
-def _unseen(applied: dict, here: dict, line: bytes) -> bool:
-    """This file's Nth copy of `line`, applied iff fewer than N were; a blank line is framing, always passed."""
-    text = line.strip()
-    if not text:
-        return True
-    digest = hashlib.blake2b(text, digest_size=16).digest()
-    here[digest] = copy = here.get(digest, 0) + 1
-    if copy <= applied.get(digest, 0):
-        return False
-    applied[digest] = copy
-    return True
+    return rows, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail, lines)
 
 
 _MARKER = re.compile(r"(.+)\.([0-9a-f]{16})\.done", re.DOTALL)

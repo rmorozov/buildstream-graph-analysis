@@ -141,7 +141,7 @@ HIDDEN = {
     "space path": '"@sub dir/inner.rsp"\n',
     "backslash": "--thinlto-distri\\butor={d}/userdist.sh\n",
     "quote splice": '--thinlto-"distributor"={d}/userdist.sh\n',
-    "escaped path": "@we\\\\ird.rsp\n",  # lld opens `we\ird.rsp`; the stripped `weird.rsp` is not there
+    "escaped path": "@we\\\\ird.rsp\n",  # lld opens `we\ird.rsp`; the stripped `weird.rsp` is a decoy
 }
 
 
@@ -156,6 +156,7 @@ def _own(tmp_path, how, d="/x"):
         (tmp_path / "sub dir").mkdir()
         (tmp_path / "sub dir" / "inner.rsp").write_text(DISTRIBUTOR_RSP.format(d=d))
         (tmp_path / "we\\ird.rsp").write_text(DISTRIBUTOR_RSP.format(d=d))
+        (tmp_path / "weird.rsp").write_text("-O1\n")  # Codex on #376: the stripped name opens, and is a decoy
         (tmp_path / "hidden.rsp").write_text(HIDDEN[how].format(d=d))
         return ["@hidden.rsp"]
     return {
@@ -190,7 +191,7 @@ def test_a_distributor_of_the_users_own_wins_and_the_wrapper_steps_aside(tmp_pat
     own = _own(tmp_path, how)
     argv, err, _ = _link(tmp_path, LINK + own)
     assert argv == LINK + own + PIN
-    why = "@weird.rsp cannot be opened" if how == "escaped path" else "thinlto-distributor of its own"
+    why = "a backslash names another @file" if how == "escaped path" else "thinlto-distributor of its own"
     assert "DTLTO not used" in err and why in err, err
 
 

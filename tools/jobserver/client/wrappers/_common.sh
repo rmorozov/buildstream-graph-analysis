@@ -614,6 +614,11 @@ bga_dtlto_scan() {
         [ "$bga_dir" != "$bga_cur" ] || bga_dir=.
         while IFS= read -r bga_l || [ -n "$bga_l" ]; do
             bga_dtlto_word "$bga_l" || return 1
+            # A backslash decodes more than one way (Codex on #376): an @-reference beside one keeps the pin.
+            case $bga_l in *\\*@* | *@*\\*)
+                echo "bga: $bga_tool: DTLTO not used: an @file line with a backslash names another @file: the pin stays" >&2
+                return 1 ;;
+            esac
             bga_t=" $bga_s"
             while :; do
                 case $bga_t in

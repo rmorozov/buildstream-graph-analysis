@@ -56,10 +56,7 @@ wrapper. Mutation: drop the version match (an lld 22 link with clang 18 beside i
 
 ### The gap, measured
 
-```text
-$ git grep -c "thinlto-distributor" HEAD -- tools/jobserver/client/wrappers tools/bst_native_build_tracer.py tools/native_trace   (HEAD = d28523b69)
-(no match, exit 1: the wrapper passed lld no distributor; a link through it ran lld's own pool at the held width)
-```
+`git grep -c thinlto-distributor d28523b69 -- tools/jobserver/client/wrappers tools/native_trace`: no match, exit 1.
 
 ### The close, measured
 
@@ -117,18 +114,20 @@ Verifier H1-H4 held; each fixed in the second commit, guard now 32 tests (`-n 2`
   the pin with `@<ref> cannot be opened`; `thinlto-remote-compiler` anywhere but its `-arg` forms is the user's.
   Base `0d89c23f0`: 11 of 44 red. Real lld 22: `"@sub dir/inner.rsp"`, `--thinlto-distri\butor=`,
   `--thinlto-"distributor"=`, `@we\\ird.rsp` reach `userdist.sh`; a `--thinlto-remote-"compiler"=` in an rsp runs
-  both backends, ours appends none, bytes equal in-process. 44 passed x3 (`-n 2`, 9.8 s each).
+  both backends, ours appends none, bytes equal in-process. 44 passed x3 (`-n 2`, 9.8 s each). Codex on #376: a
+  `\` decodes more ways than one, so a decoy `weird.rsp` beside `@we\\ird.rsp` opted in; an @file line naming an
+  `@` beside a `\` now keeps the pin (S5).
 
 | mutation | reddened | count |
 |---|---|---|
 | N4 own distributor: the exact word only | single dash, split, arg-only, quoted/nested rsp, real x2 | 9 failed, 23 passed |
 | N5 no `@`-word followed past argv | nested rsp, nested quoted, cycle, real nested | 4 failed, 28 passed |
 | N6 no visited set | the cycle naming none (64-file bound) | 1 failed, 31 passed |
-| N8 `--help` probed with no flavor / N9 any `-flavor` probed as gnu | real `-flavor gnu` / + coff | 1 / 2 failed of 32 |
-| N10 no `--cap` / N11 `--cap` = the whole cap | the cap table, opt-in lines | 6 failed, 26 passed (each) |
+| N8 no flavor in `--help` / N9 any flavor as gnu: 1 / 2 failed of 32. N10 no `--cap` / N11 `--cap` = the whole cap | the cap table, opt-in lines | 6 failed, 26 passed (each) |
 | N12 `_policy_env` drops LTO / N13 tracer sets no env / N14 parser defaults `dtlto` | the flag test | 1 failed, 31 passed (each) |
 | N20 a quote kept on an `@`-word | nested quoted | 1 failed, 31 passed |
 | S1 no stripping | own x5, real x3, hidden remote compiler | 9 failed, 35 passed |
 | S2 an unopenable `@` opts in | `@we\\ird.rsp` x2, missing nested, missing argv | 4 failed, 40 passed |
 | S3 `-arg` forms count as given | remote-compiler-arg alone | 1 failed, 43 passed |
 | S4 only an `@`'s first word | space path (fake; real keeps the pin anyway) | 1 failed, 43 passed |
+| S5 a `\` beside an `@` in an @file opts in | escaped path with a decoy, fake and real lld | 2 failed, 42 passed |

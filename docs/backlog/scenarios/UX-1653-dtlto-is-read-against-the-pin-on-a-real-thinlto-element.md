@@ -34,38 +34,32 @@ The three-arm table pasted with commands and hosts; DTLTO's peak <= -jN on every
 
 ### Container arm (this row's first half)
 
-Host: `nproc` = 4; `lscpu | grep 'Model name'` = `Intel(R) Xeon(R) Processor @ 2.30GHz` (a shared container: cores busy
-topped out near 2.6 of 4 on the unpinned arm, against 3.6 in the prototype's session on the same fixture).
+Host: `nproc` = 4, `Intel(R) Xeon(R) Processor @ 2.30GHz`, load average 0.87 at the start (no other agent running).
 Toolchain: pinned clang/lld 22.1.8 and GNU make 4.4.1 via `jobserver_peak.client()`, `CLANG_SPAWN_CC1=0`;
 `ld.lld` wrapper at `tools/jobserver/client/wrappers/`, `$BGA_TOKEN` from `token_fault.build_helper()`.
 
-Command: `python3 tests/dtlto_arms.py` (12 modules x 400 functions, `-O2 -ffreestanding -flto=thin`, link
-`-shared`, `make -j4 --jobserver-style=fifo`, burners hold 6 s, 3 reps, median [min-max]; sampler = runnable
-threads of the make session every 10 ms). `held` = peak of burners + DTLTO backends from timestamped logs.
+Command: `python3 tests/dtlto_arms.py --reps 3` (12 modules x 400 functions, `-O2 -ffreestanding -flto=thin`, link
+`-shared`, `make -j4 --jobserver-style=fifo`, burners hold 6 s, median [min-max]; sampler = runnable threads of the
+make session every 10 ms). `held` = peak of burners + DTLTO backends from timestamped logs.
 
 ```text
-burners arm    peak       p95        held cores busy        link s             backends s         wall s
-      2 off    6 [6-7]    6 [6-6]    2    2.60 [2.52-2.83]  17.1 [15.4-17.5]   -                  17.1 [15.4-17.5]
-      2 pin    4 [4-6]    4 [4-4]    2    2.13 [2.10-2.14]  21.9 [20.8-23.4]   -                  22.0 [20.9-23.4]
-      2 dtlto  5 [5-6]    5 [4-5]    4    1.75 [1.49-3.03]  29.1 [17.0-33.0]   29.0 [17.0-32.9]   29.4 [17.1-33.3]
-      0 off    4 [4-4]    4 [4-4]    0    1.83 [1.73-1.84]  24.4 [22.0-25.1]   -                  24.4 [22.0-25.1]
-      0 pin    5 [4-5]    4 [4-4]    0    1.58 [1.52-1.84]  26.1 [21.9-26.9]   -                  26.2 [22.0-27.0]
-      0 dtlto  6 [6-6]    5 [5-5]    4    1.21 [1.04-1.35]  36.0 [34.3-45.6]   35.9 [34.1-45.4]   36.2 [34.5-45.8]
+burners arm    peak         p95          held  cores busy         link s               backends s           wall s
+      2 off    6 [6-6]      6 [6-6]      2     3.54 [3.51-3.58]   12.4 [11.7-12.7]     -                    12.4 [11.7-12.8]
+      2 pin    4 [4-4]      4 [4-4]      2     2.47 [2.38-2.51]   20.2 [19.8-21.4]     -                    20.2 [19.8-21.4]
+      2 dtlto  4 [4-6]      4 [4-4]      4     3.61 [3.49-3.68]   13.6 [13.5-13.8]     13.6 [13.4-13.7]     13.7 [13.6-13.9]
+      0 off    4 [4-4]      4 [4-4]      0     3.52 [3.47-3.62]   9.8 [9.5-9.8]        -                    9.8 [9.5-9.8]
+      0 pin    4 [4-4]      4 [4-4]      0     3.59 [3.51-3.69]   9.9 [9.7-10.0]       -                    9.9 [9.7-10.0]
+      0 dtlto  5 [4-5]      4 [4-4]      4     3.56 [3.55-3.59]   9.8 [9.3-10.1]       9.8 [9.2-10.0]       9.9 [9.4-10.2]
 output sha256 prefix, all 18 runs: b96833d79f050aae
 ```
 
-Reading:
-
-- Asserted and held: DTLTO's held-token peak is 4 <= -j4 beside the burners and alone; one output sha across arms.
-- DTLTO grew to 4 slots (held 4) on both conditions; the pin held 2 beside the burners. That is the mechanism.
-- It did not read as better here: DTLTO's cores busy (1.75 beside, 1.21 alone) is below the pin's (2.13, 1.58) and
-  its link span is longer (29 s vs 22 s beside, 36 s vs 26 s alone). The prototype's 3.66 vs 3.22 did not reproduce.
-- Sampler peak is above 4 for DTLTO (5-6, p95 4-5): runnable threads include make, sh and the backends' loader
-  startup, a proxy for tokens held; the `held` column is the token reading.
-- Spread is wide (DTLTO beside: link 17.0-33.0 s) on a shared 4-vCPU host; one arm's median cannot rank the arms
-  here. Wall is a column, not the verdict (Out of Scope).
-- The difference from the prototype is the distributor (`bga-token dtlto`, UX-1651, against the prototype's
-  `bga_dtlto.py`) and the host's load; which of the two is not separated by this run.
+- Beside two token holders: unwrapped lld runs 6 on 4 tokens; the pin keeps 4 but idles (2.47 cores busy); DTLTO
+  keeps p95 4 and fills the box (3.61), because its width grows when the holders finish and the pin's cannot.
+- Alone, the three arms read the same (3.52-3.59 cores busy): DTLTO costs nothing on an idle pool.
+- A first run of this script while three other agents ran suites on the same 4 vCPUs read DTLTO below the pin
+  (1.75 vs 2.13 cores busy beside, link 17-33 s): a loaded host reads as noise, not as the distributor.
+- DTLTO's sampled peak touches 5-6 once (p95 4): make, sh and the backends' loader start count as runnable; the
+  `held` column is the token reading.
 
 ### What remains
 

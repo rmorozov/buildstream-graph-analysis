@@ -405,3 +405,17 @@ def test_1582_a_pid_reused_by_a_nested_process_is_read_again(tmp_path, monkeypat
     _first, ((members, _unknown), reads) = _counted_scan(tmp_path, monkeypatch, euid, reuse=1 << 40)
     assert members == {"pid:[999]": {1, 5, 7}}
     assert reads[("300", "ns")] == 1
+
+
+@pytest.mark.parametrize("euid", ["other", "own"])
+def test_1720_a_comm_that_is_not_utf_8_breaks_no_scan(tmp_path, euid):
+    """UX-1720: `PR_SET_NAME` takes any byte. A host process and a namespace member each named `x\\xff` are read:
+    the host one for its depth (another euid's) or not at all, the member in full."""
+    proc = _fake_proc(tmp_path, {201: ("pid:[999]", 1), 205: ("pid:[999]", 5)})
+    me = os.getuid() + (euid == "other")
+    (proc / "self" / "status").write_text(f"State:\tR\nNSpid:\t100\nUid:\t{me}\t{me}\t{me}\t{me}\n")
+    (proc / "300" / "ns").mkdir(parents=True)
+    (proc / "300" / "ns" / "pid").symlink_to(os.readlink("/proc/self/ns/pid"))
+    (proc / "300" / "status").write_bytes(b"Name:\tx\xff\nState:\tS\nNSpid:\t300\n")
+    (proc / "205" / "status").write_bytes(b"Name:\tx\xff\nState:\tS\nNSpid:\t205\t5\n")
+    assert audit_mod._pid_namespace_members(str(proc)) == ({"pid:[999]": {1, 5}}, set())

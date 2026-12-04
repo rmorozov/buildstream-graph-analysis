@@ -294,9 +294,10 @@ def _holder_fields(key: tuple) -> dict:
 
 
 def _status_fields(path: str, last: str = "") -> dict[str, str]:
-    """A `/proc/<pid>/status`, `{field: value}`, its lines up to `last` when it is given."""
+    """A `/proc/<pid>/status`, `{field: value}`, its lines up to `last` when it is given; UX-1720: a comm not UTF-8
+    (`PR_SET_NAME` takes any byte) escaped."""
     fields = {}
-    with open(path, encoding="utf-8") as status:
+    with open(path, encoding="utf-8", errors="surrogateescape") as status:
         for line in status:
             name, colon, value = line.partition(":")
             if colon:

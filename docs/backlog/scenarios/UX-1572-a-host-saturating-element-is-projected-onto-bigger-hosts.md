@@ -1,6 +1,6 @@
 # UX-1572: an element that saturates its host says what 8, 16 and 32 cores would buy it
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R5, R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R5, R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open, no guard named yet
 
@@ -24,4 +24,24 @@ Ninja/make graph integration; recommending a host.
 
 ## Acceptance Test
 
-On L the line reads 30-45 min at 16 logical; a fixture with a 120 s serial stretch and 3,600 CPU-s projects 345 s at 16; a mutation dropping the serial term reddens it. A 16-core capture (UX-1280's host) is the falsifier, recorded in Outcome when it exists.
+On L the line reads 30-45 min at 16 logical; a fixture with a 120 s serial stretch and 3,750 CPU-s projects 345 s at 16 (the serial stretch's CPU is subtracted too); a mutation dropping the serial term reddens it. A 16-core capture (UX-1280's host) is the falsifier, recorded in Outcome when it exists.
+
+## Decision
+
+```text
+Route:     new bga/element_scaling.py: for an element over half the Plane 1 wall at >= 90% of logical cores, project
+           `serial + (CPU - serial x serial_cores_line) / N` for N = 8, 16, 32 from binary_cost `measured_cpu_us`,
+           serial wall and run_context cores; labelled a lower bound (ninja's own chain unmodelled), SMT caveat when
+           physical < logical; under 90% "not host-bound at X of N"; one Plane 2 finding plus correlate's row
+Rejected:  no serial CPU subtracted (not a bound once a stretch uses > 1 core); serial CPU = wall x 1.0 (overstates);
+           a ninja graph model (out of scope)
+Files:     bga/element_scaling.py (new); bga/findings.py (Plane 2 block ~2505-2560); bga/correlate.py (`_recommend`);
+           bga/provenance.py; bga/schemas.py; tests/unit/test_a_host_saturating_element_is_projected_onto_bigger_hosts.py
+Guard:     that file - 120 s serial and 3,750 CPU-s project 345 s at 16; L's figures at N = 4 project <= its span
+           (the lower-bound property); 2.0 of 4 cores prints no projection
+Mutation:  drop the serial term (345 -> 225) - reds
+Class:     product
+Invariant: none
+Split:     track C with UX-1576, wave 2
+Question:  none
+```

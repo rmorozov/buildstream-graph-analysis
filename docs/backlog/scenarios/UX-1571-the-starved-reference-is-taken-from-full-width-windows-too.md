@@ -1,6 +1,6 @@
 # UX-1571: the starved reference is taken from an element's full-width windows, not only from windows the host left a core idle in
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R1, R2, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R1, R2, R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open, no guard named yet
 
@@ -25,3 +25,24 @@ Per-phase references; the 1.25-core serial line.
 ## Acceptance Test
 
 On D, cmake-stage1 reads >= 5 min lost to siblings; on L, llvm's reference reads >= 3.5 cores and 0 starved. A synthetic element at 4.0 cores alone then 2.0 beside a sibling reads starved; a mutation back to host-idle selection reddens it.
+
+## Decision
+
+```text
+Route:     reference = duration-weighted q75 of cores busy over the parts of each window where every other element is
+           certainly absent (in neither `_ActiveIntervals.certain` nor `.maybe`), whatever the host idle; < 30 s of
+           that is `starved_unknown`; a window is starved when `cores < reference` and `idle < reference - cores`
+Rejected:  reference from `certain` alone (a lost exit is exactly the contention that biased it); starved test kept at
+           `idle < SERIAL_IDLE_CORES` (L reads starved with no sibling); re-deriving from native-report.json (no windows)
+Files:     tools/bst_native_build_tracer.py (`_starved_fields` ~5759, index built whenever samples exist);
+           bga/correlate.py (`_starved_summary` ~1013); bga/schemas.py (~1461-1481);
+           tests/unit/test_an_element_starved_by_its_siblings_is_not_called_compute_bound.py (retire the middle clause
+           of `test_the_sibling_index_is_built_only_for_a_report_with_starved_windows`)
+Guard:     that file - 4.0 alone then 2.0 beside a sibling reads starved, reference >= 3.9; 3.5 alone at 0.5 idle reads
+           0 starved, reference >= 3.5; < 30 s sibling-free reads `starved_unknown`
+Mutation:  reference windows selected by `idle >= SERIAL_IDLE_CORES` - case 1 reds; starved test `idle < SERIAL_IDLE_CORES` - case 2 reds
+Class:     product
+Invariant: none - computed after the shard merge from merged intervals
+Split:     track A1 with UX-1577; D and L read only on a re-capture (real-project-capture.yml, L's and D's inputs)
+Question:  none; if cmake-stage1's sibling-free time is mostly configure, q75 stays narrow - record it in Outcome
+```

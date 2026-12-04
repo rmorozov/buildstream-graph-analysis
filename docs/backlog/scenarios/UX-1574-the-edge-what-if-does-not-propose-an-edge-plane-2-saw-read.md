@@ -1,6 +1,6 @@
 # UX-1574: the pruning-edge proposal does not ask whether a consumer needs an edge Plane 2 saw it read
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R2, R1 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R2, R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open, no guard named yet
 
@@ -25,3 +25,22 @@ The replay itself.
 ## Acceptance Test
 
 On L the llvm edge is not printed as a question; on D (no reads disproving it) the doxygen proposal stays; a mutation ignoring the reads reddens the guard.
+
+## Decision
+
+```text
+Route:     `_pruning_edge_findings` reads `plane2_report['declared_vs_used']`: an edge whose successor has a `used` row for
+           the predecessor with `opened_files > 0` is read and leaves the question; the detail counts "N read edges set
+           aside: the saving needs the recipe to change"; the headline asks about the top unread or row-less edge; all
+           read prints no finding; no Plane 2 keeps the wording
+Rejected:  classifying inside `edge_whatif.proposals` (runs before Plane 2 attaches); a stack in `aggregating_dependencies` as read
+Files:     bga/findings.py (~484-540); bga/schemas.py (~2072, a `read` count); bga/provenance.py (~623, only if the
+           evidence shape moves); tests/unit/test_analyze_proposes_the_edge_that_prunes_the_chain.py
+Guard:     that file - a `used` row for the top edge gives no "Ask ... whether it needs"; `unused_candidates`, no row or no
+           Plane 2 keep it; real data: `bga analyze L/run --plane2 L/native-report.json`
+Mutation:  every edge treated as unknown - reds
+Class:     product
+Invariant: none
+Split:     track D
+Question:  none
+```

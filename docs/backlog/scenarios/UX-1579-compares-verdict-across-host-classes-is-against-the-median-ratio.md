@@ -1,6 +1,6 @@
 # UX-1579: compare's verdict across host classes is the total against the median element ratio
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R3 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open, no guard named yet
 
@@ -25,3 +25,22 @@ Noise bands.
 ## Acceptance Test
 
 C vs D reads no change beyond host speed; a fixture with one outlier element reads changed; a mutation using the raw total reddens it.
+
+## Decision
+
+```text
+Route:     with `host_comparison.status == 'different'` and a median ratio, improved/regressed becomes `host_speed`
+           ("no change beyond host speed") when |candidate - median x baseline| x 100 < baseline x _SIGNIFICANCE_PCT
+           (inside a band's half-width when one exists); the median is computed before the verdict; `different_work`
+           first; the --fail-on-* gates keep the raw direction, as `different_work` does (~1809)
+Rejected:  changing the gates (a uniform real regression across a farm would pass); a new noise threshold
+Files:     bga/compare.py (~1349-1358, ~1809); bga/schema_hints.py (~66, ~306); bga/report/text.py (~1874);
+           bga/report/ci_comment.py (~461); tests/unit/test_a_cross_host_verdict_reads_against_the_median_ratio.py
+Guard:     that file - different hosts, every element and the total at x0.88 read host_speed; one outlier 5% off the
+           median reads improved; same host reads improved as before
+Mutation:  skip the host_speed branch - case 1 reds
+Class:     product
+Invariant: none
+Split:     track E
+Question:  none
+```

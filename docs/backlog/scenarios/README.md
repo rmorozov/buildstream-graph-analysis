@@ -94,6 +94,8 @@ task file, which is the only place it ever lived twice.
 | UX-1578 | [an expensive element's upstream exposure is ranked, cost times the building elements that can trigger it](UX-1578-an-expensive-elements-upstream-exposure-is-ranked.md) | analysis | Medium | R1, R2, R5 | 🔴 Not Started |
 | UX-1579 | [compare's verdict across host classes is the total against the median element ratio](UX-1579-compares-verdict-across-host-classes-is-against-the-median-ratio.md) | analysis | Low | R3 | 🔴 Not Started |
 | UX-1580 | [the resource-wait hint does not ask for more builders when the Builders line proposes fewer](UX-1580-the-resource-wait-hint-agrees-with-the-builders-line.md) | analysis | Low | R5 | 🔴 Not Started |
+| UX-1680 | [analyze attaches the Plane 2 report beside a published capture instead of only naming it](UX-1680-analyze-attaches-the-plane-2-report-beside-a-published-capture.md) | analysis | Medium | R1, R2 | 🔴 Not Started |
+| UX-1681 | [a published capture keeps its raw trace long enough to re-derive a tracer-side instrument](UX-1681-a-capture-keeps-its-raw-trace-long-enough-to-re-derive-an-instrument.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

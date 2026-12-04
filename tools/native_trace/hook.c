@@ -82,6 +82,7 @@
 #include <stdatomic.h>
 #include <string.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -665,8 +666,8 @@ static void read_jobserver_auth(void) {
                    st.st_ino == wst.st_ino;
     }
     if (have_ino) {
-        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s@%lu:%lu", value, (unsigned long)st.st_dev,
-                 (unsigned long)st.st_ino);
+        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s@%" PRIu64 ":%" PRIu64, value, (uint64_t)st.st_dev,
+                 (uint64_t)st.st_ino);
     } else {
         snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s", value);
     }
@@ -795,9 +796,32 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
         }
         line[len++] = '\n';
     } else if (head > 0) {
-        /* A head past the line (an element's name): cut short, still one newline-ended record. */
-        len = sizeof(line) - 1;
-        line[len - 1] = '\n';
+        /* UX-1564: a head past the line cuts the element's name, then the invocation's (rusage and jsauth always
+         * fit); no argv byte kept is a cut argv, never `whole`. */
+        static const char inv_key[] = " inv=", cut[] = " argv=cut cmd=\n";
+        const char *element = g_element ? g_element : "unknown";
+        const char *inv = g_invocation ? g_invocation : "none";
+        const char *words = with_rusage ? rusage : g_jsauth;
+        size_t words_len = strlen(words);
+        int fixed = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=", event, (int)g_pid,
+                             (int)getppid(), ts);
+        size_t need = (size_t)fixed + (sizeof(inv_key) - 1) + words_len + (sizeof(cut) - 1);
+        if (fixed > 0 && need < sizeof(line)) {
+            size_t room = sizeof(line) - 1 - need;
+            size_t inv_kept = strnlen(inv, room);
+            size_t kept = strnlen(element, room - inv_kept);
+            len = (size_t)fixed;
+            memcpy(line + len, element, kept);
+            len += kept;
+            memcpy(line + len, inv_key, sizeof(inv_key) - 1);
+            len += sizeof(inv_key) - 1;
+            memcpy(line + len, inv, inv_kept);
+            len += inv_kept;
+            memcpy(line + len, words, words_len);
+            len += words_len;
+            memcpy(line + len, cut, sizeof(cut) - 1);
+            len += sizeof(cut) - 1;
+        }
     }
     if (len > 0) {
         ssize_t written = write(fd, line, len);
@@ -942,6 +966,113 @@ static void write_open_record(void) {
         (void)w;
     }
     close(fd);
+}
+
+/* UX-1550: an exec replaces the image before the destructor runs, so the opens so far are written first and the
+ * window emptied (a failed exec writes none twice). A vfork or fork child is not the arena's owner: skipped. */
+static void write_opens_before_exec(void) {
+    if (g_open_unique != 0 && getpid() == g_pid) {
+        flush_open_window();
+    }
+}
+
+typedef int (*execve_fn)(const char *, char *const[], char *const[]);
+typedef int (*execv_fn)(const char *, char *const[]);
+typedef int (*fexecve_fn)(int, char *const[], char *const[]);
+typedef int (*execveat_fn)(int, const char *, char *const[], char *const[], int);
+static execve_fn g_real_execve = NULL;
+static execv_fn g_real_execv = NULL;
+static execv_fn g_real_execvp = NULL;
+static execve_fn g_real_execvpe = NULL;
+static fexecve_fn g_real_fexecve = NULL;
+static execveat_fn g_real_execveat = NULL;
+
+/* glibc's own exec family calls its internal __execve, never the PLT: each public one is wrapped. */
+#define RESOLVE_OR_FAIL(slot, type, name)                \
+    do {                                                 \
+        if ((slot) == NULL) {                            \
+            (slot) = (type)resolve(name);                \
+            if ((slot) == NULL) {                        \
+                errno = ENOSYS;                          \
+                return -1;                               \
+            }                                            \
+        }                                                \
+    } while (0)
+
+int execve(const char *path, char *const argv[], char *const envp[]) {
+    RESOLVE_OR_FAIL(g_real_execve, execve_fn, "execve");
+    write_opens_before_exec();
+    return g_real_execve(path, argv, envp);
+}
+
+int execv(const char *path, char *const argv[]) {
+    RESOLVE_OR_FAIL(g_real_execv, execv_fn, "execv");
+    write_opens_before_exec();
+    return g_real_execv(path, argv);
+}
+
+int execvp(const char *file, char *const argv[]) {
+    RESOLVE_OR_FAIL(g_real_execvp, execv_fn, "execvp");
+    write_opens_before_exec();
+    return g_real_execvp(file, argv);
+}
+
+int execvpe(const char *file, char *const argv[], char *const envp[]) {
+    RESOLVE_OR_FAIL(g_real_execvpe, execve_fn, "execvpe");
+    write_opens_before_exec();
+    return g_real_execvpe(file, argv, envp);
+}
+
+int fexecve(int fd, char *const argv[], char *const envp[]) {
+    RESOLVE_OR_FAIL(g_real_fexecve, fexecve_fn, "fexecve");
+    write_opens_before_exec();
+    return g_real_fexecve(fd, argv, envp);
+}
+
+int execveat(int dirfd, const char *path, char *const argv[], char *const envp[], int flags) {
+    RESOLVE_OR_FAIL(g_real_execveat, execveat_fn, "execveat");
+    write_opens_before_exec();
+    return g_real_execveat(dirfd, path, argv, envp, flags);
+}
+
+/* `execl`'s list as an argv, the terminating NULL included, counted as glibc's own execl counts it. */
+#define LIST_ARGV(arg, ap, argv)                                \
+    size_t n = 1;                                               \
+    va_list count;                                              \
+    va_copy(count, ap);                                         \
+    while (va_arg(count, const char *) != NULL) {               \
+        n++;                                                    \
+    }                                                           \
+    va_end(count);                                              \
+    char *argv[n + 1];                                          \
+    argv[0] = (char *)(arg);                                    \
+    for (size_t i = 1; i <= n; i++) {                           \
+        argv[i] = va_arg(ap, char *);                           \
+    }
+
+int execl(const char *path, const char *arg, ...) {
+    va_list ap;
+    va_start(ap, arg);
+    LIST_ARGV(arg, ap, argv);
+    va_end(ap);
+    return execv(path, argv);
+}
+
+int execlp(const char *file, const char *arg, ...) {
+    va_list ap;
+    va_start(ap, arg);
+    LIST_ARGV(arg, ap, argv);
+    va_end(ap);
+    return execvp(file, argv);
+}
+
+int execle(const char *path, const char *arg, ...) {
+    va_list ap;
+    va_start(ap, arg);
+    LIST_ARGV(arg, ap, argv);
+    char *const *envp = va_arg(ap, char *const *);
+    va_end(ap);
+    return execve(path, argv, envp);
 }
 
 __attribute__((constructor)) static void bst_trace_start(void) {

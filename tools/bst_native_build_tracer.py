@@ -1836,8 +1836,8 @@ def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None)
     try:
         with _open_maybe_gzipped(raw_log_path) as handle:
             for line in handle:
-                if not line.startswith(("START ", "END ")):
-                    continue
+                if not line.startswith(("START ", "END ")) or line[-1:] != "\n":
+                    continue  # UX-1564: a record without its newline was cut short
                 if line[0] == "E" and not fold.authed:
                     continue  # no auth seen yet: no END can belong to an escape's descendants
                 line = line.rstrip("\r\n")
@@ -3481,9 +3481,15 @@ class OpensReader:
         # `dropped`/`relative`/`dirfd` are each a running per-process
         # total the process re-reports in every window, so the largest
         # value seen for a pid is that pid's total.
-        for pid_key, value in (("dropped_by_pid", dropped), ("relative_by_pid", relative), ("dirfd_by_pid", dirfd)):
+        keyed = (("dropped_by_pid", dropped), ("relative_by_pid", relative), ("dirfd_by_pid", dirfd))
+        part, parts, bases = int(_part or 0), entry.setdefault("parts", {}), entry.setdefault("bases", {})
+        if part <= parts.get(pid, -1):  # UX-1550: `part` restarts in the pid's next image (an exec): totals add
+            bases[pid] = {pid_key: entry[pid_key].get(pid, 0) for pid_key, _ in keyed}
+        parts[pid] = part
+        base = bases.get(pid, {})
+        for pid_key, value in keyed:
             by_pid = entry[pid_key]
-            by_pid[pid] = max(by_pid.get(pid, 0), int(value or 0))
+            by_pid[pid] = max(by_pid.get(pid, 0), base.get(pid_key, 0) + int(value or 0))
         return int(unique)
 
     def finish(self, open_element_overrides: Optional[dict[str, str]] = None) -> dict[str, dict]:
@@ -3535,7 +3541,10 @@ def parse_trace_log(text: str) -> list[dict]:
     unrelated stderr noise that ended up in the same file) are skipped,
     not fatal - a partial trace is still useful and this tool must never
     crash on a real, imperfect log."""
-    return parse_trace_lines(text.splitlines())
+    lines = text.splitlines()
+    if lines and not text.endswith("\n"):
+        lines.pop()  # UX-1564: the hook ends every record with a newline, so a last line without one was cut short
+    return parse_trace_lines(lines)
 
 
 def parse_trace_lines(lines, total_lines: Optional[int] = None) -> list[dict]:
@@ -3710,12 +3719,18 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
     # second pass over the file, so this counts up rather than toward a
     # total - which is what the user needs anyway: evidence of motion.
     tick = progress.ticker("parsing trace", total=total_lines)
+    ended = hasattr(lines, "readline")  # UX-1564: a file's lines carry their newline; split lines do not
     for index, line in enumerate(lines):
         if not index % 5000:
             tick.step(index)
         if line[:1] == "/":
             continue  # an opened path: most of a large log's lines
-        line = line.rstrip("\r\n")
+        stripped = line.rstrip("\r\n")
+        if len(stripped) != len(line):
+            ended = True
+        elif ended:
+            continue  # the hook ends every record with one newline: a record without one was cut short
+        line = stripped
         if not line or not (line.startswith("START ") or line.startswith("END ")):
             continue
         head = _parse_event_head_fast(line) or _parse_event_head(line)
@@ -3970,8 +3985,8 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
 
     def routed(handle):
         for index, line in enumerate(handle):
-            if line[:1] == "/" or not line.startswith(("START ", "END ")):
-                continue
+            if line[:1] == "/" or not line.startswith(("START ", "END ")) or line[-1:] != "\n":
+                continue  # UX-1564: a record without its newline was cut short
             if shards > 1 and _route(line, shards) != shard:
                 continue
             at[0] = index

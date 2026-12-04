@@ -638,7 +638,7 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         ledger_row("unavailable", 0);
         return relay_serial(cmd, path, old, chld);
     }
-    snprintf(g_subpool, sizeof g_subpool, "%lu:%lu", (unsigned long)ps.st_dev, (unsigned long)ps.st_ino);
+    snprintf(g_subpool, sizeof g_subpool, "%" PRIu64 ":%" PRIu64, (uint64_t)ps.st_dev, (uint64_t)ps.st_ino);
     g_width = r.width;
     relay_take(&r); /* the lookahead: make's first extra job finds it */
 
@@ -731,7 +731,7 @@ static int check_main(const sigset_t *catch)
     put_text(auth);
     printf("\nverdict\t%s\n", REFUSAL[why]);
     if (!why)
-        printf("fifo\t%lu:%lu\nidle\t%ld\n", (unsigned long)id.st_dev, (unsigned long)id.st_ino, idle);
+        printf("fifo\t%" PRIu64 ":%" PRIu64 "\nidle\t%ld\n", (uint64_t)id.st_dev, (uint64_t)id.st_ino, idle);
     printf("gate\t%s\t", GATE[state]);
     put_text(gate);
     printf("\t%" PRId64 "\n", age);

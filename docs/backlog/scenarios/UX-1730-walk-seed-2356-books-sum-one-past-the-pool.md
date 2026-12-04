@@ -1,0 +1,38 @@
+# UX-1730: walk seed 2356 sums the books one token past the pool
+
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1640` | **Found by:** round 196's walk past seed 1000, after `UX-1643` | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Guard:** none — not started; the seed below is the reproduction, pinned when the fix lands
+
+## Motivation
+
+The `UX-1640` walk is green over seeds 0-999; past them, one seed reds on `main` as it does on round 196's branch:
+
+```text
+$ python3 -m tests.jobserver_harness 2356 2357   # at 02686548, and at round 196's head
+2356 Violation: books {'V': 3, 'P': 0, 'H': 0, 'U': 3, 'D': 0, 'O': 0, 'X': 4, 'MS': 0} sum to 10, pool 9
+1 red of 1
+```
+
+Seeds 1000-1750, 2500-4000: 0 red. Either the actors hold a token twice (`U` 3 beside `X` 4) or the harness books one
+twice; which is unread.
+
+## Decomposition
+
+surfaces: `tests/jobserver_harness.py` (`books`, `_die`, `kill_shim`), the actor whose step the seed faults
+guards: seed 2356 as a pin, then the walk
+gap: a schedule where `U + X` counts one token more than the pool holds
+track: judgement
+
+## Required Fix
+
+Read seed 2356's schedule to the step where the sum first passes the pool; fix the actor if a token is held twice,
+the harness's books if it counts one twice.
+
+## Out of Scope
+
+Widening the walk's default seed range.
+
+## Acceptance Test
+
+Seed 2356 passes, and a sweep of seeds 0-4000 is 0 red.

@@ -6,9 +6,9 @@ positional parameters; UX-1559: `-j\\v8` dash 0.54 s, bash 4.09 s), and 30000 le
 per-letter copy of the rest was 7.6x).
 """
 
+import resource
 import shutil
 import subprocess
-import time
 
 import pytest
 
@@ -20,16 +20,24 @@ SCAN = '. ./_common.sh; bga_make_scan "$@"; printf %s "$bga_mw"'
 ARGS = '. ./_common.sh; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|%s" "$bga_mw" "$#"'
 
 
+def _cpu():
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return used.ru_utime + used.ru_stime
+
+
 def _timed(shell, script, argv, bound):
-    start = time.monotonic()
+    """The scan's CPU seconds, held to `bound`: a loaded runner stretches the wall, not the CPU (UX-1670)."""
+    start = _cpu()
     try:
         out = subprocess.run(
-            [shell, "-euc", script, "make", *argv], cwd=WRAPPERS, capture_output=True, text=True, timeout=bound
+            [shell, "-euc", script, "make", *argv], cwd=WRAPPERS, capture_output=True, text=True, timeout=8 * bound
         )
     except subprocess.TimeoutExpired:
-        pytest.fail(f"{shell}: past the {bound} s bound")
+        pytest.fail(f"{shell}: past {8 * bound} s of wall, a hang")
+    took = _cpu() - start
     assert out.returncode == 0, out.stderr
-    return time.monotonic() - start, out.stdout
+    assert took < bound, f"{shell}: {took:.2f} s of CPU, past the {bound} s bound"
+    return took, out.stdout
 
 
 @pytest.mark.parametrize("shell", SHELLS)

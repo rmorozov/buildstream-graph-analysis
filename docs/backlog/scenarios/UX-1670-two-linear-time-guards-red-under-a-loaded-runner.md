@@ -1,8 +1,8 @@
 # UX-1670: two linear-time guards red under a loaded runner
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the merge steward, PR 372's `test (3.12)` job run 47378419468, twice, 2026-12-04 | **Serves:** R4 | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** runner:test
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the merge steward, PR 372's `test (3.12)` job run 47378419468, twice, 2026-12-04 | **Serves:** R4 | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** runner:test
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_make_scan_is_linear_in_a_words_length_and_the_argument_count.py`, `tests/unit/test_the_escape_reader_folds_finished_subtrees.py`, `tests/unit/test_every_token_write_is_counted.py`
 
 ## Motivation
 
@@ -18,14 +18,31 @@ pipe-sizing setups (7 in `test_every_token_write_is_counted`), the user's pipe-p
 
 ## Required Fix
 
-Read each bound against a baseline timed in the same run (a ratio), or on CPU time, so load moves both sides.
+Read each bound against a baseline timed in the same run (a ratio), or on CPU time, so load moves both sides; size
+a test pipe from what the kernel gives once the quota is spent.
 
 ## Out of Scope
 
-The scans themselves. The `F_SETPIPE_SZ` setups, unless they share the fix (skip on EPERM, as UX-213 skips a host gap).
+The scans themselves; the pipe quota itself, which the runner owns.
 
 ## Acceptance Test
 
-Both files green under `stress-ng --cpu $(nproc)` beside the suite. Mutation: make each scan quadratic (red).
+The make-scan file green with every core spun; the pipe tests green with new pipes at 2 pages and EPERM on any
+growth. Mutation: a bound below the scan's CPU (red); the fixed 61,440-byte fill back (red).
 
 ## Outcome
+
+The gap: main's push runs on 39d24fb19, b786d8ebc and 9f647d150 red 1-3 `test` cells each on these three classes;
+PR 376 on b9cd4d082 red 7, all `F_SETPIPE_SZ` EPERM in `test_every_token_write_is_counted.py`.
+
+The close: `_timed` holds the scan's `RUSAGE_CHILDREN` CPU to the bound, with 8x the bound as a wall hang guard; the
+escape reader reads `process_time`; `jobserver_harness.pipe_room` returns 16 pages or, on EPERM, `F_GETPIPE_SZ`, and
+each fill leaves one free page of that. With 4 of 4 cores spun by `sh` loops: `pytest -k 32000` 6 passed, 17.9 s.
+`eperm2.py` (/mnt/project-files/steward-breaker-2026-12-04/) (new pipes at 8,192 bytes, EPERM on growth) over the two pipe files: 40 passed; on the
+tree before, 7 failed.
+
+| Mutation | Guard | Result |
+|---|---|---|
+| `bound={"dash": 0.01, "bash": 0.01}` | `-k 32000` | 6 failed |
+| the fixed `F_SETPIPE_SZ 65536` + 61,440-byte fill, under `eperm2.py` | the two pipe files | 7 failed |
+

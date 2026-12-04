@@ -318,9 +318,9 @@ def test_tools_beside_a_child_that_never_ends_read_in_linear_time():
     now, 0.19 s for 10,000. The bound is 2 s and 8x for 4x the tools (a quadratic read is 16x)."""
     elapsed = {}
     for tools in (10_000, 40_000):
-        began = time.perf_counter()
+        began = time.process_time()  # CPU: a loaded runner read 2.17 s of wall here (UX-1670)
         rows = _feed(pool_escapes.Fold(slack=pool_escapes.SLACK), _pinned_samu(tools, pin=True))
-        elapsed[tools] = time.perf_counter() - began
+        elapsed[tools] = time.process_time() - began
     want = _feed(frozen.Fold(), _pinned_samu(2_000, pin=True))
     assert [row["width_used"] for row in rows["e"]] == [row["width_used"] for row in want["e"]] == [1]
     assert elapsed[40_000] < 2.0 and elapsed[40_000] < 8 * elapsed[10_000], elapsed

@@ -84,4 +84,26 @@ Golden snapshot and report schema: no test in the 189 moved; `per_element_parall
 
 M4 survived the first six tests (the guard did not discriminate a recycled parent pid); the eighth test was added for it.
 
-**Deviations from the Decision.** (1) The backend's owner entry is dropped, not relabelled with the link's signature: the link's interval already spans it, so a relabel sums N+1 overlapping intervals under one signature (a `-j1` stretch would credit the link N+1 times its wall). (2) `work_process_count` stays the original process count (13); peak, mean, lifetime and span read the link split into its backend-free stretches. (3) "Name the module" (Required Fix) is not done: the Decision does not carry it and no field exists for it. (4) `ld.lld`/`lld` only; a link with no observed exit, or a backend outside the link's span, stays untouched.
+**Deviations from the Decision.** (1) The backend's owner entry is dropped, not relabelled with the link's signature: the link's interval already spans it, so a relabel sums N+1 overlapping intervals under one signature (a `-j1` stretch would credit the link N+1 times its wall). (2) `work_process_count` stays the original process count (13); peak, mean, lifetime and span read the link split into its backend-free stretches. (3) "Name the module" (the row's Required Fix asked for it) is not done: the report has no field to carry a module name, and the Decision does not add one. (4) A link with no observed exit stays untouched.
+
+### Review answered
+
+The verifier held on four points; each is fixed in the second commit.
+
+1. The clang driver between make and lld (`make -> clang -fuse-ld=lld -> ld.lld -> bga-token -> 12 backends`) read peak 13, 14 work processes: every work ancestor alive when a backend started, link and driver both, now keeps only its backend-free stretches (`atk2.py` `driver`: 12, 14).
+2. Strict span containment dropped the credit on any skew (link 0-89.9, backends to 90): a backend counts from its start inside the ancestor's span, which is what rules out a reused pid.
+3. `lld` was unclassified and `ld.lld-17` unseen: `classify_binary` and the link test read one pattern, `(ld.)?lld(-N)?`.
+4. Guard gaps closed; the shard test now puts the link in the later shard.
+
+| mutation | red | count |
+|---|---|---|
+| M6 containment strict at the end | skewed link end | 1 failed, 16 passed |
+| S1 `Plane2Fold.partial` does not `resolve` | link in the later shard | 1 failed, 16 passed |
+| S2 drop the `element` match | another element's lld | 1 failed, 16 passed |
+| S3 drop the sandbox match | a pid in another sandbox | 1 failed, 16 passed |
+| S4 `_uncovered` without `min(a, end)` | a busy stretch past the interval | 1 failed, 16 passed |
+| S5 the walk stops at the nearest lld | driver and nested links | 2 failed, 15 passed |
+| S6 only the lld is split | driver and nested links | 2 failed, 15 passed |
+| S7 the link pattern is `ld.lld` only | `lld`, `ld.lld-17` | 2 failed, 15 passed |
+
+M1-M5 rerun on the new code: 9, 1, 8, 1, 2 failed. "Nearest versus farthest lld" no longer discriminates: every work ancestor is split, so the nested-link test holds the whole-chain walk (S5) instead.

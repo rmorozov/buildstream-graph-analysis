@@ -5500,9 +5500,12 @@ ORCHESTRATION_BINARIES = frozenset(
 _REQUESTED_JOBS_RE = re.compile(r"(?:^|\s)-j\s*(\d+)(?:\s|$)")
 
 
+_LLD_RE = re.compile(r"(?:ld\.)?lld(?:-\d+)?")
+
+
 def classify_binary(name: str) -> str:
-    """One of "work", "orchestration", "unclassified" - see WORK_BINARIES."""
-    if name in WORK_BINARIES:
+    """One of "work", "orchestration", "unclassified" - see WORK_BINARIES; `lld`, `ld.lld-17` are work too."""
+    if name in WORK_BINARIES or _LLD_RE.fullmatch(name):
         return "work"
     if name in ORCHESTRATION_BINARIES:
         return "orchestration"
@@ -5818,7 +5821,6 @@ def compute_per_element_parallelism(records: list[dict], cpu_windows: Optional[d
     return state.finish()
 
 
-_LLD_LINKERS = frozenset({"ld.lld", "lld"})
 _THINLTO_INDEX = "-fthinlto-index="
 _ANCESTOR_DEPTH = 64  # a DTLTO tree is link -> distributor -> backend; the cap only stops a pid cycle
 
@@ -5852,7 +5854,8 @@ class _PerElementParallelism:
         self.clock = clock or [0]
         # UX-1654: the fold's process rows, to find a ThinLTO backend's link; dropped by `resolve`.
         self.rows = rows
-        self.links: list[tuple[int, float, float, int, int, str]] = []
+        self.lld_rows: set[int] = set()
+        self.work_rows, self.work_at = array.array("q"), array.array("q")
         self.backends: list[tuple[int, float, float, int, str]] = []
         self.reshaped: dict[str, int] = {}
         self.starts: dict[str, array.array] = {}
@@ -5929,59 +5932,70 @@ class _PerElementParallelism:
                 self.requested[element] = value if current is None else max(current, value)
 
     def _note_thinlto(self, r, name: str, kind: str) -> None:
-        """UX-1654: an `ld.lld`, or a ThinLTO backend, with where its owner and work entries are about to land."""
+        """UX-1654: a work process's row and slot, an `ld.lld`'s row, a ThinLTO backend's owner slot - before they land."""
         if self.rows is None:
             return
-        element = r["element"]
-        owner_at = len(self.owners[element][0])
-        if name in _LLD_LINKERS:
-            work_at = len(self.starts[element]) if kind == "work" else -1
-            self.links.append((self.clock[0], r["start_ts"], r["end_ts"], owner_at, work_at, element))
+        element, row = r["element"], self.clock[0]
+        if kind == "work":
+            self.work_rows.append(row)
+            self.work_at.append(len(self.starts[element]))
+        if _LLD_RE.fullmatch(name):
+            self.lld_rows.add(row)
         elif _THINLTO_INDEX in r["cmd"] and kind != "orchestration":
-            self.backends.append((self.clock[0], r["start_ts"], r["end_ts"], owner_at, element))
+            self.backends.append((row, r["start_ts"], r["end_ts"], len(self.owners[element][0]), element))
 
     def rekey(self, key_of) -> None:
         _rekey(self.first, key_of)
         _rekey(self.unclassified_first, key_of)
 
     @staticmethod
-    def _link_of(rows, backend, by_key: dict, parent: dict):
-        """The nearest `ld.lld` ancestor of a ThinLTO backend whose span holds it, or None."""
-        row, start, end, _, element = backend
-        sandbox = rows.rows_sandbox[row]
-        current = rows.rows_ppid[row]
+    def _waiting_on(rows, backend, lld: set, work_by_key: dict, parent: dict):
+        """The work slots of every ancestor alive when a ThinLTO backend started, or None with no `ld.lld` among them."""
+        row, start, _, _, element = backend
+        sandbox, current = rows.rows_sandbox[row], rows.rows_ppid[row]
+        slots, linked = [], False
         for _ in range(_ANCESTOR_DEPTH):
             if current == rows._NO_PARENT:
-                return None
+                break
             key = rows._key(sandbox, current)
-            for link in by_key.get(key, ()):
-                if link[5] == element and link[1] <= start and end <= link[2]:
-                    return link
-            current = parent.get(key, rows._NO_PARENT)
-        return None
+            hit = next((w for w in work_by_key.get(key, ()) if w[4] == element and w[1] <= start <= w[2]), None)
+            if hit is None:
+                current = parent.get(key, rows._NO_PARENT)
+                continue
+            slots.append(hit[3])
+            linked = linked or hit[0] in lld
+            current = rows.rows_ppid[hit[0]]
+        return slots if linked else None
 
     def resolve(self) -> None:
         """UX-1654: a DTLTO backend belongs to the `ld.lld` that spawned it, which it is not a separate owner beside.
 
-        The backend's wall is already inside the link's, so its owner entry is dropped (the link's stands) and the
-        link's work interval keeps only the stretches with no backend alive. Idempotent; runs before shards merge."""
-        links, backends, rows = self.links, self.backends, self.rows
-        self.links, self.backends, self.rows = [], [], None
-        if not (links and backends and rows):
+        The backend's wall is already inside the link's, so its owner entry is dropped (the link's stands) and every
+        work ancestor of it - the link, the clang driver above it - keeps only the stretches with no backend alive.
+        A backend counts from its start: a pid reused later does not start inside the old link. Idempotent."""
+        backends, rows, lld, work_rows, work_at = self.backends, self.rows, self.lld_rows, self.work_rows, self.work_at
+        self.backends, self.rows, self.lld_rows = [], None, set()
+        self.work_rows, self.work_at = array.array("q"), array.array("q")
+        if not (backends and lld and rows):
             return
-        by_key: dict[int, list] = {}
-        for link in links:
-            by_key.setdefault(rows._key(rows.rows_sandbox[link[0]], rows.rows_pid[link[0]]), []).append(link)
+        work_by_key: dict[int, list] = {}
+        for row, at in zip(work_rows, work_at):
+            element = rows.elements[row]
+            entry = (row, self.starts[element][at], self.ends[element][at], at, element)
+            work_by_key.setdefault(rows._key(rows.rows_sandbox[row], rows.rows_pid[row]), []).append(entry)
         parent = {
             rows._key(rows.rows_sandbox[i], rows.rows_pid[i]): rows.rows_ppid[i] for i in range(len(rows.rows_pid))
         }
         dropped: dict[str, set[int]] = {}
-        covered: dict[tuple, list[tuple[float, float]]] = {}
+        covered: dict[str, dict[int, list[tuple[float, float]]]] = {}
         for backend in backends:
-            link = self._link_of(rows, backend, by_key, parent)
-            if link is not None:
-                dropped.setdefault(backend[4], set()).add(backend[3])
-                covered.setdefault(link, []).append((backend[1], backend[2]))
+            slots = self._waiting_on(rows, backend, lld, work_by_key, parent)
+            if slots is None:
+                continue
+            _, start, end, owner_at, element = backend
+            dropped.setdefault(element, set()).add(owner_at)
+            for at in slots:
+                covered.setdefault(element, {}).setdefault(at, []).append((start, end))
         for element, gone in dropped.items():
             starts, ends, ids = self.owners[element]
             keep = [i for i in range(len(starts)) if i not in gone]
@@ -5990,18 +6004,14 @@ class _PerElementParallelism:
                 array.array("d", (ends[i] for i in keep)),
                 array.array("l", (ids[i] for i in keep)),
             )
-        self._split_links(covered)
+        self._split(covered)
 
-    def _split_links(self, covered: dict) -> None:
-        """Each link's work interval becomes the stretches with no backend of it alive."""
-        reshaped: dict[str, dict[int, list[tuple[float, float]]]] = {}
-        for link, busy in covered.items():
-            if link[4] >= 0:
-                reshaped.setdefault(link[5], {})[link[4]] = _uncovered(link[1], link[2], busy)
-        for element, pieces in reshaped.items():
+    def _split(self, covered: dict) -> None:
+        """Each waiting work interval becomes the stretches with no backend of it alive."""
+        for element, busy in covered.items():
             starts, ends = array.array("d"), array.array("d")
             for at, (a, b) in enumerate(zip(self.starts[element], self.ends[element])):
-                for x, y in pieces.get(at, [(a, b)]):
+                for x, y in _uncovered(a, b, busy[at]) if at in busy else [(a, b)]:
                     starts.append(x)
                     ends.append(y)
             self.reshaped[element] = self.reshaped.get(element, 0) + len(starts) - len(self.starts[element])

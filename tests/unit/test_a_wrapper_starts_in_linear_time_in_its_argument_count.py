@@ -16,7 +16,7 @@ from tests import jobserver_peak
 WRAPPERS = jobserver_peak.WRAPPERS
 TOOLS = ["make", "ninja", "ctest", "ld.lld", "ld.gold", "lld", "lld-link", "mold", "flto/gcc", "flto/g++", "flto/cc"]
 TOOLS += ["flto/c++"]
-pytestmark = pytest.mark.skipif(not shutil.which("bash"), reason="no bash")
+pytestmark = pytest.mark.skipif(not shutil.which("bash"), reason="this shell is not installed on the host")
 
 
 @pytest.fixture(scope="module")

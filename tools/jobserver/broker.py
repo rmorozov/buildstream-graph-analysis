@@ -11,6 +11,7 @@ from typing import Optional
 from ._io import (
     _CGROUP_ROOT,
     _DRAIN_CHUNK,
+    _FORGOTTEN,
     _MEMINFO_PATH,
     _OUTLIVED,
     _SELF_CGROUP,
@@ -35,6 +36,7 @@ from ._io import (
     _thread_exits,
 )
 from .audit import (
+    _forgotten_fields,
     _gone_holders,
     _holder_fields,
     _HolderTail,
@@ -618,6 +620,7 @@ class Broker:
         debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead + self._peer_unsent
         surplus = controller.get("surplus", 0) + self.surplus  # UX-1462 review 3: a minted token never balances
         surplus = surplus if pool is None else max(surplus, vault - pool)  # UX-1512 review: what it read
+        forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
         row = controller | {
             "event": "final",
             "source": "broker",
@@ -628,8 +631,9 @@ class Broker:
             "outstanding": outstanding,
             "refills": refills,
             "surplus": surplus,
-            "balanced": None if pool is None else vault == pool and not lent and not debt and not surplus,
-            "unknown": _NO_POOL if pool is None else None,
+            "balanced": None if pool is None or forgotten else vault == pool and not lent and not debt and not surplus,
+            "unknown": _NO_POOL if pool is None else _FORGOTTEN if forgotten else None,
+            **forgotten,
             "proxy_empty_s": self._proxy_empty(),
             "t": time.time(),
         }

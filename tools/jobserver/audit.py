@@ -37,11 +37,14 @@ class _HolderTail:
         self._prior: dict[tuple, int] = {}  # UX-1532: a reused key's tokens its earlier, unclosed holders owe
         self.malformed = 0  # UX-1541: lines lost, a run past `_LINE_MAX` among them
         self._dropping = False  # inside a line past `_LINE_MAX`, read up to its newline and dropped
+        self.forgotten: list[dict] = []  # UX-1642: the holders open when a replaced ledger made the tail start over
+        self.restarts = 0  # starts over that forgot a holder
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         try:
             with open(self.path, "rb", opener=regular_file) as handle:
                 if not self._same_file(handle):
+                    self._forget()
                     self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
                     self._dropping = False
                 stat = os.fstat(handle.fileno())
@@ -93,6 +96,14 @@ class _HolderTail:
                 self._apply(row)
         self._advance(read)
         carry[:] = [chunk[complete:]] if complete < len(chunk) else []
+
+    def _forget(self) -> None:
+        """UX-1642: a replaced ledger's rows are not the ones read; the holders read are named, never refilled."""
+        if self.outstanding:
+            self.restarts += 1
+            for key, (tool, tokens, element) in self.outstanding.items():
+                row = {"pid": key[0], **_holder_fields(key), "tool": tool, "tokens": tokens, "element": element}
+                self.forgotten.append(row)
 
     def _advance(self, read: bytes) -> None:
         self.offset += len(read)
@@ -149,6 +160,13 @@ class _HolderTail:
 def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int, str]]:
     """`_HolderTail`'s holders, read once from the start of `ledger_path`."""
     return _HolderTail(ledger_path).refresh() or {}
+
+
+def _forgotten_fields(holders: _HolderTail) -> dict:
+    """UX-1642: a final row's `restarted` and `forgotten` once the tail forgot a holder, else nothing."""
+    if not holders.restarts:
+        return {}
+    return {"restarted": holders.restarts, "forgotten": holders.forgotten}
 
 
 def _holder_fields(key: tuple) -> dict:

@@ -10,6 +10,7 @@ from typing import Optional
 
 from ._io import (
     _CGROUP_ROOT,
+    _FORGOTTEN,
     _MEMINFO_PATH,
     _OUTLIVED,
     _PSI_CPU_PATH,
@@ -31,7 +32,7 @@ from ._io import (
     read_psi_some_avg10,
 )
 from ._jsonl import regular_file
-from .audit import _gone_holders, _holder_fields, _HolderTail, _refills_by_cause
+from .audit import _forgotten_fields, _gone_holders, _holder_fields, _HolderTail, _refills_by_cause
 from .memory import MemoryGate, read_build_memory
 
 #: Bound by `bst_native_build_tracer` right after it defines its own
@@ -480,6 +481,7 @@ class PoolController:
         # UX-1528 review: a broker owns the verdict and reads the ledger itself; its holders here are informational
         debt, outstanding = (None, None) if holders is None else _dead_and_live(holders, self._dead_unpaid)
         surplus = max(self.surplus_max, vault - self.pool)  # UX-1512 review: a vault read above the pool is a mint
+        forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
         row = {
             "event": "final",
             "source": "controller",
@@ -493,9 +495,10 @@ class PoolController:
             "refills": _refills_by_cause(self.ledger_path)[0],
             "surplus": surplus,
             "balanced": None
-            if outstanding is None or self.broker_owns_audit
+            if outstanding is None or self.broker_owns_audit or forgotten
             else vault + outstanding == self.pool and not surplus,
-            "unknown": _BROKERS_VERDICT if self.broker_owns_audit else None,
+            "unknown": _BROKERS_VERDICT if self.broker_owns_audit else _FORGOTTEN if forgotten else None,
+            **forgotten,
             "idle_token_s": round(self.idle_token_s, 3),
             "vault_empty_s": round(self.vault_empty_s, 3),
             "sampled_s": round(self.sampled_s, 3),

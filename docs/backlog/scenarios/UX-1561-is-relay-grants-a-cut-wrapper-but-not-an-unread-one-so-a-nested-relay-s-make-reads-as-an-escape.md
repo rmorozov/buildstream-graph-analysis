@@ -81,7 +81,7 @@ could not read (it may be bga's own relay)"). The title counts the elements with
 ones and takes its name and step from the first read row. The step names both causes `hook.c`'s `frame_argv`
 reads as unread: `/proc` unmounted, or no file descriptor left to open `/proc/self/cmdline`.
 
-### Mutations verified red and reverted (4)
+### Mutations verified red and reverted (5)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -89,9 +89,16 @@ reads as unread: `/proc` unmounted, or no file descriptor left to open `/proc/se
 | A2 | `_pool_escape_finding`'s unread filter dropped (`named = lines`) | 2 of 2 |
 | A3 | the mixed split dropped (`unread = 0`) | 2 of 2 |
 | A4 | the step names one cause (`/proc mounted` only) | 1 of 2: the all-unread step |
+| A5 | `_escape_kind` reads every read, client-reading row as a make (`return 'make'`) | 1 of 1: `python3 setup.py` |
+
+Breaker on the merged head (`953e2d438`, base-equal): a pool started by `python3 setup.py` read "1 element left the
+jobserver pool for a make of their own", step "Drop the -jN ... so its make joins the pool". A row is a make only
+when its program is `make` or `gmake`; any other reads "to a process that started a pool of its own", its step
+naming the program and no `-jN`.
 
 ### Deviation from the Required Fix
 
 The Fix's second option (the session's call): `is_relay` is unchanged, and an unread wrapper still reads as an escape.
 An element holding both kinds of row is counted in both ("1 element ...: 1 for a make of its own ..., 1 with argv
-unread").
+unread"). A make is named by its program's basename, `make` or `gmake`, as `pool_escapes._MAKES` does: `bga`
+does not import `tools`.

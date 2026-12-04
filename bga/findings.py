@@ -2612,6 +2612,8 @@ def _escape_line(element: str, row: dict) -> str:
     who = f"`{row['cmd'][:80]}` ({width})"
     if _escape_kind(row) == 'driver':
         who += ", a build driver with no jobserver client running its own width"
+    if _escape_kind(row) == 'other':
+        who += ", a process that started a pool of its own"
     if row.get('argv') == 'unread':  # UX-1561: no argv names no make, and bga's own nested relay reads the same
         who = "a process whose argv the hook could not read (it may be bga's own relay)"
     cpu = row.get('descendant_cpu_us')
@@ -2639,15 +2641,20 @@ def _escape_line(element: str, row: dict) -> str:
 #: UX-1549: a client-less driver (`samu`) under an inherited auth runs its own width; it minted no make's pool.
 _ESCAPE_WHOLE = {
     'make': "for a make of their own",
+    'other': "to a process that started a pool of its own",
     'driver': "to a build driver with no jobserver client running its own width",
     'unread': "through a process whose argv the hook could not read",
 }
 
 
 def _escape_kind(row: dict) -> str:
+    """`unread`, `driver` (no jobserver client), `make` when its program is one, else `other` (UX-1561)."""
     if row.get('argv') == 'unread':
         return 'unread'
-    return 'driver' if row.get('reason') == 'no jobserver client' else 'make'
+    if row.get('reason') == 'no jobserver client':
+        return 'driver'
+    program = (str(row.get('cmd') or '').split() or [''])[0]
+    return 'make' if os.path.basename(program) in ('make', 'gmake') else 'other'
 
 
 def _pool_escape_finding(report: dict) -> list[dict]:
@@ -2664,6 +2671,7 @@ def _pool_escape_finding(report: dict) -> list[dict]:
     present = [k for k in _ESCAPE_WHOLE if kinds[k]]
     part = {
         'make': f"for a make of {'its' if kinds['make'] == 1 else 'their'} own",
+        'other': "to a process that started a pool of its own",
         'driver': "to a build driver with no jobserver client",
         'unread': "with argv unread",
     }
@@ -2684,6 +2692,11 @@ def _pool_escape_finding(report: dict) -> list[dict]:
         step = (
             f"Build {first} with a driver that reads the jobserver (ninja 1.13 or later) in place of "
             f"`{row['cmd'][:40]}`, or pin its -j to the pool's width: it cannot read the pool it was handed."
+        )
+    elif _escape_kind(row) == 'other':
+        step = (
+            f"Make `{row['cmd'][:40]}` in {first} read the pool it was handed (its jobserver client), or set its job "
+            "count to the pool's width: it started a pool of its own."
         )
     else:
         step = f"Drop the -jN {first}'s build command or Makefile sets, so its make joins the pool it was handed."

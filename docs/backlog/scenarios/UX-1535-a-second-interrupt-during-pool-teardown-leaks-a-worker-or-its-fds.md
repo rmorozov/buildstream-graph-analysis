@@ -77,6 +77,7 @@ $ pytest -q tests/unit/test_a_second_interrupt_during_teardown_leaks_no_worker_o
 | A12 | the entry's interrupt dropped when the block raises too (breaker pass 3: 21 of 80 swallowed) | `test_an_entry_interrupt_outranks_an_error_the_block_raises` |
 | A13 | `Pool.__exit__` tries its guarded close once (breaker pass 3: 8 of 60 skipped it) | `..._before_the_guard_is_in_place_still_closes` |
 | A14 | the retried close's own error outranks the early interrupt (breaker pass 4: 3 of 580 swallowed) | `..._outranks_an_error_the_retried_close_raises` |
+| A15 | the restore runs once (Codex on #368: a worker thread takes the SIGINT, its handler raises mid-restore) | `..._another_thread_took_during_the_restore_still_restores_everything` |
 
 Breaker pass 1 (on the narrow version) found 7 failures; 5 sat in windows the widening closes, the sixth (a
 second interrupt in the tracer's status write and copy) is `UX-1590`, and a storm suspect in `open_jobserver` is

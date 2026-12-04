@@ -256,3 +256,23 @@ def test_an_early_interrupt_outranks_an_error_the_retried_close_raises(tmp_path,
     with pytest.raises(KeyboardInterrupt), Pool(_spec(tmp_path)):
         monkeypatch.setattr(lifecycle, "_teardown_signals", guard)
         monkeypatch.setattr(Pool, "_unlink", unlink)
+
+
+def test_a_signal_another_thread_took_during_the_restore_still_restores_everything(monkeypatch):
+    real, previous, raised = signal.signal, signal.getsignal(signal.SIGTERM), []
+
+    def restore(sig, handler):
+        given = real(sig, handler)
+        if sig == signal.SIGINT and handler is signal.default_int_handler and not raised:
+            raised.append(True)  # a worker thread, unmasked, took the SIGINT: its handler runs here anyway
+            raise KeyboardInterrupt
+        return given
+
+    real(signal.SIGTERM, _as_the_tracer_does)
+    try:
+        with pytest.raises(KeyboardInterrupt), shutdown._teardown_signals():
+            monkeypatch.setattr(signal, "signal", restore)
+        assert signal.getsignal(signal.SIGTERM) is _as_the_tracer_does, "every handler given back"
+        assert not set(shutdown._DEFERRED) & signal.pthread_sigmask(signal.SIG_BLOCK, []), "the mask given back"
+    finally:
+        real(signal.SIGTERM, previous)

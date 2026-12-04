@@ -79,16 +79,23 @@ def _teardown_signals():
 
 
 def _given_back(guard: _Interrupts, owner: bool, before) -> None:
+    """The mask blocks this thread only: a signal another thread takes still raises here, so the restore runs again."""
     if not owner:
         return
-    if before is not None:
-        signal.pthread_sigmask(signal.SIG_BLOCK, _DEFERRED)  # a signal now waits for the handler it came for
-    for sig, handler in guard.saved.items():
-        signal.signal(sig, handler)
-    if before is not None:
-        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+    def restore():
+        if before is not None:
+            signal.pthread_sigmask(signal.SIG_BLOCK, _DEFERRED)
+        for sig, handler in guard.saved.items():
+            signal.signal(sig, handler)
+        if before is not None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+    late = _completed(restore)
     if guard.pending:  # one: each later interrupt would cut the caller's own cleanup; a TERM outranks
         signal.raise_signal(signal.SIGTERM if signal.SIGTERM in guard.pending else guard.pending[0])
+    if late is not None:
+        raise late
 
 
 def _completed(step, *args) -> Optional[BaseException]:

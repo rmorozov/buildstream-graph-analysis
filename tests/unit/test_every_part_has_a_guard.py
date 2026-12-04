@@ -53,6 +53,7 @@ UNGUARDED = {
 # silently tolerated.
 ANALYSIS_ADDITIONS = {
     "structural",
+    "built_uids",
     "run_id",
     "run_instance",
     "memory_envelope",

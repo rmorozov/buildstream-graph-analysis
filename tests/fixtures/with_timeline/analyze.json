@@ -83,7 +83,7 @@
         {
             "id": "chain-graph",
             "severity": "info",
-            "title": "90.9% of elements have zero slack, all on the critical path \u2014 a saving is worth its own duration",
+            "title": "10 of 11 built elements (90.9%) have zero slack, all on the critical path \u2014 a saving is worth its own duration",
             "detail": [],
             "elements": [],
             "evidence": {
@@ -95,7 +95,7 @@
             },
             "indent": "    ",
             "reader": "graph-owner",
-            "copy_text": "BGA finding: 90.9% of elements have zero slack, all on the critical path \u2014 a saving is worth its own duration\n  zero_slack_share 90.9%\n  zero_slack_off_path 0\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
+            "copy_text": "BGA finding: 10 of 11 built elements (90.9%) have zero slack, all on the critical path \u2014 a saving is worth its own duration\n  zero_slack_share 90.9%\n  zero_slack_off_path 0\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
             "trace_query": "graph-levels"
         },
         {
@@ -104,7 +104,7 @@
             "title": "23.1 s (50.0% of the build) is what the top 3 are worth together",
             "detail": [
                 "    That is more than the 16.1 s alone: a later step pays off only once the earlier ones are done",
-                "    In this order: core.bst (31.1 s) -> codegen.bst (24.1 s, pays off after the step before) -> lib-b.bst (20.1 s)",
+                "    In this order: core.bst (build 31.1 s after it) -> codegen.bst (build 24.1 s after it, pays off after the step before) -> lib-b.bst (build 20.1 s after it)",
                 "    Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 2 enters here and not there",
                 "    (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)"
             ],
@@ -124,7 +124,7 @@
                 "command": "bga blast core.bst <fixture>/run"
             },
             "reader": "local-optimizer",
-            "copy_text": "BGA finding: 23.1 s (50.0% of the build) is what the top 3 are worth together\n      That is more than the 16.1 s alone: a later step pays off only once the earlier ones are done\n      In this order: core.bst (31.1 s) -> codegen.bst (24.1 s, pays off after the step before) -> lib-b.bst (20.1 s)\n      Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 2 enters here and not there\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  joint_saving_us 23.1 s\n  sum_of_individual_us 16.1 s\n  savings_add False\n  relation compound\n  Elements: core.bst, codegen.bst, lib-b.bst\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
+            "copy_text": "BGA finding: 23.1 s (50.0% of the build) is what the top 3 are worth together\n      That is more than the 16.1 s alone: a later step pays off only once the earlier ones are done\n      In this order: core.bst (build 31.1 s after it) -> codegen.bst (build 24.1 s after it, pays off after the step before) -> lib-b.bst (build 20.1 s after it)\n      Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 2 enters here and not there\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  joint_saving_us 23.1 s\n  sum_of_individual_us 16.1 s\n  savings_add False\n  relation compound\n  Elements: core.bst, codegen.bst, lib-b.bst\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
             "trace_query": "waited-on-flow",
             "trace_queries": [
                 "waited-on-flow",
@@ -2009,7 +2009,7 @@
                 "threshold": 0.5,
                 "comparison": ">=",
                 "observed_path": "elements.zero_slack_share",
-                "sentence": "90.9% of elements have zero slack and none is off the critical path, so the graph is one chain.",
+                "sentence": "90.9% of built elements have zero slack and none is off the critical path, so the graph is one chain.",
                 "module": "bga/findings.py",
                 "threshold_quantity": "share"
             },

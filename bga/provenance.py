@@ -456,7 +456,7 @@ def _mesh_rule(claim, document):
         _findings.MESH_ZERO_SLACK_SHARE,
         ">=",
         "elements.zero_slack_share",
-        f"{qty.share(density)} of elements have zero slack, at or above the "
+        f"{qty.share(density)} of built elements have zero slack, at or above the "
         f"{qty.share(_findings.MESH_ZERO_SLACK_SHARE)} at which the graph is called "
         f"a mesh rather than a chain."
         if isinstance(density, (int, float))
@@ -503,7 +503,7 @@ def _chain_rule(claim, document):
         _findings.MESH_ZERO_SLACK_SHARE,
         ">=",
         "elements.zero_slack_share",
-        f"{qty.share(density)} of elements have zero slack and none is off the critical path, so the graph is one chain."
+        f"{qty.share(density)} of built elements have zero slack and none is off the critical path, so the graph is one chain."
         if isinstance(density, (int, float))
         else "The zero-slack share cleared the threshold with nothing off the critical path.",
     )

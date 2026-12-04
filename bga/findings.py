@@ -1094,13 +1094,14 @@ def _time_concentration_findings(
     density = (result.signals or {}).get('zero_slack_share')
     if density is not None and density >= MESH_ZERO_SLACK_SHARE:
         off_path = _zero_slack_off_path(result)
+        built = len(_built_population(result, (result.signals or {}).get('slack') or {}))
+        zero = f"{round(density * built)} of {built} built elements ({qty.share(density)})"
         if off_path:
             findings.append(
                 _finding(
                     'mesh-graph',
                     SEVERITY_INFO,
-                    f"{qty.share(density)} of elements have zero slack, {off_path} off the "
-                    "critical path — a mesh of near-equal chains",
+                    f"{zero} have zero slack, {off_path} off the critical path — a mesh of near-equal chains",
                     detail=["      A saving on one element is often capped by the next chain, not by its own duration"],
                     evidence={'zero_slack_share': density, 'zero_slack_off_path': off_path},
                     step=_none("how far a saving reaches, not a defect"),
@@ -1111,8 +1112,7 @@ def _time_concentration_findings(
                 _finding(
                     'chain-graph',
                     SEVERITY_INFO,
-                    f"{qty.share(density)} of elements have zero slack, all on the critical "
-                    "path — a saving is worth its own duration",
+                    f"{zero} have zero slack, all on the critical path — a saving is worth its own duration",
                     evidence={'zero_slack_share': density, 'zero_slack_off_path': 0},
                     step=_none("how far a saving reaches, not a defect"),
                 )
@@ -1120,6 +1120,11 @@ def _time_concentration_findings(
         # Rendered inside the table it qualifies, where it has always been.
         findings[-1]['indent'] = '    '
     return findings
+
+
+def _built_population(result, slack):
+    built = getattr(result, 'built_uids', None)
+    return set(slack) if built is None else built
 
 
 def _zero_slack_off_path(result: AnalysisResult) -> int:
@@ -1136,7 +1141,8 @@ def _zero_slack_off_path(result: AnalysisResult) -> int:
     signals = result.signals or {}
     slack = signals.get('slack') or {}
     on_path = {row.get('element_uid') for row in (signals.get('critical_path_detail') or [])}
-    return sum(1 for uid, value in slack.items() if value == 0 and uid not in on_path)
+    built = _built_population(result, slack)  # UX-1575: the share's own population
+    return sum(1 for uid, value in slack.items() if value == 0 and uid not in on_path and uid in built)
 
 
 def _graph_shape_findings(result: AnalysisResult) -> list[dict]:
@@ -1903,7 +1909,7 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
                 f"{'pays' if len(later) == 1 else 'pay'} off after {_and(earlier)}"
             )
         order = " -> ".join(
-            f"{step['element_uid']} ({qty.duration(step['makespan_after_us'])}"
+            f"{step['element_uid']} (build {qty.duration(step['makespan_after_us'])} after it"
             f"{(', pays off after the step before' if at == 1 else ', pays off after the steps before') if step['element_uid'] in marked else ''})"
             for at, step in enumerate(horizon)
         )

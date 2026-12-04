@@ -59,6 +59,14 @@ ACTORS = (_io, _audit, _controller, _broker, _admission, _shutdown)
 ACTOR_FILES = frozenset(module.__file__ for module in ACTORS)
 
 
+def pipe_room(fd):
+    """The pipe's bytes: 16 pages, or its own size once the user's `pipe-user-pages-soft` is spent (UX-1670)."""
+    try:
+        return fcntl.fcntl(fd, fcntl.F_SETPIPE_SZ, 65536)
+    except PermissionError:
+        return fcntl.fcntl(fd, fcntl.F_GETPIPE_SZ)
+
+
 def patch_actors(mp, name, value):
     """`name` replaced in every actor module that binds it - each from-import is a binding of its own - or,
     bound in none (a builtin such as `open`), shadowed in each."""

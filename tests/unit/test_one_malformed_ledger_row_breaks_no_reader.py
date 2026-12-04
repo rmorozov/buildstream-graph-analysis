@@ -78,6 +78,8 @@ BAD = {
     "leaked tokens inf": '{"event":"leaked","tool":"ld","pid":10,"tokens":1e400,"t":2.0}',
     "repaid cause list": '{"event":"repaid","element":"x.bst","tokens":1,"t":2.5,"cause":["sandbox_exit"]}',
     "a list": "[1, 2]",
+    "element lone surrogate": _holder(element=r'"\ud800x.bst"'),
+    "wait element lone surrogate": r"""{"event":"admission_wait","element":"\ud800","pid":4,"wait_us":5,"t":1.0}""",
     "a string": '"acquire"',
     "a number": "7",
     "null": "null",

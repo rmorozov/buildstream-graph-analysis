@@ -30,8 +30,13 @@ PROXIES = 8  # elements with a FIFO; the plan and the rows name every element
 FAULTS = ("none", "none", "append", "truncate", "half")
 FILES = ("ledger", "decisions", "requests", "trace")
 # bytes a reader re-reads each tick to know the file is the one it read: `_HolderTail.last_line` (its whole last
-# row), `_roots_last`
-IDENTITY = {"audit": lambda run: len(run.broker._holders.last_line), "sandboxes": lambda run: memory._ROW_CHECK}
+# row), `_roots_last`, a `_Cursor`'s `last` (UX-1545)
+IDENTITY = {
+    "audit": lambda run: len(run.broker._holders.last_line),
+    "sandboxes": lambda run: memory._ROW_CHECK,
+    "decisions": lambda run: _io._ROW_CHECK,
+    "requests": lambda run: _io._ROW_CHECK,
+}
 # reader -> (the file it tails, how one tick calls it)
 READERS = {
     "audit": ("ledger", lambda run: run.broker.tick({})),

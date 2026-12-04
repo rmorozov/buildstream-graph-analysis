@@ -1135,6 +1135,15 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 191 | breaker | opus-5-5 | UX-1640 breaker pass 1; UX-1643..UX-1646 filed | 172784 | unknown | 1052 s | unknown | filed UX-1643..UX-1646 | — |
 | 191 | breaker | opus-5-5 | UX-1640 breaker pass 2; UX-1647 filed | 101434 | unknown | 171 s | unknown | filed UX-1647 | — |
 | 191 | closer | haiku-5-5 | round 191 close: UX-1510, UX-1640 | ~60000 (estimate) | ~27 (estimate) | ~30 m (estimate) | unknown | rows moved, ledger rows, round-191 document | estimated by the closer, not measured; no transcripts found, so the rows are hand-written, as round 184 was |
+| 190 | implementer | opus-5-5 | UX-1562 1559 1563 (track A, both sittings in one transcript) | 2240k | 265 | 420.2 m | — | complete; verifier holds answered; merged | a per-index mark variable was quadratic under dash (39-bucket variable table; 32000 marks read 1.12 s); bash json and chunk residual filed as UX-1630 |
+| 190 | implementer | opus-5-5 | UX-1560 1551 (track B, both sittings in one transcript) | 1873k | 250 | 370.9 m | — | complete; verifier holds answered; merged | a FIFO make before 4.4 with no helper keeps -j1 and says so; a clobbered fd 9 grew MAKEFLAGS to rc 126 at 131050 in the verifier's run |
+| 190 | verifier | opus-5-5 | UX-1560 1551 verifier | 379k | 100 | 56 m | $4.44 | HOLD 1560, PASS 1551 | — |
+| 190 | verifier | haiku-5-5 | UX-1560 1551 verifier (blind) | 164k | 78 | 18.7 m | $0.54 | HOLD 1560, PASS 1551 | — |
+| 190 | verifier | opus-5-5 | UX-1562 1559 1563 verifier | 362k | 74 | 254 m | — | PASS 1562, HOLD 1559 1563 | — |
+| 190 | verifier | haiku-5-5 | UX-1562 1559 1563 verifier (blind) | 322k | 95 | 27 m | $0.68 | HOLD 1562 (json loop, sizes), PASS 1559 1563 | — |
+| 190 | integrator | opus-5-5 | UX-1562 1559 1563 1560 1551 integrator | 440k | 55 | 88.1 m | $2.93 | merged; fixed closed/0011 overflow | — |
+| 190 | breaker | sonnet-5-5 | UX-1562 1559 1563 1560 1551 breaker | 51k | 23 | 3.4 m | $0.36 | no failures reproduced | — |
+| 190 | closer | haiku-5-5 | round 190 close (lane 5b) | 82k | 29 | 2.8 m | $0.04 | rows and derived counts printed; ledger rows, round 190 document, register and history written | the five Outcome headers read round 185, not 190; figures to the last response before this row |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1147,7 +1156,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and thirteen rows already say: a researcher that reads a document
+What the one thousand one hundred and twenty-two rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -10,6 +10,8 @@ CC = shutil.which("cc") or shutil.which("gcc")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOOK_C = os.path.join(ROOT, "tools", "native_trace", "hook.c")
 
+NO_SECCOMP = "seccomp cannot install a filter on this host"
+
 pytestmark = pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
 
 LAUNCHER = r"""
@@ -71,7 +73,7 @@ def test_a_refused_getrandom_leaves_errno_zero_at_main(built, refusal):
     env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
     bare = subprocess.run([launcher, refusal, probe], env=env, capture_output=True, text=True)
     if bare.returncode == 2:
-        pytest.skip(f"seccomp refused on this host: {bare.stderr.strip()}")
+        pytest.skip(NO_SECCOMP)
     assert bare.stdout.strip() == "0", bare
     hooked = subprocess.run([launcher, refusal, probe], env={**env, "LD_PRELOAD": hook}, capture_output=True, text=True)
     assert hooked.stdout.strip() == "0", f"errno at main under the hook with getrandom {refusal}: {hooked.stdout!r}"

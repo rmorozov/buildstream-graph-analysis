@@ -56,6 +56,8 @@ NOT_THE_BIND = {
     ("tools/jobserver/audit.py", "_start_time", "f'{proc}/{pid}/stat'"): KERNEL,
     ("tools/jobserver/audit.py", "_boottime_ticks", "'/proc/self/timens_offsets'"): KERNEL,
     ("tools/jobserver/controller.py", "__init__", "ledger_path"): "truncated as the pool is made: " + BEFORE,
+    ("tools/jobserver/controller.py", "__init__", "ledger_path + _ACQUIRES"): "its row count (UX-1643), as the ledger: "
+    + BEFORE,
     ("tools/native_trace/bwrap_shim.py", "_regular_file", "path"): "the opener itself",
     ("tools/native_trace/bwrap_shim.py", "run_admitted", "pool_path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "_open_inheritable_rdwr", "path"): FIFO,

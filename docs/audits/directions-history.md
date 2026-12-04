@@ -379,6 +379,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [190](round-190.md) | the jobserver's lane 5b - `UX-1551`, `UX-1559`, `UX-1560`, `UX-1562`, `UX-1563` closed (the make wrapper scan, linear and parity-checked against make 4.4.1); `UX-1630`..`UX-1632`, `UX-1635` filed |
 | [191](round-191.md) | the jobserver's lane 6 - `UX-1510` and `UX-1640` closed (the harness, with the interrupt, truncate, regrow and rotate faults and five breaker finds pinned); `UX-1641`..`UX-1647` filed |
 | [193](round-193.md) | jobserver follow-ups, the shutdown and broker lane - `UX-1650`, `UX-1655`, `UX-1656`, `UX-1657` closed (a SIGINT storm at stop still leaves the broker's verdict; refunds booked per write; no unclaimed refund after a decisions restart; zero-token holders closed); `UX-1648` closed as falsified; `UX-1700`, `UX-1701` filed |
+| [196](round-196.md) | the jobserver ledger readers' follow-ups - `UX-1643` (the truncate case: writers count their `acquire` rows) and `UX-1600` closed; `UX-1730` filed |
 
 ## Verification Log
 

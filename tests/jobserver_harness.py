@@ -976,7 +976,7 @@ class Harness:
     unfaulted: frozenset = frozenset()
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
-    kept_out: frozenset = frozenset({"UX-1643"})
+    kept_out: frozenset = frozenset()
 
     def _fault(self, actor):
         rng = self.rng
@@ -1253,15 +1253,24 @@ class Harness:
         with builtins.open(path, "a", encoding="utf-8") as handle:
             handle.write(line[:cut])
         if cut < len(line):
-            self.torn = (path, line[cut:], by)
+            self.torn = (path, line[cut:], by, row.get("event"))
+        else:
+            self._counted(path, row.get("event"))
         return index
 
     def _complete_torn(self, path=None):
         if self.torn is not None and path in (None, self.torn[0]):
-            (torn_path, rest, _by), self.torn = self.torn, None
+            (torn_path, rest, _by, event), self.torn = self.torn, None
             with builtins.open(torn_path, "a", encoding="utf-8") as handle:
                 handle.write(rest)
             self.complete[torn_path] += 1
+            self._counted(torn_path, event)
+
+    def _counted(self, path, event):
+        """UX-1643: `bga-token`'s byte beside the ledger once its `acquire` row landed."""
+        if path == self.ledger and event == "acquire":
+            with builtins.open(path + _io._ACQUIRES, "a", encoding="utf-8") as handle:
+                handle.write(".")
 
     def _torn(self, torn):
         """A shim row torn as given, else at `TORN_P` in a walk."""

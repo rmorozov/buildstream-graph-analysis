@@ -1863,6 +1863,9 @@ def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None)
     return fold.escapes() if fold.authed else None
 
 
+_SURROGATE = re.compile("[\udc80-\udcff]")
+
+
 class JobserverReads:
     """UX-1440: `read_jobserver_tool_pids`' and `read_pid_to_element`' answers, taken from the records a shard pairs.
 
@@ -1874,11 +1877,24 @@ class JobserverReads:
         self.tool_pids: dict = {}
         self.ends: dict = {}
         self.pids: dict = {}
+        self.raw: dict = {}  # UX-1600: `(pid, ignore form)` -> the element's `surrogateescape` form, off its own line
+
+    def name(self, line: str) -> str:
+        """UX-1600: `line`, read with `surrogateescape`, in the `ignore` form the parse keys on; a raw-byte element's
+        own form is kept per pid, so the maps join the ledger's (UX-1512) as `read_pid_to_element` does."""
+        if line.isascii() or not _SURROGATE.search(line):
+            return line
+        tokens = line.split(" ", 5)
+        if len(tokens) > 5 and tokens[1][4:].isdigit() and tokens[4].startswith("element="):
+            raw = tokens[4][8:]
+            self.raw[(int(tokens[1][4:]), raw.encode("utf-8", "surrogateescape").decode("utf-8", "ignore"))] = raw
+        return line.encode("utf-8", "surrogateescape").decode("utf-8", "ignore")
 
     def add(self, record: dict, rank: int) -> None:
         pid, element = record.get("pid"), record.get("element")
         if pid is None or not element or element == "unknown":
             return
+        element = self.raw.get((pid, element), element) if self.raw else element
         if _binary_name(record.get("cmd") or "") in JOBSERVER_TOOLS:
             self.tool_pids.setdefault(element, set()).add(pid)
         end = record.get("end_ts")
@@ -3995,17 +4011,18 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
     at = [0]
     parsed = [0]
 
+    born: dict = {}  # a key's first START line: the order `stream_records` yields the still-open ones in
+    taken = JobserverReads()
+
     def routed(handle):
         for index, line in enumerate(handle):
             if line[:1] == "/" or not line.startswith(("START ", "END ")) or line[-1:] != "\n":
                 continue  # UX-1564: a record without its newline was cut short
+            line = taken.name(line) if reads else line
             if shards > 1 and _route(line, shards) != shard:
                 continue
             at[0] = index
             yield line
-
-    born: dict = {}  # a key's first START line: the order `stream_records` yields the still-open ones in
-    taken = JobserverReads()
 
     def tagged(events):
         for event in events:
@@ -4015,7 +4032,7 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
                 born.setdefault(_pair_key(event), at[0])
             yield event
 
-    with _open_maybe_gzipped(raw_log_path) as handle:
+    with _open_maybe_gzipped(raw_log_path, "surrogateescape" if reads else "ignore") as handle:
         records = stream_records(tagged(stream_trace_events(routed(handle))), counts, positions)
         packed = PackedRecords.of(_ranked(records, positions, born, taken) if reads else records, positions)
     extra = (taken,) if reads else ()

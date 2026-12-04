@@ -280,7 +280,7 @@ and the rest, and `pool: null`.
 | the ledger could not be read at stop: its holders are uncounted | the writer's read of the ledger's wrapper holders failed, and the row is its verdict's; a failed read is never the tail read last (`UX-1528`) |
 | a broker owns the audit: its final row carries the verdict | the controller's row when a `Broker` ran; its counts are real and its `balanced` is `null`, the broker's row decides; a failed read of the ledger there nulls only its `holders`, `debt` and `outstanding`, the broker reads for itself |
 | no controller final row: no pool to read the vault against | the broker's row with no controller row before it |
-| the ledger was truncated or replaced under the audit: its holders are uncounted | the verdict's writer's tail started over (`restarted`), each holder open then named once in `forgotten`; a cut that leaves the size it read is seen by its `mtime`; counts are real, `balanced` is `null`, and a forgotten holder is never refilled |
+| the ledger was truncated or replaced under the audit: its holders are uncounted | the verdict's writer's tail started over (`restarted`), each holder open then named once in `forgotten`; counts are real, `balanced` is `null`, and no audit refunds a holder for the rest of the run (`UX-1642` review 3: a refund on unknown books can mint) |
 
 A later writer inherits an earlier writer's `unknown`: once one actor may
 still move tokens, every later `final` row is unknown.

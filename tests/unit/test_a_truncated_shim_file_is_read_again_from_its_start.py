@@ -121,3 +121,14 @@ def test_identical_lines_each_count_once_and_a_restart_counts_only_the_new_copy(
     other.rename(path)  # a copy of the lines read plus a third torn one
     later, _cursor = _io._complete_rows(str(path), cursor)
     assert later == [None]
+
+
+def test_every_earlier_file_is_remembered_across_restarts(tmp_path):
+    path, other, cursor, read = tmp_path / "requests.jsonl", tmp_path / "next.jsonl", _io._START, []
+    for generation in "abc":  # each file a copy of the last plus one generation, renamed over it
+        _write(other, generation, 2, "a")
+        other.write_bytes((path.read_bytes() if path.exists() else b"") + other.read_bytes())
+        other.rename(path)
+        rows, cursor = _io._complete_rows(str(path), cursor)
+        read.append([row["element"] for row in rows])
+    assert read == [["a0.bst", "a1.bst"], ["b0.bst", "b1.bst"], ["c0.bst", "c1.bst"]]

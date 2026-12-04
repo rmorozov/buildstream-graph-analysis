@@ -47,3 +47,6 @@ tree before, 7 failed.
 | `elapsed < 0.0001` on the 600-deep recursion | `-k 600` | 1 failed |
 | the fixed `F_SETPIPE_SZ 65536` + 61,440-byte fill, under `eperm2.py` | the two pipe files | 7 failed |
 
+Deviation: PR 378's `bst-tests (ubuntu-24.04)` read 2.42 s of CPU for the 40,000 tools (4.2x the 10,000), so the
+escape reader's absolute bound is 10 s of CPU; the 8x ratio is the linearity guard.
+

@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-184 lane A track's review | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_raw_byte_element_name_is_one_key.py`
 
 ## Motivation
 
@@ -21,7 +21,9 @@ track: judgement
 
 ## Required Fix
 
-Decode Plane 2 names one way in every reader, so a raw-byte name keeps one key.
+Key a ledger row's own `element` in the raw log's form (`surrogateescape` bytes, decoded `ignore`) wherever
+the ledger reductions key by element: the cited tracer lines read `/proc` cmdline and `#!`, not Plane 2,
+and the raw log's `_open_regular_log` feeds every raw-log consumer, so the decision moved to the join.
 
 ## Out of Scope
 
@@ -33,3 +35,33 @@ A ledger with one element name written as raw bytes yields one key in `summarize
 restore `errors="replace"` in one reader, and the test reports two keys (red).
 
 ## Outcome
+
+**Gap measured.** Reproduced at `096c0fd03` through the real readers: a hook raw log naming `e\xff.bst`, read by
+`read_pid_to_element`/`read_jobserver_tool_pids` (`_open_regular_log` decodes `ignore`), and a `LedgerRows` ledger
+with one row naming its own element (kept by `surrogateescape`) and one joined by pid:
+
+```text
+$ python3 repro1546.py        (round scratchpad; the guard's fixture)
+pid_to_element {5: 'e.bst'} tool_pids {'e.bst': {5}}
+keys ['e.bst', 'e\udcff.bst'] unmapped 0
+```
+
+No `errors="replace"` reader in `tools/bst_native_build_tracer.py` reads a jobserver file: the cited 842/6254 (now
+859/6277) read buildbox-casd's `/proc` cmdline and a `#!` line.
+
+**Close measured.** `ledger._element` maps a row's own element to the raw log's form at all six keying sites: the
+token table, holds, waits, `admission_wait_by_element` and `ledger_reductions`' admission waits.
+
+```text
+$ python3 -m pytest -q tests/unit/test_a_raw_byte_element_name_is_one_key.py
+1 passed        (one key in tokens, holds, waits and both admission tables)
+```
+
+| A mutation | reddened | count |
+|---|---|---|
+| `_element` returns the name unchanged | tokens: `['e.bst', 'e\udcff.bst']` | 1 failed |
+| the token-table site unmapped | tokens: two keys | 1 failed |
+| the holds site unmapped | holds: two keys | 1 failed |
+| the waits site unmapped | waits: two keys | 1 failed |
+| `admission_wait_by_element` site unmapped | `{'e\udcff.bst': 7}` | 1 failed |
+| `ledger_reductions` admission site unmapped | `{'e\udcff.bst': 7}` | 1 failed |

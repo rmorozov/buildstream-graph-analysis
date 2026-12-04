@@ -44,6 +44,11 @@ def read_jobserver_ledger(path: Optional[str]) -> list:
     return jsonl_rows(path)
 
 
+def _element(name: object) -> object:
+    """A ledger row's own element in the raw log's form (UX-1546): its raw bytes, decoded dropping what is not UTF-8."""
+    return name.encode("utf-8", "surrogateescape").decode("utf-8", "ignore") if isinstance(name, str) else name
+
+
 def _scalar(value: object, nullable: bool = False) -> bool:
     """A ledger id a dict key can hold: an int or a str, `None` too when `nullable`."""
     return (value is None and nullable) or (isinstance(value, (int, str)) and not isinstance(value, bool))
@@ -88,7 +93,7 @@ def _token_rows(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterat
         if pid is None or not _holder_row_ok(row):  # what the hold and wait readers refuse, this one refuses too
             continue
         inv = str(row.get("inv") or "")
-        element = row.get("element") or (None if inv else (pid_to_element or {}).get(pid))
+        element = _element(row.get("element")) or (None if inv else (pid_to_element or {}).get(pid))
         if element is None:
             if event == "acquire":
                 yield None, event, None, None, tokens
@@ -138,7 +143,7 @@ def admission_wait_by_element(ledger_rows: list) -> dict:
     for row in ledger_rows or []:
         if not isinstance(row, dict) or row.get("event") != "admission_wait":
             continue
-        element, wait_us = row.get("element"), row.get("wait_us")
+        element, wait_us = _element(row.get("element")), row.get("wait_us")
         if not isinstance(element, str) or not _count(wait_us):
             continue
         totals[element] = totals.get(element, 0) + wait_us
@@ -176,7 +181,7 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
         if not isinstance(row, dict):
             continue
         if row.get("event") == "admission_wait":
-            element, wait_us = row.get("element"), row.get("wait_us")
+            element, wait_us = _element(row.get("element")), row.get("wait_us")
             if isinstance(element, str) and _count(wait_us):
                 waits[element] = waits.get(element, 0) + wait_us
             else:
@@ -448,7 +453,7 @@ def _holder_row_ok(row: dict) -> bool:
 
 def _holder_names(acquire: dict, pid_to_element: Optional[dict]) -> tuple:
     inv = str(acquire.get("inv") or "")
-    element = acquire.get("element") or (None if inv else (pid_to_element or {}).get(acquire.get("pid")))
+    element = _element(acquire.get("element")) or (None if inv else (pid_to_element or {}).get(acquire.get("pid")))
     return tuple(
         (kind, name) for kind, name in (("by_tool", acquire.get("tool")), ("by_element", element)) if name is not None
     )
@@ -603,7 +608,7 @@ def summarize_jobserver_waits(ledger_rows: Iterable, pid_to_element: Optional[di
             malformed += read == ()
             continue
         inv = str(row.get("inv") or "")
-        element = row.get("element") or (None if inv else (pid_to_element or {}).get(row.get("pid")))
+        element = _element(row.get("element")) or (None if inv else (pid_to_element or {}).get(row.get("pid")))
         if not isinstance(element, str):
             unmapped += 1
             continue

@@ -1,6 +1,6 @@
 # UX-1610: a short-written record is spliced onto the next process's record and read as one
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1564` | **Found by:** the lane-4 `UX-1564` track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1564` | **Found by:** the round 188 `UX-1564` track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

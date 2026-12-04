@@ -68,7 +68,7 @@ Splice:    a cut record followed on its line by another process's record still r
 Mutation:  the else branch's `argv=whole` label restored; each reader's newline check removed
 ```
 
-## Outcome (round 186, 2026-12-04)
+## Outcome (round 188, 2026-12-04)
 
 **Premise:** held — the cut head and the short write both read as `argv=whole` at `096c0fd03`.
 

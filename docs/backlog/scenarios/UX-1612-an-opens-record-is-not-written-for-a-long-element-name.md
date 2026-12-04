@@ -1,6 +1,6 @@
 # UX-1612: an OPENS record is not written for a long element name
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1564` | **Found by:** the round-188 breaker on da2526ea2, 2026-12-04 (F4) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1564` | **Found by:** the round 188 breaker on da2526ea2, 2026-12-04 (F4) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

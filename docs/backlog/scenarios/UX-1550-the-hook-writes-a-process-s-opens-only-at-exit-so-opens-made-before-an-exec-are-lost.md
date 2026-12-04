@@ -48,7 +48,7 @@ Files:     tools/native_trace/hook.c; tests/unit/test_an_open_made_before_an_exe
 Mutation:  the pre-exec write dropped; the owner check dropped (vfork case)
 ```
 
-## Outcome (round 186, 2026-12-04)
+## Outcome (round 188, 2026-12-04)
 
 **Premise:** held — a wrapper's open before `exec` is absent at `096c0fd03`.
 

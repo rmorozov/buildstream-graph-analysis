@@ -46,7 +46,7 @@ Files:     tools/jobserver/client/token.c, tools/native_trace/hook.c (+ <inttype
 Mutation:  an `(unsigned long)` print restored at any of the three sites
 ```
 
-## Outcome (round 186, 2026-12-04)
+## Outcome (round 188, 2026-12-04)
 
 **Premise:** held — under the LONG32 model a relay's `subpool` and the hook's `jsauth` lose the inode's high word.
 

@@ -75,11 +75,11 @@
         {
             "id": "chain-graph",
             "severity": "info",
-            "title": "75.0% of elements have zero slack, all on the critical path \u2014 a saving is worth its own duration",
+            "title": "3 of 3 built elements (100.0%) have zero slack, all on the critical path \u2014 a saving is worth its own duration",
             "detail": [],
             "elements": [],
             "evidence": {
-                "zero_slack_share": 0.75,
+                "zero_slack_share": 1.0,
                 "zero_slack_off_path": 0
             },
             "step": {
@@ -87,7 +87,7 @@
             },
             "indent": "    ",
             "reader": "graph-owner",
-            "copy_text": "BGA finding: 75.0% of elements have zero slack, all on the critical path \u2014 a saving is worth its own duration\n  zero_slack_share 75.0%\n  zero_slack_off_path 0\n  Run: golden-fixture-manifest-hash-v1",
+            "copy_text": "BGA finding: 3 of 3 built elements (100.0%) have zero slack, all on the critical path \u2014 a saving is worth its own duration\n  zero_slack_share 100.0%\n  zero_slack_off_path 0\n  Run: golden-fixture-manifest-hash-v1",
             "trace_query": "graph-levels"
         },
         {
@@ -96,7 +96,7 @@
             "title": "11 ms (68.8% of the build) is what the top 3 are worth together",
             "detail": [
                 "    That is exactly the sum of their individual savings, so they are separate pieces of work that do not overlap",
-                "    In this order: base.bst (8 ms) -> lib.bst (4 ms) -> extra.bst (3 ms)",
+                "    In this order: base.bst (build 8 ms after it) -> lib.bst (build 4 ms after it) -> extra.bst (build 3 ms after it)",
                 "    Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 3 enters here and not there",
                 "    (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)"
             ],
@@ -116,7 +116,7 @@
                 "command": "bga blast base.bst <run>"
             },
             "reader": "local-optimizer",
-            "copy_text": "BGA finding: 11 ms (68.8% of the build) is what the top 3 are worth together\n      That is exactly the sum of their individual savings, so they are separate pieces of work that do not overlap\n      In this order: base.bst (8 ms) -> lib.bst (4 ms) -> extra.bst (3 ms)\n      Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 3 enters here and not there\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  joint_saving_us 11 ms\n  sum_of_individual_us 11 ms\n  savings_add True\n  relation add\n  Elements: base.bst, lib.bst, extra.bst\n  Run: golden-fixture-manifest-hash-v1",
+            "copy_text": "BGA finding: 11 ms (68.8% of the build) is what the top 3 are worth together\n      That is exactly the sum of their individual savings, so they are separate pieces of work that do not overlap\n      In this order: base.bst (build 8 ms after it) -> lib.bst (build 4 ms after it) -> extra.bst (build 3 ms after it)\n      Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 3 enters here and not there\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  joint_saving_us 11 ms\n  sum_of_individual_us 11 ms\n  savings_add True\n  relation add\n  Elements: base.bst, lib.bst, extra.bst\n  Run: golden-fixture-manifest-hash-v1",
             "trace_query": "waited-on-flow",
             "trace_queries": [
                 "waited-on-flow",
@@ -162,6 +162,26 @@
             },
             "reader": "graph-owner",
             "copy_text": "BGA finding: Elements that pull in the most, by upstream closure\n      1. app.bst (2 upstream, 1 named directly)\n      2. lib.bst (1 upstream, 1 named directly)\n  Elements: app.bst, lib.bst\n  Run: golden-fixture-manifest-hash-v1",
+            "trace_query": "dependency-wait"
+        },
+        {
+            "id": "upstream-exposure",
+            "severity": "info",
+            "title": "2 upstream elements that build under app.bst, each a trigger for its 3 ms",
+            "detail": [
+                "    app.bst: 2 upstream elements that build \u00d7 3 ms = 6 ms",
+                "    lib.bst: 1 upstream element that build \u00d7 5 ms = 5 ms"
+            ],
+            "elements": [
+                "app.bst"
+            ],
+            "evidence": {},
+            "step": {
+                "text": "See what feeds app.bst before changing it.",
+                "command": "bga blast app.bst <run>"
+            },
+            "reader": "graph-owner",
+            "copy_text": "BGA finding: 2 upstream elements that build under app.bst, each a trigger for its 3 ms\n      app.bst: 2 upstream elements that build \u00d7 3 ms = 6 ms\n      lib.bst: 1 upstream element that build \u00d7 5 ms = 5 ms\n  Elements: app.bst\n  Run: golden-fixture-manifest-hash-v1",
             "trace_query": "dependency-wait"
         },
         {
@@ -302,6 +322,7 @@
             "findings": [
                 "chain-graph",
                 "fan-in-ranking",
+                "upstream-exposure",
                 "graph-width"
             ]
         },
@@ -567,7 +588,7 @@
                 "is_structural_kind": false
             }
         },
-        "zero_slack_share": 0.75,
+        "zero_slack_share": 1.0,
         "top_blast_radius": [
             "base.bst",
             "lib.bst",
@@ -991,7 +1012,7 @@
                 {
                     "path": "elements.zero_slack_share",
                     "resolved": true,
-                    "value": 0.75,
+                    "value": 1.0,
                     "quantity": "share"
                 }
             ],
@@ -1000,7 +1021,7 @@
                 "threshold": 0.5,
                 "comparison": ">=",
                 "observed_path": "elements.zero_slack_share",
-                "sentence": "75.0% of elements have zero slack and none is off the critical path, so the graph is one chain.",
+                "sentence": "100.0% of built elements have zero slack and none is off the critical path, so the graph is one chain.",
                 "module": "bga/findings.py",
                 "threshold_quantity": "share"
             },
@@ -1121,6 +1142,22 @@
             "unpublished_inputs": []
         },
         {
+            "claim": "upstream-exposure",
+            "kind": "finding",
+            "document": "analyze/v7",
+            "evidence": [],
+            "rule": {
+                "name": null,
+                "threshold": null,
+                "comparison": "present",
+                "observed_path": null,
+                "sentence": "Published when a measured element that builds has upstream elements that build: the top 3 by own duration times those upstream elements, stacks not counted as triggers. The product is the finding's own evidence, so no observed path.",
+                "module": "bga/findings.py"
+            },
+            "trace_query": "dependency-wait",
+            "unpublished_inputs": []
+        },
+        {
             "claim": "graph-width",
             "kind": "finding",
             "document": "analyze/v7",
@@ -1226,10 +1263,10 @@
         }
     ],
     "document_shape": {
-        "leaves": 831,
+        "leaves": 853,
         "deepest_depth": 6,
         "deepest_path": "findings.[].evidence.rows.[].element_uid",
-        "deeper_than_three": 425,
-        "deeper_than_three_share": 0.5114320096269555
+        "deeper_than_three": 437,
+        "deeper_than_three_share": 0.5123094958968347
     }
 }

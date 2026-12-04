@@ -83,7 +83,7 @@
         {
             "id": "chain-graph",
             "severity": "info",
-            "title": "90.9% of elements have zero slack, all on the critical path \u2014 a saving is worth its own duration",
+            "title": "10 of 11 built elements (90.9%) have zero slack, all on the critical path \u2014 a saving is worth its own duration",
             "detail": [],
             "elements": [],
             "evidence": {
@@ -95,7 +95,7 @@
             },
             "indent": "    ",
             "reader": "graph-owner",
-            "copy_text": "BGA finding: 90.9% of elements have zero slack, all on the critical path \u2014 a saving is worth its own duration\n  zero_slack_share 90.9%\n  zero_slack_off_path 0\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
+            "copy_text": "BGA finding: 10 of 11 built elements (90.9%) have zero slack, all on the critical path \u2014 a saving is worth its own duration\n  zero_slack_share 90.9%\n  zero_slack_off_path 0\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
             "trace_query": "graph-levels"
         },
         {
@@ -104,7 +104,7 @@
             "title": "23.1 s (50.0% of the build) is what the top 3 are worth together",
             "detail": [
                 "    That is more than the 16.1 s alone: a later step pays off only once the earlier ones are done",
-                "    In this order: core.bst (31.1 s) -> codegen.bst (24.1 s, pays off after the step before) -> lib-b.bst (20.1 s)",
+                "    In this order: core.bst (build 31.1 s after it) -> codegen.bst (build 24.1 s after it, pays off after the step before) -> lib-b.bst (build 20.1 s after it)",
                 "    Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 2 enters here and not there",
                 "    (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)"
             ],
@@ -124,7 +124,7 @@
                 "command": "bga blast core.bst <fixture>/run"
             },
             "reader": "local-optimizer",
-            "copy_text": "BGA finding: 23.1 s (50.0% of the build) is what the top 3 are worth together\n      That is more than the 16.1 s alone: a later step pays off only once the earlier ones are done\n      In this order: core.bst (31.1 s) -> codegen.bst (24.1 s, pays off after the step before) -> lib-b.bst (20.1 s)\n      Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 2 enters here and not there\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  joint_saving_us 23.1 s\n  sum_of_individual_us 16.1 s\n  savings_add False\n  relation compound\n  Elements: core.bst, codegen.bst, lib-b.bst\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
+            "copy_text": "BGA finding: 23.1 s (50.0% of the build) is what the top 3 are worth together\n      That is more than the 16.1 s alone: a later step pays off only once the earlier ones are done\n      In this order: core.bst (build 31.1 s after it) -> codegen.bst (build 24.1 s after it, pays off after the step before) -> lib-b.bst (build 20.1 s after it)\n      Not the table above: the table ranks by time on the critical path, this order by what each step saves once the steps before it are done, so step 2 enters here and not there\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  joint_saving_us 23.1 s\n  sum_of_individual_us 16.1 s\n  savings_add False\n  relation compound\n  Elements: core.bst, codegen.bst, lib-b.bst\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
             "trace_query": "waited-on-flow",
             "trace_queries": [
                 "waited-on-flow",
@@ -233,6 +233,27 @@
             "trace_query": "dependency-wait"
         },
         {
+            "id": "upstream-exposure",
+            "severity": "info",
+            "title": "7 upstream elements that build under lib-f.bst, each a trigger for its 4.0 s",
+            "detail": [
+                "    lib-f.bst: 7 upstream elements that build \u00d7 4.0 s = 28.0 s",
+                "    app.bst: 8 upstream elements that build \u00d7 3.1 s = 25.2 s",
+                "    lib-d.bst: 5 upstream elements that build \u00d7 4.0 s = 20.0 s"
+            ],
+            "elements": [
+                "lib-f.bst"
+            ],
+            "evidence": {},
+            "step": {
+                "text": "See what feeds lib-f.bst before changing it.",
+                "command": "bga blast lib-f.bst <fixture>/run"
+            },
+            "reader": "graph-owner",
+            "copy_text": "BGA finding: 7 upstream elements that build under lib-f.bst, each a trigger for its 4.0 s\n      lib-f.bst: 7 upstream elements that build \u00d7 4.0 s = 28.0 s\n      app.bst: 8 upstream elements that build \u00d7 3.1 s = 25.2 s\n      lib-d.bst: 5 upstream elements that build \u00d7 4.0 s = 20.0 s\n  Elements: lib-f.bst\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
+            "trace_query": "dependency-wait"
+        },
+        {
             "id": "pruning-edge",
             "severity": "info",
             "title": "-9.3% of the replayed build is pulled in by one edge: lib-f.bst \u2192 app.bst",
@@ -248,6 +269,7 @@
                 "baseline_makespan_us": 43200000,
                 "candidate_edges": 1,
                 "priced_edges": 1,
+                "read_edges": 0,
                 "edges": [
                     {
                         "predecessor": "lib-f.bst",
@@ -262,7 +284,7 @@
                 "command": "bga whatif --drop-edge lib-f.bst app.bst <fixture>/run"
             },
             "reader": "graph-owner",
-            "copy_text": "BGA finding: -9.3% of the replayed build is pulled in by one edge: lib-f.bst \u2192 app.bst\n      That edge removes 4.0 s, prunes 1 element\n      1 of 1 build edge pruning the target's closure replayed; the rest bounded under 2.0% of the 43.2 s replay or the third row\n  baseline_makespan_us 43.2 s\n  candidate_edges 1\n  priced_edges 1\n  Elements: app.bst, lib-f.bst\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
+            "copy_text": "BGA finding: -9.3% of the replayed build is pulled in by one edge: lib-f.bst \u2192 app.bst\n      That edge removes 4.0 s, prunes 1 element\n      1 of 1 build edge pruning the target's closure replayed; the rest bounded under 2.0% of the 43.2 s replay or the third row\n  baseline_makespan_us 43.2 s\n  candidate_edges 1\n  priced_edges 1\n  read_edges 0\n  Elements: app.bst, lib-f.bst\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
             "trace_query": "dependency-wait"
         },
         {
@@ -428,6 +450,7 @@
             "findings": [
                 "chain-graph",
                 "fan-in-ranking",
+                "upstream-exposure",
                 "pruning-edge",
                 "graph-width"
             ]
@@ -2008,7 +2031,7 @@
                 "threshold": 0.5,
                 "comparison": ">=",
                 "observed_path": "elements.zero_slack_share",
-                "sentence": "90.9% of elements have zero slack and none is off the critical path, so the graph is one chain.",
+                "sentence": "90.9% of built elements have zero slack and none is off the critical path, so the graph is one chain.",
                 "module": "bga/findings.py",
                 "threshold_quantity": "share"
             },
@@ -2187,6 +2210,22 @@
             "unpublished_inputs": []
         },
         {
+            "claim": "upstream-exposure",
+            "kind": "finding",
+            "document": "analyze/v7",
+            "evidence": [],
+            "rule": {
+                "name": null,
+                "threshold": null,
+                "comparison": "present",
+                "observed_path": null,
+                "sentence": "Published when a measured element that builds has upstream elements that build: the top 3 by own duration times those upstream elements, stacks not counted as triggers. The product is the finding's own evidence, so no observed path.",
+                "module": "bga/findings.py"
+            },
+            "trace_query": "dependency-wait",
+            "unpublished_inputs": []
+        },
+        {
             "claim": "pruning-edge",
             "kind": "finding",
             "document": "analyze/v7",
@@ -2348,10 +2387,10 @@
         }
     ],
     "document_shape": {
-        "leaves": 1585,
+        "leaves": 1609,
         "deepest_depth": 6,
         "deepest_path": "findings.[].evidence.rows.[].element_uid",
-        "deeper_than_three": 958,
-        "deeper_than_three_share": 0.604416403785489
+        "deeper_than_three": 972,
+        "deeper_than_three_share": 0.6041019266625233
     }
 }

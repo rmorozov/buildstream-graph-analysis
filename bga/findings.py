@@ -42,6 +42,7 @@ from .cache_effectiveness import (
     POOR_HIT_RATIO,
     TRANSFER_SHARE_NOTABLE,
 )
+from .edge_whatif import PROPOSALS_SHOWN
 from .ingest.models import AnalysisResult
 from .plural import plural
 from .units import GIB, human_bytes
@@ -116,6 +117,7 @@ FINDING_READERS = {
     "graph-width": "graph-owner",
     "criticality": "graph-owner",
     "fan-in-ranking": "graph-owner",
+    "upstream-exposure": "graph-owner",
     # `UX-683`: "declare or dismiss" is a graph-shape decision, R3's.
     "foundation-candidates": "graph-owner",
     # UX-1401: an edge whose removal prunes the chain is the graph owner's question to put.
@@ -481,13 +483,26 @@ def _junction_cache_findings(result: AnalysisResult) -> list[dict]:
     ]
 
 
+def _read_edges(result: AnalysisResult) -> set[tuple[str, str]]:
+    """`(predecessor, successor)` pairs whose successor opened at least one of the predecessor's files."""
+    declared = (getattr(result, 'plane2_report', None) or {}).get('declared_vs_used') or {}
+    return {
+        (row['dependency'], row['element']) for row in declared.get('used') or [] if (row.get('opened_files') or 0) > 0
+    }
+
+
 def _pruning_edge_findings(result: AnalysisResult) -> list[dict]:
     """UX-1401: the build edges whose removal prunes the most work, each a priced question for the recipe author."""
     proposed = getattr(result, 'pruning_edges', None) or {}
-    rows = proposed.get('edges') or []
+    rows = proposed.get('ranked') or proposed.get('edges') or []
     if not rows:
         return []
     before = proposed['baseline_makespan_us']
+    read = _read_edges(result)  # UX-1574: an edge Plane 2 saw opened is not a question for the recipe author
+    set_aside = [row for row in rows if tuple(row['edge']) in read]
+    rows = [row for row in rows if tuple(row['edge']) not in read][:PROPOSALS_SHOWN]
+    if not rows:
+        return []
     top = rows[0]
     predecessor, successor = top['edge']
     said = {predecessor: 'the predecessor above', successor: 'the successor above'}  # each element named once
@@ -505,6 +520,8 @@ def _pruning_edge_findings(result: AnalysisResult) -> list[dict]:
         if every
         else f"the rest bounded under {qty.share(proposed['share_line'])} of the {qty.duration(before)} replay or the third row"
     )
+    if set_aside:
+        detail.append(f"    {plural(len(set_aside), 'read edge')} set aside: the saving needs the recipe to change")
     detail.append(
         f"    {proposed['priced_edges']} of {plural(proposed['candidate_edges'], 'build edge')} pruning the "
         f"target's closure replayed; {skipped}" + (f"; at most {cap} replays a run" if cap else "")
@@ -520,6 +537,7 @@ def _pruning_edge_findings(result: AnalysisResult) -> list[dict]:
                 'baseline_makespan_us': before,
                 'candidate_edges': proposed['candidate_edges'],
                 'priced_edges': proposed['priced_edges'],
+                'read_edges': len(set_aside),
                 'edges': [
                     {
                         'predecessor': row['edge'][0],
@@ -1077,13 +1095,14 @@ def _time_concentration_findings(
     density = (result.signals or {}).get('zero_slack_share')
     if density is not None and density >= MESH_ZERO_SLACK_SHARE:
         off_path = _zero_slack_off_path(result)
+        built = len(_built_population(result, (result.signals or {}).get('slack') or {}))
+        zero = f"{round(density * built)} of {built} built elements ({qty.share(density)})"
         if off_path:
             findings.append(
                 _finding(
                     'mesh-graph',
                     SEVERITY_INFO,
-                    f"{qty.share(density)} of elements have zero slack, {off_path} off the "
-                    "critical path — a mesh of near-equal chains",
+                    f"{zero} have zero slack, {off_path} off the critical path — a mesh of near-equal chains",
                     detail=["      A saving on one element is often capped by the next chain, not by its own duration"],
                     evidence={'zero_slack_share': density, 'zero_slack_off_path': off_path},
                     step=_none("how far a saving reaches, not a defect"),
@@ -1094,8 +1113,7 @@ def _time_concentration_findings(
                 _finding(
                     'chain-graph',
                     SEVERITY_INFO,
-                    f"{qty.share(density)} of elements have zero slack, all on the critical "
-                    "path — a saving is worth its own duration",
+                    f"{zero} have zero slack, all on the critical path — a saving is worth its own duration",
                     evidence={'zero_slack_share': density, 'zero_slack_off_path': 0},
                     step=_none("how far a saving reaches, not a defect"),
                 )
@@ -1103,6 +1121,11 @@ def _time_concentration_findings(
         # Rendered inside the table it qualifies, where it has always been.
         findings[-1]['indent'] = '    '
     return findings
+
+
+def _built_population(result, slack):
+    built = getattr(result, 'built_uids', None)
+    return set(slack) if built is None else built
 
 
 def _zero_slack_off_path(result: AnalysisResult) -> int:
@@ -1119,7 +1142,8 @@ def _zero_slack_off_path(result: AnalysisResult) -> int:
     signals = result.signals or {}
     slack = signals.get('slack') or {}
     on_path = {row.get('element_uid') for row in (signals.get('critical_path_detail') or [])}
-    return sum(1 for uid, value in slack.items() if value == 0 and uid not in on_path)
+    built = _built_population(result, slack)  # UX-1575: the share's own population
+    return sum(1 for uid, value in slack.items() if value == 0 and uid not in on_path and uid in built)
 
 
 def _graph_shape_findings(result: AnalysisResult) -> list[dict]:
@@ -1746,6 +1770,15 @@ def _plane2_capacity_hint(result: AnalysisResult, category: str) -> Optional[str
     return None
 
 
+def _plane2_hint_after_proposal(result: AnalysisResult, category: str) -> Optional[str]:
+    """UX-1580: Plane 2's hint, led by the Builders line's proposal when builders x max-jobs already cover the cores."""
+    from .report._shared import _builders_already_cover
+
+    hint = _plane2_capacity_hint(result, category)
+    covered = _builders_already_cover(getattr(result, 'builder_pool_recommendation', None))
+    return f"{covered}; {hint}" if hint and covered else hint
+
+
 def _opportunity_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
     attribution = result.attribution or {}
     total = result.total_duration_us
@@ -1786,19 +1819,17 @@ def _opportunity_findings(result: AnalysisResult, chain_bound: bool) -> list[dic
     # top-level import back into it is a cycle.
     from .report._shared import resolve_attribution_hint, resource_wait_step
 
-    hint = resolve_attribution_hint(
-        top_category,
-        getattr(result, 'capacity_verdict', None),
-    )
+    pool = getattr(result, 'builder_pool_recommendation', None)
+    hint = resolve_attribution_hint(top_category, getattr(result, 'capacity_verdict', None), pool)
     if top_category == 'resource_wait_us':
         # UX-1271: this run's saturated resource, and the sentence names the command the step hands over.
-        hint = f"{_saturated_resource(result)} — {resource_wait_step(getattr(result, 'capacity_verdict', None))}"
+        hint = f"{_saturated_resource(result)} — {resource_wait_step(getattr(result, 'capacity_verdict', None), pool)}"
     # UX-83: and conditioned on Plane 2, when Plane 2 is in hand. The
     # static RESOURCE WAIT hint says "try --capacity N with a higher N",
     # which on a measured-saturated host is the opposite of the fix - and
     # on one real dual-plane capture the tool said exactly that while its
     # own `correlate` output named a pinned element worth -32.4%.
-    plane2_hint = _plane2_capacity_hint(result, top_category)
+    plane2_hint = _plane2_hint_after_proposal(result, top_category)
     if plane2_hint:
         hint = plane2_hint
     return [
@@ -1886,7 +1917,7 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
                 f"{'pays' if len(later) == 1 else 'pay'} off after {_and(earlier)}"
             )
         order = " -> ".join(
-            f"{step['element_uid']} ({qty.duration(step['makespan_after_us'])}"
+            f"{step['element_uid']} (build {qty.duration(step['makespan_after_us'])} after it"
             f"{(', pays off after the step before' if at == 1 else ', pays off after the steps before') if step['element_uid'] in marked else ''})"
             for at, step in enumerate(horizon)
         )
@@ -2186,6 +2217,37 @@ def _foundation_candidates(blast_radius: dict, distribution: Optional[dict], ord
             detail=[f"    {named}"],
             elements=list(candidates[:BLAST_RADIUS_SHOWN]),
             step=_step("Declare each as foundation, or dismiss it."),
+        )
+    ]
+
+
+def _builds(count: int) -> str:
+    return 'builds' if count == 1 else 'build'
+
+
+def _upstream_exposure_findings(result: AnalysisResult) -> list[dict]:
+    """UX-1578: the expensive elements with the most upstream that builds - each upstream change rebuilds them."""
+    rows = getattr(result, 'upstream_exposure', None) or []
+    if not rows:
+        return []
+    top = rows[0]
+    detail = [
+        f"    {row['element_uid']}: {plural(row['upstream_building'], 'upstream element')} that build "
+        f"× {qty.duration(row['duration_us'])} = {qty.duration(row['exposure_us'])}"
+        for row in rows
+    ]
+    return [
+        _finding(
+            'upstream-exposure',
+            SEVERITY_INFO,
+            f"{plural(top['upstream_building'], 'upstream element')} that {_builds(top['upstream_building'])} under {top['element_uid']}, "
+            f"each a trigger for its {qty.duration(top['duration_us'])}",
+            detail=detail,
+            elements=[top['element_uid']],  # one name: a shared list would fold this under the joint saving
+            step=_step(
+                f"See what feeds {top['element_uid']} before changing it.",
+                _run_command(result, 'blast', top['element_uid']),
+            ),
         )
     ]
 
@@ -2845,6 +2907,7 @@ def compute_findings(result: AnalysisResult) -> list[dict]:
     # `UX-681`: beside its mirror, and after it - a reader asks what a
     # change costs before asking what the element is built on.
     findings.extend(_fan_in_findings(result))
+    findings.extend(_upstream_exposure_findings(result))
     # UX-1401: after what pulls in the most, the one edge that pulls it in.
     findings.extend(_pruning_edge_findings(result))
     # `UX-478`: the one claim about the graph that reads no duration and
@@ -3012,8 +3075,10 @@ def _capacity_step(result: AnalysisResult) -> tuple[str, str]:
         )
     from .report._shared import resolve_attribution_hint
 
-    hint = _plane2_capacity_hint(result, 'resource_wait_us') or resolve_attribution_hint(
-        'resource_wait_us', getattr(result, 'capacity_verdict', None)
+    hint = _plane2_hint_after_proposal(result, 'resource_wait_us') or resolve_attribution_hint(
+        'resource_wait_us',
+        getattr(result, 'capacity_verdict', None),
+        getattr(result, 'builder_pool_recommendation', None),
     )
     hint = (hint or "time more builders with bga sweep").replace('`', '').rstrip('.')
     return f"The step this run supports is a builders step, measured: {hint}", hint

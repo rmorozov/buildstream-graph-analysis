@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R2, R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** tests/unit/test_analyze_proposes_the_edge_that_prunes_the_chain.py
 
 ## Motivation
 
@@ -44,3 +44,24 @@ Invariant: none
 Split:     track D
 Question:  none
 ```
+
+## Outcome
+
+Gap measured (`bga analyze L/run --plane2 L/native-report.json`, before):
+
+```text
+-97.9% of the replayed build is pulled in by one edge: components/llvm.bst → components/spirv-llvm-translator.bst
+```
+
+Close measured: on L the pruning-edge finding is gone (`used` row llvm/spirv has opened_files 302, no other
+edge over the line); on D the proposal stays: `-20.6% ... one edge: components/doxygen.bst → components/libxml2.bst`.
+Guard: 27 passed in 0.96s (8 new: read edge silent; unread, zero opens, another edge, no row keep it; no Plane 2;
+one read among unread counted; three read do not hide an unread fourth; all read proposes nothing).
+`edge_whatif.proposals` carries `ranked` (every priced row) when more than three are over the line, so the next unread
+edge replaces a read one; edges never priced (bounded under the third row) stay unknown. `with_timeline` golden gains `read_edges: 0`.
+
+| Mutation | Reddened | Count |
+|---|---|---|
+| `_read_edges` row filter `if False` (every edge unknown) | test_an_edge_the_successor_read_is_not_a_question | 1 failed, 23 passed |
+| `set_aside = []` (read count dropped) | the mixed case, the fourth-edge case | 2 failed, 25 passed |
+| `ranked` ignored (top three only) | test_three_read_edges_do_not_hide_an_unread_fourth | 1 failed, 26 passed |

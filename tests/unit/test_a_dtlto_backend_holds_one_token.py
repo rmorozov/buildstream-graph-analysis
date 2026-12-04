@@ -1,7 +1,8 @@
 """UX-1651: `bga-token dtlto`, lld's ThinLTO distributor, runs one backend per slot lld holds and one per pool
 token: under `make -j4` beside two token-holding sleepers its width is 2, and 4 once they exit, on make 4.4's
 `fifo:` and make 4.3's pipe. Every token it read goes home behind its `release` row; a real lld 22 link through
-it is byte-identical to the in-process one.
+it is byte-identical to the in-process one. No width rests on wall time: backends wait on each other's starts
+(`waits`), sleepers on a file a backend or the link writes, each wait bounded so a mutation reads red, not hung.
 """
 
 import json
@@ -21,7 +22,7 @@ from tools.jobserver import _io
 from tools.jobserver.audit import _HolderTail
 
 pytestmark = pytest.mark.timeout(120)
-HOLD_S = 1.0  # the sleepers' hold: 16 jobs of 0.3 s at width 2 still leave 8 pending when it ends
+BOUND = 'i=0; while {cond} && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i+1)); done'  # 10 s, then go on
 
 
 @pytest.fixture(scope="module")
@@ -32,14 +33,20 @@ def helper():
     return built
 
 
-def _jobs(tmp_path, jobs=16, sleep=0.3, fail=None, first=None):
-    """A job file whose backends log `<t> +1` and `<t> -1` around a sleep; job `fail` exits 3."""
-    log = tmp_path / "jobs.log"
-    script = (
-        f'echo "$(date +%s.%N) +1" >> {log}; sleep {sleep}; echo "$(date +%s.%N) -1" >> {log}; '
-        f'test "$1" != "{fail}" || exit 3'
-    )
-    path = tmp_path / "jobs.json"
+def _jobs(tmp_path, jobs=16, sleep=0.1, fail=None, first=None, waits=(), release=None, hold=None, name="jobs"):
+    """A job file whose backends log `<t> +1` and `<t> -1` around a sleep; job `fail` exits 3. Each `(lo, hi)` of
+    `waits`: jobs lo..hi-1 wait for hi starts. Job `release` writes `release` as it starts; `hold`: all wait for it."""
+    log = tmp_path / f"{name}.log"
+    script = f'echo "$(date +%s.%N) +1" >> {log}; '
+    if release is not None:
+        script += f'[ "$1" != {release} ] || : > {tmp_path}/release; '
+    if waits:
+        arms = " ".join(f"{'|'.join(map(str, range(lo, hi)))}) w={hi};;" for lo, hi in waits)
+        script += f'w=0; case "$1" in {arms} esac; ' + BOUND.format(cond=f'[ "$(grep -c + {log})" -lt "$w" ]') + "; "
+    if hold:
+        script += BOUND.format(cond=f"[ ! -e {hold} ]") + "; "
+    script += f'sleep {sleep}; echo "$(date +%s.%N) -1" >> {log}; test "$1" != "{fail}" || exit 3'
+    path = tmp_path / f"{name}.json"
     common = {"linker_output": "out.so", "args": [first if first is not None else "/bin/sh", "-c", script, "x"]}
     path.write_text(json.dumps({"common": common, "jobs": [{"args": [str(i)], "inputs": []} for i in range(jobs)]}))
     return path, log
@@ -81,11 +88,12 @@ def _env(**extra):
 
 
 def _make_beside_sleepers(tmp_path, make, helper, style):
-    path, log = _jobs(tmp_path)
+    path, log = _jobs(tmp_path, waits=((0, 2), (8, 12)), release=6)  # the 7th start frees the sleepers
     ends, ledger = tmp_path / "ends", tmp_path / "ledger.jsonl"
+    hold = BOUND.format(cond=f"[ ! -e {tmp_path}/release ]").replace("$", "$$")
     (tmp_path / "Makefile").write_text(
         "all: s1 s2 link\n"
-        f"s1 s2:\n\tsleep {HOLD_S}; date +%s.%N >> {ends}\n"
+        f"s1 s2:\n\t{hold}; date +%s.%N >> {ends}\n"
         f"link:\n\t+echo \"$$MAKEFLAGS\" > {tmp_path}/flags; {helper} dtlto {path}\n"
         ".PHONY: all s1 s2 link\n"
     )
@@ -120,15 +128,16 @@ def test_beside_two_sleepers_the_width_is_two_then_four(tmp_path, helper, arm):
 
 
 def test_held_slots_start_without_a_token_and_are_never_written(tmp_path, helper):
-    path, log = _jobs(tmp_path, jobs=6, sleep=0.2)
+    path, log = _jobs(tmp_path, jobs=6, waits=((0, 3),))
     pool, fd = _pool(tmp_path, 0)
     try:
         env = _env(MAKEFLAGS=f"-j4 --jobserver-auth=fifo:{pool}")
         proc = subprocess.run([helper, "dtlto", "--slots=3", str(path)], env=env, capture_output=True, timeout=30)
         assert proc.returncode == 0, proc.stderr
+        assert _widths(log)[0] == 3
         assert _io._readable_tokens(fd) == 0, "a held slot was written to the pool"
         os.write(fd, b"+")
-        log.unlink()
+        path, log = _jobs(tmp_path, jobs=6, waits=((0, 4),), name="one-token")
         proc = subprocess.run([helper, "dtlto", "--slots=3", str(path)], env=env, capture_output=True, timeout=30)
         assert proc.returncode == 0, proc.stderr
         assert _widths(log)[0] == 4, "3 held slots and the one token"
@@ -138,12 +147,12 @@ def test_held_slots_start_without_a_token_and_are_never_written(tmp_path, helper
 
 
 def test_with_no_auth_a_serial_make_runs_the_slots_and_no_make_adds_the_cap(tmp_path, helper):
-    path, log = _jobs(tmp_path, jobs=6, sleep=0.2)
+    path, log = _jobs(tmp_path, jobs=6, waits=((0, 2),))
     (tmp_path / "Makefile").write_text(f"all:\n\t+{helper} dtlto --slots=2 --cap=3 {path}\n")
     proc = subprocess.run([jobserver_peak.client("make"), "-j1", "-C", str(tmp_path)], env=_env(), timeout=30)
     assert proc.returncode == 0
     assert _widths(log)[0] == 2, "make -j1: the recipe's slots alone"
-    log.unlink()
+    path, log = _jobs(tmp_path, jobs=6, waits=((0, 3),), name="no-make")
     proc = subprocess.run([helper, "dtlto", "--slots=1", "--cap=2", str(path)], env=_env(), capture_output=True)
     assert proc.returncode == 0 and b"jobserver unavailable" in proc.stderr, proc.stderr
     assert _widths(log)[0] == 3, "outside make: the slots and the cap"
@@ -181,7 +190,7 @@ def test_malformed_json_exits_two_naming_the_byte(tmp_path, helper, text, offset
 
 
 def test_a_failing_backend_exits_one_and_every_token_goes_home(tmp_path, helper):
-    path, log = _jobs(tmp_path, jobs=8, sleep=0.2, fail=2)
+    path, log = _jobs(tmp_path, jobs=8, fail=2, waits=((0, 4),))
     pool, fd = _pool(tmp_path, 3)
     ledger = tmp_path / "ledger.jsonl"
     try:
@@ -239,6 +248,61 @@ def test_a_killed_distributor_leaves_its_tokens_to_the_audit_and_a_signal_return
         os.close(fd)
 
 
+def test_a_token_stays_out_while_its_backend_runs_with_none_pending(tmp_path, helper):
+    go = tmp_path / "go"
+    path, log = _jobs(tmp_path, jobs=4, hold=go)
+    pool, fd = _pool(tmp_path, 3)
+    ledger = tmp_path / "ledger.jsonl"
+    env = _env(MAKEFLAGS=f"--jobserver-auth=fifo:{pool}", BST_TRACE_JOBSERVER_LEDGER=str(ledger))
+    try:
+        proc = subprocess.Popen([helper, "dtlto", str(path)], env=env)
+        deadline = time.monotonic() + 10
+        while (not log.exists() or len(log.read_text().splitlines()) < 4) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(0.1)  # the distributor's next step, where an early give-back would land
+        events = [row["event"] for row in _rows(ledger)]
+        assert (_io._readable_tokens(fd), events.count("release")) == (0, 0), "nothing pending, 4 backends on 3 tokens"
+        go.touch()
+        assert proc.wait(timeout=20) == 0
+        assert _io._readable_tokens(fd) == 3
+    finally:
+        os.close(fd)
+
+
+def _mask_and_ignored(argv, env):
+    """A backend's own `SigBlk`/`SigIgn`, no shell between: SIGUSR1 blocked and SIGCHLD ignored at entry."""
+
+    def entry():
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
+        signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+
+    proc = subprocess.run(argv, env=env, capture_output=True, text=True, preexec_fn=entry, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+def test_a_backend_gets_the_entry_mask_and_chld_back(tmp_path, helper):
+    grep = ["grep", "-E", "^Sig(Blk|Ign)", "/proc/self/status"]
+    (tmp_path / "j.json").write_text(json.dumps({"common": {"args": grep}, "jobs": [{"args": []}]}))
+    entry = _mask_and_ignored(grep, _env())
+    assert "SigBlk:\t0000000000000200" in entry, entry  # SIGUSR1's bit: the control read what it set
+    assert _mask_and_ignored([helper, "dtlto", str(tmp_path / "j.json")], _env()) == entry
+
+
+def test_a_refused_acquire_row_sends_the_token_home(tmp_path, helper):
+    path, log = _jobs(tmp_path, jobs=6, sleep=0.3)
+    pool, fd = _pool(tmp_path, 3)
+    env = _env(MAKEFLAGS=f"--jobserver-auth=fifo:{pool}", BST_TRACE_JOBSERVER_LEDGER="/dev/full")
+    env["BST_TRACE_JOBSERVER_AUDITED"] = "1"  # a held token whose release is refused would stay out
+    try:
+        proc = subprocess.run([helper, "dtlto", str(path)], env=env, capture_output=True, text=True, timeout=30)
+        assert proc.returncode == 0, proc.stderr
+        assert _io._readable_tokens(fd) == 3, "a token read under a refused row stayed out"
+    finally:
+        os.close(fd)
+    assert _widths(log)[0] == 1, "no row, no token: the held slot alone"
+
+
 def _modules(tmp_path, clang, env, count=6, functions=40):
     objs = []
     for m in range(count):
@@ -260,15 +324,16 @@ def test_a_real_lld_link_holds_width_two_beside_sleepers_and_matches_in_process(
     objs = " ".join(_modules(tmp_path, clang, env))
     log, ends = tmp_path / "backends.log", tmp_path / "ends"
     remote = tmp_path / "remote-clang"
+    pair = BOUND.format(cond=f'[ "$(grep -c + {log})" -lt 2 ]')  # the first two overlap however slow the box
     remote.write_text(
-        f'#!/bin/sh\necho "$(date +%s.%N) +1" >> {log}\n"{clang}" "$@"; rc=$?\n'
+        f'#!/bin/sh\necho "$(date +%s.%N) +1" >> {log}\n{pair}\n"{clang}" "$@"; rc=$?\n'
         f'echo "$(date +%s.%N) -1" >> {log}\nexit $rc\n'
     )
     remote.chmod(0o755)
     dtlto = f"--thinlto-distributor={helper} --thinlto-distributor-arg=dtlto --thinlto-remote-compiler={remote}"
     (tmp_path / "Makefile").write_text(
         "all: s1 s2 out.so\n"
-        f"s1 s2:\n\tsleep 3; date +%s.%N >> {ends}\n"
+        f"s1 s2:\n\t{BOUND.format(cond=f'[ ! -e {tmp_path}/out.so ]').replace('$', '$$')}; date +%s.%N >> {ends}\n"
         f"out.so:\n\t+{lld} {dtlto} -shared -o $@ {objs}\n"
         ".PHONY: all s1 s2 out.so\n"
     )

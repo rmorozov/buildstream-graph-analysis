@@ -75,8 +75,6 @@ lld 22 + clang 18.1.3      -> -shared -o out.so a.o --threads=4 --thinlto-jobs=4
     stderr: bga: ld.lld: DTLTO not used: no clang 22.1.8 beside <farm>/ld.lld: the pin stays
 user's distributor         -> -shared -o out.so a.o --thinlto-distributor=/x/d --threads=4 --thinlto-jobs=4
 remote-compiler given      -> -shared -o out.so a.o --thinlto-remote-compiler=/x/clang --thinlto-distributor=$BGA_TOKEN --thinlto-distributor-arg=dtlto --thinlto-distributor-arg=--slots=4 --threads=4 --thinlto-jobs=4
-lld -flavor link / lld-link -> ... /threads:4 /opt:lldltojobs=4   (no distributor)
-serial make (no auth)       -> -shared -o out.so a.o --threads=1 --thinlto-jobs=1
 ```
 
 Real link: pinned lld/clang 22.1.8, make 4.4.1 `-j4` beside two `sleep 3` jobs, 6 modules x 40 functions, the
@@ -86,11 +84,7 @@ Real link: pinned lld/clang 22.1.8, make 4.4.1 `-j4` beside two `sleep 3` jobs, 
 exec line: ... --thinlto-distributor-arg=--slots=2 --thinlto-remote-compiler=<farm>/clang --threads=2 --thinlto-jobs=2
 summed peak (2 sleepers + backends) 4, backends peak 2, backends 6
 out.so 98c05bcfd2b74267  inproc.so 98c05bcfd2b74267
-$ python3 -m pytest -n 2 -q tests/unit/test_the_lld_wrapper_opts_a_thinlto_link_into_dtlto_when_it_can.py
-17 passed in 5.26s
 ```
-
-A non-LTO link under `dtlto` and under `pin` gives the same bytes, both with `--threads=4 --thinlto-jobs=4`.
 
 ### Mutations
 
@@ -102,15 +96,38 @@ A non-LTO link under `dtlto` and under `pin` gives the same bytes, both with `--
 | M2 drop `--slots=<width>` | opt-in line, given-compiler, flavor, non-LTO, real link | 5 failed, 12 passed |
 | M3 `--slots=<width + 1>` | the same five; real link alone: 5 running on make's 4 (argv assert removed) | 5 failed, 12 passed |
 | M4 a user's distributor ignored | joined, single dash, split, `@rsp` | 4 failed, 13 passed |
-| M5 coff not excluded | flavor | 1 failed, 16 passed |
-| M6 no `--help` probe | lld 20 | 1 failed, 16 passed |
-| M7 default `dtlto` | pin default | 1 failed, 16 passed |
-| M8 remote compiler on the line ignored | remote given | 1 failed, 16 passed |
-| M9 not only the grant child | serial make | 1 failed, 16 passed |
-| M10 `@rsp` not read | `@rsp` distributor | 1 failed, 16 passed |
+| M5-M10 coff kept, no `--help` probe, default `dtlto`, a given compiler ignored, any process not the grant child, `@rsp` unread | one test each | 1 failed, 16 passed (each) |
 
 ### Deviation
 
 None from the Decision. Added surfaces not in the Decomposition: `tools/bst_native_build_tracer.py` and
 `tools/native_trace/bwrap_shim.py` (the flag and its sandbox env, as `--jobserver-subpool`), three docs. `shim_policy.py`
 carries no env allowlist for the subpool, so it is untouched. A given remote compiler skips the version check.
+
+### Review answered
+
+Verifier H1-H4 held; each fixed in the second commit, guard now 32 tests (`-n 2`, 3 runs: 32 passed each).
+
+- H1 `@rsp`: the scan reads no tokens. Any argv word, or any line of an `@file` reached through `@`-words (a quote
+  stripped, 64 files, a visited set keyed on the resolved path), containing `thinlto-distributor` keeps the pin and
+  says so. Real lld 22: a quoted rsp and a nested rsp reach the user's `userdist.sh`, which gets no `dtlto`/`--slots`.
+- H2 flavor: for `lld` the probes run as `lld -flavor gnu --help`/`--version`, and only `-flavor gnu` opts in. A real
+  `lld` (a copy of the pinned shim named `lld`) under `-flavor gnu` links byte-identical to in-process with
+  `--slots=4`; `-flavor wasm`/`darwin` keep the pin. The old `bga_style = threads` test became dead and went.
+- H3 flag: the parser (default `pin`, `dtlto`, a bad choice refused), `main` setting the env, `_wrapper_mount`
+  carrying it and omitting it unset: one test, as the subpool's.
+- H4 cap: `--thinlto-distributor-arg=--cap=<BST_TRACE_WRAPPER_CAP - (width - 1)>`; cap 3 -> 0, 5 -> 2, 4 -> 1, unset ->
+  none. The floor at 0 is unreachable (`run` grants at most cap + 1) and unguarded.
+- Pipe auth: the real link also runs under host make 4.3 (`--jobserver-auth=R,W`): summed peak <= 4, 6 backends at
+  width 2, bytes equal.
+
+| mutation | reddened | count |
+|---|---|---|
+| N4 own distributor: the exact word only | single dash, split, arg-only, quoted/nested rsp, real x2 | 9 failed, 23 passed |
+| N5 no `@`-word followed past argv | nested rsp, nested quoted, cycle, real nested | 4 failed, 28 passed |
+| N6 no visited set | the cycle naming none (64-file bound) | 1 failed, 31 passed |
+| N8 the `--help` probe drops the flavor | real `lld -flavor gnu` | 1 failed, 31 passed |
+| N9 any `-flavor` probed as gnu | real flavor test, coff flavor | 2 failed, 30 passed |
+| N10 no `--cap` / N11 `--cap` = the whole cap | the cap table, opt-in lines | 6 failed, 26 passed (each) |
+| N12 `_policy_env` drops LTO / N13 tracer sets no env / N14 parser defaults `dtlto` | the flag test | 1 failed, 31 passed (each) |
+| N20 a quote kept on an `@`-word | nested quoted | 1 failed, 31 passed |

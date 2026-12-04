@@ -181,10 +181,11 @@ in the last 750 ms) and says `green`. Under `--jobserver-pool fixed` there is no
 
 lld has no jobserver client, so the `ld.lld` wrapper pins it at the tokens it holds. `bga capture run
 --jobserver-lto dtlto` (`UX-1652`; default `pin`) keeps that pin for lld's own phases and adds
-`--thinlto-distributor=bga-token --thinlto-distributor-arg=dtlto --thinlto-distributor-arg=--slots=<width>`: each
-ThinLTO backend runs on one of the wrapper's held tokens, then on one token read per further backend. It applies
-only when the real lld's `--help` names `--thinlto-distributor=`, the link line carries no distributor of its own
-and a remote compiler is known (the line's own `--thinlto-remote-compiler=`, else the `clang` beside lld whose
+`--thinlto-distributor=bga-token --thinlto-distributor-arg=dtlto --thinlto-distributor-arg=--slots=<width>` (and, under
+a `BST_TRACE_WRAPPER_CAP`, `--cap=<cap minus the tokens held>`): each ThinLTO backend runs on one of the wrapper's held
+tokens, then on one token read per further backend. It applies only when the real lld's `--help` (`-flavor gnu --help`
+for `lld`) names `--thinlto-distributor=`, no word of the link line or of an `@file` it reaches contains
+`thinlto-distributor` (a user's own wins, quoted or nested too) and a remote compiler is known (the line's own `--thinlto-remote-compiler=`, else the `clang` beside lld whose
 `clang version X.Y.Z` equals lld's `LLD X.Y.Z`); otherwise the pin stays and stderr says why.
 
 ## What is not measured yet

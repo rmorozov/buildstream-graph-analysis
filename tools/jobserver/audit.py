@@ -3,6 +3,7 @@ process is gone, read from `/proc` in its own pid namespace.
 """
 
 import os
+import re
 from typing import Callable, Optional, Union
 
 from ._io import _TAIL_MAX, _json_objects, _landed_rows
@@ -293,11 +294,15 @@ def _holder_fields(key: tuple) -> dict:
     return {name: value for name, value in fields if value}
 
 
-def _nspid(path: str) -> tuple[list[int], Optional[int]]:
+def _status_fields(path: str) -> dict[str, str]:
+    """A `/proc/<pid>/status`, `{field: value}`."""
+    with open(path, encoding="utf-8") as status:
+        return dict(line.split(":", 1) for line in status if ":" in line)
+
+
+def _nspid(fields: dict[str, str]) -> tuple[list[int], Optional[int]]:
     """A process's pids, outermost namespace first, and its PPid (None if absent); `[]` for a zombie, which
     holds no fd and so no token."""
-    with open(path, encoding="utf-8") as status:
-        fields = dict(line.split(":", 1) for line in status if ":" in line)
     ppid = int(fields["PPid"]) if fields.get("PPid", "").strip().isdigit() else None
     if fields.get("State", "").strip().startswith("Z"):
         return [], ppid
@@ -319,7 +324,7 @@ def _scan_one(proc: str, pid: int, host: str, depth: int) -> Optional[tuple]:
     if ns == host:
         return None
     try:
-        nspid, ppid = _nspid(f"{entry}/status")
+        nspid, ppid = _nspid(_status_fields(f"{entry}/status"))
     except (FileNotFoundError, ProcessLookupError):
         return None
     except (OSError, KeyError):  # UX-1523: a status without NSpid vouches for no namespace either
@@ -334,14 +339,19 @@ def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], se
     namespace below this one's, and what that inventory cannot vouch for: a
     namespace holding a process whose status was unreadable, `*` when a
     process's namespace and depth were both unreadable, and `(ns, pid)` when
-    a process whose `ns` link was refused may be `pid` of `ns` (UX-1547). A
-    process that vanished mid-scan, at this one's depth or above, or a
-    zombie, is no member of a sandbox of ours."""
-    unknown: set = set()
+    a process whose `ns` link was refused may be `pid` of `ns` (UX-1547), and
+    `*` when the mount hides another euid's process (UX-1581). A process
+    that vanished mid-scan, at this one's depth or above, or a zombie, is
+    no member of a sandbox of ours."""
     try:
-        depth = len(_nspid(f"{proc}/self/status")[0])
-    except (OSError, KeyError):
+        me = _status_fields(f"{proc}/self/status")
+    except OSError:
+        me = {}
+    try:
+        depth = len(_nspid(me)[0])
+    except KeyError:
         depth = 1
+    unknown: set = {"*"} if _proc_hides(proc, me) else set()
     host, procs = _host_pid_namespace(), {}
     for entry in filter(str.isdigit, os.listdir(proc)):
         seen = _scan_one(proc, int(entry), host, depth)
@@ -361,6 +371,37 @@ def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], se
         if not ns:
             _place_blind(pid, procs, (members, depths, unknown), proc)
     return members, unknown
+
+
+_CAP_SYS_PTRACE = 19
+_SHOWS = ("0", "off")  # hidepid values that hide nothing; 1/noaccess, 2/invisible, 4/ptraceable hide
+
+
+def _proc_hides(proc: str, me: dict[str, str]) -> bool:
+    """UX-1581: whether `proc`'s mount may hide or refuse another euid's process to this one: its last
+    mountinfo entry's `hidepid`, unless CAP_SYS_PTRACE or (for 1 and 2) its `gid=` exempts us; unreadable: it may."""
+    if int(me.get("CapEff", "0").strip() or "0", 16) >> _CAP_SYS_PTRACE & 1:
+        return False
+    try:
+        with open(f"{proc}/self/mountinfo", encoding="utf-8") as mounts:
+            lines = mounts.read().splitlines()
+    except OSError:
+        return True
+    where, options = os.path.realpath(proc), None
+    for line in lines:
+        mount, _sep, sb = line.partition(" - ")
+        point = re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), (mount.split() + [""] * 5)[4])
+        if point == where:
+            options = {
+                name: value for name, _eq, value in (o.partition("=") for o in (sb.split() + [""] * 3)[2].split(","))
+            }
+    if options is None:
+        return True
+    hidepid = options.get("hidepid", "0")
+    if hidepid in _SHOWS:
+        return False
+    groups = [*me.get("Gid", "").split()[3:4], *me.get("Groups", "").split()]
+    return hidepid in ("4", "ptraceable") or options.get("gid") not in groups
 
 
 def _same_depth_parent(pid: int, procs: dict, proc: str) -> tuple[Optional[int], bool]:

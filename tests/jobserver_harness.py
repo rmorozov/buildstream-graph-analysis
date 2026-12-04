@@ -364,6 +364,8 @@ class Harness:
         self.boottime = 0  # the auditors' own boottime offset, seconds: /proc reads starts on their clock
         self.foreign, self.nondumpable = set(), set()  # host pids of another euid; whose `ns` link is root's
         self.parents = {}  # host pid -> the PPid its status reads, where a test sets one
+        self.mount, self.hidden = "rw", set()  # UX-1581: /proc's super options; host pids it does not list
+        self.me = {"Uid": f"{UID}\t" * 4, "Gid": f"{UID}\t" * 4, "Groups": "", "CapEff": "0" * 16}  # auditors'
         self.polls, self.gone_at = 0, {}  # broker polls completed; element -> the count when its last shim died
         self.interrupts, self.raised, self._sigint = [], [], signal.getsignal(signal.SIGINT)  # UX-1640
         self.attempted, self.read_rows, self.rotated, self.fillers = [], set(), 0, 0  # rows actors wrote; rows read
@@ -608,7 +610,7 @@ class Harness:
                 self.nondumpable |= {b.init for b in running}
             if fault == "foreign" and running:
                 running[0].foreign = True  # for this run: the namespace has no member the scan sees
-            return ["self", *sorted(map(str, self._host_pids() | self._inner_pids()))]
+            return ["self", *sorted(map(str, (self._host_pids() | self._inner_pids()) - self.hidden))]
         if self._park("listdir", sys._getframe(1), path=path):
             _raise("EIO")
         return sorted(os.listdir(path))
@@ -781,6 +783,8 @@ class Harness:
         """`/proc/<pid>/stat` from the virtual process table: `Z` for a zombie, `S` for a live pid."""
         if path == "/proc/self/timens_offsets":
             return io.StringIO(f"monotonic           0         0\nboottime  {self.boottime:>18}         0\n")
+        if path == "/proc/self/mountinfo":
+            return io.StringIO(f"22 27 0:21 / /proc rw,relatime - proc proc {self.mount}\n")
         proc = _PROC_STAT.fullmatch(path)
         pid = int(proc[1]) if proc else None
         start = self.starts.get(pid, 0) + 100 * self.boottime  # field 22, on the reader's clock
@@ -807,6 +811,7 @@ class Harness:
         ppid = 0 if entry == "self" else box.init if isinstance(owner, Client) else box.inv if box else 1
         ppid = self.parents.get(None if entry == "self" else int(entry), ppid)  # a test's own process tree
         head = f"Name:\tsh\nState:\t{state}\nPPid:\t{ppid}\n"
+        head += "".join(f"{field}:\t{value}\n" for field, value in self.me.items()) if entry == "self" else ""
         return io.StringIO(head + ("NSpid:\t" + "\t".join(map(str, pids)) + "\n") * nspid)
 
     def _cpu(self):

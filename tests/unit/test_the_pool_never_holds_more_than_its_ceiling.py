@@ -813,6 +813,62 @@ def test_1547_a_parent_read_before_its_pid_is_reused_places_nothing(tmp_path, mo
     assert (harness.sandboxes["z.bst"].ns, blind) in unknown
 
 
+_PTRACE = {"CapEff": f"{1 << 19:016x}"}
+
+
+@pytest.mark.parametrize(
+    ("mount", "me", "hidden", "dead"),
+    [
+        ("rw,hidepid=invisible", {}, True, 0),
+        ("rw,hidepid=2,gid=4242", {"Groups": "7 4242"}, False, 2),
+        ("rw,hidepid=1,gid=4242", {"Gid": "4242\t" * 4}, False, 2),
+        ("rw,hidepid=2", _PTRACE, False, 2),
+        ("rw,hidepid=ptraceable,gid=4242", {"Groups": "4242"}, True, 0),
+        ("rw,hidepid=off", {}, False, 2),
+    ],
+    ids=["hidden", "gid-group", "gid-fsgid", "cap-sys-ptrace", "ptraceable-gid-exempts-nothing", "off"],
+)
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1581_under_hidepid_a_hidden_live_holder_is_not_refunded(
+    tmp_path, monkeypatch, mount, me, hidden, dead, auditor
+):
+    """A /proc that hides another euid's live holder vouches for no namespace: nothing is refunded until a scan
+    can see it - unless CAP_SYS_PTRACE, or the mount's `gid=` for hidepid 1 or 2, shows the auditor everything."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
+    dead_holder, live = _two_sandbox_holders(harness)
+    harness.foreign.add(live.host)
+    harness.mount, harness.me = mount, harness.me | me
+    if hidden:
+        harness.hidden.add(live.host)
+    harness.tick(auditor)
+    assert (harness.refund.get(dead_holder.unit, 0), harness.refund.get(live.unit, 0)) == (dead, 0)
+    harness.mount, harness.hidden = "rw", set()
+    harness.tick(auditor)
+    assert (harness.refund.get(dead_holder.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+@pytest.mark.parametrize(
+    ("mounts", "hides"),
+    [
+        (["{proc} rw - proc proc rw"], False),
+        (["{proc} rw - proc proc rw", "{proc} rw - proc proc rw,hidepid=2"], True),
+        (["{proc} rw - proc proc rw,hidepid=2", "{proc} rw - proc proc rw"], False),
+        (["/elsewhere rw - proc proc rw"], True),
+        ([], True),
+        (None, True),
+    ],
+    ids=["shown", "last-hides", "last-shows", "no-entry", "empty", "unreadable"],
+)
+def test_1581_the_proc_mounts_last_entry_decides_and_an_unread_one_hides(tmp_path, mounts, hides):
+    proc = tmp_path / "my proc"
+    (proc / "self").mkdir(parents=True)
+    if mounts is not None:
+        where = str(proc).replace(" ", "\\040")
+        text = "".join(f"1 1 0:1 / {line.format(proc=where)}\n" for line in mounts)
+        (proc / "self" / "mountinfo").write_text(text)
+    assert audit_mod._proc_hides(str(proc), {}) is hides
+
+
 def _unsure(monkeypatch):
     """Liveness that cannot tell (`kill` refused): a marker alone ends a sandbox."""
     jobserver_harness.patch_actors(monkeypatch, "_holder_is_gone", lambda *_args, **_kwargs: False)
@@ -1303,7 +1359,9 @@ _SITES = {
     ("_HolderTail.refresh", "open"): (1, PAUSED),
     ("_HolderTail.refresh", "os.fstat"): (2, "the handle `refresh` just opened: a file fault lands at its open"),
     ("_HolderTail.refresh", "os.pread"): (1, "the handle `refresh` just opened: a file fault lands at its open"),
-    ("_nspid", "open"): (1, PAUSED),
+    ("_status_fields", "open"): (1, PAUSED),
+    ("_proc_hides", "open"): (1, PAUSED),
+    ("_proc_hides", "os.path.realpath"): (1, "the mount point `proc` names: no token moves at it"),
     ("_scan_one", "os.readlink"): (1, PAUSED),
     ("_pid_namespace_members", "os.listdir"): (1, PAUSED),
     ("_host_pid_namespace", "os.readlink"): (1, "patched to the host's namespace: a constant"),

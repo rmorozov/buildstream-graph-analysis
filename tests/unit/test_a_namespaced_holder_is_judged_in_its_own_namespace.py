@@ -219,6 +219,7 @@ def _fake_proc(tmp_path, entries):
     proc = tmp_path / "proc"
     (proc / "self").mkdir(parents=True)
     (proc / "self" / "status").write_text("State:\tR\nNSpid:\t100\n")
+    (proc / "self" / "mountinfo").write_text(f"1 1 0:1 / {os.path.realpath(proc)} rw - proc proc rw\n")
     for pid, (ns, nspid) in entries.items():
         (proc / str(pid) / "ns").mkdir(parents=True)
         (proc / str(pid) / "ns" / "pid").symlink_to(ns)
@@ -279,3 +280,49 @@ def test_a_dead_holder_is_refunded_to_its_own_sandbox_or_not_at_all(tmp_path, st
     broker._audit_wrapper_leaks({5: "b.bst"})
     assert _io._readable_tokens(proxies["b.bst"]) == 2, "B holds no more than it was granted"
     assert _io._readable_tokens(proxies["a.bst"]) == (1 if stamped else 0), "A's own, or deferred to A's exit"
+
+
+_NOBODY = ["setpriv", "--reuid=65534", "--regid=65534", "--clear-groups"]
+_JUDGE = """import json, sys
+from tools.jobserver import audit
+inv, ns = sys.argv[1:3]
+table = audit._pid_namespace_members()
+print(json.dumps([audit._holder_is_gone(pid, inv, ns, table) for pid in (2, 7)]))
+"""
+
+
+def _hidepid_host():
+    tools = all(shutil.which(tool) for tool in ("unshare", "setpriv", "nsenter"))
+    probe = ["unshare", "-m", "sh", "-c", "mount -t proc -o hidepid=2 proc /proc"]
+    return os.geteuid() == 0 and tools and subprocess.run(probe, capture_output=True, check=False).returncode == 0
+
+
+def _children(pid):
+    for _ in range(250):
+        kids = pathlib.Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
+        if kids:
+            return int(kids[0])
+        time.sleep(0.02)
+    pytest.fail(f"{pid} started no child")
+
+
+@pytest.mark.skipif(not _hidepid_host(), reason="needs root, unshare -m, setpriv, nsenter and a hidepid proc mount")
+@pytest.mark.parametrize(("mount", "verdicts"), [("hidepid=2", [False, False]), ("hidepid=0", [False, True])])
+def test_1581_a_root_holder_hidepid_hides_is_not_refunded(mount, verdicts):
+    """UX-1581 on a real kernel: a sandbox of 65534, a root `sleep` entered into it (pid 2), an auditor of 65534.
+    Under hidepid=2 its pid 1 alone is listed: nothing is refunded; shown, the setns'd holder alone is unknown."""
+    sandbox = subprocess.Popen([*_NOBODY, "unshare", "-U", "-r", "-p", "-f", "sleep", "60"])
+    holder, init = None, _children(sandbox.pid)
+    try:
+        holder = subprocess.Popen(["nsenter", "-t", str(init), "-p", "--", "sleep", "60"])
+        _children(holder.pid)
+        ns = os.readlink(f"/proc/{init}/ns/pid")
+        judge = [*_NOBODY, "python3", "-c", _JUDGE, str(sandbox.pid), ns]
+        script = f'mount -t proc -o {mount} proc /proc && exec "$@"'
+        out = subprocess.run(["unshare", "-m", "sh", "-c", script, "sh", *judge], cwd=REPO, capture_output=True)
+        assert json.loads(out.stdout or b"null") == verdicts, out.stderr.decode()
+    finally:
+        os.kill(init, signal.SIGKILL)  # the namespace's pid 1: every process in it goes with it
+        for proc in filter(None, (holder, sandbox)):
+            proc.kill()
+            proc.wait()

@@ -831,7 +831,9 @@ def _verdict_strings():
     from bga.compare import VERDICT_SENTENCES
 
     verdicts = set(VERDICT_SENTENCES.values())
-    assert len(verdicts) == 5, f"the significance chain now emits {sorted(verdicts)}"  # UX-1323: different work
+    assert len(verdicts) == 6, (
+        f"the significance chain now emits {sorted(verdicts)}"
+    )  # UX-1323: different work; UX-1579: host speed
     return verdicts
 
 

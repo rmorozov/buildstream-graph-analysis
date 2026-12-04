@@ -75,6 +75,7 @@ Each pass attacked only the previous pass's fixes; the regressions fell 4, 2, 0.
 |---|---|---|
 | `012d45b36` | P1/P2: `-j0N` spellings escape; argv split on spaces | fixed in `UX-1554`; edges filed `UX-1559`..`UX-1564` |
 | `cdf782406` | P2: one unmeasured escape sums to a smaller CPU total | fixed: the total is unknown, `descendant_cpu_unmeasured` counts them (no-`sum` mutation: 1 failed) |
+| `6e801915f` | P2: the escape reader keeps every finished process; P2: the saving bound reads average utilisation | filed `UX-1565`, `UX-1566` (older code from `UX-1542`, not this answer's) |
 
 ## CI
 

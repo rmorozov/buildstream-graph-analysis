@@ -81,6 +81,9 @@ The step's bookkeeping now runs under `UX-1535`'s guard, and only `worker.stop` 
 stand-in. The opus verifier ran every actor x {before, after, Exception after}: a real broker verdict
 (`balanced=True vault=3`) is never followed by a stand-in.
 
+`UX-1640`'s harness pin (round 191) flipped at the merge with main and `UX-1558` left `kept_out`: it reddens only with both
+the `broker-stop` error row and the stand-in final row removed, since the harness accepts either as the reason.
+
 ### Deviation from the Required Fix
 
 A stand-in final row, which the Required Fix does not name: the error row alone leaves the controller's

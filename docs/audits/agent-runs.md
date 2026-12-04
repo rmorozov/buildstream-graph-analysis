@@ -1129,6 +1129,12 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 186 | breaker | opus-5-5 | breaker pass 4: UX-1535 (resumed) | 9k | 10 | 22 m | unknown | 1 failure: an early interrupt lost when the retried close raised (3 of 580), fixed and guarded; `__exit__`'s loop header 1 of 240 left; a CPython WeakSet callback drops 5 of 580 | a pre-guard window of a few microseconds needs ~100 sniped runs per hit |
 | 186 | researcher | sonnet | architecture review 43 (effort high) | 213k | 113 | 10.1 m | unknown | four rows filed, UX-1592..UX-1595, nothing fixed; UX-1495 shrunk to two sentences | the 283-line protocol page has a guard on its kinds and actions only; the rest was spot-checked |
 | 186 | breaker | opus-5-5 | breaker pass 5: Codex's P2 fix on c122ec1a6 | 9k | 7 | 1.4 m | unknown | 1 failure: the retried restore still left the mask blocked (3 to 10 of 20000) and `_on` in place; fixed by forwarding from a closed guard | a mutant, `closed` before the mask, survives: the window is the swap's own |
+| 191 | implementer | opus-5-5 | UX-1640 harness, with UX-1641 and UX-1642 (three sittings, summed) | 486821 | unknown | 5129 s | unknown | complete; closed this round | three sittings: 271218 tokens / 2192 s, 73064 / 1999 s, 142539 / 938 s; the later sittings also touched UX-1643..UX-1646 |
+| 191 | verifier | opus-5-5 | UX-1640 verifier, UX-1641, UX-1642 | 101710 | unknown | 942 s | unknown | HOLD | — |
+| 191 | verifier | haiku-5-5 | UX-1640 verifier | 73045 | unknown | 537 s | unknown | HOLD | — |
+| 191 | breaker | opus-5-5 | UX-1640 breaker pass 1; UX-1643..UX-1646 filed | 172784 | unknown | 1052 s | unknown | filed UX-1643..UX-1646 | — |
+| 191 | breaker | opus-5-5 | UX-1640 breaker pass 2; UX-1647 filed | 101434 | unknown | 171 s | unknown | filed UX-1647 | — |
+| 191 | closer | haiku-5-5 | round 191 close: UX-1510, UX-1640 | ~60000 (estimate) | ~27 (estimate) | ~30 m (estimate) | unknown | rows moved, ledger rows, round-191 document | estimated by the closer, not measured; no transcripts found, so the rows are hand-written, as round 184 was |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1141,7 +1147,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and seven rows already say: a researcher that reads a document
+What the one thousand one hundred and thirteen rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

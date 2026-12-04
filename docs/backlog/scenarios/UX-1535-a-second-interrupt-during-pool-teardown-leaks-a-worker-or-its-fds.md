@@ -93,6 +93,8 @@ bytecode, and a press waits up to the remaining joins (6.35 s measured with all 
 Codex's P2 first got a retried restore; breaker pass 5 still left the mask blocked in 3 to 10 of 20000 and `_on` in place,
 so the mask now goes back first, while `_on` still records, and a closed guard's `_on` forwards to the handler it replaced.
 Scripts: /mnt/project-files/round-186-breaker/.
+`UX-1640`'s harness pins (round 191) flipped at the merge with main: both schedules pass, and `UX-1535` left `kept_out`;
+the close pin reddens with the deferral and the retry removed, the handler pin with `_completed(worker._stop.set)` a bare set.
 
 ### Deviation from the Required Fix
 

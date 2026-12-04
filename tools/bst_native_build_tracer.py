@@ -5856,6 +5856,8 @@ class _PerElementParallelism:
         self.rows = rows
         self.lld_rows: set[int] = set()
         self.work_rows, self.work_at = array.array("q"), array.array("q")
+        # Codex on #376: every closed row's start, so a reused pid's parent is the instance alive at a backend's start.
+        self.noted_rows, self.noted_starts = array.array("q"), array.array("d")
         self.backends: list[tuple[int, float, float, int, str]] = []
         self.reshaped: dict[str, int] = {}
         self.starts: dict[str, array.array] = {}
@@ -5936,6 +5938,8 @@ class _PerElementParallelism:
         if self.rows is None:
             return
         element, row = r["element"], self.clock[0]
+        self.noted_rows.append(row)
+        self.noted_starts.append(r["start_ts"])
         if kind == "work":
             self.work_rows.append(row)
             self.work_at.append(len(self.starts[element]))
@@ -5960,12 +5964,24 @@ class _PerElementParallelism:
             key = rows._key(sandbox, current)
             hit = next((w for w in work_by_key.get(key, ()) if w[4] == element and w[1] <= start <= w[2]), None)
             if hit is None:
-                current = parent.get(key, rows._NO_PARENT)
+                current = _PerElementParallelism._parent_at(parent, key, start, rows._NO_PARENT)
                 continue
             slots.append(hit[3])
             linked = linked or hit[0] in lld
             current = rows.rows_ppid[hit[0]]
         return slots if linked else None
+
+    @staticmethod
+    def _parent_at(parent: dict, key: int, start: float, none: int) -> int:
+        """The ppid of the instance of `key` that started last at or before `start`; the last writer's if none did."""
+        found = parent.get(key)
+        if found is None:
+            return none
+        if isinstance(found, int):
+            return found
+        last, timed = found
+        best = max((t for t in timed if t[0] <= start), default=None)
+        return last if best is None else best[1]
 
     def resolve(self) -> None:
         """UX-1654: a DTLTO backend belongs to the `ld.lld` that spawned it, which it is not a separate owner beside.
@@ -5974,8 +5990,10 @@ class _PerElementParallelism:
         work ancestor of it - the link, the clang driver above it - keeps only the stretches with no backend alive.
         A backend counts from its start: a pid reused later does not start inside the old link. Idempotent."""
         backends, rows, lld, work_rows, work_at = self.backends, self.rows, self.lld_rows, self.work_rows, self.work_at
+        noted = zip(self.noted_rows, self.noted_starts)
         self.backends, self.rows, self.lld_rows = [], None, set()
         self.work_rows, self.work_at = array.array("q"), array.array("q")
+        self.noted_rows, self.noted_starts = array.array("q"), array.array("d")
         if not (backends and lld and rows):
             return
         work_by_key: dict[int, list] = {}
@@ -5983,9 +6001,17 @@ class _PerElementParallelism:
             element = rows.elements[row]
             entry = (row, self.starts[element][at], self.ends[element][at], at, element)
             work_by_key.setdefault(rows._key(rows.rows_sandbox[row], rows.rows_pid[row]), []).append(entry)
-        parent = {
+        parent: dict = {
             rows._key(rows.rows_sandbox[i], rows.rows_pid[i]): rows.rows_ppid[i] for i in range(len(rows.rows_pid))
         }
+        timed: dict[int, list] = {}
+        for row, begun in noted:
+            timed.setdefault(rows._key(rows.rows_sandbox[row], rows.rows_pid[row]), []).append(
+                (begun, rows.rows_ppid[row])
+            )
+        for key, instances in timed.items():
+            if len(instances) > 1:
+                parent[key] = (parent[key], instances)
         dropped: dict[str, set[int]] = {}
         covered: dict[str, dict[int, list[tuple[float, float]]]] = {}
         for backend in backends:

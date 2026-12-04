@@ -110,3 +110,8 @@ M1-M5 rerun on the new code: 9, 1, 8, 1, 2 failed. "Nearest versus farthest lld"
 
 Breaker, 2026-12-04: on a real hooked capture the pass has no chain to walk (static `bga-token`, lld's
 unclosed record); filed as `UX-1658`.
+
+Codex on #376: a distributor pid reused in one sandbox resolved to its last instance's parent, so an earlier
+backend went uncredited. The pass now keeps each closed row's start and takes the instance that started last at
+or before the backend. `test_a_reused_distributor_pid_resolves_to_the_instance_alive_at_the_backends_start`:
+work lifetime 140 s; the last-writer lookup back reads 150 s (1 failed, 17 passed).

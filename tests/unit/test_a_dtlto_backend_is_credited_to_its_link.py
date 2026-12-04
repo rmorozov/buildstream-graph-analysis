@@ -199,3 +199,14 @@ def test_a_merged_shard_reads_the_link_whichever_shard_holds_it(link_first):
         partials.append(fold.partial())
     merged = Plane2Fold.merge(partials).report()["per_element_parallelism"]
     assert {r["element"]: r["peak_work_concurrency"] for r in merged} == {ELEMENT: MODULES, "other.bst": 1}
+
+
+def test_a_reused_distributor_pid_resolves_to_the_instance_alive_at_the_backends_start():
+    """Codex on #376: link A 0-100, its distributor pid 11 at 1-25 with a backend at 10-20; pid 11 reused under B."""
+    link_b = "/usr/bin/ld.lld -o other m9.o"
+    rows = [_record(1, 0, "/bin/sh -c build", 0.0, 100.0), _record(10, 1, LINK, 0.0, 100.0)]
+    rows += [_record(11, 10, "bga-token dtlto", 1.0, 25.0), _backend(100, 11, 0, 10.0, 20.0)]
+    rows += [_record(12, 1, link_b, 50.0, 90.0), _record(11, 12, "bga-token dtlto", 55.0, 85.0)]
+    row = _row(rows, _serial(1.0))
+    assert row["work_process_lifetime_s"] == pytest.approx(140.0), row  # A 100 less its backend 10, B 40, backend 10
+    assert not any("fthinlto-index" in o["signature"] for o in row["serial_owners"]), row["serial_owners"]

@@ -1,8 +1,9 @@
 """UX-1562: `bga_make_scan` reads a word and an argument list in linear time, under dash and bash.
 
 A 131000-letter cluster and 32000 `-j8` arguments finish inside a bound set from the first measured run (cluster:
-dash 0.011 s, bash 0.10 s; arguments: dash 0.44 s, bash 3.45 s, 1.0 s of it bash sourcing the file under 32000
-positional parameters), and 30000 letters cost under 4x 10000 (a per-letter copy of the rest was 7.6x).
+dash 0.011 s, bash 0.10 s; arguments: dash 0.28 s, bash 2.56 s, 1.0 s of it bash sourcing the file under 32000
+positional parameters; UX-1559: `-j\\v8` dash 0.54 s, bash 4.09 s), and 30000 letters cost under 4x 10000 (a
+per-letter copy of the rest was 7.6x).
 """
 
 import shutil
@@ -37,9 +38,10 @@ def test_a_131000_letter_cluster_is_read_inside_its_bound(shell):
     assert found == "8", (took, found)
 
 
+@pytest.mark.parametrize("word", ["-j8", "-j\v8", "-j \t8"], ids=repr)
 @pytest.mark.parametrize("shell", SHELLS)
-def test_32000_arguments_are_read_inside_their_bound(shell):
-    took, found = _timed(shell, ARGS, ["-j8"] * 32000, bound={"dash": 5, "bash": 15}[shell])
+def test_32000_arguments_are_read_inside_their_bound(shell, word):
+    took, found = _timed(shell, ARGS, [word] * 32000, bound={"dash": 2, "bash": 8}[shell])
     assert found == "8|0", (took, found)
 
 

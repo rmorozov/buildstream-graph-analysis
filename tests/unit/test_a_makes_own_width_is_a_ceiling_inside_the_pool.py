@@ -531,6 +531,17 @@ def test_a_width_after_whitespace_is_read_as_make_reads_it(tmp_path, make44, arg
     assert _scanned(list(args)) == read == pool_escapes.jobs_word(list(args)), (_scanned(list(args)), read)
 
 
+@pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
+@pytest.mark.parametrize("setup, given", [("unset IFS", "unset"), ("IFS=:", ":")])
+def test_the_scan_gives_back_the_callers_ifs(shell, setup, given):
+    """Verifier on UX-1559: an unset IFS came back as IFS="" from a whitespace, zero or cluster split."""
+    script = (
+        f'. "{WRAPPERS}/_common.sh"; {setup}; bga_make_scan -j" 08" -kj7; printf "%s|%s" "$bga_mw" "${{IFS-unset}}"'
+    )
+    out = subprocess.run([shell, "-c", script], capture_output=True, text=True, check=True)
+    assert out.stdout == f"7|{given}", out
+
+
 @pytest.mark.parametrize("jargs", [["-j 8"], ["--jobs= +08"]], ids=repr)
 def test_a_width_after_whitespace_is_relayed_like_its_number(tmp_path, helper, make44, jargs):
     """UX-1559: make reads `-j' 8'` as 8 (peak 8 under a pool of 4, make's reset); relayed, it is a ceiling."""

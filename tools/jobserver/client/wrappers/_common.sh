@@ -790,16 +790,26 @@ bga_make_word() {
     esac
 }
 
+# bga_ifs_keep, bga_ifs_back: IFS saved and given back, unset again when it was unset.
+bga_ifs_keep() {
+    bga_ifs=${IFS-} bga_ifs_set=${IFS+1}
+}
+
+bga_ifs_back() {
+    if [ -n "$bga_ifs_set" ]; then IFS=$bga_ifs; else unset IFS; fi
+}
+
 # bga_make_after <word> <letter>: the word past its first <letter>, in bga_a: one split and one join, no copy per letter.
 bga_make_after() {
-    bga_ifs=$IFS bga_glob=+f
+    bga_ifs_keep
+    bga_glob=+f
     case $- in *f*) bga_glob=-f ;; esac
     set -f
     IFS=$2
     set -- ${1}x
     shift
     bga_a="$*"
-    IFS=$bga_ifs
+    bga_ifs_back
     set "$bga_glob"
     bga_a=${bga_a%x}
 }
@@ -807,12 +817,13 @@ bga_make_after() {
 # bga_strip_zeros <digits>: into bga_z, split on `0`, one empty field dropped per leading zero, rejoined.
 # Linear in dash and bash, where a `${w#0}` per zero, or `${w#"$zeros"}`, is quadratic.
 bga_strip_zeros() {
-    bga_z=${1%%[!0]*} bga_ifs=$IFS
+    bga_z=${1%%[!0]*}
+    bga_ifs_keep
     IFS=0
     set -- ${1}x
     shift "${#bga_z}"
     bga_z="$*"
-    IFS=$bga_ifs
+    bga_ifs_back
     bga_z=${bga_z%x}
     bga_z=${bga_z:-0}
 }
@@ -832,15 +843,16 @@ bga_make_jval() {
 }
 
 # bga_make_ws <value>: the value less its leading whitespace, in bga_mw, by one split on it; 1 when more follows.
+# The six characters are made once per process (a fork per word made the scan quadratic in bash).
 bga_make_ws() {
-    bga_ifs=$IFS
-    IFS=$(printf ' \t\n\v\f\r.')
-    IFS=${IFS%.}
+    if [ -z "${bga_ws:-}" ]; then bga_ws=$(printf ' \t\n\v\f\r.') && bga_ws=${bga_ws%.}; fi
+    bga_ifs_keep
+    IFS=$bga_ws
     set -- $1
     eval "bga_mw=\${$#}"
     IFS=
     bga_all="$*"
-    IFS=$bga_ifs
+    bga_ifs_back
     [ "$bga_all" = "$bga_mw" ]
 }
 

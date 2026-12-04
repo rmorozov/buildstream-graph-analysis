@@ -49,8 +49,11 @@ def test_a_131000_letter_cluster_is_read_inside_its_bound(shell):
 @pytest.mark.parametrize("word", ["-j8", "-j\v8", "-j \t8"], ids=repr)
 @pytest.mark.parametrize("shell", SHELLS)
 def test_32000_arguments_are_read_inside_their_bound(shell, word):
-    took, found = _timed(shell, ARGS, [word] * 32000, bound={"dash": 2, "bash": 8}[shell])
+    # the runner's CPU ran bash 2.4x this container's (9.93 s), so the bound is the ratio to 8000 (quadratic: 16x)
+    small, _ = _timed(shell, ARGS, [word] * 8000, bound={"dash": 10, "bash": 40}[shell])
+    took, found = _timed(shell, ARGS, [word] * 32000, bound={"dash": 10, "bash": 40}[shell])
     assert found == "8|0", (took, found)
+    assert took < 8 * max(small, 0.05), (small, took)
 
 
 @pytest.mark.parametrize("shell", SHELLS)

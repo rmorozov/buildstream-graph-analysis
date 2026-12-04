@@ -44,9 +44,12 @@ tree before, 7 failed.
 | Mutation | Guard | Result |
 |---|---|---|
 | `bound={"dash": 0.01, "bash": 0.01}` | `-k 32000` | 6 failed |
+| `took < 1 * max(small, 0.05)` | `-k 32000` | 6 failed |
 | `elapsed < 0.0001` on the 600-deep recursion | `-k 600` | 1 failed |
 | the fixed `F_SETPIPE_SZ 65536` + 61,440-byte fill, under `eperm2.py` | the two pipe files | 7 failed |
 
 Deviation: PR 378's `bst-tests (ubuntu-24.04)` read 2.42 s of CPU for the 40,000 tools (4.2x the 10,000), so the
-escape reader's absolute bound is 10 s of CPU; the 8x ratio is the linearity guard.
+escape reader's absolute bound is 10 s of CPU; the 8x ratio is the linearity guard. PR 378's `test (3.12)` then read bash's 32,000
+arguments at 9.93 s of CPU against 8 (4.06 s here), so that bound is 8x the same scan's 8,000 arguments, timed in
+the same test (here 3.4-4.9x; quadratic 16x), with 40 s of CPU as the ceiling.
 

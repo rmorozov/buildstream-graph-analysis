@@ -381,6 +381,11 @@ class Fold:
                 _relay(box, kid)  # an exec into a relay: the pipe its children already carry is inside the pool
             _place(box, proc)
             _push(box, ts, 1, proc, _EXEC)
+        elif proc is None and _unended_ghost(box, pid, ppid):
+            proc = _resurrect(box, pid)  # an exec of a process released unended: alive again from it, counted once
+            proc.update(cmd=cmd, framing=framing, word=word, ident=ident, state=_NEW, counted=_EXEC)
+            _name(proc)
+            _push(box, ts, 1, proc, _BIRTH)
         else:
             parent = box.current.get(ppid)
             if parent is None and ppid in box.ghosts:
@@ -509,6 +514,11 @@ def _late_end(box, pid, ts, cpu_us):
         node["stats"] = node["stats"] or _Stats()
         node["stats"].ended(pid, program_argv(ghost[3], ghost[4]), ghost[7], ts, cpu_us)
         _extend(box, node, ts)
+
+
+def _unended_ghost(box, pid, ppid) -> bool:
+    ghost = box.ghosts.get(pid)
+    return ghost is not None and ghost[8] is None and ghost[1] == ppid
 
 
 def _resurrect(box, pid):
@@ -841,6 +851,8 @@ def _release(box, proc, foreign, reason):
     into.add(stats)
     if not proc["counted"]:
         into.own(proc, foreign, parent["drv"] and not proc["drv"])
+    elif proc["counted"] is _EXEC:
+        into.ended(proc["pid"], proc["argv"], proc["start"], proc["end"], proc["cpu_us"])  # its END, after it
     parent["fchild"] |= foreign
     parent["open"] -= proc["end"] is None
     del parent["children"][id(proc)]

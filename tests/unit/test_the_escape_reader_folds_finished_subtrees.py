@@ -358,6 +358,18 @@ def test_a_child_of_a_released_process_finds_its_ghost():
     assert [(row["pid"], row["descendants"]) for row in rows["e.bst"]] == [(3, 607)], rows
 
 
+def test_an_exec_of_a_released_process_is_its_ghosts_exec():
+    """Codex, PR 371: a shell with no END, released when its tool ENDed a slack before, then exec'd: it was counted
+    twice (4 descendants) and its CPU unmeasured, the row's CPU None."""
+    main = "fifo:/p@9:200"
+    events = [("S", ("e", 2, 1, 0.0, "sh -c make", "5,5@9:100")), ("S", ("e", 3, 2, 0.1, "make -j8", "5,5@9:100"))]
+    events += [("S", ("e", 10, 3, 1.0, "sh -c tool a; exec tool c", main)), ("S", ("e", 11, 10, 1.01, "tool a", main))]
+    events += [("E", (11, 1.1, 100)), ("S", ("e", 12, 3, 2.5, "tool b", main))]  # tool b's START sweeps the shell
+    events += [("S", ("e", 10, 3, 3.5, "tool c", main)), ("E", (10, 4.0, 150)), ("E", (12, 5.0, 100))]
+    rows = _feed(Twin(slack=pool_escapes.SLACK), events + [("E", (3, 6.0, 1)), ("E", (2, 6.1, 1))])
+    assert [(row["pid"], row["descendants"], row["descendant_cpu_us"]) for row in rows["e"]] == [(3, 3, 350)], rows
+
+
 def _late_logged(late):
     """A samu escape with 5,000 sequential jobs and one more, X, beside them at 1.0-1.1 s (the one overlap, 2 at
     once), X's START and END logged `late` seconds after later-stamped lines."""

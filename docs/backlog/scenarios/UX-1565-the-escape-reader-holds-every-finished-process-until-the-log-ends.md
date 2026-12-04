@@ -76,7 +76,7 @@ dead, or (log open) pending while an unended child may still END. A dead complet
 stale END) or its own late END (CPU to the nearest unreleased ancestor). An exec into a driver after its START was
 swept moves its children's slots into its ancestors' jobs.
 
-### Mutations verified red and reverted (16)
+### Mutations verified red and reverted (17)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -96,6 +96,7 @@ swept moves its children's slots into its ancestors' jobs.
 | D11 | ghosts uncapped | memory, `parents`, 1,238,760 blocks — 1 failed |
 | D12 | no sandbox retired (`range(0)`) | memory, `sandboxes`, 10,799,546 blocks — 1 failed |
 | D13 | a retired root keeps its self-reference | memory, `sandboxes`, 114,509 blocks (gc-timed) — 1 failed |
+| D14 | an exec's ghost not looked up (Codex, PR 371) | a released shell's exec: 4 descendants, CPU None — 1 failed |
 
 Breaker on `953e2d438`: a shell per child held 1,836,067 blocks at 200,000, a sandbox per child 10,599,925. Ghosts
 are now a 4,096 LRU per sandbox; an idle sandbox is read to its end and dropped, rows kept: `parents` 69,720 / 69,719
@@ -107,7 +108,7 @@ The twin fixes one frozen bug: `_gaps` opened a negative gap when a driver start
 orphan), lowering the peak; the twin patches it, the streaming counters never had it. The frozen twin feeds no reused
 pid in STARTs-first order (an END then binds to the successor, END < START) and no auth change in an exec after
 children (approximation 2, declared). Streaming approximations, declared: a process with no END whose children all
-ended reads dead until a child or its END comes (the gap and its slot past the release are lost); one beside a
+ended reads dead until a child, an exec or its END comes (its slot in the gap is lost); one beside a
 driver with no END counts from its first child or END; a line logged past `SLACK` is swept out of order. The 40,000
 clause is 2 s and 8x for 4x, not 1 s: 0.77 s here, and CI clocks move 2x. The read is 1.6x `bf8343552`'s.
 Declared too: a late child of a parent released over 4,096 ghosts before is a root; a line of a sandbox after it was

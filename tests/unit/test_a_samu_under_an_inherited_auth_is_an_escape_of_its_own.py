@@ -86,3 +86,20 @@ def test_a_samu_inside_another_escape_is_that_escapes_row():
 def test_a_samu_under_a_root_handed_no_auth_or_that_ran_nothing_is_no_escape():
     assert _rows([(3, 2, "make", None), (4, 3, "samu", None), (5, 4, "cc", None)], root_auth=None) == []
     assert _rows([(3, 2, "make", POOL), (4, 3, "samu --version", POOL)]) == []
+
+
+def test_a_client_less_driver_reads_as_no_make_in_the_finding():
+    """Its finding names a build driver with no jobserver client running its own width, never a make of its own."""
+    from bga import findings
+
+    fold = pool_escapes.Fold()
+    procs = [(2, 1, "sh -c make", POOL), *SAMU, (5, 4, "samu -C b", POOL), (6, 5, "cc", POOL), (7, 5, "cc", POOL)]
+    for pid, ppid, cmd, auth in procs:
+        fold.start("inv", ("e.bst", pid, ppid, 0.1 * pid, cmd, auth))
+    for pid, *_ in procs[1:]:
+        fold.end("inv", pid, 0.1 * pid + 1.0, 1000)
+    [found] = findings._pool_escape_finding({"jobserver_escapes": fold.escapes()})
+    said = " ".join([found["title"], *found["detail"], found["step"]["text"]])
+    assert "a make of" not in said and "its make joins" not in said, said
+    assert "build driver with no jobserver client running its own width" in found["title"], found["title"]
+    assert "no jobserver client running its own width" in found["detail"][0] and "ninja 1.13" in said, said

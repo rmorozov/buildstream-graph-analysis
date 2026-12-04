@@ -2608,7 +2608,10 @@ def _escape_line(element: str, row: dict) -> str:
         str(row.get('argv')), ""
     )
     parent = (row.get('parent') or {}).get('cmd') or 'no traced parent'
+    pool = 'width' if _escape_kind(row) == 'driver' else 'pool'
     who = f"`{row['cmd'][:80]}` ({width})"
+    if _escape_kind(row) == 'driver':
+        who += ", a build driver with no jobserver client running its own width"
     if row.get('argv') == 'unread':  # UX-1561: no argv names no make, and bga's own nested relay reads the same
         who = "a process whose argv the hook could not read (it may be bga's own relay)"
     cpu = row.get('descendant_cpu_us')
@@ -2629,8 +2632,22 @@ def _escape_line(element: str, row: dict) -> str:
     )
     return (
         f"    {element}: {who}, parent `{parent[:60]}`; "
-        f"{plural(row['descendants'], 'descendant')} under its own pool, {spent}{heaviest}{gain}"
+        f"{plural(row['descendants'], 'descendant')} under its own {pool}, {spent}{heaviest}{gain}"
     )
+
+
+#: UX-1549: a client-less driver (`samu`) under an inherited auth runs its own width; it minted no make's pool.
+_ESCAPE_WHOLE = {
+    'make': "for a make of their own",
+    'driver': "to a build driver with no jobserver client running its own width",
+    'unread': "through a process whose argv the hook could not read",
+}
+
+
+def _escape_kind(row: dict) -> str:
+    if row.get('argv') == 'unread':
+        return 'unread'
+    return 'driver' if row.get('reason') == 'no jobserver client' else 'make'
 
 
 def _pool_escape_finding(report: dict) -> list[dict]:
@@ -2643,24 +2660,33 @@ def _pool_escape_finding(report: dict) -> list[dict]:
     first, row = (named or lines)[0]
     width = f"width {row['width']}" if row.get('width') else "an unknown width"
     count = plural(len(escapes), 'element', shown=f"{len(escapes):,}")
-    makes = len({element for element, _r in named})
-    unread = len({element for element, r in lines if r.get('argv') == 'unread'})
-    own = f"for a make of {'its' if makes == 1 else 'their'} own"
-    if not unread:
-        head, tail = f"{count} left the jobserver pool for a make of their own", ""
-    elif not makes:
-        head, tail = f"{count} left the jobserver pool through a process whose argv the hook could not read", ""
+    kinds = {k: len({e for e, r in lines if _escape_kind(r) == k}) for k in _ESCAPE_WHOLE}
+    present = [k for k in _ESCAPE_WHOLE if kinds[k]]
+    part = {
+        'make': f"for a make of {'its' if kinds['make'] == 1 else 'their'} own",
+        'driver': "to a build driver with no jobserver client",
+        'unread': "with argv unread",
+    }
+    if len(present) == 1:
+        head, tail = f"{count} left the jobserver pool {_ESCAPE_WHOLE[present[0]]}", ""
     else:
-        head, tail = f"{count} left the jobserver pool: {makes:,} {own}", f", {unread:,} with argv unread"
-    title = head + (f" — {first} at {width}" if makes else f" — {first}") + tail
+        head = f"{count} left the jobserver pool: {kinds[present[0]]:,} {part[present[0]]}"
+        tail = "".join(f", {kinds[k]:,} {part[k]}" for k in present[1:])
+    title = head + (f" — {first} at {width}" if named else f" — {first}") + tail
     if len(title) > 100:
         title = head + tail
-    step = (
-        f"Drop the -jN {first}'s build command or Makefile sets, so its make joins the pool it was handed."
-        if named
-        else f"Rerun {first} with /proc mounted and file descriptors to spare: the hook could not open "
-        "/proc/self/cmdline, so it cannot say what minted the pool."
-    )
+    if not named:
+        step = (
+            f"Rerun {first} with /proc mounted and file descriptors to spare: the hook could not open "
+            "/proc/self/cmdline, so it cannot say what minted the pool."
+        )
+    elif _escape_kind(row) == 'driver':
+        step = (
+            f"Build {first} with a driver that reads the jobserver (ninja 1.13 or later) in place of "
+            f"`{row['cmd'][:40]}`, or pin its -j to the pool's width: it cannot read the pool it was handed."
+        )
+    else:
+        step = f"Drop the -jN {first}'s build command or Makefile sets, so its make joins the pool it was handed."
     cpu = [r['descendant_cpu_us'] for _e, r in lines if r.get('descendant_cpu_us') is not None]
     return [
         _finding(

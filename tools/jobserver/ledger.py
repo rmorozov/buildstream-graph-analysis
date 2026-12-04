@@ -169,7 +169,8 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
     the first tick, each tick whose pool differs from the last point, and the last tick) and
     `jobserver_rows_rejected`. One rule, `bga.plane2`'s too: `wait_us`, `pool` and `t_us` are ints and never
     bools, `element` a str, `busy_cores` None or a finite number; any other row of either kind is rejected.
-    """
+    UX-1641: a pass a `LedgerRows` could not read whole publishes `None` figures, `unreadable` in the shares."""
+    failed = _failures(ledger_rows)
     ticks = idle = starved = 0
     waits: dict = {}
     rejected = {"admission_wait": 0, "tick": 0}
@@ -200,6 +201,18 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
         else:
             series.append([t_us, pool])
             tail = None
+    if _failures(ledger_rows) != failed:
+        return {
+            "jobserver_shares": {
+                "tokens_idle_share": None,
+                "tokens_starved_share": None,
+                "ticks": None,
+                "unreadable": "reductions",
+            },
+            "jobserver_admission_wait_by_element": None,
+            "jobserver_pool_series": [],
+            "jobserver_rows_rejected": None,
+        }
     shared = bool(ticks and capacity)
     return {
         "jobserver_shares": {
@@ -661,7 +674,9 @@ def summarize_jobserver_waits(ledger_rows: Iterable, pid_to_element: Optional[di
     relay's is how long its pipe went dry before a parent token refilled it, whether or not make wanted one then.
     `short` counts acquires that read fewer tokens than they wanted (`got < want`). An `acquire` with no `wait_s`
     (a shell or older helper's) is `unmeasured`, one no element owns `unmapped`, one `_wait_row` refuses
-    `malformed`. One streamed pass; its memory grows 8 bytes a measured acquire."""
+    `malformed`. One streamed pass; its memory grows 8 bytes a measured acquire. UX-1641: a pass a `LedgerRows`
+    could not read whole leaves no figure, `unreadable` naming it."""
+    failed = _failures(ledger_rows)
     groups: dict = {}
     unmeasured = unmapped = malformed = 0
     for row in ledger_rows or ():
@@ -684,6 +699,8 @@ def summarize_jobserver_waits(ledger_rows: Iterable, pid_to_element: Optional[di
         group = groups.get(key) or groups.setdefault(key, {"seconds": array("d"), "short": 0})
         group["seconds"].append(wait)
         group["short"] += got < want
+    if _failures(ledger_rows) != failed:
+        return {"by_element": {}, "unmeasured": None, "unmapped": None, "malformed": None, "unreadable": "waits"}
     by_element: dict = {}
     for (element, kind), group in sorted(groups.items()):
         by_element.setdefault(element, {"waits": None, "refill": None})[kind] = _wait_stats(group)
@@ -799,8 +816,9 @@ def summarize_jobserver_tokens_by_element(
 
     UX-1524: one streamed pass - per element a histogram of the tokens acquired, the wrapped pids among its
     tools, and a `_Width`; a second pass collects only a `disordered` element's rows. `ledger_rows` is
-    re-iterable.
+    re-iterable. UX-1641: `(None, None)` when a pass a `LedgerRows` could not read whole.
     """
+    failed = _failures(ledger_rows)
     ledger_rows = _reiterable(ledger_rows)
     tool_pids = tool_pids_by_element or {}
     states, unmapped = _token_states(ledger_rows, pid_to_element, tool_pids)
@@ -809,6 +827,8 @@ def summarize_jobserver_tokens_by_element(
         for element, event, holder, t, tokens in _token_rows(ledger_rows, pid_to_element):
             if element in late:
                 late[element].append((event, holder, t, tokens))
+    if _failures(ledger_rows) != failed:
+        return None, None
     by_element = {
         element: _token_record(
             states.get(element) or ({}, set(), _Width()),

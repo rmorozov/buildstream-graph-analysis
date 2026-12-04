@@ -3274,7 +3274,7 @@ _PRESSURE_FIELDS = (
 # same way, for the same reason.
 _OPENS_HEADER_RE = re.compile(
     r"^OPENS pid=(\d+) element=(\S+)(?: inv=(\S+))? unique=(\d+) dropped=(\d+)"
-    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?$"
+    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?(?: img=([0-9a-f]+))?$"
 )
 
 
@@ -3463,7 +3463,7 @@ class OpensReader:
         match = _OPENS_HEADER_RE.match(raw.rstrip("\r\n"))
         if match is None:
             return 0
-        pid, element, invocation, unique, dropped, _part, relative, dirfd = match.groups()
+        pid, element, invocation, unique, dropped, _part, relative, dirfd, img = match.groups()
         entry = self._keys.get((element, invocation))
         if entry is None:
             entry = self._keys[(element, invocation)] = {
@@ -3480,16 +3480,15 @@ class OpensReader:
         entry["windows"] += 1
         # `dropped`/`relative`/`dirfd` are each a running per-process
         # total the process re-reports in every window, so the largest
-        # value seen for a pid is that pid's total.
+        # value seen for a pid's image is its total. UX-1550: an exec writes
+        # a pid's next image under a new `img`, so a pid's images add; a
+        # fork child's copy of its parent's window carries the parent's.
+        images = entry.setdefault("images", {}).setdefault(pid, {})
+        seen = images.setdefault(img, [0, 0, 0])
         keyed = (("dropped_by_pid", dropped), ("relative_by_pid", relative), ("dirfd_by_pid", dirfd))
-        part, parts, bases = int(_part or 0), entry.setdefault("parts", {}), entry.setdefault("bases", {})
-        if part <= parts.get(pid, -1):  # UX-1550: `part` restarts in the pid's next image (an exec): totals add
-            bases[pid] = {pid_key: entry[pid_key].get(pid, 0) for pid_key, _ in keyed}
-        parts[pid] = part
-        base = bases.get(pid, {})
-        for pid_key, value in keyed:
-            by_pid = entry[pid_key]
-            by_pid[pid] = max(by_pid.get(pid, 0), base.get(pid_key, 0) + int(value or 0))
+        for at, (pid_key, value) in enumerate(keyed):
+            seen[at] = max(seen[at], int(value or 0))
+            entry[pid_key][pid] = sum(image[at] for image in images.values())
         return int(unique)
 
     def finish(self, open_element_overrides: Optional[dict[str, str]] = None) -> dict[str, dict]:

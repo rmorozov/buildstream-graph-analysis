@@ -85,6 +85,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/auxv.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -929,8 +930,18 @@ static unsigned keep_first_in_sandbox(void) {
  * recorded - a process that opened nothing emits no record rather than
  * an empty one that would read as "opened nothing" when it may simply
  * have been killed. */
+/* UX-1550: this image's identity, the kernel's AT_RANDOM bytes: new at each execve, a fork child's its parent's. */
+static uint64_t g_img = 0;
+/* The counters as the last record said them: a count-only open (a dirfd, a dropped path) is a record's news too. */
+static unsigned g_open_said[3];
+
+static int opens_pending(void) {
+    return g_open_unique != 0 || g_open_said[0] != g_open_dropped || g_open_said[1] != g_open_relative ||
+           g_open_said[2] != g_open_dirfd;
+}
+
 static void write_open_record(void) {
-    if (!g_record_opens || g_trace_log == NULL || g_open_unique == 0) {
+    if (!g_record_opens || g_trace_log == NULL || !opens_pending()) {
         return;
     }
     int outer = g_in_hook;
@@ -943,7 +954,7 @@ static void write_open_record(void) {
     /* After the open, so a failed open marks nothing seen; the header goes
      * out even when nothing is left, carrying the process and its counts. */
     g_open_unique = keep_first_in_sandbox();
-    char header[256];
+    char header[280]; /* 256 before `img=` */
     /* UX-57: `part` distinguishes several windows written by one process
      * (see flush_open_window) from several processes. Appended rather
      * than inserted so a reader of older logs, where it is absent, keeps
@@ -951,12 +962,15 @@ static void write_open_record(void) {
      * same reason. */
     int n = snprintf(header, sizeof(header),
                      "OPENS pid=%d element=%s inv=%s unique=%u dropped=%u"
-                     " part=%u relative=%u dirfd=%u\n",
+                     " part=%u relative=%u dirfd=%u img=%016" PRIx64 "\n",
                      (int)g_pid, g_element ? g_element : "unknown",
                      g_invocation ? g_invocation : "none",
                      g_open_unique, g_open_dropped, g_open_part,
-                     g_open_relative, g_open_dirfd);
+                     g_open_relative, g_open_dirfd, g_img);
     if (n > 0 && (size_t)n < sizeof(header)) {
+        g_open_said[0] = g_open_dropped;
+        g_open_said[1] = g_open_relative;
+        g_open_said[2] = g_open_dirfd;
         /* The arena is already newline-separated, so the paths go out
          * as one contiguous block. Each is prefixed by nothing: the
          * parser reads `unique` lines following the header. One writev,
@@ -971,7 +985,7 @@ static void write_open_record(void) {
 /* UX-1550: an exec replaces the image before the destructor runs, so the opens so far are written first and the
  * window emptied (a failed exec writes none twice). A vfork or fork child is not the arena's owner: skipped. */
 static void write_opens_before_exec(void) {
-    if (g_open_unique != 0 && getpid() == g_pid) {
+    if (opens_pending() && getpid() == g_pid) {
         flush_open_window();
     }
 }
@@ -1084,6 +1098,10 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     const char *opens = getenv("BST_TRACE_OPENS");
     g_record_opens = (opens != NULL && opens[0] != '\0');
     g_pid = getpid();
+    const unsigned char *seed = (const unsigned char *)getauxval(AT_RANDOM);
+    if (seed != NULL) {
+        memcpy(&g_img, seed, sizeof(g_img));
+    }
     /* UX-1360: the binary this process runs is a read of whatever staged it - execve opens it in the kernel. */
     if (g_record_opens) {
         char exe[PATH_MAX];

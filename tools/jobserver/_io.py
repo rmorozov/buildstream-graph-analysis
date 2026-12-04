@@ -134,9 +134,9 @@ class Put:
         raise TypeError("a Put is not a count: book .landed, keep .unsent")
 
 
-def _put_tokens(fd: int, n: int) -> Put:
-    """UX-1457: write `n` tokens, resuming after a short write, EINTR or EAGAIN; what landed, and the error
-    that stopped it - returned, never raised, so no caller loses a count to an exception."""
+def _put_tokens(fd: int, n: int, owner=None) -> Put:
+    """UX-1457: write `n` tokens, resuming after a short write, EINTR or EAGAIN; what landed, and the OSError
+    that stopped it - returned, never raised. UX-1650: an interrupt still raises; `owner.unsent` is booked per write."""
     data = memoryview(b"+" * n)
     written = 0
     deadline = time.monotonic() + _PUT_WAIT_S
@@ -150,6 +150,8 @@ def _put_tokens(fd: int, n: int) -> Put:
         except OSError as exc:
             return Put(n, written, exc)
         written += landed
+        if owner is not None:
+            owner.unsent -= landed  # UX-1650: booked before the next write can raise
         if landed == 0 and written < n:
             left = deadline - time.monotonic()
             if left <= 0:
@@ -219,8 +221,7 @@ def _send_home(owner, carried: Optional[int] = None) -> None:
     if not owner.unsent:
         return
     carried = owner.unsent if carried is None else carried
-    put = _put_tokens(owner.global_fd, owner.unsent)
-    owner.unsent = put.unsent
+    put = _put_tokens(owner.global_fd, owner.unsent, owner)
     if put.unsent > carried:
         owner._log({"event": "shortfall", "tokens": put.unsent - carried, "t": time.time()})
 

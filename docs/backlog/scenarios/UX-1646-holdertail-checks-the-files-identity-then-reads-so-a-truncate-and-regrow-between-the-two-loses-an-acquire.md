@@ -41,37 +41,38 @@ The schedule above leaves pid 200 in the tail, or the refresh reads `None`; the 
 
 ## Outcome
 
-The row is worked from the coordinator's line: "`_HolderTail` checks identity then reads, racing" (task file and
-lane 6's pin not on `origin/claude/project-thread-e3ruj1`). `refresh` looked at the opened fd twice: `_same_file`'s
-`fstat` checked the identity, a second `fstat` recorded it (`inode`, `mtime`, the size to read). A cut between the two
-was recorded as the size already read, so the next refresh saw the same size and no restart. `refresh` now takes one
-`fstat` and hands it to `_same_file`; the fault walk's syscall inventory loses its
-`("_HolderTail._same_file", "os.fstat")` row.
+The row was worked from the coordinator's line ("`_HolderTail` checks identity then reads, racing"); its first close
+(one `fstat` per refresh) did not close it. Codex's review of PR #372 at e63b58d3b gave the schedule that still
+loses holders: the tail reads an acquire/release pair, pid 400's acquire is appended, and the contents are replaced
+in place by acquires for pids 200, 300 and 400 just after `_same_file` succeeds. The check had passed on the old
+bytes; the read then took the new file's bytes past the old offset as if they followed the old ones.
+
+`refresh` now keeps the check it made (`last_end`, `last_line`) and the state before the read; after the read it
+`pread`s those bytes again. Changed, the file was replaced between the check and the read: the pre-read state is
+restored, the tail restarts (`restarted`, `forgotten` as for any cut) and reads the file from 0 in the same
+refresh. A replace after the post-read check is caught by the next refresh's check. The `mtime` check is gone
+(UX-1643), so the guard is the scheduled race, not a count of `fstat` calls.
 
 ### The gap, measured
 
 ```text
-$ python3 race.py   # tail read row 1 (60 B); acquire appended; truncate to 60 B after the tail's look - at 4086723cb
-fstat sizes [120, 120, 60]   (open's `regular_file`, `_same_file`, the record)
-next refresh: restarts 0 outstanding {}     # the cut acquire left no trace
+$ python3 -m pytest -q tests/unit/test_the_holder_tail_reads_the_identity_it_checked.py   # audit.py at e63b58d3b
+E   AssertionError: [[400, "", ""]]          # outstanding after the refresh: pids 200 and 300 lost, restarts 0
+1 failed
 ```
 
 ### The close, measured
 
 ```text
 $ python3 -m pytest -q tests/unit/test_the_holder_tail_reads_the_identity_it_checked.py   # this commit
-1 passed in 0.24s
-$ python3 -m pytest -n 2 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py
-93 passed in 2.89s
+1 passed in 0.32s    # this refresh and the next: {200, 300, 400}, restarts 1, forgotten {}; a fresh reader agrees
 ```
 
 ### Mutations
 
 | mutation in `audit.py` | reddened | run |
 |---|---|---|
-| a second `fstat` before the record (the old two looks) | the guard: `restarts` 0, fstat sizes [120, 120, 60] | 1 failed |
+| the post-read check dropped (`if False and check[1] ...`) | the guard: `[[400, "", ""]]` | 1 failed |
+| no `_restore(before)` before the restart | the guard: `forgotten` names pid 400, read past the check | 1 failed |
 
-Reverted from the scratch copy; 1 passed after.
-
-**Deviation.** After UX-1643 removed the `mtime` check the guard counts the looks at the opened fd (2: `regular_file`'s
-and the tail's; a second `fstat` makes 3), not a restart.
+Each reverted from the scratch copy; 1 passed after.

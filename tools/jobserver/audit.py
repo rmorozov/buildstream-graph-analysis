@@ -46,21 +46,13 @@ class _HolderTail:
             with open(self.path, "rb", opener=regular_file) as handle:
                 stat = os.fstat(handle.fileno())  # UX-1646: one look, the identity checked is the one recorded
                 if not self._same_file(handle, stat):
-                    self._forget()
-                    self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
-                    self._dropping = False
-                self.inode, left = stat.st_ino, stat.st_size - self.offset
-                handle.seek(self.offset)
-                carry: list[bytes] = []
-                budget = min(left, _TAIL_MAX)
-                while budget > 0 and (chunk := handle.read(min(_TAIL_CHUNK, budget))):  # UX-1462 review 2: bounded
-                    budget -= len(chunk)
-                    self._take(carry, chunk)
-                if last := _landed_rows(b"".join(carry)):  # UX-1512 review 2: landed through its `}`
-                    for row in last:
-                        self._apply(row)
-                    self._advance(b"".join(carry))
-                self.torn = any(carry) and not last
+                    self._restart()
+                check, before = (self.last_end, self.last_line), self._state()
+                left = self._read(handle, stat)
+                if check[1] and os.pread(handle.fileno(), len(check[1]), check[0] - len(check[1])) != check[1]:
+                    self._restore(before)  # UX-1646 review: replaced between the check and the read - read it whole
+                    self._restart()
+                    left = self._read(handle, os.fstat(handle.fileno()))
                 if left > _TAIL_MAX:  # UX-1528 review: the rest is read by the next refresh; this one is unread
                     self.seen = True
                     return None
@@ -71,6 +63,33 @@ class _HolderTail:
             return None
         self.seen = True
         return self.outstanding
+
+    def _read(self, handle, stat: os.stat_result) -> int:
+        """Apply the rows from `offset` to the size `stat` gave; the bytes left past `offset` then."""
+        self.inode, left = stat.st_ino, stat.st_size - self.offset
+        handle.seek(self.offset)
+        carry: list[bytes] = []
+        budget = min(left, _TAIL_MAX)
+        while budget > 0 and (chunk := handle.read(min(_TAIL_CHUNK, budget))):  # UX-1462 review 2: bounded
+            budget -= len(chunk)
+            self._take(carry, chunk)
+        if last := _landed_rows(b"".join(carry)):  # UX-1512 review 2: landed through its `}`
+            for row in last:
+                self._apply(row)
+            self._advance(b"".join(carry))
+        self.torn = any(carry) and not last
+        return left
+
+    def _restart(self) -> None:
+        self._forget()
+        self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
+        self._dropping = False
+
+    def _state(self) -> tuple:
+        return (self.offset, self.last_line, self.last_end, dict(self.outstanding), dict(self._prior), self.malformed)
+
+    def _restore(self, state: tuple) -> None:
+        self.offset, self.last_line, self.last_end, self.outstanding, self._prior, self.malformed = state
 
     def _take(self, carry: list[bytes], chunk: bytes) -> None:
         """Apply the complete rows of `carry` and `chunk`; a half-written last row waits for its newline in `carry`.

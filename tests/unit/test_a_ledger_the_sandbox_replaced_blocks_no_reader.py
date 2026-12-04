@@ -60,7 +60,7 @@ def test_the_holder_tail_answers_unread(replaced):
 
 
 def test_the_shim_file_scan_reads_nothing(replaced):
-    assert _bounded(lambda: _io._complete_rows(str(replaced), 0), replaced) == ([], 0)
+    assert _bounded(lambda: _io._complete_rows(str(replaced), _io._START), replaced) == ([], _io._START)
 
 
 def test_the_stream_reads_nothing(replaced):

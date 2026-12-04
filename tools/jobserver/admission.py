@@ -8,6 +8,7 @@ import time
 from typing import Optional
 
 from ._io import (
+    _START,
     _STOP_GRACE_S,
     _UNCOUNTED,
     JOBSERVER_BROKER_INTERVAL_S,
@@ -53,7 +54,7 @@ class AdmissionBroker:
         self.median_slack = statistics.median(self.plan.values()) if self.plan else 0
         self.requests_path = requests_path
         self.ledger_path = ledger_path
-        self._requests_read = self._requests_offset = 0  # complete rows; the byte after the last
+        self._requests_read, self._requests_at = 0, _START  # complete rows; where the last ended
         self._pending: list[dict] = []
         # UX-1527: per element, tokens put in its FIFO and not drained never exceed requests no withdraw closed
         self._asked: collections.Counter = collections.Counter()  # element -> requests read, not withdrawn
@@ -76,7 +77,7 @@ class AdmissionBroker:
         _append_row(self.ledger_path, row)
 
     def _scan_requests(self) -> None:
-        rows, self._requests_offset = _complete_rows(self.requests_path, self._requests_offset)
+        rows, self._requests_at = _complete_rows(self.requests_path, self._requests_at)
         _log_malformed(self, "requests", rows)
         for row in rows:
             element, pid = (row.get("element"), row.get("pid")) if row else (None, None)

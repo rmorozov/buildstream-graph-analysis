@@ -13,6 +13,7 @@ _TAIL_CHUNK = 1 << 18
 
 
 _ROW_KEEP = 8192  # token.c's ROW_MAX: a whole row, since a relay's rows share their last 64 bytes
+_LINE_MAX = 1 << 20  # UX-1541: a newline-free run past this is one malformed line, dropped, never held
 
 
 class _HolderTail:
@@ -34,23 +35,24 @@ class _HolderTail:
         self.last_end = 0
         self.outstanding: dict[tuple, tuple[str, int, str]] = {}
         self._prior: dict[tuple, int] = {}  # UX-1532: a reused key's tokens its earlier, unclosed holders owe
+        self.malformed = 0  # UX-1541: lines lost, a run past `_LINE_MAX` among them
+        self._dropping = False  # inside a line past `_LINE_MAX`, read up to its newline and dropped
+        self.forgotten: dict[tuple, dict] = {}  # UX-1642: per holder, open when a replaced ledger restarted the tail
+        self.torn = False  # UX-1536 review: the last read ended inside a line, which a stop's own row would glue
+        self.restarts = 0  # UX-1642 review: every start over - a row landed after the last read is lost with it
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         try:
             with open(self.path, "rb", opener=regular_file) as handle:
-                if not self._same_file(handle):
-                    self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
-                stat = os.fstat(handle.fileno())
-                self.inode, left = stat.st_ino, stat.st_size - self.offset
-                handle.seek(self.offset)
-                carry, budget = b"", min(left, _TAIL_MAX)
-                while budget > 0 and (chunk := handle.read(min(_TAIL_CHUNK, budget))):  # UX-1462 review 2: bounded
-                    budget -= len(chunk)
-                    carry = self._take(carry + chunk)
-                if last := _landed_rows(carry):  # UX-1512 review 2: landed through its `}`
-                    for row in last:
-                        self._apply(row)
-                    self._advance(carry)
+                stat = os.fstat(handle.fileno())  # UX-1646: one look, the identity checked is the one recorded
+                if not self._same_file(handle, stat):
+                    self._restart()
+                check, before = (self.last_end, self.last_line), self._state()
+                left = self._read(handle, stat)
+                if check[1] and os.pread(handle.fileno(), len(check[1]), check[0] - len(check[1])) != check[1]:
+                    self._restore(before)  # UX-1646 review: replaced between the check and the read - read it whole
+                    self._restart()
+                    left = self._read(handle, os.fstat(handle.fileno()))
                 if left > _TAIL_MAX:  # UX-1528 review: the rest is read by the next refresh; this one is unread
                     self.seen = True
                     return None
@@ -62,14 +64,76 @@ class _HolderTail:
         self.seen = True
         return self.outstanding
 
-    def _take(self, chunk: bytes) -> bytes:
-        """Apply `chunk`'s complete rows; a half-written last row waits for its newline, returned."""
-        complete = chunk.rfind(b"\n") + 1
-        for line in chunk[:complete].splitlines():
-            for row in _json_objects(line):
+    def _read(self, handle, stat: os.stat_result) -> int:
+        """Apply the rows from `offset` to the size `stat` gave; the bytes left past `offset` then."""
+        self.inode, left = stat.st_ino, stat.st_size - self.offset
+        handle.seek(self.offset)
+        carry: list[bytes] = []
+        budget = min(left, _TAIL_MAX)
+        while budget > 0 and (chunk := handle.read(min(_TAIL_CHUNK, budget))):  # UX-1462 review 2: bounded
+            budget -= len(chunk)
+            self._take(carry, chunk)
+        if last := _landed_rows(b"".join(carry)):  # UX-1512 review 2: landed through its `}`
+            for row in last:
                 self._apply(row)
-        self._advance(chunk[:complete])
-        return chunk[complete:]
+            self._advance(b"".join(carry))
+        self.torn = any(carry) and not last
+        return left
+
+    def _restart(self) -> None:
+        self._forget()
+        self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
+        self._dropping = False
+
+    def _state(self) -> tuple:
+        return (self.offset, self.last_line, self.last_end, dict(self.outstanding), dict(self._prior), self.malformed)
+
+    def _restore(self, state: tuple) -> None:
+        self.offset, self.last_line, self.last_end, self.outstanding, self._prior, self.malformed = state
+
+    def _take(self, carry: list[bytes], chunk: bytes) -> None:
+        """Apply the complete rows of `carry` and `chunk`; a half-written last row waits for its newline in `carry`.
+        UX-1541: only `chunk` is searched, and `carry` joined once a line completes, so a refresh is linear."""
+        if self._dropping:
+            end = chunk.find(b"\n") + 1
+            self._advance(chunk[: end or len(chunk)])
+            if not end:
+                return
+            self._dropping, chunk = False, chunk[end:]
+        complete = chunk.rfind(b"\n") + 1
+        if not complete:
+            if sum(map(len, carry)) + len(chunk) > _LINE_MAX:  # the run is one malformed line: dropped, counted once
+                self.malformed, self._dropping = self.malformed + 1, True
+                for piece in carry + [chunk]:
+                    self._advance(piece)
+                carry.clear()
+            else:
+                carry.append(chunk)
+            return
+        read = b"".join(carry + [chunk[:complete]])
+        for line in read.splitlines():
+            for row in _json_objects(line):
+                self.malformed += row is None  # UX-1536: named at stop; a malformed line is never resynced
+                self._apply(row)
+        self._advance(read)
+        carry[:] = [chunk[complete:]] if complete < len(chunk) else []
+
+    @property
+    def lost(self) -> int:
+        """UX-1536: ledger lines lost - the malformed ones, and a torn last line, read as one at stop."""
+        return self.malformed + self.torn
+
+    def _forget(self) -> None:
+        """UX-1642: a replaced ledger's rows are not the ones read; the holders read are named, never refilled."""
+        self.restarts += 1
+        for key, (tool, tokens, element) in self.outstanding.items():
+            self.forgotten[key] = {
+                "pid": key[0],
+                **_holder_fields(key),
+                "tool": tool,
+                "tokens": tokens,
+                "element": element,
+            }
 
     def _advance(self, read: bytes) -> None:
         self.offset += len(read)
@@ -80,9 +144,8 @@ class _HolderTail:
                 self.offset - (len(read) - len(text)),
             )
 
-    def _same_file(self, handle) -> bool:
+    def _same_file(self, handle, stat: os.stat_result) -> bool:
         """The inode read before, at least `offset` long, still holding the last row read where it was."""
-        stat = os.fstat(handle.fileno())
         if (self.inode is not None and stat.st_ino != self.inode) or stat.st_size < self.offset:
             return False
         if not self.last_line:
@@ -126,6 +189,13 @@ class _HolderTail:
 def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int, str]]:
     """`_HolderTail`'s holders, read once from the start of `ledger_path`."""
     return _HolderTail(ledger_path).refresh() or {}
+
+
+def _forgotten_fields(holders: _HolderTail) -> dict:
+    """UX-1642: a final row's `restarted` and `forgotten` once the tail started over, else nothing."""
+    if not holders.restarts:
+        return {}
+    return {"restarted": holders.restarts, "forgotten": list(holders.forgotten.values())}
 
 
 def _holder_fields(key: tuple) -> dict:
@@ -275,6 +345,8 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
         if _holder_is_gone(key[0], key[1], key[2], members):
             judged.append((key, held))
     if not judged or holders.refresh() is None:  # a dead process wrote its last row before it died
+        return []
+    if holders.restarts:  # UX-1642 review 3: after a restart the books are unknown; a refund on them can mint
         return []
     return [(key, *held) for key, held in judged if holders.outstanding.get(key) is held]
 

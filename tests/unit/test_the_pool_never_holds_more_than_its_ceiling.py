@@ -540,6 +540,23 @@ def test_a_release_on_a_reused_key_closes_the_newest_hold_in_every_reader(tmp_pa
     assert _open_in_three_readers(tmp_path / "ledger.jsonl", rows) == [{(1, 2)}] * 3
 
 
+_R1 = [("acquire", "b.bst", 2, {}), ("acquire", "a.bst", 1, {}), ("closed", "a.bst", 1, {"of": "a.bst", "seq": 2})]
+_R2 = [("acquire", "", 2, {}), ("acquire", "", 1, {}), ("release", "", 1, {})]
+
+
+@pytest.mark.parametrize("rows", [_R1, _R2], ids=["r1-of", "r2-newest"])
+def test_the_walks_readers_check_holds_on_a_reused_key(tmp_path, monkeypatch, rows):
+    """UX-1585: `Harness.readers_check`, the walk's last check, over UX-1552 F2's r1 (a `closed` row of the newer
+    element) and UX-1583's r2 (a release on a reused pid) - the auditing tail, a fresh one and the summary agree."""
+    harness = _one(tmp_path, monkeypatch, stamped=False)
+    key = {"pid": 5, "inv": "300", "pidns": "pid:[9]", "tool": "make"}
+    with open(harness.ledger, "a", encoding="utf-8") as handle:
+        for t, (event, element, tokens, extra) in enumerate(rows, 1):
+            row = {"event": event, "element": element, "tokens": tokens, "t": 1000.0 + t} | key | extra
+            handle.write(json.dumps(row) + "\n")
+    harness.readers_check()
+
+
 def test_a_closed_rows_token_count_closes_the_same_holds_in_both_readers(tmp_path):
     """UX-1552 (breaker S1, `reuse.py`): one sandbox key, its holder SIGKILLed, its pid reused, then `closed`
     tokens 1 - each reader closes the oldest hold its count covers and keeps the other open."""

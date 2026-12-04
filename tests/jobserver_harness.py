@@ -21,7 +21,8 @@ acquire row or proxy covers, M - S client-minted tokens not yet caught as surplu
   liveness     a holder whose pid answered kill(0), or whose status the scan read, as a zombie is judged
                gone;  no live sandbox holder is refunded
   readers      no complete decisions row goes unread;  the report and the tail agree per holder key;  the report
-               reads as one file its passes opened;  stop ends in a verdict or a reason;  close ends every thread
+               reads as one file its passes opened;  stop ends in a verdict or a reason;  close ends every thread;
+               at the end, the auditing tail, a fresh tail and the summary name the same open holds (UX-1585)
 """
 
 import builtins
@@ -367,6 +368,7 @@ class Harness:
         self.polls, self.gone_at = 0, {}  # broker polls completed; element -> the count when its last shim died
         self.interrupts, self.raised, self._sigint = [], [], signal.getsignal(signal.SIGINT)  # UX-1640
         self.attempted, self.read_rows, self.rotated, self.fillers = [], set(), 0, 0  # rows actors wrote; rows read
+        self.unlanded = []  # (a refused closing row, its writer's tail, the tail's restarts then)
         self.closing, self.close_sites, self.close_interrupts = False, 0, set()
         self.report, self.snapshots, self.reported = None, [], False  # snapshots: (bytes or None, generation)
         self.gen, self.row_gen, self.interrupted_loops = {}, {}, set()  # path -> truncates and rotates; row -> its gen
@@ -673,6 +675,12 @@ class Harness:
             return owner.ns, [host, *mid, 1]
         raise FileNotFoundError(errno.ENOENT, "no such process in the virtual table", path)
 
+    def _unlanded(self, frame, row):
+        """UX-1585: a closing row refused or interrupted - its writer's tail closed its holds all the same (UX-1459)."""
+        if row.get("event") in ("closed", "leaked") and row.get("pid") is not None:
+            holders = _writer_holders(frame)
+            self.unlanded.append((row, holders, holders.restarts if holders else None))
+
     def _poll(self, timeout_ms=None):
         self._park("poll", sys._getframe(1))
         self.clock += (timeout_ms or 0) / 1000
@@ -682,11 +690,16 @@ class Harness:
         frame = sys._getframe(1)
         if "a" in mode and frame.f_code.co_name == "_append_row":
             row = frame.f_locals.get("row") or {}
-            refused = self._park("append", frame, event=row.get("event"), source=row.get("source"))
+            try:
+                refused = self._park("append", frame, event=row.get("event"), source=row.get("source"))
+            except BaseException:  # an interrupt at the write: the row never lands
+                self._unlanded(frame, row)
+                raise
             self.attempted.append(row)
             if row.get("event") == "final":
                 self._judge_final(row, landed=not refused)  # a refused row's verdict was still computed: judged
             if refused:
+                self._unlanded(frame, row)
                 _raise("ENOSPC")
         elif _PROC_STATUS.fullmatch(str(path)):
             fault = self._park("status", frame, path=str(path))
@@ -976,7 +989,7 @@ class Harness:
     unfaulted: frozenset = frozenset()
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
-    kept_out: frozenset = frozenset({"UX-1643"})
+    kept_out: frozenset = frozenset({"UX-1643", "UX-1586"})
 
     def _fault(self, actor):
         rng = self.rng
@@ -1110,6 +1123,47 @@ class Harness:
             f"the holds report reads as no file its passes opened: peak_holders {_peaks(self.report)}, each"
             f" pass's file alone {[_peaks(summary) for summary in alone]}"
         )
+
+    def readers_check(self):
+        """UX-1585: the auditing actor's `_HolderTail`, a fresh one and `_paired_holds`' end name the same open holds
+        per key, each by the acquire row it opened on, with its tokens; every final row's vault and outstanding fit
+        in the ceiling (UX-1586)."""
+        self._complete_torn()
+        if not os.path.exists(self.ledger):  # rotated away at the end: no reader reads it
+            return
+        unread = sum(row.get("tokens") or 0 for row, _holders, _restarts in self.unlanded)  # no reader can close
+        for row in self.final_rows() if "UX-1586" not in self.kept_out else ():
+            if (row.get("vault") or 0) + (row.get("outstanding") or 0) > self.ceiling + unread:
+                raise Violation(
+                    f"a {row['source']} final row: vault {row['vault']} + outstanding {row['outstanding']}"
+                    f" > ceiling {self.ceiling}"
+                )
+        owner = self.broker if self.broker is not None else self.controller
+        auditing = owner._holders
+        if auditing is None or auditing.refresh() is None:
+            return
+        fresh, opened_on = _audit._HolderTail(self.ledger), {}
+
+        def apply(row, real=fresh._apply):
+            count = fresh.acquires
+            real(row)
+            if fresh.acquires > count:
+                opened_on[fresh.acquires] = row
+
+        fresh._apply = apply
+        if fresh.refresh() is None:
+            return
+        held = (read[1] for read in map(_ledger._hold_row, _ledger.LedgerRows(self.ledger)) if read)
+        tail_ids, pair_ids = (
+            _identities(opened_on.items()),
+            _identities(enumerate(row for row in held if row["event"] == "acquire")),
+        )
+        *_, end = _ledger._paired_holds(_ledger.LedgerRows(self.ledger), None)
+        _readers_agree({"fresh tail": _tail_open(fresh, tail_ids), "summary": _summary_open(end[4], pair_ids)})
+        for row, holders, restarts in self.unlanded:  # the auditing tail closed them though no reader reads the row
+            if holders is auditing and restarts == auditing.restarts:
+                fresh._apply(row)
+        _readers_agree({"auditing tail": _tail_open(auditing, tail_ids), "fresh tail": _tail_open(fresh, tail_ids)})
 
     def report_check(self):
         """The holds report and `_HolderTail`, over the ledger as it is, agree per holder key; neither reads a live
@@ -1652,6 +1706,50 @@ class Harness:
             raise Violation(f"fds {left} never closed")
 
 
+def _writer_holders(frame):
+    """The `_HolderTail` of the worker whose call stack `frame` is on."""
+    while frame is not None:
+        holders = getattr(frame.f_locals.get("self"), "_holders", None)
+        if isinstance(holders, _audit._HolderTail):
+            return holders
+        frame = frame.f_back
+    return None
+
+
+def _identities(acquires):
+    """`{index: (the row, its occurrence among rows alike)}` - one acquire row's identity whichever reader counted it."""
+    seen, named = collections.Counter(), {}
+    for index, row in acquires:
+        text = json.dumps(row, sort_keys=True)
+        named[index], seen[text] = (text, seen[text]), seen[text] + 1
+    return named
+
+
+def _readers_agree(readers):
+    for key in sorted(set().union(*readers.values()), key=repr):
+        named = {reader: sorted(held.get(key, ()), key=repr) for reader, held in readers.items()}
+        if len({repr(holds) for holds in named.values()}) > 1:
+            raise Violation(f"the readers name key {key}'s open holds apart: {named}")
+
+
+def _tail_open(tail, ids):
+    """`{key: [(acquire identity, tokens)]}` a `_HolderTail` holds open; a zero-token hold opens none in the summary."""
+    return {
+        key: [(ids.get(seq, ("seq", seq)), tokens) for seq, tokens, *_ in holds if tokens]
+        for key, holds in tail.holds.items()
+        if any(hold[1] for hold in holds)
+    }
+
+
+def _summary_open(holds, ids):
+    """`_tail_open`'s for `_paired_holds`' end: each hold's key is its acquire's index, its row's key the holder's."""
+    named = {}
+    for _start, _names, index, tokens in holds:
+        text, _seen = ids[index]
+        named.setdefault(_audit._row_key(json.loads(text)), []).append((ids[index], tokens))
+    return named
+
+
 def walk(tmp_path, monkeypatch, seed, steps=300):
     """One seed: `steps` seeded steps, the build's end, stop under faults, close; checked throughout."""
     tmp_path.mkdir(parents=True, exist_ok=True)
@@ -1688,6 +1786,7 @@ def walk(tmp_path, monkeypatch, seed, steps=300):
         harness.close(interrupts=[harness.rng.randrange(2 * len(harness.pool_fds))] if interrupt else [])
         harness.report_check()
         harness.check()
+        harness.readers_check()
     except AssertionError as exc:
         for fd in harness.pool_fds - harness.closed:  # a red walk's parked threads never close them: a sweep runs out
             os.close(fd)

@@ -372,6 +372,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [183](round-183.md) | the jobserver's second wave - `UX-1514`, `UX-1515`, `UX-1526`..`UX-1528`, `UX-1531`, `UX-1532` closed; `UX-1512` and `UX-1523` in progress; `UX-1537`..`UX-1540` filed |
 | [184](round-184.md) | the jobserver's third wave - `UX-1512`, `UX-1513`, `UX-1516`, `UX-1522`..`UX-1524`, `UX-1529`, `UX-1530`, `UX-1542`, `UX-1543` closed; `UX-1517` and `UX-1519` open; `UX-1544`..`UX-1551` filed |
 | [186](round-186.md) | lane 2 of seven - `UX-1535`, `UX-1537`, `UX-1558` closed (one commit for `UX-1535` and `UX-1558`); `UX-1590`, `UX-1591` filed; breaker pass 2 at 0 of 2000 / 0 of 20000 / 0 of 1000 re-runs |
+| [188](round-188.md) | lane 4 of the parallel jobserver round - `UX-1525`, `UX-1550`, `UX-1557`, `UX-1564` closed (musl hook, opens before an exec, 64-bit dev:ino, argv over a missing command); `UX-1610`..`UX-1613` filed - four closed, four filed |
 | [190](round-190.md) | the jobserver's lane 5b - `UX-1551`, `UX-1559`, `UX-1560`, `UX-1562`, `UX-1563` closed (the make wrapper scan, linear and parity-checked against make 4.4.1); `UX-1630`..`UX-1632`, `UX-1635` filed |
 | [191](round-191.md) | the jobserver's lane 6 - `UX-1510` and `UX-1640` closed (the harness, with the interrupt, truncate, regrow and rotate faults and five breaker finds pinned); `UX-1641`..`UX-1647` filed |
 

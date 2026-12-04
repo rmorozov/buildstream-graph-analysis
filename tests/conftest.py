@@ -424,6 +424,7 @@ KNOWN_SKIP_REASONS = {
     "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 11),
     # `UX-1560`: /proc unmounted in a mount namespace; the runners that refuse unshare -p refuse this too.
     "unshare cannot unmount /proc on this host": ("a make with no /dev/fd needs a host that can unmount it", 14),
+    "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 3),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
     # `UX-1521`: the guard builds with -z pack-relative-relocs; 0 where the linker lacks it or emits no DT_RELR need.
     "the toolchain cannot link -z pack-relative-relocs": ("the DT_RELR floor guard needs a linker with the flag", 0),

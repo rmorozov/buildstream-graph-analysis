@@ -1139,6 +1139,7 @@ jobs:
 
   prebuilt-portable:
     # UX-1521: the prebuilt hook is built under glibc 2.17 and loaded on 2.28 and 2.31, so its tag is earned.
+    # UX-1525: and under musl 1.2, installed and loaded on Alpine 3.20.
     # A `container:` job would run node actions on glibc 2.17; docker run keeps checkout on the runner.
     runs-on: ubuntu-latest
     steps:
@@ -1166,6 +1167,28 @@ jobs:
             if grep -q 'cannot be preloaded' portable/stderr.txt; then cat portable/stderr.txt; exit 1; fi
             grep -q '^START ' portable/trace.log
           done
+
+      - name: Build the prebuilt wheel inside Alpine (musl)
+        # UX-1525: musl has no symbol versions; the stamp's libc (the hook's DT_NEEDED) and musl version name the tag.
+        run: |
+          set -euo pipefail
+          docker run --rm -e HOME=/tmp -e BGA_HOOK=prebuilt -e OWNER="$(id -u):$(id -g)" \
+            -v "$PWD:/src" -w /src python:3.12-alpine3.20 \
+            sh -c 'set -e; rm -rf build; apk add -q gcc musl-dev; python -m pip install -q build; python -m build --wheel --outdir dist-musl/; chown -R "$OWNER" dist-musl build'
+          ls dist-musl/*-py3-none-musllinux_1_*_x86_64.whl
+          mkdir musl && unzip -p dist-musl/*.whl '*native_trace/prebuilt/hook.so' > musl/hook.so
+
+      - name: The musl wheel installs and its hook records a process on Alpine
+        run: |
+          set -euo pipefail
+          # musl ignores a missing or empty preload silently and fails a glibc one (exit 127), so the START and END rows are read.
+          docker run --rm -v "$PWD/musl:/p" -e LD_PRELOAD=/p/hook.so -e BST_TRACE_LOG=/p/trace.log alpine:3.20 \
+            sh -c 'cat /etc/alpine-release' 2>musl/stderr.txt || { cat musl/stderr.txt; exit 1; }
+          if grep -qE 'cannot be preloaded|Error (loading shared library|relocating)' musl/stderr.txt; then cat musl/stderr.txt; exit 1; fi
+          grep -q '^START .*cmd=cat /etc/alpine-release$' musl/trace.log
+          grep -q '^END .*cmd=cat /etc/alpine-release$' musl/trace.log
+          docker run --rm -v "$PWD/dist-musl:/d:ro" python:3.12-alpine3.20 sh -c 'pip install -q --no-deps --root-user-action=ignore /d/*.whl &&
+            python -c "from bga._tools.native_trace import prebuilt as p; assert all(p.find(n) for n in (\"hook.so\", \"spine\", \"bga-token\"))"'
 
   installed-capture:
     # UX-150: the shape real users deploy in - a wheel built from a

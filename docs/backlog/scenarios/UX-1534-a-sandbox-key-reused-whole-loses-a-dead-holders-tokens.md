@@ -40,8 +40,6 @@ The schedule in `test_1534_...` (a.bst and b.bst bind the vault; b.bst's sandbox
 namespace) refunds the dead holder's 2 and the broker's final row reads balanced; the test flips from expecting
 the `Violation` to asserting vault 3. Mutation: drop the start time from the key (red).
 
-## Outcome
-
 ## Outcome (round 185, 2026-12-04) — 🟢 Done
 
 **Premise:** held — a vault-bound sandbox's reused `(pid, inv, pidns)` closed the dead holder's 2 with no refund.
@@ -54,17 +52,7 @@ $ python3 -m pytest -n 1 -q tests/unit/test_the_pool_never_holds_more_than_its_c
 E   tests.jobserver_harness.Violation: a broker final row names 0 of a 2 shortfall; ...
 ```
 
-### After
-
-```text
-$ python3 -m pytest -n 2 -q tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py
-97 passed in 3.21s
-$ python3 -m tests.jobserver_harness 0 3000
-0 red of 3000
-# track B's two UX-1544 replays (5884e6eb3), copied untracked with `.key[:3]` and the pins flipped
-$ python3 -m pytest -n 1 -q tests/unit/test_a_dead_vault_holders_key_reused_by_the_next_sandbox_leaves_the_books.py
-2 passed in 0.72s
-```
+### After (the walks and test counts are the review's, below)
 
 `_common.sh` reads `/proc/$$/stat` field 22 with builtins and exports `BGA_TOKEN_START=<pid>:<start>`;
 `token.c`, exec'd in that pid, writes `start` on every row only when the pid is its own and the start has no
@@ -104,6 +92,23 @@ process holds (A1). The sandbox pins redden with both separators gone (A1b).
 
 Rejected: dropping the start in `audit._row_key` alone reddens 38 of 121 ("a key no client wrote": the harness
 and the reader disagree), not the claim.
+
+### Breaker (round 185, on 99a3ac233): a live holder in its own time namespace
+
+```text
+$ python3 timens.py unshare --time --boottime 100000 --fork    # brk185/, dash `_common.sh` -> bga-token
+acquire row: {'pid': 22073, 'tokens': 2, 'start': 10272269} host start: 272269
+leaked rows while holder alive: [] alive: True        # at 99a3ac233: [(13617, 2)], vault 3 -> 5 -> 7, ceiling-1 5
+$ python3 -m tests.jobserver_harness 0 3000; python3 -m tests.jobserver_harness 3000 6000
+0 red of 3000
+0 red of 3000
+```
+
+A start proves a reused pid only when read on the auditor's clock: `_same_clock` compares `/proc/<pid>/ns/time` to
+`/proc/self/ns/time`; another namespace or an unreadable link is "cannot tell" (a kernel with none, one clock).
+Pinned in the harness: `test_a_live_holder_in_its_own_time_namespace_is_never_refunded` (`Harness.timens`).
+A8: `_same_clock` always true reddens it, `audit_leaks refunded 2 for ('c', 0), which lost 0`; 1 failed, 119
+passed (timens.py: `[(23656, 2)]`, vault 5).
 
 ### Deviation from the Required Fix
 

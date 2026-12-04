@@ -104,6 +104,7 @@ CALLS = {
 }
 _PROC_STAT = re.compile(r"/proc/(\d+)/stat")
 _PROC_STATUS, _PROC_NS = re.compile(r"/proc/(\d+|self)/status"), re.compile(r"/proc/(\d+)/ns/pid")
+_PROC_TIME, HOST_TIME = re.compile(r"/proc/(\d+)/ns/time"), "time:[4026531834]"  # UX-1534: a time namespace
 UID, OTHER_UID = 1000, 1001
 _WAKES = {"controller": 4, "audit": 1}  # ticks a second; the brokers' 10 is the default
 _QUIET = ("start", "wait", "join")  # sites between steps: no token is in a local variable there
@@ -266,6 +267,7 @@ class Harness:
             self.sandboxes[element].nested = True  # NSpid: host, its parent sandbox's, its own
         self.busy, self.total, self.cpu_script = 0, 0, []  # busy cores / capacity, one per tick
         self.inner, self.next_inner = {}, 100000  # host pid -> the sandbox process it is
+        self.timens = {}  # host pid -> its time namespace, when not the host's (UX-1534)
         self.foreign, self.nondumpable = set(), set()  # host pids of another euid; whose `ns` link is root's
         self.parents = {}  # host pid -> the PPid its status reads, where a test sets one
         self.polls, self.gone_at = 0, {}  # broker polls completed; element -> the count when its last shim died
@@ -459,6 +461,15 @@ class Harness:
     def _readlink(self, path, *args, **kwargs):
         if path == "/proc/self/ns/pid":
             return HOST_NS
+        if path == "/proc/self/ns/time":
+            return HOST_TIME
+        clock = _PROC_TIME.fullmatch(path)
+        if clock is not None:
+            if self._park("readlink", sys._getframe(1), path=path):
+                _raise("EACCES")
+            if int(clock[1]) not in self._host_pids():
+                raise FileNotFoundError(errno.ENOENT, "no such process in the virtual table", path)
+            return self.timens.get(int(clock[1]), HOST_TIME)
         ns = _PROC_NS.fullmatch(path)
         if ns is None:
             return os.readlink(path, *args, **kwargs)

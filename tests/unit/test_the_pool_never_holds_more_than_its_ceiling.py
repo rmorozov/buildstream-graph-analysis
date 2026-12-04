@@ -383,6 +383,22 @@ def test_a_dead_host_holders_pid_held_by_a_live_process_is_refunded(tmp_path, mo
     assert harness.count(harness.vault) == 2
 
 
+def test_a_live_holder_in_its_own_time_namespace_is_never_refunded(tmp_path, monkeypatch):
+    """UX-1534 breaker (`timens.py`: dash, `unshare --time --boottime 100000`): the start a holder read in its own
+    time namespace is shifted by its boottime offset, so the host's reading differs - which proves nothing."""
+    harness = _one(tmp_path, monkeypatch, solo=True)
+    holder = harness.spawn()
+    holder.start += 10_000_000  # its clock's starttime, 100000 s of boottime ahead
+    harness.timens[holder.pid] = "time:[4026532999]"
+    harness.take(holder, 2)
+    harness.acquire(holder)  # alive, holding 2
+    harness.tick("audit")
+    assert _rows(pathlib.Path(harness.ledger), "leaked") == []
+    harness.finish_client(holder)
+    harness.stop()
+    assert harness.count(harness.vault) == harness.controller.pool
+
+
 def test_a_reused_pids_release_closes_its_own_hold_in_both_readers(tmp_path):
     """UX-1534: a `start` apart, the release closes the later process's hold, not the older one's."""
     rows = [
@@ -1219,6 +1235,7 @@ _SITES = {
     ("_holder_is_gone", "os.kill"): (1, PAUSED),
     ("_is_zombie", "open"): (1, PAUSED),
     ("_start_time", "open"): (1, PAUSED),
+    ("_same_clock", "os.readlink"): (2, PAUSED),
     ("PoolController.__init__", "os.cpu_count"): (1, _SETUP),
     ("PoolController.__init__", "os.path.exists"): (2, _SETUP),
     ("PoolController.__init__", "open"): (1, _SETUP),

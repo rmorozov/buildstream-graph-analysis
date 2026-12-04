@@ -418,8 +418,26 @@ def _namespace_unsure(key: tuple) -> bool:
 
 
 def _restarted(key: tuple) -> bool:
-    """UX-1534: a host holder whose pid answers with another start time is another process's now."""
-    return len(key) > 3 and not _namespace_unsure(key) and _start_time(key[0]) not in (key[3], None)
+    """UX-1534: a host holder whose pid answers with another start time, read on this clock, is another's now."""
+    return (
+        len(key) > 3
+        and not _namespace_unsure(key)
+        and _same_clock(key[0])
+        and _start_time(key[0]) not in (key[3], None)
+    )
+
+
+def _same_clock(pid: int) -> bool:
+    """UX-1534 breaker: a start read in another time namespace is shifted by its boottime offset - it proves
+    nothing; an unreadable link is "cannot tell". A kernel with no time namespaces has one clock."""
+    try:
+        own = os.readlink("/proc/self/ns/time")
+    except OSError:
+        return True
+    try:
+        return os.readlink(f"/proc/{pid}/ns/time") == own
+    except OSError:
+        return False
 
 
 #: UX-1460 review 2: set in the sandbox only when an audit refunds wrapper holders - the wrapper's

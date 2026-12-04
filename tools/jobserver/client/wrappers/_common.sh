@@ -75,6 +75,17 @@ if { IFS= read -r bga_stat </proc/$$/stat; } 2>/dev/null; then
     bga_start=${bga_stat%% *}
     case $bga_start in '' | *[!0-9]*) bga_start= ;; esac
 fi
+# `/proc` reads it on this process's time namespace's clock: less its boottime offset, it is the initial one's
+# (USER_HZ is 100 on Linux: `/proc/<pid>/stat`'s ticks); no offsets file, no time namespaces. An offset of
+# part of a tick rounds the start: none is written.
+if [ -n "$bga_start" ] && [ -r /proc/self/timens_offsets ]; then
+    while read -r bga_clock bga_sec bga_nsec; do
+        if [ "$bga_clock" = boottime ]; then
+            bga_start=$((bga_start - bga_sec * 100 - bga_nsec / 10000000))
+            [ $((bga_nsec % 10000000)) -eq 0 ] || bga_start=
+        fi
+    done </proc/self/timens_offsets
+fi
 BGA_TOKEN_START=$$:$bga_start
 export BGA_TOKEN_START
 

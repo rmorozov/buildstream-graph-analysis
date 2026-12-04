@@ -41,7 +41,10 @@ sandbox's pid namespace, so `inv` (the invocation) and `pidns` travel with
 every row that opens or closes it. `UX-1534` (version 5): `start` is the process's
 `/proc/<pid>/stat` starttime, which `_common.sh` reads for `$$` and passes as
 `BGA_TOKEN_START=<pid>:<start>` to the `bga-token` it execs in that pid (another pid's is ignored); a pid and namespace
-both recycled are another holder. A row without `start` (no `/proc`) keys
+both recycled are another holder. `/proc` reads a starttime on its reader's time namespace's
+clock, so the writer and the auditor each subtract their own `/proc/self/timens_offsets`
+boottime offset: every `start` is on the initial namespace's clock (an offset of part of
+a tick: no `start`, and the auditor cannot tell). A row without `start` (no `/proc`) keys
 `(pid, inv, pidns)`. A holder is gone when `kill(pid, 0)`
 finds no process (or finds a zombie, state `Z`, which holds no token), or a host
 holder's pid answers with another `start`, or its

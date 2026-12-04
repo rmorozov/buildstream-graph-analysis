@@ -11,6 +11,7 @@ import ast
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import types
 
@@ -18,6 +19,7 @@ import pytest
 import token_fault
 
 from tests import jobserver_harness
+from tests.jobserver_harness import HOST_TIME
 from tools.jobserver import _io
 from tools.jobserver import audit as audit_mod
 from tools.jobserver import broker as broker_mod
@@ -383,20 +385,31 @@ def test_a_dead_host_holders_pid_held_by_a_live_process_is_refunded(tmp_path, mo
     assert harness.count(harness.vault) == 2
 
 
-def test_a_live_holder_in_its_own_time_namespace_is_never_refunded(tmp_path, monkeypatch):
-    """UX-1534 breaker (`timens.py`: dash, `unshare --time --boottime 100000`): the start a holder read in its own
-    time namespace is shifted by its boottime offset, so the host's reading differs - which proves nothing."""
+def test_an_auditor_in_its_own_time_namespace_reads_starts_on_the_initial_clock(tmp_path, monkeypatch):
+    """UX-1534 breaker 2: `/proc` shifts a starttime by its reader's boottime offset; the audit takes its own off,
+    so a live holder stays and a reused pid's dead one is refunded."""
     harness = _one(tmp_path, monkeypatch, solo=True)
-    holder = harness.spawn()
-    holder.start += 10_000_000  # its clock's starttime, 100000 s of boottime ahead
-    harness.timens[holder.pid] = "time:[4026532999]"
-    harness.take(holder, 2)
-    harness.acquire(holder)  # alive, holding 2
+    harness.boottime = 100_000
+    live = harness.spawn()
+    harness.take(live, 1)
+    harness.acquire(live)
+    dead = _dead_host_holder(harness, 2)
+    harness.spawn(pid=dead.pid)  # alive, another process
     harness.tick("audit")
-    assert _rows(pathlib.Path(harness.ledger), "leaked") == []
-    harness.finish_client(holder)
-    harness.stop()
-    assert harness.count(harness.vault) == harness.controller.pool
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "leaked")] == [2]
+
+
+@pytest.mark.parametrize("reuser", ["another euid", "its own time namespace", "non-dumpable"])
+def test_a_dead_holders_pid_reused_by_a_process_the_audit_cannot_inspect_is_refunded(tmp_path, monkeypatch, reuser):
+    """UX-1534 breaker 2 (`clock.py nobody`, `fneg`): the start, read from the world-readable `stat`, decides alone -
+    no `ns` link of the reuser's, which another euid's or a non-dumpable process refuses."""
+    harness = _one(tmp_path, monkeypatch, solo=True)
+    dead = _dead_host_holder(harness, 2)
+    reuse = harness.spawn(pid=dead.pid)
+    {"another euid": harness.foreign, "non-dumpable": harness.nondumpable}.get(reuser, set()).add(reuse.pid)
+    harness.timens[reuse.pid] = "time:[4026532999]" if reuser == "its own time namespace" else HOST_TIME
+    harness.tick("audit")
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "leaked")] == [2]
 
 
 def test_a_reused_pids_release_closes_its_own_hold_in_both_readers(tmp_path):
@@ -417,8 +430,8 @@ def test_a_reused_pids_release_closes_its_own_hold_in_both_readers(tmp_path):
 ANCESTOR = f"{os.getpid()}:{audit_mod._start_time(os.getpid())}"
 
 
-def _helper_in_sh(tmp_path, prelude):
-    """`bga-token run` exec'd by `sh` after `prelude`, holding 2 tokens until its stdin gets a line."""
+def _helper_in_sh(tmp_path, prelude, wrap=(), launch='exec "$0"'):
+    """`bga-token run` exec'd by `sh` (under `wrap`) after `prelude`, holding 2 tokens until its stdin gets a line."""
     helper = token_fault.build_helper()
     if helper is None:
         pytest.fail("this tree's token.c did not build")
@@ -428,8 +441,40 @@ def _helper_in_sh(tmp_path, prelude):
     os.write(fd, b"++")
     env = {"PATH": os.environ["PATH"], "MAKEFLAGS": f"-j3 --jobserver-auth=fifo:{vault}"}
     env |= {"BST_TRACE_JOBSERVER_LEDGER": str(ledger), "BGA_TOKEN_START": ANCESTOR}
-    script = f'{prelude}; exec "$0" run --tool ninja --cap 2 --budget-ms 1000 -- sh -c "read line"'
-    return ledger, subprocess.Popen(["sh", "-c", script, helper], env=env, stdin=subprocess.PIPE), fd
+    script = f'{prelude}; {launch} run --tool ninja --cap 2 --budget-ms 1000 -- sh -c "read line"'
+    return ledger, subprocess.Popen([*wrap, "sh", "-c", script, helper], env=env, stdin=subprocess.PIPE), fd
+
+
+#: `clock.py fpos`'s namespace: 100000 s of boottime ahead of the initial one.
+TIMENS = ("unshare", "--time", "--boottime", "100000", "--fork")
+
+
+def _can_unshare_time():
+    return (
+        shutil.which("unshare") is not None and subprocess.run([*TIMENS, "true"], capture_output=True).returncode == 0
+    )
+
+
+@pytest.mark.skipif(not _can_unshare_time(), reason="this host cannot make a time namespace (CAP_SYS_ADMIN)")
+@pytest.mark.parametrize("moved", [False, True], ids=["stays", "nsenter-to-the-host-clock"])
+def test_a_wrapper_in_a_time_namespace_writes_its_start_on_the_initial_clock(tmp_path, moved):
+    """UX-1534 breaker 2 (`clock.py fpos`): `_common.sh` takes its boottime offset off the start it reads, so the
+    row's start is the host's reading of that pid - also after the helper moves to another clock (`nsenter`)."""
+    ledger, child, fd = _helper_in_sh(
+        tmp_path,
+        f'. "{COMMON_SH}"',
+        wrap=TIMENS,
+        launch=f'exec {f"nsenter --time=/proc/{os.getpid()}/ns/time " * moved}"$0"',
+    )
+    try:
+        while not _rows(ledger, "acquire"):
+            assert child.poll() is None, "the helper exited before its acquire row"
+        (acquire,) = _rows(ledger, "acquire")
+        host = audit_mod._start_time(acquire["pid"])
+    finally:
+        child.communicate(b"\n", timeout=10)
+        os.close(fd)
+    assert abs(acquire["start"] - host) <= 1, (acquire["start"], host)
 
 
 @pytest.mark.parametrize("prelude", [":", "export BGA_TOKEN_START=$$:0123", "export BGA_TOKEN_START=$$:"])
@@ -1216,7 +1261,7 @@ _CLOSE = "patched to record the close: no token moves at one"
 #: Every syscall-shaped call in the actor modules - `os.*`, `fcntl.*`, `select.*`, `open` - by (qualname, call): how
 #: many, and how the walk meets it. A site not named here, or named with another count, is red.
 _SITES = {
-    ("<module>", "os.sysconf"): (1, "import time: a constant"),
+    ("<module>", "os.sysconf"): (2, "import time: a constant"),
     ("open_jobserver", "os.path.join"): (1, _PATH),
     ("open_jobserver", "os.mkfifo"): (1, _SETUP),
     ("open_jobserver", "os.open"): (1, _SETUP),
@@ -1257,7 +1302,7 @@ _SITES = {
     ("_holder_is_gone", "os.kill"): (1, PAUSED),
     ("_is_zombie", "open"): (1, PAUSED),
     ("_start_time", "open"): (1, PAUSED),
-    ("_same_clock", "os.readlink"): (2, PAUSED),
+    ("_boottime_ticks", "open"): (1, PAUSED),
     ("PoolController.__init__", "os.cpu_count"): (1, _SETUP),
     ("PoolController.__init__", "os.path.exists"): (2, _SETUP),
     ("PoolController.__init__", "open"): (1, _SETUP),

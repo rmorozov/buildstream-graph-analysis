@@ -426,26 +426,34 @@ def _namespace_unsure(key: tuple) -> bool:
 
 
 def _restarted(key: tuple) -> bool:
-    """UX-1534: a host holder whose pid answers with another start time, read on this clock, is another's now."""
-    return (
-        len(key) > 3
-        and not _namespace_unsure(key)
-        and _same_clock(key[0])
-        and _start_time(key[0]) not in (key[3], None)
-    )
-
-
-def _same_clock(pid: int) -> bool:
-    """UX-1534 breaker: a start read in another time namespace is shifted by its boottime offset - it proves
-    nothing; an unreadable link is "cannot tell". A kernel with no time namespaces has one clock."""
-    try:
-        own = os.readlink("/proc/self/ns/time")
-    except OSError:
-        return True
-    try:
-        return os.readlink(f"/proc/{pid}/ns/time") == own
-    except OSError:
+    """UX-1534: a host holder whose pid answers with another start time, both on the initial time namespace's
+    clock, is another process's now."""
+    if len(key) <= 3 or _namespace_unsure(key):
         return False
+    start, offset = _start_time(key[0]), _boottime_ticks()
+    return start is not None and offset is not None and start - offset != key[3]
+
+
+#: `/proc/<pid>/stat`'s clock ticks a second (USER_HZ).
+CLK_TCK = os.sysconf("SC_CLK_TCK")
+
+
+def _boottime_ticks() -> Optional[int]:
+    """UX-1534 breaker: `/proc` reads a starttime on its reader's time namespace's clock - this process's boottime
+    offset, in ticks; 0 on a kernel with no time namespaces, None when unreadable or not whole ticks (the
+    kernel rounds the offset start, not the start alone)."""
+    try:
+        with open("/proc/self/timens_offsets", encoding="utf-8") as handle:
+            for line in handle:
+                name, seconds, nanoseconds = line.split()
+                if name == "boottime":
+                    tick = 10**9 // CLK_TCK
+                    return None if int(nanoseconds) % tick else int(seconds) * CLK_TCK + int(nanoseconds) // tick
+    except FileNotFoundError:
+        return 0
+    except (OSError, ValueError):
+        return None
+    return 0
 
 
 #: UX-1460 review 2: set in the sandbox only when an audit refunds wrapper holders - the wrapper's

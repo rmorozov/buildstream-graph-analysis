@@ -268,6 +268,7 @@ class Harness:
         self.busy, self.total, self.cpu_script = 0, 0, []  # busy cores / capacity, one per tick
         self.inner, self.next_inner = {}, 100000  # host pid -> the sandbox process it is
         self.timens = {}  # host pid -> its time namespace, when not the host's (UX-1534)
+        self.boottime = 0  # the auditors' own boottime offset, seconds: /proc reads starts on their clock
         self.foreign, self.nondumpable = set(), set()  # host pids of another euid; whose `ns` link is root's
         self.parents = {}  # host pid -> the PPid its status reads, where a test sets one
         self.polls, self.gone_at = 0, {}  # broker polls completed; element -> the count when its last shim died
@@ -469,6 +470,8 @@ class Harness:
                 _raise("EACCES")
             if int(clock[1]) not in self._host_pids():
                 raise FileNotFoundError(errno.ENOENT, "no such process in the virtual table", path)
+            if int(clock[1]) in self.nondumpable or self._stat(f"/proc/{clock[1]}").st_uid != UID:
+                _raise("EACCES")  # ptrace access refused, as for its `ns/pid`
             return self.timens.get(int(clock[1]), HOST_TIME)
         ns = _PROC_NS.fullmatch(path)
         if ns is None:
@@ -558,9 +561,12 @@ class Harness:
 
     def _proc(self, path):
         """`/proc/<pid>/stat` from the virtual process table: `Z` for a zombie, `S` for a live pid."""
+        if path == "/proc/self/timens_offsets":
+            return io.StringIO(f"monotonic           0         0\nboottime  {self.boottime:>18}         0\n")
         proc = _PROC_STAT.fullmatch(path)
         pid = int(proc[1]) if proc else None
-        tail = f"1 1 0 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 {self.starts.get(pid, 0)}"  # field 22: when it started
+        start = self.starts.get(pid, 0) + 100 * self.boottime  # field 22, on the reader's clock
+        tail = f"1 1 0 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 {start}"
         if pid in self._zombie_pids():
             return io.StringIO(f"{pid} (sh) Z {tail}")
         if pid in self._host_pids():

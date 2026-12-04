@@ -55,24 +55,19 @@ E   tests.jobserver_harness.Violation: a broker final row names 0 of a 2 shortfa
 ### After (the walks and test counts are the review's, below)
 
 `_common.sh` reads `/proc/$$/stat` field 22 with builtins and exports `BGA_TOKEN_START=<pid>:<start>`;
-`token.c`, exec'd in that pid, writes `start` on every row only when the pid is its own and the start has no
-leading zero (9 lines). `audit._row_key` and `ledger._holder_key` key `(pid, inv, pidns, start)`, or the old
-three without one; `_holder_fields` repeats it; `_gone_holders` also judges a host holder gone when its pid
-answers with another start (`_restarted`). The harness client writes its start (`stamped`; the walk's odd seeds
+`token.c` writes `start` only when the pid is its own and the start has no leading zero (9 lines).
+`audit._row_key` and `ledger._holder_key` key `(pid, inv, pidns, start)`, or the old three without one;
+`_holder_fields` repeats it; `_gone_holders` also judges a host holder gone when its pid answers with another
+start (`_restarted`). The harness client writes its start (`stamped`; the walk's odd seeds
 write none); the UX-1532/1533 schedules run `stamped=False`. Protocol version 5; `BGA_TOKEN_START` has its row
 in `docs/guides/cli.md`.
 
 ### Review hold (verifier F3, F4; re-measured after merging track B, 121 tests in the two files)
 
 ```text
-# F4 at 599318655: r3.py (an inherited start), r7.py (`BGA_TOKEN_START=0123`), scratchpad p/
-row pid 2201 start 73067 real start 73095 alive True
-judged gone while alive: [((2201, '', 'pid:[4026531836]', 73067), 'ninja', 2, '')]
-file 0123 rc 0 vault back 2 start fields ['BAD JSON: ,"start":0123,"element', 'BAD JSON: ...']
-# after: r3 `start None`, `judged gone while alive: []`; r7 every start field `absent`
-$ python3 -m tests.jobserver_harness 0 4500; python3 -m tests.jobserver_harness 4500 9000
-0 red of 4500
-0 red of 4500
+# F4 at 599318655, scratchpad p/: r3.py (inherited start) `judged gone while alive: [((2201, ...73067), ...)]`;
+# r7.py (`0123`) `start fields ['BAD JSON: ,"start":0123,...']`. After: r3 `[]`; r7 every start `absent`
+$ python3 -m tests.jobserver_harness 0 4500; python3 -m tests.jobserver_harness 4500 9000   # 0 red of 4500, twice
 ```
 
 F3: after `UX-1552`, a start-less reused sandbox key keeps the dead hold too, so `stamped=False` alone no longer
@@ -90,25 +85,34 @@ process holds (A1). The sandbox pins redden with both separators gone (A1b).
 | A6 | `token.c` takes any pid's start | `test_the_real_helper_writes_no_start_it_cannot_vouch_for[:]`; 1 failed, 120 passed |
 | A7 | `token.c` takes a leading zero | `..._cannot_vouch_for[export BGA_TOKEN_START=$$:0123]`; 1 failed, 120 passed |
 
-Rejected: dropping the start in `audit._row_key` alone reddens 38 of 121 ("a key no client wrote": the harness
-and the reader disagree), not the claim.
+### Breakers (round 185): every start on the initial time namespace's clock
 
-### Breaker (round 185, on 99a3ac233): a live holder in its own time namespace
+`/proc/<pid>/stat` reads a start on its *reader's* boottime clock. `_common.sh` and `audit._restarted` each
+subtract their own `/proc/self/timens_offsets` boottime offset (no file: 0; part of a tick: no start / "cannot
+tell"). CLK_TCK: the auditor reads `os.sysconf("SC_CLK_TCK")` (`getconf CLK_TCK`: 100); the shell has no sysconf
+and takes USER_HZ, 100 on every Linux userland. `token.c`'s `<getpid()>:<digits, no leading zero>` check is
+unchanged: the shifted start is still the writer's pid and digits.
 
 ```text
-$ python3 timens.py unshare --time --boottime 100000 --fork    # brk185/, dash `_common.sh` -> bga-token
-acquire row: {'pid': 22073, 'tokens': 2, 'start': 10272269} host start: 272269
-leaked rows while holder alive: [] alive: True        # at 99a3ac233: [(13617, 2)], vault 3 -> 5 -> 7, ceiling-1 5
-$ python3 -m tests.jobserver_harness 0 3000; python3 -m tests.jobserver_harness 3000 6000
-0 red of 3000
+$ python3 clock.py fpos|fneg|nobody    # brk185b/: live holder timens->host, pid reused in a timens, uid 65534
+               at d792eb0a4                          after
+fpos    vault 5 -> 7 after give-back (ceiling-1 5)   leaked [], alive True, vault 5 after give-back
+fneg    leaked [], vault 3 (want 5)                   leaked [[17290, 2]], vault 5
+nobody  leaked [], vault 3 (want 5)                   leaked [[17296, 2]], vault 5
+$ python3 -m tests.jobserver_harness 0 3000
 0 red of 3000
 ```
 
-A start proves a reused pid only when read on the auditor's clock: `_same_clock` compares `/proc/<pid>/ns/time` to
-`/proc/self/ns/time`; another namespace or an unreadable link is "cannot tell" (a kernel with none, one clock).
-Pinned in the harness: `test_a_live_holder_in_its_own_time_namespace_is_never_refunded` (`Harness.timens`).
-A8: `_same_clock` always true reddens it, `audit_leaks refunded 2 for ('c', 0), which lost 0`; 1 failed, 119
-passed (timens.py: `[(23656, 2)]`, vault 5).
+Pinned: `test_an_auditor_in_its_own_time_namespace_reads_starts_on_the_initial_clock` (`Harness.boottime`),
+`..._pid_reused_by_a_process_the_audit_cannot_inspect_is_refunded[another euid|its own time namespace|non-dumpable]`
+(the harness's `ns/time` readlink is EACCES for a foreign or non-dumpable pid), and
+`test_a_wrapper_in_a_time_namespace_writes_its_start_on_the_initial_clock[stays|nsenter-to-the-host-clock]`
+(real `unshare --time`; skipped without CAP_SYS_ADMIN).
+
+| # | mutation | reddened |
+|---|---|---|
+| A8 | `_common.sh` drops its offset subtraction | both `..._writes_its_start_on_the_initial_clock`; 2 failed, 126 passed |
+| A9 | `_restarted` drops the auditor's (`start != key[3]`) | the auditor test, `refunded 1 for ('c', 0), which lost 0`; 1 failed, 127 passed |
 
 ### Deviation from the Required Fix
 
@@ -116,7 +120,3 @@ The start is read by `_common.sh`, not by `token.c`: a `/proc/self/stat` read in
 the relay's SIGKILL-window test (`test_a_makes_own_width_is_a_ceiling_inside_the_pool.py`) counts as a step.
 A sandbox holder's liveness still reads the namespace scan, which carries no start.
 
-```text
-$ make lint
-1199 files already formatted
-```

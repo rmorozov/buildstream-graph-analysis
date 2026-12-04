@@ -58,13 +58,16 @@ $ python3 -m pytest -q tests/unit/test_a_dead_zero_token_holder_is_closed.py
 `leaks`, `tokens_refilled` and `_refills_by_cause` count nothing for it. The audit reads `closed` rows the same way
 it reads a sandbox exit's rows. A second pass writes no second row.
 
-### Mutations verified red and reverted (1)
+### Mutations verified red and reverted (2)
 
 | # | mutation | reddened |
 |---|---|---|
-| A1 | the controller's `if not tokens:` close skipped (`if False:`), so the `continue` is back | `test_a_dead_zero_token_holder_leaves_no_holder_after_one_pass`, 1 |
+| A1 | the controller's `if not tokens:` branch skipped (`if False:`) | `...after_one_pass[controller]`, 1 |
+| A2 | the broker's `if not tokens:` branch skipped (`if False:`) | `...after_one_pass[broker]`, 1 |
 
-The broker's copy of the close is held by no unit test of its own. The harness walk reaches it.
+The row's own mutation, "restore the `continue`", is an equivalent mutant: a 0-token refund lands 0 and meets the
+old `if not landed: continue`. The blind verifier found that the broker's copy had no guard and the walk never
+reached it, so the guard is now parametrized over both auditors.
 
 ### Deviation from the Required Fix
 

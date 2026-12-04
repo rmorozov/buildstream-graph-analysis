@@ -219,7 +219,11 @@ saying which (`own pool`, `no jobserver client`). `tools/native_trace/pool_escap
 parent, its subtree's CPU and a saving bound; with no N, `width_used` is the most jobs seen at once (the children
 of a driver named `make`, `gmake`, `ninja`, `ninja-build`, `samu` or `samurai`, each to its subtree's last END; a
 recipe shell is none while a driver under it lives, its slot that one's implicit token, but its own other children
-beside that driver are jobs, `UX-1556`). make 4.4.1 and 4.3 print `-jN forced in submake:
+beside that driver are jobs, `UX-1556`), and `longest_job_us`, its longest childless process inside its life (`UX-1566`). The reader streams: each
+sandbox's STARTs, ENDs and execs are swept in time order 1 s behind its newest line into live counters (a process's
+slot and driver cover, each ancestor's jobs and leaves at once), and a dead subtree is released into its parent's
+sums, so it holds the live processes, not the run's (`UX-1565`). A process with no END yet counts once the log
+decides it (its END, a child, or a descendant's END); a late child of a released process finds its ghost. make 4.4.1 and 4.3 print `-jN forced in submake:
 resetting jobserver mode.` (or `in makefile`); 4.2.1 prints `-jN forced in submake: disabling jobserver
 mode.` and keeps a Makefile's `MAKEFLAGS += -jN` in the pool (`UX-1542`). A relay's pipe, the `subpool` of
 its ledger rows, is inside the pool at its rows' `width` (`UX-1543`); so is the pipe a relay's make child

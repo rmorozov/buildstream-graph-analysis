@@ -67,23 +67,28 @@ it on its `stat` alone. `work` is this tree, `nocache` it with the identity look
 
 ```text
 -- 1000 root sleeps, auditor 65534, no sandbox
-work    first cpu  14.27 ms  then cpu   2.02 ms        # 1.1x base
+work    first cpu  14.27 ms  then cpu   2.02 ms        # 1.1x base, one round
 -- 1000 root sleeps, a 65534 sandbox, auditor 65534
 base    first cpu   1.42 ms  then cpu   1.33 ms
 head    first cpu  31.17 ms  then cpu  32.10 ms
 nocache first cpu  16.14 ms  then cpu  14.14 ms        # the status read alone: 10.6x base
-work    first cpu  13.77 ms  then cpu   1.78 ms        # 1.3x base
+work    first cpu  13.77 ms  then cpu   1.78 ms        # 1.34x base
 -- the same, auditor root
 base    first cpu   2.64 ms  then cpu   1.72 ms
 head    first cpu  11.39 ms  then cpu  10.12 ms
 work    first cpu  11.90 ms  then cpu   1.73 ms        # 1.0x base
 102 /proc entries, auditor 65534: base 0.14 ms  head 2.41 ms  work 0.24 ms (first 1.43 ms)
+-- 1000 root sleeps, auditor 65534, no sandbox, three rounds at 1d59245b (with the UX-1581 review's mount id)
+base    first cpu   1.85 ms  then cpu   1.73 ms     work    first cpu  15.45 ms  then cpu   2.44 ms   # 1.41x
+base    first cpu   1.88 ms  then cpu   1.70 ms     work    first cpu  15.22 ms  then cpu   2.34 ms   # 1.38x
+base    first cpu   1.82 ms  then cpu   1.69 ms     work    first cpu  14.00 ms  then cpu   1.93 ms   # 1.14x
 $ python3 -m tests.jobserver_harness 0 3000
-1 red of 3000            # seed 2356, books sum to 10, pool 9 - red at 02686548f too
+1 red of 3000            # seed 2356, books sum to 10, pool 9 - red at 02686548f too (UX-1650)
 ```
 
-The first scan after the auditor starts pays one status read per other-euid entry (14 ms per 1000); a scan after
-it pays a `stat`. The guard counts reads through the injectable `open`/`os`, never time: a host entry of another
+A scan after the first pays a `stat` per entry: steady state 1.1-1.4x base here, and the round-195 verifier read
+1.33-1.43x over three interleaved runs of 1000 root sleeps and 1.2x of 8000. The first scan after the auditor
+starts pays one status read per other-euid entry: 14-15.5 ms per 1000, 8x base here, 6-7x the verifier's. The guard counts reads through the injectable `open`/`os`, never time: a host entry of another
 euid is one status read, then none; the namespace's entries are read in full every scan.
 
 ### Mutations verified red and reverted (4, of `-k "1582 or 1547 or 1523 or 1581"`, 51 tests)
@@ -97,6 +102,9 @@ euid is one status read, then none; the namespace's entries are read in full eve
 
 `UX-1547`'s A1 (the uid filter restored), S and S2 still redden 22, 3 and 1 of the same 51.
 
-**Deviation:** the decided per-scan NSpid read alone measured 10.6x base (`nocache`), so a found-above entry is
-remembered by its stat identity across scans (module state, `_SHALLOW`); the root path takes the same skip.
+**Deviation:** the first scan is not within 2x - 6-8x base, one status read per other-euid entry; a long-lived
+auditor (the broker's, the controller's) pays it once. The decided per-scan NSpid read alone measured 10.6x base
+every scan (`nocache`), so a found-above entry is remembered by its stat identity across scans (module state,
+`_SHALLOW`); the root path takes the same skip. The fixture's Uid fields differ, so the fsuid's index reddens
+`[own]` when moved to the real uid (1 failed).
 `_scan_one` is the cache over `_read_entry` (the old body; its `_SITES` row renamed) and `_depth_at_most`.

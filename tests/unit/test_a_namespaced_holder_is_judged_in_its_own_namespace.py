@@ -351,7 +351,8 @@ def _counted_scan(tmp_path, monkeypatch, euid, reuse=None):
     pid 300 pid 7 of `pid:[999]` after the first."""
     proc = _fake_proc(tmp_path, {201: ("pid:[999]", 1), 205: ("pid:[999]", 5)})
     me = os.getuid() + (euid == "other")
-    (proc / "self" / "status").write_text(f"State:\tR\nNSpid:\t100\nUid:\t{me}\t{me}\t{me}\t{me}\n")
+    real = os.getuid() + 2  # real, effective, saved: none the fsuid, which alone decides
+    (proc / "self" / "status").write_text(f"State:\tR\nNSpid:\t100\nUid:\t{real}\t{real}\t{real}\t{me}\n")
     for pid in range(300, 400):
         (proc / str(pid) / "ns").mkdir(parents=True)
         (proc / str(pid) / "ns" / "pid").symlink_to(os.readlink("/proc/self/ns/pid"))

@@ -30,7 +30,6 @@ class _HolderTail:
         self.path = path
         self.offset = 0
         self.inode: Optional[int] = None
-        self.mtime: Optional[int] = None  # UX-1642 review: at the last read
         self.seen = False  # UX-1528: the path existed at some open, read or not
         self.last_line = b""  # the last row read, up to `_ROW_KEEP` bytes of it, ending at `last_end`
         self.last_end = 0
@@ -50,7 +49,7 @@ class _HolderTail:
                     self._forget()
                     self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
                     self._dropping = False
-                self.inode, self.mtime, left = stat.st_ino, stat.st_mtime_ns, stat.st_size - self.offset
+                self.inode, left = stat.st_ino, stat.st_size - self.offset
                 handle.seek(self.offset)
                 carry: list[bytes] = []
                 budget = min(left, _TAIL_MAX)
@@ -130,8 +129,6 @@ class _HolderTail:
         """The inode read before, at least `offset` long, still holding the last row read where it was."""
         if (self.inode is not None and stat.st_ino != self.inode) or stat.st_size < self.offset:
             return False
-        if stat.st_size == self.offset and self.mtime is not None and stat.st_mtime_ns != self.mtime:
-            return False  # UX-1642 review: an append-only file changed and no longer: what landed was cut away
         if not self.last_line:
             return True
         handle.seek(self.last_end - len(self.last_line))

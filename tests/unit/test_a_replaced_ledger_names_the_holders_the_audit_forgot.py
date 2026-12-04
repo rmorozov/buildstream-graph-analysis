@@ -78,8 +78,9 @@ def test_a_ledger_never_replaced_names_no_restart(tmp_path):
     assert (final["balanced"], final["unknown"], "restarted" in final) == (True, None, False), final
 
 
-def test_a_row_cut_away_before_the_tail_read_it_still_makes_the_books_unknown(tmp_path):
-    """The verifier's order (harness seed 259): the tail reads the empty ledger, an acquire lands and is cut away."""
+def test_a_restart_with_no_holder_open_still_makes_the_books_unknown(tmp_path):
+    """The verifier's order (harness seed 259), rotated: the tail reads the empty ledger, an acquire lands, and the
+    ledger is replaced by an empty file before the tail reads it - no holder was open, the restart still counts."""
     _fifo, vault, _ = _io.open_jobserver(WIDTH, str(tmp_path))
     ledger = tmp_path / "ledger.jsonl"
     paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem"), "broker_owns_audit": False}
@@ -89,7 +90,8 @@ def test_a_row_cut_away_before_the_tail_read_it_still_makes_the_books_unknown(tm
     wrapper.wait()
     assert len(_io._read_tokens(vault, 2)) == 2
     assert _io._append_row(str(ledger), {"event": "acquire", "tool": "cc", "pid": wrapper.pid, "tokens": 2, "t": 1.0})
-    os.truncate(ledger, 0)
+    (tmp_path / "next").write_bytes(b"")
+    os.replace(tmp_path / "next", ledger)
     controller.stop()
     final = _final(ledger, "controller")
     assert (final["balanced"], final["unknown"], final["restarted"]) == (None, _io._FORGOTTEN, 1), final

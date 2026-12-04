@@ -221,7 +221,7 @@ class PoolController:
         if ledger_path:
             open(ledger_path, "w", encoding="utf-8").close()  # truncate/create
         if self._holders is not None:
-            self._holders.refresh()  # UX-1643: the tail knows the file from its start, so an erased row is a cut
+            self._holders.refresh()  # UX-1643: the tail knows the inode from its start, so a rotate is a cut
         os.set_blocking(fd, False)  # a withdrawal must never block on a client
 
     def _sample_busy_cores(self) -> Optional[float]:

@@ -6,7 +6,7 @@ its `dev:ino` differs from the root's (both resolved), else when its word differ
 ancestor's that resolved (a plain recipe's fds are closed; a `9,9` re-export is the same pipe). The
 **escape** is the process that minted that foreign pool (the parent of the outermost foreign process),
 or a make whose argv carries `-jN` (N > 1) or a bare `-j` beside the root's auth: a bare `-j` hands its
-children no auth. Its descendants are its whole subtree. A relay's pipe (UX-1543: its ledger rows'
+children no auth; or a driver with no jobserver client (samurai, UX-1549) under it. Its descendants are its whole subtree. A relay's pipe (UX-1543: its ledger rows'
 `subpool`, or the pipe a relay's make child carries) is inside the pool, and no process on it escapes by its
 argv. argv is read framed when the START says `argv=` (UX-1554), its width unknown when cut. Pure: the
 tracer feeds it parsed heads and the relays' rows.
@@ -29,8 +29,12 @@ _LOADER_VALUE_OPTIONS = frozenset(
 )
 _LOADER = re.compile(r"^ld(-linux)?[-.\w]*\.so(\.\d+)*$")
 _MAKES = frozenset({"make", "gmake"})
+#: Drivers with no jobserver client (UX-1549): under an inherited auth each runs its own width.
+_NO_CLIENT = frozenset({"samu", "samurai"})
 #: Build drivers by their own name (UX-1556): CMake's `ninja-build`, samurai's `samu`; each child is one job.
-_DRIVERS = _MAKES | {"ninja", "ninja-build", "samu", "samurai"}
+_DRIVERS = _MAKES | _NO_CLIENT | {"ninja", "ninja-build"}
+#: An escape row's `reason`: it minted a pool of its own, or it is a driver that cannot read the one it was handed.
+OWN_POOL, NO_CLIENT = "own pool", "no jobserver client"
 _CLOSED = re.compile(r"^-\d+,-\d+$")
 _DIGITS = re.compile(r"^[0-9]+\Z")  # `$` matches before a final newline: `-j8<NL>` is no width to make
 _SIGNED = re.compile(r"^\+[0-9]")
@@ -266,18 +270,27 @@ def _foreign(proc, subpools=None) -> bool:
     return _foreign(ref, subpools) or proc["word"] != ref["word"]
 
 
+def _no_client(proc) -> bool:
+    argv = program_argv(proc["cmd"], proc["framing"])
+    return bool(argv) and os.path.basename(argv[0]) in _NO_CLIENT
+
+
 def _minters(procs: list, subpools=None) -> dict:
-    """The non-foreign parent of each outermost foreign process, and each make with its own width."""
+    """`{id: (escape, reason)}`: the non-foreign parent of each outermost foreign process, each make with its own
+    width, and each client-less driver under the root's auth that ran a child."""
     minted: dict = {}
     for proc in procs:
         if _foreign(proc, subpools):
             minter = proc["parent"]
             if not _foreign(minter, subpools):
-                minted[id(minter)] = minter
-        elif proc["root"]["word"] is not None and proc["word"] is not None:
+                minted[id(minter)] = (minter, OWN_POOL)
+            continue
+        if proc["root"]["word"] is not None and proc["children"] and _no_client(proc):  # `samu --version` ran none
+            minted.setdefault(id(proc), (proc, NO_CLIENT))
+        if proc["root"]["word"] is not None and proc["word"] is not None:
             on_relay = proc["ident"] is not None and proc["ident"] in (subpools or {})  # its width is the relay's
             if not on_relay and is_make(proc["cmd"], proc["framing"]) and width(proc["cmd"], proc["framing"]):
-                minted[id(proc)] = proc
+                minted[id(proc)] = (proc, OWN_POOL)
     return minted
 
 
@@ -399,7 +412,7 @@ def _classify(procs: list, subpools=None) -> list:
     rows = []
     subpools = {**(subpools or {}), **_relayed(procs)}
     slots = _slots(procs)
-    for minter in _minters(procs, subpools).values():
+    for minter, reason in _minters(procs, subpools).values():
         under = _subtree(minter)
         parent = minter["parent"]
         measured = [p for p in under if p["cpu_us"] is not None]
@@ -413,6 +426,7 @@ def _classify(procs: list, subpools=None) -> list:
             {
                 "element": minter["element"],
                 "pid": minter["pid"],
+                "reason": reason,
                 "cmd": " ".join(program_argv(minter["cmd"], minter["framing"])),
                 "argv": minter["framing"] or "unframed",
                 "width": argv_width,

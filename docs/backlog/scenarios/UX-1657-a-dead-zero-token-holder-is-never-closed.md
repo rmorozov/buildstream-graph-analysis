@@ -32,7 +32,6 @@ Holders that owe tokens, which the refund path already closes.
 A unit test: a dead pid with `acquire tokens:0` leaves `holders` 0 after one audit pass. Mutation: restore the
 `continue` (red).
 
-## Outcome
 ## Outcome (round 193, 2026-12-04) — 🟢 Done
 
 **Premise:** held — a dead `acquire tokens:0` holder stays outstanding after an audit pass.

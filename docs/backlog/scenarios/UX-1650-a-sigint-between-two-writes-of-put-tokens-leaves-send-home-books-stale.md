@@ -33,7 +33,6 @@ The final rows' verdict, which already withholds.
 
 `python3 -m tests.jobserver_harness 2356 2357`: green. Mutation: book after the loop again (2356 red).
 
-## Outcome
 ## Outcome (round 193, 2026-12-04) — 🟢 Done
 
 **Premise:** held — a raise between two `_put_tokens` writes loses the count that already landed.

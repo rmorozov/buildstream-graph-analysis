@@ -34,7 +34,6 @@ The mask leak with a second thread alive (`UX-1649`); the tracer's own death bef
 
 `early.py early`: the ledger holds the broker's error row and final row. Mutation: drop the `early` guard (red).
 
-## Outcome
 ## Outcome (round 193, 2026-12-04) — 🟢 Done
 
 **Premise:** held — `early.py early` (three real `os.kill`s on the main thread) ends with no broker row.
@@ -55,6 +54,7 @@ final/error rows [('final', 'controller', ...), ('error', 'broker-stop', None), 
 ```
 
 There are two layers, and each one alone makes `early.py` green:
+
 - **The guard resumes.** `_swapped_in` builds the guard so that running it again resumes the work: the caller's
   mask is read once, and each handler is saved before it is swapped. `_teardown_signals` runs it up to `_TRIES`
   times and re-raises the first interrupt at the block's end, so an `early` signal no longer leaves the block

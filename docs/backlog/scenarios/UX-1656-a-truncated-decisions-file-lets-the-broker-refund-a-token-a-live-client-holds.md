@@ -32,7 +32,6 @@ Rows lost to the truncate itself, which `UX-1642` reads as unknown.
 
 `python3 -m tests.jobserver_harness 4808 4809`: green. Mutation: let `_expire_unclaimed` refund after a restart (red).
 
-## Outcome
 ## Outcome (round 193, 2026-12-04) — 🟢 Done
 
 **Premise:** held — after a decisions restart, `_expire_unclaimed` refunded a token client c11 still held.

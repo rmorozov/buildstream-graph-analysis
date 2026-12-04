@@ -35,7 +35,6 @@ The storm mask leak (`UX-1649`).
 
 `walkseeds.py 0 200`: 0 red. Mutation: allow an off-main-thread interrupt again (seeds 46 and 120 red).
 
-## Outcome
 ## Outcome (round 193, 2026-12-04) — 🟢 Done
 
 **Premise:** falsified — `UX-1655` showed the stopper is the main thread, so a real SIGINT does reach it. The
@@ -52,7 +51,7 @@ signals by `early.py early` (see that row). Lane 1's `_outside_the_step` (PR 374
 ```text
 $ python3 -m tests.jobserver_harness 0 200      # UX-1648 in no keep-out, round 193's tree
 0 red of 200
-real	0m15.419s
+real    0m15.419s
 ```
 
 ### Mutations verified red and reverted (0)

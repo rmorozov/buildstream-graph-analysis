@@ -330,6 +330,8 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
             judged.append((key, held))
     if not judged or holders.refresh() is None:  # a dead process wrote its last row before it died
         return []
+    if holders.restarts:  # UX-1642 review 3: after a restart the books are unknown; a refund on them can mint
+        return []
     return [(key, *held) for key, held in judged if holders.outstanding.get(key) is held]
 
 

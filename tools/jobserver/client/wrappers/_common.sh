@@ -71,8 +71,10 @@ bga_json() {
         bga_pre=${bga_in%%[[:cntrl:]\"\\]*}
         [ "$bga_pre" = "$bga_in" ] && break
         bga_s=$bga_s$bga_pre bga_in=${bga_in#"$bga_pre"}
+        # The character by its pattern, not `${in%"${in#?}"}`: that matches the whole rest once per special.
         case $bga_in in
-            \"* | \\*) bga_s=$bga_s\\${bga_in%"${bga_in#?}"} ;;
+            \"*) bga_s=$bga_s\\\" ;;
+            \\*) bga_s=$bga_s\\\\ ;;
             *) bga_s=$bga_s? ;;
         esac
         bga_in=${bga_in#?}
@@ -418,6 +420,7 @@ bga_rsp() {
 }
 
 # bga_chunk <text> <depth>: buildargv over `text`, in `bga_rsp`'s state; a run at a time, so a long run is one copy.
+# One character is `${r%%"${r#?}"}`, which matches at its second offset; `%` tries every offset from the end.
 bga_chunk() {
     bga_rest=$1
     while [ -n "$bga_rest" ]; do
@@ -431,7 +434,7 @@ bga_chunk() {
                     \\) bga_bs=1 bga_rest= ;;
                     \\*)
                         bga_rest=${bga_rest#?}
-                        bga_tok=$bga_tok${bga_rest%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
+                        bga_tok=$bga_tok${bga_rest%%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
                 esac ;;
             \")
                 bga_pre=${bga_rest%%[\"\\]*}
@@ -442,22 +445,22 @@ bga_chunk() {
                     \\) bga_bs=1 bga_rest= ;;
                     \\[\$\`\"\\]*)
                         bga_rest=${bga_rest#?}
-                        bga_tok=$bga_tok${bga_rest%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
+                        bga_tok=$bga_tok${bga_rest%%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
                     \\*)
                         bga_rest=${bga_rest#?}
                         if [ "${bga_gram:-}" != old ]; then bga_tok=$bga_tok\\; continue; fi
-                        bga_tok=$bga_tok${bga_rest%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
+                        bga_tok=$bga_tok${bga_rest%%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
                 esac ;;
             *)
                 bga_pre=${bga_rest%%["$bga_spec$IFS"]*}
                 bga_rest=${bga_rest#"$bga_pre"}
                 if [ -n "$bga_pre" ]; then bga_tok=$bga_tok$bga_pre bga_has=1; fi
                 case $bga_rest in
-                    \'* | \"*) bga_q=${bga_rest%"${bga_rest#?}"} bga_has=1 bga_rest=${bga_rest#?} ;;
+                    \'* | \"*) bga_q=${bga_rest%%"${bga_rest#?}"} bga_has=1 bga_rest=${bga_rest#?} ;;
                     \\) bga_bs=1 bga_has=1 bga_rest= ;;
                     \\*)
                         bga_rest=${bga_rest#?}
-                        bga_tok=$bga_tok${bga_rest%"${bga_rest#?}"} bga_has=1 bga_rest=${bga_rest#?} ;;
+                        bga_tok=$bga_tok${bga_rest%%"${bga_rest#?}"} bga_has=1 bga_rest=${bga_rest#?} ;;
                     ?*)
                         bga_rest=${bga_rest#?}
                         if [ "$bga_has" = 1 ]; then bga_tokw "$bga_tok" "$2"; fi
@@ -687,76 +690,135 @@ bga_run_wrapped() {
         --budget-ms "${BGA_WRAPPER_ACQUIRE_MS:-50}" -- "$@"
 }
 
-# bga_make_scan args...: make's options in one pass (getopt permutes; `--` ends them). Sets bga_mw (the last -j's
-# value, `unlimited` for a bare one, empty for none) and the words that drop it: `bga_drops`, `bga_reps` (`-kj8` -> `-k`).
+# make 4.4.1's long options as `name:group:r` (main.c's `switches` and `long_option_aliases`; `--help` names all but
+# jobserver-auth, jobserver-fds and sync-mutex): `r` takes the next word.
+bga_make_longs='always-make:B: assume-new:W:r assume-old:o:r check-symlink-times:L: debug:D: directory:C:r dry-run:n:
+environment-overrides:e: eval:E:r file:f:r help:h: ignore-errors:i: include-dir:I:r jobs:j: jobserver-auth:A:r
+jobserver-fds:F:r jobserver-style:Y:r just-print:n: keep-going:k: load-average:l: makefile:f:r max-load:l: new-file:W:r
+no-builtin-rules:r: no-builtin-variables:R: no-keep-going:S: no-print-directory:P: no-silent:Q: old-file:o:r
+output-sync:O: print-data-base:p: print-directory:w: question:q: quiet:s: recon:n: shuffle:U: silent:s: stop:S:
+sync-mutex:M:r touch:t: trace:T: version:v: warn-undefined-variables:V: what-if:W:r'
+
+# bga_make_long <name>: `--name`'s entry, into bga_lg: `j:` (jobs), `?:r` (takes the next word) or empty.
+bga_make_long() {
+    bga_lg=
+    for bga_o in $bga_make_longs; do
+        case $bga_o in
+            "$1":*) bga_lg=${bga_o#*:}; return 0 ;;
+        esac
+    done
+}
+
+# bga_make_scan args...: make 4.4.1's options in one pass (getopt permutes; `--` ends them), linear in the words and
+# their lengths. Sets bga_mw, the last -j's value (`unlimited` for a bare one, empty for none).
 bga_make_scan() {
-    bga_mw= bga_drops=' ' bga_reps=' ' bga_eat=0 i=0
+    bga_make_walk '' "$@"
+}
+
+# bga_make_refs args...: the same pass, printing the args less every -j as `"${i}"` (`-kj8` as `"${i%%j*}"`, `-k`)
+# for one `eval set --`; printed as decided, so no word's fate is looked up again.
+bga_make_refs() {
+    bga_make_walk 1 "$@"
+}
+
+bga_make_walk() {
+    local LC_ALL=C
+    bga_emit=$1 bga_mw= bga_want= i=0
+    shift
     for arg do
         i=$((i + 1))
-        [ "$i" != "$bga_eat" ] || continue
-        eval "bga_next=\${$((i + 1))-}"
-        case $arg in
-            --) break ;;
-            --jobs=*) bga_mw=${arg#--jobs=} bga_drops="$bga_drops$i "; continue ;;
-            --jobs) bga_drops="$bga_drops$i "; bga_make_jval; continue ;;
-            --directory | --file | --makefile | --include-dir | --old-file | --assume-old | --new-file | --assume-new | \
-                --what-if | --eval | --jobserver-style | --jobserver-auth | --jobserver-fds | --sync-mutex)
-                bga_eat=$((i + 1)); continue ;;
-            --*) continue ;;
-            -?*) ;;
-            *) continue ;;
+        bga_make_word "$arg"
+        case $bga_do in
+            k) [ -z "$bga_emit" ] || printf '"${%d}" ' "$i" ;;
+            r) [ -z "$bga_emit" ] || printf '"${%d%%%%j*}" ' "$i" ;;
+            end | bad)
+                # The rest is make's to read: `--` and what follows it are kept, as is all after a refused value.
+                if [ "$bga_do" = end ]; then i=$((i - 1)); fi
+                if [ -n "$bga_emit" ]; then
+                    while [ "$i" -lt "$#" ]; do
+                        i=$((i + 1))
+                        printf '"${%d}" ' "$i"
+                    done
+                fi
+                if [ "$bga_do" = bad ]; then return 1; fi
+                return 0 ;;
         esac
-        bga_rest=${arg#-} bga_kept= bga_j=0
-        while [ -n "$bga_rest" ]; do
-            bga_c=${bga_rest%%"${bga_rest#?}"} bga_rest=${bga_rest#?}
-            case $bga_c in
-                j)
-                    bga_j=1
-                    if [ -n "$bga_rest" ]; then bga_mw=$bga_rest bga_rest=; else bga_make_jval; fi ;;
-                [CfIoWE])
-                    # A value-taking option: the rest of the word, else the next word, is its value.
-                    if [ -z "$bga_rest" ]; then bga_eat=$((i + 1)); fi
-                    bga_kept=$bga_kept$bga_c$bga_rest bga_rest= ;;
-                [lO]) bga_kept=$bga_kept$bga_c$bga_rest bga_rest= ;;
-                *) bga_kept=$bga_kept$bga_c ;;
-            esac
-        done
-        [ "$bga_j" = 1 ] || continue
-        if [ -n "$bga_kept" ]; then bga_reps="$bga_reps$i "; eval "bga_rep_$i=-\$bga_kept"; else bga_drops="$bga_drops$i "; fi
     done
-    # A decimal width's sign and leading zeros are make's too: `-j+04` is `-j4`, `-j00` is `-j0`.
-    case $bga_mw in +[0-9]*) bga_mw=${bga_mw#+} ;; esac
-    case $bga_mw in '' | *[!0-9]*) ;; 0?*) bga_mw=$(bga_strip_zeros "$bga_mw") ;; esac
+    if [ "$bga_want" = j ]; then bga_mw=unlimited; fi
 }
 
-# bga_strip_zeros <digits>, in a subshell (it sets IFS): split on `0`, drop one empty field per leading zero, rejoin.
-# Linear in dash and bash, where a `${w#0}` per zero, or `${w#"$zeros"}`, is quadratic.
-bga_strip_zeros() {
-    bga_z=${1%%[!0]*} IFS=0
-    set -- ${1}x
-    shift "${#bga_z}"
-    bga_z="$*"
-    bga_z=${bga_z%x}
-    printf '%s' "${bga_z:-0}"
-}
-
-# A -j with no value attached takes the next word when it is all digits (make's own rule), else is unlimited.
-bga_make_jval() {
-    case $bga_next in
-        '' | *[!0-9]*) bga_mw=unlimited ;;
-        *) bga_mw=$bga_next bga_eat=$((i + 1)) bga_drops="$bga_drops$bga_eat " ;;
+# bga_make_word <word>: its fate in bga_do: `k` kept, `d` dropped, `r` kept less its -j, `end` (`--`), `bad` (refused).
+bga_make_word() {
+    bga_do=k
+    case $bga_want in
+        eat) bga_want=; return 0 ;;
+        j)
+            # A -j with no value attached takes the next word when it is all digits (make's own rule).
+            bga_want=
+            case $1 in
+                '' | *[!0-9]*) bga_mw=unlimited ;;
+                *) bga_do=d; bga_make_jval "$1" || bga_do=bad; return 0 ;;
+            esac ;;
+    esac
+    case $1 in
+        --) bga_do=end; return 0 ;;
+        --jobs=*) bga_do=d; bga_make_jval "${1#--jobs=}" || bga_do=bad; return 0 ;;
+        --*=*) return 0 ;;
+        --*)
+            bga_make_long "${1#--}"
+            case $bga_lg in j:) bga_do=d bga_want=j ;; ?:r) bga_want=eat ;; esac
+            return 0 ;;
+        -?*) ;;
+        *) return 0 ;;
+    esac
+    # One cut per word: the flag letters before its first value-taking letter, then that letter's value.
+    bga_rest=${1#-}
+    bga_pre=${bga_rest%%[jCfIoWElO]*}
+    case $bga_rest in
+        "$bga_pre"j*) ;;
+        "$bga_pre"[CfIoWE]) bga_want=eat; return 0 ;;
+        *) return 0 ;;
+    esac
+    if [ -n "$bga_pre" ]; then bga_do=r; else bga_do=d; fi
+    case $bga_rest in
+        "$bga_pre"j) bga_want=j ;;
+        j*) bga_make_jval "${bga_rest#j}" || bga_do=bad ;;
+        *) bga_make_after "$bga_rest" j; bga_make_jval "$bga_a" || bga_do=bad ;;
     esac
 }
 
-# bga_make_refs <n>: args 1..n less every -j, as `"${i}"`, for one `eval set --`.
-bga_make_refs() {
-    j=0
-    while [ "$j" -lt "$1" ]; do
-        j=$((j + 1))
-        case $bga_drops in *" $j "*) continue ;; esac
-        case $bga_reps in *" $j "*) printf '"$bga_rep_%d" ' "$j"; continue ;; esac
-        printf '"${%d}" ' "$j"
-    done
+# bga_make_after <word> <letter>: the word past its first <letter>, in bga_a: one split and one join, no copy per letter.
+bga_make_after() {
+    bga_ifs=$IFS bga_glob=+f
+    case $- in *f*) bga_glob=-f ;; esac
+    set -f
+    IFS=$2
+    set -- ${1}x
+    shift
+    bga_a="$*"
+    IFS=$bga_ifs
+    set "$bga_glob"
+    bga_a=${bga_a%x}
+}
+
+# bga_strip_zeros <digits>: into bga_z, split on `0`, one empty field dropped per leading zero, rejoined.
+# Linear in dash and bash, where a `${w#0}` per zero, or `${w#"$zeros"}`, is quadratic.
+bga_strip_zeros() {
+    bga_z=${1%%[!0]*} bga_ifs=$IFS
+    IFS=0
+    set -- ${1}x
+    shift "${#bga_z}"
+    bga_z="$*"
+    IFS=$bga_ifs
+    bga_z=${bga_z%x}
+    bga_z=${bga_z:-0}
+}
+
+# bga_make_jval <value>: a -j value into bga_mw, its sign and leading zeros make's too (`+04` is 4, `00` is 0).
+bga_make_jval() {
+    bga_mw=$1
+    case $bga_mw in +[0-9]*) bga_mw=${bga_mw#+} ;; esac
+    case $bga_mw in '' | *[!0-9]*) ;; 0?*) bga_strip_zeros "$bga_mw"; bga_mw=$bga_z ;; esac
 }
 
 # The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
@@ -812,7 +874,7 @@ bga_run_make() {
             echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999: make reads it itself (4.4 wraps it mod 2^32)" >&2
             bga_make_exec "$@" ;;
     esac
-    eval "set -- $(bga_make_refs $#)"
+    eval "set -- $(bga_make_refs "$@")"
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
         echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw runs serial" >&2

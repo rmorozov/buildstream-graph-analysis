@@ -455,7 +455,7 @@ SPELLINGS = {
 
 @pytest.mark.parametrize("words", SPELLINGS)
 def test_the_wrapper_reads_every_spelling_of_the_width(words):
-    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs $#)"; echo "$bga_mw|$*"'
+    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; echo "$bga_mw|$*"'
     out = subprocess.run(["sh", "-c", script, "make", *words.split()], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "|".join(SPELLINGS[words]), out
     assert pool_escapes.jobs_word(words.split()) == SPELLINGS[words][0], "the classifier reads what the wrapper does"

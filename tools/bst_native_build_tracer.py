@@ -1877,7 +1877,7 @@ class JobserverReads:
         self.tool_pids: dict = {}
         self.ends: dict = {}
         self.pids: dict = {}
-        self.raw: dict = {}  # UX-1600: `(pid, ignore form)` -> the element's `surrogateescape` form, off its own line
+        self.raw: dict = {}  # UX-1600: `(sandbox, pid, ignore form)` -> the `surrogateescape` form, off its own line
 
     def name(self, line: str) -> str:
         """UX-1600: `line`, read with `surrogateescape`, in the `ignore` form the parse keys on; a raw-byte element's
@@ -1887,14 +1887,15 @@ class JobserverReads:
         tokens = line.split(" ", 5)
         if len(tokens) > 5 and tokens[1][4:].isdigit() and tokens[4].startswith("element="):
             raw = tokens[4][8:]
-            self.raw[(int(tokens[1][4:]), raw.encode("utf-8", "surrogateescape").decode("utf-8", "ignore"))] = raw
+            plain = raw.encode("utf-8", "surrogateescape").decode("utf-8", "ignore")
+            self.raw[(_sandbox_of(line), int(tokens[1][4:]), plain)] = raw  # a reused pid is another sandbox's
         return line.encode("utf-8", "surrogateescape").decode("utf-8", "ignore")
 
     def add(self, record: dict, rank: int) -> None:
         pid, element = record.get("pid"), record.get("element")
         if pid is None or not element or element == "unknown":
             return
-        element = self.raw.get((pid, element), element) if self.raw else element
+        element = self.raw.get((record.get("invocation"), pid, element), element) if self.raw else element
         if _binary_name(record.get("cmd") or "") in JOBSERVER_TOOLS:
             self.tool_pids.setdefault(element, set()).add(pid)
         end = record.get("end_ts")

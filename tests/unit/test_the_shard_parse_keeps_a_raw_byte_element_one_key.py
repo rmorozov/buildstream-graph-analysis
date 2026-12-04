@@ -54,3 +54,21 @@ def test_a_plain_name_and_its_raw_forms_stay_apart_as_the_serial_reader_keeps_th
     want = {5: "e.bst", 6: "e\udcff.bst", 7: "e\udcfe.bst"}
     assert _reads(str(raw), 1)[2] == tracer.read_pid_to_element(str(raw)) == want
     assert _reads(str(raw), 1)[0] == tracer.read_jobserver_tool_pids(str(raw))[0] == {e: {p} for p, e in want.items()}
+
+
+def test_a_reused_pid_in_another_sandbox_keeps_its_own_name(tmp_path):
+    """Codex on PR 382: pid 5 runs `e\\xff.bst` in one sandbox, then `e.bst` in another; two keys, as serially."""
+    raw = tmp_path / "raw.log"
+    lines = []
+    for inv, name, start in ((b"i1", b"e\xff.bst", b"1.000000"), (b"i2", b"e.bst", b"3.000000")):
+        head = b"pid=5 ppid=1 ts=%s element=" + name + b" inv=" + inv + b" src=hook"
+        lines.append(b"START " + head % start + b" cmd=/usr/bin/make\n")
+        lines.append(
+            b"END "
+            + head % (start[:-7] + b"5" + start[-7:])
+            + b" exit=0 utime=0.1 stime=0.0 maxrss_kb=9 cmd=/usr/bin/make\n"
+        )
+    raw.write_bytes(b"".join(lines))
+    tool_pids, _ends, pid_to_element = _reads(str(raw), 1)
+    assert tool_pids == tracer.read_jobserver_tool_pids(str(raw))[0] == {"e\udcff.bst": {5}, "e.bst": {5}}
+    assert pid_to_element == tracer.read_pid_to_element(str(raw)) == {5: "e.bst"}

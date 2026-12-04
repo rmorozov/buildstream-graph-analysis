@@ -59,18 +59,20 @@ $ python3 t1600.py   # 400,000 START/END lines, shard_records(reads=True), best 
 ```
 
 With `reads`, the log opens with `surrogateescape`; `JobserverReads.name` hands the parse each line in the `ignore`
-form it read before and keeps `raw[(pid, ignore form)] = raw form` off that line; `add` keys the three maps by it.
+form it read before and keeps `raw[(sandbox, pid, ignore form)] = raw form` off that line; `add` keys the three maps by it.
 
-### Mutations verified red and reverted (4)
+### Mutations verified red and reverted (5)
 
 | # | mutation | reddened |
 |---|---|---|
 | A1 | the shard parse opens with `ignore` again | 4 of 6 (both report cases, plain and gzipped, 1 and 2 shards) |
 | A2 | `add` keeps the `ignore` key | 5 of 7 |
 | A3 | the raw form keyed by the plain name alone, not `(pid, plain)` | `test_a_plain_name_and_its_raw_forms_stay_apart_...`: 1 |
+| A4 | the key without its sandbox | `test_a_reused_pid_in_another_sandbox_keeps_its_own_name`: 1 |
 
 The breaker's find: a first cut keyed the raw form by the plain name, so a real `e.bst` beside `e\xff.bst` read as
 `{5: 'e\udcff.bst', 6: 'e\udcff.bst'}` while `read_pid_to_element` read `{5: 'e.bst', 6: 'e\udcff.bst'}`; A3 is it.
+Codex on PR 382: keyed `(pid, plain)`, a pid reused by another sandbox took the first one's raw name; A4 is it.
 
 `test_the_records_keep_the_ignore_form` holds the other direction: every other Plane 2 consumer reads what it did.
 

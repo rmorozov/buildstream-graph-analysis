@@ -14,6 +14,7 @@ from ._io import (
     _MEMINFO_PATH,
     _OUTLIVED,
     _SELF_CGROUP,
+    _START,
     _STOP_GRACE_S,
     _UNCOUNTED,
     _UNREAD,
@@ -133,7 +134,7 @@ class Broker:
         self.pid_to_element: dict = {}
         self._pid_map_interval_s = 1.0
         self._pid_map_read_at = 0.0
-        self._decisions_read = self._decisions_offset = 0  # complete rows; the byte after the last
+        self._decisions_read, self._decisions_at = 0, _START  # complete rows; where the last ended
         self._done_seen: set = set()  # (element, nonce): a sandbox already exited
         self._live: dict[str, dict] = {}  # UX-1530: element -> {nonce: shim pid} of sandboxes not yet exited
         self._unread_polls = 0  # UX-1529 review: polls in a row the decisions file could not be read
@@ -449,10 +450,10 @@ class Broker:
         """False when the decisions file could not be read: a listed marker's row may be unread."""
         if not self.decisions_path:
             return True
-        read = _read_rows(self.decisions_path, self._decisions_offset)
+        read = _read_rows(self.decisions_path, self._decisions_at)
         if read is None:
             return False
-        rows, self._decisions_offset = read
+        rows, self._decisions_at = read
         self._good_reads += 1
         _log_malformed(self, "decisions", rows)
         for row in rows:

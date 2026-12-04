@@ -277,28 +277,56 @@ def _fd_identity(fd: int) -> Optional[tuple[int, int]]:
     return stat.st_dev, stat.st_ino
 
 
-def _complete_rows(path: str, offset: int) -> tuple[list, int]:
-    """UX-1531: one entry per row from byte `offset` (its JSON object, else None) and the offset after the last
+@dataclasses.dataclass(frozen=True)
+class _Cursor:
+    """UX-1545: where a shim-file reader stopped - the byte after its last row, the file's `(st_dev, st_ino)`,
+    and the last bytes it read, so a replaced or truncated file is read again from 0, as `memory.py` does."""
+
+    offset: int = 0
+    file: Optional[tuple[int, int]] = None
+    last: bytes = b""
+
+
+_START = _Cursor()
+_ROW_CHECK = 64  # the last bytes read, re-read to tell the same file from one truncated and regrown
+
+
+def _complete_rows(path: str, cursor: _Cursor) -> tuple[list, _Cursor]:
+    """UX-1531: one entry per row past `cursor` (its JSON object, else None) and the cursor after the last
     row read; blank lines are framing. A last row with no newline is read once it parses (UX-1512 review 2: it
     landed through its `}`); a torn one is left for the next poll. An unreadable file reads as nothing new."""
-    return _read_rows(path, offset) or ([], offset)
+    return _read_rows(path, cursor) or ([], cursor)
 
 
-def _read_rows(path: str, offset: int) -> Optional[tuple[list, int]]:
+def _same_rows(handle, stat: os.stat_result, cursor: _Cursor) -> bool:
+    """The file `cursor` read, at least `offset` long, still holding the bytes it read last where they were."""
+    if (cursor.file is not None and cursor.file != (stat.st_dev, stat.st_ino)) or stat.st_size < cursor.offset:
+        return False
+    if not cursor.last:
+        return True
+    handle.seek(cursor.offset - len(cursor.last))
+    return handle.read(len(cursor.last)) == cursor.last
+
+
+def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
     """`_complete_rows`, None for an unreadable file (UX-1529: the broker defers exits it listed)."""
     try:
         with open(path, "rb", opener=regular_file) as handle:
-            handle.seek(offset)
-            data = handle.read(min(max(os.fstat(handle.fileno()).st_size - offset, 0), _TAIL_MAX))
+            stat = os.fstat(handle.fileno())
+            if not _same_rows(handle, stat, cursor):  # UX-1545: replaced, or truncated and maybe regrown
+                cursor = _START
+            handle.seek(cursor.offset)
+            data = handle.read(min(max(stat.st_size - cursor.offset, 0), _TAIL_MAX))
     except FileNotFoundError:
-        return [], offset  # UX-1529 review: no file yet is no row yet
+        return [], cursor  # UX-1529 review: no file yet is no row yet
     except OSError:
         return None
     end = data.rfind(b"\n") + 1
-    lines = data[:end].splitlines()
-    if last := _landed_rows(data[end:]):
-        return [row for line in lines for row in _json_objects(line)] + last, offset + len(data)
-    return [row for line in lines for row in _json_objects(line)], offset + end
+    rows = [row for line in data[:end].splitlines() for row in _json_objects(line)]
+    last = _landed_rows(data[end:])
+    read = data if last else data[:end]
+    tail = (cursor.last + read[-_ROW_CHECK:])[-_ROW_CHECK:]
+    return rows + last, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail)
 
 
 _MARKER = re.compile(r"(.+)\.([0-9a-f]{16})\.done", re.DOTALL)

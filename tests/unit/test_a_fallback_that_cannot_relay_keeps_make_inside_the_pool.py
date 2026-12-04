@@ -7,6 +7,7 @@ such a make runs serial and says so. With neither /dev/fd nor a helper the unche
 stderr is not fatal.
 """
 
+import fcntl
 import os
 import shutil
 import subprocess
@@ -127,10 +128,19 @@ def test_an_fd_pool_neither_dev_fd_nor_a_helper_can_check_is_said(tmp_path, tmp_
     assert "/dev/fd unusable and no token helper: the pool" in stderr, stderr
 
 
+def _high_pipe():
+    """A pipe whose ends sit past 22, so dup2 onto 20-22 never replaces one of them."""
+    ends = os.pipe()
+    high = tuple(fcntl.fcntl(e, fcntl.F_DUPFD_CLOEXEC, 30) for e in ends)
+    for e in ends:
+        os.close(e)
+    return high
+
+
 @needs_no_proc
 def test_only_the_helpers_verdict_line_trusts_a_pair(helper):
     """One pipe's two ends are trusted; two pipes, a closed fd, or an auth echoing a verdict are not."""
-    a, b = os.pipe(), os.pipe()
+    a, b = _high_pipe(), _high_pipe()
     for dst, src in {20: a[0], 21: b[1], 22: a[1]}.items():
         os.dup2(src, dst)
     common = jobserver_peak.WRAPPERS / "_common.sh"

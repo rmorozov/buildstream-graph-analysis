@@ -22,8 +22,8 @@ from tools.bst_native_build_tracer import (
     load_and_summarize,
     log_command_digests,
     read_build_log,
+    write_bwrap_shim,
 )
-from tools.native_trace import bwrap_shim
 from tools.native_trace.bwrap_shim import commands_digest, record_invocation
 
 COMMANDS = {
@@ -387,8 +387,9 @@ def _run_real_shim(tmp_path, rows):
         BST_TRACE_LOG_DST="/tmp/.bst-native-trace/trace.log",
         BST_TRACE_INVOCATION_LOG=str(rows),
     )
+    shim = write_bwrap_shim(str(tmp_path))
     for commands in COMMANDS.values():
-        argv = [sys.executable, bwrap_shim.__file__, *_argv(commands)]
+        argv = [sys.executable, shim, *_argv(commands)]
         ran = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=120)
         assert ran.returncode == 0, ran.stderr
     return [json.loads(line) for line in rows.read_text().splitlines()]

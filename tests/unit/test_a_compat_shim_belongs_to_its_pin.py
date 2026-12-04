@@ -19,9 +19,9 @@ TOOL = "make"
 def fake_tree(monkeypatch):
     """`stage_closure` replaced by a tree holding a loader that echoes its argv."""
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
-    loader = nix_store_fetch.host_arch("x86_64")["loader"]
 
     def stage_closure(tree, paths, cache_dir):
+        loader = nix_store_fetch.host_arch()["loader"]  # read at call time: a test may move the arch
         lib = os.path.join(tree + nix_closure.STORE, "glibc-0", "lib")
         os.makedirs(lib)
         with open(os.path.join(lib, loader), "w") as handle:
@@ -31,12 +31,14 @@ def fake_tree(monkeypatch):
     monkeypatch.setattr(nix_closure, "stage_closure", stage_closure)
 
 
-def test_a_moved_pin_does_not_find_the_old_shim(tmp_path, fake_tree, monkeypatch):
+@pytest.mark.parametrize("arch", ["x86_64", "aarch64"])
+def test_a_moved_pin_does_not_find_the_old_shim(tmp_path, fake_tree, monkeypatch, arch):
+    """UX-1522: `pins()` reads `ARCH_PINS[arch]` on every arch, so a patched row is the one staged."""
+    monkeypatch.setattr(platform, "machine", lambda: arch)
     compat_clients.stage(str(tmp_path), [TOOL], str(tmp_path / "cache"))
     assert compat_clients.shim(TOOL, str(tmp_path))
-    store, binary = compat_clients.PINS[TOOL]
-    moved = dict(compat_clients.PINS, **{TOOL: (store.replace("-gnumake-", "-gnumake2-"), binary)})
-    monkeypatch.setattr(compat_clients, "PINS", moved)
+    store, binary = compat_clients.ARCH_PINS[arch][TOOL]
+    monkeypatch.setitem(compat_clients.ARCH_PINS[arch], TOOL, (store.replace("-gnumake-", "-gnumake2-"), binary))
     assert compat_clients.shim(TOOL, str(tmp_path)) is None
 
 

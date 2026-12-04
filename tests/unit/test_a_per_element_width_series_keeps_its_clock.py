@@ -1,7 +1,7 @@
 """UX-892: the per-element token record keeps the timestamp it was given.
 
 The wrapper writes `{"event":..., "pid":..., "tokens":..., "t":...}` on
-every grant (`tools/native_trace/wrappers/_common.sh`) and the reducer
+every grant (`tools/jobserver/client/wrappers/_common.sh`) and the reducer
 read `pid` and `tokens` and never `t`, so p50 and max were all that
 survived. "Four tokens for two seconds of a ninety-second element" and
 "four tokens throughout" reduced to the same pair.

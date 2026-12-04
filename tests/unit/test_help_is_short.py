@@ -76,6 +76,7 @@ SUBCOMMANDS = [
     "variant-cost",
     "junction-cost",
     "bundle",
+    "jobserver",
 ]
 
 # UX-192: the `UX-67` aliases dispatch through `tools/` rather than

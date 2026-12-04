@@ -17,7 +17,7 @@ import sys
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 SHELLS = [
     pytest.param(sh, marks=pytest.mark.skipif(not shutil.which(sh), reason="this shell is not installed on the host"))
     for sh in ("dash", "bash")
@@ -105,7 +105,7 @@ def _acquired(tmp_path, shell, cap):
     }
     subprocess.run([shell, str(WRAPPERS / "ld.lld")], env=env, timeout=30, check=True)
     os.close(fd)
-    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
     return cores, next(r["tokens"] for r in rows if r["event"] == "acquire")
 
 

@@ -11,7 +11,8 @@ import time
 import pytest
 
 from tests import jobserver_peak
-from tools.jobserver import pool
+from tools.jobserver import _io
+from tools.jobserver import controller as controller_mod
 
 CEILING = 3
 CLIENTS = 32
@@ -65,11 +66,13 @@ def _held_peak(log):
 
 
 def test_the_pool_vault_holds_three_tokens_against_thirty_two_wrappers(tmp_path):
-    path, vault, _ = pool.open_jobserver(CEILING + 1, str(tmp_path))  # seeds the ceiling's three
+    path, vault, _ = _io.open_jobserver(CEILING + 1, str(tmp_path))  # seeds the ceiling's three
     ledger = tmp_path / "pool.jsonl"
     paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem")}
-    controller = pool.PoolController(vault, CEILING + 1, capacity=CEILING + 1, ledger_path=str(ledger), psi_paths=paths)
-    assert pool._readable_tokens(vault) == CEILING
+    controller = controller_mod.PoolController(
+        vault, CEILING + 1, capacity=CEILING + 1, ledger_path=str(ledger), psi_paths=paths
+    )
+    assert _io._readable_tokens(vault) == CEILING
     bin_dir = tmp_path / "bin"
     log = tmp_path / "widths.log"
     jobserver_peak.fake_tool(bin_dir, "ld.lld", log, sleep=0.3)
@@ -84,8 +87,8 @@ def test_the_pool_vault_holds_three_tokens_against_thirty_two_wrappers(tmp_path)
         held, balance, started = _held_peak(log)
         assert started == CLIENTS and balance == 0
         assert 0 < held <= CEILING, f"{held} tokens held at once from a pool of {CEILING}"
-        assert pool._readable_tokens(vault) == CEILING, "a token left the pool or was minted"
+        assert _io._readable_tokens(vault) == CEILING, "a token left the pool or was minted"
         controller.tick(busy_cores=CEILING + 0.5)
         assert "surplus" not in (ledger.read_text() if ledger.exists() else "")
     finally:
-        pool.close_jobserver(path, vault)
+        _io.close_jobserver(path, vault)

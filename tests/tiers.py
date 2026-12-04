@@ -686,6 +686,10 @@ LARGE = (
     "tests/unit/test_the_page_checks_its_verdicts_agree.py",  #   23.1s
     # Round 169's merged tree, alone in one process: 16.92 / 16.97s.
     "tests/unit/test_forward_returns_to_the_offset_it_left.py",  #   17.0s
+    # `UX-1513`, 61 cases at -n 1 on 4 loaded cores, pool 2, alone: 98.7 / 99.7s (verifier).
+    "tests/unit/test_a_wrapped_tool_matches_the_bare_one.py",  #   99.7s
+    # `UX-1522`: it alone stages clang 22 - 21.9s cold, as every CI runner is (warm 0.67s).
+    "tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py",  #   21.9s
 )
 
 MEDIUM = (
@@ -695,6 +699,18 @@ MEDIUM = (
     "tests/unit/test_gnu_make_and_the_wrappers_share_one_ceiling.py",  # 5.6s
     # `UX-1451`: 8 real pid namespaces holding a wrapper. 2.28 / 1.23s single-process.
     "tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py",  # 1.8s
+    # `UX-1523`: 3 real pid-namespace runs of the leak example, 4 s of live holder each. 13.77 / 14.21s single-process.
+    "tests/unit/test_the_leak_example_refunds_only_the_dead_holder.py",  # 14.0s
+    # `UX-1512`: 171 ptrace walks of the static token helper. 10.16 / 9.63s single-process, `--durations=0`.
+    "tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py",  # 9.9s
+    # `UX-1512`: 118 real-helper tears, two-writer walks and strace'd shells. 7.18s single-process.
+    "tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py",  # 7.2s
+    # `UX-1535`: two pools torn down under two interrupts, 5 s joins. 2.54s single-process.
+    "tests/unit/test_a_second_interrupt_during_teardown_leaks_no_worker_or_fd.py",  # 2.5s
+    # `UX-1536`: real dash and bash wrappers with a held count, one static scan. 6.31s single-process.
+    "tests/unit/test_a_shell_written_row_carries_no_tokens.py",  # 6.3s
+    # `UX-1510`: 20 + up to 20 seeded walks of the pool's threads, 300 steps each. 2.13 / 2.27 / 2.43s single-process.
+    "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  # 2.3s
     # `UX-1374`: one clang wheel build. 6.37s single-process.
     "tests/unit/test_the_hook_compiles_with_any_available_compiler.py",  # 6.4s
     # `UX-1373`: two wheel builds, network for the build backend. 15.13 / 14.69 / 14.07s single-process.
@@ -1280,4 +1296,7 @@ MEDIUM = (
     "tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py",  #    4.5s
     # `UX-1487` review 4, measured single-process on landing.
     "tests/unit/test_a_wrapped_ninja_reads_its_argv_as_ninja_does.py",  #   13.0s
+    # `UX-1522`, measured single-process on landing: 10.24 / 5.25s.
+    "tests/unit/test_cmake_build_stays_under_the_ceiling.py",  #   10.2s
+    "tests/unit/test_samurai_under_meson_runs_outside_the_pool.py",  #    5.3s
 )

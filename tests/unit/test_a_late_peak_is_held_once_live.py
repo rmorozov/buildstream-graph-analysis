@@ -8,7 +8,7 @@ meminfo, as test_the_pool_withholds_for_measured_rss_with_no_plan.py.
 import json
 import os
 
-from tools import bst_native_build_tracer as tracer
+from tools import jobserver
 
 MB = 1 << 20
 GB = 1 << 30
@@ -47,12 +47,12 @@ def _controller(tmp_path, link_rss):
     meminfo.write_text(f"MemTotal: 67108864 kB\nMemAvailable: {64 * GB // 1024} kB\n")
     scratch = tmp_path / "fifo"
     scratch.mkdir()
-    _path, fd, _tokens = tracer.open_jobserver(16, str(scratch), seed=4)
+    _path, fd, _tokens = jobserver.open_jobserver(16, str(scratch), seed=4)
     os.read(fd, 4)
     ledger = str(tmp_path / "ledger.jsonl")
     paths = {"seed": 4, "trace_log": str(trace_log), "decisions": str(decisions)}
     paths.update({"meminfo": str(meminfo), "proc_root": str(proc), "memory": str(tmp_path / "no-psi")})
-    return tracer.PoolController(fd, 16, capacity=16, ledger_path=ledger, psi_paths=paths), ledger
+    return jobserver.PoolController(fd, 16, capacity=16, ledger_path=ledger, psi_paths=paths), ledger
 
 
 def _two_low_ticks(controller):
@@ -68,7 +68,7 @@ def test_a_link_at_four_compiles_is_held_unsettled(tmp_path):
     assert row["reason"] == f"rss unsettled giant.bst live {4 * COMPILE}>finished {COMPILE}", row
     assert controller.pool == 4
     with open(ledger, encoding="utf-8") as handle:
-        rows = [json.loads(line) for line in handle]
+        rows = [json.loads(line) for line in handle if line.strip()]
     assert rows[-1]["reason"].startswith("rss unsettled giant.bst"), rows[-1]
 
 

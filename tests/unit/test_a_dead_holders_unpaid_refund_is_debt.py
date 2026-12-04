@@ -11,21 +11,22 @@ import subprocess
 
 import pytest
 
-from tools.jobserver import pool
+from tools.jobserver import _io, controller
+from tools.jobserver import broker as broker_mod
 
 CEILING = 4  # the vault holds CEILING - 1
 
 
 @pytest.fixture
 def vault(tmp_path):
-    _, fd, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    _, fd, _ = _io.open_jobserver(CEILING, str(tmp_path))
     yield fd
     os.close(fd)
 
 
 def _final(ledger):
     with open(ledger, encoding="utf-8") as handle:
-        return [row for row in map(json.loads, handle) if row.get("event") == "final"][-1]
+        return [row for row in map(json.loads, filter(str.strip, handle)) if row.get("event") == "final"][-1]
 
 
 def _holder(ledger, vault, pid, element=""):
@@ -51,7 +52,7 @@ def _refused(monkeypatch, refusing):
             raise OSError(errno.EIO, "refused")
         return real(fd, data)
 
-    monkeypatch.setattr(pool.os, "write", write)
+    monkeypatch.setattr(_io.os, "write", write)
 
 
 def _psi(tmp_path, **extra):
@@ -60,7 +61,7 @@ def _psi(tmp_path, **extra):
 
 def test_a_controllers_refund_refused_through_stop_is_debt(tmp_path, monkeypatch, vault):
     ledger = tmp_path / "ledger.jsonl"
-    pc = pool.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path))
+    pc = controller.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path))
     _dead_holder(ledger, vault)
     _refused(monkeypatch, vault)
     pc.stop()
@@ -71,8 +72,8 @@ def test_a_controllers_refund_refused_through_stop_is_debt(tmp_path, monkeypatch
 
 def test_a_brokers_refund_refused_through_stop_is_debt(tmp_path, monkeypatch, vault):
     ledger = tmp_path / "ledger.jsonl"
-    pc = pool.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path, broker_owns_audit=True))
-    broker = pool.Broker(vault, {}, {}, ledger_path=str(ledger))
+    pc = controller.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path, broker_owns_audit=True))
+    broker = broker_mod.Broker(vault, {}, {}, ledger_path=str(ledger))
     _dead_holder(ledger, vault)
     _refused(monkeypatch, vault)
     pc.stop()
@@ -85,9 +86,9 @@ def test_a_brokers_refund_refused_through_stop_is_debt(tmp_path, monkeypatch, va
 def test_a_running_elements_proxy_refusing_the_refund_is_debt(tmp_path, monkeypatch, vault):
     """The audit's other branch: a dead holder of a running element is refunded into its proxy."""
     ledger = tmp_path / "ledger.jsonl"
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
-    pc = pool.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path, broker_owns_audit=True))
-    broker = pool.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    pc = controller.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path, broker_owns_audit=True))
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
     broker.note_running("a.bst", max_jobs=CEILING)
     _dead_holder(ledger, vault, "a.bst")
     _refused(monkeypatch, proxies["a.bst"])
@@ -101,7 +102,7 @@ def test_a_running_elements_proxy_refusing_the_refund_is_debt(tmp_path, monkeypa
 def test_a_killed_holder_not_yet_reaped_is_refunded(tmp_path, vault):
     """State `Z` still answers `kill(pid, 0)`: the audit reads `/proc/<pid>/stat`, not the signal alone."""
     ledger = tmp_path / "ledger.jsonl"
-    pc = pool.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path))
+    pc = controller.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path))
     proc = subprocess.Popen(["true"])
     os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)  # exited, unreaped
     _holder(ledger, vault, proc.pid)
@@ -116,7 +117,7 @@ def test_a_killed_holder_not_yet_reaped_is_refunded(tmp_path, vault):
 def test_a_live_holder_at_stop_is_still_outstanding(tmp_path, vault):
     """The other side of the line: a holder still alive is lent out, and balances."""
     ledger = tmp_path / "ledger.jsonl"
-    pc = pool.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path))
+    pc = controller.PoolController(vault, CEILING, CEILING, str(ledger), _psi(tmp_path))
     _holder(ledger, vault, os.getpid())
     pc.stop()
     final = _final(ledger)

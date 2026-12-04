@@ -38,7 +38,7 @@ def _build(tmp_path, make, jobs, recipe="ninja", wrapped=True, style=()):
     assert "jobserver tokens" not in proc.stderr, "make counted its tokens home and found a gap"
     peak, widths, running = jobserver_peak.peak(log)
     assert running == 0 and len(widths) == EDGES
-    events = [json.loads(line) for line in ledger.read_text().splitlines()] if ledger.exists() else []
+    events = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()] if ledger.exists() else []
     return peak, [e for e in events if e["event"] == "acquire"], proc.stderr
 
 

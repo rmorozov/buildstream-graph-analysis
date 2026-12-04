@@ -11,7 +11,11 @@ import os
 
 import pytest
 
-from tools.jobserver import pool
+from tools.jobserver import _io
+from tools.jobserver import admission as admission_mod
+from tools.jobserver import broker as broker_mod
+from tools.jobserver import controller as controller_mod
+from tools.jobserver import shutdown as shutdown_mod
 
 CEILING = 4  # the vault holds CEILING - 1
 
@@ -27,22 +31,22 @@ def opened():
 
 def _finals(ledger):
     with open(ledger, encoding="utf-8") as handle:
-        return [row for row in map(json.loads, handle) if row.get("event") == "final"]
+        return [row for row in map(json.loads, filter(str.strip, handle)) if row.get("event") == "final"]
 
 
 def _production(tmp_path, opened, elements=("a.bst",), controller=True):
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "ax"), dict.fromkeys(elements, "make"))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "ax"), dict.fromkeys(elements, "make"))
     opened += [vault, *proxies.values()]
     ledger = tmp_path / "ledger.jsonl"
     psi = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem"), "broker_owns_audit": True}
-    pc = pool.PoolController(vault, CEILING, CEILING, str(ledger), psi) if controller else None
-    broker = pool.Broker(vault, {}, {}, ledger_path=str(ledger))
+    pc = controller_mod.PoolController(vault, CEILING, CEILING, str(ledger), psi) if controller else None
+    broker = broker_mod.Broker(vault, {}, {}, ledger_path=str(ledger))
     requests = tmp_path / "requests.jsonl"
     rows = [json.dumps({"element": element, "pid": 7 + i, "t": i}) for i, element in enumerate(elements)]
     requests.write_text("\n".join(rows) + "\n", encoding="utf-8")
-    admission = pool.AdmissionBroker(vault, proxies, {}, str(requests), str(ledger))
-    return pool.PoolShutdown(pc, broker, admission), admission, vault, proxies, ledger
+    admission = admission_mod.AdmissionBroker(vault, proxies, {}, str(requests), str(ledger))
+    return shutdown_mod.PoolShutdown(pc, broker, admission), admission, vault, proxies, ledger
 
 
 def _failing(monkeypatch, name, fd, times):
@@ -55,14 +59,14 @@ def _failing(monkeypatch, name, fd, times):
             raise OSError(errno.EIO, "refused")
         return real(target, *args)
 
-    monkeypatch.setattr(pool.os, name, call)
+    monkeypatch.setattr(_io.os, name, call)
 
 
 @pytest.mark.parametrize("io", ["read refused", "read once", "write refused"])
 def test_an_unread_admission_grant_is_read_home_owed_or_unknown(tmp_path, monkeypatch, opened, io):
     shutdown, admission, vault, proxies, ledger = _production(tmp_path, opened)
     admission.tick()
-    assert pool._readable_tokens(proxies["a.bst"]) == 1, "granted, no shim read it"
+    assert _io._readable_tokens(proxies["a.bst"]) == 1, "granted, no shim read it"
     if io == "write refused":
         _failing(monkeypatch, "write", vault, None)
     else:
@@ -73,13 +77,13 @@ def test_an_unread_admission_grant_is_read_home_owed_or_unknown(tmp_path, monkey
     assert (
         books
         == {
-            "read refused": (None, None, None, pool._UNCOUNTED),  # the proxy cannot be inspected
+            "read refused": (None, None, None, _io._UNCOUNTED),  # the proxy cannot be inspected
             "read once": (CEILING - 1, 0, True, None),  # tried again: home
             "write refused": (CEILING - 2, 1, False, None),  # read, refused home: owed
         }[io]
     )
     if io == "read refused":
-        assert [row["unknown"] for row in _finals(ledger)] == [pool._UNCOUNTED] * 2, "every later row"
+        assert [row["unknown"] for row in _finals(ledger)] == [_io._UNCOUNTED] * 2, "every later row"
 
 
 def test_a_tick_tries_a_failing_vault_read_again(tmp_path, monkeypatch, opened):
@@ -94,26 +98,26 @@ def test_a_tick_tries_a_failing_vault_read_again(tmp_path, monkeypatch, opened):
                 raise OSError(errno.EIO, "refused")
         return real(fd, n)
 
-    monkeypatch.setattr(pool.os, "read", second_read_fails_once)
+    monkeypatch.setattr(_io.os, "read", second_read_fails_once)
     admission.tick()
     monkeypatch.undo()
-    held = [pool._readable_tokens(fd) for fd in (vault, proxies["a.bst"], proxies["b.bst"])]
+    held = [_io._readable_tokens(fd) for fd in (vault, proxies["a.bst"], proxies["b.bst"])]
     assert held == [CEILING - 3, 1, 1], "both admitted"
 
 
 @pytest.mark.parametrize("controller", [True, False], ids=["dynamic", "fixed"])
 def test_a_vault_the_final_rows_cannot_count_is_unknown(tmp_path, monkeypatch, opened, controller):
     shutdown, _admission, vault, _proxies, ledger = _production(tmp_path, opened, controller=controller)
-    real = pool.fcntl.ioctl
+    real = _io.fcntl.ioctl
 
     def ioctl(fd, request, *args):
-        if fd == vault and request == pool.termios.FIONREAD:
+        if fd == vault and request == _io.termios.FIONREAD:
             raise OSError(errno.EIO, "refused")
         return real(fd, request, *args)
 
-    monkeypatch.setattr(pool.fcntl, "ioctl", ioctl)
+    monkeypatch.setattr(_io.fcntl, "ioctl", ioctl)
     shutdown.stop()
     finals = _finals(ledger)
     sources = ["controller", "broker"][not controller :]
     assert [(row["source"], row["vault"], row["balanced"]) for row in finals] == [(s, None, None) for s in sources]
-    assert [row["unknown"] for row in finals] == [pool._UNCOUNTED] * len(sources)
+    assert [row["unknown"] for row in finals] == [_io._UNCOUNTED] * len(sources)

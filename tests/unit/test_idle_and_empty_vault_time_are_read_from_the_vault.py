@@ -13,7 +13,8 @@ import os
 import pathlib
 import re
 
-from tools.jobserver import pool, report_block
+from tools.jobserver import _io, report_block
+from tools.jobserver import controller as controller_mod
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -22,17 +23,21 @@ BAND = CEILING - 0.5  # within band: the controller never moves
 
 
 def _controller(tmp_path, times):
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
     ledger = tmp_path / "ledger.jsonl"
     paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem")}
-    pc = pool.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(ledger), psi_paths=paths)
+    pc = controller_mod.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(ledger), psi_paths=paths)
     clock = iter(times)
     pc.clock = lambda: next(clock)
     return pc, vault, ledger
 
 
 def _final(ledger):
-    (row,) = [row for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == "final"]
+    (row,) = [
+        row
+        for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines()))
+        if row.get("event") == "final"
+    ]
     return row
 
 
@@ -105,7 +110,7 @@ def test_the_report_carries_both_next_to_conservation(tmp_path):
     pc.stop()
     os.write(vault, b"+++++")
     block = _pool_block(ledger)
-    assert block["token_seconds"] == {"idle_token_s": 0, "vault_empty_s": 2, "sampled_s": 4}
+    assert block["token_seconds"] == {"idle_token_s": 0, "vault_empty_s": 2, "sampled_s": 4, "proxy_empty_s": None}
     assert block["conservation"] is not None
 
 
@@ -130,13 +135,13 @@ def test_activity_entirely_between_two_ticks_is_unobserved(tmp_path):
     vault was empty 0.98 s of the second, and the endpoints read it full all second."""
     pc, vault, ledger = _controller(tmp_path, [0, 1, 1])
     pc.tick(busy_cores=BAND)
-    timeline = [(0.0, pool._readable_tokens(vault))]
+    timeline = [(0.0, _io._readable_tokens(vault))]
     taken = os.read(vault, 5)
-    timeline.append((0.01, pool._readable_tokens(vault)))
+    timeline.append((0.01, _io._readable_tokens(vault)))
     os.write(vault, taken)
-    timeline.append((0.99, pool._readable_tokens(vault)))
+    timeline.append((0.99, _io._readable_tokens(vault)))
     pc.tick(busy_cores=BAND)
-    timeline.append((1.0, pool._readable_tokens(vault)))
+    timeline.append((1.0, _io._readable_tokens(vault)))
     pc.stop()
     assert [readable for _t, readable in timeline] == [5, 0, 5, 5], "read off the FIFO, not assumed"
     true_idle, true_empty = _true_seconds(timeline)

@@ -30,17 +30,17 @@ index         dev_close_task.py --counts: 1390 scenarios, 13 open, 1377 closed (
 ## Deviations and holds recorded in the rows
 
 - `UX-1484`'s Outcome claimed make 4.4 stayed green under the no-release mutation. Both verifiers reddened it
-  3 of 3; corrected in `9864b99b0`.
+  3 of 3; corrected in #361's 9864b99b0, squashed into `2bcbaed9`.
 - `UX-1483`'s row 4 premise (lld 22 accepts the jobserver flag) was false.
 
 - `UX-1487`'s verifier found two things, both answered in its Outcome. A recipe that clears MAKEFLAGS under a wide
   make (`MAKEFLAGS= ninja -j8` under `make -j4`) now reads as serial, `-j8` -> `-j 1`; kept and recorded, since the
   wrapper cannot see the outer `-jN` once MAKEFLAGS is gone and width 1 never oversubscribes. The unguarded
   wide-no-auth arm (`-j2` or wider, no auth, stays unpinned) had no case; `test_a_wide_make_with_no_auth_is_left_alone`
-  now reddens 2 of 11 under the same mutation. Closed in `fcdc4392c`.
+  now reddens 2 of 11 under the same mutation. Closed in #361's fcdc4392c, squashed into `2bcbaed9`.
 - `UX-1485`'s Outcome has a `**Deviation:** _closer's line._` placeholder that was never replaced; the close moved
   the row as written (see the Outcome before the next round reads it).
-- `b0c6fed97` (on this branch after the brief's HEAD, not from this close) closed the verifier's gaps on
+- #361's b0c6fed97, squashed into `2bcbaed9` (on this branch after the brief's HEAD, not from this close) closed the verifier's gaps on
   `UX-1482` (a pooled peak floor) and `UX-1486` (the 128+signal status); the verifier's ledger row stays `pending`.
 
 ## Filed
@@ -78,7 +78,7 @@ Ledger rows: `docs/audits/agent-runs.md`, round 181.
 | implementer | sonnet | medium | UX-1481 | complete; 44k | — |
 | implementer | sonnet | medium | UX-1482 | complete; 44k | — |
 | implementer | sonnet | medium | UX-1483 | complete; 40k; row 4's premise false | — |
-| implementer | sonnet | medium | UX-1484 | complete; 51k; Outcome corrected in `9864b99b0` | — |
+| implementer | sonnet | medium | UX-1484 | complete; 51k; Outcome corrected in #361's 9864b99b0, squashed into `2bcbaed9` | — |
 | implementer | sonnet | medium | UX-1486 | complete; 78k | — |
 | verifier | sonnet | high | four rows | complete; 48k; UX-1484 no-release claim reddened 3 of 3 | — |
 | verifier | haiku | high | four rows, blind | complete; 50k; UX-1484 no-release claim reddened 3 of 3 | — |

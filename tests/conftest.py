@@ -36,6 +36,7 @@ import os
 import pathlib
 
 import pytest
+import token_fault
 from tiers import LARGE, MEDIUM
 
 # UX-264: where the one DOM shim lives, as an absolute file URL.
@@ -46,6 +47,11 @@ from tiers import LARGE, MEDIUM
 # directory that test happened to choose. Published here, inherited by
 # every subprocess, and independent of cwd.
 os.environ["BGA_DOM_SHIM"] = (pathlib.Path(__file__).resolve().parent / "dom_shim.mjs").as_uri()
+
+# UX-1512: the wrappers exec `$BGA_TOKEN`; every test's environment carries this tree's build of it.
+_TOKEN = token_fault.build_helper()
+if _TOKEN:
+    os.environ["BGA_TOKEN"] = _TOKEN
 
 # UX-238: which tier each collected test is in.
 #
@@ -401,6 +407,7 @@ KNOWN_SKIP_REASONS = {
     ),
     "golden has no Plane 2 sibling to lose": ("a fixture-shape gate: the clause needs a run with both planes", 0),
     # `UX-1450`: the signal guard runs the wrapper under dash and bash; both are on every CI image.
+    "the ptrace fault walk reads x86_64 registers": ("UX-1512's walk of the token helper; CI is x86_64", 171),
     "this shell is not installed on the host": ("dash and bash each run the wrapper; a host may lack one", 0),
     # `UX-1456`: the host's make is the jobserver the wrappers must honour; every CI image has it.
     "GNU make is not installed on the host": ("make is the reference jobserver, not a dependency", 0),
@@ -411,10 +418,19 @@ KNOWN_SKIP_REASONS = {
     "no host ld.gold apart from the pinned one": ("the second gold grammar needs a second gold", 0),
     # `UX-1487` review 4: the host ninja is one of the two real ninjas the argv grammar is read against.
     "no ninja on the host PATH": ("ninja 1.11 from the host beside the pinned 1.13", 0),
-    # `UX-1451`: the audit guard builds real pid namespaces; root or an unprivileged user namespace is needed.
-    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 0),
+    # `UX-1512` review 3: strace holds bash between a row's two writes; a host without it skips dash and bash.
+    "strace holds the shell between its row's writes": ("the glue needs a pause no shell builtin gives", 2),
+    # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4).
+    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 11),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
+    # `UX-1521`: the guard builds with -z pack-relative-relocs; 0 where the linker lacks it or emits no DT_RELR need.
+    "the toolchain cannot link -z pack-relative-relocs": ("the DT_RELR floor guard needs a linker with the flag", 0),
+    "the linker emits no GLIBC_ABI_DT_RELR need": (
+        "the DT_RELR floor guard needs glibc 2.36+ headers on the build host",
+        0,
+    ),
     "no C compiler on PATH": ("the LD_PRELOAD hook and the spine's fixtures are compiled here", 0),
+    "no objdump on PATH": ("UX-1521: the independent reader of the hook's symbol versions is binutils", 0),
     "no clang on PATH": ("UX-1374: the hook and spine built with a compiler that is not gcc", 0),
     "no PATH": (
         "the doctor's remedy text is about resolving a command, so an "

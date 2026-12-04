@@ -67,11 +67,13 @@ import array
 import atexit
 import bisect
 import contextlib
+import dataclasses
 import errno
 import fnmatch
 import functools
 import gzip
 import hashlib
+import io
 import itertools
 import json
 import math
@@ -115,26 +117,30 @@ from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
 from .jobserver import (
     JOBSERVER_POOL_INTERVAL_S,
     JOBSERVER_SERIES_CAP,
-    AdmissionBroker,
-    Broker,
-    PoolController,
+    Pool,
+    PoolSpec,
+    PoolStopped,
     admission_wait_by_element,
     bind_cpu_sampler,
     bind_pid_to_element_reader,
     cached_log_ranking,
-    close_jobserver,
-    create_jobserver_proxies,
+    capped_width,
     fit_proxies_under_fd_limit,
     follow_sandbox_roots,
+    iter_jsonl_rows,
     jobserver_auth_style,
-    open_jobserver,
+    opening_seed,
+    opening_share,
     parse_cached_build_seconds,
     rank_admission,
+    read_build_memory,
     read_cached_build_log,
+    read_cgroup_limit_bytes,
     read_jobserver_decisions,
     read_jobserver_ledger,
     read_plan_peak_rss,
     read_plan_slack,
+    regular_file,
     report_block,
     sandbox_children,
     sandbox_tree,
@@ -142,8 +148,6 @@ from .jobserver import (
     summarize_jobserver_tokens_by_element,
     tokens_by_element,
 )
-from .jobserver.memory import opening_share, read_build_memory, read_cgroup_limit_bytes
-from .jobserver.pool import AUDITED_ENV, PoolShutdown, capped_width, opening_seed, wrapper_audit_owned
 
 #: UX-901: `JOBSERVER_SERIES_CAP`/`summarize_jobserver_ledger`/
 #: `summarize_jobserver_tokens_by_element`/`tokens_by_element` are
@@ -159,6 +163,7 @@ __all__ = [
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
+from .native_trace import pool_escapes
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -183,6 +188,7 @@ STATIC_BINARY_DISCLAIMER = (
 
 _HOOK_C = os.path.join(os.path.dirname(__file__), "native_trace", "hook.c")
 _SPINE_C = os.path.join(os.path.dirname(__file__), "native_trace", "spine.c")
+_TOKEN_C = native_prebuilt.source_path("token.c")
 
 
 class TraceError(RuntimeError):
@@ -236,6 +242,20 @@ def compile_spine(build_dir: str) -> str:
     return spine_bin
 
 
+def compile_token(build_dir: str) -> str:
+    """UX-1512: the jobserver token helper the wrappers exec, static and beside the spine, built like it."""
+    token_bin = os.path.join(build_dir, "bga-token")
+    prebuilt = native_prebuilt.find("bga-token")
+    if prebuilt is not None:
+        shutil.copy2(prebuilt, token_bin)
+        return token_bin
+    cc = c_compiler("jobserver token helper")
+    result = subprocess.run(native_prebuilt.token_argv(cc, token_bin), capture_output=True, text=True)
+    if result.returncode != 0:
+        raise TraceError(f"failed to compile {_TOKEN_C}:\n{result.stderr}")
+    return token_bin
+
+
 def install_bwrap_shim(shim_dir: str) -> str:
     """Copy the checked-in shim script into shim_dir as a file literally
     named `bwrap`, executable - PATH lookup only cares about the
@@ -255,6 +275,21 @@ def install_bwrap_shim(shim_dir: str) -> str:
     return real_bwrap
 
 
+#: UX-1519: the shim's jobserver policy, spliced whole into the written shim - which ships as one file.
+_SHIM_POLICY_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jobserver", "shim_policy.py")
+SHIM_POLICY_BEGIN, SHIM_POLICY_END = "# >>> shim_policy", "# <<< shim_policy\n"
+
+
+def splice_shim_policy(shim: str, policy: str) -> str:
+    """`shim` with the lines from its `# >>> shim_policy` marker to its end marker replaced by `policy`, markers kept."""
+    head, begin, rest = shim.partition(SHIM_POLICY_BEGIN)
+    marked, end, tail = rest.partition(SHIM_POLICY_END)
+    if not begin or not end:
+        raise TraceError("the bwrap shim has no shim_policy markers to splice its jobserver policy into")
+    policy = policy if policy.endswith("\n") else policy + "\n"
+    return head + begin + marked.split("\n", 1)[0] + "\n" + policy + end + tail
+
+
 def write_bwrap_shim(shim_dir: str) -> str:
     """Materialize the shim as `<shim_dir>/bwrap`, executable.
 
@@ -269,6 +304,8 @@ def write_bwrap_shim(shim_dir: str) -> str:
     shim_path = os.path.join(shim_dir, "bwrap")
     with open(_bwrap_shim_source, encoding="utf-8") as handle:
         source = handle.read()
+    with open(_SHIM_POLICY_SOURCE, encoding="utf-8") as handle:
+        source = splice_shim_policy(source, handle.read())
     if source.startswith("#!"):
         source = f"#!{sys.executable}\n" + source.split("\n", 1)[1]
     with open(shim_path, "w", encoding="utf-8") as handle:
@@ -301,6 +338,7 @@ class CaptureInterrupted(TraceError):
         self.raw_log_refused = raw_log_refused  # set when no Plane 2 trace survived the copy-out
 
 
+_CAPTURE_INTERRUPTED = "the capture was interrupted; the trace captured so far was kept"
 _INTERRUPT_SIGNAL = "SIGINT"  # the signal that stopped this capture, for its message and exit status
 
 
@@ -1574,7 +1612,7 @@ def _read_make_probe(cache_path: Optional[str]) -> dict:
     if not cache_path:
         return {}
     try:
-        with open(cache_path, encoding="utf-8") as handle:
+        with open(cache_path, encoding="utf-8", opener=regular_file) as handle:
             return json.load(handle)
     except (OSError, ValueError):
         return {}
@@ -1591,7 +1629,7 @@ def write_decisions_with_sandbox_make(captured: str, destination: str, jobserver
     are indistinguishable in the report - `UX-916`'s own clause. Read
     from the probe cache the shim already wrote, never re-probed, and
     here rather than at report assembly because that cache is keyed on
-    the FIFO's dirname and `close_jobserver` removes it.
+    the FIFO's dirname and `Pool` removes it on exit.
 
     A row whose element was never probed - a kind whose MAKEFLAGS no
     make reads, a pinned decision, the mode off - is written through
@@ -1701,6 +1739,28 @@ def lto_preflight_warnings(decisions: list, jobserver_fifo: Optional[str]) -> li
     return lines
 
 
+@contextlib.contextmanager
+def _open_regular_log(path: str):
+    """`_open_maybe_gzipped` for a log in the sandbox's rw bind: a regular file opened without waiting or
+    following a link, else OSError (UX-1528 review 2)."""
+    with open(path, "rb", opener=regular_file) as raw:
+        gzipped = raw.read(2) == b"\x1f\x8b"
+        raw.seek(0)
+        with io.TextIOWrapper(gzip.GzipFile(fileobj=raw) if gzipped else raw, "utf-8", "ignore") as text:
+            yield text
+
+
+def _copy_regular(source: str, target: str) -> bool:
+    """`shutil.copyfile` for a file in the sandbox's rw bind: False, nothing written, unless it is a regular file."""
+    try:
+        fd = regular_file(source, os.O_RDONLY)
+    except OSError:
+        return False
+    with open(fd, "rb") as handle, open(target, "wb") as out:
+        shutil.copyfileobj(handle, out)
+    return True
+
+
 def read_pid_to_element(raw_log_path: str) -> dict:
     """UX-847: pid -> element, from the same raw log `load_and_summarize`
     already folds - `stream_records`' own `pid`/`element` fields
@@ -1712,7 +1772,7 @@ def read_pid_to_element(raw_log_path: str) -> dict:
     """
     pid_to_element: dict = {}
     try:
-        with _open_maybe_gzipped(raw_log_path) as handle:
+        with _open_regular_log(raw_log_path) as handle:
             for record in stream_records(stream_trace_events(handle)):
                 pid, element = record.get("pid"), record.get("element")
                 if pid is not None and element and element != "unknown":
@@ -1768,6 +1828,40 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
     return tool_pids, ends
 
 
+def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None) -> Optional[dict]:
+    """UX-1542: `{element: [escape, ...]}` (`pool_escapes`), or None when no START carried `jsauth=`.
+
+    UX-1543: a relay's pipe, named by its ledger rows, is inside the pool."""
+    fold = pool_escapes.Fold(pool_escapes.relay_subpools(iter_jsonl_rows(ledger_path)))  # streamed, never listed
+    try:
+        with _open_maybe_gzipped(raw_log_path) as handle:
+            for line in handle:
+                if not line.startswith(("START ", "END ")):
+                    continue
+                if line[0] == "E" and not fold.authed:
+                    continue  # no auth seen yet: no END can belong to an escape's descendants
+                line = line.rstrip("\r\n")
+                head = _parse_event_head_fast(line) or _parse_event_head(line)
+                if head is None:
+                    continue
+                event, fields, element, invocation, rusage, source, _exit, cmd, jsauth, framing = head
+                if source != "hook":
+                    continue  # the spine's record of the same pid carries no auth and is no exec
+                sandbox = invocation or element
+                try:
+                    pid, ppid, ts = int(fields["pid"]), int(fields["ppid"]), float(fields["ts"])
+                except (KeyError, ValueError):
+                    continue
+                if event == "START":
+                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing))
+                else:
+                    cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
+                    fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)))
+    except OSError:
+        return None
+    return fold.escapes() if fold.authed else None
+
+
 class JobserverReads:
     """UX-1440: `read_jobserver_tool_pids`' and `read_pid_to_element`' answers, taken from the records a shard pairs.
 
@@ -1815,23 +1909,14 @@ def count_memory_psi_withdraws(path: str) -> int:
     """UX-850: `withdraw` rows the memory-PSI bound caused, in the same
     ledger `summarize_jobserver_ledger` reads - distinguished only by
     `_handle_overload`'s own `memory psi ...` reason text, so no schema
-    change to the row itself was needed."""
-    count = 0
-    try:
-        with open(path, encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if row.get("action") == "withdraw" and str(row.get("reason", "")).startswith("memory psi"):
-                    count += 1
-    except OSError:
-        return 0
-    return count
+    change to the row itself was needed. Read as every ledger reader reads it: a raw byte raises nothing."""
+    return sum(
+        1
+        for row in iter_jsonl_rows(path)
+        if isinstance(row, dict)
+        and row.get("action") == "withdraw"
+        and str(row.get("reason", "")).startswith("memory psi")
+    )
 
 
 def hash_cache_key_lines(text: str) -> dict:
@@ -1894,10 +1979,10 @@ def read_cache_key_set_from_plane1_log(plane1_log_path: Optional[str]) -> Option
 #: directory entry), so it is not probed. UX-880's GCC-driver shim (also
 #: in the wrapper directory) is a different mechanism - it never holds a
 #: token, so it is not in this probe either.
-JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "lld-link", "ld.gold", "mold", "ninja")
+JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "lld-link", "ld.gold", "mold", "ninja", "make")  # UX-1543: make relays
 
 #: The wrapper scripts, bind-mounted read-only ahead of `PATH` (UX-846).
-JOBSERVER_WRAPPERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "native_trace", "wrappers")
+JOBSERVER_WRAPPERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jobserver", "client", "wrappers")
 
 
 def admission_enabled() -> bool:
@@ -2590,12 +2675,23 @@ def _write_kinds_read(
     return jobserver_kinds_warning(jobserver, element_kinds, diagnostic, path)
 
 
-def _name_the_auditor(env: dict, controller, broker, jobserver_on: bool) -> None:
-    """UX-1460 review 2: a refused release withholds tokens only for an audit that will refund them."""
-    if jobserver_on and wrapper_audit_owned(controller, broker):
-        env[AUDITED_ENV] = "1"
-    else:
-        env.pop(AUDITED_ENV, None)
+def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple) -> None:
+    """UX-845/849/1005 track C: the controller, broker and admission status files, from the pool's stop."""
+    jobserver_status_path, broker_status_path, admission_status_path = paths
+    pool_size, ranking_source, ledger = admission
+
+    def dump(path: str, row: dict) -> None:
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(row, handle)
+
+    if stopped.controller_stopped is not None and jobserver_status_path is not None:
+        dump(jobserver_status_path, {"controller_stopped": stopped.controller_stopped})
+    if stopped.broker is not None and broker_status_path is not None:
+        dump(broker_status_path, dataclasses.asdict(stopped.broker))
+    if admission_status_path is not None and pool_size is not None:
+        wait_total_us = sum(admission_wait_by_element(read_jobserver_ledger(ledger)).values())
+        row = {"pool_size": pool_size, "wait_total_us": wait_total_us, "ranked_grants": stopped.admission_grants}
+        dump(admission_status_path, row | {"ranking_source": ranking_source})
 
 
 @_sigterm_is_an_interrupt
@@ -2648,7 +2744,7 @@ def run_traced_build(
 
     `jobserver` (UX-679): a GNU jobserver's token count (its ceiling,
     the pool's capacity), or `None` for off. When given, a FIFO is
-    opened host-side (`open_jobserver`), seeded with `jobserver_seed`
+    opened host-side (`Pool`, UX-1511), seeded with `jobserver_seed`
     tokens (UX-858: `jobserver - 1` when `None`, `open_jobserver`'s own
     default), and its path handed to the shim through
     `BST_TRACE_JOBSERVER` - the same channel `BST_TRACE_LOG` already
@@ -2661,14 +2757,14 @@ def run_traced_build(
     through unchanged - no decision made here, the shim resolves it.
 
     `jobserver_pool` (UX-845): `"dynamic"` starts a `PoolController`
-    daemon thread between `open_jobserver` and `close_jobserver`;
-    `"fixed"` leaves the pool at `open_jobserver`'s static seed, as
+    daemon thread for the `Pool`'s life;
+    `"fixed"` leaves the pool at its static seed, as
     before. `jobserver_capacity` overrides the host core count the
     controller compares busy cores against. `jobserver_ledger_path`, when
     given, receives a copy of the controller's per-tick ledger.
     `jobserver_status_path`, when given, receives `{"controller_stopped":
     bool}` - whether `stop()`'s joins actually caught up with the thread
-    before `close_jobserver` runs (UX-845's verifier). `project_max_jobs`
+    before the `Pool` closes (UX-845's verifier). `project_max_jobs`
     (UX-842): the caller's `read_project_max_jobs`, passed through
     `BST_TRACE_PROJECT_MAX_JOBS` so the shim can tell a pin from a cap;
     `jobserver_decisions_path`, given, gets one JSON line per sandbox
@@ -2846,23 +2942,14 @@ def run_traced_build(
         else:
             env.pop("BST_TRACE_NO_INJECT", None)
 
-        # UX-679: a FIFO opened read-write host-side never blocks for a
-        # second end, and stays open for the build - a FIFO's kernel
-        # buffer is discarded once every fd on it closes, which would
-        # lose the seeded tokens before any sandbox could read them.
-        jobserver_fifo = None
-        jobserver_fd = None
-        pool_controller = None
-        broker = None
-        proxy_fds: dict = {}
+        # UX-1511: the pool - vault, workers, proxies and their fds - is `Pool`'s from open to last close.
+        jobserver_fifo: Optional[str] = None
+        pool_spec: Optional[PoolSpec] = None
         # UX-1005 track C, verifier fix: admission has no pool of its
-        # own - it draws from the *same* recipe jobserver FIFO below, so
+        # own - it draws from the *same* recipe jobserver FIFO, so
         # an admitted sandbox's own token and its recipe's extra `-jK`
         # draws share the one real supply the machine's cores bound.
-        # Only the ranking fan-out (`admission_proxy_fds`/`admission_
-        # broker`) is admission's own.
-        admission_broker = None
-        admission_proxy_fds: dict = {}
+        # Only the ranking fan-out (the admission proxies and broker) is admission's own.
         admission_pool_size = None
         admission_ranking_source = None
         captured_jobserver_ledger = os.path.join(bind_dir, "jobserver_ledger.jsonl")
@@ -2871,8 +2958,6 @@ def run_traced_build(
         # the FIFO's own lifecycle (only exists under `--jobserver`).
         captured_decisions = os.path.join(bind_dir, "jobserver_decisions.jsonl")
         if jobserver:
-            jobserver_fifo, jobserver_fd, _tokens = open_jobserver(jobserver, bind_dir, seed=jobserver_seed)
-            env["BST_TRACE_JOBSERVER"] = jobserver_fifo
             env["BST_TRACE_JOBSERVER_AUTH"] = jobserver_auth or "fd"
             # UX-1005 track C, verifier fix: admission draws its one
             # token from *this* FIFO, not a second pool of its own - the
@@ -2886,9 +2971,6 @@ def run_traced_build(
             # admission slower than none on 13-mixed-graph (UX-1005).
             if admission_enabled():
                 admission_pool_size = jobserver
-                env["BST_TRACE_ADMISSION_POOL"] = jobserver_fifo
-            else:
-                env.pop("BST_TRACE_ADMISSION_POOL", None)
             # UX-879: `bga`'s own `--jobserver-auth-override` already
             # resolved to this one var in `bga/cli.py`'s process env - no
             # decision here, just carried into the sandbox the same way
@@ -2911,8 +2993,14 @@ def run_traced_build(
             # bound straight from the tree rather than staged, and
             # capped at this pool's own ceiling (its widest possible
             # ask, whatever the dynamic pool does to it afterwards).
+            compile_token(bind_dir)  # UX-1512: the wrappers exec it from the bind, as `BGA_TOKEN`
             env["BST_TRACE_WRAPPER_DIR"] = JOBSERVER_WRAPPERS_DIR
             env["BST_TRACE_WRAPPER_CAP"] = str(jobserver)
+            # UX-1543: a controller writes the gate; with none (`fixed`) no gate is named and a relay borrows on idle alone.
+            if jobserver_pool == "dynamic":
+                env["BST_TRACE_JOBSERVER_GATE"] = os.path.join(bind_dir, "jobserver_memory_gate")
+            else:
+                env.pop("BST_TRACE_JOBSERVER_GATE", None)
             # UX-881: an operator's own wrapper directory (and augment/
             # replace mode), carried the same way as the auth map and
             # the LTO cap above - `bwrap_shim.py` resolves what it means.
@@ -2926,31 +3014,6 @@ def run_traced_build(
                 env["BST_TRACE_WRAPPER_MODE"] = wrapper_mode
             else:
                 env.pop("BST_TRACE_WRAPPER_MODE", None)
-            # UX-845: the pool moves with the machine rather than staying
-            # at the static seed - a daemon client of the same FIFO,
-            # started after the seed lands and stopped before the FIFO
-            # closes underneath it.
-            if jobserver_pool == "dynamic":
-                # UX-854's verifier: a plan means a `Broker` is about to
-                # own this same ledger's audit below - the controller's
-                # own audit thread must not also run against it.
-                pool_controller = PoolController(
-                    jobserver_fd,
-                    jobserver,
-                    capacity=jobserver_capacity,
-                    ledger_path=captured_jobserver_ledger,
-                    psi_paths={
-                        "broker_owns_audit": bool(element_kinds and (plan_path or element_deps)),
-                        "seed": jobserver_seed,
-                        # UX-1134: no plan, so measured RSS gates the pool's adds.
-                        **(
-                            {}
-                            if plan_path
-                            else {"trace_log": os.path.join(bind_dir, "trace.log"), "decisions": captured_decisions}
-                        ),
-                    },
-                )
-                pool_controller.start()
             env["BST_TRACE_JOBSERVER_DECISIONS"] = captured_decisions
             if project_max_jobs is not None:
                 env["BST_TRACE_PROJECT_MAX_JOBS"] = str(project_max_jobs)
@@ -3001,57 +3064,46 @@ def run_traced_build(
                     [cmd[0], *_bst_global_options(cmd)[0], "artifact", "log", *chunk], project_dir
                 ),
             )
-            proxies_dir = os.path.join(bind_dir, "proxies")
+            proxied = False
             if element_kinds and slack_plan is not None:
                 _fit_proxy_fds(len(element_kinds), admission_pool_size is not None)
-                proxy_fds = create_jobserver_proxies(proxies_dir, element_kinds)
-                env["BST_TRACE_PROXY_DIR"] = proxies_dir
-                broker = Broker(
-                    jobserver_fd,
-                    proxy_fds,
-                    slack_plan,
-                    ledger_path=captured_jobserver_ledger,
-                    scratch={
-                        "decisions": captured_decisions,
-                        "proxies_dir": proxies_dir,
-                        "peak_rss": (read_plan_peak_rss(plan_path) if plan_path else {}),
-                        # UX-854: the *live* host-side log the hook
-                        # is still writing to - `raw_log_path` only
-                        # gets a copy after the build (`copy_out`).
-                        "raw_log_path": os.path.join(bind_dir, "trace.log"),
-                    },
-                )
-                broker.start()
-                # UX-1005 track C: an `AdmissionBroker` too, ranking the
-                # shims *waiting to start* by the same slack plan -
-                # gated on `--plan` exactly like `Broker` above, since
-                # ranking needs the same slack numbers. It drains the
-                # *same* `jobserver_fd` `Broker` does (a FIFO tolerates
-                # more than one reader), since admission and recipe
-                # draws now share one supply. No `--plan` leaves
-                # `BST_TRACE_ADMISSION_BROKER_DIR` unset, and the shim's
-                # own fallback (the raw admission FIFO, track B) is
-                # unchanged.
+                proxied = True
                 if admission_pool_size is not None:
-                    admission_proxies_dir = os.path.join(bind_dir, "admission_proxies")
-                    admission_proxy_fds = create_jobserver_proxies(admission_proxies_dir, element_kinds)
-                    env["BST_TRACE_ADMISSION_BROKER_DIR"] = admission_proxies_dir
-                    admission_broker = AdmissionBroker(
-                        jobserver_fd,
-                        admission_proxy_fds,
-                        slack_plan,
-                        os.path.join(admission_proxies_dir, "requests.jsonl"),
-                        ledger_path=captured_jobserver_ledger,
-                    )
-                    admission_broker.start()
                     admission_ranking_source = ranking_source
-            else:
-                env.pop("BST_TRACE_PROXY_DIR", None)
-                env.pop("BST_TRACE_ADMISSION_BROKER_DIR", None)
-            _name_the_auditor(env, pool_controller, broker, jobserver_on=True)
+            # UX-845: the pool moves with the machine (`dynamic`); UX-849: a broker per plan; UX-1005: admission.
+            pool_spec = PoolSpec(
+                jobserver,
+                bind_dir,
+                seed=jobserver_seed,
+                dynamic=jobserver_pool == "dynamic",
+                capacity=jobserver_capacity,
+                ledger_path=captured_jobserver_ledger,
+                controller_paths={
+                    "seed": jobserver_seed,
+                    "gate": os.path.join(bind_dir, "jobserver_memory_gate"),  # UX-1543: what an adaptive relay reads
+                    "gate_rss": {
+                        "trace_log": os.path.join(bind_dir, "trace.log"),
+                        "decisions": captured_decisions,
+                        "peak_rss": read_plan_peak_rss(plan_path) if plan_path else {},
+                    },
+                    # UX-1134: no plan, so measured RSS gates the pool's adds.
+                    **(
+                        {}
+                        if plan_path
+                        else {"trace_log": os.path.join(bind_dir, "trace.log"), "decisions": captured_decisions}
+                    ),
+                },
+                admission=admission_pool_size is not None,
+                elements=element_kinds if proxied else None,
+                plan=slack_plan,
+                broker_scratch={
+                    "decisions": captured_decisions,
+                    "peak_rss": (read_plan_peak_rss(plan_path) if plan_path else {}),
+                    # UX-854: the live host-side log the hook still writes; `raw_log_path` is copied after the build.
+                    "raw_log_path": os.path.join(bind_dir, "trace.log"),
+                },
+            )
         else:
-            _name_the_auditor(env, None, None, jobserver_on=False)
-            env.pop("BST_TRACE_JOBSERVER", None)
             env.pop("BST_TRACE_JOBSERVER_AUTH", None)
             env.pop("BST_TRACE_JOBSERVER_AUTH_MAP", None)
             env.pop("BST_TRACE_JOBSERVER_DECISIONS", None)
@@ -3061,12 +3113,10 @@ def run_traced_build(
             env.pop("BST_TRACE_JOBSERVER_ENV", None)
             env.pop("BST_TRACE_WRAPPER_DIR", None)
             env.pop("BST_TRACE_WRAPPER_CAP", None)
+            env.pop("BST_TRACE_JOBSERVER_GATE", None)
             env.pop("BST_TRACE_LTO_CAP", None)
             env.pop("BST_TRACE_WRAPPER_DIR_OVERRIDE", None)
             env.pop("BST_TRACE_WRAPPER_MODE", None)
-            env.pop("BST_TRACE_ADMISSION_POOL", None)
-            env.pop("BST_TRACE_ADMISSION_BROKER_DIR", None)
-            env.pop("BST_TRACE_PROXY_DIR", None)
 
         refused: list[Optional[str]] = [None]
         interrupted = False
@@ -3088,14 +3138,12 @@ def run_traced_build(
             except PublishInterrupted as stop:
                 refused[0], interrupted = stop.reason, True
             if argv_log_path is not None and os.path.exists(captured_argv):
-                shutil.copyfile(captured_argv, argv_log_path)
+                _copy_regular(captured_argv, argv_log_path)
             if diagnostics_path is not None:
                 # Created empty when the shim never ran, deliberately:
                 # zero invocations is this file's most important reading,
                 # and an absent file reads as "the flag did not work".
-                if os.path.exists(captured_diagnostics):
-                    shutil.copyfile(captured_diagnostics, diagnostics_path)
-                else:
+                if not (os.path.exists(captured_diagnostics) and _copy_regular(captured_diagnostics, diagnostics_path)):
                     open(diagnostics_path, "w").close()
                 # UX-148: the per-invocation stderr the shim tee'd. It is
                 # written beside the record *inside the scratch*, which
@@ -3104,11 +3152,14 @@ def run_traced_build(
                 # time anyone reads the summary that points at them.
                 captured_stderr = captured_diagnostics + ".stderr"
                 if os.path.isdir(captured_stderr):
-                    shutil.copytree(captured_stderr, diagnostics_path + ".stderr", dirs_exist_ok=True)
+                    target = diagnostics_path + ".stderr"  # a link is copied as a link, never followed
+                    shutil.copytree(
+                        captured_stderr, target, symlinks=True, copy_function=_copy_regular, dirs_exist_ok=True
+                    )
             if invocation_log_path is not None and os.path.exists(captured_invocations):
-                shutil.copyfile(captured_invocations, invocation_log_path)
+                _copy_regular(captured_invocations, invocation_log_path)
             if jobserver_ledger_path is not None and os.path.exists(captured_jobserver_ledger):
-                shutil.copyfile(captured_jobserver_ledger, jobserver_ledger_path)
+                _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
                 # UX-916: enriched on the way out, not copied - the probe
                 # cache this reads dies with the FIFO.
@@ -3126,87 +3177,62 @@ def run_traced_build(
             else contextlib.nullcontext()
         )
         try:
-            with sampler, cpu_sampler, progress.timed_build():
-                if not is_bst_command(cmd):
-                    # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
-                    log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
-                    env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
-                    returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
-                elif wrapped_log_path is not None:
-                    with open(wrapped_log_path, "w", encoding="utf-8") as out_f:
-                        returncode = run_wrapped(project_dir, cmd, out_f, env=env, inhibit=inhibit)
-                else:
-                    # UX-157: same own-group treatment as the wrapped
-                    # path, so an interrupt here cannot orphan the build.
-                    proc = subprocess.Popen(cmd, cwd=project_dir, env=env, start_new_session=True)
-                    try:
-                        returncode = proc.wait()
-                    except BaseException:
-                        shutdown_build_group(proc)
-                        raise
-        except KeyboardInterrupt:
-            # The trace is already on disk; `copy_out` in the `finally`
-            # below is what saves it. Re-raised after it as
-            # `CaptureInterrupted`, carrying whether Plane 2 survived.
-            interrupted = True
-        finally:
-            # UX-845/849/1005: stopped before `copy_out` reads the ledger and before the fds close below;
-            # UX-1462 review 4: in one order - admission, controller, broker - so the last final row is definitive.
-            shutdown = PoolShutdown(pool_controller, broker, admission_broker)
-            try:
-                shutdown.stop()
-                if pool_controller is not None and jobserver_status_path is not None:
-                    with open(jobserver_status_path, "w", encoding="utf-8") as handle:
-                        json.dump({"controller_stopped": pool_controller.stopped}, handle)
-                if broker is not None and broker_status_path is not None:
-                    with open(broker_status_path, "w", encoding="utf-8") as handle:
-                        json.dump(
-                            {
-                                "grants": broker.grants,
-                                "drains": broker.drains,
-                                "elements_in_plan": len(broker.plan),
-                                "elements_median_slack": broker.median_slack,
-                                "memory_withheld": broker.memory_withheld,
-                                "leaks": broker.leaks,
-                                "tokens_refilled": broker.tokens_refilled,
-                            },
-                            handle,
-                        )
-                # UX-1005 track C: `admission_status_path` carries the pool's own size and the ranked-grant
-                # count out, the same shape `broker_status_path` already uses.
-                if admission_status_path is not None and admission_pool_size is not None:
-                    wait_total_us = sum(
-                        admission_wait_by_element(read_jobserver_ledger(captured_jobserver_ledger)).values()
+            with Pool(pool_spec) as pool:
+                for name, value in pool.env().items():
+                    if value is None:
+                        env.pop(name, None)
+                    else:
+                        env[name] = value
+                jobserver_fifo = pool.env()["BST_TRACE_JOBSERVER"]
+                try:
+                    with sampler, cpu_sampler, progress.timed_build():
+                        if not is_bst_command(cmd):
+                            # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
+                            log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
+                            env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
+                            returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
+                        elif wrapped_log_path is not None:
+                            with open(wrapped_log_path, "w", encoding="utf-8") as out_f:
+                                returncode = run_wrapped(project_dir, cmd, out_f, env=env, inhibit=inhibit)
+                        else:
+                            # UX-157: same own-group treatment as the wrapped
+                            # path, so an interrupt here cannot orphan the build.
+                            proc = subprocess.Popen(cmd, cwd=project_dir, env=env, start_new_session=True)
+                            try:
+                                returncode = proc.wait()
+                            except BaseException:
+                                shutdown_build_group(proc)
+                                raise
+                except KeyboardInterrupt:
+                    # The trace is already on disk; `copy_out` in the `finally`
+                    # below is what saves it. Re-raised after it as
+                    # `CaptureInterrupted`, carrying whether Plane 2 survived.
+                    interrupted = True
+                finally:
+                    # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
+                    _write_pool_status(
+                        pool.stop(),
+                        (jobserver_status_path, broker_status_path, admission_status_path),
+                        (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
                     )
-                    with open(admission_status_path, "w", encoding="utf-8") as handle:
-                        json.dump(
-                            {
-                                "pool_size": admission_pool_size,
-                                "wait_total_us": wait_total_us,
-                                "ranked_grants": (admission_broker.grants if admission_broker is not None else 0),
-                                "ranking_source": admission_ranking_source,
-                            },
-                            handle,
-                        )
-                copy_out()
-                # UX-883: the elements UX-878's compiler-safe scrub silently
-                # narrowed - named here, before `close_jobserver` removes
-                # the FIFO whose dirname the probe cache is keyed under.
-                for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
-                    print(line, file=sys.stderr)
-                if jobserver_fifo:
-                    auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
-                    decisions = read_jobserver_decisions(captured_decisions)
-                    for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
+                    copy_out()
+                    # UX-883: the elements UX-878's compiler-safe scrub silently
+                    # narrowed - named here, before `Pool` removes
+                    # the FIFO whose dirname the probe cache is keyed under.
+                    for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
                         print(line, file=sys.stderr)
-            finally:
-                # UX-1462 review 5: whatever a step above raised; a pool thread past its join closes them on exit.
-                shutdown.close(*proxy_fds.values(), *admission_proxy_fds.values(), jobserver_fd)
-                close_jobserver(jobserver_fifo, None)
+                    if jobserver_fifo:
+                        auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
+                        decisions = read_jobserver_decisions(captured_decisions)
+                        for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
+                            print(line, file=sys.stderr)
+        except BaseException as error:
+            if not interrupted:
+                raise
+            # UX-1526: a teardown that fails after an interrupt is its cause, never its replacement
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0]) from error
         if interrupted:
-            raise CaptureInterrupted(
-                "the capture was interrupted; the trace captured so far was kept", raw_log_refused=refused[0]
-            )
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0])
         if refused[0]:
             raise RawLogRefused(refused[0])
         return returncode
@@ -3587,6 +3613,8 @@ def _parse_event_head(line: str):
     # with an empty command line.
     source = "hook"
     exit_status = None
+    jsauth = None
+    framing = None
     while not remaining.startswith("cmd="):
         next_space = remaining.find(" ")
         if next_space == -1:
@@ -3597,8 +3625,16 @@ def _parse_event_head(line: str):
             source = value
             remaining = candidate
             continue
+        if key == "jsauth":  # UX-1542: the jobserver auth a START inherited
+            jsauth = value
+            remaining = candidate
+            continue
         if key == "exit":
             exit_status = value
+            remaining = candidate
+            continue
+        if key == "argv":  # UX-1554: `cmd=` is framed, `whole` or `cut`; absent, space-joined
+            framing = value
             remaining = candidate
             continue
         if key not in _RUSAGE_KEYS and key not in _RUSAGE_INT_KEYS:
@@ -3610,7 +3646,11 @@ def _parse_event_head(line: str):
         remaining = candidate
 
     cmd = remaining[4:] if remaining.startswith("cmd=") else ""
-    return event, fields, element, invocation, rusage, source, exit_status, cmd
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth, framing
+
+
+#: The head's word-valued keys: the spine's `src`/`exit`, UX-1542's `jsauth`, UX-1554's `argv`.
+_HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv"})
 
 
 def _parse_event_head_fast(line: str):
@@ -3638,14 +3678,11 @@ def _parse_event_head_fast(line: str):
         invocation = None if raw == "none" else raw
         at += 1
     rusage: dict[str, float] = {}
-    source = "hook"
-    exit_status = None
+    named: dict[str, str] = {}
     for token in tokens[at:]:
         key, _, value = token.partition("=")
-        if key == "src":
-            source = value
-        elif key == "exit":
-            exit_status = value
+        if key in _HEAD_WORDS:
+            named[key] = value
         elif key in _RUSAGE_INT_KEYS or key in _RUSAGE_KEYS:
             try:
                 rusage[key] = int(value) if key in _RUSAGE_INT_KEYS else float(value)
@@ -3653,7 +3690,8 @@ def _parse_event_head_fast(line: str):
                 return None
         else:
             return None
-    return event, fields, element, invocation, rusage, source, exit_status, cmd
+    source, exit_status = named.get("src", "hook"), named.get("exit")
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, named.get("jsauth"), named.get("argv")
 
 
 def stream_trace_events(lines, total_lines: Optional[int] = None):
@@ -3683,7 +3721,9 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
         head = _parse_event_head_fast(line) or _parse_event_head(line)
         if head is None:
             continue
-        event, fields, element, invocation, rusage, source, exit_status, cmd = head
+        event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth, framing = head
+        if framing is not None:
+            cmd = pool_escapes.display(cmd, framing)
         # UX-1240: a record lives until the sort; its repeated strings are shared.
         element = sys.intern(element)
         if invocation is not None:
@@ -10586,7 +10626,7 @@ def read_invocations(path: str) -> list[dict]:
     """Every invocation record in a diagnostics file, fingerprint aside."""
     rows = []
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
+        with open(path, encoding="utf-8", errors="replace", opener=regular_file) as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
@@ -11114,6 +11154,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         f"{JOBSERVER_POOL_INTERVAL_S:g}s; fixed keeps the static seed.",
     )
     run_parser.add_argument(
+        "--jobserver-subpool",
+        choices=("off", "ceiling", "widen", "adaptive"),
+        default="adaptive",
+        help=argparse.SUPPRESS,  # UX-1543: `capture run --help` is at its 72-line cap; docs/guides/cli.md has it
+    )
+    run_parser.add_argument(
         "--jobserver-capacity",
         type=int,
         default=None,
@@ -11263,6 +11309,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # UX-841: resolved once, here - `run_traced_build` and the report
         # both need the same answer, and `auto` shells out only once.
         jobserver_auth = jobserver_auth_style(args.jobserver_auth) if args.jobserver else None
+        os.environ["BST_TRACE_JOBSERVER_SUBPOOL"] = getattr(args, "jobserver_subpool", "adaptive")  # UX-1543
         # UX-858: resolved once, here too - the FIFO's seed, the report,
         # and the fixed-mode fallback pool bounds all read this one value.
         jobserver_seed = (
@@ -11499,6 +11546,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # `jobserver*` key - stays here rather than in `report_block`.
                 report["project_max_jobs"] = project_max_jobs
                 report["jobserver_seed_bound"] = jobserver_seed_bound
+                report["jobserver_escapes"] = (
+                    read_jobserver_escapes(raw_log_path, jobserver_ledger_path) if args.jobserver else None
+                )
                 with open(args.output, "w", encoding="utf-8") as f:
                     json.dump(report, f, indent=2)
                 # UX-296: and the two capacity scalars the store's aggregate

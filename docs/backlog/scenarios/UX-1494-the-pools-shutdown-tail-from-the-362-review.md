@@ -45,6 +45,8 @@ owned by the teardown from `open_jobserver` on; teardown errors are chained
 behind the original; `_drain_proxy` reads through `_read_tokens`; item 6
 publishes null counts.
 
+**Split (2026-12-02):** items 2, 3 and 4 moved to `UX-1511`, whose `Pool` context manager rewrites that teardown; this row keeps items 1, 5 and 6 (pool.py internals).
+
 ## Out of Scope
 
 New jobserver behaviour; the `.landed`-without-`.unsent` caller residual

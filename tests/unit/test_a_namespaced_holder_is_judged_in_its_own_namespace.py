@@ -20,10 +20,13 @@ import time
 
 import pytest
 
-from tools.jobserver import pool
+from tests import jobserver_harness
+from tools.jobserver import _io, controller
+from tools.jobserver import audit as audit_mod
+from tools.jobserver import broker as broker_mod
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 POOL = 3
 NO_PIDNS = "unshare cannot make a pid namespace on this host"
 
@@ -51,7 +54,9 @@ def _readable(fd):
 def _rows(ledger, event):
     if not ledger.exists():
         return []
-    return [row for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == event]
+    return [
+        row for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines())) if row.get("event") == event
+    ]
 
 
 def _sandbox(tmp_path, burn, auditor):
@@ -111,12 +116,12 @@ def _host_pid(row):
 def _auditor(kind, tmp_path, fd, ledger):
     if kind == "controller":
         paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem")}
-        pc = pool.PoolController(fd, POOL + 1, capacity=10**6, ledger_path=str(ledger), psi_paths=paths)
+        pc = controller.PoolController(fd, POOL + 1, capacity=10**6, ledger_path=str(ledger), psi_paths=paths)
         return pc.audit_leaks
     # The wrapper's FIFO is the element's proxy, as under a real broker; the vault is apart.
     vault_r, vault_w = os.pipe()
     os.set_blocking(vault_r, False)
-    broker = pool.Broker(vault_r, {"a.bst": fd}, {"a.bst": 0}, ledger_path=str(ledger))
+    broker = broker_mod.Broker(vault_r, {"a.bst": fd}, {"a.bst": 0}, ledger_path=str(ledger))
     broker.note_running("a.bst")
     broker.granted["a.bst"] = POOL
     return lambda: broker._audit_wrapper_leaks({})
@@ -168,7 +173,7 @@ def test_a_killed_sandbox_is_refilled_once(tmp_path, auditor):
     pidns = _rows(ledger, "acquire")[0]["pidns"]
     _end(proc)
     for _ in range(250):
-        if pidns not in pool._pid_namespace_members()[0]:
+        if pidns not in audit_mod._pid_namespace_members()[0]:
             break
         time.sleep(0.02)
     else:
@@ -193,7 +198,7 @@ def test_two_sandboxes_with_one_ns_pid_are_two_holders(tmp_path):
         _row("release", 5, "100", "pid:[1]"),
     ]
     ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    assert list(pool._outstanding_wrapper_holders(str(ledger))) == [(5, "200", "pid:[2]")]
+    assert list(audit_mod._outstanding_wrapper_holders(str(ledger))) == [(5, "200", "pid:[2]")]
 
 
 def test_a_sandbox_without_readlink_is_judged_by_its_invocation(tmp_path):
@@ -201,10 +206,12 @@ def test_a_sandbox_without_readlink_is_judged_by_its_invocation(tmp_path):
     sandbox = subprocess.Popen(["sleep", "30"])
     dead = subprocess.Popen(["true"])
     dead.wait()
-    assert pool._holder_is_gone(dead.pid, str(sandbox.pid)) is False, "the sandbox lives: cannot tell"
+    assert audit_mod._holder_is_gone(dead.pid, str(sandbox.pid)) is False, "the sandbox lives: cannot tell"
     sandbox.kill()
     sandbox.wait()
-    assert pool._holder_is_gone(os.getpid(), str(sandbox.pid)) is True, "the sandbox is gone, whatever pid it named"
+    assert audit_mod._holder_is_gone(os.getpid(), str(sandbox.pid)) is True, (
+        "the sandbox is gone, whatever pid it named"
+    )
 
 
 def _fake_proc(tmp_path, entries):
@@ -232,15 +239,15 @@ def test_a_namespace_seen_in_part_cannot_prove_a_holder_dead(tmp_path, monkeypat
         return real_open(path, *args, **kwargs)
 
     if hidden:
-        monkeypatch.setattr(pool, "open", guarded, raising=False)
+        jobserver_harness.patch_actors(monkeypatch, "open", guarded)
     else:
         (proc / "205" / "status").unlink()
         (proc / "205" / "ns" / "pid").unlink()
         (proc / "205" / "ns").rmdir()
         (proc / "205").rmdir()
-    table = pool._pid_namespace_members(str(proc))
+    table = audit_mod._pid_namespace_members(str(proc))
     try:
-        assert pool._holder_is_gone(5, str(sandbox.pid), "pid:[999]", table) is (not hidden)
+        assert audit_mod._holder_is_gone(5, str(sandbox.pid), "pid:[999]", table) is (not hidden)
     finally:
         sandbox.kill()
         sandbox.wait()
@@ -248,9 +255,9 @@ def test_a_namespace_seen_in_part_cannot_prove_a_holder_dead(tmp_path, monkeypat
 
 def _two_sandbox_broker(tmp_path):
     ledger = tmp_path / "ledger.jsonl"
-    path, vault, _ = pool.open_jobserver(4, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make", "b.bst": "make"})
-    broker = pool.Broker(vault, proxies, {"a.bst": 1, "b.bst": 2}, ledger_path=str(ledger))
+    path, vault, _ = _io.open_jobserver(4, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make", "b.bst": "make"})
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 1, "b.bst": 2}, ledger_path=str(ledger))
     for element, grant in (("a.bst", 1), ("b.bst", 2)):
         broker.note_running(element)
         os.write(proxies[element], b"+" * grant)
@@ -270,5 +277,5 @@ def test_a_dead_holder_is_refunded_to_its_own_sandbox_or_not_at_all(tmp_path, st
     row |= {"inv": str(gone.pid), "pidns": pidns} | ({"element": "a.bst"} if stamped else {})
     ledger.write_text(json.dumps(row) + "\n")
     broker._audit_wrapper_leaks({5: "b.bst"})
-    assert pool._readable_tokens(proxies["b.bst"]) == 2, "B holds no more than it was granted"
-    assert pool._readable_tokens(proxies["a.bst"]) == (1 if stamped else 0), "A's own, or deferred to A's exit"
+    assert _io._readable_tokens(proxies["b.bst"]) == 2, "B holds no more than it was granted"
+    assert _io._readable_tokens(proxies["a.bst"]) == (1 if stamped else 0), "A's own, or deferred to A's exit"

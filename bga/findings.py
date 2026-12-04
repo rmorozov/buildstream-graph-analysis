@@ -150,6 +150,8 @@ FINDING_READERS = {
     "configure-share": "recipe-author",
     # UX-1358: a serial stretch is the recipe's to shorten.
     "serial-stretch": "recipe-author",
+    # UX-1542: a make that left the pool makes the pool's own readings untrustworthy.
+    "pool-escape": "ci-gatekeeper",
     # UX-680: R4, the task's own; R5's section needs Plane 2 and half (a) fires without it.
     "remote-execution-whatif": "ci-gatekeeper",
 }
@@ -2580,6 +2582,7 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
             )
         )
     out.extend(_width_unused_finding(result, _plane2_view(report)))
+    out.extend(_pool_escape_finding(report))
     phase = report.get('configure_phase') or {}
     if phase.get('available') and (phase.get('configure_share') or 0) >= PLANE2_CONFIGURE_SHARE:
         out.append(
@@ -2597,6 +2600,64 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
             | {'section': 'configure_phase'}
         )
     return out
+
+
+def _escape_line(element: str, row: dict) -> str:
+    width = f"width {row['width']}" if row.get('width') else "width unknown"
+    width += {"cut": ", argv cut at 8 KB", "unread": ", argv unread", "unframed": ", argv read space-split"}.get(
+        str(row.get('argv')), ""
+    )
+    parent = (row.get('parent') or {}).get('cmd') or 'no traced parent'
+    cpu = row.get('descendant_cpu_us')
+    spent = f"{cpu / 1e6:.2f} CPU seconds" if cpu is not None else "CPU unmeasured"
+    top = (row.get('descendants_top') or [{}])[0]
+    heaviest = f", the heaviest `{top['cmd'][:40]}` {top['cpu_us'] / 1e6:.2f} s" if top else ""
+    bound = row.get('saving_bound_us')
+    gain = (
+        f"; useful width at least {row['useful_width']:.2f} (CPU over wall) against {row['width_used']} "
+        f"({row['width_used_source']}), more pool tokens save at most {bound / 1e6:.2f} s (idle tokens unknown)"
+        if bound is not None
+        else "; saving bound unknown"
+    )
+    return (
+        f"    {element}: `{row['cmd'][:80]}` ({width}), parent `{parent[:60]}`; "
+        f"{plural(row['descendants'], 'descendant')} under its own pool, {spent}{heaviest}{gain}"
+    )
+
+
+def _pool_escape_finding(report: dict) -> list[dict]:
+    """UX-1542: the elements a process left the jobserver pool in, one detail line per escape."""
+    escapes = {element: rows for element, rows in (report.get('jobserver_escapes') or {}).items() if rows}
+    if not escapes:
+        return []
+    lines = [(element, row) for element in sorted(escapes) for row in escapes[element]]
+    first, row = lines[0]
+    width = f"width {row['width']}" if row.get('width') else "an unknown width"
+    count = plural(len(escapes), 'element', shown=f"{len(escapes):,}")
+    title = f"{count} left the jobserver pool for a make of their own — {first} at {width}"
+    if len(title) > 100:
+        title = f"{count} left the jobserver pool for a make of their own"
+    cpu = [r['descendant_cpu_us'] for _e, r in lines if r.get('descendant_cpu_us') is not None]
+    return [
+        _finding(
+            'pool-escape',
+            SEVERITY_MEDIUM,
+            title,
+            detail=[_escape_line(element, r) for element, r in lines],
+            elements=sorted(escapes),
+            evidence={
+                'element_count': len(escapes),
+                'escape_count': len(lines),
+                'widths': [r.get('width') for _e, r in lines],
+                # Codex on #365: one unmeasured escape makes the total unknown, never a smaller number.
+                'descendant_cpu_us': sum(cpu) if len(cpu) == len(lines) else None,
+                'descendant_cpu_unmeasured': len(lines) - len(cpu),
+            },
+            step=_step(
+                f"Drop the -jN {first}'s build command or Makefile sets, so its make joins the pool it was handed."
+            ),
+        )
+    ]
 
 
 def _width_unused_finding(result: AnalysisResult, plane2: dict) -> list[dict]:

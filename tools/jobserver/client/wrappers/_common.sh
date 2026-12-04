@@ -1,13 +1,11 @@
 # UX-846: sourced by every wrapper in this directory - "a tool that
 # will not read the pipe holds tokens instead". `bga_run_wrapped
 # <threads|dashj> "$@"` is the one entry point: find the real tool past
-# this directory on PATH, read MAKEFLAGS for a jobserver auth, acquire
-# up to $BST_TRACE_WRAPPER_CAP tokens non-blockingly (a 50ms-bounded probe first),
-# run the tool with that width plus its own implicit token, and return
-# exactly the tokens read - via a trap, so a killed *child* still
-# leaves the wrapper (the parent, running the tool as a foreground job
-# rather than exec'ing into it) to give them back. A wrapper killed
-# itself leaks until UX-852's audit.
+# this directory on PATH, read MAKEFLAGS for a jobserver auth, and exec
+# `$BGA_TOKEN` (UX-1512's static helper, same pid), which takes up to
+# $BST_TRACE_WRAPPER_CAP tokens, re-runs this wrapper with the width in
+# BGA_TOKEN_GRANT, and returns exactly the bytes it read when the tool
+# exits - signals held, so none splits a token from its ledger row.
 
 # UX-918: parameter expansion, not `dirname`/`basename` - a sandbox
 # staged by `examples/stage_cpp_toolchain.sh` has no coreutils, and this
@@ -17,11 +15,6 @@ bga_dir0=${0%/*}
 if [ "$bga_dir0" = "$0" ]; then bga_dir0=.; fi
 bga_self_dir=$(CDPATH= cd -- "$bga_dir0" && pwd)
 bga_tool=${0##*/}
-bga_held=0
-bga_out=
-bga_tokens=
-bga_acquired=0
-bga_wfd=
 
 # UX-846 (post-merge incident): `$0`'s directory is the *invoked* path's
 # directory, not necessarily the wrapper directory on `PATH` - a symlink,
@@ -71,63 +64,40 @@ bga_find_real() {
 # namespace let the host audit judge it without signalling a stranger.
 bga_pidns=$(readlink /proc/self/ns/pid 2>/dev/null) || bga_pidns=
 
+# `$1` as a JSON string's body, in `bga_s`: `"` and `\` escaped, a control character written as `?` - no fork.
+bga_json() {
+    bga_in=$1 bga_s=
+    while :; do
+        bga_pre=${bga_in%%[[:cntrl:]\"\\]*}
+        [ "$bga_pre" = "$bga_in" ] && break
+        bga_s=$bga_s$bga_pre bga_in=${bga_in#"$bga_pre"}
+        case $bga_in in
+            \"* | \\*) bga_s=$bga_s\\${bga_in%"${bga_in#?}"} ;;
+            *) bga_s=$bga_s? ;;
+        esac
+        bga_in=${bga_in#?}
+    done
+    bga_s=$bga_s$bga_in
+}
+
 bga_ledger() {
     [ -n "${BST_TRACE_JOBSERVER_LEDGER:-}" ] || return 0
-    printf '{"event":"%s","tool":"%s","pid":%s,"tokens":%s,"t":%s,"inv":"%s","pidns":"%s","element":"%s"}\n' \
-        "$1" "$bga_tool" "$$" "$bga_held" "$(date +%s.%N 2>/dev/null || echo 0)" \
-        "${BST_TRACE_INVOCATION:-}" "$bga_pidns" "${BST_TRACE_ELEMENT:-}" \
-        >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null
-}
-
-# UX-1450: one non-reentrant cleanup for exit and signal alike - a signal
-# arriving mid-repayment is deferred, then re-raised once the books close.
-# UX-1460: the count comes from what `dd` handed back, so a trap that runs before
-# `bga_held` is set still returns every token taken - and none when the read never ran.
-# UX-1461: the bytes go back as read; `bga_out` ends in the sentinel `x` that kept `$(...)`
-# from stripping a trailing newline, and length is counted in bytes, not locale characters.
-# UX-1460 review: the `release` row lands before the bytes go back - a refused row keeps them
-# for the audit's one refund of the open `acquire`; `bga_acquired=2` is an `acquire` refused, none owed.
-# UX-1460 review 2: only when the tracer names an auditor; with none, the wrapper pays them back itself.
-bga_release() {
-    bga_status=$?
-    trap 'bga_pending=INT' INT
-    trap 'bga_pending=TERM' TERM
-    trap 'bga_pending=HUP' HUP
-    bga_tokens=${bga_out%x}
-    bga_held=$(LC_ALL=C; printf '%s' "${#bga_tokens}")
-    if [ "$bga_acquired" = 0 ] && [ "$bga_held" -gt 0 ]; then
-        if bga_ledger acquire; then bga_acquired=1; else bga_acquired=2; fi
-    fi
-    bga_kept=
-    if [ "$bga_acquired" = 1 ] && ! bga_ledger release && [ "$bga_held" -gt 0 ] &&
-        [ "${BST_TRACE_JOBSERVER_AUDITED:-}" = 1 ]; then
-        bga_kept="the release row was refused; $bga_held token(s) left to the leak audit"
-    elif [ "$bga_held" -gt 0 ] && ! printf '%s' "$bga_tokens" >&"${bga_wfd:-9}" 2>/dev/null; then
-        bga_kept="$bga_held token(s) could not be written back"
-    fi
-    bga_out=
-    bga_held=0
-    if [ -n "$bga_kept" ]; then echo "bga: $bga_tool: $bga_kept" >&2; fi
-    if [ -n "$bga_kept" ] && [ -z "${bga_pending:-}" ]; then
-        trap - EXIT
-        [ "$bga_status" != 0 ] || bga_status=1
-        exit "$bga_status"
-    fi
-    if [ -n "${bga_pending:-}" ]; then
-        trap - EXIT "$bga_pending"
-        kill -s "$bga_pending" "$$"
-    fi
-}
-
-bga_on_signal() {
-    bga_pending=$1
-    bga_release
-}
-
-bga_arm() {
-    trap 'bga_on_signal INT' INT
-    trap 'bga_on_signal TERM' TERM
-    trap 'bga_on_signal HUP' HUP
+    bga_t=$(date +%s.%N 2>/dev/null)
+    # A date without %N prints `<s>.%N` or `<s>.` (UX-1523's CI run); the row stays JSON whatever date prints.
+    case "$bga_t" in *[!0-9.]* | *. | .* | *.*.* | '') bga_t=$(date +%s 2>/dev/null) ;; esac
+    case "$bga_t" in *[!0-9.]* | *. | .* | *.*.* | '') bga_t=0 ;; esac
+    bga_json "$bga_tool"
+    bga_row="{\"event\":\"$1\",\"tool\":\"$bga_s\",\"pid\":$$,\"tokens\":0,\"t\":$bga_t"
+    bga_json "${BST_TRACE_INVOCATION:-}"
+    bga_row="$bga_row,\"inv\":\"$bga_s\""
+    bga_json "$bga_pidns"
+    bga_row="$bga_row,\"pidns\":\"$bga_s\""
+    bga_json "${BST_TRACE_ELEMENT:-}"
+    # Framed `\n{...}\n`: a torn row before it is isolated, never glued (UX-1512 review 2, the protocol page).
+    # SIGXFSZ ignored for this write alone: past RLIMIT_FSIZE it costs the row, never the tool, which gets it back.
+    trap '' XFSZ
+    printf '\n%s"element":"%s"}\n' "$bga_row," "$bga_s" >>"$BST_TRACE_JOBSERVER_LEDGER" 2>/dev/null
+    trap - XFSZ
 }
 
 # UX-880: the GCC-driver LTO shim - a grandchild across bwrap cannot
@@ -199,94 +169,6 @@ bga_trusted() {
             ;;
         *) return 1 ;;
     esac
-}
-
-bga_hold() {
-    # A redirection failure here is fatal to a POSIX `exec` (no command)
-    # rather than something `||` can catch - accepted, since a jobserver
-    # auth string this wrapper cannot open is already a broken build.
-    #
-    # `/dev/fd/$r`, not `exec 9<&"$r"`: dash's IO-number lexer only
-    # recognises a *single*-digit fd immediately before `<&`/`>&` -
-    # `exec 9<&"$r"` with a real two-digit inherited fd (11, common
-    # once bwrap and the trace hook have their own open) fails outright
-    # with "Bad fd number", silently discarding the whole pool. A path
-    # under `/dev/fd/` is an ordinary filename argument to the parser,
-    # so the digit-count limit never applies (measured: `exec
-    # 15<>/dev/null` fails the same way `dash` here; `exec
-    # 9<>/dev/fd/15` does not).
-    bga_trusted "$1" || {
-        echo "bga: $bga_tool: jobserver unavailable ($1): running on the implicit token" >&2
-        bga_ledger unavailable || :
-        return 0
-    }
-    case "$1" in
-        fifo:*)
-            fifo_path=${1#fifo:}
-            exec 9<>"$fifo_path"
-            bga_wfd=9
-            ;;
-        *)
-            r=${1%%,*}
-            w=${1#*,}
-            exec 9<>/dev/fd/"$r"
-            if [ "$w" != "$r" ]; then
-                exec 8>/dev/fd/"$w"
-                bga_wfd=8
-            else
-                bga_wfd=9
-            fi
-            ;;
-    esac
-
-    cap=${BST_TRACE_WRAPPER_CAP:-}
-    case $cap in # UX-1465: only a positive integer of at most 6 numerals is a cap (dd refuses a wider one)
-        '' | *[!0-9]* | ???????*) cap= ;;
-        *[!0]*) ;;
-        *) cap= ;;
-    esac
-    [ -n "$cap" ] || cap=$(nproc 2>/dev/null || echo 1)
-    # One `dd`, one `read(2)` of up to `$cap` bytes: a short read is
-    # the tokens there are, and an empty pool is EAGAIN (`|| :` under
-    # `set -e`). UX-1386: `if=`, not stdin - uutils dd ignores `iflag`
-    # on stdin, and `count=$cap` single-byte reads let it drop the bytes
-    # it had read when the last one fails, so tokens left the pool.
-    #
-    # `BGA_WRAPPER_ACQUIRE_MS` (default 50): the budget is production's
-    # own choice, not a test's - a guard asserting an exact token count
-    # must not also be a scheduling bet under `make test`'s own xdist
-    # contention. `timeout` takes seconds; `ms / 1000` and `ms % 1000`,
-    # zero-padded to 3 digits, is exact for any integer millisecond
-    # count (no float parsing, no locale-dependent decimal point).
-    acquire_ms=${BGA_WRAPPER_ACQUIRE_MS:-50}
-    acquire_budget=$(printf '%d.%03d' "$((acquire_ms / 1000))" "$((acquire_ms % 1000))")
-    # UX-1460: the traps come first, and the read runs with the three signals ignored
-    # (an ignore survives `exec`) - a signal to the group cannot kill `dd` between its
-    # read and its write, and one to the wrapper waits for the substitution to finish.
-    trap bga_release EXIT
-    bga_arm
-    # UX-1460 review: the budget kills only a probe that reads nothing (`count=0`); the read
-    # itself is never killed, since a kill between its read and its write loses the bytes.
-    if command -v timeout >/dev/null 2>&1; then
-        bga_out=$(trap '' INT TERM HUP
-            if timeout -s KILL "$acquire_budget" dd if=/dev/fd/9 bs="$cap" count=0 iflag=nonblock 2>/dev/null; then
-                dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :
-            fi
-            printf x)
-    else
-        bga_out=$(trap '' INT TERM HUP; dd if=/dev/fd/9 bs="$cap" count=1 iflag=nonblock 2>/dev/null || :; printf x)
-    fi
-    bga_tokens=${bga_out%x}
-    bga_held=$(LC_ALL=C; printf '%s' "${#bga_tokens}")
-    # The acquire row and its flag are one step: a signal in between is replayed after, so
-    # no `acquire` row is left without its `release` (the leak audit reads that as a leak).
-    bga_sig=
-    trap 'bga_sig=INT' INT
-    trap 'bga_sig=TERM' TERM
-    trap 'bga_sig=HUP' HUP
-    if bga_ledger acquire; then bga_acquired=1; else bga_acquired=2; fi
-    bga_arm
-    if [ -n "$bga_sig" ]; then bga_on_signal "$bga_sig"; fi
 }
 
 # UX-1337: a client that joins an fd-pair pool through libuv (ctest >= 3.29)
@@ -651,7 +533,7 @@ bga_word() {
     if [ -n "$bga_next" ]; then bga_dgi=$bga_i; fi
 }
 
-# bga_launch <exec|fork|client> <width> args...: ninja's own -j is dropped so ours is the only one; `client`
+# bga_launch <exec|client> <width> args...: ninja's own -j is dropped so ours is the only one; `client`
 # passes the rest on with no width. A linker keeps every word and takes ours last, before a `--` it honours
 # (gold; lld 22 refuses one), as lld, gold and LLVMgold take the last width and expand an @rsp in place.
 bga_launch() {
@@ -686,10 +568,7 @@ bga_launch() {
         set -- $bga_wflags "$@"
         bga_wflags=
     fi
-    case $mode in
-        fork) BGA_WRAPPER_FORK="$bga_tool:$$" "$real" "$@" $bga_wflags ;;
-        *) exec "$real" "$@" $bga_wflags ;;
-    esac
+    exec "$real" "$@" $bga_wflags
 }
 
 # `flag_style` is `threads` (--threads=N), `dashj` (-j N), `flto` (UX-880)
@@ -707,6 +586,22 @@ bga_run_wrapped() {
         exit 127
     fi
     export BGA_WRAPPER_TOOL="$bga_tool:$$"
+    # UX-1512: the token helper's own child - the tokens are held, the width is granted.
+    case ${BGA_TOKEN_GRANT:-} in
+        "$bga_tool:$PPID:"[1-9]*)
+            bga_width=${BGA_TOKEN_GRANT##*:}
+            unset BGA_TOKEN_GRANT
+            case $bga_width in
+                *[!0-9]*) ;;
+                *)
+                    real=$(bga_find_real) || {
+                        echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
+                        exit 127
+                    }
+                    bga_launch exec "$bga_width" "$@" ;;
+            esac ;;
+    esac
+    unset BGA_TOKEN_GRANT
     # A recursion through an intermediate shell matches neither marker; a depth cap bounds it.
     case ${BGA_WRAPPER_DEPTH:-0} in '' | *[!0-9]*) BGA_WRAPPER_DEPTH=0 ;; esac
     if [ "${BGA_WRAPPER_DEPTH:-0}" -ge 16 ]; then
@@ -730,6 +625,7 @@ bga_run_wrapped() {
     auth=
     for flag in ${MAKEFLAGS:-}; do
         case "$flag" in
+            --) break ;; # make's command-line variables: a value is never an auth (UX-1543)
             --jobserver-auth=*) auth=${flag#--jobserver-auth=} ;;
             --jobserver-fds=*) auth=${flag#--jobserver-fds=} ;;
         esac
@@ -754,6 +650,10 @@ bga_run_wrapped() {
             1.1[3-9]* | 1.[2-9][0-9]* | [2-9]*) bga_client=1 ;;
         esac
         case $auth in fifo:*) ;; *) bga_client=0 ;; esac
+        # ninja 1.13 reads MAKEFLAGS' last auth, past `--` too (UX-1513); make reads a variable there, so ours goes last.
+        if [ "$bga_client" = 1 ]; then
+            case " $MAKEFLAGS " in *" -- "*) export MAKEFLAGS="$MAKEFLAGS --jobserver-auth=$auth" ;; esac
+        fi
         # UX-1316: the pre-1.13 community patch (ninja PR #1140) is a client of an fd pair only, named nowhere but its binary.
         if [ "$bga_client" = 0 ] && LC_ALL=C grep -q 'ignoring GNU make jobserver' "$real" 2>/dev/null; then
             bga_client=1
@@ -766,13 +666,158 @@ bga_run_wrapped() {
             esac
         fi
     fi
-    if [ "$bga_client" = 0 ]; then
-        bga_hold "$auth"
-    fi
-
     # UX-888: the wrapper owns the tool's width; ninja's own is dropped, a linker's outvoted by ours last.
     if [ "$bga_client" = 1 ]; then
         bga_launch client 0 "$@"
     fi
-    bga_launch fork $((bga_held + 1)) "$@"
+    # UX-1512: the helper takes, records and returns the tokens; without one the tool runs on its implicit token.
+    if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
+        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): running on the implicit token" >&2
+        bga_ledger unavailable || :
+        bga_launch exec 1 "$@"
+    fi
+    # The grant child is this wrapper again: by path when that runs (its shebang's /bin/sh, under bash too), else by this shell.
+    set -- "$0" "$@"
+    case $1 in */*) [ -f "$1" ] && [ -x "$1" ] ;; *) false ;; esac || {
+        bga_sh=$(readlink "/proc/$$/exe" 2>/dev/null) || bga_sh=
+        [ -f "$bga_sh" ] && [ -x "$bga_sh" ] || bga_sh=${BASH:-/bin/sh}
+        set -- "$bga_sh" "$@"
+    }
+    exec "$BGA_TOKEN" run --tool "$bga_tool" --cap "${BST_TRACE_WRAPPER_CAP:-}" \
+        --budget-ms "${BGA_WRAPPER_ACQUIRE_MS:-50}" -- "$@"
+}
+
+# bga_make_scan args...: make's options in one pass (getopt permutes; `--` ends them). Sets bga_mw (the last -j's
+# value, `unlimited` for a bare one, empty for none) and the words that drop it: `bga_drops`, `bga_reps` (`-kj8` -> `-k`).
+bga_make_scan() {
+    bga_mw= bga_drops=' ' bga_reps=' ' bga_eat=0 i=0
+    for arg do
+        i=$((i + 1))
+        [ "$i" != "$bga_eat" ] || continue
+        eval "bga_next=\${$((i + 1))-}"
+        case $arg in
+            --) break ;;
+            --jobs=*) bga_mw=${arg#--jobs=} bga_drops="$bga_drops$i "; continue ;;
+            --jobs) bga_drops="$bga_drops$i "; bga_make_jval; continue ;;
+            --directory | --file | --makefile | --include-dir | --old-file | --assume-old | --new-file | --assume-new | \
+                --what-if | --eval | --jobserver-style | --jobserver-auth | --jobserver-fds | --sync-mutex)
+                bga_eat=$((i + 1)); continue ;;
+            --*) continue ;;
+            -?*) ;;
+            *) continue ;;
+        esac
+        bga_rest=${arg#-} bga_kept= bga_j=0
+        while [ -n "$bga_rest" ]; do
+            bga_c=${bga_rest%%"${bga_rest#?}"} bga_rest=${bga_rest#?}
+            case $bga_c in
+                j)
+                    bga_j=1
+                    if [ -n "$bga_rest" ]; then bga_mw=$bga_rest bga_rest=; else bga_make_jval; fi ;;
+                [CfIoWE])
+                    # A value-taking option: the rest of the word, else the next word, is its value.
+                    if [ -z "$bga_rest" ]; then bga_eat=$((i + 1)); fi
+                    bga_kept=$bga_kept$bga_c$bga_rest bga_rest= ;;
+                [lO]) bga_kept=$bga_kept$bga_c$bga_rest bga_rest= ;;
+                *) bga_kept=$bga_kept$bga_c ;;
+            esac
+        done
+        [ "$bga_j" = 1 ] || continue
+        if [ -n "$bga_kept" ]; then bga_reps="$bga_reps$i "; eval "bga_rep_$i=-\$bga_kept"; else bga_drops="$bga_drops$i "; fi
+    done
+    # A decimal width's sign and leading zeros are make's too: `-j+04` is `-j4`, `-j00` is `-j0`.
+    case $bga_mw in +[0-9]*) bga_mw=${bga_mw#+} ;; esac
+    case $bga_mw in '' | *[!0-9]*) ;; 0?*) bga_mw=$(bga_strip_zeros "$bga_mw") ;; esac
+}
+
+# bga_strip_zeros <digits>, in a subshell (it sets IFS): split on `0`, drop one empty field per leading zero, rejoin.
+# Linear in dash and bash, where a `${w#0}` per zero, or `${w#"$zeros"}`, is quadratic.
+bga_strip_zeros() {
+    bga_z=${1%%[!0]*} IFS=0
+    set -- ${1}x
+    shift "${#bga_z}"
+    bga_z="$*"
+    bga_z=${bga_z%x}
+    printf '%s' "${bga_z:-0}"
+}
+
+# A -j with no value attached takes the next word when it is all digits (make's own rule), else is unlimited.
+bga_make_jval() {
+    case $bga_next in
+        '' | *[!0-9]*) bga_mw=unlimited ;;
+        *) bga_mw=$bga_next bga_eat=$((i + 1)) bga_drops="$bga_drops$bga_eat " ;;
+    esac
+}
+
+# bga_make_refs <n>: args 1..n less every -j, as `"${i}"`, for one `eval set --`.
+bga_make_refs() {
+    j=0
+    while [ "$j" -lt "$1" ]; do
+        j=$((j + 1))
+        case $bga_drops in *" $j "*) continue ;; esac
+        case $bga_reps in *" $j "*) printf '"$bga_rep_%d" ' "$j"; continue ;; esac
+        printf '"${%d}" ' "$j"
+    done
+}
+
+# The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
+bga_make_exec() {
+    if [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ]; then
+        exec "$BGA_TOKEN" as "$bga_tool" -- "$real" "$@"
+    fi
+    exec "$real" "$@"
+}
+
+# UX-1543: `-jN` (N > 1) beside a trusted inherited auth is a ceiling inside the pool, per
+# BST_TRACE_JOBSERVER_SUBPOOL: `ceiling`/`adaptive` (the default) relay it, `widen` drops it, `off` leaves it.
+# `-j1` stays a pin; a bare `-j` is dropped, so make joins the parent uncapped. No auth: untouched.
+bga_run_make() {
+    if [ "${BGA_WRAPPER_TOOL:-}" = "$bga_tool:$$" ]; then
+        echo "bga: $bga_tool: wrapper re-entered itself" >&2
+        exit 127
+    fi
+    export BGA_WRAPPER_TOOL="$bga_tool:$$"
+    # A real make between two wrappers raised MAKELEVEL: only a re-entry with no make between them counts.
+    bga_level=${MAKELEVEL:-0} bga_n=1
+    case ${BGA_MAKE_DEPTH:-} in "$bga_level":[0-9]*) bga_n=$((${BGA_MAKE_DEPTH#*:} + 1)) ;; esac
+    if [ "$bga_n" -gt 16 ]; then
+        echo "bga: $bga_tool: wrapper re-entered itself (16 deep with no make between)" >&2
+        exit 127
+    fi
+    export BGA_MAKE_DEPTH="$bga_level:$bga_n"
+    real=$(bga_find_real) || {
+        echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
+        exit 127
+    }
+    auth=
+    for flag in ${MAKEFLAGS:-}; do
+        case $flag in
+            --) break ;;
+            --jobserver-auth=* | --jobserver-fds=*) auth=${flag#*=} ;;
+        esac
+    done
+    bga_mode=${BST_TRACE_JOBSERVER_SUBPOOL:-adaptive}
+    case $bga_mode in
+        off | ceiling | widen | adaptive) ;;
+        *)
+            echo "bga: $bga_tool: BST_TRACE_JOBSERVER_SUBPOOL=$bga_mode is none of off|ceiling|widen|adaptive: adaptive" >&2
+            bga_mode=adaptive ;;
+    esac
+    if [ -z "$auth" ] || [ "$bga_mode" = off ] || ! bga_trusted "$auth"; then bga_make_exec "$@"; fi
+    bga_make_scan "$@"
+    case $bga_mw in
+        '' | 1) bga_make_exec "$@" ;;
+        unlimited) ;;
+        *[!0-9]* | 0) bga_make_exec "$@" ;;
+        ???????*)
+            echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999: make reads it itself (4.4 wraps it mod 2^32)" >&2
+            bga_make_exec "$@" ;;
+    esac
+    eval "set -- $(bga_make_refs $#)"
+    if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
+    if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
+        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw runs serial" >&2
+        bga_ledger unavailable || :
+        exec "$real" -j1 "$@"
+    fi
+    exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"
 }

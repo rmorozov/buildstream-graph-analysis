@@ -1,6 +1,6 @@
 """UX-1347: a non-Python file under a packaged directory ships, or is named as dev-only.
 
-`tools/native_trace/wrappers/` was missing from `package-data`, so a
+`tools/jobserver/client/wrappers/` was missing from `package-data`, so a
 `pip install .` had no wrappers and `--jobserver auto` died in bwrap.
 """
 
@@ -67,14 +67,16 @@ def test_every_tracked_runtime_file_is_package_data():
 
 def test_the_wrappers_are_shipped_by_their_own_glob():
     setuptools = _setuptools()
-    setuptools["package-data"]["bga._tools.native_trace"] = ["*.c", "*.h"]
+    setuptools["package-data"]["bga._tools.jobserver"] = ["client/*.c"]
     wrappers = os.path.relpath(JOBSERVER_WRAPPERS_DIR, ROOT)
     assert f"{wrappers}/ninja" in unshipped(setuptools)
-    assert "tools/native_trace/wrappers/flto/gcc" in unshipped(setuptools)
-    setuptools["package-data"]["bga._tools.native_trace"] = ["*.c", "*.h", "wrappers/*"]
+    assert "tools/jobserver/client/wrappers/flto/gcc" in unshipped(setuptools)
+    setuptools["package-data"]["bga._tools.jobserver"] = ["client/wrappers/*", "client/wrappers/flto/*"]
+    assert unshipped(setuptools) == ["tools/jobserver/client/token.c"]
+    setuptools["package-data"]["bga._tools.jobserver"] = ["client/*.c", "client/wrappers/*"]
     assert unshipped(setuptools) == [
-        "tools/native_trace/wrappers/flto/c++",
-        "tools/native_trace/wrappers/flto/cc",
-        "tools/native_trace/wrappers/flto/g++",
-        "tools/native_trace/wrappers/flto/gcc",
+        "tools/jobserver/client/wrappers/flto/c++",
+        "tools/jobserver/client/wrappers/flto/cc",
+        "tools/jobserver/client/wrappers/flto/g++",
+        "tools/jobserver/client/wrappers/flto/gcc",
     ]

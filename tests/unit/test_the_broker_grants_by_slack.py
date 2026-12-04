@@ -13,7 +13,10 @@ import subprocess
 import sys
 import time
 
-from tools import bst_native_build_tracer as tracer
+from tools import (
+    bst_native_build_tracer,  # noqa: F401 - importing it binds the pool's pid reader
+    jobserver,
+)
 from tools.native_trace.bwrap_shim import build_shim_argv
 
 # UX-854: a real child reading real bytes off a real proxy FIFO, then
@@ -67,11 +70,11 @@ def _broker(tmp_path, elements, plan, ceiling=8):
     proxy FIFO per name in `elements`."""
     global_scratch = str(tmp_path / "global")
     os.makedirs(global_scratch, exist_ok=True)
-    _path, global_fd, tokens = tracer.open_jobserver(ceiling, global_scratch)
+    _path, global_fd, tokens = jobserver.open_jobserver(ceiling, global_scratch)
     proxies_dir = str(tmp_path / "proxies")
-    proxy_fds = tracer.create_jobserver_proxies(proxies_dir, dict.fromkeys(elements, "make"))
+    proxy_fds = jobserver.create_jobserver_proxies(proxies_dir, dict.fromkeys(elements, "make"))
     ledger = str(tmp_path / "ledger.jsonl")
-    broker = tracer.Broker(global_fd, proxy_fds, plan, ledger_path=ledger, scratch={"proxies_dir": proxies_dir})
+    broker = jobserver.Broker(global_fd, proxy_fds, plan, ledger_path=ledger, scratch={"proxies_dir": proxies_dir})
     return broker, global_fd, proxy_fds, ledger
 
 
@@ -272,13 +275,13 @@ class TestExclusiveAudit:
     def test_the_broker_is_the_sole_auditor_when_one_exists(self, tmp_path):
         global_scratch = str(tmp_path / "global")
         os.makedirs(global_scratch, exist_ok=True)
-        _path, fd, _tokens = tracer.open_jobserver(4, global_scratch)  # seeds 3
+        _path, fd, _tokens = jobserver.open_jobserver(4, global_scratch)  # seeds 3
         os.set_blocking(fd, False)  # `_readable` below must never block
         ledger = str(tmp_path / "ledger.jsonl")
         # `PoolController.__init__` truncates `ledger_path` - both
         # constructed before the dead holder's own `acquire` row lands.
-        pc = tracer.PoolController(fd, ceiling=4, ledger_path=ledger, psi_paths={"broker_owns_audit": True})
-        broker = tracer.Broker(fd, {}, {}, ledger_path=ledger)
+        pc = jobserver.PoolController(fd, ceiling=4, ledger_path=ledger, psi_paths={"broker_owns_audit": True})
+        broker = jobserver.Broker(fd, {}, {}, ledger_path=ledger)
         dead_pid = 2**22 - 3
         _write_acquire(ledger, tool="mold", pid=dead_pid, tokens=1)
         os.read(fd, 1)  # the dead holder "took" 1 of the 3 seeded tokens
@@ -317,11 +320,11 @@ class TestPollRefreshesPidToElement:
             )
         global_scratch = str(tmp_path / "global")
         os.makedirs(global_scratch, exist_ok=True)
-        _path, global_fd, _tokens = tracer.open_jobserver(1, global_scratch)  # 0 seed
+        _path, global_fd, _tokens = jobserver.open_jobserver(1, global_scratch)  # 0 seed
         proxies_dir = str(tmp_path / "proxies")
-        proxy_fds = tracer.create_jobserver_proxies(proxies_dir, {"a.bst": "make"})
+        proxy_fds = jobserver.create_jobserver_proxies(proxies_dir, {"a.bst": "make"})
         ledger = str(tmp_path / "ledger.jsonl")
-        broker = tracer.Broker(
+        broker = jobserver.Broker(
             global_fd,
             proxy_fds,
             {"a.bst": 5},

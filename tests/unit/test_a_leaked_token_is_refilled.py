@@ -15,7 +15,7 @@ import sys
 import termios
 import time
 
-from tools import bst_native_build_tracer as tracer
+from tools import jobserver
 
 _HOLDER = """
 import json, os, sys, time
@@ -46,7 +46,7 @@ def _controller(tmp_path, fd, ceiling=8):
     # The pool thread must not move tokens under the audit's own guard:
     # capacity far above any busy-core reading, and the PSI path pinned
     # away from the host's file (CI's runner has one, avg10 19.31).
-    pc = tracer.PoolController(
+    pc = jobserver.PoolController(
         fd,
         ceiling,
         capacity=10**6,

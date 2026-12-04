@@ -8,6 +8,7 @@ Real wrapper, real FIFO, a real pid namespace from `unshare -p -f`.
 """
 
 import array
+import collections
 import fcntl
 import json
 import os
@@ -17,6 +18,7 @@ import signal
 import subprocess
 import termios
 import time
+import types
 
 import pytest
 
@@ -326,3 +328,65 @@ def test_1581_a_root_holder_hidepid_hides_is_not_refunded(mount, verdicts):
         for proc in filter(None, (holder, sandbox)):
             proc.kill()
             proc.wait()
+
+
+def _counted_scan(tmp_path, monkeypatch, euid, reuse=None):
+    """Two scans of a /proc of `euid`'s (the files' owner, or another): host pids 300..399, and pid 1 and 5 of
+    `pid:[999]` at 201 and 205. Each scan's table and reads, `{(pid, file): count}`; `reuse`, an inode, makes host
+    pid 300 pid 7 of `pid:[999]` after the first."""
+    proc = _fake_proc(tmp_path, {201: ("pid:[999]", 1), 205: ("pid:[999]", 5)})
+    me = os.getuid() + (euid == "other")
+    (proc / "self" / "status").write_text(f"State:\tR\nNSpid:\t100\nUid:\t{me}\t{me}\t{me}\t{me}\n")
+    for pid in range(300, 400):
+        (proc / str(pid) / "ns").mkdir(parents=True)
+        (proc / str(pid) / "ns" / "pid").symlink_to(os.readlink("/proc/self/ns/pid"))
+        (proc / str(pid) / "status").write_text(f"State:\tS\nNSpid:\t{pid}\n")
+    for pid in (*range(300, 400), 201, 205):
+        (proc / str(pid) / "stat").write_text(f"{pid} (sh) S {'1 ' * 18}{pid}\n")
+    reads, real_open, real_stat, stats = collections.Counter(), open, os.stat, {}
+
+    def opened(path, *args, **kwargs):
+        reads[tuple(str(path).split("/")[-2:])] += 1
+        return real_open(path, *args, **kwargs)
+
+    def readlink(path, *args, **kwargs):
+        reads[(str(path).split("/")[-3], "ns")] += 1
+        return os.readlink(path, *args, **kwargs)
+
+    jobserver_harness.patch_actors(monkeypatch, "open", opened)
+    seam = jobserver_harness._Module(os, readlink=readlink, stat=lambda path: stats.get(str(path)) or real_stat(path))
+    jobserver_harness.patch_actors(monkeypatch, "os", seam)
+    seen = []
+    for _scan in range(2):
+        reads.clear()
+        table = audit_mod._pid_namespace_members(str(proc))
+        seen.append((table, {key: count for key, count in reads.items() if key[0] != "self"}))
+        if reuse:
+            (proc / "300" / "ns" / "pid").unlink()
+            (proc / "300" / "ns" / "pid").symlink_to("pid:[999]")
+            (proc / "300" / "status").write_text("State:\tS\nNSpid:\t300\t7\n")
+            old = real_stat(proc / "300")
+            stats[str(proc / "300")] = types.SimpleNamespace(
+                st_uid=old.st_uid, st_dev=old.st_dev, st_ino=reuse, st_ctime_ns=old.st_ctime_ns
+            )
+    return seen
+
+
+@pytest.mark.parametrize(("euid", "host"), [("other", ("status",)), ("own", ("stat", "ns"))], ids=["other", "own"])
+def test_1582_a_host_entry_costs_one_read_then_none(tmp_path, monkeypatch, euid, host):
+    """UX-1582: a host entry of another euid costs one status read on the first scan - no start, no `ns` link -
+    and any host entry nothing past its stat after. The namespace's entries are still read in full, every scan."""
+    (first, reads), (second, again) = _counted_scan(tmp_path, monkeypatch, euid)
+    nested = {(pid, file): 1 for pid in ("201", "205") for file in ("stat", "ns", "status")}
+    nested |= {(pid, "status"): 2 for pid in ("201", "205") if euid == "other"}  # its depth, then its full read
+    assert reads == {**nested, **{(str(pid), file): 1 for pid in range(300, 400) for file in host}}
+    assert again == nested
+    assert first == second == ({"pid:[999]": {1, 5}}, set())
+
+
+@pytest.mark.parametrize("euid", ["other", "own"])
+def test_1582_a_pid_reused_by_a_nested_process_is_read_again(tmp_path, monkeypatch, euid):
+    """Host pid 300, skipped by its stat identity, is reused (a new inode) by pid 7 of the namespace: read in full."""
+    _first, ((members, _unknown), reads) = _counted_scan(tmp_path, monkeypatch, euid, reuse=1 << 40)
+    assert members == {"pid:[999]": {1, 5, 7}}
+    assert reads[("300", "ns")] == 1

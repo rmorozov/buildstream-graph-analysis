@@ -294,10 +294,17 @@ def _holder_fields(key: tuple) -> dict:
     return {name: value for name, value in fields if value}
 
 
-def _status_fields(path: str) -> dict[str, str]:
-    """A `/proc/<pid>/status`, `{field: value}`."""
+def _status_fields(path: str, last: str = "") -> dict[str, str]:
+    """A `/proc/<pid>/status`, `{field: value}`, its lines up to `last` when it is given."""
+    fields = {}
     with open(path, encoding="utf-8") as status:
-        return dict(line.split(":", 1) for line in status if ":" in line)
+        for line in status:
+            name, colon, value = line.partition(":")
+            if colon:
+                fields[name] = value
+            if name == last:
+                break
+    return fields
 
 
 def _nspid(fields: dict[str, str]) -> tuple[list[int], Optional[int]]:
@@ -309,12 +316,47 @@ def _nspid(fields: dict[str, str]) -> tuple[list[int], Optional[int]]:
     return [int(field) for field in fields["NSpid"].split()], ppid
 
 
-def _scan_one(proc: str, pid: int, host: str, depth: int) -> Optional[tuple]:
-    """One /proc entry for `_pid_namespace_members`, whatever its euid (UX-1547): `(ns, NSpid, PPid, start)`
-    for a process below this namespace, `ns` None when its link is refused; `(ns or "*", None)` when it cannot
-    be inventoried; `None` when it is no sandbox member of ours. `start` is read first: a later read of the
-    same start proves the pid was this process throughout."""
-    entry, start = f"{proc}/{pid}", _start_time(pid, proc)
+#: UX-1582: `{pid: (st_dev, st_ino, st_ctime_ns, depth)}` of a /proc entry a scan found at that depth or above, or
+#: a zombie; a process's pid namespace is fixed for its life, and a pid reused is a new inode
+_SHALLOW: dict[int, tuple] = {}
+_ABOVE = ()  # `_read_entry`'s answer for a process at this depth or above, or a zombie: no member, ever
+
+
+def _identity(info: Optional[os.stat_result], depth: int) -> Optional[tuple]:
+    ino = getattr(info, "st_ino", None)
+    return None if ino is None else (getattr(info, "st_dev", None), ino, getattr(info, "st_ctime_ns", None), depth)
+
+
+def _scan_one(proc: str, pid: int, scan: tuple, shallow: dict) -> Optional[tuple]:
+    """One /proc entry for `_pid_namespace_members`, whatever its euid (UX-1547), `scan` its `(host ns, depth,
+    fsuid)`: `_read_entry`'s answer, `None` for one above. UX-1582: an entry whose stat identity a scan found
+    above is not read again."""
+    host, depth, me = scan
+    try:
+        info: Optional[os.stat_result] = os.stat(f"{proc}/{pid}")
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    except OSError:
+        info = None
+    identity = _identity(info, depth)
+    if identity is not None and _SHALLOW.get(pid) == identity:
+        shallow[pid] = identity
+        return None
+    seen = _read_entry(proc, pid, host, depth, info is not None and info.st_uid != me)
+    if seen == _ABOVE and identity is not None:
+        shallow[pid] = identity
+    return seen or None
+
+
+def _read_entry(proc: str, pid: int, host: str, depth: int, other: bool) -> Optional[tuple]:
+    """`(ns, NSpid, PPid, start)` for a process below this namespace, `ns` None when its link is refused;
+    `(ns or "*", None)` when it cannot be inventoried; `_ABOVE`, or `None` when it vanished. `start` is read
+    first: a later read of the same start proves the pid was this process throughout. UX-1582: an `other`
+    euid's entry, its link refused, is read for its depth first - one status read where it is above."""
+    entry = f"{proc}/{pid}"
+    if other and _depth_at_most(entry, depth):
+        return _ABOVE
+    start = _start_time(pid, proc)
     try:
         ns: Optional[str] = os.readlink(f"{entry}/ns/pid")
     except (FileNotFoundError, ProcessLookupError):
@@ -322,7 +364,7 @@ def _scan_one(proc: str, pid: int, host: str, depth: int) -> Optional[tuple]:
     except OSError:
         ns = None
     if ns == host:
-        return None
+        return _ABOVE
     try:
         nspid, ppid = _nspid(_status_fields(f"{entry}/status"))
     except (FileNotFoundError, ProcessLookupError):
@@ -330,8 +372,17 @@ def _scan_one(proc: str, pid: int, host: str, depth: int) -> Optional[tuple]:
     except (OSError, KeyError):  # UX-1523: a status without NSpid vouches for no namespace either
         return (ns or "*", None)
     if not nspid or len(nspid) <= depth:
-        return None
+        return _ABOVE
     return (ns, nspid, ppid, start)
+
+
+def _depth_at_most(entry: str, depth: int) -> bool:
+    """UX-1582: a process at this depth or above, or a zombie, by one status read; False when it is deeper or
+    its status cannot tell - the full read decides."""
+    try:
+        return len(_nspid(_status_fields(f"{entry}/status", "NSpid"))[0]) <= depth
+    except (OSError, KeyError):
+        return False
 
 
 def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], set]:
@@ -352,15 +403,18 @@ def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], se
     except KeyError:
         depth = 1
     unknown: set = {"*"} if _proc_hides(proc, me) else set()
-    host, procs = _host_pid_namespace(), {}
+    uid, shallow, procs = me.get("Uid", "").split()[3:4], {}, {}
+    scan = (_host_pid_namespace(), depth, int(uid[0]) if uid else None)
     for entry in filter(str.isdigit, os.listdir(proc)):
-        seen = _scan_one(proc, int(entry), host, depth)
+        seen = _scan_one(proc, int(entry), scan, shallow)
         if seen is None:
             continue
         if seen[1] is None:
             unknown.add(seen[0])
         else:
             procs[int(entry)] = seen
+    _SHALLOW.clear()
+    _SHALLOW.update(shallow)
     members: dict[str, set[int]] = {}
     depths: dict[str, int] = {}
     for ns, nspid, _ppid, _start in procs.values():

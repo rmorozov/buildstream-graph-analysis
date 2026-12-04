@@ -50,7 +50,6 @@ task file, which is the only place it ever lived twice.
 | UX-1539 | [the seed-walk figures live only in session scratchpads, so the round counts cannot be reproduced from the tree](UX-1539-the-seed-walk-figures-live-only-in-session-scratchpads-so-the-round-counts-cannot-be-reproduced-from-the-tree.md) | guards | Low | — | 🔴 Not Started |
 | UX-1540 | [five jobserver tests fail once under host load and pass alone, and no row or ledger names them](UX-1540-five-jobserver-tests-fail-once-under-host-load-and-pass-alone-and-no-row-or-ledger-names-them.md) | guards | Medium | — | 🔴 Not Started |
 | UX-1548 | [the 16-core three-arm subpool measurement (ceiling, widen, adaptive) is pending](UX-1548-the-16-core-three-arm-subpool-measurement-ceiling-widen-adaptive-is-pending.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1582 | [a scan reads every other-euid `/proc` entry twice](UX-1582-a-scan-reads-every-other-euid-entry-twice.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1583 | [a `release` on a reused key closes the newest hold in the tail and the oldest in the summary](UX-1583-a-release-on-a-reused-key-closes-the-newest-hold-in-the-tail-and-the-oldest-in-the-summary.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1584 | [a relay row costs every hold open on its key, in both readers](UX-1584-a-relay-row-costs-every-hold-open-on-its-key-in-both-readers.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1585 | [the harness never compares its ledger readers](UX-1585-the-harness-never-compares-its-ledger-readers.md) | guards | Medium | R4 | 🔴 Not Started |

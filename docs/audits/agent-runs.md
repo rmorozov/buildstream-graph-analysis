@@ -1121,6 +1121,10 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 184 | implementer | opus-5-5 | UX-1554 breaker fixes + filing UX-1554, UX-1559, UX-1560, UX-1561 | 101529 | 65 | 1522 s | unknown | merged | — |
 | 184 | verifier | haiku-5-5 | UX-1554, UX-1559, UX-1560, UX-1561 | 86118 | 44 | 600 s | unknown | PASS, all hold | blind; effort high |
 | 184 | breaker | opus-5-5 | breaker on b30593ad1 (UX-1554) | 127736 | 53 | 2150 s | unknown | 7 Low reproduced; filed UX-1562, UX-1563, UX-1564 | — |
+| 186 | verifier | opus-5-5 | UX-1535 UX-1537 UX-1558 (effort high) | 64k | 33 | 16 m | unknown | 1535 HOLD (the narrow deferral left a window: a real SIGINT between `except` and the deferral leaked all 9 fds); 1537 PASS; 1558 PASS | sigbroker.py repro the task cites is not on disk; the regression grep pulled dev-tool files that fail in a worktree without fetched records |
+| 186 | verifier | haiku-5-5 | UX-1535 UX-1537 UX-1558 (blind, effort high) | 47k | 12 | 9.8 m | unknown | 1535 HOLD (the row's mutation reddened only a direct test, the pins were held by the retry); 1537 PASS; 1558 PASS | named mutation targets the wrong guard; sigbroker.py absent |
+| 186 | breaker | opus-5-5 | breaker pass 1: UX-1535 UX-1537 UX-1558 | 116k | 67 | 34.1 m | unknown | 7 failures reproduced (5 closed by widening the guard); UX-1590 filed; UX-1591 filed as suspect; M15, M23, M24 now guarded | a timer thread cannot hit microsecond windows; a separate spammer process was needed |
+| 186 | breaker | opus-5-5 | breaker pass 2: UX-1535 UX-1558 (resumed) | 157k | 23 | 17.6 m | unknown | 1 new failure (a signal at the guard's own entry, 14 of 60), fixed and guarded; N2, N10 now guarded; re-runs at 0 of 2000, 0 of 20000, 0 of 1000 | cumulative for the resumed agent, cut once by a 5-hour usage limit at 02:21Z; a sniper process aimed at a CLOCK_MONOTONIC target was needed; ~3 runs lost to timeouts |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1133,7 +1137,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand and ninety-nine rows already say: a researcher that reads a document
+What the one thousand one hundred and three rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

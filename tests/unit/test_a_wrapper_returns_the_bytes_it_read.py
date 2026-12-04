@@ -16,7 +16,7 @@ NO_SHELL = "this shell is not installed on the host"
 SHELLS = [pytest.param(sh, marks=pytest.mark.skipif(not shutil.which(sh), reason=NO_SHELL)) for sh in ("dash", "bash")]
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 
 
 def _tool(tmp_path, name):

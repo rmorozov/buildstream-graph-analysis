@@ -10,13 +10,14 @@ import time
 
 import pytest
 
-from tools.jobserver import pool
+from tools.jobserver import _io
+from tools.jobserver import broker as broker_mod
 
 
 def _broker(tmp_path):
-    path, vault, _ = pool.open_jobserver(4, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make", "b.bst": "make"})
-    broker = pool.Broker(vault, proxies, {"a.bst": 1, "b.bst": 2}, ledger_path=str(tmp_path / "ledger.jsonl"))
+    path, vault, _ = _io.open_jobserver(4, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make", "b.bst": "make"})
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 1, "b.bst": 2}, ledger_path=str(tmp_path / "ledger.jsonl"))
     return broker, vault, proxies
 
 
@@ -59,7 +60,7 @@ def test_a_wrapper_row_with_a_real_pid_is_still_audited(tmp_path):
     with open(broker.ledger_path, "a", encoding="utf-8") as ledger:
         ledger.write(f'{{"event":"acquire","tool":"ld.lld","pid":{child},"tokens":2,"t":0}}\n')
     broker.tick({child: "b.bst"})
-    assert pool._readable_tokens(proxies["b.bst"]) == 3, "the dead holder's 2 go back to its proxy"
+    assert _io._readable_tokens(proxies["b.bst"]) == 3, "the dead holder's 2 go back to its proxy"
 
 
 def _dead_pid():
@@ -91,11 +92,11 @@ def test_a_holder_its_sandbox_exit_paid_is_never_paid_again(tmp_path, owner):
         _acquire_row(broker.ledger_path, pid, 2)
         broker.pid_to_element = {pid: "a.bst"}
     broker.note_done("a.bst")
-    assert pool._readable_tokens(vault) == 3
+    assert _io._readable_tokens(vault) == 3
     broker.note_running("b.bst")
     broker.tick(broker.pid_to_element)
     assert broker.granted["b.bst"] == 3, "the exit refund and the audit paid the same two tokens"
-    assert pool._readable_tokens(vault) + pool._readable_tokens(proxies["b.bst"]) == 3
-    rows = [json.loads(line) for line in open(broker.ledger_path, encoding="utf-8")]
+    assert _io._readable_tokens(vault) + _io._readable_tokens(proxies["b.bst"]) == 3
+    rows = [json.loads(line) for line in open(broker.ledger_path, encoding="utf-8") if line.strip()]
     assert [r["cause"] for r in rows if r["event"] == "closed"] == ["sandbox_exit"]
     assert [r for r in rows if r["event"] == "leaked" and r.get("pid") is not None] == []

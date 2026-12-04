@@ -30,6 +30,7 @@ import os, sys
 sys.path.insert(0, {repo!r})
 from tools import bst_native_build_tracer as t
 t.compile_hook = lambda d: None
+t.compile_token = lambda d: None
 t.install_bwrap_shim = lambda d: "/usr/bin/bwrap"
 t.write_bwrap_shim = lambda d: os.path.join(d, "bwrap")
 t.probe_bwrap_shim = lambda p: None

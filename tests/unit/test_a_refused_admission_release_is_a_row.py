@@ -39,7 +39,7 @@ def test_a_refused_admission_release_is_a_row(tmp_path):
     argv = [sys.executable, str(runner), str(bwrap), str(pool_path), str(ledger)]
     proc = subprocess.run(argv, capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, "the sandbox ran: a refused give-back does not fail the build"
-    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
     refused = [row for row in rows if row["event"] == "admission_release_refused"]
     assert [(row["element"], row["tokens"]) for row in refused] == [("a.bst", 1)], rows
     assert "refused" in refused[0]["error"]

@@ -10,7 +10,10 @@ import tracemalloc
 
 import pytest
 
-from tools.jobserver import ledger, pool
+from tests import jobserver_harness
+from tools.jobserver import _io, controller, ledger
+from tools.jobserver import audit as audit_mod
+from tools.jobserver import broker as broker_mod
 
 CEILING = 4
 ROWS = 50_000
@@ -35,11 +38,11 @@ def _peak(call):
 
 @pytest.fixture(params=[True, False], ids=["broker-audits", "controller-audits"])
 def books(tmp_path, request):
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
     path = tmp_path / "ledger.jsonl"
     paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem"), "broker_owns_audit": request.param}
-    pc = pool.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(path), psi_paths=paths)
-    broker = pool.Broker(vault, {}, {}, ledger_path=str(path))
+    pc = controller.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(path), psi_paths=paths)
+    broker = broker_mod.Broker(vault, {}, {}, ledger_path=str(path))
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps({"t_us": 1, "pool": 3, "action": "add", "reason": "r"}) + "\n")
         handle.write(json.dumps({"action": "hold", "pool": 3, "reason": "rss 1"}) + "\n")
@@ -92,14 +95,14 @@ def test_the_books_are_the_last_final_row(books):
 
 def test_a_row_split_across_two_reads_is_read_whole(tmp_path, monkeypatch):
     """UX-1462 review 2: the tail reads 7 bytes at a time here; every row still lands once."""
-    monkeypatch.setattr(pool, "_TAIL_CHUNK", 7)
+    jobserver_harness.patch_actors(monkeypatch, "_TAIL_CHUNK", 7)
     path = tmp_path / "ledger.jsonl"
     with open(path, "w", encoding="utf-8") as handle:
         for pid, event in ((1, "acquire"), (2, "acquire"), (3, "acquire"), (2, "release")):
             row = {"event": event, "tool": "ld.lld", "pid": pid, "tokens": pid, "inv": "", "pidns": ""}
             handle.write(json.dumps(row) + "\n")
         handle.write('{"event": "acquire", "tool": "ld.lld", "pid": 4')  # half-written
-    tail = pool._HolderTail(str(path))
+    tail = audit_mod._HolderTail(str(path))
     assert {key[0]: held[1] for key, held in tail.refresh().items()} == {1: 1, 3: 3}
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(', "tokens": 4}\n')

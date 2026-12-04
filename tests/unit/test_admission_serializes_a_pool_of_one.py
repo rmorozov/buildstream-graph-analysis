@@ -34,7 +34,7 @@ def _fake_bwrap(path, sleep_s):
 def _seed_pool(path, tokens=1):
     """A FIFO's buffer is discarded once every fd on it closes - the
     seeding fd has to outlive the test, the same reason `open_jobserver`
-    (`tools/jobserver/pool.py`) keeps its own fd open for the FIFO's
+    (`tools/jobserver/_io.py`) keeps its own fd open for the FIFO's
     whole life. Returns the fd so the caller can hold it."""
     os.mkfifo(path)
     fd = os.open(path, os.O_RDWR)
@@ -72,7 +72,7 @@ def test_a_pool_of_one_serializes_the_second_shim_behind_the_first(tmp_path):
         f"the two sandboxes overlapped: wall {overall_elapsed:.2f}s for two {sleep_s}s sandboxes on a pool of 1"
     )
 
-    rows = [json.loads(line) for line in open(ledger_path, encoding="utf-8")]
+    rows = [json.loads(line) for line in open(ledger_path, encoding="utf-8") if line.strip()]
     waits = {row["element"]: row["wait_us"] for row in rows if row["event"] == "admission_wait"}
     assert set(waits) == {"mod-a.bst", "mod-b.bst"}
     # Whichever ran second waited roughly the other's sleep for its token.

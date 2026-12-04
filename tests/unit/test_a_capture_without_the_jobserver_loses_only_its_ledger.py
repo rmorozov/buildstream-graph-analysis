@@ -53,7 +53,8 @@ def test_report_block_emits_only_jobserver_keys(tmp_path):
     )
     # The dynamic/ledger branch actually ran - a guard that never reaches
     # it would pass a `report_block` that dropped this whole branch too.
-    assert "jobserver_ledger" in block and "jobserver_tokens_by_element" in block
+    assert {"jobserver_shares", "jobserver_pool_series", "jobserver_tokens_by_element", "jobserver_holds"} <= set(block)
+    assert "jobserver_ledger" not in block, "UX-1524: plane2.json carries the reductions, never the raw rows"
 
 
 def _diff_paths(before, after, prefix=()):
@@ -102,7 +103,7 @@ def test_bga_analyze_differs_only_by_jobserver_keys_with_the_mode_on(tmp_path):
 
     off_report = _analyze_json(run_dir / "run")
 
-    # A real ledger, dynamic mode - so `jobserver_ledger` and
+    # A real ledger, dynamic mode - so `jobserver_pool_series` and
     # `jobserver_tokens_by_element` are populated too, not just the
     # scalar keys `fixed`/no-ledger would leave this test blind to.
     ledger = run_dir / "jobserver_ledger.jsonl"

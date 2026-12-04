@@ -14,21 +14,24 @@ import subprocess
 
 import pytest
 
-from tools.jobserver import pool, report_block
+from tools.jobserver import _io, controller, report_block
+from tools.jobserver import broker as broker_mod
 
 CEILING = 6
 
 
 def _rows(ledger, event):
-    return [row for row in map(json.loads, ledger.read_text().splitlines()) if row.get("event") == event]
+    return [
+        row for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines())) if row.get("event") == event
+    ]
 
 
 def _controller(tmp_path, broker_owns_audit=False):
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
     ledger = tmp_path / "ledger.jsonl"
     paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem")}
     paths["broker_owns_audit"] = broker_owns_audit
-    pc = pool.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(ledger), psi_paths=paths)
+    pc = controller.PoolController(vault, CEILING, capacity=CEILING, ledger_path=str(ledger), psi_paths=paths)
     return pc, vault, ledger
 
 
@@ -100,7 +103,7 @@ def test_a_holder_killed_after_the_last_audit_is_refilled_at_stop(tmp_path):
 
 def test_the_broker_refills_a_holder_killed_after_its_last_tick(tmp_path):
     pc, vault, ledger = _controller(tmp_path, broker_owns_audit=True)
-    broker = pool.Broker(vault, {}, {}, ledger_path=str(ledger))
+    broker = broker_mod.Broker(vault, {}, {}, ledger_path=str(ledger))
     _dead_holder(ledger, vault)
     pc.stop()
     broker.stop()
@@ -126,7 +129,7 @@ def _refuse_next_append(monkeypatch, ledger):
 @pytest.mark.parametrize("auditor", ["controller", "broker"])
 def test_a_refill_whose_leaked_row_the_disk_refused_is_not_outstanding(tmp_path, monkeypatch, auditor):
     pc, vault, ledger = _controller(tmp_path, broker_owns_audit=auditor == "broker")
-    broker = pool.Broker(vault, {}, {}, ledger_path=str(ledger)) if auditor == "broker" else None
+    broker = broker_mod.Broker(vault, {}, {}, ledger_path=str(ledger)) if auditor == "broker" else None
     _dead_holder(ledger, vault)
     if broker is not None:
         pc.stop()
@@ -162,8 +165,8 @@ def test_a_minted_token_since_taken_still_unbalances_the_books(tmp_path):
 def test_a_byte_minted_into_a_proxy_unbalances_the_books(tmp_path):
     """UX-1462 review 3: drained at exit as surplus and kept out of the vault - still a minted token."""
     pc, vault, ledger = _controller(tmp_path, broker_owns_audit=True)
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
-    broker = pool.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
     broker.note_running("a.bst", max_jobs=4)
     broker.tick()
     os.write(proxies["a.bst"], b"+")  # a client returned a token it never took
@@ -195,8 +198,8 @@ def test_refills_are_summed_by_cause(tmp_path):
 
 def test_the_broker_balances_what_it_lent_after_the_controller_stops(tmp_path):
     pc, vault, ledger = _controller(tmp_path, broker_owns_audit=True)
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
-    broker = pool.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(ledger))
     broker.note_running("a.bst", max_jobs=4)
     broker.tick()
     os.read(proxies["a.bst"], 1)  # the element's make holds one of its three
@@ -211,7 +214,7 @@ def test_the_broker_balances_what_it_lent_after_the_controller_stops(tmp_path):
 
 def test_a_vault_the_broker_finds_inflated_is_unbalanced(tmp_path):
     pc, vault, ledger = _controller(tmp_path, broker_owns_audit=True)
-    broker = pool.Broker(vault, {}, {}, ledger_path=str(ledger))
+    broker = broker_mod.Broker(vault, {}, {}, ledger_path=str(ledger))
     pc.stop()
     os.write(vault, b"++")
     broker.stop()
@@ -226,9 +229,9 @@ def test_no_final_row_reads_as_unknown_not_balanced(tmp_path):
 
 def test_a_broker_with_no_controller_row_names_why_it_reads_null(tmp_path):
     """UX-1462 review 3: a null verdict always says why."""
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
     ledger = tmp_path / "ledger.jsonl"
-    pool.Broker(vault, {}, {}, ledger_path=str(ledger)).stop()
+    broker_mod.Broker(vault, {}, {}, ledger_path=str(ledger)).stop()
     conservation = _pool_block(ledger)["conservation"]
     assert conservation["balanced"] is None
     assert "controller" in (conservation["unknown"] or ""), "no pool to read the vault against"

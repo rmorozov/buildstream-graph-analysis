@@ -13,7 +13,11 @@ import subprocess
 
 import pytest
 
-from tools.jobserver import pool
+from tests import jobserver_harness
+from tools.jobserver import _io
+from tools.jobserver import audit as audit_mod
+from tools.jobserver import broker as broker_mod
+from tools.jobserver import controller as controller_mod
 
 _HOST_NS = os.readlink("/proc/self/ns/pid")
 
@@ -69,13 +73,13 @@ def _count_reads(monkeypatch, path):
 
 def _count_walks(monkeypatch):
     walks = []
-    real = pool._pid_namespace_members
+    real = audit_mod._pid_namespace_members
 
     def walk():
         walks.append(1)
         return real()
 
-    monkeypatch.setattr(pool, "_pid_namespace_members", walk)
+    jobserver_harness.patch_actors(monkeypatch, "_pid_namespace_members", walk)
     return walks
 
 
@@ -96,20 +100,20 @@ def _dead_pid():
 
 
 def _controller(tmp_path):
-    path, vault, _ = pool.open_jobserver(8, str(tmp_path))
-    return pool.PoolController(vault, 8, ledger_path=str(tmp_path / "ledger.jsonl")), vault
+    path, vault, _ = _io.open_jobserver(8, str(tmp_path))
+    return controller_mod.PoolController(vault, 8, ledger_path=str(tmp_path / "ledger.jsonl")), vault
 
 
 def _broker(tmp_path):
-    path, vault, _ = pool.open_jobserver(8, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
-    broker = pool.Broker(vault, proxies, {"a.bst": 1}, ledger_path=str(tmp_path / "ledger.jsonl"))
+    path, vault, _ = _io.open_jobserver(8, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 1}, ledger_path=str(tmp_path / "ledger.jsonl"))
     open(broker.ledger_path, "w", encoding="utf-8").close()
     return broker, vault
 
 
 def _audit(owner):
-    return owner.audit_leaks() if isinstance(owner, pool.PoolController) else owner.tick({})
+    return owner.audit_leaks() if isinstance(owner, controller_mod.PoolController) else owner.tick({})
 
 
 @pytest.mark.parametrize("make", [_controller, _broker])
@@ -137,7 +141,7 @@ def test_a_holder_outlives_the_audits_that_no_longer_read_its_row(tmp_path):
     holder.wait()
     assert [row["tokens"] for row in controller.audit_leaks()] == [3]
     assert controller.audit_leaks() == []
-    assert pool._readable_tokens(vault) == 7, "refilled once"
+    assert _io._readable_tokens(vault) == 7, "refilled once"
 
 
 def test_a_half_written_row_waits_for_its_newline(tmp_path):
@@ -182,8 +186,8 @@ def test_a_leaked_row_the_disk_refused_refills_once(tmp_path, monkeypatch, audit
     monkeypatch.setattr(builtins, "open", full)
     for _ in range(3):
         owner.audit_leaks() if auditor == "controller" else owner.tick({dead: "a.bst"})
-    held = pool._readable_tokens(proxy) if proxy is not None else 0
-    assert pool._readable_tokens(vault) + held == 7, "one refill, though its row never landed"
+    held = _io._readable_tokens(proxy) if proxy is not None else 0
+    assert _io._readable_tokens(vault) + held == 7, "one refill, though its row never landed"
 
 
 @pytest.mark.parametrize("make", [_controller, _broker])
@@ -241,6 +245,26 @@ def test_a_truncated_ledger_regrown_past_the_offset_is_read_from_its_start(tmp_p
     assert [row["tokens"] for row in controller.audit_leaks()] == [1], "the new head read, the old holder forgotten"
 
 
+def test_a_relays_rows_rewritten_in_place_are_read_again(tmp_path):
+    """Breaker, round 184: a relay's rows differ only in `event` and `t`, both outside a row's last 64 bytes - the
+    same inode rewritten to the same length was taken for the file read, three phantom tokens still outstanding."""
+    path = tmp_path / "ledger.jsonl"
+    relay = {"tool": "make-relay", "pid": 7, "tokens": 1, "inv": "inv-1", "pidns": "pid:[4026531836]"}
+    relay.update(element="e.bst", subpool="15:74805", width=8)
+
+    def write(events, t, mode):
+        with open(path, mode, encoding="utf-8") as handle:
+            handle.write(
+                "".join(f"\n{json.dumps({'event': e, 't': t + n * 1e-9, **relay})}\n" for n, e in enumerate(events))
+            )
+
+    write(["acquire"] * 3, 1.0, "w")
+    tail = audit_mod._HolderTail(str(path))
+    assert tail.refresh() == {(7, "inv-1", "pid:[4026531836]"): ("make-relay", 3, "e.bst")}
+    write(["acquire", "release", "release"], 2.0, "r+")  # same inode, same length, same last 64 bytes
+    assert tail.refresh() == {} == audit_mod._HolderTail(str(path)).refresh()
+
+
 def test_a_ledger_rotated_to_a_new_inode_is_read_from_its_start(tmp_path):
     """A new file whose bytes before the old offset happen to match: only the inode tells them apart."""
     controller, vault = _controller(tmp_path)
@@ -256,11 +280,11 @@ def test_a_ledger_rotated_to_a_new_inode_is_read_from_its_start(tmp_path):
 
 def test_a_partial_refill_stays_owed_in_memory(tmp_path, monkeypatch):
     """The `leaked` row with its `shortfall` refused by the disk: the 5,904 are still owed."""
-    monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.05, raising=False)
+    jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.05)
     read_end, full = os.pipe()
     fcntl.fcntl(full, fcntl.F_SETPIPE_SZ, 65536)
     os.write(full, b"x" * 61440)
-    controller = pool.PoolController(full, 2, ledger_path=str(tmp_path / "ledger.jsonl"))
+    controller = controller_mod.PoolController(full, 2, ledger_path=str(tmp_path / "ledger.jsonl"))
     _append(controller.ledger_path, event="acquire", tool="ld", pid=_dead_pid(), tokens=10_000, t=0)
     real = builtins.open
 
@@ -293,7 +317,7 @@ def test_a_ledger_ending_in_a_blank_line_truncated_is_read_from_its_start(tmp_pa
 def test_a_closed_row_closes_its_holder_in_the_tail(tmp_path):
     """A sandbox exit's `closed` row, as `note_done` writes it, closes its key alone - read, never popped."""
     ledger = str(tmp_path / "ledger.jsonl")
-    tail = pool._HolderTail(ledger)
+    tail = audit_mod._HolderTail(ledger)
     for inv, pidns, element in (("100", "pid:[1]", "a.bst"), ("200", "pid:[2]", "b.bst")):
         _append(ledger, event="acquire", tool="ld", pid=5, tokens=2, t=0, inv=inv, pidns=pidns, element=element)
     assert len(tail.refresh()) == 2
@@ -302,7 +326,7 @@ def test_a_closed_row_closes_its_holder_in_the_tail(tmp_path):
         ledger,
         **{"event": "closed", "element": "a.bst", "tool": "ld", "pid": key[0], "tokens": 2}
         | {"cause": "sandbox_exit", "t": 0.0}
-        | pool._holder_fields(key),
+        | audit_mod._holder_fields(key),
     )
     assert list(tail.refresh()) == [(5, "200", "pid:[2]")], "carried state"
-    assert list(pool._outstanding_wrapper_holders(ledger)) == [(5, "200", "pid:[2]")], "read from the start"
+    assert list(audit_mod._outstanding_wrapper_holders(ledger)) == [(5, "200", "pid:[2]")], "read from the start"

@@ -11,16 +11,24 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shlex
 import shutil
+import struct
 import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PREBUILT_DIR = os.path.join(HERE, "prebuilt")
 STAMP = "stamp.json"
-SOURCES = {"hook.so": "hook.c", "spine": "spine.c"}
+SOURCES = {"hook.so": "hook.c", "spine": "spine.c", "bga-token": "token.c"}
+CLIENT_DIR = os.path.join(os.path.dirname(HERE), "jobserver", "client")  # UX-1519: token.c, beside its wrappers
 # UX-1374: `$CC` first, then these in order; any of them builds both.
 CANDIDATES = ("cc", "gcc", "clang")
+SHT_GNU_VERNEED = 0x6FFFFFFE
+# pip lists nothing below manylinux_2_5, so a hook needing 2.3.4 is tagged 2_5.
+MANYLINUX_MIN_MINOR = 5
+# Non-numeric GLIBC_ labels as the glibc that first defines them (DT_RELR: 2.36 NEWS; the others: absent from 2.39's libc.so.6, present in 2.40's).
+GLIBC_ABI_LABELS = {"GLIBC_ABI_DT_RELR": (2, 36), "GLIBC_ABI_DT_X86_64_PLT": (2, 40), "GLIBC_ABI_GNU2_TLS": (2, 40)}
 # (e_machine, EI_CLASS, EI_DATA) by `platform.machine()`: a cross or `-mx32` `$CC` exits 0, so the binary is asked.
 ELF_TARGET = {
     "x86_64": (62, 2, 1),
@@ -45,6 +53,65 @@ def elf_target(path: str):
     return int.from_bytes(head[18:20], "little" if head[5] == 1 else "big"), head[4], head[5]
 
 
+def elf_sections(data: bytes):
+    """(byte order, section headers) of an ELF image, or None; a header is (name, type, flags, addr, offset, size, link, info)."""
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] not in (1, 2) or data[5] not in (1, 2):
+        return None
+    end = "<" if data[5] == 1 else ">"
+    if data[4] == 2:
+        (shoff,) = struct.unpack_from(end + "Q", data, 40)
+        shentsize, shnum = struct.unpack_from(end + "HH", data, 58)
+        fields = "IIQQQQII"
+    else:
+        (shoff,) = struct.unpack_from(end + "I", data, 32)
+        shentsize, shnum = struct.unpack_from(end + "HH", data, 46)
+        fields = "IIIIIIII"
+    return end, [struct.unpack_from(end + fields, data, shoff + i * shentsize) for i in range(shnum)]
+
+
+def verneed_labels(data: bytes, end: str, sections: list):
+    """Every version label a `.gnu.version_r` section names."""
+    for sec in sections:
+        if sec[1] != SHT_GNU_VERNEED:
+            continue
+        strtab = sections[sec[6]][4]
+        off = sec[4]
+        for _ in range(sec[7]):
+            _, cnt, _, aux, nxt = struct.unpack_from(end + "HHIII", data, off)
+            aoff = off + aux
+            for _ in range(cnt):
+                _, _, _, name, anext = struct.unpack_from(end + "IHHII", data, aoff)
+                yield data[strtab + name : data.index(b"\0", strtab + name)].decode("ascii", "replace")
+                aoff += anext
+            off += nxt
+
+
+def glibc_floor(path: str):
+    """The highest `GLIBC_x.y` in the ELF's `.gnu.version_r` as "x.y", or None (static, musl, no symbol versions).
+
+    Read from the section headers, not `objdump -T`: a manylinux image or a bare build host need not carry binutils.
+    """
+    with open(path, "rb") as fh:
+        data = fh.read()
+    parsed = elf_sections(data)
+    if parsed is None:
+        return None
+    found = [v for v in map(label_version, verneed_labels(data, *parsed)) if v]
+    return ".".join(map(str, max(found))) if found else None
+
+
+def label_version(label: str):
+    """The (major, minor, ...) glibc a version label needs, None for a non-glibc label or GLIBC_PRIVATE; unknown GLIBC_ABI_* raises."""
+    if not label.startswith("GLIBC_") or label == "GLIBC_PRIVATE":
+        return None
+    if label in GLIBC_ABI_LABELS:
+        return GLIBC_ABI_LABELS[label]
+    m = re.fullmatch(r"GLIBC_(\d+(?:\.\d+)+)", label)
+    if m is None:
+        raise ValueError(f"BGA_HOOK=prebuilt: unknown glibc label {label!r}; add it to GLIBC_ABI_LABELS")
+    return tuple(int(part) for part in m.group(1).split("."))
+
+
 def runs_here(path: str) -> bool:
     expected = ELF_TARGET.get(platform.machine())
     return expected is not None and elf_target(path) == expected
@@ -67,14 +134,24 @@ def compiler(environ=None):
     return None, f"no C compiler ({'/'.join(CANDIDATES)}) found on PATH"
 
 
-def hook_argv(cc: list, out: str, source_dir: str = HERE) -> list:
+def source_path(src: str, source_dir=None) -> str:
+    """`src` under `source_dir`, else where this tree keeps it."""
+    return os.path.join(source_dir or (CLIENT_DIR if src == "token.c" else HERE), src)
+
+
+def hook_argv(cc: list, out: str, source_dir=None) -> list:
     # -ldl for UX-46's dlsym(RTLD_NEXT): needed before glibc 2.34, harmless after.
-    return [*cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-o", out, os.path.join(source_dir, "hook.c"), "-ldl"]
+    return [*cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-o", out, source_path("hook.c", source_dir), "-ldl"]
 
 
-def spine_argv(cc: list, out: str, source_dir: str = HERE) -> list:
+def spine_argv(cc: list, out: str, source_dir=None) -> list:
     # UX-106: static, because a sandbox may have no dynamic loader at all.
-    return [*cc, "-static", "-O2", "-Wall", "-Wextra", "-o", out, os.path.join(source_dir, "spine.c")]
+    return [*cc, "-static", "-O2", "-Wall", "-Wextra", "-o", out, source_path("spine.c", source_dir)]
+
+
+def token_argv(cc: list, out: str, source_dir=None) -> list:
+    # UX-1512: static like the spine; the wrappers exec it inside the sandbox.
+    return [*cc, "-static", "-O2", "-Wall", "-Wextra", "-o", out, source_path("token.c", source_dir)]
 
 
 def sha256(path: str) -> str:
@@ -90,25 +167,34 @@ def read_stamp(prebuilt_dir=None):
         return None
 
 
-def find(name: str, prebuilt_dir=None, source_dir=HERE):
-    """The prebuilt `hook.so` or `spine`, or None: absent, built elsewhere, or older than its source."""
+def wheel_platform(plat: str, prebuilt_dir: str) -> str:
+    """`linux_<arch>` as `manylinux_2_<minor>_<arch>` from the stamp's glibc, at least 2_5; else as given."""
+    glibc = (read_stamp(prebuilt_dir) or {}).get("glibc")
+    if not glibc or not plat.startswith("linux_"):
+        return plat
+    return f"manylinux_2_{max(int(glibc.split('.')[1]), MANYLINUX_MIN_MINOR)}_{plat[len('linux_') :]}"
+
+
+def find(name: str, prebuilt_dir=None, source_dir=None):
+    """The prebuilt `hook.so`, `spine` or `bga-token`, or None: absent, built elsewhere, or older than its source."""
     prebuilt_dir = prebuilt_dir or PREBUILT_DIR
     stamp = read_stamp(prebuilt_dir)
     path = os.path.join(prebuilt_dir, name)
     if stamp is None or stamp.get("machine") != platform.machine() or not runs_here(path):
         return None
-    source = os.path.join(source_dir, SOURCES[name])
+    source = source_path(SOURCES[name], source_dir)
     if not os.path.isfile(source) or stamp.get("sources", {}).get(SOURCES[name]) != sha256(source):
         return None
     return path
 
 
-def build(dest: str, cc: list, source_dir: str = HERE) -> dict:
-    """Compile both into `dest` and stamp them; any compile failure raises, so a wheel never ships half."""
+def build(dest: str, cc: list, source_dir=None) -> dict:
+    """Compile all three into `dest` and stamp them; any compile failure raises, so a wheel never ships half."""
     os.makedirs(dest, exist_ok=True)
     for argv in (
         hook_argv(cc, os.path.join(dest, "hook.so"), source_dir),
         spine_argv(cc, os.path.join(dest, "spine"), source_dir),
+        token_argv(cc, os.path.join(dest, "bga-token"), source_dir),
     ):
         result = subprocess.run(argv, capture_output=True, text=True)
         if result.returncode != 0:
@@ -123,9 +209,9 @@ def build(dest: str, cc: list, source_dir: str = HERE) -> dict:
     stamp = {
         "machine": platform.machine(),
         "compiler": version[0] if version else " ".join(cc),
-        "sources": {src: sha256(os.path.join(source_dir, src)) for src in SOURCES.values()},
+        "glibc": glibc_floor(os.path.join(dest, "hook.so")),
+        "sources": {src: sha256(source_path(src, source_dir)) for src in SOURCES.values()},
     }
     with open(os.path.join(dest, STAMP), "w") as fh:
-        json.dump(stamp, fh, indent=2, sort_keys=True)
-        fh.write("\n")
+        fh.write(json.dumps(stamp, indent=2, sort_keys=True) + "\n")
     return stamp

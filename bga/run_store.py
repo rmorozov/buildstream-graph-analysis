@@ -835,7 +835,7 @@ CAPTURE_LAYOUT = (
     (
         f"{STORE_DIRNAME}/{RUNS_DIRNAME}/<stamp>/{PLANE2_NAME}",
         CONDITIONAL,
-        "plane2/v3",
+        "plane2/v4",
         "the Plane 2 report - what ran inside the sandboxes. Absent on a "
         "capture taken without Plane 2, and every Plane 2 section of "
         "every output is then absent rather than empty.",

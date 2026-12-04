@@ -57,6 +57,7 @@ def test_one_call_reads_a_chunk_of_elements():
 def _run(tmp_path, monkeypatch, logs):
     monkeypatch.setenv("BGA_ADMISSION", "1")
     monkeypatch.setattr(tracer, "compile_hook", lambda d: None)
+    monkeypatch.setattr(tracer, "compile_token", lambda d: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda d: "/usr/bin/bwrap")
     monkeypatch.setattr(tracer, "write_bwrap_shim", lambda d: os.path.join(d, "bwrap"))
     monkeypatch.setattr(tracer, "probe_bwrap_shim", lambda p: None)

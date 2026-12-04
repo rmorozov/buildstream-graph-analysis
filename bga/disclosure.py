@@ -736,6 +736,8 @@ POLICIES = {
         "bounded_at": "C",
     },
 }
+# UX-1524: v4 dropped the raw `jobserver_ledger`, which this policy never named.
+POLICIES["plane2/v4"] = POLICIES["plane2/v3"]
 
 #: `{snapshot-relative member: treatment}`, stage 4 of the design.
 TREATMENTS = {

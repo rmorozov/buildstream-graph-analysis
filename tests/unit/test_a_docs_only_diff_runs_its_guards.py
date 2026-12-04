@@ -40,6 +40,7 @@ EITHER = {
     "area-pages-publish",
     "agent-config",
     "packaging",
+    "prebuilt-portable",
     "installed-capture",
 }
 

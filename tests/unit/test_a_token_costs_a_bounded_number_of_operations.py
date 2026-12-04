@@ -11,13 +11,14 @@ import subprocess
 
 import pytest
 
-from tools.jobserver import pool
+from tools.jobserver import _io, admission
+from tools.jobserver import broker as broker_mod
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 DRAINS = (0, 1, 4, 64)
 MAX_READS = 2  # measured after the fix: one bulk read, one to see EAGAIN
-MAX_HELPERS = 8  # measured: 4 readlink, grep, timeout, dd for the probe, dd for the read
+MAX_HELPERS = 9  # measured (UX-1512): 4 readlink in each of the two wrapper passes, grep
 HELPERS = ("readlink", "grep", "timeout", "dd", "date", "nproc", "cat", "head", "sed", "basename", "dirname")
 
 
@@ -34,9 +35,9 @@ def reads(monkeypatch):
 
 
 def _pool(tmp_path):
-    _, vault, _ = pool.open_jobserver(2, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(2, str(tmp_path))
     os.read(vault, 10)
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
     return vault, proxies
 
 
@@ -51,10 +52,10 @@ def _counted(calls, fd, act):
 def test_a_global_drain_reads_a_bounded_number_of_times(tmp_path, reads, cls, tokens):
     vault, proxies = _pool(tmp_path)
     args = (vault, proxies, {"a.bst": 1}) + ((str(tmp_path / "req"),) if cls == "AdmissionBroker" else ())
-    broker = getattr(pool, cls)(*args)
+    broker = (broker_mod.Broker if cls == "Broker" else admission.AdmissionBroker)(*args)
     os.write(vault, b"+" * tokens)
     got = []
-    count = _counted(reads, vault, lambda: got.append(pool._drain_vault(broker)))
+    count = _counted(reads, vault, lambda: got.append(_io._drain_vault(broker)))
     assert got == [tokens], "the drain still takes every token"
     assert count <= MAX_READS, f"{cls} vault drain read {count} times for {tokens} tokens"
 
@@ -62,23 +63,23 @@ def test_a_global_drain_reads_a_bounded_number_of_times(tmp_path, reads, cls, to
 @pytest.mark.parametrize("tokens", DRAINS)
 def test_note_done_reads_a_bounded_number_of_times(tmp_path, reads, tokens):
     vault, proxies = _pool(tmp_path)
-    broker = pool.Broker(vault, proxies, {"a.bst": 1})
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 1})
     os.write(proxies["a.bst"], b"+" * tokens)
     broker.running.add("a.bst")
     broker.granted["a.bst"] = tokens
-    before = pool._readable_tokens(vault)
+    before = _io._readable_tokens(vault)
     count = _counted(reads, proxies["a.bst"], lambda: broker.note_done("a.bst"))
-    assert pool._readable_tokens(vault) - before == tokens, "every drained token went home"
+    assert _io._readable_tokens(vault) - before == tokens, "every drained token went home"
     assert count <= MAX_READS, f"note_done read {count} times for {tokens} tokens"
 
 
 def test_the_reads_do_not_grow_with_the_tokens(tmp_path, reads):
     vault, proxies = _pool(tmp_path)
-    broker = pool.Broker(vault, proxies, {"a.bst": 1})
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 1})
     counts = []
     for tokens in (4, 64):
         os.write(vault, b"+" * tokens)
-        counts.append(_counted(reads, vault, lambda: pool._drain_vault(broker)))
+        counts.append(_counted(reads, vault, lambda: _io._drain_vault(broker)))
     assert counts[0] == counts[1], f"drain of 4 cost {counts[0]} reads, drain of 64 cost {counts[1]}"
 
 
@@ -112,7 +113,7 @@ def _helpers(tmp_path, shell, held):
         "BGA_WRAPPER_ACQUIRE_MS": "2000",
     }
     subprocess.run([shell, str(WRAPPERS / "ld.lld")], env=env, check=True, capture_output=True)
-    assert pool._readable_tokens(fd) == held, "the wrapper gave every token back"
+    assert _io._readable_tokens(fd) == held, "the wrapper gave every token back"
     os.close(fd)
     return log.read_text().split() if log.exists() else []
 
@@ -128,6 +129,5 @@ def test_a_wrapped_tool_starts_a_constant_number_of_helpers(tmp_path, shell):
         runs[held] = _helpers(run, shell, held)
     for held, helpers in runs.items():
         assert len(helpers) <= MAX_HELPERS, f"{held} held: {helpers}"
-        assert helpers.count("dd") == 2, f"{held} held: one probe and one read for the whole acquire, got {helpers}"
-        assert helpers.count("timeout") == 1, f"{held} held: {helpers}"
+        assert not {"dd", "timeout", "date"} & set(helpers), f"{held} held: bga-token takes and records, got {helpers}"
     assert len(runs[16]) <= len(runs[1]), "more tokens held must not start more helpers"

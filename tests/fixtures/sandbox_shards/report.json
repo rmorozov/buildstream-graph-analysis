@@ -2162,7 +2162,7 @@
   "available": false,
   "note": "no process reported these counters - either the hook predates these counters or every traced process was killed before its destructor ran. Reported as unavailable rather than as zero, which here would read as a build that touched no disk."
  },
- "schema": "plane2/v3",
+ "schema": "plane2/v4",
  "static_binary_disclaimer": "LD_PRELOAD only affects dynamically-linked executables. Any statically-linked process invoked inside the sandbox (e.g. a musl-based toolchain, busybox, some Rust/Go tooling) ran but produced no trace entry, silently \u2014 this tool cannot detect its own absence. Treat the process list below as a lower bound, not an exhaustive trace, unless the toolchain being profiled is known to be entirely dynamically-linked (the common case for a real C/C++ gcc/clang toolchain).",
  "stream_coverage": {
   "by_coverage": {

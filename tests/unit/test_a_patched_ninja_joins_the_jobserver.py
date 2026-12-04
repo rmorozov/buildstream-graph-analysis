@@ -9,7 +9,7 @@ import pathlib
 import subprocess
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 NEEDLE = "# ninja: warning: -jN forced on command line; ignoring GNU make jobserver.\n"
 # Prints argv and MAKEFLAGS, then whether fd 9 reads a token from the pool.
 REPORT = """case " $* " in *" --version "*) echo 1.10.2; exit 0 ;; *" --help "*) exit 0 ;; esac
@@ -104,9 +104,10 @@ def test_an_unpatched_1_10_still_gets_a_held_width(tmp_path):
 
 
 def test_the_held_read_leaves_the_tools_pool_fd_blocking(tmp_path):
-    """UX-1386: the wrapper reads its tokens through `if=`, so `O_NONBLOCK`
-    stays on dd's own description instead of the fd 9 the tool inherits."""
+    """UX-1386: `O_NONBLOCK` stays on the reader's own description; UX-1512's helper closes its own
+    on exec, so the tool inherits no pool descriptor of the wrapper's at all."""
     fifo, fd = _pool(tmp_path, b"+++")
     out = _run(tmp_path, _real(tmp_path, patched=False), f"--jobserver-auth=fifo:{fifo}")
     os.close(fd)
-    assert not int(out["FLAGS9"], 8) & os.O_NONBLOCK, out["FLAGS9"]
+    assert out["ARGV"] == "-j 4 all", out
+    assert "FLAGS9" not in out and "FD9" not in out, out

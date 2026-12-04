@@ -64,6 +64,8 @@ UNREACHABLE = {
     "configure-share": "the one committed Plane 2 report spends 6.4% of CPU in configure, "
     "under PLANE2_CONFIGURE_SHARE (UX-1255)",
     "serial-stretch": "the one committed Plane 2 report predates the serial-stretch measurement (UX-1358)",
+    "pool-escape": "the one committed Plane 2 report predates the hook's jsauth= field; "
+    "examples/10-jobserver's escape elements reach it under --jobserver auto (UX-1542)",
 }
 
 

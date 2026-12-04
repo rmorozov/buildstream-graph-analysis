@@ -596,6 +596,144 @@ static int format_rusage(char *buf, size_t size) {
     return (n < 0 || (size_t)n >= size) ? 0 : n;
 }
 
+/* UX-1542: the last `--jobserver-auth=`/`--jobserver-fds=` word of MAKEFLAGS before any `--` and, when it
+ * resolves to a FIFO (the `fifo:` path, or both fds one pipe), `@<dev>:<inode>`: a `-j` make's new pool differs
+ * from its sandbox's in one or the other. Empty when MAKEFLAGS names no auth. Read at START only. */
+static char g_jsauth[600];
+
+/* One fd of an `R,W` pair, digits only and at most INT_MAX, as token.c's parse_pair reads it (UX-1516), or -1. */
+static long fd_number(const char *s, const char *end) {
+    long v = 0;
+    if (s == end) {
+        return -1;
+    }
+    for (; s < end; s++) {
+        if (*s < '0' || *s > '9' || v > (INT_MAX - (*s - '0')) / 10) {
+            return -1;
+        }
+        v = v * 10 + (*s - '0');
+    }
+    return v;
+}
+
+static void read_jobserver_auth(void) {
+    g_jsauth[0] = '\0';
+    const char *flags = getenv("MAKEFLAGS");
+    if (flags == NULL) {
+        return;
+    }
+    static const char *const keys[] = {"--jobserver-auth=", "--jobserver-fds="};
+    const char *word = NULL;
+    size_t len = 0;
+    for (const char *p = flags; *p != '\0';) {
+        while (*p == ' ' || *p == '\t' || *p == '\n') {
+            p++;
+        }
+        const char *start = p;
+        while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n') {
+            p++;
+        }
+        if (p - start == 2 && start[0] == '-' && start[1] == '-') {
+            break; /* UX-1516: make's command-line variables follow, as token.c's last_auth reads them */
+        }
+        for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
+            size_t klen = strlen(keys[k]);
+            if ((size_t)(p - start) >= klen && strncmp(start, keys[k], klen) == 0) {
+                word = start + klen;
+                len = (size_t)(p - word);
+            }
+        }
+    }
+    if (word == NULL || len == 0 || len >= 512) {
+        return;
+    }
+    char value[512];
+    memcpy(value, word, len);
+    value[len] = '\0';
+    struct stat st;
+    int have_ino = 0;
+    if (strncmp(value, "fifo:", 5) == 0) {
+        have_ino = stat(value + 5, &st) == 0 && S_ISFIFO(st.st_mode);
+    } else {
+        const char *comma = strchr(value, ',');
+        long rfd = comma != NULL ? fd_number(value, comma) : -1;
+        long wfd = comma != NULL ? fd_number(comma + 1, value + len) : -1;
+        struct stat wst;
+        /* Both ends one pipe: make closes them for a plain recipe, and a reused number may name another. */
+        have_ino = rfd >= 0 && wfd >= 0 && fstat((int)rfd, &st) == 0 &&
+                   fstat((int)wfd, &wst) == 0 && S_ISFIFO(st.st_mode) && st.st_dev == wst.st_dev &&
+                   st.st_ino == wst.st_ino;
+    }
+    if (have_ino) {
+        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s@%lu:%lu", value, (unsigned long)st.st_dev,
+                 (unsigned long)st.st_ino);
+    } else {
+        snprintf(g_jsauth, sizeof(g_jsauth), " jsauth=%s", value);
+    }
+}
+
+/* UX-1554: `cmd=`'s argv, words joined by one space, a byte that is whitespace, a control or `\` written
+ * `\xHH`: a reader splits on ' ' and a word keeps its spaces. Streamed from /proc/self/cmdline into `out`
+ * (`cap` bytes, never an escape split): 0 whole, 1 cut, 2 unread. */
+#define ARGV_WHOLE 0
+#define ARGV_CUT 1
+#define ARGV_UNREAD 2
+static int frame_argv(char *out, size_t cap, size_t *len) {
+    static const char hex[] = "0123456789abcdef";
+    char chunk[256];
+    size_t at = 0;
+    int sep = 0, state = ARGV_WHOLE;
+    *len = 0;
+    int cfd = open("/proc/self/cmdline", O_RDONLY);
+    if (cfd < 0) {
+        return ARGV_UNREAD;
+    }
+    for (;;) {
+        ssize_t got = read(cfd, chunk, sizeof(chunk));
+        if (got <= 0) {
+            state = got < 0 ? ARGV_CUT : state;
+            break;
+        }
+        for (ssize_t i = 0; i < got && state == ARGV_WHOLE; i++) {
+            unsigned char c = (unsigned char)chunk[i];
+            if (c == '\0') {
+                if (sep) { /* an empty word: the separator before it */
+                    if (at + 1 > cap) {
+                        state = ARGV_CUT;
+                        break;
+                    }
+                    out[at++] = ' ';
+                }
+                sep = 1; /* written before the next word, so the last terminator is none */
+                continue;
+            }
+            int escaped = c <= ' ' || c == 0x7f || c == '\\';
+            if (at + (size_t)sep + (escaped ? 4 : 1) > cap) {
+                state = ARGV_CUT;
+                break;
+            }
+            if (sep) {
+                out[at++] = ' ';
+                sep = 0;
+            }
+            if (escaped) {
+                out[at++] = '\\';
+                out[at++] = 'x';
+                out[at++] = hex[c >> 4];
+                out[at++] = hex[c & 15];
+            } else {
+                out[at++] = (char)c;
+            }
+        }
+        if (state != ARGV_WHOLE) {
+            break;
+        }
+    }
+    close(cfd);
+    *len = at;
+    return state;
+}
+
 static void write_trace_line(const char *event, double ts, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
@@ -612,23 +750,6 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
         g_in_hook = outer;
         return;
     }
-    char cmdline[4096];
-    cmdline[0] = '\0';
-    int cfd = open("/proc/self/cmdline", O_RDONLY);
-    if (cfd >= 0) {
-        ssize_t n = read(cfd, cmdline, sizeof(cmdline) - 1);
-        close(cfd);
-        if (n < 0) {
-            n = 0;
-        }
-        cmdline[n] = '\0';
-        for (ssize_t i = 0; i < n; i++) {
-            if (cmdline[i] == '\0') {
-                cmdline[i] = ' ';
-            }
-        }
-    }
-
     /* UX-379: 160 fitted the six fields `UX-45`/`UX-63` wrote with
      * little to spare; twelve need more. Oversized on purpose -
      * `format_rusage` returns 0 when the line does not fit, which
@@ -650,23 +771,36 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
      * `element=lib-c.bstSTART`. One record, one write.
      *
      * The rusage fields sit before `cmd=` because `cmd=` is last: it is
-     * the only unquoted free-form field and may contain spaces, so the
-     * parser reads it as "everything after cmd=". Anything appended
-     * after it would be unparseable. */
+     * the only free-form field, so the parser reads it as "everything
+     * after cmd=". `argv=` says it is framed (`frame_argv`) and whole
+     * or cut. Anything appended after `cmd=` would be unparseable. */
     char line[8192];
-    int len = snprintf(line, sizeof(line),
-                       "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s cmd=%s\n",
-                       event, (int)g_pid, (int)getppid(), ts,
-                       g_element ? g_element : "unknown",
-                       g_invocation ? g_invocation : "none", rusage, cmdline);
-    if (len > 0) {
-        /* Truncated by snprintf (an over-long cmdline) still ends in a
-         * newline, so a partial record can never swallow the next one. */
-        if ((size_t)len >= sizeof(line)) {
-            len = (int)sizeof(line) - 1;
-            line[len - 1] = '\n';
+    int head = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s%s argv=whole cmd=",
+                        event, (int)g_pid, (int)getppid(), ts, g_element ? g_element : "unknown",
+                        g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth);
+    size_t len = 0;
+    if (head > 0 && (size_t)head < sizeof(line) - 1) { /* `frame_argv` cuts to the room left, even none */
+        size_t framed;
+        int state = frame_argv(line + head, sizeof(line) - 1 - (size_t)head, &framed);
+        char *mark = line + head - strlen("whole cmd=");
+        if (state == ARGV_CUT) { /* `cut` is two bytes shorter than `whole` */
+            memcpy(mark, "cut cmd=", 8);
+            memmove(mark + 8, line + head, framed);
+            len = (size_t)head - 2 + framed;
+        } else if (state == ARGV_UNREAD) {
+            memcpy(mark, "unread cmd=", 11);
+            len = (size_t)(mark - line) + 11;
+        } else {
+            len = (size_t)head + framed;
         }
-        ssize_t written = write(fd, line, (size_t)len);
+        line[len++] = '\n';
+    } else if (head > 0) {
+        /* A head past the line (an element's name): cut short, still one newline-ended record. */
+        len = sizeof(line) - 1;
+        line[len - 1] = '\n';
+    }
+    if (len > 0) {
+        ssize_t written = write(fd, line, len);
         (void)written;
     }
     close(fd);
@@ -831,6 +965,7 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     /* No rusage on START: a process that has just been exec'd has
      * consumed no CPU worth recording, and emitting a near-zero value
      * would invite it being read as a measurement. */
+    read_jobserver_auth();
     write_trace_line("START", monotonic_seconds(), 0);
 }
 

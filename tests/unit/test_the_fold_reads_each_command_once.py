@@ -13,10 +13,12 @@ from tests.unit.test_the_records_parse_in_pid_shards import _log, _serial
 from tools import bst_native_build_tracer as tracer
 
 # `summarize` over `_log`'s records, taken on 46463db6 before the change (b8012b98f62fdd60); UX-1439's one
-# re-baseline, integer-nanosecond sums, moved it - the task file lists each field.
-_SHA_BEFORE = "83e4e78c3c0c633a"
-# `_report` over `_with_odd_commands(...)`, taken on 46463db6 (a05e1baca430f38c); re-baselined as above.
-_SHA_ODD_BEFORE = "d1f567707aa1ca32"
+# re-baseline, integer-nanosecond sums, moved it - the task file lists each field. UX-1524's `plane2/v4`
+# stamp moved it again (83e4e78c3c0c633a with the stamp put back).
+_SHA_BEFORE = "94daedc2678ae016"
+# `_report` over `_with_odd_commands(...)`, taken on 46463db6 (a05e1baca430f38c); re-baselined as above
+# (d1f567707aa1ca32 under `plane2/v3`).
+_SHA_ODD_BEFORE = "f9f43872238d2c3c"
 
 
 class _CountingPattern:

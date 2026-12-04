@@ -7,10 +7,12 @@ import errno
 import json
 import os
 
-from tools.jobserver import pool
+from tests import jobserver_harness
+from tools.jobserver import _io, admission, controller
+from tools.jobserver import broker as broker_mod
 
 CEILING = 4  # the vault holds CEILING - 1
-_n = pool._readable_tokens
+_n = _io._readable_tokens
 
 
 def _eio_from_second_read(monkeypatch, fd):
@@ -23,7 +25,7 @@ def _eio_from_second_read(monkeypatch, fd):
                 raise OSError(errno.EIO, "refused")
         return real(target, n)
 
-    monkeypatch.setattr(pool.os, "read", read)
+    monkeypatch.setattr(_io.os, "read", read)
 
 
 def _step(step):
@@ -36,18 +38,18 @@ def _step(step):
 
 
 def _broker(tmp_path, peak_rss=None):
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
     ledger = tmp_path / "ledger.jsonl"
     psi = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem"), "broker_owns_audit": True}
-    pc = pool.PoolController(vault, CEILING, CEILING, str(ledger), psi)
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
-    broker = pool.Broker(vault, proxies, {"a.bst": 0}, str(ledger), {"peak_rss": peak_rss or {}})
+    pc = controller.PoolController(vault, CEILING, CEILING, str(ledger), psi)
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 0}, str(ledger), {"peak_rss": peak_rss or {}})
     return pc, broker, vault, ledger
 
 
 def _final(ledger):
     with open(ledger, encoding="utf-8") as handle:
-        return [row for row in map(json.loads, handle) if row.get("event") == "final"][-1]
+        return [row for row in map(json.loads, filter(str.strip, handle)) if row.get("event") == "final"][-1]
 
 
 def test_a_vault_read_failing_part_way_loses_nothing(tmp_path, monkeypatch):
@@ -67,7 +69,7 @@ def test_a_tick_raising_after_its_read_sends_the_tokens_home(tmp_path, monkeypat
     def unreadable(*_args):
         raise RuntimeError("meminfo")
 
-    monkeypatch.setattr(pool, "read_build_memory", unreadable)
+    jobserver_harness.patch_actors(monkeypatch, "read_build_memory", unreadable)
     assert isinstance(_step(broker.tick), RuntimeError)
     assert _n(vault) == 0, "read off the vault, then the tick raised"
     monkeypatch.undo()
@@ -78,11 +80,11 @@ def test_a_tick_raising_after_its_read_sends_the_tokens_home(tmp_path, monkeypat
 
 
 def _admission(tmp_path):
-    _, vault, _ = pool.open_jobserver(CEILING, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make"})
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make"})
     requests = tmp_path / "requests.jsonl"
     requests.write_text('{"element": "a.bst", "pid": 7, "t": 0}\n', encoding="utf-8")
-    return pool.AdmissionBroker(vault, proxies, {"a.bst": 0}, str(requests)), vault, proxies["a.bst"]
+    return admission.AdmissionBroker(vault, proxies, {"a.bst": 0}, str(requests)), vault, proxies["a.bst"]
 
 
 def test_an_admission_read_failing_part_way_loses_nothing(tmp_path, monkeypatch):
@@ -108,8 +110,8 @@ def test_an_admission_tick_raising_after_its_read_loses_nothing(tmp_path, monkey
 def test_an_admission_stop_sends_its_unsent_tokens_home(tmp_path, monkeypatch):
     broker, vault, a = _admission(tmp_path)
     real = os.write
-    monkeypatch.setattr(pool, "_PUT_WAIT_S", 0.01)
-    monkeypatch.setattr(pool.os, "write", lambda fd, data: 0 if fd == vault else real(fd, data))
+    jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.01)
+    monkeypatch.setattr(_io.os, "write", lambda fd, data: 0 if fd == vault else real(fd, data))
     broker.tick()
     assert (_n(vault), _n(a), broker.unsent) == (0, 1, CEILING - 2), "the vault refused the two left over"
     monkeypatch.undo()

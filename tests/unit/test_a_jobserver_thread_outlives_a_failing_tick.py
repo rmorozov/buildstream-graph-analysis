@@ -12,7 +12,11 @@ import types
 
 import pytest
 
-from tools.jobserver import pool
+from tests import jobserver_harness
+from tools.jobserver import _io
+from tools.jobserver import admission as admission_mod
+from tools.jobserver import broker as broker_mod
+from tools.jobserver import controller as controller_mod
 
 _FAST = 0.02
 
@@ -58,26 +62,28 @@ def _run_for(owner, thread_attr="_thread", seconds=10 * _FAST):
 
 
 def _controller(tmp_path, **paths):
-    path, vault, _ = pool.open_jobserver(4, str(tmp_path))
-    controller = pool.PoolController(vault, 4, ledger_path=str(tmp_path / "ledger.jsonl"), psi_paths=paths, capacity=4)
+    path, vault, _ = _io.open_jobserver(4, str(tmp_path))
+    controller = controller_mod.PoolController(
+        vault, 4, ledger_path=str(tmp_path / "ledger.jsonl"), psi_paths=paths, capacity=4
+    )
     controller.interval_s = _FAST
     return controller
 
 
 def _broker(tmp_path):
-    path, vault, _ = pool.open_jobserver(4, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
-    broker = pool.Broker(vault, proxies, {"a.bst": 1}, ledger_path=str(tmp_path / "ledger.jsonl"))
+    path, vault, _ = _io.open_jobserver(4, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 1}, ledger_path=str(tmp_path / "ledger.jsonl"))
     broker.interval_s = _FAST
     return broker, vault, proxies
 
 
 def _admission(tmp_path):
-    path, vault, _ = pool.open_jobserver(4, str(tmp_path))
-    proxies = pool.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make"})
+    path, vault, _ = _io.open_jobserver(4, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make"})
     requests = tmp_path / "requests.jsonl"
     requests.write_text('{"element":"a.bst","pid":7,"t":1}\n', encoding="utf-8")
-    broker = pool.AdmissionBroker(vault, proxies, {"a.bst": 1}, str(requests), str(tmp_path / "ledger.jsonl"))
+    broker = admission_mod.AdmissionBroker(vault, proxies, {"a.bst": 1}, str(requests), str(tmp_path / "ledger.jsonl"))
     broker.interval_s = _FAST
     return broker, vault, proxies
 
@@ -92,7 +98,7 @@ def test_the_pool_loop_survives_a_failing_tick(tmp_path, monkeypatch):
 
 
 def test_the_audit_loop_survives_a_failing_audit(tmp_path, monkeypatch):
-    monkeypatch.setattr(pool, "JOBSERVER_AUDIT_INTERVAL_S", _FAST)
+    jobserver_harness.patch_actors(monkeypatch, "JOBSERVER_AUDIT_INTERVAL_S", _FAST)
     controller = _controller(tmp_path)
     calls = _fail_first(monkeypatch, controller, "audit_leaks")
     assert _run_for(controller, "_audit_thread"), "the audit thread died on one failing audit"
@@ -120,7 +126,7 @@ def test_the_admission_loop_survives_a_failing_tick(tmp_path, monkeypatch):
 @pytest.mark.parametrize("loop", ["pool", "audit", "broker", "admission"])
 def test_a_full_disk_kills_no_loop(tmp_path, monkeypatch, loop):
     """The error row itself cannot land either: the thread still lives."""
-    monkeypatch.setattr(pool, "JOBSERVER_AUDIT_INTERVAL_S", _FAST)
+    jobserver_harness.patch_actors(monkeypatch, "JOBSERVER_AUDIT_INTERVAL_S", _FAST)
     if loop in ("pool", "audit"):
         owner = _controller(tmp_path)
         if loop == "pool":
@@ -152,7 +158,7 @@ def test_a_full_disk_loses_no_broker_token(tmp_path, monkeypatch):
     _no_space(monkeypatch, broker.ledger_path)
     broker.tick()
     assert broker.granted["a.bst"] == 1
-    assert pool._readable_tokens(vault) == 2, "the grant's remainder went back to the vault"
+    assert _io._readable_tokens(vault) == 2, "the grant's remainder went back to the vault"
 
 
 def test_a_full_disk_admits_a_request_once(tmp_path, monkeypatch):
@@ -160,7 +166,7 @@ def test_a_full_disk_admits_a_request_once(tmp_path, monkeypatch):
     _no_space(monkeypatch, broker.ledger_path)
     broker.tick()
     broker.tick()
-    assert (broker.grants, pool._readable_tokens(proxies["a.bst"]), pool._readable_tokens(vault)) == (1, 1, 2)
+    assert (broker.grants, _io._readable_tokens(proxies["a.bst"]), _io._readable_tokens(vault)) == (1, 1, 2)
 
 
 class _Ticks:
@@ -203,7 +209,7 @@ def test_every_step_is_paced_by_its_interval(tmp_path, monkeypatch, errors):
 
 def _error_rows(path, errors, ticks=None):
     owner = types.SimpleNamespace(_stop=_Ticks(ticks or len(errors)), ledger_path=str(path))
-    pool._run_guarded(owner, _scripted(errors), _FAST, "pool")
+    _io._run_guarded(owner, _scripted(errors), _FAST, "pool")
     return [(row["error"], row.get("repeats")) for row in _rows(path) if row.get("event") == "error"]
 
 
@@ -219,4 +225,4 @@ def test_a_changed_error_closes_the_count_of_the_last(tmp_path):
 
 def test_an_error_row_is_cut_at_its_cap(tmp_path):
     [(text, _)] = _error_rows(tmp_path / "l", ["x" * 10_000])
-    assert len(text) == pool._ERROR_TEXT_MAX
+    assert len(text) == _io._ERROR_TEXT_MAX

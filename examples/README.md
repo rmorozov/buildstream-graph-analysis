@@ -424,6 +424,20 @@ lines: `cc1` 152 MB, `lto1` 451 MB at `late_k 2`. CI builds it under
 `off` and reads the ratio off the raw log's END lines (`late-peak`);
 the Graviton leg `latepeak` runs `off` against `autocap` at `late_k 4`.
 
+## 18-jobserver-leak
+
+Two wrapped `mold`s in one real bwrap sandbox (`UX-1523`), a stub `mold` on
+`PATH` after the wrapper directory: `kill` SIGKILLs the wrapper holding its
+tokens, `live` outlives three audit intervals. `UX-1451`'s guard builds its
+namespaces with `unshare -p -f`; this is the join against a sandbox
+BuildStream built. CI captures it under `--jobserver auto` with
+`BST_TRACE_WRAPPER_CAP=1` and `check_leak.py` reads the ledger: two wrapper
+rows in a pid namespace other than the runner's, each joined by `inv` to a
+recorded sandbox, one `leaked` row naming the killed holder, none for the
+live one, a final row that balances. The wrapper's own `dd`, `timeout`,
+`readlink` and `date` are staged by `18-jobserver-leak/stage_applets.sh`,
+the shell by `stage_runtimes.sh`.
+
 ## Shared setup
 
 `01-resource-contention`, `02-deep-chain-mixed-kinds`, and

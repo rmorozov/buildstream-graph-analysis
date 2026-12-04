@@ -292,6 +292,7 @@ correlate       bga/correlate.py
 diagnostics     bga/diagnostics/
 floors          bga/floors/
 graph           bga/graph/
+jobserver       bga/cli.py         doctor: execs tools/jobserver/client/token.c's check
 junction-cost   bga/junction_cost.py   the old name of variant-cost
 replay          bga/replay/
 sweep           bga/replay/        the capacity sweep, not a slice of one analysis
@@ -377,11 +378,21 @@ tools/hang_witness.py        what a quiet build waits on: processes, FIFOs,
                          the pool's unread tokens (UX-905)
 tools/jobserver/__init__.py  the jobserver subtool's declared surface; only
                          the tracer imports it (UX-901)
-tools/jobserver/pool.py      the FIFO, the pool controller and the broker
+tools/jobserver/_io.py       the FIFO, token reads and writes, ledger rows,
+                         the plan/PSI readers the actors share
+tools/jobserver/controller.py  `PoolController`, the pool size and its gate
+tools/jobserver/broker.py    `Broker`, tokens to the least-slack proxy
+tools/jobserver/admission.py  `AdmissionBroker`, one start token per sandbox
+tools/jobserver/audit.py     the wrapper-holder audit: the ledger tail, `/proc`
+tools/jobserver/shutdown.py  `PoolShutdown`, the one stop order and fd close
+tools/jobserver/client/      the jobserver client: `token.c` (`bga-token`) and
+                         the token-holding wrappers it serves
+tools/jobserver/lifecycle.py  `Pool`, the pool from its first open to its last close:
+                         vault, workers, proxies, their fds
 tools/jobserver/ledger.py    the ledger's rows, and `report_block()`
 tools/jobserver/_jsonl.py    the one tolerant JSON-lines read they share
-tools/jobserver/decisions.py  the decision name `pool.py` compares against,
-                         spelled alike in the shim
+tools/jobserver/shim_policy.py  the bwrap shim's jobserver policy, spliced
+                         into the written shim whole
 tools/jobserver/fdlimit.py   the soft open-file limit raised to what the proxy
                          FIFOs need, or a refusal naming it
 tools/jobserver/cached_logs.py  admission's `cached-logs` ranking, read from
@@ -514,13 +525,17 @@ tools/native_trace/hook.c    Plane 2's LD_PRELOAD hook: a START line as the
                              linker loads it, an END line as the process exits
 tools/native_trace/spine.c   the ptrace spine - what the hook cannot see,
                              because a static executable never loads it (UX-106)
+tools/jobserver/client/token.c   `bga-token`, the static jobserver client a wrapper
+                             execs: take, row, run, row, give back
 tools/native_trace/trackevent.py  Perfetto's own TrackEvent format, written as
                              a stream by the stdlib (UX-298, Direction 15)
+tools/native_trace/pool_escapes.py  the processes that left their sandbox's
+                             jobserver pool, from the hook's `jsauth=` (UX-1542)
 tools/native_trace/bwrap_shim.py  a `bwrap` shim ahead of the real one in
                              `$PATH`, so the hook reaches inside the sandbox
 tools/native_trace/prebuilt.py  the hook and spine a `BGA_HOOK=prebuilt`
                              wheel ships, used while their stamp matches (UX-1373)
-tools/native_trace/wrappers/_common.sh  the jobserver token-holding
+tools/jobserver/client/wrappers/_common.sh  the jobserver token-holding
                              wrappers' shared logic - `ld.lld`/`lld`/
                              `lld-link`/`ld.gold`/`mold`/`ninja` each source it
                              (UX-846)
@@ -595,6 +610,13 @@ tests/browser.py           what drives it from a test; every geometric claim goe
 tests/pages.py             the exported page every browser guard measures - the *snapshot* is copied, not the run (UX-359)
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)
 tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summed over time, and the pinned clients (UX-1480)
+tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults
+tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
+tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
+tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
+tests/argv_measure.py      UX-1554's readings rerunnable: a relayed make's argv, `-j` spellings, the hook's stack, mutation matrix
+tests/jobserver_split_measure.py  the jobserver split's readings rerunnable: import vs socket boundary, walk traces, the written shim (UX-1519)
+tests/wrapper_argv_shapes.py  each wrapped tool's argv grammar and a seeded generator of shapes over it (UX-1513)
 tests/skip_reasons.py      every skip reason as *written*, parsed not grepped - the census reads what fired (UX-449)
 tests/installed_command_sweep.py  every documented command, run against an installed wheel (UX-325)
 tests/degenerate_store.py  a real store with one row damaged, for both readers (UX-335)

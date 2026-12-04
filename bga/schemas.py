@@ -5533,7 +5533,7 @@ _ANALYZE_HINTS = {
             # capture's report a gigabyte".
             "source": {
                 "description": "Which Plane 2 report shape this run's "
-                "numbers came from. `plane2/v3` is a "
+                "numbers came from. `plane2/v4` is a "
                 "report about one build — run-level "
                 "measurements, with the per-element "
                 "reductions among them; the "
@@ -5549,7 +5549,7 @@ _ANALYZE_HINTS = {
                     },
                     "records": {
                         QUANTITY: "count",
-                        "description": "How many records it carries; zero for `plane2/v2` and `plane2/v3`.",
+                        "description": "How many records it carries; zero from `plane2/v2` on.",
                     },
                     "note": {"description": "What that means for this run, in a sentence."},
                 },

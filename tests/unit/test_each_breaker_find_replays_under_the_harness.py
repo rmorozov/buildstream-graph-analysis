@@ -43,14 +43,14 @@ def _holder(harness, element=None, tokens=1):
     return client
 
 
-def _two_holds_then_the_report_between_its_passes(harness):
-    """Two holds one after the other (peak 1), then the report parked at its second pass's open."""
+def _two_holds_then_the_report_past_its_open(harness):
+    """Two holds one after the other (peak 1), then the report run past its one open: no second pass opens."""
     for _ in range(2):
         harness.finish_client(_holder(harness))
     harness.start_report()
     harness.run_to("report", "open")
     harness.run_to("report", "open")
-    assert len(harness.snapshots) == 1
+    assert len(harness.snapshots) == 1 and harness.actors["report"].done
 
 
 def test_1558_a_sigint_inside_broker_stop_leaves_a_final_row_naming_itself(tmp_path, monkeypatch):
@@ -90,7 +90,7 @@ def test_1535_a_second_interrupt_in_stops_handler_still_stops_the_worker(tmp_pat
 
 
 @pytest.mark.parametrize("where", ["at the read", "between two polls"])
-def test_1545_a_decisions_file_truncated_then_regrown_past_the_offset_loses_its_rows(tmp_path, monkeypatch, where):
+def test_1545_a_decisions_file_truncated_then_regrown_past_the_offset_keeps_its_rows(tmp_path, monkeypatch, where):
     harness = _harness(tmp_path, monkeypatch, "UX-1545", AB, ceiling=5)
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
@@ -101,30 +101,29 @@ def test_1545_a_decisions_file_truncated_then_regrown_past_the_offset_loses_its_
         harness.file_fault(harness.decisions, "truncate")  # no read sees it shorter than its offset
     harness.start_sandbox("b.bst")
     harness.admit("b.bst", via=None)  # its row at byte 0
-    with _open_defect("UX-1545", r"decisions read at offset \d+ skipped \d+ complete row\(s\), the first b.bst's"):
-        if where == "at the read":
-            harness.run_to("broker", "open", "_read_rows", fault="regrow")
-        else:
-            harness.file_fault(harness.decisions, "regrow")
-            harness.tick("broker")
+    if where == "at the read":
+        harness.run_to("broker", "open", "_read_rows", fault="regrow")
+    else:
+        harness.file_fault(harness.decisions, "regrow")
+        harness.tick("broker")
+    assert harness.violations == []
 
 
-def test_1555_a_ledger_rotated_between_the_reports_passes_reads_as_neither_file(tmp_path, monkeypatch):
+def test_1555_a_ledger_rotated_between_the_reports_passes_reads_as_one_file_or_withholds(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, "UX-1555", solo=True)
-    _two_holds_then_the_report_between_its_passes(harness)
+    _two_holds_then_the_report_past_its_open(harness)
     harness.file_fault(harness.ledger, "rotate")  # renamed away: the next row makes the path again
     first = _holder(harness)
     _holder(harness)  # two holds open at once in the new file; the first ends
     harness.finish_client(first)
-    with _open_defect(
-        "UX-1555", r"peak_holders \{'make': 2\}, each pass's file alone \[\{'make': 1\}, \{'make': 1\}\]"
-    ):
-        harness.finish("report")
+    harness.finish("report")
+    assert harness.violations == []
 
 
 @pytest.mark.parametrize("end", ["closed", "release"])
-def test_1552_a_reused_pid_in_one_sandbox_reads_closed_in_the_tail_and_open_in_the_summary(tmp_path, monkeypatch, end):
-    harness = _harness(tmp_path, monkeypatch, "UX-1552", ceiling=5)
+def test_1552_a_reused_pid_in_one_sandbox_reads_alike_in_the_tail_and_the_summary(tmp_path, monkeypatch, end):
+    """Fixed: both readers close the oldest holds a closing row's tokens cover, so they agree per key."""
+    harness = _harness(tmp_path, monkeypatch, "UX-1552", ceiling=5, stamped=False)  # start-less: the key reused whole
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
     harness.tick("broker")  # granted 3
@@ -137,23 +136,28 @@ def test_1552_a_reused_pid_in_one_sandbox_reads_closed_in_the_tail_and_open_in_t
     assert reuse.key == dead.key
     if end == "closed":
         harness.exit_sandbox("a.bst")
-        harness.tick("broker")  # the `.done`: one `closed` row, the key's 1 token
+        harness.tick("broker")  # the `.done`: one `closed` row, both holds' 2 tokens
     else:
         harness.finish_client(reuse)  # walk seed 110: two acquires, one release
-    with _open_defect("UX-1552", r"reads closed in the holder tail and 1 open in the holds summary"):
-        harness.report_check()
+    harness.report_check()
+    assert harness.violations == []
+    held = {reuse.key: ("make", 1, "a.bst")} if end == "release" else {}  # the dead holder's 1 stays open
+    assert jobserver_harness._audit._HolderTail(harness.ledger).refresh() == held
 
 
-def test_1641_a_second_report_pass_that_cannot_open_the_ledger_reads_every_peak_as_0(tmp_path, monkeypatch):
+def test_1641_a_report_that_cannot_open_the_ledger_withholds_its_peaks(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, "UX-1641", solo=True)
-    _two_holds_then_the_report_between_its_passes(harness)
-    with _open_defect("UX-1641", r"peak_holders \{'make': 0\}, each pass's file alone \[\{'make': 1\}, \{\}\]"):
-        harness.resume("report", "EIO")
-        harness.finish("report")
+    for _ in range(2):
+        harness.finish_client(_holder(harness))
+    harness.start_report()
+    harness.run_to("report", "open", fault="EIO")  # its one open: every pass preads that fd
+    harness.finish("report")
+    harness._judge_ends()
+    assert [data for data, _gen in harness.snapshots] == [None] and harness.violations == []
 
 
 @pytest.mark.parametrize("kind", ["truncate", "rotate"])
-def test_1642_a_ledger_replaced_under_the_audit_drops_a_dead_holder_from_the_final_row(tmp_path, monkeypatch, kind):
+def test_1642_a_ledger_replaced_under_the_audit_keeps_a_dead_holder_in_the_final_row(tmp_path, monkeypatch, kind):
     harness = _harness(tmp_path, monkeypatch, "UX-1642", solo=True)
     holder = _holder(harness, tokens=2)
     harness.tick("audit")  # its acquire read: the tail holds it
@@ -161,20 +165,30 @@ def test_1642_a_ledger_replaced_under_the_audit_drops_a_dead_holder_from_the_fin
     harness.run_to("audit", "open", "refresh", fault=kind)  # the tail meets it shorter, or missing
     harness.file_fault(harness.ledger, "create")
     assert holder.erased == "UX-1642"
-    with _open_defect("UX-1642", "a controller final row names 0 of a 2 shortfall"):
-        harness.stop()
+    harness.stop()
+    assert harness.violations == []
 
 
-@pytest.mark.parametrize("kind", ["truncate", "rotate"])
-def test_1643_an_acquire_erased_before_any_tail_read_it_leaves_an_unexplained_shortfall(tmp_path, monkeypatch, kind):
-    harness = _harness(tmp_path, monkeypatch, "UX-1643", solo=True)
+def _erased_before_any_tail_read_it(harness, kind):
     holder = _holder(harness, tokens=2)
-    harness.file_fault(harness.ledger, kind)  # its acquire row gone before the tail read it: no restart drops it
+    harness.file_fault(harness.ledger, kind)  # its acquire row gone before the tail read it
     harness.file_fault(harness.ledger, "create")
     harness.kill(holder)
-    assert holder.erased == "UX-1643"
+    return holder
+
+
+def test_1643_an_acquire_truncated_before_any_tail_read_it_leaves_an_unexplained_shortfall(tmp_path, monkeypatch):
+    harness = _harness(tmp_path, monkeypatch, "UX-1643", solo=True)
+    assert _erased_before_any_tail_read_it(harness, "truncate").erased == "UX-1643"  # no restart: no mtime check
     with _open_defect("UX-1643", "a controller final row names 0 of a 2 shortfall"):
         harness.stop()
+
+
+def test_1643_an_acquire_rotated_before_any_tail_read_it_is_a_restart_the_final_row_names(tmp_path, monkeypatch):
+    harness = _harness(tmp_path, monkeypatch, "UX-1643", solo=True)
+    assert _erased_before_any_tail_read_it(harness, "rotate").erased == "rotated"
+    harness.stop()
+    assert harness.violations == []
 
 
 def test_1642_a_release_row_a_truncate_took_is_never_refunded(tmp_path, monkeypatch):

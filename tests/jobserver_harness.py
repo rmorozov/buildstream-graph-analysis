@@ -70,6 +70,7 @@ def patch_actors(mp, name, value):
 HOST_NS = "pid:[4026531836]"
 WATCHDOG_S = 5.0
 FAULT_P, JOIN_TIMEOUT_P = 0.05, 0.1
+RARE_P = {("_boottime_ticks", "open"): 0.5}  # reached 6 times in the tier's 100 seeds: FAULT_P lands at none
 INTERRUPT_P, FILE_P, REPORT_FILE_P, REPORT_P, CLOSE_INTERRUPT_P = 0.03, 0.01, 0.2, 0.5, 0.3  # UX-1640's faults
 WORLD_FILE_P, CREATE_P, STOP_INTERRUPTS, SECOND_INTERRUPT_P = (
     0.015,
@@ -92,7 +93,7 @@ FAULTS = {
     "status": ("EIO", "nspid"),  # nspid: a status with no NSpid line
     "readlink": ("EACCES",),  # a process's /proc/<pid>/ns/pid
     # nondumpable: each running sandbox's pid 1 drops privilege, its `ns` unreadable; foreign: one running
-    # sandbox's processes run as another euid, the uid filter skips them all
+    # sandbox's processes run as another euid, every `ns` link of it refused
     "proc": ("EIO", "nondumpable", "foreign"),
 }
 _ERRORS = {
@@ -119,6 +120,7 @@ CALLS = {
 }
 _PROC_STAT = re.compile(r"/proc/(\d+)/stat")
 _PROC_STATUS, _PROC_NS = re.compile(r"/proc/(\d+|self)/status"), re.compile(r"/proc/(\d+)/ns/pid")
+_PROC_TIME, HOST_TIME = re.compile(r"/proc/(\d+)/ns/time"), "time:[4026531834]"  # UX-1534: a time namespace
 UID, OTHER_UID = 1000, 1001
 _WAKES = {"controller": 4, "audit": 1}  # ticks a second; the brokers' 10 is the default
 _QUIET = ("start", "wait", "join")  # sites between steps: no token is in a local variable there
@@ -181,6 +183,16 @@ def _interrupt(frame, default):
         handler(signal.SIGINT, frame)
         return
     raise KeyboardInterrupt("injected interrupt")
+
+
+def _outside_the_step(frame):
+    """Whether `frame` runs in `PoolShutdown._step` past its `interrupts.step()`: the error row its handler writes."""
+    stopping = False
+    while frame is not None:
+        if frame.f_code.co_qualname == "PoolShutdown._step":
+            return not stopping
+        stopping, frame = stopping or frame.f_code.co_name == "stop", frame.f_back
+    return False
 
 
 class _Module(types.ModuleType):
@@ -277,12 +289,13 @@ class Client:
         self.sandbox, self.fifo, self.unit = sandbox, fifo, unit
         self.state, self.held, self.acquired, self.released, self.zombie = "new", 0, 0, False, False
         self.gen = 0  # the ledger generation its acquire row went to
-        self.erased = None  # the row whose signature its acquire's erasure is: a tail held it (1642), or none had
+        self.erased = None  # its acquire's erasure: a tail held it (1642), none had and truncated (1643), or "rotated"
         self.host = pid  # its /proc entry: a sandbox's process has a host pid besides its own
+        self.start = None  # UX-1534: its /proc/self/stat starttime, on its rows when the harness is `stamped`
 
     @property
     def key(self):
-        return (self.pid, self.inv, self.pidns)
+        return (self.pid, self.inv, self.pidns) + ((self.start,) if self.start else ())
 
     @property
     def alive(self):
@@ -313,8 +326,10 @@ class Harness:
         unproxied=(),
         twins=(),
         nested=(),
+        stamped=True,
     ):
         self.rng = random.Random(seed) if seed is not None else None
+        self.stamped = stamped  # UX-1534: the client writes its start time, as `token.c` does
         self.cpu_rng = random.Random(f"cpu-{seed}")
         self.tmp, self.solo, self.ceiling = tmp_path, solo, ceiling
         self.elements = tuple(elements or tuple(f"{name}.bst" for name in "abcdefghijklmnop"))
@@ -337,7 +352,10 @@ class Harness:
             self.sandboxes[element].nested = True  # NSpid: host, its parent sandbox's, its own
         self.busy, self.total, self.cpu_script = 0, 0, []  # busy cores / capacity, one per tick
         self.inner, self.next_inner = {}, 100000  # host pid -> the sandbox process it is
+        self.timens = {}  # host pid -> its time namespace, when not the host's (UX-1534)
+        self.boottime = 0  # the auditors' own boottime offset, seconds: /proc reads starts on their clock
         self.foreign, self.nondumpable = set(), set()  # host pids of another euid; whose `ns` link is root's
+        self.parents = {}  # host pid -> the PPid its status reads, where a test sets one
         self.polls, self.gone_at = 0, {}  # broker polls completed; element -> the count when its last shim died
         self.interrupts, self.raised, self._sigint = [], [], signal.getsignal(signal.SIGINT)  # UX-1640
         self.attempted, self.read_rows, self.rotated, self.fillers = [], set(), 0, 0  # rows actors wrote; rows read
@@ -533,7 +551,7 @@ class Harness:
                 self.violations.append(f"holder {(pid, inv, pidns)} judged alive; pid {zombies[0]} is a zombie")
             if (pid, inv, pidns) in actor.zombies_read and pidns not in ("", HOST_NS) and members is not None:
                 table, unknown = members() if callable(members) else members
-                if table.get(pidns) and pidns not in unknown and "*" not in unknown:
+                if table.get(pidns) and not {pidns, "*", (pidns, pid)} & unknown:
                     self.violations.append(f"holder {(pid, inv, pidns)} judged alive; its status read `Z`")
         return gone
 
@@ -550,11 +568,24 @@ class Harness:
     def _readlink(self, path, *args, **kwargs):
         if path == "/proc/self/ns/pid":
             return HOST_NS
+        if path == "/proc/self/ns/time":
+            return HOST_TIME
+        clock = _PROC_TIME.fullmatch(path)
+        if clock is not None:
+            if self._park("readlink", sys._getframe(1), path=path):
+                _raise("EACCES")
+            if int(clock[1]) not in self._host_pids():
+                raise FileNotFoundError(errno.ENOENT, "no such process in the virtual table", path)
+            if int(clock[1]) in self.nondumpable or self._stat(f"/proc/{clock[1]}").st_uid != UID:
+                _raise("EACCES")  # ptrace access refused, as for its `ns/pid`
+            return self.timens.get(int(clock[1]), HOST_TIME)
         ns = _PROC_NS.fullmatch(path)
         if ns is None:
             return os.readlink(path, *args, **kwargs)
         if self._park("readlink", sys._getframe(1), path=path) or int(ns[1]) in self.nondumpable:
             _raise("EACCES")  # ptrace access refused: a non-dumpable process's
+        if self._stat(f"/proc/{ns[1]}").st_uid != UID:
+            _raise("EACCES")  # UX-1547: and another euid's, to an auditor that is not root
         return self._ns_of(int(ns[1]), path)[0]
 
     def _listdir(self, path="."):
@@ -584,9 +615,9 @@ class Harness:
         foreign = int(entry[1]) in self.foreign or box is not None and box.foreign
         return types.SimpleNamespace(st_uid=OTHER_UID if foreign else UID)  # a non-dumpable one's dir stays its own
 
-    def _read_rows(self, path, offset):
+    def _read_rows(self, path, cursor):
         """The real `_read_rows`; after a good read of the decisions file, no complete row in it went unread."""
-        read = self._real_read_rows(path, offset)
+        read = self._real_read_rows(path, cursor)
         if read is not None and path == self.decisions and self._me() is not None and os.path.exists(path):
             self.read_rows.update(json.dumps(row, sort_keys=True) for row in read[0] if row is not None)
             with builtins.open(path, "rb") as handle:
@@ -596,7 +627,7 @@ class Harness:
                 skipped = [row for row in skipped if not self.row_gen.get(json.dumps(row, sort_keys=True), 0)]
             if skipped:
                 self.violations.append(
-                    f"the broker's decisions read at offset {offset} skipped {len(skipped)} complete row(s), the"
+                    f"the broker's decisions read at offset {cursor.offset} skipped {len(skipped)} complete row(s), the"
                     f" first {skipped[0].get('element')}'s: its offset outlived a truncate"
                 )
         return read
@@ -707,7 +738,7 @@ class Harness:
         self.landed[f"{kind} {pathlib.Path(path).stem}"] += 1
         if kind in ("truncate", "rotate") and os.path.exists(path):
             if path == self.ledger:
-                self._erase(self.gen.get(path, 0))
+                self._erase(self.gen.get(path, 0), kind)
             self.gen[path] = self.gen.get(path, 0) + 1
         if kind == "truncate" and os.path.exists(path):
             os.truncate(path, 0)
@@ -717,7 +748,7 @@ class Harness:
         elif kind == "create" and not os.path.exists(path):
             builtins.open(path, "w").close()
         elif kind == "regrow":
-            readers = [self.broker._decisions_offset] if path == self.decisions and self.broker else []
+            readers = [self.broker._decisions_at.offset] if path == self.decisions and self.broker else []
             tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
             readers += [tail.offset for tail in tails] if path == self.ledger else []
             while True:
@@ -729,23 +760,30 @@ class Harness:
                 if os.path.getsize(path) > max(readers, default=0):
                     break
 
-    def _erase(self, gen):
+    def _erase(self, gen, kind):
         """Each acquire row in ledger generation `gen` is erased: one a tail held is dropped by its restart (UX-1642);
-        one no tail had read yet is gone before any could (UX-1643)."""
+        one no tail had read yet is gone before any could - unseen when truncated (UX-1643), a restart when rotated."""
         tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
         for c in self.clients:
             if c.acquired == 1 and c.gen == gen and c.erased is None:
-                c.erased = "UX-1642" if any(c.key in tail.outstanding for tail in tails) else "UX-1643"
+                held = any(c.key in tail.outstanding for tail in tails)
+                c.erased = "UX-1642" if held else "UX-1643" if kind == "truncate" else "rotated"
 
     def _proc(self, path):
         """`/proc/<pid>/stat` from the virtual process table: `Z` for a zombie, `S` for a live pid."""
+        if path == "/proc/self/timens_offsets":
+            return io.StringIO(f"monotonic           0         0\nboottime  {self.boottime:>18}         0\n")
         proc = _PROC_STAT.fullmatch(path)
         pid = int(proc[1]) if proc else None
-        tail = f"1 1 0 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 {self.starts.get(pid, 0)}"  # field 22: when it started
+        start = self.starts.get(pid, 0) + 100 * self.boottime  # field 22, on the reader's clock
+        tail = f"1 1 0 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 {start}"
         if pid in self._zombie_pids():
             return io.StringIO(f"{pid} (sh) Z {tail}")
         if pid in self._host_pids():
             return io.StringIO(f"{pid} (sh) S {tail}")
+        if pid in self._inner_pids():  # UX-1547: a sandbox process's start, read by the scan
+            owner = self.inner[pid]
+            return io.StringIO(f"{pid} (sh) {'Z' if getattr(owner, 'zombie', False) else 'S'} {tail}")
         raise FileNotFoundError(errno.ENOENT, "no such process in the virtual table", path)
 
     def _status(self, path, nspid=True):
@@ -755,9 +793,13 @@ class Harness:
         owner = None if entry == "self" else self.inner.get(int(entry))
         zombie = isinstance(owner, Client) and owner.zombie
         if zombie and nspid and self._me() is not None:
-            self._me().zombies_read.add(owner.key)
+            self._me().zombies_read.add(owner.key[:3])
         state = "Z" if zombie or entry != "self" and int(entry) in self._zombie_pids() else "S"
-        return io.StringIO(f"Name:\tsh\nState:\t{state}\n" + ("NSpid:\t" + "\t".join(map(str, pids)) + "\n") * nspid)
+        box = self.sandboxes[owner.sandbox] if isinstance(owner, Client) else owner
+        ppid = 0 if entry == "self" else box.init if isinstance(owner, Client) else box.inv if box else 1
+        ppid = self.parents.get(None if entry == "self" else int(entry), ppid)  # a test's own process tree
+        head = f"Name:\tsh\nState:\t{state}\nPPid:\t{ppid}\n"
+        return io.StringIO(head + ("NSpid:\t" + "\t".join(map(str, pids)) + "\n") * nspid)
 
     def _cpu(self):
         self.busy += int(100 * self.cpu_script.pop(0) if self.cpu_script else 130 * self.cpu_rng.random())
@@ -926,7 +968,7 @@ class Harness:
     unfaulted: frozenset = frozenset()
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
-    kept_out: frozenset = frozenset({"UX-1534", "UX-1545", "UX-1552", "UX-1555", "UX-1641", "UX-1642", "UX-1643"})
+    kept_out: frozenset = frozenset({"UX-1643"})
 
     def _fault(self, actor):
         rng = self.rng
@@ -944,12 +986,14 @@ class Harness:
         ):
             return rng.choice(FILE_FAULTS)
         kinds = () if actor.key in self.unfaulted else FAULTS.get(actor.site)
-        return rng.choice(kinds) if kinds and rng.random() < FAULT_P else None
+        return rng.choice(kinds) if kinds and rng.random() < RARE_P.get(actor.key, FAULT_P) else None
 
     def _interruptible(self, actor):
         """Kept out by its row's signature: a second interrupt while the first is handled (`UX-1535`) - in the
         step it landed in, or at the handler's set - else a first one in the last worker's step (`UX-1558`)."""
         handler = actor.site == "set" and actor.frame.f_code.co_qualname == "_completed"
+        if _outside_the_step(actor.frame):  # a real SIGINT there waits for the teardown's end (`_Interrupts._on`)
+            return False
         if handler or any(actor.inside("PoolShutdown._step", loop=loop) for loop in self.interrupted_loops):
             return "UX-1535" not in self.kept_out
         owner = "broker" if self.broker is not None else "pool"
@@ -1070,7 +1114,7 @@ class Harness:
         for row in _jsonl.iter_jsonl_rows(self.ledger):
             if isinstance(row, dict) and row.get("event") in ("acquire", "release", "leaked", "closed"):
                 try:
-                    key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
+                    key = _audit._row_key(row)  # UX-1534: a stamped row's key carries its start
                 except (KeyError, TypeError, ValueError):
                     continue
                 rows.setdefault(key, []).append(row)
@@ -1084,8 +1128,7 @@ class Harness:
         for key, held in rows.items():
             summary = _ledger.summarize_jobserver_holds(held)
             opened = sum(group["open"] for group in summary["by_tool"].values())
-            reused = key[1] and sum(row["event"] == "acquire" for row in held) > 1
-            if (opened > 0) != (key in tail) and not ("UX-1552" in self.kept_out and reused):
+            if (opened > 0) != (key in tail):
                 self.violations.append(
                     f"holder key {key} reads {'open' if key in tail else 'closed'} in the holder tail and"
                     f" {opened} open in the holds summary"
@@ -1163,14 +1206,12 @@ class Harness:
 
     def _replaced(self):
         """Tokens dead vault-bound holders still owe, kept out by their row's signature: an acquire row a truncate or
-        rotate erased (`Client.erased`: `UX-1642`, `UX-1643`); a sandbox key a later acquire reused whole (`UX-1534`)."""
+        rotate erased (`Client.erased`: `UX-1642`, `UX-1643`)."""
         now, owed = self.gen.get(self.ledger, 0), 0
         for c in self.clients:
             if c.alive or c.unit[0] != "c" or c.acquired != 1 or c.released:
                 continue
-            replaced = c.gen < now and c.erased in self.kept_out
-            reused = c.inv and any(d.key == c.key and d.id > c.id and d.acquired == 1 for d in self.clients)
-            if replaced or "UX-1534" in self.kept_out and reused:
+            if c.gen < now and c.erased in self.kept_out:
                 owed += max(0, self._room(c.unit))
         return owed
 
@@ -1285,6 +1326,8 @@ class Harness:
         client = Client(cid, pid, inv, pidns, tag, element, fifo, unit)
         if element is not None:
             client.host = self._inner(client)
+            self._born(client.host)
+        client.start = self.starts[client.host] if self.stamped else None
         self.clients.append(client)
         return client
 
@@ -1292,7 +1335,7 @@ class Harness:
         """A host pid for a process inside a sandbox: new each time, so no seed's other draws move."""
         self.next_inner += 1
         self.inner[self.next_inner] = process
-        return self.next_inner
+        return self._born(self.next_inner)
 
     def _take(self, fd, cap):
         try:
@@ -1370,7 +1413,7 @@ class Harness:
             "inv": client.inv,
             "pidns": client.pidns,
             "element": client.element,
-        }
+        } | ({"start": client.start} if client.start else {})
 
     def exit_sandbox(self, key, reap=True):
         """Its processes die with it; the sandbox is a zombie until its shim reaps it (`reap_sandbox`)."""
@@ -1612,6 +1655,7 @@ def walk(tmp_path, monkeypatch, seed, steps=300):
         unproxied=("h.bst", "p.bst"),
         twins=("a.bst", "b.bst"),
         nested=("c.bst", "h.bst"),
+        stamped=seed % 2 == 0,  # UX-1534: odd seeds' clients write no start time, as a helper with no /proc
     )
     report_at = harness.rng.randrange(steps) if harness.rng.random() < REPORT_P else None
     try:

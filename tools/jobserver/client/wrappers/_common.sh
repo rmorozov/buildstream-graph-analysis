@@ -64,6 +64,31 @@ bga_find_real() {
 # namespace let the host audit judge it without signalling a stranger.
 bga_pidns=$(readlink /proc/self/ns/pid 2>/dev/null) || bga_pidns=
 
+# UX-1534: this pid's starttime (`/proc/$$/stat` field 22), exported as `pid:start`: `bga-token`, exec'd in this
+# pid, writes it on its rows, and in any other pid ignores it. Builtins only; no /proc, no start.
+bga_start=
+if { IFS= read -r bga_stat </proc/$$/stat; } 2>/dev/null; then
+    bga_stat=${bga_stat##*) } bga_field=3
+    while [ "$bga_field" -lt 22 ]; do
+        bga_stat=${bga_stat#* } bga_field=$((bga_field + 1))
+    done
+    bga_start=${bga_stat%% *}
+    case $bga_start in '' | *[!0-9]*) bga_start= ;; esac
+fi
+# `/proc` reads it on this process's time namespace's clock: less its boottime offset, it is the initial one's
+# (USER_HZ is 100 on Linux: `/proc/<pid>/stat`'s ticks); no offsets file, no time namespaces. An offset of
+# part of a tick rounds the start: none is written.
+if [ -n "$bga_start" ] && [ -r /proc/self/timens_offsets ]; then
+    while read -r bga_clock bga_sec bga_nsec; do
+        if [ "$bga_clock" = boottime ]; then
+            bga_start=$((bga_start - bga_sec * 100 - bga_nsec / 10000000))
+            [ $((bga_nsec % 10000000)) -eq 0 ] || bga_start=
+        fi
+    done </proc/self/timens_offsets
+fi
+BGA_TOKEN_START=$$:$bga_start
+export BGA_TOKEN_START
+
 # `$1` as a JSON string's body, in `bga_s`: `"` and `\` escaped, a control character written as `?` - no fork.
 bga_json() {
     bga_in=$1 bga_s=

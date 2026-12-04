@@ -11,9 +11,11 @@ from typing import Optional
 from ._io import (
     _CGROUP_ROOT,
     _DRAIN_CHUNK,
+    _FORGOTTEN,
     _MEMINFO_PATH,
     _OUTLIVED,
     _SELF_CGROUP,
+    _START,
     _STOP_GRACE_S,
     _UNCOUNTED,
     _UNREAD,
@@ -34,6 +36,7 @@ from ._io import (
     _thread_exits,
 )
 from .audit import (
+    _forgotten_fields,
     _gone_holders,
     _holder_fields,
     _HolderTail,
@@ -133,7 +136,7 @@ class Broker:
         self.pid_to_element: dict = {}
         self._pid_map_interval_s = 1.0
         self._pid_map_read_at = 0.0
-        self._decisions_read = self._decisions_offset = 0  # complete rows; the byte after the last
+        self._decisions_read, self._decisions_at = 0, _START  # complete rows; where the last ended
         self._done_seen: set = set()  # (element, nonce): a sandbox already exited
         self._live: dict[str, dict] = {}  # UX-1530: element -> {nonce: shim pid} of sandboxes not yet exited
         self._unread_polls = 0  # UX-1529 review: polls in a row the decisions file could not be read
@@ -329,15 +332,19 @@ class Broker:
         tail = holders.refresh() if holders is not None else None
         if holders is None or tail is None:
             return None
-        for key, (tool, tokens, own) in list(tail.items()):
-            element = self._holder_element(key, own, self.pid_to_element)
-            if element in self._unclosed:
-                holders.outstanding.pop(key, None)  # closed whether or not its row lands (UX-1459)
-                self._log(
-                    {"event": "closed", "element": element, "tool": tool, "pid": key[0], "tokens": tokens}
-                    | {"cause": "sandbox_exit", "t": time.time()}
-                    | _holder_fields(key)
-                )
+        for key, holds in list(holders.holds.items()):
+            for element in sorted(self._unclosed):  # UX-1552: a reused key's holds each close with their own sandbox
+                mine = [h for h in holds if self._holder_element(key, h[3], self.pid_to_element) == element]
+                for own in dict.fromkeys(hold[3] for hold in mine):  # one row per acquire `element`: its `of`
+                    group = [hold for hold in mine if hold[3] == own]
+                    tokens = sum(hold[1] for hold in group)
+                    closes = holders.close(key, group)  # closed whether or not its row lands (UX-1459)
+                    self._log(
+                        {"event": "closed", "element": element, "tool": group[-1][2], "pid": key[0], "tokens": tokens}
+                        | {"cause": "sandbox_exit", "t": time.time()}
+                        | _holder_fields(key)
+                        | closes
+                    )
         self._unclosed.clear()
         return tail
 
@@ -366,12 +373,13 @@ class Broker:
                 self._note_unpaid(key, tokens - landed)
                 if not landed:
                     continue
-                holders.settle(key, tool, tokens, landed)
+                closes = holders.settle(key, tool, tokens, landed, own)
                 self.leaks += 1
                 self.tokens_refilled += landed
                 self._log(
                     {"event": "leaked", "element": element, "pid": pid, "tokens": landed, "t": time.time()}
                     | _holder_fields(key)
+                    | closes
                     | _shortfall(tokens, landed)
                 )
             else:
@@ -379,18 +387,19 @@ class Broker:
                 self._note_unpaid(key, tokens - landed)
                 if not landed:
                     continue
-                holders.settle(key, tool, tokens, landed)
+                closes = holders.settle(key, tool, tokens, landed, own)
                 self.leaks += 1
                 self.tokens_refilled += landed
                 self._log(
                     {"event": "leaked", "tool": tool, "pid": pid, "tokens": landed, "element": None, "t": time.time()}
                     | _holder_fields(key)
+                    | closes
                     | _shortfall(tokens, landed)
                 )
 
     def _note_unpaid(self, key: tuple, owed: int) -> None:
         if owed > 0:
-            self._dead_unpaid[key] = owed  # UX-1462 review 4: verified dead, owed the rest
+            self._dead_unpaid[key] = self._dead_unpaid.get(key, 0) + owed  # UX-1462 review 4: dead, owed the rest
 
     def tick(self, pid_to_element: Optional[dict] = None) -> None:
         """One control step: whatever is readable on the global FIFO
@@ -449,10 +458,10 @@ class Broker:
         """False when the decisions file could not be read: a listed marker's row may be unread."""
         if not self.decisions_path:
             return True
-        read = _read_rows(self.decisions_path, self._decisions_offset)
+        read = _read_rows(self.decisions_path, self._decisions_at)
         if read is None:
             return False
-        rows, self._decisions_offset = read
+        rows, self._decisions_at = read
         self._good_reads += 1
         _log_malformed(self, "decisions", rows)
         for row in rows:
@@ -605,6 +614,7 @@ class Broker:
         reason = self._peer_unknown or peer if self.stopped else _OUTLIVED
         vault = None if reason else _count_tokens(self.global_fd)
         holders = None if reason or vault is None else self._closed_tail()  # a refused refill row stays closed
+        _log_malformed(self, "ledger", self._holders.lost)  # UX-1536: the ledger lines the tail lost
         if holders is None:
             row = controller | {"event": "final", "source": "broker"} | _UNREAD | {"balanced": None}
             unknown = reason or (_UNCOUNTED if vault is None else _UNTAILED)
@@ -616,6 +626,8 @@ class Broker:
         debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead + self._peer_unsent
         surplus = controller.get("surplus", 0) + self.surplus  # UX-1462 review 3: a minted token never balances
         surplus = surplus if pool is None else max(surplus, vault - pool)  # UX-1512 review: what it read
+        forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
+        cut = forgotten or "restarted" in controller  # UX-1643: a cut the controller's tail saw, and this one read past
         row = controller | {
             "event": "final",
             "source": "broker",
@@ -626,8 +638,9 @@ class Broker:
             "outstanding": outstanding,
             "refills": refills,
             "surplus": surplus,
-            "balanced": None if pool is None else vault == pool and not lent and not debt and not surplus,
-            "unknown": _NO_POOL if pool is None else None,
+            "balanced": None if pool is None or cut else vault == pool and not lent and not debt and not surplus,
+            "unknown": _NO_POOL if pool is None else _FORGOTTEN if cut else None,
+            **forgotten,
             "proxy_empty_s": self._proxy_empty(),
             "t": time.time(),
         }

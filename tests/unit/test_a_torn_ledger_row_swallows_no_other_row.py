@@ -222,7 +222,7 @@ def test_every_reader_reads_the_written_rows_once_wherever_it_polls(tmp_path, se
     between and after; the tail, the shim-file scan and the stream each read exactly the written rows."""
     rng, ledger = random.Random(seed), tmp_path / "ledger.jsonl"
     ledger.write_bytes(b"")
-    tail, offset, scanned, written, frames = audit_mod._HolderTail(str(ledger)), 0, [], [], []
+    tail, offset, scanned, written, frames = audit_mod._HolderTail(str(ledger)), _io._START, [], [], []
     for pid in range(1, rng.randint(2, 14)):
         frame = _io._ledger_frame(_acquire(pid))
         n = len(frame)
@@ -283,7 +283,7 @@ def test_a_shim_request_cut_short_is_read_iff_the_shim_says_it_was_written(tmp_p
     landed = subprocess.run(argv, capture_output=True, text=True, check=True, cwd=REPO).stdout.strip() == "True"
     later = {"element": "y.bst", "pid": 22, "t": 2.0}
     assert bwrap_shim._append_request(str(requests), later)
-    rows, _offset = _io._complete_rows(str(requests), 0)
+    rows, _offset = _io._complete_rows(str(requests), _io._START)
     withdraw = [{"element": "x.bst", "event": "withdraw", "pid": 11, "t": 1.0}] if landed else []
     assert landed is (short == 1) and [row for row in rows if row] == [first, *withdraw, later], requests.read_bytes()
 
@@ -319,7 +319,7 @@ def test_a_line_torn_inside_a_utf8_character_is_one_malformed_row(tmp_path):
     assert list(iter_jsonl_rows(str(ledger))) == kept
     assert read_jobserver_ledger(str(ledger)) == kept
     assert audit_mod._refills_by_cause(str(ledger))[1] == final
-    assert _io._complete_rows(str(ledger), 0)[0] == [rows[0], None, rows[2], final]
+    assert _io._complete_rows(str(ledger), _io._START)[0] == [rows[0], None, rows[2], final]
     assert audit_mod._HolderTail(str(ledger)).refresh() == {}
 
 
@@ -375,14 +375,14 @@ def test_rows_a_split_write_put_on_one_line_are_each_read(tmp_path):
     ledger = tmp_path / "ledger.jsonl"
     first, second = _io._ledger_frame(_acquire(1)), _io._ledger_frame({**_acquire(2), "event": "unavailable"})
     ledger.write_bytes(b"\n" + first[:-1])
-    tail, (scanned, offset) = audit_mod._HolderTail(str(ledger)), _io._complete_rows(str(ledger), 0)
+    tail, (scanned, offset) = audit_mod._HolderTail(str(ledger)), _io._complete_rows(str(ledger), _io._START)
     assert tail.refresh() == {(1, "", ""): ("t", 1, "")} and scanned == [_acquire(1)]
     with open(ledger, "ab") as handle:
         handle.write(second[1:])
     later, _offset = _io._complete_rows(str(ledger), offset)
     rows = [_acquire(1), {**_acquire(2), "event": "unavailable"}]
     assert list(iter_jsonl_rows(str(ledger))) == rows and scanned + later == rows, ledger.read_bytes()
-    assert _io._complete_rows(str(ledger), 0)[0] == rows
+    assert _io._complete_rows(str(ledger), _io._START)[0] == rows
     assert tail.refresh() == audit_mod._HolderTail(str(ledger)).refresh() == {(1, "", ""): ("t", 1, "")}
 
 
@@ -422,7 +422,7 @@ def test_a_shell_row_with_a_raw_byte_is_read(tmp_path, shell):
     subprocess.run([shell, "-c", f". {common}; bga_tool=make; bga_ledger unavailable"], env=env, check=True)
     assert b"caf\xff.bst" in ledger.read_bytes()
     assert [row["element"] for row in iter_jsonl_rows(str(ledger))] == [RAW]
-    assert [row["element"] for row in _io._complete_rows(str(ledger), 0)[0]] == [RAW]
+    assert [row["element"] for row in _io._complete_rows(str(ledger), _io._START)[0]] == [RAW]
 
 
 def test_the_memory_gate_reads_a_decision_row_with_a_raw_byte(tmp_path):

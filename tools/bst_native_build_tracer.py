@@ -1740,13 +1740,13 @@ def lto_preflight_warnings(decisions: list, jobserver_fifo: Optional[str]) -> li
 
 
 @contextlib.contextmanager
-def _open_regular_log(path: str):
+def _open_regular_log(path: str, errors: str = "ignore"):
     """`_open_maybe_gzipped` for a log in the sandbox's rw bind: a regular file opened without waiting or
     following a link, else OSError (UX-1528 review 2)."""
     with open(path, "rb", opener=regular_file) as raw:
         gzipped = raw.read(2) == b"\x1f\x8b"
         raw.seek(0)
-        with io.TextIOWrapper(gzip.GzipFile(fileobj=raw) if gzipped else raw, "utf-8", "ignore") as text:
+        with io.TextIOWrapper(gzip.GzipFile(fileobj=raw) if gzipped else raw, "utf-8", errors) as text:
             yield text
 
 
@@ -1772,7 +1772,8 @@ def read_pid_to_element(raw_log_path: str) -> dict:
     """
     pid_to_element: dict = {}
     try:
-        with _open_regular_log(raw_log_path) as handle:
+        # UX-1546: the ledger's names are `surrogateescape` (UX-1512); this map joins them, so it decodes alike.
+        with _open_regular_log(raw_log_path, "surrogateescape") as handle:
             for record in stream_records(stream_trace_events(handle)):
                 pid, element = record.get("pid"), record.get("element")
                 if pid is not None and element and element != "unknown":
@@ -1811,7 +1812,7 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
     tool_pids: dict = {}
     ends: dict = {}
     try:
-        with _open_maybe_gzipped(raw_log_path) as handle:
+        with _open_maybe_gzipped(raw_log_path, "surrogateescape") as handle:  # UX-1546: as the ledger's names
             for record in stream_records(stream_trace_events(handle)):
                 pid, element = record.get("pid"), record.get("element")
                 if pid is None or not element or element == "unknown":
@@ -9484,7 +9485,7 @@ def _gzipped(path: str) -> bool:
         return probe.read(2) == b"\x1f\x8b"
 
 
-def _open_maybe_gzipped(path: str):
+def _open_maybe_gzipped(path: str, errors: str = "ignore"):
     """The raw log, compressed or not (`UX-330`).
 
     Every snapshot stores its Plane 2 log as `plane2.log.gz` - the
@@ -9500,8 +9501,8 @@ def _open_maybe_gzipped(path: str):
     reader who renamed it should not get a different answer.
     """
     if _gzipped(path):
-        return gzip.open(path, "rt", encoding="utf-8", errors="ignore")
-    return open(path, encoding="utf-8", errors="ignore")
+        return gzip.open(path, "rt", encoding="utf-8", errors=errors)
+    return open(path, encoding="utf-8", errors=errors)
 
 
 def load_and_summarize(

@@ -1,6 +1,6 @@
 """UX-1524: over a long run each pool reader takes, per tick, the bytes appended since its last call, its own torn
 last row and the bytes it re-reads to know the file (`IDENTITY`) - never the file again; the broker's final row
-balances. `tests/jobserver_longrun.py` drives the real actors; 1,000,000 rows is its CLI, scaled here."""
+balances, or with the ledger truncated under it (UX-1642) names every restart and is unknown. `tests/jobserver_longrun.py` drives the real actors; 1,000,000 rows is its CLI, scaled here."""
 
 import json
 import tracemalloc
@@ -8,12 +8,13 @@ import tracemalloc
 import pytest
 
 from tests import jobserver_longrun
-from tools.jobserver import memory
+from tools.jobserver import _io, memory
 
 ROWS, ELEMENTS, TICKS = 40_000, 1_000, 200
+UNCUT = 693  # the first seed whose ledger the harness never truncates
 
 
-@pytest.fixture(scope="module", params=[0, 1, 2], ids=lambda seed: f"seed{seed}")
+@pytest.fixture(scope="module", params=[0, 1, 2, 693], ids=lambda seed: f"seed{seed}")
 def longrun(request, tmp_path_factory):
     root = tmp_path_factory.mktemp(f"longrun{request.param}")
     return jobserver_longrun.run(str(root), ROWS, ELEMENTS, TICKS, seed=request.param, check_roots=True)
@@ -39,9 +40,16 @@ def test_the_gate_holds_what_a_whole_read_holds_every_tick(longrun):
     assert [(row["tick"], row["fault"], row["victim"]) for row in table if not row["roots_ok"]] == []
 
 
-def test_the_final_row_balances(longrun):
-    _, finals = longrun
-    assert [(row["source"], row["balanced"]) for row in finals][-1] == ("broker", True), finals
+def test_the_final_row_balances_unless_the_ledger_was_truncated(longrun, request):
+    table, finals = longrun
+    cuts = sum(row["fault"] == "truncate" and row["victim"] == "ledger" for row in table)
+    assert (cuts == 0) == (request.node.callspec.params["longrun"] == UNCUT), cuts  # each branch keeps a seed
+    final = finals[-1]
+    if cuts:
+        assert (final["source"], final["balanced"], final["unknown"]) == ("broker", None, _io._FORGOTTEN), final
+        assert final["restarted"] == cuts, final
+    else:
+        assert (final["source"], final["balanced"], final.get("restarted")) == ("broker", True, None), final
 
 
 def _rows(pids, element):

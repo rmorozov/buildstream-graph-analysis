@@ -7,17 +7,19 @@ log's pid map) rather than re-read here - this module imports stdlib
 only, never the tracer or `bga`.
 """
 
+import errno
 import heapq
 import json
 import math
 import os
 import sys
+import zlib
 from array import array
 from collections.abc import Iterable, Iterator
 from typing import Optional
 
 from ._io import _PSI_CPU_PATH, _PSI_MEMORY_PATH
-from ._jsonl import iter_jsonl_rows, jsonl_rows
+from ._jsonl import iter_jsonl_rows, jsonl_rows, line_rows, regular_file
 from .controller import REVERSAL_TICKS
 
 #: `UX-892`: how many points one element's width series may publish.
@@ -169,7 +171,9 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
     over the `action` rows, `jobserver_admission_wait_by_element`, `jobserver_pool_series` (`[t_us, pool]` at
     the first tick, each tick whose pool differs from the last point, and the last tick) and
     `jobserver_rows_rejected`. One rule, `bga.plane2`'s too: `wait_us`, `pool` and `t_us` are ints and never
-    bools, `element` a str, `busy_cores` None or a finite number; any other row of either kind is rejected."""
+    bools, `element` a str, `busy_cores` None or a finite number; any other row of either kind is rejected.
+    UX-1641: a pass a `LedgerRows` could not read whole publishes `None` figures, `unreadable` in the shares."""
+    failed = _failures(ledger_rows)
     ticks = idle = starved = 0
     waits: dict = {}
     rejected = {"admission_wait": 0, "tick": 0}
@@ -200,6 +204,8 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
         else:
             series.append([t_us, pool])
             tail = None
+    if _failures(ledger_rows) != failed:
+        return _unread_reductions("reductions")
     shared = bool(ticks and capacity)
     return {
         "jobserver_shares": {
@@ -213,7 +219,42 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
     }
 
 
-def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
+def _unread_reductions(why: str) -> dict:
+    """`ledger_reductions`' block for a ledger not read whole (UX-1641): no figure, `unreadable` saying why."""
+    return {
+        "jobserver_shares": {"tokens_idle_share": None, "tokens_starved_share": None, "ticks": None, "unreadable": why},
+        "jobserver_admission_wait_by_element": None,
+        "jobserver_pool_series": [],
+        "jobserver_rows_rejected": None,
+    }
+
+
+def _unread_holds(why: str) -> dict:
+    return {
+        "by_tool": {},
+        "by_element": {},
+        "unpaired": None,
+        "malformed": None,
+        "out_of_order": None,
+        "unreadable": why,
+    }
+
+
+def _unread_waits(why: str) -> dict:
+    return {"by_element": {}, "unmeasured": None, "unmapped": None, "malformed": None, "unreadable": why}
+
+
+def _blank_unread(block: dict) -> None:
+    """Every ledger figure in `block` withheld, each keeping the reason its own pass gave (UX-1641 breaker)."""
+    if "unreadable" not in block["jobserver_shares"]:
+        block.update(_unread_reductions("another pass"))
+    block["jobserver_tokens_by_element"] = block["jobserver_tokens_unmapped"] = None
+    for key, unread in (("jobserver_holds", _unread_holds), ("jobserver_waits", _unread_waits)):
+        if "unreadable" not in block[key]:
+            block[key] = unread("another pass")
+
+
+def _width_series(events: list, end_us: Optional[int] = None, relays: Optional["_RelayPeaks"] = None) -> tuple:
     """`UX-892`: one element's held-token width over time, and how many
     intervals never closed.
 
@@ -223,7 +264,7 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
     paired `acquire` is skipped rather than driving the sum negative; a
     wrapper killed before its trap (`UX-852`'s leak) never releases, so
     its interval is closed at the element's span end when one is known
-    and counted as open either way.
+    and counted as open either way. `relays`, when given, books each relay hold's peak in `t` order (UX-1553).
     """
     timed = [(t_us, event, holder, tokens) for event, holder, t, tokens in events if (t_us := _t_us(t)) is not None]
     ordered = sorted(timed, key=lambda row: row[0])
@@ -232,8 +273,10 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
     for t_us, event, holder, tokens in ordered:
         if not _held(held, event, holder, tokens):
             continue
+        if relays is not None:
+            relays.seen(held, holder)
         series.append([t_us, sum(held.values())])
-    open_intervals = len(held)
+    open_intervals = _open_rows(held)
     if held and end_us is not None:
         series.append([int(end_us), 0])
     return series, open_intervals
@@ -255,6 +298,40 @@ def _held(held: dict, event: str, holder: tuple, tokens: int) -> bool:
     return True
 
 
+def _open_rows(held: dict) -> int:
+    """The acquire rows `held` leaves open: a relay's tokens, one row each (UX-1553), a wrapper's one."""
+    return sum(tokens if len(holder) > 3 else 1 for holder, tokens in held.items())
+
+
+class _RelayPeaks:
+    """UX-1553: a relay hold is its rows summed while any is open; each is booked at its peak, in `t` order."""
+
+    __slots__ = ("booked", "peaks")
+
+    def __init__(self) -> None:
+        self.peaks: dict = {}
+        self.booked: dict = {}
+
+    def seen(self, held: dict, holder: tuple) -> None:
+        """After `_held` applied a row of `holder`'s to `held`."""
+        if len(holder) <= 3:
+            return
+        if holder in held:
+            self.peaks[holder] = max(self.peaks.get(holder, 0), held[holder])
+        elif holder in self.peaks:
+            self._book(self.peaks.pop(holder))
+
+    def _book(self, peak: int) -> None:
+        self.booked[peak] = self.booked.get(peak, 0) + 1
+
+    def close(self) -> dict:
+        """`{peak: how many holds}`, the still-open holds booked at theirs."""
+        for peak in self.peaks.values():
+            self._book(peak)
+        self.peaks = {}
+        return self.booked
+
+
 #: `UX-1524`: events a width series holds back to apply a slightly out-of-order element in `t` order.
 _WIDTH_WINDOW = 16
 
@@ -264,7 +341,7 @@ class _Width:
     applied in `(t_us, seq)` order, keeping only the holders still held and the first `JOBSERVER_SERIES_CAP`
     points. An event older than one already applied marks the element `disordered`, rebuilt by `_width_series`."""
 
-    __slots__ = ("count", "disordered", "heap", "held", "last", "points", "total")
+    __slots__ = ("count", "disordered", "heap", "held", "last", "points", "relays", "total")
 
     def __init__(self) -> None:
         self.heap: list = []
@@ -273,12 +350,13 @@ class _Width:
         self.points: list = []
         self.total = self.count = 0
         self.disordered = False
+        self.relays = _RelayPeaks()
 
     def feed(self, t_us: int, seq: int, event: str, holder: tuple, tokens: int) -> None:
         if self.disordered:
             return
         if (t_us, seq) < self.last:
-            self.disordered, self.heap, self.held, self.points = True, [], {}, []
+            self.disordered, self.heap, self.held, self.points, self.relays = True, [], {}, [], _RelayPeaks()
             return
         heapq.heappush(self.heap, (t_us, seq, event, holder, tokens))
         if len(self.heap) > _WIDTH_WINDOW:
@@ -289,6 +367,7 @@ class _Width:
         before = self.held.get(holder, 0)
         if not _held(self.held, event, holder, tokens):
             return
+        self.relays.seen(self.held, holder)
         self.total += self.held.get(holder, 0) - before
         self.count += 1
         if len(self.points) < JOBSERVER_SERIES_CAP:
@@ -299,17 +378,88 @@ class _Width:
         while self.heap:
             self._apply(*heapq.heappop(self.heap))
         closing = [[int(end_us), 0]] if self.held and end_us is not None else []
-        return (self.points + closing)[:JOBSERVER_SERIES_CAP], self.count + len(closing), len(self.held)
+        return (self.points + closing)[:JOBSERVER_SERIES_CAP], self.count + len(closing), _open_rows(self.held)
 
 
 class LedgerRows:
-    """`iter_jsonl_rows(path)` anew each time it is iterated: a reducer's second pass without a list."""
+    """The ledger's rows each time it is iterated: a reducer's second pass without a list. UX-1555: the first
+    iteration opens the file once and fixes its size; every pass reads that open file up to that size, so an
+    append or a rotation between passes is never read. A context manager; closing ends the snapshot. `failures`
+    counts each pass an open (but of a missing file) or a read failed, the file ended short of that size, its bytes
+    differ from the first whole pass's (a truncate and rewrite), or the snapshot was closed under it (UX-1641)."""
 
     def __init__(self, path: Optional[str]) -> None:
         self.path = path
+        self._fd: Optional[int] = None
+        self._size = 0
+        self._opened = False
+        self._unopenable = False
+        self._crc: Optional[int] = None
+        self.failures = 0
+
+    def __enter__(self) -> "LedgerRows":
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
+
+    def close(self) -> None:
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd = None
+
+    __del__ = close
+
+    def _snapshot(self) -> None:
+        self._opened = True
+        if not self.path:
+            return
+        try:
+            self._fd = regular_file(self.path, os.O_RDONLY)
+            self._size = os.fstat(self._fd).st_size
+        except OSError as error:
+            self._unopenable = error.errno != errno.ENOENT
+            self.close()
 
     def __iter__(self) -> Iterator:
-        return iter_jsonl_rows(self.path)
+        if not self._opened:
+            self._snapshot()
+        if self._fd is None:
+            self.failures += self._unopenable or self._size > 0  # unopenable, or closed after the open
+            return iter(())
+        return (row for line in self._lines(self._fd) for row in line_rows(line) if row is not None)
+
+    def _lines(self, fd: int) -> Iterator[bytes]:
+        """The lines of the first `_size` bytes, read with `pread` so passes never share a file offset; each chunk
+        is searched alone and a line's parts joined once, so a newline-free run reads in linear time."""
+        at, parts, crc = 0, [], 0
+        while at < self._size:
+            try:
+                chunk = os.pread(fd, min(1 << 16, self._size - at), at) if self._fd == fd else b""
+            except OSError:
+                chunk = b""
+            if not chunk:  # a read error, a file truncated under the snapshot, or the snapshot closed
+                self.failures += 1
+                return
+            at, crc = at + len(chunk), zlib.crc32(chunk, crc)
+            start = 0
+            while (end := chunk.find(b"\n", start)) >= 0:
+                parts.append(chunk[start:end])
+                yield b"".join(parts)
+                parts, start = [], end + 1
+            if start < len(chunk):
+                parts.append(chunk[start:])
+        if self._crc is None:
+            self._crc = crc
+        elif crc != self._crc:  # the same size, other bytes: rewritten under the snapshot
+            self.failures += 1
+        if parts:
+            yield b"".join(parts)
+
+
+def _failures(rows: object) -> int:
+    """A `LedgerRows`' failed passes so far (UX-1641); any other iterable never fails one."""
+    return getattr(rows, "failures", 0)
 
 
 def _reiterable(rows: Optional[Iterable]) -> Iterable:
@@ -320,7 +470,10 @@ def _reiterable(rows: Optional[Iterable]) -> Iterable:
 
 
 def _holder_key(row: dict) -> tuple:
-    return (row.get("pid"), str(row.get("inv") or ""), str(row.get("pidns") or ""))
+    """`audit._row_key`'s: UX-1534's `start` keeps a reused pid's holds apart."""
+    start = row.get("start")
+    key = (row.get("pid"), str(row.get("inv") or ""), str(row.get("pidns") or ""))
+    return (*key, start) if isinstance(start, int) and not isinstance(start, bool) and start > 0 else key
 
 
 def _kth(values: array, k: int) -> float:
@@ -419,21 +572,28 @@ class _Pairing:
         holder = _holder_key(row)
         if row["event"] == "acquire":  # a hold's key is its acquire's place among the file's: an append shifts none
             hold = (float(row.get("t") or 0), _holder_names(row, self.pid_to_element), key, row["tokens"])
-            self.opens.setdefault(holder, []).append(hold)
+            self.opens.setdefault(holder, []).append((str(row.get("element") or ""), hold))
             yield ("open", hold)
         elif self.opens.get(holder):
-            # A release closes one hold; an audit's `leaked` or `closed` row every hold its tokens cover, at least
-            # one - a relay's N one-token acquires are refunded by one row (`audit._HolderTail` closes them alike).
-            left = row.get("tokens") if row["event"] != "release" and _count(row.get("tokens")) else 0
-            while True:
-                hold = self.opens[holder].pop(0)
-                left -= hold[3]
+            # A release closes one hold; an audit's `leaked` or `closed` row every hold of its `of` element (any,
+            # without one) its tokens cover, at least one - `audit._closing`'s rule (UX-1552).
+            held, of = self.opens[holder], str(row.get("of") or "")
+            scope = [
+                i for i, (own, _) in enumerate(held) if row["event"] != "release" and ("of" not in row or own == of)
+            ]
+            left = row.get("tokens") if _count(row.get("tokens")) else 0
+            taken = []
+            for i in scope if row["event"] != "release" else [0]:
+                if taken and held[i][1][3] > left:
+                    break
+                taken.append(i)
+                left -= held[i][1][3]
+            closed = [held[i][1] for i in taken]
+            held[:] = [pair for i, pair in enumerate(held) if i not in taken]
+            for hold in closed:
                 yield ("close", hold, row["event"], float(row.get("t") or 0))
-                if not self.opens[holder]:
-                    del self.opens[holder]
-                    break
-                if self.opens[holder][0][3] > left:
-                    break
+            if not held:
+                del self.opens[holder]
         elif row["event"] == "release":
             self.unpaired += 1
 
@@ -465,7 +625,7 @@ def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iter
             yield from pairing.take(*oldest[2:])
     while window:
         yield from pairing.take(*heapq.heappop(window)[2:])
-    still_open = [hold for held in pairing.opens.values() for hold in held]
+    still_open = [hold for held in pairing.opens.values() for _own, hold in held]
     yield ("end", pairing.unpaired, malformed, latest, still_open, out_of_order)
 
 
@@ -484,7 +644,9 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
 
     UX-1524: two streamed passes, so `ledger_rows` is re-iterable. The first keeps each group's completed
     durations as 8-byte floats and one byte per acquire, saying whether its hold completed; the second sweeps
-    `peak_holders`, the most completed holds open at once, through a `_Peak` per group."""
+    `peak_holders`, the most completed holds open at once, through a `_Peak` per group. UX-1641: a pass a
+    `LedgerRows` could not read whole leaves no figure, `unreadable` naming it (`durations` or `peaks`)."""
+    failed = [_failures(ledger_rows)]
     ledger_rows = _reiterable(ledger_rows)
     groups: dict = {"by_tool": {}, "by_element": {}}
     completed = bytearray()
@@ -499,6 +661,7 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
             _, unpaired, malformed, last_t, still_open, out_of_order = event
             for hold in still_open:
                 _book_hold(groups, hold, None, last_t)
+    failed.append(_failures(ledger_rows))
     peaks: dict = {}
     for event in _paired_holds(ledger_rows, pid_to_element):
         if event[0] == "end" or event[1][2] >= len(completed) or not completed[event[1][2]]:
@@ -506,6 +669,9 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
         edge = (event[1][0], 1) if event[0] == "open" else (event[3], 0)
         for name in event[1][1]:
             (peaks.get(name) or peaks.setdefault(name, _Peak())).feed(edge)
+    failed.append(_failures(ledger_rows))
+    if failed[0] != failed[-1]:
+        return _unread_holds("durations" if failed[0] != failed[1] else "peaks")
     peak = {name: sweep.finish() for name, sweep in peaks.items()}
     return {
         **{
@@ -538,7 +704,9 @@ def summarize_jobserver_waits(ledger_rows: Iterable, pid_to_element: Optional[di
     relay's is how long its pipe went dry before a parent token refilled it, whether or not make wanted one then.
     `short` counts acquires that read fewer tokens than they wanted (`got < want`). An `acquire` with no `wait_s`
     (a shell or older helper's) is `unmeasured`, one no element owns `unmapped`, one `_wait_row` refuses
-    `malformed`. One streamed pass; its memory grows 8 bytes a measured acquire."""
+    `malformed`. One streamed pass; its memory grows 8 bytes a measured acquire. UX-1641: a pass a `LedgerRows`
+    could not read whole leaves no figure, `unreadable` naming it."""
+    failed = _failures(ledger_rows)
     groups: dict = {}
     unmeasured = unmapped = malformed = 0
     for row in ledger_rows or ():
@@ -561,6 +729,8 @@ def summarize_jobserver_waits(ledger_rows: Iterable, pid_to_element: Optional[di
         group = groups.get(key) or groups.setdefault(key, {"seconds": array("d"), "short": 0})
         group["seconds"].append(wait)
         group["short"] += got < want
+    if _failures(ledger_rows) != failed:
+        return _unread_waits("waits")
     by_element: dict = {}
     for (element, kind), group in sorted(groups.items()):
         by_element.setdefault(element, {"waits": None, "refill": None})[kind] = _wait_stats(group)
@@ -676,8 +846,9 @@ def summarize_jobserver_tokens_by_element(
 
     UX-1524: one streamed pass - per element a histogram of the tokens acquired, the wrapped pids among its
     tools, and a `_Width`; a second pass collects only a `disordered` element's rows. `ledger_rows` is
-    re-iterable.
+    re-iterable. UX-1641: `(None, None)` when a pass a `LedgerRows` could not read whole.
     """
+    failed = _failures(ledger_rows)
     ledger_rows = _reiterable(ledger_rows)
     tool_pids = tool_pids_by_element or {}
     states, unmapped = _token_states(ledger_rows, pid_to_element, tool_pids)
@@ -686,6 +857,8 @@ def summarize_jobserver_tokens_by_element(
         for element, event, holder, t, tokens in _token_rows(ledger_rows, pid_to_element):
             if element in late:
                 late[element].append((event, holder, t, tokens))
+    if _failures(ledger_rows) != failed:
+        return None, None
     by_element = {
         element: _token_record(
             states.get(element) or ({}, set(), _Width()),
@@ -699,7 +872,8 @@ def summarize_jobserver_tokens_by_element(
 
 
 def _token_states(ledger_rows: Iterable, pid_to_element: Optional[dict], tool_pids: dict) -> tuple:
-    """`({element: (tokens-acquired histogram, wrapped tool pids, _Width)}, unmapped)`, in one pass."""
+    """`({element: (wrapper tokens-held histogram, wrapped tool pids, _Width)}, unmapped)`, in one pass. A
+    wrapper's hold is its `acquire`'s tokens; a relay's (UX-1553) its `_Width`'s `_RelayPeaks` book in `t` order."""
     states: dict = {}
     unmapped = 0
     for seq, (element, event, holder, t, tokens) in enumerate(_token_rows(ledger_rows, pid_to_element)):
@@ -707,10 +881,10 @@ def _token_states(ledger_rows: Iterable, pid_to_element: Optional[dict], tool_pi
             unmapped += 1
             continue
         state = states.get(element) or states.setdefault(element, ({}, set(), _Width()))
-        if event == "acquire":
+        if event == "acquire" and len(holder) <= 3:
             state[0][tokens] = state[0].get(tokens, 0) + 1
-            if holder[0] in (tool_pids.get(element) or ()):
-                state[1].add(holder[0])
+        if event == "acquire" and holder[0] in (tool_pids.get(element) or ()):
+            state[1].add(holder[0])
         t_us = _t_us(t)
         if t_us is not None:
             state[2].feed(t_us, seq, event, holder, tokens)
@@ -720,6 +894,16 @@ def _token_states(ledger_rows: Iterable, pid_to_element: Optional[dict], tool_pi
 def _token_record(state: tuple, tools: Optional[set], end_us: Optional[int], late: Optional[list]) -> dict:
     """One element's `jobserver_tokens_by_element` record; `late` holds a disordered element's rows."""
     acquired, wrapped, width = state
+    if late is not None:
+        relays = _RelayPeaks()
+        whole, open_intervals = _width_series(late, end_us, relays)
+        series, length = whole[:JOBSERVER_SERIES_CAP], len(whole)
+    else:
+        series, length, open_intervals = width.finish(end_us)
+        relays = width.relays
+    acquired = dict(acquired)
+    for peak, holds in relays.close().items():
+        acquired[peak] = acquired.get(peak, 0) + holds
     record: dict = {
         "tokens_held_p50": _median(acquired),
         "tokens_held_max": max(acquired) if acquired else None,
@@ -727,11 +911,6 @@ def _token_record(state: tuple, tools: Optional[set], end_us: Optional[int], lat
         # `lb_cpu_coverage`. `None` where the tools are unknown.
         "tokens_series_coverage": (len(wrapped) / len(tools) if tools else None),
     }
-    if late is not None:
-        whole, open_intervals = _width_series(late, end_us)
-        series, length = whole[:JOBSERVER_SERIES_CAP], len(whole)
-    else:
-        series, length, open_intervals = width.finish(end_us)
     # Absent rather than empty: a zero-width series reads as an
     # element that held nothing, and a row with no `t` at all is a
     # row this series cannot be built from - the scalars above
@@ -980,16 +1159,18 @@ def report_block(capture: dict) -> dict:
     }
     if jobserver and jobserver_ledger_path:
         # UX-1524: each reduction streams the file; the raw rows stay in the ledger, never in plane2.json.
-        rows = LedgerRows(jobserver_ledger_path)
-        block.update(ledger_reductions(rows, capture["capacity"]))
-        by_element, unmapped = summarize_jobserver_tokens_by_element(
-            rows,
-            capture.get("pid_to_element") or {},
-            capture.get("tool_pids"),
-            capture.get("element_ends"),
-        )
-        block["jobserver_tokens_by_element"] = by_element
-        block["jobserver_tokens_unmapped"] = unmapped
-        block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))
-        block["jobserver_waits"] = summarize_jobserver_waits(rows, capture.get("pid_to_element"))
+        with LedgerRows(jobserver_ledger_path) as rows:
+            block.update(ledger_reductions(rows, capture["capacity"]))
+            by_element, unmapped = summarize_jobserver_tokens_by_element(
+                rows,
+                capture.get("pid_to_element") or {},
+                capture.get("tool_pids"),
+                capture.get("element_ends"),
+            )
+            block["jobserver_tokens_by_element"] = by_element
+            block["jobserver_tokens_unmapped"] = unmapped
+            block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))
+            block["jobserver_waits"] = summarize_jobserver_waits(rows, capture.get("pid_to_element"))
+        if rows.failures:  # a later pass's failure says an earlier one may have read a file changing under it
+            _blank_unread(block)
     return block

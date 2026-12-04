@@ -1,0 +1,26 @@
+{
+  "spans": [
+    {
+      "task_key": "components/llvm.bst|BUILD|BUILD|0",
+      "ts_us": 1796335170778000,
+      "dur_us": 8191800000,
+      "resources": [
+        "PROCESS"
+      ],
+      "primary_resource": "PROCESS",
+      "status": "SUCCESS"
+    },
+    {
+      "task_key": "components/spirv-llvm-translator.bst|BUILD|BUILD|0",
+      "ts_us": 1796343362578000,
+      "dur_us": 173327000,
+      "resources": [
+        "PROCESS"
+      ],
+      "primary_resource": "PROCESS",
+      "status": "SUCCESS"
+    }
+  ],
+  "phases": [],
+  "run_identity_hash": "bdf3e1376221a399a35f599a2be45dbfb608ca3ea241f6da904e94a9f041a4c1"
+}

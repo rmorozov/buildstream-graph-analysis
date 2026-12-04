@@ -64,7 +64,10 @@ running sandbox of the element. The cost is a pool that runs up to that element'
 | A1 | let `_expire_unclaimed` refund after a restart (`if False: return`) | `test_the_walk_that_found_it_is_green[4808]`, 1 |
 
 `test_a_truncate_and_a_replace_each_count_as_a_start_over` holds the counter itself, and A1 cannot redden it.
+The opposite direction, `if True: return` (never expire), reddens the existing
+`test_a_missing_remainder_no_sandbox_claims_is_refunded_after_one_read`, so the path with no restart stays held.
 
 ### Deviation from the Required Fix
 
-None.
+The gate is blanket and never resets: after one start over, no unclaimed token expires for the broker's life, where
+the ledger tail gates per holder. A per-element proof would need each sandbox's nonce, which the lost rows held.

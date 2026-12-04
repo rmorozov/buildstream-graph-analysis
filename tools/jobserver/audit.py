@@ -96,7 +96,7 @@ class _HolderTail:
         try:
             event = row["event"]
             key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
-            if "subpool" in row and event in ("acquire", "release"):  # UX-1543: a relay's rows are one token each
+            if ("subpool" in row or row.get("tool") == "dtlto") and event in ("acquire", "release"):  # one token a row
                 held = self.outstanding.pop(key, None)
                 tokens = (held[1] if held else 0) + (1 if event == "acquire" else -1) * int(row["tokens"])
                 if tokens > 0:

@@ -625,13 +625,12 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     }
     char *child_mf = r.own >= 0 ? child_flags(flags, fds, p[0], p[1]) : NULL;
     if (!child_mf) {
-        /* A fifo goes down as the pair the relay's own child gets: make 4.2 stops on a fifo auth. */
-        int pool = r.vault >= 0 && strncmp(auth, "fifo:", 5) == 0 ? open(auth + 5, O_RDWR) : -1;
-        if (pool >= 0 && !low_fd_moved(&pool) && !fstat(pool, &os) && same_fifo(&os, &id) &&
-            (child_mf = child_flags(flags, fds, pool, pool)))
+        /* A fifo goes down as the pair the relay's own child gets (make 4.2 stops on a fifo auth): the checked
+         * vault, blocking and inherited - its own description, so make's are untouched. */
+        int fl = r.vault >= 0 && strncmp(auth, "fifo:", 5) == 0 ? fcntl(r.vault, F_GETFL) : -1;
+        if (fl >= 0 && !fcntl(r.vault, F_SETFL, fl & ~O_NONBLOCK) && !fcntl(r.vault, F_SETFD, 0) &&
+            (child_mf = child_flags(flags, fds, r.vault, r.vault)))
             setenv("MAKEFLAGS", child_mf, 1);
-        else if (pool >= 0)
-            close(pool);
         say("bga: %s: jobserver unavailable (%s): -j%ld not applied, joining the pool uncapped\n", g_tool,
             auth ? auth : "", r.width);
         ledger_row("unavailable", 0);

@@ -169,12 +169,14 @@ bga_trusted() {
                     [ /dev/fd/"${1%%,*}" -ef /dev/fd/"${1#*,}" ]
             elif [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ]; then
                 # UX-1560: no /proc - the helper fstats the fds; `reopen failed` is a pool it cannot reopen.
-                case $(MAKEFLAGS="--jobserver-auth=$1" "$BGA_TOKEN" check 2>/dev/null) in
-                    *verdict?trusted* | *verdict?"reopen failed"*) ;;
+                bga_t=$(printf '\t.') bga_n='
+'
+                case $bga_n$(MAKEFLAGS="--jobserver-auth=$1" "$BGA_TOKEN" check 2>/dev/null)$bga_n in
+                    *"${bga_n}verdict${bga_t%.}trusted$bga_n"* | *"${bga_n}verdict${bga_t%.}reopen failed$bga_n"*) ;;
                     *) false ;;
                 esac
             else
-                echo "bga: $bga_tool: /dev/fd unusable and no token helper: the pool $1 is unchecked, not relayed" >&2
+                echo "bga: $bga_tool: /dev/fd unusable and no token helper: the pool $1 is unchecked, not relayed" >&2 || :
                 false
             fi
             ;;
@@ -855,17 +857,20 @@ bga_run_make() {
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
         bga_ledger unavailable || :
-        # A make before 4.4 stops on a fifo auth: the fifo goes down as a pair, last before make's variables.
+        # A make before 4.4 stops on a fifo auth and sh has no open that neither creates nor blocks: serial.
         case $auth in
             fifo:*)
-                "$real" --help 2>/dev/null | grep -q jobserver-style || {
-                    exec 9<>"${auth#fifo:}"
-                    bga_head=${MAKEFLAGS%% -- *}
-                    export MAKEFLAGS="$bga_head --jobserver-auth=9,9${MAKEFLAGS#"$bga_head"}"
-                } ;;
+                case $("$real" --help 2>/dev/null) in
+                    *jobserver-style*) ;;
+                    *)
+                        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}), no fifo auth in this make: -j$bga_mw runs serial" >&2 || :
+                        exec "$real" -j1 "$@" ;;
+                esac ;;
         esac
         # UX-1560: -j1 would drop the auth for the subtree; without -jN make joins the pool, uncapped.
-        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw not applied, joining the pool uncapped" >&2
+        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw not applied, joining the pool uncapped" >&2 || :
+        # No `as` without the helper: $(MAKE) is argv[0], a path past the wrapper, unless MAKE names it (env beats default).
+        export MAKE="${MAKE:-$bga_tool}"
         exec "$real" "$@"
     fi
     exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"

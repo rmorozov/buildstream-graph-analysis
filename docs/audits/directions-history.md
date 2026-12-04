@@ -371,6 +371,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [182](round-182.md) | the jobserver's extraction, batch 1 - `UX-1511` (pool lifecycle moves to `lifecycle.py`), `UX-1518` (protocol document v1), `UX-1521` (prebuilt hook, glibc 2.34) closed; `UX-1523` part A in progress; `UX-1525`..`UX-1531` filed (musl hook, interrupt during teardown, admission token stranded, failed ledger read, sandbox exit in one poll, second sandbox, torn decision row) |
 | [183](round-183.md) | the jobserver's second wave - `UX-1514`, `UX-1515`, `UX-1526`..`UX-1528`, `UX-1531`, `UX-1532` closed; `UX-1512` and `UX-1523` in progress; `UX-1537`..`UX-1540` filed |
 | [184](round-184.md) | the jobserver's third wave - `UX-1512`, `UX-1513`, `UX-1516`, `UX-1522`..`UX-1524`, `UX-1529`, `UX-1530`, `UX-1542`, `UX-1543` closed; `UX-1517` and `UX-1519` open; `UX-1544`..`UX-1551` filed |
+| [189](round-189.md) | the escape classifier - `UX-1538`, `UX-1549`, `UX-1556`, `UX-1561`, `UX-1565`, `UX-1566` closed; `UX-1620` filed |
 | [191](round-191.md) | the jobserver's lane 6 - `UX-1510` and `UX-1640` closed (the harness, with the interrupt, truncate, regrow and rotate faults and five breaker finds pinned); `UX-1641`..`UX-1647` filed |
 
 ## Verification Log

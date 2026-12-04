@@ -1127,6 +1127,16 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 191 | breaker | opus-5-5 | UX-1640 breaker pass 1; UX-1643..UX-1646 filed | 172784 | unknown | 1052 s | unknown | filed UX-1643..UX-1646 | — |
 | 191 | breaker | opus-5-5 | UX-1640 breaker pass 2; UX-1647 filed | 101434 | unknown | 171 s | unknown | filed UX-1647 | — |
 | 191 | closer | haiku-5-5 | round 191 close: UX-1510, UX-1640 | ~60000 (estimate) | ~27 (estimate) | ~30 m (estimate) | unknown | rows moved, ledger rows, round-191 document | estimated by the closer, not measured; no transcripts found, so the rows are hand-written, as round 184 was |
+| 189 | implementer | opus-5-5 | UX-1556, UX-1549, UX-1565 | 2809k | 325 | 499.5 m | — | merged; held once by both verifiers on UX-1565, reworked; UX-1620 filed | what to count while a process has no END yet (dash writes none) |
+| 189 | implementer | opus-5-5 | UX-1566, UX-1561 | 295k | 90 | 81.4 m | $3.96 | merged; held twice (longest job to leaf, leaf clipped) | reworded commits needed a rebase --exec amend; -i and --fixup=reword are off the table |
+| 189 | implementer | sonnet-5-5 | UX-1538 | 110k | 33 | 40.2 m | $0.55 | merged; held once (witness, wiring, sizes) | dev_sizes.py baselines the tracer's file lines too, so the helper had to leave the file |
+| 189 | verifier | sonnet-5-5 | UX-1538 verifier | 85k | 20 | 15.9 m | $0.32 | HOLD | dev_touching selected 228 files, 9 minutes at -n 2; the one failure was in the task file's Outcome |
+| 189 | verifier | haiku-5-5 | UX-1538 verifier | 29k | 10 | 0.8 m | $0.01 | HOLD | call-site wiring visible only by reading main() beside the formatter; the brief did not point at it |
+| 189 | verifier | opus-5-5 | UX-1566, UX-1561 verifier | 184k | 30 | 32.8 m | — | HOLD, HOLD; transcript shows a 5-hour limit line, report delivered | Acceptance Test script hardcodes a deleted worktree path; touching selection 9 minutes at the foreground timeout |
+| 189 | verifier | haiku-5-5 | UX-1566, UX-1561 verifier | 62k | 14 | 3.2 m | $0.03 | HOLD, HOLD | the cross-check of _job_spans and _DRIVERS cost most; Outcome numbers come from scratch files not in the repo |
+| 189 | verifier | opus-5-5 | UX-1556, UX-1549, UX-1565 verifier | 341k | 52 | 38.8 m | $3.62 | UX-1556 PASS, UX-1549 PASS, UX-1565 HOLD | tracing why C7 stayed green cost most; the Outcome's mutation wording did not say which line it changed |
+| 189 | verifier | haiku-5-5 | UX-1556, UX-1549, UX-1565 verifier | 237k | 47 | 15.9 m | $0.32 | UX-1556 PASS, UX-1549 PASS, UX-1565 HOLD | Acceptance Test numbers changed without a recorded deviation; twin generator needed an exec-after-children arm |
+| 189 | integrator | opus-5-5 | round 189 integration | 384k | 75 | 63.5 m | $3.36 | merged main and three tracks; fixed the README row, findings wording for no-client drivers, closed chunk split, size adopt | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1139,7 +1149,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and five rows already say: a researcher that reads a document
+What the one thousand one hundred and fifteen rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -144,14 +144,15 @@ def _peaks(summary):
     }
 
 
-def _withholds_or_agrees(report, alone):
-    """Every figure `report` gives equals `alone`'s; a None one is withheld; a group it drops, only under `unknown`."""
+def _withholds_or_agrees(report, alone, failed=False):
+    """Every figure `report` gives equals `alone`'s; a None one is withheld; a group it drops, only under `unknown`,
+    or under `unreadable` when a pass did fail to read (`failed`)."""
     for key in (set(report) | set(alone)) - {"unknown", "unreadable"}:  # a reason is no figure
         if key in ("by_tool", "by_element"):
             mine, theirs = report.get(key), alone.get(key) or {}
             for name in set(mine or {}) | set(theirs) if mine is not None else ():
                 group, other = mine.get(name), theirs.get(name) or {}
-                if group is None and not (report.get("unknown") or report.get("unreadable")):
+                if group is None and not (report.get("unknown") or (failed and report.get("unreadable"))):
                     return False
                 if any(value is not None and other.get(field) != value for field, value in (group or {}).items()):
                     return False
@@ -691,6 +692,10 @@ class Harness:
             if report:  # no file: a pass that reads nothing, as `LedgerRows` reads it
                 self.snapshots.append((b"", self.gen.get(self.ledger, 0)))
             raise
+        except OSError:
+            if report:  # EINVAL, ELOOP: a pass that could not read it
+                self.snapshots.append((None, self.gen.get(self.ledger, 0)))
+            raise
         if report:
             self.snapshots.append((os.pread(fd, os.fstat(fd).st_size, 0), self.gen.get(self.ledger, 0)))
         return fd
@@ -1040,12 +1045,12 @@ class Harness:
             return
         self.reported = True
         self.landed["report"] += 1
-        alone = []
+        alone, failed = [], any(data is None for data, _gen in self.snapshots)
         for i, (data, _gen) in enumerate(self.snapshots):  # a pass that could not open it read nothing
             snapshot = self.tmp / f"report-pass-{i}.jsonl"
             snapshot.write_bytes(data or b"")
             alone.append(_ledger.summarize_jobserver_holds(_ledger.LedgerRows(str(snapshot))))
-        if self.report is None or any(_withholds_or_agrees(self.report, summary) for summary in alone):
+        if self.report is None or any(_withholds_or_agrees(self.report, summary, failed) for summary in alone):
             return
         if "UX-1555" in self.kept_out and len({gen for _data, gen in self.snapshots}) > 1:
             return

@@ -10,6 +10,7 @@ import re
 
 import pytest
 
+from tests import jobserver_harness
 from tests.jobserver_harness import Harness, Violation
 from tests.unit import test_the_pool_never_holds_more_than_its_ceiling as walk_tests
 
@@ -194,3 +195,30 @@ def test_each_row_kept_out_of_the_walk_has_its_pin():
     pins = [name for module in (globals(), vars(walk_tests)) for name in module if name.startswith("test_")]
     unpinned = {row for row in Harness.kept_out if not any(pin.startswith(f"test_{row[3:]}_") for pin in pins)}
     assert unpinned == set(), "a row kept out of the walk needs the schedule that replays it"
+
+
+_REPORTS = {
+    "true": (lambda r: r, False),
+    "dropped, no reason": (lambda r: r | {"by_tool": {}, "by_element": {}}, True),
+    "dropped, unreadable": (lambda r: r | {"by_tool": {}, "by_element": {}, "unreadable": True}, True),
+    "peak wrong, unreadable": (lambda r: r | {"by_tool": {"make": r["by_tool"]["make"] | {"peak_holders": 9}}}, True),
+}
+
+
+@pytest.mark.parametrize("case", list(_REPORTS))
+def test_an_unreadable_reason_excuses_a_dropped_group_only_when_a_pass_failed(tmp_path, monkeypatch, case):
+    harness = _harness(tmp_path, monkeypatch, "UX-1555", solo=True)
+    real, (edit, wrong) = jobserver_harness._ledger.summarize_jobserver_holds, _REPORTS[case]
+    mine = harness._me
+    monkeypatch.setattr(
+        jobserver_harness._ledger,
+        "summarize_jobserver_holds",
+        lambda rows: edit(real(rows)) if mine() is not None and mine().name == "report" else real(rows),
+    )
+    for _ in range(2):
+        harness.finish_client(_holder(harness))
+    harness.start_report()
+    with pytest.raises(Violation, match="reads as no file") if wrong else contextlib.nullcontext():
+        harness.finish("report")
+        harness._judge_ends()
+    assert all(data is not None for data, _gen in harness.snapshots)

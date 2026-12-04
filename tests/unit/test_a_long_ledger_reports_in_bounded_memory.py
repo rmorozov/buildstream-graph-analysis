@@ -349,10 +349,17 @@ def _holds_peak(ticks):
         tracemalloc.stop()
 
 
+def _holds_peak_fresh(ticks):
+    # a fresh interpreter: inside push-check on the merged round this read 1.149x, alone 1.0x
+    code = f"import sys; from tests.unit.{pathlib.Path(__file__).stem} import _holds_peak; print(_holds_peak(int(sys.argv[1])))"
+    out = subprocess.run([sys.executable, "-c", code, str(ticks)], cwd=ROOT, capture_output=True, check=True, text=True)
+    return int(out.stdout)
+
+
 def test_a_million_rows_before_the_holds_cost_the_pairing_nothing():
     """Breaker 184c #4: a hold keyed by its row's file position kept a byte per row up to the last acquire, 1.51x
     `report_block`'s peak at 1M ticks; keyed by its acquire's count it keeps a byte per hold."""
-    small, large = _holds_peak(SMALL), _holds_peak(1_000_000)
+    small, large = _holds_peak_fresh(SMALL), _holds_peak_fresh(1_000_000)
     assert large <= 1.1 * small, f"peak {small} B at {SMALL} ticks, {large} B at 1,000,000"
 
 

@@ -45,11 +45,11 @@ class _HolderTail:
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         try:
             with open(self.path, "rb", opener=regular_file) as handle:
-                if not self._same_file(handle):
+                stat = os.fstat(handle.fileno())  # UX-1646: one look, the identity checked is the one recorded
+                if not self._same_file(handle, stat):
                     self._forget()
                     self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
                     self._dropping = False
-                stat = os.fstat(handle.fileno())
                 self.inode, self.mtime, left = stat.st_ino, stat.st_mtime_ns, stat.st_size - self.offset
                 handle.seek(self.offset)
                 carry: list[bytes] = []
@@ -126,9 +126,8 @@ class _HolderTail:
                 self.offset - (len(read) - len(text)),
             )
 
-    def _same_file(self, handle) -> bool:
+    def _same_file(self, handle, stat: os.stat_result) -> bool:
         """The inode read before, at least `offset` long, still holding the last row read where it was."""
-        stat = os.fstat(handle.fileno())
         if (self.inode is not None and stat.st_ino != self.inode) or stat.st_size < self.offset:
             return False
         if stat.st_size == self.offset and self.mtime is not None and stat.st_mtime_ns != self.mtime:

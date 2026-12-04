@@ -7,6 +7,7 @@ shipped beside it and the machine matches the one it was built on, so a
 stale binary is never loaded (UX-11).
 """
 
+import glob
 import hashlib
 import json
 import os
@@ -25,6 +26,9 @@ CLIENT_DIR = os.path.join(os.path.dirname(HERE), "jobserver", "client")  # UX-15
 # UX-1374: `$CC` first, then these in order; any of them builds both.
 CANDIDATES = ("cc", "gcc", "clang")
 SHT_GNU_VERNEED = 0x6FFFFFFE
+SHT_DYNAMIC, DT_NEEDED = 6, 1
+# UX-1525: the DT_NEEDED soname that names each libc; upstream musl's is `libc.so`, Alpine's `libc.musl-<arch>.so.1`.
+LIBC_SONAMES = (("glibc", re.compile(r"libc\.so\.6")), ("musl", re.compile(r"libc\.so|libc\.musl-\w+\.so\.1")))
 # pip lists nothing below manylinux_2_5, so a hook needing 2.3.4 is tagged 2_5.
 MANYLINUX_MIN_MINOR = 5
 # Non-numeric GLIBC_ labels as the glibc that first defines them (DT_RELR: 2.36 NEWS; the others: absent from 2.39's libc.so.6, present in 2.40's).
@@ -100,6 +104,53 @@ def glibc_floor(path: str):
     return ".".join(map(str, max(found))) if found else None
 
 
+def dt_needed(data: bytes, end: str, sections: list):
+    """Every DT_NEEDED soname a `.dynamic` section names, in order."""
+    fmt = end + ("qQ" if data[4] == 2 else "iI")
+    for sec in (s for s in sections if s[1] == SHT_DYNAMIC):
+        strtab = sections[sec[6]][4]
+        for off in range(sec[4], sec[4] + sec[5], struct.calcsize(fmt)):
+            tag, val = struct.unpack_from(fmt, data, off)
+            if tag == DT_NEEDED:
+                yield data[strtab + val : data.index(b"\0", strtab + val)].decode("ascii", "replace")
+
+
+def libc_fields(hook: str, cc: list) -> dict:
+    """The stamp's `libc` (by the soname `hook` links), `glibc` floor and `musl` version."""
+    with open(hook, "rb") as fh:
+        data = fh.read()
+    parsed = elf_sections(data)
+    names = dt_needed(data, *parsed) if parsed else ()
+    libc = next((libc for name in names for libc, soname in LIBC_SONAMES if soname.fullmatch(name)), None)
+    musl = musl_version(cc) if libc == "musl" else None
+    if libc == "musl" and musl is None:  # untagged, pip would install it on glibc, where it cannot load
+        raise RuntimeError(f"BGA_HOOK=prebuilt: hook.so links musl but {' '.join(cc)}'s libc.so names no musl version")
+    return {"libc": libc, "glibc": glibc_floor(hook), "musl": musl}
+
+
+def host_libc():
+    """`glibc` when confstr names one, `musl` when its loader is in /lib, else None."""
+    try:
+        if os.confstr("CS_GNU_LIBC_VERSION"):
+            return "glibc"
+    except (ValueError, OSError):
+        pass
+    return "musl" if glob.glob("/lib/ld-musl-*.so.1") else None
+
+
+def musl_version(cc: list):
+    """The musl `cc` links against, as "x.y.z", from its `libc.so` run as the loader; None when that is not musl."""
+    try:
+        lib = subprocess.run(
+            [*cc, "-print-file-name=libc.so"], capture_output=True, text=True, timeout=30
+        ).stdout.strip()
+        banner = subprocess.run([lib], capture_output=True, text=True, timeout=10).stderr
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    m = re.search(r"^Version (\d+\.\d+(?:\.\d+)?)", banner, re.M)
+    return m.group(1) if m and banner.startswith("musl libc") else None
+
+
 def label_version(label: str):
     """The (major, minor, ...) glibc a version label needs, None for a non-glibc label or GLIBC_PRIVATE; unknown GLIBC_ABI_* raises."""
     if not label.startswith("GLIBC_") or label == "GLIBC_PRIVATE":
@@ -168,11 +219,15 @@ def read_stamp(prebuilt_dir=None):
 
 
 def wheel_platform(plat: str, prebuilt_dir: str) -> str:
-    """`linux_<arch>` as `manylinux_2_<minor>_<arch>` from the stamp's glibc, at least 2_5; else as given."""
-    glibc = (read_stamp(prebuilt_dir) or {}).get("glibc")
-    if not glibc or not plat.startswith("linux_"):
+    """`linux_<arch>` as `musllinux_1_<minor>_<arch>` from a musl stamp, `manylinux_2_<minor>_<arch>` (at least 2_5) from a glibc one."""
+    stamp = read_stamp(prebuilt_dir) or {}
+    if not plat.startswith("linux_"):
         return plat
-    return f"manylinux_2_{max(int(glibc.split('.')[1]), MANYLINUX_MIN_MINOR)}_{plat[len('linux_') :]}"
+    arch = plat[len("linux_") :]
+    if stamp.get("libc") == "musl":  # UX-1525: never manylinux, whatever else the stamp says
+        return f"musllinux_{'_'.join(stamp['musl'].split('.')[:2])}_{arch}"
+    glibc = stamp.get("glibc")
+    return f"manylinux_2_{max(int(glibc.split('.')[1]), MANYLINUX_MIN_MINOR)}_{arch}" if glibc else plat
 
 
 def find(name: str, prebuilt_dir=None, source_dir=None):
@@ -181,6 +236,8 @@ def find(name: str, prebuilt_dir=None, source_dir=None):
     stamp = read_stamp(prebuilt_dir)
     path = os.path.join(prebuilt_dir, name)
     if stamp is None or stamp.get("machine") != platform.machine() or not runs_here(path):
+        return None
+    if stamp.get("libc", "glibc") != host_libc():  # a stamp before UX-1525 is glibc's
         return None
     source = source_path(SOURCES[name], source_dir)
     if not os.path.isfile(source) or stamp.get("sources", {}).get(SOURCES[name]) != sha256(source):
@@ -209,7 +266,7 @@ def build(dest: str, cc: list, source_dir=None) -> dict:
     stamp = {
         "machine": platform.machine(),
         "compiler": version[0] if version else " ".join(cc),
-        "glibc": glibc_floor(os.path.join(dest, "hook.so")),
+        **libc_fields(os.path.join(dest, "hook.so"), cc),
         "sources": {src: sha256(source_path(src, source_dir)) for src in SOURCES.values()},
     }
     with open(os.path.join(dest, STAMP), "w") as fh:

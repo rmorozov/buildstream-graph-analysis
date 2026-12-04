@@ -1129,6 +1129,21 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 186 | breaker | opus-5-5 | breaker pass 4: UX-1535 (resumed) | 9k | 10 | 22 m | unknown | 1 failure: an early interrupt lost when the retried close raised (3 of 580), fixed and guarded; `__exit__`'s loop header 1 of 240 left; a CPython WeakSet callback drops 5 of 580 | a pre-guard window of a few microseconds needs ~100 sniped runs per hit |
 | 186 | researcher | sonnet | architecture review 43 (effort high) | 213k | 113 | 10.1 m | unknown | four rows filed, UX-1592..UX-1595, nothing fixed; UX-1495 shrunk to two sentences | the 283-line protocol page has a guard on its kinds and actions only; the rest was spot-checked |
 | 186 | breaker | opus-5-5 | breaker pass 5: Codex's P2 fix on c122ec1a6 | 9k | 7 | 1.4 m | unknown | 1 failure: the retried restore still left the mask blocked (3 to 10 of 20000) and `_on` in place; fixed by forwarding from a closed guard | a mutant, `closed` before the mask, survives: the window is the swap's own |
+| 188 | implementer | opus-5-5 | UX-1564 UX-1550 UX-1557 track A, initial | 224k | unknown | unknown | unknown | complete | unknown |
+| 188 | implementer | opus-5-5 | UX-1564 UX-1550 UX-1557 track A, verifier-hold fixes | 295k | unknown | unknown | unknown | complete | unknown |
+| 188 | implementer | opus-5-5 | UX-1564 UX-1550 UX-1557 track A, breaker fix | 345k | unknown | unknown | unknown | merged (d31d117e6) | unknown |
+| 188 | implementer | opus-5-5 | UX-1525 track B | 150.8k | 124 | 2171 s | unknown | complete | unknown |
+| 188 | implementer | opus-5-5 | UX-1525 track B, hold fix | 180k | unknown | unknown | unknown | complete | unknown |
+| 188 | verifier | opus-5-5 | UX-1525 verifier | 96k | unknown | unknown | unknown | HOLD, 2 holds, fixed | rate-limited once, resumed |
+| 188 | verifier | haiku-5-5 | UX-1525 verifier | 33.7k | 8 | 44 s | unknown | HOLD, fixed | CI-only acceptance test |
+| 188 | verifier | opus-5-5 | UX-1564 UX-1550 UX-1557 verifier | 129.6k | 86 | 1426 s | unknown | HOLD, fixed | UX-1564 shard reader; UX-1550 guard gaps; UX-1557 format |
+| 188 | verifier | haiku-5-5 | UX-1564 UX-1550 UX-1557 verifier | 114.4k | 53 | 323 s | unknown | HOLD, fixed | UX-1564 shard reader |
+| 188 | breaker | opus-5-5 | breaker pass 1 on da2526ea2 | 146.7k | 91 | 851 s | unknown | 5 failures: 2 regressions fixed, UX-1611 and UX-1612 filed, 1 low fixed | unknown |
+| 188 | breaker | opus-5-5 | breaker pass 2 on d31d117e6 | 73.5k | 35 | 449 s | unknown | 4 failures, all fixed in 9f3414c65 | img leaked the stack canary; fork child counts dropped by max; said race; quadratic reader |
+| 188 | implementer | opus-5-5 | UX-1550 breaker fix two | 46.5k | 49 | 1166 s | unknown | merged (9f3414c65) | pass 2 finds |
+| 188 | breaker | opus-5-5 | breaker pass 3 on 9f3414c65 | 116.6k | 60 | 602 s | unknown | 6 failures: fork child handler withdrawn, UX-1613 filed, img fallback fixed | handler unsafe under daemon, other atfork handlers, fork from a signal |
+| 188 | implementer | opus-5-5 | UX-1550 breaker fix three | 97.0k | 53 | 1063 s | unknown | merged (77f3c17ff) | fork child handler withdrawn |
+| 188 | closer | haiku-5-5 | round 188 close | 108.5k | 45 | 383 s | unknown | complete | two guards left red for the session |
 | 191 | implementer | opus-5-5 | UX-1640 harness, with UX-1641 and UX-1642 (three sittings, summed) | 486821 | unknown | 5129 s | unknown | complete; closed this round | three sittings: 271218 tokens / 2192 s, 73064 / 1999 s, 142539 / 938 s; the later sittings also touched UX-1643..UX-1646 |
 | 191 | verifier | opus-5-5 | UX-1640 verifier, UX-1641, UX-1642 | 101710 | unknown | 942 s | unknown | HOLD | — |
 | 191 | verifier | haiku-5-5 | UX-1640 verifier | 73045 | unknown | 537 s | unknown | HOLD | — |
@@ -1136,6 +1151,8 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 191 | breaker | opus-5-5 | UX-1640 breaker pass 2; UX-1647 filed | 101434 | unknown | 171 s | unknown | filed UX-1647 | — |
 | 191 | closer | haiku-5-5 | round 191 close: UX-1510, UX-1640 | ~60000 (estimate) | ~27 (estimate) | ~30 m (estimate) | unknown | rows moved, ledger rows, round-191 document | estimated by the closer, not measured; no transcripts found, so the rows are hand-written, as round 184 was |
 | 186 | breaker | opus-5-5 | breaker pass 6: the forwarding fix on 83aff22a2 | 237k | 32 | 13 m | unknown | 2: a storm-only mask leak with a second thread alive (38 of 80000), UX-1649; the harness interrupts a non-main actor (6 of 120 seeds), UX-1648 | filed after the merge; no pass 7 under the steward's one-pass rule |
+| 188 | breaker | opus-5-5 | breaker pass 4 on 77f3c17ff | 73.9k | 45 | 449 s | unknown | 1 low failure, fixed by the session | a refused getrandom left errno set at main |
+| 188 | triager | sonnet-5-5 | PR 369 test (3.12) red | 17.5k | 3 | 19 s | unknown | 2 real | census list missed the exec family; review cadence 27 of 25 |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1148,7 +1165,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and fourteen rows already say: a researcher that reads a document
+What the one thousand one hundred and thirty-one rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

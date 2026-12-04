@@ -1,8 +1,8 @@
 # UX-1563: the wrapper and jobs_word disagree with make on negative, abbreviated and empty -j spellings
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1554`, `UX-1559` | **Found by:** breaker on #365's breaker-fix commit b30593ad1, 2026-12-03 (F2, F5, F6) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1554`, `UX-1559` | **Found by:** breaker on #365's breaker-fix commit b30593ad1, 2026-12-03 (F2, F5, F6) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py`
 
 ## Motivation
 
@@ -51,4 +51,58 @@ Leading whitespace before a width (`UX-1559`); the trace framing (`UX-1564`); th
 match make's rc and MAKEFLAGS; `-j ''` is rc 2 in the wrapper as in make. Parity sweep rows for each. Mutation: the
 negative-wrap branch dropped in `bga_make_jval` (red).
 
-## Outcome
+## Outcome (round 185, 2026-12-04) — 🟢 Done
+
+**Premise:** held — measured on make 4.4.1 (`compat_clients.PINS["make"]`), the ground truth taken.
+
+### The gap, measured
+
+```text
+probe.py (scratch), make 4.4.1, the MAKEFLAGS a recipe sees:
+-j-4294967288, --jobs=-4294967288, -j-18446744073709551608, -j-018446744073709551608 -> -j8
+-j-4294967295 -> -j1   -j-4294967296, -j-0 -> rc 2   -j-18446744073709551617 -> no -j (UINT_MAX)
+-j '' / --jobs '' / -kj '' / --jobs= -> rc 2 "the '-j' option requires a positive integer argument"
+gap1563.py, bga_make_scan under dash, before (UX-1559's tree):
+['-j-4294967288'] rc 0 mw [-4294967288]   ['--what','-j8'] rc 0 mw [8], keeps [--what]
+['--include','-j8'] rc 0 mw [8], keeps [--include]   ['-j',''] rc 0 mw [unlimited]   ['-kj',''] rc 0 mw [unlimited]
+jobs_word before: ['-j-4294967288'] '-4294967288', ['--what','-j8'] '8', ['-j',''] 'unlimited'
+```
+
+The long-option table is make 4.4.1's `--help` plus its three hidden options (jobserver-auth, jobserver-fds,
+sync-mutex), 44 names; getopt_long's rule (an exact name, else a prefix whose candidates are one option) was checked
+against make on every prefix of every name (`diff2.py`, scratch: 1712 spellings, 0 disagreements where the wrapper
+acts; the 4 flagged were its harness passing an empty argument).
+
+### After
+
+```text
+gap1563.py after: ['-j-4294967288'] rc 0 mw [8]   ['--what','-j8'] / ['--include','-j8'] rc 0 mw [] (-j8 kept)
+['-j',''] ['-kj',''] ['--jobs',''] rc 1 mw []: bga_run_make execs make unchanged, which refuses it (rc 2)
+jobs_word after: '8', '', ''
+the 63 wrapper-naming files and UX-1562's: 1454 passed, 1 skipped in 433.24s; the two escape files: 27 passed
+jobs_word restructured under C901 (NUL for "no word"): those four files 186 passed; diff2.py jobs_word == wrapper 1712/1712
+```
+
+A value make refuses (empty, 0, no number, `-junlimited`) ends the scan with status 1 and `bga_run_make` execs the
+real make unchanged, so `-j '' -j8` is refused as make refuses it. `jobs_word` returns it as written and stops. A
+negative wraps mod 2^32 in the shell's 64-bit arithmetic on two 10-digit halves; past 2^64 it is 4294967295, which
+the existing past-the-relay note names. A separate word after `-j` is the width only when all digits or empty.
+
+### Mutations verified red and reverted (3)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the negative-wrap branch (`bga_make_wrap`) dropped from `bga_make_jval` | 7 parity rows (`'4294967288' == '8'`, ...) and the `-j-4294967288` relay build: 8 failed |
+| A2 | `bga_make_long`'s prefix branch never matching | 6 abbreviation rows, the every-prefix sweep, the wrapper's `--what`/`--include` rc and MAKEFLAGS: 9 failed |
+| A3 | an empty word after `-j` read as no value | 4 empty rows and the wrapper's three `''` rc rows: 7 failed |
+
+### Deviation from the Required Fix
+
+None in the shell. A positive width past 2^32 that make wraps into 2..999999 (`-j4294967304` runs 8) is still left
+to make with the past-the-relay note, as `test_a_width_past_the_relay_is_left_to_make_and_said` pins; 4.2.1 refuses a
+negative, a sign and whitespace, which the wrapper reads as 4.4.1 does. `pool_escapes._LONG_VALUED` and `_SIGNED` are
+no longer read (outside `jobs_word`/`_jval`, lane 5a's).
+
+```text
+make lint: clean
+```

@@ -690,8 +690,8 @@ bga_run_wrapped() {
         --budget-ms "${BGA_WRAPPER_ACQUIRE_MS:-50}" -- "$@"
 }
 
-# make 4.4.1's long options as `name:group:r` (main.c's `switches` and `long_option_aliases`; `--help` names all but
-# jobserver-auth, jobserver-fds and sync-mutex): `r` takes the next word.
+# make 4.4.1's long options as `name:group:r`, sorted (main.c's `switches` and `long_option_aliases`; `--help` names
+# all but jobserver-auth, jobserver-fds and sync-mutex): one group is one option, `r` takes the next word.
 bga_make_longs='always-make:B: assume-new:W:r assume-old:o:r check-symlink-times:L: debug:D: directory:C:r dry-run:n:
 environment-overrides:e: eval:E:r file:f:r help:h: ignore-errors:i: include-dir:I:r jobs:j: jobserver-auth:A:r
 jobserver-fds:F:r jobserver-style:Y:r just-print:n: keep-going:k: load-average:l: makefile:f:r max-load:l: new-file:W:r
@@ -699,18 +699,21 @@ no-builtin-rules:r: no-builtin-variables:R: no-keep-going:S: no-print-directory:
 output-sync:O: print-data-base:p: print-directory:w: question:q: quiet:s: recon:n: shuffle:U: silent:s: stop:S:
 sync-mutex:M:r touch:t: trace:T: version:v: warn-undefined-variables:V: what-if:W:r'
 
-# bga_make_long <name>: `--name`'s entry, into bga_lg: `j:` (jobs), `?:r` (takes the next word) or empty.
+# bga_make_long <name>: `--name` as getopt_long reads it (the exact name, else the one group every name it begins
+# names; two groups are ambiguous, which make refuses) into bga_lg: `j:` (jobs), `?:r` (takes the next word) or empty.
 bga_make_long() {
     bga_lg=
     for bga_o in $bga_make_longs; do
         case $bga_o in
             "$1":*) bga_lg=${bga_o#*:}; return 0 ;;
+            "$1"*) case $bga_lg in '' | "${bga_o#*:}") bga_lg=${bga_o#*:} ;; *) bga_lg=; return 0 ;; esac ;;
         esac
     done
 }
 
 # bga_make_scan args...: make 4.4.1's options in one pass (getopt permutes; `--` ends them), linear in the words and
-# their lengths. Sets bga_mw, the last -j's value (`unlimited` for a bare one, empty for none).
+# their lengths. Sets bga_mw, the last -j's value as make reads it (`unlimited` for a bare one, empty for none). A value
+# make refuses (empty, 0, not a number) ends the scan, status 1: make is to refuse it itself.
 bga_make_scan() {
     bga_make_walk '' "$@"
 }
@@ -753,10 +756,10 @@ bga_make_word() {
     case $bga_want in
         eat) bga_want=; return 0 ;;
         j)
-            # A -j with no value attached takes the next word when it is all digits (make's own rule).
+            # A -j with no value attached takes the next word when it is all digits, or empty (make's own rule).
             bga_want=
             case $1 in
-                '' | *[!0-9]*) bga_mw=unlimited ;;
+                *[!0-9]*) bga_mw=unlimited ;;
                 *) bga_do=d; bga_make_jval "$1" || bga_do=bad; return 0 ;;
             esac ;;
     esac
@@ -814,16 +817,18 @@ bga_strip_zeros() {
     bga_z=${bga_z:-0}
 }
 
-# bga_make_jval <value>: a -j value as make 4.4.1's strtoul reads a width (C-locale whitespace, a sign, digits) into
-# bga_mw, its sign and leading zeros make's too (`+04` is 4, `00` is 0); one it cannot read is left as written.
+# bga_make_jval <value>: a -j value as make 4.4.1's strtoul reads it (C-locale whitespace, a sign, digits; a negative
+# wraps mod 2^32, UINT_MAX past 2^64), into bga_mw; 1, the value left as written, when make refuses it.
 bga_make_jval() {
     bga_mw=$1
     case $1 in
-        *[!0-9+[:space:]]* | *[[:space:]]) ;;
-        [[:space:]]*) bga_make_ws "$1" || bga_mw=$1 ;;
+        '' | *[!0-9+[:space:]-]* | *[[:space:]]) return 1 ;;
+        [[:space:]]*) bga_make_ws "$1" || { bga_mw=$1; return 1; } ;;
     esac
-    case $bga_mw in +[0-9]*) bga_mw=${bga_mw#+} ;; esac
-    case $bga_mw in '' | *[!0-9]*) bga_mw=$1 ;; 0?*) bga_strip_zeros "$bga_mw"; bga_mw=$bga_z ;; esac
+    case $bga_mw in -*) bga_neg=1 bga_mw=${bga_mw#-} ;; +*) bga_neg= bga_mw=${bga_mw#+} ;; *) bga_neg= ;; esac
+    case $bga_mw in '' | *[!0-9]*) bga_mw=$1; return 1 ;; 0*) bga_strip_zeros "$bga_mw"; bga_mw=$bga_z ;; esac
+    if [ -n "$bga_neg" ] && [ "$bga_mw" != 0 ]; then bga_make_wrap; fi
+    [ "$bga_mw" != 0 ]
 }
 
 # bga_make_ws <value>: the value less its leading whitespace, in bga_mw, by one split on it; 1 when more follows.
@@ -837,6 +842,19 @@ bga_make_ws() {
     bga_all="$*"
     IFS=$bga_ifs
     [ "$bga_all" = "$bga_mw" ]
+}
+
+# bga_make_wrap: bga_mw, a negative's digits less leading zeros, as strtoul and then make's unsigned int read it.
+bga_make_wrap() {
+    if [ "${#bga_mw}" -gt 20 ]; then bga_mw=4294967295; return 0; fi
+    bga_hi=0 bga_lo=$bga_mw
+    if [ "${#bga_mw}" -gt 10 ]; then bga_hi=${bga_mw%??????????} bga_lo=1${bga_mw#"$bga_hi"}; fi
+    bga_lo=$((bga_lo % 10000000000))
+    if [ "${#bga_mw}" = 20 ] && { [ "$bga_hi" -gt 1844674407 ] || { [ "$bga_hi" = 1844674407 ] && [ "$bga_lo" -gt 3709551615 ]; }; }; then
+        bga_mw=4294967295
+        return 0
+    fi
+    bga_mw=$(((4294967296 - (bga_hi % 4294967296 * 1410065408 + bga_lo) % 4294967296) % 4294967296))
 }
 
 # The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
@@ -883,7 +901,7 @@ bga_run_make() {
             bga_mode=adaptive ;;
     esac
     if [ -z "$auth" ] || [ "$bga_mode" = off ] || ! bga_trusted "$auth"; then bga_make_exec "$@"; fi
-    bga_make_scan "$@"
+    bga_make_scan "$@" || bga_make_exec "$@"
     case $bga_mw in
         '' | 1) bga_make_exec "$@" ;;
         unlimited) ;;

@@ -517,9 +517,10 @@ def _makes_width(make_dir, args, work):
     )
     env = jobserver_peak.clean_env([make_dir])
     done = subprocess.run(["make", *args], cwd=work, env=env, capture_output=True, text=True, timeout=30)
-    if done.returncode:
-        return None
-    hit = re.search(r"(?:^| )-j(\d*)(?: |$)", done.stdout.partition("MF=")[2].splitlines()[0])
+    flags = done.stdout.partition("MF=")[2].splitlines()
+    if done.returncode or not flags:
+        return None  # refused, or no recipe run (`-q`, `-t`)
+    hit = re.search(r"(?:^| )-j(\d*)(?: |$)", flags[0])
     return "" if not hit else (hit[1] or "unlimited")
 
 
@@ -554,6 +555,99 @@ def test_a_width_past_the_relay_is_left_to_make_and_said(tmp_path, helper, make4
     peak, vault, rows, stderr = _build(tmp_path, helper, make44, ["-j4294967297"], mode="adaptive", jobs=4)
     assert _relayed(rows) == [] and peak == 1 and "past the relay's 999999" in stderr, (peak, rows, stderr)
     assert pool_escapes.width("make -j4294967297") is None, "make's own wrap: unknown to the classifier"
+
+
+#: UX-1563: args -> (make 4.4.1's width, None when it refuses; the wrapper's and jobs_word's read). A negative wraps
+#: mod 2^32 (UINT_MAX past 2^64, no -j at all); an empty value is refused; a long option resolves by its prefix.
+SPELLED = {
+    ("-j-4294967288",): ("8", "8"),
+    ("--jobs=-4294967288",): ("8", "8"),
+    ("-kj-18446744073709551608",): ("8", "8"),
+    ("-j-018446744073709551608",): ("8", "8"),
+    ("-j-4294967295",): ("1", "1"),
+    ("-j-4294967296",): (None, "0"),
+    ("-j-0",): (None, "0"),
+    ("-j-18446744073709551617",): ("", "4294967295"),
+    ("-j", "-4294967288"): (None, "unlimited"),
+    ("-j", ""): (None, ""),
+    ("--jobs", ""): (None, ""),
+    ("-kj", ""): (None, ""),
+    ("--jobs=",): (None, ""),
+    ("-j", "", "-j8"): (None, ""),
+    ("-junlimited", "-j4"): (None, "unlimited"),
+    ("--what", "-j8"): ("", ""),
+    ("--include", "-j8"): ("", ""),
+    ("--dir", "-j8"): (None, ""),
+    ("--fil", "-j8"): (None, ""),
+    ("--ev", "-j8"): (None, ""),
+    ("--jobserver-a", "-j8"): ("1", ""),
+    ("--mak", "Makefile", "-j3"): ("3", "3"),
+    ("--jo", "8"): (None, ""),
+    ("--assume", "x", "-j3"): (None, "3"),
+}
+
+
+@pytest.mark.parametrize("args", SPELLED, ids=repr)
+def test_a_negative_empty_or_abbreviated_spelling_is_read_as_make_reads_it(tmp_path, make44, args):
+    made, read = SPELLED[args]
+    assert _makes_width(make44, args, tmp_path) == made
+    assert _scanned(list(args)) == read == pool_escapes.jobs_word(list(args)), (_scanned(list(args)), read)
+
+
+_LONGS = re.findall(
+    r"(?:^|\s)([a-z-]+):", (WRAPPERS / "_common.sh").read_text().partition("bga_make_longs='")[2].split("'")[0]
+)
+
+
+def test_every_long_option_prefix_takes_the_next_word_as_make_does(tmp_path, make44):
+    """Each prefix of each of make 4.4.1's long options before `-j8`: where make runs, -j8 is a width to both or neither."""
+    quiet = ("help", "version", "print-data-base")  # print and exit, or print a database holding `MF=`
+    prefixes = {n[:k] for n in _LONGS for k in range(1, len(n) + 1)}
+    wrong = []
+    for prefix in sorted(p for p in prefixes if not all(n in quiet for n in _LONGS if n.startswith(p))):
+        args = [f"--{prefix}", "-j8"]
+        made = _makes_width(make44, args, tmp_path)
+        if made is not None and (made == "8") != (_scanned(args) == "8"):
+            wrong.append((prefix, made, _scanned(args)))
+    assert len(_LONGS) == 44 and not wrong, wrong
+
+
+def _wrapped(tmp_path, helper, make_dir, args):
+    """`make ARGS` through the wrapper beside a FIFO pool's auth: (rc, the MAKEFLAGS its recipe sees less the auth)."""
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    (work / "Makefile").write_text(".PHONY: all FORCE\nall:\n\t@echo 'MF=$(MAKEFLAGS)'\nFORCE:\n%: FORCE\n\t@:\n")
+    fd, auth, _ = _pool(tmp_path, "fifo")
+    env = _env(tmp_path, helper, make_dir, auth, "adaptive")
+    done = subprocess.run(["make", *args], cwd=work, env=env, capture_output=True, text=True, timeout=60)
+    os.close(fd)
+    flags = done.stdout.partition("MF=")[2].splitlines()[:1]
+    return done.returncode, [re.sub(r" ?--jobserver-auth=\S+", "", f) for f in flags], done.stderr
+
+
+@pytest.mark.parametrize("args", [["--what", "-j8"], ["--include", "-j8"], ["-j", ""], ["--jobs", ""], ["-kj", ""]])
+def test_the_wrapper_leaves_a_word_make_takes_and_a_width_make_refuses_to_make(tmp_path, helper, make44, args):
+    """Breaker F5/F6: `--what -j8` was rc 2 (its value dropped); `-j ''` ran unlimited where make refuses it."""
+    rc, flags, stderr = _wrapped(tmp_path, helper, make44, args)
+    direct = subprocess.run(
+        ["make", *args, "-f", str(tmp_path / "work" / "Makefile")],
+        cwd=tmp_path / "work",
+        env=jobserver_peak.clean_env([make44]),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert rc == direct.returncode and flags == direct.stdout.partition("MF=")[2].splitlines()[:1], (rc, flags, stderr)
+
+
+def test_a_negative_width_is_relayed_as_make_wraps_it(tmp_path, helper, make44):
+    """Breaker F2: make 4.4.1 reads `-j-4294967288` as 8 (peak 8 under a pool of 4, make's reset); relayed, 8 is a
+    ceiling."""
+    peak, vault, rows, stderr = _build(
+        tmp_path, helper, make44, ["-j-4294967288"], mode="adaptive", jobs=8, acquire_ms=50
+    )
+    assert peak <= 4 and "forced in submake" not in stderr, (peak, stderr)
+    _balanced(rows, vault, 8)
 
 
 def _traced(tmp_path, helper, make44, jargs, case="rows", **makefile):

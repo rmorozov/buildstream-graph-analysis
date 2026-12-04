@@ -110,8 +110,10 @@ _LONG_VALUED = frozenset(
 
 
 def _jval(following: str, at: int):
-    """A `-j` with no value attached takes the next word when it is all digits (make's own rule), else is unlimited."""
-    return (following, at + 1) if _DIGITS.match(following) else (UNLIMITED, at)
+    """A `-j` with no value attached takes the next word when it is all digits, or empty (make 4.4.1's own rule), else
+    is unlimited; `following` is NUL past the last word, which no argv word can be."""
+    taken = following.isascii() and (following.isdigit() or not following)
+    return (following, at + 1) if taken else (UNLIMITED, at)
 
 
 def _cluster(rest: str, following: str, at: int, found: str):
@@ -129,25 +131,56 @@ def _cluster(rest: str, following: str, at: int, found: str):
 
 
 def jobs_word(args: list) -> str:
-    """The last `-j`'s value as make's getopt reads `args` (`bga_make_scan`'s port): clustered short options
-    (`-kj4`), a value-taking one eating the next word, `--` ending them; `unlimited` for a bare one, '' for none.
-    A width reads as make 4.4.1's strtoul: C-locale whitespace, a sign, digits (`+04` -> `4`, `00` -> `0`)."""
+    """The last `-j`'s value as make 4.4.1 reads `args` (`bga_make_scan`'s port): clustered short options (`-kj4`),
+    a value-taking one eating the next word, a long option by its exact name or unambiguous prefix, `--` ending them;
+    `unlimited` for a bare one, '' for none. A value reads as strtoul: whitespace, a sign, digits (`+04` -> `4`), a
+    negative wrapped mod 2^32 (UINT_MAX past 2^64); one make refuses (empty, 0, no number) ends the read as written."""
+    # make 4.4.1's long options, `_common.sh`'s `bga_make_longs`: name -> its option (`:r`: takes the next word).
+    longs = dict(
+        re.findall(
+            r"([a-z-]+):(\S*)",
+            """always-make:B: assume-new:W:r assume-old:o:r check-symlink-times:L: debug:D: directory:C:r
+            dry-run:n: environment-overrides:e: eval:E:r file:f:r help:h: ignore-errors:i: include-dir:I:r jobs:j:
+            jobserver-auth:A:r jobserver-fds:F:r jobserver-style:Y:r just-print:n: keep-going:k: load-average:l:
+            makefile:f:r max-load:l: new-file:W:r no-builtin-rules:r: no-builtin-variables:R: no-keep-going:S:
+            no-print-directory:P: no-silent:Q: old-file:o:r output-sync:O: print-data-base:p: print-directory:w:
+            question:q: quiet:s: recon:n: shuffle:U: silent:s: stop:S: sync-mutex:M:r touch:t: trace:T: version:v:
+            warn-undefined-variables:V: what-if:W:r""",
+        )
+    )
+
+    def option(name):
+        named = {longs[n] for n in longs if n.startswith(name)}
+        return longs.get(name) or (named.pop() if len(named) == 1 else "")
+
+    def strtoul(value):
+        read = re.fullmatch(r"[ \t\n\v\f\r]*([+-]?)([0-9]+)", value)
+        if not read:
+            return value, True
+        digits = read[2].lstrip("0") or "0"
+        wrapped = str(-int(digits) % 2**32) if len(digits) <= 20 and int(digits) < 2**64 else "4294967295"
+        digits = wrapped if read[1] == "-" and digits != "0" else digits
+        return digits, digits == "0"
+
     found, at = "", 0
-    while at < len(args):
+    while at < len(args) and args[at] != "--":
         arg, at = args[at], at + 1
-        following = args[at] if at < len(args) else ""
-        if arg == "--":
-            break
-        if arg.startswith("--jobs="):
-            found = arg[len("--jobs=") :]
-        elif arg == "--jobs":
-            found, at = _jval(following, at)
-        elif arg in _LONG_VALUED:
-            at += 1
-        elif arg.startswith("-") and not arg.startswith("--"):
-            found, at = _cluster(arg[1:], following, at, found)
-    read = re.fullmatch(r"[ \t\n\v\f\r]*\+?([0-9]+)", found)
-    return (read[1].lstrip("0") or "0") if read else found
+        following, value, bare = args[at] if at < len(args) else "\0", "\0", False
+        if arg.startswith("--"):
+            name, eq, attached = arg[2:].partition("=")
+            meant, bare = option(name), not eq
+            jval = (attached, at) if eq else _jval(following, at)
+            value, at = jval if meant == "j:" else (value, at + (meant.endswith(":r") and not eq))
+        elif arg.startswith("-"):
+            value, at = _cluster(arg[1:], following, at, value)
+            bare = arg.endswith("j")
+        unread = value == "\0"
+        found, refused = (
+            (found, False) if unread else (UNLIMITED, False) if bare and value == UNLIMITED else strtoul(value)
+        )
+        if refused:
+            return found
+    return found
 
 
 def width(cmd: str, framing=None):

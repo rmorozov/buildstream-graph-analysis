@@ -65,13 +65,14 @@ There are two layers, and each one alone makes `early.py` green:
 
 The judgement: the *rows* are what is retried, never `worker.stop`. A second `Broker.stop` would settle twice.
 
-### Mutations verified red and reverted (3)
+### Mutations verified red and reverted (4)
 
 | # | mutation | reddened |
 |---|---|---|
 | A1 | guard install tried once (`range(1)`) | `test_an_interrupt_as_the_guard_is_built_still_guards_the_block`, 1 |
 | A2 | no later record (`elif False:`) | `test_a_raise_at_the_error_rows_append_leaves_the_rows_to_the_next_stop`, 1 |
 | A3 | A1 + A2 + no in-step retry | all three, including the real-signal `test_three_real_sigints_...`, 3 |
+| A4 | the entry's interrupt not re-raised (`raise early` dropped; the blind verifier's find) | `test_the_interrupt_as_the_guard_is_built_is_raised_once_the_block_ends`, 1 |
 
 The real-signal test alone stays green under A1 or A2 alone, because the other layer covers it. That is why each
 layer has its own guard.

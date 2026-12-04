@@ -124,3 +124,22 @@ def test_an_interrupt_as_the_guard_is_built_still_guards_the_block(monkeypatch):
         assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
     finally:
         signal.signal(signal.SIGINT, before)
+
+
+def test_the_interrupt_as_the_guard_is_built_is_raised_once_the_block_ends(monkeypatch):
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    real, fired, ran = shutdown._Interrupts.__init__, [], []
+
+    def interrupted(self):
+        real(self)
+        if not fired:
+            fired.append(True)
+            signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.setattr(shutdown._Interrupts, "__init__", interrupted)
+    try:
+        with pytest.raises(KeyboardInterrupt), shutdown._teardown_signals():
+            ran.append(True)  # the only interrupt is the entry's: it is the caller's, never swallowed
+        assert ran == [True]
+    finally:
+        signal.signal(signal.SIGINT, before)

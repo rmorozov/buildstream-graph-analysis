@@ -80,6 +80,7 @@ task file, which is the only place it ever lived twice.
 | UX-1583 | [a `release` on a reused key closes the newest hold in the tail and the oldest in the summary](UX-1583-a-release-on-a-reused-key-closes-the-newest-hold-in-the-tail-and-the-oldest-in-the-summary.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1584 | [a relay row costs every hold open on its key, in both readers](UX-1584-a-relay-row-costs-every-hold-open-on-its-key-in-both-readers.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1585 | [the harness never compares its ledger readers](UX-1585-the-harness-never-compares-its-ledger-readers.md) | guards | Medium | R4 | 🔴 Not Started |
+| UX-1586 | [a reused key's final row books an exit-paid hold as outstanding](UX-1586-a-reused-keys-final-row-books-an-exit-paid-hold-as-outstanding.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

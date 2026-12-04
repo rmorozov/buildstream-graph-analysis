@@ -188,7 +188,7 @@ NO_DOCUMENT_WAIVER = {
         "UX-1340, UX-1341 and UX-1344..UX-1346's Outcomes name it; the 0.6.0 release round shipped with no document",
     ),
     "174": ("2026-10-30", "UX-1352, UX-1354 and UX-1355's Outcomes name it; shipped with no document (round-175.md)"),
-    "185": ("2026-12-04", "UX-1554's Outcome names it; lane 1's round-185.md lands with its own PR"),
+    "185": ("2026-12-04", "UX-1554's Found by names it; lane 1's round-185.md lands with its own merge (round-191.md)"),
 }
 
 

@@ -8,6 +8,7 @@ own thread under faults (`tests/jobserver_harness.py`) checks the sum.
 """
 
 import ast
+import collections
 import json
 import os
 import pathlib
@@ -107,15 +108,18 @@ def _one(tmp_path, monkeypatch, **kwargs):
     )
 
 
-def test_a_failed_re_read_after_the_liveness_test_refunds_nothing(tmp_path, monkeypatch):
-    """UX-1528: the holder released between the liveness test and the failed re-read; no audit pays it."""
+@pytest.mark.parametrize("fault", ["EIO", "rotate"])
+def test_a_failed_re_read_after_the_liveness_test_refunds_nothing(tmp_path, monkeypatch, fault):
+    """UX-1528: the holder released between the liveness test and the failed re-read - unreadable, or the ledger
+    renamed away (UX-1640) - and no audit pays it."""
     harness = _one(tmp_path, monkeypatch, solo=True)
     holder = harness.spawn()
     harness.take(holder, 3)
     harness.acquire(holder)
     harness.run_to("audit", "kill")
     harness.finish_client(holder)  # release row, bytes back, exit
-    harness.run_to("audit", "open", "refresh", fault="EIO")
+    harness.run_to("audit", "open", "refresh", fault=fault)
+    harness.file_fault(harness.ledger, "create")  # a rotated ledger's path made again, empty
     harness.tick("audit")
     harness.tick("audit")  # the next clean audit reads the release row
     assert (harness.loss.get(holder.unit, 0), harness.refund.get(holder.unit, 0)) == (0, 0)
@@ -323,6 +327,7 @@ def test_1533_a_host_pid_reused_while_the_audit_refunds_it_loses_the_new_holder(
 
 def test_1534_a_vault_bound_sandbox_key_reused_whole_loses_the_dead_holder(tmp_path, monkeypatch):
     harness = _one(tmp_path, monkeypatch, elements=("a.bst", "b.bst"), unproxied=("a.bst", "b.bst"))
+    harness.kept_out -= {"UX-1534"}  # UX-1640: the walk excuses its signature; this pin judges it
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
     dead = harness.spawn("a.bst")
@@ -888,14 +893,14 @@ _SITES = {
     ("_count_tokens", "fcntl.ioctl"): (1, PAUSED),
     ("_append_row", "open"): (1, PAUSED),
     ("_read_rows", "open"): (1, PAUSED),
-    ("_read_rows", "os.fstat"): (1, "the handle `_read_rows` just opened: the walk never replaces the file"),
+    ("_read_rows", "os.fstat"): (1, "the handle `_read_rows` just opened: a file fault lands at its open"),
     ("_thread_exits", "os.close"): (1, _CLOSE),
     ("_fit_pipe", "fcntl.fcntl"): (2, _SETUP),
     ("_readable_tokens", "fcntl.ioctl"): (1, PAUSED),
     ("close_jobserver", "os.close"): (1, "the tracer's teardown: the walk's is `PoolShutdown.close`"),
     ("close_jobserver", "os.remove"): (1, "the tracer's teardown: the walk's is `PoolShutdown.close`"),
     ("PoolShutdown.close", "os.close"): (2, _CLOSE),
-    ("_fd_identity", "os.fstat"): (1, "teardown's: every worker joined, no token moves at it"),
+    ("_fd_identity", "os.fstat"): (1, "teardown's: no token moves at it; an interrupt lands at its call (UX-1640)"),
     ("read_plan_slack", "open"): (1, "the tracer's plan reader: no actor calls it"),
     ("read_plan_peak_rss", "open"): (1, "the tracer's plan reader: no actor calls it"),
     ("read_mem_available_bytes", "open"): (1, "reached only with a `peak_rss` plan: the walk grants without one"),
@@ -907,8 +912,8 @@ _SITES = {
     ("create_jobserver_proxies", "os.open"): (1, _SETUP),
     ("create_jobserver_proxies", "os.set_blocking"): (1, _SETUP),
     ("_HolderTail.refresh", "open"): (1, PAUSED),
-    ("_HolderTail.refresh", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
-    ("_HolderTail._same_file", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
+    ("_HolderTail.refresh", "os.fstat"): (1, "the handle `refresh` just opened: a file fault lands at its open"),
+    ("_HolderTail._same_file", "os.fstat"): (1, "the handle `refresh` just opened: a file fault lands at its open"),
     ("_nspid", "open"): (1, PAUSED),
     ("_scan_one", "os.stat"): (1, _UNPAUSED),
     ("_scan_one", "os.readlink"): (1, PAUSED),
@@ -967,17 +972,35 @@ def test_the_walk_interleaves_and_faults_every_paused_site(tmp_path, monkeypatch
         for site, (_count, how) in _SITES.items()
         if how in (PAUSED, UNFAULTED, _RETRIED)
     }
-    seen = {}
+    seen, landed = {}, collections.Counter()
     for seed in range(100):
         with monkeypatch.context() as patch:
-            for site, marks in jobserver_harness.walk(tmp_path / str(seed), patch, seed).sites.items():
+            harness = jobserver_harness.walk(tmp_path / str(seed), patch, seed)
+            for site, marks in harness.sites.items():
                 seen.setdefault(site, set()).update(marks)
+            if seed < 20:  # UX-1640: every new fault lands in the tier's 20 seeds
+                landed.update(harness.landed)
         short = {site: sorted(marks - seen.get(site, set())) for site, marks in wanted.items()}
         short = {site: marks for site, marks in short.items() if marks}
         if not short:
             break
     assert short == {}
+    kinds = {
+        f"{kind} {path}" for kind in ("truncate", "regrow", "rotate", "create") for path in ("ledger", "decisions")
+    }
+    kinds |= {"stop interrupt", "close interrupt", "stop again", "report", "report check"}
+    assert kinds - set(landed) == set(), "a new fault the tier's walk never lands"
     assert jobserver_harness.Harness.unfaulted == {site for site, (_n, how) in _SITES.items() if how == UNFAULTED}
+
+
+def test_an_interrupt_lands_only_on_the_thread_running_stop_or_close(tmp_path, monkeypatch):
+    """UX-1640: a SIGINT reaches the tracer's main thread, which runs stop and close - never a pool worker's."""
+    harness = _one(tmp_path, monkeypatch)
+    with pytest.raises(jobserver_harness.Stall, match="a SIGINT lands on the thread running stop or close"):
+        harness.resume("controller", "interrupt")
+    harness.begin_shutdown()
+    with pytest.raises(jobserver_harness.Stall, match="a SIGINT lands on the thread running stop or close"):
+        harness.resume("shutdown", "interrupt")  # parked at its start: no stop entered yet
 
 
 def test_a_seed_replays_step_for_step(tmp_path, monkeypatch):

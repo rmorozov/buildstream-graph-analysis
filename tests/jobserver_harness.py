@@ -146,12 +146,12 @@ def _peaks(summary):
 
 def _withholds_or_agrees(report, alone):
     """Every figure `report` gives equals `alone`'s; a None one is withheld; a group it drops, only under `unknown`."""
-    for key in (set(report) | set(alone)) - {"unknown"}:  # a reason is no figure
+    for key in (set(report) | set(alone)) - {"unknown", "unreadable"}:  # a reason is no figure
         if key in ("by_tool", "by_element"):
             mine, theirs = report.get(key), alone.get(key) or {}
             for name in set(mine or {}) | set(theirs) if mine is not None else ():
                 group, other = mine.get(name), theirs.get(name) or {}
-                if group is None and not report.get("unknown"):
+                if group is None and not (report.get("unknown") or report.get("unreadable")):
                     return False
                 if any(value is not None and other.get(field) != value for field, value in (group or {}).items()):
                     return False
@@ -379,6 +379,7 @@ class Harness:
         for name, seam in {**seams, "open": self._open}.items():
             patch_actors(mp, name, seam)
         mp.setattr(_jsonl, "open", self._open, raising=False)
+        mp.setattr(_ledger, "regular_file", self._open_regular, raising=False)  # UX-1555: the report's one open
 
     def _me(self):
         return self._by_ident.get(threading.get_ident())
@@ -671,6 +672,28 @@ class Harness:
         if "a" in mode:
             self._complete_torn(str(path))  # O_APPEND: an append waits for the row already being written
         return builtins.open(path, mode, *args, **kwargs)
+
+    def _open_regular(self, path, flags):
+        """`LedgerRows`' one open (UX-1555): a site like `_open`'s; the report's snapshot is the fd's bytes up to
+        the size it pins, read at the open - every pass reads those bytes or counts a failure."""
+        frame = sys._getframe(1)
+        report = self._me() is not None and self._me().name == "report" and str(path) == self.ledger
+        if fault := self._park("open", frame, path=str(path)):
+            if fault in FILE_FAULTS:
+                self.file_fault(str(path), fault)
+            else:
+                if report:
+                    self.snapshots.append((None, self.gen.get(self.ledger, 0)))
+                _raise("EIO")
+        try:
+            fd = _jsonl.regular_file(path, flags)
+        except FileNotFoundError:
+            if report:  # no file: a pass that reads nothing, as `LedgerRows` reads it
+                self.snapshots.append((b"", self.gen.get(self.ledger, 0)))
+            raise
+        if report:
+            self.snapshots.append((os.pread(fd, os.fstat(fd).st_size, 0), self.gen.get(self.ledger, 0)))
+        return fd
 
     def file_fault(self, path, kind):
         """`truncate` to 0 (same inode); `rotate`, renamed away - the path missing until `create` or a writer's

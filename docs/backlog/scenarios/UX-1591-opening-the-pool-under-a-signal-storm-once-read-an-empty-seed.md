@@ -1,6 +1,6 @@
 # UX-1591: opening the pool under a signal storm once read an empty seed
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** none | **Found by:** the round-186 breaker (`poolspam.py`, first version), 1 occurrence | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** none | **Found by:** the round-186 breaker (`poolspam.py`, first version), 1 occurrence; perhaps also CI on #368 at `83aff22a2` (no storm: `test_the_leak_example_refunds_only_the_dead_holder.py::test_the_capture_audits_the_dead_holder_with_or_without_a_broker[1]` read `EAGAIN` from the seed, run 47302281332; green on re-run, same cause unconfirmed) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — suspect, unreproduced
 

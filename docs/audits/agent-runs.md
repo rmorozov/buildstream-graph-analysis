@@ -1150,6 +1150,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 191 | breaker | opus-5-5 | UX-1640 breaker pass 1; UX-1643..UX-1646 filed | 172784 | unknown | 1052 s | unknown | filed UX-1643..UX-1646 | — |
 | 191 | breaker | opus-5-5 | UX-1640 breaker pass 2; UX-1647 filed | 101434 | unknown | 171 s | unknown | filed UX-1647 | — |
 | 191 | closer | haiku-5-5 | round 191 close: UX-1510, UX-1640 | ~60000 (estimate) | ~27 (estimate) | ~30 m (estimate) | unknown | rows moved, ledger rows, round-191 document | estimated by the closer, not measured; no transcripts found, so the rows are hand-written, as round 184 was |
+| 186 | breaker | opus-5-5 | breaker pass 6: the forwarding fix on 83aff22a2 | 237k | 32 | 13 m | unknown | 2: a storm-only mask leak with a second thread alive (38 of 80000), UX-1649; the harness interrupts a non-main actor (6 of 120 seeds), UX-1648 | filed after the merge; no pass 7 under the steward's one-pass rule |
 | 188 | breaker | opus-5-5 | breaker pass 4 on 77f3c17ff | 73.9k | 45 | 449 s | unknown | 1 low failure, fixed by the session | a refused getrandom left errno set at main |
 | 188 | triager | sonnet-5-5 | PR 369 test (3.12) red | 17.5k | 3 | 19 s | unknown | 2 real | census list missed the exec family; review cadence 27 of 25 |
 
@@ -1164,7 +1165,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and thirty rows already say: a researcher that reads a document
+What the one thousand one hundred and thirty-one rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

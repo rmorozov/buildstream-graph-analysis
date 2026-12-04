@@ -34,6 +34,12 @@ static void at(int d, int n) { for (int i = 0; i < n; i++) close(openat(d, "r1",
 static volatile int stop;
 static long spun;
 static void *spin(void *arg) { for (; !stop; spun++) o("r1"); return arg; }
+static void *vforker(void *arg) {
+    pid_t c = vfork();
+    if (c == 0) { o("c1"); _exit(0); }
+    waitpid(c, NULL, 0);
+    return arg;
+}
 int main(int argc, char **argv) {
     const char *mode = argv[1];
     printf("pid=%d\n", (int)getpid());
@@ -67,6 +73,15 @@ int main(int argc, char **argv) {
         pthread_join(t, NULL);
         printf("made=%ld\n", spun + 900);
         return 0;
+    }
+    if (!strcmp(mode, "threadvfork")) { /* a worker, not the leader, vforks; its child opens c1, then main execs */
+        o("r1");
+        pthread_t t;
+        pthread_create(&t, NULL, vforker, NULL);
+        pthread_join(t, NULL);
+        char *a[] = {"/bin/true", NULL};
+        execv(a[0], a);
+        return 127;
     }
     if (!strcmp(mode, "vforked")) { /* a fork child vforks first; its vfork child opens 1, it 2 */
         o("r1");
@@ -194,6 +209,12 @@ def test_a_vfork_child_leaves_a_threaded_parents_window_alone(built, tmp_path):
 
     # The vfork children record into their parent's window, racing its thread: main loses 0.7% that way.
     assert opens["processes"] == 1 and opens["relative"] >= 0.9 * made, (opens["processes"], opens["relative"], made)
+
+
+def test_a_worker_threads_vfork_child_records_into_its_parents_window(built, tmp_path):
+    _kind, hook, program = built
+    paths = _opens(hook, [program, "threadvfork"], tmp_path)["paths"]
+    assert {str(tmp_path / "r1"), str(tmp_path / "c1")} <= set(paths), sorted(paths)
 
 
 def test_a_daemon_records_its_parents_opens_and_its_own(built, tmp_path):

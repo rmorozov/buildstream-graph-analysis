@@ -107,8 +107,12 @@ this row 0.080 s and 0.116 s. An intact page costs no syscall.
 - Codex on `2b37f8695`: where `kcmp` is missing (ENOSYS on its host), that answer was unknown. The page build
   then took the window in a vfork grandchild, and the pid-only build never took it (7 red there). The parent's
   `/proc/<ppid>/stat` now answers instead, since a vfork parent waits in state D. `-DHOOK_NO_KCMP` builds that host.
+- Codex on `dc7231135`: the vfork caller can be a worker thread, while the leader that `/proc/<ppid>/stat` reads is
+  in S. Without `kcmp` a worker's vfork child then took the window, and its open was lost at main's exec. Every
+  task in `/proc/<ppid>/task` is read now (raw `getdents64`, no malloc in a vfork child), and any thread in D
+  means shared.
 
-### Mutations verified red and reverted (12)
+### Mutations verified red and reverted (13)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -123,7 +127,8 @@ this row 0.080 s and 0.116 s. An intact page costs no syscall.
 | B2 | the page's test without `kcmp` | the vfork-first child (`page`), both tails, 2 |
 | B3 | `c68602f59`'s test: a wiped page or another pid | the threaded parent's vfork children (`page`), 1 |
 | C1 | no `/proc` fallback: Codex's host | the no-kcmp builds' vfork-first, dirfd, subshell and clone cases, 7 |
-| C2 | the parent's state never read as a vfork wait | the no-kcmp builds' vfork cases, 3 |
+| C2 | no parent thread read as a vfork wait | the no-kcmp builds' vfork cases and the worker's, 4 |
+| C3 | the leader's state alone (`dc7231135`) | the worker thread's vfork child (`pid-only-no-kcmp`), 1 |
 
 A4 first survived: with C2's one open and P's two, the max (3) equals the sum. P now opens two more after its
 child, so the sum is 5 and the max 4. The `g_in_hook` hold has no guard: reaching it takes gdb at a source line.

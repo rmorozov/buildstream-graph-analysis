@@ -1005,8 +1005,23 @@ static void write_open_record(void) {
 #ifndef KCMP_VM
 #define KCMP_VM 1
 #endif
+/* 1 when the parent's /proc/<pid>/task/<tid>/stat reads state D (a vfork caller waits there), 0 when not. */
+static int task_waits(pid_t parent, const char *tid) {
+    char path[96], stat[512];
+    snprintf(path, sizeof(path), "/proc/%d/task/%s/stat", (int)parent, tid);
+    int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return -1;
+    }
+    ssize_t n = read(fd, stat, sizeof(stat) - 1);
+    close(fd);
+    char *state = n > 0 ? (stat[n] = '\0', strrchr(stat, ')')) : NULL;
+    return state != NULL && state[1] == ' ' && state[2] != '\0' ? state[2] == 'D' : -1;
+}
+
 /* 1 when this process shares its parent's memory (a vfork child), 0 when not, -1 when nothing can say. kcmp first;
- * without it (no CONFIG_CHECKPOINT_RESTORE, gVisor) the parent's state: a vfork parent waits in D until exec or exit. */
+ * without it (no CONFIG_CHECKPOINT_RESTORE, gVisor) the parent's threads: the vfork caller waits in D until exec or
+ * exit, and it need not be the leader, so any thread in D reads as shared. No malloc: a vfork child shares the heap. */
 static int shares_parents_memory(void) {
     int saved = errno, shares = -1;
     pid_t parent = getppid();
@@ -1015,16 +1030,32 @@ static int shares_parents_memory(void) {
     shares = same == 0 ? 1 : same > 0 ? 0 : -1;
 #endif
     if (shares < 0 && parent > 0) {
-        char path[48], stat[512];
-        snprintf(path, sizeof(path), "/proc/%d/stat", (int)parent);
-        int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
-        if (fd >= 0) {
-            ssize_t n = read(fd, stat, sizeof(stat) - 1);
-            close(fd);
-            char *state = n > 0 ? (stat[n] = '\0', strrchr(stat, ')')) : NULL;
-            if (state != NULL && state[1] == ' ' && state[2] != '\0') {
-                shares = state[2] == 'D';
+        char path[48];
+        snprintf(path, sizeof(path), "/proc/%d/task", (int)parent);
+        int dir = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (dir >= 0) {
+            char buf[4096];
+            long n;
+            int seen = 0, waits = 0;
+            while (!waits && (n = syscall(SYS_getdents64, dir, buf, sizeof(buf))) > 0) {
+                for (long at = 0; at < n && !waits;) {
+                    struct {
+                        uint64_t ino;
+                        int64_t off;
+                        unsigned short reclen;
+                        unsigned char type;
+                        char name[];
+                    } *entry = (void *)(buf + at);
+                    at += entry->reclen;
+                    if (entry->name[0] >= '0' && entry->name[0] <= '9') {
+                        int state = task_waits(parent, entry->name);
+                        seen |= state >= 0;
+                        waits = state == 1;
+                    }
+                }
             }
+            close(dir);
+            shares = waits ? 1 : seen ? 0 : -1;
         }
     }
     errno = saved;

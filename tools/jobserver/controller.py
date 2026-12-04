@@ -9,7 +9,9 @@ import time
 from typing import Optional
 
 from ._io import (
+    _ACQUIRES,
     _CGROUP_ROOT,
+    _ERASED,
     _FORGOTTEN,
     _MEMINFO_PATH,
     _OUTLIVED,
@@ -20,6 +22,7 @@ from ._io import (
     _UNCOUNTED,
     _UNREAD,
     _UNTAILED,
+    _acquires_landed,
     _append_row,
     _count_tokens,
     _dead_and_live,
@@ -32,7 +35,7 @@ from ._io import (
     read_psi_some_avg10,
 )
 from ._jsonl import regular_file
-from .audit import _forgotten_fields, _gone_holders, _holder_fields, _HolderTail, _refills_by_cause
+from .audit import _erased, _forgotten_fields, _gone_holders, _holder_fields, _HolderTail, _refills_by_cause
 from .memory import MemoryGate, read_build_memory
 
 #: Bound by `bst_native_build_tracer` right after it defines its own
@@ -220,6 +223,7 @@ class PoolController:
         self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
         if ledger_path:
             open(ledger_path, "w", encoding="utf-8").close()  # truncate/create
+            open(ledger_path + _ACQUIRES, "w", encoding="utf-8").close()  # UX-1643: its writers' count, from 0
         if self._holders is not None:
             self._holders.refresh()  # UX-1643: the tail knows the inode from its start, so a rotate is a cut
         os.set_blocking(fd, False)  # a withdrawal must never block on a client
@@ -472,6 +476,7 @@ class PoolController:
         if not self.ledger_path or self._holders is None:
             return
         vault = _count_tokens(self.fd) if self.stopped and not self._peer_unknown else None
+        landed = _acquires_landed(self.ledger_path)  # UX-1643: before the tail, so every byte counted is a row it reads
         holders = None if vault is None else self._holders.refresh()  # a refill whose row was refused stays closed
         if not self.broker_owns_audit:  # UX-1536: the verdict's owner names the ledger lines it lost
             _log_malformed(self, "ledger", self._holders.lost)
@@ -485,6 +490,7 @@ class PoolController:
         debt, outstanding = (None, None) if holders is None else _dead_and_live(holders, self._dead_unpaid)
         surplus = max(self.surplus_max, vault - self.pool)  # UX-1512 review: a vault read above the pool is a mint
         forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
+        erased = {} if holders is None else _erased(self._holders, landed)  # a tail read short counts no erasure
         row = {
             "event": "final",
             "source": "controller",
@@ -498,10 +504,17 @@ class PoolController:
             "refills": _refills_by_cause(self.ledger_path)[0],
             "surplus": surplus,
             "balanced": None
-            if outstanding is None or self.broker_owns_audit or forgotten
+            if outstanding is None or self.broker_owns_audit or forgotten or erased
             else vault + outstanding == self.pool and not surplus,
-            "unknown": _BROKERS_VERDICT if self.broker_owns_audit else _FORGOTTEN if forgotten else None,
+            "unknown": _BROKERS_VERDICT
+            if self.broker_owns_audit
+            else _FORGOTTEN
+            if forgotten
+            else _ERASED
+            if erased
+            else None,
             **forgotten,
+            **erased,
             "idle_token_s": round(self.idle_token_s, 3),
             "vault_empty_s": round(self.vault_empty_s, 3),
             "sampled_s": round(self.sampled_s, 3),

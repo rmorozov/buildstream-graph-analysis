@@ -1,8 +1,8 @@
 # UX-1643: a holder whose acquire row is erased before any tail reads it leaves a balanced:False final row with an unexplained shortfall and no reason
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1640` | **Found by:** the round-191 breaker on bfe589739 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1640` | **Found by:** the round-191 breaker on bfe589739 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_an_acquire_erased_before_any_read_leaves_the_books_unknown.py`
+**Guard:** `tests/unit/test_an_acquire_erased_before_any_read_leaves_the_books_unknown.py`, `tests/unit/test_each_breaker_find_replays_under_the_harness.py::test_1643_an_acquire_truncated_before_any_tail_read_it_is_counted_erased`
 
 ## Motivation
 
@@ -41,56 +41,59 @@ A tail that read the acquire and started over (`UX-1642`). Recovering the erased
 
 Both `test_1643_*` cases flip from pins to guards, and the walk with `UX-1643` released is green over seeds 0-999.
 
-## Outcome
+## Outcome (round 196, 2026-12-04) — 🟢 Done
 
-**PARTIAL close. The row stays open: the truncate cases are not closed.**
-
-Closed (rotate): the controller's tail reads the ledger it creates, so a rotate before the first read is another
-inode, a cut; the broker's final row reads unknown when the controller's row it extends carries `restarted`.
-Open (truncate): a truncate that leaves the file at the size the tail already read (0 at construction) erases an
-unread acquire with no trace in size, inode or the bytes before the offset; the final row reads `balanced: false`
-with a shortfall nothing names. The `mtime` check in `_HolderTail._same_file` was removed (UX-1642 review 4): it
-restarted the tail on a healthy append-only ledger (`mtime` moves before size) and, on an ENOSPC-refused append,
-re-refunded a dead holder. A header row was refused: it failed 17 standing guards. Untried: a write counter the
-writers keep beside the ledger.
+**Premise:** held — a truncate to the size the tail had read (0 before its first read) erases an unread acquire, and
+the final row read `balanced: false` naming nothing. Round 187 closed rotate (a restart); this closes truncate.
 
 ### The gap, measured
 
 ```text
-$ python3 p1643.py   # dead wrapper took 2, its acquire appended, truncated or rotated, no read before; stop - at 1a2173837
-controller truncate {'vault': 2, 'pool': 4, 'outstanding': 0, 'balanced': False, 'unknown': None, 'restarted': None}
-controller rotate {'vault': 2, 'pool': 4, 'outstanding': 0, 'balanced': False, 'unknown': None, 'restarted': None}
-broker truncate {'vault': 2, 'pool': 4, 'outstanding': 0, 'balanced': False, 'unknown': None, 'restarted': None}
-broker rotate {'vault': 2, 'pool': 4, 'outstanding': 0, 'balanced': False, 'unknown': None, 'restarted': None}
+$ python3 p1643.py   # dead wrapper took 2; `truncate`: its acquire appended, ledger truncated to 0, no read before; at 02686548
+controller truncate {'vault': 2, 'pool': 4, 'balanced': False, 'unknown': None, 'erased': None}
+controller none {'vault': 2, 'pool': 4, 'balanced': False, 'unknown': None, 'erased': None}
+broker truncate {'vault': 2, 'pool': 4, 'balanced': False, 'unknown': None, 'erased': None}
+broker none {'vault': 2, 'pool': 4, 'balanced': False, 'unknown': None, 'erased': None}
+$ python3 -m tests.jobserver_harness 974 975 --release UX-1643
+974 Violation: a controller final row names 0 of a 4 shortfall
 ```
 
-### The close, measured (rotate only)
+The erased row (`truncate`) and a token taken with no row (`none`) read the same: nothing in the file tells them apart.
+
+### After
 
 ```text
-$ python3 p1643.py   # this commit, mtime check removed
-controller truncate {'vault': 2, 'pool': 4, 'outstanding': 0, 'balanced': False, 'unknown': None, 'restarted': None}
-controller rotate {'vault': 2, 'pool': 4, 'outstanding': 0, 'balanced': None, 'unknown': '...: its holders are uncounted', 'restarted': 1}
-broker truncate {'vault': 2, 'pool': 4, 'outstanding': 0, 'balanced': False, 'unknown': None, 'restarted': None}
-broker rotate {'vault': 2, 'pool': 4, 'outstanding': 0, 'balanced': None, 'unknown': '...: its holders are uncounted', 'restarted': 1}
-$ python3 p1642.py   # the verifier's seed-259 order: tail reads the empty ledger, acquire lands, truncate to 0
-{'pool': 4, 'vault': 2, 'debt': 0, 'outstanding': 0, 'balanced': False, 'unknown': None, 'restarted': None}
-$ python3 -m pytest -q tests/unit/test_an_acquire_erased_before_any_read_leaves_the_books_unknown.py
-4 passed in 0.30s     # with the truncate cases, before the mtime check was removed
+$ python3 p1643.py   # this commit
+controller truncate {'vault': 2, 'pool': 4, 'balanced': None, 'unknown': 'the ledger lost acquire rows its writers counted: its holders are uncounted', 'erased': 1}
+controller none {'vault': 2, 'pool': 4, 'balanced': False, 'unknown': None, 'erased': None}
+broker truncate {'vault': 2, 'pool': 4, 'balanced': None, 'unknown': '...counted: its holders are uncounted', 'erased': 1}
+broker none {'vault': 2, 'pool': 4, 'balanced': False, 'unknown': None, 'erased': None}
+$ python3 -m tests.jobserver_harness A B   # kept_out now empty; four runs
+0 red of 250 (x4: 0-1000)   0 red of 750 (1000-1750, 2500-3250, 3250-4000)   1 red of 750 (1750-2500: seed 2356)
 ```
 
-`mtime` resolution on this host's ext4: 20000 appends gave 20000 distinct `st_mtime_ns`.
+Every writer of a landed `acquire` row appends one byte to `<ledger>.acquires` (`_io._count_acquire`, `token.c`
+`count_acquire`); the controller reads that count before its last tail read, and a count above the rows parsed, with
+no restart, is `erased`. The broker's row reads the controller's. Seed 2356 reds identically at `02686548` (a books
+sum, not a final row): filed as `UX-1730`.
 
-### Mutations
+### Mutations verified red and reverted (5)
 
-| mutation | reddened | run |
+| # | mutation | reddened |
 |---|---|---|
-| `controller.py`: drop the tail's read at construction | controller rotate, broker rotate | rotate cases fail |
-| `broker.py`: `cut = forgotten` (the controller's `restarted` ignored) | broker rotate | 1 failed |
-| `if self.outstanding` gate returns (`test_a_restart_with_no_holder_open_still_makes_the_books_unknown`, rotate) | that guard | 1 failed, 6 passed |
-| a second `fstat` in `refresh` (UX-1646 guard now counts 2 looks at the opened fd) | the UX-1646 guard | 1 failed |
+| A1 | `_append_row` writes no count | `[truncate-controller]`, `[truncate-broker]`: 2 failed |
+| A2 | `token.c` writes no count | `test_the_real_helper_counts_each_acquire_row_it_landed`: 1 failed |
+| A3 | `_erased` returns `{}` | both truncate cases and the harness pin: 3 failed |
+| A4 | broker `erased = False` | `[truncate-broker]`: 1 failed |
+| A5 | `_acquires_landed` follows a link (`os.stat`) | `test_a_link_planted_at_the_count_is_no_count`: 1 failed |
 
-The `[*-truncate]` cases relied on `mtime` and are dropped. A broker tail read at construction was tried and dropped:
-no case reddened without it.
+`test_a_token_taken_with_no_row_still_reads_unbalanced` is the opposite direction: it holds `false` for `none`.
+A5 is the round-196 breaker's find (a planted link read 4999 erased). A broker term reading its own tail's count survived every mutation (a truncate after the controller's row erases that
+row, so `pool` is unknown first) and was dropped.
 
-**Deviation.** Truncate cases stay open (`balanced: False`, `restarted: None`); only rotate is closed. The first
-commit's "4 failed" and "4 passed" for all four cases no longer hold.
+### Deviation from the Required Fix
+
+Withholding on any unexplained shortfall reddened 4 standing guards (`test_a_token_an_unlogged_client_kept_unbalances_the_books`,
+`test_a_release_row_whose_bytes_never_went_back_reads_unbalanced` x2, the pin): a token taken with no row must read
+`false` (`UX-1462`). The verdict is withheld only for a counted erasure. `_common.sh` writes no count (its rows carry
+`tokens: 0`); a count that reads low is never an erasure.

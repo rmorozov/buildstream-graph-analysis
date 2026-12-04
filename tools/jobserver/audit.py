@@ -44,6 +44,7 @@ class _HolderTail:
         self.forgotten: dict[tuple, dict] = {}  # UX-1642: per holder, open when a replaced ledger restarted the tail
         self.torn = False  # UX-1536 review: the last read ended inside a line, which a stop's own row would glue
         self.restarts = 0  # UX-1642 review: every start over - a row landed after the last read is lost with it
+        self.acquire_rows = 0  # UX-1643: every `acquire` row parsed since the last start, against its writers' count
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         try:
@@ -87,14 +88,23 @@ class _HolderTail:
     def _restart(self) -> None:
         self._forget()
         self.offset, self.last_line, self.last_end, self.outstanding, self.holds = 0, b"", 0, {}, {}
-        self.acquires, self._dropping = 0, False
+        self.acquires, self.acquire_rows, self._dropping = 0, 0, False
 
     def _state(self) -> tuple:
-        books = (dict(self.outstanding), dict(self.holds), self.acquires)
+        books = (dict(self.outstanding), dict(self.holds), self.acquires, self.acquire_rows)
         return (self.offset, self.last_line, self.last_end, *books, self.malformed)
 
     def _restore(self, state: tuple) -> None:
-        self.offset, self.last_line, self.last_end, self.outstanding, self.holds, self.acquires, self.malformed = state
+        (
+            self.offset,
+            self.last_line,
+            self.last_end,
+            self.outstanding,
+            self.holds,
+            self.acquires,
+            self.acquire_rows,
+            self.malformed,
+        ) = state
 
     def _take(self, carry: list[bytes], chunk: bytes) -> None:
         """Apply the complete rows of `carry` and `chunk`; a half-written last row waits for its newline in `carry`.
@@ -163,6 +173,7 @@ class _HolderTail:
             return
         try:
             event = row["event"]
+            self.acquire_rows += event == "acquire"
             key = _row_key(row)
             relay = "subpool" in row or row.get("tool") == "dtlto"  # UX-1651: one token a row
             tokens = int(row["tokens"]) if event == "acquire" or relay and event == "release" else 0
@@ -277,6 +288,13 @@ def _less_newest(holds: list, tokens: int) -> list:
 def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int, str]]:
     """`_HolderTail`'s holders, read once from the start of `ledger_path`."""
     return _HolderTail(ledger_path).refresh() or {}
+
+
+def _erased(holders: _HolderTail, landed: int) -> dict:
+    """UX-1643: `erased`, the `acquire` rows its writers counted (`landed`, read before the tail) that it never
+    parsed - a truncate to the size it had read erases a row and leaves no trace in the file."""
+    erased = landed - holders.acquire_rows
+    return {"erased": erased} if erased > 0 and not holders.restarts else {}
 
 
 def _forgotten_fields(holders: _HolderTail) -> dict:

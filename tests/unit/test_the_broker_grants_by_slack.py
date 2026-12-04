@@ -217,7 +217,15 @@ class TestLeaks:
         assert _readable(proxy_fds["a"]) == 2, "the dead holder's tokens go back to its proxy"
         leaked = _leaked_rows(ledger)
         assert len(leaked) == 1
-        assert leaked[0] == {"event": "leaked", "element": "a", "pid": dead_pid, "tokens": 2, "t": leaked[0]["t"]}
+        assert leaked[0] == {
+            "event": "leaked",
+            "element": "a",
+            "pid": dead_pid,
+            "tokens": 2,
+            "t": leaked[0]["t"],
+            "seq": 1,
+            "of": "",
+        }
         assert broker.leaks == 1
         assert broker.tokens_refilled == 2
 
@@ -261,6 +269,8 @@ class TestLeaks:
             "tokens": 2,
             "element": None,
             "t": leaked[0]["t"],
+            "seq": 1,  # UX-1533: the acquire it closes
+            "of": "",  # UX-1552: its holds' element
         }
 
 
@@ -301,6 +311,8 @@ class TestExclusiveAudit:
             "tokens": 1,
             "element": None,
             "t": rows[0]["t"],
+            "seq": 1,
+            "of": "",
         }
 
 

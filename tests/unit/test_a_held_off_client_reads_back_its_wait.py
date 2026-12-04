@@ -101,14 +101,98 @@ static int bga_monotonic_near_a_wrap(clockid_t id, struct timespec *ts)
 #define long int
 """
 )
-#: `int64_t` as `long long`, not `long`, as on i686 and armv7l: a 64-bit value printed `%ld` fails -Wformat.
+#: UX-1557: every `stat` and `fstat` reads `st_ino` 2**32 past the kernel's, so a 32-bit print drops a word.
+HIGH_INO = """static int bga_high_fstat(int fd, struct stat *st)
+{
+    int r = fstat(fd, st);
+    if (r == 0)
+        st->st_ino += (ino_t)1 << 32;
+    return r;
+}
+static int bga_high_stat(const char *path, struct stat *st)
+{
+    int r = stat(path, st);
+    if (r == 0)
+        st->st_ino += (ino_t)1 << 32;
+    return r;
+}
+#define fstat(fd, st) bga_high_fstat(fd, st)
+#define stat(path, st) bga_high_stat(path, st)
+"""
+#: `printf`'s side of LONG32: `%ld` reads an `int`'s 32 bits, the 64-bit macros are `ll`; without it a cast to a
+#: 32-bit `long` still reaches x86_64's `%lu` as a whole register.
+PRINTF32 = """#undef PRId64
+#define PRId64 "lld"
+#undef PRIu64
+#define PRIu64 "llu"
+static inline const char *bga_format32(const char *f, char *out, size_t n)
+{
+    size_t o = 0;
+    while (*f && o + 3 < n) {
+        char c = *f++;
+        out[o++] = c;
+        if (c != '%')
+            continue;
+        if (*f == '%') {
+            out[o++] = *f++;
+            continue;
+        }
+        while (*f && strchr("-+ #0123456789.*", *f) && o + 3 < n)
+            out[o++] = *f++;
+        if (f[0] == 'l' && f[1] == 'l') {
+            out[o++] = *f++;
+            out[o++] = *f++;
+        } else if (f[0] == 'l') {
+            f++;
+        }
+    }
+    out[o] = 0;
+    return out;
+}
+static inline int bga_snprintf32(char *s, size_t n, const char *f, ...)
+{
+    char g[512];
+    va_list ap;
+    va_start(ap, f);
+    int r = vsnprintf(s, n, bga_format32(f, g, sizeof g), ap);
+    va_end(ap);
+    return r;
+}
+static inline int bga_printf32(const char *f, ...)
+{
+    char g[512];
+    va_list ap;
+    va_start(ap, f);
+    int r = vprintf(bga_format32(f, g, sizeof g), ap);
+    va_end(ap);
+    return r;
+}
+#define snprintf bga_snprintf32
+#define printf bga_printf32
+"""
+HOOK_C = REPO / "tools/native_trace/hook.c"
+#: Every header `hook.c` reads, then `long` as 32 bits and `HIGH_INO`: the hook under the LONG32 model.
+HOOK_LONG32 = (
+    "#define _GNU_SOURCE\n"
+    + "".join(line + "\n" for line in HOOK_C.read_text(encoding="utf-8").splitlines() if line.startswith("#include <"))
+    + "#define long int\n"
+    + PRINTF32
+    + HIGH_INO
+)
+#: `int64_t` and `uint64_t` as `long long`, not `long`, as on i686 and armv7l: a 64-bit value printed `%ld`, or
+#: an `(unsigned long)` in a `PRIu64` slot (UX-1557), fails -Wformat.
 INT64_LL = (
     HEADERS
     + """#undef PRId64
 #define PRId64 "lld"
+#undef PRIu64
+#define PRIu64 "llu"
+#undef PRIx64
+#define PRIx64 "llx"
 #undef INT64_C
 #define INT64_C(c) c##LL
 #define int64_t long long
+#define uint64_t unsigned long long
 """
 )
 #: The prebuilt's warnings (`prebuilt.token_argv`), a format mismatch an error.
@@ -238,6 +322,38 @@ def test_a_gate_49_7_days_old_reads_stale_where_long_is_32_bits(tmp_path_factory
     assert line[1] == "stale" and abs(int(line[3]) - (2**32 + 300)) < 60_000, out
 
 
+def test_a_64_bit_inode_prints_whole_in_the_relay_and_the_hook_where_long_is_32_bits(tmp_path):
+    """UX-1557: `check`'s fifo, a relay's `subpool` and the hook's `jsauth` print `dev:ino` whole, and agree."""
+    (tmp_path / "token").mkdir()
+    helper = _built_with(tmp_path / "token", LONG32 + PRINTF32 + HIGH_INO)
+    prelude, hook = tmp_path / "hook.h", tmp_path / "hook.so"
+    prelude.write_text(HOOK_LONG32, encoding="utf-8")
+    cc, why = prebuilt.compiler()
+    assert cc is not None, why
+    argv = [*cc, "-shared", "-fPIC", "-O2", "-include", str(prelude), "-o", str(hook), str(HOOK_C), "-ldl"]
+    built = subprocess.run(argv, capture_output=True)
+    assert built.returncode == 0, built.stderr.decode(errors="replace")
+    vault, ledger, log = tmp_path / "vault", tmp_path / "ledger.jsonl", tmp_path / "trace.log"
+    os.mkfifo(vault)
+    fd = os.open(vault, os.O_RDWR | os.O_NONBLOCK)
+    os.write(fd, b"+" * CAP)
+    whole = f"{os.stat(vault).st_dev}:{os.stat(vault).st_ino + 2**32}"
+    env = {"PATH": os.environ["PATH"], "MAKEFLAGS": f"-j4 --jobserver-auth=fifo:{vault}", "BST_TRACE_ELEMENT": "e.bst"}
+    env.update(BST_TRACE_JOBSERVER_LEDGER=str(ledger), BST_TRACE_LOG=str(log), LD_PRELOAD=str(hook))
+    try:
+        checked = subprocess.run([helper, "check"], env=env, capture_output=True, text=True, check=False).stdout
+        assert subprocess.run(["/bin/true"], env=env, check=False).returncode == 0
+        assert subprocess.run([helper, "relay", "2", "--mode", "ceiling", "--", "/bin/true"], env=env).returncode == 0
+    finally:
+        os.close(fd)
+    assert f"fifo\t{whole}\n" in checked, checked
+    auths = re.findall(r" jsauth=(\S+)@(\d+:\d+) ", log.read_text())
+    assert (f"fifo:{vault}", whole) in auths, auths
+    (subpool,) = {row["subpool"] for row in read_jobserver_ledger(str(ledger)) if "subpool" in row}
+    relayed = [ident for word, ident in auths if not word.startswith("fifo:")]
+    assert relayed == [subpool] and int(subpool.split(":")[1]) >= 2**32, (relayed, subpool)
+
+
 def test_a_clock_gone_back_writes_no_wait_rather_than_zero(tmp_path):
     """Breaker, UX-1517: a negative difference is no measurement; the row lands, its wait unmeasured, never 0 s."""
     helper = _built_with(tmp_path, BACK)
@@ -259,13 +375,15 @@ def test_a_clock_gone_back_writes_no_wait_rather_than_zero(tmp_path):
     assert (waits["unmeasured"], waits["by_element"]) == (1, {}), waits
 
 
-def test_every_64_bit_value_is_printed_as_one_where_int64_is_long_long(tmp_path):
+@pytest.mark.parametrize("source", [TOKEN_C, HOOK_C], ids=["token", "hook"])
+def test_every_64_bit_value_is_printed_as_one_where_int64_is_long_long(tmp_path, source):
     """Breaker, UX-1517: x86_64's `int64_t` is `long`, so `%ld` passes here and misprints on i686 and armv7l."""
     header = tmp_path / "int64ll.h"
-    header.write_text(INT64_LL, encoding="utf-8")
+    includes = [line for line in source.read_text(encoding="utf-8").splitlines() if line.startswith("#include <")]
+    header.write_text("#define _GNU_SOURCE\n" + "\n".join(includes) + "\n" + INT64_LL, encoding="utf-8")
     cc, why = prebuilt.compiler()
     assert cc is not None, why
-    checked = subprocess.run([*cc, *FORMAT_FLAGS, "-include", str(header), str(TOKEN_C)], capture_output=True)
+    checked = subprocess.run([*cc, *FORMAT_FLAGS, "-include", str(header), str(source)], capture_output=True)
     assert checked.returncode == 0, checked.stderr.decode(errors="replace")
 
 

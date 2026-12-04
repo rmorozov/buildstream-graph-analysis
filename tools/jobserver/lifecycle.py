@@ -17,7 +17,7 @@ from .admission import AdmissionBroker
 from .audit import AUDITED_ENV, wrapper_audit_owned
 from .broker import Broker
 from .controller import PoolController
-from .shutdown import PoolShutdown
+from .shutdown import PoolShutdown, _teardown_signals
 
 
 def _create(elements: dict, directory: str, into: dict) -> None:
@@ -82,7 +82,21 @@ class Pool:
         return self
 
     def __exit__(self, _kind, error, _trace) -> bool:
-        self._close(error)
+        early, began = None, []
+        for _ in range(3):  # UX-1535: an interrupt before the guard is in place lets the close start again
+            try:
+                with _teardown_signals():  # no signal falls between the fds forgotten and the fds closed
+                    began.append(True)
+                    self._close(error)
+                break
+            except BaseException as raised:
+                if began and early is not None and not isinstance(raised, KeyboardInterrupt):
+                    raise early from raised  # the interrupt is the caller's, whatever the close raised
+                if began:
+                    raise
+                early = early or raised
+        if early is not None:
+            raise early
         return False
 
     def _dir(self, name: str) -> str:
@@ -126,9 +140,15 @@ class Pool:
         return self._teardown
 
     def stop(self) -> PoolStopped:
-        self._shutdown().stop()
-        if self._stopped is None:
-            self._stopped = self._snapshot()
+        try:
+            self._shutdown().stop()
+        finally:
+            if self._stopped is None:  # UX-1537: an interrupted stop still leaves how the pool ended
+                self._stopped = self._snapshot()
+        return self._stopped
+
+    @property
+    def stopped(self) -> Optional[PoolStopped]:
         return self._stopped
 
     def _snapshot(self) -> PoolStopped:

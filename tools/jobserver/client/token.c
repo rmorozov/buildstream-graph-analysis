@@ -148,7 +148,16 @@ static int ledger_row(const char *kind, long tokens)
     put_json(row, &n, inv ? inv : "");
     put(row, &n, "\",\"pidns\":\"");
     put_json(row, &n, g_pidns);
-    put(row, &n, "\",\"element\":\"");
+    put(row, &n, "\"");
+    char me[32]; /* UX-1534: `_common.sh` exports `pid:starttime`; an ancestor's pid, or no number, writes none */
+    snprintf(me, sizeof me, "%ld:", (long)getpid());
+    const char *start = getenv("BGA_TOKEN_START");
+    const char *digits = start && strncmp(start, me, strlen(me)) == 0 ? start + strlen(me) : "";
+    if (*digits >= '1' && *digits <= '9' && strlen(digits) < 19 && strspn(digits, "0123456789") == strlen(digits)) {
+        put(row, &n, ",\"start\":");
+        put(row, &n, digits);
+    }
+    put(row, &n, ",\"element\":\"");
     const char *element = getenv("BST_TRACE_ELEMENT");
     put_json(row, &n, element ? element : "");
     if (*g_subpool) {
@@ -566,20 +575,11 @@ static void restore(const sigset_t *old, const struct sigaction *chld)
     sigprocmask(SIG_SETMASK, old, NULL);
 }
 
-/* No pool the relay trusts: the command runs serial, on its implicit token. */
-static int relay_serial(char **cmd, const char *path, const sigset_t *old, const struct sigaction *chld)
+/* No sub-pool the relay can build: the command as given, its -jN already dropped, MAKEFLAGS' auth kept (UX-1560). */
+static int relay_uncapped(char **cmd, const char *path, const sigset_t *old, const struct sigaction *chld)
 {
-    int n = 0;
-    while (cmd[n])
-        n++;
-    char **argv = calloc((size_t)n + 2, sizeof *argv);
-    if (!argv)
-        return 126;
-    argv[0] = cmd[0];
-    argv[1] = "-j1";
-    memcpy(argv + 2, cmd + 1, (size_t)n * sizeof *argv);
     restore(old, chld);
-    execvp(path, argv);
+    execvp(path, cmd);
     fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
     return 127;
 }
@@ -634,11 +634,18 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     }
     char *child_mf = r.own >= 0 ? child_flags(flags, fds, p[0], p[1]) : NULL;
     if (!child_mf) {
-        say("bga: %s: jobserver unavailable (%s): running serial\n", g_tool, auth ? auth : "");
+        /* A fifo goes down as the pair the relay's own child gets (make 4.2 stops on a fifo auth): the checked
+         * vault, blocking and inherited - its own description, so make's are untouched. */
+        int fl = r.vault >= 0 && strncmp(auth, "fifo:", 5) == 0 ? fcntl(r.vault, F_GETFL) : -1;
+        if (fl >= 0 && !fcntl(r.vault, F_SETFL, fl & ~O_NONBLOCK) && !fcntl(r.vault, F_SETFD, 0) &&
+            (child_mf = child_flags(flags, fds, r.vault, r.vault)))
+            setenv("MAKEFLAGS", child_mf, 1);
+        say("bga: %s: jobserver unavailable (%s): -j%ld not applied, joining the pool uncapped\n", g_tool,
+            auth ? auth : "", r.width);
         ledger_row("unavailable", 0);
-        return relay_serial(cmd, path, old, chld);
+        return relay_uncapped(cmd, path, old, chld);
     }
-    snprintf(g_subpool, sizeof g_subpool, "%lu:%lu", (unsigned long)ps.st_dev, (unsigned long)ps.st_ino);
+    snprintf(g_subpool, sizeof g_subpool, "%" PRIu64 ":%" PRIu64, (uint64_t)ps.st_dev, (uint64_t)ps.st_ino);
     g_width = r.width;
     relay_take(&r); /* the lookahead: make's first extra job finds it */
 
@@ -731,7 +738,7 @@ static int check_main(const sigset_t *catch)
     put_text(auth);
     printf("\nverdict\t%s\n", REFUSAL[why]);
     if (!why)
-        printf("fifo\t%lu:%lu\nidle\t%ld\n", (unsigned long)id.st_dev, (unsigned long)id.st_ino, idle);
+        printf("fifo\t%" PRIu64 ":%" PRIu64 "\nidle\t%ld\n", (uint64_t)id.st_dev, (uint64_t)id.st_ino, idle);
     printf("gate\t%s\t", GATE[state]);
     put_text(gate);
     printf("\t%" PRId64 "\n", age);

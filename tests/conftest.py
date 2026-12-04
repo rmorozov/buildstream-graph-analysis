@@ -422,6 +422,11 @@ KNOWN_SKIP_REASONS = {
     "strace holds the shell between its row's writes": ("the glue needs a pause no shell builtin gives", 2),
     # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4).
     "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 11),
+    # `UX-1560`: /proc unmounted in a mount namespace; the runners that refuse unshare -p refuse this too.
+    "unshare cannot unmount /proc on this host": ("a make with no /dev/fd needs a host that can unmount it", 14),
+    "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 3),
+    # `UX-1534` breaker 2: a real `unshare --time`; a non-root CI runner is refused it (2 params, not measured on CI).
+    "this host cannot make a time namespace (CAP_SYS_ADMIN)": ("the wrapper's clock test needs a time namespace", 2),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
     # `UX-1521`: the guard builds with -z pack-relative-relocs; 0 where the linker lacks it or emits no DT_RELR need.
     "the toolchain cannot link -z pack-relative-relocs": ("the DT_RELR floor guard needs a linker with the flag", 0),

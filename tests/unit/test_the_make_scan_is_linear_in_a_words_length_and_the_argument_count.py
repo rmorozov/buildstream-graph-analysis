@@ -6,9 +6,9 @@ positional parameters; UX-1559: `-j\\v8` dash 0.54 s, bash 4.09 s), and 30000 le
 per-letter copy of the rest was 7.6x).
 """
 
+import resource
 import shutil
 import subprocess
-import time
 
 import pytest
 
@@ -20,16 +20,24 @@ SCAN = '. ./_common.sh; bga_make_scan "$@"; printf %s "$bga_mw"'
 ARGS = '. ./_common.sh; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|%s" "$bga_mw" "$#"'
 
 
+def _cpu():
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return used.ru_utime + used.ru_stime
+
+
 def _timed(shell, script, argv, bound):
-    start = time.monotonic()
+    """The scan's CPU seconds, held to `bound`: a loaded runner stretches the wall, not the CPU (UX-1670)."""
+    start = _cpu()
     try:
         out = subprocess.run(
-            [shell, "-euc", script, "make", *argv], cwd=WRAPPERS, capture_output=True, text=True, timeout=bound
+            [shell, "-euc", script, "make", *argv], cwd=WRAPPERS, capture_output=True, text=True, timeout=8 * bound
         )
     except subprocess.TimeoutExpired:
-        pytest.fail(f"{shell}: past the {bound} s bound")
+        pytest.fail(f"{shell}: past {8 * bound} s of wall, a hang")
+    took = _cpu() - start
     assert out.returncode == 0, out.stderr
-    return time.monotonic() - start, out.stdout
+    assert took < bound, f"{shell}: {took:.2f} s of CPU, past the {bound} s bound"
+    return took, out.stdout
 
 
 @pytest.mark.parametrize("shell", SHELLS)
@@ -41,8 +49,11 @@ def test_a_131000_letter_cluster_is_read_inside_its_bound(shell):
 @pytest.mark.parametrize("word", ["-j8", "-j\v8", "-j \t8"], ids=repr)
 @pytest.mark.parametrize("shell", SHELLS)
 def test_32000_arguments_are_read_inside_their_bound(shell, word):
-    took, found = _timed(shell, ARGS, [word] * 32000, bound={"dash": 2, "bash": 8}[shell])
+    # the runner's CPU ran bash 2.4x this container's (9.93 s), so the bound is the ratio to 8000 (quadratic: 16x)
+    small, _ = _timed(shell, ARGS, [word] * 8000, bound={"dash": 10, "bash": 40}[shell])
+    took, found = _timed(shell, ARGS, [word] * 32000, bound={"dash": 10, "bash": 40}[shell])
     assert found == "8|0", (took, found)
+    assert took < 8 * max(small, 0.05), (small, took)
 
 
 @pytest.mark.parametrize("shell", SHELLS)

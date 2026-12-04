@@ -5,7 +5,6 @@ write stopped. Real FIFOs; `_Stingy` scripts the kernel's three answers.
 
 import ast
 import errno
-import fcntl
 import json
 import os
 import pathlib
@@ -119,7 +118,7 @@ def test_a_full_fifo_returns_the_count_that_landed(tmp_path, monkeypatch):
     jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.05)
     read_end, write_end = os.pipe()
     os.set_blocking(write_end, False)
-    room = fcntl.fcntl(write_end, fcntl.F_SETPIPE_SZ, 65536)
+    room = jobserver_harness.pipe_room(write_end)
     os.write(write_end, b"x" * (room - 4096))
     assert _io._put_tokens(write_end, 5000).landed == 4096
     assert _readable(read_end) == room
@@ -175,7 +174,7 @@ def test_a_grant_the_proxy_cannot_hold_goes_back_to_the_vault(tmp_path, monkeypa
     """The real kernel: a proxy with one free page takes 4,096 of an 8,000-token grant."""
     jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.05)
     broker, vault, proxies = _broker(tmp_path, width=8001)
-    room = fcntl.fcntl(proxies["a.bst"], fcntl.F_SETPIPE_SZ, 65536)
+    room = jobserver_harness.pipe_room(proxies["a.bst"])
     os.write(proxies["a.bst"], b"x" * (room - 4096))
     broker.note_running("a.bst")
     broker.tick()
@@ -223,11 +222,10 @@ def _rows(path):
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def _fifteen_of_sixteen_pages():
-    """A pipe whose write end has one free page: 61,440 of 65,536 bytes held."""
+def _one_free_page():
+    """A pipe whose write end has one free page."""
     read_end, write_end = os.pipe()
-    fcntl.fcntl(write_end, fcntl.F_SETPIPE_SZ, 65536)
-    os.write(write_end, b"x" * 61440)
+    os.write(write_end, b"x" * (jobserver_harness.pipe_room(write_end) - 4096))
     os.set_blocking(write_end, False)
     return read_end, write_end
 
@@ -249,7 +247,7 @@ def _refill_path(tmp_path, path_name, full):
 def test_a_partial_refill_owes_the_rest(tmp_path, monkeypatch, path_name):
     """10,000 owed into one free page: 4,096 land, the 5,904 left stay owed and land next audit."""
     jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.05)
-    read_end, full = _fifteen_of_sixteen_pages()
+    read_end, full = _one_free_page()
     owner, audit = _refill_path(tmp_path, path_name, full)
     dead = _dead_pid()
     if isinstance(owner, broker_mod.Broker):
@@ -297,7 +295,7 @@ def test_an_admission_remainder_the_vault_refuses_is_a_row(tmp_path, monkeypatch
 def test_a_full_fifo_is_waited_on_not_spun(monkeypatch):
     """Counted, not timed: a FIFO full for the whole wait takes two write attempts, not thousands."""
     jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.2)
-    read_end, full = _fifteen_of_sixteen_pages()
+    read_end, full = _one_free_page()
     os.write(full, b"x" * 4096)
     real = os.write
     attempts = []
@@ -314,9 +312,9 @@ def test_a_full_fifo_is_waited_on_not_spun(monkeypatch):
 
 def test_the_controller_counts_no_add_a_full_vault_refused(monkeypatch):
     jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.01)
-    read_end, full = _fifteen_of_sixteen_pages()
+    read_end, full = _one_free_page()
     os.write(full, b"x" * 4096)
     controller = controller_mod.PoolController(full, 4, capacity=8, psi_paths={"seed": 1})
     controller.tick(busy_cores=0.0, psi_some10=0.0, psi_mem10=0.0)
     row = controller.tick(busy_cores=0.0, psi_some10=0.0, psi_mem10=0.0)
-    assert (row["action"], controller.pool, _readable(read_end)) == ("hold", 1, 65536)
+    assert (row["action"], controller.pool, _readable(read_end)) == ("hold", 1, jobserver_harness.pipe_room(full))

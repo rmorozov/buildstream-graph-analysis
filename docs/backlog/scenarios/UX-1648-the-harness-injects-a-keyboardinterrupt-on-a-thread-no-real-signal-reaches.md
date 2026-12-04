@@ -12,6 +12,9 @@ which never comes" or "the books end with no verdict and no reason". `walkwhy.py
 on a `Thread-N (stop)` actor. CPython runs a Python signal handler on the main thread only, so no real SIGINT raises
 there; the walk reports an interleaving production cannot reach, and any walk that reaches those seeds reds.
 
+`UX-1655` corrects the premise: the tracer stops the pool on its main thread, so a real signal does reach the
+stopper. Lane 1's `_outside_the_step` (PR 374) holds the walk at 300 of 300 with this row's keep-out dropped.
+
 ## Decomposition
 
 surfaces: `Harness._fault` and `_interruptible` in `tests/jobserver_harness.py`

@@ -123,11 +123,11 @@ def test_the_finding_names_each_element_its_width_its_parent_and_its_bound(tmp_p
 
 
 def _fold(rows):
-    """A synthetic sandbox: `(pid, ppid, start, end, cmd, jsauth, cpu_s)` per process, in log order."""
+    """A synthetic sandbox: `(pid, ppid, start, end, cmd, jsauth, cpu_s[, framing])` per process, in log order."""
     fold = pool_escapes.Fold()
-    for pid, ppid, start, _end, cmd, auth, _cpu in rows:
-        fold.start("inv", ("e.bst", pid, ppid, start, cmd, auth))
-    for pid, _ppid, _start, end, _cmd, _auth, cpu in rows:
+    for pid, ppid, start, _end, cmd, auth, _cpu, *framing in rows:
+        fold.start("inv", ("e.bst", pid, ppid, start, cmd, auth, *framing))
+    for pid, _ppid, _start, end, _cmd, _auth, cpu, *_ in rows:
         if end is not None:
             fold.end("inv", pid, end, cpu * 1_000_000)
     return fold.escapes()
@@ -149,15 +149,66 @@ def test_a_reused_pid_with_another_parent_is_another_descendant():
     assert _fold(rows)["e.bst"][0]["descendants"] == 3
 
 
-def test_the_gain_bound_is_work_over_wall_against_the_width_used():
-    """Four 2 s-CPU leaves in a make that lived 2 s: useful width 4 against `-j2`, so at most (4 - 2) / 4 * 2 s."""
+def test_the_saving_bound_is_the_wall_less_the_longest_process():
+    """Four 2 s leaves in a `-j2` make that lived 2 s: useful width 4, but no schedule beats a 2 s process, so 0 s."""
     rows = [ROOT, (3, 2, 1.0, 3.0, "make -j2", "5,5@9:100", 0.0)]
     rows += [(4 + i, 3, 1.0, 3.0, f"cc {i}", "fifo:/g@9:7", 2.0) for i in range(4)]
     [row] = _fold(rows)["e.bst"]
-    assert (row["useful_width"], row["width_used"], row["saving_bound_us"]) == (4.0, 2, 1_000_000)
-    assert pool_escapes.gain_bound(4_000_000, 2_000_000, 2, idle=1) == (2.0, 0)
-    assert pool_escapes.gain_bound(8_000_000, 2_000_000, 2, idle=1) == (4.0, 500_000)
-    assert pool_escapes.gain_bound(None, 2_000_000, 2) == (None, None)
+    assert (row["useful_width"], row["width_used"], row["longest_job_us"], row["saving_bound_us"]) == (4.0, 2, 2e6, 0)
+    assert pool_escapes.gain_bound(4_000_000, 2_000_000, 2, longest_us=1_000_000, idle=1) == (2.0, 666_667)
+    assert pool_escapes.gain_bound(8_000_000, 2_000_000, 2, longest_us=1_000_000, idle=1) == (4.0, 0)
+    assert pool_escapes.gain_bound(4_000_000, 2_000_000, 2) == (2.0, None)
+    assert pool_escapes.gain_bound(None, 2_000_000, 2, longest_us=1) == (None, None)
+    outside = {"start": 3.0, "end": 4.0, "children": []}
+    assert pool_escapes._longest_leaf_us([outside], {"start": 0.0, "end": 2.0}) == 0, "a leaf past the END counts 0"
+
+
+J2, P = (3, 2, 0.0, 2.0, "make -j2", "5,5@9:100", 0.0), "fifo:/g@9:7"
+FOUR = [(5 + i, 4, float(i // 2), float(i // 2 + 1), f"cc {i}", P, 1.0) for i in range(4)]
+#: Under `-j2` for 2 s, each case's longest single process 1 s: width 3 or 4 ends in 1 s, so at most 1 s saved.
+SAVES_A_SECOND = {
+    "three jobs": [ROOT, J2, *[(4 + i, 3, float(i // 2), float(i // 2 + 1), f"cc {i}", P, 1.0) for i in range(3)]],
+    "cargo": [ROOT, J2, (4, 3, 0.0, 2.0, "cargo build", P, 0.0), *[(*r[:4], "rustc", *r[5:]) for r in FOUR]],
+    "sub-make": [
+        ROOT,
+        J2,
+        (30, 3, 0.0, 2.0, "sh -c make -C sub", P, 0.0),
+        (4, 30, 0.0, 2.0, "make -C sub", P, 0.0),
+        *FOUR,
+    ],
+    "orphan outlives the make": [
+        ROOT,
+        J2,
+        *[(4 + i, 3, float(i // 2), float(i // 2 + 1), f"cc {i}", P, 1.0) for i in range(3)],
+        (7, 3, 1.0, 5.0, "cc &", P, 1.0),
+    ],
+    "unread sub-make": [
+        ROOT,
+        J2,
+        (30, 3, 0.0, 2.0, "sh -c make -C sub", P, 0.0),
+        (4, 30, 0.0, 2.0, "", P, 0.0, "unread"),
+        *FOUR,
+    ],
+}
+
+
+def _said(rows):
+    """`(row, detail line)` of the one escape the rows fold to."""
+    escapes = _fold(rows)
+    [found] = findings._pool_escape_finding({"jobserver_escapes": escapes})
+    return escapes["e.bst"][0], found["detail"][0]
+
+
+@pytest.mark.parametrize("case", SAVES_A_SECOND)
+def test_more_tokens_may_save_a_second_where_no_process_ran_longer(case):
+    """Codex on #365 (3 s CPU over 2 s wall read "at most 0.00 s"), then a job that is a pool client the classifier
+    names no driver: cargo's rustc children, a sub-make whose argv went unread; an orphan outliving the make."""
+    row, line = _said(SAVES_A_SECOND[case])
+    assert (row["width_used"], row["longest_job_us"], row["saving_bound_us"]) == (2, 1_000_000, 1_000_000), row
+    assert (
+        "no schedule beats its longest single process, 1.00 s (a multi-threaded jobserver client excepted), so "
+        "more pool tokens save at most 1.00 s" in line
+    ), line
 
 
 def test_the_observed_width_is_the_most_jobs_at_once_not_the_leaves():

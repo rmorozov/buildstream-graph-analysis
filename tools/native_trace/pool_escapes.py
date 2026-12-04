@@ -168,15 +168,14 @@ def is_make(cmd: str, framing=None) -> bool:
     return bool(argv) and os.path.basename(argv[0]) in _MAKES
 
 
-def gain_bound(work_us, wall_us, used, idle=None):
-    """`(useful width, saving bound us)`: useful width is work over wall, a lower bound with no dependency
-    graph; the saving is at most `(min(useful, used + idle) - used) / useful * wall`, idle unbounded when
-    unknown. None where an input is."""
+def gain_bound(work_us, wall_us, used, longest_us=None, idle=None):
+    """`(useful width, saving bound us)`: useful width is work over wall, a lower bound with no dependency graph;
+    no schedule beats its longest single process, nor `work / (used + idle)` with idle known, so the saving is at
+    most wall less the larger. None where an input is; the saving None with no process span."""
     if not work_us or not wall_us or not isinstance(used, int):
         return None, None
-    useful = work_us / wall_us
-    reach = useful if idle is None else min(useful, used + idle)
-    return useful, max(0, round((reach - used) / useful * wall_us))
+    floor = 0 if idle is None else work_us / (used + idle)
+    return work_us / wall_us, None if longest_us is None else max(0, round(wall_us - max(longest_us, floor)))
 
 
 def is_relay(cmd: str, framing=None) -> bool:
@@ -356,6 +355,14 @@ def _jobs_peak(under: list):
     return _spans_peak([span for job in jobs for span in _job_spans(job)])
 
 
+def _longest_leaf_us(under: list, minter):
+    """The longest process with no children, inside the minter's own life: it cannot spread over more tokens (a
+    multi-threaded jobserver client can); an orphan's time past the minter's END holds no token of it."""
+    low, high = minter["start"], minter["end"] if minter["end"] is not None else float("inf")
+    spans = [min(p["end"], high) - max(p["start"], low) for p in under if not p["children"] and p["end"] is not None]
+    return round(max(0, *spans) * 1e6) if spans else None
+
+
 def _classify(procs: list, subpools=None) -> list:
     rows = []
     subpools = {**(subpools or {}), **_relayed(procs)}
@@ -368,7 +375,8 @@ def _classify(procs: list, subpools=None) -> list:
         work_us = sum(p["cpu_us"] for p in measured) if len(measured) == len(under) else None
         argv_width = width(minter["cmd"], minter["framing"])
         used = argv_width if isinstance(argv_width, int) else _jobs_peak(under)
-        useful, saving = gain_bound(work_us, wall_us, used)
+        longest_us = _longest_leaf_us(under, minter)
+        useful, saving = gain_bound(work_us, wall_us, used, longest_us=longest_us)
         rows.append(
             {
                 "element": minter["element"],
@@ -397,6 +405,7 @@ def _classify(procs: list, subpools=None) -> list:
                 "width_used_source": "argv" if isinstance(argv_width, int) else "observed peak",
                 "useful_width": round(useful, 2) if useful is not None else None,
                 "idle_tokens": None,
+                "longest_job_us": longest_us,
                 "saving_bound_us": saving,
             }
         )

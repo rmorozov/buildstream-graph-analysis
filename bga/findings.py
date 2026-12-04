@@ -2608,19 +2608,27 @@ def _escape_line(element: str, row: dict) -> str:
         str(row.get('argv')), ""
     )
     parent = (row.get('parent') or {}).get('cmd') or 'no traced parent'
+    who = f"`{row['cmd'][:80]}` ({width})"
+    if row.get('argv') == 'unread':  # UX-1561: no argv names no make, and bga's own nested relay reads the same
+        who = "a process whose argv the hook could not read (it may be bga's own relay)"
     cpu = row.get('descendant_cpu_us')
     spent = f"{cpu / 1e6:.2f} CPU seconds" if cpu is not None else "CPU unmeasured"
     top = (row.get('descendants_top') or [{}])[0]
     heaviest = f", the heaviest `{top['cmd'][:40]}` {top['cpu_us'] / 1e6:.2f} s" if top else ""
-    bound = row.get('saving_bound_us')
+    bound, useful = row.get('saving_bound_us'), row.get('useful_width')
     gain = (
-        f"; useful width at least {row['useful_width']:.2f} (CPU over wall) against {row['width_used']} "
-        f"({row['width_used_source']}), more pool tokens save at most {bound / 1e6:.2f} s (idle tokens unknown)"
-        if bound is not None
+        f"; useful width at least {useful:.2f} (CPU over wall) against {row['width_used']} ({row['width_used_source']})"
+        if useful is not None
+        else ""
+    )
+    gain += (
+        f"; no schedule beats its longest single process, {row['longest_job_us'] / 1e6:.2f} s (a multi-threaded "
+        f"jobserver client excepted), so more pool tokens save at most {bound / 1e6:.2f} s (idle tokens unknown)"
+        if bound is not None and row.get('longest_job_us') is not None
         else "; saving bound unknown"
     )
     return (
-        f"    {element}: `{row['cmd'][:80]}` ({width}), parent `{parent[:60]}`; "
+        f"    {element}: {who}, parent `{parent[:60]}`; "
         f"{plural(row['descendants'], 'descendant')} under its own pool, {spent}{heaviest}{gain}"
     )
 
@@ -2631,12 +2639,28 @@ def _pool_escape_finding(report: dict) -> list[dict]:
     if not escapes:
         return []
     lines = [(element, row) for element in sorted(escapes) for row in escapes[element]]
-    first, row = lines[0]
+    named = [(element, row) for element, row in lines if row.get('argv') != 'unread']
+    first, row = (named or lines)[0]
     width = f"width {row['width']}" if row.get('width') else "an unknown width"
     count = plural(len(escapes), 'element', shown=f"{len(escapes):,}")
-    title = f"{count} left the jobserver pool for a make of their own — {first} at {width}"
+    makes = len({element for element, _r in named})
+    unread = len({element for element, r in lines if r.get('argv') == 'unread'})
+    own = f"for a make of {'its' if makes == 1 else 'their'} own"
+    if not unread:
+        head, tail = f"{count} left the jobserver pool for a make of their own", ""
+    elif not makes:
+        head, tail = f"{count} left the jobserver pool through a process whose argv the hook could not read", ""
+    else:
+        head, tail = f"{count} left the jobserver pool: {makes:,} {own}", f", {unread:,} with argv unread"
+    title = head + (f" — {first} at {width}" if makes else f" — {first}") + tail
     if len(title) > 100:
-        title = f"{count} left the jobserver pool for a make of their own"
+        title = head + tail
+    step = (
+        f"Drop the -jN {first}'s build command or Makefile sets, so its make joins the pool it was handed."
+        if named
+        else f"Rerun {first} with /proc mounted and file descriptors to spare: the hook could not open "
+        "/proc/self/cmdline, so it cannot say what minted the pool."
+    )
     cpu = [r['descendant_cpu_us'] for _e, r in lines if r.get('descendant_cpu_us') is not None]
     return [
         _finding(
@@ -2653,9 +2677,7 @@ def _pool_escape_finding(report: dict) -> list[dict]:
                 'descendant_cpu_us': sum(cpu) if len(cpu) == len(lines) else None,
                 'descendant_cpu_unmeasured': len(lines) - len(cpu),
             },
-            step=_step(
-                f"Drop the -jN {first}'s build command or Makefile sets, so its make joins the pool it was handed."
-            ),
+            step=_step(step),
         )
     ]
 

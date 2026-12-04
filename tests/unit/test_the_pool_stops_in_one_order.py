@@ -185,7 +185,8 @@ def test_a_stop_that_raises_leaves_every_later_row_unknown_and_the_rest_run(tmp_
     monkeypatch.setattr(getattr(shutdown, step), "stop", _raises)
     shutdown.stop()  # returns: the tracer's teardown below it still runs
     finals = {row["source"]: row for row in _finals(ledger)}
-    assert sorted(finals) == sorted({"controller", "broker"} - {step}), "every other step still ran"
+    assert sorted(finals) == ["broker", "controller"], "every other step still ran; UX-1558: one that raised too"
+    later = [*later, *({"admission": [], "controller": ["controller"], "broker": ["broker"]}[step])]
     assert [finals[source]["unknown"] for source in later] == [shutdown_mod._STOP_RAISED] * len(later)
     assert all(finals[source]["vault"] is None for source in later), "no count claimed after it"
     with open(ledger, encoding="utf-8") as handle:

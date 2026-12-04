@@ -47,5 +47,10 @@ code itself (a judgement row), so no implementer ran. Cost is `unknown`: the bri
 | verifier (blind) | haiku | high | `UX-1535`, `UX-1537`, `UX-1558` | 1535 HOLD; 1537 PASS; 1558 PASS | 47k | 12 | 9.8 m |
 | breaker pass 1 | opus | high | `UX-1535`, `UX-1537`, `UX-1558` | 7 reproduced; UX-1590, UX-1591 filed | 116k | 67 | 34.1 m |
 | breaker pass 2 | opus | high | `UX-1535`, `UX-1558` (resumed) | 1 new, fixed and guarded | 157k | 23 | 17.6 m |
+| breaker pass 3 | opus | high | `UX-1535` (resumed) | 2: entry interrupt dropped (21 of 80), pre-guard close skipped (8 of 60); both fixed | 27k | 25 | 13.4 m |
+| breaker pass 4 | opus | high | `UX-1535` (resumed) | 1: early interrupt lost to a retried close's error (3 of 580), fixed; 1 of 240 left | 9k | 10 | 22 m |
+| researcher | sonnet | high | architecture review 43 | UX-1592..UX-1595 filed | 213k | 113 | 10.1 m |
 
 The pass-2 figure is cumulative for the resumed agent, cut once by a 5-hour usage limit at 02:21Z.
+
+The review cadence guard came due on CI (26 closed since review 42); review 43 rides this round for every lane.

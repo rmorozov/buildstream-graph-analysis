@@ -138,7 +138,7 @@ a `leaked` or `closed` row from `tools/jobserver/` carries each only when non-em
 | `shortfall` | `Broker`, `AdmissionBroker` | `broker.py`, `admission.py` | `tokens`, `t`: tokens read off the vault that it refused back, held and sent again |
 | `claimed` | `Broker` | `broker.py` | `element`, `tokens`, `t`: tokens a drain found missing from the proxy, lent again to a sandbox of the element whose row was read after it; unclaimed after one more decisions read with none live, they are a gone holder's `leaked` |
 | `decisions_unread` | `Broker` | `broker.py` | `polls`, `markers`, `t`: the decisions file unreadable for `polls` polls in a row; the `markers` listed are applied without their rows from then on |
-| `malformed_rows` | `Broker`, `AdmissionBroker` | `broker.py`, `admission.py` | `file` (`decisions` or `requests`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost |
+| `malformed_rows` | `Broker`, `AdmissionBroker`, `PoolController` | `broker.py`, `admission.py`, `controller.py` | `file` (`decisions` or `requests`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost; `file: ledger` (`UX-1536`), once at stop by the verdict's owner: ledger lines the holder tail lost, a newline-free run past 1 MiB among them |
 | `error` | every worker loop, `PoolShutdown` | `_io.py`, `shutdown.py` | `loop` (`pool`, `audit`, `broker`, `admission`, or `<loop>-stop`), `error` (cut at 200 characters), `t`, `repeats` when the same error recurred |
 | `final` | `PoolController`, `Broker` | `controller.py`, `broker.py` | the books at stop, below |
 
@@ -254,6 +254,8 @@ reads `vault == pool` with nothing `lent`, no `debt` and no `surplus`. A
 reader takes the last `final` row. Its fields: `source`, `ceiling`, `pool`,
 `vault`, `lent`, `debt`, `holders`, `outstanding`, `refills`, `surplus`,
 `balanced`, `unknown`, `idle_token_s`, `vault_empty_s`, `sampled_s`, `t`; the broker's adds `proxy_empty_s`.
+A row whose tail started over on a replaced ledger adds `restarted` (how many times) and `forgotten` (each
+holder open at any restart, once: `pid`, `inv`/`pidns` when set, `tool`, `tokens`, `element`) - `UX-1642`.
 `refills` splits the tokens written back by cause: `sandbox_exit`,
 `wrapper_audit`, `drain_back`.
 
@@ -265,7 +267,7 @@ that says why. Only a row whose books were not read (the first four causes
 below) also nulls `pool`, `vault`, `lent`, `debt`, `holders`,
 `outstanding` and `refills`; the controller's such row lacks `surplus`,
 `idle_token_s`, `vault_empty_s` and `sampled_s` too. An uncounted pool is
-never reported as a balanced one. The other two causes carry counts: under a
+never reported as a balanced one. The other causes carry counts: under a
 `Broker` the controller's `final` row has real counts and `balanced: null`;
 the broker's row with no controller row before it has real `vault`, `lent`
 and the rest, and `pool: null`.
@@ -278,6 +280,7 @@ and the rest, and `pool: null`.
 | the ledger could not be read at stop: its holders are uncounted | the writer's read of the ledger's wrapper holders failed, and the row is its verdict's; a failed read is never the tail read last (`UX-1528`) |
 | a broker owns the audit: its final row carries the verdict | the controller's row when a `Broker` ran; its counts are real and its `balanced` is `null`, the broker's row decides; a failed read of the ledger there nulls only its `holders`, `debt` and `outstanding`, the broker reads for itself |
 | no controller final row: no pool to read the vault against | the broker's row with no controller row before it |
+| the ledger was truncated or replaced under the audit: its holders are uncounted | the verdict's writer's tail started over (`restarted`), each holder open then named once in `forgotten`; a cut that leaves the size it read is seen by its `mtime`; counts are real, `balanced` is `null`, and a forgotten holder is never refilled |
 
 A later writer inherits an earlier writer's `unknown`: once one actor may
 still move tokens, every later `final` row is unknown.

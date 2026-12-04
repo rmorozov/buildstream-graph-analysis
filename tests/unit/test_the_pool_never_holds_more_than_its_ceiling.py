@@ -908,7 +908,6 @@ _SITES = {
     ("create_jobserver_proxies", "os.set_blocking"): (1, _SETUP),
     ("_HolderTail.refresh", "open"): (1, PAUSED),
     ("_HolderTail.refresh", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
-    ("_HolderTail._same_file", "os.fstat"): (1, "the handle `refresh` just opened: the walk never replaces the ledger"),
     ("_nspid", "open"): (1, PAUSED),
     ("_scan_one", "os.stat"): (1, _UNPAUSED),
     ("_scan_one", "os.readlink"): (1, PAUSED),

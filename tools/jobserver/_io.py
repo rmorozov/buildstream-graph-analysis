@@ -6,6 +6,7 @@ import array
 import contextlib
 import dataclasses
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -14,7 +15,7 @@ import termios
 import threading
 import time
 import weakref
-from typing import Optional
+from typing import Optional, Union
 
 from ._jsonl import line_rows, regular_file
 
@@ -70,6 +71,9 @@ _UNCOUNTED = "a pool FIFO could not be read at stop: the tokens in it are uncoun
 
 
 _UNTAILED = "the ledger could not be read at stop: its holders are uncounted"
+
+
+_FORGOTTEN = "the ledger was truncated or replaced under the audit: its holders are uncounted"
 
 
 #: UX-1462 review 5: a failing FIFO read is tried this many times before it is a failure, never an empty FIFO.
@@ -277,28 +281,76 @@ def _fd_identity(fd: int) -> Optional[tuple[int, int]]:
     return stat.st_dev, stat.st_ino
 
 
-def _complete_rows(path: str, offset: int) -> tuple[list, int]:
-    """UX-1531: one entry per row from byte `offset` (its JSON object, else None) and the offset after the last
+@dataclasses.dataclass(frozen=True)
+class _Cursor:
+    """UX-1545: where a shim-file reader stopped - the byte after its last row, the file's `(st_dev, st_ino)`,
+    and the last bytes it read, so a replaced or truncated file is read again from 0, as `memory.py` does.
+    UX-1545 review: `applied` counts each line's copies applied, kept across a restart, `here` its copies in this
+    file; a copy is applied only past the count applied, so none twice and an identical torn line still counts."""
+
+    offset: int = 0
+    file: Optional[tuple[int, int]] = None
+    last: bytes = b""
+    applied: Optional[dict] = dataclasses.field(default=None, compare=False)
+    here: Optional[dict] = dataclasses.field(default=None, compare=False)
+
+
+_START = _Cursor()
+_ROW_CHECK = 64  # the last bytes read, re-read to tell the same file from one truncated and regrown
+
+
+def _complete_rows(path: str, cursor: _Cursor) -> tuple[list, _Cursor]:
+    """UX-1531: one entry per row past `cursor` (its JSON object, else None) and the cursor after the last
     row read; blank lines are framing. A last row with no newline is read once it parses (UX-1512 review 2: it
     landed through its `}`); a torn one is left for the next poll. An unreadable file reads as nothing new."""
-    return _read_rows(path, offset) or ([], offset)
+    return _read_rows(path, cursor) or ([], cursor)
 
 
-def _read_rows(path: str, offset: int) -> Optional[tuple[list, int]]:
+def _same_rows(handle, stat: os.stat_result, cursor: _Cursor) -> bool:
+    """The file `cursor` read, at least `offset` long, still holding the bytes it read last where they were."""
+    if (cursor.file is not None and cursor.file != (stat.st_dev, stat.st_ino)) or stat.st_size < cursor.offset:
+        return False
+    if not cursor.last:
+        return True
+    handle.seek(cursor.offset - len(cursor.last))
+    return handle.read(len(cursor.last)) == cursor.last
+
+
+def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
     """`_complete_rows`, None for an unreadable file (UX-1529: the broker defers exits it listed)."""
     try:
         with open(path, "rb", opener=regular_file) as handle:
-            handle.seek(offset)
-            data = handle.read(min(max(os.fstat(handle.fileno()).st_size - offset, 0), _TAIL_MAX))
+            stat = os.fstat(handle.fileno())
+            if not _same_rows(handle, stat, cursor):  # UX-1545: replaced, or truncated and maybe regrown
+                cursor = _Cursor(applied=cursor.applied)
+            handle.seek(cursor.offset)
+            data = handle.read(min(max(stat.st_size - cursor.offset, 0), _TAIL_MAX))
     except FileNotFoundError:
-        return [], offset  # UX-1529 review: no file yet is no row yet
+        return [], cursor  # UX-1529 review: no file yet is no row yet
     except OSError:
         return None
     end = data.rfind(b"\n") + 1
-    lines = data[:end].splitlines()
-    if last := _landed_rows(data[end:]):
-        return [row for line in lines for row in _json_objects(line)] + last, offset + len(data)
-    return [row for line in lines for row in _json_objects(line)], offset + end
+    applied = cursor.applied if cursor.applied is not None else {}
+    here = cursor.here if cursor.here is not None else {}  # a restart starts its own
+    rows = [row for line in data[:end].splitlines() if _unseen(applied, here, line) for row in _json_objects(line)]
+    last = _landed_rows(data[end:])
+    read = data if last else data[:end]
+    rows += last if last and _unseen(applied, here, data[end:]) else []
+    tail = (cursor.last + read[-_ROW_CHECK:])[-_ROW_CHECK:]
+    return rows, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail, applied, here)
+
+
+def _unseen(applied: dict, here: dict, line: bytes) -> bool:
+    """This file's Nth copy of `line`, applied iff fewer than N were; a blank line is framing, always passed."""
+    text = line.strip()
+    if not text:
+        return True
+    digest = hashlib.blake2b(text, digest_size=16).digest()
+    here[digest] = copy = here.get(digest, 0) + 1
+    if copy <= applied.get(digest, 0):
+        return False
+    applied[digest] = copy
+    return True
 
 
 _MARKER = re.compile(r"(.+)\.([0-9a-f]{16})\.done", re.DOTALL)
@@ -312,10 +364,10 @@ def _done_marker(name: str) -> Optional[tuple[str, str]]:
     return re.sub("%(25|2F)", lambda code: "%" if code[1] == "25" else "/", match[1]), match[2]
 
 
-def _log_malformed(owner, file: str, rows: list) -> None:
+def _log_malformed(owner, file: str, rows: Union[list, int]) -> None:
     """UX-1531: a complete line that is no JSON object - a short write's remnant joined to the next row - is
-    lost; a `malformed_rows` row names how many, so the loss is never silent."""
-    if lost := rows.count(None):
+    lost; a `malformed_rows` row names how many, so the loss is never silent. UX-1536: `rows` a count as is."""
+    if lost := rows if isinstance(rows, int) else rows.count(None):
         owner._log({"event": "malformed_rows", "file": file, "rows": lost, "t": time.time()})
 
 

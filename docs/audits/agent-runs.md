@@ -1121,6 +1121,16 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 184 | implementer | opus-5-5 | UX-1554 breaker fixes + filing UX-1554, UX-1559, UX-1560, UX-1561 | 101529 | 65 | 1522 s | unknown | merged | — |
 | 184 | verifier | haiku-5-5 | UX-1554, UX-1559, UX-1560, UX-1561 | 86118 | 44 | 600 s | unknown | PASS, all hold | blind; effort high |
 | 184 | breaker | opus-5-5 | breaker on b30593ad1 (UX-1554) | 127736 | 53 | 2150 s | unknown | 7 Low reproduced; filed UX-1562, UX-1563, UX-1564 | — |
+| 185 | implementer | opus-5-5 | track A: UX-1533, UX-1534, UX-1544, UX-1552 | n/a | n/a | n/a | n/a | merged | UX-1544's replays flipped here, read by the second UX-1547 verifier |
+| 185 | implementer | opus-5-5 | track B: UX-1547, UX-1544 | n/a | n/a | n/a | n/a | merged | UX-1544 replays pinned at 5884e6eb3 |
+| 185 | verifier | opus-5-5 | UX-1547 verifier, first read | n/a | n/a | n/a | n/a | HOLD, fixed in 27c62ea2c | — |
+| 185 | verifier | opus-5-5 | UX-1547 re-verify, second read, UX-1544 replays at 27c62ea2c | n/a | n/a | n/a | n/a | HOLD, fixed in 2bc371cf6 | — |
+| 185 | verifier | haiku-5-5 | UX-1547 verifier (blind) | n/a | n/a | n/a | n/a | PASS, two minor findings (absent record files; a renamed test id) | — |
+| 185 | closer | haiku-5-5 | round 185 close: UX-1533, UX-1534, UX-1544, UX-1547, UX-1552 | n/a | n/a | n/a | n/a | committed; push-check red on cadence and the verifier pairing | ran the full suite through push-check |
+| 185 | verifier | opus-5-5 | track A verifier: UX-1533, UX-1534, UX-1552 | n/a | n/a | n/a | n/a | HOLD on UX-1534, UX-1552; fixed | — |
+| 185 | verifier | haiku-5-5 | track A verifier (blind): UX-1533, UX-1534, UX-1552 | n/a | n/a | n/a | n/a | HOLD on UX-1534, UX-1552; fixed | — |
+| 185 | breaker | opus-5-5 | breaker pass 1 of 2: UX-1534, UX-1547, UX-1552 | n/a | n/a | n/a | n/a | findings fixed in d792eb0a4 (UX-1534), cb4710abb (UX-1552) | — |
+| 185 | breaker | opus-5-5 | breaker pass 2 of 2: UX-1534, UX-1547, UX-1552 | n/a | n/a | n/a | n/a | finding fixed in 552f10ffd (UX-1534); no pass 3 (one-pass rule) | — |
 | 186 | verifier | opus-5-5 | UX-1535 UX-1537 UX-1558 (effort high) | 64k | 33 | 16 m | unknown | 1535 HOLD (the narrow deferral left a window: a real SIGINT between `except` and the deferral leaked all 9 fds); 1537 PASS; 1558 PASS | sigbroker.py repro the task cites is not on disk; the regression grep pulled dev-tool files that fail in a worktree without fetched records |
 | 186 | verifier | haiku-5-5 | UX-1535 UX-1537 UX-1558 (blind, effort high) | 47k | 12 | 9.8 m | unknown | 1535 HOLD (the row's mutation reddened only a direct test, the pins were held by the retry); 1537 PASS; 1558 PASS | named mutation targets the wrong guard; sigbroker.py absent |
 | 186 | breaker | opus-5-5 | breaker pass 1: UX-1535 UX-1537 UX-1558 | 116k | 67 | 34.1 m | unknown | 7 failures reproduced (5 closed by widening the guard); UX-1590 filed; UX-1591 filed as suspect; M15, M23, M24 now guarded | a timer thread cannot hit microsecond windows; a separate spammer process was needed |
@@ -1151,6 +1161,15 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 191 | breaker | opus-5-5 | UX-1640 breaker pass 2; UX-1647 filed | 101434 | unknown | 171 s | unknown | filed UX-1647 | — |
 | 191 | closer | haiku-5-5 | round 191 close: UX-1510, UX-1640 | ~60000 (estimate) | ~27 (estimate) | ~30 m (estimate) | unknown | rows moved, ledger rows, round-191 document | estimated by the closer, not measured; no transcripts found, so the rows are hand-written, as round 184 was |
 | 186 | breaker | opus-5-5 | breaker pass 6: the forwarding fix on 83aff22a2 | 237k | 32 | 13 m | unknown | 2: a storm-only mask leak with a second thread alive (38 of 80000), UX-1649; the harness interrupts a non-main actor (6 of 120 seeds), UX-1648 | filed after the merge; no pass 7 under the steward's one-pass rule |
+| 187 | implementer | opus-5-5 | UX-1541, UX-1536, UX-1545, UX-1642, UX-1643, UX-1645, UX-1646 | 344000 | unknown | unknown | unknown | 7 rows worked; UX-1643 partial (rotate closed, truncate open) | — |
+| 187 | implementer | opus-5-5 | UX-1555, UX-1553, UX-1546, UX-1641 | 299000 | unknown | unknown | unknown | 4 rows worked; UX-1546 reversed to keep the raw byte (UX-1512 canon) | — |
+| 187 | verifier | opus-5-5 | UX-1541, UX-1536, UX-1545, UX-1642, UX-1643, UX-1645, UX-1646 | 132000 | unknown | unknown | unknown | track A verifier; verdict not given in the brief | — |
+| 187 | verifier | haiku-5-5 | UX-1541, UX-1536, UX-1545, UX-1642, UX-1643, UX-1645, UX-1646 | 133000 | unknown | unknown | unknown | track A blind verifier; verdict not given in the brief | — |
+| 187 | verifier | opus-5-5 | UX-1555, UX-1553, UX-1546, UX-1641 | 115000 | unknown | unknown | unknown | track B verifier; verdict not given in the brief | — |
+| 187 | verifier | haiku-5-5 | UX-1555, UX-1553, UX-1546, UX-1641 | 166000 | unknown | unknown | unknown | track B blind verifier; verdict not given in the brief | — |
+| 187 | integrator | opus-5-5 | UX-1536, UX-1541, UX-1545, UX-1546, UX-1553, UX-1555, UX-1641, UX-1642, UX-1643, UX-1645, UX-1646 | 23000 | unknown | unknown | unknown | merge of the round | — |
+| 187 | breaker | opus-5-5 | UX-1536, UX-1541, UX-1545, UX-1546, UX-1553, UX-1555, UX-1641, UX-1642, UX-1643, UX-1645, UX-1646 | 100000 | unknown | unknown | unknown | pass 1 found 5 (1 critical: ENOSPC + mtime restart re-refunded a dead holder every audit, vault 7->9->11); all fixed | — |
+| 187 | integrator | opus-5-5 | UX-1545, UX-1555, UX-1641, UX-1642, UX-1643 | 73000 | unknown | unknown | unknown | harness pins | — |
 | 188 | breaker | opus-5-5 | breaker pass 4 on 77f3c17ff | 73.9k | 45 | 449 s | unknown | 1 low failure, fixed by the session | a refused getrandom left errno set at main |
 | 188 | triager | sonnet-5-5 | PR 369 test (3.12) red | 17.5k | 3 | 19 s | unknown | 2 real | census list missed the exec family; review cadence 27 of 25 |
 | 189 | implementer | opus-5-5 | UX-1556, UX-1549, UX-1565 | 2809k | 325 | 499.5 m | — | merged; held once by both verifiers on UX-1565, reworked; UX-1620 filed | what to count while a process has no END yet (dash writes none) |
@@ -1175,6 +1194,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 190 | integrator | opus-5-5 | UX-1562 1559 1563 1560 1551 integrator | 440k | 55 | 88.1 m | $2.93 | merged; fixed closed/0011 overflow | — |
 | 190 | breaker | sonnet-5-5 | UX-1562 1559 1563 1560 1551 breaker | 51k | 23 | 3.4 m | $0.36 | no failures reproduced | — |
 | 190 | closer | haiku-5-5 | round 190 close (lane 5b) | 82k | 29 | 2.8 m | $0.04 | rows and derived counts printed; ledger rows, round 190 document, register and history written | the five Outcome headers read round 185, not 190; figures to the last response before this row |
+| 192 | researcher | sonnet-5-5 | architecture review 44 (effort high) | 150k | 62 | unknown | unknown | three rows filed, UX-1659..UX-1661, nothing fixed; UX-1592..UX-1595 and UX-1495 still open | tokens estimated from the live context, not read from a meter; the 27 closes were found by diffing the closed ids against review 43's commit, as no marker names them |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1187,7 +1207,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and fifty-three rows already say: a researcher that reads a document
+What the one thousand one hundred and seventy-three rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

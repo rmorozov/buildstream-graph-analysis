@@ -156,6 +156,11 @@ def test_a_half_written_row_waits_for_its_newline(tmp_path):
     assert [row["tokens"] for row in controller.audit_leaks()] == [2]
 
 
+def _held(controller) -> list:
+    """UX-1642 review 3: the tokens of the holders the tail read; after a restart no audit refunds them."""
+    return [tokens for _tool, tokens, _element in controller._holders.outstanding.values()]
+
+
 def test_a_truncated_ledger_is_read_from_its_start(tmp_path):
     controller, vault = _controller(tmp_path)
     for _ in range(10):
@@ -164,7 +169,7 @@ def test_a_truncated_ledger_is_read_from_its_start(tmp_path):
     os.read(vault, 2)
     open(controller.ledger_path, "w", encoding="utf-8").close()
     _append(controller.ledger_path, event="acquire", tool="ld", pid=_dead_pid(), tokens=2, t=0)
-    assert [row["tokens"] for row in controller.audit_leaks()] == [2]
+    assert controller.audit_leaks() == [] and _held(controller) == [2]  # read, never refunded on a restart
 
 
 @pytest.mark.parametrize("auditor", ["controller", "broker to the vault", "broker to the proxy"])
@@ -242,7 +247,7 @@ def test_a_truncated_ledger_regrown_past_the_offset_is_read_from_its_start(tmp_p
         _append(controller.ledger_path, action="hold", reason="after", pool=6)
     holder.kill()
     holder.wait()
-    assert [row["tokens"] for row in controller.audit_leaks()] == [1], "the new head read, the old holder forgotten"
+    assert controller.audit_leaks() == [] and _held(controller) == [1], "the new head read, the old holder forgotten"
 
 
 def test_a_relays_rows_rewritten_in_place_are_read_again(tmp_path):
@@ -275,7 +280,7 @@ def test_a_ledger_rotated_to_a_new_inode_is_read_from_its_start(tmp_path):
     rotated = tmp_path / "rotated.jsonl"
     rotated.write_text(_sized(120, event="acquire", tool="ld", pid=_dead_pid(), tokens=1, t=0) + hold * 10)
     os.replace(rotated, controller.ledger_path)
-    assert [row["tokens"] for row in controller.audit_leaks()] == [1]
+    assert controller.audit_leaks() == [] and _held(controller) == [1]  # read, never refunded on a restart
 
 
 def test_a_partial_refill_stays_owed_in_memory(tmp_path, monkeypatch):
@@ -311,7 +316,7 @@ def test_a_ledger_ending_in_a_blank_line_truncated_is_read_from_its_start(tmp_pa
     controller.audit_leaks()
     open(controller.ledger_path, "w", encoding="utf-8").close()
     _append(controller.ledger_path, event="acquire", tool="ld", pid=_dead_pid(), tokens=1, t=0)
-    assert [row["tokens"] for row in controller.audit_leaks()] == [1]
+    assert controller.audit_leaks() == [] and _held(controller) == [1]  # read, never refunded on a restart
 
 
 def test_a_closed_row_closes_its_holder_in_the_tail(tmp_path):

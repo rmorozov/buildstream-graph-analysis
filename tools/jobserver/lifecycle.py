@@ -126,9 +126,15 @@ class Pool:
         return self._teardown
 
     def stop(self) -> PoolStopped:
-        self._shutdown().stop()
-        if self._stopped is None:
-            self._stopped = self._snapshot()
+        try:
+            self._shutdown().stop()
+        finally:
+            if self._stopped is None:  # UX-1537: an interrupted stop still leaves how the pool ended
+                self._stopped = self._snapshot()
+        return self._stopped
+
+    @property
+    def stopped(self) -> Optional[PoolStopped]:
         return self._stopped
 
     def _snapshot(self) -> PoolStopped:

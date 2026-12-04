@@ -79,6 +79,7 @@ task file, which is the only place it ever lived twice.
 | UX-1610 | [a short-written record is spliced onto the next process's record and read as one](UX-1610-a-short-written-record-is-spliced-onto-the-next-and-read-as-one.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1611 | [the opens reader keeps a cut final OPENS block](UX-1611-the-opens-reader-keeps-a-cut-final-opens-block.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1612 | [an OPENS record is not written for a long element name](UX-1612-an-opens-record-is-not-written-for-a-long-element-name.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1613 | [a fork child's opens are folded into its parent by max, so one side's are lost](UX-1613-a-fork-child-s-opens-are-folded-into-its-parent-by-max-so-one-side-s-are-lost.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

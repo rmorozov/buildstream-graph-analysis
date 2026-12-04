@@ -1131,6 +1131,11 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 188 | verifier | opus-5-5 | UX-1564 UX-1550 UX-1557 verifier | 129.6k | 86 | 1426 s | unknown | HOLD, fixed | UX-1564 shard reader; UX-1550 guard gaps; UX-1557 format |
 | 188 | verifier | haiku-5-5 | UX-1564 UX-1550 UX-1557 verifier | 114.4k | 53 | 323 s | unknown | HOLD, fixed | UX-1564 shard reader |
 | 188 | breaker | opus-5-5 | breaker pass 1 on da2526ea2 | 146.7k | 91 | 851 s | unknown | 5 failures: 2 regressions fixed, UX-1611 and UX-1612 filed, 1 low fixed | unknown |
+| 188 | breaker | opus-5-5 | breaker pass 2 on d31d117e6 | 73.5k | 35 | 449 s | unknown | 4 failures, all fixed in 9f3414c65 | img leaked the stack canary; fork child counts dropped by max; said race; quadratic reader |
+| 188 | implementer | opus-5-5 | UX-1550 breaker fix two | 46.5k | 49 | 1166 s | unknown | merged (9f3414c65) | pass 2 finds |
+| 188 | breaker | opus-5-5 | breaker pass 3 on 9f3414c65 | 116.6k | 60 | 602 s | unknown | 6 failures: fork child handler withdrawn, UX-1613 filed, img fallback fixed | handler unsafe under daemon, other atfork handlers, fork from a signal |
+| 188 | implementer | opus-5-5 | UX-1550 breaker fix three | 97.0k | 53 | 1063 s | unknown | merged (77f3c17ff) | fork child handler withdrawn |
+| 188 | closer | haiku-5-5 | round 188 close | 108.5k | 45 | 383 s | unknown | complete | two guards left red for the session |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1143,7 +1148,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and nine rows already say: a researcher that reads a document
+What the one thousand one hundred and fourteen rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -46,6 +46,16 @@ task file, which is the only place it ever lived twice.
 | UX-1498 | [the Codex merge gate matches `gh api` PUT on `pulls/<n>/merge`, and `gh pr merge` passes it](UX-1498-the-codex-gate-sees-gh-api-put-and-no-other-merge.md) | guards | Medium | every round PR | 🔴 Not Started |
 | UX-1499 | [two jobserver refusals shipped in round 180 and no guide names them: the open-file limit, and a width of 0 or less](UX-1499-two-jobserver-refusals-name-no-guide.md) | docs | Low | `--jobserver N --plan` on a large project, and a script that passes `--jobserver 0` | 🔴 Not Started |
 | UX-1500 | [the browser share drifted to 61.9% under fresh CI records, past its 60.4% ledger, with no open row owning the cut](UX-1500-the-browser-share-drifted-past-its-ledger-with-no-owner.md) | guards | Low | every pull request | 🔴 Not Started |
+| UX-1571 | [the starved reference is taken from an element's full-width windows, not only from windows the host left a core idle in](UX-1571-the-starved-reference-is-taken-from-full-width-windows-too.md) | analysis | High | R1, R2, R5 | 🔴 Not Started |
+| UX-1572 | [an element that saturates its host says what 8, 16 and 32 cores would buy it](UX-1572-a-host-saturating-element-is-projected-onto-bigger-hosts.md) | analysis | High | R5, R1, R3 | 🔴 Not Started |
+| UX-1573 | [an element's compiler CPU is split by source subtree beside the split-candidate line](UX-1573-an-elements-compile-cpu-is-split-by-source-subtree.md) | analysis | Medium | R1, R2 | 🔴 Not Started |
+| UX-1574 | [the pruning-edge proposal does not ask whether a consumer needs an edge Plane 2 saw it read](UX-1574-the-edge-what-if-does-not-propose-an-edge-plane-2-saw-read.md) | analysis | Medium | R2, R1 | 🔴 Not Started |
+| UX-1575 | [a two-element incremental rebuild does not read as a mesh of near-equal chains](UX-1575-a-small-rebuild-set-does-not-read-as-a-mesh.md) | analysis | Medium | R1 | 🔴 Not Started |
+| UX-1576 | [the memory answer counts the jobs inside an element and says why an envelope is missing](UX-1576-the-memory-answer-covers-jobs-inside-an-element.md) | analysis | Medium | R5, R3 | 🔴 Not Started |
+| UX-1577 | [the serial stretch's -j1 cause names the invocation that owns the stretch, not any -j1 in the element](UX-1577-the-j1-cause-is-tied-to-the-invocation-that-owns-the-stretch.md) | analysis | Low | R2 | 🔴 Not Started |
+| UX-1578 | [an expensive element's upstream exposure is ranked, cost times the building elements that can trigger it](UX-1578-an-expensive-elements-upstream-exposure-is-ranked.md) | analysis | Medium | R1, R2, R5 | 🔴 Not Started |
+| UX-1579 | [compare's verdict across host classes is the total against the median element ratio](UX-1579-compares-verdict-across-host-classes-is-against-the-median-ratio.md) | analysis | Low | R3 | 🔴 Not Started |
+| UX-1580 | [the resource-wait hint does not ask for more builders when the Builders line proposes fewer](UX-1580-the-resource-wait-hint-agrees-with-the-builders-line.md) | analysis | Low | R5 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

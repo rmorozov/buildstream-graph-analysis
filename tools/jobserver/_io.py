@@ -297,12 +297,14 @@ class _Cursor:
 class _Applied:
     """UX-1545 review 3: a 64-bit digest per line applied, about 9 bytes a row. `before` the earlier files' lines,
     sorted, each re-read copy taking one (`taken`); `since` this file's new lines. An identical line past the
-    copies applied is new, so two identical torn lines count twice and a re-read copy never."""
+    copies applied is new, so two identical torn lines count twice and a re-read copy never. A run of equal
+    digests is taken from its front: `next` holds the next untaken copy of a run part-taken, so a lookup is a bisect."""
 
     def __init__(self, before: Optional[array.array] = None):
         self.before = before if before is not None else array.array("Q")
         self.taken = bytearray(len(self.before))
         self.since = array.array("Q")
+        self.next: dict[int, int] = {}
 
     def restarted(self) -> "_Applied":
         return _Applied(array.array("Q", sorted(self.before + self.since)))
@@ -313,12 +315,13 @@ class _Applied:
         if not text:
             return True
         digest = int.from_bytes(hashlib.blake2b(text, digest_size=8).digest(), "little")
-        i = bisect.bisect_left(self.before, digest)
-        while i < len(self.before) and self.before[i] == digest:
-            if not self.taken[i]:
-                self.taken[i] = 1
-                return False
-            i += 1
+        i = self.next.pop(digest, None)
+        i = bisect.bisect_left(self.before, digest) if i is None else i
+        if i < len(self.before) and self.before[i] == digest and not self.taken[i]:
+            self.taken[i] = 1
+            if i + 1 < len(self.before) and self.before[i + 1] == digest:
+                self.next[digest] = i + 1
+            return False
         self.since.append(digest)
         return True
 

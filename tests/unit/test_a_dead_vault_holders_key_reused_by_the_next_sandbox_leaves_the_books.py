@@ -1,14 +1,11 @@
 """UX-1544: the walk's class H (seeds 94, 1133, 1717 at 6e27c8abf; 2211, 2573 at 25727897d) is UX-1534's: a
-vault-bound sandbox's dead holder, its key reused whole by the next sandbox's first wrapper. Pinned until
-UX-1534's reuse-proof key lands, then each flips to a balanced final row.
+vault-bound sandbox's dead holder, its `(pid, inv, pidns)` reused whole by the next sandbox's first wrapper.
+Each wrapper's start time keeps the two holders apart: the dead one is refunded and the books balance.
 """
 
 import types
 
-import pytest
-
 from tests import jobserver_harness
-from tests.jobserver_harness import Violation
 
 
 def _reused_whole(harness, reuser, held):
@@ -30,14 +27,14 @@ def _reuse_and_release(harness, dead, reuser, granter=None):
     if granter:
         harness.tick(granter)  # the decision read: the reuser's proxy granted
     holder = harness.spawn(reuser)
-    assert holder.key == dead.key
+    assert holder.key[:3] == dead.key[:3]
     harness.take(holder, 1)
     assert holder.held == 1
     harness.acquire(holder)
-    harness.finish_client(holder)  # its release closes the key: the dead holder's tokens go with it
+    harness.finish_client(holder)  # its release closes its own acquire alone
 
 
-def test_1544_an_audit_ticking_through_the_window_cannot_see_the_dead_holder(tmp_path, monkeypatch):
+def test_an_audit_ticking_while_the_reuser_admits_refunds_the_dead_holder(tmp_path, monkeypatch):
     """Seed 94's shape: no broker; the reuser still admitting, its namespace has no member in sight."""
     harness = jobserver_harness.Harness(
         tmp_path, monkeypatch, solo=True, elements=("a.bst", "b.bst"), ceiling=6, unproxied=("a.bst", "b.bst")
@@ -50,11 +47,12 @@ def test_1544_an_audit_ticking_through_the_window_cannot_see_the_dead_holder(tmp
     harness.exit_sandbox("b.bst")
     for _ in range(3):
         harness.tick("audit")
-    with pytest.raises(Violation, match="a controller final row names 0 of a 3 shortfall"):
-        harness.stop()
+    harness.stop()
+    assert harness.count(harness.vault) == harness.controller.pool
+    assert harness.final_rows()[-1]["balanced"] is True
 
 
-def test_1544_a_proxied_reuser_granted_on_a_scan_that_cannot_see_takes_the_key(tmp_path, monkeypatch):
+def test_a_proxied_reuser_granted_on_a_blind_scan_leaves_the_dead_holder_owed(tmp_path, monkeypatch):
     """Seed 1717's shape: the broker audits, and grants the reuser its proxy's token on a scan that reads its
     pid 1 non-dumpable - `*`, so the dead holder is not judged before its key is taken."""
     harness = jobserver_harness.Harness(
@@ -69,5 +67,6 @@ def test_1544_a_proxied_reuser_granted_on_a_scan_that_cannot_see_takes_the_key(t
     harness.exit_sandbox("b.bst")
     for _ in range(jobserver_harness.DRAIN_POLLS):
         harness.tick("broker")
-    with pytest.raises(Violation, match="a broker final row names 0 of a 2 shortfall"):
-        harness.stop()
+    harness.stop()
+    assert harness.count(harness.vault) == harness.controller.pool
+    assert harness.final_rows()[-1]["balanced"] is True

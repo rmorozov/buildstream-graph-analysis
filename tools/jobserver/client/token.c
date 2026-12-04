@@ -566,20 +566,11 @@ static void restore(const sigset_t *old, const struct sigaction *chld)
     sigprocmask(SIG_SETMASK, old, NULL);
 }
 
-/* No pool the relay trusts: the command runs serial, on its implicit token. */
-static int relay_serial(char **cmd, const char *path, const sigset_t *old, const struct sigaction *chld)
+/* No sub-pool the relay can build: the command as given, its -jN already dropped, MAKEFLAGS' auth kept (UX-1560). */
+static int relay_uncapped(char **cmd, const char *path, const sigset_t *old, const struct sigaction *chld)
 {
-    int n = 0;
-    while (cmd[n])
-        n++;
-    char **argv = calloc((size_t)n + 2, sizeof *argv);
-    if (!argv)
-        return 126;
-    argv[0] = cmd[0];
-    argv[1] = "-j1";
-    memcpy(argv + 2, cmd + 1, (size_t)n * sizeof *argv);
     restore(old, chld);
-    execvp(path, argv);
+    execvp(path, cmd);
     fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
     return 127;
 }
@@ -634,9 +625,17 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     }
     char *child_mf = r.own >= 0 ? child_flags(flags, fds, p[0], p[1]) : NULL;
     if (!child_mf) {
-        say("bga: %s: jobserver unavailable (%s): running serial\n", g_tool, auth ? auth : "");
+        /* A fifo goes down as the pair the relay's own child gets: make 4.2 stops on a fifo auth. */
+        int pool = r.vault >= 0 && strncmp(auth, "fifo:", 5) == 0 ? open(auth + 5, O_RDWR) : -1;
+        if (pool >= 0 && !low_fd_moved(&pool) && !fstat(pool, &os) && same_fifo(&os, &id) &&
+            (child_mf = child_flags(flags, fds, pool, pool)))
+            setenv("MAKEFLAGS", child_mf, 1);
+        else if (pool >= 0)
+            close(pool);
+        say("bga: %s: jobserver unavailable (%s): -j%ld not applied, joining the pool uncapped\n", g_tool,
+            auth ? auth : "", r.width);
         ledger_row("unavailable", 0);
-        return relay_serial(cmd, path, old, chld);
+        return relay_uncapped(cmd, path, old, chld);
     }
     snprintf(g_subpool, sizeof g_subpool, "%lu:%lu", (unsigned long)ps.st_dev, (unsigned long)ps.st_ino);
     g_width = r.width;

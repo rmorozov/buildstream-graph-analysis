@@ -164,8 +164,19 @@ bga_trusted() {
         fifo:?*) [ -p "${1#fifo:}" ] ;;
         *,*)
             # Both ends must be one pipe: a reused number may name an unrelated one.
-            [ -p /dev/fd/"${1%%,*}" ] && [ -p /dev/fd/"${1#*,}" ] &&
-                [ /dev/fd/"${1%%,*}" -ef /dev/fd/"${1#*,}" ]
+            if [ -d /dev/fd/ ]; then
+                [ -p /dev/fd/"${1%%,*}" ] && [ -p /dev/fd/"${1#*,}" ] &&
+                    [ /dev/fd/"${1%%,*}" -ef /dev/fd/"${1#*,}" ]
+            elif [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ]; then
+                # UX-1560: no /proc - the helper fstats the fds; `reopen failed` is a pool it cannot reopen.
+                case $(MAKEFLAGS="--jobserver-auth=$1" "$BGA_TOKEN" check 2>/dev/null) in
+                    *verdict?trusted* | *verdict?"reopen failed"*) ;;
+                    *) false ;;
+                esac
+            else
+                echo "bga: $bga_tool: /dev/fd unusable and no token helper: the pool $1 is unchecked, not relayed" >&2
+                false
+            fi
             ;;
         *) return 1 ;;
     esac
@@ -815,9 +826,19 @@ bga_run_make() {
     eval "set -- $(bga_make_refs $#)"
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
-        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw runs serial" >&2
         bga_ledger unavailable || :
-        exec "$real" -j1 "$@"
+        # A make before 4.4 stops on a fifo auth: the fifo goes down as a pair, last before make's variables.
+        case $auth in
+            fifo:*)
+                "$real" --help 2>/dev/null | grep -q jobserver-style || {
+                    exec 9<>"${auth#fifo:}"
+                    bga_head=${MAKEFLAGS%% -- *}
+                    export MAKEFLAGS="$bga_head --jobserver-auth=9,9${MAKEFLAGS#"$bga_head"}"
+                } ;;
+        esac
+        # UX-1560: -j1 would drop the auth for the subtree; without -jN make joins the pool, uncapped.
+        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw not applied, joining the pool uncapped" >&2
+        exec "$real" "$@"
     fi
     exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"
 }

@@ -15,10 +15,32 @@ import random
 import pytest
 
 from tools import bst_native_build_tracer as tracer
+from tools.native_trace import source_subtree
 
 MAKES = "shared/make.bst"
 #: UX-1577 review: built in sandbox `inv-7` alone, never shard 0 at 2, 3 or 5 shards - the merge's first-seen branch.
 ONCE, ONCE_BOX = "shared/once.bst", 7
+
+
+CC1PLUS = "/usr/libexec/gcc/cc1plus"
+#: UX-1573: two subtrees, a `..`, one basename twice, a relative input, a cut argv, a pathless one, an exec chain
+#: from the driver and a compiler that never ends: `(input, argv=, fault)`.
+_PROPERS = (
+    ("/src/llvm/lib/a.cpp", "whole", None),
+    ("/src/clang/lib/a.cpp", None, None),
+    ("/src/llvm/build/../tools/t.cpp", "whole", "chain"),
+    ("rel/r.cpp", None, None),
+    ("/src/llvm/lib/cut.cpp", "cut", None),
+    ("-", None, None),
+    ("/src/clang/tools/o.cpp", None, "open"),
+)
+
+
+_CLANGS = (
+    (720, 2, "/usr/bin/clang++ -c -MD /src/llvm/lib/d.cpp -o d.o", 0.004),
+    (721, 2, "/usr/bin/clang-18 -c /src/clang/lib/k.cpp -o k.o", 0.0001),
+    (722, 721, "/usr/bin/clang -cc1 -triple x86_64 -main-file-name k.cpp -x c++ /src/clang/lib/k.cpp", 0.002),
+)
 
 
 def _log(path, seed=3, sandboxes=12, processes=60, makes=False):
@@ -70,6 +92,22 @@ def _log(path, seed=3, sandboxes=12, processes=60, makes=False):
         lines.append(
             (box * 10.0, f"START pid=99 ppid=1 ts={box * 10.0:.6f} element={element} inv={inv} cmd=sh -c 'a\nb'")
         )
+        for k, (source, argv, fault) in enumerate(_PROPERS):  # UX-1573: the compiler proper, under the faults above
+            t0, cmd = box * 10 + 0.05 * k, f"{CC1PLUS} -quiet {source} -dumpbase u.cpp -o /tmp/cc{k}.s"
+            cpu = f"utime={0.001 * (box + 1) * (k + 1):.6f} stime=0.000001"
+            for src in ("hook", "spine") if k % 2 else ("hook",):  # a spine-led entry keys on the spine's argv
+                frame = f" argv={argv}" if argv and src == "hook" else ""
+                head = f"pid={700 + k} ppid=2 ts={{:.6f}} element={element} inv={inv} src={src}"
+                if fault == "chain":
+                    lines.append((t0 - 0.01, f"START {head.format(t0 - 0.01)} cmd=/usr/bin/g++ -c {source}"))
+                lines.append((t0, f"START {head.format(t0)}{frame} cmd={cmd}"))
+                if fault != "open":
+                    lines.append((t0 + 0.4, f"END {head.format(t0 + 0.4)} exit=0 {cpu}{frame} cmd={cmd}"))
+        for pid, ppid, cmd, cpu in _CLANGS:  # an in-process clang, and a driver whose `-cc1` child holds its CPU
+            t0, end = box * 10 + 0.5 + (pid - 720) * 0.01, box * 10 + 0.9 - (pid - 720) * 0.01
+            head = f"pid={pid} ppid={ppid} ts={{:.6f}} element={element} inv={inv}"
+            lines.append((t0, f"START {head.format(t0)} cmd={cmd}"))
+            lines.append((end, f"END {head.format(end)} exit=0 utime={cpu * (box + 1):.6f} stime=0.0 cmd={cmd}"))
     lines.sort(key=lambda entry: entry[0])
     path.write_text("".join(text + "\n" for _, text in lines))
     return str(path)
@@ -128,6 +166,41 @@ class TestShardsAreTheOnePassResult:
         monkeypatch.setattr(tracer._Workers, "start", lambda self, *a: started.append(a) or real_start(self, *a))
         assert tracer.load_and_summarize(log) == serial
         assert sorted(job for job, *_ in started) == ["fold", "fold", "fold", "opens"]
+
+    @pytest.mark.parametrize("collapsed", [False, True], ids=["per-sandbox", "one-element"])
+    @pytest.mark.parametrize("shards", [2, 3, 5])
+    def test_the_subtree_split_is_one_shards_and_conserves(self, log, shards, collapsed):
+        """UX-1573: N shards' split is one shard's, and each element's parts sum to its compiler-proper CPU.
+        `one-element` relabels every named sandbox to `all.bst`, so one element's directories meet in every shard."""
+        resolved = {f"inv-{box}": "all.bst" for box in range(12)} if collapsed else {}
+
+        def folded(count):
+            parts = []
+            for shard in range(count):
+                work = tracer._FoldShard(log, shard, count)
+                work.parse()
+                parts.append(pickle.loads(pickle.dumps(work.fold(resolved))))
+            return tracer.Plane2Fold.merge(parts).report()
+
+        serial = folded(1)
+        assert folded(shards)["compile_cost_by_subtree"] == serial["compile_cost_by_subtree"]
+        blocks = serial["compile_cost_by_subtree"]
+        assert len(blocks) == (2 if collapsed else 12)
+        for element, block in blocks.items():
+            assert source_subtree.invariant_holds(block), element
+            rows = {r["binary"]: r["cpu_us"] for r in serial["binary_cost"][element]["binaries"]}
+            proper = sum(rows.get(name, 0) for name in ("cc1", "cc1plus", "clang", "clang++"))  # not clang-18
+            assert block["compiler_cpu_us"] == proper, element
+            assert all(block["unkeyed"][reason] for reason in ("relative", "argv_cut", "pathless")), block
+            boxes = 11 if collapsed and element == "all.bst" else 1
+            depth_2 = [(r["subtree"], r["processes"]) for r in block["depth_2"]]
+            # the in-process clang++ joins llvm/lib; clang-18, whose -cc1 child is counted, does not join clang/lib
+            assert depth_2 == [
+                ("llvm/lib", 2 * boxes),
+                ("clang/lib", 2 * boxes),
+                ("llvm/tools", boxes),
+                ("clang/tools", boxes),
+            ]
 
     def test_a_failed_worker_is_done_in_process(self, log, monkeypatch):
         serial = tracer.load_and_summarize(log)

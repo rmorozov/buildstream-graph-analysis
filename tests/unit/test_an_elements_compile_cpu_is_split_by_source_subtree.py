@@ -14,12 +14,12 @@ EL = "llvm.bst"
 
 
 def _report(tmp_path, procs):
-    """`procs`: `(cmd, cpu seconds)` or `(cmd, cpu seconds, {argv, pid, ppid, start, end})`, each one hook START
-    and END in `EL`; by default pid `n`, parent 2, from `n` s to `n + 0.5` s."""
+    """`procs`: `(cmd, cpu seconds)` or `(cmd, cpu seconds, {argv, src, pid, ppid, start, end})`, each one START
+    and END in `EL` (hook unless `src` is `spine`); by default pid `n`, parent 2, from `n` s to `n + 0.5` s."""
     lines = []
     for n, (cmd, cpu, *given) in enumerate(procs, 10):
-        at = {"argv": None, "pid": n, "ppid": 2, "start": n, "end": n + 0.5, **(given[0] if given else {})}
-        argv = f" argv={at['argv']}" if at["argv"] else ""
+        at = {"argv": None, "src": None, "pid": n, "ppid": 2, "start": n, "end": n + 0.5, **(given[0] if given else {})}
+        argv = (f" src={at['src']}" if at["src"] else "") + (f" argv={at['argv']}" if at["argv"] else "")
         head = f"pid={at['pid']} ppid={at['ppid']} ts={{:.6f}} element={EL} inv=inv-1"
         lines.append((at["start"], f"START {head.format(at['start'])}{argv} cmd={cmd}"))
         lines.append((at["end"], f"END {head.format(at['end'])} utime={cpu} stime=0.0{argv} cmd={cmd}"))
@@ -209,3 +209,37 @@ def test_the_line_names_three_subtrees_with_cpu(tmp_path):
     two = _report(tmp_path, [(_proper("/src/a/a.cpp"), 3.0), (_proper("/src/b/a.cpp"), 0.0)])
     assert [s["subtree"] for s in _line(two)["compile_subtrees"]] == ["a"]
     assert _line(two)["title"].endswith("by source subtree: a 3.0 s (100.0%)")
+
+
+def _pair(tmp_path, hook_cmd, spine_cmd, argv):
+    """One pid recorded by both streams (the hook with `argv`, the spine 0.1 ms later with its own cmd), beside
+    a hook-only 1 s process under `/src/clang`."""
+    at = {"pid": 10, "start": 10.0, "end": 10.5}
+    return _report(
+        tmp_path,
+        [
+            (hook_cmd, 2.0, {**at, "argv": argv}),
+            (spine_cmd, 2.0, {**at, "start": 10.0001, "src": "spine"}),
+            (_proper("/src/clang/lib/b.cpp"), 1.0, {"pid": 11, "start": 11, "end": 11.5}),
+        ],
+    )
+
+
+def test_a_hook_whole_argv_beats_the_spines_4095_byte_cut(tmp_path):
+    includes = " ".join(f"-I /src/llvm/include/dir{n:04d}" for n in range(180))
+    whole = f"{CC1PLUS} -quiet {includes} /src/llvm/lib/Support/a.cpp -quiet -o /tmp/cc.s"
+    assert len(whole) > 5 * 1024
+    report = _pair(tmp_path, whole, whole[:4095], "whole")
+    block = report["compile_cost_by_subtree"][EL]
+    _check(block, report)
+    assert block["unkeyed"]["cpu_us"] == 0
+    assert [(r["subtree"], r["cpu_us"]) for r in block["depth_1"]] == [("llvm", 2_000_000), ("clang", 1_000_000)]
+    assert report["binary_cost"][EL]["binaries"][0]["binary"] == "cc1plus"
+
+
+def test_a_hook_argv_cut_with_a_spine_partner_is_counted_under_argv_cut(tmp_path):
+    report = _pair(tmp_path, _proper("/src/llvm/lib/a.cpp"), _proper("/src/llvm/lib/a.cpp"), "cut")
+    block = report["compile_cost_by_subtree"][EL]
+    _check(block, report)
+    assert block["unkeyed"]["argv_cut"] == 1 and block["unkeyed"]["cpu_us"] == 2_000_000
+    assert [(r["subtree"], r["cpu_us"]) for r in block["depth_1"]] == [(".", 1_000_000)]

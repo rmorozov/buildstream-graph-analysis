@@ -111,3 +111,10 @@ run, both restored from copies; 39 passed after):
 | zero-CPU rows kept on the line | the line names three subtrees with CPU | 1 failed, 38 passed |
 | the unattributed share never named | unkeyed; stray input | 2 failed, 37 passed |
 | `(top level)` printed as `.` | an input at the root | 1 failed, 38 passed |
+
+**Breaker find** (medium): with the spine on, `_join_entry` kept the spine's `cmd` and dropped the hook's `argv_cut`.
+spine.c cuts a cmdline at 4095 bytes unmarked, so a 5 KiB compile line the hook saw whole (`argv=whole`) lost its
+input path and filed `pathless`, and `unkeyed.argv_cut` read 0. `_join_entry` now copies `argv_cut` from the hook and
+takes the hook's `cmd` when the hook did not cut it and it is longer than the spine's. Guards: a 5 KiB hook-whole argv
+against a 4095-byte spine cut keys `llvm`; a hook `argv=cut` with a spine partner counts under `argv_cut`. Dropping the
+`argv_cut` copy: 1 failed, 13 passed; keeping the spine `cmd`: 1 failed, 13 passed. Out of scope: spine.c's unmarked cut.

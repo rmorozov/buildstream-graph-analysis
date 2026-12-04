@@ -4731,6 +4731,16 @@ def _merge_plan(count, start_of, is_spine, key_of):
     return sorted(plan, key=lambda pair: start_of(pair[0]))
 
 
+def _join_argv(entry: dict, hook: dict) -> None:
+    """UX-1573: spine.c cuts a cmdline at 4095 bytes unmarked; the hook's whole argv keys the input, its cut flag rides."""
+    if hook.get("argv_cut"):
+        entry["argv_cut"] = True
+        return
+    ours, theirs = hook.get("cmd"), entry.get("cmd")
+    if isinstance(ours, str) and isinstance(theirs, str) and len(ours) > len(theirs):
+        entry["cmd"] = ours
+
+
 def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict:
     """One `_merge_plan` pair joined into `entry`, in place."""
     if plan_partner == _HOOK_LEFT:
@@ -4751,6 +4761,7 @@ def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict
                 entry[field] = partner[field]
         if "max_rss_kb" in partner:
             entry["hook_max_rss_kb"] = partner["max_rss_kb"]
+        _join_argv(entry, partner)
         # UX-53's free test: the same CPU time measured by two
         # mechanisms - `getrusage` at exit against `/proc/<pid>/stat`
         # read at the exit-stop. Kept as evidence rather than

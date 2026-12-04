@@ -2232,7 +2232,8 @@ def _upstream_exposure_findings(result: AnalysisResult) -> list[dict]:
         return []
     top = rows[0]
     detail = [
-        f"    {row['element_uid']}: {plural(row['upstream_building'], 'upstream element')} that build "
+        f"    {'the one named above' if row is top else row['element_uid']}: "
+        f"{plural(row['upstream_building'], 'upstream element')} that build "
         f"× {qty.duration(row['duration_us'])} = {qty.duration(row['exposure_us'])}"
         for row in rows
     ]

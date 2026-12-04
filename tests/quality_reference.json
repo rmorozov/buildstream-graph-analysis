@@ -172,7 +172,7 @@
     "tools/jobserver/decisions.py": {"duplicate_blocks": 0, "file_lines": 6, "longest_function": 0},
     "tools/jobserver/fdlimit.py": {"duplicate_blocks": 0, "file_lines": 43, "longest_function": 17},
     "tools/jobserver/ledger.py": {"duplicate_blocks": 4, "file_lines": 992, "longest_function": 59},
-    "tools/jobserver/lifecycle.py": {"duplicate_blocks": 0, "file_lines": 194, "longest_function": 21},
+    "tools/jobserver/lifecycle.py": {"duplicate_blocks": 0, "file_lines": 196, "longest_function": 21},
     "tools/jobserver/memory.py": {"duplicate_blocks": 0, "file_lines": 345, "longest_function": 29},
     "tools/jobserver/pool.py": {"duplicate_blocks": 2, "file_lines": 2058, "longest_function": 87},
     "tools/jobserver/shim_policy.py": {"duplicate_blocks": 0, "file_lines": 354, "longest_function": 31},

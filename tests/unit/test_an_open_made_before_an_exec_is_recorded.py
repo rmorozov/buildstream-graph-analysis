@@ -2,7 +2,8 @@
 
 A wrapper that opens the jobserver fifo and execs a clang canary records the open. Each call first fails on a
 missing path, keeping its errno and writing nothing twice, then reaches the canary with its argv and envp intact;
-the reader adds a pid's per-image totals. A vfork child, which shares its parent's arena, writes nothing of it.
+the reader adds a pid's totals across images (`img=`), not across a fork child's copy of a window, nor across one
+pid in two namespaces. A vfork child writes nothing of its parent's arena; an open that only counts still writes.
 """
 
 import os
@@ -24,6 +25,7 @@ WRAPPER_C = r"""
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -49,6 +51,28 @@ int main(int argc, char **argv) {
         }
         waitpid(child, NULL, 0);
         close(open(argv[4], O_RDONLY));
+        return 0;
+    }
+    if (!strcmp(mode, "fork")) { /* each child exits, its destructor writing this window under this pid */
+        for (int i = 0; i < 5; i++) {
+            if (fork() == 0)
+                exit(0);
+            wait(NULL);
+        }
+        return 0;
+    }
+    if (!strcmp(mode, "countonly")) { /* after a failed exec, opens that only count: a dirfd's, a dropped one */
+        int d = open(".", O_RDONLY | O_DIRECTORY);
+        char *args[] = {(char *)canary, NULL};
+        execv(gone, args);
+        for (int i = 0; i < 3; i++)
+            close(openat(d, "wrapper-rel", O_RDONLY));
+        char longrel[4200];
+        memset(longrel, 'a', sizeof longrel - 1);
+        longrel[sizeof longrel - 1] = 0;
+        close(open(longrel, O_RDONLY));
+        if (argc > 4)
+            execv(canary, args);
         return 0;
     }
     for (int pass = 0; pass < 2; pass++) {
@@ -81,6 +105,35 @@ int main(int argc, char **argv) {
         printf("%s|", argv[i]);
     const char *e = getenv("BGA_CANARY");
     printf("\nenv=%s\n", e ? e : "-");
+    return 0;
+}
+"""
+#: The breaker's nspid.c: P, pid 2 of its namespace, makes 2 relative opens, unshares a pid namespace and forks
+#: C1 (pid 1), which forks C2 (pid 2): C2's execve finds getpid() == the g_pid it inherited from P.
+NSPID_C = r"""
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <sched.h>
+#include <stdio.h>
+#include <sys/wait.h>
+#include <unistd.h>
+int main(void) {
+    printf("pid=%d\n", (int)getpid());
+    fflush(stdout);
+    close(open("rel1", O_RDONLY));
+    close(open("rel2", O_RDONLY));
+    if (unshare(CLONE_NEWPID) != 0)
+        return 1;
+    if (fork() == 0) {
+        if (fork() == 0) {
+            char *av[] = {"true", NULL};
+            execv("/bin/true", av);
+            _exit(127);
+        }
+        wait(NULL);
+        _exit(0);
+    }
+    wait(NULL);
     return 0;
 }
 """
@@ -154,3 +207,41 @@ def test_a_vfork_child_writes_nothing_of_its_parents_arena(built, tmp_path):
     mine = [(part, paths) for pid, part, paths in _blocks(log) if pid == parent]
     assert len(mine) == 1 and mine[0][0] == 0, mine
     assert {str(before), str(after)} <= mine[0][1]
+
+
+def test_a_fork_childs_copy_of_the_window_counts_once(built, tmp_path):
+    hook, wrapper, canary = built
+    log = tmp_path / "trace.log"
+    out = _traced(hook, log, [wrapper, "fork", str(log), canary])
+    pid = re.match(r"pid=(\d+)\n", out).group(1)
+
+    assert sum(int(b[0]) == int(pid) for b in _blocks(log)) == 6, "five children wrote their copy, the parent its own"
+    assert tracer.parse_open_records(log.read_text())["w.bst"]["relative_by_pid"][pid] == 1
+
+
+@pytest.mark.parametrize("then", ["exit", "exec"])
+def test_an_open_that_only_counts_is_written_after_a_failed_exec(built, tmp_path, then):
+    hook, wrapper, canary = built
+    log = tmp_path / "trace.log"
+    out = _traced(hook, log, [wrapper, "countonly", str(log), canary, *(["exec"] if then == "exec" else [])])
+    pid = re.match(r"pid=(\d+)\n", out).group(1)
+
+    opens = tracer.parse_open_records(log.read_text())["w.bst"]
+    assert (opens["dirfd_by_pid"][pid], opens["dropped_by_pid"][pid]) == (3, 1), log.read_text()
+
+
+def test_one_pid_in_two_namespaces_writes_its_window_once(built, tmp_path):
+    hook = built[0]
+    if subprocess.run(["unshare", "-rpf", "--mount-proc", "true"], capture_output=True).returncode != 0:
+        pytest.skip("unshare cannot make a pid namespace on this host")
+    (tmp_path / "nspid.c").write_text(NSPID_C)
+    subprocess.run([CC, "-O2", "-o", str(tmp_path / "nspid"), str(tmp_path / "nspid.c")], check=True)
+    for name in ("rel1", "rel2"):
+        (tmp_path / name).write_text("")
+    log = tmp_path / "trace.log"
+    env = dict(os.environ, HOOK=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="w.bst")
+    argv = ["unshare", "-rpf", "--mount-proc", "sh", "-c", 'LD_PRELOAD="$HOOK" ./nspid']
+    pid = re.match(r"pid=(\d+)\n", subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True).stdout)
+
+    assert sum(b[0] == int(pid.group(1)) for b in _blocks(log)) == 3, "P's own, C2's copy, the exec'd true's"
+    assert tracer.parse_open_records(log.read_text())["w.bst"]["relative_by_pid"][pid.group(1)] == 2

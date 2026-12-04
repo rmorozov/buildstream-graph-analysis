@@ -102,6 +102,28 @@ reader's per-pid max of `relative`/`dirfd`/`dropped` read the wrapper's and the 
 
 Each reverted: 11 passed.
 
+### Breaker (round 188), answered
+
+The reader summed any `part` that did not advance: a fork child exiting without exec rewrites its parent's
+window under the parent's pid. Each image now writes `img=` (AT_RANDOM's first 8 bytes: new per execve, a fork
+child's its parent's); the reader takes a (pid, img)'s max and adds a pid's imgs, a log without `img` read as max.
+A failed exec emptied the window, so count-only opens after it (a dirfd's, a dropped path) were never written:
+a record now goes out when a counter moved too. `read_opens.py` (brk188), head `7630e1642` → this commit:
+
+```text
+fork_scale.sh (bash, 2 relative, 50 $(echo))   relative 104 -> 2      fork_dup.sh bash   6 -> 2
+failexec.sh, then exit / then exec             dirfd 0, dropped 0 -> dirfd 3, dropped 1 (base's)
+nspid.sh (one pid, two namespaces)             4 (breaker) -> 2       exec_chain.sh dash 3: 6, 2 per image
+```
+
+| # | mutation | reddened |
+|---|---|---|
+| D1 | the reader keys every image `None` (img dropped) | nine family cases (relative 1, not 2), the fuzz case: 10 |
+| D2 | each block its own image (sum, no dedup) | `fork_childs_copy`, `two_namespaces`, `family[fexecve]`, fuzz: 4 |
+| D3 | `write_open_record` back to `g_open_unique == 0` | `only_counts[exit, exec]`: 2 |
+| D4 | the exec flush back to `g_open_unique != 0` | `only_counts[exec]`: 1 |
+| D5 | `g_img` never read from AT_RANDOM | nine family cases: 9 |
+
 ### Deviation from the Required Fix
 
 None. A fork child's own opens between fork and exec (a shell's `cmd < file`) stay unwritten, as before: the

@@ -26,7 +26,7 @@ REFERENCE = textwrap.dedent('''
     def reference_parse_open_lines(lines, open_element_overrides=None, intern=sys.intern):
         open_element_overrides = open_element_overrides or {}
         per_element = {}
-        images = {}  # UX-1550: (element, inv, pid) -> its last part, the totals of its earlier images, its total
+        images = {}  # UX-1550: (element, inv, pid) -> {img: its largest counters}; a pid's images add
         entry = None
         remaining = 0
         for raw in lines:
@@ -42,11 +42,9 @@ REFERENCE = textwrap.dedent('''
                 if line.startswith("/"):
                     entry["paths"].add(intern(line))
                 continue
-            pid, element, invocation, unique, dropped, _part, relative, dirfd = match.groups()
-            image = images.setdefault((element, invocation, pid), {"part": -1, "base": {}, "total": {}})
-            if int(_part or 0) <= image["part"]:
-                image["base"] = dict(image["total"])
-            image["part"] = int(_part or 0)
+            pid, element, invocation, unique, dropped, _part, relative, dirfd, img = match.groups()
+            mine = images.setdefault((element, invocation, pid), {})
+            image = mine.setdefault(img, {})
             if invocation and invocation != "none":
                 element = open_element_overrides.get(invocation, element)
             entry = per_element.setdefault(element, {
@@ -59,8 +57,8 @@ REFERENCE = textwrap.dedent('''
                 ("relative", "relative_by_pid", relative),
                 ("dirfd", "dirfd_by_pid", dirfd),
             ):
-                total = max(image["total"].get(pid_key, 0), image["base"].get(pid_key, 0) + int(raw or 0))
-                image["total"][pid_key] = total
+                image[pid_key] = max(image.get(pid_key, 0), int(raw or 0))
+                total = sum(seen.get(pid_key, 0) for seen in mine.values())
                 by_pid = entry[pid_key]
                 by_pid[pid] = max(by_pid.get(pid, 0), total)
                 entry[count_key] = sum(by_pid.values())
@@ -94,6 +92,7 @@ def _fuzzed_log(rnd):
             unique = rnd.randrange(0, 6)
             inv = rnd.choice(["", " inv=none", " inv=s1", " inv=s2"])
             extra = rnd.choice(["", " part=1", " part=2 relative=3 dirfd=1"])
+            extra += rnd.choice(["", "", f" img={rnd.choice(['0a', 'b1'])}"]) if "dirfd" in extra else ""
             out.append(
                 f"OPENS pid={rnd.randrange(4)} element={rnd.choice('ab')}.bst{inv} "
                 f"unique={unique} dropped={rnd.randrange(2)}{extra}"

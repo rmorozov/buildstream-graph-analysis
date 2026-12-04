@@ -187,6 +187,8 @@ INT64_LL = (
 #define PRId64 "lld"
 #undef PRIu64
 #define PRIu64 "llu"
+#undef PRIx64
+#define PRIx64 "llx"
 #undef INT64_C
 #define INT64_C(c) c##LL
 #define int64_t long long

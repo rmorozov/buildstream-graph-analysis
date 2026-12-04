@@ -1,4 +1,4 @@
-"""UX-1572: what 8, 16 and 32 logical cores would buy an element that keeps its host busy.
+"""UX-1572/UX-1576: what 8, 16 and 32 logical cores would buy an element that keeps its host busy.
 
 `serial + (CPU - serial CPU) / N`, a lower bound: ninja's own chain is not modelled and the
 serial CPU is taken at the sampling line (an upper bound on it), so the bound only falls.
@@ -8,6 +8,7 @@ from typing import Optional
 
 from . import hostinfo
 from . import shown as qty
+from .units import GIB, MIB
 
 PROJECTED_CORES = (8, 16, 32)
 # An element is host-bound at this share of the host's logical cores or more.
@@ -28,6 +29,7 @@ def project(
     plane1_wall_us,
     host_logical,
     host_physical=None,
+    host_memory_bytes=None,
 ) -> Optional[dict]:
     """One `_plane2_view` row's projection, or None where the element is not over half the Plane 1 wall.
 
@@ -60,7 +62,36 @@ def project(
         if n > host_logical
     ]
     out['smt'] = bool(host_physical and host_physical < host_logical)
+    out['memory'] = _memory(row, out['projections'], host_memory_bytes)
     return out
+
+
+def _memory(row: dict, projections: list, host_memory_bytes) -> Optional[dict]:
+    """Jobs x the element's largest process: one process per job, so no bound (UX-1576)."""
+    jobs = row.get('resolved_jobs') or row.get('requested_jobs')
+    peak = row.get('peak_rss_bytes')
+    if not jobs or not peak:
+        return None
+    return {
+        'peak_rss_bytes': peak,
+        'host_memory_bytes': host_memory_bytes,
+        'at': [{'jobs': n, 'bytes': n * peak} for n in [jobs, *(p['cores'] for p in projections)]],
+    }
+
+
+def memory_sentence(memory: Optional[dict]) -> Optional[str]:
+    """One process per job at the element's largest peak, against host memory; the line says it is no bound."""
+    if not memory:
+        return None
+    host = memory.get('host_memory_bytes')
+    first, *rest = memory['at']
+    jobs, size = first['jobs'], first['bytes'] / GIB
+    text = f"if each of {jobs} jobs held one process at its largest peak ({memory['peak_rss_bytes'] / MIB:.0f} MiB): "
+    text += f"{size:.1f} GiB of {host / GIB:.1f} GiB host memory at -j{jobs}" if host else f"{size:.1f} GiB at -j{jobs}"
+    text += "" if host else " (the capture recorded no host memory)"
+    if rest:
+        text += "; " + ", ".join(f"-j{r['jobs']} {r['bytes'] / GIB:.1f} GiB" for r in rest)
+    return text + " — not a bound: a job can run several processes at once"
 
 
 def _walls(projections: list) -> str:

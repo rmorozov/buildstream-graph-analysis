@@ -1146,8 +1146,26 @@ def _name_host_cores(steps: list, host_cores: str) -> None:
             step['text'] = step['text'].replace(" cores busy", f" cores busy{host_cores}", 1)
 
 
+def _envelope_tail(envelope: Optional[dict]) -> str:
+    """What the peak-memory row says of the memory envelope, and why when there is none (UX-104, UX-1576)."""
+    if not envelope:
+        return (
+            " — multiply by however many elements build concurrently before raising `builders` "
+            "(the capture recorded no host memory, so this cannot do it for you)"
+        )
+    if envelope.get('at_observed_builders'):
+        return " — see the memory envelope above for what that means for `builders`"
+    measured, builders = envelope.get('elements_measured'), envelope.get('builders')
+    if not builders:
+        return " — the capture recorded no builders count, so there is no envelope at it to compare"
+    return (
+        f" — no envelope at `builders` {builders}: peaks were measured for {_count(measured, 'element')}, "
+        f"fewer than the {builders} builders, so nothing sums to {builders} elements"
+    )
+
+
 def _scaling_steps(scaling: Optional[dict]) -> list[tuple]:
-    """UX-1572's line, where `element_scaling.project` found the element over half the wall."""
+    """UX-1572's line and UX-1576's, where `element_scaling.project` found the element over half the wall."""
     if not scaling:
         return []
     rank, step_id = (
@@ -1155,10 +1173,12 @@ def _scaling_steps(scaling: Optional[dict]) -> list[tuple]:
         if scaling['host_bound']
         else (_EVIDENCE_NOT_HOST_BOUND, 'not-host-bound')
     )
-    return [(rank, step_id, element_scaling.scaling_sentence(scaling))]
+    steps = [(rank, step_id, element_scaling.scaling_sentence(scaling))]
+    memory = element_scaling.memory_sentence(scaling.get('memory'))
+    return steps + ([(_EVIDENCE_MEMORY, 'memory-in-element', memory)] if memory else [])
 
 
-def _recommend(joined: ElementJoin, memory_envelope_available: bool = False, scaling=None) -> list[str]:
+def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None) -> list[str]:
     """Turn one element's two-plane picture into directed next steps.
 
     Only fires where the join actually adds something. A Plane 2 finding
@@ -1272,26 +1292,12 @@ def _recommend(joined: ElementJoin, memory_envelope_available: bool = False, sca
             )
 
         if joined.peak_rss_bytes and joined.peak_rss_bytes >= _PEAK_RSS_NOTABLE_BYTES:
-            # UX-104: the trailing instruction used to be "multiply by
-            # however many elements build concurrently before raising
-            # `builders`". Where the capture recorded the host's RAM the
-            # tool does that multiplication itself, once, in the memory
-            # envelope above - so this row states the element's own
-            # measurement and points there rather than handing over
-            # arithmetic it can do.
             ranked.append(
                 (
                     _EVIDENCE_MEMORY,
                     'peak-memory',
                     f"its largest single process peaked at "
-                    f"{joined.peak_rss_bytes / MIB:.0f} MB resident"
-                    + (
-                        " — see the memory envelope above for what that means for `builders`"
-                        if memory_envelope_available
-                        else " — multiply by however many elements build concurrently "
-                        "before raising `builders` (the capture recorded no host "
-                        "memory, so this cannot do it for you)"
-                    ),
+                    f"{joined.peak_rss_bytes / MIB:.0f} MiB resident" + _envelope_tail(memory_envelope),
                 )
             )
 
@@ -3179,14 +3185,11 @@ def correlate(
     # fact about the build's shape rather than about any one element -
     # and computed *before* the rows, because whether it exists decides
     # what those rows say.
-    memory_envelope = compute_memory_envelope(
-        native_report,
-        getattr(run_context, 'max_jobs', None),
-        # UX-341: the capture records both in MB (`run-context.json` is
-        # an input, with its own conventions); the payload is in bytes.
-        mb_to_bytes(getattr(run_context, 'memory_budget_mb', None) or getattr(run_context, 'host_memory_mb', None)),
+    # UX-341: the capture records both in MB (`run-context.json` is an input); the payload is in bytes.
+    host_memory_bytes = mb_to_bytes(
+        getattr(run_context, 'memory_budget_mb', None) or getattr(run_context, 'host_memory_mb', None)
     )
-    memory_envelope_available = bool(memory_envelope.get('at_observed_builders'))
+    memory_envelope = compute_memory_envelope(native_report, getattr(run_context, 'max_jobs', None), host_memory_bytes)
 
     # UX-1364: " of 4 logical / 2 physical" only where the two differ.
     host_logical = getattr(run_context, 'host_cpu_count', None)
@@ -3243,8 +3246,9 @@ def correlate(
             analysis.get("total_duration_us"),
             host_logical,
             host_physical,
+            host_memory_bytes,
         )
-        entry.recommendations = _recommend(entry, memory_envelope_available, scaling) if entry.declared else []
+        entry.recommendations = _recommend(entry, memory_envelope, scaling) if entry.declared else []
         _name_host_cores(entry.recommendations, host_cores)
         joined.append(entry)
 

@@ -2677,12 +2677,13 @@ def _host_saturated_finding(result: AnalysisResult, plane2: dict) -> list[dict]:
     signals = getattr(result, 'signals', None) or {}
     # A name Plane 1 never declared is not an element (UX-66); no signals at all skips the check, as correlate does.
     declared = _declared_elements({'elements': signals, 'critical_path_detail': signals.get('critical_path_detail')})
+    host_memory = (getattr(result, 'memory_envelope', None) or {}).get('host_memory_bytes')
     found = []
     for element, row in plane2.items():
         if declared and element not in declared:
             continue
         scaling = element_scaling.project(
-            row, total, capacity.get('host_cpu_count'), capacity.get('host_physical_cores')
+            row, total, capacity.get('host_cpu_count'), capacity.get('host_physical_cores'), host_memory
         )
         if scaling and scaling['host_bound'] and scaling['projections']:
             found.append((element, scaling))
@@ -2696,6 +2697,9 @@ def _host_saturated_finding(result: AnalysisResult, plane2: dict) -> list[dict]:
     if len(title) > 100:
         title = f"{head}: the longest element keeps {busy:.2f} of {cores} busy"
     detail = [f"    {element}: {element_scaling.scaling_sentence(scaling)}"]
+    memory = element_scaling.memory_sentence(scaling.get('memory'))
+    if memory:
+        detail.append(f"    {element}: {memory}")
     return [
         _finding(
             'host-saturated',

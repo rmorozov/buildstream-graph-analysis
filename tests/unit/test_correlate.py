@@ -422,7 +422,7 @@ def test_a_single_process_serialization_point_reaches_the_join():
 def test_peak_memory_reaches_the_join():
     steps = _steps(correlate(_real_analysis(), _rich_native()), CMAKE)
 
-    assert any("1902 MB" in step for step in steps)
+    assert any("1902 MiB" in step for step in steps)
 
 
 def test_measured_findings_outrank_the_hedged_one():

@@ -1,7 +1,7 @@
 """UX-104: the multiplication the report used to leave to the reader.
 
 The standing memory line was *"its largest single process peaked at
-1902 MB resident - multiply by however many elements build concurrently
+1902 MiB resident - multiply by however many elements build concurrently
 before raising `builders`"*. Every input to that multiplication is
 measured: per-element peak RSS (`UX-63`), the host's RAM (recorded at
 capture time by this task), and the builders count (Plane 1). Leaving it

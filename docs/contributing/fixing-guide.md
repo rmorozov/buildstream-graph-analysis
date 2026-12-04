@@ -243,7 +243,7 @@ bga/correlate.py       the two planes joined on element uid
 bga/sweep_curve.py     the builder sweep's range, its curve, a knee or the range's edge
 bga/whatif.py          the projection for a chosen set of fixes (UX-230)
 bga/edge_whatif.py     the --drop-edge replay: one dependency edge removed
-bga/element_scaling.py  a host-saturating element's wall projected onto bigger hosts
+bga/element_scaling.py  a host-saturating element's wall projected onto bigger hosts, and its jobs' memory there
 bga/exposure.py        the upstream-exposure ranking: own duration x upstream building elements
 bga/junction_cost.py   N variant builds priced against one junctioned invocation
 bga/junction_rollup.py one run rolled up by junction prefix

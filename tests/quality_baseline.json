@@ -93,7 +93,7 @@
     {"file": "bga/contracts.py", "line": "except Exception: # pragma: no cover - see `_declared_in_modules`", "nth": 1, "rule": "S112", "tool": "ruff"},
     {"file": "bga/correlate.py", "line": "def _plane1_view(analysis: dict) -> tuple[dict[str, dict], str]:", "nth": 1, "rule": "C901", "tool": "ruff"},
     {"file": "bga/correlate.py", "line": "def _plane2_view(native_report: dict) -> dict[str, dict]:", "nth": 1, "rule": "C901", "tool": "ruff"},
-    {"file": "bga/correlate.py", "line": "def _recommend(joined: ElementJoin, memory_envelope_available: bool = False, scaling=None) -> list[str]:", "nth": 1, "rule": "C901", "tool": "ruff"},
+    {"file": "bga/correlate.py", "line": "def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None) -> list[str]:", "nth": 1, "rule": "C901", "tool": "ruff"},
     {"file": "bga/correlate.py", "line": "def format_correlation(result: dict) -> str:", "nth": 1, "rule": "C901", "tool": "ruff"},
     {"file": "bga/correlate.py", "line": "def _plane1_view(analysis: dict) -> tuple[dict[str, dict], str]:", "nth": 1, "rule": "PLR0912", "tool": "ruff"},
     {"file": "bga/correlate.py", "line": "def _plane2_view(native_report: dict) -> dict[str, dict]:", "nth": 1, "rule": "PLR0912", "tool": "ruff"},

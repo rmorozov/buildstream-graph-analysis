@@ -1,6 +1,6 @@
 # UX-1555: a ledger appended or rotated between the two passes changes the hold pairing
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1524` | **Found by:** the round-184 breaker pass 3 (F3 and a suspect) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1524` | **Found by:** the round-184 breaker pass 3 (F3 and a suspect) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_ledger_changed_between_the_passes_reads_one_snapshot.py`
 

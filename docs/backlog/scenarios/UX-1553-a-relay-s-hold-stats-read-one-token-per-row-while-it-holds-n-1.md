@@ -1,6 +1,6 @@
 # UX-1553: a relay's hold stats read one token per row while it holds N-1
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1543`, `UX-1524` | **Found by:** the round-184 breaker pass 2 (suspect S3, read only) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1543`, `UX-1524` | **Found by:** the round-184 breaker pass 2 (suspect S3, read only) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_relays_token_stats_read_what_it_holds.py`
 

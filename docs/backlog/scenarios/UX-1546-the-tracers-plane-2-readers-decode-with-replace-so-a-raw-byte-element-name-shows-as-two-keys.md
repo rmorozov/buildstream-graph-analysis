@@ -1,6 +1,6 @@
 # UX-1546: the tracer's Plane 2 readers decode with replace, so a raw-byte element name shows as two keys
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-184 lane A track's review | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the round-184 lane A track's review | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_raw_byte_element_name_is_one_key.py`
 

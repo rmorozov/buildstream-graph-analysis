@@ -1,6 +1,6 @@
 # UX-1536: a shell row glued behind a torn helper row is lost, and the ledger counts no malformed line
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1512` | **Found by:** the round-182 breaker's fourth pass (`enospc.py bash`, `swallow.py bash 5`, `30`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1512` | **Found by:** the round-182 breaker's fourth pass (`enospc.py bash`, `swallow.py bash 5`, `30`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** `tests/unit/test_a_shell_written_row_carries_no_tokens.py`, `tests/unit/test_a_lost_ledger_line_is_named_at_stop.py`
 

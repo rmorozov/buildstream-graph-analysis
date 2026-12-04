@@ -1,6 +1,6 @@
 # UX-1545: the pool does not notice a truncated decisions file, so the broker skips rows written after a truncate
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-184 `UX-1524` part A track | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the round-184 `UX-1524` part A track | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_truncated_shim_file_is_read_again_from_its_start.py`
 
@@ -110,3 +110,6 @@ the digest set counted the second as applied. The cursor now counts copies: `app
 |---|---|---|
 | `if digest in applied` (the digest set) | identical lines each count once | 1 failed, 5 passed |
 | a restart keeps `here` | replaced file, never applied again, identical lines | 3 failed, 3 passed |
+
+Breaker hold 5: `_Cursor.lines` held a dict a distinct line, ~150 B a row; now an `_Applied` (64-bit blake2b digest per line in `array('Q')`, collision odds at 1M rows n^2/2^65 = 3e-8). `python3 cursor_scale.py scale.jsonl 1000000` at 7f4e6d6f5: retained 126.7 MiB, peak 634.8; `cursor_scale2.py` (`lines.since`) this commit: retained 7.8 MiB, peak 515.9 (whole-log first read, out of scope). `python3 -m pytest -q tests/unit/test_a_shim_file_cursor_keeps_a_few_bytes_a_row.py` (50,000 rows, tracemalloc): 1 passed, {'first': 8.73, 'second': 9.36} B a row.
+Mutations in `_io.py`: the dict cursor (07f4e6d6f5) {'first': 154.2, 'second': 203.2} 1 failed; `if True:` for `if not self.taken[i]:` 1 failed, 6 passed; a restart keeps only `since` 1 failed, 6 passed.

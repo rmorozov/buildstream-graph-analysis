@@ -1,6 +1,6 @@
 # UX-1541: the holder tail is quadratic on a newline-free run
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1528` | **Found by:** the round-182 review of `UX-1512`'s fourth fix (the fifth breaker brief) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1528` | **Found by:** the round-182 review of `UX-1512`'s fourth fix (the fifth breaker brief) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** `tests/unit/test_a_newline_free_ledger_run_reads_in_linear_time.py`
 

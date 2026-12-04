@@ -198,6 +198,34 @@ def test_a_make_on_a_relays_pipe_is_never_an_escape_by_its_words():
     assert (row["width"], row["argv"]) == (8, "unframed"), row
 
 
+def test_an_escape_whose_argv_is_unread_names_no_make():
+    """UX-1561, breaker 185c's one row: an unread argv and bga's nested relay read alike, so no make and no `-jN`."""
+    root, unread = (
+        (1, 0, "sh -c make", "3,4@1:1", "whole"),
+        [(2, 1, "", "3,4@1:1", "unread"), (3, 2, "", "6,7", "unread")],
+    )
+    escapes = _fold([root, *unread])
+    assert [(r["cmd"], r["argv"], r["width"], r["foreign_auths"]) for r in escapes["e.bst"]] == [
+        ("", "unread", None, ["6,7"])
+    ]
+    [found] = findings._pool_escape_finding({"jobserver_escapes": escapes})
+    said = " ".join([found["title"], *found["detail"], found["step"]["text"]])
+    assert "make of their own" not in said and "-jN" not in said and "argv the hook could not read" in said, said
+    assert "/proc mounted" in found["step"]["text"] and "file descriptors" in found["step"]["text"], found["step"]
+
+
+def test_mixed_escapes_count_the_makes_apart_from_the_unread():
+    """UX-1561: two elements with only an unread row and one with `make -j8` - one make, two unread, in 100 characters."""
+    root = (1, 0, "sh -c make", "3,4@1:1", "whole")
+    unread = _fold([root, (2, 1, "", "3,4@1:1", "unread"), (3, 2, "", "6,7", "unread")])["e.bst"]
+    named = _fold([root, (2, 1, "make -j8", "3,4@1:1", "whole")])["e.bst"]
+    [mixed] = findings._pool_escape_finding({"jobserver_escapes": {"a.bst": unread, "b.bst": named, "c.bst": unread}})
+    title = mixed["title"]
+    assert title.startswith("3 elements left the jobserver pool: 1 for a make of its own") and len(title) <= 100
+    assert title.endswith(", 2 with argv unread") and "-jN b.bst" in mixed["step"]["text"], title
+    assert "could not read" in mixed["detail"][0] and "`make -j8` (width 8)" in mixed["detail"][1], mixed
+
+
 CURL = "curl -H {} https://example.org/a"
 
 

@@ -85,7 +85,6 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <pthread.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -931,10 +930,8 @@ static unsigned keep_first_in_sandbox(void) {
  * recorded - a process that opened nothing emits no record rather than
  * an empty one that would read as "opened nothing" when it may simply
  * have been killed. */
-/* UX-1550: this image's identity, new at each exec and in each fork child; never AT_RANDOM (the stack canary). */
+/* UX-1550: this image's identity, new at each exec, a fork child's its parent's; never AT_RANDOM (the canary). */
 static uint64_t g_img = 0;
-/* The process whose window the arena is: this image's, or a fork child once its handler emptied it. */
-static pid_t g_owner = 0;
 /* The counters as the last record said them: a count-only open (a dirfd, a dropped path) is a record's news too. */
 static unsigned g_open_said[3];
 
@@ -987,9 +984,9 @@ static void write_open_record(void) {
 }
 
 /* UX-1550: an exec replaces the image before the destructor runs, so the opens so far are written first and the
- * window emptied (a failed exec writes none twice). A vfork child shares the arena: skipped; a fork child owns its. */
+ * window emptied (a failed exec writes none twice). A vfork or fork child is not the arena's owner: skipped. */
 static void write_opens_before_exec(void) {
-    if (opens_pending() && getpid() == g_owner) {
+    if (opens_pending() && getpid() == g_pid) {
         flush_open_window();
     }
 }
@@ -1096,7 +1093,8 @@ int execle(const char *path, const char *arg, ...) {
 #ifndef GRND_NONBLOCK
 #define GRND_NONBLOCK 0x0001
 #endif
-/* 8 bytes from getrandom; without it a non-secret mix of the clock, the pid and a stack address. */
+/* 8 bytes from getrandom; without it the clock and the pid, both in the log already: two images of one pid
+ * collide only on one nanosecond reading, and then read as one (max). */
 static uint64_t fresh_img(void) {
     uint64_t img = 0;
     if (syscall(SYS_getrandom, &img, sizeof(img), GRND_NONBLOCK) == (long)sizeof(img)) {
@@ -1104,22 +1102,7 @@ static uint64_t fresh_img(void) {
     }
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    int here = 0;
-    return ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec) ^ ((uint64_t)getpid() << 40) ^
-           (uint64_t)(uintptr_t)&here;
-}
-
-/* UX-1550: a fork child is its own image: its parent's window and counts are the parent's to write. The hash set
- * stays (a path the parent holds is the element's either way; clearing it would copy 256 KiB per fork); vfork
- * runs no handler, and g_pid stays the parent's (UX-1620). */
-static void opens_after_fork(void) {
-    g_open_arena_used = 0;
-    g_open_unique = 0;
-    g_open_part = 0;
-    g_open_dropped = g_open_relative = g_open_dirfd = 0;
-    g_open_said[0] = g_open_said[1] = g_open_said[2] = 0;
-    g_img = fresh_img();
-    g_owner = getpid();
+    return ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec) ^ ((uint64_t)getpid() << 40);
 }
 
 __attribute__((constructor)) static void bst_trace_start(void) {
@@ -1132,10 +1115,6 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     g_record_opens = (opens != NULL && opens[0] != '\0');
     g_pid = getpid();
     g_img = fresh_img();
-    g_owner = g_pid;
-    if (g_record_opens) {
-        pthread_atfork(NULL, NULL, opens_after_fork);
-    }
     /* UX-1360: the binary this process runs is a read of whatever staged it - execve opens it in the kernel. */
     if (g_record_opens) {
         char exe[PATH_MAX];

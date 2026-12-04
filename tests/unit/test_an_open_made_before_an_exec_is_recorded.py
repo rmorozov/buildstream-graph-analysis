@@ -2,14 +2,17 @@
 
 A wrapper that opens the jobserver fifo and execs a clang canary records the open. Each call first fails on a
 missing path, keeping its errno and writing nothing twice, then reaches the canary with its argv and envp intact;
-the reader adds a pid's totals across images (`img=`), not across a fork child's copy of a window, nor across one
-pid in two namespaces. A vfork child writes nothing of its parent's arena; an open that only counts still writes.
+the reader adds a pid's totals across images (`img=`, never the stack canary): an exec's, and a fork child's own
+opens, which never repeat its parent's. A vfork child writes nothing of its parent's arena; an open that only
+counts still writes; 20,000 images of one pid read in linear time.
 """
 
+import io
 import os
 import re
 import shutil
 import subprocess
+import time
 
 import pytest
 
@@ -53,12 +56,21 @@ int main(int argc, char **argv) {
         close(open(argv[4], O_RDONLY));
         return 0;
     }
-    if (!strcmp(mode, "fork")) { /* each child exits, its destructor writing this window under this pid */
+    if (!strcmp(mode, "fork")) { /* each child makes one relative open of its own and exits (no exec) */
         for (int i = 0; i < 5; i++) {
-            if (fork() == 0)
+            if (fork() == 0) {
+                close(open("canary-rel", O_RDONLY));
                 exit(0);
+            }
             wait(NULL);
         }
+        if (fork() == 0) { /* and one opens, then execs: its own window goes out before the exec */
+            char *args[] = {(char *)canary, NULL};
+            close(open("child-exec-rel", O_RDONLY));
+            execv(canary, args);
+            _exit(127);
+        }
+        wait(NULL);
         return 0;
     }
     if (!strcmp(mode, "countonly")) { /* after a failed exec, opens that only count: a dirfd's, a dropped one */
@@ -137,6 +149,22 @@ int main(void) {
     return 0;
 }
 """
+#: The process's stack canary (x86_64 %fs:0x28; 0 elsewhere) and AT_RANDOM's two halves, as 16 hex digits each.
+SECRET_C = r"""
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/auxv.h>
+int main(void) {
+    uint64_t canary = 0, r[2];
+#ifdef __x86_64__
+    __asm__("mov %%fs:0x28, %0" : "=r"(canary));
+#endif
+    memcpy(r, (const void *)getauxval(AT_RANDOM), sizeof(r));
+    printf("%016llx %016llx %016llx\n", (unsigned long long)canary, (unsigned long long)r[0], (unsigned long long)r[1]);
+    return 0;
+}
+"""
 HEADER = re.compile(r"^OPENS pid=(\d+) .*? unique=(\d+) .*? part=(\d+)")
 
 
@@ -155,7 +183,7 @@ def _traced(hook, log, argv):
     env = dict(os.environ, LD_PRELOAD=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="w.bst")
     env.pop("BST_TRACE_OPENS_SEEN", None)
     env["BGA_CANARY"] = "environ"
-    for name in ("wrapper-rel", "canary-rel"):
+    for name in ("wrapper-rel", "canary-rel", "child-exec-rel"):
         (log.parent / name).write_text("")
     return subprocess.run(argv, env=env, check=True, capture_output=True, text=True, cwd=log.parent).stdout
 
@@ -209,14 +237,52 @@ def test_a_vfork_child_writes_nothing_of_its_parents_arena(built, tmp_path):
     assert {str(before), str(after)} <= mine[0][1]
 
 
-def test_a_fork_childs_copy_of_the_window_counts_once(built, tmp_path):
+def test_a_fork_child_writes_its_own_opens_not_its_parents(built, tmp_path):
     hook, wrapper, canary = built
     log = tmp_path / "trace.log"
     out = _traced(hook, log, [wrapper, "fork", str(log), canary])
     pid = re.match(r"pid=(\d+)\n", out).group(1)
 
-    assert sum(int(b[0]) == int(pid) for b in _blocks(log)) == 6, "five children wrote their copy, the parent its own"
-    assert tracer.parse_open_records(log.read_text())["w.bst"]["relative_by_pid"][pid] == 1
+    assert sum(int(b[0]) == int(pid) for b in _blocks(log)) == 7, "the parent and six children, one block each"
+    assert str(tmp_path / "child-exec-rel") in tracer.parse_open_records(log.read_text())["w.bst"]["paths"]
+    assert tracer.parse_open_records(log.read_text())["w.bst"]["relative_by_pid"][pid] == 7, (
+        "the parent's 1, each child's 1"
+    )
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="this shell is not installed on the host")
+def test_a_subshells_opens_add_to_its_parents(built, tmp_path):
+    hook = built[0]
+    log = tmp_path / "trace.log"
+    for name in ("r1", "r2", "r3", "r4", "r5"):
+        (tmp_path / name).write_text("x\n")
+    script = "read a < r1; ( read b < r2; read c < r3; read d < r4; exit 0 ); read e < r5; exit 0"
+    _traced(hook, log, ["bash", "-c", script])
+
+    assert tracer.parse_open_records(log.read_text())["w.bst"]["relative"] == 5, log.read_text()
+
+
+def test_the_image_id_is_not_the_stack_canary(built, tmp_path):
+    hook = built[0]
+    (tmp_path / "secret.c").write_text(SECRET_C)
+    subprocess.run([CC, "-O0", "-o", str(tmp_path / "secret"), str(tmp_path / "secret.c")], check=True)
+    log = tmp_path / "trace.log"
+    secrets = set(_traced(hook, log, [str(tmp_path / "secret")]).split())
+    (img,) = re.findall(r" img=([0-9a-f]{16})\n", log.read_text())
+
+    assert len(secrets) == 3 and img not in secrets, (img, secrets)
+
+
+def test_twenty_thousand_images_of_one_pid_read_in_linear_time():
+    header = "OPENS pid=300 element=e.bst inv=none unique=0 dropped=0 part=0 relative=1 dirfd=0 img={:016x}\n"
+    text = "".join(header.format(i) for i in range(20_000))
+    reader, started = tracer.OpensReader(), time.perf_counter()
+    for _ in reader.divert(io.StringIO(text)):
+        pass
+    elapsed = time.perf_counter() - started
+
+    assert reader.finish()["e.bst"]["relative"] == 20_000
+    assert elapsed < 3.0, f"{elapsed:.2f}s: a re-sum of every image per header is quadratic (~13 s here)"
 
 
 @pytest.mark.parametrize("then", ["exit", "exec"])
@@ -243,5 +309,5 @@ def test_one_pid_in_two_namespaces_writes_its_window_once(built, tmp_path):
     argv = ["unshare", "-rpf", "--mount-proc", "sh", "-c", 'LD_PRELOAD="$HOOK" ./nspid']
     pid = re.match(r"pid=(\d+)\n", subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True).stdout)
 
-    assert sum(b[0] == int(pid.group(1)) for b in _blocks(log)) == 3, "P's own, C2's copy, the exec'd true's"
+    assert sum(b[0] == int(pid.group(1)) for b in _blocks(log)) == 2, "P's own, the exec'd true's; C2's is empty"
     assert tracer.parse_open_records(log.read_text())["w.bst"]["relative_by_pid"][pid.group(1)] == 2

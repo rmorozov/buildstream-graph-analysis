@@ -67,25 +67,15 @@ The shell's own image (`dash`) is lost the same way: only the canary's destructo
 ### After
 
 ```text
-OPENS headers: ['OPENS pid=22421 element=w.bst inv=none', 'OPENS pid=22421 element=w.bst inv=none']
-fifo recorded: True | paths: ['dash', 'jobserver.fifo', 'true']
-$ python3 -m pytest -q tests/unit/test_an_open_made_before_an_exec_is_recorded.py
-11 passed in 0.56s
+fifo recorded: True | paths: ['dash', 'jobserver.fifo', 'true']     (two OPENS blocks, pid 22421)
 $ python3 -m pytest -n 2 -q <dev_touching.py --base de310628e --list: 52 files> <the guard>
 2961 passed, 30 skipped in 96.59s
 ```
 
-The guard also runs a C wrapper through each of the nine calls and a
-vfork child that `execl`s, so each call is held without a shell between.
-
-### Verifier hold (opus, haiku), answered
-
-Four mutations passed all 11 tests (B4-B7 below). Each family case now first execs a missing path (errno kept,
-printed), then the canary with `one`, `two words` and, for the five envp calls, `BGA_CANARY=envp`; the canary
-prints both; the fifo appears in exactly one block. One pid now writes a `part=0` block per image, and the
-reader's per-pid max of `relative`/`dirfd`/`dropped` read the wrapper's and the canary's relative opens as 1:
-`OpensReader._header` adds a pid's totals across images (a `part` not above the pid's last starts one), and
-`test_the_opens_pass_holds_paths_as_ids.py`'s reference reader models the same (its fuzz case went red, 1).
+The guard runs a C wrapper through each of the nine calls and a vfork child that `execl`s. Verifier hold (opus,
+haiku): B4-B7 passed all 11 tests; each family case now first execs a missing path (errno kept), then the canary
+with `one`, `two words` and, for envp calls, `BGA_CANARY=envp`. One pid writes a block per image, so the reader
+adds a pid's totals across images; the fuzz reference in `test_the_opens_pass_holds_paths_as_ids.py` models it.
 
 ### Mutations verified red and reverted (8; scratchpad `matrix.py`, the guard alone)
 
@@ -100,31 +90,37 @@ reader's per-pid max of `relative`/`dirfd`/`dropped` read the wrapper's and the 
 | B7 | `errno = 0` after the real `execve` fails | `family[execve, execle]`, 2 |
 | B8 | the reader's `if part <= parts.get(pid, -1):` → `if False:` | the nine family cases (relative 1, not 2), 9 |
 
-Each reverted: 11 passed.
-
 ### Breaker (round 188), answered
 
-The reader summed any `part` that did not advance: a fork child exiting without exec rewrites its parent's
-window under the parent's pid. Each image now writes `img=` (AT_RANDOM's first 8 bytes: new per execve, a fork
-child's its parent's); the reader takes a (pid, img)'s max and adds a pid's imgs, a log without `img` read as max.
-A failed exec emptied the window, so count-only opens after it (a dirfd's, a dropped path) were never written:
-a record now goes out when a counter moved too. `read_opens.py` (brk188), head `7630e1642` → this commit:
+Pass 1: each image writes `img=`; the reader maxes a (pid, img) and adds a pid's imgs, a log without `img` read
+as max; a record goes out when only a counter moved. `read_opens.py` (brk188): fork_scale relative 104 -> 2,
+fork_dup 6 -> 2, failexec dirfd 0, dropped 0 -> 3, 1, nspid 4 -> 2. D1 img dropped (10 red), D2 no dedup (4),
+D3/D4 count-only record (2, 1), D5 `g_img` unset (9).
+
+Pass 2: `img` came from AT_RANDOM, the stack canary's source; it is now `getrandom(GRND_NONBLOCK)`, else clock,
+pid and a stack address. A `pthread_atfork` child handler empties the window and counters and takes a fresh
+`img` (the hash set kept: 256 KiB a fork; `g_pid` kept, `UX-1620`). The record snapshots its counters before
+`snprintf`. The reader moves a pid's total by an image's growth. Scratchpad `p2/`, `d31d117e6` → this commit:
 
 ```text
-fork_scale.sh (bash, 2 relative, 50 $(echo))   relative 104 -> 2      fork_dup.sh bash   6 -> 2
-failexec.sh, then exit / then exec             dirfd 0, dropped 0 -> dirfd 3, dropped 1 (base's)
-nspid.sh (one pid, two namespaces)             4 (breaker) -> 2       exec_chain.sh dash 3: 6, 2 per image
+canary.sh   canary=2558b40dbb422c00 img=2558b40dbb422c49 -> canary 45ad26fa1f8e1300, img 883acfba24474c1d
+forkmax.sh  C dirfd 4 -> 6 (3 + 3)    bash subshell relative 4 -> 5    fork_scale 2 (52 -> 2 blocks), nspid 2
+scale.py    50,000 images of one pid read in 82.9 s -> 0.13 s
+saidrace.sh (gdb holds A between snprintf and said; B's dirfd open lands): before, one block dirfd=0, read 0;
+            after, `part=1 relative=1 dirfd=1` follows, read dirfd 1
 ```
 
-| # | mutation | reddened |
+| # | mutation (guard file and fuzz file) | reddened |
 |---|---|---|
-| D1 | the reader keys every image `None` (img dropped) | nine family cases (relative 1, not 2), the fuzz case: 10 |
-| D2 | each block its own image (sum, no dedup) | `fork_childs_copy`, `two_namespaces`, `family[fexecve]`, fuzz: 4 |
-| D3 | `write_open_record` back to `g_open_unique == 0` | `only_counts[exit, exec]`: 2 |
-| D4 | the exec flush back to `g_open_unique != 0` | `only_counts[exec]`: 1 |
-| D5 | `g_img` never read from AT_RANDOM | nine family cases: 9 |
+| E1 | `fresh_img` returns AT_RANDOM's first 8 bytes | `fork_child`, `subshell`, `not_the_stack_canary`: 3 |
+| E2 | no `pthread_atfork` | `fork_child`, `subshell`, `two_namespaces`: 3 |
+| E3 | the handler keeps the counters | the same three: 3 |
+| E4 | the handler does not take `g_owner` | `fork_child`: 1 |
+| E5 | the reader re-sums a pid's images per header | `twenty_thousand_images` (30.35 s): 1 |
+
+Each reverted: 24 passed. The said race has no deterministic guard: `saidrace.sh` above is its reading.
 
 ### Deviation from the Required Fix
 
-None. A fork child's own opens between fork and exec (a shell's `cmd < file`) stay unwritten, as before: the
-child is not the arena's owner, and attributing them needs a per-child arena reset this row did not take.
+The fix also writes a fork child's own opens between fork and exec (a shell's `cmd < file`), under its parent's
+pid (`g_pid` kept: `UX-1620`); a vfork child still writes nothing.

@@ -3482,13 +3482,15 @@ class OpensReader:
         # total the process re-reports in every window, so the largest
         # value seen for a pid's image is its total. UX-1550: an exec writes
         # a pid's next image under a new `img`, so a pid's images add; a
-        # fork child's copy of its parent's window carries the parent's.
-        images = entry.setdefault("images", {}).setdefault(pid, {})
-        seen = images.setdefault(img, [0, 0, 0])
+        # fork child is an image of its own. The pid's total moves by an
+        # image's growth, never a re-sum of its images.
+        seen = entry.setdefault("images", {}).setdefault((pid, img), [0, 0, 0])
         keyed = (("dropped_by_pid", dropped), ("relative_by_pid", relative), ("dirfd_by_pid", dirfd))
         for at, (pid_key, value) in enumerate(keyed):
-            seen[at] = max(seen[at], int(value or 0))
-            entry[pid_key][pid] = sum(image[at] for image in images.values())
+            grown = max(0, int(value or 0) - seen[at])
+            seen[at] += grown
+            by_pid = entry[pid_key]
+            by_pid[pid] = by_pid.get(pid, 0) + grown
         return int(unique)
 
     def finish(self, open_element_overrides: Optional[dict[str, str]] = None) -> dict[str, dict]:

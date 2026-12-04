@@ -370,7 +370,7 @@ class Broker:
                 self._note_unpaid(key, tokens - landed)
                 if not landed:
                     continue
-                closes = holders.settle(key, tool, tokens, landed)
+                closes = holders.settle(key, tool, tokens, landed, own)
                 self.leaks += 1
                 self.tokens_refilled += landed
                 self._log(
@@ -384,7 +384,7 @@ class Broker:
                 self._note_unpaid(key, tokens - landed)
                 if not landed:
                     continue
-                closes = holders.settle(key, tool, tokens, landed)
+                closes = holders.settle(key, tool, tokens, landed, own)
                 self.leaks += 1
                 self.tokens_refilled += landed
                 self._log(
@@ -396,7 +396,7 @@ class Broker:
 
     def _note_unpaid(self, key: tuple, owed: int) -> None:
         if owed > 0:
-            self._dead_unpaid[key] = owed  # UX-1462 review 4: verified dead, owed the rest
+            self._dead_unpaid[key] = self._dead_unpaid.get(key, 0) + owed  # UX-1462 review 4: dead, owed the rest
 
     def tick(self, pid_to_element: Optional[dict] = None) -> None:
         """One control step: whatever is readable on the global FIFO

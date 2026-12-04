@@ -485,12 +485,34 @@ def test_an_audit_refunds_a_reused_keys_newest_element_alone(tmp_path):
             handle.write(json.dumps({"event": "acquire", "tokens": tokens, "element": element} | key) + "\n")
     tail, held = audit_mod._HolderTail(str(ledger)), (6, "3001", "pid:[4026532001]")
     tail.refresh()
-    assert [hold[1] for hold in tail.scope(held)] == [1]
+    assert [[hold[1] for hold in group] for group in tail.scopes(held)] == [[1], [3]]  # o.bst's first
     with ledger.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps({"event": "leaked", "tokens": 1} | key | tail.settle(held, "make", 1, 1)) + "\n")
     holds = ledger_mod.summarize_jobserver_holds(ledger_mod.LedgerRows(str(ledger)))["by_tool"]["make"]
     assert tail.refresh() == audit_mod._HolderTail(str(ledger)).refresh() == {held: ("make", 3, "")}
     assert (holds["audited"], holds["open"]) == (1, 1)
+
+
+def test_a_stop_refunds_every_dead_element_on_a_reused_key(tmp_path):
+    """UX-1552 breaker (`finalscope.py`): two dead vault-bound holders on one start-less sandbox key, a.bst's 2 then
+    b.bst's 1; the stop's audit refunds both, never books a.bst's dead 2 as a live holder's `outstanding`."""
+    ceiling = 6
+    vault = tmp_path / "vault"
+    os.mkfifo(vault)
+    fd = os.open(vault, os.O_RDWR | os.O_NONBLOCK)
+    os.write(fd, b"+" * (ceiling - 1 - 3))
+    ledger = tmp_path / "ledger.jsonl"
+    key = {"pid": 5, "inv": "999999", "pidns": "pid:[4026539999]", "tool": "make"}  # inv: a shim pid long gone
+    paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem")}
+    pc = controller_mod.PoolController(fd, ceiling, ceiling, str(ledger), paths)
+    with ledger.open("a", encoding="utf-8") as handle:
+        for tokens, element, t in ((2, "a.bst", 1.0), (1, "b.bst", 2.0)):
+            handle.write(json.dumps({"event": "acquire", "tokens": tokens, "element": element, "t": t} | key) + "\n")
+    pc.stopped = True  # no worker thread started: stop audits once
+    pc.stop()
+    final = _rows(ledger, "final")[-1]
+    assert [(row["tokens"], row["of"]) for row in _rows(ledger, "leaked")] == [(1, "b.bst"), (2, "a.bst")]
+    assert (final["vault"], final["outstanding"], final["debt"], final["balanced"]) == (5, 0, 0, True)
 
 
 def test_a_proxied_sandboxs_untagged_holder_is_never_refunded_into_the_next_sandbox(tmp_path, monkeypatch):

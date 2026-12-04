@@ -130,11 +130,14 @@ class _HolderTail:
             return
         self.outstanding[key] = (holds[-1][2], sum(hold[1] for hold in holds), holds[-1][3])
 
-    def scope(self, key: tuple) -> list:
-        """UX-1552 F1: the key's holds an audit refunds - the newest's own `element`, never a reused key's
-        other sandbox's, whose exit refund paid it."""
+    def scopes(self, key: tuple) -> list:
+        """UX-1552: the key's holds by acquire `element`, the newest's first - each refunded apart, so one
+        sandbox's never rides another's refund (F1), and every dead one is settled (breaker 2)."""
         holds = self.holds.get(key, [])
-        return [hold for hold in holds if hold[3] == holds[-1][3]]
+        owners = sorted(
+            dict.fromkeys(hold[3] for hold in holds), key=lambda own: -max(h[0] for h in holds if h[3] == own)
+        )
+        return [[hold for hold in holds if hold[3] == own] for own in owners]
 
     def close(self, key: tuple, holds: list) -> dict:
         """UX-1552: exactly `holds` of `key`, one `element`, closed whether or not their row lands; the row's
@@ -143,10 +146,11 @@ class _HolderTail:
         self._sync(key)
         return {"seq": holds[-1][0], "of": holds[-1][3]}
 
-    def settle(self, key: tuple, tool: str, owed: int, landed: int) -> dict:
-        """A refill closes the key's `scope` at once, or leaves it owed the rest, whether or not its row lands;
-        the row's `seq` names the newest acquire it closes (UX-1533), `of` their element (UX-1552)."""
-        mine = self.scope(key)
+    def settle(self, key: tuple, tool: str, owed: int, landed: int, of: Optional[str] = None) -> dict:
+        """A refill closes the key's holds of `of` (the newest's, by default) at once, or leaves them owed the rest,
+        whether or not its row lands; the row's `seq` names the newest acquire it closes (UX-1533), `of` (UX-1552)."""
+        groups = self.scopes(key)
+        mine = next((group for group in groups if of is None or group[-1][3] == of), [])
         if not mine:
             self.holds[key] = [(0, owed - landed, tool, "")] if landed < owed else []
             self._sync(key)
@@ -407,7 +411,11 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
     if not judged or holders.refresh() is None:  # a dead process wrote its last row before it died
         return []
     owed = [(key, held) for key, held in judged if holders.outstanding.get(key) is held]
-    return [(key, held[0], sum(hold[1] for hold in holders.scope(key)), held[2]) for key, held in owed]
+    return [
+        (key, group[-1][2], sum(hold[1] for hold in group), group[-1][3])
+        for key, _held in owed
+        for group in holders.scopes(key)
+    ]
 
 
 def _namespace_unsure(key: tuple) -> bool:

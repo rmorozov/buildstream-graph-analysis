@@ -7,6 +7,7 @@ log's pid map) rather than re-read here - this module imports stdlib
 only, never the tracer or `bga`.
 """
 
+import errno
 import heapq
 import json
 import math
@@ -312,13 +313,16 @@ class _Width:
 class LedgerRows:
     """The ledger's rows each time it is iterated: a reducer's second pass without a list. UX-1555: the first
     iteration opens the file once and fixes its size; every pass reads that open file up to that size, so an
-    append or a rotation between passes is never read. A context manager; closing ends the snapshot."""
+    append or a rotation between passes is never read. A context manager; closing ends the snapshot. `failures`
+    counts each pass an open (but of a missing file) or a read failed, so a reducer can tell a short pass (UX-1641)."""
 
     def __init__(self, path: Optional[str]) -> None:
         self.path = path
         self._fd: Optional[int] = None
         self._size = 0
         self._opened = False
+        self._unopenable = False
+        self.failures = 0
 
     def __enter__(self) -> "LedgerRows":
         return self
@@ -340,32 +344,34 @@ class LedgerRows:
         try:
             self._fd = regular_file(self.path, os.O_RDONLY)
             self._size = os.fstat(self._fd).st_size
-        except OSError:
+        except OSError as error:
+            self._unopenable = error.errno != errno.ENOENT
             self.close()
 
     def __iter__(self) -> Iterator:
         if not self._opened:
             self._snapshot()
         if self._fd is None:
+            self.failures += self._unopenable
             return iter(())
-        return (row for line in _lines(self._fd, self._size) for row in line_rows(line) if row is not None)
+        return (row for line in self._lines(self._fd) for row in line_rows(line) if row is not None)
 
-
-def _lines(fd: int, size: int) -> Iterator[bytes]:
-    """The lines of `fd`'s first `size` bytes, read with `pread` so passes never share a file offset."""
-    at, tail = 0, b""
-    try:
-        while at < size:
-            chunk = os.pread(fd, min(1 << 16, size - at), at)
-            if not chunk:
-                break
-            at += len(chunk)
-            *lines, tail = (tail + chunk).split(b"\n")
-            yield from lines
-    except OSError:
-        return
-    if tail:
-        yield tail
+    def _lines(self, fd: int) -> Iterator[bytes]:
+        """The lines of the first `_size` bytes, read with `pread` so passes never share a file offset."""
+        at, tail = 0, b""
+        try:
+            while at < self._size:
+                chunk = os.pread(fd, min(1 << 16, self._size - at), at)
+                if not chunk:
+                    break
+                at += len(chunk)
+                *lines, tail = (tail + chunk).split(b"\n")
+                yield from lines
+        except OSError:
+            self.failures += 1
+            return
+        if tail:
+            yield tail
 
 
 def _reiterable(rows: Optional[Iterable]) -> Iterable:
@@ -540,7 +546,9 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
 
     UX-1524: two streamed passes, so `ledger_rows` is re-iterable. The first keeps each group's completed
     durations as 8-byte floats and one byte per acquire, saying whether its hold completed; the second sweeps
-    `peak_holders`, the most completed holds open at once, through a `_Peak` per group."""
+    `peak_holders`, the most completed holds open at once, through a `_Peak` per group. UX-1641: a pass a
+    `LedgerRows` could not read whole leaves no figure, `unreadable` naming it (`durations` or `peaks`)."""
+    failed = [getattr(ledger_rows, "failures", 0)]
     ledger_rows = _reiterable(ledger_rows)
     groups: dict = {"by_tool": {}, "by_element": {}}
     completed = bytearray()
@@ -555,6 +563,7 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
             _, unpaired, malformed, last_t, still_open, out_of_order = event
             for hold in still_open:
                 _book_hold(groups, hold, None, last_t)
+    failed.append(getattr(ledger_rows, "failures", 0))
     peaks: dict = {}
     for event in _paired_holds(ledger_rows, pid_to_element):
         if event[0] == "end" or event[1][2] >= len(completed) or not completed[event[1][2]]:
@@ -562,6 +571,17 @@ def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[di
         edge = (event[1][0], 1) if event[0] == "open" else (event[3], 0)
         for name in event[1][1]:
             (peaks.get(name) or peaks.setdefault(name, _Peak())).feed(edge)
+    failed.append(getattr(ledger_rows, "failures", 0))
+    if failed[0] != failed[-1]:
+        unreadable = "durations" if failed[0] != failed[1] else "peaks"
+        return {
+            "by_tool": {},
+            "by_element": {},
+            "unpaired": None,
+            "malformed": None,
+            "out_of_order": None,
+            "unreadable": unreadable,
+        }
     peak = {name: sweep.finish() for name, sweep in peaks.items()}
     return {
         **{

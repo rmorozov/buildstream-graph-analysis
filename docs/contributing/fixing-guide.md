@@ -366,6 +366,7 @@ bga/viewer/perfetto_page.js  its module - it was an inline script the page's
 ```text
 tools/bst_run_wrapped.py     the wrapper that records the real invocation
 tools/bst_extract_run.py     wrapped log -> run-context/graph/trace
+tools/bst_untraced_cause.py   the no-plane-2 diagnosis: did the shim run (UX-1538)
 tools/bst_native_build_tracer.py  Plane 2: the LD_PRELOAD hook and the ptrace spine
 tools/bst_cache_logs.py      Plane 3: BuildStream's own kept logs
 tools/bga_snapshot.py        the local loop: capture, analyze, compare
@@ -616,6 +617,7 @@ tests/jobserver_longrun.py the pool's file readers over a million rows: bytes re
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
 tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
 tests/argv_measure.py      UX-1554's readings rerunnable: a relayed make's argv, `-j` spellings, the hook's stack, mutation matrix
+tests/pool_escapes_frozen.py  the in-memory escape classifier at `6ff6dabb3`, frozen: the streaming reader's twin (UX-1565)
 tests/jobserver_split_measure.py  the jobserver split's readings rerunnable: import vs socket boundary, walk traces, the written shim (UX-1519)
 tests/wrapper_argv_shapes.py  each wrapped tool's argv grammar and a seeded generator of shapes over it (UX-1513)
 tests/skip_reasons.py      every skip reason as *written*, parsed not grepped - the census reads what fired (UX-449)

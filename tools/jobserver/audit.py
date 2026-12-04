@@ -13,6 +13,7 @@ _TAIL_CHUNK = 1 << 18
 
 
 _ROW_KEEP = 8192  # token.c's ROW_MAX: a whole row, since a relay's rows share their last 64 bytes
+_LINE_MAX = 1 << 20  # UX-1541: a newline-free run past this is one malformed line, dropped, never held
 
 
 class _HolderTail:
@@ -34,23 +35,27 @@ class _HolderTail:
         self.last_end = 0
         self.outstanding: dict[tuple, tuple[str, int, str]] = {}
         self._prior: dict[tuple, int] = {}  # UX-1532: a reused key's tokens its earlier, unclosed holders owe
+        self.malformed = 0  # UX-1541: lines lost, a run past `_LINE_MAX` among them
+        self._dropping = False  # inside a line past `_LINE_MAX`, read up to its newline and dropped
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         try:
             with open(self.path, "rb", opener=regular_file) as handle:
                 if not self._same_file(handle):
                     self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
+                    self._dropping = False
                 stat = os.fstat(handle.fileno())
                 self.inode, left = stat.st_ino, stat.st_size - self.offset
                 handle.seek(self.offset)
-                carry, budget = b"", min(left, _TAIL_MAX)
+                carry: list[bytes] = []
+                budget = min(left, _TAIL_MAX)
                 while budget > 0 and (chunk := handle.read(min(_TAIL_CHUNK, budget))):  # UX-1462 review 2: bounded
                     budget -= len(chunk)
-                    carry = self._take(carry + chunk)
-                if last := _landed_rows(carry):  # UX-1512 review 2: landed through its `}`
+                    self._take(carry, chunk)
+                if last := _landed_rows(b"".join(carry)):  # UX-1512 review 2: landed through its `}`
                     for row in last:
                         self._apply(row)
-                    self._advance(carry)
+                    self._advance(b"".join(carry))
                 if left > _TAIL_MAX:  # UX-1528 review: the rest is read by the next refresh; this one is unread
                     self.seen = True
                     return None
@@ -62,14 +67,31 @@ class _HolderTail:
         self.seen = True
         return self.outstanding
 
-    def _take(self, chunk: bytes) -> bytes:
-        """Apply `chunk`'s complete rows; a half-written last row waits for its newline, returned."""
+    def _take(self, carry: list[bytes], chunk: bytes) -> None:
+        """Apply the complete rows of `carry` and `chunk`; a half-written last row waits for its newline in `carry`.
+        UX-1541: only `chunk` is searched, and `carry` joined once a line completes, so a refresh is linear."""
+        if self._dropping:
+            end = chunk.find(b"\n") + 1
+            self._advance(chunk[: end or len(chunk)])
+            if not end:
+                return
+            self._dropping, chunk = False, chunk[end:]
         complete = chunk.rfind(b"\n") + 1
-        for line in chunk[:complete].splitlines():
+        if not complete:
+            if sum(map(len, carry)) + len(chunk) > _LINE_MAX:  # the run is one malformed line: dropped, counted once
+                self.malformed, self._dropping = self.malformed + 1, True
+                for piece in carry + [chunk]:
+                    self._advance(piece)
+                carry.clear()
+            else:
+                carry.append(chunk)
+            return
+        read = b"".join(carry + [chunk[:complete]])
+        for line in read.splitlines():
             for row in _json_objects(line):
                 self._apply(row)
-        self._advance(chunk[:complete])
-        return chunk[complete:]
+        self._advance(read)
+        carry[:] = [chunk[complete:]] if complete < len(chunk) else []
 
     def _advance(self, read: bytes) -> None:
         self.offset += len(read)

@@ -15,12 +15,13 @@ from tools import bst_native_build_tracer as tracer
 # `summarize` over `_log`'s records, taken on 46463db6 before the change (b8012b98f62fdd60); UX-1439's one
 # re-baseline, integer-nanosecond sums, moved it - the task file lists each field. UX-1524's `plane2/v4`
 # stamp moved it again (83e4e78c3c0c633a with the stamp put back); UX-1571's `uncontended_reference` again
-# (94daedc2678ae016 without it).
-_SHA_BEFORE = "d63bddb0917fae31"
+# (94daedc2678ae016 without it); UX-1577's `serial_wall_under_jobs_one_s` again (d63bddb0917fae31 without it).
+_SHA_BEFORE = "4e8cff0d353bf51a"
 # `_report` over `_with_odd_commands(...)`, taken on 46463db6 (a05e1baca430f38c); re-baselined as above
 # (d1f567707aa1ca32 under `plane2/v3`); UX-1571 gave `layer0/e0.bst` 100 s alone so its reference is computed, and
-# sampled the others over their own processes - a new fixture, re-pinned (f9f43872238d2c3c before).
-_SHA_ODD_BEFORE = "cf658ab0ed4c0bdd"
+# sampled the others over their own processes - a new fixture, re-pinned (f9f43872238d2c3c before); UX-1577's added
+# field again (cf658ab0ed4c0bdd without it).
+_SHA_ODD_BEFORE = "c78877d6eb4c5766"
 
 
 class _CountingPattern:

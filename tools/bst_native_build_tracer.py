@@ -73,6 +73,7 @@ import fnmatch
 import functools
 import gzip
 import hashlib
+import heapq
 import io
 import itertools
 import json
@@ -5615,8 +5616,34 @@ def _sampled_serial(windows, lo: float, hi: float) -> tuple[float, float, list[t
     return sampled, contended, stretches
 
 
-def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dict:
-    """UX-1358: sampled serial time, its coverage, and observed process concurrency named apart from it."""
+def _innermost_jobs_one(invocations) -> list[tuple[float, float]]:
+    """UX-1577 review: the sorted, disjoint stretches in which the innermost live make/ninja `-jN` - the latest
+    started of those alive, `(start, end, N)` - asked for one job; a `-j8` sub-make under a `-j1` owns its time. A tie
+    goes to the one ending first, then to the wider: the -j1 claim is never made on a tie."""
+    order = sorted(invocations)
+    times = sorted({t for start, end, _ in order for t in (start, end)})
+    live: list[tuple[float, float, int]] = []
+    out: list[tuple[float, float]] = []
+    nxt = 0
+    for t0, t1 in zip(times, times[1:]):
+        while nxt < len(order) and order[nxt][0] <= t0:
+            start, end, jobs = order[nxt]
+            heapq.heappush(live, (-start, end, -jobs))
+            nxt += 1
+        while live and live[0][1] <= t0:
+            heapq.heappop(live)
+        if not live or live[0][2] != -1:
+            continue
+        if out and out[-1][1] == t0:
+            out[-1] = (out[-1][0], t1)
+        else:
+            out.append((t0, t1))
+    return out
+
+
+def _serial_fields(windows, span: tuple[float, float], processes, owners, jobs=()) -> dict:
+    """UX-1358: sampled serial time, its coverage, and observed process concurrency named apart from it; UX-1577: the
+    part of it the innermost live make/ninja `-jN` (`jobs`, its `(start, end, N)`s) held at `-j1`."""
     lo, hi = span
     width = hi - lo
     lifetime = math.fsum(end - start for start, end in processes)
@@ -5633,6 +5660,7 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
         "serial_unknown": None,
         "serial_owners": [],
         "observed_process_concurrency_in_serial": None,
+        "serial_wall_under_jobs_one_s": None,
     }
     if sampled <= 0:
         fields["serial_unknown"] = "no CPU samples for this element"
@@ -5651,6 +5679,7 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
         serial_share=serial_s / (sampled - contended),
         serial_owners=_serial_owners(stretches, owners),
         observed_process_concurrency_in_serial=(in_serial / serial_s) if serial_s > 0 else None,
+        serial_wall_under_jobs_one_s=math.fsum(covered(b) - covered(a) for a, b in _innermost_jobs_one(jobs)),
     )
     return fields
 
@@ -5872,6 +5901,8 @@ class _PerElementParallelism:
         self.signatures: list[str] = []
         self.signature_ids: dict[str, int] = {}
         self.processes: dict[str, tuple[array.array, array.array]] = {}
+        # UX-1577: each make/ninja `-jN` invocation's start, end and N.
+        self.jobs: dict[str, tuple[array.array, array.array, array.array]] = {}
         # UX-1397 review 3: `(start, reuse instant or None)` of a process with no observed exit.
         self.unexited: dict[str, list[tuple[float, Optional[float]]]] = {}
         self.latest = float("-inf")
@@ -5901,6 +5932,7 @@ class _PerElementParallelism:
             self.span[element] = [r["start_ts"], r["end_ts"]]
             self.owners[element] = (array.array("d"), array.array("d"), array.array("l"))
             self.processes[element] = (array.array("d"), array.array("d"))
+            self.jobs[element] = (array.array("d"), array.array("d"), array.array("l"))
             self.first[element] = self.clock[0]
         span = self.span[element]
         span[0], span[1] = min(span[0], r["start_ts"]), max(span[1], r["end_ts"])
@@ -5930,6 +5962,10 @@ class _PerElementParallelism:
                 # invocations (configure probes, install), and the
                 # real build one is the one that asked for the most.
                 value = int(match.group(1))
+                jobs = self.jobs[element]
+                jobs[0].append(r["start_ts"])
+                jobs[1].append(r["end_ts"])
+                jobs[2].append(value)
                 current = self.requested[element]
                 self.requested[element] = value if current is None else max(current, value)
 
@@ -5948,6 +5984,7 @@ class _PerElementParallelism:
                 self.unclassified[element] = other.unclassified[element]
                 self.requested[element] = other.requested[element]
                 self.processes[element] = other.processes[element]
+                self.jobs[element] = other.jobs[element]
                 self.first[element] = other.first[element]
                 self.owners[element] = (theirs[0], theirs[1], array.array("l", map(ids.__getitem__, theirs[2])))
                 continue
@@ -5961,6 +5998,8 @@ class _PerElementParallelism:
             requested = [value for value in (self.requested[element], other.requested[element]) if value is not None]
             self.requested[element] = max(requested, default=None)
             for column, values in zip(self.processes[element], other.processes[element]):
+                column.extend(values)
+            for column, values in zip(self.jobs[element], other.jobs[element]):
                 column.extend(values)
             owners = self.owners[element]
             owners[0].extend(theirs[0])
@@ -6004,6 +6043,7 @@ class _PerElementParallelism:
                 (self.span[element][0], self.span[element][1]),
                 list(zip(*self.processes[element])),
                 zip(starts, ends, map(self.signatures.__getitem__, ids)),
+                list(zip(*self.jobs[element])),
             )
             profiles.append(
                 {

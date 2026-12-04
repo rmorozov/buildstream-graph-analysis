@@ -614,6 +614,7 @@ POLICIES = {
                 "serial_cores_line",
                 "observed_process_concurrency",
                 "observed_process_concurrency_in_serial",
+                "serial_wall_under_jobs_one_s",
             )
         },
         "per_element_parallelism[].serial_unknown": "F",

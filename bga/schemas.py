@@ -1444,6 +1444,11 @@ _JOIN_ITEM_PROPERTIES = {
                 QUANTITY: "ratio",
                 "description": "Processes alive on average inside those windows: alive, not running on a CPU.",
             },
+            "jobs_one_us": {
+                QUANTITY: "duration_us",
+                "description": "Of that wall-clock, the part a live make or ninja -j1 invocation of this element "
+                "covered; null when the native report predates it.",
+            },
             "owners": {
                 GROWS: False,
                 "maxItems": 3,

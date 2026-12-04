@@ -87,7 +87,8 @@ No distributor existed; in-process lld at `--thinlto-jobs=all` ran 6 runnable on
 
 Readings: the guard's own helpers (`_make_beside_sleepers`, the real-link test) printed by a scratch script; 16
 backends of 0.3 s, two `sleep 1.0` targets holding tokens under `make -j4`; the link: 6 modules x 40 functions,
-clang/lld 22.1.8 pins, `make 4.4.1 -j4` beside two `sleep 3` targets, the remote compiler a logging `sh` shim.
+clang/lld 22.1.8 pins, `make 4.4.1 -j4` beside two `sleep 3` targets, the remote compiler a logging `sh` shim
+(the fixture before the review; its timing is below).
 
 ```text
 make 4.4.1 fifo  auth=fifo: width_while_held=2 width_after=4 backends=16 acquire=3 release=3
@@ -106,15 +107,33 @@ A SIGKILLed distributor holding 3 tokens leaves `_HolderTail` owing 3 (sandbox k
 
 ### Mutations
 
-`python3 <scratchpad>/mutate.py` - each applied to the tree, the whole guard file run at `-n 4`, reverted:
+`python3 <scratchpad>/mutate.py` - each applied to the tree, the whole guard file (20 tests since the review) run
+at `-n 4`, reverted:
 
 | mutation | reddened | count |
 |---|---|---|
-| M1 never return a token (both give-back loops `r.held--`) | sleepers x2, held slots, failing backend, kill/signal | 5 failed, 12 passed |
-| M2 take a token for job 1 (`running < slots - 1 + r.held`) | sleepers x2, real link, held slots, serial/no-make, failing, escapes, kill (hangs) | 8 failed, 9 passed |
-| M3 one backend past the slots (`running <= slots + r.held`: width 3 beside two sleepers) | sleepers x2, real link, held slots, serial/no-make, failing, kill | 7 failed, 10 passed |
-| M4 `audit.py` keys `dtlto` rows as one holder | kill/signal | 1 failed, 16 passed |
-| M5 surrogate pair base `0x1000` | escapes | 1 failed, 16 passed |
-| M6 a serial make adds the cap | serial/no-make | 1 failed, 16 passed |
-| M7 a failed backend keeps starting | failing backend | 1 failed, 16 passed |
-| M8 no signal forwarded | kill/signal | 1 failed, 16 passed |
+| M1 never return a token (both give-back loops `r.held--`) | sleepers x2, held slots, failing, kill, none pending | 6 failed, 14 passed |
+| M2 take a token for job 1 (`running < slots - 1 + r.held`) | sleepers x2, real link, held slots, serial, failing, kill, ... (bounded waits) | 10 failed, 10 passed |
+| M3 one backend past the slots (`<=`: width 3 beside two sleepers) | sleepers x2, real link, held slots, serial, failing, ... | 9 failed, 11 passed |
+| M4 `audit.py` keys `dtlto` rows as one holder | kill/signal | 1 failed, 19 passed |
+| M5 surrogate pair base `0x1000` | escapes | 1 failed, 19 passed |
+| M6 a serial make adds the cap | serial/no-make | 1 failed, 19 passed |
+| M7 a failed backend keeps starting | failing backend | 1 failed, 19 passed |
+| M8 no signal forwarded | kill/signal | 1 failed, 19 passed |
+| M9 give-back loop without `r.held > running - slots` | none pending | 1 failed, 19 passed |
+| M10 no `restore(old, chld)` before `execvp` | entry mask and CHLD | 1 failed, 19 passed |
+| M11 a refused `acquire` row keeps the token (`== 0 \|\| 1`) | refused row | 1 failed, 19 passed |
+
+### Review answered
+
+The verifier held the code and the guard: M9-M11 stayed green (17 passed) and two readings rested on wall time.
+
+- M9: 4 backends held on a file with none pending; the pool reads 0 and no `release` row until it is removed.
+- M10: the backend is `grep` on `/proc/self/status`, no shell; its `SigBlk`/`SigIgn` equal a control `grep`
+  run under the same entry (SIGUSR1 blocked, SIGCHLD ignored).
+- M11: ledger `/dev/full` under `AUDITED=1`: rc 0, width 1, all 3 tokens home.
+- Timing: backends wait on the log's start count (bounded 10 s), the sleepers on a file the 7th backend writes
+  or on `out.so`; no reading compares a sleep with a hold. Beside 6 CPU burners on 4 CPUs: 20 passed in 9.79 s,
+  7.56 s, 9.74 s; quiet 5.63 s, 5.38 s, 5.21 s.
+- Watch 5: the wait polls the vault beside a `signalfd` of the caught set, so a freed slot wakes it at once:
+  2000 `/bin/true`, `--cap=3`, dry pool: 20.40 s before, 1.89 s after (`dry.py`, this container).

@@ -34,6 +34,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/signalfd.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -1172,6 +1173,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     long next = 0, running = 0;
     int sig = pending(catch), stop = sig != 0, failed = 0, backoff = 0;
     int64_t want_since = 0;
+    int sigfd = signalfd(-1, catch, SFD_NONBLOCK | SFD_CLOEXEC); /* a token or a signal, whichever first */
     for (;;) {
         while (!stop && next < j.njobs && running < slots + r.held) {
             pid_t p = dtlto_spawn(&j, next, old, chld);
@@ -1209,8 +1211,8 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
         struct timespec tick = {0, TICK_NS}, zero = {0, 0};
         int s;
         if (want && !backoff) {
-            struct pollfd pv = {r.vault, POLLIN, 0};
-            poll(&pv, 1, TICK_NS / 1000000);
+            struct pollfd pv[2] = {{r.vault, POLLIN, 0}, {sigfd, POLLIN, 0}};
+            poll(pv, sigfd >= 0 ? 2 : 1, sigfd >= 0 ? -1 : (int)(TICK_NS / 1000000));
             s = sigtimedwait(catch, NULL, &zero);
         } else {
             s = sigtimedwait(catch, NULL, want ? &tick : NULL);

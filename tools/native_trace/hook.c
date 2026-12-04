@@ -1005,16 +1005,30 @@ static void write_open_record(void) {
 #ifndef KCMP_VM
 #define KCMP_VM 1
 #endif
-/* 1 when this process shares its parent's memory (a vfork child), 0 when not, -1 when kcmp cannot say. */
+/* 1 when this process shares its parent's memory (a vfork child), 0 when not, -1 when nothing can say. kcmp first;
+ * without it (no CONFIG_CHECKPOINT_RESTORE, gVisor) the parent's state: a vfork parent waits in D until exec or exit. */
 static int shares_parents_memory(void) {
-#ifdef SYS_kcmp
-    int saved = errno;
-    long same = syscall(SYS_kcmp, (pid_t)syscall(SYS_getpid), getppid(), KCMP_VM, 0UL, 0UL);
-    errno = saved;
-    return same == 0 ? 1 : same > 0 ? 0 : -1;
-#else
-    return -1;
+    int saved = errno, shares = -1;
+    pid_t parent = getppid();
+#if defined(SYS_kcmp) && !defined(HOOK_NO_KCMP) /* a test builds the kcmp-less host's fallback */
+    long same = syscall(SYS_kcmp, (pid_t)syscall(SYS_getpid), parent, KCMP_VM, 0UL, 0UL);
+    shares = same == 0 ? 1 : same > 0 ? 0 : -1;
 #endif
+    if (shares < 0 && parent > 0) {
+        char path[48], stat[512];
+        snprintf(path, sizeof(path), "/proc/%d/stat", (int)parent);
+        int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+        if (fd >= 0) {
+            ssize_t n = read(fd, stat, sizeof(stat) - 1);
+            close(fd);
+            char *state = n > 0 ? (stat[n] = '\0', strrchr(stat, ')')) : NULL;
+            if (state != NULL && state[1] == ' ' && state[2] != '\0') {
+                shares = state[2] == 'D';
+            }
+        }
+    }
+    errno = saved;
+    return shares;
 }
 
 /* A fork child that has not taken its window: never a vfork child, whose window is its parent's memory, written

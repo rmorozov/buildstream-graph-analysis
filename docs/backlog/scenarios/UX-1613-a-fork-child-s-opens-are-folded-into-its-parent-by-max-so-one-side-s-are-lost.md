@@ -88,36 +88,27 @@ sigrec.sh    fork in the handler at write_open_record's header: relative=2 (gdb,
 objdump -T   no atfork symbol (test_the_hook_registers_no_fork_handler, unchanged)
 ```
 
-`write_open_record` holds `g_in_hook` for its whole body, so a signal handler's open meanwhile neither records
-nor takes a new identity under a half-written record. A fork child that execs before any record writes nothing
-of the copy, now also across pid namespaces: `test_one_pid_in_two_namespaces_writes_its_window_once` reads 2
-blocks for pid 2, not 3 (C2's copy is gone), and relative 2 still. 1,500 fork+execs under the hook, twice each:
-main 2.74 s, 2.60 s; this row 2.53 s, 2.37 s — the page's mmap and madvise are inside the noise.
+`write_open_record` holds `g_in_hook` for its whole body. A fork child that execs before any record writes none of
+the copy, across pid namespaces too (`test_one_pid_in_two_namespaces_writes_its_window_once`: 2 blocks, not 3).
+1,500 fork+execs: main 2.74 s and 2.60 s, this row 2.53 s and 2.37 s. 100,000 opens: main 0.095 s and 0.083 s,
+this row 0.080 s and 0.116 s. An intact page costs no syscall.
 
-### Breaker (round 197, one cheap pass on this diff), answered
+### Breakers and Codex, answered
 
-Two finds, both fixed here (scratchpad `brk197/`):
+- Cheap pass (`brk197/`): a fork child that vforks first lost its window to the vfork child (`fv.c`), and a
+  failed write of the copy showed through the child's `errno` (`en.c`). Both are fixed.
+- Steward's deep pass on `c68602f59`: a vfork child ran `own_window` in its threaded parent's memory. Python
+  3.13's `subprocess` vforks, and its child opens `/proc/self/fd`. `prog mtvfork 300` (one thread opens nonstop,
+  300 vfork children open 3 each) read 11,295 of 19,293 opens over 172 processes. It now reads 19,191 of 19,312
+  over 1 process; main loses 0.7% to the children's race into the shared window. `py_mt.py 200` read 198 STARTs
+  of 201, now 201. A vfork child never takes the window: an intact page means the owner or a vfork child. A wiped
+  page, or the pid alone without the page, also asks whether this process shares its parent's memory. Its
+  pre-existing items 3-5 are filed as `UX-1740`..`UX-1742`.
+- Codex on `2b37f8695`: where `kcmp` is missing (ENOSYS on its host), that answer was unknown. The page build
+  then took the window in a vfork grandchild, and the pid-only build never took it (7 red there). The parent's
+  `/proc/<ppid>/stat` now answers instead, since a vfork parent waits in state D. `-DHOOK_NO_KCMP` builds that host.
 
-- `fv.c`: a fork child vforks before its first record, and the vfork child opens. The page is shared and wiped,
-  so the vfork child took the window for its own pid, and the fork child's later opens went under it (exit), or
-  were never written (exec). Ownership now also tests the pid, so the fork child takes the window back.
-- `en.c`: the copy's write fails (no log directory) and its errno showed through the child's successful open.
-
-After the deep breaker's fix an intact page costs no syscall. `opn` (100,000 opens of 200 files) under main's
-hook took 0.095 s and 0.083 s; this row's took 0.080 s and 0.116 s, within the spread.
-
-### The steward's deep breaker (`c68602f59`), answered
-
-A vfork child that opened ran `own_window` in its parent's memory, while the parent's other threads were still
-writing to it. Python 3.13's `subprocess` vforks, and its child opens `/proc/self/fd`. `run.py <hook> prog mtvfork 300`
-(one thread opens nonstop, 300 vfork children open 3 each): `c68602f59` read 11,295 of 19,293 opens and 172
-processes; now 19,191 of 19,312 and 1 process (main loses 0.7%, the children's race into the shared window).
-`py_mt.py 200`: START 198 of 201, now 201. A vfork child never takes the window. With the page, an intact page
-means the owner or a vfork child. With a wiped page, `kcmp(KCMP_VM)` against the parent stops a vfork grandchild
-of an unowned fork child. Without the page, only a child `kcmp` calls separate takes it. Items 3-5 are filed as
-`UX-1740`..`UX-1742`.
-
-### Mutations verified red and reverted (10)
+### Mutations verified red and reverted (12)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -131,6 +122,8 @@ of an unowned fork child. Without the page, only a child `kcmp` calls separate t
 | B1 | the pid-only test without `kcmp` | the threaded parent's vfork children (`pid-only`), 1 |
 | B2 | the page's test without `kcmp` | the vfork-first child (`page`), both tails, 2 |
 | B3 | `c68602f59`'s test: a wiped page or another pid | the threaded parent's vfork children (`page`), 1 |
+| C1 | no `/proc` fallback: Codex's host | the no-kcmp builds' vfork-first, dirfd, subshell and clone cases, 7 |
+| C2 | the parent's state never read as a vfork wait | the no-kcmp builds' vfork cases, 3 |
 
 A4 first survived: with C2's one open and P's two, the max (3) equals the sum. P now opens two more after its
 child, so the sum is 5 and the max 4. The `g_in_hook` hold has no guard: reaching it takes gdb at a source line.

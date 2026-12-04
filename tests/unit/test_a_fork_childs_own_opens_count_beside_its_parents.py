@@ -1,8 +1,8 @@
 """UX-1613: a fork child's own opens count beside its parent's, and the window it copied counts once.
 
 The child writes the copied window under its parent's (pid, img) at its first record, then takes its own pid and
-img. Each case runs in the hook's WIPEONFORK build and in the pid-only build a kernel before 4.14 gets, except one
-pid in two namespaces, which only the page can tell apart.
+img. Each case runs in the hook's WIPEONFORK build and in the pid-only build a kernel before 4.14 gets, each with
+and without `kcmp`, except one pid in two namespaces, which only the page can tell apart.
 """
 
 import os
@@ -112,10 +112,15 @@ int main(int argc, char **argv) {
 """
 
 
-@pytest.fixture(scope="module", params=["page", "pid-only"])
+#: The page or the pid alone (a kernel before 4.14), each with `kcmp` and without it (gVisor, no CHECKPOINT_RESTORE).
+BUILDS = {"page": [], "pid-only": ["-DHOOK_PID_ONLY"], "page-no-kcmp": ["-DHOOK_NO_KCMP"]}
+BUILDS["pid-only-no-kcmp"] = BUILDS["pid-only"] + BUILDS["page-no-kcmp"]
+
+
+@pytest.fixture(scope="module", params=list(BUILDS))
 def built(request, tmp_path_factory):
     where = tmp_path_factory.mktemp("fork")
-    flags = ["-DHOOK_PID_ONLY"] if request.param == "pid-only" else []
+    flags = BUILDS[request.param]
     hook = where / "hook.so"
     subprocess.run([CC, "-shared", "-fPIC", "-O2", *flags, "-o", str(hook), tracer._HOOK_C, "-ldl"], check=True)
     (where / "program.c").write_text(PROGRAM_C)

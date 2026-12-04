@@ -1,0 +1,183 @@
+"""UX-1613: a fork child's own opens count beside its parent's, and the window it copied counts once.
+
+The child writes the copied window under its parent's (pid, img) at its first record, then takes its own pid and
+img. Each case runs in the hook's WIPEONFORK build and in the pid-only build a kernel before 4.14 gets, except one
+pid in two namespaces, which only the page can tell apart.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from tools import bst_native_build_tracer as tracer
+
+CC = shutil.which("cc") or shutil.which("gcc")
+pytestmark = pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
+PROGRAM_C = r"""
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static void o(const char *p) { close(open(p, O_RDONLY)); }
+static void at(int d, int n) { for (int i = 0; i < n; i++) close(openat(d, "r1", O_RDONLY)); }
+int main(int argc, char **argv) {
+    const char *mode = argv[1];
+    printf("pid=%d\n", (int)getpid());
+    fflush(stdout);
+    if (!strcmp(mode, "dirfd")) { /* parent 1 + 2, child 3 */
+        int d = open(".", O_RDONLY | O_DIRECTORY);
+        at(d, 1);
+        pid_t c = fork();
+        if (c == 0) { at(d, 3); exit(0); }
+        waitpid(c, NULL, 0);
+        at(d, 2);
+        return 0;
+    }
+    if (!strcmp(mode, "daemon")) { /* A and r1, then the daemon re-opens A and opens B; its parent leaves by _exit */
+        o("A");
+        o("r1");
+        if (daemon(1, 1) != 0) return 1;
+        o("A");
+        o("B");
+        return 0;
+    }
+    if (!strcmp(mode, "vforked")) { /* a fork child vforks first; its vfork child opens 1, it 2 */
+        o("r1");
+        pid_t c = fork();
+        if (c == 0) {
+            printf("child=%d\n", (int)getpid());
+            fflush(stdout);
+            if (vfork() == 0) { o("c1"); char *a[] = {"/bin/true", NULL}; execv(a[0], a); _exit(127); }
+            wait(NULL);
+            o("c2"); o("c3");
+            if (argc > 2) { char *a[] = {"/bin/true", NULL}; execv(a[0], a); }
+            exit(0);
+        }
+        waitpid(c, NULL, 0);
+        return 0;
+    }
+    if (!strcmp(mode, "errno")) { /* the copy's write fails in the child: its own open still reads errno 0 */
+        o("r1");
+        if (fork() == 0) { errno = 0; int fd = open("r2", O_RDONLY); printf("fd=%d errno=%d\n", fd, errno); exit(0); }
+        wait(NULL);
+        return 0;
+    }
+    if (!strcmp(mode, "clone")) { /* no atfork handler runs: parent 2 + 1, child 3 */
+        o("r1"); o("r2");
+        pid_t p = (pid_t)syscall(SYS_clone, SIGCHLD, 0, 0, 0, 0);
+        if (p == 0) { o("c1"); o("c2"); o("c3"); exit(0); }
+        waitpid(p, 0, 0);
+        o("r3");
+        return 0;
+    }
+    /* nspid: P, pid 2 of its namespace, opens 2 + 2 around C1 (pid 1 of a new one), whose C2 (pid 2) opens 1 */
+    o("r1"); o("r2");
+    if (unshare(CLONE_NEWPID) != 0) return 1;
+    if (fork() == 0) {
+        if (fork() == 0) { o("r3"); exit(0); }
+        wait(NULL);
+        _exit(0);
+    }
+    wait(NULL);
+    o("c1"); o("c2");
+    return 0;
+}
+"""
+
+
+@pytest.fixture(scope="module", params=["page", "pid-only"])
+def built(request, tmp_path_factory):
+    where = tmp_path_factory.mktemp("fork")
+    flags = ["-DHOOK_PID_ONLY"] if request.param == "pid-only" else []
+    hook = where / "hook.so"
+    subprocess.run([CC, "-shared", "-fPIC", "-O2", *flags, "-o", str(hook), tracer._HOOK_C, "-ldl"], check=True)
+    (where / "program.c").write_text(PROGRAM_C)
+    subprocess.run([CC, "-O2", "-o", str(where / "program"), str(where / "program.c")], check=True)
+    return request.param, str(hook), str(where / "program")
+
+
+def _opens(hook, argv, cwd, prefix=()):
+    for name in ("r1", "r2", "r3", "c1", "c2", "c3", "A", "B"):
+        (cwd / name).write_text("")
+    log = cwd / "trace.log"
+    env = dict(os.environ, HOOK=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="f.bst")
+    env.pop("BST_TRACE_OPENS_SEEN", None)
+    if prefix:
+        argv = [*prefix, "sh", "-c", 'LD_PRELOAD="$HOOK" "$@"', "sh", *argv]
+    else:
+        env["LD_PRELOAD"] = hook
+    subprocess.run(argv, env=env, cwd=cwd, check=True, capture_output=True)
+    return tracer.parse_open_records(log.read_text())["f.bst"]
+
+
+def test_a_childs_dirfd_opens_add_to_its_parents(built, tmp_path):
+    _kind, hook, program = built
+    assert _opens(hook, [program, "dirfd"], tmp_path)["dirfd"] == 6
+
+
+def test_a_subshells_relative_opens_add_to_its_shells(built, tmp_path):
+    _kind, hook, _program = built
+    script = "read a < r1; ( read b < r2; read c < r3; read d < c1; exit 0 ); read e < c2; exit 0"
+    assert _opens(hook, ["bash", "-c", script], tmp_path)["relative"] == 5
+
+
+def test_a_raw_clone_childs_opens_add_to_its_parents(built, tmp_path):
+    _kind, hook, program = built
+    assert _opens(hook, [program, "clone"], tmp_path)["relative"] == 6
+
+
+@pytest.mark.parametrize("then", ["exit", "exec"])
+def test_a_fork_child_that_vforks_first_keeps_its_own_opens(built, tmp_path, then):
+    _kind, hook, program = built
+    log = tmp_path / "trace.log"
+    env = dict(os.environ, LD_PRELOAD=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="f.bst")
+    for name in ("r1", "c1", "c2", "c3"):
+        (tmp_path / name).write_text("")
+    argv = [program, "vforked", *(["exec"] if then == "exec" else [])]
+    out = subprocess.run(argv, env=env, cwd=tmp_path, check=True, capture_output=True, text=True).stdout
+    child = re.search(r"child=(\d+)", out).group(1)
+
+    assert tracer.parse_open_records(log.read_text())["f.bst"]["relative_by_pid"].get(child) == 2, log.read_text()
+
+
+def test_a_failed_write_of_the_copy_leaves_the_childs_errno(built, tmp_path):
+    _kind, hook, program = built
+    (tmp_path / "r1").write_text("")
+    (tmp_path / "r2").write_text("")
+    env = dict(os.environ, LD_PRELOAD=hook, BST_TRACE_LOG=str(tmp_path / "gone" / "log"), BST_TRACE_OPENS="1")
+    out = subprocess.run([program, "errno"], env=env, cwd=tmp_path, check=True, capture_output=True, text=True).stdout
+
+    assert out.endswith("errno=0\n") and "fd=-1" not in out, out
+
+
+def test_a_daemon_records_its_parents_opens_and_its_own(built, tmp_path):
+    _kind, hook, program = built
+    _opens(hook, [program, "daemon"], tmp_path)
+    for _ in range(50):  # the daemon outlives its parent by a moment
+        paths = tracer.parse_open_records((tmp_path / "trace.log").read_text())["f.bst"]["paths"]
+        if str(tmp_path / "B") in paths:
+            break
+        subprocess.run(["sleep", "0.05"], check=True)
+    assert {str(tmp_path / name) for name in ("A", "r1", "B")} <= set(paths), "r1 is in the copied window alone"
+
+
+def test_a_child_with_its_parents_pid_in_another_namespace_counts_apart(tmp_path):
+    """The page's build alone: the pid-only build cannot tell one pid in two namespaces apart."""
+    hook, program = tmp_path / "hook.so", tmp_path / "program"
+    subprocess.run([CC, "-shared", "-fPIC", "-O2", "-o", str(hook), tracer._HOOK_C, "-ldl"], check=True)
+    (tmp_path / "program.c").write_text(PROGRAM_C)
+    subprocess.run([CC, "-O2", "-o", str(program), str(tmp_path / "program.c")], check=True)
+    if subprocess.run(["unshare", "-rpf", "--mount-proc", "true"], capture_output=True).returncode != 0:
+        pytest.skip("unshare cannot make a pid namespace on this host")
+    opens = _opens(str(hook), [str(program), "nspid"], tmp_path, prefix=("unshare", "-rpf", "--mount-proc"))
+    assert opens["relative_by_pid"]["2"] == 5, opens["relative_by_pid"]

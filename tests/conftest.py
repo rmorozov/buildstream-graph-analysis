@@ -420,8 +420,9 @@ KNOWN_SKIP_REASONS = {
     "no ninja on the host PATH": ("ninja 1.11 from the host beside the pinned 1.13", 0),
     # `UX-1512` review 3: strace holds bash between a row's two writes; a host without it skips dash and bash.
     "strace holds the shell between its row's writes": ("the glue needs a pause no shell builtin gives", 2),
-    # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4).
-    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 11),
+    # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4;
+    # `UX-1613`'s namespace case is the 12th, counted, not measured on CI).
+    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 12),
     # `UX-1560`: /proc unmounted in a mount namespace; the runners that refuse unshare -p refuse this too.
     "unshare cannot unmount /proc on this host": ("a make with no /dev/fd needs a host that can unmount it", 14),
     "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 3),

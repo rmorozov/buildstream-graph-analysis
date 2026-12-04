@@ -135,18 +135,21 @@ def _holder_fields(key: tuple) -> dict:
     return {name: value for name, value in (("inv", inv), ("pidns", pidns)) if value}
 
 
-def _nspid(path: str) -> list[int]:
-    """A process's pids, outermost namespace first; `[]` for a zombie, which holds no fd and so no token."""
+def _nspid(path: str) -> tuple[list[int], Optional[int]]:
+    """A process's pids, outermost namespace first, and its PPid (None if absent); `[]` for a zombie, which
+    holds no fd and so no token."""
     with open(path, encoding="utf-8") as status:
         fields = dict(line.split(":", 1) for line in status if ":" in line)
+    ppid = int(fields["PPid"]) if fields.get("PPid", "").strip().isdigit() else None
     if fields.get("State", "").strip().startswith("Z"):
-        return []
-    return [int(field) for field in fields["NSpid"].split()]
+        return [], ppid
+    return [int(field) for field in fields["NSpid"].split()], ppid
 
 
-def _scan_one(entry: str, host: str, depth: int) -> Optional[tuple[str, Optional[int]]]:
-    """One /proc entry for `_pid_namespace_members`, whatever its euid (UX-1547): `(ns, innermost pid)` for a
-    member, `(ns or "*", None)` when it cannot be inventoried, `None` when it is no sandbox member of ours."""
+def _scan_one(entry: str, host: str, depth: int) -> Optional[tuple]:
+    """One /proc entry for `_pid_namespace_members`, whatever its euid (UX-1547): `(ns, NSpid, PPid)` for a
+    process below this namespace, `ns` None when its link is refused; `(ns or "*", None, None)` when it cannot
+    be inventoried; `None` when it is no sandbox member of ours."""
     try:
         ns: Optional[str] = os.readlink(f"{entry}/ns/pid")
     except (FileNotFoundError, ProcessLookupError):
@@ -156,30 +159,30 @@ def _scan_one(entry: str, host: str, depth: int) -> Optional[tuple[str, Optional
     if ns == host:
         return None
     try:
-        nspid = _nspid(f"{entry}/status")
+        nspid, ppid = _nspid(f"{entry}/status")
     except (FileNotFoundError, ProcessLookupError):
         return None
     except (OSError, KeyError):  # UX-1523: a status without NSpid vouches for no namespace either
-        return (ns or "*", None)
+        return (ns or "*", None, None)
     if not nspid or len(nspid) <= depth:
         return None
-    return (ns, nspid[-1]) if ns else ("*", None)
+    return (ns, nspid, ppid)
 
 
-def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], set[str]]:
+def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], set]:
     """UX-1451: `{ns/pid link: innermost pids}` for the processes in a pid
-    namespace below this one's, and the namespaces that inventory cannot
-    vouch for: one holding a process whose status was unreadable, or `*`
-    when a process's namespace and depth were both unreadable. A process
-    that vanished mid-scan, at this one's depth or above, or a zombie, is no
-    member of a sandbox of ours; one of another euid is read like any other."""
-    members: dict[str, set[int]] = {}
-    unknown: set[str] = set()
+    namespace below this one's, and what that inventory cannot vouch for: a
+    namespace holding a process whose status was unreadable, `*` when a
+    process's namespace and depth were both unreadable, and `(ns, pid)` when
+    a process whose `ns` link was refused may be `pid` of `ns` (UX-1547). A
+    process that vanished mid-scan, at this one's depth or above, or a
+    zombie, is no member of a sandbox of ours."""
+    unknown: set = set()
     try:
-        depth = len(_nspid(f"{proc}/self/status"))
+        depth = len(_nspid(f"{proc}/self/status")[0])
     except (OSError, KeyError):
         depth = 1
-    host = _host_pid_namespace()
+    host, procs = _host_pid_namespace(), {}
     for entry in filter(str.isdigit, os.listdir(proc)):
         seen = _scan_one(f"{proc}/{entry}", host, depth)
         if seen is None:
@@ -187,8 +190,38 @@ def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], se
         if seen[1] is None:
             unknown.add(seen[0])
         else:
-            members.setdefault(seen[0], set()).add(seen[1])
+            procs[int(entry)] = seen
+    members: dict[str, set[int]] = {}
+    depths: dict[str, int] = {}
+    for ns, nspid, _ppid in procs.values():
+        if ns:
+            members.setdefault(ns, set()).add(nspid[-1])
+            depths[ns] = len(nspid)
+    for pid, (ns, _pids, _ppid) in procs.items():
+        if not ns:
+            _place_blind(pid, procs, members, depths, unknown)
     return members, unknown
+
+
+def _place_blind(pid: int, procs: dict, members: dict[str, set[int]], depths: dict[str, int], unknown: set) -> None:
+    """UX-1547: a parent at a process's own depth shares its namespace; else its topmost same-depth ancestor,
+    a pid 1, is its namespace's - so it may be only a namespace of its depth whose pid 1 is not seen."""
+    nspid = procs[pid][1]
+    top, seen = pid, {pid}
+    while True:
+        ns, _pids, ppid = procs[top]
+        if ns:
+            members[ns].add(nspid[-1])
+            return
+        parent = procs.get(ppid)
+        if parent is None or len(parent[1]) != len(nspid) or ppid in seen:
+            break
+        top = ppid
+        seen.add(top)
+    root = procs[top][1][-1] == 1
+    for ns, ns_depth in depths.items():
+        if ns_depth == len(nspid) and not (root and 1 in members[ns]):
+            unknown.add((ns, nspid[-1]))
 
 
 def _host_pid_namespace() -> str:
@@ -217,7 +250,7 @@ def _holder_is_gone(
             return True
         walked = members() if callable(members) else members or _pid_namespace_members()  # UX-1459: walked on need
         table, unknown = walked
-        if pidns in unknown or "*" in unknown:
+        if pidns in unknown or "*" in unknown or (pidns, pid) in unknown:
             return False
         in_ns = table.get(pidns)
         return bool(in_ns) and pid not in in_ns

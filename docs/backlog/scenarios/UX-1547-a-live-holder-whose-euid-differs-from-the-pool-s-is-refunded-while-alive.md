@@ -16,6 +16,8 @@ pytest tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py::test_1523_
 1 passed   (run 2026-12-03; the test pins the refund as known, to be filed)
 ```
 
+That test is now `test_1547_a_live_holder_of_another_euid_is_not_refunded`, rewritten to expect no refund.
+
 ## Decomposition
 
 surfaces: the holder filter in `tools/jobserver/pool.py`'s audit
@@ -44,43 +46,49 @@ reddens.
 
 ### The gap, measured
 
-```text
-$ pytest tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py -k 1547     # at 096c0fd03's _scan_one
-Violation: audit_leaks refunded (6, '3001', 'pid:[4026532001]') in a.bst: a live holder
-Violation: _audit_wrapper_leaks refunded (6, '3001', 'pid:[4026532001]') in a.bst: a live holder
-2 failed
-```
-
-A real kernel, read by a non-root auditor (`setpriv --reuid=65534`) of a root-owned `tail -f /dev/null`: the `ns`
-link refused, the status read - so an entry read whatever its euid sees no namespace, and reads `*`, never absent.
+Real kernel (`kernel_case.py`, scratch): auditor `setpriv --reuid=65534`; sandbox `unshare -U -r -p -f sleep` as
+65534; a root `nsenter -t <inner> -p sleep` in it (inner pid 2, live); a root `unshare -p -f --mount-proc sleep`
+beside it; pid 7 dead. `_holder_is_gone(pid, inv, pidns)` read from each tree:
 
 ```text
-os.readlink('/proc/<pid>/ns/pid')  ->  PermissionError(13, 'Permission denied')
-/proc/<pid>/status NSpid           ->  31679
+096c0fd03  unknown=[]   members=[1]  live2_gone=True   dead7_gone=True     # the live root holder refunded
+845046e2e  unknown=['*'] members=[1] live2_gone=False  dead7_gone=False    # verifier HOLD: '*' for every namespace
 ```
+
+At `845046e2e` any refused `ns` link read `*`, and `*` withheld every namespaced refund on the host while an
+unrelated container of another euid ran, with no row naming the withheld tokens.
 
 ### After
 
-`_scan_one` drops `os.stat(entry).st_uid != uid`; a foreign entry's refused `ns` link reads `("*", None)` as any
-other refused link (UX-1523's lesson: partial visibility is unknown, never dead). The harness's `_readlink` now refuses
-another euid's link, as the kernel above does; `_SITES` loses the `os.stat` and `os.getuid` rows.
+The scan reads every entry whatever its euid. A process whose `ns` link is refused keeps its NSpid and PPid: a parent
+at its own depth shares its namespace (setns can only enter a descendant), so a readable one places it; else its
+topmost same-depth ancestor, if a pid 1, excludes every namespace whose pid 1 is seen. Only `(ns, pid)` it may be is
+unknown, and `_holder_is_gone` withholds that pair alone. The harness refuses another euid's `ns` link, as the kernel
+does to a non-root auditor, and its status carries `PPid`.
 
 ```text
-$ pytest -n 2 tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py \
-    tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py tests/unit/test_the_leak_audit_reads_each_row_once.py
-128 passed in 3.66s
+HEAD       unknown=["('pid:[4026532266]', 2)", "('pid:[4026532269]', 2)"] members=[1] live2_gone=False dead7_gone=True
+$ pytest -n 2 test_the_pool_never_holds_more_than_its_ceiling.py test_a_namespaced_holder_is_judged_in_its_own_namespace.py \
+    test_the_leak_audit_reads_each_row_once.py test_a_dead_vault_holders_key_reused_by_the_next_sandbox_leaves_the_books.py
+132 passed in 3.47s
 $ python3 -m tests.jobserver_harness 0 3000
 0 red of 3000
 ```
 
-### Mutations verified red and reverted (2)
+The setns'd root `sleep` has its parent outside, so it stays unknown in both depth-2 namespaces; pid 7 is refunded.
+Three `UX-1523` tests moved from `(0, 0)` to `(2, 0)` on the blind scan: a refused `ns` link (`readlink` EACCES, a
+non-dumpable holder or pid 1) now places the process, so the dead holder is refunded at once and the live one never.
+`test_1523_a_non_dumpable_process_proves_no_death_until_it_goes` is renamed `..._is_placed_by_its_status`.
+Filed: `UX-1581` (`hidepid=2` hides the holder outright), `UX-1582` (the scan's cost per other-euid entry).
 
-| # | mutation | reddened |
+### Mutations verified red and reverted (4)
+
+| # | mutation | reddened (of `-k "1547 or 1523"`, 20) |
 |---|---|---|
-| A1 | the uid filter restored in `_scan_one` (`getuid() != 0 and stat(entry).st_uid != getuid()` -> `None`) | `test_1547_...[audit]`, `[broker]`: Violation "a live holder"; 2 failed, 16 passed of `-k "1547 or 1523"` |
-| A2 | the harness's foreign `ns` link readable again (`if False:`) | `test_1547_...` x2 and `test_1523_a_namespace_with_no_member_in_sight_proves_no_death` x2: the dead holder refunded on the scan that cannot see; 4 failed, 14 passed |
+| A1 | the uid filter restored in `_scan_one` | `test_1547_a_live_holder_..._not_refunded` x2: Violation "a live holder"; 2 failed |
+| A2 | the unknown global again: a refused `ns` link adds `*` instead of `_place_blind` | the unrelated-container guard x2, the live-holder guard x2, the 1523 readlink and non-dumpable cases x6; 10 failed |
+| A3 | depth and pid only: the pid-1 exclusion dropped from `_place_blind` | `test_1547_a_foreign_process_in_an_unrelated_namespace_...` x2; 2 failed |
+| A4 | in `_place_blind`, the scoped `(ns, pid)` replaced by `*` | the non-dumpable pid-1 case x2; 2 failed - the unrelated container never reaches the line (its pid 1 is excluded first) |
 
-
-**Deviation:** `tests/jobserver_harness.py` (lane 6's) took two lines: without them a foreign entry reads whole in the
-walk and `test_1523_a_namespace_with_no_member_in_sight_proves_no_death` loses its premise. The rename `pool.py` ->
-`audit.py` is the split's.
+**Deviation:** `tests/jobserver_harness.py` (lane 6's) took the `ns` refusal for another euid, a `PPid` line and the
+scoped pair in its zombie check. The rename `pool.py` -> `audit.py` is the split's.

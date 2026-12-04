@@ -357,31 +357,34 @@ def _two_sandbox_holders(harness):
     return dead, live
 
 
-@pytest.mark.parametrize(("site", "fault"), [("status", "nspid"), ("status", "EIO"), ("readlink", "EACCES")])
+@pytest.mark.parametrize(
+    ("site", "fault", "first"), [("status", "nspid", 0), ("status", "EIO", 0), ("readlink", "EACCES", 2)]
+)
 @pytest.mark.parametrize("auditor", ["audit", "broker"])
 def test_1523_a_scan_that_cannot_see_a_holders_namespace_proves_no_death_in_it(
-    tmp_path, monkeypatch, site, fault, auditor
+    tmp_path, monkeypatch, site, fault, first, auditor
 ):
-    """The live holder's NSpid absent, status unreadable or `ns` unreadable: neither holder is refunded on
-    that scan; the next, clean, refunds the dead one alone."""
+    """The live holder's NSpid absent or status unreadable: neither holder is refunded on that scan; the next,
+    clean, refunds the dead one alone. Its `ns` refused (UX-1547): its status places it, the dead one is refunded."""
     harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
     dead, live = _two_sandbox_holders(harness)
     harness.scan_to(auditor, site, live, fault)
     harness.tick(auditor)
-    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (0, 0)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (first, 0)
     harness.tick(auditor)
     assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
 
 
 @pytest.mark.parametrize("who", ["holder", "pid 1"])
 @pytest.mark.parametrize("auditor", ["audit", "broker"])
-def test_1523_a_non_dumpable_process_proves_no_death_until_it_goes(tmp_path, monkeypatch, who, auditor):
-    """Its /proc dir stays the pool's uid, its `ns` link root's: the scan reads `*`, and nothing is refunded."""
+def test_1523_a_non_dumpable_process_is_placed_by_its_status(tmp_path, monkeypatch, who, auditor):
+    """Its `ns` link root's (UX-1547): its NSpid and PPid place it - the holder under pid 1, pid 1 no holder -
+    so the dead holder alone is refunded, on that scan."""
     harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
     dead, live = _two_sandbox_holders(harness)
     harness.nondumpable.add(live.host if who == "holder" else harness.sandboxes["a.bst"].init)
     harness.tick(auditor)
-    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (0, 0)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
     harness.nondumpable.clear()
     harness.tick(auditor)
     assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
@@ -389,7 +392,7 @@ def test_1523_a_non_dumpable_process_proves_no_death_until_it_goes(tmp_path, mon
 
 @pytest.mark.parametrize("auditor", ["audit", "broker"])
 def test_1523_a_namespace_with_no_member_in_sight_proves_no_death(tmp_path, monkeypatch, auditor):
-    """Every process of the sandbox another euid's: the uid filter leaves the namespace no member."""
+    """Every process of the sandbox another euid's, every `ns` link refused: the namespace has no member in sight."""
     harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
     dead, live = _two_sandbox_holders(harness)
     harness.sandboxes["a.bst"].foreign = True
@@ -414,14 +417,31 @@ def test_1523_a_dead_holder_is_judged_by_its_innermost_pid_zombie_or_reaped(tmp_
 
 @pytest.mark.parametrize("auditor", ["audit", "broker"])
 def test_1547_a_live_holder_of_another_euid_is_not_refunded(tmp_path, monkeypatch, auditor):
-    """Its /proc entry is read whatever its euid; its `ns` link refused, the scan reads `*` and refunds nothing
-    until it is seen again; then only the dead holder."""
+    """Its /proc entry is read whatever its euid: its `ns` link refused, its NSpid and PPid place it, so the dead
+    holder is refunded and it is not - until it exits."""
     harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
     dead, live = _two_sandbox_holders(harness)
     harness.foreign.add(live.host)
     harness.tick(auditor)
-    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (0, 0)
-    harness.foreign.clear()
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+    harness.kill(live)
+    harness.reap(live)
+    harness.tick(auditor)
+    assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 1)
+
+
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1547_a_foreign_process_in_an_unrelated_namespace_leaves_a_dead_holder_refundable(
+    tmp_path, monkeypatch, auditor
+):
+    """Another euid's container beside the sandbox, its pid 5 the dead holder's: its pid 1 is not the sandbox's,
+    so it vouches for nothing there."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", elements=("a.bst", "z.bst"), unproxied=("a.bst",))
+    dead, live = _two_sandbox_holders(harness)
+    harness.start_sandbox("z.bst")
+    harness.admit("z.bst", via=None)
+    harness.sandboxes["z.bst"].foreign = True
+    assert harness.spawn("z.bst").pid == dead.pid
     harness.tick(auditor)
     assert (harness.refund.get(dead.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
 

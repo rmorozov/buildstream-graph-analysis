@@ -77,7 +77,7 @@ FAULTS = {
     "status": ("EIO", "nspid"),  # nspid: a status with no NSpid line
     "readlink": ("EACCES",),  # a process's /proc/<pid>/ns/pid
     # nondumpable: each running sandbox's pid 1 drops privilege, its `ns` unreadable; foreign: one running
-    # sandbox's processes run as another euid, the uid filter skips them all
+    # sandbox's processes run as another euid, every `ns` link of it refused
     "proc": ("EIO", "nondumpable", "foreign"),
 }
 _ERRORS = {
@@ -438,7 +438,7 @@ class Harness:
                 self.violations.append(f"holder {(pid, inv, pidns)} judged alive; pid {zombies[0]} is a zombie")
             if (pid, inv, pidns) in actor.zombies_read and pidns not in ("", HOST_NS) and members is not None:
                 table, unknown = members() if callable(members) else members
-                if table.get(pidns) and pidns not in unknown and "*" not in unknown:
+                if table.get(pidns) and not {pidns, "*", (pidns, pid)} & unknown:
                     self.violations.append(f"holder {(pid, inv, pidns)} judged alive; its status read `Z`")
         return gone
 
@@ -561,7 +561,10 @@ class Harness:
         if zombie and nspid and self._me() is not None:
             self._me().zombies_read.add(owner.key)
         state = "Z" if zombie or entry != "self" and int(entry) in self._zombie_pids() else "S"
-        return io.StringIO(f"Name:\tsh\nState:\t{state}\n" + ("NSpid:\t" + "\t".join(map(str, pids)) + "\n") * nspid)
+        box = self.sandboxes[owner.sandbox] if isinstance(owner, Client) else owner
+        ppid = 0 if entry == "self" else box.init if isinstance(owner, Client) else box.inv if box else 1
+        head = f"Name:\tsh\nState:\t{state}\nPPid:\t{ppid}\n"
+        return io.StringIO(head + ("NSpid:\t" + "\t".join(map(str, pids)) + "\n") * nspid)
 
     def _cpu(self):
         self.busy += int(100 * self.cpu_script.pop(0) if self.cpu_script else 130 * self.cpu_rng.random())

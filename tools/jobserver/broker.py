@@ -332,11 +332,12 @@ class Broker:
         for key, (tool, tokens, own) in list(tail.items()):
             element = self._holder_element(key, own, self.pid_to_element)
             if element in self._unclosed:
-                holders.outstanding.pop(key, None)  # closed whether or not its row lands (UX-1459)
+                closes = holders.settle(key, tool, tokens, tokens)  # closed whether or not its row lands (UX-1459)
                 self._log(
                     {"event": "closed", "element": element, "tool": tool, "pid": key[0], "tokens": tokens}
                     | {"cause": "sandbox_exit", "t": time.time()}
                     | _holder_fields(key)
+                    | closes
                 )
         self._unclosed.clear()
         return tail
@@ -366,12 +367,13 @@ class Broker:
                 self._note_unpaid(key, tokens - landed)
                 if not landed:
                     continue
-                holders.settle(key, tool, tokens, landed)
+                closes = holders.settle(key, tool, tokens, landed)
                 self.leaks += 1
                 self.tokens_refilled += landed
                 self._log(
                     {"event": "leaked", "element": element, "pid": pid, "tokens": landed, "t": time.time()}
                     | _holder_fields(key)
+                    | closes
                     | _shortfall(tokens, landed)
                 )
             else:
@@ -379,12 +381,13 @@ class Broker:
                 self._note_unpaid(key, tokens - landed)
                 if not landed:
                     continue
-                holders.settle(key, tool, tokens, landed)
+                closes = holders.settle(key, tool, tokens, landed)
                 self.leaks += 1
                 self.tokens_refilled += landed
                 self._log(
                     {"event": "leaked", "tool": tool, "pid": pid, "tokens": landed, "element": None, "t": time.time()}
                     | _holder_fields(key)
+                    | closes
                     | _shortfall(tokens, landed)
                 )
 

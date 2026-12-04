@@ -306,19 +306,38 @@ def _dead_host_holder(harness, tokens):
     return holder
 
 
-def test_1533_a_host_pid_reused_while_the_audit_refunds_it_loses_the_new_holder(tmp_path, monkeypatch):
+def test_a_leaked_row_never_closes_an_acquire_its_audit_had_not_read(tmp_path, monkeypatch):
+    """UX-1533 (verifier probe P5): the audit is parked at its refund write while the dead holder's pid acquires 1
+    and dies; its `leaked` row names the acquire it refunded (`seq`), so the reused pid's stays owed and is refunded."""
     harness = _one(tmp_path, monkeypatch, solo=True)
     dead = _dead_host_holder(harness, 2)
     harness.run_to("audit", "write")  # judged gone, its refund not yet written
     reuse = harness.spawn(pid=dead.pid)
     harness.take(reuse, 1)
     harness.acquire(reuse)
-    harness.tick("audit")  # refund 2, `settle`; the next read: the acquire, then the `leaked` row closing it
+    harness.tick("audit")  # refund 2, `settle`; the next read: the acquire, then the `leaked` row
     harness.kill(reuse)
     harness.reap(reuse)
     harness.tick("audit")
-    with pytest.raises(Violation, match="a controller final row names 0 of a 1 shortfall"):
-        harness.stop()
+    harness.stop()
+    assert harness.count(harness.vault) == 3
+    assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "leaked")] == [2, 1]
+    assert harness.final_rows()[-1]["balanced"] is True
+
+
+def test_a_leaked_row_closes_the_acquires_through_its_seq_in_every_reader(tmp_path):
+    """UX-1533: the auditing tail and a fresh one agree: an acquire past the row's `seq` stays open."""
+    ledger = tmp_path / "ledger.jsonl"
+    first = {"event": "acquire", "tool": "make", "pid": 7, "tokens": 2, "inv": "", "pidns": "h"}
+    ledger.write_text(json.dumps(first) + "\n")
+    tail = audit_mod._HolderTail(str(ledger))
+    tail.refresh()
+    closes = tail.settle((7, "", "h"), "make", 2, 2)
+    rows = [first | {"tokens": 1}, {"event": "leaked", "pid": 7, "tokens": 2, "inv": "", "pidns": "h"} | closes]
+    with ledger.open("a") as handle:
+        handle.write("".join(json.dumps(row) + "\n" for row in rows))
+    assert closes == {"seq": 1}
+    assert tail.refresh() == audit_mod._HolderTail(str(ledger)).refresh() == {(7, "", "h"): ("make", 1, "")}
 
 
 def test_1534_a_vault_bound_sandbox_key_reused_whole_loses_the_dead_holder(tmp_path, monkeypatch):

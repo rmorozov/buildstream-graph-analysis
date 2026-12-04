@@ -400,7 +400,7 @@ class PoolController:
                 self._dead_unpaid[key] = tokens - landed  # UX-1462 review 4: verified dead, owed the rest
             if not landed:
                 continue
-            holders.settle(key, tool, tokens, landed)
+            closes = holders.settle(key, tool, tokens, landed)
             row = {
                 "event": "leaked",
                 "tool": tool,
@@ -408,6 +408,7 @@ class PoolController:
                 "tokens": landed,
                 "t": time.time(),
                 **_holder_fields(key),
+                **closes,
                 **_shortfall(tokens, landed),
             }
             _append_row(self.ledger_path, row)

@@ -23,7 +23,10 @@ class _HolderTail:
     is the sandbox's own `BST_TRACE_ELEMENT`, empty on a host wrapper.
     UX-1459: `refresh` reads only the complete rows past `offset`, carrying
     the state, and starts over on a file that is not the one it read.
-    UX-1528: a read that fails answers None, never the tail it read last."""
+    UX-1528: a read that fails answers None, never the tail it read last.
+    UX-1533: `holds` keeps each key's open acquires oldest first by `seq`, the
+    ledger's acquire rows read through it; a `leaked` or `closed` row closes only
+    those its `seq` reaches, never an acquire read after the audit judged it."""
 
     def __init__(self, path: str):
         self.path = path
@@ -33,13 +36,15 @@ class _HolderTail:
         self.last_line = b""  # the last row read, up to `_ROW_KEEP` bytes of it, ending at `last_end`
         self.last_end = 0
         self.outstanding: dict[tuple, tuple[str, int, str]] = {}
-        self._prior: dict[tuple, int] = {}  # UX-1532: a reused key's tokens its earlier, unclosed holders owe
+        self.holds: dict[tuple, list[tuple[int, int, str, str]]] = {}  # key -> (seq, tokens, tool, element)
+        self.acquires = 0
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         try:
             with open(self.path, "rb", opener=regular_file) as handle:
                 if not self._same_file(handle):
-                    self.offset, self.last_line, self.last_end, self.outstanding, self._prior = 0, b"", 0, {}, {}
+                    self.offset, self.last_line, self.last_end, self.outstanding, self.holds = 0, b"", 0, {}, {}
+                    self.acquires = 0
                 stat = os.fstat(handle.fileno())
                 self.inode, left = stat.st_ino, stat.st_size - self.offset
                 handle.seek(self.offset)
@@ -96,31 +101,60 @@ class _HolderTail:
         try:
             event = row["event"]
             key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
-            if "subpool" in row and event in ("acquire", "release"):  # UX-1543: a relay's rows are one token each
-                held = self.outstanding.pop(key, None)
-                tokens = (held[1] if held else 0) + (1 if event == "acquire" else -1) * int(row["tokens"])
-                if tokens > 0:
-                    self.outstanding[key] = (row["tool"], tokens, str(row.get("element") or ""))
-            elif event == "acquire":
-                earlier = None if key[1] else self.outstanding.get(key)  # a sandbox's exit refund repays its own
-                self._prior[key] = earlier[1] if earlier else 0  # UX-1532: a reused host pid's dead holder still owes
-                tokens = int(row["tokens"]) + self._prior[key]
-                self.outstanding[key] = (row["tool"], tokens, str(row.get("element") or ""))
-            elif event in ("release", "leaked", "closed"):
-                held, prior = self.outstanding.pop(key, None), self._prior.pop(key, 0)
-                if held and prior and event == "release":  # a release closes the newest acquire alone
-                    self.outstanding[key] = (held[0], prior, held[2])
+            relay = "subpool" in row
+            tokens = int(row["tokens"]) if event == "acquire" or relay and event == "release" else 0
+            holds = self.holds.get(key, [])
+            if event == "acquire":
+                hold = (self.acquires + 1, tokens, row["tool"], str(row.get("element") or ""))
+                self.acquires += 1
+                if key[1] and not relay:  # UX-1532: a sandbox's exit refund repays its own
+                    holds = []
+                self.holds[key] = holds + [hold]
+            elif event == "release" and holds:  # a release closes the newest acquire alone
+                self.holds[key] = holds[:-1] if not relay else _less_newest(holds, tokens)  # UX-1543: one token each
+            elif event in ("leaked", "closed") and holds:
+                bound = row.get("seq")
+                reach = bound if isinstance(bound, int) and not isinstance(bound, bool) else holds[-1][0]
+                closed, kept = [h for h in holds if h[0] <= reach], [h for h in holds if h[0] > reach]
                 short = row.get("shortfall") if event == "leaked" else None
-                if held and isinstance(short, int) and short > 0:  # UX-1457: a partial refill still owes the rest
-                    self.outstanding[key] = (held[0], short, held[2])
+                if closed and isinstance(short, int) and short > 0:  # UX-1457: a partial refill still owes the rest
+                    kept.insert(0, (closed[-1][0], short, closed[-1][2], closed[-1][3]))
+                if not closed:
+                    return
+                self.holds[key] = kept
+            else:
+                return
+            self._sync(key)
         except (ValueError, KeyError, TypeError, AttributeError):  # UX-1455: a sandbox-exit row has `pid: null`
             return
 
-    def settle(self, key: tuple, tool: str, owed: int, landed: int) -> None:
-        """A refill closes its key at once, or leaves it owed the rest, whether or not its row lands."""
-        held = self.outstanding.pop(key, None)
-        if landed < owed:
-            self.outstanding[key] = (tool, owed - landed, held[2] if held else "")
+    def _sync(self, key: tuple) -> None:
+        """`outstanding[key]` from its holds: the newest's tool and element, every open one's tokens."""
+        holds = self.holds.get(key)
+        if not holds:
+            self.holds.pop(key, None)
+            self.outstanding.pop(key, None)
+            return
+        self.outstanding[key] = (holds[-1][2], sum(hold[1] for hold in holds), holds[-1][3])
+
+    def settle(self, key: tuple, tool: str, owed: int, landed: int) -> dict:
+        """A refill closes its key's holds at once, or leaves them owed the rest, whether or not its row lands;
+        the row's `seq` names the newest acquire it closes (UX-1533)."""
+        holds = self.holds.get(key) or [(0, 0, tool, "")]
+        self.holds[key] = [(holds[-1][0], owed - landed, tool, holds[-1][3])] if landed < owed else []
+        self._sync(key)
+        return {"seq": holds[-1][0]} if holds[-1][0] else {}
+
+
+def _less_newest(holds: list, tokens: int) -> list:
+    """`holds` with `tokens` taken from the newest first."""
+    holds = list(holds)
+    while holds and tokens > 0:
+        seq, held, tool, element = holds.pop()
+        if held > tokens:
+            holds.append((seq, held - tokens, tool, element))
+        tokens -= held
+    return holds
 
 
 def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int, str]]:

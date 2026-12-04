@@ -76,7 +76,7 @@ is already the trusted one); when one does, the auth words before `--` are dropp
 for an `auth` spelling); still past it (an `fds` spelling is a byte shorter than ours), MAKEFLAGS as given and a
 line on stderr. Bare ninja with the variable's auth last peaks at 6 on 4 cores; wrapped at 131,001 peaks at 4.
 
-### Mutations verified red and reverted (5)
+### Mutations verified red and reverted (6)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -85,9 +85,14 @@ line on stderr. Bare ninja with the variable's auth last peaks at 6 on 4 cores; 
 | U3 | the drop taken with no auth word in a variable | `runs_at_131001_characters` 1 (MAKEFLAGS seen) |
 | U4 | the as-given line not said | `past_the_limit_after_the_drop` 1 |
 | U5 | characters counted, not bytes | `bash_in_a_utf8_locale_counts_bytes` 1 (exit 126) |
+| U6 | the note fatal on a full stderr (review) | `note_to_a_full_stderr_is_not_fatal` 1 (exit 1) |
 
 U2 reddens on the MAKEFLAGS the edge saw before the peak clause; that clause discriminates on its own (bare with
 the variable's auth last: peak 6, `barepeak.py`).
+
+Review (verifier PASS, two residuals): the past-limit note on a full stderr killed the `set -eu` wrapper (bare 0,
+wrapped 1); it is `|| :` now, 5 passed. ARG_MAX on argv and environment together leaves a 197-byte window where
+wrapped exits 126 (pre-existing): filed `UX-1635`, Low.
 
 ### Deviation from the Required Fix
 

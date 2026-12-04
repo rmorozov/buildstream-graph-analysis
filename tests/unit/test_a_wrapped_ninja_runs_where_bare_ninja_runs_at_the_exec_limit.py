@@ -2,7 +2,7 @@
 `MAKEFLAGS=` and the NUL), so wrapped ninja 1.13 runs wherever bare ninja does. At 131,001 characters: as given
 when no variable holds an auth word, the earlier auth dropped when one does (ninja still reads ours: 12 edges peak
 at most 4 under a pool of 4), and past the limit even then, as given and said. Bytes, not characters, under bash
-in a UTF-8 locale.
+in a UTF-8 locale. The note is not fatal to the `set -eu` wrapper when stderr is full.
 """
 
 import os
@@ -27,7 +27,7 @@ def _flags(fifo, n, var="", spelling="auth", fill="x"):
     return flags
 
 
-def _run(tmp_path, flags, wrapped=True, shell=None, env_extra=None):
+def _run(tmp_path, flags, wrapped=True, shell=None, env_extra=None, stderr=subprocess.PIPE):
     """ninja over EDGES fake tools and one edge writing the MAKEFLAGS it got, on a FIFO pool of 4."""
     fifo = tmp_path / "f"
     if not fifo.exists():
@@ -47,7 +47,7 @@ def _run(tmp_path, flags, wrapped=True, shell=None, env_extra=None):
     env = jobserver_peak.clean_env([jobserver_peak.WRAPPERS, bin_dir, real] if wrapped else [bin_dir, real])
     env.update(MAKEFLAGS=flags, **(env_extra or {}))
     argv = [shell, str(jobserver_peak.WRAPPERS / "ninja")] if shell else ["ninja"]
-    done = subprocess.run(argv, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=100)
+    done = subprocess.run(argv, cwd=tmp_path, env=env, stdout=subprocess.PIPE, stderr=stderr, text=True, timeout=100)
     os.close(keep)
     seen = (tmp_path / "mf.txt").read_bytes().decode() if (tmp_path / "mf.txt").exists() else None
     peak = jobserver_peak.peak(log)[0] if log.exists() else None
@@ -88,3 +88,10 @@ def test_bash_in_a_utf8_locale_counts_bytes(tmp_path):
     done, seen, _ = _run(tmp_path, flags, shell="bash", env_extra={"LC_ALL": "C.UTF-8"})
     assert done.returncode == 0, done.stderr[-300:]
     assert seen is not None and len(seen.encode()) <= LIMIT
+
+
+def test_the_note_to_a_full_stderr_is_not_fatal(tmp_path):
+    flags = _flags(tmp_path / "f", LIMIT, var=GONE, spelling="fds")
+    with open("/dev/full", "w") as full:
+        done, seen, _ = _run(tmp_path, flags, stderr=full)
+    assert done.returncode == 0 and seen == flags

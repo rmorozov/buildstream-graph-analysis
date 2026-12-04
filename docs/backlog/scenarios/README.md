@@ -78,6 +78,7 @@ task file, which is the only place it ever lived twice.
 | UX-1564 | [a trace record can claim argv=whole over a missing command](UX-1564-a-trace-record-can-claim-argv-whole-over-a-missing-command.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1565 | [the escape reader holds every finished process until the log ends](UX-1565-the-escape-reader-holds-every-finished-process-until-the-log-ends.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1566 | [the pool-escape saving bound is read off average utilisation](UX-1566-the-pool-escape-saving-bound-is-read-off-average-utilisation.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1635 | [the ninja auth append can pass ARG_MAX on the whole environment](UX-1635-the-ninja-auth-append-can-pass-arg-max-on-the-whole-environment.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

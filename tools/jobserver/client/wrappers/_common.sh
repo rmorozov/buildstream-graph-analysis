@@ -606,7 +606,7 @@ bga_ninja_auth() {
     [ -z "$bga_glob" ] || set +f
     bga_mf="${bga_mf# }${MAKEFLAGS#"$bga_head"} --jobserver-auth=$auth"
     if [ "$(bga_bytes "$bga_mf")" -gt 131061 ]; then
-        echo "bga: $bga_tool: MAKEFLAGS and our auth pass execve's 131072-byte string limit: ninja reads MAKEFLAGS as given" >&2
+        echo "bga: $bga_tool: MAKEFLAGS and our auth pass execve's 131072-byte string limit: ninja reads MAKEFLAGS as given" >&2 || :
         return 0
     fi
     export MAKEFLAGS="$bga_mf"

@@ -246,7 +246,8 @@ def test_the_image_id_is_not_the_stack_canary(built, tmp_path):
     secrets = set(_traced(hook, log, [str(tmp_path / "secret")]).split())
     (img,) = re.findall(r" img=([0-9a-f]{16})\n", log.read_text())
 
-    assert len(secrets) == 3 and img not in secrets, (img, secrets)
+    # The canary is AT_RANDOM[0..7] with its low byte zeroed, so the two coincide 1 time in 256.
+    assert len(secrets) >= 2 and img not in secrets, (img, secrets)
 
 
 def test_twenty_thousand_images_of_one_pid_read_in_linear_time():

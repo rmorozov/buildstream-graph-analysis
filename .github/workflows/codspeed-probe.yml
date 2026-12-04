@@ -48,6 +48,30 @@ jobs:
           free -g
           df -h / "$RUNNER_TEMP"
           echo "::notice title=host::$(nproc) cpus, $(lscpu | awk -F: '/Thread\(s\) per core/{gsub(/ /,"",$2);print "threads/core "$2}'), $(lscpu | awk -F: '/Model name/{gsub(/^ +/,"",$2);print $2; exit}'), mem $(free -g | awk '/Mem:/{print $2}')G"
+          # The x64 runner is a KVM guest whose job sees fewer CPUs than it has: read the mask, the cpuset, and which vCPUs share a core.
+          grep Cpus_allowed_list /proc/self/status; cat /proc/self/cgroup /sys/fs/cgroup/cpuset.cpus.effective 2>/dev/null || true
+          echo "::notice title=affinity::allowed $(awk '/Cpus_allowed_list/{print $2}' /proc/self/status) of $(getconf _NPROCESSORS_CONF); cpuset $(cat /sys/fs/cgroup/cpuset.cpus.effective 2>/dev/null || echo -); widened $(taskset -c 0-$(( $(getconf _NPROCESSORS_CONF) - 1 )) nproc 2>&1 | tail -1)"
+          # the first allowed vCPU's spin rate beside each other allowed one, against alone: a sibling halves it.
+          python3 - <<'PY' || true
+          import multiprocessing as mp, os, time
+          def spin(cpu, q):
+              try:
+                  os.sched_setaffinity(0, {cpu})
+              except OSError:
+                  return q.put((cpu, -1))
+              n, end = 0, time.perf_counter() + 0.4
+              while time.perf_counter() < end:
+                  n += 1
+              q.put((cpu, n))
+          def rate(cpus):
+              q = mp.Queue(); ps = [mp.Process(target=spin, args=(c, q)) for c in cpus]
+              [p.start() for p in ps]; got = dict(q.get() for _ in ps); [p.join() for p in ps]
+              return got[cpus[0]]
+          cpus = sorted(os.sched_getaffinity(0)); b = cpus[0]
+          alone = max(rate([b]) for _ in range(3))
+          pairs = " ".join(f"{j}:{rate([b, j]) / alone:.2f}" for j in cpus[1:])
+          print(f"::notice title=smt pairs::cpu{b} beside each allowed vCPU, rate vs alone - {pairs}")
+          PY
 
       - name: Sandbox prerequisites
         run: |

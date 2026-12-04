@@ -329,12 +329,15 @@ class Broker:
         tail = holders.refresh() if holders is not None else None
         if holders is None or tail is None:
             return None
-        for key, (tool, tokens, own) in list(tail.items()):
-            element = self._holder_element(key, own, self.pid_to_element)
-            if element in self._unclosed:
-                closes = holders.settle(key, tool, tokens, tokens)  # closed whether or not its row lands (UX-1459)
+        for key, holds in list(holders.holds.items()):
+            for element in sorted(self._unclosed):  # UX-1552: a reused key's holds each close with their own sandbox
+                mine = [h for h in holds if self._holder_element(key, h[3], self.pid_to_element) == element]
+                if not mine:
+                    continue
+                tokens = sum(hold[1] for hold in mine)
+                closes = holders.close(key, mine)  # closed whether or not its row lands (UX-1459)
                 self._log(
-                    {"event": "closed", "element": element, "tool": tool, "pid": key[0], "tokens": tokens}
+                    {"event": "closed", "element": element, "tool": mine[-1][2], "pid": key[0], "tokens": tokens}
                     | {"cause": "sandbox_exit", "t": time.time()}
                     | _holder_fields(key)
                     | closes

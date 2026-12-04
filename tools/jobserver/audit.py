@@ -107,17 +107,18 @@ class _HolderTail:
             if event == "acquire":
                 hold = (self.acquires + 1, tokens, row["tool"], str(row.get("element") or ""))
                 self.acquires += 1
-                if key[1] and not relay:  # UX-1532: a sandbox's exit refund repays its own
-                    holds = []
-                self.holds[key] = holds + [hold]
+                self.holds[key] = holds + [hold]  # UX-1552: a reused key keeps its earlier holds, oldest first
             elif event == "release" and holds:  # a release closes the newest acquire alone
                 self.holds[key] = holds[:-1] if not relay else _less_newest(holds, tokens)  # UX-1543: one token each
             elif event in ("leaked", "closed") and holds:
                 bound = row.get("seq")
                 reach = bound if isinstance(bound, int) and not isinstance(bound, bool) else holds[-1][0]
-                closed, kept = [h for h in holds if h[0] <= reach], [h for h in holds if h[0] > reach]
                 short = row.get("shortfall") if event == "leaked" else None
-                if closed and isinstance(short, int) and short > 0:  # UX-1457: a partial refill still owes the rest
+                short = short if isinstance(short, int) and short > 0 else 0
+                partial = short > 0
+                closed = [h for h in holds if h[0] <= reach] if partial else _covered(holds, reach, row.get("tokens"))
+                kept = holds[len(closed) :]
+                if closed and partial:  # UX-1457: a partial refill still owes the rest
                     kept.insert(0, (closed[-1][0], short, closed[-1][2], closed[-1][3]))
                 if not closed:
                     return
@@ -137,6 +138,12 @@ class _HolderTail:
             return
         self.outstanding[key] = (holds[-1][2], sum(hold[1] for hold in holds), holds[-1][3])
 
+    def close(self, key: tuple, holds: list) -> dict:
+        """UX-1552: exactly `holds` of `key` closed, whether or not their `closed` row lands; its `seq`."""
+        self.holds[key] = [hold for hold in self.holds.get(key, []) if hold not in holds]
+        self._sync(key)
+        return {"seq": holds[-1][0]}
+
     def settle(self, key: tuple, tool: str, owed: int, landed: int) -> dict:
         """A refill closes its key's holds at once, or leaves them owed the rest, whether or not its row lands;
         the row's `seq` names the newest acquire it closes (UX-1533)."""
@@ -151,6 +158,19 @@ def _row_key(row: dict) -> tuple:
     key = (int(row["pid"]), str(row.get("inv") or ""), str(row.get("pidns") or ""))
     start = row.get("start")
     return (*key, start) if isinstance(start, int) and not isinstance(start, bool) and start > 0 else key
+
+
+def _covered(holds: list, reach: int, tokens: object) -> list:
+    """UX-1552: the holds a closing row's `tokens` cover, oldest first through `reach`, at least one -
+    `ledger._Pairing`'s rule, so the two readers agree; the rest stay open."""
+    left = tokens if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens > 0 else 0
+    taken: list = []
+    for hold in holds:
+        if hold[0] > reach or taken and hold[1] > left:
+            break
+        taken.append(hold)
+        left -= hold[1]
+    return taken
 
 
 def _less_newest(holds: list, tokens: int) -> list:

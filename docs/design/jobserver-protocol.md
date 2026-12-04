@@ -168,6 +168,9 @@ holder; the audit's `leaked` row repeats `inv`, `pidns` and `start` so it closes
 `acquire` rows it refunds - a relay's one-token rows as many as its `tokens` cover. A `shortfall` field on `leaked` leaves the rest owed.
 `UX-1533`: `seq` on a `leaked` or `closed` row is the ledger's count of `acquire` rows through the newest one it
 closes; an `acquire` of its key past that count, read after the audit judged the holder, stays open.
+`UX-1552`: a key's open `acquire` rows are holds, oldest first; `release` closes the newest, and a `leaked` or
+`closed` row the oldest its `tokens` cover through its `seq`, at least one (a `shortfall` closes all of them
+and leaves that much owed). The rest stay open, read as a leak, in the audit and in `bga analyze` alike.
 
 ## The shim files
 

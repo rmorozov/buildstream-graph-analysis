@@ -426,6 +426,19 @@ def test_the_real_helper_writes_its_own_start_time_on_both_rows(tmp_path):
     assert audit_mod._HolderTail(str(ledger)).refresh() == {}
 
 
+def test_a_closed_rows_token_count_closes_the_same_holds_in_both_readers(tmp_path):
+    """UX-1552 (breaker S1, `reuse.py`): one sandbox key, its holder SIGKILLed, its pid reused, then `closed`
+    tokens 1 - each reader closes the oldest hold its count covers and keeps the other open."""
+    key = {"pid": 5, "inv": "300", "pidns": "pid:[9]", "element": "a.bst"}
+    ledger = tmp_path / "ledger.jsonl"
+    with ledger.open("w", encoding="utf-8") as handle:
+        for event, t in (("acquire", 1.0), ("acquire", 2.0), ("closed", 3.0)):
+            handle.write(json.dumps({"event": event, "tool": "make", "tokens": 1, "t": t} | key) + "\n")
+    holds = ledger_mod.summarize_jobserver_holds(ledger_mod.LedgerRows(str(ledger)))["by_tool"]["make"]
+    assert audit_mod._HolderTail(str(ledger)).refresh() == {(5, "300", "pid:[9]"): ("make", 1, "a.bst")}
+    assert (holds["audited"], holds["open"]) == (1, 1)
+
+
 def _two_sandbox_holders(harness):
     """A vault-bound sandbox: a holder of 2 killed, a live one of 1."""
     harness.start_sandbox("a.bst")

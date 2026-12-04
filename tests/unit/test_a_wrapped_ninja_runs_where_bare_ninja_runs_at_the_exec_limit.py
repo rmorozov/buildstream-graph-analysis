@@ -2,7 +2,8 @@
 `MAKEFLAGS=` and the NUL), so wrapped ninja 1.13 runs wherever bare ninja does. At 131,001 characters: as given
 when no variable holds an auth word, the earlier auth dropped when one does (ninja still reads ours: 12 edges peak
 at most 4 under a pool of 4), and past the limit even then, as given and said. Bytes, not characters, under bash
-in a UTF-8 locale. The note is not fatal to the `set -eu` wrapper when stderr is full.
+in a UTF-8 locale. The note is not fatal to the `set -eu` wrapper when stderr is full. UX-1635: an environment padded
+to 1000 bytes under where bare ninja stops, and an auth 3000 bytes long, runs ninja on MAKEFLAGS as given, said.
 """
 
 import os
@@ -95,3 +96,45 @@ def test_the_note_to_a_full_stderr_is_not_fatal(tmp_path):
     with open("/dev/full", "w") as full:
         done, seen, _ = _run(tmp_path, flags, stderr=full)
     assert done.returncode == 0 and seen == flags
+
+
+def _padded(n):
+    """`n` bytes of environment strings (`PADi=...` and its NUL), each under MAX_ARG_STRLEN."""
+    pads, i = {}, 0
+    while n > 0:
+        name = f"PAD{i}"
+        size = min(n, 100000)
+        pads[name] = "x" * max(size - len(name) - 2, 0)
+        n, i = n - size, i + 1
+    return pads
+
+
+def _bare_runs(tmp_path, flags, padding):
+    try:
+        return _run(tmp_path, flags, wrapped=False, env_extra=_padded(padding))[0].returncode == 0
+    except OSError as error:  # E2BIG from execve, raised in this process
+        assert error.errno == 7, error
+        return False
+
+
+def test_past_arg_max_with_the_environment_ninja_reads_makeflags_as_given_and_it_is_said(tmp_path):
+    deep = tmp_path
+    for part in range(12):
+        deep = deep / (chr(97 + part) * 250)
+    deep.mkdir(parents=True)
+    fifo = deep / "f"
+    os.mkfifo(fifo)
+    (tmp_path / "f").symlink_to(fifo)
+    flags = f"-j4 --jobserver-auth=fifo:{fifo} -- V=x"
+    assert len(flags) > 3000
+    low, high = 0, 8 << 20  # bare ninja runs at `low`; at `high` it does not
+    while high - low > 64:
+        mid = (low + high) // 2
+        low, high = (mid, high) if _bare_runs(tmp_path, flags, mid) else (low, mid)
+    assert low > 0 and not _bare_runs(tmp_path, flags, high)
+    done, seen, _ = _run(tmp_path, flags, env_extra=_padded(low - 1000))
+    assert done.returncode == 0, done.stderr[-300:]
+    assert seen == flags, "the auth's append alone passes ARG_MAX: MAKEFLAGS as given"
+    assert "past execve's ARG_MAX: ninja reads MAKEFLAGS as given" in done.stderr, done.stderr[-300:]
+    done, seen, _ = _run(tmp_path, flags, env_extra=_padded(low - 100000))
+    assert done.returncode == 0 and seen == f"{flags} --jobserver-auth=fifo:{fifo}", "room for it: appended"

@@ -782,24 +782,40 @@ bga_bytes() {
 
 # UX-1551: MAKEFLAGS plus ninja's auth, within execve's MAX_ARG_STRLEN (131072 bytes with `MAKEFLAGS=` and the NUL).
 # Past it: as given when no variable holds an auth word (ninja's last is ours), else the earlier auth words dropped;
-# still past it, ninja runs on MAKEFLAGS as bare ninja would, and stderr says so.
+# still past it, or past ARG_MAX with argv and the environment (UX-1635), ninja runs on MAKEFLAGS as given, said.
 bga_ninja_auth() {
     bga_mf="$MAKEFLAGS --jobserver-auth=$auth"
-    [ "$(bga_bytes "$bga_mf")" -gt 131061 ] || { export MAKEFLAGS="$bga_mf"; return 0; }
-    bga_head=${MAKEFLAGS%% -- *}
-    case ${MAKEFLAGS#"$bga_head"} in *--jobserver-auth=* | *--jobserver-fds=*) ;; *) return 0 ;; esac
-    bga_mf= bga_glob=
-    case $- in *f*) ;; *) bga_glob=1; set -f ;; esac
-    for bga_w in $bga_head; do
-        case $bga_w in --jobserver-auth=* | --jobserver-fds=*) ;; *) bga_mf="$bga_mf $bga_w" ;; esac
-    done
-    [ -z "$bga_glob" ] || set +f
-    bga_mf="${bga_mf# }${MAKEFLAGS#"$bga_head"} --jobserver-auth=$auth"
     if [ "$(bga_bytes "$bga_mf")" -gt 131061 ]; then
-        echo "bga: $bga_tool: MAKEFLAGS and our auth pass execve's 131072-byte string limit: ninja reads MAKEFLAGS as given" >&2 || :
+        bga_head=${MAKEFLAGS%% -- *}
+        case ${MAKEFLAGS#"$bga_head"} in *--jobserver-auth=* | *--jobserver-fds=*) ;; *) return 0 ;; esac
+        bga_mf= bga_glob=
+        case $- in *f*) ;; *) bga_glob=1; set -f ;; esac
+        for bga_w in $bga_head; do
+            case $bga_w in --jobserver-auth=* | --jobserver-fds=*) ;; *) bga_mf="$bga_mf $bga_w" ;; esac
+        done
+        [ -z "$bga_glob" ] || set +f
+        bga_mf="${bga_mf# }${MAKEFLAGS#"$bga_head"} --jobserver-auth=$auth"
+        if [ "$(bga_bytes "$bga_mf")" -gt 131061 ]; then
+            echo "bga: $bga_tool: MAKEFLAGS and our auth pass execve's 131072-byte string limit: ninja reads MAKEFLAGS as given" >&2 || :
+            return 0
+        fi
+    fi
+    if ! bga_fits "$bga_mf" "$@"; then
+        echo "bga: $bga_tool: MAKEFLAGS with our auth takes argv and the environment past execve's ARG_MAX: ninja reads MAKEFLAGS as given" >&2 || :
         return 0
     fi
     export MAKEFLAGS="$bga_mf"
+}
+
+# bga_fits <makeflags> args...: whether `$real args` would exec with MAKEFLAGS set so, read off an exec of this shell
+# that carries at least as many bytes and pointers (`$real` as its filename and argv[0], twice) - one fork.
+bga_fits() {
+    (
+        MAKEFLAGS=$1
+        export MAKEFLAGS
+        shift
+        exec "${BASH:-/bin/sh}" -c : "$real" "$real" "$@"
+    ) 2>/dev/null
 }
 
 # `flag_style` is `threads` (--threads=N), `dashj` (-j N), `flto` (UX-880)
@@ -884,7 +900,7 @@ bga_run_wrapped() {
         case $auth in fifo:*) ;; *) bga_client=0 ;; esac
         # ninja 1.13 reads MAKEFLAGS' last auth, past `--` too (UX-1513); make reads a variable there, so ours goes last.
         if [ "$bga_client" = 1 ]; then
-            case " $MAKEFLAGS " in *" -- "*) bga_ninja_auth ;; esac
+            case " $MAKEFLAGS " in *" -- "*) bga_ninja_auth "$@" ;; esac
         fi
         # UX-1316: the pre-1.13 community patch (ninja PR #1140) is a client of an fd pair only, named nowhere but its binary.
         if [ "$bga_client" = 0 ] && LC_ALL=C grep -q 'ignoring GNU make jobserver' "$real" 2>/dev/null; then

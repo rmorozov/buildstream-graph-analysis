@@ -54,7 +54,7 @@ class BdistWheel(bdist_wheel):
         if MODE != "prebuilt":
             return python, abi, plat
         # Native code, but no Python ABI: one wheel per machine serves every supported Python.
-        # `build` has run by now; the stamp names the glibc the hook needs, so the tag says what the build host's libc gave it.
+        # `build` has run by now; the stamp names the libc (glibc floor or musl version) the hook needs, so the tag says what the build host gave it.
         build_lib = self.get_finalized_command("build").build_lib
         return "py3", "none", _prebuilt_module().wheel_platform(plat, _prebuilt_dest(build_lib))
 

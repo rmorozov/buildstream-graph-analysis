@@ -15,6 +15,7 @@ from . import shown as qty
 from .attribution.blame_chain import BlameChainAnalyzer
 from .cache_effectiveness import built_elements, compute_cache_accounting
 from .diagnostics import analyze_diagnostics
+from .exposure import upstream_exposure
 from .floors import (
     compute_capacity_lower_bound,
     compute_cold_floor,
@@ -1632,6 +1633,12 @@ class BuildEfficiencyAnalyzer:
             # UX-1575: cached elements restore in no time, so only built ones can make a mesh; no BUILD task, no claim.
             result.built_uids = frozenset(built)
             built_slack = {u: v for u, v in graph_analysis['slack'].items() if u in built}
+            # UX-1578: what each expensive element is a trigger for, over the elements this run built; none built, none ranked.
+            result.upstream_exposure = upstream_exposure(
+                self.graph,
+                {u: d for u, d in compute_element_durations(self.normalized_tasks).items() if u in built},
+                self._element_kind_lookup(),
+            )
             result.signals = {
                 # UX-288: `critical_path` is gone - it was exactly the
                 # uids of `critical_path_detail`, in the same order.

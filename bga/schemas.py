@@ -1357,6 +1357,8 @@ _BLAST_OPTIONAL = {
     # The targets `bst show` read (`[]`: every element, BuildStream's default); `null` from a run.
     "project_targets": "array",
     "did_you_mean": "array",
+    # `UX-1578`: the upstream building elements, beside the downstream split.
+    "upstream_building_count": "integer",
 }
 
 
@@ -3663,6 +3665,11 @@ _BLAST_COUNTS = {
     "assembling_count": {
         QUANTITY: "count",
         "description": "Of those, the ones that only gather what is below them — they rebuild, but cost little.",
+    },
+    "upstream_building_count": {
+        QUANTITY: "count",
+        "description": "Elements below this one that do real build work: each a trigger to rebuild it. "
+        "Stacks and other assembling kinds are not counted.",
     },
     "element_count": {
         QUANTITY: "count",

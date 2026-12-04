@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** outsider walk round 4, LLVM in fdsdk + fdsdk re-walk, 2026-12-04 (Ruslan's thread) | **Serves:** R1, R2, R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** tests/unit/test_an_expensive_elements_upstream_exposure_is_ranked.py
 
 ## Motivation
 
@@ -44,3 +44,40 @@ Invariant: none
 Split:     track D
 Question:  none
 ```
+
+## Outcome
+
+Gap measured (L: `bga blast components/llvm.bst L/run`; `bga analyze L/run --plane2 L/native-report.json`, before):
+
+```text
+  Rebuilds 2 elements of 161 in this build
+  (Key Findings: no line names llvm; "Elements that pull in the most" ranks by upstream count, durations unread)
+```
+
+Close measured (same commands):
+
+```text
+  Rebuilds 2 elements of 161 in this build
+  Built on 80 upstream elements that build, each a trigger to rebuild it
+  80 upstream elements that build under components/llvm.bst, each a trigger for its 2.3 h
+    components/llvm.bst: 80 upstream elements that build × 2.3 h = 182.0 h
+    components/spirv-llvm-translator.bst: 126 upstream elements that build × 2.9 min = 6.1 h
+```
+
+D, for the unchanged shape: `components/_private/cmake-stage1.bst` 76 × 32.4 min first, then gcc-base 73, openssl 75.
+Guard: 6 passed (a run with no BUILD task ranks nothing; reddened by `not built or u in built`: 1 failed, 5 passed).
+`fixing-guide.md` §6 maps `bga/exposure.py`; `test_the_loop_stays_fast` ceiling max 230 -> 232 (two new test files in 1575/1578). Goldens regenerated (`dev_refresh_analysis.py --write`, both): one `upstream-exposure` finding and its provenance claim.
+
+Deviations from the Decision: the rows live on `AnalysisResult.upstream_exposure` (declared in `ANALYSIS_ADDITIONS`),
+not `signals.upstream_exposure`, and the finding's evidence is empty - a signal or an evidence table is a page section
+and a published key, and cost the labels inventory, 658-key count, reader map and two budgets for data the finding's
+detail already prints. `bga/exposure.py` prunes by duration x all-upstream before counting building ones (the unpruned
+walk added 0.7M calls at 1,500 elements, over `test_diagnostics_performance`'s 5.4M bound). Budgets moved on a measurement:
+data half 105,000 -> 107,000 (macro_micro 106,271), words 14,200 -> 14,400 (14,201), styleguide row and
+json-contracts.md (`upstream_building_count`, 658 keys) and README's "110 lines" follow.
+
+| Mutation | Reddened | Count |
+|---|---|---|
+| rank by `upstream_building` alone (bound and sort) | ranking, stack, title, pruned-walk | 4 failed, 1 passed |
+| count every upstream element (stack counted) | test_a_stack_is_not_a_trigger, title | 2 failed, 3 passed |
+| `blast` `upstream_building = 0` | test_blast_prints_what_builds_beneath_the_element | 1 failed, 4 passed |

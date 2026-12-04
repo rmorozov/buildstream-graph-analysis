@@ -704,6 +704,8 @@ class AnalysisResult:
     by_junction: Optional[dict] = None
     # UX-1575: elements with a BUILD task this run; slack's density and mesh claim are counted over them.
     built_uids: frozenset = frozenset()
+    # UX-1578: the top built elements by own duration x upstream elements that build (`bga/exposure.py`).
+    upstream_exposure: list = field(default_factory=list)
     # UX-1401: the build edges whose removal prunes the closure, priced by work removed; `None` on a section report.
     pruning_edges: Optional[dict] = None
     # UX-202: Plane 2's own coverage of this build, set by

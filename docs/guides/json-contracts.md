@@ -181,7 +181,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **657 keys** today, and
+its own nine buckets are not. The surface is **658 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -336,6 +336,7 @@ can look one up.
 | `direct_elements`, `direct_count` | The elements that depend on the target directly. The first hop only. |
 | `blast_elements`, `blast_count` | Everything a change here rebuilds, transitively — the number that makes a small element expensive to touch. |
 | `building_count`, `assembling_count` | That closure split: the ones doing real build work, and the ones that only gather what is below them. |
+| `upstream_building_count` | Beside that split, the other direction (`UX-1578`): the elements below the target that do real build work, each a trigger to rebuild it; stacks and the other assembling kinds are not counted. |
 | `by_element_kind` | The same closure counted by BuildStream element kind. |
 | `measured_elements` | How many of the affected elements have a recorded duration. The rest are counted, never estimated. |
 | `element_count` | Elements in the project, as the denominator for the reach above. |

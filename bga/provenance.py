@@ -41,6 +41,7 @@ from typing import Any, Optional
 
 from . import correlate as _correlate
 from . import edge_whatif as _edge_whatif
+from . import exposure as _exposure
 from . import findings as _findings
 from . import junction_rollup as _junction_rollup
 from . import schemas as _schemas
@@ -230,6 +231,7 @@ TRACE_QUERIES = {
     "blast-radius-reach": ("dependency-wait",),
     "blast-radius-structural": ("dependency-wait",),
     "fan-in-ranking": ("dependency-wait",),
+    "upstream-exposure": ("dependency-wait",),
     "fan-in-structural": ("dependency-wait",),
     "shared-source-blast": ("dependency-wait",),
     "pruning-edge": ("dependency-wait",),
@@ -963,6 +965,15 @@ _CLAIMS = {
             "is built on is true whichever way the build is bound, and "
             "the claim is a description of the graph rather than an "
             "ordering of work."
+        ),
+        (),
+    ),
+    "upstream-exposure": (
+        (),
+        _unconditional(
+            "Published when a measured element that builds has upstream elements that build: the top "
+            f"{_exposure.EXPOSURE_SHOWN} by own duration times those upstream elements, stacks not counted "
+            "as triggers. The product is the finding's own evidence, so no observed path."
         ),
         (),
     ),

@@ -117,6 +117,7 @@ FINDING_READERS = {
     "graph-width": "graph-owner",
     "criticality": "graph-owner",
     "fan-in-ranking": "graph-owner",
+    "upstream-exposure": "graph-owner",
     # `UX-683`: "declare or dismiss" is a graph-shape decision, R3's.
     "foundation-candidates": "graph-owner",
     # UX-1401: an edge whose removal prunes the chain is the graph owner's question to put.
@@ -2213,6 +2214,37 @@ def _foundation_candidates(blast_radius: dict, distribution: Optional[dict], ord
     ]
 
 
+def _builds(count: int) -> str:
+    return 'builds' if count == 1 else 'build'
+
+
+def _upstream_exposure_findings(result: AnalysisResult) -> list[dict]:
+    """UX-1578: the expensive elements with the most upstream that builds - each upstream change rebuilds them."""
+    rows = getattr(result, 'upstream_exposure', None) or []
+    if not rows:
+        return []
+    top = rows[0]
+    detail = [
+        f"    {row['element_uid']}: {plural(row['upstream_building'], 'upstream element')} that build "
+        f"× {qty.duration(row['duration_us'])} = {qty.duration(row['exposure_us'])}"
+        for row in rows
+    ]
+    return [
+        _finding(
+            'upstream-exposure',
+            SEVERITY_INFO,
+            f"{plural(top['upstream_building'], 'upstream element')} that {_builds(top['upstream_building'])} under {top['element_uid']}, "
+            f"each a trigger for its {qty.duration(top['duration_us'])}",
+            detail=detail,
+            elements=[top['element_uid']],  # one name: a shared list would fold this under the joint saving
+            step=_step(
+                f"See what feeds {top['element_uid']} before changing it.",
+                _run_command(result, 'blast', top['element_uid']),
+            ),
+        )
+    ]
+
+
 def _fan_in_findings(result: AnalysisResult) -> list[dict]:
     """`UX-681`: the blast ranking's mirror, on the same three rules.
 
@@ -2868,6 +2900,7 @@ def compute_findings(result: AnalysisResult) -> list[dict]:
     # `UX-681`: beside its mirror, and after it - a reader asks what a
     # change costs before asking what the element is built on.
     findings.extend(_fan_in_findings(result))
+    findings.extend(_upstream_exposure_findings(result))
     # UX-1401: after what pulls in the most, the one edge that pulls it in.
     findings.extend(_pruning_edge_findings(result))
     # `UX-478`: the one claim about the graph that reads no duration and

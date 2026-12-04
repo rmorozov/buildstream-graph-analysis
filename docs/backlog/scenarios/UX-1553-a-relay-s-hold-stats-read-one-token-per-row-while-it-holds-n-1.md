@@ -55,3 +55,18 @@ $ python3 -m pytest -q tests/unit/test_a_relays_token_stats_read_what_it_holds.p
 | `_Width.finish` open = `len(held)` | streamed | 1 failed, 3 passed |
 | `_width_series` open = `len(held)` | rebuilt | 1 failed, 3 passed |
 | an open relay hold never booked | streamed, rebuilt | 2 failed, 2 passed |
+
+**Review (verifier).** `_relay_hold` summed in file order: acquire 10, release 12, acquire 11, release 13 read
+`tokens_held_max` 1 while the series peaked 2. A relay hold is now booked by `_RelayPeaks` where the width series
+applies its rows - `_Width._apply` and `_width_series` - so in `t` order, streamed or rebuilt.
+
+```text
+$ python3 -m pytest -q tests/unit/test_a_relays_token_stats_read_what_it_holds.py
+591f33a95: 2 failed, 6 passed (acq-rel-acq-rel, streamed and rebuilt)     now: 8 passed
+```
+
+| A mutation | reddened | count |
+|---|---|---|
+| `_width_series` books no relay | rebuilt x3 | 3 failed, 5 passed |
+| `_Width._apply` books no relay | streamed x3, gave-back | 4 failed, 4 passed |
+| an open relay hold never booked | holding three, both | 2 failed, 6 passed |

@@ -39,3 +39,16 @@ def test_a_wrapper_still_reads_one_hold_per_acquire():
     rows += [_row("acquire", 3.0, tool="ninja", tokens=4)]
     record = _record(rows)
     assert (record["tokens_held_max"], record["tokens_held_p50"], record["tokens_series_open"]) == (4, 3.0, 1), record
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["streamed", "rebuilt"])
+@pytest.mark.parametrize("order", [[10, 12, 11, 13], [12, 10, 11, 13]], ids=["acq-rel-acq-rel", "release-first"])
+def test_a_relays_hold_is_summed_in_t_order_not_file_order(order, late):
+    """Rows written out of `t` order: acquires at 10 and 11, releases at 12 and 13, hold 2 at once, as the series says."""
+    event = {10: "acquire", 11: "acquire", 12: "release", 13: "release"}
+    rows = [_row(event[t], float(t)) for t in order]
+    if late:  # behind 40 later rows: the element's series is rebuilt by `_width_series`
+        rows = [_row("acquire", 300.0 + n, tool="ninja", pid=100 + n) for n in range(40)] + rows
+    record = _record(rows)
+    peak = max(width for t, width in record["tokens_held_series"] if t < 100_000_000)
+    assert (record["tokens_held_max"], peak) == (2, 2), record

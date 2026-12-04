@@ -211,7 +211,7 @@ def ledger_reductions(ledger_rows: Iterable, capacity: Optional[int]) -> dict:
     }
 
 
-def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
+def _width_series(events: list, end_us: Optional[int] = None, relays: Optional["_RelayPeaks"] = None) -> tuple:
     """`UX-892`: one element's held-token width over time, and how many
     intervals never closed.
 
@@ -221,7 +221,7 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
     paired `acquire` is skipped rather than driving the sum negative; a
     wrapper killed before its trap (`UX-852`'s leak) never releases, so
     its interval is closed at the element's span end when one is known
-    and counted as open either way.
+    and counted as open either way. `relays`, when given, books each relay hold's peak in `t` order (UX-1553).
     """
     timed = [(t_us, event, holder, tokens) for event, holder, t, tokens in events if (t_us := _t_us(t)) is not None]
     ordered = sorted(timed, key=lambda row: row[0])
@@ -230,6 +230,8 @@ def _width_series(events: list, end_us: Optional[int] = None) -> tuple:
     for t_us, event, holder, tokens in ordered:
         if not _held(held, event, holder, tokens):
             continue
+        if relays is not None:
+            relays.seen(held, holder)
         series.append([t_us, sum(held.values())])
     open_intervals = _open_rows(held)
     if held and end_us is not None:
@@ -258,6 +260,35 @@ def _open_rows(held: dict) -> int:
     return sum(tokens if len(holder) > 3 else 1 for holder, tokens in held.items())
 
 
+class _RelayPeaks:
+    """UX-1553: a relay hold is its rows summed while any is open; each is booked at its peak, in `t` order."""
+
+    __slots__ = ("booked", "peaks")
+
+    def __init__(self) -> None:
+        self.peaks: dict = {}
+        self.booked: dict = {}
+
+    def seen(self, held: dict, holder: tuple) -> None:
+        """After `_held` applied a row of `holder`'s to `held`."""
+        if len(holder) <= 3:
+            return
+        if holder in held:
+            self.peaks[holder] = max(self.peaks.get(holder, 0), held[holder])
+        elif holder in self.peaks:
+            self._book(self.peaks.pop(holder))
+
+    def _book(self, peak: int) -> None:
+        self.booked[peak] = self.booked.get(peak, 0) + 1
+
+    def close(self) -> dict:
+        """`{peak: how many holds}`, the still-open holds booked at theirs."""
+        for peak in self.peaks.values():
+            self._book(peak)
+        self.peaks = {}
+        return self.booked
+
+
 #: `UX-1524`: events a width series holds back to apply a slightly out-of-order element in `t` order.
 _WIDTH_WINDOW = 16
 
@@ -267,7 +298,7 @@ class _Width:
     applied in `(t_us, seq)` order, keeping only the holders still held and the first `JOBSERVER_SERIES_CAP`
     points. An event older than one already applied marks the element `disordered`, rebuilt by `_width_series`."""
 
-    __slots__ = ("count", "disordered", "heap", "held", "last", "points", "total")
+    __slots__ = ("count", "disordered", "heap", "held", "last", "points", "relays", "total")
 
     def __init__(self) -> None:
         self.heap: list = []
@@ -276,12 +307,13 @@ class _Width:
         self.points: list = []
         self.total = self.count = 0
         self.disordered = False
+        self.relays = _RelayPeaks()
 
     def feed(self, t_us: int, seq: int, event: str, holder: tuple, tokens: int) -> None:
         if self.disordered:
             return
         if (t_us, seq) < self.last:
-            self.disordered, self.heap, self.held, self.points = True, [], {}, []
+            self.disordered, self.heap, self.held, self.points, self.relays = True, [], {}, [], _RelayPeaks()
             return
         heapq.heappush(self.heap, (t_us, seq, event, holder, tokens))
         if len(self.heap) > _WIDTH_WINDOW:
@@ -292,6 +324,7 @@ class _Width:
         before = self.held.get(holder, 0)
         if not _held(self.held, event, holder, tokens):
             return
+        self.relays.seen(self.held, holder)
         self.total += self.held.get(holder, 0) - before
         self.count += 1
         if len(self.points) < JOBSERVER_SERIES_CAP:
@@ -759,7 +792,7 @@ def summarize_jobserver_tokens_by_element(
                 late[element].append((event, holder, t, tokens))
     by_element = {
         element: _token_record(
-            states.get(element) or ({}, set(), _Width(), {}),
+            states.get(element) or ({}, set(), _Width()),
             tool_pids.get(element),
             (element_end_us or {}).get(element),
             late.get(element),
@@ -770,48 +803,38 @@ def summarize_jobserver_tokens_by_element(
 
 
 def _token_states(ledger_rows: Iterable, pid_to_element: Optional[dict], tool_pids: dict) -> tuple:
-    """`({element: (tokens-held histogram, wrapped tool pids, _Width, open relays)}, unmapped)`, in one pass.
-    A wrapper's hold is its `acquire`'s tokens; a relay's (UX-1553) the most its rows held open at once."""
+    """`({element: (wrapper tokens-held histogram, wrapped tool pids, _Width)}, unmapped)`, in one pass. A
+    wrapper's hold is its `acquire`'s tokens; a relay's (UX-1553) its `_Width`'s `_RelayPeaks` book in `t` order."""
     states: dict = {}
     unmapped = 0
     for seq, (element, event, holder, t, tokens) in enumerate(_token_rows(ledger_rows, pid_to_element)):
         if element is None:
             unmapped += 1
             continue
-        state = states.get(element) or states.setdefault(element, ({}, set(), _Width(), {}))
-        if len(holder) > 3:
-            _relay_hold(state, event, holder, tokens)
-        elif event == "acquire":
+        state = states.get(element) or states.setdefault(element, ({}, set(), _Width()))
+        if event == "acquire" and len(holder) <= 3:
             state[0][tokens] = state[0].get(tokens, 0) + 1
         if event == "acquire" and holder[0] in (tool_pids.get(element) or ()):
             state[1].add(holder[0])
         t_us = _t_us(t)
         if t_us is not None:
             state[2].feed(t_us, seq, event, holder, tokens)
-    for acquired, _, _, relays in states.values():
-        for _, peak in relays.values():
-            acquired[peak] = acquired.get(peak, 0) + 1
     return states, unmapped
-
-
-def _relay_hold(state: tuple, event: str, holder: tuple, tokens: int) -> None:
-    """A relay's row summed into `[held, peak]`; a hold ends, booking its peak, when its rows are all released."""
-    acquired, relays = state[0], state[3]
-    if event == "acquire":
-        hold = relays.setdefault(holder, [0, 0])
-        hold[0] += tokens
-        hold[1] = max(hold[1], hold[0])
-    elif holder in relays:
-        hold = relays[holder]
-        hold[0] -= tokens
-        if hold[0] <= 0:
-            acquired[hold[1]] = acquired.get(hold[1], 0) + 1
-            del relays[holder]
 
 
 def _token_record(state: tuple, tools: Optional[set], end_us: Optional[int], late: Optional[list]) -> dict:
     """One element's `jobserver_tokens_by_element` record; `late` holds a disordered element's rows."""
-    acquired, wrapped, width, _ = state
+    acquired, wrapped, width = state
+    if late is not None:
+        relays = _RelayPeaks()
+        whole, open_intervals = _width_series(late, end_us, relays)
+        series, length = whole[:JOBSERVER_SERIES_CAP], len(whole)
+    else:
+        series, length, open_intervals = width.finish(end_us)
+        relays = width.relays
+    acquired = dict(acquired)
+    for peak, holds in relays.close().items():
+        acquired[peak] = acquired.get(peak, 0) + holds
     record: dict = {
         "tokens_held_p50": _median(acquired),
         "tokens_held_max": max(acquired) if acquired else None,
@@ -819,11 +842,6 @@ def _token_record(state: tuple, tools: Optional[set], end_us: Optional[int], lat
         # `lb_cpu_coverage`. `None` where the tools are unknown.
         "tokens_series_coverage": (len(wrapped) / len(tools) if tools else None),
     }
-    if late is not None:
-        whole, open_intervals = _width_series(late, end_us)
-        series, length = whole[:JOBSERVER_SERIES_CAP], len(whole)
-    else:
-        series, length, open_intervals = width.finish(end_us)
     # Absent rather than empty: a zero-width series reads as an
     # element that held nothing, and a row with no `t` at all is a
     # row this series cannot be built from - the scalars above

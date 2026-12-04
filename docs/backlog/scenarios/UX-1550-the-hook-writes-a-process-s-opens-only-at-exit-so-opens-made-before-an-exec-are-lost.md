@@ -121,6 +121,10 @@ imgleak.sh   getrandom refused: img^pid<<40^ts_ns = 0000000000003da5, no stack a
 
 Each reverted: 24 passed. The said race has no deterministic guard: `saidrace.sh` above is its reading.
 
+Pass 4 (`77f3c17ff`): a refused getrandom left errno 38/1/11 at main, idle hook (`pass4/errno_repro.sh`); `fresh_img`
+restores it, `test_an_idle_hook_leaves_errno_alone.py` 3 passed, `errno = saved` dropped: 3 failed. The census's
+interposed list gains the nine exec calls (CI `test (3.12)` on `a44629325`).
+
 ### Deviation from the Required Fix
 
 None. A fork child's own opens between fork and exec stay folded into its parent's by max (`UX-1613`).

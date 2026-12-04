@@ -1096,13 +1096,15 @@ int execle(const char *path, const char *arg, ...) {
 /* 8 bytes from getrandom; without it the clock and the pid, both in the log already: two images of one pid
  * collide only on one nanosecond reading, and then read as one (max). */
 static uint64_t fresh_img(void) {
+    int saved = errno; /* a failed getrandom must not leave errno set for the program's main */
     uint64_t img = 0;
-    if (syscall(SYS_getrandom, &img, sizeof(img), GRND_NONBLOCK) == (long)sizeof(img)) {
-        return img;
+    if (syscall(SYS_getrandom, &img, sizeof(img), GRND_NONBLOCK) != (long)sizeof(img)) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        img = ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec) ^ ((uint64_t)getpid() << 40);
     }
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec) ^ ((uint64_t)getpid() << 40);
+    errno = saved;
+    return img;
 }
 
 __attribute__((constructor)) static void bst_trace_start(void) {

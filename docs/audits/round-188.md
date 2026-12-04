@@ -40,13 +40,14 @@ pass  head         failures  fixed  filed
 1     da2526ea2    5         4      UX-1611 UX-1612 (two regressions fixed, one low fixed)
 2     d31d117e6    4         4      none (img off the canary, fork counts, said race, linear reader)
 3     9f3414c65    6         2      UX-1613 (4 finds in the fork child handler: withdrawn in 77f3c17ff)
+4     77f3c17ff    1         1      none (a refused getrandom left errno set; restored)
 ```
 
-Passes did not converge on fork handling (5, 4, 6), so pass 3's answer narrows scope instead of a fourth fix.
+Passes did not converge on fork handling (5, 4, 6, then 1 low), so pass 3's answer narrows scope instead of a fourth fix.
 
 ## Agents
 
-Ledger rows: `docs/audits/agent-runs.md`, fifteen rows for round 188, appended after the round 184 rows. Tokens, tool calls
+Ledger rows: `docs/audits/agent-runs.md`, seventeen rows for round 188, appended after the round 184 rows. Tokens, tool calls
 and wall are as the brief gave them, `unknown` where it did not. Cost is `unknown` on every row: `dev_track_cost.py
 --list` found no transcripts under `~/.claude/projects`, so `--ledger` could not price them. The architect's model
 and effort were not given.
@@ -67,4 +68,6 @@ and effort were not given.
 | implementer | opus | high | `UX-1550` breaker fix two | merged (`9f3414c65`) | unknown |
 | breaker | opus | high | pass 3 on `9f3414c65` | 6 failures: handler withdrawn, `UX-1613` filed | unknown |
 | implementer | opus | high | `UX-1550` breaker fix three | merged (`77f3c17ff`) | unknown |
+| breaker | opus | high | pass 4 on `77f3c17ff` | 1 low failure, fixed | unknown |
+| triager | sonnet | medium | PR 369 `test (3.12)` | 2 real: census list, review cadence | unknown |
 | closer | haiku | medium | round 188 close | complete | unknown |

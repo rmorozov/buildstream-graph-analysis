@@ -1,6 +1,6 @@
 # UX-1590: a second interrupt in the tracer's status write or copy-out loses the books
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1537` | **Found by:** the round-186 breaker (`tracer2.py`, /mnt/project-files/round-186-breaker/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1537` | **Found by:** the round-186 breaker (`tracer2.py`, /mnt/project-files/round-186-breaker/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_an_interrupted_pool_stop_still_copies_the_books_out.py
 

@@ -1,6 +1,6 @@
 # UX-1665: truncating the ledger and its acquires count together leaves an unexplained False
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's deep breaker on e685ac37 (`both.py`, /mnt/project-files/steward-breaker-2026-12-04/brkc3/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's deep breaker on e685ac37 (`both.py`, /mnt/project-files/steward-breaker-2026-12-04/brkc3/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_cut_acquire_count_still_names_the_erasure.py`, `tests/unit/test_an_acquire_erased_before_any_read_leaves_the_books_unknown.py`
 

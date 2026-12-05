@@ -1,6 +1,6 @@
 # UX-1649: a SIGINT storm with a second thread alive leaves the teardown's mask blocked
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1535` | **Found by:** the round-186 breaker, pass 6 (`restore5.py`, `restore6.py`, /mnt/project-files/round-186-breaker/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1535` | **Found by:** the round-186 breaker, pass 6 (`restore5.py`, `restore6.py`, /mnt/project-files/round-186-breaker/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_an_interrupt_at_any_check_point_leaves_the_teardowns_mask_and_handlers.py
 

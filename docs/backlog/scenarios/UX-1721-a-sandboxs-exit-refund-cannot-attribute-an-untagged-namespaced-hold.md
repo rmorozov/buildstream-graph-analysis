@@ -1,6 +1,6 @@
 # UX-1721: a sandbox's exit refund cannot attribute an untagged namespaced hold
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1586` | **Found by:** the round-195 UX-1586 track, 2026-12-04 (seeds 390, 2540, 3443, 1312 and the `UX-1552` F1 schedule) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1586` | **Found by:** the round-195 UX-1586 track, 2026-12-04 (seeds 390, 2540, 3443, 1312 and the `UX-1552` F1 schedule) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py` (`test_1721_*`), `tests/unit/test_a_wrapper_row_names_the_fifo_it_read.py`
 

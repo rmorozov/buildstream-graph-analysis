@@ -1,6 +1,6 @@
 # UX-1722: a wrapper audit's shortfall leaves the two readers apart
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1585` | **Found by:** the round-195 verifier, F2 (`shortfall_reach.py`, `test_rc_attack.py`, round-195 scratchpad) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1585` | **Found by:** the round-195 verifier, F2 (`shortfall_reach.py`, `test_rc_attack.py`, round-195 scratchpad) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_a_wrapper_audits_shortfall_leaves_both_readers_one_open_hold.py
 

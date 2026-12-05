@@ -1,6 +1,6 @@
 # UX-1494: the pool's shutdown tail still reads a failed read as empty, leaks the vault fd on an early raise, and guards two teardown steps by AST alone
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1462 | **Found by:** the verifiers of #362's fifth review (2026-12-01) | **Serves:** every `--jobserver` capture, and the reader trusting its token figures | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1462 | **Found by:** the verifiers of #362's fifth review (2026-12-01) | **Serves:** every `--jobserver` capture, and the reader trusting its token figures | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_a_fifo_read_that_fails_is_never_an_empty_fifo.py, test_the_pool_never_holds_more_than_its_ceiling.py
 

@@ -1,6 +1,6 @@
 # UX-1663: a twin sandbox's exit closes a live holder after a truncated decisions file
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's deep breaker on e685ac37 (`twin.py`, `twin2.py`, /mnt/project-files/steward-breaker-2026-12-04/brkc3/; harness seed 4235) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's deep breaker on e685ac37 (`twin.py`, `twin2.py`, /mnt/project-files/steward-breaker-2026-12-04/brkc3/; harness seed 4235) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py` (`test_1663_*`)
 

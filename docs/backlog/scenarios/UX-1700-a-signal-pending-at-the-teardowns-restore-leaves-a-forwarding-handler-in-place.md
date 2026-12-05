@@ -1,6 +1,6 @@
 # UX-1700: a signal pending at the teardown's restore leaves a forwarding handler in place
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-193 breaker (`maskstorm.py`, `dense.sh`, /mnt/project-files/round-193-breaker/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the round-193 breaker (`maskstorm.py`, `dense.sh`, /mnt/project-files/round-193-breaker/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** test_an_interrupt_at_any_check_point_leaves_the_teardowns_mask_and_handlers.py
 

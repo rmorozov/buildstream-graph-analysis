@@ -1,6 +1,6 @@
 # UX-1730: walk seed 2356 sums the books one token past the pool
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1640` | **Found by:** round 196's walk past seed 1000, after `UX-1643` | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1640` | **Found by:** round 196's walk past seed 1000, after `UX-1643` | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_refund_books_each_write_before_the_next_can_raise.py` (UX-1650's, which pins seeds 2356 and 2357)
 

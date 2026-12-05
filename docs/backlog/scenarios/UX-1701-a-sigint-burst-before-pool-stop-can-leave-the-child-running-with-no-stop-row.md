@@ -1,6 +1,6 @@
 # UX-1701: a SIGINT burst before pool stop can leave the child running with no stop row
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-193 breaker, a suspect (`poolstorm5.py`, `poolchild5.py`, /mnt/project-files/round-193-breaker/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the round-193 breaker, a suspect (`poolstorm5.py`, `poolchild5.py`, /mnt/project-files/round-193-breaker/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_an_interrupt_at_any_check_point_in_pool_stop_still_ends_it.py
 

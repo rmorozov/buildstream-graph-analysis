@@ -1,6 +1,6 @@
 # UX-1723: a stop audit that cannot read the ledger lets the controller book a dead holder live
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-195 breaker, finding 2 (`brk/test_zz_brk_eio.py`, round-195 scratchpad; walk seed 12444) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the round-195 breaker, finding 2 (`brk/test_zz_brk_eio.py`, round-195 scratchpad; walk seed 12444) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_stop_audit_that_read_nothing_leaves_the_books_unknown.py`, `tests/unit/test_each_breaker_find_replays_under_the_harness.py`
 

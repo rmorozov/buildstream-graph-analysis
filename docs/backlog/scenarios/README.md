@@ -77,6 +77,7 @@ task file, which is the only place it ever lived twice.
 | UX-1656 | [a truncated decisions file lets the broker refund a token a live client holds](UX-1656-a-truncated-decisions-file-lets-the-broker-refund-a-token-a-live-client-holds.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1657 | [a dead zero-token holder is never closed](UX-1657-a-dead-zero-token-holder-is-never-closed.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1658 | [a real capture of a DTLTO link gives the backend post-pass no chain to walk](UX-1658-a-real-capture-of-a-dtlto-link-gives-the-post-pass-no-chain.md) | capture | Medium | R1, R2 | 🔴 Not Started |
+| UX-1750 | [a fork child's opens before its exec are not recorded, so a shell's `cmd < F` loses F](UX-1750-a-fork-childs-opens-before-its-exec-are-not-recorded.md) | capture | Medium | R2 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

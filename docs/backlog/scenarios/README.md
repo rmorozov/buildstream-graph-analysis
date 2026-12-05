@@ -34,7 +34,6 @@ task file, which is the only place it ever lived twice.
 | UX-1376 | [`correlate` on a run with no Plane 2 answers in the format it was asked for](UX-1376-correlate-without-plane-2-answers-in-its-format.md) | cli | Low | R3 | 🔴 Not Started |
 | UX-1383 | [a dependabot pip pull request arrives with its lock](UX-1383-a-dependabot-pip-pr-arrives-with-its-lock.md) | guards | Medium | every dependabot pip bump | 🟡 In Progress |
 | UX-1405 | [the builders replay says when its durations were measured contended](UX-1405-the-builders-replay-says-its-durations-were-contended.md) | analysis | High | R5, R1 | 🟡 In Progress |
-| UX-1407 | [the claims register's completeness pattern does not see the short version spelling](UX-1407-the-claims-register-does-not-see-the-short-version-spelling.md) | guards | Low | the next bump | 🔴 Not Started |
 | UX-1437 | [the fold derives each command's facts up to four times per record](UX-1437-the-fold-derives-each-commands-facts-up-to-four-times.md) | capture | High | R5 | 🟡 In Progress |
 | UX-1438 | [the tail cannot say where the Plane 2 report's time goes](UX-1438-the-tail-cannot-say-where-the-plane2-reports-time-goes.md) | capture | Medium | R5 | 🟡 In Progress |
 | UX-1442 | [no document names the Plane 2 report's shards, the raw log's copy-out and gzip thread, or the tail's phases](UX-1442-no-document-names-the-plane2-reports-shard-protocol.md) | docs | Low | R5 | 🔴 Not Started |
@@ -84,6 +83,7 @@ task file, which is the only place it ever lived twice.
 | UX-1659 | [`cli.md`'s `pool-escape` finding row names a make with `-jN` and a CPU-over-wall bound, and `UX-1549`, `UX-1561` and `UX-1566` changed what the finding says](UX-1659-the-pool-escape-finding-row-in-cli-md-knows-the-make-and-not-the-driver-the-unread-argv-or-the-longest-job-bound.md) | docs | Low | an operator reading the `pool-escape` finding against the guide | 🔴 Not Started |
 | UX-1660 | [`tools-native_trace.md` says the hook flushes opened paths once at exit, and `UX-1550` writes them before each exec](UX-1660-the-native-trace-chapter-says-the-hook-flushes-opened-paths-once-at-exit-and-ux-1550-writes-them-before-each-exec.md) | docs | Low | a reader deciding what `--trace-opens` can lose on a process that execs | 🔴 Not Started |
 | UX-1661 | [`jobserver-protocol.md` says the shim files are read "from where the last read stopped", and `UX-1545` and `UX-1645` read a truncated or replaced one again from its start](UX-1661-the-protocol-page-says-the-shim-files-are-read-from-where-the-last-read-stopped-and-a-truncated-or-replaced-file-is-read-again-from-its-start.md) | docs | Low | a writer of a shim file, or a reader reconciling the books after a truncate | 🔴 Not Started |
+| UX-1760 | [the claims register does not see a two-part version, and two behaviour claims in `tools/` use one](UX-1760-the-claims-register-does-not-see-a-two-part-version.md) | guards | Low | the next bump, and the round that trusts the register's per-line completeness | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

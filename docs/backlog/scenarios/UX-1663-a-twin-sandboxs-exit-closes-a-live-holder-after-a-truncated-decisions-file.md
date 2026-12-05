@@ -14,9 +14,15 @@ lists only the twin's nonce; the twin's exit runs `_exit_once` -> `note_done` ->
 e685ac37 stays conserved but books the give-back at stop as `surplus 2` then `leaked 2`, a false mint accusation.
 Harness seed 4235 reds on e685ac37 and on lane A's head fc97c9aab ("holder key ... is a live holder's").
 
+The scoped breaker on 1c378c98 traced harness seeds 7362 and 10808 to the same cause one step on: the twin's exit
+books the primary's live tokens `unclaimed`, the client gives them back, the primary's `.done` drains again, and
+`_drain_proxy`'s `back = min(got, debt["undrained"])` ignores `unclaimed`, so the give-back is booked `surplus`
+(7362: `unclaimed 3` then `SURPLUS 3`; 10808: `unclaimed 2` then `SURPLUS 1`; `twin3.py`, brkc4/). On main the same
+path mints (10808: "_repay refunded 2 ... which lost 0").
+
 ## Decomposition
 
-surfaces: `_expire_unclaimed`, `_exit_once`, `_exit_dead_shims` in `tools/jobserver/broker.py`
+surfaces: `_expire_unclaimed`, `_exit_once`, `_exit_dead_shims`, `_drain_proxy`'s `unclaimed` in `tools/jobserver/broker.py`
 guards: a decisions restart, then a twin sandbox's exit or a dead shim, with the primary's client alive
 gap: the restart guard covers one closer of three
 track: judgement — which identity a closer may trust after a restart
@@ -32,5 +38,5 @@ The decisions file's own integrity.
 
 ## Acceptance Test
 
-`twin.py` and `twin2.py`: no close row for the live client, final row `surplus 0`. Harness seed 4235 green.
+`twin.py` and `twin2.py`: no close row for the live client, final row `surplus 0`. Harness seeds 4235, 7362 and 10808 green; `twin3.py` books no surplus.
 Mutation: drop the restart check in `_exit_once` (red).

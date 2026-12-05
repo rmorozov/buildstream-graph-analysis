@@ -33,11 +33,15 @@ MERGES = (
     "gh pr merge -R RMorozov/buildstream-graph-analysis 362",
     # Codex on #388: gh documents `--repo [HOST/]OWNER/REPO`.
     "gh pr merge 362 --squash -R github.com/rmorozov/buildstream-graph-analysis",
+    "gh -R rmorozov/buildstream-graph-analysis pr merge 362 --squash",
+    "gh pr --repo rmorozov/buildstream-graph-analysis merge 362",
+    "GH_PROMPT_DISABLED=1 timeout 60 gh pr merge 362",
+    "sudo -E nohup gh pr merge 362",
     "bash -c 'gh pr merge 362 --squash'",
     "eval 'gh pr merge 362'",
     "gh api --method=put repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
 )
-UNNAMED = ("gh pr merge --squash", "gh pr merge claude/project-thread-x --auto")
+UNNAMED = ("gh pr merge --squash", "gh pr merge claude/project-thread-x --auto", "echo 362 | xargs gh pr merge")
 OTHERS = (
     "gh api repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
     "gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/ccr/ready_for_review",
@@ -51,6 +55,9 @@ OTHERS = (
     "gh pr view 362 && git log --grep 'gh pr merge 362'",
     "bash -c 'gh pr view 362'",
     "git commit -m 'the gate reads `gh pr merge 362` now'",
+    # Codex on #388: words that only mention the command.
+    "printf '%s\\n' gh pr merge 362",
+    "echo gh pr merge 362",
 )
 
 

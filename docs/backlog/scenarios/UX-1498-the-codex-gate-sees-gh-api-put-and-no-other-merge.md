@@ -66,7 +66,7 @@ gh pr merge '#361'                               -> 2
 gh pr merge --squash                             -> 2
 gh pr merge -R bst-perf-tools/bga-bench 361      -> 0
 $ python3 -m pytest -q -p no:xdist tests/unit/test_a_merge_waits_for_codex.py
-55 passed
+66 passed
 ```
 
 A number, `#n` or a pull URL is checked like the REST merge; a branch or no operand is refused until it names
@@ -75,10 +75,12 @@ exits 2 and the escape still prints `CODEX GATE BYPASSED`.
 
 The round 199 breaker passed `/usr/bin/gh`, `bash -c '...'`, `eval '...'`, a capitalised `-R` owner and
 `--method=put`; all five are read now. Codex on #388 passed `-R github.com/<owner>/<repo>`, gh's
-`[HOST/]OWNER/REPO`; the host is stripped now. Still passed: a backtick span (a commit message quotes them),
+`[HOST/]OWNER/REPO`; the host is stripped now. Its second pass passed `gh -R <repo> pr merge` and refused
+`printf gh pr merge 362`: `gh` is now read only in command position, past assignments and wrappers, and `-R`
+anywhere after it. Still passed: a backtick span (a commit message quotes them),
 `x=gh; $x`, an alias, and `gh api graphql`'s `mergePullRequest`.
 
-### Mutations verified red and reverted (6)
+### Mutations verified red and reverted (9)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -88,6 +90,9 @@ The round 199 breaker passed `/usr/bin/gh`, `bash -c '...'`, `eval '...'`, a cap
 | B2 | `gh` matched as a literal word, not a basename | 1 of 52 |
 | B3 | repository compared case-sensitively | 1 of 52 |
 | B4 | `github.com/` host not stripped from `-R` | 1 of 55 |
+| C1 | `-R` read only after `pr merge` | 2 of 66 |
+| C2 | `gh` read in any position | 2 of 66 |
+| C3 | no wrappers (`timeout`, `sudo`, `xargs`) | 3 of 66 |
 
 ### Deviation from the Required Fix
 

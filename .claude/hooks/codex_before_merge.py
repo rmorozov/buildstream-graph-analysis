@@ -66,30 +66,56 @@ def _inner_command(words):
     return None
 
 
-def _pr_merge(words):
-    """The PR a `gh pr merge` in `words` names: a number, UNRESOLVED, or None for no merge of this repository."""
-    names = [w.rsplit("/", 1)[-1] for w in words]  # `/usr/bin/gh` is gh
-    at = next((i for i in range(len(names) - 2) if names[i : i + 3] == ["gh", "pr", "merge"]), None)
-    if at is None:
-        return None
-    repo, operand, rest = None, None, iter(words[at + 3 :])
+#: Words that run the command after them; `timeout` also takes a duration.
+WRAPPERS = {"command", "env", "exec", "nice", "nohup", "sudo", "time", "timeout", "xargs"}
+
+
+def _gh_at(words):
+    """The index of `gh` in command position, past assignments and wrappers, or None."""
+    at = 0
+    while at < len(words):
+        name = words[at].rsplit("/", 1)[-1]  # `/usr/bin/gh` is gh
+        if name == "gh":
+            return at
+        if re.match(r"\w+=", words[at]) or name.startswith("-"):
+            at += 1
+        elif name in WRAPPERS:
+            at += 2 if name == "timeout" and at + 1 < len(words) and words[at + 1][:1].isdigit() else 1
+        else:
+            return None
+    return None
+
+
+def _gh_args(words):
+    """`(repo, positional words)` of one gh call; `-R` is inherited, so it may sit anywhere."""
+    repo, positional, rest = None, [], iter(words)
     for word in rest:
         if word in ("-R", "--repo"):
             repo = next(rest, "")
         elif word.startswith("--repo="):
             repo = word.split("=", 1)[1]
-        elif word == "--disable-auto":
-            return None
         elif word in VALUED:
             next(rest, None)
-        elif not word.startswith("-") and operand is None:
-            operand = word
-    url = PULL_URL.match(operand or "")
+        elif not word.startswith("-"):
+            positional.append(word)
+    return repo, positional
+
+
+def _pr_merge(words):
+    """The PR a `gh pr merge` in `words` names: a number, UNRESOLVED, or None for no merge of this repository."""
+    at = _gh_at(words)
+    if at is None or "--disable-auto" in words:
+        return None
+    repo, positional = _gh_args(words[at + 1 :])
+    if positional[:2] != ["pr", "merge"]:
+        return None
+    operand = positional[2] if len(positional) > 2 else ""
+    url = PULL_URL.match(operand)
     if url:
         repo, operand = url.group(1), url.group(2)
     if repo and re.sub(r"^(?:https?://)?github\.com/", "", repo.lower()).strip("/") != REPO:  # [HOST/]OWNER/REPO
         return None
-    operand = (operand or "").lstrip("#")
+    operand = operand.lstrip("#")
     return int(operand) if operand.isdigit() else UNRESOLVED
 
 

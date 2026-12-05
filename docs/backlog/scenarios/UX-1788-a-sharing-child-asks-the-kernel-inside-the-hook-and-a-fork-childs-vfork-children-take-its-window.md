@@ -95,7 +95,8 @@ Looped after it: 100, 100 and 200 copies of the four files, 9499 + 9500 + 19000 
 Codex on `55988d84`: a fork copied the pid-only latch held by a sharing child mid-take, and every open then paid
 20,000 yields (5000 opens: 17964 ms). A wait bounded by yields, then by 100 ms, released live takers (ffvv red 3 in
 100; Codex on `d571f2aa`: a taker paused in its flush empties the window taken over beside it, c2 lost in all three
-builds here). The word now holds its taker's pid: every 100 ms a waiter releases it only when the taker cannot finish
+builds here). The word now names its taker: every 100 ms a waiter releases it only when the taker cannot finish
 (gone, a zombie, or in another memory by kcmp; without kcmp, only the pid-only build's fork copy). Mutations:
 never-here reds the 400 ms slow flush (3 builds); no zombie check reds the killed taker (page-no-kcmp); always-here
-reds the stalled take and the killed taker (4).
+reds the stalled take and the killed taker (4). Codex on `d8e0382d`: a word holding the pid hung a live process whose
+taking thread was killed; it holds the taker's tid (red in all three builds holding the pid).

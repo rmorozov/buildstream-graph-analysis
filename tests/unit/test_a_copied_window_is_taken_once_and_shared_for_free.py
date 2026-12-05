@@ -140,6 +140,19 @@ static void *races(void *a) { /* a thread's CLONE_VM child, so the four guards d
     waitpid(clone(racer, stk + 65536, CLONE_VM | SIGCHLD, NULL), NULL, 0);
     return a;
 }
+static void *thread_take(void *a) { /* a thread of F takes F's copied window and is killed at its flush's close */
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_close, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_THREAD),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog p = {sizeof(f) / sizeof(f[0]), f};
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p)) leave(3);
+    o(c1);
+    return a;
+}
+static void *thread_open(void *a) { o(c2); return a; } /* neither the dead taker nor the main thread, whose tid is F */
 static pid_t staller_pid;
 static void *staller(void *a) {
     static char cstk[65536];
@@ -269,6 +282,19 @@ int main(int argc, char **argv) {
         pthread_t t[4];
         for (int i = 0; i < 4; i++) pthread_create(&t[i], NULL, races, NULL);
         for (int i = 0; i < 4; i++) pthread_join(t[i], NULL);
+    }
+    if (!strcmp(mode, "threadkill")) { /* F's thread dies mid-take, F alive; another thread of F opens c2 */
+        c1 = argv[2]; c2 = argv[3];
+        pid_t f = fork();
+        if (f == 0) {
+            pthread_t t;
+            pthread_create(&t, NULL, thread_take, NULL);
+            pthread_join(t, NULL);
+            pthread_create(&t, NULL, thread_open, NULL);
+            pthread_join(t, NULL);
+            exit(0);
+        }
+        waitpid(f, &status, 0);
     }
     if (!strcmp(mode, "cloneret")) { /* a fresh fork child's CLONE_VM child opens c1 and returns, past `_exit` */
         pid_t f = fork();
@@ -420,3 +446,12 @@ def test_sharing_processes_opening_at_once_lose_no_count(built, tmp_path):
     _kind, hook, program = built
     _run_, opens = _run(hook, [program, "selfrace"], tmp_path)
     assert opens["relative"] == 8001, opens["relative_by_pid"]
+
+
+def test_a_take_whose_thread_died_in_a_live_process_is_released(built, tmp_path):
+    """A thread killed mid-take, its process alive: another of its threads takes, its c2 written."""
+    _kind, hook, program = built
+    if _run(hook, [program, "probe"], tmp_path)[0].returncode != 0:
+        pytest.skip(NO_SECCOMP)
+    run, opens = _run(hook, [program, "threadkill", str(tmp_path / "c1"), str(tmp_path / "c2")], tmp_path)
+    assert run.returncode == 0 and str(tmp_path / "c2") in opens["paths"], (run, opens)

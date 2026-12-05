@@ -1023,7 +1023,7 @@ static void write_open_record(void) {
 /* UX-1613: a fork child's first record writes the window it copied under the identity it copied, then takes its
  * own; a window is always written under the identity it was recorded under. A forked page reads 0 (WIPEONFORK). */
 enum { WINDOW_COPIED, WINDOW_OWNED, WINDOW_TAKING, WINDOW_LEFT }; /* g_mark[MARK_WINDOW]; a fork's copy reads 0 */
-/* A take holds the word as the negated pid of its taker, so a waiter can ask whether that taker can still finish. */
+/* A take holds the word as the negated tid of its taker, so a waiter can ask whether that taker can still finish. */
 
 #ifndef KCMP_VM
 #define KCMP_VM 1
@@ -1043,7 +1043,7 @@ static int same_memory(pid_t a, pid_t b) {
  * of a fork child that has not opened yet) takes it under its parent's identity, unable to tell under its own. An
  * owner that execs or exits hands it to whoever still runs here. In the page's build the owner and its sharing
  * children read one word per open, so none makes a syscall inside the hook. */
-static int g_taking = 0;     /* without the page: the pid of a take in progress */
+static int g_taking = 0;     /* without the page: the tid of a take in progress */
 static pid_t g_settled = 0;  /* without the page: the last process found sharing the owner's memory, or unable to tell */
 static int g_left = 0;       /* without the page: the owner exec'd or exited */
 
@@ -1071,14 +1071,16 @@ static int has_exited(pid_t pid) {
     return end != NULL && (end[2] == 'Z' || end[2] == 'X');
 }
 
-/* Whether the taker holding the word can still finish here: a thread of mine, or a live process in my memory. A
- * fork's copy of a held word (pid-only) names a taker in another memory; without kcmp only the page's build can
- * tell it, since its fork child never reads a take. */
+static pid_t taker_of(int word) {
+    return g_mark != NULL ? -word : word;
+}
+
+/* Whether the thread holding the word can still finish its take: alive, not a zombie, in my memory. A fork's copy
+ * of a held word (pid-only) names a taker in another memory; without kcmp only the page's build can tell it, since
+ * its fork child never reads a take. */
+
 static int taker_runs_here(int word) {
-    pid_t taker = g_mark != NULL ? -word : word, self = (pid_t)syscall(SYS_getpid);
-    if (taker == self) {
-        return 1;
-    }
+    pid_t taker = taker_of(word), self = (pid_t)syscall(SYS_getpid);
     if ((kill(taker, 0) != 0 && errno == ESRCH) || has_exited(taker)) {
         return 0;
     }
@@ -1141,9 +1143,8 @@ static int claim_window(pid_t *who) {
                 }
                 return 0;
             }
-            pid_t self = (pid_t)syscall(SYS_getpid);
-            *who = seen == WINDOW_LEFT ? self : taker_identity();
-            if (__atomic_compare_exchange_n(&g_mark[MARK_WINDOW], &seen, -self, 0, __ATOMIC_ACQ_REL,
+            *who = seen == WINDOW_LEFT ? (pid_t)syscall(SYS_getpid) : taker_identity();
+            if (__atomic_compare_exchange_n(&g_mark[MARK_WINDOW], &seen, -(int)syscall(SYS_gettid), 0, __ATOMIC_ACQ_REL,
                                             __ATOMIC_ACQUIRE)) {
                 return 1;
             }
@@ -1151,7 +1152,8 @@ static int claim_window(pid_t *who) {
     }
     int idle = 0;
     pid_t self = (pid_t)syscall(SYS_getpid);
-    if (!__atomic_compare_exchange_n(&g_taking, &idle, self, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+    int tid = (int)syscall(SYS_gettid);
+    if (!__atomic_compare_exchange_n(&g_taking, &idle, tid, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         wait_out_a_take();
         return 0;
     }

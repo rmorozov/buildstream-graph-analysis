@@ -11,6 +11,7 @@ from typing import Optional
 from ._io import (
     _CGROUP_ROOT,
     _DRAIN_CHUNK,
+    _ERASED,
     _FORGOTTEN,
     _MEMINFO_PATH,
     _OUTLIVED,
@@ -36,6 +37,7 @@ from ._io import (
     _thread_exits,
 )
 from .audit import (
+    _closed_empty,
     _forgotten_fields,
     _gone_holders,
     _holder_fields,
@@ -368,6 +370,9 @@ class Broker:
             element = self._holder_element(key, own, pid_to_element)
             if element is None and _namespace_unsure(key):
                 continue  # ownership ambiguous: the sandbox's exit refund pays it (UX-1451 review)
+            if not tokens:  # UX-1657: nothing to refund, but the hold is closed
+                self._log(_closed_empty(holders, key, tool, own) | {"element": element, "t": time.time()})
+                continue
             if element is not None and element in self.running and element in self.proxy_fds:
                 landed = _put_tokens(self.proxy_fds[element], tokens).landed  # UX-1457: a full proxy owes the rest
                 self._note_unpaid(key, tokens - landed)
@@ -488,7 +493,10 @@ class Broker:
             del self.debt[element]
 
     def _expire_unclaimed(self) -> None:
-        """Unclaimed `_CLAIM_READS` reads after their drain, with no sandbox of the element live: a holder's, gone."""
+        """Unclaimed `_CLAIM_READS` reads after their drain, with no sandbox of the element live: a holder's, gone.
+        UX-1656: once the decisions file started over, a live sandbox's row may be lost - nothing expires before stop."""
+        if self._decisions_at.restarts:
+            return
         for element, mark in list(self._unclaimed_at.items()):
             if self._good_reads - mark >= _CLAIM_READS and not self._live.get(element):
                 del self._unclaimed_at[element]
@@ -628,6 +636,10 @@ class Broker:
         surplus = surplus if pool is None else max(surplus, vault - pool)  # UX-1512 review: what it read
         forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
         cut = forgotten or "restarted" in controller  # UX-1643: a cut the controller's tail saw, and this one read past
+        erased = "erased" in controller  # UX-1643: the controller's count, read before its tail; its row carries it
+        # UX-1586 review: vault + outstanding past the pool books a paid hold outstanding (True already needs lent and
+        # debt 0) - never balanced
+        over = isinstance(pool, int) and not isinstance(pool, bool) and (vault or 0) + outstanding > pool
         row = controller | {
             "event": "final",
             "source": "broker",
@@ -638,8 +650,10 @@ class Broker:
             "outstanding": outstanding,
             "refills": refills,
             "surplus": surplus,
-            "balanced": None if pool is None or cut else vault == pool and not lent and not debt and not surplus,
-            "unknown": _NO_POOL if pool is None else _FORGOTTEN if cut else None,
+            "balanced": None
+            if pool is None or cut or erased
+            else vault == pool and not lent and not debt and not surplus and not over,
+            "unknown": _NO_POOL if pool is None else _FORGOTTEN if cut else _ERASED if erased else None,
             **forgotten,
             "proxy_empty_s": self._proxy_empty(),
             "t": time.time(),

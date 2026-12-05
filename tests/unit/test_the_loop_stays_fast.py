@@ -204,7 +204,10 @@ class TestTheSelectorStillSelects:
     # `UX-1465`'s guard runs `bga.cli`'s jobserver width parse: median 44, p90 74, max 228 over 924.
     # Round 182's merged tree (UX-1510/1511/1521/1523's guards run `bga.cli`'s capture path): median 44, p90 74, max 229 over 962.
     # Round 184's merged tree (UX-1516's doctor guard runs `bga.cli`): median 44, p90 74, max 230 over 983.
-    CEILING = {"median": 44, "p90": 74, "max": 230}
+    # UX-1575: a new test file names the widest module: max 230 -> 231 over 1016.
+    # UX-1578: and a second: 231 -> 232 over 1017.
+    # Round 192 merged tree (UX-1571/1577/1579 and wave d): p90 74 -> 75, max 232 -> 233 over 1018.
+    CEILING = {"median": 44, "p90": 75, "max": 233}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

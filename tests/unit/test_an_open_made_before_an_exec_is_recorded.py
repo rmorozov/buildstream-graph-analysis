@@ -293,5 +293,5 @@ def test_one_pid_in_two_namespaces_writes_its_window_once(built, tmp_path):
     argv = ["unshare", "-rpf", "--mount-proc", "sh", "-c", 'LD_PRELOAD="$HOOK" ./nspid']
     pid = re.match(r"pid=(\d+)\n", subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True).stdout)
 
-    assert sum(b[0] == int(pid.group(1)) for b in _blocks(log)) == 3, "P's own, C2's copy, the exec'd true's"
+    assert sum(b[0] == int(pid.group(1)) for b in _blocks(log)) == 2, "P's own and true's; C2, forked, writes no copy"
     assert tracer.parse_open_records(log.read_text())["w.bst"]["relative_by_pid"][pid.group(1)] == 2

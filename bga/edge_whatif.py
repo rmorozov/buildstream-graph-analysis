@@ -620,6 +620,7 @@ def proposals(graph, scheduler, unsound: Optional[str] = None) -> Optional[dict]
         "replay_cap": PRICED_AT_MOST if capped else None,
         "share_line": PRUNING_SHARE_LINE,
         "edges": rows[:PROPOSALS_SHOWN],
+        **({"ranked": rows} if len(rows) > PROPOSALS_SHOWN else {}),  # a read top row gives way to the next unread one
     }
 
 

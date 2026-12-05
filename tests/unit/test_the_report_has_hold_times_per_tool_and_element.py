@@ -79,8 +79,8 @@ def test_a_reused_pid_keeps_both_holds():
         _row("release", 7, 102.0),
         _row("release", 7, 103.0),
     ]
-    hold = summarize_jobserver_holds(rows)["by_tool"]["make"]
-    assert (hold["holds"], hold["p50_s"], hold["max_s"], hold["peak_holders"]) == (2, 2.0, 2.0, 2)
+    hold = summarize_jobserver_holds(rows)["by_tool"]["make"]  # UX-1583: each release closes the newest
+    assert (hold["holds"], hold["p50_s"], hold["max_s"], hold["peak_holders"]) == (2, 2.0, 3.0, 2)
 
 
 def test_an_audit_closed_hold_is_counted_apart_and_a_zero_token_acquire_is_no_hold():

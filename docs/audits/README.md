@@ -172,6 +172,12 @@ The rounds themselves:
 [189](round-189.md) ·
 [190](round-190.md) ·
 [191](round-191.md) ·
+[192](round-192.md) ·
+[193](round-193.md) ·
+[194](round-194.md) ·
+[195](round-195.md) ·
+[196](round-196.md) ·
+[197](round-197.md) ·
 [199](round-199.md) ·
 [the guard census of round 64](guard-census-round-64.md)
 

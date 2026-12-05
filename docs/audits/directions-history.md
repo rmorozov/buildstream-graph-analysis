@@ -378,6 +378,12 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [189](round-189.md) | the escape classifier - `UX-1538`, `UX-1549`, `UX-1556`, `UX-1561`, `UX-1565`, `UX-1566` closed; `UX-1620` filed |
 | [190](round-190.md) | the jobserver's lane 5b - `UX-1551`, `UX-1559`, `UX-1560`, `UX-1562`, `UX-1563` closed (the make wrapper scan, linear and parity-checked against make 4.4.1); `UX-1630`..`UX-1632`, `UX-1635` filed |
 | [191](round-191.md) | the jobserver's lane 6 - `UX-1510` and `UX-1640` closed (the harness, with the interrupt, truncate, regrow and rotate faults and five breaker finds pinned); `UX-1641`..`UX-1647` filed |
+| [192](round-192.md) | the outsider walk's ten rows - `UX-1571`..`UX-1580` closed (the starved reference, host-saturating projection, compiler CPU by subtree, edge what-if, mesh, memory, -j1 cause, upstream exposure, host-class verdict, resource-wait hint); `UX-1682`..`UX-1687` filed |
+| [193](round-193.md) | jobserver follow-ups, the shutdown and broker lane - `UX-1650`, `UX-1655`, `UX-1656`, `UX-1657` closed (a SIGINT storm at stop still leaves the broker's verdict; refunds booked per write; no unclaimed refund after a decisions restart; zero-token holders closed); `UX-1648` closed as falsified; `UX-1700`, `UX-1701` filed |
+| [194](round-194.md) | the jobserver follow-up's make wrapper lane - `UX-1631`, `UX-1632`, `UX-1635` closed (wrapper sourcing linear in argv, a command-line MAKEFLAGS width read and relayed, ninja's auth append held to ARG_MAX); `UX-1630` open; `UX-1710`, `UX-1711` filed |
+| [195](round-195.md) | the ledger readers and the /proc scan - `UX-1581`, `UX-1582`, `UX-1720` (track A) and `UX-1583`..`UX-1586` (track B) closed; `UX-1721`..`UX-1723` filed |
+| [196](round-196.md) | the jobserver ledger readers' follow-ups - `UX-1643` (the truncate case: writers count their `acquire` rows) and `UX-1600` closed; `UX-1730` filed |
+| [197](round-197.md) | the jobserver follow-ups' hook lane - `UX-1613` and `UX-1620` closed (a fork child's own opens counted under its own identity, told by a WIPEONFORK page and the pid; no END from a fork child); `UX-1740`..`UX-1742` filed |
 | [199](round-199.md) | the guards lane - `UX-1498` (the Codex gate reads `gh pr merge`), `UX-1500` (the shape ledger down to 48.9%) and `UX-1407` (the short `bst` spelling) closed; `UX-1760` filed |
 
 ## Verification Log

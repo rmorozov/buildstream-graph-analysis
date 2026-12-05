@@ -1047,7 +1047,8 @@ bga_make_mf() {
     bga_s1=$bga_mw bga_s2=$bga_want bga_s3=$i bga_s4=$1 bga_s5=$2
     if [ "$bga_op" != += ]; then bga_fw= bga_fwant= bga_fend= bga_fn=0 bga_rn=0; fi
     # `--` ends one assignment's words, not the next one's (make 4.4.1, measured).
-    bga_fset=1 bga_kept= bga_drop= bga_fend=
+    bga_fset=1 bga_kept= bga_drop= bga_fend= bga_sep=
+    bga_buf_new
     bga_ifs_keep
     bga_glob=+f
     case $- in *f*) bga_glob=-f ;; esac
@@ -1063,19 +1064,21 @@ bga_make_mf() {
     bga_fn=$((${bga_fn:-0} + $#))
     bga_mw=$bga_fw bga_want=$bga_fwant
     for bga_v do
-        if [ -n "$bga_fend" ]; then bga_kept=${bga_kept:+$bga_kept }$bga_v; continue; fi
+        if [ -n "$bga_fend" ]; then bga_keep "$bga_v"; continue; fi
         # A bare -j before a word that is not its value is unlimited, whatever that word then is.
         case $bga_want:$bga_v in j:*[!0-9]*) bga_fw=unlimited ;; esac
         bga_make_word "$bga_v"
         case $bga_do in
-            end) bga_fend=1 bga_kept=${bga_kept:+$bga_kept }$bga_v ;;
-            bad) bga_mw=$bga_fw bga_kept=${bga_kept:+$bga_kept }$bga_v ;;
-            k) bga_kept=${bga_kept:+$bga_kept }$bga_v ;;
-            r) bga_drop=1 bga_kept=${bga_kept:+$bga_kept }${bga_v%%j*} ;;
+            end) bga_fend=1; bga_keep "$bga_v" ;;
+            bad) bga_mw=$bga_fw; bga_keep "$bga_v" ;;
+            k) bga_keep "$bga_v" ;;
+            r) bga_drop=1; bga_keep "${bga_v%%j*}" ;;
             d) bga_drop=1 ;;
         esac
         bga_fw=$bga_mw
     done
+    bga_buf_end
+    bga_kept=$bga_bo
     bga_fwant=$bga_want
     # A -j dropped from the front would make the next word first, read as switches (`-j8 n` as `-n`): a lone `-` leads.
     case ${bga_rn:-0}:$bga_kept in 0:-* | 0:*=* | 0:) ;; 0:*) bga_drop=1 bga_kept="- $bga_kept" ;; esac
@@ -1085,6 +1088,24 @@ bga_make_mf() {
     # make 4.4.1 segfaults on an empty `MAKEFLAGS+=` (rc 139, measured): an append left empty is not passed.
     if [ -n "$bga_drop" ] && [ "$bga_op" = += ] && [ -z "$bga_kept" ]; then bga_do=d; fi
 }
+
+# bga_keep <word>: a kept word, after a blank from the second on.
+bga_keep() {
+    bga_buf_add "$bga_sep$1"
+    bga_sep=' '
+}
+
+# bga_buf_new, bga_buf_add <s>, bga_buf_end: an append through two buffers of 128, so each piece is copied a
+# bounded number of times; `x=$x$s` per piece copies all of x (UX-1668). The result is in bga_bo.
+bga_buf_new() { bga_bo= bga_b1= bga_b2= bga_bc1=0 bga_bc2=0; }
+bga_buf_add() {
+    bga_b1=$bga_b1$1 bga_bc1=$((bga_bc1 + 1))
+    if [ "$bga_bc1" -ge 128 ]; then
+        bga_b2=$bga_b2$bga_b1 bga_b1= bga_bc1=0 bga_bc2=$((bga_bc2 + 1))
+        if [ "$bga_bc2" -ge 128 ]; then bga_bo=$bga_bo$bga_b2 bga_b2= bga_bc2=0; fi
+    fi
+}
+bga_buf_end() { bga_bo=$bga_bo$bga_b2$bga_b1 bga_b1= bga_b2= bga_bc1=0 bga_bc2=0; }
 
 # bga_make_word <word>: its fate in bga_do: `k` kept, `d` dropped, `r` kept less its -j, `end` (`--`), `bad` (refused).
 bga_make_word() {

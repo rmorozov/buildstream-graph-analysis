@@ -99,7 +99,6 @@ task file, which is the only place it ever lived twice.
 | UX-1744 | [kcmp blocked and a foreign /proc reads a vfork child as not shared](UX-1744-kcmp-blocked-and-a-foreign-proc-reads-a-vfork-child-as-not-shared.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1745 | [without kcmp, every fork child scans every parent thread](UX-1745-without-kcmp-every-recorded-fork-child-scans-every-parent-thread.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1786 | [a CLONE_VM child killed inside the hook stops its creator's recording](UX-1786-a-clone-vm-child-killed-inside-the-hook-stops-its-creators-recording.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1787 | [sharing processes race on the window's counters](UX-1787-sharing-processes-race-on-the-windows-counters.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1789 | [without kcmp or the page, a take cannot tell whose memory it shares](UX-1789-without-kcmp-or-the-page-a-take-cannot-tell-whose-memory-it-shares.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**

@@ -159,6 +159,8 @@ static unsigned g_open_part = 0;
  * land in. */
 static unsigned g_open_relative = 0;
 static unsigned g_open_dirfd = 0;
+/* UX-1787: processes sharing this memory open concurrently, so a count is one atomic add. */
+#define COUNT(counter) __atomic_fetch_add(&(counter), 1u, __ATOMIC_RELAXED)
 
 /* UX-865: the opener's cwd, cached per thread and validated against a
  * process-wide generation. Two threads opening relative paths while a
@@ -317,20 +319,20 @@ static void record_open(const char *path) {
          * analysis already refuses to trust a truncated read set. */
         const char *cwd = current_cwd();
         if (cwd == NULL) {
-            g_open_dropped++;  /* getcwd failed - cannot join safely */
+            COUNT(g_open_dropped);  /* getcwd failed - cannot join safely */
             return;
         }
         int written = snprintf(joined, sizeof(joined), "%s/%s", cwd, path);
         if (written <= 0 || (size_t)written >= sizeof(joined)) {
-            g_open_dropped++;  /* joined path too long to record */
+            COUNT(g_open_dropped);  /* joined path too long to record */
             return;
         }
         if (!normalize_abs_path(joined, resolved, sizeof(resolved))) {
-            g_open_dropped++;  /* too deep for MAX_PATH_SEGMENTS/outsz */
+            COUNT(g_open_dropped);  /* too deep for MAX_PATH_SEGMENTS/outsz */
             return;
         }
         path = resolved;
-        g_open_relative++;
+        COUNT(g_open_relative);
     }
     size_t len = strlen(path);
     if (len + 1 > OPEN_ARENA_BYTES) {
@@ -338,7 +340,7 @@ static void record_open(const char *path) {
          * by any windowing scheme, so it is counted rather than looped
          * on forever. PATH_MAX is 4096; this is unreachable in practice
          * and exists so the retry below is provably terminating. */
-        g_open_dropped++;
+        COUNT(g_open_dropped);
         return;
     }
     /* Two attempts at most: the second runs against an empty window, in
@@ -373,7 +375,7 @@ static void record_open(const char *path) {
             flush_open_window();
         }
     }
-    g_open_dropped++;  /* unreachable: kept so a future edit cannot silently lose paths */
+    COUNT(g_open_dropped);  /* unreachable: kept so a future edit cannot silently lose paths */
 }
 
 /* UX-865: `openat`'s dirfd is only in play when `path` is relative and
@@ -386,7 +388,7 @@ static void record_openat(int dirfd, const char *path) {
         if (!g_record_opens) {
             return;
         }
-        g_open_dirfd++;
+        COUNT(g_open_dirfd);
         return;
     }
     record_open(path);

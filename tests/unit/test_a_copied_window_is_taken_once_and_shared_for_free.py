@@ -134,6 +134,12 @@ static void *dier(void *a) { /* a thread's child, so its guard is the thread's: 
     waitpid(s, NULL, 0);
     return a;
 }
+static int racer(void *a) { for (int i = 0; i < 2000; i++) o("r1"); return a != NULL; }
+static void *races(void *a) { /* a thread's CLONE_VM child, so the four guards differ */
+    char *stk = malloc(65536);
+    waitpid(clone(racer, stk + 65536, CLONE_VM | SIGCHLD, NULL), NULL, 0);
+    return a;
+}
 static pid_t staller_pid;
 static void *staller(void *a) {
     static char cstk[65536];
@@ -258,6 +264,11 @@ int main(int argc, char **argv) {
             exit(0);
         }
         waitpid(f, &status, 0);
+    }
+    if (!strcmp(mode, "selfrace")) { /* four CLONE_VM children open r1 2000 times each, at once */
+        pthread_t t[4];
+        for (int i = 0; i < 4; i++) pthread_create(&t[i], NULL, races, NULL);
+        for (int i = 0; i < 4; i++) pthread_join(t[i], NULL);
     }
     if (!strcmp(mode, "cloneret")) { /* a fresh fork child's CLONE_VM child opens c1 and returns, past `_exit` */
         pid_t f = fork();
@@ -402,3 +413,10 @@ def test_an_open_beside_a_take_whose_taker_died_releases_it(built, tmp_path):
         pytest.skip(NO_SECCOMP)
     run, opens = _run(hook, [program, "killtake", str(tmp_path / "c1"), str(tmp_path / "c2")], tmp_path)
     assert run.returncode == 0 and str(tmp_path / "c2") in opens["paths"], (run, opens)
+
+
+def test_sharing_processes_opening_at_once_lose_no_count(built, tmp_path):
+    """UX-1787: the owner's r1 and its four sharing children's 8000, every one counted."""
+    _kind, hook, program = built
+    _run_, opens = _run(hook, [program, "selfrace"], tmp_path)
+    assert opens["relative"] == 8001, opens["relative_by_pid"]

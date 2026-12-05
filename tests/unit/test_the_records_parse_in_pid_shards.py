@@ -48,7 +48,7 @@ def _log(path, seed=3, sandboxes=12, processes=60, makes=False):
     with no START from either stream, processes still open at the end, both
     streams, `inv=none`, OPENS blocks, a multi-line command and equal stamps.
     `makes`: each sandbox also runs a 3 s `make -j1` (odd) or `make -j4` (even) of `MAKES`, and `inv-7` a 3 s
-    `make -j1` of `ONCE` (UX-1577)."""
+    `make -j1` of `ONCE`, each `-j1` over a `strip` child (UX-1577)."""
     rnd = random.Random(seed)
     lines = []
     for box in range(sandboxes):
@@ -61,6 +61,12 @@ def _log(path, seed=3, sandboxes=12, processes=60, makes=False):
             lines.append((t0, f"START {head.replace(' element', f' ts={t0:.6f} element')} cmd={cmd}"))
             end = f"END {head.replace(' element', f' ts={t0 + 3:.6f} element')} exit=0 utime=0.1 stime=0.0 cmd={cmd}"
             lines.append((t0 + 3, end))
+            if "-j1" in cmd:  # the stretch's owner; a -j4 has none, so a shard's rows are not another's
+                child = f"pid={pid + 10} ppid={pid} ts={{:.6f}} element={owner} inv={inv}"
+                lines += [
+                    (t0, f"START {child.format(t0)} cmd=strip a.so"),
+                    (t0 + 3, f"END {child.format(t0 + 3)} cmd=strip a.so"),
+                ]
         element = f"layer{box % 3}/e{box}.bst"
         for n in range(processes):
             pid = 2 + n % 23  # reused within the sandbox

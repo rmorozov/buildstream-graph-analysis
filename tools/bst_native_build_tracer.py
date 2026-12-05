@@ -5635,34 +5635,75 @@ def _sampled_serial(windows, lo: float, hi: float) -> tuple[float, float, list[t
     return sampled, contended, stretches
 
 
-def _innermost_jobs_one(invocations) -> list[tuple[float, float]]:
+def _innermost_jobs_one(invocations) -> list[tuple[float, float, int]]:
     """UX-1577 review: the sorted, disjoint stretches in which the innermost live make/ninja `-jN` - the latest
-    started of those alive, `(start, end, N)` - asked for one job; a `-j8` sub-make under a `-j1` owns its time. A tie
-    goes to the one ending first, then to the wider: the -j1 claim is never made on a tie."""
+    started of those alive, `(start, end, N, row)` - asked for one job, each with that invocation's row; a `-j8`
+    sub-make under a `-j1` owns its time. A tie goes to the one ending first, then to the wider: the -j1 claim is
+    never made on a tie."""
     order = sorted(invocations)
-    times = sorted({t for start, end, _ in order for t in (start, end)})
-    live: list[tuple[float, float, int]] = []
-    out: list[tuple[float, float]] = []
+    times = sorted({t for start, end, *_ in order for t in (start, end)})
+    live: list[tuple[float, float, int, int]] = []
+    out: list[tuple[float, float, int]] = []
     nxt = 0
     for t0, t1 in zip(times, times[1:]):
         while nxt < len(order) and order[nxt][0] <= t0:
-            start, end, jobs = order[nxt]
-            heapq.heappush(live, (-start, end, -jobs))
+            start, end, jobs, row = order[nxt]
+            heapq.heappush(live, (-start, end, -jobs, row))
             nxt += 1
         while live and live[0][1] <= t0:
             heapq.heappop(live)
         if not live or live[0][2] != -1:
             continue
-        if out and out[-1][1] == t0:
-            out[-1] = (out[-1][0], t1)
+        if out and out[-1][1] == t0 and out[-1][2] == live[0][3]:
+            out[-1] = (out[-1][0], t1, live[0][3])
         else:
-            out.append((t0, t1))
+            out.append((t0, t1, live[0][3]))
     return out
 
 
-def _serial_fields(windows, span: tuple[float, float], processes, owners, jobs=()) -> dict:
+def _parent_rows(starts, ends, pids, ppids, boxes) -> list[int]:
+    """Each process row's parent row - the instance of `(sandbox, ppid)` started last at or before it and still alive
+    then - or -1 when the record carries no such parent."""
+    instances: dict[tuple[int, int], list[tuple[float, int]]] = {}
+    for row, (start, pid, box) in enumerate(zip(starts, pids, boxes)):
+        instances.setdefault((box, pid), []).append((start, row))
+    for found in instances.values():
+        found.sort()
+    parents = []
+    for start, ppid, box in zip(starts, ppids, boxes):
+        found = instances.get((box, ppid), ())
+        at = bisect.bisect_right(found, (start, math.inf)) - 1
+        parents.append(found[at][1] if at >= 0 and ends[found[at][1]] >= start else -1)
+    return parents
+
+
+def _jobs_one_held(invocations, owners, parents) -> list[tuple[float, float]]:
+    """UX-1577, Codex on #366: the sorted, disjoint stretches in which the innermost live `-jN` is a `-j1` and an owner
+    descending from that invocation through `parents` is alive; an owner of unknown ancestry descends from none."""
+    if not any(jobs == 1 for _, _, jobs, _ in invocations):
+        return []
+    held: dict[int, list[tuple[float, float]]] = {}
+    for start, end, row in owners:
+        current = parents[row]
+        for _ in range(_ANCESTOR_DEPTH):
+            if current < 0:
+                break
+            held.setdefault(current, []).append((start, end))
+            current = parents[current]
+    out = []
+    for t0, t1, row in _innermost_jobs_one(invocations):
+        reach = t0
+        for a, b in sorted(held.get(row, ())):
+            a, b = max(a, reach), min(b, t1)
+            if b > a:
+                out.append((a, b))
+                reach = b
+    return out
+
+
+def _serial_fields(windows, span: tuple[float, float], processes, owners, jobs_one=()) -> dict:
     """UX-1358: sampled serial time, its coverage, and observed process concurrency named apart from it; UX-1577: the
-    part of it the innermost live make/ninja `-jN` (`jobs`, its `(start, end, N)`s) held at `-j1`."""
+    part of it inside `jobs_one`, `_jobs_one_held`'s stretches."""
     lo, hi = span
     width = hi - lo
     lifetime = math.fsum(end - start for start, end in processes)
@@ -5698,7 +5739,7 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners, jobs=(
         serial_share=serial_s / (sampled - contended),
         serial_owners=_serial_owners(stretches, owners),
         observed_process_concurrency_in_serial=(in_serial / serial_s) if serial_s > 0 else None,
-        serial_wall_under_jobs_one_s=math.fsum(covered(b) - covered(a) for a, b in _innermost_jobs_one(jobs)),
+        serial_wall_under_jobs_one_s=math.fsum(covered(b) - covered(a) for a, b in jobs_one),
     )
     return fields
 
@@ -5946,12 +5987,16 @@ class _PerElementParallelism:
         # UX-1358: every process's span bounds the element; a non-orchestration one can own a serial stretch.
         self.span: dict[str, list[float]] = {}
         # UX-1439: columns - starts, ends and an index into `signatures` - so a shard's partial pickles flat.
-        self.owners: dict[str, tuple[array.array, array.array, array.array]] = {}
+        self.owners: dict[str, tuple[array.array, array.array, array.array, array.array]] = {}
         self.signatures: list[str] = []
         self.signature_ids: dict[str, int] = {}
         self.processes: dict[str, tuple[array.array, array.array]] = {}
-        # UX-1577: each make/ninja `-jN` invocation's start, end and N.
-        self.jobs: dict[str, tuple[array.array, array.array, array.array]] = {}
+        # UX-1577: each make/ninja `-jN` invocation's start, end, N and process row; owners carry their row too.
+        self.jobs: dict[str, tuple[array.array, array.array, array.array, array.array]] = {}
+        # Codex on #366: each process row's pid, ppid and sandbox (an index into `sandboxes`), for the -j1 ancestry.
+        self.lineage: dict[str, tuple[array.array, array.array, array.array]] = {}
+        self.sandboxes: list[str] = []
+        self.sandbox_ids: dict[str, int] = {}
         # UX-1397 review 3: `(start, reuse instant or None)` of a process with no observed exit.
         self.unexited: dict[str, list[tuple[float, Optional[float]]]] = {}
         self.latest = float("-inf")
@@ -5966,6 +6011,24 @@ class _PerElementParallelism:
             self.signatures.append(signature)
         return found
 
+    def _sandbox_id(self, sandbox: str) -> int:
+        found = self.sandbox_ids.get(sandbox)
+        if found is None:
+            found = self.sandbox_ids[sandbox] = len(self.sandboxes)
+            self.sandboxes.append(sandbox)
+        return found
+
+    def _note_process(self, r, element: str) -> int:
+        """The closed process's row: its span, and the pid, ppid and sandbox its -j1 ancestry is read from."""
+        row = len(self.processes[element][0])
+        self.processes[element][0].append(r["start_ts"])
+        self.processes[element][1].append(r["end_ts"])
+        lineage = self.lineage[element]
+        lineage[0].append(r.get("pid", -1))
+        lineage[1].append(-1 if r.get("ppid") is None else r["ppid"])
+        lineage[2].append(self._sandbox_id(r.get("invocation") or element))
+        return row
+
     def add(self, r, facts: Optional[_CommandFacts] = None):
         if r["open"] or r["end_ts"] is None:
             if r.get("start_ts") is not None:
@@ -5979,14 +6042,14 @@ class _PerElementParallelism:
             self.unclassified[element] = {}
             self.requested[element] = None
             self.span[element] = [r["start_ts"], r["end_ts"]]
-            self.owners[element] = (array.array("d"), array.array("d"), array.array("l"))
+            self.owners[element] = (array.array("d"), array.array("d"), array.array("l"), array.array("q"))
             self.processes[element] = (array.array("d"), array.array("d"))
-            self.jobs[element] = (array.array("d"), array.array("d"), array.array("l"))
+            self.jobs[element] = (array.array("d"), array.array("d"), array.array("l"), array.array("q"))
+            self.lineage[element] = (array.array("q"), array.array("q"), array.array("l"))
             self.first[element] = self.clock[0]
         span = self.span[element]
         span[0], span[1] = min(span[0], r["start_ts"]), max(span[1], r["end_ts"])
-        self.processes[element][0].append(r["start_ts"])
-        self.processes[element][1].append(r["end_ts"])
+        row = self._note_process(r, element)
         facts = facts or _CommandFacts(r["cmd"])
         name = facts.binary
         kind = classify_binary(name)
@@ -5996,6 +6059,7 @@ class _PerElementParallelism:
             owners[0].append(r["start_ts"])
             owners[1].append(r["end_ts"])
             owners[2].append(self._signature_id(facts.signature.strip()[:_SERIAL_SIGNATURE_CHARS]))
+            owners[3].append(row)
         if kind == "work":
             self.starts[element].append(r["start_ts"])
             self.ends[element].append(r["end_ts"])
@@ -6016,6 +6080,7 @@ class _PerElementParallelism:
                 jobs[0].append(r["start_ts"])
                 jobs[1].append(r["end_ts"])
                 jobs[2].append(value)
+                jobs[3].append(row)
                 current = self.requested[element]
                 self.requested[element] = value if current is None else max(current, value)
 
@@ -6109,12 +6174,13 @@ class _PerElementParallelism:
             for at in slots:
                 covered.setdefault(element, {}).setdefault(at, []).append((start, end))
         for element, gone in dropped.items():
-            starts, ends, ids = self.owners[element]
+            starts, ends, ids, rows = self.owners[element]
             keep = [i for i in range(len(starts)) if i not in gone]
             self.owners[element] = (
                 array.array("d", (starts[i] for i in keep)),
                 array.array("d", (ends[i] for i in keep)),
                 array.array("l", (ids[i] for i in keep)),
+                array.array("q", (rows[i] for i in keep)),
             )
         self._split(covered)
 
@@ -6133,8 +6199,10 @@ class _PerElementParallelism:
         for element, delta in other.reshaped.items():
             self.reshaped[element] = self.reshaped.get(element, 0) + delta
         ids = array.array("l", map(self._signature_id, other.signatures))
+        boxes = array.array("l", map(self._sandbox_id, other.sandboxes))
         for element in other.starts:
             theirs = other.owners[element]
+            pids, ppids, their_boxes = other.lineage[element]
             if element not in self.starts:
                 self.starts[element] = other.starts[element]
                 self.ends[element] = other.ends[element]
@@ -6144,8 +6212,19 @@ class _PerElementParallelism:
                 self.processes[element] = other.processes[element]
                 self.jobs[element] = other.jobs[element]
                 self.first[element] = other.first[element]
-                self.owners[element] = (theirs[0], theirs[1], array.array("l", map(ids.__getitem__, theirs[2])))
+                self.owners[element] = (
+                    theirs[0],
+                    theirs[1],
+                    array.array("l", map(ids.__getitem__, theirs[2])),
+                    theirs[3],
+                )
+                self.lineage[element] = (pids, ppids, array.array("l", map(boxes.__getitem__, their_boxes)))
                 continue
+            offset = len(self.processes[element][0])
+            lineage = self.lineage[element]
+            lineage[0].extend(pids)
+            lineage[1].extend(ppids)
+            lineage[2].extend(map(boxes.__getitem__, their_boxes))
             self.starts[element].extend(other.starts[element])
             self.ends[element].extend(other.ends[element])
             span, own = self.span[element], other.span[element]
@@ -6157,12 +6236,15 @@ class _PerElementParallelism:
             self.requested[element] = max(requested, default=None)
             for column, values in zip(self.processes[element], other.processes[element]):
                 column.extend(values)
-            for column, values in zip(self.jobs[element], other.jobs[element]):
+            jobs, their_jobs = self.jobs[element], other.jobs[element]
+            for column, values in zip(jobs[:3], their_jobs[:3]):
                 column.extend(values)
+            jobs[3].extend(row + offset for row in their_jobs[3])
             owners = self.owners[element]
             owners[0].extend(theirs[0])
             owners[1].extend(theirs[1])
             owners[2].extend(map(ids.__getitem__, theirs[2]))
+            owners[3].extend(row + offset for row in theirs[3])
             self.first[element] = min(self.first[element], other.first[element])
         _absorb_first(self.unclassified_first, other.unclassified_first)
         for element, lost in other.unexited.items():
@@ -6196,13 +6278,17 @@ class _PerElementParallelism:
             unclassified = self.unclassified[element]
             requested_jobs = self.requested[element]
             profile = _concurrency_profile(work_intervals)
-            starts, ends, ids = self.owners[element]
+            starts, ends, ids, rows = self.owners[element]
+            invocations = list(zip(*self.jobs[element]))
+            parents = (
+                _parent_rows(*self.processes[element], *self.lineage[element]) if 1 in self.jobs[element][2] else []
+            )
             serial = _serial_fields(
                 self.cpu_windows.get(element),
                 (self.span[element][0], self.span[element][1]),
                 list(zip(*self.processes[element])),
                 zip(starts, ends, map(self.signatures.__getitem__, ids)),
-                list(zip(*self.jobs[element])),
+                _jobs_one_held(invocations, zip(starts, ends, rows), parents),
             )
             profiles.append(
                 {

@@ -98,3 +98,25 @@ line at 40% and 60%, the grouped rule (one member under half names none), and th
 | a quarter of the stretch, not half | 40% fixture; the group's member at 40% | 2 failed, 19 passed |
 | the group names the cause when any member has it | one member under half | 1 failed, 20 passed |
 | the merge's first-seen element keeps no `-j` intervals | the seeded walk (`ONCE` at 2, 3, 5 shards) | 1 failed, 20 passed |
+
+**Codex review** (#366 at 738ff096, P2): the latest-started live `-jN` need not be the owner's ancestor. Sibling
+`make -j8` 0-100 s, `make -j1 install` 10-90 s and `freedesktop-sdk-stripper` (ppid the shell) over a 100 s stretch:
+
+```text
+738ff096:  serial 100.0, under -j1 80.0, "...asked for -j1, so this may be a narrow job setting..."
+this fix:  serial 100.0, under -j1 0.0,  "...cannot tell a dependency chain from a narrow job setting"
+           the stripper under `sh` under the -j1: under -j1 80.0, clause kept
+```
+
+The cover is now the innermost live `-j1`'s time while a non-orchestration owner descending from it (the records' ppid
+chain, the parent instance alive at the child's start, 64 deep) is alive; unknown ancestry descends from nothing, so
+reads neutral. `_PerElementParallelism` keeps each process row's pid, ppid and sandbox and absorbs them with row offsets,
+so the Decision's per-shard objection does not hold. Fixtures moved: the install fixture's cover 5.0 -> 0.0 (no owner
+is alive under the install); UX-1358's sub-make cc1s now have the sub-make as parent; the seeded walk's `-j1` makes each
+gain a `strip` child, the `-j4` none, so a shard's rows differ from another's.
+
+| mutation | reddened | count |
+|---|---|---|
+| the cover is the innermost `-j1`'s whole time again (no ancestry) | sibling fixture; install fixture | 2 failed, 48 passed |
+| the ancestry walk stops at the direct parent | descendant fixture | 1 failed, 49 passed |
+| `absorb` drops the row offset | the seeded walk at 3 workers | 1 failed, 49 passed |

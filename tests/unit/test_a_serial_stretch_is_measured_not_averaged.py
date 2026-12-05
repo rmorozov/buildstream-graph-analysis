@@ -6,8 +6,9 @@ a low window on a saturated host is contention, not serial; children reaped betw
 invocation log alone starts the sampler; and an element with no samples is unknown - correlate then says so
 instead of "already compute-bound". Low sampled CPU never says no job count shortens a stretch: a `make -j1`
 over independent compiles is named as a possible narrow setting (review 2) - only when a live -j1 invocation covers
-half the stretch as the innermost one alive, never for a `make -j1 install` that ended before it or a `-j8` sub-make
-under it, never from a report without the field, and in a group only when every member's is (UX-1577).
+half the stretch as the innermost one alive with an owner descending from it, never for a `make -j1 install` that ended
+before it or ran beside it, nor a `-j8` sub-make under it, never from a report without the field, and in a group only
+when every member's is (UX-1577).
 """
 
 import json
@@ -34,8 +35,8 @@ AUTORECONF = "/bin/perl -w /bin/autoreconf2.69 -I ../config -fvi"
 TICK = 2.0
 
 
-def _record(start, end, cmd, pid):
-    return {"open": False, "element": ELEMENT, "start_ts": start, "end_ts": end, "cmd": cmd, "pid": pid, "ppid": 2}
+def _record(start, end, cmd, pid, ppid=2):
+    return {"open": False, "element": ELEMENT, "start_ts": start, "end_ts": end, "cmd": cmd, "pid": pid, "ppid": ppid}
 
 
 def _flat(cores, start=0.0, end=100.0, idle=2.0):
@@ -61,8 +62,10 @@ def test_a_parent_waiting_on_its_child_is_two_processes_and_one_core():
 def _make_j1_records():
     rows = [_record(0.0, 100.0, "sh -c -e build", 1), _record(0.0, 100.0, "make -j1", 2)]
     rows.append(_record(20.0, 80.0, "make -j1 -C sub", 3))  # a sub-make inside it: its cover is not counted twice
-    # Five independent translation units, one after another only because make was given -j1.
-    rows += [_record(20.0 * i, 20.0 * i + 20.0, f"cc1 -quiet unit{i}.c -o unit{i}.o", 10 + i) for i in range(5)]
+    # Five independent translation units, one after another only because make was given -j1; the sub-make's are its own.
+    rows += [
+        _record(20.0 * i, 20.0 * i + 20.0, f"cc1 -quiet u{i}.c", 10 + i, 3 if 1 <= i <= 3 else 2) for i in range(5)
+    ]
     return rows
 
 
@@ -91,7 +94,7 @@ def _neutral(text):
 def test_a_make_j1_install_beside_a_stretch_it_does_not_own_names_no_cause():
     row = _profile(_install_j1_records(), {ELEMENT: _flat(4.0, 0.0, 60.0)[ELEMENT] + _flat(1.0, 60.0, 100.0)[ELEMENT]})
     assert row["requested_jobs"] == 1 and row["serial_wall_s"] == pytest.approx(40.0), row
-    assert row["serial_wall_under_jobs_one_s"] == pytest.approx(5.0), row
+    assert row["serial_wall_under_jobs_one_s"] == pytest.approx(0.0), row
     text = {step["id"]: step["text"] for step in _recommend(_joined(row))}["serial-stretch"]
     assert _neutral(text), text
 
@@ -115,6 +118,20 @@ def test_a_wider_sub_make_under_a_make_j1_owns_its_time(sub):
     row, text = _cause(rows + [_record(20.0 * i, 20.0 * i + 20.0, f"cc1 u{i}.c", 10 + i) for i in range(5)])
     assert row["serial_wall_under_jobs_one_s"] == pytest.approx(100.0 - (sub[1] - sub[0])), row
     assert _neutral(text), text
+
+
+@pytest.mark.parametrize(("parent", "cover"), [(1, 0.0), (5, 80.0)], ids=["sibling", "descendant"])
+def test_a_j1_stretch_needs_its_owner_to_descend_from_the_invocation(parent, cover):
+    # Codex on #366: a later-started `make -j1 install` beside a `make -j8` owns no stretch its children do not hold.
+    rows = [_record(0.0, 100.0, "sh -c -e build", 1, 0), _record(0.0, 100.0, "make -j8", 2, 1)]
+    rows += [
+        _record(10.0, 90.0, "make -j1 DESTDIR=/buildstream-install install", 3, 1),
+        _record(10.0, 90.0, "sh", 5, 3),
+    ]
+    row, text = _cause(rows + [_record(0.0 if parent == 1 else 10.0, 100.0, "freedesktop-sdk-stripper", 4, parent)])
+    assert row["serial_wall_s"] == pytest.approx(100.0), row
+    assert row["serial_wall_under_jobs_one_s"] == pytest.approx(cover), row
+    assert ("asked for -j1" in text) is bool(cover) and _neutral(text) is not bool(cover), text
 
 
 @pytest.mark.parametrize(("cover", "named"), [(40.0, False), (60.0, True)], ids=["40%", "60%"])

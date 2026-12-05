@@ -67,7 +67,6 @@ task file, which is the only place it ever lived twice.
 | UX-1649 | [a SIGINT storm with a second thread alive leaves the teardown's mask blocked](UX-1649-a-sigint-storm-with-a-second-thread-alive-leaves-the-teardowns-mask-blocked.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1653 | [DTLTO is read against the static pin and no jobserver on a real ThinLTO element](UX-1653-dtlto-is-read-against-the-pin-on-a-real-thinlto-element.md) | capture | Medium | R5, R1 | 🟡 In Progress |
 | UX-1663 | [a twin sandbox's exit closes a live holder after a truncated decisions file](UX-1663-a-twin-sandboxs-exit-closes-a-live-holder-after-a-truncated-decisions-file.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1664 | [a planted acquires file hangs or truncates at controller init](UX-1664-a-planted-acquires-file-hangs-or-truncates-at-controller-init.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1665 | [truncating the ledger and its acquires count together leaves an unexplained False](UX-1665-truncating-the-ledger-and-its-acquires-count-together-leaves-an-unexplained-false.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1666 | [the adaptive borrow width test fails one in six whole-file runs](UX-1666-the-adaptive-borrow-width-test-fails-one-in-six-whole-file-runs.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1700 | [a signal pending at the teardown's restore leaves a forwarding handler in place](UX-1700-a-signal-pending-at-the-teardowns-restore-leaves-a-forwarding-handler-in-place.md) | capture | Low | R4 | 🔴 Not Started |

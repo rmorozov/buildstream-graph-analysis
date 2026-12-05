@@ -1188,8 +1188,8 @@ bga_make_mf() {
         *) return 0 ;;
     esac
     bga_r=${bga_r#"$bga_nm"}
-    # make skips every isspace byte after a name and after its operator (breaker on the fix, round 203).
-    bga_r=${bga_r#"${bga_r%%[![:space:]]*}"}
+    # A name ends at a blank, which then skips every isspace byte; any other byte joins the name (make 4.4.1, measured).
+    case $bga_r in [\ \	]*) bga_r=${bga_r#"${bga_r%%[![:space:]]*}"} ;; esac
     case $bga_r in
         =*) bga_op== ;;
         +=*) bga_op=+= ;;
@@ -1247,8 +1247,11 @@ bga_make_mf() {
     if [ -n "$bga_kept" ]; then bga_rn=$((${bga_rn:-0} + 1)); fi
     if [ -n "$bga_drop" ]; then eval "bga_mfa_$bga_s5=\"\$bga_nm\$bga_op\$bga_kept\""; else eval "bga_mfa_$bga_s5=\$bga_s4"; fi
     bga_mw=$bga_s1 bga_want=$bga_s2 i=$bga_s3 bga_do=a
-    # make 4.4.1 segfaults on an empty `MAKEFLAGS+=` (rc 139, measured): an append left empty is not passed.
-    if [ -n "$bga_drop" ] && [ "$bga_op" = += ] && [ -z "$bga_kept" ]; then bga_do=d; fi
+    # An append left empty stays, so a later `?=` stays dead; make 4.4.1 segfaults on an empty `MAKEFLAGS+=` last, not
+    # on `MAKEFLAGS+=-` or an empty `GNUMAKEFLAGS+=` (rc 139 and 0, measured).
+    if [ -n "$bga_drop" ] && [ "$bga_op" = += ] && [ "$bga_nm" = MAKEFLAGS ] && [ -z "$bga_kept" ]; then
+        eval "bga_mfa_$bga_s5=MAKEFLAGS+=-"
+    fi
     if [ "$bga_nm" = GNUMAKEFLAGS ]; then bga_fold_swap; fi
 }
 

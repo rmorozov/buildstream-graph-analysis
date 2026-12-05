@@ -127,8 +127,9 @@ def _cluster(rest: str, following: str, at: int, found: str):
 
 
 #: UX-1632/1710: a command-line MAKEFLAGS or GNUMAKEFLAGS assignment make 4.4.1 decodes as switches (`?=` sets only
-#: GNUMAKEFLAGS, which make clears once read; `!=` runs a shell, unread here).
-_ASSIGNED = re.compile(r"\s*((?:GNU)?MAKEFLAGS)\s*(:::=|::=|:=|\+=|\?=|!=|=)\s*(.*)", re.S | re.A)  # \s: C isspace
+#: GNUMAKEFLAGS, which make clears once read; `!=` runs a shell, unread here). `\s` under re.A is C's isspace;
+#: after the name only a blank opens such a run.
+_ASSIGNED = re.compile(r"\s*((?:GNU)?MAKEFLAGS)(?:[ \t]\s*)?(:::=|::=|:=|\+=|\?=|!=|=)\s*(.*)", re.S | re.A)
 #: `jobs_word`'s answer for an assignment make expands or runs (UX-1711): a width it may hold is unknown.
 UNREAD = "?"
 

@@ -98,13 +98,18 @@ The breaker on that fix (c7b7784dc): isspace after the name or the operator (`MA
 undone reddens 6, 6, 6, 6 and 2 of `read_and_dropped`. Over-read after `--`: `UX-1841`; bga_json under a caller's
 IFS or later locale: `UX-1842`.
 
+The third pass (4f16c5ece): only a blank ends a name before an isspace run, so `MAKEFLAGS\v=-k` is another
+variable and the strip reopened an escape (peak 8); an emptied `+=` is now kept (`MAKEFLAGS+=-`, an empty
+`GNUMAKEFLAGS+=`: make rc 0), so `GNUMAKEFLAGS+=-j2 GNUMAKEFLAGS?=-j9` stays 2 (was peak 9) and `MAKEFLAGS+=
+MAKEFLAGS+=-j8` no longer segfaults. Undone: 10, 22 and 10 of `read_and_dropped` red.
+
 Still quadratic, as on base: leading blanks before a MAKEFLAGS name (100000: 3.30 s CPU, 25000: 0.20 s) -
 `UX-1840`.
 
 ### Deviation from the Required Fix
 
 None; GNUMAKEFLAGS in the environment is not read (measured a client of the same pool).
-`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011 -> 1015 (the breakers' four)
+`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011 -> 1016 (the three breaker passes)
 (`dev_sizes.py --adopt --force`): the GNUMAKEFLAGS fold and `_assignment`.
 
 ```text

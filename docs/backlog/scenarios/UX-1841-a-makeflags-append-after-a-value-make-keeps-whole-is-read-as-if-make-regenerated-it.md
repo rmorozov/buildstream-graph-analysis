@@ -9,7 +9,8 @@
 `MAKEFLAGS=-- k MAKEFLAGS+=-j3` (also `MAKEFLAGS=--`, `-k --`, `x --` before the append): make 4.4.1 runs with no
 `-j` (no "forced" line, MAKEFLAGS `[-- k -j3]`), while `bga_make_scan` and `pool_escapes.jobs_word` both read 3.
 `MAKEFLAGS=-j2 -- k` and `-k -- k` before the same append do give 3: make drops the `--` only when it regenerates
-the value. An over-read narrows the relay's ceiling, so nothing escapes; the width is still not make's.
+the value. The over-read can widen too: `\nGNUMAKEFLAGS\t=s -j3` ` \tMAKEFLAGS \v:::=-- -j5` `MAKEFLAGS+=n -j6` runs make at
+3 while both readers relay 6; the pool's own tokens still bound it.
 
 ## Decomposition
 

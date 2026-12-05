@@ -1195,6 +1195,26 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 190 | breaker | sonnet-5-5 | UX-1562 1559 1563 1560 1551 breaker | 51k | 23 | 3.4 m | $0.36 | no failures reproduced | — |
 | 190 | closer | haiku-5-5 | round 190 close (lane 5b) | 82k | 29 | 2.8 m | $0.04 | rows and derived counts printed; ledger rows, round 190 document, register and history written | the five Outcome headers read round 185, not 190; figures to the last response before this row |
 | 191 | researcher | sonnet-5-5 | architecture review 44 (effort high) | 150k | 62 | unknown | unknown | three rows filed, UX-1659..UX-1661, nothing fixed; UX-1592..UX-1595 and UX-1495 still open | tokens estimated from the live context, not read from a meter; the 27 closes were found by diffing the closed ids against review 43's commit, as no marker names them |
+| 192 | architect | opus-5-5 | architect: shape UX-1571..UX-1580 | 160k | 73 | 10.4 m | $3.21 | shaped the ten rows | none |
+| 192 | implementer | sonnet-5-5 | implementer E: UX-1579 | 206k | 37 | 44.5 m | $0.85 | complete; merged f160bf1c | host_speed has no viewer marker (UX-1685) |
+| 192 | implementer | opus-5-5 | implementer A1: UX-1571, UX-1577 | 764k | 169 | 90.6 m | $11.67 | complete; merged d12557e6 | — |
+| 192 | implementer | sonnet-5-5 | implementer D: UX-1574, UX-1575, UX-1578, UX-1580; resumed once | 897k | 212 | 125.6 m | $6.15 | complete; merged 99e5011f | resumed once |
+| 192 | implementer | opus-5-5 | implementer A2 (opus): UX-1573; resumed once | 791k | 151 | 59.1 m | $9.93 | complete; merged 3e7dc039 | resumed once; breaker find fixed by F |
+| 192 | implementer | sonnet-5-5 | implementer C: UX-1572, UX-1576; resumed once | 1154k | 154 | 104.9 m | $5.58 | complete; merged f785cfef | resumed once |
+| 192 | implementer | sonnet-5-5 | implementer F: breaker-find fix on UX-1573 | 47k | 25 | 8 m | $0.34 | complete; fixed in b42394a7 | — |
+| 192 | verifier | sonnet-5-5 | verifier E (sonnet): UX-1579 | 46k | 11 | 7.6 m | $0.21 | pass | — |
+| 192 | verifier | haiku-5-5 | verifier E (blind haiku): UX-1579 | 41k | 13 | 1.7 m | $0.02 | pass | — |
+| 192 | verifier | opus-5-5 | verifier A1 (sonnet per brief): UX-1571, UX-1577 | 206k | 39 | 21.1 m | $2.12 | HOLD | brief says sonnet; transcript model is opus |
+| 192 | verifier | haiku-5-5 | verifier A1 (blind haiku): UX-1571, UX-1577 | 72k | 16 | 2.9 m | $0.03 | HOLD | — |
+| 192 | verifier | sonnet-5-5 | verifier D (sonnet): UX-1574, UX-1575, UX-1578, UX-1580 | 61k | 18 | 11.1 m | $0.26 | HOLD | — |
+| 192 | verifier | haiku-5-5 | verifier D (blind haiku): UX-1574, UX-1575, UX-1578, UX-1580 | 101k | 39 | 5 m | $0.06 | HOLD | — |
+| 192 | verifier | opus-5-5 | verifier A2 (opus): UX-1573 | 95k | 39 | 7.4 m | $1.76 | HOLD | — |
+| 192 | verifier | haiku-5-5 | verifier A2 (blind haiku): UX-1573 | 62k | 18 | 2.1 m | $0.03 | HOLD | — |
+| 192 | verifier | sonnet-5-5 | verifier C (sonnet): UX-1572, UX-1576 | 93k | 44 | 11.9 m | $0.84 | HOLD | — |
+| 192 | verifier | haiku-5-5 | verifier C (blind haiku): UX-1572, UX-1576 | 59k | 18 | 1.9 m | $0.02 | HOLD | — |
+| 192 | integrator | sonnet-5-5 | integrator, wave 1: UX-1571..UX-1580; resumed 5 times | 166k | 59 | 146 m | $0.82 | complete; merged to the round branch | merged-tree reds: UX-1575 title over 100 chars, UX-1571 schema naming a key, UX-1578 card naming an element twice, context-map rows |
+| 192 | breaker | opus-5-5 | breaker on UX-1573 diff, round scope | 96k | 37 | 6.9 m | $1.73 | 1 medium found; fixed in b42394a7 | — |
+| 192 | guard-auditor | sonnet-5-5 | guard-auditor: round 192 guard audit | 83k | 25 | 1.9 m | $0.45 | 0 of 10 flagged | — |
 | 193 | breaker | opus-5-5 | UX-1650 UX-1655 UX-1656 UX-1657 breaker (effort high) | 90k | 38 | 11.2 m | unknown | 2 reproduced: a SIGINT inside the refund `os.write` raised before the booking (80 of 83), fixed; the restore's forwarding handler (81909 of 300000), filed UX-1700; a stop-hang suspect, filed UX-1701 | the steward scripts hard-code `/tmp/claude-0/wtbrk` and drop the child's stderr; a backgrounded Python starts with SIGINT ignored |
 | 193 | verifier | sonnet-5-5 | UX-1650 UX-1655 UX-1656 UX-1657 UX-1648 verifier (effort high) | 59k | 33 | 13.3 m | unknown | all PASS; `dev_sizes.py --check` red (adopted); the broker's zero-token close unguarded (guarded) | the 143-file touching selection passed 580 s on the shared CPU |
 | 193 | verifier | haiku-5-5 | UX-1650 UX-1655 UX-1656 UX-1657 UX-1648 verifier (blind, effort high) | 102k | 48 | 6.3 m | unknown | 1650 1655 PASS; 1656 1657 1648 HOLD on claims and guards, each answered: a broker guard, a re-raise guard, honest deviations | the Acceptance scripts live outside the repo and hard-code other worktrees' paths |
@@ -1226,7 +1246,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and ninety-two rows already say: a researcher that reads a document
+What the one thousand two hundred and twelve rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -181,7 +181,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **657 keys** today, and
+its own nine buckets are not. The surface is **658 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -312,7 +312,7 @@ can look one up.
 | key | what it is |
 |---|---|
 | `baseline_run_id`, `candidate_run_id` | The run id of each side, so a verdict can be traced to the two captures behind it. |
-| `verdict` | One of `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `different work` or a `not comparable (...)` refusal. `different work` (`UX-1323`): the runs built different element sets and no element in both moved past the threshold, so the total moved only through work one run did; a gate switching on the string must handle it. |
+| `verdict` | One of `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `different work`, `no change beyond host speed` (`UX-1579`: the hosts differ and the total sits where the median element ratio puts it) or a `not comparable (...)` refusal. `different work` (`UX-1323`): the runs built different element sets and no element in both moved past the threshold, so the total moved only through work one run did; a gate switching on the string must handle it. |
 | `deltas` | The run-level signed changes — makespan, contention, serialization and the rest, each `candidate - baseline`. |
 | `attribution_deltas` | The same, per wait category: `baseline_us`, `candidate_us`, `delta_us`, and each as a share of its own run's total — `baseline_share`, `candidate_share`, `delta_share` — since a category can grow in absolute time and shrink there, which is why both are published. |
 | `element_deltas` | Every element in either run with its duration on each side and the signed change, ranked by what moved most. Deliberately **not** banded. |
@@ -336,6 +336,7 @@ can look one up.
 | `direct_elements`, `direct_count` | The elements that depend on the target directly. The first hop only. |
 | `blast_elements`, `blast_count` | Everything a change here rebuilds, transitively — the number that makes a small element expensive to touch. |
 | `building_count`, `assembling_count` | That closure split: the ones doing real build work, and the ones that only gather what is below them. |
+| `upstream_building_count` | Beside that split, the other direction (`UX-1578`): the elements below the target that do real build work, each a trigger to rebuild it; stacks and the other assembling kinds are not counted. |
 | `by_element_kind` | The same closure counted by BuildStream element kind. |
 | `measured_elements` | How many of the affected elements have a recorded duration. The rest are counted, never estimated. |
 | `element_count` | Elements in the project, as the denominator for the reach above. |

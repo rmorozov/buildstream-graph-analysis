@@ -3746,6 +3746,14 @@ def _parse_event_head_fast(line: str):
     return event, fields, element, invocation, rusage, source, exit_status, cmd, named.get("jsauth"), named.get("argv")
 
 
+def _spaced_words(cmd: str, framing) -> Optional[list]:
+    """UX-1771: a framed argv whose word holds whitespace, decoded; the display string loses that boundary."""
+    if framing not in pool_escapes.FRAMED or "\\" not in cmd:
+        return None
+    decoded = pool_escapes.words(cmd, framing)
+    return decoded if any(len(word.split()) != 1 for word in decoded) else None
+
+
 def stream_trace_events(lines, total_lines: Optional[int] = None):
     """Each trace event as it is parsed, holding none of them.
 
@@ -3780,6 +3788,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
         if head is None:
             continue
         event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth, framing = head
+        argv_words = _spaced_words(cmd, framing)
         if framing is not None:
             cmd = pool_escapes.display(cmd, framing)
         # UX-1240: a record lives until the sort; its repeated strings are shared.
@@ -3804,6 +3813,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
                 "src": source,
                 # UX-1573: its input path may be the part cut.
                 **({"argv_cut": True} if framing == "cut" else {}),
+                **({"argv_words": argv_words} if argv_words else {}),
             }
         except (KeyError, ValueError):
             continue
@@ -4585,6 +4595,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 # to know which stream a process came from.
                 "src": start_ev.get("src", "hook"),
                 **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
+                **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
             }
             # UX-45: real CPU time, from the END event's own getrusage.
             # Absent for a trace captured with a pre-UX-45 hook, and the
@@ -4651,6 +4662,7 @@ def _open_record(
         # The instant the pid's next holder started: the old process was gone by then.
         **({"end_bound_ts": bound_ts} if bound_ts is not None else {}),
         **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
+        **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
     }
 
 
@@ -4765,7 +4777,9 @@ def _join_argv(entry: dict, hook: dict) -> None:
         entry["argv_cut"] = True
         return
     ours, theirs = hook.get("cmd"), entry.get("cmd")
-    if isinstance(ours, str) and isinstance(theirs, str) and len(ours) > len(theirs):
+    if hook.get("argv_words"):  # UX-1771: the spine's cmdline is space-joined too
+        entry["argv_words"], entry["cmd"] = hook["argv_words"], ours
+    elif isinstance(ours, str) and isinstance(theirs, str) and len(ours) > len(theirs):
         entry["cmd"] = ours
 
 

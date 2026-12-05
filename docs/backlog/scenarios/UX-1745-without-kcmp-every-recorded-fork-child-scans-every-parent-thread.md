@@ -4,6 +4,9 @@
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
+> 2026-12-05: `UX-1747` (`5abfc2df`) replaced the no-kcmp thread-state scan with a statm reservation test, so this premise
+> likely no longer holds (`brk380b` prog4 `forkthenvforkexec 300` under nokcmp reads 901 of 901). Close it with a guard, or withdraw it.
+
 ## Motivation
 
 The no-kcmp fallback reads `/proc/<ppid>/task/*/stat` for every parent thread at a child's first record. 2000

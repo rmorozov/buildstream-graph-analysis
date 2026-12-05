@@ -1005,49 +1005,23 @@ static void write_open_record(void) {
 #ifndef KCMP_VM
 #define KCMP_VM 1
 #endif
-/* 1 when the parent's task <tid> waits in vfork for this process: in state D (a vfork caller waits there until its
- * child execs or exits) with this pid among its own children; 0 when not, -1 when its stat cannot be read. */
-static int task_waits_for_me(pid_t parent, const char *tid) {
-    char path[96], text[512];
-    snprintf(path, sizeof(path), "/proc/%d/task/%s/stat", (int)parent, tid);
+/* The parent's mapped size in pages (statm's first field), or 0 when it cannot be read. */
+static unsigned long parents_mapped_pages(pid_t parent) {
+    char path[48], text[64];
+    snprintf(path, sizeof(path), "/proc/%d/statm", (int)parent);
     int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
-        return -1;
+        return 0;
     }
     ssize_t n = read(fd, text, sizeof(text) - 1);
     close(fd);
-    char *state = n > 0 ? (text[n] = '\0', strrchr(text, ')')) : NULL;
-    if (state == NULL || state[1] != ' ' || state[2] == '\0') {
-        return -1;
-    }
-    if (state[2] != 'D') {
-        return 0;
-    }
-    /* A thread in D for another reason, or another thread's vfork, is not this child's: its children say whose. */
-    snprintf(path, sizeof(path), "/proc/%d/task/%s/children", (int)parent, tid);
-    fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-        return 1; /* no CONFIG_PROC_CHILDREN: a thread in D may be this child's caller */
-    }
-    char me[24], list[4096 + 3];
-    snprintf(me, sizeof(me), " %d ", (int)syscall(SYS_getpid));
-    list[0] = ' ';
-    n = read(fd, list + 1, sizeof(list) - 3);
-    close(fd);
-    if (n < 0 || (size_t)n >= sizeof(list) - 3) {
-        return 1; /* unreadable or longer than the buffer: keep the cautious answer */
-    }
-    list[n + 1] = ' '; /* the kernel ends each pid with a space; this one bounds a list that does not */
-    list[n + 2] = '\0';
-    if (strstr(list, me) != NULL) {
-        return 1;
-    }
-    return 0;
+    text[n > 0 ? n : 0] = '\0';
+    return strtoul(text, NULL, 10);
 }
 
 /* 1 when this process shares its parent's memory (a vfork child), 0 when not, -1 when nothing can say. kcmp first;
- * without it (no CONFIG_CHECKPOINT_RESTORE, gVisor) the parent's threads: the vfork caller need not be the leader, so
- * each thread is read. No malloc: a vfork child shares the heap. */
+ * without it (no CONFIG_CHECKPOINT_RESTORE, a seccomp EPERM) a reservation far larger than any one mapping a parent
+ * thread makes meanwhile: its unmap shrinks the parent's statm only when the two share one address space. */
 static int shares_parents_memory(void) {
     int saved = errno, shares = -1;
     pid_t parent = getppid();
@@ -1055,34 +1029,18 @@ static int shares_parents_memory(void) {
     long same = syscall(SYS_kcmp, (pid_t)syscall(SYS_getpid), parent, KCMP_VM, 0UL, 0UL);
     shares = same == 0 ? 1 : same > 0 ? 0 : -1;
 #endif
-    if (shares < 0 && parent > 0) {
-        char path[48];
-        snprintf(path, sizeof(path), "/proc/%d/task", (int)parent);
-        int dir = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-        if (dir >= 0) {
-            char buf[4096];
-            long n;
-            int seen = 0, waits = 0;
-            while (!waits && (n = syscall(SYS_getdents64, dir, buf, sizeof(buf))) > 0) {
-                for (long at = 0; at < n && !waits;) {
-                    struct {
-                        uint64_t ino;
-                        int64_t off;
-                        unsigned short reclen;
-                        unsigned char type;
-                        char name[];
-                    } *entry = (void *)(buf + at);
-                    at += entry->reclen;
-                    if (entry->name[0] >= '0' && entry->name[0] <= '9') {
-                        int state = task_waits_for_me(parent, entry->name);
-                        seen |= state >= 0;
-                        waits = state == 1;
-                    }
-                }
-            }
-            close(dir);
-            shares = waits ? 1 : seen ? 0 : -1;
+    size_t size = sizeof(void *) > 4 ? (size_t)1 << 36 : (size_t)1 << 30;
+    for (; shares < 0 && parent > 0 && size >= ((size_t)1 << 30); size >>= 1) {
+        void *mark = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (mark == MAP_FAILED) {
+            continue; /* RLIMIT_AS: a smaller reservation, never below 1 GiB, a glibc arena's 64 MiB above */
         }
+        unsigned long with = parents_mapped_pages(parent);
+        munmap(mark, size);
+        unsigned long without = parents_mapped_pages(parent);
+        unsigned long pages = (unsigned long)(size / (size_t)sysconf(_SC_PAGESIZE));
+        shares = with == 0 || without == 0 ? -1 : with >= without + pages / 2 ? 1 : 0;
+        break;
     }
     errno = saved;
     return shares;

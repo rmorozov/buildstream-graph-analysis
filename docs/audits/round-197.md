@@ -1,11 +1,11 @@
-# Round 197 - the hook lane of the jobserver follow-ups: two rows closed, three filed
+# Round 197 - the hook lane of the jobserver follow-ups: three rows closed, three filed
 
 Run on 2026-12-04 on `claude/project-thread-8fuq25` (base `main` at `02686548f`). The merge steward fixed the
-round at 197 and the ids at UX-1740..UX-1749; UX-1740..UX-1742 were used. The gate (`make push-check`) and the push are the
+round at 197 and the ids at UX-1740..UX-1749; UX-1740..UX-1742 and UX-1747 were used. The gate (`make push-check`) and the push are the
 session's; the steward catches up and merges.
 
 ```text
-closed        UX-1613 UX-1620 (two rows)
+closed        UX-1613 UX-1620 UX-1747 (three rows)
 open          none of this lane's
 filed         UX-1740 UX-1741 UX-1742 (the steward's deep breaker, pre-existing)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
@@ -16,6 +16,8 @@ index         derived: `dev_close_task.py --counts` (printed, not committed)
 - `UX-1613` - a fork child writes the window it copied under the copied (pid, img) at its first record, then takes
   its own; a WIPEONFORK page and the pid tell it, with no fork handler, so round 188's five constraints hold.
 - `UX-1620` - the destructor writes END only in the process the constructor ran in.
+- `UX-1747` - without `kcmp`, a child reads a shared address space from its parent's `statm` around a 64 GiB
+  reservation, not from a thread state that lags the vfork (the steward's intermittent red on PR 384).
 
 ## Breaker
 

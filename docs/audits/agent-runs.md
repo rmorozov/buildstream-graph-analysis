@@ -1212,6 +1212,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 195 | breaker | opus-5-5 | round 195 breaker, medium effort; UX-1723 filed | 141676 | unknown | unknown | unknown | finding 2 filed as UX-1723; finding 1 not recorded at close | — |
 | 195 | closer | haiku-5-5 | round 195 close (tracks A and B) | unmetered | unknown | unknown | unknown | rows moved, ledger rows, round-195 document, register, history | closer's own figure, not metered |
 | 196 | breaker | sonnet-5-5 | UX-1600, UX-1643 | 47207 | 13 | 170 s | unknown | one cheap pass found 2 (UX-1600 plain-vs-raw collision; a planted link read 4999 erased); both fixed, one hazard noted | — |
+| 196 | researcher | sonnet-5-5 | architecture review 45 (effort high) | unknown | unknown | unknown | unknown | five rows filed, UX-1724..UX-1728, nothing fixed; UX-1659..UX-1661, UX-1592..UX-1595 and UX-1495 still open | tokens not read from a meter; the 27 closes were found by diffing the closed ids against review 44's commit, 9 of them outside the 18 the brief named (round 185, the DTLTO lane, UX-1670) |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1224,7 +1225,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and ninety rows already say: a researcher that reads a document
+What the one thousand one hundred and ninety-one rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -34,8 +34,8 @@ and `patch` paths); a commit's cost is the union of their blasts under the
 trigger rule of `compute_rebuild_triggers` (`bga/graph/edg.py`): an element
 re-keys everything with a path to it whose last edge is a build edge.
 Tree-wide means `project.conf`, or over 400 files. The
-prototype (`fdgraph.py`, `churn.py`) is kept with the thread's record under
-`/mnt/project-files/element-splitting-2026-12-05/`; `UX-1800` ports it.
+prototype and its output are in [`graph-narrowing/`](graph-narrowing/churn-out.txt),
+the commands in §9; `UX-1800` ports it.
 
 | Widest-touched element's class | Commits re-keying ≥ 50% | Share of 451,818 re-keyed builds |
 |---|---|---|
@@ -181,9 +181,12 @@ the graph. Measured, BuildStream 2.8.2, no remote, warm no-op `bst build`,
 | Elements | No-op wall | Resolving | Query cache |
 |---|---|---|---|
 | 1,516 | 6.3 s | 3 s | 1–2 s |
-| 6,061 | 27–33 s | 18–21 s | 7–9 s |
+| 6,061 | 27–53 s | 18–24 s | 7–28 s |
 
-The cost follows **Σ over elements of the runtime-closure size** (17.5
+Six runs of the 6,061 case over the day: five read 27–35 s, and the first
+run after the container idled read 53 s, its query cache 28 s
+([`noop-6061.txt`](graph-narrowing/noop-6061.txt)). The cost follows
+**Σ over elements of the runtime-closure size** (17.5
 million closure visits at 6,061), not N alone. A first `bst show` reading on
 an empty cache suggested N^1.7; it came from one flat 12,000-wide top stack,
 and with nested stacks the same graphs scaled near N^1.1, so never benchmark
@@ -286,3 +289,32 @@ lld's PID.
 
 `UX-1800` and `UX-1806` need no capture and run on the project checkout,
 `UX-1804` on an upstream clone; with `UX-1801` they are the first slice.
+
+## 9. Readings
+
+The fdsdk replay, reproduced byte-identical to
+[`churn-out.txt`](graph-narrowing/churn-out.txt) on 2026-12-05 (Python 3
+with PyYAML; `--since` takes a time, so it is pinned to the original run's):
+
+```console
+$ git clone https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git fdsdk && git -C fdsdk checkout cc867253
+$ python3 docs/design/graph-narrowing/fdgraph.py fdsdk graph.json
+$ python3 docs/design/graph-narrowing/churn.py fdsdk graph.json 2025-12-05T08:00:00Z rows.json > churn-out.txt
+```
+
+A bare date (`2025-12-05`) reads from that date at the current time of day,
+so a later run drops two commits of 2025-12-05 (2,596 replayed, 449,738
+builds): the class shares move by under 0.4 points and the cutoff column by
+under 0.2.
+
+The no-op timing, BuildStream 2.8.2 in a venv, bubblewrap from apt:
+
+```console
+$ python3 docs/design/graph-narrowing/gen_noop_project.py 6000 4 c6000
+$ cd c6000 && XDG_CACHE_HOME=$PWD/.cache bst --no-interactive build all.bst   # cold, once
+$ XDG_CACHE_HOME=$PWD/.cache bst --no-interactive build all.bst               # the warm no-op
+```
+
+`6000 4` gives 6,000 `import` elements, each with `depends:` on up to 4
+earlier ones, 60 stacks of 100 and one top stack: 6,061. `1500 4` gives the
+1,516 case.

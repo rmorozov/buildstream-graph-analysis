@@ -21,7 +21,7 @@ _LINE_MAX = 1 << 20  # UX-1541: a newline-free run past this is one malformed li
 
 
 class _Open:
-    """UX-1584: one key's open holds `(seq, tokens, tool, element)` by acquire `element`, each oldest first by
+    """UX-1584: one key's open holds `(seq, tokens, tool, element, fifo)` by acquire `element`, each oldest first by
     `seq`, and their tokens summed - a row costs the holds it closes, never every hold nor every element."""
 
     __slots__ = ("_count", "_newest", "of", "tokens")
@@ -99,6 +99,8 @@ class _HolderTail:
         self.acquire_rows = 0  # UX-1643: every `acquire` row parsed since the last start, against its writers' count
         self.unread = False  # UX-1723: the last refresh read no ledger it could book
         self.counted = 0  # UX-1665: the most `<ledger>.acquires` ever read, each read before the ledger's
+        self.acquired: dict[tuple, int] = {}  # UX-1663: per acquire `(element, fifo)` (UX-1721), since the last start,
+        self.released: dict[tuple, int] = {}  # the tokens its acquire rows took and its holds released
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         self.counted = max(self.counted, _acquires_landed(self.path))
@@ -146,19 +148,20 @@ class _HolderTail:
         self._forget()
         self.offset, self.last_line, self.last_end, self.outstanding, self._open = 0, b"", 0, {}, {}
         self.acquires, self.acquire_rows, self._dropping = 0, 0, False
+        self.acquired, self.released = {}, {}  # UX-1663: counted again from the rows of the file read now
 
     @property
     def holds(self) -> dict[tuple, list[tuple[int, int, str, str]]]:
-        """Each key's open `(seq, tokens, tool, element)`, oldest first."""
+        """Each key's open `(seq, tokens, tool, element, fifo)`, oldest first."""
         return {key: opened.holds() for key, opened in self._open.items()}
 
     def _state(self) -> tuple:
         """What a `_restart` after `_restore` keeps: the holders it forgets, the lines lost (UX-1584: the holds it
         drops are never copied)."""
-        return dict(self.outstanding), self.malformed
+        return dict(self.outstanding), self.malformed, dict(self.acquired), dict(self.released)
 
     def _restore(self, state: tuple) -> None:
-        self.outstanding, self.malformed = state
+        self.outstanding, self.malformed, self.acquired, self.released = state
 
     def _take(self, carry: list[bytes], chunk: bytes) -> None:
         """Apply the complete rows of `carry` and `chunk`; a half-written last row waits for its newline in `carry`.
@@ -233,11 +236,18 @@ class _HolderTail:
             tokens = int(row["tokens"]) if event == "acquire" or relay and event == "release" else 0
             opened = self._open.get(key)
             if event == "acquire":
-                hold = (self.acquires + 1, tokens, row["tool"], str(row.get("element") or ""))
+                fifo = str(row.get("fifo") or "")  # UX-1721: the FIFO it read, which places an untagged hold
+                hold = (self.acquires + 1, tokens, row["tool"], str(row.get("element") or ""), fifo)
                 self.acquires += 1
+                self.acquired[hold[3:5]] = self.acquired.get(hold[3:5], 0) + tokens
                 (opened or self._open.setdefault(key, _Open())).add(hold)  # UX-1552: a reused key keeps its earlier
             elif event == "release" and opened:  # a release closes the newest acquire alone
-                _less_newest(opened, tokens) if relay else opened.drop(opened.newest())  # UX-1543: one token each
+                newest = opened.newest()
+                taken = _less_newest(opened, tokens) if relay else [(newest, newest[1])]  # UX-1543: one token each
+                if not relay:
+                    opened.drop(newest)
+                for hold, held in taken:  # UX-1663: what each element's holds gave back, by the FIFO read (UX-1721)
+                    self.released[hold[3:5]] = self.released.get(hold[3:5], 0) + held
             elif event in ("leaked", "closed") and opened:
                 if not _closing(opened, row, event):
                     return
@@ -282,12 +292,12 @@ class _HolderTail:
         if not mine:
             self._open.pop(key, None)
             if landed < owed:
-                self._open.setdefault(key, _Open()).add((0, owed - landed, tool, ""))
+                self._open.setdefault(key, _Open()).add((0, owed - landed, tool, "", ""))
             self._sync(key)
             return {}
         closes = self.close(key, mine)
         if landed < owed:  # the element's every hold closed: the rest owed is its only one
-            self._open.setdefault(key, _Open()).add((mine[-1][0], owed - landed, tool, mine[-1][3]))
+            self._open.setdefault(key, _Open()).add((mine[-1][0], owed - landed, tool, *mine[-1][3:]))
             self._sync(key)
         return closes
 
@@ -309,7 +319,7 @@ def _closing(opened: _Open, row: dict, event: str) -> bool:
     for hold in closed:
         opened.drop(hold)
     if closed and short:  # older than every hold its scope keeps: first among its element's
-        opened.add((closed[-1][0], short, closed[-1][2], closed[-1][3]), oldest=True)
+        opened.add((closed[-1][0], short, *closed[-1][2:]), oldest=True)
     return bool(closed)
 
 
@@ -333,14 +343,17 @@ def _covered(holds: Iterable, reach: int, tokens: object) -> list:
     return taken
 
 
-def _less_newest(opened: _Open, tokens: int) -> None:
-    """`tokens` taken from `opened`'s newest holds first."""
+def _less_newest(opened: _Open, tokens: int) -> list:
+    """`tokens` taken from `opened`'s newest holds first; each hold touched, with what it gave."""
+    taken = []
     while opened.of and tokens > 0:
-        seq, held, tool, element = newest = opened.newest()
+        seq, held, *rest = newest = opened.newest()
         opened.drop(newest)
         if held > tokens:
-            opened.add((seq, held - tokens, tool, element))  # its element's newest: back at the end
+            opened.add((seq, held - tokens, *rest))  # its element's newest: back at the end
+        taken.append((newest, min(held, tokens)))
         tokens -= held
+    return taken
 
 
 def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int, str]]:

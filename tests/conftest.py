@@ -318,6 +318,7 @@ KNOWN_SKIP_REASONS = {
         7,
     ),
     "bwrap not on PATH": ("the sandbox arm; the bst-* CI jobs provide bwrap and run it", 5),
+    "this host has no bwrap that runs": ("UX-1721's FIFO reading inside a sandbox; a host with bwrap runs it", 2),
     "bwrap/cc not both on PATH": ("the sandbox arm; the bst-* CI jobs provide bwrap and run it", 8),
     # `UX-405`'s shim guard reaches `install_bwrap_shim`, which writes a
     # shim that *falls back* to the real `bwrap` and refuses when there

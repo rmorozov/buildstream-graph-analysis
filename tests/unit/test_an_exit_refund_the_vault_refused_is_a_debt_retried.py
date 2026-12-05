@@ -77,7 +77,7 @@ def test_an_unpaid_debt_never_reads_balanced(tmp_path, monkeypatch):
     pc, broker, vault, ledger = _books(tmp_path)
     real = _io._put_tokens
     jobserver_harness.patch_actors(
-        monkeypatch, "_put_tokens", lambda fd, n: _io.Put(n, 0) if fd == vault else real(fd, n)
+        monkeypatch, "_put_tokens", lambda fd, n, *owner: _io.Put(n, 0) if fd == vault else real(fd, n, *owner)
     )
     broker.note_done("a.bst")
     broker.tick()

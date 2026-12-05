@@ -1,13 +1,14 @@
-# Round 197 - the hook lane of the jobserver follow-ups: three rows closed, three filed
+# Round 197 - the hook lane of the jobserver follow-ups: nine rows closed, eleven filed
 
 Run on 2026-12-04 on `claude/project-thread-8fuq25` (base `main` at `02686548f`). The merge steward fixed the
-round at 197 and the ids at UX-1740..UX-1749; UX-1740..UX-1742 and UX-1747 were used. The gate (`make push-check`) and the push are the
+round at 197 and the ids at UX-1740..UX-1749; UX-1740..UX-1742 and UX-1747 were used, then UX-1780..UX-1787 for the breaker on `5abfc2df`. The gate (`make push-check`) and the push are the
 session's; the steward catches up and merges.
 
 ```text
-closed        UX-1613 UX-1620 UX-1747 (three rows)
-open          none of this lane's
+closed        UX-1613 UX-1620 UX-1747 UX-1780..UX-1785 (nine rows)
+open          UX-1786 UX-1787 (pre-existing)
 filed         UX-1740 UX-1741 UX-1742 (the steward's deep breaker, pre-existing)
+filed         UX-1780..UX-1787 (the steward's breaker on `5abfc2df`: six regressions, two pre-existing)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -18,6 +19,8 @@ index         derived: `dev_close_task.py --counts` (printed, not committed)
 - `UX-1620` - the destructor writes END only in the process the constructor ran in.
 - `UX-1747` - whether a process takes the window rests on the page its owner marked, `kcmp`, or else its own
   parent chain, never a thread state or a size another thread changes (the steward's red on PR 384).
+- `UX-1780`..`UX-1785` - `5abfc2df`'s `statm` test's six regressions, gone with it; each repro is a guard, run 20
+  times inside one test where it races, and 100 runs of the file held.
 
 ## Breaker
 

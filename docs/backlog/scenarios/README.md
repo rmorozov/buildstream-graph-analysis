@@ -84,6 +84,7 @@ task file, which is the only place it ever lived twice.
 | UX-1711 | [a MAKEFLAGS assignment make expands hides a width the wrapper cannot read](UX-1711-a-makeflags-assignment-make-expands-hides-a-width-the-wrapper-cannot-read.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1712 | [bash 5.2 reads past an invalid UTF-8 string in a wrapper's pattern match](UX-1712-bash-5-2-reads-past-an-invalid-utf-8-string-in-a-wrappers-pattern-match.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1713 | [dash reads a response file of tens of thousands of words in quadratic time](UX-1713-dash-reads-a-response-file-of-tens-of-thousands-of-words-in-quadratic-time.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1714 | [bga_json is quadratic in the count of tabs, newlines and five other controls](UX-1714-bga-json-is-quadratic-in-the-count-of-tabs-newlines-and-five-other-controls.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1721 | [a sandbox's exit refund cannot attribute an untagged namespaced hold](UX-1721-a-sandboxs-exit-refund-cannot-attribute-an-untagged-namespaced-hold.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1722 | [a wrapper audit's shortfall leaves the two readers apart](UX-1722-a-wrapper-audits-shortfall-leaves-the-two-readers-apart.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1723 | [a stop audit that cannot read the ledger lets the controller book a dead holder live](UX-1723-a-stop-audit-that-cannot-read-the-ledger-lets-the-controller-book-a-dead-holder-live.md) | capture | Medium | R4 | 🔴 Not Started |

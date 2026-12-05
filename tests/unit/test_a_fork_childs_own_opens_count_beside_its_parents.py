@@ -243,7 +243,9 @@ def test_a_fork_child_that_vforks_first_keeps_its_own_opens_under_an_address_spa
     for name in ("r1", "c1", "c2", "c3"):
         (tmp_path / name).write_text("")
     argv = [program, "vforked", "exec"]
-    run = subprocess.run(argv, env=env, cwd=tmp_path, check=True, capture_output=True, text=True, preexec_fn=_under_900_mb)
+    run = subprocess.run(
+        argv, env=env, cwd=tmp_path, check=True, capture_output=True, text=True, preexec_fn=_under_900_mb
+    )
     child = re.search(r"child=(\d+)", run.stdout).group(1)
 
     assert tracer.parse_open_records(log.read_text())["f.bst"]["relative_by_pid"].get(child) == 2, log.read_text()

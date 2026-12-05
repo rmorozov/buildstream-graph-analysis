@@ -1,5 +1,7 @@
 """UX-1649: a signal at any check point of `_teardown_signals` or `_signals_held` - one there, a storm from there,
-seeded 2-4 - on the main thread or taken by another, leaves the caller's own mask as it was."""
+seeded 2-4 - on the main thread or taken by another, leaves the caller's own mask as it was. UX-1700: under SIGINT
+each deferred signal ends on the caller's own handler, and under 1-4 mixed hits; under a storm of all three - on
+the main thread for `_teardown_signals`, either for `_signals_held` - a handler left in place reaches the caller's."""
 
 import signal
 import sys
@@ -67,4 +69,42 @@ def test_a_signal_at_any_check_point_leaves_the_callers_mask(caller, region, sig
         return None if mask == caller else f"mask {sorted(sig.name for sig in mask)}"
 
     wrong = checkpoint_walk.walk(region, judge, sigs)
+    assert not wrong, f"{len(wrong)} runs: {wrong[:5]}"
+
+
+@pytest.mark.parametrize("region", [_teardown, _held], ids=["teardown_signals", "signals_held"])
+@pytest.mark.parametrize(("sigs", "storms"), [((signal.SIGINT,), True), (_DEFERRED, False)], ids=["sigint", "mixed"])
+def test_each_deferred_signal_ends_on_the_callers_handler(caller, region, sigs, storms):
+    def judge(_mode, _plan, _raised):
+        left = _left(caller)
+        wrong = [sig.name for sig in _DEFERRED if left[sig] is not _callers]
+        return f"not the caller's: {wrong}" if wrong else None
+
+    wrong = checkpoint_walk.walk(region, judge, sigs, storms)  # a storm of all three: UX-1700's Outcome
+    assert not wrong, f"{len(wrong)} runs: {wrong[:5]}"
+
+
+def _swallows(sig, handler) -> bool:
+    """A handler a cut restore left in place, sent `sig`: does it fail to reach the caller's own?"""
+    if handler is _callers:
+        return False
+    try:
+        handler(sig, None)
+    except KeyboardInterrupt:
+        return False
+    return True
+
+
+@pytest.mark.parametrize(
+    ("region", "modes"),
+    [(_teardown, ("main",)), (_held, checkpoint_walk.MODES)],
+    ids=["teardown_signals", "signals_held"],
+)
+def test_a_storm_of_all_three_leaves_no_handler_that_swallows_a_signal(caller, region, modes):
+    def judge(_mode, _plan, _raised):
+        left = _left(caller)
+        wrong = [sig.name for sig in _DEFERRED if _swallows(sig, left[sig])]
+        return f"swallowed: {wrong}" if wrong else None
+
+    wrong = checkpoint_walk.walk(region, judge, _DEFERRED, modes=modes)  # a cut restore forwards, once closed
     assert not wrong, f"{len(wrong)} runs: {wrong[:5]}"

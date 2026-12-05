@@ -127,11 +127,15 @@ def points(region: Callable[[], object]) -> int:
     return len(seen)
 
 
-def plans(total: int, sigs: tuple, seeds: int = 20) -> Iterator[tuple[str, Callable[[int], Optional[int]]]]:
-    """Each point once; a storm from each point on; `seeds` runs of 2-4 points. The signal cycles through `sigs`."""
+def plans(
+    total: int, sigs: tuple, storms: bool = True, seeds: int = 20
+) -> Iterator[tuple[str, Callable[[int], Optional[int]]]]:
+    """Each of `sigs` at each point; a storm cycling through them from each point on; `seeds` runs of 2-4 points."""
     for at in range(1, total + 1):
-        yield f"one at {at}", lambda n, at=at: sigs[at % len(sigs)] if n == at else None
-        yield f"storm from {at}", lambda n, at=at: sigs[n % len(sigs)] if n >= at else None
+        for sig in sigs:
+            yield f"one {signal.Signals(sig).name} at {at}", lambda n, at=at, sig=sig: sig if n == at else None
+        if storms:
+            yield f"storm from {at}", lambda n, at=at: sigs[n % len(sigs)] if n >= at else None
     for seed in range(seeds):
         rng = random.Random(seed)
         chosen = {at: rng.choice(sigs) for at in rng.sample(range(1, total + 1), rng.randint(2, min(4, total)))}
@@ -139,13 +143,17 @@ def plans(total: int, sigs: tuple, seeds: int = 20) -> Iterator[tuple[str, Calla
 
 
 def walk(
-    region: Callable[[], object], judge: Callable[[str, str, Optional[BaseException]], Optional[str]], sigs: tuple
+    region: Callable[[], object],
+    judge: Callable[[str, str, Optional[BaseException]], Optional[str]],
+    sigs: tuple,
+    storms: bool = True,
+    modes: tuple = MODES,
 ) -> list[str]:
     """`judge(mode, plan, raised)` after every planned run in each mode; what it complained of, prefixed by the run."""
     total, wrong = points(region), []
     assert total, "the region passed no check point: the walk would read nothing"
-    for mode in MODES:
-        for name, hits in plans(total, sigs):
+    for mode in modes:
+        for name, hits in plans(total, sigs, storms):
             complaint = judge(mode, name, run(region, hits, mode))
             if complaint:
                 wrong.append(f"{mode} {name}: {complaint}")

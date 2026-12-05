@@ -103,21 +103,22 @@ def _teardown_signals():
 
 
 def _given_back(guard: _Interrupts, owner: bool) -> None:
-    """Each handler restored; the mask went back at the swap's end. A mask blocks this thread only, so a restore
-    another thread's signal cuts short leaves a handler that forwards."""
+    """Each handler restored while `_on` still records, SIGINT last, a cut restore run again; then `closed`, so one
+    a cut left in place forwards. The mask went back at the swap's end."""
     if not owner:
         return
-    guard.closed = True
-
-    def restore():
-        for sig, handler in guard.saved.items():
-            signal.signal(sig, handler)
-
+    order = sorted(guard.saved, key=lambda sig: sig == signal.SIGINT)  # UX-1700: a pending one runs under `_on`
     late = None
     try:
-        restore()
-    except BaseException as raised:  # what it left in place forwards; the mask went back first
-        late = raised
+        for _ in range(_TRIES):
+            try:
+                for sig in order:
+                    signal.signal(sig, guard.saved[sig])
+                break
+            except BaseException as raised:
+                late = late or raised
+    finally:
+        guard.closed = True
     if guard.pending:  # one: each later interrupt would cut the caller's own cleanup; a TERM outranks
         signal.raise_signal(signal.SIGTERM if signal.SIGTERM in guard.pending else guard.pending[0])
     if late is not None:

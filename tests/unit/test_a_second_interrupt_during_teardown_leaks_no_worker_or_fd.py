@@ -9,7 +9,6 @@ import os
 import signal
 import stat
 import threading
-import time
 
 import pytest
 
@@ -186,27 +185,6 @@ def test_a_signal_at_the_guards_own_entry_still_waits_for_the_teardown(tmp_path,
     assert not _fifo_fds() - before, "the teardown ran before the entry's interrupt was raised"
 
 
-def test_a_signal_during_the_handler_restore_leaves_no_handler_swapped(monkeypatch):
-    real, previous = signal.signal, signal.getsignal(signal.SIGTERM)
-
-    def restore(sig, handler):
-        given = real(sig, handler)
-        if sig == signal.SIGINT and handler is signal.default_int_handler:
-            os.kill(os.getpid(), signal.SIGINT)  # lands before SIGTERM's handler is given back, unless masked
-        return given
-
-    real(signal.SIGTERM, _as_the_tracer_does)
-    try:
-        with pytest.raises(KeyboardInterrupt), shutdown._teardown_signals():
-            monkeypatch.setattr(signal, "signal", restore)
-        with pytest.raises(KeyboardInterrupt):
-            os.kill(os.getpid(), signal.SIGTERM)  # a TERM after the guard reaches the tracer's handler
-            for _ in range(100):
-                time.sleep(0.001)
-    finally:
-        real(signal.SIGTERM, previous)
-
-
 def test_an_entry_interrupt_outranks_an_error_the_block_raises(monkeypatch):
     real, calls = signal.pthread_sigmask, []
 
@@ -250,26 +228,3 @@ def test_an_early_interrupt_outranks_an_error_the_retried_close_raises(tmp_path,
     with pytest.raises(KeyboardInterrupt), Pool(_spec(tmp_path)):
         monkeypatch.setattr(lifecycle, "_teardown_signals", guard)
         monkeypatch.setattr(Pool, "_unlink", unlink)
-
-
-def test_a_signal_another_thread_took_during_the_restore_still_restores_everything(monkeypatch):
-    real, previous, raised = signal.signal, signal.getsignal(signal.SIGTERM), []
-
-    def restore(sig, handler):
-        given = real(sig, handler)
-        if sig == signal.SIGINT and handler is signal.default_int_handler and not raised:
-            raised.append(True)  # a worker thread, unmasked, took the SIGINT: its handler runs here anyway
-            raise KeyboardInterrupt
-        return given
-
-    real(signal.SIGTERM, _as_the_tracer_does)
-    try:
-        with pytest.raises(KeyboardInterrupt), shutdown._teardown_signals():
-            monkeypatch.setattr(signal, "signal", restore)
-        assert not set(shutdown._DEFERRED) & signal.pthread_sigmask(signal.SIG_BLOCK, []), "the mask given back"
-        with pytest.raises(KeyboardInterrupt):
-            os.kill(os.getpid(), signal.SIGTERM)  # a TERM after the guard reaches the tracer's handler
-            for _ in range(100):
-                time.sleep(0.001)
-    finally:
-        real(signal.SIGTERM, previous)

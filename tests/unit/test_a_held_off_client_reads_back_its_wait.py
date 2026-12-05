@@ -476,13 +476,15 @@ def test_a_relays_refused_row_keeps_its_wait_running(tmp_path, helper):
         seen = time.monotonic()
         while time.monotonic() < seen + REFILL_S:
             time.sleep(0.002)
+        removed = time.monotonic()
         ledger.rmdir()  # the next row creates the file and lands
         held = time.monotonic() - seen
         assert proc.wait(timeout=10) == 0
     finally:
         os.close(fd)
     row = _acquire(read_jobserver_ledger(str(ledger)))
-    assert held <= row["wait_s"] <= held + POLL_S, (held, row)
+    # The relay stamps the row before its open succeeds; a preempted test reads `held` later: floor on the rmdir.
+    assert removed - seen - POLL_S <= row["wait_s"] <= held + POLL_S, (removed - seen, held, row)
 
 
 def _acq(wait, got=2, want=2, element="e.bst", **extra):

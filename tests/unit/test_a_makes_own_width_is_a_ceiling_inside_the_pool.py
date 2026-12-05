@@ -193,6 +193,15 @@ def _open(rows):
     return sum(r["tokens"] if r["event"] == "acquire" else -r["tokens"] for r in rows if r["tool"] == "make-relay")
 
 
+def _held_top(rows):
+    """The most tokens the relay held at once, by its own rows."""
+    held = top = 0
+    for r in _relayed(rows):
+        held += r["tokens"] if r["event"] == "acquire" else -r["tokens"]
+        top = max(top, held)
+    return top
+
+
 def _balanced(rows, vault, width):
     assert sorted(vault) == sorted(SEED), f"the vault's own bytes, back: {vault!r}"
     assert rows and {r["tool"] for r in rows} == {"make-relay"}, f"only the relay writes: {rows}"
@@ -265,9 +274,11 @@ def test_a_sigkilled_relay_leaves_open_rows_the_audit_refunds(tmp_path, helper, 
 
 @pytest.mark.parametrize("gate", ["green", None])
 def test_adaptive_borrows_past_n_under_an_idle_parent_and_a_fresh_green_gate_or_none(tmp_path, helper, make44, gate):
-    """No gate named is no controller (`--jobserver-pool fixed`): the pool alone caps, idle tokens are borrowed."""
-    peak, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode="adaptive", gate=gate)
-    assert peak > 2, f"{peak}: adaptive held -j2 with three idle tokens and the gate {gate}"
+    """No gate named is no controller (`--jobserver-pool fixed`): the pool alone caps, idle tokens are borrowed.
+    UX-1666: read from the relay's rows - the width peak can stay 2 with all three borrowed, one job's wrapper
+    taking make's second slot as its own thread."""
+    _, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode="adaptive", gate=gate)
+    assert _held_top(rows) > 1, f"adaptive held -j2's one token with three idle and the gate {gate}: {rows}"
     _balanced(rows, vault, 2)
 
 
@@ -275,6 +286,7 @@ def test_adaptive_borrows_past_n_under_an_idle_parent_and_a_fresh_green_gate_or_
 def test_adaptive_holds_n_while_a_named_gate_is_not_fresh_and_green(tmp_path, helper, make44, gate):
     peak, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode="adaptive", gate=gate)
     assert peak == 2, f"{peak} at once under -j2 with the gate {gate}"
+    assert _held_top(rows) == 1, f"the relay borrowed with the gate {gate}: {rows}"
     _balanced(rows, vault, 2)
 
 

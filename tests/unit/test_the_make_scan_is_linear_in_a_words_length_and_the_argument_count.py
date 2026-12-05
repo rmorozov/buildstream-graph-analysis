@@ -1,4 +1,4 @@
-"""UX-1562: `bga_make_scan` reads a word and an argument list in linear time, under dash and bash.
+"""UX-1562: `bga_make_scan` reads a word, an argument list and a MAKEFLAGS assignment in linear time, dash and bash.
 
 A 131000-letter cluster and 32000 `-j8` arguments finish inside a bound set from the first measured run (cluster:
 dash 0.011 s, bash 0.10 s; arguments: dash 0.28 s, bash 2.56 s, 1.0 s of it bash sourcing the file under 32000
@@ -74,4 +74,18 @@ def test_32000_words_past_a_double_dash_are_read_inside_their_bound(shell):
     small, _ = _timed(shell, REFS, ["-j8", "--", *["t"] * 8000], bound={"dash": 10, "bash": 40}[shell])
     took, found = _timed(shell, REFS, ["-j8", "--", *["t"] * 32000], bound={"dash": 10, "bash": 40}[shell])
     assert found == "8|32001", (took, found)
+    assert took < 8 * max(small, 0.05), (small, took)
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_40000_word_makeflags_assignment_is_rewritten_in_linear_time(shell):
+    """UX-1668: a command-line `MAKEFLAGS=` whose -j is dropped is rewritten word by word; a per-word append was 10.8x."""
+    script = SRC + ' bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|%s" "$bga_mw" "${1%% *}"'
+
+    def assignment(n):
+        return _timed(shell, script, ["MAKEFLAGS=-j8 " + " ".join(["-k"] * n)], bound={"dash": 10, "bash": 40}[shell])
+
+    small, _ = assignment(10000)
+    took, found = assignment(40000)
+    assert found == "8|MAKEFLAGS=-k", (took, found)
     assert took < 8 * max(small, 0.05), (small, took)

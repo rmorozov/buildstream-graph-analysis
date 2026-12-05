@@ -35,13 +35,15 @@ TARGET = re.compile(
 QUOTERS = {"echo", "printf", "git", "grep", "rg"}
 #: A quoted word is read as a command only where one of these runs in the segment.
 SHELLS = {"sh", "bash", "dash", "zsh", "eval"}
+#: Commands that run words they read; a printing command beside one is not exempt.
+EXECUTORS = SHELLS | {"xargs", "parallel", "source", "."}
 
 
 def merge_targets(command):
     """Every PR a merge in `command` names, in order (UNRESOLVED for one naming none). Fails closed: a
     `gh ... pr merge` anywhere in a segment counts (`if ...; then gh ...`), and so does one in a quoted word
-    when a shell or `eval` runs; a command that only prints its words is exempt unless a shell runs too. The
-    PUT method is read anywhere in the endpoint's own command."""
+    when an executor (a shell, `eval`, `xargs`) runs; a command that only prints its words is exempt unless
+    one runs too. The PUT method is read anywhere in the endpoint's own command."""
     command = without_heredocs(command).replace("\\\n", " ")  # a line continuation is one command
     words = tokens_of(command) or command.split()
     segments, segment = [], []
@@ -51,9 +53,9 @@ def merge_targets(command):
         elif segment:
             segments.append(segment)
             segment = []
-    # A shell that runs anywhere (`printf ... | bash`) runs what a printing command printed.
-    shell = any(not _quotes(seg) and any(w.rsplit("/", 1)[-1] in SHELLS for w in seg) for seg in segments)
-    return [pr for seg in segments for pr in _segment_targets(seg, shell)]
+    # An executor that runs (`| bash`, `| xargs gh api`) runs what a printing command printed.
+    executed = any(not _quotes(seg) and any(w.rsplit("/", 1)[-1] in EXECUTORS for w in seg) for seg in segments)
+    return [pr for seg in segments for pr in _segment_targets(seg, executed)]
 
 
 def _quotes(words):
@@ -62,8 +64,8 @@ def _quotes(words):
     return head.rsplit("/", 1)[-1] in QUOTERS
 
 
-def _segment_targets(words, shell):
-    if _quotes(words) and not shell:
+def _segment_targets(words, executed):
+    if _quotes(words) and not executed:
         return []
     targets = []
     found = next((TARGET.search(w.lstrip("/")) for w in words if TARGET.search(w.lstrip("/"))), None)
@@ -72,7 +74,7 @@ def _segment_targets(words, shell):
     for at, word in enumerate(words):
         if word.rsplit("/", 1)[-1] == "gh" and (pr := _pr_merge(words[at + 1 :])) is not None:
             targets.append(pr)
-        elif shell and any(c.isspace() for c in word):  # a command string: `sh -c '...'`, `eval '...'`
+        elif executed and any(c.isspace() for c in word):  # a command string: `sh -c '...'`, `eval '...'`
             targets.extend(merge_targets(word))
     return targets
 

@@ -41,7 +41,7 @@ naming a branch or no PR is refused until it names the number. The hook
 fails closed: `gh ... pr merge` anywhere in a command counts, and so does
 one in a quoted word where a shell or `eval` runs, unless the command
 only prints or records its words (`echo`, `printf`, `git`, `grep`) and
-no shell runs beside it. A
+no shell, `eval` or `xargs` runs beside it. A
 variable or an alias holding `gh`, the GraphQL mutation, the GitHub UI,
 the merge queue and a bot are not seen.
 

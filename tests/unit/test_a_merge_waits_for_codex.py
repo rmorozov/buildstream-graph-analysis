@@ -51,11 +51,17 @@ MERGES = (
     "for n in 1; do gh pr merge 362; done",
     "printf '%s ' gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge | bash",
     "echo 'gh pr merge 362' | sh",
+    "printf '%s\\n' -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge | xargs gh api",
     "bash -c 'gh pr merge 362 --squash'",
     "eval 'gh pr merge 362'",
     "gh api --method=put repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
 )
-UNNAMED = ("gh pr merge --squash", "gh pr merge claude/project-thread-x --auto", "echo 362 | xargs gh pr merge")
+UNNAMED = (
+    "gh pr merge --squash",
+    "gh pr merge claude/project-thread-x --auto",
+    "xargs gh pr merge < prs.txt",
+    "echo 362 | xargs -n1 gh pr merge",
+)
 OTHERS = (
     "gh api repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
     "gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/ccr/ready_for_review",

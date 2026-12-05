@@ -180,3 +180,4 @@ Derived by `tools/dev_round_register.py --write` from the committed union: every
 | 194 | 2026-12-04 |
 | 195 | 2026-12-05 |
 | 196 | 2026-12-04 |
+| 197 | 2026-12-04 |

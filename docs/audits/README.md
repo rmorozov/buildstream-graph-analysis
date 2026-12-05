@@ -176,6 +176,7 @@ The rounds themselves:
 [194](round-194.md) ·
 [195](round-195.md) ·
 [196](round-196.md) ·
+[197](round-197.md) ·
 [the guard census of round 64](guard-census-round-64.md)
 
 ## Case studies

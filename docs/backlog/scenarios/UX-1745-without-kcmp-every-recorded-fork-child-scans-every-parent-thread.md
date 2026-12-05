@@ -1,0 +1,29 @@
+# UX-1745: without kcmp, every fork child scans every parent thread
+
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-1743 | **Found by:** the steward's breaker re-pass on PR 380 (`3f7d8dcaf`), 2026-12-05 (`/mnt/project-files/steward-breaker-2026-12-04/brk380b/`), item 3 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Guard:** none — not started; the Acceptance Test names the guard to write
+
+## Motivation
+
+The no-kcmp fallback reads `/proc/<ppid>/task/*/stat` for every parent thread at a child's first record. 2000
+forks of a 1000-thread parent take 22.9 s against 15.5 s with `kcmp`, about 3.7 ms per child.
+
+## Decomposition
+
+surfaces: `tools/native_trace/hook.c` (`shares_parents_memory`)
+guards: none
+gap: the fallback's cost grows with the parent's thread count
+track: judgement; may vanish with `UX-1743`'s repair
+
+## Required Fix
+
+A child's first record costs no more than a bounded number of `/proc` reads, whatever the parent's thread count.
+
+## Out of Scope
+
+Hosts where `kcmp` answers.
+
+## Acceptance Test
+
+The 1000-thread recipe without `kcmp` reads within 10% of the `kcmp` wall. Mutation: the full scan restored (red).

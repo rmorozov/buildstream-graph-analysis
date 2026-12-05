@@ -185,6 +185,7 @@ static chdir_fn g_real_chdir = NULL;
 static fchdir_fn g_real_fchdir = NULL;
 
 static void write_open_record(void);
+static void own_window(void);
 
 /* UX-57: flush what has been recorded so far and start a new window.
  * The measured alternative was compression: front-coding the arena
@@ -299,6 +300,7 @@ static void record_open(const char *path) {
     if (!g_record_opens || path == NULL || path[0] == '\0') {
         return;
     }
+    own_window();
     char joined[PATH_MAX];
     char resolved[PATH_MAX];
     if (path[0] != '/') {
@@ -378,6 +380,10 @@ static void record_open(const char *path) {
  * which would be wrong. */
 static void record_openat(int dirfd, const char *path) {
     if (path != NULL && path[0] != '/' && dirfd != AT_FDCWD) {
+        if (!g_record_opens) {
+            return;
+        }
+        own_window();
         g_open_dirfd++;
         return;
     }
@@ -932,6 +938,15 @@ static unsigned keep_first_in_sandbox(void) {
  * have been killed. */
 /* UX-1550: this image's identity, new at each exec, a fork child's its parent's; never AT_RANDOM (the canary). */
 static uint64_t g_img = 0;
+/* UX-1613: the pid the window is recorded for; a fork child takes its own at its first record. */
+static pid_t g_open_pid = 0;
+#ifndef MADV_WIPEONFORK
+#define MADV_WIPEONFORK 18
+#endif
+/* One private page a fork child reads as zeros (Linux 4.14); NULL without it, and a pid comparison stands in. */
+static volatile int *g_mark = NULL;
+enum { MARK_PROCESS, MARK_WINDOW };
+static uint64_t fresh_img(void);
 /* The counters as the last record said them: a count-only open (a dirfd, a dropped path) is a record's news too. */
 static unsigned g_open_said[3];
 
@@ -944,11 +959,12 @@ static void write_open_record(void) {
     if (!g_record_opens || g_trace_log == NULL || !opens_pending()) {
         return;
     }
+    /* Held to the end: a signal handler's open meanwhile must not take a new identity under this record. */
     int outer = g_in_hook;
     g_in_hook = 1;
     int fd = open(g_trace_log, O_WRONLY | O_APPEND | O_CREAT, 0644);
-    g_in_hook = outer;
     if (fd < 0) {
+        g_in_hook = outer;
         return;
     }
     /* After the open, so a failed open marks nothing seen; the header goes
@@ -965,7 +981,7 @@ static void write_open_record(void) {
     int n = snprintf(header, sizeof(header),
                      "OPENS pid=%d element=%s inv=%s unique=%u dropped=%u"
                      " part=%u relative=%u dirfd=%u img=%016" PRIx64 "\n",
-                     (int)g_pid, g_element ? g_element : "unknown",
+                     (int)g_open_pid, g_element ? g_element : "unknown",
                      g_invocation ? g_invocation : "none",
                      g_open_unique, dropped, g_open_part, relative, dirfd, g_img);
     if (n > 0 && (size_t)n < sizeof(header)) {
@@ -981,12 +997,131 @@ static void write_open_record(void) {
         (void)w;
     }
     close(fd);
+    g_in_hook = outer;
+}
+
+/* UX-1613: a fork child's first record writes the window it copied under the identity it copied, then takes its
+ * own; a window is always written under the identity it was recorded under. A forked page reads 0 (WIPEONFORK). */
+#ifndef KCMP_VM
+#define KCMP_VM 1
+#endif
+/* 1 when the parent's task <tid> waits in vfork for this process: in state D (a vfork caller waits there until its
+ * child execs or exits) with this pid among its own children; 0 when not, -1 when its stat cannot be read. */
+static int task_waits_for_me(pid_t parent, const char *tid) {
+    char path[96], text[512];
+    snprintf(path, sizeof(path), "/proc/%d/task/%s/stat", (int)parent, tid);
+    int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return -1;
+    }
+    ssize_t n = read(fd, text, sizeof(text) - 1);
+    close(fd);
+    char *state = n > 0 ? (text[n] = '\0', strrchr(text, ')')) : NULL;
+    if (state == NULL || state[1] != ' ' || state[2] == '\0') {
+        return -1;
+    }
+    if (state[2] != 'D') {
+        return 0;
+    }
+    /* A thread in D for another reason, or another thread's vfork, is not this child's: its children say whose. */
+    snprintf(path, sizeof(path), "/proc/%d/task/%s/children", (int)parent, tid);
+    fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return 1; /* no CONFIG_PROC_CHILDREN: a thread in D may be this child's caller */
+    }
+    char me[24], list[4096 + 3];
+    snprintf(me, sizeof(me), " %d ", (int)syscall(SYS_getpid));
+    list[0] = ' ';
+    n = read(fd, list + 1, sizeof(list) - 3);
+    close(fd);
+    if (n < 0 || (size_t)n >= sizeof(list) - 3) {
+        return 1; /* unreadable or longer than the buffer: keep the cautious answer */
+    }
+    list[n + 1] = ' '; /* the kernel ends each pid with a space; this one bounds a list that does not */
+    list[n + 2] = '\0';
+    if (strstr(list, me) != NULL) {
+        return 1;
+    }
+    return 0;
+}
+
+/* 1 when this process shares its parent's memory (a vfork child), 0 when not, -1 when nothing can say. kcmp first;
+ * without it (no CONFIG_CHECKPOINT_RESTORE, gVisor) the parent's threads: the vfork caller need not be the leader, so
+ * each thread is read. No malloc: a vfork child shares the heap. */
+static int shares_parents_memory(void) {
+    int saved = errno, shares = -1;
+    pid_t parent = getppid();
+#if defined(SYS_kcmp) && !defined(HOOK_NO_KCMP) /* a test builds the kcmp-less host's fallback */
+    long same = syscall(SYS_kcmp, (pid_t)syscall(SYS_getpid), parent, KCMP_VM, 0UL, 0UL);
+    shares = same == 0 ? 1 : same > 0 ? 0 : -1;
+#endif
+    if (shares < 0 && parent > 0) {
+        char path[48];
+        snprintf(path, sizeof(path), "/proc/%d/task", (int)parent);
+        int dir = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (dir >= 0) {
+            char buf[4096];
+            long n;
+            int seen = 0, waits = 0;
+            while (!waits && (n = syscall(SYS_getdents64, dir, buf, sizeof(buf))) > 0) {
+                for (long at = 0; at < n && !waits;) {
+                    struct {
+                        uint64_t ino;
+                        int64_t off;
+                        unsigned short reclen;
+                        unsigned char type;
+                        char name[];
+                    } *entry = (void *)(buf + at);
+                    at += entry->reclen;
+                    if (entry->name[0] >= '0' && entry->name[0] <= '9') {
+                        int state = task_waits_for_me(parent, entry->name);
+                        seen |= state >= 0;
+                        waits = state == 1;
+                    }
+                }
+            }
+            close(dir);
+            shares = waits ? 1 : seen ? 0 : -1;
+        }
+    }
+    errno = saved;
+    return shares;
+}
+
+/* A fork child that has not taken its window: never a vfork child, whose window is its parent's memory, written
+ * meanwhile by the parent's other threads. With the page, an intact one is the owner's or a vfork child's. */
+static int forked_unowned(void) {
+    if (g_mark != NULL) {
+        return g_mark[MARK_WINDOW] == 0 && shares_parents_memory() != 1;
+    }
+    return syscall(SYS_getpid) != g_open_pid && shares_parents_memory() == 0;
+}
+
+static void own_window(void) {
+    while (forked_unowned()) {
+        int saved = errno; /* a failed write of the copy must not show through the program's open */
+        flush_open_window();
+        errno = saved;
+        g_open_part = 0;
+        g_open_dropped = g_open_relative = g_open_dirfd = 0;
+        g_open_said[0] = g_open_said[1] = g_open_said[2] = 0;
+        g_img = fresh_img();
+        g_open_pid = (pid_t)syscall(SYS_getpid);
+        if (g_mark != NULL) {
+            g_mark[MARK_WINDOW] = 1;
+        }
+    }
+}
+
+/* 1 in the process the constructor ran in, or in the window's owner: neither a fork child nor a vfork child. */
+static int is_mine(int which, pid_t pid) {
+    return (g_mark == NULL || g_mark[which] != 0) && syscall(SYS_getpid) == pid;
 }
 
 /* UX-1550: an exec replaces the image before the destructor runs, so the opens so far are written first and the
  * window emptied (a failed exec writes none twice). A vfork or fork child is not the arena's owner: skipped. */
 static void write_opens_before_exec(void) {
-    if (opens_pending() && getpid() == g_pid) {
+    if (opens_pending() && is_mine(MARK_WINDOW, g_open_pid)) {
         flush_open_window();
     }
 }
@@ -1116,7 +1251,17 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     const char *opens = getenv("BST_TRACE_OPENS");
     g_record_opens = (opens != NULL && opens[0] != '\0');
     g_pid = getpid();
+    g_open_pid = g_pid;
     g_img = fresh_img();
+#ifndef HOOK_PID_ONLY /* a test builds the pre-4.14 kernel's fallback */
+    void *page = mmap(NULL, (size_t)sysconf(_SC_PAGESIZE), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (page != MAP_FAILED && madvise(page, (size_t)sysconf(_SC_PAGESIZE), MADV_WIPEONFORK) == 0) {
+        g_mark = (volatile int *)page;
+        g_mark[MARK_PROCESS] = g_mark[MARK_WINDOW] = 1;
+    } else if (page != MAP_FAILED) {
+        munmap(page, (size_t)sysconf(_SC_PAGESIZE));
+    }
+#endif
     /* UX-1360: the binary this process runs is a read of whatever staged it - execve opens it in the kernel. */
     if (g_record_opens) {
         char exe[PATH_MAX];
@@ -1134,6 +1279,8 @@ __attribute__((constructor)) static void bst_trace_start(void) {
 }
 
 __attribute__((destructor)) static void bst_trace_end(void) {
-    write_trace_line("END", monotonic_seconds(), 1);
+    if (is_mine(MARK_PROCESS, g_pid)) { /* UX-1620: a fork child that exits has no START, so writes no END */
+        write_trace_line("END", monotonic_seconds(), 1);
+    }
     write_open_record();
 }

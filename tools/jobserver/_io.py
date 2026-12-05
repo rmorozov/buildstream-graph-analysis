@@ -2,6 +2,7 @@
 plan/PSI/meminfo readers and the worker-loop guard. Stdlib and its siblings only.
 """
 
+import _signal
 import array
 import bisect
 import contextlib
@@ -242,6 +243,23 @@ def _count_tokens(fd: int) -> Optional[int]:
 
 
 _HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # the signals a Python handler turns into raises
+_RESTORE_TRIES = 3  # a restore a raise cut short is run again this many times
+
+
+class _Held:
+    """UX-1700: one `_signals_held` block's signals, recorded until `closed`; then each goes to the handler it
+    replaced, so a restore a raise cut short leaves no handler that swallows one."""
+
+    def __init__(self):
+        self.held: list = []
+        self.saved: dict = {}
+        self.closed = False
+
+    def _on(self, signum, frame):
+        if self.closed:
+            self.saved[signum](signum, frame)
+            return
+        self.held.append(signum)
 
 
 @contextlib.contextmanager
@@ -251,27 +269,35 @@ def _signals_held():
     if threading.current_thread() is not threading.main_thread():
         yield
         return
-    held, saved = [], {}
-    before = signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+    block = _Held()
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, [])
     try:
-        for sig in _HELD:
-            handler = signal.getsignal(sig)
-            if callable(handler):
-                saved[sig] = handler  # kept before the swap, so the restore below never loses it
-                signal.signal(sig, lambda signum, _frame: held.append(signum))
-    finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, before)
-    try:
+        try:
+            _signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+            for sig in _HELD:
+                handler = signal.getsignal(sig)
+                if callable(handler):
+                    block.saved[sig] = handler  # kept before the swap, so the restore below never loses it
+                    signal.signal(sig, block._on)
+        finally:
+            _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # UX-1649: a C call, no check point before it
         yield
     finally:
-        signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+        late = None
         try:
-            for sig, handler in saved.items():
-                signal.signal(sig, handler)
+            for _ in range(_RESTORE_TRIES):  # UX-1700: SIGINT last, so one pending as the others go back is recorded
+                try:
+                    for sig in sorted(block.saved, key=lambda sig: sig == signal.SIGINT):
+                        signal.signal(sig, block.saved[sig])
+                    break
+                except BaseException as raised:
+                    late = late or raised
         finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, before)
-        if held:
-            signal.raise_signal(signal.SIGTERM if signal.SIGTERM in held else held[0])
+            block.closed = True
+        if block.held:
+            signal.raise_signal(signal.SIGTERM if signal.SIGTERM in block.held else block.held[0])
+        if late is not None:
+            raise late
 
 
 def _send_home(owner, carried: Optional[int] = None) -> None:

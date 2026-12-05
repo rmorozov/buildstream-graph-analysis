@@ -81,9 +81,9 @@ def test_1535_a_second_interrupt_inside_close_still_closes_every_fd(tmp_path, mo
 def test_1535_a_second_interrupt_in_stops_handler_still_stops_the_worker(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, "UX-1535")
 
-    def twice(actor):  # a double Ctrl-C: the controller's own `_stop.set()`, then the handler's set of it
+    def twice(actor):  # a double Ctrl-C: the controller's join (UX-1701 sets `_stop` first), then the handler's set
         handler = actor.site == "set" and actor.frame.f_code.co_qualname == "_completed"
-        first = actor.site == "set" and actor.inside("PoolController.stop")
+        first = actor.site == "join" and actor.inside("PoolController.stop")
         return "interrupt" if (first or handler) and len(harness.interrupts) < 2 else None
 
     harness.stop(fault=twice)

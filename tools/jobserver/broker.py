@@ -388,6 +388,12 @@ class Broker:
         """UX-1721: `_holder_element`'s sandbox, else the one whose proxy FIFO the hold's row says it read."""
         return self._holder_element(key, hold[3], self.pid_to_element) or self._fifo_of.get(hold[4])
 
+    def _fifo_owner(self, holders: _HolderTail, key: tuple, own: str) -> Optional[str]:
+        """UX-1721: an untagged group's sandbox by the proxy FIFO each of its holds read - one for all, else None."""
+        group = [] if own else next((group for group in holders.scopes(key) if not group[-1][3]), [])
+        owners = {self._fifo_of.get(hold[4]) for hold in group}
+        return owners.pop() if len(owners) == 1 else None
+
     def _untagged(self, holders: _HolderTail, key: tuple) -> list:
         """UX-1721: the key's untagged holds, oldest first, in runs of one owner up to the first one not exiting -
         every reader closes an `of ""` row's holds oldest first, so none closes behind a live sandbox's."""
@@ -448,7 +454,8 @@ class Broker:
         for key, tool, tokens, own in _gone_holders(holders):
             pid = key[0]
             element = self._holder_element(key, own, pid_to_element)
-            if element is None and _namespace_unsure(key) or element in self._deferred:
+            owner = element or self._fifo_owner(holders, key, own)  # UX-1721: an untagged hold by the FIFO it read
+            if element is None and _namespace_unsure(key) or owner in self._deferred:
                 continue  # ownership ambiguous (UX-1451 review), or deferred (UX-1663): the exit refund pays it
             if not tokens:  # UX-1657: nothing to refund, but the hold is closed
                 self._log(_closed_empty(holders, key, tool, own) | {"element": element, "t": time.time()})

@@ -8,7 +8,7 @@ answered in its own commit.
 ```text
 closed        UX-1710 UX-1711 UX-1712 UX-1713 UX-1714 (five rows)
 open          none of this lane's
-filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1848 UX-1849 UX-1850 (UX-1845, UX-1847 filed and closed)
+filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1848 UX-1849 UX-1850 (UX-1845, UX-1847 filed and closed); UX-1790..UX-1795, architecture review 47
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -71,6 +71,11 @@ any model or effort read them. The breaker passes above are the round's only ind
 - `UX-1848` - a MAKEFLAGS value make expands to a width escapes the pool (main too).
 - `UX-1849` - a `-j1` beside a MAKEFLAGS append is no pin (main too).
 - `UX-1850` - a width past the relay's 999999 execs make untouched, and make hangs (main too).
+
+Architecture review 47 rides this round: the closed-row window had reached 26 (review 46 at 1488, now 1514), so the
+cadence guard was red on #392 at the catch-up. It filed `UX-1790` (`jobserver-protocol.md:31` against this lane's
+`make` rules), `UX-1791` (this document's own counts, `:37` and `:74`), `UX-1792`, `UX-1793`, `UX-1794`, `UX-1795`, all
+open; its entry is in `architecture-review.md`.
 
 ## Agents
 

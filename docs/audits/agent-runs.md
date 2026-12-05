@@ -1253,6 +1253,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 203 | breaker | unknown | pass 6 on 3ae6f790 (effort high) | unknown | unknown | unknown | unknown | 1 MED (options reach sub-makes), answered; 4.3 cost on UX-1843 | — |
 | 203 | triager | unknown | CI red on round 203 (effort medium) | unknown | unknown | unknown | unknown | red classed real: the missing round document | — |
 | 203 | closer | haiku-5-5 | round 203 close (effort medium) | unknown | unknown | unknown | unknown | no rows moved; round 203 document, ledger rows, register, history and README link written | the closer's own figures were not in the brief; a question to the session |
+| 203 | researcher | sonnet-5-5 | architecture review 47 (effort unknown) | unknown | unknown | unknown | unknown | six rows filed, UX-1790..UX-1795, nothing fixed; round 203's wrappers lane held on its edited sentences, not on the protocol row beneath | two bga entry points: `bga` on PATH imports the main checkout (UX-728), so each command ran through `bga.cli` with PYTHONPATH; 4 of 26 closes sit in no round `closed` line |
 | 204 | breaker | opus-5-5 | UX-1658 reap END, pairing and named-pid walk (effort high) | 108457 | 44 | 650 s | unknown | 7 failures reproduced; reused-pid close (F1, F2) and empty-env key (F4) fixed; 4 left as the hook's own or unnatural | pid reuse forced with unshare -p and ns_last_pid |
 | 205 | implementer | opus-5-5 | UX-1644 the harness interrupts after a read or write (effort high) | 234724 | unknown | 2881 s | unknown | closed; 0 red of 1000 at the close; UX-1880 and UX-1881 filed | the after-write route lands rarely (0 of 12 write-site interrupts); figures from the brief, no transcript read |
 | 205 | implementer | sonnet-5-5 | UX-1540 five jobserver tests under load (effort high) | 74773 | unknown | 3657 s | unknown | closed; 1 of 25 loaded runs red, 0 of 50 after | the red was the test's own floor read after the rmdir, not the relay's; figures from the brief |
@@ -1272,7 +1273,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand two hundred and thirty-eight rows already say: a researcher that reads a document
+What the one thousand two hundred and thirty-nine rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

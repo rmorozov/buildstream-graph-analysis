@@ -2,6 +2,7 @@
 `pid_to_element_reader` is the tracer's raw-log reader, bound by `bind_pid_to_element_reader`.
 """
 
+import itertools
 import os
 import statistics
 import threading
@@ -27,6 +28,7 @@ from ._io import (
     _dead_and_live,
     _done_marker,
     _drain_vault,
+    _fd_identity,
     _log_malformed,
     _put_tokens,
     _read_rows,
@@ -126,6 +128,7 @@ class Broker:
         scratch = scratch or {}
         self.global_fd = global_fd
         self.proxy_fds = dict(proxy_fds)
+        self._fifo_of = {f"{i[0]}:{i[1]}": e for e, fd in self.proxy_fds.items() if (i := _fd_identity(fd))}  # UX-1721
         self.plan = dict(plan)
         self.median_slack = statistics.median(self.plan.values()) if self.plan else 0
         self.element_max_jobs: dict = {}
@@ -312,8 +315,12 @@ class Broker:
         holders.refresh()
         if holders.restarts:
             return None
-        gave = self._lent_in.get(element, 0) + holders.released.get(element, 0)
-        return holders.acquired.get(element, 0), holders.restarts, gave
+        took = self._of(holders.acquired, element)
+        return took, holders.restarts, self._lent_in.get(element, 0) + self._of(holders.released, element)
+
+    def _of(self, counts: dict, element: str) -> int:
+        """UX-1721: the tokens of `counts` whose row names `element`, or else the FIFO of its proxy."""
+        return sum(tokens for (own, fifo), tokens in counts.items() if (own or self._fifo_of.get(fifo)) == element)
 
     def _move(self, element: str, source: str, cause: str, tokens: int = 1) -> None:
         if tokens > 0:
@@ -379,6 +386,27 @@ class Broker:
             return element
         return None if _namespace_unsure(key) else pid_to_element.get(key[0])
 
+    def _owner(self, key: tuple, hold: tuple) -> Optional[str]:
+        """UX-1721: `_holder_element`'s sandbox, else the one whose proxy FIFO the hold's row says it read."""
+        return self._holder_element(key, hold[3], self.pid_to_element) or self._fifo_of.get(hold[4])
+
+    def _untagged(self, holders: _HolderTail, key: tuple) -> list:
+        """UX-1721: the key's untagged holds, oldest first, in runs of one owner up to the first one not exiting -
+        every reader closes an `of ""` row's holds oldest first, so none closes behind a live sandbox's."""
+        held = next((group for group in holders.scopes(key) if not group[-1][3]), [])
+        runs = [(owner, list(run)) for owner, run in itertools.groupby(held, lambda hold: self._owner(key, hold))]
+        return list(itertools.takewhile(lambda run: run[0] in self._unclosed, runs))
+
+    def _close_group(self, holders: _HolderTail, key: tuple, element: str, group: list) -> None:
+        tokens = sum(hold[1] for hold in group)
+        closes = holders.close(key, group)  # closed whether or not its row lands (UX-1459)
+        self._log(
+            {"event": "closed", "element": element, "tool": group[-1][2], "pid": key[0], "tokens": tokens}
+            | {"cause": "sandbox_exit", "t": time.time()}
+            | _holder_fields(key)
+            | closes
+        )
+
     def _close_holders_of(self, element: str) -> None:
         """UX-1455 review: the exit refund above already paid every token
         this sandbox's holders took, so their acquires close here with no
@@ -396,17 +424,11 @@ class Broker:
             return None
         for key, holds in list(holders.holds.items()):
             for element in sorted(self._unclosed):  # UX-1552: a reused key's holds each close with their own sandbox
-                mine = [h for h in holds if self._holder_element(key, h[3], self.pid_to_element) == element]
+                mine = [h for h in holds if h[3] == element]
                 for own in dict.fromkeys(hold[3] for hold in mine):  # one row per acquire `element`: its `of`
-                    group = [hold for hold in mine if hold[3] == own]
-                    tokens = sum(hold[1] for hold in group)
-                    closes = holders.close(key, group)  # closed whether or not its row lands (UX-1459)
-                    self._log(
-                        {"event": "closed", "element": element, "tool": group[-1][2], "pid": key[0], "tokens": tokens}
-                        | {"cause": "sandbox_exit", "t": time.time()}
-                        | _holder_fields(key)
-                        | closes
-                    )
+                    self._close_group(holders, key, element, [hold for hold in mine if hold[3] == own])
+            for element, group in self._untagged(holders, key):
+                self._close_group(holders, key, element, group)
         self._unclosed.clear()
         return tail
 

@@ -1009,7 +1009,7 @@ class Harness:
     unfaulted: frozenset = frozenset()
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
-    kept_out: frozenset = frozenset({"UX-1721"})
+    kept_out: frozenset = frozenset()
 
     def _fault(self, actor):
         rng = self.rng
@@ -1147,18 +1147,19 @@ class Harness:
     def readers_check(self):
         """UX-1585: the auditing actor's `_HolderTail`, a fresh one and `_paired_holds`' end name the same open holds
         per key, each by the acquire row it opened on, with its tokens. A final row whose vault and outstanding pass
-        its pool never reads balanced (UX-1586); that none passes the ceiling is UX-1721's, kept out until it lands."""
+        its pool never reads balanced (UX-1586), nor passes the ceiling past the mints no surplus caught (UX-1721)."""
         self._complete_torn()
         if not os.path.exists(self.ledger):  # rotated away at the end: no reader reads it
             return
         unread = sum(row.get("tokens") or 0 for row, _holders, _restarts in self.unlanded)  # no reader can close
+        uncaught = max(0, self.minted - (self.broker.surplus if self.broker else 0))  # in the vault, as tokens
         for row in self.final_rows():
             books, pool = (row.get("vault") or 0) + (row.get("outstanding") or 0), row.get("pool")
             if isinstance(pool, int) and not isinstance(pool, bool) and books > pool and row.get("balanced") is True:
                 raise Violation(
                     f"a {row['source']} final row reads balanced, vault + outstanding {books} > pool {pool}"
                 )
-            if "UX-1721" not in self.kept_out and books > self.ceiling + unread:
+            if "UX-1721" not in self.kept_out and books > self.ceiling + unread + uncaught:
                 raise Violation(f"a {row['source']} final row: vault + outstanding {books} > ceiling {self.ceiling}")
         owner = self.broker if self.broker is not None else self.controller
         auditing = owner._holders
@@ -1506,6 +1507,7 @@ class Harness:
             "inv": client.inv,
             "pidns": client.pidns,
             "element": client.element,
+            "fifo": "{0.st_dev}:{0.st_ino}".format(os.fstat(client.fifo)),  # UX-1721: `token.c`'s, the FIFO it read
         } | ({"start": client.start} if client.start else {})
 
     def exit_sandbox(self, key, reap=True):

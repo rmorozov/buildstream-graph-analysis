@@ -527,7 +527,7 @@ def test_a_group_read_before_a_relay_release_shrank_its_hold_closes_nothing(tmp_
         handle.write(json.dumps({"event": "release", "tokens": 1} | key) + "\n")
     assert tail.refresh() == {held: ("dtlto", 2, "a.bst")}
     tail.close(held, stale)
-    assert (tail.outstanding, tail.holds) == ({held: ("dtlto", 2, "a.bst")}, {held: [(1, 2, "dtlto", "a.bst")]})
+    assert (tail.outstanding, tail.holds) == ({held: ("dtlto", 2, "a.bst")}, {held: [(1, 2, "dtlto", "a.bst", "")]})
 
 
 def _open_in_three_readers(ledger, rows):
@@ -631,9 +631,13 @@ def test_a_stop_refunds_every_dead_element_on_a_reused_key(tmp_path):
     assert (final["vault"], final["outstanding"], final["debt"], final["balanced"]) == (5, 0, 0, True)
 
 
-def _exit_paid_untagged(tmp_path, monkeypatch, reuse=True, takes=None):
+def _exit_paid_untagged(tmp_path, monkeypatch, reuse=True, takes=None, fifo=True):
     """UX-1552 F1, walk seed 5191's shape: m.bst's exit refund pays its untagged holder; o.bst reuses the key.
-    Without `reuse`, seed 390's: two untagged holders of m.bst, 2 and 1, its exit refund paying both."""
+    Without `reuse`, seed 390's: two untagged holders of m.bst, 2 and 1, its exit refund paying both. Without
+    `fifo`, an older wrapper's rows: no `fifo` names the proxy an untagged hold read (UX-1721)."""
+    if not fifo:
+        row = jobserver_harness.Harness._row
+        monkeypatch.setattr(jobserver_harness.Harness, "_row", lambda *args: row(*args) | {"fifo": None})
     harness = _one(tmp_path, monkeypatch, elements=("m.bst", "o.bst"), stamped=False)
     harness.start_sandbox("m.bst")
     harness.admit("m.bst", via=None)
@@ -674,9 +678,9 @@ def test_a_proxied_sandboxs_untagged_holder_is_never_refunded_into_the_next_sand
     ids=["f1final-reused-key", "f1-one-token", "seed-390-one-sandbox"],
 )
 def test_a_final_row_whose_books_pass_the_pool_is_not_balanced(tmp_path, monkeypatch, reuse, takes, outstanding):
-    """UX-1586 (`f1final.py`): the exit-paid untagged hold stays open in the books (UX-1721), so vault +
+    """UX-1586 (`f1final.py`): an exit-paid untagged hold no `fifo` places stays open in the books, so vault +
     outstanding passes the pool - the ceiling too, but for one token; the broker's final row never reads balanced."""
-    harness = _exit_paid_untagged(tmp_path, monkeypatch, reuse, takes)
+    harness = _exit_paid_untagged(tmp_path, monkeypatch, reuse, takes, fifo=False)
     final = harness.final_rows()[-1]
     assert (final["source"], final["pool"], final["vault"], final["outstanding"]) == ("broker", 3, 3, outstanding)
     assert final["balanced"] is False
@@ -684,7 +688,7 @@ def test_a_final_row_whose_books_pass_the_pool_is_not_balanced(tmp_path, monkeyp
 
 def test_the_walk_reddens_a_final_row_balanced_past_its_pool(tmp_path, monkeypatch):
     """UX-1586 review: the walk's check holds the broker to the same rule - 4 against a pool of 3, under the ceiling."""
-    harness = _exit_paid_untagged(tmp_path, monkeypatch, takes=(1,))
+    harness = _exit_paid_untagged(tmp_path, monkeypatch, takes=(1,), fifo=False)
     with open(harness.ledger, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(harness.final_rows()[-1] | {"balanced": True}) + "\n")
     with pytest.raises(jobserver_harness.Violation, match=r"reads balanced, vault \+ outstanding 4 > pool 3"):
@@ -714,13 +718,15 @@ def test_a_seeded_low_pools_final_row_counts_the_pool_not_the_ceiling(tmp_path):
 
 
 @pytest.mark.parametrize("reuse", [True, False], ids=["f1final-reused-key", "seed-390-one-sandbox"])
-def test_1721_an_exit_paid_untagged_hold_stays_outstanding(tmp_path, monkeypatch, reuse):
-    """UX-1721, open: no exit closes the untagged hold its refund paid, so the walk's strong check, kept out, reddens.
-    Once it passes, UX-1721 has landed: flip this pin and drop UX-1721 from `kept_out`."""
+def test_1721_an_exit_paid_untagged_hold_closes_with_its_exit(tmp_path, monkeypatch, reuse):
+    """UX-1721: the exit closes the untagged holds that read its proxy's FIFO, so the final row books none of them;
+    the walk's ceiling check, no longer kept out, passes."""
     harness = _exit_paid_untagged(tmp_path, monkeypatch, reuse)
-    harness.kept_out = harness.kept_out - {"UX-1721"}
-    with pytest.raises(jobserver_harness.Violation, match=r"broker final row: vault \+ outstanding 6 > ceiling 4"):
-        harness.readers_check()
+    assert "UX-1721" not in harness.kept_out
+    final = harness.final_rows()[-1]
+    assert (final["source"], final["pool"], final["vault"], final["outstanding"]) == ("broker", 3, 3, 0)
+    assert [row["of"] for row in _rows(pathlib.Path(harness.ledger), "closed")][:1] == [""]
+    harness.readers_check()
 
 
 @pytest.mark.parametrize(
@@ -748,6 +754,26 @@ def test_a_sandbox_exits_closed_rows_leave_the_same_holds_open_in_every_reader(t
     assert [tail.get((5, "300", "pid:[9]"), ("", 0, ""))[1] for tail in tails] == [
         sum(t for e, t in acquires if e in left)
     ] * 2
+
+
+@pytest.mark.parametrize(
+    ("exits", "left"), [(("a.bst",), 3), (("b.bst",), 1), (("a.bst", "b.bst"), 0), (("c.bst",), 3)]
+)
+def test_1721_an_untagged_hold_closes_by_its_fifo_and_never_behind_another_sandboxs(tmp_path, exits, left):
+    """A reused key's untagged holds, b.bst's 2 then a.bst's 1, each naming its proxy's FIFO: an exit closes its own
+    only when no older one of another sandbox stays open - every reader closes an `of ""` row oldest first."""
+    broker, _vault, proxies, ledger = _broker(tmp_path, ("a.bst", "b.bst", "c.bst"))
+    key = {"pid": 5, "inv": "300", "pidns": "pid:[9]", "tool": "make", "t": 1.0}
+    with ledger.open("w", encoding="utf-8") as handle:
+        for element, tokens in (("b.bst", 2), ("a.bst", 1)):
+            fifo = "{0.st_dev}:{0.st_ino}".format(os.fstat(proxies[element]))
+            handle.write(json.dumps({"event": "acquire", "tokens": tokens, "element": "", "fifo": fifo} | key) + "\n")
+    broker._unclosed.update(exits)
+    broker._closed_tail()
+    summary = ledger_mod.summarize_jobserver_holds(ledger_mod.LedgerRows(str(ledger)))["by_tool"]
+    tails = (broker._holders.refresh(), audit_mod._HolderTail(str(ledger)).refresh())
+    assert [tail.get((5, "300", "pid:[9]"), ("", 0, ""))[1] for tail in tails] == [left, left]
+    assert summary["make"]["open"] == {3: 2, 1: 1, 0: 0}[left]
 
 
 def _two_sandbox_holders(harness):
@@ -1299,10 +1325,11 @@ def _jsonl(path, row):
         handle.write(json.dumps(row) + "\n")
 
 
-def _twin_exit_after_a_decisions_restart(tmp_path, takes, released=(), given=0, copied=False):
+def _twin_exit_after_a_decisions_restart(tmp_path, takes, released=(), given=0, copied=False, untagged=False):
     """UX-1663 (`twin.py`): a.bst#2 is granted the vault's 3; a truncate erases a.bst's row unread; a.bst's live
     holders each take `took` of them and acquire `tokens`, those `released` names write their release row and
-    `given` bytes come back; a.bst#2 exits. Every shim and holder is this process."""
+    `given` bytes come back; a.bst#2 exits. Every shim and holder is this process; `untagged` rows name no element,
+    only the FIFO they read (UX-1721)."""
     _path, vault, _ = _io.open_jobserver(4, str(tmp_path))
     px = tmp_path / "px"
     proxies = _io.create_jobserver_proxies(str(px), {"a.bst": "make"})
@@ -1320,15 +1347,18 @@ def _twin_exit_after_a_decisions_restart(tmp_path, takes, released=(), given=0, 
     os.truncate(decisions, 0)
     _jsonl(decisions, {"element": "regrown", "decision": "pinned", "filler": 1})
     client = os.open(px / "a.bst.fifo", os.O_RDWR | os.O_NONBLOCK)
+    st = os.stat(px / "a.bst.fifo")
+    tag = {"element": "", "fifo": f"{st.st_dev}:{st.st_ino}"} if untagged else {"element": "a.bst"}
     holders = []
     for inv, took, tokens in takes:
         assert not took or len(os.read(client, took)) == took
-        holders.append({"tool": "make", "pid": os.getpid(), "inv": inv, "pidns": os.readlink("/proc/self/ns/pid")})
-        _jsonl(ledger, {"event": "acquire", "tokens": tokens, "t": 1.0, "element": "a.bst"} | holders[-1])
+        pidns = os.readlink("/proc/self/ns/pid")
+        holders.append({"tool": "make", "pid": os.getpid(), "inv": inv, "pidns": pidns} | tag)
+        _jsonl(ledger, {"event": "acquire", "tokens": tokens, "t": 1.0} | holders[-1])
     broker.poll()
     assert broker._decisions_at.restarts == 1
     for i in released:  # `token.c`'s order: the row first, its bytes later
-        _jsonl(ledger, {"event": "release", "tokens": takes[i][2], "t": 2.0, "element": "a.bst"} | holders[i])
+        _jsonl(ledger, {"event": "release", "tokens": takes[i][2], "t": 2.0} | holders[i])
     os.write(client, b"+" * given)
     if copied:  # the ledger replaced by a copy of itself: the tail starts over, its counts no longer this proxy's
         shutil.copy(ledger, tmp_path / "copy")
@@ -1388,28 +1418,29 @@ def test_1663_a_give_back_after_a_tail_restart_is_surplus(tmp_path):
 def _give_back(tmp_path, broker, client, ledger, holder, early):
     assert broker.debt == {"a.bst": {"unclaimed": 2}}
     if not early:
-        _jsonl(ledger, {"event": "release", "tokens": 2, "t": 2.0, "element": "a.bst"} | holder)
+        _jsonl(ledger, {"event": "release", "tokens": 2, "t": 2.0} | holder)
     os.write(client, b"++")
     (tmp_path / "px" / "a.bst.0000000000000006.done").touch()
     broker.poll()
 
 
 @RELEASE_ROW
-def test_1663_a_mint_inside_an_unclaimed_window_stays_surplus(tmp_path, early):
+@pytest.mark.parametrize("untagged", [False, True], ids=["tagged", "untagged-by-its-fifo"])
+def test_1663_a_mint_inside_an_unclaimed_window_stays_surplus(tmp_path, early, untagged):
     """Two holders take 1 each; the first releases and writes back 2, the second holds on: the drain reads 2 against
     2 unclaimed, but only 1 was released - the other is a mint, whichever side of the park its row landed."""
     broker, vault, client, ledger, (first, second) = _twin_exit_after_a_decisions_restart(
-        tmp_path, [("3012", 1, 1), ("3013", 1, 1)], released=(0,) * early
+        tmp_path, [("3012", 1, 1), ("3013", 1, 1)], released=(0,) * early, untagged=untagged
     )
     assert broker.debt == {"a.bst": {"unclaimed": 2}}
     if not early:
-        _jsonl(ledger, {"event": "release", "tokens": 1, "t": 2.0, "element": "a.bst"} | first)
+        _jsonl(ledger, {"event": "release", "tokens": 1, "t": 2.0} | first)
     os.write(client, b"++")
     (tmp_path / "px" / "a.bst.0000000000000006.done").touch()
     broker.poll()
     assert (broker.surplus, broker.debt) == (1, {"a.bst": {"unclaimed": 1}})
     assert [row["tokens"] for row in _rows(ledger, "surplus")] == [1]
-    _jsonl(ledger, {"event": "release", "tokens": 1, "t": 3.0, "element": "a.bst"} | second)
+    _jsonl(ledger, {"event": "release", "tokens": 1, "t": 3.0} | second)
     os.write(client, b"+")
     broker.stop()  # the second's byte is the proxy's own: the mint's took none of its room
     assert (broker.surplus, broker.debt, _io._readable_tokens(vault)) == (1, {}, 3)
@@ -1466,7 +1497,7 @@ def test_1663_a_ledger_copied_over_itself_counts_each_row_once(tmp_path):
     shutil.copy(ledger, tmp_path / "copy")
     os.replace(tmp_path / "copy", ledger)
     tail.refresh()
-    assert (tail.restarts, tail.acquired, tail.released) == (1, {"a.bst": 2}, {"a.bst": 2})
+    assert (tail.restarts, tail.acquired, tail.released) == (1, {("a.bst", ""): 2}, {("a.bst", ""): 2})
 
 
 def test_1663_an_interrupt_inside_an_exit_refund_keeps_the_rest_owed(tmp_path, monkeypatch):

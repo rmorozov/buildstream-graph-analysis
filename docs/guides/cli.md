@@ -1509,7 +1509,7 @@ Turn a log + project into a run directory (`tools.bst_extract_run`); every flag 
 
 Which elements a change would force a rebuild of (`tools.bst_rebuild_set`); every flag is in `bga rebuild-set --help`.
 
-- `--cut ELEMENT` — required; the element to rebuild, with everything above it over build edges. Repeatable.
+- `--cut ELEMENT` — required; the element to rebuild, with every element whose cache key covers it: any path up from the cut whose last edge is a build edge. Repeatable.
 - `--count-only` — print only the size of the resulting set, not its members.
 
 ## `bga checkout-cost`

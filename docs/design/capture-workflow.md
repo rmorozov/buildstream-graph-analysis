@@ -112,17 +112,17 @@ for its dependencies at all. Deleting a mid-level element alone changes
 nothing observable: its cached dependents still satisfy the build, and
 the deleted element is never needed.
 
-So the delete set must contain every element that transitively
-build-depends on any cut — up to and including the requested target, or
-the build stops short of it and the capture is empty.
+So the delete set must contain every element whose cache key covers a
+cut — up to and including the requested target, or the build stops short
+of it and the capture is empty.
 
 `tools/bst_rebuild_set.py` computes that closure from the same
 `graph.json` `tools/bst_show_to_graph.py` already produces, which makes
 the rebuild set a reproducible function of `(project, target, cuts)`
-rather than a hand-maintained list that drifts. It follows `build` edges
-and ignores `runtime` ones, matching the rule `UX-52` enforced: a
-runtime-only edge does not make its dependent need the dependency at
-build time, so it cannot propagate a rebuild.
+rather than a hand-maintained list that drifts. A key covers the build
+dependencies and their runtime closure, recursively, so the closure reaches
+an element along any path whose last edge is `build` (`UX-1688`); a
+runtime-only dependent keeps its key and is not rebuilt.
 
 ```text
 $ bga graph-from-show fdsdk components/libxml2.bst graph.json

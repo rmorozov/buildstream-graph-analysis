@@ -1020,6 +1020,25 @@ VERDICT_CULPRITS_CITED = 5
 _CROSSING_COUNT = {'regressed': 'grew', 'improved': 'shrank'}
 
 
+def _host_adjusted(kind: str, document: dict) -> Optional[float]:
+    """`UX-1689`: the median ratio a shown improved/regressed verdict was read against across hosts, else `None`."""
+    median = (document.get('element_deltas') or {}).get('median_ratio')
+    differs = (document.get('host_comparison') or {}).get('status') == 'different'
+    return median if kind in ('improved', 'regressed') and differs and median else None
+
+
+def _host_adjusted_culprits(kind: str, median: float, document: dict) -> list[dict]:
+    """Elements in both runs on the verdict's side of the median ratio, ranked by seconds beyond its prediction."""
+    sign = 1 if kind == 'regressed' else -1
+    rows = (document.get('element_deltas') or {}).get('rows') or []
+    over = [
+        (sign * (row['candidate_us'] - median * row['baseline_us']), row)
+        for row in rows
+        if row.get('presence') == 'both'
+    ]
+    return [row for excess, row in sorted(over, key=lambda pair: -pair[0]) if excess > 0]
+
+
 def _verdict_rule(kind: str, document: dict) -> dict:
     """The rule the run verdict actually fired on, read live.
 
@@ -1081,6 +1100,32 @@ def _verdict_rule(kind: str, document: dict) -> dict:
             f"no_significant_change, and no element is coloured on "
             f"its own when the run itself was not."
         )
+    elif (median := _host_adjusted(kind, document)) is not None:
+        baseline_s = document['baseline']['total_duration_us'] / US_PER_S
+        candidate_s = document['candidate']['total_duration_us'] / US_PER_S
+        off_s = candidate_s - median * baseline_s
+        culprits = _host_adjusted_culprits(kind, median, document)
+        side = 'slower' if kind == 'regressed' else 'faster'
+        counts = (document.get('element_deltas') or {}).get('counts') or {}
+        if culprits:
+            named = ", ".join(
+                f"{row['element_uid']} ({(row['candidate_us'] - median * row['baseline_us']) / US_PER_S:+.2f}s)"
+                for row in culprits[:VERDICT_CULPRITS_CITED]
+            )
+            tail = (
+                f"{plural(len(culprits), 'element')} present in both runs ran {side} than that ratio predicts; "
+                f"largest by excess: {named}"
+            )
+        elif counts.get('appeared') or counts.get('disappeared'):
+            tail = "No element present in both runs ran beyond that ratio, so what moved is in the elements this change added or removed"
+        else:
+            tail = f"No single element ran {side} than that ratio predicts"
+        sentence = (
+            f"{against}, but the hosts differ, so the total is read against the median element ratio "
+            f"x{median:.3f}, which predicts {median * baseline_s:.2f}s from the baseline's {baseline_s:.2f}s; "
+            f"the candidate's {candidate_s:.2f}s is {abs(off_s):.2f}s {'slower' if off_s > 0 else 'faster'} "
+            f"than that - so {kind}. {tail}."
+        )
     else:
         counts = (document.get('element_deltas') or {}).get('counts') or {}
         moved = counts.get(_CROSSING_COUNT.get(kind, ''), 0)
@@ -1141,7 +1186,14 @@ def verdict_provenance(comparison, document: Optional[dict] = None) -> Optional[
     crossing = _CROSSING_COUNT.get(kind)
     if kind == 'different_work':
         paths += ['element_deltas.counts.appeared', 'element_deltas.counts.disappeared']
-    if crossing:
+    median = _host_adjusted(kind, document)
+    if median is not None:
+        paths.append('element_deltas.median_ratio')
+        paths += [
+            f"element_deltas.rows[element_uid={row['element_uid']}].residual_us"
+            for row in _host_adjusted_culprits(kind, median, document)[:VERDICT_CULPRITS_CITED]
+        ]
+    elif crossing:
         paths.append(f'element_deltas.counts.{crossing}')
         rows = (document.get('element_deltas') or {}).get('rows') or []
         # Already ranked by absolute delta, so the head is the largest.

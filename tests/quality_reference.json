@@ -23,7 +23,7 @@
     "bga/cache_trend.py": {"duplicate_blocks": 0, "file_lines": 439, "longest_function": 72},
     "bga/capacity_model.py": {"duplicate_blocks": 0, "file_lines": 340, "longest_function": 72},
     "bga/cli.py": {"duplicate_blocks": 0, "file_lines": 4199, "longest_function": 246},
-    "bga/compare.py": {"duplicate_blocks": 0, "file_lines": 2027, "longest_function": 317},
+    "bga/compare.py": {"duplicate_blocks": 0, "file_lines": 2079, "longest_function": 317},
     "bga/consistency.py": {"duplicate_blocks": 0, "file_lines": 130, "longest_function": 21},
     "bga/contracts.py": {"duplicate_blocks": 0, "file_lines": 175, "longest_function": 26},
     "bga/correlate.py": {"duplicate_blocks": 0, "file_lines": 3638, "longest_function": 226},

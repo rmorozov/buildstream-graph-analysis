@@ -54,6 +54,36 @@ helpers without a call-site hunt. Not a plugin system: nothing here is
 discovered or loaded dynamically, and `bga` gains no second one for
 anything else this way.
 
+### After the build: the raw log's copy-out, its gzip, and the report's shards (`UX-1430`..`UX-1440`)
+
+The tail is what `bga snapshot` spends after `bst` exits; the round 177 and 178 readings are in
+[`perf-snapshot-tail-2026-11-29.md`](../../audits/perf-snapshot-tail-2026-11-29.md).
+
+**Copy-out, then gzip.** The hook's log is written inside the capture's private scratch. In the
+`raw log copy-out` phase `publish_raw_log` moves it to its destination (a rename, else a copy); only a
+complete move calls `progress.raw_log_ready`, and only from then may `RawLogCompressor` (`bga_snapshot.py`,
+`UX-1430`) gzip it, on its own thread, beside the report reading the plain file. The gzip lands under its
+own name at `finish`, after the report's last read; the `raw log gzip` phase is that wait. A copy-out
+interrupted or refused removes the partial copy, keeps the complete trace owner-only in the scratch and
+analyzes nothing (`UX-1434`).
+
+**Shards.** A log of at least 64 MB is parsed in sandbox shards (`UX-1432`, `UX-1439`), one worker process
+per usable CPU up to 8, unless a sample puts more than two thirds of it in one shard: then one process
+parses it all. Every shard reads the whole log and parses the lines of its own sandboxes (`shard_records`: a
+CRC32 of the `inv=` sandbox, modulo the shard count; a record with no sandbox goes to shard 0), so a
+ppid chain and its START/END pairing stay in one shard. `FoldShards` runs two phases: A parses, pairs and
+joins in each worker; B folds once the parent sends what it resolved across shards. The parent merges the
+partials (`Plane2Fold.merge`) as integer sums, minima and maxima, and each first-seen order by the least key
+any shard noted, so the merged fold equals one serial pass. `JobserverReads` (`UX-1440`) answers the
+jobserver's readers from the same pairing: tool pids are a union, ends a maximum, and pid-to-element is
+**order-sensitive**, so each answer carries its rank in the serial pass and the merge keeps the last writer.
+The opens are read beside the shards, in a worker of their own.
+
+**Phases.** `tail.json` names each phase with its stage: `before` (`before the build`) or `after`
+(`run directory`, `Plane 2 report`, `raw log copy-out`, `raw log gzip`, `analyze`, `element slice`,
+`compare`, `store size`, `timeline`). The `Plane 2 report` phase has parts: `records`, `correlation`,
+`fold`, `opens wait`, `declared-vs-used`, `jobserver readers`.
+
 ## `BST_TRACE_*` — Plane 2 and Plane 3 (`UX-635`)
 
 The capture path has a second namespace the same size, and until

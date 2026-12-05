@@ -10772,6 +10772,8 @@ def _cpu_samples_path(args) -> str:
     contract (`capture-layout/v1`), and these samples are an
     intermediate the report reduces and no reader opens.
     """
+    if getattr(args, "cpu_samples", None):
+        return args.cpu_samples  # UX-1681: kept where asked, so `report` can re-derive the CPU windows
     return os.path.join(
         scratch_mkdtemp(getattr(args, "project_dir", None) or "", "cpu-samples-"),
         "element-cpu-samples.jsonl",
@@ -11449,6 +11451,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     run_parser.add_argument("project_dir", help="cwd for the wrapped command (the BuildStream project directory)")
     run_parser.add_argument("output", help="Path to write the JSON report to")
     run_parser.add_argument("--raw-log", help="Keep the raw trace log at PATH.")
+    # UX-1681: the capture workflow's flag; `cli.md` names it, the nested help's 72-line budget does not.
+    run_parser.add_argument("--cpu-samples", metavar="PATH", help=argparse.SUPPRESS)
     run_parser.add_argument(
         "--host-samples",
         metavar="PATH",
@@ -11584,6 +11588,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     report_parser.add_argument(
         "--element-logs", metavar="DIR", help="UX-1399: BuildStream's log directory, for the commands key"
     )
+    report_parser.add_argument("--cpu-samples", metavar="PATH", help="UX-1681: the samples `run --cpu-samples` kept")
 
     # UX-105 item 3: the census, standalone. It reads files on disk and
     # runs nothing, so it answers "what can Plane 2 not see here?"
@@ -12042,12 +12047,17 @@ def main(argv: Optional[list[str]] = None) -> int:
                 saved["static_census"] = census_project(args.project_dir, elements)
         print(json.dumps(saved, indent=2) if args.json else _format_text(saved))
         return 0
+    if args.cpu_samples and not os.path.isfile(args.cpu_samples):
+        # UX-1681: a mistyped path would drop the CPU windows with no word, unlike the in-job report.
+        print(f"Error: CPU samples not found: {args.cpu_samples}", file=sys.stderr)
+        return 1
     try:
         report = load_and_summarize(
             args.path,
             project_dir=args.project_dir,
             invocation_log_path=args.invocations,
             plane1_log_path=args.plane1_log,
+            cpu_samples_path=args.cpu_samples,
             element_logs_dir=args.element_logs,
         )
     except (FileNotFoundError, TraceError) as e:

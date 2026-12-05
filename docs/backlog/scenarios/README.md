@@ -72,7 +72,6 @@ task file, which is the only place it ever lived twice.
 | UX-1660 | [`tools-native_trace.md` says the hook flushes opened paths once at exit, and `UX-1550` writes them before each exec](UX-1660-the-native-trace-chapter-says-the-hook-flushes-opened-paths-once-at-exit-and-ux-1550-writes-them-before-each-exec.md) | docs | Low | a reader deciding what `--trace-opens` can lose on a process that execs | 🔴 Not Started |
 | UX-1661 | [`jobserver-protocol.md` says the shim files are read "from where the last read stopped", and `UX-1545` and `UX-1645` read a truncated or replaced one again from its start](UX-1661-the-protocol-page-says-the-shim-files-are-read-from-where-the-last-read-stopped-and-a-truncated-or-replaced-file-is-read-again-from-its-start.md) | docs | Low | a writer of a shim file, or a reader reconciling the books after a truncate | 🔴 Not Started |
 | UX-1680 | [analyze attaches the Plane 2 report beside a published capture instead of only naming it](UX-1680-analyze-attaches-the-plane-2-report-beside-a-published-capture.md) | analysis | Medium | R1, R2 | 🔴 Not Started |
-| UX-1681 | [a published capture keeps its raw trace long enough to re-derive a tracer-side instrument](UX-1681-a-capture-keeps-its-raw-trace-long-enough-to-re-derive-an-instrument.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1682 | [a non-finite hook timestamp aborts the native report](UX-1682-a-non-finite-hook-timestamp-aborts-the-native-report.md) | capture | Medium | — | 🔴 Not Started |
 | UX-1683 | [a spine cmdline cut at 4095 bytes carries no argv=cut marker](UX-1683-a-spine-cmdline-cut-at-4095-bytes-carries-no-argv-cut-marker.md) | capture | Medium | — | 🔴 Not Started |
 | UX-1684 | [the touching map never selects the findings say-each-thing-once guard](UX-1684-the-touching-map-never-selects-the-findings-say-each-thing-once-guard.md) | guards | Medium | — | 🔴 Not Started |
@@ -96,6 +95,7 @@ task file, which is the only place it ever lived twice.
 | UX-1743 | [without kcmp, a fork child whose parent thread waits in vfork reads as shared](UX-1743-without-kcmp-a-fork-child-whose-parent-thread-waits-in-vfork-reads-as-shared.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1744 | [kcmp blocked and a foreign /proc reads a vfork child as not shared](UX-1744-kcmp-blocked-and-a-foreign-proc-reads-a-vfork-child-as-not-shared.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1745 | [without kcmp, every fork child scans every parent thread](UX-1745-without-kcmp-every-recorded-fork-child-scans-every-parent-thread.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1770 | [a kept capture is re-derived by a job that can read its artifact](UX-1770-a-kept-capture-is-re-derived-by-a-job-that-can-read-its-artifact.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

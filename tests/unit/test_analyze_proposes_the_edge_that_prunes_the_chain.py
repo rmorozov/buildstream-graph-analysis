@@ -363,3 +363,80 @@ def test_a_deep_chain_holds_its_pruned_sets_in_linear_space():
     big, found, tree = peak(2_048)
     assert (len(found), len(tree.pre), tree.size["e02046.bst"]) == (2_046, 2_048, 2_047)
     assert big < 6 * small, f"4x the links took {big / small:.1f}x the memory ({small:,} -> {big:,} B)"
+
+
+def with_plane2(tmp_path, capsys, **declared):
+    run = write_run(tmp_path, CHAIN, CHAIN_EDGES, runtime=CHAIN_RUNTIME)
+    plane2 = tmp_path / "plane2.json"
+    plane2.write_text(json.dumps({"declared_vs_used": {"available": True, **declared}}))
+    assert main(["analyze", str(run), "--plane2", str(plane2), "--format", "json"]) == 0
+    found = [f for f in json.loads(capsys.readouterr().out)["findings"] if f["id"] == "pruning-edge"]
+    return found[0] if found else None
+
+
+READ_ROW = {"element": "x.bst", "dependency": "p.bst", "staged_files": 10, "opened_files": 3}
+
+
+def test_an_edge_the_successor_read_is_not_a_question(tmp_path, capsys):
+    assert with_plane2(tmp_path, capsys, used=[READ_ROW]) is None
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [
+        {"unused_candidates": [{"element": "x.bst", "dependency": "p.bst"}]},
+        {"used": [{**READ_ROW, "opened_files": 0}]},
+        {"used": [{**READ_ROW, "element": "t.bst"}]},
+        {},
+    ],
+    ids=["unread", "zero opens", "another edge", "no row"],
+)
+def test_an_edge_not_read_stays_a_question(tmp_path, capsys, declared):
+    finding = with_plane2(tmp_path, capsys, **declared)
+    assert finding is not None and finding["evidence"]["edges"][0]["predecessor"] == "p.bst", finding
+    assert finding["evidence"]["read_edges"] == 0
+
+
+def test_without_plane2_the_question_stays(tmp_path, capsys):
+    finding = proposal(capsys, write_run(tmp_path, CHAIN, CHAIN_EDGES, runtime=CHAIN_RUNTIME))
+    assert finding is not None and finding["evidence"]["read_edges"] == 0
+
+
+def _rows(*edges):
+    return [
+        {"edge": list(edge), "removed_us": (9 - at) * MS, "share": 0.5 - at / 100, "pruned": 1}
+        for at, edge in enumerate(edges)
+    ]
+
+
+def _pruning(edges, read):
+    from types import SimpleNamespace
+
+    from bga.findings import _pruning_edge_findings
+
+    proposed = {"baseline_makespan_us": 20 * MS, "candidate_edges": len(edges), "priced_edges": len(edges)}
+    rows = _rows(*edges)
+    proposed |= {"edges": rows[:3], "share_line": 0.02} | ({"ranked": rows} if len(rows) > 3 else {})
+    used = [{"element": s, "dependency": p, "staged_files": 5, "opened_files": 2} for p, s in read]
+    result = SimpleNamespace(pruning_edges=proposed, plane2_report={"declared_vs_used": {"used": used}}, run_dir="run")
+    return _pruning_edge_findings(result)
+
+
+EDGES4 = [("a", "b"), ("c", "d"), ("e", "f"), ("g", "h")]
+
+
+def test_one_read_edge_among_unread_ones_is_set_aside_and_counted():
+    (finding,) = _pruning(EDGES4[:3], read=[("a", "b")])
+    assert finding["evidence"]["read_edges"] == 1
+    assert [(e["predecessor"], e["successor"]) for e in finding["evidence"]["edges"]] == EDGES4[1:3]
+    assert "1 read edge set aside" in " ".join(finding["detail"])
+
+
+def test_three_read_edges_do_not_hide_an_unread_fourth():
+    (finding,) = _pruning(EDGES4, read=EDGES4[:3])
+    assert [(e["predecessor"], e["successor"]) for e in finding["evidence"]["edges"]] == [EDGES4[3]]
+    assert finding["evidence"]["read_edges"] == 3
+
+
+def test_every_priced_edge_read_proposes_nothing():
+    assert _pruning(EDGES4, read=EDGES4) == []

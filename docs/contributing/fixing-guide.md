@@ -243,6 +243,8 @@ bga/correlate.py       the two planes joined on element uid
 bga/sweep_curve.py     the builder sweep's range, its curve, a knee or the range's edge
 bga/whatif.py          the projection for a chosen set of fixes (UX-230)
 bga/edge_whatif.py     the --drop-edge replay: one dependency edge removed
+bga/element_scaling.py  a host-saturating element's wall projected onto bigger hosts, and its jobs' memory there
+bga/exposure.py        the upstream-exposure ranking: own duration x upstream building elements
 bga/junction_cost.py   N variant builds priced against one junctioned invocation
 bga/junction_rollup.py one run rolled up by junction prefix
 bga/cache_trend.py     a series of runs, not a pair
@@ -536,6 +538,8 @@ tools/native_trace/bwrap_shim.py  a `bwrap` shim ahead of the real one in
                              `$PATH`, so the hook reaches inside the sandbox
 tools/native_trace/prebuilt.py  the hook and spine a `BGA_HOOK=prebuilt`
                              wheel ships, used while their stamp matches (UX-1373)
+tools/native_trace/source_subtree.py  an element's compiler CPU keyed by the
+                             source directory the compiler read (UX-1573)
 tools/jobserver/client/wrappers/_common.sh  the jobserver token-holding
                              wrappers' shared logic - `ld.lld`/`lld`/
                              `lld-link`/`ld.gold`/`mold`/`ninja` each source it

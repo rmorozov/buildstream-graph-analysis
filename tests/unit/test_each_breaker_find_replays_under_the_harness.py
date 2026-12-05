@@ -13,6 +13,8 @@ import pytest
 from tests import jobserver_harness
 from tests.jobserver_harness import Harness, Violation
 from tests.unit import test_the_pool_never_holds_more_than_its_ceiling as walk_tests
+from tools.jobserver import _io
+from tools.jobserver._jsonl import iter_jsonl_rows
 
 A, AB = ("a.bst",), ("a.bst", "b.bst")
 
@@ -177,11 +179,13 @@ def _erased_before_any_tail_read_it(harness, kind):
     return holder
 
 
-def test_1643_an_acquire_truncated_before_any_tail_read_it_leaves_an_unexplained_shortfall(tmp_path, monkeypatch):
+def test_1643_an_acquire_truncated_before_any_tail_read_it_is_counted_erased(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, "UX-1643", solo=True)
-    assert _erased_before_any_tail_read_it(harness, "truncate").erased == "UX-1643"  # no restart: no mtime check
-    with _open_defect("UX-1643", "a controller final row names 0 of a 2 shortfall"):
-        harness.stop()
+    assert _erased_before_any_tail_read_it(harness, "truncate").erased == "UX-1643"  # no restart: the count names it
+    harness.stop()
+    assert harness.violations == []
+    finals = [row for row in iter_jsonl_rows(harness.ledger) if row.get("event") == "final"]
+    assert [(row["balanced"], row["unknown"], row.get("erased")) for row in finals] == [(None, _io._ERASED, 1)], finals
 
 
 def test_1643_an_acquire_rotated_before_any_tail_read_it_is_a_restart_the_final_row_names(tmp_path, monkeypatch):

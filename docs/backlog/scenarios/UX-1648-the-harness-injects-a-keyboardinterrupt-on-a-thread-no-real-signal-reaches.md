@@ -1,6 +1,6 @@
 # UX-1648: the harness injects a KeyboardInterrupt on a thread no real signal reaches
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1640` | **Found by:** the round-186 breaker, pass 6 (`walkseeds.py`, `walkwhy.py`, /mnt/project-files/round-186-breaker/) | **Serves:** R4 | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1640` | **Found by:** the round-186 breaker, pass 6 (`walkseeds.py`, `walkwhy.py`, /mnt/project-files/round-186-breaker/) | **Serves:** R4 | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -35,4 +35,31 @@ The storm mask leak (`UX-1649`).
 
 `walkseeds.py 0 200`: 0 red. Mutation: allow an off-main-thread interrupt again (seeds 46 and 120 red).
 
-## Outcome
+## Outcome (round 193, 2026-12-04) — 🟢 Done
+
+**Premise:** falsified — `UX-1655` showed the stopper is the main thread, so a real SIGINT does reach it. The
+seeds were real defects, not unreachable interleavings, and restricting injection to the main thread would have
+hidden them.
+
+### The gap, measured
+
+The seeds' red signature ("the books end with no verdict and no reason") is `UX-1655`'s, which `early.py early`
+reproduces with real signals. Seeds 46, 119 and 120 were already green before `UX-1655`: the blind verifier
+reverted `shutdown.py` and they still read "0 red of 1". Lane 1's `_outside_the_step` (PR 374) had closed them.
+
+### After
+
+```text
+$ python3 -m tests.jobserver_harness 0 200      # UX-1648 in no keep-out, round 193's tree
+0 red of 200
+real    0m15.419s
+```
+
+### Mutations verified red and reverted (0)
+
+No guard of its own: the suite's walk holds the seeds.
+
+### Deviation from the Required Fix
+
+Not done. The harness still injects on any actor's thread: 259 interrupts land on its "shutdown" thread over seeds
+0-199, all green. The Required Fix rested on the falsified premise, so the harness keeps the wider schedule.

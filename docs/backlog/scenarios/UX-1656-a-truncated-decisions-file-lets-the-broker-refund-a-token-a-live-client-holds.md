@@ -12,6 +12,12 @@ token goes unclaimed (`tools/jobserver/broker.py:252`), and `_expire_unclaimed` 
 `sandbox_exit` while client c11 still holds it: a minted token. The ledger tail stops refunding after a restart
 (`UX-1642`); the decisions reader has no such gate. 1 of 5001 seeds (0..5000).
 
+Round 195 (`seedwhy.py`, its scratchpad): seeds 7362 and 10808 are this shape - twin `b.bst#2` exited, decisions
+truncated (gen 1), `_live['b.bst']` empty, `_expire_unclaimed` refunding 3 and 2 while a live b.bst client holds
+them (7362 green under `02686548`'s `audit.py`, the breaker read: `_proc_text`'s opens shift the stream). Seed
+7468's `surplus 1 > the 0 clients minted` is its sibling: decisions gen 2, b.bst owed `unclaimed` 2, a byte drained
+as surplus.
+
 ## Decomposition
 
 surfaces: the decisions reader and `_expire_unclaimed` in `tools/jobserver/broker.py`

@@ -81,6 +81,8 @@ task file, which is the only place it ever lived twice.
 | UX-1660 | [`tools-native_trace.md` says the hook flushes opened paths once at exit, and `UX-1550` writes them before each exec](UX-1660-the-native-trace-chapter-says-the-hook-flushes-opened-paths-once-at-exit-and-ux-1550-writes-them-before-each-exec.md) | docs | Low | a reader deciding what `--trace-opens` can lose on a process that execs | 🔴 Not Started |
 | UX-1661 | [`jobserver-protocol.md` says the shim files are read "from where the last read stopped", and `UX-1545` and `UX-1645` read a truncated or replaced one again from its start](UX-1661-the-protocol-page-says-the-shim-files-are-read-from-where-the-last-read-stopped-and-a-truncated-or-replaced-file-is-read-again-from-its-start.md) | docs | Low | a writer of a shim file, or a reader reconciling the books after a truncate | 🔴 Not Started |
 | UX-1721 | [a sandbox's exit refund cannot attribute an untagged namespaced hold](UX-1721-a-sandboxs-exit-refund-cannot-attribute-an-untagged-namespaced-hold.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1722 | [a wrapper audit's shortfall leaves the two readers apart](UX-1722-a-wrapper-audits-shortfall-leaves-the-two-readers-apart.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1723 | [a stop audit that cannot read the ledger lets the controller book a dead holder live](UX-1723-a-stop-audit-that-cannot-read-the-ledger-lets-the-controller-book-a-dead-holder-live.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

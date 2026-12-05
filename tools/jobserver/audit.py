@@ -97,8 +97,10 @@ class _HolderTail:
         self.torn = False  # UX-1536 review: the last read ended inside a line, which a stop's own row would glue
         self.restarts = 0  # UX-1642 review: every start over - a row landed after the last read is lost with it
         self.acquire_rows = 0  # UX-1643: every `acquire` row parsed since the last start, against its writers' count
+        self.unread = False  # UX-1723: the last refresh read no ledger it could book
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
+        self.unread = True
         try:
             with open(self.path, "rb", opener=regular_file) as handle:
                 stat = os.fstat(handle.fileno())  # UX-1646: one look, the identity checked is the one recorded
@@ -114,11 +116,12 @@ class _HolderTail:
                     self.seen = True
                     return None
         except FileNotFoundError:
+            self.unread = self.seen
             return None if self.seen else self.outstanding  # a ledger never written holds no acquire
         except OSError:
             self.seen = True  # a path that failed to open exists: deleted later, it is not a never-written one
             return None
-        self.seen = True
+        self.seen, self.unread = True, False
         return self.outstanding
 
     def _read(self, handle, stat: os.stat_result) -> int:

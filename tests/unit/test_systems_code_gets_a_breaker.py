@@ -1,4 +1,7 @@
-"""`UX-1491`: systems code is attacked from its invariants by a reader that cannot edit."""
+"""`UX-1491`: systems code is attacked from its invariants by a reader that cannot edit.
+
+holds: rules.md#systems-code-tools-jobserver-tools-native-trace-the-tracer-gets-a-breaker-after-the-integrator-when-dev-breaker-due-py-says-due-and-again-on-each-commit-answering-a-review-finding-ux-1491
+"""
 
 import pathlib
 import re

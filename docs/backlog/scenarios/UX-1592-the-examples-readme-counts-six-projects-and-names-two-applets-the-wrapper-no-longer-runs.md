@@ -1,8 +1,8 @@
 # UX-1592: `examples/README.md` counts six projects and names two applets the wrapper no longer runs, and its `10-jobserver` section knows four elements of seven
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 43, 2026-12-04 | **Serves:** a reader running the examples, and the next session that stages a sandbox for a wrapper | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 43, 2026-12-04 | **Serves:** a reader running the examples, and the next session that stages a sandbox for a wrapper | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_the_leak_example_stages_what_the_wrapper_runs.py`
 
 ## Motivation
 
@@ -60,4 +60,54 @@ commands `_common.sh` calls, and the README's project count (if it keeps one) ag
 `ls`; a command added to the wrapper and not staged, or the reverse, reddens it. Mutation:
 add `dd` back to the wrapper's one `case` (red).
 
-## Outcome
+## Outcome (round 200, 2026-12-05) — 🟢 Done
+
+**Premise:** held, one step further: the wrappers also run `grep` (the ninja probe, `_common.sh:874`, `:890`) and
+`nproc` (the LTO cap, `:172`), which the script never staged.
+
+### The gap, measured
+
+```text
+$ ls -d examples/[0-9]*/ | wc -l; sed -n 3p examples/README.md          # main 3ca511e7
+18
+Six real BuildStream projects, each targeting a different corner case
+$ python3 -c "<the guard's command-position scan over tools/jobserver/client/wrappers/>"
+['date', 'grep', 'nproc', 'readlink']                # staged: dd timeout readlink date
+```
+
+### After
+
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_the_leak_example_stages_what_the_wrapper_runs.py
+3 passed in 0.17s
+```
+
+Line 3 states no count; both `10-jobserver` texts name `escapes.bst`, its two elements and what
+`check_pool_escapes.py` reads; `stage_applets.sh`, `runtime.bst` and the `18` paragraph name `readlink`,
+`date`, `grep` and `nproc`. The guard reads utilities in command position in every wrapper file, less the
+busybox applets `stage_runtimes.sh` stages, against the script's list and the paragraph.
+
+### Mutations verified red and reverted (5)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | `bga_probe=$(dd if=/dev/null)` added to `_common.sh` | 1 of 3 |
+| M1b | `$(timeout 1 true)` added to `_common.sh` | 1 of 3 |
+| M2 | `stage_applets.sh` as on main | 2 of 3 |
+| M3 | "Six real BuildStream projects" back on line 3 | 1 of 3 |
+| M4 | `timeout` named in the `18` paragraph | 1 of 3 |
+| M5 | the LTO cap's `nproc` removed from the wrapper | 1 of 3 |
+
+M1 first passed green: the scan read `bga_probe=$(dd` as an assignment and skipped the command substitution.
+The assignment value now stops at `$(`.
+
+### Breaker (round 200)
+
+Three mutants passed: `bga_arch=$(uname -m)` (`uname` was off the closed utility list), `elif sed ...` (the
+command-position pattern knew no `elif`), and "Seventeen real BuildStream projects" (number words stopped at ten).
+The list gains 22 more utilities, the pattern `elif` and `until`, and the count reads any number word through
+twenty-five, or digits, before "projects". M6-M8 (those mutants) each redden 1 of 3; "Eighteen" stays green.
+
+### Deviation from the Required Fix
+
+The script stages `grep` and `nproc` too, since the wrappers run them; nothing else in CI changes.

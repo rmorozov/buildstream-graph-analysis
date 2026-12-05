@@ -21,6 +21,7 @@ import token_fault
 from tools.bst_native_build_tracer import (
     _HOOK_C,
     compute_per_element_parallelism,
+    compute_process_outcomes,
     count_unmatched_ends,
     load_records,
     parse_trace_log,
@@ -146,6 +147,15 @@ def test_a_reap_end_from_another_parent_closes_nothing(tmp_path):
     (record,) = load_records(str(tmp_path / "log"))
     assert (record["open"], record["end_ts"], "end_source" in record) == (False, 4.0, False)
     assert count_unmatched_ends(parse_trace_log(text)) == {"fork_only": 0, "unmatched": 0}
+
+
+def test_a_hook_only_capture_with_reaped_children_reports_outcomes_unavailable(tmp_path):
+    """UX-1863: a reaper's status never makes the spine's block claim "none killed" beside a killed, unreaped child."""
+    killed = "START pid=8 ppid=1 ts=1.5 element=e.bst inv=s argv=whole cmd=/bin/dash -c kill\n"
+    text = _START.format(pid=7, ts=1.0) + _REAP.format(pid=7, ppid=1, ts=2.0, exit=0) + killed
+    (tmp_path / "log").write_text(text)
+    outcomes = compute_process_outcomes(load_records(str(tmp_path / "log")))
+    assert (outcomes["available"], outcomes["unknown"]) == (False, 2)
 
 
 @pytest.fixture(scope="module")

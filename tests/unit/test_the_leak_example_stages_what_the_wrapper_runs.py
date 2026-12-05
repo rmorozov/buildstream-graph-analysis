@@ -75,7 +75,7 @@ UTILITIES = frozenset(
 )
 #: A word in command position: line start, after `;`, `&`, `|`, `(`, `$(`, `!` or a keyword, past assignments.
 COMMAND = re.compile(
-    r"(?:^|[;&|(!]|\$\(|\b(?:then|do|else|elif|if|while|until)\b)\s*(?:\w+=(?:\"[^\"]*\"|'[^']*'|[^\s$(]*)\s+)*([a-z][\w.+-]*)"
+    r"(?:^|[;&|(!]|\$\(|\b(?:then|do|else|elif|if|while|until)\b)\s*(?:\w+=(?:\"[^\"]*\"|'[^']*'|[^\s$(\"']*)\s+)*([a-z][\w.+-]*)"
 )
 
 

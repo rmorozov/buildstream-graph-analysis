@@ -384,7 +384,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [195](round-195.md) | the ledger readers and the /proc scan - `UX-1581`, `UX-1582`, `UX-1720` (track A) and `UX-1583`..`UX-1586` (track B) closed; `UX-1721`..`UX-1723` filed |
 | [196](round-196.md) | the jobserver ledger readers' follow-ups - `UX-1643` (the truncate case: writers count their `acquire` rows) and `UX-1600` closed; `UX-1730` filed |
 | [197](round-197.md) | the jobserver follow-ups' hook lane - `UX-1613` and `UX-1620` closed (a fork child's own opens counted under its own identity, told by a WIPEONFORK page and the pid; no END from a fork child); `UX-1740`..`UX-1742` filed |
-| [199](round-199.md) | the guards lane - `UX-1498` (the Codex gate reads `gh pr merge`), `UX-1500` (the shape ledger down to 48.9%) and `UX-1407` (the short `bst` spelling) closed; `UX-1760` filed |
+| [199](round-199.md) | the guards lane - `UX-1498` (the Codex gate reads `gh pr merge`), `UX-1500` (the shape ledger down to 48.9%) `UX-1407` (the short `bst` spelling) and `UX-1684` (a declared touching edge) closed; `UX-1760` filed |
 
 ## Verification Log
 

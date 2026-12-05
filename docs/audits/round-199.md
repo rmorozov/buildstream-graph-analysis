@@ -1,12 +1,12 @@
-# Round 199 - guards lane: UX-1498, UX-1500 and UX-1407 closed; UX-1760 filed
+# Round 199 - guards lane: UX-1498, UX-1500, UX-1407 and UX-1684 closed; UX-1760 filed
 
 Run on 2026-12-05 on `claude/project-thread-1uxnu0`, off main `3ca511e71`, the guards lane of the rows the
 2026-12-05 backlog overview found startable on main. Rounds 198, 200 and 201 are the make-wrapper, docs and
-analysis lanes. `UX-1684` waits for PR 384, which carries its task file. The gate (`make push-check`) and the push
+analysis lanes. `UX-1684` followed once PR 384 (`bc0a65832`) brought its task file to main. The gate (`make push-check`) and the push
 are the session's; this document is written before them.
 
 ```text
-closed        UX-1498 UX-1500 UX-1407 (three rows)
+closed        UX-1498 UX-1500 UX-1407 UX-1684 (four rows)
 filed         UX-1760 (breaker)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
@@ -20,9 +20,12 @@ index         derived: `dev_close_task.py --counts` (printed, not committed)
   since, not `--adopt`'s 45.0%.
 - `UX-1407`: `VERSIONED` reads `bst X.Y.Z` and `` `bst` X.Y.Z ``; three provenance entries name the lines.
 
+- `UX-1684`: one declared edge in `tools/dev_touching.py` makes a `bga/findings.py` change select
+  `test_findings_say_each_thing_once.py`, which reaches the module only through a rendered page. 4 mutations red.
+
 ## What is open
 
-- `UX-1684`: its fix and guard are ready. They land once PR 384 brings the task file to main.
+- Nothing from this lane beyond `UX-1760`.
 
 ## Filed
 

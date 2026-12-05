@@ -28,7 +28,6 @@ from ._io import (
     _dead_and_live,
     _log_malformed,
     _put_tokens,
-    _readable_tokens,
     _run_guarded,
     _shortfall,
     _thread_exits,
@@ -290,7 +289,7 @@ class PoolController:
         """UX-1339: the width already out does not fit the memory - read one unread token back."""
         if not (self.memory_gate and self.pool > 0 and self.memory_gate.over(self.pool)):
             return False
-        if _readable_tokens(self.fd) > 0 and self._try_withdraw():
+        if (_count_tokens(self.fd) or 0) > 0 and self._try_withdraw():
             self.pool -= 1
             self.memory_rss_withdraws += 1
             return True
@@ -302,7 +301,7 @@ class PoolController:
         self._below_streak += 1
         if self._below_streak >= 2 and self.pool < self.ceiling - 1:
             # UX-1134: a `+` while tokens sit unread widens the pool before the phase that will use it is measured.
-            idle = _readable_tokens(self.fd) if self.memory_gate else 0
+            idle = (_count_tokens(self.fd) or 0) if self.memory_gate else 0
             if idle:
                 return "hold", "tokens_idle", f"tokens idle {idle}"
             withheld = self.memory_gate.withhold(self.pool) if self.memory_gate else None
@@ -377,8 +376,8 @@ class PoolController:
     def _sample_vault(self) -> None:
         """UX-1463: idle counts tokens unread at both ends of an interval, vault_empty one with none at either end.
         Endpoint estimates: the time between two samples is unobserved, so neither bounds the true figure."""
-        now, readable = self.clock(), _readable_tokens(self.fd)
-        if self._vault_at is not None:
+        now, readable = self.clock(), _count_tokens(self.fd)
+        if self._vault_at is not None and readable is not None and self._vault_at[1] is not None:  # UX-1494
             dt, was = now - self._vault_at[0], self._vault_at[1]
             idle = min(readable, was)
             self.idle_token_s += idle * dt
@@ -388,8 +387,9 @@ class PoolController:
 
     def _note_surplus(self) -> None:
         """UX-1454: the vault never holds more than the pool lent out; more was minted - named once per growth, never absorbed."""
-        surplus = _readable_tokens(self.fd) - self.pool
-        if surplus <= self.surplus_max:
+        readable = _count_tokens(self.fd)
+        surplus = None if readable is None else readable - self.pool  # UX-1494: an uncounted vault names none
+        if surplus is None or surplus <= self.surplus_max:
             return
         self.surplus_max = surplus
         if self.ledger_path:

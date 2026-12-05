@@ -1879,6 +1879,9 @@ def format_compare_text(comparison) -> str:
         from ..compare import host_speed_line
 
         reason = host_speed_line(comparison)
+    from ..compare import host_adjusted_line
+
+    reason = host_adjusted_line(comparison) or reason
     if reason:
         lines.append(f"Verdict: {head.upper()}")
         lines.append(f"  {reason}")

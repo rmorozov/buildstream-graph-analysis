@@ -69,3 +69,22 @@ Mutation:
 Reverted: 4 passed.
 
 Deviation: `VERDICT_MARKERS` has six shapes for six kinds and the validator refuses a shared one, so `host_speed` took a new `square-open` in `MARKER_SHAPES`; `views.js` draws any unknown shape as the diamond polygon, as it does `square`, so the trend glyph is not yet distinct. The three guides name the label (`test_the_compare_schema_names_every_verdict.py`).
+
+**Codex review** (#366 at 40a3a7e4, P2): outside the host-speed band the verdict kept the raw direction. Across hosts,
+an improved, regressed or unchanged total is now read against `median x baseline` both ways (`_host_adjusted_kind`);
+inside the band an unchanged total stays "no significant change". The `--band-from-class` gate keeps the raw band
+reading; `host_adjusted_line` prints the prediction beside the verdict in the text and the CI comment.
+
+```text
+the guard's fixture, cross-host        40a3a7e4 -> this fix
+five x0.88, one at 4 s (21.6 s / 24 s)  IMPROVED -> REGRESSED, "total x0.900, median element x0.880 - 0.48s slower
+                                        than the median predicts"
+four x0.88, two x1.24 (24 s / 24 s)     NO SIGNIFICANT CHANGE -> REGRESSED, "... 2.88s slower than the median predicts"
+```
+
+| mutation | reddened | count |
+|---|---|---|
+| outside the band, the raw direction again | raw-better; raw-equal; the text line | 3 failed, 6 passed |
+| an unchanged total not reclassified | raw-equal | 1 failed, 8 passed |
+| the band gate reads the shown verdict | the gate keeps the raw direction | 1 failed, 8 passed |
+| the text's reason line dropped | the text line | 1 failed, 8 passed |

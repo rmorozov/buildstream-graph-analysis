@@ -97,3 +97,37 @@ def test_the_gate_keeps_the_raw_direction():
     assert regression_gate_failed(Comparison(), against_band=True)
     Comparison.deltas = {"total_duration_us": -5}
     assert not regression_gate_failed(Comparison(), against_band=True)
+
+
+def test_raw_better_but_slower_than_the_host_predicts_reads_regressed(tmp_path):
+    # Codex on #366: five at 3.52 s and one at 4 s - total 21.6 s against 24 s, but x0.88 predicts 21.12 s.
+    doc = _compare(tmp_path, _scaled(0.88, **{UIDS[0]: 4_000_000}), HOST_B)
+    assert doc["deltas"]["total_duration_us"] < 0 and doc["verdict_kind"] == "regressed", doc["verdict"]
+
+
+def test_the_text_says_what_the_verdict_was_read_against(tmp_path):
+    baseline = _run(tmp_path, "base", BASE, HOST_A)
+    cand = _run(tmp_path, "cand", _scaled(0.88, **{UIDS[0]: 4_000_000}), HOST_B)
+    out = subprocess.run([sys.executable, "-m", "bga.cli", "compare", baseline, cand], capture_output=True, text=True)
+    assert (
+        "Verdict: REGRESSED\n  the hosts differ; total x0.900, median element x0.880 - 0.48s slower than" in out.stdout
+    )
+
+
+def test_an_unchanged_total_slower_than_the_host_predicts_reads_regressed(tmp_path):
+    # Four at x0.88 and two at x1.24: the total is 24 s again, the median x0.88 predicts 21.12 s.
+    doc = _compare(tmp_path, _scaled(0.88, **{UIDS[0]: 4_960_000, UIDS[1]: 4_960_000}), HOST_B)
+    assert doc["deltas"]["total_duration_us"] == 0 and doc["verdict_kind"] == "regressed", doc["verdict"]
+
+
+def test_the_band_gate_keeps_the_raw_direction_under_a_host_adjusted_verdict():
+    from bga.compare import regression_gate_failed
+
+    class Comparison:
+        verdict_kind = "regressed"
+        host_comparison = {"status": "different"}
+        baseline_band = {"n": 3, "low_us": 23_000_000, "high_us": 25_000_000, "median_us": 24_000_000}
+        candidate_metrics = {"total_duration_us": 21_600_000}
+        deltas = {"total_duration_us": -2_400_000}
+
+    assert not regression_gate_failed(Comparison(), against_band=True)

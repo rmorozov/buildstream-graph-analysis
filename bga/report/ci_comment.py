@@ -467,6 +467,10 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
         from ..compare import host_speed_line
 
         lines += [f"{host_speed_line(comparison)}.", ""]
+    from ..compare import host_adjusted_line
+
+    if host_adjusted_line(comparison):
+        lines += [f"{host_adjusted_line(comparison)}.", ""]
 
     if comparison.failed_runs:
         lines += [

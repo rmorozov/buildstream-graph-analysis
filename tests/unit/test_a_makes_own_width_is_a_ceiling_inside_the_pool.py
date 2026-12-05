@@ -494,7 +494,7 @@ ASSIGNED = {
     ("--", "MAKEFLAGS=-j8"): ("8", "[--][MAKEFLAGS=]"),
     ("MAKEFLAGS=X=1 j8",): ("", "[MAKEFLAGS=X=1 j8]"),
     ("MAKEFLAGS=-- -j8",): ("", "[MAKEFLAGS=-- -j8]"),
-    ("MAKEFLAGS=-j8", "MAKEFLAGS=-k"): ("", "[MAKEFLAGS=][MAKEFLAGS=-k]"),
+    ("MAKEFLAGS=-j8", "MAKEFLAGS=-k"): ("8", "[MAKEFLAGS=][MAKEFLAGS=-k]"),
     ("MAKEFLAGS=-I", "MAKEFLAGS+=-j8"): ("", "[MAKEFLAGS=-I][MAKEFLAGS+=-j8]"),
     ("MAKEFLAGS=-j8\n-k",): ("", "[MAKEFLAGS=-j8\n-k]"),
     ("-C", "MAKEFLAGS=-j8"): ("", "[-C][MAKEFLAGS=-j8]"),
@@ -516,9 +516,10 @@ ASSIGNED = {
     ("GNUMAKEFLAGS=-j8", "MAKEFLAGS=-j0"): ("8", "[GNUMAKEFLAGS=][MAKEFLAGS=-j0]"),
     ("GNUMAKEFLAGS=-j", "MAKEFLAGS=-k"): ("unlimited", "[GNUMAKEFLAGS=][MAKEFLAGS=-k]"),
     ("GNUMAKEFLAGS=-- -j8",): ("", "[GNUMAKEFLAGS=-- -j8]"),
-    # Breaker, round 203: `?=` after a set word sets nothing; GNUMAKEFLAGS' `+=` reads on past `--`; any isspace leads.
+    # Breaker, round 203: GNUMAKEFLAGS' `+=` reads on past `--`; any isspace leads. Fail closed (pass 2): `?=` sets,
+    # and a -j dropped where the fold then reads none still relays.
     ("GNUMAKEFLAGS=-j8", "GNUMAKEFLAGS?=-k"): ("8", "[GNUMAKEFLAGS=][GNUMAKEFLAGS?=-k]"),
-    ("GNUMAKEFLAGS?=-j8", "GNUMAKEFLAGS?=-j3"): ("8", "[GNUMAKEFLAGS?=][GNUMAKEFLAGS?=-j3]"),
+    ("GNUMAKEFLAGS?=-j8", "GNUMAKEFLAGS?=-j3"): ("3", "[GNUMAKEFLAGS?=][GNUMAKEFLAGS?=]"),
     ("GNUMAKEFLAGS=-j8 --", "GNUMAKEFLAGS+=-j3"): ("8", "[GNUMAKEFLAGS=--][GNUMAKEFLAGS+=-j3]"),
     ("\nMAKEFLAGS=-j8",): ("8", "[MAKEFLAGS=]"),
     ("\v\fGNUMAKEFLAGS=-j8",): ("8", "[GNUMAKEFLAGS=]"),
@@ -537,7 +538,7 @@ ASSIGNED = {
     ("GNUMAKEFLAGS\f=-k", "GNUMAKEFLAGS+=j8"): ("8", "[GNUMAKEFLAGS\f=-k][GNUMAKEFLAGS+=]"),
     ("GNUMAKEFLAGS=-j8", "GNUMAKEFLAGS\v=-k"): ("8", "[GNUMAKEFLAGS=][GNUMAKEFLAGS\v=-k]"),
     ("MAKEFLAGS\n=-j8 -n",): ("", "[MAKEFLAGS\n=-j8 -n]"),
-    ("GNUMAKEFLAGS+=-j2", "GNUMAKEFLAGS?=-j9"): ("2", "[GNUMAKEFLAGS+=][GNUMAKEFLAGS?=-j9]"),
+    ("GNUMAKEFLAGS+=-j2", "GNUMAKEFLAGS?=-j9"): ("9", "[GNUMAKEFLAGS+=][GNUMAKEFLAGS?=]"),
     ("MAKEFLAGS+=", "MAKEFLAGS+=-j8"): ("8", "[MAKEFLAGS+=][MAKEFLAGS+=-]"),
     # An emptied append stays as `MAKEFLAGS+=-`: the argv keeps an assignment where the user's had one (passes 4-6).
     ("MAKEFLAGS+=", "MAKEFLAGS=-k", "MAKEFLAGS+=-j8"): ("8", "[MAKEFLAGS+=][MAKEFLAGS=-k][MAKEFLAGS+=-]"),
@@ -575,30 +576,35 @@ def test_a_command_line_makeflags_width_is_read_and_dropped(shell, args):
 
 
 #: UX-1710/1711: an assignment make expands (`$`, `\\`, in its name or a MAKEFLAGS value) or runs (`!=`): the scan
-#: refuses it, the width an option's -j or `?` (unknown), and make reads it itself (make 4.4.1, measured).
+#: names it and fails closed, relaying at the width it did read, the pool's (`unlimited`) where that is none or 1 and
+#: no option's -j proves it (steward's breaker, pass 2).
 UNREAD = {
-    ("MAKEFLAGS!=echo -j8",): "?",
-    ("GNUMAKEFLAGS!=echo -j8",): "?",
-    ("MAKEFLAGS=-j$(N)", "N=8"): "?",
-    ("MAKEFLAGS=$(J)", "J=-j8"): "?",
-    ("MAKE$(E)FLAGS=-j8",): "?",
-    ("MAKEFLAGS=-j\\8",): "?",
-    ("GNUMAKEFLAGS=-j$(N)", "N=8"): "?",
-    ("all", "--", "MAKEFLAGS=-j$(N)"): "?",
+    ("MAKEFLAGS!=echo -j8",): "unlimited",
+    ("GNUMAKEFLAGS!=echo -j8",): "unlimited",
+    ("MAKEFLAGS=-j$(N)", "N=8"): "unlimited",
+    ("MAKEFLAGS=$(J)", "J=-j8"): "unlimited",
+    ("MAKE$(E)FLAGS=-j8",): "unlimited",
+    ("MAKEFLAGS=-j\\8",): "unlimited",
+    ("GNUMAKEFLAGS=-j$(N)", "N=8"): "unlimited",
+    ("all", "--", "MAKEFLAGS=-j$(N)"): "unlimited",
     ("-j3", "MAKEFLAGS=-j$(N)", "N=8"): "3",
     ("-j3", "MAKEFLAGS=-j\\8"): "3",
+    ("-j1", "A$(B)=1"): "1",
+    ("MAKEFLAGS=-j1", "A$(B)=1"): "unlimited",
+    ("MAKEFLAGS=-j4", "A$(B)=1"): "4",
+    # N1: make's -l eats a next word led by a digit or `.`, which then reads as an unread assignment.
+    ("-j8", "-l", "999$(X)=y"): "8",
+    ("-j8", "--load-average", ".5$(b)=c"): "8",
 }
 
 
 @pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
 @pytest.mark.parametrize("args", UNREAD, ids=repr)
-def test_an_assignment_make_expands_or_runs_is_left_to_make(shell, args):
-    script = (
-        f'. "{WRAPPERS}/_common.sh"; if bga_make_scan "$@"; then echo read; fi; printf "%s|%s" "$bga_mw" "$bga_unread"'
-    )
+def test_an_assignment_make_expands_or_runs_is_named_and_relayed(shell, args):
+    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; printf "%s|%s" "$bga_mw" "$bga_unread"'
     out = subprocess.run([shell, "-uc", script, "make", *args], capture_output=True, text=True, env=UNDER_A_POOL)
-    assert out.stdout.startswith(f"{UNREAD[args]}|") and out.stdout.split("|", 1)[1] in args, out
-    assert pool_escapes.jobs_word(list(args)) == UNREAD[args], "the classifier reads what the wrapper does"
+    assert out.returncode == 0 and out.stdout.startswith(f"{UNREAD[args]}|"), out
+    assert out.stdout.split("|", 1)[1] in args, out
     assert pool_escapes.jobs_word(list(args)) == UNREAD[args], "the classifier reads what the wrapper does"
 
 
@@ -673,23 +679,25 @@ def test_a_command_line_makeflags_width_is_a_ceiling_inside_the_pool(tmp_path, h
 @pytest.mark.parametrize(
     "args",
     [
-        ["MAKEFLAGS=-j$(N)", "N=8"],
-        ["MAKEFLAGS=$(J)", "J=-j8"],
-        ["MAKE$(E)FLAGS=-j8"],
-        ["MAKEFLAGS=-j\\8"],
-        ["MAKEFLAGS!=echo -j8"],
-        ["-j3", "MAKEFLAGS=-j$(N)", "N=8"],
+        ["MAKEFLAGS=$(J)", "J=-k"],
+        ["MAKE$(E)FLAGS=-k"],
+        ["MAKEFLAGS!=echo -k"],
+        ["-j3", "A$(B)=1"],
+        ["-j8", "-l", "999$(X)=y"],
     ],
     ids=repr,
 )
-def test_an_assignment_the_wrapper_cannot_read_is_named_and_never_beside_the_relays_auth(
-    tmp_path, helper, make44, args
-):
-    """Breaker, round 194: each read 8 beside the relay's auth, make reset it, and no stderr line said so."""
+def test_an_assignment_the_wrapper_cannot_read_is_named_and_kept_inside_the_pool(tmp_path, helper, make44, args):
+    """Steward's breaker, pass 2: an unread word exec'd make untouched, `-j8 -l '999$(X)=y'` at 8 under a pool of 4."""
     peak, vault, rows, stderr = _build(tmp_path, helper, make44, [*args, "all"], acquire_ms=50)
-    assert f"'{next(a for a in args if '=' in a and a != 'N=8')}' is an assignment make expands" in stderr, stderr
-    assert not any(r["tool"] == "make-relay" for r in rows), "no relay: make reads it itself"
-    assert sorted(vault) == sorted(SEED), f"the vault's own bytes, back: {vault!r}"
+    unread = next(a for a in args if "=" in a and a != "J=-k")
+    assert f"'{unread}' is an assignment make expands or runs: relayed at -j" in stderr, stderr
+    assert 0 < peak <= 4, f"{peak} at once under a pool of 4 with {args}"
+    assert "forced in submake" not in stderr, stderr
+    if args[0].startswith("-j"):
+        _balanced(rows, vault, int(args[0][2:]))
+    else:
+        assert _relayed(rows) == [] and len(vault) == len(SEED), (rows, vault)
 
 
 def test_a_closed_stderr_does_not_stop_the_build(tmp_path, helper, make44):
@@ -728,48 +736,59 @@ def test_the_unread_notice_names_the_word_as_written(tmp_path, helper, make44):
     )
     for extra in [*fds, fd]:
         os.close(extra)
-    assert "bga: make: 'V\\cX\\n=1' is an assignment make expands or runs: make reads it itself\n" in proc.stderr, proc
+    assert "bga: make: 'V\\cX\\n=1' is an assignment make expands or runs: relayed at -junlimited\n" in proc.stderr, (
+        proc
+    )
 
 
-#: GNUMAKEFLAGS as make starts with it: set in the environment, or a parent's past its `--` (steward's breaker).
+#: GNUMAKEFLAGS as make may start with it: the environment, or a parent's past its `--`. The scan fails closed and
+#: reads none of it: make clears the environment's once read (N2), a parent's escaped blank is no word (N3).
 GNU_SET = {
-    ("GNUMAKEFLAGS?=-j8", "", None): "",
-    ("GNUMAKEFLAGS?=-j8", "-k", None): "",
-    ("GNUMAKEFLAGS+=j3", "-k", None): "",
-    ("GNUMAKEFLAGS+=j3", None, "-k"): "",
-    ("GNUMAKEFLAGS?=-j8", None, ""): "",
-    ("GNUMAKEFLAGS+=j3", None, None): "3",
+    ("GNUMAKEFLAGS?=-j8", "", ""): ("8", "[GNUMAKEFLAGS?=]"),
+    ("GNUMAKEFLAGS?=-j8", "-k", ""): ("8", "[GNUMAKEFLAGS?=]"),
+    ("GNUMAKEFLAGS+=j8", "-k", ""): ("8", "[GNUMAKEFLAGS+=]"),
+    ("GNUMAKEFLAGS+=j8", " ", ""): ("8", "[GNUMAKEFLAGS+=]"),
+    ("GNUMAKEFLAGS+=j3", None, " -- GNUMAKEFLAGS=-k"): ("3", "[GNUMAKEFLAGS+=]"),
+    ("GNUMAKEFLAGS?=-j8", None, " -- X=a\\ GNUMAKEFLAGS=-k"): ("8", "[GNUMAKEFLAGS?=]"),
+    ("GNUMAKEFLAGS+=j8", None, " -- GNUMAKEFLAGS=$$(X)"): ("8", "[GNUMAKEFLAGS+=]"),
+    ("GNUMAKEFLAGS+=-j4 t", "-k", ""): ("4", "[GNUMAKEFLAGS+=- t]"),
 }
 
 
 @pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
 @pytest.mark.parametrize("case", GNU_SET, ids=repr)
-def test_a_gnumakeflags_make_starts_with_is_read_as_set(shell, case):
+def test_a_gnumakeflags_make_may_start_with_is_never_read_as_a_word_before(shell, case):
     word, environ, inherited = case
     env = dict(UNDER_A_POOL)
     if environ is not None:
         env["GNUMAKEFLAGS"] = environ
-    if inherited is not None:
-        env["MAKEFLAGS"] += f" -- GNUMAKEFLAGS={inherited}"
-    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; printf %s "$bga_mw"'
+    env["MAKEFLAGS"] += inherited
+    script = (
+        f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|" "$bga_mw"; '
+        'for a do printf "[%s]" "$a"; done'
+    )
     out = subprocess.run([shell, "-c", script, "make", word], capture_output=True, text=True, env=env, check=True)
-    start = environ if environ is not None else inherited
-    assert out.stdout == pool_escapes.jobs_word([word], gnu_env=start) == GNU_SET[case], out
+    assert out.stdout == "|".join(GNU_SET[case]), out
+    assert pool_escapes.jobs_word([word]) == GNU_SET[case][0], "the classifier reads what the wrapper does"
 
 
-@pytest.mark.parametrize("make", ["before 4.4", "4.4.1"])
-def test_a_gnumakeflags_conditional_is_read_only_by_a_make_that_reads_it(make, make44, tmp_path):
-    """Steward's breaker: make 4.3 sets nothing from a command-line `GNUMAKEFLAGS?=`; the relay ran at 2 under 4."""
-    real = make44 / "make"
-    if make == "before 4.4":
-        real = tmp_path / "make"
-        real.write_text("#!/bin/sh\necho 'Usage: make [options] [target] ...'\n")
-        real.chmod(0o755)
+@pytest.mark.parametrize("real", ["fails", "hangs", "4.4.1"])
+def test_the_scan_asks_the_real_make_nothing(real, make44, tmp_path):
+    """Steward's breaker, pass 2 (N7): a `--help` probe failed open and unbounded; a GNUMAKEFLAGS `?=` reads alike."""
+    path = make44 / "make"
+    if real != "4.4.1":
+        path = tmp_path / "make"
+        path.write_text({"fails": "#!/bin/sh\nexit 2\n", "hangs": "#!/bin/sh\nexec sleep 30\n"}[real])
+        path.chmod(0o755)
     script = f'real="$1"; shift; . "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; printf %s "$bga_mw"'
     out = subprocess.run(
-        ["dash", "-c", script, "make", str(real), "GNUMAKEFLAGS?=-j2"], capture_output=True, text=True, env=UNDER_A_POOL
+        ["dash", "-c", script, "make", str(path), "GNUMAKEFLAGS?=-j2"],
+        capture_output=True,
+        text=True,
+        env=UNDER_A_POOL,
+        timeout=10,
     )
-    assert out.stdout == {"before 4.4": "", "4.4.1": "2"}[make], out
+    assert out.stdout == "2", out
 
 
 def _scanned(args, shell="sh"):

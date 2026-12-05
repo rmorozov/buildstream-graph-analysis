@@ -60,8 +60,8 @@ MAKEFLAGS+=j8 under " AUTH"                                    no -j (the inheri
 ### After
 
 `bga_make_mf` reads GNUMAKEFLAGS as a second fold (`bga_fold_swap`); the width is an option's -j, else MAKEFLAGS',
-else GNUMAKEFLAGS'; `?=` sets GNUMAKEFLAGS only when the environment did not hold it. `!=` on either name is left to
-make and named on stderr (`UX-1711`'s branch). `+=` on MAKEFLAGS appends to the inherited flags, so a word it adds
+else GNUMAKEFLAGS', else the last a dropped -j left its fold at; `?=` is read as setting GNUMAKEFLAGS. `!=` on
+either name is named on stderr and relayed (`UX-1711`'s branch). `+=` on MAKEFLAGS appends to the inherited flags, so a word it adds
 is not read first; `pool_escapes.jobs_word` reads the same, `inherited=True` by default.
 
 ```text
@@ -105,13 +105,13 @@ MAKEFLAGS+=-j8` no longer segfaults. Undone: 10, 22 and 10 of `read_and_dropped`
 Passes four to six: dropping an emptied append dodges make 4.3's re-applied -j (peak 9, none/widen) but segfaults
 4.4.1 and lets `-t`/`-k` reach sub-makes; it stays `MAKEFLAGS+=-`, two guards run make 4.4.1 (223 argvs; `-t`
 through `$(MAKE)`), drop/empty reddens 29/27. Filed: 4.3 `UX-1843`, `UX-1844`; leading blanks (3.30 s) `UX-1840`.
-Steward's breaker (7e737b80): a dropped -j led `t` as `-t` past any later `=` word (first word only now); 4.3's
-`GNUMAKEFLAGS?=` sets nothing (`--help` read once, for such a word); a GNUMAKEFLAGS from the env or a parent's `--`
-is set. Undone: 4, 1, 4+2 red. `--eval` widths: `UX-1846`.
+Steward's breaker (7e737b80): a dropped -j led `t` as `-t` past any later `=` word (first word only now). Its pass 2
+(b2c9285d) broke the env/`--`/`--help` reading of GNUMAKEFLAGS three ways (N2-N4, N7); it now fails closed, never read
+as set before, `?=` always setting (4.3 and 4.2.1 relay narrower). Undone: 4, 4+6, 2 red. `--eval`: `UX-1846`.
 
 ### Deviation from the Required Fix
 
-None; GNUMAKEFLAGS in the environment is not read (measured a client of the same pool).
+None; GNUMAKEFLAGS in the environment is not read, neither as a width nor as a word before (fail closed).
 `tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011 -> 1022 (the breaker passes)
 (`dev_sizes.py --adopt --force`): the GNUMAKEFLAGS fold and `_assignment`.
 

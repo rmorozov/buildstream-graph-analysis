@@ -8,7 +8,7 @@ answered in its own commit.
 ```text
 closed        UX-1710 UX-1711 UX-1712 UX-1713 UX-1714 (five rows)
 open          none of this lane's
-filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844
+filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1847 (UX-1845 filed and closed)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -48,6 +48,10 @@ The breaker ran four passes on this lane's diff. Each pass's findings were answe
   empty `+=`); the scan now keeps one `MAKEFLAGS+=-` exactly then, and a guard runs make on 223 argvs.
 - Pass 6, on `3ae6f790`: the segfault closed (0 of 3615, 0 of 14000), but dropping still let `-t`/`-k` reach
   sub-makes; the emptied append is now always `MAKEFLAGS+=-`, its 4.3 cost recorded on `UX-1843`.
+- The steward's breaker on the catch-up, pass 1 on `7e737b80` and pass 2 on `b2c9285d` (its own thread's reports):
+  pass 2 found each spelling-level answer reopened a shape (N1-N7). At the steward's request the scan now fails
+  closed: an unread word relays, a dropped -j relays where the fold reads none, GNUMAKEFLAGS is never read as set
+  before, and no `--help` probe runs. `UX-1845` closed; `UX-1846`, `UX-1847` filed.
 
 ## Verifiers
 
@@ -61,6 +65,8 @@ any model or effort read them. The breaker passes above are the round's only ind
 - `UX-1842` - `bga_json` in bash drops a `\001` or `\177` under a caller's IFS or a later locale.
 - `UX-1843` - make 4.3 re-applies its inherited width past a kept `MAKEFLAGS` append, outside the relay.
 - `UX-1844` - an emptied `MAKEFLAGS` override hides the pool's auth from sub-makes.
+- `UX-1846` - an eval option carries a MAKEFLAGS width the scan never reads.
+- `UX-1847` - an unread MAKEFLAGS value beside an option's width is read over the relay.
 
 ## Agents
 

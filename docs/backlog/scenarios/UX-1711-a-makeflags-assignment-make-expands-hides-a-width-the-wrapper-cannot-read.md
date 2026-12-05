@@ -57,10 +57,9 @@ MAKEFLAGS=-j$(N) N=8 / MAKE$(E)FLAGS=-j8 / MAKEFLAGS=-j\8 / MAKEFLAGS=-k\ -j8   
 ### After
 
 An assignment whose name holds `$` or `\`, or a MAKEFLAGS/GNUMAKEFLAGS value that does, or a `!=` on either, sets
-`bga_unread`: the scan returns 1 with the width an option's -j or `?`, and the wrapper says
-`'<word>' is an assignment make expands or runs: make reads it itself` and execs make untouched. The measured
-choice: left alone, make reads at most the option's width (option beats assignment, above) or the expansion's,
-never beside the relay's auth; a pin to -j1 would serialise every such make. `jobs_word` answers `UNREAD`.
+`bga_unread`, and the wrapper says `'<word>' is an assignment make expands or runs: relayed at -j<N>`. Since the
+steward's pass 2 it fails closed: N is the width read, or `unlimited` (make joins the pool) where that is none or 1
+and no option's -j1 proves serial; never an untouched exec. `jobs_word` answers the same N.
 
 ```text
 the five spellings and -j3 beside one, make 4.4.1, FIFO pool of 4: each named on stderr, no relay row, vault whole
@@ -81,6 +80,22 @@ assignment. Only a non-option word is now an assignment. The notice took SIGPIPE
 dash's `echo` read `\c` in the word: it is a subshell's `printf '%s'` now. `jobs_word` reads a `$` value only where
 the assignment sets anything (`UX-1845`, Codex). Undone: 4 of `read_and_dropped`; the closed-stderr and notice
 guards red; `UX-1845`'s two 10 and 2.
+
+### Fail closed (steward's breaker, pass 2 on b2c9285d)
+
+`make -j8 -l '999$(X)=y'` peaked 8 under 4 (10/10 per cell, N1): `-l` eats a word led by a digit or `.`, the scan
+read it as unread and exec'd make untouched. Now relayed at 8. The trade, measured (make 4.4.1, pool of 4):
+
+```text
+args                                b2c9285d (untouched)          now (relayed)
+-j8 -l 999$(X)=y                    peak 8                        peak 4, relay rows 6
+-j3 MAKEFLAGS=-j$(N) N=8            peak 3, own pool (forced)     peak 8, relay rows 2 - UX-1847
+MAKEFLAGS=-j$(N) N=8                peak 8                        peak 8
+MAKEFLAGS=-j4 A$(B)=1               peak 4, own pool              peak 4, relay rows 6
+```
+
+Undone: untouched exec on unread, 5 of `kept_inside_the_pool`; the `unlimited` fallback, 18 of `expands_or_runs`
+(shell and `jobs_word` each).
 
 ### Deviation from the Required Fix
 

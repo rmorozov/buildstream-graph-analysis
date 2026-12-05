@@ -127,10 +127,10 @@ def _cluster(rest: str, following: str, at: int, found: str):
 
 
 #: UX-1632/1710: a command-line MAKEFLAGS or GNUMAKEFLAGS assignment make 4.4.1 decodes as switches (`?=` sets only
-#: GNUMAKEFLAGS, which make clears once read; `!=` runs a shell, unread here). `\s` under re.A is C's isspace;
+#: GNUMAKEFLAGS; `!=` runs a shell, unread here). `\s` under re.A is C's isspace;
 #: after the name only a blank opens such a run.
 _ASSIGNED = re.compile(r"\s*((?:GNU)?MAKEFLAGS)(?:[ \t]\s*)?(:::=|::=|:=|\+=|\?=|!=|=)\s*(.*)", re.S | re.A)
-#: `jobs_word`'s answer for an assignment make expands or runs (UX-1711): a width it may hold is unknown.
+#: `_assignment`'s answer for an assignment make expands or runs (UX-1711): a width it may hold is unknown.
 UNREAD = "?"
 
 
@@ -149,28 +149,26 @@ def _assignment(word: str):
     return hit[1], hit[2], [w for w in re.split("[ \t]+", hit[3]) if w]
 
 
-def jobs_word(args: list, inherited: bool = True, gnu_env: "str | None" = None) -> str:
+def jobs_word(args: list, inherited: bool = True) -> str:
     """The last `-j`'s value as make 4.4.1 reads `args` (`bga_make_scan`'s port): clustered short options (`-kj4`),
     a value-taking one eating the next word, a long option by its exact name or unambiguous prefix, `--` ending them;
     `unlimited` for a bare one, '' for none. A value reads as strtoul into make's unsigned int (mod 2^32, UINT_MAX past
     2^64-1); one make refuses (empty, 0, no number) ends the read, as written. With no option's -j, a command-line
     MAKEFLAGS assignment's, else GNUMAKEFLAGS' (UX-1632, UX-1710): each value split on blanks, a fold's first word with
     no `-` and no `=` read as `-word`, `+=` reading on from the words before it (from `inherited` flags for MAKEFLAGS),
-    a refused -j skipped. One `_assignment` cannot read makes it `UNREAD` unless an option's -j is found. `gnu_env`:
-    GNUMAKEFLAGS as make starts with it (the environment, or a parent's past `--`), where `?=` sets nothing."""
+    a refused -j skipped, GNUMAKEFLAGS' `?=` read as setting it. Fail closed: with no width read, the last a dropped
+    -j left its fold at; with one `_assignment` cannot read and no option's -j, never '' or 1 but `unlimited`."""
     found, refused, assigned = _read(args, True)
     if refused:
         return found
-    folds: dict = {"MAKEFLAGS": None, "GNUMAKEFLAGS": None if gnu_env is None else ["-k"] * bool(gnu_env.strip())}
-    unread = False
+    folds: dict = {"MAKEFLAGS": None, "GNUMAKEFLAGS": None}
+    unread, dropped = False, ""
     for word in assigned:
         hit = _assignment(word)
         unread = unread or hit == UNREAD
         if not isinstance(hit, tuple):
             continue
         name, op, value = hit
-        if op == "?=" and folds[name] is not None:
-            continue  # set by an earlier word: `?=` sets nothing
         if value == UNREAD:
             unread = True
             continue
@@ -183,10 +181,11 @@ def jobs_word(args: list, inherited: bool = True, gnu_env: "str | None" = None) 
         if not prior and value and not (value[0][0] == "-" or "=" in value[0]):
             value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
         folds[name] = fold + value
-    if found or unread:
-        return found or UNREAD
+        if "--" not in fold and _read(value, False)[0]:
+            dropped = _read(folds[name], False)[0] or dropped
     reads = [_read(fold, False)[0] for fold in folds.values() if fold is not None]
-    return next((read for read in reads if read), "")
+    result = found or next((read for read in reads if read), "") or dropped
+    return UNLIMITED if unread and not found and result in ("", "1") else result
 
 
 def _read(args: list, refusal_ends: bool):

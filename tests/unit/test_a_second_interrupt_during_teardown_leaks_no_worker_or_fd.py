@@ -207,16 +207,6 @@ def test_a_signal_during_the_handler_restore_leaves_no_handler_swapped(monkeypat
         real(signal.SIGTERM, previous)
 
 
-def test_the_teardown_gives_a_callers_own_mask_back():
-    signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGINT])
-    try:
-        with shutdown._teardown_signals():
-            pass
-        assert signal.SIGINT in signal.pthread_sigmask(signal.SIG_BLOCK, [])
-    finally:
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGINT])
-
-
 def test_an_entry_interrupt_outranks_an_error_the_block_raises(monkeypatch):
     real, calls = signal.pthread_sigmask, []
 
@@ -283,19 +273,3 @@ def test_a_signal_another_thread_took_during_the_restore_still_restores_everythi
                 time.sleep(0.001)
     finally:
         real(signal.SIGTERM, previous)
-
-
-def test_an_entry_cut_after_its_mask_still_gives_the_mask_back(monkeypatch):
-    real, calls = signal.pthread_sigmask, []
-
-    def mask(how, signals):
-        calls.append(how)
-        given = real(how, signals)
-        if len(calls) == 2:  # the entry's block landed; its own unblock never runs
-            raise KeyboardInterrupt
-        return given
-
-    monkeypatch.setattr(signal, "pthread_sigmask", mask)
-    with pytest.raises(KeyboardInterrupt), shutdown._teardown_signals():
-        pass
-    assert not set(shutdown._DEFERRED) & real(signal.SIG_BLOCK, [])

@@ -2,6 +2,7 @@
 plan/PSI/meminfo readers and the worker-loop guard. Stdlib and its siblings only.
 """
 
+import _signal
 import array
 import bisect
 import contextlib
@@ -252,24 +253,25 @@ def _signals_held():
         yield
         return
     held, saved = [], {}
-    before = signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, [])
     try:
+        _signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
         for sig in _HELD:
             handler = signal.getsignal(sig)
             if callable(handler):
                 saved[sig] = handler  # kept before the swap, so the restore below never loses it
                 signal.signal(sig, lambda signum, _frame: held.append(signum))
     finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+        _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # UX-1649: the C call, no check point before the unblock
     try:
         yield
     finally:
-        signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
         try:
+            _signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
             for sig, handler in saved.items():
                 signal.signal(sig, handler)
         finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, before)
+            _signal.pthread_sigmask(signal.SIG_SETMASK, before)
         if held:
             signal.raise_signal(signal.SIGTERM if signal.SIGTERM in held else held[0])
 

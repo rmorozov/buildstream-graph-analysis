@@ -1,5 +1,6 @@
 """UX-1462 review 4: `PoolShutdown`, the one stop order and the one fd close."""
 
+import _signal
 import contextlib
 import os
 import signal
@@ -61,14 +62,16 @@ def _swapped_in(guard: _Interrupts) -> _Interrupts:
             return found
         guard.before = signal.pthread_sigmask(signal.SIG_BLOCK, [])
     before = guard.before
-    signal.pthread_sigmask(signal.SIG_BLOCK, _DEFERRED)
-    for sig in _DEFERRED:
-        handler = signal.getsignal(sig)
-        if sig not in guard.saved and callable(handler):
-            guard.saved[sig] = handler  # kept before the swap: a resumed swap never loses what it replaced
-        if sig in guard.saved and handler != guard._on:
-            signal.signal(sig, guard._on)
-    signal.pthread_sigmask(signal.SIG_SETMASK, before)
+    try:
+        _signal.pthread_sigmask(signal.SIG_BLOCK, _DEFERRED)
+        for sig in _DEFERRED:
+            handler = signal.getsignal(sig)
+            if sig not in guard.saved and callable(handler):
+                guard.saved[sig] = handler  # kept before the swap: a resumed swap never loses what it replaced
+            if sig in guard.saved and handler != guard._on:
+                signal.signal(sig, guard._on)
+    finally:
+        _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # UX-1649: the C call, no check point before the unblock
     return guard
 
 
@@ -86,26 +89,24 @@ def _teardown_signals():
         except BaseException as raised:
             early = early or raised
     used = used or guard or _Interrupts()
-    owner, before = used is guard and used.before is not None, used.before
+    owner = used is guard and used.before is not None
     try:
         yield used
     except BaseException as raised:
-        _given_back(used, owner, before)
+        _given_back(used, owner)
         if early is not None and not isinstance(raised, KeyboardInterrupt):
             raise early from raised  # the entry's interrupt is the caller's, whatever the block raised
         raise
-    _given_back(used, owner, before)
+    _given_back(used, owner)
     if early is not None:
         raise early
 
 
-def _given_back(guard: _Interrupts, owner: bool, before) -> None:
-    """A mask blocks this thread only, so a restore another thread's signal cuts short leaves a handler that forwards:
-    the mask goes back first, then each handler."""
+def _given_back(guard: _Interrupts, owner: bool) -> None:
+    """Each handler restored; the mask went back at the swap's end. A mask blocks this thread only, so a restore
+    another thread's signal cuts short leaves a handler that forwards."""
     if not owner:
         return
-    if before is not None:
-        signal.pthread_sigmask(signal.SIG_SETMASK, before)  # while `_on` still records: nothing raises here
     guard.closed = True
 
     def restore():

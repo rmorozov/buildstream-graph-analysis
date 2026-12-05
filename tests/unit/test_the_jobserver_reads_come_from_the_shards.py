@@ -186,7 +186,7 @@ def test_no_pass_over_the_log_is_added(log, monkeypatch, workers):
     monkeypatch.setattr(tracer, "_Workers", _Pool)
     opened = []
     real = tracer._open_maybe_gzipped
-    monkeypatch.setattr(tracer, "_open_maybe_gzipped", lambda path: opened.append(path) or real(path))
+    monkeypatch.setattr(tracer, "_open_maybe_gzipped", lambda path, *rest: opened.append(path) or real(path, *rest))
     tracer.load_and_summarize(log)
     without, opened[:] = len(opened), []
     for name in ("read_jobserver_tool_pids", "read_pid_to_element"):

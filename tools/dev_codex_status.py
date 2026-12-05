@@ -3,15 +3,12 @@
     python3 tools/dev_codex_status.py 338
     python3 tools/dev_codex_status.py 338 --ask   # post `@codex review` if due
 
-A Codex code review counts as done on a sha when the Codex bot submitted
-a review on it, or reacted +1 (no findings) after the request. The
-summary comment's `codex-review-state:v1` marker is printed, never
-trusted: on PR 338 it still read `running` after the review was submitted.
-A finding is open until a reply answers it. The reviewed sha may trail
-the head when nothing after it touches code (catch-ups, adopts, docs).
-No security review is read or wanted (UX-1388). `--ask` posts the request
-when the head wants a review and none follows the head commit: Codex never
-reviewed on ready by itself here (UX-1490). Dependabot and no-code PRs exit 0.
+A Codex code review counts as done on a sha when the Codex bot submitted a review on it, reacted +1 after the
+request, or left a receipt naming it. The summary comment's `codex-review-state:v1` marker is printed, never
+trusted: on PR 338 it still read `running` after the review was submitted. A finding is open until a reply answers
+it. The reviewed sha may trail the head when nothing after it touches code (catch-ups, adopts, docs). No security
+review is read or wanted (UX-1388). `--ask` posts the request when the head wants a review and none follows the head
+commit: Codex never reviewed on ready by itself here (UX-1490). Dependabot and no-code PRs exit 0.
 
 Exit 1 names each problem; 0 means the PR may go to its owner. Reads
 `GITHUB_TOKEN` (or `GH_TOKEN`) and `git diff` in this checkout.
@@ -32,6 +29,7 @@ BOT = "chatgpt-codex-connector[bot]"
 REQUEST = "@codex review"
 NO_REVIEW = "no Codex code review on this PR"
 MOVED = "code changed after the reviewed"
+RECEIPT = re.compile(r"<!-- codex-review-receipt:v1 -->.*?\*\*Reviewed commit:\*\* `([0-9a-f]{7,40})`", re.S)
 MARKER = re.compile(r"codex-review-state:v1 (\{.*?\}) -->")
 NEXT = re.compile(r'<([^>]+)>;\s*rel="next"')
 CODE_SUFFIXES = (".py", ".js", ".mjs", ".c", ".h", ".cc", ".sh", ".yml", ".yaml", ".toml", ".css", ".html", ".lock")
@@ -44,10 +42,11 @@ def is_code(path):
     return not path.startswith("docs/") and (path.endswith(CODE_SUFFIXES) or "." not in path.rsplit("/", 1)[-1])
 
 
-def reviewed_shas(reviews, reactions, marker_sha=None):
-    """Shas Codex finished a code review on. A +1 has no sha of its own: it
-    counts for the sha the marker names, and for nothing without one."""
-    shas = [r["commit_id"] for r in reviews if r["user"]["login"] == BOT]
+def reviewed_shas(reviews, reactions, marker_sha=None, issue_comments=(), head=""):
+    """Shas Codex reviewed, oldest first; a +1 counts for the marker's sha, or nothing without one."""
+    dated = [(r.get("submitted_at") or "", r["commit_id"]) for r in reviews if r["user"]["login"] == BOT]
+    found = [(c["created_at"], RECEIPT.search(c["body"])) for c in issue_comments if c["user"]["login"] == BOT]
+    shas = [s for _, s in sorted(dated + [(t, head if head.startswith(m[1]) else m[1]) for t, m in found if m])]
     if marker_sha and any(r["user"]["login"] == BOT and r["content"] == "+1" for r in reactions):
         shas.append(marker_sha)
     return shas
@@ -168,7 +167,7 @@ def main(argv=None):
     state = marker(issue_comments) or {}
     problems, notes = verdict(
         head,
-        reviewed_shas(reviews, reactions, (state.get("code_review") or {}).get("commit_sha")),
+        reviewed_shas(reviews, reactions, (state.get("code_review") or {}).get("commit_sha"), issue_comments, head),
         open_findings(comments),
         lambda sha: _paths(sha, head),
     )

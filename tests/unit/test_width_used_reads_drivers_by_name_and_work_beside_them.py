@@ -114,15 +114,28 @@ def test_a_recipe_shells_own_tool_beside_its_sub_make_is_a_job():
     assert _make_row(alone) == 2, "a shell with nothing beside its sub-make is that sub-make's implicit slot"
 
 
-def test_a_600_deep_recursion_classifies_in_a_tenth_of_a_second():
-    """Breaker, round 184: 9.84 s at depth 600 when each job listed its subtree for every driver in it."""
-    depth = 600
+def _recursion(depth):
     rows = [(*ROOT[:4], ROOT[4], POOL), (3, 2, 0.1, 1e4, "make", POOL)]
     for level in range(depth):
         cmd = "make" if level % 2 else "/bin/sh -c make"
         rows += [(10 + level, 9 + level if level else 3, 1.0 + level, 5e3 - level, cmd, OWN)]
-    rows += [(10 + depth, 9 + depth, 1.0 + depth, 1.5 + depth, "tool", OWN)]
-    began = time.process_time()  # CPU: a loaded runner read 0.105 s of wall here (UX-1670)
-    used = _make_row(rows)
-    elapsed = time.process_time() - began
-    assert used == 1 and elapsed < 0.1, (used, elapsed)
+    return [*rows, (10 + depth, 9 + depth, 1.0 + depth, 1.5 + depth, "tool", OWN)]
+
+
+def _cpu(rows):
+    best = None
+    for _ in range(3):
+        began = time.process_time()
+        used = _make_row(rows)
+        took = time.process_time() - began
+        best = took if best is None else min(best, took)
+    return used, best
+
+
+def test_a_600_deep_recursion_classifies_in_linear_time():
+    """Breaker, round 184: 9.84 s at depth 600 when each job listed its subtree for every driver in it."""
+    _cpu(_recursion(150))  # first-call costs out of the reading (UX-1667)
+    used, short = _cpu(_recursion(600))
+    used_long, long = _cpu(_recursion(2400))
+    # a ratio, not a bound: CI's bst-tests read 0.32-0.41 s CPU where this host reads 0.009 s (UX-1667)
+    assert used == used_long == 1 and long < 8 * max(short, 1e-3), (used, used_long, short, long)

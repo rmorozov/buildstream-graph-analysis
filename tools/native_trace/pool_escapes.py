@@ -126,11 +126,35 @@ def _cluster(rest: str, following: str, at: int, found: str):
     return found, at
 
 
+#: UX-1632: a command-line MAKEFLAGS assignment make 4.4.1 decodes as switches (`?=` and `!=` are not read here).
+_ASSIGNED = re.compile(r"[ \t]*MAKEFLAGS[ \t]*(:::=|::=|:=|\+=|=)[ \t]*(.*)", re.S)
+
+
 def jobs_word(args: list) -> str:
     """The last `-j`'s value as make 4.4.1 reads `args` (`bga_make_scan`'s port): clustered short options (`-kj4`),
     a value-taking one eating the next word, a long option by its exact name or unambiguous prefix, `--` ending them;
     `unlimited` for a bare one, '' for none. A value reads as strtoul into make's unsigned int (mod 2^32, UINT_MAX past
-    2^64-1); one make refuses (empty, 0, no number) ends the read, as written."""
+    2^64-1); one make refuses (empty, 0, no number) ends the read, as written. With no option's -j, a command-line
+    MAKEFLAGS assignment's (UX-1632): its value split on blanks, a first word with no `-` and no `=` read as `-word`,
+    `+=` reading on from the words before it, a refused -j skipped."""
+    found, refused, assigned = _read(args, True)
+    if found or refused:
+        return found
+    fold = []
+    for word in assigned:
+        hit = _ASSIGNED.fullmatch(word)
+        if not hit:
+            continue
+        value = [w for w in re.split("[ \t]+", hit[2]) if w]
+        fold = fold[: fold.index("--")] if "--" in fold and hit[1] == "+=" else fold if hit[1] == "+=" else []
+        if not fold and value and not (value[0][0] == "-" or "=" in value[0]):
+            value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
+        fold += value
+    return _read(fold, False)[0]
+
+
+def _read(args: list, refusal_ends: bool):
+    """`(found, refused, non-options)`: `jobs_word`'s option read, past `--` every word a non-option."""
     longs = dict(re.findall(r"([a-z-]+):(\S*)", _MAKE_LONGS))
 
     def strtoul(value):
@@ -140,7 +164,7 @@ def jobs_word(args: list) -> str:
         digits = value if not read else "4294967295" if n is None else str((-n if read[1] == "-" else n) % 2**32)
         return digits, not read or digits == "0"
 
-    found, at = "", 0
+    found, at, loose = "", 0, []
     while at < len(args) and args[at] != "--":
         arg, at = args[at], at + 1
         following, value, bare = args[at] if at < len(args) else "\0", "\0", False
@@ -153,11 +177,14 @@ def jobs_word(args: list) -> str:
         elif arg.startswith("-"):
             value, at = _cluster(arg[1:], following, at, value)
             bare = arg.endswith("j")
+        else:
+            loose.append(arg)
         if value != "\0":
-            found, refused = (UNLIMITED, False) if bare and value == UNLIMITED else strtoul(value)
-            if refused:
-                return found
-    return found
+            read, refused = (UNLIMITED, False) if bare and value == UNLIMITED else strtoul(value)
+            if refused and refusal_ends:
+                return read, True, loose
+            found = found if refused else read
+    return found, False, loose + args[at + 1 :]
 
 
 def width(cmd: str, framing=None):

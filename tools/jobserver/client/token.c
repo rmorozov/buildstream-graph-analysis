@@ -123,6 +123,22 @@ static void put_json(char *row, size_t *n, const char *s)
     }
 }
 
+/* UX-1643: one byte beside the ledger per landed `acquire` row, so a truncate that erases an unread row is counted;
+ * a byte refused costs the count alone, which reads low and is never read as an erasure. */
+static void count_acquire(void)
+{
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof path, "%s.acquires", g_ledger) >= (int)sizeof path)
+        return;
+    int fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW, 0666);
+    if (fd < 0)
+        return;
+    struct stat st;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
+        (void)quiet_write(fd, ".", 1);
+    close(fd);
+}
+
 /* One row framed `\n{...}\n`, one O_APPEND write: 0 when it landed through its `}` (or there is no ledger),
  * -1 when it was refused. A shorter write is a prefix no reader parses; the next row's `\n` isolates it. */
 static int ledger_row(const char *kind, long tokens)
@@ -185,7 +201,11 @@ static int ledger_row(const char *kind, long tokens)
     }
     ssize_t w = quiet_write(fd, row, n);
     close(fd);
-    return w >= (ssize_t)n - 1 ? 0 : -1;
+    if (w < (ssize_t)n - 1)
+        return -1;
+    if (strcmp(kind, "acquire") == 0)
+        count_acquire();
+    return 0;
 }
 
 static int same_fifo(const struct stat *a, const struct stat *b)

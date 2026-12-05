@@ -290,9 +290,9 @@ def test_a_fork_child_that_vforks_first_keeps_its_own_opens(built, tmp_path, the
 
 
 def _keeps_its_own(by_pid, child):
-    """r1 under the parent; c2 c3 under the fork child, with its vfork child's c1 where it shares its memory (UX-1788)."""
+    """r1 under the parent; c2 c3 under the fork child, its vfork child's c1 with it, or alone without kcmp (UX-1788)."""
     counted = sorted(n for n in by_pid.values() if n)
-    return by_pid.get(child, 0) >= 2 and counted in ([1, 3], [2, 2])
+    return by_pid.get(child, 0) >= 2 and counted in ([1, 3], [1, 1, 2])
 
 
 def _under_900_mb():

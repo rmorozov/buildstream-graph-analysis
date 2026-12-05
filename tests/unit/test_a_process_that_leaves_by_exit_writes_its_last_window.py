@@ -1,6 +1,7 @@
 """UX-1740: a process that leaves by `_exit` or `_Exit` writes its last opens window; a vfork child writes none of its
 parent's."""
 
+import ctypes
 import os
 import re
 import shutil
@@ -43,7 +44,17 @@ int main(int argc, char **argv) {
 }
 """
 
-BUILDS = {"page": [], "pid-only": ["-DHOOK_PID_ONLY"]}
+
+def _kcmp_answers():
+    """Whether this host's kcmp works: without it the pid-only build folds a fork child, which then owns no window."""
+    number = {"x86_64": 312, "aarch64": 272}.get(os.uname().machine)
+    libc = ctypes.CDLL(None, use_errno=True)
+    return number is not None and libc.syscall(number, os.getpid(), os.getpid(), 1, 0, 0) == 0
+
+
+KCMP = _kcmp_answers()
+#: The pid-only build where it tells a fork child apart.
+BUILDS = {"page": [], **({"pid-only": ["-DHOOK_PID_ONLY"]} if KCMP else {})}
 
 
 @pytest.fixture(scope="module", params=list(BUILDS))

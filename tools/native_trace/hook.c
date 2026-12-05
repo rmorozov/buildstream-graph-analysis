@@ -963,7 +963,7 @@ static pid_t g_open_pid = 0;
 #endif
 /* One private page a fork child reads as zeros (Linux 4.14); NULL without it, and a pid comparison stands in. */
 static volatile int *g_mark = NULL;
-enum { MARK_PROCESS, MARK_WINDOW, MARK_DECLINED };
+enum { MARK_PROCESS, MARK_WINDOW };
 static uint64_t fresh_img(void);
 /* The counters as the last record said them: a count-only open (a dirfd, a dropped path) is a record's news too. */
 static unsigned g_open_said[3];
@@ -1037,9 +1037,9 @@ static int same_memory(pid_t a, pid_t b) {
 }
 
 /* UX-1788: one process of a memory takes its window, and a process that shares its parent's memory (the vfork child
- * of a fork child that has not opened yet) takes it under its parent's identity; unable to tell, only the copied
- * owner's own child takes it. An owner that execs or exits hands it to whoever still runs here. In the page's build
- * the owner and its sharing children read one word per open, so none makes a syscall inside the hook. */
+ * of a fork child that has not opened yet) takes it under its parent's identity, unable to tell under its own. An
+ * owner that execs or exits hands it to whoever still runs here. In the page's build the owner and its sharing
+ * children read one word per open, so none makes a syscall inside the hook. */
 static int g_taking = 0;     /* without the page: a take in progress */
 static pid_t g_settled = 0;  /* without the page: the last process found sharing the owner's memory, or unable to tell */
 static int g_left = 0;       /* without the page: the owner exec'd or exited */
@@ -1073,11 +1073,10 @@ static int window_unsettled(void) {
     return __atomic_load_n(&g_left, __ATOMIC_ACQUIRE) || (self != owner && self != g_settled);
 }
 
-/* The identity a taker of a copied window records under, or 0 to leave the window to its copied owner's child. */
+/* The identity a taker of a copied window records under: a fork child of a fork child is likelier than a vfork one. */
 static pid_t taker_identity(void) {
     pid_t self = (pid_t)syscall(SYS_getpid), parent = (pid_t)syscall(SYS_getppid);
-    int same = same_memory(self, parent);
-    return same == 0 ? parent : same == 1 || parent == g_open_pid ? self : 0;
+    return same_memory(self, parent) == 0 ? parent : self;
 }
 
 static int claim_window(pid_t *who) {
@@ -1092,10 +1091,6 @@ static int claim_window(pid_t *who) {
                 return 0;
             }
             *who = seen == WINDOW_LEFT ? (pid_t)syscall(SYS_getpid) : taker_identity();
-            if (*who == 0) {
-                g_mark[MARK_DECLINED] = 1;
-                return 0;
-            }
             if (__atomic_compare_exchange_n(&g_mark[MARK_WINDOW], &seen, WINDOW_TAKING, 0, __ATOMIC_ACQ_REL,
                                             __ATOMIC_ACQUIRE)) {
                 return 1;
@@ -1156,8 +1151,6 @@ static void leave_window(void) {
         } else {
             __atomic_store_n(&g_left, 1, __ATOMIC_RELEASE);
         }
-    } else if (g_mark != NULL && g_mark[MARK_DECLINED] && g_mark[MARK_WINDOW] == WINDOW_COPIED && opens_pending()) {
-        flush_open_window(); /* opens recorded into a copy nobody took, under the identity they were recorded under */
     }
     errno = saved;
 }

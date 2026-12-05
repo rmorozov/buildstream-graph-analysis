@@ -47,8 +47,8 @@ F's opens under F; `ffvv` keeps one window for F's children. Mutation: `90910b1f
 
 The take is decided once per memory, not per open. The page's word says whether the window is copied (a fork's
 copy reads 0), owned, being taken, or left; a process compares-and-swaps it to take, so one process takes a copy.
-The taker records under its parent's pid when `kcmp` says it shares its parent's memory, else under its own; with no
-answer, only the copied owner's own child takes, and any other leaves the copy to it. An owner that execs or `_exit`s
+The taker records under its parent's pid when `kcmp` says it shares its parent's memory, else under its own, as with
+no answer: a shell's fork child forking again is commoner than a fork child's vfork child (`UX-1789`). An owner that execs or `_exit`s
 writes its window and marks it left, so whoever still runs in that memory takes it as its own. An open in a taken
 window reads one word; the pid-only build's `getpid` runs before the guard. No `/proc`, `kill` or `waitid`.
 
@@ -56,7 +56,7 @@ window reads one word; the pid-only build's `getpid` runs before the guard. No `
 
 ```text
 killvfork 1 (#1)    page 0/100 (2)   pid-only 2/100 (42)   page-no-kcmp 0/100 (1)   pid-only-no-kcmp 1/100 (82)
-vthr (#2)           page, pid-only 30/30 F:5 P:1; page-no-kcmp F:4 P:2 (UX-1789)
+vthr (#2)           page, pid-only 30/30 F:5 P:1; page-no-kcmp F:1 V:4 P:1 (UX-1789)
 ffvv (#3)           page 100 runs: 2 identities (P, F), relative 8 in 98, 7 in 2 (UX-1787) (main 97/3)
 nsvm seq|both (#5)  20/20 one identity, every build
 reuse (#6)          F's c2 c3 under F, every build
@@ -70,10 +70,10 @@ errno2 /dev/full    1234 and ENOENT kept, page and page-no-kcmp
 ```text
 tests/unit/test_a_copied_window_is_taken_once_and_shared_for_free.py   18 passed
 the 36 hook test files                                                  826 passed, 26 skipped
-100 copies of it and the two sharing files in one session, 4 at a time: 8600 passed
+100 copies of it, the two sharing files and UX-1740's, 4 at a time: 9200 passed; 20 with kcmp denied: 1400
 ```
 
-### Mutations verified red and reverted (7)
+### Mutations verified red and reverted (6)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -82,10 +82,10 @@ the 36 hook test files                                                  826 pass
 | A3 | `taker_identity` returns its own pid where it shares its parent's memory | `vthr`, `ffvv` (page, pid-only), 8 vforks-first cases |
 | A4 | no wait for a take in progress | `ffvv` (page, pid-only) |
 | A5 | no hand-back at an owner's exec or `_exit` | the hand-back guard, 3 builds |
-| A6 | a taker with no answer takes as itself | `vthr`, `ffvv` and 4 vforks-first cases (page-no-kcmp) |
-| A7 | the compare-and-swap a plain store | survived: `ffvv` loses a window in 2 of 300 runs then, in 0 of 100 with it |
+| A6 | the compare-and-swap a plain store | survived: `ffvv` loses a window in 2 of 300 runs then, in 0 of 200 with it |
 
 ### Deviation from the Required Fix
 
 `test_a_fork_child_that_vforks_first_keeps_its_own_opens` now counts the vfork child's `c1` under the fork child it
-shares memory with (`[1, 3]`), or under the grandparent without `kcmp` (`[2, 2]`); it asked the fork child for 2.
+shares memory with (`[1, 3]`), or under its own pid without `kcmp` (`[1, 1, 2]`); it asked the fork child for 2.
+Codex on `8a3fe214`: the new guards now probe `kcmp` at run time, and pass with it denied by seccomp (EPERM, ENOSYS).

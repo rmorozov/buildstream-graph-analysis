@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the merge steward, `test (3.12)` on PR 384 at `d93055dc` (`test_a_vfork_child_leaves_a_threaded_parents_window_alone[pid-only-no-kcmp]`, processes 2), 2026-12-05 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_a_fork_childs_own_opens_count_beside_its_parents.py` (the `sharing` fixture's cases, `address_space`, `pid_1`)
+**Guard:** `tests/unit/test_a_fork_childs_own_opens_count_beside_its_parents.py` (the `sharing` fixture's cases, `address_space`, `pid_1`, `early`)
 
 ## Motivation
 
@@ -59,29 +59,34 @@ brk1747 run.sh selfrace "V 1" / "vm 1", race vmclone, 200 runs, all four builds:
 brk1747 selfrace "fork 50", race fork: 2 identities (52 + 3, 2 + 3) in page, pid-only, page-no-kcmp;
   1 in pid-only-no-kcmp (main's fold). 1-7 runs of 200 read 7 of 8: the shared counters' race (P3)
 brk1747 enomem 200 1024 c1 under ulimit -v 3000000, 3 runs x 3 builds:  failed=0
-100 runs, 8 at a time, of the 16 sharing cases:                         100 x "16 passed"
-brk1747 cost 20000 c1 (ns/open in a vfork child): page 1092-1387, page-no-kcmp 756-780, no hook 615
+brk1747 cost 20000 c1 (ns/open in a vfork child): page 975-1047, page-no-kcmp 1117-1771, no hook 785
 ```
 
 A fork child's copy is told by the WIPEONFORK page its owner marked, and is always taken. Otherwise a process that
-is not the owner asks whether the owner still runs in its address space: `kcmp(KCMP_VM)` where it answers.
-Without it, the owner is an ancestor (`getppid`, then `/proc/<pid>/stat`, pid 1 included) or a `CLONE_PARENT`
-sibling. A vfork or `CLONE_VM` child's owner is always one of these, and its chain cannot change while it runs. A
-fork child that a vfork child took the window from finds the owner gone and takes the window back. With neither the
-page nor `kcmp`, a fork child's owner is its parent, so it folds as on main. Codex on `e6434c04` sank a
-`MADV_DONTFORK` page for that build: a fork child's `mmap` can reuse its address.
+is not the owner asks whether the owner may still run in its address space: `kcmp(KCMP_VM)` where it answers.
+Without it the answer is yes, unless the owner is gone (`kill(pid, 0)` reads ESRCH) or is this process's own
+child (`waitid` with `WNOWAIT`): a vfork child that took the window, then exec'd or left. No `/proc`, no ancestry.
+A failed match never reads as separate memory. With neither the page nor `kcmp`, a fork child folds as on main.
+Codex sank three fallbacks on the way: a `MADV_DONTFORK` page (a fork child's `mmap` reuses its address), and a
+parent chain that missed pid 1, a `CLONE_PARENT` child and a `CLONE_VM` grandchild under a reaper.
 
-### Mutations verified red and reverted (7)
+```text
+both hook test files, 200 runs, 6 at a time:  200 x "68 passed"
+```
+
+A vfork parent wakes before its exec'ing child leaves the shared memory, so with `kcmp` an open it makes before
+reaping that child can count under the child's pid (1 of 100 runs); the `early` case asserts the total.
+
+### Mutations verified red and reverted (6)
 
 | # | mutation | reddened |
 |---|---|---|
-| F1 | the chain stops before pid 1 (Codex) | pid 1's vfork child, 1 |
-| F2 | no `CLONE_PARENT` sibling (Codex) | the `CLONE_PARENT` child, both no-kcmp builds, 2 |
-| F3 | `kcmp` ignored | every fork-child case in `pid-only`, 7 |
-| F4 | the owner never found among the ancestors | the sharing cases in both no-kcmp builds, and pid 1, 9 |
-| F5 | the parent alone, not the chain | the vfork child's vfork child, both no-kcmp builds, 2 |
-| F6 | no take-back: only a copy is taken | the vfork-first child and every `pid-only` fork case, 13 |
-| F7 | `errno` not restored after the take | the failed write of the copy, three builds, 3 |
+| G0 | `124e727f`'s parent-chain fallback | the `CLONE_VM` grandchild under a reaper, both no-kcmp builds, 2 |
+| G1 | `kcmp` ignored | every fork-child case in `pid-only`, 8 |
+| G2 | no "owner gone" | the vfork-first child (exit, exec, limit) in `page-no-kcmp`, 3 |
+| G3 | no "owner is my child" | the vfork-first child that opens before reaping (`page-no-kcmp`), 1 |
+| G4 | the fallback answers "separate" | every sharing case without `kcmp`, and pid 1's, 19 |
+| G5 | `errno` not restored after the take | the failed write of the copy, three builds, 3 |
 
 ### Deviation from the Required Fix
 

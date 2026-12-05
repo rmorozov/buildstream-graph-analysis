@@ -44,6 +44,20 @@ static void *holder(void *arg) { /* a worker's vfork child waits on a pipe, its 
 }
 static int vm_child(void *arg) { o("c1"); o("c2"); o("c3"); return arg != NULL; }
 static char vm_stack[1 << 16] __attribute__((aligned(16)));
+static char vm_stack2[1 << 16] __attribute__((aligned(16)));
+static volatile int grandchild_done;
+static volatile pid_t middle;
+static int grandchild(void *arg) { /* opens once its creator has gone and it hangs under a reaper */
+    while (getppid() == middle) usleep(1000);
+    o("c1"); o("c2"); o("c3");
+    grandchild_done = 1;
+    return arg != NULL;
+}
+static int middle_child(void *arg) {
+    middle = getpid();
+    clone(grandchild, vm_stack2 + sizeof(vm_stack2), CLONE_VM | SIGCHLD, NULL);
+    return arg != NULL;
+}
 static void *vforker(void *arg) {
     pid_t c = vfork();
     if (c == 0) { o("c1"); _exit(0); }
@@ -115,6 +129,7 @@ int main(int argc, char **argv) {
             printf("child=%d\n", (int)getpid());
             fflush(stdout);
             if (vfork() == 0) { o("c1"); char *a[] = {"/bin/true", NULL}; execv(a[0], a); _exit(127); }
+            if (argc > 2 && !strcmp(argv[2], "early")) { o("c2"); o("c3"); wait(NULL); exit(0); } /* its child unreaped */
             wait(NULL);
             o("c2"); o("c3");
             if (argc > 2) { char *a[] = {"/bin/true", NULL}; execv(a[0], a); }
@@ -159,6 +174,15 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "pid1")) { /* pid 1 of a namespace: its vfork child opens 3, then it execs */
         o("r1");
         if (vfork() == 0) { o("c1"); o("c2"); o("c3"); _exit(0); }
+        char *a[] = {"/bin/true", NULL};
+        execv(a[0], a);
+        return 1;
+    }
+    if (!strcmp(mode, "reparented")) { /* a CLONE_VM grandchild outlives its creator, then opens 3; then this execs */
+        o("r1");
+        pid_t b = clone(middle_child, vm_stack + sizeof(vm_stack), CLONE_VM | SIGCHLD, NULL);
+        waitpid(b, 0, 0);
+        while (!grandchild_done) usleep(1000);
         char *a[] = {"/bin/true", NULL};
         execv(a[0], a);
         return 1;
@@ -240,18 +264,22 @@ def test_a_raw_clone_childs_opens_add_to_its_parents(built, tmp_path):
     assert _opens(hook, [program, "clone"], tmp_path)["relative"] == 6
 
 
-@pytest.mark.parametrize("then", ["exit", "exec"])
+@pytest.mark.parametrize("then", ["exit", "exec", "early"])
 def test_a_fork_child_that_vforks_first_keeps_its_own_opens(built, tmp_path, then):
     _kind, hook, program = built
     log = tmp_path / "trace.log"
     env = dict(os.environ, LD_PRELOAD=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="f.bst")
     for name in ("r1", "c1", "c2", "c3"):
         (tmp_path / name).write_text("")
-    argv = [program, "vforked", *(["exec"] if then == "exec" else [])]
+    argv = [program, "vforked", *([then] if then != "exit" else [])]
     out = subprocess.run(argv, env=env, cwd=tmp_path, check=True, capture_output=True, text=True).stdout
     child = re.search(r"child=(\d+)", out).group(1)
+    by_pid = tracer.parse_open_records(log.read_text())["f.bst"]["relative_by_pid"]
 
-    assert tracer.parse_open_records(log.read_text())["f.bst"]["relative_by_pid"].get(child) == 2, log.read_text()
+    if then == "early":  # its vfork child's exec wakes it before leaving the memory: c2 may count under that child
+        assert by_pid.get(child, 0) >= 1 and sum(by_pid.values()) == 4, by_pid
+    else:
+        assert by_pid.get(child) == 2, by_pid
 
 
 def _under_900_mb():
@@ -315,6 +343,13 @@ def test_a_clone_parent_child_records_into_the_window_it_shares(sharing, tmp_pat
     """Its parent chain leaves out the process whose memory it shares; that one execs straight after."""
     _kind, hook, program = sharing
     paths = _opens(hook, [program, "cloneparent"], tmp_path)["paths"]
+    assert {str(tmp_path / n) for n in ("r1", "c1", "c2", "c3")} <= set(paths), sorted(paths)
+
+
+def test_a_clone_vm_grandchild_under_a_reaper_records_into_the_window_it_shares(sharing, tmp_path):
+    """Its creator has left, so neither its parent nor its chain names the process whose memory it shares."""
+    _kind, hook, program = sharing
+    paths = _opens(hook, [program, "reparented"], tmp_path)["paths"]
     assert {str(tmp_path / n) for n in ("r1", "c1", "c2", "c3")} <= set(paths), sorted(paths)
 
 

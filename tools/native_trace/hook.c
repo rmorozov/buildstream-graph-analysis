@@ -83,6 +83,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -90,6 +91,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -1007,26 +1009,12 @@ static int forked_since_marked(void) {
     return g_mark != NULL ? g_mark[MARK_WINDOW] == 0 : -1;
 }
 
-/* The parent of pid, read from its stat, or 0. */
-static pid_t parent_of(pid_t pid) {
-    char path[48], text[512];
-    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
-    int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-        return 0;
-    }
-    ssize_t n = read(fd, text, sizeof(text) - 1);
-    close(fd);
-    char *end = n > 0 ? (text[n] = '\0', strrchr(text, ')')) : NULL;
-    return end != NULL && end[1] == ' ' && end[2] != '\0' ? (pid_t)strtol(end + 3, NULL, 10) : 0;
-}
-
 #ifndef KCMP_VM
 #define KCMP_VM 1
 #endif
-/* Whether the window's owner still runs in this address space: kcmp; without it (gVisor, a seccomp EPERM), whether the
- * owner is an ancestor or, under CLONE_PARENT, a sibling: so is a vfork or CLONE_VM child's, and a fork child's too,
- * which without the page then folds as main does rather than take a window it may share. */
+/* Whether the window's owner may still run in this address space: kcmp; without it (gVisor, a seccomp EPERM), yes
+ * unless the owner is gone or is this process's own child (a vfork child that took the window, then exec'd or left).
+ * No /proc: a fork child then folds as main does rather than take a window it may share. */
 static int owner_shares_my_memory(void) {
 #if defined(SYS_kcmp) && !defined(HOOK_NO_KCMP) /* a test builds the kcmp-less host's fallback */
     long same = syscall(SYS_kcmp, (pid_t)syscall(SYS_getpid), g_open_pid, KCMP_VM, 0UL, 0UL);
@@ -1034,13 +1022,11 @@ static int owner_shares_my_memory(void) {
         return same == 0;
     }
 #endif
-    pid_t parent = getppid(), up = parent;
-    for (int depth = 0; depth < 16 && up > 0; depth++, up = up == 1 ? 0 : parent_of(up)) {
-        if (up == g_open_pid) {
-            return 1;
-        }
+    if (kill(g_open_pid, 0) != 0 && errno == ESRCH) {
+        return 0;
     }
-    return parent > 0 && parent_of(g_open_pid) == parent;
+    siginfo_t info;
+    return syscall(SYS_waitid, P_PID, (id_t)g_open_pid, &info, WEXITED | WNOHANG | WNOWAIT | __WALL, NULL) != 0;
 }
 
 /* A window to take: in a fork's copy, or left by an owner gone from this address space (a vfork child that took it

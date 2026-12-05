@@ -225,7 +225,7 @@ static void trace_reap(pid_t child, int status)
     int n = snprintf(line, sizeof line,
                      "END pid=%ld ppid=%ld ts=%" PRId64 ".%09ld element=%s inv=%s src=reap exit=%s argv=unread cmd=\n",
                      (long)child, (long)getpid(), (int64_t)ts.tv_sec, (long)ts.tv_nsec,
-                     element && *element ? element : "unknown", inv && *inv ? inv : "none", how);
+                     element ? element : "unknown", inv ? inv : "none", how); /* the hook's defaults: a key it shares */
     if (n <= 0 || n >= (int)sizeof line)
         return;
     int fd = open(log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0644);

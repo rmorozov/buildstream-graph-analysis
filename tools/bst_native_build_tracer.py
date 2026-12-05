@@ -3864,6 +3864,18 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
 _REAP_SRC = "reap"
 
 
+def _end_fields(record: dict, ev: dict) -> None:
+    """The END's pressure fields, its status and, for a reaper's END, its source onto `record`."""
+    for field in _PRESSURE_FIELDS:
+        if field in ev:
+            record[field] = ev[field]
+    # UX-106: the spine and a reaper have a status; the hook's destructor runs before one exists, and not at all when killed.
+    if "exit_status" in ev:
+        record["exit_status"] = ev["exit_status"]
+    if ev.get("src") == _REAP_SRC:
+        record["end_source"] = _REAP_SRC
+
+
 def _pair_key(ev: dict) -> tuple[str, int, str]:
     """What makes two records the same process's, for pairing.
 
@@ -3898,17 +3910,18 @@ def count_unmatched_ends(events: list[dict]) -> dict[str, int]:
     Returns `{"fork_only": N, "unmatched": M}` - the first countable, the
     second an honest "we have an exit and no beginning for it".
     """
-    open_now = set()
+    open_now: dict = {}  # key -> the ppid of its last START
     counts = {"fork_only": 0, "unmatched": 0}
     for ev in sorted(events, key=lambda e: e["ts"]):
         key = _pair_key(ev)
         if ev["event"] == "START":
-            open_now.add(key)
+            open_now[key] = ev.get("ppid")
         elif ev["event"] == "END":
             if ev.get("src") == _REAP_SRC:
-                open_now.discard(key[:2] + ("hook",))  # UX-1658: closes a hook START, never unmatched
+                if open_now.get(key[:2] + ("hook",), object()) == ev.get("ppid"):
+                    del open_now[key[:2] + ("hook",)]  # UX-1658: closes its own child's START, never unmatched
             elif key in open_now:
-                open_now.discard(key)
+                del open_now[key]
             elif ev.get("src") == "spine":
                 counts["fork_only"] += 1
             else:
@@ -4541,8 +4554,8 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
         elif ev["event"] == "END":
             reaped = ev.get("src") == _REAP_SRC
             pending = open_by_key.get(key[:2] + ("hook",) if reaped else key)
-            if reaped and not pending:
-                continue  # UX-1658: the process wrote its own END; its reaper's is a duplicate
+            if reaped and not (pending and pending[-1].get("ppid") == ev.get("ppid")):
+                continue  # UX-1658: its own END came first, or the pid is another's (its parent is not this reaper)
             if not pending:
                 # UX-123: an exit for a pid that never exec'd - a
                 # fork-without-exec child, whose recorded cmdline is its
@@ -4624,16 +4637,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
             # the hook predates them, because a build that touched no
             # disk and a capture that could not look are different
             # claims.
-            for _field in _PRESSURE_FIELDS:
-                if _field in ev:
-                    record[_field] = ev[_field]
-            # UX-106: only the spine has this - the hook's destructor
-            # runs before the process has a status, and not at all when
-            # it is killed.
-            if "exit_status" in ev:
-                record["exit_status"] = ev["exit_status"]
-            if reaped:
-                record["end_source"] = _REAP_SRC
+            _end_fields(record, ev)
             if positions is not None:
                 positions.append(ev["_at"])
             yield record
@@ -6161,12 +6165,22 @@ class _PerElementParallelism:
         _rekey(self.unclassified_first, key_of)
 
     @staticmethod
-    def _waiting_on(rows, backend, lld: set, work_by_key: dict, parent: dict, named: Optional[int] = None):
+    def _waiting_on(rows, backend, lld: set, work_by_key: dict, parent: dict):
         """The work slots of every ancestor alive when a ThinLTO backend started, or None with no `ld.lld` among them.
 
         UX-1658: a chain broken by an unrecorded (static) distributor is walked again from the link its output names."""
+        index = (lld, work_by_key, parent)
+        slots = _PerElementParallelism._walk(rows, backend, index, rows.rows_ppid[backend[0]], named=False)
+        if slots is None and backend[5] >= 0:
+            slots = _PerElementParallelism._walk(rows, backend, index, backend[5], named=True)
+        return slots
+
+    @staticmethod
+    def _walk(rows, backend, index: tuple, current: int, named: bool):
+        """The slots up from `current`, or None with no `ld.lld`; a `named` walk needs `current` a link alive then."""
+        lld, work_by_key, parent = index
         row, start, _, _, element, _ = backend
-        sandbox, current = rows.rows_sandbox[row], rows.rows_ppid[row] if named is None else named
+        sandbox = rows.rows_sandbox[row]
         slots, linked = [], False
         for _ in range(_ANCESTOR_DEPTH):
             if current == rows._NO_PARENT:
@@ -6174,19 +6188,16 @@ class _PerElementParallelism:
             key = rows._key(sandbox, current)
             hit = next((w for w in work_by_key.get(key, ()) if w[4] == element and w[1] <= start <= w[2]), None)
             if hit is None:
-                if named is not None and not slots:
+                if named and not slots:
                     return None  # the named pid is no link alive at the backend's start
                 current = _PerElementParallelism._parent_at(parent, key, start, rows._NO_PARENT)
                 continue
-            if named is not None and not slots and hit[0] not in lld:
+            if named and not slots and hit[0] not in lld:
                 return None
             slots.append(hit[3])
             linked = linked or hit[0] in lld
             current = rows.rows_ppid[hit[0]]
-        if linked or named is not None:
-            return slots if linked else None
-        named = backend[5]
-        return _PerElementParallelism._waiting_on(rows, backend, lld, work_by_key, parent, named) if named >= 0 else None
+        return slots if linked else None
 
     @staticmethod
     def _parent_at(parent: dict, key: int, start: float, none: int) -> int:

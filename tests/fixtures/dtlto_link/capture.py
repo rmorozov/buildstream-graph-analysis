@@ -18,8 +18,8 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO))
-from tests import dtlto_arms, jobserver_peak, token_fault  # noqa: E402
-from tools import bst_native_build_tracer as tracer  # noqa: E402
+from tests import dtlto_arms, jobserver_peak, token_fault
+from tools import bst_native_build_tracer as tracer
 
 MODULES, FUNCS = 12, 100
 

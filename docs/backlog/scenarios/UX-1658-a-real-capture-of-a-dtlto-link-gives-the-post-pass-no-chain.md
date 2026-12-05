@@ -86,7 +86,7 @@ direct link open  work_process_count 12  peak 4  serial_owners ['clang', 'clang'
 ```
 
 The link is the serial owner and peak is the backend width 4, not 5 (the second `clang` owner is the wrapper's
-`clang --version` probe). `direct` is unchanged by design (Decision). The guard: 16 passed; the UX-1654 guard 18 passed.
+`clang --version` probe). `direct` is unchanged by design (Decision). The guard: 18 passed after the breaker's answers; the UX-1654 guard 18 passed.
 
 ### Mutations verified red and reverted (9)
 
@@ -104,6 +104,16 @@ The link is the serial owner and peak is the backend width 4, not 5 (the second 
 
 M3, M5 and M6 survived the first draft of the guard: load_records hides the counts, and a non-link or an exited
 named pid walks to no link anyway; the shard-count assertion and the two `outer` cases were added for them.
+
+### Breaker (one pass, 7 reproduced) and the answers
+
+| # | finding | answer |
+|---|---|---|
+| F1, F2 | a reap END closed a reused pid's record (killed `sleep`, then `bga-token`'s child got its pid; a race between `waitpid` and the write) | fixed: a reap END closes only a START whose ppid is the reaper; `test_a_reap_end_from_another_parent_closes_nothing` (M10 pairing, M11 counts: red) |
+| F4 | empty `BST_TRACE_ELEMENT`/`INVOCATION`: the hook writes `element=`, the token `element=unknown` | fixed: the hook's defaults; live case added (M12 red; `inv` "" vs "none" is an equivalent mutant, both parse as no invocation) |
+| F3 | a space in the element or invocation | left: the hook's own lines misparse the same way |
+| F5, F6 | a write cut by ENOSPC; an element name near `ROW_MAX` | left: the hook has both; the token adds a writer, not a shape |
+| F7 | a non-lld backend naming a live link's pid is credited to it | left: needs an output name no natural capture writes |
 
 ### Deviation from the Required Fix
 

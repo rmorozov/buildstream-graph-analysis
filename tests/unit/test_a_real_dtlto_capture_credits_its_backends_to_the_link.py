@@ -119,11 +119,11 @@ def test_a_named_pid_that_is_no_live_link_here_credits_nothing(case):
 
 _START = "START pid={pid} ppid=1 ts={ts} element=e.bst inv=s argv=whole cmd=/usr/bin/ld.lld -o out\n"
 _END = "END pid={pid} ppid=1 ts={ts} element=e.bst inv=s utime=0.1 stime=0.0 argv=whole cmd=/usr/bin/ld.lld -o out\n"
-_REAP = "END pid={pid} ppid=1 ts={ts} element=e.bst inv=s src=reap exit={exit} argv=unread cmd=\n"
+_REAP = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s src=reap exit={exit} argv=unread cmd=\n"
 
 
 def test_a_reap_end_beside_the_childs_own_end_is_dropped_and_never_unmatched(tmp_path):
-    text = _START.format(pid=7, ts=1.0) + _END.format(pid=7, ts=2.0) + _REAP.format(pid=7, ts=2.01, exit=0)
+    text = _START.format(pid=7, ts=1.0) + _END.format(pid=7, ts=2.0) + _REAP.format(pid=7, ppid=1, ts=2.01, exit=0)
     (tmp_path / "log").write_text(text)
     (record,) = load_records(str(tmp_path / "log"))
     assert (record["end_ts"], record.get("cpu_us"), "end_source" in record) == (2.0, 100000, False)
@@ -132,10 +132,19 @@ def test_a_reap_end_beside_the_childs_own_end_is_dropped_and_never_unmatched(tmp
 
 
 def test_a_reap_end_closes_an_open_record_with_its_status(tmp_path):
-    text = _START.format(pid=7, ts=1.0) + _REAP.format(pid=7, ts=3.0, exit="signal:9")
+    text = _START.format(pid=7, ts=1.0) + _REAP.format(pid=7, ppid=1, ts=3.0, exit="signal:9")
     (tmp_path / "log").write_text(text)
     (record,) = load_records(str(tmp_path / "log"))
     assert (record["open"], record["end_ts"], record["exit_status"]) == (False, 3.0, "signal:9")
+    assert count_unmatched_ends(parse_trace_log(text)) == {"fork_only": 0, "unmatched": 0}
+
+
+def test_a_reap_end_from_another_parent_closes_nothing(tmp_path):
+    """A reused pid: the reaper's child is not the process the open START recorded (breaker F1, F2)."""
+    text = _START.format(pid=7, ts=1.0) + _REAP.format(pid=7, ppid=5, ts=3.0, exit=3) + _END.format(pid=7, ts=4.0)
+    (tmp_path / "log").write_text(text)
+    (record,) = load_records(str(tmp_path / "log"))
+    assert (record["open"], record["end_ts"], "end_source" in record) == (False, 4.0, False)
     assert count_unmatched_ends(parse_trace_log(text)) == {"fork_only": 0, "unmatched": 0}
 
 
@@ -170,14 +179,25 @@ _EXITS = [sys.executable, "-c", "import os; os._exit(3)"]
 
 
 @pytest.mark.parametrize(
-    ("mode", "status"),
-    [("run _exit", "3"), ("run killed", "signal:9"), ("dtlto killed", "signal:9"), ("relay killed", "signal:9")],
+    ("mode", "status", "element"),
+    [
+        ("run _exit", "3", "e.bst"),
+        ("run killed", "signal:9", "e.bst"),
+        ("dtlto killed", "signal:9", "e.bst"),
+        ("relay killed", "signal:9", "e.bst"),
+        ("run killed", "signal:9", ""),  # empty element and invocation key as the hook writes them (breaker F4)
+    ],
 )
-def test_bga_token_closes_a_child_that_writes_no_end(hooked, tmp_path, mode, status):
+def test_bga_token_closes_a_child_that_writes_no_end(hooked, tmp_path, mode, status, element):
     hook, helper = hooked
     log = tmp_path / "plane2.log"
     env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "BST_TRACE_JOBSERVER_LEDGER")}
-    env.update(LD_PRELOAD=str(hook), BST_TRACE_LOG=str(log), BST_TRACE_ELEMENT="e.bst", BST_TRACE_INVOCATION="s")
+    env.update(
+        LD_PRELOAD=str(hook),
+        BST_TRACE_LOG=str(log),
+        BST_TRACE_ELEMENT=element,
+        BST_TRACE_INVOCATION="s" if element else "",
+    )
     subprocess.run(_launch(mode, helper, tmp_path), env=env, capture_output=True, timeout=60, check=False)
     child = _EXITS if mode == "run _exit" else _KILLED
     records = [r for r in load_records(str(log)) if r["cmd"].startswith(" ".join(child[:2]))]

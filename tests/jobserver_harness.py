@@ -1844,8 +1844,9 @@ def sweep(first, last, landed=None):
     return red
 
 
-if __name__ == "__main__":  # python3 -m tests.jobserver_harness FIRST LAST [--release UX-NNNN]... [--landed]
-    first, last, *flags = sys.argv[1:]
+def main(argv):
+    """`FIRST LAST [--release UX-NNNN]... [--landed]`: the red seeds, and the rows kept out by name; 1 on any red."""
+    first, last, *flags = argv
     for i, flag in enumerate(flags):
         if flag == "--release":
             Harness.kept_out = Harness.kept_out - {flags[i + 1]}
@@ -1854,5 +1855,11 @@ if __name__ == "__main__":  # python3 -m tests.jobserver_harness FIRST LAST [--r
     print(f"{len(found)} red of {int(last) - int(first)}")
     for seed, error in found:
         print(seed, error)
+    print("kept out by signature:", ", ".join(sorted(Harness.kept_out)) or "none")  # UX-1539: the walk's exclusion
     if "--landed" in flags:
         print(", ".join(f"{kind}={n}" for kind, n in sorted(counts.items())))
+    return 1 if found else 0
+
+
+if __name__ == "__main__":  # python3 -m tests.jobserver_harness FIRST LAST [--release UX-NNNN]... [--landed]
+    sys.exit(main(sys.argv[1:]))

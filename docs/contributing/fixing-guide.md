@@ -634,6 +634,7 @@ tests/support/             shared helpers · tests/fixtures/  committed run dirs
 docs/spec/specification.md v9 spec, ground truth - use line ranges, never read whole file
 docs/design/architecture.md  all three planes plus the viewer axis and the contracts
 docs/design/directions.md    where the tool is going, argued · roles.md  who it answers to
+docs/design/graph-narrowing.md  what a key covers against what an output depends on: Direction 21's evidence
 docs/backlog/scenarios/README.md   active backlog index - start here
 docs/backlog/scenarios/closed/     every closed row, verbatim, in chunks; `closed_rows()`
 docs/backlog/progress-tracker.md   closed spec-compliance backlog - archaeology only

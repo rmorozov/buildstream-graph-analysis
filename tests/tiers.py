@@ -474,8 +474,10 @@ def recorded():
 # Round 152 re-read both off run 36527886347 (head `e88c2773`, 473 small
 # files), step `Test (small tier, single process)`: 3.9 333s, 3.10 202s,
 # 3.11 262s, 3.12 317s; run 36555941231 (`b8072cd7`, 488) sat inside them.
-SMALL_TIER_CI_SLOW_1P_S = 333.0  # single process, slowest seen (3.9)
-SMALL_TIER_CI_FAST_1P_S = 202.0  # single process, fastest seen (3.10)
+# `UX-1752` re-read them off run 47488717630 (`3ca511e71`, 691 small files; 3.9 and 3.10 left the matrix):
+# 3.11 919s, 3.12 897s, 3.13 1017s, 3.14 1036s - 86% of the 1200s backstop.
+SMALL_TIER_CI_SLOW_1P_S = 1036.0  # single process, slowest seen (3.14)
+SMALL_TIER_CI_FAST_1P_S = 897.0  # single process, fastest seen (3.12)
 
 # `UX-743`: the population the four figures above were measured on,
 # counted in files rather than tests. Files are free to count from the
@@ -488,7 +490,7 @@ SMALL_TIER_CI_FAST_1P_S = 202.0  # single process, fastest seen (3.10)
 # grown past 1.5x this. It is a staleness tripwire, not a budget: what
 # it asks for is two numbers re-read off a CI run, which is the work
 # nothing did for thirty-five rounds while the suite doubled.
-SMALL_TIER_POPULATION_FILES = 473  # small-tier files at `e88c2773`
+SMALL_TIER_POPULATION_FILES = 691  # small-tier files at `3ca511e71`
 
 # `UX-421`. **These are backstops, not budgets.** The distinction is
 # the whole item: a budget claims to bound the tier, and a wall-clock
@@ -515,8 +517,8 @@ SMALL_TIER_POPULATION_FILES = 473  # small-tier files at `e88c2773`
 # compares each file to CI's own recorded seconds with the run's median
 # shift divided out, so a slow runner is not read as a slow file - and
 # it names the file, which a timeout never could.
-# Round 152: 900 -> 1200, 3.6x the 333s slowest seen.
-SMALL_TIER_BACKSTOP_1P_S = 1200.0  # the single-process step's timeout
+# Round 152: 900 -> 1200, 3.6x the 333s slowest seen. `UX-1752`: 1200 -> 3600, 3.5x the 1036s.
+SMALL_TIER_BACKSTOP_1P_S = 3600.0  # the single-process step's timeout
 
 # The sizing this replaced, kept because it is the argument `UX-421`
 # had to answer rather than a number to restore. The old budget was

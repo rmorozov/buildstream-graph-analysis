@@ -208,6 +208,35 @@ static int ledger_row(const char *kind, long tokens)
     return 0;
 }
 
+/* UX-1658: the hook's END is a destructor, so a child that leaves by `_exit` (lld) or a signal writes none; its
+ * reaper writes one, `src=reap`, in the hook's line shape. The tracer takes it only for a record still open. */
+static void trace_reap(pid_t child, int status)
+{
+    const char *log = getenv("BST_TRACE_LOG");
+    struct timespec ts;
+    if (!log || !*log || child <= 0 || clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return;
+    const char *element = getenv("BST_TRACE_ELEMENT"), *inv = getenv("BST_TRACE_INVOCATION");
+    char how[32], line[ROW_MAX];
+    if (WIFSIGNALED(status))
+        snprintf(how, sizeof how, "signal:%d", WTERMSIG(status));
+    else
+        snprintf(how, sizeof how, "%d", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+    int n = snprintf(line, sizeof line,
+                     "END pid=%ld ppid=%ld ts=%" PRId64 ".%09ld element=%s inv=%s src=reap exit=%s argv=unread cmd=\n",
+                     (long)child, (long)getpid(), (int64_t)ts.tv_sec, (long)ts.tv_nsec,
+                     element && *element ? element : "unknown", inv && *inv ? inv : "none", how);
+    if (n <= 0 || n >= (int)sizeof line)
+        return;
+    int fd = open(log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0644);
+    if (fd < 0)
+        return;
+    struct stat st;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
+        (void)quiet_write(fd, line, (size_t)n);
+    close(fd);
+}
+
 static int same_fifo(const struct stat *a, const struct stat *b)
 {
     return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
@@ -698,8 +727,10 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             sig = sig ? sig : s;
             kill(child, s);
         }
-        if (waitpid(child, &status, WNOHANG) == child)
+        if (waitpid(child, &status, WNOHANG) == child) {
+            trace_reap(child, status);
             break;
+        }
         relay_step(&r);
     }
     char sink[256];
@@ -1260,6 +1291,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
         int status;
         pid_t done;
         while ((done = waitpid(-1, &status, WNOHANG)) > 0) {
+            trace_reap(done, status);
             for (long k = 0; k < running; k++)
                 if (pids[k] == done) {
                     pids[k] = pids[--running];
@@ -1377,6 +1409,7 @@ int main(int argc, char **argv)
             break;
         }
     }
+    trace_reap(child, status);
 
     /* The owner's order (UX-1460 review): the row, then the bytes; a refused row under an auditor keeps them. */
     int kept = 0;

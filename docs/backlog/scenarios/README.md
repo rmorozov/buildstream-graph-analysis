@@ -56,7 +56,6 @@ task file, which is the only place it ever lived twice.
 | UX-1665 | [truncating the ledger and its acquires count together leaves an unexplained False](UX-1665-truncating-the-ledger-and-its-acquires-count-together-leaves-an-unexplained-false.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1700 | [a signal pending at the teardown's restore leaves a forwarding handler in place](UX-1700-a-signal-pending-at-the-teardowns-restore-leaves-a-forwarding-handler-in-place.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1701 | [a SIGINT burst before pool stop can leave the child running with no stop row](UX-1701-a-sigint-burst-before-pool-stop-can-leave-the-child-running-with-no-stop-row.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1658 | [a real capture of a DTLTO link gives the backend post-pass no chain to walk](UX-1658-a-real-capture-of-a-dtlto-link-gives-the-post-pass-no-chain.md) | capture | Medium | R1, R2 | 🔴 Not Started |
 | UX-1680 | [analyze attaches the Plane 2 report beside a published capture instead of only naming it](UX-1680-analyze-attaches-the-plane-2-report-beside-a-published-capture.md) | analysis | Medium | R1, R2 | 🔴 Not Started |
 | UX-1682 | [a non-finite hook timestamp aborts the native report](UX-1682-a-non-finite-hook-timestamp-aborts-the-native-report.md) | capture | Medium | — | 🔴 Not Started |
 | UX-1683 | [a spine cmdline cut at 4095 bytes carries no argv=cut marker](UX-1683-a-spine-cmdline-cut-at-4095-bytes-carries-no-argv-cut-marker.md) | capture | Medium | — | 🔴 Not Started |

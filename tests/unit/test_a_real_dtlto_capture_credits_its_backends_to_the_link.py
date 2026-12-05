@@ -1,0 +1,184 @@
+"""UX-1658: on a real hooked capture of a DTLTO link the backend post-pass has both ends of its chain.
+
+holds: lld leaves by `_exit` and `bga-token` is static, so neither writes a hook record; `bga-token` writes a
+`src=reap` END for each child it reaps, which closes a record still open and is dropped beside the child's own END;
+a backend whose distributor has no record is walked from the link its output names. On the recorded 12-module
+capture (`tests/fixtures/dtlto_link/`, lld and clang 22.1.8, make -j4) the link is the serial owner and peak work
+concurrency is the backend width 4, not 5; the pin arm's link is one work process; a direct `ld.lld` with no
+wrapper has no reaper and stays open. Live: `bga-token run` closes a child that `_exit`s or is killed.
+"""
+
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+import pytest
+import token_fault
+
+from tools.bst_native_build_tracer import (
+    _HOOK_C,
+    compute_per_element_parallelism,
+    count_unmatched_ends,
+    load_records,
+    parse_trace_log,
+    shard_records,
+)
+
+FIXTURE = pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "dtlto_link"
+ELEMENT = "app.bst"
+WIDTH = 4  # the capture's make -j4
+
+
+def _arm(arm):
+    records = load_records(str(FIXTURE / f"{arm}.trace"))
+    lo = min(r["start_ts"] for r in records)
+    hi = max(r["end_ts"] or r["start_ts"] for r in records)
+    one_core = [(lo + 0.01 * i, lo + 0.01 * (i + 1), 1.0, 4.0) for i in range(int((hi - lo) / 0.01))]
+    (row,) = compute_per_element_parallelism(records, {ELEMENT: one_core})
+    return records, row
+
+
+def _links(records):
+    return [r for r in records if r["cmd"].split()[0].endswith("/ld.lld") and "-shared" in r["cmd"]]
+
+
+def _owners(row):
+    return [owner["signature"] for owner in row["serial_owners"]]
+
+
+def test_the_dtlto_link_closes_and_its_peak_is_the_backend_width_not_one_more():
+    records, row = _arm("dtlto")
+    (link,) = _links(records)
+    assert (link["open"], link.get("end_source"), link.get("exit_status")) == (False, "reap", "0")
+    assert row["peak_work_concurrency"] == WIDTH
+
+
+def test_the_dtlto_link_is_the_serial_owner_not_its_backends():
+    _, row = _arm("dtlto")
+    owners = _owners(row)
+    assert owners[0].startswith("/build/farm/ld.lld -shared")
+    assert not [o for o in owners if "-fthinlto-index=" in o], owners
+
+
+def test_the_pin_arms_link_closes_and_is_one_work_process():
+    records, row = _arm("pin")
+    (link,) = _links(records)
+    assert (link["open"], link.get("end_source")) == (False, "reap")
+    assert (row["work_process_count"], row["peak_work_concurrency"]) == (1, 1)
+
+
+def test_a_direct_ld_lld_with_no_reaper_stays_open_and_no_end_is_invented():
+    records, row = _arm("direct")
+    (link,) = _links(records)
+    assert link["open"] and "end_source" not in link
+    assert (row["work_process_count"], row["peak_work_concurrency"]) == (12, WIDTH)
+
+
+def _record(pid, ppid, cmd, start, end, invocation="s"):
+    return {"open": False, "element": ELEMENT, "invocation": invocation, "start_ts": start, "end_ts": end,
+            "cmd": cmd, "pid": pid, "ppid": ppid, "duration_s": end - start}  # fmt: skip
+
+
+def _static_distributor(link_cmd="/usr/bin/ld.lld -shared -o out.so", link=(0.0, 100.0), invocation="s", outer=None):
+    """A link (pid 10) whose distributor (pid 11) wrote no record: 12 backends, all alive 10-90, name pid 10.
+    `outer`: pid 10's parent is pid 9 running that command 0-100."""
+    rows = [_record(1, 0, "/bin/sh -c build", 0.0, 100.0)]
+    if outer:
+        rows.append(_record(9, 1, outer, 0.0, 100.0))
+    rows.append(_record(10, 9 if outer else 1, link_cmd, *link, invocation=invocation))
+    for n in range(12):
+        cmd = f"/usr/bin/clang -c -O2 m{n}.o -fthinlto-index=m{n}.{n}.10.native.o.thinlto.bc -o m{n}.{n}.10.native.o"
+        rows.append(_record(100 + n, 11, cmd, 10.0, 90.0))
+    one_core = {ELEMENT: [(float(i), i + 1.0, 1.0, 4.0) for i in range(100)]}
+    (row,) = compute_per_element_parallelism(rows, one_core)
+    return row["peak_work_concurrency"], any("-fthinlto-index=" in o for o in _owners(row))
+
+
+def test_a_backend_under_an_unrecorded_distributor_is_walked_from_the_link_it_names():
+    assert _static_distributor() == (12, False)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        {"link": (0.0, 5.0)},  # the named pid's link had exited: a reused pid
+        {"link_cmd": "/usr/bin/clang -c -O2 big.c -o big.o"},  # the named pid is no link
+        {"invocation": "other"},  # the named pid is another sandbox's
+        {"link": (0.0, 5.0), "outer": "/usr/bin/ld.lld -r -o big.o"},  # exited, under a live link
+        {"link_cmd": "/usr/bin/clang -c -O2 big.c -o big.o", "outer": "/usr/bin/ld.lld -r -o big.o"},
+    ],
+    ids=["exited", "not-a-link", "other-sandbox", "exited-under-a-link", "not-a-link-under-a-link"],
+)
+def test_a_named_pid_that_is_no_live_link_here_credits_nothing(case):
+    peak = 13 - ("link" in case) + ("outer" in case)
+    assert _static_distributor(**case) == (peak, True)
+
+
+_START = "START pid={pid} ppid=1 ts={ts} element=e.bst inv=s argv=whole cmd=/usr/bin/ld.lld -o out\n"
+_END = "END pid={pid} ppid=1 ts={ts} element=e.bst inv=s utime=0.1 stime=0.0 argv=whole cmd=/usr/bin/ld.lld -o out\n"
+_REAP = "END pid={pid} ppid=1 ts={ts} element=e.bst inv=s src=reap exit={exit} argv=unread cmd=\n"
+
+
+def test_a_reap_end_beside_the_childs_own_end_is_dropped_and_never_unmatched(tmp_path):
+    text = _START.format(pid=7, ts=1.0) + _END.format(pid=7, ts=2.0) + _REAP.format(pid=7, ts=2.01, exit=0)
+    (tmp_path / "log").write_text(text)
+    (record,) = load_records(str(tmp_path / "log"))
+    assert (record["end_ts"], record.get("cpu_us"), "end_source" in record) == (2.0, 100000, False)
+    assert count_unmatched_ends(parse_trace_log(text)) == {"fork_only": 0, "unmatched": 0}
+    assert shard_records(str(tmp_path / "log"))[2] == {"fork_only": 0, "unmatched": 0}
+
+
+def test_a_reap_end_closes_an_open_record_with_its_status(tmp_path):
+    text = _START.format(pid=7, ts=1.0) + _REAP.format(pid=7, ts=3.0, exit="signal:9")
+    (tmp_path / "log").write_text(text)
+    (record,) = load_records(str(tmp_path / "log"))
+    assert (record["open"], record["end_ts"], record["exit_status"]) == (False, 3.0, "signal:9")
+    assert count_unmatched_ends(parse_trace_log(text)) == {"fork_only": 0, "unmatched": 0}
+
+
+@pytest.fixture(scope="module")
+def hooked(tmp_path_factory):
+    cc, helper = shutil.which("cc") or shutil.which("gcc"), token_fault.build_helper()
+    if cc is None or helper is None:
+        pytest.fail("no C compiler: the hook and this tree's token.c must build here")
+    out = tmp_path_factory.mktemp("hook") / "hook.so"
+    subprocess.run([cc, "-shared", "-fPIC", "-O2", "-o", str(out), _HOOK_C, "-ldl"], check=True)
+    return out, helper
+
+
+_KILLED = ["/bin/sh", "-c", "kill -9 $$"]
+
+
+def _launch(mode, helper, tmp_path):
+    """`bga-token <mode>` around one child that writes no END: it `_exit`s, or kills itself."""
+    if mode == "run _exit":
+        return [helper, "run", "--tool", "ld.lld", "--cap", "0", "--budget-ms", "0", "--", *_EXITS]
+    if mode == "run killed":
+        return [helper, "run", "--tool", "ld.lld", "--cap", "0", "--budget-ms", "0", "--", *_KILLED]
+    if mode == "dtlto killed":
+        jobs = tmp_path / "jobs.json"
+        jobs.write_text(json.dumps({"common": {"args": [*_KILLED, "x"]}, "jobs": [{"args": [], "inputs": []}]}))
+        return [helper, "dtlto", "--slots=1", str(jobs)]
+    (tmp_path / "Makefile").write_text(f"all:\n\t+-{helper} relay 2 -- /bin/sh -c 'kill -9 $$$$'\n")
+    return [shutil.which("make") or "make", "-s", "-j2", "-C", str(tmp_path)]
+
+
+_EXITS = [sys.executable, "-c", "import os; os._exit(3)"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "status"),
+    [("run _exit", "3"), ("run killed", "signal:9"), ("dtlto killed", "signal:9"), ("relay killed", "signal:9")],
+)
+def test_bga_token_closes_a_child_that_writes_no_end(hooked, tmp_path, mode, status):
+    hook, helper = hooked
+    log = tmp_path / "plane2.log"
+    env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "BST_TRACE_JOBSERVER_LEDGER")}
+    env.update(LD_PRELOAD=str(hook), BST_TRACE_LOG=str(log), BST_TRACE_ELEMENT="e.bst", BST_TRACE_INVOCATION="s")
+    subprocess.run(_launch(mode, helper, tmp_path), env=env, capture_output=True, timeout=60, check=False)
+    child = _EXITS if mode == "run _exit" else _KILLED
+    records = [r for r in load_records(str(log)) if r["cmd"].startswith(" ".join(child[:2]))]
+    assert [(r["open"], r.get("end_source"), r.get("exit_status")) for r in records] == [(False, "reap", status)]

@@ -7,6 +7,15 @@
 # BGA_TOKEN_GRANT, and returns exactly the bytes it read when the tool
 # exits - signals held, so none splits a token from its ledger row.
 
+# UX-1712: the scans read bytes - bash 5.2 under a UTF-8 locale matches past an invalid byte into the heap -
+# and every tool is exec'd by `bga_exec`, which gives the locale back first.
+bga_lc=${LC_ALL-} bga_lc_set=${LC_ALL+1}
+LC_ALL=C
+bga_exec() {
+    if [ -n "$bga_lc_set" ]; then LC_ALL=$bga_lc; else unset LC_ALL; fi
+    exec "$@"
+}
+
 # UX-918: parameter expansion, not `dirname`/`basename` - a sandbox
 # staged by `examples/stage_cpp_toolchain.sh` has no coreutils, and this
 # line runs at source time under `set -eu`, so an absent `dirname` failed
@@ -220,7 +229,7 @@ bga_run_flto() {
     shift
 
     if [ "${BST_TRACE_FLTO_ACTIVE:-}" != "1" ]; then
-        exec "$real" "$@"
+        bga_exec "$real" "$@"
     fi
 
     stripped=
@@ -239,7 +248,7 @@ bga_run_flto() {
         esac
     done
     if [ "$has_flto" -eq 0 ]; then
-        exec "$real" "$@"
+        bga_exec "$real" "$@"
     fi
 
     cap=${BST_TRACE_LTO_CAP:-$(nproc 2>/dev/null || echo 1)}
@@ -254,7 +263,7 @@ bga_run_flto() {
         esac
         set -- "$@" "$arg"
     done
-    exec "$real" "$@"
+    bga_exec "$real" "$@"
 }
 
 # UX-1452: make closes its fds for a recipe line without `+` but keeps the auth, so a
@@ -303,7 +312,7 @@ bga_run_isolated() {
         exec 9<>/dev/fd/"${pair%%,*}"
         export MAKEFLAGS="${flags# } --jobserver-auth=9,9"
     fi
-    exec "$real" "$@"
+    bga_exec "$real" "$@"
 }
 
 # UX-1487: under make with no auth the build is serial (make -j1 sets none; 4.4 leaves MAKEFLAGS
@@ -883,7 +892,7 @@ bga_launch() {
         set -- $bga_wflags "$@"
         bga_wflags=
     fi
-    exec "$real" "$@" $bga_wflags
+    bga_exec "$real" "$@" $bga_wflags
 }
 
 # bga_bytes <s>, in a subshell (it sets LC_ALL): its length in bytes, which is what execve counts.
@@ -996,14 +1005,14 @@ bga_run_wrapped() {
 
     if [ -z "$auth" ]; then
         if bga_is_serial "$@"; then bga_launch exec 1 "$@"; fi
-        exec "$real" "$@"
+        bga_exec "$real" "$@"
     fi
 
     # UX-846: the same fact the capture's pass-through policy probed
     # before the build, checked again here - belt and braces against a
     # tool that ended up on this PATH despite speaking the protocol.
     if BGA_WRAPPER_FORK="$bga_tool:$$" "$real" --help 2>&1 | grep -qi jobserver; then
-        exec "$real" "$@"
+        bga_exec "$real" "$@"
     fi
     # UX-1001: ninja 1.13+ is a client whose `--help` never says so - it
     # holds no tokens, but still loses the recipe's -j, which turns the client off.
@@ -1022,7 +1031,7 @@ bga_run_wrapped() {
             bga_client=1
             case $auth in
                 fifo:*)
-                    bga_trusted "$auth" || exec "$real" "$@"
+                    bga_trusted "$auth" || bga_exec "$real" "$@"
                     exec 9<>"${auth#fifo:}"
                     # Read first by the patch; gcc and make read the trailing --jobserver-auth.
                     export MAKEFLAGS="--jobserver-fds=9,9 $MAKEFLAGS" ;;
@@ -1046,7 +1055,7 @@ bga_run_wrapped() {
         [ -f "$bga_sh" ] && [ -x "$bga_sh" ] || bga_sh=${BASH:-/bin/sh}
         set -- "$bga_sh" "$@"
     }
-    exec "$BGA_TOKEN" run --tool "$bga_tool" --cap "${BST_TRACE_WRAPPER_CAP:-}" \
+    bga_exec "$BGA_TOKEN" run --tool "$bga_tool" --cap "${BST_TRACE_WRAPPER_CAP:-}" \
         --budget-ms "${BGA_WRAPPER_ACQUIRE_MS:-50}" -- "$@"
 }
 
@@ -1087,7 +1096,12 @@ bga_make_refs() {
 
 bga_make_walk() {
     local LC_ALL=C
-    bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=0 bga_rn=0
+    # `+=` appends to the flags make inherited, so with any word before their `--` no word it adds is read first.
+    bga_base=${MAKEFLAGS:-}
+    bga_base=${bga_base#"${bga_base%%[!\ \	]*}"}
+    case $bga_base in '' | -- | --[\ \	]*) bga_base=0 ;; *) bga_base=1 ;; esac
+    bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=$bga_base bga_rn=$bga_base
+    bga_hw= bga_hwant= bga_hend= bga_hset= bga_hn=0 bga_hrn=0 bga_unread=
     shift
     for arg do
         i=$((i + 1))
@@ -1344,9 +1358,9 @@ bga_make_wrap() {
 # The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
 bga_make_exec() {
     if [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ]; then
-        exec "$BGA_TOKEN" as "$bga_tool" -- "$real" "$@"
+        bga_exec "$BGA_TOKEN" as "$bga_tool" -- "$real" "$@"
     fi
-    exec "$real" "$@"
+    bga_exec "$real" "$@"
 }
 
 # UX-1543: `-jN` (N > 1) beside a trusted inherited auth is a ceiling inside the pool, per
@@ -1405,14 +1419,14 @@ bga_run_make() {
                     *jobserver-style*) ;;
                     *)
                         echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}), no fifo auth in this make: -j$bga_mw runs serial" >&2 || :
-                        exec "$real" -j1 "$@" ;;
+                        bga_exec "$real" -j1 "$@" ;;
                 esac ;;
         esac
         # UX-1560: -j1 would drop the auth for the subtree; without -jN make joins the pool, uncapped.
         echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw not applied, joining the pool uncapped" >&2 || :
         # No `as` without the helper: $(MAKE) is argv[0], a path past the wrapper, unless MAKE names it (env beats default).
         export MAKE="${MAKE:-$bga_tool}"
-        exec "$real" "$@"
+        bga_exec "$real" "$@"
     fi
-    exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"
+    bga_exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"
 }

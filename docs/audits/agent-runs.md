@@ -1244,6 +1244,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 200 | breaker | opus-5-5 | docs lane breaker pass, UX-1442..UX-1661 (nine rows) | 245k | 72 | 14.1 m | $3.10 | 2 wrong docs, 4 weak guards reproduced; all answered; its fork-child find is UX-1613's, on #384 | 5 of 9 docs guards compared words, not behaviour; two mutants were caught only by older behaviour tests |
 | 200 | researcher | sonnet-5-5 | architecture review 46 (effort high) | 146k | 108 | 7.3 m | $1.78 | four rows filed, UX-1753..UX-1756, nothing fixed; round 200's nine docs rows hold | a row's round is found by grepping round-*.md, three came back empty; the findings guard's 8 of 43 showed only when run |
 | 201 | breaker | sonnet-5-5 | UX-1376 UX-1496 UX-1681 UX-1688 cheap pass on the lane's own diff (effort medium) | 37778 | 15 | 105 s | unknown | 3 failures reproduced; 2 fixed (a bst's own 143 read as an interrupt, a mistyped samples path), 1 noted | — |
+| 204 | breaker | opus-5-5 | UX-1658 reap END, pairing and named-pid walk (effort high) | 108457 | 44 | 650 s | unknown | 7 failures reproduced; reused-pid close (F1, F2) and empty-env key (F4) fixed; 4 left as the hook's own or unnatural | pid reuse forced with unshare -p and ns_last_pid |
 | 205 | implementer | opus-5-5 | UX-1644 the harness interrupts after a read or write (effort high) | 234724 | unknown | 2881 s | unknown | closed; 0 red of 1000 at the close; UX-1880 and UX-1881 filed | the after-write route lands rarely (0 of 12 write-site interrupts); figures from the brief, no transcript read |
 | 205 | implementer | sonnet-5-5 | UX-1540 five jobserver tests under load (effort high) | 74773 | unknown | 3657 s | unknown | closed; 1 of 25 loaded runs red, 0 of 50 after | the red was the test's own floor read after the rmdir, not the relay's; figures from the brief |
 | 205 | verifier | sonnet-5-5 | UX-1644, UX-1647, UX-1539 verifier (effort high) | 89040 | unknown | 1255 s | unknown | UX-1882, UX-1883, UX-1884 filed among the review's finds | — |
@@ -1262,7 +1263,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand two hundred and twenty-eight rows already say: a researcher that reads a document
+What the one thousand two hundred and twenty-nine rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

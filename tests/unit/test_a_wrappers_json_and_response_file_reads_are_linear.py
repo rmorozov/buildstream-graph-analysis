@@ -1,0 +1,90 @@
+"""UX-1630: `bga_json` and `bga_rsp` are linear in their input under dash and bash, with no fork.
+
+`bga_json` escapes by one split per special and a buffered join; `bga_rsp` splits a line on `"`, `'` and `\\` in
+turn. 40000 characters cost under 8x 10000 (a copy of the rest per special was 14x to 15x); the escape is
+`json.dumps`'s, a control character `?`.
+"""
+
+import json
+import resource
+import shutil
+import subprocess
+
+import pytest
+
+from tests import jobserver_peak
+
+COMMON = jobserver_peak.WRAPPERS / "_common.sh"
+SHELLS = [sh for sh in ("dash", "bash") if shutil.which(sh)]
+JSON = '. "$1"; shift; for x do bga_json "$x"; printf "%s\\036" "$bga_s"; done'
+RSP = (
+    '. "$1"; bga_gram=$2 bga_mode=collect bga_k=0 bga_size=0 bga_ats=0; bga_at "$3" 0; t=0\n'
+    'while [ "$t" -lt "$bga_k" ]; do t=$((t + 1)); eval "printf \'%s\\037\' \\"\\$bga_t_$t\\""; done'
+)
+ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+
+
+def _cpu(argv):
+    """The child's CPU seconds and its output: a loaded runner stretches the wall, not the CPU (UX-1670)."""
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    done = subprocess.run(argv, capture_output=True, env=ENV, timeout=240)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    assert done.returncode == 0, done.stderr
+    return (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime), done.stdout
+
+
+def _escaped(text):
+    controls = {chr(c) for c in range(32)} | {"\x7f"}
+    return json.dumps("".join("?" if c in controls else c for c in text), ensure_ascii=False)[1:-1]
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_json_escapes_as_json_dumps_with_a_control_written_as_a_question_mark(shell):
+    texts = ["", "plain", '"', "\\", '\\"', '"\\', 'a"b\\c"', "\t\n\r\x0b\x0c", "\x01\x7f", "x\x01\x01", "\x1fé\x02"]
+    texts += ["".join(chr(c) for c in range(1, 128)), '"' * 300 + "\\" * 300 + "\x02" * 300 + "\t" * 30]
+    _, out = _cpu([shell, "-c", JSON, shell, str(COMMON), *texts])
+    assert out.decode().split("\x1e")[:-1] == [_escaped(t) for t in texts]
+
+
+JSON_INPUTS = {"every 10th a quote": 'abcdefghi"', "quotes and backslashes": 'a\\b"', "a control": "abcdefghi\x02"}
+
+
+@pytest.mark.parametrize("kind", JSON_INPUTS)
+@pytest.mark.parametrize("shell", SHELLS)
+def test_json_is_linear_in_its_input(shell, kind):
+    unit = JSON_INPUTS[kind]
+    small, _ = _cpu([shell, "-c", JSON, shell, str(COMMON), unit * (10000 // len(unit))])
+    large, out = _cpu([shell, "-c", JSON, shell, str(COMMON), unit * (40000 // len(unit))])
+    assert out.decode()[:-1] == _escaped(unit * (40000 // len(unit)))
+    assert large < 8 * max(small, 0.05), (small, large)
+
+
+RSP_LINES = {
+    "quoted words, two spaces apart": ('"o.o"  ', ["o.o"]),
+    "one long quoted word with escapes": ('ab\\"c', None),
+    "single-quoted runs": ("'ab'c", None),
+    "escaped blanks": ("ab\\ c", None),
+}
+
+
+@pytest.mark.parametrize("gram", ["old", "new"])
+@pytest.mark.parametrize("kind", RSP_LINES)
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_response_file_line_is_read_in_linear_time(tmp_path, shell, kind, gram):
+    unit, words = RSP_LINES[kind]
+
+    def read(n):
+        line = unit * (n // len(unit))
+        if words is None:
+            line = f'"{line}"' if '"' in unit else line
+        (tmp_path / f"{n}.rsp").write_text(line + "\n")
+        return _cpu([shell, "-c", RSP, shell, str(COMMON), gram, str(tmp_path / f"{n}.rsp")])
+
+    small, _ = read(10000)
+    large, out = read(40000)
+    got = out.decode().split("\x1f")[:-1]
+    if words is not None:
+        assert got == words * (40000 // len(unit))
+    else:
+        assert len(got) == 1 and len(got[0]) > 20000, got[:1]
+    assert large < 8 * max(small, 0.05), (small, large)

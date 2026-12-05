@@ -91,20 +91,48 @@ export BGA_TOKEN_START
 
 # `$1` as a JSON string's body, in `bga_s`: `"` and `\` escaped, a control character written as `?` - no fork.
 bga_json() {
-    bga_in=$1 bga_s=
+    bga_s=$1
+    case $bga_s in *[[:cntrl:]\"\\]*) ;; *) return 0 ;; esac
+    case $bga_s in *\\*) bga_sub "$bga_s" \\ \\\\; bga_s=$bga_bo ;; esac
+    case $bga_s in *\"*) bga_sub "$bga_s" \" \\\"; bga_s=$bga_bo ;; esac
+    case $bga_s in *[[:cntrl:]]*) ;; *) return 0 ;; esac
+    bga_sub "$bga_s" "$bga_ctl" '?'
+    # The seven no IFS splits exactly (`bga_ctl`): one at a time, each a copy of the rest.
+    bga_in=$bga_bo
+    bga_buf_new
     while :; do
-        bga_pre=${bga_in%%[[:cntrl:]\"\\]*}
+        bga_pre=${bga_in%%[[:cntrl:]]*}
         [ "$bga_pre" = "$bga_in" ] && break
-        bga_s=$bga_s$bga_pre bga_in=${bga_in#"$bga_pre"}
-        # The character by its pattern, not `${in%"${in#?}"}`: that matches the whole rest once per special.
-        case $bga_in in
-            \"*) bga_s=$bga_s\\\" ;;
-            \\*) bga_s=$bga_s\\\\ ;;
-            *) bga_s=$bga_s? ;;
-        esac
-        bga_in=${bga_in#?}
+        bga_buf_add "$bga_pre?"
+        bga_in=${bga_in#"$bga_pre"?}
     done
-    bga_s=$bga_s$bga_in
+    bga_buf_add "$bga_in"
+    bga_buf_end
+    bga_s=$bga_bo
+}
+
+# The control characters an IFS splits on exactly, literal (UX-1630): not \t \n \v \f \r, which bash collapses as
+# white space, nor \001 and \177, bash's own quoting bytes (measured).
+bga_ctl=''
+
+# bga_sub <text> <chars> <with>: each of <chars> in <text>, none of them IFS white space, replaced by <with>, in
+# bga_bo - one split and a buffered join, linear in the text (UX-1630).
+bga_sub() {
+    bga_si=${IFS-} bga_ss=${IFS+1} bga_sg=+f bga_sw=$3 bga_sp=
+    case $- in *f*) bga_sg=-f ;; esac
+    set -f
+    IFS=$2
+    set -- "${1}x"
+    set -- $1
+    if [ -n "$bga_ss" ]; then IFS=$bga_si; else unset IFS; fi
+    set "$bga_sg"
+    bga_buf_new
+    for bga_sf do
+        bga_buf_add "$bga_sp$bga_sf"
+        bga_sp=$bga_sw
+    done
+    bga_buf_end
+    bga_bo=${bga_bo%x}
 }
 
 bga_ledger() {
@@ -396,7 +424,7 @@ bga_linker_scan() {
 bga_at() {
     [ -f "$1" ] && [ -r "$1" ] && [ "$2" -lt 32 ] && [ "$bga_ats" -lt 2000 ] || return 1
     bga_ats=$((bga_ats + 1))
-    if [ -z "${bga_spec:-}" ]; then bga_odd=$(printf '\r\v\f') bga_blank=$(printf ' \t') bga_spec="'\"\\$bga_odd"; fi
+    if [ -z "${bga_spec:-}" ]; then bga_odd=$(printf '\r\v\f') bga_blank=$(printf ' \t') bga_spec="'\"\\$bga_odd" bga_bsep=$bga_blank$bga_odd; fi
     case $- in *f*) bga_rsp "$1" "$2" ;; *) set -f; bga_rsp "$1" "$2"; set +f ;; esac
 }
 
@@ -417,95 +445,118 @@ bga_gold_grammar() {
 # bga_rsp <file> <depth>: buildargv (binutils 2.44, measured): blanks split; '...' is literal; in "..." a \ escapes
 # only $ ` " \ and newline; a bare \ escapes any byte; an escaped newline vanishes; a nested @file expands in place.
 bga_rsp() {
-    local IFS="$bga_blank" bga_line= bga_rest= bga_pre= bga_q= bga_tok= bga_has=0 bga_bs=0 bga_eol=1 bga_one= w=
+    local IFS="$bga_blank" bga_line= bga_q= bga_tok= bga_has=0 bga_bs=0 bga_eol=1 bga_pe=0 w=
+    local bga_t1= bga_t2= bga_tc1=0 bga_tc2=0
     while bga_eol=1; IFS= read -r bga_line || { bga_eol=0; [ -n "$bga_line" ]; }; do
         case $bga_line in *\\*) bga_bsl=1; [ -n "${bga_gram:-}" ] || bga_gold_grammar ;; esac
-        # Linear tiers: a quote-free line splits on blanks; one spaced by single spaces is read a field at a time.
+        # A quote-free line outside a token splits on blanks.
         case $bga_has$bga_q:$bga_line in
             0:*["$bga_spec"]*) ;;
             0:*) for w in $bga_line; do bga_tokw "$w" "$2"; done; continue ;;
         esac
-        case $bga_line in " "* | *" " | *"  "* | *["$bga_odd${IFS#?}"]*) bga_one=0 ;; *) bga_one=1 ;; esac
-        if [ "$bga_one" = 1 ]; then
-            bga_one=
-            for w in $bga_line; do
-                if [ -z "$bga_one" ]; then
-                    bga_one=1
-                elif [ -n "$bga_q" ] || [ "$bga_bs" = 1 ]; then
-                    bga_tok="$bga_tok " bga_bs=0
-                elif [ "$bga_has" = 1 ]; then
-                    bga_tokw "$bga_tok" "$2"
-                    bga_tok= bga_has=0
-                fi
-                bga_chunk "$w" "$2"
-            done
-        else
-            bga_chunk "$bga_line" "$2"
-        fi
+        bga_chunk "$bga_line" "$2"
         if [ "$bga_bs" = 1 ]; then
             bga_bs=0
-            if [ "${bga_gram:-}" = old ] && [ "$bga_eol" = 1 ]; then bga_tok="$bga_tok
+            if [ "${bga_gram:-}" = old ] && [ "$bga_eol" = 1 ]; then bga_tadd "
 "; fi
         elif [ -n "$bga_q" ]; then
-            if [ "$bga_eol" = 1 ]; then bga_tok="$bga_tok
+            if [ "$bga_eol" = 1 ]; then bga_tadd "
 "; fi
         elif [ "$bga_has" = 1 ]; then
-            bga_tokw "$bga_tok" "$2"
-            bga_tok= bga_has=0
+            bga_tflush "$2"
         fi
     done <"$1"
-    if [ "$bga_has" = 1 ]; then bga_tokw "$bga_tok" "$2"; fi
+    if [ "$bga_has" = 1 ]; then bga_tflush "$2"; fi
 }
 
-# bga_chunk <text> <depth>: buildargv over `text`, in `bga_rsp`'s state; a run at a time, so a long run is one copy.
-# One character is `${r%%"${r#?}"}`, which matches at its second offset; `%` tries every offset from the end.
+# bga_chunk <text> <depth>: buildargv over `text`, in `bga_rsp`'s state. The text is split on ", each piece on ', each
+# of those on \ - three linear splits - and the pieces and the delimiters between them read in order (UX-1630).
 bga_chunk() {
-    bga_rest=$1
-    while [ -n "$bga_rest" ]; do
-        case $bga_q in
-            \')
-                if [ "${bga_gram:-}" = old ]; then bga_pre=${bga_rest%%[\'\\]*}; else bga_pre=${bga_rest%%\'*}; fi
-                bga_rest=${bga_rest#"$bga_pre"}
-                bga_tok=$bga_tok$bga_pre
-                case $bga_rest in
-                    \'*) bga_q= bga_rest=${bga_rest#?} ;;
-                    \\) bga_bs=1 bga_rest= ;;
-                    \\*)
-                        bga_rest=${bga_rest#?}
-                        bga_tok=$bga_tok${bga_rest%%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
-                esac ;;
-            \")
-                bga_pre=${bga_rest%%[\"\\]*}
-                bga_rest=${bga_rest#"$bga_pre"}
-                bga_tok=$bga_tok$bga_pre
-                case $bga_rest in
-                    \"*) bga_q= bga_rest=${bga_rest#?} ;;
-                    \\) bga_bs=1 bga_rest= ;;
-                    \\[\$\`\"\\]*)
-                        bga_rest=${bga_rest#?}
-                        bga_tok=$bga_tok${bga_rest%%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
-                    \\*)
-                        bga_rest=${bga_rest#?}
-                        if [ "${bga_gram:-}" != old ]; then bga_tok=$bga_tok\\; continue; fi
-                        bga_tok=$bga_tok${bga_rest%%"${bga_rest#?}"} bga_rest=${bga_rest#?} ;;
-                esac ;;
-            *)
-                bga_pre=${bga_rest%%["$bga_spec$IFS"]*}
-                bga_rest=${bga_rest#"$bga_pre"}
-                if [ -n "$bga_pre" ]; then bga_tok=$bga_tok$bga_pre bga_has=1; fi
-                case $bga_rest in
-                    \'* | \"*) bga_q=${bga_rest%%"${bga_rest#?}"} bga_has=1 bga_rest=${bga_rest#?} ;;
-                    \\) bga_bs=1 bga_has=1 bga_rest= ;;
-                    \\*)
-                        bga_rest=${bga_rest#?}
-                        bga_tok=$bga_tok${bga_rest%%"${bga_rest#?}"} bga_has=1 bga_rest=${bga_rest#?} ;;
-                    ?*)
-                        bga_rest=${bga_rest#?}
-                        if [ "$bga_has" = 1 ]; then bga_tokw "$bga_tok" "$2"; fi
-                        bga_tok= bga_has=0 ;;
-                esac ;;
+    bga_cl "$1" \" 1 "$2"
+    if [ "$bga_pe" = 1 ]; then bga_pe=0 bga_bs=1; fi
+}
+
+# bga_cl <text> <delimiter> <level> <depth>: one level of `bga_chunk`'s split.
+bga_cl() {
+    local bga_cf bga_ci=0 bga_cn bga_cd="$2" bga_cv="$3" bga_cw="$4"
+    IFS=$2
+    set -- ${1}x
+    IFS=$bga_blank
+    bga_cn=$#
+    for bga_cf do
+        bga_ci=$((bga_ci + 1))
+        # The x keeps a last empty piece a field.
+        if [ "$bga_ci" = "$bga_cn" ]; then bga_cf=${bga_cf%x}; fi
+        if [ "$bga_ci" != 1 ]; then bga_ed "$bga_cd"; fi
+        # A piece with nothing left to split on skips the levels below.
+        case $bga_cv:$bga_cf in
+            1:*[\'\\]*) bga_cl "$bga_cf" "'" 2 "$bga_cw" ;;
+            2:*\\*) bga_cl "$bga_cf" \\ 3 "$bga_cw" ;;
+            *) bga_et "$bga_cf" "$bga_cw" ;;
         esac
     done
+}
+
+# bga_ed <delimiter>: a quote or a \, read in `bga_q`'s state; `bga_pe` is a \ still to apply.
+bga_ed() {
+    if [ "$bga_pe" = 1 ]; then
+        bga_pe=0 bga_has=1
+        if [ "$bga_q$1" = \"\' ] && [ "${bga_gram:-}" != old ]; then bga_tadd "\\'"; else bga_tadd "$1"; fi
+        return 0
+    fi
+    case $bga_q in
+        '') if [ "$1" = \\ ]; then bga_pe=1; else bga_q=$1; fi; bga_has=1 ;;
+        \')
+            case $1 in
+                \') bga_q= ;;
+                \\) if [ "${bga_gram:-}" = old ]; then bga_pe=1; else bga_tadd '\'; fi ;;
+                *) bga_tadd "$1" ;;
+            esac ;;
+        *) case $1 in \") bga_q= ;; \\) bga_pe=1 ;; *) bga_tadd "$1" ;; esac ;;
+    esac
+}
+
+# bga_et <text> <depth>: a piece with no quote or \ in it, read in `bga_q`'s state.
+bga_et() {
+    local bga_x="$1" bga_dep="$2" bga_c bga_lead bga_trail
+    [ -n "$bga_x" ] || return 0
+    if [ "$bga_pe" = 1 ]; then
+        # One character is `${x%%"${x#?}"}`, which matches at its second offset.
+        bga_pe=0 bga_has=1 bga_c=${bga_x%%"${bga_x#?}"} bga_x=${bga_x#?}
+        if [ "$bga_q" = \" ] && [ "${bga_gram:-}" != old ]; then
+            case $bga_c in [\$\`]) ;; *) bga_c=\\$bga_c ;; esac
+        fi
+        bga_tadd "$bga_c"
+        [ -n "$bga_x" ] || return 0
+    fi
+    if [ -n "$bga_q" ]; then bga_tadd "$bga_x"; return 0; fi
+    case $bga_x in ["$bga_bsep"]*) bga_lead=1 ;; *) bga_lead=0 ;; esac
+    case $bga_x in *["$bga_bsep"]) bga_trail=1 ;; *) bga_trail=0 ;; esac
+    IFS=$bga_bsep
+    set -- $bga_x
+    IFS=$bga_blank
+    for bga_c do
+        # dash keeps the empty field between two of \r \v \f; bash reads them as white space.
+        if [ -z "$bga_c" ]; then bga_lead=1; continue; fi
+        if [ "$bga_lead" = 1 ] && [ "$bga_has" = 1 ]; then bga_tflush "$bga_dep"; fi
+        bga_lead=1 bga_has=1
+        bga_tadd "$bga_c"
+    done
+    if [ "$bga_trail" = 1 ] && [ "$bga_has" = 1 ]; then bga_tflush "$bga_dep"; fi
+}
+
+# bga_tadd <s>, bga_tflush <depth>: the token, appended through two buffers of 128 (`bga_buf_add`'s), then read.
+bga_tadd() {
+    bga_t1=$bga_t1$1 bga_tc1=$((bga_tc1 + 1))
+    if [ "$bga_tc1" -ge 128 ]; then
+        bga_t2=$bga_t2$bga_t1 bga_t1= bga_tc1=0 bga_tc2=$((bga_tc2 + 1))
+        if [ "$bga_tc2" -ge 128 ]; then bga_tok=$bga_tok$bga_t2 bga_t2= bga_tc2=0; fi
+    fi
+}
+bga_tflush() {
+    bga_tok=$bga_tok$bga_t2$bga_t1
+    bga_tokw "$bga_tok" "$1"
+    bga_tok= bga_t1= bga_t2= bga_tc1=0 bga_tc2=0 bga_has=0
 }
 
 # bga_tokw <word> <depth>: one word of an @file - a nested @file, or the next word gold reads.

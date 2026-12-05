@@ -1,8 +1,8 @@
 # UX-1688: the rebuild set closes over build edges only, so it misses a build dependency's runtime closure
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 192 Codex re-review, 2026-12-05 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 192 Codex re-review, 2026-12-05 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** test_rebuild_set.py
 
 ## Motivation
 
@@ -23,3 +23,37 @@ Surfaces: `rebuild_set` and `build_successors` in `tools/bst_rebuild_set.py`; `t
 ## Acceptance Test
 
 `rebuild_set` on `lib -runtime-> app -build-> top` cut at `lib` returns `["lib.bst", "top.bst"]`, not `app.bst`; `test_runtime_edges_do_not_propagate_a_rebuild` keeps `[lib]` for the lone runtime edge. A mutation back to the build-edge closure reddens the new case.
+
+## Outcome
+
+### The gap, measured
+
+```text
+$ python3 -m pytest -q tests/unit/test_rebuild_set.py     (the three new cases, on main's closure)
+FAILED test_a_runtime_edge_under_a_build_edge_rebuilds_the_build_dependent
+FAILED test_a_runtime_chain_under_a_build_edge_is_followed_to_its_end
+FAILED test_a_build_edge_then_a_runtime_edge_then_a_build_edge
+3 failed, 12 passed in 0.38s
+```
+
+`lib -runtime-> app -build-> top` cut at `lib` gave `["lib.bst"]`.
+
+### The close, measured
+
+`rebuild_set` walks every edge from the cuts, then takes the cuts plus each build successor of an element it reached:
+an element is in the set when a path from a cut ends in a `build` edge. A runtime-only dependent keeps its key.
+
+```text
+$ python3 -m pytest -q tests/unit/test_rebuild_set.py
+15 passed in 0.37s       (lib/top case: ["lib.bst", "top.bst"]; lone runtime edge: ["lib.bst"])
+```
+
+| mutation | result |
+|---|---|
+| walk build edges only (`stack.extend(successors...)`, main's closure) | 3 failed |
+| return every reached element (runtime dependents too) | 4 failed, `test_runtime_edges_do_not_propagate_a_rebuild` among them |
+
+### Deviation
+
+None. Docs: the module docstring, `capture-workflow.md`'s upward-closed section and `cli.md`'s `--cut` line now state the
+key rule.

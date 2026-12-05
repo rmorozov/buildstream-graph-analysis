@@ -1,8 +1,8 @@
 # UX-1630: bga_json and bga_chunk still copy the rest once per special character
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1562` | **Found by:** UX-1562's track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1562` | **Found by:** UX-1562's track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_wrappers_json_and_response_file_reads_are_linear.py`, `tests/unit/test_a_linkers_width_is_its_last_word.py::test_the_wrapper_reads_a_response_file_as_gold_does`
 
 ## Motivation
 
@@ -57,3 +57,52 @@ dash and bash, finish inside a bound set on the first run, read in `tests/unit/`
 restored (red).
 
 ## Outcome
+
+Round 198, on Ruslan's call (2026-12-05, "Buffered split, no fork"): the growing append, not the scan, was the
+quadratic part. `bga_json` splits on each special once (`bga_sub`: IFS split, a join through `bga_buf_add`'s two
+buffers of 128); `bga_rsp` hands each line to `bga_chunk`, which splits it on `"`, each piece on `'`, each of those
+on `\`, and reads pieces and delimiters in order (`bga_cl`, `bga_ed`, `bga_et`), the token through the same buffer.
+
+```text
+CPU s, 10000 -> 40000 characters (jt.py, time.py, scratch; LC_ALL=C)   before                 after
+bga_json every 10th "     dash 0.041 -> 0.598  bash 0.112 -> 0.900     dash 0.008 -> 0.020  bash 0.015 -> 0.039
+bga_json a\b"            dash 0.196 -> 2.214  bash 0.375 -> 5.332     dash 0.019 -> 0.067  bash 0.060 -> 0.187
+bga_rsp "o.o", 2 spaces  dash 0.176 -> 2.509  bash 0.431 -> 6.620     dash 0.082 -> 0.239  bash 0.239 -> 0.979
+bga_rsp 'ab'c            dash 0.116 -> 1.773  bash 0.399 -> 3.857     dash 0.057 -> 0.304  bash 0.339 -> 1.093
+bga_rsp 'ab'c at 160000  bash 59.8 s                                   bash 2.7 s
+```
+
+Differential: 12000 random `bga_json` inputs (dash, bash; C and C.UTF-8) byte-identical to the old function; 2500
+random @files (both shells, both grammars, C and C.UTF-8) identical to the old whole-line tokenizer.
+
+| Mutation | Guard |
+|---|---|
+| the old `bga_json` restored | red: 5 of 6 json linear cases; dash's every-10th-quote case stays green, the old code's 0.03 -> 0.39 s under the 0.05 s floor's 0.40 |
+| the old `bga_rsp` and `bga_chunk` restored | red: 13 of 16 rsp linear cases, and gold's `[*-pinned-space]` |
+
+Deviations:
+
+- The guard is a CPU ratio at 4x the input, under 8x (UX-1670's form), not the fixed bound the Acceptance Test names.
+- Not one IFS split for every character: \t \n \v \f \r collapse as bash's IFS white space, and bash reads \001
+  and \177 in an IFS as its own quoting bytes (measured). Those seven go one at a time, a copy of the rest each:
+  linear in the length, times their count; quadratic in a value dense in them (UX-1714).
+- Output changed in one place, to gold's: the single-space tier read a line a field at a time and dropped a `\`
+  before a blank inside `"..."` (`"a\ b"` read `a b`; pinned gold 2.44 reads `a\ b`). The tier is gone; the gold
+  test now writes each word with a space as well as a tab.
+- The common CMake line (`"o.o" "o.o" ...`, one space) costs more than under the tier: bash 0.417 -> 0.604 s at
+  40000 characters, dash 0.100 -> 0.191 s; both linear.
+- Found: bash 5.2 in a UTF-8 locale returns heap bytes from `${x%%...}` on invalid UTF-8, old code and new
+  (UX-1712).
+
+Verifier (round 198): the Acceptance Test's single special at the end is now its own case
+(`test_json_of_one_special_at_its_end_is_linear_in_its_input`); the old `bga_json` reds it at 14.5x and 15.6x.
+
+### Breaker (round 198), answered
+
+`bga_rsp` in dash was superlinear in the word count: a `local` with no global behind it joins the tail of its hash
+chain, behind every `bga_t_N`, so each access to `bga_cl`'s and `bga_et`'s locals walked them. The names are now
+declared once at the top of the functions. `"a b"` a line, CPU s (`brk/t2.py`, dash, LC_ALL=C): before the round
+0.21 -> 1.30, the round's first head 0.67 -> 18.78, now 0.28 -> 1.61 at 10000 -> 40000 lines; bash unchanged.
+Guard: `test_a_response_file_is_linear_in_its_word_count_under_dash`, best of two under 12x; removing the
+declarations reds it at 23.7x and 23.5x. A quote-free file is already 5x to 6x per 4x in dash, old code and new:
+creating each `bga_t_N` walks its chain.

@@ -513,6 +513,7 @@ RSP_WORDS = [
     "ab'c  d'ef",
     "\\\\x",
     "'t\tu'",
+    '"a\\ b"',
 ]
 READ_RSP = (
     f'. "{WRAPPERS / "_common.sh"}"\n'
@@ -523,10 +524,12 @@ READ_RSP = (
 
 
 @pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
+@pytest.mark.parametrize("blank", ["\t", " "], ids=["tab", "space"])
 @pytest.mark.parametrize("which", ["pinned", "host"])
 @pytest.mark.parametrize("shell", ["sh", "bash"])
-def test_the_wrapper_reads_a_response_file_as_gold_does(tmp_path, shell, which):
-    """buildargv 2.44: '...' literal, "..." escapes only $ ` " \\ and newline, \\newline vanishes; 2.42: \\ escapes all."""
+def test_the_wrapper_reads_a_response_file_as_gold_does(tmp_path, shell, which, blank):
+    """buildargv 2.44: '...' literal, "..." escapes only $ ` " \\ and newline, \\newline vanishes; 2.42: \\ escapes all.
+    UX-1630: a line of single spaces too - one was read a field at a time, and `"a\\ b"` came back `a b`."""
     gold = jobserver_peak.client("ld.gold") if which == "pinned" else _host_gold()
     if gold is None:
         pytest.skip("no host ld.gold apart from the pinned one")
@@ -535,7 +538,7 @@ def test_the_wrapper_reads_a_response_file_as_gold_does(tmp_path, shell, which):
     golds, rsps = [], []
     for i, word in enumerate(RSP_WORDS):
         rsp = tmp_path / f"w{i}.rsp"
-        rsp.write_text(f"-o {word}\tw.o", newline="")
+        rsp.write_text(f"-o {word}{blank}w.o", newline="")
         rsps.append(str(rsp))
         out = tmp_path / f"o{i}"
         out.mkdir()

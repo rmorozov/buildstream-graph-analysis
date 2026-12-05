@@ -8,7 +8,11 @@ chain. This project is four **independent** elements - two `autotools`,
 two `cmake` - each generating 64 arithmetic-heavy C files at build time
 (`files/gen/*/generate.sh`, run inside the sandbox - nothing generated
 is committed) and linking one binary, behind one `all.bst`. `project.conf`
-leaves `max-jobs` at the default, same as `06`.
+leaves `max-jobs` at the default, same as `06`. A second target,
+`escapes.bst` (`UX-1542`), stacks `escape-argv.bst` (`make -j8`) and
+`escape-makefile.bst` (`-j4` in a `GNUmakefile`), two elements that leave
+the jobserver pool; CI captures it alone and `check_pool_escapes.py` reads
+its `jobserver_escapes` and the `pool-escape` finding.
 
 Same staged sysroot as `05`/`06` - `../stage_cpp_toolchain.sh`
 hardlink-clones it here too, nothing staged twice.

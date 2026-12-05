@@ -1,8 +1,8 @@
 # UX-1593: five `plane2.json` jobserver keys shipped in this window have no guide, and no `bga` command reads four of them
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 43, 2026-12-04 | **Serves:** R4 — an operator asking where the pool's tokens were held, waited for or taken | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 43, 2026-12-04 | **Serves:** R4 — an operator asking where the pool's tokens were held, waited for or taken | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_every_pool_key_has_a_guide_row.py`
 
 ## Motivation
 
@@ -52,4 +52,53 @@ A guard reads the `jobserver*` keys `report_block()` and `JOBSERVER_REDUCTIONS` 
 chosen document; a key added to one and not the other reddens it. Mutation: add a key to
 `report_block` (red).
 
-## Outcome
+## Outcome (round 200, 2026-12-05) — 🟢 Done
+
+**Premise:** held, and wider: the capture writes 18 `jobserver*` keys, and `jobserver_seed`,
+`jobserver_seed_bound`, `jobserver_admission_pool`, `jobserver_kinds_read`, `jobserver_wrappers`,
+`jobserver_pool_series` and `jobserver_tokens_unmapped` were in no guide either.
+
+### The gap, measured
+
+```text
+$ git grep -l "jobserver_holds\|jobserver_rows_rejected" -- docs README.md ':!docs/backlog' ':!docs/audits'   # main 3ca511e7
+(no output)
+$ python3 -c "<the guard's _published(): report_block, ledger_reductions, the tracer's report[...] =, JOBSERVER_REDUCTIONS>"
+18 keys
+```
+
+### After
+
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_every_pool_key_has_a_guide_row.py
+2 passed in 0.27s
+```
+
+`jobserver.md` gains "Where the pool's own numbers are": one row per key with its unit and what empty means, and
+which `bga` reads (holds and waits have no reader). `cli.md`'s `--jobserver-pool` entry links it.
+
+### Mutations verified red and reverted (4)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | `block["jobserver_spans"] = {}` added to `report_block` | 1 of 2 |
+| M2 | a `"jobserver_probe"` key in `report_block`'s dict literal | 1 of 2 |
+| M3 | the `jobserver_holds` row deleted | 1 of 2 |
+| M4 | `cli.md`'s pointer removed | 1 of 2 |
+
+The guard's first run named `jobserver_seed_bound`, which the tracer writes outside `report_block`; the table
+missed it until then.
+
+### Breaker (round 200)
+
+The breaker reproduced a wrong cell: `jobserver_shares` counts ticks with a core idle (`busy < capacity - 1`), not
+under load; the row now says so, as `json-contracts.md` does. Two mutants passed: a tracer
+`report.update(jobserver_cgroup_cap=...)` (the guard read only `report["..."] =`; it now reads `update` and
+`setdefault` by `ast`), and empty shares `0.0` -> `None` (a third test now checks the four reductions' empty
+values against `ledger_reductions([], None)`). M5 and M6 (those mutants) each redden 1 of 3.
+
+### Deviation from the Required Fix
+
+The Required Fix's first option, a guide section; holds and waits stay a file read, since `UX-1514` kept them off
+the page and a reader in `bga analyze` is a product call this row does not take. The guard reads the tracer's
+`report["jobserver*"] =` writes as well, so a key written outside `report_block` cannot escape it.

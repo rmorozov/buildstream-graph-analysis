@@ -1,8 +1,8 @@
 # UX-1496: a SIGTERM'd capture exits 143, and `bga snapshot`, the interrupt guide and the exit-code table know only 130
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1486 | **Found by:** review 42 (2026-12-01) | **Serves:** a CI job or `timeout` that stops a capture with SIGTERM | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1486 | **Found by:** review 42 (2026-12-01) | **Serves:** a CI job or `timeout` that stops a capture with SIGTERM | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** test_a_sigterm_snapshot_reads_as_an_interrupt.py
 
 ## Motivation
 
@@ -48,3 +48,38 @@ SIGHUP and SIGQUIT; what a SIGKILL leaves behind (`UX-1486` measured it).
 A guard sends SIGTERM to a fake-`bst` `bga snapshot` and finds the
 "Interrupted" line and exit 143; mutating the comparison back to `== 130`
 reddens it.
+
+## Outcome
+
+### The gap, measured
+
+A real `bga snapshot` process (tracer in-process, fake `bst` sleeping in `build`, hook compile and bwrap stubbed):
+
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_a_sigterm_snapshot_reads_as_an_interrupt.py   (on main's `== 130`)
+[SIGINT]  passed
+[SIGTERM] FAILED: exit 143, stderr "Interrupted (SIGTERM). Analyzing ...", then
+          "No run directory was extracted - the build exited 143 ..." and no "Interrupted. The capture was kept" line
+```
+
+### The close, measured
+
+`bst_native_build_tracer.INTERRUPT_EXIT_STATUSES` (`128 + SIGINT`, `128 + SIGTERM`); `snapshot` tests membership and
+that the status is the one the tracer returned for its own interrupt (`last_interrupt_status`): the breaker pass showed a
+fake `bst` exiting 143 by itself read as "Interrupted" on membership alone.
+
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_a_sigterm_snapshot_reads_as_an_interrupt.py
+4 passed in 2.15s
+```
+
+| mutation | result |
+|---|---|
+| `build_exit in INTERRUPT_EXIT_STATUSES` -> `build_exit == 130` | 1 failed (the SIGTERM case) |
+| drop `and build_exit == tracer.last_interrupt_status` | `test_a_bst_that_exits_143_by_itself_is_not_an_interrupt` red |
+
+`cli.md`'s `130` row and `real-project.md`'s interrupt section name 143 and SIGTERM.
+
+### Deviation
+
+SIGTERM before the build starts and to the process group are covered by `UX-1486`'s tracer guard, not re-run here.

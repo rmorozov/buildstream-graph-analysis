@@ -34,9 +34,16 @@ code change.
 ## The merge waits
 
 `.claude/hooks/codex-before-merge.sh` refuses a session's merge call
-(`pulls/<n>/merge` or `ccr/auto_merge` with PUT) while
+(`pulls/<n>/merge` or `ccr/auto_merge` with PUT, or `gh pr merge <n>`) while
 `dev_codex_status.py <n>` exits non-zero. Dependabot PRs and PRs with
-no code pass, since the tool wants no review of them.
+no code pass, since the tool wants no review of them. A `gh pr merge`
+naming a branch or no PR is refused until it names the number. The hook
+fails closed: `gh ... pr merge` anywhere in a command counts, and so does
+one in a quoted word where a shell or `eval` runs, unless the command
+only prints or records its words (`echo`, `printf`, `grep`, `git commit`) and
+no shell, `eval` or `xargs` runs beside it. A
+variable or an alias holding `gh`, the GraphQL mutation, the GitHub UI,
+the merge queue and a bot are not seen.
 
 ## When the service does not answer
 

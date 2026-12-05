@@ -26,6 +26,22 @@ guards: none yet
 gap: no test bounds either function's time by its input's length
 track: judgement (whether a fork per call, or a bash-only `${x//}` path, is the price of linear)
 
+Measured in round 194 (`prim.py`, `prim2.py`, `b1630.py`, scratch; CPU seconds, 4x or 3x the input):
+
+```text
+dash: ${x%%[set]*} ${x#?} ${x##*[set]} linear; ${x#"$pre"} 15.5x and ${x#*[set]} 16.6x for 4x (quadratic)
+bash: ${x//\"/\\\"} 12.5x for 4x (quadratic when it matches); ${x:i:1} per character 8.8x
+IFS split + "$*" join: linear in both, but it maps one character to one character, and tab and newline collapse
+today, 10000 -> 30000: json every 10th dash 0.029 -> 0.235 s, bash 0.261 -> 2.688 s; chunk quoted with a double
+space (the whole line to bga_chunk) dash 0.152 -> 0.835 s, bash 1.325 -> 9.183 s
+```
+
+Every fork-free route either copies the rest once per special or grows the output by an append that copies it, and
+the one linear primitive cannot lengthen a string, which escaping must. Linear costs a fork per long input: a
+subshell that streams `printf` over IFS splits (format reuse joins with a multi-character separator), tab and newline
+still read some other way. `bga_chunk`'s grammar (quotes, two gold grammars, a token that spans fields) would move
+into that subshell whole. Ruslan's call, asked 2026-12-04; the row stays open meanwhile.
+
 ## Required Fix
 
 `bga_json` and `bga_chunk` are linear in their input under dash and bash, output unchanged.

@@ -43,7 +43,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import hostinfo, schemas, sweep_curve
+from . import element_scaling, hostinfo, schemas, sweep_curve
 from . import plane2 as plane2_shape
 from . import shown as qty
 from .findings import SEVERITY_HIGH, SEVERITY_INFO, SEVERITY_MEDIUM
@@ -181,6 +181,7 @@ _EVIDENCE_SERIALIZATION = 3
 _EVIDENCE_MEMORY = 4
 _EVIDENCE_REDUNDANCY = 5
 _EVIDENCE_DECLARED_VS_USED = 6
+_EVIDENCE_NOT_HOST_BOUND = 7
 
 _EVIDENCE_SEVERITY = {
     _EVIDENCE_PARALLELISM: SEVERITY_HIGH,
@@ -192,6 +193,8 @@ _EVIDENCE_SEVERITY = {
     # verdict". Its severity says the same thing in a field a machine can
     # read.
     _EVIDENCE_DECLARED_VS_USED: SEVERITY_INFO,
+    # UX-1572: a negative result - the host was not what bound it.
+    _EVIDENCE_NOT_HOST_BOUND: SEVERITY_INFO,
 }
 
 # A finding below the gate above still earns a line when Plane 2 says the
@@ -432,6 +435,8 @@ def _serial_stretch_view(entry: dict) -> dict:
         "known": True,
         "wall_us": s_to_us(entry["serial_wall_s"]),
         "share": entry.get("serial_share"),
+        # UX-1577: absent from a report written before the producer measured it - the -j1 cause then goes unnamed.
+        "jobs_one_us": s_to_us(entry.get("serial_wall_under_jobs_one_s")),
         "owners": [
             {"signature": owner["signature"], "wall_us": s_to_us(owner["wall_s"])}
             for owner in entry.get("serial_owners") or []
@@ -448,6 +453,8 @@ def _starved_view(entry: dict) -> dict:
         "wall_us": s_to_us(entry["starved_wall_s"]),
         "lost_us": s_to_us(entry.get("starved_lost_s") or 0.0),
         "uncontended_cores": entry.get("uncontended_cores"),
+        # UX-1571 review: how the producer took that rate; absent from a report that took it with a host core free.
+        "reference": entry.get("uncontended_reference"),
         "span_us": s_to_us(entry.get("element_span_s") or 0.0),
         # UX-1397 review: absent from a report that published only the aggregates - the cause is then unattributed.
         "sibling_wall_us": s_to_us(entry.get("starved_sibling_wall_s")),
@@ -525,7 +532,7 @@ def _plane2_view(native_report: dict) -> dict[str, dict]:
         # A ratio over a span shorter than the page's 1 ms resolution is not a measurement.
         span = entry.get("wall_span_s")
         record["cores_busy"] = entry.get("cpu_per_wall_second") if span is None or span >= _MIN_RATIO_SPAN_S else None
-        record["cpu_coverage"] = entry.get("coverage")
+        record.update(cpu_coverage=entry.get("coverage"), wall_span_us=s_to_us(span))
         # `UX-383`: the ratio reached the join and the quantity did not,
         # so "this element was CPU-bound" was answerable on the page and
         # "and it burned four minutes doing it" was not.
@@ -792,11 +799,10 @@ def _grouped_serial_stretch(finding_id: str, entries: list[dict], text: str) -> 
         + (f" most in `{s['owners'][0]['signature'][:60]}`" if s.get('owners') else "")
         for element, s in stretches
     )
-    jobs = {e.get('requested_jobs') for e in entries}
     return (
         f"serial stretch at or under {stretches[0][1].get('cores_line') or 1.25:.2f} cores busy, over the "
         f"{qty.share(_SERIAL_SHARE_LINE)} or the {qty.duration(_SERIAL_MINUTES_LINE)} line: {each}"
-        + _serial_cause(jobs.pop() if len(jobs) == 1 else None)
+        + _serial_cause(all(_under_jobs_one(s) for _, s in stretches))
     )
 
 
@@ -1009,10 +1015,14 @@ def _starved_summary(starved: Optional[dict], siblings: Optional[dict]) -> list[
         span_us = starved.get("span_us") or 0
         if not span_us or starved["wall_us"] <= _STARVED_SHARE_LINE * span_us:
             return []
-        rate = (
-            f"ran on a host with no core idle, below the {starved.get('uncontended_cores') or 0:.2f} cores busy "
-            f"it reached with one free"
-        )
+        cores = starved.get("uncontended_cores") or 0
+        if starved.get("reference") == "sibling_free":
+            rate = (
+                f"ran below the {cores:.2f} cores busy it reached with no other element building, while other work "
+                f"held the cores it lacked"
+            )
+        else:
+            rate = f"ran on a host with no core idle, below the {cores:.2f} cores busy it reached with one free"
 
         def part(wall_us, lost_us, where):
             return (
@@ -1086,15 +1096,21 @@ def _serial_step(joined: ElementJoin, impact: str) -> Optional[tuple]:
         + " and ".join(crossed)
         + (f", with {alive:.1f} processes alive on average" if alive is not None else "")
         + (f", most of it in {owners}" if owners else "")
-        + _serial_cause(joined.requested_jobs),
+        + _serial_cause(_under_jobs_one(stretch)),
     )
 
 
-def _serial_cause(requested_jobs: Optional[int]) -> str:
+def _under_jobs_one(stretch: dict) -> bool:
+    """UX-1577: a live make/ninja `-j1` invocation covered at least half the serial stretch."""
+    under_us = stretch.get("jobs_one_us")
+    return under_us is not None and 2 * under_us >= (stretch.get("wall_us") or 0) > 0
+
+
+def _serial_cause(under_jobs_one: bool) -> str:
     """UX-1358 review 2: low sampled CPU cannot tell a dependency chain from a narrow job setting."""
-    if requested_jobs == 1:
+    if under_jobs_one:
         return (
-            ": its make/ninja asked for -j1, so this may be a narrow job setting a wider -j could shorten "
+            ": the make/ninja live over it asked for -j1, so this may be a narrow job setting a wider -j could shorten "
             "rather than a dependency chain"
         )
     return ": the sampling shows low parallelism here, and cannot tell a dependency chain from a narrow job setting"
@@ -1130,7 +1146,42 @@ def _name_host_cores(steps: list, host_cores: str) -> None:
             step['text'] = step['text'].replace(" cores busy", f" cores busy{host_cores}", 1)
 
 
-def _recommend(joined: ElementJoin, memory_envelope_available: bool = False) -> list[str]:
+def _envelope_tail(envelope: Optional[dict]) -> str:
+    """What the peak-memory row says of the memory envelope, and why when there is none (UX-104, UX-1576)."""
+    if not envelope:
+        return (
+            " — multiply by however many elements build concurrently before raising `builders` "
+            "(the capture recorded no host memory, so this cannot do it for you)"
+        )
+    if envelope.get('at_observed_builders'):
+        return " — see the memory envelope above for what that means for `builders`"
+    measured, builders = envelope.get('elements_measured'), envelope.get('builders')
+    if not builders:
+        return " — the capture recorded no builders count, so there is no envelope at it to compare"
+    return (
+        f" — no envelope at `builders` {builders}: peaks were measured for {_count(measured, 'element')}, "
+        f"fewer than the {builders} builders, so nothing sums to {builders} elements"
+    )
+
+
+def _scaling_steps(scaling: Optional[dict], joined: ElementJoin) -> list[tuple]:
+    """UX-1572's line and UX-1576's, where `element_scaling.project` found the element over half the wall."""
+    if not scaling:
+        return []
+    rank, step_id = (
+        (_EVIDENCE_PARALLELISM, 'host-saturated')
+        if scaling['host_bound']
+        else (_EVIDENCE_NOT_HOST_BOUND, 'not-host-bound')
+    )
+    # Codex on #366: measured starvation over the line means the host did limit it.
+    measured = any(reading != 'contention-not-measured' for reading, _ in _starved_summary(joined.starved, None))
+    text = element_scaling.scaling_sentence(scaling, joined.starved if measured else None)
+    steps = [(rank, step_id, text)] if text else []
+    memory = element_scaling.memory_sentence(scaling.get('memory'))
+    return steps + ([(_EVIDENCE_MEMORY, 'memory-in-element', memory)] if memory else [])
+
+
+def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None) -> list[str]:
     """Turn one element's two-plane picture into directed next steps.
 
     Only fires where the join actually adds something. A Plane 2 finding
@@ -1244,28 +1295,16 @@ def _recommend(joined: ElementJoin, memory_envelope_available: bool = False) -> 
             )
 
         if joined.peak_rss_bytes and joined.peak_rss_bytes >= _PEAK_RSS_NOTABLE_BYTES:
-            # UX-104: the trailing instruction used to be "multiply by
-            # however many elements build concurrently before raising
-            # `builders`". Where the capture recorded the host's RAM the
-            # tool does that multiplication itself, once, in the memory
-            # envelope above - so this row states the element's own
-            # measurement and points there rather than handing over
-            # arithmetic it can do.
             ranked.append(
                 (
                     _EVIDENCE_MEMORY,
                     'peak-memory',
                     f"its largest single process peaked at "
-                    f"{joined.peak_rss_bytes / MIB:.0f} MB resident"
-                    + (
-                        " — see the memory envelope above for what that means for `builders`"
-                        if memory_envelope_available
-                        else " — multiply by however many elements build concurrently "
-                        "before raising `builders` (the capture recorded no host "
-                        "memory, so this cannot do it for you)"
-                    ),
+                    f"{joined.peak_rss_bytes / MIB:.0f} MiB resident" + _envelope_tail(memory_envelope),
                 )
             )
+
+        ranked.extend(_scaling_steps(scaling, joined))
 
         redundancy = joined.worst_redundancy
         redundancy_s = ((redundancy or {}).get("max_element_duration_us") or 0) / US_PER_S
@@ -2459,6 +2498,11 @@ SPLIT_PATH_SHARE = 0.10
 # that raising its job count would not.
 SPLIT_MEAN_CONCURRENCY = 2.0
 
+# UX-1573: the depth-1 source subtrees the line names; the rest stay in Plane 2's `compile_cost_by_subtree`.
+SPLIT_SUBTREES_SHOWN = 3
+# ...and the unattributed share it names, at or above this.
+SPLIT_UNATTRIBUTED_NAMED = 0.05
+
 # UX-682: below this share of each element's own rebuilds, two elements
 # co-rebuilding is coincidence rather than the coupling a consolidation
 # would exploit.
@@ -2675,6 +2719,7 @@ def _split_candidates(analysis, native_report) -> list[dict]:
         for entry in (native_report.get('per_element_parallelism') or [])
         if entry.get('element')
     }
+    by_subtree = native_report.get('compile_cost_by_subtree') or {}
     findings = []
     for element in path:
         share = (durations.get(element) or 0) / horizon
@@ -2682,6 +2727,8 @@ def _split_candidates(analysis, native_report) -> list[dict]:
         mean = entry.get('mean_work_concurrency') or 0
         if share < SPLIT_PATH_SHARE or mean < SPLIT_MEAN_CONCURRENCY:
             continue
+        block = by_subtree.get(element) or {}
+        subtrees, unattributed = _top_subtrees(block), _unattributed(block)
         findings.append(
             {
                 'id': 'split-candidate',
@@ -2694,8 +2741,11 @@ def _split_candidates(analysis, native_report) -> list[dict]:
                 'title': (
                     f"{element} holds {qty.share(share)} of the critical path and runs "
                     f"{mean:.2f} concurrent work processes inside one element "
-                    f"({entry.get('work_process_count')} of them)"
+                    f"({entry.get('work_process_count')} of them)" + _subtree_clause(subtrees, unattributed)
                 ),
+                # UX-1573: the top depth-1 source subtrees by the compiler proper's CPU, the evidence a split reads.
+                'compile_subtrees': subtrees,
+                'compile_unattributed_share': unattributed,
                 # The caveat is identical for every candidate, so it is
                 # carried separately and the renderer prints it once. Four
                 # candidates used to mean four verbatim copies of the same
@@ -2711,6 +2761,33 @@ def _split_candidates(analysis, native_report) -> list[dict]:
             }
         )
     return findings
+
+
+def _top_subtrees(block) -> list[dict]:
+    """UX-1573: an element's top `SPLIT_SUBTREES_SHOWN` depth-1 subtrees with CPU, each a share of its compiler CPU."""
+    whole = block.get('compiler_cpu_us') or 0
+    rows = [row for row in block.get('depth_1') or [] if row['cpu_us'] > 0] if whole else []
+    return [
+        {'subtree': row['subtree'], 'cpu_us': row['cpu_us'], 'share': row['cpu_us'] / whole}
+        for row in rows[:SPLIT_SUBTREES_SHOWN]
+    ]
+
+
+def _unattributed(block) -> Optional[float]:
+    """The share of the compiler CPU no subtree holds (relative, cut, pathless or outside the tree); None without."""
+    whole = block.get('compiler_cpu_us') or 0
+    return (block.get('unkeyed') or {}).get('cpu_us', 0) / whole if whole else None
+
+
+def _subtree_clause(subtrees, unattributed) -> str:
+    named = ', '.join(
+        f"{'(top level)' if row['subtree'] == '.' else row['subtree']} {qty.duration(row['cpu_us'])} "
+        f"({qty.share(row['share'])})"
+        for row in subtrees
+    )
+    if unattributed is not None and unattributed >= SPLIT_UNATTRIBUTED_NAMED:
+        named += f"{'; ' if named else ''}{qty.share(unattributed)} unattributed"
+    return f"; compiler CPU by source subtree: {named}" if named else ''
 
 
 def _consumers_by_element(dependencies) -> dict:
@@ -3149,14 +3226,11 @@ def correlate(
     # fact about the build's shape rather than about any one element -
     # and computed *before* the rows, because whether it exists decides
     # what those rows say.
-    memory_envelope = compute_memory_envelope(
-        native_report,
-        getattr(run_context, 'max_jobs', None),
-        # UX-341: the capture records both in MB (`run-context.json` is
-        # an input, with its own conventions); the payload is in bytes.
-        mb_to_bytes(getattr(run_context, 'memory_budget_mb', None) or getattr(run_context, 'host_memory_mb', None)),
+    # UX-341: the capture records both in MB (`run-context.json` is an input); the payload is in bytes.
+    host_memory_bytes = mb_to_bytes(
+        getattr(run_context, 'memory_budget_mb', None) or getattr(run_context, 'host_memory_mb', None)
     )
-    memory_envelope_available = bool(memory_envelope.get('at_observed_builders'))
+    memory_envelope = compute_memory_envelope(native_report, getattr(run_context, 'max_jobs', None), host_memory_bytes)
 
     # UX-1364: " of 4 logical / 2 physical" only where the two differ.
     host_logical = getattr(run_context, 'host_cpu_count', None)
@@ -3208,7 +3282,14 @@ def correlate(
         # ends in. Recommendations are what a reader acts on, so they are
         # what must not be produced; the row still exists in `elements`,
         # labelled, rather than vanishing.
-        entry.recommendations = _recommend(entry, memory_envelope_available) if entry.declared else []
+        scaling = element_scaling.project(
+            p2,
+            analysis.get("total_duration_us"),
+            host_logical,
+            host_physical,
+            host_memory_bytes,
+        )
+        entry.recommendations = _recommend(entry, memory_envelope, scaling) if entry.declared else []
         _name_host_cores(entry.recommendations, host_cores)
         joined.append(entry)
 

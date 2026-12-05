@@ -1247,6 +1247,288 @@
   "spine0.bst": 3,
   "strips.bst": 3
  },
+ "compile_cost_by_subtree": {
+  "e0.bst": {
+   "compiler_cpu_us": 1800000,
+   "depth_1": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 14,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 1600000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 12,
+    "relative": 12
+   }
+  },
+  "e1.bst": {
+   "compiler_cpu_us": 1800000,
+   "depth_1": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 14,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 1600000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 12,
+    "relative": 12
+   }
+  },
+  "e2.bst": {
+   "compiler_cpu_us": 1800000,
+   "depth_1": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 14,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 1600000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 12,
+    "relative": 12
+   }
+  },
+  "e3.bst": {
+   "compiler_cpu_us": 1800000,
+   "depth_1": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 14,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 1600000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 12,
+    "relative": 12
+   }
+  },
+  "hook.bst": {
+   "compiler_cpu_us": 900000,
+   "depth_1": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 7,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 800000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 6,
+    "relative": 6
+   }
+  },
+  "loose.bst": {
+   "compiler_cpu_us": 900000,
+   "depth_1": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 7,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 800000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 6,
+    "relative": 6
+   }
+  },
+  "old.bst": {
+   "compiler_cpu_us": 900000,
+   "depth_1": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 7,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 800000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 6,
+    "relative": 6
+   }
+  },
+  "shared.bst": {
+   "compiler_cpu_us": 2700000,
+   "depth_1": [
+    {
+     "cpu_us": 300000,
+     "processes": 3,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 300000,
+     "processes": 3,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 21,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 2400000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 18,
+    "relative": 18
+   }
+  }
+ },
  "configure_phase": {
   "available": true,
   "configure_cpu_us": 6300000,
@@ -1603,6 +1885,7 @@
    "serial_share": null,
    "serial_unknown": "no CPU samples for this element",
    "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
    "starved_lost_s": null,
    "starved_sibling_lost_s": null,
    "starved_sibling_wall_s": null,
@@ -1619,6 +1902,7 @@
     "tool09": 1
    },
    "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
    "work_process_count": 18,
    "work_process_lifetime_s": 5.600000014000002,
    "work_span_s": 6.5
@@ -1642,6 +1926,7 @@
    "serial_share": null,
    "serial_unknown": "no CPU samples for this element",
    "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
    "starved_lost_s": null,
    "starved_sibling_lost_s": null,
    "starved_sibling_wall_s": null,
@@ -1657,6 +1942,7 @@
     "tool03": 1
    },
    "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
    "work_process_count": 18,
    "work_process_lifetime_s": 5.600000014000002,
    "work_span_s": 6.5
@@ -1680,6 +1966,7 @@
    "serial_share": null,
    "serial_unknown": "no CPU samples for this element",
    "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
    "starved_lost_s": null,
    "starved_sibling_lost_s": null,
    "starved_sibling_wall_s": null,
@@ -1695,6 +1982,7 @@
     "tool05": 1
    },
    "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
    "work_process_count": 18,
    "work_process_lifetime_s": 5.600000014000002,
    "work_span_s": 6.5
@@ -1720,6 +2008,7 @@
    "serial_share": null,
    "serial_unknown": "no CPU samples for this element",
    "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
    "starved_lost_s": null,
    "starved_sibling_lost_s": null,
    "starved_sibling_wall_s": null,
@@ -1735,6 +2024,7 @@
     "tool07": 1
    },
    "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
    "work_process_count": 18,
    "work_process_lifetime_s": 5.600000014000003,
    "work_span_s": 6.5
@@ -1773,13 +2063,14 @@
    "serial_share": 1.0,
    "serial_unknown": null,
    "serial_wall_s": 10.0,
+   "serial_wall_under_jobs_one_s": 0.0,
    "starved_lost_s": null,
    "starved_sibling_lost_s": null,
    "starved_sibling_wall_s": null,
    "starved_siblings": [],
    "starved_unattributed_lost_s": null,
    "starved_unattributed_wall_s": null,
-   "starved_unknown": "10 s sampled with a host core idle, under the 30 s a reference rate needs",
+   "starved_unknown": "0 s sampled with no other element building, under the 30 s a reference rate needs",
    "starved_wall_s": null,
    "unclassified_binaries": {
     "mytool": 3,
@@ -1789,6 +2080,7 @@
     "tool12": 1
    },
    "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
    "work_process_count": 24,
    "work_process_lifetime_s": 6.900000021000004,
    "work_span_s": 5.6
@@ -1814,6 +2106,7 @@
    "serial_share": null,
    "serial_unknown": "no CPU samples for this element",
    "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
    "starved_lost_s": null,
    "starved_sibling_lost_s": null,
    "starved_sibling_wall_s": null,
@@ -1828,6 +2121,7 @@
     "tool13": 1
    },
    "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
    "work_process_count": 8,
    "work_process_lifetime_s": 2.300000007000001,
    "work_span_s": 5.6
@@ -1851,6 +2145,7 @@
    "serial_share": null,
    "serial_unknown": "no CPU samples for this element",
    "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
    "starved_lost_s": null,
    "starved_sibling_lost_s": null,
    "starved_sibling_wall_s": null,
@@ -1865,6 +2160,7 @@
     "tool00": 1
    },
    "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
    "work_process_count": 8,
    "work_process_lifetime_s": 2.300000007000001,
    "work_span_s": 5.6
@@ -1888,6 +2184,7 @@
    "serial_share": null,
    "serial_unknown": "no CPU samples for this element",
    "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
    "starved_lost_s": null,
    "starved_sibling_lost_s": null,
    "starved_sibling_wall_s": null,
@@ -1902,6 +2199,7 @@
     "tool01": 1
    },
    "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
    "work_process_count": 8,
    "work_process_lifetime_s": 2.300000007000001,
    "work_span_s": 5.6
@@ -1925,6 +2223,7 @@
    "serial_share": null,
    "serial_unknown": "no CPU samples for this element",
    "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
    "starved_lost_s": null,
    "starved_sibling_lost_s": null,
    "starved_sibling_wall_s": null,
@@ -1935,6 +2234,7 @@
    "starved_wall_s": null,
    "unclassified_binaries": {},
    "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
    "work_process_count": 3,
    "work_process_lifetime_s": 2.84,
    "work_span_s": 0.99
@@ -1963,16 +2263,18 @@
    "serial_share": 1.0,
    "serial_unknown": null,
    "serial_wall_s": 0.729680639,
+   "serial_wall_under_jobs_one_s": 0.0,
    "starved_lost_s": null,
    "starved_sibling_lost_s": null,
    "starved_sibling_wall_s": null,
    "starved_siblings": [],
    "starved_unattributed_lost_s": null,
    "starved_unattributed_wall_s": null,
-   "starved_unknown": "1 s sampled with a host core idle, under the 30 s a reference rate needs",
+   "starved_unknown": "0 s sampled with no other element building, under the 30 s a reference rate needs",
    "starved_wall_s": null,
    "unclassified_binaries": {},
    "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
    "work_process_count": 3,
    "work_process_lifetime_s": 1.0005,
    "work_span_s": 0.729680639

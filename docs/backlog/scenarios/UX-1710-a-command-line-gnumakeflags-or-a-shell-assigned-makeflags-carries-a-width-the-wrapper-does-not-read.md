@@ -1,0 +1,42 @@
+# UX-1710: a command-line GNUMAKEFLAGS, or a shell-assigned or conditional MAKEFLAGS, carries a width the wrapper does not read
+
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1632` | **Found by:** UX-1632's track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Guard:** none — not started; the Acceptance Test names the guard to write
+
+## Motivation
+
+`UX-1632` reads a command-line `MAKEFLAGS=`, `+=`, `:=`, `::=` and `:::=`. make 4.4.1 reads two more spellings
+`bga_make_scan` and `pool_escapes.jobs_word` pass as plain words: `GNUMAKEFLAGS=-j8`, and `MAKEFLAGS!=echo -j8`,
+whose value is a shell command's output, and `MAKEFLAGS?=-j8`, read when nothing is inherited.
+
+```text
+probe2.py (UX-1632's scratch), make 4.4.1, 12 sleeping jobs, peak at once:
+GNUMAKEFLAGS=-j8 8 (MAKEFLAGS a recipe sees: " -j8 --jobserver-auth=fifo:/tmp/GMfifo1861 -- GNUMAKEFLAGS=-j8")
+MAKEFLAGS!=echo -j8 8
+MAKEFLAGS?=-j8 8 with no MAKEFLAGS inherited (verifier, round 194); under a FIFO pool make 4.4.1 segfaults (rc -11) on it
+```
+
+## Decomposition
+
+surfaces: `bga_make_mf` in `tools/jobserver/client/wrappers/_common.sh`; `jobs_word` in
+`tools/native_trace/pool_escapes.py`
+guards: none yet
+gap: no `ASSIGNED` row in `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py` names either spelling
+track: judgement (how GNUMAKEFLAGS merges with MAKEFLAGS; whether a `!=` assignment is relayed, refused or said)
+
+## Required Fix
+
+A width make 4.4.1 reads from a command-line `GNUMAKEFLAGS=` is read and relayed as `UX-1632`'s are; a `!=` assignment
+is left to make and said on stderr.
+
+## Out of Scope
+
+The five spellings `UX-1632` reads.
+
+## Acceptance Test
+
+`make GNUMAKEFLAGS=-j8 all` under a FIFO pool of 4 peaks at most 4 with every row the relay's, read in
+`tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py`. Mutation: the GNUMAKEFLAGS branch dropped (red).
+
+## Outcome

@@ -201,6 +201,13 @@ DESTINATIONS = {
         "a property of the build — the trace's own size is published "
         "by the capture layout.",
     ),
+    "compile_cost_by_subtree": (
+        TERMINAL,
+        "",
+        "Each element's compiler CPU by source subtree (UX-1573). It reaches a reader on correlate's "
+        "split-candidate line, which names the top three depth-1 subtrees; the per-element block is that "
+        "line's input, and only an element the line names needs it.",
+    ),
     "wrapped_command_exit_code": (
         TERMINAL,
         "",

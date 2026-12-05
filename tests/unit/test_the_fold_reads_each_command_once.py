@@ -14,11 +14,15 @@ from tools import bst_native_build_tracer as tracer
 
 # `summarize` over `_log`'s records, taken on 46463db6 before the change (b8012b98f62fdd60); UX-1439's one
 # re-baseline, integer-nanosecond sums, moved it - the task file lists each field. UX-1524's `plane2/v4`
-# stamp moved it again (83e4e78c3c0c633a with the stamp put back).
-_SHA_BEFORE = "94daedc2678ae016"
+# stamp moved it again (83e4e78c3c0c633a with the stamp put back); UX-1571's `uncontended_reference` again
+# (94daedc2678ae016 without it); UX-1577's `serial_wall_under_jobs_one_s` again (d63bddb0917fae31 without it);
+# UX-1573's compiler-proper records in `_log` and `compile_cost_by_subtree` (4e8cff0d353bf51a without both).
+_SHA_BEFORE = "b663bafbad60b775"
 # `_report` over `_with_odd_commands(...)`, taken on 46463db6 (a05e1baca430f38c); re-baselined as above
-# (d1f567707aa1ca32 under `plane2/v3`).
-_SHA_ODD_BEFORE = "f9f43872238d2c3c"
+# (d1f567707aa1ca32 under `plane2/v3`); UX-1571 gave `layer0/e0.bst` 100 s alone so its reference is computed, and
+# sampled the others over their own processes - a new fixture, re-pinned (f9f43872238d2c3c before); UX-1577's added
+# field again (cf658ab0ed4c0bdd without it); UX-1573's records and block again (c78877d6eb4c5766 without both).
+_SHA_ODD_BEFORE = "4e234dec8ad1450d"
 
 
 class _CountingPattern:
@@ -62,12 +66,32 @@ def _with_odd_commands(records):
 
 
 def _report(records):
-    """The fold over `records`, every element sampled serial from the start to past the last process."""
-    windows = {r["element"]: [(0.0, 9000.0, 0.5, 3.0)] for r in records}
+    """The fold over `records`, `layer0/e0.bst` sampled serial from 100 s before the log, where it runs alone, to past
+    the last process, so its starved reference is computed (UX-1571); every other element sampled over its own
+    processes."""
+    template = next(r for r in records if r["element"] == _ELEMENTS[0] and not r["open"])
+    records = [dict(template, pid=4999, cmd="/usr/bin/cc -c early.c", start_ts=-100.0, end_ts=-1.0)] + list(records)
+    windows: dict = {}
+    for r in records:
+        if not r["open"] and r["end_ts"] is not None:
+            windows.setdefault(r["element"], []).append((r["start_ts"], r["end_ts"], 0.5, 3.0, 4.0))
+    windows = {element: _disjoint(rows) for element, rows in windows.items()}
+    windows[_ELEMENTS[0]] = [(-100.0, 9000.0, 0.5, 3.0, 4.0)]
     fold = tracer.Plane2Fold(cpu_windows=windows)
     for r in records:
         fold.add(r)
     return fold.report()
+
+
+def _disjoint(rows):
+    """Overlapping process windows merged, as the sampler's windows are."""
+    out = []
+    for row in sorted(rows):
+        if out and row[0] <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], row[1]), *row[2:])
+        else:
+            out.append(row)
+    return out
 
 
 @pytest.fixture

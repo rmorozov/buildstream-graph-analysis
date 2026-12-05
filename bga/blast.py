@@ -25,7 +25,7 @@ from typing import Optional
 from . import schemas
 from . import sources as sources_mod
 from . import whatif as whatif_mod
-from .graph.edg import build_element_graph, compute_element_durations, compute_reachability
+from .graph.edg import build_element_graph, compute_element_durations, compute_reachability, compute_rebuild_triggers
 from .ingest.loader import load_all
 from .plural import plural
 from .units import US_PER_S
@@ -452,7 +452,7 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
     """The answer over a loaded graph and inventory; `durations=None` is `--no-cost`."""
     measure = durations is not None
     durations = durations or {}
-    downstream, _upstream = compute_reachability(graph)
+    downstream = compute_reachability(graph)[0]
     # UX-206: `downstream` is the transitive closure - every element a
     # change reaches, at any distance. The tree needs the *immediate*
     # consumers, or every level collapses to depth 1.
@@ -501,6 +501,12 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
     for uid in direct:
         reachable |= set(downstream.get(uid) or ())
     building, assembling = sources_mod.split_by_kind(reachable, kinds)
+    # UX-1578: the other direction - what builds beneath the element over build edges, each a trigger for it.
+    triggers = compute_rebuild_triggers(graph)
+    feeding: set[str] = set()
+    for uid in direct:
+        feeding |= set(triggers.get(uid) or ())
+    upstream_building = sources_mod.split_by_kind(feeding - direct, kinds)[0]
     measured = [durations[uid] for uid in reachable if uid in durations]
     by_kind: dict[str, int] = {}
     for uid in reachable:
@@ -522,6 +528,7 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
         "blast_count": len(reachable),
         "building_count": building,
         "assembling_count": assembling,
+        "upstream_building_count": upstream_building,
         "by_element_kind": dict(sorted(by_kind.items(), key=lambda kv: (-kv[1], kv[0]))),
         "measured_us": sum(measured) if measured else None,
         "measured_elements": len(measured),
@@ -709,6 +716,11 @@ def format_blast_text(answer: dict) -> str:
         f"  Rebuilds {sources_mod.format_kind_split(answer['building_count'], answer['assembling_count'])}"
         f" of {answer['element_count']} in {'the project' if answer.get('read_from') == 'project' else 'this build'}",
     ]
+    if answer.get('upstream_building_count'):
+        lines.append(
+            f"  Built on {plural(answer['upstream_building_count'], 'upstream element')} that build, "
+            "each a trigger to rebuild it"
+        )
     if answer['by_element_kind']:
         lines.append("    " + ", ".join(f"{count} {kind}" for kind, count in answer['by_element_kind'].items()))
     if answer.get('read_from') == "project":

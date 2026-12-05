@@ -12,6 +12,7 @@ OCCASIONS = {
     "bst_trace_end": "at exit",
     "record_open": "when the window fills",
     "write_opens_before_exec": "before an exec",
+    "own_window": "a fork child's first open",
 }
 #: Functions that only forward a write: the window's own flush, and the record writer.
 FORWARDERS = {"flush_open_window", "write_open_record"}

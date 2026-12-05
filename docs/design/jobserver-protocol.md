@@ -56,7 +56,9 @@ it; any other answer is "cannot tell" and nothing is refunded.
 
 One JSONL file per capture, `<output>.jobserver_ledger.jsonl` (`BST_TRACE_JOBSERVER_LEDGER`
 in the sandbox). Every actor appends to it; a failed append (full disk) costs
-the row, never the build. Two shapes share it.
+the row, never the build. Two shapes share it. Beside it, `<ledger>.acquires` gets one byte per `acquire` row
+that landed, appended by its writer (`token.c`, `tools/jobserver/`) after the row; a refused byte reads low, never
+as an erasure (`UX-1643`).
 
 ### Framing
 
@@ -285,6 +287,8 @@ reader takes the last `final` row. Its fields: `source`, `ceiling`, `pool`,
 `balanced`, `unknown`, `idle_token_s`, `vault_empty_s`, `sampled_s`, `t`; the broker's adds `proxy_empty_s`.
 A row whose tail started over on a replaced ledger adds `restarted` (how many times) and `forgotten` (each
 holder open at any restart, once: `pid`, `inv`/`pidns` when set, `tool`, `tokens`, `element`) - `UX-1642`.
+A controller row whose tail parsed fewer `acquire` rows than its writers counted adds `erased` (how many); the
+broker's row reads the controller's - `UX-1643`.
 `refills` splits the tokens written back by cause: `sandbox_exit`,
 `wrapper_audit`, `drain_back`.
 
@@ -310,6 +314,7 @@ and the rest, and `pool: null`.
 | a broker owns the audit: its final row carries the verdict | the controller's row when a `Broker` ran; its counts are real and its `balanced` is `null`, the broker's row decides; a failed read of the ledger there nulls only its `holders`, `debt` and `outstanding`, the broker reads for itself |
 | no controller final row: no pool to read the vault against | the broker's row with no controller row before it |
 | the ledger was truncated or replaced under the audit: its holders are uncounted | the verdict's writer's tail started over (`restarted`), each holder open then named once in `forgotten`; counts are real, `balanced` is `null`, and no audit refunds a holder for the rest of the run (`UX-1642` review 3: a refund on unknown books can mint) |
+| the ledger lost acquire rows its writers counted: its holders are uncounted | the controller's tail parsed fewer `acquire` rows than `<ledger>.acquires` counted (`erased`): a truncate to the size the tail had read erased an unread row and left no trace in the file; counts are real and `balanced` is `null`. A token taken with no row is not counted, and still reads `false` (`UX-1643`) |
 
 A later writer inherits an earlier writer's `unknown`: once one actor may
 still move tokens, every later `final` row is unknown.

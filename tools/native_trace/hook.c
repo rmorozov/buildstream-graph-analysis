@@ -1005,23 +1005,49 @@ static void write_open_record(void) {
 #ifndef KCMP_VM
 #define KCMP_VM 1
 #endif
-/* 1 when the parent's /proc/<pid>/task/<tid>/stat reads state D (a vfork caller waits there), 0 when not. */
-static int task_waits(pid_t parent, const char *tid) {
-    char path[96], stat[512];
+/* 1 when the parent's task <tid> waits in vfork for this process: in state D (a vfork caller waits there until its
+ * child execs or exits) with this pid among its own children; 0 when not, -1 when its stat cannot be read. */
+static int task_waits_for_me(pid_t parent, const char *tid) {
+    char path[96], text[512];
     snprintf(path, sizeof(path), "/proc/%d/task/%s/stat", (int)parent, tid);
     int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         return -1;
     }
-    ssize_t n = read(fd, stat, sizeof(stat) - 1);
+    ssize_t n = read(fd, text, sizeof(text) - 1);
     close(fd);
-    char *state = n > 0 ? (stat[n] = '\0', strrchr(stat, ')')) : NULL;
-    return state != NULL && state[1] == ' ' && state[2] != '\0' ? state[2] == 'D' : -1;
+    char *state = n > 0 ? (text[n] = '\0', strrchr(text, ')')) : NULL;
+    if (state == NULL || state[1] != ' ' || state[2] == '\0') {
+        return -1;
+    }
+    if (state[2] != 'D') {
+        return 0;
+    }
+    /* A thread in D for another reason, or another thread's vfork, is not this child's: its children say whose. */
+    snprintf(path, sizeof(path), "/proc/%d/task/%s/children", (int)parent, tid);
+    fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return 1; /* no CONFIG_PROC_CHILDREN: a thread in D may be this child's caller */
+    }
+    char me[24], list[4096 + 3];
+    snprintf(me, sizeof(me), " %d ", (int)syscall(SYS_getpid));
+    list[0] = ' ';
+    n = read(fd, list + 1, sizeof(list) - 3);
+    close(fd);
+    if (n < 0 || (size_t)n >= sizeof(list) - 3) {
+        return 1; /* unreadable or longer than the buffer: keep the cautious answer */
+    }
+    list[n + 1] = ' '; /* the kernel ends each pid with a space; this one bounds a list that does not */
+    list[n + 2] = '\0';
+    if (strstr(list, me) != NULL) {
+        return 1;
+    }
+    return 0;
 }
 
 /* 1 when this process shares its parent's memory (a vfork child), 0 when not, -1 when nothing can say. kcmp first;
- * without it (no CONFIG_CHECKPOINT_RESTORE, gVisor) the parent's threads: the vfork caller waits in D until exec or
- * exit, and it need not be the leader, so any thread in D reads as shared. No malloc: a vfork child shares the heap. */
+ * without it (no CONFIG_CHECKPOINT_RESTORE, gVisor) the parent's threads: the vfork caller need not be the leader, so
+ * each thread is read. No malloc: a vfork child shares the heap. */
 static int shares_parents_memory(void) {
     int saved = errno, shares = -1;
     pid_t parent = getppid();
@@ -1048,7 +1074,7 @@ static int shares_parents_memory(void) {
                     } *entry = (void *)(buf + at);
                     at += entry->reclen;
                     if (entry->name[0] >= '0' && entry->name[0] <= '9') {
-                        int state = task_waits(parent, entry->name);
+                        int state = task_waits_for_me(parent, entry->name);
                         seen |= state >= 0;
                         waits = state == 1;
                     }

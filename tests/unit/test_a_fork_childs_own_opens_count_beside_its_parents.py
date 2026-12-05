@@ -34,6 +34,13 @@ static void at(int d, int n) { for (int i = 0; i < n; i++) close(openat(d, "r1",
 static volatile int stop;
 static long spun;
 static void *spin(void *arg) { for (; !stop; spun++) o("r1"); return arg; }
+static int held[2];
+static void *holder(void *arg) { /* a worker's vfork child waits on a pipe, its caller in D meanwhile */
+    pid_t c = vfork();
+    if (c == 0) { char b; ssize_t r = read(held[0], &b, 1); _exit(r == 1 ? 0 : 1); }
+    waitpid(c, NULL, 0);
+    return arg;
+}
 static void *vforker(void *arg) {
     pid_t c = vfork();
     if (c == 0) { o("c1"); _exit(0); }
@@ -72,6 +79,21 @@ int main(int argc, char **argv) {
         stop = 1;
         pthread_join(t, NULL);
         printf("made=%ld\n", spun + 900);
+        return 0;
+    }
+    if (!strcmp(mode, "busyvfork")) { /* a worker's vfork child is held while main forks: parent 1 + 2 dirfd, child 3 */
+        if (pipe(held) != 0) return 1;
+        pthread_t t;
+        pthread_create(&t, NULL, holder, NULL);
+        usleep(100000);
+        int d = open(".", O_RDONLY | O_DIRECTORY);
+        at(d, 1);
+        pid_t c = fork();
+        if (c == 0) { at(d, 3); exit(0); }
+        waitpid(c, NULL, 0);
+        at(d, 2);
+        if (write(held[1], "x", 1) != 1) return 1;
+        pthread_join(t, NULL);
         return 0;
     }
     if (!strcmp(mode, "threadvfork")) { /* a worker, not the leader, vforks; its child opens c1, then main execs */
@@ -215,6 +237,11 @@ def test_a_worker_threads_vfork_child_records_into_its_parents_window(built, tmp
     _kind, hook, program = built
     paths = _opens(hook, [program, "threadvfork"], tmp_path)["paths"]
     assert {str(tmp_path / "r1"), str(tmp_path / "c1")} <= set(paths), sorted(paths)
+
+
+def test_a_fork_child_beside_another_threads_vfork_takes_its_window(built, tmp_path):
+    _kind, hook, program = built
+    assert _opens(hook, [program, "busyvfork"], tmp_path)["dirfd"] == 6
 
 
 def test_a_daemon_records_its_parents_opens_and_its_own(built, tmp_path):

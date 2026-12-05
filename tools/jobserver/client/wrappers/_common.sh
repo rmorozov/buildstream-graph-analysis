@@ -97,18 +97,63 @@ bga_json() {
     case $bga_s in *\"*) bga_sub "$bga_s" \" \\\"; bga_s=$bga_bo ;; esac
     case $bga_s in *[[:cntrl:]]*) ;; *) return 0 ;; esac
     bga_sub "$bga_s" "$bga_ctl" '?'
-    # The seven no IFS splits exactly (`bga_ctl`): one at a time, each a copy of the rest.
-    bga_in=$bga_bo
-    bga_buf_new
-    while :; do
-        bga_pre=${bga_in%%[[:cntrl:]]*}
-        [ "$bga_pre" = "$bga_in" ] && break
-        bga_buf_add "$bga_pre?"
-        bga_in=${bga_in#"$bga_pre"?}
-    done
-    bga_buf_add "$bga_in"
-    bga_buf_end
+    case $bga_bo in *[[:cntrl:]]*) bga_q7 "$bga_bo" ;; esac
     bga_s=$bga_bo
+}
+
+# bga_q7 <text>: the text, whose only controls are the seven no IFS splits exactly, each written `?`, in bga_bo (UX-1714).
+# One split on every other byte gives the run of the seven before each byte, one on the seven the runs between: zipped.
+bga_q7() {
+    if [ -z "${bga_nc7:-}" ]; then
+        bga_nc7=$(i=1; while [ "$i" -lt 256 ]; do
+            case $i in 1 | 9 | 10 | 11 | 12 | 13 | 127) ;; *) printf "\\$((i / 64))$((i / 8 % 8))$((i % 8))" ;; esac
+            i=$((i + 1))
+        done; printf .)
+        bga_nc7=${bga_nc7%.} bga_c7=$(printf '\t\n\v\f\r\001\177.') && bga_c7=${bga_c7%.}
+    fi
+    bga_ifs_keep
+    bga_glob=+f
+    case $- in *f*) bga_glob=-f ;; esac
+    set -f
+    # The gap lengths, 128 to a variable, so neither a variable per gap nor a copy of all of them per read.
+    IFS=$bga_nc7
+    bga_x=$1 bga_f=${1}x
+    set -- $bga_f
+    bga_gn=0 bga_gi=0 bga_gs=
+    # `for`, not `shift`: dash's shift copies every parameter left.
+    for bga_f do
+        [ -n "$bga_f" ] || continue
+        bga_gs="$bga_gs${#bga_f} " bga_gi=$((bga_gi + 1))
+        if [ "$bga_gi" = 128 ]; then eval "bga_g_$bga_gn=\$bga_gs"; bga_gn=$((bga_gn + 1)) bga_gi=0 bga_gs=; fi
+    done
+    eval "bga_g_$bga_gn=\$bga_gs"
+    bga_gi=0 bga_gs=
+    bga_buf_new
+    # A leading space is IFS white space, so the first field does not say whether a gap leads: the text does.
+    case $bga_x in [[:cntrl:]]*) bga_q7_gap ;; esac
+    IFS=$bga_c7
+    set -- $bga_x
+    bga_ifs_back
+    set "$bga_glob"
+    for bga_r do
+        [ -n "$bga_r" ] || continue
+        bga_buf_add "$bga_r"
+        bga_q7_gap
+    done
+    bga_buf_end
+}
+
+# bga_q7_gap: the next gap length read, if any, and as many `?` appended.
+bga_q7_gap() {
+    if [ -z "$bga_gs" ]; then
+        [ "$bga_gi" -le "$bga_gn" ] || return 0
+        eval "bga_gs=\$bga_g_$bga_gi; unset bga_g_$bga_gi"
+        bga_gi=$((bga_gi + 1))
+        [ -n "$bga_gs" ] || return 0
+    fi
+    bga_g=${bga_gs%% *} bga_gs=${bga_gs#* }
+    while [ "$bga_g" -ge 8 ]; do bga_buf_add '????????'; bga_g=$((bga_g - 8)); done
+    while [ "$bga_g" -gt 0 ]; do bga_buf_add '?'; bga_g=$((bga_g - 1)); done
 }
 
 # The control characters an IFS splits on exactly, literal (UX-1630): not \t \n \v \f \r, which bash collapses as

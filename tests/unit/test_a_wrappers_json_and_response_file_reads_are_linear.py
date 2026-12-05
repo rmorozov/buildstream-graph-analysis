@@ -44,11 +44,19 @@ def _escaped(text):
 def test_json_escapes_as_json_dumps_with_a_control_written_as_a_question_mark(shell):
     texts = ["", "plain", '"', "\\", '\\"', '"\\', 'a"b\\c"', "\t\n\r\x0b\x0c", "\x01\x7f", "x\x01\x01", "\x1fé\x02"]
     texts += ["".join(chr(c) for c in range(1, 128)), '"' * 300 + "\\" * 300 + "\x02" * 300 + "\t" * 30]
+    # UX-1714: leading and doubled blanks beside the seven, which the zip's first split reads as white space.
+    texts += [" \x01a", "  \t  b\n ", "\t" * 300, "\x7f\n\x01", "a\t\tb\x0b\x0c\rc", "\x81\t\x88 \x01\xff"]
     _, out = _cpu([shell, "-c", JSON, shell, str(COMMON), *texts])
     assert out.decode().split("\x1e")[:-1] == [_escaped(t) for t in texts]
 
 
-JSON_INPUTS = {"every 10th a quote": 'abcdefghi"', "quotes and backslashes": 'a\\b"', "a control": "abcdefghi\x02"}
+JSON_INPUTS = {
+    "every 10th a quote": 'abcdefghi"',
+    "quotes and backslashes": 'a\\b"',
+    "a control": "abcdefghi\x02",
+    "a tab": "abcdefghi\t",
+    "a \\001": "abcdefghi\x01",
+}
 
 
 @pytest.mark.parametrize("kind", JSON_INPUTS)

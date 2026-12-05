@@ -59,6 +59,14 @@ def test_json_is_linear_in_its_input(shell, kind):
     assert large < 8 * max(small, 0.05), (small, large)
 
 
+@pytest.mark.parametrize("shell", SHELLS)
+def test_json_of_one_special_at_its_end_is_linear_in_its_input(shell):
+    small, _ = _cpu([shell, "-c", JSON, shell, str(COMMON), "a" * 10000 + '"'])
+    large, out = _cpu([shell, "-c", JSON, shell, str(COMMON), "a" * 40000 + '"'])
+    assert out.decode()[:-1] == "a" * 40000 + '\\"'
+    assert large < 8 * max(small, 0.05), (small, large)
+
+
 RSP_LINES = {
     "quoted words, two spaces apart": ('"o.o"  ', ["o.o"]),
     "one long quoted word with escapes": ('ab\\"c', None),

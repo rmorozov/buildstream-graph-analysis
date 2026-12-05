@@ -85,7 +85,7 @@ Deviations:
 - The guard is a CPU ratio at 4x the input, under 8x (UX-1670's form), not the fixed bound the Acceptance Test names.
 - Not one IFS split for every character: \t \n \v \f \r collapse as bash's IFS white space, and bash reads \001
   and \177 in an IFS as its own quoting bytes (measured). Those seven go one at a time, a copy of the rest each:
-  linear in the length, times their count.
+  linear in the length, times their count; quadratic in a value dense in them (UX-1714).
 - Output changed in one place, to gold's: the single-space tier read a line a field at a time and dropped a `\`
   before a blank inside `"..."` (`"a\ b"` read `a b`; pinned gold 2.44 reads `a\ b`). The tier is gone; the gold
   test now writes each word with a space as well as a tab.
@@ -93,6 +93,9 @@ Deviations:
   40000 characters, dash 0.100 -> 0.191 s; both linear.
 - Found: bash 5.2 in a UTF-8 locale returns heap bytes from `${x%%...}` on invalid UTF-8, old code and new
   (UX-1712).
+
+Verifier (round 198): the Acceptance Test's single special at the end is now its own case
+(`test_json_of_one_special_at_its_end_is_linear_in_its_input`); the old `bga_json` reds it at 14.5x and 15.6x.
 
 ### Breaker (round 198), answered
 

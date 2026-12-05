@@ -83,7 +83,6 @@ task file, which is the only place it ever lived twice.
 | UX-1656 | [a truncated decisions file lets the broker refund a token a live client holds](UX-1656-a-truncated-decisions-file-lets-the-broker-refund-a-token-a-live-client-holds.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1657 | [a dead zero-token holder is never closed](UX-1657-a-dead-zero-token-holder-is-never-closed.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1658 | [a real capture of a DTLTO link gives the backend post-pass no chain to walk](UX-1658-a-real-capture-of-a-dtlto-link-gives-the-post-pass-no-chain.md) | capture | Medium | R1, R2 | 🔴 Not Started |
-| UX-1659 | [`cli.md`'s `pool-escape` finding row names a make with `-jN` and a CPU-over-wall bound, and `UX-1549`, `UX-1561` and `UX-1566` changed what the finding says](UX-1659-the-pool-escape-finding-row-in-cli-md-knows-the-make-and-not-the-driver-the-unread-argv-or-the-longest-job-bound.md) | docs | Low | an operator reading the `pool-escape` finding against the guide | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

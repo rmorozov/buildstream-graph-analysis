@@ -442,6 +442,10 @@ bga_gold_grammar() {
     if [ "$bga_v" -le 42 ]; then bga_gram=old; elif [ "$bga_v" -ge 44 ]; then bga_gram=new; fi
 }
 
+# dash makes a `local` with no global behind it at the tail of its hash chain, behind every `bga_t_N`: declared here.
+bga_cf= bga_ci= bga_cn= bga_cd= bga_cv= bga_cw= bga_x= bga_dep= bga_c= bga_lead= bga_trail=
+bga_line= bga_q= bga_tok= bga_has=0 bga_bs=0 bga_eol=1 bga_pe=0 bga_t1= bga_t2= bga_tc1=0 bga_tc2=0
+
 # bga_rsp <file> <depth>: buildargv (binutils 2.44, measured): blanks split; '...' is literal; in "..." a \ escapes
 # only $ ` " \ and newline; a bare \ escapes any byte; an escaped newline vanishes; a nested @file expands in place.
 bga_rsp() {

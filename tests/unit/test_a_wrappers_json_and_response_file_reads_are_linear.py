@@ -88,3 +88,22 @@ def test_a_response_file_line_is_read_in_linear_time(tmp_path, shell, kind, gram
     else:
         assert len(got) == 1 and len(got[0]) > 20000, got[:1]
     assert large < 8 * max(small, 0.05), (small, large)
+
+
+
+@pytest.mark.skipif("dash" not in SHELLS, reason="dash is not installed")
+def test_a_response_file_is_linear_in_its_word_count_under_dash(tmp_path):
+    """dash chains a `local` with no global behind it after every `bga_t_N`: 4x the words cost 24x to 28x the CPU.
+
+    The `bga_t_N` themselves cost 5x to 6x per 4x in dash; the best of two runs against 12x keeps load out.
+    """
+
+    def read(n):
+        (tmp_path / f"{n}.rsp").write_text('"a b"\n' * n)
+        runs = [_cpu(["dash", "-c", RSP, "dash", str(COMMON), "new", str(tmp_path / f"{n}.rsp")]) for _ in range(2)]
+        return min(r[0] for r in runs), runs[0][1]
+
+    small, _ = read(10000)
+    large, out = read(40000)
+    assert out.decode().split("\x1f")[:-1] == ["a b"] * 40000
+    assert large < 12 * max(small, 0.05), (small, large)

@@ -92,3 +92,13 @@ Deviations:
   40000 characters, dash 0.100 -> 0.191 s; both linear.
 - Found: bash 5.2 in a UTF-8 locale returns heap bytes from `${x%%...}` on invalid UTF-8, old code and new
   (UX-1712).
+
+### Breaker (round 198), answered
+
+`bga_rsp` in dash was superlinear in the word count: a `local` with no global behind it joins the tail of its hash
+chain, behind every `bga_t_N`, so each access to `bga_cl`'s and `bga_et`'s locals walked them. The names are now
+declared once at the top of the functions. `"a b"` a line, CPU s (`brk/t2.py`, dash, LC_ALL=C): before the round
+0.21 -> 1.30, the round's first head 0.67 -> 18.78, now 0.28 -> 1.61 at 10000 -> 40000 lines; bash unchanged.
+Guard: `test_a_response_file_is_linear_in_its_word_count_under_dash`, best of two under 12x; removing the
+declarations reds it at 23.7x and 23.5x. A quote-free file is already 5x to 6x per 4x in dash, old code and new:
+creating each `bga_t_N` walks its chain.

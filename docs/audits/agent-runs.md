@@ -1198,6 +1198,10 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 193 | breaker | opus-5-5 | UX-1650 UX-1655 UX-1656 UX-1657 breaker (effort high) | 90k | 38 | 11.2 m | unknown | 2 reproduced: a SIGINT inside the refund `os.write` raised before the booking (80 of 83), fixed; the restore's forwarding handler (81909 of 300000), filed UX-1700; a stop-hang suspect, filed UX-1701 | the steward scripts hard-code `/tmp/claude-0/wtbrk` and drop the child's stderr; a backgrounded Python starts with SIGINT ignored |
 | 193 | verifier | sonnet-5-5 | UX-1650 UX-1655 UX-1656 UX-1657 UX-1648 verifier (effort high) | 59k | 33 | 13.3 m | unknown | all PASS; `dev_sizes.py --check` red (adopted); the broker's zero-token close unguarded (guarded) | the 143-file touching selection passed 580 s on the shared CPU |
 | 193 | verifier | haiku-5-5 | UX-1650 UX-1655 UX-1656 UX-1657 UX-1648 verifier (blind, effort high) | 102k | 48 | 6.3 m | unknown | 1650 1655 PASS; 1656 1657 1648 HOLD on claims and guards, each answered: a broker guard, a re-raise guard, honest deviations | the Acceptance scripts live outside the repo and hard-code other worktrees' paths |
+| 194 | session | opus-5-5 | session: UX-1631, UX-1632, UX-1635 (judgement shape, the session's own) | — | — | — | — | rows moved by their commits (479c3614, fea2c836, d17bcc13); breaker and verifier answered in a7db1578, c6b747ae | no counts given for the session's own work; UX-1630 measured in 89f0366f |
+| 194 | breaker | opus-5-5 | UX-1632 UX-1631 UX-1635 breaker | 106.6k | 54 | 10.3 m | unknown | 6 findings reproduced; fixed in a7db1578 except the expansion class, filed UX-1711 | dry-run promotion (MAKEFLAGS=-j8 n read as -n); bash's eval scan past `--` (32000 words: 0.98 s fixed, 11.68 s with the eval restored) |
+| 194 | verifier | sonnet-5-5 | UX-1632 UX-1631 UX-1635 verifier (effort high) | 163.9k | 81 | 33.9 m | unknown | HOLD UX-1632; PASS UX-1631; PASS UX-1635 with a guard-sensitivity gap | MAKEFLAGS+=j8, bare -j then -j0, -- then +=, ?= unfiled (UX-1710), bash scale past `--`; the probe's argv and filename terms are unguarded |
+| 194 | closer | haiku-5-5 | round 194 close (make wrapper follow-ups) | unknown | unknown | unknown | unknown | no rows moved (UX-1631 1632 1635 moved by their commits; UX-1630 open; UX-1710 1711 filed); ledger rows, round 194 document, register and history written | round 192 has a ledger row and no document: `dev_round_register.py --check` and two test_a_run_is_priced cases red before this close; figures to the last response before this row |
 | 196 | breaker | sonnet-5-5 | UX-1600, UX-1643 | 47207 | 13 | 170 s | unknown | one cheap pass found 2 (UX-1600 plain-vs-raw collision; a planted link read 4999 erased); both fixed, one hazard noted | — |
 
 Round 101's four tracks are **not** here: this session could not
@@ -1211,7 +1215,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and seventy-seven rows already say: a researcher that reads a document
+What the one thousand one hundred and eighty-one rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

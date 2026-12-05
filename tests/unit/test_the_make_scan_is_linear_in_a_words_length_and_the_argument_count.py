@@ -16,8 +16,11 @@ from tests import jobserver_peak
 
 WRAPPERS = jobserver_peak.WRAPPERS
 SHELLS = [sh for sh in ("dash", "bash") if shutil.which(sh)]
-SCAN = '. ./_common.sh; bga_make_scan "$@"; printf %s "$bga_mw"'
-ARGS = '. ./_common.sh; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|%s" "$bga_mw" "$#"'
+SRC = "_s() { . ./_common.sh; }; _s;"  # UX-1631: bash's `.` under 32000 positional parameters is quadratic
+SCAN = SRC + ' bga_make_scan "$@"; printf %s "$bga_mw"'
+ARGS = SRC + ' bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|%s" "$bga_mw" "$#"'
+# the refs counted, not evaluated: bash's `${N}` lookup is O(N), so an `eval` of 32000 is quadratic (9.3x) in itself
+REFS = SRC + ' bga_make_scan "$@"; r=$(bga_make_refs "$@"); set -f; set -- $r; printf "%s|%s" "$bga_mw" "$#"'
 
 
 def _cpu():
@@ -63,3 +66,12 @@ def test_thirty_thousand_letters_cost_under_four_times_ten_thousand(shell):
 
     small, large = best(10000), best(30000)
     assert large < 4 * small, (small, large)
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_32000_words_past_a_double_dash_are_read_inside_their_bound(shell):
+    """UX-1632: the words past `--` are read for a MAKEFLAGS assignment; an `eval` of `${i}` each was 15x in bash."""
+    small, _ = _timed(shell, REFS, ["-j8", "--", *["t"] * 8000], bound={"dash": 10, "bash": 40}[shell])
+    took, found = _timed(shell, REFS, ["-j8", "--", *["t"] * 32000], bound={"dash": 10, "bash": 40}[shell])
+    assert found == "8|32001", (took, found)
+    assert took < 8 * max(small, 0.05), (small, took)

@@ -177,4 +177,5 @@ Derived by `tools/dev_round_register.py --write` from the committed union: every
 | 190 | 2026-12-04 |
 | 191 | 2026-12-04 |
 | 193 | 2026-12-04 |
+| 194 | 2026-12-04 |
 | 196 | 2026-12-04 |

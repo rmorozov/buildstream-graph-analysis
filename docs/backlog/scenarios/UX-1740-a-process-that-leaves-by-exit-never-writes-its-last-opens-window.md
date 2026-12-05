@@ -56,4 +56,5 @@ process owns it, and `_Exit`, its own symbol, calls it. A vfork child owns none,
 
 ### Deviation from the Required Fix
 
-None.
+Codex on `2df89cc1`: with opens untraced, `_exit` asked `getpid`, which a program's seccomp filter may kill; it now
+returns at once (`test_an_inert_preload_leaves_by_exit_without_asking_the_kernel`, red with the check removed).

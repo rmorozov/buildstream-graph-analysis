@@ -1141,6 +1141,9 @@ static int is_mine(int which, pid_t pid) {
  * window emptied (a failed exec writes none twice). Only the owner writes; leaving, it hands the window to whoever
  * still runs in this memory (UX-1788). */
 static void leave_window(void) {
+    if (!g_record_opens) { /* an inert preload asks the kernel nothing a program's seccomp filter may refuse */
+        return;
+    }
     int saved = errno;
     if (is_mine(MARK_WINDOW, g_open_pid)) {
         if (opens_pending()) {

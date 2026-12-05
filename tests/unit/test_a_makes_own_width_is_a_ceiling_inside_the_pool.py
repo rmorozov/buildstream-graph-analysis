@@ -18,6 +18,7 @@ import json
 import os
 import platform
 import re
+import resource
 import shutil
 import signal
 import subprocess
@@ -515,6 +516,13 @@ ASSIGNED = {
     ("GNUMAKEFLAGS=-j8", "MAKEFLAGS=-j0"): ("8", "[GNUMAKEFLAGS=][MAKEFLAGS=-j0]"),
     ("GNUMAKEFLAGS=-j", "MAKEFLAGS=-k"): ("unlimited", "[GNUMAKEFLAGS=][MAKEFLAGS=-k]"),
     ("GNUMAKEFLAGS=-- -j8",): ("", "[GNUMAKEFLAGS=-- -j8]"),
+    # Breaker, round 203: `?=` after a set word sets nothing; GNUMAKEFLAGS' `+=` reads on past `--`; any isspace leads.
+    ("GNUMAKEFLAGS=-j8", "GNUMAKEFLAGS?=-k"): ("8", "[GNUMAKEFLAGS=][GNUMAKEFLAGS?=-k]"),
+    ("GNUMAKEFLAGS?=-j8", "GNUMAKEFLAGS?=-j3"): ("8", "[GNUMAKEFLAGS?=][GNUMAKEFLAGS?=-j3]"),
+    ("GNUMAKEFLAGS=-j8 --", "GNUMAKEFLAGS+=-j3"): ("8", "[GNUMAKEFLAGS=--][GNUMAKEFLAGS+=-j3]"),
+    ("\nMAKEFLAGS=-j8",): ("8", "[MAKEFLAGS=]"),
+    ("\v\fGNUMAKEFLAGS=-j8",): ("8", "[GNUMAKEFLAGS=]"),
+    ("MAKEFLAGS?=-j$(N)",): ("", "[MAKEFLAGS?=-j$(N)]"),
 }
 #: The wrapper's own condition: an inherited auth, and no GNUMAKEFLAGS in the environment.
 UNDER_A_POOL = {k: v for k, v in os.environ.items() if k != "GNUMAKEFLAGS"} | {"MAKEFLAGS": " --jobserver-auth=fifo:/x"}
@@ -622,6 +630,34 @@ def test_a_long_zero_padded_width_is_read_in_linear_time(tail):
     assert time.monotonic() - start < 1.0, time.monotonic() - start
     # make 4.4.1 reads past 2^64-1 as UINT_MAX, no -j at all (UX-1563)
     assert found == pool_escapes.jobs_word(["-j" + word]) == {"8": "8", "0": "0"}.get(tail, "4294967295")
+
+
+def _scan_cpu(args, env):
+    """The dash child's CPU seconds for one scan: a loaded runner stretches the wall, not the CPU (UX-1670)."""
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; printf %s "$bga_mw"'
+    done = subprocess.run(["dash", "-c", script, "make", *args], capture_output=True, text=True, env=env, timeout=240)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime), done.stdout
+
+
+@pytest.mark.skipif(not shutil.which("dash"), reason="this shell is not installed on the host")
+@pytest.mark.parametrize("where", ["word", "inherited"])
+def test_leading_blanks_are_read_in_linear_time(where):
+    """Breaker, round 203: a strip of leading blanks per `=` word and per inherited MAKEFLAGS was x16 per 4x blanks."""
+
+    def run(n):
+        args, env = (
+            ([" " * n + "X=1", "-j3"], UNDER_A_POOL)
+            if where == "word"
+            else (["-j3"], UNDER_A_POOL | {"MAKEFLAGS": " " * n + "--jobserver-auth=fifo:/x"})
+        )
+        return min((_scan_cpu(args, env) for _ in range(2)), key=lambda r: r[0])
+
+    small, _ = run(25000)
+    large, out = run(100000)
+    assert out == "3"
+    assert large < 8 * max(small, 0.05), (small, large)
 
 
 @pytest.mark.parametrize("jargs", [["-j08"], ["-j", "08"], ["--jobs=08"], ["-kj08"], ["-j+8"]])

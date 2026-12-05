@@ -78,10 +78,27 @@ make GNUMAKEFLAGS=-j8 all, FIFO pool of 4: peak <= 4, every row the relay's at w
 | A2 | the `!=` branch dropped | 2 of `left_to_make or cannot_read` (the `!=` rows) |
 | A3 | `+=` read with no inherited flags before it | 1 of `read_and_dropped` (`MAKEFLAGS+=j8`) |
 
+### The breaker on the fix, round 203
+
+Five findings at aa0ad924e, each reproduced, each now an `ASSIGNED` row read the same by `jobs_word`:
+`GNUMAKEFLAGS=-j8 GNUMAKEFLAGS?=-k` left the pool (`?=` over a set word; now `bga_hset`), `\nMAKEFLAGS=-j8` too
+(make skips every isspace byte; now `[[:space:]]`), `GNUMAKEFLAGS?=` twice and GNUMAKEFLAGS' `+=` past `--` read
+the wrong width. The strip of leading blanks, run on every `=` word and on the inherited MAKEFLAGS, was x16 per 4x
+in dash: a word naming neither now returns first, `bga_base` reads one IFS field.
+
+| # | mutation | reddened |
+|---|---|---|
+| B1-B3 | `bga_hset` dropped; `[ \t]` for `[[:space:]]`; GNUMAKEFLAGS' `+=` resets `--` | 4, 4, 2 of `read_and_dropped` |
+| B4-B5 | the `*MAKEFLAGS*` gate dropped; `bga_base`'s strip restored | 1 of `leading_blanks` each |
+| B6-B8 | `jobs_word`'s `?=`, `[ \t]*` lead, GNUMAKEFLAGS `--` | 4, 4, 2 of `read_and_dropped` |
+
+Still quadratic, as on base: leading blanks before a MAKEFLAGS name (100000: 3.30 s CPU, 25000: 0.20 s) -
+`UX-1840`.
+
 ### Deviation from the Required Fix
 
 None; GNUMAKEFLAGS in the environment is not read (measured a client of the same pool).
-`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011
+`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011 -> 1014 (the breaker's three)
 (`dev_sizes.py --adopt --force`): the GNUMAKEFLAGS fold and `_assignment`.
 
 ```text

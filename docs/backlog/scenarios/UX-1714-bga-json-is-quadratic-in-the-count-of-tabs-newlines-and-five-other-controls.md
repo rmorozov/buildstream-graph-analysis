@@ -75,6 +75,12 @@ differ.
 Two shapes of the first draft were quadratic or wrong and the guards caught both: a `while shift` loop (dash's
 `shift` copies every parameter left: 58 s at 640k) and `${1}x` as one word (dash split inside its own marker bytes).
 
+### The breaker on the fix, round 203
+
+bash built `bga_c7` under the caller's IFS: with `\001` in it the byte after its own `\001` (`\177`) was
+dropped, and every later call wrote `\177` through. The cache is now built under `IFS=' '`;
+`test_json_escapes_the_same_whatever_ifs_the_caller_left` reddens (bash) with the line dropped.
+
 ### Deviation from the Required Fix
 
 The zip costs one fork (`$(...)`, once per process, only for a value holding the seven); bash's `${x//[...]/?}`

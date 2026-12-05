@@ -50,6 +50,17 @@ def test_json_escapes_as_json_dumps_with_a_control_written_as_a_question_mark(sh
     assert out.decode().split("\x1e")[:-1] == [_escaped(t) for t in texts]
 
 
+@pytest.mark.parametrize("shell", SHELLS)
+def test_json_escapes_the_same_whatever_ifs_the_caller_left(shell):
+    """Breaker, round 203: bash built the seven's cache under a caller's IFS holding \\001, and every later call lost it."""
+    texts = ["a\x01b", "\x7fc\td", "e\x02f"]
+    script = '. "$1"; IFS=$(printf "\\001x"); bga_json "a\tb"; IFS=$(printf " \\t\\n"); ' + JSON.removeprefix(
+        '. "$1"; '
+    )
+    _, out = _cpu([shell, "-c", script, shell, str(COMMON), *texts])
+    assert out.decode().split("\x1e")[:-1] == [_escaped(t) for t in texts]
+
+
 JSON_INPUTS = {
     "every 10th a quote": 'abcdefghi"',
     "quotes and backslashes": 'a\\b"',

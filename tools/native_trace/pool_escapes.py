@@ -128,7 +128,7 @@ def _cluster(rest: str, following: str, at: int, found: str):
 
 #: UX-1632/1710: a command-line MAKEFLAGS or GNUMAKEFLAGS assignment make 4.4.1 decodes as switches (`?=` sets only
 #: GNUMAKEFLAGS, which make clears once read; `!=` runs a shell, unread here).
-_ASSIGNED = re.compile(r"[ \t]*((?:GNU)?MAKEFLAGS)[ \t]*(:::=|::=|:=|\+=|\?=|!=|=)[ \t]*(.*)", re.S)
+_ASSIGNED = re.compile(r"[ \t\n\v\f\r]*((?:GNU)?MAKEFLAGS)[ \t]*(:::=|::=|:=|\+=|\?=|!=|=)[ \t]*(.*)", re.S)
 #: `jobs_word`'s answer for an assignment make expands or runs (UX-1711): a width it may hold is unknown.
 UNREAD = "?"
 
@@ -165,10 +165,13 @@ def jobs_word(args: list, inherited: bool = True) -> str:
         if not isinstance(hit, tuple):
             continue
         name, op, value = hit
+        if op == "?=" and folds[name] is not None:
+            continue  # set by an earlier word: `?=` sets nothing
         fold = folds[name]
         if fold is None:
             fold = ["-k"] if inherited and name == "MAKEFLAGS" else []  # a word the inherited flags hold
-        fold = (fold[: fold.index("--")] if "--" in fold else fold) if op == "+=" else []
+        # GNUMAKEFLAGS' `+=` reads on past an earlier `--`; MAKEFLAGS' starts afresh (make 4.4.1, measured).
+        fold = (fold if name == "GNUMAKEFLAGS" or "--" not in fold else fold[: fold.index("--")]) if op == "+=" else []
         if not fold and value and not (value[0][0] == "-" or "=" in value[0]):
             value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
         folds[name] = fold + value

@@ -113,14 +113,16 @@ bga_json() {
 # bga_q7 <text>: the text, whose only controls are the seven no IFS splits exactly, each written `?`, in bga_bo (UX-1714).
 # One split on every other byte gives the run of the seven before each byte, one on the seven the runs between: zipped.
 bga_q7() {
+    bga_ifs_keep
     if [ -z "${bga_nc7:-}" ]; then
+        # bash drops the byte after \001 when IFS holds \001, assignment or not (breaker, round 203).
+        IFS=' '
         bga_nc7=$(i=1; while [ "$i" -lt 256 ]; do
             case $i in 1 | 9 | 10 | 11 | 12 | 13 | 127) ;; *) printf "\\$((i / 64))$((i / 8 % 8))$((i % 8))" ;; esac
             i=$((i + 1))
         done; printf .)
         bga_nc7=${bga_nc7%.} bga_c7=$(printf '\t\n\v\f\r\001\177.') && bga_c7=${bga_c7%.}
     fi
-    bga_ifs_keep
     bga_glob=+f
     case $- in *f*) bga_glob=-f ;; esac
     set -f
@@ -1097,9 +1099,14 @@ bga_make_refs() {
 bga_make_walk() {
     local LC_ALL=C
     # `+=` appends to the flags make inherited, so with any word before their `--` no word it adds is read first.
-    bga_base=${MAKEFLAGS:-}
-    bga_base=${bga_base#"${bga_base%%[!\ \	]*}"}
-    case $bga_base in '' | -- | --[\ \	]*) bga_base=0 ;; *) bga_base=1 ;; esac
+    bga_base=0
+    case $- in *f*) bga_glob=-f ;; *) bga_glob=+f ;; esac
+    set -f
+    bga_ifs_keep
+    IFS=' 	'
+    for bga_v in ${MAKEFLAGS:-}; do [ "$bga_v" = -- ] || bga_base=1; break; done
+    bga_ifs_back
+    set "$bga_glob"
     bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=$bga_base bga_rn=$bga_base
     bga_hw= bga_hwant= bga_hend= bga_hset= bga_hn=0 bga_hrn=0 bga_unread=
     shift
@@ -1171,7 +1178,10 @@ bga_make_mf() {
     case $1 in *=*) ;; *) return 0 ;; esac
     # UX-1711: a name holding `$` or `\` may expand to either; `bga_unread` keeps the first such word.
     case ${1%%=*} in *[\$\\]*) bga_unread=${bga_unread:-$1}; return 0 ;; esac
-    bga_r=${1#"${1%%[!\ \	]*}"}
+    # Past this, a word that names neither: a strip of its leading blanks is quadratic in them.
+    case $1 in *MAKEFLAGS*) ;; *) return 0 ;; esac
+    # make skips every isspace byte before a name (breaker, round 203: `\nMAKEFLAGS=-j8` read 8).
+    bga_r=${1#"${1%%[![:space:]]*}"}
     case $bga_r in
         MAKEFLAGS*) bga_nm=MAKEFLAGS ;;
         GNUMAKEFLAGS*) bga_nm=GNUMAKEFLAGS ;;
@@ -1186,18 +1196,18 @@ bga_make_mf() {
         ::=*) bga_op=::= ;;
         :::=*) bga_op=:::= ;;
         !=*) bga_unread=${bga_unread:-$1}; return 0 ;;
-        # GNUMAKEFLAGS is cleared once read, so `?=` sets it unless the environment held it (measured).
-        \?=*) [ "$bga_nm" = GNUMAKEFLAGS ] && [ -z "${GNUMAKEFLAGS+1}" ] || return 0; bga_op='?=' ;;
+        # GNUMAKEFLAGS is cleared once read, so `?=` sets it unless the environment or an earlier word did (measured).
+        \?=*) [ "$bga_nm" = GNUMAKEFLAGS ] && [ -z "${GNUMAKEFLAGS+1}" ] && [ -z "$bga_hset" ] || return 0; bga_op='?=' ;;
         *) return 0 ;;
     esac
     bga_r=${bga_r#"$bga_op"}
-    bga_r=${bga_r#"${bga_r%%[!\ \	]*}"}
     case $bga_r in *[\$\\]*) bga_unread=${bga_unread:-$1}; return 0 ;; esac
     if [ "$bga_nm" = GNUMAKEFLAGS ]; then bga_fold_swap; fi
     bga_s1=$bga_mw bga_s2=$bga_want bga_s3=$i bga_s4=$1 bga_s5=$2
     if [ "$bga_op" != += ]; then bga_fw= bga_fwant= bga_fend= bga_fn=0 bga_rn=0; fi
-    # `--` ends one assignment's words, not the next one's (make 4.4.1, measured).
-    bga_fset=1 bga_kept= bga_drop= bga_fend= bga_sep=
+    # `--` ends one MAKEFLAGS assignment's words, not the next one's; GNUMAKEFLAGS' `+=` reads on past it (measured).
+    if [ "$bga_nm$bga_op" != GNUMAKEFLAGS+= ]; then bga_fend=; fi
+    bga_fset=1 bga_kept= bga_drop= bga_sep=
     bga_buf_new
     bga_ifs_keep
     bga_glob=+f

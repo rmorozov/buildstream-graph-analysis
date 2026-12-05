@@ -94,6 +94,7 @@ task file, which is the only place it ever lived twice.
 | UX-1685 | [the viewer has no marker for compare's host_speed and different_work verdicts](UX-1685-the-viewer-has-no-marker-for-compares-host-speed-and-different-work-verdicts.md) | viewer | Low | — | 🔴 Not Started |
 | UX-1686 | [the capacity-hint test builds its pool by hand, so it can drift from the cli's](UX-1686-the-capacity-hint-test-builds-its-pool-by-hand.md) | guards | Low | — | 🔴 Not Started |
 | UX-1687 | [a killed in-driver clang stays open, and a reused pid's -cc1 child drops it from the count](UX-1687-a-killed-in-driver-clang-stays-open-and-a-reused-pid-drops-it.md) | capture | Low | — | 🔴 Not Started |
+| UX-1688 | [the rebuild set closes over build edges only, so it misses a build dependency's runtime closure](UX-1688-the-rebuild-set-misses-a-build-dependencys-runtime-closure.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

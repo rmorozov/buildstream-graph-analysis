@@ -52,7 +52,7 @@ re-derive command.
 
 ```text
 $ python3 -m pytest -q -p no:xdist tests/unit/test_a_kept_raw_trace_re_derives_the_report.py
-5 passed in 0.57s    (report CLI on the shard fixture's log, invocations, build.log, samples == the in-job call)
+7 passed in 0.93s    (report CLI on the shard fixture's log, invocations, build.log, samples == the in-job call)
 ```
 
 | mutation | result |
@@ -60,6 +60,7 @@ $ python3 -m pytest -q -p no:xdist tests/unit/test_a_kept_raw_trace_re_derives_t
 | `report` drops `cpu_samples_path` | 2 failed (equality; the samples change the report) |
 | `_cpu_samples_path` ignores `--cpu-samples` | `test_run_keeps_the_samples_where_asked` red |
 | drop the missing-samples refusal (breaker find: a typo gave a report with no windows, rc 0) | `test_a_missing_samples_file_is_an_error_not_a_report_without_windows` red |
+| Codex on #389: the note names `build.log` after a plain retry (`if false`) | `test_the_note_names_the_traced_builds_log_after_a_plain_retry` red |
 
 ### Deviation
 

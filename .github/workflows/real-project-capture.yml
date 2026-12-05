@@ -693,14 +693,19 @@ jobs:
               head -c 4000000 capture/native-trace.log \
                 > capture/native-trace.head.log || true
               # UX-1681: the artifact above already holds the whole log for its retention.
+              # After a plain retry the trace belongs to build-traced.log and its report is traced-only.
+              plane1_log=build.log; rederived=native-report.json
+              if [ -f capture/build-traced.log ]; then
+                plane1_log=build-traced.log; rederived=native-report-traced-only.json
+              fi
               {
                 echo "full log dropped from the tarball: $trace_bytes bytes;" \
                      "first 4 MB kept as native-trace.head.log"
                 echo "the whole log is in run ${{ github.run_id }}'s fdsdk-capture artifact for 14 days;" \
                      "re-derive the report from it:"
                 echo "python3 -m tools.bst_native_build_tracer report native-trace.log --json" \
-                     "--invocations invocations.jsonl --plane1-log build.log" \
-                     "--cpu-samples element-cpu-samples.jsonl > native-report.json"
+                     "--invocations invocations.jsonl --plane1-log $plane1_log" \
+                     "--cpu-samples element-cpu-samples.jsonl > $rederived"
               } > capture/native-trace.log.omitted
               tail -n 2 capture/native-trace.log.omitted | sed '1s/^/raw_log: /' >> capture/capture-context.txt
               rm capture/native-trace.log

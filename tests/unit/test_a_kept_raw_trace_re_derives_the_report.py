@@ -3,6 +3,7 @@ report `run` derived in-job from the same four files, byte for byte, CPU windows
 
 import json
 import pathlib
+import subprocess
 
 from tests.unit.test_the_fold_merges_from_sandbox_shards import _capture
 from tools import bst_native_build_tracer as tracer
@@ -51,3 +52,27 @@ def test_the_capture_workflow_keeps_the_samples_and_names_the_re_derive_command(
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "--cpu-samples capture/element-cpu-samples.jsonl" in text
     assert "bst_native_build_tracer report native-trace.log" in text
+
+
+def _note(tmp_path, retried):
+    """The publish step's note block, run by bash in a capture directory with or without a plain retry."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    start = text.index("              # UX-1681: the artifact above already holds")
+    end = text.index("} > capture/native-trace.log.omitted") + len("} > capture/native-trace.log.omitted")
+    script = text[start:end].replace("${{ github.run_id }}", "1")
+    (tmp_path / "capture").mkdir()
+    if retried:
+        (tmp_path / "capture" / "build-traced.log").write_text("")
+    subprocess.run(["bash", "-c", "trace_bytes=9\n" + script], cwd=tmp_path, check=True)
+    return (tmp_path / "capture" / "native-trace.log.omitted").read_text(encoding="utf-8")
+
+
+def test_the_note_names_the_traced_builds_log_after_a_plain_retry(tmp_path):
+    """Codex on #389: a retry writes its own build.log; the trace belongs to build-traced.log."""
+    note = _note(tmp_path, retried=True)
+    assert "--plane1-log build-traced.log" in note and "> native-report-traced-only.json" in note
+
+
+def test_the_note_names_build_log_when_the_traced_build_stood(tmp_path):
+    note = _note(tmp_path, retried=False)
+    assert "--plane1-log build.log" in note and "> native-report.json" in note

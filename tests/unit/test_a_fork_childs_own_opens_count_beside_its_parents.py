@@ -5,6 +5,7 @@ img. Each case runs in the hook's WIPEONFORK build and in the pid-only build a k
 pid in two namespaces, which only the page can tell apart.
 """
 
+import ctypes
 import os
 import re
 import resource
@@ -210,8 +211,17 @@ int main(int argc, char **argv) {
 """
 
 
+def _kcmp_answers():
+    """Whether this host's kcmp works: without it the pid-only build folds a fork child, as pid-only-no-kcmp does."""
+    number = {"x86_64": 312, "aarch64": 272}.get(os.uname().machine)
+    libc = ctypes.CDLL(None, use_errno=True)
+    return number is not None and libc.syscall(number, os.getpid(), os.getpid(), 1, 0, 0) == 0
+
+
 #: The WIPEONFORK page, or the pid alone before Linux 4.14; with kcmp, and without it (gVisor, a seccomp EPERM).
 BUILDS = {"page": [], "pid-only": ["-DHOOK_PID_ONLY"], "page-no-kcmp": ["-DHOOK_NO_KCMP"]}
+if not _kcmp_answers():
+    del BUILDS["pid-only"]
 #: With neither, a fork child folds as on main; only what must hold whatever the build runs there.
 SHARING = {**BUILDS, "pid-only-no-kcmp": ["-DHOOK_PID_ONLY", "-DHOOK_NO_KCMP"]}
 

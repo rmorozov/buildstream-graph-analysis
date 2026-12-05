@@ -68,7 +68,8 @@ def test_359_973_a_dead_holder_whose_pid_another_sandbox_reuses_credits_no_other
     assert harness.count(harness.proxies["a.bst"]) == 0 and harness.count(harness.proxies["b.bst"]) == 2
     harness.exit_sandbox("a.bst")
     harness.exit_sandbox("b.bst")
-    assert _final(harness)["balanced"] is True
+    final = _final(harness)  # UX-1586 review: a's exit-paid untagged hold stays outstanding (UX-1721) - past the pool
+    assert (final["pool"], final["vault"], final["outstanding"], final["balanced"]) == (3, 3, 1, False)
     harness.close()
 
 

@@ -637,6 +637,9 @@ class Broker:
         forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
         cut = forgotten or "restarted" in controller  # UX-1643: a cut the controller's tail saw, and this one read past
         erased = "erased" in controller  # UX-1643: the controller's count, read before its tail; its row carries it
+        # UX-1586 review: vault + outstanding past the pool books a paid hold outstanding (True already needs lent and
+        # debt 0) - never balanced
+        over = isinstance(pool, int) and not isinstance(pool, bool) and (vault or 0) + outstanding > pool
         row = controller | {
             "event": "final",
             "source": "broker",
@@ -649,7 +652,7 @@ class Broker:
             "surplus": surplus,
             "balanced": None
             if pool is None or cut or erased
-            else vault == pool and not lent and not debt and not surplus,
+            else vault == pool and not lent and not debt and not surplus and not over,
             "unknown": _NO_POOL if pool is None else _FORGOTTEN if cut else _ERASED if erased else None,
             **forgotten,
             "proxy_empty_s": self._proxy_empty(),

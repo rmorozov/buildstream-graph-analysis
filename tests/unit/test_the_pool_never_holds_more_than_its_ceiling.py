@@ -512,6 +512,70 @@ def test_the_real_helper_writes_its_own_start_time_on_both_rows(tmp_path):
     assert audit_mod._HolderTail(str(ledger)).refresh() == {}
 
 
+def test_a_group_read_before_a_relay_release_shrank_its_hold_closes_nothing(tmp_path):
+    """UX-1584 review (verifier F4): `close` drops the holds it is handed, never another of the same `seq` - a group
+    read before a relay release shrank its hold 3 -> 2 leaves the shrunk hold open."""
+    ledger = tmp_path / "ledger.jsonl"
+    key = {"pid": 5, "inv": "300", "pidns": "pid:[9]", "tool": "dtlto", "t": 1.0}
+    ledger.write_text(json.dumps({"event": "acquire", "tokens": 3, "element": "a.bst"} | key) + "\n")
+    tail, held = audit_mod._HolderTail(str(ledger)), (5, "300", "pid:[9]")
+    assert tail.refresh() == {held: ("dtlto", 3, "a.bst")}
+    [stale] = tail.scopes(held)
+    with ledger.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"event": "release", "tokens": 1} | key) + "\n")
+    assert tail.refresh() == {held: ("dtlto", 2, "a.bst")}
+    tail.close(held, stale)
+    assert (tail.outstanding, tail.holds) == ({held: ("dtlto", 2, "a.bst")}, {held: [(1, 2, "dtlto", "a.bst")]})
+
+
+def _open_in_three_readers(ledger, rows):
+    """Each reader's open holds as `{(acquire ordinal, tokens)}`: a tail refreshed at every row, a fresh one, and
+    `_paired_holds`' end - the tail's `seq` counts acquires from 1, the pairing's key from 0."""
+    auditing = audit_mod._HolderTail(str(ledger))
+    for row in rows:
+        with ledger.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+        auditing.refresh()
+    fresh = audit_mod._HolderTail(str(ledger))
+    fresh.refresh()
+    *_, end = ledger_mod._paired_holds(ledger_mod.LedgerRows(str(ledger)), None)
+    return [
+        {(seq, tokens) for holds in tail.holds.values() for seq, tokens, *_ in holds} for tail in (auditing, fresh)
+    ] + [{(hold[2] + 1, hold[3]) for hold in end[4]}]
+
+
+def test_a_release_on_a_reused_key_closes_the_newest_hold_in_every_reader(tmp_path):
+    """UX-1583 (`r2.py`): a start-less key, `acquire` 2 (its holder SIGKILLed), `acquire` 1 on the reused pid,
+    `release` 1 - the release is the newest acquirer's, so every reader keeps the first hold open."""
+    key = {"pid": 5, "inv": "", "pidns": "h"}
+    rows = [
+        {"event": "acquire", "tool": "make", "tokens": 2, "t": 1.0} | key,
+        {"event": "acquire", "tool": "ninja", "tokens": 1, "t": 2.0} | key,
+        {"event": "release", "tool": "ninja", "tokens": 1, "t": 3.0} | key,
+    ]
+    assert _open_in_three_readers(tmp_path / "ledger.jsonl", rows) == [{(1, 2)}] * 3
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [("acquire", "b.bst", 2, {}), ("acquire", "a.bst", 1, {}), ("closed", "a.bst", 1, {"of": "a.bst", "seq": 2})],
+        [("acquire", "", 2, {}), ("acquire", "", 1, {}), ("release", "", 1, {})],
+    ],
+    ids=["r1-of", "r2-newest"],
+)
+def test_the_walks_readers_check_holds_on_a_reused_key(tmp_path, monkeypatch, rows):
+    """UX-1585: `Harness.readers_check`, the walk's last check, over UX-1552 F2's r1 (a `closed` row of the newer
+    element) and UX-1583's r2 (a release on a reused pid) - the auditing tail, a fresh one and the summary agree."""
+    harness = _one(tmp_path, monkeypatch, stamped=False)
+    key = {"pid": 5, "inv": "300", "pidns": "pid:[9]", "tool": "make"}
+    with open(harness.ledger, "a", encoding="utf-8") as handle:
+        for t, (event, element, tokens, extra) in enumerate(rows, 1):
+            row = {"event": event, "element": element, "tokens": tokens, "t": 1000.0 + t} | key | extra
+            handle.write(json.dumps(row) + "\n")
+    harness.readers_check()
+
+
 def test_a_closed_rows_token_count_closes_the_same_holds_in_both_readers(tmp_path):
     """UX-1552 (breaker S1, `reuse.py`): one sandbox key, its holder SIGKILLed, its pid reused, then `closed`
     tokens 1 - each reader closes the oldest hold its count covers and keeps the other open."""
@@ -565,31 +629,96 @@ def test_a_stop_refunds_every_dead_element_on_a_reused_key(tmp_path):
     assert (final["vault"], final["outstanding"], final["debt"], final["balanced"]) == (5, 0, 0, True)
 
 
-def test_a_proxied_sandboxs_untagged_holder_is_never_refunded_into_the_next_sandbox(tmp_path, monkeypatch):
-    """UX-1552 F1, walk seed 5191's shape: m.bst's exit refund pays its untagged holder; o.bst reuses the key."""
+def _exit_paid_untagged(tmp_path, monkeypatch, reuse=True, takes=None):
+    """UX-1552 F1, walk seed 5191's shape: m.bst's exit refund pays its untagged holder; o.bst reuses the key.
+    Without `reuse`, seed 390's: two untagged holders of m.bst, 2 and 1, its exit refund paying both."""
     harness = _one(tmp_path, monkeypatch, elements=("m.bst", "o.bst"), stamped=False)
     harness.start_sandbox("m.bst")
     harness.admit("m.bst", via=None)
     harness.tick("broker")  # m.bst granted 3
-    dead = harness.spawn("m.bst", tagged=False)
-    harness.take(dead, 3)
-    harness.acquire(dead)
+    dead = []
+    for tokens in takes or ((3,) if reuse else (2, 1)):
+        dead.append(harness.spawn("m.bst", tagged=False))
+        harness.take(dead[-1], tokens)
+        harness.acquire(dead[-1])
     harness.exit_sandbox("m.bst")
-    harness.rng = types.SimpleNamespace(random=lambda: 0.0, choice=lambda freed: freed[0])  # reuse what is freed
-    harness.start_sandbox("o.bst")
-    harness.rng = None
-    harness.admit("o.bst", via=None)
+    if reuse:
+        harness.rng = types.SimpleNamespace(random=lambda: 0.0, choice=lambda freed: freed[0])  # reuse what is freed
+        harness.start_sandbox("o.bst")
+        harness.rng = None
+        harness.admit("o.bst", via=None)
     harness.tick("broker")  # m.bst's exit refund; o.bst granted
-    holder = harness.spawn("o.bst")
-    assert holder.key == dead.key
-    harness.take(holder, 1)
-    harness.acquire(holder)
-    harness.kill(holder)
-    for _ in range(3):
-        harness.tick("broker")
-    harness.exit_sandbox("o.bst")
+    if reuse:
+        holder = harness.spawn("o.bst")
+        assert holder.key == dead[0].key
+        harness.take(holder, 1)
+        harness.acquire(holder)
+        harness.kill(holder)
+        for _ in range(3):
+            harness.tick("broker")
+        harness.exit_sandbox("o.bst")
     harness.stop()
+    return harness
+
+
+def test_a_proxied_sandboxs_untagged_holder_is_never_refunded_into_the_next_sandbox(tmp_path, monkeypatch):
+    harness = _exit_paid_untagged(tmp_path, monkeypatch)
     assert harness.count(harness.vault) == harness.controller.pool
+
+
+@pytest.mark.parametrize(
+    ("reuse", "takes", "outstanding"),
+    [(True, None, 3), (True, (1,), 1), (False, None, 3)],
+    ids=["f1final-reused-key", "f1-one-token", "seed-390-one-sandbox"],
+)
+def test_a_final_row_whose_books_pass_the_pool_is_not_balanced(tmp_path, monkeypatch, reuse, takes, outstanding):
+    """UX-1586 (`f1final.py`): the exit-paid untagged hold stays open in the books (UX-1721), so vault +
+    outstanding passes the pool - the ceiling too, but for one token; the broker's final row never reads balanced."""
+    harness = _exit_paid_untagged(tmp_path, monkeypatch, reuse, takes)
+    final = harness.final_rows()[-1]
+    assert (final["source"], final["pool"], final["vault"], final["outstanding"]) == ("broker", 3, 3, outstanding)
+    assert final["balanced"] is False
+
+
+def test_the_walk_reddens_a_final_row_balanced_past_its_pool(tmp_path, monkeypatch):
+    """UX-1586 review: the walk's check holds the broker to the same rule - 4 against a pool of 3, under the ceiling."""
+    harness = _exit_paid_untagged(tmp_path, monkeypatch, takes=(1,))
+    with open(harness.ledger, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(harness.final_rows()[-1] | {"balanced": True}) + "\n")
+    with pytest.raises(jobserver_harness.Violation, match=r"reads balanced, vault \+ outstanding 4 > pool 3"):
+        harness.readers_check()
+
+
+def test_a_seeded_low_pools_final_row_counts_the_pool_not_the_ceiling(tmp_path):
+    """UX-1586 review: ceiling 16, pool 3, the vault's 3 beside an untagged hold of 3 - six against a pool of 3."""
+    broker, vault, _proxies, ledger = _broker(tmp_path, ("a.bst",))
+    os.read(vault, _io._readable_tokens(vault) - 3)
+    controller = {"event": "final", "source": "controller", "ceiling": 16, "pool": 3, "vault": 3, "balanced": True}
+    key = {"pid": 5, "inv": "300", "pidns": "pid:[9]", "tool": "make", "t": 1.0}
+    with ledger.open("w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"event": "acquire", "tokens": 3, "element": "a.bst"} | key) + "\n")
+        handle.write(json.dumps(controller) + "\n")
+    broker.stopped = True
+    broker._write_final()
+    final = _rows(ledger, "final")[-1]
+    assert (final["source"], final["vault"], final["outstanding"], final["lent"], final["debt"]) == (
+        "broker",
+        3,
+        3,
+        0,
+        0,
+    )
+    assert final["balanced"] is False
+
+
+@pytest.mark.parametrize("reuse", [True, False], ids=["f1final-reused-key", "seed-390-one-sandbox"])
+def test_1721_an_exit_paid_untagged_hold_stays_outstanding(tmp_path, monkeypatch, reuse):
+    """UX-1721, open: no exit closes the untagged hold its refund paid, so the walk's strong check, kept out, reddens.
+    Once it passes, UX-1721 has landed: flip this pin and drop UX-1721 from `kept_out`."""
+    harness = _exit_paid_untagged(tmp_path, monkeypatch, reuse)
+    harness.kept_out = harness.kept_out - {"UX-1721"}
+    with pytest.raises(jobserver_harness.Violation, match=r"broker final row: vault \+ outstanding 6 > ceiling 4"):
+        harness.readers_check()
 
 
 @pytest.mark.parametrize(
@@ -811,6 +940,89 @@ def test_1547_a_parent_read_before_its_pid_is_reused_places_nothing(tmp_path, mo
     blind = harness.inner[gone_child.host].pid
     assert blind not in members[harness.sandboxes["a.bst"].ns]
     assert (harness.sandboxes["z.bst"].ns, blind) in unknown
+
+
+_PTRACE = {"CapEff": f"{1 << 19:016x}"}
+
+
+_CHILD = "0 1000 1"  # an id map below the initial user namespace
+
+
+@pytest.mark.parametrize(
+    ("mount", "me", "maps", "hidden", "dead"),
+    [
+        ("rw,hidepid=invisible", {}, {}, True, 0),
+        ("rw,hidepid=2,gid=4242", {"Groups": "7 4242"}, {}, False, 2),
+        ("rw,hidepid=1,gid=4242", {"Gid": "7\t7\t7\t4242"}, {}, False, 2),
+        ("rw,hidepid=1,gid=4242", {"Gid": "4242\t4242\t4242\t7"}, {}, True, 0),
+        ("rw,hidepid=2,gid=4242", {"Groups": "4242"}, {"gid_map": _CHILD}, True, 0),
+        ("rw,hidepid=2", _PTRACE, {}, False, 2),
+        ("rw,hidepid=2", _PTRACE, {"uid_map": _CHILD}, True, 0),
+        ("rw,hidepid=2", _PTRACE, {"uid_map": None}, True, 0),
+        ("rw,hidepid=ptraceable,gid=4242", {"Groups": "4242"}, {}, True, 0),
+        ("rw,hidepid=off", {}, {}, False, 2),
+    ],
+    ids=[
+        "hidden",
+        "gid-group",
+        "gid-fsgid",
+        "gid-egid-not-fsgid",
+        "gid-in-a-child-userns",
+        "cap-sys-ptrace",
+        "cap-in-a-child-userns",
+        "cap-no-uid-map",
+        "ptraceable-gid-exempts-nothing",
+        "off",
+    ],
+)
+@pytest.mark.parametrize("auditor", ["audit", "broker"])
+def test_1581_under_hidepid_a_hidden_live_holder_is_not_refunded(
+    tmp_path, monkeypatch, mount, me, maps, hidden, dead, auditor
+):
+    """A /proc that hides another euid's live holder vouches for no namespace: nothing is refunded until a scan
+    can see it - unless CAP_SYS_PTRACE, or the mount's `gid=` (the fsgid's, or a group's) for hidepid 1 or 2, shows
+    the auditor everything; each only from the initial user namespace."""
+    harness = _one(tmp_path, monkeypatch, solo=auditor == "audit", unproxied=("a.bst",))
+    dead_holder, live = _two_sandbox_holders(harness)
+    harness.foreign.add(live.host)
+    harness.mount, harness.me = mount, harness.me | me
+    harness.idmaps = {name: text for name, text in (harness.idmaps | maps).items() if text is not None}
+    if hidden:
+        harness.hidden.add(live.host)
+    harness.tick(auditor)
+    assert (harness.refund.get(dead_holder.unit, 0), harness.refund.get(live.unit, 0)) == (dead, 0)
+    harness.mount, harness.hidden = "rw", set()
+    harness.tick(auditor)
+    assert (harness.refund.get(dead_holder.unit, 0), harness.refund.get(live.unit, 0)) == (2, 0)
+
+
+@pytest.mark.parametrize(
+    ("mounts", "hides"),
+    [
+        ([("id", "proc rw")], False),
+        ([("id", "proc rw,hidepid=2"), ("other", "proc rw")], True),
+        ([("other", "proc rw,hidepid=2"), ("id", "proc rw")], False),
+        ([("id", " rw,hidepid=invisible")], True),
+        ([("other", "proc rw,<ff>"), ("id", "proc rw")], False),
+        ([("other", "proc rw")], True),
+        ([], True),
+        (None, True),
+    ],
+    ids=["shown", "its-id-hides", "its-id-shows", "empty-source", "a-byte-not-utf-8", "no-id", "empty", "unreadable"],
+)
+@pytest.mark.parametrize("fdinfo", [True, False], ids=["", "no-fdinfo"])
+def test_1581_the_mount_found_by_its_id_decides_and_an_unread_one_hides(tmp_path, mounts, hides, fdinfo):
+    """UX-1581: the mountinfo line whose id is the one `proc`'s fdinfo names, whatever the order (6.8+ lists by
+    id, not by stacking); its super options the last field. No line, no id, or nothing read: it hides."""
+    proc = tmp_path / "proc"
+    (proc / "self").mkdir(parents=True)
+    if fdinfo:
+        (proc / "self" / "fdinfo").symlink_to("/proc/self/fdinfo")
+    ids = {"id": jobserver_harness.mount_id(proc), "other": "1"}
+    if mounts is not None:
+        text = "".join(f"{ids[which]} 1 0:1 / /proc rw,relatime - proc {sb}\n" for which, sb in mounts)
+        (proc / "self" / "mountinfo").write_bytes(text.encode().replace(b"<ff>", b"\xff"))
+    assert audit_mod._proc_hides(str(proc), {}) is (hides or not fdinfo)
 
 
 def _unsure(monkeypatch):
@@ -1305,8 +1517,12 @@ _SITES = {
     ("_HolderTail.refresh", "open"): (1, PAUSED),
     ("_HolderTail.refresh", "os.fstat"): (2, "the handle `refresh` just opened: a file fault lands at its open"),
     ("_HolderTail.refresh", "os.pread"): (1, "the handle `refresh` just opened: a file fault lands at its open"),
-    ("_nspid", "open"): (1, PAUSED),
-    ("_scan_one", "os.readlink"): (1, PAUSED),
+    ("_status_fields", "open"): (1, PAUSED),
+    ("_proc_text", "open"): (1, PAUSED),
+    ("_mount_options", "os.open"): (1, "an O_PATH handle on the /proc mount, for its mount id: no token moves at it"),
+    ("_mount_options", "os.close"): (1, "an O_PATH handle on the /proc mount, for its mount id: no token moves at it"),
+    ("_read_entry", "os.readlink"): (1, PAUSED),
+    ("_scan_one", "os.stat"): (1, _UNPAUSED),
     ("_pid_namespace_members", "os.listdir"): (1, PAUSED),
     ("_host_pid_namespace", "os.readlink"): (1, "patched to the host's namespace: a constant"),
     ("_holder_is_gone", "os.kill"): (1, PAUSED),

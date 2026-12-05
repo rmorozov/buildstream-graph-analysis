@@ -1202,6 +1202,15 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 194 | breaker | opus-5-5 | UX-1632 UX-1631 UX-1635 breaker | 106.6k | 54 | 10.3 m | unknown | 6 findings reproduced; fixed in a7db1578 except the expansion class, filed UX-1711 | dry-run promotion (MAKEFLAGS=-j8 n read as -n); bash's eval scan past `--` (32000 words: 0.98 s fixed, 11.68 s with the eval restored) |
 | 194 | verifier | sonnet-5-5 | UX-1632 UX-1631 UX-1635 verifier (effort high) | 163.9k | 81 | 33.9 m | unknown | HOLD UX-1632; PASS UX-1631; PASS UX-1635 with a guard-sensitivity gap | MAKEFLAGS+=j8, bare -j then -j0, -- then +=, ?= unfiled (UX-1710), bash scale past `--`; the probe's argv and filename terms are unguarded |
 | 194 | closer | haiku-5-5 | round 194 close (make wrapper follow-ups) | unknown | unknown | unknown | unknown | no rows moved (UX-1631 1632 1635 moved by their commits; UX-1630 open; UX-1710 1711 filed); ledger rows, round 194 document, register and history written | round 192 has a ledger row and no document: `dev_round_register.py --check` and two test_a_run_is_priced cases red before this close; figures to the last response before this row |
+| 195 | implementer | opus-5-5 | UX-1581 1582 1720 implementer, track A, sitting 1 | 238896 | unknown | unknown | unknown | complete; holds answered; closed UX-1581 1582 1720 | no transcript found, so tool calls, wall and cost are unknown |
+| 195 | implementer | opus-5-5 | UX-1581 1582 1720 implementer, track A, sitting 2 | 327333 | unknown | unknown | unknown | complete; holds answered | no transcript found |
+| 195 | verifier | opus-5-5 | UX-1581 1582 1720 verifier (track A) | 117380 | unknown | unknown | unknown | HOLD, answered | hidepid mount by id; initial-userns exemptions; non-UTF-8 reads |
+| 195 | implementer | opus-5-5 | UX-1583 1584 1585 1586 implementer, track B, sitting 1 | 325534 | unknown | unknown | unknown | complete; holds answered | no transcript found |
+| 195 | implementer | opus-5-5 | UX-1583 1584 1585 1586 implementer, track B, sitting 2 | 374685 | unknown | unknown | unknown | complete; holds answered | no transcript found |
+| 195 | implementer | opus-5-5 | UX-1583 1584 1585 1586 implementer, track B, sitting 3 | 205821 | unknown | unknown | unknown | complete; holds answered; closed UX-1583 1584 1585 1586 | no transcript found |
+| 195 | verifier | opus-5-5 | UX-1583 1584 1585 1586 verifier (track B) | 202434 | unknown | unknown | unknown | HOLD, answered | balanced check ceiling to pool; O(E) per row; _Open.drop; _restore guard |
+| 195 | breaker | opus-5-5 | round 195 breaker, medium effort; UX-1723 filed | 141676 | unknown | unknown | unknown | finding 2 filed as UX-1723; finding 1 not recorded at close | — |
+| 195 | closer | haiku-5-5 | round 195 close (tracks A and B) | unmetered | unknown | unknown | unknown | rows moved, ledger rows, round-195 document, register, history | closer's own figure, not metered |
 | 196 | breaker | sonnet-5-5 | UX-1600, UX-1643 | 47207 | 13 | 170 s | unknown | one cheap pass found 2 (UX-1600 plain-vs-raw collision; a planted link read 4999 erased); both fixed, one hazard noted | — |
 
 Round 101's four tracks are **not** here: this session could not
@@ -1215,7 +1224,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand one hundred and eighty-one rows already say: a researcher that reads a document
+What the one thousand one hundred and ninety rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

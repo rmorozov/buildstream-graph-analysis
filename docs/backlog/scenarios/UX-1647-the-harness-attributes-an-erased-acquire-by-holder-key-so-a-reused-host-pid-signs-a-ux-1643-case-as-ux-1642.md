@@ -50,7 +50,7 @@ RESULT False False False UX-1643 [] None
 ### After
 
 `Harness._append` records an acquire row's end byte on its client; `_erase` signs `UX-1642` only when a tail on the
-same inode has an offset at or past it.
+same inode, reading this ledger generation, has an offset at or past it.
 
 ```text
 $ python -m pytest -q -p no:xdist tests/unit/test_an_erased_acquire_is_signed_by_the_row_a_tail_read.py
@@ -59,12 +59,13 @@ $ python3 -m tests.jobserver_harness 0 1000
 0 red of 1000
 ```
 
-### Mutations verified red and reverted (2)
+### Mutations verified red and reverted (3)
 
 | # | mutation | reddened |
 |---|---|---|
 | 1 | `_erase` signs by `c.key in tail.outstanding` again | `test_a_reused_pids_unread_acquire_is_signed_ux_1643[False]` |
 | 2 | drop `tail.inode == inode` | `test_a_tail_still_on_the_rotated_file_has_not_read_the_new_ones_row` |
+| 3 | drop the generation check (Codex on #394: a truncate keeps the inode and the stale offset) | `test_a_tail_on_the_truncated_file_has_not_read_the_new_generations_row` |
 
 ### Deviation
 

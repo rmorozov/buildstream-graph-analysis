@@ -426,6 +426,13 @@ class Harness:
             patch_actors(mp, name, seam)
         mp.setattr(_jsonl, "open", self._open, raising=False)
         mp.setattr(_ledger, "regular_file", self._open_regular, raising=False)  # UX-1555: the report's one open
+        real_tail_read = _audit._HolderTail._read
+
+        def tail_read(tail, handle, stat):  # UX-1647 review: the ledger generation a tail's offset is into
+            tail.harness_gen = self.gen.get(self.ledger, 0)
+            return real_tail_read(tail, handle, stat)
+
+        mp.setattr(_audit._HolderTail, "_read", tail_read)
 
     def _me(self):
         return self._by_ident.get(threading.get_ident())
@@ -817,9 +824,13 @@ class Harness:
         Read is judged by the tail's offset in this file, never its key: a reused unstamped pid shares one (UX-1647)."""
         tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
         inode = os.stat(self.ledger).st_ino
+
+        def read_past(tail, end):
+            return tail.inode == inode and getattr(tail, "harness_gen", None) == gen and tail.offset >= end
+
         for c in self.clients:
             if c.acquired == 1 and c.gen == gen and c.erased is None:
-                held = any(tail.inode == inode and tail.offset >= c.row_end for tail in tails)
+                held = any(read_past(tail, c.row_end) for tail in tails)
                 c.erased = "UX-1642" if held else "UX-1643" if kind == "truncate" else "rotated"
 
     def _proc(self, path):

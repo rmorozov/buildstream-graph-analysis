@@ -58,3 +58,20 @@ def test_a_tail_still_on_the_rotated_file_has_not_read_the_new_ones_row(tmp_path
     assert client.row_end < harness.controller._holders.offset
     harness.file_fault(harness.ledger, "truncate")
     assert client.erased == "UX-1643"
+
+
+def test_a_tail_on_the_truncated_file_has_not_read_the_new_generations_row(tmp_path, monkeypatch):
+    """Codex on #394: truncated, the same inode keeps the tail's old offset until it reads again."""
+    harness = Harness(tmp_path, monkeypatch, ceiling=4, admission=False, solo=True)
+    for _ in range(2):
+        old = harness.spawn()
+        harness.take(old, 1)
+        harness.acquire(old)
+    harness.tick("audit")  # the tail two rows into the first generation
+    harness.file_fault(harness.ledger, "truncate")
+    client = harness.spawn()
+    harness.take(client, 1)
+    harness.acquire(client)
+    assert client.row_end < harness.controller._holders.offset
+    harness.file_fault(harness.ledger, "truncate")
+    assert client.erased == "UX-1643"

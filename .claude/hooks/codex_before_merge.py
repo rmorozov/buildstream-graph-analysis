@@ -31,27 +31,25 @@ TARGET = re.compile(
 )
 
 
-def merge_target(command):
-    """The PR number a PUT merge in `command` names, or None. The method is read
+def merge_targets(command):
+    """Every PR a merge in `command` names, in order (UNRESOLVED for one naming none). The method is read
     anywhere in the endpoint's own command, never by distance from it."""
     command = without_heredocs(command).replace("\\\n", " ")  # a line continuation is one command
     words = tokens_of(command) or command.split()
-    segment = []
+    segment, targets = [], []
     for word in [*words, ";"]:
         if word not in SEPARATORS:
             segment.append(word)
             continue
         found = next((TARGET.search(w.lstrip("/")) for w in segment if TARGET.search(w.lstrip("/"))), None)
         if found and _is_put(segment):
-            return int(found.group(1))
-        pr = _pr_merge(segment)
-        if pr is None:
-            inner = _inner_command(segment)
-            pr = merge_target(inner) if inner else None
-        if pr is not None:
-            return pr
+            targets.append(int(found.group(1)))
+        elif (pr := _pr_merge(segment)) is not None:
+            targets.append(pr)
+        elif inner := _inner_command(segment):
+            targets.extend(merge_targets(inner))
         segment = []
-    return None
+    return targets
 
 
 def _inner_command(words):
@@ -111,7 +109,7 @@ def _gh_args(words):
             repo = word.split("=", 1)[1]
         elif word in VALUED:
             next(rest, None)
-        elif word == "--disable-auto":
+        elif word in ("--disable-auto", "--help", "-h"):  # cancels a merge, or only prints help
             disabled = True
         elif not word.startswith("-"):
             positional.append(word)
@@ -175,18 +173,20 @@ Name the PR by number, as `gh pr merge <n>`.
 
 def decide(payload, status=run_status):
     command = (payload.get("tool_input") or {}).get("command") or ""
-    pr = merge_target(command)
-    if pr is None:
+    targets = merge_targets(command)
+    if not targets:
         return 0, ""
     reason = escaped(command)
     if reason:
-        return 0, f"CODEX GATE BYPASSED for #{pr}: {ESCAPE}={reason}\n"
-    if pr == UNRESOLVED:
+        named = ", ".join(f"#{pr}" for pr in targets)
+        return 0, f"CODEX GATE BYPASSED for {named}: {ESCAPE}={reason}\n"
+    if UNRESOLVED in targets:
         return 2, UNNAMED
-    code, report = status(pr)
-    if code == 0:
-        return 0, ""
-    return 2, MESSAGE.format(pr=pr, report=report.rstrip(), escape=ESCAPE)
+    for pr in dict.fromkeys(targets):  # every merge the command makes, each once
+        code, report = status(pr)
+        if code != 0:
+            return 2, MESSAGE.format(pr=pr, report=report.rstrip(), escape=ESCAPE)
+    return 0, ""
 
 
 def main():

@@ -66,7 +66,7 @@ gh pr merge '#361'                               -> 2
 gh pr merge --squash                             -> 2
 gh pr merge -R bst-perf-tools/bga-bench 361      -> 0
 $ python3 -m pytest -q -p no:xdist tests/unit/test_a_merge_waits_for_codex.py
-78 passed
+81 passed
 ```
 
 A number, `#n` or a pull URL is checked like the REST merge; a branch or no operand is refused until it names
@@ -79,10 +79,12 @@ The round 199 breaker passed `/usr/bin/gh`, `bash -c '...'`, `eval '...'`, a cap
 `printf gh pr merge 362`: `gh` is now read only in command position, past assignments and wrappers, and `-R`
 anywhere after it. Its third pass passed `env -u X gh ...`, `timeout --signal=TERM 60 gh ...` and
 `--body --disable-auto`, and refused `printf bash -c '...'`: wrapper options, the body value and the shell's
-position are parsed now. The boundary is the listed wrappers; `codex-reviews.md` says so. Still passed: a backtick span (a commit message quotes them),
+position are parsed now. The boundary is the listed wrappers; `codex-reviews.md` says so. Its fourth pass: a
+compound command checked only its first merge (true of two REST merges on main too), and `--help` was refused;
+every target is checked now, and help passes. Still passed: a backtick span (a commit message quotes them),
 `x=gh; $x`, an alias, and `gh api graphql`'s `mergePullRequest`.
 
-### Mutations verified red and reverted (12)
+### Mutations verified red and reverted (14)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -98,6 +100,8 @@ position are parsed now. The boundary is the listed wrappers; `codex-reviews.md`
 | D1 | `--disable-auto` found anywhere | 1 of 78 |
 | D2 | a shell or `eval` read in any position | 2 of 78 |
 | D3 | wrapper options take no value | 2 of 78 |
+| E1 | only the first target checked | 1 of 81 |
+| E2 | `--help` read as a merge | 2 of 81 |
 
 ### Deviation from the Required Fix
 

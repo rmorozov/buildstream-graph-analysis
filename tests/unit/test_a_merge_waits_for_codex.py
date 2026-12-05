@@ -66,6 +66,8 @@ OTHERS = (
     "echo gh pr merge 362",
     "printf '%s\\n' bash -c 'gh pr merge 362'",
     "echo eval gh pr merge 362",
+    "gh pr merge --help",
+    "gh pr merge 362 -h",
 )
 
 
@@ -103,6 +105,19 @@ def test_everything_else_is_not_read(command):
         raise AssertionError("the status tool ran for a command that merges nothing")
 
     assert hook.decide(_payload(command), status=never) == (0, "")
+
+
+def test_every_merge_in_a_compound_command_is_checked():
+    """Codex on #388: the first target's clean review let a second, unreviewed one through."""
+    command = "gh pr merge 361 --squash && gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge"
+    seen = []
+
+    def only_361(pr):
+        seen.append(pr)
+        return (0, "") if pr == 361 else _red(pr)
+
+    code, message = hook.decide(_payload(command), status=only_361)
+    assert code == 2 and "#362" in message and seen == [361, 362]
 
 
 def test_a_review_recorded_as_blocked_passes_loudly():

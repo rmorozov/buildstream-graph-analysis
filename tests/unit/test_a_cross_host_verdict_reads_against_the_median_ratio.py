@@ -131,3 +131,42 @@ def test_the_band_gate_keeps_the_raw_direction_under_a_host_adjusted_verdict():
         deltas = {"total_duration_us": -2_400_000}
 
     assert not regression_gate_failed(Comparison(), against_band=True)
+
+
+def _why(tmp_path, candidate, candidate_host):
+    doc = _compare(tmp_path, candidate, candidate_host)
+    return doc, doc["verdict_provenance"]["rule"]["sentence"]
+
+
+def test_a_host_adjusted_verdict_is_explained_against_the_median_prediction(tmp_path):
+    # UX-1689, Codex on #384: the sets are equal, so "added or removed" is wrong; e0 is the only element above x0.880.
+    doc, why = _why(tmp_path, _scaled(0.88, **{UIDS[0]: 4_000_000}), HOST_B)
+    assert doc["verdict_kind"] == "regressed"
+    assert "median element ratio x0.880" in why and "predicts 21.12s" in why
+    assert "e0.bst (+0.48s)" in why and "e1.bst" not in why
+    assert "added or removed" not in why and "No element present in both runs" not in why
+    paths = [entry["path"] for entry in doc["verdict_provenance"]["evidence"]]
+    assert "element_deltas.median_ratio" in paths
+    assert "element_deltas.rows[element_uid=e0.bst].residual_us" in paths
+    assert "element_deltas.counts.grew" not in paths
+
+
+def test_the_culprits_are_ranked_by_seconds_beyond_the_prediction(tmp_path):
+    # Over the 3.52 s prediction: e1 +0.60 s, e0 +0.12 s, e2 +0.04 s - the order is seconds, not input order.
+    candidate = _scaled(0.88, **{UIDS[0]: 3_640_000, UIDS[1]: 4_120_000, UIDS[2]: 3_560_000})
+    doc, why = _why(tmp_path, candidate, HOST_B)
+    assert doc["verdict_kind"] == "regressed", doc["verdict"]
+    assert why.index("e1.bst") < why.index("e0.bst") < why.index("e2.bst")
+
+
+def test_an_improved_host_adjusted_verdict_names_the_elements_faster_than_the_prediction(tmp_path):
+    doc, why = _why(tmp_path, _scaled(0.88, **{UIDS[0]: round(4_000_000 * 0.88 * 0.90)}), HOST_B)
+    assert doc["verdict_kind"] == "improved"
+    assert "faster than that ratio predicts" in why and "e0.bst (-0.35s)" in why
+    assert "added or removed" not in why
+
+
+def test_the_same_host_explanation_is_unchanged(tmp_path):
+    doc, why = _why(tmp_path, _scaled(0.88), HOST_A)
+    assert doc["verdict_kind"] == "improved"
+    assert "median" not in why and "6 elements present in both runs shrank" in why

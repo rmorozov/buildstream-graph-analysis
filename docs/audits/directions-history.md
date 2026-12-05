@@ -388,6 +388,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [199](round-199.md) | the guards lane - `UX-1498` (the Codex gate reads `gh pr merge`), `UX-1500` (the shape ledger down to 48.9%) `UX-1407` (the short `bst` spelling) and `UX-1684` (a declared touching edge) closed; `UX-1760` filed |
 | [200](round-200.md) | the docs lane - `UX-1442`, `UX-1443`, `UX-1497`, `UX-1499`, `UX-1592`, `UX-1593`, `UX-1659`, `UX-1660`, `UX-1661` closed (each doc against its code, each with a guard); `UX-1751` and `UX-1752` filed and closed at the catch-up; review 46 filed `UX-1753`..`UX-1756` |
 | [201](round-201.md) | the analysis and capture lane - `UX-1376`, `UX-1496`, `UX-1688`, `UX-1681` and `UX-1771` closed (a JSON refusal from `correlate`, SIGTERM's 143 read as an interrupt, the rebuild set over cache keys, the CPU samples kept beside the raw log, a framed path with a space); `UX-1770` filed |
+| [203](round-203.md) | the wrappers lane - `UX-1710`..`UX-1714` closed (a command-line GNUMAKEFLAGS read as a fold of its own; an assignment make expands left to make; the wrappers' byte scans under LC_ALL=C; a response file's words in one buffered string, linear; `bga_json`'s controls zipped, linear); `UX-1840`..`UX-1842` filed |
 
 ## Verification Log
 

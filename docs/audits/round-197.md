@@ -1,14 +1,15 @@
-# Round 197 - the hook lane of the jobserver follow-ups: nine rows closed, eleven filed
+# Round 197 - the hook lane of the jobserver follow-ups: eleven rows closed, thirteen filed
 
 Run on 2026-12-04 on `claude/project-thread-8fuq25` (base `main` at `02686548f`). The merge steward fixed the
-round at 197 and the ids at UX-1740..UX-1749; UX-1740..UX-1742 and UX-1747 were used, then UX-1780..UX-1787 for the breaker on `5abfc2df`. The gate (`make push-check`) and the push are the
+round at 197 and the ids at UX-1740..UX-1749; UX-1740..UX-1742 and UX-1747 were used, then UX-1780..UX-1787 for the breaker on `5abfc2df` and UX-1788..UX-1789 for its run on `90910b1f`. The gate (`make push-check`) and the push are the
 session's; the steward catches up and merges.
 
 ```text
-closed        UX-1613 UX-1620 UX-1747 UX-1780..UX-1785 (nine rows)
-open          UX-1786 UX-1787 (pre-existing)
+closed        UX-1613 UX-1620 UX-1740 UX-1747 UX-1780..UX-1785 UX-1788 (eleven rows)
+open          UX-1786 UX-1787 (pre-existing) UX-1789
 filed         UX-1740 UX-1741 UX-1742 (the steward's deep breaker, pre-existing)
 filed         UX-1780..UX-1787 (the steward's breaker on `5abfc2df`: six regressions, two pre-existing)
+filed         UX-1788 UX-1789 (the steward's breaker on `90910b1f`: one closed, one what no answer can tell)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -21,6 +22,10 @@ index         derived: `dev_close_task.py --counts` (printed, not committed)
   parent chain, never a thread state or a size another thread changes (the steward's red on PR 384).
 - `UX-1780`..`UX-1785` - `5abfc2df`'s `statm` test's six regressions, gone with it; each repro is a guard, run 20
   times inside one test where it races, and 100 runs of the file held.
+- `UX-1788` - the take is decided once per memory: one compare-and-swap on the page, under the parent's pid where
+  `kcmp` says the taker shares its memory, handed back when the owner execs or exits; a taken window costs no
+  syscall per open, which `90910b1f`'s per-open `getpid` and `kcmp` did inside a guard a vfork child shares.
+- `UX-1740` - `_exit` and `_Exit` write the leaving owner's window; `UX-1788`'s hand-back needed the wrapper.
 
 ## Breaker
 

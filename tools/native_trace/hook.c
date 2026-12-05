@@ -1175,6 +1175,10 @@ void _exit(int status) {
     }
 }
 
+void _Exit(int status) { /* UX-1740: its own symbol, which `_exit`'s wrapper does not catch */
+    _exit(status);
+}
+
 typedef int (*execve_fn)(const char *, char *const[], char *const[]);
 typedef int (*execv_fn)(const char *, char *const[]);
 typedef int (*fexecve_fn)(int, char *const[], char *const[]);

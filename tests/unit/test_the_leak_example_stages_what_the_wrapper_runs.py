@@ -49,11 +49,33 @@ UTILITIES = frozenset(
         "uniq",
         "wc",
         "xargs",
+        "yes",
+        "stdbuf",
+        "setsid",
+        "nohup",
+        "nice",
+        "printenv",
+        "install",
+        "whoami",
+        "which",
+        "base64",
+        "cksum",
+        "sha256sum",
+        "ps",
+        "pgrep",
+        "flock",
+        "df",
+        "du",
+        "ln",
+        "chmod",
+        "getconf",
+        "hostname",
+        "uname",
     ]
 )
 #: A word in command position: line start, after `;`, `&`, `|`, `(`, `$(`, `!` or a keyword, past assignments.
 COMMAND = re.compile(
-    r"(?:^|[;&|(!]|\$\(|\b(?:then|do|else|if|while)\b)\s*(?:\w+=(?:\"[^\"]*\"|'[^']*'|[^\s$(]*)\s+)*([a-z][\w.+-]*)"
+    r"(?:^|[;&|(!]|\$\(|\b(?:then|do|else|elif|if|while|until)\b)\s*(?:\w+=(?:\"[^\"]*\"|'[^']*'|[^\s$(]*)\s+)*([a-z][\w.+-]*)"
 )
 
 
@@ -96,8 +118,10 @@ def test_the_readme_paragraph_names_the_same_commands():
 
 def test_the_readme_states_no_project_count_or_the_true_one():
     projects = len([p for p in EXAMPLES.iterdir() if p.is_dir() and re.match(r"\d+-", p.name)])
-    words = {"six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
-    head = (EXAMPLES / "README.md").read_text().split("\n\n")[1]
-    stated = [n for w, n in words.items() if re.search(rf"\b{w}\b", head, re.I)]
-    stated += [int(n) for n in re.findall(r"\b(\d+) (?:real )?(?:BuildStream )?projects", head)]
+    names = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen"
+    names += " seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five"
+    words = {word: number for number, word in enumerate(names.split(), 1)}
+    head = " ".join((EXAMPLES / "README.md").read_text().split("\n\n")[1].split())
+    counts = re.findall(r"\b([\w-]+) (?:real )?(?:BuildStream )?(?:example )?projects\b", head, re.I)
+    stated = [int(c) if c.isdigit() else words.get(c.lower()) for c in counts if c.isdigit() or c.lower() in words]
     assert all(n == projects for n in stated), f"examples/README.md opens with {stated} projects, `ls` reads {projects}"

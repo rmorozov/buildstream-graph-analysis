@@ -101,6 +101,13 @@ busybox applets `stage_runtimes.sh` stages, against the script's list and the pa
 M1 first passed green: the scan read `bga_probe=$(dd` as an assignment and skipped the command substitution.
 The assignment value now stops at `$(`.
 
+### Breaker (round 200)
+
+Three mutants passed: `bga_arch=$(uname -m)` (`uname` was off the closed utility list), `elif sed ...` (the
+command-position pattern knew no `elif`), and "Seventeen real BuildStream projects" (number words stopped at ten).
+The list gains 22 more utilities, the pattern `elif` and `until`, and the count reads any number word through
+twenty-five, or digits, before "projects". M6-M8 (those mutants) each redden 1 of 3; "Eighteen" stays green.
+
 ### Deviation from the Required Fix
 
 The script stages `grep` and `nproc` too, since the wrappers run them; nothing else in CI changes.

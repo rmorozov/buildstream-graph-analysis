@@ -2,12 +2,15 @@
 """UX-1653: off / pin / dtlto read on one ThinLTO link, beside two CPU burners and alone.
 
     python3 tests/dtlto_arms.py [--reps 3] [--jobs 4] [--burn-s 6] [--modules 12] [--funcs 400]
+    python3 tests/dtlto_arms.py --link link.sh --link-dir DIR --link-out bin/clang [--lld PATH --clang PATH] ...
 
 Arms: off = bare pinned ld.lld; pin = the ld.lld wrapper, jobserver on; dtlto = the wrapper with
 BST_TRACE_JOBSERVER_LTO=dtlto. Each link runs under GNU make -jN (fifo) with two burners that each hold a
 token for --burn-s, then alone. Per run: runnable threads of the session sampled every 10 ms (peak, p95),
 cores busy = cpu/wall, the link's span, the backends' span (dtlto only). Wall is a column, never the verdict.
 Asserts only: dtlto's held-token peak (burners + backends) <= N, and one output sha across arms.
+`--link` (UX-1653's owner arm): a real link's command line, `{LD}` where the linker goes (clang's `--ld-path={LD}`),
+run in `--link-dir` instead of the generated fixture; `--lld`/`--clang` name a toolchain >= 21 instead of the pin.
 """
 
 import argparse
@@ -101,16 +104,23 @@ def farm_for(root, lld, clang, arm):
     return farm, link, backends
 
 
-def run_arm(work, root, arm, tools, objs, jobs, burn_s, burners, rep):
+def run_arm(work, root, arm, tools, objs, jobs, burn_s, burners, rep, real=None):
+    """`real`: `(link command with {LD}, its directory, its output)` in place of the generated fixture's link."""
     lld, clang, make = tools
     farm, link, backends = farm_for(root, lld, clang, f"{arm}-{burners}-{rep}")
     out = f"{arm}-{burners}-{rep}.so"
     exe = f"sh {jobserver_peak.WRAPPERS}/ld.lld" if arm != "off" else str(farm / "ld.lld")
+    recipe = f"{exe} -shared -o {out} {' '.join(objs)}"
+    if real is not None:
+        command, where, out = real
+        ld = f"{jobserver_peak.WRAPPERS}/ld.lld" if arm != "off" else str(farm / "ld.lld")
+        recipe = f"cd {where} && {command.replace('{LD}', ld)}"
+        out = os.path.join(where, out)
     burn = root / f"burn-{arm}-{burners}-{rep}.log"
     burn.touch()
     names = [f"burn{n}" for n in range(burners)]
     (work / "Makefile").write_text(
-        f"all: out {' '.join(names)}\nout:\n\t+{exe} -shared -o {out} {' '.join(objs)}\n"
+        f"all: out {' '.join(names)}\nout:\n\t+{recipe}\n"
         + "".join(
             f"{n}:\n\t@echo \"$$(date +%s.%N) +1\" >> {burn}; timeout {burn_s} sh -c 'while :; do :; done' || true;"
             f" echo \"$$(date +%s.%N) -1\" >> {burn}\n"
@@ -152,26 +162,37 @@ def main(argv=None):
     ap.add_argument("--burn-s", type=int, default=6)
     ap.add_argument("--modules", type=int, default=12)
     ap.add_argument("--funcs", type=int, default=400)
+    ap.add_argument("--link", help="a file holding one link command line, {LD} where the linker goes")
+    ap.add_argument("--link-dir", help="where --link runs")
+    ap.add_argument("--link-out", help="--link's output, relative to --link-dir")
+    ap.add_argument("--lld", help="an ld.lld >= 21 in place of the pinned 22.1.8")
+    ap.add_argument("--clang", help="the clang of --lld's version")
     args = ap.parse_args(argv)
     tools = tuple(jobserver_peak.client(t) for t in ("ld.lld", "clang", "make"))
+    tools = (args.lld or tools[0], args.clang or tools[1], tools[2])
+    real = None
+    if args.link:
+        command = pathlib.Path(args.link).read_text().strip()
+        real = (command, os.path.abspath(args.link_dir), args.link_out)
     clang = tools[1]
     rows, shas = {}, set()
     with tempfile.TemporaryDirectory() as tmp:
         work = pathlib.Path(tmp)
-        (work / "gen.py").write_text(GEN)
-        subprocess.run([sys.executable, "gen.py", str(args.modules), str(args.funcs)], cwd=work, check=True)
         env = {**os.environ, "CLANG_SPAWN_CC1": "0"}
-        procs = [
-            subprocess.Popen(
-                [clang, "-O2", "-ffreestanding", "-flto=thin", "-fPIC", "-c", f"m{m}.c"], cwd=work, env=env
-            )
-            for m in range(args.modules)
-        ]
-        assert all(p.wait() == 0 for p in procs), "compile failed"
+        if real is None:
+            (work / "gen.py").write_text(GEN)
+            subprocess.run([sys.executable, "gen.py", str(args.modules), str(args.funcs)], cwd=work, check=True)
+            procs = [
+                subprocess.Popen(
+                    [clang, "-O2", "-ffreestanding", "-flto=thin", "-fPIC", "-c", f"m{m}.c"], cwd=work, env=env
+                )
+                for m in range(args.modules)
+            ]
+            assert all(p.wait() == 0 for p in procs), "compile failed"
         objs = [f"m{m}.o" for m in range(args.modules)]
         for burners in (2, 0):
             for arm in ARMS:
-                runs = [run_arm(work, work, arm, tools, objs, args.jobs, args.burn_s, burners, rep)
+                runs = [run_arm(work, work, arm, tools, objs, args.jobs, args.burn_s, burners, rep, real)
                         for rep in range(args.reps)]  # fmt: skip
                 rows[(burners, arm)] = runs
                 shas |= {r["sha"] for r in runs}

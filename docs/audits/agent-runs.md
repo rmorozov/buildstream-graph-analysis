@@ -1195,6 +1195,15 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 190 | breaker | sonnet-5-5 | UX-1562 1559 1563 1560 1551 breaker | 51k | 23 | 3.4 m | $0.36 | no failures reproduced | — |
 | 190 | closer | haiku-5-5 | round 190 close (lane 5b) | 82k | 29 | 2.8 m | $0.04 | rows and derived counts printed; ledger rows, round 190 document, register and history written | the five Outcome headers read round 185, not 190; figures to the last response before this row |
 | 192 | researcher | sonnet-5-5 | architecture review 44 (effort high) | 150k | 62 | unknown | unknown | three rows filed, UX-1659..UX-1661, nothing fixed; UX-1592..UX-1595 and UX-1495 still open | tokens estimated from the live context, not read from a meter; the 27 closes were found by diffing the closed ids against review 43's commit, as no marker names them |
+| 195 | implementer | opus-5-5 | UX-1581 1582 1720 implementer, track A, sitting 1 | 238896 | unknown | unknown | unknown | complete; holds answered; closed UX-1581 1582 1720 | no transcript found, so tool calls, wall and cost are unknown |
+| 195 | implementer | opus-5-5 | UX-1581 1582 1720 implementer, track A, sitting 2 | 327333 | unknown | unknown | unknown | complete; holds answered | no transcript found |
+| 195 | verifier | opus-5-5 | UX-1581 1582 1720 verifier (track A) | 117380 | unknown | unknown | unknown | HOLD, answered | hidepid mount by id; initial-userns exemptions; non-UTF-8 reads |
+| 195 | implementer | opus-5-5 | UX-1583 1584 1585 1586 implementer, track B, sitting 1 | 325534 | unknown | unknown | unknown | complete; holds answered | no transcript found |
+| 195 | implementer | opus-5-5 | UX-1583 1584 1585 1586 implementer, track B, sitting 2 | 374685 | unknown | unknown | unknown | complete; holds answered | no transcript found |
+| 195 | implementer | opus-5-5 | UX-1583 1584 1585 1586 implementer, track B, sitting 3 | 205821 | unknown | unknown | unknown | complete; holds answered; closed UX-1583 1584 1585 1586 | no transcript found |
+| 195 | verifier | opus-5-5 | UX-1583 1584 1585 1586 verifier (track B) | 202434 | unknown | unknown | unknown | HOLD, answered | balanced check ceiling to pool; O(E) per row; _Open.drop; _restore guard |
+| 195 | breaker | opus-5-5 | round 195 breaker, medium effort; UX-1723 filed | 141676 | unknown | unknown | unknown | finding 2 filed as UX-1723; finding 1 not recorded at close | — |
+| 195 | closer | haiku-5-5 | round 195 close (tracks A and B) | unmetered | unknown | unknown | unknown | rows moved, ledger rows, round-195 document, register, history | closer's own figure, not metered |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and

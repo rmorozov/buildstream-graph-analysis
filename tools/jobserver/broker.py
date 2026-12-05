@@ -30,7 +30,7 @@ from ._io import (
     _log_malformed,
     _put_tokens,
     _read_rows,
-    _readable_tokens,
+    _read_tokens,
     _run_guarded,
     _send_home,
     _shortfall,
@@ -238,9 +238,7 @@ class Broker:
         surplus = 0
         while True:
             try:
-                got = len(os.read(fd, _DRAIN_CHUNK))  # UX-1485: bulk reads, not one per byte
-            except BlockingIOError:
-                break
+                got = len(_read_tokens(fd, _DRAIN_CHUNK))  # UX-1485: bulk; UX-1494: a transient EIO is read again
             except OSError:
                 self._note_surplus_of(element, surplus)
                 return
@@ -451,7 +449,7 @@ class Broker:
         `proxy_empty_s`. An endpoint estimate, as `vault_empty_s`: who waited is the client's `wait_s`."""
         now = self.clock()
         for element in sorted(self.running & self.proxy_fds.keys()):
-            readable = _readable_tokens(self.proxy_fds[element])
+            readable = _count_tokens(self.proxy_fds[element])
             was_at, was = self._proxy_at.get(element, (now, None))
             empty = was == 0 and readable == 0
             self.proxy_empty_s[element] = self.proxy_empty_s.get(element, 0.0) + (now - was_at if empty else 0.0)

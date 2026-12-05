@@ -538,12 +538,9 @@ def capped_width(project_max_jobs: Optional[int], share: float) -> Optional[int]
 
 
 def _readable_tokens(fd: int) -> int:
-    """Tokens in the FIFO no client has read (`FIONREAD`), `0` when unreadable."""
+    """Tokens in the FIFO no client has read (`FIONREAD`); raises when unreadable - `_count_tokens` may fail."""
     readable = array.array("i", [0])
-    try:
-        fcntl.ioctl(fd, termios.FIONREAD, readable, True)
-    except OSError:
-        return 0
+    fcntl.ioctl(fd, termios.FIONREAD, readable, True)
     return readable[0]
 
 

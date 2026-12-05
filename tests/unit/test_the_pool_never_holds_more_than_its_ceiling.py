@@ -114,6 +114,66 @@ def _one(tmp_path, monkeypatch, **kwargs):
     )
 
 
+def _to_proxy_read(harness, name, element):
+    """Run `name` to its next read of `element`'s proxy, whichever frame makes the call."""
+    for _ in range(400):
+        harness.resume(name)
+        actor = harness.actors[name]
+        if actor.site == "read" and actor.info.get("fd") == harness.proxies[element]:
+            return
+    raise jobserver_harness.Stall(f"{name} never read {element}'s proxy")
+
+
+@pytest.mark.parametrize("at", ["tick", "stop"])
+def test_a_proxy_read_failing_in_a_burst_owes_no_undrained_token(tmp_path, monkeypatch, at):
+    """UX-1494: `_drain_proxy` reads through `_read_tokens`, so a burst of `_READ_TRIES` EIOs - one more than
+    a single drain absorbs, fewer than an exit's tick or a stop re-reads - leaves no `undrained` debt.
+    (One EIO the bare read's re-reads already absorbed.)"""
+    harness = _one(tmp_path, monkeypatch)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")
+    assert harness.broker.granted["a.bst"] == 3 and harness.count(harness.proxies["a.bst"]) == 3
+    failed = []
+
+    def burst(actor):
+        hit = len(failed) < _io._READ_TRIES and actor.site == "read" and actor.info["fd"] == harness.proxies["a.bst"]
+        failed.extend([actor.where] if hit else [])
+        return "EIO" if hit else None
+
+    if at == "tick":
+        harness.exit_sandbox("a.bst")
+        harness.resume("broker")  # out of its wait: one tick, the burst landing at its proxy reads
+        while harness.actors["broker"].site != "wait":
+            harness.resume("broker", burst(harness.actors["broker"]))
+        assert (len(failed), harness.broker.debt, harness.count(harness.vault)) == (_io._READ_TRIES, {}, 3)
+    harness.stop(fault=burst)
+    final = harness.final_rows()[-1]
+    assert len(failed) == _io._READ_TRIES and (final["source"], final["debt"], final["balanced"]) == ("broker", 0, True)
+
+
+def test_a_clean_stop_whose_controller_row_is_refused_counts_the_vault_and_withholds_only_the_verdict(
+    tmp_path, monkeypatch
+):
+    """UX-1494 item 6: both workers stopped, so the broker's vault is read after every writer joined - a
+    definitive count; the one unknown is the pool, which `balanced: None` and `_NO_POOL` name."""
+    harness = _one(tmp_path, monkeypatch)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")
+    harness.exit_sandbox("a.bst")
+    harness.tick("broker")
+
+    def refuse(actor):
+        return "ENOSPC" if actor.site == "append" and actor.info.get("source") == "controller" else None
+
+    harness.stop(fault=refuse)
+    assert (harness.controller.stopped, harness.broker.stopped, harness.count(harness.vault)) == (True, True, 3)
+    (row,) = harness.final_rows()
+    books = (row["source"], row["vault"], row["lent"], row["debt"], row["balanced"], row["unknown"])
+    assert books == ("broker", 3, 0, 0, None, broker_mod._NO_POOL)
+
+
 @pytest.mark.parametrize("fault", ["EIO", "rotate"])
 def test_a_failed_re_read_after_the_liveness_test_refunds_nothing(tmp_path, monkeypatch, fault):
     """UX-1528: the holder released between the liveness test and the failed re-read - unreadable, or the ledger
@@ -1259,7 +1319,7 @@ def test_a_sibling_that_takes_proxy_tokens_before_the_drain_owns_them(tmp_path, 
     harness.tick("broker")
     assert harness.broker.granted["a.bst"] == 3
     harness.exit_sandbox("a.bst#2")
-    harness.run_to("broker", "read", "_drain_proxy")  # past the decisions read: a.bst's row comes too late for it
+    _to_proxy_read(harness, "broker", "a.bst")  # past the decisions read: a.bst's row comes too late for it
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
     holder = harness.spawn("a.bst")
@@ -1494,7 +1554,7 @@ _SITES = {
     ("_read_rows", "os.fstat"): (1, "the handle `_read_rows` just opened: a file fault lands at its open"),
     ("_thread_exits", "os.close"): (1, _CLOSE),
     ("_fit_pipe", "fcntl.fcntl"): (2, _SETUP),
-    ("_readable_tokens", "fcntl.ioctl"): (1, PAUSED),
+    ("_readable_tokens", "fcntl.ioctl"): (1, "the tests' probe (UX-1494): no actor calls it"),
     ("close_jobserver", "os.close"): (1, "the tracer's teardown: the walk's is `PoolShutdown.close`"),
     ("close_jobserver", "os.remove"): (1, "the tracer's teardown: the walk's is `PoolShutdown.close`"),
     ("PoolShutdown._close", "os.close"): (1, _CLOSE),
@@ -1537,7 +1597,6 @@ _SITES = {
     ("PoolController._write_gate", "open"): (1, "the gate file a relay reads (UX-1543): no token moves at it"),
     ("PoolController._write_gate", "os.replace"): (1, "the gate file a relay reads (UX-1543): no token moves at it"),
     ("Broker.__init__", "os.set_blocking"): (1, _SETUP),
-    ("Broker._drain_proxy", "os.read"): (1, PAUSED),
     ("Broker._list_done", "os.listdir"): (1, PAUSED),
     ("AdmissionBroker.__init__", "os.set_blocking"): (1, _SETUP),
 }

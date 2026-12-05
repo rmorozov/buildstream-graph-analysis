@@ -164,7 +164,9 @@ def test_362_1385_a_worker_past_its_join_keeps_its_fds_until_it_exits(tmp_path, 
     harness = _harness(tmp_path, monkeypatch)
     _run(harness, "a.bst")
     harness.exit_sandbox("a.bst")
-    harness.run_to("broker", "read", "_drain_proxy")  # suspended before its read of a's proxy
+    harness.run_to("broker", "read", "_read_tokens")
+    while harness.actors["broker"].info["fd"] != harness.proxies["a.bst"]:  # suspended before its read of a's proxy
+        harness.run_to("broker", "read", "_read_tokens")
     assert _final(harness, timeouts={"broker"})["balanced"] is None
     harness.close()  # teardown hands it the fds; it reads, refunds, exits and closes them
     assert harness.closed == harness.pool_fds

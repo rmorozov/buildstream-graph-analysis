@@ -9,7 +9,7 @@ from collections import OrderedDict
 from collections.abc import Iterable
 from typing import Callable, Optional, Union
 
-from ._io import _TAIL_MAX, _json_objects, _landed_rows
+from ._io import _TAIL_MAX, _acquires_landed, _json_objects, _landed_rows
 from ._jsonl import iter_jsonl_rows, regular_file
 
 #: UX-1462 review 2: `_HolderTail` reads a backlog this much at a time, never whole.
@@ -97,8 +97,12 @@ class _HolderTail:
         self.torn = False  # UX-1536 review: the last read ended inside a line, which a stop's own row would glue
         self.restarts = 0  # UX-1642 review: every start over - a row landed after the last read is lost with it
         self.acquire_rows = 0  # UX-1643: every `acquire` row parsed since the last start, against its writers' count
+        self.unread = False  # UX-1723: the last refresh read no ledger it could book
+        self.counted = 0  # UX-1665: the most `<ledger>.acquires` ever read, each read before the ledger's
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
+        self.counted = max(self.counted, _acquires_landed(self.path))
+        self.unread = True
         try:
             with open(self.path, "rb", opener=regular_file) as handle:
                 stat = os.fstat(handle.fileno())  # UX-1646: one look, the identity checked is the one recorded
@@ -114,11 +118,12 @@ class _HolderTail:
                     self.seen = True
                     return None
         except FileNotFoundError:
+            self.unread = self.seen
             return None if self.seen else self.outstanding  # a ledger never written holds no acquire
         except OSError:
             self.seen = True  # a path that failed to open exists: deleted later, it is not a never-written one
             return None
-        self.seen = True
+        self.seen, self.unread = True, False
         return self.outstanding
 
     def _read(self, handle, stat: os.stat_result) -> int:
@@ -346,7 +351,7 @@ def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int
 def _erased(holders: _HolderTail, landed: int) -> dict:
     """UX-1643: `erased`, the `acquire` rows its writers counted (`landed`, read before the tail) that it never
     parsed - a truncate to the size it had read erases a row and leaves no trace in the file."""
-    erased = landed - holders.acquire_rows
+    erased = max(landed, holders.counted) - holders.acquire_rows  # UX-1665: a count cut keeps its last reading
     return {"erased": erased} if erased > 0 and not holders.restarts else {}
 
 

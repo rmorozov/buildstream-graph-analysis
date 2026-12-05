@@ -2,6 +2,7 @@
 `/proc/stat` reader, bound by `tools.jobserver.bind_cpu_sampler` rather than imported.
 """
 
+import contextlib
 import errno
 import os
 import threading
@@ -143,6 +144,7 @@ class PoolController:
     idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: estimated from the vault's readable count
     _vault_at = None  # UX-1463: (clock, readable) at the last sample
     _peer_unknown: Optional[str] = None  # UX-1462 review 4: set by `stop`
+    _unaudited = False  # UX-1723: `stop`'s audit read no ledger, so no holder in it was judged
 
     def __init__(
         self,
@@ -231,6 +233,8 @@ class PoolController:
         if ledger_path:
             open(ledger_path, "w", encoding="utf-8", opener=regular_file).close()  # UX-1664: a planted FIFO/link raises
             open(ledger_path + _ACQUIRES, "w", encoding="utf-8", opener=regular_file).close()  # UX-1643: from 0
+            with contextlib.suppress(FileNotFoundError):  # another controller on this ledger unlinked it first
+                os.unlink(ledger_path + _ACQUIRES)  # UX-1665: absent until a row is counted
         if self._holders is not None:
             self._holders.refresh()  # UX-1643: the tail knows the inode from its start, so a rotate is a cut
         os.set_blocking(fd, False)  # a withdrawal must never block on a client
@@ -479,6 +483,7 @@ class PoolController:
             self.stopped = self.stopped and not self._audit_thread.is_alive()
         if self.stopped and not peer_unknown:  # UX-1462 review 3: a worker still running owns the tokens
             self.audit_leaks()  # UX-1462: a holder killed after the last audit is refilled before the books close
+            self._unaudited = self._holders is not None and not self.broker_owns_audit and self._holders.unread
         self._write_final()
 
     def _write_final(self) -> None:
@@ -491,7 +496,7 @@ class PoolController:
         holders = None if vault is None else self._holders.refresh()  # a refill whose row was refused stays closed
         if not self.broker_owns_audit:  # UX-1536: the verdict's owner names the ledger lines it lost
             _log_malformed(self, "ledger", self._holders.lost)
-        if vault is None or (holders is None and not self.broker_owns_audit):
+        if vault is None or ((holders is None or self._unaudited) and not self.broker_owns_audit):
             row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
             unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED
             unknown = _UNTAILED if vault is not None else unknown

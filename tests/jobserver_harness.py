@@ -309,6 +309,7 @@ class Client:
         self.state, self.held, self.acquired, self.released, self.zombie = "new", 0, 0, False, False
         self.gen = 0  # the ledger generation its acquire row went to
         self.erased = None  # its acquire's erasure: a tail held it (1642), none had and truncated (1643), or "rotated"
+        self.byte_at = 0  # UX-1820: the size of `<ledger>.acquires` once its acquire's byte landed
         self.host = pid  # its /proc entry: a sandbox's process has a host pid besides its own
         self.start = None  # UX-1534: its /proc/self/stat starttime, on its rows when the harness is `stamped`
 
@@ -796,12 +797,26 @@ class Harness:
 
     def _erase(self, gen, kind):
         """Each acquire row in ledger generation `gen` is erased: one a tail held is dropped by its restart (UX-1642);
-        one no tail had read yet is gone before any could - unseen when truncated (UX-1643), a restart when rotated."""
+        one no tail had read yet is gone before any could - unseen when truncated (UX-1643), a restart when rotated.
+        In a walk, at p=0.5 the count beside it goes too: truncated or unlinked (UX-1665); cut past what the
+        controller's tail had read of it, the erasure has no witness (UX-1820)."""
         tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
         for c in self.clients:
             if c.acquired == 1 and c.gen == gen and c.erased is None:
                 held = any(c.key in tail.outstanding for tail in tails)
                 c.erased = "UX-1642" if held else "UX-1643" if kind == "truncate" else "rotated"
+        if self.rng is None:
+            return
+        count, cut, unlink = self.ledger + _io._ACQUIRES, self.rng.random() < 0.5, self.rng.random() < 0.5
+        if cut and os.path.exists(count):  # both drawn first: the stream never depends on the disk
+            self.landed["cut acquires"] += 1
+            for c in self.clients:  # UX-1820: its own byte never read by the controller's tail - no witness
+                unread = c.byte_at > self.controller._holders.counted
+                c.erased = "UX-1820" if c.gen == gen and c.erased == "UX-1643" and unread else c.erased
+            if unlink:
+                os.unlink(count)
+            else:
+                os.truncate(count, 0)
 
     def _proc(self, path):
         """`/proc/<pid>/stat` from the virtual process table: `Z` for a zombie, `S` for a live pid."""
@@ -1010,6 +1025,7 @@ class Harness:
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
     kept_out: frozenset = frozenset({"UX-1721"})
+    kept_out |= {"UX-1820"}  # a count cut before any tail read it: no witness left
 
     def _fault(self, actor):
         rng = self.rng
@@ -1331,22 +1347,24 @@ class Harness:
         if cut < len(line):
             self.torn = (path, line[cut:], by, row.get("event"))
         else:
-            self._counted(path, row.get("event"))
+            self._counted(path, row.get("event"), by)
         return index
 
     def _complete_torn(self, path=None):
         if self.torn is not None and path in (None, self.torn[0]):
-            (torn_path, rest, _by, event), self.torn = self.torn, None
+            (torn_path, rest, by, event), self.torn = self.torn, None
             with builtins.open(torn_path, "a", encoding="utf-8") as handle:
                 handle.write(rest)
             self.complete[torn_path] += 1
-            self._counted(torn_path, event)
+            self._counted(torn_path, event, by)
 
-    def _counted(self, path, event):
+    def _counted(self, path, event, by=None):
         """UX-1643: `bga-token`'s byte beside the ledger once its `acquire` row landed."""
         if path == self.ledger and event == "acquire":
             with builtins.open(path + _io._ACQUIRES, "a", encoding="utf-8") as handle:
                 handle.write(".")
+            if isinstance(by, Client):
+                by.byte_at = os.path.getsize(path + _io._ACQUIRES)
 
     def _torn(self, torn):
         """A shim row torn as given, else at `TORN_P` in a walk."""

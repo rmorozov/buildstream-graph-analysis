@@ -45,7 +45,8 @@ and the PR proceeds on CI and the verifiers; a missing external review
 does not freeze the queue: `BGA_CODEX_BLOCKED=<the round document>`
 in the merge command lets that one merge through. On #338 the summary comment's `codex-review-state:v1` marker still read
 `running` after the code review was submitted, so completion is read
-from the bot's review or its +1 reaction, never from the marker.
+from the bot's review, its +1 reaction or its `codex-review-receipt:v1`
+comment's reviewed commit (`UX-1746`), never from the marker.
 
 ## Grounding
 

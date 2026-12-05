@@ -1357,6 +1357,8 @@ _BLAST_OPTIONAL = {
     # The targets `bst show` read (`[]`: every element, BuildStream's default); `null` from a run.
     "project_targets": "array",
     "did_you_mean": "array",
+    # `UX-1578`: the upstream building elements, beside the downstream split.
+    "upstream_building_count": "integer",
 }
 
 
@@ -1444,6 +1446,11 @@ _JOIN_ITEM_PROPERTIES = {
                 QUANTITY: "ratio",
                 "description": "Processes alive on average inside those windows: alive, not running on a CPU.",
             },
+            "jobs_one_us": {
+                QUANTITY: "duration_us",
+                "description": "Of that wall-clock, the part a live make or ninja -j1 invocation of this element "
+                "covered; null when the native report predates it.",
+            },
             "owners": {
                 GROWS: False,
                 "maxItems": 3,
@@ -1458,18 +1465,20 @@ _JOIN_ITEM_PROPERTIES = {
         },
     },
     "starved": {
-        "description": "Sampled wall-clock this element ran below its own uncontended rate on a host with no core idle; "
-        "or not known, and why. Absent when the native report predates the measurement.",
+        "description": "Sampled wall-clock this element ran below its own uncontended rate while other work held the "
+        "cores it lacked; or not known, and why. Absent when the native report predates the measurement.",
         "properties": {
             "known": {
-                "description": "Whether CPU samples and 30 s of windows with a host core idle were there to compare."
+                "description": "Whether CPU samples and 30 s sampled with no other element building were there to "
+                "compare."
             },
             "reason": {
-                "description": "Why it is unknown: no CPU samples, or under 30 s sampled with a host core idle."
+                "description": "Why it is unknown: no CPU samples, or under 30 s sampled with no other element building."
             },
             "wall_us": {
                 QUANTITY: "duration_us",
-                "description": "Wall-clock of windows beside under one idle host core, below the uncontended rate.",
+                "description": "Wall-clock of windows below the uncontended rate while other work held the cores "
+                "they lacked (beside under one idle host core when `reference` is null).",
             },
             "lost_us": {
                 QUANTITY: "duration_us",
@@ -1478,7 +1487,13 @@ _JOIN_ITEM_PROPERTIES = {
             },
             "uncontended_cores": {
                 QUANTITY: "ratio",
-                "description": "Duration-weighted 75th percentile of cores busy over its windows with a host core idle.",
+                "description": "Duration-weighted 75th percentile of cores busy over the sampled time no other "
+                "element was building in, whatever the host idle; over its windows with a host core free when "
+                "`reference` is null.",
+            },
+            "reference": {
+                "description": "How that rate was taken: over windows where no sibling element ran, or null from a native report that took it "
+                "over windows with a host core free."
             },
             "span_us": {QUANTITY: "duration_us", "description": "The element's own process span it is a part of."},
             "sibling_wall_us": {
@@ -1925,6 +1940,15 @@ _EVIDENCE_FIELDS = {
     "granted_jobs": ("count", "The width BuildStream resolved for the element: the cores its busy figure is out of."),
     "saving_share_floor": ("share", "The least share of the build a saving must be for the line to fire."),
     "width_share_ceiling": ("share", "Cores busy over granted width must be under this for the line to fire."),
+    # `UX-1572`: host-saturated's figures.
+    "serial_us": (
+        "duration_us",
+        "Wall-clock the element spent at or under the serial line, which the projection keeps whole.",
+    ),
+    "projected_wall_us": (
+        "duration_us",
+        "The element's wall on that many logical cores, a lower bound: ninja's own chain is not modelled.",
+    ),
     "swapped_out_pages": ("count", "Pages written to swap across the named windows — `pswpout`'s delta, summed."),
     "violation_count": (
         "count",
@@ -2079,6 +2103,10 @@ EVIDENCE_QUANTITIES.update(
             QUANTITY: "count",
             "description": "Of those, the ones replayed; the rest could not beat the line or the third row "
             "by the baseline less their longest remaining chain or busiest resource, or met the replay cap.",
+        },
+        "read_edges": {
+            QUANTITY: "count",
+            "description": "Proposed edges set aside because Plane 2 saw the successor open the predecessor's files.",
         },
         "edges": {
             GROWS: False,
@@ -3659,6 +3687,11 @@ _BLAST_COUNTS = {
     "assembling_count": {
         QUANTITY: "count",
         "description": "Of those, the ones that only gather what is below them — they rebuild, but cost little.",
+    },
+    "upstream_building_count": {
+        QUANTITY: "count",
+        "description": "Elements below this one that do real build work: each a trigger to rebuild it. "
+        "Stacks and other assembling kinds are not counted.",
     },
     "element_count": {
         QUANTITY: "count",

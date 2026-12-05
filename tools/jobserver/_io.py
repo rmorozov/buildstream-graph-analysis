@@ -12,10 +12,12 @@ import json
 import os
 import re
 import select
+import signal
 import termios
 import threading
 import time
 import weakref
+from stat import S_ISREG
 from typing import Optional, Union
 
 from ._jsonl import line_rows, regular_file
@@ -77,6 +79,31 @@ _UNTAILED = "the ledger could not be read at stop: its holders are uncounted"
 _FORGOTTEN = "the ledger was truncated or replaced under the audit: its holders are uncounted"
 
 
+_ERASED = "the ledger lost acquire rows its writers counted: its holders are uncounted"
+
+
+#: UX-1643: one byte per landed `acquire` row beside the ledger, so a truncate that erases an unread row is counted.
+_ACQUIRES = ".acquires"
+
+
+def _count_acquire(ledger: str) -> None:
+    """UX-1643: after an `acquire` row landed; a byte refused costs the count, never the row (a count low is safe)."""
+    try:
+        with open(ledger + _ACQUIRES, "ab", buffering=0, opener=regular_file) as handle:
+            handle.write(b".")
+    except OSError:
+        pass
+
+
+def _acquires_landed(ledger: str) -> int:
+    """UX-1643: the `acquire` rows writers counted; 0 for no count. Read before the tail, so every count is a row."""
+    try:
+        info = os.lstat(ledger + _ACQUIRES)  # a link a sandbox planted is no count; its writers refuse it too
+    except OSError:
+        return 0
+    return info.st_size if S_ISREG(info.st_mode) else 0
+
+
 #: UX-1462 review 5: a failing FIFO read is tried this many times before it is a failure, never an empty FIFO.
 _READ_TRIES = 3
 
@@ -134,9 +161,9 @@ class Put:
         raise TypeError("a Put is not a count: book .landed, keep .unsent")
 
 
-def _put_tokens(fd: int, n: int) -> Put:
-    """UX-1457: write `n` tokens, resuming after a short write, EINTR or EAGAIN; what landed, and the error
-    that stopped it - returned, never raised, so no caller loses a count to an exception."""
+def _put_tokens(fd: int, n: int, owner=None) -> Put:
+    """UX-1457: write `n` tokens, resuming after a short write, EINTR or EAGAIN; what landed, and the OSError
+    that stopped it - returned, never raised. UX-1650: an interrupt still raises; `owner.unsent` is booked per write."""
     data = memoryview(b"+" * n)
     written = 0
     deadline = time.monotonic() + _PUT_WAIT_S
@@ -150,6 +177,8 @@ def _put_tokens(fd: int, n: int) -> Put:
         except OSError as exc:
             return Put(n, written, exc)
         written += landed
+        if owner is not None:
+            owner.unsent -= landed  # UX-1650: booked before the next write can raise
         if landed == 0 and written < n:
             left = deadline - time.monotonic()
             if left <= 0:
@@ -212,6 +241,39 @@ def _count_tokens(fd: int) -> Optional[int]:
     return readable[0]
 
 
+_HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # the signals a Python handler turns into raises
+
+
+@contextlib.contextmanager
+def _signals_held():
+    """UX-1650 breaker: on the main thread, a signal's handler runs after the block, not at the end of the `os.write`
+    it landed in - a raise there loses what the write moved. Elsewhere no handler runs, so nothing is swapped."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    held, saved = [], {}
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+    try:
+        for sig in _HELD:
+            handler = signal.getsignal(sig)
+            if callable(handler):
+                saved[sig] = handler  # kept before the swap, so the restore below never loses it
+                signal.signal(sig, lambda signum, _frame: held.append(signum))
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+        try:
+            for sig, handler in saved.items():
+                signal.signal(sig, handler)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, before)
+        if held:
+            signal.raise_signal(signal.SIGTERM if signal.SIGTERM in held else held[0])
+
+
 def _send_home(owner, carried: Optional[int] = None) -> None:
     """UX-1462 review 3: what a broker read off the vault and did not hand out goes back; what the vault
     refuses stays `owner.unsent`, sent again next call. A `shortfall` row names only what is refused past
@@ -219,8 +281,8 @@ def _send_home(owner, carried: Optional[int] = None) -> None:
     if not owner.unsent:
         return
     carried = owner.unsent if carried is None else carried
-    put = _put_tokens(owner.global_fd, owner.unsent)
-    owner.unsent = put.unsent
+    with _signals_held():  # the write and its booking are one step
+        put = _put_tokens(owner.global_fd, owner.unsent, owner)
     if put.unsent > carried:
         owner._log({"event": "shortfall", "tokens": put.unsent - carried, "t": time.time()})
 
@@ -270,7 +332,11 @@ def _append_row(path: Optional[str], row: dict) -> bool:
             written = handle.write(data) or 0
     except OSError:
         return False
-    return _landed(written, len(data))
+    if not _landed(written, len(data)):
+        return False
+    if row.get("event") == "acquire":
+        _count_acquire(path)
+    return True
 
 
 def _fd_identity(fd: int) -> Optional[tuple[int, int]]:
@@ -292,6 +358,7 @@ class _Cursor:
     file: Optional[tuple[int, int]] = None
     last: bytes = b""
     lines: Optional["_Applied"] = dataclasses.field(default=None, compare=False)
+    restarts: int = dataclasses.field(default=0, compare=False)  # UX-1656: each start over, whose unread rows are lost
 
 
 class _Applied:
@@ -353,7 +420,7 @@ def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
         with open(path, "rb", opener=regular_file) as handle:
             stat = os.fstat(handle.fileno())
             if not _same_rows(handle, stat, cursor):  # UX-1545: replaced, or truncated and maybe regrown
-                cursor = _Cursor(lines=cursor.lines.restarted() if cursor.lines else None)
+                cursor = _Cursor(lines=cursor.lines.restarted() if cursor.lines else None, restarts=cursor.restarts + 1)
             handle.seek(cursor.offset)
             data = handle.read(min(max(stat.st_size - cursor.offset, 0), _TAIL_MAX))
     except FileNotFoundError:
@@ -367,7 +434,7 @@ def _read_rows(path: str, cursor: _Cursor) -> Optional[tuple[list, _Cursor]]:
     read = data if last else data[:end]
     rows += last if last and lines.fresh(data[end:]) else []
     tail = (cursor.last + read[-_ROW_CHECK:])[-_ROW_CHECK:]
-    return rows, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail, lines)
+    return rows, _Cursor(cursor.offset + len(read), (stat.st_dev, stat.st_ino), tail, lines, cursor.restarts)
 
 
 _MARKER = re.compile(r"(.+)\.([0-9a-f]{16})\.done", re.DOTALL)

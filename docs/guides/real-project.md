@@ -871,7 +871,7 @@ What to do next (ranked by Plane 1 impact):
   the critical path each, 513.5-1569.8s apiece, 2083.3s together):
     - already compute-bound at 3.4-3.6 cores busy - nothing to gain from their
       parallelism; shortening them means less work
-    - its largest single process peaked at 1902 MB resident - multiply by however many
+    - its largest single process peaked at 1902 MiB resident - multiply by however many
       elements build concurrently before raising `builders` (the capture recorded no
       host memory, so this cannot do it for you)
     - it pays 186.7s for an operation 8 other elements also run (15x in total):

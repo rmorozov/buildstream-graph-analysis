@@ -483,7 +483,7 @@ def test_a_relays_refused_row_keeps_its_wait_running(tmp_path, helper):
     finally:
         os.close(fd)
     row = _acquire(read_jobserver_ledger(str(ledger)))
-    # The relay stamps the row before its open succeeds, so a preempted test reads `held` after it: floor on the rmdir's start.
+    # The relay stamps the row before its open succeeds; a preempted test reads `held` later: floor on the rmdir.
     assert removed - seen - POLL_S <= row["wait_s"] <= held + POLL_S, (removed - seen, held, row)
 
 

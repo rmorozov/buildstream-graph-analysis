@@ -89,6 +89,17 @@ task file, which is the only place it ever lived twice.
 | UX-1756 | [`directions-history.md`'s round-197 row closes two rows where `round-197.md` closes three, and `UX-1667`, `UX-1689`, `UX-1746` are in no round document](UX-1756-the-round-197-history-row-omits-ux-1747-and-three-closes-have-no-round-document.md) | docs | Low | — | 🔴 Not Started |
 | UX-1760 | [the claims register does not see a two-part version, and two behaviour claims in `tools/` use one](UX-1760-the-claims-register-does-not-see-a-two-part-version.md) | guards | Low | the next bump, and the round that trusts the register's per-line completeness | 🔴 Not Started |
 | UX-1770 | [a kept capture is re-derived by a job that can read its artifact](UX-1770-a-kept-capture-is-re-derived-by-a-job-that-can-read-its-artifact.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1820 | [a sandbox that cuts the ledger and its acquires count before any tail reads them leaves no witness](UX-1820-a-sandbox-that-cuts-the-ledger-and-its-count-before-any-tail-read-leaves-no-witness.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1821 | [a zombie holder is judged alive](UX-1821-a-zombie-holder-is-judged-alive.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1822 | [a holder killed between the controller's stop audit and its final row reads live](UX-1822-a-holder-killed-between-the-stop-audit-and-the-final-row-reads-live.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1823 | [a mint while an element's tokens are owed undrained is absorbed](UX-1823-a-mint-while-tokens-are-owed-undrained-is-absorbed.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1824 | [a three-signal storm cuts the teardown's entry swap with a second thread alive](UX-1824-a-three-signal-storm-cuts-the-teardowns-entry-swap-with-a-second-thread-alive.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1825 | [a SIGHUP during the capture's teardown kills the run before its status files](UX-1825-a-sighup-during-the-captures-teardown-kills-the-run.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1826 | [an interrupt in pool stop is reported as "Interrupted before the build started ... Nothing was captured"](UX-1826-an-interrupt-in-pool-stop-is-reported-as-nothing-captured.md) | capture | Medium | R1 | 🔴 Not Started |
+| UX-1827 | [a failed small copy in the capture's copy-out skips every copy after it](UX-1827-a-failed-small-copy-skips-the-copies-after-it.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1828 | [the jobserver harness never runs a host-pid client on a proxy FIFO](UX-1828-the-harness-never-runs-a-host-pid-client-on-a-proxy.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1829 | [a held signal re-raised at a refund's exit drops its ledger row](UX-1829-a-held-signal-at-a-refunds-exit-drops-its-ledger-row.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1830 | [dev_env_check.py reds in every agent worktree because bga resolves to the main checkout](UX-1830-dev-env-check-reds-in-every-worktree.md) | guards | Low | — | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

@@ -59,6 +59,7 @@ static void *vforker(void *a) {
     waitpid(p, NULL, 0);
     return a;
 }
+static int one(void *a) { o("c1"); return a != NULL; }
 static int p1[2], p2[2];
 static int stay(void *a) { /* reads EOF once its creator has exec'd, then opens in the memory it alone runs in */
     char b;
@@ -130,6 +131,17 @@ int main(int argc, char **argv) {
         dup2(p2[0], 0);
         execl("/bin/cat", "cat", (char *)NULL);
         return 127;
+    }
+    if (!strcmp(mode, "cloneret")) { /* a fresh fork child's CLONE_VM child opens c1 and returns, past `_exit` */
+        pid_t f = fork();
+        if (f == 0) {
+            pid_t c = clone(one, stk + sizeof(stk), CLONE_VM | SIGCHLD, NULL);
+            waitpid(c, NULL, 0);
+            o("c2");
+            execl("/bin/true", "true", (char *)NULL);
+            _exit(127);
+        }
+        waitpid(f, &status, 0);
     }
     if (WIFSIGNALED(status)) { printf("killed=%d\n", WTERMSIG(status)); return 1; }
     return WIFEXITED(status) ? WEXITSTATUS(status) : 0;
@@ -225,4 +237,12 @@ def test_an_owner_that_execs_hands_its_window_to_the_child_still_in_its_memory(l
     """The child's c1 c2, opened after its creator's exec, are written at its `_exit` under its own pid."""
     _kind, hook, program = leaving
     _run_, opens = _run(hook, [program, "leaves"], tmp_path)
+    assert {str(tmp_path / "c1"), str(tmp_path / "c2")} <= set(opens["paths"]), sorted(opens["paths"])
+
+
+def test_a_fork_child_writes_the_window_its_clone_vm_child_took_and_left_by_returning(built, tmp_path):
+    """Without kcmp the child takes it as itself, then returns past `_exit`; the fork child's exec writes c1 c2.
+    With neither kcmp nor the page the fork child folds into its parent's window, as on main."""
+    _kind, hook, program = built
+    _run_, opens = _run(hook, [program, "cloneret"], tmp_path)
     assert {str(tmp_path / "c1"), str(tmp_path / "c2")} <= set(opens["paths"]), sorted(opens["paths"])

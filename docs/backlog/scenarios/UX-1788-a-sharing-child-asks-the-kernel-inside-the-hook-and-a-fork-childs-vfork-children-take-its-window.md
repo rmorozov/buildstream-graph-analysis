@@ -89,3 +89,6 @@ the 36 hook test files                                                  826 pass
 `test_a_fork_child_that_vforks_first_keeps_its_own_opens` now counts the vfork child's `c1` under the fork child it
 shares memory with (`[1, 3]`), or under its own pid without `kcmp` (`[1, 1, 2]`); it asked the fork child for 2.
 Codex on `8a3fe214`: the new guards now probe `kcmp` at run time, and pass with it denied by seccomp (EPERM, ENOSYS).
+Codex on `0e72451f`: a `CLONE_VM` child that took the window and returned from its callback, past `_exit`, left it
+owned; the next exec writes an owned window whose owner is gone (`kill` ESRCH). Its guard reds with that removed.
+Looped after it: 100, 100 and 200 copies of the four files, 9499 + 9500 + 19000 passed, one red unread.

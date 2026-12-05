@@ -1,8 +1,8 @@
 # UX-1847: an unread MAKEFLAGS value beside an option's width is read over the relay
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203, the fail-closed answer to the steward's breaker pass 2 on b2c9285d (UX-1711's Outcome) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203, the fail-closed answer to the steward's breaker pass 2 on b2c9285d (UX-1711's Outcome) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py` (`test_an_options_width_beside_an_unread_makeflags_value_stays_in_the_argv`)
 
 ## Motivation
 
@@ -24,9 +24,34 @@ An unread (GNU)MAKEFLAGS value beside an option's `-jN` never yields a make wide
 
 ## Out of Scope
 
-An unread word that is not a (GNU)MAKEFLAGS value (`A$(B)=1`): it relays inside the pool today.
+An unread word that is not a (GNU)MAKEFLAGS value (`A$(B)=1`): it relays inside the pool today. An unread value with
+no option's -j: `UX-1848`.
 
 ## Acceptance Test
 
 `-j3 MAKEFLAGS=-j$(N) N=8` and its GNUMAKEFLAGS and `!=` spellings under a pool of 4 on each make: peak ≤ 3.
 Mutation: the fix undone (red).
+
+## Outcome (round 203, 2026-12-05) — 🟢 Done
+
+An unread MAKEFLAGS/GNUMAKEFLAGS value (`$`, `\`, `!=`) beside a numeric option `-jN` now execs make with the
+option kept (option beats assignment, UX-1632), named on stderr as `make keeps its own -jN`; any other unread word
+still relays (steward's call on the fail-closed head). A bare `-j` is not kept: it relays at the pool's width.
+
+```text
+_build, make 4.4.1, pool of 4, x3 each      main b05a49b2       f9e9f32e        now
+-j3 MAKEFLAGS=-j$(N) N=8                    peak 8, relay 2     peak 8          peak 3, no relay (forced)
+MAKEFLAGS=-j$(N) N=8                        peak 8              peak 8          peak 8 - UX-1848
+GNUMAKEFLAGS=-j$(N) N=8                     peak 8              peak 8          peak 8 - UX-1848
+MAKEFLAGS!=echo -j8                         peak 8              peak 8          peak 8 - UX-1848
+```
+
+| # | mutation | reddened |
+|---|---|---|
+| 1 | the kept exec dropped | 3 of 3 `stays_in_the_argv` |
+| 2 | the value branch's `bga_unmf=1` dropped | 2 of 3 |
+| 3 | the `!=` branch's `bga_unmf=1` dropped | 1 of 3 |
+
+### Deviation from the Required Fix
+
+The width is `N` inside make's own pool, not inside the relay's: contained only while `N` is at most the pool's.

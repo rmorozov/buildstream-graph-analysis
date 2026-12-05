@@ -700,6 +700,18 @@ def test_an_assignment_the_wrapper_cannot_read_is_named_and_kept_inside_the_pool
         assert _relayed(rows) == [] and len(vault) == len(SEED), (rows, vault)
 
 
+@pytest.mark.parametrize(
+    "args",
+    [["-j3", "MAKEFLAGS=-j$(N)", "N=8"], ["-j3", "GNUMAKEFLAGS=-j$(N)", "N=8"], ["-j3", "MAKEFLAGS!=echo -j8"]],
+    ids=repr,
+)
+def test_an_options_width_beside_an_unread_makeflags_value_stays_in_the_argv(tmp_path, helper, make44, args):
+    """UX-1847: relayed, the option's -j3 was dropped and make read the value's -j8 over the relay: peak 8 under 4."""
+    peak, vault, rows, stderr = _build(tmp_path, helper, make44, [*args, "all"], acquire_ms=50)
+    assert f"'{args[1]}' is an assignment make expands or runs: make keeps its own -j3" in stderr, stderr
+    assert 0 < peak <= 3 and _relayed(rows) == [], (peak, rows)
+
+
 def test_a_closed_stderr_does_not_stop_the_build(tmp_path, helper, make44):
     """Steward's breaker: the unread word's notice took SIGPIPE on a stderr no one reads, rc -13 before make ran."""
     work = tmp_path / "work"

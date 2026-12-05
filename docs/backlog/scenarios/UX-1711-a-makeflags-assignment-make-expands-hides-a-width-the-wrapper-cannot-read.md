@@ -89,8 +89,8 @@ read it as unread and exec'd make untouched. Now relayed at 8. The trade, measur
 ```text
 args                                b2c9285d (untouched)          now (relayed)
 -j8 -l 999$(X)=y                    peak 8                        peak 4, relay rows 6
--j3 MAKEFLAGS=-j$(N) N=8            peak 3, own pool (forced)     peak 8, relay rows 2 - UX-1847
-MAKEFLAGS=-j$(N) N=8                peak 8                        peak 8
+-j3 MAKEFLAGS=-j$(N) N=8            peak 3, own pool (forced)     peak 3 again: UX-1847 keeps -j3
+MAKEFLAGS=-j$(N) N=8                peak 8                        peak 8 - UX-1848 (main too)
 MAKEFLAGS=-j4 A$(B)=1               peak 4, own pool              peak 4, relay rows 6
 ```
 

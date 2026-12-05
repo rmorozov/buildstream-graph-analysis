@@ -88,6 +88,7 @@ task file, which is the only place it ever lived twice.
 | UX-1828 | [the jobserver harness never runs a host-pid client on a proxy FIFO](UX-1828-the-harness-never-runs-a-host-pid-client-on-a-proxy.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1829 | [a held signal re-raised at a refund's exit drops its ledger row](UX-1829-a-held-signal-at-a-refunds-exit-drops-its-ledger-row.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1830 | [dev_env_check.py reds in every agent worktree because bga resolves to the main checkout](UX-1830-dev-env-check-reds-in-every-worktree.md) | guards | Low | — | 🔴 Not Started |
+| UX-1831 | [one failed ledger read books a real give-back as surplus](UX-1831-one-failed-ledger-read-books-a-real-give-back-as-surplus.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

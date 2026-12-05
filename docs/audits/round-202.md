@@ -1,4 +1,4 @@
-# Round 202 - the jobserver pool lane: twelve rows closed (one as a duplicate), eleven filed
+# Round 202 - the jobserver pool lane: twelve rows closed (one as a duplicate), twelve filed
 
 Run on 2026-12-05 on `claude/project-thread-nvfim2` (base `main` at `973fd4d6`, HEAD `4b6343574` before the close commit).
 The tracks ran in their own worktrees and the integrator merged them. `make push-check` and the push are the session's;
@@ -8,7 +8,7 @@ the gate has not run on this commit.
 closed        UX-1494 UX-1590 UX-1591 UX-1649 UX-1663 UX-1665 UX-1700 UX-1701 UX-1721 UX-1722 UX-1723 (eleven)
               UX-1730 (closed as a duplicate of UX-1650, its Outcome in 71be76396)
 open          none of this lane's
-filed         UX-1820 .. UX-1830 (eleven rows); UX-1831 .. UX-1839 unused
+filed         UX-1820 .. UX-1831 (twelve rows; UX-1831 from the breaker on the Codex review fix); UX-1832 .. UX-1839 unused
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -52,6 +52,7 @@ Each line: the row, the premise its Outcome measured, the commit on `main`.
 - `UX-1828` the harness never runs a host pid client on a proxy
 - `UX-1829` a held signal at a refunds exit drops its ledger row
 - `UX-1830` `dev_env_check.py` reds in every worktree
+- `UX-1831` one failed ledger read books a real give-back as surplus (the cost of `f3287b737`, the Codex P2 fix)
 
 ## Integration
 

@@ -388,7 +388,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [199](round-199.md) | the guards lane - `UX-1498` (the Codex gate reads `gh pr merge`), `UX-1500` (the shape ledger down to 48.9%) `UX-1407` (the short `bst` spelling) and `UX-1684` (a declared touching edge) closed; `UX-1760` filed |
 | [200](round-200.md) | the docs lane - `UX-1442`, `UX-1443`, `UX-1497`, `UX-1499`, `UX-1592`, `UX-1593`, `UX-1659`, `UX-1660`, `UX-1661` closed (each doc against its code, each with a guard); `UX-1751` and `UX-1752` filed and closed at the catch-up; review 46 filed `UX-1753`..`UX-1756` |
 | [201](round-201.md) | the analysis and capture lane - `UX-1376`, `UX-1496`, `UX-1688`, `UX-1681` and `UX-1771` closed (a JSON refusal from `correlate`, SIGTERM's 143 read as an interrupt, the rebuild set over cache keys, the CPU samples kept beside the raw log, a framed path with a space); `UX-1770` filed |
-| [202](round-202.md) | the jobserver pool lane - `UX-1494`, `UX-1590`, `UX-1591`, `UX-1649`, `UX-1663`, `UX-1665`, `UX-1700`, `UX-1701`, `UX-1721`, `UX-1722` and `UX-1723` closed, `UX-1730` closed as a duplicate of `UX-1650`; `UX-1820`..`UX-1830` filed |
+| [202](round-202.md) | the jobserver pool lane - `UX-1494`, `UX-1590`, `UX-1591`, `UX-1649`, `UX-1663`, `UX-1665`, `UX-1700`, `UX-1701`, `UX-1721`, `UX-1722` and `UX-1723` closed, `UX-1730` closed as a duplicate of `UX-1650`; `UX-1820`..`UX-1831` filed |
 
 ## Verification Log
 

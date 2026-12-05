@@ -90,6 +90,10 @@ task file, which is the only place it ever lived twice.
 | UX-1743 | [without kcmp, a fork child whose parent thread waits in vfork reads as shared](UX-1743-without-kcmp-a-fork-child-whose-parent-thread-waits-in-vfork-reads-as-shared.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1744 | [kcmp blocked and a foreign /proc reads a vfork child as not shared](UX-1744-kcmp-blocked-and-a-foreign-proc-reads-a-vfork-child-as-not-shared.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1745 | [without kcmp, every fork child scans every parent thread](UX-1745-without-kcmp-every-recorded-fork-child-scans-every-parent-thread.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1753 | [`cli.md`'s findings table says its set is test-enforced, and the guard sees 8 of the 43 ids the code emits; `upstream-exposure` is one of three missing](UX-1753-the-findings-table-says-it-is-test-enforced-and-the-guard-sees-8-of-43-ids.md) | guards | Medium | — | 🔴 Not Started |
+| UX-1754 | [`cli.md`'s verdict says a 1% change in the total is the significance threshold, and `UX-1579` reads a cross-host total against the median element ratio, so a +0.0% total reads REGRESSED](UX-1754-the-verdict-sentence-keeps-a-one-percent-threshold-and-a-cross-host-total-reads-against-the-median-ratio.md) | docs | Medium | — | 🔴 Not Started |
+| UX-1755 | [`json-contracts.md` defines `starved` by the free-core rate, and `UX-1571` takes the reference where no sibling element ran and publishes `starved.reference`](UX-1755-json-contracts-defines-starved-by-the-free-core-rate-and-ux-1571-takes-a-sibling-free-reference.md) | docs | Medium | — | 🔴 Not Started |
+| UX-1756 | [`directions-history.md`'s round-197 row closes two rows where `round-197.md` closes three, and `UX-1667`, `UX-1689`, `UX-1746` are in no round document](UX-1756-the-round-197-history-row-omits-ux-1747-and-three-closes-have-no-round-document.md) | docs | Low | — | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

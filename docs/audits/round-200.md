@@ -6,7 +6,7 @@ push are the session's; this document is written before them.
 
 ```text
 closed        UX-1442 UX-1443 UX-1497 UX-1499 UX-1592 UX-1593 UX-1659 UX-1660 UX-1661 (nine rows), UX-1751, UX-1752
-filed         UX-1751 and UX-1752, closed here (UX-1750, filed and withdrawn: UX-1613's, closed on #384)
+filed         UX-1751 and UX-1752, closed here; UX-1753..UX-1756, architecture review 46 (UX-1750, filed and withdrawn: UX-1613's, closed on #384)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -31,7 +31,10 @@ words or structure; every guard was reddened by a mutation, listed in its Outcom
 
 ## Filed
 
-`UX-1751` and `UX-1752`, closed here: the catch-up's own finds (above). The breaker's fork-child find (main records no open a fork child makes before its exec) was filed as
+`UX-1751` and `UX-1752`, closed here: the catch-up's own finds (above). Architecture review 46 ran on this branch at the
+steward's word, since the window had reached 27 closes: `UX-1753` (the findings table's guard reads 8 of 43 ids),
+`UX-1754` (a cross-host verdict reverses the 1% rule), `UX-1755` (`starved`'s sibling-free reference), `UX-1756` (round
+records), all open; its entry is in `architecture-review.md`. The breaker's fork-child find (main records no open a fork child makes before its exec) was filed as
 `UX-1750` and withdrawn: it is `UX-1613`'s, closed on #384.
 
 ## Lessons

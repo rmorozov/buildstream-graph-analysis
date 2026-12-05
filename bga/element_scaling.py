@@ -98,11 +98,20 @@ def _walls(projections: list) -> str:
     return ", ".join(f"{qty.duration(p['wall_us'])} on {p['cores']}" for p in projections)
 
 
-def scaling_sentence(p: dict) -> str:
-    """The correlate row: the figures behind the projection, its label, and the SMT caveat where it applies."""
+def scaling_sentence(p: dict, starved: Optional[dict] = None) -> str:
+    """The correlate row: the figures behind the projection, its label, and the SMT caveat where it applies.
+
+    `starved`, the measured starved reading: other work held the cores, so what more would buy is unknown (UX-1571).
+    """
     host = hostinfo.core_denominators(p['host_cores'], p['host_physical_cores'])
     if not p['host_bound']:
-        return f"not host-bound at {p['cores_busy']:.2f} of {p['host_cores']} logical cores busy — more cores would not shorten it much"
+        head = f"not host-bound at {p['cores_busy']:.2f} of {p['host_cores']} logical cores busy"
+        if starved:
+            return (
+                f"{head}, but contended: other work held the cores it lacked for {qty.duration(starved['wall_us'])} "
+                f"of its {qty.duration(starved['span_us'])} — what more cores would buy is unknown"
+            )
+        return f"{head} — more cores would not shorten it much"
     if not p['projections']:
         return f"keeps {p['cores_busy']:.2f} of {host} cores busy, already past the largest host projected"
     text = (

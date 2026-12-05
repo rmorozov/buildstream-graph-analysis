@@ -192,3 +192,37 @@ def test_the_ninety_percent_line_itself_is_inclusive():
     line = 4 * element_scaling.HOST_BOUND_SHARE - element_scaling._FLOAT_SLACK
     assert element_scaling.project(row | {"cores_busy": line}, 1000 * US_PER_S, 4)["host_bound"]
     assert not element_scaling.project(row | {"cores_busy": line - 1e-6}, 1000 * US_PER_S, 4)["host_bound"]
+
+
+def _starved_steps(starved_s):
+    """2.4 of 4 cores over 1,000 s, `starved_s` of it starved by a sibling against a 4-core uncontended rate."""
+    native = _native(2.4 * 1000, 1000, 0.0)
+    native["per_element_parallelism"][0] |= {
+        "starved_wall_s": starved_s,
+        "starved_lost_s": starved_s / 2,
+        "uncontended_cores": 4.0,
+        "uncontended_reference": "sibling_free",
+        "starved_sibling_wall_s": starved_s,
+        "starved_sibling_lost_s": starved_s / 2,
+        "starved_unattributed_wall_s": 0.0,
+        "starved_unattributed_lost_s": 0.0,
+        "starved_siblings": [{"element": "components/gcc.bst", "wall_s": starved_s}],
+    }
+    projection, row = _project(native, 1000)
+    joined = _joined(row)
+    joined.starved = row["starved"]
+    return {s["id"]: s["text"] for s in _recommend(joined, None, projection)}
+
+
+def test_a_starved_element_is_not_told_more_cores_would_not_help():
+    # Codex on #366: 800 s starved prints "about 6.7 min lost" and must not also say more cores would not help.
+    steps = _starved_steps(800.0)
+    assert "about 6.7 min lost" in steps["starved-by-siblings"], steps
+    text = steps["not-host-bound"]
+    assert "would not shorten" not in text and "unknown" in text, text
+    assert "other work held the cores it lacked for 13.3 min of its 16.7 min" in text, text
+
+
+def test_starvation_under_the_line_keeps_the_not_host_bound_answer():
+    steps = _starved_steps(100.0)
+    assert "starved-by-siblings" not in steps and steps["not-host-bound"].endswith("would not shorten it much"), steps

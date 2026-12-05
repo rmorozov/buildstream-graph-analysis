@@ -96,3 +96,21 @@ busy is not named); correlate's step of the same id is high. A not-host-bound el
 | the declared-element filter removed | `buildstream-build` named | 1 failed, 17 passed |
 | the not-host-bound step on `host-saturated` | its own id | 1 failed, 17 passed |
 | the not-host-bound step at high | info severity | 1 failed, 17 passed |
+
+**Codex review** (#366 at ac4f0386, P1): a not-host-bound element that siblings starved was told more cores would not
+help. 2.4 of 4 cores over 1,000 s, 800 s starved against a 4-core uncontended rate, before and after:
+
+```text
+ac4f0386:  starved-by-siblings "... about 6.7 min lost to it"; not-host-bound "... — more cores would not shorten it much"
+this fix:  not-host-bound "not host-bound at 2.40 of 4 logical cores busy, but contended: other work held the cores it
+           lacked for 13.3 min of its 16.7 min — what more cores would buy is unknown"
+```
+
+Contended once correlate's own starved reading is measured and over its 15% line; under it (100 s) the old answer
+stands. `bga correlate` on L and D: byte-identical to ac4f0386 (L is host-bound; D has no element over half the wall).
+
+| mutation | reddened | count |
+|---|---|---|
+| starvation ignored (`scaling_sentence(scaling, None)`) | the 800 s fixture | 1 failed, 19 passed |
+| any known starved reading, the 15% line ignored | the 100 s fixture | 1 failed, 19 passed |
+| the contended sentence never taken | the 800 s fixture | 1 failed, 19 passed |

@@ -1164,7 +1164,7 @@ def _envelope_tail(envelope: Optional[dict]) -> str:
     )
 
 
-def _scaling_steps(scaling: Optional[dict]) -> list[tuple]:
+def _scaling_steps(scaling: Optional[dict], joined: ElementJoin) -> list[tuple]:
     """UX-1572's line and UX-1576's, where `element_scaling.project` found the element over half the wall."""
     if not scaling:
         return []
@@ -1173,7 +1173,9 @@ def _scaling_steps(scaling: Optional[dict]) -> list[tuple]:
         if scaling['host_bound']
         else (_EVIDENCE_NOT_HOST_BOUND, 'not-host-bound')
     )
-    steps = [(rank, step_id, element_scaling.scaling_sentence(scaling))]
+    # Codex on #366: measured starvation over the line means the host did limit it.
+    measured = any(reading != 'contention-not-measured' for reading, _ in _starved_summary(joined.starved, None))
+    steps = [(rank, step_id, element_scaling.scaling_sentence(scaling, joined.starved if measured else None))]
     memory = element_scaling.memory_sentence(scaling.get('memory'))
     return steps + ([(_EVIDENCE_MEMORY, 'memory-in-element', memory)] if memory else [])
 
@@ -1301,7 +1303,7 @@ def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None) -> list[
                 )
             )
 
-        ranked.extend(_scaling_steps(scaling))
+        ranked.extend(_scaling_steps(scaling, joined))
 
         redundancy = joined.worst_redundancy
         redundancy_s = ((redundancy or {}).get("max_element_duration_us") or 0) / US_PER_S

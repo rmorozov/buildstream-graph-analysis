@@ -33,8 +33,8 @@ The adaptive policy.
 ## Outcome
 
 Round 198. Reproduced with the rows and the widths log in the message (`whole.sh`, scratch): 1 of 8 whole-file
-`-n auto` runs, `[green]`. The relay had borrowed - its rows held all three parent tokens (top 3, `-j2`'s N-1 is 1)
-- while the width peak stayed 2: make ran one job at a time, each job's `ld.lld` wrapper taking the token make
+`-n auto` runs, `[green]`. The relay had borrowed - its rows held all three parent tokens (top 3, `-j2`'s N-1 is 1),
+while the width peak stayed 2: make ran one job at a time, each job's `ld.lld` wrapper taking the token make
 would have started a second job on as its own second thread.
 
 ```text

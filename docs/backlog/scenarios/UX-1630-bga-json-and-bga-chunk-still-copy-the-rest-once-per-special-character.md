@@ -77,10 +77,11 @@ random @files (both shells, both grammars, C and C.UTF-8) identical to the old w
 
 | Mutation | Guard |
 |---|---|
-| the old `bga_json` restored | red: 6 of 6 json linear cases |
+| the old `bga_json` restored | red: 5 of 6 json linear cases; dash's every-10th-quote case stays green, the old code's 0.03 -> 0.39 s under the 0.05 s floor's 0.40 |
 | the old `bga_rsp` and `bga_chunk` restored | red: 13 of 16 rsp linear cases, and gold's `[*-pinned-space]` |
 
 Deviations:
+
 - The guard is a CPU ratio at 4x the input, under 8x (UX-1670's form), not the fixed bound the Acceptance Test names.
 - Not one IFS split for every character: \t \n \v \f \r collapse as bash's IFS white space, and bash reads \001
   and \177 in an IFS as its own quoting bytes (measured). Those seven go one at a time, a copy of the rest each:

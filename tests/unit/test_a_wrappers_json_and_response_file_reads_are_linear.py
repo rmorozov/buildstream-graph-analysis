@@ -90,8 +90,7 @@ def test_a_response_file_line_is_read_in_linear_time(tmp_path, shell, kind, gram
     assert large < 8 * max(small, 0.05), (small, large)
 
 
-
-@pytest.mark.skipif("dash" not in SHELLS, reason="dash is not installed")
+@pytest.mark.skipif("dash" not in SHELLS, reason="this shell is not installed on the host")
 def test_a_response_file_is_linear_in_its_word_count_under_dash(tmp_path):
     """dash chains a `local` with no global behind it after every `bga_t_N`: 4x the words cost 24x to 28x the CPU.
 

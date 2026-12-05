@@ -546,6 +546,15 @@ ASSIGNED = {
     ("MAKEFLAGS+=-j2", "MAKEFLAGS+="): ("2", "[MAKEFLAGS+=-][MAKEFLAGS+=]"),
     ("MAKEFLAGS?=-k", "MAKEFLAGS+=-j2"): ("2", "[MAKEFLAGS?=-k][MAKEFLAGS+=-]"),
     ("MAKEFLAGS+=-j2", "MAKEFLAGS?=", "MAKEFLAGS+=-k"): ("2", "[MAKEFLAGS+=-][MAKEFLAGS?=][MAKEFLAGS+=-k]"),
+    # Steward's breaker on the catch-up: an option's value is no assignment; only the first kept word leads.
+    ("-j8", "-Ifoo\\bar=baz"): ("8", "[-Ifoo\\bar=baz]"),
+    ("-I$(x)=y", "-j3"): ("3", "[-I$(x)=y]"),
+    ("GNUMAKEFLAGS=-j4 t X=y",): ("4", "[GNUMAKEFLAGS=- t X=y]"),
+    ("MAKEFLAGS=-j4 n V=1",): ("4", "[MAKEFLAGS=- n V=1]"),
+    ("MAKEFLAGS=-j8", "GNUMAKEFLAGS=", "GNUMAKEFLAGS?=-j$(N)", "N=16"): (
+        "8",
+        "[MAKEFLAGS=][GNUMAKEFLAGS=][GNUMAKEFLAGS?=-j$(N)][N=16]",
+    ),
 }
 #: The wrapper's own condition: an inherited auth, and no GNUMAKEFLAGS in the environment.
 UNDER_A_POOL = {k: v for k, v in os.environ.items() if k != "GNUMAKEFLAGS"} | {"MAKEFLAGS": " --jobserver-auth=fifo:/x"}
@@ -589,6 +598,7 @@ def test_an_assignment_make_expands_or_runs_is_left_to_make(shell, args):
     )
     out = subprocess.run([shell, "-uc", script, "make", *args], capture_output=True, text=True, env=UNDER_A_POOL)
     assert out.stdout.startswith(f"{UNREAD[args]}|") and out.stdout.split("|", 1)[1] in args, out
+    assert pool_escapes.jobs_word(list(args)) == UNREAD[args], "the classifier reads what the wrapper does"
     assert pool_escapes.jobs_word(list(args)) == UNREAD[args], "the classifier reads what the wrapper does"
 
 
@@ -680,6 +690,86 @@ def test_an_assignment_the_wrapper_cannot_read_is_named_and_never_beside_the_rel
     assert f"'{next(a for a in args if '=' in a and a != 'N=8')}' is an assignment make expands" in stderr, stderr
     assert not any(r["tool"] == "make-relay" for r in rows), "no relay: make reads it itself"
     assert sorted(vault) == sorted(SEED), f"the vault's own bytes, back: {vault!r}"
+
+
+def test_a_closed_stderr_does_not_stop_the_build(tmp_path, helper, make44):
+    """Steward's breaker: the unread word's notice took SIGPIPE on a stderr no one reads, rc -13 before make ran."""
+    work = tmp_path / "work"
+    work.mkdir()
+    _makefile(work)
+    fd, auth, fds = _pool(tmp_path, "fifo")
+    env = _env(tmp_path, helper, make44, auth, "ceiling")
+    read, write = os.pipe()
+    os.close(read)
+    proc = subprocess.run(
+        ["make", "A$(B)=1", "all"],
+        cwd=work,
+        env=env,
+        pass_fds=fds,
+        stdout=subprocess.DEVNULL,
+        stderr=write,
+        timeout=120,
+    )
+    os.close(write)
+    for extra in [*fds, fd]:
+        os.close(extra)
+    assert proc.returncode == 0 and len(jobserver_peak.peak(tmp_path / "widths.log")[1]) == 16, proc
+
+
+def test_the_unread_notice_names_the_word_as_written(tmp_path, helper, make44):
+    """Steward's breaker: dash's `echo` read `\\c` in the word and cut the line at it."""
+    work = tmp_path / "work"
+    work.mkdir()
+    _makefile(work)
+    fd, auth, fds = _pool(tmp_path, "fifo")
+    env = _env(tmp_path, helper, make44, auth, "ceiling")
+    proc = subprocess.run(
+        ["make", "V\\cX\\n=1", "all"], cwd=work, env=env, pass_fds=fds, capture_output=True, text=True, timeout=120
+    )
+    for extra in [*fds, fd]:
+        os.close(extra)
+    assert "bga: make: 'V\\cX\\n=1' is an assignment make expands or runs: make reads it itself\n" in proc.stderr, proc
+
+
+#: GNUMAKEFLAGS as make starts with it: set in the environment, or a parent's past its `--` (steward's breaker).
+GNU_SET = {
+    ("GNUMAKEFLAGS?=-j8", "", None): "",
+    ("GNUMAKEFLAGS?=-j8", "-k", None): "",
+    ("GNUMAKEFLAGS+=j3", "-k", None): "",
+    ("GNUMAKEFLAGS+=j3", None, "-k"): "",
+    ("GNUMAKEFLAGS?=-j8", None, ""): "",
+    ("GNUMAKEFLAGS+=j3", None, None): "3",
+}
+
+
+@pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
+@pytest.mark.parametrize("case", GNU_SET, ids=repr)
+def test_a_gnumakeflags_make_starts_with_is_read_as_set(shell, case):
+    word, environ, inherited = case
+    env = dict(UNDER_A_POOL)
+    if environ is not None:
+        env["GNUMAKEFLAGS"] = environ
+    if inherited is not None:
+        env["MAKEFLAGS"] += f" -- GNUMAKEFLAGS={inherited}"
+    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; printf %s "$bga_mw"'
+    out = subprocess.run([shell, "-c", script, "make", word], capture_output=True, text=True, env=env, check=True)
+    start = environ if environ is not None else inherited
+    assert out.stdout == pool_escapes.jobs_word([word], gnu_env=start) == GNU_SET[case], out
+
+
+@pytest.mark.parametrize("make", ["before 4.4", "4.4.1"])
+def test_a_gnumakeflags_conditional_is_read_only_by_a_make_that_reads_it(make, make44, tmp_path):
+    """Steward's breaker: make 4.3 sets nothing from a command-line `GNUMAKEFLAGS?=`; the relay ran at 2 under 4."""
+    real = make44 / "make"
+    if make == "before 4.4":
+        real = tmp_path / "make"
+        real.write_text("#!/bin/sh\necho 'Usage: make [options] [target] ...'\n")
+        real.chmod(0o755)
+    script = f'real="$1"; shift; . "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; printf %s "$bga_mw"'
+    out = subprocess.run(
+        ["dash", "-c", script, "make", str(real), "GNUMAKEFLAGS?=-j2"], capture_output=True, text=True, env=UNDER_A_POOL
+    )
+    assert out.stdout == {"before 4.4": "", "4.4.1": "2"}[make], out
 
 
 def _scanned(args, shell="sh"):

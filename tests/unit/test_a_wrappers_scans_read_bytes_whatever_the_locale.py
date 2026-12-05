@@ -59,6 +59,18 @@ def test_the_tool_keeps_the_locale_it_was_given(tmp_path, shell, tool, locale):
     assert out.stdout == (locale or "unset"), out
 
 
+@pytest.mark.skipif("bash" not in SHELLS, reason="this shell is not installed on the host")
+def test_an_uninstalled_locale_is_given_back_with_no_second_warning(tmp_path):
+    """Steward's breaker, round 203: bash warned again on `bga_exec`'s restore (2 stderr lines, 1 before)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "make").write_text('#!/bin/sh\nprintf "%s" "${LC_ALL-unset}"\n')
+    (bin_dir / "make").chmod(0o755)
+    env = jobserver_peak.clean_env([WRAPPERS, bin_dir]) | {"LC_ALL": "xx_YY.UTF-8"}
+    out = subprocess.run(["bash", str(WRAPPERS / "make")], capture_output=True, text=True, env=env, check=True)
+    assert out.stdout == "xx_YY.UTF-8" and out.stderr.count("setlocale") <= 1, out
+
+
 def test_every_exec_of_a_tool_gives_the_locale_back():
     """A bare `exec cmd` in `_common.sh` runs a tool under `LC_ALL=C`: only `bga_exec`'s own and `bga_fits`' probe."""
     bare = [

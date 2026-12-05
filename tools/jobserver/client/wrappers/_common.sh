@@ -12,7 +12,8 @@
 bga_lc=${LC_ALL-} bga_lc_set=${LC_ALL+1}
 LC_ALL=C
 bga_exec() {
-    if [ -n "$bga_lc_set" ]; then LC_ALL=$bga_lc; else unset LC_ALL; fi
+    # bash warns again on an uninstalled locale; the tool warns for itself.
+    if [ -n "$bga_lc_set" ]; then { LC_ALL=$bga_lc; } 2>/dev/null; else unset LC_ALL; fi
     exec "$@"
 }
 
@@ -1105,16 +1106,31 @@ bga_make_walk() {
     bga_ifs_keep
     IFS=' 	'
     for bga_v in ${MAKEFLAGS:-}; do [ "$bga_v" = -- ] || bga_base=1; break; done
+    # GNUMAKEFLAGS set in the environment, or a parent's command line past its `--`: `?=` sets nothing, `+=` appends.
+    bga_genv=${GNUMAKEFLAGS+1} bga_gpre=0 bga_past=
+    if [ -n "${GNUMAKEFLAGS:-}" ]; then bga_gpre=1; fi
+    case ${MAKEFLAGS:-} in
+        *GNUMAKEFLAGS=*)
+            for bga_v in $MAKEFLAGS; do
+                case $bga_past:$bga_v in
+                    :--) bga_past=1 ;;
+                    1:GNUMAKEFLAGS=) bga_genv=1 bga_gpre=0 ;;
+                    1:GNUMAKEFLAGS=*) bga_genv=1 bga_gpre=1 ;;
+                esac
+            done ;;
+    esac
     bga_ifs_back
     set "$bga_glob"
     bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=$bga_base bga_rn=$bga_base
-    bga_hw= bga_hwant= bga_hend= bga_hset= bga_hn=0 bga_hrn=0 bga_unread=
+    bga_hw= bga_hwant= bga_hend= bga_hset= bga_hn=$bga_gpre bga_hrn=$bga_gpre bga_unread=
+    if [ -z "$bga_emit" ]; then bga_m44=; fi
     shift
     for arg do
         i=$((i + 1))
         bga_was=$bga_want
         bga_make_word "$arg"
-        if [ "$bga_do" = k ] && [ "$bga_was" != eat ]; then bga_make_mf "$arg" "$i"; fi
+        # An option's attached value (`-Ifoo\bar=baz`) is no assignment, whatever it holds (breaker, round 203).
+        case $bga_do$bga_was:$arg in k*:-*) ;; keat:*) ;; k*) bga_make_mf "$arg" "$i" ;; esac
         case $bga_do in
             a) [ -z "$bga_emit" ] || printf '"${bga_mfa_%d-${%d}}" ' "$i" "$i" ;;
             k) [ -z "$bga_emit" ] || printf '"${%d}" ' "$i" ;;
@@ -1144,6 +1160,18 @@ bga_make_walk() {
     # UX-1711: an assignment make expands or runs may hold a -j: make is left to read it, an option's -j first.
     if [ -n "$bga_unread" ]; then bga_mw=${bga_opt:-?}; return 1; fi
     return 0
+}
+
+# bga_make_44: whether $real reads a command-line `GNUMAKEFLAGS?=` (4.4 does, 4.3 sets nothing: measured); one fork,
+# only for such a word. With no $real the scan models 4.4.1.
+bga_make_44() {
+    if [ -z "${bga_m44:-}" ]; then
+        bga_m44=1
+        if [ -n "${real:-}" ]; then
+            case $(BGA_WRAPPER_FORK="${bga_tool:-make}:$$" "$real" --help 2>/dev/null) in *jobserver-style*) ;; *) bga_m44=0 ;; esac
+        fi
+    fi
+    [ "$bga_m44" = 1 ]
 }
 
 # bga_fold_swap: the GNUMAKEFLAGS fold's state in for the MAKEFLAGS fold's, or back (UX-1710).
@@ -1198,7 +1226,7 @@ bga_make_mf() {
         :::=*) bga_op=:::= ;;
         !=*) bga_unread=${bga_unread:-$1}; return 0 ;;
         # GNUMAKEFLAGS is cleared once read, so `?=` sets it unless the environment or an earlier word did (measured).
-        \?=*) [ "$bga_nm" = GNUMAKEFLAGS ] && [ -z "${GNUMAKEFLAGS+1}" ] && [ -z "$bga_hset" ] || return 0; bga_op='?=' ;;
+        \?=*) [ "$bga_nm" = GNUMAKEFLAGS ] && [ -z "$bga_genv" ] && [ -z "$bga_hset" ] && bga_make_44 || return 0; bga_op='?=' ;;
         *) return 0 ;;
     esac
     bga_r=${bga_r#"$bga_op"}
@@ -1243,7 +1271,7 @@ bga_make_mf() {
     bga_kept=$bga_bo
     bga_fwant=$bga_want
     # A -j dropped from the front would make the next word first, read as switches (`-j8 n` as `-n`): a lone `-` leads.
-    case ${bga_rn:-0}:$bga_kept in 0:-* | 0:*=* | 0:) ;; 0:*) bga_drop=1 bga_kept="- $bga_kept" ;; esac
+    case ${bga_rn:-0}:${bga_kept%%[ 	]*} in 0:-* | 0:*=* | 0:) ;; 0:*) bga_drop=1 bga_kept="- $bga_kept" ;; esac
     if [ -n "$bga_kept" ]; then bga_rn=$((${bga_rn:-0} + 1)); fi
     if [ -n "$bga_drop" ]; then eval "bga_mfa_$bga_s5=\"\$bga_nm\$bga_op\$bga_kept\""; else eval "bga_mfa_$bga_s5=\$bga_s4"; fi
     bga_mw=$bga_s1 bga_want=$bga_s2 i=$bga_s3 bga_do=a
@@ -1440,7 +1468,8 @@ bga_run_make() {
     esac
     if [ -z "$auth" ] || [ "$bga_mode" = off ] || ! bga_trusted "$auth"; then bga_make_exec "$@"; fi
     if ! bga_make_scan "$@"; then
-        [ -z "$bga_unread" ] || echo "bga: $bga_tool: '$bga_unread' is an assignment make expands or runs: make reads it itself" >&2 || :
+        # A subshell takes a SIGPIPE from a closed stderr, not the wrapper; printf reads no escape in the word.
+        [ -z "$bga_unread" ] || (printf '%s\n' "bga: $bga_tool: '$bga_unread' is an assignment make expands or runs: make reads it itself" >&2) || :
         bga_make_exec "$@"
     fi
     case $bga_mw in

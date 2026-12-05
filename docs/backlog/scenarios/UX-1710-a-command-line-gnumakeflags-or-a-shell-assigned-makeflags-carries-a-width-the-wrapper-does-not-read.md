@@ -105,11 +105,14 @@ MAKEFLAGS+=-j8` no longer segfaults. Undone: 10, 22 and 10 of `read_and_dropped`
 Passes four to six: dropping an emptied append dodges make 4.3's re-applied -j (peak 9, none/widen) but segfaults
 4.4.1 and lets `-t`/`-k` reach sub-makes; it stays `MAKEFLAGS+=-`, two guards run make 4.4.1 (223 argvs; `-t`
 through `$(MAKE)`), drop/empty reddens 29/27. Filed: 4.3 `UX-1843`, `UX-1844`; leading blanks (3.30 s) `UX-1840`.
+Steward's breaker (7e737b80): a dropped -j led `t` as `-t` past any later `=` word (first word only now); 4.3's
+`GNUMAKEFLAGS?=` sets nothing (`--help` read once, for such a word); a GNUMAKEFLAGS from the env or a parent's `--`
+is set. Undone: 4, 1, 4+2 red. `--eval` widths: `UX-1846`.
 
 ### Deviation from the Required Fix
 
 None; GNUMAKEFLAGS in the environment is not read (measured a client of the same pool).
-`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011 -> 1016 (the three breaker passes)
+`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011 -> 1022 (the breaker passes)
 (`dev_sizes.py --adopt --force`): the GNUMAKEFLAGS fold and `_assignment`.
 
 ```text

@@ -142,23 +142,26 @@ def _assignment(word: str):
     hit = _ASSIGNED.fullmatch(word)
     if not hit or (hit[2] == "?=" and hit[1] == "MAKEFLAGS"):
         return None
-    if hit[2] == "!=" or re.search(r"[$\\\\]", hit[3]):
+    if hit[2] == "!=":
         return UNREAD
+    if re.search(r"[$\\\\]", hit[3]):
+        return hit[1], hit[2], UNREAD  # unread only where it sets anything (UX-1845)
     return hit[1], hit[2], [w for w in re.split("[ \t]+", hit[3]) if w]
 
 
-def jobs_word(args: list, inherited: bool = True) -> str:
+def jobs_word(args: list, inherited: bool = True, gnu_env: "str | None" = None) -> str:
     """The last `-j`'s value as make 4.4.1 reads `args` (`bga_make_scan`'s port): clustered short options (`-kj4`),
     a value-taking one eating the next word, a long option by its exact name or unambiguous prefix, `--` ending them;
     `unlimited` for a bare one, '' for none. A value reads as strtoul into make's unsigned int (mod 2^32, UINT_MAX past
     2^64-1); one make refuses (empty, 0, no number) ends the read, as written. With no option's -j, a command-line
     MAKEFLAGS assignment's, else GNUMAKEFLAGS' (UX-1632, UX-1710): each value split on blanks, a fold's first word with
     no `-` and no `=` read as `-word`, `+=` reading on from the words before it (from `inherited` flags for MAKEFLAGS),
-    a refused -j skipped. One `_assignment` cannot read makes it `UNREAD` unless an option's -j is found."""
+    a refused -j skipped. One `_assignment` cannot read makes it `UNREAD` unless an option's -j is found. `gnu_env`:
+    GNUMAKEFLAGS as make starts with it (the environment, or a parent's past `--`), where `?=` sets nothing."""
     found, refused, assigned = _read(args, True)
     if refused:
         return found
-    folds: dict = {"MAKEFLAGS": None, "GNUMAKEFLAGS": None}
+    folds: dict = {"MAKEFLAGS": None, "GNUMAKEFLAGS": None if gnu_env is None else ["-k"] * bool(gnu_env.strip())}
     unread = False
     for word in assigned:
         hit = _assignment(word)
@@ -168,6 +171,9 @@ def jobs_word(args: list, inherited: bool = True) -> str:
         name, op, value = hit
         if op == "?=" and folds[name] is not None:
             continue  # set by an earlier word: `?=` sets nothing
+        if value == UNREAD:
+            unread = True
+            continue
         fold = folds[name]
         if fold is None:
             fold = ["-k"] if inherited and name == "MAKEFLAGS" else []  # a word the inherited flags hold

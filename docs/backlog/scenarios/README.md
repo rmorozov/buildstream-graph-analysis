@@ -83,7 +83,8 @@ task file, which is the only place it ever lived twice.
 | UX-1841 | [a MAKEFLAGS append after a value make keeps whole is read as if make regenerated it](UX-1841-a-makeflags-append-after-a-value-make-keeps-whole-is-read-as-if-make-regenerated-it.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1842 | [bga_json in bash drops a \001 or \177 under a caller's IFS or a later locale](UX-1842-bga-json-in-bash-drops-a-001-or-177-under-a-callers-ifs-or-a-later-locale.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1843 | [make 4.3 re-applies its inherited width past a kept MAKEFLAGS append, outside the relay](UX-1843-make-4-3-re-applies-its-inherited-width-past-a-kept-makeflags-append-outside-the-relay.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1844 | [an emptied MAKEFLAGS override hides the pool's auth from sub-makes](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1844 | [an emptied MAKEFLAGS override hides the pool's auth from sub-makes](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1846 | [an eval option carries a MAKEFLAGS width the scan never reads](UX-1846-an-eval-option-carries-a-makeflags-width-the-scan-never-reads.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1860 | [a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes](UX-1860-a-process-that-leaves-by-exit-writes-no-end.md) | capture | Medium | R1, R2 | 🔴 Not Started |
 | UX-1861 | [a wrapper's record never closes once it execs the static `bga-token`](UX-1861-a-wrappers-record-never-closes-once-it-execs-bga-token.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1862 | [under the default `fd` auth a wrapped link in a non-`+` recipe runs on the implicit token](UX-1862-under-fd-auth-a-wrapped-link-runs-on-the-implicit-token.md) | capture | High | R5, R1 | 🔴 Not Started |

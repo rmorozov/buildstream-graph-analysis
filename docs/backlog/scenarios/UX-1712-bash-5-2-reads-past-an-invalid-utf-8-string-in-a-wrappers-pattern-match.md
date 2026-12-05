@@ -70,6 +70,12 @@ it) and execs. Every `exec` of a tool became `bga_exec`; the guard reads the fil
 | A2 | `bga_exec`'s restore dropped | 2 (`set` under make and ld.lld) |
 | A3 | `bga_launch`'s `bga_exec` back to a bare `exec` | 1 (`test_every_exec_of_a_tool_gives_the_locale_back`) |
 
+### The steward's breaker on the catch-up (7e737b80)
+
+bash as `sh` with an uninstalled `LC_ALL` warned a second time at `bga_exec`'s restore (2 lines; 1 before): the
+restore is `{ LC_ALL=$bga_lc; } 2>/dev/null`. `test_an_uninstalled_locale_is_given_back_with_no_second_warning`
+reddens with it undone.
+
 ### Deviation from the Required Fix
 
 None.

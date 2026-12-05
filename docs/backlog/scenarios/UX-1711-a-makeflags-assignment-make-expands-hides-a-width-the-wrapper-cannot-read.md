@@ -74,6 +74,14 @@ UNREAD rows (10), dash and bash: the wrapper and jobs_word agree
 | A1 | the name's `$`/`\` branch dropped | 2 of `left_to_make or cannot_read` (`MAKE$(E)FLAGS=-j8`, dash and bash) |
 | A2 | the value's `$`/`\` branch dropped | 4 of `left_to_make or cannot_read` (`-x` stops at the first) |
 
+### The steward's breaker on the catch-up (7e737b80)
+
+`make -j8 '-Ifoo\bar=baz'` peaked 8 under 4 (10/10; main 4): an option's attached value was read as an expanded
+assignment. Only a non-option word is now an assignment. The notice took SIGPIPE on a closed stderr (rc -13) and
+dash's `echo` read `\c` in the word: it is a subshell's `printf '%s'` now. `jobs_word` reads a `$` value only where
+the assignment sets anything (`UX-1845`, Codex). Undone: 4 of `read_and_dropped`; the closed-stderr and notice
+guards red; `UX-1845`'s two 10 and 2.
+
 ### Deviation from the Required Fix
 
 `+=` already read on from the inherited flags in make 4.4.1 as measured; the fix models make's order (inherited

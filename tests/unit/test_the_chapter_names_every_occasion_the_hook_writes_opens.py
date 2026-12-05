@@ -57,3 +57,13 @@ def test_every_wrapped_exec_is_named():
     sentence = _sentence()
     missing = [name for name in wrapped if f"`{name}`" not in sentence]
     assert not missing, f"the chapter's sentence does not name the wrapped {missing}"
+
+
+def test_an_exec_and_a_full_window_empty_it():
+    """Before an exec and on a full window the write goes through `flush_open_window`, which empties the window;
+    the destructor alone writes the record directly."""
+    source = HOOK.read_text()
+    assert set(_callers(source, "flush_open_window")) == {"record_open", "write_opens_before_exec"}
+    assert set(_callers(source, "write_open_record")) == {"flush_open_window", "bst_trace_end"}
+    sentence = _sentence()
+    assert "empty the window" in sentence and "fork or vfork child" in sentence

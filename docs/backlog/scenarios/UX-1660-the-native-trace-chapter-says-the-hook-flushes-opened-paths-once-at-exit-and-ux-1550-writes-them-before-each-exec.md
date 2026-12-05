@@ -82,6 +82,15 @@ Item 4 names the three occasions and the six wrapped `exec*` calls. The guard re
 | M3 | `execv` dropped from the sentence | 1 of 2 |
 | M4 | "before an exec" reworded | 1 of 2 |
 
+### Breaker (round 200)
+
+Reproduced with the hook built here: a fork child that opens then execs (`bash -c "/bin/true > F; :"`, `dash -c`,
+C `fork`+`open`+`execl`) records neither F nor its opens, since `write_opens_before_exec` writes only when
+`getpid() == g_pid`, set once in the constructor. The sentence said every image's opens arrive; it now says a fork
+or vfork child's are not recorded. A mutant writing `write_open_record()` before an exec (no emptying, so a failed
+exec writes twice) passed; a third test now reads that the exec and full-window writes go through
+`flush_open_window` and the destructor alone writes directly. M5 (that mutant) reddens 1 of 3.
+
 ### Deviation from the Required Fix
 
 The guard reads `write_open_record` call sites as well: the destructor writes through it, never through

@@ -1,6 +1,10 @@
 """UX-1539: `python3 -m tests.jobserver_harness FIRST LAST` is the round's seed figure from the tree - it prints the red
 count, each red seed, and the rows kept out of the walk by name, and exits 1 on any red seed."""
 
+import pathlib
+import subprocess
+import sys
+
 import pytest
 
 from tests import jobserver_harness
@@ -38,3 +42,18 @@ def test_a_released_row_leaves_the_exclusion(capsys):
     row = sorted(Harness.kept_out)[0]
     jobserver_harness.main(["0", "1", "--release", row])
     assert row not in capsys.readouterr().out.split("kept out by signature:")[1]
+
+
+def test_the_process_exit_status_is_mains():
+    """A shell or CI step reads the status, not `main`'s return: seed 53 reds with UX-1880 released (round 205)."""
+    run = subprocess.run(
+        [sys.executable, "-m", "tests.jobserver_harness", "53", "54", "--release", "UX-1880"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=pathlib.Path(__file__).resolve().parents[2],
+        timeout=120,
+    )
+    red = int(run.stdout.split(" red of ")[0])
+    assert red, f"seed 53 no longer reds with UX-1880 released: pick a red seed for this guard\n{run.stdout}"
+    assert run.returncode == 1, run.stdout + run.stderr

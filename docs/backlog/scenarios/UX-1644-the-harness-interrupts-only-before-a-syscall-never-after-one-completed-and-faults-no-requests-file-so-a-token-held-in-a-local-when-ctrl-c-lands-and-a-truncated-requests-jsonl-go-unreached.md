@@ -107,3 +107,7 @@ and the harness's stop runs on another thread (row 3 above). (3) `_readable` rea
 1000, `admission proxy holds a token no shim will read`). (4) Each keep-out holds only a drain read whose fd holds
 bytes, so the empty ones land (`stop interrupt after` 211, not 61). (5) The two rows are in `README.md`'s index, as
 the brief directed.
+
+**Review (round 205 verifier and breaker):** after-writes land rarely (0 of 12 write-site interrupts over seeds 0-999)
+and, like the open-site requests route, survive their removal: `UX-1882`. A before-interrupt still lands inside
+`_send_home`: `UX-1883`. A requests regrow carries fillers only: `UX-1884`.

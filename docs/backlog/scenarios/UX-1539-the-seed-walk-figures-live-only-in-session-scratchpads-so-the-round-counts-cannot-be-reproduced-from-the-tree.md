@@ -61,13 +61,14 @@ kept out by signature: none
 1
 ```
 
-### Mutations verified red and reverted (3)
+### Mutations verified red and reverted (4)
 
 | # | mutation | reddened |
 |---|---|---|
 | 1 | drop the `kept out by signature` line | `test_a_green_range_exits_0_and_names_every_row_kept_out`, `test_a_released_row_leaves_the_exclusion` |
 | 2 | `main` returns 0 on a red seed | `test_a_red_seed_is_printed_and_exits_1` |
 | 3 | `--release` no longer removes the row | `test_a_released_row_leaves_the_exclusion` |
+| 4 | `__main__` drops `sys.exit` (the verifier's survivor) | `test_the_process_exit_status_is_mains` |
 
 ### Deviation
 

@@ -87,6 +87,9 @@ task file, which is the only place it ever lived twice.
 | UX-1770 | [a kept capture is re-derived by a job that can read its artifact](UX-1770-a-kept-capture-is-re-derived-by-a-job-that-can-read-its-artifact.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1880 | [a SIGINT after admission's stop drain read returned loses the tokens it read](UX-1880-a-sigint-after-admissions-stop-drain-read-returned-loses-the-tokens-it-read.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1881 | [a SIGINT after the broker's stop drain read returned loses the proxy's tokens](UX-1881-a-sigint-after-the-brokers-stop-drain-read-returned-loses-the-proxys-tokens.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1882 | [the harness's after-write interrupt and its open-site requests fault have no guard that reds when removed](UX-1882-the-harness-s-after-write-interrupt-and-its-open-site-requests-fault-have-no-guard-that-reds-when-removed.md) | guards | Low | R5 | 🔴 Not Started |
+| UX-1883 | [the harness lands a before-write interrupt inside `_send_home`, where production defers the signal past the booking](UX-1883-the-harness-lands-a-before-write-interrupt-inside-send-home-where-production-defers-the-signal-past-the-booking.md) | guards | Low | R5 | 🔴 Not Started |
+| UX-1884 | [the harness regrows requests.jsonl with fillers only, never a real request row past the reader's offset](UX-1884-the-harness-regrows-requests-jsonl-with-fillers-only-never-a-real-request-row-past-the-readers-offset.md) | guards | Low | R5 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

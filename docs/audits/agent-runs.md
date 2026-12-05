@@ -1234,8 +1234,16 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 196 | breaker | sonnet-5-5 | UX-1600, UX-1643 | 47207 | 13 | 170 s | unknown | one cheap pass found 2 (UX-1600 plain-vs-raw collision; a planted link read 4999 erased); both fixed, one hazard noted | — |
 | 196 | researcher | sonnet-5-5 | architecture review 45 (effort high) | unknown | unknown | unknown | unknown | five rows filed, UX-1724..UX-1728, nothing fixed; UX-1659..UX-1661, UX-1592..UX-1595 and UX-1495 still open | tokens not read from a meter; the 27 closes were found by diffing the closed ids against review 44's commit, 9 of them outside the 18 the brief named (round 185, the DTLTO lane, UX-1670) |
 | 197 | breaker | opus-5-5 | UX-1613 UX-1620 cheap pass on the lane's own diff (effort medium) | 38k | 9 | 1.9 m | unknown | 2 failures reproduced, both fixed in the UX-1613 commit | the vfork grandchild of an unowned fork child took the shared page |
+| 198 | session | unknown | UX-1630 UX-1666 UX-1668 judgement rows, the round's own thread | unknown | unknown | unknown | unknown | three rows closed (UX-1630 on Ruslan's 2026-12-05 call); UX-1712..UX-1714 filed | the brief gave no figures for the session's own work; a question to the session, not a count |
+| 198 | breaker | unknown | round 198 diff | 55969 | 22 | 29.1 m | unknown | 1 HIGH reproduced (dash bga_rsp superlinear in token count, local names at the hash-chain tail); answered in 658507e9 | — |
+| 198 | breaker | unknown | round 198 re-run on 658507e9 | 38227 | 12 | 6.0 m | unknown | 0 new failures; 1 pre-existing finding filed as UX-1713 | — |
+| 198 | verifier | sonnet-5-5 | UX-1630 verifier (effort high) | 73560 | 45 | 17.2 m | unknown | 2 holds (lint MD032 x2 and ruff format; undeclared skip reason), answered in 48be1598 | — |
+| 198 | verifier | haiku-5-5 | UX-1630 verifier, blind (effort high) | 104791 | 35 | 23.8 m | unknown | hold: tab-dense json quadratic, the stated deviation, filed UX-1714; missing end-special case, added in 7dc83a64 | — |
+| 198 | closer | haiku-5-5 | round 198 close (UX-1630 UX-1666 UX-1668) | unknown | unknown | unknown | unknown | no rows moved; ledger rows, round 198 document, register and history written | the closer's own figures were not in the brief; a question to the session |
+| 199 | breaker | sonnet-5-5 | UX-1498 1500 1407 1684 breaker (effort medium) | 32k | 9 | 1.0 m | unknown | 7 hook bypasses, 5 fixed; two-part versions filed UX-1760 | no gh credentials, so decide() only with a stub |
 | 200 | breaker | opus-5-5 | docs lane breaker pass, UX-1442..UX-1661 (nine rows) | 245k | 72 | 14.1 m | $3.10 | 2 wrong docs, 4 weak guards reproduced; all answered; its fork-child find is UX-1613's, on #384 | 5 of 9 docs guards compared words, not behaviour; two mutants were caught only by older behaviour tests |
 | 200 | researcher | sonnet-5-5 | architecture review 46 (effort high) | 146k | 108 | 7.3 m | $1.78 | four rows filed, UX-1753..UX-1756, nothing fixed; round 200's nine docs rows hold | a row's round is found by grepping round-*.md, three came back empty; the findings guard's 8 of 43 showed only when run |
+| 201 | breaker | sonnet-5-5 | UX-1376 UX-1496 UX-1681 UX-1688 cheap pass on the lane's own diff (effort medium) | 37778 | 15 | 105 s | unknown | 3 failures reproduced; 2 fixed (a bst's own 143 read as an interrupt, a mistyped samples path), 1 noted | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1248,7 +1256,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand two hundred and fourteen rows already say: a researcher that reads a document
+What the one thousand two hundred and twenty-two rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

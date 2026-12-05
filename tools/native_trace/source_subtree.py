@@ -86,7 +86,7 @@ class SubtreeCost:
         if binary not in _GCC_PROPER and "clang" not in binary:
             return
         element = record.get("element")
-        words = (record.get("cmd") or "").split()
+        words = record.get("argv_words") or (record.get("cmd") or "").split()  # UX-1771
         if not element:
             return
         sandbox = record.get("invocation") or element

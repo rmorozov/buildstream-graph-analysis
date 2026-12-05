@@ -243,3 +243,26 @@ def test_a_hook_argv_cut_with_a_spine_partner_is_counted_under_argv_cut(tmp_path
     _check(block, report)
     assert block["unkeyed"]["argv_cut"] == 1 and block["unkeyed"]["cpu_us"] == 2_000_000
     assert [(r["subtree"], r["cpu_us"]) for r in block["depth_1"]] == [(".", 1_000_000)]
+
+
+def test_a_framed_input_with_a_space_keeps_its_directory(tmp_path):
+    """UX-1771: the hook frames `lib space` as `lib\\x20space`; the display string's split would cut it in two."""
+    report = _report(
+        tmp_path,
+        [
+            (_proper(r"/src/llvm/lib\x20space/a.cpp"), 2.0, {"argv": "whole"}),
+            (_proper("/src/llvm/lib/b.cpp"), 1.0),
+        ],
+    )
+    block = report["compile_cost_by_subtree"][EL]
+    _check(block, report)
+    assert block["unkeyed"]["cpu_us"] == 0
+    assert [(r["subtree"], r["cpu_us"]) for r in block["depth_1"]] == [("lib space", 2_000_000), ("lib", 1_000_000)]
+
+
+def test_a_spine_partner_takes_the_hooks_decoded_words(tmp_path):
+    spaced = _proper(r"/src/llvm/lib\x20space/a.cpp")
+    report = _pair(tmp_path, spaced, _proper("/src/llvm/lib space/a.cpp"), "whole")
+    block = report["compile_cost_by_subtree"][EL]
+    _check(block, report)
+    assert block["unkeyed"]["cpu_us"] == 0

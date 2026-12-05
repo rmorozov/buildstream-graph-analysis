@@ -62,9 +62,8 @@ def test_result_is_sorted():
 
 
 def test_runtime_edges_do_not_propagate_a_rebuild():
-    """`UX-52`'s rule applied to a second consumer: a runtime-only
-    dependent does not need its dependency staged at build time, so
-    deleting the dependency cannot force it to rebuild."""
+    """A runtime-only dependent's cache key does not cover the
+    dependency, so deleting the dependency cannot force it to rebuild."""
     graph = _graph(["lib.bst", "app.bst"], [("lib.bst", "app.bst", "runtime")])
 
     assert rebuild_set(graph, ["lib.bst"]) == ["lib.bst"]
@@ -80,6 +79,47 @@ def test_runtime_dependent_still_propagates_via_its_own_build_edges():
     )
 
     assert rebuild_set(graph, ["app.bst"]) == ["app.bst", "top.bst"]
+
+
+def test_a_runtime_edge_under_a_build_edge_rebuilds_the_build_dependent():
+    """`UX-1688`: `lib` is in `app`'s runtime closure, which `top` stages, so `top`'s key covers it."""
+    graph = _graph(
+        ["lib.bst", "app.bst", "top.bst"],
+        [
+            ("lib.bst", "app.bst", "runtime"),
+            ("app.bst", "top.bst", "build"),
+        ],
+    )
+
+    assert rebuild_set(graph, ["lib.bst"]) == ["lib.bst", "top.bst"]
+
+
+def test_a_runtime_chain_under_a_build_edge_is_followed_to_its_end():
+    graph = _graph(
+        ["lib.bst", "mid.bst", "app.bst", "top.bst", "above.bst", "side.bst"],
+        [
+            ("lib.bst", "mid.bst", "runtime"),
+            ("mid.bst", "app.bst", "runtime"),
+            ("app.bst", "top.bst", "build"),
+            ("top.bst", "above.bst", "build"),
+            ("top.bst", "side.bst", "runtime"),
+        ],
+    )
+
+    assert rebuild_set(graph, ["lib.bst"]) == ["above.bst", "lib.bst", "top.bst"]
+
+
+def test_a_build_edge_then_a_runtime_edge_then_a_build_edge():
+    graph = _graph(
+        ["cut.bst", "a.bst", "b.bst", "c.bst"],
+        [
+            ("cut.bst", "a.bst", "build"),
+            ("a.bst", "b.bst", "runtime"),
+            ("b.bst", "c.bst", "build"),
+        ],
+    )
+
+    assert rebuild_set(graph, ["cut.bst"]) == ["a.bst", "c.bst", "cut.bst"]
 
 
 def test_diamond_is_not_double_counted():

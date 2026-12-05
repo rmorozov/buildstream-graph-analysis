@@ -1050,9 +1050,26 @@ static int window_state(void) {
 }
 
 /* A take in progress empties the window: record once it is new. Bounded, since a taker can be killed mid-take. */
+#define TAKE_PATIENCE 0.1 /* seconds: time, not yields, so a live taker under load is never released */
+
+static int took_too_long(double *since) {
+    if (*since == 0) {
+        *since = monotonic_seconds();
+        return 0;
+    }
+    return monotonic_seconds() - *since > TAKE_PATIENCE;
+}
+
 static void wait_out_a_take(void) {
-    for (int spin = 0; spin < 10000 && window_state() == WINDOW_TAKING; spin++) {
+    double since = 0;
+    int stale = 0;
+    while (window_state() == WINDOW_TAKING && !(stale = took_too_long(&since))) {
         sched_yield();
+    }
+    if (stale) { /* a taker killed mid-take, or a latch a fork copied: released, so a wait is paid once */
+        int held = g_mark != NULL ? WINDOW_TAKING : 1;
+        __atomic_compare_exchange_n(g_mark != NULL ? (int *)&g_mark[MARK_WINDOW] : &g_taking, &held,
+                                    g_mark != NULL ? WINDOW_COPIED : 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
     }
 }
 
@@ -1081,9 +1098,9 @@ static pid_t taker_identity(void) {
 
 static int claim_window(pid_t *who) {
     if (g_mark != NULL) {
-        for (int spin = 0;; spin++) {
+        for (double since = 0;;) {
             int seen = __atomic_load_n(&g_mark[MARK_WINDOW], __ATOMIC_ACQUIRE);
-            if (seen == WINDOW_TAKING && spin < 10000) {
+            if (seen == WINDOW_TAKING && !took_too_long(&since)) {
                 sched_yield();
                 continue;
             }

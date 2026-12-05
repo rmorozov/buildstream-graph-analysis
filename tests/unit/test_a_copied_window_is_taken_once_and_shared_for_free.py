@@ -25,6 +25,7 @@ PROGRAM_C = r"""
 #include <linux/seccomp.h>
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,7 @@ PROGRAM_C = r"""
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 static void o(const char *p) { int fd = open(p, O_RDONLY); if (fd >= 0) close(fd); }
 static void leave(int code) { syscall(SYS_exit_group, code); } /* past the hook's _exit, which may ask getpid */
@@ -60,6 +62,28 @@ static void *vforker(void *a) {
     return a;
 }
 static int one(void *a) { o("c1"); return a != NULL; }
+static volatile int stalled;
+static void stall(int sig) { stalled = sig; for (;;) pause(); }
+static int stalls(void *a) { /* traps on kcmp, mid-take with the latch held, and stays there */
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_kcmp, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog p = {sizeof(f) / sizeof(f[0]), f};
+    signal(SIGSYS, stall);
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p)) leave(3);
+    o("c1");
+    return a != NULL;
+}
+static pid_t staller_pid;
+static void *staller(void *a) {
+    static char cstk[65536];
+    staller_pid = clone(stalls, cstk + sizeof(cstk), CLONE_VM | SIGCHLD, NULL);
+    waitpid(staller_pid, NULL, 0);
+    return a;
+}
 static int p1[2], p2[2];
 static int stay(void *a) { /* reads EOF once its creator has exec'd, then opens in the memory it alone runs in */
     char b;
@@ -131,6 +155,24 @@ int main(int argc, char **argv) {
         dup2(p2[0], 0);
         execl("/bin/cat", "cat", (char *)NULL);
         return 127;
+    }
+    if (!strcmp(mode, "stalltake")) { /* fork while a CLONE_VM child holds the take */
+        pthread_t t; /* the child shares that thread's TLS, so its guard, never the forking thread's */
+        pthread_create(&t, NULL, staller, NULL);
+        while (!stalled) usleep(100);
+        pid_t f = fork();
+        if (f == 0) {
+            struct timespec t0, t1;
+            o("c2"); /* the one wait */
+            clock_gettime(CLOCK_MONOTONIC, &t0);
+            for (int i = 0; i < 50; i++) o("c2");
+            clock_gettime(CLOCK_MONOTONIC, &t1);
+            printf("ms=%ld\n", (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000);
+            exit(0);
+        }
+        waitpid(f, &status, 0);
+        kill(staller_pid, SIGKILL);
+        pthread_join(t, NULL);
     }
     if (!strcmp(mode, "cloneret")) { /* a fresh fork child's CLONE_VM child opens c1 and returns, past `_exit` */
         pid_t f = fork();
@@ -246,3 +288,14 @@ def test_a_fork_child_writes_the_window_its_clone_vm_child_took_and_left_by_retu
     _kind, hook, program = built
     _run_, opens = _run(hook, [program, "cloneret"], tmp_path)
     assert {str(tmp_path / "c1"), str(tmp_path / "c2")} <= set(opens["paths"]), sorted(opens["paths"])
+
+
+def test_a_fork_child_of_a_stalled_take_waits_for_it_once(tmp_path_factory, tmp_path):
+    """The pid-only latch, copied held into a fork child: it waits once, then 50 opens wait not at all."""
+    if not KCMP:
+        pytest.skip("kcmp does not answer on this host")
+    hook, program = _build(tmp_path_factory.mktemp("stall"), BUILDS["pid-only"])
+    if _run(hook, [program, "probe"], tmp_path)[0].returncode != 0:
+        pytest.skip(NO_SECCOMP)
+    run, _opens = _run(hook, [program, "stalltake"], tmp_path)
+    assert run.returncode == 0 and int(re.search(r"ms=(\d+)", run.stdout).group(1)) < 1000, run

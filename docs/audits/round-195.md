@@ -49,7 +49,7 @@ The breaker ran once on the round (opus, medium). It filed `UX-1723` from its fi
 read fails lets the controller book a dead holder as outstanding and read balanced (walk seed 12444, schedule
 `brk/test_zz_brk_eio.py`). The controller is not touched by this round; `UX-1723` is pre-existing.
 
-Breaker finding 1 is not recorded in the round's rows or in the tree at close. It is open for the session to name.
+Breaker finding 1 was UX-1586's own gap: `balanced` compared vault + outstanding with the ceiling, so a 1-token paid hold, or a pool seeded below its ceiling, still read balanced. Answered in `6cdf0101` (the verdict compares with the pool), the same hold the track-B verifier raised.
 
 ## Filed
 
@@ -71,8 +71,8 @@ Not run at this close. The gate is the session's (fixing guide §7a, step 7).
 
 ## Deviations
 
-- Round 192 has a ledger row (a researcher, architecture review 44) and no round document. Round 195 has its own
-  document. `tests/unit/test_a_run_is_priced.py` reds on 192 for that reason; it is not this round's to write.
+- Round 192 has a ledger row (a researcher, architecture review 44) and no round document; once 195 is the
+  newest, `tests/unit/test_a_run_is_priced.py` reads 192 as owed one. Waived in `NO_DOCUMENT_WAIVER` until its owner writes it.
 
 ## Agents
 
@@ -86,5 +86,5 @@ session's own; tool calls, wall clock and cost are `unknown`.
 | verifier | opus | high | track A: `UX-1581`, `UX-1582`, `UX-1720` | HOLD, answered | 117,380 |
 | implementer | opus | high | track B: `UX-1583`, `UX-1584`, `UX-1585`, `UX-1586` (three sittings) | complete; holds answered | 325,534; 374,685; 205,821 |
 | verifier | opus | high | track B: `UX-1583`..`UX-1586` | HOLD, answered | 202,434 |
-| breaker | opus | medium | the round; `UX-1723` filed | finding 2 filed; finding 1 open | 141,676 |
+| breaker | opus | medium | the round; `UX-1723` filed | finding 1 answered in `6cdf0101`; finding 2 filed | 141,676 |
 | closer | haiku | medium | round 195 close | rows moved, ledger rows, this document | unmetered |

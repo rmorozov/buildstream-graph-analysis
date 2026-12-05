@@ -523,6 +523,14 @@ ASSIGNED = {
     ("\nMAKEFLAGS=-j8",): ("8", "[MAKEFLAGS=]"),
     ("\v\fGNUMAKEFLAGS=-j8",): ("8", "[GNUMAKEFLAGS=]"),
     ("MAKEFLAGS?=-j$(N)",): ("", "[MAKEFLAGS?=-j$(N)]"),
+    # The breaker on that fix: isspace after the name and after the operator; `--` keeps a `+=` value's first word.
+    ("MAKEFLAGS \v=-j8",): ("8", "[MAKEFLAGS=]"),
+    ("MAKEFLAGS \n+=-j8",): ("8", ""),
+    ("GNUMAKEFLAGS \r=-j8",): ("8", "[GNUMAKEFLAGS=]"),
+    ("MAKEFLAGS+=\v-j8",): ("8", ""),
+    ("GNUMAKEFLAGS=-k", "GNUMAKEFLAGS+=\n-j8"): ("8", "[GNUMAKEFLAGS=-k]"),
+    ("GNUMAKEFLAGS=-j3", "MAKEFLAGS=\v-- -j8"): ("3", "[GNUMAKEFLAGS=][MAKEFLAGS=\v-- -j8]"),
+    ("MAKEFLAGS=--", "MAKEFLAGS+=j8"): ("", "[MAKEFLAGS=--][MAKEFLAGS+=j8]"),
 }
 #: The wrapper's own condition: an inherited auth, and no GNUMAKEFLAGS in the environment.
 UNDER_A_POOL = {k: v for k, v in os.environ.items() if k != "GNUMAKEFLAGS"} | {"MAKEFLAGS": " --jobserver-auth=fifo:/x"}

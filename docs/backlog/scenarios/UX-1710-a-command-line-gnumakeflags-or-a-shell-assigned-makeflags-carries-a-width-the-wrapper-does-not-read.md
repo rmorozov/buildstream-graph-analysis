@@ -92,13 +92,19 @@ in dash: a word naming neither now returns first, `bga_base` reads one IFS field
 | B4-B5 | the `*MAKEFLAGS*` gate dropped; `bga_base`'s strip restored | 1 of `leading_blanks` each |
 | B6-B8 | `jobs_word`'s `?=`, `[ \t]*` lead, GNUMAKEFLAGS `--` | 4, 4, 2 of `read_and_dropped` |
 
+The breaker on that fix (c7b7784dc): isspace after the name or the operator (`MAKEFLAGS \v=-j8`,
+`MAKEFLAGS+=\v-j8`: peak 8 under a pool of 4) and `GNUMAKEFLAGS=-j3 MAKEFLAGS=\v-- -j8` (relayed 8) are now
+`ASSIGNED` rows; `jobs_word` keeps a `+=` value's first word after any earlier word, as the wrapper does. Each fix
+undone reddens 6, 6, 6, 6 and 2 of `read_and_dropped`. Over-read after `--`: `UX-1841`; bga_json under a caller's
+IFS or later locale: `UX-1842`.
+
 Still quadratic, as on base: leading blanks before a MAKEFLAGS name (100000: 3.30 s CPU, 25000: 0.20 s) -
 `UX-1840`.
 
 ### Deviation from the Required Fix
 
 None; GNUMAKEFLAGS in the environment is not read (measured a client of the same pool).
-`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011 -> 1014 (the breaker's three)
+`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011 -> 1015 (the breakers' four)
 (`dev_sizes.py --adopt --force`): the GNUMAKEFLAGS fold and `_assignment`.
 
 ```text

@@ -10,7 +10,7 @@
 `${1#"${1%%[![:space:]]*}"}`; dash's `#` tries every prefix against the literal, so a word of n blanks then
 `MAKEFLAGS=-j8` costs n^2. `bga_make_scan` under dash, CPU of the child: 25000 blanks 0.204 s, 100000 blanks
 3.304 s (x16 per 4x). The same strip ran on every `=` word before round 203, which gated it to words naming
-MAKEFLAGS; the blanks between the name and the operator have the same shape.
+MAKEFLAGS; the isspace runs between the name and the operator, and before the value, have the same shape.
 
 ## Decomposition
 

@@ -1188,7 +1188,8 @@ bga_make_mf() {
         *) return 0 ;;
     esac
     bga_r=${bga_r#"$bga_nm"}
-    bga_r=${bga_r#"${bga_r%%[!\ \	]*}"}
+    # make skips every isspace byte after a name and after its operator (breaker on the fix, round 203).
+    bga_r=${bga_r#"${bga_r%%[![:space:]]*}"}
     case $bga_r in
         =*) bga_op== ;;
         +=*) bga_op=+= ;;
@@ -1201,6 +1202,7 @@ bga_make_mf() {
         *) return 0 ;;
     esac
     bga_r=${bga_r#"$bga_op"}
+    bga_r=${bga_r#"${bga_r%%[![:space:]]*}"}
     case $bga_r in *[\$\\]*) bga_unread=${bga_unread:-$1}; return 0 ;; esac
     if [ "$bga_nm" = GNUMAKEFLAGS ]; then bga_fold_swap; fi
     bga_s1=$bga_mw bga_s2=$bga_want bga_s3=$i bga_s4=$1 bga_s5=$2

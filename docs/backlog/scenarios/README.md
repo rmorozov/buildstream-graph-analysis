@@ -74,7 +74,6 @@ task file, which is the only place it ever lived twice.
 | UX-1681 | [a published capture keeps its raw trace long enough to re-derive a tracer-side instrument](UX-1681-a-capture-keeps-its-raw-trace-long-enough-to-re-derive-an-instrument.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1682 | [a non-finite hook timestamp aborts the native report](UX-1682-a-non-finite-hook-timestamp-aborts-the-native-report.md) | capture | Medium | — | 🔴 Not Started |
 | UX-1683 | [a spine cmdline cut at 4095 bytes carries no argv=cut marker](UX-1683-a-spine-cmdline-cut-at-4095-bytes-carries-no-argv-cut-marker.md) | capture | Medium | — | 🔴 Not Started |
-| UX-1684 | [the touching map never selects the findings say-each-thing-once guard](UX-1684-the-touching-map-never-selects-the-findings-say-each-thing-once-guard.md) | guards | Medium | — | 🔴 Not Started |
 | UX-1685 | [the viewer has no marker for compare's host_speed and different_work verdicts](UX-1685-the-viewer-has-no-marker-for-compares-host-speed-and-different-work-verdicts.md) | viewer | Low | — | 🔴 Not Started |
 | UX-1686 | [the capacity-hint test builds its pool by hand, so it can drift from the cli's](UX-1686-the-capacity-hint-test-builds-its-pool-by-hand.md) | guards | Low | — | 🔴 Not Started |
 | UX-1687 | [a killed in-driver clang stays open, and a reused pid's -cc1 child drops it from the count](UX-1687-a-killed-in-driver-clang-stays-open-and-a-reused-pid-drops-it.md) | capture | Low | — | 🔴 Not Started |

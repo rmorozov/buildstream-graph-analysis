@@ -66,7 +66,7 @@ gh pr merge '#361'                               -> 2
 gh pr merge --squash                             -> 2
 gh pr merge -R bst-perf-tools/bga-bench 361      -> 0
 $ python3 -m pytest -q -p no:xdist tests/unit/test_a_merge_waits_for_codex.py
-81 passed
+86 passed
 ```
 
 A number, `#n` or a pull URL is checked like the REST merge; a branch or no operand is refused until it names
@@ -81,10 +81,11 @@ anywhere after it. Its third pass passed `env -u X gh ...`, `timeout --signal=TE
 `--body --disable-auto`, and refused `printf bash -c '...'`: wrapper options, the body value and the shell's
 position are parsed now. The boundary is the listed wrappers; `codex-reviews.md` says so. Its fourth pass: a
 compound command checked only its first merge (true of two REST merges on main too), and `--help` was refused;
-every target is checked now, and help passes. Still passed: a backtick span (a commit message quotes them),
+every target is checked now, and help passes. Its fifth: `bash -lc` - a shell's option cluster
+is read for `c` now. Still passed: a backtick span (a commit message quotes them),
 `x=gh; $x`, an alias, and `gh api graphql`'s `mergePullRequest`.
 
-### Mutations verified red and reverted (14)
+### Mutations verified red and reverted (15)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -102,6 +103,7 @@ every target is checked now, and help passes. Still passed: a backtick span (a c
 | D3 | wrapper options take no value | 2 of 78 |
 | E1 | only the first target checked | 1 of 81 |
 | E2 | `--help` read as a merge | 2 of 81 |
+| F1 | only a standalone `-c` read | 1 of 86 |
 
 ### Deviation from the Required Fix
 

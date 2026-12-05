@@ -10,6 +10,7 @@ in the command, or in the environment - a review that never started is
 recorded as blocked and the PR proceeds (`codex-reviews.md`).
 """
 
+import itertools
 import json
 import os
 import pathlib
@@ -61,9 +62,12 @@ def _inner_command(words):
     name = words[at].rsplit("/", 1)[-1]
     if name == "eval":
         return " ".join(words[at + 1 :])
-    if name in ("sh", "bash", "dash", "zsh") and "-c" in words[at + 1 : at + 3]:
-        c = words.index("-c", at + 1)
-        return words[c + 1] if c + 1 < len(words) else None
+    if name not in ("sh", "bash", "dash", "zsh"):
+        return None
+    options = list(itertools.takewhile(lambda w: w.startswith("-"), words[at + 1 :]))
+    if any(not o.startswith("--") and "c" in o[1:] for o in options):  # `-c`, `-lc`, `-ec`
+        after = at + 1 + len(options)
+        return words[after] if after < len(words) else None
     return None
 
 

@@ -43,6 +43,8 @@ MERGES = (
     "timeout -s TERM -k 5 60 gh pr merge 362",
     "env GH_DEBUG=1 gh pr merge 362",
     "gh pr merge 362 --squash --body --disable-auto",
+    "bash -lc 'gh pr merge 362 --squash'",
+    "sh -e -c 'gh pr merge 362'",
     "bash -c 'gh pr merge 362 --squash'",
     "eval 'gh pr merge 362'",
     "gh api --method=put repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
@@ -68,6 +70,7 @@ OTHERS = (
     "echo eval gh pr merge 362",
     "gh pr merge --help",
     "gh pr merge 362 -h",
+    "bash -l 'gh pr merge 362'",
 )
 
 

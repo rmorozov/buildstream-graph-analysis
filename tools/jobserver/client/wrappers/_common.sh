@@ -1108,7 +1108,7 @@ bga_make_walk() {
     bga_ifs_back
     set "$bga_glob"
     bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=$bga_base bga_rn=$bga_base
-    bga_hw= bga_hwant= bga_hend= bga_hset= bga_hn=0 bga_hrn=0 bga_unread=
+    bga_hw= bga_hwant= bga_hend= bga_hset= bga_hn=0 bga_hrn=0 bga_unread= bga_mempty=
     shift
     for arg do
         i=$((i + 1))
@@ -1247,10 +1247,17 @@ bga_make_mf() {
     if [ -n "$bga_kept" ]; then bga_rn=$((${bga_rn:-0} + 1)); fi
     if [ -n "$bga_drop" ]; then eval "bga_mfa_$bga_s5=\"\$bga_nm\$bga_op\$bga_kept\""; else eval "bga_mfa_$bga_s5=\$bga_s4"; fi
     bga_mw=$bga_s1 bga_want=$bga_s2 i=$bga_s3 bga_do=a
-    # An append left empty stays, so a later `?=` stays dead; make 4.4.1 segfaults on an empty `MAKEFLAGS+=` last, not
-    # on `MAKEFLAGS+=-` or an empty `GNUMAKEFLAGS+=` (rc 139 and 0, measured).
-    if [ -n "$bga_drop" ] && [ "$bga_op" = += ] && [ "$bga_nm" = MAKEFLAGS ] && [ -z "$bga_kept" ]; then
-        eval "bga_mfa_$bga_s5=MAKEFLAGS+=-"
+    # An emptied GNUMAKEFLAGS append stays, so a later `?=` stays dead. An emptied MAKEFLAGS one goes: make 4.3 re-applies
+    # its inherited -j past any kept `+=`; only after the user's own empty `MAKEFLAGS+=`, which 4.4.1 segfaults on last,
+    # is it `MAKEFLAGS+=-` (rc 139 and 0, measured).
+    if [ "$bga_nm" = MAKEFLAGS ]; then
+        if [ -n "$bga_drop" ] && [ "$bga_op" = += ] && [ -z "$bga_kept" ]; then
+            if [ -n "$bga_mempty" ]; then eval "bga_mfa_$bga_s5=MAKEFLAGS+=-"; else bga_do=d; fi
+        elif [ "$bga_op" = += ] && [ "$#" = 0 ]; then
+            bga_mempty=1
+        else
+            bga_mempty=
+        fi
     fi
     if [ "$bga_nm" = GNUMAKEFLAGS ]; then bga_fold_swap; fi
 }

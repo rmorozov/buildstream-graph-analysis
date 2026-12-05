@@ -479,12 +479,12 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
 #: dropped from the assignment.
 ASSIGNED = {
     ("MAKEFLAGS=-j8", "all"): ("8", "[MAKEFLAGS=][all]"),
-    ("MAKEFLAGS+=-j8", "all"): ("8", "[MAKEFLAGS+=-][all]"),
+    ("MAKEFLAGS+=-j8", "all"): ("8", "[all]"),
     ("MAKEFLAGS=kj8",): ("8", "[MAKEFLAGS=-k]"),
     ("MAKEFLAGS=k -j8 X=1",): ("8", "[MAKEFLAGS=-k X=1]"),
     ("MAKEFLAGS=-j 8\t-k",): ("8", "[MAKEFLAGS=-k]"),
-    ("MAKEFLAGS += -j8",): ("8", "[MAKEFLAGS+=-]"),
-    ("--", "MAKEFLAGS+=-j8", "all"): ("8", "[--][MAKEFLAGS+=-][all]"),
+    ("MAKEFLAGS += -j8",): ("8", ""),
+    ("--", "MAKEFLAGS+=-j8", "all"): ("8", "[--][all]"),
     ("MAKEFLAGS:::=-j5",): ("5", "[MAKEFLAGS:::=]"),
     ("MAKEFLAGS=-j0 -j8",): ("8", "[MAKEFLAGS=-j0]"),
     ("MAKEFLAGS=-j8 -- -j3",): ("8", "[MAKEFLAGS=-- -j3]"),
@@ -501,12 +501,12 @@ ASSIGNED = {
     ("MAKEFLAGS?=-j8",): ("", "[MAKEFLAGS?=-j8]"),
     ("MAKEFLAGS=-j8 n", "all"): ("8", "[MAKEFLAGS=- n][all]"),
     ("MAKEFLAGS=-j8", "MAKEFLAGS+=n"): ("8", "[MAKEFLAGS=][MAKEFLAGS+=- n]"),
-    ("MAKEFLAGS=", "MAKEFLAGS+=j8"): ("8", "[MAKEFLAGS=][MAKEFLAGS+=-]"),
+    ("MAKEFLAGS=", "MAKEFLAGS+=j8"): ("8", "[MAKEFLAGS=]"),
     (" MAKEFLAGS=-j8",): ("8", "[MAKEFLAGS=]"),
     ("MAKEFLAGS=n -j8",): ("8", "[MAKEFLAGS=-n]"),
     ("MAKEFLAGS+=j8",): ("", "[MAKEFLAGS+=j8]"),
     ("MAKEFLAGS=-j -j0",): ("unlimited", "[MAKEFLAGS=-j0]"),
-    ("MAKEFLAGS=-j2 -- k", "MAKEFLAGS+=-j3"): ("3", "[MAKEFLAGS=-- k][MAKEFLAGS+=-]"),
+    ("MAKEFLAGS=-j2 -- k", "MAKEFLAGS+=-j3"): ("3", "[MAKEFLAGS=-- k]"),
     ("GNUMAKEFLAGS=-j8",): ("8", "[GNUMAKEFLAGS=]"),
     ("GNUMAKEFLAGS=j8",): ("8", "[GNUMAKEFLAGS=]"),
     ("GNUMAKEFLAGS?=-j8",): ("8", "[GNUMAKEFLAGS?=]"),
@@ -525,9 +525,9 @@ ASSIGNED = {
     ("MAKEFLAGS?=-j$(N)",): ("", "[MAKEFLAGS?=-j$(N)]"),
     # The breaker on that fix: isspace after the name and after the operator; `--` keeps a `+=` value's first word.
     ("MAKEFLAGS \v=-j8",): ("8", "[MAKEFLAGS=]"),
-    ("MAKEFLAGS \n+=-j8",): ("8", "[MAKEFLAGS+=-]"),
+    ("MAKEFLAGS \n+=-j8",): ("8", ""),
     ("GNUMAKEFLAGS \r=-j8",): ("8", "[GNUMAKEFLAGS=]"),
-    ("MAKEFLAGS+=\v-j8",): ("8", "[MAKEFLAGS+=-]"),
+    ("MAKEFLAGS+=\v-j8",): ("8", ""),
     ("GNUMAKEFLAGS=-k", "GNUMAKEFLAGS+=\n-j8"): ("8", "[GNUMAKEFLAGS=-k][GNUMAKEFLAGS+=]"),
     ("GNUMAKEFLAGS=-j3", "MAKEFLAGS=\v-- -j8"): ("3", "[GNUMAKEFLAGS=][MAKEFLAGS=\v-- -j8]"),
     ("MAKEFLAGS=--", "MAKEFLAGS+=j8"): ("", "[MAKEFLAGS=--][MAKEFLAGS+=j8]"),
@@ -539,6 +539,9 @@ ASSIGNED = {
     ("MAKEFLAGS\n=-j8 -n",): ("", "[MAKEFLAGS\n=-j8 -n]"),
     ("GNUMAKEFLAGS+=-j2", "GNUMAKEFLAGS?=-j9"): ("2", "[GNUMAKEFLAGS+=][GNUMAKEFLAGS?=-j9]"),
     ("MAKEFLAGS+=", "MAKEFLAGS+=-j8"): ("8", "[MAKEFLAGS+=][MAKEFLAGS+=-]"),
+    # make 4.3 re-applies its inherited -j past a kept `+=` (breaker, fourth pass): an emptied one goes unless needed.
+    ("MAKEFLAGS+=", "MAKEFLAGS=-k", "MAKEFLAGS+=-j8"): ("8", "[MAKEFLAGS+=][MAKEFLAGS=-k]"),
+    ("MAKEFLAGS+= ", "MAKEFLAGS+=j8", "MAKEFLAGS+=-j3"): ("3", "[MAKEFLAGS+= ][MAKEFLAGS+=j8]"),
 }
 #: The wrapper's own condition: an inherited auth, and no GNUMAKEFLAGS in the environment.
 UNDER_A_POOL = {k: v for k, v in os.environ.items() if k != "GNUMAKEFLAGS"} | {"MAKEFLAGS": " --jobserver-auth=fifo:/x"}

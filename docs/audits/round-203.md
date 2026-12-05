@@ -1,14 +1,14 @@
-# Round 203 - the wrappers lane: five rows closed, three filed
+# Round 203 - the wrappers lane: five rows closed, five filed
 
 Run on 2026-12-05 on `claude/project-thread-q76t8m` (base `main` at `973fd4d6a`, HEAD `a04d89702` at close). The steward
 assigned the lane (PR #392). Five rows were closed by their own commits and are not moved here. The gate
 (`make push-check`) and the push are the session's; the steward catches up and merges. Breaker pass 4 on `a04d8970` is
-pending at the time of writing.
+answered in its own commit.
 
 ```text
 closed        UX-1710 UX-1711 UX-1712 UX-1713 UX-1714 (five rows)
 open          none of this lane's
-filed         UX-1840 UX-1841 UX-1842
+filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -42,7 +42,8 @@ The breaker ran four passes on this lane's diff. Each pass's findings were answe
   widening, answered in `4f16c5ec`. Two LOW findings filed.
 - Pass 3, on `4f16c5ec`: the name strip reopened an escape (`MAKEFLAGS\v=-k`, peak 8), plus two pre-existing: `GNUMAKEFLAGS+=-j2`
   then `?=-j9` (peak 9), and an empty `MAKEFLAGS+=` last, which segfaults make. Answered in `a04d8970`.
-- Pass 4, on `a04d8970`: pending.
+- Pass 4, on `a04d8970`: `MAKEFLAGS+=-` regressed make 4.3 (it re-applies its inherited -j past a kept `+=`, peak 9);
+  the dash now stands only after the user's own empty append. Two pre-existing filed (`UX-1843`, `UX-1844`).
 
 ## Verifiers
 
@@ -54,6 +55,8 @@ any model or effort read them. The breaker passes above are the round's only ind
 - `UX-1840` - a wrapper's strip of leading blanks before a `MAKEFLAGS` name is quadratic in dash.
 - `UX-1841` - a `MAKEFLAGS +=` after a value holding `--` is read as if make regenerated it (the over-read after `--`).
 - `UX-1842` - `bga_json` in bash drops a `\001` or `\177` under a caller's IFS or a later locale.
+- `UX-1843` - make 4.3 re-applies its inherited width past a kept `MAKEFLAGS` append, outside the relay.
+- `UX-1844` - an emptied `MAKEFLAGS` override hides the pool's auth from sub-makes.
 
 ## Agents
 
@@ -65,6 +68,6 @@ any model or effort read them. The breaker passes above are the round's only ind
 | breaker | unknown | high | the round's diff, pass 1 on `36309cb3` | six findings, answered in `c7b7784d` | unknown |
 | breaker | unknown | high | pass 2 on `c7b7784d` | two HIGH, one widening, answered in `4f16c5ec`; two LOW filed | unknown |
 | breaker | unknown | high | pass 3 on `4f16c5ec` | three findings, answered in `a04d8970` | unknown |
-| breaker | unknown | high | pass 4 on `a04d8970` | pending | unknown |
+| breaker | unknown | high | pass 4 on `a04d8970` | 1 HIGH regression answered; `UX-1843`, `UX-1844` filed | unknown |
 | triager | unknown | medium | CI red on round 203 | red classed real: the missing round document | unknown |
 | closer | haiku | medium | round 203 close | no rows moved; this document, ledger rows, register, history and README link written | unknown |

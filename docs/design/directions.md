@@ -2414,3 +2414,46 @@ it (its chain is the bound); stage 1 adds the example that can.
   `--jobserver auto|N|off`, recorded, read by `analyze` and `compare`.
 - `UX-852` — the leak audit: outstanding tokens against live processes,
   refilled, guarded by a killed client.
+
+## Direction 21: what a key covers against what an output depends on (argued 2026-12-05)
+
+**Serves:** R3 (the graph owner deciding which elements to split, decouple
+or cut off) first, then R2 (the recipe author whose element sits on a waist),
+R1 (the inner loop a world rebuild stalls), R5 (the fleet that pays every
+re-key and the per-invocation tax) and R8 (the lead pricing a refactor in
+hours).
+
+**Status:** partial — argued here, evidence in [graph-narrowing.md](graph-narrowing.md); `UX-1800`..`UX-1816` are open.
+
+The user's brief: shrink blast radius by splitting interfaces (kernel
+headers, libc) into their own elements, feed several elements from one git
+repository, cut the headers with a native script, and refactor towards a
+graph wide at every level.
+
+On freedesktop-sdk's last year (1,102 elements, 2,598 commits replayed) the interface
+class caused 13 of 224 commits that re-keyed half the project and 3.8% of
+451,818 re-keyed builds; build tools caused 136 and 39.0%. An ideal early
+cutoff removes 59.8% overall and 0.8% on interfaces alone. So the leverage is
+at narrow waists, but what makes a waist expensive is mostly the gap between
+what its key covers (a whole repository's ref, its build tools, its shared
+includes) and what its output depends on.
+
+Four points follow, argued in the page:
+
+- **Sharing a source is sharing a key.** No plugin narrows a key below a ref;
+  a split needs separate refs, a subtree-keyed source, or an output-addressed
+  snapshot.
+- **A cutter inside the waist becomes the waist.** fdsdk's linux-headers
+  re-keyed the world through rsync twice as often as through its own ref.
+- **A libc split needs tools that do not run on that libc.**
+- **Splitting has a tax.** BuildStream's no-op cost follows the sum of
+  runtime-closure sizes (27 s at 6,061 elements, measured), so a move that
+  adds no element (decouple, weak edges, cutoff, recc) is preferred at equal
+  gain.
+
+bga's part is the evidence for each move, never the move itself: the
+re-key rate from history, its price in hours, the read-set classes that say
+which consumers are interface-only, the coupling lint, the cutoff and recc
+potentials, and a scorer that ranks moves by gain over cost before a
+two-capture A/B. It declines to write recipes, plugins or BuildStream core
+changes; those are the graph owner's interventions.

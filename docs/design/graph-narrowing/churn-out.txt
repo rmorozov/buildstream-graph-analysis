@@ -1,0 +1,66 @@
+tree-wide commits excluded (project.conf or >400 files): 12
+commits keying elements: 2482 of 2598 N= 1102
+{'narrow(<10%)': 1550, 'wide(10-50%)': 708, 'world(>=50%)': 224}
+total element rebuilds: 451818
+world rebuild commits by widest touched element:
+  15 components/_private/cmake-stage1.bst 757
+  13 bootstrap/build/python3.bst 1034
+  12 components/expat.bst 752
+  12 bootstrap/base-sdk/pkg-config.bst 1039
+  12 components/sqlite.bst 741
+  7 components/openssl.bst 762
+  7 components/_private/python3-build.bst 748
+  6 components/_private/git-minimal.bst 613
+  6 bootstrap/build/rsync.bst 1034
+  6 components/_private/meson.bst 670
+  6 bootstrap/build/gcc-stage1.bst 1033
+  5 bootstrap/glibc.bst 1032
+  5 components/libffi.bst 745
+  5 bootstrap/bash.bst 1001
+  5 bootstrap/build/binutils-stage1.bst 1035
+  5 components/python3-setuptools.bst 563
+  4 components/_private/python3-packaging.bst 749
+  4 components/bluez-headers.bst 740
+  4 components/_private/python3-installer.bst 754
+  4 components/meson.bst 598
+  3 components/_private/python3-setuptools.bst 722
+  3 bootstrap/gawk.bst 999
+  3 components/_private/python3-wheel.bst 722
+  3 bootstrap/xz.bst 1005
+  3 bootstrap/linux-headers.bst 1033
+rebuild volume by widest touched element (top 25):
+  13520 3.0% bootstrap/build/python3.bst
+  12540 2.8% bootstrap/base-sdk/pkg-config.bst
+  12277 2.7% components/_private/bpf.bst
+  11445 2.5% components/_private/cmake-stage1.bst
+  9096 2.0% components/expat.bst
+  8964 2.0% components/sqlite.bst
+  6240 1.4% bootstrap/build/rsync.bst
+  6234 1.4% bootstrap/build/gcc-stage1.bst
+  6160 1.4% components/llvm.bst
+  5376 1.2% components/openssl.bst
+  5278 1.2% components/_private/python3-build.bst
+  5205 1.2% bootstrap/build/binutils-stage1.bst
+  5190 1.1% bootstrap/glibc.bst
+  5035 1.1% bootstrap/bash.bst
+  4683 1.0% components/harfbuzz.bst
+  4522 1.0% components/python3-vcs-versioning.bst
+  4284 0.9% components/ca-certificates.bst
+  4231 0.9% components/_private/util-linux-base.bst
+  4120 0.9% components/libarchive.bst
+  4056 0.9% components/_private/meson.bst
+  4005 0.9% components/_private/systemd-stage1.bst
+  3923 0.9% components/gnutls.bst
+  3770 0.8% components/_private/git-minimal.bst
+  3755 0.8% components/libffi.bst
+  3583 0.8% components/mesa-headers.bst
+class: world commits / rebuild volume share
+  libraries and the rest: 60 / 52.4%
+  build tools: 136 / 39.0%
+  toolchain (gcc, binutils, llvm, seed): 15 / 4.8%
+  interface (libc, kernel/uapi, *-headers): 13 / 3.8%
+baseline (451818, 224)
+cutoff on interface (libc, kernel/uapi, *-headers): volume 448003 (0.8% less), world commits 220
+cutoff on toolchain (gcc, binutils, llvm, seed): volume 436203 (3.5% less), world commits 216
+cutoff on build tools: volume 330283 (26.9% less), world commits 108
+cutoff on ALL: volume 181765 (59.8% less), world commits 61

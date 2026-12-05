@@ -308,7 +308,8 @@ class Client:
         self.sandbox, self.fifo, self.unit = sandbox, fifo, unit
         self.state, self.held, self.acquired, self.released, self.zombie = "new", 0, 0, False, False
         self.gen = 0  # the ledger generation its acquire row went to
-        self.erased = None  # its acquire's erasure: a tail held it (1642), none had and truncated (1643), or "rotated"
+        self.erased = None  # its acquire's erasure: a tail read it (1642), none had and truncated (1643), or "rotated"
+        self.row_end = None  # the ledger byte its acquire row ends at
         self.host = pid  # its /proc entry: a sandbox's process has a host pid besides its own
         self.start = None  # UX-1534: its /proc/self/stat starttime, on its rows when the harness is `stamped`
 
@@ -795,12 +796,14 @@ class Harness:
                     break
 
     def _erase(self, gen, kind):
-        """Each acquire row in ledger generation `gen` is erased: one a tail held is dropped by its restart (UX-1642);
-        one no tail had read yet is gone before any could - unseen when truncated (UX-1643), a restart when rotated."""
+        """Each acquire row in ledger generation `gen` is erased: one a tail read is dropped by its restart (UX-1642);
+        one no tail had read yet is gone before any could - unseen when truncated (UX-1643), a restart when rotated.
+        Read is judged by the tail's offset in this file, never its key: a reused unstamped pid shares one (UX-1647)."""
         tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
+        inode = os.stat(self.ledger).st_ino
         for c in self.clients:
             if c.acquired == 1 and c.gen == gen and c.erased is None:
-                held = any(c.key in tail.outstanding for tail in tails)
+                held = any(tail.inode == inode and tail.offset >= c.row_end for tail in tails)
                 c.erased = "UX-1642" if held else "UX-1643" if kind == "truncate" else "rotated"
 
     def _proc(self, path):
@@ -1325,6 +1328,8 @@ class Harness:
         self.complete[path] += 0 if torn else 1
         line = json.dumps(row) + "\n"
         self.row_gen[json.dumps(row, sort_keys=True)] = self.gen.get(path, 0)
+        if isinstance(by, Client) and row.get("event") == "acquire":  # UX-1647: the byte a tail must pass to read it
+            by.row_end = (os.path.getsize(path) if os.path.exists(path) else 0) + len(line.encode())
         cut = len(line) // 2 if torn else len(line)
         with builtins.open(path, "a", encoding="utf-8") as handle:
             handle.write(line[:cut])

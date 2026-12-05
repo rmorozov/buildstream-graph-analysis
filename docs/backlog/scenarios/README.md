@@ -88,6 +88,9 @@ task file, which is the only place it ever lived twice.
 | UX-1756 | [`directions-history.md`'s round-197 row closes two rows where `round-197.md` closes three, and `UX-1667`, `UX-1689`, `UX-1746` are in no round document](UX-1756-the-round-197-history-row-omits-ux-1747-and-three-closes-have-no-round-document.md) | docs | Low | — | 🔴 Not Started |
 | UX-1760 | [the claims register does not see a two-part version, and two behaviour claims in `tools/` use one](UX-1760-the-claims-register-does-not-see-a-two-part-version.md) | guards | Low | the next bump, and the round that trusts the register's per-line completeness | 🔴 Not Started |
 | UX-1770 | [a kept capture is re-derived by a job that can read its artifact](UX-1770-a-kept-capture-is-re-derived-by-a-job-that-can-read-its-artifact.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1860 | [a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes](UX-1860-a-process-that-leaves-by-exit-writes-no-end.md) | capture | Medium | R1, R2 | 🔴 Not Started |
+| UX-1861 | [a wrapper's record never closes once it execs the static `bga-token`](UX-1861-a-wrappers-record-never-closes-once-it-execs-bga-token.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-1862 | [under the default `fd` auth a wrapped link in a non-`+` recipe runs on the implicit token](UX-1862-under-fd-auth-a-wrapped-link-runs-on-the-implicit-token.md) | capture | High | R5, R1 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

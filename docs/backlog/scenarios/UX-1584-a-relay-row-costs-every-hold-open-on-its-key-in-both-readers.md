@@ -1,8 +1,8 @@
 # UX-1584: a relay row costs every hold open on its key, in both readers
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1552` | **Found by:** the round-185 breaker on `99a3ac233` (`scale.py`, `scale_close.py`), 2026-12-04; Codex on PR 374 (P2, `audit.py:112`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1552` | **Found by:** the round-185 breaker on `99a3ac233` (`scale.py`, `scale_close.py`), 2026-12-04; Codex on PR 374 (P2, `audit.py:112`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_relay_row_costs_the_holds_it_closes.py`
 
 ## Motivation
 
@@ -38,4 +38,63 @@ The non-relay paths, where H is one or two; the readers' agreement (`UX-1552`, `
 `scale.py 2048 100000` within 2x of the baseline reading in both readers, on the same machine. Mutation: `_sync`
 sums the list again (red).
 
-## Outcome
+## Outcome (round 195, 2026-12-04) — 🟢 Done
+
+**Premise:** held — each relay row cost every hold open on its key, in both readers.
+
+### The gap, measured
+
+```text
+# scale.py / scale_close.py rebuilt from the Motivation (scratchpad): one `subpool` key, H one-token holds, then
+# N rows alternating its acquire 1 / release 1; one `closed` row (tokens 4096, `of`) over 4096 holds. CPU seconds.
+$ python3 scale.py <tree> 2048 100000            # _HolderTail.refresh   summarize_jobserver_holds
+f7d9be53 (before UX-1552)                                 4.89 s                  1.13 s
+02686548 (base)                                           4.90 s                 15.06 s
+02686548, H=16                                            0.31 s                  1.39 s
+$ python3 scale_close.py <tree> 4096             # one closed row: _HolderTail   _Pairing.take
+02686548 (base)                                           0.062 s                 0.035 s
+$ python3 -m pytest -n 2 -q tests/unit/test_a_relay_row_costs_the_holds_it_closes.py    # this guard, base readers
+E   AssertionError: 20000 relay rows: 0.053 s over 16 holds, 1.753 s over 4096
+E   AssertionError: 20000 closed rows: 0.073 s over 16 holds, 4.095 s over 4096
+```
+
+The rebuilt shape reads the tail at 4.89 s before `UX-1552` too (`UX-1543` already kept a relay's holds), so the
+row's 0.34 s is not reproduced here; the H=16 reading stands for O(1).
+
+### After
+
+```text
+$ python3 scale.py <tree> 2048 100000; python3 scale.py <tree> 16 100000; python3 scale_close.py <tree> 4096
+H=2048 N=100000  _HolderTail.refresh 0.35 s  summarize_jobserver_holds 1.31 s
+H=16 N=100000  _HolderTail.refresh 0.32 s  summarize_jobserver_holds 1.23 s
+H=4096  one closed row: _HolderTail 0.001 s  _Pairing.take 0.002 s
+# the guard's readings, 20000 rows, min of 3, CPU: 4096 holds over 16
+_tail relay 1.03  closed 1.01  leaked 1.00   _pairing relay 0.98  closed 1.08  leaked 1.00
+```
+
+`audit._Open` keeps a key's holds per acquire `element`, each an `OrderedDict` by `seq`, and their token sum:
+acquire appends, release pops the newest (O(elements)), a closing row walks its `of` element's oldest holds and
+stops. `holds` is a property over it. `_state` keeps only what `_restart` keeps (outstanding, malformed): a
+restore is always followed by a restart, so the holds are never copied. `_Pairing.opens` is `{holder: {element:
+OrderedDict}}` in the order taken; a release reads its newest lazily. Both readers within 2x of base at H=16.
+
+### Mutations verified red and reverted (4)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | `_sync` sums the key's holds again | `[holder-tail-relay, -closed, -leaked]`; 3 failed, 3 passed |
+| A2 | a relay release lists every hold (`list(_newest_first(...))`) | `[pairing-relay]`; 1 failed, 5 passed |
+| A3 | the tail scopes an `of` close over every hold | `[holder-tail-closed, -leaked]`; 2 failed, 4 passed |
+| A4 | the pairing scopes an `of` close over every hold | `[pairing-closed, -leaked]`; 2 failed, 4 passed |
+
+The narrowed `_state` is held by `test_contents_replaced_between_the_check_and_the_read_are_read_whole`:
+`_restore` dropping `outstanding` reddens it (1 failed, 14 passed).
+
+### Deviation from the Required Fix
+
+A release costs O(elements on the key), 1-2, not O(1); a `shortfall` remainder goes first in its element.
+
+```text
+$ make lint
+1236 files already formatted
+```

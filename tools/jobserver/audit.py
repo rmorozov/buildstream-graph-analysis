@@ -2,7 +2,11 @@
 process is gone, read from `/proc` in its own pid namespace.
 """
 
+import heapq
+import itertools
 import os
+from collections import OrderedDict
+from collections.abc import Iterable
 from typing import Callable, Optional, Union
 
 from ._io import _TAIL_MAX, _json_objects, _landed_rows
@@ -16,6 +20,44 @@ _ROW_KEEP = 8192  # token.c's ROW_MAX: a whole row, since a relay's rows share t
 _LINE_MAX = 1 << 20  # UX-1541: a newline-free run past this is one malformed line, dropped, never held
 
 
+class _Open:
+    """UX-1584: one key's open holds `(seq, tokens, tool, element)` by acquire `element`, each oldest first by
+    `seq`, and their tokens summed - a row costs the holds it closes and the elements on the key, never every hold."""
+
+    __slots__ = ("of", "tokens")
+
+    def __init__(self) -> None:
+        self.of: dict[str, OrderedDict] = {}
+        self.tokens = 0
+
+    def add(self, hold: tuple, oldest: bool = False) -> None:
+        held = self.of.setdefault(hold[3], OrderedDict())
+        held[hold[0]] = hold
+        if oldest:
+            held.move_to_end(hold[0], last=False)
+        self.tokens += hold[1]
+
+    def drop(self, hold: tuple) -> None:
+        held = self.of.get(hold[3])
+        gone = held.pop(hold[0], None) if held is not None else None
+        if gone is not None:
+            self.tokens -= gone[1]
+            if not held:
+                del self.of[hold[3]]
+
+    def newest(self) -> tuple:
+        return max(next(reversed(held.values())) for held in self.of.values())
+
+    def oldest(self, of: Optional[str] = None) -> Iterable[tuple]:
+        """`of`'s holds oldest first, or every element's merged by `seq`."""
+        if of is not None:
+            return iter(self.of.get(of, {}).values())
+        return heapq.merge(*(held.values() for held in self.of.values()))
+
+    def holds(self) -> list:
+        return list(self.oldest())
+
+
 class _HolderTail:
     """UX-852: `outstanding` is `{(pid, inv, pidns[, start]): (tool, tokens, element)}`
     for every wrapper `acquire` row not yet closed by a `release`, `leaked`
@@ -27,7 +69,8 @@ class _HolderTail:
     UX-1528: a read that fails answers None, never the tail it read last.
     UX-1533: `holds` keeps each key's open acquires oldest first by `seq`, the
     ledger's acquire rows read through it; a `leaked` or `closed` row closes only
-    those its `seq` reaches, never an acquire read after the audit judged it."""
+    those its `seq` reaches, never an acquire read after the audit judged it.
+    UX-1584: kept per key as an `_Open`, `holds` the lists it reads as."""
 
     def __init__(self, path: str):
         self.path = path
@@ -37,7 +80,7 @@ class _HolderTail:
         self.last_line = b""  # the last row read, up to `_ROW_KEEP` bytes of it, ending at `last_end`
         self.last_end = 0
         self.outstanding: dict[tuple, tuple[str, int, str]] = {}
-        self.holds: dict[tuple, list[tuple[int, int, str, str]]] = {}  # key -> (seq, tokens, tool, element)
+        self._open: dict[tuple, _Open] = {}
         self.acquires = 0
         self.malformed = 0  # UX-1541: lines lost, a run past `_LINE_MAX` among them
         self._dropping = False  # inside a line past `_LINE_MAX`, read up to its newline and dropped
@@ -86,15 +129,21 @@ class _HolderTail:
 
     def _restart(self) -> None:
         self._forget()
-        self.offset, self.last_line, self.last_end, self.outstanding, self.holds = 0, b"", 0, {}, {}
+        self.offset, self.last_line, self.last_end, self.outstanding, self._open = 0, b"", 0, {}, {}
         self.acquires, self._dropping = 0, False
 
+    @property
+    def holds(self) -> dict[tuple, list[tuple[int, int, str, str]]]:
+        """Each key's open `(seq, tokens, tool, element)`, oldest first."""
+        return {key: opened.holds() for key, opened in self._open.items()}
+
     def _state(self) -> tuple:
-        books = (dict(self.outstanding), dict(self.holds), self.acquires)
-        return (self.offset, self.last_line, self.last_end, *books, self.malformed)
+        """What a `_restart` after `_restore` keeps: the holders it forgets, the lines lost (UX-1584: the holds it
+        drops are never copied)."""
+        return dict(self.outstanding), self.malformed
 
     def _restore(self, state: tuple) -> None:
-        self.offset, self.last_line, self.last_end, self.outstanding, self.holds, self.acquires, self.malformed = state
+        self.outstanding, self.malformed = state
 
     def _take(self, carry: list[bytes], chunk: bytes) -> None:
         """Apply the complete rows of `carry` and `chunk`; a half-written last row waits for its newline in `carry`.
@@ -166,18 +215,16 @@ class _HolderTail:
             key = _row_key(row)
             relay = "subpool" in row or row.get("tool") == "dtlto"  # UX-1651: one token a row
             tokens = int(row["tokens"]) if event == "acquire" or relay and event == "release" else 0
-            holds = self.holds.get(key, [])
+            opened = self._open.get(key)
             if event == "acquire":
                 hold = (self.acquires + 1, tokens, row["tool"], str(row.get("element") or ""))
                 self.acquires += 1
-                self.holds[key] = holds + [hold]  # UX-1552: a reused key keeps its earlier holds, oldest first
-            elif event == "release" and holds:  # a release closes the newest acquire alone
-                self.holds[key] = holds[:-1] if not relay else _less_newest(holds, tokens)  # UX-1543: one token each
-            elif event in ("leaked", "closed") and holds:
-                kept = _closing(holds, row, event)
-                if kept is None:
+                (opened or self._open.setdefault(key, _Open())).add(hold)  # UX-1552: a reused key keeps its earlier
+            elif event == "release" and opened:  # a release closes the newest acquire alone
+                _less_newest(opened, tokens) if relay else opened.drop(opened.newest())  # UX-1543: one token each
+            elif event in ("leaked", "closed") and opened:
+                if not _closing(opened, row, event):
                     return
-                self.holds[key] = kept
             else:
                 return
             self._sync(key)
@@ -186,26 +233,28 @@ class _HolderTail:
 
     def _sync(self, key: tuple) -> None:
         """`outstanding[key]` from its holds: the newest's tool and element, every open one's tokens."""
-        holds = self.holds.get(key)
-        if not holds:
-            self.holds.pop(key, None)
+        opened = self._open.get(key)
+        if not opened or not opened.of:
+            self._open.pop(key, None)
             self.outstanding.pop(key, None)
             return
-        self.outstanding[key] = (holds[-1][2], sum(hold[1] for hold in holds), holds[-1][3])
+        newest = opened.newest()
+        self.outstanding[key] = (newest[2], opened.tokens, newest[3])
 
     def scopes(self, key: tuple) -> list:
         """UX-1552: the key's holds by acquire `element`, the newest's first - each refunded apart, so one
         sandbox's never rides another's refund (F1), and every dead one is settled (breaker 2)."""
-        holds = self.holds.get(key, [])
-        owners = sorted(
-            dict.fromkeys(hold[3] for hold in holds), key=lambda own: -max(h[0] for h in holds if h[3] == own)
-        )
-        return [[hold for hold in holds if hold[3] == own] for own in owners]
+        opened = self._open.get(key)
+        groups = sorted(opened.of.values(), key=lambda held: -next(reversed(held))) if opened else []
+        return [list(held.values()) for held in groups]
 
     def close(self, key: tuple, holds: list) -> dict:
         """UX-1552: exactly `holds` of `key`, one `element`, closed whether or not their row lands; the row's
         `seq` and `of` - every hold of that element through `seq`, so each reader closes the same ones."""
-        self.holds[key] = [hold for hold in self.holds.get(key, []) if hold not in holds]
+        opened = self._open.get(key)
+        if opened is not None:
+            for hold in holds:
+                opened.drop(hold)
         self._sync(key)
         return {"seq": holds[-1][0], "of": holds[-1][3]}
 
@@ -215,32 +264,37 @@ class _HolderTail:
         groups = self.scopes(key)
         mine = next((group for group in groups if of is None or group[-1][3] == of), [])
         if not mine:
-            self.holds[key] = [(0, owed - landed, tool, "")] if landed < owed else []
+            self._open.pop(key, None)
+            if landed < owed:
+                self._open.setdefault(key, _Open()).add((0, owed - landed, tool, ""))
             self._sync(key)
             return {}
         closes = self.close(key, mine)
-        if landed < owed:
-            self.holds[key] = sorted(self.holds.get(key, []) + [(mine[-1][0], owed - landed, tool, mine[-1][3])])
+        if landed < owed:  # the element's every hold closed: the rest owed is its only one
+            self._open.setdefault(key, _Open()).add((mine[-1][0], owed - landed, tool, mine[-1][3]))
             self._sync(key)
         return closes
 
 
-def _closing(holds: list, row: dict, event: str) -> Optional[list]:
-    """The holds a `leaked` or `closed` row leaves open; None when it closes none. UX-1552: those of its `of`
+def _closing(opened: _Open, row: dict, event: str) -> bool:
+    """Close the holds a `leaked` or `closed` row names; False when it closes none. UX-1552: those of its `of`
     element (any, on a row without one), oldest first through its `seq`, as many as its `tokens` cover, at
     least one - `ledger._Pairing`'s rule; a `shortfall` closes them all and leaves that much owed (UX-1457)."""
-    bound, of = row.get("seq"), str(row.get("of") or "")
-    scope = [hold for hold in holds if "of" not in row or hold[3] == of]
-    reach = bound if isinstance(bound, int) and not isinstance(bound, bool) else holds[-1][0]
+    bound = row.get("seq")
+    reach = bound if isinstance(bound, int) and not isinstance(bound, bool) else opened.newest()[0]
+    scope = opened.oldest(str(row.get("of") or "") if "of" in row else None)
     short = row.get("shortfall") if event == "leaked" else None
     short = short if isinstance(short, int) and short > 0 else 0
-    closed = [h for h in scope if h[0] <= reach] if short else _covered(scope, reach, row.get("tokens"))
-    if not closed:
-        return None
-    kept = [hold for hold in holds if hold not in closed]
-    if short:
-        kept = sorted(kept + [(closed[-1][0], short, closed[-1][2], closed[-1][3])])
-    return kept
+    closed = (
+        list(itertools.takewhile(lambda h: h[0] <= reach, scope))
+        if short
+        else _covered(scope, reach, row.get("tokens"))
+    )
+    for hold in closed:
+        opened.drop(hold)
+    if closed and short:  # older than every hold its scope keeps: first among its element's
+        opened.add((closed[-1][0], short, closed[-1][2], closed[-1][3]), oldest=True)
+    return bool(closed)
 
 
 def _row_key(row: dict) -> tuple:
@@ -250,7 +304,7 @@ def _row_key(row: dict) -> tuple:
     return (*key, start) if isinstance(start, int) and not isinstance(start, bool) and start > 0 else key
 
 
-def _covered(holds: list, reach: int, tokens: object) -> list:
+def _covered(holds: Iterable, reach: int, tokens: object) -> list:
     """UX-1552: the holds a closing row's `tokens` cover, oldest first through `reach`, at least one -
     `ledger._Pairing`'s rule, so the two readers agree; the rest stay open."""
     left = tokens if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens > 0 else 0
@@ -263,15 +317,14 @@ def _covered(holds: list, reach: int, tokens: object) -> list:
     return taken
 
 
-def _less_newest(holds: list, tokens: int) -> list:
-    """`holds` with `tokens` taken from the newest first."""
-    holds = list(holds)
-    while holds and tokens > 0:
-        seq, held, tool, element = holds.pop()
+def _less_newest(opened: _Open, tokens: int) -> None:
+    """`tokens` taken from `opened`'s newest holds first."""
+    while opened.of and tokens > 0:
+        seq, held, tool, element = newest = opened.newest()
+        opened.drop(newest)
         if held > tokens:
-            holds.append((seq, held - tokens, tool, element))
+            opened.add((seq, held - tokens, tool, element))  # its element's newest: back at the end
         tokens -= held
-    return holds
 
 
 def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int, str]]:

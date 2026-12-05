@@ -1,6 +1,6 @@
 # UX-1710: a command-line GNUMAKEFLAGS, or a shell-assigned or conditional MAKEFLAGS, carries a width the wrapper does not read
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1632` | **Found by:** UX-1632's track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1632` | **Found by:** UX-1632's track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -40,3 +40,51 @@ The five spellings `UX-1632` reads.
 `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py`. Mutation: the GNUMAKEFLAGS branch dropped (red).
 
 ## Outcome
+
+## Outcome (round 203, 2026-12-05) — 🟢 Done
+
+**Premise:** held, and wider: GNUMAKEFLAGS is a fold of its own, read before MAKEFLAGS.
+
+### The gap, measured
+
+```text
+probe.py (scratch), make 4.4.1, inherited MAKEFLAGS=" --jobserver-auth=fifo:F", a recipe printing $(MAKEFLAGS)
+GNUMAKEFLAGS=-j8 / j8 / +=-j8 / :=-j8 / ?=-j8 / !=echo -j8   "-j8 forced in makefile: resetting jobserver mode."
+-j3 GNUMAKEFLAGS=-j8                                          "-j3 forced in submake" (the option wins)
+GNUMAKEFLAGS=-j8 MAKEFLAGS=-j5 (either order) -> 5; MAKEFLAGS=-k -> 8; MAKEFLAGS=-j0 -> 8; MAKEFLAGS=-j -> unlimited
+GNUMAKEFLAGS=-- -j8                                           no -j
+GNUMAKEFLAGS=-j8 in the environment                           -j8 beside the same fifo, no reset: a client
+MAKEFLAGS+=j8 under " AUTH"                                    no -j (the inherited flags come first)
+```
+
+### After
+
+`bga_make_mf` reads GNUMAKEFLAGS as a second fold (`bga_fold_swap`); the width is an option's -j, else MAKEFLAGS',
+else GNUMAKEFLAGS'; `?=` sets GNUMAKEFLAGS only when the environment did not hold it. `!=` on either name is left to
+make and named on stderr (`UX-1711`'s branch). `+=` on MAKEFLAGS appends to the inherited flags, so a word it adds
+is not read first; `pool_escapes.jobs_word` reads the same, `inherited=True` by default.
+
+```text
+test_a_makes_own_width_is_a_ceiling_inside_the_pool.py -k "read_and_dropped or left_to_make or
+ceiling_inside_the_pool or cannot_read or spelling" -n 8: 273 passed in 93.71s
+make GNUMAKEFLAGS=-j8 all, FIFO pool of 4: peak <= 4, every row the relay's at width 8
+```
+
+### Mutations verified red and reverted (3)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the GNUMAKEFLAGS branch dropped | 2 of `read_and_dropped or ceiling_inside_the_pool` (the GNUMAKEFLAGS rows) |
+| A2 | the `!=` branch dropped | 2 of `left_to_make or cannot_read` (the `!=` rows) |
+| A3 | `+=` read with no inherited flags before it | 1 of `read_and_dropped` (`MAKEFLAGS+=j8`) |
+
+### Deviation from the Required Fix
+
+None; GNUMAKEFLAGS in the environment is not read (measured a client of the same pool).
+`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011
+(`dev_sizes.py --adopt --force`): the GNUMAKEFLAGS fold and `_assignment`.
+
+```text
+make test-touching (63 files, the four rows' tree): 3861 passed, 8 failed, 4 skipped in 366.50s - the 8 were
+test_a_linkers_width_is_its_last_word.py reading `bga_t_N` (UX-1713), 143 passed once it reads the store
+```

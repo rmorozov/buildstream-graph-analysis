@@ -1,6 +1,6 @@
 # UX-1711: a MAKEFLAGS assignment make expands hides a width the wrapper cannot read
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1632` | **Found by:** breaker on round 194 (`UX-1632`), 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1632` | **Found by:** breaker on round 194 (`UX-1632`), 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -40,3 +40,46 @@ The five spellings above under a FIFO pool of 4 peak at most 4 or are named on s
 `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py`. Mutation: the `$`/`\` branch dropped (red).
 
 ## Outcome
+
+## Outcome (round 203, 2026-12-05) — 🟢 Done
+
+**Premise:** held; the `+=` clause did not reproduce.
+
+### The gap, measured
+
+```text
+probe.py (scratch), make 4.4.1, inherited " AUTH", no wrapper
+MAKEFLAGS=-j$(N) N=8 / MAKE$(E)FLAGS=-j8 / MAKEFLAGS=-j\8 / MAKEFLAGS=-k\ -j8   "-j8 forced in makefile: resetting"
+-j3 MAKEFLAGS=-j$(N) N=8 / -j3 MAKEFLAGS!=echo -j8                            "-j3 forced in submake" (option wins)
+" AUTH -- N=8" and " -j4 AUTH -- N=8" inherited, MAKEFLAGS+=-j8                  -j8 read, reset (not peak 1)
+```
+
+### After
+
+An assignment whose name holds `$` or `\`, or a MAKEFLAGS/GNUMAKEFLAGS value that does, or a `!=` on either, sets
+`bga_unread`: the scan returns 1 with the width an option's -j or `?`, and the wrapper says
+`'<word>' is an assignment make expands or runs: make reads it itself` and execs make untouched. The measured
+choice: left alone, make reads at most the option's width (option beats assignment, above) or the expansion's,
+never beside the relay's auth; a pin to -j1 would serialise every such make. `jobs_word` answers `UNREAD`.
+
+```text
+the five spellings and -j3 beside one, make 4.4.1, FIFO pool of 4: each named on stderr, no relay row, vault whole
+UNREAD rows (10), dash and bash: the wrapper and jobs_word agree
+```
+
+### Mutations verified red and reverted (2)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the name's `$`/`\` branch dropped | 2 of `left_to_make or cannot_read` (`MAKE$(E)FLAGS=-j8`, dash and bash) |
+| A2 | the value's `$`/`\` branch dropped | 4 of `left_to_make or cannot_read` (`-x` stops at the first) |
+
+### Deviation from the Required Fix
+
+`+=` already read on from the inherited flags in make 4.4.1 as measured; the fix models make's order (inherited
+words first, so nothing appended is read first), and the breaker's "peak 1 under -- N=8" did not reproduce.
+
+```text
+make test-touching (63 files, the four rows' tree): 3861 passed, 8 failed, 4 skipped in 366.50s - the 8 were
+test_a_linkers_width_is_its_last_word.py reading `bga_t_N` (UX-1713), 143 passed once it reads the store
+```

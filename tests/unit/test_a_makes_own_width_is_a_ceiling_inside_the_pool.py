@@ -473,8 +473,9 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     assert pool_escapes.jobs_word(words.split()) == SPELLINGS[words][0], "the classifier reads what the wrapper does"
 
 
-#: UX-1632: a command-line MAKEFLAGS assignment's width, read off make 4.4.1's own parallelism (12 jobs), and the
-#: args the wrapper hands make with every -j dropped from the assignment.
+#: UX-1632/1710: a command-line MAKEFLAGS or GNUMAKEFLAGS assignment's width, read off make 4.4.1's own parallelism
+#: (12 jobs) or its recipes' MAKEFLAGS under an inherited auth, and the args the wrapper hands make with every -j
+#: dropped from the assignment.
 ASSIGNED = {
     ("MAKEFLAGS=-j8", "all"): ("8", "[MAKEFLAGS=][all]"),
     ("MAKEFLAGS+=-j8", "all"): ("8", "[all]"),
@@ -502,10 +503,21 @@ ASSIGNED = {
     ("MAKEFLAGS=", "MAKEFLAGS+=j8"): ("8", "[MAKEFLAGS=]"),
     (" MAKEFLAGS=-j8",): ("8", "[MAKEFLAGS=]"),
     ("MAKEFLAGS=n -j8",): ("8", "[MAKEFLAGS=-n]"),
-    ("MAKEFLAGS+=j8",): ("8", ""),
+    ("MAKEFLAGS+=j8",): ("", "[MAKEFLAGS+=j8]"),
     ("MAKEFLAGS=-j -j0",): ("unlimited", "[MAKEFLAGS=-j0]"),
     ("MAKEFLAGS=-j2 -- k", "MAKEFLAGS+=-j3"): ("3", "[MAKEFLAGS=-- k]"),
+    ("GNUMAKEFLAGS=-j8",): ("8", "[GNUMAKEFLAGS=]"),
+    ("GNUMAKEFLAGS=j8",): ("8", "[GNUMAKEFLAGS=]"),
+    ("GNUMAKEFLAGS?=-j8",): ("8", "[GNUMAKEFLAGS?=]"),
+    ("-j3", "GNUMAKEFLAGS=-j8"): ("3", "[GNUMAKEFLAGS=]"),
+    ("GNUMAKEFLAGS=-j8", "MAKEFLAGS=-j5"): ("5", "[GNUMAKEFLAGS=][MAKEFLAGS=]"),
+    ("GNUMAKEFLAGS=-j8", "MAKEFLAGS=-k"): ("8", "[GNUMAKEFLAGS=][MAKEFLAGS=-k]"),
+    ("GNUMAKEFLAGS=-j8", "MAKEFLAGS=-j0"): ("8", "[GNUMAKEFLAGS=][MAKEFLAGS=-j0]"),
+    ("GNUMAKEFLAGS=-j", "MAKEFLAGS=-k"): ("unlimited", "[GNUMAKEFLAGS=][MAKEFLAGS=-k]"),
+    ("GNUMAKEFLAGS=-- -j8",): ("", "[GNUMAKEFLAGS=-- -j8]"),
 }
+#: The wrapper's own condition: an inherited auth, and no GNUMAKEFLAGS in the environment.
+UNDER_A_POOL = {k: v for k, v in os.environ.items() if k != "GNUMAKEFLAGS"} | {"MAKEFLAGS": " --jobserver-auth=fifo:/x"}
 
 
 @pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
@@ -515,9 +527,38 @@ def test_a_command_line_makeflags_width_is_read_and_dropped(shell, args):
         f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|" "$bga_mw"; '
         'for a do printf "[%s]" "$a"; done'
     )
-    out = subprocess.run([shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True)
+    out = subprocess.run(
+        [shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True, env=UNDER_A_POOL
+    )
     assert out.stdout == "|".join(ASSIGNED[args]), out
     assert pool_escapes.jobs_word(list(args)) == ASSIGNED[args][0], "the classifier reads what the wrapper does"
+
+
+#: UX-1710/1711: an assignment make expands (`$`, `\\`, in its name or a MAKEFLAGS value) or runs (`!=`): the scan
+#: refuses it, the width an option's -j or `?` (unknown), and make reads it itself (make 4.4.1, measured).
+UNREAD = {
+    ("MAKEFLAGS!=echo -j8",): "?",
+    ("GNUMAKEFLAGS!=echo -j8",): "?",
+    ("MAKEFLAGS=-j$(N)", "N=8"): "?",
+    ("MAKEFLAGS=$(J)", "J=-j8"): "?",
+    ("MAKE$(E)FLAGS=-j8",): "?",
+    ("MAKEFLAGS=-j\\8",): "?",
+    ("GNUMAKEFLAGS=-j$(N)", "N=8"): "?",
+    ("all", "--", "MAKEFLAGS=-j$(N)"): "?",
+    ("-j3", "MAKEFLAGS=-j$(N)", "N=8"): "3",
+    ("-j3", "MAKEFLAGS=-j\\8"): "3",
+}
+
+
+@pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
+@pytest.mark.parametrize("args", UNREAD, ids=repr)
+def test_an_assignment_make_expands_or_runs_is_left_to_make(shell, args):
+    script = (
+        f'. "{WRAPPERS}/_common.sh"; if bga_make_scan "$@"; then echo read; fi; printf "%s|%s" "$bga_mw" "$bga_unread"'
+    )
+    out = subprocess.run([shell, "-uc", script, "make", *args], capture_output=True, text=True, env=UNDER_A_POOL)
+    assert out.stdout.startswith(f"{UNREAD[args]}|") and out.stdout.split("|", 1)[1] in args, out
+    assert pool_escapes.jobs_word(list(args)) == UNREAD[args], "the classifier reads what the wrapper does"
 
 
 @pytest.mark.parametrize("args", [["MAKEFLAGS=-j8 n", "all"], ["MAKEFLAGS=-j8", "MAKEFLAGS+=n", "all"]], ids=repr)
@@ -528,13 +569,35 @@ def test_a_dropped_width_promotes_no_word_to_a_switch(tmp_path, helper, make44, 
     _balanced(rows, vault, 8)
 
 
-@pytest.mark.parametrize("word", ["MAKEFLAGS=-j8", "MAKEFLAGS+=-j8"])
+@pytest.mark.parametrize("word", ["MAKEFLAGS=-j8", "MAKEFLAGS+=-j8", "GNUMAKEFLAGS=-j8"])
 def test_a_command_line_makeflags_width_is_a_ceiling_inside_the_pool(tmp_path, helper, make44, word):
     """make reads the assignment's -j8 beside an inherited auth as a pool of its own (peak 11 before UX-1632)."""
     peak, vault, rows, stderr = _build(tmp_path, helper, make44, [word, "all"], acquire_ms=50)
     assert peak <= 4, f"{peak} at once under a pool of 4 with {word}"
     assert "resetting jobserver mode" not in stderr, stderr
     _balanced(rows, vault, 8)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["MAKEFLAGS=-j$(N)", "N=8"],
+        ["MAKEFLAGS=$(J)", "J=-j8"],
+        ["MAKE$(E)FLAGS=-j8"],
+        ["MAKEFLAGS=-j\\8"],
+        ["MAKEFLAGS!=echo -j8"],
+        ["-j3", "MAKEFLAGS=-j$(N)", "N=8"],
+    ],
+    ids=repr,
+)
+def test_an_assignment_the_wrapper_cannot_read_is_named_and_never_beside_the_relays_auth(
+    tmp_path, helper, make44, args
+):
+    """Breaker, round 194: each read 8 beside the relay's auth, make reset it, and no stderr line said so."""
+    peak, vault, rows, stderr = _build(tmp_path, helper, make44, [*args, "all"], acquire_ms=50)
+    assert f"'{next(a for a in args if '=' in a and a != 'N=8')}' is an assignment make expands" in stderr, stderr
+    assert not any(r["tool"] == "make-relay" for r in rows), "no relay: make reads it itself"
+    assert sorted(vault) == sorted(SEED), f"the vault's own bytes, back: {vault!r}"
 
 
 def _scanned(args, shell="sh"):

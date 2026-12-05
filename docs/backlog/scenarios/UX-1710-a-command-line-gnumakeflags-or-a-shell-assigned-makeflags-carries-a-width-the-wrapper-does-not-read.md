@@ -102,9 +102,9 @@ The third pass (4f16c5ece): only a blank ends a name before an isspace run, so `
 variable and the strip reopened an escape (peak 8); an emptied `+=` is now kept (`MAKEFLAGS+=-`, an empty
 `GNUMAKEFLAGS+=`: make rc 0), so `GNUMAKEFLAGS+=-j2 GNUMAKEFLAGS?=-j9` stays 2 (was peak 9) and `MAKEFLAGS+=
 MAKEFLAGS+=-j8` no longer segfaults. Undone: 10, 22 and 10 of `read_and_dropped` red.
-Passes four and five: make 4.3 re-applies its inherited -j past a kept `+=` (peak 9), and 4.4.1 segfaults when
-every assignment left is `?=` or an empty `+=`; the scan keeps one `+=-` exactly then, a guard runs make on 223
-argvs, five mutations red. Filed: `UX-1843`, `UX-1844`; quadratic leading blanks (3.30 s at 100000) `UX-1840`.
+Passes four to six: dropping an emptied append dodges make 4.3's re-applied -j (peak 9, none/widen) but segfaults
+4.4.1 and lets `-t`/`-k` reach sub-makes; it stays `MAKEFLAGS+=-`, two guards run make 4.4.1 (223 argvs; `-t`
+through `$(MAKE)`), drop/empty reddens 29/27. Filed: 4.3 `UX-1843`, `UX-1844`; leading blanks (3.30 s) `UX-1840`.
 
 ### Deviation from the Required Fix
 

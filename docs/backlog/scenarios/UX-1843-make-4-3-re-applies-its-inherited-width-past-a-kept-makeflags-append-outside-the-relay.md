@@ -11,7 +11,9 @@ command-line `MAKEFLAGS+=` word is present ("-jN forced in makefile: resetting j
 pool. An outer 4.3 `-j3` running three wrapped makes with `MAKEFLAGS+=-k -j2` (rewritten `MAKEFLAGS+=-k`) peaks at
 9, on base and head, with no `BGA_TOKEN` or under `widen`; `adaptive` and `ceiling` peak 3 because the relay strips
 `-j` from the environment. Make 4.2.1 and 4.4.1 peak 3 in every mode. The user's argv run without the wrapper also
-gives 9, so this is make's own escape the wrapper does not close.
+gives 9, so this is make's own escape the wrapper does not close. The wrapper keeps an emptied append as `MAKEFLAGS+=-`
+on purpose (round 203: dropping it segfaulted 4.4.1 on 174 of 3615 argvs and let `-t` reach sub-makes), so
+`MAKEFLAGS+=-j2` alone also peaks 9 here; the fix belongs in the environment, not the argv.
 
 ## Decomposition
 

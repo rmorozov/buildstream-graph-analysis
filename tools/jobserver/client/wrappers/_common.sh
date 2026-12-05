@@ -1108,8 +1108,7 @@ bga_make_walk() {
     bga_ifs_back
     set "$bga_glob"
     bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=$bga_base bga_rn=$bga_base
-    bga_hw= bga_hwant= bga_hend= bga_hset= bga_hn=0 bga_hrn=0 bga_unread= bga_mdrop= bga_mres= bga_mdoom=
-    if [ -z "$bga_emit" ]; then bga_mkeep=; fi
+    bga_hw= bga_hwant= bga_hend= bga_hset= bga_hn=0 bga_hrn=0 bga_unread=
     shift
     for arg do
         i=$((i + 1))
@@ -1133,11 +1132,6 @@ bga_make_walk() {
                 break ;;
         esac
     done
-    # make 4.4.1 segfaults when every MAKEFLAGS assignment left is `?=` or an empty `+=`: the refs keep one as `+=-`.
-    if [ -z "$bga_emit" ] && [ -n "$bga_mdrop" ] && [ -n "$bga_mdoom" ] && [ -z "$bga_mres" ]; then
-        bga_mkeep=$bga_mdrop
-        eval "bga_mfa_$bga_mkeep=MAKEFLAGS+=-"
-    fi
     if [ "$bga_want" = j ]; then bga_mw=unlimited; fi
     # An option's -j beats an assignment's, whichever comes first; MAKEFLAGS' beats GNUMAKEFLAGS' (make 4.4.1, measured).
     bga_opt=$bga_mw
@@ -1204,8 +1198,7 @@ bga_make_mf() {
         :::=*) bga_op=:::= ;;
         !=*) bga_unread=${bga_unread:-$1}; return 0 ;;
         # GNUMAKEFLAGS is cleared once read, so `?=` sets it unless the environment or an earlier word did (measured).
-        \?=*) if [ "$bga_nm" = MAKEFLAGS ]; then bga_mdoom=1; fi
-            [ "$bga_nm" = GNUMAKEFLAGS ] && [ -z "${GNUMAKEFLAGS+1}" ] && [ -z "$bga_hset" ] || return 0; bga_op='?=' ;;
+        \?=*) [ "$bga_nm" = GNUMAKEFLAGS ] && [ -z "${GNUMAKEFLAGS+1}" ] && [ -z "$bga_hset" ] || return 0; bga_op='?=' ;;
         *) return 0 ;;
     esac
     bga_r=${bga_r#"$bga_op"}
@@ -1254,17 +1247,10 @@ bga_make_mf() {
     if [ -n "$bga_kept" ]; then bga_rn=$((${bga_rn:-0} + 1)); fi
     if [ -n "$bga_drop" ]; then eval "bga_mfa_$bga_s5=\"\$bga_nm\$bga_op\$bga_kept\""; else eval "bga_mfa_$bga_s5=\$bga_s4"; fi
     bga_mw=$bga_s1 bga_want=$bga_s2 i=$bga_s3 bga_do=a
-    # An emptied GNUMAKEFLAGS append stays, so a later `?=` stays dead. An emptied MAKEFLAGS one goes, as make 4.3
-    # re-applies its inherited -j past any kept `+=`, unless no other assignment saves 4.4.1 (rc 139, measured).
-    if [ "$bga_nm" = MAKEFLAGS ]; then
-        if [ -n "$bga_drop" ] && [ "$bga_op" = += ] && [ -z "$bga_kept" ]; then
-            bga_mdrop=$bga_s5
-            if [ "$bga_s5" = "${bga_mkeep:-}" ]; then eval "bga_mfa_$bga_s5=MAKEFLAGS+=-"; else bga_do=d; fi
-        elif [ "$bga_op" != += ] || [ "$#" != 0 ]; then
-            bga_mres=1
-        else
-            bga_mdoom=1
-        fi
+    # An emptied append stays, so the argv keeps the assignment make reads: a later `?=` stays dead, options still stop
+    # at sub-makes, and 4.4.1 never segfaults on an empty `MAKEFLAGS+=` left last (`MAKEFLAGS+=-`: rc 0, measured).
+    if [ -n "$bga_drop" ] && [ "$bga_op" = += ] && [ "$bga_nm" = MAKEFLAGS ] && [ -z "$bga_kept" ]; then
+        eval "bga_mfa_$bga_s5=MAKEFLAGS+=-"
     fi
     if [ "$bga_nm" = GNUMAKEFLAGS ]; then bga_fold_swap; fi
 }

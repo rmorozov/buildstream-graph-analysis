@@ -517,8 +517,9 @@ RSP_WORDS = [
 ]
 READ_RSP = (
     f'. "{WRAPPERS / "_common.sh"}"\n'
-    'bga_gram=$BGA_GRAM; for f do bga_mode=collect bga_k=0 bga_size=0 bga_ats=0; bga_at "$f" 0; t=0\n'
-    '  while [ "$t" -lt "$bga_k" ]; do t=$((t + 1)); eval "printf \'%s\\037\' \\"\\$bga_t_$t\\""; done; printf "\\036"\n'
+    'bga_gram=$BGA_GRAM; for f do bga_mode=collect bga_k=0 bga_ddk=0 bga_size=0 bga_ats=0 bga_tw= bga_w1= bga_w2= '
+    'bga_wc1=0 bga_wc2=0; bga_at "$f" 0\n'
+    '  printf "%s\\036" "$bga_tw$bga_w2$bga_w1"\n'
     "done"
 )
 

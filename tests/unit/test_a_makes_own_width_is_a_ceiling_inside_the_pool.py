@@ -18,6 +18,7 @@ import json
 import os
 import platform
 import re
+import resource
 import shutil
 import signal
 import subprocess
@@ -473,16 +474,17 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     assert pool_escapes.jobs_word(words.split()) == SPELLINGS[words][0], "the classifier reads what the wrapper does"
 
 
-#: UX-1632: a command-line MAKEFLAGS assignment's width, read off make 4.4.1's own parallelism (12 jobs), and the
-#: args the wrapper hands make with every -j dropped from the assignment.
+#: UX-1632/1710: a command-line MAKEFLAGS or GNUMAKEFLAGS assignment's width, read off make 4.4.1's own parallelism
+#: (12 jobs) or its recipes' MAKEFLAGS under an inherited auth, and the args the wrapper hands make with every -j
+#: dropped from the assignment.
 ASSIGNED = {
     ("MAKEFLAGS=-j8", "all"): ("8", "[MAKEFLAGS=][all]"),
-    ("MAKEFLAGS+=-j8", "all"): ("8", "[all]"),
+    ("MAKEFLAGS+=-j8", "all"): ("8", "[MAKEFLAGS+=-][all]"),
     ("MAKEFLAGS=kj8",): ("8", "[MAKEFLAGS=-k]"),
     ("MAKEFLAGS=k -j8 X=1",): ("8", "[MAKEFLAGS=-k X=1]"),
     ("MAKEFLAGS=-j 8\t-k",): ("8", "[MAKEFLAGS=-k]"),
-    ("MAKEFLAGS += -j8",): ("8", ""),
-    ("--", "MAKEFLAGS+=-j8", "all"): ("8", "[--][all]"),
+    ("MAKEFLAGS += -j8",): ("8", "[MAKEFLAGS+=-]"),
+    ("--", "MAKEFLAGS+=-j8", "all"): ("8", "[--][MAKEFLAGS+=-][all]"),
     ("MAKEFLAGS:::=-j5",): ("5", "[MAKEFLAGS:::=]"),
     ("MAKEFLAGS=-j0 -j8",): ("8", "[MAKEFLAGS=-j0]"),
     ("MAKEFLAGS=-j8 -- -j3",): ("8", "[MAKEFLAGS=-- -j3]"),
@@ -499,13 +501,54 @@ ASSIGNED = {
     ("MAKEFLAGS?=-j8",): ("", "[MAKEFLAGS?=-j8]"),
     ("MAKEFLAGS=-j8 n", "all"): ("8", "[MAKEFLAGS=- n][all]"),
     ("MAKEFLAGS=-j8", "MAKEFLAGS+=n"): ("8", "[MAKEFLAGS=][MAKEFLAGS+=- n]"),
-    ("MAKEFLAGS=", "MAKEFLAGS+=j8"): ("8", "[MAKEFLAGS=]"),
+    ("MAKEFLAGS=", "MAKEFLAGS+=j8"): ("8", "[MAKEFLAGS=][MAKEFLAGS+=-]"),
     (" MAKEFLAGS=-j8",): ("8", "[MAKEFLAGS=]"),
     ("MAKEFLAGS=n -j8",): ("8", "[MAKEFLAGS=-n]"),
-    ("MAKEFLAGS+=j8",): ("8", ""),
+    ("MAKEFLAGS+=j8",): ("", "[MAKEFLAGS+=j8]"),
     ("MAKEFLAGS=-j -j0",): ("unlimited", "[MAKEFLAGS=-j0]"),
-    ("MAKEFLAGS=-j2 -- k", "MAKEFLAGS+=-j3"): ("3", "[MAKEFLAGS=-- k]"),
+    ("MAKEFLAGS=-j2 -- k", "MAKEFLAGS+=-j3"): ("3", "[MAKEFLAGS=-- k][MAKEFLAGS+=-]"),
+    ("GNUMAKEFLAGS=-j8",): ("8", "[GNUMAKEFLAGS=]"),
+    ("GNUMAKEFLAGS=j8",): ("8", "[GNUMAKEFLAGS=]"),
+    ("GNUMAKEFLAGS?=-j8",): ("8", "[GNUMAKEFLAGS?=]"),
+    ("-j3", "GNUMAKEFLAGS=-j8"): ("3", "[GNUMAKEFLAGS=]"),
+    ("GNUMAKEFLAGS=-j8", "MAKEFLAGS=-j5"): ("5", "[GNUMAKEFLAGS=][MAKEFLAGS=]"),
+    ("GNUMAKEFLAGS=-j8", "MAKEFLAGS=-k"): ("8", "[GNUMAKEFLAGS=][MAKEFLAGS=-k]"),
+    ("GNUMAKEFLAGS=-j8", "MAKEFLAGS=-j0"): ("8", "[GNUMAKEFLAGS=][MAKEFLAGS=-j0]"),
+    ("GNUMAKEFLAGS=-j", "MAKEFLAGS=-k"): ("unlimited", "[GNUMAKEFLAGS=][MAKEFLAGS=-k]"),
+    ("GNUMAKEFLAGS=-- -j8",): ("", "[GNUMAKEFLAGS=-- -j8]"),
+    # Breaker, round 203: `?=` after a set word sets nothing; GNUMAKEFLAGS' `+=` reads on past `--`; any isspace leads.
+    ("GNUMAKEFLAGS=-j8", "GNUMAKEFLAGS?=-k"): ("8", "[GNUMAKEFLAGS=][GNUMAKEFLAGS?=-k]"),
+    ("GNUMAKEFLAGS?=-j8", "GNUMAKEFLAGS?=-j3"): ("8", "[GNUMAKEFLAGS?=][GNUMAKEFLAGS?=-j3]"),
+    ("GNUMAKEFLAGS=-j8 --", "GNUMAKEFLAGS+=-j3"): ("8", "[GNUMAKEFLAGS=--][GNUMAKEFLAGS+=-j3]"),
+    ("\nMAKEFLAGS=-j8",): ("8", "[MAKEFLAGS=]"),
+    ("\v\fGNUMAKEFLAGS=-j8",): ("8", "[GNUMAKEFLAGS=]"),
+    ("MAKEFLAGS?=-j$(N)",): ("", "[MAKEFLAGS?=-j$(N)]"),
+    # The breaker on that fix: isspace after the name and after the operator; `--` keeps a `+=` value's first word.
+    ("MAKEFLAGS \v=-j8",): ("8", "[MAKEFLAGS=]"),
+    ("MAKEFLAGS \n+=-j8",): ("8", "[MAKEFLAGS+=-]"),
+    ("GNUMAKEFLAGS \r=-j8",): ("8", "[GNUMAKEFLAGS=]"),
+    ("MAKEFLAGS+=\v-j8",): ("8", "[MAKEFLAGS+=-]"),
+    ("GNUMAKEFLAGS=-k", "GNUMAKEFLAGS+=\n-j8"): ("8", "[GNUMAKEFLAGS=-k][GNUMAKEFLAGS+=]"),
+    ("GNUMAKEFLAGS=-j3", "MAKEFLAGS=\v-- -j8"): ("3", "[GNUMAKEFLAGS=][MAKEFLAGS=\v-- -j8]"),
+    ("MAKEFLAGS=--", "MAKEFLAGS+=j8"): ("", "[MAKEFLAGS=--][MAKEFLAGS+=j8]"),
+    # The breaker on that: only a blank ends a name before isspace; an emptied append stays (make 4.4.1, measured).
+    ("MAKEFLAGS=-j8", "MAKEFLAGS\v=-k"): ("8", "[MAKEFLAGS=][MAKEFLAGS\v=-k]"),
+    ("GNUMAKEFLAGS\v=-k", "GNUMAKEFLAGS?=-j8"): ("8", "[GNUMAKEFLAGS\v=-k][GNUMAKEFLAGS?=]"),
+    ("GNUMAKEFLAGS\f=-k", "GNUMAKEFLAGS+=j8"): ("8", "[GNUMAKEFLAGS\f=-k][GNUMAKEFLAGS+=]"),
+    ("GNUMAKEFLAGS=-j8", "GNUMAKEFLAGS\v=-k"): ("8", "[GNUMAKEFLAGS=][GNUMAKEFLAGS\v=-k]"),
+    ("MAKEFLAGS\n=-j8 -n",): ("", "[MAKEFLAGS\n=-j8 -n]"),
+    ("GNUMAKEFLAGS+=-j2", "GNUMAKEFLAGS?=-j9"): ("2", "[GNUMAKEFLAGS+=][GNUMAKEFLAGS?=-j9]"),
+    ("MAKEFLAGS+=", "MAKEFLAGS+=-j8"): ("8", "[MAKEFLAGS+=][MAKEFLAGS+=-]"),
+    # An emptied append stays as `MAKEFLAGS+=-`: the argv keeps an assignment where the user's had one (passes 4-6).
+    ("MAKEFLAGS+=", "MAKEFLAGS=-k", "MAKEFLAGS+=-j8"): ("8", "[MAKEFLAGS+=][MAKEFLAGS=-k][MAKEFLAGS+=-]"),
+    ("MAKEFLAGS+= ", "MAKEFLAGS+=j8", "MAKEFLAGS+=-j3"): ("3", "[MAKEFLAGS+= ][MAKEFLAGS+=j8][MAKEFLAGS+=-]"),
+    # 4.4.1 segfaults when every assignment left is `?=` or an empty `+=`, in either order (fifth pass).
+    ("MAKEFLAGS+=-j2", "MAKEFLAGS+="): ("2", "[MAKEFLAGS+=-][MAKEFLAGS+=]"),
+    ("MAKEFLAGS?=-k", "MAKEFLAGS+=-j2"): ("2", "[MAKEFLAGS?=-k][MAKEFLAGS+=-]"),
+    ("MAKEFLAGS+=-j2", "MAKEFLAGS?=", "MAKEFLAGS+=-k"): ("2", "[MAKEFLAGS+=-][MAKEFLAGS?=][MAKEFLAGS+=-k]"),
 }
+#: The wrapper's own condition: an inherited auth, and no GNUMAKEFLAGS in the environment.
+UNDER_A_POOL = {k: v for k, v in os.environ.items() if k != "GNUMAKEFLAGS"} | {"MAKEFLAGS": " --jobserver-auth=fifo:/x"}
 
 
 @pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
@@ -515,9 +558,89 @@ def test_a_command_line_makeflags_width_is_read_and_dropped(shell, args):
         f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|" "$bga_mw"; '
         'for a do printf "[%s]" "$a"; done'
     )
-    out = subprocess.run([shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True)
+    out = subprocess.run(
+        [shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True, env=UNDER_A_POOL
+    )
     assert out.stdout == "|".join(ASSIGNED[args]), out
     assert pool_escapes.jobs_word(list(args)) == ASSIGNED[args][0], "the classifier reads what the wrapper does"
+
+
+#: UX-1710/1711: an assignment make expands (`$`, `\\`, in its name or a MAKEFLAGS value) or runs (`!=`): the scan
+#: refuses it, the width an option's -j or `?` (unknown), and make reads it itself (make 4.4.1, measured).
+UNREAD = {
+    ("MAKEFLAGS!=echo -j8",): "?",
+    ("GNUMAKEFLAGS!=echo -j8",): "?",
+    ("MAKEFLAGS=-j$(N)", "N=8"): "?",
+    ("MAKEFLAGS=$(J)", "J=-j8"): "?",
+    ("MAKE$(E)FLAGS=-j8",): "?",
+    ("MAKEFLAGS=-j\\8",): "?",
+    ("GNUMAKEFLAGS=-j$(N)", "N=8"): "?",
+    ("all", "--", "MAKEFLAGS=-j$(N)"): "?",
+    ("-j3", "MAKEFLAGS=-j$(N)", "N=8"): "3",
+    ("-j3", "MAKEFLAGS=-j\\8"): "3",
+}
+
+
+@pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
+@pytest.mark.parametrize("args", UNREAD, ids=repr)
+def test_an_assignment_make_expands_or_runs_is_left_to_make(shell, args):
+    script = (
+        f'. "{WRAPPERS}/_common.sh"; if bga_make_scan "$@"; then echo read; fi; printf "%s|%s" "$bga_mw" "$bga_unread"'
+    )
+    out = subprocess.run([shell, "-uc", script, "make", *args], capture_output=True, text=True, env=UNDER_A_POOL)
+    assert out.stdout.startswith(f"{UNREAD[args]}|") and out.stdout.split("|", 1)[1] in args, out
+    assert pool_escapes.jobs_word(list(args)) == UNREAD[args], "the classifier reads what the wrapper does"
+
+
+#: Breaker, round 203: make 4.4.1 segfaults when every MAKEFLAGS assignment left is `?=` or an empty `+=`.
+SEGV_WORDS = ["MAKEFLAGS+=-j2", "MAKEFLAGS+=", "MAKEFLAGS?=-k", "MAKEFLAGS?=", "MAKEFLAGS=-k", "MAKEFLAGS+=-k"]
+
+
+def test_the_rewrite_adds_no_segfault_the_users_argv_did_not_have(tmp_path, make44):
+    """Every argv of up to three of `SEGV_WORDS`: make 4.4.1 on the rewrite crashes only where it does on the argv."""
+    fifo = tmp_path / "pool"
+    os.mkfifo(fifo)
+    (tmp_path / "Makefile").write_text("all: ; @:\n")
+    env = {k: v for k, v in os.environ.items() if k != "GNUMAKEFLAGS"} | {"MAKEFLAGS": f" --jobserver-auth=fifo:{fifo}"}
+    keep = os.open(fifo, os.O_RDWR)
+    os.write(keep, b"xxx")
+    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; for a do printf "%s\\0" "$a"; done'
+    argvs = [[a] for a in SEGV_WORDS] + [[a, b] for a in SEGV_WORDS for b in SEGV_WORDS]
+    argvs += [[a, b, c] for a in SEGV_WORDS[:4] for b in SEGV_WORDS[:4] for c in SEGV_WORDS[:4]]
+
+    def crashed(args):
+        done = subprocess.run(
+            [str(make44 / "make"), "-C", str(tmp_path), *args], capture_output=True, env=env, timeout=30
+        )
+        return done.returncode in (-11, 139)
+
+    try:
+        new = []
+        for args in argvs:
+            rewrite = subprocess.run(["dash", "-c", script, "make", *args], capture_output=True, env=env, check=True)
+            words = rewrite.stdout.decode().split("\0")[:-1]
+            if crashed(words) and not crashed(args):
+                new.append((args, words))
+    finally:
+        os.close(keep)
+    assert new == [], new
+
+
+@pytest.mark.parametrize("args", [["-t", "MAKEFLAGS+=-j8", "all"], ["-t", "MAKEFLAGS+=\v-j8", "all"]], ids=repr)
+def test_a_rewritten_assignment_still_stops_options_at_the_sub_make(tmp_path, make44, args):
+    """Breaker, sixth pass: dropping the emptied append let `-t` reach `$(MAKE)` (out touched, not built)."""
+    (tmp_path / "Makefile").write_text("all: ; @$(MAKE) -f T.mk\n")
+    (tmp_path / "T.mk").write_text("t: ; @echo built > out\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("GNUMAKEFLAGS", "MAKEFLAGS", "MFLAGS")}
+    env["PATH"] = f"{make44}:{env['PATH']}"
+    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; for a do printf "%s\\0" "$a"; done'
+    words = subprocess.run(["dash", "-c", script, "make", *args], capture_output=True, env=env, check=True).stdout
+    outs = []
+    for argv in (args, words.decode().split("\0")[:-1]):
+        (tmp_path / "out").unlink(missing_ok=True)
+        subprocess.run([str(make44 / "make"), "-C", str(tmp_path), *argv], capture_output=True, env=env, timeout=30)
+        outs.append((tmp_path / "out").read_text() if (tmp_path / "out").exists() else None)
+    assert outs[1] == outs[0] == "built\n", outs
 
 
 @pytest.mark.parametrize("args", [["MAKEFLAGS=-j8 n", "all"], ["MAKEFLAGS=-j8", "MAKEFLAGS+=n", "all"]], ids=repr)
@@ -528,13 +651,35 @@ def test_a_dropped_width_promotes_no_word_to_a_switch(tmp_path, helper, make44, 
     _balanced(rows, vault, 8)
 
 
-@pytest.mark.parametrize("word", ["MAKEFLAGS=-j8", "MAKEFLAGS+=-j8"])
+@pytest.mark.parametrize("word", ["MAKEFLAGS=-j8", "MAKEFLAGS+=-j8", "GNUMAKEFLAGS=-j8"])
 def test_a_command_line_makeflags_width_is_a_ceiling_inside_the_pool(tmp_path, helper, make44, word):
     """make reads the assignment's -j8 beside an inherited auth as a pool of its own (peak 11 before UX-1632)."""
     peak, vault, rows, stderr = _build(tmp_path, helper, make44, [word, "all"], acquire_ms=50)
     assert peak <= 4, f"{peak} at once under a pool of 4 with {word}"
     assert "resetting jobserver mode" not in stderr, stderr
     _balanced(rows, vault, 8)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["MAKEFLAGS=-j$(N)", "N=8"],
+        ["MAKEFLAGS=$(J)", "J=-j8"],
+        ["MAKE$(E)FLAGS=-j8"],
+        ["MAKEFLAGS=-j\\8"],
+        ["MAKEFLAGS!=echo -j8"],
+        ["-j3", "MAKEFLAGS=-j$(N)", "N=8"],
+    ],
+    ids=repr,
+)
+def test_an_assignment_the_wrapper_cannot_read_is_named_and_never_beside_the_relays_auth(
+    tmp_path, helper, make44, args
+):
+    """Breaker, round 194: each read 8 beside the relay's auth, make reset it, and no stderr line said so."""
+    peak, vault, rows, stderr = _build(tmp_path, helper, make44, [*args, "all"], acquire_ms=50)
+    assert f"'{next(a for a in args if '=' in a and a != 'N=8')}' is an assignment make expands" in stderr, stderr
+    assert not any(r["tool"] == "make-relay" for r in rows), "no relay: make reads it itself"
+    assert sorted(vault) == sorted(SEED), f"the vault's own bytes, back: {vault!r}"
 
 
 def _scanned(args, shell="sh"):
@@ -559,6 +704,34 @@ def test_a_long_zero_padded_width_is_read_in_linear_time(tail):
     assert time.monotonic() - start < 1.0, time.monotonic() - start
     # make 4.4.1 reads past 2^64-1 as UINT_MAX, no -j at all (UX-1563)
     assert found == pool_escapes.jobs_word(["-j" + word]) == {"8": "8", "0": "0"}.get(tail, "4294967295")
+
+
+def _scan_cpu(args, env):
+    """The dash child's CPU seconds for one scan: a loaded runner stretches the wall, not the CPU (UX-1670)."""
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; printf %s "$bga_mw"'
+    done = subprocess.run(["dash", "-c", script, "make", *args], capture_output=True, text=True, env=env, timeout=240)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime), done.stdout
+
+
+@pytest.mark.skipif(not shutil.which("dash"), reason="this shell is not installed on the host")
+@pytest.mark.parametrize("where", ["word", "inherited"])
+def test_leading_blanks_are_read_in_linear_time(where):
+    """Breaker, round 203: a strip of leading blanks per `=` word and per inherited MAKEFLAGS was x16 per 4x blanks."""
+
+    def run(n):
+        args, env = (
+            ([" " * n + "X=1", "-j3"], UNDER_A_POOL)
+            if where == "word"
+            else (["-j3"], UNDER_A_POOL | {"MAKEFLAGS": " " * n + "--jobserver-auth=fifo:/x"})
+        )
+        return min((_scan_cpu(args, env) for _ in range(2)), key=lambda r: r[0])
+
+    small, _ = run(25000)
+    large, out = run(100000)
+    assert out == "3"
+    assert large < 8 * max(small, 0.05), (small, large)
 
 
 @pytest.mark.parametrize("jargs", [["-j08"], ["-j", "08"], ["--jobs=08"], ["-kj08"], ["-j+8"]])

@@ -257,8 +257,11 @@ def _held_off(tmp_path, argv, mode, refill, after=REFILL_S, preempted=0.0):
             written = time.monotonic() - seen
             os.write(fd, b"+" * refill)
             if preempted:  # UX-1885: the test descheduled past the helper's stamp, before its clock read
-                while b'"acquire"' not in (ledger.read_bytes() if ledger.exists() else b""):
-                    assert proc.poll() is None and time.monotonic() < give_up + 10, "the helper never acquired"
+                while True:
+                    exited = proc.poll() is not None  # read before the ledger: a row it wrote before exiting is there
+                    if b'"acquire"' in (ledger.read_bytes() if ledger.exists() else b""):
+                        break
+                    assert not exited and time.monotonic() < give_up + 10, "the helper never acquired"
                     time.sleep(0.001)
                 time.sleep(preempted)
             held = (written, time.monotonic() - seen)

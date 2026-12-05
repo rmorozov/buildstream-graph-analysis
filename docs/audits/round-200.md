@@ -5,8 +5,8 @@ analysis/capture lanes of the same overview (`backlog-overview-2026-12-05`). The
 push are the session's; this document is written before them.
 
 ```text
-closed        UX-1442 UX-1443 UX-1497 UX-1499 UX-1592 UX-1593 UX-1659 UX-1660 UX-1661 (nine rows)
-filed         none (UX-1750, filed and withdrawn: UX-1613's, closed on #384)
+closed        UX-1442 UX-1443 UX-1497 UX-1499 UX-1592 UX-1593 UX-1659 UX-1660 UX-1661 (nine rows), UX-1751
+filed         UX-1751, closed here (UX-1750, filed and withdrawn: UX-1613's, closed on #384)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -24,10 +24,12 @@ words or structure; every guard was reddened by a mutation, listed in its Outcom
 - `UX-1443`: the copy-out interrupt that analyzes nothing, and `bga capture report` on the kept trace.
 - `UX-1442`: the tail chapter: copy-out, gzip, sandbox shards, merge and phase names.
 - `UX-1497`: three rules-card rows and one fixing-guide paragraph for the breaker, the invariant and the verifier.
+- `UX-1751`: at the catch-up onto main `bc0a6583`, the Verification Log's newest entry covers `UX-1573`'s row too;
+  the fork-child occasion (`UX-1613`'s `own_window`) joined `UX-1660`'s sentence and guard, and round 192's waiver went.
 
 ## Filed
 
-None. The breaker's fork-child find (main records no open a fork child makes before its exec) was filed as
+`UX-1751`, closed here: the catch-up's own find (above). The breaker's fork-child find (main records no open a fork child makes before its exec) was filed as
 `UX-1750` and withdrawn: it is `UX-1613`'s, closed on #384.
 
 ## Lessons

@@ -45,6 +45,10 @@ MERGES = (
     "gh pr merge 362 --squash --body --disable-auto",
     "bash -lc 'gh pr merge 362 --squash'",
     "sh -e -c 'gh pr merge 362'",
+    # Codex on #388, sixth pass: the gate fails closed rather than parse the shell.
+    "if true; then gh pr merge 362 --squash; fi",
+    "bash -o pipefail -c 'gh pr merge 362 --squash'",
+    "for n in 1; do gh pr merge 362; done",
     "bash -c 'gh pr merge 362 --squash'",
     "eval 'gh pr merge 362'",
     "gh api --method=put repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
@@ -68,9 +72,9 @@ OTHERS = (
     "echo gh pr merge 362",
     "printf '%s\\n' bash -c 'gh pr merge 362'",
     "echo eval gh pr merge 362",
+    "gh api -X POST repos/x/y/issues/1/comments -f body='now gh pr merge 362 exits 2'",
     "gh pr merge --help",
     "gh pr merge 362 -h",
-    "bash -l 'gh pr merge 362'",
 )
 
 

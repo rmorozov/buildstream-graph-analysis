@@ -66,44 +66,35 @@ gh pr merge '#361'                               -> 2
 gh pr merge --squash                             -> 2
 gh pr merge -R bst-perf-tools/bga-bench 361      -> 0
 $ python3 -m pytest -q -p no:xdist tests/unit/test_a_merge_waits_for_codex.py
-86 passed
+92 passed
 ```
 
 A number, `#n` or a pull URL is checked like the REST merge; a branch or no operand is refused until it names
-the number; `--disable-auto` and another repository pass. Through the real `.sh` wrapper, `gh pr merge --squash`
-exits 2 and the escape still prints `CODEX GATE BYPASSED`.
+the number; `--disable-auto`, `--help` and another repository pass; every merge in a compound command is checked.
+Through the real `.sh` wrapper, `gh pr merge --squash` exits 2 and the escape still prints `CODEX GATE BYPASSED`.
 
-The round 199 breaker passed `/usr/bin/gh`, `bash -c '...'`, `eval '...'`, a capitalised `-R` owner and
-`--method=put`; all five are read now. Codex on #388 passed `-R github.com/<owner>/<repo>`, gh's
-`[HOST/]OWNER/REPO`; the host is stripped now. Its second pass passed `gh -R <repo> pr merge` and refused
-`printf gh pr merge 362`: `gh` is now read only in command position, past assignments and wrappers, and `-R`
-anywhere after it. Its third pass passed `env -u X gh ...`, `timeout --signal=TERM 60 gh ...` and
-`--body --disable-auto`, and refused `printf bash -c '...'`: wrapper options, the body value and the shell's
-position are parsed now. The boundary is the listed wrappers; `codex-reviews.md` says so. Its fourth pass: a
-compound command checked only its first merge (true of two REST merges on main too), and `--help` was refused;
-every target is checked now, and help passes. Its fifth: `bash -lc` - a shell's option cluster
-is read for `c` now. Still passed: a backtick span (a commit message quotes them),
-`x=gh; $x`, an alias, and `gh api graphql`'s `mergePullRequest`.
+The round 199 breaker and six Codex passes on #388 found 15 spellings that passed: a path, `bash -c`/`-lc`/`-o x -c`,
+`eval`, `env -u X`, `timeout -s S N`, `if ...; then`, `gh -R <repo> pr merge`, `-R github.com/...`, a capital in
+the owner, `--method=put`, `--body --disable-auto`, a second merge after a reviewed one. Parsing each shell form
+in turn did not converge, so the gate now fails closed: any `gh ... pr merge` in a segment counts, and so does one
+in a quoted word where a shell or `eval` runs, unless the segment's command only prints or records its words
+(`echo`, `printf`, `git`, `grep`, `rg`). Still passed: `x=gh; $x`, an alias, `gh api graphql`'s
+`mergePullRequest`, and a backtick span.
 
-### Mutations verified red and reverted (15)
+### Mutations verified red and reverted (10)
 
 | # | mutation | reddened |
 |---|---|---|
-| A1 | `_pr_merge` not called (the defect) | 8 of 40 |
+| A1 | `gh pr merge` not read (the defect) | 8 of 40 |
 | A2 | `-R` / URL repository ignored | 2 of 40 |
-| B1 | `sh -c` / `eval` string not re-read | 2 of 52 |
-| B2 | `gh` matched as a literal word, not a basename | 1 of 52 |
 | B3 | repository compared case-sensitively | 1 of 52 |
 | B4 | `github.com/` host not stripped from `-R` | 1 of 55 |
-| C1 | `-R` read only after `pr merge` | 2 of 66 |
-| C2 | `gh` read in any position | 2 of 66 |
-| C3 | no wrappers (`timeout`, `sudo`, `xargs`) | 3 of 66 |
-| D1 | `--disable-auto` found anywhere | 1 of 78 |
-| D2 | a shell or `eval` read in any position | 2 of 78 |
-| D3 | wrapper options take no value | 2 of 78 |
 | E1 | only the first target checked | 1 of 81 |
 | E2 | `--help` read as a merge | 2 of 81 |
-| F1 | only a standalone `-c` read | 1 of 86 |
+| G1 | no printing commands exempt | 4 of 92 |
+| G2 | `gh` read only as a segment's first word | 9 of 92 |
+| G3 | a quoted word read with no shell in the segment | 1 of 92 |
+| G4 | a quoted word never read | 5 of 92 |
 
 ### Deviation from the Required Fix
 

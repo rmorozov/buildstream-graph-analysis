@@ -10,7 +10,6 @@ in the command, or in the environment - a review that never started is
 recorded as blocked and the PR proceeds (`codex-reviews.md`).
 """
 
-import itertools
 import json
 import os
 import pathlib
@@ -32,9 +31,17 @@ TARGET = re.compile(
 )
 
 
+#: Commands that only print or record their words; a merge they mention is not run.
+QUOTERS = {"echo", "printf", "git", "grep", "rg"}
+#: A quoted word is read as a command only where one of these runs in the segment.
+SHELLS = {"sh", "bash", "dash", "zsh", "eval"}
+
+
 def merge_targets(command):
-    """Every PR a merge in `command` names, in order (UNRESOLVED for one naming none). The method is read
-    anywhere in the endpoint's own command, never by distance from it."""
+    """Every PR a merge in `command` names, in order (UNRESOLVED for one naming none). Fails closed: a
+    `gh ... pr merge` anywhere in a segment counts (`if ...; then gh ...`), and so does one in a quoted word
+    where a shell or `eval` runs, unless the segment's command only prints its words. The PUT method is read
+    anywhere in the endpoint's own command."""
     command = without_heredocs(command).replace("\\\n", " ")  # a line continuation is one command
     words = tokens_of(command) or command.split()
     segment, targets = [], []
@@ -42,65 +49,25 @@ def merge_targets(command):
         if word not in SEPARATORS:
             segment.append(word)
             continue
-        found = next((TARGET.search(w.lstrip("/")) for w in segment if TARGET.search(w.lstrip("/"))), None)
-        if found and _is_put(segment):
-            targets.append(int(found.group(1)))
-        elif (pr := _pr_merge(segment)) is not None:
-            targets.append(pr)
-        elif inner := _inner_command(segment):
-            targets.extend(merge_targets(inner))
+        targets.extend(_segment_targets(segment))
         segment = []
     return targets
 
 
-def _inner_command(words):
-    """The string `sh -c`, `bash -c` or `eval` runs in command position, or None. Backticks are not read: a
-    commit message quotes them."""
-    at = _command_at(words)
-    if at is None:
-        return None
-    name = words[at].rsplit("/", 1)[-1]
-    if name == "eval":
-        return " ".join(words[at + 1 :])
-    if name not in ("sh", "bash", "dash", "zsh"):
-        return None
-    options = list(itertools.takewhile(lambda w: w.startswith("-"), words[at + 1 :]))
-    if any(not o.startswith("--") and "c" in o[1:] for o in options):  # `-c`, `-lc`, `-ec`
-        after = at + 1 + len(options)
-        return words[after] if after < len(words) else None
-    return None
-
-
-#: Words that run the command after them, and their options that take a value.
-WRAPPERS = {"command", "env", "exec", "nice", "nohup", "sudo", "time", "timeout", "xargs"}
-WRAPPER_VALUED = {"-u", "-C", "-S", "-s", "-k", "-g", "-n", "-p", "-a", "-d", "-E", "-I", "-L", "-P"}
-
-
-def _command_at(words):
-    """The index of the word that runs, past assignments, wrappers, their options and `timeout`'s duration."""
-    at, wrapped = 0, None
-    while at < len(words):
-        word = words[at]
-        name = word.rsplit("/", 1)[-1]
-        if re.match(r"\w+=", word) and not wrapped:
-            at += 1
-        elif wrapped and word.startswith("-"):
-            at += 2 if word in WRAPPER_VALUED and not (wrapped == "sudo" and word == "-E") else 1
-        elif wrapped == "timeout" and word[:1].isdigit():
-            at, wrapped = at + 1, "done"
-        elif wrapped == "env" and "=" in word:
-            at += 1
-        elif name in WRAPPERS:
-            at, wrapped = at + 1, name
-        else:
-            return at
-    return None
-
-
-def _gh_at(words):
-    """The index of `gh` in command position (`/usr/bin/gh` is gh), or None."""
-    at = _command_at(words)
-    return at if at is not None and words[at].rsplit("/", 1)[-1] == "gh" else None
+def _segment_targets(words):
+    head = next((w for w in words if not re.match(r"\w+=", w)), "")
+    if head.rsplit("/", 1)[-1] in QUOTERS:
+        return []
+    targets, shell = [], any(w.rsplit("/", 1)[-1] in SHELLS for w in words)
+    found = next((TARGET.search(w.lstrip("/")) for w in words if TARGET.search(w.lstrip("/"))), None)
+    if found and _is_put(words):
+        targets.append(int(found.group(1)))
+    for at, word in enumerate(words):
+        if word.rsplit("/", 1)[-1] == "gh" and (pr := _pr_merge(words[at + 1 :])) is not None:
+            targets.append(pr)
+        elif shell and any(c.isspace() for c in word):  # a command string: `sh -c '...'`, `eval '...'`
+            targets.extend(merge_targets(word))
+    return targets
 
 
 def _gh_args(words):
@@ -120,12 +87,9 @@ def _gh_args(words):
     return repo, positional, disabled
 
 
-def _pr_merge(words):
-    """The PR a `gh pr merge` in `words` names: a number, UNRESOLVED, or None for no merge of this repository."""
-    at = _gh_at(words)
-    if at is None:
-        return None
-    repo, positional, disabled = _gh_args(words[at + 1 :])
+def _pr_merge(args):
+    """The PR `gh <args>` merges: a number, UNRESOLVED, or None when it merges nothing of this repository."""
+    repo, positional, disabled = _gh_args(args)
     if disabled or positional[:2] != ["pr", "merge"]:
         return None
     operand = positional[2] if len(positional) > 2 else ""

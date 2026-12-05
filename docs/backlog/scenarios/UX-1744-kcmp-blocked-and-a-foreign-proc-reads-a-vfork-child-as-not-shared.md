@@ -1,6 +1,6 @@
 # UX-1744: kcmp blocked and a foreign /proc reads a vfork child as not shared
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker re-pass on PR 380 (`3f7d8dcaf`), 2026-12-05 (`/mnt/project-files/steward-breaker-2026-12-04/brk380b/`), item 2 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker re-pass on PR 380 (`3f7d8dcaf`), 2026-12-05 (`/mnt/project-files/steward-breaker-2026-12-04/brk380b/`), item 2; again by the steward's breaker on `5abfc2df` (`brk1747/REPORT.md`, P2: a pid namespace without `--mount-proc` reads an unrelated host process as pid 1, 20 of 20) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

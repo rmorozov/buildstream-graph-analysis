@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the merge steward, `test (3.12)` on PR 384 at `d93055dc` (`test_a_vfork_child_leaves_a_threaded_parents_window_alone[pid-only-no-kcmp]`, processes 2), 2026-12-05 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_a_fork_childs_own_opens_count_beside_its_parents.py::test_a_child_sharing_a_running_parents_memory_records_into_its_window`
+**Guard:** `tests/unit/test_a_fork_childs_own_opens_count_beside_its_parents.py` (the `sharing` fixture's cases, `address_space`, `pid_1`, `early`)
 
 ## Motivation
 
@@ -11,70 +11,82 @@ child in its `children`. The kernel wakes a vfork child before its caller sleeps
 find the caller still running. It then takes the window its parent's threads are writing. The steward measured 7
 of 30 runs red alone at `3f7d8dca`, and 2 of 30 on the integrated tree. Here it was 5 of 40 (`mtvfork`,
 `pid-only-no-kcmp`). The same test also misread a fork child as shared while its caller vforked a second child
-(the steward's re-pass, 677-730 of 901), and it scanned every parent thread.
+(the steward's re-pass, 677-730 of 901), and it scanned every parent thread. A first repair, reading the parent's
+`statm` around a 64 GiB reservation (`5abfc2df`), read state other threads change: the steward's breaker took it
+apart four ways (two vforking threads 91 of 200, a program's own 1 GiB malloc NULL under `ulimit -v 3000000`).
 
 ## Decomposition
 
-surfaces: `tools/native_trace/hook.c` (`shares_parents_memory`)
+surfaces: `tools/native_trace/hook.c` (`forked_unowned`, `owner_shares_my_memory`)
 guards: `test_a_fork_childs_own_opens_count_beside_its_parents.py`
-gap: a thread state stands in for a shared address space, and the state lags the vfork
-track: judgement (what a kcmp-less process can read of its parent's address space, without ptrace rights)
+gap: a thread state, then a global size, stands in for a shared address space
+track: judgement (what a process can know of its own address space from facts no other thread changes)
 
 ## Required Fix
 
-Without `kcmp`, the answer reads the address space itself, never a thread's state, and so it holds at any moment of
-the vfork.
+Whether a process takes the window rests only on facts no other thread or process changes meanwhile, and so holds
+at any moment of a vfork, under any address-space limit. Where nothing can tell, it folds as main does: never a
+take of a window it may share.
 
 ## Out of Scope
 
-A `/proc` from another pid namespace (`UX-1744`'s draft). A parent whose address-space limit is under 1 GiB.
+A `/proc` from another pid namespace (`UX-1744`'s draft). The shared counters' own race (the steward's P3).
 
 ## Acceptance Test
 
-A `CLONE_VM` child whose parent waits in S records into the parent's window, in every build. `mtvfork` holds over
-100 runs. Mutation: the answer pinned to "not shared" (red).
+A `CLONE_VM` child whose parent waits in S, a vfork child's vfork child, a `CLONE_PARENT` child and pid 1's vfork
+child record into the one window in every build; a fork child that vforks first keeps its own opens under
+`RLIMIT_AS` 900 MB. Mutation: the parent chain not read (red).
 
 ## Outcome (round 197, 2026-12-05) — 🟢 Done
 
-**Premise:** held. The guard on the frozen head failed 5 of 40 runs in `pid-only-no-kcmp`. A `CLONE_VM` child,
-whose parent waits in S rather than D, reds on every run.
+**Premise:** held. `3f7d8dca`'s D-state scan failed 5 of 40 runs (`mtvfork`, `pid-only-no-kcmp`), and a
+`CLONE_VM` child of a parent in S reds every run; `5abfc2df`'s `statm` test failed the steward's breaker on
+`brk1747/` items 1-6 and reds the address-space guard every run in both no-kcmp builds.
 
 ### The gap, measured
 
 ```text
-loop.py <build> 40 mtvfork (the guard's program, 40 runs, hook at 3f7d8dca)
-page-no-kcmp bad 0 of 40
-pid-only-no-kcmp bad 5 of 40
-pytest -k "running and pid-only-no-kcmp", hook at 3f7d8dca, five times: 1 failed (each)
+loop.py pid-only-no-kcmp 40 mtvfork, hook at 3f7d8dca:            bad 5 of 40
+pytest -k "address_space", hook at 5abfc2df (no-kcmp builds), x3:  2 failed, 2 passed (each)
+brk1747 selfrace "V 1", hook at 5abfc2df pid-only-no-kcmp:          91 of 200 runs with 3 identities
 ```
-
-The page build never asks while its page is intact, so only the pid-only build without `kcmp` shows it. The vfork
-child's first open found its caller not yet in D.
 
 ### After
 
 ```text
-loop.py <build> 150 mtvfork:  page-no-kcmp bad 0 of 150; pid-only-no-kcmp bad 0 of 150
-100 runs, 8 at a time, of -k "(threaded_parents or running_parents) and no-kcmp": 100 x "4 passed"
-brk380b run.py nokcmp prog4 forkthenvforkexec 300: expect 901 relative 901 (page and pid-only; was 677-730)
-prlimit --as=3000000000: 301 of 301; --as=600000000: unknown, so main's fold (relative 4 of 301)
+brk1747 run.sh selfrace "V 1" / "vm 1", race vmclone, 200 runs, all four builds:  every run 1 identity
+brk1747 selfrace "fork 50", race fork: 2 identities (52 + 3, 2 + 3) in page, pid-only, page-no-kcmp;
+  1 in pid-only-no-kcmp (main's fold). 1-7 runs of 200 read 7 of 8: the shared counters' race (P3)
+brk1747 enomem 200 1024 c1 under ulimit -v 3000000, 3 runs x 3 builds:  failed=0
+brk1747 cost 20000 c1 (ns/open in a vfork child): page 975-1047, page-no-kcmp 1117-1771, no hook 785
 ```
 
-Without `kcmp`, the child reserves 64 GiB of `PROT_NONE` address space. It reads the parent's `statm` size,
-unmaps the reservation, and reads the size again. The size drops by the reservation only when the two processes
-share one address space. A parent thread's own mapping meanwhile is two orders smaller (a glibc arena is 64 MiB),
-and no thread state takes part. Under `RLIMIT_AS` the reservation halves, down to 1 GiB and no further; below
-that the answer is unknown. The cost is two `/proc` reads per question, whatever the parent's thread count. The
-draft's `UX-1743` (a fork child misread as shared) and `UX-1745` (the thread scan's cost) are gone with the scan.
+A fork child's copy is told by the WIPEONFORK page its owner marked, and is always taken. Otherwise a process that
+is not the owner asks whether the owner may still run in its address space: `kcmp(KCMP_VM)` where it answers.
+Without it the answer is yes, unless the owner is gone (`kill(pid, 0)` reads ESRCH) or is this process's own
+child (`waitid` with `WNOWAIT`): a vfork child that took the window, then exec'd or left. No `/proc`, no ancestry.
+A failed match never reads as separate memory. With neither the page nor `kcmp`, a fork child folds as on main.
+Codex sank three fallbacks on the way: a `MADV_DONTFORK` page (a fork child's `mmap` reuses its address), and a
+parent chain that missed pid 1, a `CLONE_PARENT` child and a `CLONE_VM` grandchild under a reaper.
 
-### Mutations verified red and reverted (4)
+```text
+both hook test files, 200 runs, 6 at a time:  200 x "68 passed"
+```
+
+A vfork parent wakes before its exec'ing child leaves the shared memory, so with `kcmp` an open it makes before
+reaping that child can count under the child's pid (1 of 100 runs); the `early` case asserts the total.
+
+### Mutations verified red and reverted (6)
 
 | # | mutation | reddened |
 |---|---|---|
-| D0 | `3f7d8dca`'s D-state scan restored | the `CLONE_VM` child (`pid-only-no-kcmp`), 1, five runs of five |
-| D1 | the answer pinned to "not shared" | the `CLONE_VM` child, both threaded-parent cases, the worker's vfork, 5 |
-| D2 | the answer pinned to "shared" | every fork child in the two no-kcmp builds, 12 |
-| D3 | no unmap between the two reads | as D1, 5 |
+| G0 | `124e727f`'s parent-chain fallback | the `CLONE_VM` grandchild under a reaper, both no-kcmp builds, 2 |
+| G1 | `kcmp` ignored | every fork-child case in `pid-only`, 8 |
+| G2 | no "owner gone" | the vfork-first child (exit, exec, limit) in `page-no-kcmp`, 3 |
+| G3 | no "owner is my child" | the vfork-first child that opens before reaping (`page-no-kcmp`), 1 |
+| G4 | the fallback answers "separate" | every sharing case without `kcmp`, and pid 1's, 19 |
+| G5 | `errno` not restored after the take | the failed write of the copy, three builds, 3 |
 
 ### Deviation from the Required Fix
 

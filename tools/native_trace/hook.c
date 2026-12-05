@@ -83,6 +83,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -90,6 +91,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -1002,64 +1004,45 @@ static void write_open_record(void) {
 
 /* UX-1613: a fork child's first record writes the window it copied under the identity it copied, then takes its
  * own; a window is always written under the identity it was recorded under. A forked page reads 0 (WIPEONFORK). */
+/* 1 when this address space is a fork's copy of the one the window's owner marked, 0 when it is that one, -1 unknown. */
+static int forked_since_marked(void) {
+    return g_mark != NULL ? g_mark[MARK_WINDOW] == 0 : -1;
+}
+
 #ifndef KCMP_VM
 #define KCMP_VM 1
 #endif
-/* The parent's mapped size in pages (statm's first field), or 0 when it cannot be read. */
-static unsigned long parents_mapped_pages(pid_t parent) {
-    char path[48], text[64];
-    snprintf(path, sizeof(path), "/proc/%d/statm", (int)parent);
-    int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
+/* Whether the window's owner may still run in this address space: kcmp; without it (gVisor, a seccomp EPERM), yes
+ * unless the owner is gone or is this process's own child (a vfork child that took the window, then exec'd or left).
+ * No /proc: a fork child then folds as main does rather than take a window it may share. */
+static int owner_shares_my_memory(void) {
+#if defined(SYS_kcmp) && !defined(HOOK_NO_KCMP) /* a test builds the kcmp-less host's fallback */
+    long same = syscall(SYS_kcmp, (pid_t)syscall(SYS_getpid), g_open_pid, KCMP_VM, 0UL, 0UL);
+    if (same >= 0 || errno == ESRCH) {
+        return same == 0;
+    }
+#endif
+    if (kill(g_open_pid, 0) != 0 && errno == ESRCH) {
         return 0;
     }
-    ssize_t n = read(fd, text, sizeof(text) - 1);
-    close(fd);
-    text[n > 0 ? n : 0] = '\0';
-    return strtoul(text, NULL, 10);
+    siginfo_t info;
+    return syscall(SYS_waitid, P_PID, (id_t)g_open_pid, &info, WEXITED | WNOHANG | WNOWAIT | __WALL, NULL) != 0;
 }
 
-/* 1 when this process shares its parent's memory (a vfork child), 0 when not, -1 when nothing can say. kcmp first;
- * without it (no CONFIG_CHECKPOINT_RESTORE, a seccomp EPERM) a reservation far larger than any one mapping a parent
- * thread makes meanwhile: its unmap shrinks the parent's statm only when the two share one address space. */
-static int shares_parents_memory(void) {
-    int saved = errno, shares = -1;
-    pid_t parent = getppid();
-#if defined(SYS_kcmp) && !defined(HOOK_NO_KCMP) /* a test builds the kcmp-less host's fallback */
-    long same = syscall(SYS_kcmp, (pid_t)syscall(SYS_getpid), parent, KCMP_VM, 0UL, 0UL);
-    shares = same == 0 ? 1 : same > 0 ? 0 : -1;
-#endif
-    size_t size = sizeof(void *) > 4 ? (size_t)1 << 36 : (size_t)1 << 30;
-    for (; shares < 0 && parent > 0 && size >= ((size_t)1 << 30); size >>= 1) {
-        void *mark = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-        if (mark == MAP_FAILED) {
-            continue; /* RLIMIT_AS: a smaller reservation, never below 1 GiB, a glibc arena's 64 MiB above */
-        }
-        unsigned long with = parents_mapped_pages(parent);
-        munmap(mark, size);
-        unsigned long without = parents_mapped_pages(parent);
-        unsigned long pages = (unsigned long)(size / (size_t)sysconf(_SC_PAGESIZE));
-        shares = with == 0 || without == 0 ? -1 : with >= without + pages / 2 ? 1 : 0;
-        break;
-    }
-    errno = saved;
-    return shares;
-}
-
-/* A fork child that has not taken its window: never a vfork child, whose window is its parent's memory, written
- * meanwhile by the parent's other threads. With the page, an intact one is the owner's or a vfork child's. */
+/* A window to take: in a fork's copy, or left by an owner gone from this address space (a vfork child that took it
+ * and exec'd or left). Never a vfork child's, whose window is its owner's, written meanwhile by the owner's threads. */
 static int forked_unowned(void) {
-    if (g_mark != NULL) {
-        return g_mark[MARK_WINDOW] == 0 && shares_parents_memory() != 1;
-    }
-    return syscall(SYS_getpid) != g_open_pid && shares_parents_memory() == 0;
+    int saved = errno;
+    int forked = forked_since_marked();
+    int take = forked == 1 || ((pid_t)syscall(SYS_getpid) != g_open_pid && !owner_shares_my_memory());
+    errno = saved;
+    return take;
 }
 
 static void own_window(void) {
     while (forked_unowned()) {
         int saved = errno; /* a failed write of the copy must not show through the program's open */
         flush_open_window();
-        errno = saved;
         g_open_part = 0;
         g_open_dropped = g_open_relative = g_open_dirfd = 0;
         g_open_said[0] = g_open_said[1] = g_open_said[2] = 0;
@@ -1068,6 +1051,7 @@ static void own_window(void) {
         if (g_mark != NULL) {
             g_mark[MARK_WINDOW] = 1;
         }
+        errno = saved;
     }
 }
 

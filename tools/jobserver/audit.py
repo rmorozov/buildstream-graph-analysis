@@ -22,31 +22,40 @@ _LINE_MAX = 1 << 20  # UX-1541: a newline-free run past this is one malformed li
 
 class _Open:
     """UX-1584: one key's open holds `(seq, tokens, tool, element)` by acquire `element`, each oldest first by
-    `seq`, and their tokens summed - a row costs the holds it closes and the elements on the key, never every hold."""
+    `seq`, and their tokens summed - a row costs the holds it closes, never every hold nor every element."""
 
-    __slots__ = ("of", "tokens")
+    __slots__ = ("_count", "_newest", "of", "tokens")
 
     def __init__(self) -> None:
         self.of: dict[str, OrderedDict] = {}
-        self.tokens = 0
+        self.tokens = self._count = 0
+        self._newest: list = []  # `(-seq, element)` of every hold added, a dropped one's popped when it is on top
 
     def add(self, hold: tuple, oldest: bool = False) -> None:
         held = self.of.setdefault(hold[3], OrderedDict())
         held[hold[0]] = hold
         if oldest:
             held.move_to_end(hold[0], last=False)
-        self.tokens += hold[1]
+        self.tokens, self._count = self.tokens + hold[1], self._count + 1
+        heapq.heappush(self._newest, (-hold[0], hold[3]))
+        if len(self._newest) > 2 * self._count + 64:  # dropped holds' entries past half: rebuilt, O(1) amortized
+            self._newest = [(-seq, element) for element, holds in self.of.items() for seq in holds]
+            heapq.heapify(self._newest)
 
     def drop(self, hold: tuple) -> None:
+        """`hold` itself, never another of its `seq` - a stale copy of a hold a relay release shrank drops nothing."""
         held = self.of.get(hold[3])
-        gone = held.pop(hold[0], None) if held is not None else None
-        if gone is not None:
-            self.tokens -= gone[1]
-            if not held:
-                del self.of[hold[3]]
+        if held is None or held.get(hold[0]) != hold:
+            return
+        del held[hold[0]]
+        self.tokens, self._count = self.tokens - hold[1], self._count - 1
+        if not held:
+            del self.of[hold[3]]
 
     def newest(self) -> tuple:
-        return max(next(reversed(held.values())) for held in self.of.values())
+        while (hold := self.of.get(self._newest[0][1], {}).get(-self._newest[0][0])) is None:
+            heapq.heappop(self._newest)
+        return hold
 
     def oldest(self, of: Optional[str] = None) -> Iterable[tuple]:
         """`of`'s holds oldest first, or every element's merged by `seq`."""

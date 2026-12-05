@@ -564,11 +564,13 @@ _ORDER_WINDOW = 1024
 
 class _Pairing:
     """Holds open per `(pid, inv, pidns)`, as rows are taken in `t` order: a release closes the newest (UX-1583).
-    UX-1584: `opens` is `{holder: {element: {n: hold}}}`, `n` the order taken - a row costs the holds it closes."""
+    UX-1584: `opens` is `{holder: {element: {n: hold}}}`, `n` the order taken, `order` `{holder: {n: element}}` -
+    a row costs the holds it closes, never every element."""
 
     def __init__(self, pid_to_element: Optional[dict]) -> None:
         self.pid_to_element = pid_to_element
         self.opens: dict = {}
+        self.order: dict = {}
         self.unpaired = 0
         self.taken = 0
 
@@ -577,8 +579,9 @@ class _Pairing:
         if row["event"] == "acquire":  # a hold's key is its acquire's place among the file's: an append shifts none
             hold = (float(row.get("t") or 0), _holder_names(row, self.pid_to_element), key, row["tokens"])
             self.taken += 1
-            owners = self.opens.setdefault(holder, {})
-            owners.setdefault(str(row.get("element") or ""), OrderedDict())[self.taken] = hold
+            own = str(row.get("element") or "")
+            self.opens.setdefault(holder, {}).setdefault(own, OrderedDict())[self.taken] = hold
+            self.order.setdefault(holder, OrderedDict())[self.taken] = own
             yield ("open", hold)
         elif self.opens.get(holder):
             # A release closes the newest hold, a relay's (one token a row) as many newest as its tokens cover
@@ -586,41 +589,33 @@ class _Pairing:
             # (any, without one) its tokens cover oldest first, at least one - `audit._closing`'s rule (UX-1552).
             owners, left = self.opens[holder], row.get("tokens") if _count(row.get("tokens")) else 0
             taken: list = []
-            for n, own, hold in _closable(owners, row):
+            for n, own, hold in _closable(owners, self.order[holder], row):
                 if taken and hold[3] > left:
                     break
                 taken.append((n, own, hold))
                 left -= hold[3]
             for n, own, hold in taken:
-                del owners[own][n]
+                del owners[own][n], self.order[holder][n]
                 if not owners[own]:
                     del owners[own]
                 yield ("close", hold, row["event"], float(row.get("t") or 0))
             if not owners:
-                del self.opens[holder]
+                del self.opens[holder], self.order[holder]
         elif row["event"] == "release":
             self.unpaired += 1
 
 
-def _closable(owners: dict, row: dict) -> Iterable:
-    """`(n, element, hold)` in the order `row` closes them: a release's newest first, a closing row's oldest."""
+def _closable(owners: dict, order: OrderedDict, row: dict) -> Iterable:
+    """`(n, element, hold)` in the order `row` closes them, read lazily: a release's newest first, a closing row's
+    oldest."""
     if row["event"] == "release":
         relay = "subpool" in row or row.get("tool") == "dtlto"
-        return _newest_first(owners) if relay else itertools.islice(_newest_first(owners), 1)
+        newest = ((n, own, owners[own][n]) for n, own in reversed(order.items()))
+        return newest if relay else itertools.islice(newest, 1)
     if "of" in row:
         of = str(row.get("of") or "")
-        return _entries(of, owners.get(of, {}).items())
-    return heapq.merge(*(_entries(own, held.items()) for own, held in owners.items()))
-
-
-def _newest_first(owners: dict) -> Iterator[tuple]:
-    """`(n, element, hold)` of `owners`' holds, newest taken first - read lazily, so a release costs what it closes."""
-    cursors = [_entries(own, reversed(held.items())) for own, held in owners.items()]
-    return cursors[0] if len(cursors) == 1 else heapq.merge(*cursors, key=lambda entry: -entry[0])
-
-
-def _entries(own: str, items: Iterable) -> Iterator[tuple]:
-    return ((n, own, hold) for n, hold in items)
+        return ((n, of, hold) for n, hold in owners.get(of, {}).items())
+    return ((n, own, owners[own][n]) for n, own in order.items())
 
 
 def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterator[tuple]:

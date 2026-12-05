@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1552` | **Found by:** the round-185 breaker on `99a3ac233` (`scale.py`, `scale_close.py`), 2026-12-04; Codex on PR 374 (P2, `audit.py:112`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_a_relay_row_costs_the_holds_it_closes.py`
+**Guard:** `tests/unit/test_a_relay_row_costs_the_holds_it_closes.py`, `tests/unit/test_the_holder_tail_reads_the_identity_it_checked.py`, `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`
 
 ## Motivation
 
@@ -58,8 +58,7 @@ E   AssertionError: 20000 relay rows: 0.053 s over 16 holds, 1.753 s over 4096
 E   AssertionError: 20000 closed rows: 0.073 s over 16 holds, 4.095 s over 4096
 ```
 
-The rebuilt shape reads the tail at 4.89 s before `UX-1552` too (`UX-1543` already kept a relay's holds), so the
-row's 0.34 s is not reproduced here; the H=16 reading stands for O(1).
+The tail read 4.89 s before `UX-1552` too (`UX-1543`), the row's 0.34 s not reproduced; H=16 stands for O(1).
 
 ### After
 
@@ -73,7 +72,7 @@ _tail relay 1.03  closed 1.01  leaked 1.00   _pairing relay 0.98  closed 1.08  l
 ```
 
 `audit._Open` keeps a key's holds per acquire `element`, each an `OrderedDict` by `seq`, and their token sum:
-acquire appends, release pops the newest (O(elements)), a closing row walks its `of` element's oldest holds and
+acquire appends, release pops the newest, a closing row walks its `of` element's oldest holds and
 stops. `holds` is a property over it. `_state` keeps only what `_restart` keeps (outstanding, malformed): a
 restore is always followed by a restart, so the holds are never copied. `_Pairing.opens` is `{holder: {element:
 OrderedDict}}` in the order taken; a release reads its newest lazily. Both readers within 2x of base at H=16.
@@ -87,12 +86,33 @@ OrderedDict}}` in the order taken; a release reads its newest lazily. Both reade
 | A3 | the tail scopes an `of` close over every hold | `[holder-tail-closed, -leaked]`; 2 failed, 4 passed |
 | A4 | the pairing scopes an `of` close over every hold | `[pairing-closed, -leaked]`; 2 failed, 4 passed |
 
-The narrowed `_state` is held by `test_contents_replaced_between_the_check_and_the_read_are_read_whole`:
-`_restore` dropping `outstanding` reddens it (1 failed, 14 passed).
+`_restore` dropping `outstanding` reddens `test_contents_replaced_between_the_check_and_the_read_are_read_whole`.
+
+### Review (round 195): verifier F3, F4, F5, the breaker's E=2048
+
+```text
+$ python3 scale_e.py <tree> 2048 100000 E    # scale.py, the H holds over E elements of one key; CPU s, tail / summary
+E      02686548 (base)    6a9981dc (merged)    after
+1      4.86 / 14.66       0.34 / 1.22          0.31 / 1.20
+16     4.82 / 14.70       0.66 / 2.32          0.31 / 1.18
+128    4.82 / 14.17       2.62 / 7.62          0.31 / 1.20
+2048   4.73 / 14.65       33.19 / 284.03       0.31 / 1.21
+```
+
+F3: `_Open` heaps `(-seq, element)`, a dropped hold's entry popped on top, rebuilt past twice the holds;
+`_Pairing.order` is `{holder: {n: element}}`, a release reading it from the end; the guard adds an element each.
+F4: `_Open.drop` drops the hold itself, never another of its `seq`, as base did. F5: `malformed` guarded.
+
+| # | mutation | reddened |
+|---|---|---|
+| R1 | `_Open.newest` a max over the elements | `[holder-tail-{relay,closed,leaked}-an-element-each]`: 3 failed, 9 passed (relay 0.119 s, 13.799 s) |
+| R2 | a release's newest first a merge over the elements | `[pairing-relay-an-element-each]`: 1 failed, 5 passed (0.115 s, 53.867 s) |
+| R3 | `drop` matches by `seq` alone | `test_a_group_read_before_a_relay_release_shrank_its_hold_closes_nothing`: 1 failed |
+| R4 | `_restore` keeps the read's `malformed` | `test_a_malformed_line_read_past_the_check_is_not_counted_after_the_start_over`: 1 failed |
 
 ### Deviation from the Required Fix
 
-A release costs O(elements on the key), 1-2, not O(1); a `shortfall` remainder goes first in its element.
+A `shortfall` remainder goes first in its element; a closing row with no `of` still merges every element (unguarded).
 
 ```text
 $ make lint

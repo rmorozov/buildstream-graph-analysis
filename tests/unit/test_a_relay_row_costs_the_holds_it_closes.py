@@ -1,5 +1,6 @@
 """UX-1584: a relay row costs each ledger reader O(1) amortized, and a closing row the holds it closes, whatever the
-holds open on its key - the same rows timed on CPU (UX-1670) over 16 and over 4096 open holds."""
+holds open on its key - the same rows timed on CPU (UX-1670) over 16 and over 4096 open holds, of one element or
+each of its own (review: the verifier's and breaker's E=2048 on one key)."""
 
 import json
 import time
@@ -13,10 +14,12 @@ ROWS = 20000
 BOUND = 3  # 0.9-1.3x read here; a row costing every open hold reads 20x and more
 
 
-def _rows(shape, held):
-    """`held` one-token holds of a.bst's relay, then `ROWS` rows: its own acquire/release, or b.bst's acquire and the
-    audit row closing it."""
-    opened = [{"event": "acquire", "tokens": 1, "element": "a.bst"} | KEY for _ in range(held)]
+def _rows(shape, held, spread):
+    """`held` one-token holds of a.bst's relay - or of `held` elements, `spread` - then `ROWS` rows: a.bst's own
+    acquire/release, or b.bst's acquire and the audit row closing it."""
+    opened = [
+        {"event": "acquire", "tokens": 1, "element": f"e{i}.bst" if spread else "a.bst"} | KEY for i in range(held)
+    ]
     rows = []
     for i in range(ROWS // 2):
         if shape == "relay":
@@ -56,12 +59,13 @@ def _pairing(_tmp_path, opened, rows):
     for i, row in enumerate(rows, len(opened)):
         list(pairing.take(i, row))
     took = time.process_time() - start
-    assert [len(held) for owners in pairing.opens.values() for held in owners.values()] == [len(opened)]
+    assert sum(len(held) for owners in pairing.opens.values() for held in owners.values()) == len(opened)
     return took
 
 
+@pytest.mark.parametrize("spread", [False, True], ids=["one-element", "an-element-each"])
 @pytest.mark.parametrize("shape", ["relay", "closed", "leaked"])
 @pytest.mark.parametrize("reader", [_tail, _pairing], ids=["holder-tail", "pairing"])
-def test_a_rows_cost_is_the_same_over_16_or_4096_open_holds(tmp_path, reader, shape):
-    few, many = (min(reader(tmp_path, *_rows(shape, held)) for _ in range(3)) for held in (16, 4096))
+def test_a_rows_cost_is_the_same_over_16_or_4096_open_holds(tmp_path, reader, shape, spread):
+    few, many = (min(reader(tmp_path, *_rows(shape, held, spread)) for _ in range(3)) for held in (16, 4096))
     assert many < BOUND * max(few, 0.01), f"{ROWS} {shape} rows: {few:.3f} s over 16 holds, {many:.3f} s over 4096"

@@ -512,6 +512,22 @@ def test_the_real_helper_writes_its_own_start_time_on_both_rows(tmp_path):
     assert audit_mod._HolderTail(str(ledger)).refresh() == {}
 
 
+def test_a_group_read_before_a_relay_release_shrank_its_hold_closes_nothing(tmp_path):
+    """UX-1584 review (verifier F4): `close` drops the holds it is handed, never another of the same `seq` - a group
+    read before a relay release shrank its hold 3 -> 2 leaves the shrunk hold open."""
+    ledger = tmp_path / "ledger.jsonl"
+    key = {"pid": 5, "inv": "300", "pidns": "pid:[9]", "tool": "dtlto", "t": 1.0}
+    ledger.write_text(json.dumps({"event": "acquire", "tokens": 3, "element": "a.bst"} | key) + "\n")
+    tail, held = audit_mod._HolderTail(str(ledger)), (5, "300", "pid:[9]")
+    assert tail.refresh() == {held: ("dtlto", 3, "a.bst")}
+    [stale] = tail.scopes(held)
+    with ledger.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"event": "release", "tokens": 1} | key) + "\n")
+    assert tail.refresh() == {held: ("dtlto", 2, "a.bst")}
+    tail.close(held, stale)
+    assert (tail.outstanding, tail.holds) == ({held: ("dtlto", 2, "a.bst")}, {held: [(1, 2, "dtlto", "a.bst")]})
+
+
 def _open_in_three_readers(ledger, rows):
     """Each reader's open holds as `{(acquire ordinal, tokens)}`: a tail refreshed at every row, a fresh one, and
     `_paired_holds`' end - the tail's `seq` counts acquires from 1, the pairing's key from 0."""

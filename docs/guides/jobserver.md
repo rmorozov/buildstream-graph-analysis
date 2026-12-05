@@ -71,6 +71,12 @@ builders recovers part of it (about 182s) and sandbox admission
 (`BGA_ADMISSION=1`) made it worse (202/217/203s), which is why admission
 is opt-in.
 
+**Do not pass `--jobserver 0` for off.** `0` and negative widths exit 2
+(`UX-1465`); say `off`. And a `--plan` capture of a large project needs one
+open file per element (two with admission): when the tracer cannot raise
+the limit it refuses up front, naming both numbers and `ulimit -n`
+(`UX-1464`, [`cli.md`](cli.md)).
+
 ## One element, not the whole build
 
 Four switches decide what one element gets; read top down, the first

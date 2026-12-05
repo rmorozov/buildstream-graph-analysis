@@ -32,7 +32,8 @@ TARGET = re.compile(
 
 
 #: Commands that only print or record their words; a merge they mention is not run.
-QUOTERS = {"echo", "printf", "git", "grep", "rg"}
+QUOTERS = {"echo", "printf", "grep", "rg"}
+GIT_RECORDS = {"commit", "tag", "notes", "log", "show", "grep", "status", "diff"}
 #: A quoted word is read as a command only where one of these runs in the segment.
 SHELLS = {"sh", "bash", "dash", "zsh", "eval"}
 #: Commands that run words they read; a printing command beside one is not exempt.
@@ -59,9 +60,13 @@ def merge_targets(command):
 
 
 def _quotes(words):
-    """True when the segment's command only prints or records its words."""
-    head = next((w for w in words if not re.match(r"\w+=", w)), "")
-    return head.rsplit("/", 1)[-1] in QUOTERS
+    """True when the segment's command only prints or records its words (`git bisect run` executes them)."""
+    at = next((i for i, w in enumerate(words) if not re.match(r"\w+=", w)), len(words))
+    name = words[at].rsplit("/", 1)[-1] if at < len(words) else ""
+    if name == "git":
+        sub = next((w for w in words[at + 1 :] if not w.startswith("-")), "")
+        return sub in GIT_RECORDS
+    return name in QUOTERS
 
 
 def _segment_targets(words, executed):

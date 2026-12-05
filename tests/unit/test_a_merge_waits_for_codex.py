@@ -52,6 +52,7 @@ MERGES = (
     "printf '%s ' gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge | bash",
     "echo 'gh pr merge 362' | sh",
     "printf '%s\\n' -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge | xargs gh api",
+    "git bisect run gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
     "bash -c 'gh pr merge 362 --squash'",
     "eval 'gh pr merge 362'",
     "gh api --method=put repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",

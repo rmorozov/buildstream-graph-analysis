@@ -24,6 +24,9 @@ guards: seed 2356 as a pin, then the walk
 gap: a schedule where `U + X` counts one token more than the pool holds
 track: judgement
 
+Steward, 2026-12-05: seed 2356 is green on #381's head fc97c9aab and on the merged 381+382 tree, red on main
+02686548f and on #382 alone - `UX-1650`'s seed; close as its duplicate once #381 lands.
+
 ## Required Fix
 
 Read seed 2356's schedule to the step where the sum first passes the pool; fix the actor if a token is held twice,

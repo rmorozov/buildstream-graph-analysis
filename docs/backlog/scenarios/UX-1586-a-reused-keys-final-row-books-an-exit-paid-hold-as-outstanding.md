@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1552` | **Found by:** the round-185 breaker on `d792eb0a4` (`f1final.py`), 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`
+**Guard:** `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`, `tests/unit/test_each_review_reproduction_replays_under_the_harness.py`
 
 ## Motivation
 
@@ -85,7 +85,27 @@ A draft that closed the exited sandbox's untagged holds by `inv` instead is UX-1
 
 | # | mutation | reddened |
 |---|---|---|
-| A1 | the ceiling check dropped from the broker's verdict | `test_a_final_row_whose_books_pass_the_ceiling_is_not_balanced[f1final-reused-key, seed-390-one-sandbox]`: 2 failed (`assert True is False`); walk seed 4763: `a broker final row reads balanced, vault + outstanding 11 > 10` (1 of the 33) |
+| A1 | the ceiling check dropped from the broker's verdict | `test_a_final_row_whose_books_pass_the_{ceiling,pool}_is_not_balanced[f1final-reused-key, seed-390-one-sandbox]`: 2 failed (`assert True is False`); walk seed 4763: `a broker final row reads balanced, vault + outstanding 11 > 10` (1 of the 33) |
+
+### Review (round 195): the pool, not the ceiling
+
+The session's second ruling: the verdict is not True whenever vault + outstanding > pool (`bool` excluded) - the
+controller's own rule; True already needs `lent` and `debt` 0. The walk's check reads the same rule.
+`test_359_973` pinned True on the 1-token F1 shape (pool 3, vault 3, outstanding 1: a's exit-paid untagged hold,
+UX-1721); it now pins False.
+
+```text
+# the 1-token F1 shape (`_exit_paid_untagged(takes=(1,))`) under the ceiling rule (6a9981dc's, mutation B1)
+{'source': 'broker', 'ceiling': 4, 'pool': 3, 'vault': 3, 'outstanding': 1, 'lent': 0, 'debt': 0, 'balanced': True}
+# after: False; the seeded-low (ceiling 16, pool 3, vault 3, a hold of 3) False too, True under B1
+$ python3 -m tests.jobserver_harness 0 2000; ... 2000 4000; ... 4000 6000
+0 red of 2000 / 1 red of 2000 (2356, UX-1650) / 1 red of 2000 (4808, UX-1656) - no seed with correct books red
+```
+
+| # | mutation | reddened |
+|---|---|---|
+| B1 | the broker's verdict back to the ceiling | `[f1-one-token]`, `test_a_seeded_low_pools_final_row_counts_the_pool_not_the_ceiling`: 2 failed, 2 passed; `test_359_973`: 1 failed |
+| B2 | the walk's check back to the ceiling | `test_the_walk_reddens_a_final_row_balanced_past_its_pool`: 1 failed (DID NOT RAISE) |
 
 ### Deviation from the Required Fix
 

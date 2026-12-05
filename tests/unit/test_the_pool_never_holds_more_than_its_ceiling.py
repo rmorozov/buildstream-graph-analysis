@@ -613,7 +613,7 @@ def test_a_stop_refunds_every_dead_element_on_a_reused_key(tmp_path):
     assert (final["vault"], final["outstanding"], final["debt"], final["balanced"]) == (5, 0, 0, True)
 
 
-def _exit_paid_untagged(tmp_path, monkeypatch, reuse=True):
+def _exit_paid_untagged(tmp_path, monkeypatch, reuse=True, takes=None):
     """UX-1552 F1, walk seed 5191's shape: m.bst's exit refund pays its untagged holder; o.bst reuses the key.
     Without `reuse`, seed 390's: two untagged holders of m.bst, 2 and 1, its exit refund paying both."""
     harness = _one(tmp_path, monkeypatch, elements=("m.bst", "o.bst"), stamped=False)
@@ -621,7 +621,7 @@ def _exit_paid_untagged(tmp_path, monkeypatch, reuse=True):
     harness.admit("m.bst", via=None)
     harness.tick("broker")  # m.bst granted 3
     dead = []
-    for tokens in (3,) if reuse else (2, 1):
+    for tokens in takes or ((3,) if reuse else (2, 1)):
         dead.append(harness.spawn("m.bst", tagged=False))
         harness.take(dead[-1], tokens)
         harness.acquire(dead[-1])
@@ -650,14 +650,48 @@ def test_a_proxied_sandboxs_untagged_holder_is_never_refunded_into_the_next_sand
     assert harness.count(harness.vault) == harness.controller.pool
 
 
-@pytest.mark.parametrize("reuse", [True, False], ids=["f1final-reused-key", "seed-390-one-sandbox"])
-def test_a_final_row_whose_books_pass_the_ceiling_is_not_balanced(tmp_path, monkeypatch, reuse):
+@pytest.mark.parametrize(
+    ("reuse", "takes", "outstanding"),
+    [(True, None, 3), (True, (1,), 1), (False, None, 3)],
+    ids=["f1final-reused-key", "f1-one-token", "seed-390-one-sandbox"],
+)
+def test_a_final_row_whose_books_pass_the_pool_is_not_balanced(tmp_path, monkeypatch, reuse, takes, outstanding):
     """UX-1586 (`f1final.py`): the exit-paid untagged hold stays open in the books (UX-1721), so vault +
-    outstanding passes the ceiling; the broker's final row never reads that as balanced."""
-    harness = _exit_paid_untagged(tmp_path, monkeypatch, reuse)
+    outstanding passes the pool - the ceiling too, but for one token; the broker's final row never reads balanced."""
+    harness = _exit_paid_untagged(tmp_path, monkeypatch, reuse, takes)
     final = harness.final_rows()[-1]
-    assert (final["source"], final["vault"], final["outstanding"]) == ("broker", 3, 3)
-    assert final["vault"] + final["outstanding"] > final["ceiling"] == harness.ceiling
+    assert (final["source"], final["pool"], final["vault"], final["outstanding"]) == ("broker", 3, 3, outstanding)
+    assert final["balanced"] is False
+
+
+def test_the_walk_reddens_a_final_row_balanced_past_its_pool(tmp_path, monkeypatch):
+    """UX-1586 review: the walk's check holds the broker to the same rule - 4 against a pool of 3, under the ceiling."""
+    harness = _exit_paid_untagged(tmp_path, monkeypatch, takes=(1,))
+    with open(harness.ledger, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(harness.final_rows()[-1] | {"balanced": True}) + "\n")
+    with pytest.raises(jobserver_harness.Violation, match=r"reads balanced, vault \+ outstanding 4 > pool 3"):
+        harness.readers_check()
+
+
+def test_a_seeded_low_pools_final_row_counts_the_pool_not_the_ceiling(tmp_path):
+    """UX-1586 review: ceiling 16, pool 3, the vault's 3 beside an untagged hold of 3 - six against a pool of 3."""
+    broker, vault, _proxies, ledger = _broker(tmp_path, ("a.bst",))
+    os.read(vault, _io._readable_tokens(vault) - 3)
+    controller = {"event": "final", "source": "controller", "ceiling": 16, "pool": 3, "vault": 3, "balanced": True}
+    key = {"pid": 5, "inv": "300", "pidns": "pid:[9]", "tool": "make", "t": 1.0}
+    with ledger.open("w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"event": "acquire", "tokens": 3, "element": "a.bst"} | key) + "\n")
+        handle.write(json.dumps(controller) + "\n")
+    broker.stopped = True
+    broker._write_final()
+    final = _rows(ledger, "final")[-1]
+    assert (final["source"], final["vault"], final["outstanding"], final["lent"], final["debt"]) == (
+        "broker",
+        3,
+        3,
+        0,
+        0,
+    )
     assert final["balanced"] is False
 
 

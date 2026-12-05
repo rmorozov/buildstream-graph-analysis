@@ -1147,15 +1147,17 @@ class Harness:
     def readers_check(self):
         """UX-1585: the auditing actor's `_HolderTail`, a fresh one and `_paired_holds`' end name the same open holds
         per key, each by the acquire row it opened on, with its tokens. A final row whose vault and outstanding pass
-        its ceiling never reads balanced (UX-1586); that none does is UX-1721's, kept out until it lands."""
+        its pool never reads balanced (UX-1586); that none passes the ceiling is UX-1721's, kept out until it lands."""
         self._complete_torn()
         if not os.path.exists(self.ledger):  # rotated away at the end: no reader reads it
             return
         unread = sum(row.get("tokens") or 0 for row, _holders, _restarts in self.unlanded)  # no reader can close
         for row in self.final_rows():
-            books, ceiling = (row.get("vault") or 0) + (row.get("outstanding") or 0), row.get("ceiling")
-            if isinstance(ceiling, int) and books > ceiling and row.get("balanced") is True:
-                raise Violation(f"a {row['source']} final row reads balanced, vault + outstanding {books} > {ceiling}")
+            books, pool = (row.get("vault") or 0) + (row.get("outstanding") or 0), row.get("pool")
+            if isinstance(pool, int) and not isinstance(pool, bool) and books > pool and row.get("balanced") is True:
+                raise Violation(
+                    f"a {row['source']} final row reads balanced, vault + outstanding {books} > pool {pool}"
+                )
             if "UX-1721" not in self.kept_out and books > self.ceiling + unread:
                 raise Violation(f"a {row['source']} final row: vault + outstanding {books} > ceiling {self.ceiling}")
         owner = self.broker if self.broker is not None else self.controller

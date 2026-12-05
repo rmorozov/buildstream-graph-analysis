@@ -628,8 +628,9 @@ class Broker:
         surplus = surplus if pool is None else max(surplus, vault - pool)  # UX-1512 review: what it read
         forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
         cut = forgotten or "restarted" in controller  # UX-1643: a cut the controller's tail saw, and this one read past
-        ceiling = controller.get("ceiling")  # UX-1586: books past it name a paid hold outstanding - never balanced
-        over = isinstance(ceiling, int) and (vault or 0) + outstanding > ceiling
+        # UX-1586 review: vault + outstanding past the pool books a paid hold outstanding (True already needs lent and
+        # debt 0) - never balanced
+        over = isinstance(pool, int) and not isinstance(pool, bool) and (vault or 0) + outstanding > pool
         row = controller | {
             "event": "final",
             "source": "broker",

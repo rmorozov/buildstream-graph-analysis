@@ -378,6 +378,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [189](round-189.md) | the escape classifier - `UX-1538`, `UX-1549`, `UX-1556`, `UX-1561`, `UX-1565`, `UX-1566` closed; `UX-1620` filed |
 | [190](round-190.md) | the jobserver's lane 5b - `UX-1551`, `UX-1559`, `UX-1560`, `UX-1562`, `UX-1563` closed (the make wrapper scan, linear and parity-checked against make 4.4.1); `UX-1630`..`UX-1632`, `UX-1635` filed |
 | [191](round-191.md) | the jobserver's lane 6 - `UX-1510` and `UX-1640` closed (the harness, with the interrupt, truncate, regrow and rotate faults and five breaker finds pinned); `UX-1641`..`UX-1647` filed |
+| [199](round-199.md) | the guards lane - `UX-1498` (the Codex gate reads `gh pr merge`), `UX-1500` (the shape ledger down to 48.9%) and `UX-1407` (the short `bst` spelling) closed; `UX-1760` filed |
 
 ## Verification Log
 

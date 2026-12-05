@@ -149,6 +149,20 @@ int main(int argc, char **argv) {
         o("r2");
         return 0;
     }
+    if (!strcmp(mode, "cloneparent")) { /* a CLONE_PARENT child shares this memory, its parent not this process */
+        o("r1");
+        clone(vm_child, vm_stack + sizeof(vm_stack), CLONE_VM | CLONE_VFORK | CLONE_PARENT, NULL);
+        char *a[] = {"/bin/true", NULL};
+        execv(a[0], a);
+        return 1;
+    }
+    if (!strcmp(mode, "pid1")) { /* pid 1 of a namespace: its vfork child opens 3, then it execs */
+        o("r1");
+        if (vfork() == 0) { o("c1"); o("c2"); o("c3"); _exit(0); }
+        char *a[] = {"/bin/true", NULL};
+        execv(a[0], a);
+        return 1;
+    }
     if (!strcmp(mode, "clone")) { /* no atfork handler runs: parent 2 + 1, child 3 */
         o("r1"); o("r2");
         pid_t p = (pid_t)syscall(SYS_clone, SIGCHLD, 0, 0, 0, 0);
@@ -172,19 +186,28 @@ int main(int argc, char **argv) {
 """
 
 
-#: The WIPEONFORK page, or before Linux 4.14 the pid and a MADV_DONTFORK page.
-BUILDS = {"page": [], "pid-only": ["-DHOOK_PID_ONLY"]}
+#: The WIPEONFORK page, or the pid alone before Linux 4.14; with kcmp, and without it (gVisor, a seccomp EPERM).
+BUILDS = {"page": [], "pid-only": ["-DHOOK_PID_ONLY"], "page-no-kcmp": ["-DHOOK_NO_KCMP"]}
+#: With neither, a fork child folds as on main; only what must hold whatever the build runs there.
+SHARING = {**BUILDS, "pid-only-no-kcmp": ["-DHOOK_PID_ONLY", "-DHOOK_NO_KCMP"]}
 
 
-@pytest.fixture(scope="module", params=list(BUILDS))
-def built(request, tmp_path_factory):
-    where = tmp_path_factory.mktemp("fork")
-    flags = BUILDS[request.param]
+def _build(where, flags):
     hook = where / "hook.so"
     subprocess.run([CC, "-shared", "-fPIC", "-O2", *flags, "-o", str(hook), tracer._HOOK_C, "-ldl"], check=True)
     (where / "program.c").write_text(PROGRAM_C)
     subprocess.run([CC, "-O2", "-pthread", "-o", str(where / "program"), str(where / "program.c")], check=True)
-    return request.param, str(hook), str(where / "program")
+    return str(hook), str(where / "program")
+
+
+@pytest.fixture(scope="module", params=list(BUILDS))
+def built(request, tmp_path_factory):
+    return request.param, *_build(tmp_path_factory.mktemp("fork"), BUILDS[request.param])
+
+
+@pytest.fixture(scope="module", params=list(SHARING))
+def sharing(request, tmp_path_factory):
+    return request.param, *_build(tmp_path_factory.mktemp("share"), SHARING[request.param])
 
 
 def _opens(hook, argv, cwd, prefix=()):
@@ -261,8 +284,8 @@ def test_a_failed_write_of_the_copy_leaves_the_childs_errno(built, tmp_path):
     assert out.endswith("errno=0\n") and "fd=-1" not in out, out
 
 
-def test_a_vfork_child_leaves_a_threaded_parents_window_alone(built, tmp_path):
-    _kind, hook, program = built
+def test_a_vfork_child_leaves_a_threaded_parents_window_alone(sharing, tmp_path):
+    _kind, hook, program = sharing
     log = tmp_path / "trace.log"
     env = dict(os.environ, LD_PRELOAD=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="f.bst")
     for name in ("r1", "c1", "c2", "c3"):
@@ -275,21 +298,28 @@ def test_a_vfork_child_leaves_a_threaded_parents_window_alone(built, tmp_path):
     assert opens["processes"] == 1 and opens["relative"] >= 0.9 * made, (opens["processes"], opens["relative"], made)
 
 
-def test_a_child_sharing_a_running_parents_memory_records_into_its_window(built, tmp_path):
+def test_a_child_sharing_a_running_parents_memory_records_into_its_window(sharing, tmp_path):
     """No thread of the parent waits in D, as a vfork caller's may not yet when its child first opens (UX-1747)."""
-    _kind, hook, program = built
+    _kind, hook, program = sharing
     opens = _opens(hook, [program, "vmclone"], tmp_path)
     assert (opens["processes"], opens["relative"]) == (1, 5), opens["relative_by_pid"]
 
 
-def test_a_vfork_childs_vfork_child_records_into_the_window_they_share(built, tmp_path):
-    _kind, hook, program = built
+def test_a_vfork_childs_vfork_child_records_into_the_window_they_share(sharing, tmp_path):
+    _kind, hook, program = sharing
     opens = _opens(hook, [program, "vforkvfork"], tmp_path)
     assert (opens["processes"], opens["relative"]) == (1, 5), opens["relative_by_pid"]
 
 
-def test_a_worker_threads_vfork_child_records_into_its_parents_window(built, tmp_path):
-    _kind, hook, program = built
+def test_a_clone_parent_child_records_into_the_window_it_shares(sharing, tmp_path):
+    """Its parent chain leaves out the process whose memory it shares; that one execs straight after."""
+    _kind, hook, program = sharing
+    paths = _opens(hook, [program, "cloneparent"], tmp_path)["paths"]
+    assert {str(tmp_path / n) for n in ("r1", "c1", "c2", "c3")} <= set(paths), sorted(paths)
+
+
+def test_a_worker_threads_vfork_child_records_into_its_parents_window(sharing, tmp_path):
+    _kind, hook, program = sharing
     paths = _opens(hook, [program, "threadvfork"], tmp_path)["paths"]
     assert {str(tmp_path / "r1"), str(tmp_path / "c1")} <= set(paths), sorted(paths)
 
@@ -320,3 +350,12 @@ def test_a_child_with_its_parents_pid_in_another_namespace_counts_apart(tmp_path
         pytest.skip("unshare cannot make a pid namespace on this host")
     opens = _opens(str(hook), [str(program), "nspid"], tmp_path, prefix=("unshare", "-rpf", "--mount-proc"))
     assert opens["relative_by_pid"]["2"] == 5, opens["relative_by_pid"]
+
+
+def test_a_vfork_child_of_pid_1_records_into_its_window(tmp_path):
+    """Without kcmp, the owner at pid 1 is still an ancestor; it execs straight after its child."""
+    if subprocess.run(["unshare", "-rpf", "--mount-proc", "true"], capture_output=True).returncode != 0:
+        pytest.skip("unshare cannot make a pid namespace on this host")
+    hook, program = _build(tmp_path, SHARING["page-no-kcmp"])
+    paths = _opens(hook, ["unshare", "-rpf", "--mount-proc", program, "pid1"], tmp_path)["paths"]
+    assert {str(tmp_path / n) for n in ("r1", "c1", "c2", "c3")} <= set(paths), sorted(paths)

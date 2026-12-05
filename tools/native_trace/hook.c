@@ -946,8 +946,6 @@ static pid_t g_open_pid = 0;
 /* One private page a fork child reads as zeros (Linux 4.14); NULL without it, and a pid comparison stands in. */
 static volatile int *g_mark = NULL;
 enum { MARK_PROCESS, MARK_WINDOW };
-/* Without the page: a page the window's owner mapped MADV_DONTFORK (2.6.16), absent from any fork child's copy. */
-static void *g_probe = NULL;
 static uint64_t fresh_img(void);
 /* The counters as the last record said them: a count-only open (a dirfd, a dropped path) is a record's news too. */
 static unsigned g_open_said[3];
@@ -1004,28 +1002,9 @@ static void write_open_record(void) {
 
 /* UX-1613: a fork child's first record writes the window it copied under the identity it copied, then takes its
  * own; a window is always written under the identity it was recorded under. A forked page reads 0 (WIPEONFORK). */
-static void *new_probe(void) {
-    size_t size = (size_t)sysconf(_SC_PAGESIZE);
-    void *page = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (page != MAP_FAILED && madvise(page, size, MADV_DONTFORK) == 0) {
-        return page;
-    }
-    if (page != MAP_FAILED) {
-        munmap(page, size);
-    }
-    return NULL;
-}
-
 /* 1 when this address space is a fork's copy of the one the window's owner marked, 0 when it is that one, -1 unknown. */
 static int forked_since_marked(void) {
-    if (g_mark != NULL) {
-        return g_mark[MARK_WINDOW] == 0;
-    }
-    if (g_probe == NULL) {
-        return -1;
-    }
-    unsigned char resident;
-    return mincore(g_probe, (size_t)sysconf(_SC_PAGESIZE), &resident) != 0 && errno == ENOMEM;
+    return g_mark != NULL ? g_mark[MARK_WINDOW] == 0 : -1;
 }
 
 /* The parent of pid, read from its stat, or 0. */
@@ -1042,16 +1021,26 @@ static pid_t parent_of(pid_t pid) {
     return end != NULL && end[1] == ' ' && end[2] != '\0' ? (pid_t)strtol(end + 3, NULL, 10) : 0;
 }
 
-/* Whether the window's owner still runs in this address space: a process that shares it without having taken it is
- * a vfork or CLONE_VM descendant, so the owner is an ancestor; its chain is still while it runs. */
+#ifndef KCMP_VM
+#define KCMP_VM 1
+#endif
+/* Whether the window's owner still runs in this address space: kcmp; without it (gVisor, a seccomp EPERM), whether the
+ * owner is an ancestor or, under CLONE_PARENT, a sibling: so is a vfork or CLONE_VM child's, and a fork child's too,
+ * which without the page then folds as main does rather than take a window it may share. */
 static int owner_shares_my_memory(void) {
-    pid_t up = getppid();
-    for (int depth = 0; depth < 16 && up > 1; depth++, up = parent_of(up)) {
+#if defined(SYS_kcmp) && !defined(HOOK_NO_KCMP) /* a test builds the kcmp-less host's fallback */
+    long same = syscall(SYS_kcmp, (pid_t)syscall(SYS_getpid), g_open_pid, KCMP_VM, 0UL, 0UL);
+    if (same >= 0 || errno == ESRCH) {
+        return same == 0;
+    }
+#endif
+    pid_t parent = getppid(), up = parent;
+    for (int depth = 0; depth < 16 && up > 0; depth++, up = up == 1 ? 0 : parent_of(up)) {
         if (up == g_open_pid) {
             return 1;
         }
     }
-    return 0;
+    return parent > 0 && parent_of(g_open_pid) == parent;
 }
 
 /* A window to take: in a fork's copy, or left by an owner gone from this address space (a vfork child that took it
@@ -1075,8 +1064,6 @@ static void own_window(void) {
         g_open_pid = (pid_t)syscall(SYS_getpid);
         if (g_mark != NULL) {
             g_mark[MARK_WINDOW] = 1;
-        } else if (g_probe == NULL || forked_since_marked() == 1) {
-            g_probe = new_probe();
         }
         errno = saved;
     }
@@ -1231,9 +1218,6 @@ __attribute__((constructor)) static void bst_trace_start(void) {
         munmap(page, (size_t)sysconf(_SC_PAGESIZE));
     }
 #endif
-    if (g_mark == NULL) {
-        g_probe = new_probe();
-    }
     /* UX-1360: the binary this process runs is a read of whatever staged it - execve opens it in the kernel. */
     if (g_record_opens) {
         char exe[PATH_MAX];

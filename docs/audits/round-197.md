@@ -16,8 +16,8 @@ index         derived: `dev_close_task.py --counts` (printed, not committed)
 - `UX-1613` - a fork child writes the window it copied under the copied (pid, img) at its first record, then takes
   its own; a WIPEONFORK page and the pid tell it, with no fork handler, so round 188's five constraints hold.
 - `UX-1620` - the destructor writes END only in the process the constructor ran in.
-- `UX-1747` - whether a process takes the window rests on the page its owner marked and its own parent chain,
-  never a thread state or a size another thread changes; `kcmp` is gone (the steward's red on PR 384).
+- `UX-1747` - whether a process takes the window rests on the page its owner marked, `kcmp`, or else its own
+  parent chain, never a thread state or a size another thread changes (the steward's red on PR 384).
 
 ## Breaker
 

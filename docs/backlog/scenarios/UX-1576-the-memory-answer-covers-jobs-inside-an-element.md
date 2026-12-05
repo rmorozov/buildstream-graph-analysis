@@ -89,3 +89,23 @@ beside the line's MiB peak and GiB totals.
 | "not a bound" -> "an upper bound: every job peaking at once" | the claim | 1 failed, 7 passed |
 | the row's `MiB` -> `MB` | the row's unit | 4 failed, 4 passed |
 | the finding's memory detail line dropped | the finding carries the line | 1 failed, 7 passed |
+
+**Codex review** (#366 at ac4f0386, P2): `element_scaling.project` returned before `memory` for a not-host-bound
+element and returned None for an unknown serial stretch, so neither printed the -j line. Now `memory` is computed
+whatever the projection, with projected jobs only beside a projection; an unknown serial stretch carries no scaling line.
+
+```text
+L's row, 2.4 of 4 cores busy (or the serial stretch unknown), 4 jobs, 2388 MiB peak, 15.6 GiB host
+ac4f0386:  KeyError 'memory' (not host-bound); project() is None (serial unknown) - no memory-in-element step
+this fix:  "if each of 4 jobs held one process at its largest peak (2388 MiB): 9.3 GiB of 15.6 GiB host memory at
+           -j4 — not a bound: ...", no -j8, no host-saturated step
+```
+
+`bga correlate` on L and D: byte-identical to ac4f0386 (L's llvm is host-bound with a known stretch; D has no element
+over half the wall). Goldens unmoved (`dev_refresh_analysis.py`: 0 of 2 disagree).
+
+| mutation | reddened | count |
+|---|---|---|
+| `memory` gated on `projections` again | not-host-bound; serial-unknown | 2 failed, 28 passed |
+| an unknown serial stretch returns None again | serial-unknown; the no-samples test | 2 failed, 28 passed |
+| not-host-bound returns before `memory` | not-host-bound | 1 failed, 29 passed |

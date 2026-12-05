@@ -7,6 +7,8 @@ as one process per job and not a bound; the peak reads in MiB; jobs are the reso
 
 from types import SimpleNamespace
 
+import pytest
+
 from bga import element_scaling
 from bga.correlate import ElementJoin, _plane2_view, _recommend, compute_memory_envelope
 from bga.findings import _host_saturated_finding
@@ -128,3 +130,19 @@ def test_the_finding_carries_the_line():
     )
     (finding,) = _host_saturated_finding(result, _plane2_view(native))
     assert any("9.3 GiB of 15.6 GiB" in line for line in finding["detail"])
+
+
+@pytest.mark.parametrize(
+    "row_extra",
+    [{"cores_busy": 2.4}, {"serial_stretch": {"known": False, "reason": "no CPU samples"}}],
+    ids=["not-host-bound", "serial-unknown"],
+)
+def test_the_current_jobs_line_does_not_wait_for_a_projection(row_extra):
+    # Codex on #366: the -j line needs jobs, a peak and host memory, not a CPU projection.
+    scaling = _scaling(row_extra)
+    assert scaling["projections"] == []
+    text = element_scaling.memory_sentence(scaling["memory"])
+    assert text.startswith("if each of 4 jobs held one process at its largest peak (2388 MiB): 9.3 GiB of 15.6 GiB")
+    assert "-j8" not in text, text
+    steps = {s["id"]: s["text"] for s in _recommend(_joined(), {}, scaling)}
+    assert steps["memory-in-element"] == text and "host-saturated" not in steps, steps

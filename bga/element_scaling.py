@@ -33,7 +33,7 @@ def project(
 ) -> Optional[dict]:
     """One `_plane2_view` row's projection, or None where the element is not over half the Plane 1 wall.
 
-    `host_bound` False carries no projection: the element did not saturate the host it ran on.
+    `host_bound` False or an unknown serial stretch carries no projection; `memory` at the current jobs stands alone.
     """
     wall_us, cpu_us, busy = row.get('wall_span_us'), row.get('cpu_us'), row.get('cores_busy')
     if not (plane1_wall_us and wall_us and cpu_us and busy is not None and host_logical):
@@ -49,19 +49,16 @@ def project(
         'host_physical_cores': host_physical,
         'projections': [],
     }
-    if not out['host_bound']:
-        return out
     stretch = row.get('serial_stretch') or {}
-    if not stretch.get('known') or not stretch.get('cores_line'):
-        return None
-    serial_us, line = stretch['wall_us'], stretch['cores_line']
-    out |= {'serial_wall_us': serial_us, 'serial_cores': line, 'serial_cpu_us': round(serial_us * line)}
-    out['projections'] = [
-        {'cores': n, 'wall_us': round(projected_wall_us(cpu_us, serial_us, line, n))}
-        for n in PROJECTED_CORES
-        if n > host_logical
-    ]
-    out['smt'] = bool(host_physical and host_physical < host_logical)
+    if out['host_bound'] and stretch.get('known') and stretch.get('cores_line'):
+        serial_us, line = stretch['wall_us'], stretch['cores_line']
+        out |= {'serial_wall_us': serial_us, 'serial_cores': line, 'serial_cpu_us': round(serial_us * line)}
+        out['projections'] = [
+            {'cores': n, 'wall_us': round(projected_wall_us(cpu_us, serial_us, line, n))}
+            for n in PROJECTED_CORES
+            if n > host_logical
+        ]
+        out['smt'] = bool(host_physical and host_physical < host_logical)
     out['memory'] = _memory(row, out['projections'], host_memory_bytes)
     return out
 
@@ -98,7 +95,7 @@ def _walls(projections: list) -> str:
     return ", ".join(f"{qty.duration(p['wall_us'])} on {p['cores']}" for p in projections)
 
 
-def scaling_sentence(p: dict, starved: Optional[dict] = None) -> str:
+def scaling_sentence(p: dict, starved: Optional[dict] = None) -> Optional[str]:
     """The correlate row: the figures behind the projection, its label, and the SMT caveat where it applies.
 
     `starved`, the measured starved reading: other work held the cores, so what more would buy is unknown (UX-1571).
@@ -112,6 +109,8 @@ def scaling_sentence(p: dict, starved: Optional[dict] = None) -> str:
                 f"of its {qty.duration(starved['span_us'])} — what more cores would buy is unknown"
             )
         return f"{head} — more cores would not shorten it much"
+    if 'serial_wall_us' not in p:
+        return None  # host-bound, serial stretch unknown: nothing to project from
     if not p['projections']:
         return f"keeps {p['cores_busy']:.2f} of {host} cores busy, already past the largest host projected"
     text = (

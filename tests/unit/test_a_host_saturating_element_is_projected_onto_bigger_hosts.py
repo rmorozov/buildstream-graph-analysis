@@ -86,7 +86,8 @@ def test_an_element_under_half_the_wall_or_without_samples_has_no_projection():
     assert _project(_native(3750, 1000, 120), 2100)[0] is None
     native = _native(3750, 1000, 120)
     native["per_element_parallelism"][0].pop("serial_wall_s")
-    assert _project(native, 1000)[0] is None
+    unknown = _project(native, 1000)[0]
+    assert unknown["projections"] == [] and element_scaling.scaling_sentence(unknown) is None
 
 
 @pytest.mark.parametrize("physical, caveat", [(2, True), (4, False)])

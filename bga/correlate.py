@@ -1175,7 +1175,8 @@ def _scaling_steps(scaling: Optional[dict], joined: ElementJoin) -> list[tuple]:
     )
     # Codex on #366: measured starvation over the line means the host did limit it.
     measured = any(reading != 'contention-not-measured' for reading, _ in _starved_summary(joined.starved, None))
-    steps = [(rank, step_id, element_scaling.scaling_sentence(scaling, joined.starved if measured else None))]
+    text = element_scaling.scaling_sentence(scaling, joined.starved if measured else None)
+    steps = [(rank, step_id, text)] if text else []
     memory = element_scaling.memory_sentence(scaling.get('memory'))
     return steps + ([(_EVIDENCE_MEMORY, 'memory-in-element', memory)] if memory else [])
 

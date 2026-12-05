@@ -186,6 +186,11 @@ its newest hold's `element` alone, so a reused key never sums one sandbox's hold
 Beside the ledger, a shim writes three things the brokers read; each JSONL file is framed as the ledger
 is and read in written rows only, from where the last read stopped, so a row still being written waits for
 the next poll; a complete line that is no JSON object is skipped and counted in a `malformed_rows` row.
+`UX-1545`, `UX-1645`: a reader keeps the file's `(st_dev, st_ino)`, its offset and the last 64 bytes it read,
+and starts again from byte 0 when the file is another inode, when it is shorter than the offset, or when those
+bytes are no longer where it read them - so a file truncated and written past its old length is read from the
+top. A line already applied is not applied again: the reader keeps a digest of each line it applied across the
+restart, so only rows the earlier read never took are new (an identical line written twice counts twice).
 
 | File | Where | Writer | Content |
 |---|---|---|---|

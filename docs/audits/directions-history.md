@@ -385,6 +385,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [196](round-196.md) | the jobserver ledger readers' follow-ups - `UX-1643` (the truncate case: writers count their `acquire` rows) and `UX-1600` closed; `UX-1730` filed |
 | [197](round-197.md) | the jobserver follow-ups' hook lane - `UX-1613` and `UX-1620` closed (a fork child's own opens counted under its own identity, told by a WIPEONFORK page and the pid; no END from a fork child); `UX-1740`..`UX-1742` filed |
 | [198](round-198.md) | the buffered split lane - `UX-1630` closed (`bga_json`, `bga_chunk` and `bga_rsp` split once and join through a bounded buffer, no fork), `UX-1666` (the borrow test reads the relay's own rows) and `UX-1668` (a MAKEFLAGS rewrite's kept prefix buffered) closed; `UX-1712`..`UX-1714` filed |
+| [200](round-200.md) | the docs lane - `UX-1442`, `UX-1443`, `UX-1497`, `UX-1499`, `UX-1592`, `UX-1593`, `UX-1659`, `UX-1660`, `UX-1661` closed (each doc against its code, each with a guard); `UX-1751` and `UX-1752` filed and closed at the catch-up; review 46 filed `UX-1753`..`UX-1756` |
 
 ## Verification Log
 

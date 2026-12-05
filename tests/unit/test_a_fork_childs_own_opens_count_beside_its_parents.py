@@ -1,12 +1,13 @@
 """UX-1613: a fork child's own opens count beside its parent's, and the window it copied counts once.
 
 The child writes the copied window under its parent's (pid, img) at its first record, then takes its own pid and
-img. Each case runs in the hook's WIPEONFORK build and in the pid-only build a kernel before 4.14 gets, each with
-and without `kcmp`, except one pid in two namespaces, which only the page can tell apart.
+img. Each case runs in the hook's WIPEONFORK build and in the pid-only build a kernel before 4.14 gets, except one
+pid in two namespaces, which only the page can tell apart.
 """
 
 import os
 import re
+import resource
 import shutil
 import subprocess
 
@@ -135,6 +136,19 @@ int main(int argc, char **argv) {
         o("r2");
         return 0;
     }
+    if (!strcmp(mode, "vforkvfork")) { /* a vfork child's vfork child opens 3: one window, 1 + 3 + 1 */
+        o("r1");
+        pid_t c = vfork();
+        if (c == 0) {
+            pid_t d = vfork();
+            if (d == 0) { o("c1"); o("c2"); o("c3"); _exit(0); }
+            waitpid(d, 0, 0);
+            _exit(0);
+        }
+        waitpid(c, 0, 0);
+        o("r2");
+        return 0;
+    }
     if (!strcmp(mode, "clone")) { /* no atfork handler runs: parent 2 + 1, child 3 */
         o("r1"); o("r2");
         pid_t p = (pid_t)syscall(SYS_clone, SIGCHLD, 0, 0, 0, 0);
@@ -158,9 +172,8 @@ int main(int argc, char **argv) {
 """
 
 
-#: The page or the pid alone (a kernel before 4.14), each with `kcmp` and without it (gVisor, no CHECKPOINT_RESTORE).
-BUILDS = {"page": [], "pid-only": ["-DHOOK_PID_ONLY"], "page-no-kcmp": ["-DHOOK_NO_KCMP"]}
-BUILDS["pid-only-no-kcmp"] = BUILDS["pid-only"] + BUILDS["page-no-kcmp"]
+#: The WIPEONFORK page, or before Linux 4.14 the pid and a MADV_DONTFORK page.
+BUILDS = {"page": [], "pid-only": ["-DHOOK_PID_ONLY"]}
 
 
 @pytest.fixture(scope="module", params=list(BUILDS))
@@ -218,6 +231,24 @@ def test_a_fork_child_that_vforks_first_keeps_its_own_opens(built, tmp_path, the
     assert tracer.parse_open_records(log.read_text())["f.bst"]["relative_by_pid"].get(child) == 2, log.read_text()
 
 
+def _under_900_mb():
+    resource.setrlimit(resource.RLIMIT_AS, (900 << 20, 900 << 20))
+
+
+def test_a_fork_child_that_vforks_first_keeps_its_own_opens_under_an_address_space_limit(built, tmp_path):
+    """A sharing test must not spend the program's address space, nor give up under a limit."""
+    _kind, hook, program = built
+    log = tmp_path / "trace.log"
+    env = dict(os.environ, LD_PRELOAD=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="f.bst")
+    for name in ("r1", "c1", "c2", "c3"):
+        (tmp_path / name).write_text("")
+    argv = [program, "vforked", "exec"]
+    run = subprocess.run(argv, env=env, cwd=tmp_path, check=True, capture_output=True, text=True, preexec_fn=_under_900_mb)
+    child = re.search(r"child=(\d+)", run.stdout).group(1)
+
+    assert tracer.parse_open_records(log.read_text())["f.bst"]["relative_by_pid"].get(child) == 2, log.read_text()
+
+
 def test_a_failed_write_of_the_copy_leaves_the_childs_errno(built, tmp_path):
     _kind, hook, program = built
     (tmp_path / "r1").write_text("")
@@ -243,9 +274,15 @@ def test_a_vfork_child_leaves_a_threaded_parents_window_alone(built, tmp_path):
 
 
 def test_a_child_sharing_a_running_parents_memory_records_into_its_window(built, tmp_path):
-    """No thread of the parent waits in D, as a vfork caller's may not yet when its child first opens."""
+    """No thread of the parent waits in D, as a vfork caller's may not yet when its child first opens (UX-1747)."""
     _kind, hook, program = built
     opens = _opens(hook, [program, "vmclone"], tmp_path)
+    assert (opens["processes"], opens["relative"]) == (1, 5), opens["relative_by_pid"]
+
+
+def test_a_vfork_childs_vfork_child_records_into_the_window_they_share(built, tmp_path):
+    _kind, hook, program = built
+    opens = _opens(hook, [program, "vforkvfork"], tmp_path)
     assert (opens["processes"], opens["relative"]) == (1, 5), opens["relative_by_pid"]
 
 

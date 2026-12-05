@@ -946,6 +946,8 @@ static pid_t g_open_pid = 0;
 /* One private page a fork child reads as zeros (Linux 4.14); NULL without it, and a pid comparison stands in. */
 static volatile int *g_mark = NULL;
 enum { MARK_PROCESS, MARK_WINDOW };
+/* Without the page: a page the window's owner mapped MADV_DONTFORK (2.6.16), absent from any fork child's copy. */
+static void *g_probe = NULL;
 static uint64_t fresh_img(void);
 /* The counters as the last record said them: a count-only open (a dirfd, a dropped path) is a record's news too. */
 static unsigned g_open_said[3];
@@ -1002,64 +1004,70 @@ static void write_open_record(void) {
 
 /* UX-1613: a fork child's first record writes the window it copied under the identity it copied, then takes its
  * own; a window is always written under the identity it was recorded under. A forked page reads 0 (WIPEONFORK). */
-#ifndef KCMP_VM
-#define KCMP_VM 1
-#endif
-/* The parent's mapped size in pages (statm's first field), or 0 when it cannot be read. */
-static unsigned long parents_mapped_pages(pid_t parent) {
-    char path[48], text[64];
-    snprintf(path, sizeof(path), "/proc/%d/statm", (int)parent);
+static void *new_probe(void) {
+    size_t size = (size_t)sysconf(_SC_PAGESIZE);
+    void *page = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (page != MAP_FAILED && madvise(page, size, MADV_DONTFORK) == 0) {
+        return page;
+    }
+    if (page != MAP_FAILED) {
+        munmap(page, size);
+    }
+    return NULL;
+}
+
+/* 1 when this address space is a fork's copy of the one the window's owner marked, 0 when it is that one, -1 unknown. */
+static int forked_since_marked(void) {
+    if (g_mark != NULL) {
+        return g_mark[MARK_WINDOW] == 0;
+    }
+    if (g_probe == NULL) {
+        return -1;
+    }
+    unsigned char resident;
+    return mincore(g_probe, (size_t)sysconf(_SC_PAGESIZE), &resident) != 0 && errno == ENOMEM;
+}
+
+/* The parent of pid, read from its stat, or 0. */
+static pid_t parent_of(pid_t pid) {
+    char path[48], text[512];
+    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
     int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         return 0;
     }
     ssize_t n = read(fd, text, sizeof(text) - 1);
     close(fd);
-    text[n > 0 ? n : 0] = '\0';
-    return strtoul(text, NULL, 10);
+    char *end = n > 0 ? (text[n] = '\0', strrchr(text, ')')) : NULL;
+    return end != NULL && end[1] == ' ' && end[2] != '\0' ? (pid_t)strtol(end + 3, NULL, 10) : 0;
 }
 
-/* 1 when this process shares its parent's memory (a vfork child), 0 when not, -1 when nothing can say. kcmp first;
- * without it (no CONFIG_CHECKPOINT_RESTORE, a seccomp EPERM) a reservation far larger than any one mapping a parent
- * thread makes meanwhile: its unmap shrinks the parent's statm only when the two share one address space. */
-static int shares_parents_memory(void) {
-    int saved = errno, shares = -1;
-    pid_t parent = getppid();
-#if defined(SYS_kcmp) && !defined(HOOK_NO_KCMP) /* a test builds the kcmp-less host's fallback */
-    long same = syscall(SYS_kcmp, (pid_t)syscall(SYS_getpid), parent, KCMP_VM, 0UL, 0UL);
-    shares = same == 0 ? 1 : same > 0 ? 0 : -1;
-#endif
-    size_t size = sizeof(void *) > 4 ? (size_t)1 << 36 : (size_t)1 << 30;
-    for (; shares < 0 && parent > 0 && size >= ((size_t)1 << 30); size >>= 1) {
-        void *mark = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-        if (mark == MAP_FAILED) {
-            continue; /* RLIMIT_AS: a smaller reservation, never below 1 GiB, a glibc arena's 64 MiB above */
+/* Whether the window's owner still runs in this address space: a process that shares it without having taken it is
+ * a vfork or CLONE_VM descendant, so the owner is an ancestor; its chain is still while it runs. */
+static int owner_shares_my_memory(void) {
+    pid_t up = getppid();
+    for (int depth = 0; depth < 16 && up > 1; depth++, up = parent_of(up)) {
+        if (up == g_open_pid) {
+            return 1;
         }
-        unsigned long with = parents_mapped_pages(parent);
-        munmap(mark, size);
-        unsigned long without = parents_mapped_pages(parent);
-        unsigned long pages = (unsigned long)(size / (size_t)sysconf(_SC_PAGESIZE));
-        shares = with == 0 || without == 0 ? -1 : with >= without + pages / 2 ? 1 : 0;
-        break;
     }
-    errno = saved;
-    return shares;
+    return 0;
 }
 
-/* A fork child that has not taken its window: never a vfork child, whose window is its parent's memory, written
- * meanwhile by the parent's other threads. With the page, an intact one is the owner's or a vfork child's. */
+/* A window to take: in a fork's copy, or left by an owner gone from this address space (a vfork child that took it
+ * and exec'd or left). Never a vfork child's, whose window is its owner's, written meanwhile by the owner's threads. */
 static int forked_unowned(void) {
-    if (g_mark != NULL) {
-        return g_mark[MARK_WINDOW] == 0 && shares_parents_memory() != 1;
-    }
-    return syscall(SYS_getpid) != g_open_pid && shares_parents_memory() == 0;
+    int saved = errno;
+    int forked = forked_since_marked();
+    int take = forked == 1 || ((pid_t)syscall(SYS_getpid) != g_open_pid && !owner_shares_my_memory());
+    errno = saved;
+    return take;
 }
 
 static void own_window(void) {
     while (forked_unowned()) {
         int saved = errno; /* a failed write of the copy must not show through the program's open */
         flush_open_window();
-        errno = saved;
         g_open_part = 0;
         g_open_dropped = g_open_relative = g_open_dirfd = 0;
         g_open_said[0] = g_open_said[1] = g_open_said[2] = 0;
@@ -1067,7 +1075,10 @@ static void own_window(void) {
         g_open_pid = (pid_t)syscall(SYS_getpid);
         if (g_mark != NULL) {
             g_mark[MARK_WINDOW] = 1;
+        } else if (g_probe == NULL || forked_since_marked() == 1) {
+            g_probe = new_probe();
         }
+        errno = saved;
     }
 }
 
@@ -1220,6 +1231,9 @@ __attribute__((constructor)) static void bst_trace_start(void) {
         munmap(page, (size_t)sysconf(_SC_PAGESIZE));
     }
 #endif
+    if (g_mark == NULL) {
+        g_probe = new_probe();
+    }
     /* UX-1360: the binary this process runs is a read of whatever staged it - execve opens it in the kernel. */
     if (g_record_opens) {
         char exe[PATH_MAX];

@@ -219,7 +219,7 @@ not be read whole (`UX-1641`).
 | `jobserver_kinds_read` | whether the per-kind table was read before the build | `null`: the mode was off |
 | `jobserver_decisions` | per element, `{element, max_jobs, decision}` from the shim | `[]`: no decisions file |
 | `jobserver_wrappers` | per wrapped tool, `{tool, version, policy}` from a host-side probe | `null`: the mode was off |
-| `jobserver_shares` | the share of controller ticks with a token idle, and with the pool empty, under load; `ticks` | `0.0` with no tick |
+| `jobserver_shares` | the share of controller ticks with a core idle and tokens still in the pool (`tokens_idle_share`), and with a core idle and the pool empty (`tokens_starved_share`); `ticks` | `0.0` with no tick or no capacity |
 | `jobserver_admission_wait_by_element` | per element, admission wait in microseconds | `{}`: no admission wait row |
 | `jobserver_pool_series` | `[t_us, pool]` at each tick where the pool changed, plus the first and last | `[]`: no tick |
 | `jobserver_rows_rejected` | counts of `admission_wait` and tick rows refused as malformed | both 0 |

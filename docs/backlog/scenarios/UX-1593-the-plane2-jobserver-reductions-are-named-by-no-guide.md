@@ -89,6 +89,14 @@ which `bga` reads (holds and waits have no reader). `cli.md`'s `--jobserver-pool
 The guard's first run named `jobserver_seed_bound`, which the tracer writes outside `report_block`; the table
 missed it until then.
 
+### Breaker (round 200)
+
+The breaker reproduced a wrong cell: `jobserver_shares` counts ticks with a core idle (`busy < capacity - 1`), not
+under load; the row now says so, as `json-contracts.md` does. Two mutants passed: a tracer
+`report.update(jobserver_cgroup_cap=...)` (the guard read only `report["..."] =`; it now reads `update` and
+`setdefault` by `ast`), and empty shares `0.0` -> `None` (a third test now checks the four reductions' empty
+values against `ledger_reductions([], None)`). M5 and M6 (those mutants) each redden 1 of 3.
+
 ### Deviation from the Required Fix
 
 The Required Fix's first option, a guide section; holds and waits stay a file read, since `UX-1514` kept them off

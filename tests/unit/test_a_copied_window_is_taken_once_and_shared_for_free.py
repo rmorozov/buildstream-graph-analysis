@@ -257,6 +257,7 @@ int main(int argc, char **argv) {
             pthread_t t;
             pthread_create(&t, NULL, slow_starter, NULL);
             while (!flushing) usleep(100);
+            if (argv[4] != NULL && chroot(argv[4]) != 0) exit(6); /* a jail without /proc */
             o(c2); /* mid-take: waits for S rather than taking over a window S then empties */
             opened = 1;
             pthread_join(t, NULL);
@@ -423,12 +424,21 @@ def test_a_fork_child_of_a_stalled_take_waits_for_it_once(tmp_path_factory, tmp_
     assert run.returncode == 0 and int(re.search(r"ms=(\d+)", run.stdout).group(1)) < 1000, run
 
 
-def test_an_open_beside_a_slow_take_waits_for_it_rather_than_releasing_it(built, tmp_path):
-    """A CLONE_VM child's take flushes for 400 ms; its creator's c2 then lands in the window it took, never erased."""
+@pytest.mark.parametrize("jailed", [False, True])
+def test_an_open_beside_a_slow_take_waits_for_it_rather_than_releasing_it(built, tmp_path, jailed):
+    """A CLONE_VM child's take flushes for 400 ms; its creator's c2 then lands in the window it took, never erased.
+    Jailed, the creator waits from a chroot without /proc, its own records written under the jail."""
     _kind, hook, program = built
     if _run(hook, [program, "probe"], tmp_path)[0].returncode != 0:
         pytest.skip(NO_SECCOMP)
-    run, opens = _run(hook, [program, "slowtake", str(tmp_path / "c1"), str(tmp_path / "c2")], tmp_path)
+    jail = tmp_path / "jail"
+    (jail / str(tmp_path).lstrip("/")).mkdir(parents=True)
+    argv = [program, "slowtake", str(tmp_path / "c1"), str(tmp_path / "c2"), *([str(jail)] if jailed else [])]
+    run, _opens = _run(hook, argv, tmp_path)
+    if run.returncode == 6:
+        pytest.skip("chroot needs CAP_SYS_CHROOT")
+    logs = [tmp_path / "trace.log", jail / str(tmp_path).lstrip("/") / "trace.log"]
+    opens = tracer.parse_open_records("".join(p.read_text() for p in logs if p.exists()))["f.bst"]
     assert run.returncode == 0 and {str(tmp_path / "c1"), str(tmp_path / "c2")} <= set(opens["paths"]), (run, opens)
 
 

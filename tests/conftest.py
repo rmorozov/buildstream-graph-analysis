@@ -425,8 +425,11 @@ KNOWN_SKIP_REASONS = {
     "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 13),
     # `UX-1560`: /proc unmounted in a mount namespace; the runners that refuse unshare -p refuse this too.
     "unshare cannot unmount /proc on this host": ("a make with no /dev/fd needs a host that can unmount it", 14),
-    # `UX-1788`: 8 no-syscall cases and a take stalled in kcmp; `UX-1740`: 2 builds of an inert preload's `_exit`.
-    "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 14),
+    # `UX-1788`: 8 no-syscall cases, a take stalled in kcmp, 12 takers slowed or killed (3 builds each); `UX-1740`:
+    # 2 builds of an inert preload's `_exit`.
+    "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 23),
+    # `UX-1788` Codex 7: a waiter in a chroot without /proc; a non-root runner cannot chroot (3 builds).
+    "chroot needs CAP_SYS_CHROOT": ("a jail without /proc needs a host that can chroot", 3),
     # `UX-1788` Codex 4: the pid-only take is stalled in its kcmp, which a host may refuse.
     "kcmp does not answer on this host": ("a take stalls in kcmp only where kcmp runs", 1),
     # `UX-1534` breaker 2: a real `unshare --time`; a non-root CI runner is refused it (2 params, not measured on CI).

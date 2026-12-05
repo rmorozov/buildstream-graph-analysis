@@ -99,4 +99,5 @@ builds here). The word now names its taker: every 100 ms a waiter releases it on
 (gone, a zombie, or in another memory by kcmp; without kcmp, only the pid-only build's fork copy). Mutations:
 never-here reds the 400 ms slow flush (3 builds); no zombie check reds the killed taker (page-no-kcmp); always-here
 reds the stalled take and the killed taker (4). Codex on `d8e0382d`: a word holding the pid hung a live process whose
-taking thread was killed; it holds the taker's tid (red in all three builds holding the pid).
+taking thread was killed; it holds the taker's tid (red in all three builds holding the pid). Codex on `61b80438`: a
+waiter in a chroot read no /proc as death; only kill's ESRCH and a zombie's stat do now (jailed slow take, 3 builds).

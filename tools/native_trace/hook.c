@@ -1062,7 +1062,7 @@ static int has_exited(pid_t pid) {
     snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
     long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
-        return errno == ENOENT;
+        return 0; /* no /proc (a chroot) proves nothing: kill's ESRCH tells a process that is gone */
     }
     long n = syscall(SYS_read, (int)fd, stat, sizeof(stat) - 1);
     syscall(SYS_close, (int)fd);

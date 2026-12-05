@@ -1,11 +1,14 @@
 """UX-1578: elements are ranked by own duration x upstream elements that build, and `blast` says the same count.
 
 `wide` takes 10 s on 20 builders' worth of upstream; `long` takes 1,000 s on 5, beside a stack that builds nothing.
-Counting upstream alone ranks `wide` first; the cost of a trigger ranks `long`.
+Counting upstream alone ranks `wide` first; the cost of a trigger ranks `long`. A trigger is what BuildStream's cache
+key covers: a runtime-only dependency is not one, a build dependency's runtime closure is (Codex on #366).
 """
 
 import json
 from pathlib import Path
+
+import pytest
 
 from bga.cli import main
 
@@ -127,3 +130,30 @@ def test_the_bound_decodes_only_the_elements_that_survive_pruning(monkeypatch):
     rows = upstream_exposure(graph, dict.fromkeys(uids, 1_000_000), dict.fromkeys(uids, "manual"))
     assert [row["element_uid"] for row in rows] == uids[:-4:-1]
     assert sorted(set(decoded)) == sorted(uids[:-4:-1]), len(set(decoded))
+
+
+def _triggers(edges):
+    """`{uid: (exposure rows' trigger count, blast's)}` over manual elements, each measured at 100 s."""
+    from bga.blast import answer
+    from bga.exposure import upstream_exposure
+    from bga.ingest.models import DependencyEdge, Element, Graph
+
+    uids = sorted({uid for edge in edges for uid in edge[:2]})
+    graph = Graph(
+        elements=[Element(uid=uid, element_kind="manual") for uid in uids],
+        dependencies=[DependencyEdge(*edge) for edge in edges],
+    )
+    rows = upstream_exposure(graph, dict.fromkeys(uids, 100 * MS * MS), dict.fromkeys(uids, "manual"), limit=len(uids))
+    ranked = {row["element_uid"]: row["upstream_building"] for row in rows}
+    return {uid: (ranked.get(uid, 0), answer(graph, {}, uid, None, None)["upstream_building_count"]) for uid in uids}
+
+
+@pytest.mark.parametrize(("edge", "triggers"), [("runtime", 0), ("build", 1)])
+def test_a_runtime_only_dependency_is_not_a_trigger(edge, triggers):
+    assert _triggers([("lib.bst", "app.bst", edge)])["app.bst"] == (triggers, triggers)
+
+
+def test_a_build_dependencys_runtime_closure_is_a_trigger():
+    # BuildStream stages a build dependency's runtime closure, so lib is in top's cache key and not in app's.
+    counts = _triggers([("lib.bst", "app.bst", "runtime"), ("app.bst", "top.bst", "build")])
+    assert counts == {"app.bst": (0, 0), "lib.bst": (0, 0), "top.bst": (2, 2)}, counts

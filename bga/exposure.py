@@ -5,15 +5,15 @@ short element with the widest closure is not. Stacks and other assembling kinds 
 time and are not counted. Plane 1 only.
 """
 
-from .graph.edg import compute_reachability, element_order
+from .graph.edg import compute_rebuild_triggers, element_order
 from .sources import is_building_kind, split_by_kind
 
 EXPOSURE_SHOWN = 3
 
 
 def upstream_building(graph, uid: str, kinds: dict[str, str], upstream=None) -> int:
-    """The elements `uid` pulls in that do real build work."""
-    upstream = upstream if upstream is not None else compute_reachability(graph)[1]
+    """The elements upstream of `uid` over build edges that do real build work: each a trigger to rebuild it."""
+    upstream = upstream if upstream is not None else compute_rebuild_triggers(graph)
     return split_by_kind(upstream.get(uid) or (), kinds)[0]
 
 
@@ -23,7 +23,7 @@ def upstream_exposure(
     """The top `limit` measured building elements by `duration x upstream building elements`."""
     if not (graph and graph.elements):
         return []
-    _downstream, upstream = compute_reachability(graph)
+    upstream = compute_rebuild_triggers(graph)
     order = element_order(graph)  # ties in graph order, so renaming elements does not reorder them
     # Cheapest bound first: the duration times every upstream element, off the bitset so only survivors decode.
     bounded = sorted(

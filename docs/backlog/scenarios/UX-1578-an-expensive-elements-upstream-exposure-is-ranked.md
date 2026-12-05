@@ -97,3 +97,18 @@ three returned), beside the unchanged pruned-walk test; 7 passed.
 | mutation | reddened | count |
 |---|---|---|
 | the bound reads `len(upstream.get(uid) or ())` again | the decode guard | 1 failed, 6 passed |
+
+Re-review at 5f21e1f0 (P2): structural reachability counted a runtime-only dependency as a trigger. The ranking and
+`blast`'s "Built on" count now read `compute_rebuild_triggers`, BuildStream's cache-key relation: the build scope (build
+dependencies and their runtime closure), recursively - every element with a path whose last edge is a build edge, one
+pass over the structural bitsets; the popcount bound stands. `lib -runtime-> app` (app 100 s): 1 trigger, 100 s -> no
+row, blast 0; `lib -runtime-> app -build-> top`: top 2 (app, lib), app 0. L unmoved: llvm 80 x 2.28 h = 182.0 h,
+spirv-llvm-translator 126. Goldens unmoved (`dev_refresh_analysis.py`: 0 of 2 disagree). `tools/bst_rebuild_set.py`
+closes over build edges only and under-counts the same way: UX-1688.
+
+| mutation | reddened | count |
+|---|---|---|
+| `upstream_exposure` reads `compute_reachability(graph)[1]` again | runtime-only; build-scope | 2 failed, 8 passed |
+| `blast.answer` reads `compute_reachability(graph)[1]` again | runtime-only; build-scope | 2 failed, 8 passed |
+| the runtime closure under build deps dropped (build-edge closure) | build-scope | 1 failed, 9 passed |
+| `compute_rebuild_triggers` returns the structural upstream | runtime-only; build-scope | 2 failed, 8 passed |

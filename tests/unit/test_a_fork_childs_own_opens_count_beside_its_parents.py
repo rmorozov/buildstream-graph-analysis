@@ -41,6 +41,8 @@ static void *holder(void *arg) { /* a worker's vfork child waits on a pipe, its 
     waitpid(c, NULL, 0);
     return arg;
 }
+static int vm_child(void *arg) { o("c1"); o("c2"); o("c3"); return arg != NULL; }
+static char vm_stack[1 << 16] __attribute__((aligned(16)));
 static void *vforker(void *arg) {
     pid_t c = vfork();
     if (c == 0) { o("c1"); _exit(0); }
@@ -124,6 +126,13 @@ int main(int argc, char **argv) {
         o("r1");
         if (fork() == 0) { errno = 0; int fd = open("r2", O_RDONLY); printf("fd=%d errno=%d\n", fd, errno); exit(0); }
         wait(NULL);
+        return 0;
+    }
+    if (!strcmp(mode, "vmclone")) { /* a CLONE_VM child, its parent in S: one window, 1 + 3 + 1 */
+        o("r1");
+        pid_t p = clone(vm_child, vm_stack + sizeof(vm_stack), CLONE_VM | SIGCHLD, NULL);
+        waitpid(p, 0, 0);
+        o("r2");
         return 0;
     }
     if (!strcmp(mode, "clone")) { /* no atfork handler runs: parent 2 + 1, child 3 */
@@ -231,6 +240,13 @@ def test_a_vfork_child_leaves_a_threaded_parents_window_alone(built, tmp_path):
 
     # The vfork children record into their parent's window, racing its thread: main loses 0.7% that way.
     assert opens["processes"] == 1 and opens["relative"] >= 0.9 * made, (opens["processes"], opens["relative"], made)
+
+
+def test_a_child_sharing_a_running_parents_memory_records_into_its_window(built, tmp_path):
+    """No thread of the parent waits in D, as a vfork caller's may not yet when its child first opens."""
+    _kind, hook, program = built
+    opens = _opens(hook, [program, "vmclone"], tmp_path)
+    assert (opens["processes"], opens["relative"]) == (1, 5), opens["relative_by_pid"]
 
 
 def test_a_worker_threads_vfork_child_records_into_its_parents_window(built, tmp_path):

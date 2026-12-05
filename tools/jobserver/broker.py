@@ -306,12 +306,12 @@ class Broker:
 
     def _counts(self, element: str) -> Optional[tuple]:
         """UX-1663: `(acquired, restarts, lent in + released)` for `element`'s proxy, the tail read first; None when the
-        tail started over - its counts are not this proxy's. A failed read keeps the counts it had."""
+        tail started over - its counts are not this proxy's - or the read booked no ledger: a row past it is unread."""
         holders = self._holders
         if holders is None:
             return None
         holders.refresh()
-        if holders.restarts:
+        if holders.restarts or holders.unread:
             return None
         took = self._of(holders.acquired, element)
         return took, holders.restarts, self._lent_in.get(element, 0) + self._of(holders.released, element)

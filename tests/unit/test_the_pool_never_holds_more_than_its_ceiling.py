@@ -1519,6 +1519,37 @@ def test_1663_a_mint_after_a_give_back_before_the_park_stays_surplus(tmp_path):
     assert (broker.surplus, broker.debt) == (1, {"a.bst": {"unclaimed": 2}})
 
 
+def test_1663_a_mint_after_a_failed_ledger_read_stays_surplus(tmp_path, monkeypatch):
+    """Codex on PR #397: a.bst's holder acquires its 3, the ledger then unreadable through its exit and the next
+    drain; 3 bytes nobody released reach the proxy. The counts are unknown, not the last read's: a mint."""
+    _path, vault, _ = _io.open_jobserver(4, str(tmp_path))
+    px = tmp_path / "px"
+    proxies = _io.create_jobserver_proxies(str(px), {"a.bst": "make"})
+    ledger, decisions = tmp_path / "ledger.jsonl", tmp_path / "decisions.jsonl"
+    ledger.touch()
+    scratch = {"decisions": str(decisions), "proxies_dir": str(px)}
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 1.0}, str(ledger), scratch)
+    shim = {"element": "a.bst", "decision": "jobserver", "max_jobs": 4, "pid": os.getpid()}
+    _jsonl(decisions, shim | {"start": audit_mod._start_time(os.getpid()), "nonce": "0000000000000007"})
+    broker.poll()
+    assert broker.granted["a.bst"] == 3
+    client = os.open(px / "a.bst.fifo", os.O_RDWR | os.O_NONBLOCK)
+    assert len(os.read(client, 3)) == 3
+    holder = {"tool": "make", "pid": os.getpid(), "inv": "3012", "pidns": os.readlink("/proc/self/ns/pid")}
+    _jsonl(ledger, {"event": "acquire", "tokens": 3, "t": 1.0, "element": "a.bst"} | holder)
+
+    def unreadable(path, flags):
+        raise OSError(5, "EIO")
+
+    monkeypatch.setattr(audit_mod, "regular_file", unreadable)
+    (px / "a.bst.0000000000000007.done").touch()
+    broker.poll()
+    assert broker.debt == {"a.bst": {"unclaimed": 3}}
+    os.write(client, b"+++")
+    broker.stop()
+    assert broker.surplus == 3, "the client still holds its 3: the proxy's 3 are a mint, not their repayment"
+
+
 def test_1663_a_sigint_inside_an_exit_refund_write_pays_once(tmp_path, monkeypatch):
     """The verifier's `test_a1`: a real SIGINT landing in `_repay`'s write raises after its booking, as in
     `_send_home` (UX-1650) - the next `_settle` pays nothing twice."""

@@ -145,3 +145,8 @@ one hold of the group: 1 failed, 1 passed).
 ### Deviation from the Required Fix
 
 The check lives in `note_done`'s deferral, not `_exit_once`; the room bounds the `unclaimed` credit, not `undrained`'s retirement (A6, seed 1613).
+
+**Review** (Codex, PR #397, P2): a failed ledger refresh kept `_counts`' stale totals, so an acquire row never read
+left the room 3 and a 3-byte mint retired `unclaimed` 3 (`surplus 0`). `_counts` is now None when `holders.unread`
+(an OSError, a seen ledger gone, a tail past `_TAIL_MAX` - rows past it may be acquires). Guard
+`test_1663_a_mint_after_a_failed_ledger_read_stays_surplus`; the fix reverted: 1 failed, 23 passed (`-k 1663`).

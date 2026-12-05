@@ -31,6 +31,8 @@ MERGES = (
     # The round 199 breaker: a path, a case, a command string, a lowercase method.
     "/usr/bin/gh pr merge 362",
     "gh pr merge -R RMorozov/buildstream-graph-analysis 362",
+    # Codex on #388: gh documents `--repo [HOST/]OWNER/REPO`.
+    "gh pr merge 362 --squash -R github.com/rmorozov/buildstream-graph-analysis",
     "bash -c 'gh pr merge 362 --squash'",
     "eval 'gh pr merge 362'",
     "gh api --method=put repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
@@ -44,6 +46,7 @@ OTHERS = (
     "gh api -X PUT repos/x/y/pulls/1/ccr/ready_for_review; gh api repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
     "gh pr merge --disable-auto 362",
     "gh pr merge -R bst-perf-tools/bga-bench 362",
+    "gh pr merge -R github.com/bst-perf-tools/bga-bench 362",
     "gh pr merge https://github.com/bst-perf-tools/bga-bench/pull/362",
     "gh pr view 362 && git log --grep 'gh pr merge 362'",
     "bash -c 'gh pr view 362'",

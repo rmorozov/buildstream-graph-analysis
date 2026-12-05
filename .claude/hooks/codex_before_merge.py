@@ -87,7 +87,7 @@ def _pr_merge(words):
     url = PULL_URL.match(operand or "")
     if url:
         repo, operand = url.group(1), url.group(2)
-    if repo and repo.removeprefix("https://github.com/").strip("/").lower() != REPO:
+    if repo and re.sub(r"^(?:https?://)?github\.com/", "", repo.lower()).strip("/") != REPO:  # [HOST/]OWNER/REPO
         return None
     operand = (operand or "").lstrip("#")
     return int(operand) if operand.isdigit() else UNRESOLVED

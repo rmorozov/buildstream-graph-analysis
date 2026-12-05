@@ -66,7 +66,7 @@ gh pr merge '#361'                               -> 2
 gh pr merge --squash                             -> 2
 gh pr merge -R bst-perf-tools/bga-bench 361      -> 0
 $ python3 -m pytest -q -p no:xdist tests/unit/test_a_merge_waits_for_codex.py
-52 passed
+55 passed
 ```
 
 A number, `#n` or a pull URL is checked like the REST merge; a branch or no operand is refused until it names
@@ -74,10 +74,11 @@ the number; `--disable-auto` and another repository pass. Through the real `.sh`
 exits 2 and the escape still prints `CODEX GATE BYPASSED`.
 
 The round 199 breaker passed `/usr/bin/gh`, `bash -c '...'`, `eval '...'`, a capitalised `-R` owner and
-`--method=put`; all five are read now. Still passed: a backtick span (a commit message quotes them),
+`--method=put`; all five are read now. Codex on #388 passed `-R github.com/<owner>/<repo>`, gh's
+`[HOST/]OWNER/REPO`; the host is stripped now. Still passed: a backtick span (a commit message quotes them),
 `x=gh; $x`, an alias, and `gh api graphql`'s `mergePullRequest`.
 
-### Mutations verified red and reverted (5)
+### Mutations verified red and reverted (6)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -86,6 +87,7 @@ The round 199 breaker passed `/usr/bin/gh`, `bash -c '...'`, `eval '...'`, a cap
 | B1 | `sh -c` / `eval` string not re-read | 2 of 52 |
 | B2 | `gh` matched as a literal word, not a basename | 1 of 52 |
 | B3 | repository compared case-sensitively | 1 of 52 |
+| B4 | `github.com/` host not stripped from `-R` | 1 of 55 |
 
 ### Deviation from the Required Fix
 

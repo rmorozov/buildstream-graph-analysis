@@ -47,7 +47,6 @@ task file, which is the only place it ever lived twice.
 | UX-1610 | [a short-written record is spliced onto the next process's record and read as one](UX-1610-a-short-written-record-is-spliced-onto-the-next-and-read-as-one.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1611 | [the opens reader keeps a cut final OPENS block](UX-1611-the-opens-reader-keeps-a-cut-final-opens-block.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1612 | [an OPENS record is not written for a long element name](UX-1612-an-opens-record-is-not-written-for-a-long-element-name.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1644 | [the harness interrupts only before a syscall, never after one completed, and faults no requests file, so a token held in a local when Ctrl-C lands and a truncated requests.jsonl go unreached](UX-1644-the-harness-interrupts-only-before-a-syscall-never-after-one-completed-and-faults-no-requests-file-so-a-token-held-in-a-local-when-ctrl-c-lands-and-a-truncated-requests-jsonl-go-unreached.md) | guards | Medium | R4, R5 | 🔴 Not Started |
 | UX-1649 | [a SIGINT storm with a second thread alive leaves the teardown's mask blocked](UX-1649-a-sigint-storm-with-a-second-thread-alive-leaves-the-teardowns-mask-blocked.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1653 | [DTLTO is read against the static pin and no jobserver on a real ThinLTO element](UX-1653-dtlto-is-read-against-the-pin-on-a-real-thinlto-element.md) | capture | Medium | R5, R1 | 🟡 In Progress |
 | UX-1663 | [a twin sandbox's exit closes a live holder after a truncated decisions file](UX-1663-a-twin-sandboxs-exit-closes-a-live-holder-after-a-truncated-decisions-file.md) | capture | Medium | R4 | 🔴 Not Started |
@@ -87,6 +86,8 @@ task file, which is the only place it ever lived twice.
 | UX-1756 | [`directions-history.md`'s round-197 row closes two rows where `round-197.md` closes three, and `UX-1667`, `UX-1689`, `UX-1746` are in no round document](UX-1756-the-round-197-history-row-omits-ux-1747-and-three-closes-have-no-round-document.md) | docs | Low | — | 🔴 Not Started |
 | UX-1760 | [the claims register does not see a two-part version, and two behaviour claims in `tools/` use one](UX-1760-the-claims-register-does-not-see-a-two-part-version.md) | guards | Low | the next bump, and the round that trusts the register's per-line completeness | 🔴 Not Started |
 | UX-1770 | [a kept capture is re-derived by a job that can read its artifact](UX-1770-a-kept-capture-is-re-derived-by-a-job-that-can-read-its-artifact.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1880 | [a SIGINT after admission's stop drain read returned loses the tokens it read](UX-1880-a-sigint-after-admissions-stop-drain-read-returned-loses-the-tokens-it-read.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1881 | [a SIGINT after the broker's stop drain read returned loses the proxy's tokens](UX-1881-a-sigint-after-the-brokers-stop-drain-read-returned-loses-the-proxys-tokens.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

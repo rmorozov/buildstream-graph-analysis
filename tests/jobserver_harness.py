@@ -6,8 +6,9 @@ reaches. A seeded `Random` or a script picks the next actor and the fault at its
 torn until its write returns) and of a sandbox (admission, a zombie until reaped, exit marker) is the
 rest of the world; a reaped pid or namespace is handed out again, and a virtual /proc the scan reads.
 0 production lines: `monkeypatch` on each `ACTORS` module's globals and `_jsonl.open`. Time is virtual; a 5 s wall
-watchdog per handoff names the site. UX-1640: a SIGINT on the thread running stop or close; the ledger or decisions
-file truncated, regrown or rotated at its reader's open; the holds report on a thread of its own beside the tail.
+watchdog per handoff names the site. UX-1640: a SIGINT on the thread running stop or close (UX-1644: or after a read
+or write returned); the ledger, decisions or requests file truncated, regrown or rotated at its reader's open; the
+holds report on a thread of its own beside the tail.
 
 V vault, P proxies (FIONREAD outside the seam), H held by live clients and sandboxes, U unsent, D
 drained debt, O dead clients' tokens no refund has landed for yet, X dead clients' tokens no
@@ -99,6 +100,7 @@ WORLD_FILE_P, CREATE_P, STOP_INTERRUPTS, SECOND_INTERRUPT_P = (
 )  # a file fault between reads; the rotated path made again
 #: truncate: length 0, the same inode; regrow: rows past a reader's offset; rotate: renamed away, the path missing
 FILE_FAULTS = ("truncate", "regrow", "rotate")
+AFTER, AFTER_P, REQUESTS_P = "interrupt-after", 0.5, 1 / 3  # UX-1644: a SIGINT after a read or write returned
 REAP_P, REUSE_P, TORN_P, RERUN_P = 0.3, 0.5, 0.1, 0.1  # a world event's odds; REUSE_P a reaped pid's
 DRAIN_POLLS = _broker._UNREAD_POLLS + 3  # a gone sandbox's drain: its row may be read that late, then one poll on
 FAULTS = {
@@ -330,7 +332,7 @@ class Sandbox:
         self.foreign, self.nested = False, False  # every process of it another euid's; one pid namespace deeper
         self.state, self.token, self.next_pid, self.tries = "idle", 0, 5, 0
         self.reaped = []  # this run's pids its pid namespace has freed: `spawn` hands one out again (UX-1640)
-        self.withdrawals, self.unwithdrawn = [], 0  # its withdraw rows' indexes; requests no withdraw row closes
+        self.withdrawals, self.unwithdrawn = [], 0  # its withdraw rows' texts; requests no withdraw row closes
 
 
 class Harness:
@@ -351,6 +353,7 @@ class Harness:
         self.rng = random.Random(seed) if seed is not None else None
         self.stamped = stamped  # UX-1534: the client writes its start time, as `token.c` does
         self.cpu_rng = random.Random(f"cpu-{seed}")
+        self.added_rng = random.Random(f"added-{seed}")  # UX-1644's draws: a seed none of them lands in replays
         self.tmp, self.solo, self.ceiling = tmp_path, solo, ceiling
         self.elements = tuple(elements or tuple(f"{name}.bst" for name in "abcdefghijklmnop"))
         self.proxied = [e for e in self.elements if e not in unproxied]  # the rest bind the vault itself
@@ -441,14 +444,16 @@ class Harness:
         actor.go.wait()
         actor.go.clear()
         fault, actor.fault, actor.frame = actor.fault, None, None
-        if fault == "interrupt":
+        if fault in ("interrupt", AFTER):
             self.interrupts.append((actor.name, (frame.f_code.co_qualname, kind)))
-            self.landed["stop interrupt"] += 1
+            self.landed["stop interrupt after" if fault == AFTER else "stop interrupt"] += 1
             caller = frame
             while caller is not None and caller.f_code.co_qualname != "PoolShutdown._step":
                 caller = caller.f_back
             if caller is not None:
                 self.interrupted_loops.add(caller.f_locals.get("loop"))
+            if fault == AFTER:  # the caller's read or write lands first, then delivers it
+                return fault
             return _interrupt(frame, self._sigint)
         return fault
 
@@ -472,12 +477,16 @@ class Harness:
         self._io(fd, "read", frame)
         if fault == "short":
             n = min(n, 1)  # never more than asked
-        elif fault:
+        elif fault and fault != AFTER:
             _raise(fault)
-        data = os.read(fd, n)
-        if data:
-            self._moved(fd, len(data), frame)
-        return data
+        try:
+            data = os.read(fd, n)
+            if data:
+                self._moved(fd, len(data), frame)
+            return data
+        finally:
+            if fault == AFTER:  # the bytes consumed, the result lost: CPython's raise at the next bytecode
+                _interrupt(frame, self._sigint)
 
     def _write(self, fd, data):
         frame = sys._getframe(1)
@@ -486,15 +495,19 @@ class Harness:
         self._io(fd, "write", frame)
         if fault == "short":
             data = data[: max(1, len(data) // 2)]
-        elif fault:
+        elif fault and fault != AFTER:
             _raise(fault)
-        landed = os.write(fd, data)
-        if landed:
-            self._moved(fd, landed, frame)
-            self._refunded(frame.f_back, fd, landed)
-            if attempt is not None:
-                attempt[1] += landed
-        return landed
+        try:
+            landed = os.write(fd, data)
+            if landed:
+                self._moved(fd, landed, frame)
+                self._refunded(frame.f_back, fd, landed)
+                if attempt is not None:
+                    attempt[1] += landed
+            return landed
+        finally:
+            if fault == AFTER:  # the bytes written, the count lost
+                _interrupt(frame, self._sigint)
 
     def _attempt(self, caller):
         """An audit's refund write: `[owed, landed]` for its key this pass - the debt its final row must name."""
@@ -642,6 +655,8 @@ class Harness:
     def _read_rows(self, path, cursor):
         """The real `_read_rows`; after a good read of the decisions file, no complete row in it went unread."""
         read = self._real_read_rows(path, cursor)
+        if read is not None and path == getattr(self, "requests", None):  # UX-1644: a withdraw row read, by its text
+            self.read_rows.update(json.dumps(row, sort_keys=True) for row in read[0] if row is not None)
         if read is not None and path == self.decisions and self._me() is not None and os.path.exists(path):
             self.read_rows.update(json.dumps(row, sort_keys=True) for row in read[0] if row is not None)
             with builtins.open(path, "rb") as handle:
@@ -784,6 +799,7 @@ class Harness:
             builtins.open(path, "w").close()
         elif kind == "regrow":
             readers = [self.broker._decisions_at.offset] if path == self.decisions and self.broker else []
+            readers += [self.admission._requests_at.offset] if path == getattr(self, "requests", None) else []
             tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
             readers += [tail.offset for tail in tails] if path == self.ledger else []
             while True:
@@ -929,8 +945,10 @@ class Harness:
             raise Stall(f"{name} is not parked")
         if actor.site == "join" and not actor.info["target"].done and fault not in ("timeout", "interrupt"):
             raise Stall(f"{name} joins {actor.info['target'].name}, still running, with no timeout")
-        if fault == "interrupt" and (not name.startswith("shutdown") or actor.site == "start"):
+        if fault in ("interrupt", AFTER) and (not name.startswith("shutdown") or actor.site == "start"):
             raise Stall(f"a SIGINT lands on the thread running stop or close, not {name} at {actor.site}")
+        if fault == AFTER and actor.site not in ("read", "write"):
+            raise Stall(f"an interrupt after the call lands at a read or a write, not {actor.site}")
         self.trace.append((name, actor.site, actor.where, fault))
         if actor.key is not None:
             marks = self.sites[actor.key]
@@ -1012,25 +1030,47 @@ class Harness:
     unfaulted: frozenset = frozenset()
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
-    kept_out: frozenset = frozenset({"UX-1721"})
+    kept_out: frozenset = frozenset({"UX-1721", "UX-1880", "UX-1881"})
 
     def _fault(self, actor):
         rng = self.rng
         if (
             actor.name.startswith("shutdown")
             and actor.site != "start"
-            and self.landed["stop interrupt"] < STOP_INTERRUPTS  # a double Ctrl-C at most
-            and rng.random() < (SECOND_INTERRUPT_P if self.landed["stop interrupt"] else INTERRUPT_P)  # Ctrl-C twice
+            and self._stop_interrupts() < STOP_INTERRUPTS  # a double Ctrl-C at most
+            and rng.random() < (SECOND_INTERRUPT_P if self._stop_interrupts() else INTERRUPT_P)  # Ctrl-C twice
             and self._interruptible(actor)
         ):
-            return "interrupt"
+            return self._placed(actor)
         path = actor.info.get("path") if actor.site == "open" else None
         if path in (self.ledger, self.decisions) and rng.random() < (
             REPORT_FILE_P if actor.name == "report" else FILE_P
         ):
             return rng.choice(FILE_FAULTS)
+        if path is not None and path == getattr(self, "requests", None) and self.added_rng.random() < FILE_P:
+            return self.added_rng.choice(FILE_FAULTS)
         kinds = () if actor.key in self.unfaulted else FAULTS.get(actor.site)
         return rng.choice(kinds) if kinds and rng.random() < RARE_P.get(actor.key, FAULT_P) else None
+
+    def _stop_interrupts(self):
+        return self.landed["stop interrupt"] + self.landed["stop interrupt after"]
+
+    def _placed(self, actor):
+        """UX-1644: at a read or write, `AFTER_P` of interrupts land once the call returned - unless
+        `_signals_held` defers a real one past the booking (`_send_home`, UX-1650). Kept out by its row's
+        signature: one after a stop's drain read that took bytes, never booked - admission's (`UX-1880`), the
+        broker's (`UX-1881`)."""
+        if actor.site not in ("read", "write") or self.added_rng.random() >= AFTER_P or actor.inside("_send_home"):
+            return "interrupt"
+        drains = {"UX-1880": "_drain_into_unsent", "UX-1881": "Broker._drain_proxy"}
+        kept = any(row in self.kept_out and actor.inside(drain) for row, drain in drains.items())
+        return "interrupt" if kept and actor.site == "read" and self._readable_bytes(actor.info["fd"]) else AFTER
+
+    def _readable_bytes(self, fd):
+        try:
+            return self.count(fd)
+        except OSError:  # closed: the read's own check names it
+            return 0
 
     def _interruptible(self, actor):
         """Kept out by its row's signature: a second interrupt while the first is handled (`UX-1535`) - in the
@@ -1251,9 +1291,10 @@ class Harness:
 
     def _readable(self, element):
         """Tokens its admission proxy may hold: one per shim whose request is open, one per withdraw row
-        the broker has yet to read or drain for, one per request whose shim left no withdraw row."""
+        the broker has yet to read or drain for - one a truncate or rotate took is never read - one per request
+        whose shim left no withdraw row."""
         admission, boxes = self.admission, [b for b in self.sandboxes.values() if b.element == element]
-        unread = sum(i >= admission._requests_read for box in boxes for i in box.withdrawals)
+        unread = sum(row not in self.read_rows for box in boxes for row in box.withdrawals)
         undrained = sum(e == element for e, _pid in admission._withdrawn)
         return sum((b.state in ("admitting", "withdrawing")) + b.unwithdrawn for b in boxes) + unread + undrained
 
@@ -1395,7 +1436,8 @@ class Harness:
             box.unwithdrawn, self.lost_withdraws = box.unwithdrawn + 1, self.lost_withdraws + 1
         else:
             row = {"event": "withdraw", "element": box.element, "pid": box.inv, "t": self.clock}
-            box.withdrawals.append(self._append(self.requests, row, self._torn(torn), box))
+            self._append(self.requests, row, self._torn(torn), box)
+            box.withdrawals.append(json.dumps(row, sort_keys=True))
         box.state = "fallback"
 
     def spawn(self, element=None, tagged=True, nspid=True, pid=None):
@@ -1555,11 +1597,15 @@ class Harness:
 
     def _world_step(self):
         rng, events = self.rng, []
-        missing = [path for path in (self.ledger, self.decisions) if self.gen.get(path) and not os.path.exists(path)]
+        files = (self.ledger, self.decisions, *([self.requests] if self.admission is not None else []))
+        missing = [path for path in files if self.gen.get(path) and not os.path.exists(path)]
         if missing and rng.random() < CREATE_P:  # whoever rotated it makes the path again
             return self._file_step(missing[0], "create")
         if rng.random() < WORLD_FILE_P:  # between any two reads, not only at one
-            return self._file_step(rng.choice((self.ledger, self.decisions)), rng.choice(FILE_FAULTS))
+            path = rng.choice((self.ledger, self.decisions))
+            if self.admission is not None and self.added_rng.random() < REQUESTS_P:
+                path = self.requests
+            return self._file_step(path, rng.choice(FILE_FAULTS))
         running = [b for b in self.sandboxes.values() if b.state in (*_WAITING, "running")]
         for key, box in self.sandboxes.items():
             if self.torn is not None and self.torn[2] is box:

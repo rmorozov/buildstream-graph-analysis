@@ -343,8 +343,18 @@ _CAPTURE_INTERRUPTED = "the capture was interrupted; the trace captured so far w
 _INTERRUPT_SIGNAL = "SIGINT"  # the signal that stopped this capture, for its message and exit status
 
 
+#: UX-1496: the exit statuses a capture stopped by SIGINT or SIGTERM returns; `bga snapshot` reads them.
+INTERRUPT_EXIT_STATUSES = frozenset(128 + int(sig) for sig in (_signal.SIGINT, _signal.SIGTERM))
+
+
+#: The status this process's last capture returned for its own interrupt; a `bst` exiting 143 by itself never sets it.
+last_interrupt_status: Optional[int] = None
+
+
 def _interrupt_status() -> int:
-    return 128 + int(getattr(_signal, _INTERRUPT_SIGNAL))
+    global last_interrupt_status
+    last_interrupt_status = 128 + int(getattr(_signal, _INTERRUPT_SIGNAL))
+    return last_interrupt_status
 
 
 def _sigterm_is_an_interrupt(run):
@@ -3736,6 +3746,14 @@ def _parse_event_head_fast(line: str):
     return event, fields, element, invocation, rusage, source, exit_status, cmd, named.get("jsauth"), named.get("argv")
 
 
+def _spaced_words(cmd: str, framing) -> Optional[list]:
+    """UX-1771: a framed argv whose word holds whitespace, decoded; the display string loses that boundary."""
+    if framing not in pool_escapes.FRAMED or "\\" not in cmd:
+        return None
+    decoded = pool_escapes.words(cmd, framing)
+    return decoded if any(len(word.split()) != 1 for word in decoded) else None
+
+
 def stream_trace_events(lines, total_lines: Optional[int] = None):
     """Each trace event as it is parsed, holding none of them.
 
@@ -3770,6 +3788,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
         if head is None:
             continue
         event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth, framing = head
+        argv_words = _spaced_words(cmd, framing)
         if framing is not None:
             cmd = pool_escapes.display(cmd, framing)
         # UX-1240: a record lives until the sort; its repeated strings are shared.
@@ -3794,6 +3813,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
                 "src": source,
                 # UX-1573: its input path may be the part cut.
                 **({"argv_cut": True} if framing == "cut" else {}),
+                **({"argv_words": argv_words} if argv_words else {}),
             }
         except (KeyError, ValueError):
             continue
@@ -4575,6 +4595,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 # to know which stream a process came from.
                 "src": start_ev.get("src", "hook"),
                 **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
+                **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
             }
             # UX-45: real CPU time, from the END event's own getrusage.
             # Absent for a trace captured with a pre-UX-45 hook, and the
@@ -4641,6 +4662,7 @@ def _open_record(
         # The instant the pid's next holder started: the old process was gone by then.
         **({"end_bound_ts": bound_ts} if bound_ts is not None else {}),
         **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
+        **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
     }
 
 
@@ -4755,7 +4777,9 @@ def _join_argv(entry: dict, hook: dict) -> None:
         entry["argv_cut"] = True
         return
     ours, theirs = hook.get("cmd"), entry.get("cmd")
-    if isinstance(ours, str) and isinstance(theirs, str) and len(ours) > len(theirs):
+    if hook.get("argv_words"):  # UX-1771: the spine's cmdline is space-joined too
+        entry["argv_words"], entry["cmd"] = hook["argv_words"], ours
+    elif isinstance(ours, str) and isinstance(theirs, str) and len(ours) > len(theirs):
         entry["cmd"] = ours
 
 
@@ -10762,6 +10786,8 @@ def _cpu_samples_path(args) -> str:
     contract (`capture-layout/v1`), and these samples are an
     intermediate the report reduces and no reader opens.
     """
+    if getattr(args, "cpu_samples", None):
+        return args.cpu_samples  # UX-1681: kept where asked, so `report` can re-derive the CPU windows
     return os.path.join(
         scratch_mkdtemp(getattr(args, "project_dir", None) or "", "cpu-samples-"),
         "element-cpu-samples.jsonl",
@@ -11439,6 +11465,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     run_parser.add_argument("project_dir", help="cwd for the wrapped command (the BuildStream project directory)")
     run_parser.add_argument("output", help="Path to write the JSON report to")
     run_parser.add_argument("--raw-log", help="Keep the raw trace log at PATH.")
+    # UX-1681: the capture workflow's flag; `cli.md` names it, the nested help's 72-line budget does not.
+    run_parser.add_argument("--cpu-samples", metavar="PATH", help=argparse.SUPPRESS)
     run_parser.add_argument(
         "--host-samples",
         metavar="PATH",
@@ -11574,6 +11602,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     report_parser.add_argument(
         "--element-logs", metavar="DIR", help="UX-1399: BuildStream's log directory, for the commands key"
     )
+    report_parser.add_argument("--cpu-samples", metavar="PATH", help="UX-1681: the samples `run --cpu-samples` kept")
 
     # UX-105 item 3: the census, standalone. It reads files on disk and
     # runs nothing, so it answers "what can Plane 2 not see here?"
@@ -11634,6 +11663,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.command == "run":
+        global last_interrupt_status
+        last_interrupt_status = None
         cmd = args.cmd
         if cmd and cmd[0] == "--":
             cmd = cmd[1:]
@@ -12030,12 +12061,17 @@ def main(argv: Optional[list[str]] = None) -> int:
                 saved["static_census"] = census_project(args.project_dir, elements)
         print(json.dumps(saved, indent=2) if args.json else _format_text(saved))
         return 0
+    if args.cpu_samples and not os.path.isfile(args.cpu_samples):
+        # UX-1681: a mistyped path would drop the CPU windows with no word, unlike the in-job report.
+        print(f"Error: CPU samples not found: {args.cpu_samples}", file=sys.stderr)
+        return 1
     try:
         report = load_and_summarize(
             args.path,
             project_dir=args.project_dir,
             invocation_log_path=args.invocations,
             plane1_log_path=args.plane1_log,
+            cpu_samples_path=args.cpu_samples,
             element_logs_dir=args.element_logs,
         )
     except (FileNotFoundError, TraceError) as e:

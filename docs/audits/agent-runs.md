@@ -1236,6 +1236,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 197 | breaker | opus-5-5 | UX-1613 UX-1620 cheap pass on the lane's own diff (effort medium) | 38k | 9 | 1.9 m | unknown | 2 failures reproduced, both fixed in the UX-1613 commit | the vfork grandchild of an unowned fork child took the shared page |
 | 200 | breaker | opus-5-5 | docs lane breaker pass, UX-1442..UX-1661 (nine rows) | 245k | 72 | 14.1 m | $3.10 | 2 wrong docs, 4 weak guards reproduced; all answered; its fork-child find is UX-1613's, on #384 | 5 of 9 docs guards compared words, not behaviour; two mutants were caught only by older behaviour tests |
 | 200 | researcher | sonnet-5-5 | architecture review 46 (effort high) | 146k | 108 | 7.3 m | $1.78 | four rows filed, UX-1753..UX-1756, nothing fixed; round 200's nine docs rows hold | a row's round is found by grepping round-*.md, three came back empty; the findings guard's 8 of 43 showed only when run |
+| 201 | breaker | sonnet-5-5 | UX-1376 UX-1496 UX-1681 UX-1688 cheap pass on the lane's own diff (effort medium) | 37778 | 15 | 105 s | unknown | 3 failures reproduced; 2 fixed (a bst's own 143 read as an interrupt, a mistyped samples path), 1 noted | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1248,7 +1249,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand two hundred and fourteen rows already say: a researcher that reads a document
+What the one thousand two hundred and fifteen rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

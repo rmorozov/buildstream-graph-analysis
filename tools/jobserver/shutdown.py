@@ -201,6 +201,7 @@ class PoolShutdown:
     def _step(self, worker, loop: str, interrupts: _Interrupts, **peers) -> None:
         outcome, since = _STOP_RAISED, _ledger_size(worker.ledger_path)
         try:
+            worker._stop.set()  # UX-1701: here `_on` records; a raise inside the step would strand the Event's lock
             with interrupts.step():
                 worker.stop(**peers)
             outcome = None

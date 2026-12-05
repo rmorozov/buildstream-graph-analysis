@@ -477,7 +477,7 @@ KNOWN_SKIP_REASONS = {
     # `UX-1649`: the check-point walk reads `sys.monitoring`; counted as the 3.11 cell's cases.
     "sys.monitoring is 3.12+; the 3.12-3.14 cells run the check-point walk": (
         "the check-point walk on the 3.11 floor, which has no sys.monitoring",
-        20,
+        21,
     ),
     # `UX-588`: the PEP 604 clause retiring itself; taken since `UX-1348`'s
     # 3.12 floor, a body skip, so the census reads 0.

@@ -589,7 +589,8 @@ class Broker:
     def stop(self, peer_unknown: Optional[str] = None, peer_unsent: int = 0) -> None:
         """UX-1462 review 4: `peer_unknown` why another vault writer may still move tokens; `peer_unsent`
         the admission broker's tokens the vault refused back - owed in this row, the last."""
-        self._stop.set()
+        if not self._stop.is_set():  # UX-1701: set before the step; `set` takes the lock an interrupt strands
+            self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
             if self._thread.is_alive():

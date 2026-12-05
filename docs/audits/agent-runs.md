@@ -1234,6 +1234,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 196 | breaker | sonnet-5-5 | UX-1600, UX-1643 | 47207 | 13 | 170 s | unknown | one cheap pass found 2 (UX-1600 plain-vs-raw collision; a planted link read 4999 erased); both fixed, one hazard noted | — |
 | 196 | researcher | sonnet-5-5 | architecture review 45 (effort high) | unknown | unknown | unknown | unknown | five rows filed, UX-1724..UX-1728, nothing fixed; UX-1659..UX-1661, UX-1592..UX-1595 and UX-1495 still open | tokens not read from a meter; the 27 closes were found by diffing the closed ids against review 44's commit, 9 of them outside the 18 the brief named (round 185, the DTLTO lane, UX-1670) |
 | 197 | breaker | opus-5-5 | UX-1613 UX-1620 cheap pass on the lane's own diff (effort medium) | 38k | 9 | 1.9 m | unknown | 2 failures reproduced, both fixed in the UX-1613 commit | the vfork grandchild of an unowned fork child took the shared page |
+| 201 | breaker | sonnet-5-5 | UX-1376 UX-1496 UX-1681 UX-1688 cheap pass on the lane's own diff (effort medium) | 37778 | 15 | 105 s | unknown | 3 failures reproduced; 2 fixed (a bst's own 143 read as an interrupt, a mistyped samples path), 1 noted | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1246,7 +1247,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand two hundred and twelve rows already say: a researcher that reads a document
+What the one thousand two hundred and thirteen rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

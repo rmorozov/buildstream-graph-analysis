@@ -384,6 +384,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [195](round-195.md) | the ledger readers and the /proc scan - `UX-1581`, `UX-1582`, `UX-1720` (track A) and `UX-1583`..`UX-1586` (track B) closed; `UX-1721`..`UX-1723` filed |
 | [196](round-196.md) | the jobserver ledger readers' follow-ups - `UX-1643` (the truncate case: writers count their `acquire` rows) and `UX-1600` closed; `UX-1730` filed |
 | [197](round-197.md) | the jobserver follow-ups' hook lane - `UX-1613` and `UX-1620` closed (a fork child's own opens counted under its own identity, told by a WIPEONFORK page and the pid; no END from a fork child); `UX-1740`..`UX-1742` filed |
+| [201](round-201.md) | the analysis and capture lane - `UX-1376`, `UX-1496`, `UX-1688`, `UX-1681` and `UX-1771` closed (a JSON refusal from `correlate`, SIGTERM's 143 read as an interrupt, the rebuild set over cache keys, the CPU samples kept beside the raw log, a framed path with a space); `UX-1770` filed |
 
 ## Verification Log
 

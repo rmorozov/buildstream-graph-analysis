@@ -49,6 +49,8 @@ MERGES = (
     "if true; then gh pr merge 362 --squash; fi",
     "bash -o pipefail -c 'gh pr merge 362 --squash'",
     "for n in 1; do gh pr merge 362; done",
+    "printf '%s ' gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge | bash",
+    "echo 'gh pr merge 362' | sh",
     "bash -c 'gh pr merge 362 --squash'",
     "eval 'gh pr merge 362'",
     "gh api --method=put repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",

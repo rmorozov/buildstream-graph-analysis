@@ -40,25 +40,32 @@ SHELLS = {"sh", "bash", "dash", "zsh", "eval"}
 def merge_targets(command):
     """Every PR a merge in `command` names, in order (UNRESOLVED for one naming none). Fails closed: a
     `gh ... pr merge` anywhere in a segment counts (`if ...; then gh ...`), and so does one in a quoted word
-    where a shell or `eval` runs, unless the segment's command only prints its words. The PUT method is read
-    anywhere in the endpoint's own command."""
+    when a shell or `eval` runs; a command that only prints its words is exempt unless a shell runs too. The
+    PUT method is read anywhere in the endpoint's own command."""
     command = without_heredocs(command).replace("\\\n", " ")  # a line continuation is one command
     words = tokens_of(command) or command.split()
-    segment, targets = [], []
+    segments, segment = [], []
     for word in [*words, ";"]:
         if word not in SEPARATORS:
             segment.append(word)
-            continue
-        targets.extend(_segment_targets(segment))
-        segment = []
-    return targets
+        elif segment:
+            segments.append(segment)
+            segment = []
+    # A shell that runs anywhere (`printf ... | bash`) runs what a printing command printed.
+    shell = any(not _quotes(seg) and any(w.rsplit("/", 1)[-1] in SHELLS for w in seg) for seg in segments)
+    return [pr for seg in segments for pr in _segment_targets(seg, shell)]
 
 
-def _segment_targets(words):
+def _quotes(words):
+    """True when the segment's command only prints or records its words."""
     head = next((w for w in words if not re.match(r"\w+=", w)), "")
-    if head.rsplit("/", 1)[-1] in QUOTERS:
+    return head.rsplit("/", 1)[-1] in QUOTERS
+
+
+def _segment_targets(words, shell):
+    if _quotes(words) and not shell:
         return []
-    targets, shell = [], any(w.rsplit("/", 1)[-1] in SHELLS for w in words)
+    targets = []
     found = next((TARGET.search(w.lstrip("/")) for w in words if TARGET.search(w.lstrip("/"))), None)
     if found and _is_put(words):
         targets.append(int(found.group(1)))

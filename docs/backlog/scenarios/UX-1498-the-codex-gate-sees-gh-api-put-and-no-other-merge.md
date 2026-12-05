@@ -66,7 +66,7 @@ gh pr merge '#361'                               -> 2
 gh pr merge --squash                             -> 2
 gh pr merge -R bst-perf-tools/bga-bench 361      -> 0
 $ python3 -m pytest -q -p no:xdist tests/unit/test_a_merge_waits_for_codex.py
-92 passed
+96 passed
 ```
 
 A number, `#n` or a pull URL is checked like the REST merge; a branch or no operand is refused until it names
@@ -78,10 +78,11 @@ The round 199 breaker and six Codex passes on #388 found 15 spellings that passe
 the owner, `--method=put`, `--body --disable-auto`, a second merge after a reviewed one. Parsing each shell form
 in turn did not converge, so the gate now fails closed: any `gh ... pr merge` in a segment counts, and so does one
 in a quoted word where a shell or `eval` runs, unless the segment's command only prints or records its words
-(`echo`, `printf`, `git`, `grep`, `rg`). Still passed: `x=gh; $x`, an alias, `gh api graphql`'s
+(`echo`, `printf`, `git`, `grep`, `rg`) and no shell runs in the command (`printf ... | bash`).
+Still passed: `x=gh; $x`, an alias, `gh api graphql`'s
 `mergePullRequest`, and a backtick span.
 
-### Mutations verified red and reverted (10)
+### Mutations verified red and reverted (12)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -95,6 +96,8 @@ in a quoted word where a shell or `eval` runs, unless the segment's command only
 | G2 | `gh` read only as a segment's first word | 9 of 92 |
 | G3 | a quoted word read with no shell in the segment | 1 of 92 |
 | G4 | a quoted word never read | 5 of 92 |
+| H1 | a printing command exempt beside `\| bash` | 2 of 96 |
+| H2 | a shell word printed by `printf` counts as a shell | 2 of 96 |
 
 ### Deviation from the Required Fix
 

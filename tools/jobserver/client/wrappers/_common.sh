@@ -7,6 +7,15 @@
 # BGA_TOKEN_GRANT, and returns exactly the bytes it read when the tool
 # exits - signals held, so none splits a token from its ledger row.
 
+# UX-1712: the scans read bytes - bash 5.2 under a UTF-8 locale matches past an invalid byte into the heap -
+# and every tool is exec'd by `bga_exec`, which gives the locale back first.
+bga_lc=${LC_ALL-} bga_lc_set=${LC_ALL+1}
+LC_ALL=C
+bga_exec() {
+    if [ -n "$bga_lc_set" ]; then LC_ALL=$bga_lc; else unset LC_ALL; fi
+    exec "$@"
+}
+
 # UX-918: parameter expansion, not `dirname`/`basename` - a sandbox
 # staged by `examples/stage_cpp_toolchain.sh` has no coreutils, and this
 # line runs at source time under `set -eu`, so an absent `dirname` failed
@@ -97,18 +106,63 @@ bga_json() {
     case $bga_s in *\"*) bga_sub "$bga_s" \" \\\"; bga_s=$bga_bo ;; esac
     case $bga_s in *[[:cntrl:]]*) ;; *) return 0 ;; esac
     bga_sub "$bga_s" "$bga_ctl" '?'
-    # The seven no IFS splits exactly (`bga_ctl`): one at a time, each a copy of the rest.
-    bga_in=$bga_bo
-    bga_buf_new
-    while :; do
-        bga_pre=${bga_in%%[[:cntrl:]]*}
-        [ "$bga_pre" = "$bga_in" ] && break
-        bga_buf_add "$bga_pre?"
-        bga_in=${bga_in#"$bga_pre"?}
-    done
-    bga_buf_add "$bga_in"
-    bga_buf_end
+    case $bga_bo in *[[:cntrl:]]*) bga_q7 "$bga_bo" ;; esac
     bga_s=$bga_bo
+}
+
+# bga_q7 <text>: the text, whose only controls are the seven no IFS splits exactly, each written `?`, in bga_bo (UX-1714).
+# One split on every other byte gives the run of the seven before each byte, one on the seven the runs between: zipped.
+bga_q7() {
+    if [ -z "${bga_nc7:-}" ]; then
+        bga_nc7=$(i=1; while [ "$i" -lt 256 ]; do
+            case $i in 1 | 9 | 10 | 11 | 12 | 13 | 127) ;; *) printf "\\$((i / 64))$((i / 8 % 8))$((i % 8))" ;; esac
+            i=$((i + 1))
+        done; printf .)
+        bga_nc7=${bga_nc7%.} bga_c7=$(printf '\t\n\v\f\r\001\177.') && bga_c7=${bga_c7%.}
+    fi
+    bga_ifs_keep
+    bga_glob=+f
+    case $- in *f*) bga_glob=-f ;; esac
+    set -f
+    # The gap lengths, 128 to a variable, so neither a variable per gap nor a copy of all of them per read.
+    IFS=$bga_nc7
+    bga_x=$1 bga_f=${1}x
+    set -- $bga_f
+    bga_gn=0 bga_gi=0 bga_gs=
+    # `for`, not `shift`: dash's shift copies every parameter left.
+    for bga_f do
+        [ -n "$bga_f" ] || continue
+        bga_gs="$bga_gs${#bga_f} " bga_gi=$((bga_gi + 1))
+        if [ "$bga_gi" = 128 ]; then eval "bga_g_$bga_gn=\$bga_gs"; bga_gn=$((bga_gn + 1)) bga_gi=0 bga_gs=; fi
+    done
+    eval "bga_g_$bga_gn=\$bga_gs"
+    bga_gi=0 bga_gs=
+    bga_buf_new
+    # A leading space is IFS white space, so the first field does not say whether a gap leads: the text does.
+    case $bga_x in [[:cntrl:]]*) bga_q7_gap ;; esac
+    IFS=$bga_c7
+    set -- $bga_x
+    bga_ifs_back
+    set "$bga_glob"
+    for bga_r do
+        [ -n "$bga_r" ] || continue
+        bga_buf_add "$bga_r"
+        bga_q7_gap
+    done
+    bga_buf_end
+}
+
+# bga_q7_gap: the next gap length read, if any, and as many `?` appended.
+bga_q7_gap() {
+    if [ -z "$bga_gs" ]; then
+        [ "$bga_gi" -le "$bga_gn" ] || return 0
+        eval "bga_gs=\$bga_g_$bga_gi; unset bga_g_$bga_gi"
+        bga_gi=$((bga_gi + 1))
+        [ -n "$bga_gs" ] || return 0
+    fi
+    bga_g=${bga_gs%% *} bga_gs=${bga_gs#* }
+    while [ "$bga_g" -ge 8 ]; do bga_buf_add '????????'; bga_g=$((bga_g - 8)); done
+    while [ "$bga_g" -gt 0 ]; do bga_buf_add '?'; bga_g=$((bga_g - 1)); done
 }
 
 # The control characters an IFS splits on exactly, literal (UX-1630): not \t \n \v \f \r, which bash collapses as
@@ -175,7 +229,7 @@ bga_run_flto() {
     shift
 
     if [ "${BST_TRACE_FLTO_ACTIVE:-}" != "1" ]; then
-        exec "$real" "$@"
+        bga_exec "$real" "$@"
     fi
 
     stripped=
@@ -194,7 +248,7 @@ bga_run_flto() {
         esac
     done
     if [ "$has_flto" -eq 0 ]; then
-        exec "$real" "$@"
+        bga_exec "$real" "$@"
     fi
 
     cap=${BST_TRACE_LTO_CAP:-$(nproc 2>/dev/null || echo 1)}
@@ -209,7 +263,7 @@ bga_run_flto() {
         esac
         set -- "$@" "$arg"
     done
-    exec "$real" "$@"
+    bga_exec "$real" "$@"
 }
 
 # UX-1452: make closes its fds for a recipe line without `+` but keeps the auth, so a
@@ -258,7 +312,7 @@ bga_run_isolated() {
         exec 9<>/dev/fd/"${pair%%,*}"
         export MAKEFLAGS="${flags# } --jobserver-auth=9,9"
     fi
-    exec "$real" "$@"
+    bga_exec "$real" "$@"
 }
 
 # UX-1487: under make with no auth the build is serial (make -j1 sets none; 4.4 leaves MAKEFLAGS
@@ -348,12 +402,8 @@ bga_refs() {
         if [ "$j" = "$bga_dd" ] && [ "$bga_style" != dashj ]; then
             # A `--` inside @file `$j`: its words take its place, ours before the `--` (`bga_ddk`).
             if [ "$bga_ddk" != 0 ]; then
-                t=0
-                while [ "$t" -lt "$bga_k" ]; do
-                    t=$((t + 1))
-                    if [ "$t" = "$bga_ddk" ]; then printf '%s ' "$bga_wflags"; fi
-                    printf '"$bga_t_%d" ' "$t"
-                done
+                # Each store splits into its words on \037 alone (`bga_launch`'s eval).
+                printf '$bga_ta %s $bga_tw ' "$bga_wflags"
                 bga_wflags=
                 continue
             fi
@@ -415,8 +465,9 @@ bga_linker_scan() {
     bga_v=$(export -p) bga_cap=$((bga_cap - ${#bga_v}))
     for bga_v do bga_cap=$((bga_cap - ${#bga_v} - 9)); done
     eval "bga_f=\${$bga_dd}"
-    bga_mode=collect bga_k=0 bga_size=0 bga_ats=0 bga_bsl=0
+    bga_mode=collect bga_k=0 bga_size=0 bga_ats=0 bga_bsl=0 bga_ta= bga_tw= bga_w1= bga_w2= bga_wc1=0 bga_wc2=0
     bga_at "${bga_f#@}" 0 || :
+    bga_tw=$bga_tw$bga_w2$bga_w1
     if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt "$bga_cap" ] || { [ "$bga_bsl" = 1 ] && [ "${bga_gram:-}" = unknown ]; }; then bga_ddk=0 bga_dd=$bga_ddhold; fi
 }
 
@@ -424,7 +475,7 @@ bga_linker_scan() {
 bga_at() {
     [ -f "$1" ] && [ -r "$1" ] && [ "$2" -lt 32 ] && [ "$bga_ats" -lt 2000 ] || return 1
     bga_ats=$((bga_ats + 1))
-    if [ -z "${bga_spec:-}" ]; then bga_odd=$(printf '\r\v\f') bga_blank=$(printf ' \t') bga_spec="'\"\\$bga_odd" bga_bsep=$bga_blank$bga_odd; fi
+    if [ -z "${bga_spec:-}" ]; then bga_odd=$(printf '\r\v\f') bga_us=$(printf '\037') bga_blank=$(printf ' \t') bga_spec="'\"\\$bga_odd" bga_bsep=$bga_blank$bga_odd; fi
     case $- in *f*) bga_rsp "$1" "$2" ;; *) set -f; bga_rsp "$1" "$2"; set +f ;; esac
 }
 
@@ -442,7 +493,7 @@ bga_gold_grammar() {
     if [ "$bga_v" -le 42 ]; then bga_gram=old; elif [ "$bga_v" -ge 44 ]; then bga_gram=new; fi
 }
 
-# dash makes a `local` with no global behind it at the tail of its hash chain, behind every `bga_t_N`: declared here.
+# dash makes a `local` with no global behind it at the tail of its hash chain, behind every global: declared here.
 bga_cf= bga_ci= bga_cn= bga_cd= bga_cv= bga_cw= bga_x= bga_dep= bga_c= bga_lead= bga_trail=
 bga_line= bga_q= bga_tok= bga_has=0 bga_bs=0 bga_eol=1 bga_pe=0 bga_t1= bga_t2= bga_tc1=0 bga_tc2=0
 
@@ -572,7 +623,15 @@ bga_tokw() {
         bga_word "$1"
         return 0
     fi
-    eval "bga_t_$bga_k=\$1"
+    # The words as one string, each ended by \037, through two buffers of 128; dash walks a chain of every variable
+    # per lookup, so a variable per word was quadratic (UX-1713). The words before ours (`bga_ddk`) are `bga_ta`.
+    case $1 in *"$bga_us"*) bga_size=1048577; return 0 ;; esac
+    if [ "$bga_k" = "$bga_ddk" ]; then bga_ta=$bga_tw$bga_w2$bga_w1 bga_tw= bga_w1= bga_w2= bga_wc1=0 bga_wc2=0; fi
+    bga_w1=$bga_w1$1$bga_us bga_wc1=$((bga_wc1 + 1))
+    if [ "$bga_wc1" -ge 128 ]; then
+        bga_w2=$bga_w2$bga_w1 bga_w1= bga_wc1=0 bga_wc2=$((bga_wc2 + 1))
+        if [ "$bga_wc2" -ge 128 ]; then bga_tw=$bga_tw$bga_w2 bga_w2= bga_wc2=0; fi
+    fi
     # execve refuses a word over 128 KiB (MAX_ARG_STRLEN) whatever the total: such a file is not inlined.
     if [ "${#1}" -ge 131072 ]; then bga_size=1048577; else bga_size=$((bga_size + ${#1} + 9)); fi
 }
@@ -820,13 +879,20 @@ bga_launch() {
     fi
     if [ "$bga_drops$bga_reps" != '  ' ] || { [ "$bga_dd" != 0 ] && [ "$bga_style" != dashj ] && [ -n "$bga_wflags" ]; }; then
         bga_argv=$(bga_refs "$#")
+        bga_ifs_keep
+        bga_glob=+f
+        case $- in *f*) bga_glob=-f ;; esac
+        set -f
+        IFS=${bga_us:-}
         eval "set -- $bga_argv"
+        bga_ifs_back
+        set "$bga_glob"
         bga_wflags=
     elif [ "$bga_style" = dashj ]; then
         set -- $bga_wflags "$@"
         bga_wflags=
     fi
-    exec "$real" "$@" $bga_wflags
+    bga_exec "$real" "$@" $bga_wflags
 }
 
 # bga_bytes <s>, in a subshell (it sets LC_ALL): its length in bytes, which is what execve counts.
@@ -939,14 +1005,14 @@ bga_run_wrapped() {
 
     if [ -z "$auth" ]; then
         if bga_is_serial "$@"; then bga_launch exec 1 "$@"; fi
-        exec "$real" "$@"
+        bga_exec "$real" "$@"
     fi
 
     # UX-846: the same fact the capture's pass-through policy probed
     # before the build, checked again here - belt and braces against a
     # tool that ended up on this PATH despite speaking the protocol.
     if BGA_WRAPPER_FORK="$bga_tool:$$" "$real" --help 2>&1 | grep -qi jobserver; then
-        exec "$real" "$@"
+        bga_exec "$real" "$@"
     fi
     # UX-1001: ninja 1.13+ is a client whose `--help` never says so - it
     # holds no tokens, but still loses the recipe's -j, which turns the client off.
@@ -965,7 +1031,7 @@ bga_run_wrapped() {
             bga_client=1
             case $auth in
                 fifo:*)
-                    bga_trusted "$auth" || exec "$real" "$@"
+                    bga_trusted "$auth" || bga_exec "$real" "$@"
                     exec 9<>"${auth#fifo:}"
                     # Read first by the patch; gcc and make read the trailing --jobserver-auth.
                     export MAKEFLAGS="--jobserver-fds=9,9 $MAKEFLAGS" ;;
@@ -989,7 +1055,7 @@ bga_run_wrapped() {
         [ -f "$bga_sh" ] && [ -x "$bga_sh" ] || bga_sh=${BASH:-/bin/sh}
         set -- "$bga_sh" "$@"
     }
-    exec "$BGA_TOKEN" run --tool "$bga_tool" --cap "${BST_TRACE_WRAPPER_CAP:-}" \
+    bga_exec "$BGA_TOKEN" run --tool "$bga_tool" --cap "${BST_TRACE_WRAPPER_CAP:-}" \
         --budget-ms "${BGA_WRAPPER_ACQUIRE_MS:-50}" -- "$@"
 }
 
@@ -1030,7 +1096,12 @@ bga_make_refs() {
 
 bga_make_walk() {
     local LC_ALL=C
-    bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=0 bga_rn=0
+    # `+=` appends to the flags make inherited, so with any word before their `--` no word it adds is read first.
+    bga_base=${MAKEFLAGS:-}
+    bga_base=${bga_base#"${bga_base%%[!\ \	]*}"}
+    case $bga_base in '' | -- | --[\ \	]*) bga_base=0 ;; *) bga_base=1 ;; esac
+    bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=$bga_base bga_rn=$bga_base
+    bga_hw= bga_hwant= bga_hend= bga_hset= bga_hn=0 bga_hrn=0 bga_unread=
     shift
     for arg do
         i=$((i + 1))
@@ -1055,11 +1126,24 @@ bga_make_walk() {
         esac
     done
     if [ "$bga_want" = j ]; then bga_mw=unlimited; fi
-    # An option's -j beats an assignment's, whichever comes first (make 4.4.1, measured).
+    # An option's -j beats an assignment's, whichever comes first; MAKEFLAGS' beats GNUMAKEFLAGS' (make 4.4.1, measured).
+    bga_opt=$bga_mw
     if [ -z "$bga_mw" ] && [ -n "$bga_fset" ]; then
         if [ "$bga_fwant" = j ]; then bga_mw=unlimited; else bga_mw=$bga_fw; fi
     fi
+    if [ -z "$bga_mw" ] && [ -n "$bga_hset" ]; then
+        if [ "$bga_hwant" = j ]; then bga_mw=unlimited; else bga_mw=$bga_hw; fi
+    fi
+    # UX-1711: an assignment make expands or runs may hold a -j: make is left to read it, an option's -j first.
+    if [ -n "$bga_unread" ]; then bga_mw=${bga_opt:-?}; return 1; fi
     return 0
+}
+
+# bga_fold_swap: the GNUMAKEFLAGS fold's state in for the MAKEFLAGS fold's, or back (UX-1710).
+bga_fold_swap() {
+    bga_t=$bga_fw bga_fw=$bga_hw bga_hw=$bga_t bga_t=$bga_fwant bga_fwant=$bga_hwant bga_hwant=$bga_t
+    bga_t=$bga_fend bga_fend=$bga_hend bga_hend=$bga_t bga_t=$bga_fset bga_fset=$bga_hset bga_hset=$bga_t
+    bga_t=$bga_fn bga_fn=$bga_hn bga_hn=$bga_t bga_t=$bga_rn bga_rn=$bga_hrn bga_hrn=$bga_t
 }
 
 # bga_make_rest <i> args...: the args past the i-th printed as kept, a MAKEFLAGS assignment as rewritten (or not).
@@ -1079,15 +1163,21 @@ bga_make_rest() {
     done
 }
 
-# bga_make_mf <word> <i>: a command-line `MAKEFLAGS=`, `+=`, `:=`, `::=` or `:::=` (UX-1632), bga_do `a` when it is
-# one. Its value is decoded as make 4.4.1 decodes MAKEFLAGS: split on blanks, a first word with no `-` and no `=`
-# read as `-word`, a refused -j skipped, `--` ending it; `+=` reads on from the words before it. The width read goes
-# to bga_fw (bga_fwant `j` for a bare -j last), and the word less its -j to bga_mfa_<i>.
+# bga_make_mf <word> <i>: a command-line `MAKEFLAGS=`, `+=`, `:=`, `::=` or `:::=` (UX-1632), or GNUMAKEFLAGS's, its
+# own fold (UX-1710), bga_do `a` when it is one. Its value is decoded as make 4.4.1 decodes MAKEFLAGS: split on blanks,
+# a first word with no `-` and no `=` read as `-word`, a refused -j skipped, `--` ending it; `+=` reads on from the words
+# before it. The width read goes to bga_fw (bga_fwant `j` for a bare -j last), and the word less its -j to bga_mfa_<i>.
 bga_make_mf() {
-    case $1 in MAKEFLAGS[=+:\ \	]* | [\ \	]*MAKEFLAGS*) ;; *) return 0 ;; esac
+    case $1 in *=*) ;; *) return 0 ;; esac
+    # UX-1711: a name holding `$` or `\` may expand to either; `bga_unread` keeps the first such word.
+    case ${1%%=*} in *[\$\\]*) bga_unread=${bga_unread:-$1}; return 0 ;; esac
     bga_r=${1#"${1%%[!\ \	]*}"}
-    case $bga_r in MAKEFLAGS*) ;; *) return 0 ;; esac
-    bga_r=${bga_r#MAKEFLAGS}
+    case $bga_r in
+        MAKEFLAGS*) bga_nm=MAKEFLAGS ;;
+        GNUMAKEFLAGS*) bga_nm=GNUMAKEFLAGS ;;
+        *) return 0 ;;
+    esac
+    bga_r=${bga_r#"$bga_nm"}
     bga_r=${bga_r#"${bga_r%%[!\ \	]*}"}
     case $bga_r in
         =*) bga_op== ;;
@@ -1095,10 +1185,15 @@ bga_make_mf() {
         :=*) bga_op=:= ;;
         ::=*) bga_op=::= ;;
         :::=*) bga_op=:::= ;;
+        !=*) bga_unread=${bga_unread:-$1}; return 0 ;;
+        # GNUMAKEFLAGS is cleared once read, so `?=` sets it unless the environment held it (measured).
+        \?=*) [ "$bga_nm" = GNUMAKEFLAGS ] && [ -z "${GNUMAKEFLAGS+1}" ] || return 0; bga_op='?=' ;;
         *) return 0 ;;
     esac
     bga_r=${bga_r#"$bga_op"}
     bga_r=${bga_r#"${bga_r%%[!\ \	]*}"}
+    case $bga_r in *[\$\\]*) bga_unread=${bga_unread:-$1}; return 0 ;; esac
+    if [ "$bga_nm" = GNUMAKEFLAGS ]; then bga_fold_swap; fi
     bga_s1=$bga_mw bga_s2=$bga_want bga_s3=$i bga_s4=$1 bga_s5=$2
     if [ "$bga_op" != += ]; then bga_fw= bga_fwant= bga_fend= bga_fn=0 bga_rn=0; fi
     # `--` ends one assignment's words, not the next one's (make 4.4.1, measured).
@@ -1138,10 +1233,11 @@ bga_make_mf() {
     # A -j dropped from the front would make the next word first, read as switches (`-j8 n` as `-n`): a lone `-` leads.
     case ${bga_rn:-0}:$bga_kept in 0:-* | 0:*=* | 0:) ;; 0:*) bga_drop=1 bga_kept="- $bga_kept" ;; esac
     if [ -n "$bga_kept" ]; then bga_rn=$((${bga_rn:-0} + 1)); fi
-    if [ -n "$bga_drop" ]; then eval "bga_mfa_$bga_s5=\"MAKEFLAGS\$bga_op\$bga_kept\""; else eval "bga_mfa_$bga_s5=\$bga_s4"; fi
+    if [ -n "$bga_drop" ]; then eval "bga_mfa_$bga_s5=\"\$bga_nm\$bga_op\$bga_kept\""; else eval "bga_mfa_$bga_s5=\$bga_s4"; fi
     bga_mw=$bga_s1 bga_want=$bga_s2 i=$bga_s3 bga_do=a
     # make 4.4.1 segfaults on an empty `MAKEFLAGS+=` (rc 139, measured): an append left empty is not passed.
     if [ -n "$bga_drop" ] && [ "$bga_op" = += ] && [ -z "$bga_kept" ]; then bga_do=d; fi
+    if [ "$bga_nm" = GNUMAKEFLAGS ]; then bga_fold_swap; fi
 }
 
 # bga_keep <word>: a kept word, after a blank from the second on.
@@ -1287,9 +1383,9 @@ bga_make_wrap() {
 # The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
 bga_make_exec() {
     if [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ]; then
-        exec "$BGA_TOKEN" as "$bga_tool" -- "$real" "$@"
+        bga_exec "$BGA_TOKEN" as "$bga_tool" -- "$real" "$@"
     fi
-    exec "$real" "$@"
+    bga_exec "$real" "$@"
 }
 
 # UX-1543: `-jN` (N > 1) beside a trusted inherited auth is a ceiling inside the pool, per
@@ -1328,7 +1424,10 @@ bga_run_make() {
             bga_mode=adaptive ;;
     esac
     if [ -z "$auth" ] || [ "$bga_mode" = off ] || ! bga_trusted "$auth"; then bga_make_exec "$@"; fi
-    bga_make_scan "$@" || bga_make_exec "$@"
+    if ! bga_make_scan "$@"; then
+        [ -z "$bga_unread" ] || echo "bga: $bga_tool: '$bga_unread' is an assignment make expands or runs: make reads it itself" >&2 || :
+        bga_make_exec "$@"
+    fi
     case $bga_mw in
         '' | 1) bga_make_exec "$@" ;;
         unlimited) ;;
@@ -1348,14 +1447,14 @@ bga_run_make() {
                     *jobserver-style*) ;;
                     *)
                         echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}), no fifo auth in this make: -j$bga_mw runs serial" >&2 || :
-                        exec "$real" -j1 "$@" ;;
+                        bga_exec "$real" -j1 "$@" ;;
                 esac ;;
         esac
         # UX-1560: -j1 would drop the auth for the subtree; without -jN make joins the pool, uncapped.
         echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw not applied, joining the pool uncapped" >&2 || :
         # No `as` without the helper: $(MAKE) is argv[0], a path past the wrapper, unless MAKE names it (env beats default).
         export MAKE="${MAKE:-$bga_tool}"
-        exec "$real" "$@"
+        bga_exec "$real" "$@"
     fi
-    exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"
+    bga_exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"
 }

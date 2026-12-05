@@ -348,12 +348,8 @@ bga_refs() {
         if [ "$j" = "$bga_dd" ] && [ "$bga_style" != dashj ]; then
             # A `--` inside @file `$j`: its words take its place, ours before the `--` (`bga_ddk`).
             if [ "$bga_ddk" != 0 ]; then
-                t=0
-                while [ "$t" -lt "$bga_k" ]; do
-                    t=$((t + 1))
-                    if [ "$t" = "$bga_ddk" ]; then printf '%s ' "$bga_wflags"; fi
-                    printf '"$bga_t_%d" ' "$t"
-                done
+                # Each store splits into its words on \037 alone (`bga_launch`'s eval).
+                printf '$bga_ta %s $bga_tw ' "$bga_wflags"
                 bga_wflags=
                 continue
             fi
@@ -415,8 +411,9 @@ bga_linker_scan() {
     bga_v=$(export -p) bga_cap=$((bga_cap - ${#bga_v}))
     for bga_v do bga_cap=$((bga_cap - ${#bga_v} - 9)); done
     eval "bga_f=\${$bga_dd}"
-    bga_mode=collect bga_k=0 bga_size=0 bga_ats=0 bga_bsl=0
+    bga_mode=collect bga_k=0 bga_size=0 bga_ats=0 bga_bsl=0 bga_ta= bga_tw= bga_w1= bga_w2= bga_wc1=0 bga_wc2=0
     bga_at "${bga_f#@}" 0 || :
+    bga_tw=$bga_tw$bga_w2$bga_w1
     if [ "$bga_k" -lt "$bga_ddk" ] || [ "$bga_size" -gt "$bga_cap" ] || { [ "$bga_bsl" = 1 ] && [ "${bga_gram:-}" = unknown ]; }; then bga_ddk=0 bga_dd=$bga_ddhold; fi
 }
 
@@ -424,7 +421,7 @@ bga_linker_scan() {
 bga_at() {
     [ -f "$1" ] && [ -r "$1" ] && [ "$2" -lt 32 ] && [ "$bga_ats" -lt 2000 ] || return 1
     bga_ats=$((bga_ats + 1))
-    if [ -z "${bga_spec:-}" ]; then bga_odd=$(printf '\r\v\f') bga_blank=$(printf ' \t') bga_spec="'\"\\$bga_odd" bga_bsep=$bga_blank$bga_odd; fi
+    if [ -z "${bga_spec:-}" ]; then bga_odd=$(printf '\r\v\f') bga_us=$(printf '\037') bga_blank=$(printf ' \t') bga_spec="'\"\\$bga_odd" bga_bsep=$bga_blank$bga_odd; fi
     case $- in *f*) bga_rsp "$1" "$2" ;; *) set -f; bga_rsp "$1" "$2"; set +f ;; esac
 }
 
@@ -442,7 +439,7 @@ bga_gold_grammar() {
     if [ "$bga_v" -le 42 ]; then bga_gram=old; elif [ "$bga_v" -ge 44 ]; then bga_gram=new; fi
 }
 
-# dash makes a `local` with no global behind it at the tail of its hash chain, behind every `bga_t_N`: declared here.
+# dash makes a `local` with no global behind it at the tail of its hash chain, behind every global: declared here.
 bga_cf= bga_ci= bga_cn= bga_cd= bga_cv= bga_cw= bga_x= bga_dep= bga_c= bga_lead= bga_trail=
 bga_line= bga_q= bga_tok= bga_has=0 bga_bs=0 bga_eol=1 bga_pe=0 bga_t1= bga_t2= bga_tc1=0 bga_tc2=0
 
@@ -572,7 +569,15 @@ bga_tokw() {
         bga_word "$1"
         return 0
     fi
-    eval "bga_t_$bga_k=\$1"
+    # The words as one string, each ended by \037, through two buffers of 128; dash walks a chain of every variable
+    # per lookup, so a variable per word was quadratic (UX-1713). The words before ours (`bga_ddk`) are `bga_ta`.
+    case $1 in *"$bga_us"*) bga_size=1048577; return 0 ;; esac
+    if [ "$bga_k" = "$bga_ddk" ]; then bga_ta=$bga_tw$bga_w2$bga_w1 bga_tw= bga_w1= bga_w2= bga_wc1=0 bga_wc2=0; fi
+    bga_w1=$bga_w1$1$bga_us bga_wc1=$((bga_wc1 + 1))
+    if [ "$bga_wc1" -ge 128 ]; then
+        bga_w2=$bga_w2$bga_w1 bga_w1= bga_wc1=0 bga_wc2=$((bga_wc2 + 1))
+        if [ "$bga_wc2" -ge 128 ]; then bga_tw=$bga_tw$bga_w2 bga_w2= bga_wc2=0; fi
+    fi
     # execve refuses a word over 128 KiB (MAX_ARG_STRLEN) whatever the total: such a file is not inlined.
     if [ "${#1}" -ge 131072 ]; then bga_size=1048577; else bga_size=$((bga_size + ${#1} + 9)); fi
 }
@@ -820,7 +825,14 @@ bga_launch() {
     fi
     if [ "$bga_drops$bga_reps" != '  ' ] || { [ "$bga_dd" != 0 ] && [ "$bga_style" != dashj ] && [ -n "$bga_wflags" ]; }; then
         bga_argv=$(bga_refs "$#")
+        bga_ifs_keep
+        bga_glob=+f
+        case $- in *f*) bga_glob=-f ;; esac
+        set -f
+        IFS=${bga_us:-}
         eval "set -- $bga_argv"
+        bga_ifs_back
+        set "$bga_glob"
         bga_wflags=
     elif [ "$bga_style" = dashj ]; then
         set -- $bga_wflags "$@"

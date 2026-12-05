@@ -18,6 +18,7 @@ import hashlib
 import os
 import pathlib
 import resource
+import shutil
 import statistics
 import subprocess
 import sys
@@ -168,6 +169,12 @@ def main(argv=None):
     ap.add_argument("--lld", help="an ld.lld >= 21 in place of the pinned 22.1.8")
     ap.add_argument("--clang", help="the clang of --lld's version")
     args = ap.parse_args(argv)
+    for name in ("lld", "clang"):  # the farm's shim takes the override's name on PATH for itself: absolute first
+        given = getattr(args, name)
+        found = given and shutil.which(given)
+        if given and not found:
+            ap.error(f"--{name} {given}: not an executable")
+        setattr(args, name, found and os.path.abspath(found))
     tools = (args.lld or jobserver_peak.client("ld.lld"), args.clang or jobserver_peak.client("clang"))
     tools = (*tools, jobserver_peak.client("make"))  # an override stages no pinned closure
     real = None

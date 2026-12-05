@@ -176,6 +176,9 @@ CENSUS = (
     # `UX-1406`: walks `.github/`, `.circleci/` and `tools/` for a line
     # that installs BuildStream; a diff adding one names nothing here.
     "tests/unit/test_the_pinned_bst_is_the_documented_one.py",
+    # `UX-1497`, `UX-1592`: walk `.claude/agents/` and the leak example's wrappers.
+    "tests/unit/test_an_agent_rule_has_a_card_row.py",
+    "tests/unit/test_the_leak_example_stages_what_the_wrapper_runs.py",
 )
 
 

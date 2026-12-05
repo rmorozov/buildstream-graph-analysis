@@ -55,40 +55,55 @@ def merge_target(command):
 
 
 def _inner_command(words):
-    """The string `sh -c`, `bash -c` or `eval` runs, or None. Backticks are not read: a commit message quotes them."""
-    for index, word in enumerate(words):
-        name = word.rsplit("/", 1)[-1]
-        if name == "eval":
-            return " ".join(words[index + 1 :])
-        if name in ("sh", "bash", "dash", "zsh") and "-c" in words[index + 1 : index + 3]:
-            at = words.index("-c", index + 1)
-            return words[at + 1] if at + 1 < len(words) else None
+    """The string `sh -c`, `bash -c` or `eval` runs in command position, or None. Backticks are not read: a
+    commit message quotes them."""
+    at = _command_at(words)
+    if at is None:
+        return None
+    name = words[at].rsplit("/", 1)[-1]
+    if name == "eval":
+        return " ".join(words[at + 1 :])
+    if name in ("sh", "bash", "dash", "zsh") and "-c" in words[at + 1 : at + 3]:
+        c = words.index("-c", at + 1)
+        return words[c + 1] if c + 1 < len(words) else None
     return None
 
 
-#: Words that run the command after them; `timeout` also takes a duration.
+#: Words that run the command after them, and their options that take a value.
 WRAPPERS = {"command", "env", "exec", "nice", "nohup", "sudo", "time", "timeout", "xargs"}
+WRAPPER_VALUED = {"-u", "-C", "-S", "-s", "-k", "-g", "-n", "-p", "-a", "-d", "-E", "-I", "-L", "-P"}
+
+
+def _command_at(words):
+    """The index of the word that runs, past assignments, wrappers, their options and `timeout`'s duration."""
+    at, wrapped = 0, None
+    while at < len(words):
+        word = words[at]
+        name = word.rsplit("/", 1)[-1]
+        if re.match(r"\w+=", word) and not wrapped:
+            at += 1
+        elif wrapped and word.startswith("-"):
+            at += 2 if word in WRAPPER_VALUED and not (wrapped == "sudo" and word == "-E") else 1
+        elif wrapped == "timeout" and word[:1].isdigit():
+            at, wrapped = at + 1, "done"
+        elif wrapped == "env" and "=" in word:
+            at += 1
+        elif name in WRAPPERS:
+            at, wrapped = at + 1, name
+        else:
+            return at
+    return None
 
 
 def _gh_at(words):
-    """The index of `gh` in command position, past assignments and wrappers, or None."""
-    at = 0
-    while at < len(words):
-        name = words[at].rsplit("/", 1)[-1]  # `/usr/bin/gh` is gh
-        if name == "gh":
-            return at
-        if re.match(r"\w+=", words[at]) or name.startswith("-"):
-            at += 1
-        elif name in WRAPPERS:
-            at += 2 if name == "timeout" and at + 1 < len(words) and words[at + 1][:1].isdigit() else 1
-        else:
-            return None
-    return None
+    """The index of `gh` in command position (`/usr/bin/gh` is gh), or None."""
+    at = _command_at(words)
+    return at if at is not None and words[at].rsplit("/", 1)[-1] == "gh" else None
 
 
 def _gh_args(words):
-    """`(repo, positional words)` of one gh call; `-R` is inherited, so it may sit anywhere."""
-    repo, positional, rest = None, [], iter(words)
+    """`(repo, positional words, auto disabled)` of one gh call; `-R` is inherited, so it may sit anywhere."""
+    repo, positional, disabled, rest = None, [], False, iter(words)
     for word in rest:
         if word in ("-R", "--repo"):
             repo = next(rest, "")
@@ -96,18 +111,20 @@ def _gh_args(words):
             repo = word.split("=", 1)[1]
         elif word in VALUED:
             next(rest, None)
+        elif word == "--disable-auto":
+            disabled = True
         elif not word.startswith("-"):
             positional.append(word)
-    return repo, positional
+    return repo, positional, disabled
 
 
 def _pr_merge(words):
     """The PR a `gh pr merge` in `words` names: a number, UNRESOLVED, or None for no merge of this repository."""
     at = _gh_at(words)
-    if at is None or "--disable-auto" in words:
+    if at is None:
         return None
-    repo, positional = _gh_args(words[at + 1 :])
-    if positional[:2] != ["pr", "merge"]:
+    repo, positional, disabled = _gh_args(words[at + 1 :])
+    if disabled or positional[:2] != ["pr", "merge"]:
         return None
     operand = positional[2] if len(positional) > 2 else ""
     url = PULL_URL.match(operand)

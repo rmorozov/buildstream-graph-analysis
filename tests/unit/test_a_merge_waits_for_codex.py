@@ -37,6 +37,12 @@ MERGES = (
     "gh pr --repo rmorozov/buildstream-graph-analysis merge 362",
     "GH_PROMPT_DISABLED=1 timeout 60 gh pr merge 362",
     "sudo -E nohup gh pr merge 362",
+    # Codex on #388, third pass: wrapper options, and a body that reads like a flag.
+    "env -u GH_DEBUG gh pr merge 362 --squash",
+    "timeout --signal=TERM 60 gh pr merge 362",
+    "timeout -s TERM -k 5 60 gh pr merge 362",
+    "env GH_DEBUG=1 gh pr merge 362",
+    "gh pr merge 362 --squash --body --disable-auto",
     "bash -c 'gh pr merge 362 --squash'",
     "eval 'gh pr merge 362'",
     "gh api --method=put repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
@@ -58,6 +64,8 @@ OTHERS = (
     # Codex on #388: words that only mention the command.
     "printf '%s\\n' gh pr merge 362",
     "echo gh pr merge 362",
+    "printf '%s\\n' bash -c 'gh pr merge 362'",
+    "echo eval gh pr merge 362",
 )
 
 

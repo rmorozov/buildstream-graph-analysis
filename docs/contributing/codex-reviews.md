@@ -37,8 +37,11 @@ code change.
 (`pulls/<n>/merge` or `ccr/auto_merge` with PUT, or `gh pr merge <n>`) while
 `dev_codex_status.py <n>` exits non-zero. Dependabot PRs and PRs with
 no code pass, since the tool wants no review of them. A `gh pr merge`
-naming a branch or no PR is refused until it names the number; a merge
-from the GitHub UI, the merge queue or a bot is not seen.
+naming a branch or no PR is refused until it names the number. `gh` is
+read in command position, after assignments and the wrappers the hook
+lists (`env`, `sudo`, `timeout`, `xargs`, `sh -c`, `eval`); a variable
+or an alias holding `gh`, the GraphQL mutation, the GitHub UI, the merge
+queue and a bot are not seen.
 
 ## When the service does not answer
 

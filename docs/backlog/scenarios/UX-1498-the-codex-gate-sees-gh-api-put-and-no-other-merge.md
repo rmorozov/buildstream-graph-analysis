@@ -66,7 +66,7 @@ gh pr merge '#361'                               -> 2
 gh pr merge --squash                             -> 2
 gh pr merge -R bst-perf-tools/bga-bench 361      -> 0
 $ python3 -m pytest -q -p no:xdist tests/unit/test_a_merge_waits_for_codex.py
-66 passed
+78 passed
 ```
 
 A number, `#n` or a pull URL is checked like the REST merge; a branch or no operand is refused until it names
@@ -77,10 +77,12 @@ The round 199 breaker passed `/usr/bin/gh`, `bash -c '...'`, `eval '...'`, a cap
 `--method=put`; all five are read now. Codex on #388 passed `-R github.com/<owner>/<repo>`, gh's
 `[HOST/]OWNER/REPO`; the host is stripped now. Its second pass passed `gh -R <repo> pr merge` and refused
 `printf gh pr merge 362`: `gh` is now read only in command position, past assignments and wrappers, and `-R`
-anywhere after it. Still passed: a backtick span (a commit message quotes them),
+anywhere after it. Its third pass passed `env -u X gh ...`, `timeout --signal=TERM 60 gh ...` and
+`--body --disable-auto`, and refused `printf bash -c '...'`: wrapper options, the body value and the shell's
+position are parsed now. The boundary is the listed wrappers; `codex-reviews.md` says so. Still passed: a backtick span (a commit message quotes them),
 `x=gh; $x`, an alias, and `gh api graphql`'s `mergePullRequest`.
 
-### Mutations verified red and reverted (9)
+### Mutations verified red and reverted (12)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -93,6 +95,9 @@ anywhere after it. Still passed: a backtick span (a commit message quotes them),
 | C1 | `-R` read only after `pr merge` | 2 of 66 |
 | C2 | `gh` read in any position | 2 of 66 |
 | C3 | no wrappers (`timeout`, `sudo`, `xargs`) | 3 of 66 |
+| D1 | `--disable-auto` found anywhere | 1 of 78 |
+| D2 | a shell or `eval` read in any position | 2 of 78 |
+| D3 | wrapper options take no value | 2 of 78 |
 
 ### Deviation from the Required Fix
 

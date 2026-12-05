@@ -1500,6 +1500,46 @@ def test_1663_a_ledger_copied_over_itself_counts_each_row_once(tmp_path):
     assert (tail.restarts, tail.acquired, tail.released) == (1, {("a.bst", ""): 2}, {("a.bst", ""): 2})
 
 
+@pytest.mark.parametrize("shape", ["untagged", "tagged", "nodec"])
+def test_1721_an_audit_skips_a_deferred_hold_it_attributes_by_its_fifo(tmp_path, shape):
+    """The breaker's `defer_double.py`: a host holder no pid map names takes 1 of e's 2 and its row names only e's
+    proxy FIFO; e's exit parks the token `unclaimed` and defers e; the holder dies. The audit must skip it as e's -
+    stop's `sandbox_exit` pays that token once. `tagged` (its row names e) and `nodec` (no deferral) are controls."""
+    vault_path, proxy_path = tmp_path / "global", tmp_path / "proxy"
+    os.mkfifo(vault_path)
+    os.mkfifo(proxy_path)
+    vault = os.open(vault_path, os.O_RDWR | os.O_NONBLOCK)
+    proxy = os.open(proxy_path, os.O_RDWR | os.O_NONBLOCK)
+    os.write(vault, b"++++")
+    ledger, decisions = tmp_path / "ledger.jsonl", tmp_path / "decisions.jsonl"
+    ledger.touch()
+    box = subprocess.Popen(["cat"], stdin=subprocess.PIPE)
+    holder = subprocess.Popen(["cat"], stdin=subprocess.PIPE)
+    try:
+        _jsonl(decisions, {"element": "e", "decision": "proxied", "pid": box.pid, "nonce": "n1"})
+        scratch = {} if shape == "nodec" else {"decisions": str(decisions)}
+        broker = broker_mod.Broker(vault, {"e": proxy}, {"e": 1.0}, str(ledger), scratch)
+        broker._scan_decisions()
+        os.read(vault, 2)
+        os.write(proxy, b"++")
+        broker.granted["e"] += 2
+        broker._lent_in["e"] = 2
+        os.read(proxy, 1)
+        st = os.fstat(proxy)
+        row = {"event": "acquire", "pid": holder.pid, "tool": "make", "tokens": 1, "t": 1.0}
+        _jsonl(ledger, row | {"element": "e" if shape == "tagged" else "", "fifo": f"{st.st_dev}:{st.st_ino}"})
+        broker.note_done("e")
+        assert broker.debt == ({} if shape == "nodec" else {"e": {"unclaimed": 1}})
+    finally:
+        holder.kill()
+        holder.wait()
+    broker._audit_wrapper_leaks(broker.pid_to_element)
+    box.kill()
+    box.wait()
+    broker.stop()
+    assert (_io._readable_tokens(vault), _io._readable_tokens(proxy), broker.debt) == (4, 0, {}), "pool 4"
+
+
 def test_1663_an_interrupt_inside_an_exit_refund_keeps_the_rest_owed(tmp_path, monkeypatch):
     """`_repay` books each landed write as `_send_home` does (UX-1650): a SIGINT at the second write owes the rest."""
     broker, vault, _proxies, _ledger = _broker(tmp_path, ("a.bst",))

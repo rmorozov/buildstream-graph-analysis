@@ -124,8 +124,10 @@ runs of one owner oldest first, stopping at the first owner not exiting, so ever
 The pins read `('broker', pool 3, vault 3, outstanding 0)` and `readers_check` passes.
 UX-1663's proxy counts sum the tail's acquire and release rows by `(element, fifo)`, an untagged row by the
 FIFO it read (`Broker._of`).
+The audit's deferred-hold skip reads an untagged group's owner by its FIFO too (`_fifo_owner`; the breaker's
+`defer_double.py`: vault 5 of pool 4 before, 4 after; its refund's destination is unchanged).
 
-### Mutations verified red and reverted (4)
+### Mutations verified red and reverted (5)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -133,6 +135,7 @@ FIFO it read (`Broker._of`).
 | A2 | untagged runs closed behind another sandbox's (no `takewhile`) | `..._never_behind_another_sandboxs[a.bst]`: 1 failed, 5 passed |
 | A3 | `token.c` sets no `g_fifo` | `test_a_wrapper_row_names_the_fifo_it_read.py`: 4 failed (host and bwrap, fifo and fd auth) |
 | A4 | `_of` reads the row's element alone, not its FIFO | `..._a_mint_inside_an_unclaimed_window_stays_surplus[untagged-by-its-fifo-*]`: 2 failed, 27 passed |
+| A5 | the audit's skip ignores the FIFO (`owner = element`) | `test_1721_an_audit_skips_a_deferred_hold_it_attributes_by_its_fifo[untagged]`: 1 failed, 31 passed |
 
 Changed existing tests, each red under its row's mutation: the UX-1586 pair rebuilt on a wrapper that names no
 `fifo` (`balanced` without `not over`: 3 failed, 1 passed; the walk's balanced check dropped: 1 failed);

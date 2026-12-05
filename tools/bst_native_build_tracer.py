@@ -342,8 +342,18 @@ _CAPTURE_INTERRUPTED = "the capture was interrupted; the trace captured so far w
 _INTERRUPT_SIGNAL = "SIGINT"  # the signal that stopped this capture, for its message and exit status
 
 
+#: UX-1496: the exit statuses a capture stopped by SIGINT or SIGTERM returns; `bga snapshot` reads them.
+INTERRUPT_EXIT_STATUSES = frozenset(128 + int(sig) for sig in (_signal.SIGINT, _signal.SIGTERM))
+
+
+#: The status this process's last capture returned for its own interrupt; a `bst` exiting 143 by itself never sets it.
+last_interrupt_status: Optional[int] = None
+
+
 def _interrupt_status() -> int:
-    return 128 + int(getattr(_signal, _INTERRUPT_SIGNAL))
+    global last_interrupt_status
+    last_interrupt_status = 128 + int(getattr(_signal, _INTERRUPT_SIGNAL))
+    return last_interrupt_status
 
 
 def _sigterm_is_an_interrupt(run):
@@ -11437,6 +11447,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.command == "run":
+        global last_interrupt_status
+        last_interrupt_status = None
         cmd = args.cmd
         if cmd and cmd[0] == "--":
             cmd = cmd[1:]

@@ -1987,7 +1987,9 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
 - `8`: `bga compare --band-from-class` only - a measured band was asked for and this store (or the `--bundles` tree, `UX-1286`) does not hold one, because fewer than three runs of the candidate's own class besides the two principals (`UX-898`), measured on its host (`UX-1285`: the refusal names how many were skipped for host; `--allow-cross-host` pools them), fall inside the window. A refusal to judge, like `6` and `7`, and for the same reason: the alternative is the fixed 1% rule, which five captures of one unchanged `freedesktop-sdk` commit spanned 33% against, so a gate that fell back to it would be gating on the cries-wolf comparison the band exists to replace (`UX-899`). Capture more runs of that class, widen the window, or drop the flag to accept the fixed rule.
 - `130`: **interrupted** (`UX-157`, `UX-163`). Ctrl-C during a capture is
   not a failure and not a verdict: whatever the build completed is kept,
-  analyzed, and labelled as a build that did not finish. A comparison
+  analyzed, and labelled as a build that did not finish. SIGTERM (a CI
+  job's cancel, `timeout`) unwinds the same way and exits `143`
+  (`UX-1496`). A comparison
   against that snapshot obeys the same incompleteness rules as any
   unfinished build. Interrupting *before* the build starts leaves
   nothing behind and says so — and so does a machine that cannot start

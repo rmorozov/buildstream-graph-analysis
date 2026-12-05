@@ -88,7 +88,8 @@ expect the churn; `bga doctor` warns when it finds one.
 A multi-hour capture is interrupted more often than it fails, so Ctrl-C
 is a supported way to end one rather than an accident.
 
-`bga snapshot` exits **130**. Whatever the build completed is kept and
+`bga snapshot` exits **130**, or **143** when SIGTERM stopped it (a CI
+job's cancel, `timeout`; `UX-1496`). Whatever the build completed is kept and
 analyzed, and the report says the build did not finish — so no figure
 in it is presented as a measurement of a whole build, and a later
 comparison against that snapshot refuses for the same reason any

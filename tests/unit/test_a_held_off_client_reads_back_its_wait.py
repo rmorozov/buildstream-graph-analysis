@@ -256,7 +256,14 @@ def _held_off(tmp_path, argv, mode, refill, after=REFILL_S, preempted=0.0):
                 time.sleep(0.002)
             written = time.monotonic() - seen
             os.write(fd, b"+" * refill)
-            time.sleep(preempted)  # UX-1885: the test descheduled between its write and its clock read
+            if preempted:  # UX-1885: the test descheduled past the helper's stamp, before its clock read
+                while True:
+                    exited = proc.poll() is not None  # read before the ledger: a row it wrote before exiting is there
+                    if b'"acquire"' in (ledger.read_bytes() if ledger.exists() else b""):
+                        break
+                    assert not exited and time.monotonic() < give_up + 10, "the helper never acquired"
+                    time.sleep(0.001)
+                time.sleep(preempted)
             held = (written, time.monotonic() - seen)
         assert proc.wait(timeout=10) == 0
         assert pool_readable(fd) == refill, "every token read went home"
@@ -288,7 +295,7 @@ def test_a_reader_preempted_after_the_refill_still_reads_a_floor_under_the_wait(
     later time, which only the clock read before the write bounds from below (bst-tests 26.04, 0.4 ms late)."""
     rows, (written, held) = _held_off(tmp_path, _run(helper), "run", CAP, preempted=POLL_S / 2)
     row = next(r for r in rows if r["event"] == "acquire")
-    assert held > row["wait_s"], "the preemption never landed: this guard reads nothing"
+    assert held - written >= POLL_S / 2, "the preemption never landed: this guard reads nothing"
     assert REFILL_S <= written <= row["wait_s"] <= held + POLL_S, (written, held, row)
 
 

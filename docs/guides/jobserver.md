@@ -197,6 +197,40 @@ for `lld`) names `--thinlto-distributor=`, no word of the link line or of an `@f
 `thinlto-distributor` (a user's own wins, quoted or nested too) and a remote compiler is known (the line's own `--thinlto-remote-compiler=`, else the `clang` beside lld whose
 `clang version X.Y.Z` equals lld's `LLD X.Y.Z`); otherwise the pin stays and stderr says why.
 
+## Where the pool's own numbers are
+
+A `--jobserver` capture writes them into `plane2.json` (`plane2/v4`, not
+printable: `--schema` lists none). `bga` reads some of them (the per-element
+token table, the admission waits, the shares, the decisions and the
+`pool-escape` finding); `jobserver_holds` and `jobserver_waits` have no
+reader yet and are a file read. The ledger keys are absent with the mode off, and
+`null` (or `{}`), with `unreadable` saying which pass, when the ledger could
+not be read whole (`UX-1641`).
+
+| key | what, in which unit | empty means |
+|---|---|---|
+| `jobserver` | the pool's width in tokens | `null`: the mode was off |
+| `jobserver_seed` | the tokens the pool opened with | `null`: the mode was off |
+| `jobserver_seed_bound` | what bounded the seed: `max_jobs`, `cores`, `typed` or `cgroup` | `null`: the mode was not `auto` |
+| `jobserver_auth` | the `--jobserver-auth` style handed to `make` | `null`: the mode was off |
+| `jobserver_pool` | the controller's block: mode, ceiling, seed, moves, `decisions`, `conservation`, `leaks_by_cause`, `token_seconds` ([cli.md](cli.md)) | `null`: the mode was off |
+| `jobserver_admission_pool` | the admission pool's size and its total wait | `null`: admission never ran |
+| `jobserver_kinds_read` | whether the per-kind table was read before the build | `null`: the mode was off |
+| `jobserver_decisions` | per element, `{element, max_jobs, decision}` from the shim | `[]`: no decisions file |
+| `jobserver_wrappers` | per wrapped tool, `{tool, version, policy}` from a host-side probe | `null`: the mode was off |
+| `jobserver_shares` | the share of controller ticks with a token idle, and with the pool empty, under load; `ticks` | `0.0` with no tick |
+| `jobserver_admission_wait_by_element` | per element, admission wait in microseconds | `{}`: no admission wait row |
+| `jobserver_pool_series` | `[t_us, pool]` at each tick where the pool changed, plus the first and last | `[]`: no tick |
+| `jobserver_rows_rejected` | counts of `admission_wait` and tick rows refused as malformed | both 0 |
+| `jobserver_tokens_by_element` | per element, tokens the wrapped tools held and their width series | `{}`: no wrapped acquire |
+| `jobserver_tokens_unmapped` | acquires no element owns | 0 |
+| `jobserver_holds` | hold seconds per tool and per element: p50, p95, max of completed holds, `audited` and `open` holds as lower bounds (`UX-1514`) | `{}` per side: no acquire |
+| `jobserver_waits` | per element, client `waits` and relay `refill` seconds: p50, p95, max and the share that read fewer tokens than wanted (`UX-1517`) | `null` per side: no measured acquire |
+| `jobserver_escapes` | per element, each process that left the pool, its width and saving bound (`UX-1542`) — read by the `pool-escape` finding | `{}`: none left; `null`: no `jsauth=` was read |
+
+Which tool held tokens longest is `jobserver_holds.by_tool`; who waited for
+one is `jobserver_waits`. Neither is on the page yet.
+
 ## What is not measured yet
 
 One arm64 host with slow cores carries every row. Two critical chains, a

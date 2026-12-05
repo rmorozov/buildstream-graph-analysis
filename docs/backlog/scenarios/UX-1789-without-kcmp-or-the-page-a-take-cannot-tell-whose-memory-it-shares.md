@@ -6,13 +6,14 @@
 
 ## Motivation
 
-After `UX-1788`, three attributions stay wrong where the take has no answer, totals kept:
+After `UX-1788`, these stay wrong where the take has no answer (ffvv and the last lose opens):
 
 ```text
 pid-only        a worker's vfork child beside a zombie leader: kcmp says another memory   leaderexit 30/30 three identities
 no kcmp, page   a fresh fork child's vfork child V takes as itself, F's thread's opens with it  vthr: F 1 V 4 (want F 5)
 no kcmp, page   vfork children taking in turn lose one's opens to a hand-off racing an open  ffvv: 1 of 100 runs
 kcmp, page      a CLONE_PARENT vfork child of a fresh fork child takes under its own pid  by reading; not run
+pid-only, no kcmp  a sharing taker paused 100 ms reads as a fork copy: released, opens lost  by reading; not run
 ```
 
 ## Decomposition

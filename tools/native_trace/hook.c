@@ -1021,6 +1021,7 @@ static void write_open_record(void) {
 /* UX-1613: a fork child's first record writes the window it copied under the identity it copied, then takes its
  * own; a window is always written under the identity it was recorded under. A forked page reads 0 (WIPEONFORK). */
 enum { WINDOW_COPIED, WINDOW_OWNED, WINDOW_TAKING, WINDOW_LEFT }; /* g_mark[MARK_WINDOW]; a fork's copy reads 0 */
+/* A take holds the word as the negated pid of its taker, so a waiter can ask whether that taker can still finish. */
 
 #ifndef KCMP_VM
 #define KCMP_VM 1
@@ -1040,36 +1041,67 @@ static int same_memory(pid_t a, pid_t b) {
  * of a fork child that has not opened yet) takes it under its parent's identity, unable to tell under its own. An
  * owner that execs or exits hands it to whoever still runs here. In the page's build the owner and its sharing
  * children read one word per open, so none makes a syscall inside the hook. */
-static int g_taking = 0;     /* without the page: a take in progress */
+static int g_taking = 0;     /* without the page: the pid of a take in progress */
 static pid_t g_settled = 0;  /* without the page: the last process found sharing the owner's memory, or unable to tell */
 static int g_left = 0;       /* without the page: the owner exec'd or exited */
 
-static int window_state(void) {
-    return g_mark != NULL ? __atomic_load_n(&g_mark[MARK_WINDOW], __ATOMIC_ACQUIRE)
-                          : (__atomic_load_n(&g_taking, __ATOMIC_ACQUIRE) ? WINDOW_TAKING : WINDOW_OWNED);
+static int *window_word(void) {
+    return g_mark != NULL ? (int *)&g_mark[MARK_WINDOW] : &g_taking;
 }
 
-/* A take in progress empties the window: record once it is new. Bounded, since a taker can be killed mid-take. */
-#define TAKE_PATIENCE 0.1 /* seconds: time, not yields, so a live taker under load is never released */
+static int window_state(void) {
+    int word = __atomic_load_n(window_word(), __ATOMIC_ACQUIRE);
+    return g_mark != NULL ? (word < 0 ? WINDOW_TAKING : word) : (word != 0 ? WINDOW_TAKING : WINDOW_OWNED);
+}
 
-static int took_too_long(double *since) {
-    if (*since == 0) {
-        *since = monotonic_seconds();
+/* Whether a process has exited: a zombie answers kill, and its creator may be the one waiting on its take. */
+static int has_exited(pid_t pid) {
+    char path[48], stat[256];
+    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return errno == ENOENT;
+    }
+    long n = syscall(SYS_read, (int)fd, stat, sizeof(stat) - 1);
+    syscall(SYS_close, (int)fd);
+    stat[n > 0 ? n : 0] = '\0';
+    const char *end = strrchr(stat, ')');
+    return end != NULL && (end[2] == 'Z' || end[2] == 'X');
+}
+
+/* Whether the taker holding the word can still finish here: a thread of mine, or a live process in my memory. A
+ * fork's copy of a held word (pid-only) names a taker in another memory; without kcmp only the page's build can
+ * tell it, since its fork child never reads a take. */
+static int taker_runs_here(int word) {
+    pid_t taker = g_mark != NULL ? -word : word, self = (pid_t)syscall(SYS_getpid);
+    if (taker == self) {
+        return 1;
+    }
+    if ((kill(taker, 0) != 0 && errno == ESRCH) || has_exited(taker)) {
         return 0;
     }
-    return monotonic_seconds() - *since > TAKE_PATIENCE;
+    int same = same_memory(self, taker);
+    return same == 0 || (same < 0 && g_mark != NULL);
 }
 
+/* A take in progress empties the window: record once it is new. A taker that cannot finish is released. */
+#define TAKE_PATIENCE 0.1 /* seconds between asking whether the taker can still finish */
+
 static void wait_out_a_take(void) {
-    double since = 0;
-    int stale = 0;
-    while (window_state() == WINDOW_TAKING && !(stale = took_too_long(&since))) {
-        sched_yield();
-    }
-    if (stale) { /* a taker killed mid-take, or a latch a fork copied: released, so a wait is paid once */
-        int held = g_mark != NULL ? WINDOW_TAKING : 1;
-        __atomic_compare_exchange_n(g_mark != NULL ? (int *)&g_mark[MARK_WINDOW] : &g_taking, &held,
-                                    g_mark != NULL ? WINDOW_COPIED : 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    for (double since = 0; window_state() == WINDOW_TAKING;) {
+        since = since != 0 ? since : monotonic_seconds();
+        if (monotonic_seconds() - since < TAKE_PATIENCE) {
+            sched_yield();
+            continue;
+        }
+        int saved = errno, word = __atomic_load_n(window_word(), __ATOMIC_ACQUIRE);
+        if (window_state() == WINDOW_TAKING && !taker_runs_here(word)) {
+            __atomic_compare_exchange_n(window_word(), &word, g_mark != NULL ? WINDOW_COPIED : 0, 0, __ATOMIC_ACQ_REL,
+                                        __ATOMIC_ACQUIRE);
+        }
+        errno = saved;
+        struct timespec nap = {0, 1000000}; /* a stopped taker is waited for without a spin */
+        nanosleep(&nap, NULL);
     }
 }
 
@@ -1098,28 +1130,30 @@ static pid_t taker_identity(void) {
 
 static int claim_window(pid_t *who) {
     if (g_mark != NULL) {
-        for (double since = 0;;) {
+        for (;;) {
+            wait_out_a_take();
             int seen = __atomic_load_n(&g_mark[MARK_WINDOW], __ATOMIC_ACQUIRE);
-            if (seen == WINDOW_TAKING && !took_too_long(&since)) {
-                sched_yield();
-                continue;
-            }
             if (seen != WINDOW_COPIED && seen != WINDOW_LEFT) {
+                if (seen < 0) {
+                    continue;
+                }
                 return 0;
             }
-            *who = seen == WINDOW_LEFT ? (pid_t)syscall(SYS_getpid) : taker_identity();
-            if (__atomic_compare_exchange_n(&g_mark[MARK_WINDOW], &seen, WINDOW_TAKING, 0, __ATOMIC_ACQ_REL,
+            pid_t self = (pid_t)syscall(SYS_getpid);
+            *who = seen == WINDOW_LEFT ? self : taker_identity();
+            if (__atomic_compare_exchange_n(&g_mark[MARK_WINDOW], &seen, -self, 0, __ATOMIC_ACQ_REL,
                                             __ATOMIC_ACQUIRE)) {
                 return 1;
             }
         }
     }
     int idle = 0;
-    if (!__atomic_compare_exchange_n(&g_taking, &idle, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+    pid_t self = (pid_t)syscall(SYS_getpid);
+    if (!__atomic_compare_exchange_n(&g_taking, &idle, self, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         wait_out_a_take();
         return 0;
     }
-    pid_t self = (pid_t)syscall(SYS_getpid), owner = g_open_pid;
+    pid_t owner = g_open_pid;
     if (!g_left && (self == owner || self == g_settled || same_memory(self, owner) != 1)) {
         g_settled = self == owner ? g_settled : self;
         __atomic_store_n(&g_taking, 0, __ATOMIC_RELEASE);

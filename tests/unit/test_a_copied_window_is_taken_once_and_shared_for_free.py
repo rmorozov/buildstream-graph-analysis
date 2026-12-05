@@ -34,6 +34,7 @@ PROGRAM_C = r"""
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
+#include <ucontext.h>
 #include <unistd.h>
 static void o(const char *p) { int fd = open(p, O_RDONLY); if (fd >= 0) close(fd); }
 static void leave(int code) { syscall(SYS_exit_group, code); } /* past the hook's _exit, which may ask getpid */
@@ -76,6 +77,62 @@ static int stalls(void *a) { /* traps on kcmp, mid-take with the latch held, and
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p)) leave(3);
     o("c1");
     return a != NULL;
+}
+static volatile int flushing, died, opened;
+static void slow_close(int sig, siginfo_t *si, void *uc) { /* the first close is the take's flush: 400 ms, skipped */
+    (void)sig, (void)si;
+    if (!flushing) { struct timespec t = {0, 400000000}; flushing = 1; nanosleep(&t, NULL); }
+#if defined(__x86_64__)
+    ((ucontext_t *)uc)->uc_mcontext.gregs[REG_RAX] = 0;
+#elif defined(__aarch64__)
+    ((ucontext_t *)uc)->uc_mcontext.regs[0] = 0;
+#endif
+}
+static int slow_taker(void *a) { /* takes the copied window, its flush slow; then writes the window it took */
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_close, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog p = {sizeof(f) / sizeof(f[0]), f};
+    struct sigaction sa = {0};
+    sa.sa_sigaction = slow_close;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGSYS, &sa, NULL);
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p)) leave(3);
+    o(c1);
+    while (!opened) usleep(100); /* leaves after c2: an owner's leaving racing an open is UX-1789's */
+    _exit(0);
+    return a != NULL;
+}
+static void *slow_starter(void *a) {
+    static char cstk[65536];
+    pid_t s = clone(slow_taker, cstk + sizeof(cstk), CLONE_VM | SIGCHLD, NULL);
+    waitpid(s, NULL, 0);
+    return a;
+}
+static int dies_in_its_take(void *a) { /* killed at the take's flush's close, the word held */
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        DENY(__NR_close),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog p = {sizeof(f) / sizeof(f[0]), f};
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p)) leave(3);
+    o(c1);
+    leave(0);
+    return a != NULL;
+}
+static void *dier(void *a) { /* a thread's child, so its guard is the thread's: leaves a zombie until c2 is opened */
+    static char cstk[65536];
+    siginfo_t si;
+    pid_t s = clone(dies_in_its_take, cstk + sizeof(cstk), CLONE_VM | SIGCHLD, NULL);
+    waitid(P_PID, s, &si, WEXITED | WNOWAIT);
+    died = si.si_code == CLD_KILLED;
+    while (!opened) usleep(100);
+    waitpid(s, NULL, 0);
+    return a;
 }
 static pid_t staller_pid;
 static void *staller(void *a) {
@@ -174,6 +231,34 @@ int main(int argc, char **argv) {
         kill(staller_pid, SIGKILL);
         pthread_join(t, NULL);
     }
+    if (!strcmp(mode, "slowtake")) { /* F's thread clones S, whose take of F's copied window flushes slowly */
+        c1 = argv[2]; c2 = argv[3];
+        pid_t f = fork();
+        if (f == 0) {
+            pthread_t t;
+            pthread_create(&t, NULL, slow_starter, NULL);
+            while (!flushing) usleep(100);
+            o(c2); /* mid-take: waits for S rather than taking over a window S then empties */
+            opened = 1;
+            pthread_join(t, NULL);
+            exit(0);
+        }
+        waitpid(f, &status, 0);
+    }
+    if (!strcmp(mode, "killtake")) { /* F's CLONE_VM child dies mid-take; F opens c2 before it reaps the zombie */
+        c1 = argv[2]; c2 = argv[3];
+        pid_t f = fork();
+        if (f == 0) {
+            pthread_t t;
+            pthread_create(&t, NULL, dier, NULL);
+            while (!died) usleep(100);
+            o(c2);
+            opened = 1;
+            pthread_join(t, NULL);
+            exit(0);
+        }
+        waitpid(f, &status, 0);
+    }
     if (!strcmp(mode, "cloneret")) { /* a fresh fork child's CLONE_VM child opens c1 and returns, past `_exit` */
         pid_t f = fork();
         if (f == 0) {
@@ -238,7 +323,7 @@ def _run(hook, argv, cwd):
     log.unlink(missing_ok=True)
     env = dict(os.environ, LD_PRELOAD=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="f.bst")
     env.pop("BST_TRACE_OPENS_SEEN", None)
-    run = subprocess.run(argv, env=env, cwd=cwd, capture_output=True, text=True)
+    run = subprocess.run(argv, env=env, cwd=cwd, capture_output=True, text=True, timeout=60)
     return run, tracer.parse_open_records(log.read_text()).get("f.bst") if log.exists() else None
 
 
@@ -299,3 +384,21 @@ def test_a_fork_child_of_a_stalled_take_waits_for_it_once(tmp_path_factory, tmp_
         pytest.skip(NO_SECCOMP)
     run, _opens = _run(hook, [program, "stalltake"], tmp_path)
     assert run.returncode == 0 and int(re.search(r"ms=(\d+)", run.stdout).group(1)) < 1000, run
+
+
+def test_an_open_beside_a_slow_take_waits_for_it_rather_than_releasing_it(built, tmp_path):
+    """A CLONE_VM child's take flushes for 400 ms; its creator's c2 then lands in the window it took, never erased."""
+    _kind, hook, program = built
+    if _run(hook, [program, "probe"], tmp_path)[0].returncode != 0:
+        pytest.skip(NO_SECCOMP)
+    run, opens = _run(hook, [program, "slowtake", str(tmp_path / "c1"), str(tmp_path / "c2")], tmp_path)
+    assert run.returncode == 0 and {str(tmp_path / "c1"), str(tmp_path / "c2")} <= set(opens["paths"]), (run, opens)
+
+
+def test_an_open_beside_a_take_whose_taker_died_releases_it(built, tmp_path):
+    """A CLONE_VM child killed mid-take, a zombie not yet reaped: its creator takes, its c2 written."""
+    _kind, hook, program = built
+    if _run(hook, [program, "probe"], tmp_path)[0].returncode != 0:
+        pytest.skip(NO_SECCOMP)
+    run, opens = _run(hook, [program, "killtake", str(tmp_path / "c1"), str(tmp_path / "c2")], tmp_path)
+    assert run.returncode == 0 and str(tmp_path / "c2") in opens["paths"], (run, opens)

@@ -230,8 +230,8 @@ class PoolController:
         self._holders = _HolderTail(ledger_path) if ledger_path else None
         self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
         if ledger_path:
-            open(ledger_path, "w", encoding="utf-8").close()  # truncate/create
-            open(ledger_path + _ACQUIRES, "w", encoding="utf-8").close()  # UX-1643: its writers' count, from 0
+            open(ledger_path, "w", encoding="utf-8", opener=regular_file).close()  # UX-1664: a planted FIFO/link raises
+            open(ledger_path + _ACQUIRES, "w", encoding="utf-8", opener=regular_file).close()  # UX-1643: from 0
         if self._holders is not None:
             self._holders.refresh()  # UX-1643: the tail knows the inode from its start, so a rotate is a cut
         os.set_blocking(fd, False)  # a withdrawal must never block on a client

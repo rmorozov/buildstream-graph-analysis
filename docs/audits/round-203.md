@@ -44,6 +44,8 @@ The breaker ran four passes on this lane's diff. Each pass's findings were answe
   then `?=-j9` (peak 9), and an empty `MAKEFLAGS+=` last, which segfaults make. Answered in `a04d8970`.
 - Pass 4, on `a04d8970`: `MAKEFLAGS+=-` regressed make 4.3 (it re-applies its inherited -j past a kept `+=`, peak 9);
   the dash now stands only after the user's own empty append. Two pre-existing filed (`UX-1843`, `UX-1844`).
+- Pass 5, on `5711c345`: that rule left 174 of 3615 argvs segfaulting make 4.4.1 (every assignment left `?=` or an
+  empty `+=`); the scan now keeps one `MAKEFLAGS+=-` exactly then, and a guard runs make on 223 argvs.
 
 ## Verifiers
 
@@ -69,5 +71,6 @@ any model or effort read them. The breaker passes above are the round's only ind
 | breaker | unknown | high | pass 2 on `c7b7784d` | two HIGH, one widening, answered in `4f16c5ec`; two LOW filed | unknown |
 | breaker | unknown | high | pass 3 on `4f16c5ec` | three findings, answered in `a04d8970` | unknown |
 | breaker | unknown | high | pass 4 on `a04d8970` | 1 HIGH regression answered; `UX-1843`, `UX-1844` filed | unknown |
+| breaker | unknown | high | pass 5 on `5711c345` | 1 HIGH regression (segfault), answered | unknown |
 | triager | unknown | medium | CI red on round 203 | red classed real: the missing round document | unknown |
 | closer | haiku | medium | round 203 close | no rows moved; this document, ledger rows, register, history and README link written | unknown |

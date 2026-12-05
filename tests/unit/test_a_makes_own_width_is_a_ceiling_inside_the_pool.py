@@ -542,6 +542,10 @@ ASSIGNED = {
     # make 4.3 re-applies its inherited -j past a kept `+=` (breaker, fourth pass): an emptied one goes unless needed.
     ("MAKEFLAGS+=", "MAKEFLAGS=-k", "MAKEFLAGS+=-j8"): ("8", "[MAKEFLAGS+=][MAKEFLAGS=-k]"),
     ("MAKEFLAGS+= ", "MAKEFLAGS+=j8", "MAKEFLAGS+=-j3"): ("3", "[MAKEFLAGS+= ][MAKEFLAGS+=j8]"),
+    # Fifth pass: 4.4.1 segfaults when every assignment left is `?=` or an empty `+=`, in either order.
+    ("MAKEFLAGS+=-j2", "MAKEFLAGS+="): ("2", "[MAKEFLAGS+=-][MAKEFLAGS+=]"),
+    ("MAKEFLAGS?=-k", "MAKEFLAGS+=-j2"): ("2", "[MAKEFLAGS?=-k][MAKEFLAGS+=-]"),
+    ("MAKEFLAGS+=-j2", "MAKEFLAGS?=", "MAKEFLAGS+=-k"): ("2", "[MAKEFLAGS?=][MAKEFLAGS+=-k]"),
 }
 #: The wrapper's own condition: an inherited auth, and no GNUMAKEFLAGS in the environment.
 UNDER_A_POOL = {k: v for k, v in os.environ.items() if k != "GNUMAKEFLAGS"} | {"MAKEFLAGS": " --jobserver-auth=fifo:/x"}
@@ -586,6 +590,40 @@ def test_an_assignment_make_expands_or_runs_is_left_to_make(shell, args):
     out = subprocess.run([shell, "-uc", script, "make", *args], capture_output=True, text=True, env=UNDER_A_POOL)
     assert out.stdout.startswith(f"{UNREAD[args]}|") and out.stdout.split("|", 1)[1] in args, out
     assert pool_escapes.jobs_word(list(args)) == UNREAD[args], "the classifier reads what the wrapper does"
+
+
+#: Breaker, round 203: make 4.4.1 segfaults when every MAKEFLAGS assignment left is `?=` or an empty `+=`.
+SEGV_WORDS = ["MAKEFLAGS+=-j2", "MAKEFLAGS+=", "MAKEFLAGS?=-k", "MAKEFLAGS?=", "MAKEFLAGS=-k", "MAKEFLAGS+=-k"]
+
+
+def test_the_rewrite_adds_no_segfault_the_users_argv_did_not_have(tmp_path, make44):
+    """Every argv of up to three of `SEGV_WORDS`: make 4.4.1 on the rewrite crashes only where it does on the argv."""
+    fifo = tmp_path / "pool"
+    os.mkfifo(fifo)
+    (tmp_path / "Makefile").write_text("all: ; @:\n")
+    env = {k: v for k, v in os.environ.items() if k != "GNUMAKEFLAGS"} | {"MAKEFLAGS": f" --jobserver-auth=fifo:{fifo}"}
+    keep = os.open(fifo, os.O_RDWR)
+    os.write(keep, b"xxx")
+    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; for a do printf "%s\\0" "$a"; done'
+    argvs = [[a] for a in SEGV_WORDS] + [[a, b] for a in SEGV_WORDS for b in SEGV_WORDS]
+    argvs += [[a, b, c] for a in SEGV_WORDS[:4] for b in SEGV_WORDS[:4] for c in SEGV_WORDS[:4]]
+
+    def crashed(args):
+        done = subprocess.run(
+            [str(make44 / "make"), "-C", str(tmp_path), *args], capture_output=True, env=env, timeout=30
+        )
+        return done.returncode in (-11, 139)
+
+    try:
+        new = []
+        for args in argvs:
+            rewrite = subprocess.run(["dash", "-c", script, "make", *args], capture_output=True, env=env, check=True)
+            words = rewrite.stdout.decode().split("\0")[:-1]
+            if crashed(words) and not crashed(args):
+                new.append((args, words))
+    finally:
+        os.close(keep)
+    assert new == [], new
 
 
 @pytest.mark.parametrize("args", [["MAKEFLAGS=-j8 n", "all"], ["MAKEFLAGS=-j8", "MAKEFLAGS+=n", "all"]], ids=repr)

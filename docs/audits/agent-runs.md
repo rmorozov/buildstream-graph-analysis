@@ -1249,6 +1249,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 203 | breaker | unknown | pass 2 on c7b7784d (effort high) | unknown | unknown | unknown | unknown | two HIGH escapes (isspace after the name or operator, peak 8 under a pool of 4) and one widening, answered in 4f16c5ec; two LOW filed | — |
 | 203 | breaker | unknown | pass 3 on 4f16c5ec (effort high) | unknown | unknown | unknown | unknown | the name strip reopened an escape (MAKEFLAGS\v=-k, peak 8); two pre-existing (GNUMAKEFLAGS+=-j2 then ?=-j9, peak 9; empty MAKEFLAGS+= last segfaults make), answered in a04d8970 | — |
 | 203 | breaker | unknown | pass 4 on a04d8970 (effort high) | unknown | unknown | unknown | unknown | 1 HIGH regression (make 4.3), answered; UX-1843, UX-1844 filed | — |
+| 203 | breaker | unknown | pass 5 on 5711c345 (effort high) | unknown | unknown | unknown | unknown | 1 HIGH regression (make 4.4.1 segfault), answered | — |
 | 203 | triager | unknown | CI red on round 203 (effort medium) | unknown | unknown | unknown | unknown | red classed real: the missing round document | — |
 | 203 | closer | haiku-5-5 | round 203 close (effort medium) | unknown | unknown | unknown | unknown | no rows moved; round 203 document, ledger rows, register, history and README link written | the closer's own figures were not in the brief; a question to the session |
 
@@ -1263,7 +1264,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand two hundred and twenty-nine rows already say: a researcher that reads a document
+What the one thousand two hundred and thirty rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

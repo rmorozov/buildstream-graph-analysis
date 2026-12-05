@@ -168,8 +168,8 @@ def main(argv=None):
     ap.add_argument("--lld", help="an ld.lld >= 21 in place of the pinned 22.1.8")
     ap.add_argument("--clang", help="the clang of --lld's version")
     args = ap.parse_args(argv)
-    tools = tuple(jobserver_peak.client(t) for t in ("ld.lld", "clang", "make"))
-    tools = (args.lld or tools[0], args.clang or tools[1], tools[2])
+    tools = (args.lld or jobserver_peak.client("ld.lld"), args.clang or jobserver_peak.client("clang"))
+    tools = (*tools, jobserver_peak.client("make"))  # an override stages no pinned closure
     real = None
     if args.link:
         command = pathlib.Path(args.link).read_text().strip()

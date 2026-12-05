@@ -60,6 +60,35 @@ def test_an_old_plus_one_does_not_cover_code_pushed_after_it():
     assert problems and "bga/report/json.py" in problems[0]
 
 
+def _receipt(sha, login=BOT, at="2026-12-05T03:21:51Z"):
+    # #384's receipt as GitHub served it: a clean review posts no review and no reaction.
+    body = (
+        "<!-- codex-review-receipt:v1 -->\n\nCodex Review: Didn't find any major issues. Swish!\n\n"
+        f"**Reviewed commit:** `{sha[:10]}`\n\n<details> <summary>About Codex in GitHub</summary>"
+    )
+    return {"user": _user(login), "body": body, "created_at": at}
+
+
+def test_a_receipt_on_the_head_is_a_review():
+    shas = codex.reviewed_shas([], [], None, [_receipt(HEAD)], HEAD)
+    assert shas == [HEAD]
+    assert _verdict(shas) == ([], [])
+    assert codex.reviewed_shas([], [], None, [_receipt(HEAD, login="someone")], HEAD) == []
+
+
+def test_an_old_receipt_does_not_cover_code_pushed_after_it():
+    shas = codex.reviewed_shas([], [], None, [_receipt(OLD)], HEAD)
+    problems, _ = _verdict(shas, changed=["bga/report/json.py"])
+    assert problems and OLD[:10] in problems[0]
+
+
+def test_the_latest_of_a_review_and_a_receipt_is_the_last_reviewed():
+    old_review = [{"user": _user(BOT), "commit_id": OLD, "submitted_at": "2026-12-05T01:00:00Z"}]
+    assert codex.reviewed_shas(old_review, [], None, [_receipt(HEAD)], HEAD)[-1] == HEAD
+    new_review = [{"user": _user(BOT), "commit_id": HEAD, "submitted_at": "2026-12-05T04:00:00Z"}]
+    assert codex.reviewed_shas(new_review, [], None, [_receipt(OLD)], HEAD)[-1] == HEAD
+
+
 def test_no_review_fails():
     problems, _ = _verdict([])
     assert len(problems) == 1

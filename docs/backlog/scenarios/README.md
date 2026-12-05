@@ -31,7 +31,6 @@ task file, which is the only place it ever lived twice.
 | UX-1280 | [the x86 16-core cells of the builders-and-auto default are the owner's run, and it is written down](UX-1280-the-x86-16-core-cells-are-the-owners-run.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-1281 | [the memgiant Graviton leg outlives its runner on the third repeat, and its readings die with it](UX-1281-the-memgiant-leg-loses-its-runner-on-a-later-repeat.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-1361 | [the weekly real-project capture cannot go dark without someone hearing](UX-1361-the-weekly-real-project-capture-cannot-go-dark.md) | capture | High | R4 | 🟡 In Progress |
-| UX-1376 | [`correlate` on a run with no Plane 2 answers in the format it was asked for](UX-1376-correlate-without-plane-2-answers-in-its-format.md) | cli | Low | R3 | 🔴 Not Started |
 | UX-1383 | [a dependabot pip pull request arrives with its lock](UX-1383-a-dependabot-pip-pr-arrives-with-its-lock.md) | guards | Medium | every dependabot pip bump | 🟡 In Progress |
 | UX-1405 | [the builders replay says when its durations were measured contended](UX-1405-the-builders-replay-says-its-durations-were-contended.md) | analysis | High | R5, R1 | 🟡 In Progress |
 | UX-1407 | [the claims register's completeness pattern does not see the short version spelling](UX-1407-the-claims-register-does-not-see-the-short-version-spelling.md) | guards | Low | the next bump | 🔴 Not Started |

@@ -114,7 +114,7 @@ def run_arm(work, root, arm, tools, objs, jobs, burn_s, burners, rep, real=None)
     if real is not None:
         command, where, out = real
         ld = f"{jobserver_peak.WRAPPERS}/ld.lld" if arm != "off" else str(farm / "ld.lld")
-        recipe = f"cd {where} && {command.replace('{LD}', ld)}"
+        recipe = f"cd {where} && {command.replace('{LD}', ld).replace('$', '$$')}"  # make expands `$`, the link's own
         out = os.path.join(where, out)
     burn = root / f"burn-{arm}-{burners}-{rep}.log"
     burn.touch()

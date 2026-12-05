@@ -212,6 +212,13 @@ def test_1723_walk_seed_12444_a_stop_audit_that_could_not_read_the_ledger_books_
     jobserver_harness.walk(tmp_path, monkeypatch, 12444)
 
 
+def test_1820_walk_seed_974_a_count_cut_before_any_tail_read_it_leaves_an_erasure_unnamed(tmp_path, monkeypatch):
+    """Walk seed 974: the ledger truncated and its count cut before any tail read either; later acquires regrow it."""
+    monkeypatch.setattr(Harness, "kept_out", Harness.kept_out - {"UX-1820"})
+    with _open_defect("UX-1820", "a controller final row names 0 of a 2 shortfall"):
+        jobserver_harness.walk(tmp_path, monkeypatch, 974)
+
+
 def test_each_row_kept_out_of_the_walk_has_its_pin():
     pins = [name for module in (globals(), vars(walk_tests)) for name in module if name.startswith("test_")]
     unpinned = {row for row in Harness.kept_out if not any(pin.startswith(f"test_{row[3:]}_") for pin in pins)}

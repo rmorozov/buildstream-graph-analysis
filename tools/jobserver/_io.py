@@ -101,7 +101,7 @@ def _acquires_landed(ledger: str) -> int:
         info = os.lstat(ledger + _ACQUIRES)  # a link a sandbox planted is no count; its writers refuse it too
     except OSError:
         return 0
-    return info.st_size if S_ISREG(info.st_mode) else 0
+    return max(info.st_size, 1) if S_ISREG(info.st_mode) else 0  # made by a counted row's byte: one at least
 
 
 #: UX-1462 review 5: a failing FIFO read is tried this many times before it is a failure, never an empty FIFO.

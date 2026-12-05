@@ -2,6 +2,7 @@
 `/proc/stat` reader, bound by `tools.jobserver.bind_cpu_sampler` rather than imported.
 """
 
+import contextlib
 import errno
 import os
 import threading
@@ -233,6 +234,8 @@ class PoolController:
         if ledger_path:
             open(ledger_path, "w", encoding="utf-8", opener=regular_file).close()  # UX-1664: a planted FIFO/link raises
             open(ledger_path + _ACQUIRES, "w", encoding="utf-8", opener=regular_file).close()  # UX-1643: from 0
+            with contextlib.suppress(FileNotFoundError):  # another controller on this ledger unlinked it first
+                os.unlink(ledger_path + _ACQUIRES)  # UX-1665: absent until a row is counted
         if self._holders is not None:
             self._holders.refresh()  # UX-1643: the tail knows the inode from its start, so a rotate is a cut
         os.set_blocking(fd, False)  # a withdrawal must never block on a client

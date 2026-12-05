@@ -1,8 +1,8 @@
 """UX-1490: a session's merge call waits until `dev_codex_status.py` exits 0.
 
 Seen: `gh api` with PUT on `pulls/<n>/merge`, or on `pulls/<n>/ccr/auto_merge`,
-for this repository (named, or as gh's `{owner}/{repo}`). Every other
-command passes. Round PRs #352-#354 merged 8-43 s after ready, with no
+for this repository (named, or as gh's `{owner}/{repo}`), and `gh pr merge`
+(UX-1498); one naming no PR number is refused. Every other command passes. Round PRs #352-#354 merged 8-43 s after ready, with no
 Codex request ever posted.
 
 Escape hatch: `BGA_CODEX_BLOCKED=<where the blocked review is recorded>`
@@ -21,6 +21,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from no_bulk_add import SEPARATORS, tokens_of, without_heredocs
 
 ESCAPE = "BGA_CODEX_BLOCKED"
+REPO = "rmorozov/buildstream-graph-analysis"
+UNRESOLVED = "?"
+PULL_URL = re.compile(r"(?:https?://)?github\.com/([^/]+/[^/]+)/pull/(\d+)/?$")
+#: `gh pr merge` flags that take a value; every other flag is a switch.
+VALUED = {"-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email", "--match-head-commit"}
 TARGET = re.compile(
     r"repos/(?:rmorozov/buildstream-graph-analysis|\{owner\}/\{repo\})/pulls/(\d+)/(?:merge|ccr/auto_merge)$"
 )
@@ -39,13 +44,58 @@ def merge_target(command):
         found = next((TARGET.search(w.lstrip("/")) for w in segment if TARGET.search(w.lstrip("/"))), None)
         if found and _is_put(segment):
             return int(found.group(1))
+        pr = _pr_merge(segment)
+        if pr is None:
+            inner = _inner_command(segment)
+            pr = merge_target(inner) if inner else None
+        if pr is not None:
+            return pr
         segment = []
     return None
 
 
+def _inner_command(words):
+    """The string `sh -c`, `bash -c` or `eval` runs, or None. Backticks are not read: a commit message quotes them."""
+    for index, word in enumerate(words):
+        name = word.rsplit("/", 1)[-1]
+        if name == "eval":
+            return " ".join(words[index + 1 :])
+        if name in ("sh", "bash", "dash", "zsh") and "-c" in words[index + 1 : index + 3]:
+            at = words.index("-c", index + 1)
+            return words[at + 1] if at + 1 < len(words) else None
+    return None
+
+
+def _pr_merge(words):
+    """The PR a `gh pr merge` in `words` names: a number, UNRESOLVED, or None for no merge of this repository."""
+    names = [w.rsplit("/", 1)[-1] for w in words]  # `/usr/bin/gh` is gh
+    at = next((i for i in range(len(names) - 2) if names[i : i + 3] == ["gh", "pr", "merge"]), None)
+    if at is None:
+        return None
+    repo, operand, rest = None, None, iter(words[at + 3 :])
+    for word in rest:
+        if word in ("-R", "--repo"):
+            repo = next(rest, "")
+        elif word.startswith("--repo="):
+            repo = word.split("=", 1)[1]
+        elif word == "--disable-auto":
+            return None
+        elif word in VALUED:
+            next(rest, None)
+        elif not word.startswith("-") and operand is None:
+            operand = word
+    url = PULL_URL.match(operand or "")
+    if url:
+        repo, operand = url.group(1), url.group(2)
+    if repo and repo.removeprefix("https://github.com/").strip("/").lower() != REPO:
+        return None
+    operand = (operand or "").lstrip("#")
+    return int(operand) if operand.isdigit() else UNRESOLVED
+
+
 def _is_put(words):
     for index, word in enumerate(words):
-        if word in ("-XPUT", "--method=PUT"):
+        if word.upper() in ("-XPUT", "--METHOD=PUT"):
             return True
         if word in ("-X", "--method") and index + 1 < len(words) and words[index + 1].upper() == "PUT":
             return True
@@ -75,6 +125,11 @@ put {escape}=<that document> in the merge command.
 """
 
 
+UNNAMED = """Blocked: `gh pr merge` names no PR number, so its Codex review cannot be read (UX-1498).
+Name the PR by number, as `gh pr merge <n>`.
+"""
+
+
 def decide(payload, status=run_status):
     command = (payload.get("tool_input") or {}).get("command") or ""
     pr = merge_target(command)
@@ -83,6 +138,8 @@ def decide(payload, status=run_status):
     reason = escaped(command)
     if reason:
         return 0, f"CODEX GATE BYPASSED for #{pr}: {ESCAPE}={reason}\n"
+    if pr == UNRESOLVED:
+        return 2, UNNAMED
     code, report = status(pr)
     if code == 0:
         return 0, ""

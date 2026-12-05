@@ -34,9 +34,11 @@ code change.
 ## The merge waits
 
 `.claude/hooks/codex-before-merge.sh` refuses a session's merge call
-(`pulls/<n>/merge` or `ccr/auto_merge` with PUT) while
+(`pulls/<n>/merge` or `ccr/auto_merge` with PUT, or `gh pr merge <n>`) while
 `dev_codex_status.py <n>` exits non-zero. Dependabot PRs and PRs with
-no code pass, since the tool wants no review of them.
+no code pass, since the tool wants no review of them. A `gh pr merge`
+naming a branch or no PR is refused until it names the number; a merge
+from the GitHub UI, the merge queue or a bot is not seen.
 
 ## When the service does not answer
 

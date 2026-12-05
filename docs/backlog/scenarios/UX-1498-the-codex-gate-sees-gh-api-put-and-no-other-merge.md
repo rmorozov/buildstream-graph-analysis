@@ -1,8 +1,8 @@
 # UX-1498: the Codex merge gate matches `gh api` PUT on `pulls/<n>/merge`, and `gh pr merge` passes it
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1490 | **Found by:** review 42 (2026-12-01) | **Serves:** every round PR | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1490 | **Found by:** review 42 (2026-12-01) | **Serves:** every round PR | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_a_merge_waits_for_codex.py::test_a_merge_with_no_review_is_refused`
 
 ## Motivation
 
@@ -39,3 +39,54 @@ Merges the session does not make: the GitHub UI, the merge queue, a bot.
 `test_a_merge_waits_for_codex.py` feeds `gh pr merge 361`, `gh pr merge
 --auto 361` and a quoted variant a failing status, and finds exit 2; a
 hook that matches only the REST path reddens it.
+
+## Outcome (round 199, 2026-12-05) — 🟢 Done
+
+**Premise:** held — every `gh pr merge` spelling passed the hook on main.
+
+### The gap, measured
+
+```text
+$ python3 probe.py codex_before_merge   # decide() per command, status stubbed red; main 3ca511e7
+gh pr merge 361 --squash                         -> 0
+gh pr merge --auto 361                           -> 0
+gh pr merge '#361'                               -> 0
+gh pr merge --squash                             -> 0
+gh pr merge -R bst-perf-tools/bga-bench 361      -> 0
+```
+
+The hook read the REST endpoint alone, so the ordinary merge command never reached `dev_codex_status.py`.
+
+### After
+
+```text
+gh pr merge 361 --squash                         -> 2
+gh pr merge --auto 361                           -> 2
+gh pr merge '#361'                               -> 2
+gh pr merge --squash                             -> 2
+gh pr merge -R bst-perf-tools/bga-bench 361      -> 0
+$ python3 -m pytest -q -p no:xdist tests/unit/test_a_merge_waits_for_codex.py
+52 passed
+```
+
+A number, `#n` or a pull URL is checked like the REST merge; a branch or no operand is refused until it names
+the number; `--disable-auto` and another repository pass. Through the real `.sh` wrapper, `gh pr merge --squash`
+exits 2 and the escape still prints `CODEX GATE BYPASSED`.
+
+The round 199 breaker passed `/usr/bin/gh`, `bash -c '...'`, `eval '...'`, a capitalised `-R` owner and
+`--method=put`; all five are read now. Still passed: a backtick span (a commit message quotes them),
+`x=gh; $x`, an alias, and `gh api graphql`'s `mergePullRequest`.
+
+### Mutations verified red and reverted (5)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | `_pr_merge` not called (the defect) | 8 of 40 |
+| A2 | `-R` / URL repository ignored | 2 of 40 |
+| B1 | `sh -c` / `eval` string not re-read | 2 of 52 |
+| B2 | `gh` matched as a literal word, not a basename | 1 of 52 |
+| B3 | repository compared case-sensitively | 1 of 52 |
+
+### Deviation from the Required Fix
+
+None. A branch operand is refused rather than resolved: resolving it needs a network read inside a hook.

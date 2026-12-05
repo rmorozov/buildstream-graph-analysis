@@ -21,13 +21,33 @@ MERGES = (
     # Codex on #363: the method eight words from the endpoint went unread.
     "gh api -X PUT \\\n  -H A:a -H B:b -H C:c -H D:d \\\n  repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
     "gh api --method=PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
+    # UX-1498: the ordinary merge command goes through GraphQL and no REST path.
+    "gh pr merge 362 --squash",
+    "gh pr merge --auto 362",
+    "gh pr merge '362' -s -b 'body 999'",
+    'cd x && gh pr merge -t "subject 1" "#362" --delete-branch',
+    "gh pr merge https://github.com/rmorozov/buildstream-graph-analysis/pull/362",
+    "gh pr merge -R rmorozov/buildstream-graph-analysis 362 --admin",
+    # The round 199 breaker: a path, a case, a command string, a lowercase method.
+    "/usr/bin/gh pr merge 362",
+    "gh pr merge -R RMorozov/buildstream-graph-analysis 362",
+    "bash -c 'gh pr merge 362 --squash'",
+    "eval 'gh pr merge 362'",
+    "gh api --method=put repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
 )
+UNNAMED = ("gh pr merge --squash", "gh pr merge claude/project-thread-x --auto")
 OTHERS = (
     "gh api repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
     "gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/ccr/ready_for_review",
     "gh api -X PUT repos/bst-perf-tools/bga-bench/pulls/362/merge",
     "git commit -m 'gh api -X PUT nothing here'",
     "gh api -X PUT repos/x/y/pulls/1/ccr/ready_for_review; gh api repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
+    "gh pr merge --disable-auto 362",
+    "gh pr merge -R bst-perf-tools/bga-bench 362",
+    "gh pr merge https://github.com/bst-perf-tools/bga-bench/pull/362",
+    "gh pr view 362 && git log --grep 'gh pr merge 362'",
+    "bash -c 'gh pr view 362'",
+    "git commit -m 'the gate reads `gh pr merge 362` now'",
 )
 
 
@@ -43,6 +63,15 @@ def _red(_pr):
 def test_a_merge_with_no_review_is_refused(command):
     code, message = hook.decide(_payload(command), status=_red)
     assert code == 2 and "#362" in message and "--ask" in message
+
+
+@pytest.mark.parametrize("command", UNNAMED)
+def test_a_pr_merge_naming_no_number_is_refused(command):
+    def never(_pr):
+        raise AssertionError("the status tool ran with no PR number")
+
+    code, message = hook.decide(_payload(command), status=never)
+    assert code == 2 and "gh pr merge <n>" in message
 
 
 @pytest.mark.parametrize("command", MERGES)

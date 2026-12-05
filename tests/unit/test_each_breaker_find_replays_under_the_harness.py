@@ -138,7 +138,8 @@ def test_1552_a_reused_pid_in_one_sandbox_reads_alike_in_the_tail_and_the_summar
     assert reuse.key == dead.key
     if end == "closed":
         harness.exit_sandbox("a.bst")
-        harness.tick("broker")  # the `.done`: one `closed` row, both holds' 2 tokens
+        harness.tick("broker")  # the `.done`: 2 tokens unclaimed
+        harness.tick("broker")  # UX-1663: their refund commits, one `closed` row, both holds' 2 tokens
     else:
         harness.finish_client(reuse)  # walk seed 110: two acquires, one release
     harness.report_check()

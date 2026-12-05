@@ -97,6 +97,8 @@ class _HolderTail:
         self.torn = False  # UX-1536 review: the last read ended inside a line, which a stop's own row would glue
         self.restarts = 0  # UX-1642 review: every start over - a row landed after the last read is lost with it
         self.acquire_rows = 0  # UX-1643: every `acquire` row parsed since the last start, against its writers' count
+        self.acquired: dict[str, int] = {}  # UX-1663: per acquire `element`, since the last start, the tokens its
+        self.released: dict[str, int] = {}  # acquire rows took and its holds released
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         try:
@@ -141,6 +143,7 @@ class _HolderTail:
         self._forget()
         self.offset, self.last_line, self.last_end, self.outstanding, self._open = 0, b"", 0, {}, {}
         self.acquires, self.acquire_rows, self._dropping = 0, 0, False
+        self.acquired, self.released = {}, {}  # UX-1663: counted again from the rows of the file read now
 
     @property
     def holds(self) -> dict[tuple, list[tuple[int, int, str, str]]]:
@@ -150,10 +153,10 @@ class _HolderTail:
     def _state(self) -> tuple:
         """What a `_restart` after `_restore` keeps: the holders it forgets, the lines lost (UX-1584: the holds it
         drops are never copied)."""
-        return dict(self.outstanding), self.malformed
+        return dict(self.outstanding), self.malformed, dict(self.acquired), dict(self.released)
 
     def _restore(self, state: tuple) -> None:
-        self.outstanding, self.malformed = state
+        self.outstanding, self.malformed, self.acquired, self.released = state
 
     def _take(self, carry: list[bytes], chunk: bytes) -> None:
         """Apply the complete rows of `carry` and `chunk`; a half-written last row waits for its newline in `carry`.
@@ -230,9 +233,15 @@ class _HolderTail:
             if event == "acquire":
                 hold = (self.acquires + 1, tokens, row["tool"], str(row.get("element") or ""))
                 self.acquires += 1
+                self.acquired[hold[3]] = self.acquired.get(hold[3], 0) + tokens
                 (opened or self._open.setdefault(key, _Open())).add(hold)  # UX-1552: a reused key keeps its earlier
             elif event == "release" and opened:  # a release closes the newest acquire alone
-                _less_newest(opened, tokens) if relay else opened.drop(opened.newest())  # UX-1543: one token each
+                newest = opened.newest()
+                taken = _less_newest(opened, tokens) if relay else [(newest, newest[1])]  # UX-1543: one token each
+                if not relay:
+                    opened.drop(newest)
+                for hold, held in taken:  # UX-1663: what each element's holds gave back
+                    self.released[hold[3]] = self.released.get(hold[3], 0) + held
             elif event in ("leaked", "closed") and opened:
                 if not _closing(opened, row, event):
                     return
@@ -328,14 +337,17 @@ def _covered(holds: Iterable, reach: int, tokens: object) -> list:
     return taken
 
 
-def _less_newest(opened: _Open, tokens: int) -> None:
-    """`tokens` taken from `opened`'s newest holds first."""
+def _less_newest(opened: _Open, tokens: int) -> list:
+    """`tokens` taken from `opened`'s newest holds first; each hold touched, with what it gave."""
+    taken = []
     while opened.of and tokens > 0:
         seq, held, tool, element = newest = opened.newest()
         opened.drop(newest)
         if held > tokens:
             opened.add((seq, held - tokens, tool, element))  # its element's newest: back at the end
+        taken.append((newest, min(held, tokens)))
         tokens -= held
+    return taken
 
 
 def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int, str]]:

@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import types
 
@@ -142,6 +143,7 @@ def test_a_failed_read_at_a_sandbox_exit_closes_its_holders_on_the_next_read(tmp
     harness.take(holder, 2)
     harness.acquire(holder)
     harness.exit_sandbox("a.bst")
+    harness.tick("broker")  # UX-1663: 2 tokens unclaimed - the close waits for their refund, one read on
     harness.run_to("broker", "open", "refresh", fault="EIO")  # `_close_holders_of` reads nothing
     assert harness.broker._unclosed == {"a.bst"}
     harness.tick("broker")
@@ -1290,6 +1292,206 @@ def test_a_missing_remainder_no_sandbox_claims_is_refunded_after_one_read(tmp_pa
     harness.tick("broker")
     assert harness.broker.debt == {} and harness.count(harness.vault) == 3
     assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "leaked")] == [2]
+
+
+def _jsonl(path, row):
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row) + "\n")
+
+
+def _twin_exit_after_a_decisions_restart(tmp_path, takes, released=(), given=0, copied=False):
+    """UX-1663 (`twin.py`): a.bst#2 is granted the vault's 3; a truncate erases a.bst's row unread; a.bst's live
+    holders each take `took` of them and acquire `tokens`, those `released` names write their release row and
+    `given` bytes come back; a.bst#2 exits. Every shim and holder is this process."""
+    _path, vault, _ = _io.open_jobserver(4, str(tmp_path))
+    px = tmp_path / "px"
+    proxies = _io.create_jobserver_proxies(str(px), {"a.bst": "make"})
+    ledger, decisions = tmp_path / "ledger.jsonl", tmp_path / "decisions.jsonl"
+    ledger.touch()
+    decisions.touch()
+    scratch = {"decisions": str(decisions), "proxies_dir": str(px)}
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 1.0}, str(ledger), scratch)
+    shim = {"element": "a.bst", "decision": "jobserver", "max_jobs": 4, "pid": os.getpid()}
+    shim["start"] = audit_mod._start_time(os.getpid())
+    _jsonl(decisions, shim | {"nonce": "0000000000000007"})
+    broker.poll()
+    assert broker.granted["a.bst"] == 3
+    _jsonl(decisions, shim | {"nonce": "0000000000000006"})
+    os.truncate(decisions, 0)
+    _jsonl(decisions, {"element": "regrown", "decision": "pinned", "filler": 1})
+    client = os.open(px / "a.bst.fifo", os.O_RDWR | os.O_NONBLOCK)
+    holders = []
+    for inv, took, tokens in takes:
+        assert not took or len(os.read(client, took)) == took
+        holders.append({"tool": "make", "pid": os.getpid(), "inv": inv, "pidns": os.readlink("/proc/self/ns/pid")})
+        _jsonl(ledger, {"event": "acquire", "tokens": tokens, "t": 1.0, "element": "a.bst"} | holders[-1])
+    broker.poll()
+    assert broker._decisions_at.restarts == 1
+    for i in released:  # `token.c`'s order: the row first, its bytes later
+        _jsonl(ledger, {"event": "release", "tokens": takes[i][2], "t": 2.0, "element": "a.bst"} | holders[i])
+    os.write(client, b"+" * given)
+    if copied:  # the ledger replaced by a copy of itself: the tail starts over, its counts no longer this proxy's
+        shutil.copy(ledger, tmp_path / "copy")
+        os.replace(tmp_path / "copy", ledger)
+    (px / "a.bst.0000000000000007.done").touch()
+    broker.poll()
+    broker.poll()
+    return broker, vault, client, ledger, holders
+
+
+def _closes(ledger, holder):
+    return [row for row in _rows(ledger, "closed") + _rows(ledger, "leaked") if row.get("inv") == holder["inv"]]
+
+
+@pytest.mark.parametrize(
+    ("took", "copied"), [(0, False), (2, False), (0, True)], ids=["twin.py", "twin2.py", "twin.py-ledger-copied"]
+)
+def test_1663_a_twin_exit_after_a_decisions_restart_closes_no_live_holder(tmp_path, took, copied):
+    broker, vault, client, ledger, (holder,) = _twin_exit_after_a_decisions_restart(
+        tmp_path, [("3012", took, 2)], copied=copied
+    )
+    assert _closes(ledger, holder) == [], "a.bst's holder is live: a.bst#2's exit paid none of its tokens"
+    assert broker._holders.refresh() != {}
+    os.write(client, b"+" * took)
+    _jsonl(ledger, {"event": "release", "tokens": 2, "t": 2.0, "element": "a.bst"} | holder)
+    broker.stop()  # a.bst's own marker never written
+    final = _rows(ledger, "final")[-1]
+    assert (final["surplus"], final["debt"], final["outstanding"], _io._readable_tokens(vault)) == (0, 0, 0, 3)
+    assert _closes(ledger, holder) == []
+
+
+RELEASE_ROW = pytest.mark.parametrize("early", [False, True], ids=["row-after-the-park", "row-before-the-park"])
+
+
+@RELEASE_ROW
+def test_1663_a_give_back_of_unclaimed_tokens_is_no_surplus(tmp_path, early):
+    """`twin3.py`: the holder gives its 2 back after a.bst#2's exit left them unclaimed; a.bst's marker drains them.
+    Its release row before the park or after: the proxy's conservation reads the same either way."""
+    broker, vault, client, ledger, (holder,) = _twin_exit_after_a_decisions_restart(
+        tmp_path, [("3012", 2, 2)], released=(0,) * early
+    )
+    _give_back(tmp_path, broker, client, ledger, holder, early)
+    assert (broker.surplus, broker.debt, _io._readable_tokens(vault)) == (0, {}, 3)
+    assert [(row.get("cause"), row["tokens"]) for row in _rows(ledger, "repaid")] == [("drain_back", 2)]
+
+
+def test_1663_a_give_back_after_a_tail_restart_is_surplus(tmp_path):
+    """The same give-back, the ledger copied over itself before the park: the tail's counts are not the proxy's, so
+    the 2 bytes take no `unclaimed` credit - surplus, the safe side."""
+    broker, _vault, client, ledger, (holder,) = _twin_exit_after_a_decisions_restart(
+        tmp_path, [("3012", 2, 2)], copied=True
+    )
+    _give_back(tmp_path, broker, client, ledger, holder, False)
+    assert (broker.surplus, broker.debt) == (2, {"a.bst": {"unclaimed": 2}})
+
+
+def _give_back(tmp_path, broker, client, ledger, holder, early):
+    assert broker.debt == {"a.bst": {"unclaimed": 2}}
+    if not early:
+        _jsonl(ledger, {"event": "release", "tokens": 2, "t": 2.0, "element": "a.bst"} | holder)
+    os.write(client, b"++")
+    (tmp_path / "px" / "a.bst.0000000000000006.done").touch()
+    broker.poll()
+
+
+@RELEASE_ROW
+def test_1663_a_mint_inside_an_unclaimed_window_stays_surplus(tmp_path, early):
+    """Two holders take 1 each; the first releases and writes back 2, the second holds on: the drain reads 2 against
+    2 unclaimed, but only 1 was released - the other is a mint, whichever side of the park its row landed."""
+    broker, vault, client, ledger, (first, second) = _twin_exit_after_a_decisions_restart(
+        tmp_path, [("3012", 1, 1), ("3013", 1, 1)], released=(0,) * early
+    )
+    assert broker.debt == {"a.bst": {"unclaimed": 2}}
+    if not early:
+        _jsonl(ledger, {"event": "release", "tokens": 1, "t": 2.0, "element": "a.bst"} | first)
+    os.write(client, b"++")
+    (tmp_path / "px" / "a.bst.0000000000000006.done").touch()
+    broker.poll()
+    assert (broker.surplus, broker.debt) == (1, {"a.bst": {"unclaimed": 1}})
+    assert [row["tokens"] for row in _rows(ledger, "surplus")] == [1]
+    _jsonl(ledger, {"event": "release", "tokens": 1, "t": 3.0, "element": "a.bst"} | second)
+    os.write(client, b"+")
+    broker.stop()  # the second's byte is the proxy's own: the mint's took none of its room
+    assert (broker.surplus, broker.debt, _io._readable_tokens(vault)) == (1, {}, 3)
+
+
+def test_1663_a_mint_after_a_give_back_before_the_park_stays_surplus(tmp_path):
+    """The verifier's `test_a3`: the first holder takes 1 and gives it back before a.bst#2's exit, the second takes 2
+    and holds; the park drains the first's byte. One byte nobody released then reaches the proxy: a mint."""
+    broker, vault, client, ledger, (first, _second) = _twin_exit_after_a_decisions_restart(
+        tmp_path, [("3012", 1, 1), ("3013", 2, 2)], released=(0,), given=1
+    )
+    assert broker.debt == {"a.bst": {"unclaimed": 2}}  # the first's byte came back before the drain: no mint yet
+    os.write(client, b"+")
+    (tmp_path / "px" / "a.bst.0000000000000006.done").touch()
+    broker.poll()
+    assert (broker.surplus, broker.debt) == (1, {"a.bst": {"unclaimed": 2}})
+
+
+def test_1663_a_sigint_inside_an_exit_refund_write_pays_once(tmp_path, monkeypatch):
+    """The verifier's `test_a1`: a real SIGINT landing in `_repay`'s write raises after its booking, as in
+    `_send_home` (UX-1650) - the next `_settle` pays nothing twice."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    broker, vault, _proxies, _ledger = _broker(tmp_path, ("a.bst",))
+    os.read(vault, CEILING)
+    broker.debt = {"a.bst": {"sandbox_exit": 3}}
+    real = os.write
+
+    def lands_then_signalled(fd, data):
+        landed = real(fd, data)
+        os.kill(os.getpid(), signal.SIGINT)  # its handler runs at this call's end, past the bytes it moved
+        return landed
+
+    monkeypatch.setattr(os, "write", lands_then_signalled)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            broker._repay("a.bst")
+    finally:
+        monkeypatch.undo()
+        signal.signal(signal.SIGINT, before)
+    broker._settle()
+    assert (_io._readable_tokens(vault), broker.debt) == (3, {})
+
+
+def test_1663_a_ledger_copied_over_itself_counts_each_row_once(tmp_path):
+    """The verifier's third: a ledger replaced by an identical copy (a new inode) starts the tail over, and its
+    counts are the copy's rows, not twice them."""
+    ledger = tmp_path / "ledger.jsonl"
+    key = {"pid": 5, "inv": "300", "pidns": "pid:[9]", "tool": "make", "t": 1.0, "element": "a.bst"}
+    ledger.write_text(
+        "".join(json.dumps({"event": event, "tokens": 2} | key) + "\n" for event in ("acquire", "release"))
+    )
+    tail = audit_mod._HolderTail(str(ledger))
+    tail.refresh()
+    shutil.copy(ledger, tmp_path / "copy")
+    os.replace(tmp_path / "copy", ledger)
+    tail.refresh()
+    assert (tail.restarts, tail.acquired, tail.released) == (1, {"a.bst": 2}, {"a.bst": 2})
+
+
+def test_1663_an_interrupt_inside_an_exit_refund_keeps_the_rest_owed(tmp_path, monkeypatch):
+    """`_repay` books each landed write as `_send_home` does (UX-1650): a SIGINT at the second write owes the rest."""
+    broker, vault, _proxies, _ledger = _broker(tmp_path, ("a.bst",))
+    os.read(vault, CEILING)
+    broker.debt = {"a.bst": {"sandbox_exit": 3, "unclaimed": 1}}
+    real, calls = os.write, []
+
+    def one_byte_then_interrupted(fd, data):
+        calls.append(len(data))
+        if len(calls) > 1:
+            raise KeyboardInterrupt
+        return real(fd, bytes(data[:1]))
+
+    monkeypatch.setattr(os, "write", one_byte_then_interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        broker._repay("a.bst")
+    monkeypatch.undo()
+    assert (_io._readable_tokens(vault), broker.debt) == (1, {"a.bst": {"sandbox_exit": 2, "unclaimed": 1}})
+
+
+@pytest.mark.parametrize("seed", [4235, 7362, 10808, 1271, 4516, 415, 575, 1773, 1613])
+def test_1663_the_walks_that_found_it_are_green(tmp_path, monkeypatch, seed):
+    jobserver_harness.walk(tmp_path, monkeypatch, seed)
 
 
 def test_a_shim_pid_reused_before_the_probe_reads_as_gone(tmp_path, monkeypatch):

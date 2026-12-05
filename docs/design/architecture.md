@@ -428,11 +428,13 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
-Updated 2026-12-05 (after `UX-1442`), covering two changes to this
-document, the second this entry itself. The `bga capture` row links
+Updated 2026-12-05 (after `UX-1751`), covering three changes to this
+document, the third this entry itself. The `bga capture` row names
+`tools/native_trace/source_subtree.py`, each element's compiler-proper CPU
+by source directory (`UX-1573`), and links
 `docs/design/areas/tools-native_trace.md`'s new tail chapter, which
 `tests/unit/test_the_tail_chapter_names_every_phase.py` reads against
-`bga/disclosure.py`'s `tail_phase`, `tail_stage` and `tail_part`; no
+`bga/disclosure.py`'s `tail_phase`, `tail_stage` and `tail_part` (`UX-1442`); no
 contract moved. The figures are re-grounded in `bga analyze --schema`
 (`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
 **29 emitted ids**.

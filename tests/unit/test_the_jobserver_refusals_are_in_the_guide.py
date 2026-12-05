@@ -31,16 +31,16 @@ def _fragments(path, function, exception):
             for c in ast.walk(arg)
             if isinstance(c, ast.Constant) and isinstance(c.value, str)
         ]
-    return [text for text in texts if len(text.split()) >= 4]
+    return [text for text in texts if len(text.split()) >= 2]  # a one-word hole-joiner says nothing
 
 
 @pytest.mark.parametrize("path,function,exception", REFUSALS)
 def test_the_refusal_s_words_are_in_cli_md(path, function, exception):
     fragments = _fragments(path, function, exception)
     assert fragments, f"{path}:{function} raises no {exception} the guard can read"
-    if function == "_jobserver_value":
-        fragments = [text for text in fragments if "honour" in text]  # its other raise is the non-integer
-        assert fragments, "bga snapshot's width refusal no longer says what the pool can honour"
+    if exception == "ArgumentTypeError":
+        fragments = [text for text in fragments if "honour" in text]  # the other raise is the non-integer one
+        assert fragments, f"{function}: the width refusal no longer says what the pool can honour"
     text = " ".join(CLI.read_text().split())
     missing = [fragment for fragment in fragments if fragment not in text]
     assert not missing, f"cli.md does not carry {path}:{function}'s words {missing}"

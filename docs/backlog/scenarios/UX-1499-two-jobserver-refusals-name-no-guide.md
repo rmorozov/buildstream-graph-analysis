@@ -77,6 +77,13 @@ words; `jobserver.md`'s "What not to do" carries one paragraph. The guard reads 
 | M3 | the open-file refusal's `ulimit -n` clause reworded | 1 of 4 |
 | M4 | both guides as on main | 4 of 4 |
 
+### Breaker (round 200)
+
+The breaker's mutant `"{elements} sandboxes need"` passed: fragments under four words were dropped. Two words now
+count; the width parsers keep their `honour` fragment and assert one is there. M5 (that mutant) reddens 1 of 4.
+It also found the proxies, and so the open-file refusal, run under `BGA_ADMISSION=1` with no `--plan`
+(`rank_admission` falls to cached logs or the graph): both guides say so.
+
 ### Deviation from the Required Fix
 
 The refusals live in `tools/bga_snapshot.py` and `tools/bst_native_build_tracer.py`, not `bga/cli.py`; the

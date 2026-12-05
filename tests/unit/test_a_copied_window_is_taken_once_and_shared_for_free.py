@@ -1,0 +1,216 @@
+"""UX-1788: a memory's window is taken once, under its parent's identity by a child sharing it, and a sharing child's
+open costs no syscall inside the hook, where a kill would leave its creator's guard set.
+
+The steward's breaker repros on `90910b1f` (`brk380c/`): `vthr.c`, `ffvv.c`; `killvfork.c` reads as the seccomp case.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from tools import bst_native_build_tracer as tracer
+
+CC = shutil.which("cc") or shutil.which("gcc")
+pytestmark = pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
+NO_SECCOMP = "seccomp cannot install a filter on this host"
+
+PROGRAM_C = r"""
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static void o(const char *p) { int fd = open(p, O_RDONLY); if (fd >= 0) close(fd); }
+static void leave(int code) { syscall(SYS_exit_group, code); } /* past the hook's _exit, which may ask getpid */
+#define DENY(nr) BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, nr, 0, 1), BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL)
+static int forbid(void) { /* any syscall the hook could make around an open, but the open and close themselves */
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        DENY(__NR_getpid), DENY(__NR_getppid), DENY(__NR_gettid), DENY(__NR_kcmp), DENY(__NR_kill),
+        DENY(__NR_waitid), DENY(__NR_wait4), DENY(__NR_sched_yield), DENY(__NR_mmap), DENY(__NR_munmap),
+        DENY(__NR_mincore), DENY(__NR_madvise), DENY(__NR_getcwd), DENY(__NR_write), DENY(__NR_writev),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog p = {sizeof(f) / sizeof(f[0]), f};
+    return prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p);
+}
+static const char *c1, *c2;
+static int sharer(void *a) { if (forbid()) leave(3); o(c1); o(c2); leave(0); return a != NULL; }
+static volatile int step;
+static void *thread(void *a) { while (step != 1) usleep(100); o("c2"); o("c3"); step = 2; return a; }
+static pthread_barrier_t bar;
+static void *vforker(void *a) {
+    pthread_barrier_wait(&bar);
+    pid_t p = vfork();
+    if (p == 0) { o("c1"); o("c2"); o("c3"); _exit(0); }
+    waitpid(p, NULL, 0);
+    return a;
+}
+static int p1[2], p2[2];
+static int stay(void *a) { /* reads EOF once its creator has exec'd, then opens in the memory it alone runs in */
+    char b;
+    close(p1[1]);
+    while (read(p1[0], &b, 1) > 0) {}
+    o("c1"); o("c2");
+    _exit(0);
+    return a != NULL;
+}
+int main(int argc, char **argv) {
+    const char *mode = argv[1];
+    static char stk[65536];
+    int status = 0;
+    o("r1");
+    if (!strcmp(mode, "probe")) { pid_t p = fork(); if (p == 0) leave(forbid() ? 3 : 0); waitpid(p, &status, 0); }
+    if (!strcmp(mode, "owner")) { c1 = argv[2]; c2 = argv[3]; sharer(NULL); }
+    if (!strcmp(mode, "vfork") || !strcmp(mode, "forkvfork")) { /* forkvfork: the vfork child of a fork child */
+        c1 = argv[2]; c2 = argv[3];
+        pid_t f = !strcmp(mode, "forkvfork") ? fork() : 0;
+        if (f == 0) {
+            o("r2");
+            pid_t v = vfork();
+            if (v == 0) sharer(NULL);
+            waitpid(v, &status, 0);
+            if (!strcmp(mode, "forkvfork")) leave(WIFEXITED(status) ? WEXITSTATUS(status) : 100 + WTERMSIG(status));
+        } else {
+            waitpid(f, &status, 0);
+        }
+    }
+    if (!strcmp(mode, "clone")) {
+        c1 = argv[2]; c2 = argv[3];
+        pid_t p = clone(sharer, stk + sizeof(stk), CLONE_VM | SIGCHLD, NULL);
+        waitpid(p, &status, 0);
+    }
+    if (!strcmp(mode, "vthr")) { /* a fresh fork child F: its vfork child V opens c1 first, F's thread c2 c3 meanwhile */
+        pid_t f = fork();
+        if (f == 0) {
+            printf("child=%d\n", (int)getpid());
+            fflush(stdout);
+            pthread_t t;
+            pthread_create(&t, NULL, thread, NULL);
+            pid_t v = vfork();
+            if (v == 0) { o("c1"); step = 1; while (step != 2) usleep(100); o("r3"); _exit(0); }
+            waitpid(v, NULL, 0);
+            pthread_join(t, NULL);
+            o("r2");
+            exit(0);
+        }
+        waitpid(f, NULL, 0);
+    }
+    if (!strcmp(mode, "ffvv")) { /* a fresh fork child's two threads vfork at once; their children open c1 c2 c3 */
+        pid_t f = fork();
+        if (f == 0) {
+            printf("child=%d\n", (int)getpid());
+            fflush(stdout);
+            int n = argc > 2 ? atoi(argv[2]) : 2;
+            pthread_t t[16];
+            pthread_barrier_init(&bar, NULL, n);
+            for (int i = 0; i < n; i++) pthread_create(&t[i], NULL, vforker, NULL);
+            for (int i = 0; i < n; i++) pthread_join(t[i], NULL);
+            o("r2");
+            exit(0);
+        }
+        waitpid(f, NULL, 0);
+    }
+    if (!strcmp(mode, "leaves")) { /* exec beside a CLONE_VM child; cat outlives it on a pipe the child holds */
+        if (pipe2(p1, O_CLOEXEC) || pipe2(p2, O_CLOEXEC)) return 2;
+        clone(stay, stk + sizeof(stk), CLONE_VM | SIGCHLD, NULL);
+        dup2(p2[0], 0);
+        execl("/bin/cat", "cat", (char *)NULL);
+        return 127;
+    }
+    if (WIFSIGNALED(status)) { printf("killed=%d\n", WTERMSIG(status)); return 1; }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 0;
+}
+"""
+
+#: The page's builds: the pid-only build reads its pid per open by design, before the guard (UX-1788).
+PAGED = {"page": [], "page-no-kcmp": ["-DHOOK_NO_KCMP"]}
+#: Where the take's identity is asked of kcmp, and where it cannot be.
+BUILDS = {**PAGED, "pid-only": ["-DHOOK_PID_ONLY"]}
+#: An owner's leaving needs neither.
+LEAVING = {**BUILDS, "pid-only-no-kcmp": ["-DHOOK_PID_ONLY", "-DHOOK_NO_KCMP"]}
+
+
+def _build(where, flags):
+    hook = where / "hook.so"
+    subprocess.run([CC, "-shared", "-fPIC", "-O2", *flags, "-o", str(hook), tracer._HOOK_C, "-ldl"], check=True)
+    (where / "program.c").write_text(PROGRAM_C)
+    subprocess.run([CC, "-O2", "-pthread", "-o", str(where / "program"), str(where / "program.c")], check=True)
+    return str(hook), str(where / "program")
+
+
+@pytest.fixture(scope="module", params=list(PAGED))
+def paged(request, tmp_path_factory):
+    return request.param, *_build(tmp_path_factory.mktemp("paged"), PAGED[request.param])
+
+
+@pytest.fixture(scope="module", params=list(BUILDS))
+def built(request, tmp_path_factory):
+    return request.param, *_build(tmp_path_factory.mktemp("built"), BUILDS[request.param])
+
+
+@pytest.fixture(scope="module", params=list(LEAVING))
+def leaving(request, tmp_path_factory):
+    return request.param, *_build(tmp_path_factory.mktemp("leaving"), LEAVING[request.param])
+
+
+def _run(hook, argv, cwd):
+    for name in ("r1", "r2", "r3", "c1", "c2", "c3"):
+        (cwd / name).write_text("")
+    log = cwd / "trace.log"
+    log.unlink(missing_ok=True)
+    env = dict(os.environ, LD_PRELOAD=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="f.bst")
+    env.pop("BST_TRACE_OPENS_SEEN", None)
+    run = subprocess.run(argv, env=env, cwd=cwd, capture_output=True, text=True)
+    return run, tracer.parse_open_records(log.read_text()).get("f.bst") if log.exists() else None
+
+
+@pytest.mark.parametrize("mode", ["owner", "vfork", "clone", "forkvfork"])
+def test_an_open_in_a_window_already_taken_makes_no_syscall_inside_the_hook(paged, tmp_path, mode):
+    """A process killed on any syscall but the open's own, after the window is taken: owner, vfork, CLONE_VM child."""
+    _kind, hook, program = paged
+    if _run(hook, [program, "probe"], tmp_path)[0].returncode != 0:
+        pytest.skip(NO_SECCOMP)
+    run, _opens = _run(hook, [program, mode, str(tmp_path / "c1"), str(tmp_path / "c2")], tmp_path)
+    assert run.returncode == 0, (run.returncode, run.stdout)
+
+
+def test_a_fork_childs_vfork_child_takes_its_window_under_the_fork_childs_identity(built, tmp_path):
+    """`vthr.c`: F's own opens c2 c3 r2 count under F; its vfork child V's c1 r3 under F too, or P's without kcmp."""
+    kind, hook, program = built
+    run, opens = _run(hook, [program, "vthr"], tmp_path)
+    child = re.search(r"child=(\d+)", run.stdout).group(1)
+    counted = {pid: n for pid, n in opens["relative_by_pid"].items() if n}
+    assert counted.pop(child) == (4 if kind == "page-no-kcmp" else 5) and list(counted.values()) == [
+        2 if kind == "page-no-kcmp" else 1
+    ], opens["relative_by_pid"]
+
+
+def test_two_vfork_children_of_a_fork_child_take_its_window_once(built, tmp_path):
+    """`ffvv.c`, 20 runs: the children's six opens in one window, F's or, without kcmp, P's; UX-1787 may lose one."""
+    _kind, hook, program = built
+    seen = []
+    for _ in range(20):
+        run, opens = _run(hook, [program, "ffvv"], tmp_path)
+        counted = [n for n in opens["relative_by_pid"].values() if n]
+        seen.append((len(counted), sum(counted) >= 7 and max(counted) >= 6))
+    assert seen == [(2, True)] * 20, seen
+
+
+def test_an_owner_that_execs_hands_its_window_to_the_child_still_in_its_memory(leaving, tmp_path):
+    """The child's c1 c2, opened after its creator's exec, are written at its `_exit` under its own pid."""
+    _kind, hook, program = leaving
+    _run_, opens = _run(hook, [program, "leaves"], tmp_path)
+    assert {str(tmp_path / "c1"), str(tmp_path / "c2")} <= set(opens["paths"]), sorted(opens["paths"])

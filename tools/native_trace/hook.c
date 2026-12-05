@@ -83,6 +83,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -188,6 +189,7 @@ static fchdir_fn g_real_fchdir = NULL;
 
 static void write_open_record(void);
 static void own_window(void);
+static int window_unsettled(void);
 
 /* UX-57: flush what has been recorded so far and start a new window.
  * The measured alternative was compression: front-coding the arena
@@ -302,7 +304,6 @@ static void record_open(const char *path) {
     if (!g_record_opens || path == NULL || path[0] == '\0') {
         return;
     }
-    own_window();
     char joined[PATH_MAX];
     char resolved[PATH_MAX];
     if (path[0] != '/') {
@@ -385,7 +386,6 @@ static void record_openat(int dirfd, const char *path) {
         if (!g_record_opens) {
             return;
         }
-        own_window();
         g_open_dirfd++;
         return;
     }
@@ -416,7 +416,11 @@ int open(const char *path, int flags, ...) {
         }
     }
     if (!g_in_hook) {
+        int unsettled = window_unsettled(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
         g_in_hook = 1;
+        if (unsettled) {
+            own_window();
+        }
         record_open(path);
         g_in_hook = 0;
     }
@@ -438,7 +442,11 @@ int open64(const char *path, int flags, ...) {
         }
     }
     if (!g_in_hook) {
+        int unsettled = window_unsettled(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
         g_in_hook = 1;
+        if (unsettled) {
+            own_window();
+        }
         record_open(path);
         g_in_hook = 0;
     }
@@ -461,7 +469,11 @@ int openat(int dirfd, const char *path, int flags, ...) {
         }
     }
     if (!g_in_hook) {
+        int unsettled = window_unsettled(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
         g_in_hook = 1;
+        if (unsettled) {
+            own_window();
+        }
         record_openat(dirfd, path);
         g_in_hook = 0;
     }
@@ -483,7 +495,11 @@ int openat64(int dirfd, const char *path, int flags, ...) {
         }
     }
     if (!g_in_hook) {
+        int unsettled = window_unsettled(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
         g_in_hook = 1;
+        if (unsettled) {
+            own_window();
+        }
         record_openat(dirfd, path);
         g_in_hook = 0;
     }
@@ -947,7 +963,7 @@ static pid_t g_open_pid = 0;
 #endif
 /* One private page a fork child reads as zeros (Linux 4.14); NULL without it, and a pid comparison stands in. */
 static volatile int *g_mark = NULL;
-enum { MARK_PROCESS, MARK_WINDOW };
+enum { MARK_PROCESS, MARK_WINDOW, MARK_DECLINED };
 static uint64_t fresh_img(void);
 /* The counters as the last record said them: a count-only open (a dirfd, a dropped path) is a record's news too. */
 static unsigned g_open_said[3];
@@ -1004,55 +1020,121 @@ static void write_open_record(void) {
 
 /* UX-1613: a fork child's first record writes the window it copied under the identity it copied, then takes its
  * own; a window is always written under the identity it was recorded under. A forked page reads 0 (WIPEONFORK). */
-/* 1 when this address space is a fork's copy of the one the window's owner marked, 0 when it is that one, -1 unknown. */
-static int forked_since_marked(void) {
-    return g_mark != NULL ? g_mark[MARK_WINDOW] == 0 : -1;
-}
+enum { WINDOW_COPIED, WINDOW_OWNED, WINDOW_TAKING, WINDOW_LEFT }; /* g_mark[MARK_WINDOW]; a fork's copy reads 0 */
 
 #ifndef KCMP_VM
 #define KCMP_VM 1
 #endif
-/* Whether the window's owner may still run in this address space: kcmp; without it (gVisor, a seccomp EPERM), yes
- * unless the owner is gone or is this process's own child (a vfork child that took the window, then exec'd or left).
- * No /proc: a fork child then folds as main does rather than take a window it may share. */
-static int owner_shares_my_memory(void) {
+/* kcmp(KCMP_VM): 0 the same memory, 1 another, -1 unknown (no kcmp, a seccomp EPERM, or a pid this namespace hides). */
+static int same_memory(pid_t a, pid_t b) {
 #if defined(SYS_kcmp) && !defined(HOOK_NO_KCMP) /* a test builds the kcmp-less host's fallback */
-    long same = syscall(SYS_kcmp, (pid_t)syscall(SYS_getpid), g_open_pid, KCMP_VM, 0UL, 0UL);
-    if (same >= 0 || errno == ESRCH) {
-        return same == 0;
-    }
+    long same = syscall(SYS_kcmp, a, b, KCMP_VM, 0UL, 0UL);
+    return same < 0 ? -1 : same != 0;
+#else
+    (void)a, (void)b;
+    return -1;
 #endif
-    if (kill(g_open_pid, 0) != 0 && errno == ESRCH) {
-        return 0;
-    }
-    siginfo_t info;
-    return syscall(SYS_waitid, P_PID, (id_t)g_open_pid, &info, WEXITED | WNOHANG | WNOWAIT | __WALL, NULL) != 0;
 }
 
-/* A window to take: in a fork's copy, or left by an owner gone from this address space (a vfork child that took it
- * and exec'd or left). Never a vfork child's, whose window is its owner's, written meanwhile by the owner's threads. */
-static int forked_unowned(void) {
+/* UX-1788: one process of a memory takes its window, and a process that shares its parent's memory (the vfork child
+ * of a fork child that has not opened yet) takes it under its parent's identity; unable to tell, only the copied
+ * owner's own child takes it. An owner that execs or exits hands it to whoever still runs here. In the page's build
+ * the owner and its sharing children read one word per open, so none makes a syscall inside the hook. */
+static int g_taking = 0;     /* without the page: a take in progress */
+static pid_t g_settled = 0;  /* without the page: the last process found sharing the owner's memory, or unable to tell */
+static int g_left = 0;       /* without the page: the owner exec'd or exited */
+
+static int window_state(void) {
+    return g_mark != NULL ? __atomic_load_n(&g_mark[MARK_WINDOW], __ATOMIC_ACQUIRE)
+                          : (__atomic_load_n(&g_taking, __ATOMIC_ACQUIRE) ? WINDOW_TAKING : WINDOW_OWNED);
+}
+
+/* A take in progress empties the window: record once it is new. Bounded, since a taker can be killed mid-take. */
+static void wait_out_a_take(void) {
+    for (int spin = 0; spin < 10000 && window_state() == WINDOW_TAKING; spin++) {
+        sched_yield();
+    }
+}
+
+/* Whether this process may have to take the window, asked before the guard: one word in the page's build. */
+static int window_unsettled(void) {
+    if (!g_record_opens) {
+        return 0;
+    }
     int saved = errno;
-    int forked = forked_since_marked();
-    int take = forked == 1 || ((pid_t)syscall(SYS_getpid) != g_open_pid && !owner_shares_my_memory());
+    wait_out_a_take();
+    int seen = window_state();
+    pid_t self = g_mark != NULL ? 0 : (pid_t)syscall(SYS_getpid);
     errno = saved;
-    return take;
+    if (g_mark != NULL) {
+        return seen == WINDOW_COPIED || seen == WINDOW_LEFT;
+    }
+    pid_t owner = __atomic_load_n(&g_open_pid, __ATOMIC_ACQUIRE);
+    return __atomic_load_n(&g_left, __ATOMIC_ACQUIRE) || (self != owner && self != g_settled);
+}
+
+/* The identity a taker of a copied window records under, or 0 to leave the window to its copied owner's child. */
+static pid_t taker_identity(void) {
+    pid_t self = (pid_t)syscall(SYS_getpid), parent = (pid_t)syscall(SYS_getppid);
+    int same = same_memory(self, parent);
+    return same == 0 ? parent : same == 1 || parent == g_open_pid ? self : 0;
+}
+
+static int claim_window(pid_t *who) {
+    if (g_mark != NULL) {
+        for (int spin = 0;; spin++) {
+            int seen = __atomic_load_n(&g_mark[MARK_WINDOW], __ATOMIC_ACQUIRE);
+            if (seen == WINDOW_TAKING && spin < 10000) {
+                sched_yield();
+                continue;
+            }
+            if (seen != WINDOW_COPIED && seen != WINDOW_LEFT) {
+                return 0;
+            }
+            *who = seen == WINDOW_LEFT ? (pid_t)syscall(SYS_getpid) : taker_identity();
+            if (*who == 0) {
+                g_mark[MARK_DECLINED] = 1;
+                return 0;
+            }
+            if (__atomic_compare_exchange_n(&g_mark[MARK_WINDOW], &seen, WINDOW_TAKING, 0, __ATOMIC_ACQ_REL,
+                                            __ATOMIC_ACQUIRE)) {
+                return 1;
+            }
+        }
+    }
+    int idle = 0;
+    if (!__atomic_compare_exchange_n(&g_taking, &idle, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        wait_out_a_take();
+        return 0;
+    }
+    pid_t self = (pid_t)syscall(SYS_getpid), owner = g_open_pid;
+    if (!g_left && (self == owner || self == g_settled || same_memory(self, owner) != 1)) {
+        g_settled = self == owner ? g_settled : self;
+        __atomic_store_n(&g_taking, 0, __ATOMIC_RELEASE);
+        return 0;
+    }
+    *who = g_left ? self : taker_identity();
+    return 1;
 }
 
 static void own_window(void) {
-    while (forked_unowned()) {
-        int saved = errno; /* a failed write of the copy must not show through the program's open */
+    int saved = errno; /* a failed write of the copy must not show through the program's open */
+    pid_t who = 0;
+    if (claim_window(&who)) {
         flush_open_window();
         g_open_part = 0;
         g_open_dropped = g_open_relative = g_open_dirfd = 0;
         g_open_said[0] = g_open_said[1] = g_open_said[2] = 0;
         g_img = fresh_img();
-        g_open_pid = (pid_t)syscall(SYS_getpid);
+        __atomic_store_n(&g_open_pid, who, __ATOMIC_RELEASE);
         if (g_mark != NULL) {
-            g_mark[MARK_WINDOW] = 1;
+            __atomic_store_n(&g_mark[MARK_WINDOW], WINDOW_OWNED, __ATOMIC_RELEASE);
+        } else {
+            g_left = 0;
+            __atomic_store_n(&g_taking, 0, __ATOMIC_RELEASE);
         }
-        errno = saved;
     }
+    errno = saved;
 }
 
 /* 1 in the process the constructor ran in, or in the window's owner: neither a fork child nor a vfork child. */
@@ -1061,10 +1143,35 @@ static int is_mine(int which, pid_t pid) {
 }
 
 /* UX-1550: an exec replaces the image before the destructor runs, so the opens so far are written first and the
- * window emptied (a failed exec writes none twice). A vfork or fork child is not the arena's owner: skipped. */
+ * window emptied (a failed exec writes none twice). Only the owner writes; leaving, it hands the window to whoever
+ * still runs in this memory (UX-1788). */
+static void leave_window(void) {
+    int saved = errno;
+    if (is_mine(MARK_WINDOW, g_open_pid)) {
+        if (opens_pending()) {
+            flush_open_window();
+        }
+        if (g_mark != NULL) {
+            __atomic_store_n(&g_mark[MARK_WINDOW], WINDOW_LEFT, __ATOMIC_RELEASE);
+        } else {
+            __atomic_store_n(&g_left, 1, __ATOMIC_RELEASE);
+        }
+    } else if (g_mark != NULL && g_mark[MARK_DECLINED] && g_mark[MARK_WINDOW] == WINDOW_COPIED && opens_pending()) {
+        flush_open_window(); /* opens recorded into a copy nobody took, under the identity they were recorded under */
+    }
+    errno = saved;
+}
+
 static void write_opens_before_exec(void) {
-    if (opens_pending() && is_mine(MARK_WINDOW, g_open_pid)) {
-        flush_open_window();
+    leave_window();
+}
+
+/* A vfork child that leaves without exec hands its window back too; a raw exit_group, since dlsym takes locks the
+ * parent's other threads may hold. */
+void _exit(int status) {
+    leave_window();
+    for (;;) {
+        syscall(SYS_exit_group, status);
     }
 }
 

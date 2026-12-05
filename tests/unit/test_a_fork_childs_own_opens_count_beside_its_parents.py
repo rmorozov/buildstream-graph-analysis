@@ -286,10 +286,13 @@ def test_a_fork_child_that_vforks_first_keeps_its_own_opens(built, tmp_path, the
     child = re.search(r"child=(\d+)", out).group(1)
     by_pid = tracer.parse_open_records(log.read_text())["f.bst"]["relative_by_pid"]
 
-    if then == "early":  # its vfork child's exec wakes it before leaving the memory: c2 may count under that child
-        assert by_pid.get(child, 0) >= 1 and sum(by_pid.values()) == 4, by_pid
-    else:
-        assert by_pid.get(child) == 2, by_pid
+    assert _keeps_its_own(by_pid, child), by_pid
+
+
+def _keeps_its_own(by_pid, child):
+    """r1 under the parent; c2 c3 under the fork child, with its vfork child's c1 where it shares its memory (UX-1788)."""
+    counted = sorted(n for n in by_pid.values() if n)
+    return by_pid.get(child, 0) >= 2 and counted in ([1, 3], [2, 2])
 
 
 def _under_900_mb():
@@ -309,7 +312,9 @@ def test_a_fork_child_that_vforks_first_keeps_its_own_opens_under_an_address_spa
     )
     child = re.search(r"child=(\d+)", run.stdout).group(1)
 
-    assert tracer.parse_open_records(log.read_text())["f.bst"]["relative_by_pid"].get(child) == 2, log.read_text()
+    assert _keeps_its_own(tracer.parse_open_records(log.read_text())["f.bst"]["relative_by_pid"], child), (
+        log.read_text()
+    )
 
 
 def test_a_failed_write_of_the_copy_leaves_the_childs_errno(built, tmp_path):

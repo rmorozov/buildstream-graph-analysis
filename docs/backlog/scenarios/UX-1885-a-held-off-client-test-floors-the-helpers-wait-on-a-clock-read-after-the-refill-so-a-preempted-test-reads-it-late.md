@@ -51,10 +51,14 @@ $ python -m pytest -q -p no:xdist tests/unit/test_a_held_off_client_reads_back_i
 27 passed in 10.64s
 ```
 
-### Mutations verified red and reverted (2)
+### Mutations verified red and reverted (3)
 
 | # | mutation | reddened |
 |---|---|---|
 | 1 | floor on `held` again (both assertion shapes) | `test_a_reader_preempted_after_the_refill_still_reads_a_floor_under_the_wait`, 3 of 3 runs |
 | 2 | no deschedule (`time.sleep(preempted)` dropped) | the same guard, on its "never landed" check |
+| 3 | the guard's landed check back to `held > wait_s`, with Codex's 35 ms lag before `seen` | the guard, 3 of 3 (the new one: 3 of 3 green) |
+
+**Review (Codex P2 on #396):** the guard's landed check, `held > wait_s`, read a lag before `seen` as no deschedule.
+The deschedule now starts once the helper's `acquire` row is in the ledger, and the check reads `held - written`.
 

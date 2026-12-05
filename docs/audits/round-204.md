@@ -38,6 +38,12 @@ END closed a reused pid's record (F1, F2 - now only a START whose ppid is the re
 invocation keyed apart from the hook's (F4). Left 4 the hook shares or no capture writes (F3, F5, F6, F7); the table is
 in `UX-1658`'s Outcome.
 
+## After the merge
+
+The steward's breaker on the stacked head (`fb13c96b`) reproduced 3: `UX-1863` (a reaper's status made a hook-only
+capture claim "none killed", closed here), `UX-1864` (a reused reaper pid merges two processes) and `UX-1865` (a reap
+line past `ROW_MAX`), filed.
+
 ## Deviations
 
 - `UX-1658`: the Required Fix's container fixture is a committed capture plus `capture.py` to re-record it, so the

@@ -8602,7 +8602,7 @@ class _ProcessOutcomes:
 
     def add(self, record):
         status = record.get("exit_status")
-        if status is None:
+        if status is None or record.get("end_source") == _REAP_SRC:  # UX-1863: the block is the spine's read
             self.unknown += 1
             return
         if str(status).startswith("signal:"):

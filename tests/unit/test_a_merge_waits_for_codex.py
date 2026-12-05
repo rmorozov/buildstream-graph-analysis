@@ -21,6 +21,47 @@ MERGES = (
     # Codex on #363: the method eight words from the endpoint went unread.
     "gh api -X PUT \\\n  -H A:a -H B:b -H C:c -H D:d \\\n  repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
     "gh api --method=PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
+    # UX-1498: the ordinary merge command goes through GraphQL and no REST path.
+    "gh pr merge 362 --squash",
+    "gh pr merge --auto 362",
+    "gh pr merge '362' -s -b 'body 999'",
+    'cd x && gh pr merge -t "subject 1" "#362" --delete-branch',
+    "gh pr merge https://github.com/rmorozov/buildstream-graph-analysis/pull/362",
+    "gh pr merge -R rmorozov/buildstream-graph-analysis 362 --admin",
+    # The round 199 breaker: a path, a case, a command string, a lowercase method.
+    "/usr/bin/gh pr merge 362",
+    "gh pr merge -R RMorozov/buildstream-graph-analysis 362",
+    # Codex on #388: gh documents `--repo [HOST/]OWNER/REPO`.
+    "gh pr merge 362 --squash -R github.com/rmorozov/buildstream-graph-analysis",
+    "gh -R rmorozov/buildstream-graph-analysis pr merge 362 --squash",
+    "gh pr --repo rmorozov/buildstream-graph-analysis merge 362",
+    "GH_PROMPT_DISABLED=1 timeout 60 gh pr merge 362",
+    "sudo -E nohup gh pr merge 362",
+    # Codex on #388, third pass: wrapper options, and a body that reads like a flag.
+    "env -u GH_DEBUG gh pr merge 362 --squash",
+    "timeout --signal=TERM 60 gh pr merge 362",
+    "timeout -s TERM -k 5 60 gh pr merge 362",
+    "env GH_DEBUG=1 gh pr merge 362",
+    "gh pr merge 362 --squash --body --disable-auto",
+    "bash -lc 'gh pr merge 362 --squash'",
+    "sh -e -c 'gh pr merge 362'",
+    # Codex on #388, sixth pass: the gate fails closed rather than parse the shell.
+    "if true; then gh pr merge 362 --squash; fi",
+    "bash -o pipefail -c 'gh pr merge 362 --squash'",
+    "for n in 1; do gh pr merge 362; done",
+    "printf '%s ' gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge | bash",
+    "echo 'gh pr merge 362' | sh",
+    "printf '%s\\n' -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge | xargs gh api",
+    "git bisect run gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
+    "bash -c 'gh pr merge 362 --squash'",
+    "eval 'gh pr merge 362'",
+    "gh api --method=put repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
+)
+UNNAMED = (
+    "gh pr merge --squash",
+    "gh pr merge claude/project-thread-x --auto",
+    "xargs gh pr merge < prs.txt",
+    "echo 362 | xargs -n1 gh pr merge",
 )
 OTHERS = (
     "gh api repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
@@ -28,6 +69,21 @@ OTHERS = (
     "gh api -X PUT repos/bst-perf-tools/bga-bench/pulls/362/merge",
     "git commit -m 'gh api -X PUT nothing here'",
     "gh api -X PUT repos/x/y/pulls/1/ccr/ready_for_review; gh api repos/rmorozov/buildstream-graph-analysis/pulls/362/merge",
+    "gh pr merge --disable-auto 362",
+    "gh pr merge -R bst-perf-tools/bga-bench 362",
+    "gh pr merge -R github.com/bst-perf-tools/bga-bench 362",
+    "gh pr merge https://github.com/bst-perf-tools/bga-bench/pull/362",
+    "gh pr view 362 && git log --grep 'gh pr merge 362'",
+    "bash -c 'gh pr view 362'",
+    "git commit -m 'the gate reads `gh pr merge 362` now'",
+    # Codex on #388: words that only mention the command.
+    "printf '%s\\n' gh pr merge 362",
+    "echo gh pr merge 362",
+    "printf '%s\\n' bash -c 'gh pr merge 362'",
+    "echo eval gh pr merge 362",
+    "gh api -X POST repos/x/y/issues/1/comments -f body='now gh pr merge 362 exits 2'",
+    "gh pr merge --help",
+    "gh pr merge 362 -h",
 )
 
 
@@ -45,6 +101,15 @@ def test_a_merge_with_no_review_is_refused(command):
     assert code == 2 and "#362" in message and "--ask" in message
 
 
+@pytest.mark.parametrize("command", UNNAMED)
+def test_a_pr_merge_naming_no_number_is_refused(command):
+    def never(_pr):
+        raise AssertionError("the status tool ran with no PR number")
+
+    code, message = hook.decide(_payload(command), status=never)
+    assert code == 2 and "gh pr merge <n>" in message
+
+
 @pytest.mark.parametrize("command", MERGES)
 def test_a_merge_after_the_review_passes(command):
     assert hook.decide(_payload(command), status=lambda _pr: (0, ""))[0] == 0
@@ -56,6 +121,19 @@ def test_everything_else_is_not_read(command):
         raise AssertionError("the status tool ran for a command that merges nothing")
 
     assert hook.decide(_payload(command), status=never) == (0, "")
+
+
+def test_every_merge_in_a_compound_command_is_checked():
+    """Codex on #388: the first target's clean review let a second, unreviewed one through."""
+    command = "gh pr merge 361 --squash && gh api -X PUT repos/rmorozov/buildstream-graph-analysis/pulls/362/merge"
+    seen = []
+
+    def only_361(pr):
+        seen.append(pr)
+        return (0, "") if pr == 361 else _red(pr)
+
+    code, message = hook.decide(_payload(command), status=only_361)
+    assert code == 2 and "#362" in message and seen == [361, 362]
 
 
 def test_a_review_recorded_as_blocked_passes_loudly():

@@ -102,6 +102,10 @@ task file, which is the only place it ever lived twice.
 | UX-1884 | [the harness regrows requests.jsonl with fillers only, never a real request row past the reader's offset](UX-1884-the-harness-regrows-requests-jsonl-with-fillers-only-never-a-real-request-row-past-the-readers-offset.md) | guards | Low | R5 | 🔴 Not Started |
 | UX-1914 | [an unread MAKEFLAGS append leaves the earlier width in the classifier's fold](UX-1914-an-unread-makeflags-append-leaves-the-earlier-width-in-the-classifiers-fold.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1915 | [a GNUMAKEFLAGS width is named on 4.2.1, and a `-j+8` on 4.3, where make keeps the pool](UX-1915-a-gnumakeflags-width-is-named-on-4-2-1-and-a-plus-signed-width-on-4-3-where-make-keeps-the-pool.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1916 | [a make escape in a command-line MAKEFLAGS value is read as a reference](UX-1916-a-make-escape-in-a-command-line-makeflags-value-is-read-as-a-reference.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1917 | [a reference in a -j value position hides a width make resolves from the same argv](UX-1917-a-reference-in-a-j-value-position-hides-a-width-make-resolves-from-the-same-argv.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1918 | [an assignment the classifier cannot read leaves the width it replaced](UX-1918-an-assignment-the-classifier-cannot-read-leaves-the-width-it-replaced.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1919 | [a reference can expand into an option that overrides a literal width](UX-1919-a-reference-can-expand-into-an-option-that-overrides-a-literal-width.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

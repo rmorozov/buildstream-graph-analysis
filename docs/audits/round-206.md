@@ -1,4 +1,4 @@
-# Round 206 - the below-make gate: UX-1853, 1854, 1855, 1857, 1862, 1799, 1912 closed; UX-1797..1798, UX-1853..1859, UX-1910..1911, UX-1914..1915 filed
+# Round 206 - the below-make gate: UX-1853, 1854, 1855, 1857, 1862, 1799, 1912 closed; UX-1797..1798, UX-1853..1859, UX-1910..1911, UX-1914..1919 filed
 
 Run on 2026-12-06 on `round-206`, base `main` `b05a49b2d`, HEAD `3cc4dcb26` at close. One lane of round 206: the
 below-make gate, the wrappers lane, with its PR to follow. The steward sequences the merges: #392, then #380, then this
@@ -11,7 +11,7 @@ path skips the wrapper and stops on `fifo:` (rc 2); that is owned by `UX-1856` (
 
 ```text
 closed        UX-1853 UX-1854 UX-1855 UX-1857 UX-1862 UX-1799 UX-1912 (seven rows; moved by each task's own commit, in closed/0012.md)
-filed         UX-1797 UX-1798 UX-1853..UX-1859 (UX-1856, UX-1858, UX-1859 still open); UX-1910 UX-1911 (breaker's run); UX-1914 (Codex on #392); UX-1915 (brk392g B1)
+filed         UX-1797 UX-1798 UX-1853..UX-1859 (UX-1856, UX-1858, UX-1859 still open); UX-1910 UX-1911 (breaker's run); UX-1914 (Codex on #392); UX-1915 (brk392g B1); UX-1916..1919 (brk392h, Codex on #392)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -50,6 +50,10 @@ makefile, a signal before the first swallow); nothing reproduced.
 - `UX-1911`: a stopped relay gives its tokens back after the pool's refill.
 - `UX-1914`: an unread MAKEFLAGS append leaves the earlier width in the classifier's fold (Codex on #392).
 - `UX-1915`: a GNUMAKEFLAGS width is named on 4.2.1, and `-j+8` on 4.3, where make keeps the pool (brk392g B1).
+- `UX-1916`..`UX-1919`: #392's second classifier attempt (`c4005670`) misread make's escapes (brk392h H1, M1), hid a
+  width the argv resolves (M2), kept a fold an unread assignment replaces (B2, Codex), and missed a reference that
+  expands into an option (Codex). #392 ships main's classifier; both attempts are in
+  `/mnt/project-files/wrappers-lane-206/classifier-from-392/`. brk392h's L1 (`MAKEFLAGS:::=` on 4.3) is `UX-1913`'s shape.
 
 ## Note
 

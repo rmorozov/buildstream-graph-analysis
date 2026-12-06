@@ -1,8 +1,8 @@
 # UX-1930: a pilot has no preflight for the project it will build, only for the pool it is in
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver readiness overview of 2026-12-06 (`/mnt/project-files/backlog-overview-2026-12-06/backlog-overview-jobserver-readiness.md`, pilot step 3) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the jobserver readiness overview of 2026-12-06 (`/mnt/project-files/backlog-overview-2026-12-06/backlog-overview-jobserver-readiness.md`, pilot step 3) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_preflight_names_each_pilot_hazard_once.py`
 
 ## Motivation
 
@@ -115,3 +115,64 @@ Fixing the hazards it names; a project whose commands are generated at build tim
 
 A fixture project with one element per hazard: each named once with its row; a clean fixture: clear, rc 0.
 Mutation: drop one detector (red).
+
+## Outcome (round 208, 2026-12-06) — 🟢 Done
+
+**Premise:** held — nothing read the project before the first capture; the installed `bga doctor` refuses the flag.
+
+### The gap, measured
+
+```text
+$ cd /tmp/brk208-preflight/proj && python3 -m bga.cli doctor . --jobserver -- bst --max-jobs 3 build var.bst
+bga doctor: error: unrecognized arguments: --jobserver -- bst --max-jobs 3 build var.bst
+```
+
+The pilot's list (make by path, `MAKEFLAGS`/`GNUMAKEFLAGS`/`--eval`, own `-jN`, a width past the cap, CPUs, fds,
+memory) was a grep by hand. Attack 10, measured as far as this box goes: no real `bwrap` here (the fake exits 0), so
+no capture ran. `bst show --format %{env}` of a stock `make` element reads `MAKEFLAGS: -j4`; `kind_job_env` hands a
+make-like kind `[("MAKEFLAGS", auth)]` alone, `bwrap_shim.py` emits it as a later `--setenv MAKEFLAGS`, and bwrap's last
+`--setenv` wins outright (`_setenv_value`, UX-846's measurement). The `-j%{max-jobs}` does not survive beside the auth,
+so the exemption stands as the Decision wrote it (a single `-jN`); not confirmed by a capture.
+
+### After
+
+```text
+$ bga doctor . --jobserver -f json -- bst --max-jobs 3 build var.bst mk.bst nj.bst     (brk208 project, bst 2.8.1, fake bwrap)
+warn jobserver-own-width var.bst: a recipe's own make -jN x5 (UX-1797)     ['/usr/bin/make -j3', 'gmake -j7', 'make -j3']
+warn jobserver-abs-make  var.bst: a make by absolute path (version unread) x1 (UX-1856)
+skip jobserver-memory    no --baseline RUN: the memory check needs a baseline's peak
+ok   jobserver-summary   2 hazards named, at max-jobs 3 (the capture's); this is not a clear. Unread: Makefiles and
+     generated code; drivers another program starts ...; counted unread: 1 here-docs, 4 unexpandable words, 1 bmake/xargs
+$ python3 -m pytest -n 0 -q tests/unit/test_the_preflight_names_each_pilot_hazard_once.py   (bst on PATH, live variant)
+40 passed in 1.53s          (39 passed, 1 skipped without bst and bwrap)
+```
+
+`mk.bst` and `nj.bst` (stock make and `notparallel` autotools, `make -j1 install`, `MAKEFLAGS: -j3`) name nothing; `var.bst`'s
+heredoc `make -j9`, `bmake -j5`, `$(command -v make) -j4` and `exec ${MAKE:-make} -j11` are counted unread, never a width.
+
+### Mutations verified red and reverted (9)
+
+| # | mutation | reddened |
+|---|---|---|
+| 1 | drop the GNUMAKEFLAGS environment detector | 2 failed, 37 passed |
+| 2 | drop the GNUMAKEFLAGS recipe detector | 1 failed, 38 passed |
+| 3 | drop the single `-jN` environment exemption | 1 failed, 38 passed |
+| 4 | read an unexpandable word as a width (`-j9`) | 5 failed, 34 passed |
+| 5 | treat `-1` (RLIM_INFINITY) as a number | 1 failed, 38 passed |
+| 6 | drop the unread list from the summary | 2 failed, 37 passed |
+| 7 | read here-doc text as commands | 1 failed, 38 passed |
+| 8 | ignore a public `jobserver-auth` override | 2 failed, 37 passed |
+| 9 | a failed `bst show` reads as an empty project | 1 failed, 38 passed |
+
+The first guard did not discriminate mutation 7: a one-line here-doc body is skipped by the mutated line too; the case
+now has a two-line body (1 failed). The Decision's "read an unexpandable word as unlimited" is equivalent here: a bare
+`-j` is no finding, so the mutation reads it as a digit width instead.
+
+### Deviation from the Required Fix
+
+`%{env}`, not `%{environment}` (bst 2.8.1: `KeyError: 'environment'`); every target by `_cmd_targets`, not the first
+by `_cmd_target`; the file is 422 lines against Size 250; sizes adopted (`--adopt --force`): `bga/cli.py` 4205 -> 4206,
+`tools/bga_doctor.py` 1166 -> 1188, new `tools/jobserver_preflight.py` 422. The peak is the most `MemTotal - MemAvailable`
+over the baseline's host samples. An environment `MAKEFLAGS` that is not a single `-jN` reads as UX-1843 (an empty one as
+a reset), per the Decision, though the make-kind measurement above says the auth replaces it. `bga doctor`'s closing line
+"Everything a capture needs is here." still prints for a hazard-free project, beside the summary's "not a clear".

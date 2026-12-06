@@ -651,7 +651,10 @@ collects them from the source.
 bga doctor                 # the environment
 bga doctor PROJECT_DIR     # and whether this project can be captured
 bga doctor --format json   # findings-style ids per check, for scripting
+bga doctor PROJECT_DIR --jobserver [--baseline RUN] [-- bst GLOBAL-OPTS build TARGET]   # the pilot's preflight
 ```
+
+`--jobserver` (`UX-1930`) reads one `bst show --deps all` over the capture's own `bst` options and target (every element at the default `max-jobs` without `--`) and the host, and names each hazard once per element as `jobserver-*` with the row that owns it and the flag that works around it: a make by absolute path, a `MAKEFLAGS` or `GNUMAKEFLAGS` write, `--eval`, a `-j1` beside `MAKEFLAGS+=`, a recipe's own `make -jN`, a width past the relay's cap; usable CPUs under `max-jobs`, the hard open-file limit under the proxies' fds (a lower bound), and with `--baseline RUN` the memory free against 3x the run's peak, naming which bound won. It takes no token and starts no build, and never says clear: its last line says `no hazard in N elements' command text` and lists what it did not read.
 
 `bga doctor --capture` goes further (`UX-149`): it runs the whole capture
 chain — `bst` → `buildbox-run` → the `$PATH` shim → the rewritten argv →

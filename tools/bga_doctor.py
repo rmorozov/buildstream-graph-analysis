@@ -1149,10 +1149,32 @@ def main(argv: Optional[list[str]] = None) -> int:
         "order. Takes a few seconds and needs a staged runtime; this is the "
         "check to run when a capture fails on a build plain `bst` completes.",
     )
+    parser.add_argument(
+        "--jobserver",
+        action="store_true",
+        help="UX-1930: read the project, not a pool, for what `--jobserver auto` will meet (a make by absolute "
+        "path, a MAKEFLAGS or GNUMAKEFLAGS write, --eval, a recipe's own make -jN, a width past the relay's cap) "
+        "and the host (usable CPUs, open files, memory). Takes `-- bst GLOBAL-OPTS build TARGET` after the "
+        "project to read the capture's own options and target. Starts no build; never answers `clear`.",
+    )
+    parser.add_argument(
+        "--baseline",
+        metavar="RUN",
+        default=None,
+        help="With --jobserver: a captured run directory whose host samples give the peak memory in use.",
+    )
     parser.add_argument("-f", "--format", choices=["text", "json"], default="text")
-    args = parser.parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    capture_cmd = argv[argv.index("--") + 1 :] if "--" in argv else None
+    args = parser.parse_args(argv[: argv.index("--")] if "--" in argv else argv)
 
     checks = run_checks(args.project_dir)
+    if args.jobserver:
+        if not args.project_dir:
+            parser.error("--jobserver reads a project: pass its directory")
+        from .jobserver_preflight import preflight
+
+        checks += preflight(args.project_dir, capture_cmd, args.baseline)
     if args.capture:
         checks += check_capture_chain(args.project_dir)
     if args.format == "json":

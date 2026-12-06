@@ -1,0 +1,273 @@
+"""UX-1930: `bga doctor PROJECT --jobserver` names each hazard of a project once per element, with its row and flag.
+
+One fixture element per hazard (`tests/fixtures/preflight/hazards/`): its `jobserver-*` id once, its row and its
+workaround; an element with a `public: bga: jobserver-auth` override is read as overridden. The clean fixture
+carries no hazard, rc 0, and its summary still lists what was not read. The shell reader: `echo make -j4`,
+`-j$(nproc)`, a here-doc and `sh -c` are no width; `${JOBS}` expands from the element's environment. An
+environment MAKEFLAGS is exempt only as a single `-jN`. A failed `bst show` is FAIL. RLIM_INFINITY is no limit.
+A live `bst show` over stock make, autotools and cmake elements reads clean.
+"""
+
+import json
+import re
+import resource
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+from tools import bga_doctor
+from tools import jobserver_preflight as pre
+
+REPO = Path(__file__).resolve().parents[2]
+FIXTURES = REPO / "tests/fixtures/preflight"
+HOST = {"cpus": 8, "host_cpus": 8, "nofile_hard": 1 << 20, "memory": 64 << 30, "bound_by": "meminfo"}
+EXPECTED = {
+    "abs-make": ("jobserver-abs-make", "UX-1856", "--jobserver-auth-override fd:abs-make.bst"),
+    "makeflags-reset": ("jobserver-makeflags-reset", "UX-1844", "--jobserver-auth-override off:makeflags-reset.bst"),
+    "gnumakeflags": ("jobserver-gnumakeflags", "UX-1845", "--jobserver-auth-override off:gnumakeflags.bst"),
+    "eval": ("jobserver-eval", "UX-1846", "--jobserver-auth-override off:eval.bst"),
+    "j1-append": ("jobserver-j1-append", "UX-1849", "--jobserver-auth-override off:j1-append.bst"),
+    "makeflags-append": ("jobserver-makeflags-append", "UX-1843", "--jobserver-auth-override off:makeflags-append.bst"),
+    "own-width": ("jobserver-own-width", "UX-1797", "--jobserver-subpool ceiling"),
+    "width-cap": ("jobserver-width-cap", "UX-1850", "--jobserver-auth-override off:width-cap.bst"),
+}
+
+
+def fixture_show(project_dir, cmd):
+    """The fixture's elements as `bst show` would give them, read from the YAML as written."""
+    elements = []
+    for path in sorted(Path(project_dir, "elements").glob("*.bst")):
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        elements.append(
+            {
+                "name": path.name,
+                "kind": data["kind"],
+                "config": data.get("config") or {},
+                "env": data.get("environment") or {},
+                "public": yaml.safe_dump(data.get("public") or {}),
+            }
+        )
+    return elements, None
+
+
+def element(commands, env=None, name="e.bst", kind="manual"):
+    return {"name": name, "kind": kind, "config": {"build-commands": commands}, "env": env or {}, "public": "{}"}
+
+
+def run(elements, host=None, cmd=None, baseline=None):
+    return pre.preflight(".", cmd, baseline, show=lambda *_: (elements, None), host=lambda: host or HOST)
+
+
+def ids(checks):
+    return [c["id"] for c in checks if c["id"] in pre.HAZARDS]
+
+
+def test_each_hazard_element_names_its_id_once_with_row_and_flag():
+    checks = pre.preflight(str(FIXTURES / "hazards"), None, show=fixture_show, host=lambda: HOST)
+    for name, (hazard, row, flag) in EXPECTED.items():
+        named = [c for c in checks if c["element"] == f"{name}.bst" and c["id"].startswith("jobserver-")]
+        assert [c["id"] for c in named] == [hazard], name
+        assert row in named[0]["row"] and named[0]["remedy"] == flag, name
+    assert len(ids(checks)) == len(EXPECTED)
+
+
+def test_a_public_override_reads_as_already_overridden_and_names_nothing():
+    checks = pre.preflight(str(FIXTURES / "hazards"), None, show=fixture_show, host=lambda: HOST)
+    named = [c for c in checks if c["element"] == "overridden.bst"]
+    assert [(c["id"], c["status"]) for c in named] == [("jobserver-overridden", "ok")]
+    assert "already overridden" in named[0]["summary"]
+
+
+def test_a_clean_project_has_no_hazard_rc_0_and_the_summary_lists_the_unread(monkeypatch, capsys):
+    checks = pre.preflight(str(FIXTURES / "clean"), None, show=fixture_show, host=lambda: HOST)
+    assert ids(checks) == [] and not [c for c in checks if c["status"] in ("fail", "warn")]
+    summary = checks[-1]
+    assert summary["id"] == "jobserver-summary" and summary["summary"].startswith(
+        "no hazard in 4 elements' command text"
+    )
+    for unread in pre.UNREAD_ALWAYS:
+        assert unread in summary["summary"]
+    assert "not a clear" in summary["summary"]
+    monkeypatch.setattr(bga_doctor, "run_checks", lambda project_dir=None: [])
+    monkeypatch.setattr(pre, "read_show", fixture_show)
+    monkeypatch.setattr(pre, "read_host", lambda: HOST)
+    assert bga_doctor.main([str(FIXTURES / "clean"), "--jobserver", "-f", "json"]) == 0
+    assert "jobserver-summary" in json.loads(capsys.readouterr().out)["checks"][-1]["id"]
+
+
+def test_a_hazard_project_exits_1_only_for_a_fail(monkeypatch, capsys):
+    monkeypatch.setattr(bga_doctor, "run_checks", lambda project_dir=None: [])
+    monkeypatch.setattr(pre, "read_show", fixture_show)
+    monkeypatch.setattr(pre, "read_host", lambda: HOST)
+    assert bga_doctor.main([str(FIXTURES / "hazards"), "--jobserver", "-f", "json"]) == 1
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo make -j4",
+        "make -j$(nproc)",
+        "make -j`nproc`",
+        "make -j $JOBS_UNSET",
+        "sh -c 'make -j4'",
+        "bash -c \"make -j4\"",
+        "cat <<EOF\nmake -j4\nmake -j5\nEOF",
+        "cat <<-'EOF'\n\tmake -j4\n\tEOF",
+        "# make -j4\ntrue",
+        "bmake -j4",
+        "make -j1",
+        "make -j",
+        "make install DESTDIR=/x",
+        "$(command -v make) -j4",
+    ],
+)
+def test_a_make_the_reader_cannot_see_is_no_width(command):
+    assert ids(run([element([command])])) == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "make -j2; make -j3",
+        "if true; then make -j2; fi",
+        "true && make -j2",
+        "env FOO=1 make -j2",
+        "time nice -n 5 make -j2",
+        "exec make -j2",
+        "CC=gcc make \\\n  -j2",
+        "make -j2 2>&1 | tee log",
+        "(cd sub && make -j2)",
+        "for d in a b; do\n  make -j2\ndone",
+    ],
+)
+def test_a_make_in_a_shell_shape_is_read_as_a_width(command):
+    assert ids(run([element([command])])) == ["jobserver-own-width"]
+
+
+def test_a_variable_expands_from_the_elements_own_environment():
+    assert ids(run([element(["make ${JOBS}"], {"JOBS": "-j4"})])) == ["jobserver-own-width"]
+    assert ids(run([element(["make $JOBS"], {"JOBS": "-j4"})])) == ["jobserver-own-width"]
+    assert ids(run([element(["make ${JOBS}"], {})])) == []
+    assert ids(run([element(["make -j${N}"], {"N": "99999999"})])) == ["jobserver-width-cap"]
+
+
+def test_an_unexpandable_word_is_counted_unread_never_a_width():
+    checks = run([element(["make -j$(nproc)", "sh -c 'make -j4'", "cat <<EOF\nx\nEOF", "bmake"])])
+    counted = checks[-1]["summary"].split("counted unread: ")[1]
+    assert counted == "1 here-docs, 1 sh -c, 1 unexpandable words, 1 bmake/xargs"
+
+
+def test_an_environment_makeflags_is_exempt_only_as_a_single_jn():
+    assert ids(run([element([], {"MAKEFLAGS": "-j8"})])) == []
+    assert ids(run([element([], {"MAKEFLAGS": "-j8 -k"})])) == ["jobserver-makeflags-append"]
+    assert ids(run([element([], {"MAKEFLAGS": "-j1 -j8"})])) == ["jobserver-makeflags-append"]
+    assert ids(run([element([], {"MAKEFLAGS": ""})])) == ["jobserver-makeflags-reset"]
+
+
+def test_a_gnumakeflags_in_the_environment_or_a_recipe_is_named():
+    assert ids(run([element([], {"GNUMAKEFLAGS": "-k"})])) == ["jobserver-gnumakeflags"]
+    assert ids(run([element(["GNUMAKEFLAGS=-k make"])])) == ["jobserver-gnumakeflags"]
+    assert ids(run([element(["export MAKEFLAGS=-k"])])) == ["jobserver-makeflags-reset"]
+
+
+def test_a_hazard_in_two_commands_of_one_element_is_one_check():
+    checks = run([element(["make -j2", "make -j3"])])
+    assert ids(checks) == ["jobserver-own-width"] and "x2" in checks[0]["summary"]
+
+
+def test_a_failed_bst_show_is_a_fail_with_its_stderr_never_an_empty_project():
+    done = subprocess.CompletedProcess([], 255, "", "Error instantiating platform: no bwrap")
+    elements, error = pre.read_show(".", ["bst"], run=lambda *a, **k: done)
+    assert elements is None and "no bwrap" in error
+    checks = pre.preflight(".", None, show=lambda *_: (elements, error), host=lambda: HOST)
+    assert [(c["id"], c["status"]) for c in checks] == [("jobserver-show", "fail")] and "no bwrap" in checks[0][
+        "summary"
+    ]
+
+
+def test_the_show_reads_the_captures_own_global_options_and_targets():
+    seen = []
+    done = subprocess.CompletedProcess([], 0, "a.bst\x1fmanual\x1f{}\x1f{}\x1f{}\x1e", "")
+    pre.read_show(
+        ".",
+        ["bst", "--config", "c.conf", "-o", "x", "y", "--max-jobs", "3", "build", "t.bst"],
+        run=lambda argv, **k: seen.append(argv) or done,
+    )
+    assert (
+        seen[0][:9] == ["bst", "--config", "c.conf", "-o", "x", "y", "--max-jobs", "3", "show"]
+        and seen[0][-1] == "t.bst"
+    )
+    checks = run([element([])], cmd=["bst", "--max-jobs", "3", "build", "t.bst"])
+    assert "max-jobs 3 (the capture's)" in checks[-1]["summary"]
+    assert "the default" in run([element([])])[-1]["summary"]
+
+
+def test_an_unlimited_hard_limit_is_silent_and_a_short_one_is_named():
+    unlimited = dict(HOST, nofile_hard=resource.RLIM_INFINITY)
+    assert not [c for c in run([element([])] * 5000, unlimited) if c["id"] == "jobserver-fds"]
+    short = [c for c in run([element([])] * 5000, dict(HOST, nofile_hard=6000)) if c["id"] == "jobserver-fds"]
+    assert [c["status"] for c in short] == ["warn"] and "lower bound" in short[0]["summary"]
+    tiny = [c for c in run([element([])] * 5000, dict(HOST, nofile_hard=100)) if c["id"] == "jobserver-fds"]
+    assert [c["status"] for c in tiny] == ["fail"]
+
+
+def test_fewer_usable_cpus_than_max_jobs_names_the_capacity_flag():
+    named = [c for c in run([element([])], dict(HOST, cpus=2)) if c["id"] == "jobserver-cpus"]
+    assert len(named) == 1 and "--jobserver-capacity" in named[0]["remedy"] and named[0]["row"] == "UX-1662"
+    assert not [c for c in run([element([])]) if c["id"] == "jobserver-cpus"]
+
+
+def test_memory_is_checked_only_against_a_baselines_peak_and_names_its_bound(tmp_path):
+    assert [c["status"] for c in run([element([])]) if c["id"] == "jobserver-memory"] == ["skip"]
+    samples = tmp_path / "host-samples.jsonl"
+    rows = [{"schema": "x", "mem_total_kb": 1000}, {"mem_available_kb": 700}, {"mem_available_kb": 400}]
+    samples.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert pre.baseline_peak(str(run_dir)) == 600 * 1024
+    tight = dict(HOST, memory=1000 * 1024, bound_by="cgroup")
+    [mem] = [c for c in run([element([])], tight, baseline=str(run_dir)) if c["id"] == "jobserver-memory"]
+    assert mem["status"] == "warn" and "own cgroup" in mem["summary"]
+    [fine] = [
+        c
+        for c in run([element([])], dict(HOST, memory=2000 * 1024), baseline=str(run_dir))
+        if c["id"] == "jobserver-memory"
+    ]
+    assert fine["status"] == "ok"
+
+
+def test_every_row_the_findings_name_is_still_open_in_the_readme():
+    readme = (REPO / "docs/backlog/scenarios/README.md").read_text(encoding="utf-8")
+    rows = {row for _, rows, _, _ in pre.HAZARDS.values() for row in rows.split()}
+    assert rows == {
+        "UX-1856",
+        "UX-1844",
+        "UX-1848",
+        "UX-1710",
+        "UX-1845",
+        "UX-1846",
+        "UX-1849",
+        "UX-1843",
+        "UX-1797",
+        "UX-1850",
+    }
+    closed = [row for row in sorted(rows) if not re.search(rf"^\| {row} \|", readme, re.M)]
+    assert closed == [], f"{closed} closed: re-read the preflight's finding for it"
+
+
+@pytest.mark.skipif(
+    not (shutil.which("bst") and shutil.which("bwrap")),
+    reason="the preflight's live bst show needs bst, bwrap and buildstream-plugins",
+)
+def test_a_live_bst_show_over_stock_make_autotools_and_cmake_reads_clean():
+    checks = pre.preflight(
+        str(FIXTURES / "clean"), ["bst", "build", "make.bst", "autotools.bst", "cmake.bst"], host=lambda: HOST
+    )
+    if checks[0]["id"] == "jobserver-show" and "plugin" in checks[0]["summary"].lower():
+        pytest.skip("the preflight's live bst show needs bst, bwrap and buildstream-plugins")
+    assert [c for c in checks if c["status"] in ("fail", "warn")] == []
+    assert checks[-1]["summary"].startswith("no hazard in 4 elements' command text")

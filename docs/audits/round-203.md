@@ -9,9 +9,9 @@ naming `03327d6b` as their record, and the rewrite is `UX-1851`. The escape clas
 stayed. The sections below describe the rewrite as measured at `03327d6b`.
 
 ```text
-closed        UX-1845 (the classifier)
+closed        UX-1845 (the classifier); UX-1852 (a dropped MAKEFLAGS -j is `-` where it stood, on main's wrapper)
 reopened      UX-1710 UX-1711 UX-1712 UX-1713 UX-1714 UX-1847 (the wrapper rewrite, UX-1851)
-filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1848 UX-1849 UX-1850 UX-1851 UX-1852; UX-1790..UX-1795, architecture review 47
+filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1848 UX-1849 UX-1850 UX-1851 UX-1852 (closed); UX-1790..UX-1795, architecture review 47
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 

@@ -1030,7 +1030,7 @@ bga_make_refs() {
 
 bga_make_walk() {
     local LC_ALL=C
-    bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=0 bga_rn=0
+    bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=0
     shift
     for arg do
         i=$((i + 1))
@@ -1082,7 +1082,7 @@ bga_make_rest() {
 # bga_make_mf <word> <i>: a command-line `MAKEFLAGS=`, `+=`, `:=`, `::=` or `:::=` (UX-1632), bga_do `a` when it is
 # one. Its value is decoded as make 4.4.1 decodes MAKEFLAGS: split on blanks, a first word with no `-` and no `=`
 # read as `-word`, a refused -j skipped, `--` ending it; `+=` reads on from the words before it. The width read goes
-# to bga_fw (bga_fwant `j` for a bare -j last), and the word less its -j to bga_mfa_<i>.
+# to bga_fw (bga_fwant `j` for a bare -j last), and the word with each -j substituted to bga_mfa_<i> (UX-1852).
 bga_make_mf() {
     case $1 in MAKEFLAGS[=+:\ \	]* | [\ \	]*MAKEFLAGS*) ;; *) return 0 ;; esac
     bga_r=${1#"${1%%[!\ \	]*}"}
@@ -1100,9 +1100,9 @@ bga_make_mf() {
     bga_r=${bga_r#"$bga_op"}
     bga_r=${bga_r#"${bga_r%%[!\ \	]*}"}
     bga_s1=$bga_mw bga_s2=$bga_want bga_s3=$i bga_s4=$1 bga_s5=$2
-    if [ "$bga_op" != += ]; then bga_fw= bga_fwant= bga_fend= bga_fn=0 bga_rn=0; fi
+    if [ "$bga_op" != += ]; then bga_fw= bga_fwant= bga_fend= bga_fn=0; fi
     # `--` ends one assignment's words, not the next one's (make 4.4.1, measured).
-    bga_fset=1 bga_kept= bga_drop= bga_fend= bga_sep=
+    bga_fset=1 bga_kept= bga_drop= bga_fend= bga_sep= bga_lead=
     bga_buf_new
     bga_ifs_keep
     bga_glob=+f
@@ -1114,7 +1114,7 @@ bga_make_mf() {
     set "$bga_glob"
     # make reads the first word of the whole value so, whichever assignment brought it.
     if [ "$#" -gt 0 ] && [ "${bga_fn:-0}" = 0 ]; then
-        case $1 in -* | *=*) ;; *) bga_first=-$1; shift; set -- "$bga_first" "$@" ;; esac
+        case $1 in -* | *=*) ;; *) bga_first=-$1; shift; set -- "$bga_first" "$@"; bga_lead=1 ;; esac
     fi
     bga_fn=$((${bga_fn:-0} + $#))
     bga_mw=$bga_fw bga_want=$bga_fwant
@@ -1123,25 +1123,27 @@ bga_make_mf() {
         # A bare -j before a word that is not its value is unlimited, whatever that word then is.
         case $bga_want:$bga_v in j:*[!0-9]*) bga_fw=unlimited ;; esac
         bga_make_word "$bga_v"
+        bga_out=$bga_v
         case $bga_do in
-            end) bga_fend=1; bga_keep "$bga_v" ;;
-            bad) bga_mw=$bga_fw; bga_keep "$bga_v" ;;
-            k) bga_keep "$bga_v" ;;
-            r) bga_drop=1; bga_keep "${bga_v%%j*}" ;;
-            d) bga_drop=1 ;;
+            end) bga_fend=1 ;;
+            bad) bga_mw=$bga_fw ;;
+            # UX-1852: each -j token is `-` where it stood, a cluster less its j<value>: no word moves.
+            d) bga_drop=1 bga_out=- ;;
+            r) bga_drop=1 bga_out=${bga_v%%j*} ;;
         esac
+        # The first word's `-` was make's reading, which comes after expansion: never the word's (`$(J)` stays).
+        if [ -n "$bga_lead" ]; then
+            bga_lead=
+            [ "$bga_out" = - ] || bga_out=${bga_out#-}
+        fi
+        bga_keep "$bga_out"
         bga_fw=$bga_mw
     done
     bga_buf_end
     bga_kept=$bga_bo
     bga_fwant=$bga_want
-    # A -j dropped from the front would make the next word first, read as switches (`-j8 n` as `-n`): a lone `-` leads.
-    case ${bga_rn:-0}:$bga_kept in 0:-* | 0:*=* | 0:) ;; 0:*) bga_drop=1 bga_kept="- $bga_kept" ;; esac
-    if [ -n "$bga_kept" ]; then bga_rn=$((${bga_rn:-0} + 1)); fi
     if [ -n "$bga_drop" ]; then eval "bga_mfa_$bga_s5=\"MAKEFLAGS\$bga_op\$bga_kept\""; else eval "bga_mfa_$bga_s5=\$bga_s4"; fi
     bga_mw=$bga_s1 bga_want=$bga_s2 i=$bga_s3 bga_do=a
-    # make 4.4.1 segfaults on an empty `MAKEFLAGS+=` (rc 139, measured): an append left empty is not passed.
-    if [ -n "$bga_drop" ] && [ "$bga_op" = += ] && [ -z "$bga_kept" ]; then bga_do=d; fi
 }
 
 # bga_keep <word>: a kept word, after a blank from the second on.

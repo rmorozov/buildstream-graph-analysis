@@ -1,6 +1,6 @@
 # UX-1953: the namespace and time-namespace guards skip on a runner that refuses unshare, with nothing said
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-208 verifier on UX-1864 (5da887cea), 2026-12-06 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-210 verifier on UX-1864 (5da887cea), 2026-12-06 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

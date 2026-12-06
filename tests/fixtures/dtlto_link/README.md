@@ -2,7 +2,7 @@
 
 Three Plane 2 trace logs of the 12-module ThinLTO fixture of `tests/dtlto_arms.py` (100 functions a
 module, `-O2 -ffreestanding -flto=thin`), linked `-shared` under GNU make 4.4.1 `-j4`, re-recorded
-2026-12-06 (round 208, again after UX-1860's review fix: a hook END carries no `exit=`) by [`capture.py`](capture.py) in the cloud container (4 vCPU) with this tree's hook
+2026-12-06 (round 210, again after UX-1860's review fix: a hook END carries no `exit=`) by [`capture.py`](capture.py) in the cloud container (4 vCPU) with this tree's hook
 preloaded and pinned lld and clang 22.1.8 (`UX-1658`):
 
 | file | the link | what it holds |

@@ -31,7 +31,7 @@ The breaker's `r7_reaper_pid_reuse.sh` shape as a trace: two open records. Mutat
 
 ## Decision
 
-Architect, round 208 (2026-12-06), one identity for UX-1860/1861/1864/1865; revised the same day to absorb the breaker's `## Attacks` (rejections in Rejected).
+Architect, round 210 (2026-12-06), one identity for UX-1860/1861/1864/1865; revised the same day to absorb the breaker's `## Attacks` (rejections in Rejected).
 
 ```text
 Route:     One identity, `start=`: field 22 of /proc/<pid>/stat, parsed after the last `)` with strtoull into uint64_t, less /proc/self/timens_offsets' boottime x 100 (UX-1534's unit, as `_common.sh`); a sub-tick offset or any failed parse writes no start=, never 0. The hook reads it once in its constructor (raw syscalls, errno kept, only when BST_TRACE_LOG is set) and writes it last among the words of both write_trace_line heads, the UX-1564 cut path included.
@@ -69,7 +69,7 @@ Breaker design pass, 2026-12-06 (probes in /tmp/claude-0/ux1904-design/; R = rep
 - **Low** — back-compat: examples/01, examples/06 and the dtlto fixtures pair record for record as on the base.
 - **Low, R** — SIGCHLD under `SIG_IGN` makes waitid ECHILD; token main's `SIG_DFL` (1493) holds. Guard: a token exec'd with SIGCHLD ignored still writes its reap END.
 
-## Outcome (round 208, 2026-12-06) — 🟢 Done
+## Outcome (round 210, 2026-12-06) — 🟢 Done
 
 **Premise:** held - a reap END closed two processes' STARTs as one record, 1.125 s across both.
 

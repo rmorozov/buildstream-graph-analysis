@@ -1,6 +1,6 @@
 # UX-1952: a wrapped lld that leaves by _exit keeps no exit status
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-208 architect's revision of `UX-1860` after breaker pass 1, 2026-12-06 | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-210 architect's revision of `UX-1860` after breaker pass 1, 2026-12-06 | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

@@ -1,6 +1,6 @@
 # UX-1950: a signal after bga-token's own END on a failed exec writes exit=127 where the kernel says signal
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-208 verifier on UX-1861 (0ced25a35), 2026-12-06 (scratchpad probe_sig.sh) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the round-210 verifier on UX-1861 (0ced25a35), 2026-12-06 (scratchpad probe_sig.sh) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

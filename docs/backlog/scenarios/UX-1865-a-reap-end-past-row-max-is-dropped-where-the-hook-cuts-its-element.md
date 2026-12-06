@@ -29,7 +29,7 @@ An 8150-byte element: the child closed by reap. Mutation: the cut removed (open)
 
 ## Decision
 
-Architect, round 208 (2026-12-06), one identity for UX-1860/1861/1864/1865; revised the same day to absorb the breaker's `## Attacks` (rejections in Rejected).
+Architect, round 210 (2026-12-06), one identity for UX-1860/1861/1864/1865; revised the same day to absorb the breaker's `## Attacks` (rejections in Rejected).
 
 ```text
 Route:     `trace_end` (the reap END and the self END) cuts the way the hook's UX-1564 head does once a line passes ROW_MAX. It always keeps the fixed head, the words (`src= exit= start=`) and ` argv=unread cmd=\n`, then the invocation up to the room left, then the element up to what remains. It never refuses a line.

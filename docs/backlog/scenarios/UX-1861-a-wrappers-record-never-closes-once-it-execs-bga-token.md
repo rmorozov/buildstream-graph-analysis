@@ -33,7 +33,7 @@ The children's records (`UX-1658`).
 
 ## Decision
 
-Architect, round 208 (2026-12-06), one identity for UX-1860/1861/1864/1865; revised the same day to absorb the breaker's `## Attacks` (rejections in Rejected).
+Architect, round 210 (2026-12-06), one identity for UX-1860/1861/1864/1865; revised the same day to absorb the breaker's `## Attacks` (rejections in Rejected).
 
 ```text
 Route:     bga-token writes its own pid's END on main's return (main becomes a `dispatch` it calls) and in `reraise` before the kill: `src=self`, `start=` from /proc/self (the wrapper START's value: exec keeps it), `exit=` its code or `signal:N`, through UX-1864's `trace_end`. as_main (913) and relay_uncapped (653) exec in place, so on success the pid's END is the next image's; they return only with 127, and main's return writes the self END then alone.
@@ -59,7 +59,7 @@ Breaker design pass, 2026-12-06 (probes in /tmp/claude-0/ux1904-design/; R = rep
 - **Low, r** — `as_main` (913) and `relay_uncapped` (653) exec in place: the self END only on their 127 return. Guard: `bga-token relay` with no jobserver leaves no self END.
 - **Low** — guard text: a SIGKILLed token's record stays open only "with no outer token".
 
-## Outcome (round 208, 2026-12-06)
+## Outcome (round 210, 2026-12-06)
 
 ### The gap, measured
 
@@ -96,4 +96,4 @@ session's); its pinned projection digest is unchanged, as the fixture carries no
 | M4 | a self END written on `dispatch`'s entry (before the hold) | 8 failed: incl. the SIGKILLed token and the relay exec |
 | M5 | `reraise` writes no self END | 1 failed: the caught-SIGTERM test |
 
-Re-recorded (round 208, `capture.py`): `pin.trace` 13 records, 0 open, the wrapper's own END `src=self exit=0` and the lld link closed by its own END (exit "0", was `src=reap`), serial owner the link, peak 1 over 2 work processes (the link and its 0 s `--help` probe, no longer open); `dtlto.trace` 29 records, 0 open, owner the link, peak 4. Both read through `load_records` and `compute_per_element_parallelism`.
+Re-recorded (round 210, `capture.py`): `pin.trace` 13 records, 0 open, the wrapper's own END `src=self exit=0` and the lld link closed by its own END (exit "0", was `src=reap`), serial owner the link, peak 1 over 2 work processes (the link and its 0 s `--help` probe, no longer open); `dtlto.trace` 29 records, 0 open, owner the link, peak 4. Both read through `load_records` and `compute_per_element_parallelism`.

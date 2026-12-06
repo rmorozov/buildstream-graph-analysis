@@ -58,6 +58,10 @@ makefile, a signal before the first swallow); nothing reproduced.
 
 ## Note
 
+CI's `ubuntu-latest` is now `ubuntu-26.04` (image 20261129.15.1), whose `/usr/bin/make` is 4.4.1: the three guards
+that took the host's make as 4.3 (UX-1854, UX-1855, UX-1857) redded 23 tests and errored 58 on `8f686fa6`. They now
+stage a pinned make 4.3 (`jobserver_peak.MAKE_43`, nixos-22.05, glibc 2.34) as they stage 4.2.1 and 4.4.1.
+
 `make push-check`'s touching selector does not pick `tests/unit/test_no_round_number_is_in_code.py` for a
 `tools/native_trace/pool_escapes.py` diff, so a round number in its comments reds only on CI (seen on #392).
 

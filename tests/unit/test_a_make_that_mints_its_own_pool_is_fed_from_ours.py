@@ -34,6 +34,7 @@ pytestmark = pytest.mark.timeout(300)
 STAGED = {
     "4.4.1": lambda: compat_clients.PINS["make"][0],
     "4.2.1": lambda: nix_store_fetch.PINS["x86_64"]["paths"]["make-4.2"]["store_path"],
+    "4.3": lambda: jobserver_peak.MAKE_43,
 }
 JOB = 'echo "$$(date +%s.%N) +1" >> $(LOG); sleep 0.4; echo "$$(date +%s.%N) -1" >> $(LOG)'
 # (make, cell, the inner make's arguments, the inner Makefile's first lines): every spelling plain peaks at 8 on.
@@ -82,19 +83,14 @@ def makes(tmp_path_factory):
         if version in staged:
             return staged[version]
         out = tmp_path_factory.mktemp(f"make-{version}")
-        if version == "4.3":
-            banner = subprocess.run(["/usr/bin/make", "--version"], capture_output=True, text=True).stdout
-            assert banner.startswith("GNU Make 4.3"), banner
-            (out / "make").symlink_to("/usr/bin/make")
-        else:
-            saved = compat_clients.PINS["make"]
-            compat_clients.PINS["make"] = (STAGED[version](), "bin/make")
-            try:
-                shim = jobserver_peak.client("make")
-            finally:
-                compat_clients.PINS["make"] = saved
-            (out / "make").write_text(pathlib.Path(shim).read_text().replace('--argv0 "$0"', "--argv0 make"))
-            (out / "make").chmod(0o755)
+        saved = compat_clients.PINS["make"]
+        compat_clients.PINS["make"] = (STAGED[version](), "bin/make")
+        try:
+            shim = jobserver_peak.client("make")
+        finally:
+            compat_clients.PINS["make"] = saved
+        (out / "make").write_text(pathlib.Path(shim).read_text().replace('--argv0 "$0"', "--argv0 make"))
+        (out / "make").chmod(0o755)
         staged[version] = out
         return out
 

@@ -88,17 +88,15 @@ def helper():
 
 @pytest.fixture(scope="module")
 def makes(tmp_path_factory):
-    """{version: a directory whose `make` is that version}: /usr/bin/make is 4.3; 4.4.1 is the staged pin's shim."""
-    banner = subprocess.run(["/usr/bin/make", "--version"], capture_output=True, text=True).stdout
-    assert banner.startswith("GNU Make 4.3"), banner
-    out = tmp_path_factory.mktemp("make-4.4.1")
-    shim = pathlib.Path(jobserver_peak.client("make"))
-    assert compat_clients.PINS["make"][0] in shim.read_text(), shim
-    (out / "make").write_text(shim.read_text().replace('--argv0 "$0"', "--argv0 make"))
-    (out / "make").chmod(0o755)
-    four3 = tmp_path_factory.mktemp("make-4.3")
-    (four3 / "make").symlink_to("/usr/bin/make")
-    return {"4.3": four3, "4.4.1": out}
+    """{version: a directory whose `make` is that version}: each a staged pin's shim, argv[0] `make`."""
+    dirs = {}
+    for version, store in (("4.3", jobserver_peak.MAKE_43), ("4.4.1", compat_clients.PINS["make"][0])):
+        shim = pathlib.Path(jobserver_peak.pinned_make(store))
+        assert store in shim.read_text(), shim
+        dirs[version] = tmp_path_factory.mktemp(f"make-{version}")
+        (dirs[version] / "make").write_text(shim.read_text().replace('--argv0 "$0"', "--argv0 make"))
+        (dirs[version] / "make").chmod(0o755)
+    return dirs
 
 
 def _readable(fd):

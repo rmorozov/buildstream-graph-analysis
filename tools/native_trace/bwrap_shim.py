@@ -272,6 +272,7 @@ def extract_element_project(opts: list[str]) -> Optional[str]:
 # >>> shim_policy: `write_bwrap_shim` splices tools/jobserver/shim_policy.py's source over these lines (UX-1519)
 from ..jobserver.shim_policy import (
     _AUTH_OVERRIDE_STYLES,
+    _AUTO_FIFO_POLICIES,
     _COMPILER_SAFE_POLICIES,
     _FD_DIRECT_POLICIES,
     _MAKE_CONSUMER_POLICIES,
@@ -284,6 +285,7 @@ from ..jobserver.shim_policy import (
     compiler_safe_auth,
     jobserver_decision,
     kind_job_env,
+    make_fifo_auth,
     ninja_is_client,
     parse_element_max_jobs,
     recipe_promise,
@@ -594,9 +596,10 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
 
     UX-913: a `_FD_DIRECT_POLICIES` policy keeps its auth where the
     scrub would have dropped it - `make` is a direct child and the raw
-    fd is valid for it.
+    fd is valid for it. UX-1862: under `auto` an `_AUTO_FIFO_POLICIES` policy gets `make_fifo_auth` instead.
     """
-    if policy not in _COMPILER_SAFE_POLICIES or "fifo:" in auth_value:
+    auto_fifo = policy in _AUTO_FIFO_POLICIES and os.environ.get("BST_TRACE_JOBSERVER_AUTH_REQUESTED") == "auto"
+    if (policy not in _COMPILER_SAFE_POLICIES and not auto_fifo) or "fifo:" in auth_value:
         return auth_value
     pool = ctx["pool"]
     real_bwrap = ctx.get("real_bwrap")
@@ -606,6 +609,8 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
     sandbox_fifo_path = _sandbox_fifo_path(ctx["bind_src"], ctx["bind_dst"], host_fifo)
     cache_path = _make_probe_cache_path(os.environ.get("BST_TRACE_JOBSERVER"), ctx.get("element"))
     probe = probe_make(real_bwrap, opts, cache_path)
+    if auto_fifo:
+        return make_fifo_auth(auth_value, sandbox_fifo_path, probe.get("version"))
     make_below_44 = bool(probe.get("available")) and style_for_make_version(probe.get("version")) == "fd"
     safe = compiler_safe_auth(auth_value, sandbox_fifo_path, make_below_44)
     if safe is None and policy in _FD_DIRECT_POLICIES:

@@ -23,6 +23,11 @@ The shim's `LD_PRELOAD` becomes `hook.so jsgate.so` under `--jobserver` only. `p
 an attached relay's rows, or by its START argv, as inside the pool at that `width`. `jobserver.md` and the protocol's
 "Pool escapes" lose "a Makefile's `MAKEFLAGS += -jN` is still an escape". Closes `UX-1846` and `UX-1848`.
 
+`UX-1799`'s residual lands here too: a make before 4.4 exec'd by absolute path under a make 4.4 parent skips the PATH
+wrapper and stops on the inherited `fifo:` (rc 2). jsgate's constructor already reopens the auth before `main`, so for
+a make that reads no `fifo:` it rewrites MAKEFLAGS to an fd pair on the same FIFO. A static make loads no preload and
+stays a residual.
+
 ## Out of Scope
 
 The win's measurement (`UX-1858`).

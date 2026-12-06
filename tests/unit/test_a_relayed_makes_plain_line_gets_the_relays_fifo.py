@@ -5,7 +5,7 @@ case on a private TMPDIR holding a blank and a `$`, left empty. make 4.4.1 `-j4 
 wrapped link on a plain line runs wider than 1, eight of them peak at most 4, the vault gets its bytes back. make 4.3
 gets the R,W pair and ends 0. The relay SIGKILLed mid-build: a late `setsid $(MAKE) &` ends 0 inside 10 s, at most
 the pool wide. A close_fds child's make 4.4 runs -j1 and ends 0. `check` trusts a `/proc/self/fd/N` auth only as
-the pipe `BGA_TOKEN_RELAY` names.
+the pipe `BGA_TOKEN_RELAY` names. A recipe clearing O_NONBLOCK on fd N leaves the relay draining and the books whole.
 """
 
 import os
@@ -97,6 +97,25 @@ def test_make_43_gets_the_pair_and_ends_0(tmp_path, helper, make43):  # noqa: F8
     peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
     assert running == 0 and len(widths) == 4 and peak <= POOL, (peak, proc.stderr)
     assert sorted(vault) == sorted(ceiling.SEED), vault
+
+
+def test_a_recipe_that_clears_o_nonblock_on_fd_n_leaves_the_relays_reads_alone(tmp_path, helper, make44):  # noqa: F811
+    work, fd, env, fds, tmp = _setup(tmp_path, helper, make44)
+    clear = f"{sys.executable} -c 'import fcntl; fcntl.fcntl(700, fcntl.F_SETFL, 0)'"
+    (work / "Makefile").write_text(f"all: a t0 t1\na:\n\t{clear}\nt0 t1:\n\tld.lld\n.PHONY: all a t0 t1\n")
+    try:
+        proc = subprocess.run(
+            ["make", "-C", "work", "-j4"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30
+        )
+        vault = os.read(fd, 64) if ceiling._readable(fd) else b""
+    finally:
+        subprocess.run(["pkill", "-KILL", "-f", str(work)], check=False)
+        os.close(fd)
+    assert proc.returncode == 0, proc.stderr
+    assert sorted(vault) == sorted(ceiling.SEED), vault
+    peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
+    assert running == 0 and len(widths) == 2 and peak <= POOL, (peak, proc.stderr)
+    assert list(tmp.iterdir()) == []
 
 
 def test_a_late_make_after_a_sigkilled_relay_ends_inside_the_pool(tmp_path, helper, make44):  # noqa: F811

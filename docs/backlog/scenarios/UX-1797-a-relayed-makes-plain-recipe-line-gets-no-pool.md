@@ -155,7 +155,7 @@ RLIMIT_NOFILE 512: rc 0, the pair, "the sub-pool cannot be offered as fifo (Inva
 |---|---|---|
 | 1 | the relay hands the R,W pair (`if (0 && sub >= 0)`) | 4 of 10: `plain_line_link_runs_wide[fifo/fd-1/8]` |
 | 2 | FD_CLOEXEC not cleared on N | the same 4 of 10 (make: ENOENT, -j1) |
-| 3 | N a dup of `p[0]`, not `own` | **0 — survives**, see deviations |
+| 3 | N a dup of `p[0]`, not `own` | 0: equivalent (see deviations); superseded by the hold below |
 | 4 | the wrapper always passes `--style fifo` | `make_43_gets_the_pair_and_ends_0` (make 4.3 rc 2) |
 | 5 | no dev:ino compare with `BGA_TOKEN_RELAY` | `check_trusts_..._relays_pipe[another]` |
 | 6 | `abort()` where a refused dup falls back | `refused_dup_falls_back...`, `subpool_dup_keeps_the_books[EMFILE]` |
@@ -164,10 +164,31 @@ RLIMIT_NOFILE 512: rc 0, the pair, "the sub-pool cannot be offered as fifo (Inva
 
 Mutation 3 is equivalent: an anonymous pipe reopened through `/proc` never waits for a partner (`fs/pipe.c`
 `fifo_open` skips `wait_for_partner` when `is_pipe`); measured, `os.open("/proc/self/fd/R", O_RDONLY)` with every
-write end closed returns in 0.0000 s. The Proof's "will the open block?" holds for any description of N; `own` kept.
+write end closed returns in 0.0000 s. The Proof's "will the open block?" holds for any description of N; superseded below.
 The relay closes its R,W pair once N exists, so the child holds N alone. `token_fault` labels the dup but not
 openat by path: no procfd step opens a path, and an `openat vault` label would move every `begin=" vault"` walk.
 A `/proc/self/fd/` auth naming another pipe reads `unrelated pipe pair` (no new verdict, so no doctor row).
 Undeclared surfaces: none beyond Files; `dev_sizes.py --check` ok, nothing adopted. `dev_touching.py` selected the
 whole suite: 145 failed / 1405 errors are Chrome ports, a missing `tests/ci_reference.json`, and four jobserver
 files red at base too (doctor, refused release row, pool fds, report-step fifos), rerun with base `token.c`.
+
+### Verifier hold (opus, on e35a36f53): N shared `own`'s description
+
+Gap: a recipe clearing O_NONBLOCK on fd 700 beside two links (make 4.4.1 -j4) made the relay's reads blocking;
+its exit drain never ended: timeout at 30 s twice, 2 of 3 tokens lost (vault b'c'). Fix: N is a fresh
+`O_RDWR` open of the pipe, dup'd to >= 700 and closed; the relay never reads or writes it, and `own` stays
+O_CLOEXEC, so no descendant holds the relay's description. Guard:
+`test_a_recipe_that_clears_o_nonblock_on_fd_n_leaves_the_relays_reads_alone` (rc 0 inside 30 s, vault back,
+peak <= 4). A recipe *setting* O_NONBLOCK on N is not run: `own` is already non-blocking, so it changes nothing.
+
+| # | mutation | reddened |
+|---|---|---|
+| 7 | N a dup of `own` (e35a36f53's route) | `clears_o_nonblock...` (1 of 14 run; 35.2 s) |
+| 8 | N a dup of `p[0]` | 0 of 14: equally correct (no descendant reaches `own`); the fresh O_RDWR kept, a writer for any holder |
+
+Mutations 1, 2, 4, 5, 6 rerun on the fix: 4, 5, 1, 1, 2 red. Close: the new guard, the ceiling file and the
+UX-1799 file, `369 passed in 340.44s`; `make lint` clean.
+
+Restores: the relay's reads are its own: no descendant can change how they block, so its drain ends and the
+books close (bytes read == given back + open acquire rows). `fifo:/dev/fd/N` skips the client's dev:ino compare
+(only `/proc/self/fd/` is compared); the relay never writes that spelling.

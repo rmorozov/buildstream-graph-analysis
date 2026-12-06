@@ -729,11 +729,15 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             r.own = -1;
         }
     }
-    if (r.own >= 0 && fifo) { /* UX-1797: an fd every descendant inherits, the O_RDWR description: no opener blocks */
-        sub = fcntl(r.own, F_DUPFD_CLOEXEC, SUBPOOL_FD);
+    if (r.own >= 0 && fifo) { /* UX-1797: an fd every descendant inherits; a description the relay never uses */
+        int fresh = open(fdpath, O_RDWR | O_CLOEXEC), err = errno;
+        sub = fresh >= 0 ? fcntl(fresh, F_DUPFD_CLOEXEC, SUBPOOL_FD) : -1;
+        err = fresh >= 0 ? errno : err;
+        if (fresh >= 0)
+            close(fresh);
         if (sub < 0)
             say("bga: %s: the sub-pool cannot be offered as fifo (%s): make's plain lines run at width 1\n", g_tool,
-                strerror(errno));
+                strerror(err));
         else {
             close(p[0]);
             close(p[1]);

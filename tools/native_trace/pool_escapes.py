@@ -132,6 +132,8 @@ def _cluster(rest: str, following: str, at: int, found: str):
 _ASSIGNED = re.compile(r"\s*((?:GNU)?MAKEFLAGS)(?:[ \t]\s*)?(:::=|::=|:=|\+=|\?=|!=|=)\s*(.*)", re.S | re.A)
 #: `_assignment`'s and `jobs_word`'s answer for an assignment make expands or runs (UX-1711): its width is unknown.
 UNREAD = "?"
+#: A make reference or a backslash escape inside a command-line value: `$(N)`, `${N}`, `$N`, `\\x`.
+_REFERENCE = re.compile(r"\$(?:\([^)]*\)?|\{[^}]*\}?|.?)|\\.?", re.S)
 
 
 def _assignment(word: str):
@@ -142,13 +144,11 @@ def _assignment(word: str):
     hit = _ASSIGNED.fullmatch(word)
     if not hit or (hit[2] == "?=" and hit[1] == "MAKEFLAGS"):
         return None
-    if hit[2] == "!=":
-        return UNREAD
+    if hit[2] == "!=" or (hit[1], hit[2]) == ("GNUMAKEFLAGS", ":::="):
+        return UNREAD  # `:::=` is a goal before make 4.4: unknown here
     words = [w for w in re.split("[ \t]+", hit[3]) if w]
-    if re.search(r"[$\\\\]", hit[3]):
-        # Unread only where it sets anything (UX-1845); a literal -j still read, but an append kept as written.
-        return hit[1], hit[2], UNREAD if hit[2] == "+=" else [*words, UNREAD]
-    return hit[1], hit[2], words
+    # make reads a blank after the last word as one more, empty, word: a bare -j's argument
+    return hit[1], hit[2], words + [""] if words and hit[3][-1:] in (" ", "\t") else words
 
 
 def jobs_word(args: list, inherited: bool = True, relay: bool = False) -> str:
@@ -158,8 +158,9 @@ def jobs_word(args: list, inherited: bool = True, relay: bool = False) -> str:
     2^64-1); one make refuses (empty, 0, no number) ends the read, as written. With no option's -j, a command-line
     MAKEFLAGS assignment's, else GNUMAKEFLAGS' (UX-1632, UX-1710): each value split on blanks, a fold's first word with
     no `-` and no `=` read as `-word`, `+=` reading on from the words before it (from `inherited` flags for MAKEFLAGS),
-    a refused -j skipped, GNUMAKEFLAGS' `?=` read as setting it. One `_assignment` cannot read makes '' `UNREAD`:
-    unknown, never an escape. `relay`: the width the wrapper relays at instead (`_wrapper_word`)."""
+    a refused -j skipped, a reference read as a word unless its expansion moves the width. `UNREAD` (unknown, never an
+    escape) where it does, or where only an assignment `_assignment` cannot read was met. `relay`: the width the
+    wrapper relays at instead (`_wrapper_word`)."""
     if relay:
         return _wrapper_word(args)
     found, refused, assigned = _read(args, True)
@@ -173,23 +174,31 @@ def jobs_word(args: list, inherited: bool = True, relay: bool = False) -> str:
         if not isinstance(hit, tuple):
             continue
         name, op, value = hit
-        if value == UNREAD:
-            unread = True
+        if op == "?=":
+            unread = unread or folds[name] is None  # sets only where neither argv nor the environment did
             continue
-        if value and value[-1] == UNREAD:
-            unread, value = True, value[:-1]
         fold = folds[name]
         if fold is None:
             fold = ["-k"] if inherited and name == "MAKEFLAGS" else []  # a word the inherited flags hold
+        fold = fold[:-1] if fold[-1:] == [""] else fold  # an append's blank closes no word
         prior = fold if op == "+=" else []  # any word before, `--` too, keeps the value's first word as written
         # GNUMAKEFLAGS' `+=` reads on past an earlier `--`; MAKEFLAGS' starts afresh (make 4.4.1, measured).
         fold = (fold if name == "GNUMAKEFLAGS" or "--" not in fold else fold[: fold.index("--")]) if op == "+=" else []
         if not prior and value and not (value[0][0] == "-" or "=" in value[0]):
             value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
         folds[name] = fold + value
-    reads = [_read(fold, False)[0] for fold in folds.values() if fold is not None]
-    result = found or next((read for read in reads if read), "")
-    return UNREAD if unread and not result else result
+    return found or _folds_width([fold for fold in folds.values() if fold is not None], unread)
+
+
+def _folds_width(folds: list, unread: bool) -> str:
+    """The first fold's width that reads one; a reference unknown only where its expansion moves the width."""
+    for fold in folds:
+        one, two = (_read([_REFERENCE.sub(digit, word) for word in fold], False)[0] for digit in "12")
+        if one != two or not one and any(_REFERENCE.search(word) for word in fold):
+            return UNREAD  # moved by a reference, or none but a reference could supply one
+        if one:
+            return one
+    return UNREAD if unread else ""
 
 
 #: UX-1632: the assignment `bga_make_scan` reads (`?=`, `!=` and GNUMAKEFLAGS not); its rewrite is UX-1851's.

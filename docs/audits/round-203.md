@@ -9,7 +9,13 @@ naming `03327d6b` as their record, and the rewrite is `UX-1851`. The escape clas
 stayed. The sections below describe the rewrite as measured at `03327d6b`. The steward's breaker brk392f on `a5bdbe9d`
 (2026-12-06) found the classifier's UNREAD rule named no command-line MAKEFLAGS width (C1, C1b) and UX-1852's fix
 peaked 8 under 4 (E1, X1); both went back to main's behaviour, UX-1852 is open again with the attempt noted, and the
-classifier's 4.2.1 false rows are `UX-1913`. `make push-check`'s touching selector does not pick
+classifier's 4.2.1 false rows are `UX-1913`. brk392g on `9ba153e7` found an append holding `$` dropped whole (A1, High: a literal -j8 make
+resets on unnamed, peak 8 under 4; A2 the wrong width), and GNUMAKEFLAGS rows where make keeps the pool (B1). Ruslan
+chose one bounded fix: `jobs_word` now reads a fold under two expansions of its references and is unknown only where
+they disagree, or where nothing but a reference could supply a width (`UX-1914` too); GNUMAKEFLAGS' `?=` is a no-op
+once argv set it and unknown otherwise, its `:::=` unknown, and a value's trailing blank is -j's empty argument. Every
+new guard row is read off make 4.4.1; five mutations redden it (7, 3, 6, 6, 1 of 103). B1's 4.2.1 and `-j+8` rows,
+which need make's version, are `UX-1915` in round 206. `make push-check`'s touching selector does not pick
 `test_no_round_number_is_in_code.py` for a `pool_escapes.py` diff, so a round number in its comments reds only on CI.
 
 ```text

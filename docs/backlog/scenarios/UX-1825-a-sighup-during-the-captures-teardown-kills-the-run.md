@@ -1,6 +1,6 @@
 # UX-1825: a SIGHUP during the capture's teardown kills the run before its status files
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 202's UX-1590 verifier | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1931 | **Found by:** round 202's UX-1590 verifier | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -16,6 +16,8 @@ surfaces: the tracer's signal setup in `tools/bst_native_build_tracer.py`; `_tea
 guards: SIGHUP as the first and second signal under tracer2.py
 gap: a default-action signal is never deferred
 track: judgement - treat SIGHUP as SIGTERM for the capture
+
+Deferred past the pilot (2026-12-06): two design passes found 14, then 13 attacks; the route is UX-1931's one design for signal ownership and dead stdio. The pilot runs under tmux or nohup.
 
 ## Decision
 

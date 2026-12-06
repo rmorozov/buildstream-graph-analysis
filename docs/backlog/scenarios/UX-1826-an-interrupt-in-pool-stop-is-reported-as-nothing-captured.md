@@ -21,42 +21,42 @@ track: bounded
 ## Decision
 
 ```text
-Route:     Signals move from run_traced_build's per-call decorator to each command-line entry point: the capture's
-           `main` and `bga snapshot`'s `main` own SIGINT and SIGTERM until they return the exit status. The decorator
-           does nothing when an owner is installed and still covers its direct callers (bga_doctor.py:956, tests), so
-           no restore runs inside the run's error path. The owner records only the first signal: SIGINT is recorded
-           then passed to the handler it replaced; SIGTERM raises once and later ones are only recorded.
-           `_signals_held` and `_given_back` re-send through one helper: the earliest SIGTERM or SIGHUP, else the
-           earliest signal. In the teardown `finally` the first line is `with teardown_signals()`; `torn` and `halted`
-           are set inside it, `interrupted` where `halted` catches a KeyboardInterrupt. The teardown keeps `fault`, the
-           first OSError from its own writes. Once `torn` is set any KeyboardInterrupt leaving the run becomes
-           CaptureInterrupted(fault=...), and main prints the fault and the output directory.
-Rejected:  mask the signals at the decorator's restore (a signal already arrived still reaches the default SIGINT
-           handler, read from CPython's signalmodule.c); `torn` set when the build returns (set inside the guard it
-           means the copy was attempted); fault = newest OSError on the chain (the terminal's EIO); fault by its path
-Files:     tools/bst_native_build_tracer.py (344-397, 3263-3306, main's entry 11515, handlers 11872-11903);
-           tools/bga_snapshot.py (main's entry); tools/jobserver/_io.py (291, the re-send helper);
-           tools/jobserver/shutdown.py (122-123); tests/unit/test_an_interrupted_pool_stop_still_copies_the_books_out.py;
-           tests/unit/test_the_pool_owns_its_fds_from_open_to_close.py (254);
+Route:     (narrowed after two design passes; ownership of signals stays as today.) In run_traced_build's teardown
+           `torn = True` is the first statement inside `with teardown_signals()`; `interrupted` is also set where
+           `halted` catches a KeyboardInterrupt. One `except OSError` around `copy_out` and `_write_pool_status` keeps
+           the first as `fault` and re-raises. Each status dump writes `path.<pid>.tmp` (O_EXCL, 0o666 under the umask)
+           then os.replace; the temp file is removed on failure. The outer except turns any KeyboardInterrupt into
+           CaptureInterrupted(fault=fault) once `torn` is set, and any error once `interrupted` is set. main's
+           CaptureInterrupted branches (raw_log_refused included) print where the books are and the fault's filename
+           and strerror. Exit status 128 + `_INTERRUPT_SIGNAL`, as today.
+Rejected:  `_append_row`'s refusals as the fault (set on pool threads, some after their join; UX-1458 costs only the
+           row); the fault searched on the exception chain (the newest is the terminal's EIO) or by its path; a C-level
+           mask before the guard (a signal already noted still runs its handler in the finally's head; the except path
+           arrives unmasked); the guard opened at the Pool's entry (closes A3, but a second Ctrl-C would wait out
+           shutdown_build_group's 300 s grace: a product change, UX-1931); a new path for publish_raw_log's refusal
+           (already raw_log_refused once the interrupt is CaptureInterrupted); the signal owner and stdio sink (UX-1931)
+Files:     tools/bst_native_build_tracer.py (344-356, 2726-2743, 3263-3306, 11872-11903);
+           tests/unit/test_an_interrupted_pool_stop_still_copies_the_books_out.py;
+           tests/unit/test_the_pool_owns_its_fds_from_open_to_close.py;
            tests/unit/test_an_interrupt_after_the_build_never_says_nothing_was_captured.py
-Size:      190
-Guard:     the walk widened from the inner try's last line to main's except clauses (main driven with `_capture`'s
-           stubs): 30 seeds, a first and second signal from SIGINT/SIGTERM at any line event and an ENOSPC at one
-           teardown write; holds the Invariant; stderr never says "Nothing was captured". Two re-send cases: SIGTERM
-           and SIGHUP both held in `_signals_held` and in `_given_back`; the earliest is re-sent.
-Mutation:  the outer check back to `if not interrupted`; torn/halted set before the guard; the decorator restores
-           inside the run; fault = newest OSError (tty EIO plus copy ENOSPC); the last signal wins (INT then TERM
-           exits 143); SIGTERM outranks in the re-send (HUP then TERM held). Each red.
+Size:      110
+Guard:     `_twice`'s walk to run_traced_build's return over 30 seeds: a first SIGINT in the broker's stop, a second at
+           any line event, ENOSPC at one teardown write (each small copy, each status dump). Lone cases: one SIGINT plus
+           ENOSPC on a copy; ENOSPC on a status dump with no signal. The new file drives main as
+           test_the_raw_log_is_moved_out_of_the_scratch.py does: stderr never says "Nothing was captured" and names
+           the injected file and errno 28.
+Mutation:  the outer check back to `if not interrupted` (bare KeyboardInterrupt); `interrupted` not set at `halted`
+           (bare OSError); the dump written in place (partial JSON); `fault` never kept; main's old message. Each red.
 Class:     product (R1)
-Invariant: from the guard's first line to main's return, any first and second signal at any line event and an ENOSPC
-           at any one teardown write: status files and every book before the fault whole; the raw log whole or its kept
-           path named; nothing half-written; the caller holds CaptureInterrupted; stderr names the first signal and the
-           fault where it can be written; exit 128+first signal whatever printing does. Open: the bytecodes between
-           `finally:` and the guard's swap, finer than a line.
-Proof:     "did the run reach its teardown" -> `torn`, set inside the guard by run_traced_build on the main thread,
-           read only by its outer except. "which signal ended it" -> the owner's first recorded signal, written once by
-           handlers that run only on the main thread. "which write failed" -> `fault`, set by the teardown's own except.
-Split:     track 1 of 2, in series; UX-1825 on top (opus medium each, each with its own breaker pass)
+Invariant: from the guard's first line to run_traced_build's return, a first SIGINT or SIGTERM in a worker's stop, a
+           second at any line event, ENOSPC at any one teardown write: each status file whole JSON or absent; every book
+           before the fault whole; the raw log whole or its kept path named; the caller holds CaptureInterrupted whose
+           fault is the injected OSError. Residual (A3): a signal before the guard's swap still skips the teardown and
+           reads as "Nothing was captured" (UX-1931).
+Proof:     "did the books' copy begin" -> `torn`, set inside the guard by run_traced_build on the main thread, read
+           only by its outer except; no handler (they only raise), pool thread or process writes it. "which write
+           failed" -> `fault`, set only by the teardown's own except on the main thread.
+Split:     one track
 Question:  none
 ```
 
@@ -102,6 +102,8 @@ Repros in /tmp/brk208-teardown/p2/. 4 block code (1, 2 new mechanisms; 3, 4 old 
 11. An owner flag that outlives a cut restore makes the decorator a no-op for later in-process callers · detect the owner by the handler's identity (new; design only).
 12. Streams captured before the sink (logging_config.py:44, cli.py:4097 fileno, progress.py:76 isatty, faulthandler) · the sink delegates and is installed before configure_logging (new).
 13. bga_doctor calls the run with no owner or sink; CaptureInterrupted reads "the probe capture could not start" (pre-existing; a scope line).
+
+The narrowed Decision answers pass 2's A4 (atomic dump) and A5 in part (the fault is kept where the teardown's own writes fail); A3 is a residual; the rest is UX-1931.
 
 ## Required Fix
 

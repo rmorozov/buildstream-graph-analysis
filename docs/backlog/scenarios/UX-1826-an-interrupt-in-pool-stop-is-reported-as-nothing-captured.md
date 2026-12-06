@@ -188,7 +188,7 @@ status path; the first `os.replace` dump replaced the device node on this contai
 non-regular target (device, FIFO) or a regular file we may not write (`os.access`) gets the old in-place write, never a
 replace, so a refusal is the old one; otherwise a `mkstemp` temp in the same directory (unique, unlinked only by us)
 takes the existing mode (`fchmod`; a new file the umask's) and `os.replace`s it, falling back to the in-place write on
-EACCES/EPERM from creating the temp or replacing; the fd is closed on every path. (3) The pool-fd walk's interrupt
+EACCES/EPERM from creating the temp or replacing; the fd is closed on every path. The in-place fallback is the old truncating write, so there an ENOSPC can still leave partial JSON (verifier, 0555 directory). (3) The pool-fd walk's interrupt
 cases expect `CaptureInterrupted` (all but `start_interrupt`, cut before the guard). (4) The conversion moved to a
 context manager around `capture_scratch` (`torn`, `fault` and `refused` hoisted above it). Grown by `dev_sizes.py
 --adopt --force`: `tools/bst_native_build_tracer.py` file_lines and longest_function.

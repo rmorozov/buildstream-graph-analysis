@@ -50,6 +50,7 @@ rc=1      (the first draft printed "designed" here: a row with no Decision was r
 | the `Proof:` check -> `if False` | `test_a_systems_row_with_no_proof_is_refused`, `..._outside_the_decision_...`, `..._continued_files_line_...`, `test_the_command_exits_one_on_a_refusal` | 4 failed |
 | the `## Attacks` check -> `if False` | `test_a_systems_row_with_no_attacks_is_refused` | 1 failed |
 | the no-Decision refusal -> `if False` | `test_a_row_with_no_decision_is_refused` | 1 failed |
-| reverted | — | 27 passed (both guards) |
+| Codex r4818722818: `Proof:[ \t]*` -> `Proof:\s*` | `test_a_blank_proof_does_not_borrow_the_next_line` | 1 failed |
+| reverted | — | 29 passed (both guards) |
 
 Deviation: whether the gate saves passes is read on the pilot lanes; the review proposes "more than three passes with new Highs on the next two designed lanes" as the reading that would show it wrong.

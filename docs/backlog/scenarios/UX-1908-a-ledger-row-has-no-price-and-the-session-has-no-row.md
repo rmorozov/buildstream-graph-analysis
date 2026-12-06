@@ -43,6 +43,7 @@ $ python3 tools/dev_track_cost.py --ledger ~/.claude/projects/-home-user/<this t
 | `FIRST = 208` -> `300` | `test_an_unpriced_or_unversioned_row_is_named`, `test_a_round_with_no_session_row_is_named` | 2 failed |
 | the session-row check -> `if False` | `test_a_round_with_no_session_row_is_named` | 1 failed |
 | the `--agent` rewrite -> `if False` | `test_the_cost_tool_names_a_session_row` | 1 failed |
-| reverted | — | 27 passed |
+| Codex r4818722822: the cell insert back | `test_the_session_cell_replaces_an_attributed_agent` | 1 failed |
+| reverted | — | 29 passed |
 
 Deviation: round 207, this one, is left unpriced: its session transcript is still growing when the row would be written.

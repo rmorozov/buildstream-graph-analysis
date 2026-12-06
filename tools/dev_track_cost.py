@@ -561,9 +561,8 @@ def main(argv=None):
     if args.ledger:
         row = ledger_row(args.ledger, args.round_, args.task, args.outcome, args.friction)
         if args.agent:
-            row = row.replace(f"| {args.round_} | ", f"| {args.round_} | {args.agent} | ", 1).replace(
-                " | None | ", " | ", 1
-            )
+            cells = row.split(" | ")
+            row = " | ".join([cells[0], args.agent, *cells[2:]])
         if args.append:
             said = append_row(row)
             print(f"appended to {LEDGER}; the summary now says {said}")

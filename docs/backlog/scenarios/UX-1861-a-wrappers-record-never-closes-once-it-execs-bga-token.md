@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/pin.trace`) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_wrapper_that_execs_bga_token_is_closed_by_it.py`, `tests/unit/test_an_end_closes_only_the_process_it_names.py`
 
 ## Motivation
 
@@ -58,3 +58,40 @@ Breaker design pass, 2026-12-06 (probes in /tmp/claude-0/ux1904-design/; R = rep
 - **Medium, R** — "ppid equal too" drops a reparented token's self END (ppid 5545 -> 1 within one pid): `src=self` closes on pid and start only. Guard: the parent of `sh -c 'exec bga-token run -- sleep 0.3'` exits at once; the record reads closed by self.
 - **Low, r** — `as_main` (913) and `relay_uncapped` (653) exec in place: the self END only on their 127 return. Guard: `bga-token relay` with no jobserver leaves no self END.
 - **Low** — guard text: a SIGKILLed token's record stays open only "with no outer token".
+
+## Outcome (round 208, 2026-12-06)
+
+### The gap, measured
+
+`gap.sh <token.c>`: a hooked `sh -c 'exec "$0" "$@"' bga-token run ... -- sh -c 'exit 3'`, this tree's tracer.
+Base `57a09de6a`'s token.c (lines cut to 110):
+
+```text
+START pid=27055 ppid=27047 ts=6837.089745819 element=e.bst inv=s start=683708 argv=whole cmd=sh -c exec\x20"$0
+START pid=27056 ppid=27055 ts=6837.091872388 element=e.bst inv=s start=683709 argv=whole cmd=sh -c exit\x203
+END pid=27056 ppid=27055 ts=6837.091977008 element=e.bst inv=s utime=0.001244 stime=0.000000 cutime=0.000000 c
+END pid=27056 ppid=27055 ts=6837.092145887 element=e.bst inv=s src=reap exit=3 start=683709 argv=unread cmd=
+{'cmd': 'sh -c exit 3', 'open': False, 'end_source': None, 'exit_status': '3'}
+{'cmd': 'sh -c exec "$0" "$@" .../tok run --tool t --cap 0 --budget-ms 0 -- sh -c exit 3', 'open': True, ...}
+```
+
+### The close, measured
+
+```text
+END pid=27070 ppid=27059 ts=6838.403918084 element=e.bst inv=s src=self exit=3 start=683839 argv=unread cmd=
+{'cmd': 'sh -c exec "$0" "$@" .../tok run ... -- sh -c exit 3', 'open': False, 'end_source': 'self', 'exit_status': '3'}
+{'fork_only': 0, 'unmatched': 0}
+```
+
+The guard files: 340 passed, 2 skipped (the existing namespace probes). `pin.trace` not re-recorded here (the
+session's); its pinned projection digest is unchanged, as the fixture carries no `src=self` END yet.
+
+### Mutations verified red and reverted (5)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | `trace_self` writes nothing (the self END removed) | 6 failed of 342: every live self-END test |
+| M2 | `_CLOSER_SRCS` without `self` | 285 failed: the seeded walk (counted unmatched), both synthetic self tests, 6 live |
+| M3 | a self END with both starts falls through to the ppid check | 177 failed: the walk, the reparented synthetic and live tests |
+| M4 | a self END written on `dispatch`'s entry (before the hold) | 8 failed: incl. the SIGKILLed token and the relay exec |
+| M5 | `reraise` writes no self END | 1 failed: the caught-SIGTERM test |

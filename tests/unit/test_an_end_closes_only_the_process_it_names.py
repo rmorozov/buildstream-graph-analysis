@@ -203,6 +203,24 @@ def test_a_start_missing_on_either_side_keeps_the_ppid_split():
     assert [r["open_reason"] for r in records] == ["end-lost-pid-reused", "no-observed-exit"]
 
 
+_NO_START = "START pid=9 ppid=5 ts={ts} element=e.bst inv=s argv=whole cmd=/bin/c\n"
+
+
+def test_a_start_with_none_and_a_reap_end_with_one_pair():
+    """One side unread is unknown, never different: same pid and ppid, so the reap closes it."""
+    text = _NO_START.format(ts=1.0) + _REAP.format(pid=9, ppid=5, ts=2.0, start=7)
+    events = parse_trace_log(text)
+    (record,) = stream_records(iter(events))
+    assert (record["open"], record.get("end_source")) == (False, "reap")
+    assert count_unmatched_ends(events) == {"fork_only": 0, "unmatched": 0}
+
+
+def test_a_start_with_one_then_an_exec_with_none_is_one_record():
+    text = _START.format(pid=9, ppid=5, ts=1.0, start=7, serial=1) + _NO_START.format(ts=2.0)
+    (record,) = stream_records(iter(parse_trace_log(text + _REAP.format(pid=9, ppid=5, ts=3.0, start=7))))
+    assert (record["open"], record["exec_chain"]) == (False, 2)
+
+
 def test_both_parsers_keep_start_src_and_cmd_and_a_start_past_32_bits():
     line = _REAP.format(pid=7, ppid=1, ts=3.0, start=2147483700).rstrip("\n").replace("argv=unread cmd=", "cmd=x y")
     head = _parse_event_head(line)

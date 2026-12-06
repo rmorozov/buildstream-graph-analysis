@@ -1337,11 +1337,12 @@ bga_make_exec() {
 # BST_TRACE_JOBSERVER_SUBPOOL: `ceiling`/`adaptive` (the default) relay it, `widen` drops it, `off` leaves it.
 # `-j1` stays a pin; a bare `-j` is dropped, so make joins the parent uncapped. No auth: untouched.
 bga_run_make() {
-    if [ "${BGA_WRAPPER_TOOL:-}" = "$bga_tool:$$" ]; then
+    # UX-1912: make re-execs a remade makefile in its own pid, argv[0] back through here, MAKE_RESTARTS one higher.
+    if [ "${BGA_WRAPPER_TOOL:-}" = "$bga_tool:$$:${MAKE_RESTARTS:-}" ]; then
         echo "bga: $bga_tool: wrapper re-entered itself" >&2
         exit 127
     fi
-    export BGA_WRAPPER_TOOL="$bga_tool:$$"
+    export BGA_WRAPPER_TOOL="$bga_tool:$$:${MAKE_RESTARTS:-}"
     # A real make between two wrappers raised MAKELEVEL: only a re-entry with no make between them counts.
     bga_level=${MAKELEVEL:-0} bga_n=1
     case ${BGA_MAKE_DEPTH:-} in "$bga_level":[0-9]*) bga_n=$((${BGA_MAKE_DEPTH#*:} + 1)) ;; esac

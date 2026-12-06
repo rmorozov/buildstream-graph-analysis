@@ -249,6 +249,10 @@ KNOWN_SKIP_REASONS = {
         "UX-1826's two directory cases write as uid 65534; CI's runner is not root",
         2,
     ),
+    "chown to a second uid needs root": (
+        "UX-1826's status-file ownership case chowns to uid 65534; CI's runner is not root",
+        1,
+    ),
     "only root may write a 0444 file; elsewhere the dump refuses it as the old write did": (
         "UX-1826's 0444 mode case; CI's runner is not root",
         1,

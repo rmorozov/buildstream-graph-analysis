@@ -11,7 +11,7 @@ CHAPTER = REPO / "docs" / "design" / "areas" / "tools-native_trace.md"
 OCCASIONS = {
     "bst_trace_end": "at exit",
     "record_open": "when the window fills",
-    "write_opens_before_exec": "before an exec",
+    "leave_window": "before an exec or an `_exit`",
     "own_window": "a fork child's first open",
 }
 #: Functions that only forward a write: the window's own flush, and the record writer.
@@ -63,6 +63,7 @@ def test_every_wrapped_exec_is_named():
 def test_an_exec_and_a_full_window_empty_it():
     """Before an exec and on a full window the write goes through `flush_open_window`, which empties the window."""
     source = HOOK.read_text()
-    assert {"record_open", "write_opens_before_exec"} <= set(_callers(source, "flush_open_window"))
-    assert "write_opens_before_exec" not in _callers(source, "write_open_record")
+    assert {"record_open", "leave_window"} <= set(_callers(source, "flush_open_window"))
+    assert "leave_window" not in _callers(source, "write_open_record")
+    assert {"write_opens_before_exec", "_exit"} <= set(_callers(source, "leave_window"))
     assert "empty the window" in _sentence()

@@ -90,6 +90,9 @@ hook.so, python3 -c 'os._exit(3)': START END exit=3
 |---|---|---|
 | `_exit`'s `write_end` call removed | `[exit]`, `[Exit]`, the SIGTERM probe, the dtlto `run _exit` param | 4 failed, 350 passed |
 | once flag removed | a destructor after the hook's that calls `_exit` gives one END | 1 failed, 353 passed |
+| review fix, flag claimed unconditionally | the one-END test, both two-thread probes | 3 failed, 353 passed |
+| review fix, the loser of an `_exit` returns instead of parking | `threads` and `race` (200 runs each: zero runs with no END or an exit= the parent did not reap) | 2 failed, 354 passed |
+| review fix, the loser returns at once | `threads` and `race` | 2 failed, 354 passed |
 | outcomes back to reap-only | `test_a_hook_exit_status_from_an_exit_end_never_reaches_the_outcomes_block`, the seeded walk | 301 failed, 53 passed |
 | signal block removed | the SIGTERM probe (3 of 3 runs) | 1 failed, 353 passed |
 | pid namespace check removed | the CLONE_VM\|CLONE_NEWPID child of a hooked pid 1 | 1 failed, 353 passed |

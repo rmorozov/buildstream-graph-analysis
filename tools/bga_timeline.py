@@ -303,8 +303,8 @@ def _plane2_annotations(record: dict):
     """`PLANE2_ANNOTATIONS`, filled from one record.
 
     A key whose field the record does not carry is **absent**, not
-    empty: a hook record has an `exit_status` only from `_exit`, the
-    status the kernel keeps (UX-1860), and writing `0` where there is
+    empty: a hook record has an `exit_status` only from a reaper, which
+    read it from the kernel (UX-1860), and writing `0` where there is
     none would state that the process succeeded.
     """
     values = {

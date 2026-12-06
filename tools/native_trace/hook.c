@@ -88,6 +88,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -830,8 +831,7 @@ static int frame_argv(char *out, size_t cap, size_t *len) {
     return state;
 }
 
-/* `status` is the exit status `_exit` was given, -1 with none (START, the destructor). */
-static void write_trace_line(const char *event, double ts, int with_rusage, int status) {
+static void write_trace_line(const char *event, double ts, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
     }
@@ -855,10 +855,6 @@ static void write_trace_line(const char *event, double ts, int with_rusage, int 
     rusage[0] = '\0';
     if (with_rusage) {
         format_rusage(rusage, sizeof(rusage));
-    }
-    if (status >= 0) { /* UX-1860: after the rusage, so a cut head keeps it */
-        size_t at = strlen(rusage);
-        snprintf(rusage + at, sizeof(rusage) - at, " exit=%d", status);
     }
 
     /* The whole line is composed into one buffer and written with a
@@ -1286,8 +1282,15 @@ static void leave_window(void) {
     errno = saved;
 }
 
-/* A failed exec returns to the owner, still in its memory. */
-static int exec_returned(int result) {
+/* g_end: no END yet, an exec's tid while it is in flight, or the END claimed (UX-1860). */
+enum { END_WRITTEN = -2, END_WRITING = -1, END_NONE = 0 };
+static int g_end = END_NONE;
+
+/* A failed exec returns to the owner, still in its memory, and gives its claim on the END back. */
+static int exec_returned(int result, int claimed) {
+    if (claimed) {
+        __atomic_store_n(&g_end, END_NONE, __ATOMIC_RELEASE);
+    }
     struct window *w = g_record_opens ? window() : NULL;
     if (w != NULL && (pid_t)syscall(SYS_getpid) == w->pid) {
         __atomic_store_n(&w->left, 0, __ATOMIC_RELEASE);
@@ -1295,14 +1298,7 @@ static int exec_returned(int result) {
     return result;
 }
 
-static void write_opens_before_exec(void) {
-    leave_window();
-}
-
-enum { END_NONE, END_WRITING, END_WRITTEN, END_EXITING };
-static int g_end = END_NONE;
-
-/* A thread that lost to an `_exit` waits for that `_exit`'s exit_group, whose status the END wrote. */
+/* An exec that finds the END claimed waits out the exit_group that follows it. */
 static void park(void) {
     struct timespec t = {1, 0};
     for (;;) {
@@ -1310,39 +1306,50 @@ static void park(void) {
     }
 }
 
-/* UX-1860: one END per process, the destructor's (status -1) or `_exit`'s, whichever claims the flag first.
- * A loser waits out the winner's write; after an `_exit`'s it never returns, so no other status reaches the kernel. */
-static void write_end(int status) {
-    int mine = status < 0 ? END_WRITING : END_EXITING, now = END_NONE;
-    if (__atomic_compare_exchange_n(&g_end, &now, mine, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-        write_trace_line("END", monotonic_seconds(), 1, status);
-        if (mine == END_WRITING) {
-            __atomic_store_n(&g_end, END_WRITTEN, __ATOMIC_RELEASE);
-        }
-        return;
-    }
-    for (; now != END_WRITTEN; now = __atomic_load_n(&g_end, __ATOMIC_ACQUIRE)) {
-        if (now == END_EXITING) {
+/* The owner's exec claims the END word first, so no END is written under an exec that then succeeds; 1 if claimed. */
+static int write_opens_before_exec(void) {
+    int now = END_NONE, claimed = 0;
+    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid)) {
+        claimed = __atomic_compare_exchange_n(&g_end, &now, (int)syscall(SYS_gettid), 0, __ATOMIC_ACQ_REL,
+                                              __ATOMIC_ACQUIRE);
+        if (now < END_NONE) {
             park();
         }
-        syscall(SYS_sched_yield);
     }
+    leave_window();
+    return claimed;
 }
 
-/* Every catchable signal; the kernel ignores SIGKILL and SIGSTOP in the set. */
-static void block_signals(uint64_t *old) {
-    uint64_t all = ~(uint64_t)0;
-    syscall(SYS_rt_sigprocmask, SIG_BLOCK, &all, old, sizeof(all));
+/* The process the constructor ran in, traced and under no seccomp filter (left to its reaper): a vfork or CLONE_VM
+ * child shares the mark but fails the pid or namespace check. */
+static int owns_end(void) {
+    return g_trace_log != NULL && syscall(SYS_prctl, PR_GET_SECCOMP, 0, 0, 0, 0) != 2 && is_mine(MARK_PROCESS, g_pid) &&
+           my_pidns() == g_first.pidns;
+}
+
+/* UX-1860: one END per process, the destructor's or `_exit`'s; it says the process leaves, never with what status.
+ * It waits while an exec is in flight, unless that exec is this thread's own, interrupted by a handler. */
+static void write_end(void) {
+    int now = END_NONE, tid = 0;
+    while (!__atomic_compare_exchange_n(&g_end, &now, END_WRITING, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        if (now == END_WRITTEN) {
+            return;
+        }
+        if (now > END_NONE && now == (tid != 0 ? tid : (tid = (int)syscall(SYS_gettid)))) {
+            continue;
+        }
+        syscall(SYS_sched_yield);
+        now = END_NONE;
+    }
+    write_trace_line("END", monotonic_seconds(), 1);
+    __atomic_store_n(&g_end, END_WRITTEN, __ATOMIC_RELEASE);
 }
 
 /* A vfork child that leaves without exec hands its window back too; a raw exit_group, since dlsym takes locks the
- * parent's other threads may hold. The process the constructor ran in writes its END first (UX-1860): a vfork or
- * CLONE_VM child shares the mark but fails the pid or namespace check, and a blocked signal cannot change the
- * status it writes. */
+ * parent's other threads may hold. */
 void _exit(int status) {
-    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && my_pidns() == g_first.pidns) {
-        block_signals(NULL);
-        write_end(status & 0xff);
+    if (owns_end()) {
+        write_end();
     }
     leave_window();
     for (;;) {
@@ -1383,7 +1390,7 @@ int daemon(int nochdir, int noclose) {
     leave_window();
     int result = g_real_daemon(nochdir, noclose);
     if (result != 0) {
-        exec_returned(0); /* no fork: the owner stays */
+        exec_returned(0, 0); /* no fork: the owner stays */
     }
     return result;
 }
@@ -1413,38 +1420,38 @@ static execveat_fn g_real_execveat = NULL;
 
 int execve(const char *path, char *const argv[], char *const envp[]) {
     RESOLVE_OR_FAIL(g_real_execve, execve_fn, "execve");
-    write_opens_before_exec();
-    return exec_returned(g_real_execve(path, argv, envp));
+    int claimed = write_opens_before_exec();
+    return exec_returned(g_real_execve(path, argv, envp), claimed);
 }
 
 int execv(const char *path, char *const argv[]) {
     RESOLVE_OR_FAIL(g_real_execv, execv_fn, "execv");
-    write_opens_before_exec();
-    return exec_returned(g_real_execv(path, argv));
+    int claimed = write_opens_before_exec();
+    return exec_returned(g_real_execv(path, argv), claimed);
 }
 
 int execvp(const char *file, char *const argv[]) {
     RESOLVE_OR_FAIL(g_real_execvp, execv_fn, "execvp");
-    write_opens_before_exec();
-    return exec_returned(g_real_execvp(file, argv));
+    int claimed = write_opens_before_exec();
+    return exec_returned(g_real_execvp(file, argv), claimed);
 }
 
 int execvpe(const char *file, char *const argv[], char *const envp[]) {
     RESOLVE_OR_FAIL(g_real_execvpe, execve_fn, "execvpe");
-    write_opens_before_exec();
-    return exec_returned(g_real_execvpe(file, argv, envp));
+    int claimed = write_opens_before_exec();
+    return exec_returned(g_real_execvpe(file, argv, envp), claimed);
 }
 
 int fexecve(int fd, char *const argv[], char *const envp[]) {
     RESOLVE_OR_FAIL(g_real_fexecve, fexecve_fn, "fexecve");
-    write_opens_before_exec();
-    return exec_returned(g_real_fexecve(fd, argv, envp));
+    int claimed = write_opens_before_exec();
+    return exec_returned(g_real_fexecve(fd, argv, envp), claimed);
 }
 
 int execveat(int dirfd, const char *path, char *const argv[], char *const envp[], int flags) {
     RESOLVE_OR_FAIL(g_real_execveat, execveat_fn, "execveat");
-    write_opens_before_exec();
-    return exec_returned(g_real_execveat(dirfd, path, argv, envp, flags));
+    int claimed = write_opens_before_exec();
+    return exec_returned(g_real_execveat(dirfd, path, argv, envp, flags), claimed);
 }
 
 /* `execl`'s list as an argv, the terminating NULL included, counted as glibc's own execl counts it. */
@@ -1556,15 +1563,12 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     if (g_trace_log != NULL) {
         read_start();
     }
-    write_trace_line("START", monotonic_seconds(), 0, -1);
+    write_trace_line("START", monotonic_seconds(), 0);
 }
 
 __attribute__((destructor)) static void bst_trace_end(void) {
-    if (is_mine(MARK_PROCESS, g_pid)) { /* UX-1620: a fork child that exits has no START, so writes no END */
-        uint64_t old;
-        block_signals(&old);
-        write_end(-1);
-        syscall(SYS_rt_sigprocmask, SIG_SETMASK, &old, NULL, sizeof(old));
+    if (owns_end()) { /* UX-1620: a fork child that exits has no START, so writes no END */
+        write_end();
     }
     leave_window();
 }

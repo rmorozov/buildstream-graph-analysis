@@ -1,8 +1,7 @@
 """UX-1930: `bga doctor PROJECT --jobserver [-- bst GLOBAL-OPTS build TARGET]`, before the first capture.
 
 Reads one `bst show --deps all` (name, kind, config, env, public) over the capture's own bst global options and
-target, and the host; names each pilot hazard once per element with the row that owns it and its workaround.
-No token, no build, no sandbox read. A project with no finding is never "clear": the last line says what it read
+target, and the host; names each pilot hazard once per element with its row and workaround. No token, no build. A project with no finding is never "clear": the last line says what it read
 and lists what it did not (Makefiles and generated code, drivers another program starts, the unread counts).
 """
 

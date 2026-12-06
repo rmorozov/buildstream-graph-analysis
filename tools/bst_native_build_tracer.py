@@ -153,13 +153,8 @@ from .jobserver import (
     tokens_by_element,
 )
 
-#: UX-901: `JOBSERVER_SERIES_CAP`/`SPARE_FDS`/`kind_job_env`/`summarize_jobserver_ledger`/
-#: `summarize_jobserver_tokens_by_element`/`tokens_by_element` are
-#: unused below - kept importable as `tracer.<name>` so existing tests
-#: (`test_a_per_element_width_series_keeps_its_clock.py`,
-#: `test_the_token_ledger_has_two_shares.py`) keep resolving them off
-#: this module, the re-export the import boundary's guard names
-#: (`tools/jobserver_preflight.py` reads `SPARE_FDS`/`kind_job_env` through it).
+#: UX-901: re-exported so the tracer stays the boundary's one importer: tests resolve `tracer.<name>`,
+#: and `tools/jobserver_preflight.py` reads `SPARE_FDS` and `kind_job_env` here.
 __all__ = [
     "JOBSERVER_SERIES_CAP",
     "SPARE_FDS",

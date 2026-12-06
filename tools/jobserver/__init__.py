@@ -1,16 +1,9 @@
 """UX-901: the jobserver, behind an import boundary.
 
-Everything that acts on a sandbox - the token pool, the wrapper
-ledger it writes to - lives under this package so it can later move
-into a separate project of BuildStream helpers without a call-site
-hunt. `tools/bst_native_build_tracer.py` is its only caller; nothing
-here imports the tracer or `bga`, and nothing outside this package
-reaches a name not listed below - including a submodule (`.broker`,
-`.ledger`) reached directly instead of through here.
-
-Not a plugin system: bga gains no second one for anything else this
-way, and nothing here is discovered or loaded dynamically - the
-tracer imports these names directly, by name.
+Everything that acts on a sandbox - the token pool, the wrapper ledger it writes to - lives under this package so
+it can later move into a separate project of BuildStream helpers. `tools/bst_native_build_tracer.py` is its only
+caller; nothing here imports the tracer or `bga`, and nothing outside reaches a name not listed below, a submodule
+(`.broker`, `.ledger`) included. Not a plugin system: nothing here is discovered or loaded dynamically.
 """
 
 from . import broker as _broker

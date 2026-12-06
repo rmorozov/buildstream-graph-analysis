@@ -232,9 +232,10 @@ def _sleeping_in(pid):
         return None
 
 
-def _held_off(tmp_path, argv, mode, refill, after=REFILL_S):
+def _held_off(tmp_path, argv, mode, refill, after=REFILL_S, preempted=0.0):
     """Run `argv` on an empty vault; once it sleeps waiting, write `refill` tokens `REFILL_S` later (none: never).
-    Returns its rows and the seconds from first seeing it wait to the refill landing (None with no refill)."""
+    Returns its rows and the seconds from first seeing it wait to just before and just after the refill's write (None
+    with no refill): the helper stamps its wait between the two."""
     calls = SLEEPS.get(platform.machine(), {}).get(mode)
     assert calls, f"no syscall table for {platform.machine()}"
     vault, ledger = tmp_path / "vault", tmp_path / "ledger.jsonl"
@@ -253,8 +254,17 @@ def _held_off(tmp_path, argv, mode, refill, after=REFILL_S):
         if refill:
             while time.monotonic() < seen + after:
                 time.sleep(0.002)
+            written = time.monotonic() - seen
             os.write(fd, b"+" * refill)
-            held = time.monotonic() - seen
+            if preempted:  # UX-1885: the test descheduled past the helper's stamp, before its clock read
+                while True:
+                    exited = proc.poll() is not None  # read before the ledger: a row it wrote before exiting is there
+                    if b'"acquire"' in (ledger.read_bytes() if ledger.exists() else b""):
+                        break
+                    assert not exited and time.monotonic() < give_up + 10, "the helper never acquired"
+                    time.sleep(0.001)
+                time.sleep(preempted)
+            held = (written, time.monotonic() - seen)
         assert proc.wait(timeout=10) == 0
         assert pool_readable(fd) == refill, "every token read went home"
     finally:
@@ -272,12 +282,21 @@ def _run(helper):
 
 
 def test_a_client_refilled_at_200ms_reads_back_200ms(tmp_path, helper):
-    rows, held = _held_off(tmp_path, _run(helper), "run", CAP)
+    rows, (written, held) = _held_off(tmp_path, _run(helper), "run", CAP)
     row = _acquire(rows)
     assert (row["want"], row["got"], row["tokens"]) == (CAP, CAP, CAP), row
-    assert REFILL_S <= held <= row["wait_s"] <= held + POLL_S, (held, row)
+    assert REFILL_S <= written <= row["wait_s"] <= held + POLL_S, (written, held, row)
     waits = summarize_jobserver_waits(rows)["by_element"]["e.bst"]["waits"]
     assert (waits["max_s"], waits["short"]) == (round(row["wait_s"], 6), 0), waits
+
+
+def test_a_reader_preempted_after_the_refill_still_reads_a_floor_under_the_wait(tmp_path, helper):
+    """UX-1885: the helper stamps its wait as the write lands; a test descheduled before its next clock read sees a
+    later time, which only the clock read before the write bounds from below (bst-tests 26.04, 0.4 ms late)."""
+    rows, (written, held) = _held_off(tmp_path, _run(helper), "run", CAP, preempted=POLL_S / 2)
+    row = next(r for r in rows if r["event"] == "acquire")
+    assert held - written >= POLL_S / 2, "the preemption never landed: this guard reads nothing"
+    assert REFILL_S <= written <= row["wait_s"] <= held + POLL_S, (written, held, row)
 
 
 def test_a_client_never_refilled_waits_its_deadline_and_gets_nothing(tmp_path, helper):
@@ -289,11 +308,11 @@ def test_a_client_never_refilled_waits_its_deadline_and_gets_nothing(tmp_path, h
 
 
 def test_a_wall_clock_step_is_not_a_wait(tmp_path, stepped_helper):
-    rows, held = _held_off(tmp_path, _run(stepped_helper), "run", CAP)
+    rows, (written, held) = _held_off(tmp_path, _run(stepped_helper), "run", CAP)
     release = next(row for row in rows if row.get("event") == "release")
     row = _acquire(rows)
     assert release["t"] - row["t"] > 3000, "the wall clock stepped inside the helper"
-    assert REFILL_S <= held <= row["wait_s"] <= held + POLL_S, (held, row)
+    assert REFILL_S <= written <= row["wait_s"] <= held + POLL_S, (written, held, row)
 
 
 def test_a_wait_past_2_15_s_reads_back_where_long_is_32_bits(tmp_path_factory):
@@ -301,10 +320,10 @@ def test_a_wait_past_2_15_s_reads_back_where_long_is_32_bits(tmp_path_factory):
     root = tmp_path_factory.mktemp("long32")
     helper = _built_with(root, LONG32)
     argv = [helper, "run", "--tool", "cc", "--cap", "1", "--budget-ms", "5000", "--", "true"]
-    rows, held = _held_off(root, argv, "run", 1, after=2.3)
+    rows, (written, held) = _held_off(root, argv, "run", 1, after=2.3)
     row = _acquire(rows)
     assert (row["want"], row["got"]) == (1, 1), row
-    assert held <= row["wait_s"] <= held + POLL_S, (held, row)
+    assert written <= row["wait_s"] <= held + POLL_S, (written, held, row)
     assert abs(row["t"] - time.time() - PAST_2038) < 60, ("a wall time past 2038 truncated", row)
 
 
@@ -390,10 +409,10 @@ def test_every_64_bit_value_is_printed_as_one_where_int64_is_long_long(tmp_path,
 def test_a_relays_lookahead_is_refill_latency_not_a_client_wait(tmp_path, helper):
     """The child never asks for a token: the relay's wait is its own pipe's refill, published apart."""
     argv = [helper, "relay", "2", "--mode", "ceiling", "--", "sleep", "1"]
-    rows, held = _held_off(tmp_path, argv, "relay", 1)
+    rows, (written, held) = _held_off(tmp_path, argv, "relay", 1)
     row = _acquire(rows)
     assert (row["tool"], row["want"], row["got"]) == ("make-relay", 1, 1), row
-    assert REFILL_S <= held <= row["wait_s"] <= held + POLL_S, (held, row)
+    assert REFILL_S <= written <= row["wait_s"] <= held + POLL_S, (written, held, row)
     published = summarize_jobserver_waits(rows)["by_element"]["e.bst"]
     assert published["waits"] is None and published["refill"]["acquires"] == 1, published
 
@@ -476,13 +495,15 @@ def test_a_relays_refused_row_keeps_its_wait_running(tmp_path, helper):
         seen = time.monotonic()
         while time.monotonic() < seen + REFILL_S:
             time.sleep(0.002)
+        removed = time.monotonic()
         ledger.rmdir()  # the next row creates the file and lands
         held = time.monotonic() - seen
         assert proc.wait(timeout=10) == 0
     finally:
         os.close(fd)
     row = _acquire(read_jobserver_ledger(str(ledger)))
-    assert held <= row["wait_s"] <= held + POLL_S, (held, row)
+    # The relay stamps the row before its open succeeds; a preempted test reads `held` later: floor on the rmdir.
+    assert removed - seen - POLL_S <= row["wait_s"] <= held + POLL_S, (removed - seen, held, row)
 
 
 def _acq(wait, got=2, want=2, element="e.bst", **extra):

@@ -1,6 +1,6 @@
 # UX-1653: DTLTO is read against the static pin and no jobserver on a real ThinLTO element
 
-**Priority:** Medium | **Status:** 🟡 In Progress — container arm done; bst capture arm and owner 16-core LLVM arm open | **Depends on:** `UX-1652` | **Found by:** Ruslan's DTLTO thread, 2026-12-04 (prototype and readings: /mnt/project-files/dtlto-2026-12-04/) | **Serves:** R5, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:a 16-core host with LLVM >= 21
+**Priority:** Medium | **Status:** 🟡 In Progress — container and bst capture arms done; owner 16-core LLVM arm open | **Depends on:** `UX-1652` | **Found by:** Ruslan's DTLTO thread, 2026-12-04 (prototype and readings: /mnt/project-files/dtlto-2026-12-04/) | **Serves:** R5, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:a 16-core host with LLVM >= 21
 
 **Guard:** none — a reading row (`tests/dtlto_arms.py` asserts its own two claims when run)
 
@@ -61,11 +61,43 @@ output sha256 prefix, all 18 runs: b96833d79f050aae
 - DTLTO's sampled peak touches 5-6 once (p95 4): make, sh and the backends' loader start count as runnable; the
   `held` column is the token reading.
 
-### What remains
+### bst capture arm (round 204)
 
-- bst capture arm: a ThinLTO element in `bst-examples` whose final link runs lld >= 21, captured three times
-  (`BST_TRACE_JOBSERVER_LTO` unset, `pin`, `dtlto`) and the `jobserver_decisions` rows read; needs bst and bwrap,
-  absent from this container. Check fdsdk's LLVM version first.
-- Owner's 16-core LLVM arm (LLVM built `-DLLVM_ENABLE_LTO=Thin`, lld >= 21), Ruslan runs:
-  `python3 tests/dtlto_arms.py --jobs 16 --burn-s 60 --modules 64 --funcs 400` (burners are fixed at two;
-  point the link at LLVM's own objects by replacing the generated fixture if a real link is wanted), and pastes the table.
+Host as above, quiet (no other agent). BuildStream 2.8.2 (venv, bundled buildbox), bwrap; a scratch project:
+`thin.bst` (`kind: make`, 12 modules x 100 functions, `ld.lld -shared` link, pinned clang/lld 22.1.8 and make 4.4.1
+in the sysroot) beside `burn-a.bst`/`burn-b.bst` (two `make -j2` targets spinning 20 s); `max-jobs: 4`,
+`builders: 3`. Command per arm: `bga capture run --host-samples ... --raw-log ... --run-dir ... <arm flags> .
+plane2.json -- bst --no-interactive build all.bst`, arms `--jobserver off`, `--jobserver auto
+--jobserver-auth fifo`, the same plus `--jobserver-lto dtlto`; three reps, read from Plane 2 and the host samples.
+
+```text
+arm    rep   thin peak  link s  link closed by  cores busy in link  backends (width)  thin build s  wall s
+off    1-3   -          11.6 / 11.4 / 11.0  make   3.98 / 3.97 / 3.99   -          19.1           22.7-22.8
+pin    1-3   1          37.6 / 39.4 / 36.2  reap   2.42 / 2.38 / 2.36   -          53.2 / 56.6 / 51.6  57.1-61.9
+dtlto  1-3   3          15.0 / 17.9 / 17.6  reap   3.16 / 3.29 / 3.22   12 (3)     31.8 / 31.9 / 30.9  35.8-37.5
+jobserver_decisions: thin.bst, burn-a.bst, burn-b.bst 'joined' on every pin and dtlto rep
+```
+
+- DTLTO's backend width (3) and work-in-link peak (4) stay <= -j4; the pin holds lld at 1 for the whole link.
+- `off` is fastest here because it oversubscribes: lld takes every thread beside the burners (busy 3.98).
+  The burners are static busybox loops the hook cannot see, so the busy column is the only reading of them.
+- Default auth (`--jobserver auto`, which resolves to `fd`) reads differently: make 4.4 hands the link recipe
+  `-2,-2`, the wrapper runs on the implicit token, DTLTO gets 1 slot (link 37.3 s, busy 1.59). Filed `UX-1862`.
+- fdsdk's `components/llvm.bst` (master, read 2026-12-05) tracks `llvmorg-22.1.8`, so its lld can distribute,
+  but it is `kind: cmake` with no `-DLLVM_ENABLE_LTO`: it is no ThinLTO link until a variant sets it.
+
+### Owner's 16-core LLVM arm (prepared, not run)
+
+Needs a quiet 16-core host, lld and clang >= 21, and an LLVM tree configured `-DLLVM_ENABLE_LTO=Thin
+-DLLVM_USE_LINKER=lld` and built up to its last link (`ninja bin/clang` then `rm bin/clang`). Take the link line,
+`ninja -t commands bin/clang | tail -1 > link.sh`, and replace its `-fuse-ld=lld` with `--ld-path={LD}`. Then:
+
+```bash
+python3 tests/dtlto_arms.py --link link.sh --link-dir <llvm build> --link-out bin/clang \
+    --lld <ld.lld >= 21> --clang <clang> --jobs 16 --burn-s 60 --reps 3
+```
+
+`--link` runs that line in place of the generated fixture, `{LD}` the arm's wrapper (pin, dtlto) or bare lld
+(off). Paste the table here; the acceptance is DTLTO's held peak <= 16. Smoke-tested in this container on a
+12-module `-shared` link through the clang driver: off peak 6 busy 3.63 link 10.7 s; pin peak 4 busy 2.37
+link 17.8 s; dtlto p95 4 held 4 busy 3.28 link 13.8 s; one output sha `75c71634aa8e4a2a`.

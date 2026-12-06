@@ -1592,9 +1592,11 @@ def test_the_walk_interleaves_and_faults_every_paused_site(tmp_path, monkeypatch
             break
     assert short == {}
     kinds = {
-        f"{kind} {path}" for kind in ("truncate", "regrow", "rotate", "create") for path in ("ledger", "decisions")
+        f"{kind} {path}"
+        for kind in ("truncate", "regrow", "rotate", "create")
+        for path in ("ledger", "decisions", "requests")  # UX-1644: the admission broker's requests file
     }
-    kinds |= {"stop interrupt", "close interrupt", "stop again", "report", "report check"}
+    kinds |= {"stop interrupt", "stop interrupt after", "close interrupt", "stop again", "report", "report check"}
     assert kinds - set(landed) == set(), "a new fault the tier's walk never lands"
     assert jobserver_harness.Harness.unfaulted == {site for site, (_n, how) in _SITES.items() if how == UNFAULTED}
 

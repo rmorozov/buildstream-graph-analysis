@@ -280,8 +280,8 @@ def test_both_parsers_keep_start_src_and_cmd_and_a_start_past_32_bits():
     assert event["start"] == 2147483700
 
 
-#: (pid, ppid, start_ts, end_ts, open, exec_chain, end_source) per record, on the base (8a0d214bd).
-_FIXTURES = {"dtlto": "f84879cc54fd5616", "pin": "e927900a83ca302c", "direct": "87bcf86877cb0217"}
+#: (pid, ppid, start_ts, end_ts, open, exec_chain, end_source) per record, on the traces re-recorded with `start=`.
+_FIXTURES = {"dtlto": "cbdd99358bb726ee", "pin": "d480aef52dccae84", "direct": "6e8e715f54bbefc9"}
 
 
 def _projection(records):

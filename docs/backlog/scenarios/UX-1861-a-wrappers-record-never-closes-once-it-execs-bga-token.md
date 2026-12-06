@@ -95,3 +95,5 @@ session's); its pinned projection digest is unchanged, as the fixture carries no
 | M3 | a self END with both starts falls through to the ppid check | 177 failed: the walk, the reparented synthetic and live tests |
 | M4 | a self END written on `dispatch`'s entry (before the hold) | 8 failed: incl. the SIGKILLed token and the relay exec |
 | M5 | `reraise` writes no self END | 1 failed: the caught-SIGTERM test |
+
+Re-recorded (round 208, `capture.py`): `pin.trace` 13 records, 0 open, the wrapper's own END `src=self exit=0` and the lld link closed by its own END (exit "0", was `src=reap`), serial owner the link, peak 1 over 2 work processes (the link and its 0 s `--help` probe, no longer open); `dtlto.trace` 29 records, 0 open, owner the link, peak 4. Both read through `load_records` and `compute_per_element_parallelism`.

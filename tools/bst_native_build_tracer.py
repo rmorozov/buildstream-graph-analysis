@@ -147,6 +147,7 @@ from .jobserver import (
     sandbox_tree,
     summarize_jobserver_ledger,
     summarize_jobserver_tokens_by_element,
+    teardown_signals,
     tokens_by_element,
 )
 
@@ -3153,7 +3154,7 @@ def run_traced_build(
         refused: list[Optional[str]] = [None]
         interrupted = False
 
-        def copy_out():
+        def copy_out(interrupts):
             """Move everything the shim wrote out of the scratch.
 
             UX-157: this is in a `finally` because the scratch is deleted
@@ -3165,10 +3166,17 @@ def run_traced_build(
             mid-build failure the original comment had in mind.
             """
             nonlocal interrupted
+            captured_log = os.path.join(bind_dir, "trace.log")
+            published = False
             try:
-                refused[0] = publish_raw_log(os.path.join(bind_dir, "trace.log"), raw_log_path, scratch=tmp)
+                with interrupts.step():  # UX-1590: the one span a second interrupt may cut; the rest runs held
+                    refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp)
+                    published = True
             except PublishInterrupted as stop:
                 refused[0], interrupted = stop.reason, True
+            except KeyboardInterrupt:  # UX-1590: cut at the step's edge, outside the publish's own handler
+                interrupted = True
+                refused[0] = refused[0] if published else publish_raw_log(captured_log, raw_log_path, scratch=tmp)
             if argv_log_path is not None and os.path.exists(captured_argv):
                 _copy_regular(captured_argv, argv_log_path)
             if diagnostics_path is not None:
@@ -3243,19 +3251,20 @@ def run_traced_build(
                 finally:
                     # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
                     halted = None
-                    try:
-                        pool.stop()
-                    except BaseException as raised:  # UX-1537: the status and the copy land first, then this
-                        halted = raised
-                    try:
-                        if pool.stopped is not None:
-                            _write_pool_status(
-                                pool.stopped,
-                                (jobserver_status_path, broker_status_path, admission_status_path),
-                                (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
-                            )
-                    finally:
-                        copy_out()
+                    with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
+                        try:
+                            pool.stop()
+                        except BaseException as raised:  # UX-1537: the status and the copy land first, then this
+                            halted = raised
+                        try:
+                            copy_out(interrupts)
+                        finally:
+                            if pool.stopped is not None:
+                                _write_pool_status(
+                                    pool.stopped,
+                                    (jobserver_status_path, broker_status_path, admission_status_path),
+                                    (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
+                                )
                     if halted is not None:
                         raise halted
                     # UX-883: the elements UX-878's compiler-safe scrub silently

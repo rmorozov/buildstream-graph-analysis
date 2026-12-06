@@ -532,6 +532,8 @@ tools/native_trace/spine.c   the ptrace spine - what the hook cannot see,
                              because a static executable never loads it (UX-106)
 tools/jobserver/client/token.c   `bga-token`, the static jobserver client a wrapper
                              execs: take, row, run, row, give back
+tools/jobserver/client/jsgate.c  `jsgate.so`, the preload that feeds a pool a make
+                             mints from the one it inherited (UX-1854)
 tools/native_trace/trackevent.py  Perfetto's own TrackEvent format, written as
                              a stream by the stdlib (UX-298, Direction 15)
 tools/native_trace/pool_escapes.py  the processes that left their sandbox's
@@ -622,6 +624,7 @@ tests/jobserver_harness.py the pool's real actors, one syscall site at a time, u
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
 tests/checkpoint_walk.py   a signal landed at each interpreter check point of a region, read with sys.monitoring
+tests/minted_fault.py      a make that mints under `jsgate.so`, and its relay, under ptrace to quiescence (UX-1857)
 tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
 tests/argv_measure.py      UX-1554's readings rerunnable: a relayed make's argv, `-j` spellings, the hook's stack, mutation matrix
 tests/pool_escapes_frozen.py  the in-memory escape classifier at `6ff6dabb3`, frozen: the streaming reader's twin (UX-1565)

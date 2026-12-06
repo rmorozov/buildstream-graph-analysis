@@ -72,7 +72,7 @@ def test_the_wrappers_are_shipped_by_their_own_glob():
     assert f"{wrappers}/ninja" in unshipped(setuptools)
     assert "tools/jobserver/client/wrappers/flto/gcc" in unshipped(setuptools)
     setuptools["package-data"]["bga._tools.jobserver"] = ["client/wrappers/*", "client/wrappers/flto/*"]
-    assert unshipped(setuptools) == ["tools/jobserver/client/token.c"]
+    assert unshipped(setuptools) == ["tools/jobserver/client/jsgate.c", "tools/jobserver/client/token.c"]
     setuptools["package-data"]["bga._tools.jobserver"] = ["client/*.c", "client/wrappers/*"]
     assert unshipped(setuptools) == [
         "tools/jobserver/client/wrappers/flto/c++",

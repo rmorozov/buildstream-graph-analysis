@@ -980,6 +980,8 @@ def jobserver_auth_style(requested: str, make_version_output: Optional[str] = No
     `fifo` to `fd` per element when the sandbox make is older).
     `make_version_output` is unused by `auto` now; kept so an explicit
     `fd`/`fifo` caller (and existing tests) can still pass it.
+    UX-1862: the shim still hands a make/autotools element whose own make
+    is >= 4.4 the FIFO's path under `auto` (`shim_policy.make_fifo_auth`).
     """
     if requested != "auto":
         return requested

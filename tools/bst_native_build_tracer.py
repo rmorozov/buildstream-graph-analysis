@@ -191,6 +191,7 @@ STATIC_BINARY_DISCLAIMER = (
 _HOOK_C = os.path.join(os.path.dirname(__file__), "native_trace", "hook.c")
 _SPINE_C = os.path.join(os.path.dirname(__file__), "native_trace", "spine.c")
 _TOKEN_C = native_prebuilt.source_path("token.c")
+_JSGATE_C = native_prebuilt.source_path("jsgate.c")
 
 
 class TraceError(RuntimeError):
@@ -256,6 +257,20 @@ def compile_token(build_dir: str) -> str:
     if result.returncode != 0:
         raise TraceError(f"failed to compile {_TOKEN_C}:\n{result.stderr}")
     return token_bin
+
+
+def compile_jsgate(build_dir: str) -> str:
+    """UX-1854: the gate a minted make's pool is fed through, a preload built like the hook; not loaded until UX-1856."""
+    jsgate_so = os.path.join(build_dir, "jsgate.so")
+    prebuilt = native_prebuilt.find("jsgate.so")
+    if prebuilt is not None:
+        shutil.copy2(prebuilt, jsgate_so)
+        return jsgate_so
+    cc = c_compiler("jobserver gate")
+    result = subprocess.run(native_prebuilt.jsgate_argv(cc, jsgate_so), capture_output=True, text=True)
+    if result.returncode != 0:
+        raise TraceError(f"failed to compile {_JSGATE_C}:\n{result.stderr}")
+    return jsgate_so
 
 
 def install_bwrap_shim(shim_dir: str) -> str:
@@ -11586,7 +11601,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--jobserver-auth",
         choices=("fd", "fifo", "auto"),
         default="auto",
-        help="UX-876: make's --jobserver-auth style; auto resolves to fd (GNU Make >= 4.2); fifo is opt-in.",
+        help="UX-876: make's --jobserver-auth style; auto resolves to fd (fifo for make >= 4.4); fifo is opt-in.",
     )
     run_parser.add_argument(
         "--jobserver-pool",
@@ -11762,6 +11777,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         jobserver_auth = jobserver_auth_style(args.jobserver_auth) if args.jobserver else None
         os.environ["BST_TRACE_JOBSERVER_SUBPOOL"] = getattr(args, "jobserver_subpool", "adaptive")  # UX-1543
         os.environ["BST_TRACE_JOBSERVER_LTO"] = getattr(args, "jobserver_lto", "pin")  # UX-1652
+        os.environ["BST_TRACE_JOBSERVER_AUTH_REQUESTED"] = args.jobserver_auth  # UX-1862: the shim's `auto` gate
         # UX-858: resolved once, here too - the FIFO's seed, the report,
         # and the fixed-mode fallback pool bounds all read this one value.
         jobserver_seed = (

@@ -1284,8 +1284,48 @@ bga_make_wrap() {
     if [ -n "$bga_neg" ]; then bga_mw=$(((4294967296 - bga_mw) % 4294967296)); fi
 }
 
+# UX-1799: a make before 4.4 stops on any `fifo:` auth word. The last one becomes a pair on the same FIFO, opened
+# read-write (never blocks) on the highest free fd of 9..3; the rest go. Only the switches before ` -- ` are re-split.
+bga_fifo_pair() {
+    # -j1 reads no auth, and a pair there would reach every recipe line open.
+    [ "${bga_mw:-}" != 1 ] || return 0
+    bga_m=" $MAKEFLAGS" bga_bl="$(printf ' \t\nx')" && bga_bl=${bga_bl%x}
+    # make splits its flags on any blank: a `--` between tabs or newlines ends the switches too.
+    bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*}
+    [ "$bga_hd" != "$bga_m " ] || bga_hd=$bga_m
+    case $bga_hd in *[$bga_bl]--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
+    case $("$real" --help 2>/dev/null) in *jobserver-style*) return 0 ;; esac
+    bga_tl=${bga_m#"$bga_hd"}
+    bga_fd=
+    case $auth in
+        fifo:?*)
+            # No FIFO or no free fd: untouched, so make stops loudly rather than run past the pool.
+            [ -p "${auth#fifo:}" ] && (: <>"${auth#fifo:}") 2>/dev/null || return 0
+            for bga_n in 9 8 7 6 5 4 3; do
+                (: <&$bga_n) 2>/dev/null || { bga_fd=$bga_n; break; }
+            done
+            [ -n "$bga_fd" ] || return 0 ;;
+    esac
+    case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
+    bga_pf=
+    for bga_w in $bga_hd; do
+        case $bga_w in
+            --jobserver-auth=fifo:*) ;;
+            --jobserver-auth=* | --jobserver-fds=*) [ -n "$bga_fd" ] || bga_pf="$bga_pf $bga_w" ;;
+            *) bga_pf="$bga_pf $bga_w" ;;
+        esac
+    done
+    [ -z "$bga_nf" ] || set +f
+    if [ -n "$bga_fd" ]; then
+        eval "exec $bga_fd<>\"\${auth#fifo:}\""
+        bga_pf="$bga_pf --jobserver-auth=$bga_fd,$bga_fd"
+    fi
+    export MAKEFLAGS="${bga_pf# }$bga_tl"
+}
+
 # The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
 bga_make_exec() {
+    bga_fifo_pair
     if [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ]; then
         exec "$BGA_TOKEN" as "$bga_tool" -- "$real" "$@"
     fi
@@ -1296,11 +1336,12 @@ bga_make_exec() {
 # BST_TRACE_JOBSERVER_SUBPOOL: `ceiling`/`adaptive` (the default) relay it, `widen` drops it, `off` leaves it.
 # `-j1` stays a pin; a bare `-j` is dropped, so make joins the parent uncapped. No auth: untouched.
 bga_run_make() {
-    if [ "${BGA_WRAPPER_TOOL:-}" = "$bga_tool:$$" ]; then
+    # UX-1912: make re-execs a remade makefile in its own pid, argv[0] back through here, MAKE_RESTARTS one higher.
+    if [ "${BGA_WRAPPER_TOOL:-}" = "$bga_tool:$$:${MAKE_RESTARTS:-}" ]; then
         echo "bga: $bga_tool: wrapper re-entered itself" >&2
         exit 127
     fi
-    export BGA_WRAPPER_TOOL="$bga_tool:$$"
+    export BGA_WRAPPER_TOOL="$bga_tool:$$:${MAKE_RESTARTS:-}"
     # A real make between two wrappers raised MAKELEVEL: only a re-entry with no make between them counts.
     bga_level=${MAKELEVEL:-0} bga_n=1
     case ${BGA_MAKE_DEPTH:-} in "$bga_level":[0-9]*) bga_n=$((${BGA_MAKE_DEPTH#*:} + 1)) ;; esac
@@ -1341,20 +1382,11 @@ bga_run_make() {
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
         bga_ledger unavailable || :
-        # A make before 4.4 stops on a fifo auth and sh has no open that neither creates nor blocks: serial.
-        case $auth in
-            fifo:*)
-                case $("$real" --help 2>/dev/null) in
-                    *jobserver-style*) ;;
-                    *)
-                        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}), no fifo auth in this make: -j$bga_mw runs serial" >&2 || :
-                        exec "$real" -j1 "$@" ;;
-                esac ;;
-        esac
         # UX-1560: -j1 would drop the auth for the subtree; without -jN make joins the pool, uncapped.
         echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw not applied, joining the pool uncapped" >&2 || :
         # No `as` without the helper: $(MAKE) is argv[0], a path past the wrapper, unless MAKE names it (env beats default).
         export MAKE="${MAKE:-$bga_tool}"
+        bga_fifo_pair
         exec "$real" "$@"
     fi
     exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"

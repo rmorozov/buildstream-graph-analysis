@@ -17,7 +17,7 @@ from tools.native_trace import prebuilt as native_prebuilt
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CC = shutil.which("cc") or shutil.which("gcc")
 needs_cc = pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
-PREBUILT_FILES = {"hook.so", "spine", "bga-token", "stamp.json"}
+PREBUILT_FILES = {"hook.so", "spine", "bga-token", "jsgate.so", "stamp.json"}
 
 
 def elf(name):
@@ -180,7 +180,7 @@ class TestBothWheelKindsBuild:
         pattern = rf"-py3-none-(manylinux_2_\d+|linux)_{os.uname().machine}\.whl"
         assert re.search(pattern, wheels[0].name), wheels[0].name
 
-    def test_the_prebuilt_wheel_carries_its_three_binaries_and_their_stamp(self, wheels):
+    def test_the_prebuilt_wheel_carries_its_binaries_and_their_stamp(self, wheels):
         entries = _prebuilt_entries(wheels[0])
         assert set(entries) == PREBUILT_FILES
         for name in ("hook.so", "spine", "bga-token"):
@@ -189,7 +189,7 @@ class TestBothWheelKindsBuild:
     def test_the_stamp_names_the_sources_shipped_beside_it(self, wheels):
         with zipfile.ZipFile(wheels[0]) as zf:
             stamp = json.loads(zf.read(next(n for n in zf.namelist() if n.endswith("prebuilt/stamp.json"))))
-        for src in ("hook.c", "spine.c", "token.c"):
+        for src in ("hook.c", "spine.c", "token.c", "jsgate.c"):
             assert stamp["sources"][src] == native_prebuilt.sha256(native_prebuilt.source_path(src))
 
     def test_the_source_wheel_is_pure_and_carries_no_binary(self, wheels):

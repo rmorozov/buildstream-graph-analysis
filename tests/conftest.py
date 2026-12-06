@@ -425,13 +425,11 @@ KNOWN_SKIP_REASONS = {
     "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 13),
     # `UX-1560`: /proc unmounted in a mount namespace; the runners that refuse unshare -p refuse this too.
     "unshare cannot unmount /proc on this host": ("a make with no /dev/fd needs a host that can unmount it", 14),
-    # `UX-1788`: 8 no-syscall cases, a take stalled in kcmp, 18 takers slowed, killed or jumped out of (3 builds each),
-    # 2 kcmp-trapped readers; `UX-1740`: 2 builds of an inert preload's `_exit`.
-    "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 31),
-    # `UX-1788` Codex 7: a waiter in a chroot without /proc; a non-root runner cannot chroot (3 builds).
-    "chroot needs CAP_SYS_CHROOT": ("a jail without /proc needs a host that can chroot", 3),
-    # `UX-1788` Codex 4 and the breaker on f6b0dc76: a take stalled, or a reader held, in kcmp, which a host may refuse.
-    "kcmp does not answer on this host": ("a take stalls, or a reader is held, in kcmp only where kcmp runs", 3),
+    # `UX-1788`: 8 no-syscall cases, an exec beside a slowed install and a refused install (3 builds each), 2
+    # kcmp-trapped installers, the seeded walk (2 builds); `UX-1740`: 2 builds of an inert preload's `_exit`.
+    "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 20),
+    # `UX-1788` the breaker on f6b0dc76: an installer held in kcmp (2 builds), the seeded walk's pid-only build.
+    "kcmp does not answer on this host": ("an installer is held in kcmp only where kcmp runs", 3),
     # `UX-1534` breaker 2: a real `unshare --time`; a non-root CI runner is refused it (2 params, not measured on CI).
     "this host cannot make a time namespace (CAP_SYS_ADMIN)": ("the wrapper's clock test needs a time namespace", 2),
     # `UX-1581`: a hidepid=2 proc mounted in a mount namespace; a non-root CI runner is refused it (4 params).

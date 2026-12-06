@@ -45,12 +45,13 @@ F's opens under F; `ffvv` keeps one window for F's children. Mutation: `90910b1f
 
 ### The design
 
-The take is decided once per memory, not per open. The page's word says whether the window is copied (a fork's
-copy reads 0), owned, being taken, or left; a process compares-and-swaps it to take, so one process takes a copy.
-The taker records under its parent's pid when `kcmp` says it shares its parent's memory, else under its own, as with
-no answer: a shell's fork child forking again is commoner than a fork child's vfork child (`UX-1789`). An owner that execs or `_exit`s
-writes its window and marks it left, so whoever still runs in that memory takes it as its own. An open in a taken
-window reads one word; the pid-only build's `getpid` runs before the guard. No `/proc`, `kill` or `waitid`.
+The window is installed, never taken (the architect's design A, `hook-take-architecture/architecture-review.md`).
+A window is a struct whose pid and img are fixed when it is installed; the WIPEONFORK page holds a pointer to it, so
+a fork's copy reads NULL. A fork child's first open maps a fresh window, labels it with its parent's pid where kcmp
+says it shares its parent's memory and its own otherwise (`UX-1789`), installs it by one CAS (a loser unmaps its own),
+and writes the copy it inherited, storing nothing in it. Only an owner empties its window, at exec or `_exit`; a
+leaver whose owner has left its memory writes it, storing nothing, and the reader folds the second write by max. No
+process waits on another. An open in an installed window reads one word; the pid-only build keeps a `getpid`.
 
 ### After, runs failed (main `bc0a6583` in brackets)
 
@@ -78,13 +79,13 @@ the 36 hook test files                                                  826 pass
 | # | mutation | reddened |
 |---|---|---|
 | A1 | `90910b1f`'s `hook.c` restored | all 8 no-syscall cases, `vthr` and `ffvv` in the page's builds |
-| A2 | a `getpid` in `window_unsettled`'s page path | all 8 no-syscall cases |
-| A3 | `taker_identity` returns its own pid where it shares its parent's memory | `vthr`, `ffvv` (page, pid-only), 8 vforks-first cases |
-| A4 | no wait for a take in progress | `ffvv` (page, pid-only) |
-| A5 | no hand-back at an owner's exec or `_exit` | the hand-back guard, 3 builds |
-| A6 | the compare-and-swap a plain store | `dkcmp` (a reader held 200 ms in a trapped kcmp): F in two images, page |
-| A7 | a take waited for without bound (`f6b0dc76`) | the take left by siglongjmp: its sharer hangs, 3 builds |
-| A8 | an exec that does not wait out a take in flight | `vexec`: c1 c2 lost, page |
+| A2 | a `getpid` in `place_window`'s page path | all 8 no-syscall cases |
+| A3 | `fresh_identity` returns its own pid where it shares its parent's memory | `vthr`, vforks-first, `dkcmp`, the walk |
+| A5 | no write by a leaver whose owner left its memory | the hand-back, `vexec`, `cloneret`, refused install, the walk |
+| A9 | no write of the copy at install | the daemon case (glibc's internal `_exit`), 3 builds; the walk, pid-only |
+| M1 | the install CAS a plain store | the seeded walk, page and pid-only |
+| M2 | the install empties the copy in place (main's take) | the walk and 31 others |
+| M3 | an install in flight waited for up to 1 s | the walk, page |
 
 ### Deviation from the Required Fix
 
@@ -102,3 +103,13 @@ tid, made every sharer wait forever (20/20 each). A wait never blocks the build 
 held word up once and records beside it, as main folds. `window_unsettled` read the word twice, so an open landed
 mid-take (`check.py ffvv 8`: 4 of 200 on `f6b0dc76`, 0 of 200 now); it reads it once. An exec waits out a take in
 flight before it writes. Its items 5 and 6 joined `UX-1789`; its pre-existing finds are `UX-1749` and `UX-1796`.
+The breaker on `714009cf` caught up (`brk380e`) and `10f02396`'s answer to it, read by the architect: a take that
+empties shared memory in place either waits on a holder that can stop at any instruction, or breaks its lock and lets
+two actors in; it does not converge. `10f02396` was dropped for design A. Its guard is the seeded walk
+(`test_every_open_lands_in_the_window_its_memory_installed.py`: P, F, F's threads, V, a `CLONE_VM` child and G, a
+kill, siglongjmp, exec, 1.5 s stop or kcmp EPERM at an install syscall, 20 seeds a build): red on main (16 of 40
+seeds), on `10f02396` (9) and on `714009cf` (12); green here. The take's nine wait and release cases are retired.
+brk380e on this head: F1 c2 and 1000 u under F 80/80, F2 0 ms, F3 vlate r 0.9-1.3 0 of 280 lost, F4 0-4 ms; `ffvv 2`
+corrupt blocks in 51 of 100 runs against main's 62, every count whole: `UX-1749`. A child that opens nothing writes
+no copy; one whose `mmap` is refused folds into the copy, as main does. Against the review, the installer still
+writes the copy, storing nothing: glibc's `daemon()` leaves its parent by an internal `_exit` past the wrapper (A9).

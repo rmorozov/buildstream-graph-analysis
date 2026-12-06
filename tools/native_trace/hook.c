@@ -147,18 +147,26 @@ static const char *g_invocation = NULL;
 
 static int g_record_opens = 0;
 static __thread int g_in_hook = 0;
-static unsigned long g_open_hashes[OPEN_SLOTS];
-static char g_open_arena[OPEN_ARENA_BYTES];
-static size_t g_open_arena_used = 0;
-static unsigned g_open_unique = 0;
-static unsigned g_open_dropped = 0;
-static unsigned g_open_part = 0;
-/* UX-865: running per-process totals, reported the same way `dropped`
- * is - re-emitted in full in every window rather than reset on flush,
- * since a count of events is not part of the window it happened to
- * land in. */
-static unsigned g_open_relative = 0;
-static unsigned g_open_dirfd = 0;
+/* UX-1788: one window per memory, installed once and never handed over. Its pid and img are fixed at install
+ * (UX-1613: a window is written under the identity it was recorded under); a fork child installs a fresh one at its
+ * first open and leaves the copy it inherited untouched, so no actor ever waits on another or empties shared state
+ * it does not own. UX-865: relative/dirfd/dropped are running totals, re-emitted in every part. */
+struct window {
+    unsigned long hashes[OPEN_SLOTS];
+    char arena[OPEN_ARENA_BYTES];
+    size_t arena_used;
+    unsigned unique, dropped, part, relative, dirfd;
+    unsigned said[3]; /* the counters as the last record said them: a count-only open is a record's news too */
+    pid_t pid;
+    uint64_t img;
+};
+static struct window g_first;                /* the constructor's */
+static struct window *g_window = &g_first;   /* the last installed: the pid-only build's pointer, a fork's copy */
+static struct window **g_slot = NULL;        /* on the WIPEONFORK page: NULL in a fork child until it installs */
+
+static struct window *window(void) {
+    return g_slot != NULL ? __atomic_load_n(g_slot, __ATOMIC_ACQUIRE) : __atomic_load_n(&g_window, __ATOMIC_ACQUIRE);
+}
 /* UX-1787: processes sharing this memory open concurrently, so a count is one atomic add. */
 #define COUNT(counter) __atomic_fetch_add(&(counter), 1u, __ATOMIC_RELAXED)
 
@@ -189,9 +197,8 @@ static openat_fn g_real_openat64 = NULL;
 static chdir_fn g_real_chdir = NULL;
 static fchdir_fn g_real_fchdir = NULL;
 
-static void write_open_record(void);
-static void own_window(void);
-static int window_unsettled(void);
+static void write_open_record(struct window *w);
+static void place_window(void);
 
 /* UX-57: flush what has been recorded so far and start a new window.
  * The measured alternative was compression: front-coding the arena
@@ -206,12 +213,12 @@ static int window_unsettled(void);
  * Paths repeated across windows are re-recorded, which is harmless:
  * the parser unions them per element, so the final read set is exact
  * either way. */
-static void flush_open_window(void) {
-    write_open_record();
-    memset(g_open_hashes, 0, sizeof(g_open_hashes));
-    g_open_arena_used = 0;
-    g_open_unique = 0;
-    g_open_part++;
+static void flush_open_window(struct window *w) {
+    write_open_record(w);
+    memset(w->hashes, 0, sizeof(w->hashes));
+    w->arena_used = 0;
+    w->unique = 0;
+    w->part++;
 }
 
 static unsigned long path_hash(const char *s) {
@@ -306,6 +313,7 @@ static void record_open(const char *path) {
     if (!g_record_opens || path == NULL || path[0] == '\0') {
         return;
     }
+    struct window *w = window();
     char joined[PATH_MAX];
     char resolved[PATH_MAX];
     if (path[0] != '/') {
@@ -319,20 +327,20 @@ static void record_open(const char *path) {
          * analysis already refuses to trust a truncated read set. */
         const char *cwd = current_cwd();
         if (cwd == NULL) {
-            COUNT(g_open_dropped);  /* getcwd failed - cannot join safely */
+            COUNT(w->dropped);  /* getcwd failed - cannot join safely */
             return;
         }
         int written = snprintf(joined, sizeof(joined), "%s/%s", cwd, path);
         if (written <= 0 || (size_t)written >= sizeof(joined)) {
-            COUNT(g_open_dropped);  /* joined path too long to record */
+            COUNT(w->dropped);  /* joined path too long to record */
             return;
         }
         if (!normalize_abs_path(joined, resolved, sizeof(resolved))) {
-            COUNT(g_open_dropped);  /* too deep for MAX_PATH_SEGMENTS/outsz */
+            COUNT(w->dropped);  /* too deep for MAX_PATH_SEGMENTS/outsz */
             return;
         }
         path = resolved;
-        COUNT(g_open_relative);
+        COUNT(w->relative);
     }
     size_t len = strlen(path);
     if (len + 1 > OPEN_ARENA_BYTES) {
@@ -340,7 +348,7 @@ static void record_open(const char *path) {
          * by any windowing scheme, so it is counted rather than looped
          * on forever. PATH_MAX is 4096; this is unreachable in practice
          * and exists so the retry below is provably terminating. */
-        COUNT(g_open_dropped);
+        COUNT(w->dropped);
         return;
     }
     /* Two attempts at most: the second runs against an empty window, in
@@ -350,18 +358,18 @@ static void record_open(const char *path) {
         size_t slot = (size_t)(h & (OPEN_SLOTS - 1));
         for (size_t probe = 0; probe < OPEN_SLOTS; probe++) {
             size_t i = (slot + probe) & (OPEN_SLOTS - 1);
-            if (g_open_hashes[i] == h) {
+            if (w->hashes[i] == h) {
                 return;  /* already recorded in this window */
             }
-            if (g_open_hashes[i] == 0) {
-                if (g_open_arena_used + len + 1 > OPEN_ARENA_BYTES) {
+            if (w->hashes[i] == 0) {
+                if (w->arena_used + len + 1 > OPEN_ARENA_BYTES) {
                     break;  /* arena full - flush and retry */
                 }
-                g_open_hashes[i] = h;
-                memcpy(g_open_arena + g_open_arena_used, path, len);
-                g_open_arena_used += len;
-                g_open_arena[g_open_arena_used++] = '\n';
-                g_open_unique++;
+                w->hashes[i] = h;
+                memcpy(w->arena + w->arena_used, path, len);
+                w->arena_used += len;
+                w->arena[w->arena_used++] = '\n';
+                w->unique++;
                 return;
             }
         }
@@ -372,10 +380,10 @@ static void record_open(const char *path) {
          * declared-vs-used analysis. Write the window out and continue
          * instead of dropping. */
         if (attempt == 0) {
-            flush_open_window();
+            flush_open_window(w);
         }
     }
-    COUNT(g_open_dropped);  /* unreachable: kept so a future edit cannot silently lose paths */
+    COUNT(w->dropped);  /* unreachable: kept so a future edit cannot silently lose paths */
 }
 
 /* UX-865: `openat`'s dirfd is only in play when `path` is relative and
@@ -388,7 +396,7 @@ static void record_openat(int dirfd, const char *path) {
         if (!g_record_opens) {
             return;
         }
-        COUNT(g_open_dirfd);
+        COUNT(window()->dirfd);
         return;
     }
     record_open(path);
@@ -418,11 +426,8 @@ int open(const char *path, int flags, ...) {
         }
     }
     if (!g_in_hook) {
-        int unsettled = window_unsettled(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
+        place_window(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
         g_in_hook = 1;
-        if (unsettled) {
-            own_window();
-        }
         record_open(path);
         g_in_hook = 0;
     }
@@ -444,11 +449,8 @@ int open64(const char *path, int flags, ...) {
         }
     }
     if (!g_in_hook) {
-        int unsettled = window_unsettled(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
+        place_window(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
         g_in_hook = 1;
-        if (unsettled) {
-            own_window();
-        }
         record_open(path);
         g_in_hook = 0;
     }
@@ -471,11 +473,8 @@ int openat(int dirfd, const char *path, int flags, ...) {
         }
     }
     if (!g_in_hook) {
-        int unsettled = window_unsettled(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
+        place_window(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
         g_in_hook = 1;
-        if (unsettled) {
-            own_window();
-        }
         record_openat(dirfd, path);
         g_in_hook = 0;
     }
@@ -497,11 +496,8 @@ int openat64(int dirfd, const char *path, int flags, ...) {
         }
     }
     if (!g_in_hook) {
-        int unsettled = window_unsettled(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
+        place_window(); /* UX-1788: its syscalls before the guard, which a vfork child shares */
         g_in_hook = 1;
-        if (unsettled) {
-            own_window();
-        }
         record_openat(dirfd, path);
         g_in_hook = 0;
     }
@@ -919,19 +915,19 @@ static int seen_first(unsigned long h) {
 
 /* Compacts the arena to the paths no other process of this sandbox has
  * written yet, and returns how many remain. */
-static unsigned keep_first_in_sandbox(void) {
+static unsigned keep_first_in_sandbox(struct window *w) {
     if (!g_seen_tried) {
         map_seen_table();
     }
     if (g_seen == NULL) {
-        return g_open_unique;
+        return w->unique;
     }
     size_t read = 0, kept_bytes = 0;
     unsigned kept = 0;
-    while (read < g_open_arena_used) {
-        char *start = g_open_arena + read;
-        char *end = memchr(start, '\n', g_open_arena_used - read);
-        size_t len = end ? (size_t)(end - start) + 1 : g_open_arena_used - read;
+    while (read < w->arena_used) {
+        char *start = w->arena + read;
+        char *end = memchr(start, '\n', w->arena_used - read);
+        size_t len = end ? (size_t)(end - start) + 1 : w->arena_used - read;
         if (end) {
             *end = '\0';
         }
@@ -940,13 +936,13 @@ static unsigned keep_first_in_sandbox(void) {
             *end = '\n';
         }
         if (first) {
-            memmove(g_open_arena + kept_bytes, start, len);
+            memmove(w->arena + kept_bytes, start, len);
             kept_bytes += len;
             kept++;
         }
         read += len;
     }
-    g_open_arena_used = kept_bytes;
+    w->arena_used = kept_bytes;
     return kept;
 }
 
@@ -956,30 +952,26 @@ static unsigned keep_first_in_sandbox(void) {
  * recorded - a process that opened nothing emits no record rather than
  * an empty one that would read as "opened nothing" when it may simply
  * have been killed. */
-/* UX-1550: this image's identity, new at each exec, a fork child's its parent's; never AT_RANDOM (the canary). */
-static uint64_t g_img = 0;
-/* UX-1613: the pid the window is recorded for; a fork child takes its own at its first record. */
-static pid_t g_open_pid = 0;
 #ifndef MADV_WIPEONFORK
 #define MADV_WIPEONFORK 18
 #endif
 /* One private page a fork child reads as zeros (Linux 4.14); NULL without it, and a pid comparison stands in. */
 static volatile int *g_mark = NULL;
-enum { MARK_PROCESS, MARK_WINDOW };
+enum { MARK_PROCESS };
+/* UX-1550: a window's img is new at each install and exec; never AT_RANDOM (the canary). */
 static uint64_t fresh_img(void);
-/* The counters as the last record said them: a count-only open (a dirfd, a dropped path) is a record's news too. */
-static unsigned g_open_said[3];
 
-static int opens_pending(void) {
-    return g_open_unique != 0 || g_open_said[0] != g_open_dropped || g_open_said[1] != g_open_relative ||
-           g_open_said[2] != g_open_dirfd;
+static int opens_pending(struct window *w) {
+    return w->arena_used != 0 || w->said[0] != w->dropped || w->said[1] != w->relative || w->said[2] != w->dirfd;
 }
 
-static void write_open_record(void) {
-    if (!g_record_opens || g_trace_log == NULL || !opens_pending()) {
+/* The owner's write (snapshot 0) marks its paths seen sandbox-wide and says its counters; any other process's
+ * (snapshot 1) stores nothing, so a second write of one window under its one key folds away (max, union). */
+static void write_window(struct window *w, int snapshot) {
+    if (!g_record_opens || g_trace_log == NULL || w == NULL || !opens_pending(w)) {
         return;
     }
-    /* Held to the end: a signal handler's open meanwhile must not take a new identity under this record. */
+    /* Held to the end: a signal handler's open meanwhile must not record into a window mid-write. */
     int outer = g_in_hook;
     g_in_hook = 1;
     int fd = open(g_trace_log, O_WRONLY | O_APPEND | O_CREAT, 0644);
@@ -989,9 +981,18 @@ static void write_open_record(void) {
     }
     /* After the open, so a failed open marks nothing seen; the header goes
      * out even when nothing is left, carrying the process and its counts. */
-    g_open_unique = keep_first_in_sandbox();
+    size_t used = __atomic_load_n(&w->arena_used, __ATOMIC_ACQUIRE);
+    unsigned unique = 0;
+    if (snapshot) {
+        for (size_t at = 0; at < used; at++) {
+            unique += w->arena[at] == '\n'; /* the lines read, so the block says exactly what it carries */
+        }
+    } else {
+        unique = w->unique = keep_first_in_sandbox(w);
+        used = w->arena_used;
+    }
     /* One reading of the counters, said and recorded alike: another thread's open after it stays pending. */
-    unsigned dropped = g_open_dropped, relative = g_open_relative, dirfd = g_open_dirfd;
+    unsigned dropped = w->dropped, relative = w->relative, dirfd = w->dirfd;
     char header[280]; /* 256 before `img=` */
     /* UX-57: `part` distinguishes several windows written by one process
      * (see flush_open_window) from several processes. Appended rather
@@ -1001,29 +1002,30 @@ static void write_open_record(void) {
     int n = snprintf(header, sizeof(header),
                      "OPENS pid=%d element=%s inv=%s unique=%u dropped=%u"
                      " part=%u relative=%u dirfd=%u img=%016" PRIx64 "\n",
-                     (int)g_open_pid, g_element ? g_element : "unknown",
+                     (int)w->pid, g_element ? g_element : "unknown",
                      g_invocation ? g_invocation : "none",
-                     g_open_unique, dropped, g_open_part, relative, dirfd, g_img);
+                     unique, dropped, w->part, relative, dirfd, w->img);
     if (n > 0 && (size_t)n < sizeof(header)) {
-        g_open_said[0] = dropped;
-        g_open_said[1] = relative;
-        g_open_said[2] = dirfd;
+        if (!snapshot) {
+            w->said[0] = dropped;
+            w->said[1] = relative;
+            w->said[2] = dirfd;
+        }
         /* The arena is already newline-separated, so the paths go out
          * as one contiguous block. Each is prefixed by nothing: the
          * parser reads `unique` lines following the header. One writev,
          * so another process's append cannot land between the two. */
-        struct iovec parts[2] = {{header, (size_t)n}, {g_open_arena, g_open_arena_used}};
-        ssize_t w = writev(fd, parts, 2);
-        (void)w;
+        struct iovec parts[2] = {{header, (size_t)n}, {w->arena, used}};
+        ssize_t written = writev(fd, parts, 2);
+        (void)written;
     }
     close(fd);
     g_in_hook = outer;
 }
 
-/* UX-1613: a fork child's first record writes the window it copied under the identity it copied, then takes its
- * own; a window is always written under the identity it was recorded under. A forked page reads 0 (WIPEONFORK). */
-enum { WINDOW_COPIED, WINDOW_OWNED, WINDOW_TAKING, WINDOW_LEFT }; /* g_mark[MARK_WINDOW]; a fork's copy reads 0 */
-/* A take holds the word as the negated tid of its taker, so a waiter can ask whether that taker can still finish. */
+static void write_open_record(struct window *w) {
+    write_window(w, 0);
+}
 
 #ifndef KCMP_VM
 #define KCMP_VM 1
@@ -1037,22 +1039,6 @@ static int same_memory(pid_t a, pid_t b) {
     (void)a, (void)b;
     return -1;
 #endif
-}
-
-/* UX-1788: one process of a memory takes its window, and a process that shares its parent's memory (the vfork child
- * of a fork child that has not opened yet) takes it under its parent's identity, unable to tell under its own. An
- * owner that execs or exits hands it to whoever still runs here. In the page's build the owner and its sharing
- * children read one word per open, so none makes a syscall inside the hook. */
-static int g_taking = 0;     /* without the page: the tid of a take in progress */
-static pid_t g_settled = 0;  /* without the page: the last process found sharing the owner's memory, or unable to tell */
-static int g_left = 0;       /* without the page: the owner exec'd or exited */
-
-static int *window_word(void) {
-    return g_mark != NULL ? (int *)&g_mark[MARK_WINDOW] : &g_taking;
-}
-
-static int state_of(int word) {
-    return g_mark != NULL ? (word < 0 ? WINDOW_TAKING : word) : (word != 0 ? WINDOW_TAKING : WINDOW_OWNED);
 }
 
 /* Whether a process has exited: a zombie answers kill, and its creator may be the one waiting on its take. */
@@ -1070,133 +1056,66 @@ static int has_exited(pid_t pid) {
     return end != NULL && (end[2] == 'Z' || end[2] == 'X');
 }
 
-static pid_t taker_of(int word) {
-    return g_mark != NULL ? -word : word;
+/* Whether the window's owner provably still runs in my memory: alive, not a zombie, and kcmp says so. */
+static int owner_here(pid_t owner) {
+    return (kill(owner, 0) == 0 || errno != ESRCH) && !has_exited(owner) &&
+           same_memory((pid_t)syscall(SYS_getpid), owner) == 0;
 }
 
-/* Whether the thread holding the word can still finish its take: alive, not a zombie, in my memory. A fork's copy
- * of a held word (pid-only) names a taker in another memory; without kcmp only the page's build can tell it, since
- * its fork child never reads a take. */
-
-static int taker_runs_here(int word) {
-    pid_t taker = taker_of(word), self = (pid_t)syscall(SYS_getpid);
-    if ((kill(taker, 0) != 0 && errno == ESRCH) || has_exited(taker)) {
-        return 0;
-    }
-    int same = same_memory(self, taker);
-    return same == 0 || (same < 0 && g_mark != NULL);
-}
-
-/* A take in progress empties the window: record once it is new. A taker that cannot finish is released; one that
- * may (unknown, stopped, jumped out of its take) is waited for a second, then given up on: the opens beside it
- * record as main's fold does, a count at risk, never the build blocked. */
-#define TAKE_CHECK 0.1    /* seconds between asking whether the taker can still finish */
-#define TAKE_PATIENCE 1.0 /* seconds a take is waited for, once per held word */
-static int g_abandoned = 0; /* the held word a waiter gave up on */
-
-/* The window's state once no take is in progress, read once; WINDOW_TAKING only for a take given up on. */
-static int settle_window(void) {
-    int saved = errno;
-    double since = 0, asked = 0;
-    for (;;) {
-        int word = __atomic_load_n(window_word(), __ATOMIC_ACQUIRE);
-        if (state_of(word) != WINDOW_TAKING || word == __atomic_load_n(&g_abandoned, __ATOMIC_ACQUIRE)) {
-            errno = saved;
-            return state_of(word);
-        }
-        double now = monotonic_seconds();
-        since = since != 0 ? since : now;
-        asked = asked != 0 ? asked : now;
-        if (now - asked >= TAKE_CHECK) {
-            asked = now;
-            if (!taker_runs_here(word)) {
-                __atomic_compare_exchange_n(window_word(), &word, g_mark != NULL ? WINDOW_COPIED : 0, 0,
-                                            __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
-                continue;
-            }
-        }
-        if (now - since >= TAKE_PATIENCE) {
-            __atomic_store_n(&g_abandoned, word, __ATOMIC_RELEASE);
-            continue;
-        }
-        if (now - since < TAKE_CHECK) {
-            sched_yield();
-        } else {
-            struct timespec nap = {0, 1000000}; /* a stopped taker is waited for without a spin */
-            nanosleep(&nap, NULL);
-        }
-    }
-}
-
-/* Whether this process may have to take the window, asked before the guard: one word in the page's build. */
-static int window_unsettled(void) {
-    if (!g_record_opens) {
-        return 0;
-    }
-    int seen = settle_window();
-    if (g_mark != NULL || seen == WINDOW_TAKING) {
-        return seen == WINDOW_COPIED || seen == WINDOW_LEFT;
-    }
-    int saved = errno;
-    pid_t self = (pid_t)syscall(SYS_getpid);
-    errno = saved;
-    pid_t owner = __atomic_load_n(&g_open_pid, __ATOMIC_ACQUIRE);
-    return __atomic_load_n(&g_left, __ATOMIC_ACQUIRE) || (self != owner && self != g_settled);
-}
-
-/* The identity a taker of a copied window records under: a fork child of a fork child is likelier than a vfork one. */
-static pid_t taker_identity(void) {
+/* The identity a fresh window records under: a vfork child of a fork child that has not opened yet shares its
+ * parent's memory and records as its parent; without kcmp a process records as itself (UX-1789). */
+static pid_t fresh_identity(void) {
     pid_t self = (pid_t)syscall(SYS_getpid), parent = (pid_t)syscall(SYS_getppid);
     return same_memory(self, parent) == 0 ? parent : self;
 }
 
-static int claim_window(pid_t *who) {
-    if (g_mark != NULL) {
-        for (;;) {
-            int seen = settle_window(); /* a copied or left word is its state */
-            if (seen != WINDOW_COPIED && seen != WINDOW_LEFT) {
-                return 0;
-            }
-            *who = seen == WINDOW_LEFT ? (pid_t)syscall(SYS_getpid) : taker_identity();
-            if (__atomic_compare_exchange_n(&g_mark[MARK_WINDOW], &seen, -(int)syscall(SYS_gettid), 0, __ATOMIC_ACQ_REL,
-                                            __ATOMIC_ACQUIRE)) {
-                return 1;
-            }
+static pid_t g_settled = 0; /* without the page: the last process found sharing the window's memory, or folding */
+
+/* One CAS installs a fresh window where `expected` still stands; a loser unmaps its candidate and takes the
+ * winner's. The winner writes the copy it inherited, storing nothing, so a parent that leaves past the wrappers
+ * (daemon's internal `_exit`) keeps its opens. With no memory for a fresh one, the copy is installed instead:
+ * main's fold under the parent's identity. */
+static void install_window(struct window **where, struct window *expected) {
+    struct window *copy = __atomic_load_n(&g_window, __ATOMIC_ACQUIRE);
+    struct window *fresh = mmap(NULL, sizeof(*fresh), PROT_READ | PROT_WRITE,
+                                MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    struct window *w = fresh != MAP_FAILED ? fresh : g_window;
+    if (fresh != MAP_FAILED) {
+        fresh->pid = fresh_identity();
+        fresh->img = fresh_img();
+    } else {
+        __atomic_store_n(&g_settled, (pid_t)syscall(SYS_getpid), __ATOMIC_RELAXED);
+    }
+    if (__atomic_compare_exchange_n(where, &expected, w, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&g_window, w, __ATOMIC_RELEASE);
+        if (w != copy) {
+            write_window(copy, 1);
         }
+    } else if (fresh != MAP_FAILED) {
+        munmap(fresh, sizeof(*fresh));
     }
-    int idle = 0;
-    pid_t self = (pid_t)syscall(SYS_getpid);
-    int tid = (int)syscall(SYS_gettid);
-    if (!__atomic_compare_exchange_n(&g_taking, &idle, tid, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-        settle_window();
-        return 0;
-    }
-    pid_t owner = g_open_pid;
-    if (!g_left && (self == owner || self == g_settled || same_memory(self, owner) != 1)) {
-        g_settled = self == owner ? g_settled : self;
-        __atomic_store_n(&g_taking, 0, __ATOMIC_RELEASE);
-        return 0;
-    }
-    *who = g_left ? self : taker_identity();
-    return 1;
 }
 
-static void own_window(void) {
-    int saved = errno; /* a failed write of the copy must not show through the program's open */
-    pid_t who = 0;
-    if (claim_window(&who)) {
-        flush_open_window();
-        g_open_part = 0;
-        g_open_dropped = g_open_relative = g_open_dirfd = 0;
-        g_open_said[0] = g_open_said[1] = g_open_said[2] = 0;
-        g_img = fresh_img();
-        __atomic_store_n(&g_open_pid, who, __ATOMIC_RELEASE);
-        __atomic_store_n(&g_abandoned, 0, __ATOMIC_RELEASE);
-        if (g_mark != NULL) {
-            __atomic_store_n(&g_mark[MARK_WINDOW], WINDOW_OWNED, __ATOMIC_RELEASE);
-        } else {
-            g_left = 0;
-            __atomic_store_n(&g_taking, 0, __ATOMIC_RELEASE);
+/* Before an open records: the page's build reads one word, and installs once per memory at a fork child's first
+ * open; without the page, a process that is neither the window's owner nor known to share its memory installs. */
+static void place_window(void) {
+    if (!g_record_opens) {
+        return;
+    }
+    int saved = errno;
+    if (g_slot != NULL) {
+        if (__atomic_load_n(g_slot, __ATOMIC_ACQUIRE) == NULL) {
+            install_window(g_slot, NULL);
+        }
+    } else {
+        struct window *w = __atomic_load_n(&g_window, __ATOMIC_ACQUIRE);
+        pid_t self = (pid_t)syscall(SYS_getpid);
+        if (self != w->pid && self != __atomic_load_n(&g_settled, __ATOMIC_RELAXED)) {
+            if (same_memory(self, w->pid) != 1) {
+                __atomic_store_n(&g_settled, self, __ATOMIC_RELAXED); /* sharing, or no answer: main's fold */
+            } else {
+                install_window(&g_window, w);
+            }
         }
     }
     errno = saved;
@@ -1207,27 +1126,22 @@ static int is_mine(int which, pid_t pid) {
     return (g_mark == NULL || g_mark[which] != 0) && syscall(SYS_getpid) == pid;
 }
 
-/* UX-1550: an exec replaces the image before the destructor runs, so the opens so far are written first and the
- * window emptied (a failed exec writes none twice). Only the owner writes; leaving, it hands the window to whoever
- * still runs in this memory (UX-1788). */
+/* UX-1550: an exec or `_exit` leaves the image before any destructor: the owner writes its window and empties it
+ * (a failed exec writes none twice); any other process writes it, storing nothing, unless its owner provably still
+ * runs here to write it itself. */
 static void leave_window(void) {
     if (!g_record_opens) { /* an inert preload asks the kernel nothing a program's seccomp filter may refuse */
         return;
     }
-    int state = settle_window(), saved = errno; /* a take in flight publishes its owner first */
-    pid_t owner = __atomic_load_n(&g_open_pid, __ATOMIC_ACQUIRE);
-    if (is_mine(MARK_WINDOW, owner)) {
-        if (opens_pending()) {
-            flush_open_window();
+    int saved = errno;
+    struct window *w = window();
+    if (w != NULL && opens_pending(w)) {
+        pid_t self = (pid_t)syscall(SYS_getpid);
+        if (self == w->pid) {
+            flush_open_window(w);
+        } else if ((g_slot != NULL || self == g_settled) && !owner_here(w->pid)) { /* installed here, not a copy */
+            write_window(w, 1);
         }
-        if (g_mark != NULL) {
-            __atomic_store_n(&g_mark[MARK_WINDOW], WINDOW_LEFT, __ATOMIC_RELEASE);
-        } else {
-            __atomic_store_n(&g_left, 1, __ATOMIC_RELEASE);
-        }
-    } else if (state == WINDOW_OWNED && opens_pending() &&
-               ((kill(owner, 0) != 0 && errno == ESRCH) || has_exited(owner))) {
-        flush_open_window(); /* an owner gone past the wrappers (a clone callback's return): under its identity */
     }
     errno = saved;
 }
@@ -1374,13 +1288,15 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     const char *opens = getenv("BST_TRACE_OPENS");
     g_record_opens = (opens != NULL && opens[0] != '\0');
     g_pid = getpid();
-    g_open_pid = g_pid;
-    g_img = fresh_img();
+    g_first.pid = g_pid;
+    g_first.img = fresh_img();
 #ifndef HOOK_PID_ONLY /* a test builds the pre-4.14 kernel's fallback */
     void *page = mmap(NULL, (size_t)sysconf(_SC_PAGESIZE), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (page != MAP_FAILED && madvise(page, (size_t)sysconf(_SC_PAGESIZE), MADV_WIPEONFORK) == 0) {
         g_mark = (volatile int *)page;
-        g_mark[MARK_PROCESS] = g_mark[MARK_WINDOW] = 1;
+        g_mark[MARK_PROCESS] = 1;
+        g_slot = (struct window **)((char *)page + 64);
+        *g_slot = &g_first;
     } else if (page != MAP_FAILED) {
         munmap(page, (size_t)sysconf(_SC_PAGESIZE));
     }
@@ -1405,5 +1321,5 @@ __attribute__((destructor)) static void bst_trace_end(void) {
     if (is_mine(MARK_PROCESS, g_pid)) { /* UX-1620: a fork child that exits has no START, so writes no END */
         write_trace_line("END", monotonic_seconds(), 1);
     }
-    write_open_record();
+    leave_window();
 }

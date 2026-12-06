@@ -698,8 +698,10 @@ LARGE = (
 )
 
 MEDIUM = (
-    # `UX-1788`: 5 hook builds and 18 cases, 20 runs of two inside one. 18.30 cold / 5.06 / 5.38s single-process.
-    "tests/unit/test_a_copied_window_is_taken_once_and_shared_for_free.py",  # 5.4s
+    # `UX-1788`: 5 hook builds and 29 cases, 20 runs of two inside one. 13.25 / 13.09s single-process.
+    "tests/unit/test_a_copied_window_is_taken_once_and_shared_for_free.py",  # 13.2s
+    # `UX-1788`: the seeded walk, 2 hook builds of 20 seeds each. 4.58 / 4.57s single-process.
+    "tests/unit/test_every_open_lands_in_the_window_its_memory_installed.py",  # 4.6s
     # `UX-1450`: 18 signalled wrappers, 14 on a 1 s fake tool. 11.98 / 11.88 / 11.85s single-process.
     "tests/unit/test_a_signalled_wrapper_returns_its_tokens_once.py",  # 11.9s
     # `UX-1456`: 7 real `make -j` builds of 0.3 s fake linkers. 5.62 / 5.76 / 5.53s single-process.

@@ -16,12 +16,18 @@ import pytest
 
 from tools import bst_native_build_tracer as tracer
 
+NO_SECCOMP = "seccomp cannot install a filter on this host"
+
 CC = shutil.which("cc") or shutil.which("gcc")
 pytestmark = pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
 PROGRAM_C = r"""
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <stddef.h>
+#include <sys/prctl.h>
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
@@ -142,6 +148,26 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "errno")) { /* the copy's write fails in the child: its own open still reads errno 0 */
         o("r1");
         if (fork() == 0) { errno = 0; int fd = open("r2", O_RDONLY); printf("fd=%d errno=%d\n", fd, errno); exit(0); }
+        wait(NULL);
+        return 0;
+    }
+    if (!strcmp(mode, "nommap")) { /* the child's install finds no memory: its open folds into the copy, errno kept */
+        o("r1");
+        if (fork() == 0) {
+            struct sock_filter f[] = {
+                BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+                BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_mmap, 0, 1),
+                BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOMEM),
+                BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+            };
+            struct sock_fprog prog = {sizeof(f) / sizeof(f[0]), f};
+            if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog)) _exit(3);
+            errno = 0;
+            int fd = open("r2", O_RDONLY);
+            printf("child=%d fd=%d errno=%d\n", (int)getpid(), fd, errno);
+            fflush(stdout);
+            exit(0);
+        }
         wait(NULL);
         return 0;
     }
@@ -290,9 +316,10 @@ def test_a_fork_child_that_vforks_first_keeps_its_own_opens(built, tmp_path, the
 
 
 def _keeps_its_own(by_pid, child):
-    """r1 under the parent; c2 c3 under the fork child, its vfork child's c1 with it, or alone without kcmp (UX-1788)."""
+    """r1 under the parent; c1 c2 c3 in the fork child's one window, under the vfork child that installed it where
+    there is no kcmp to say it shares its parent's memory (UX-1789)."""
     counted = sorted(n for n in by_pid.values() if n)
-    return by_pid.get(child, 0) >= 2 and counted in ([1, 3], [1, 1, 2])
+    return by_pid.get(child, 0) in (0, 3) and counted == [1, 3]
 
 
 def _under_900_mb():
@@ -315,6 +342,22 @@ def test_a_fork_child_that_vforks_first_keeps_its_own_opens_under_an_address_spa
     assert _keeps_its_own(tracer.parse_open_records(log.read_text())["f.bst"]["relative_by_pid"], child), (
         log.read_text()
     )
+
+
+def test_a_refused_install_folds_the_child_into_its_parents_window(built, tmp_path):
+    """No memory for a fresh window: the child records into the copy under its parent's pid, as main does, its errno 0."""
+    _kind, hook, program = built
+    for name in ("r1", "r2"):
+        (tmp_path / name).write_text("")
+    log = tmp_path / "trace.log"
+    env = dict(os.environ, LD_PRELOAD=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="f.bst")
+    run = subprocess.run([program, "nommap"], env=env, cwd=tmp_path, capture_output=True, text=True)
+    if run.returncode == 3 or "child=" not in run.stdout:
+        pytest.skip(NO_SECCOMP)
+    child = re.search(r"child=(\d+)", run.stdout).group(1)
+    by_pid = tracer.parse_open_records(log.read_text())["f.bst"]["relative_by_pid"]
+    assert run.stdout.endswith("errno=0\n") and "fd=-1" not in run.stdout, run.stdout
+    assert child not in by_pid and sorted(n for n in by_pid.values() if n) == [2], by_pid
 
 
 def test_a_failed_write_of_the_copy_leaves_the_childs_errno(built, tmp_path):

@@ -14,9 +14,12 @@ import json
 import os
 import random
 import re
+import shutil
 import signal
 import stat
+import subprocess
 import sys
+import tempfile
 import types
 
 import pytest
@@ -360,3 +363,102 @@ def test_a_status_path_that_is_a_symlink_keeps_its_link_and_updates_what_it_name
     assert link.is_symlink(), "the link is not replaced by a file"
     assert json.loads(real.read_text(encoding="utf-8")) == {"controller_stopped": True}
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def _dumped(path):
+    tracer._write_pool_status(_stopped(), (str(path), None, None), (None, None, None))
+
+
+def test_a_stale_temp_file_of_the_same_pid_neither_blocks_the_dump_nor_is_removed(tmp_path):
+    path = tmp_path / "status.json"
+    stale = tmp_path / f"status.json.{os.getpid()}.tmp"
+    stale.write_text("not ours", encoding="utf-8")
+    _dumped(path)
+    assert json.loads(path.read_text(encoding="utf-8")) == {"controller_stopped": True}
+    assert stale.read_text(encoding="utf-8") == "not ours"
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o640, 0o444])
+def test_a_replaced_status_file_keeps_its_mode(tmp_path, mode):
+    if mode == 0o444 and os.geteuid() != 0:
+        pytest.skip("only root may write a 0444 file; elsewhere the dump refuses it as the old write did")
+    path = tmp_path / "status.json"
+    path.write_text("{}", encoding="utf-8")
+    path.chmod(mode)
+    _dumped(path)
+    assert stat.S_IMODE(path.stat().st_mode) == mode
+    assert json.loads(path.read_text(encoding="utf-8")) == {"controller_stopped": True}
+
+
+def test_a_new_status_file_takes_the_callers_umask(tmp_path):
+    old = os.umask(0o027)
+    try:
+        _dumped(tmp_path / "status.json")
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE((tmp_path / "status.json").stat().st_mode) == 0o640
+
+
+def test_an_interrupted_open_of_the_dump_leaks_no_fd_and_no_temp_file(tmp_path, monkeypatch):
+    def interrupted(*_args, **_kw):
+        raise KeyboardInterrupt
+
+    before = len(os.listdir("/proc/self/fd"))
+    monkeypatch.setattr(tracer.os, "fdopen", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        _dumped(tmp_path / "status.json")
+    monkeypatch.undo()
+    assert len(os.listdir("/proc/self/fd")) == before, "the temp file's fd is closed"
+    assert os.listdir(tmp_path) == [], "no temp file is left"
+
+
+NOBODY = ("setpriv", "--reuid=65534", "--regid=65534", "--clear-groups")
+WRITES_AS_NOBODY = """
+import sys
+sys.path.insert(0, {repo!r})
+import types
+from tools import bst_native_build_tracer as tracer
+stopped = types.SimpleNamespace(controller_stopped=True, broker=None, admission_grants=0)
+tracer._write_pool_status(stopped, ({path!r}, None, None), (None, None, None))
+"""
+
+
+def _dumped_as_nobody(path):
+    if os.geteuid() != 0 or not shutil.which("setpriv"):
+        pytest.skip("a second uid needs root and setpriv")
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(tracer.__file__))))
+    script = WRITES_AS_NOBODY.format(repo=repo, path=str(path))
+    return subprocess.run([*NOBODY, sys.executable, "-c", script], capture_output=True, text=True)
+
+
+@pytest.fixture
+def world_dir():
+    root = tempfile.mkdtemp(dir="/tmp")  # pytest's own tmp_path is 0700, closed to a second uid
+    os.chmod(root, 0o755)
+    yield root
+    subprocess.run(["chmod", "-R", "u+rwx", root], check=False)
+    shutil.rmtree(root, ignore_errors=True)
+
+
+def test_a_status_file_we_may_write_in_a_directory_we_may_not_is_still_written(world_dir):
+    folder = os.path.join(world_dir, "ro")
+    os.mkdir(folder)
+    path = os.path.join(folder, "status.json")
+    open(path, "w").close()
+    os.chown(path, 65534, 65534)
+    os.chmod(folder, 0o555)
+    done = _dumped_as_nobody(path)
+    assert done.returncode == 0, done.stderr[-400:]
+    assert json.load(open(path)) == {"controller_stopped": True}
+
+
+def test_a_status_file_of_another_user_in_a_sticky_directory_is_still_written(world_dir):
+    folder = os.path.join(world_dir, "sticky")
+    os.mkdir(folder)
+    os.chmod(folder, 0o1777)
+    path = os.path.join(folder, "status.json")
+    open(path, "w").close()  # root's, but writable by everyone
+    os.chmod(path, 0o666)
+    done = _dumped_as_nobody(path)
+    assert done.returncode == 0, done.stderr[-400:]
+    assert json.load(open(path)) == {"controller_stopped": True}

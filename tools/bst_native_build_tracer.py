@@ -2747,37 +2747,59 @@ def _write_kinds_read(
     return jobserver_kinds_warning(jobserver, element_kinds, diagnostic, path)
 
 
+def _write_in_place(path: str, row: dict) -> None:
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(row, handle)
+
+
+def _dump_status(path: str, row: dict) -> None:
+    path = os.path.realpath(path)  # a link is written through, never replaced
+    try:
+        before = os.stat(path)
+    except FileNotFoundError:
+        before = None
+    if before is not None and not (stat.S_ISREG(before.st_mode) and os.access(path, os.W_OK)):
+        return _write_in_place(path, row)  # a device, FIFO or unwritable file: the old write and its refusal
+    umask = os.umask(0)
+    os.umask(umask)
+    mode = before.st_mode & 0o7777 if before is not None else 0o666 & ~umask
+    try:
+        fd, temp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path))
+    except PermissionError:
+        return _write_in_place(path, row)  # a directory we may not create in; the file may still be ours to write
+    refused = False
+    try:
+        try:
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+        except BaseException:
+            os.close(fd)
+            raise
+        with handle:
+            os.fchmod(handle.fileno(), mode)
+            json.dump(row, handle)  # whole JSON or absent: a refused write never leaves half a file
+        os.replace(temp, path)
+    except PermissionError:
+        refused = True  # a sticky directory over another user's file
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(temp)  # ours alone: mkstemp's name is unique
+    if refused:
+        _write_in_place(path, row)
+
+
 def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple) -> None:
     """UX-845/849/1005 track C: the controller, broker and admission status files, from the pool's stop."""
     jobserver_status_path, broker_status_path, admission_status_path = paths
     pool_size, ranking_source, ledger = admission
 
-    def dump(path: str, row: dict) -> None:
-        path = os.path.realpath(path)  # a link is written through, never replaced
-        if os.path.exists(path) and not stat.S_ISREG(os.stat(path).st_mode):
-            with open(
-                path, "w", encoding="utf-8"
-            ) as handle:  # a device or FIFO the user named is written, never replaced
-                json.dump(row, handle)
-            return
-        temp = f"{path}.{os.getpid()}.tmp"  # whole JSON or absent: a refused write never leaves half a file
-        try:
-            with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), "w", encoding="utf-8") as handle:
-                json.dump(row, handle)
-            os.replace(temp, path)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(temp)
-            raise
-
     if stopped.controller_stopped is not None and jobserver_status_path is not None:
-        dump(jobserver_status_path, {"controller_stopped": stopped.controller_stopped})
+        _dump_status(jobserver_status_path, {"controller_stopped": stopped.controller_stopped})
     if stopped.broker is not None and broker_status_path is not None:
-        dump(broker_status_path, dataclasses.asdict(stopped.broker))
+        _dump_status(broker_status_path, dataclasses.asdict(stopped.broker))
     if admission_status_path is not None and pool_size is not None:
         wait_total_us = sum(admission_wait_by_element(read_jobserver_ledger(ledger)).values())
         row = {"pool_size": pool_size, "wait_total_us": wait_total_us, "ranked_grants": stopped.admission_grants}
-        dump(admission_status_path, row | {"ranking_source": ranking_source})
+        _dump_status(admission_status_path, row | {"ranking_source": ranking_source})
 
 
 @_sigterm_is_an_interrupt

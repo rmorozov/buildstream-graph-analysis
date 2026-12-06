@@ -124,7 +124,8 @@ tracer2.py 100 runs: no "Nothing was captured" where an output directory holds b
 `CaptureInterrupted` carrying the `fault`.
 
 **Restores:** the Decision's Invariant, "from the guard's first line to run_traced_build's return": the scratch's
-removal (`capture_scratch`'s exit) is inside it, and a Ctrl-C there is converted too.
+removal (`capture_scratch`'s exit) is inside it, and a Ctrl-C there is converted too; and "each status file
+whole JSON or absent" with no target the old write could write now failing.
 
 ### The gap, measured
 
@@ -149,50 +150,49 @@ $ python3 -I tracer3.py 100 0.004 2     # a second SIGINT 0-4 ms later, this bra
 {'main ended with None': 14, 'nothing_was_captured': 3, 'nothing_was_captured_with_books': 3,
  'runs_with_books': 100, 'main ended with KeyboardInterrupt': 9, 'main ended with Analyzed': 77,
  'enospc_runs': 50, 'enospc_named': 49}
-25 CaptureInterrupted raised at the scratch's removal (line 421), 72 at the outer except (line 3353)
 ```
 
 One SIGINT: 0 of 100 say "Nothing was captured", 50 of 50 injected ENOSPC named (file and errno 28), books in
-100 of 100. With a second one: 3 of 100 (was 70), 49 of 50 named (was 0). Before the conversion of the scratch's
-removal the same run read 36 and 34 of 50: the removal was the whole difference. The remainder is not in the
+100 of 100. With a second one: 3 of 100 (was 70), 49 of 50 named (was 0). The remainder is not in the
 conversion: 97 of 100 runs saw `CaptureInterrupted` leave `run_traced_build`, the 3 others were cut after it did
 (main's handler head, A9); the 9 `main ended with KeyboardInterrupt` are main's salvage (A9); the wrapper's handler
 restore is A3. All UX-1931's.
 
-### Mutations verified red and reverted (7)
+### Mutations verified red and reverted (12)
 
-Guards: the three named files plus `test_a_failing_report_step_still_closes_the_pool_fifos.py`, `-n 2`, 54 tests.
+Guards: the three named files plus `test_a_failing_report_step_still_closes_the_pool_fifos.py`, `-n 2`, 62 tests. The two directory cases run as uid 65534 by `setpriv` and skip without root.
 
 | # | mutation | reddened |
 |---|---|---|
-| M2 | `interrupted` not set where `halted` catches | main test, walk, lone cases: 7 failed, 47 passed |
-| M3 | status dump written in place | refused-dump and walk cases (half JSON): 7 failed, 47 passed |
-| M4 | `fault` never kept | main test, walk, lone cases: 9 failed, 45 passed |
-| M5 | main's message replaced by the old line | the new file: 3 failed, 51 passed |
-| M6 | the scratch-removal wrapper not converting | the two removal cases and the walk: 4 failed, 19 run (a bare interrupt ends an xdist worker) |
-| M7 | a non-regular status path replaced | the FIFO case: 1 failed, 53 passed |
-| M8 | a symlinked status path replaced | the symlink case: 1 failed, 53 passed |
+| M2 | `interrupted` not set where `halted` catches | main test, walk, lone cases: 7 failed, 55 passed |
+| M3 | status dump written in place | refused-dump and walk cases (half JSON): 8 failed, 54 passed |
+| M4 | `fault` never kept | main test, walk, lone cases: 9 failed, 53 passed |
+| M5 | main's message replaced by the old line | the new file: 3 failed, 59 passed |
+| M6 | the scratch-removal wrapper not converting | the two removal cases and the walk: 5 failed, 27 run (a bare interrupt ends an xdist worker) |
+| M7 | a non-regular status path replaced | the FIFO case: 1 failed, 61 passed |
+| M8 | a symlinked status path replaced | the symlink case: 1 failed, 61 passed |
+| N1 | no in-place fallback when the temp cannot be created (0555 directory) | 1 failed, 61 passed |
+| N2 | no in-place fallback when `os.replace` is refused (sticky directory) | 1 failed, 61 passed |
+| N3 | a fixed `path.<pid>.tmp` with `O_EXCL` (a stale temp) | 1 failed, 61 passed |
+| N4 | the existing mode not given to the temp | 0600, 0640, 0444: 3 failed, 59 passed |
+| N5 | the fd not closed when `fdopen` is interrupted | 1 failed, 61 passed |
 
-The Decision's "outer check back to `if not interrupted`" is now the code: the one conversion of a bare interrupt
-after `torn` is the wrapper's, on the way out of the `with`, so that mutation is M6. The walk draws each seed's line
-from that write's own dry run: a refused write shortens the teardown, and a line past it lands in the wrapper's restore (A3).
+The Decision's "outer check back to `if not interrupted`" is now the code (the wrapper converts), so it is M6. The
+walk draws each seed's line from that write's own dry run: a line past a shortened teardown lands in A3's restore.
 
 ### Deviation from the Required Fix
 
 Four. (1) The pool-fd walk and `test_a_failing_report_step_still_closes_the_pool_fifos.py` passed `/dev/full` as a
 status path; the first `os.replace` dump replaced the device node on this container, so both inject ENOSPC through
-`refuse_a_dump`, and no test names a device as a status path now. (2) `_write_pool_status` resolves the path
-(`realpath`): a symlink is written through and kept, an existing non-regular target (device, FIFO) is written in place,
-never replaced, and only a regular or absent target goes through tmp + `os.replace`. (3) The pool-fd walk's interrupt
+`refuse_a_dump`, and no test names a device as a status path now. (2) `_write_pool_status` resolves the path (`realpath`): a symlink is written through and kept; an existing
+non-regular target (device, FIFO) or a regular file we may not write (`os.access`) gets the old in-place write, never a
+replace, so a refusal is the old one; otherwise a `mkstemp` temp in the same directory (unique, unlinked only by us)
+takes the existing mode (`fchmod`; a new file the umask's) and `os.replace`s it, falling back to the in-place write on
+EACCES/EPERM from creating the temp or replacing; the fd is closed on every path. (3) The pool-fd walk's interrupt
 cases expect `CaptureInterrupted` (all but `start_interrupt`, cut before the guard). (4) The conversion moved to a
 context manager around `capture_scratch` (`torn`, `fault` and `refused` hoisted above it). Grown by `dev_sizes.py
 --adopt --force`: `tools/bst_native_build_tracer.py` file_lines and longest_function.
 
-```text
-$ make lint                                       # clean
-$ pytest -n 2 <217 touching files + the 2 new>    # 19 failed, 5939 passed, 64 skipped (before the amend)
-```
-
-The 19: 6 need `/dev/full` as a device (the container's is a regular file; refused release rows, dtlto, doctor); 13
-are selector and document checks, the four read failing on files this copy lacks (`ci_reference.json`,
-`touch_map.json`, `mutation.md`); the rest not re-run at the base.
+`make lint` clean. The 217 touching files plus the 2 new, before the follow-up: 5939 passed, 19 failed: 6 need a
+real `/dev/full` (the container's is a regular file), 13 are selector and document checks, 4 read failing on files
+this copy lacks (`ci_reference.json`, `touch_map.json`, `mutation.md`), the rest not re-run at the base.

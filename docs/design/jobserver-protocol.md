@@ -228,6 +228,19 @@ check, names the first refusal, and reads the vault's count without taking a tok
 4.4 or newer, `UX-1862`) for the build, and `public: bga: jobserver-auth:` overrides one
 element (`off`, `fd`, `fifo`, `flto`; `docs/guides/jobserver.md`).
 
+### The injected pool
+
+`UX-1855`: a trusted auth is a pool, not necessarily the one the vault lent. Beside the ledger the shim sets
+`BST_TRACE_JOBSERVER_POOL=<st_dev>:<st_ino>` of the FIFO or pipe its injected `MAKEFLAGS` names (a `fifo:`
+path read at its host path under the trace bind, an `R,W` by `fstat`; a bind keeps both numbers). `run`,
+`relay` (`--attach` too) and `dtlto` write ledger rows only when their trusted auth is that pool, compared by
+`dev:ino`, never by the auth's spelling: make 4.3 that resets to a forced `-jN` mints a new pipe and hands its
+children `--jobserver-auth=3,4`, the spelling its own parent's pool had. Any other pool is one a make minted,
+whose bytes are copies: the client takes and returns them as before, writes no row, and the audit refunds none.
+A value that is no `dev:ino` matches no pool. With the variable unset or empty (an older shim, a test harness)
+every trusted pool books, as before `UX-1855`. A shim whose auth names no FIFO or pipe unsets the variable, so
+an outer sandbox's value never survives, and says so on stderr.
+
 ## Pool escapes
 
 The hook writes the auth a process inherited on its START line, `jsauth=<word>[@<dev>:<ino>]`: the

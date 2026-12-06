@@ -295,6 +295,18 @@ static int token_check(const char *auth, struct stat *id)
     return same_fifo(id, &ws) ? TRUSTED : UNRELATED_PAIR;
 }
 
+/* UX-1855: a ledger books only the pool the shim injected, `BST_TRACE_JOBSERVER_POOL=dev:ino`; any other is a copy
+ * whose tokens are its make's, so no row names them and the audit refunds none. Unset or empty: every trusted pool
+ * books, as before the shim named one (an older shim, a harness). A value that is no `dev:ino` matches no pool. */
+static void book_injected_only(const struct stat *id)
+{
+    const char *want = getenv("BST_TRACE_JOBSERVER_POOL");
+    char have[48];
+    snprintf(have, sizeof have, "%" PRIu64 ":%" PRIu64, (uint64_t)id->st_dev, (uint64_t)id->st_ino);
+    if (want && *want && strcmp(want, have) != 0)
+        g_ledger = NULL;
+}
+
 /* A fresh description of the checked FIFO (UX-1337: never the one make shares), or -1 if it is not that FIFO. */
 static int vault_open(const char *auth, const struct stat *id)
 {
@@ -677,6 +689,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     const char *auth = last_auth(flags, auth_buf, &fds);
     struct stat id, ps, os;
     r.vault = auth && token_check(auth, &id) == 0 ? vault_open(auth, &id) : -1;
+    if (r.vault >= 0)
+        book_injected_only(&id);
     r.cap = r.adaptive && BORROW_MAX > r.width - 1 ? BORROW_MAX : r.width - 1;
     r.bytes = malloc((size_t)r.cap);
     if (r.vault >= 0 && r.bytes && pipe(p) == 0 && !low_fd_moved(&p[0]) && !low_fd_moved(&p[1])) {
@@ -833,6 +847,8 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
         say("bga: %s: --ctl or --done is the vault\n", g_tool); /* a ctl read off the vault eats its tokens */
         return 2;
     }
+    if (r.vault >= 0)
+        book_injected_only(&id);
     if (ar >= 0) /* make's read-to-EOF ends only when no copy of its write end is left here */
         close(ar);
     if (aw >= 0 && aw != ar)
@@ -1363,6 +1379,8 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     const char *flags = getenv("MAKEFLAGS"), *auth = last_auth(flags, auth_buf, NULL);
     struct stat id;
     r.vault = auth && token_check(auth, &id) == 0 ? vault_open(auth, &id) : -1;
+    if (r.vault >= 0)
+        book_injected_only(&id);
     r.bytes = malloc((size_t)cap + 1);
     pid_t *pids = calloc((size_t)(slots + cap), sizeof *pids);
     if (!r.bytes || !pids)
@@ -1509,6 +1527,8 @@ int main(int argc, char **argv)
     const char *auth = last_auth(getenv("MAKEFLAGS"), auth_buf, NULL);
     struct stat id;
     int vault = auth && token_check(auth, &id) == 0 ? vault_open(auth, &id) : -1;
+    if (vault >= 0)
+        book_injected_only(&id);
     char *buf = vault >= 0 ? malloc((size_t)cap) : NULL;
     long held = 0;
     int acquired = 0; /* 0 no pool, 1 the `acquire` row landed, 2 it was refused: none owed */

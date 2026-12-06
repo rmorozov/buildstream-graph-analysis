@@ -59,10 +59,10 @@ CodSpeed x86 thread's Run A.
 ### The gap, measured
 
 ```text
-$ git show 63b314e48:examples/11-serial-giant/graviton_arms.sh | grep -c recc          # and codspeed-probe.yml
+$ git show 1f48430d7:examples/11-serial-giant/graviton_arms.sh | grep -c recc          # and codspeed-probe.yml
 0
 0
-$ git ls-tree 63b314e48 tools/recc_arms.py | wc -l
+$ git ls-tree 1f48430d7 tools/recc_arms.py | wc -l
 0
 ```
 

@@ -1,10 +1,13 @@
 # Round 208 - the recc lane: UX-1808 and UX-1813 closed, UX-1970 closed, UX-1812 open on the owner's reading, UX-1971..UX-1976 filed
 
-Run on 2026-12-06 on `claude/project-thread-pvnvtt`, head `6aae9cbba` when the close began. The lane's rows were
+Run on 2026-12-06 on `claude/project-thread-pvnvtt`, head `d1c6638bf` when the close began. The lane's rows were
 designed first (the architect's Decisions, then a breaker design pass), built by sonnet implementers in worktrees,
 checked by verifiers, and attacked by two breaker code passes on UX-1808. The closer moved the rows and wrote the
 bookkeeping; the session took the decisions. Nothing is pushed. The gate (`make push-check`) and the push are the
 session's; this document is written before them.
+The lane's commits were rebuilt on main `c2dfb202` before the push, the `UX-1808` code and its review
+fixes squashed into `1f48430d7` (one task, one commit; the Verification Log credits it); shas here are
+the pushed ones.
 
 ```text
 closed        UX-1808 UX-1813 (moved in closed/0013.md); UX-1970 (closed by its own commit, also closed/0013.md)
@@ -27,8 +30,8 @@ index         derived: `dev_close_task.py --counts` (printed, not committed)
 
 - Design before code (`UX-1904`): the breaker's design pass on `UX-1808` (opus, high) was pasted as `## Attacks` before
   any code was written.
-- Pass budget (`UX-1905`): two breaker code passes on `UX-1808`, no more. Pass 1 found 5 Highs, fixed in `1cca11ae5`;
-  pass 2 (on `bca660955`) found 0 new Highs. No return to the architect. The breaker ran on `UX-1808` only.
+- Pass budget (`UX-1905`): two breaker code passes on `UX-1808`, no more. Pass 1 found 5 Highs, fixed in `1f48430d7`;
+  pass 2 (on `d20eb1aa8`) found 0 new Highs. No return to the architect. The breaker ran on `UX-1808` only.
 - Models (`UX-1906`): `dev_track_model.py` reads sonnet high for all four Decisions (`UX-1808`, `UX-1812`, `UX-1813`,
   `UX-1970`), and the four implementers ran on it.
 - Restores (`UX-1907`): each of `UX-1808`'s ten review fixes names the invariant it restores, in the table's `Restores`
@@ -47,7 +50,7 @@ recc 1.4.7, from nix (x86_64 store path `/nix/store/7h05jis8vbm397r7nn5w2fs42fd3
    `execute_remote_with_action_result` (§3, `UX-1813`). A relative casd cache path fails every Execute.
 4. Eight parallel recc processes write one 368-369 byte block each, in one `write()`, so blocks do not interleave on a
    local file (§4).
-5. Live, `examples/19` through `bga capture run` (verifier, lane head `63b314e48`, 4 vCPUs, 257 units, `giant_lines` 1800):
+5. Live, `examples/19` through `bga capture run` (verifier, lane head `1f48430d7`, 4 vCPUs, 257 units, `giant_lines` 1800):
    cold, 257 misses and 257 compile runs, compile CPU 28.35 s, recc CPU 11.68 s, deps CPU 3.16 s. Warm, 257 hits and no
    compile run, recc CPU 11.06 s, deps CPU 3.28 s. A full hit avoids about 28.3 s of compile CPU at about 14.3 s of
    cost. recc's own CPU is about 43 ms per invocation, more than the `-M` preprocess (about 13 ms) on these small units
@@ -100,7 +103,7 @@ give are `unknown`.
 |---|---|---|---|---|---|---|---|---|
 | architect | opus | high | `UX-1808`, `UX-1813`, `UX-1812`, `UX-1970` (four Decisions) | Decisions written | 104,861 | 32 | 9.1 m | $1.61 |
 | breaker | opus | high | `UX-1808` design pass | `## Attacks` pasted before any code | 152,953 | 55 | 11.2 m | $2.84 |
-| breaker | opus | high | `UX-1808` code pass 1 | 5 Highs, fixed in `1cca11ae5` | 121,034 | 64 | 12.3 m | $2.51 |
+| breaker | opus | high | `UX-1808` code pass 1 | 5 Highs, fixed in `1f48430d7` | 121,034 | 64 | 12.3 m | $2.51 |
 | implementer | sonnet | high | `UX-1970` | closed | 173,655 | 140 | 45.3 m | $2.53 |
 | implementer | sonnet | high | `UX-1812` | left open (CodSpeed Run A) | 131,504 | 74 | 27.3 m | $1.42 |
 | implementer | sonnet | high | `UX-1813` | closed | 82,745 | 49 | 15.4 m | $0.74 |

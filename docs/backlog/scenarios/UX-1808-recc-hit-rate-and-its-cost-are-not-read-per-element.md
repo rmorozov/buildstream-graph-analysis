@@ -1,4 +1,4 @@
-# UX-1808: recc's potential, hit rate and preprocess overhead are not read per element, so its saving is a guess
+# UX-1808: recc's hit rate and preprocess overhead are not read per element, so its saving is a guess
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1970` | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R1, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
@@ -94,7 +94,7 @@ Class: product.
 
 ## Attacks
 
-Design pass (`UX-1904`), 7bfcaaa5e. Reproduced: recc 1.4.7 (/tmp/recc-stage) under the built `hook.c`, read by
+Design pass (`UX-1904`), a1a55ae54. Reproduced: recc 1.4.7 (/tmp/recc-stage) under the built `hook.c`, read by
 `load_records`. new Highs: 3.
 
 1. **High · failed write · reproduced** - breaks "the shim sets `RECC_METRICS_FILE` (the capture's path wins)". recc
@@ -152,7 +152,7 @@ Held: CMake `-MD -MF` (deps run `gcc -c a.c -M`, compile keeps `-MD -MF a.d`); a
 
 ## Outcome
 
-**Gap measured.** `git grep -c recc 6d1467213 -- tools/bst_native_build_tracer.py tools/native_trace bga/plane2.py`
+**Gap measured.** `git grep -c recc 19e5d4b20 -- tools/bst_native_build_tracer.py tools/native_trace bga/plane2.py`
 prints nothing: no reader of recc's tree or statsd file. The breaker's real hook logs read recc absent: recc is the
 fused record `ld-linux-x86-64.so.2 --library-path .. --argv0 recc .../recc gcc ...`.
 
@@ -205,11 +205,11 @@ recc folded first (start order; `_route` shards by `inv=`); `recc.conf` the shim
 dotted segments is unparsed. The Acceptance's live check on UX-1970's capture is the integrator's.
 Surfaces: declared `bga/correlate.py` and `bga/schemas.py` untouched (the report key is a terminal block, `plane2.DESTINATIONS`); undeclared and touched: `bga/disclosure.py`, `tests/fixtures/recc_logs/`, `tools/bga_snapshot.py` (the flag), the bind-path and destination guards, `tests/quality_reference.json`.
 
-**Breaker pass 2** (code, on `bca660955`, the pass-1 fixes): 0 new Highs. One Medium, answered in `eef54d03f`: the
+**Breaker pass 2** (code, on `d20eb1aa8`, the pass-1 fixes): 0 new Highs. One Medium, answered in `1f48430d7`: the
 `--recc-metrics` help and doc now name that the flag moves the build's own metrics file. The rest are filed as
 UX-1972..UX-1976.
 
-**Live check** (verifier, `examples/19`, 257 units, lane head `63b314e48`, the head pass 1 attacked; readings §5):
+**Live check** (verifier, `examples/19`, 257 units, lane head `1f48430d7`, the head pass 1 attacked; readings §5):
 
 ```text
 cold giant.bst   invocations 257  misses 257  deps CPU 3.16 s  compile CPU 28.35 s  recc CPU 11.7 s

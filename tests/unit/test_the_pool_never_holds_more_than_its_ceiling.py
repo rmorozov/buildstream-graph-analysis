@@ -1550,6 +1550,40 @@ def test_1663_a_mint_after_a_failed_ledger_read_stays_surplus(tmp_path, monkeypa
     assert broker.surplus == 3, "the client still holds its 3: the proxy's 3 are a mint, not their repayment"
 
 
+def test_1663_an_acquire_landing_mid_drain_shrinks_the_room(tmp_path, monkeypatch):
+    """Codex on PR #397 (2): a.bst's holder reads its 3 and writes its acquire row only once the next drain's first
+    count is read; its exit parked the 3 `unclaimed`. 3 bytes nobody released reach the proxy: a mint."""
+    _path, vault, _ = _io.open_jobserver(4, str(tmp_path))
+    px = tmp_path / "px"
+    proxies = _io.create_jobserver_proxies(str(px), {"a.bst": "make"})
+    ledger, decisions = tmp_path / "ledger.jsonl", tmp_path / "decisions.jsonl"
+    ledger.touch()
+    scratch = {"decisions": str(decisions), "proxies_dir": str(px)}
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 1.0}, str(ledger), scratch)
+    shim = {"element": "a.bst", "decision": "jobserver", "max_jobs": 4, "pid": os.getpid()}
+    _jsonl(decisions, shim | {"start": audit_mod._start_time(os.getpid()), "nonce": "0000000000000007"})
+    broker.poll()
+    assert broker.granted["a.bst"] == 3
+    client = os.open(px / "a.bst.fifo", os.O_RDWR | os.O_NONBLOCK)
+    assert len(os.read(client, 3)) == 3
+    (px / "a.bst.0000000000000007.done").touch()
+    broker.poll()
+    assert broker.debt == {"a.bst": {"unclaimed": 3}}
+    holder = {"tool": "make", "pid": os.getpid(), "inv": "3012", "pidns": os.readlink("/proc/self/ns/pid")}
+    counts, landed = broker._counts, []
+
+    def acquire_after_the_first_read(element):
+        first = counts(element)
+        if not landed:
+            landed.append(_jsonl(ledger, {"event": "acquire", "tokens": 3, "t": 1.0, "element": "a.bst"} | holder))
+        return first
+
+    monkeypatch.setattr(broker, "_counts", acquire_after_the_first_read)
+    os.write(client, b"+++")
+    broker.stop()
+    assert landed and broker.surplus == 3, "the client still holds its 3: the proxy's 3 are a mint"
+
+
 def test_1663_a_sigint_inside_an_exit_refund_write_pays_once(tmp_path, monkeypatch):
     """The verifier's `test_a1`: a real SIGINT landing in `_repay`'s write raises after its booking, as in
     `_send_home` (UX-1650) - the next `_settle` pays nothing twice."""

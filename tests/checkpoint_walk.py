@@ -101,7 +101,7 @@ def run(region: Callable[[], object], hits: Hits, mode: str) -> Optional[BaseExc
         monitoring.set_events(tool, events.PY_START | events.PY_RESUME | events.CALL | events.JUMP)
         region()
     except BaseException as exc:  # the region's own outcome, judged by the caller
-        raised = exc
+        raised = exc.with_traceback(None)  # its frames hold the guard: kept, a later test's collection closes it
     _settled(monitoring.set_events, tool, 0)
     _settled(gc.collect, 0)  # a generator the region dropped in a cycle is closed while the hook is the walk's
     sys.unraisablehook = unraisable

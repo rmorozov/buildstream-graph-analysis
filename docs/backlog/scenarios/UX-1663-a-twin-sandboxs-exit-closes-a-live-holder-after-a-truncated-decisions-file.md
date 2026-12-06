@@ -146,7 +146,9 @@ one hold of the group: 1 failed, 1 passed).
 
 The check lives in `note_done`'s deferral, not `_exit_once`; the room bounds the `unclaimed` credit, not `undrained`'s retirement (A6, seed 1613).
 
-**Review** (Codex, PR #397, P2): a failed ledger refresh kept `_counts`' stale totals, so an acquire row never read
-left the room 3 and a 3-byte mint retired `unclaimed` 3 (`surplus 0`). `_counts` is now None when `holders.unread`
-(an OSError, a seen ledger gone, a tail past `_TAIL_MAX` - rows past it may be acquires). Guard
-`test_1663_a_mint_after_a_failed_ledger_read_stays_surplus`; the fix reverted: 1 failed, 23 passed (`-k 1663`).
+**Review** (Codex, PR #397, two P2s): a failed ledger refresh kept `_counts`' stale totals, so an unread acquire
+row left the room 3 and a 3-byte mint retired `unclaimed` 3 (`surplus 0`): `_counts` is None when `holders.unread`
+(an OSError, a seen ledger gone, a tail past `_TAIL_MAX`). An acquire row landing between the drain's two counts
+did the same: the room subtracts the larger acquired count, held tokens never drained. Guards
+`test_1663_a_mint_after_a_failed_ledger_read_stays_surplus`, `test_1663_an_acquire_landing_mid_drain_shrinks_the_room`;
+each fix reverted: 1 failed, 23 passed / 1 failed, 24 passed (`-k 1663`).

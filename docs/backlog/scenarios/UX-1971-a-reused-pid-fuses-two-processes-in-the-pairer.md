@@ -12,6 +12,11 @@ pid). A recc at pid 50 killed at t=1 and an unrelated `sh` at pid 50 at t=100-11
 common (`_exit` wrappers); reuse needs a sandbox to pass pid_max (32,768 on the dev container). Reproduced with a
 7-line hook log through `load_records`.
 
+## Decomposition
+
+Surfaces: the hook's START record; `load_records`' pairer. Input classes: a killed process and a reused pid in
+both orders; an exec chain with no END.
+
 ## Required Fix
 
 Key a process on (sandbox, pid, starttime), `/proc/self/stat` field 22, which is constant across exec and differs

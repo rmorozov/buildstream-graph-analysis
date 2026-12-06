@@ -141,6 +141,11 @@ task file, which is the only place it ever lived twice.
 | UX-1809 | [an element's reads under its test runner are not told apart from its build's, so test-only dependencies stay in the key](UX-1809-test-reads-and-build-reads-are-not-told-apart.md) | analysis | Medium | R2, R3 | 🔴 Not Started |
 | UX-1810 | [a component built twice, with tests on and off, is not paired, so its doubled cost is never shown](UX-1810-a-component-built-twice-is-not-paired.md) | analysis | Low | R3, R8 | 🔴 Not Started |
 | UX-1971 | [the pairer fuses a START with no END into its pid's next START, so a reused pid joins two processes](UX-1971-a-reused-pid-fuses-two-processes-in-the-pairer.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-1972 | [a tag value that names a recc metric moves its counters](UX-1972-a-recc-tag-value-naming-a-metric-moves-its-counters.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-1973 | [a `build-root` override collapses every recc file onto one phantom element](UX-1973-a-build-root-override-collapses-the-recc-file-owner.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-1974 | [a failed recc sidecar write publishes the previous capture's counters](UX-1974-a-failed-sidecar-write-inherits-the-last-captures-counts.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-1975 | [a hostile recc statsd file in the bind costs half a minute of copy-out per file](UX-1975-hostile-statsd-lines-cost-minutes-at-copy-out.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-1976 | [a foreign row in the recc sidecar loses the whole Plane 2 report](UX-1976-a-foreign-sidecar-row-kills-the-whole-report.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-1811 | [the per-invocation pipeline tax is read per capture but not fitted against the graph's closure size](UX-1811-the-per-invocation-tax-is-not-fitted-against-graph-size.md) | analysis | Low | R5, R3 | 🔴 Not Started |
 | UX-1812 | [recc beside the jobserver has no reading, so the claim that freed cores are lent elsewhere is unmeasured](UX-1812-recc-and-the-jobserver-are-not-read-together.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-1813 | [a compile that ran in buildbox-casd's execution pool is not flagged, though it escapes the jobserver and Plane 2](UX-1813-a-compile-in-casds-execution-pool-is-not-flagged.md) | capture | Medium | R4, R5 | 🔴 Not Started |

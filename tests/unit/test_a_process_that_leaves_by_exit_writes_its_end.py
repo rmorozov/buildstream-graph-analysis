@@ -22,6 +22,7 @@ _PROG = r"""
 #include <fcntl.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
+#include <pthread.h>
 #include <sched.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -33,12 +34,24 @@ _PROG = r"""
 #include <unistd.h>
 
 static int child(void *arg) { (void)arg; _exit(7); }
+static pthread_barrier_t gate;
+static void *leave(void *status) { pthread_barrier_wait(&gate); _exit((int)(long)status); }
 
 int main(int argc, char **argv) {
     const char *mode = argv[1];
     if (!strcmp(mode, "exit")) _exit(atoi(argv[2]));
     if (!strcmp(mode, "Exit")) _Exit(atoi(argv[2]));
     if (!strcmp(mode, "return")) return 0;
+    if (!strcmp(mode, "threads") || !strcmp(mode, "race")) { /* two `_exit`s at once, or `_exit` beside exit() */
+        pthread_t a, b;
+        int two = !strcmp(mode, "threads");
+        pthread_barrier_init(&gate, NULL, two ? 3 : 2);
+        pthread_create(&a, NULL, leave, (void *)11L);
+        if (two) pthread_create(&b, NULL, leave, (void *)12L);
+        pthread_barrier_wait(&gate);
+        if (two) pause();
+        exit(14);
+    }
     if (!strcmp(mode, "vfork")) {
         pid_t pid = vfork();
         if (pid == 0) _exit(5);
@@ -87,7 +100,7 @@ def built(tmp_path_factory):
     (out / "late.c").write_text(_LATE)
     subprocess.run([cc, "-shared", "-fPIC", "-O2", "-o", str(out / "hook.so"), _HOOK_C, "-ldl"], check=True)
     subprocess.run([cc, "-shared", "-fPIC", "-o", str(out / "late.so"), str(out / "late.c")], check=True)
-    subprocess.run([cc, "-O2", "-Wl,-z,now", "-o", str(out / "prog"), str(out / "prog.c")], check=True)
+    subprocess.run([cc, "-O2", "-Wl,-z,now", "-pthread", "-o", str(out / "prog"), str(out / "prog.c")], check=True)
     return out, helper
 
 
@@ -126,7 +139,7 @@ def test_a_vfork_childs_exit_writes_no_end(built, tmp_path):
 
 def test_a_clone_vm_newpid_child_of_a_hooked_pid_1_writes_no_end(built, tmp_path):
     if subprocess.run(["unshare", "-Urpf", "--mount-proc", "true"], capture_output=True, check=False).returncode:
-        pytest.fail("no user and pid namespaces here: the probe needs `unshare -Urpf --mount-proc`")
+        pytest.skip("unshare cannot make a pid namespace on this host")
     argv = ["unshare", "-Urpf", "--mount-proc", str(built[0] / "prog"), "clone"]
     done, events = _ends(built, tmp_path, argv)
     assert (done.returncode, events) == (0, [("START", 1, None), ("END", 1, None)]), done.stderr
@@ -170,3 +183,17 @@ def test_a_sigterm_while_the_window_flushes_cannot_change_the_written_status(bui
         signalled,
         [(False, reap["exit_status"])],
     )
+
+
+@pytest.mark.parametrize("mode", ["threads", "race"])
+def test_threads_leaving_at_once_write_one_end_whose_status_is_the_kernels(built, tmp_path, mode):
+    """Two threads' `_exit(11)`/`_exit(12)`, or a thread's `_exit(11)` beside main's `exit(14)`: the END a run wrote
+    names the status its parent reaps, and every run writes one."""
+    wrong, log = [], tmp_path / "plane2.log"
+    for _ in range(200):
+        log.unlink(missing_ok=True)
+        done = subprocess.run([str(built[0] / "prog"), mode], env=_env(built, log), check=False)
+        ends = [ev for ev in parse_trace_log(log.read_text()) if ev["event"] == "END"]
+        if len(ends) != 1 or ends[0].get("exit_status") not in (None, str(done.returncode)):
+            wrong.append((done.returncode, [ev.get("exit_status") for ev in ends]))
+    assert wrong == []

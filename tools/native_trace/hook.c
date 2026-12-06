@@ -1299,12 +1299,33 @@ static void write_opens_before_exec(void) {
     leave_window();
 }
 
-static int g_end_written = 0;
+enum { END_NONE, END_WRITING, END_WRITTEN, END_EXITING };
+static int g_end = END_NONE;
 
-/* UX-1860: one END per process, the destructor's or `_exit`'s, whichever exchanges the flag first. */
+/* A thread that lost to an `_exit` waits for that `_exit`'s exit_group, whose status the END wrote. */
+static void park(void) {
+    struct timespec t = {1, 0};
+    for (;;) {
+        syscall(SYS_clock_nanosleep, CLOCK_MONOTONIC, 0, &t, NULL);
+    }
+}
+
+/* UX-1860: one END per process, the destructor's (status -1) or `_exit`'s, whichever claims the flag first.
+ * A loser waits out the winner's write; after an `_exit`'s it never returns, so no other status reaches the kernel. */
 static void write_end(int status) {
-    if (!__atomic_exchange_n(&g_end_written, 1, __ATOMIC_ACQ_REL)) {
+    int mine = status < 0 ? END_WRITING : END_EXITING, now = END_NONE;
+    if (__atomic_compare_exchange_n(&g_end, &now, mine, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         write_trace_line("END", monotonic_seconds(), 1, status);
+        if (mine == END_WRITING) {
+            __atomic_store_n(&g_end, END_WRITTEN, __ATOMIC_RELEASE);
+        }
+        return;
+    }
+    for (; now != END_WRITTEN; now = __atomic_load_n(&g_end, __ATOMIC_ACQUIRE)) {
+        if (now == END_EXITING) {
+            park();
+        }
+        syscall(SYS_sched_yield);
     }
 }
 

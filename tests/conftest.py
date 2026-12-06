@@ -245,6 +245,14 @@ KNOWN_SKIP_REASONS = {
     # `BGA_EXPECT_DEV` says the extras are claimed.
     "zstandard is not installed - `pip install -e '.[dev]'`": ("reading a `zstd` NAR is a dev extra", 0),
     "buildstream is not installed": ("the bst-dependent guards run in the bst-* CI jobs", 0),
+    "a second uid needs root and setpriv": (
+        "UX-1826's two directory cases write as uid 65534; CI's runner is not root",
+        2,
+    ),
+    "only root may write a 0444 file; elsewhere the dump refuses it as the old write did": (
+        "UX-1826's 0444 mode case; CI's runner is not root",
+        1,
+    ),
     "the preflight's live bst show needs bst, bwrap and buildstream-plugins": (
         "UX-1930's live arm; it runs where bst, bwrap and buildstream-plugins are all present",
         1,

@@ -164,6 +164,7 @@ task file, which is the only place it ever lived twice.
 | UX-1924 | [an owner whose /proc went unreadable rewrites its whole window at every leave](UX-1924-an-owner-whose-proc-went-unreadable-rewrites-its-whole-window-at-every-leave.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1925 | [a pid 1 CLONE_VM child that hides /proc writes its owner's paths a second time](UX-1925-a-pid-1-clone-vm-child-that-hides-proc-writes-its-owners-paths-a-second-time.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1926 | [a relay that starts and exits at once leaves make serial, with nothing said](UX-1926-a-relay-that-starts-and-exits-at-once-leaves-make-serial-with-nothing-said.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1930 | [a pilot has no preflight for the project it will build, only for the pool it is in](UX-1930-a-pilot-has-no-preflight-for-the-project-it-will-build.md) | capture | High | R4, R5 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

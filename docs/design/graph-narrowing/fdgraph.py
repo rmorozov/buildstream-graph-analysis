@@ -32,8 +32,19 @@ def walk(d, out, base):
             elif k in ('config', 'variables', 'public', 'environment', 'sources'): continue
             else: pass
 OPT = dict(target_arch='x86_64', bootstrap_build_arch='x86_64', full_abi_diff=False, x86_64_v3=False, prod_keys=False, minimal_vm=[])
+import ast, operator
+OPS = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b}
+def ev(n):  # names, literals, comparisons, and/or/not only: a project's (?) never reaches eval
+    if isinstance(n, ast.Expression): return ev(n.body)
+    if isinstance(n, ast.Name): return OPT[n.id]
+    if isinstance(n, ast.Constant): return n.value
+    if isinstance(n, (ast.List, ast.Tuple)): return [ev(e) for e in n.elts]
+    if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not): return not ev(n.operand)
+    if isinstance(n, ast.BoolOp): return (all if isinstance(n.op, ast.And) else any)(ev(v) for v in n.values)
+    if isinstance(n, ast.Compare) and len(n.ops) == 1 and type(n.ops[0]) in OPS: return OPS[type(n.ops[0])](ev(n.left), ev(n.comparators[0]))
+    raise ValueError(ast.dump(n))
 def cond_true(c):
-    try: return bool(eval(c.replace('==','==').replace(' or ',' or ').replace(' and ',' and '), {}, OPT))
+    try: return bool(ev(ast.parse(c, mode='eval')))
     except Exception as e: print('COND?', c, e); return True
 els = {}
 for dp, _, fs in os.walk(E):

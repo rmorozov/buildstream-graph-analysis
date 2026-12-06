@@ -2431,9 +2431,9 @@ repository, cut the headers with a native script, and refactor towards a
 graph wide at every level.
 
 On freedesktop-sdk's last year (1,102 elements, 2,598 commits replayed) the interface
-class caused 13 of 224 commits that re-keyed half the project and 3.8% of
-451,818 re-keyed builds; build tools caused 136 and 39.0%. An ideal early
-cutoff removes 59.8% overall and 0.8% on interfaces alone. So the leverage is
+class caused 13 of 226 commits that re-keyed half the project and 3.8% of
+454,547 re-keyed builds; build tools caused 137 and 38.9%. An ideal early
+cutoff removes 59.7% overall and 0.8% on interfaces alone. So the leverage is
 at narrow waists, but what makes a waist expensive is mostly the gap between
 what its key covers (a whole repository's ref, its build tools, its shared
 includes) and what its output depends on.

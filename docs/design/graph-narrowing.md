@@ -28,7 +28,7 @@ such officer.
 
 freedesktop-sdk at `cc867253` (2026-12-04), 1,102 elements, x86_64; its
 2,610 non-merge commits since 2025-12-05 read, 12 tree-wide set apart, and
-the other 2,598 replayed one by one (2,482 key at least one element). Each changed file maps to
+the other 2,598 replayed one by one (2,488 key at least one element). Each changed file maps to
 the elements whose key it feeds (the `.bst`, its `(@)` includes, its `local`
 and `patch` paths); a commit's cost is the union of their blasts under the
 trigger rule of `compute_rebuild_triggers` (`bga/graph/edg.py`): an element
@@ -37,15 +37,15 @@ Tree-wide means `project.conf`, or over 400 files. The
 prototype and its output are in [`graph-narrowing/`](graph-narrowing/churn-out.txt),
 the commands in §9; `UX-1800` ports it.
 
-| Widest-touched element's class | Commits re-keying ≥ 50% | Share of 451,818 re-keyed builds |
+| Widest-touched element's class | Commits re-keying ≥ 50% | Share of 454,547 re-keyed builds |
 |---|---|---|
-| libraries and the rest | 60 | 52.4% |
-| build tools (python3, pkg-config, rsync, cmake, meson, git-minimal, bpftool) | 136 | 39.0% |
+| libraries and the rest | 61 | 52.5% |
+| build tools (python3, pkg-config, rsync, cmake, meson, git-minimal, bpftool) | 137 | 38.9% |
 | toolchain (gcc, binutils, seed, llvm) | 15 | 4.8% |
 | interface (glibc, linux-headers, `*-headers`, libxcrypt) | 13 | 3.8% |
 
 The library row is partly build-tool coupling: expat, sqlite, openssl and
-libffi are the widest cause of 36 of its 60, and python3 build-depends on all
+libffi are the widest cause of 36 of its 61, and python3 build-depends on all
 four.
 
 **Early cutoff, upper bound.** A changed element's consumers in build scope
@@ -55,11 +55,11 @@ reproducible builds; fdsdk runs `buildstream-reprotest`, and its
 
 | Cutoff applied to | Re-keyed builds | World commits |
 |---|---|---|
-| nothing (today) | 451,818 | 224 |
-| interface elements | −0.8% | 220 |
-| toolchain | −3.5% | 216 |
-| build tools | −26.9% | 108 |
-| every element | −59.8% | 61 |
+| nothing (today) | 454,547 | 226 |
+| interface elements | −0.8% | 222 |
+| toolchain | −3.4% | 218 |
+| build tools | −26.9% | 109 |
+| every element | −59.7% | 62 |
 
 Limits: the unit is element builds, not hours (durations exist for 126 of the
 1,102); today's graph is applied to a year of history; each commit counts as
@@ -303,9 +303,8 @@ $ python3 docs/design/graph-narrowing/churn.py fdsdk graph.json 2025-12-05T08:00
 ```
 
 A bare date (`2025-12-05`) reads from that date at the current time of day,
-so a later run drops two commits of 2025-12-05 (2,596 replayed, 449,738
-builds): the class shares move by under 0.4 points and the cutoff column by
-under 0.2.
+so the window moves with the hour the command runs: run after 10:38 UTC it
+drops two commits of 2025-12-05.
 
 The no-op timing, BuildStream 2.8.2 in a venv, bubblewrap from apt:
 

@@ -6,7 +6,7 @@
 
 ## Motivation
 
-`bga blast` and `exposure` (`UX-1578`) rank by how far a change reaches, never by how often one comes. On freedesktop-sdk's last year the widest-reaching elements were not the costly ones: interface elements re-keyed half the project in 13 of 224 such commits, build tools in 136 (Direction 21). The prototype `churn.py` replays a project's git log per commit: each changed file maps to the elements whose key it feeds (the `.bst`, its `(@)` includes, its `local` and `patch` paths), and the commit re-keys the union of their trigger sets. On fdsdk `cc867253` since 2025-12-05: 2,610 non-merge commits read, 12 tree-wide set apart, 2,598 replayed, 2,482 keying at least one element, 224 re-keying at least half of 1,102 elements, 451,818 re-keyed builds. Its first draft dropped `(>)` list directives and read `cmake-stage1`'s blast as 0 instead of 757.
+`bga blast` and `exposure` (`UX-1578`) rank by how far a change reaches, never by how often one comes. On freedesktop-sdk's last year the widest-reaching elements were not the costly ones: interface elements re-keyed half the project in 13 of 226 such commits, build tools in 137 (Direction 21). The prototype `churn.py` replays a project's git log per commit: each changed file maps to the elements whose key it feeds (the `.bst`, its `(@)` includes, its `local` and `patch` paths), and the commit re-keys the union of their trigger sets. On fdsdk `cc867253` since 2025-12-05: 2,610 non-merge commits read, 12 tree-wide set apart, 2,598 replayed, 2,488 keying at least one element, 226 re-keying at least half of 1,102 elements, 454,547 re-keyed builds. Its first draft dropped `(>)` list directives and read `cmake-stage1`'s blast as 0 instead of 757.
 
 ## Decomposition
 
@@ -22,4 +22,4 @@ Per-commit graph reconstruction (the graph as of each commit). Durations, which 
 
 ## Acceptance Test
 
-On fdsdk at `cc867253`, window since 2025-12-05, x86_64: 2,610 non-merge commits read, 12 tree-wide set apart, 2,598 replayed, 2,482 keying an element, 224 re-keying at least 551 elements, 451,818 re-keyed builds, `components/_private/cmake-stage1.bst` reaches 757. A committed three-commit fixture project in `tests/unit/` holds an include shared by two elements and a `(>)` list; a mutation that ignores `(>)` reddens it, and the fixture's last diff prints the two sharing elements and their trigger set as its target list.
+On fdsdk at `cc867253`, window since 2025-12-05, x86_64: 2,610 non-merge commits read, 12 tree-wide set apart, 2,598 replayed, 2,488 keying an element, 226 re-keying at least 551 elements, 454,547 re-keyed builds, `components/_private/cmake-stage1.bst` reaches 757. A committed three-commit fixture project in `tests/unit/` holds an include shared by two elements and a `(>)` list; a mutation that ignores `(>)` reddens it, and the fixture's last diff prints the two sharing elements and their trigger set as its target list.

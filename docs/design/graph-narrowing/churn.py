@@ -16,7 +16,7 @@ def files_of(d, acc):
                         acc.add(inc); files_of(load(inc), acc)
             elif k == 'sources':
                 for s in v or []:
-                    if isinstance(s, dict) and isinstance(s.get('path'), str): acc.add(s['path'].rstrip('/') + '/')
+                    if isinstance(s, dict) and isinstance(s.get('path'), str): acc.update({s['path'].rstrip('/'), s['path'].rstrip('/') + '/'})
             else: files_of(v, acc)
     elif isinstance(d, list):
         for x in d: files_of(x, acc)

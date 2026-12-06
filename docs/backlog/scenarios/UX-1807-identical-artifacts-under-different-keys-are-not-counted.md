@@ -6,7 +6,7 @@
 
 ## Motivation
 
-BuildStream's strict key hashes the dependencies' keys, never their output, so a rebuild with byte-identical output still re-keys everything above it. On fdsdk's year an ideal cutoff one level below every change removes 59.8% of re-keyed builds; on build tools alone 26.9%, on interfaces alone 0.8%. Whether real artifacts come out identical is what decides between a snapshot import, hash equivalence, or nothing. `bga/artifact_weight.py` (`UX-907`) already walks an artifact's CAS tree.
+BuildStream's strict key hashes the dependencies' keys, never their output, so a rebuild with byte-identical output still re-keys everything above it. On fdsdk's year an ideal cutoff one level below every change removes 59.7% of re-keyed builds; on build tools alone 26.9%, on interfaces alone 0.8%. Whether real artifacts come out identical is what decides between a snapshot import, hash equivalence, or nothing. `bga/artifact_weight.py` (`UX-907`) already walks an artifact's CAS tree.
 
 ## Decomposition
 

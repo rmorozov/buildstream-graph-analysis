@@ -1,7 +1,7 @@
 tree-wide commits excluded (project.conf or >400 files): 12
-commits keying elements: 2482 of 2598 N= 1102
-{'narrow(<10%)': 1550, 'wide(10-50%)': 708, 'world(>=50%)': 224}
-total element rebuilds: 451818
+commits keying elements: 2488 of 2598 N= 1102
+{'narrow(<10%)': 1554, 'wide(10-50%)': 708, 'world(>=50%)': 226}
+total element rebuilds: 454547
 world rebuild commits by widest touched element:
   15 components/_private/cmake-stage1.bst 757
   13 bootstrap/build/python3.bst 1034
@@ -25,9 +25,9 @@ world rebuild commits by widest touched element:
   4 components/meson.bst 598
   3 components/_private/python3-setuptools.bst 722
   3 bootstrap/gawk.bst 999
+  3 components/_private/python3-build-bootstrap.bst 757
   3 components/_private/python3-wheel.bst 722
   3 bootstrap/xz.bst 1005
-  3 bootstrap/linux-headers.bst 1033
 rebuild volume by widest touched element (top 25):
   13520 3.0% bootstrap/build/python3.bst
   12540 2.8% bootstrap/base-sdk/pkg-config.bst
@@ -40,7 +40,7 @@ rebuild volume by widest touched element (top 25):
   6160 1.4% components/llvm.bst
   5376 1.2% components/openssl.bst
   5278 1.2% components/_private/python3-build.bst
-  5205 1.2% bootstrap/build/binutils-stage1.bst
+  5205 1.1% bootstrap/build/binutils-stage1.bst
   5190 1.1% bootstrap/glibc.bst
   5035 1.1% bootstrap/bash.bst
   4683 1.0% components/harfbuzz.bst
@@ -55,12 +55,12 @@ rebuild volume by widest touched element (top 25):
   3755 0.8% components/libffi.bst
   3583 0.8% components/mesa-headers.bst
 class: world commits / rebuild volume share
-  libraries and the rest: 60 / 52.4%
-  build tools: 136 / 39.0%
+  libraries and the rest: 61 / 52.5%
+  build tools: 137 / 38.9%
   toolchain (gcc, binutils, llvm, seed): 15 / 4.8%
   interface (libc, kernel/uapi, *-headers): 13 / 3.8%
-baseline (451818, 224)
-cutoff on interface (libc, kernel/uapi, *-headers): volume 448003 (0.8% less), world commits 220
-cutoff on toolchain (gcc, binutils, llvm, seed): volume 436203 (3.5% less), world commits 216
-cutoff on build tools: volume 330283 (26.9% less), world commits 108
-cutoff on ALL: volume 181765 (59.8% less), world commits 61
+baseline (454547, 226)
+cutoff on interface (libc, kernel/uapi, *-headers): volume 450732 (0.8% less), world commits 222
+cutoff on toolchain (gcc, binutils, llvm, seed): volume 438937 (3.4% less), world commits 218
+cutoff on build tools: volume 332155 (26.9% less), world commits 109
+cutoff on ALL: volume 183197 (59.7% less), world commits 62

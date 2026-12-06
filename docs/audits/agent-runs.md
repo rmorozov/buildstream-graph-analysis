@@ -1263,9 +1263,12 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 206 | verifier | unknown | UX-1854 verifier | 144117 | 58 | 1668 s | unknown | see `UX-1854` | — |
 | 206 | implementer | unknown | UX-1857 implementer | 206913 | 84 | 2097 s | unknown | `UX-1857` closed | — |
 | 206 | guard-auditor | unknown | round 206 guard audit | 61240 | 7 | 59 s | unknown | see the round 206 document | — |
-| 206 | breaker | unknown | round 206 breaker, run 1 of 3 | 176966 | 74 | 1507 s | unknown | findings in round 206 `## Breaker` | — |
-| 206 | breaker | unknown | round 206 breaker, run 2 of 3 | 209543 | 20 | 522 s | unknown | findings in round 206 `## Breaker` | — |
-| 206 | breaker | unknown | round 206 breaker, run 3 of 3 | 230136 | 11 | 381 s | unknown | findings in round 206 `## Breaker` | — |
+| 206 | breaker | unknown | round 206 breaker, run 1 of 4 | 176966 | 74 | 1507 s | unknown | findings in round 206 `## Breaker` | — |
+| 206 | breaker | unknown | round 206 breaker, run 2 of 4 | 209543 | 20 | 522 s | unknown | findings in round 206 `## Breaker` | — |
+| 206 | breaker | unknown | round 206 breaker, run 3 of 4 | 230136 | 11 | 381 s | unknown | findings in round 206 `## Breaker` | — |
+| 206 | breaker | unknown | round 206 breaker, run 4 of 4 | 247138 | 11 | 508 s | unknown | findings in round 206 `## Breaker` | — |
+| 206 | implementer | unknown | UX-1854 implementer | 86225 | 14 | 762 s | unknown | `UX-1854` closed | — |
+| 206 | verifier | unknown | UX-1857 verifier | 42263 | 14 | 247 s | unknown | pass; see `UX-1857` | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and

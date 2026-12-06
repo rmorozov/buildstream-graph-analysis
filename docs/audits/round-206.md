@@ -1,4 +1,4 @@
-# Round 206 - the below-make gate: UX-1853, 1854, 1855, 1857, 1862, 1799, 1912 closed; UX-1797..1798, UX-1853..1859, UX-1910..1911 filed
+# Round 206 - the below-make gate: UX-1853, 1854, 1855, 1857, 1862, 1799, 1912 closed; UX-1797..1798, UX-1853..1859, UX-1910..1911, UX-1914 filed
 
 Run on 2026-12-06 on `round-206`, base `main` `b05a49b2d`, HEAD `3cc4dcb26` at close. One lane of round 206: the
 below-make gate, the wrappers lane, with its PR to follow. The steward sequences the merges: #392, then #380, then this
@@ -11,7 +11,7 @@ path skips the wrapper and stops on `fifo:` (rc 2); that is owned by `UX-1856` (
 
 ```text
 closed        UX-1853 UX-1854 UX-1855 UX-1857 UX-1862 UX-1799 UX-1912 (seven rows; moved by each task's own commit, in closed/0012.md)
-filed         UX-1797 UX-1798 UX-1853..UX-1859 (UX-1856, UX-1858, UX-1859 still open); UX-1910 UX-1911 (breaker's run)
+filed         UX-1797 UX-1798 UX-1853..UX-1859 (UX-1856, UX-1858, UX-1859 still open); UX-1910 UX-1911 (breaker's run); UX-1914 (Codex on #392)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -36,8 +36,10 @@ The breaker ran three passes on this lane's diff. Passes 1 and 2 found three iss
 `3cc4dcb26`: an inherited child read taken as a signal, a hang with a crowded fd table, and a silently ungated path.
 
 Pass 3, on `3cc4dcb26`, re-ran all of them and they hold. It found one Medium: a launcher that blocks a fatal signal
-before exec fools jsgate's saved-mask rule. `BLOCK=SIGINT` gives running+free 11 under a pool of 4 (3 of 3 runs). The fix
-commit follows this document; it is not in this round's range.
+before exec fools jsgate's saved-mask rule. `BLOCK=SIGINT` gives running+free 11 under a pool of 4 (3 of 3 runs). `ec71b8fac`
+saves the mask at the first seed swallow instead: 6 on 4.4.1 (the UX-1910 class), 4 on 4.3 and 4.2.1. Pass 4, on
+`ec71b8fac`, re-ran every earlier hold and attacked the new save point (no swallow, a pool never read, a remade
+makefile, a signal before the first swallow); nothing reproduced.
 
 ## Filed
 
@@ -46,6 +48,7 @@ commit follows this document; it is not in this round's range.
 - `UX-1853`..`UX-1859`: the below-make gate's rows as designed; `UX-1856`, `UX-1858`, `UX-1859` are still open.
 - `UX-1910`: an attached relay returns its tokens while orphans run on copies.
 - `UX-1911`: a stopped relay gives its tokens back after the pool's refill.
+- `UX-1914`: an unread MAKEFLAGS append leaves the earlier width in the classifier's fold (Codex on #392).
 
 ## Note
 
@@ -54,7 +57,7 @@ commit follows this document; it is not in this round's range.
 
 ## Agents
 
-`docs/audits/agent-runs.md`: fifteen rows for round 206. Cells the brief did not give are `unknown`, not estimated.
+`docs/audits/agent-runs.md`: eighteen rows for round 206. Cells the brief did not give are `unknown`, not estimated.
 
 | role | model | effort | task | outcome | tokens | tool calls | wall |
 |---|---|---|---|---|---|---|---|
@@ -66,4 +69,6 @@ commit follows this document; it is not in this round's range.
 | verifier | unknown | unknown | `UX-1854` | see `UX-1854`'s Outcome | 144,117 | 58 | 1,668 s |
 | implementer | unknown | unknown | `UX-1857` | `UX-1857` closed | 206,913 | 84 | 2,097 s |
 | guard-auditor | unknown | unknown | round 206 guards | see the round's guard audit | 61,240 | 7 | 59 s |
-| breaker | unknown | unknown | round 206, runs 1-3 (brief's order) | findings in `## Breaker` above | 176,966 / 209,543 / 230,136 | 74 / 20 / 11 | 1,507 s / 522 s / 381 s |
+| breaker | unknown | unknown | round 206, runs 1-4 | findings in `## Breaker` above | 176,966 / 209,543 / 230,136 / 247,138 | 74 / 20 / 11 / 11 | 1,507 s / 522 s / 381 s / 508 s |
+| implementer | unknown | unknown | `UX-1854` pass-3 fix | `ec71b8fac` | 86,225 | 14 | 762 s |
+| verifier | sonnet | high | `UX-1857` | pass | 42,263 | 14 | 247 s |

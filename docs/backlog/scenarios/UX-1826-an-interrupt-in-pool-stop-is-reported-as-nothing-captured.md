@@ -178,6 +178,9 @@ walk draws each seed's line from that write's own dry run: a line past a shorten
 - **Restores:** the fault names its file. A kernel ENOSPC carries no filename; the dump and each small copy attach the
   target (`_naming`), the guards raise filename-less errors, and the note says that book is short or absent (P2, P3, P6).
 - **Residual:** a hard-linked status file is split by `os.replace`: the other names keep the old inode.
+- **Breaker pass 2 (0 Highs), not patched here, UX-1935:** a disk full to within the old file's pages fails the dump
+  where the old truncating write fit; a dump after the first refused one is never tried, so its file stays the last
+  run's (pre-existing); a temp-name fault, and copytree's `shutil.Error`, lose the target or errno 28.
 
 ### Deviation from the Required Fix
 

@@ -165,6 +165,7 @@ task file, which is the only place it ever lived twice.
 | UX-1932 | [a relay that refuses a `/proc/self/fd/N` auth still runs make on that pool, with no ceiling](UX-1932-a-relay-that-refuses-its-procfd-auth-runs-make-uncapped.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1933 | [a relay whose ledger write hits ENOSPC drops the build to width 1 and says nothing](UX-1933-a-relays-ledger-refusal-drops-make-to-width-one-silently.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1934 | [the frozen escape classifier reads a seven-digit make width as no escape, and no twin fixture notices](UX-1934-the-frozen-escape-classifier-reads-a-wide-make-as-no-escape.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1935 | [a status dump on a nearly full disk can fail where the old write fit, and a later dump still leaves the last run's file](UX-1935-a-status-dump-on-a-full-disk-still-leaves-the-last-runs-file.md) | capture | Low | R1 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

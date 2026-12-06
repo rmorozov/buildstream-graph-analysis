@@ -190,3 +190,4 @@ Derived by `tools/dev_round_register.py --write` from the committed union: every
 | 203 | 2026-12-05 |
 | 204 | 2026-12-05 |
 | 205 | 2026-12-05 |
+| 206 | 2026-12-06 |

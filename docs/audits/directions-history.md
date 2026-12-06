@@ -392,6 +392,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [203](round-203.md) | the wrappers lane - the fallback landed; the wrapper rewrite (`UX-1710`..`UX-1714`, `UX-1847`), `UX-1852`'s substitute-in-place and the classifier (`UX-1845`) reverted to main's after the steward's breakers, all reopened; `UX-1840`..`UX-1852`, `UX-1913` filed; a review pass filed `UX-1790`..`UX-1795` |
 | [204](round-204.md) | the DTLTO lane - `UX-1658` closed (a `src=reap` END from `bga-token`, a backend walked from the link its output names, a committed 12-module capture); `UX-1653`'s bst arm read; `UX-1860`, `UX-1861`, `UX-1862` filed |
 | [205](round-205.md) | the harness lane - `UX-1539`, `UX-1540`, `UX-1644` and `UX-1647` closed (the sweep exits 1 on a red seed and names its keep-outs; a jobserver wait's floor read before the rmdir; an interrupt after a completed read or write; an erased acquire signed by its tail's offset); `UX-1880`..`UX-1884` filed |
+| [206](round-206.md) | the below-make gate - `UX-1853`, `UX-1854`, `UX-1855`, `UX-1857`, `UX-1862`, `UX-1799` and `UX-1912` closed (an attached relay feeds a pool it did not make; a minted pool is fed from ours; a row names a token of the injected pool; FIFO auth by default for make >= 4.4); `UX-1797`, `UX-1798`, `UX-1910`, `UX-1911` and `UX-1853`..`UX-1859` filed |
 
 ## Verification Log
 

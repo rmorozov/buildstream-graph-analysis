@@ -272,6 +272,7 @@ def extract_element_project(opts: list[str]) -> Optional[str]:
 # >>> shim_policy: `write_bwrap_shim` splices tools/jobserver/shim_policy.py's source over these lines (UX-1519)
 from ..jobserver.shim_policy import (
     _AUTH_OVERRIDE_STYLES,
+    _AUTO_FIFO_POLICIES,
     _COMPILER_SAFE_POLICIES,
     _FD_DIRECT_POLICIES,
     _MAKE_CONSUMER_POLICIES,
@@ -284,6 +285,7 @@ from ..jobserver.shim_policy import (
     compiler_safe_auth,
     jobserver_decision,
     kind_job_env,
+    make_fifo_auth,
     ninja_is_client,
     parse_element_max_jobs,
     recipe_promise,
@@ -450,12 +452,22 @@ def _policy_env() -> list[str]:
     return words
 
 
+def _pool_env(caps: dict) -> list[str]:
+    """UX-1855: the injected pool's `dev:ino`, which the ledger books alone; unresolved, an outer value is unset."""
+    if "pool_id" not in caps:
+        return []
+    if caps["pool_id"]:
+        return ["--setenv", "BST_TRACE_JOBSERVER_POOL", caps["pool_id"]]
+    sys.stderr.write("bga: the injected auth names no FIFO or pipe: BST_TRACE_JOBSERVER_POOL unset\n")
+    return ["--unsetenv", "BST_TRACE_JOBSERVER_POOL"]
+
+
 def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optional[dict] = None) -> list[str]:
     """UX-846: the wrappers bound read-only ahead of BuildStream's own
     `PATH` (bwrap: the last `--setenv` wins outright, measured), with
     the ledger path and the cap the wrapper reads. `caps` (PLR0913's
     cap, UX-880 pushed a 4th env past the 5-arg baseline): `{wrapper_cap,
-    lto_cap, flto_active, wrapper_dir_override, wrapper_mode}`. `lto_cap`
+    lto_cap, flto_active, wrapper_dir_override, wrapper_mode, pool_id}`. `lto_cap`
     (`BST_TRACE_LTO_CAP`) is the same shape as `wrapper_cap` - read by
     the GCC-driver shim in this same directory, not the held-tool
     wrappers `wrapper_cap` sizes. `flto_active`: the GCC-driver shims
@@ -509,6 +521,7 @@ def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optio
         "BGA_TOKEN",
         os.path.join(bind_dst, "bga-token"),  # UX-1512: the tracer compiles it into the bind; replace mode too
     ]
+    mount += _pool_env(caps)
     if os.environ.get("BST_TRACE_JOBSERVER_GATE"):  # UX-1543: named only when a controller writes it
         mount += ["--setenv", "BST_TRACE_JOBSERVER_GATE", os.path.join(bind_dst, "jobserver_memory_gate")]
     mount += _policy_env()
@@ -594,9 +607,10 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
 
     UX-913: a `_FD_DIRECT_POLICIES` policy keeps its auth where the
     scrub would have dropped it - `make` is a direct child and the raw
-    fd is valid for it.
+    fd is valid for it. UX-1862: under `auto` an `_AUTO_FIFO_POLICIES` policy gets `make_fifo_auth` instead.
     """
-    if policy not in _COMPILER_SAFE_POLICIES or "fifo:" in auth_value:
+    auto_fifo = policy in _AUTO_FIFO_POLICIES and os.environ.get("BST_TRACE_JOBSERVER_AUTH_REQUESTED") == "auto"
+    if (policy not in _COMPILER_SAFE_POLICIES and not auto_fifo) or "fifo:" in auth_value:
         return auth_value
     pool = ctx["pool"]
     real_bwrap = ctx.get("real_bwrap")
@@ -606,11 +620,31 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
     sandbox_fifo_path = _sandbox_fifo_path(ctx["bind_src"], ctx["bind_dst"], host_fifo)
     cache_path = _make_probe_cache_path(os.environ.get("BST_TRACE_JOBSERVER"), ctx.get("element"))
     probe = probe_make(real_bwrap, opts, cache_path)
+    if auto_fifo:
+        return make_fifo_auth(auth_value, sandbox_fifo_path, probe.get("version"))
     make_below_44 = bool(probe.get("available")) and style_for_make_version(probe.get("version")) == "fd"
     safe = compiler_safe_auth(auth_value, sandbox_fifo_path, make_below_44)
     if safe is None and policy in _FD_DIRECT_POLICIES:
         return auth_value
     return safe
+
+
+def injected_pool_id(makeflags: Optional[str], binds: tuple) -> Optional[str]:
+    """UX-1855: `dev:ino` of the pool the last `--jobserver-auth=` names, a `fifo:` under `bind_dst` read at its
+    host path; `None` when it resolves to no FIFO or pipe."""
+    words = (makeflags or "").split()
+    words = words[: words.index("--")] if "--" in words else words  # past ` -- ` a word is a variable, as token.c reads
+    auths = [w.split("=", 1)[1] for w in words if w.startswith(("--jobserver-auth=", "--jobserver-fds="))]
+    try:
+        auth = auths[-1]
+        if auth.startswith("fifo:"):
+            rel = os.path.relpath(auth[5:], binds[1])
+            st = os.stat(auth[5:] if rel == ".." or rel.startswith("../") else os.path.join(binds[0], rel))
+        else:
+            st = os.fstat(int(auth.split(",", 1)[0]))
+    except (IndexError, OSError, ValueError):
+        return None
+    return f"{st.st_dev}:{st.st_ino}" if stat.S_ISFIFO(st.st_mode) else None
 
 
 def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dict, kind_context: dict) -> list[str]:
@@ -722,6 +756,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
                 # carried straight through from `main` (never re-derived here).
                 "wrapper_dir_override": kind_context.get("wrapper_dir_override"),
                 "wrapper_mode": kind_context.get("wrapper_mode"),
+                "pool_id": injected_pool_id(dict(pairs).get("MAKEFLAGS"), binds),
             },
         )
     return tokens

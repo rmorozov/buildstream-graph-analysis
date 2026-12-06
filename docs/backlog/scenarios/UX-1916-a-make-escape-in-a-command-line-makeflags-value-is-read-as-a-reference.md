@@ -1,0 +1,31 @@
+# UX-1916: a make escape in a command-line MAKEFLAGS value is read as a reference
+
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker brk392h on #392 (c4005670, H1 and M1; /mnt/project-files/steward-breaker-2026-12-04/brk392h/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Guard:** none — not started; the Acceptance Test names the guard to write
+
+## Motivation
+
+#392's two-expansion classifier (`/mnt/project-files/wrappers-lane-206/classifier-from-392/classifier-c4005670-on-9ba153e7.patch`) took make's fixed escapes for references: `\x` (make drops the backslash),
+`$$` (a literal `$`) and a trailing `\`. `MAKEFLAGS=-\j8`, `=-k\j8`, `+=-\j8` and `=-j8 -j$$` read UNREAD, so a make
+that resets to 8 under a pool of 4 is unnamed (90 of 90 runs; main names all 90). M1, same cause: `=-j8 -\j3` reads 8
+where make forces 3. #392 shipped main's classifier instead.
+
+## Decomposition
+
+surfaces: `_REFERENCE`, `_folds_width` (`pool_escapes.py`)
+guards: `\x`, `$$`, a trailing `\`, an escaped blank, beside and inside a -j, on 4.4.1 and 4.3
+gap: an escape is substituted like a reference
+track: judgement — unescape as make's decode does before the two reads
+
+## Required Fix
+
+A value's escapes are read as make reads them; only a real reference can make a width unknown.
+
+## Out of Scope
+
+A width that needs make's version (`UX-1913`, `UX-1915`).
+
+## Acceptance Test
+
+brk392h's H1 and M1 cells: every reset make named at make's width. Mutation: escapes substituted again (red).

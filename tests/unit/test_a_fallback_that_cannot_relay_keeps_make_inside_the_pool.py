@@ -2,8 +2,8 @@
 the pool. Under a pool of 4, `make -j8` over `+$(MAKE) -j8 -f Inner.mk` peaks at most 4 on makes 4.4.1, 4.2.1 and
 the host's, each with argv[0] its own path as a real binary has, fifo or fd pool, MAKEFLAGS with and without `--`,
 with no token helper and with /proc unmounted (the relay cannot build a sub-pool; the shell's `/dev/fd` test cannot
-run, the helper's `check` verdict line decides). The relay hands a make before 4.4 a fifo as a pair; with no helper
-such a make runs serial and says so. With neither /dev/fd nor a helper the unchecked pool is said; a note to a full
+run, the helper's `check` verdict line decides). A make before 4.4 gets a fifo as a pair, from the relay or, with no
+helper, the wrapper (UX-1799). With neither /dev/fd nor a helper the unchecked pool is said; a note to a full
 stderr is not fatal.
 """
 
@@ -68,10 +68,6 @@ def real_make(request, tmp_path_factory):
     return out, ceiling._real_make(request.param, tmp_path_factory)
 
 
-def _reads_fifo(make_dir):
-    return "jobserver-style" in subprocess.run([make_dir / "make", "--help"], capture_output=True, text=True).stdout
-
-
 def _pool(tmp_path, style):
     """A pool of 4 as a parent make hands it down: a FIFO, or a pipe's two ends (the write end writable)."""
     if style == "fifo":
@@ -105,9 +101,6 @@ def _build(tmp_path, helper, make_dir, style, top, nested, token=True, tail=""):
 @pytest.mark.parametrize("style", ["fifo", "fd"])
 def test_no_token_helper_drops_the_width_and_keeps_the_auth(tmp_path, helper, real_make, style, tail):
     peak, stderr = _build(tmp_path, helper, real_make[0], style, TOP, nested=True, token=False, tail=TAILS[tail])
-    if style == "fifo" and not _reads_fifo(real_make[0]):
-        assert "no fifo auth in this make: -j8 runs serial" in stderr, stderr
-        return
     assert peak <= 4, f"{peak} at once under a pool of 4: {stderr}"
     assert "-j8 not applied, joining the pool uncapped" in stderr, stderr
 

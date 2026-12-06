@@ -107,6 +107,15 @@ def compiler_safe_auth(auth_value: str, sandbox_fifo_path: Optional[str], make_b
     return f"--jobserver-auth=fifo:{sandbox_fifo_path}"
 
 
+def make_fifo_auth(auth_value: str, sandbox_fifo_path: Optional[str], make_version: Optional[str]) -> str:
+    """UX-1862: a make that reads `fifo:` (>= 4.4) gets the path instead of an fd pair - make 4.4 hands a recipe
+    line without `+` `-2,-2` for a pair, so a wrapped link there held no pool. A make below 4.4 stops on `fifo:`,
+    and no FIFO to name leaves nothing to rewrite to: `auth_value` stands."""
+    if sandbox_fifo_path is None or "fifo:" in auth_value or style_for_make_version(make_version) != "fifo":
+        return auth_value
+    return f"--jobserver-auth=fifo:{sandbox_fifo_path}"
+
+
 def _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, base_policy):
     """UX-843/UX-859: `JOBS` emptied, `MAKEFLAGS` injected, gated on
     what the sandbox's own `ninja --version`/`--help` probe found -
@@ -298,6 +307,11 @@ _COMPILER_SAFE_POLICIES = frozenset(
 # `dirname`, which a staged-toolchain sandbox has not got; an element
 # that also drives LTO takes the `flto` override.
 _FD_DIRECT_POLICIES = frozenset({"cmake_meson"})
+
+
+# UX-1862: under `--jobserver-auth auto`, the policies whose MAKEFLAGS consumer is a make on PATH - the make and
+# autotools kinds - get `make_fifo_auth`; an explicit `fd` keeps the pair.
+_AUTO_FIFO_POLICIES = frozenset({"make"})
 
 
 # UX-879: the styles a per-element override may force. UX-880: `flto`

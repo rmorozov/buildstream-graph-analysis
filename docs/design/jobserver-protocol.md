@@ -223,7 +223,8 @@ A client learns the pool from the last `--jobserver-auth=` or
 A value no check trusts is not a pool: the helper writes `unavailable` and
 the tool runs on its implicit token. `bga-token check` (`bga jobserver doctor`, `UX-1516`) runs the same
 check, names the first refusal, and reads the vault's count without taking a token. `bga capture run --jobserver-auth` picks
-`fd`, `fifo` or `auto` (the default; it resolves to `fd`) for the build, and `public: bga: jobserver-auth:` overrides one
+`fd`, `fifo` or `auto` (the default; it resolves to `fd`, and to `fifo` for a make or autotools element whose make is
+4.4 or newer, `UX-1862`) for the build, and `public: bga: jobserver-auth:` overrides one
 element (`off`, `fd`, `fifo`, `flto`; `docs/guides/jobserver.md`).
 
 ## Pool escapes

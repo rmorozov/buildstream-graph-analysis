@@ -11575,7 +11575,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--jobserver-auth",
         choices=("fd", "fifo", "auto"),
         default="auto",
-        help="UX-876: make's --jobserver-auth style; auto resolves to fd (GNU Make >= 4.2); fifo is opt-in.",
+        help="UX-876: make's --jobserver-auth style; auto resolves to fd (fifo for make >= 4.4); fifo is opt-in.",
     )
     run_parser.add_argument(
         "--jobserver-pool",
@@ -11751,6 +11751,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         jobserver_auth = jobserver_auth_style(args.jobserver_auth) if args.jobserver else None
         os.environ["BST_TRACE_JOBSERVER_SUBPOOL"] = getattr(args, "jobserver_subpool", "adaptive")  # UX-1543
         os.environ["BST_TRACE_JOBSERVER_LTO"] = getattr(args, "jobserver_lto", "pin")  # UX-1652
+        os.environ["BST_TRACE_JOBSERVER_AUTH_REQUESTED"] = args.jobserver_auth  # UX-1862: the shim's `auto` gate
         # UX-858: resolved once, here too - the FIFO's seed, the report,
         # and the fixed-mode fallback pool bounds all read this one value.
         jobserver_seed = (

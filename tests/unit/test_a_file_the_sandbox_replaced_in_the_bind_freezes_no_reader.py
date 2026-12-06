@@ -74,6 +74,7 @@ NOT_THE_BIND = {
 CONSUMERS = {
     "PoolSpec": ("_open_regular_log",),  # and the pool package, held whole
     "ElementCpuSampler": (),  # `follow_sandbox_roots`, in the pool package
+    "_copy_invocation_log": (),  # its sidecar opens each `recc-*.statsd` through `regular_file`, a link or FIFO skipped
     "_write_pool_status": (),  # `read_jobserver_ledger`, in the pool package
     "read_jobserver_decisions": (),
     "write_decisions_with_sandbox_make": ("_read_make_probe",),

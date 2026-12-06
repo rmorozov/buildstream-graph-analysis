@@ -165,7 +165,7 @@ __all__ = [
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
-from .native_trace import pool_escapes, source_subtree
+from .native_trace import pool_escapes, recc_cost, source_subtree
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -1791,6 +1791,16 @@ def _copy_regular(source: str, target: str) -> bool:
     return True
 
 
+def _copy_invocation_log(bind_dir: str, captured: str, target: Optional[str]) -> None:
+    """The shim's invocation rows out of the bind, and recc's statsd sidecar beside them (UX-1808)."""
+    if target is None:
+        return
+    if os.path.exists(captured):
+        _copy_regular(captured, target)
+    with contextlib.suppress(OSError):  # a full disk costs the metrics half, never the copy-outs after it
+        recc_cost.write_sidecar(bind_dir, target, regular_file)
+
+
 def read_pid_to_element(raw_log_path: str) -> dict:
     """UX-847: pid -> element, from the same raw log `load_and_summarize`
     already folds - `stream_records`' own `pid`/`element` fields
@@ -2754,6 +2764,7 @@ def run_traced_build(
     trace_spine=False,
     diagnostics_path: Optional[str] = None,
     no_inject: bool = False,
+    recc_metrics: str = "off",
     inhibit: bool = False,
     host_samples_path: Optional[str] = None,
     cpu_samples_path: Optional[str] = None,
@@ -2989,6 +3000,7 @@ def run_traced_build(
             env["BST_TRACE_NO_INJECT"] = "1"
         else:
             env.pop("BST_TRACE_NO_INJECT", None)
+        recc_cost.set_redirect(env, recc_metrics)  # UX-1808
 
         # UX-1511: the pool - vault, workers, proxies and their fds - is `Pool`'s from open to last close.
         jobserver_fifo: Optional[str] = None
@@ -3213,8 +3225,7 @@ def run_traced_build(
                     shutil.copytree(
                         captured_stderr, target, symlinks=True, copy_function=_copy_regular, dirs_exist_ok=True
                     )
-            if invocation_log_path is not None and os.path.exists(captured_invocations):
-                _copy_regular(captured_invocations, invocation_log_path)
+            _copy_invocation_log(bind_dir, captured_invocations, invocation_log_path)
             if jobserver_ledger_path is not None and os.path.exists(captured_jobserver_ledger):
                 _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
@@ -9490,6 +9501,7 @@ class Plane2Fold:
         self.outcomes = _ProcessOutcomes(clock)
         self.binary_cost = _BinaryCost(clock)
         self.subtrees = source_subtree.SubtreeCost()
+        self.recc = recc_cost.ReccCost()
         self.blocked: Any = _BlockedTime(self.configure)  # a `_BlockedTotals` once `partial` ran
         self.parallelism = _PerElementParallelism(cpu_windows, clock, self.configure)
         self.redundancy = _RedundantOperations(clock)
@@ -9531,6 +9543,7 @@ class Plane2Fold:
         self.outcomes.add(record)
         self.binary_cost.add(record, facts)
         self.subtrees.add(record, facts.cost_binary)
+        self.recc.add(record)
         self.blocked.add(record, facts)
         self.parallelism.add(record, facts)
         self.redundancy.add(record, facts)
@@ -9541,7 +9554,7 @@ class Plane2Fold:
     #: UX-1439: the accumulators that note a record index beside each key they meet first; all but `coverage`
     #: publish in that order, and it breaks a tie with it. The rest merge by sums and extremes alone.
     _KEYED = ("cpu_time", "configure", "outcomes", "binary_cost", "parallelism", "redundancy", "opens_coverage")
-    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees")
+    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees", "recc")
 
     def partial(self, key_of: Optional[Callable[[int], int]] = None) -> "Plane2Fold":
         """UX-1439: this fold as a sandbox shard hands it back.
@@ -9673,6 +9686,8 @@ def _summarize_folded(
         "binary_cost": fold.binary_cost.finish(blocked=fold.blocked.finish(), unparented=fold.blocked.unparented),
         # UX-1573: each element's compiler-proper CPU by source subtree, beside the binaries it sums.
         "compile_cost_by_subtree": fold.subtrees.finish(),
+        # UX-1808: what recc did per element, from the tree and from its own statsd file.
+        **fold.recc.report_keys(),
         # UX-32: per-element achieved parallelism - the question this
         # plane exists to answer. See compute_per_element_parallelism.
         "per_element_parallelism": fold.parallelism.finish(),
@@ -9974,6 +9989,7 @@ def _summarize_records(
         del records
         fold = Plane2Fold.merge(partials, cpu_windows)
         del partials
+        fold.recc.attach(sandboxes, recc_cost.read_sidecar(invocation_log_path), resolved)  # UX-1808
         if correlation is not None:
             correlation["relabelled_processes"] = fold.relabelled
         report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)
@@ -11585,6 +11601,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         help='UX-146: install the shim but pass BuildStream\'s bwrap argv through untouched.',
     )
     run_parser.add_argument(
+        "--recc-metrics",
+        choices=("off", "redirect"),
+        default="off",
+        help="UX-1808: read recc's metrics (moves its file).",
+    )
+    run_parser.add_argument(
         "--inhibit",
         action="store_true",
         help="UX-185: stop the machine sleeping while the build runs, via "
@@ -11848,6 +11870,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 trace_spine=_spine_policy(args.trace_spine),
                 diagnostics_path=diagnostics_path,
                 no_inject=args.no_inject,
+                recc_metrics=args.recc_metrics,
                 inhibit=args.inhibit,
                 host_samples_path=getattr(args, "host_samples", None),
                 cpu_samples_path=cpu_samples_path,

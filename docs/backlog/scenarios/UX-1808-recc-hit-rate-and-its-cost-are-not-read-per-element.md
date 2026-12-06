@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1970` | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R1, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `test_recc_hits_and_misses_are_read_per_element.py`, `test_the_recc_fold_conserves_cpu_in_any_shard_split.py`
 
 ## Motivation
 
@@ -32,7 +32,6 @@ and 1 miss reads 3 hits, 1 miss, a deps CPU above zero and avoided = 3 × the mi
 there is no block, with metrics off only the tree half. A mutation classing every recc child driver as a compile run
 reddens it. On UX-1970's capture the cold arm reads misses = invocations and the warm arm hits = invocations. The
 real hit rate is `UX-1812`'s owner reading.
-
 
 ## Decision
 
@@ -65,6 +64,7 @@ guessed. "Was a block lost?" - `m_only - hits` against `execute_remote` and `com
 O_APPEND fd, 88 lines = 8 × 11, so whole blocks arrive on a local filesystem. Mutations: class every recc child as
 a compile run; drop the window check (the pid-reuse seed reds).
 Amended after the design pass (`## Attacks`), the mechanism kept:
+
 - Shim (1): never add a destination. Redirect `RECC_METRICS_FILE` into the bind dir only when the sandbox env already
   sets it and sets no `RECC_METRICS_UDP_SERVER`; otherwise `metrics: null` with `metrics_reason`
   (`off`, `stderr`, `udp`, `unattributed`). A `recc.conf` the shim cannot see is a residual named in the guide.
@@ -149,3 +149,58 @@ Design pass (`UX-1904`), 7bfcaaa5e. Reproduced: recc 1.4.7 (/tmp/recc-stage) und
    `inv=`. The real merge is `invocation or element` for `inv=none`. Change: the walk injects that case instead.
 
 Held: CMake `-MD -MF` (deps run `gcc -c a.c -M`, compile keeps `-MD -MF a.d`); a non-recc `gcc -M`; 8 writers.
+
+## Outcome
+
+**Gap measured.** `git grep -c recc 6d1467213 -- tools/bst_native_build_tracer.py tools/native_trace bga/plane2.py`
+prints nothing: no reader of recc's tree or statsd file. The breaker's real hook logs read recc absent: recc is the
+fused record `ld-linux-x86-64.so.2 --library-path .. --argv0 recc .../recc gcc ...`.
+
+**Close measured.** `PYTHONPATH=. python3 show.py` over `tests/fixtures/recc_logs/*.trace` through `load_records`:
+
+```text
+t1 (a miss)   invocations 1 deps_runs 1 compile_runs 1 m_only 0 deps_cpu_us 7665 compile_cpu_us 18982 recc_cpu_us 57813
+t3 (4 modes)  invocations 4 deps_runs 2 compile_runs 1 m_only 1 passthrough 2 passthrough_cpu_us 40745 recc_cpu_us 198755
+t5 (3 hits)   invocations 3 deps_runs 3 compile_runs 0 m_only 3 deps_cpu_us 25057
+```
+
+`parse_statsd` over the real files `/tmp/recc-stage/m{1,2,A,E,P}.txt`: m1 1 miss 1 local; m2 1 hit; mA 3 hits 2
+misses 2 local; mE 1 miss 1 remote; mP (88 lines) 8 misses 8 local; `unparsed_lines` 0 in all five. Both guard files:
+`python3 -m pytest -q`, 3 walks x 200 seeds plus 46 cases, all green.
+
+The block is `report["recc"] = {element: block}` (UX-1813's seam), beside `recc_metrics_unattributed` (counters of a
+file no row claims); both are absent where recc left nothing. Redirecting `RECC_METRICS_FILE` into the bind is
+opt-in (`--recc-metrics redirect`, default `off`, on `bga capture run` and `bga snapshot`); the shim then writes
+`recc_nonce` into its row and copy-out writes `<invocations>.recc-metrics.jsonl`, atomically.
+
+**Mutation table** (`mutate.py`, both guard files, the first red kept; 44 mutations, all red). Original lane:
+every child a compile run; window dropped; `end_bound_ts` ignored; no loader unwrap; no passthrough; deps by `-M`
+only; deps without `-E`; tags not stripped; leftmost resync; glued prefix dropped; digest lines unparsed; recc CPU
+left out; owners ignore the fold; `resolved` not overriding; stale sidecar kept; `absorb` drops a shard; odd-named
+child no run; avoided counts misses; disagreement drops `RECC_*`; any process is recc; files keyed by shim pid; UDP
+beside a file; a destination added; nonce is the pid; injection before BuildStream's setenv; regular-file opener.
+
+**Review fixes (breaker pass 1).**
+
+
+| Fix | Restores | Guard | Mutation (red) |
+|---|---|---|---|
+| redirect opt-in, `--recc-metrics` | the capture does not change the build | `test_a_default_capture_leaves_the_builds_recc_metrics_file_unchanged` (real shim, fake bwrap) | redirect on by default; the flag ignored (`set_redirect`) |
+| deps witness: trailing `-M`, `clang -cc1 -E` | a deps run is read whatever compiles in-process | `clang.trace` (real hook trace); `..._clang_cc1_child_with_dash_e_...` | no trailing-`-M` witness; `clang -cc1` no compiler proper |
+| `name[,tags]:value`, resync on the rightmost known `recc.<metric>` | a tag value moves no counter | real recc output with `host=recc.ci` and `srv=cas:8980` | resync on any `recc.`; tags exclude `:` |
+| a recc over a recc is a wrapper | one invocation is counted once, its CPU kept | `nx.trace` (non-exec `sh recc`) | wrapper counted as an invocation |
+| file -> element by the row's nonce, `dir_tag` where a shim pid repeats | each file reaches its own element | `collide.trace`, two rows one pid | owner by shim pid alone |
+| iterative parse, line and read bounds | a hostile file costs a count, not the fold | 3000 glued fragments; a 1000-char read bound | no line bound; no read bound |
+| sidecar by rename, `iter_jsonl_rows`, guarded copy-out | a full disk or a torn line costs only the metrics half | write killed on the 2nd row keeps the 1st sidecar; torn tail | written in place; strict read; unguarded copy-out |
+| no row says `off`, `not-collected` | `off` is the shim's own word | `test_with_no_invocation_log_the_reason_is_not_collected_never_off` | no row reads `off`; a redirected row reads `not-collected` |
+| a foreign file only in `recc_metrics_unattributed` | one element's reason is its own sandboxes' | `test_a_foreign_file_is_unattributed_and_...` | unclaimed file dropped |
+| `--glibc-hwcaps-*` take values; a cut loader keeps its `--argv0` | recc is found behind any loader option | `test_the_loader_is_unwrapped_for_each_of_its_options` | hwcaps value dropped; cut loader forgets argv0 |
+
+**Deviations.** `metrics_reason` is the disagreement sentence when tree and metrics disagree, `None` when they
+agree. Reasons: `not-collected` (not redirected, or no row), `off`, `stderr`, `udp`, `missing` (redirected, none
+arrived); `unattributed` is no per-element reason now. `avoided_cpu_us` is null with no compile run to price it
+(UX-1812 reads the cold arm). Residuals: a same-parent pid reuse is fused by the pairer (UX-1971); two torn
+fragments with no `recc.` between them read as one unparsed line; an odd-named direct child is a run only where its
+recc folded first (start order; `_route` shards by `inv=`); `recc.conf` the shim cannot see; a metric name of three
+dotted segments is unparsed. The Acceptance's live check on UX-1970's capture is the integrator's.
+Surfaces: declared `bga/correlate.py` and `bga/schemas.py` untouched (the report key is a terminal block, `plane2.DESTINATIONS`); undeclared and touched: `bga/disclosure.py`, `tests/fixtures/recc_logs/`, `tools/bga_snapshot.py` (the flag), the bind-path and destination guards, `tests/quality_reference.json`.

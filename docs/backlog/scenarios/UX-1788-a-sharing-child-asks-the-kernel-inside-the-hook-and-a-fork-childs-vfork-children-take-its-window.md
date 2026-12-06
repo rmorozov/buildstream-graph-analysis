@@ -68,9 +68,7 @@ errno2 /dev/full    1234 and ENOENT kept, page and page-no-kcmp
 
 `killvfork`'s residue is a kill inside `record_open` itself, the same on main: `UX-1786`.
 
-The 40 hook test files at the brk380f answer: 901 passed, 26 skipped; the take round's loops: 9200 and 1400 passed.
-
-### Mutations verified red and reverted (17)
+### Mutations verified red and reverted (18)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -91,6 +89,7 @@ The 40 hook test files at the brk380f answer: 901 passed, 26 skipped; the take r
 | B7 | the owner never marks its window left | the hand-back to a `CLONE_VM` child, both no-kcmp builds |
 | B9 | the `fork` wrapper marks no child | the walk, pid-only (seed 24: G, kcmp refused, lost its opens) |
 | B10 | a failed exec keeps the mark | 50 vfork children after a failed exec, page |
+| C1 | an unread pid namespace is a mismatch | the chrooted owner, page and pid-only |
 
 ### Deviation from the Required Fix
 
@@ -118,4 +117,5 @@ every build. Proof is the owner's mark, set as it flushes and cleared by a faile
 (no atfork handler, UX-1550). `daemon` writes the parent's window before forking: r1 under P 20/20 at exit, `_exit`,
 open (main loses `_exit`). A snapshot opens raw, leaving its creator's `g_in_hook` (r2 lost 19/20 before, 0/10), and
 the window carries its pid namespace (nsone c2 lost 20/20 before, 0/5). Row 4 (`survivor`): c1 written 10/10 in
-all three modes (main loses `_exit` and exec). RLIMIT_AS fold and fork-chain RSS stand.
+all three modes (main loses `_exit` and exec). RLIMIT_AS fold and fork-chain RSS stand. Codex on `60aedcad`: an owner
+chrooted with no /proc read namespace 0 as a mismatch and wrote nothing; an unread namespace is no mismatch now (C1).

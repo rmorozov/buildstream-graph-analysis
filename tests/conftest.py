@@ -423,7 +423,7 @@ KNOWN_SKIP_REASONS = {
     "strace holds the shell between its row's writes": ("the glue needs a pause no shell builtin gives", 2),
     # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4;
     # `UX-1613`'s namespace case is the 12th and `UX-1747`'s pid 1 the 13th, counted, not measured on CI).
-    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 15),
+    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 17),
     # `UX-1560`: /proc unmounted in a mount namespace; the runners that refuse unshare -p refuse this too.
     "unshare cannot unmount /proc on this host": ("a make with no /dev/fd needs a host that can unmount it", 14),
     # `UX-1788`: 8 no-syscall cases, an exec beside a slowed install and a refused install (3 builds each), 2

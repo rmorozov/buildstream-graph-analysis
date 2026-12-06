@@ -55,6 +55,7 @@ int main(int argc, char **argv) {
     const char *mode = argv[1];
     o("r1");
     if (!strcmp(mode, "spawn")) { spawn(NULL); return 0; }
+    if (!strcmp(mode, "chroot")) { if (chroot(".") != 0) return 3; o("r2"); return 0; } /* no /proc in here */
     if (!strcmp(mode, "failexec")) { execl("/nonexistent", "x", (char *)NULL); o("r2"); spawn(NULL); return 0; }
     if (!strcmp(mode, "zleader")) { pthread_t t; pthread_create(&t, NULL, spawn, NULL); pthread_exit(NULL); }
     if (!strcmp(mode, "daemon")) { return daemon(1, 1) != 0; } /* the child exits by exit(), never opening */
@@ -188,6 +189,17 @@ def test_a_vfork_child_killed_in_its_copy_write_leaves_its_creators_opens_record
     hook, program = built
     paths, _most = _through_a_full_pipe(hook, [program, "vkill"], tmp_path)
     assert _named(tmp_path, "r2") <= set(paths), sorted(paths)
+
+
+def test_an_owner_in_a_chroot_with_no_proc_still_writes_its_window(built, tmp_path):
+    if subprocess.run(["unshare", "-rpf", "true"], capture_output=True).returncode != 0:
+        pytest.skip(NO_PIDNS)
+    hook, program = built
+    for name in ("r1", "r2"):
+        (tmp_path / name).write_text("")
+    env = {**_env(hook, "trace.log"), "LD_PRELOAD": hook}  # relative: the chroot is the cwd
+    subprocess.run(["unshare", "-r", program, "chroot"], env=env, cwd=tmp_path, check=True)
+    assert str(tmp_path / "r1") in (tmp_path / "trace.log").read_text().splitlines(), "the owner wrote no window"
 
 
 @pytest.mark.parametrize("prefix", [("unshare", "-r"), ("unshare", "-rpf", "--mount-proc")], ids=["host", "pid1"])

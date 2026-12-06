@@ -704,8 +704,8 @@ MEDIUM = (
     "tests/unit/test_a_copied_window_is_taken_once_and_shared_for_free.py",  # 13.2s
     # `UX-1788`: the seeded walk, 2 hook builds of 20 seeds each. 4.58 / 4.57s single-process.
     "tests/unit/test_every_open_lands_in_the_window_its_memory_installed.py",  # 4.6s
-    # `UX-1788` (brk380f): 4 hook builds, a 1 s drained pipe in 4 cases. 8.18 / 7.85s single-process.
-    "tests/unit/test_a_sharer_writes_its_owners_window_only_on_proof_it_left.py",  # 8.0s
+    # `UX-1788` (brk380f): 4 hook builds, a 1 s drained pipe in 4 cases. 6.87 / 7.22s single-process.
+    "tests/unit/test_a_sharer_writes_its_owners_window_only_on_proof_it_left.py",  # 7.0s
     # `UX-1450`: 18 signalled wrappers, 14 on a 1 s fake tool. 11.98 / 11.88 / 11.85s single-process.
     "tests/unit/test_a_signalled_wrapper_returns_its_tokens_once.py",  # 11.9s
     # `UX-1456`: 7 real `make -j` builds of 0.3 s fake linkers. 5.62 / 5.76 / 5.53s single-process.

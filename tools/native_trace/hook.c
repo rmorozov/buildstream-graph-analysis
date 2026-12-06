@@ -963,6 +963,7 @@ enum { MARK_PROCESS };
 /* UX-1550: a window's img is new at each install and exec; never AT_RANDOM (the canary). */
 static uint64_t fresh_img(void);
 static unsigned long my_pidns(void);
+static int same_pidns(const struct window *w);
 
 static int opens_pending(struct window *w) {
     return w->arena_used != 0 || w->said[0] != w->dropped || w->said[1] != w->relative || w->said[2] != w->dirfd;
@@ -1106,7 +1107,7 @@ static int owner_gone(struct window *w) {
     if (__atomic_load_n(&w->left, __ATOMIC_ACQUIRE) || (self == g_forked && self != w->pid)) {
         return 1;
     }
-    if (my_pidns() != w->pidns) {
+    if (!same_pidns(w)) {
         return 0;
     }
     if (kill(w->pid, 0) != 0 && errno == ESRCH) {
@@ -1195,7 +1196,7 @@ static void leave_window(void) {
     struct window *w = window();
     if (w != NULL) {
         pid_t self = (pid_t)syscall(SYS_getpid);
-        if (self == w->pid && my_pidns() == w->pidns) {
+        if (self == w->pid && same_pidns(w)) {
             flush_open_window(w);
             __atomic_store_n(&w->left, 1, __ATOMIC_RELEASE); /* a sharer still here writes what it records later */
         } else if (opens_pending(w) && (g_slot != NULL || self == g_settled) && owner_gone(w)) {
@@ -1385,6 +1386,12 @@ static uint64_t fresh_img(void) {
 static unsigned long my_pidns(void) {
     struct stat st;
     return syscall(SYS_newfstatat, AT_FDCWD, "/proc/self/ns/pid", &st, 0) == 0 ? (unsigned long)st.st_ino : 0;
+}
+
+/* Whether `w`'s pid is a number in my namespace: an unread one (a chroot with no /proc) is no mismatch. */
+static int same_pidns(const struct window *w) {
+    unsigned long mine = my_pidns();
+    return mine == 0 || w->pidns == 0 || mine == w->pidns;
 }
 
 __attribute__((constructor)) static void bst_trace_start(void) {

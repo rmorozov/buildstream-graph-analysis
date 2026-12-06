@@ -1,4 +1,7 @@
-"""`UX-1493`: the verifier tries every fault class before the gates, at the writer's strength."""
+"""`UX-1493`: the verifier tries every fault class before the gates, at the writer's strength.
+
+holds: rules.md#the-verifier-attacks-before-it-conforms-one-line-per-fault-class-per-state-the-diff-takes-and-gives-back-a-blank-class-a-finding-an-opus-track-in-systems-code-is-read-at-opus-ux-1493
+"""
 
 import pathlib
 

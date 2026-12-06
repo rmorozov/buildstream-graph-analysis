@@ -1,8 +1,8 @@
 # UX-1442: no document names the Plane 2 report's shards, the raw log's copy-out and gzip thread, or the tail's phases
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** review 41 (2026-11-30) | **Serves:** R5 | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** review 41 (2026-11-30) | **Serves:** R5 | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_the_tail_chapter_names_every_phase.py`
 
 ## Motivation
 
@@ -36,3 +36,41 @@ chapter cites `docs/audits/perf-snapshot-tail-2026-11-29.md`.
 A guard reads the chapter's phase names against `disclosure.VOCABULARIES["tail_phase"]`
 and its part names against `["tail_part"]`; a name added to one and not the
 other reddens it.
+
+## Outcome (round 200, 2026-12-05) — 🟢 Done
+
+**Premise:** held.
+
+### The gap, measured
+
+```text
+$ git grep -l "FoldShards\|shard_records\|raw log copy-out\|RawLogCompressor\|JobserverReads" -- docs ':!docs/backlog' ':!docs/audits'   # main 3ca511e7
+docs/design/json-contracts.md          # the shard_records_max_share key only
+```
+
+### After
+
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_the_tail_chapter_names_every_phase.py
+4 passed in 0.29s
+```
+
+`tools-native_trace.md` gains "After the build": the copy-out before `raw_log_ready` and the gzip thread after
+it, the sandbox shards (64 MB floor, 8 workers, the two-thirds sample), the two phases, what the parent merges
+and the one order-sensitive answer (`JobserverReads`' ranked pid-to-element), and the phase, stage and part
+names. `architecture.md`'s `bga capture` row links it.
+
+### Mutations verified red and reverted (5)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | a `tail_phase` added to `bga/disclosure.py` | 1 of 4 |
+| M2 | a `tail_part` added | 1 of 4 |
+| M3 | `timeline` dropped from the chapter | 1 of 4 |
+| M4 | `analyze` timed `before_build=True` in `bga_snapshot.py` | 1 of 4 |
+| M5 | `jobserver readers` dropped from the chapter | 1 of 4 |
+
+### Deviation from the Required Fix
+
+The guard also reads the stages and which phase `progress.timed(..., before_build=True)` marks `before`. Routing
+is by sandbox only (`UX-1439`); the "pid" route the Motivation names is gone from `_route`.

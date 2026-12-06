@@ -6,6 +6,7 @@ to assert the schedule passes.
 """
 
 import contextlib
+import os
 import re
 
 import pytest
@@ -205,6 +206,42 @@ def test_1642_a_release_row_a_truncate_took_is_never_refunded(tmp_path, monkeypa
     harness.tick("audit")
     harness.stop()
     assert harness.refund == {}, "UX-1642's fix may not keep a holder whose release row the truncate took"
+
+
+def _interrupted_after_the_drain_read(harness, drain):
+    """The stop's first read in `drain` returns the proxy's tokens, then a SIGINT lands: its result is lost."""
+
+    def after_the_read(actor):
+        hit = actor.site == "read" and actor.inside(drain) and not harness.interrupts
+        return jobserver_harness.AFTER if hit else None
+
+    try:
+        harness.stop(fault=after_the_read)
+        harness.close()
+    finally:
+        assert harness.landed["stop interrupt after"] == 1, "the interrupt never landed after the drain's read"
+        for fd in harness.pool_fds - harness.closed:  # a red schedule's parked threads never close them
+            os.close(fd)
+        harness.closed |= harness.pool_fds
+
+
+def test_1880_a_sigint_after_admissions_stop_drain_read_loses_the_grant(tmp_path, monkeypatch):
+    harness = _harness(tmp_path, monkeypatch, "UX-1880", admission=True)
+    harness.start_sandbox("a.bst")
+    harness.tick("admission")  # one grant in a.bst's admission proxy
+    harness.end_build()  # its shim gone with its request open
+    with _open_defect("UX-1880", r"books \{.*\} sum to 2, pool 3"):
+        _interrupted_after_the_drain_read(harness, "_drain_into_unsent")
+
+
+def test_1881_a_sigint_after_the_brokers_stop_drain_read_loses_the_proxys_tokens(tmp_path, monkeypatch):
+    harness = _harness(tmp_path, monkeypatch, "UX-1881")
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")  # a.bst's proxy lent 3
+    harness.end_build()
+    with _open_defect("UX-1881", r"books \{.*\} sum to 0, pool 3"):
+        _interrupted_after_the_drain_read(harness, "Broker._drain_proxy")
 
 
 def test_each_row_kept_out_of_the_walk_has_its_pin():

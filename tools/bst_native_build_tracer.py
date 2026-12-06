@@ -343,8 +343,18 @@ _CAPTURE_INTERRUPTED = "the capture was interrupted; the trace captured so far w
 _INTERRUPT_SIGNAL = "SIGINT"  # the signal that stopped this capture, for its message and exit status
 
 
+#: UX-1496: the exit statuses a capture stopped by SIGINT or SIGTERM returns; `bga snapshot` reads them.
+INTERRUPT_EXIT_STATUSES = frozenset(128 + int(sig) for sig in (_signal.SIGINT, _signal.SIGTERM))
+
+
+#: The status this process's last capture returned for its own interrupt; a `bst` exiting 143 by itself never sets it.
+last_interrupt_status: Optional[int] = None
+
+
 def _interrupt_status() -> int:
-    return 128 + int(getattr(_signal, _INTERRUPT_SIGNAL))
+    global last_interrupt_status
+    last_interrupt_status = 128 + int(getattr(_signal, _INTERRUPT_SIGNAL))
+    return last_interrupt_status
 
 
 def _sigterm_is_an_interrupt(run):
@@ -3736,6 +3746,14 @@ def _parse_event_head_fast(line: str):
     return event, fields, element, invocation, rusage, source, exit_status, cmd, named.get("jsauth"), named.get("argv")
 
 
+def _spaced_words(cmd: str, framing) -> Optional[list]:
+    """UX-1771: a framed argv whose word holds whitespace, decoded; the display string loses that boundary."""
+    if framing not in pool_escapes.FRAMED or "\\" not in cmd:
+        return None
+    decoded = pool_escapes.words(cmd, framing)
+    return decoded if any(len(word.split()) != 1 for word in decoded) else None
+
+
 def stream_trace_events(lines, total_lines: Optional[int] = None):
     """Each trace event as it is parsed, holding none of them.
 
@@ -3770,6 +3788,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
         if head is None:
             continue
         event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth, framing = head
+        argv_words = _spaced_words(cmd, framing)
         if framing is not None:
             cmd = pool_escapes.display(cmd, framing)
         # UX-1240: a record lives until the sort; its repeated strings are shared.
@@ -3794,6 +3813,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
                 "src": source,
                 # UX-1573: its input path may be the part cut.
                 **({"argv_cut": True} if framing == "cut" else {}),
+                **({"argv_words": argv_words} if argv_words else {}),
             }
         except (KeyError, ValueError):
             continue
@@ -3840,6 +3860,22 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
     tick.done()
 
 
+#: UX-1658: `bga-token`'s END for a child it reaped, which wrote none itself (`_exit`, a signal).
+_REAP_SRC = "reap"
+
+
+def _end_fields(record: dict, ev: dict) -> None:
+    """The END's pressure fields, its status and, for a reaper's END, its source onto `record`."""
+    for field in _PRESSURE_FIELDS:
+        if field in ev:
+            record[field] = ev[field]
+    # UX-106: the spine and a reaper have a status; the hook's destructor runs before one exists, and not at all when killed.
+    if "exit_status" in ev:
+        record["exit_status"] = ev["exit_status"]
+    if ev.get("src") == _REAP_SRC:
+        record["end_source"] = _REAP_SRC
+
+
 def _pair_key(ev: dict) -> tuple[str, int, str]:
     """What makes two records the same process's, for pairing.
 
@@ -3874,15 +3910,18 @@ def count_unmatched_ends(events: list[dict]) -> dict[str, int]:
     Returns `{"fork_only": N, "unmatched": M}` - the first countable, the
     second an honest "we have an exit and no beginning for it".
     """
-    open_now = set()
+    open_now: dict = {}  # key -> the ppid of its last START
     counts = {"fork_only": 0, "unmatched": 0}
     for ev in sorted(events, key=lambda e: e["ts"]):
         key = _pair_key(ev)
         if ev["event"] == "START":
-            open_now.add(key)
+            open_now[key] = ev.get("ppid")
         elif ev["event"] == "END":
-            if key in open_now:
-                open_now.discard(key)
+            if ev.get("src") == _REAP_SRC:
+                if open_now.get(key[:2] + ("hook",), object()) == ev.get("ppid"):
+                    del open_now[key[:2] + ("hook",)]  # UX-1658: closes its own child's START, never unmatched
+            elif key in open_now:
+                del open_now[key]
             elif ev.get("src") == "spine":
                 counts["fork_only"] += 1
             else:
@@ -4513,7 +4552,10 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 pending.clear()
             pending.append(ev)
         elif ev["event"] == "END":
-            pending = open_by_key.get(key)
+            reaped = ev.get("src") == _REAP_SRC
+            pending = open_by_key.get(key[:2] + ("hook",) if reaped else key)
+            if reaped and not (pending and pending[-1].get("ppid") == ev.get("ppid")):
+                continue  # UX-1658: its own END came first, or the pid is another's (its parent is not this reaper)
             if not pending:
                 # UX-123: an exit for a pid that never exec'd - a
                 # fork-without-exec child, whose recorded cmdline is its
@@ -4575,6 +4617,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 # to know which stream a process came from.
                 "src": start_ev.get("src", "hook"),
                 **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
+                **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
             }
             # UX-45: real CPU time, from the END event's own getrusage.
             # Absent for a trace captured with a pre-UX-45 hook, and the
@@ -4594,14 +4637,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
             # the hook predates them, because a build that touched no
             # disk and a capture that could not look are different
             # claims.
-            for _field in _PRESSURE_FIELDS:
-                if _field in ev:
-                    record[_field] = ev[_field]
-            # UX-106: only the spine has this - the hook's destructor
-            # runs before the process has a status, and not at all when
-            # it is killed.
-            if "exit_status" in ev:
-                record["exit_status"] = ev["exit_status"]
+            _end_fields(record, ev)
             if positions is not None:
                 positions.append(ev["_at"])
             yield record
@@ -4641,6 +4677,7 @@ def _open_record(
         # The instant the pid's next holder started: the old process was gone by then.
         **({"end_bound_ts": bound_ts} if bound_ts is not None else {}),
         **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
+        **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
     }
 
 
@@ -4755,7 +4792,9 @@ def _join_argv(entry: dict, hook: dict) -> None:
         entry["argv_cut"] = True
         return
     ours, theirs = hook.get("cmd"), entry.get("cmd")
-    if isinstance(ours, str) and isinstance(theirs, str) and len(ours) > len(theirs):
+    if hook.get("argv_words"):  # UX-1771: the spine's cmdline is space-joined too
+        entry["argv_words"], entry["cmd"] = hook["argv_words"], ours
+    elif isinstance(ours, str) and isinstance(theirs, str) and len(ours) > len(theirs):
         entry["cmd"] = ours
 
 
@@ -5961,6 +6000,8 @@ def compute_per_element_parallelism(records: list[dict], cpu_windows: Optional[d
 
 _THINLTO_INDEX = "-fthinlto-index="
 _ANCESTOR_DEPTH = 64  # a DTLTO tree is link -> distributor -> backend; the cap only stops a pid cycle
+# UX-1658: DTLTO names a backend's output `<module>.<task>.<link pid>.native.o` (LLVM 22 `LTO.cpp:2299,2365`).
+_DTLTO_LINK_PID_RE = re.compile(r"\.\d+\.(\d+)\.native\.o(?=\s|$)")
 
 
 def _uncovered(start: float, end: float, busy: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -5996,7 +6037,7 @@ class _PerElementParallelism:
         self.work_rows, self.work_at = array.array("q"), array.array("q")
         # Codex on #376: every closed row's start, so a reused pid's parent is the instance alive at a backend's start.
         self.noted_rows, self.noted_starts = array.array("q"), array.array("d")
-        self.backends: list[tuple[int, float, float, int, str]] = []
+        self.backends: list[tuple[int, float, float, int, str, int]] = []  # the last: the link pid its output names
         self.reshaped: dict[str, int] = {}
         self.starts: dict[str, array.array] = {}
         self.ends: dict[str, array.array] = {}
@@ -6115,7 +6156,9 @@ class _PerElementParallelism:
         if _LLD_RE.fullmatch(name):
             self.lld_rows.add(row)
         elif _THINLTO_INDEX in r["cmd"] and kind != "orchestration":
-            self.backends.append((row, r["start_ts"], r["end_ts"], len(self.owners[element][0]), element))
+            named = _DTLTO_LINK_PID_RE.search(r["cmd"])
+            at = len(self.owners[element][0])
+            self.backends.append((row, r["start_ts"], r["end_ts"], at, element, int(named.group(1)) if named else -1))
 
     def rekey(self, key_of) -> None:
         _rekey(self.first, key_of)
@@ -6123,9 +6166,21 @@ class _PerElementParallelism:
 
     @staticmethod
     def _waiting_on(rows, backend, lld: set, work_by_key: dict, parent: dict):
-        """The work slots of every ancestor alive when a ThinLTO backend started, or None with no `ld.lld` among them."""
-        row, start, _, _, element = backend
-        sandbox, current = rows.rows_sandbox[row], rows.rows_ppid[row]
+        """The work slots of every ancestor alive when a ThinLTO backend started, or None with no `ld.lld` among them.
+
+        UX-1658: a chain broken by an unrecorded (static) distributor is walked again from the link its output names."""
+        index = (lld, work_by_key, parent)
+        slots = _PerElementParallelism._walk(rows, backend, index, rows.rows_ppid[backend[0]], named=False)
+        if slots is None and backend[5] >= 0:
+            slots = _PerElementParallelism._walk(rows, backend, index, backend[5], named=True)
+        return slots
+
+    @staticmethod
+    def _walk(rows, backend, index: tuple, current: int, named: bool):
+        """The slots up from `current`, or None with no `ld.lld`; a `named` walk needs `current` a link alive then."""
+        lld, work_by_key, parent = index
+        row, start, _, _, element, _ = backend
+        sandbox = rows.rows_sandbox[row]
         slots, linked = [], False
         for _ in range(_ANCESTOR_DEPTH):
             if current == rows._NO_PARENT:
@@ -6133,8 +6188,12 @@ class _PerElementParallelism:
             key = rows._key(sandbox, current)
             hit = next((w for w in work_by_key.get(key, ()) if w[4] == element and w[1] <= start <= w[2]), None)
             if hit is None:
+                if named and not slots:
+                    return None  # the named pid is no link alive at the backend's start
                 current = _PerElementParallelism._parent_at(parent, key, start, rows._NO_PARENT)
                 continue
+            if named and not slots and hit[0] not in lld:
+                return None
             slots.append(hit[3])
             linked = linked or hit[0] in lld
             current = rows.rows_ppid[hit[0]]
@@ -6187,7 +6246,7 @@ class _PerElementParallelism:
             slots = self._waiting_on(rows, backend, lld, work_by_key, parent)
             if slots is None:
                 continue
-            _, start, end, owner_at, element = backend
+            _, start, end, owner_at, element, _ = backend
             dropped.setdefault(element, set()).add(owner_at)
             for at in slots:
                 covered.setdefault(element, {}).setdefault(at, []).append((start, end))
@@ -8543,7 +8602,7 @@ class _ProcessOutcomes:
 
     def add(self, record):
         status = record.get("exit_status")
-        if status is None:
+        if status is None or record.get("end_source") == _REAP_SRC:  # UX-1863: the block is the spine's read
             self.unknown += 1
             return
         if str(status).startswith("signal:"):
@@ -10762,6 +10821,8 @@ def _cpu_samples_path(args) -> str:
     contract (`capture-layout/v1`), and these samples are an
     intermediate the report reduces and no reader opens.
     """
+    if getattr(args, "cpu_samples", None):
+        return args.cpu_samples  # UX-1681: kept where asked, so `report` can re-derive the CPU windows
     return os.path.join(
         scratch_mkdtemp(getattr(args, "project_dir", None) or "", "cpu-samples-"),
         "element-cpu-samples.jsonl",
@@ -11439,6 +11500,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     run_parser.add_argument("project_dir", help="cwd for the wrapped command (the BuildStream project directory)")
     run_parser.add_argument("output", help="Path to write the JSON report to")
     run_parser.add_argument("--raw-log", help="Keep the raw trace log at PATH.")
+    # UX-1681: the capture workflow's flag; `cli.md` names it, the nested help's 72-line budget does not.
+    run_parser.add_argument("--cpu-samples", metavar="PATH", help=argparse.SUPPRESS)
     run_parser.add_argument(
         "--host-samples",
         metavar="PATH",
@@ -11574,6 +11637,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     report_parser.add_argument(
         "--element-logs", metavar="DIR", help="UX-1399: BuildStream's log directory, for the commands key"
     )
+    report_parser.add_argument("--cpu-samples", metavar="PATH", help="UX-1681: the samples `run --cpu-samples` kept")
 
     # UX-105 item 3: the census, standalone. It reads files on disk and
     # runs nothing, so it answers "what can Plane 2 not see here?"
@@ -11634,6 +11698,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.command == "run":
+        global last_interrupt_status
+        last_interrupt_status = None
         cmd = args.cmd
         if cmd and cmd[0] == "--":
             cmd = cmd[1:]
@@ -12030,12 +12096,17 @@ def main(argv: Optional[list[str]] = None) -> int:
                 saved["static_census"] = census_project(args.project_dir, elements)
         print(json.dumps(saved, indent=2) if args.json else _format_text(saved))
         return 0
+    if args.cpu_samples and not os.path.isfile(args.cpu_samples):
+        # UX-1681: a mistyped path would drop the CPU windows with no word, unlike the in-job report.
+        print(f"Error: CPU samples not found: {args.cpu_samples}", file=sys.stderr)
+        return 1
     try:
         report = load_and_summarize(
             args.path,
             project_dir=args.project_dir,
             invocation_log_path=args.invocations,
             plane1_log_path=args.plane1_log,
+            cpu_samples_path=args.cpu_samples,
             element_logs_dir=args.element_logs,
         )
     except (FileNotFoundError, TraceError) as e:

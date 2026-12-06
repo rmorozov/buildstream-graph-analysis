@@ -984,7 +984,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         return build_exit
 
     run_dir = os.path.join(snapshot, RUN_SUBDIR)
-    if build_exit == 130:
+    from . import bst_native_build_tracer as tracer
+
+    # UX-1496: the status alone cannot tell this capture's interrupt from a `bst` that exited 143 itself.
+    if build_exit in tracer.INTERRUPT_EXIT_STATUSES and build_exit == tracer.last_interrupt_status:
         # UX-157: an interrupt is not a build failure and must not read
         # as one. The capture already salvaged and analyzed whatever
         # completed; what is left is to name the exit for what it was.

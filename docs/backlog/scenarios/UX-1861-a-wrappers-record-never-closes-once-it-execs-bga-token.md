@@ -1,6 +1,6 @@
 # UX-1861: a wrapper's record never closes once it execs the static `bga-token`
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/pin.trace`) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/pin.trace`) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_wrapper_that_execs_bga_token_is_closed_by_it.py`, `tests/unit/test_an_end_closes_only_the_process_it_names.py`
 

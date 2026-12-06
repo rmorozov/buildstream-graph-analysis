@@ -1,8 +1,8 @@
 # UX-1864: a reused reaper pid merges two processes into one record
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker on #393 (`fb13c96b`, F2), 2026-12-05 (`/mnt/project-files/steward-breaker-2026-12-04/brk-c13/REPORT.md`) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker on #393 (`fb13c96b`, F2), 2026-12-05 (`/mnt/project-files/steward-breaker-2026-12-04/brk-c13/REPORT.md`) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_end_closes_only_the_process_it_names.py`
 
 ## Motivation
 
@@ -68,3 +68,57 @@ Breaker design pass, 2026-12-06 (probes in /tmp/claude-0/ux1904-design/; R = rep
 - **Low** — the hook's UX-1564 cut path carries `start=`: guard a 9000-byte element.
 - **Low** — back-compat: examples/01, examples/06 and the dtlto fixtures pair record for record as on the base.
 - **Low, R** — SIGCHLD under `SIG_IGN` makes waitid ECHILD; token main's `SIG_DFL` (1493) holds. Guard: a token exec'd with SIGCHLD ignored still writes its reap END.
+
+## Outcome (round 208, 2026-12-06) — 🟢 Done
+
+**Premise:** held - a reap END closed two processes' STARTs as one record, 1.125 s across both.
+
+### The gap, measured
+
+`r7.py <tree>`: the r7 shape with C1 killed, under `unshare -Urpf --mount-proc` (`ns_last_pid` 199 twice), the
+hook, `bga-token` and tracer all from one tree; pid 201's lines and records. Base `8a0d214bd`:
+
+```text
+START pid=201 ppid=200 ts=2657.422645169 element=e.bst inv=s argv=whole cmd=sh -c sleep\x200.6;\x20kill\x20-9\x20$$
+START pid=201 ppid=200 ts=2658.524748617 element=e.bst inv=s argv=whole cmd=/usr/local/bin/python3 -c import\x20os;\x20o
+END pid=201 ppid=200 ts=2658.547849550 element=e.bst inv=s src=reap exit=0 argv=unread cmd=
+{'cmd': '/usr/local/bin/python3 -c import os; os._exit(0)', 'open': False, 'exec_chain': 2, 'end_source': 'reap', 'duration_s': 1.125}
+```
+
+### After
+
+```text
+START pid=201 ppid=200 ts=2658.813620177 element=e.bst inv=s start=265881 argv=whole cmd=sh -c sleep\x200.6;\x20kill\x20
+START pid=201 ppid=200 ts=2659.916806516 element=e.bst inv=s start=265991 argv=whole cmd=/usr/local/bin/python3 -c impor
+END pid=201 ppid=200 ts=2659.940139077 element=e.bst inv=s src=reap exit=0 start=265991 argv=unread cmd=
+{'cmd': 'sh -c sleep 0.6; kill -9 $$', 'open': True, 'exec_chain': 1, 'end_source': None, 'duration_s': None}
+{'cmd': '/usr/local/bin/python3 -c import os; os._exit(0)', 'open': False, 'exec_chain': 1, 'end_source': 'reap', 'duration_s': 0.023}
+```
+
+C1 open, C2 closed by reap, no record spans both. The guard: 327 passed, 2 skipped (examples/01 and 06 are not in
+this tree: "no real capture in this tree"); the dtlto fixtures pair as on the base (a pinned projection digest).
+
+The hook's added read, per exec (`readcost.c`, hook.c's `read_start` in-process, 20000 calls, three runs): 4.69,
+4.32, 4.41 us; `strace -f -c /bin/true` under the hook: 63 syscalls on the base, 70 here (2 openat, 2 read, 2
+close, getpid). End to end, `execcost.c` (fork+exec of `/bin/true`, 21 alternating rounds of 200): base median
+1247.3 us/exec (1121.0-1450.0), here 1271.9 (1144.3-1716.5) - inside the spread; the 4.4 us is 0.35% of it.
+
+### Mutations verified red and reverted (10)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | `_closes` compares ppid alone (the start check removed) | the seeded walk: 71 failed of 302 |
+| M2 | `reap` reads the start after the `waitpid` | the live start probe: 1 failed |
+| M3 | `child_start` reads `/proc/self` | the live start probe (the token began 5 ticks before its fork): 1 failed |
+| M4 | the hook's timens subtraction removed | the boottime probe: 4 failed |
+| M5 | the token's timens subtraction removed | the boottime probe, token inside: 2 failed |
+| M6 | dtlto reaps `waitpid(-1)` after the waitid | the one-tick probe: 6 failed of 8 rounds |
+| M7 | the cut head drops `start=` | the 9000-byte element: 1 failed |
+| M8 | `_splits` reads ppid alone | the r7 unit, the equal-start chain, the r7 live: 3 failed |
+| M9 | `CLD_DUMPED` not read as a signal | `kill -ABRT` with cores: 1 failed |
+| M10 | the hook parses after the first `)` | the `x) Z 1 2` comm: 1 failed |
+
+M3 survived the first draft: the token forked its child in its own start tick, so its own start equalled the
+child's (the Invariant's one-tick limit); the probe now execs the token 50 ms after its pid began. M6 reddened 1 of
+10 runs at the Decision's three backends and 4 of 10 at eight, so the probe runs eight backends, eight rounds.
+

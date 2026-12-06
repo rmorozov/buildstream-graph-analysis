@@ -1,6 +1,6 @@
 # UX-1825: a SIGHUP during the capture's teardown kills the run before its status files
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1931 | **Found by:** round 202's UX-1590 verifier | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1931 | **Found by:** round 202's UX-1590 verifier | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

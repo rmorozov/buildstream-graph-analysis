@@ -1,6 +1,6 @@
 # UX-1930: a pilot has no preflight for the project it will build, only for the pool it is in
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver readiness overview of 2026-12-06 (`/mnt/project-files/backlog-overview-2026-12-06/backlog-overview-jobserver-readiness.md`, pilot step 3) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the jobserver readiness overview of 2026-12-06 (`/mnt/project-files/backlog-overview-2026-12-06/backlog-overview-jobserver-readiness.md`, pilot step 3) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

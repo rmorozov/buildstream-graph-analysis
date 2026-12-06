@@ -1,6 +1,6 @@
 # UX-1797: a relayed make's plain recipe line gets no pool, whatever the auth
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1862 | **Found by:** round 206 (`UX-1862`'s track, 2026-12-06) | **Serves:** R5, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1862 | **Found by:** round 206 (`UX-1862`'s track, 2026-12-06) | **Serves:** R5, R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

@@ -1,6 +1,6 @@
 # UX-1860: a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1740` | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/direct.trace`) | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1740` | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/direct.trace`) | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_process_that_leaves_by_exit_writes_its_end.py`, `tests/unit/test_a_real_dtlto_capture_credits_its_backends_to_the_link.py`, `tests/unit/test_an_end_closes_only_the_process_it_names.py`
 

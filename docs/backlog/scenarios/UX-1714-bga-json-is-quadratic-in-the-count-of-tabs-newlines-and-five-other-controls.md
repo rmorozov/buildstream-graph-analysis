@@ -45,7 +45,3 @@ High regressions in that rewrite (an unread `MAKEFLAGS+=` keeps its literal -j; 
 first-word `-` before expansion), so `_common.sh` went back to main `b05a49b2` and the rewrite moved to `UX-1851`.
 This row's Outcome as measured is in `git show 03327d6b:docs/backlog/scenarios/UX-1714-bga-json-is-quadratic-in-the-count-of-tabs-newlines-and-five-other-controls.md`. The classifier half stayed
 (`jobs_word`, `tests/unit/test_the_classifier_reads_the_width_make_uses.py`).
-
-The next round refiles `UX-1712`..`UX-1714` as one mechanical track off `03327d6b` (architecture review, round 203,
-`/mnt/project-files/wrappers-architecture/architecture-review.md`), closing its suspect S2: `bga_spec`, `bga_nc7` and
-`bga_ws` imported from the environment skip their initialisation, so clear them at source time.

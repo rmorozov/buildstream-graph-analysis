@@ -152,12 +152,14 @@ def _assignment(word: str):
 
 
 def jobs_word(args: list, inherited: bool = True, relay: bool = False) -> str:
-    """The last option `-j`'s value as make 4.4.1 reads `args`: clustered short options (`-kj4`), a value-taking one
-    eating the next word, a long option by its exact name or unambiguous prefix, `--` ending them; `unlimited` for a
-    bare one, '' for none. A value reads as strtoul into make's unsigned int (mod 2^32, UINT_MAX past 2^64-1); one make
-    refuses (empty, 0, no number) ends the read, as written. With none, command-line MAKEFLAGS and GNUMAKEFLAGS
-    assignments are folded as make 4.4.1 decodes them (UX-1632, UX-1710): a width read there, or one `_assignment`
-    cannot read, makes '' `UNREAD` - unknown, never an escape on its own. `relay`: the wrapper's (`_wrapper_word`)."""
+    """The last `-j`'s value as make 4.4.1 reads `args` (`bga_make_scan`'s port): clustered short options (`-kj4`),
+    a value-taking one eating the next word, a long option by its exact name or unambiguous prefix, `--` ending them;
+    `unlimited` for a bare one, '' for none. A value reads as strtoul into make's unsigned int (mod 2^32, UINT_MAX past
+    2^64-1); one make refuses (empty, 0, no number) ends the read, as written. With no option's -j, a command-line
+    MAKEFLAGS assignment's, else GNUMAKEFLAGS' (UX-1632, UX-1710): each value split on blanks, a fold's first word with
+    no `-` and no `=` read as `-word`, `+=` reading on from the words before it (from `inherited` flags for MAKEFLAGS),
+    a refused -j skipped, GNUMAKEFLAGS' `?=` read as setting it. One `_assignment` cannot read makes '' `UNREAD`:
+    unknown, never an escape. `relay`: the width the wrapper relays at instead (`_wrapper_word`)."""
     if relay:
         return _wrapper_word(args)
     found, refused, assigned = _read(args, True)
@@ -186,9 +188,8 @@ def jobs_word(args: list, inherited: bool = True, relay: bool = False) -> str:
             value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
         folds[name] = fold + value
     reads = [_read(fold, False)[0] for fold in folds.values() if fold is not None]
-    # An assignment's width resets 4.3 and 4.4.1 but not 4.2.1, and the record names no version: unknown, the foreign
-    # auth under it the evidence (`UX-1845`).
-    return found or (UNREAD if unread or any(reads) else "")
+    result = found or next((read for read in reads if read), "")
+    return UNREAD if unread and not result else result
 
 
 #: UX-1632: the assignment `bga_make_scan` reads (`?=`, `!=` and GNUMAKEFLAGS not); its rewrite is UX-1851's.

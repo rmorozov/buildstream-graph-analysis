@@ -36,8 +36,3 @@ returning `UNREAD` for such a value (red).
 The row reads `8` from both readers; `test_an_assignment_make_expands_or_runs_is_left_to_make` now asserts
 `jobs_word` too (22 passed). Mutations: `_assignment` back to `UNREAD` (2 of `read_and_dropped` red); the unread
 branch removed (10 red, `jobs_word` raising on the string). Deviation: none.
-
-## Note (round 203, 2026-12-06) - superseded for evidence
-
-`be52263d7` makes any assignment that holds a width `UNREAD` in `jobs_word`'s evidence (the architecture review's
-amendment 2, N5), so this row's `8` reads `?` either way; the `$`-value rule it added only parts '' from `UNREAD`.

@@ -37,8 +37,8 @@ real hit rate is `UX-1812`'s owner reading.
 ## Decision
 
 Block shape, fixed now so `UX-1813` codes against it: `recc: {invocations, deps_runs, compile_runs, m_only,
-deps_cpu_us, compile_cpu_us, avoided_cpu_us, metrics: {hits, misses, execute_local, execute_remote,
-compiler_deps_ms, unparsed_lines} | null}`.
+deps_cpu_us, compile_cpu_us, avoided_cpu_us, recc_cpu_us, passthrough, passthrough_cpu_us,
+metrics: {hits, misses, execute_local, execute_remote, compiler_deps_ms, unparsed_lines} | null, metrics_reason}`.
 The fold is `tools/native_trace/recc_cost.py`, registered in `Plane2Fold` beside `SubtreeCost`: compact tuples for
 recc, compiler drivers, cc1/cc1plus and as, ancestry resolved in `finish` the way `SubtreeCost` resolves drivers,
 because pid shards split a recc from its children. A recc child driver with a bare `-M`/`-MM` is a deps run; any
@@ -64,7 +64,25 @@ guessed. "Was a block lost?" - `m_only - hits` against `execute_remote` and `com
 `execute_local`, the disagreement published. Readings §4: 8 parallel recc write one 368-byte `write()` each on an
 O_APPEND fd, 88 lines = 8 × 11, so whole blocks arrive on a local filesystem. Mutations: class every recc child as
 a compile run; drop the window check (the pid-reuse seed reds).
-Size: 480
+Amended after the design pass (`## Attacks`), the mechanism kept:
+- Shim (1): never add a destination. Redirect `RECC_METRICS_FILE` into the bind dir only when the sandbox env already
+  sets it and sets no `RECC_METRICS_UDP_SERVER`; otherwise `metrics: null` with `metrics_reason`
+  (`off`, `stderr`, `udp`, `unattributed`). A `recc.conf` the shim cannot see is a residual named in the guide.
+- Identity (2, 11): recc is the exec target after unwrapping `ld*.so* [--library-path|--argv0|--preload|--audit X]...
+  prog`; every direct child of recc is a run, whatever the driver's name.
+- Classing (3, 5): per invocation by its children: deps run = a child whose cc1/cc1plus child carries `-E` (`-M` the
+  second witness); [deps, compile] a local miss, [deps] a hit or remote, one child and no deps run `passthrough`
+  (count and CPU of its own, never `execute_local`).
+- Files (6, 7): the name carries a per-sandbox nonce (shim pid + CLOCK_REALTIME ns) recorded in `invocations.jsonl`;
+  invocation -> element from the fold's own records, `resolved` overriding.
+- Parse (8, 9): strip `,tags` before `:`; resync each line on its last `recc.`.
+- Cost (10): `recc_cpu_us` (recc itself, its shim and loader) joins the block and the conservation sum.
+- Pid reuse (4): an open recc ends at its pid's next START; the (sandbox, pid, starttime) key is UX-1971.
+- Walk (13): shards route by `inv=`, so the seeded walk injects the `inv=none` merge instead of a shard split; (12)
+  the disagreement line names the `RECC_*` keys in the sandbox env.
+Inputs (added): `CC="recc gcc"` conftests (link passthrough); recc via nix ld.so `--argv0`; an argv cut at 8 KB; a
+tagged statsd line; a UDP server in the env; a cut block glued to the next.
+Size: 620
 Invariant: for any split into N pid shards and any record order, with a reused pid, a missing recc exec and a shard
 boundary between a recc and its child injected: per element deps_cpu + compile_cpu + outside_cpu equals the
 compiler-family CPU, and invocations == m_only + with_compile + neither. For any interleave of whole blocks plus a
@@ -73,3 +91,61 @@ torn last line and an ENOSPC-cut block: hits + misses == the whole counter lines
 Inputs: recc absent; metrics off; hits and misses mixed; `RECC_CACHE_ONLY` unset (`execute_remote`); C (cc1) and
 C++ (cc1plus); CMake's `-MD -MF` compile; a non-recc `gcc -M`.
 Class: product.
+
+## Attacks
+
+Design pass (`UX-1904`), 7bfcaaa5e. Reproduced: recc 1.4.7 (/tmp/recc-stage) under the built `hook.c`, read by
+`load_records`. new Highs: 3.
+
+1. **High · failed write · reproduced** - breaks "the shim sets `RECC_METRICS_FILE` (the capture's path wins)". recc
+   refuses a file beside UDP: `RECC_METRICS_UDP_SERVER=127.0.0.1:8125` + `RECC_METRICS_FILE=x` exits 100 ("either
+   set RECC_METRICS_FILE or RECC_METRICS_UDP_SERVER, but not both"), no object; rc 100 too with UDP in a `recc.conf`
+   (`RECC_CONFIG_DIRECTORY`, `~/.recc`, `<prefix>/../etc/recc`) the shim cannot see, and for an unopenable path.
+   With `ENABLE` alone the block goes to stderr (8 lines), so injecting strips it from `bst artifact log`; a step
+   reading the project's path literally fails. Change: never add a destination - redirect only when the sandbox env
+   already sets `RECC_METRICS_FILE` and no UDP server, else `metrics: null` with a reason (`stderr`, `udp`).
+2. **High · identity · reproduced** - breaks "is this driver recc's?": no record is named recc. Staged by
+   `nix_toolchain.run_prefix` (UX-1970's `recc.bst`), recc is `sh recc` exec'ing `ld-linux-x86-64.so.2
+   --library-path <3.5 KB> --argv0 recc …/bin/recc gcc …`; the pairer fuses both STARTs into one record whose
+   binary is `ld-linux-x86-64.so.2`, so the acceptance capture reads recc absent. Change: recc is the exec target,
+   `ld*.so* [--library-path|--argv0|--preload|--audit X]… prog` unwrapped; guard input that record verbatim.
+3. **High · mode · reproduced** - breaks "any other child driver is a compile run" and "was a block lost?". A
+   non-compile runs as one child with a 2-line block, `recc.execute_local_no_action_result`, no hit or miss. `recc
+   gcc m.c -o prog` (each autotools conftest under `CC="recc gcc"`) classes compile with collect2 1373 + ld 15701 µs
+   beside cc1 10350; `recc gcc -M a.c` is a deps run, so `m_only - hits = 1` reads remote or lost; `-E` is a compile;
+   avoided absorbs links. Change: class an invocation by its children - [deps, driver] local, [deps] hit or remote,
+   one child with no recc-made deps run `passthrough` with its own count and CPU, its metric never `execute_local`.
+4. **Medium · identity · pre-existing · reproduced** - breaks "the window refuses a reused pid". The pairer fuses a
+   START with no END into its (inv, pid)'s next START as an exec: recc pid 50 at t=1 (killed), `sh` pid 50 at
+   t=100-110 → one record [1, 110], cmd `sh`, recc lost; the other order makes recc span a foreign shell's children.
+   No-END records are common (`_exit` wrappers); reuse needs a sandbox past pid_max (32768 here). Change: key on
+   (sandbox, pid, starttime), `/proc/self/stat` field 22, constant across exec; meanwhile an open recc ends at its
+   pid's next START. Guard input: that 7-line log through `load_records`, not synthetic records.
+5. **Medium · capacity · reproduced** - breaks "a bare `-M`/`-MM` is a deps run". recc appends `-M` last; an 18,450 B
+   `-I` list cut every driver line at 8189 bytes, `-M` gone, deps run classed compile; cc1's `-E`, its first word,
+   survived. Change: a deps run is a driver whose cc1/cc1plus child has `-E` (readings §2), `-M` a second witness.
+6. **Medium · identity · pre-existing · reproduced** - breaks "the file's invocation id, which only the shim names".
+   The id is the shim's pid; a host pid came back after 59,122 forks (37.6 s), so two time-disjoint sandboxes of a
+   127k-process build can append to one `recc-<id>.statsd`, summed into whichever element `resolved` names last.
+   Change: a per-sandbox nonce (pid + CLOCK_REALTIME ns) in the name, recorded in `invocations.jsonl`.
+7. **Medium · mode · reasoned** - breaks "mapped by `resolved`; an unmapped file goes to `unattributed`". `resolved`
+   is empty without a Plane 1 log (`_correlates`) and `partial` clears it; the tree half reads `element=`, so each
+   element shows `metrics: null` - "off" - beside an unattributed file. Change: inv → element from the fold's own
+   records, `resolved` overriding; an unattributed null is labelled apart from off.
+8. **Medium · mode · reproduced** - breaks the counter parse: `RECC_METRICS_TAG_host=box`, any `RECC_STATSD_FORMAT` or
+   none, writes `recc.action_cache_hit,host=box:1|c`; a name match reads 0 hits. Change: strip `,tags` before `:`.
+9. **Medium · failed write · reproduced** - breaks the Invariant's ENOSPC case. On `/dev/full` recc's one `write(…,
+   222)` is ENOSPC, rc 0, the object built, the block gone, no retry. A short write leaves a cut block with no newline,
+   so the next block's first line - its hit or miss - glues on (`…action_cache_mirecc.action_cache_hit:1|c`) and is
+   lost to `unparsed_lines`. Change: resync each line on its last `recc.`; the walk glues a cut block to the next.
+10. **Medium · mode · reproduced** - breaks Motivation's "nets out only above a hit rate": recc's own CPU is no field.
+   recc itself took 45.6-59.6 ms per hit against a 7.7-9.2 ms deps run, 57.8 ms against a 19.0 ms compile on a
+   miss. Change: `recc_cpu_us` in the block and in the conservation sum.
+11. **Low · identity · reasoned** - CMake hands the launcher `/usr/bin/cc`; drivers are also `c++`, triplet names and
+   `toolchain_params` sh shims, and `SubtreeCost.add` keeps no gcc driver. Change: each direct child of recc is a run.
+12. **Low · mode · reasoned** - `RECC_DEPS_OVERRIDE`, `RECC_COMPILATION_DATABASE`, `RECC_RUNNER_COMMAND`,
+   `RECC_LINK`, `RECC_VERIFY` reshape the tree. Change: the disagreement names the `RECC_*` keys in the sandbox env.
+13. **Low · scale · reasoned** - "a shard boundary between a recc and its child" cannot occur: `_route` shards by
+   `inv=`. The real merge is `invocation or element` for `inv=none`. Change: the walk injects that case instead.
+
+Held: CMake `-MD -MF` (deps run `gcc -c a.c -M`, compile keeps `-MD -MF a.d`); a non-recc `gcc -M`; 8 writers.

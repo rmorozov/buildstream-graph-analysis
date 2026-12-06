@@ -58,7 +58,7 @@ fi
 if [ "$MODE" = recc ]; then
     PROJ=$(cd "$PROJ/../19-recc-cache-only" && pwd)  # a recc-compiled giant beside a plain neighbour
     OPTS="--option giant_lines ${GIANT_LINES:-1800}"
-    RECC_CAPTURE=${RECC_CAPTURE-}  # "--recc-metrics redirect" once UX-1808's capture flag exists: the recc arms' counters
+    RECC_CAPTURE=${RECC_CAPTURE---recc-metrics redirect}  # the recc arms need the counters (UX-1808: the redirect is opt-in)
 fi
 NCPU=$(nproc)
 SAFE=$(( NCPU - (NCPU < 8 ? NCPU : 8) )); [ "$SAFE" -ge 1 ] || SAFE=1

@@ -154,7 +154,7 @@ def test_the_script_runs_the_five_arms_the_reader_names_and_keeps_the_cache_warm
     assert "recc:off both:auto" in leg
     assert leg.index("artifact delete giant.bst neighbour.bst") < leg.index("KEEP=1") < leg.index('build "$a-warm"')
     assert (
-        leg.count("$RECC_CAPTURE") == 2 and "RECC_CAPTURE=${RECC_CAPTURE-}" in SCRIPT
+        leg.count("$RECC_CAPTURE") == 2 and "RECC_CAPTURE=${RECC_CAPTURE---recc-metrics redirect}" in SCRIPT
     )  # both recc captures, one switch
     assert re.search(r"^\s*KEEP=$", leg, re.M)  # the next cold pass wipes again
     assert '[ "${KEEP:-}" = 1 ] || rm -rf ~/.cache/buildstream' in SCRIPT

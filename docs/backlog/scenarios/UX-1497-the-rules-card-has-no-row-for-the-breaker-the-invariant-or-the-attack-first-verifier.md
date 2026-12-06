@@ -1,8 +1,8 @@
 # UX-1497: the rules card has no row for the `breaker`, the named invariant or the verifier that attacks first
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-1491, UX-1492, UX-1493 | **Found by:** review 42 (2026-12-01) | **Serves:** a session that starts at `rules.md`, as `CLAUDE.md` tells it to | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-1491, UX-1492, UX-1493 | **Found by:** review 42 (2026-12-01) | **Serves:** a session that starts at `rules.md`, as `CLAUDE.md` tells it to | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_an_agent_rule_has_a_card_row.py`
 
 ## Motivation
 
@@ -39,3 +39,41 @@ The briefs' own text; whether the three rules are right.
 
 A guard reads each `.claude/agents/*.md` rule that cites a `UX-` id and a
 guard file, and finds the id on a `rules.md` row; deleting a row reddens it.
+
+## Outcome (round 200, 2026-12-05) — 🟢 Done
+
+**Premise:** held.
+
+### The gap, measured
+
+```text
+$ grep -c "breaker\|Invariant\|UX-1491\|UX-1492\|UX-1493" docs/contributing/rules.md     # main 3ca511e7
+0
+```
+
+### After
+
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_an_agent_rule_has_a_card_row.py
+2 passed in 0.17s
+```
+
+Three §3 rows on the card, each with its guard, beside the verifier row; one fixing-guide §3 paragraph, "A row is
+not the unit a defect lives in", carrying the 23 defects (7+4, 7+5) by class and the 13 windows of one invariant,
+both sourced to `UX-1491`'s and `UX-1492`'s Motivations.
+
+### Mutations verified red and reverted (4)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | the `UX-1492` row deleted | 1 of 2 |
+| M2 | the `UX-1491` row's guard cell blanked | 1 of 2 |
+| M3 | `breaker.md` cites `UX-1645`, whose task names a guard, with no card row | 1 of 2 |
+| M4 | `UX-1493` dropped from the guide paragraph | 1 of 2 |
+
+### Deviation from the Required Fix
+
+The guard reads brief citations from `UX-1491` on, joined to each task file's `**Guard:**`, not a brief line that
+names its guard file: none of the three briefs names one, and twelve older cited ids with guards (`UX-420`..`UX-1327`)
+are not on the card. Those are the card's history, not this row's gap; the 23 and 13 have no command, only the
+owner's review counts the task files carry.

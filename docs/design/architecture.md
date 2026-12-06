@@ -52,7 +52,7 @@ Confirmed against `bga/cli.py` directly, not the original spec's Part 37 proposa
 | `bga compare BASELINE CANDIDATE` | Run-to-run deltas + improved/regressed verdict, and **two independent CI gates** — duration (`--fail-on-regression`, exit 4) and efficiency (`--fail-on-efficiency-regression`/`--min-efficiency`, exit 5); `--baseline-run`/`--band-k` compare against a baseline *set* instead of a fixed threshold. **Not spec-mandated**, `UX-01`/`UX-03`/`UX-39`/`UX-59` | — |
 | `bga cache-logs [PROJECT_DIR\|LOG_ROOT]` | **Plane 3** — BuildStream's own persisted element logs: per-element phase breakdown, sandbox tax, configure tax, developer tax. Needs no capture, and takes the project directory a user has rather than the log root they would have to derive (`UX-127`). **Not spec-mandated**, `UX-91`/`UX-99`/`UX-101`/`UX-102` | — |
 | `bga wrap PROJECT LOG -- bst build TARGET` | **Plane 1's capture.** Runs a real `bst` command and writes the wrapped-format log every later stage reads - the first command in the README's own quickstart, and what `bga snapshot` calls when it captures for you. **Not spec-mandated**, `UX-67` | — |
-| `bga capture run\|report\|census PROJECT` | **Plane 2** — trace processes inside element sandboxes (`--trace-opens`, `--trace-spine`), re-render a saved report, or run the static-binary census with no build at all. **Not spec-mandated**, `UX-11`/`UX-105`/`UX-106` | — |
+| `bga capture run\|report\|census PROJECT` | **Plane 2** — trace processes inside element sandboxes (`--trace-opens`, `--trace-spine`), re-render a saved report, or run the static-binary census with no build at all. After the build, the raw log's copy-out, gzip and sharded parse: [the tail chapter](areas/tools-native_trace.md#after-the-build-the-raw-logs-copy-out-its-gzip-and-the-reports-shards-ux-1430ux-1440). **Not spec-mandated**, `UX-11`/`UX-105`/`UX-106` | — |
 | `bga snapshot -- bst build TARGET` | The local loop as one command: `capture run --run-dir` + `analyze` + `compare` against the previous snapshot, into a project-local store (`.bga/runs/`), with `@last`/`@prev`/`@<stamp-prefix>` resolving for every argument that names a run directory. Composes those commands rather than reimplementing them, so it changes no number and keeps every refusal. **Not spec-mandated**, `UX-126` | — |
 | `bga bundle --export STAMP \| --load FILE \| --resolve --key-fingerprint FP` | **The capture as one file.** Packs one snapshot's whole capture-layout set - the run directory *and* the Plane 2 report, raw trace, host samples, published analysis and build log beside it - into a single archive to `scp`, and loads one back into a project's store under its own stamp. The member list is derived from the layout contract, so `run/`-only tarring stops losing Plane 2; each member carries its contract version, so a bundle from a newer `bga` is refused rather than half-read. `--no-plane2` trades the large member for a small bundle and records the omission. `--resolve` rewrites pseudonyms read from stdin back to real names using this project's local map, listing any pseudonym-shaped token it cannot map rather than dropping it, and refuses if `--key-fingerprint` does not match this project's own key - nothing leaves this machine. **Not spec-mandated**, `UX-520`/`UX-1064` | — |
 | `bga jobserver doctor [--helper PATH]` | Why a pool does not reach a tool: runs the wrappers' own trust check (`bga-token check`, the `token_check` `run` and `relay` call) in the caller's environment and names the auth word, the first refusal or `trusted`, and inside a capture the subpool policy and the memory gate. Takes no token. **Not spec-mandated**, `UX-1516` | — |
@@ -95,7 +95,7 @@ report/       -> text/JSON rendering (presentation only, since UX-75)
 
 - `bga wrap` -> `tools/bst_run_wrapped.py` — Plane 1's capture
 - `bga extract` -> `tools/bst_extract_run.py` — a log plus a project becomes a run directory
-- `bga capture` -> `tools/bst_native_build_tracer.py` — Plane 2's tracer, over `tools/native_trace/bwrap_shim.py` (the shim ahead of the real `bwrap`), `tools/native_trace/hook.c` (the `LD_PRELOAD` hook), `tools/native_trace/spine.c` (the ptrace spine, for static binaries), `tools/jobserver/client/token.c` (`UX-1512`: `bga-token`, the static helper a token-holding wrapper execs), `tools/native_trace/trackevent.py` (Perfetto's own TrackEvent writer), `tools/native_trace/pool_escapes.py` (`UX-1542`: the processes that left their sandbox's jobserver pool, read off the hook's `jsauth=`), `tools/jobserver/client/wrappers/` (UX-846's jobserver token-holding wrappers), `tools/native_trace/prebuilt.py` (`UX-1373`: the hook and spine a `BGA_HOOK=prebuilt` wheel ships, used while their stamp matches) and `tools/jobserver/` (`UX-901`: the token pool and its ledger, behind an import boundary — the tracer is its only caller; detail in `docs/design/areas/tools-native_trace.md`)
+- `bga capture` -> `tools/bst_native_build_tracer.py` — Plane 2's tracer, over `tools/native_trace/bwrap_shim.py` (the shim ahead of the real `bwrap`), `tools/native_trace/hook.c` (the `LD_PRELOAD` hook), `tools/native_trace/spine.c` (the ptrace spine, for static binaries), `tools/jobserver/client/token.c` (`UX-1512`: `bga-token`, the static helper a token-holding wrapper execs), `tools/jobserver/client/jsgate.c` (`UX-1854`: the preload that feeds a make's own pool from the inherited one; built, loaded from `UX-1856`), `tools/native_trace/trackevent.py` (Perfetto's own TrackEvent writer), `tools/native_trace/pool_escapes.py` (`UX-1542`: the processes that left their sandbox's jobserver pool, read off the hook's `jsauth=`), `tools/jobserver/client/wrappers/` (UX-846's jobserver token-holding wrappers), `tools/native_trace/prebuilt.py` (`UX-1373`: the hook and spine a `BGA_HOOK=prebuilt` wheel ships, used while their stamp matches) `tools/native_trace/source_subtree.py` (`UX-1573`: each element's compiler-proper CPU keyed by the source directory it read) and `tools/jobserver/` (`UX-901`: the token pool and its ledger, behind an import boundary — the tracer is its only caller; detail in `docs/design/areas/tools-native_trace.md`)
 - `bga cache-logs` -> `tools/bst_cache_logs.py` — Plane 3's reader
 - `bga snapshot` -> `tools/bga_snapshot.py` — the local loop as one command
 - `bga timeline` -> `tools/bga_timeline.py` — both planes on one clock
@@ -427,6 +427,25 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-06 (after `UX-1854`), covering two changes to this
+document, the second this entry itself. The `bga capture` row names
+`tools/jobserver/client/jsgate.c`, the preload that feeds a pool a make mints
+from the one it inherited, built and not yet loaded (`UX-1854`); no contract
+moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**29 emitted ids**.
+
+Updated 2026-12-05 (after `UX-1751`), covering three changes to this
+document, the third this entry itself. The `bga capture` row names
+`tools/native_trace/source_subtree.py`, each element's compiler-proper CPU
+by source directory (`UX-1573`), and links
+`docs/design/areas/tools-native_trace.md`'s new tail chapter, which
+`tests/unit/test_the_tail_chapter_names_every_phase.py` reads against
+`bga/disclosure.py`'s `tail_phase`, `tail_stage` and `tail_part` (`UX-1442`); no
+contract moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**29 emitted ids**.
 
 Updated 2026-11-28 (after `UX-1403`), covering four
 changes to this document, the fourth this entry itself. The `compare/v2`

@@ -21,8 +21,9 @@ import subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
 PREBUILT_DIR = os.path.join(HERE, "prebuilt")
 STAMP = "stamp.json"
-SOURCES = {"hook.so": "hook.c", "spine": "spine.c", "bga-token": "token.c"}
+SOURCES = {"hook.so": "hook.c", "spine": "spine.c", "bga-token": "token.c", "jsgate.so": "jsgate.c"}
 CLIENT_DIR = os.path.join(os.path.dirname(HERE), "jobserver", "client")  # UX-1519: token.c, beside its wrappers
+CLIENT_SOURCES = ("token.c", "jsgate.c")  # UX-1854: the gate beside the relay it starts
 # UX-1374: `$CC` first, then these in order; any of them builds both.
 CANDIDATES = ("cc", "gcc", "clang")
 SHT_GNU_VERNEED = 0x6FFFFFFE
@@ -115,8 +116,8 @@ def dt_needed(data: bytes, end: str, sections: list):
                 yield data[strtab + val : data.index(b"\0", strtab + val)].decode("ascii", "replace")
 
 
-def libc_fields(hook: str, cc: list) -> dict:
-    """The stamp's `libc` (by the soname `hook` links), `glibc` floor and `musl` version."""
+def libc_fields(hook: str, cc: list, *preloads: str) -> dict:
+    """The stamp's `libc` (by the soname `hook` links), `glibc` floor (the highest of `hook` and `preloads`) and `musl` version."""
     with open(hook, "rb") as fh:
         data = fh.read()
     parsed = elf_sections(data)
@@ -125,7 +126,9 @@ def libc_fields(hook: str, cc: list) -> dict:
     musl = musl_version(cc) if libc == "musl" else None
     if libc == "musl" and musl is None:  # untagged, pip would install it on glibc, where it cannot load
         raise RuntimeError(f"BGA_HOOK=prebuilt: hook.so links musl but {' '.join(cc)}'s libc.so names no musl version")
-    return {"libc": libc, "glibc": glibc_floor(hook), "musl": musl}
+    floors = [floor for floor in map(glibc_floor, (hook, *preloads)) if floor]  # UX-1854: jsgate.so loads beside it
+    glibc = max(floors, key=lambda floor: tuple(map(int, floor.split(".")))) if floors else None
+    return {"libc": libc, "glibc": glibc, "musl": musl}
 
 
 def host_libc():
@@ -187,7 +190,7 @@ def compiler(environ=None):
 
 def source_path(src: str, source_dir=None) -> str:
     """`src` under `source_dir`, else where this tree keeps it."""
-    return os.path.join(source_dir or (CLIENT_DIR if src == "token.c" else HERE), src)
+    return os.path.join(source_dir or (CLIENT_DIR if src in CLIENT_SOURCES else HERE), src)
 
 
 def hook_argv(cc: list, out: str, source_dir=None) -> list:
@@ -203,6 +206,11 @@ def spine_argv(cc: list, out: str, source_dir=None) -> list:
 def token_argv(cc: list, out: str, source_dir=None) -> list:
     # UX-1512: static like the spine; the wrappers exec it inside the sandbox.
     return [*cc, "-static", "-O2", "-Wall", "-Wextra", "-o", out, source_path("token.c", source_dir)]
+
+
+def jsgate_argv(cc: list, out: str, source_dir=None) -> list:
+    # UX-1854: a preload like the hook, built beside it; the shim loads it from UX-1856 on.
+    return [*cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-o", out, source_path("jsgate.c", source_dir), "-ldl"]
 
 
 def sha256(path: str) -> str:
@@ -231,7 +239,7 @@ def wheel_platform(plat: str, prebuilt_dir: str) -> str:
 
 
 def find(name: str, prebuilt_dir=None, source_dir=None):
-    """The prebuilt `hook.so`, `spine` or `bga-token`, or None: absent, built elsewhere, or older than its source."""
+    """The prebuilt `hook.so`, `spine`, `bga-token` or `jsgate.so`, or None: absent, built elsewhere, or older than its source."""
     prebuilt_dir = prebuilt_dir or PREBUILT_DIR
     stamp = read_stamp(prebuilt_dir)
     path = os.path.join(prebuilt_dir, name)
@@ -246,12 +254,13 @@ def find(name: str, prebuilt_dir=None, source_dir=None):
 
 
 def build(dest: str, cc: list, source_dir=None) -> dict:
-    """Compile all three into `dest` and stamp them; any compile failure raises, so a wheel never ships half."""
+    """Compile all four into `dest` and stamp them; any compile failure raises, so a wheel never ships half."""
     os.makedirs(dest, exist_ok=True)
     for argv in (
         hook_argv(cc, os.path.join(dest, "hook.so"), source_dir),
         spine_argv(cc, os.path.join(dest, "spine"), source_dir),
         token_argv(cc, os.path.join(dest, "bga-token"), source_dir),
+        jsgate_argv(cc, os.path.join(dest, "jsgate.so"), source_dir),
     ):
         result = subprocess.run(argv, capture_output=True, text=True)
         if result.returncode != 0:
@@ -266,7 +275,7 @@ def build(dest: str, cc: list, source_dir=None) -> dict:
     stamp = {
         "machine": platform.machine(),
         "compiler": version[0] if version else " ".join(cc),
-        **libc_fields(os.path.join(dest, "hook.so"), cc),
+        **libc_fields(os.path.join(dest, "hook.so"), cc, os.path.join(dest, "jsgate.so")),
         "sources": {src: sha256(source_path(src, source_dir)) for src in SOURCES.values()},
     }
     with open(os.path.join(dest, STAMP), "w") as fh:

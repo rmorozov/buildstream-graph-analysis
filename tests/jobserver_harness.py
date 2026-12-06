@@ -6,8 +6,9 @@ reaches. A seeded `Random` or a script picks the next actor and the fault at its
 torn until its write returns) and of a sandbox (admission, a zombie until reaped, exit marker) is the
 rest of the world; a reaped pid or namespace is handed out again, and a virtual /proc the scan reads.
 0 production lines: `monkeypatch` on each `ACTORS` module's globals and `_jsonl.open`. Time is virtual; a 5 s wall
-watchdog per handoff names the site. UX-1640: a SIGINT on the thread running stop or close; the ledger or decisions
-file truncated, regrown or rotated at its reader's open; the holds report on a thread of its own beside the tail.
+watchdog per handoff names the site. UX-1640: a SIGINT on the thread running stop or close (UX-1644: or after a read
+or write returned); the ledger, decisions or requests file truncated, regrown or rotated at its reader's open; the
+holds report on a thread of its own beside the tail.
 
 V vault, P proxies (FIONREAD outside the seam), H held by live clients and sandboxes, U unsent, D
 drained debt, O dead clients' tokens no refund has landed for yet, X dead clients' tokens no
@@ -21,7 +22,8 @@ acquire row or proxy covers, M - S client-minted tokens not yet caught as surplu
   liveness     a holder whose pid answered kill(0), or whose status the scan read, as a zombie is judged
                gone;  no live sandbox holder is refunded
   readers      no complete decisions row goes unread;  the report and the tail agree per holder key;  the report
-               reads as one file its passes opened;  stop ends in a verdict or a reason;  close ends every thread
+               reads as one file its passes opened;  stop ends in a verdict or a reason;  close ends every thread;
+               at the end, the auditing tail, a fresh tail and the summary name the same open holds (UX-1585)
 """
 
 import builtins
@@ -59,6 +61,16 @@ ACTORS = (_io, _audit, _controller, _broker, _admission, _shutdown)
 ACTOR_FILES = frozenset(module.__file__ for module in ACTORS)
 
 
+def mount_id(path):
+    """UX-1581: the id of the mount `path` is on, read as the scan reads it - from an O_PATH handle's fdinfo."""
+    fd = os.open(path, os.O_PATH | os.O_DIRECTORY)
+    try:
+        info = pathlib.Path(f"/proc/self/fdinfo/{fd}").read_text().split()
+    finally:
+        os.close(fd)
+    return info[info.index("mnt_id:") + 1]
+
+
 def pipe_room(fd):
     """The pipe's bytes: 16 pages, or its own size once the user's `pipe-user-pages-soft` is spent (UX-1670)."""
     try:
@@ -88,6 +100,7 @@ WORLD_FILE_P, CREATE_P, STOP_INTERRUPTS, SECOND_INTERRUPT_P = (
 )  # a file fault between reads; the rotated path made again
 #: truncate: length 0, the same inode; regrow: rows past a reader's offset; rotate: renamed away, the path missing
 FILE_FAULTS = ("truncate", "regrow", "rotate")
+AFTER, AFTER_P, REQUESTS_P = "interrupt-after", 0.5, 1 / 3  # UX-1644: a SIGINT after a read or write returned
 REAP_P, REUSE_P, TORN_P, RERUN_P = 0.3, 0.5, 0.1, 0.1  # a world event's odds; REUSE_P a reaped pid's
 DRAIN_POLLS = _broker._UNREAD_POLLS + 3  # a gone sandbox's drain: its row may be read that late, then one poll on
 FAULTS = {
@@ -297,7 +310,9 @@ class Client:
         self.sandbox, self.fifo, self.unit = sandbox, fifo, unit
         self.state, self.held, self.acquired, self.released, self.zombie = "new", 0, 0, False, False
         self.gen = 0  # the ledger generation its acquire row went to
-        self.erased = None  # its acquire's erasure: a tail held it (1642), none had and truncated (1643), or "rotated"
+        self.erased = None  # its acquire's erasure: a tail read it (1642), none had and truncated (1643), or "rotated"
+        self.row_end = None  # the ledger byte its acquire row ends at
+        self.byte_at = 0  # UX-1820: the size of `<ledger>.acquires` once its acquire's byte landed
         self.host = pid  # its /proc entry: a sandbox's process has a host pid besides its own
         self.start = None  # UX-1534: its /proc/self/stat starttime, on its rows when the harness is `stamped`
 
@@ -318,7 +333,7 @@ class Sandbox:
         self.foreign, self.nested = False, False  # every process of it another euid's; one pid namespace deeper
         self.state, self.token, self.next_pid, self.tries = "idle", 0, 5, 0
         self.reaped = []  # this run's pids its pid namespace has freed: `spawn` hands one out again (UX-1640)
-        self.withdrawals, self.unwithdrawn = [], 0  # its withdraw rows' indexes; requests no withdraw row closes
+        self.withdrawals, self.unwithdrawn = [], 0  # its withdraw rows' texts; requests no withdraw row closes
 
 
 class Harness:
@@ -339,6 +354,7 @@ class Harness:
         self.rng = random.Random(seed) if seed is not None else None
         self.stamped = stamped  # UX-1534: the client writes its start time, as `token.c` does
         self.cpu_rng = random.Random(f"cpu-{seed}")
+        self.added_rng = random.Random(f"added-{seed}")  # UX-1644's draws: a seed none of them lands in replays
         self.tmp, self.solo, self.ceiling = tmp_path, solo, ceiling
         self.elements = tuple(elements or tuple(f"{name}.bst" for name in "abcdefghijklmnop"))
         self.proxied = [e for e in self.elements if e not in unproxied]  # the rest bind the vault itself
@@ -364,9 +380,13 @@ class Harness:
         self.boottime = 0  # the auditors' own boottime offset, seconds: /proc reads starts on their clock
         self.foreign, self.nondumpable = set(), set()  # host pids of another euid; whose `ns` link is root's
         self.parents = {}  # host pid -> the PPid its status reads, where a test sets one
+        self.mount, self.hidden = "rw", set()  # UX-1581: /proc's super options; host pids it does not list
+        self.idmaps = {"uid_map": "0 0 4294967295", "gid_map": "0 0 4294967295"}  # the auditors' user namespace
+        self.me = {"Uid": f"{UID}\t" * 4, "Gid": f"{UID}\t" * 4, "Groups": "", "CapEff": "0" * 16}  # auditors'
         self.polls, self.gone_at = 0, {}  # broker polls completed; element -> the count when its last shim died
         self.interrupts, self.raised, self._sigint = [], [], signal.getsignal(signal.SIGINT)  # UX-1640
         self.attempted, self.read_rows, self.rotated, self.fillers = [], set(), 0, 0  # rows actors wrote; rows read
+        self.unlanded = []  # (a refused closing row, its writer's tail, the tail's restarts then)
         self.closing, self.close_sites, self.close_interrupts = False, 0, set()
         self.report, self.snapshots, self.reported = None, [], False  # snapshots: (bytes or None, generation)
         self.gen, self.row_gen, self.interrupted_loops = {}, {}, set()  # path -> truncates and rotates; row -> its gen
@@ -407,6 +427,13 @@ class Harness:
             patch_actors(mp, name, seam)
         mp.setattr(_jsonl, "open", self._open, raising=False)
         mp.setattr(_ledger, "regular_file", self._open_regular, raising=False)  # UX-1555: the report's one open
+        real_tail_read = _audit._HolderTail._read
+
+        def tail_read(tail, handle, stat):  # UX-1647 review: the ledger generation a tail's offset is into
+            tail.harness_gen = self.gen.get(self.ledger, 0)
+            return real_tail_read(tail, handle, stat)
+
+        mp.setattr(_audit._HolderTail, "_read", tail_read)
 
     def _me(self):
         return self._by_ident.get(threading.get_ident())
@@ -425,14 +452,16 @@ class Harness:
         actor.go.wait()
         actor.go.clear()
         fault, actor.fault, actor.frame = actor.fault, None, None
-        if fault == "interrupt":
+        if fault in ("interrupt", AFTER):
             self.interrupts.append((actor.name, (frame.f_code.co_qualname, kind)))
-            self.landed["stop interrupt"] += 1
+            self.landed["stop interrupt after" if fault == AFTER else "stop interrupt"] += 1
             caller = frame
             while caller is not None and caller.f_code.co_qualname != "PoolShutdown._step":
                 caller = caller.f_back
             if caller is not None:
                 self.interrupted_loops.add(caller.f_locals.get("loop"))
+            if fault == AFTER:  # the caller's read or write lands first, then delivers it
+                return fault
             return _interrupt(frame, self._sigint)
         return fault
 
@@ -456,12 +485,16 @@ class Harness:
         self._io(fd, "read", frame)
         if fault == "short":
             n = min(n, 1)  # never more than asked
-        elif fault:
+        elif fault and fault != AFTER:
             _raise(fault)
-        data = os.read(fd, n)
-        if data:
-            self._moved(fd, len(data), frame)
-        return data
+        try:
+            data = os.read(fd, n)
+            if data:
+                self._moved(fd, len(data), frame)
+            return data
+        finally:
+            if fault == AFTER:  # the bytes consumed, the result lost: CPython's raise at the next bytecode
+                _interrupt(frame, self._sigint)
 
     def _write(self, fd, data):
         frame = sys._getframe(1)
@@ -470,15 +503,19 @@ class Harness:
         self._io(fd, "write", frame)
         if fault == "short":
             data = data[: max(1, len(data) // 2)]
-        elif fault:
+        elif fault and fault != AFTER:
             _raise(fault)
-        landed = os.write(fd, data)
-        if landed:
-            self._moved(fd, landed, frame)
-            self._refunded(frame.f_back, fd, landed)
-            if attempt is not None:
-                attempt[1] += landed
-        return landed
+        try:
+            landed = os.write(fd, data)
+            if landed:
+                self._moved(fd, landed, frame)
+                self._refunded(frame.f_back, fd, landed)
+                if attempt is not None:
+                    attempt[1] += landed
+            return landed
+        finally:
+            if fault == AFTER:  # the bytes written, the count lost
+                _interrupt(frame, self._sigint)
 
     def _attempt(self, caller):
         """An audit's refund write: `[owed, landed]` for its key this pass - the debt its final row must name."""
@@ -608,7 +645,7 @@ class Harness:
                 self.nondumpable |= {b.init for b in running}
             if fault == "foreign" and running:
                 running[0].foreign = True  # for this run: the namespace has no member the scan sees
-            return ["self", *sorted(map(str, self._host_pids() | self._inner_pids()))]
+            return ["self", *sorted(map(str, (self._host_pids() | self._inner_pids()) - self.hidden))]
         if self._park("listdir", sys._getframe(1), path=path):
             _raise("EIO")
         return sorted(os.listdir(path))
@@ -626,6 +663,8 @@ class Harness:
     def _read_rows(self, path, cursor):
         """The real `_read_rows`; after a good read of the decisions file, no complete row in it went unread."""
         read = self._real_read_rows(path, cursor)
+        if read is not None and path == getattr(self, "requests", None):  # UX-1644: a withdraw row read, by its text
+            self.read_rows.update(json.dumps(row, sort_keys=True) for row in read[0] if row is not None)
         if read is not None and path == self.decisions and self._me() is not None and os.path.exists(path):
             self.read_rows.update(json.dumps(row, sort_keys=True) for row in read[0] if row is not None)
             with builtins.open(path, "rb") as handle:
@@ -673,6 +712,12 @@ class Harness:
             return owner.ns, [host, *mid, 1]
         raise FileNotFoundError(errno.ENOENT, "no such process in the virtual table", path)
 
+    def _unlanded(self, frame, row):
+        """UX-1585: a closing row refused or interrupted - its writer's tail closed its holds all the same (UX-1459)."""
+        if row.get("event") in ("closed", "leaked") and row.get("pid") is not None:
+            holders = _writer_holders(frame)
+            self.unlanded.append((row, holders, holders.restarts if holders else None))
+
     def _poll(self, timeout_ms=None):
         self._park("poll", sys._getframe(1))
         self.clock += (timeout_ms or 0) / 1000
@@ -682,11 +727,16 @@ class Harness:
         frame = sys._getframe(1)
         if "a" in mode and frame.f_code.co_name == "_append_row":
             row = frame.f_locals.get("row") or {}
-            refused = self._park("append", frame, event=row.get("event"), source=row.get("source"))
+            try:
+                refused = self._park("append", frame, event=row.get("event"), source=row.get("source"))
+            except BaseException:  # an interrupt at the write: the row never lands
+                self._unlanded(frame, row)
+                raise
             self.attempted.append(row)
             if row.get("event") == "final":
                 self._judge_final(row, landed=not refused)  # a refused row's verdict was still computed: judged
             if refused:
+                self._unlanded(frame, row)
                 _raise("ENOSPC")
         elif _PROC_STATUS.fullmatch(str(path)):
             fault = self._park("status", frame, path=str(path))
@@ -757,6 +807,7 @@ class Harness:
             builtins.open(path, "w").close()
         elif kind == "regrow":
             readers = [self.broker._decisions_at.offset] if path == self.decisions and self.broker else []
+            readers += [self.admission._requests_at.offset] if path == getattr(self, "requests", None) else []
             tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
             readers += [tail.offset for tail in tails] if path == self.ledger else []
             while True:
@@ -769,18 +820,44 @@ class Harness:
                     break
 
     def _erase(self, gen, kind):
-        """Each acquire row in ledger generation `gen` is erased: one a tail held is dropped by its restart (UX-1642);
-        one no tail had read yet is gone before any could - unseen when truncated (UX-1643), a restart when rotated."""
+        """Each acquire row in ledger generation `gen` is erased: one a tail read is dropped by its restart (UX-1642);
+        one no tail had read yet is gone before any could - unseen when truncated (UX-1643), a restart when rotated.
+        Read is judged by the tail's offset in this file, never its key: a reused unstamped pid shares one (UX-1647).
+        In a walk, at p=0.5 the count beside it goes too: truncated or unlinked (UX-1665); cut past what the
+        controller's tail had read of it, the erasure has no witness (UX-1820)."""
         tails = [w._holders for w in (self.controller, self.broker) if w is not None and w._holders is not None]
+        inode = os.stat(self.ledger).st_ino
+
+        def read_past(tail, end):
+            return tail.inode == inode and getattr(tail, "harness_gen", None) == gen and tail.offset >= end
+
         for c in self.clients:
             if c.acquired == 1 and c.gen == gen and c.erased is None:
-                held = any(c.key in tail.outstanding for tail in tails)
+                held = any(read_past(tail, c.row_end) for tail in tails)
                 c.erased = "UX-1642" if held else "UX-1643" if kind == "truncate" else "rotated"
+        if self.rng is None:
+            return
+        count, cut, unlink = self.ledger + _io._ACQUIRES, self.rng.random() < 0.5, self.rng.random() < 0.5
+        if cut and os.path.exists(count):  # both drawn first: the stream never depends on the disk
+            self.landed["cut acquires"] += 1
+            for c in self.clients:  # UX-1820: its own byte never read by the controller's tail - no witness
+                unread = c.byte_at > self.controller._holders.counted
+                c.erased = "UX-1820" if c.gen == gen and c.erased == "UX-1643" and unread else c.erased
+            if unlink:
+                os.unlink(count)
+            else:
+                os.truncate(count, 0)
 
     def _proc(self, path):
         """`/proc/<pid>/stat` from the virtual process table: `Z` for a zombie, `S` for a live pid."""
         if path == "/proc/self/timens_offsets":
             return io.StringIO(f"monotonic           0         0\nboottime  {self.boottime:>18}         0\n")
+        if path == "/proc/self/mountinfo":
+            return io.StringIO(f"22 27 0:21 / /proc rw,relatime - proc proc {self.mount}\n")
+        if re.fullmatch(r"/proc/self/fdinfo/\d+", path):  # the mount /proc is: mountinfo's 22
+            return io.StringIO("pos:\t0\nflags:\t012200000\nmnt_id:\t22\nino:\t1\n")
+        if path.removeprefix("/proc/self/") in self.idmaps:
+            return io.StringIO(self.idmaps[path.removeprefix("/proc/self/")] + "\n")
         proc = _PROC_STAT.fullmatch(path)
         pid = int(proc[1]) if proc else None
         start = self.starts.get(pid, 0) + 100 * self.boottime  # field 22, on the reader's clock
@@ -807,6 +884,7 @@ class Harness:
         ppid = 0 if entry == "self" else box.init if isinstance(owner, Client) else box.inv if box else 1
         ppid = self.parents.get(None if entry == "self" else int(entry), ppid)  # a test's own process tree
         head = f"Name:\tsh\nState:\t{state}\nPPid:\t{ppid}\n"
+        head += "".join(f"{field}:\t{value}\n" for field, value in self.me.items()) if entry == "self" else ""
         return io.StringIO(head + ("NSpid:\t" + "\t".join(map(str, pids)) + "\n") * nspid)
 
     def _cpu(self):
@@ -893,8 +971,10 @@ class Harness:
             raise Stall(f"{name} is not parked")
         if actor.site == "join" and not actor.info["target"].done and fault not in ("timeout", "interrupt"):
             raise Stall(f"{name} joins {actor.info['target'].name}, still running, with no timeout")
-        if fault == "interrupt" and (not name.startswith("shutdown") or actor.site == "start"):
+        if fault in ("interrupt", AFTER) and (not name.startswith("shutdown") or actor.site == "start"):
             raise Stall(f"a SIGINT lands on the thread running stop or close, not {name} at {actor.site}")
+        if fault == AFTER and actor.site not in ("read", "write"):
+            raise Stall(f"an interrupt after the call lands at a read or a write, not {actor.site}")
         self.trace.append((name, actor.site, actor.where, fault))
         if actor.key is not None:
             marks = self.sites[actor.key]
@@ -976,25 +1056,48 @@ class Harness:
     unfaulted: frozenset = frozenset()
 
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
-    kept_out: frozenset = frozenset({"UX-1643"})
+    kept_out: frozenset = frozenset({"UX-1880", "UX-1881"})
+    kept_out |= {"UX-1820"}  # a count cut before any tail read it: no witness left
 
     def _fault(self, actor):
         rng = self.rng
         if (
             actor.name.startswith("shutdown")
             and actor.site != "start"
-            and self.landed["stop interrupt"] < STOP_INTERRUPTS  # a double Ctrl-C at most
-            and rng.random() < (SECOND_INTERRUPT_P if self.landed["stop interrupt"] else INTERRUPT_P)  # Ctrl-C twice
+            and self._stop_interrupts() < STOP_INTERRUPTS  # a double Ctrl-C at most
+            and rng.random() < (SECOND_INTERRUPT_P if self._stop_interrupts() else INTERRUPT_P)  # Ctrl-C twice
             and self._interruptible(actor)
         ):
-            return "interrupt"
+            return self._placed(actor)
         path = actor.info.get("path") if actor.site == "open" else None
         if path in (self.ledger, self.decisions) and rng.random() < (
             REPORT_FILE_P if actor.name == "report" else FILE_P
         ):
             return rng.choice(FILE_FAULTS)
+        if path is not None and path == getattr(self, "requests", None) and self.added_rng.random() < FILE_P:
+            return self.added_rng.choice(FILE_FAULTS)
         kinds = () if actor.key in self.unfaulted else FAULTS.get(actor.site)
         return rng.choice(kinds) if kinds and rng.random() < RARE_P.get(actor.key, FAULT_P) else None
+
+    def _stop_interrupts(self):
+        return self.landed["stop interrupt"] + self.landed["stop interrupt after"]
+
+    def _placed(self, actor):
+        """UX-1644: at a read or write, `AFTER_P` of interrupts land once the call returned - unless
+        `_signals_held` defers a real one past the booking (`_send_home`, UX-1650). Kept out by its row's
+        signature: one after a stop's drain read that took bytes, never booked - admission's (`UX-1880`), the
+        broker's (`UX-1881`)."""
+        if actor.site not in ("read", "write") or self.added_rng.random() >= AFTER_P or actor.inside("_send_home"):
+            return "interrupt"
+        drains = {"UX-1880": "_drain_into_unsent", "UX-1881": "Broker._drain_proxy"}
+        kept = any(row in self.kept_out and actor.inside(drain) for row, drain in drains.items())
+        return "interrupt" if kept and actor.site == "read" and self._readable_bytes(actor.info["fd"]) else AFTER
+
+    def _readable_bytes(self, fd):
+        try:
+            return self.count(fd)
+        except OSError:  # closed: the read's own check names it
+            return 0
 
     def _interruptible(self, actor):
         """Kept out by its row's signature: a second interrupt while the first is handled (`UX-1535`) - in the
@@ -1111,6 +1214,50 @@ class Harness:
             f" pass's file alone {[_peaks(summary) for summary in alone]}"
         )
 
+    def readers_check(self):
+        """UX-1585: the auditing actor's `_HolderTail`, a fresh one and `_paired_holds`' end name the same open holds
+        per key, each by the acquire row it opened on, with its tokens. A final row whose vault and outstanding pass
+        its pool never reads balanced (UX-1586), nor passes the ceiling past the mints no surplus caught (UX-1721)."""
+        self._complete_torn()
+        if not os.path.exists(self.ledger):  # rotated away at the end: no reader reads it
+            return
+        unread = sum(row.get("tokens") or 0 for row, _holders, _restarts in self.unlanded)  # no reader can close
+        uncaught = max(0, self.minted - (self.broker.surplus if self.broker else 0))  # in the vault, as tokens
+        for row in self.final_rows():
+            books, pool = (row.get("vault") or 0) + (row.get("outstanding") or 0), row.get("pool")
+            if isinstance(pool, int) and not isinstance(pool, bool) and books > pool and row.get("balanced") is True:
+                raise Violation(
+                    f"a {row['source']} final row reads balanced, vault + outstanding {books} > pool {pool}"
+                )
+            if "UX-1721" not in self.kept_out and books > self.ceiling + unread + uncaught:
+                raise Violation(f"a {row['source']} final row: vault + outstanding {books} > ceiling {self.ceiling}")
+        owner = self.broker if self.broker is not None else self.controller
+        auditing = owner._holders
+        if auditing is None or auditing.refresh() is None:
+            return
+        fresh, opened_on = _audit._HolderTail(self.ledger), {}
+
+        def apply(row, real=fresh._apply):
+            count = fresh.acquires
+            real(row)
+            if fresh.acquires > count:
+                opened_on[fresh.acquires] = row
+
+        fresh._apply = apply
+        if fresh.refresh() is None:
+            return
+        held = (read[1] for read in map(_ledger._hold_row, _ledger.LedgerRows(self.ledger)) if read)
+        tail_ids, pair_ids = (
+            _identities(opened_on.items()),
+            _identities(enumerate(row for row in held if row["event"] == "acquire")),
+        )
+        *_, end = _ledger._paired_holds(_ledger.LedgerRows(self.ledger), None)
+        _readers_agree({"fresh tail": _tail_open(fresh, tail_ids), "summary": _summary_open(end[4], pair_ids)})
+        for row, holders, restarts in self.unlanded:  # the auditing tail closed them though no reader reads the row
+            if holders is auditing and restarts == auditing.restarts:
+                fresh._apply(row)
+        _readers_agree({"auditing tail": _tail_open(auditing, tail_ids), "fresh tail": _tail_open(fresh, tail_ids)})
+
     def report_check(self):
         """The holds report and `_HolderTail`, over the ledger as it is, agree per holder key; neither reads a live
         holder's closed."""
@@ -1172,9 +1319,10 @@ class Harness:
 
     def _readable(self, element):
         """Tokens its admission proxy may hold: one per shim whose request is open, one per withdraw row
-        the broker has yet to read or drain for, one per request whose shim left no withdraw row."""
+        the broker has yet to read or drain for - one a truncate or rotate took is never read - one per request
+        whose shim left no withdraw row."""
         admission, boxes = self.admission, [b for b in self.sandboxes.values() if b.element == element]
-        unread = sum(i >= admission._requests_read for box in boxes for i in box.withdrawals)
+        unread = sum(row not in self.read_rows for box in boxes for row in box.withdrawals)
         undrained = sum(e == element for e, _pid in admission._withdrawn)
         return sum((b.state in ("admitting", "withdrawing")) + b.unwithdrawn for b in boxes) + unread + undrained
 
@@ -1249,19 +1397,32 @@ class Harness:
         self.complete[path] += 0 if torn else 1
         line = json.dumps(row) + "\n"
         self.row_gen[json.dumps(row, sort_keys=True)] = self.gen.get(path, 0)
+        if isinstance(by, Client) and row.get("event") == "acquire":  # UX-1647: the byte a tail must pass to read it
+            by.row_end = (os.path.getsize(path) if os.path.exists(path) else 0) + len(line.encode())
         cut = len(line) // 2 if torn else len(line)
         with builtins.open(path, "a", encoding="utf-8") as handle:
             handle.write(line[:cut])
         if cut < len(line):
-            self.torn = (path, line[cut:], by)
+            self.torn = (path, line[cut:], by, row.get("event"))
+        else:
+            self._counted(path, row.get("event"), by)
         return index
 
     def _complete_torn(self, path=None):
         if self.torn is not None and path in (None, self.torn[0]):
-            (torn_path, rest, _by), self.torn = self.torn, None
+            (torn_path, rest, by, event), self.torn = self.torn, None
             with builtins.open(torn_path, "a", encoding="utf-8") as handle:
                 handle.write(rest)
             self.complete[torn_path] += 1
+            self._counted(torn_path, event, by)
+
+    def _counted(self, path, event, by=None):
+        """UX-1643: `bga-token`'s byte beside the ledger once its `acquire` row landed."""
+        if path == self.ledger and event == "acquire":
+            with builtins.open(path + _io._ACQUIRES, "a", encoding="utf-8") as handle:
+                handle.write(".")
+            if isinstance(by, Client):
+                by.byte_at = os.path.getsize(path + _io._ACQUIRES)
 
     def _torn(self, torn):
         """A shim row torn as given, else at `TORN_P` in a walk."""
@@ -1305,7 +1466,8 @@ class Harness:
             box.unwithdrawn, self.lost_withdraws = box.unwithdrawn + 1, self.lost_withdraws + 1
         else:
             row = {"event": "withdraw", "element": box.element, "pid": box.inv, "t": self.clock}
-            box.withdrawals.append(self._append(self.requests, row, self._torn(torn), box))
+            self._append(self.requests, row, self._torn(torn), box)
+            box.withdrawals.append(json.dumps(row, sort_keys=True))
         box.state = "fallback"
 
     def spawn(self, element=None, tagged=True, nspid=True, pid=None):
@@ -1421,6 +1583,7 @@ class Harness:
             "inv": client.inv,
             "pidns": client.pidns,
             "element": client.element,
+            "fifo": "{0.st_dev}:{0.st_ino}".format(os.fstat(client.fifo)),  # UX-1721: `token.c`'s, the FIFO it read
         } | ({"start": client.start} if client.start else {})
 
     def exit_sandbox(self, key, reap=True):
@@ -1465,11 +1628,15 @@ class Harness:
 
     def _world_step(self):
         rng, events = self.rng, []
-        missing = [path for path in (self.ledger, self.decisions) if self.gen.get(path) and not os.path.exists(path)]
+        files = (self.ledger, self.decisions, *([self.requests] if self.admission is not None else []))
+        missing = [path for path in files if self.gen.get(path) and not os.path.exists(path)]
         if missing and rng.random() < CREATE_P:  # whoever rotated it makes the path again
             return self._file_step(missing[0], "create")
         if rng.random() < WORLD_FILE_P:  # between any two reads, not only at one
-            return self._file_step(rng.choice((self.ledger, self.decisions)), rng.choice(FILE_FAULTS))
+            path = rng.choice((self.ledger, self.decisions))
+            if self.admission is not None and self.added_rng.random() < REQUESTS_P:
+                path = self.requests
+            return self._file_step(path, rng.choice(FILE_FAULTS))
         running = [b for b in self.sandboxes.values() if b.state in (*_WAITING, "running")]
         for key, box in self.sandboxes.items():
             if self.torn is not None and self.torn[2] is box:
@@ -1652,6 +1819,50 @@ class Harness:
             raise Violation(f"fds {left} never closed")
 
 
+def _writer_holders(frame):
+    """The `_HolderTail` of the worker whose call stack `frame` is on."""
+    while frame is not None:
+        holders = getattr(frame.f_locals.get("self"), "_holders", None)
+        if isinstance(holders, _audit._HolderTail):
+            return holders
+        frame = frame.f_back
+    return None
+
+
+def _identities(acquires):
+    """`{index: (the row, its occurrence among rows alike)}` - one acquire row's identity whichever reader counted it."""
+    seen, named = collections.Counter(), {}
+    for index, row in acquires:
+        text = json.dumps(row, sort_keys=True)
+        named[index], seen[text] = (text, seen[text]), seen[text] + 1
+    return named
+
+
+def _readers_agree(readers):
+    for key in sorted(set().union(*readers.values()), key=repr):
+        named = {reader: sorted(held.get(key, ()), key=repr) for reader, held in readers.items()}
+        if len({repr(holds) for holds in named.values()}) > 1:
+            raise Violation(f"the readers name key {key}'s open holds apart: {named}")
+
+
+def _tail_open(tail, ids):
+    """`{key: [(acquire identity, tokens)]}` a `_HolderTail` holds open; a zero-token hold opens none in the summary."""
+    return {
+        key: [(ids.get(seq, ("seq", seq)), tokens) for seq, tokens, *_ in holds if tokens]
+        for key, holds in tail.holds.items()
+        if any(hold[1] for hold in holds)
+    }
+
+
+def _summary_open(holds, ids):
+    """`_tail_open`'s for `_paired_holds`' end: each hold's key is its acquire's index, its row's key the holder's."""
+    named = {}
+    for _start, _names, index, tokens in holds:
+        text, _seen = ids[index]
+        named.setdefault(_audit._row_key(json.loads(text)), []).append((ids[index], tokens))
+    return named
+
+
 def walk(tmp_path, monkeypatch, seed, steps=300):
     """One seed: `steps` seeded steps, the build's end, stop under faults, close; checked throughout."""
     tmp_path.mkdir(parents=True, exist_ok=True)
@@ -1688,6 +1899,7 @@ def walk(tmp_path, monkeypatch, seed, steps=300):
         harness.close(interrupts=[harness.rng.randrange(2 * len(harness.pool_fds))] if interrupt else [])
         harness.report_check()
         harness.check()
+        harness.readers_check()
     except AssertionError as exc:
         for fd in harness.pool_fds - harness.closed:  # a red walk's parked threads never close them: a sweep runs out
             os.close(fd)
@@ -1709,8 +1921,9 @@ def sweep(first, last, landed=None):
     return red
 
 
-if __name__ == "__main__":  # python3 -m tests.jobserver_harness FIRST LAST [--release UX-NNNN]... [--landed]
-    first, last, *flags = sys.argv[1:]
+def main(argv):
+    """`FIRST LAST [--release UX-NNNN]... [--landed]`: the red seeds, and the rows kept out by name; 1 on any red."""
+    first, last, *flags = argv
     for i, flag in enumerate(flags):
         if flag == "--release":
             Harness.kept_out = Harness.kept_out - {flags[i + 1]}
@@ -1719,5 +1932,11 @@ if __name__ == "__main__":  # python3 -m tests.jobserver_harness FIRST LAST [--r
     print(f"{len(found)} red of {int(last) - int(first)}")
     for seed, error in found:
         print(seed, error)
+    print("kept out by signature:", ", ".join(sorted(Harness.kept_out)) or "none")  # UX-1539: the walk's exclusion
     if "--landed" in flags:
         print(", ".join(f"{kind}={n}" for kind, n in sorted(counts.items())))
+    return 1 if found else 0
+
+
+if __name__ == "__main__":  # python3 -m tests.jobserver_harness FIRST LAST [--release UX-NNNN]... [--landed]
+    sys.exit(main(sys.argv[1:]))

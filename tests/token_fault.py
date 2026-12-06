@@ -102,7 +102,9 @@ def _label(pid, regs, names):
     if fd is None:
         return call
     try:
-        target = names.get(os.readlink(f"/proc/{pid}/fd/{fd}"), "other")
+        link = os.readlink(f"/proc/{pid}/fd/{fd}")
+        counts = {f"{path}.acquires" for path, name in names.items() if name == "ledger"}  # UX-1643: the row count
+        target = names.get(link) or ("count" if link in counts else "other")
     except OSError:
         return call
     if call == "write" and target == "ledger":

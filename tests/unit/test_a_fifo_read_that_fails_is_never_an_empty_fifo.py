@@ -121,3 +121,73 @@ def test_a_vault_the_final_rows_cannot_count_is_unknown(tmp_path, monkeypatch, o
     sources = ["controller", "broker"][not controller :]
     assert [(row["source"], row["vault"], row["balanced"]) for row in finals] == [(s, None, None) for s in sources]
     assert [row["unknown"] for row in finals] == [_io._UNCOUNTED] * len(sources)
+
+
+def _uncountable(monkeypatch):
+    """FIONREAD raises EIO on each fd the returned set holds."""
+    real, failing = _io.fcntl.ioctl, set()
+
+    def ioctl(fd, request, *args):
+        if fd in failing and request == _io.termios.FIONREAD:
+            raise OSError(errno.EIO, "refused")
+        return real(fd, request, *args)
+
+    monkeypatch.setattr(_io.fcntl, "ioctl", ioctl)
+    return failing
+
+
+@pytest.mark.parametrize("held", [CEILING - 1, 0], ids=["full", "empty"])
+def test_a_tick_whose_vault_cannot_be_counted_adds_no_time_and_names_no_surplus(tmp_path, monkeypatch, opened, held):
+    """UX-1494: the tick samplers read `_count_tokens`: an interval whose start or end was uncounted adds no
+    `vault_empty_s`, idle or `sampled_s`, and an uncounted vault names no surplus."""
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
+    opened.append(vault)
+    ledger = tmp_path / "ledger.jsonl"
+    paths = {"cpu": str(tmp_path / "no-psi"), "memory": str(tmp_path / "no-mem")}
+    pc = controller_mod.PoolController(vault, CEILING, CEILING, str(ledger), paths)
+    clock = iter(range(10))
+    pc.clock = lambda: next(clock)
+    os.read(vault, CEILING - 1 - held)  # lent out: the vault holds `held`
+    failing, band = _uncountable(monkeypatch), CEILING - 0.5  # in band: the controller never moves
+    pc.tick(busy_cores=band)
+    failing.add(vault)
+    pc.tick(busy_cores=band)  # uncounted
+    failing.clear()
+    pc.tick(busy_cores=band)
+    assert (pc.sampled_s, pc.vault_empty_s, pc.idle_token_s, pc.surplus_max) == (0, 0, 0, 0)
+    pc.tick(busy_cores=band)  # both ends counted: the sampler still runs
+    assert (pc.sampled_s, pc.vault_empty_s, pc.idle_token_s) == (1, 1 if held == 0 else 0, held)
+    with open(ledger, encoding="utf-8") as handle:
+        assert [row for row in map(json.loads, filter(str.strip, handle)) if row.get("event") == "surplus"] == []
+
+
+def test_a_broker_tick_whose_proxy_cannot_be_counted_adds_no_empty_time(tmp_path, monkeypatch, opened):
+    """UX-1494: `_sample_proxies` reads `_count_tokens`: an interval whose start or end was uncounted adds no
+    `proxy_empty_s`, though the proxy is empty at all four ticks."""
+    _, vault, seeded = _io.open_jobserver(2, str(tmp_path))
+    os.read(vault, seeded)  # nothing to grant: the proxy stays empty
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    opened += [vault, *proxies.values()]
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 0}, ledger_path=str(tmp_path / "ledger.jsonl"))
+    clock = iter(range(10))
+    broker.clock = lambda: next(clock)
+    broker.note_running("a.bst", 4)
+    failing = _uncountable(monkeypatch)
+    broker.tick()
+    failing.add(proxies["a.bst"])
+    broker.tick()  # uncounted
+    failing.clear()
+    broker.tick()
+    assert broker.proxy_empty_s == {"a.bst": 0}
+    broker.tick()  # both ends counted: the sampler still runs
+    assert broker.proxy_empty_s == {"a.bst": 1}
+
+
+def test_a_fifo_that_cannot_be_counted_raises_and_is_never_read_empty(tmp_path, monkeypatch, opened):
+    """UX-1494: `_readable_tokens`, the tests' probe, raises where FIONREAD fails - never 0 for unknown."""
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
+    opened.append(vault)
+    _uncountable(monkeypatch).add(vault)
+    with pytest.raises(OSError, match="refused"):
+        _io._readable_tokens(vault)
+    assert _io._count_tokens(vault) is None

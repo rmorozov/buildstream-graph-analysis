@@ -193,6 +193,15 @@ def _open(rows):
     return sum(r["tokens"] if r["event"] == "acquire" else -r["tokens"] for r in rows if r["tool"] == "make-relay")
 
 
+def _held_top(rows):
+    """The most tokens the relay held at once, by its own rows."""
+    held = top = 0
+    for r in _relayed(rows):
+        held += r["tokens"] if r["event"] == "acquire" else -r["tokens"]
+        top = max(top, held)
+    return top
+
+
 def _balanced(rows, vault, width):
     assert sorted(vault) == sorted(SEED), f"the vault's own bytes, back: {vault!r}"
     assert rows and {r["tool"] for r in rows} == {"make-relay"}, f"only the relay writes: {rows}"
@@ -265,9 +274,11 @@ def test_a_sigkilled_relay_leaves_open_rows_the_audit_refunds(tmp_path, helper, 
 
 @pytest.mark.parametrize("gate", ["green", None])
 def test_adaptive_borrows_past_n_under_an_idle_parent_and_a_fresh_green_gate_or_none(tmp_path, helper, make44, gate):
-    """No gate named is no controller (`--jobserver-pool fixed`): the pool alone caps, idle tokens are borrowed."""
-    peak, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode="adaptive", gate=gate)
-    assert peak > 2, f"{peak}: adaptive held -j2 with three idle tokens and the gate {gate}"
+    """No gate named is no controller (`--jobserver-pool fixed`): the pool alone caps, idle tokens are borrowed.
+    UX-1666: read from the relay's rows - the width peak can stay 2 with all three borrowed, one job's wrapper
+    taking make's second slot as its own thread."""
+    _, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode="adaptive", gate=gate)
+    assert _held_top(rows) > 1, f"adaptive held -j2's one token with three idle and the gate {gate}: {rows}"
     _balanced(rows, vault, 2)
 
 
@@ -275,6 +286,7 @@ def test_adaptive_borrows_past_n_under_an_idle_parent_and_a_fresh_green_gate_or_
 def test_adaptive_holds_n_while_a_named_gate_is_not_fresh_and_green(tmp_path, helper, make44, gate):
     peak, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode="adaptive", gate=gate)
     assert peak == 2, f"{peak} at once under -j2 with the gate {gate}"
+    assert _held_top(rows) == 1, f"the relay borrowed with the gate {gate}: {rows}"
     _balanced(rows, vault, 2)
 
 
@@ -459,6 +471,70 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     out = subprocess.run(["sh", "-c", script, "make", *words.split()], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "|".join(SPELLINGS[words]), out
     assert pool_escapes.jobs_word(words.split()) == SPELLINGS[words][0], "the classifier reads what the wrapper does"
+
+
+#: UX-1632: a command-line MAKEFLAGS assignment's width, read off make 4.4.1's own parallelism (12 jobs), and the
+#: args the wrapper hands make with every -j dropped from the assignment.
+ASSIGNED = {
+    ("MAKEFLAGS=-j8", "all"): ("8", "[MAKEFLAGS=][all]"),
+    ("MAKEFLAGS+=-j8", "all"): ("8", "[all]"),
+    ("MAKEFLAGS=kj8",): ("8", "[MAKEFLAGS=-k]"),
+    ("MAKEFLAGS=k -j8 X=1",): ("8", "[MAKEFLAGS=-k X=1]"),
+    ("MAKEFLAGS=-j 8\t-k",): ("8", "[MAKEFLAGS=-k]"),
+    ("MAKEFLAGS += -j8",): ("8", ""),
+    ("--", "MAKEFLAGS+=-j8", "all"): ("8", "[--][all]"),
+    ("MAKEFLAGS:::=-j5",): ("5", "[MAKEFLAGS:::=]"),
+    ("MAKEFLAGS=-j0 -j8",): ("8", "[MAKEFLAGS=-j0]"),
+    ("MAKEFLAGS=-j8 -- -j3",): ("8", "[MAKEFLAGS=-- -j3]"),
+    ("MAKEFLAGS=-j8", "MAKEFLAGS+=-k"): ("8", "[MAKEFLAGS=][MAKEFLAGS+=-k]"),
+    ("MAKEFLAGS=-j",): ("unlimited", "[MAKEFLAGS=]"),
+    ("-j3", "MAKEFLAGS=-j8"): ("3", "[MAKEFLAGS=]"),
+    ("--", "MAKEFLAGS=-j8"): ("8", "[--][MAKEFLAGS=]"),
+    ("MAKEFLAGS=X=1 j8",): ("", "[MAKEFLAGS=X=1 j8]"),
+    ("MAKEFLAGS=-- -j8",): ("", "[MAKEFLAGS=-- -j8]"),
+    ("MAKEFLAGS=-j8", "MAKEFLAGS=-k"): ("", "[MAKEFLAGS=][MAKEFLAGS=-k]"),
+    ("MAKEFLAGS=-I", "MAKEFLAGS+=-j8"): ("", "[MAKEFLAGS=-I][MAKEFLAGS+=-j8]"),
+    ("MAKEFLAGS=-j8\n-k",): ("", "[MAKEFLAGS=-j8\n-k]"),
+    ("-C", "MAKEFLAGS=-j8"): ("", "[-C][MAKEFLAGS=-j8]"),
+    ("MAKEFLAGS?=-j8",): ("", "[MAKEFLAGS?=-j8]"),
+    ("MAKEFLAGS=-j8 n", "all"): ("8", "[MAKEFLAGS=- n][all]"),
+    ("MAKEFLAGS=-j8", "MAKEFLAGS+=n"): ("8", "[MAKEFLAGS=][MAKEFLAGS+=- n]"),
+    ("MAKEFLAGS=", "MAKEFLAGS+=j8"): ("8", "[MAKEFLAGS=]"),
+    (" MAKEFLAGS=-j8",): ("8", "[MAKEFLAGS=]"),
+    ("MAKEFLAGS=n -j8",): ("8", "[MAKEFLAGS=-n]"),
+    ("MAKEFLAGS+=j8",): ("8", ""),
+    ("MAKEFLAGS=-j -j0",): ("unlimited", "[MAKEFLAGS=-j0]"),
+    ("MAKEFLAGS=-j2 -- k", "MAKEFLAGS+=-j3"): ("3", "[MAKEFLAGS=-- k]"),
+}
+
+
+@pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
+@pytest.mark.parametrize("args", ASSIGNED, ids=repr)
+def test_a_command_line_makeflags_width_is_read_and_dropped(shell, args):
+    script = (
+        f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|" "$bga_mw"; '
+        'for a do printf "[%s]" "$a"; done'
+    )
+    out = subprocess.run([shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True)
+    assert out.stdout == "|".join(ASSIGNED[args]), out
+    assert pool_escapes.jobs_word(list(args)) == ASSIGNED[args][0], "the classifier reads what the wrapper does"
+
+
+@pytest.mark.parametrize("args", [["MAKEFLAGS=-j8 n", "all"], ["MAKEFLAGS=-j8", "MAKEFLAGS+=n", "all"]], ids=repr)
+def test_a_dropped_width_promotes_no_word_to_a_switch(tmp_path, helper, make44, args):
+    """Breaker, round 194: `MAKEFLAGS=n` reads as `-n`, so every recipe was a dry run (no `+` here to hide it)."""
+    peak, vault, rows, stderr = _build(tmp_path, helper, make44, args, recipe="ld.lld", acquire_ms=50)
+    assert 0 < peak <= 4, f"{peak} at once under a pool of 4"
+    _balanced(rows, vault, 8)
+
+
+@pytest.mark.parametrize("word", ["MAKEFLAGS=-j8", "MAKEFLAGS+=-j8"])
+def test_a_command_line_makeflags_width_is_a_ceiling_inside_the_pool(tmp_path, helper, make44, word):
+    """make reads the assignment's -j8 beside an inherited auth as a pool of its own (peak 11 before UX-1632)."""
+    peak, vault, rows, stderr = _build(tmp_path, helper, make44, [word, "all"], acquire_ms=50)
+    assert peak <= 4, f"{peak} at once under a pool of 4 with {word}"
+    assert "resetting jobserver mode" not in stderr, stderr
+    _balanced(rows, vault, 8)
 
 
 def _scanned(args, shell="sh"):

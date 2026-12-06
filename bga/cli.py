@@ -2175,6 +2175,19 @@ def cmd_cache_trend(args: argparse.Namespace) -> int:
     return 0
 
 
+def _refuse_without_plane2(args: argparse.Namespace) -> int:
+    """UX-1376: what the run lacks first, then what to pass; a JSON caller gets JSON."""
+    reason = (
+        f"{args.directory} has no Plane 2 report: the run was captured without Plane 2, "
+        f"and correlate joins both planes. Pass a Plane 2 report as the second argument, "
+        f"or point this at a snapshot captured with Plane 2 (`bga correlate @last`)."
+    )
+    if args.format == 'json':
+        print(json.dumps({"refused": "no_plane2_report", "reason": reason}, indent=2))
+    print(f"Error: {reason}", file=sys.stderr)
+    return 2
+
+
 def cmd_correlate(args: argparse.Namespace) -> int:
     """Execute `bga correlate RUN NATIVE_REPORT` (UX-51) - joins a Plane
     1 analysis with a Plane 2 native trace report on element UID, the
@@ -2194,14 +2207,7 @@ def cmd_correlate(args: argparse.Namespace) -> int:
         # resolves to behave identically.
         args.native_report = sibling_plane2(args.directory)
         if args.native_report is None:
-            print(
-                f"Error: no Plane 2 report given, and none beside "
-                f"{args.directory}. Pass one, or point this at a snapshot "
-                f"(`bga correlate @last`), which keeps the run and its report "
-                f"together.",
-                file=sys.stderr,
-            )
-            return 2
+            return _refuse_without_plane2(args)
         print(f"Plane 2: {args.native_report}", file=sys.stderr)
 
     try:

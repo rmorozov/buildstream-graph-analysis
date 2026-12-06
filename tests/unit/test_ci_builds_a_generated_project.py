@@ -168,6 +168,7 @@ class TestTheCensusCanBeToldAboutARunOutsideTheTree:
             "configure-share",
             "jobs-waiting",
             "serial-stretch",
+            "host-saturated",
             "native-finding-on-every-element",
             "pool-escape",
         }

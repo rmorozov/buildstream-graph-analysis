@@ -17,6 +17,7 @@
  * one idle and the memory gate is green), one row per parent token; `as
  * NAME -- cmd` execs cmd with argv[0] NAME. UX-1516: `check` prints the
  * auth `run` would judge, its verdict and the gate, and takes no token.
+ * UX-1853: `relay --attach POOL --ctl FD [--done FD]` runs the same relay on a pool a make minted.
  * UX-1517: an `acquire` row carries `want`, `got` and `wait_s`, on CLOCK_MONOTONIC. UX-1651: `dtlto JSON` is
  * lld's ThinLTO distributor: a backend per slot lld holds, one more per token, one row pair per token.
  */
@@ -64,6 +65,7 @@ static const char *g_tool = "";
 static const char *g_ledger;
 static char g_pidns[256];
 static char g_subpool[64]; /* UX-1543: a relay's rows name its child pipe, `dev:ino`, and its width */
+static char g_fifo[64];    /* UX-1721: the FIFO its vault reads, `dev:ino`, named on each acquire and release row */
 static long g_width;
 static long g_want = -1; /* UX-1517: the next `acquire` row's demand, and its wait: */
 static int64_t g_wait_ns; /* 64 bits where `long` is 32 (i686, armv7l): 2.15 s of ns wraps it */
@@ -123,6 +125,22 @@ static void put_json(char *row, size_t *n, const char *s)
     }
 }
 
+/* UX-1643: one byte beside the ledger per landed `acquire` row, so a truncate that erases an unread row is counted;
+ * a byte refused costs the count alone, which reads low and is never read as an erasure. */
+static void count_acquire(void)
+{
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof path, "%s.acquires", g_ledger) >= (int)sizeof path)
+        return;
+    int fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW, 0666);
+    if (fd < 0)
+        return;
+    struct stat st;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
+        (void)quiet_write(fd, ".", 1);
+    close(fd);
+}
+
 /* One row framed `\n{...}\n`, one O_APPEND write: 0 when it landed through its `}` (or there is no ledger),
  * -1 when it was refused. A shorter write is a prefix no reader parses; the next row's `\n` isolates it. */
 static int ledger_row(const char *kind, long tokens)
@@ -160,6 +178,11 @@ static int ledger_row(const char *kind, long tokens)
         put(row, &n, ",\"start\":");
         put(row, &n, digits);
     }
+    if (*g_fifo && (strcmp(kind, "acquire") == 0 || strcmp(kind, "release") == 0)) {
+        put(row, &n, ",\"fifo\":\"");
+        put(row, &n, g_fifo);
+        put(row, &n, "\"");
+    }
     put(row, &n, ",\"element\":\"");
     const char *element = getenv("BST_TRACE_ELEMENT");
     put_json(row, &n, element ? element : "");
@@ -185,7 +208,40 @@ static int ledger_row(const char *kind, long tokens)
     }
     ssize_t w = quiet_write(fd, row, n);
     close(fd);
-    return w >= (ssize_t)n - 1 ? 0 : -1;
+    if (w < (ssize_t)n - 1)
+        return -1;
+    if (strcmp(kind, "acquire") == 0)
+        count_acquire();
+    return 0;
+}
+
+/* UX-1658: the hook's END is a destructor, so a child that leaves by `_exit` (lld) or a signal writes none; its
+ * reaper writes one, `src=reap`, in the hook's line shape. The tracer takes it only for a record still open. */
+static void trace_reap(pid_t child, int status)
+{
+    const char *log = getenv("BST_TRACE_LOG");
+    struct timespec ts;
+    if (!log || !*log || child <= 0 || clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return;
+    const char *element = getenv("BST_TRACE_ELEMENT"), *inv = getenv("BST_TRACE_INVOCATION");
+    char how[32], line[ROW_MAX];
+    if (WIFSIGNALED(status))
+        snprintf(how, sizeof how, "signal:%d", WTERMSIG(status));
+    else
+        snprintf(how, sizeof how, "%d", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+    int n = snprintf(line, sizeof line,
+                     "END pid=%ld ppid=%ld ts=%" PRId64 ".%09ld element=%s inv=%s src=reap exit=%s argv=unread cmd=\n",
+                     (long)child, (long)getpid(), (int64_t)ts.tv_sec, (long)ts.tv_nsec,
+                     element ? element : "unknown", inv ? inv : "none", how); /* the hook's defaults: a key it shares */
+    if (n <= 0 || n >= (int)sizeof line)
+        return;
+    int fd = open(log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0644);
+    if (fd < 0)
+        return;
+    struct stat st;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
+        (void)quiet_write(fd, line, (size_t)n);
+    close(fd);
 }
 
 static int same_fifo(const struct stat *a, const struct stat *b)
@@ -245,6 +301,18 @@ static int token_check(const char *auth, struct stat *id)
     return same_fifo(id, &ws) ? TRUSTED : UNRELATED_PAIR;
 }
 
+/* UX-1855: a ledger books only the pool the shim injected, `BST_TRACE_JOBSERVER_POOL=dev:ino`; any other is a copy
+ * whose tokens are its make's, so no row names them and the audit refunds none. Unset or empty: every trusted pool
+ * books, as before the shim named one (an older shim, a harness). A value that is no `dev:ino` matches no pool. */
+static void book_injected_only(const struct stat *id)
+{
+    const char *want = getenv("BST_TRACE_JOBSERVER_POOL");
+    char have[48];
+    snprintf(have, sizeof have, "%" PRIu64 ":%" PRIu64, (uint64_t)id->st_dev, (uint64_t)id->st_ino);
+    if (want && *want && strcmp(want, have) != 0)
+        g_ledger = NULL;
+}
+
 /* A fresh description of the checked FIFO (UX-1337: never the one make shares), or -1 if it is not that FIFO. */
 static int vault_open(const char *auth, const struct stat *id)
 {
@@ -265,6 +333,7 @@ static int vault_open(const char *auth, const struct stat *id)
         close(fd);
         return -1;
     }
+    snprintf(g_fifo, sizeof g_fifo, "%" PRIu64 ":%" PRIu64, (uint64_t)st.st_dev, (uint64_t)st.st_ino);
     return fd;
 }
 
@@ -408,6 +477,7 @@ static int usage(void)
 {
     fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
           "       bga-token relay N [--mode ceiling|adaptive] [--argv0 NAME] -- command [args...]\n"
+          "       bga-token relay --attach R,W|fifo:PATH --ctl FD [--done FD]\n"
           "       bga-token as NAME -- command [args...]\n"
           "       bga-token check\n"
           "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] JSON\n",
@@ -626,6 +696,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     const char *auth = last_auth(flags, auth_buf, &fds);
     struct stat id, ps, os;
     r.vault = auth && token_check(auth, &id) == 0 ? vault_open(auth, &id) : -1;
+    if (r.vault >= 0)
+        book_injected_only(&id);
     r.cap = r.adaptive && BORROW_MAX > r.width - 1 ? BORROW_MAX : r.width - 1;
     r.bytes = malloc((size_t)r.cap);
     if (r.vault >= 0 && r.bytes && pipe(p) == 0 && !low_fd_moved(&p[0]) && !low_fd_moved(&p[1])) {
@@ -678,8 +750,10 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             sig = sig ? sig : s;
             kill(child, s);
         }
-        if (waitpid(child, &status, WNOHANG) == child)
+        if (waitpid(child, &status, WNOHANG) == child) {
+            trace_reap(child, status);
             break;
+        }
         relay_step(&r);
     }
     char sink[256];
@@ -692,6 +766,147 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         reraise(sig);
     int code = child < 0 ? 126 : WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 1;
     return r.kept && code == 0 ? 1 : code;
+}
+
+/* UX-1853: `n` more `+` on ctl, each a seed byte make wrote. The width always grows (the refill is make's count);
+ * the held cap only as far as the buffer could. */
+static void attach_widen(struct relay *r, long n)
+{
+    r->width = r->width > CAP_MAX - n ? CAP_MAX : r->width + n;
+    g_width = r->width;
+    long cap = r->adaptive && BORROW_MAX > r->width - 1 ? BORROW_MAX : r->width - 1;
+    char *bytes = cap > r->cap ? realloc(r->bytes, (size_t)cap) : r->bytes;
+    if (bytes) {
+        r->bytes = bytes;
+        r->cap = cap > r->cap ? cap : r->cap;
+    }
+}
+
+/* Up to `n` `+` into a non-blocking fd without waiting: a full pipe is a shortfall, never a stall (J4). */
+static long put_plus(int fd, long n)
+{
+    char plus[256];
+    memset(plus, '+', sizeof plus);
+    while (n > 0) {
+        ssize_t w = write(fd, plus, (size_t)(n > (long)sizeof plus ? (long)sizeof plus : n));
+        if (w > 0)
+            n -= w;
+        else if (!(w < 0 && errno == EINTR))
+            break;
+    }
+    return n;
+}
+
+static int fd_arg(const char *s, long *out)
+{
+    return parse_int(s, s + strlen(s), INT_MAX, out) == 0 && fcntl((int)*out, F_GETFD) != -1 ? 0 : -1;
+}
+
+/* `relay --attach POOL --ctl FD [--done FD]`: relay_step on a pool make minted, the vault MAKEFLAGS' auth. A `+` on
+ * ctl widens by one; any other byte stops: the pool's copies read back, the tokens home with their rows, width-1
+ * bytes into the pool, its write end closed, then done. ctl EOF or a signal: the same less the refill. */
+static int attach_main(int argc, char **argv, const sigset_t *catch)
+{
+    struct relay r = {.vault = -1, .own = -1, .width = 1};
+    const char *spec = NULL, *mode = getenv("BST_TRACE_JOBSERVER_SUBPOOL");
+    long ctl = -1, done = -1;
+    int ar = -1, aw = -1;
+    for (int i = 2; i < argc; i += 2) {
+        if (i + 1 >= argc)
+            return usage();
+        if (strcmp(argv[i], "--attach") == 0 && !spec)
+            spec = argv[i + 1];
+        else if (strcmp(argv[i], "--ctl") == 0 && ctl < 0 && fd_arg(argv[i + 1], &ctl) == 0)
+            ;
+        else if (strcmp(argv[i], "--done") == 0 && done < 0 && fd_arg(argv[i + 1], &done) == 0)
+            ;
+        else
+            return usage();
+    }
+    if (spec && strncmp(spec, "fifo:", 5) != 0 && parse_pair(spec, &ar, &aw) != 0)
+        return usage();
+    if (!spec || ctl < 0 || ctl == done || ctl == ar || ctl == aw || (done >= 0 && (done == ar || done == aw)))
+        return usage();
+    r.adaptive = !(mode && strcmp(mode, "ceiling") == 0); /* `_common.sh`'s reading: anything else is adaptive */
+    g_tool = "make-relay";
+    g_ledger = getenv("BST_TRACE_JOBSERVER_LEDGER");
+    const char *audited = getenv("BST_TRACE_JOBSERVER_AUDITED");
+    r.audited = audited && strcmp(audited, "1") == 0;
+    r.gate = getenv("BST_TRACE_JOBSERVER_GATE");
+    ssize_t ns = readlink("/proc/self/ns/pid", g_pidns, sizeof g_pidns - 1);
+    g_pidns[ns > 0 ? ns : 0] = 0;
+
+    struct stat aid, id;
+    if (token_check(spec, &aid) != TRUSTED || (r.own = vault_open(spec, &aid)) < 0) {
+        say("bga: %s: cannot attach to %s\n", g_tool, spec);
+        return 2;
+    }
+    char auth_buf[AUTH_MAX];
+    const char *auth = last_auth(getenv("MAKEFLAGS"), auth_buf, NULL);
+    r.vault = auth && token_check(auth, &id) == 0 ? vault_open(auth, &id) : -1;
+    if (r.vault >= 0 && same_fifo(&id, &aid)) { /* a refill into the vault mints width-1 tokens (J2) */
+        say("bga: %s: the attached pool %s is the vault\n", g_tool, spec);
+        return 2;
+    }
+    struct stat cs;
+    if (r.vault >= 0 && ((fstat((int)ctl, &cs) == 0 && same_fifo(&cs, &id)) ||
+                         (done >= 0 && fstat((int)done, &cs) == 0 && same_fifo(&cs, &id)))) {
+        say("bga: %s: --ctl or --done is the vault\n", g_tool); /* a ctl read off the vault eats its tokens */
+        return 2;
+    }
+    if (r.vault >= 0)
+        book_injected_only(&id);
+    if (ar >= 0) /* make's read-to-EOF ends only when no copy of its write end is left here */
+        close(ar);
+    if (aw >= 0 && aw != ar)
+        close(aw);
+    if (r.vault < 0) { /* no pool to copy from: make's own seed goes through, as with no gate */
+        say("bga: %s: jobserver unavailable (%s): the attached pool keeps its own width\n", g_tool, auth ? auth : "");
+        ledger_row("unavailable", 0);
+    }
+    snprintf(g_subpool, sizeof g_subpool, "%" PRIu64 ":%" PRIu64, (uint64_t)aid.st_dev, (uint64_t)aid.st_ino);
+    g_width = r.width;
+
+    int stop = 0, sig = 0;
+    while (!stop) {
+        struct pollfd p = {(int)ctl, POLLIN, 0};
+        char buf[256];
+        if (poll(&p, 1, TICK_NS / 1000000) > 0) {
+            ssize_t k = read((int)ctl, buf, sizeof buf);
+            long plus = 0;
+            if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN))
+                stop = -1;
+            for (ssize_t j = 0; j < k && !stop; j++) {
+                if (buf[j] == '+')
+                    plus++;
+                else
+                    stop = 1;
+            }
+            if (plus)
+                attach_widen(&r, plus);
+            if (plus && r.vault < 0)
+                put_plus(r.own, plus);
+        }
+        if (!stop && (sig = pending(catch)) != 0)
+            stop = -1;
+        if (!stop && r.vault >= 0 && r.width >= 2)
+            relay_step(&r);
+    }
+    char sink[256];
+    while (read(r.own, sink, sizeof sink) > 0)
+        ; /* the copies make returned: at its close it holds none */
+    while (r.held > 0)
+        relay_give(&r);
+    long short_by = stop > 0 ? put_plus(r.own, r.width - 1) : 0;
+    if (short_by)
+        say("bga: %s: the attached pool took %ld of %ld refill bytes\n", g_tool, r.width - 1 - short_by, r.width - 1);
+    close(r.own);
+    if (done >= 0)
+        close((int)done);
+    sig = sig ? sig : pending(catch);
+    if (sig)
+        reraise(sig);
+    return r.kept || short_by ? 1 : 0;
 }
 
 /* `as NAME`: the command with argv[0] NAME, so make's `$(MAKE)` names the wrapper on PATH, not the real path. */
@@ -1171,6 +1386,8 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     const char *flags = getenv("MAKEFLAGS"), *auth = last_auth(flags, auth_buf, NULL);
     struct stat id;
     r.vault = auth && token_check(auth, &id) == 0 ? vault_open(auth, &id) : -1;
+    if (r.vault >= 0)
+        book_injected_only(&id);
     r.bytes = malloc((size_t)cap + 1);
     pid_t *pids = calloc((size_t)(slots + cap), sizeof *pids);
     if (!r.bytes || !pids)
@@ -1240,6 +1457,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
         int status;
         pid_t done;
         while ((done = waitpid(-1, &status, WNOHANG)) > 0) {
+            trace_reap(done, status);
             for (long k = 0; k < running; k++)
                 if (pids[k] == done) {
                     pids[k] = pids[--running];
@@ -1274,6 +1492,8 @@ int main(int argc, char **argv)
     sigaction(SIGCHLD, NULL, &chld);
     signal(SIGCHLD, SIG_DFL);
 
+    if (argc >= 3 && strcmp(argv[1], "relay") == 0 && strncmp(argv[2], "--", 2) == 0)
+        return attach_main(argc, argv, &catch);
     if (argc >= 2 && strcmp(argv[1], "relay") == 0)
         return relay_main(argc, argv, &catch, &old, &chld);
     if (argc >= 2 && strcmp(argv[1], "as") == 0)
@@ -1314,6 +1534,8 @@ int main(int argc, char **argv)
     const char *auth = last_auth(getenv("MAKEFLAGS"), auth_buf, NULL);
     struct stat id;
     int vault = auth && token_check(auth, &id) == 0 ? vault_open(auth, &id) : -1;
+    if (vault >= 0)
+        book_injected_only(&id);
     char *buf = vault >= 0 ? malloc((size_t)cap) : NULL;
     long held = 0;
     int acquired = 0; /* 0 no pool, 1 the `acquire` row landed, 2 it was refused: none owed */
@@ -1357,6 +1579,7 @@ int main(int argc, char **argv)
             break;
         }
     }
+    trace_reap(child, status);
 
     /* The owner's order (UX-1460 review): the row, then the bytes; a refused row under an auditor keeps them. */
     int kept = 0;

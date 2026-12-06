@@ -1,0 +1,31 @@
+# bst 2.8.2, warm no-op 'bst --no-interactive build all.bst' on gen_noop_project.py 6000 4 (6,061 elements), 4 vCPU, 2026-12-05
+== noop.err
+[00:00:01] SUCCESS Loading elements
+[00:00:21] SUCCESS Resolving elements
+[00:00:28] SUCCESS Query cache
+[00:00:53] SUCCESS Build
+Pipeline Summary
+    Total:       6061
+    Session:     6061
+    Fetch Queue: processed 0, skipped 6061, failed 0 
+    Build Queue: processed 0, skipped 6061, failed 0 
+== noop1.err
+[00:00:00] SUCCESS Loading elements
+[00:00:24] SUCCESS Resolving elements
+[00:00:10] SUCCESS Query cache
+[00:00:35] SUCCESS Build
+Pipeline Summary
+    Total:       6061
+    Session:     6061
+    Fetch Queue: processed 0, skipped 6061, failed 0 
+    Build Queue: processed 0, skipped 6061, failed 0 
+== noop2.err
+[00:00:00] SUCCESS Loading elements
+[00:00:21] SUCCESS Resolving elements
+[00:00:07] SUCCESS Query cache
+[00:00:29] SUCCESS Build
+Pipeline Summary
+    Total:       6061
+    Session:     6061
+    Fetch Queue: processed 0, skipped 6061, failed 0 
+    Build Queue: processed 0, skipped 6061, failed 0 

@@ -11,7 +11,7 @@ The hook records four things per process. The first is what `UX-11` shipped; the
 1. **Lifecycle** (`UX-11`) — `CLOCK_MONOTONIC` START/END, which is what every timing analysis below is built on.
 2. **Real CPU time** (`UX-45`) — `getrusage(RUSAGE_SELF)` plus `RUSAGE_CHILDREN` in the destructor, the one place with access to the kernel's own accounting for a process about to exit. This is `bga`'s **only** CPU-time measurement anywhere; everything in Plane 1 is slot occupancy, and deliberately still says so (see `UX-36` below). Its value is a question Plane 1 structurally cannot answer — *was this element CPU-bound or waiting?* On a real capture, `core.bst` (pinned with `notparallel: True`) runs at **0.87 cores busy** while every sibling runs at ~1.7. Coverage is always reported: a process killed by a signal, or one replaced by `exec`, runs no destructor and is counted as **unmeasured**, never as zero (~19% of processes in a real `examples/06` build).
 3. **Peak resident memory** (`UX-63`) — `ru_maxrss` from that same `getrusage` call, giving a *measured* per-element peak where the memory-oversubscription guard had only ever had operator-declared estimates. Reported as "no single process here exceeded this", never summed: two processes peaking at different moments never held the sum between them.
-4. **Opened file paths** (`UX-46`, opt-in via `--trace-opens`) — `open`/`openat` interposition, deduplicated in-process and flushed once at exit, and re-flushed rather than dropped when the window fills (`UX-57` — the fixed buffer had been losing 70% of a real build's opens). Opt-in because unlike the others it runs on a genuinely hot path. Matched against `bst artifact list-contents`, this answers *"which of this element's declared build dependencies did its sandbox never read?"* — the last macro-level gap, and the one problem in `examples/06` that no Plane 1 signal could find. It **refuses rather than guesses**: an element with no observed opens (a statically-linked build looks identical to one that used nothing) or with a truncated read set is reported `uncovered`, never as having unused dependencies.
+4. **Opened file paths** (`UX-46`, opt-in via `--trace-opens`) — `open`/`openat` interposition, deduplicated in-process and written on four occasions: at exit, in the destructor; when the window fills, re-flushed rather than dropped (`UX-57` — the fixed buffer had been losing 70% of a real build's opens); and before an exec or an `_exit` (`UX-1550`, `UX-1740`), since either leaves the image before any destructor runs — `execve`, `execv`, `execvp`, `execvpe`, `fexecve`, `execveat`, `_exit` and `_Exit` each write the opens so far and empty the window, so one process's opens arrive as one set per image, and a failed exec writes none twice. Only the window's owner empties it there; a process leaving a window whose owner has provably left its memory (it said so as it left, a fork child's copy, gone, a zombie with no thread left, another memory by kcmp; no answer is no proof) writes it too, storing nothing, so the second write folds away; and glibc's `daemon`, whose parent leaves by an internal `_exit` past the wrapper, writes the parent's window before it forks (`UX-1788`). And at a fork child's first open (`UX-1613`, `UX-1788`): it installs a fresh window, recorded under its own pid or, where kcmp says it shares its parent's memory, its parent's, and writes the copy it inherited under the identity it was recorded under, storing nothing in it; a window is never handed over or emptied by anyone but its owner, so no process waits on another. Opt-in because unlike the others it runs on a genuinely hot path. Matched against `bst artifact list-contents`, this answers *"which of this element's declared build dependencies did its sandbox never read?"* — the last macro-level gap, and the one problem in `examples/06` that no Plane 1 signal could find. It **refuses rather than guesses**: an element with no observed opens (a statically-linked build looks identical to one that used nothing) or with a truncated read set is reported `uncovered`, never as having unused dependencies.
 
 ### Element attribution: the hardest thing in Plane 2
 
@@ -53,6 +53,36 @@ writes, and the code can leave for a separate project of BuildStream
 helpers without a call-site hunt. Not a plugin system: nothing here is
 discovered or loaded dynamically, and `bga` gains no second one for
 anything else this way.
+
+### After the build: the raw log's copy-out, its gzip, and the report's shards (`UX-1430`..`UX-1440`)
+
+The tail is what `bga snapshot` spends after `bst` exits; the round 177 and 178 readings are in
+[`perf-snapshot-tail-2026-11-29.md`](../../audits/perf-snapshot-tail-2026-11-29.md).
+
+**Copy-out, then gzip.** The hook's log is written inside the capture's private scratch. In the
+`raw log copy-out` phase `publish_raw_log` moves it to its destination (a rename, else a copy); only a
+complete move calls `progress.raw_log_ready`, and only from then may `RawLogCompressor` (`bga_snapshot.py`,
+`UX-1430`) gzip it, on its own thread, beside the report reading the plain file. The gzip lands under its
+own name at `finish`, after the report's last read; the `raw log gzip` phase is that wait. A copy-out
+interrupted or refused removes the partial copy, keeps the complete trace owner-only in the scratch and
+analyzes nothing (`UX-1434`).
+
+**Shards.** A log of at least 64 MB is parsed in sandbox shards (`UX-1432`, `UX-1439`), one worker process
+per usable CPU up to 8, unless a sample puts more than two thirds of it in one shard: then one process
+parses it all. Every shard reads the whole log and parses the lines of its own sandboxes (`shard_records`: a
+CRC32 of the `inv=` sandbox, modulo the shard count; a record with no sandbox goes to shard 0), so a
+ppid chain and its START/END pairing stay in one shard. `FoldShards` runs two phases: A parses, pairs and
+joins in each worker; B folds once the parent sends what it resolved across shards. The parent merges the
+partials (`Plane2Fold.merge`) as integer sums, minima and maxima, and each first-seen order by the least key
+any shard noted, so the merged fold equals one serial pass. `JobserverReads` (`UX-1440`) answers the
+jobserver's readers from the same pairing: tool pids are a union, ends a maximum, and pid-to-element is
+**order-sensitive**, so each answer carries its rank in the serial pass and the merge keeps the last writer.
+The opens are read beside the shards, in a worker of their own.
+
+**Phases.** `tail.json` names each phase with its stage: `before` (`before the build`) or `after`
+(`run directory`, `Plane 2 report`, `raw log copy-out`, `raw log gzip`, `analyze`, `element slice`,
+`compare`, `store size`, `timeline`). The `Plane 2 report` phase has parts: `records`, `correlation`,
+`fold`, `opens wait`, `declared-vs-used`, `jobserver readers`.
 
 ## `BST_TRACE_*` — Plane 2 and Plane 3 (`UX-635`)
 
@@ -110,6 +140,8 @@ into the child environment and the shim requires them:
 | `BST_TRACE_JOBSERVER_AUDITED` | `1` only when a broker or a self-auditing `PoolController` refunds wrapper holders; a token helper whose `release` row is refused withholds its tokens for that refund, and with it unset returns them itself (`UX-1460` review 2); read by the token helper (`UX-1512`) | `tools/jobserver/client/token.c` |
 | `BST_TRACE_JOBSERVER_SUBPOOL` | `off`, `ceiling`, `widen` or `adaptive` (the default): what the `make` wrapper does with a sub-make's own `-jN` under the pool, set from `--jobserver-subpool` and carried into each sandbox (`UX-1543`) | `tools/jobserver/client/wrappers/_common.sh` |
 | `BST_TRACE_JOBSERVER_LTO` | `pin` (the default) or `dtlto`: whether the lld wrapper opts a ThinLTO link into `bga-token dtlto` where lld and a matching clang allow it, set from `--jobserver-lto` and carried into each sandbox (`UX-1652`) | `tools/jobserver/client/wrappers/_common.sh` |
+| `BST_TRACE_JOBSERVER_AUTH_REQUESTED` | `fd`, `fifo` or `auto`: the `--jobserver-auth` request before it resolves; under `auto` the shim hands a make or autotools element whose `make --version` is 4.4 or newer the FIFO's path (`UX-1862`) | `tools/native_trace/bwrap_shim.py` |
+| `BST_TRACE_JOBSERVER_POOL` | `dev:ino` of the pool the shim injected, set beside the ledger; a token helper writes rows only when its auth resolves to it, unset or empty books every trusted pool (`UX-1855`) | `tools/jobserver/client/token.c` |
 | `BST_TRACE_JOBSERVER_GATE` | the file the `PoolController` writes `green` or `red` to each tick, named only when one runs; the memory gate an `adaptive` relay reads before it borrows past N, red when older than 750 ms (`UX-1543`) | `tools/jobserver/client/token.c` |
 | `BST_TRACE_FLTO_ACTIVE` | `1` when *this* element's own `--jobserver-auth-override` resolved to `flto` — and only then: `UX-913` keeps a cmake/meson element's auth without the shims, because `flto/` shadows the staged `cc`/`gcc` with a script that opens on `dirname`, which a staged-toolchain sandbox has not got (`examples/06` exit 255) — set only by `_jobserver_injection`, never by hand; the GCC-driver shim gates its entire strip-auth/rewrite-`-flto` transform on it, since the shim scripts sit in the one wrapper directory every jobserver-active sandbox mounts and would otherwise touch every element's compiler, matched or not (`UX-880`, verifier fix) | `tools/native_trace/bwrap_shim.py` |
 | `BST_TRACE_PROXY_DIR` | the host directory holding one jobserver proxy FIFO per element, set only when `run --plan` named an `analyze.json`; the shim looks its own element up in it and injects that proxy's auth instead of the global FIFO's when one exists — its path already lands under `BST_TRACE_BIND_DST`, no bind of its own (`UX-849`, `UX-869`) | `tools/native_trace/bwrap_shim.py` |

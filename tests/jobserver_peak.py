@@ -71,6 +71,20 @@ def client(tool):
     return path
 
 
+#: make 4.3 (nixos-22.05, glibc 2.34): CI's runner image carries 4.4.1 as /usr/bin/make, so 4.3 is pinned too.
+MAKE_43 = "/nix/store/iy0zq7i91malwn36caaxdiffw13yy7sr-gnumake-4.3"
+
+
+def pinned_make(store_path):
+    """The shim of the make at `store_path`, staged as `client("make")` stages the default pin."""
+    saved = compat_clients.PINS["make"]
+    compat_clients.PINS["make"] = (store_path, "bin/make")
+    try:
+        return client("make")
+    finally:
+        compat_clients.PINS["make"] = saved
+
+
 def clean_env(path_dirs):
     """The environment a guard's top-level make starts in: no inherited jobserver, wrappers first."""
     env = {**os.environ, "PATH": os.pathsep.join([*map(str, path_dirs), os.environ["PATH"]])}

@@ -1,4 +1,7 @@
-"""`UX-1492`: the architect names a shared-state row's invariant, and naming one makes the breaker due."""
+"""`UX-1492`: the architect names a shared-state row's invariant, and naming one makes the breaker due.
+
+holds: rules.md#a-row-that-shares-state-names-its-invariant-and-its-guard-extends-a-seeded-walk-with-injected-faults-ux-1492
+"""
 
 import pathlib
 import re

@@ -1,4 +1,4 @@
-"""UX-1562: `bga_make_scan` reads a word and an argument list in linear time, under dash and bash.
+"""UX-1562: `bga_make_scan` reads a word, an argument list and a MAKEFLAGS assignment in linear time, dash and bash.
 
 A 131000-letter cluster and 32000 `-j8` arguments finish inside a bound set from the first measured run (cluster:
 dash 0.011 s, bash 0.10 s; arguments: dash 0.28 s, bash 2.56 s, 1.0 s of it bash sourcing the file under 32000
@@ -16,8 +16,11 @@ from tests import jobserver_peak
 
 WRAPPERS = jobserver_peak.WRAPPERS
 SHELLS = [sh for sh in ("dash", "bash") if shutil.which(sh)]
-SCAN = '. ./_common.sh; bga_make_scan "$@"; printf %s "$bga_mw"'
-ARGS = '. ./_common.sh; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|%s" "$bga_mw" "$#"'
+SRC = "_s() { . ./_common.sh; }; _s;"  # UX-1631: bash's `.` under 32000 positional parameters is quadratic
+SCAN = SRC + ' bga_make_scan "$@"; printf %s "$bga_mw"'
+ARGS = SRC + ' bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|%s" "$bga_mw" "$#"'
+# the refs counted, not evaluated: bash's `${N}` lookup is O(N), so an `eval` of 32000 is quadratic (9.3x) in itself
+REFS = SRC + ' bga_make_scan "$@"; r=$(bga_make_refs "$@"); set -f; set -- $r; printf "%s|%s" "$bga_mw" "$#"'
 
 
 def _cpu():
@@ -63,3 +66,26 @@ def test_thirty_thousand_letters_cost_under_four_times_ten_thousand(shell):
 
     small, large = best(10000), best(30000)
     assert large < 4 * small, (small, large)
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_32000_words_past_a_double_dash_are_read_inside_their_bound(shell):
+    """UX-1632: the words past `--` are read for a MAKEFLAGS assignment; an `eval` of `${i}` each was 15x in bash."""
+    small, _ = _timed(shell, REFS, ["-j8", "--", *["t"] * 8000], bound={"dash": 10, "bash": 40}[shell])
+    took, found = _timed(shell, REFS, ["-j8", "--", *["t"] * 32000], bound={"dash": 10, "bash": 40}[shell])
+    assert found == "8|32001", (took, found)
+    assert took < 8 * max(small, 0.05), (small, took)
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_40000_word_makeflags_assignment_is_rewritten_in_linear_time(shell):
+    """UX-1668: a command-line `MAKEFLAGS=` whose -j is dropped is rewritten word by word; a per-word append was 10.8x."""
+    script = SRC + ' bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; printf "%s|%s" "$bga_mw" "${1%% *}"'
+
+    def assignment(n):
+        return _timed(shell, script, ["MAKEFLAGS=-j8 " + " ".join(["-k"] * n)], bound={"dash": 10, "bash": 40}[shell])
+
+    small, _ = assignment(10000)
+    took, found = assignment(40000)
+    assert found == "8|MAKEFLAGS=-k", (took, found)
+    assert took < 8 * max(small, 0.05), (small, took)

@@ -364,6 +364,23 @@ def _build_reachability_closure(graph: Graph) -> tuple[ReachabilitySets, Reachab
     )
 
 
+def compute_rebuild_triggers(graph: Graph) -> ReachabilitySets:
+    """What invalidates each element's cache key: its build scope (build dependencies and their runtime closure) and
+    everything that invalidates those - every element with a path to it whose last edge is a build edge."""
+    upstream = _reachability_closure(graph)[1]
+    index, ancestors = upstream._index, upstream._bits
+    predecessors, _ = build_element_graph(graph, exclude_dependency_types={"runtime"})
+    masks = [0] * len(ancestors)
+    for uid in upstream._order:  # topological, so a predecessor's mask is final before it is read
+        mask = 0
+        for pred in predecessors.get(uid, ()):
+            j = index.get(pred)
+            if j is not None:
+                mask |= (1 << j) | ancestors[j]
+        masks[index[uid]] = mask
+    return ReachabilitySets(upstream._iter_order, upstream._order, index, masks)
+
+
 def compute_reachability(graph: Graph) -> tuple[ReachabilitySets, ReachabilitySets]:
     """
     Compute reachability sets for all elements (Part 5.3).

@@ -22,22 +22,19 @@ element when *its own* artifact is missing; a cached dependent is never
 rebuilt and never asks for its dependencies at all. So deleting a
 mid-level element alone changes nothing observable: its cached dependents
 still satisfy the build. The delete set has to be **upward-closed** over
-build edges - every element that transitively build-depends on a cut,
-including the requested target itself, or the build stops short of it.
+cache keys - every element whose key covers a cut, including the requested
+target itself, or the build stops short of it.
 
 That closure is what this computes, from the same `graph.json` that
 `tools/bst_show_to_graph.py` already produces, so the rebuild set is a
 reproducible function of (project, target, cuts) rather than a
 hand-maintained list that silently drifts.
 
-Build edges only
-----------------
-The closure follows `build` edges and ignores `runtime` ones, matching
-the rule `bga/graph/edg.py::build_element_graph` states and `UX-52`
-enforced: a `runtime`-only edge does not make its dependent need the
-dependency *at build time*, so it cannot propagate a rebuild. Runtime
-dependents that are themselves cut are still included, via their own
-build edges.
+Cache-key closure
+-----------------
+An element's key covers its build scope: its build dependencies plus their
+runtime closure, recursively (`UX-1688`). So a cut reaches an element along
+any path whose last edge is `build`; a runtime-only dependent keeps its key.
 
 Usage
 -----
@@ -49,9 +46,11 @@ Usage
 HELP = """Expand a set of "cut" elements into the artifacts that must be deleted
 for those elements - and everything above them - to really rebuild.
 
-The set has to be upward-closed over *build* edges: BuildStream builds an
+The set has to be upward-closed over cache keys: BuildStream builds an
 element only when its own artifact is missing, so a cached dependent never
-asks for its dependencies at all. Runtime edges do not propagate a rebuild.
+asks for its dependencies at all. A key covers the build dependencies and
+their runtime closure, so a rebuild reaches an element along any path whose
+last edge is a build edge.
 
 Why this exists, and the captures it produced: this module's own
 docstring, and docs/audits/round-11.md.
@@ -78,7 +77,7 @@ def build_successors(dependencies: Iterable[dict]) -> dict[str, list[str]]:
 
 
 def rebuild_set(graph: dict, cuts: Iterable[str]) -> list[str]:
-    """Return the sorted upward closure of `cuts` over build edges.
+    """Return the sorted cuts plus every element whose cache key covers one.
 
     Every cut must exist in the graph; a typo'd or out-of-closure cut is
     an error rather than an empty contribution, because silently
@@ -90,16 +89,21 @@ def rebuild_set(graph: dict, cuts: Iterable[str]) -> list[str]:
     if missing:
         raise KeyError("cut elements not present in the graph: " + ", ".join(missing))
 
+    any_edge: dict[str, list[str]] = {}
+    for dep in graph["dependencies"]:
+        any_edge.setdefault(dep["predecessor"], []).append(dep["successor"])
     successors = build_successors(graph["dependencies"])
 
-    closure: set[str] = set()
+    # Every element a cut reaches over any edge; a build edge out of one is a key the cut covers.
+    reached: set[str] = set()
     stack = list(cuts)
     while stack:
         uid = stack.pop()
-        if uid in closure:
+        if uid in reached:
             continue
-        closure.add(uid)
-        stack.extend(successors.get(uid, ()))
+        reached.add(uid)
+        stack.extend(any_edge.get(uid, ()))
+    closure = set(cuts) | {successor for uid in reached for successor in successors.get(uid, ())}
     return sorted(closure)
 
 

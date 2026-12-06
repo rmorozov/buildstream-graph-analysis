@@ -73,6 +73,7 @@ import fnmatch
 import functools
 import gzip
 import hashlib
+import heapq
 import io
 import itertools
 import json
@@ -146,6 +147,7 @@ from .jobserver import (
     sandbox_tree,
     summarize_jobserver_ledger,
     summarize_jobserver_tokens_by_element,
+    teardown_signals,
     tokens_by_element,
 )
 
@@ -163,7 +165,7 @@ __all__ = [
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
-from .native_trace import pool_escapes
+from .native_trace import pool_escapes, source_subtree
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -189,6 +191,7 @@ STATIC_BINARY_DISCLAIMER = (
 _HOOK_C = os.path.join(os.path.dirname(__file__), "native_trace", "hook.c")
 _SPINE_C = os.path.join(os.path.dirname(__file__), "native_trace", "spine.c")
 _TOKEN_C = native_prebuilt.source_path("token.c")
+_JSGATE_C = native_prebuilt.source_path("jsgate.c")
 
 
 class TraceError(RuntimeError):
@@ -254,6 +257,20 @@ def compile_token(build_dir: str) -> str:
     if result.returncode != 0:
         raise TraceError(f"failed to compile {_TOKEN_C}:\n{result.stderr}")
     return token_bin
+
+
+def compile_jsgate(build_dir: str) -> str:
+    """UX-1854: the gate a minted make's pool is fed through, a preload built like the hook; not loaded until UX-1856."""
+    jsgate_so = os.path.join(build_dir, "jsgate.so")
+    prebuilt = native_prebuilt.find("jsgate.so")
+    if prebuilt is not None:
+        shutil.copy2(prebuilt, jsgate_so)
+        return jsgate_so
+    cc = c_compiler("jobserver gate")
+    result = subprocess.run(native_prebuilt.jsgate_argv(cc, jsgate_so), capture_output=True, text=True)
+    if result.returncode != 0:
+        raise TraceError(f"failed to compile {_JSGATE_C}:\n{result.stderr}")
+    return jsgate_so
 
 
 def install_bwrap_shim(shim_dir: str) -> str:
@@ -342,8 +359,18 @@ _CAPTURE_INTERRUPTED = "the capture was interrupted; the trace captured so far w
 _INTERRUPT_SIGNAL = "SIGINT"  # the signal that stopped this capture, for its message and exit status
 
 
+#: UX-1496: the exit statuses a capture stopped by SIGINT or SIGTERM returns; `bga snapshot` reads them.
+INTERRUPT_EXIT_STATUSES = frozenset(128 + int(sig) for sig in (_signal.SIGINT, _signal.SIGTERM))
+
+
+#: The status this process's last capture returned for its own interrupt; a `bst` exiting 143 by itself never sets it.
+last_interrupt_status: Optional[int] = None
+
+
 def _interrupt_status() -> int:
-    return 128 + int(getattr(_signal, _INTERRUPT_SIGNAL))
+    global last_interrupt_status
+    last_interrupt_status = 128 + int(getattr(_signal, _INTERRUPT_SIGNAL))
+    return last_interrupt_status
 
 
 def _sigterm_is_an_interrupt(run):
@@ -1524,8 +1551,8 @@ def attach_element_cpu_series(report: dict, path: Optional[str]) -> None:
         report.setdefault("cpu_time", {})["per_element_series"] = series
 
 
-def _host_idle_windows(rows: list) -> list[tuple[float, float, float]]:
-    """UX-1358: `[(t0, t1, idle cores)]` from the sampler's host rows, tick to tick."""
+def _host_idle_windows(rows: list) -> list[tuple[float, float, float, int]]:
+    """UX-1358: `[(t0, t1, idle cores, host cores)]` from the sampler's host rows, tick to tick."""
     ticks = sorted(
         (float(row["t"]), row["host_busy_jiffies"], row["host_total_jiffies"], row.get("host_cores") or 0)
         for row in rows or []
@@ -1534,15 +1561,15 @@ def _host_idle_windows(rows: list) -> list[tuple[float, float, float]]:
     out = []
     for (t0, busy0, total0, _), (t1, busy1, total1, cores) in zip(ticks, ticks[1:]):
         if t1 > t0 and total1 > total0:
-            out.append((t0, t1, cores * (1.0 - (busy1 - busy0) / (total1 - total0))))
+            out.append((t0, t1, cores * (1.0 - (busy1 - busy0) / (total1 - total0)), cores))
     return out
 
 
-def _idle_over(host: list[tuple[float, float, float]], ends: list[float], a: float, b: float) -> Optional[float]:
+def _idle_over(host: list[tuple[float, float, float, int]], ends: list[float], a: float, b: float) -> Optional[float]:
     """Time-weighted idle cores of `host` (window ends `ends`) over [a, b]; `None` where none overlaps it."""
     seconds = weighted = 0.0
     for start in range(bisect.bisect_right(ends, a), len(host)):
-        h0, h1, idle = host[start]
+        h0, h1, idle, _cores = host[start]
         if h0 >= b:
             break
         overlap = min(b, h1) - max(a, h0)
@@ -1553,7 +1580,7 @@ def _idle_over(host: list[tuple[float, float, float]], ends: list[float], a: flo
 
 
 def element_cpu_windows(rows: list, resolved: Optional[dict] = None) -> dict[str, list[tuple]]:
-    """UX-1358: `{element: [(t0_s, t1_s, cores, host idle cores)]}`, disjoint and sorted, from the sampler's rows.
+    """UX-1358: `{element: [(t0_s, t1_s, cores, host idle cores, host cores)]}`, disjoint and sorted, from the sampler's rows.
 
     A root's level at a tick is its tree's `cpu_us + reaped_us`, so a child reaped between ticks stays in it;
     the rate is the level's rise over the window, never a count of live processes. A root is keyed by
@@ -1562,6 +1589,8 @@ def element_cpu_windows(rows: list, resolved: Optional[dict] = None) -> dict[str
     """
     resolved = resolved or {}
     host = _host_idle_windows(rows)
+    # UX-1571 review: the host's logical cores, so a window knows what other work held beside it.
+    logical: Optional[int] = max((cores for _a, _b, _idle, cores in host), default=0) or None
     ends = [window[1] for window in host]
     levels: dict = {}
     for row in rows or []:
@@ -1586,7 +1615,8 @@ def element_cpu_windows(rows: list, resolved: Optional[dict] = None) -> dict[str
         active, rate, at = 0, 0.0, None
         for ts, delta, part_rate in events:
             if active > 0 and at is not None and ts > at:
-                out.append((at, ts, rate, _idle_over(host, ends, at, ts)))
+                idle = _idle_over(host, ends, at, ts)
+                out.append((at, ts, rate, idle, None if idle is None else logical))
             active += delta
             rate = rate + delta * part_rate if active else 0.0
             at = ts
@@ -1879,6 +1909,9 @@ def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None)
     return fold.escapes() if fold.authed else None
 
 
+_SURROGATE = re.compile("[\udc80-\udcff]")
+
+
 class JobserverReads:
     """UX-1440: `read_jobserver_tool_pids`' and `read_pid_to_element`' answers, taken from the records a shard pairs.
 
@@ -1890,11 +1923,25 @@ class JobserverReads:
         self.tool_pids: dict = {}
         self.ends: dict = {}
         self.pids: dict = {}
+        self.raw: dict = {}  # UX-1600: `(sandbox, pid, ignore form)` -> the `surrogateescape` form, off its own line
+
+    def name(self, line: str) -> str:
+        """UX-1600: `line`, read with `surrogateescape`, in the `ignore` form the parse keys on; a raw-byte element's
+        own form is kept per pid, so the maps join the ledger's (UX-1512) as `read_pid_to_element` does."""
+        if line.isascii() or not _SURROGATE.search(line):
+            return line
+        tokens = line.split(" ", 5)
+        if len(tokens) > 5 and tokens[1][4:].isdigit() and tokens[4].startswith("element="):
+            raw = tokens[4][8:]
+            plain = raw.encode("utf-8", "surrogateescape").decode("utf-8", "ignore")
+            self.raw[(_sandbox_of(line), int(tokens[1][4:]), plain)] = raw  # a reused pid is another sandbox's
+        return line.encode("utf-8", "surrogateescape").decode("utf-8", "ignore")
 
     def add(self, record: dict, rank: int) -> None:
         pid, element = record.get("pid"), record.get("element")
         if pid is None or not element or element == "unknown":
             return
+        element = self.raw.get((record.get("invocation"), pid, element), element) if self.raw else element
         if _binary_name(record.get("cmd") or "") in JOBSERVER_TOOLS:
             self.tool_pids.setdefault(element, set()).add(pid)
         end = record.get("end_ts")
@@ -3138,7 +3185,7 @@ def run_traced_build(
         refused: list[Optional[str]] = [None]
         interrupted = False
 
-        def copy_out():
+        def copy_out(interrupts):
             """Move everything the shim wrote out of the scratch.
 
             UX-157: this is in a `finally` because the scratch is deleted
@@ -3150,10 +3197,19 @@ def run_traced_build(
             mid-build failure the original comment had in mind.
             """
             nonlocal interrupted
+            captured_log = os.path.join(bind_dir, "trace.log")
+            published, signals = False, progress.raw_log_signals()
             try:
-                refused[0] = publish_raw_log(os.path.join(bind_dir, "trace.log"), raw_log_path, scratch=tmp)
+                with interrupts.step():  # UX-1590: the one span a second interrupt may cut; the rest runs held
+                    refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp)
+                    published = True
             except PublishInterrupted as stop:
                 refused[0], interrupted = stop.reason, True
+            except KeyboardInterrupt:  # UX-1590: cut at the step's edge, outside the publish's own handler
+                interrupted = True
+                # a log signalled ready has a reader: rewriting it would truncate what the gzip is reading
+                again = not published and progress.raw_log_signals() == signals
+                refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp) if again else refused[0]
             if argv_log_path is not None and os.path.exists(captured_argv):
                 _copy_regular(captured_argv, argv_log_path)
             if diagnostics_path is not None:
@@ -3228,19 +3284,20 @@ def run_traced_build(
                 finally:
                     # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
                     halted = None
-                    try:
-                        pool.stop()
-                    except BaseException as raised:  # UX-1537: the status and the copy land first, then this
-                        halted = raised
-                    try:
-                        if pool.stopped is not None:
-                            _write_pool_status(
-                                pool.stopped,
-                                (jobserver_status_path, broker_status_path, admission_status_path),
-                                (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
-                            )
-                    finally:
-                        copy_out()
+                    with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
+                        try:
+                            pool.stop()
+                        except BaseException as raised:  # UX-1537: the status and the copy land first, then this
+                            halted = raised
+                        try:
+                            copy_out(interrupts)
+                        finally:
+                            if pool.stopped is not None:
+                                _write_pool_status(
+                                    pool.stopped,
+                                    (jobserver_status_path, broker_status_path, admission_status_path),
+                                    (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
+                                )
                     if halted is not None:
                         raise halted
                     # UX-883: the elements UX-878's compiler-safe scrub silently
@@ -3731,6 +3788,14 @@ def _parse_event_head_fast(line: str):
     return event, fields, element, invocation, rusage, source, exit_status, cmd, named.get("jsauth"), named.get("argv")
 
 
+def _spaced_words(cmd: str, framing) -> Optional[list]:
+    """UX-1771: a framed argv whose word holds whitespace, decoded; the display string loses that boundary."""
+    if framing not in pool_escapes.FRAMED or "\\" not in cmd:
+        return None
+    decoded = pool_escapes.words(cmd, framing)
+    return decoded if any(len(word.split()) != 1 for word in decoded) else None
+
+
 def stream_trace_events(lines, total_lines: Optional[int] = None):
     """Each trace event as it is parsed, holding none of them.
 
@@ -3765,6 +3830,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
         if head is None:
             continue
         event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth, framing = head
+        argv_words = _spaced_words(cmd, framing)
         if framing is not None:
             cmd = pool_escapes.display(cmd, framing)
         # UX-1240: a record lives until the sort; its repeated strings are shared.
@@ -3787,6 +3853,9 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
                 # `hook` so every capture taken before the spine existed
                 # keeps one honest answer rather than None.
                 "src": source,
+                # UX-1573: its input path may be the part cut.
+                **({"argv_cut": True} if framing == "cut" else {}),
+                **({"argv_words": argv_words} if argv_words else {}),
             }
         except (KeyError, ValueError):
             continue
@@ -3833,6 +3902,22 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
     tick.done()
 
 
+#: UX-1658: `bga-token`'s END for a child it reaped, which wrote none itself (`_exit`, a signal).
+_REAP_SRC = "reap"
+
+
+def _end_fields(record: dict, ev: dict) -> None:
+    """The END's pressure fields, its status and, for a reaper's END, its source onto `record`."""
+    for field in _PRESSURE_FIELDS:
+        if field in ev:
+            record[field] = ev[field]
+    # UX-106: the spine and a reaper have a status; the hook's destructor runs before one exists, and not at all when killed.
+    if "exit_status" in ev:
+        record["exit_status"] = ev["exit_status"]
+    if ev.get("src") == _REAP_SRC:
+        record["end_source"] = _REAP_SRC
+
+
 def _pair_key(ev: dict) -> tuple[str, int, str]:
     """What makes two records the same process's, for pairing.
 
@@ -3867,15 +3952,18 @@ def count_unmatched_ends(events: list[dict]) -> dict[str, int]:
     Returns `{"fork_only": N, "unmatched": M}` - the first countable, the
     second an honest "we have an exit and no beginning for it".
     """
-    open_now = set()
+    open_now: dict = {}  # key -> the ppid of its last START
     counts = {"fork_only": 0, "unmatched": 0}
     for ev in sorted(events, key=lambda e: e["ts"]):
         key = _pair_key(ev)
         if ev["event"] == "START":
-            open_now.add(key)
+            open_now[key] = ev.get("ppid")
         elif ev["event"] == "END":
-            if key in open_now:
-                open_now.discard(key)
+            if ev.get("src") == _REAP_SRC:
+                if open_now.get(key[:2] + ("hook",), object()) == ev.get("ppid"):
+                    del open_now[key[:2] + ("hook",)]  # UX-1658: closes its own child's START, never unmatched
+            elif key in open_now:
+                del open_now[key]
             elif ev.get("src") == "spine":
                 counts["fork_only"] += 1
             else:
@@ -4011,17 +4099,18 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
     at = [0]
     parsed = [0]
 
+    born: dict = {}  # a key's first START line: the order `stream_records` yields the still-open ones in
+    taken = JobserverReads()
+
     def routed(handle):
         for index, line in enumerate(handle):
             if line[:1] == "/" or not line.startswith(("START ", "END ")) or line[-1:] != "\n":
                 continue  # UX-1564: a record without its newline was cut short
+            line = taken.name(line) if reads else line
             if shards > 1 and _route(line, shards) != shard:
                 continue
             at[0] = index
             yield line
-
-    born: dict = {}  # a key's first START line: the order `stream_records` yields the still-open ones in
-    taken = JobserverReads()
 
     def tagged(events):
         for event in events:
@@ -4031,7 +4120,7 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
                 born.setdefault(_pair_key(event), at[0])
             yield event
 
-    with _open_maybe_gzipped(raw_log_path) as handle:
+    with _open_maybe_gzipped(raw_log_path, "surrogateescape" if reads else "ignore") as handle:
         records = stream_records(tagged(stream_trace_events(routed(handle))), counts, positions)
         packed = PackedRecords.of(_ranked(records, positions, born, taken) if reads else records, positions)
     extra = (taken,) if reads else ()
@@ -4510,7 +4599,10 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 pending.clear()
             pending.append(ev)
         elif ev["event"] == "END":
-            pending = open_by_key.get(key)
+            reaped = ev.get("src") == _REAP_SRC
+            pending = open_by_key.get(key[:2] + ("hook",) if reaped else key)
+            if reaped and not (pending and pending[-1].get("ppid") == ev.get("ppid")):
+                continue  # UX-1658: its own END came first, or the pid is another's (its parent is not this reaper)
             if not pending:
                 # UX-123: an exit for a pid that never exec'd - a
                 # fork-without-exec child, whose recorded cmdline is its
@@ -4571,6 +4663,8 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 # on it, and every consumer that reports coverage needs
                 # to know which stream a process came from.
                 "src": start_ev.get("src", "hook"),
+                **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
+                **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
             }
             # UX-45: real CPU time, from the END event's own getrusage.
             # Absent for a trace captured with a pre-UX-45 hook, and the
@@ -4590,14 +4684,7 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
             # the hook predates them, because a build that touched no
             # disk and a capture that could not look are different
             # claims.
-            for _field in _PRESSURE_FIELDS:
-                if _field in ev:
-                    record[_field] = ev[_field]
-            # UX-106: only the spine has this - the hook's destructor
-            # runs before the process has a status, and not at all when
-            # it is killed.
-            if "exit_status" in ev:
-                record["exit_status"] = ev["exit_status"]
+            _end_fields(record, ev)
             if positions is not None:
                 positions.append(ev["_at"])
             yield record
@@ -4636,6 +4723,8 @@ def _open_record(
         "exec_chain": exec_chain,
         # The instant the pid's next holder started: the old process was gone by then.
         **({"end_bound_ts": bound_ts} if bound_ts is not None else {}),
+        **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
+        **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
     }
 
 
@@ -4744,6 +4833,18 @@ def _merge_plan(count, start_of, is_spine, key_of):
     return sorted(plan, key=lambda pair: start_of(pair[0]))
 
 
+def _join_argv(entry: dict, hook: dict) -> None:
+    """UX-1573: spine.c cuts a cmdline at 4095 bytes unmarked; the hook's whole argv keys the input, its cut flag rides."""
+    if hook.get("argv_cut"):
+        entry["argv_cut"] = True
+        return
+    ours, theirs = hook.get("cmd"), entry.get("cmd")
+    if hook.get("argv_words"):  # UX-1771: the spine's cmdline is space-joined too
+        entry["argv_words"], entry["cmd"] = hook["argv_words"], ours
+    elif isinstance(ours, str) and isinstance(theirs, str) and len(ours) > len(theirs):
+        entry["cmd"] = ours
+
+
 def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict:
     """One `_merge_plan` pair joined into `entry`, in place."""
     if plan_partner == _HOOK_LEFT:
@@ -4764,6 +4865,7 @@ def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict
                 entry[field] = partner[field]
         if "max_rss_kb" in partner:
             entry["hook_max_rss_kb"] = partner["max_rss_kb"]
+        _join_argv(entry, partner)
         # UX-53's free test: the same CPU time measured by two
         # mechanisms - `getrusage` at exit against `/proc/<pid>/stat`
         # read at the exit-stop. Kept as evidence rather than
@@ -5571,10 +5673,16 @@ SERIAL_CORES_LINE = 1.25
 SERIAL_MIN_COVERAGE = 0.5
 # UX-1358: a low window is serial only with at least this many host cores idle beside it - else contended.
 SERIAL_IDLE_CORES = 1.0
-# UX-1397: the reference rate starved time is read against - a duration-weighted quantile of the free-core windows, so
-# one spike is not the rate - and the free-core seconds it needs before it is a reference at all.
+# UX-1397, UX-1571: the reference rate starved time is read against - a duration-weighted quantile of the sampled time
+# no other element was building in, so one spike is not the rate - and the seconds of it needed before it is a reference.
 STARVED_REFERENCE_QUANTILE = 0.75
 STARVED_MIN_FREE_S = 30.0
+# UX-1571 review: a window is starved only when other work held the cores it lacked - at least this many, and at
+# least this share of its gap to the reference; an element that left cores idle starved itself.
+STARVED_TAKEN_FLOOR = 0.5
+STARVED_TAKEN_SHARE = 0.5
+# UX-1571 review: how the reference was taken, published so a reader words a report from before it the old way.
+STARVED_REFERENCE_KIND = "sibling_free"
 # UX-1397 review: how many other elements a starved stretch names, the ones overlapping it longest.
 STARVED_SIBLINGS_SHOWN = 3
 
@@ -5614,7 +5722,7 @@ def _sampled_serial(windows, lo: float, hi: float) -> tuple[float, float, list[t
     is contended: the element may have been runnable on more cores than it got, so it is neither serial nor not.
     """
     sampled, contended, stretches = 0.0, 0.0, []
-    for a, b, cores, idle in windows or ():
+    for a, b, cores, idle, *_ in windows or ():
         a, b = max(a, lo), min(b, hi)
         if b <= a:
             continue
@@ -5631,8 +5739,75 @@ def _sampled_serial(windows, lo: float, hi: float) -> tuple[float, float, list[t
     return sampled, contended, stretches
 
 
-def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dict:
-    """UX-1358: sampled serial time, its coverage, and observed process concurrency named apart from it."""
+def _innermost_jobs_one(invocations) -> list[tuple[float, float, int]]:
+    """UX-1577 review: the sorted, disjoint stretches in which the innermost live make/ninja `-jN` - the latest
+    started of those alive, `(start, end, N, row)` - asked for one job, each with that invocation's row; a `-j8`
+    sub-make under a `-j1` owns its time. A tie goes to the one ending first, then to the wider: the -j1 claim is
+    never made on a tie."""
+    order = sorted(invocations)
+    times = sorted({t for start, end, *_ in order for t in (start, end)})
+    live: list[tuple[float, float, int, int]] = []
+    out: list[tuple[float, float, int]] = []
+    nxt = 0
+    for t0, t1 in zip(times, times[1:]):
+        while nxt < len(order) and order[nxt][0] <= t0:
+            start, end, jobs, row = order[nxt]
+            heapq.heappush(live, (-start, end, -jobs, row))
+            nxt += 1
+        while live and live[0][1] <= t0:
+            heapq.heappop(live)
+        if not live or live[0][2] != -1:
+            continue
+        if out and out[-1][1] == t0 and out[-1][2] == live[0][3]:
+            out[-1] = (out[-1][0], t1, live[0][3])
+        else:
+            out.append((t0, t1, live[0][3]))
+    return out
+
+
+def _parent_rows(starts, ends, pids, ppids, boxes) -> list[int]:
+    """Each process row's parent row - the instance of `(sandbox, ppid)` started last at or before it and still alive
+    then - or -1 when the record carries no such parent."""
+    instances: dict[tuple[int, int], list[tuple[float, int]]] = {}
+    for row, (start, pid, box) in enumerate(zip(starts, pids, boxes)):
+        instances.setdefault((box, pid), []).append((start, row))
+    for found in instances.values():
+        found.sort()
+    parents = []
+    for start, ppid, box in zip(starts, ppids, boxes):
+        found = instances.get((box, ppid), ())
+        at = bisect.bisect_right(found, (start, math.inf)) - 1
+        parents.append(found[at][1] if at >= 0 and ends[found[at][1]] >= start else -1)
+    return parents
+
+
+def _jobs_one_held(invocations, owners, parents) -> list[tuple[float, float]]:
+    """UX-1577, Codex on #366: the sorted, disjoint stretches in which the innermost live `-jN` is a `-j1` and an owner
+    descending from that invocation through `parents` is alive; an owner of unknown ancestry descends from none."""
+    if not any(jobs == 1 for _, _, jobs, _ in invocations):
+        return []
+    held: dict[int, list[tuple[float, float]]] = {}
+    for start, end, row in owners:
+        current = parents[row]
+        for _ in range(_ANCESTOR_DEPTH):
+            if current < 0:
+                break
+            held.setdefault(current, []).append((start, end))
+            current = parents[current]
+    out = []
+    for t0, t1, row in _innermost_jobs_one(invocations):
+        reach = t0
+        for a, b in sorted(held.get(row, ())):
+            a, b = max(a, reach), min(b, t1)
+            if b > a:
+                out.append((a, b))
+                reach = b
+    return out
+
+
+def _serial_fields(windows, span: tuple[float, float], processes, owners, jobs_one=()) -> dict:
+    """UX-1358: sampled serial time, its coverage, and observed process concurrency named apart from it; UX-1577: the
+    part of it inside `jobs_one`, `_jobs_one_held`'s stretches."""
     lo, hi = span
     width = hi - lo
     lifetime = math.fsum(end - start for start, end in processes)
@@ -5649,6 +5824,7 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
         "serial_unknown": None,
         "serial_owners": [],
         "observed_process_concurrency_in_serial": None,
+        "serial_wall_under_jobs_one_s": None,
     }
     if sampled <= 0:
         fields["serial_unknown"] = "no CPU samples for this element"
@@ -5667,6 +5843,7 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
         serial_share=serial_s / (sampled - contended),
         serial_owners=_serial_owners(stretches, owners),
         observed_process_concurrency_in_serial=(in_serial / serial_s) if serial_s > 0 else None,
+        serial_wall_under_jobs_one_s=math.fsum(covered(b) - covered(a) for a, b in jobs_one),
     )
     return fields
 
@@ -5691,28 +5868,42 @@ def _union_s(cuts: list[tuple[float, float]]) -> float:
 
 
 class _Runs:
-    """`(start, end, element)` runs sorted by start."""
+    """`(start, end, element)` runs sorted by start, and per power-of-two length class (UX-1571 review) so a query
+    starts at the first run of each class that can still reach its earliest window, not at the trace's first run."""
 
     def __init__(self, runs):
         self.runs = sorted(runs)
+        classes: dict[int, list] = {}
+        for run in self.runs:
+            classes.setdefault(math.frexp(run[1] - run[0])[1], []).append(run)
+        # A run of class `e` is shorter than 2**e, so one starting before `t - 2**e` ends before `t`.
+        self.classes = [(2.0**e, rows, [row[0] for row in rows]) for e, rows in sorted(classes.items())]
 
     def beside_each(self, element: str, windows) -> tuple[list[list[tuple[float, float, str]]], int]:
         """Per window, in `windows`' order, the other elements' runs overlapping it, and the runs visited to find them.
 
-        One sweep: a run joins once its start passes and leaves once a later-starting window starts after its end."""
+        One sweep per length class: a run joins once its start passes and leaves once a later-starting window starts
+        after its end."""
         order = sorted(range(len(windows)), key=lambda i: windows[i][0])
         found: list[list] = [[] for _ in windows]
-        live: list = []
-        nxt, visits = 0, 0
-        for i in order:
-            a, b = windows[i][0], windows[i][1]
-            while nxt < len(self.runs) and self.runs[nxt][0] < b:
-                if self.runs[nxt][2] != element and self.runs[nxt][1] > a:
-                    live.append(self.runs[nxt])
-                nxt, visits = nxt + 1, visits + 1
-            visits += len(live)
-            live = [run for run in live if run[1] > a]
-            found[i] = [run for run in live if run[0] < b]
+        visits = 0
+        if not order:
+            return found, visits
+        first = windows[order[0]][0]
+        for reach, runs, starts in self.classes:
+            live: list = []
+            nxt = bisect.bisect_left(starts, first - reach)
+            for i in order:
+                a, b = windows[i][0], windows[i][1]
+                while nxt < len(runs) and runs[nxt][0] < b:
+                    if runs[nxt][2] != element and runs[nxt][1] > a:
+                        live.append(runs[nxt])
+                    nxt, visits = nxt + 1, visits + 1
+                visits += len(live)
+                live = [run for run in live if run[1] > a]
+                found[i].extend(run for run in live if run[0] < b)
+        for near in found:
+            near.sort()
         return found, visits
 
 
@@ -5736,29 +5927,13 @@ class _ActiveIntervals:
 
 
 def _starved_by_siblings(
-    starved: list[tuple[float, float, float]],
-    others: Optional[Callable[[], _ActiveIntervals]],
-    element: str,
-    reference: float,
+    starved: list[tuple[float, float, float]], active: _ActiveIntervals, element: str, reference: float
 ) -> dict:
     """UX-1397 review: of the starved windows `(t0, t1, cores)`, the part another element was certainly building in, and
-    whose; the part only possibly so is unattributed, and the rest is load outside the build.
-
-    `others` None (no intervals) is a cause unknown: the sibling fields stay None, never read as no sibling. It is
-    called only when a window is starved, so a report with none never builds the index."""
-    fields = {
-        "starved_sibling_wall_s": None,
-        "starved_sibling_lost_s": None,
-        "starved_siblings": [],
-        "starved_unattributed_wall_s": None,
-        "starved_unattributed_lost_s": None,
-    }
-    if others is None:
-        return fields
+    whose; the part only possibly so is unattributed, and the rest is load outside the build."""
     wall, lost, unattributed, unattributed_lost, by_name = 0.0, 0.0, 0.0, 0.0, {}
     certain, maybe = [], []
     if starved:
-        active = others()
         certain, maybe = active.certain.beside_each(element, starved)[0], active.maybe.beside_each(element, starved)[0]
     for (a, b, cores), near, near_maybe in zip(starved, certain, maybe):
         cuts = [(max(a, s), min(b, e), name) for s, e, name in near]
@@ -5781,12 +5956,35 @@ def _starved_by_siblings(
     }
 
 
+def _absent_s(windows, element: str, active: _ActiveIntervals) -> list[float]:
+    """Per window `(t0, t1, ...)`, its seconds in which every other element was certainly absent."""
+    certain = active.certain.beside_each(element, windows)[0]
+    maybe = active.maybe.beside_each(element, windows)[0]
+    return [
+        b - a - _union_s([(max(a, s), min(b, e)) for s, e, _ in (*near, *near_maybe)])
+        for (a, b, *_), near, near_maybe in zip(windows, certain, maybe)
+    ]
+
+
+def _taken(cores: float, idle: Optional[float], host: Optional[float], reference: float) -> bool:
+    """UX-1571 review: other work held the cores a window below `reference` lacked; unsampled idle or host, never."""
+    if idle is None or host is None:
+        return False
+    return host - idle - cores >= max(STARVED_TAKEN_FLOOR, STARVED_TAKEN_SHARE * (reference - cores))
+
+
 def _starved_fields(windows, span: tuple[float, float], element: str, others=None) -> dict:
-    """UX-1397: sampled wall on a host with no core idle below the element's own free-core rate, its cost, and the part
-    of it another element of the trace (`others`: a callable for its `_ActiveIntervals`) was certainly building beside it."""
+    """UX-1397: sampled wall below the element's own rate with no other element building while other work held the
+    cores it lacked, its cost, and the part another element of the trace (`others`: a callable for its
+    `_ActiveIntervals`) was certainly building beside it. UX-1571: the rate is read whatever the host idle."""
     lo, hi = span
-    clipped = [(max(a, lo), min(b, hi), cores, idle) for a, b, cores, idle in windows or () if min(b, hi) > max(a, lo)]
+    clipped = [
+        (max(a, lo), min(b, hi), cores, idle, rest[0] if rest else None)
+        for a, b, cores, idle, *rest in windows or ()
+        if min(b, hi) > max(a, lo)
+    ]
     fields = {
+        "uncontended_reference": STARVED_REFERENCE_KIND,
         "uncontended_cores": None,
         "starved_wall_s": None,
         "starved_lost_s": None,
@@ -5799,24 +5997,28 @@ def _starved_fields(windows, span: tuple[float, float], element: str, others=Non
     }
     if not clipped:
         return fields | {"starved_unknown": "no CPU samples for this element"}
-    free = sorted((cores, b - a) for a, b, cores, idle in clipped if idle is not None and idle >= SERIAL_IDLE_CORES)
+    if others is None:
+        return fields | {"starved_unknown": "no process intervals to tell when no other element was building"}
+    active = others()
+    absent = _absent_s(clipped, element, active)
+    free = sorted((cores, seconds) for (_, _, cores, *_), seconds in zip(clipped, absent) if seconds > 0)
     free_s = sum(w for _, w in free)
     if free_s < STARVED_MIN_FREE_S:
         return fields | {
-            "starved_unknown": f"{free_s:.0f} s sampled with a host core idle, under the "
+            "starved_unknown": f"{free_s:.0f} s sampled with no other element building, under the "
             f"{STARVED_MIN_FREE_S:.0f} s a reference rate needs"
         }
     reference = _weighted_quantile(free, STARVED_REFERENCE_QUANTILE * free_s)
     starved = [
         (a, b, cores)
-        for a, b, cores, idle in clipped
-        if idle is not None and idle < SERIAL_IDLE_CORES and cores < reference
+        for a, b, cores, idle, host in clipped
+        if cores < reference and _taken(cores, idle, host, reference)
     ]
     return fields | {
         "uncontended_cores": reference,
         "starved_wall_s": sum(b - a for a, b, _ in starved),
         "starved_lost_s": sum((b - a) * (1.0 - cores / reference) for a, b, cores in starved),
-        **_starved_by_siblings(starved, others, element, reference),
+        **_starved_by_siblings(starved, active, element, reference),
     }
 
 
@@ -5845,6 +6047,8 @@ def compute_per_element_parallelism(records: list[dict], cpu_windows: Optional[d
 
 _THINLTO_INDEX = "-fthinlto-index="
 _ANCESTOR_DEPTH = 64  # a DTLTO tree is link -> distributor -> backend; the cap only stops a pid cycle
+# UX-1658: DTLTO names a backend's output `<module>.<task>.<link pid>.native.o` (LLVM 22 `LTO.cpp:2299,2365`).
+_DTLTO_LINK_PID_RE = re.compile(r"\.\d+\.(\d+)\.native\.o(?=\s|$)")
 
 
 def _uncovered(start: float, end: float, busy: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -5880,7 +6084,7 @@ class _PerElementParallelism:
         self.work_rows, self.work_at = array.array("q"), array.array("q")
         # Codex on #376: every closed row's start, so a reused pid's parent is the instance alive at a backend's start.
         self.noted_rows, self.noted_starts = array.array("q"), array.array("d")
-        self.backends: list[tuple[int, float, float, int, str]] = []
+        self.backends: list[tuple[int, float, float, int, str, int]] = []  # the last: the link pid its output names
         self.reshaped: dict[str, int] = {}
         self.starts: dict[str, array.array] = {}
         self.ends: dict[str, array.array] = {}
@@ -5889,10 +6093,16 @@ class _PerElementParallelism:
         # UX-1358: every process's span bounds the element; a non-orchestration one can own a serial stretch.
         self.span: dict[str, list[float]] = {}
         # UX-1439: columns - starts, ends and an index into `signatures` - so a shard's partial pickles flat.
-        self.owners: dict[str, tuple[array.array, array.array, array.array]] = {}
+        self.owners: dict[str, tuple[array.array, array.array, array.array, array.array]] = {}
         self.signatures: list[str] = []
         self.signature_ids: dict[str, int] = {}
         self.processes: dict[str, tuple[array.array, array.array]] = {}
+        # UX-1577: each make/ninja `-jN` invocation's start, end, N and process row; owners carry their row too.
+        self.jobs: dict[str, tuple[array.array, array.array, array.array, array.array]] = {}
+        # Codex on #366: each process row's pid, ppid and sandbox (an index into `sandboxes`), for the -j1 ancestry.
+        self.lineage: dict[str, tuple[array.array, array.array, array.array]] = {}
+        self.sandboxes: list[str] = []
+        self.sandbox_ids: dict[str, int] = {}
         # UX-1397 review 3: `(start, reuse instant or None)` of a process with no observed exit.
         self.unexited: dict[str, list[tuple[float, Optional[float]]]] = {}
         self.latest = float("-inf")
@@ -5907,6 +6117,24 @@ class _PerElementParallelism:
             self.signatures.append(signature)
         return found
 
+    def _sandbox_id(self, sandbox: str) -> int:
+        found = self.sandbox_ids.get(sandbox)
+        if found is None:
+            found = self.sandbox_ids[sandbox] = len(self.sandboxes)
+            self.sandboxes.append(sandbox)
+        return found
+
+    def _note_process(self, r, element: str) -> int:
+        """The closed process's row: its span, and the pid, ppid and sandbox its -j1 ancestry is read from."""
+        row = len(self.processes[element][0])
+        self.processes[element][0].append(r["start_ts"])
+        self.processes[element][1].append(r["end_ts"])
+        lineage = self.lineage[element]
+        lineage[0].append(r.get("pid", -1))
+        lineage[1].append(-1 if r.get("ppid") is None else r["ppid"])
+        lineage[2].append(self._sandbox_id(r.get("invocation") or element))
+        return row
+
     def add(self, r, facts: Optional[_CommandFacts] = None):
         if r["open"] or r["end_ts"] is None:
             if r.get("start_ts") is not None:
@@ -5920,13 +6148,14 @@ class _PerElementParallelism:
             self.unclassified[element] = {}
             self.requested[element] = None
             self.span[element] = [r["start_ts"], r["end_ts"]]
-            self.owners[element] = (array.array("d"), array.array("d"), array.array("l"))
+            self.owners[element] = (array.array("d"), array.array("d"), array.array("l"), array.array("q"))
             self.processes[element] = (array.array("d"), array.array("d"))
+            self.jobs[element] = (array.array("d"), array.array("d"), array.array("l"), array.array("q"))
+            self.lineage[element] = (array.array("q"), array.array("q"), array.array("l"))
             self.first[element] = self.clock[0]
         span = self.span[element]
         span[0], span[1] = min(span[0], r["start_ts"]), max(span[1], r["end_ts"])
-        self.processes[element][0].append(r["start_ts"])
-        self.processes[element][1].append(r["end_ts"])
+        row = self._note_process(r, element)
         facts = facts or _CommandFacts(r["cmd"])
         name = facts.binary
         kind = classify_binary(name)
@@ -5936,6 +6165,7 @@ class _PerElementParallelism:
             owners[0].append(r["start_ts"])
             owners[1].append(r["end_ts"])
             owners[2].append(self._signature_id(facts.signature.strip()[:_SERIAL_SIGNATURE_CHARS]))
+            owners[3].append(row)
         if kind == "work":
             self.starts[element].append(r["start_ts"])
             self.ends[element].append(r["end_ts"])
@@ -5952,6 +6182,11 @@ class _PerElementParallelism:
                 # invocations (configure probes, install), and the
                 # real build one is the one that asked for the most.
                 value = int(match.group(1))
+                jobs = self.jobs[element]
+                jobs[0].append(r["start_ts"])
+                jobs[1].append(r["end_ts"])
+                jobs[2].append(value)
+                jobs[3].append(row)
                 current = self.requested[element]
                 self.requested[element] = value if current is None else max(current, value)
 
@@ -5968,7 +6203,9 @@ class _PerElementParallelism:
         if _LLD_RE.fullmatch(name):
             self.lld_rows.add(row)
         elif _THINLTO_INDEX in r["cmd"] and kind != "orchestration":
-            self.backends.append((row, r["start_ts"], r["end_ts"], len(self.owners[element][0]), element))
+            named = _DTLTO_LINK_PID_RE.search(r["cmd"])
+            at = len(self.owners[element][0])
+            self.backends.append((row, r["start_ts"], r["end_ts"], at, element, int(named.group(1)) if named else -1))
 
     def rekey(self, key_of) -> None:
         _rekey(self.first, key_of)
@@ -5976,9 +6213,21 @@ class _PerElementParallelism:
 
     @staticmethod
     def _waiting_on(rows, backend, lld: set, work_by_key: dict, parent: dict):
-        """The work slots of every ancestor alive when a ThinLTO backend started, or None with no `ld.lld` among them."""
-        row, start, _, _, element = backend
-        sandbox, current = rows.rows_sandbox[row], rows.rows_ppid[row]
+        """The work slots of every ancestor alive when a ThinLTO backend started, or None with no `ld.lld` among them.
+
+        UX-1658: a chain broken by an unrecorded (static) distributor is walked again from the link its output names."""
+        index = (lld, work_by_key, parent)
+        slots = _PerElementParallelism._walk(rows, backend, index, rows.rows_ppid[backend[0]], named=False)
+        if slots is None and backend[5] >= 0:
+            slots = _PerElementParallelism._walk(rows, backend, index, backend[5], named=True)
+        return slots
+
+    @staticmethod
+    def _walk(rows, backend, index: tuple, current: int, named: bool):
+        """The slots up from `current`, or None with no `ld.lld`; a `named` walk needs `current` a link alive then."""
+        lld, work_by_key, parent = index
+        row, start, _, _, element, _ = backend
+        sandbox = rows.rows_sandbox[row]
         slots, linked = [], False
         for _ in range(_ANCESTOR_DEPTH):
             if current == rows._NO_PARENT:
@@ -5986,8 +6235,12 @@ class _PerElementParallelism:
             key = rows._key(sandbox, current)
             hit = next((w for w in work_by_key.get(key, ()) if w[4] == element and w[1] <= start <= w[2]), None)
             if hit is None:
+                if named and not slots:
+                    return None  # the named pid is no link alive at the backend's start
                 current = _PerElementParallelism._parent_at(parent, key, start, rows._NO_PARENT)
                 continue
+            if named and not slots and hit[0] not in lld:
+                return None
             slots.append(hit[3])
             linked = linked or hit[0] in lld
             current = rows.rows_ppid[hit[0]]
@@ -6040,17 +6293,18 @@ class _PerElementParallelism:
             slots = self._waiting_on(rows, backend, lld, work_by_key, parent)
             if slots is None:
                 continue
-            _, start, end, owner_at, element = backend
+            _, start, end, owner_at, element, _ = backend
             dropped.setdefault(element, set()).add(owner_at)
             for at in slots:
                 covered.setdefault(element, {}).setdefault(at, []).append((start, end))
         for element, gone in dropped.items():
-            starts, ends, ids = self.owners[element]
+            starts, ends, ids, rows = self.owners[element]
             keep = [i for i in range(len(starts)) if i not in gone]
             self.owners[element] = (
                 array.array("d", (starts[i] for i in keep)),
                 array.array("d", (ends[i] for i in keep)),
                 array.array("l", (ids[i] for i in keep)),
+                array.array("q", (rows[i] for i in keep)),
             )
         self._split(covered)
 
@@ -6069,8 +6323,10 @@ class _PerElementParallelism:
         for element, delta in other.reshaped.items():
             self.reshaped[element] = self.reshaped.get(element, 0) + delta
         ids = array.array("l", map(self._signature_id, other.signatures))
+        boxes = array.array("l", map(self._sandbox_id, other.sandboxes))
         for element in other.starts:
             theirs = other.owners[element]
+            pids, ppids, their_boxes = other.lineage[element]
             if element not in self.starts:
                 self.starts[element] = other.starts[element]
                 self.ends[element] = other.ends[element]
@@ -6078,9 +6334,21 @@ class _PerElementParallelism:
                 self.unclassified[element] = other.unclassified[element]
                 self.requested[element] = other.requested[element]
                 self.processes[element] = other.processes[element]
+                self.jobs[element] = other.jobs[element]
                 self.first[element] = other.first[element]
-                self.owners[element] = (theirs[0], theirs[1], array.array("l", map(ids.__getitem__, theirs[2])))
+                self.owners[element] = (
+                    theirs[0],
+                    theirs[1],
+                    array.array("l", map(ids.__getitem__, theirs[2])),
+                    theirs[3],
+                )
+                self.lineage[element] = (pids, ppids, array.array("l", map(boxes.__getitem__, their_boxes)))
                 continue
+            offset = len(self.processes[element][0])
+            lineage = self.lineage[element]
+            lineage[0].extend(pids)
+            lineage[1].extend(ppids)
+            lineage[2].extend(map(boxes.__getitem__, their_boxes))
             self.starts[element].extend(other.starts[element])
             self.ends[element].extend(other.ends[element])
             span, own = self.span[element], other.span[element]
@@ -6092,10 +6360,15 @@ class _PerElementParallelism:
             self.requested[element] = max(requested, default=None)
             for column, values in zip(self.processes[element], other.processes[element]):
                 column.extend(values)
+            jobs, their_jobs = self.jobs[element], other.jobs[element]
+            for column, values in zip(jobs[:3], their_jobs[:3]):
+                column.extend(values)
+            jobs[3].extend(row + offset for row in their_jobs[3])
             owners = self.owners[element]
             owners[0].extend(theirs[0])
             owners[1].extend(theirs[1])
             owners[2].extend(map(ids.__getitem__, theirs[2]))
+            owners[3].extend(row + offset for row in theirs[3])
             self.first[element] = min(self.first[element], other.first[element])
         _absorb_first(self.unclassified_first, other.unclassified_first)
         for element, lost in other.unexited.items():
@@ -6129,12 +6402,17 @@ class _PerElementParallelism:
             unclassified = self.unclassified[element]
             requested_jobs = self.requested[element]
             profile = _concurrency_profile(work_intervals)
-            starts, ends, ids = self.owners[element]
+            starts, ends, ids, rows = self.owners[element]
+            invocations = list(zip(*self.jobs[element]))
+            parents = (
+                _parent_rows(*self.processes[element], *self.lineage[element]) if 1 in self.jobs[element][2] else []
+            )
             serial = _serial_fields(
                 self.cpu_windows.get(element),
                 (self.span[element][0], self.span[element][1]),
                 list(zip(*self.processes[element])),
                 zip(starts, ends, map(self.signatures.__getitem__, ids)),
+                _jobs_one_held(invocations, zip(starts, ends, rows), parents),
             )
             profiles.append(
                 {
@@ -8371,7 +8649,7 @@ class _ProcessOutcomes:
 
     def add(self, record):
         status = record.get("exit_status")
-        if status is None:
+        if status is None or record.get("end_source") == _REAP_SRC:  # UX-1863: the block is the spine's read
             self.unknown += 1
             return
         if str(status).startswith("signal:"):
@@ -9232,6 +9510,7 @@ class Plane2Fold:
         self.pressure = _ResourcePressure()
         self.outcomes = _ProcessOutcomes(clock)
         self.binary_cost = _BinaryCost(clock)
+        self.subtrees = source_subtree.SubtreeCost()
         self.blocked: Any = _BlockedTime(self.configure)  # a `_BlockedTotals` once `partial` ran
         self.parallelism = _PerElementParallelism(cpu_windows, clock, self.configure)
         self.redundancy = _RedundantOperations(clock)
@@ -9272,6 +9551,7 @@ class Plane2Fold:
         self.pressure.add(record)
         self.outcomes.add(record)
         self.binary_cost.add(record, facts)
+        self.subtrees.add(record, facts.cost_binary)
         self.blocked.add(record, facts)
         self.parallelism.add(record, facts)
         self.redundancy.add(record, facts)
@@ -9282,7 +9562,7 @@ class Plane2Fold:
     #: UX-1439: the accumulators that note a record index beside each key they meet first; all but `coverage`
     #: publish in that order, and it breaks a tie with it. The rest merge by sums and extremes alone.
     _KEYED = ("cpu_time", "configure", "outcomes", "binary_cost", "parallelism", "redundancy", "opens_coverage")
-    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked")
+    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees")
 
     def partial(self, key_of: Optional[Callable[[int], int]] = None) -> "Plane2Fold":
         """UX-1439: this fold as a sandbox shard hands it back.
@@ -9412,6 +9692,8 @@ def _summarize_folded(
         # UX-69: where the time went inside each element, not how many
         # times something ran.
         "binary_cost": fold.binary_cost.finish(blocked=fold.blocked.finish(), unparented=fold.blocked.unparented),
+        # UX-1573: each element's compiler-proper CPU by source subtree, beside the binaries it sums.
+        "compile_cost_by_subtree": fold.subtrees.finish(),
         # UX-32: per-element achieved parallelism - the question this
         # plane exists to answer. See compute_per_element_parallelism.
         "per_element_parallelism": fold.parallelism.finish(),
@@ -10586,6 +10868,8 @@ def _cpu_samples_path(args) -> str:
     contract (`capture-layout/v1`), and these samples are an
     intermediate the report reduces and no reader opens.
     """
+    if getattr(args, "cpu_samples", None):
+        return args.cpu_samples  # UX-1681: kept where asked, so `report` can re-derive the CPU windows
     return os.path.join(
         scratch_mkdtemp(getattr(args, "project_dir", None) or "", "cpu-samples-"),
         "element-cpu-samples.jsonl",
@@ -11263,6 +11547,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     run_parser.add_argument("project_dir", help="cwd for the wrapped command (the BuildStream project directory)")
     run_parser.add_argument("output", help="Path to write the JSON report to")
     run_parser.add_argument("--raw-log", help="Keep the raw trace log at PATH.")
+    # UX-1681: the capture workflow's flag; `cli.md` names it, the nested help's 72-line budget does not.
+    run_parser.add_argument("--cpu-samples", metavar="PATH", help=argparse.SUPPRESS)
     run_parser.add_argument(
         "--host-samples",
         metavar="PATH",
@@ -11336,7 +11622,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--jobserver-auth",
         choices=("fd", "fifo", "auto"),
         default="auto",
-        help="UX-876: make's --jobserver-auth style; auto resolves to fd (GNU Make >= 4.2); fifo is opt-in.",
+        help="UX-876: make's --jobserver-auth style; auto resolves to fd (fifo for make >= 4.4); fifo is opt-in.",
     )
     run_parser.add_argument(
         "--jobserver-pool",
@@ -11398,6 +11684,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     report_parser.add_argument(
         "--element-logs", metavar="DIR", help="UX-1399: BuildStream's log directory, for the commands key"
     )
+    report_parser.add_argument("--cpu-samples", metavar="PATH", help="UX-1681: the samples `run --cpu-samples` kept")
 
     # UX-105 item 3: the census, standalone. It reads files on disk and
     # runs nothing, so it answers "what can Plane 2 not see here?"
@@ -11458,6 +11745,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.command == "run":
+        global last_interrupt_status
+        last_interrupt_status = None
         cmd = args.cmd
         if cmd and cmd[0] == "--":
             cmd = cmd[1:]
@@ -11509,6 +11798,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         jobserver_auth = jobserver_auth_style(args.jobserver_auth) if args.jobserver else None
         os.environ["BST_TRACE_JOBSERVER_SUBPOOL"] = getattr(args, "jobserver_subpool", "adaptive")  # UX-1543
         os.environ["BST_TRACE_JOBSERVER_LTO"] = getattr(args, "jobserver_lto", "pin")  # UX-1652
+        os.environ["BST_TRACE_JOBSERVER_AUTH_REQUESTED"] = args.jobserver_auth  # UX-1862: the shim's `auto` gate
         # UX-858: resolved once, here too - the FIFO's seed, the report,
         # and the fixed-mode fallback pool bounds all read this one value.
         jobserver_seed = (
@@ -11854,12 +12144,17 @@ def main(argv: Optional[list[str]] = None) -> int:
                 saved["static_census"] = census_project(args.project_dir, elements)
         print(json.dumps(saved, indent=2) if args.json else _format_text(saved))
         return 0
+    if args.cpu_samples and not os.path.isfile(args.cpu_samples):
+        # UX-1681: a mistyped path would drop the CPU windows with no word, unlike the in-job report.
+        print(f"Error: CPU samples not found: {args.cpu_samples}", file=sys.stderr)
+        return 1
     try:
         report = load_and_summarize(
             args.path,
             project_dir=args.project_dir,
             invocation_log_path=args.invocations,
             plane1_log_path=args.plane1_log,
+            cpu_samples_path=args.cpu_samples,
             element_logs_dir=args.element_logs,
         )
     except (FileNotFoundError, TraceError) as e:

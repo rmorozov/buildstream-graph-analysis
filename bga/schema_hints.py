@@ -53,7 +53,7 @@ ROLES = ("element",)
 # a second list of verdict kinds living in JavaScript is a vocabulary
 # waiting to diverge from this one.
 MARKERS = "bga:markers"
-MARKER_SHAPES = ("circle", "circle-open", "triangle-up", "triangle-down", "diamond", "square")
+MARKER_SHAPES = ("circle", "circle-open", "triangle-up", "triangle-down", "diamond", "square", "square-open")
 # `within_observed_range` reuses the circle, opened: it is the "the set
 # cannot support the claim" answer - an undecided no-change rather than
 # a fourth direction - and the shape should say so.
@@ -64,6 +64,7 @@ VERDICT_MARKERS = {
     "within_observed_range": "circle-open",
     "not_comparable": "diamond",
     "different_work": "square",
+    "host_speed": "square-open",
 }
 # UX-346: **where a value's sentence lives.** `UX-220` gave every
 # declared quantity a sentence and `UX-201` sourced it from here, so it
@@ -304,6 +305,7 @@ VERDICT_KINDS = (
     "within_observed_range",
     "not_comparable",
     "different_work",
+    "host_speed",
 )
 
 # What "better" means for a signed delta, so a viewer can colour it

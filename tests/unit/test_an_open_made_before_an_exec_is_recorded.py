@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
         close(open(argv[4], O_RDONLY));
         return 0;
     }
-    if (!strcmp(mode, "fork")) { /* each child exits, its destructor writing this window under this pid */
+    if (!strcmp(mode, "fork")) { /* each child exits having opened nothing: only this process writes its window */
         for (int i = 0; i < 5; i++) {
             if (fork() == 0)
                 exit(0);
@@ -234,7 +234,7 @@ def test_a_fork_childs_copy_of_the_window_counts_once(built, tmp_path):
     out = _traced(hook, log, [wrapper, "fork", str(log), canary])
     pid = re.match(r"pid=(\d+)\n", out).group(1)
 
-    assert sum(int(b[0]) == int(pid) for b in _blocks(log)) == 6, "five children wrote their copy, the parent its own"
+    assert sum(int(b[0]) == int(pid) for b in _blocks(log)) == 1, "a child that opens nothing writes no copy (UX-1788)"
     assert tracer.parse_open_records(log.read_text())["w.bst"]["relative_by_pid"][pid] == 1
 
 

@@ -1305,6 +1305,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 206 | breaker | unknown | round 206 breaker, run 4 of 4 | 247138 | 11 | 508 s | unknown | findings in round 206 `## Breaker` | — |
 | 206 | implementer | unknown | UX-1854 implementer | 86225 | 14 | 762 s | unknown | `UX-1854` closed | — |
 | 206 | verifier | unknown | UX-1857 verifier | 42263 | 14 | 247 s | unknown | pass; see `UX-1857` | — |
+| 207 | session | opus-5-5 | UX-1904..UX-1908 the workflow review and its rules, written by the session | 327k | 140 | 42.3 m | $10.40 | complete; five rows closed, every mutation red | the review's own reading (ledger census, 64 Found by lines) cost more than the rows; priced mid-session, before the gate |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1317,7 +1318,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand two hundred and eighty-three rows already say: a researcher that reads a document
+What the one thousand two hundred and eighty-four rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

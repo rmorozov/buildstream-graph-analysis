@@ -26,7 +26,11 @@ another vendor. It does not replace the push gate, CI, the Claude
 
 Each Codex finding is answered like a `verifier` hold: fixed with a
 regression guard, or declined with evidence, in the owning task file,
-and a reply in the finding's thread links that answer. The `closer`
+and a reply in the finding's thread links that answer. A fix in systems
+code names, in its commit body, the invariant it restores (`Restores:
+vault + proxies + held = pool`) and what that costs elsewhere, and the
+`breaker` reads it against that invariant (`UX-1907`): round 202's three
+drain fixes each answered their finding and booked a give-back as surplus. The `closer`
 pastes `dev_codex_status.py`'s output into the round document. Exit 0 is
 the hand-off to the owner; exit 1 names each open finding or unreviewed
 code change.

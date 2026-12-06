@@ -87,5 +87,5 @@ def test_a_40000_word_makeflags_assignment_is_rewritten_in_linear_time(shell):
 
     small, _ = assignment(10000)
     took, found = assignment(40000)
-    assert found == "8|MAKEFLAGS=-", (took, found)
+    assert found == "8|MAKEFLAGS=-k", (took, found)
     assert took < 8 * max(small, 0.05), (small, took)

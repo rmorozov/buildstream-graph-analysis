@@ -8,7 +8,10 @@
 
 `make 'MAKEFLAGS=-j$(N)' N=8` under a pool of 4 peaks 8 (make 4.4.1, 3/3), on main `b05a49b2` and on round 203's
 head alike; `GNUMAKEFLAGS=-j$(N) N=8` and `MAKEFLAGS!=echo -j8` the same. The wrapper cannot read the value, so it
-cannot drop its -j, and make reads the expansion's -j over the pool's auth and runs a pool of its own.
+cannot drop its -j, and make reads the expansion's -j over the pool's auth and runs a pool of its own. An option's
+`-j3` beside it does not help, because relayed at 3, make still reads 8 (main 8 too; UX-1847). An unread name is the
+same shape: with `-j3 'MAKE$(E)FLAGS=-j8'`, the relay's make expands the name and resets to 8 (breaker pass 3, M1;
+main the same).
 
 ## Decomposition
 
@@ -23,7 +26,7 @@ An unread (GNU)MAKEFLAGS value never yields a make wider than the pool.
 
 ## Out of Scope
 
-An option's -j beside it (`UX-1847`: make keeps its own -jN).
+A literal -j in an unread `=` value (`-k$(E) -j8`): it is read and dropped (UX-1847).
 
 ## Acceptance Test
 

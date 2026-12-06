@@ -86,6 +86,8 @@ task file, which is the only place it ever lived twice.
 | UX-1844 | [an emptied MAKEFLAGS override hides the pool's auth from sub-makes](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1846 | [an eval option carries a MAKEFLAGS width the scan never reads](UX-1846-an-eval-option-carries-a-makeflags-width-the-scan-never-reads.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1848 | [a MAKEFLAGS value make expands to a width escapes the pool](UX-1848-a-makeflags-value-make-expands-to-a-width-escapes-the-pool.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1849 | [a -j1 beside a MAKEFLAGS append is no pin](UX-1849-a-j1-beside-a-makeflags-append-is-no-pin.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1850 | [a width past the relay's cap execs make untouched, and make hangs](UX-1850-a-width-past-the-relays-cap-execs-make-untouched-and-make-hangs.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1860 | [a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes](UX-1860-a-process-that-leaves-by-exit-writes-no-end.md) | capture | Medium | R1, R2 | 🔴 Not Started |
 | UX-1861 | [a wrapper's record never closes once it execs the static `bga-token`](UX-1861-a-wrappers-record-never-closes-once-it-execs-bga-token.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1862 | [under the default `fd` auth a wrapped link in a non-`+` recipe runs on the implicit token](UX-1862-under-fd-auth-a-wrapped-link-runs-on-the-implicit-token.md) | capture | High | R5, R1 | 🔴 Not Started |

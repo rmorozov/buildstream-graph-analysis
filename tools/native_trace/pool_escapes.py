@@ -130,7 +130,7 @@ def _cluster(rest: str, following: str, at: int, found: str):
 #: GNUMAKEFLAGS; `!=` runs a shell, unread here). `\s` under re.A is C's isspace;
 #: after the name only a blank opens such a run.
 _ASSIGNED = re.compile(r"\s*((?:GNU)?MAKEFLAGS)(?:[ \t]\s*)?(:::=|::=|:=|\+=|\?=|!=|=)\s*(.*)", re.S | re.A)
-#: `_assignment`'s answer for an assignment make expands or runs (UX-1711): a width it may hold is unknown.
+#: `_assignment`'s and `jobs_word`'s answer for an assignment make expands or runs (UX-1711): its width is unknown.
 UNREAD = "?"
 
 
@@ -144,9 +144,11 @@ def _assignment(word: str):
         return None
     if hit[2] == "!=":
         return UNREAD
+    words = [w for w in re.split("[ \t]+", hit[3]) if w]
     if re.search(r"[$\\\\]", hit[3]):
-        return hit[1], hit[2], UNREAD  # unread only where it sets anything (UX-1845)
-    return hit[1], hit[2], [w for w in re.split("[ \t]+", hit[3]) if w]
+        # Unread only where it sets anything (UX-1845); a literal -j still read, but an append kept as written.
+        return hit[1], hit[2], UNREAD if hit[2] == "+=" else [*words, UNREAD]
+    return hit[1], hit[2], words
 
 
 def jobs_word(args: list, inherited: bool = True) -> str:
@@ -156,8 +158,8 @@ def jobs_word(args: list, inherited: bool = True) -> str:
     2^64-1); one make refuses (empty, 0, no number) ends the read, as written. With no option's -j, a command-line
     MAKEFLAGS assignment's, else GNUMAKEFLAGS' (UX-1632, UX-1710): each value split on blanks, a fold's first word with
     no `-` and no `=` read as `-word`, `+=` reading on from the words before it (from `inherited` flags for MAKEFLAGS),
-    a refused -j skipped, GNUMAKEFLAGS' `?=` read as setting it. Fail closed: with no width read, the last a dropped
-    -j left its fold at; with one `_assignment` cannot read and no option's -j, never '' or 1 but `unlimited`."""
+    a refused -j skipped, GNUMAKEFLAGS' `?=` read as setting it; with no width read, the last a dropped -j left its
+    fold at. One `_assignment` cannot read makes '' `UNREAD`: unknown, never an escape."""
     found, refused, assigned = _read(args, True)
     if refused:
         return found
@@ -172,6 +174,8 @@ def jobs_word(args: list, inherited: bool = True) -> str:
         if value == UNREAD:
             unread = True
             continue
+        if value and value[-1] == UNREAD:
+            unread, value = True, value[:-1]
         fold = folds[name]
         if fold is None:
             fold = ["-k"] if inherited and name == "MAKEFLAGS" else []  # a word the inherited flags hold
@@ -185,7 +189,7 @@ def jobs_word(args: list, inherited: bool = True) -> str:
             dropped = _read(folds[name], False)[0] or dropped
     reads = [_read(fold, False)[0] for fold in folds.values() if fold is not None]
     result = found or next((read for read in reads if read), "") or dropped
-    return UNLIMITED if unread and not found and result in ("", "1") else result
+    return UNREAD if unread and not result else result
 
 
 def _read(args: list, refusal_ends: bool):

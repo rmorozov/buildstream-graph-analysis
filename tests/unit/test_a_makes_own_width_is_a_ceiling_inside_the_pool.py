@@ -552,6 +552,9 @@ ASSIGNED = {
     ("-I$(x)=y", "-j3"): ("3", "[-I$(x)=y]"),
     ("GNUMAKEFLAGS=-j4 t X=y",): ("4", "[GNUMAKEFLAGS=- t X=y]"),
     ("MAKEFLAGS=-j4 n V=1",): ("4", "[MAKEFLAGS=- n V=1]"),
+    # Pass 3 (M3): a `?=` make may not set (4.3) is no word before: the lone `-` still leads; an unread value's -j drops.
+    ("GNUMAKEFLAGS?=x", "GNUMAKEFLAGS+=-j2 t"): ("2", "[GNUMAKEFLAGS?=x][GNUMAKEFLAGS+=- t]"),
+    ("MAKEFLAGS=-k$(E) -j8",): ("8", "[MAKEFLAGS=-k$(E)]"),
     ("MAKEFLAGS=-j8", "GNUMAKEFLAGS=", "GNUMAKEFLAGS?=-j$(N)", "N=16"): (
         "8",
         "[MAKEFLAGS=][GNUMAKEFLAGS=][GNUMAKEFLAGS?=-j$(N)][N=16]",
@@ -590,7 +593,9 @@ UNREAD = {
     ("-j3", "MAKEFLAGS=-j$(N)", "N=8"): "3",
     ("-j3", "MAKEFLAGS=-j\\8"): "3",
     ("-j1", "A$(B)=1"): "1",
-    ("MAKEFLAGS=-j1", "A$(B)=1"): "unlimited",
+    ("MAKEFLAGS=-j1", "A$(B)=1"): "1",
+    ("MAKEFLAGS=-k$(E) -j8",): "8",
+    ("MAKEFLAGS=-k$(E) -j", "A=1"): ("unlimited", "unlimited"),
     ("MAKEFLAGS=-j4", "A$(B)=1"): "4",
     # N1: make's -l eats a next word led by a digit or `.`, which then reads as an unread assignment.
     ("-j8", "-l", "999$(X)=y"): "8",
@@ -603,9 +608,12 @@ UNREAD = {
 def test_an_assignment_make_expands_or_runs_is_named_and_relayed(shell, args):
     script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; printf "%s|%s" "$bga_mw" "$bga_unread"'
     out = subprocess.run([shell, "-uc", script, "make", *args], capture_output=True, text=True, env=UNDER_A_POOL)
-    assert out.returncode == 0 and out.stdout.startswith(f"{UNREAD[args]}|"), out
+    # The classifier leaves the pool's fallback unknown: an unread word alone proves no escape (Codex on #392).
+    fallback = pool_escapes.UNREAD if UNREAD[args] == "unlimited" else UNREAD[args]
+    wrapper, classed = UNREAD[args] if isinstance(UNREAD[args], tuple) else (UNREAD[args], fallback)
+    assert out.returncode == 0 and out.stdout.startswith(f"{wrapper}|"), out
     assert out.stdout.split("|", 1)[1] in args, out
-    assert pool_escapes.jobs_word(list(args)) == UNREAD[args], "the classifier reads what the wrapper does"
+    assert pool_escapes.jobs_word(list(args)) == classed, "the classifier reads what the wrapper relays at"
 
 
 #: Breaker, round 203: make 4.4.1 segfaults when every MAKEFLAGS assignment left is `?=` or an empty `+=`.
@@ -691,7 +699,8 @@ def test_an_assignment_the_wrapper_cannot_read_is_named_and_kept_inside_the_pool
     """Steward's breaker, pass 2: an unread word exec'd make untouched, `-j8 -l '999$(X)=y'` at 8 under a pool of 4."""
     peak, vault, rows, stderr = _build(tmp_path, helper, make44, [*args, "all"], acquire_ms=50)
     unread = next(a for a in args if "=" in a and a != "J=-k")
-    assert f"'{unread}' is an assignment make expands or runs: relayed at -j" in stderr, stderr
+    how = "relayed at -j" if args[0].startswith("-j") else "run on the pool's auth"
+    assert f"'{unread}' is an assignment make expands or runs: {how}" in stderr, stderr
     assert 0 < peak <= 4, f"{peak} at once under a pool of 4 with {args}"
     assert "forced in submake" not in stderr, stderr
     if args[0].startswith("-j"):
@@ -700,16 +709,29 @@ def test_an_assignment_the_wrapper_cannot_read_is_named_and_kept_inside_the_pool
         assert _relayed(rows) == [] and len(vault) == len(SEED), (rows, vault)
 
 
-@pytest.mark.parametrize(
-    "args",
-    [["-j3", "MAKEFLAGS=-j$(N)", "N=8"], ["-j3", "GNUMAKEFLAGS=-j$(N)", "N=8"], ["-j3", "MAKEFLAGS!=echo -j8"]],
-    ids=repr,
-)
-def test_an_options_width_beside_an_unread_makeflags_value_stays_in_the_argv(tmp_path, helper, make44, args):
-    """UX-1847: relayed, the option's -j3 was dropped and make read the value's -j8 over the relay: peak 8 under 4."""
+#: Breaker pass 3 on the UX-1847 exec: (args, peak bound, relay width or None, the notice's tail).
+BESIDE_UNREAD = {
+    ("-j8", "MAKEFLAGS=$(E)"): (4, 8, "relayed at -j8"),
+    ("-j8", "GNUMAKEFLAGS=$(E)"): (4, 8, "relayed at -j8"),
+    ("-j8", "MAKEFLAGS!=echo"): (4, 8, "relayed at -j8"),
+    ("-j3", "MAKEFLAGS+=$(E)"): (3, 3, "relayed at -j3"),
+    ("MAKEFLAGS=-k$(E) -j8",): (4, 8, "relayed at -j8"),
+    ("MAKEFLAGS=-j1", "A$(B)=1"): (1, None, "run serial"),
+}
+
+
+@pytest.mark.parametrize("args", BESIDE_UNREAD, ids=repr)
+def test_a_width_beside_an_unread_word_is_relayed_and_a_pin_stays_serial(tmp_path, helper, make44, args):
+    """Steward's breaker, pass 3: kept in the argv, `-j8` beside `MAKEFLAGS=$(E)` reset make to 8 under 4 (main 4)."""
+    bound, relay, how = BESIDE_UNREAD[args]
     peak, vault, rows, stderr = _build(tmp_path, helper, make44, [*args, "all"], acquire_ms=50)
-    assert f"'{args[1]}' is an assignment make expands or runs: make keeps its own -j3" in stderr, stderr
-    assert 0 < peak <= 3 and _relayed(rows) == [], (peak, rows)
+    unread = next(a for a in args if "$" in a or "!=" in a)
+    assert f"'{unread}' is an assignment make expands or runs: {how}\n" in stderr, stderr
+    assert 0 < peak <= bound, f"{peak} at once with {args}"
+    if relay:
+        _balanced(rows, vault, relay)
+    else:
+        assert _relayed(rows) == [], rows
 
 
 def test_a_closed_stderr_does_not_stop_the_build(tmp_path, helper, make44):
@@ -748,7 +770,7 @@ def test_the_unread_notice_names_the_word_as_written(tmp_path, helper, make44):
     )
     for extra in [*fds, fd]:
         os.close(extra)
-    assert "bga: make: 'V\\cX\\n=1' is an assignment make expands or runs: relayed at -junlimited\n" in proc.stderr, (
+    assert "bga: make: 'V\\cX\\n=1' is an assignment make expands or runs: run on the pool's auth\n" in proc.stderr, (
         proc
     )
 

@@ -8,7 +8,7 @@ answered in its own commit.
 ```text
 closed        UX-1710 UX-1711 UX-1712 UX-1713 UX-1714 (five rows)
 open          none of this lane's
-filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1848 (UX-1845, UX-1847 filed and closed)
+filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1848 UX-1849 UX-1850 (UX-1845, UX-1847 filed and closed)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -51,8 +51,9 @@ The breaker ran four passes on this lane's diff. Each pass's findings were answe
 - The steward's breaker on the catch-up, pass 1 on `7e737b80` and pass 2 on `b2c9285d` (its own thread's reports):
   pass 2 found each spelling-level answer reopened a shape (N1-N7). At the steward's request the scan now fails
   closed: an unread word relays, a dropped -j relays where the fold reads none, GNUMAKEFLAGS is never read as set
-  before, and no `--help` probe runs. `UX-1845`, `UX-1847` closed (the steward kept an option's -j beside an
-  unread MAKEFLAGS value); `UX-1846`, `UX-1848` filed.
+  before, and no `--help` probe runs. Pass 3 on `1c80b198` found that keeping an option's -j beside an unread value
+  (`UX-1847`'s first answer) is itself an escape (H1-H3): only a refused -j now execs untouched, every other width
+  relays, and -j1 stays serial. `UX-1845`, `UX-1847` closed; `UX-1846`, `UX-1848`, `UX-1849`, `UX-1850` filed.
 
 ## Verifiers
 
@@ -68,6 +69,8 @@ any model or effort read them. The breaker passes above are the round's only ind
 - `UX-1844` - an emptied `MAKEFLAGS` override hides the pool's auth from sub-makes.
 - `UX-1846` - an eval option carries a MAKEFLAGS width the scan never reads.
 - `UX-1848` - a MAKEFLAGS value make expands to a width escapes the pool (main too).
+- `UX-1849` - a `-j1` beside a MAKEFLAGS append is no pin (main too).
+- `UX-1850` - a width past the relay's 999999 execs make untouched, and make hangs (main too).
 
 ## Agents
 

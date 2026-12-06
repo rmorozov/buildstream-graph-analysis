@@ -59,7 +59,8 @@ MAKEFLAGS=-j$(N) N=8 / MAKE$(E)FLAGS=-j8 / MAKEFLAGS=-j\8 / MAKEFLAGS=-k\ -j8   
 An assignment whose name holds `$` or `\`, or a MAKEFLAGS/GNUMAKEFLAGS value that does, or a `!=` on either, sets
 `bga_unread`, and the wrapper says `'<word>' is an assignment make expands or runs: relayed at -j<N>`. Since the
 steward's pass 2 it fails closed: N is the width read, or `unlimited` (make joins the pool) where that is none or 1
-and no option's -j1 proves serial; never an untouched exec. `jobs_word` answers the same N.
+and no option's -j1 proves serial; never an untouched exec. `jobs_word` answers N, but `UNREAD` for that
+fallback: an unread word alone proves no escape (Codex on #392, comment 4813833671).
 
 ```text
 the five spellings and -j3 beside one, make 4.4.1, FIFO pool of 4: each named on stderr, no relay row, vault whole
@@ -89,13 +90,14 @@ read it as unread and exec'd make untouched. Now relayed at 8. The trade, measur
 ```text
 args                                b2c9285d (untouched)          now (relayed)
 -j8 -l 999$(X)=y                    peak 8                        peak 4, relay rows 6
--j3 MAKEFLAGS=-j$(N) N=8            peak 3, own pool (forced)     peak 3 again: UX-1847 keeps -j3
+-j3 MAKEFLAGS=-j$(N) N=8            peak 3, own pool (forced)     peak 8, relayed at 3 - UX-1848 (main 8)
 MAKEFLAGS=-j$(N) N=8                peak 8                        peak 8 - UX-1848 (main too)
 MAKEFLAGS=-j4 A$(B)=1               peak 4, own pool              peak 4, relay rows 6
 ```
 
 Undone: untouched exec on unread, 5 of `kept_inside_the_pool`; the `unlimited` fallback, 18 of `expands_or_runs`
-(shell and `jobs_word` each).
+(shell and `jobs_word` each). Pass 3 (1c80b198): a -j1 read stays serial, an unread `=` value's literal -j is read and
+dropped, an unread append is kept verbatim, the lone `-` leads past a `?=` make may not set (M2-M4, `UX-1847`).
 
 ### Deviation from the Required Fix
 

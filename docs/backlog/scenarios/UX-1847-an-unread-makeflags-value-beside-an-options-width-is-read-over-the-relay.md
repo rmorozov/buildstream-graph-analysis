@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203, the fail-closed answer to the steward's breaker pass 2 on b2c9285d (UX-1711's Outcome) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py` (`test_an_options_width_beside_an_unread_makeflags_value_stays_in_the_argv`)
+**Guard:** `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py` (`test_a_width_beside_an_unread_word_is_relayed_and_a_pin_stays_serial`)
 
 ## Motivation
 
@@ -34,24 +34,31 @@ Mutation: the fix undone (red).
 
 ## Outcome (round 203, 2026-12-05) — 🟢 Done
 
-An unread MAKEFLAGS/GNUMAKEFLAGS value (`$`, `\`, `!=`) beside a numeric option `-jN` now execs make with the
-option kept (option beats assignment, UX-1632), named on stderr as `make keeps its own -jN`; any other unread word
-still relays (steward's call on the fail-closed head). A bare `-j` is not kept: it relays at the pool's width.
+Answered by reverting the change it first got, because that answer was itself an escape. `7c077604` kept an option's
+`-jN` in make's argv beside an unread (GNU)MAKEFLAGS value. The steward's breaker pass 3, run on `1c80b198`, found
+that a make given `-jN` beside an auth always resets, whatever N is. It measured, against main `b05a49b2`:
+`-j8 'MAKEFLAGS=$(E)'` peaks 8 (main 4); `-j3 'MAKEFLAGS+=$(E)'` reaches 16 of 16 jobs (the `+=` re-reads the auth as
+`-2,-2`); two sibling `-j3` sub-makes reach 6. The steward's rule replaces it: no untouched exec except a `-j` value
+make refuses; every other width relays, and `-j1` stays serial.
 
 ```text
-_build, make 4.4.1, pool of 4, x3 each      main b05a49b2       f9e9f32e        now
--j3 MAKEFLAGS=-j$(N) N=8                    peak 8, relay 2     peak 8          peak 3, no relay (forced)
-MAKEFLAGS=-j$(N) N=8                        peak 8              peak 8          peak 8 - UX-1848
-GNUMAKEFLAGS=-j$(N) N=8                     peak 8              peak 8          peak 8 - UX-1848
-MAKEFLAGS!=echo -j8                         peak 8              peak 8          peak 8 - UX-1848
+_build, make 4.4.1, pool of 4               main b05a49b2   7c077604        now
+-j8 MAKEFLAGS=$(E)                          4               8               4, relayed at 8
+-j3 MAKEFLAGS+=$(E)                         3               16              3, relayed at 3
+MAKEFLAGS=-k$(E) -j8                        4               8               4, relayed at 8 (the literal -j8 dropped)
+MAKEFLAGS=-j1 A$(B)=1                       1               4               1, serial
+-j3 MAKEFLAGS=-j$(N) N=8                    8               3               8 - UX-1848
 ```
+
+The guard is `test_a_width_beside_an_unread_word_is_relayed_and_a_pin_stays_serial`.
 
 | # | mutation | reddened |
 |---|---|---|
-| 1 | the kept exec dropped | 3 of 3 `stays_in_the_argv` |
-| 2 | the value branch's `bga_unmf=1` dropped | 2 of 3 |
-| 3 | the `!=` branch's `bga_unmf=1` dropped | 1 of 3 |
+| 1 | the kept exec restored | 4 of 6 `beside_an_unread` |
+| 2 | a read -j1 widened to `unlimited` | 3 of `beside_an_unread or expands_or_runs` |
+| 3 | an unread `=` value left unread (shell; `jobs_word`) | 3 of `read_and_dropped or beside_an_unread`; 2 |
 
 ### Deviation from the Required Fix
 
-The width is `N` inside make's own pool, not inside the relay's: contained only while `N` is at most the pool's.
+The Required Fix is not met for `-j3 MAKEFLAGS=-j$(N)`. That shape is the same as `UX-1848`'s: the width exists only
+after make expands the value. It is carried there, with main's 8.

@@ -1109,7 +1109,7 @@ bga_make_walk() {
     bga_ifs_back
     set "$bga_glob"
     bga_emit=$1 bga_mw= bga_want= i=0 bga_fw= bga_fwant= bga_fend= bga_fset= bga_fn=$bga_base bga_rn=$bga_base
-    bga_hw= bga_hwant= bga_hend= bga_hset= bga_hn=0 bga_hrn=0 bga_unread= bga_unmf= bga_anyw=
+    bga_hw= bga_hwant= bga_hend= bga_hset= bga_hn=0 bga_hrn=0 bga_unread= bga_anyw=
     shift
     for arg do
         i=$((i + 1))
@@ -1145,8 +1145,8 @@ bga_make_walk() {
     fi
     # Fail closed: a -j dropped from any assignment is relayed even where the fold reads none.
     if [ -z "$bga_mw" ]; then bga_mw=$bga_anyw; fi
-    # UX-1711: an assignment make expands or runs may hold a -j; only an option's -j1 still proves make serial.
-    if [ -n "$bga_unread" ] && [ -z "$bga_opt" ]; then case $bga_mw in '' | 1) bga_mw=unlimited ;; esac; fi
+    # UX-1711: an assignment make expands or runs may hold a -j: with none read, make runs on the pool's auth.
+    if [ -n "$bga_unread" ] && [ -z "$bga_mw" ]; then bga_mw=unlimited; fi
     return 0
 }
 
@@ -1200,14 +1200,15 @@ bga_make_mf() {
         :=*) bga_op=:= ;;
         ::=*) bga_op=::= ;;
         :::=*) bga_op=:::= ;;
-        !=*) bga_unread=${bga_unread:-$1} bga_unmf=1; return 0 ;;
+        !=*) bga_unread=${bga_unread:-$1}; return 0 ;;
         # Fail closed: GNUMAKEFLAGS' `?=` is read as setting it, whatever the environment, make or an earlier word.
         \?=*) [ "$bga_nm" = GNUMAKEFLAGS ] || return 0; bga_op='?=' ;;
         *) return 0 ;;
     esac
     bga_r=${bga_r#"$bga_op"}
     bga_r=${bga_r#"${bga_r%%[![:space:]]*}"}
-    case $bga_r in *[\$\\]*) bga_unread=${bga_unread:-$1} bga_unmf=1; return 0 ;; esac
+    # An unread value is still read for its literal -j (`-k$(E) -j8`), but an append's words stay as written.
+    case $bga_op:$bga_r in +=:*[\$\\]*) bga_unread=${bga_unread:-$1}; return 0 ;; *[\$\\]*) bga_unread=${bga_unread:-$1} ;; esac
     if [ "$bga_nm" = GNUMAKEFLAGS ]; then bga_fold_swap; fi
     bga_s1=$bga_mw bga_s2=$bga_want bga_s3=$i bga_s4=$1 bga_s5=$2
     if [ "$bga_op" != += ]; then bga_fw= bga_fwant= bga_fend= bga_fn=0 bga_rn=0; fi
@@ -1247,8 +1248,9 @@ bga_make_mf() {
     bga_kept=$bga_bo
     bga_fwant=$bga_want
     if [ -n "$bga_drop" ]; then if [ "$bga_fwant" = j ]; then bga_anyw=unlimited; else bga_anyw=${bga_fw:-$bga_anyw}; fi; fi
-    # A -j dropped from the front would make the next word first, read as switches (`-j8 n` as `-n`): a lone `-` leads.
-    case ${bga_rn:-0}:${bga_kept%%[ 	]*} in 0:-* | 0:*=* | 0:) ;; 0:*) bga_drop=1 bga_kept="- $bga_kept" ;; esac
+    # A -j dropped from the front would make the next word first, read as switches (`-j8 n` as `-n`): a lone `-` leads,
+    # also past words before it, which make may not have set (4.3's `GNUMAKEFLAGS?=`).
+    case $bga_drop/${bga_rn:-0}:${bga_kept%%[ 	]*} in *:-* | *:*=* | *:) ;; /0:* | 1/*) bga_drop=1 bga_kept="- $bga_kept" ;; esac
     if [ -n "$bga_kept" ]; then bga_rn=$((${bga_rn:-0} + 1)); fi
     if [ -n "$bga_drop" ]; then eval "bga_mfa_$bga_s5=\"\$bga_nm\$bga_op\$bga_kept\""; else eval "bga_mfa_$bga_s5=\$bga_s4"; fi
     bga_mw=$bga_s1 bga_want=$bga_s2 i=$bga_s3 bga_do=a
@@ -1446,12 +1448,10 @@ bga_run_make() {
     if [ -z "$auth" ] || [ "$bga_mode" = off ] || ! bga_trusted "$auth"; then bga_make_exec "$@"; fi
     # A value make refuses (`-j0`): make stops on it itself.
     if ! bga_make_scan "$@"; then bga_make_exec "$@"; fi
-    # UX-1847: an option's -j beats an unread (GNU)MAKEFLAGS value's, but only while it stays in the argv.
-    bga_how="relayed at -j$bga_mw" bga_keepj=
-    case $bga_unmf:$bga_opt in 1:[1-9]*) bga_keepj=1 bga_how="make keeps its own -j$bga_opt" ;; esac
+    # UX-1847: never an untouched exec beside a word make reads itself, but -j1 stays a pin.
+    case $bga_mw in unlimited) bga_how="run on the pool's auth" ;; 1) bga_how="run serial" ;; *) bga_how="relayed at -j$bga_mw" ;; esac
     # A subshell takes a SIGPIPE from a closed stderr, not the wrapper; printf reads no escape in the word.
     [ -z "$bga_unread" ] || (printf '%s\n' "bga: $bga_tool: '$bga_unread' is an assignment make expands or runs: $bga_how" >&2) || :
-    if [ -n "$bga_keepj" ]; then bga_make_exec "$@"; fi
     case $bga_mw in
         '' | 1) bga_make_exec "$@" ;;
         unlimited) ;;

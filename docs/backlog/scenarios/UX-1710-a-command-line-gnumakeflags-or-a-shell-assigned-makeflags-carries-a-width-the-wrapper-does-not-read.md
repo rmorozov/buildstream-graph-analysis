@@ -112,7 +112,7 @@ as set before, `?=` always setting (4.3 and 4.2.1 relay narrower). Undone: 4, 4+
 ### Deviation from the Required Fix
 
 None; GNUMAKEFLAGS in the environment is not read, neither as a width nor as a word before (fail closed).
-`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011 -> 1022 (the breaker passes)
+`tests/quality_reference.json` adopted `tools/native_trace/pool_escapes.py` file_lines 986 -> 1011 -> 1022 -> 1025 (the breaker passes)
 (`dev_sizes.py --adopt --force`): the GNUMAKEFLAGS fold and `_assignment`.
 
 ```text

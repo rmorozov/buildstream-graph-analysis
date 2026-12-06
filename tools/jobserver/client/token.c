@@ -58,6 +58,7 @@
 #define ROW_MAX 8192
 #define AUTH_MAX 512 /* the hook's `jsauth=` buffer: a longer word is no pool to either (UX-1516) */
 #define BORROW_MAX 4096L /* the most tokens an adaptive relay holds at once */
+#define SUBPOOL_FD 700 /* UX-1797: the lowest fd a `fifo:/proc/self/fd/N` sub-pool takes, below jsgate's 900 */
 #define TICK_NS 10000000L
 #define GATE_FRESH_MS 750L /* three of PoolController's 0.25 s ticks: an older gate file reads red */
 
@@ -282,13 +283,28 @@ enum { TRUSTED, NO_AUTH, MALFORMED, MISSING_FIFO, NOT_FIFO, CLOSED_FD, NOT_PIPE,
        TOO_LONG };
 static int g_auth_long; /* last_auth found a last word of AUTH_MAX bytes or more */
 
+/* UX-1797: a `fifo:/proc/self/fd/N` auth names this process's fd N, so it must be the pipe its relay named. */
+static int relays_pipe(const struct stat *id)
+{
+    const char *relay = getenv("BGA_TOKEN_RELAY"), *at = relay ? strchr(relay, '@') : NULL;
+    char have[48];
+    if (!at)
+        return 1;
+    snprintf(have, sizeof have, "%" PRIu64 ":%" PRIu64, (uint64_t)id->st_dev, (uint64_t)id->st_ino);
+    return strcmp(at + 1, have) == 0;
+}
+
 /* The one trust rule (UX-1452): the auth names one FIFO, both ends of a pair alike; `id` is that FIFO. */
 static int token_check(const char *auth, struct stat *id)
 {
     if (strncmp(auth, "fifo:", 5) == 0) {
         if (!auth[5])
             return MALFORMED;
-        return stat(auth + 5, id) != 0 ? MISSING_FIFO : S_ISFIFO(id->st_mode) ? TRUSTED : NOT_FIFO;
+        if (stat(auth + 5, id) != 0)
+            return MISSING_FIFO;
+        if (!S_ISFIFO(id->st_mode))
+            return NOT_FIFO;
+        return strncmp(auth + 5, "/proc/self/fd/", 14) == 0 && !relays_pipe(id) ? UNRELATED_PAIR : TRUSTED;
     }
     int r, w;
     struct stat ws;
@@ -476,7 +492,7 @@ static void hold(sigset_t *set, int sig)
 static int usage(void)
 {
     fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
-          "       bga-token relay N [--mode ceiling|adaptive] [--argv0 NAME] -- command [args...]\n"
+          "       bga-token relay N [--mode ceiling|adaptive] [--style fifo|pair] [--argv0 NAME] -- command [args...]\n"
           "       bga-token relay --attach R,W|fifo:PATH --ctl FD [--done FD]\n"
           "       bga-token as NAME -- command [args...]\n"
           "       bga-token check\n"
@@ -603,9 +619,9 @@ static void relay_step(struct relay *r)
         r->want_since = 0; /* demand met: the next wait starts when the pipe next runs dry */
 }
 
-/* MAKEFLAGS less every auth and -j word, plus the child pipe's auth in the spelling the parent's was given, all
- * before a `--`: what follows it is make's command-line variables, kept as they are. */
-static char *child_flags(const char *flags, int fds, int rd, int wr)
+/* MAKEFLAGS less every auth and -j word, plus the child pipe's auth in the spelling the parent's was given (or
+ * `fifo:/proc/self/fd/SUB` when SUB >= 0), all before a `--`: what follows it is make's command-line variables. */
+static char *child_flags(const char *flags, int fds, int rd, int wr, int sub)
 {
     size_t room = (flags ? strlen(flags) : 0) + 64;
     char *out = malloc(room), *at = out;
@@ -627,7 +643,10 @@ static char *child_flags(const char *flags, int fds, int rd, int wr)
             continue;
         at += sprintf(at, " %.*s", (int)(flags - word), word);
     }
-    at += sprintf(at, " --jobserver-%s=%d,%d", fds ? "fds" : "auth", rd, wr);
+    if (sub >= 0)
+        at += sprintf(at, " --jobserver-auth=fifo:/proc/self/fd/%d", sub);
+    else
+        at += sprintf(at, " --jobserver-%s=%d,%d", fds ? "fds" : "auth", rd, wr);
     if (vars)
         sprintf(at, " %s", vars);
     return out;
@@ -663,7 +682,7 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
 {
     struct relay r = {-1, -1, 0, 1, 0, 0, 0, 0, 0, 0, 0, NULL, NULL};
     const char *argv0 = NULL;
-    int i = 3;
+    int i = 3, fifo = 0, sub = -1;
     if (argc < 3 || parse_int(argv[2], argv[2] + strlen(argv[2]), CAP_MAX, &r.width) || r.width < 2)
         return usage();
     for (; i < argc && strcmp(argv[i], "--") != 0; i += 2) {
@@ -673,6 +692,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             r.adaptive = strcmp(argv[i + 1], "adaptive") == 0;
         else if (strcmp(argv[i], "--argv0") == 0)
             argv0 = argv[i + 1];
+        else if (strcmp(argv[i], "--style") == 0 && (!strcmp(argv[i + 1], "fifo") || !strcmp(argv[i + 1], "pair")))
+            fifo = strcmp(argv[i + 1], "fifo") == 0;
         else
             return usage();
     }
@@ -708,13 +729,24 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             r.own = -1;
         }
     }
-    char *child_mf = r.own >= 0 ? child_flags(flags, fds, p[0], p[1]) : NULL;
+    if (r.own >= 0 && fifo) { /* UX-1797: an fd every descendant inherits, the O_RDWR description: no opener blocks */
+        sub = fcntl(r.own, F_DUPFD_CLOEXEC, SUBPOOL_FD);
+        if (sub < 0)
+            say("bga: %s: the sub-pool cannot be offered as fifo (%s): make's plain lines run at width 1\n", g_tool,
+                strerror(errno));
+        else {
+            close(p[0]);
+            close(p[1]);
+            p[0] = p[1] = -1;
+        }
+    }
+    char *child_mf = r.own >= 0 ? child_flags(flags, fds, p[0], p[1], sub) : NULL;
     if (!child_mf) {
         /* A fifo goes down as the pair the relay's own child gets (make 4.2 stops on a fifo auth): the checked
          * vault, blocking and inherited - its own description, so make's are untouched. */
         int fl = r.vault >= 0 && strncmp(auth, "fifo:", 5) == 0 ? fcntl(r.vault, F_GETFL) : -1;
         if (fl >= 0 && !fcntl(r.vault, F_SETFL, fl & ~O_NONBLOCK) && !fcntl(r.vault, F_SETFD, 0) &&
-            (child_mf = child_flags(flags, fds, r.vault, r.vault)))
+            (child_mf = child_flags(flags, fds, r.vault, r.vault, -1)))
             setenv("MAKEFLAGS", child_mf, 1);
         say("bga: %s: jobserver unavailable (%s): -j%ld not applied, joining the pool uncapped\n", g_tool,
             auth ? auth : "", r.width);
@@ -734,6 +766,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         setenv("BGA_TOKEN_RELAY", relay, 1); /* `N@dev:ino`: the doctor names the relay its pipe belongs to */
         unsetenv("BST_TRACE_JOBSERVER_LEDGER"); /* the subtree's tokens are the relay's: its rows alone count them */
         unsetenv("BST_TRACE_JOBSERVER_AUDITED");
+        if (sub >= 0)
+            fcntl(sub, F_SETFD, 0); /* the child alone: make never learns fd N, so every descendant keeps it */
         restore(old, chld);
         execvp(path, cmd);
         fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
@@ -741,6 +775,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     }
     close(p[0]);
     close(p[1]);
+    if (sub >= 0)
+        close(sub);
     if (child < 0 && !sig)
         say("bga: %s: cannot fork: %s\n", g_tool, strerror(errno));
     while (child > 0) {

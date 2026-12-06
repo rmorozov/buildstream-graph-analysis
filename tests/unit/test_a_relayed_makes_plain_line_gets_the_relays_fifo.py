@@ -1,0 +1,185 @@
+"""UX-1797: a relayed make that reads `fifo:` hands its plain recipe lines the relay's pipe as `fifo:/proc/self/fd/N`.
+
+Real makes behind the `make` wrapper and this tree's relay, under a pool of 4 (three bytes, one implicit slot), each
+case on a private TMPDIR holding a blank and a `$`, left empty. make 4.4.1 `-j4 -C work`, fifo and fd pools: a
+wrapped link on a plain line runs wider than 1, eight of them peak at most 4, the vault gets its bytes back. make 4.3
+gets the R,W pair and ends 0. The relay SIGKILLed mid-build: a late `setsid $(MAKE) &` ends 0 inside 10 s, at most
+the pool wide. A close_fds child's make 4.4 runs -j1 and ends 0. `check` trusts a `/proc/self/fd/N` auth only as
+the pipe `BGA_TOKEN_RELAY` names.
+"""
+
+import os
+import resource
+import signal
+import subprocess
+import sys
+import time
+
+import pytest
+
+from tests import jobserver_peak
+from tests.unit import test_a_makes_own_width_is_a_ceiling_inside_the_pool as ceiling
+from tests.unit.test_a_makes_own_width_is_a_ceiling_inside_the_pool import helper, make44  # noqa: F401
+
+pytestmark = pytest.mark.timeout(300)
+POOL = len(ceiling.SEED) + 1
+
+
+@pytest.fixture(scope="module")
+def make43(tmp_path_factory):
+    out = tmp_path_factory.mktemp("make-4.3")
+    shim = jobserver_peak.pinned_make(jobserver_peak.MAKE_43)
+    (out / "make").write_text(open(shim).read().replace('--argv0 "$0"', "--argv0 make"))
+    (out / "make").chmod(0o755)
+    return out
+
+
+def _setup(tmp_path, helper, make_dir, style="fifo"):  # noqa: F811
+    """(work dir, vault fd, env, inherited fds, the private TMPDIR)."""
+    work = tmp_path / "work"
+    work.mkdir()
+    fd, auth, fds = ceiling._pool(tmp_path, style)
+    env = ceiling._env(tmp_path, helper, make_dir, auth, "ceiling")
+    tmp = tmp_path / "t m$p"
+    tmp.mkdir()
+    env.update(TMPDIR=str(tmp), BGA_WRAPPER_ACQUIRE_MS="50")
+    return work, fd, env, fds, tmp
+
+
+def _plain(work, jobs, extra=""):
+    names = " ".join(f"t{i}" for i in range(jobs))
+    (work / "Makefile").write_text(
+        f'all: {names}\n\t@echo "$$MAKEFLAGS" > ../flags\n{names}:\n\tld.lld\n{extra}.PHONY: all {names}\n'
+    )
+
+
+def _run(tmp_path, work, fd, env, fds, tmp, jargs):
+    try:
+        proc = subprocess.run(
+            ["make", "-C", "work", *jargs],
+            cwd=tmp_path,
+            env=env,
+            pass_fds=fds,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        vault = os.read(fd, 64) if ceiling._readable(fd) else b""
+    finally:
+        for extra in (fd, *fds):
+            os.close(extra)
+    assert list(tmp.iterdir()) == [], "the relay left a file in TMPDIR"
+    return proc, vault
+
+
+@pytest.mark.parametrize("jobs", [1, 8])
+@pytest.mark.parametrize("style", ["fifo", "fd"])
+def test_a_plain_line_link_runs_wide_inside_the_relays_ceiling(tmp_path, helper, make44, style, jobs):  # noqa: F811
+    work, fd, env, fds, tmp = _setup(tmp_path, helper, make44, style)
+    _plain(work, jobs)
+    proc, vault = _run(tmp_path, work, fd, env, fds, tmp, ["-j4"])
+    assert proc.returncode == 0, proc.stderr
+    peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
+    assert running == 0 and len(widths) == jobs, proc.stderr
+    assert "fifo:/proc/self/fd/" in (tmp_path / "flags").read_text(), proc.stderr
+    if jobs == 1:
+        assert widths[0] > 1, f"a plain line's link at width {widths[0]}: {proc.stderr}"
+    assert peak <= 4, f"{peak} at once under a relay of 4"
+    assert sorted(vault) == sorted(ceiling.SEED), vault
+
+
+def test_make_43_gets_the_pair_and_ends_0(tmp_path, helper, make43):  # noqa: F811
+    work, fd, env, fds, tmp = _setup(tmp_path, helper, make43)
+    _plain(work, 4)
+    proc, vault = _run(tmp_path, work, fd, env, fds, tmp, ["-j4"])
+    assert proc.returncode == 0, proc.stderr
+    assert "fifo:" not in (tmp_path / "flags").read_text(), (tmp_path / "flags").read_text()
+    peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
+    assert running == 0 and len(widths) == 4 and peak <= POOL, (peak, proc.stderr)
+    assert sorted(vault) == sorted(ceiling.SEED), vault
+
+
+def test_a_late_make_after_a_sigkilled_relay_ends_inside_the_pool(tmp_path, helper, make44):  # noqa: F811
+    work, fd, env, fds, tmp = _setup(tmp_path, helper, make44)
+    late = " ".join(f"l{i}" for i in range(4))
+    (work / "late.mk").write_text(f"all: {late}\n{late}:\n\tld.lld\n.PHONY: all {late}\n")
+    (work / "Makefile").write_text(
+        "all: a b\n\t@touch ../done\n"
+        "a:\n\tsetsid sh -c 'while [ ! -e ../go ]; do sleep 0.05; done; $(MAKE) -f late.mk; echo $$? > ../late.rc'"
+        " </dev/null >/dev/null 2>&1 &\n"
+        "b:\n\tsleep 1\n.PHONY: all a b\n"
+    )
+    proc = subprocess.Popen(["make", "-C", "work", "-j4"], cwd=tmp_path, env=env, start_new_session=True)
+    try:
+        time.sleep(0.5)
+        os.kill(proc.pid, signal.SIGKILL)  # the wrapper's pid is the relay's
+        proc.wait(timeout=10)
+        deadline = time.monotonic() + 10
+        while not (tmp_path / "done").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        (tmp_path / "go").touch()
+        deadline = time.monotonic() + 10
+        while not (tmp_path / "late.rc").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert (tmp_path / "late.rc").exists(), "the late make did not end inside 10 s"
+        assert (tmp_path / "late.rc").read_text().strip() == "0"
+    finally:
+        subprocess.run(["pkill", "-KILL", "-f", str(work)], check=False)
+        os.close(fd)
+    peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
+    assert running == 0 and len(widths) == 4 and peak <= POOL, (peak, widths)
+    assert list(tmp.iterdir()) == [], "a file left in TMPDIR"
+
+
+def test_a_close_fds_child_runs_its_make_at_j1_and_ends_0(tmp_path, helper, make44):  # noqa: F811
+    work, fd, env, fds, tmp = _setup(tmp_path, helper, make44)
+    inner = " ".join(f"i{i}" for i in range(3))
+    (work / "inner.mk").write_text(f"all: {inner}\n{inner}:\n\tld.lld\n.PHONY: all {inner}\n")
+    child = (
+        "import subprocess; open('../inner.rc', 'w').write(str(subprocess.run(['make', '-f', 'inner.mk']).returncode))"
+    )
+    (work / "Makefile").write_text(f'all:\n\t{sys.executable} -c "{child}"\n.PHONY: all\n')
+    proc, vault = _run(tmp_path, work, fd, env, fds, tmp, ["-j4"])
+    assert proc.returncode == 0 and (tmp_path / "inner.rc").read_text() == "0", proc.stderr
+    peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
+    assert running == 0 and len(widths) == 3 and peak == 1, (peak, proc.stderr)
+    assert sorted(vault) == sorted(ceiling.SEED), vault
+
+
+def test_a_refused_dup_falls_back_to_the_pair_and_says_why(tmp_path, helper, make44):  # noqa: F811
+    """RLIMIT_NOFILE 512, below fd 700: EINVAL, not EMFILE."""
+    work, fd, env, fds, tmp = _setup(tmp_path, helper, make44)
+    _plain(work, 2)
+    try:
+        proc = subprocess.run(
+            ["make", "-C", "work", "-j4"],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (512, 512)),
+        )
+    finally:
+        os.close(fd)
+    assert proc.returncode == 0, proc.stderr
+    assert "the sub-pool cannot be offered as fifo (Invalid argument)" in proc.stderr, proc.stderr
+    assert "fifo:" not in (tmp_path / "flags").read_text()
+    assert list(tmp.iterdir()) == []
+
+
+@pytest.mark.parametrize("named", ["its own", "another"])
+def test_check_trusts_a_proc_self_fd_auth_only_as_the_relays_pipe(tmp_path, helper, named):  # noqa: F811
+    r, w = os.pipe()
+    sub = os.dup2(r, 700, inheritable=True)
+    try:
+        st = os.fstat(sub)
+        pipe = f"{st.st_dev}:{st.st_ino}" if named == "its own" else f"{st.st_dev}:{st.st_ino + 1}"
+        env = {"PATH": os.environ["PATH"], "MAKEFLAGS": " --jobserver-auth=fifo:/proc/self/fd/700"}
+        env["BGA_TOKEN_RELAY"] = f"4@{pipe}"
+        proc = subprocess.run([helper, "check"], env=env, pass_fds=(700,), capture_output=True, text=True)
+    finally:
+        for f in (r, w, 700):
+            os.close(f)
+    verdict = "trusted" if named == "its own" else "unrelated pipe pair"
+    assert f"verdict\t{verdict}" in proc.stdout, proc.stdout + proc.stderr

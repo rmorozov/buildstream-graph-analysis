@@ -795,23 +795,35 @@ def test_a_makefiles_own_width_under_a_relay_is_an_escape_at_its_observed_peak(t
 X86 = pytest.mark.skipif(platform.machine() != "x86_64", reason="the ptrace fault walk reads x86_64 registers")
 
 
-def _walk(tmp_path, helper, make44, fault=None, width=4):
+def _walk(tmp_path, helper, make44, fault=None, width=4, style="pipe"):
+    """UX-1797: `procfd` hands make `fifo:/proc/self/fd/N`; its sites start at the dup. Each run leaves its private
+    TMPDIR empty, and a late make 4.4 on the MAKEFLAGS a recipe saw ends inside 10 s."""
     os.mkfifo(tmp_path / "vault")
     fd = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
     os.write(fd, SEED)
     ledger = tmp_path / "ledger.jsonl"
-    _makefile(tmp_path, jobs=4, recipe="sleep 0.1")
+    _makefile(tmp_path, jobs=4, recipe='sleep 0.1; echo "$$MAKEFLAGS" > mf')
+    (tmp_path / "tmp").mkdir()
     env = {
         "PATH": os.environ["PATH"],
         "MAKEFLAGS": f" --jobserver-auth=fifo:{tmp_path / 'vault'}",
         "BST_TRACE_JOBSERVER_LEDGER": str(ledger),
         "BST_TRACE_JOBSERVER_AUDITED": "1",
+        "TMPDIR": str(tmp_path / "tmp"),
     }
     names = {os.path.realpath(tmp_path / "vault"): "vault", os.path.realpath(ledger): "ledger"}
-    argv = [helper, "relay", str(width), "--mode", "ceiling", "--argv0", "make", "--", str(make44 / "make"), "-s"]
-    run = token_fault.trace(argv, env, names, fault, cwd=tmp_path)
+    styled = ["--style", "fifo"] if style == "procfd" else []
+    argv = [helper, "relay", str(width), "--mode", "ceiling", *styled, "--argv0", "make", "--", str(make44 / "make")]
+    begin = " subpool" if style == "procfd" else " vault"
+    run = token_fault.trace([*argv, "-s"], env, names, fault, cwd=tmp_path, begin=begin)
     vault = os.read(fd, 64) if _readable(fd) else b""
     os.close(fd)
+    assert list((tmp_path / "tmp").iterdir()) == [], "a file left in TMPDIR"
+    if (tmp_path / "mf").exists():
+        (tmp_path / "late.mk").write_text("all:\n\t@:\n")
+        late = {**env, "MAKEFLAGS": (tmp_path / "mf").read_text().strip()}
+        proc = subprocess.run([make44 / "make", "-s", "-f", "late.mk"], cwd=tmp_path, env=late, timeout=10)
+        assert proc.returncode == 0, late["MAKEFLAGS"]
     return run, vault, _rows(ledger)
 
 
@@ -860,13 +872,25 @@ def clean_cap(tmp_path_factory, helper, make44):
     return run
 
 
+@pytest.fixture(scope="module")
+def clean_procfd(tmp_path_factory, helper, make44):
+    """The clean walk with the sub-pool offered as `fifo:/proc/self/fd/N` (UX-1797)."""
+    run, vault, rows = _walk(tmp_path_factory.mktemp("clean-procfd"), helper, make44, style="procfd")
+    assert run.returncode == 0 and sorted(vault) == sorted(SEED) and _open(rows) == 0, (run.returncode, vault)
+    assert run.sites[0] == "dup subpool", run.sites[:3]
+    return run
+
+
 @X86
-@pytest.mark.parametrize("width", [4, 999999])
+@pytest.mark.parametrize(("width", "style"), [(4, "pipe"), (999999, "pipe"), (4, "procfd")])
 @pytest.mark.parametrize("seed", range(12))
-def test_a_seeded_fault_at_a_relay_step_keeps_the_books(tmp_path, helper, make44, clean, clean_cap, seed, width):
-    fault = token_fault.relay_walk(seed, (clean if width == 4 else clean_cap).sites)
-    run, vault, rows = _walk(tmp_path, helper, make44, fault, width)
-    where = f"width {width}, fault {fault}: vault {vault!r}, rows {rows}, exit {run.returncode}"
+def test_a_seeded_fault_at_a_relay_step_keeps_the_books(
+    tmp_path, helper, make44, clean, clean_cap, clean_procfd, seed, width, style
+):
+    sites = {"procfd": clean_procfd, "pipe": clean if width == 4 else clean_cap}[style].sites
+    fault = token_fault.relay_walk(seed, sites)
+    run, vault, rows = _walk(tmp_path, helper, make44, fault, width, style)
+    where = f"{style} width {width}, fault {fault}: vault {vault!r}, rows {rows}, exit {run.returncode}"
     assert run.applied, f"the step never came: {where}"
     assert len(set(vault)) == len(vault) and set(vault) <= set(SEED), f"minted: {where}"
     if fault[1] == "SIGKILL":
@@ -878,6 +902,19 @@ def test_a_seeded_fault_at_a_relay_step_keeps_the_books(tmp_path, helper, make44
     assert _open(rows) == (1 if refused else 0), where
     if fault[1] in token_fault.CATCHABLE:
         assert run.returncode == -token_fault.signum(fault[1]), f"the held signal is not its death: {where}"
+
+
+@X86
+@pytest.mark.parametrize("kind", ["EMFILE", "SIGTERM", "SIGKILL"])
+def test_a_fault_at_the_subpool_dup_keeps_the_books(tmp_path, helper, make44, clean_procfd, kind):
+    """UX-1797: a refused dup runs make on the pair; a signal or SIGKILL there has read nothing yet."""
+    fault = (("dup subpool", 0), kind, *(["self"] if kind != "EMFILE" else []))
+    run, vault, rows = _walk(tmp_path, helper, make44, fault, style="procfd")
+    assert run.applied and sorted(vault) == sorted(SEED) and _open(rows) == 0, (kind, vault, rows)
+    expected = {"EMFILE": 0, "SIGTERM": -signal.SIGTERM, "SIGKILL": -signal.SIGKILL}[kind]
+    assert run.returncode == expected, run.returncode
+    if kind == "EMFILE":
+        assert "fifo:" not in (tmp_path / "mf").read_text(), "the pair after a refused dup"
 
 
 # --- the gate file the controller writes ----------------------------------------------------------------

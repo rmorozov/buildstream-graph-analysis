@@ -1284,6 +1284,12 @@ bga_make_wrap() {
     if [ -n "$bga_neg" ]; then bga_mw=$(((4294967296 - bga_mw) % 4294967296)); fi
 }
 
+# UX-1797: does `$real` read a `fifo:` auth (make >= 4.4)? `$real --help` once per wrapper.
+bga_rf() {
+    [ -n "${bga_rfv:-}" ] || case $("$real" --help 2>/dev/null) in *jobserver-style*) bga_rfv=1 ;; *) bga_rfv=0 ;; esac
+    [ "$bga_rfv" = 1 ]
+}
+
 # UX-1799: a make before 4.4 stops on any `fifo:` auth word. The last one becomes a pair on the same FIFO, opened
 # read-write (never blocks) on the highest free fd of 9..3; the rest go. Only the switches before ` -- ` are re-split.
 bga_fifo_pair() {
@@ -1294,7 +1300,7 @@ bga_fifo_pair() {
     bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*}
     [ "$bga_hd" != "$bga_m " ] || bga_hd=$bga_m
     case $bga_hd in *[$bga_bl]--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
-    case $("$real" --help 2>/dev/null) in *jobserver-style*) return 0 ;; esac
+    ! bga_rf || return 0
     bga_tl=${bga_m#"$bga_hd"}
     bga_fd=
     case $auth in
@@ -1354,6 +1360,7 @@ bga_run_make() {
         echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
         exit 127
     }
+    bga_rfv=
     auth=
     for flag in ${MAKEFLAGS:-}; do
         case $flag in
@@ -1389,5 +1396,7 @@ bga_run_make() {
         bga_fifo_pair
         exec "$real" "$@"
     fi
-    exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"
+    bga_st=pair
+    ! bga_rf || bga_st=fifo
+    exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --style "$bga_st" --argv0 "$bga_tool" -- "$real" "$@"
 }

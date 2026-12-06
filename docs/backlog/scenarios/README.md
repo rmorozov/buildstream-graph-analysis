@@ -81,7 +81,6 @@ task file, which is the only place it ever lived twice.
 | UX-1794 | [`capture-workflow.md` pastes a rebuild set of 25 elements, nine levels and six kinds, drawn before `UX-1688`'s cache-key closure, with no date](UX-1794-capture-workflow-pastes-a-rebuild-set-of-25-that-predates-the-cache-key-closure.md) | docs | Low | — | 🔴 Not Started |
 | UX-1795 | [`codex-reviews.md` lists four of the merge hook's printing commands and three of its seven executors, by hand](UX-1795-codex-reviews-lists-four-of-the-merge-hooks-printing-commands-and-three-of-its-seven-executors.md) | guards | Low | — | 🔴 Not Started |
 | UX-1796 | [a flush cut by exit_group leaves a truncated block](UX-1796-a-flush-cut-by-exit-group-leaves-a-truncated-block.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-1797 | [a relayed make's plain recipe line gets no pool, whatever the auth](UX-1797-a-relayed-makes-plain-recipe-line-gets-no-pool.md) | capture | Medium | R5, R1 | 🔴 Not Started |
 | UX-1798 | [a relay that never answers holds make at close](UX-1798-a-relay-that-never-answers-holds-make-at-close.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1820 | [a sandbox that cuts the ledger and its acquires count before any tail reads them leaves no witness](UX-1820-a-sandbox-that-cuts-the-ledger-and-its-count-before-any-tail-read-leaves-no-witness.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1821 | [a zombie holder is judged alive](UX-1821-a-zombie-holder-is-judged-alive.md) | capture | Medium | R4 | 🔴 Not Started |

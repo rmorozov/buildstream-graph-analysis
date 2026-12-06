@@ -1,8 +1,8 @@
 # UX-1797: a relayed make's plain recipe line gets no pool, whatever the auth
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1862 | **Found by:** round 206 (`UX-1862`'s track, 2026-12-06) | **Serves:** R5, R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1862 | **Found by:** round 206 (`UX-1862`'s track, 2026-12-06) | **Serves:** R5, R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_relayed_makes_plain_line_gets_the_relays_fifo.py; the procfd walk in tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py
 
 ## Motivation
 
@@ -120,3 +120,54 @@ make 4.2/4.3 (no fifo); a make that mints its own pool (`UX-1854`).
 
 make 4.4.1 `-j4` under a fifo pool of 4, a wrapped link on a plain line: width > 1 and peak <= the relay's width.
 Mutation: the relay hands an fd pair (red).
+
+## Outcome (round 208, 2026-12-06)
+
+### Gap measured
+
+Base `token.c` and `_common.sh` (943c3c85d) under the new guard: 5 of 10 red. make 4.4.1 `-j4 -C work`, plain-line
+fake `ld.lld`, pool of 4 (`TMPDIR=<scratch> python3 accept.py`, the guard's `_setup`/`_plain`/`_run`):
+
+```text
+style=fifo jobs=1 rc=0 widths=[1] peak=1 vault=b'bca' --jobserver-auth=-2,-2
+style=fd   jobs=1 rc=0 widths=[1] peak=1 vault=b'bca' --jobserver-auth=-2,-2
+style=fifo jobs=8 rc=0 widths=[1, 1, 1, 1, 1, 1, 1, 1] peak=4 vault=b'cba' --jobserver-auth=-2,-2
+```
+
+### Close measured
+
+```text
+style=fifo jobs=1 rc=0 widths=[2] peak=2 vault=b'cba' --jobserver-auth=fifo:/proc/self/fd/700
+style=fd   jobs=1 rc=0 widths=[2] peak=2 vault=b'cba' --jobserver-auth=fifo:/proc/self/fd/700
+style=fifo jobs=8 rc=0 widths=[2, 1, 1, 1, 1, 1, 1, 2] peak=4 vault=b'cba' --jobserver-auth=fifo:/proc/self/fd/700
+style=fd   jobs=8 rc=0 widths=[1, 1, 1, 1, 1, 1, 1, 1] peak=4 vault=b'cba' --jobserver-auth=fifo:/proc/self/fd/700
+$ python3 -m pytest -n 2 -q <new guard> <ceiling file> <UX-1799 file> <UX-1850 file>
+399 passed in 336.09s (0:05:36)
+```
+
+Host make 4.3; pinned 4.4.1 and `MAKE_43`. Every case on a TMPDIR named `t m$p`, empty at the end; the walk adds
+`(4, procfd)` x 12 seeds (4 land EMFILE on `dup subpool`) and the dup faulted once each by EMFILE, SIGTERM, SIGKILL.
+RLIMIT_NOFILE 512: rc 0, the pair, "the sub-pool cannot be offered as fifo (Invalid argument)".
+
+### Mutations (falsify; reverted from the saved copy)
+
+| # | mutation | reddened |
+|---|---|---|
+| 1 | the relay hands the R,W pair (`if (0 && sub >= 0)`) | 4 of 10: `plain_line_link_runs_wide[fifo/fd-1/8]` |
+| 2 | FD_CLOEXEC not cleared on N | the same 4 of 10 (make: ENOENT, -j1) |
+| 3 | N a dup of `p[0]`, not `own` | **0 — survives**, see deviations |
+| 4 | the wrapper always passes `--style fifo` | `make_43_gets_the_pair_and_ends_0` (make 4.3 rc 2) |
+| 5 | no dev:ino compare with `BGA_TOKEN_RELAY` | `check_trusts_..._relays_pipe[another]` |
+| 6 | `abort()` where a refused dup falls back | `refused_dup_falls_back...`, `subpool_dup_keeps_the_books[EMFILE]` |
+
+### Deviations
+
+Mutation 3 is equivalent: an anonymous pipe reopened through `/proc` never waits for a partner (`fs/pipe.c`
+`fifo_open` skips `wait_for_partner` when `is_pipe`); measured, `os.open("/proc/self/fd/R", O_RDONLY)` with every
+write end closed returns in 0.0000 s. The Proof's "will the open block?" holds for any description of N; `own` kept.
+The relay closes its R,W pair once N exists, so the child holds N alone. `token_fault` labels the dup but not
+openat by path: no procfd step opens a path, and an `openat vault` label would move every `begin=" vault"` walk.
+A `/proc/self/fd/` auth naming another pipe reads `unrelated pipe pair` (no new verdict, so no doctor row).
+Undeclared surfaces: none beyond Files; `dev_sizes.py --check` ok, nothing adopted. `dev_touching.py` selected the
+whole suite: 145 failed / 1405 errors are Chrome ports, a missing `tests/ci_reference.json`, and four jobserver
+files red at base too (doctor, refused release row, pool fds, report-step fifos), rerun with base `token.c`.

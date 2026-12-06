@@ -1,6 +1,6 @@
 # UX-1808: recc's potential, hit rate and preprocess overhead are not read per element, so its saving is a guess
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1970` | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R1, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1970` | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R1, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `test_recc_hits_and_misses_are_read_per_element.py`, `test_the_recc_fold_conserves_cpu_in_any_shard_split.py`
 
@@ -204,3 +204,14 @@ fragments with no `recc.` between them read as one unparsed line; an odd-named d
 recc folded first (start order; `_route` shards by `inv=`); `recc.conf` the shim cannot see; a metric name of three
 dotted segments is unparsed. The Acceptance's live check on UX-1970's capture is the integrator's.
 Surfaces: declared `bga/correlate.py` and `bga/schemas.py` untouched (the report key is a terminal block, `plane2.DESTINATIONS`); undeclared and touched: `bga/disclosure.py`, `tests/fixtures/recc_logs/`, `tools/bga_snapshot.py` (the flag), the bind-path and destination guards, `tests/quality_reference.json`.
+
+**Breaker pass 2** (code, on `bca660955`, the pass-1 fixes): 0 new Highs. One Medium, answered in `eef54d03f`: the
+`--recc-metrics` help and doc now name that the flag moves the build's own metrics file. The rest are filed as
+UX-1972..UX-1976.
+
+**Live check** (verifier, `examples/19`, 257 units, lane head `63b314e48`, the head pass 1 attacked; readings §5):
+
+```text
+cold giant.bst   invocations 257  misses 257  deps CPU 3.16 s  compile CPU 28.35 s  recc CPU 11.7 s
+warm giant.bst   invocations 257  hits 257    deps CPU 3.28 s                       recc CPU 11.1 s
+```

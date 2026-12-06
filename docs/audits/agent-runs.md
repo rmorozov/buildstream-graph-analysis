@@ -1306,6 +1306,18 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 206 | implementer | unknown | UX-1854 implementer | 86225 | 14 | 762 s | unknown | `UX-1854` closed | — |
 | 206 | verifier | unknown | UX-1857 verifier | 42263 | 14 | 247 s | unknown | pass; see `UX-1857` | — |
 | 207 | session | opus-5-5 | UX-1904..UX-1908 the workflow review and its rules, written by the session | 327k | 140 | 42.3 m | $10.40 | complete; five rows closed, every mutation red | the review's own reading (ledger census, 64 Found by lines) cost more than the rows; priced mid-session, before the gate |
+| 208 | architect | opus-5-5 | UX-1808, UX-1813, UX-1812, UX-1970: four Decisions | 88k | 32 | 9.1 m | $1.61 | four Decisions written; shaped as sonnet high by dev_track_model.py | — |
+| 208 | breaker | opus-5-5 | UX-1808 design pass | 143k | 55 | 11.2 m | $2.84 | ## Attacks pasted into UX-1808 before any code | — |
+| 208 | breaker | opus-5-5 | UX-1808 code pass 1 | 118k | 64 | 12.3 m | $2.51 | 5 Highs, fixed in 1cca11ae5 (UX-1808 Outcome) | — |
+| 208 | implementer | sonnet-5-5 | UX-1970 recc example | 300k | 140 | 45.3 m | $2.53 | UX-1970 closed (closed/0013.md) | — |
+| 208 | implementer | sonnet-5-5 | UX-1812 recc arms | 120k | 74 | 27.3 m | $1.42 | UX-1812 left open: rehearsal in its Outcome, claim is CodSpeed Run A | — |
+| 208 | implementer | sonnet-5-5 | UX-1813 escape finding | 133k | 49 | 15.4 m | $0.74 | UX-1813 closed | — |
+| 208 | verifier | sonnet-5-5 | UX-1813 verifier | 45k | 26 | 6.7 m | $0.32 | pass; see UX-1813 Outcome | the worktree sandbox refused heredocs and compound commands, and there is no Write tool; mutations ran as sed one-liners |
+| 208 | implementer | sonnet-5-5 | UX-1808 recc fold, with review-fix resume | 1303k | 251 | 114 m | $10.33 | UX-1808 closed; the resume is in the same transcript | — |
+| 208 | verifier | sonnet-5-5 | UX-1808 live check, examples/19 | 58k | 32 | 4.4 m | $0.41 | live check: 257 units cold and warm; see UX-1808 Outcome | — |
+| 208 | breaker | opus-5-5 | UX-1808 code pass 2 | 103k | 72 | 12.7 m | $2.31 | 0 new Highs; 1 Medium answered in eef54d03f; rest filed UX-1972..UX-1976 | — |
+| 208 | session | opus-5-5 | UX-1808, UX-1813 closed; UX-1812 open; UX-1971..UX-1976 filed | 271k | 119 | 154.8 m | $8.01 | lane session; priced before the closer and the round document, so it reads low | — |
+| 208 | closer | haiku-5-5 | round 208 close: rows, ledger, round document, history row and README link | 114k | 36 | 4.7 m | $0.13 | rows moved, ledger rows appended, round document written; figure read before the commit, so an estimate | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1318,7 +1330,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand two hundred and eighty-four rows already say: a researcher that reads a document
+What the one thousand two hundred and ninety-six rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -350,9 +350,21 @@ class CaptureInterrupted(TraceError):
     an interrupt got mistaken for a build failure before.
     """
 
-    def __init__(self, message: str, raw_log_refused: Optional[str] = None):
+    def __init__(self, message: str, raw_log_refused: Optional[str] = None, fault: Optional[OSError] = None):
         super().__init__(message)
         self.raw_log_refused = raw_log_refused  # set when no Plane 2 trace survived the copy-out
+        self.fault = fault  # the first teardown write the OS refused, when one did
+
+
+def _books_note(stop: CaptureInterrupted, output: str) -> str:
+    """Where the interrupted capture's books are, and the teardown write the OS refused, when one was."""
+    note = f"The books the capture copied out are beside {output}."
+    fault = stop.fault
+    if fault is not None:
+        note += (
+            f" The OS refused {fault.filename or 'a teardown write'}: {fault.strerror or fault} (errno {fault.errno})."
+        )
+    return note
 
 
 _CAPTURE_INTERRUPTED = "the capture was interrupted; the trace captured so far was kept"
@@ -395,6 +407,18 @@ def _sigterm_is_an_interrupt(run):
             _signal.signal(_signal.SIGTERM, previous)
 
     return wrapped
+
+
+@contextlib.contextmanager
+def _a_cut_after_the_books_is_an_interrupt(state):
+    """A KeyboardInterrupt leaving the capture once its teardown began (the scratch's removal) is `CaptureInterrupted`."""
+    try:
+        yield
+    except KeyboardInterrupt as cut:
+        torn, fault, refused = state()
+        if not torn:
+            raise
+        raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused, fault=fault) from cut
 
 
 class ScratchError(TraceError):
@@ -2729,8 +2753,22 @@ def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple) -> 
     pool_size, ranking_source, ledger = admission
 
     def dump(path: str, row: dict) -> None:
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump(row, handle)
+        path = os.path.realpath(path)  # a link is written through, never replaced
+        if os.path.exists(path) and not stat.S_ISREG(os.stat(path).st_mode):
+            with open(
+                path, "w", encoding="utf-8"
+            ) as handle:  # a device or FIFO the user named is written, never replaced
+                json.dump(row, handle)
+            return
+        temp = f"{path}.{os.getpid()}.tmp"  # whole JSON or absent: a refused write never leaves half a file
+        try:
+            with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), "w", encoding="utf-8") as handle:
+                json.dump(row, handle)
+            os.replace(temp, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(temp)
+            raise
 
     if stopped.controller_stopped is not None and jobserver_status_path is not None:
         dump(jobserver_status_path, {"controller_stopped": stopped.controller_stopped})
@@ -2865,7 +2903,12 @@ def run_traced_build(
 
     open(raw_log_path, "w").close()  # truncate/create up front - the hook only ever appends
 
-    with capture_scratch(project_dir, "trace-") as tmp:
+    refused: list[Optional[str]] = [None]
+    torn, fault = False, None  # torn: the teardown began, so the books were copied; fault: its first refused write
+    with (
+        _a_cut_after_the_books_is_an_interrupt(lambda: (torn, fault, refused[0])),
+        capture_scratch(project_dir, "trace-") as tmp,
+    ):
         # `UX-405`: absolute, and stated rather than inherited. `tmp` is
         # already absolute because `project_dir` is, and these two are
         # the values that leave this process - one on `PATH`, one in
@@ -3166,7 +3209,6 @@ def run_traced_build(
             env.pop("BST_TRACE_WRAPPER_DIR_OVERRIDE", None)
             env.pop("BST_TRACE_WRAPPER_MODE", None)
 
-        refused: list[Optional[str]] = [None]
         interrupted = False
 
         def copy_out(interrupts):
@@ -3269,19 +3311,29 @@ def run_traced_build(
                     # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
                     halted = None
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
+                        torn = True
                         try:
                             pool.stop()
                         except BaseException as raised:  # UX-1537: the status and the copy land first, then this
                             halted = raised
+                            interrupted = interrupted or isinstance(raised, KeyboardInterrupt)
                         try:
-                            copy_out(interrupts)
+                            try:
+                                copy_out(interrupts)
+                            except OSError as refused_write:
+                                fault = fault or refused_write
+                                raise
                         finally:
                             if pool.stopped is not None:
-                                _write_pool_status(
-                                    pool.stopped,
-                                    (jobserver_status_path, broker_status_path, admission_status_path),
-                                    (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
-                                )
+                                try:
+                                    _write_pool_status(
+                                        pool.stopped,
+                                        (jobserver_status_path, broker_status_path, admission_status_path),
+                                        (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
+                                    )
+                                except OSError as refused_write:
+                                    fault = fault or refused_write
+                                    raise
                     if halted is not None:
                         raise halted
                     # UX-883: the elements UX-878's compiler-safe scrub silently
@@ -3295,12 +3347,12 @@ def run_traced_build(
                         for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
                             print(line, file=sys.stderr)
         except BaseException as error:
-            if not interrupted:
+            if not interrupted:  # a bare interrupt after `torn` is converted on the way out of the `with`
                 raise
             # UX-1526: a teardown that fails after an interrupt is its cause, never its replacement
-            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0]) from error
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from error
         if interrupted:
-            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0])
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault)
         if refused[0]:
             raise RawLogRefused(refused[0])
         return returncode
@@ -11875,6 +11927,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     f"\nInterrupted ({_INTERRUPT_SIGNAL}), and no Plane 2 trace can be analyzed: {stop.raw_log_refused}",
                     file=sys.stderr,
                 )
+                print(_books_note(stop, args.output), file=sys.stderr)
                 return _interrupt_status()
             # UX-157: everything below this point is salvage, and it is
             # the same salvage a failed build already got. The trace was
@@ -11891,6 +11944,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 "that follows describes only the elements that finished.",
                 file=sys.stderr,
             )
+            print(_books_note(stop, args.output), file=sys.stderr)
         except KeyboardInterrupt:
             # UX-163: the *pre*-build window - compiling the hook, and the
             # census walk, which on a big project is minutes of silence

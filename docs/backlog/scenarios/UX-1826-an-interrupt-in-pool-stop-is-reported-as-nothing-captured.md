@@ -1,8 +1,8 @@
 # UX-1826: an interrupt in pool stop is reported as "Interrupted before the build started ... Nothing was captured"
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 202's UX-1590 verifier (tracer2.py, 941 of 1000 runs) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 202's UX-1590 verifier (tracer2.py, 941 of 1000 runs) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `test_an_interrupted_pool_stop_still_copies_the_books_out.py`, `test_the_pool_owns_its_fds_from_open_to_close.py`, `test_an_interrupt_after_the_build_never_says_nothing_was_captured.py`
 
 ## Motivation
 
@@ -116,3 +116,83 @@ A third interrupt.
 ## Acceptance Test
 
 tracer2.py 100 runs: no "Nothing was captured" where an output directory holds books; an injected ENOSPC is named on stderr. Mutation: the old message (red).
+
+## Outcome (round 208, 2026-12-06) — 🟢 Done
+
+**Premise:** held — a SIGINT cut in the broker's stop, after the build, reached main as a bare `KeyboardInterrupt`
+("Nothing was captured") and an ENOSPC in a teardown write replaced it as a bare `OSError`; both now arrive as
+`CaptureInterrupted` carrying the `fault`.
+
+**Restores:** the Decision's Invariant, "from the guard's first line to run_traced_build's return": the scratch's
+removal (`capture_scratch`'s exit) is inside it, and a Ctrl-C there is converted too.
+
+### The gap, measured
+
+`tracer3.py` is `tracer2.py` through `main` (stderr read) with the ENOSPC case: a real SIGINT in the broker's stop,
+a second from a timer thread at 0-4 ms (or none), ENOSPC on the ledger copy in the odd runs.
+
+```text
+$ python3 -I tracer3.py 100 -1 2        # one SIGINT, base d7282925a
+{'main ended with None': 50, 'nothing_was_captured': 50, 'nothing_was_captured_with_books': 50,
+ 'runs_with_books': 100, 'main ended with OSError': 50, 'enospc_runs': 50, 'enospc_named': 0}
+$ python3 -I tracer3.py 100 0.004 2     # a second SIGINT 0-4 ms later, base
+{'nothing_was_captured': 70, 'nothing_was_captured_with_books': 70, 'runs_with_books': 100,
+ 'main ended with OSError': 26, 'enospc_runs': 50, 'enospc_named': 0}
+```
+
+### After
+
+```text
+$ python3 -I tracer3.py 100 -1 2        # one SIGINT, this branch
+{'main ended with Analyzed': 100, 'runs_with_books': 100, 'enospc_runs': 50, 'enospc_named': 50}
+$ python3 -I tracer3.py 100 0.004 2     # a second SIGINT 0-4 ms later, this branch
+{'main ended with None': 14, 'nothing_was_captured': 3, 'nothing_was_captured_with_books': 3,
+ 'runs_with_books': 100, 'main ended with KeyboardInterrupt': 9, 'main ended with Analyzed': 77,
+ 'enospc_runs': 50, 'enospc_named': 49}
+25 CaptureInterrupted raised at the scratch's removal (line 421), 72 at the outer except (line 3353)
+```
+
+One SIGINT: 0 of 100 say "Nothing was captured", 50 of 50 injected ENOSPC named (file and errno 28), books in
+100 of 100. With a second one: 3 of 100 (was 70), 49 of 50 named (was 0). Before the conversion of the scratch's
+removal the same run read 36 and 34 of 50: the removal was the whole difference. The remainder is not in the
+conversion: 97 of 100 runs saw `CaptureInterrupted` leave `run_traced_build`, the 3 others were cut after it did
+(main's handler head, A9); the 9 `main ended with KeyboardInterrupt` are main's salvage (A9); the wrapper's handler
+restore is A3. All UX-1931's.
+
+### Mutations verified red and reverted (7)
+
+Guards: the three named files plus `test_a_failing_report_step_still_closes_the_pool_fifos.py`, `-n 2`, 54 tests.
+
+| # | mutation | reddened |
+|---|---|---|
+| M2 | `interrupted` not set where `halted` catches | main test, walk, lone cases: 7 failed, 47 passed |
+| M3 | status dump written in place | refused-dump and walk cases (half JSON): 7 failed, 47 passed |
+| M4 | `fault` never kept | main test, walk, lone cases: 9 failed, 45 passed |
+| M5 | main's message replaced by the old line | the new file: 3 failed, 51 passed |
+| M6 | the scratch-removal wrapper not converting | the two removal cases and the walk: 4 failed, 19 run (a bare interrupt ends an xdist worker) |
+| M7 | a non-regular status path replaced | the FIFO case: 1 failed, 53 passed |
+| M8 | a symlinked status path replaced | the symlink case: 1 failed, 53 passed |
+
+The Decision's "outer check back to `if not interrupted`" is now the code: the one conversion of a bare interrupt
+after `torn` is the wrapper's, on the way out of the `with`, so that mutation is M6. The walk draws each seed's line
+from that write's own dry run: a refused write shortens the teardown, and a line past it lands in the wrapper's restore (A3).
+
+### Deviation from the Required Fix
+
+Four. (1) The pool-fd walk and `test_a_failing_report_step_still_closes_the_pool_fifos.py` passed `/dev/full` as a
+status path; the first `os.replace` dump replaced the device node on this container, so both inject ENOSPC through
+`refuse_a_dump`, and no test names a device as a status path now. (2) `_write_pool_status` resolves the path
+(`realpath`): a symlink is written through and kept, an existing non-regular target (device, FIFO) is written in place,
+never replaced, and only a regular or absent target goes through tmp + `os.replace`. (3) The pool-fd walk's interrupt
+cases expect `CaptureInterrupted` (all but `start_interrupt`, cut before the guard). (4) The conversion moved to a
+context manager around `capture_scratch` (`torn`, `fault` and `refused` hoisted above it). Grown by `dev_sizes.py
+--adopt --force`: `tools/bst_native_build_tracer.py` file_lines and longest_function.
+
+```text
+$ make lint                                       # clean
+$ pytest -n 2 <217 touching files + the 2 new>    # 19 failed, 5939 passed, 64 skipped (before the amend)
+```
+
+The 19: 6 need `/dev/full` as a device (the container's is a regular file; refused release rows, dtlto, doctor); 13
+are selector and document checks, the four read failing on files this copy lacks (`ci_reference.json`,
+`touch_map.json`, `mutation.md`); the rest not re-run at the base.

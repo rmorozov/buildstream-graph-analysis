@@ -4,24 +4,32 @@ UX-1590: a second one anywhere in the teardown cuts at most the raw log's copy, 
 names - a seeded walk over line events, a paced raw copy cut in its step, one at that step's edge, one as the raw
 log's reader starts (never published again), a lone one re-sent after the books, and the raw log published before
 the status and every small copy.
+UX-1826: the caller then holds `CaptureInterrupted`, never a bare interrupt, whose `fault` is the one teardown
+write ENOSPC refused - a seeded walk of a first SIGINT, a second at any line event and ENOSPC at each small
+copy and each status dump - and a refused status dump leaves whole JSON or none.
 """
 
+import errno
 import json
 import os
 import random
 import re
 import signal
+import stat
 import sys
+import types
 
 import pytest
 
 from bga import progress
-from tests.unit.test_the_pool_owns_its_fds_from_open_to_close import STATUS, STEPS, _Build, _capture
+from tests.unit.test_the_pool_owns_its_fds_from_open_to_close import STATUS, STEPS, _Build, _capture, refuse_a_dump
 from tools import bst_native_build_tracer as tracer
 from tools.jobserver import lifecycle
 
 ROWS = 8  # lines in each file the fake shim writes
-SEEDS = 20
+SEEDS = 30
+COPIES = ("invocation_log", "jobserver_ledger", "jobserver_decisions")  # copy_out's order, then the status dumps
+WRITES = [f"{name}.out" for name in COPIES] + [f"{name}.json" for name in STATUS]
 
 
 def _interrupted_at_exit(monkeypatch):
@@ -46,7 +54,7 @@ def test_an_interrupted_pool_stop_leaves_the_ledger_and_the_status_out(tmp_path,
     inject(monkeypatch)
     out = {name: str(tmp_path / f"{name}.json") for name in STATUS}
     ledger = tmp_path / "ledger.jsonl"
-    with pytest.raises(KeyboardInterrupt):
+    with pytest.raises(tracer.CaptureInterrupted):
         _capture(tmp_path, monkeypatch, _Build(), jobserver_ledger_path=str(ledger), **out)
     rows = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines() if line.strip()]
     assert [row for row in rows if row.get("event") == "final"], "the books closed in the copy, not the scratch"
@@ -108,10 +116,29 @@ def _captured(tmp_path, monkeypatch, trace=None):
     return caught
 
 
-def _twice(tmp_path, monkeypatch, at_line=None):
-    """A SIGINT at the broker's stop and, when `at_line`, a second at that line event after it; the exception
-    the caller saw and the line events from the first to the teardown's last held write."""
+def _refuse(tmp_path, monkeypatch, name):
+    """ENOSPC at the one teardown write whose destination is called `name`."""
+    if name.endswith(".json"):
+        return refuse_a_dump(monkeypatch, str(tmp_path / name))
+
+    def refusing(real):
+        def call(source, target, *args, **kw):
+            if os.path.basename(target) == name:
+                raise OSError(errno.ENOSPC, "No space left on device", target)
+            return real(source, target, *args, **kw)
+
+        return call
+
+    for attr in ("_copy_regular", "write_decisions_with_sandbox_make"):
+        monkeypatch.setattr(tracer, attr, refusing(getattr(tracer, attr)))
+
+
+def _twice(tmp_path, monkeypatch, at_line=None, refuse=None):
+    """A SIGINT at the broker's stop and, when `at_line`, a second at that line event after it, and ENOSPC at the
+    write called `refuse`; the exception the caller saw and the line events from the first to the last held write."""
     real, lines, span = STEPS["broker"].stop, [None], []
+    if refuse:
+        _refuse(tmp_path, monkeypatch, refuse)
 
     def stop(self, *args, **kw):
         lines[0] = 0
@@ -131,14 +158,25 @@ def _twice(tmp_path, monkeypatch, at_line=None):
     return _captured(tmp_path, monkeypatch, trace), (span or [None])[-1]
 
 
-def _assert_the_books_are_out(tmp_path, caught):
-    for name in STATUS:
-        assert json.loads((tmp_path / f"{name}.json").read_text(encoding="utf-8")), f"{name} written"
-    ledger = (tmp_path / "jobserver_ledger.out").read_text(encoding="utf-8").splitlines()
-    finals = [row for row in map(json.loads, filter(None, ledger)) if row.get("event") == "final"]
-    assert finals and finals[-1]["source"] == "broker", "the ledger copy ends in the broker's final row"
-    for name in ("jobserver_decisions", "invocation_log"):
-        assert len((tmp_path / f"{name}.out").read_text(encoding="utf-8").splitlines()) == ROWS, f"{name} whole"
+def _assert_the_books_are_out(tmp_path, caught, lost=None):
+    """Every book whole but `lost` (the refused write: whole JSON or none) and the writes after it in its group."""
+    after = set()
+    for group in (WRITES[: len(COPIES)], WRITES[len(COPIES) :]):
+        after |= set(group[group.index(lost) :]) if lost in group else set()
+    for name in WRITES:
+        path = tmp_path / name
+        if name == lost and name.endswith(".json") and path.exists():
+            json.loads(path.read_text(encoding="utf-8"))  # never half a file
+        if name in after:
+            continue
+        text = path.read_text(encoding="utf-8")
+        if name.endswith(".json"):
+            assert json.loads(text), f"{name} written"
+        elif name == "jobserver_ledger.out":
+            finals = [row for row in map(json.loads, filter(None, text.splitlines())) if row.get("event") == "final"]
+            assert finals and finals[-1]["source"] == "broker", "the ledger copy ends in the broker's final row"
+        else:
+            assert len(text.splitlines()) == ROWS, f"{name} whole"
     refused = getattr(caught, "raw_log_refused", None)
     if refused is None:
         assert len((tmp_path / "trace.log").read_text(encoding="utf-8").splitlines()) == ROWS, "the raw log whole"
@@ -151,15 +189,45 @@ def test_a_second_interrupt_anywhere_in_the_teardown_cuts_at_most_the_raw_log(tm
     (tmp_path / "dry").mkdir()
     with monkeypatch.context() as once:
         caught, lines = _twice(tmp_path / "dry", once)
-    assert isinstance(caught, KeyboardInterrupt) and (lines or 0) > 100, f"{caught!r} after {lines} line events"
+    assert isinstance(caught, tracer.CaptureInterrupted) and (lines or 0) > 100, f"{caught!r} after {lines} events"
     _assert_the_books_are_out(tmp_path / "dry", caught)
+    spans = {}  # a refused write shortens the teardown, so each write's own walk is measured
+    for lost in WRITES:
+        (tmp_path / f"dry-{lost}").mkdir()
+        with monkeypatch.context() as once:
+            spans[lost] = _twice(tmp_path / f"dry-{lost}", once, refuse=lost)[1]
     for seed in range(SEEDS):
-        k = random.Random(seed).randint(1, lines)
+        lost = WRITES[seed % len(WRITES)]
+        k = random.Random(seed).randint(1, spans[lost])
         (run := tmp_path / f"seed{seed}").mkdir()
         with monkeypatch.context() as each:
-            caught, _ = _twice(run, each, at_line=k)
-        assert isinstance(caught, (KeyboardInterrupt, tracer.CaptureInterrupted)), f"seed {seed}, k={k}: {caught!r}"
-        _assert_the_books_are_out(run, caught)
+            caught, _ = _twice(run, each, at_line=k, refuse=lost)
+        where = f"seed {seed}, line {k}, {lost}: {caught!r}"
+        assert isinstance(caught, tracer.CaptureInterrupted), where
+        _assert_the_fault_is(caught, lost, where)
+        _assert_the_books_are_out(run, caught, lost)
+
+
+def _assert_the_fault_is(caught, lost, where):
+    fault = caught.fault
+    assert isinstance(fault, OSError) and fault.errno == errno.ENOSPC and lost in str(fault.filename), where
+
+
+@pytest.mark.parametrize("lost", WRITES)
+def test_a_lone_interrupt_and_a_refused_write_name_the_write(tmp_path, monkeypatch, lost):
+    caught, _ = _twice(tmp_path, monkeypatch, refuse=lost)
+    assert isinstance(caught, tracer.CaptureInterrupted), repr(caught)
+    _assert_the_fault_is(caught, lost, repr(caught))
+    _assert_the_books_are_out(tmp_path, caught, lost)
+
+
+@pytest.mark.parametrize("lost", WRITES[len(COPIES) :])
+def test_a_refused_status_dump_with_no_signal_leaves_whole_json_or_none(tmp_path, monkeypatch, lost):
+    _refuse(tmp_path, monkeypatch, lost)
+    caught = _captured(tmp_path, monkeypatch)
+    assert isinstance(caught, OSError) and caught.errno == errno.ENOSPC and lost in str(caught.filename), repr(caught)
+    _assert_the_books_are_out(tmp_path, caught, lost)
+    assert not list(tmp_path.glob("*.tmp")), "the temp file of a refused dump is removed"
 
 
 def test_a_second_interrupt_in_the_raw_copy_cuts_it_and_names_the_kept_log(tmp_path, monkeypatch):
@@ -220,7 +288,7 @@ def test_the_raw_log_is_published_before_the_status_and_every_small_copy(tmp_pat
     recorded("write_decisions_with_sandbox_make", tracer.write_decisions_with_sandbox_make)
     recorded("_copy_regular", tracer._copy_regular, lambda _source, target: os.path.basename(target))
     caught, _ = _twice(tmp_path, monkeypatch)
-    assert isinstance(caught, KeyboardInterrupt), caught
+    assert isinstance(caught, tracer.CaptureInterrupted), caught
     books = {"_write_pool_status", "write_decisions_with_sandbox_make", "jobserver_ledger.out", "invocation_log.out"}
     assert books <= set(order), order
     assert order[0] == "publish_raw_log", f"the raw log first, the one step a second Ctrl-C may cut: {order}"
@@ -235,5 +303,60 @@ def test_a_lone_interrupt_over_the_status_write_waits_for_the_books_then_raises(
 
     monkeypatch.setattr(tracer, "_write_pool_status", write)
     caught = _captured(tmp_path, monkeypatch)
-    assert isinstance(caught, KeyboardInterrupt), f"the held interrupt is re-sent once the books are out: {caught!r}"
+    assert isinstance(caught, tracer.CaptureInterrupted), f"the held interrupt, once the books are out: {caught!r}"
     _assert_the_books_are_out(tmp_path, caught)
+
+
+def _cut_the_scratch_removal(monkeypatch):
+    """A Ctrl-C in the scratch's `rmtree`, once, after the books are out."""
+    real, cut = tracer.shutil.rmtree, []
+
+    def rmtree(path, *args, **kw):
+        if os.path.basename(str(path)).startswith("trace-") and not cut:
+            cut.append(path)
+            raise KeyboardInterrupt
+        return real(path, *args, **kw)
+
+    monkeypatch.setattr(tracer.shutil, "rmtree", rmtree)
+    return cut
+
+
+def test_a_second_interrupt_in_the_scratch_removal_still_names_the_books(tmp_path, monkeypatch):
+    cut = _cut_the_scratch_removal(monkeypatch)
+    caught, _ = _twice(tmp_path, monkeypatch, refuse="jobserver_ledger.out")
+    assert cut and isinstance(caught, tracer.CaptureInterrupted), repr(caught)
+    _assert_the_fault_is(caught, "jobserver_ledger.out", repr(caught))
+    _assert_the_books_are_out(tmp_path, caught, "jobserver_ledger.out")
+
+
+def test_an_interrupt_in_the_scratch_removal_of_an_uninterrupted_capture_is_still_one(tmp_path, monkeypatch):
+    cut = _cut_the_scratch_removal(monkeypatch)
+    caught = _captured(tmp_path, monkeypatch)
+    assert cut and isinstance(caught, tracer.CaptureInterrupted) and caught.fault is None, repr(caught)
+    _assert_the_books_are_out(tmp_path, caught)
+
+
+def _stopped():
+    return types.SimpleNamespace(controller_stopped=True, broker=None, admission_grants=0)
+
+
+def test_a_status_path_that_is_a_fifo_is_written_never_replaced(tmp_path):
+    path = tmp_path / "status.fifo"
+    os.mkfifo(path)
+    reader = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # the writer's open needs one
+    try:
+        tracer._write_pool_status(_stopped(), (str(path), None, None), (None, None, None))
+        assert stat.S_ISFIFO(os.stat(path).st_mode), "a FIFO the user named is still one"
+        assert json.loads(os.read(reader, 4096)) == {"controller_stopped": True}
+    finally:
+        os.close(reader)
+
+
+def test_a_status_path_that_is_a_symlink_keeps_its_link_and_updates_what_it_names(tmp_path):
+    real, link = tmp_path / "real.json", tmp_path / "status.json"
+    real.write_text("{}", encoding="utf-8")
+    link.symlink_to(real)
+    tracer._write_pool_status(_stopped(), (str(link), None, None), (None, None, None))
+    assert link.is_symlink(), "the link is not replaced by a file"
+    assert json.loads(real.read_text(encoding="utf-8")) == {"controller_stopped": True}
+    assert not list(tmp_path.glob("*.tmp"))

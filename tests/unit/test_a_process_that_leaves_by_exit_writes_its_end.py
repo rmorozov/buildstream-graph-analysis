@@ -1,9 +1,10 @@
-"""UX-1860: a hooked process that leaves by `_exit` or `_Exit` writes its own END, with its rusage and `exit=`.
+"""UX-1860: a hooked process that leaves by `_exit` or `_Exit` writes its own END, with its rusage and no `exit=`.
 
 holds: one END per process - a destructor that runs after the hook's and calls `_exit` writes none; a vfork
 child's `_exit` and a CLONE_VM|CLONE_NEWPID child of a hooked pid 1 write none; with BST_TRACE_LOG unset `_exit`
-asks the kernel no getpid and no /proc (a seccomp probe that kills on either); a SIGTERM that lands while the
-opens window flushes (the log a FIFO the test stops reading) cannot change the status the END already wrote.
+asks the kernel no prctl, getpid or /proc (a seccomp probe that kills on each); a process under a seccomp filter
+writes no END and keeps its status; an `_exit` racing an exec is one record; a SIGTERM that lands while the opens
+window flushes (the log a FIFO the test stops reading) leaves the record no status but the reaper's to disagree with.
 """
 
 import os
@@ -24,6 +25,7 @@ _PROG = r"""
 #include <linux/seccomp.h>
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +38,8 @@ _PROG = r"""
 static int child(void *arg) { (void)arg; _exit(7); }
 static pthread_barrier_t gate;
 static void *leave(void *status) { pthread_barrier_wait(&gate); _exit((int)(long)status); }
+static void *idle(void *arg) { for (;;) pause(); return arg; }
+static void on_sys(int sig) { (void)sig; }
 
 int main(int argc, char **argv) {
     const char *mode = argv[1];
@@ -51,6 +55,28 @@ int main(int argc, char **argv) {
         pthread_barrier_wait(&gate);
         if (two) pause();
         exit(14);
+    }
+    if (!strcmp(mode, "exec")) { /* a thread's `_exit(7)` against main's exec */
+        pthread_t a;
+        pthread_barrier_init(&gate, NULL, 2);
+        pthread_create(&a, NULL, leave, (void *)7L);
+        pthread_barrier_wait(&gate);
+        usleep(atoi(argv[2]));
+        execv(argv[3], argv + 3);
+        return 99;
+    }
+    if (!strcmp(mode, "filter")) { /* openat trapped to a handler, or fatal; then `_exit(3)` or exit(3) */
+        struct sock_filter f[] = {
+            BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_openat, 0, 1),
+            BPF_STMT(BPF_RET | BPF_K, strcmp(argv[2], "trap") ? SECCOMP_RET_KILL_PROCESS : SECCOMP_RET_TRAP),
+            BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+        };
+        struct sock_fprog prog = {sizeof(f) / sizeof(f[0]), f};
+        signal(SIGSYS, on_sys);
+        if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog)) return 9;
+        if (!strcmp(argv[3], "exit")) exit(3);
+        _exit(3);
     }
     if (!strcmp(mode, "vfork")) {
         pid_t pid = vfork();
@@ -69,8 +95,9 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "seccomp")) {
         struct sock_filter f[] = {
             BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
-            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_getpid, 2, 0),
-            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_newfstatat, 1, 0),
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_getpid, 3, 0),
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_newfstatat, 2, 0),
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_prctl, 1, 0),
             BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
             BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
         };
@@ -78,12 +105,14 @@ int main(int argc, char **argv) {
         if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog)) return 9;
         _exit(6);
     }
-    for (int i = 0; i < atoi(argv[2]); i++) { /* opens: a window far past the pipe's 64 KiB */
+    pthread_t t; /* opens: an idle thread a SIGTERM may land on, and a window far past the pipe's 64 KiB */
+    pthread_create(&t, NULL, idle, NULL);
+    for (int i = 0; i < atoi(argv[2]); i++) {
         char path[160];
         snprintf(path, sizeof(path), "/nonexistent/ux1860/%0120d", i);
         open(path, O_RDONLY);
     }
-    _exit(0);
+    _exit(3);
 }
 """
 
@@ -123,12 +152,12 @@ def _ends(built, tmp_path, argv, preload=None):
 
 
 @pytest.mark.parametrize("mode", ["exit", "Exit"])
-def test_a_program_leaving_by_exit_writes_one_end_with_its_status(built, tmp_path, mode):
+def test_a_program_leaving_by_exit_writes_one_end_and_no_status(built, tmp_path, mode):
     done, events = _ends(built, tmp_path, [str(built[0] / "prog"), mode, "259"])
     pid = events[0][1]
-    assert (done.returncode, events) == (3, [("START", pid, None), ("END", pid, "3")])
+    assert (done.returncode, events) == (3, [("START", pid, None), ("END", pid, None)])
     (record,) = load_records(str(tmp_path / "plane2.log"))
-    assert (record["open"], record["exit_status"], record["cpu_us"] is not None) == (False, "3", True)
+    assert (record["open"], record.get("exit_status"), record["cpu_us"] is not None) == (False, None, True)
 
 
 def test_a_vfork_childs_exit_writes_no_end(built, tmp_path):
@@ -158,8 +187,9 @@ def test_an_inert_preloads_exit_asks_no_getpid_and_no_proc(built, tmp_path):
     assert (inert.returncode, traced.returncode) == (6, -signal.SIGSYS)  # the probe sees the traced path's calls
 
 
-def test_a_sigterm_while_the_window_flushes_cannot_change_the_written_status(built, tmp_path):
-    """The token writes its reap END to a regular file only; `env` points the hooked program at the FIFO."""
+def test_a_sigterm_after_the_end_leaves_the_record_no_status_against_the_kernels(built, tmp_path):
+    """`_exit(3)`, its idle thread SIGTERMed after the END; the token writes its reap END to a regular file only,
+    `env` points the hooked program at the FIFO."""
     fifo, logged = tmp_path / "plane2.fifo", tmp_path / "reap.log"
     os.mkfifo(fifo)
     fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
@@ -178,22 +208,63 @@ def test_a_sigterm_while_the_window_flushes_cannot_change_the_written_status(bui
     starts, _, reaped = logged.read_text().partition("END ")
     (tmp_path / "plane2.log").write_text(starts + text.decode() + "END " + reaped)
     (reap,) = [ev for ev in parse_trace_log("END " + reaped) if ev.get("src") == "reap"]
+    own = [ev.get("exit_status") for ev in parse_trace_log(text.decode()) if ev["event"] == "END"]
     records = [r for r in load_records(str(tmp_path / "plane2.log")) if r["pid"] == signalled]
-    assert (reap["pid"], [(r["open"], r["exit_status"]) for r in records]) == (
+    assert (reap["pid"], reap["exit_status"], own, [(r["open"], r.get("exit_status")) for r in records]) == (
         signalled,
-        [(False, reap["exit_status"])],
+        "signal:15",
+        [None],
+        [(False, None)],
     )
 
 
 @pytest.mark.parametrize("mode", ["threads", "race"])
-def test_threads_leaving_at_once_write_one_end_whose_status_is_the_kernels(built, tmp_path, mode):
-    """Two threads' `_exit(11)`/`_exit(12)`, or a thread's `_exit(11)` beside main's `exit(14)`: the END a run wrote
-    names the status its parent reaps, and every run writes one."""
+def test_threads_leaving_at_once_write_one_end_and_no_status(built, tmp_path, mode):
+    """Two threads' `_exit(11)`/`_exit(12)`, or a thread's `_exit(11)` beside main's `exit(14)`: every run writes one
+    END, and it names no status the parent's reap could disagree with."""
     wrong, log = [], tmp_path / "plane2.log"
     for _ in range(200):
         log.unlink(missing_ok=True)
         done = subprocess.run([str(built[0] / "prog"), mode], env=_env(built, log), check=False)
         ends = [ev for ev in parse_trace_log(log.read_text()) if ev["event"] == "END"]
-        if len(ends) != 1 or ends[0].get("exit_status") not in (None, str(done.returncode)):
+        if len(ends) != 1 or ends[0].get("exit_status") is not None:
             wrong.append((done.returncode, [ev.get("exit_status") for ev in ends]))
     assert wrong == []
+
+
+@pytest.mark.parametrize("how", ["_exit", "exit"])
+@pytest.mark.parametrize("act", ["trap", "kill"])
+def test_a_process_under_a_seccomp_filter_writes_no_end_and_keeps_its_status(built, tmp_path, act, how):
+    """openat trapped to a SIGSYS handler or fatal: the hook writes no END, so neither blocks nor dies on it."""
+    done, events = _ends(built, tmp_path, [str(built[0] / "prog"), "filter", act, how])
+    if done.returncode == 9:
+        pytest.skip("seccomp cannot install a filter on this host")
+    assert (done.returncode, [ev[0] for ev in events]) == (3, ["START"]), done.stderr
+
+
+def test_an_exit_racing_an_exec_is_one_record(built, tmp_path):
+    """A thread's `_exit(7)` against main's execv of `prog return` 0-900 us later, 200 runs, its exit_group held 20 ms
+    by strace where it can: one record a run, exec_chain 2 where the exec won (rc 0) and 1 where `_exit` won (rc 7)."""
+    prog, log, seen, wrong = str(built[0] / "prog"), tmp_path / "plane2.log", set(), []
+    wrap = [
+        "strace",
+        "-f",
+        "-qq",
+        "-o",
+        "/dev/null",
+        "-e",
+        "trace=exit_group",
+        "-e",
+        "inject=exit_group:delay_enter=20000",
+    ]
+    if shutil.which("strace") is None or subprocess.run([*wrap, "true"], capture_output=True, check=False).returncode:
+        wrap = []  # the bare race: an END under a successful exec is rarer, never excused
+    for run in range(200):
+        log.unlink(missing_ok=True)
+        argv = [*wrap, prog, "exec", str(300 * (run % 4)), prog, "return"]
+        done = subprocess.run(argv, env=_env(built, log), capture_output=True, timeout=60, check=False)
+        shape = [(r["open"], r["exec_chain"]) for r in load_records(str(log)) if r["cmd"].startswith(prog)]
+        seen.add(done.returncode)
+        if shape != [(False, {0: 2, 7: 1}.get(done.returncode))]:
+            wrong.append((done.returncode, shape))
+    assert wrong == [], (seen, wrong[:5])

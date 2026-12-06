@@ -45,7 +45,7 @@ PIDS = 6  # a pid space this small reuses a pid, and a reaper's, every few jobs
 _START = "START pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s start={start} argv=whole cmd=/bin/c{serial}\n"
 _HOOK_END = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s utime=0.1 stime=0.0 start={start} cmd=/bin/c\n"
 _CUT = ("e" * 8080, "e" * 8060)  # UX-1865: a START and an END past ROW_MAX cut one element to two lengths; inv keys
-_EXIT_END = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s utime=0.1 exit=3 start={start} cmd=/bin/c\n"
+_EXIT_END = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s utime=0.1 start={start} cmd=/bin/c\n"  # no exit=
 _REAP = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s src=reap exit=signal:9 start={start} argv=unread cmd=\n"
 _SELF = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s src=self exit=5 start={start} argv=unread cmd=\n"
 
@@ -161,8 +161,8 @@ def _check(text, truth):
             assert truth[record["end_ts"]][1] == truth[chain[0]][1], ("an END closed another's START", record)
     assert sorted(covered) == sorted(ts for chain in starts.values() for ts in chain), "a START in no or two records"
     assert len(closers) == len(set(closers)), "an END closed two records"
-    own = {ev["ts"] for ev in events if ev["event"] == "END" and ev.get("exit_status") == "3"}
-    assert all(r["exit_status"] == "3" for r in records if r["end_ts"] in own), "a reap END overrode an `_exit` END"
+    own = {ev["ts"] for ev in events if ev["event"] == "END" and ev["src"] == "hook"}
+    assert all(r.get("exit_status") is None for r in records if r["end_ts"] in own), "a reap END's status on a hook END"
     selfs = {ev["ts"] for ev in events if ev["event"] == "END" and ev["src"] == "self"}
     assert all(r.get("end_source") == "self" for r in records if r["end_ts"] in selfs), "a self END lost its source"
     assert not compute_process_outcomes(records)["available"], "a hook, reap or self exit= counted as the spine's"
@@ -281,7 +281,7 @@ def test_both_parsers_keep_start_src_and_cmd_and_a_start_past_32_bits():
 
 
 #: (pid, ppid, start_ts, end_ts, open, exec_chain, end_source) per record, on the traces re-recorded with `start=`.
-_FIXTURES = {"dtlto": "cbdd99358bb726ee", "pin": "d480aef52dccae84", "direct": "6e8e715f54bbefc9"}
+_FIXTURES = {"dtlto": "4845ccc89c530f5c", "pin": "26b2795c94925a38", "direct": "2beaada70ed973ef"}
 
 
 def _projection(records):

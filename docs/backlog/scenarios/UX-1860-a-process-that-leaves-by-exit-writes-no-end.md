@@ -53,6 +53,26 @@ Split:     After UX-1864 (both edit write_trace_line). Parallel with UX-1865. Be
 Question:  none
 ```
 
+Revision after breaker pass 1 (2026-12-06, head `aa79e9026`): the END says the process leaves, never how.
+
+```text
+Route:     The hook's END claims only that the process leaves: write_trace_line loses its status argument, and the `_exit` END writes no `exit=`. A status comes only from a writer that read it from the kernel: the reaper's waitid, the spine's exit-stop. With no status left to protect, block_signals goes from `_exit` and from the destructor (a blocked synchronous SIGSYS, SEGV, BUS, ILL, FPE or TRAP is forced fatal), and park() goes too: a loser yields until the winner's single write lands, then returns.
+           One `owns_end()` gates both writers, in this order: g_trace_log set; prctl(PR_GET_SECCOMP) != 2, so a process under a filter writes no END and is left to its reaper; is_mine(MARK_PROCESS, g_pid); my_pidns() == g_first.pidns (the destructor gains the namespace check it lacked).
+           The exec wrappers claim g_end NONE -> EXECING in write_opens_before_exec when is_mine, and exec_returned gives it back. write_end waits while EXECING, and an exec that finds an END already claimed parks, because the process is leaving. So an END is never written under an exec that then succeeds.
+Rejected:  keep exit= and block only the asynchronous signals: a handler on another thread still ends the process with another status (finding 2), and only a wait reads the status the process left with; keep exit= and let a reap END override it: the stream yields the record at its own END, and holding it for a reaper breaks the open-only memory bound; skip the `_exit` END under a bga-token parent (BGA_TOKEN_GRANT): env is the child's to rewrite, its children inherit it, and a SIGKILLed reaper leaves no END at all.
+           interpose prctl and seccomp to see a filter installed: libseccomp installs through syscall(), past any interposer; no END at `_exit` (base): the row's direct link stays open.
+Files:     tools/native_trace/hook.c tools/bga_timeline.py tests/unit/test_a_process_that_leaves_by_exit_writes_its_end.py tests/unit/test_a_real_dtlto_capture_credits_its_backends_to_the_link.py tests/unit/test_an_end_closes_only_the_process_it_names.py tests/fixtures/dtlto_link/direct.trace tests/fixtures/dtlto_link/dtlto.trace tests/fixtures/dtlto_link/pin.trace tests/fixtures/dtlto_link/README.md
+Size:      ~40 (hook ~38 written over ~25 removed, bga_timeline's docstring ~2; plus ~100 of test)
+Guard:     A program with a seccomp filter on openat, RET_TRAP with a SIGSYS handler and RET_KILL_PROCESS, leaving by `_exit(3)` and by exit(3): rc 3 in all four, as on base, and no hook END. A multi-threaded `_exit(3)` under `bga-token run` whose idle thread takes SIGTERM after the END: the END carries no exit=, and the record's status is absent, never 3 against the kernel's signal:15. Thread A calls `_exit(7)` while main execv's /bin/sleep, 200 trials: each trial is one record (exec_chain 2 where the exec won, 1 where `_exit` won).
+           The `run _exit` param reads (False, None, None). The re-recorded fixtures carry no exit= on a hook END. The timeline's docstring says a hook record has an exit_status only from a reaper.
+Mutation:  restore block_signals (the TRAP probes rc 159: red); remove the PR_GET_SECCOMP check (the KILL probe rc 159: red); restore exit= on the `_exit` END (the SIGTERM probe reads 3 against signal:15: red); remove the exec claim (the race probe gives two records: red).
+Class:     product
+Invariant: One END per process, written only by the owner once it is committed to leave: no exec in flight, no filter. The walk adds an exec racing the `_exit` END (one record), a signal after the END's write (closed, no status) and a filtered process (no END: the reap closes it, or it stays open). Residual, named: a filter that traps or kills prctl or getpid themselves; a filter another thread installs (TSYNC) between the check and the write.
+Proof:     "Has the process left": an `_exit` by the owner (getpid == g_pid, its pid namespace, the WIPEONFORK mark set) after it claimed g_end from NONE. No exec is in flight, because an exec claims the same word first, and one that finds it claimed parks; `_exit` never returns; any other thread can only end the process sooner, by a signal. All of this is the process's own word and its own task. "Is my status the kernel's": the hook writes none; a status is written only by the reaper, from waitid on its zombie, and by the spine, from its exit-stop, both the kernel's.
+Split:     One track (hook.c: opus medium), then one capture.py re-record of all three arms on the host d523f2e75 used. No other open row writes hook.c.
+Question:  An `_exit`ed lld under bga-token now carries no status: its own END closes the record before the reap END, which base used for "0". Accept it (UX-1863's outcomes block reads only the spine already), or file a row that attaches a matching reap END's status to the record its own END closed?
+```
+
 ## Attacks
 
 Breaker design pass, 2026-12-06 (probes in /tmp/claude-0/ux1904-design/; R = reproduced, r = reasoned).
@@ -101,3 +121,25 @@ hook.so, python3 -c 'os._exit(3)': START END exit=3
 
 
 Re-recorded (round 208, `capture.py`, the measure by `load_records` + `compute_per_element_parallelism`): `direct.trace` 14 records, 0 open, the link closed by its own END (exit "0", no `end_source`), serial owner `ld.lld --thinlto-distributor`, peak 4 (was: link open); `dtlto.trace` 29 records, 0 open, owner the link, peak 4; `test_a_direct_ld_lld_with_no_reaper_is_closed_by_its_own_exit_end_and_owns_the_serial_time` reads the flip, red on the old `direct.trace` (`(True, None, None)`).
+
+**Review fix after breaker pass 1** (the Revision's route; `bash gap.sh`: the breaker's `sc`/`sc_exit`, `mt` and `ex`
+probes, each preloaded with the `aa79e9026` hook and this one; strace holds `exit_group` 2 s):
+
+```text
+head sc/sc_exit trap,kill (_exit(3), exit(3)): rc=159 x4      fix: rc=3 x4, no END
+head mt SIGTERM after END: rc=143 END=exit=3                  fix: rc=143 END with no exit=
+head ex exec race: rc=0 records=[('ex', 1), ('sleep', 1)]     fix: rc=7 records=[('ex', 1)]
+```
+
+Re-recorded (`capture.py`, all three arms): `dtlto` 29 records, `pin` 13, `direct` 14, 0 open, every link closed by
+its own END with no status, no hook END carries `exit=`; peaks 4, 1, 4. The three guard files: 366 passed, 2 skipped.
+
+| mutation (`run_mut.sh`, the three guard files at `-n 2`, restored from the copy) | reddened | run |
+|---|---|---|
+| `exit=` restored on the `_exit` END | `[exit]`, `[Exit]`, the SIGTERM probe (3 against `signal:15`), both two-thread probes, `run _exit` | 6 failed, 360 passed |
+| PR_GET_SECCOMP check removed | the KILL probes, `_exit` and exit() | 2 failed, 364 passed |
+| block_signals restored in `_exit` and the check removed | the TRAP `_exit` probe besides | 3 failed, 363 passed |
+| block_signals restored in `_exit` alone | none: `owns_end` refuses every filtered process first | 366 passed |
+| the exec claim (and its park) removed | the exec race, 117 of 200 runs two records | 1 failed, 365 passed |
+| the once flag removed | the late destructor, both two-thread probes, the exec race | 4 failed, 362 passed |
+| `_exit`'s END removed | `[exit]`, `[Exit]`, the SIGTERM probe, both two-thread probes, `run _exit`, the inert probe's control | 7 failed, 359 passed |

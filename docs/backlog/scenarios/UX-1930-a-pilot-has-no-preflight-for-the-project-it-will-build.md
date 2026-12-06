@@ -24,50 +24,82 @@ track: judgement — what it reads (the `.bst` text, `bst show`, the staged sand
 ## Decision
 
 ```text
-Route:     `bga doctor PROJECT --jobserver`: the doctor that already loads the project gains the flag; checks live in
-           tools/jobserver_preflight.py. It reads `bst show --deps all --format` (expanded commands, environment,
-           build-deps, max-jobs: conditionals, includes, junctions, %{} resolved, no build), the staged sandbox via
-           `read_artifact_contents` when cached (makes counted; a make's version reads "unread"), and the host
-           (`usable_cpus()`, `read_build_memory()`, fd need against the hard RLIMIT_NOFILE). Each finding is a doctor
-           check {id: jobserver-*, status, summary, remedy: the workaround flag, detail: [row, element, line]}:
-             make by absolute path      UX-1856  --jobserver-auth-override fd:<el> | --jobserver-auth fd   FAIL if unstaged
-             more than one make staged  UX-1856  --jobserver-auth-override fd:<el>
-             MAKEFLAGS= set or emptied  UX-1844 1848 1710  off:<el>
-             GNUMAKEFLAGS               UX-1710 1845       off:<el>
-             --eval / -E                UX-1846            off:<el>
-             -j1 beside MAKEFLAGS+=     UX-1849            off:<el>
-             MAKEFLAGS+= alone          UX-1843            off:<el>
-             a recipe's own make -jN    UX-1797            --jobserver-subpool ceiling
-             a width past 999999        UX-1850            off:<el>                                  FAIL (make hangs)
-             usable CPUs < max-jobs     UX-1662            --jobserver-capacity N
-             fd need > hard limit       UX-1464            ulimit -n
-             free memory < 3x peak      UX-1520            (only with --baseline RUN; else SKIP)
-           FAIL is rc 1, the rest WARN rc 0. Make grammar: pool_escapes.program_argv, jobs_word and width on
-           shlex-split segments - one grammar, never a second. No alarm on plugin defaults: `make -j1 ... install` is
-           width 1; an environment MAKEFLAGS whose only word is -jN is the plugin's own; cmake's `-- ${JOBS}` is no make argv.
-Rejected:  `bga jobserver doctor --project` (one name, two questions); a new `bga jobserver preflight` (a CLI row and
-           cli.py lines duplicating the doctor's project load); inside `bga capture run` (after the user committed,
-           a bst show per capture, in the tracer); raw .bst text (misses conditionals, includes, %{}); `bst checkout`
-           of the sandbox (writes a sysroot).
-Files:     tools/jobserver_preflight.py (new); tools/bga_doctor.py; tools/jobserver/fdlimit.py (pure `fds_needed`,
-           which fit_proxies_under_fd_limit calls); bga/cli.py (help string); docs/guides/jobserver.md;
-           docs/guides/cli.md; docs/design/architecture.md (the bga doctor row);
-           tests/unit/test_the_preflight_names_each_pilot_hazard_once.py; tests/fixtures/preflight/{hazards,clean}/;
-           tests/quality_reference.json
-Size:      280
-Guard:     tests/unit/test_the_preflight_names_each_pilot_hazard_once.py: the hazards fixture (one manual element
-           per hazard, the show reader injected) names each jobserver-* id once with its row and flag; the clean
-           fixture is silent, rc 0 (a live bst show variant on make/autotools/cmake defaults, skipped without bst);
-           host shortfalls named, enough silent; every detector's row is open in the README.
-Mutation:  drop the GNUMAKEFLAGS detector (red); drop the lone -jN environment exemption (clean fixture alarms, red);
-           close UX-1849's row (red).
-Class:     product (R4, R5: replaces the pilot's manual preflight)
-Invariant: none: reads text and the host, takes no token, starts no build
-Proof:     none: fdlimit.py's change is a pure arithmetic extraction under its existing guard
-Split:     one track. First question: on 2.8.1 does the capture's injected MAKEFLAGS replace an element
-           environment's -j%{max-jobs}? It decides whether the environment exemption is safe.
+Route:     `bga doctor PROJECT --jobserver [-- bst GLOBAL-OPTS build TARGET]`; checks in tools/jobserver_preflight.py.
+           Reads one `bst show --deps all` over the capture's own bst global options and target (`--config`, `-o`,
+           `--max-jobs`, `-C`; split by the tracer's `_bst_global_options` and `_cmd_target`), fields name, kind,
+           %{config}, %{environment}, %{public} on FIELD_SEP/RECORD_SEP; without `--`, every element at the default
+           max-jobs, said in the summary. And the host. A pilot starts cold, so every element is named: no %{state},
+           no list-contents. An element whose `public: bga: jobserver-auth` names an override reads "already overridden".
+           Shell reader, small, unread over guessed: every string leaf of %{config}; `\`-newline rejoined, comments
+           stripped, segments on `; & | && || ( ) newline then do else elif`; leading VAR= words and env/time/exec/
+           nice/command skipped; ${X}/$X expanded from the element's environment only; a here-doc, sh -c/bash -c,
+           $(...), an unexpandable word and bmake are counted unread, never a width; is_make before any width.
+           Widths only via pool_escapes' public program_argv, jobs_word, RELAY_MAX (int(jobs_word) > RELAY_MAX is the
+           cap); MAKEFLAGS assignment words, GNUMAKEFLAGS, --eval/-E, MAKEFLAGS+= beside jobs_word '1' are presence
+           predicates that read no width. Findings (row · workaround):
+             make by absolute path (text)  UX-1856           --jobserver-auth-override fd:<el>   WARN (version unread)
+             MAKEFLAGS=                    UX-1844 1848 1710 off:<el>
+             GNUMAKEFLAGS                  UX-1710 1845      off:<el>
+             --eval                        UX-1846           off:<el>
+             -j1 beside MAKEFLAGS+=        UX-1849           off:<el>
+             MAKEFLAGS+= alone             UX-1843           off:<el>
+             a recipe's own make -jN       UX-1797           --jobserver-subpool ceiling
+             a width past 999999           UX-1850           off:<el>                            FAIL
+             usable CPUs < max-jobs        UX-1662           --jobserver-capacity
+             fds: elements x {1 plan, 2 admission} + SPARE_FDS > hard limit (RLIM_INFINITY silent; a lower bound)
+             memory (only --baseline RUN): read_build_memory() < 3x the baseline's peak; says which bound, own cgroup
+           Environment MAKEFLAGS exempt only when its single word is -jN. Never "clear": the last line says "no hazard
+           in N elements' command text" and lists the unread (Makefiles and generated code, drivers another program
+           starts, the unread counts, each sandbox's make count and version, command-line overrides). A failed
+           `bst show` is FAIL with its stderr, never an empty project. One line in docs/guides/jobserver.md.
+Rejected:  `bga jobserver doctor --project` (one name, two questions); `bga jobserver preflight` (a CLI row in the
+           ratcheted cli.py, a second project load); inside `bga capture run` (after commit, in the tracer); a
+           list-contents sandbox read (a cold pilot reads nothing); new readers in pool_escapes.py and its frozen
+           mirror (a systems edit for presence tests); a pure fds_needed in fdlimit.py (the tracer's figure includes
+           open_fd_count(); import SPARE_FDS instead)
+Files:     tools/jobserver_preflight.py (new); tools/bga_doctor.py; bga/cli.py (help string); docs/guides/jobserver.md;
+           docs/guides/cli.md; docs/design/architecture.md; tests/unit/test_the_preflight_names_each_pilot_hazard_once.py;
+           tests/fixtures/preflight/hazards/; tests/fixtures/preflight/clean/; tests/quality_reference.json
+Size:      250
+Guard:     tests/unit/test_the_preflight_names_each_pilot_hazard_once.py, injected show reader and host: each hazard
+           fixture element's jobserver-* id once with row and flag; the clean fixture no hazard, rc 0, the unread list
+           in its summary; a live bst show variant on make/autotools/cmake defaults, skipped without bst and bwrap;
+           `echo make -j4` silent; -j$(nproc), a here-doc, sh -c unread; ${JOBS} expanded; RLIM_INFINITY silent; a
+           public: override suppresses; every grammar finding's row open in the README.
+Mutation:  drop the GNUMAKEFLAGS detector; drop the single -jN environment exemption; read an unexpandable word as
+           unlimited; treat -1 as a number; drop the unread line from the summary (each red)
+Class:     product (R4, R5)
+Invariant: none: reads text and the host, holds no token, pid or ledger
+Proof:     none: no path in Files is under tools/jobserver/, tools/native_trace/ or the tracer
+Split:     one track, sonnet high; first measure attack 10 with a real capture on a stock make-kind element (does the
+           environment's -j%{max-jobs} survive beside the injected auth?); if it does, the exemption becomes a
+           UX-1843 finding, one predicate flipped
 Question:  none
 ```
+
+## Attacks
+
+Breaker design pass brk208 (sonnet, on the Decision; bst 2.8.1 + buildstream-plugins 2.8.0, fake bwrap, real `bst show`
+and `list-contents` in /tmp/brk208-preflight). new Highs: 0. Each line is an input the first guard runs.
+
+1. Makefiles that set `MAKEFLAGS += -j8` or `$(MAKE) -j4`, or are configure-generated · bst show never sees them · a clear names what it did not read ("no hazard in element text"), never "clear".
+2. Cold cache: `list-contents` rc 1 "not cached" maps to `set()` · unknown is a state of its own ("N of M sandboxes unread"); FAIL only on a read set that lacks the make.
+3. 3000 uncached elements: ~0.4 s per `list-contents`, halving to one call per element · `%{state}` in the format, list only cached, bound the calls.
+4. Shell strings, not argv: `echo make -j4` (4), here-doc text (9), `make -j2;make -j3` and `if ...; then make -j2; fi` (None), a comment's `-j1`, `$(command -v make)`, `env`/`time`/`exec`/`nice`/`xargs` prefixes, `sh -c 'make -j4'`, `bmake` · segment on `; & | newline ( ) then do`, skip here-docs, strip comments, join `\`-newline, recurse into `sh -c`, `is_make` before `width`; bmake named unread.
+5. `${JOBS}` left to the shell (cmake `-- ${JOBS}`, meson `-j ${JOBS}`), `-j$(nproc)`, `-j $JOBS` read "unlimited" · expand `${X}` from the element's env; an unexpandable word is unread, never a width.
+6. `jobs_word` reads `-j` only: `-j1 MAKEFLAGS+=-j4` '1', `--eval=`/`-E` '', `MAKEFLAGS=` '', no GNUMAKEFLAGS reader, `width()` None past 999999 · pool_escapes.py gains public readers (and pool_escapes_frozen.py's mirror), or a second grammar is accepted knowingly.
+7. cmake `generator: "Unix Makefiles"` runs `cmake --build -- -j4` = `make -j4` · resolve the generator; samu/samurai row (UX-1549); `make-install-args` with `-j8` named; `notparallel` `-j1` exempt.
+8. Hazards in cached elements' commands · reported only for elements not cached; their sandbox contents still count.
+9. Bare `bst` with no `--config`, `-o`, `--max-jobs`, `-C` (`--max-jobs 2` gives `MAKEFLAGS: -j2`) · take the capture's bst global options and the pilot's targets.
+10. Environment `MAKEFLAGS: -j%{max-jobs}` beside the injected auth is UX-1843 if both survive; `-j8 -k`, `-j1 -j8` never exempt · answer with a real capture on a kind default first.
+11. `RLIM_INFINITY` is -1: `need > hard` always true · -1 is unlimited; need for sets 1 and 2 (admission); hard limit only.
+12. Host: the doctor reads its own cgroup, not the job's; MemAvailable counts page cache; v2 `memory.high` unread; "3x peak" undefined · say which cgroup and which bound won (`bound_by`); define peak; SKIP without `--baseline`.
+13. Sandbox is the build-deps closure plus runtime deps; merged-usr and `make`->`gmake` symlinks · warn only on a second make reachable by an absolute path or the recipe's PATH order; an unfetched junction is unread, not a crash or a clear.
+14. Multi-line config and env with `|` · US/RS delimiters (tracer 2442); `bst show` failing (no bwrap) is FAIL or SKIP with its stderr, never an empty project.
+15. `kind: script` `commands`, `pip`, project-plugin kinds · scan every string leaf of config; name the unread kinds.
+16. fdlimit: `need = elements*sets + SPARE_FDS + open_fd_count()` reads /proc/self/fd · `fds_needed` pure only without open_fd_count, added at the call site; the doctor's figure is a lower bound by ~10-30 fds, said in the summary.
+
+The architect's revision answers them: 1 the unread line; 2, 3, 8, 13 no sandbox read (a pilot starts cold); 4, 5, 15 the shell reader; 6 presence predicates beside pool_escapes' public readers; 7 drivers another program starts are unread; 9 the capture's bst options; 10 measured first; 11, 16 hard limit, SPARE_FDS, a lower bound; 12 the bound named; 14 FIELD_SEP and FAIL on a failed show.
 
 ## Required Fix
 

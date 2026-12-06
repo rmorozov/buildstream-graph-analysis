@@ -53,6 +53,7 @@ from .memory import (
     sandbox_children,
     sandbox_tree,
 )
+from .shutdown import _teardown_signals as teardown_signals
 
 
 def bind_cpu_sampler(reader) -> None:
@@ -112,5 +113,6 @@ __all__ = [
     "summarize_jobserver_leaks",
     "summarize_jobserver_ledger",
     "summarize_jobserver_tokens_by_element",
+    "teardown_signals",
     "tokens_by_element",
 ]

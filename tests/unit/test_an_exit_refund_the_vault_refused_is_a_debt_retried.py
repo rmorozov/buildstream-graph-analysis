@@ -77,7 +77,7 @@ def test_an_unpaid_debt_never_reads_balanced(tmp_path, monkeypatch):
     pc, broker, vault, ledger = _books(tmp_path)
     real = _io._put_tokens
     jobserver_harness.patch_actors(
-        monkeypatch, "_put_tokens", lambda fd, n: _io.Put(n, 0) if fd == vault else real(fd, n)
+        monkeypatch, "_put_tokens", lambda fd, n, *owner: _io.Put(n, 0) if fd == vault else real(fd, n, *owner)
     )
     broker.note_done("a.bst")
     broker.tick()
@@ -116,14 +116,14 @@ def test_a_done_marker_after_the_last_poll_is_drained_at_stop(tmp_path):
     assert _io._readable_tokens(vault) == CEILING - 1
 
 
-def _raising_once(real, fd, *, after):
-    """`real`, except that the call on `fd` after `after` successful ones raises EIO once."""
+def _raising_once(real, fd, *, after, times=1):
+    """`real`, except that the `times` calls on `fd` after `after` successful ones raise EIO."""
     calls = []
 
     def call(target, *args):
         if target == fd:
             calls.append(target)
-            if len(calls) == after + 1:
+            if after < len(calls) <= after + times:
                 raise OSError(errno.EIO, "refused")
         return real(target, *args)
 
@@ -214,11 +214,12 @@ def _held(vault, broker):
 
 @pytest.mark.parametrize("reread", ["tick", "stop"])
 def test_a_proxy_read_failing_mid_drain_refunds_only_what_it_read(tmp_path, monkeypatch, reread):
-    """A short first read, EIO on the second: one token read and repaid, two still in the proxy - owed, never minted."""
+    """A short first read, EIO past its tries on the second: one token read and repaid, two still in the proxy -
+    owed, never minted (UX-1494: one EIO is read again)."""
     pc, broker, vault, ledger = _books(tmp_path)
     proxy, real = broker.proxy_fds["a.bst"], os.read
     short = lambda fd, n: real(fd, 1 if fd == proxy else n)  # a pipe may return fewer bytes than asked (UX-1485)
-    monkeypatch.setattr(_io.os, "read", _raising_once(short, proxy, after=1))
+    monkeypatch.setattr(_io.os, "read", _raising_once(short, proxy, after=1, times=_io._READ_TRIES))
     broker.note_done("a.bst")  # the failing read is caught, not raised
     assert _held(vault, broker) == (1, CEILING - 2), "vault + proxy is the pool: 3, never 5"
     monkeypatch.undo()

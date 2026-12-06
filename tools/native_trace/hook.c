@@ -1209,7 +1209,8 @@ static void leave_window(void) {
         } else {
             __atomic_store_n(&g_left, 1, __ATOMIC_RELEASE);
         }
-    } else if (window_state() == WINDOW_OWNED && opens_pending() && kill(g_open_pid, 0) != 0 && errno == ESRCH) {
+    } else if (window_state() == WINDOW_OWNED && opens_pending() &&
+               ((kill(g_open_pid, 0) != 0 && errno == ESRCH) || has_exited(g_open_pid))) {
         flush_open_window(); /* an owner gone without the wrappers (a clone callback's return): under its identity */
     }
     errno = saved;

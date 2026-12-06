@@ -297,11 +297,13 @@ int main(int argc, char **argv) {
         }
         waitpid(f, &status, 0);
     }
-    if (!strcmp(mode, "cloneret")) { /* a fresh fork child's CLONE_VM child opens c1 and returns, past `_exit` */
+    if (!strcmp(mode, "cloneret") || !strcmp(mode, "cloneretz")) { /* a CLONE_VM child opens c1 and returns */
         pid_t f = fork();
-        if (f == 0) {
+        if (f == 0) { /* cloneretz: its creator waits without reaping, so it is a zombie at the exec */
+            siginfo_t si;
             pid_t c = clone(one, stk + sizeof(stk), CLONE_VM | SIGCHLD, NULL);
-            waitpid(c, NULL, 0);
+            if (!strcmp(mode, "cloneret")) waitpid(c, NULL, 0);
+            else waitid(P_PID, c, &si, WEXITED | WNOWAIT);
             o("c2");
             execl("/bin/true", "true", (char *)NULL);
             _exit(127);
@@ -406,11 +408,13 @@ def test_an_owner_that_execs_hands_its_window_to_the_child_still_in_its_memory(l
 
 
 def test_a_fork_child_writes_the_window_its_clone_vm_child_took_and_left_by_returning(built, tmp_path):
-    """Without kcmp the child takes it as itself, then returns past `_exit`; the fork child's exec writes c1 c2.
+    """Without kcmp the child takes it as itself, then returns past `_exit`; the fork child's exec writes c1 c2, the
+    child reaped or still a zombie.
     With neither kcmp nor the page the fork child folds into its parent's window, as on main."""
     _kind, hook, program = built
-    _run_, opens = _run(hook, [program, "cloneret"], tmp_path)
-    assert {str(tmp_path / "c1"), str(tmp_path / "c2")} <= set(opens["paths"]), sorted(opens["paths"])
+    for mode in ("cloneret", "cloneretz"):
+        _run_, opens = _run(hook, [program, mode], tmp_path)
+        assert {str(tmp_path / "c1"), str(tmp_path / "c2")} <= set(opens["paths"]), (mode, sorted(opens["paths"]))
 
 
 def test_a_fork_child_of_a_stalled_take_waits_for_it_once(tmp_path_factory, tmp_path):

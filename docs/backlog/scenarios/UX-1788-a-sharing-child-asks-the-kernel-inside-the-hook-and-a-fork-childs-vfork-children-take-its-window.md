@@ -101,3 +101,5 @@ never-here reds the 400 ms slow flush (3 builds); no zombie check reds the kille
 reds the stalled take and the killed taker (4). Codex on `d8e0382d`: a word holding the pid hung a live process whose
 taking thread was killed; it holds the taker's tid (red in all three builds holding the pid). Codex on `61b80438`: a
 waiter in a chroot read no /proc as death; only kill's ESRCH and a zombie's stat do now (jailed slow take, 3 builds).
+Codex on `35e0344a`: an exec wrote an owner's window only once the owner was reaped; a zombie owner counts as gone
+too (`cloneretz`, red on page-no-kcmp without it).

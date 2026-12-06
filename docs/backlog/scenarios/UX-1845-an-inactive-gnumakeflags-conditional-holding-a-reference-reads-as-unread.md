@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Codex on the steward's catch-up of #392 (7e737b80, comment 4813226278) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
-**Guard:** `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py` (`ASSIGNED`, `UNREAD` rows read by `jobs_word` too)
+**Guard:** `tests/unit/test_the_classifier_reads_the_width_make_uses.py` (the `MAKEFLAGS=-j8`, `GNUMAKEFLAGS=`, `GNUMAKEFLAGS?=-j$(N)` row)
 
 ## Motivation
 

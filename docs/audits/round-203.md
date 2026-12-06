@@ -1,18 +1,21 @@
-# Round 203 - the wrappers lane: five rows closed, five filed
+# Round 203 - the wrappers lane: the classifier landed, the wrapper rewrite reverted to UX-1851
 
 Run on 2026-12-05 on `claude/project-thread-q76t8m` (base `main` at `973fd4d6a`, HEAD `a04d89702` at close). The steward
 assigned the lane (PR #392). Five rows were closed by their own commits and are not moved here. The gate
 (`make push-check`) and the push are the session's; the steward catches up and merges. Breaker pass 4 on `a04d8970` is
-answered in its own commit.
+answered in its own commit. The steward's breaker pass 4 on `03327d6b` (2026-12-06) found two High regressions in the
+rewrite, so `_common.sh` and its tests went back to main `b05a49b2`. The rows it closed are open again, with a note
+naming `03327d6b` as their record, and the rewrite is `UX-1851`. The escape classifier (`jobs_word`, its Codex fixes)
+stayed. The sections below describe the rewrite as measured at `03327d6b`.
 
 ```text
-closed        UX-1710 UX-1711 UX-1712 UX-1713 UX-1714 (five rows)
-open          none of this lane's
-filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1848 UX-1849 UX-1850 (UX-1845, UX-1847 filed and closed); UX-1790..UX-1795, architecture review 47
+closed        UX-1845 (the classifier)
+reopened      UX-1710 UX-1711 UX-1712 UX-1713 UX-1714 UX-1847 (the wrapper rewrite, UX-1851)
+filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1848 UX-1849 UX-1850 UX-1851 UX-1852; UX-1790..UX-1795, architecture review 47
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
-## What closed
+## What closed, then reopened
 
 - `UX-1710` - a command-line `GNUMAKEFLAGS`, or a shell-assigned one, is read as a fold of its own (`bga_fold_swap`),
   before `MAKEFLAGS`. `MAKEFLAGS` outvotes it; an option `-j` beats both. `?=` sets `GNUMAKEFLAGS` only when the

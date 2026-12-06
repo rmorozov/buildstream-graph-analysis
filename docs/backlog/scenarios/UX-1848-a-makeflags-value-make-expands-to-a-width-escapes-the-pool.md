@@ -1,6 +1,6 @@
 # UX-1848: a MAKEFLAGS value make expands to a width escapes the pool
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203, UX-1847's measurement (steward's review of the fail-closed head) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203, UX-1847's measurement (steward's review of the fail-closed head); the steward's breaker pass 4 on 03327d6b (a sub-make's depth) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -11,7 +11,8 @@ head alike; `GNUMAKEFLAGS=-j$(N) N=8` and `MAKEFLAGS!=echo -j8` the same. The wr
 cannot drop its -j, and make reads the expansion's -j over the pool's auth and runs a pool of its own. An option's
 `-j3` beside it does not help, because relayed at 3, make still reads 8 (main 8 too; UX-1847). An unread name is the
 same shape: with `-j3 'MAKE$(E)FLAGS=-j8'`, the relay's make expands the name and resets to 8 (breaker pass 3, M1;
-main the same).
+main the same). Depth: `make 'GNUMAKEFLAGS=$(J)'` whose recipe runs `J=-j8 $(MAKE)` in a subdirectory resets the
+sub-make to 8 (2/2, 4.4.1 and 4.3, head and main): the assignment reaches it in MAKEFLAGS past `--`, not in its argv.
 
 ## Decomposition
 
@@ -26,7 +27,7 @@ An unread (GNU)MAKEFLAGS value never yields a make wider than the pool.
 
 ## Out of Scope
 
-A literal -j in an unread `=` value (`-k$(E) -j8`): it is read and dropped (UX-1847).
+A literal -j in an unread `=` value (`-k$(E) -j8`): main reads it and relays.
 
 ## Acceptance Test
 

@@ -1,8 +1,8 @@
 # UX-1847: an unread MAKEFLAGS value beside an option's width is read over the relay
 
-**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203, the fail-closed answer to the steward's breaker pass 2 on b2c9285d (UX-1711's Outcome) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203, the fail-closed answer to the steward's breaker pass 2 on b2c9285d (UX-1711's Outcome) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py` (`test_a_width_beside_an_unread_word_is_relayed_and_a_pin_stays_serial`)
+**Guard:** none — not started; the Acceptance Test names the guard to write
 
 ## Motivation
 
@@ -32,33 +32,10 @@ no option's -j: `UX-1848`.
 `-j3 MAKEFLAGS=-j$(N) N=8` and its GNUMAKEFLAGS and `!=` spellings under a pool of 4 on each make: peak ≤ 3.
 Mutation: the fix undone (red).
 
-## Outcome (round 203, 2026-12-05) — 🟢 Done
+## Note (round 203, 2026-12-06) - reopened
 
-Answered by reverting the change it first got, because that answer was itself an escape. `7c077604` kept an option's
-`-jN` in make's argv beside an unread (GNU)MAKEFLAGS value. The steward's breaker pass 3, run on `1c80b198`, found
-that a make given `-jN` beside an auth always resets, whatever N is. It measured, against main `b05a49b2`:
-`-j8 'MAKEFLAGS=$(E)'` peaks 8 (main 4); `-j3 'MAKEFLAGS+=$(E)'` reaches 16 of 16 jobs (the `+=` re-reads the auth as
-`-2,-2`); two sibling `-j3` sub-makes reach 6. The steward's rule replaces it: no untouched exec except a `-j` value
-make refuses; every other width relays, and `-j1` stays serial.
-
-```text
-_build, make 4.4.1, pool of 4               main b05a49b2   7c077604        now
--j8 MAKEFLAGS=$(E)                          4               8               4, relayed at 8
--j3 MAKEFLAGS+=$(E)                         3               16              3, relayed at 3
-MAKEFLAGS=-k$(E) -j8                        4               8               4, relayed at 8 (the literal -j8 dropped)
-MAKEFLAGS=-j1 A$(B)=1                       1               4               1, serial
--j3 MAKEFLAGS=-j$(N) N=8                    8               3               8 - UX-1848
-```
-
-The guard is `test_a_width_beside_an_unread_word_is_relayed_and_a_pin_stays_serial`.
-
-| # | mutation | reddened |
-|---|---|---|
-| 1 | the kept exec restored | 4 of 6 `beside_an_unread` |
-| 2 | a read -j1 widened to `unlimited` | 3 of `beside_an_unread or expands_or_runs` |
-| 3 | an unread `=` value left unread (shell; `jobs_word`) | 3 of `read_and_dropped or beside_an_unread`; 2 |
-
-### Deviation from the Required Fix
-
-The Required Fix is not met for `-j3 MAKEFLAGS=-j$(N)`. That shape is the same as `UX-1848`'s: the width exists only
-after make expands the value. It is carried there, with main's 8.
+Closed on PR #392 by the wrapper rewrite and reopened with it: the steward's breaker pass 4 on `03327d6b` found two
+High regressions in that rewrite (an unread `MAKEFLAGS+=` keeps its literal -j; a dropped literal -j adds make's
+first-word `-` before expansion), so `_common.sh` went back to main `b05a49b2` and the rewrite moved to `UX-1851`.
+This row's Outcome as measured is in `git show 03327d6b:docs/backlog/scenarios/UX-1847-an-unread-makeflags-value-beside-an-options-width-is-read-over-the-relay.md`. The classifier half stayed
+(`jobs_word`, `tests/unit/test_the_classifier_reads_the_width_make_uses.py`).

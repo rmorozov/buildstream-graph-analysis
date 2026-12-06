@@ -58,6 +58,11 @@ task file, which is the only place it ever lived twice.
 | UX-1685 | [the viewer has no marker for compare's host_speed and different_work verdicts](UX-1685-the-viewer-has-no-marker-for-compares-host-speed-and-different-work-verdicts.md) | viewer | Low | — | 🔴 Not Started |
 | UX-1686 | [the capacity-hint test builds its pool by hand, so it can drift from the cli's](UX-1686-the-capacity-hint-test-builds-its-pool-by-hand.md) | guards | Low | — | 🔴 Not Started |
 | UX-1687 | [a killed in-driver clang stays open, and a reused pid's -cc1 child drops it from the count](UX-1687-a-killed-in-driver-clang-stays-open-and-a-reused-pid-drops-it.md) | capture | Low | — | 🔴 Not Started |
+| UX-1710 | [a command-line GNUMAKEFLAGS, or a shell-assigned or conditional MAKEFLAGS, carries a width the wrapper does not read](UX-1710-a-command-line-gnumakeflags-or-a-shell-assigned-makeflags-carries-a-width-the-wrapper-does-not-read.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1711 | [a MAKEFLAGS assignment make expands hides a width the wrapper cannot read](UX-1711-a-makeflags-assignment-make-expands-hides-a-width-the-wrapper-cannot-read.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1712 | [bash 5.2 reads past an invalid UTF-8 string in a wrapper's pattern match](UX-1712-bash-5-2-reads-past-an-invalid-utf-8-string-in-a-wrappers-pattern-match.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1713 | [dash reads a response file of tens of thousands of words in quadratic time](UX-1713-dash-reads-a-response-file-of-tens-of-thousands-of-words-in-quadratic-time.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1714 | [bga_json is quadratic in the count of tabs, newlines and five other controls](UX-1714-bga-json-is-quadratic-in-the-count-of-tabs-newlines-and-five-other-controls.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1721 | [a sandbox's exit refund cannot attribute an untagged namespaced hold](UX-1721-a-sandboxs-exit-refund-cannot-attribute-an-untagged-namespaced-hold.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1722 | [a wrapper audit's shortfall leaves the two readers apart](UX-1722-a-wrapper-audits-shortfall-leaves-the-two-readers-apart.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1723 | [a stop audit that cannot read the ledger lets the controller book a dead holder live](UX-1723-a-stop-audit-that-cannot-read-the-ledger-lets-the-controller-book-a-dead-holder-live.md) | capture | Medium | R4 | 🔴 Not Started |
@@ -91,9 +96,12 @@ task file, which is the only place it ever lived twice.
 | UX-1843 | [make 4.3 re-applies its inherited width past a kept MAKEFLAGS append, outside the relay](UX-1843-make-4-3-re-applies-its-inherited-width-past-a-kept-makeflags-append-outside-the-relay.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1844 | [an emptied MAKEFLAGS override hides the pool's auth from sub-makes](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1846 | [an eval option carries a MAKEFLAGS width the scan never reads](UX-1846-an-eval-option-carries-a-makeflags-width-the-scan-never-reads.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1847 | [an unread MAKEFLAGS value beside an option's width is read over the relay](UX-1847-an-unread-makeflags-value-beside-an-options-width-is-read-over-the-relay.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1848 | [a MAKEFLAGS value make expands to a width escapes the pool](UX-1848-a-makeflags-value-make-expands-to-a-width-escapes-the-pool.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1849 | [a -j1 beside a MAKEFLAGS append is no pin](UX-1849-a-j1-beside-a-makeflags-append-is-no-pin.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1850 | [a width past the relay's cap execs make untouched, and make hangs](UX-1850-a-width-past-the-relays-cap-execs-make-untouched-and-make-hangs.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1851 | [the make wrapper fails closed on a width it cannot prove](UX-1851-the-make-wrapper-fails-closed-on-a-width-it-cannot-prove.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1852 | [a dropped MAKEFLAGS width adds make's first-word dash before expansion](UX-1852-a-dropped-makeflags-width-adds-makes-first-word-dash-before-expansion.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1860 | [a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes](UX-1860-a-process-that-leaves-by-exit-writes-no-end.md) | capture | Medium | R1, R2 | 🔴 Not Started |
 | UX-1861 | [a wrapper's record never closes once it execs the static `bga-token`](UX-1861-a-wrappers-record-never-closes-once-it-execs-bga-token.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1862 | [under the default `fd` auth a wrapped link in a non-`+` recipe runs on the implicit token](UX-1862-under-fd-auth-a-wrapped-link-runs-on-the-implicit-token.md) | capture | High | R5, R1 | 🔴 Not Started |

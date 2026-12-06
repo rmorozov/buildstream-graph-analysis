@@ -151,20 +151,22 @@ def _assignment(word: str):
     return hit[1], hit[2], words
 
 
-def jobs_word(args: list, inherited: bool = True) -> str:
+def jobs_word(args: list, inherited: bool = True, relay: bool = False) -> str:
     """The last `-j`'s value as make 4.4.1 reads `args` (`bga_make_scan`'s port): clustered short options (`-kj4`),
     a value-taking one eating the next word, a long option by its exact name or unambiguous prefix, `--` ending them;
     `unlimited` for a bare one, '' for none. A value reads as strtoul into make's unsigned int (mod 2^32, UINT_MAX past
     2^64-1); one make refuses (empty, 0, no number) ends the read, as written. With no option's -j, a command-line
     MAKEFLAGS assignment's, else GNUMAKEFLAGS' (UX-1632, UX-1710): each value split on blanks, a fold's first word with
     no `-` and no `=` read as `-word`, `+=` reading on from the words before it (from `inherited` flags for MAKEFLAGS),
-    a refused -j skipped, GNUMAKEFLAGS' `?=` read as setting it; with no width read, the last a dropped -j left its
-    fold at. One `_assignment` cannot read makes '' `UNREAD`: unknown, never an escape."""
+    a refused -j skipped, GNUMAKEFLAGS' `?=` read as setting it. One `_assignment` cannot read makes '' `UNREAD`:
+    unknown, never an escape. `relay`: the width the wrapper relays at instead (`_wrapper_word`)."""
+    if relay:
+        return _wrapper_word(args)
     found, refused, assigned = _read(args, True)
     if refused:
         return found
     folds: dict = {"MAKEFLAGS": None, "GNUMAKEFLAGS": None}
-    unread, dropped = False, ""
+    unread = False
     for word in assigned:
         hit = _assignment(word)
         unread = unread or hit == UNREAD
@@ -185,11 +187,32 @@ def jobs_word(args: list, inherited: bool = True) -> str:
         if not prior and value and not (value[0][0] == "-" or "=" in value[0]):
             value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
         folds[name] = fold + value
-        if "--" not in fold and _read(value, False)[0]:
-            dropped = _read(folds[name], False)[0] or dropped
     reads = [_read(fold, False)[0] for fold in folds.values() if fold is not None]
-    result = found or next((read for read in reads if read), "") or dropped
+    result = found or next((read for read in reads if read), "")
     return UNREAD if unread and not result else result
+
+
+#: UX-1632: the assignment `bga_make_scan` reads (`?=`, `!=` and GNUMAKEFLAGS not); its rewrite is UX-1851's.
+_WRAPPER_ASSIGNED = re.compile(r"[ \t]*MAKEFLAGS[ \t]*(:::=|::=|:=|\+=|=)[ \t]*(.*)", re.S)
+
+
+def _wrapper_word(args: list) -> str:
+    """The width the make wrapper relays at, `bga_make_scan`'s port: `jobs_word`'s options, else the command-line
+    MAKEFLAGS assignments' fold, its value split on blanks, a first word with no `-` and no `=` read as `-word`."""
+    found, refused, assigned = _read(args, True)
+    if found or refused:
+        return found
+    fold = []
+    for word in assigned:
+        hit = _WRAPPER_ASSIGNED.fullmatch(word)
+        if not hit:
+            continue
+        value = [w for w in re.split("[ \t]+", hit[2]) if w]
+        fold = fold[: fold.index("--")] if "--" in fold and hit[1] == "+=" else fold if hit[1] == "+=" else []
+        if not fold and value and not (value[0][0] == "-" or "=" in value[0]):
+            value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
+        fold += value
+    return _read(fold, False)[0]
 
 
 def _read(args: list, refusal_ends: bool):
@@ -226,12 +249,12 @@ def _read(args: list, refusal_ends: bool):
     return found, False, loose + args[at + 1 :]
 
 
-def width(cmd: str, framing=None):
-    """The last `-j`'s N when N > 1 (`jobs_word`), `UNLIMITED` for a bare `-j`/`--jobs`, else None: always None
-    (unknown) for a cut or unread argv, whose last `-j` may be past the cut."""
+def width(cmd: str, framing=None, relay: bool = False):
+    """The last `-j`'s N when N > 1 (`jobs_word`, `relay` for a wrapper's), `UNLIMITED` for a bare `-j`/`--jobs`, else
+    None: always None (unknown) for a cut or unread argv, whose last `-j` may be past the cut."""
     if framing in PARTIAL:
         return None
-    found = jobs_word(program_argv(cmd, framing)[1:])
+    found = jobs_word(program_argv(cmd, framing)[1:], relay=relay)
     if found == UNLIMITED:
         return UNLIMITED
     if not _DIGITS.match(found) or len(found) > len(str(RELAY_MAX)):
@@ -261,7 +284,7 @@ def is_relay(cmd: str, framing=None) -> bool:
     argv = program_argv(cmd, framing)
     script = argv[1] if len(argv) > 1 else ""
     named = os.path.basename(script) in _MAKES and os.path.basename(os.path.dirname(script)) == "wrappers"
-    return named and (framing == "cut" or isinstance(width(cmd, framing), int))
+    return named and (framing == "cut" or isinstance(width(cmd, framing, relay=True), int))
 
 
 def relay_subpools(rows) -> dict:
@@ -606,7 +629,7 @@ def _relay(box, proc):
         and proc["ident"] not in (None, proc["root"]["ident"])
         and is_relay(parent["cmd"], parent["framing"])
     ):
-        box.pools[proc["ident"]] = width(parent["cmd"], parent["framing"])
+        box.pools[proc["ident"]] = width(parent["cmd"], parent["framing"], relay=True)
 
 
 def _push(box, ts, kind, proc, tag):

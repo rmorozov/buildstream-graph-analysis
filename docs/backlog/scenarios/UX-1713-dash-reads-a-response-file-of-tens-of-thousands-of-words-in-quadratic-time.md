@@ -1,6 +1,6 @@
 # UX-1713: dash reads a response file of tens of thousands of words in quadratic time
 
-**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 198's breaker re-run on UX-1630's answer (`lin.py`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 198's breaker re-run on UX-1630's answer (`lin.py`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -40,41 +40,10 @@ restored (red).
 
 ## Outcome
 
-## Outcome (round 203, 2026-12-05) — 🟢 Done
+## Note (round 203, 2026-12-06) - reopened
 
-**Premise:** held.
-
-### The gap, measured
-
-```text
-the Motivation's reading (brk198b-h/lin.py): dash, `a b` a line, 20000 -> 80000 words: 0.39 -> 7.39 CPU s, x18.7
-```
-
-### After
-
-```text
-rsp_t.py (scratch), best of two, CPU s, 20000 -> 80000 words
-a b a line          dash 0.102 -> 0.403 x4.0   bash 0.412 -> 1.643 x4.0
-"a" b a line        dash 0.328 -> 1.278 x3.9   bash 1.832 -> 7.401 x4.0
-"a" 'b' c\ d e      dash 0.315 -> 1.262 x4.0   bash 1.844 -> 7.506 x4.1   (16000 -> 64000)
-```
-
-The words go into one string, each ended by \037, through two buffers of 128; the words before ours are cut off
-into `bga_ta` when `bga_k` reaches `bga_ddk`. `bga_refs` prints `$bga_ta <ours> $bga_tw` and `bga_launch` evals it
-with `IFS` \037 and globbing off, so each store splits into its words. A word holding \037 makes the file too big to
-inline, which takes the existing fallback (ours before the file).
-
-### Mutations verified red and reverted (1)
-
-| # | mutation | reddened |
-|---|---|---|
-| A1 | a variable per word (`bga_t_N`) created again beside the store | 1 (`test_a_response_file_of_two_words_a_line_is_linear_in_its_words_under_dash`) |
-
-### Deviation from the Required Fix
-
-None.
-
-```text
-make test-touching (63 files, the four rows' tree): 3861 passed, 8 failed, 4 skipped in 366.50s - the 8 were
-test_a_linkers_width_is_its_last_word.py reading `bga_t_N` (UX-1713), 143 passed once it reads the store
-```
+Closed on PR #392 by the wrapper rewrite and reopened with it: the steward's breaker pass 4 on `03327d6b` found two
+High regressions in that rewrite (an unread `MAKEFLAGS+=` keeps its literal -j; a dropped literal -j adds make's
+first-word `-` before expansion), so `_common.sh` went back to main `b05a49b2` and the rewrite moved to `UX-1851`.
+This row's Outcome as measured is in `git show 03327d6b:docs/backlog/scenarios/UX-1713-dash-reads-a-response-file-of-tens-of-thousands-of-words-in-quadratic-time.md`. The classifier half stayed
+(`jobs_word`, `tests/unit/test_the_classifier_reads_the_width_make_uses.py`).

@@ -286,3 +286,10 @@ def test_a_word_the_wrapper_cannot_read_proves_no_escape_alone(cmd):
     """Codex on #392: the fail-closed fallback read `unlimited` and named a make on the inherited auth an own pool."""
     rows = [ROOT, (3, 2, 0.1, 9.0, cmd, "5,5@9:100", 0.1), (4, 3, 0.2, 2.2, "cc", "5,5@9:100", 2.0)]
     assert pool_escapes.width(cmd) is None and _fold(rows) == {}, _fold(rows)
+
+
+def test_an_overwritten_width_is_never_used_by_make():
+    """Codex on #392: `MAKEFLAGS=-j8 MAKEFLAGS=-k` - make, as written, uses none; a fallback read 8 as an escape."""
+    cmd = "make MAKEFLAGS=-j8 MAKEFLAGS=-k"
+    rows = [ROOT, (3, 2, 0.1, 9.0, cmd, "5,5@9:100", 0.1), (4, 3, 0.2, 2.2, "cc", "5,5@9:100", 2.0)]
+    assert pool_escapes.width(cmd) is None and _fold(rows) == {}, _fold(rows)

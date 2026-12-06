@@ -1,6 +1,6 @@
 # UX-1712: bash 5.2 reads past an invalid UTF-8 string in a wrapper's pattern match
 
-**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** UX-1630's differential run, round 198 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-1630's differential run, round 198 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -38,49 +38,10 @@ Mutation: the `LC_ALL=C` dropped (red).
 
 ## Outcome
 
-## Outcome (round 203, 2026-12-05) — 🟢 Done
+## Note (round 203, 2026-12-06) - reopened
 
-**Premise:** held - bash 5.2.21 under `LC_ALL=C.UTF-8` returns heap bytes from `bga_json` on `\xc3\\\r`.
-
-### The gap, measured
-
-```text
-LC_ALL=C.UTF-8 bash j.sh <main's _common.sh> $'\xc3\\\r'   (bga_json, then printf %s "$bga_s" | od), four runs
- b0 6d ea 46 3f 56 | 3f 20 3f 70 da 55 | 28 20 3b f0 a8 55 | 59 f2 3f 94 28 56
-```
-
-Four runs, four different outputs, none of them the input escaped.
-
-### After
-
-```text
-the same, this tree: c3 5c 5c 3f four times (the C locale's)
-test_a_wrappers_scans_read_bytes_whatever_the_locale.py: 13 passed (json and rsp, 10 runs each, dash and bash;
-make and ld.lld wrappers exec a tool that prints LC_ALL: C.UTF-8 when given, unset when not)
-```
-
-`_common.sh` sets `LC_ALL=C` when sourced, keeping whether and how it was set; `bga_exec` restores it (or unsets
-it) and execs. Every `exec` of a tool became `bga_exec`; the guard reads the file for any other.
-
-### Mutations verified red and reverted (3)
-
-| # | mutation | reddened |
-|---|---|---|
-| A1 | `LC_ALL=C` at source time dropped | 2 (json and rsp under bash; dash reads bytes) |
-| A2 | `bga_exec`'s restore dropped | 2 (`set` under make and ld.lld) |
-| A3 | `bga_launch`'s `bga_exec` back to a bare `exec` | 1 (`test_every_exec_of_a_tool_gives_the_locale_back`) |
-
-### The steward's breaker on the catch-up (7e737b80)
-
-bash as `sh` with an uninstalled `LC_ALL` warned a second time at `bga_exec`'s restore (2 lines; 1 before): the
-restore is `{ LC_ALL=$bga_lc; } 2>/dev/null`. `test_an_uninstalled_locale_is_given_back_with_no_second_warning`
-reddens with it undone.
-
-### Deviation from the Required Fix
-
-None.
-
-```text
-make test-touching (63 files, the four rows' tree): 3861 passed, 8 failed, 4 skipped in 366.50s - the 8 were
-test_a_linkers_width_is_its_last_word.py reading `bga_t_N` (UX-1713), 143 passed once it reads the store
-```
+Closed on PR #392 by the wrapper rewrite and reopened with it: the steward's breaker pass 4 on `03327d6b` found two
+High regressions in that rewrite (an unread `MAKEFLAGS+=` keeps its literal -j; a dropped literal -j adds make's
+first-word `-` before expansion), so `_common.sh` went back to main `b05a49b2` and the rewrite moved to `UX-1851`.
+This row's Outcome as measured is in `git show 03327d6b:docs/backlog/scenarios/UX-1712-bash-5-2-reads-past-an-invalid-utf-8-string-in-a-wrappers-pattern-match.md`. The classifier half stayed
+(`jobs_word`, `tests/unit/test_the_classifier_reads_the_width_make_uses.py`).

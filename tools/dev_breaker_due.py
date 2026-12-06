@@ -47,7 +47,7 @@ def design_problems(text):
     if not due(decision_files(text)):
         return []
     problems = []
-    if not re.search(r"^Proof:\s*\S", decision(text), re.M):
+    if not re.search(r"^Proof:[ \t]*\S", decision(text), re.M):
         problems.append("no Proof: line in its Decision")
     attacks = text.split("\n## Attacks", 1)[1].split("\n## ", 1)[0] if "\n## Attacks" in text else ""
     if not attacks.strip():

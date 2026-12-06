@@ -59,11 +59,10 @@ the `fork` wrapper, ESRCH, a zombie with no thread, kcmp 1); the reader folds th
 killvfork 1 (#1)    page 0/100 (2)   pid-only 2/100 (42)   page-no-kcmp 0/100 (1)   pid-only-no-kcmp 1/100 (82)
 ffvv (#3)           page 100 runs: 2 identities (P, F), relative 8 in 98, 7 in 2 (UX-1787) (main 97/3)
 costcmp (#7)        owner page 714 vs 755 ns; vfork child page 653 vs 678; pid-only-no-kcmp child 741 vs 5902
+killvfork residue   a kill inside record_open itself, as on main: UX-1786
 ```
 
-`killvfork`'s residue is a kill inside `record_open` itself, the same on main: `UX-1786`.
-
-### Mutations verified red and reverted (21)
+### Mutations verified red and reverted (22)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -88,6 +87,7 @@ costcmp (#7)        owner page 714 vs 755 ns; vfork child page 653 vs 678; pid-o
 | D2 | an unread namespace is ownership | the hidden `/proc` sharer, host and pid 1 |
 | D3 | an unconfirmed owner writes nothing | the chrooted owner; the hidden pid 1 sharer |
 | D4 | an unread namespace lets a pid prove | the hidden `/proc` sharer under a host-pid owner |
+| E1 | the `fork` wrapper's `getpid` in an inert preload | a fork child under a getpid-killing filter (Codex) |
 
 ### Deviation from the Required Fix
 

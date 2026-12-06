@@ -30,7 +30,7 @@ PROGRAM_C = r"""
 static void o(const char *p) { int fd = open(p, O_RDONLY); if (fd >= 0) close(fd); }
 int main(int argc, char **argv) {
     (void)argc;
-    if (!strcmp(argv[1], "nogetpid")) { /* a filter that kills on getpid, then _exit(7) */
+    if (!strncmp(argv[1], "nogetpid", 8)) { /* a filter that kills on getpid, then _exit(7), or a fork child's */
         struct sock_filter f[] = {
             BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
             BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_getpid, 0, 1),
@@ -39,6 +39,13 @@ int main(int argc, char **argv) {
         };
         struct sock_fprog p = {sizeof(f) / sizeof(f[0]), f};
         if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p)) return 2;
+        if (!strcmp(argv[1], "nogetpidfork")) {
+            pid_t c = fork();
+            if (c == 0) _exit(7);
+            int status = 0;
+            waitpid(c, &status, 0);
+            _exit(WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status));
+        }
         _exit(7);
     }
     o("r1");
@@ -113,12 +120,14 @@ def test_a_vfork_child_leaving_by_exit_writes_none_of_its_parents_window(built, 
     assert child not in opens["relative_by_pid"] and (opens["relative"], opens["records"]) == (3, 1), opens
 
 
-def test_an_inert_preload_leaves_by_exit_without_asking_the_kernel(built, tmp_path):
-    """Opens not traced, `_exit` makes no syscall a program's seccomp filter may refuse: it leaves with its status."""
+@pytest.mark.parametrize("mode", ["nogetpid", "nogetpidfork"], ids=["exit", "fork"])
+def test_an_inert_preload_leaves_by_exit_without_asking_the_kernel(built, tmp_path, mode):
+    """Opens not traced, `_exit` and `fork` make no syscall a program's seccomp filter may refuse: it leaves with its
+    status."""
     hook, program = built
     env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
-    bare = subprocess.run([program, "nogetpid"], env=env, capture_output=True)
+    bare = subprocess.run([program, mode], env=env, capture_output=True)
     if bare.returncode == 2:
         pytest.skip("seccomp cannot install a filter on this host")
-    hooked = subprocess.run([program, "nogetpid"], env={**env, "LD_PRELOAD": hook}, capture_output=True)
+    hooked = subprocess.run([program, mode], env={**env, "LD_PRELOAD": hook}, capture_output=True)
     assert (bare.returncode, hooked.returncode) == (7, 7), (bare, hooked)

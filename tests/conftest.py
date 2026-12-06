@@ -428,7 +428,7 @@ KNOWN_SKIP_REASONS = {
     "unshare cannot unmount /proc on this host": ("a make with no /dev/fd needs a host that can unmount it", 14),
     # `UX-1788`: 8 no-syscall cases, an exec beside a slowed install and a refused install (3 builds each), 2
     # kcmp-trapped installers, the seeded walk (2 builds); `UX-1740`: 2 builds of an inert preload's `_exit`.
-    "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 20),
+    "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 22),
     # `UX-1788` the breaker on f6b0dc76: an installer held in kcmp (2 builds), the seeded walk's pid-only build.
     "kcmp does not answer on this host": ("an installer is held in kcmp only where kcmp runs", 3),
     # `UX-1534` breaker 2: a real `unshare --time`; a non-root CI runner is refused it (2 params, not measured on CI).

@@ -1245,7 +1245,7 @@ pid_t fork(void) {
         return -1;
     }
     pid_t child = g_real_fork();
-    if (child == 0) {
+    if (child == 0 && g_record_opens) { /* an inert preload asks the kernel nothing */
         g_forked = (pid_t)syscall(SYS_getpid);
     }
     return child;

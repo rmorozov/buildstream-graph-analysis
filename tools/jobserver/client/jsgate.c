@@ -49,7 +49,7 @@ static int g_on;             /* identity held and the gate not yet stopped */
 static int g_par = -1;       /* the inherited pool, our own description: the relay's vault */
 static char *g_token;        /* $BGA_TOKEN, absolute when it resolved */
 static pid_t g_pid;          /* the make this gate belongs to; a vfork child shares its memory */
-static sigset_t g_start;     /* the mask make started with: a signal blocked there says nothing */
+static sigset_t g_start;     /* make's mask at its seed, after it reset the launcher's: blocked there says nothing */
 static int g_cand, g_frozen; /* a candidate pool is noted; frozen at the first swallowed byte */
 static dev_t g_dev;
 static ino_t g_ino;
@@ -192,7 +192,6 @@ __attribute__((constructor)) static void jsgate_init(void)
     g_token = realpath(token, NULL); /* make -C moves the cwd before the seed */
     g_token = g_token ? g_token : strdup(token);
     g_pid = getpid();
-    sigprocmask(SIG_BLOCK, NULL, &g_start);
     g_on = g_token != NULL;
 }
 
@@ -382,6 +381,7 @@ static ssize_t swallow(int fd, const void *buf)
     if (!g_frozen) {
         g_frozen = 1;
         g_w = fd;
+        sigprocmask(SIG_BLOCK, NULL, &g_start);
         if (spawn(fd) != 0) {
             ungated();
             g_on = 0;

@@ -395,16 +395,23 @@ def _held(pid):
     return named, set(os.listdir(f"/proc/{pid}/fd")) - named - {"0", "1", "2"}
 
 
-@pytest.mark.parametrize("version, sig", [("4.4.1", "SIGINT"), ("4.4.1", "SIGHUP"), ("4.3", "SIGINT")])
-def test_a_make_a_signal_kills_refills_nothing_its_children_read(tmp_path, makes, helper, gate, version, sig):
+# a launcher that execs make with the signal blocked; make unblocks it at startup
+BLOCKED = "import os, signal, sys; signal.pthread_sigmask(signal.SIG_BLOCK, [signal.{}]); os.execvp(sys.argv[1], sys.argv[1:])"
+SIGNALS = [("4.4.1", "SIGINT", ""), ("4.4.1", "SIGHUP", ""), ("4.3", "SIGINT", "")]
+SIGNALS += [("4.4.1", "SIGINT", "blocked"), ("4.4.1", "SIGHUP", "blocked")]
+
+
+@pytest.mark.parametrize("version, sig, launcher", SIGNALS, ids=["-".join(filter(None, c)) for c in SIGNALS])
+def test_a_make_a_signal_kills_refills_nothing_its_children_read(tmp_path, makes, helper, gate, version, sig, launcher):
     """4.4.1's fatal-signal handler closes its pool with a sub-make still reading it; the gated make's sub-make
-    never runs past the pool of 4 after its parent dies. 4.3 is the control."""
+    never runs past the pool of 4 after its parent dies, whatever mask it was launched with. 4.3 is the control."""
     make_dir, log = makes(version), tmp_path / "jobs.log"
     names = " ".join(f"t{i}" for i in range(8))
     job = JOB.replace("sleep 0.4", "sleep 1")
     (tmp_path / "in.mk").write_text(f"all: {names}\n{names}: ; @{job}\n.PHONY: all {names}\n")
     (tmp_path / "top.mk").write_text(f"all: ; +@$(MAKE) -f in.mk --no-print-directory LOG={log}\n")
-    (tmp_path / "o.mk").write_text("all: ; +@$(MAKE) -f top.mk --no-print-directory -j8\n")
+    pre = f"{sys.executable} -c '{BLOCKED.format(sig)}' " if launcher else ""
+    (tmp_path / "o.mk").write_text(f"all: ; +@{pre}$(MAKE) -f top.mk --no-print-directory -j8\n")
     env = _env(make_dir, helper, gate)
     proc = subprocess.Popen(
         ["make", "-f", "o.mk", "-j4"],

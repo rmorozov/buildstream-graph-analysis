@@ -109,12 +109,12 @@ spawns relays, harmlessly; a relay that never answers holds make at close (J4, U
 
 ### Breaker, answered
 
-High, J1: 4.4.1's SIGINT/SIGHUP handler closes its pool with a sub-make alive and the stop refilled it
-(`sigint_refill.py m441 1 SIGINT`: running+free 11 against 4). Second pass, J3: a `waitid` check also counted children
-make never forked (`inherit.py m441 1 "sleep 8 & :"`: `INTERNAL ... should be 8!`, 4.4.1/4.3/4.2.1; make as pid 1).
-The fatal path is now a fatal signal blocked at stop that was not blocked at start: no refill, no mark, ctl EOF ends
-the relay; SIGINT 6 (the rest a separate row); `sleep &` and pid 1: rc 0, peak 4, vault 3. J4: one of ctl/done moved
-high, the other not, left the moved end held and make hung (`LO=900 HI=1021 lowfd2.py 1024`); both move before the
-relay starts, every end closes on failure, and the gate says "runs ungated" there and at `--nofile=11` (was silent).
-Cells: SIGINT, SIGHUP, `sleep &` on 4.3/4.4.1/4.3 remade, `--nofile=512`, 11, one high fd. Red: no fatal path (R1) 2,
-`waitid` back (R1w) 3, ends moved after the clone (R3) 1, swallow silent (R4) 1, R2 1; A2 44, M6 15, M8 4, M15 4, M17 7.
+High, J1: 4.4.1's SIGINT/SIGHUP handler closes its pool with a sub-make alive and the stop refilled it (`sigint_refill.py
+m441 1 SIGINT`: running+free 11 against 4). J3: a `waitid` check counted children make never forked (`inherit.py m441 1
+"sleep 8 & :"`: `INTERNAL ... should be 8!`, 4.4.1/4.3/4.2.1; make as pid 1). The fatal path is a fatal signal blocked
+at stop and not in make's mask at its first seed (a constructor-time mask kept a launcher's block make had cleared:
+`BLOCK=SIGINT` 11, SIGHUP 11; now 6 and 6, the rest a separate row): no refill, no mark, ctl EOF ends the relay;
+`sleep &`, pid 1: rc 0, peak 4, vault 3. J4: one of ctl/done moved high left that end held and make hung (`LO=900
+HI=1021 lowfd2.py 1024`); both move before the relay starts, every end closes on failure, one "runs ungated" line there
+and at `--nofile=11`. Red: R1 4 (SIGINT, SIGHUP, each also launcher-blocked), mask saved in the constructor 2, `waitid`
+3, ends moved after the clone 1, swallow silent 1, R2 1; A2 44, M6 15, M8 4, M15 4, M17 7 (53 then 55 cells).

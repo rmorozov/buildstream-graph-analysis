@@ -49,6 +49,7 @@ static int g_on;             /* identity held and the gate not yet stopped */
 static int g_par = -1;       /* the inherited pool, our own description: the relay's vault */
 static char *g_token;        /* $BGA_TOKEN, absolute when it resolved */
 static pid_t g_pid;          /* the make this gate belongs to; a vfork child shares its memory */
+static sigset_t g_start;     /* the mask make started with: a signal blocked there says nothing */
 static int g_cand, g_frozen; /* a candidate pool is noted; frozen at the first swallowed byte */
 static dev_t g_dev;
 static ino_t g_ino;
@@ -105,6 +106,29 @@ static int fd_word(const char *s, const char *end)
     return (int)v;
 }
 
+/* Said once, wherever the gate gives up after identity held. */
+static void ungated(void)
+{
+    static const char line[] = "bga: jsgate: the gate cannot start; this make runs ungated\n";
+    static int said;
+    if (!said++)
+        (void)r_write(2, line, sizeof line - 1);
+}
+
+/* `fd` moved to 900 or above, O_CLOEXEC; under a soft fd limit at or below 900, to 64 below it (never below 10). */
+static int high(int fd)
+{
+    struct rlimit rl;
+    int hi = fd >= 0 ? fcntl(fd, F_DUPFD_CLOEXEC, FD_FLOOR) : -1;
+    if (fd >= 0 && hi < 0 && getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur <= FD_FLOOR)
+        hi = fcntl(fd, F_DUPFD_CLOEXEC, rl.rlim_cur > 74 ? (int)rl.rlim_cur - 64 : 10);
+    if (fd >= 0 && hi < 0)
+        ungated();
+    if (fd >= 0)
+        r_close(fd);
+    return hi;
+}
+
 /* token.c's trust rule: one FIFO, both ends of a pair alike; reopened through the path, never make's description. */
 static int reopen(const char *auth)
 {
@@ -122,9 +146,11 @@ static int reopen(const char *auth)
     int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDWR | O_NONBLOCK | O_CLOEXEC); /* not the hook's open */
     if (fd < 0)
         return -1;
-    int hi = fstat(fd, &a) == 0 && S_ISFIFO(a.st_mode) ? fcntl(fd, F_DUPFD_CLOEXEC, FD_FLOOR) : -1;
-    r_close(fd);
-    return hi;
+    if (fstat(fd, &a) != 0 || !S_ISFIFO(a.st_mode)) {
+        r_close(fd);
+        return -1;
+    }
+    return high(fd);
 }
 
 /* A decimal number ending at `stop` or the string's end, advanced past; -1 when there is none. */
@@ -150,9 +176,7 @@ static int from_mark(void)
     if (ino < 0 || fd > INT_MAX || fstat((int)fd, &st) != 0 || !S_ISFIFO(st.st_mode) ||
         (long long)st.st_dev != dev || (long long)st.st_ino != ino)
         return -1;
-    int hi = fcntl((int)fd, F_DUPFD_CLOEXEC, FD_FLOOR);
-    r_close((int)fd);
-    return hi;
+    return high((int)fd);
 }
 
 __attribute__((constructor)) static void jsgate_init(void)
@@ -168,6 +192,7 @@ __attribute__((constructor)) static void jsgate_init(void)
     g_token = realpath(token, NULL); /* make -C moves the cwd before the seed */
     g_token = g_token ? g_token : strdup(token);
     g_pid = getpid();
+    sigprocmask(SIG_BLOCK, NULL, &g_start);
     g_on = g_token != NULL;
 }
 
@@ -274,14 +299,6 @@ static void relay_exec(char **argv, char **envp, int *keep, int n, int status)
     syscall(SYS_exit_group, 127);
 }
 
-static int high(int fd)
-{
-    int hi = fd >= 0 ? fcntl(fd, F_DUPFD_CLOEXEC, FD_FLOOR) : -1;
-    if (fd >= 0)
-        r_close(fd);
-    return hi;
-}
-
 static char **relay_env(const char *flags)
 {
     size_t n = 0, k = 0;
@@ -304,6 +321,10 @@ static int spawn(int w)
     int sv[2] = {-1, -1}, done[2] = {-1, -1}, st[2] = {-1, -1}, status = 0, err = 0;
     char spec[32], ctl[16], dn[16], flags[64];
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) || r_pipe2(done, O_CLOEXEC) || r_pipe2(st, O_CLOEXEC))
+        goto fail;
+    sv[0] = high(sv[0]); /* both of make's ends move before the relay exists, so a failure leaves none behind */
+    done[0] = high(done[0]);
+    if (sv[0] < 0 || done[0] < 0)
         goto fail;
     snprintf(spec, sizeof spec, "%d,%d", w, w);
     snprintf(ctl, sizeof ctl, "%d", sv[1]);
@@ -341,9 +362,9 @@ static int spawn(int w)
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || k > 0)
         goto fail;
     r_close(st[0]);
-    g_ctl = high(sv[0]);
-    g_done = high(done[0]);
-    return g_ctl >= 0 && g_done >= 0 ? 0 : -1;
+    g_ctl = sv[0];
+    g_done = done[0];
+    return 0;
 fail:
     for (int i = 0; i < 2; i++) {
         if (sv[i] >= 0)
@@ -362,6 +383,7 @@ static ssize_t swallow(int fd, const void *buf)
         g_frozen = 1;
         g_w = fd;
         if (spawn(fd) != 0) {
+            ungated();
             g_on = 0;
             return r_write(fd, buf, 1);
         }
@@ -426,6 +448,20 @@ static void refill(int w)
         r_close(fd);
 }
 
+/* make's fatal signals, as it installs them; its handler runs with its own signal blocked */
+static const int FATAL[] = {SIGINT, SIGHUP, SIGQUIT, SIGTERM, SIGXCPU, SIGXFSZ};
+
+/* Inside make's fatal-signal handler: a fatal signal blocked now that was not at start. */
+static int dying(void)
+{
+    sigset_t now;
+    sigprocmask(SIG_BLOCK, NULL, &now);
+    for (size_t i = 0; i < sizeof FATAL / sizeof *FATAL; i++)
+        if (sigismember(&now, FATAL[i]) == 1 && sigismember(&g_start, FATAL[i]) != 1)
+            return 1;
+    return 0;
+}
+
 static void stop(int w)
 {
     struct pollfd p = {g_done, POLLIN, 0};
@@ -433,16 +469,25 @@ static void stop(int w)
     ssize_t k;
     struct stat st;
     char mark[64];
-    if (poll(&p, 1, 0) == 0 && send(g_ctl, ".", 1, MSG_NOSIGNAL) == 1)
+    /* 4.4.1's handler closes the pool with children still reading it: the relay ends on ctl EOF, no refill, and
+     * make dies by its signal, so it counts nothing home; setenv is not async-signal-safe there either */
+    int fatal = dying();
+    if (fatal) {
+        r_close(g_ctl);
+        g_ctl = -1;
+    }
+    if (fatal || (poll(&p, 1, 0) == 0 && send(g_ctl, ".", 1, MSG_NOSIGNAL) == 1))
         while ((k = r_read(g_done, &c, 1)) != 0 && !(k < 0 && errno != EINTR))
             ;
-    refill(w); /* a no-op once the relay refilled */
-    r_close(g_ctl);
+    if (!fatal)
+        refill(w); /* a no-op once the relay refilled */
+    if (g_ctl >= 0)
+        r_close(g_ctl);
     r_close(g_done);
     g_ctl = g_done = -1;
     g_on = 0;
     /* make closes its pool before it re-execs itself (4.3): the next image finds the vault here */
-    if (fstat(g_par, &st) == 0 && fcntl(g_par, F_SETFD, 0) == 0) {
+    if (!fatal && fstat(g_par, &st) == 0 && fcntl(g_par, F_SETFD, 0) == 0) {
         snprintf(mark, sizeof mark, "%d:%llu:%llu", g_par, (unsigned long long)st.st_dev, (unsigned long long)st.st_ino);
         setenv(MARK, mark, 1);
     }

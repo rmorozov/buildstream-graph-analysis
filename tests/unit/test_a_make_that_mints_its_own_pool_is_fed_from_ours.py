@@ -10,11 +10,15 @@ pipe, a remade makefile (make re-execs itself) and a bga vault under the outer m
 mints only on an argv -jN. A relay gone before the stop or inside it still leaves make its seed. A compiled stand-in
 for make holds the seed rules (a return needs a read in this process, `__read_chk` included; a process not named
 make is left alone; a closed pipe's number is not the pool), and recipes and the relay hold only their own fds.
+A 4.4.1 make a SIGINT or SIGHUP kills refills nothing its orphaned sub-make reads (4.3 the control), and a soft
+fd limit of 512 still gates.
 """
 
 import os
 import pathlib
+import resource
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -136,13 +140,13 @@ def _peak(log):
     return top, len(widths), running
 
 
-def _cell(tmp, make_dir, helper, gate, args, top, jobs=12, flags=None, outer=("-j4",), tail="", extra=None):
+def _cell(tmp, make_dir, helper, gate, args, top, jobs=12, flags=None, outer=("-j4",), tail="", extra=None, pre=""):
     """One arm: (rc, peak, jobs run, stderr) of the inner make under the outer one."""
     work = tmp / ("gated" if gate else "plain")
     work.mkdir()
     log = work / "jobs.log"
     _jobs(work / "in.mk", jobs, top, tail)
-    (work / "o.mk").write_text(f"all: ; +@$(MAKE) -f in.mk --no-print-directory LOG={log} {args}\n")
+    (work / "o.mk").write_text(f"all: ; +@{pre}$(MAKE) -f in.mk --no-print-directory LOG={log} {args}\n")
     rc, err = _make(work, make_dir, _env(make_dir, helper, gate, flags, extra), outer)
     peak, ran, running = _peak(log)
     assert running == 0, f"a job started and never ended: {err}"
@@ -389,3 +393,135 @@ def _held(pid):
     named = {argv[argv.index("--ctl") + 1], argv[argv.index("--done") + 1], flags.rsplit(",", 1)[1]}
     time.sleep(0.2)  # past its reopen of both pools
     return named, set(os.listdir(f"/proc/{pid}/fd")) - named - {"0", "1", "2"}
+
+
+@pytest.mark.parametrize("version, sig", [("4.4.1", "SIGINT"), ("4.4.1", "SIGHUP"), ("4.3", "SIGINT")])
+def test_a_make_a_signal_kills_refills_nothing_its_children_read(tmp_path, makes, helper, gate, version, sig):
+    """4.4.1's fatal-signal handler closes its pool with a sub-make still reading it; the gated make's sub-make
+    never runs past the pool of 4 after its parent dies. 4.3 is the control."""
+    make_dir, log = makes(version), tmp_path / "jobs.log"
+    names = " ".join(f"t{i}" for i in range(8))
+    job = JOB.replace("sleep 0.4", "sleep 1")
+    (tmp_path / "in.mk").write_text(f"all: {names}\n{names}: ; @{job}\n.PHONY: all {names}\n")
+    (tmp_path / "top.mk").write_text(f"all: ; +@$(MAKE) -f in.mk --no-print-directory LOG={log}\n")
+    (tmp_path / "o.mk").write_text("all: ; +@$(MAKE) -f top.mk --no-print-directory -j8\n")
+    env = _env(make_dir, helper, gate)
+    proc = subprocess.Popen(
+        ["make", "-f", "o.mk", "-j4"],
+        executable=str(make_dir / "make"),
+        cwd=tmp_path,
+        env=env,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and (not log.exists() or log.read_text().count("+1") < 2):
+        time.sleep(0.02)
+    top = next(pid for pid in _session(proc.pid) if b"top.mk" in _cmdline(pid))
+    os.kill(top, getattr(signal, sig))
+    proc.wait(timeout=60)
+    while time.monotonic() < deadline and _peak(log)[2] != 0:  # the orphaned sub-make runs on
+        time.sleep(0.1)
+    peak, ran, running = _peak(log)
+    assert running == 0 and ran == 8, f"{ran} jobs, {running} unfinished"
+    assert peak <= 4, f"{version} {sig}: the orphaned sub-make ran {peak} at once under a pool of 4"
+
+
+def _cmdline(pid):
+    try:
+        return pathlib.Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return b""
+
+
+def _session(sid):
+    for pid in os.listdir("/proc"):
+        try:
+            if pid.isdigit() and os.getsid(int(pid)) == sid:
+                yield int(pid)
+        except OSError:
+            continue
+
+
+def test_a_soft_fd_limit_under_900_still_gates(tmp_path, makes, helper, gate):
+    """`F_DUPFD_CLOEXEC` to 900 fails under a soft limit of 512: the gate takes 64 below the limit."""
+    limit = (512, 512)
+    make_dir = makes("4.4.1")
+    for arm in (None, gate):
+        work = tmp_path / ("gated" if arm else "plain")
+        work.mkdir()
+        log = work / "jobs.log"
+        _jobs(work / "in.mk", 12)
+        (work / "o.mk").write_text(f"all: ; +@$(MAKE) -f in.mk --no-print-directory LOG={log} -j8\n")
+        proc = subprocess.run(
+            ["make", "-f", "o.mk", "-j4"],
+            executable=str(make_dir / "make"),
+            cwd=work,
+            env=_env(make_dir, helper, arm),
+            capture_output=True,
+            text=True,
+            timeout=120,
+            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, limit),
+        )
+        peak, ran, _ = _peak(log)
+        assert (proc.returncode, ran) == (0, 12), proc.stderr
+        assert peak == 8 if arm is None else 1 < peak <= 4, f"{'gated' if arm else 'plain'} peak {peak}\n{proc.stderr}"
+        assert "jsgate" not in proc.stderr, proc.stderr
+
+
+INHERITED = [
+    ("4.3", "argv -j8", "-j8", "", ""),
+    ("4.4.1", "argv -j8", "-j8", "", ""),
+    ("4.3", "remade, Makefile +=", "", "MAKEFLAGS += -j8\ninclude inc.mk\n", "inc.mk: ; @echo 'X := 1' > $@\n"),
+]
+
+
+@pytest.mark.parametrize("version, cell, args, top, tail", INHERITED, ids=[f"{v}-{c}" for v, c, *_ in INHERITED])
+def test_a_child_make_did_not_fork_changes_nothing(tmp_path, makes, helper, gate, version, cell, args, top, tail):
+    """A shell that leaves a `sleep` running and execs make: make starts with a child it never forked."""
+    pre = "sleep 3 >/dev/null 2>&1 & exec "
+    arms = [_cell(tmp_path, makes(version), helper, arm, args, top, tail=tail, pre=pre) for arm in (None, gate)]
+    (rc, peak, ran, err), (g_rc, g_peak, g_ran, g_err) = arms
+    assert (rc, peak, ran) == (0, 8, 12), f"plain {version} {cell}: the premise\n{err}"
+    assert 1 < g_peak <= 4 and (g_rc, g_ran) == (0, 12), f"gated {version} {cell}: peak {g_peak}\n{g_err}"
+    _no_internal(err, g_err)
+
+
+def _limit(limit):
+    return lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (limit, limit))
+
+
+# dup2 after Popen's close_fds: `/dev/null` at fds argv[1]..argv[2], then exec argv[3] as argv[4:].
+CROWD = (
+    "import os, sys\n"
+    "for fd in range(int(sys.argv[1]), int(sys.argv[2]) + 1): os.dup2(0, fd)\n"
+    "os.execv(sys.argv[3], sys.argv[4:])\n"
+)
+
+
+# (cell, limit, crowded fds): at 11 the relay's own pipes cannot open; at 1024 with 900-1021 taken, the vault takes
+# 1022 and only one of ctl and done can move high.
+UNSTARTED = [("limit 11", 11, None, None), ("one high fd left", 1024, 900, 1021)]
+
+
+@pytest.mark.parametrize("cell, limit, lo, hi", UNSTARTED, ids=[c for c, *_ in UNSTARTED])
+def test_a_gate_that_cannot_start_says_so_and_holds_nothing(tmp_path, makes, helper, gate, cell, limit, lo, hi):
+    make_dir, log = makes("4.4.1"), tmp_path / "jobs.log"
+    _jobs(tmp_path / "in.mk", 12)
+    (tmp_path / "o.mk").write_text(f"all: ; +@$(MAKE) -f in.mk --no-print-directory LOG={log} -j8\n")
+    argv = [str(make_dir / "make"), "make", "-f", "o.mk", "-j4"]
+    proc = subprocess.run(
+        [sys.executable, "-c", CROWD, str(lo), str(hi), *argv] if lo else argv[1:],
+        executable=None if lo else argv[0],
+        stdin=subprocess.DEVNULL,
+        cwd=tmp_path,
+        env=_env(make_dir, helper, gate),
+        capture_output=True,
+        text=True,
+        timeout=60,  # a held end of the relay's ctl or done would keep make reading its pool past this
+        preexec_fn=_limit(limit),
+    )
+    assert (proc.returncode, _peak(log)[1]) == (0, 12), proc.stderr
+    assert proc.stderr.count("this make runs ungated") == 1, f"{cell}: {proc.stderr}"
+    _no_internal(proc.stderr)

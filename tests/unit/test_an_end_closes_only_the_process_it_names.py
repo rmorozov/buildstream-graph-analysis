@@ -2,8 +2,9 @@
 
 holds: the hook writes its own start on both heads, `bga-token` its zombie child's before the reap; a START whose
 start differs from the open chain's splits it, an equal one never splits on ppid; `_closes` decides every END.
-The seeded walk kills reapers between a child's exit and its reap END, drops lines (ENOSPC) and reuses pids under
-reused reaper pids; every START lands in one record and a closer END is used at most once. Live: the start agrees
+The seeded walk kills reapers between a child's exit and its reap END, drops lines (ENOSPC), reuses pids under
+reused reaper pids and adds UX-1860's `_exit` END; every START lands in one record, a closer END is used at most
+once and no status reaches the spine's outcomes block. Live: the start agrees
 across time namespaces, a `)` in comm, a core dump, SIGCHLD ignored, a foreign /proc, a cut head, dtlto's one tick.
 Limit, excluded: a pid reused within one tick.
 """
@@ -29,6 +30,7 @@ from tools.bst_native_build_tracer import (
     _pair_key,
     _parse_event_head,
     _parse_event_head_fast,
+    compute_process_outcomes,
     count_unmatched_ends,
     load_records,
     pair_events,
@@ -41,6 +43,7 @@ PIDS = 6  # a pid space this small reuses a pid, and a reaper's, every few jobs
 
 _START = "START pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s start={start} argv=whole cmd=/bin/c{serial}\n"
 _HOOK_END = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s utime=0.1 stime=0.0 start={start} cmd=/bin/c\n"
+_EXIT_END = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s utime=0.1 exit=3 start={start} cmd=/bin/c\n"
 _REAP = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s src=reap exit=signal:9 start={start} argv=unread cmd=\n"
 
 
@@ -83,7 +86,7 @@ class _World:
     def step(self, job):
         moves = ["kill_reaper"] if job["reaper"] else []
         if job["state"] == "running":
-            moves += ["exec", "exit_hook", "exit_killed"]
+            moves += ["exec", "exit_hook", "exit_own", "exit_killed"]  # UX-1860: a lost `_exit` END is exit_killed
         elif job["reaper"]:
             moves += ["reap"]
         move = self.rng.choice(moves)
@@ -92,6 +95,8 @@ class _World:
         elif move.startswith("exit"):
             if move == "exit_hook":
                 self.write(_HOOK_END, ("end", {"ppid": job["ppid"]}), job)
+            elif move == "exit_own":
+                self.write(_EXIT_END, ("end", {"ppid": job["ppid"]}), job)
             job["state"] = "zombie"
             if not job["reaper"]:
                 self.finish(job)  # init reaps it, writing nothing
@@ -145,6 +150,9 @@ def _check(text, truth):
             assert truth[record["end_ts"]][1] == truth[chain[0]][1], ("an END closed another's START", record)
     assert sorted(covered) == sorted(ts for chain in starts.values() for ts in chain), "a START in no or two records"
     assert len(closers) == len(set(closers)), "an END closed two records"
+    own = {ev["ts"] for ev in events if ev["event"] == "END" and ev.get("exit_status") == "3"}
+    assert all(r["exit_status"] == "3" for r in records if r["end_ts"] in own), "a reap END overrode an `_exit` END"
+    assert not compute_process_outcomes(records)["available"], "a hook or reap exit= counted as the spine's"
     hook_ends = [ev["ts"] for ev in events if ev["event"] == "END" and ev["src"] == "hook"]
     assert counts == {"fork_only": 0, "unmatched": len(set(hook_ends) - set(closers))}, "a dropped reap END counted"
     seen = {truth[ts][1] for chains in starts.values() for ts in chains}
@@ -396,7 +404,7 @@ echo 199 > /proc/sys/kernel/ns_last_pid
 "$0" run --tool t --cap 0 --budget-ms 0 -- sh -c 'sleep 0.6; kill -9 $$' &
 read -r -t 0.3 -u 3; kill -9 $!; read -r -t 0.8 -u 3; wait
 echo 199 > /proc/sys/kernel/ns_last_pid
-"$0" run --tool t --cap 0 --budget-ms 0 -- "$1" -c 'import os; os._exit(0)'
+"$0" run --tool t --cap 0 --budget-ms 0 -- "$1" -c 'import os; os.kill(os.getpid(), 9)'
 true
 """
 

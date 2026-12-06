@@ -830,7 +830,8 @@ static int frame_argv(char *out, size_t cap, size_t *len) {
     return state;
 }
 
-static void write_trace_line(const char *event, double ts, int with_rusage) {
+/* `status` is the exit status `_exit` was given, -1 with none (START, the destructor). */
+static void write_trace_line(const char *event, double ts, int with_rusage, int status) {
     if (g_trace_log == NULL) {
         return;
     }
@@ -854,6 +855,10 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
     rusage[0] = '\0';
     if (with_rusage) {
         format_rusage(rusage, sizeof(rusage));
+    }
+    if (status >= 0) { /* UX-1860: after the rusage, so a cut head keeps it */
+        size_t at = strlen(rusage);
+        snprintf(rusage + at, sizeof(rusage) - at, " exit=%d", status);
     }
 
     /* The whole line is composed into one buffer and written with a
@@ -1294,9 +1299,30 @@ static void write_opens_before_exec(void) {
     leave_window();
 }
 
+static int g_end_written = 0;
+
+/* UX-1860: one END per process, the destructor's or `_exit`'s, whichever exchanges the flag first. */
+static void write_end(int status) {
+    if (!__atomic_exchange_n(&g_end_written, 1, __ATOMIC_ACQ_REL)) {
+        write_trace_line("END", monotonic_seconds(), 1, status);
+    }
+}
+
+/* Every catchable signal; the kernel ignores SIGKILL and SIGSTOP in the set. */
+static void block_signals(uint64_t *old) {
+    uint64_t all = ~(uint64_t)0;
+    syscall(SYS_rt_sigprocmask, SIG_BLOCK, &all, old, sizeof(all));
+}
+
 /* A vfork child that leaves without exec hands its window back too; a raw exit_group, since dlsym takes locks the
- * parent's other threads may hold. */
+ * parent's other threads may hold. The process the constructor ran in writes its END first (UX-1860): a vfork or
+ * CLONE_VM child shares the mark but fails the pid or namespace check, and a blocked signal cannot change the
+ * status it writes. */
 void _exit(int status) {
+    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && my_pidns() == g_first.pidns) {
+        block_signals(NULL);
+        write_end(status & 0xff);
+    }
     leave_window();
     for (;;) {
         syscall(SYS_exit_group, status);
@@ -1509,12 +1535,15 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     if (g_trace_log != NULL) {
         read_start();
     }
-    write_trace_line("START", monotonic_seconds(), 0);
+    write_trace_line("START", monotonic_seconds(), 0, -1);
 }
 
 __attribute__((destructor)) static void bst_trace_end(void) {
     if (is_mine(MARK_PROCESS, g_pid)) { /* UX-1620: a fork child that exits has no START, so writes no END */
-        write_trace_line("END", monotonic_seconds(), 1);
+        uint64_t old;
+        block_signals(&old);
+        write_end(-1);
+        syscall(SYS_rt_sigprocmask, SIG_SETMASK, &old, NULL, sizeof(old));
     }
     leave_window();
 }

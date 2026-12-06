@@ -111,3 +111,6 @@ $ python3 -m pytest -n 2 -q <the 64 of those naming bwrap_shim, after the holds>
 $ make lint            -> clean: 630 finding(s) match tests/quality_baseline.json
 $ python tools/dev_sizes.py --check  -> sizes ok: 190 file(s) measured
 ```
+
+**Breaker, answered.** `injected_pool_id` read an auth past ` -- ` and no `--jobserver-fds`; it now reads the last
+auth or fds word before ` -- `, as `token.c` does. Two cells; each half removed reds one.

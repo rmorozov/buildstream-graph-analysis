@@ -293,3 +293,18 @@ def test_each_client_books_only_the_injected_pool(tmp_path, helper, site, matche
         assert len(booked) == BOOKED[site] and sum(x["event"] == "acquire" for x in booked) * 2 == len(booked), booked
     else:
         assert booked == [], f"{site} booked a pool the variable does not name: {booked}"
+
+
+@pytest.mark.parametrize(
+    "flags",
+    ["--jobserver-auth=fifo:{v} -- --jobserver-auth=fifo:{o}", "--jobserver-auth=fifo:{o} --jobserver-fds=fifo:{v}"],
+    ids=["a variable past --", "a later --jobserver-fds"],
+)
+def test_the_injected_id_reads_the_auth_make_reads(tmp_path, flags):
+    for name in ("v", "o"):
+        os.mkfifo(tmp_path / name)
+    st = os.stat(tmp_path / "v")
+    makeflags = flags.format(v=tmp_path / "v", o=tmp_path / "o")
+    assert (
+        bwrap_shim.injected_pool_id(makeflags, ("/nonexistent-src", "/nonexistent-dst")) == f"{st.st_dev}:{st.st_ino}"
+    )

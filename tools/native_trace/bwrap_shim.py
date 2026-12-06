@@ -632,7 +632,9 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
 def injected_pool_id(makeflags: Optional[str], binds: tuple) -> Optional[str]:
     """UX-1855: `dev:ino` of the pool the last `--jobserver-auth=` names, a `fifo:` under `bind_dst` read at its
     host path; `None` when it resolves to no FIFO or pipe."""
-    auths = [w[17:] for w in (makeflags or "").split() if w.startswith("--jobserver-auth=")]
+    words = (makeflags or "").split()
+    words = words[: words.index("--")] if "--" in words else words  # past ` -- ` a word is a variable, as token.c reads
+    auths = [w.split("=", 1)[1] for w in words if w.startswith(("--jobserver-auth=", "--jobserver-fds="))]
     try:
         auth = auths[-1]
         if auth.startswith("fifo:"):

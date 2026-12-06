@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1740` | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/direct.trace`) | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_process_that_leaves_by_exit_writes_its_end.py`, `tests/unit/test_a_real_dtlto_capture_credits_its_backends_to_the_link.py`, `tests/unit/test_an_end_closes_only_the_process_it_names.py`
 
 ## Motivation
 
@@ -63,3 +63,36 @@ Breaker design pass, 2026-12-06 (probes in /tmp/claude-0/ux1904-design/; R = rep
 - **Low, r** — `is_mine` ignores the pid namespace: a `CLONE_VM|CLONE_NEWPID` child of a hooked pid 1 passes it. Also check `my_pidns() == g_first.pidns`.
 - **Low, r** — with `BST_TRACE_LOG` unset the `_exit` path tests `g_trace_log` before `is_mine`'s getpid (hook.c 1192's rule).
 - **Low** — `quick_exit`, glibc `daemon()`'s parent and internal `_exit` bypass the interposer: Out of Scope.
+
+## Outcome
+
+**Gap measured** (`bash gap.sh`: the base `5da887cea` hook and this one, each preloaded into `python3 -c 'import os; os._exit(3)'`, the log through `load_records`):
+
+```text
+base.so, python3 -c 'os._exit(3)': START
+   record open True exit_status None
+hook.so, python3 -c 'os._exit(3)': START END exit=3
+   record open False exit_status 3
+```
+
+**Close measured** (`python3 -m pytest -n 2 -q` on the three guard files):
+
+```text
+2 workers [356 items]
+======================== 354 passed, 2 skipped in 3.86s ========================
+```
+
+`direct.trace` is not re-recorded here (the session's one re-record after `UX-1861`): `test_a_direct_ld_lld_with_no_reaper_stays_open_and_no_end_is_invented` still reads the old capture and flips with it.
+
+**Mutation table** (`mutate.py`, the three guard files at `-n 2`, each reverted from its copy):
+
+| mutation | reddened | run |
+|---|---|---|
+| `_exit`'s `write_end` call removed | `[exit]`, `[Exit]`, the SIGTERM probe, the dtlto `run _exit` param | 4 failed, 350 passed |
+| once flag removed | a destructor after the hook's that calls `_exit` gives one END | 1 failed, 353 passed |
+| outcomes back to reap-only | `test_a_hook_exit_status_from_an_exit_end_never_reaches_the_outcomes_block`, the seeded walk | 301 failed, 53 passed |
+| signal block removed | the SIGTERM probe (3 of 3 runs) | 1 failed, 353 passed |
+| pid namespace check removed | the CLONE_VM\|CLONE_NEWPID child of a hooked pid 1 | 1 failed, 353 passed |
+| `g_trace_log` tested after `is_mine` | the seccomp probe (inert `_exit` killed by SIGSYS) | 1 failed, 353 passed |
+| `is_mine`'s getpid check removed | the vfork child's `_exit` | 1 failed, 353 passed |
+

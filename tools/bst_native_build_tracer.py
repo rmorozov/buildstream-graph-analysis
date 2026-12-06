@@ -3907,7 +3907,7 @@ def _end_fields(record: dict, ev: dict) -> None:
     for field in _PRESSURE_FIELDS:
         if field in ev:
             record[field] = ev[field]
-    # UX-106: the spine and a reaper have a status; the hook's destructor runs before one exists, and not at all when killed.
+    # UX-106: the spine, a reaper and the hook's `_exit` have a status; the destructor runs before one exists.
     if "exit_status" in ev:
         record["exit_status"] = ev["exit_status"]
     if ev.get("src") == _REAP_SRC:
@@ -8657,7 +8657,7 @@ class _ProcessOutcomes:
 
     def add(self, record):
         status = record.get("exit_status")
-        if status is None or record.get("end_source") == _REAP_SRC:  # UX-1863: the block is the spine's read
+        if status is None or record.get("src") != "spine":  # UX-1860: a hook or reap exit= is not the spine's read
             self.unknown += 1
             return
         if str(status).startswith("signal:"):

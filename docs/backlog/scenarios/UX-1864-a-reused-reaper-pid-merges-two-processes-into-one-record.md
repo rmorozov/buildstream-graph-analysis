@@ -1,6 +1,6 @@
 # UX-1864: a reused reaper pid merges two processes into one record
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker on #393 (`fb13c96b`, F2), 2026-12-05 (`/mnt/project-files/steward-breaker-2026-12-04/brk-c13/REPORT.md`) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker on #393 (`fb13c96b`, F2), 2026-12-05 (`/mnt/project-files/steward-breaker-2026-12-04/brk-c13/REPORT.md`) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -28,3 +28,43 @@ Hook ENDs across a reused pid (`UX-133`).
 ## Acceptance Test
 
 The breaker's `r7_reaper_pid_reuse.sh` shape as a trace: two open records. Mutation: the new identity check removed.
+
+## Decision
+
+Architect, round 208 (2026-12-06), one identity for UX-1860/1861/1864/1865; revised the same day to absorb the breaker's `## Attacks` (rejections in Rejected).
+
+```text
+Route:     One identity, `start=`: field 22 of /proc/<pid>/stat, parsed after the last `)` with strtoull into uint64_t, less /proc/self/timens_offsets' boottime x 100 (UX-1534's unit, as `_common.sh`); a sub-tick offset or any failed parse writes no start=, never 0. The hook reads it once in its constructor (raw syscalls, errno kept, only when BST_TRACE_LOG is set) and writes it last among the words of both write_trace_line heads, the UX-1564 cut path included.
+           bga-token's reap sites (run ~1571/1577, relay_main ~753, dtlto_main ~1459) become waitid(WEXITED|WNOWAIT), dtlto with si zeroed first, testing si.si_pid and reaping exactly that pid; each reads the zombie's start, writes the END through a new `trace_end(pid, ppid, start, src, how)` (words `src= exit= start=`; CLD_KILLED and CLD_DUMPED both `signal:N`), and only then waitpids it, so the reap END precedes any START of the freed pid (breaker S1).
+           The tracer adds `start` to _HEAD_WORDS and the general parser. A START whose start differs from the open chain's splits it, and an equal start never splits on ppid; a start missing on either side is unknown and keeps today's ppid split. One `_closes(start_ev, end_ev)` decides every END in stream_records and count_unmatched_ends: equal starts when both carry one, and for `reap` the ppid equal too.
+Rejected:  the reaper's start time: no START carries its parent's, and the hook reading /proc/<ppid>/stat races that parent's death, the very window; a nonce in the child's env: the child can rewrite it (env -i), not kernel state; ordering against the reaper's own START: a static reaper has none, and the stream keeps only per-key order; a timing threshold: UX-133 refused one on 1859 measured gaps.
+           the pidns inode in the identity: the shim's inv already separates sandboxes, and a nested `unshare -p` under one inv is breaker S2's, named as the limit; a leading `\n` on trace_end's line: UX-1610 owns framing for every writer of the trace log, and a leading `\n` alone makes a short-written record read as terminated; trace_end keeps the hook's shape so UX-1610's choice covers both.
+Files:     tools/native_trace/hook.c tools/jobserver/client/token.c tools/bst_native_build_tracer.py tests/unit/test_an_end_closes_only_the_process_it_names.py tests/unit/test_a_real_dtlto_capture_credits_its_backends_to_the_link.py
+Size:      ~170 (hook ~40, token ~85, tracer ~45; plus ~200 of test)
+Guard:     The new seeded walk: every START is in exactly one record; a record's STARTs and its END carry one start; a closer END closes at most one record and is otherwise dropped uncounted; stream_records agrees with the ts-sorted pairing. An equal-start chain whose ppid changes (the parent died between execs) is one record, exec_chain 2.
+           Live: `bga-token run -- sh -c 'kill -9 $$'` writes a reap END whose start= equals the child's START; the same under `unshare -T --boottime 100000`; a program renamed `x) Z 1 2` then killed keeps one start; `2147483700` parses unchanged; three dtlto backends exiting in one tick give three reap ENDs, none twice; `kill -ABRT` with cores on reads `signal:6`; a token exec'd with SIGCHLD ignored still writes its reap END; a foreign /proc (`unshare -Upf`, no --mount-proc) writes no start=; a 9000-byte element keeps start= on the cut head; the general parser keeps start, src and cmd.
+           examples/01, examples/06 and the dtlto fixtures pair record for record as on the base. The r7 shape with C1 killed (after UX-1860 an `_exit`ed C1 writes its own END), under `unshare -Urpf --mount-proc` where available: C1 open, C2 closed by reap, no record spans both; this replaces the filed AT's "two open records".
+Mutation:  `_closes` compares ppid alone (the walk red: the reused reaper merges); trace_reap reads start after the waitpid, or from /proc/self (live red); the timens subtraction removed (boottime probe red); dtlto reaps waitpid(-1) (the one-tick probe red).
+Class:     product
+Invariant: Every START lands in one record, and a closer END is used at most once. The walk injects a SIGKILL of the reaper at each step between the child's exit and the reap write; ENOSPC (a dropped line) on each append; a colliding pid under a reused reaper pid. Limit, excluded and named: a pid reused within one tick (10 ms), by ns_last_pid or set_tid in one namespace, or across sibling pid namespaces under one key with no inv (three `unshare -Upf` all pid 1 in one tick).
+Proof:     "Has the child left": waitid WNOWAIT reports its zombie, which only this token can reap (single-threaded, its parent, SIGCHLD reset to SIG_DFL at main 1493), so its pid and /proc/<pid>/stat stay its own until the END is written. "Is this START mine": the start time, fixed by the kernel at fork and changed by no process, read by the child of itself and by its parent of the zombie, both rebased to the initial time namespace. "Is this /proc mine": /proc/self/stat's pid equals getpid(), and the child's line shows state Z and field 4 equal to getpid(); otherwise no start=, and the tracer falls back to ppid.
+Split:     One track, the first of the four. It writes the field, `_closes`, `trace_end` and the walk, which the other three extend.
+Question:  none. The START split also lifts UX-133's same-parent reuse limit for hook records that carry start=; the Outcome measures the hook's added per-exec read.
+```
+
+## Attacks
+
+Breaker design pass, 2026-12-06 (probes in /tmp/claude-0/ux1904-design/; R = reproduced, r = reasoned).
+
+- **Medium, R** — field 22 shifts with the reader's time namespace: a child under `unshare -T --boottime 100000` read 10105531, its reaper 105531. Both writers subtract `/proc/self/timens_offsets`' `boottime` x CLK_TCK. Guard: the probe reads one start on both sides.
+- **Medium, R** — pre-existing: a parent dying between two execs splits one process at today's ppid split (pid 5546, ppid 5545 then 1, one start). `start=` on both STARTs decides alone; a missing `start=` is unknown, never different. Guard: equal-start chain with two ppids is one record, exec_chain 2.
+- **Medium, R** — comm can hold `) R 1 2`: parse field 22 after the last `)`; a failed parse writes no `start=`, never 0. Guard: a program renamed `x) Z 1 2` then killed keeps one start.
+- **Medium, r** — 32-bit `long` saturates after 248.5 days of ticks: `strtoull` into `uint64_t` in both writers. Guard: `2147483700` parses unchanged.
+- **Medium, R** — dtlto's `waitid(P_ALL, WNOWAIT|WNOHANG)` then `waitpid(-1)` can reap another zombie: reap exactly `si.si_pid`, zero it before the call, test it rather than the return. Guard: three backends exit in one tick, three reap ENDs, none twice.
+- **Medium, R** — a core dump is `CLD_DUMPED` (si_code 3): treat it as `signal:N`. Guard: `kill -ABRT` with cores on reads `signal:6`.
+- **Low, R** — the token reads `/proc/<child>` from a foreign /proc (`unshare -Upf`, no `--mount-proc`): self-check first, require state `Z` and field 4 = getpid(). Guard: no `start=` there.
+- **Low, R** — one tick across pid namespaces is reachable (three `unshare -Upf --mount-proc` all pid 1, start 106058). Name it in the Invariant's limit, or add the pidns inode. Guard: two pid namespaces, same element, no inv, two records.
+- **Low, R** — `start=` before `src=` stops today's `_parse_event_head`: write `src= exit=` before `start=`. Guard: the general parser keeps start, src and cmd.
+- **Low** — the hook's UX-1564 cut path carries `start=`: guard a 9000-byte element.
+- **Low** — back-compat: examples/01, examples/06 and the dtlto fixtures pair record for record as on the base.
+- **Low, R** — SIGCHLD under `SIG_IGN` makes waitid ECHILD; token main's `SIG_DFL` (1493) holds. Guard: a token exec'd with SIGCHLD ignored still writes its reap END.

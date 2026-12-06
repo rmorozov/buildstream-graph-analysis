@@ -145,6 +145,10 @@ task file, which is the only place it ever lived twice.
 | UX-1814 | [the ThinLTO cache directory does not outlive the sandbox, and what persisting it saves a DTLTO relink is not read](UX-1814-a-thinlto-cache-dies-with-its-sandbox.md) | capture | Low | R1, R5 | 🔴 Not Started |
 | UX-1815 | [no scorer ranks the graph moves (split, decouple, prune, cutoff, weak edge, recc, detached tests) by gain over cost](UX-1815-no-scorer-ranks-graph-moves-by-gain-over-cost.md) | analysis | Low | R3, R8 | 🔴 Not Started |
 | UX-1816 | [a non-strict review lane is not read against the strict merge lane on one commit, so neither its saving nor what it misses is known](UX-1816-the-review-lane-is-not-read-against-the-merge-lane.md) | capture | Medium | R4, R3 | 🔴 Not Started |
+| UX-1920 | [with no /proc, a vfork child beside a leader gone by pthread_exit rewrites its owner's window](UX-1920-with-no-proc-a-vfork-child-beside-a-leader-gone-by-pthread-exit-rewrites-its-owners-window.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1921 | [in the pid-only build with kcmp refused, a raw clone fork child's opens are written by no one](UX-1921-in-the-pid-only-build-with-kcmp-refused-a-raw-clone-fork-childs-opens-are-written-by-no-one.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1922 | [an atfork child handler's open settles a fork child into its parent's copy before the wrapper marks it](UX-1922-an-atfork-child-handlers-open-settles-a-fork-child-into-its-parents-copy-before-the-wrapper-marks-it.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1923 | [in the pid-only build a daemon child records under its parent once the parent is gone](UX-1923-in-the-pid-only-build-a-daemon-child-records-under-its-parent-once-the-parent-is-gone.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

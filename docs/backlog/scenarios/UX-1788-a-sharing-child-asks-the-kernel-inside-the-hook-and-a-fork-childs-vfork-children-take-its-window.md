@@ -57,18 +57,13 @@ the `fork` wrapper, ESRCH, a zombie with no thread, kcmp 1); the reader folds th
 
 ```text
 killvfork 1 (#1)    page 0/100 (2)   pid-only 2/100 (42)   page-no-kcmp 0/100 (1)   pid-only-no-kcmp 1/100 (82)
-vthr (#2)           page, pid-only 30/30 F:5 P:1; page-no-kcmp F:1 V:4 P:1 (UX-1789)
 ffvv (#3)           page 100 runs: 2 identities (P, F), relative 8 in 98, 7 in 2 (UX-1787) (main 97/3)
-nsvm seq|both (#5)  20/20 one identity, every build
-reuse (#6)          F's c2 c3 under F, every build
-leaderexit (#4)     one identity but pid-only: three (UX-1789)
 costcmp (#7)        owner page 714 vs 755 ns; vfork child page 653 vs 678; pid-only-no-kcmp child 741 vs 5902
-errno2 /dev/full    1234 and ENOENT kept, page and page-no-kcmp
 ```
 
 `killvfork`'s residue is a kill inside `record_open` itself, the same on main: `UX-1786`.
 
-### Mutations verified red and reverted (18)
+### Mutations verified red and reverted (21)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -89,7 +84,10 @@ errno2 /dev/full    1234 and ENOENT kept, page and page-no-kcmp
 | B7 | the owner never marks its window left | the hand-back to a `CLONE_VM` child, both no-kcmp builds |
 | B9 | the `fork` wrapper marks no child | the walk, pid-only (seed 24: G, kcmp refused, lost its opens) |
 | B10 | a failed exec keeps the mark | 50 vfork children after a failed exec, page |
-| C1 | an unread pid namespace is a mismatch | the chrooted owner, page and pid-only |
+| D1 | the owner's leave flushes with nothing pending | the parts of three failed execs, page and pid-only |
+| D2 | an unread namespace is ownership | the hidden `/proc` sharer, host and pid 1 |
+| D3 | an unconfirmed owner writes nothing | the chrooted owner; the hidden pid 1 sharer |
+| D4 | an unread namespace lets a pid prove | the hidden `/proc` sharer under a host-pid owner |
 
 ### Deviation from the Required Fix
 
@@ -117,5 +115,7 @@ every build. Proof is the owner's mark, set as it flushes and cleared by a faile
 (no atfork handler, UX-1550). `daemon` writes the parent's window before forking: r1 under P 20/20 at exit, `_exit`,
 open (main loses `_exit`). A snapshot opens raw, leaving its creator's `g_in_hook` (r2 lost 19/20 before, 0/10), and
 the window carries its pid namespace (nsone c2 lost 20/20 before, 0/5). Row 4 (`survivor`): c1 written 10/10 in
-all three modes (main loses `_exit` and exec). RLIMIT_AS fold and fork-chain RSS stand. Codex on `60aedcad`: an owner
-chrooted with no /proc read namespace 0 as a mismatch and wrote nothing; an unread namespace is no mismatch now (C1).
+all three modes (main loses `_exit` and exec). RLIMIT_AS fold and fork-chain RSS stand. Codex and brk380g on
+`60aedcad` (no High): an owner whose `/proc` went away wrote nothing; an unread namespace (one side) now never proves,
+and an owner it cannot confirm writes a snapshot, emptying nothing (procflip, nsone2 HIDE: written 10/10, 5/5). A
+leave with nothing pending reset the window (fe.sh: 36-129 of 3000 lost; now 1-2, main 0-2). UX-1920..1923 filed.

@@ -963,7 +963,7 @@ enum { MARK_PROCESS };
 /* UX-1550: a window's img is new at each install and exec; never AT_RANDOM (the canary). */
 static uint64_t fresh_img(void);
 static unsigned long my_pidns(void);
-static int same_pidns(const struct window *w);
+static int pidns_of(const struct window *w);
 
 static int opens_pending(struct window *w) {
     return w->arena_used != 0 || w->said[0] != w->dropped || w->said[1] != w->relative || w->said[2] != w->dirfd;
@@ -1107,7 +1107,7 @@ static int owner_gone(struct window *w) {
     if (__atomic_load_n(&w->left, __ATOMIC_ACQUIRE) || (self == g_forked && self != w->pid)) {
         return 1;
     }
-    if (!same_pidns(w)) {
+    if (pidns_of(w) != 1) { /* a pid read in another namespace, or one not known, proves nothing */
         return 0;
     }
     if (kill(w->pid, 0) != 0 && errno == ESRCH) {
@@ -1196,11 +1196,14 @@ static void leave_window(void) {
     struct window *w = window();
     if (w != NULL) {
         pid_t self = (pid_t)syscall(SYS_getpid);
-        if (self == w->pid && same_pidns(w)) {
-            flush_open_window(w);
+        int ns = self == w->pid ? pidns_of(w) : -1;
+        if (ns == 1) {
+            if (opens_pending(w)) { /* a reset with nothing pending would erase what a sharer records meanwhile */
+                flush_open_window(w);
+            }
             __atomic_store_n(&w->left, 1, __ATOMIC_RELEASE); /* a sharer still here writes what it records later */
-        } else if (opens_pending(w) && (g_slot != NULL || self == g_settled) && owner_gone(w)) {
-            write_window(w, 1); /* installed here, not a copy */
+        } else if (opens_pending(w) && (ns == 0 || ((g_slot != NULL || self == g_settled) && owner_gone(w)))) {
+            write_window(w, 1); /* the owner unconfirmed, or installed here and its owner gone: nothing emptied */
         }
     }
     errno = saved;
@@ -1388,10 +1391,11 @@ static unsigned long my_pidns(void) {
     return syscall(SYS_newfstatat, AT_FDCWD, "/proc/self/ns/pid", &st, 0) == 0 ? (unsigned long)st.st_ino : 0;
 }
 
-/* Whether `w`'s pid is a number in my namespace: an unread one (a chroot with no /proc) is no mismatch. */
-static int same_pidns(const struct window *w) {
+/* Whether `w`'s pid is a number in my namespace: 1 yes (or /proc unread both times), -1 no, 0 unknown (unread
+ * on one side: /proc mounted over, or a sharer that hid it). */
+static int pidns_of(const struct window *w) {
     unsigned long mine = my_pidns();
-    return mine == 0 || w->pidns == 0 || mine == w->pidns;
+    return mine == w->pidns ? 1 : mine == 0 || w->pidns == 0 ? 0 : -1;
 }
 
 __attribute__((constructor)) static void bst_trace_start(void) {

@@ -28,6 +28,7 @@ PROGRAM_C = r"""
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mount.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -50,7 +51,14 @@ static void *spawn(void *arg) {
 static volatile pid_t victim;
 static void *killer(void *arg) { while (victim == 0) usleep(1000); usleep(300000); kill(victim, SIGKILL); return arg; }
 static char stack[1 << 16] __attribute__((aligned(16)));
-static int sharer(void *arg) { o("c1"); _exit(0); return arg != NULL; }
+static int hide;
+static int sharer(void *arg) { /* with `hide`, it reads no /proc: a namespace unread, which proves nothing */
+    if (hide && (unshare(CLONE_NEWNS) || mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) ||
+                 mount("none", "/proc", "tmpfs", 0, NULL))) _exit(4);
+    o("c1");
+    _exit(0);
+    return arg != NULL;
+}
 int main(int argc, char **argv) {
     const char *mode = argv[1];
     o("r1");
@@ -68,6 +76,12 @@ int main(int argc, char **argv) {
         pid_t v = vfork();
         if (v == 0) { victim = (pid_t)syscall(SYS_getpid); o("c1"); sleep(2); _exit(0); }
         waitpid(v, NULL, 0);
+        o("r2");
+        return 0;
+    }
+    if (!strcmp(mode, "nsonehide")) { hide = 1; mode = "nsone"; }
+    if (!strcmp(mode, "failexecs")) { /* the second and third leave nothing pending */
+        for (int i = 0; i < 3; i++) execl("/nonexistent", "x", (char *)NULL);
         o("r2");
         return 0;
     }
@@ -202,11 +216,23 @@ def test_an_owner_in_a_chroot_with_no_proc_still_writes_its_window(built, tmp_pa
     assert str(tmp_path / "r1") in (tmp_path / "trace.log").read_text().splitlines(), "the owner wrote no window"
 
 
+def test_an_owners_leave_with_nothing_pending_resets_nothing(built, tmp_path):
+    hook, program = built
+    (tmp_path / "r1").write_text("")
+    (tmp_path / "r2").write_text("")
+    log = tmp_path / "trace.log"
+    subprocess.run([program, "failexecs"], env={**_env(hook, log), "LD_PRELOAD": hook}, cwd=tmp_path, check=True)
+    parts = re.findall(r"^OPENS .* part=(\d+) ", log.read_text(), re.M)
+    assert parts == ["0", "1"], f"{parts}: an empty window was reset, erasing what a sharer records meanwhile"
+
+
+@pytest.mark.parametrize("mode", ["nsone", "nsonehide"], ids=["proc", "hidden"])
 @pytest.mark.parametrize("prefix", [("unshare", "-r"), ("unshare", "-rpf", "--mount-proc")], ids=["host", "pid1"])
-def test_a_sharer_in_another_pid_namespace_neither_owns_nor_writes_its_creators_window(tmp_path, prefix):
+def test_a_sharer_in_another_pid_namespace_neither_owns_nor_writes_its_creators_window(tmp_path, prefix, mode):
     if subprocess.run([*prefix, "unshare", "-p", "true"], capture_output=True).returncode != 0:
         pytest.skip(NO_PIDNS)
     hook, program = _build(tmp_path, BUILDS["page"])
-    paths, most = _through_a_full_pipe(hook, [program, "nsone"], tmp_path, prefix=prefix)
+    paths, most = _through_a_full_pipe(hook, [program, mode], tmp_path, prefix=prefix)
     assert _named(tmp_path, "c1", "c2") <= set(paths), sorted(paths)
-    assert most == 1, "the window is written by its owner alone"
+    unconfirmed = mode == "nsonehide" and "-rpf" in prefix  # pid 1 with no namespace read may be the owner
+    assert most == (2 if unconfirmed else 1), "an unconfirmed owner writes, emptying none"

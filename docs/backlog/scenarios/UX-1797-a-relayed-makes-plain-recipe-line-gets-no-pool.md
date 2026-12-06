@@ -121,7 +121,7 @@ make 4.2/4.3 (no fifo); a make that mints its own pool (`UX-1854`).
 make 4.4.1 `-j4` under a fifo pool of 4, a wrapped link on a plain line: width > 1 and peak <= the relay's width.
 Mutation: the relay hands an fd pair (red).
 
-## Outcome (round 208, 2026-12-06)
+## Outcome (round 209, 2026-12-06)
 
 ### Gap measured
 

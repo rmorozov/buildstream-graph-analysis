@@ -1,4 +1,4 @@
-# Round 208 - the pilot readiness lane: UX-1797, UX-1826, UX-1850, UX-1930 closed
+# Round 209 - the pilot readiness lane: UX-1797, UX-1826, UX-1850, UX-1930 closed
 
 Run on 2026-12-06 on `claude/project-thread-ik7qy2`, stacked on #399 (round 207's rules), main `c2dfb202` (#398 and
 #399 merged). Run 20:21Z-23:00Z. The first lane under round 207's design gate. The gate (`make push-check`) and the
@@ -72,6 +72,6 @@ full transcript to that point. Subagent total $41.70; with the session $53.73 ov
 | verifier | sonnet-5-5 | — | `UX-1826` verifier | HOLD then PASS | 101k | 35 | 18.6 m | $0.62 |
 | implementer | opus-5-5 | medium | `UX-1797` the relay's procfd sub-pool (+1 fix) | closed | 1024k | 112 | 73.0 m | $8.59 |
 | verifier | opus-5-5 | — | `UX-1797` verifier | HOLD (shared description hang) then fixed | 90k | 58 | 10.5 m | $2.05 |
-| guard-auditor | sonnet-5-5 | — | round 208 guards | 10 of 13 discriminate, 3 partial | 80k | 29 | 2.7 m | $0.50 |
+| guard-auditor | sonnet-5-5 | — | round 209 guards | 10 of 13 discriminate, 3 partial | 80k | 29 | 2.7 m | $0.50 |
 | breaker | opus-5-5 | — | lane head code passes 1 and 2 | 0 Highs both; 1826 fixed; `UX-1932`/`1933`/`1935` filed | 294k | 94 | 22.1 m | $4.58 |
 | session | opus-5-5 | unknown | `UX-1797`, `UX-1826`, `UX-1850`, `UX-1930` the lane, written by the session | four rows closed; `UX-1825` deferred to `UX-1931`; six filed | 331k | 161 | 141.7 m | $12.03 |

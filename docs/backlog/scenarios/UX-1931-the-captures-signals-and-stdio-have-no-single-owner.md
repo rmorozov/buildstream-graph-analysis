@@ -1,6 +1,6 @@
 # UX-1931: the capture's signals and stdio have no single owner, so a hangup or a dead terminal loses the run
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 208's two breaker design passes on UX-1825/UX-1826 (`/tmp/brk208-teardown/`, pasted in both task files) | **Serves:** R4, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 209's two breaker design passes on UX-1825/UX-1826 (`/tmp/brk208-teardown/`, pasted in both task files) | **Serves:** R4, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -9,7 +9,7 @@
 The capture's signals belong to run_traced_build's per-call decorator. Its restore, main's except clauses and bga
 snapshot's gzip run outside it, and SIGHUP has no handler at all: a closed terminal ends a run with 129 and no status
 files (UX-1825). After a hangup stdout and stderr fail with EIO, a dead tee with EPIPE, a full disk with ENOSPC; each
-turns the salvage, or the bst shim's own "Stopping" line, into exit 1 or 120 and can leave bst orphaned. Round 208's
+turns the salvage, or the bst shim's own "Stopping" line, into exit 1 or 120 and can leave bst orphaned. Round 209's
 two design passes found 27 attacks across owner, sink, re-send order and nesting (UX-1825/1826 pass 2's A1, A2,
 A6-A13, and A3's open window before the teardown guard); it needs one design, not a patch.
 

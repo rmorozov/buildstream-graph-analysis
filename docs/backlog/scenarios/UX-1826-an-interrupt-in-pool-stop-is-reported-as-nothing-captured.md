@@ -117,7 +117,7 @@ A third interrupt.
 
 tracer2.py 100 runs: no "Nothing was captured" where an output directory holds books; an injected ENOSPC is named on stderr. Mutation: the old message (red).
 
-## Outcome (round 208, 2026-12-06) — 🟢 Done
+## Outcome (round 209, 2026-12-06) — 🟢 Done
 
 **Premise:** held — a SIGINT cut in the broker's stop, after the build, reached main as a bare `KeyboardInterrupt`
 ("Nothing was captured") and an ENOSPC in a teardown write replaced it as a bare `OSError`; both now arrive as

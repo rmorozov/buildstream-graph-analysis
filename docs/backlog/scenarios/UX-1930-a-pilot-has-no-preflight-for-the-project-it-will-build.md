@@ -116,7 +116,7 @@ Fixing the hazards it names; a project whose commands are generated at build tim
 A fixture project with one element per hazard: each named once with its row; a clean fixture: clear, rc 0.
 Mutation: drop one detector (red).
 
-## Outcome (round 208, 2026-12-06) — 🟢 Done
+## Outcome (round 209, 2026-12-06) — 🟢 Done
 
 **Premise:** held — nothing read the project before the first capture; the installed `bga doctor` refuses the flag.
 

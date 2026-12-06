@@ -1306,23 +1306,23 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 206 | implementer | unknown | UX-1854 implementer | 86225 | 14 | 762 s | unknown | `UX-1854` closed | — |
 | 206 | verifier | unknown | UX-1857 verifier | 42263 | 14 | 247 s | unknown | pass; see `UX-1857` | — |
 | 207 | session | opus-5-5 | UX-1904..UX-1908 the workflow review and its rules, written by the session | 327k | 140 | 42.3 m | $10.40 | complete; five rows closed, every mutation red | the review's own reading (ledger census, 64 Found by lines) cost more than the rows; priced mid-session, before the gate |
-| 208 | architect | opus-5-5 | UX-1930 Decision (and its revision after the design pass) | 140k | 31 | 10.7 m | $1.55 | shaped; revised once | a 12-entry hazard map does not fit the line cap; one attack round trip |
-| 208 | architect | opus-5-5 | UX-1825, UX-1826 Decisions (3 revisions) | 267k | 35 | 22.9 m | $2.78 | shaped; narrowed after 2 design passes; UX-1931 filed | breaker items mixed new and pre-existing |
-| 208 | architect | opus-5-5 | UX-1797, UX-1850 Decisions (1797 revised once) | 187k | 31 | 16.9 m | $2.25 | shaped; 1797 route to fifo:/proc/self/fd/N | the named walk never runs token.c; attacks outside the task file |
-| 208 | breaker | sonnet-5-5 | UX-1930 design pass | 98k | 36 | 4.6 m | $0.67 | 16 attacks, 0 Highs; Decision changed | bst show needs bwrap even to show |
-| 208 | breaker | opus-5-5 | UX-1825/1826 design passes 1 and 2 | 112k | 46 | 15.8 m | $2.56 | 14 then 13 attacks; lane narrowed | measuring HUPs per hangup needed a pty harness; PYTHONUNBUFFERED hid exit 120 |
-| 208 | breaker | opus-5-5 | UX-1797/1850 design passes 1 and 2 | 131k | 57 | 15.1 m | $2.98 | 1850 held; 1797 revised; pass 2 0 Highs | rm-safety check blocked $-heavy heredocs |
-| 208 | implementer | sonnet-5-5 | UX-1850 the width cap | 82k | 50 | 26.7 m | $0.77 | closed | touching selection 7.6 min |
-| 208 | verifier | sonnet-5-5 | UX-1850 verifier | 34k | 16 | 8 m | $0.20 | PASS (N1 -> UX-1934) | 60 s timeouts per red case |
-| 208 | implementer | sonnet-5-5 | UX-1930 the project preflight (+2 hold fixes) | 708k | 167 | 87.9 m | $5.59 | closed | git-in-compound refusals; 25 min of lint+selection waits |
-| 208 | verifier | sonnet-5-5 | UX-1930 verifier | 160k | 47 | 29.2 m | $0.95 | HOLD then PASS | heredoc refusals |
-| 208 | implementer | sonnet-5-5 | UX-1826 the teardown message (+3 fixes) | 607k | 158 | 110.7 m | $5.06 | closed; destroyed /dev/full via os.replace | /dev/full as a refused path in old tests |
-| 208 | verifier | sonnet-5-5 | UX-1826 verifier | 101k | 35 | 18.6 m | $0.62 | HOLD then PASS | heredoc refusals |
-| 208 | implementer | opus-5-5 | UX-1797 the relay's procfd sub-pool (+1 fix) | 1024k | 112 | 73 m | $8.59 | closed | whole-suite selection red from Chrome contention |
-| 208 | verifier | opus-5-5 | UX-1797 verifier | 90k | 58 | 10.5 m | $2.05 | HOLD (shared description hang) then fixed | heredoc refusals |
-| 208 | guard-auditor | sonnet-5-5 | round 208 guards | 80k | 29 | 2.7 m | $0.50 | 10 of 13 discriminate, 3 partial | compound commands refused |
-| 208 | breaker | opus-5-5 | lane head code passes 1 and 2 | 294k | 94 | 22.1 m | $4.58 | 0 Highs both; 1826 fixed; UX-1932/1933/1935 filed | pass 2 rebuilt the tmpfs mounts |
-| 208 | session | opus-5-5 | UX-1797, UX-1826, UX-1850, UX-1930 the pilot readiness lane, written by the session | 331k | 161 | 141.7 m | $12.03 | four rows closed; UX-1825 deferred to UX-1931; six filed | no paired reading; a UX-1826 test replaced the container's /dev/full node, restore refused |
+| 209 | architect | opus-5-5 | UX-1930 Decision (and its revision after the design pass) | 140k | 31 | 10.7 m | $1.55 | shaped; revised once | a 12-entry hazard map does not fit the line cap; one attack round trip |
+| 209 | architect | opus-5-5 | UX-1825, UX-1826 Decisions (3 revisions) | 267k | 35 | 22.9 m | $2.78 | shaped; narrowed after 2 design passes; UX-1931 filed | breaker items mixed new and pre-existing |
+| 209 | architect | opus-5-5 | UX-1797, UX-1850 Decisions (1797 revised once) | 187k | 31 | 16.9 m | $2.25 | shaped; 1797 route to fifo:/proc/self/fd/N | the named walk never runs token.c; attacks outside the task file |
+| 209 | breaker | sonnet-5-5 | UX-1930 design pass | 98k | 36 | 4.6 m | $0.67 | 16 attacks, 0 Highs; Decision changed | bst show needs bwrap even to show |
+| 209 | breaker | opus-5-5 | UX-1825/1826 design passes 1 and 2 | 112k | 46 | 15.8 m | $2.56 | 14 then 13 attacks; lane narrowed | measuring HUPs per hangup needed a pty harness; PYTHONUNBUFFERED hid exit 120 |
+| 209 | breaker | opus-5-5 | UX-1797/1850 design passes 1 and 2 | 131k | 57 | 15.1 m | $2.98 | 1850 held; 1797 revised; pass 2 0 Highs | rm-safety check blocked $-heavy heredocs |
+| 209 | implementer | sonnet-5-5 | UX-1850 the width cap | 82k | 50 | 26.7 m | $0.77 | closed | touching selection 7.6 min |
+| 209 | verifier | sonnet-5-5 | UX-1850 verifier | 34k | 16 | 8 m | $0.20 | PASS (N1 -> UX-1934) | 60 s timeouts per red case |
+| 209 | implementer | sonnet-5-5 | UX-1930 the project preflight (+2 hold fixes) | 708k | 167 | 87.9 m | $5.59 | closed | git-in-compound refusals; 25 min of lint+selection waits |
+| 209 | verifier | sonnet-5-5 | UX-1930 verifier | 160k | 47 | 29.2 m | $0.95 | HOLD then PASS | heredoc refusals |
+| 209 | implementer | sonnet-5-5 | UX-1826 the teardown message (+3 fixes) | 607k | 158 | 110.7 m | $5.06 | closed; destroyed /dev/full via os.replace | /dev/full as a refused path in old tests |
+| 209 | verifier | sonnet-5-5 | UX-1826 verifier | 101k | 35 | 18.6 m | $0.62 | HOLD then PASS | heredoc refusals |
+| 209 | implementer | opus-5-5 | UX-1797 the relay's procfd sub-pool (+1 fix) | 1024k | 112 | 73 m | $8.59 | closed | whole-suite selection red from Chrome contention |
+| 209 | verifier | opus-5-5 | UX-1797 verifier | 90k | 58 | 10.5 m | $2.05 | HOLD (shared description hang) then fixed | heredoc refusals |
+| 209 | guard-auditor | sonnet-5-5 | round 209 guards | 80k | 29 | 2.7 m | $0.50 | 10 of 13 discriminate, 3 partial | compound commands refused |
+| 209 | breaker | opus-5-5 | lane head code passes 1 and 2 | 294k | 94 | 22.1 m | $4.58 | 0 Highs both; 1826 fixed; UX-1932/1933/1935 filed | pass 2 rebuilt the tmpfs mounts |
+| 209 | session | opus-5-5 | UX-1797, UX-1826, UX-1850, UX-1930 the pilot readiness lane, written by the session | 331k | 161 | 141.7 m | $12.03 | four rows closed; UX-1825 deferred to UX-1931; six filed | no paired reading; a UX-1826 test replaced the container's /dev/full node, restore refused |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and

@@ -1,8 +1,8 @@
 # UX-1850: a width past the relay's cap execs make untouched, and make hangs
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker pass 3 on 1c80b198 (brk-c15 P2, /mnt/project-files/steward-breaker-2026-12-04/brk-c15/pass3/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker pass 3 on 1c80b198 (brk-c15 P2, /mnt/project-files/steward-breaker-2026-12-04/brk-c15/pass3/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_width_past_the_relays_cap_relays_at_the_cap.py; the CAP_MAX walk in tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py
 
 ## Motivation
 
@@ -68,3 +68,50 @@ make's own hang without a wrapper.
 ## Acceptance Test
 
 `-j1000000` under a pool of 4: peak ≤ 4, rc 0. Mutation: the untouched exec restored (red).
+
+## Outcome (round 208, 2026-12-06)
+
+### Gap measured
+
+With the untouched exec restored (mutation 1 below), the new guard's 31 cases: 21 red, 10 green (the 9 spelling cases and
+the one `MAKEFLAGS` case the old branch never reached). Each red is make 4.4.1 or the pinned 4.3 at `-j1000000` /
+`--jobs=4294967295` / `MAKEFLAGS=-j1000000` under a fifo pool of 4, 8 jobs, killed at the guard's 60 s
+(`subprocess.TimeoutExpired`), `widen` and no-helper included. `python3 -m pytest -n 4 -q <guard>`, 244 s.
+
+### Close measured
+
+```text
+$ python3 -m pytest -n 2 -q tests/unit/test_a_width_past_the_relays_cap_relays_at_the_cap.py
+31 passed in 14.44s
+$ python3 -m pytest -n 2 -q tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py
+239 passed in 261.59s (0:04:21)
+```
+
+Host make 4.3 (`make --version`), pinned 4.4.1 and `MAKE_43`; each case rc 0, peak <= 4, 8 of 8 jobs, the vault's 3
+bytes back, ledger rows all `make-relay` at width 999999, no sub-make handed `1000000` / `4294967295`.
+The walk file's seeded fault test now runs at width 4 and 999999 (12 seeds each, `clean_cap` for the sites).
+
+### Mutations verified red and reverted (4)
+
+| # | mutation | reddened |
+|---|---|---|
+| 1 | `bga_mw=999999` back to `bga_make_exec "$@"` (the untouched exec) | 21 of 31 (timeouts at 60 s) |
+| 2 | `width()` None past RELAY_MAX | `..._read_one_width` 3 of 9 (`-j1000000`, `-j4294967295`, `-j-5`) |
+| 3 | `width()` unclamped | the same 3 of 9 |
+| 4 | the branch says the message but leaves `bga_mw` at 1000000 | rc 2 (relay refuses), `..._relayed_inside_the_pool[4.4.1-*-ceiling]` red |
+
+### Attacks (Decision's `## Attacks`)
+
+1 sweep: the nine spellings in `SPELLINGS`, wrapper `bga_mw` and `pool_escapes.width` agree. 2: the sub-make test
+reads the `MAKEFLAGS` each sub-make is handed (`-j1000000`, `--jobs=4294967295`, the command-line variable). 3: `widen`
+and no-helper are in (they drop the width and finish, 4 cases); `off` is out: it execs make untouched at every
+width, so make's own hang at `-j1000000` stands as without the wrapper (not run), and `is_relay` reading 999999
+where no relay ran is the pre-existing class. The no-helper message prints `-j999999`. 4: adaptive is the default
+mode of the relayed cases. 5: no leftover-file assert; each test has its own `tmp_path` and `TMPDIR`.
+
+### Deviations
+
+Files: the Decision's four, plus `docs/backlog/scenarios/UX-1850-*.md` and the row move's `README.md` / `closed/`
+(the brief asked for `--move`). `dev_sizes.py --check` ok, nothing adopted. The retired test is
+`test_a_width_past_the_relay_is_left_to_make_and_said`. The per-step SIGKILL walk stays at width 4 (the seeded walk
+covers CAP_MAX). `tests/pool_escapes_frozen.py` keeps its old `width()` (a frozen copy, unread by this change).

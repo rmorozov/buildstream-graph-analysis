@@ -195,9 +195,9 @@ def width(cmd: str, framing=None):
     found = jobs_word(program_argv(cmd, framing)[1:])
     if found == UNLIMITED:
         return UNLIMITED
-    if not _DIGITS.match(found) or len(found) > len(str(RELAY_MAX)):
-        return None  # past the relay, make's own wrap: unknown here
-    return int(found) if int(found) > 1 else None
+    if not _DIGITS.match(found):
+        return None
+    return min(int(found), RELAY_MAX) if int(found) > 1 else None  # past the cap the wrapper relays at it
 
 
 def is_make(cmd: str, framing=None) -> bool:

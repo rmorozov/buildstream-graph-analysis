@@ -638,21 +638,6 @@ def test_a_zero_width_is_left_to_make(tmp_path, helper, make44):
     assert proc.returncode == 2 and "-j" in proc.stderr and _rows(tmp_path / "ledger.jsonl") == [], proc.stderr
 
 
-def test_a_width_past_the_relay_is_left_to_make_and_said(tmp_path, helper):
-    """`-j4295967296`: make 4.4.1 reads 1000000, past `bga-token relay`'s 999999 (it refused, and the build failed),
-    so make gets it as written and the wrapper says so. A stub stands in: a make that wide fills its own pipe."""
-    stub = tmp_path / "stub"
-    stub.mkdir()
-    (stub / "make").write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-    (stub / "make").chmod(0o755)
-    fd, auth, _ = _pool(tmp_path, "fifo")
-    env = _env(tmp_path, helper, stub, auth, "adaptive")
-    done = subprocess.run(["make", "-j4295967296", "all"], env=env, capture_output=True, text=True, timeout=60)
-    os.close(fd)
-    assert done.stdout.split() == ["-j4295967296", "all"] and "past the relay's 999999" in done.stderr, done
-    assert _rows(tmp_path / "ledger.jsonl") == [] and pool_escapes.width("make -j4295967296") is None
-
-
 #: UX-1563: args -> (make 4.4.1's width, None when it refuses; the wrapper's and jobs_word's read). A negative wraps
 #: mod 2^32 (UINT_MAX past 2^64, no -j at all); an empty value is refused; a long option resolves by its prefix.
 SPELLED = {
@@ -810,7 +795,7 @@ def test_a_makefiles_own_width_under_a_relay_is_an_escape_at_its_observed_peak(t
 X86 = pytest.mark.skipif(platform.machine() != "x86_64", reason="the ptrace fault walk reads x86_64 registers")
 
 
-def _walk(tmp_path, helper, make44, fault=None):
+def _walk(tmp_path, helper, make44, fault=None, width=4):
     os.mkfifo(tmp_path / "vault")
     fd = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
     os.write(fd, SEED)
@@ -823,7 +808,7 @@ def _walk(tmp_path, helper, make44, fault=None):
         "BST_TRACE_JOBSERVER_AUDITED": "1",
     }
     names = {os.path.realpath(tmp_path / "vault"): "vault", os.path.realpath(ledger): "ledger"}
-    argv = [helper, "relay", "4", "--mode", "ceiling", "--argv0", "make", "--", str(make44 / "make"), "-s"]
+    argv = [helper, "relay", str(width), "--mode", "ceiling", "--argv0", "make", "--", str(make44 / "make"), "-s"]
     run = token_fault.trace(argv, env, names, fault, cwd=tmp_path)
     vault = os.read(fd, 64) if _readable(fd) else b""
     os.close(fd)
@@ -867,12 +852,21 @@ def test_a_child_pipe_that_refuses_the_copy_sends_the_token_home_at_once(tmp_pat
     assert [r["event"] for r in rows[:2]] == ["acquire", "release"], rows
 
 
+@pytest.fixture(scope="module")
+def clean_cap(tmp_path_factory, helper, make44):
+    """The clean walk at CAP_MAX (UX-1850): the relay's buffer is that wide."""
+    run, vault, rows = _walk(tmp_path_factory.mktemp("clean-cap"), helper, make44, width=999999)
+    assert run.returncode == 0 and sorted(vault) == sorted(SEED) and _open(rows) == 0, (run.returncode, vault)
+    return run
+
+
 @X86
+@pytest.mark.parametrize("width", [4, 999999])
 @pytest.mark.parametrize("seed", range(12))
-def test_a_seeded_fault_at_a_relay_step_keeps_the_books(tmp_path, helper, make44, clean, seed):
-    fault = token_fault.relay_walk(seed, clean.sites)
-    run, vault, rows = _walk(tmp_path, helper, make44, fault)
-    where = f"fault {fault}: vault {vault!r}, rows {rows}, exit {run.returncode}"
+def test_a_seeded_fault_at_a_relay_step_keeps_the_books(tmp_path, helper, make44, clean, clean_cap, seed, width):
+    fault = token_fault.relay_walk(seed, (clean if width == 4 else clean_cap).sites)
+    run, vault, rows = _walk(tmp_path, helper, make44, fault, width)
+    where = f"width {width}, fault {fault}: vault {vault!r}, rows {rows}, exit {run.returncode}"
     assert run.applied, f"the step never came: {where}"
     assert len(set(vault)) == len(vault) and set(vault) <= set(SEED), f"minted: {where}"
     if fault[1] == "SIGKILL":

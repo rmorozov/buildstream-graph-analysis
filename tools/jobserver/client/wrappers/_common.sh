@@ -1375,8 +1375,8 @@ bga_run_make() {
         unlimited) ;;
         *[!0-9]* | 0) bga_make_exec "$@" ;;
         ???????*)
-            echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999 (make 4.4.1's width, read mod 2^32): make reads it itself" >&2
-            bga_make_exec "$@" ;;
+            echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999: relayed at 999999" >&2
+            bga_mw=999999 ;;
     esac
     eval "set -- $(bga_make_refs "$@")"
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi

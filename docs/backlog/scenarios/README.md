@@ -112,7 +112,6 @@ task file, which is the only place it ever lived twice.
 | UX-1847 | [an unread MAKEFLAGS value beside an option's width is read over the relay](UX-1847-an-unread-makeflags-value-beside-an-options-width-is-read-over-the-relay.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1848 | [a MAKEFLAGS value make expands to a width escapes the pool](UX-1848-a-makeflags-value-make-expands-to-a-width-escapes-the-pool.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1849 | [a -j1 beside a MAKEFLAGS append is no pin](UX-1849-a-j1-beside-a-makeflags-append-is-no-pin.md) | capture | High | R4 | 🔴 Not Started |
-| UX-1850 | [a width past the relay's cap execs make untouched, and make hangs](UX-1850-a-width-past-the-relays-cap-execs-make-untouched-and-make-hangs.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1851 | [the make wrapper fails closed on a width it cannot prove](UX-1851-the-make-wrapper-fails-closed-on-a-width-it-cannot-prove.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1852 | [a dropped MAKEFLAGS width adds make's first-word dash before expansion](UX-1852-a-dropped-makeflags-width-adds-makes-first-word-dash-before-expansion.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1856 | [the jobserver loads the gate, and the classifier reads an attached relay as inside the pool](UX-1856-the-jobserver-loads-the-gate-and-the-classifier-reads-an-attached-relay-as-inside-the-pool.md) | capture | High | R4, R5 | 🔴 Not Started |

@@ -159,6 +159,10 @@ task file, which is the only place it ever lived twice.
 | UX-1924 | [an owner whose /proc went unreadable rewrites its whole window at every leave](UX-1924-an-owner-whose-proc-went-unreadable-rewrites-its-whole-window-at-every-leave.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1925 | [a pid 1 CLONE_VM child that hides /proc writes its owner's paths a second time](UX-1925-a-pid-1-clone-vm-child-that-hides-proc-writes-its-owners-paths-a-second-time.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1926 | [a relay that starts and exits at once leaves make serial, with nothing said](UX-1926-a-relay-that-starts-and-exits-at-once-leaves-make-serial-with-nothing-said.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1950 | [a signal after bga-token's own END on a failed exec writes exit=127 where the kernel says signal](UX-1950-a-signal-after-bga-token-s-own-end-on-a-failed-exec-writes-exit-127-where-the-kernel-says-signal.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-1951 | [a wrapper's zero-second --help probe now counts as a work process](UX-1951-a-wrapper-s-zero-second-help-probe-now-counts-as-a-work-process.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-1952 | [a wrapped lld that leaves by _exit keeps no exit status](UX-1952-a-wrapped-lld-that-leaves-by-exit-keeps-no-exit-status.md) | capture | Low | R1, R2 | 🔴 Not Started |
+| UX-1953 | [the namespace and time-namespace guards skip on a runner that refuses unshare, with nothing said](UX-1953-the-namespace-and-time-namespace-guards-skip-on-a-runner-that-refuses-unshare-with-nothing-said.md) | capture | Low | R1 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

@@ -158,11 +158,15 @@ def _makes():
     system = shutil.which("make")
     if system and b"GNU Make 4.3" in subprocess.run([system, "--version"], capture_output=True).stdout:
         out.append(pytest.param(system, "fd", id="make-4.3-fd"))
+    else:  # the only cell where a minted pipe is spelled as the injected one: never dropped in silence
+        out.append(pytest.param(None, "fd", id="make-4.3-fd"))
     return out
 
 
 @pytest.mark.parametrize(("make", "style"), _makes())
 def test_a_copy_a_make_minted_books_no_row_and_mints_no_token(tmp_path, helper, make, style):
+    if make is None:
+        pytest.fail("no make 4.3 on PATH: the cell whose minted pipe is spelled as the injected pool cannot run")
     rows, final, ran = _s1(tmp_path, helper, make, style, copies=True)
     assert max(ran) > 1, f"the wrappers held no copies, so nothing was at stake: widths {ran}"
     assert rows == [], f"rows for copies of a pool make minted: {rows}"

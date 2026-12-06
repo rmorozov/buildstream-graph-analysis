@@ -229,7 +229,10 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     assert "INTERNAL" not in err, f"{cell}: J3\n{err}"
     if not (whom == "make" and kind == "SIGKILL"):
         assert (result["rc"], len(ran)) == (0, jobs), f"{cell}: J3, rc {result['rc']}, {len(ran)} of {jobs} jobs\n{err}"
-    for what, waited, held in _windows(result["events"]):
+    windows = _windows(result["events"])
+    if kind != "SIGKILL":
+        assert "stop" in [w[0] for w in windows], f"{cell}: J4, no stop handshake was seen: {result['events'][:8]}"
+    for what, waited, held in windows:
         assert waited - held <= (TICK_S if what == "stop" else EXEC_S), (
             f"{cell}: J4, make waited {waited:.4f} s in the {what}, {held:.4f} s its own stall"
         )

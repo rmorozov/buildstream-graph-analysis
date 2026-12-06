@@ -154,6 +154,7 @@ task file, which is the only place it ever lived twice.
 | UX-1917 | [a reference in a -j value position hides a width make resolves from the same argv](UX-1917-a-reference-in-a-j-value-position-hides-a-width-make-resolves-from-the-same-argv.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1918 | [an assignment the classifier cannot read leaves the width it replaced](UX-1918-an-assignment-the-classifier-cannot-read-leaves-the-width-it-replaced.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1919 | [a reference can expand into an option that overrides a literal width](UX-1919-a-reference-can-expand-into-an-option-that-overrides-a-literal-width.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1926 | [a relay that starts and exits at once leaves make serial, with nothing said](UX-1926-a-relay-that-starts-and-exits-at-once-leaves-make-serial-with-nothing-said.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

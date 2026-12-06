@@ -1,4 +1,4 @@
-# Round 206 - the below-make gate: UX-1853, 1854, 1855, 1857, 1862, 1799, 1912 closed; UX-1797..1798, UX-1853..1859, UX-1910..1911, UX-1914..1919 filed
+# Round 206 - the below-make gate: UX-1853, 1854, 1855, 1857, 1862, 1799, 1912 closed; UX-1797..1798, UX-1853..1859, UX-1910..1911, UX-1914..1919, UX-1926 filed
 
 Run on 2026-12-06 on `round-206`, base `main` `b05a49b2d`, HEAD `3cc4dcb26` at close. One lane of round 206: the
 below-make gate, the wrappers lane, with its PR to follow. The steward sequences the merges: #392, then #380, then this
@@ -54,6 +54,7 @@ makefile, a signal before the first swallow); nothing reproduced.
   width the argv resolves (M2), kept a fold an unread assignment replaces (B2, Codex), and missed a reference that
   expands into an option (Codex). #392 ships main's classifier; both attempts are in
   `/mnt/project-files/wrappers-lane-206/classifier-from-392/`. brk392h's L1 (`MAKEFLAGS:::=` on 4.3) is `UX-1913`'s shape.
+- `UX-1926`: a relay that starts and exits at once leaves make serial with nothing said (brk398 on #398, Low).
 
 ## Note
 

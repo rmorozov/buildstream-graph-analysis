@@ -1,6 +1,6 @@
 # UX-1865: a reap END past `ROW_MAX` is dropped where the hook cuts its element
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker on #393 (`fb13c96b`, F3), 2026-12-05; round 204's own breaker (F6) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker on #393 (`fb13c96b`, F3), 2026-12-05; round 204's own breaker (F6) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_a_reap_end_past_row_max_keeps_its_key.py, test_an_end_closes_only_the_process_it_names.py
 

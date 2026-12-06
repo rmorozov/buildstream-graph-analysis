@@ -14,7 +14,12 @@ OCCASIONS = {
     "install_window": "a fork child's first open",
 }
 #: The callers of `leave_window`, each an occasion the chapter names.
-LEAVERS = {"bst_trace_end": "at exit", "write_opens_before_exec": "before an exec", "_exit": "`_exit`"}
+LEAVERS = {
+    "bst_trace_end": "at exit",
+    "write_opens_before_exec": "before an exec",
+    "_exit": "`_exit`",
+    "daemon": "`daemon`",
+}
 #: Functions that only forward a write: the window's own flush, the owner's writer and the writer under both.
 FORWARDERS = {"flush_open_window", "write_open_record", "write_window"}
 #: A function's first line: at column 0, a type before the name, and no `;` closing it as a declaration.

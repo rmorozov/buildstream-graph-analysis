@@ -50,8 +50,8 @@ A window is a struct whose pid and img are fixed when it is installed; the WIPEO
 a fork's copy reads NULL. A fork child's first open maps a fresh window, labels it with its parent's pid where kcmp
 says it shares its parent's memory and its own otherwise (`UX-1789`), installs it by one CAS (a loser unmaps its own),
 and writes the copy it inherited, storing nothing in it. Only an owner empties its window, at exec or `_exit`; a
-leaver whose owner has left its memory writes it, storing nothing, and the reader folds the second write by max. No
-process waits on another. An open in an installed window reads one word; the pid-only build keeps a `getpid`.
+leaver writes it, storing nothing, only on proof its owner left (the owner's own mark as it flushes, a fork child of
+the `fork` wrapper, ESRCH, a zombie with no thread, kcmp 1); the reader folds the second write by max. No one waits. An open in an installed window reads one word; the pid-only build keeps a `getpid`.
 
 ### After, runs failed (main `bc0a6583` in brackets)
 
@@ -68,13 +68,9 @@ errno2 /dev/full    1234 and ENOENT kept, page and page-no-kcmp
 
 `killvfork`'s residue is a kill inside `record_open` itself, the same on main: `UX-1786`.
 
-```text
-tests/unit/test_a_copied_window_is_taken_once_and_shared_for_free.py   18 passed
-the 36 hook test files                                                  826 passed, 26 skipped
-100 copies of it, the two sharing files and UX-1740's, 4 at a time: 9200 passed; 20 with kcmp denied: 1400
-```
+The 40 hook test files at the brk380f answer: 901 passed, 26 skipped; the take round's loops: 9200 and 1400 passed.
 
-### Mutations verified red and reverted (8)
+### Mutations verified red and reverted (17)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -86,6 +82,15 @@ the 36 hook test files                                                  826 pass
 | M1 | the install CAS a plain store | the seeded walk, page and pid-only |
 | M2 | the install empties the copy in place (main's take) | the walk and 31 others |
 | M3 | an install in flight waited for up to 1 s | the walk, page |
+| B1 | no kcmp answer read as the owner gone | the 50-spawn case, both no-kcmp builds |
+| B2 | no retry through a live thread of a zombie leader | the `pthread_exit` leader case |
+| B3 | `daemon` writes nothing before it forks | the daemon child case, page and pid-only |
+| B4 | a snapshot sets `g_in_hook` | the killed-in-its-copy-write case, page and pid-only |
+| B5 | the owner test ignores the pid namespace | the pid 1 sharer |
+| B6 | the proof ignores the pid namespace | the host-pid sharer (a second block under F) |
+| B7 | the owner never marks its window left | the hand-back to a `CLONE_VM` child, both no-kcmp builds |
+| B9 | the `fork` wrapper marks no child | the walk, pid-only (seed 24: G, kcmp refused, lost its opens) |
+| B10 | a failed exec keeps the mark | 50 vfork children after a failed exec, page |
 
 ### Deviation from the Required Fix
 
@@ -95,14 +100,8 @@ Codex on `8a3fe214`: the new guards now probe `kcmp` at run time, and pass with 
 Codex on `0e72451f`: a `CLONE_VM` child that took the window and returned from its callback, past `_exit`, left it
 owned; the next exec writes an owned window whose owner is gone (`kill` ESRCH). Its guard reds with that removed.
 Looped after it: 100, 100 and 200 copies of the four files, 9499 + 9500 + 19000 passed, one red unread.
-Codex, five rounds on the latch (`55988d84`..`35e0344a`): a bound by yields or 100 ms released live takers, so the
-word names its taker's tid and is released when that thread is gone, a zombie, or in another memory by kcmp; an
-unreadable /proc proves nothing; an exec writes a zombie owner's window. Each reproduced first, each guarded.
-The steward's breaker on `f6b0dc76` caught up (`brk380d`): a take left by siglongjmp, and with kcmp denied any live or reused
-tid, made every sharer wait forever (20/20 each). A wait never blocks the build now: past 1 s the waiter gives the
-held word up once and records beside it, as main folds. `window_unsettled` read the word twice, so an open landed
-mid-take (`check.py ffvv 8`: 4 of 200 on `f6b0dc76`, 0 of 200 now); it reads it once. An exec waits out a take in
-flight before it writes. Its items 5 and 6 joined `UX-1789`; its pre-existing finds are `UX-1749` and `UX-1796`.
+Codex, five rounds on the latch (`55988d84`..`35e0344a`), and the breaker on `f6b0dc76` (`brk380d`: a take left by
+siglongjmp, or kcmp denied, hung every sharer 20/20) shaped a take latch; its items 5 and 6 joined `UX-1789`.
 The breaker on `714009cf` caught up (`brk380e`) and `10f02396`'s answer to it, read by the architect: a take that
 empties shared memory in place either waits on a holder that can stop at any instruction, or breaks its lock and lets
 two actors in; it does not converge. `10f02396` was dropped for design A. Its guard is the seeded walk
@@ -113,3 +112,10 @@ brk380e on this head: F1 c2 and 1000 u under F 80/80, F2 0 ms, F3 vlate r 0.9-1.
 corrupt blocks in 51 of 100 runs against main's 62, every count whole: `UX-1749`. A child that opens nothing writes
 no copy; one whose `mmap` is refused folds into the copy, as main does. Against the review, the installer still
 writes the copy, storing nothing: glibc's `daemon()` leaves its parent by an internal `_exit` past the wrapper (A9).
+The breaker on `a175e2ee` (`brk380f`): with kcmp refused, or a leader gone by `pthread_exit`, every vfork child's exec
+rewrote the owner's window (Python 200 spawns 2.10 MB, main 0.10); no answer is now no proof (round 197's rule): 0.10,
+every build. Proof is the owner's mark, set as it flushes and cleared by a failed exec, or a `fork` wrapper's child
+(no atfork handler, UX-1550). `daemon` writes the parent's window before forking: r1 under P 20/20 at exit, `_exit`,
+open (main loses `_exit`). A snapshot opens raw, leaving its creator's `g_in_hook` (r2 lost 19/20 before, 0/10), and
+the window carries its pid namespace (nsone c2 lost 20/20 before, 0/5). Row 4 (`survivor`): c1 written 10/10 in
+all three modes (main loses `_exit` and exec). RLIMIT_AS fold and fork-chain RSS stand.

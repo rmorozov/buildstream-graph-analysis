@@ -1,0 +1,200 @@
+"""UX-1788 (brk380f): a process sharing its owner's memory writes the owner's window only on proof the owner left.
+
+No kcmp answer, or a leader gone by pthread_exit, is no proof: a vfork child that execs then writes nothing. A
+sharer's write never touches the guard its creator's thread reads, and a pid read in another namespace names nobody.
+"""
+
+import collections
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+
+import pytest
+
+from tools import bst_native_build_tracer as tracer
+
+CC = shutil.which("cc") or shutil.which("gcc")
+pytestmark = pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
+NO_PIDNS = "unshare cannot make a pid namespace on this host"
+SPAWNS = 50
+PROGRAM_C = r"""
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static void o(const char *p) { int fd = open(p, O_RDONLY); if (fd >= 0) close(fd); }
+static void fill(const char *fifo) { /* raw, so the hook sees nothing: the log's pipe is full from here */
+    long fd = syscall(SYS_openat, AT_FDCWD, fifo, O_WRONLY | O_NONBLOCK);
+    static char zero[4096];
+    while (syscall(SYS_write, fd, zero, sizeof(zero)) > 0) ;
+    while (syscall(SYS_write, fd, zero, 1) > 0) ;
+    syscall(SYS_close, fd);
+}
+static void *spawn(void *arg) {
+    for (int i = 0; i < 50; i++) {
+        pid_t c = vfork();
+        if (c == 0) { execl("/bin/true", "true", (char *)NULL); _exit(127); }
+        waitpid(c, NULL, 0);
+    }
+    return arg;
+}
+static volatile pid_t victim;
+static void *killer(void *arg) { while (victim == 0) usleep(1000); usleep(300000); kill(victim, SIGKILL); return arg; }
+static char stack[1 << 16] __attribute__((aligned(16)));
+static int sharer(void *arg) { o("c1"); _exit(0); return arg != NULL; }
+int main(int argc, char **argv) {
+    const char *mode = argv[1];
+    o("r1");
+    if (!strcmp(mode, "spawn")) { spawn(NULL); return 0; }
+    if (!strcmp(mode, "failexec")) { execl("/nonexistent", "x", (char *)NULL); o("r2"); spawn(NULL); return 0; }
+    if (!strcmp(mode, "zleader")) { pthread_t t; pthread_create(&t, NULL, spawn, NULL); pthread_exit(NULL); }
+    if (!strcmp(mode, "daemon")) { return daemon(1, 1) != 0; } /* the child exits by exit(), never opening */
+    if (!strcmp(mode, "vkill")) { /* V dies in its install's copy write; F, whose TLS V shared, opens r2 after */
+        pid_t f = fork();
+        if (f != 0) { waitpid(f, NULL, 0); return 0; }
+        fill(argv[2]);
+        pthread_t t;
+        pthread_create(&t, NULL, killer, NULL);
+        pid_t v = vfork();
+        if (v == 0) { victim = (pid_t)syscall(SYS_getpid); o("c1"); sleep(2); _exit(0); }
+        waitpid(v, NULL, 0);
+        o("r2");
+        return 0;
+    }
+    if (!strcmp(mode, "nsone")) { /* C, pid 1 of its own namespace, shares F's memory and leaves first */
+        fill(argv[2]);
+        pid_t c = clone(sharer, stack + sizeof(stack), CLONE_VM | CLONE_NEWPID | SIGCHLD, NULL);
+        usleep(300000);
+        o("c2");
+        waitpid(c, NULL, 0);
+        return c < 0;
+    }
+    return 2;
+}
+"""
+BUILDS = {"page": [], "pid-only": ["-DHOOK_PID_ONLY"]}
+NO_KCMP = {"page-no-kcmp": ["-DHOOK_NO_KCMP"], "pid-only-no-kcmp": ["-DHOOK_PID_ONLY", "-DHOOK_NO_KCMP"]}
+
+
+def _build(where, flags):
+    hook = where / "hook.so"
+    subprocess.run([CC, "-shared", "-fPIC", "-O2", *flags, "-o", str(hook), tracer._HOOK_C, "-ldl"], check=True)
+    (where / "program.c").write_text(PROGRAM_C)
+    subprocess.run([CC, "-O2", "-pthread", "-o", str(where / "program"), str(where / "program.c")], check=True)
+    return str(hook), str(where / "program")
+
+
+@pytest.fixture(scope="module", params=list(BUILDS))
+def built(request, tmp_path_factory):
+    return _build(tmp_path_factory.mktemp("prove"), BUILDS[request.param])
+
+
+@pytest.fixture(scope="module", params=list(NO_KCMP))
+def unanswered(request, tmp_path_factory):
+    return _build(tmp_path_factory.mktemp("unanswered"), NO_KCMP[request.param])
+
+
+def _env(hook, log):
+    env = dict(os.environ, HOOK=hook, BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1", BST_TRACE_ELEMENT="f.bst")
+    env.pop("BST_TRACE_OPENS_SEEN", None)
+    return env
+
+
+def _most_blocks(hook, program, mode, cwd):
+    """The most OPENS blocks any one pid wrote: the owner's, once a sharer writes the owner's window again."""
+    (cwd / "r1").write_text("")
+    log = cwd / "trace.log"
+    subprocess.run([program, mode], env={**_env(hook, log), "LD_PRELOAD": hook}, cwd=cwd, check=True)
+    return max(collections.Counter(re.findall(r"^OPENS pid=(\d+) ", log.read_text(), re.M)).values())
+
+
+def _through_a_full_pipe(hook, argv, cwd, prefix=()):
+    """Run with the log a FIFO whose pipe the program fills; drain it 1 s in. The paths, and the most blocks one pid wrote."""
+    for name in ("r1", "r2", "c1", "c2"):
+        (cwd / name).write_text("")
+    fifo = cwd / "log.fifo"
+    os.mkfifo(fifo)
+    reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+    out = bytearray()
+    cmd = [*prefix, "sh", "-c", 'LD_PRELOAD="$HOOK" exec "$@"', "sh", *argv, str(fifo)]
+    proc = subprocess.Popen(cmd, env=_env(hook, fifo), cwd=cwd)
+
+    def drain():
+        time.sleep(1)
+        while True:
+            try:
+                chunk = os.read(reader, 65536)
+            except BlockingIOError:
+                if proc.poll() is not None:
+                    break
+                time.sleep(0.01)
+                continue
+            if not chunk and proc.poll() is not None:
+                break
+            out.extend(chunk)
+
+    thread = threading.Thread(target=drain)
+    thread.start()
+    assert proc.wait(timeout=30) == 0
+    thread.join(timeout=30)
+    os.close(reader)
+    text = out.replace(b"\0", b"").decode()
+    most = max(collections.Counter(re.findall(r"^OPENS pid=(\d+) ", text, re.M)).values())
+    return tracer.parse_open_records(text)["f.bst"]["paths"], most
+
+
+def _named(cwd, *names):
+    return {str(cwd / name) for name in names}
+
+
+def test_a_vfork_child_with_no_kcmp_answer_writes_no_copy_of_its_owners_window(unanswered, tmp_path):
+    hook, program = unanswered
+    assert _most_blocks(hook, program, "spawn", tmp_path) <= 2, f"{SPAWNS} vfork children each wrote the window again"
+
+
+def test_a_vfork_child_after_its_owners_failed_exec_writes_no_copy(built, tmp_path):
+    hook, program = built
+    (tmp_path / "r2").write_text("")
+    assert _most_blocks(hook, program, "failexec", tmp_path) <= 2, "a failed exec returns the owner to its memory"
+
+
+def test_a_vfork_child_beside_a_leader_gone_by_pthread_exit_writes_no_copy(built, tmp_path):
+    hook, program = built
+    assert _most_blocks(hook, program, "zleader", tmp_path) <= 2, "a zombie leader's group still runs in its memory"
+
+
+def test_a_daemon_child_that_never_opens_writes_its_parents_copy(built, tmp_path):
+    hook, program = built
+    (tmp_path / "r1").write_text("")
+    log = tmp_path / "trace.log"
+    subprocess.run([program, "daemon"], env={**_env(hook, log), "LD_PRELOAD": hook}, cwd=tmp_path, check=True)
+    for _ in range(50):  # the daemon outlives its parent by a moment
+        if log.exists() and str(tmp_path / "r1") in log.read_text():
+            break
+        time.sleep(0.05)
+    assert str(tmp_path / "r1") in tracer.parse_open_records(log.read_text())["f.bst"]["paths"]
+
+
+def test_a_vfork_child_killed_in_its_copy_write_leaves_its_creators_opens_recorded(built, tmp_path):
+    hook, program = built
+    paths, _most = _through_a_full_pipe(hook, [program, "vkill"], tmp_path)
+    assert _named(tmp_path, "r2") <= set(paths), sorted(paths)
+
+
+@pytest.mark.parametrize("prefix", [("unshare", "-r"), ("unshare", "-rpf", "--mount-proc")], ids=["host", "pid1"])
+def test_a_sharer_in_another_pid_namespace_neither_owns_nor_writes_its_creators_window(tmp_path, prefix):
+    if subprocess.run([*prefix, "unshare", "-p", "true"], capture_output=True).returncode != 0:
+        pytest.skip(NO_PIDNS)
+    hook, program = _build(tmp_path, BUILDS["page"])
+    paths, most = _through_a_full_pipe(hook, [program, "nsone"], tmp_path, prefix=prefix)
+    assert _named(tmp_path, "c1", "c2") <= set(paths), sorted(paths)
+    assert most == 1, "the window is written by its owner alone"

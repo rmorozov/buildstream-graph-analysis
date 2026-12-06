@@ -159,6 +159,8 @@ struct window {
     unsigned said[3]; /* the counters as the last record said them: a count-only open is a record's news too */
     pid_t pid;
     uint64_t img;
+    unsigned long pidns; /* the namespace `pid` is a number in: a pid read in another one names nobody */
+    int left;            /* the owner is not running in this memory: it left past its last write, or this is a copy */
 };
 static struct window g_first;                /* the constructor's */
 static struct window *g_window = &g_first;   /* the last installed: the pid-only build's pointer, a fork's copy */
@@ -960,6 +962,7 @@ static volatile int *g_mark = NULL;
 enum { MARK_PROCESS };
 /* UX-1550: a window's img is new at each install and exec; never AT_RANDOM (the canary). */
 static uint64_t fresh_img(void);
+static unsigned long my_pidns(void);
 
 static int opens_pending(struct window *w) {
     return w->arena_used != 0 || w->said[0] != w->dropped || w->said[1] != w->relative || w->said[2] != w->dirfd;
@@ -971,10 +974,14 @@ static void write_window(struct window *w, int snapshot) {
     if (!g_record_opens || g_trace_log == NULL || w == NULL || !opens_pending(w)) {
         return;
     }
-    /* Held to the end: a signal handler's open meanwhile must not record into a window mid-write. */
+    /* Held to the end: a signal handler's open meanwhile must not record into a window mid-write. A snapshot may
+     * run in a child sharing its creator's TLS, so it opens raw and leaves the guard alone (I4). */
     int outer = g_in_hook;
-    g_in_hook = 1;
-    int fd = open(g_trace_log, O_WRONLY | O_APPEND | O_CREAT, 0644);
+    if (!snapshot) {
+        g_in_hook = 1;
+    }
+    int fd = snapshot ? (int)syscall(SYS_openat, AT_FDCWD, g_trace_log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644)
+                      : open(g_trace_log, O_WRONLY | O_APPEND | O_CREAT, 0644);
     if (fd < 0) {
         g_in_hook = outer;
         return;
@@ -1016,10 +1023,10 @@ static void write_window(struct window *w, int snapshot) {
          * parser reads `unique` lines following the header. One writev,
          * so another process's append cannot land between the two. */
         struct iovec parts[2] = {{header, (size_t)n}, {w->arena, used}};
-        ssize_t written = writev(fd, parts, 2);
+        ssize_t written = syscall(SYS_writev, fd, parts, 2);
         (void)written;
     }
-    close(fd);
+    syscall(SYS_close, fd);
     g_in_hook = outer;
 }
 
@@ -1041,32 +1048,82 @@ static int same_memory(pid_t a, pid_t b) {
 #endif
 }
 
-/* Whether a process has exited: a zombie answers kill, and its creator may be the one waiting on its take. */
-static int has_exited(pid_t pid) {
+/* A process's state letter from /proc, 0 with none (a chroot): one read, raw. */
+static char proc_state(pid_t pid) {
     char path[48], stat[256];
     snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
     long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
-        return 0; /* no /proc (a chroot) proves nothing: kill's ESRCH tells a process that is gone */
+        return 0;
     }
     long n = syscall(SYS_read, (int)fd, stat, sizeof(stat) - 1);
     syscall(SYS_close, (int)fd);
     stat[n > 0 ? n : 0] = '\0';
     const char *end = strrchr(stat, ')');
-    return end != NULL && (end[2] == 'Z' || end[2] == 'X');
+    return end != NULL && end[1] == ' ' ? end[2] : 0;
 }
 
-/* Whether the window's owner provably still runs in my memory: alive, not a zombie, and kcmp says so. */
-static int owner_here(pid_t owner) {
-    return (kill(owner, 0) == 0 || errno != ESRCH) && !has_exited(owner) &&
-           same_memory((pid_t)syscall(SYS_getpid), owner) == 0;
+/* A thread of `leader`'s group other than the leader, 0 with none: a leader gone by pthread_exit is a zombie with
+ * no memory while its group still runs in it. */
+static pid_t other_thread(pid_t leader) {
+    char path[48], buf[512];
+    snprintf(path, sizeof(path), "/proc/%d/task", (int)leader);
+    long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    pid_t found = 0;
+    long n;
+    while (fd >= 0 && found == 0 && (n = syscall(SYS_getdents64, (int)fd, buf, sizeof(buf))) > 0) {
+        for (long at = 0; at < n && found == 0;) {
+            unsigned short len = *(unsigned short *)(buf + at + 16);
+            long tid = strtol(buf + at + 19, NULL, 10);
+            found = tid > 0 && tid != leader ? (pid_t)tid : 0;
+            at += len;
+        }
+    }
+    if (fd >= 0) {
+        syscall(SYS_close, (int)fd);
+    }
+    return found;
+}
+
+/* kcmp against the owner's memory: through a live thread of its group when kcmp calls the owner another memory, in
+ * case it is a leader gone by pthread_exit. 0 the same, 1 another, -1 unknown. */
+static int owner_memory(pid_t self, pid_t owner) {
+    int same = same_memory(self, owner);
+    if (same == 1 && proc_state(owner) == 'Z') {
+        pid_t tid = other_thread(owner);
+        same = tid != 0 ? same_memory(self, tid) : 1;
+    }
+    return same;
+}
+
+static pid_t g_forked = 0; /* a child of the fork wrapper: its memory is its own, kcmp or none */
+
+/* Whether the window's owner has provably left this memory: it said so, I am a fork child, it is gone (ESRCH), a
+ * zombie with no thread left, or another memory by kcmp. No answer (kcmp refused, a pid in another namespace) is no
+ * proof: the owner writes it itself. */
+static int owner_gone(struct window *w) {
+    pid_t self = (pid_t)syscall(SYS_getpid);
+    if (__atomic_load_n(&w->left, __ATOMIC_ACQUIRE) || (self == g_forked && self != w->pid)) {
+        return 1;
+    }
+    if (my_pidns() != w->pidns) {
+        return 0;
+    }
+    if (kill(w->pid, 0) != 0 && errno == ESRCH) {
+        return 1;
+    }
+    char state = proc_state(w->pid);
+    if ((state == 'Z' || state == 'X') && other_thread(w->pid) == 0) {
+        return 1;
+    }
+    return owner_memory(self, w->pid) == 1;
 }
 
 /* The identity a fresh window records under: a vfork child of a fork child that has not opened yet shares its
  * parent's memory and records as its parent; without kcmp a process records as itself (UX-1789). */
 static pid_t fresh_identity(void) {
     pid_t self = (pid_t)syscall(SYS_getpid), parent = (pid_t)syscall(SYS_getppid);
-    return same_memory(self, parent) == 0 ? parent : self;
+    return owner_memory(self, parent) == 0 ? parent : self;
 }
 
 static pid_t g_settled = 0; /* without the page: the last process found sharing the window's memory, or folding */
@@ -1083,6 +1140,7 @@ static void install_window(struct window **where, struct window *expected) {
     if (fresh != MAP_FAILED) {
         fresh->pid = fresh_identity();
         fresh->img = fresh_img();
+        fresh->pidns = my_pidns();
     } else {
         __atomic_store_n(&g_settled, (pid_t)syscall(SYS_getpid), __ATOMIC_RELAXED);
     }
@@ -1111,7 +1169,7 @@ static void place_window(void) {
         struct window *w = __atomic_load_n(&g_window, __ATOMIC_ACQUIRE);
         pid_t self = (pid_t)syscall(SYS_getpid);
         if (self != w->pid && self != __atomic_load_n(&g_settled, __ATOMIC_RELAXED)) {
-            if (same_memory(self, w->pid) != 1) {
+            if (self != g_forked && owner_memory(self, w->pid) != 1) {
                 __atomic_store_n(&g_settled, self, __ATOMIC_RELAXED); /* sharing, or no answer: main's fold */
             } else {
                 install_window(&g_window, w);
@@ -1135,15 +1193,25 @@ static void leave_window(void) {
     }
     int saved = errno;
     struct window *w = window();
-    if (w != NULL && opens_pending(w)) {
+    if (w != NULL) {
         pid_t self = (pid_t)syscall(SYS_getpid);
-        if (self == w->pid) {
+        if (self == w->pid && my_pidns() == w->pidns) {
             flush_open_window(w);
-        } else if ((g_slot != NULL || self == g_settled) && !owner_here(w->pid)) { /* installed here, not a copy */
-            write_window(w, 1);
+            __atomic_store_n(&w->left, 1, __ATOMIC_RELEASE); /* a sharer still here writes what it records later */
+        } else if (opens_pending(w) && (g_slot != NULL || self == g_settled) && owner_gone(w)) {
+            write_window(w, 1); /* installed here, not a copy */
         }
     }
     errno = saved;
+}
+
+/* A failed exec returns to the owner, still in its memory. */
+static int exec_returned(int result) {
+    struct window *w = g_record_opens ? window() : NULL;
+    if (w != NULL && (pid_t)syscall(SYS_getpid) == w->pid) {
+        __atomic_store_n(&w->left, 0, __ATOMIC_RELEASE);
+    }
+    return result;
 }
 
 static void write_opens_before_exec(void) {
@@ -1161,6 +1229,40 @@ void _exit(int status) {
 
 void _Exit(int status) { /* UX-1740: its own symbol, which `_exit`'s wrapper does not catch */
     _exit(status);
+}
+
+typedef pid_t (*fork_fn)(void);
+static fork_fn g_real_fork = NULL;
+
+/* No atfork handler (UX-1550): the wrapper marks only a child of this call, after the fork returns. */
+pid_t fork(void) {
+    if (g_real_fork == NULL && (g_real_fork = (fork_fn)resolve("fork")) == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    pid_t child = g_real_fork();
+    if (child == 0) {
+        g_forked = (pid_t)syscall(SYS_getpid);
+    }
+    return child;
+}
+
+typedef int (*daemon_fn)(int, int);
+static daemon_fn g_real_daemon = NULL;
+static void *resolve(const char *name);
+
+/* glibc's daemon leaves its parent by an internal `_exit` past the wrapper: the parent writes its window first. */
+int daemon(int nochdir, int noclose) {
+    if (g_real_daemon == NULL && (g_real_daemon = (daemon_fn)resolve("daemon")) == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    leave_window();
+    int result = g_real_daemon(nochdir, noclose);
+    if (result != 0) {
+        exec_returned(0); /* no fork: the owner stays */
+    }
+    return result;
 }
 
 typedef int (*execve_fn)(const char *, char *const[], char *const[]);
@@ -1189,37 +1291,37 @@ static execveat_fn g_real_execveat = NULL;
 int execve(const char *path, char *const argv[], char *const envp[]) {
     RESOLVE_OR_FAIL(g_real_execve, execve_fn, "execve");
     write_opens_before_exec();
-    return g_real_execve(path, argv, envp);
+    return exec_returned(g_real_execve(path, argv, envp));
 }
 
 int execv(const char *path, char *const argv[]) {
     RESOLVE_OR_FAIL(g_real_execv, execv_fn, "execv");
     write_opens_before_exec();
-    return g_real_execv(path, argv);
+    return exec_returned(g_real_execv(path, argv));
 }
 
 int execvp(const char *file, char *const argv[]) {
     RESOLVE_OR_FAIL(g_real_execvp, execv_fn, "execvp");
     write_opens_before_exec();
-    return g_real_execvp(file, argv);
+    return exec_returned(g_real_execvp(file, argv));
 }
 
 int execvpe(const char *file, char *const argv[], char *const envp[]) {
     RESOLVE_OR_FAIL(g_real_execvpe, execve_fn, "execvpe");
     write_opens_before_exec();
-    return g_real_execvpe(file, argv, envp);
+    return exec_returned(g_real_execvpe(file, argv, envp));
 }
 
 int fexecve(int fd, char *const argv[], char *const envp[]) {
     RESOLVE_OR_FAIL(g_real_fexecve, fexecve_fn, "fexecve");
     write_opens_before_exec();
-    return g_real_fexecve(fd, argv, envp);
+    return exec_returned(g_real_fexecve(fd, argv, envp));
 }
 
 int execveat(int dirfd, const char *path, char *const argv[], char *const envp[], int flags) {
     RESOLVE_OR_FAIL(g_real_execveat, execveat_fn, "execveat");
     write_opens_before_exec();
-    return g_real_execveat(dirfd, path, argv, envp, flags);
+    return exec_returned(g_real_execveat(dirfd, path, argv, envp, flags));
 }
 
 /* `execl`'s list as an argv, the terminating NULL included, counted as glibc's own execl counts it. */
@@ -1279,6 +1381,12 @@ static uint64_t fresh_img(void) {
     return img;
 }
 
+/* The inode of my pid namespace, 0 with no /proc: a raw call, so a seccomp refusal sets no errno a program sees. */
+static unsigned long my_pidns(void) {
+    struct stat st;
+    return syscall(SYS_newfstatat, AT_FDCWD, "/proc/self/ns/pid", &st, 0) == 0 ? (unsigned long)st.st_ino : 0;
+}
+
 __attribute__((constructor)) static void bst_trace_start(void) {
     g_trace_log = getenv("BST_TRACE_LOG");
     g_element = getenv("BST_TRACE_ELEMENT");
@@ -1290,6 +1398,7 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     g_pid = getpid();
     g_first.pid = g_pid;
     g_first.img = fresh_img();
+    g_first.pidns = my_pidns();
 #ifndef HOOK_PID_ONLY /* a test builds the pre-4.14 kernel's fallback */
     void *page = mmap(NULL, (size_t)sysconf(_SC_PAGESIZE), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (page != MAP_FAILED && madvise(page, (size_t)sysconf(_SC_PAGESIZE), MADV_WIPEONFORK) == 0) {

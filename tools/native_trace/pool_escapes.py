@@ -187,7 +187,7 @@ def jobs_word(args: list, inherited: bool = True, relay: bool = False) -> str:
         folds[name] = fold + value
     reads = [_read(fold, False)[0] for fold in folds.values() if fold is not None]
     # An assignment's width resets 4.3 and 4.4.1 but not 4.2.1, and the record names no version: unknown, the foreign
-    # auth under it the evidence (architecture review, round 203: N5).
+    # auth under it the evidence (`UX-1845`).
     return found or (UNREAD if unread or any(reads) else "")
 
 

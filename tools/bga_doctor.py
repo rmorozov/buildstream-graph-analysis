@@ -812,9 +812,13 @@ def format_text(checks: list[dict], project_dir: Optional[str]) -> str:
             lines.append(f"           -> {check['remedy']}")
     failed = [c for c in checks if c["status"] == FAIL]
     lines.append("")
+    preflight = any(c["id"].startswith("jobserver-") for c in checks)
     if failed:
+        carries = "its remedy or flag" if preflight else "the remedy that actually fixed it"
+        lines.append(f"  {plural(len(failed), 'check')} failed. Each line above carries {carries}.")
+    elif preflight:  # a failed show has no summary; a hazard-free one is never a clear
         lines.append(
-            f"  {plural(len(failed), 'check')} failed. Each line above carries the remedy that actually fixed it."
+            "  No check failed. The jobserver preflight is never a clear: its last line lists what it did not read."
         )
     else:
         warned = [c for c in checks if c["status"] == WARN]
@@ -1153,7 +1157,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--jobserver",
         action="store_true",
         help="UX-1930: read the project, not a pool, for what `--jobserver auto` will meet (a make by absolute "
-        "path, a MAKEFLAGS or GNUMAKEFLAGS write, --eval, a recipe's own make -jN, a width past the relay's cap) "
+        "path, a MAKEFLAGS or GNUMAKEFLAGS write, --eval, a recipe's own make -jN) "
         "and the host (usable CPUs, open files, memory). Takes `-- bst GLOBAL-OPTS build TARGET` after the "
         "project to read the capture's own options and target. Starts no build; never answers `clear`.",
     )

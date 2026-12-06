@@ -19,7 +19,8 @@ from .bst_run_wrapped import _bst_global_options
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
 from .jobserver.fdlimit import SPARE_FDS
 from .jobserver.memory import read_build_memory
-from .native_trace.pool_escapes import RELAY_MAX, is_make, jobs_word
+from .jobserver.shim_policy import kind_job_env
+from .native_trace.pool_escapes import has_eval, is_make, jobs_word
 
 OK, FAIL, WARN, SKIP = "ok", "fail", "warn", "skip"
 SHOW_FORMAT = FIELD_SEP.join(["%{name}", "%{kind}", "%{config}", "%{env}", "%{public}"]) + RECORD_SEP
@@ -38,7 +39,6 @@ HAZARDS = {
     "jobserver-j1-append": (WARN, "UX-1849", "a -j1 beside MAKEFLAGS+=", _OFF),
     "jobserver-makeflags-append": (WARN, "UX-1843", "a MAKEFLAGS append beside the auth", _OFF),
     "jobserver-own-width": (WARN, "UX-1797", "a recipe's own make -jN", "--jobserver-subpool ceiling"),
-    "jobserver-width-cap": (FAIL, "UX-1850", f"a make width past {RELAY_MAX}", _OFF),
 }
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w+)\1")
 _ASSIGN = re.compile(r"^([A-Za-z_]\w*)(\+|:{1,3})?=")
@@ -198,30 +198,27 @@ def _leaves(node):
             yield from _leaves(value)
 
 
-def _environment_hazards(env: dict, hit) -> None:
+def _environment_hazards(kind: str, env: dict, hit) -> None:
+    """GNUMAKEFLAGS always; an environment MAKEFLAGS only where the shim keeps it beside the auth (`declared_env`)."""
     if "GNUMAKEFLAGS" in env:
         hit("jobserver-gnumakeflags", f"environment GNUMAKEFLAGS: {env['GNUMAKEFLAGS']}")
-    if "MAKEFLAGS" in env:
-        value = str(env["MAKEFLAGS"] if env["MAKEFLAGS"] is not None else "").strip()
-        if not re.fullmatch(r"-j\d+", value):
-            hit(
-                "jobserver-makeflags-append" if value else "jobserver-makeflags-reset",
-                f"environment MAKEFLAGS: {value}",
-            )
+    value = str(env["MAKEFLAGS"] if env.get("MAKEFLAGS") is not None else "").strip()
+    if value:
+        promise = "MAKEFLAGS" if re.search(r"(?:^|\s)-j\s*\d", value) else None
+        if kind_job_env(kind, "auth", jobs_present=promise)[2] == "declared_env":
+            hit("jobserver-makeflags-append", f"environment MAKEFLAGS: {value}")
 
 
 def _make_hazards(program: str, args: list, assigns: list, text: str, hit) -> None:
     """One make segment: its path, `--eval`, a MAKEFLAGS append and the `-jN` as make 4.4.1 reads the args."""
     if program.startswith("/"):
         hit("jobserver-abs-make", text)
-    if any(a and (a.startswith("--eval") or re.match(r"-[^-=]*E", a)) for a in args):
+    if has_eval([a for a in args if a is not None]):
         hit("jobserver-eval", text)
     width = "" if None in args else jobs_word(args)
     if any(_assigned(a) == ("MAKEFLAGS", "+") for a in assigns):
         hit("jobserver-j1-append" if width == "1" else "jobserver-makeflags-append", text)
-    if width.isdigit() and int(width) > RELAY_MAX:
-        hit("jobserver-width-cap", text)
-    elif width.isdigit() and int(width) > 1:
+    if width.isdigit() and int(width) > 1:
         hit("jobserver-own-width", text)
 
 
@@ -230,8 +227,8 @@ def _segment(seg: list, hit, unread: dict) -> None:
     base = os.path.basename(program) if program else ""
     if program is None and seg:
         unread["unexpandable words"] += 1
-    elif base in _SHELLS and "-c" in args:
-        unread["sh -c"] += 1
+    elif base == "eval" or (base in _SHELLS and any(re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a or "") for a in args)):
+        unread["sh -c/eval"] += 1
     elif base in ("bmake", "xargs"):
         unread["bmake/xargs"] += 1
     a_make = bool(program) and is_make(program)
@@ -252,12 +249,13 @@ def _segment(seg: list, hit, unread: dict) -> None:
 def scan_element(element: dict) -> tuple[dict, dict]:
     """`({hazard id: [examples]}, {unread kind: count})` of one element's environment and every config string."""
     found: dict = {}
-    unread = {"here-docs": 0, "sh -c": 0, "unexpandable words": 0, "bmake/xargs": 0}
+    unread = {"here-docs": 0, "sh -c/eval": 0, "unexpandable words": 0, "bmake/xargs": 0}
 
     def hit(hazard, example):
-        found.setdefault(hazard, []).append(example)
+        if hazard in HAZARDS:  # a retired finding is one deleted HAZARDS line
+            found.setdefault(hazard, []).append(example)
 
-    _environment_hazards(element["env"], hit)
+    _environment_hazards(element["kind"], element["env"], hit)
     for string in _leaves(element["config"]):
         segments, heredocs = scan(string, element["env"])
         unread["here-docs"] += heredocs
@@ -418,5 +416,5 @@ def preflight(
     named = sum(c["id"] in HAZARDS for c in checks)
     lead = f"{named} hazards named" if named else f"no hazard in {len(elements)} elements' command text"
     unread_line = f"Unread: {'; '.join(UNREAD_ALWAYS)}; counted unread: {counted}"
-    checks.append(_check("jobserver-summary", OK, f"{lead}, at {scope}; this is not a clear. {unread_line}"))
+    checks.append(_check("jobserver-summary", WARN, f"{lead}, at {scope}; this is not a clear. {unread_line}"))
     return checks

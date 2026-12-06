@@ -127,12 +127,9 @@ $ cd /tmp/brk208-preflight/proj && python3 -m bga.cli doctor . --jobserver -- bs
 bga doctor: error: unrecognized arguments: --jobserver -- bst --max-jobs 3 build var.bst
 ```
 
-The pilot's list (make by path, `MAKEFLAGS`/`GNUMAKEFLAGS`/`--eval`, own `-jN`, a width past the cap, CPUs, fds,
-memory) was a grep by hand. Attack 10, measured as far as this box goes: no real `bwrap` here (the fake exits 0), so
-no capture ran. `bst show --format %{env}` of a stock `make` element reads `MAKEFLAGS: -j4`; `kind_job_env` hands a
-make-like kind `[("MAKEFLAGS", auth)]` alone, `bwrap_shim.py` emits it as a later `--setenv MAKEFLAGS`, and bwrap's last
-`--setenv` wins outright (`_setenv_value`, UX-846's measurement). The `-j%{max-jobs}` does not survive beside the auth,
-so the exemption stands as the Decision wrote it (a single `-jN`); not confirmed by a capture.
+Attack 10: no real `bwrap` here (the fake exits 0), so no capture ran. `bst show --format %{env}` of a stock `make` reads
+`MAKEFLAGS: -j4`; `kind_job_env` gives a make-like kind `[("MAKEFLAGS", auth)]`, emitted as a later `--setenv`, and bwrap's
+last `--setenv` wins outright (`_setenv_value`, UX-846): the `-jN` does not survive beside the auth. By reading, not a capture.
 
 ### After
 
@@ -141,14 +138,9 @@ $ bga doctor . --jobserver -f json -- bst --max-jobs 3 build var.bst mk.bst nj.b
 warn jobserver-own-width var.bst: a recipe's own make -jN x5 (UX-1797)     ['/usr/bin/make -j3', 'gmake -j7', 'make -j3']
 warn jobserver-abs-make  var.bst: a make by absolute path (version unread) x1 (UX-1856)
 skip jobserver-memory    no --baseline RUN: the memory check needs a baseline's peak
-ok   jobserver-summary   2 hazards named, at max-jobs 3 (the capture's); this is not a clear. Unread: Makefiles and
+warn jobserver-summary   2 hazards named, at max-jobs 3 (the capture's); this is not a clear. Unread: Makefiles and
      generated code; drivers another program starts ...; counted unread: 1 here-docs, 4 unexpandable words, 1 bmake/xargs
-$ python3 -m pytest -n 0 -q tests/unit/test_the_preflight_names_each_pilot_hazard_once.py   (bst on PATH, live variant)
-40 passed in 1.53s          (39 passed, 1 skipped without bst and bwrap)
 ```
-
-`mk.bst` and `nj.bst` (stock make and `notparallel` autotools, `make -j1 install`, `MAKEFLAGS: -j3`) name nothing; `var.bst`'s
-heredoc `make -j9`, `bmake -j5`, `$(command -v make) -j4` and `exec ${MAKE:-make} -j11` are counted unread, never a width.
 
 ### Mutations verified red and reverted (9)
 
@@ -173,6 +165,32 @@ now has a two-line body (1 failed). The Decision's "read an unexpandable word as
 `%{env}`, not `%{environment}` (bst 2.8.1: `KeyError: 'environment'`); every target by `_cmd_targets`, not the first
 by `_cmd_target`; the file is 422 lines against Size 250; sizes adopted (`--adopt --force`): `bga/cli.py` 4205 -> 4206,
 `tools/bga_doctor.py` 1166 -> 1188, new `tools/jobserver_preflight.py` 422. The peak is the most `MemTotal - MemAvailable`
-over the baseline's host samples. An environment `MAKEFLAGS` that is not a single `-jN` reads as UX-1843 (an empty one as
-a reset), per the Decision, though the make-kind measurement above says the auth replaces it. `bga doctor`'s closing line
-"Everything a capture needs is here." still prints for a hazard-free project, beside the summary's "not a clear".
+over the baseline's host samples. Sizes re-adopted in the addendum: doctor 1192, `pool_escapes.py` 1006, preflight 420.
+
+### Addendum: the verifier's hold, fixed on `track-1930b`
+
+Outside the declared Files: `tools/native_trace/pool_escapes.py` gains the public `has_eval(args)` (a `seen` list through
+`_cluster`/`_read`; returns unchanged). Each fix `Restores:` a claim of the Decision.
+
+| hold | fix | Restores |
+|---|---|---|
+| H1 | UX-1850 closed: `jobserver-width-cap`, its fixture and `RELAY_MAX` import retired; a width past the cap reads as `jobserver-own-width`; a retired finding is one deleted `HAZARDS` line (`hit` ignores ids not in it, the guard follows `HAZARDS`) | never a false alarm |
+| H2 | `--eval`/`-E` read by `has_eval`, `jobs_word`'s own option walk: `-I/opt/Eigen`, `-Csrc/Etc`, `-DHAS_E=1`, a word past `--` are no eval | one grammar |
+| Q2 | under `--jobserver` the closing line is "No check failed. The jobserver preflight is never a clear ..." and a failure says "its remedy or flag"; the summary is `warn`, not `ok` | never a false clear |
+| Q3 | an environment `MAKEFLAGS` is a finding only where `kind_job_env` keeps it beside the auth (`declared_env`); make, autotools and any `-j` value are replaced, so none | never a false alarm |
+| Q4 | `bash -lc`, `sh -ec`, `eval` count as unread (`sh -c/eval`) | never a false clear |
+
+New mutations, each red against `tests/unit/test_the_preflight_names_each_pilot_hazard_once.py` (69 passed, 1 skipped clean):
+
+| mutation | reddened |
+|---|---|
+| `--eval` by the old regexp (second grammar) | 5 failed |
+| a letter outside make's short options still reads `E` | 1 failed |
+| every environment MAKEFLAGS a finding | 13 failed |
+| only `-c` exactly is a command string | 1 failed |
+| `eval` not counted unread | 1 failed |
+| a comment not stripped (`true # a comment; make -j2`) | 2 failed |
+| `\`-newline not rejoined (`ma\<NL>ke -j2`) | 2 failed |
+| the summary reads `ok` | 1 failed |
+| the doctor closes "Everything a capture needs is here." under `--jobserver` | 1 failed |
+| a failed show gets the "actually fixed it" wording | 1 failed |

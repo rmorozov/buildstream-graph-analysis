@@ -112,10 +112,19 @@ def _jval(following: str, at: int):
     return (following, at + 1) if taken else (UNLIMITED, at)
 
 
-def _cluster(rest: str, following: str, at: int, found: str):
-    """One short-option word less its `-`: `(found, at)` past it, a value-taking letter eating the rest or next word."""
+#: make 4.4.1's short options: a letter outside them ends the cluster as an error, so no `E` after it is an option.
+_SHORT = frozenset("bmBCdeEfhiIjklLnoOpqrRsStvwW")
+
+
+def _cluster(rest: str, following: str, at: int, found: str, seen=None):
+    """One short-option word less its `-`: `(found, at)` past it, a value-taking letter eating the rest or next word;
+    an `-E` read appends to `seen`."""
     while rest:
         letter, rest = rest[0], rest[1:]
+        if letter not in _SHORT and seen is not None:
+            seen = None
+        if letter == "E" and seen is not None:
+            seen.append("E")
         if letter == "j":
             found, at = (rest, at) if rest else _jval(following, at)
             rest = ""
@@ -153,8 +162,17 @@ def jobs_word(args: list) -> str:
     return _read(fold, False)[0]
 
 
-def _read(args: list, refusal_ends: bool):
-    """`(found, refused, non-options)`: `jobs_word`'s option read, past `--` every word a non-option."""
+def has_eval(args: list) -> bool:
+    """Whether make 4.4.1 reads `-E`/`--eval` among `args` (UX-1930): `jobs_word`'s own option walk, so `-I/opt/Eigen`,
+    `-Csrc/Etc` and a word past `--` are not one."""
+    seen: list = []
+    _read(args, False, seen)
+    return bool(seen)
+
+
+def _read(args: list, refusal_ends: bool, seen=None):
+    """`(found, refused, non-options)`: `jobs_word`'s option read, past `--` every word a non-option; `seen` collects
+    each `-E`/`--eval`."""
     longs = dict(re.findall(r"([a-z-]+):(\S*)", _MAKE_LONGS))
 
     def strtoul(value):
@@ -174,8 +192,10 @@ def _read(args: list, refusal_ends: bool):
             meant, bare = longs.get(name) or (named.pop() if len(named) == 1 else ""), not eq
             jval = (attached, at) if eq else _jval(following, at)
             value, at = jval if meant == "j:" else (value, at + (meant.endswith(":r") and not eq))
+            if meant == "E:r" and seen is not None:
+                seen.append("eval")
         elif arg.startswith("-"):
-            value, at = _cluster(arg[1:], following, at, value)
+            value, at = _cluster(arg[1:], following, at, value, seen)
             bare = arg.endswith("j")
         else:
             loose.append(arg)

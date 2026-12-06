@@ -1251,6 +1251,21 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 205 | verifier | haiku-5-5 | UX-1540 verifier (effort high) | 70870 | 19 | 210 s | unknown | held with notes; the mutated relay restart red 3 of 3, 10 of 10 green unloaded | the loaded batches are recorded but not reproducible from the tree |
 | 205 | breaker | sonnet-5-5 | round 205 breaker (effort medium) | 68360 | unknown | 237 s | unknown | findings filed with the verifier's, see UX-1644's Outcome | — |
 | 205 | closer | haiku-5-5 | round 205 close (UX-1539 UX-1540 UX-1644 UX-1647; UX-1880..UX-1884 filed) | 83478 | 40 | 594 s | unknown | rows moved before this close; ledger rows, round 205 document, history row and README link written | the session supplied its figures from the run's usage |
+| 206 | verifier | unknown | UX-1853 verifier | 115702 | 45 | 1308 s | unknown | see `UX-1853` | — |
+| 206 | implementer | unknown | UX-1855 implementer, run 1 of 2 | 145201 | 82 | 1490 s | unknown | `UX-1855` closed | — |
+| 206 | implementer | unknown | UX-1855 implementer, run 2 of 2 | 176726 | 28 | 1901 s | unknown | `UX-1855` closed | — |
+| 206 | verifier | unknown | UX-1855 verifier | 111455 | 51 | 702 s | unknown | see `UX-1855` | — |
+| 206 | verifier | unknown | UX-1799 verifier | 86797 | 49 | 1472 s | unknown | `UX-1799` closed | — |
+| 206 | implementer | unknown | UX-1854 implementer, run 1 of 4 | 235932 | 102 | 3511 s | unknown | `UX-1854` closed | — |
+| 206 | implementer | unknown | UX-1854 implementer, run 2 of 4 | 316425 | 46 | 2563 s | unknown | `UX-1854` closed | — |
+| 206 | implementer | unknown | UX-1854 implementer, run 3 of 4 | 348642 | 19 | 1623 s | unknown | `UX-1854` closed | — |
+| 206 | implementer | unknown | UX-1854 implementer, run 4 of 4 | 67996 | 57 | 1921 s | unknown | `UX-1854` closed | — |
+| 206 | verifier | unknown | UX-1854 verifier | 144117 | 58 | 1668 s | unknown | see `UX-1854` | — |
+| 206 | implementer | unknown | UX-1857 implementer | 206913 | 84 | 2097 s | unknown | `UX-1857` closed | — |
+| 206 | guard-auditor | unknown | round 206 guard audit | 61240 | 7 | 59 s | unknown | see the round 206 document | — |
+| 206 | breaker | unknown | round 206 breaker, run 1 of 3 | 176966 | 74 | 1507 s | unknown | findings in round 206 `## Breaker` | — |
+| 206 | breaker | unknown | round 206 breaker, run 2 of 3 | 209543 | 20 | 522 s | unknown | findings in round 206 `## Breaker` | — |
+| 206 | breaker | unknown | round 206 breaker, run 3 of 3 | 230136 | 11 | 381 s | unknown | findings in round 206 `## Breaker` | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1263,7 +1278,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand two hundred and twenty-nine rows already say: a researcher that reads a document
+What the one thousand two hundred and forty-four rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -422,11 +422,15 @@ KNOWN_SKIP_REASONS = {
     # `UX-1512` review 3: strace holds bash between a row's two writes; a host without it skips dash and bash.
     "strace holds the shell between its row's writes": ("the glue needs a pause no shell builtin gives", 2),
     # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4;
-    # `UX-1613`'s namespace case is the 12th, counted, not measured on CI).
-    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 12),
+    # `UX-1613`'s namespace case is the 12th and `UX-1747`'s pid 1 the 13th, counted, not measured on CI).
+    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 19),
     # `UX-1560`: /proc unmounted in a mount namespace; the runners that refuse unshare -p refuse this too.
     "unshare cannot unmount /proc on this host": ("a make with no /dev/fd needs a host that can unmount it", 14),
-    "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 3),
+    # `UX-1788`: 8 no-syscall cases, an exec beside a slowed install and a refused install (3 builds each), 2
+    # kcmp-trapped installers, the seeded walk (2 builds); `UX-1740`: 2 builds of an inert preload's `_exit`.
+    "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 22),
+    # `UX-1788` the breaker on f6b0dc76: an installer held in kcmp (2 builds), the seeded walk's pid-only build.
+    "kcmp does not answer on this host": ("an installer is held in kcmp only where kcmp runs", 3),
     # `UX-1534` breaker 2: a real `unshare --time`; a non-root CI runner is refused it (2 params, not measured on CI).
     "this host cannot make a time namespace (CAP_SYS_ADMIN)": ("the wrapper's clock test needs a time namespace", 2),
     # `UX-1581`: a hidepid=2 proc mounted in a mount namespace; a non-root CI runner is refused it (4 params).

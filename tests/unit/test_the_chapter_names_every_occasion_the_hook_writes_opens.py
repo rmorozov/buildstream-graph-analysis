@@ -9,13 +9,19 @@ CHAPTER = REPO / "docs" / "design" / "areas" / "tools-native_trace.md"
 
 #: The function a write sits in, and the words the chapter's sentence must carry for it.
 OCCASIONS = {
-    "bst_trace_end": "at exit",
     "record_open": "when the window fills",
-    "write_opens_before_exec": "before an exec",
-    "own_window": "a fork child's first open",
+    "leave_window": "before an exec or an `_exit`",
+    "install_window": "a fork child's first open",
 }
-#: Functions that only forward a write: the window's own flush, and the record writer.
-FORWARDERS = {"flush_open_window", "write_open_record"}
+#: The callers of `leave_window`, each an occasion the chapter names.
+LEAVERS = {
+    "bst_trace_end": "at exit",
+    "write_opens_before_exec": "before an exec",
+    "_exit": "`_exit`",
+    "daemon": "`daemon`",
+}
+#: Functions that only forward a write: the window's own flush, the owner's writer and the writer under both.
+FORWARDERS = {"flush_open_window", "write_open_record", "write_window"}
 #: A function's first line: at column 0, a type before the name, and no `;` closing it as a declaration.
 DEFINITION = re.compile(r"^(?:__attribute__\(\(\w+\)\)\s+)?(?:static\s+)?[a-z_][\w\s*]*?\b(\w+)\s*\([^;]*$")
 
@@ -28,7 +34,7 @@ def _callers(source, callee):
         match = DEFINITION.match(line)
         if match:
             current = match.group(1)
-        elif re.search(rf"\b{callee}\(\);", line):
+        elif line.startswith(" ") and re.search(rf"\b{callee}\([^()]*\);", line):  # a call, not a declaration
             assert current, f"a call to {callee} outside any function: {line.strip()}"
             callers.append(current)
     return callers
@@ -50,6 +56,10 @@ def test_every_write_site_is_an_occasion_the_chapter_names():
     missing = [OCCASIONS[name] for name in sorted(sites) if OCCASIONS[name] not in sentence]
     assert not missing, f"the chapter's sentence does not say {missing}"
     assert "once at exit" not in sentence
+    leavers = set(_callers(source, "leave_window"))
+    assert leavers == LEAVERS.keys(), leavers
+    missing = [phrase for phrase in LEAVERS.values() if phrase not in sentence]
+    assert not missing, f"the chapter's sentence does not say {missing}"
 
 
 def test_every_wrapped_exec_is_named():
@@ -63,6 +73,7 @@ def test_every_wrapped_exec_is_named():
 def test_an_exec_and_a_full_window_empty_it():
     """Before an exec and on a full window the write goes through `flush_open_window`, which empties the window."""
     source = HOOK.read_text()
-    assert {"record_open", "write_opens_before_exec"} <= set(_callers(source, "flush_open_window"))
-    assert "write_opens_before_exec" not in _callers(source, "write_open_record")
+    assert {"record_open", "leave_window"} <= set(_callers(source, "flush_open_window"))
+    assert "leave_window" not in _callers(source, "write_open_record")
+    assert {"write_opens_before_exec", "_exit"} <= set(_callers(source, "leave_window"))
     assert "empty the window" in _sentence()

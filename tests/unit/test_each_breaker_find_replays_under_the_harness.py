@@ -82,9 +82,9 @@ def test_1535_a_second_interrupt_inside_close_still_closes_every_fd(tmp_path, mo
 def test_1535_a_second_interrupt_in_stops_handler_still_stops_the_worker(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, "UX-1535")
 
-    def twice(actor):  # a double Ctrl-C: the controller's own `_stop.set()`, then the handler's set of it
+    def twice(actor):  # a double Ctrl-C: the controller's join (UX-1701 sets `_stop` first), then the handler's set
         handler = actor.site == "set" and actor.frame.f_code.co_qualname == "_completed"
-        first = actor.site == "set" and actor.inside("PoolController.stop")
+        first = actor.site == "join" and actor.inside("PoolController.stop")
         return "interrupt" if (first or handler) and len(harness.interrupts) < 2 else None
 
     harness.stop(fault=twice)
@@ -139,7 +139,8 @@ def test_1552_a_reused_pid_in_one_sandbox_reads_alike_in_the_tail_and_the_summar
     assert reuse.key == dead.key
     if end == "closed":
         harness.exit_sandbox("a.bst")
-        harness.tick("broker")  # the `.done`: one `closed` row, both holds' 2 tokens
+        harness.tick("broker")  # the `.done`: 2 tokens unclaimed
+        harness.tick("broker")  # UX-1663: their refund commits, one `closed` row, both holds' 2 tokens
     else:
         harness.finish_client(reuse)  # walk seed 110: two acquires, one release
     harness.report_check()
@@ -242,6 +243,18 @@ def test_1881_a_sigint_after_the_brokers_stop_drain_read_loses_the_proxys_tokens
     harness.end_build()
     with _open_defect("UX-1881", r"books \{.*\} sum to 0, pool 3"):
         _interrupted_after_the_drain_read(harness, "Broker._drain_proxy")
+
+
+def test_1723_walk_seed_12444_a_stop_audit_that_could_not_read_the_ledger_books_no_dead_holder(tmp_path, monkeypatch):
+    """Walk seed 12444: the stop audit's ledger open fails after a holder died; its final row read it live."""
+    jobserver_harness.walk(tmp_path, monkeypatch, 12444)
+
+
+def test_1820_walk_seed_974_a_count_cut_before_any_tail_read_it_leaves_an_erasure_unnamed(tmp_path, monkeypatch):
+    """Walk seed 974: the ledger truncated and its count cut before any tail read either; later acquires regrow it."""
+    monkeypatch.setattr(Harness, "kept_out", Harness.kept_out - {"UX-1820"})
+    with _open_defect("UX-1820", "a controller final row names 0 of a 2 shortfall"):
+        jobserver_harness.walk(tmp_path, monkeypatch, 974)
 
 
 def test_each_row_kept_out_of_the_walk_has_its_pin():

@@ -695,6 +695,8 @@ LARGE = (
     "tests/unit/test_a_wrapped_tool_matches_the_bare_one.py",  #   99.7s
     # `UX-1522`: it alone stages clang 22 - 21.9s cold, as every CI runner is (warm 0.67s).
     "tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py",  #   21.9s
+    # `UX-1510`, then round 202's merged sites (`UX-1663`, `UX-1665`): alone, -n 0: 18.75 / 16.72 / 18.04s.
+    "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  #   18.8s
 )
 
 MEDIUM = (
@@ -712,10 +714,12 @@ MEDIUM = (
     "tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py",  # 7.2s
     # `UX-1535`: two pools torn down under two interrupts, 5 s joins. 2.54s single-process.
     "tests/unit/test_a_second_interrupt_during_teardown_leaks_no_worker_or_fd.py",  # 2.5s
+    # `UX-1701`: a SIGINT at every check point of `pool.stop`. Alone, -n 0: 7.21 / 5.02s (track: 9-20s; 70s under load).
+    "tests/unit/test_an_interrupt_at_any_check_point_in_pool_stop_still_ends_it.py",  # 7.2s
+    # `UX-1649`, `UX-1700`: a signal at every check point of the teardown's mask and handlers. Alone: 2.34 / 2.46s wall.
+    "tests/unit/test_an_interrupt_at_any_check_point_leaves_the_teardowns_mask_and_handlers.py",  # 2.5s
     # `UX-1536`: real dash and bash wrappers with a held count, one static scan. 6.31s single-process.
     "tests/unit/test_a_shell_written_row_carries_no_tokens.py",  # 6.3s
-    # `UX-1510`: 20 + up to 20 seeded walks of the pool's threads, 300 steps each. 2.13 / 2.27 / 2.43s single-process.
-    "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  # 2.3s
     # `UX-1374`: one clang wheel build. 6.37s single-process.
     "tests/unit/test_the_hook_compiles_with_any_available_compiler.py",  # 6.4s
     # `UX-1373`: two wheel builds, network for the build backend. 15.13 / 14.69 / 14.07s single-process.

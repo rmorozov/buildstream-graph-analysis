@@ -84,6 +84,10 @@ task file, which is the only place it ever lived twice.
 | UX-1829 | [a held signal re-raised at a refund's exit drops its ledger row](UX-1829-a-held-signal-at-a-refunds-exit-drops-its-ledger-row.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1830 | [dev_env_check.py reds in every agent worktree because bga resolves to the main checkout](UX-1830-dev-env-check-reds-in-every-worktree.md) | guards | Low | — | 🔴 Not Started |
 | UX-1831 | [one failed ledger read books a real give-back as surplus](UX-1831-one-failed-ledger-read-books-a-real-give-back-as-surplus.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1832 | [a claim after a deferred exit refunds an untagged host holder twice](UX-1832-a-claim-after-a-deferred-exit-refunds-an-untagged-holder-twice.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1833 | [UX-1665's erased count returns to 0 once one acquire regrows the count](UX-1833-the-erased-count-returns-to-zero-once-one-acquire-regrows-it.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1834 | [one untagged key on two FIFOs is refunded twice](UX-1834-one-untagged-key-on-two-fifos-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1835 | [a stale pid map outranks the acquire row's fifo](UX-1835-a-stale-pid-map-outranks-the-rows-fifo.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1860 | [a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes](UX-1860-a-process-that-leaves-by-exit-writes-no-end.md) | capture | Medium | R1, R2 | 🔴 Not Started |
 | UX-1861 | [a wrapper's record never closes once it execs the static `bga-token`](UX-1861-a-wrappers-record-never-closes-once-it-execs-bga-token.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1862 | [under the default `fd` auth a wrapped link in a non-`+` recipe runs on the implicit token](UX-1862-under-fd-auth-a-wrapped-link-runs-on-the-implicit-token.md) | capture | High | R5, R1 | 🔴 Not Started |

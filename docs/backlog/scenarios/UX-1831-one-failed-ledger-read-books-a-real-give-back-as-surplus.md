@@ -12,6 +12,11 @@ as surplus 2. The final row then reads surplus 2 and a `leaked` 2, and the pool 
 fault on open 1 or 2: vault 1, surplus 2; no fault: vault 3, surplus 0). A drain while the tail is past `_TAIL_MAX`
 does the same (reproduced only with `_TAIL_MAX` scaled to 520 B). The pool never runs over: the error is on the safe side.
 
+The seeded walk is blind to it: 0 red in 10200 default seeds (0-200, 2000-12000); with REAP_P 0.9, REUSE_P 1.0,
+TORN_P 0.3 it reds once in 1000 (seed 286, `surplus 2 > the 1 clients minted`, an EIO on the drain's first `refresh`
+open; steward's breaker on PR 397, `/mnt/project-files/steward-breaker-2026-12-04/brk397/variant_sweep.py`). The guard
+must be a scripted repro, not a seed.
+
 ## Decomposition
 
 surfaces: `_drain_proxy` and `_book_drain` in `tools/jobserver/broker.py`

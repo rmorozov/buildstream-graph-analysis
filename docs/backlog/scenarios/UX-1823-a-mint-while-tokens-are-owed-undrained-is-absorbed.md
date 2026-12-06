@@ -10,7 +10,8 @@
 it stays surplus. Tokens owed `undrained` still retire byte for byte, as on main: a client minting while its element
 owes undrained tokens has those bytes booked as give-backs. Limiting `undrained` by the room too reds seed 1613,
 where an erased release row (`UX-1642`) makes honest bytes read as a mint. The breaker also reasoned (not reproduced)
-that an acquire landing during a drain, after the count was read, leaves the room too large by its tokens.
+that an acquire landing during a drain, after the count was read, leaves the room too large by its tokens - closed
+by `UX-1663`'s second review (the room subtracts the larger of the two acquired counts); the `undrained` side stays.
 
 ## Decomposition
 

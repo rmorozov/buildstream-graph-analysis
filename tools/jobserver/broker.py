@@ -294,7 +294,7 @@ class Broker:
         room = (
             None
             if took is None or gave is None or took[1] != gave[1]
-            else gave[2] - took[0] - self._drained.get(element, 0)
+            else gave[2] - max(took[0], gave[0]) - self._drained.get(element, 0)  # review 2: held tokens
         )
         back = min(got, self.debt.get(element, {}).get("undrained", 0))
         self._move(element, "undrained", "drain_back", back)

@@ -532,6 +532,8 @@ tools/native_trace/spine.c   the ptrace spine - what the hook cannot see,
                              because a static executable never loads it (UX-106)
 tools/jobserver/client/token.c   `bga-token`, the static jobserver client a wrapper
                              execs: take, row, run, row, give back
+tools/jobserver/client/jsgate.c  `jsgate.so`, the preload that feeds a pool a make
+                             mints from the one it inherited (UX-1854)
 tools/native_trace/trackevent.py  Perfetto's own TrackEvent format, written as
                              a stream by the stdlib (UX-298, Direction 15)
 tools/native_trace/pool_escapes.py  the processes that left their sandbox's

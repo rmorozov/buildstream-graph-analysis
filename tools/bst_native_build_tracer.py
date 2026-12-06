@@ -190,6 +190,7 @@ STATIC_BINARY_DISCLAIMER = (
 _HOOK_C = os.path.join(os.path.dirname(__file__), "native_trace", "hook.c")
 _SPINE_C = os.path.join(os.path.dirname(__file__), "native_trace", "spine.c")
 _TOKEN_C = native_prebuilt.source_path("token.c")
+_JSGATE_C = native_prebuilt.source_path("jsgate.c")
 
 
 class TraceError(RuntimeError):
@@ -255,6 +256,20 @@ def compile_token(build_dir: str) -> str:
     if result.returncode != 0:
         raise TraceError(f"failed to compile {_TOKEN_C}:\n{result.stderr}")
     return token_bin
+
+
+def compile_jsgate(build_dir: str) -> str:
+    """UX-1854: the gate a minted make's pool is fed through, a preload built like the hook; not loaded until UX-1856."""
+    jsgate_so = os.path.join(build_dir, "jsgate.so")
+    prebuilt = native_prebuilt.find("jsgate.so")
+    if prebuilt is not None:
+        shutil.copy2(prebuilt, jsgate_so)
+        return jsgate_so
+    cc = c_compiler("jobserver gate")
+    result = subprocess.run(native_prebuilt.jsgate_argv(cc, jsgate_so), capture_output=True, text=True)
+    if result.returncode != 0:
+        raise TraceError(f"failed to compile {_JSGATE_C}:\n{result.stderr}")
+    return jsgate_so
 
 
 def install_bwrap_shim(shim_dir: str) -> str:

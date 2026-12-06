@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker on #393 (`fb13c96b`, F3), 2026-12-05; round 204's own breaker (F6) | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** test_a_reap_end_past_row_max_keeps_its_key.py, test_an_end_closes_only_the_process_it_names.py
 
 ## Motivation
 
@@ -51,3 +51,24 @@ Breaker design pass, 2026-12-06 (probes in /tmp/claude-0/ux1904-design/; R = rep
 
 - **Low, r** — START and END words differ in length (` argv=unread cmd=\n` 18 bytes vs `cut` 15, `src= exit=` vs jsauth, ts widths), so an `inv` of ~8.1 kB is kept whole by the START and cut by the END. Guard: an 8100-byte inv stays closed, or the residual names inv too.
 - **Low, R** (from UX-1860) — frame each line with a leading `\n` after a short write.
+
+## Outcome
+
+Gap measured — the guard against the base's token.c (`5da887cea`), `pytest -n 2 tests/unit/test_a_reap_end_past_row_max_keeps_its_key.py`:
+
+```text
+FAILED ...test_a_killed_child_of_a_long_element_is_closed_by_reap[8150]
+FAILED ...test_a_killed_child_of_a_long_element_is_closed_by_reap[9000]
+2 failed, 1 passed
+```
+
+Close measured — `trace_end` cuts inv to the room left, then the element; same command: `3 passed`.
+`test_an_end_closes_only_the_process_it_names.py`: `327 passed, 2 skipped`.
+
+| mutation | reddened | count |
+|---|---|---|
+| refuse again: `if (need + strlen(element) + strlen(inv) >= sizeof line) return;` | `[8150]`, `[9000]` | 2 failed, 1 passed |
+| `tail[]` without its `\n` | every line must end in `\n` | 3 failed |
+| walk: tracer `_pair_key` keyed on element, with `_CUT` (8080 / 8060) | seeded walk | 300 failed |
+| same tracer mutation, `_CUT = ("e.bst", "e.bst")` | none: the cut is what discriminates | 300 passed |
+

@@ -280,21 +280,39 @@ static void trace_end(pid_t pid, pid_t ppid, uint64_t start, const char *src, co
     if (!log || !*log || pid <= 0 || clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
         return;
     const char *element = getenv("BST_TRACE_ELEMENT"), *inv = getenv("BST_TRACE_INVOCATION");
-    char words[48] = "", line[ROW_MAX];
+    element = element ? element : "unknown"; /* the hook's defaults: a key it shares */
+    inv = inv ? inv : "none";
+    static const char inv_key[] = " inv=", tail[] = " argv=unread cmd=\n";
+    char start_word[32] = "", words[96], line[ROW_MAX];
     if (start)
-        snprintf(words, sizeof words, " start=%" PRIu64, start);
-    int n = snprintf(line, sizeof line,
-                     "END pid=%ld ppid=%ld ts=%" PRId64 ".%09ld element=%s inv=%s src=%s exit=%s%s argv=unread cmd=\n",
-                     (long)pid, (long)ppid, (int64_t)ts.tv_sec, (long)ts.tv_nsec, element ? element : "unknown",
-                     inv ? inv : "none", src, how, words); /* the hook's defaults: a key it shares */
-    if (n <= 0 || n >= (int)sizeof line)
+        snprintf(start_word, sizeof start_word, " start=%" PRIu64, start);
+    int words_len = snprintf(words, sizeof words, " src=%s exit=%s%s", src, how, start_word);
+    int fixed = snprintf(line, sizeof line, "END pid=%ld ppid=%ld ts=%" PRId64 ".%09ld element=", (long)pid,
+                         (long)ppid, (int64_t)ts.tv_sec, (long)ts.tv_nsec);
+    if (fixed <= 0 || words_len <= 0 || words_len >= (int)sizeof words)
         return;
+    size_t need = (size_t)fixed + (sizeof inv_key - 1) + (size_t)words_len + (sizeof tail - 1);
+    if (need >= sizeof line)
+        return;
+    /* UX-1865: past the line, cut as the hook's UX-1564 head does: the invocation to the room, the element after. */
+    size_t room = sizeof line - 1 - need, inv_kept = strnlen(inv, room), kept = strnlen(element, room - inv_kept);
+    size_t n = (size_t)fixed;
+    memcpy(line + n, element, kept);
+    n += kept;
+    memcpy(line + n, inv_key, sizeof inv_key - 1);
+    n += sizeof inv_key - 1;
+    memcpy(line + n, inv, inv_kept);
+    n += inv_kept;
+    memcpy(line + n, words, (size_t)words_len);
+    n += (size_t)words_len;
+    memcpy(line + n, tail, sizeof tail - 1);
+    n += sizeof tail - 1;
     int fd = open(log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0644);
     if (fd < 0)
         return;
     struct stat st;
     if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
-        (void)quiet_write(fd, line, (size_t)n);
+        (void)quiet_write(fd, line, n);
     close(fd);
 }
 

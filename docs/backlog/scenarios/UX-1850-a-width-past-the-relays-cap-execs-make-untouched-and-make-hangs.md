@@ -46,6 +46,17 @@ Split:     one track, first; UX-1797 rebases on it
 Question:  none
 ```
 
+## Attacks
+
+Breaker design pass brk208-relay (opus, on the Decisions of UX-1850 and UX-1797; harnesses in /tmp/brk208-relay/).
+UX-1850's Decision holds as written. Each line is an input the first guard runs.
+
+1. `pool_escapes.width()` against `bga_mw` · sweep -j4294967298, -j000000002, -j-4294967294 (all 2), -j-5 (999999), -j4294967297 (None) · both readers agree (today: 2, 2, None for 1000000).
+2. A command-line `MAKEFLAGS=-j1000000` reaching wrapped sub-makes · no sub-make sees -j1000000 and resets its jobserver.
+3. `off` / `widen` / no-helper modes at -j1000000 · `off` still execs untouched and hangs; `is_relay` reads 999999 where no relay ran (pre-existing class); the no-helper message prints -j999999 · the scope is said explicitly.
+4. Width 999999 in adaptive mode · `relay_borrows` never reached, the memory gate never read; the 999998-byte buffer malloc'd per nested level · peak <= pool, rc 0.
+5. Guard hygiene · any leftover-file assert uses a private TMPDIR per test (xdist workers' live relays, the SIGKILL walk's leftovers).
+
 ## Required Fix
 
 A width past the relay's cap relays at the cap.

@@ -3,6 +3,8 @@ seeded 2-4 - on the main thread or taken by another, leaves the caller's own mas
 each deferred signal ends on the caller's own handler, and under 1-4 mixed hits; under a storm of all three - on
 the main thread for `_teardown_signals`, either for `_signals_held` - a handler left in place reaches the caller's."""
 
+import gc
+import inspect
 import signal
 import sys
 import threading
@@ -108,3 +110,18 @@ def test_a_storm_of_all_three_leaves_no_handler_that_swallows_a_signal(caller, r
 
     wrong = checkpoint_walk.walk(region, judge, _DEFERRED, modes=modes)  # a cut restore forwards, once closed
     assert not wrong, f"{len(wrong)} runs: {wrong[:5]}"
+
+
+def _suspended() -> list:
+    """Each guard generator a walk dropped at its `yield`: a later collection closes it and replays its signals."""
+    codes = {shutdown._teardown_signals.__wrapped__.__code__, _io._signals_held.__wrapped__.__code__}
+    return [
+        found for found in gc.get_objects() if inspect.isgenerator(found) and found.gi_code in codes and found.gi_frame
+    ]
+
+
+@pytest.mark.parametrize("region", [_teardown, _held], ids=["teardown_signals", "signals_held"])
+def test_a_walk_leaves_no_guard_for_a_later_collection_to_close(caller, region):
+    checkpoint_walk.walk(region, lambda *_: _left(caller) and None, _DEFERRED)
+    left = _suspended()
+    assert not left, f"{len(left)} dropped guards; collected on a pool thread, one replays its signal into a test"

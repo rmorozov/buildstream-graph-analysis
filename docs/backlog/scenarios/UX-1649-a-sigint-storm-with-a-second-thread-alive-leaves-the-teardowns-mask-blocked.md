@@ -123,3 +123,17 @@ were cut before it ran); the Acceptance's "drop the retry" mutation is M1/M2.
 $ python3 -m pytest -n 2 -q <56 files naming shutdown or _io, + test_every_skip_reason_is_declared.py>
 1 failed, 854 passed in 135.16s   (test_replaying_identical_lines_is_linear: timing; alone 1 passed in 5.44s)
 ```
+
+### Review: the walk kept its dropped guards for a later test (#397, `945794437`, 3.12)
+
+`run` returned the region's exception with its traceback, whose frames held each `_teardown_signals` it dropped at
+`yield`, so the gen-0 collect missed them; a full collect on a pool thread closed them mid-test and replayed a
+pending signal into the live step. CI `test (3.12)` and `bst-tests`: 582 unraisables in
+`[admission-after-raise]`, and its extra `pool-stop` row. Fix: `run` drops the traceback.
+
+| `/usr/bin/python3.12 force.py walk thread` (walk, then a thread's `gc.collect()` in the pool stop) | errors |
+|---|---|
+| before | `admission-stop`, `pool-stop` (3 of 3) |
+| after | `admission-stop` (3 of 3); suspended guards after a walk 80/94 -> 0 |
+
+Guard `test_a_walk_leaves_no_guard_for_a_later_collection_to_close`: `raised = exc` -> 4 failed, 20 passed; reverted 24 passed.

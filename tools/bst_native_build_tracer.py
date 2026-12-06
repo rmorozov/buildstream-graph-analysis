@@ -1143,6 +1143,16 @@ def network_bytes(read: dict) -> dict:
     }
 
 
+def _add_affine(sample: dict, fields: list) -> None:
+    """The pool's view: busy, total and count over only the CPUs this job may run on."""
+    for key, value in (
+        ("affine_busy_jiffies", _busy_jiffies(fields)),
+        ("affine_total_jiffies", sum(fields)),
+        ("affine_cores", 1),
+    ):
+        sample[key] = sample.get(key, 0) + value
+
+
 def read_cpu_sample(path: str = "/proc/stat") -> dict:
     """Busy jiffies since boot, the core count, and the 1-minute load.
 
@@ -1158,6 +1168,10 @@ def read_cpu_sample(path: str = "/proc/stat") -> dict:
     """
     sample = {}
     try:
+        allowed = os.sched_getaffinity(0)
+    except (AttributeError, OSError):
+        allowed = None
+    try:
         with open(path) as handle:
             for line in handle:
                 if line.startswith("cpu "):
@@ -1168,6 +1182,9 @@ def read_cpu_sample(path: str = "/proc/stat") -> dict:
                     sample["cpu_total_jiffies"] = sum(fields)
                 elif line.startswith("cpu"):
                     sample["cores"] = sample.get("cores", 0) + 1
+                    if allowed is not None and int(line.split(None, 1)[0][3:]) in allowed:
+                        _add_affine(sample, [int(value) for value in line.split()[1:]])  # UX-1662
+                        sample.setdefault("affine_ids", []).append(int(line.split(None, 1)[0][3:]))
                 elif sample:
                     break
     except (OSError, ValueError, IndexError):
@@ -1303,6 +1320,7 @@ class HostSampler:
                 # `mem_total_kb` is in the header and does not move.
                 sample.pop("mem_total_kb", None)
                 sample.pop("swap_total_kb", None)
+                sample.pop("affine_ids", None)  # the pool's key, not a series column
                 self._to_cores(sample)
                 self._write(sample)
                 self.samples += 1
@@ -3218,7 +3236,7 @@ def run_traced_build(
                 bind_dir,
                 seed=jobserver_seed,
                 dynamic=jobserver_pool == "dynamic",
-                capacity=jobserver_capacity,
+                capacity=pool_capacity(jobserver_capacity),
                 ledger_path=captured_jobserver_ledger,
                 controller_paths={
                     "seed": jobserver_seed,
@@ -4454,6 +4472,11 @@ def usable_cpus(cgroup_root: Optional[str] = None, self_cgroup: Optional[str] = 
         cpus = os.cpu_count() or 1
     quotas = _cgroup_cpu_quotas(cgroup_root or CGROUP_ROOT, self_cgroup or SELF_CGROUP)
     return max(1, min([cpus, *quotas]))
+
+
+def pool_capacity(requested: Optional[int]) -> int:
+    """The dynamic pool's capacity: `--jobserver-capacity`, else `usable_cpus()`; the pool and the report both read this."""
+    return requested if requested else usable_cpus()
 
 
 def parallel_workers(raw_log_path: str) -> int:
@@ -11739,7 +11762,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=None,
         metavar="N",
         help="UX-845: override the host core count the dynamic pool "
-        "compares busy cores against (default: os.cpu_count()).",
+        "compares busy cores against (default: usable CPUs).",
     )
     run_parser.add_argument(
         "--jobserver-seed",
@@ -12101,7 +12124,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                             "jobserver_seed": jobserver_seed,
                             "jobserver_auth": jobserver_auth,
                             "jobserver_pool_mode": args.jobserver_pool,
-                            "capacity": args.jobserver_capacity or os.cpu_count() or 1,
+                            "capacity": pool_capacity(args.jobserver_capacity),
                             "jobserver_ledger_path": jobserver_ledger_path,
                             "jobserver_status_path": jobserver_status_path,
                             "plan_path": args.plan,

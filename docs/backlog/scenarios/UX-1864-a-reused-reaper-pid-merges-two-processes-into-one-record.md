@@ -95,7 +95,7 @@ END pid=201 ppid=200 ts=2659.940139077 element=e.bst inv=s src=reap exit=0 start
 {'cmd': '/usr/local/bin/python3 -c import os; os._exit(0)', 'open': False, 'exec_chain': 1, 'end_source': 'reap', 'duration_s': 0.023}
 ```
 
-C1 open, C2 closed by reap, no record spans both. The guard: 327 passed, 2 skipped (examples/01 and 06 are not in
+C1 open, C2 closed by reap, no record spans both. The guard: 329 passed, 2 skipped (examples/01 and 06 are not in
 this tree: "no real capture in this tree"); the dtlto fixtures pair as on the base (a pinned projection digest).
 
 The hook's added read, per exec (`readcost.c`, hook.c's `read_start` in-process, 20000 calls, three runs): 4.69,
@@ -103,7 +103,7 @@ The hook's added read, per exec (`readcost.c`, hook.c's `read_start` in-process,
 close, getpid). End to end, `execcost.c` (fork+exec of `/bin/true`, 21 alternating rounds of 200): base median
 1247.3 us/exec (1121.0-1450.0), here 1271.9 (1144.3-1716.5) - inside the spread; the 4.4 us is 0.35% of it.
 
-### Mutations verified red and reverted (10)
+### Mutations verified red and reverted (12)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -114,11 +114,14 @@ close, getpid). End to end, `execcost.c` (fork+exec of `/bin/true`, 21 alternati
 | M5 | the token's timens subtraction removed | the boottime probe, token inside: 2 failed |
 | M6 | dtlto reaps `waitpid(-1)` after the waitid | the one-tick probe: 6 failed of 8 rounds |
 | M7 | the cut head drops `start=` | the 9000-byte element: 1 failed |
-| M8 | `_splits` reads ppid alone | the r7 unit, the equal-start chain, the r7 live: 3 failed |
+| M8 | `_splits` reads ppid alone | the whole guard file: 297 failed of 329 (the walk, the r7 unit and live, the equal-start chain) |
 | M9 | `CLD_DUMPED` not read as a signal | `kill -ABRT` with cores: 1 failed |
 | M10 | the hook parses after the first `)` | the `x) Z 1 2` comm: 1 failed |
+| M11 | `_closes`: a start missing on one side reads as different (`if began != ended:`) | the whole file: 2 failed of 329 |
+| M12 | `_splits`: a start on either side decides (`or`) | the whole file: 1 failed of 329 |
 
 M3 survived the first draft: the token forked its child in its own start tick, so its own start equalled the
 child's (the Invariant's one-tick limit); the probe now execs the token 50 ms after its pid began. M6 reddened 1 of
 10 runs at the Decision's three backends and 4 of 10 at eight, so the probe runs eight backends, eight rounds.
 
+Review (verifier): M11 and M12 survived the first guard (327 green); two one-side-unread cases were added.

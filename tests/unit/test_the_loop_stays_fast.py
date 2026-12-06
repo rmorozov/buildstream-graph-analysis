@@ -295,6 +295,9 @@ class TestTheSelectorStillSelects:
         "tools/_run_context_common.py",
         # Round 170: 51, two over `HANDFUL`. Wide by **name**: UX-1321/1326/1330's guards run `bga.blast` to price a junction.
         "bga/blast.py",
+        # Round 209: 54 = 39 census + 15 own, one over `HANDFUL`. Wide by **name**: UX-1930's preflight guard and
+        # the doctor guards invoke `tools.bga_doctor` (10 files name it; 4 of them also by map entry).
+        "tools/bga_doctor.py",
         # `UX-740`, round 102: 46 = 31 census + 16 named, one over the
         # bound. Wide by **name**: loading a fixture run is what a guard
         # does to get one, so `from bga.ingest.loader import load_all`

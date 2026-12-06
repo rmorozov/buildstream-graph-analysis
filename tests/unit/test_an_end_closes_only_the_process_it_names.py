@@ -5,7 +5,7 @@ start differs from the open chain's splits it, an equal one never splits on ppid
 The seeded walk kills reapers between a child's exit and its reap END, drops lines (ENOSPC) and reuses pids under
 reused reaper pids; every START lands in one record and a closer END is used at most once. Live: the start agrees
 across time namespaces, a `)` in comm, a core dump, SIGCHLD ignored, a foreign /proc, a cut head, dtlto's one tick.
-Limit, excluded: a pid reused within one tick.
+Some walked elements are cut to a START's and an END's lengths (UX-1865). Limit, excluded: a pid reused in one tick.
 """
 
 import gzip
@@ -41,6 +41,7 @@ PIDS = 6  # a pid space this small reuses a pid, and a reaper's, every few jobs
 
 _START = "START pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s start={start} argv=whole cmd=/bin/c{serial}\n"
 _HOOK_END = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s utime=0.1 stime=0.0 start={start} cmd=/bin/c\n"
+_CUT = ("e" * 8080, "e" * 8060)  # UX-1865: a START and an END past ROW_MAX cut one element to two lengths; inv keys
 _REAP = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s src=reap exit=signal:9 start={start} argv=unread cmd=\n"
 
 
@@ -64,7 +65,8 @@ class _World:
         ts = f"{self.clock / 1000:.3f}"
         if self.rng.random() < self.drop:
             return  # ENOSPC: this append is lost
-        self.text.append(shape.format(ts=ts, pid=job["child"], start=job["start"], serial=job["serial"], **kind[1]))
+        line = shape.format(ts=ts, pid=job["child"], start=job["start"], serial=job["serial"], **kind[1])
+        self.text.append(line.replace("element=e.bst", "element=" + job["element"][shape is not _START]))
         self.truth[float(ts)] = (kind[0], job["serial"])
 
     def spawn(self):
@@ -76,6 +78,7 @@ class _World:
         self.tick += 1
         self.serial += 1
         job = {"reaper": reaper, "child": child, "start": self.tick, "serial": self.serial, "ppid": reaper}
+        job["element"] = self.rng.choice([("e.bst", "e.bst"), _CUT])
         job["state"] = "running"
         self.jobs.append(job)
         self.write(_START, ("start", {"ppid": reaper}), job)

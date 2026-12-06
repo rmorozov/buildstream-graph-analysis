@@ -20,32 +20,62 @@ track: judgement - treat SIGHUP as SIGTERM for the capture
 ## Decision
 
 ```text
-Route:     `_sigterm_is_an_interrupt` takes SIGHUP over as it does SIGTERM (`_INTERRUPT_SIGNAL="SIGHUP"`, raise
-           KeyboardInterrupt, restore on exit); SIGHUP at SIG_IGN on entry is left alone, so nohup keeps working. The
-           handler first points fds 1 and 2 at /dev/null where they are a tty, so the salvage prints cannot hit EIO.
-           `_given_back` re-sends a pending HUP before TERM and INT, so that redirect always runs. 129 joins
-           INTERRUPT_EXIT_STATUSES.
-Rejected:  `_swapped_in` defers SIG_DFL (books land but the run still dies 129 with no salvage, and every pool
-           caller's restore changes); SIG_IGN (EIO still breaks the prints); catching EIO at each print (dozens of
-           sites); a handler only around the teardown (a first SIGHUP mid-build is the same death)
-Files:     tools/bst_native_build_tracer.py (363, 376-397); tools/jobserver/shutdown.py (`_given_back` 122-123);
-           tests/unit/test_a_sighup_stops_the_capture_like_sigterm.py;
-           tests/unit/test_a_sigterm_snapshot_reads_as_an_interrupt.py (SIGHUP, 129); the walk draws HUP
-Size:      85
-Guard:     the shared walk with HUP first and second; the new file runs the capture in a subprocess with SIGHUP at
-           SIG_DFL and stderr on a pty whose master closes before the second signal: exit 129, three status files,
-           books whole. A second case under SIG_IGN: the build completes.
-Mutation:  no HUP handler (129, status missing; walk red); no fd redirect (exits 1); TERM ahead of HUP in
-           `_given_back` (INT-then-HUP on the pty exits 1); handler over SIG_IGN (nohup case red); 129 dropped
+Route:     SIGHUP joins UX-1826's owner as SIGTERM's twin: the first raises, later ones only recorded, so the two
+           SIGHUPs a terminal close sends never cut shutdown_build_group. A SIGHUP ignored at entry (nohup) is left
+           alone. Nothing is redirected when the signal lands. Each command-line entry point wraps sys.stdout and
+           sys.stderr in a sink: any OSError from a write or flush (EIO from a hung terminal, EPIPE from a dead tee,
+           ENOSPC) makes that stream quiet for the rest of the process. So `kill -HUP` on a live terminal still names
+           it, a hung terminal costs nothing, and CPython's exit 120 on a failed flush at exit cannot happen. Snapshot's
+           owner covers the gzip (a SIGHUP there is SIGTERM). 129 joins INTERRUPT_EXIT_STATUSES.
+Rejected:  a SIGHUP handler that redirects by isatty (the terminal is already hung up when it runs; a live one would
+           be silenced); /dev/null opened at entry and dup2 under a mask (SIGHUP only, an fd under UX-1464's fitted
+           limit, EPIPE/ENOSPC with no SIGHUP still exit 1); `_swapped_in` deferring default-action signals; SIG_IGN
+Files:     tools/bst_native_build_tracer.py (the owner's signal set, 363); tools/stdio_sink.py (new);
+           tools/bga_snapshot.py (its entry installs the sink); tests/unit/test_a_sighup_stops_the_capture_like_sigterm.py;
+           tests/unit/test_a_dead_stdout_or_stderr_never_changes_the_exit_status.py;
+           tests/unit/test_a_sigterm_snapshot_reads_as_an_interrupt.py (80, 91); the walk draws SIGHUP
+Size:      200
+Guard:     subprocess cases on a pty: (i) master closed, two SIGHUPs 0-1 ms apart: exit 129, three status files, bst's
+           group gone before pool.stop's first row; (ii) live terminal, one kill -HUP: stderr names SIGHUP; (iii) stdout
+           to a reader that exits, then SIGINT: 130; (iv) stderr on /dev/full, then SIGINT: 130; (v) nohup: the build
+           completes; (vi) snapshot, SIGHUP in the gzip: 129, the partial file removed; (vii) hung terminal, no SIGHUP:
+           the run completes, exit 0.
+Mutation:  SIGHUP left out of the owner (i); every SIGHUP raises (i, bst alive); the sink swallows only EIO (iii, iv);
+           the sink only in the capture's main (vi); the owner over ignore (v); 129 dropped. Each red.
 Class:     product (R4)
-Invariant: UX-1826's, for all three signals first or second; plus no write after a SIGHUP reaches a tty
-Proof:     "has the capture taken SIGHUP over" -> signal.getsignal(SIGHUP) holds the wrapper's handler from entry to
-           exit; only the main thread can set it, and inside only `_swapped_in` and `_given_back` touch it, saving and
-           restoring. "which signal ended the run" -> `_INTERRUPT_SIGNAL`, written only by that handler on the main thread.
-Split:     one track, two commits in one worktree: UX-1826 then UX-1825 (same interrupt path and walk; 1825's
-           "stderr names it" needs 1826's conversion). ~180 lines of teardown and signal code.
-Question:  none (stop over continue; a capture that must outlive its terminal runs under tmux or nohup: a guide line)
+Invariant: UX-1826's for SIGINT, SIGTERM and SIGHUP; no write to a dead stdout or stderr raises; after a first SIGTERM
+           or SIGHUP the build's process group is stopped before pool.stop
+Proof:     "is this stream dead" -> the sink's flag, which only goes live to dead; any writing thread may set it, none
+           clears it. "is SIGHUP taken over" -> getsignal(SIGHUP) holds the owner's handler from entry to return; only
+           the main thread sets it, and inside only `_swapped_in`, `_given_back`, `_signals_held` save and restore it.
+Split:     track 2 of 2, on UX-1826; opus medium
+Question:  none
 ```
+
+## Attacks
+
+### Pass 1, on the first Decision (both rows)
+
+Breaker design pass brk208-teardown (opus, on the Decisions of UX-1826 and UX-1825; repros in /tmp/brk208-teardown).
+Each line is transition · fault · what must hold, and an input the first guard runs.
+
+1. HUP handler's tty test · a real close hangs the tty up before the handler runs: isatty(1/2) is False (TCGETS EIO), no redirect, run_wrapped's emit hits EIO before shutdown_build_group · bst stopped before the teardown, the caller holds CaptureInterrupted (measured: bst alive, caller held OSError(EIO); ttys recorded at entry fixed it).
+2. One terminal close sends two HUPs in the same millisecond (kernel to the foreground group, bash's forward) · the second raises inside shutdown_build_group's wait · the build group stops before pool.stop (measured 3/3 bst alive).
+3. The wrapper's handler restore (`_sigterm_is_an_interrupt` finally) · a signal at the restore line · a bare KeyboardInterrupt with CaptureInterrupted as __context__, "Nothing was captured" (pre-existing, 3.11-3.13; HUP widens it).
+4. `torn = True` and `halted = None` before `with teardown_signals()` · a signal at those line events · books and status land, CaptureInterrupted held; the walk today never reaches this window, item 3, the outer except or the raise.
+5. The HUP redirect · TERM or INT between the open and the second dup2 · fd 2 left on the dead tty, one fd leaked.
+6. The HUP redirect · EMFILE on os.open(devnull) (proxies fitted to the fd limit, UX-1464) · OSError replaces the interrupt.
+7. Re-sending held signals · HUP and TERM both held in `_io._signals_held` · only TERM delivered, HUP dropped (`_io.py:291` and `_given_back`).
+8. Salvage prints to `tee` that dies with the terminal · EPIPE on a non-tty fd · exit 1, must be 128+signal.
+9. Printing the fault with stderr full (ENOSPC) · exit 1, must be 128+signal.
+10. Several OSErrors on the chain (tty EIO/EPIPE, Popen ENOENT, the copy's ENOSPC) · "first on the chain" is the newest, the tty's · the fault named is the teardown write's, by its path.
+11. INT first, HUP second · `_INTERRUPT_SIGNAL` overwritten, exit 129 · the Invariant must say first or last.
+12. Live tty with `kill -HUP` or `timeout -s HUP` · the redirect discards stderr on a working terminal · stderr names it whenever it can be written.
+13. HUP during the raw-log gzip after capture_main returns · SIG_DFL again, dies mid-gzip (pre-existing; TERM the same).
+14. Disowned or background job: tty hung up, no HUP · emit's EIO is no interrupt, bst orphaned (pre-existing; a scope line).
+Tried, no break: nohup; a tty on stdin only; pool, sampler and compressor threads; exception chain cycles (a visited set).
+
+The architect's revision answers them by mechanism: signals owned by the entry points (3, 4, 11, 13), a stdio sink (1, 5, 6, 8, 9, 12, 14), the first signal recorded and later HUPs only recorded (2, 11), one re-send helper (7), the fault kept where the teardown's write fails (10).
 
 ## Required Fix
 

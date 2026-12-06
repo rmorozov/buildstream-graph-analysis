@@ -21,37 +21,69 @@ track: bounded
 ## Decision
 
 ```text
-Route:     One flag, `torn`, local to run_traced_build, set on the first line of the teardown `finally` (3268);
-           `interrupted` is also set where `halted` catches a KeyboardInterrupt. After `torn`, the outer `except`
-           turns any KeyboardInterrupt into CaptureInterrupted(fault=the first OSError on __cause__/__context__).
-           main's CaptureInterrupted branch prints that fault and the output directory, so the bare handler only
-           ever runs before the build.
-Rejected:  main checks the output dir for books (an earlier run's files or another writer); bga.progress's phase
-           (a module global the snapshot also writes); "may have captured" (still false); main reads __context__
-           (knows the fault, not how far the run got)
-Files:     tools/bst_native_build_tracer.py (344-356, 3263-3306, 11872-11903);
-           tests/unit/test_an_interrupted_pool_stop_still_copies_the_books_out.py (expects CaptureInterrupted; the
-           walk gains ENOSPC); tests/unit/test_the_pool_owns_its_fds_from_open_to_close.py (INTERRUPTED kinds past
-           the teardown's first line expect CaptureInterrupted; start_interrupt stays bare);
+Route:     Signals move from run_traced_build's per-call decorator to each command-line entry point: the capture's
+           `main` and `bga snapshot`'s `main` own SIGINT and SIGTERM until they return the exit status. The decorator
+           does nothing when an owner is installed and still covers its direct callers (bga_doctor.py:956, tests), so
+           no restore runs inside the run's error path. The owner records only the first signal: SIGINT is recorded
+           then passed to the handler it replaced; SIGTERM raises once and later ones are only recorded.
+           `_signals_held` and `_given_back` re-send through one helper: the earliest SIGTERM or SIGHUP, else the
+           earliest signal. In the teardown `finally` the first line is `with teardown_signals()`; `torn` and `halted`
+           are set inside it, `interrupted` where `halted` catches a KeyboardInterrupt. The teardown keeps `fault`, the
+           first OSError from its own writes. Once `torn` is set any KeyboardInterrupt leaving the run becomes
+           CaptureInterrupted(fault=...), and main prints the fault and the output directory.
+Rejected:  mask the signals at the decorator's restore (a signal already arrived still reaches the default SIGINT
+           handler, read from CPython's signalmodule.c); `torn` set when the build returns (set inside the guard it
+           means the copy was attempted); fault = newest OSError on the chain (the terminal's EIO); fault by its path
+Files:     tools/bst_native_build_tracer.py (344-397, 3263-3306, main's entry 11515, handlers 11872-11903);
+           tools/bga_snapshot.py (main's entry); tools/jobserver/_io.py (291, the re-send helper);
+           tools/jobserver/shutdown.py (122-123); tests/unit/test_an_interrupted_pool_stop_still_copies_the_books_out.py;
+           tests/unit/test_the_pool_owns_its_fds_from_open_to_close.py (254);
            tests/unit/test_an_interrupt_after_the_build_never_says_nothing_was_captured.py
-Size:      95
-Guard:     the walk in test_an_interrupted_pool_stop_...: once the teardown began the caller holds
-           CaptureInterrupted, never a bare KeyboardInterrupt, and an injected ENOSPC is its `fault`. The new file
-           runs main on a capture cut in stop: stderr never says "Nothing was captured" and names errno 28 and the path.
-Mutation:  the outer check back to `if not interrupted: raise` (walk red); the `halted` catch leaves `interrupted`
-           unset (lone SIGINT + ENOSPC red); fault not printed (CLI red); the old message after teardown (CLI red)
+Size:      190
+Guard:     the walk widened from the inner try's last line to main's except clauses (main driven with `_capture`'s
+           stubs): 30 seeds, a first and second signal from SIGINT/SIGTERM at any line event and an ENOSPC at one
+           teardown write; holds the Invariant; stderr never says "Nothing was captured". Two re-send cases: SIGTERM
+           and SIGHUP both held in `_signals_held` and in `_given_back`; the earliest is re-sent.
+Mutation:  the outer check back to `if not interrupted`; torn/halted set before the guard; the decorator restores
+           inside the run; fault = newest OSError (tty EIO plus copy ENOSPC); the last signal wins (INT then TERM
+           exits 143); SIGTERM outranks in the re-send (HUP then TERM held). Each red.
 Class:     product (R1)
-Invariant: from the teardown's first line on, first and second signal each drawn from SIGINT/SIGTERM/SIGHUP at any
-           line event, ENOSPC injected at a status dump, the ledger, decisions, invocations, argv, the diagnostics
-           copies or the raw publish: every file written before the faulted one is whole, the raw log is whole or its
-           kept path named, nothing half-written, the caller holds CaptureInterrupted, exit 128+signal. Walk: `_twice`
-           to 30 seeds, each printing its draw; sentinel TERM/HUP handlers so a mutation fails an assert, not the worker.
-Proof:     "did the run reach its teardown" -> `torn`, a frame local written once by the main thread; handlers only
-           raise; pool threads and other processes cannot reach it. "what stopped it" -> the exception chain
-           run_traced_build raises, built on the main thread alone.
-Split:     one track with UX-1825, this commit first
+Invariant: from the guard's first line to main's return, any first and second signal at any line event and an ENOSPC
+           at any one teardown write: status files and every book before the fault whole; the raw log whole or its kept
+           path named; nothing half-written; the caller holds CaptureInterrupted; stderr names the first signal and the
+           fault where it can be written; exit 128+first signal whatever printing does. Open: the bytecodes between
+           `finally:` and the guard's swap, finer than a line.
+Proof:     "did the run reach its teardown" -> `torn`, set inside the guard by run_traced_build on the main thread,
+           read only by its outer except. "which signal ended it" -> the owner's first recorded signal, written once by
+           handlers that run only on the main thread. "which write failed" -> `fault`, set by the teardown's own except.
+Split:     track 1 of 2, in series; UX-1825 on top (opus medium each, each with its own breaker pass)
 Question:  none
 ```
+
+## Attacks
+
+### Pass 1, on the first Decision (both rows)
+
+Breaker design pass brk208-teardown (opus, on the Decisions of UX-1826 and UX-1825; repros in /tmp/brk208-teardown).
+Each line is transition · fault · what must hold, and an input the first guard runs.
+
+1. HUP handler's tty test · a real close hangs the tty up before the handler runs: isatty(1/2) is False (TCGETS EIO), no redirect, run_wrapped's emit hits EIO before shutdown_build_group · bst stopped before the teardown, the caller holds CaptureInterrupted (measured: bst alive, caller held OSError(EIO); ttys recorded at entry fixed it).
+2. One terminal close sends two HUPs in the same millisecond (kernel to the foreground group, bash's forward) · the second raises inside shutdown_build_group's wait · the build group stops before pool.stop (measured 3/3 bst alive).
+3. The wrapper's handler restore (`_sigterm_is_an_interrupt` finally) · a signal at the restore line · a bare KeyboardInterrupt with CaptureInterrupted as __context__, "Nothing was captured" (pre-existing, 3.11-3.13; HUP widens it).
+4. `torn = True` and `halted = None` before `with teardown_signals()` · a signal at those line events · books and status land, CaptureInterrupted held; the walk today never reaches this window, item 3, the outer except or the raise.
+5. The HUP redirect · TERM or INT between the open and the second dup2 · fd 2 left on the dead tty, one fd leaked.
+6. The HUP redirect · EMFILE on os.open(devnull) (proxies fitted to the fd limit, UX-1464) · OSError replaces the interrupt.
+7. Re-sending held signals · HUP and TERM both held in `_io._signals_held` · only TERM delivered, HUP dropped (`_io.py:291` and `_given_back`).
+8. Salvage prints to `tee` that dies with the terminal · EPIPE on a non-tty fd · exit 1, must be 128+signal.
+9. Printing the fault with stderr full (ENOSPC) · exit 1, must be 128+signal.
+10. Several OSErrors on the chain (tty EIO/EPIPE, Popen ENOENT, the copy's ENOSPC) · "first on the chain" is the newest, the tty's · the fault named is the teardown write's, by its path.
+11. INT first, HUP second · `_INTERRUPT_SIGNAL` overwritten, exit 129 · the Invariant must say first or last.
+12. Live tty with `kill -HUP` or `timeout -s HUP` · the redirect discards stderr on a working terminal · stderr names it whenever it can be written.
+13. HUP during the raw-log gzip after capture_main returns · SIG_DFL again, dies mid-gzip (pre-existing; TERM the same).
+14. Disowned or background job: tty hung up, no HUP · emit's EIO is no interrupt, bst orphaned (pre-existing; a scope line).
+Tried, no break: nohup; a tty on stdin only; pool, sampler and compressor threads; exception chain cycles (a visited set).
+
+The architect's revision answers them by mechanism: signals owned by the entry points (3, 4, 11, 13), a stdio sink (1, 5, 6, 8, 9, 12, 14), the first signal recorded and later HUPs only recorded (2, 11), one re-send helper (7), the fault kept where the teardown's write fails (10).
 
 ## Required Fix
 

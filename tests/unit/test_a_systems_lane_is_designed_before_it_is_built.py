@@ -45,6 +45,11 @@ class TestTheDesignGate:
             "no Proof: line in its Decision"
         ]
 
+    def test_a_blank_proof_does_not_borrow_the_next_line(self):
+        assert breaker.design_problems(_task("tools/jobserver/broker.py", proof="Proof:\nSplit: two")) == [
+            "no Proof: line in its Decision"
+        ]
+
     def test_a_proof_outside_the_decision_does_not_count(self):
         assert breaker.design_problems(_task("tools/jobserver/audit.py", proof="Route: y"))
 

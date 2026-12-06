@@ -65,3 +65,12 @@ def test_the_cost_tool_names_a_session_row(tmp_path, capsys):
     transcript.write_text('{"message": {"model": "claude-opus-5-5", "id": "m1", "usage": {}}}\n', encoding="utf-8")
     assert cost.main(["--ledger", str(transcript), "--round", "208", "--agent", "session"]) == 0
     assert capsys.readouterr().out.startswith("| 208 | session | opus-5-5 |")
+
+
+def test_the_session_cell_replaces_an_attributed_agent(tmp_path, capsys):
+    transcript = tmp_path / "t.jsonl"
+    record = '{"attributionAgent": "implementer", "message": {"model": "claude-opus-5-5", "id": "m1", "usage": {}}}'
+    transcript.write_text(record + "\n", encoding="utf-8")
+    assert cost.main(["--ledger", str(transcript), "--round", "208", "--agent", "session"]) == 0
+    row = capsys.readouterr().out.strip()
+    assert row.startswith("| 208 | session | opus-5-5 |") and row.count("|") == 11

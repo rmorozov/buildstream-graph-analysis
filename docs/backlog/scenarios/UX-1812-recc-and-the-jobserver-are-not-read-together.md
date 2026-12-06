@@ -104,7 +104,7 @@ $ python3 -m pytest -q tests/unit/test_the_recc_arms_are_one_reading.py
 | # | mutation | reddened |
 |---|---|---|
 | M1 | cold-hits refusal dropped | 1 failed (`test_a_cold_arm_with_hits_is_refused`) |
-| M2 | `js` and `recc-*` modes swapped in `MODES` | 3 failed (true arms, js with a block, mislabelled mode) |
+| M2 | `js` and `recc-*` modes swapped in `MODES` | 4 failed (true arms, js with a block, mislabelled mode; verifier recount) |
 | M3 | `build()`'s wipe made unconditional (KEEP ignored) | 1 failed (script test); the rehearsal's warm arms refused, above |
 | M4 | warm-without-hits refusal dropped | 2 failed |
 | M5 | js-with-a-block refusal dropped | 1 failed |
@@ -116,6 +116,8 @@ $ python3 -m pytest -q tests/unit/test_the_recc_arms_are_one_reading.py
 | M11 | cost drops the deps runs | 1 failed (pricing test) |
 | M12 | a recc capture loses `$RECC_CAPTURE` | 1 failed (script test) |
 | M13 | refusal no longer names the reason | 1 failed (no-counters test) |
+| M14 | warm-with-misses refusal dropped (verifier hold; Restores: a warm arm is all hits) | 1 failed |
+| M15 | reader step's `shell: bash` dropped (verifier hold; Restores: a refusal fails the job) | 1 failed |
 
 ### Deviation from the Decision
 

@@ -1318,6 +1318,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 208 | breaker | opus-5-5 | UX-1808 code pass 2 | 103k | 72 | 12.7 m | $2.31 | 0 new Highs; 1 Medium answered in 1f48430d7; rest filed UX-1972..UX-1976 | — |
 | 208 | session | opus-5-5 | UX-1808, UX-1813 closed; UX-1812 open; UX-1971..UX-1976 filed | 271k | 119 | 154.8 m | $8.01 | lane session; priced before the closer and the round document, so it reads low | — |
 | 208 | closer | haiku-5-5 | round 208 close: rows, ledger, round document, history row and README link | 114k | 36 | 4.7 m | $0.13 | rows moved, ledger rows appended, round document written; figure read before the commit, so an estimate | — |
+| 208 | verifier | haiku-5-5 | UX-1970, UX-1812 verifier | 101k | 25 | 2.9 m | $0.12 | two holds on UX-1812 answered (warm misses refused, reader step under pipefail); UX-1970 cold/warm live only, declined | the worktree refused a quoted pipeline as too complex |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and

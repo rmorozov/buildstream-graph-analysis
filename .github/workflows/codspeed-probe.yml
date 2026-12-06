@@ -107,6 +107,7 @@ jobs:
 
       - name: Read the recc arms
         if: matrix.leg == 'recc'
+        shell: bash  # -eo pipefail: the reader's refusal survives the tee
         run: python3 -m tools.recc_arms "$RUNNER_TEMP/arms" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # UX-1132: the captures themselves, so a reading outlives its notices.

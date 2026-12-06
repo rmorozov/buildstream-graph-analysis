@@ -118,7 +118,7 @@ A hit is the readings' tree (no compiler proper, no as); a cold miss adds `gcc -
 | E1 | `RECC_CACHE_UPLOAD_LOCAL_BUILD: '0'` | **not red**: warm hits=257 misses=0 — recc reads it by presence |
 | E2 | the `RECC_CACHE_UPLOAD_LOCAL_BUILD` line deleted | warm hits=0 misses=257, `check_recc.py warm` rc=1 |
 | E3 | `action-cache-enable-update: true` deleted | warm hits=0 misses=257, `check_recc.py warm` rc=1 |
-| G1 | x86_64 hash `...cp29` -> `...cp28` in `RECC_PINS` | 2 failed (pin literal, link target), 11 passed |
+| G1 | x86_64 hash `...cp29` -> `...cp28` in `RECC_PINS` | 2 failed (pin literal, link target), 13 passed (15 after the last guard) |
 | G2 | `riscv64` added to `RECC_PINS` | 1 failed (`test_only_those_two_arches_are_pinned`) |
 | G3 | `stage_recc` links `bin/trexe` | 1 failed (link target) |
 | G4 | `check_cold`: hits check removed | 1 failed (`test_a_cold_hit_fails`) |
@@ -127,8 +127,9 @@ A hit is the readings' tree (no compiler proper, no as); a cold miss adds `gcc -
 | G7 | `check_cold`: misses == units removed | 1 failed (`test_a_cold_miss_short_of_the_units_fails`) |
 | G8 | `check_cold`: neighbour counters check removed | 1 failed (`test_the_neighbour_carrying_counters_fails`) |
 | G9 | `action-cache-enable-update` renamed in `giant.bst` | 1 failed (`test_giant_enables_both_halves_of_the_upload`) |
-
-A first G4/G5 run stayed green (13 passed): another clause carried each case; rebuilt so each fails on one clause alone.
+A first G4/G5 run stayed green (13 passed); rebuilt so each fails on one clause alone. Verifier (Haiku): cold/warm are
+guarded live only (`check_recc.py`; CI stages no bst for 19), declined: the live reading passed twice.
+Verifier (Haiku, round 208): cold/warm clauses are guarded live only (`check_recc.py`; CI stages no bst for 19), declined: the live reading passed twice.
 
 ### Deviation from the Required Fix
 
@@ -144,6 +145,5 @@ python3 -m pytest -n 2 -q tests/unit/test_recc_is_pinned_for_both_arches.py test
 18 passed, 1 skipped
 touching selector (267 files, -n 2): 18 failed, 6449 passed, 106 skipped. Not from this diff: the records
 (tests/ci_reference.json, flake_ledger.json, touch_map.json, docs/audits/mutation.md) are not fetched in this worktree;
-the 2 signal tests pass alone; test_a_task_declares_its_shape reads "UX-1970: declares bounded, its text derives
-judgement" and `## Decomposition` missing - both the same on the base file (`dev_close_task.py --shape` -> judgement).
+the 2 signal tests pass alone; the shape/Decomposition reds were fixed at integration (shape judgement).
 ```

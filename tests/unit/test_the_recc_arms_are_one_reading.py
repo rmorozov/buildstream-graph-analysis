@@ -96,6 +96,18 @@ def test_a_warm_arm_without_hits_is_refused():
     assert recc_arms.read(_all(both_warm=bad))["problems"] == ["both-warm: warm arm with 0 hits (repeat 1)"]
 
 
+def test_a_warm_arm_with_misses_is_refused():
+    bad = _report("recc-warm", hits=200, misses=57)
+    assert recc_arms.read(_all(recc_warm=bad))["problems"] == [
+        "recc-warm: warm arm with 57 misses, so a cold compile leaked into it (repeat 1)"
+    ]
+
+
+def test_the_reader_step_fails_when_the_reader_refuses():
+    step = WORKFLOW.split("- name: Read the recc arms", 1)[1].split("- name:", 1)[0]
+    assert "shell: bash" in step and "| tee" in step
+
+
 def test_a_recc_arm_with_no_block_is_refused():
     bad = _report("recc-warm")
     del bad["recc"]

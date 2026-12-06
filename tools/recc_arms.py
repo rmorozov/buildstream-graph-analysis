@@ -75,6 +75,8 @@ def check(arm, report):
         problems.append(f"{arm}: a recc block has no counters (metrics_reason: {', '.join(reasons)}), hits are unread")
     elif warm and counters[0] == 0:
         problems.append(f"{arm}: warm arm with 0 hits")
+    elif warm and counters[1] > 0:
+        problems.append(f"{arm}: warm arm with {counters[1]} misses, so a cold compile leaked into it")
     elif not warm and counters[0] > 0:
         problems.append(f"{arm}: cold arm with {counters[0]} hits")
     return problems

@@ -117,3 +117,14 @@ make lint: All checks passed! · 1267 files already formatted · dev_baseline --
 touching selection, 208 files, -n 2, scratch copy: 5544 passed, 110 failed, 2 errors - 22 files that need a
   repository; those 22, the guard, the import boundary and the bind-path guard in the worktree: 613 passed
 ```
+
+### Review: a log signalled ready is never published again
+
+The steward's breaker (brk397 #2): a second Ctrl-C inside `raw_log_ready` escaped `publish_raw_log` after the log
+was moved and its gzip started; the edge branch saw `published` False and moved it again, truncating what the gzip
+read - `republish_cells.sh TREE OUT 64 kill 20`: head 20/20 short `.gz`. `progress.raw_log_signals()` counts
+`raw_log_ready` before its callback; the edge branch re-publishes only if the count did not move. A cut between
+`move_out` returning and `raw_log_ready` still re-publishes - harmless, no reader yet - and `publish_raw_log`'s own
+handler covers only `move_out`, never a signalled target. Fixed: kill 64MB 0/20 short, published twice 0/20; none
+64MB 0/20. Mutations, `-k reader_starts`: R1 the count check dropped - `assert 2 == 1`, 1 failed (and 5/5 short in
+the kill cell); R2 the count after the callback - `assert 2 == 1`, 1 failed. Restored from the scratch copy: 1 passed.

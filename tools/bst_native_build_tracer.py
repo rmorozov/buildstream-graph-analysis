@@ -3167,7 +3167,7 @@ def run_traced_build(
             """
             nonlocal interrupted
             captured_log = os.path.join(bind_dir, "trace.log")
-            published = False
+            published, signals = False, progress.raw_log_signals()
             try:
                 with interrupts.step():  # UX-1590: the one span a second interrupt may cut; the rest runs held
                     refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp)
@@ -3176,7 +3176,9 @@ def run_traced_build(
                 refused[0], interrupted = stop.reason, True
             except KeyboardInterrupt:  # UX-1590: cut at the step's edge, outside the publish's own handler
                 interrupted = True
-                refused[0] = refused[0] if published else publish_raw_log(captured_log, raw_log_path, scratch=tmp)
+                # a log signalled ready has a reader: rewriting it would truncate what the gzip is reading
+                again = not published and progress.raw_log_signals() == signals
+                refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp) if again else refused[0]
             if argv_log_path is not None and os.path.exists(captured_argv):
                 _copy_regular(captured_argv, argv_log_path)
             if diagnostics_path is not None:

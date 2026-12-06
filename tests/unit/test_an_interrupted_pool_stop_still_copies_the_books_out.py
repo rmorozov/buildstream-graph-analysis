@@ -1,8 +1,9 @@
 """UX-1537: an interrupt escaping the tracer's `pool.stop()` - at its exit, or in a worker's stop inside it -
 still leaves the copied ledger, with its final rows, and the pool's status files in the output, then raises.
 UX-1590: a second one anywhere in the teardown cuts at most the raw log's copy, whose kept location the reason
-names - a seeded walk over line events, a paced raw copy cut in its step, one at that step's edge, a lone one
-re-sent after the books, and the raw log published before the status and every small copy.
+names - a seeded walk over line events, a paced raw copy cut in its step, one at that step's edge, one as the raw
+log's reader starts (never published again), a lone one re-sent after the books, and the raw log published before
+the status and every small copy.
 """
 
 import json
@@ -14,6 +15,7 @@ import sys
 
 import pytest
 
+from bga import progress
 from tests.unit.test_the_pool_owns_its_fds_from_open_to_close import STATUS, STEPS, _Build, _capture
 from tools import bst_native_build_tracer as tracer
 from tools.jobserver import lifecycle
@@ -184,6 +186,22 @@ def test_a_second_interrupt_at_the_raw_steps_edge_still_leaves_the_raw_log_and_t
     monkeypatch.setattr(tracer, "publish_raw_log", edge)
     caught, _ = _twice(tmp_path, monkeypatch)
     assert isinstance(caught, tracer.CaptureInterrupted) and caught.raw_log_refused is None, caught
+    _assert_the_books_are_out(tmp_path, caught)
+
+
+def test_a_second_interrupt_as_the_reader_starts_never_publishes_the_log_again(tmp_path, monkeypatch):
+    ready = []
+
+    def reader():
+        ready.append((tmp_path / "trace.log").read_bytes())
+        if len(ready) == 1:
+            _interrupt()  # the second Ctrl-C, as the gzip thread would start reading
+
+    monkeypatch.setattr(progress, "_ON_RAW_LOG_READY", reader)
+    caught, _ = _twice(tmp_path, monkeypatch)
+    assert isinstance(caught, tracer.CaptureInterrupted) and caught.raw_log_refused is None, caught
+    assert len(ready) == 1, f"a log signalled ready is never rewritten under its reader: {len(ready)} publishes"
+    assert len(ready[0].splitlines()) == ROWS and (tmp_path / "trace.log").read_bytes() == ready[0]
     _assert_the_books_are_out(tmp_path, caught)
 
 

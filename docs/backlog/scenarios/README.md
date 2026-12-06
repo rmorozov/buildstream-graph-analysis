@@ -101,6 +101,7 @@ task file, which is the only place it ever lived twice.
 | UX-1883 | [the harness lands a before-write interrupt inside `_send_home`, where production defers the signal past the booking](UX-1883-the-harness-lands-a-before-write-interrupt-inside-send-home-where-production-defers-the-signal-past-the-booking.md) | guards | Low | R5 | 🔴 Not Started |
 | UX-1884 | [the harness regrows requests.jsonl with fillers only, never a real request row past the reader's offset](UX-1884-the-harness-regrows-requests-jsonl-with-fillers-only-never-a-real-request-row-past-the-readers-offset.md) | guards | Low | R5 | 🔴 Not Started |
 | UX-1914 | [an unread MAKEFLAGS append leaves the earlier width in the classifier's fold](UX-1914-an-unread-makeflags-append-leaves-the-earlier-width-in-the-classifiers-fold.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1915 | [a GNUMAKEFLAGS width is named on 4.2.1, and a `-j+8` on 4.3, where make keeps the pool](UX-1915-a-gnumakeflags-width-is-named-on-4-2-1-and-a-plus-signed-width-on-4-3-where-make-keeps-the-pool.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

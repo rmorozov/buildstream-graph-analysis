@@ -39,3 +39,11 @@ bash, whose variable table resizes; `bga_json`.
 restored (red).
 
 ## Outcome
+
+## Note (round 203, 2026-12-06) - reopened
+
+Closed on PR #392 by the wrapper rewrite and reopened with it: the steward's breaker pass 4 on `03327d6b` found two
+High regressions in that rewrite (an unread `MAKEFLAGS+=` keeps its literal -j; a dropped literal -j adds make's
+first-word `-` before expansion), so `_common.sh` went back to main `b05a49b2` and the rewrite moved to `UX-1851`.
+This row's Outcome as measured is in `git show 03327d6b:docs/backlog/scenarios/UX-1713-dash-reads-a-response-file-of-tens-of-thousands-of-words-in-quadratic-time.md`. The classifier half stayed
+(`jobs_word`, `tests/unit/test_the_classifier_reads_the_width_make_uses.py`).

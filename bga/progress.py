@@ -228,6 +228,7 @@ def reset_ledger(on_row=None) -> None:
 
 # UX-1430: called once the raw log is final - after the tracer moved it out of the scratch.
 _ON_RAW_LOG_READY = None
+_RAW_LOG_SIGNALS = [0]  # counted before the callback, so a reader it started is never published over
 
 
 def set_on_raw_log_ready(callback) -> None:
@@ -238,8 +239,14 @@ def set_on_raw_log_ready(callback) -> None:
 
 def raw_log_ready() -> None:
     """The raw Plane 2 log is at its destination and will not be written again."""
+    _RAW_LOG_SIGNALS[0] += 1
     if _ON_RAW_LOG_READY is not None:
         _ON_RAW_LOG_READY()
+
+
+def raw_log_signals() -> int:
+    """How many times `raw_log_ready` was entered in this process."""
+    return _RAW_LOG_SIGNALS[0]
 
 
 def set_on_row(on_row) -> None:

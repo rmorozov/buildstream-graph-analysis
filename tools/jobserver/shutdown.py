@@ -1,5 +1,6 @@
 """UX-1462 review 4: `PoolShutdown`, the one stop order and the one fd close."""
 
+import _signal
 import contextlib
 import os
 import signal
@@ -61,14 +62,16 @@ def _swapped_in(guard: _Interrupts) -> _Interrupts:
             return found
         guard.before = signal.pthread_sigmask(signal.SIG_BLOCK, [])
     before = guard.before
-    signal.pthread_sigmask(signal.SIG_BLOCK, _DEFERRED)
-    for sig in _DEFERRED:
-        handler = signal.getsignal(sig)
-        if sig not in guard.saved and callable(handler):
-            guard.saved[sig] = handler  # kept before the swap: a resumed swap never loses what it replaced
-        if sig in guard.saved and handler != guard._on:
-            signal.signal(sig, guard._on)
-    signal.pthread_sigmask(signal.SIG_SETMASK, before)
+    try:
+        _signal.pthread_sigmask(signal.SIG_BLOCK, _DEFERRED)
+        for sig in _DEFERRED:
+            handler = signal.getsignal(sig)
+            if sig not in guard.saved and callable(handler):
+                guard.saved[sig] = handler  # kept before the swap: a resumed swap never loses what it replaced
+            if sig in guard.saved and handler != guard._on:
+                signal.signal(sig, guard._on)
+    finally:
+        _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # UX-1649: the C call, no check point before the unblock
     return guard
 
 
@@ -86,37 +89,36 @@ def _teardown_signals():
         except BaseException as raised:
             early = early or raised
     used = used or guard or _Interrupts()
-    owner, before = used is guard and used.before is not None, used.before
+    owner = used is guard and used.before is not None
     try:
         yield used
     except BaseException as raised:
-        _given_back(used, owner, before)
+        _given_back(used, owner)
         if early is not None and not isinstance(raised, KeyboardInterrupt):
             raise early from raised  # the entry's interrupt is the caller's, whatever the block raised
         raise
-    _given_back(used, owner, before)
+    _given_back(used, owner)
     if early is not None:
         raise early
 
 
-def _given_back(guard: _Interrupts, owner: bool, before) -> None:
-    """A mask blocks this thread only, so a restore another thread's signal cuts short leaves a handler that forwards:
-    the mask goes back first, then each handler."""
+def _given_back(guard: _Interrupts, owner: bool) -> None:
+    """Each handler restored while `_on` still records, SIGINT last, a cut restore run again; then `closed`, so one
+    a cut left in place forwards. The mask went back at the swap's end."""
     if not owner:
         return
-    if before is not None:
-        signal.pthread_sigmask(signal.SIG_SETMASK, before)  # while `_on` still records: nothing raises here
-    guard.closed = True
-
-    def restore():
-        for sig, handler in guard.saved.items():
-            signal.signal(sig, handler)
-
+    order = sorted(guard.saved, key=lambda sig: sig == signal.SIGINT)  # UX-1700: a pending one runs under `_on`
     late = None
     try:
-        restore()
-    except BaseException as raised:  # what it left in place forwards; the mask went back first
-        late = raised
+        for _ in range(_TRIES):
+            try:
+                for sig in order:
+                    signal.signal(sig, guard.saved[sig])
+                break
+            except BaseException as raised:
+                late = late or raised
+    finally:
+        guard.closed = True
     if guard.pending:  # one: each later interrupt would cut the caller's own cleanup; a TERM outranks
         signal.raise_signal(signal.SIGTERM if signal.SIGTERM in guard.pending else guard.pending[0])
     if late is not None:
@@ -199,6 +201,7 @@ class PoolShutdown:
     def _step(self, worker, loop: str, interrupts: _Interrupts, **peers) -> None:
         outcome, since = _STOP_RAISED, _ledger_size(worker.ledger_path)
         try:
+            worker._stop.set()  # UX-1701: here `_on` records; a raise inside the step would strand the Event's lock
             with interrupts.step():
                 worker.stop(**peers)
             outcome = None

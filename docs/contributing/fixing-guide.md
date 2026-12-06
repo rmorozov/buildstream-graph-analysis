@@ -623,6 +623,7 @@ tests/dtlto_arms.py       off / pin / dtlto read on one ThinLTO link beside burn
 tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
+tests/checkpoint_walk.py   a signal landed at each interpreter check point of a region, read with sys.monitoring
 tests/minted_fault.py      a make that mints under `jsgate.so`, and its relay, under ptrace to quiescence (UX-1857)
 tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
 tests/argv_measure.py      UX-1554's readings rerunnable: a relayed make's argv, `-j` spellings, the hook's stack, mutation matrix
@@ -639,6 +640,7 @@ tests/support/             shared helpers · tests/fixtures/  committed run dirs
 docs/spec/specification.md v9 spec, ground truth - use line ranges, never read whole file
 docs/design/architecture.md  all three planes plus the viewer axis and the contracts
 docs/design/directions.md    where the tool is going, argued · roles.md  who it answers to
+docs/design/graph-narrowing.md  what a key covers against what an output depends on: Direction 21's evidence
 docs/backlog/scenarios/README.md   active backlog index - start here
 docs/backlog/scenarios/closed/     every closed row, verbatim, in chunks; `closed_rows()`
 docs/backlog/progress-tracker.md   closed spec-compliance backlog - archaeology only

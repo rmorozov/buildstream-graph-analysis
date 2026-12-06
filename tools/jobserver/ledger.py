@@ -562,6 +562,17 @@ def _holder_names(acquire: dict, pid_to_element: Optional[dict]) -> tuple:
 _ORDER_WINDOW = 1024
 
 
+def _closing_holds(owners: dict, order: OrderedDict, row: dict, left: float) -> list:
+    """`(n, element, hold)` a row closes, in its order, while its `left` tokens cover them, at least one."""
+    taken: list = []
+    for n, own, hold in _closable(owners, order, row):
+        if taken and hold[3] > left:
+            break
+        taken.append((n, own, hold))
+        left -= hold[3]
+    return taken
+
+
 class _Pairing:
     """Holds open per `(pid, inv, pidns)`, as rows are taken in `t` order: a release closes the newest (UX-1583).
     UX-1584: `opens` is `{holder: {element: {n: hold}}}`, `n` the order taken, `order` `{holder: {n: element}}` -
@@ -587,22 +598,35 @@ class _Pairing:
             # A release closes the newest hold, a relay's (one token a row) as many newest as its tokens cover
             # (UX-1583, `audit._HolderTail`'s); an audit's `leaked` or `closed` row every hold of its `of` element
             # (any, without one) its tokens cover oldest first, at least one - `audit._closing`'s rule (UX-1552).
-            owners, left = self.opens[holder], row.get("tokens") if _count(row.get("tokens")) else 0
-            taken: list = []
-            for n, own, hold in _closable(owners, self.order[holder], row):
-                if taken and hold[3] > left:
-                    break
-                taken.append((n, own, hold))
-                left -= hold[3]
+            owners, tokens = self.opens[holder], row.get("tokens", 0)
+            short = row.get("shortfall", 0) if row["event"] == "leaked" else 0  # UX-1722: owed = tokens + shortfall
+            short = short if _count(short) and short > 0 else 0
+            owed = (tokens if _count(tokens) else 0) + short
+            if short and "seq" not in row:  # without a `seq` `audit._closing` reads every hold of `of` as through it
+                owed = math.inf
+            taken = _closing_holds(owners, self.order[holder], row, owed)
+            rest = taken[-1][0] if short and taken else 0  # the unpaid rest stays open, so it is not audited
             for n, own, hold in taken:
                 del owners[own][n], self.order[holder][n]
                 if not owners[own]:
                     del owners[own]
-                yield ("close", hold, row["event"], float(row.get("t") or 0))
+                if n != rest:
+                    yield ("close", hold, row["event"], float(row.get("t") or 0))
+            if rest:  # the rest keeps its acquire's place, as `audit._closing`'s re-add does
+                _, own, hold = taken[-1]
+                _insert(owners.setdefault(own, OrderedDict()), rest, (*hold[:3], short))
+                _insert(self.order[holder], rest, own)
             if not owners:
                 del self.opens[holder], self.order[holder]
         elif row["event"] == "release":
             self.unpaired += 1
+
+
+def _insert(ordered: OrderedDict, n: int, value: object) -> None:
+    """`n` at its acquire's place in an OrderedDict kept in `n` order: the keys after it move behind it."""
+    ordered[n] = value
+    for later in [k for k in ordered if k > n]:
+        ordered.move_to_end(later)
 
 
 def _closable(owners: dict, order: OrderedDict, row: dict) -> Iterable:

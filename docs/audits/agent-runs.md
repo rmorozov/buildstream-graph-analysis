@@ -1244,6 +1244,42 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 200 | breaker | opus-5-5 | docs lane breaker pass, UX-1442..UX-1661 (nine rows) | 245k | 72 | 14.1 m | $3.10 | 2 wrong docs, 4 weak guards reproduced; all answered; its fork-child find is UX-1613's, on #384 | 5 of 9 docs guards compared words, not behaviour; two mutants were caught only by older behaviour tests |
 | 200 | researcher | sonnet-5-5 | architecture review 46 (effort high) | 146k | 108 | 7.3 m | $1.78 | four rows filed, UX-1753..UX-1756, nothing fixed; round 200's nine docs rows hold | a row's round is found by grepping round-*.md, three came back empty; the findings guard's 8 of 43 showed only when run |
 | 201 | breaker | sonnet-5-5 | UX-1376 UX-1496 UX-1681 UX-1688 cheap pass on the lane's own diff (effort medium) | 37778 | 15 | 105 s | unknown | 3 failures reproduced; 2 fixed (a bst's own 143 read as an interrupt, a mistyped samples path), 1 noted | — |
+| 202 | architect | opus-5-5 | tracer and pool tail rows (UX-1494 UX-1590 UX-1591) | 110k | 32 | 9.3 m | $1.91 | decisions for three rows; shape derived at close | — |
+| 202 | architect | opus-5-5 | teardown signal rows (UX-1649 UX-1700 UX-1701) | 105k | 34 | 11.1 m | $2.08 | decisions for three rows; shape derived at close | — |
+| 202 | architect | opus-5-5 | ledger reader rows (UX-1665 UX-1722 UX-1723) | 118k | 56 | 20.5 m | $2.71 | decisions for three rows; shape derived at close | — |
+| 202 | architect | opus-5-5 | broker identity rows (UX-1663 UX-1721) | 859k | 81 | 70.2 m | $7.50 | decisions for two rows; shape derived at close | — |
+| 202 | implementer | opus-5-5 | track pool tail (UX-1591 UX-1494) | 437k | 149 | 71.1 m | $6.51 | merged in d1045142b (e0302d7ae, 5dd6e5995); two legs summed | — |
+| 202 | implementer | haiku-5-5 | track readers B (UX-1722) | 1253k | 166 | 172.1 m | — | merged in 9a7f66f7c (1272e45a1); two legs summed | commit 4c626e1b7 carried a Co-Authored-By naming Haiku; rewritten at integration |
+| 202 | verifier | opus-5-5 | pool tail UX-1591 UX-1494 (opus) | 86k | 74 | 18.9 m | $1.90 | verdict not in close inputs | — |
+| 202 | verifier | haiku-5-5 | pool tail UX-1591 UX-1494, blind (haiku) | 200k | 73 | 23.3 m | $0.20 | verdict not in close inputs | — |
+| 202 | verifier | sonnet-5-5 | readers B UX-1722 (sonnet) | 109k | 56 | 20.6 m | $0.69 | holds answered before 1272e45a1 (integration notes) | — |
+| 202 | verifier | haiku-5-5 | readers B UX-1722, blind (haiku) | 170k | 70 | 22.5 m | $0.14 | verdict not in close inputs | — |
+| 202 | implementer | opus-5-5 | track teardown (UX-1649 UX-1700 UX-1701) | 1174k | 377 | 331.4 m | — | merged in d6da7b90d (9d12e0b3b, f04beaa05, 78206986d); two legs summed | commits carried a Co-Authored-By naming a model; rewritten at integration |
+| 202 | implementer | opus-5-5 | track tracer (UX-1590) | 643k | 147 | 184.5 m | $7.62 | merged in 989f364de (f4f0815c9); three legs summed | — |
+| 202 | implementer | opus-5-5 | track readers A (UX-1723 UX-1665) | 1167k | 184 | 305.8 m | $11.62 | merged in c31454833 (ea4bb2644, c7b3248e4); three legs summed | — |
+| 202 | verifier | opus-5-5 | tracer UX-1590 (opus) | 174k | 66 | 102.4 m | — | PASS at a6596b846 (track branch) | — |
+| 202 | verifier | opus-5-5 | teardown UX-1649 UX-1700 UX-1701 (opus) | 406k | 100 | 113.6 m | — | verdict not in close inputs | — |
+| 202 | verifier | haiku-5-5 | teardown UX-1649 UX-1700 UX-1701, blind (haiku) | 633k | 100 | 125.6 m | — | verdict not in close inputs | — |
+| 202 | implementer | opus-5-5 | track broker (UX-1663 UX-1721) and the breaker fix | 3014k | 467 | 433.2 m | — | merged in 1995116c8 (c2af04215, 5ed1a136f); fix 3be7d56e7 merged in 7049cb81a; three legs summed | — |
+| 202 | verifier | opus-5-5 | readers A UX-1723 UX-1665 (opus) | 379k | 83 | 205.3 m | — | verdict not in close inputs | — |
+| 202 | verifier | haiku-5-5 | readers A UX-1723 UX-1665, blind (haiku) | 649k | 103 | 240.9 m | — | verdict not in close inputs | — |
+| 202 | verifier | opus-5-5 | broker UX-1663 UX-1721 (opus) | 334k | 89 | 41 m | $3.96 | verdict not in close inputs | — |
+| 202 | integrator | opus-5-5 | round 202 tracks | 218k | 45 | 131.4 m | $1.77 | merged six tracks; sizes and tiers adopted at 546bbcd0c and 1e4d483a2; two legs summed | — |
+| 202 | breaker | opus-5-5 | integrated head 1e4d483a2 (opus) | 118k | 77 | 9.5 m | $2.79 | double refund found (untagged host holder dying during deferral); fixed in 3be7d56e7, merged 7049cb81a | — |
+| 202 | verifier | haiku-5-5 | tracer UX-1590, blind (haiku) | 237k | 86 | 121.5 m | — | stopped by the weekly usage limit, not resumed; opus verifier passed | — |
+| 202 | session | unknown | round 202 session: briefs, merges, integration gates | unknown | unknown | unknown | unknown | six tracks merged; twelve rows moved by the closer | the close brief gave no figures for the session's own work; a question to the session |
+| 202 | closer | haiku-5-5 | round 202 close (UX-1494 UX-1590 UX-1591 UX-1649 UX-1663 UX-1665 UX-1700 UX-1701 UX-1721 UX-1722 UX-1723 UX-1730) | unknown | unknown | unknown | unknown | twelve rows moved, one commit; ledger, round document, register and history written | the closer's own figures were not in the brief; a question to the session |
+| 202 | researcher | sonnet-5-5 | architecture review 47 (effort high) | unknown | unknown | unknown | unknown | four rows filed, UX-1900..UX-1903, nothing fixed; the codex hook's probes, the 143 exit and the capture tarball's exclusion hold | tokens not read from a meter; the 31 closes were found by diffing the closed ids against review 46's commit, two in no round document's closed block; `dev_close_task.py --check` and three guards read the catch-up merge's own defects (8 closed rows in the open index, a doubled UX-1653 row, CLAUDE.md:30's 526 against 532), not filed |
+| 203 | session | unknown | UX-1710..UX-1714 judgement rows, the wrappers lane (no verifiers) | unknown | unknown | unknown | unknown | five closed, five filed (UX-1840..UX-1844) | the brief gave no figures for the session's own work; a question to the session, not a count |
+| 203 | breaker | unknown | round 203 diff, pass 1 on 36309cb3 (effort high) | unknown | unknown | unknown | unknown | six findings (GNUMAKEFLAGS ?= over a set word; isspace-led name; quadratic blank strip; ?= twice; += past --; bash \001 IFS poisoned the q7 cache), answered in c7b7784d | — |
+| 203 | breaker | unknown | pass 2 on c7b7784d (effort high) | unknown | unknown | unknown | unknown | two HIGH escapes (isspace after the name or operator, peak 8 under a pool of 4) and one widening, answered in 4f16c5ec; two LOW filed | — |
+| 203 | breaker | unknown | pass 3 on 4f16c5ec (effort high) | unknown | unknown | unknown | unknown | the name strip reopened an escape (MAKEFLAGS\v=-k, peak 8); two pre-existing (GNUMAKEFLAGS+=-j2 then ?=-j9, peak 9; empty MAKEFLAGS+= last segfaults make), answered in a04d8970 | — |
+| 203 | breaker | unknown | pass 4 on a04d8970 (effort high) | unknown | unknown | unknown | unknown | 1 HIGH regression (make 4.3), answered; UX-1843, UX-1844 filed | — |
+| 203 | breaker | unknown | pass 5 on 5711c345 (effort high) | unknown | unknown | unknown | unknown | 1 HIGH regression (make 4.4.1 segfault), answered | — |
+| 203 | breaker | unknown | pass 6 on 3ae6f790 (effort high) | unknown | unknown | unknown | unknown | 1 MED (options reach sub-makes), answered; 4.3 cost on UX-1843 | — |
+| 203 | triager | unknown | CI red on round 203 (effort medium) | unknown | unknown | unknown | unknown | red classed real: the missing round document | — |
+| 203 | closer | haiku-5-5 | round 203 close (effort medium) | unknown | unknown | unknown | unknown | no rows moved; round 203 document, ledger rows, register, history and README link written | the closer's own figures were not in the brief; a question to the session |
+| 203 | researcher | sonnet-5-5 | round 203 review pass, no review entry (#397's review 47 landed first; effort unknown) | unknown | unknown | unknown | unknown | six rows filed, UX-1790..UX-1795, nothing fixed; round 203's wrappers lane held on its edited sentences, not on the protocol row beneath | two bga entry points: `bga` on PATH imports the main checkout (UX-728), so each command ran through `bga.cli` with PYTHONPATH; 4 of 26 closes sit in no round `closed` line |
 | 204 | breaker | opus-5-5 | UX-1658 reap END, pairing and named-pid walk (effort high) | 108457 | 44 | 650 s | unknown | 7 failures reproduced; reused-pid close (F1, F2) and empty-env key (F4) fixed; 4 left as the hook's own or unnatural | pid reuse forced with unshare -p and ns_last_pid |
 | 205 | implementer | opus-5-5 | UX-1644 the harness interrupts after a read or write (effort high) | 234724 | unknown | 2881 s | unknown | closed; 0 red of 1000 at the close; UX-1880 and UX-1881 filed | the after-write route lands rarely (0 of 12 write-site interrupts); figures from the brief, no transcript read |
 | 205 | implementer | sonnet-5-5 | UX-1540 five jobserver tests under load (effort high) | 74773 | unknown | 3657 s | unknown | closed; 1 of 25 loaded runs red, 0 of 50 after | the red was the test's own floor read after the rmdir, not the relay's; figures from the brief |
@@ -1281,7 +1317,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand two hundred and forty-seven rows already say: a researcher that reads a document
+What the one thousand two hundred and eighty-three rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

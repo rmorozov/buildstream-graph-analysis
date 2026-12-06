@@ -65,6 +65,7 @@ static const char *g_tool = "";
 static const char *g_ledger;
 static char g_pidns[256];
 static char g_subpool[64]; /* UX-1543: a relay's rows name its child pipe, `dev:ino`, and its width */
+static char g_fifo[64];    /* UX-1721: the FIFO its vault reads, `dev:ino`, named on each acquire and release row */
 static long g_width;
 static long g_want = -1; /* UX-1517: the next `acquire` row's demand, and its wait: */
 static int64_t g_wait_ns; /* 64 bits where `long` is 32 (i686, armv7l): 2.15 s of ns wraps it */
@@ -176,6 +177,11 @@ static int ledger_row(const char *kind, long tokens)
     if (*digits >= '1' && *digits <= '9' && strlen(digits) < 19 && strspn(digits, "0123456789") == strlen(digits)) {
         put(row, &n, ",\"start\":");
         put(row, &n, digits);
+    }
+    if (*g_fifo && (strcmp(kind, "acquire") == 0 || strcmp(kind, "release") == 0)) {
+        put(row, &n, ",\"fifo\":\"");
+        put(row, &n, g_fifo);
+        put(row, &n, "\"");
     }
     put(row, &n, ",\"element\":\"");
     const char *element = getenv("BST_TRACE_ELEMENT");
@@ -327,6 +333,7 @@ static int vault_open(const char *auth, const struct stat *id)
         close(fd);
         return -1;
     }
+    snprintf(g_fifo, sizeof g_fifo, "%" PRIu64 ":%" PRIu64, (uint64_t)st.st_dev, (uint64_t)st.st_ino);
     return fd;
 }
 

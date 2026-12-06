@@ -2423,7 +2423,7 @@ R1 (the inner loop a world rebuild stalls), R5 (the fleet that pays every
 re-key and the per-invocation tax) and R8 (the lead pricing a refactor in
 hours).
 
-**Status:** partial — argued here, evidence in [graph-narrowing.md](graph-narrowing.md); `UX-1800`..`UX-1816` are open.
+**Status:** partial — argued here, evidence in [graph-narrowing.md](graph-narrowing.md); `UX-1800`..`UX-1813` and `UX-1815`..`UX-1816` are open; `UX-1814` closed: a persisted cache reruns 2 of 13 backends on a one-module relink.
 
 The user's brief: shrink blast radius by splitting interfaces (kernel
 headers, libc) into their own elements, feed several elements from one git

@@ -46,3 +46,4 @@ across three links, `sandboxed` gives each link an empty one, as the sandbox doe
   grows 431 KB a changed module (pruning under lld's default policy not read).
 - Not read: a 16-core owner arm, and how BuildStream would persist the directory (a cache-backed mount, or a CAS
   directory stored and restored), which this reading says is worth a row: no change costs 0.4% of a cold link.
+- Mutation: none - a reading row with no guard; the reading's own check is one output sha per link across arms.

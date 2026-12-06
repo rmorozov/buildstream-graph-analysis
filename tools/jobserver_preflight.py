@@ -38,7 +38,6 @@ HAZARDS = {
     "jobserver-eval": (WARN, "UX-1846", "a make --eval / -E", _OFF),
     "jobserver-j1-append": (WARN, "UX-1849", "a -j1 beside MAKEFLAGS+=", _OFF),
     "jobserver-makeflags-append": (WARN, "UX-1843", "a MAKEFLAGS append beside the auth", _OFF),
-    "jobserver-own-width": (WARN, "UX-1797", "a recipe's own make -jN", "--jobserver-subpool ceiling"),
 }
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w+)\1")
 _ASSIGN = re.compile(r"^([A-Za-z_]\w*)(\+|:{1,3})?=")
@@ -210,7 +209,7 @@ def _environment_hazards(kind: str, env: dict, hit) -> None:
 
 
 def _make_hazards(program: str, args: list, assigns: list, text: str, hit) -> None:
-    """One make segment: its path, `--eval`, a MAKEFLAGS append and the `-jN` as make 4.4.1 reads the args."""
+    """One make segment: its path, `--eval`, a MAKEFLAGS append, and a `-j1` beside it as make 4.4.1 reads the args."""
     if program.startswith("/"):
         hit("jobserver-abs-make", text)
     if has_eval([a for a in args if a is not None]):
@@ -218,8 +217,6 @@ def _make_hazards(program: str, args: list, assigns: list, text: str, hit) -> No
     width = "" if None in args else jobs_word(args)
     if any(_assigned(a) == ("MAKEFLAGS", "+") for a in assigns):
         hit("jobserver-j1-append" if width == "1" else "jobserver-makeflags-append", text)
-    if width.isdigit() and int(width) > 1:
-        hit("jobserver-own-width", text)
 
 
 def _segment(seg: list, hit, unread: dict) -> None:

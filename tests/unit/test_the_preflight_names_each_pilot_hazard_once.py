@@ -2,8 +2,8 @@
 
 One fixture element per hazard (`tests/fixtures/preflight/hazards/`): its `jobserver-*` id once, its row and its
 workaround; an element with a `public: bga: jobserver-auth` override is read as overridden. The clean fixture
-carries no hazard, rc 0, and its summary still lists what was not read. The shell reader: `echo make -j4`,
-`-j$(nproc)`, a here-doc and `sh -c` are no width; `${JOBS}` expands from the element's environment. An
+carries no hazard, rc 0, and its summary still lists what was not read. The shell reader: `echo make MAKEFLAGS+=-k`,
+`MAKEFLAGS+=$(nproc)`, a here-doc and `sh -c` are no finding; `${ARGS}` expands from the element's environment. An
 environment MAKEFLAGS is a finding only where the shim keeps it beside the auth. A failed `bst show` is FAIL. RLIM_INFINITY is no limit.
 A live `bst show` over stock make, autotools and cmake elements reads clean.
 """
@@ -31,7 +31,6 @@ EXPECTED = {
     "eval": ("jobserver-eval", "UX-1846", "--jobserver-auth-override off:eval.bst"),
     "j1-append": ("jobserver-j1-append", "UX-1849", "--jobserver-auth-override off:j1-append.bst"),
     "makeflags-append": ("jobserver-makeflags-append", "UX-1843", "--jobserver-auth-override off:makeflags-append.bst"),
-    "own-width": ("jobserver-own-width", "UX-1797", "--jobserver-subpool ceiling"),
 }
 
 
@@ -119,57 +118,59 @@ def test_a_hazard_project_exits_0_and_a_failed_show_exits_1_with_flag_wording(mo
 @pytest.mark.parametrize(
     "command",
     [
-        "echo make -j4",
-        "make -j$(nproc)",
-        "make -j`nproc`",
-        "make -j $JOBS_UNSET",
-        "sh -c 'make -j4'",
-        "bash -c \"make -j4\"",
-        "cat <<EOF\nmake -j4\nmake -j5\nEOF",
-        "cat <<-'EOF'\n\tmake -j4\n\tEOF",
-        "# make -j4\ntrue",
-        "true # a comment; make -j2",
-        "true # a comment && make -j2\nfalse",
-        "bash -lc 'make -j4'",
-        "sh -ec 'make -j4'",
-        "eval make -j4",
-        "bmake -j4",
+        "echo make MAKEFLAGS+=-k",
+        "make MAKEFLAGS+=$(nproc)",
+        "make MAKEFLAGS+=`nproc`",
+        "make MAKEFLAGS+=$JOBS_UNSET",
+        "sh -c 'make MAKEFLAGS+=-k'",
+        "bash -c \"make MAKEFLAGS+=-k\"",
+        "cat <<EOF\nmake MAKEFLAGS+=-k\nmake MAKEFLAGS+=-s\nEOF",
+        "cat <<-'EOF'\n\tmake MAKEFLAGS+=-k\n\tEOF",
+        "# make MAKEFLAGS+=-k\ntrue",
+        "true # a comment; make MAKEFLAGS+=-k",
+        "true # a comment && make MAKEFLAGS+=-k\nfalse",
+        "bash -lc 'make MAKEFLAGS+=-k'",
+        "sh -ec 'make MAKEFLAGS+=-k'",
+        "eval make MAKEFLAGS+=-k",
+        "bmake MAKEFLAGS+=-k",
         "make -j1",
         "make -j",
+        "make -j4",
         "make install DESTDIR=/x",
-        "$(command -v make) -j4",
+        "$(command -v make) MAKEFLAGS+=-k",
     ],
 )
-def test_a_make_the_reader_cannot_see_is_no_width(command):
+def test_a_make_the_reader_cannot_see_is_no_finding(command):
     assert ids(run([element([command])])) == []
 
 
 @pytest.mark.parametrize(
     "command",
     [
-        "make -j2; make -j3",
-        "if true; then make -j2; fi",
-        "true && make -j2",
-        "env FOO=1 make -j2",
-        "time nice -n 5 make -j2",
-        "exec make -j2",
-        "CC=gcc make \\\n  -j2",
-        "ma\\\nke -j2",
-        "make \\\n-j\\\n2",
-        "make -j2 2>&1 | tee log",
-        "(cd sub && make -j2)",
-        "for d in a b; do\n  make -j2\ndone",
+        "make MAKEFLAGS+=-k; make MAKEFLAGS+=-s",
+        "if true; then make MAKEFLAGS+=-k; fi",
+        "true && make MAKEFLAGS+=-k",
+        "env FOO=1 make MAKEFLAGS+=-k",
+        "time nice -n 5 make MAKEFLAGS+=-k",
+        "exec make MAKEFLAGS+=-k",
+        "CC=gcc make \\\n  MAKEFLAGS+=-k",
+        "ma\\\nke MAKEFLAGS+=-k",
+        "make \\\nMAKEFLAGS+=\\\n-k",
+        "make MAKEFLAGS+=-k 2>&1 | tee log",
+        "(cd sub && make MAKEFLAGS+=-k)",
+        "for d in a b; do\n  make MAKEFLAGS+=-k\ndone",
     ],
 )
-def test_a_make_in_a_shell_shape_is_read_as_a_width(command):
-    assert ids(run([element([command])])) == ["jobserver-own-width"]
+def test_a_make_in_a_shell_shape_is_read(command):
+    assert ids(run([element([command])])) == ["jobserver-makeflags-append"]
 
 
 def test_a_variable_expands_from_the_elements_own_environment():
-    assert ids(run([element(["make ${JOBS}"], {"JOBS": "-j4"})])) == ["jobserver-own-width"]
-    assert ids(run([element(["make $JOBS"], {"JOBS": "-j4"})])) == ["jobserver-own-width"]
-    assert ids(run([element(["make ${JOBS}"], {})])) == []
-    assert ids(run([element(["make -j${N}"], {"N": "99999999"})])) == ["jobserver-own-width"]
+    append = ["jobserver-makeflags-append"]
+    assert ids(run([element(["make ${ARGS}"], {"ARGS": "MAKEFLAGS+=-k"})])) == append
+    assert ids(run([element(["make $ARGS"], {"ARGS": "MAKEFLAGS+=-k"})])) == append
+    assert ids(run([element(["make ${ARGS}"], {})])) == []
+    assert ids(run([element(["make MAKEFLAGS+=${N}"], {"N": "-k"})])) == append
 
 
 def test_an_unexpandable_word_is_counted_unread_never_a_width():
@@ -214,8 +215,8 @@ def test_an_E_inside_another_options_word_is_no_eval(command):
 
 
 def test_a_hazard_in_two_commands_of_one_element_is_one_check():
-    checks = run([element(["make -j2", "make -j3"])])
-    assert ids(checks) == ["jobserver-own-width"] and "x2" in checks[0]["summary"]
+    checks = run([element(["make MAKEFLAGS+=-k", "make MAKEFLAGS+=-s"])])
+    assert ids(checks) == ["jobserver-makeflags-append"] and "x2" in checks[0]["summary"]
 
 
 def test_a_failed_bst_show_is_a_fail_with_its_stderr_never_an_empty_project():

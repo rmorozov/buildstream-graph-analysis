@@ -1157,7 +1157,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--jobserver",
         action="store_true",
         help="UX-1930: read the project, not a pool, for what `--jobserver auto` will meet (a make by absolute "
-        "path, a MAKEFLAGS or GNUMAKEFLAGS write, --eval, a recipe's own make -jN) "
+        "path, a MAKEFLAGS or GNUMAKEFLAGS write, --eval, a -j1 beside MAKEFLAGS+=) "
         "and the host (usable CPUs, open files, memory). Takes `-- bst GLOBAL-OPTS build TARGET` after the "
         "project to read the capture's own options and target. Starts no build; never answers `clear`.",
     )

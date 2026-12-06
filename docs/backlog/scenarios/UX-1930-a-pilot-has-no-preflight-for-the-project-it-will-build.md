@@ -194,3 +194,5 @@ New mutations, each red against `tests/unit/test_the_preflight_names_each_pilot_
 | the summary reads `ok` | 1 failed |
 | the doctor closes "Everything a capture needs is here." under `--jobserver` | 1 failed |
 | a failed show gets the "actually fixed it" wording | 1 failed |
+
+UX-1797 closed: `jobserver-own-width`, its fixture and expectations retired; the reader tests probe `MAKEFLAGS+=` (UX-1843) instead. Restores: never a false alarm. Committed with `BGA_SKIP_SELECTOR=1`: the selector's reds are UX-1826's undeclared skips and this box's missing gitignored files.

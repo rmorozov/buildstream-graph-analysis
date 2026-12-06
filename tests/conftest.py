@@ -318,6 +318,7 @@ KNOWN_SKIP_REASONS = {
         7,
     ),
     "bwrap not on PATH": ("the sandbox arm; the bst-* CI jobs provide bwrap and run it", 5),
+    "this host has no bwrap that runs": ("UX-1721's FIFO reading inside a sandbox; a host with bwrap runs it", 2),
     "bwrap/cc not both on PATH": ("the sandbox arm; the bst-* CI jobs provide bwrap and run it", 8),
     # `UX-405`'s shim guard reaches `install_bwrap_shim`, which writes a
     # shim that *falls back* to the real `bwrap` and refuses when there
@@ -473,6 +474,11 @@ KNOWN_SKIP_REASONS = {
     "tomllib is 3.11+; CI's packaging job covers this everywhere": (
         "the one reason here that names its own coverage elsewhere",
         0,
+    ),
+    # `UX-1649`: the check-point walk reads `sys.monitoring`; counted as the 3.11 cell's cases.
+    "sys.monitoring is 3.12+; the 3.12-3.14 cells run the check-point walk": (
+        "the check-point walk on the 3.11 floor, which has no sys.monitoring",
+        21,
     ),
     # `UX-588`: the PEP 604 clause retiring itself; taken since `UX-1348`'s
     # 3.12 floor, a body skip, so the census reads 0.

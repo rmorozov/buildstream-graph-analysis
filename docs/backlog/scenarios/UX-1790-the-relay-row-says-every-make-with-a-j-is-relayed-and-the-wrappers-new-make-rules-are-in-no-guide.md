@@ -1,6 +1,6 @@
 # UX-1790: `jobserver-protocol.md` says every `make -jN` beside a trusted auth is relayed, and three of round 203's `make` rules are in no guide
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 47, 2026-12-05 | **Serves:** R4, a reader of the `make` wrapper's behaviour in a sandbox | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** R4, a reader of the `make` wrapper's behaviour in a sandbox | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; no guard reads the relay row against `bga_run_make`
 

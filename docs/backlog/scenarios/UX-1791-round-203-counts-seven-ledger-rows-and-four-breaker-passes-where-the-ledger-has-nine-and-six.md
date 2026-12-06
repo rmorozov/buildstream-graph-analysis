@@ -1,6 +1,6 @@
 # UX-1791: `round-203.md` counts seven ledger rows and four breaker passes, and the ledger and its own tables hold nine and six
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 47, 2026-12-05 | **Serves:** a reader who takes a round document's count for the ledger's | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a reader who takes a round document's count for the ledger's | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
 
 **Guard:** none — open; no guard reads a round document's "N rows for round R" against `agent-runs.md`
 

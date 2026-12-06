@@ -1,6 +1,6 @@
 # UX-1793: `capture-workflow.md` says `capture-context.txt` names the re-derive command, and only a run whose raw trace exceeds 40 MB writes it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 47, 2026-12-05 | **Serves:** a reader re-deriving a published capture's report after a tracer change | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a reader re-deriving a published capture's report after a tracer change | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
 
 **Guard:** none — open; no guard reads the workflow's `if` against the capture document's conditional-rows paragraph
 

@@ -1,6 +1,6 @@
 # UX-1795: `codex-reviews.md` lists four of the merge hook's printing commands and three of its seven executors, by hand
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 47, 2026-12-05 | **Serves:** a session reading what the Codex merge hook refuses | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a session reading what the Codex merge hook refuses | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; `test_the_codex_review_is_read_from_github.py` cites `codex-reviews.md` and reads neither list
 

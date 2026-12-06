@@ -1,6 +1,6 @@
 # UX-1792: `bga correlate --format json` refuses in a `{"refused": ...}` object, and no guide names it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 47, 2026-12-05 | **Serves:** a CI job that reads `bga correlate --format json`'s stdout | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a CI job that reads `bga correlate --format json`'s stdout | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
 
 **Guard:** none — open; `test_correlate.py` holds the object, no guard reads a guide for it
 

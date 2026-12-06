@@ -172,7 +172,8 @@ class AdmissionBroker:
         self._thread.start()
 
     def stop(self) -> None:
-        self._stop.set()
+        if not self._stop.is_set():  # UX-1701: set before the step; `set` takes the lock an interrupt strands
+            self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
             if self._thread.is_alive():

@@ -67,6 +67,8 @@ UNREACHABLE = {
     "host-saturated": "the one committed Plane 2 report has no element over half its wall at 90% of its host (UX-1572)",
     "pool-escape": "the one committed Plane 2 report predates the hook's jsauth= field; "
     "examples/10-jobserver's escape elements reach it under --jobserver auto (UX-1542)",
+    "recc-compiled-elsewhere": "no committed Plane 2 report carries the per-element `recc` block UX-1808 "
+    "publishes, and no capture has recc staged (UX-1813)",
 }
 
 

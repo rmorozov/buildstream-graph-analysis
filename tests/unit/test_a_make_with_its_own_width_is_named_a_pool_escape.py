@@ -293,3 +293,12 @@ def test_an_overwritten_width_is_never_used_by_make():
     cmd = "make MAKEFLAGS=-j8 MAKEFLAGS=-k"
     rows = [ROOT, (3, 2, 0.1, 9.0, cmd, "5,5@9:100", 0.1), (4, 3, 0.2, 2.2, "cc", "5,5@9:100", 2.0)]
     assert pool_escapes.width(cmd) is None and _fold(rows) == {}, _fold(rows)
+
+
+@pytest.mark.parametrize("child", ["5,5@9:100", "fifo:/g@9:7"], ids=["on the pool", "on its own pipe"])
+def test_an_assignments_width_is_an_escape_only_with_a_foreign_auth_under_it(child):
+    """Architecture review, round 203 (N5): 4.2.1 resets on no assignment and 4.3 ignores `GNUMAKEFLAGS?=`."""
+    cmd = "make MAKEFLAGS=-j8"
+    rows = [ROOT, (3, 2, 0.1, 9.0, cmd, "5,5@9:100", 0.1), (4, 3, 0.2, 2.2, "cc", child, 2.0)]
+    assert pool_escapes.width(cmd) is None
+    assert bool(_fold(rows)) == (child != "5,5@9:100"), _fold(rows)

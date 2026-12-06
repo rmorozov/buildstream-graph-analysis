@@ -65,3 +65,22 @@ Mutation table:
 | controller busy back to the host-wide `cpu ` line | busy test: `8.0 == 0.0` | 1 failed, 5 passed |
 
 Not measured: the runner's `giant-peak` after the fix (needs the CodSpeed runner).
+
+Review fix M1 (Codex r4819257248, breaker brk379): the affinity moved between two ticks and the delta spanned two CPU sets.
+
+Restores: busy and capacity count the same CPU set at every tick. `read_cpu_sample` carries the sampled ids
+(`affine_ids`); the controller keys `_cpu` on (affine or host-wide, ids) and returns None on a change, so no delta spans two sets.
+
+The gap measured (breaker): idle moves read 15.6, 50.4 and -38.95 busy cores; through `tick()` at capacity 1 a move
+CPU 3 to CPU 2 read 51.7 and withdrew a token that never came back.
+
+```text
+$ python3 -m pytest -q tests/unit/test_the_pool_capacity_is_the_cpus_the_job_may_use.py tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py
+223 passed
+```
+
+| mutation | red | count |
+|---|---|---|
+| `if was_which != which:` to `if False:` (the old carry-over) | 4 of 5 move cases and the baseline test; the move to CPU 2 read 33.972 | 5 failed, 8 passed |
+
+Not reddened by that mutation: host-wide to an affinity (an idle host reads inside the bound either way).

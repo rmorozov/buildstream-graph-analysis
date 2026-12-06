@@ -228,7 +228,7 @@ class PoolController:
             self.gate_memory.finished_peak.update(planned.get("peak_rss") or {})
         self.moves = 0
         self._below_streak = 0
-        self._cpu = None  # (busy, total, t) - own delta state
+        self._cpu = None  # (busy, total, t, cpu set) - own delta state
         self._stop = threading.Event()
         self._thread = None
         self._audit_thread = None
@@ -255,8 +255,11 @@ class PoolController:
         busy, total = sample[f"{key}_busy_jiffies"], sample[f"{key}_total_jiffies"]
         cores = sample.get(f"{key}_cores" if key == "affine" else "cores", self.capacity)
         t = time.monotonic()
-        was_busy, was_total, at = self._cpu or (None, None, None)
-        self._cpu = (busy, total, t)
+        which = (key, tuple(sample.get("affine_ids") or ()))  # the CPU set both ends of a delta must share
+        was_busy, was_total, at, was_which = self._cpu or (None, None, None, which)
+        self._cpu = (busy, total, t, which)
+        if was_which != which:
+            return None  # the set moved (or affine <-> host-wide): re-baseline, no delta spans two sets
         elapsed = t - at if at is not None else 0.0
         window = total - was_total if was_total is not None else 0
         if was_busy is None or elapsed < _CPU_MIN_INTERVAL_S or window <= 0:

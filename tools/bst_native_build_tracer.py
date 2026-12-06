@@ -1148,6 +1148,7 @@ def read_cpu_sample(path: str = "/proc/stat") -> dict:
                     sample["cores"] = sample.get("cores", 0) + 1
                     if allowed is not None and int(line.split(None, 1)[0][3:]) in allowed:
                         _add_affine(sample, [int(value) for value in line.split()[1:]])  # UX-1662
+                        sample.setdefault("affine_ids", []).append(int(line.split(None, 1)[0][3:]))
                 elif sample:
                     break
     except (OSError, ValueError, IndexError):
@@ -1283,6 +1284,7 @@ class HostSampler:
                 # `mem_total_kb` is in the header and does not move.
                 sample.pop("mem_total_kb", None)
                 sample.pop("swap_total_kb", None)
+                sample.pop("affine_ids", None)  # the pool's key, not a series column
                 self._to_cores(sample)
                 self._write(sample)
                 self.samples += 1

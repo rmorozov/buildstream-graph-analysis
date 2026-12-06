@@ -3,9 +3,10 @@
 holds: `bga-token` is static, so writes no hook record; it writes a `src=reap` END for each child it reaps, which
 closes a record still open and is dropped beside the child's own END (since UX-1860, an `_exit` writes one too);
 a backend whose distributor has no record is walked from the link its output names. On the recorded 12-module
-capture (`tests/fixtures/dtlto_link/`, lld and clang 22.1.8, make -j4) the link is the serial owner and peak work
-concurrency is the backend width 4, not 5; the pin arm's link is one work process; a direct `ld.lld` with no
-wrapper has no reaper and stays open (recorded before UX-1860). Live: `bga-token run` closes a killed child.
+capture (`tests/fixtures/dtlto_link/`, lld and clang 22.1.8, make -j4, with `start=`) every link closes by its own
+END, exit "0", no record stays open, and the link is the serial owner; peak work concurrency is the backend width 4,
+not 5, on all three arms (a direct `ld.lld` with no reaper included: its `_exit` END, UX-1860). The pin arm's peak
+is 1, over the link and the wrapper's `--help` probe, a 0 s record. Live: `bga-token run` closes a killed child.
 """
 
 import json
@@ -53,7 +54,8 @@ def _owners(row):
 def test_the_dtlto_link_closes_and_its_peak_is_the_backend_width_not_one_more():
     records, row = _arm("dtlto")
     (link,) = _links(records)
-    assert (link["open"], link.get("end_source"), link.get("exit_status")) == (False, "reap", "0")
+    assert (link["open"], link.get("end_source"), link.get("exit_status")) == (False, None, "0")
+    assert not [r for r in records if r["open"]]
     assert row["peak_work_concurrency"] == WIDTH
 
 
@@ -67,15 +69,18 @@ def test_the_dtlto_link_is_the_serial_owner_not_its_backends():
 def test_the_pin_arms_link_closes_and_is_one_work_process():
     records, row = _arm("pin")
     (link,) = _links(records)
-    assert (link["open"], link.get("end_source")) == (False, "reap")
-    assert (row["work_process_count"], row["peak_work_concurrency"]) == (1, 1)
+    assert (link["open"], link.get("end_source"), link.get("exit_status")) == (False, None, "0")
+    assert not [r for r in records if r["open"]]
+    assert (row["work_process_count"], row["peak_work_concurrency"]) == (2, 1)  # the link and its `--help` probe
 
 
-def test_a_direct_ld_lld_with_no_reaper_stays_open_and_no_end_is_invented():
+def test_a_direct_ld_lld_with_no_reaper_is_closed_by_its_own_exit_end_and_owns_the_serial_time():
     records, row = _arm("direct")
     (link,) = _links(records)
-    assert link["open"] and "end_source" not in link
-    assert (row["work_process_count"], row["peak_work_concurrency"]) == (12, WIDTH)
+    assert (link["open"], link.get("end_source"), link.get("exit_status")) == (False, None, "0")
+    assert not [r for r in records if r["open"]]
+    assert _owners(row)[0].startswith("/build/farm/ld.lld --thinlto-distributor")
+    assert (row["work_process_count"], row["peak_work_concurrency"]) == (1 + 12, WIDTH)  # the link and its 12 backends
 
 
 def _record(pid, ppid, cmd, start, end, invocation="s"):

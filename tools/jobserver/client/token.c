@@ -551,9 +551,20 @@ static int pending(const sigset_t *catch)
     return s > 0 ? s : 0;
 }
 
+/* UX-1861: this pid's own END, for the wrapper START that exec'd into the static token; exec keeps its start. */
+static void trace_self(const char *how)
+{
+    const char *log = getenv("BST_TRACE_LOG");
+    if (log && *log) /* untraced: no syscall after the last look for a signal */
+        trace_end(getpid(), getppid(), proc_start("/proc/self/stat", getpid(), 0, 0), "self", how);
+}
+
 static void reraise(int sig)
 {
     sigset_t one;
+    char how[32];
+    snprintf(how, sizeof how, "signal:%d", sig);
+    trace_self(how);
     signal(sig, SIG_DFL);
     kill(getpid(), sig);
     sigemptyset(&one);
@@ -1569,7 +1580,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     return failed || r.kept ? 1 : 0;
 }
 
-int main(int argc, char **argv)
+static int dispatch(int argc, char **argv)
 {
     /* signal(7)'s Term and Core defaults but KILL and the synchronous faults (SEGV BUS ILL FPE TRAP SYS). */
     static const int caught[] = {SIGHUP,  SIGINT,  SIGQUIT,   SIGABRT, SIGUSR1, SIGUSR2, SIGPIPE, SIGALRM,
@@ -1691,4 +1702,13 @@ int main(int argc, char **argv)
                : WIFSIGNALED(status)    ? 128 + WTERMSIG(status)
                                         : 1;
     return kept && code == 0 ? 1 : code;
+}
+
+int main(int argc, char **argv)
+{
+    int code = dispatch(argc, argv);
+    char how[16];
+    snprintf(how, sizeof how, "%d", code & 0xff);
+    trace_self(how);
+    return code;
 }

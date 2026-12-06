@@ -3900,6 +3900,9 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
 
 #: UX-1658: `bga-token`'s END for a child it reaped, which wrote none itself (`_exit`, a signal).
 _REAP_SRC = "reap"
+#: UX-1861: `bga-token`'s END for its own pid, the wrapper whose START exec'd into it.
+_SELF_SRC = "self"
+_CLOSER_SRCS = (_REAP_SRC, _SELF_SRC)
 
 
 def _end_fields(record: dict, ev: dict) -> None:
@@ -3910,16 +3913,19 @@ def _end_fields(record: dict, ev: dict) -> None:
     # UX-106: the spine, a reaper and the hook's `_exit` have a status; the destructor runs before one exists.
     if "exit_status" in ev:
         record["exit_status"] = ev["exit_status"]
-    if ev.get("src") == _REAP_SRC:
-        record["end_source"] = _REAP_SRC
+    if ev.get("src") in _CLOSER_SRCS:
+        record["end_source"] = ev["src"]
 
 
 def _closes(start_ev: dict, end_ev: dict) -> bool:
-    """UX-1864: whether `end_ev` ends the process `start_ev` began - one start when both carry one, and a reap's ppid."""
+    """UX-1864: whether `end_ev` ends the process `start_ev` began - one start when both carry one, else a closer's ppid."""
     began, ended = start_ev.get("start"), end_ev.get("start")
-    if began is not None and ended is not None and began != ended:
-        return False
-    return end_ev.get("src") != _REAP_SRC or start_ev.get("ppid") == end_ev.get("ppid")
+    if began is not None and ended is not None:
+        if began != ended:
+            return False
+        if end_ev.get("src") == _SELF_SRC:
+            return True  # UX-1861: a reparented token keeps its start, not its ppid
+    return end_ev.get("src") not in _CLOSER_SRCS or start_ev.get("ppid") == end_ev.get("ppid")
 
 
 def _splits(open_ev: dict, start_ev: dict) -> bool:
@@ -3971,7 +3977,7 @@ def count_unmatched_ends(events: list[dict]) -> dict[str, int]:
         if ev["event"] == "START":
             open_now[key] = ev
         elif ev["event"] == "END":
-            if ev.get("src") == _REAP_SRC:
+            if ev.get("src") in _CLOSER_SRCS:
                 hooked = key[:2] + ("hook",)
                 if hooked in open_now and _closes(open_now[hooked], ev):
                     del open_now[hooked]  # UX-1658: closes its own child's START, never unmatched
@@ -4607,10 +4613,10 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 pending.clear()
             pending.append(ev)
         elif ev["event"] == "END":
-            reaped = ev.get("src") == _REAP_SRC
+            reaped = ev.get("src") in _CLOSER_SRCS
             pending = open_by_key.get(key[:2] + ("hook",) if reaped else key)
             if reaped and not (pending and _closes(pending[-1], ev)):
-                continue  # UX-1658: its own END came first, or the pid is another's (its parent is not this reaper)
+                continue  # UX-1658/1861: closed already, or another process's: dropped uncounted
             if not pending or not _closes(pending[-1], ev):
                 # UX-123: an exit for a pid that never exec'd - a
                 # fork-without-exec child, whose recorded cmdline is its

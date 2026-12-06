@@ -3,10 +3,11 @@
 holds: the hook writes its own start on both heads, `bga-token` its zombie child's before the reap; a START whose
 start differs from the open chain's splits it, an equal one never splits on ppid; `_closes` decides every END.
 The seeded walk kills reapers between a child's exit and its reap END, drops lines (ENOSPC), reuses pids under
-reused reaper pids and adds UX-1860's `_exit` END; every START lands in one record, a closer END is used at most
-once and no status reaches the spine's outcomes block. Live: the start agrees
-across time namespaces, a `)` in comm, a core dump, SIGCHLD ignored, a foreign /proc, a cut head, dtlto's one tick.
-Some walked elements are cut to a START's and an END's lengths (UX-1865). Limit, excluded: a pid reused in one tick.
+reused reaper pids and adds UX-1860's `_exit` END and UX-1861's self END (reparented or killed); every START lands
+in one record, a closer END is used at most once and no status reaches the spine's outcomes block. Live: the start
+agrees across time namespaces, a `)` in comm, a core dump, SIGCHLD ignored, a foreign /proc, a cut head, dtlto's
+one tick. Some walked elements are cut to a START's and an END's lengths (UX-1865). Limit, excluded: a pid reused
+in one tick.
 """
 
 import gzip
@@ -46,6 +47,7 @@ _HOOK_END = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s utime=0.1 sti
 _CUT = ("e" * 8080, "e" * 8060)  # UX-1865: a START and an END past ROW_MAX cut one element to two lengths; inv keys
 _EXIT_END = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s utime=0.1 exit=3 start={start} cmd=/bin/c\n"
 _REAP = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s src=reap exit=signal:9 start={start} argv=unread cmd=\n"
+_SELF = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s src=self exit=5 start={start} argv=unread cmd=\n"
 
 
 class _World:
@@ -88,18 +90,24 @@ class _World:
 
     def step(self, job):
         moves = ["kill_reaper"] if job["reaper"] else []
-        if job["state"] == "running":
-            moves += ["exec", "exit_hook", "exit_own", "exit_killed"]  # UX-1860: a lost `_exit` END is exit_killed
+        if job["state"] == "token":  # UX-1861: static, so no hook; a SIGKILL of it is exit_killed
+            moves += ["exit_self", "exit_killed"]
+        elif job["state"] == "running":
+            moves += ["exec", "exec_token", "exit_hook", "exit_own", "exit_killed"]  # UX-1860: a lost `_exit` END
         elif job["reaper"]:
             moves += ["reap"]
         move = self.rng.choice(moves)
         if move == "exec":
             self.write(_START, ("start", {"ppid": job["ppid"]}), job)
+        elif move == "exec_token":
+            job["state"] = "token"
         elif move.startswith("exit"):
             if move == "exit_hook":
                 self.write(_HOOK_END, ("end", {"ppid": job["ppid"]}), job)
             elif move == "exit_own":
                 self.write(_EXIT_END, ("end", {"ppid": job["ppid"]}), job)
+            elif move == "exit_self":
+                self.write(_SELF, ("end", {"ppid": job["ppid"]}), job)
             job["state"] = "zombie"
             if not job["reaper"]:
                 self.finish(job)  # init reaps it, writing nothing
@@ -155,7 +163,9 @@ def _check(text, truth):
     assert len(closers) == len(set(closers)), "an END closed two records"
     own = {ev["ts"] for ev in events if ev["event"] == "END" and ev.get("exit_status") == "3"}
     assert all(r["exit_status"] == "3" for r in records if r["end_ts"] in own), "a reap END overrode an `_exit` END"
-    assert not compute_process_outcomes(records)["available"], "a hook or reap exit= counted as the spine's"
+    selfs = {ev["ts"] for ev in events if ev["event"] == "END" and ev["src"] == "self"}
+    assert all(r.get("end_source") == "self" for r in records if r["end_ts"] in selfs), "a self END lost its source"
+    assert not compute_process_outcomes(records)["available"], "a hook, reap or self exit= counted as the spine's"
     hook_ends = [ev["ts"] for ev in events if ev["event"] == "END" and ev["src"] == "hook"]
     assert counts == {"fork_only": 0, "unmatched": len(set(hook_ends) - set(closers))}, "a dropped reap END counted"
     seen = {truth[ts][1] for chains in starts.values() for ts in chains}
@@ -188,6 +198,35 @@ def test_the_walk_reaches_a_reused_reaper_whose_child_start_was_lost():
             ):
                 reached += ev["src"] == "reap"
     assert reached >= 5, reached
+
+
+def test_the_walk_reaches_a_self_end_after_its_token_was_reparented():
+    """UX-1861: the reaper killed between the wrapper's START and the token's own END - one start, another ppid."""
+    reached = 0
+    for seed in range(300):
+        open_start = {}
+        for ev in parse_trace_log(_walk(seed)[0]):
+            key = _pair_key(ev)[:2]
+            if ev["event"] == "START":
+                open_start[key] = ev
+            elif ev["src"] == "self" and key in open_start and open_start[key]["start"] == ev["start"]:
+                reached += open_start[key]["ppid"] != ev["ppid"]
+    assert reached >= 5, reached
+
+
+def test_a_reparented_self_end_closes_on_start_alone_and_a_later_reap_is_dropped():
+    text = _START.format(pid=9, ppid=5, ts=1.0, start=7, serial=1) + _SELF.format(pid=9, ppid=1, ts=2.0, start=7)
+    events = parse_trace_log(text + _REAP.format(pid=9, ppid=1, ts=3.0, start=7))
+    (record,) = stream_records(iter(events))
+    assert (record["open"], record["end_source"], record["exit_status"]) == (False, "self", "5"), record
+    assert count_unmatched_ends(events) == {"fork_only": 0, "unmatched": 0}
+
+
+def test_a_self_end_of_another_start_closes_nothing_and_is_not_counted():
+    text = _START.format(pid=9, ppid=5, ts=1.0, start=7, serial=1) + _SELF.format(pid=9, ppid=5, ts=2.0, start=8)
+    events = parse_trace_log(text)
+    assert [r["open"] for r in stream_records(iter(events))] == [True]
+    assert count_unmatched_ends(events) == {"fork_only": 0, "unmatched": 0}
 
 
 def test_r7_a_reused_reaper_pid_closes_only_its_own_child():

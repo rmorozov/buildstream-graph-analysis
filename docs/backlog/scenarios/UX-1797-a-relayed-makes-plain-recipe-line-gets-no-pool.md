@@ -21,40 +21,70 @@ track: judgement — the relay offers its sub-pool as a fifo to a make >= 4.4, o
 ## Decision
 
 ```text
-Route:     The wrapper checks `$real --help` once for `jobserver-style` (factored out of `bga_fifo_pair` as
-           `bga_reads_fifo`) and then passes `--style fifo` to the relay. `relay_main` makes its sub-pool a 0600 FIFO
-           in `mkdtemp("${TMPDIR:-/tmp}/bga-relay.XXXXXX")`, opens it O_RDWR|O_NONBLOCK|O_CLOEXEC as `own`,
-           `g_subpool` = fstat(own); writes `--jobserver-auth=fifo:PATH` (`child_flags`, before ` -- `) only in the
-           forked child just before execvp, gives make no fd; unlinks node and directory after waitpid and the drain,
-           and before re-raising a caught signal. `--style fd`, no `--style` (make < 4.4) and any FIFO failure give
-           today's pipe, books unchanged. One extra `make --help` exec per relayed make, measured by the track.
-Rejected:  (B) -jN to a make >= 4.4 so jsgate attaches: needs UX-1856 loaded, and a gate whose relay cannot start lets
-           make's N run outside the pool (B is the fallback if two breaker passes find a High in A, UX-1905);
-           (C) fifo:/proc/<relay pid>/fd/N: a reused pid hands a stranger's fd; (D) make's version read in C: a second
-           check beside the wrapper's; (E) adding `+` or rewriting make's grammar: no end to it
+Route:     The wrapper checks `$real --help` for `jobserver-style` once per wrapper (`bga_rf`, shared by
+           `bga_fifo_pair` and `bga_run_make`) and passes `--style fifo` to the relay. With it `relay_main` keeps
+           today's pipe, dups `own` (the pipe reopened O_RDWR) to N = fcntl(F_DUPFD_CLOEXEC, 700) (below jsgate's 900),
+           and `child_flags` writes a single `--jobserver-auth=fifo:/proc/self/fd/N` before ` -- `. In the forked child
+           only, just before execvp, it clears FD_CLOEXEC on N; make does not know fd N, so every descendant inherits
+           it and every opener of the path opens its own fd N: the same pipe. No filesystem object is created. Without
+           `--style fifo` (make < 4.4) make gets today's R,W pair. A failed dup (EMFILE) gives the pair plus one stderr
+           line: "the sub-pool cannot be offered as fifo (EMFILE): make's plain lines run at width 1".
+Rejected:  (A) a FIFO file in mkdtemp(TMPDIR): the path must survive make's blank splitting and `$`/`\` expansion and
+           `-C`, and a SIGKILL orphans it with no writer, so a late make 4.4 open blocks forever (rc 124); a keeper is one
+           more process to SIGKILL. (B) make 4.4's own FIFO + jsgate: needs UX-1856 loaded, a relay that cannot start
+           lets make's N run outside the pool, and make's own file has the same orphan hang. (C) /proc/<relay pid>/fd/N:
+           a reused pid names a stranger's fd. (D) an abstract socket: `fifo:` needs a path open() accepts. (E) `+` on
+           recipe lines: no end to make's grammar.
 Files:     tools/jobserver/client/token.c tools/jobserver/client/wrappers/_common.sh docs/design/jobserver-protocol.md
            tests/token_fault.py tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py
            tests/unit/test_a_relayed_makes_plain_line_gets_the_relays_fifo.py
-Size:      180
-Guard:     test_a_relayed_makes_plain_line_gets_the_relays_fifo.py: make 4.4.1 -j4 under a fifo pool of 4 and an fd
-           pool of 4: a wrapped link on a plain line runs at width > 1, peak <= 4, no bga-relay.* left in TMPDIR;
-           make 4.3 under the same relay gets an R,W pair and ends 0.
-Mutation:  relay ignores --style fifo (width 1, red); unlink after waitpid dropped (leftover node, red); wrapper always
-           passes fifo (make 4.3 exits 2, red)
+Size:      170
+Guard:     test_a_relayed_makes_plain_line_gets_the_relays_fifo.py, each case on a private TMPDIR: make 4.4.1 -j4 under
+           a fifo and an fd pool of 4, a wrapped link on a plain line at width > 1 and peak <= 4, with TMPDIR holding a
+           blank and `$`, under `make -C`; make 4.3 gets R,W and ends 0; the relay SIGKILLed mid-build, a late
+           `setsid $(MAKE) &` ends rc 0 inside 10 s; a close_fds Python child running make 4.4 runs -j1, rc 0 (the stated
+           width loss); TMPDIR empty at the end.
+Mutation:  the relay hands the R,W pair (width 1); FD_CLOEXEC not cleared on N (ENOENT, width 1); N a dup of the read
+           end, not the O_RDWR description (the late opener blocks); the wrapper always passes fifo (make 4.3 exits 2)
 Class:     product
-Invariant: parent bytes read == bytes given back + tokens in open acquire rows (less at most 1 in the two one-syscall
-           SIGKILL windows); jobs <= 1 + held <= N; one relay creates and unlinks the node, a SIGKILL leaves at most one.
-           Walk: `token_fault.relay_walk` (test_a_seeded_fault_at_a_relay_step_keeps_the_books) for style {pipe, fifo},
-           steps added for mkfifo, open, unlink: a catchable signal and a SIGKILL at each, ENOSPC at mkfifo (pipe, books whole).
-Proof:     "a token left to give back?" -> `r.held`, its own counter, one thread, signals only via sigtimedwait.
-           "is this FIFO the sub-pool?" -> fstat of `own`, opened before fork on the node it made in its own 0700 dir;
-           a same-uid path swap shows dev:ino != subpool, an escape row, never a book token. "may the node go?" -> its
-           own waitpid on its child (nothing else reaps it); an orphan opening later gets ENOENT: `missing fifo`, the
-           implicit token, never a hang. "does this make read a fifo?" -> the wrapper's check of the `$real` the relay
-           execs; a swap in between stops make loudly (rc 2), never past N.
-Split:     one track, after UX-1850 (both write `bga_run_make` and the relay walk)
-Question:  none
+Invariant: parent bytes read == bytes given back + tokens in open acquire rows, less at most 1 in each of the two
+           one-syscall SIGKILL windows; jobs <= 1 + held <= N (ceiling); no filesystem object is ever created. Walk:
+           `test_a_seeded_fault_at_a_relay_step_keeps_the_books` for style {pipe, procfd}; token_fault labels
+           fcntl(F_DUPFD) "dup subpool" (EMFILE, a signal, a SIGKILL injected) and openat by path, so gate reads never
+           count; every seed asserts the books, an empty TMPDIR, and a late make 4.4 on the child's MAKEFLAGS ending in 10 s.
+Proof:     "a token left?" -> `r.held`, its own counter; one thread, signals only via sigtimedwait. "is this the
+           sub-pool?" -> the opener's own fd N, which only that process can change; no pid, no path; the bga client also
+           compares dev:ino with BGA_TOKEN_RELAY. "will the open block?" -> the opener holds N O_RDWR, so it is itself a
+           writer and O_RDONLY returns at once; without N it gets ENOENT, the -j1 warning, rc 0. "what to clean up?" ->
+           nothing; the pipe dies with its last holder. "does this make read a fifo auth?" -> the one check on the
+           `$real` the relay execs; a swap in between exits 2, never uncapped.
+Split:     one track, opus medium, after the UX-1850 track (both write `bga_run_make` and the relay walk)
+Question:  none. Residuals: a descendant that closes inherited fds or has no /proc runs -j1 (width loss, not a hang);
+           a process reusing fd N points the auth at that file (the bga client checks dev:ino, make does not); `+` lines
+           get fifo: instead of R,W (already so under UX-1862); fd N open in every descendant (its bytes are copies).
 ```
+
+## Attacks
+
+### Pass 1, on the first Decision (a FIFO file in TMPDIR)
+
+Breaker design pass brk208-relay (opus, on the first Decision; real make 4.4.1 against a stand-in relay, /tmp/brk208-relay/NOTES.md).
+Each line is transition · fault · what must hold, and an input the first guard runs.
+
+1. relay mkdtemp -> child auth · TMPDIR with a blank (measured: rc 2, "No rule to make target"), `$` or `\` (silent -j1, rc 0), relative with `make -C` (silent -j1), `fifo:`+path >= AUTH_MAX 512 · pipe fallback, rc and width as on base.
+2. SIGKILL after mkfifo, then a late make 4.4 opener (a daemonized `$(MAKE) &`) · O_RDONLY on an orphan node with no writer blocks (measured: hang, rc 124) · bounded and stated, or mitigated.
+3. relay exit · close(own) before unlink, or a late opener in that window · the node is gone before the relay holds no end of it.
+4. any failure after mkfifo (open, fstat, malloc in child_flags, fork, a signal pending at fork with child=-1) · node and dir unlinked before the pipe fallback, before `relay_uncapped`'s exec, before the re-raise; never two owners.
+5. relay_walk steps · `SYSCALLS` lacks mkdirat 258, mknodat 259, unlinkat 263, rmdir 84; "openat" nth also counts adaptive gate-file reads · each fault lands on the FIFO syscall (openat labelled by its path), never a gate read.
+6. ENOSPC or EROFS at mkdtemp/mkfifo, EACCES on TMPDIR, a filesystem refusing mknod · pipe, books whole, one stderr line or ledger field saying the FIFO was refused.
+7. an opener under another uid, or a nested chroot/bwrap · ENOENT/EACCES -> -j1 on a path the pipe used to serve · stated as a known width loss, not a hang.
+8. bga_reads_fifo · `bga_fifo_pair` already runs `$real --help` for a FIFO pool; probe once per wrapper (2.78 ms p50 per exec); MAKEFLAGS naming an orphan FIFO does not make `--help` open it.
+9. a 4.4 whose --help names jobserver-style but reads no fifo, or `$real` swapped between probe and exec · make stops loudly or gets the pipe, never runs uncapped.
+10. `+` lines given fifo instead of R,W under an fd-pinned element · peak <= N with a client that reads no fifo (old jobserver crate, GCC <= 12 lto-wrapper).
+11. MAKEFLAGS `-2,-2 ... fifo:P`, the `--jobserver-fds=` spelling, a command-line `MAKEFLAGS=` after `--` · child_flags writes a single `--jobserver-auth=fifo:` (4.4.1 takes the last; measured fine).
+12. Guard hygiene · "no bga-relay.* left" on a private TMPDIR per test.
+
+The architect's revision drops the file: the sub-pool is offered as `fifo:/proc/self/fd/N`, an fd every descendant inherits (1-4, 6 have no file to break; 5 the dup step; 7 a stated width loss; 8-12 kept as inputs).
 
 ## Required Fix
 

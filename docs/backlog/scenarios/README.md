@@ -90,6 +90,7 @@ task file, which is the only place it ever lived twice.
 | UX-1835 | [a stale pid map outranks the acquire row's fifo](UX-1835-a-stale-pid-map-outranks-the-rows-fifo.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1836 | [a raw-log reader that fails to start skips the copies after it](UX-1836-a-raw-log-reader-that-fails-to-start-skips-the-later-copies.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1837 | [an abandoned teardown guard re-sends a stale signal from a collection on any thread](UX-1837-an-abandoned-teardown-guard-resends-a-stale-signal-from-gc.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1838 | [a tagged acquire that read the vault shrinks the element's proxy room](UX-1838-a-tagged-acquire-from-the-vault-shrinks-the-proxys-room.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1860 | [a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes](UX-1860-a-process-that-leaves-by-exit-writes-no-end.md) | capture | Medium | R1, R2 | 🔴 Not Started |
 | UX-1861 | [a wrapper's record never closes once it execs the static `bga-token`](UX-1861-a-wrappers-record-never-closes-once-it-execs-bga-token.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1862 | [under the default `fd` auth a wrapped link in a non-`+` recipe runs on the implicit token](UX-1862-under-fd-auth-a-wrapped-link-runs-on-the-implicit-token.md) | capture | High | R5, R1 | 🔴 Not Started |

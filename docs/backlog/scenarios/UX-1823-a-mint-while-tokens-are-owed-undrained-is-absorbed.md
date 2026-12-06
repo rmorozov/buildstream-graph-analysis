@@ -12,6 +12,9 @@ owes undrained tokens has those bytes booked as give-backs. Limiting `undrained`
 where an erased release row (`UX-1642`) makes honest bytes read as a mint. The breaker also reasoned (not reproduced)
 that an acquire landing during a drain, after the count was read, leaves the room too large by its tokens - closed
 by `UX-1663`'s second review (the room subtracts the larger of the two acquired counts); the `undrained` side stays.
+An acquire row landing after the drain's second count still lets a mint retire `unclaimed` (surplus 0 on
+`da6aae6e7` and its parent; `/mnt/project-files/round-202-filings/ux1838/test_brk.py::test_mint_with_acquire_row_after_gave`):
+no drain can tell a mint from honest bytes while a holder's acquire row is unwritten.
 
 ## Decomposition
 

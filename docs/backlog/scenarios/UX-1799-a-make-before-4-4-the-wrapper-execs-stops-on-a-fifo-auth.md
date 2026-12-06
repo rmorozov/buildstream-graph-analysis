@@ -83,3 +83,6 @@ reads the shim's `UX-1862` choice instead. That is right when the binary is the 
 Codex on #398 (r4817247526): a `--` between tabs (`... --\tV=x`) was not seen as the end of the switches, so the
 pair landed after it and make 4.3 read it as a variable. The split now takes any blank around `--`; the tab and
 newline rows (unit, and the end-to-end `tab vars` tail) red 14 of 85 with it undone.
+Then r4817320759: a tab before the auth word skipped the pair (make 4.3: rc 2, `invalid --jobserver-auth string`).
+The FIFO check now reads the switches after that split, any blank before the word; the `tab auth` rows red 10 of 104
+with the space-only check back.

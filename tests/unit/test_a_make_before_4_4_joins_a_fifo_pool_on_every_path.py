@@ -15,7 +15,7 @@ from tests.unit.test_a_fallback_that_cannot_relay_keeps_make_inside_the_pool imp
 
 pytestmark = pytest.mark.timeout(300)
 JOBS = 8
-TAILS = {"no vars": "", "vars": " -- V=x\\ y", "tab vars": " --\tV=x\\ y"}
+TAILS = {"no vars": "", "vars": " -- V=x\\ y", "tab vars": " --\tV=x\\ y", "tab auth": ""}
 #: (argv, SUBPOOL, whether the jobs may overlap): each a path that execs make without the relay.
 PATHS = {
     "no -j": (["make"], None, True),
@@ -42,7 +42,14 @@ def test_a_make_joins_the_fifo_pool_whatever_its_version(tmp_path, helper, real_
         f"{names}:\n\tjob\n.PHONY: all {names}\n"
     )
     fd, auth, _ = ceiling._pool(tmp_path, "fifo")
-    env = ceiling._env(tmp_path, helper, real_make[0], auth, mode, flags=" --jobserver-auth={auth}" + TAILS[tail])
+    env = ceiling._env(
+        tmp_path,
+        helper,
+        real_make[0],
+        auth,
+        mode,
+        flags=("\t" if tail == "tab auth" else " ") + "--jobserver-auth={auth}" + TAILS[tail],
+    )
     jobserver_peak.fake_tool(tmp_path / "bin", "job", tmp_path / "widths.log", sleep=0.6)
     try:
         proc = subprocess.run(argv, cwd=work, env=env, capture_output=True, text=True, timeout=120)
@@ -90,6 +97,7 @@ UNIT = {
         "-k --jobserver-auth=9,9 --\tV=x",
         9,
     ),
+    "a tab before the auth": ("-k\t--jobserver-auth=fifo:{v}", "fifo:{v}", "", [], "-k --jobserver-auth=9,9", 9),
     "a newline after --": (
         "-k --jobserver-auth=fifo:{v} --\nV=x",
         "fifo:{v}",

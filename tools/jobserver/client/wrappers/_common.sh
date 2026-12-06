@@ -1287,14 +1287,14 @@ bga_make_wrap() {
 # UX-1799: a make before 4.4 stops on any `fifo:` auth word. The last one becomes a pair on the same FIFO, opened
 # read-write (never blocks) on the highest free fd of 9..3; the rest go. Only the switches before ` -- ` are re-split.
 bga_fifo_pair() {
-    case " ${MAKEFLAGS:-} " in *" --jobserver-auth=fifo:"*) ;; *) return 0 ;; esac
     # -j1 reads no auth, and a pair there would reach every recipe line open.
     [ "${bga_mw:-}" != 1 ] || return 0
-    case $("$real" --help 2>/dev/null) in *jobserver-style*) return 0 ;; esac
     bga_m=" $MAKEFLAGS" bga_bl="$(printf ' \t\nx')" && bga_bl=${bga_bl%x}
     # make splits its flags on any blank: a `--` between tabs or newlines ends the switches too.
     bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*}
     [ "$bga_hd" != "$bga_m " ] || bga_hd=$bga_m
+    case $bga_hd in *[$bga_bl]--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
+    case $("$real" --help 2>/dev/null) in *jobserver-style*) return 0 ;; esac
     bga_tl=${bga_m#"$bga_hd"}
     bga_fd=
     case $auth in

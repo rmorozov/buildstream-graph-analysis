@@ -85,6 +85,7 @@ task file, which is the only place it ever lived twice.
 | UX-1760 | [the claims register does not see a two-part version, and two behaviour claims in `tools/` use one](UX-1760-the-claims-register-does-not-see-a-two-part-version.md) | guards | Low | the next bump, and the round that trusts the register's per-line completeness | 🔴 Not Started |
 | UX-1770 | [a kept capture is re-derived by a job that can read its artifact](UX-1770-a-kept-capture-is-re-derived-by-a-job-that-can-read-its-artifact.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1797 | [a relayed make's plain recipe line gets no pool, whatever the auth](UX-1797-a-relayed-makes-plain-recipe-line-gets-no-pool.md) | capture | Medium | R5, R1 | 🔴 Not Started |
+| UX-1798 | [a relay that never answers holds make at close](UX-1798-a-relay-that-never-answers-holds-make-at-close.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1856 | [the jobserver loads the gate, and the classifier reads an attached relay as inside the pool](UX-1856-the-jobserver-loads-the-gate-and-the-classifier-reads-an-attached-relay-as-inside-the-pool.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-1858 | [the gate's win, read as cores busy and peak](UX-1858-the-gates-win-read-as-cores-busy-and-peak.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-1859 | [the make wrapper stops rewriting (GNU)MAKEFLAGS values](UX-1859-the-make-wrapper-stops-rewriting-makeflags-values.md) | capture | Medium | R4 | 🔴 Not Started |

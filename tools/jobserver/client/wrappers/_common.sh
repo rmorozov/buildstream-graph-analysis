@@ -1291,12 +1291,11 @@ bga_fifo_pair() {
     # -j1 reads no auth, and a pair there would reach every recipe line open.
     [ "${bga_mw:-}" != 1 ] || return 0
     case $("$real" --help 2>/dev/null) in *jobserver-style*) return 0 ;; esac
-    bga_m=" $MAKEFLAGS"
-    case "$bga_m " in
-        *" -- "*) bga_hd=${bga_m%%" -- "*} bga_tl=" -- ${bga_m#*" -- "}" ;;
-        *" --") bga_hd=${bga_m%" --"} bga_tl=" --" ;;
-        *) bga_hd=$bga_m bga_tl= ;;
-    esac
+    bga_m=" $MAKEFLAGS" bga_bl="$(printf ' \t\nx')" && bga_bl=${bga_bl%x}
+    # make splits its flags on any blank: a `--` between tabs or newlines ends the switches too.
+    bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*}
+    [ "$bga_hd" != "$bga_m " ] || bga_hd=$bga_m
+    bga_tl=${bga_m#"$bga_hd"}
     bga_fd=
     case $auth in
         fifo:?*)

@@ -15,7 +15,7 @@ from tests.unit.test_a_fallback_that_cannot_relay_keeps_make_inside_the_pool imp
 
 pytestmark = pytest.mark.timeout(300)
 JOBS = 8
-TAILS = {"no vars": "", "vars": " -- V=x\\ y"}
+TAILS = {"no vars": "", "vars": " -- V=x\\ y", "tab vars": " --\tV=x\\ y"}
 #: (argv, SUBPOOL, whether the jobs may overlap): each a path that execs make without the relay.
 PATHS = {
     "no -j": (["make"], None, True),
@@ -80,6 +80,22 @@ UNIT = {
         "",
         [],
         "-k --jobserver-auth=9,9 -- V=a\tb N=x\ny",
+        9,
+    ),
+    "a tab before --": (
+        "-k --jobserver-auth=fifo:{v} --\tV=x",
+        "fifo:{v}",
+        "",
+        [],
+        "-k --jobserver-auth=9,9 --\tV=x",
+        9,
+    ),
+    "a newline after --": (
+        "-k --jobserver-auth=fifo:{v} --\nV=x",
+        "fifo:{v}",
+        "",
+        [],
+        "-k --jobserver-auth=9,9 --\nV=x",
         9,
     ),
     "a glob": ("-I* --jobserver-auth=fifo:{v}", "fifo:{v}", "", ["-Iab"], "-I* --jobserver-auth=9,9", 9),

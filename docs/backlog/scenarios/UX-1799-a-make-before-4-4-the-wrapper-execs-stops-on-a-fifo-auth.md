@@ -79,3 +79,7 @@ reads the shim's `UX-1862` choice instead. That is right when the binary is the 
 | 4.4.1 translated too | 6 |
 
 **Deviation:** none. A make that cannot open the FIFO still stops with rc 2, as before.
+
+Codex on #398 (r4817247526): a `--` between tabs (`... --\tV=x`) was not seen as the end of the switches, so the
+pair landed after it and make 4.3 read it as a variable. The split now takes any blank around `--`; the tab and
+newline rows (unit, and the end-to-end `tab vars` tail) red 14 of 85 with it undone.

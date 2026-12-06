@@ -119,6 +119,14 @@ except (ValueError, OSError, AttributeError):  # pragma: no cover
 _CPU_MIN_INTERVAL_S = 1.0 / _TICKS_PER_S
 
 
+def _affine_cpus() -> int:
+    """The CPUs the process may run on, as `usable_cpus()` reads them before its cgroup quota; not `os.cpu_count()`."""
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        return os.cpu_count() or 1
+
+
 class PoolController:
     """UX-845: the jobserver as a client of its own FIFO.
 
@@ -174,7 +182,7 @@ class PoolController:
         self.broker_owns_audit = bool(psi_paths.get("broker_owns_audit"))
         self.fd = fd
         self.ceiling = ceiling
-        self.capacity = capacity if capacity is not None else (os.cpu_count() or 1)
+        self.capacity = capacity if capacity is not None else _affine_cpus()
         # Resolved at call time so a guard can point it away from the
         # host's own file - CI's runner has PSI, this box does not.
         self.psi_path = psi_paths.get("cpu") or _PSI_CPU_PATH
@@ -220,7 +228,7 @@ class PoolController:
             self.gate_memory.finished_peak.update(planned.get("peak_rss") or {})
         self.moves = 0
         self._below_streak = 0
-        self._cpu = None  # (busy, total, t) - own delta state
+        self._cpu = None  # (busy, total, t, cpu set) - own delta state
         self._stop = threading.Event()
         self._thread = None
         self._audit_thread = None
@@ -243,15 +251,20 @@ class PoolController:
         sample = cpu_sampler() if cpu_sampler else None
         if not sample or "cpu_busy_jiffies" not in sample:
             return None
-        busy, total = sample["cpu_busy_jiffies"], sample["cpu_total_jiffies"]
+        key = "affine" if sample.get("affine_cores") else "cpu"  # UX-1662: the set capacity counts
+        busy, total = sample[f"{key}_busy_jiffies"], sample[f"{key}_total_jiffies"]
+        cores = sample.get(f"{key}_cores" if key == "affine" else "cores", self.capacity)
         t = time.monotonic()
-        was_busy, was_total, at = self._cpu or (None, None, None)
-        self._cpu = (busy, total, t)
+        which = (key, tuple(sample.get("affine_ids") or ()))  # the CPU set both ends of a delta must share
+        was_busy, was_total, at, was_which = self._cpu or (None, None, None, which)
+        self._cpu = (busy, total, t, which)
+        if was_which != which:
+            return None  # the set moved (or affine <-> host-wide): re-baseline, no delta spans two sets
         elapsed = t - at if at is not None else 0.0
         window = total - was_total if was_total is not None else 0
         if was_busy is None or elapsed < _CPU_MIN_INTERVAL_S or window <= 0:
             return None
-        return round((busy - was_busy) * sample.get("cores", self.capacity) / window, 3)
+        return round((busy - was_busy) * cores / window, 3)
 
     def _try_withdraw(self) -> bool:
         try:

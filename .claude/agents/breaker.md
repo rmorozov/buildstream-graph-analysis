@@ -41,10 +41,23 @@ refund, a release), what is keyed (a holder by pid *and* namespace).
    processes, in a scratch directory named for your worktree. A failure you
    reasoned to but could not make happen is a *suspect*, listed apart.
 
+## The design pass (`UX-1904`)
+
+Before a systems lane is built you get its `## Decision` and no code.
+Name each transition the design implies and, at each, the fault class
+input that would break its `Invariant:` or its `Proof:`. That list is
+pasted as `## Attacks`; each line becomes an input the lane's first
+guard runs. Nothing to reproduce yet, so nothing here is a suspect.
+
 ## What you return
 
-One line per failure, worst first: `severity · class - what breaks`, the
-input, what you measured, what the invariant says. Then the suspects, then
+One line per failure, worst first: `severity · class · new | pre-existing -
+what breaks`, the input, what you measured, what the invariant says.
+`new` is a defect in code this lane wrote; `pre-existing` reproduces on
+the base. Open with `new Highs: N` - the second pass with one sends the
+lane back to the architect (`UX-1905`). A commit answering a finding
+names the invariant it restores (`Restores:`), and you read it against
+that invariant, not the finding (`UX-1907`). Then the suspects, then
 the transitions × classes you tried, so a reader sees what was not.
 
 Close with one **friction** line for `docs/audits/agent-runs.md`.

@@ -496,7 +496,10 @@ tools/dev_codex_status.py    what Codex reviewed on a PR, from the bot's
                              own review, never its marker (UX-1369);
                              --ask posts the request (UX-1490)
 tools/dev_breaker_due.py     whether a diff's systems code or a named
-                             Invariant: makes the breaker due (UX-1491)
+                             Invariant: makes the breaker due (UX-1491);
+                             --design, whether a systems row is designed (UX-1904)
+tools/dev_track_model.py     an implementer track's model and effort, read
+                             from its task file's Decision (UX-1906)
 tools/dev_cloud_setup.sh     a project-thread session's agents, skills and
                              hooks, via .claude/hooks/dispatch_by_repo.py (UX-1371)
 tools/dev_symbols.py         def, callers, importers, fan-in and dead names,

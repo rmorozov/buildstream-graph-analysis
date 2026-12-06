@@ -14,12 +14,16 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
-from .bst_native_build_tracer import _cmd_targets, _public_auth_style, usable_cpus
+from .bst_native_build_tracer import (
+    SPARE_FDS,
+    _cmd_targets,
+    _public_auth_style,
+    kind_job_env,
+    read_build_memory,
+    usable_cpus,
+)
 from .bst_run_wrapped import _bst_global_options
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
-from .jobserver.fdlimit import SPARE_FDS
-from .jobserver.memory import read_build_memory
-from .jobserver.shim_policy import kind_job_env
 from .native_trace.pool_escapes import has_eval, is_make, jobs_word
 
 OK, FAIL, WARN, SKIP = "ok", "fail", "warn", "skip"

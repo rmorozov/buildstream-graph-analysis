@@ -30,7 +30,7 @@ from .admission import AdmissionBroker
 from .broker import Broker
 from .cached_logs import cached_log_ranking, parse_cached_build_seconds, rank_admission, read_cached_build_log
 from .controller import CONTROLLER_CAUSES, JOBSERVER_POOL_INTERVAL_S, REVERSAL_TICKS, PoolController
-from .fdlimit import fit_proxies_under_fd_limit
+from .fdlimit import SPARE_FDS, fit_proxies_under_fd_limit
 from .ledger import (
     JOBSERVER_SERIES_CAP,
     admission_wait_by_element,
@@ -53,6 +53,7 @@ from .memory import (
     sandbox_children,
     sandbox_tree,
 )
+from .shim_policy import kind_job_env
 from .shutdown import _teardown_signals as teardown_signals
 
 
@@ -81,6 +82,7 @@ __all__ = [
     "PoolSpec",
     "PoolStopped",
     "REVERSAL_TICKS",
+    "SPARE_FDS",
     "admission_wait_by_element",
     "bind_cpu_sampler",
     "bind_pid_to_element_reader",
@@ -92,6 +94,7 @@ __all__ = [
     "follow_sandbox_roots",
     "iter_jsonl_rows",
     "jobserver_auth_style",
+    "kind_job_env",
     "open_jobserver",
     "opening_seed",
     "opening_share",

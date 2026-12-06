@@ -118,6 +118,7 @@ from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
 from .jobserver import (
     JOBSERVER_POOL_INTERVAL_S,
     JOBSERVER_SERIES_CAP,
+    SPARE_FDS,
     Pool,
     PoolSpec,
     PoolStopped,
@@ -130,6 +131,7 @@ from .jobserver import (
     follow_sandbox_roots,
     iter_jsonl_rows,
     jobserver_auth_style,
+    kind_job_env,
     opening_seed,
     opening_share,
     parse_cached_build_seconds,
@@ -151,15 +153,18 @@ from .jobserver import (
     tokens_by_element,
 )
 
-#: UX-901: `JOBSERVER_SERIES_CAP`/`summarize_jobserver_ledger`/
+#: UX-901: `JOBSERVER_SERIES_CAP`/`SPARE_FDS`/`kind_job_env`/`summarize_jobserver_ledger`/
 #: `summarize_jobserver_tokens_by_element`/`tokens_by_element` are
 #: unused below - kept importable as `tracer.<name>` so existing tests
 #: (`test_a_per_element_width_series_keeps_its_clock.py`,
 #: `test_the_token_ledger_has_two_shares.py`) keep resolving them off
-#: this module, the re-export the import boundary's guard names.
+#: this module, the re-export the import boundary's guard names
+#: (`tools/jobserver_preflight.py` reads `SPARE_FDS`/`kind_job_env` through it).
 __all__ = [
     "JOBSERVER_SERIES_CAP",
+    "SPARE_FDS",
     "cached_log_ranking",
+    "kind_job_env",
     "parse_cached_build_seconds",
     "summarize_jobserver_ledger",
     "summarize_jobserver_tokens_by_element",

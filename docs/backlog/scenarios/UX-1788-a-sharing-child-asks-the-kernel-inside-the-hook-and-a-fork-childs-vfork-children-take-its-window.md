@@ -73,7 +73,7 @@ the 36 hook test files                                                  826 pass
 100 copies of it, the two sharing files and UX-1740's, 4 at a time: 9200 passed; 20 with kcmp denied: 1400
 ```
 
-### Mutations verified red and reverted (6)
+### Mutations verified red and reverted (8)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -82,7 +82,9 @@ the 36 hook test files                                                  826 pass
 | A3 | `taker_identity` returns its own pid where it shares its parent's memory | `vthr`, `ffvv` (page, pid-only), 8 vforks-first cases |
 | A4 | no wait for a take in progress | `ffvv` (page, pid-only) |
 | A5 | no hand-back at an owner's exec or `_exit` | the hand-back guard, 3 builds |
-| A6 | the compare-and-swap a plain store | survived: `ffvv` loses a window in 2 of 300 runs then, in 0 of 200 with it |
+| A6 | the compare-and-swap a plain store | `dkcmp` (a reader held 200 ms in a trapped kcmp): F in two images, page |
+| A7 | a take waited for without bound (`f6b0dc76`) | the take left by siglongjmp: its sharer hangs, 3 builds |
+| A8 | an exec that does not wait out a take in flight | `vexec`: c1 c2 lost, page |
 
 ### Deviation from the Required Fix
 
@@ -92,14 +94,11 @@ Codex on `8a3fe214`: the new guards now probe `kcmp` at run time, and pass with 
 Codex on `0e72451f`: a `CLONE_VM` child that took the window and returned from its callback, past `_exit`, left it
 owned; the next exec writes an owned window whose owner is gone (`kill` ESRCH). Its guard reds with that removed.
 Looped after it: 100, 100 and 200 copies of the four files, 9499 + 9500 + 19000 passed, one red unread.
-Codex on `55988d84`: a fork copied the pid-only latch held by a sharing child mid-take, and every open then paid
-20,000 yields (5000 opens: 17964 ms). A wait bounded by yields, then by 100 ms, released live takers (ffvv red 3 in
-100; Codex on `d571f2aa`: a taker paused in its flush empties the window taken over beside it, c2 lost in all three
-builds here). The word now names its taker: every 100 ms a waiter releases it only when the taker cannot finish
-(gone, a zombie, or in another memory by kcmp; without kcmp, only the pid-only build's fork copy). Mutations:
-never-here reds the 400 ms slow flush (3 builds); no zombie check reds the killed taker (page-no-kcmp); always-here
-reds the stalled take and the killed taker (4). Codex on `d8e0382d`: a word holding the pid hung a live process whose
-taking thread was killed; it holds the taker's tid (red in all three builds holding the pid). Codex on `61b80438`: a
-waiter in a chroot read no /proc as death; only kill's ESRCH and a zombie's stat do now (jailed slow take, 3 builds).
-Codex on `35e0344a`: an exec wrote an owner's window only once the owner was reaped; a zombie owner counts as gone
-too (`cloneretz`, red on page-no-kcmp without it).
+Codex, five rounds on the latch (`55988d84`..`35e0344a`): a bound by yields or 100 ms released live takers, so the
+word names its taker's tid and is released when that thread is gone, a zombie, or in another memory by kcmp; an
+unreadable /proc proves nothing; an exec writes a zombie owner's window. Each reproduced first, each guarded.
+The steward's breaker on `f6b0dc76` caught up (`brk380d`): a take left by siglongjmp, and with kcmp denied any live or reused
+tid, made every sharer wait forever (20/20 each). A wait never blocks the build now: past 1 s the waiter gives the
+held word up once and records beside it, as main folds. `window_unsettled` read the word twice, so an open landed
+mid-take (`check.py ffvv 8`: 4 of 200 on `f6b0dc76`, 0 of 200 now); it reads it once. An exec waits out a take in
+flight before it writes. Its items 5 and 6 joined `UX-1789`; its pre-existing finds are `UX-1749` and `UX-1796`.

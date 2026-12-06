@@ -24,6 +24,7 @@ PROGRAM_C = r"""
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <pthread.h>
+#include <setjmp.h>
 #include <sched.h>
 #include <signal.h>
 #include <stddef.h>
@@ -50,7 +51,7 @@ static int forbid(void) { /* any syscall the hook could make around an open, but
     struct sock_fprog p = {sizeof(f) / sizeof(f[0]), f};
     return prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p);
 }
-static const char *c1, *c2;
+static const char *c1, *c2, *c3;
 static int sharer(void *a) { if (forbid()) leave(3); o(c1); o(c2); leave(0); return a != NULL; }
 static volatile int step;
 static void *thread(void *a) { while (step != 1) usleep(100); o("c2"); o("c3"); step = 2; return a; }
@@ -153,6 +154,66 @@ static void *thread_take(void *a) { /* a thread of F takes F's copied window and
     return a;
 }
 static void *thread_open(void *a) { o(c2); return a; } /* neither the dead taker nor the main thread, whose tid is F */
+static sigjmp_buf out;
+static void jump_out(int sig, siginfo_t *si, void *uc) { /* the take's flush's close: jumped out of, once */
+    (void)sig, (void)si;
+#if defined(__x86_64__)
+    ((ucontext_t *)uc)->uc_mcontext.gregs[REG_RAX] = 0;
+#elif defined(__aarch64__)
+    ((ucontext_t *)uc)->uc_mcontext.regs[0] = 0;
+#endif
+    if (!flushing) { flushing = 1; siglongjmp(out, 1); }
+}
+static void trap(int nr, void (*handler)(int, siginfo_t *, void *)) { /* this thread's syscall nr goes to handler */
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (unsigned)nr, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog p = {sizeof(f) / sizeof(f[0]), f};
+    struct sigaction sa = {0};
+    sa.sa_sigaction = handler;
+    sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+    sigaction(SIGSYS, &sa, NULL);
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p)) leave(3);
+}
+static void *timed_open(void *a) { /* c2 beside a take nobody finishes: prints how long it waited */
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    o(c2);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    printf("ms=%ld\n", (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000);
+    return a;
+}
+static void slow_answer(int sig, siginfo_t *si, void *uc) { /* kcmp: 200 ms, then "the same memory" */
+    (void)sig, (void)si;
+    struct timespec t = {0, 200000000};
+    nanosleep(&t, NULL);
+#if defined(__x86_64__)
+    ((ucontext_t *)uc)->uc_mcontext.gregs[REG_RAX] = 0;
+#elif defined(__aarch64__)
+    ((ucontext_t *)uc)->uc_mcontext.regs[0] = 0;
+#endif
+}
+static void *slow_reader(void *a) { /* V2 reads the copied word, then holds that read 200 ms in kcmp */
+    pid_t p = vfork();
+    if (p == 0) { trap(__NR_kcmp, slow_answer); o(c1); leave(0); }
+    waitpid(p, NULL, 0);
+    return a;
+}
+static void *fast_taker(void *a) { /* V1, 50 ms on: takes, opens c2 before V2's CAS and c3 after it */
+    usleep(50000);
+    pid_t p = vfork();
+    if (p == 0) { o(c1); usleep(50000); o(c2); usleep(300000); o(c3); leave(0); }
+    waitpid(p, NULL, 0);
+    return a;
+}
+static void *vexec_child(void *a) { /* V takes F's copied window, its flush slow, then opens c1 after F's exec */
+    pid_t v = vfork();
+    if (v == 0) { trap(__NR_close, slow_close); o(c1); usleep(200000); o(c2); _exit(0); }
+    return a;
+}
 static pid_t staller_pid;
 static void *staller(void *a) {
     static char cstk[65536];
@@ -294,6 +355,46 @@ int main(int argc, char **argv) {
             pthread_create(&t, NULL, thread_open, NULL);
             pthread_join(t, NULL);
             exit(0);
+        }
+        waitpid(f, &status, 0);
+    }
+    if (!strcmp(mode, "jumpout")) { /* F's take is left by siglongjmp; F's thread opens c2 beside it */
+        c2 = argv[3];
+        pid_t f = fork();
+        if (f == 0) {
+            pthread_t t;
+            trap(__NR_close, jump_out);
+            if (sigsetjmp(out, 1) == 0) o(argv[2]);
+            pthread_create(&t, NULL, timed_open, NULL);
+            pthread_join(t, NULL);
+            exit(0);
+        }
+        waitpid(f, &status, 0);
+    }
+    if (!strcmp(mode, "dkcmp")) { /* two vfork children of F read its copied word; one takes it */
+        c1 = argv[2]; c2 = argv[3]; c3 = argv[4];
+        pid_t f = fork();
+        if (f == 0) {
+            pthread_t a, b;
+            printf("child=%d\n", (int)getpid());
+            fflush(stdout);
+            pthread_create(&a, NULL, slow_reader, NULL);
+            pthread_create(&b, NULL, fast_taker, NULL);
+            pthread_join(a, NULL);
+            pthread_join(b, NULL);
+            exit(0);
+        }
+        waitpid(f, &status, 0);
+    }
+    if (!strcmp(mode, "vexec")) { /* F's thread's vfork child holds the take while F's main thread execs */
+        c1 = argv[2]; c2 = argv[3];
+        pid_t f = fork();
+        if (f == 0) {
+            pthread_t t;
+            pthread_create(&t, NULL, vexec_child, NULL);
+            while (!flushing) usleep(100);
+            execl("/bin/sleep", "sleep", "2", (char *)NULL); /* alive past V's _exit */
+            _exit(127);
         }
         waitpid(f, &status, 0);
     }
@@ -469,3 +570,38 @@ def test_a_take_whose_thread_died_in_a_live_process_is_released(built, tmp_path)
         pytest.skip(NO_SECCOMP)
     run, opens = _run(hook, [program, "threadkill", str(tmp_path / "c1"), str(tmp_path / "c2")], tmp_path)
     assert run.returncode == 0 and str(tmp_path / "c2") in opens["paths"], (run, opens)
+
+
+def test_an_open_beside_a_take_nobody_finishes_waits_a_second_at_most(built, tmp_path):
+    """F's take is left by siglongjmp, its taker alive in F's memory: F's thread opens c2 after a bounded wait,
+    recorded as main's fold would, never blocking the build."""
+    _kind, hook, program = built
+    if _run(hook, [program, "probe"], tmp_path)[0].returncode != 0:
+        pytest.skip(NO_SECCOMP)
+    run, opens = _run(hook, [program, "jumpout", str(tmp_path / "c1"), str(tmp_path / "c2")], tmp_path)
+    waited = int(re.search(r"ms=(\d+)", run.stdout).group(1))
+    assert run.returncode == 0 and waited < 3000 and str(tmp_path / "c2") in opens["paths"], (waited, run, opens)
+
+
+@pytest.mark.parametrize("kind", ["page", "pid-only"])
+def test_two_vfork_children_reading_one_copied_word_take_it_once(tmp_path_factory, tmp_path, kind):
+    """V2 holds its read of F's copied word 200 ms in a trapped kcmp while V1 takes it: F keeps one image."""
+    if not KCMP:
+        pytest.skip("kcmp does not answer on this host")
+    hook, program = _build(tmp_path_factory.mktemp("dkcmp"), BUILDS[kind])
+    if _run(hook, [program, "probe"], tmp_path)[0].returncode != 0:
+        pytest.skip(NO_SECCOMP)
+    names = [str(tmp_path / n) for n in ("c1", "c2", "c3")]
+    run, _opens = _run(hook, [program, "dkcmp", *names], tmp_path)
+    child = re.search(r"child=(\d+)", run.stdout).group(1)
+    images = set(re.findall(rf"^OPENS pid={child} .* img=(\w+)$", (tmp_path / "trace.log").read_text(), re.M))
+    assert run.returncode == 0 and len(images) == 1, (images, run)
+
+
+def test_an_owner_that_execs_mid_take_still_writes_the_window(built, tmp_path):
+    """F's thread's vfork child V holds the take (a 400 ms flush) when F execs: c1 and V's later c2 are written."""
+    _kind, hook, program = built
+    if _run(hook, [program, "probe"], tmp_path)[0].returncode != 0:
+        pytest.skip(NO_SECCOMP)
+    run, opens = _run(hook, [program, "vexec", str(tmp_path / "c1"), str(tmp_path / "c2")], tmp_path)
+    assert run.returncode == 0 and {str(tmp_path / "c1"), str(tmp_path / "c2")} <= set(opens["paths"]), (run, opens)

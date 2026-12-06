@@ -1051,8 +1051,7 @@ static int *window_word(void) {
     return g_mark != NULL ? (int *)&g_mark[MARK_WINDOW] : &g_taking;
 }
 
-static int window_state(void) {
-    int word = __atomic_load_n(window_word(), __ATOMIC_ACQUIRE);
+static int state_of(int word) {
     return g_mark != NULL ? (word < 0 ? WINDOW_TAKING : word) : (word != 0 ? WINDOW_TAKING : WINDOW_OWNED);
 }
 
@@ -1088,24 +1087,44 @@ static int taker_runs_here(int word) {
     return same == 0 || (same < 0 && g_mark != NULL);
 }
 
-/* A take in progress empties the window: record once it is new. A taker that cannot finish is released. */
-#define TAKE_PATIENCE 0.1 /* seconds between asking whether the taker can still finish */
+/* A take in progress empties the window: record once it is new. A taker that cannot finish is released; one that
+ * may (unknown, stopped, jumped out of its take) is waited for a second, then given up on: the opens beside it
+ * record as main's fold does, a count at risk, never the build blocked. */
+#define TAKE_CHECK 0.1    /* seconds between asking whether the taker can still finish */
+#define TAKE_PATIENCE 1.0 /* seconds a take is waited for, once per held word */
+static int g_abandoned = 0; /* the held word a waiter gave up on */
 
-static void wait_out_a_take(void) {
-    for (double since = 0; window_state() == WINDOW_TAKING;) {
-        since = since != 0 ? since : monotonic_seconds();
-        if (monotonic_seconds() - since < TAKE_PATIENCE) {
-            sched_yield();
+/* The window's state once no take is in progress, read once; WINDOW_TAKING only for a take given up on. */
+static int settle_window(void) {
+    int saved = errno;
+    double since = 0, asked = 0;
+    for (;;) {
+        int word = __atomic_load_n(window_word(), __ATOMIC_ACQUIRE);
+        if (state_of(word) != WINDOW_TAKING || word == __atomic_load_n(&g_abandoned, __ATOMIC_ACQUIRE)) {
+            errno = saved;
+            return state_of(word);
+        }
+        double now = monotonic_seconds();
+        since = since != 0 ? since : now;
+        asked = asked != 0 ? asked : now;
+        if (now - asked >= TAKE_CHECK) {
+            asked = now;
+            if (!taker_runs_here(word)) {
+                __atomic_compare_exchange_n(window_word(), &word, g_mark != NULL ? WINDOW_COPIED : 0, 0,
+                                            __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+                continue;
+            }
+        }
+        if (now - since >= TAKE_PATIENCE) {
+            __atomic_store_n(&g_abandoned, word, __ATOMIC_RELEASE);
             continue;
         }
-        int saved = errno, word = __atomic_load_n(window_word(), __ATOMIC_ACQUIRE);
-        if (window_state() == WINDOW_TAKING && !taker_runs_here(word)) {
-            __atomic_compare_exchange_n(window_word(), &word, g_mark != NULL ? WINDOW_COPIED : 0, 0, __ATOMIC_ACQ_REL,
-                                        __ATOMIC_ACQUIRE);
+        if (now - since < TAKE_CHECK) {
+            sched_yield();
+        } else {
+            struct timespec nap = {0, 1000000}; /* a stopped taker is waited for without a spin */
+            nanosleep(&nap, NULL);
         }
-        errno = saved;
-        struct timespec nap = {0, 1000000}; /* a stopped taker is waited for without a spin */
-        nanosleep(&nap, NULL);
     }
 }
 
@@ -1114,14 +1133,13 @@ static int window_unsettled(void) {
     if (!g_record_opens) {
         return 0;
     }
-    int saved = errno;
-    wait_out_a_take();
-    int seen = window_state();
-    pid_t self = g_mark != NULL ? 0 : (pid_t)syscall(SYS_getpid);
-    errno = saved;
-    if (g_mark != NULL) {
+    int seen = settle_window();
+    if (g_mark != NULL || seen == WINDOW_TAKING) {
         return seen == WINDOW_COPIED || seen == WINDOW_LEFT;
     }
+    int saved = errno;
+    pid_t self = (pid_t)syscall(SYS_getpid);
+    errno = saved;
     pid_t owner = __atomic_load_n(&g_open_pid, __ATOMIC_ACQUIRE);
     return __atomic_load_n(&g_left, __ATOMIC_ACQUIRE) || (self != owner && self != g_settled);
 }
@@ -1135,12 +1153,8 @@ static pid_t taker_identity(void) {
 static int claim_window(pid_t *who) {
     if (g_mark != NULL) {
         for (;;) {
-            wait_out_a_take();
-            int seen = __atomic_load_n(&g_mark[MARK_WINDOW], __ATOMIC_ACQUIRE);
+            int seen = settle_window(); /* a copied or left word is its state */
             if (seen != WINDOW_COPIED && seen != WINDOW_LEFT) {
-                if (seen < 0) {
-                    continue;
-                }
                 return 0;
             }
             *who = seen == WINDOW_LEFT ? (pid_t)syscall(SYS_getpid) : taker_identity();
@@ -1154,7 +1168,7 @@ static int claim_window(pid_t *who) {
     pid_t self = (pid_t)syscall(SYS_getpid);
     int tid = (int)syscall(SYS_gettid);
     if (!__atomic_compare_exchange_n(&g_taking, &idle, tid, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-        wait_out_a_take();
+        settle_window();
         return 0;
     }
     pid_t owner = g_open_pid;
@@ -1177,6 +1191,7 @@ static void own_window(void) {
         g_open_said[0] = g_open_said[1] = g_open_said[2] = 0;
         g_img = fresh_img();
         __atomic_store_n(&g_open_pid, who, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_abandoned, 0, __ATOMIC_RELEASE);
         if (g_mark != NULL) {
             __atomic_store_n(&g_mark[MARK_WINDOW], WINDOW_OWNED, __ATOMIC_RELEASE);
         } else {
@@ -1199,8 +1214,9 @@ static void leave_window(void) {
     if (!g_record_opens) { /* an inert preload asks the kernel nothing a program's seccomp filter may refuse */
         return;
     }
-    int saved = errno;
-    if (is_mine(MARK_WINDOW, g_open_pid)) {
+    int state = settle_window(), saved = errno; /* a take in flight publishes its owner first */
+    pid_t owner = __atomic_load_n(&g_open_pid, __ATOMIC_ACQUIRE);
+    if (is_mine(MARK_WINDOW, owner)) {
         if (opens_pending()) {
             flush_open_window();
         }
@@ -1209,9 +1225,9 @@ static void leave_window(void) {
         } else {
             __atomic_store_n(&g_left, 1, __ATOMIC_RELEASE);
         }
-    } else if (window_state() == WINDOW_OWNED && opens_pending() &&
-               ((kill(g_open_pid, 0) != 0 && errno == ESRCH) || has_exited(g_open_pid))) {
-        flush_open_window(); /* an owner gone without the wrappers (a clone callback's return): under its identity */
+    } else if (state == WINDOW_OWNED && opens_pending() &&
+               ((kill(owner, 0) != 0 && errno == ESRCH) || has_exited(owner))) {
+        flush_open_window(); /* an owner gone past the wrappers (a clone callback's return): under its identity */
     }
     errno = saved;
 }

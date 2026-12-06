@@ -98,8 +98,10 @@ task file, which is the only place it ever lived twice.
 | UX-1743 | [without kcmp, a fork child whose parent thread waits in vfork reads as shared](UX-1743-without-kcmp-a-fork-child-whose-parent-thread-waits-in-vfork-reads-as-shared.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1744 | [kcmp blocked and a foreign /proc reads a vfork child as not shared](UX-1744-kcmp-blocked-and-a-foreign-proc-reads-a-vfork-child-as-not-shared.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1745 | [without kcmp, every fork child scans every parent thread](UX-1745-without-kcmp-every-recorded-fork-child-scans-every-parent-thread.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1749 | [concurrent opens in one memory lose paths from the window](UX-1749-concurrent-opens-in-one-memory-lose-paths-from-the-window.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1786 | [a CLONE_VM child killed inside the hook stops its creator's recording](UX-1786-a-clone-vm-child-killed-inside-the-hook-stops-its-creators-recording.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1789 | [without kcmp or the page, a take cannot tell whose memory it shares](UX-1789-without-kcmp-or-the-page-a-take-cannot-tell-whose-memory-it-shares.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1796 | [a flush cut by exit_group leaves a truncated block](UX-1796-a-flush-cut-by-exit-group-leaves-a-truncated-block.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

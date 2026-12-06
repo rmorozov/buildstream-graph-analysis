@@ -1,15 +1,16 @@
-# Round 197 - the hook lane of the jobserver follow-ups: twelve rows closed, thirteen filed
+# Round 197 - the hook lane of the jobserver follow-ups: twelve rows closed, fifteen filed
 
 Run on 2026-12-04 on `claude/project-thread-8fuq25` (base `main` at `02686548f`). The merge steward fixed the
-round at 197 and the ids at UX-1740..UX-1749; UX-1740..UX-1742 and UX-1747 were used, then UX-1780..UX-1787 for the breaker on `5abfc2df` and UX-1788..UX-1789 for its run on `90910b1f`. The gate (`make push-check`) and the push are the
+round at 197 and the ids at UX-1740..UX-1749; UX-1740..UX-1742 and UX-1747 were used, then UX-1780..UX-1787 for the breaker on `5abfc2df` and UX-1788..UX-1789 for its run on `90910b1f`, UX-1749 and UX-1796 for its run on `f6b0dc76` caught up. The gate (`make push-check`) and the push are the
 session's; the steward catches up and merges.
 
 ```text
 closed        UX-1613 UX-1620 UX-1740 UX-1747 UX-1780..UX-1785 UX-1787 UX-1788 (twelve rows)
-open          UX-1786 (pre-existing) UX-1789
+open          UX-1786 UX-1749 UX-1796 (pre-existing) UX-1789
 filed         UX-1740 UX-1741 UX-1742 (the steward's deep breaker, pre-existing)
 filed         UX-1780..UX-1787 (the steward's breaker on `5abfc2df`: six regressions, two pre-existing)
 filed         UX-1788 UX-1789 (the steward's breaker on `90910b1f`: one closed, one what no answer can tell)
+filed         UX-1749 UX-1796 (the steward's breaker on `f6b0dc76` caught up: pre-existing; its hangs fixed in UX-1788)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 

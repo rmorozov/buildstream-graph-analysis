@@ -1,4 +1,4 @@
-# Round 203 - the wrappers lane: the classifier landed, the wrapper rewrite reverted to UX-1851
+# Round 203 - the wrappers lane: the fallback landed, the classifier and the wrapper rewrite reverted
 
 Run on 2026-12-05 on `claude/project-thread-q76t8m` (base `main` at `973fd4d6a`, HEAD `a04d89702` at close). The steward
 assigned the lane (PR #392). Five rows were closed by their own commits and are not moved here. The gate
@@ -9,18 +9,17 @@ naming `03327d6b` as their record, and the rewrite is `UX-1851`. The escape clas
 stayed. The sections below describe the rewrite as measured at `03327d6b`. The steward's breaker brk392f on `a5bdbe9d`
 (2026-12-06) found the classifier's UNREAD rule named no command-line MAKEFLAGS width (C1, C1b) and UX-1852's fix
 peaked 8 under 4 (E1, X1); both went back to main's behaviour, UX-1852 is open again with the attempt noted, and the
-classifier's 4.2.1 false rows are `UX-1913`. brk392g on `9ba153e7` found an append holding `$` dropped whole (A1, High: a literal -j8 make
-resets on unnamed, peak 8 under 4; A2 the wrong width), and GNUMAKEFLAGS rows where make keeps the pool (B1). Ruslan
-chose one bounded fix: `jobs_word` now reads a fold under two expansions of its references and is unknown only where
-they disagree, or where nothing but a reference could supply a width (`UX-1914` too); GNUMAKEFLAGS' `?=` is a no-op
-once argv set it and unknown otherwise, its `:::=` unknown, and a value's trailing blank is -j's empty argument. Every
-new guard row is read off make 4.4.1; five mutations redden it (7, 3, 6, 6, 1 of 103). B1's 4.2.1 and `-j+8` rows,
-which need make's version, are `UX-1915` in round 206. `make push-check`'s touching selector does not pick
+classifier's 4.2.1 false rows are `UX-1913`. brk392g on `9ba153e7` found the classifier still worse than main's (A1: a `MAKEFLAGS+=`
+holding `$` read UNREAD whole drops a literal -j8, peak 8 under 4; B1: false GNUMAKEFLAGS rows on 4.2.1). Ruslan chose one bounded fix and one more
+breaker: `c4005670` read each fold under two expansions of its references, and brk392h on it found make's fixed escapes
+(`\x`, `$$`, a trailing `\`) taken as references (H1, High: `MAKEFLAGS=-\j8` unnamed, 90 of 90 runs, peak 8). So
+`pool_escapes.py` and its guards went back to main's, UX-1845 is open again, and the classifier work moves to round
+206 (both attempts in `/mnt/project-files/wrappers-lane-206/classifier-from-392/`). `make push-check`'s touching selector does not pick
 `test_no_round_number_is_in_code.py` for a `pool_escapes.py` diff, so a round number in its comments reds only on CI.
 
 ```text
-closed        UX-1845 (the classifier)
-reopened      UX-1710 UX-1711 UX-1712 UX-1713 UX-1714 UX-1847 (the wrapper rewrite, UX-1851)
+closed        none
+reopened      UX-1710 UX-1711 UX-1712 UX-1713 UX-1714 UX-1847 (the wrapper rewrite, UX-1851); UX-1845 (the classifier)
 filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1848 UX-1849 UX-1850 UX-1851 UX-1852 UX-1913; UX-1790..UX-1795, a review pass
 reverted      UX-1852's substitute-in-place (E1, X1: sibling sub-makes peak 8 under a pool of 4) and UX-1845's command-line rule (C1)
 index         derived: `dev_close_task.py --counts` (printed, not committed)

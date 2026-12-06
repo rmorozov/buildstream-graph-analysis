@@ -470,9 +470,7 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; echo "$bga_mw|$*"'
     out = subprocess.run(["sh", "-c", script, "make", *words.split()], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "|".join(SPELLINGS[words]), out
-    assert pool_escapes.jobs_word(words.split(), relay=True) == SPELLINGS[words][0], (
-        "the classifier reads what the wrapper does"
-    )
+    assert pool_escapes.jobs_word(words.split()) == SPELLINGS[words][0], "the classifier reads what the wrapper does"
 
 
 #: UX-1632: a command-line MAKEFLAGS assignment's width, read off make 4.4.1's own parallelism (12 jobs), and the
@@ -519,9 +517,7 @@ def test_a_command_line_makeflags_width_is_read_and_dropped(shell, args):
     )
     out = subprocess.run([shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True)
     assert out.stdout == "|".join(ASSIGNED[args]), out
-    assert pool_escapes.jobs_word(list(args), relay=True) == ASSIGNED[args][0], (
-        "the classifier reads what the wrapper does"
-    )
+    assert pool_escapes.jobs_word(list(args)) == ASSIGNED[args][0], "the classifier reads what the wrapper does"
 
 
 @pytest.mark.parametrize("args", [["MAKEFLAGS=-j8 n", "all"], ["MAKEFLAGS=-j8", "MAKEFLAGS+=n", "all"]], ids=repr)
@@ -549,9 +545,7 @@ def _scanned(args, shell="sh"):
 @pytest.mark.parametrize("args", [["-j8\n"], ["-j", "8\n"], ["--jobs=8\n"], ["--jobs", "8\n"], ["-j08\n"], ["-j+8\n"]])
 def test_a_width_with_a_trailing_newline_is_no_width(args):
     """Breaker on #365's Codex answers: `$` matched before a final newline, so `-j8<NL>` (make: rc 2) read as 8."""
-    assert pool_escapes.jobs_word(args, relay=True) == _scanned(args) and _scanned(args) not in ("8", "08"), _scanned(
-        args
-    )
+    assert pool_escapes.jobs_word(args) == _scanned(args) and _scanned(args) not in ("8", "08"), _scanned(args)
     framed = " ".join(["make", *args]).replace("\n", "\\x0a")
     assert pool_escapes.width(framed, "whole") != 8 and pool_escapes.width("make -j8", "whole") == 8
 
@@ -564,7 +558,7 @@ def test_a_long_zero_padded_width_is_read_in_linear_time(tail):
     found = _scanned(["-j" + word], shutil.which("dash") or "sh")
     assert time.monotonic() - start < 1.0, time.monotonic() - start
     # make 4.4.1 reads past 2^64-1 as UINT_MAX, no -j at all (UX-1563)
-    assert found == pool_escapes.jobs_word(["-j" + word], relay=True) == {"8": "8", "0": "0"}.get(tail, "4294967295")
+    assert found == pool_escapes.jobs_word(["-j" + word]) == {"8": "8", "0": "0"}.get(tail, "4294967295")
 
 
 @pytest.mark.parametrize("jargs", [["-j08"], ["-j", "08"], ["--jobs=08"], ["-kj08"], ["-j+8"]])
@@ -611,7 +605,7 @@ def _makes_width(make_dir, args, work):
 def test_a_width_after_whitespace_is_read_as_make_reads_it(tmp_path, make44, args):
     made, read = WHITESPACE[args]
     assert _makes_width(make44, args, tmp_path) == made
-    assert _scanned(list(args)) == read == pool_escapes.jobs_word(list(args), relay=True), (_scanned(list(args)), read)
+    assert _scanned(list(args)) == read == pool_escapes.jobs_word(list(args)), (_scanned(list(args)), read)
 
 
 @pytest.mark.parametrize("shell", [sh for sh in ("dash", "bash") if shutil.which(sh)])
@@ -701,7 +695,7 @@ SPELLED = {
 def test_a_negative_empty_or_abbreviated_spelling_is_read_as_make_reads_it(tmp_path, make44, args):
     made, read = SPELLED[args]
     assert _makes_width(make44, args, tmp_path) == made
-    assert _scanned(list(args)) == read == pool_escapes.jobs_word(list(args), relay=True), (_scanned(list(args)), read)
+    assert _scanned(list(args)) == read == pool_escapes.jobs_word(list(args)), (_scanned(list(args)), read)
 
 
 _LONGS = re.findall(

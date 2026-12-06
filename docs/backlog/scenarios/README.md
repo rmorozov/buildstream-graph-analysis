@@ -102,6 +102,7 @@ task file, which is the only place it ever lived twice.
 | UX-1842 | [bga_json in bash drops a \001 or \177 under a caller's IFS or a later locale](UX-1842-bga-json-in-bash-drops-a-001-or-177-under-a-callers-ifs-or-a-later-locale.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1843 | [make 4.3 re-applies its inherited width past a kept MAKEFLAGS append, outside the relay](UX-1843-make-4-3-re-applies-its-inherited-width-past-a-kept-makeflags-append-outside-the-relay.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1844 | [an emptied MAKEFLAGS override hides the pool's auth from sub-makes](UX-1844-an-emptied-makeflags-override-hides-the-pools-auth-from-sub-makes.md) | capture | High | R4 | 🔴 Not Started |
+| UX-1845 | [an inactive GNUMAKEFLAGS conditional holding a reference reads as unread](UX-1845-an-inactive-gnumakeflags-conditional-holding-a-reference-reads-as-unread.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1846 | [an eval option carries a MAKEFLAGS width the scan never reads](UX-1846-an-eval-option-carries-a-makeflags-width-the-scan-never-reads.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1847 | [an unread MAKEFLAGS value beside an option's width is read over the relay](UX-1847-an-unread-makeflags-value-beside-an-options-width-is-read-over-the-relay.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1848 | [a MAKEFLAGS value make expands to a width escapes the pool](UX-1848-a-makeflags-value-make-expands-to-a-width-escapes-the-pool.md) | capture | High | R4 | 🔴 Not Started |

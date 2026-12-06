@@ -1,8 +1,8 @@
 # UX-1845: an inactive GNUMAKEFLAGS conditional holding a reference reads as unread
 
-**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Codex on the steward's catch-up of #392 (7e737b80, comment 4813226278) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Codex on the steward's catch-up of #392 (7e737b80, comment 4813226278) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_the_classifier_reads_the_width_make_uses.py` (the `MAKEFLAGS=-j8`, `GNUMAKEFLAGS=`, `GNUMAKEFLAGS?=-j$(N)` row)
+**Guard:** none — reopened; the classifier guard moved with the work to round 206
 
 ## Motivation
 
@@ -30,9 +30,16 @@ The wrapper, which already reads it.
 The row above in `ASSIGNED`, and every `UNREAD` row read by `jobs_word` as by the wrapper. Mutation: `_assignment`
 returning `UNREAD` for such a value (red).
 
-## Outcome (round 203, 2026-12-05) — 🟢 Done
+## Outcome (round 203, 2026-12-05) — reverted
 
 `_assignment` returns `(name, op, UNREAD)` for a `$`/`\` value; `jobs_word` marks it unread after the `?=` check.
 The row reads `8` from both readers; `test_an_assignment_make_expands_or_runs_is_left_to_make` now asserts
 `jobs_word` too (22 passed). Mutations: `_assignment` back to `UNREAD` (2 of `read_and_dropped` red); the unread
 branch removed (10 red, `jobs_word` raising on the string). Deviation: none.
+
+## Reopened
+
+The steward's breaker brk392g on 9ba153e7 (`/mnt/project-files/steward-breaker-2026-12-04/brk392g/REPORT.md`) found
+the classifier below worse than main's: a command-line `MAKEFLAGS+=` holding `$` or `\` read UNREAD whole drops the
+literal -j8 4.3 and 4.4.1 reset on (A1, peak 8 under 4), and GNUMAKEFLAGS gives false rows on 4.2.1 (B1).
+`pool_escapes.py` went back to main's; the work is `/mnt/project-files/wrappers-lane-206/classifier-from-392/`.

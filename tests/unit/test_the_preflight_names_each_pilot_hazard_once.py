@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.unit._bst_env import bst_env
 from tools import bga_doctor
 from tools import jobserver_preflight as pre
 
@@ -292,10 +293,11 @@ def test_every_row_the_findings_name_is_still_open_in_the_readme():
     not (shutil.which("bst") and shutil.which("bwrap")),
     reason="the preflight's live bst show needs bst, bwrap and buildstream-plugins",
 )
-def test_a_live_bst_show_over_stock_make_autotools_and_cmake_reads_clean():
-    checks = pre.preflight(
-        str(FIXTURES / "clean"), ["bst", "build", "make.bst", "autotools.bst", "cmake.bst"], host=lambda: HOST
-    )
+def test_a_live_bst_show_over_stock_make_autotools_and_cmake_reads_clean(tmp_path):
+    with bst_env(tmp_path / "home"):
+        checks = pre.preflight(
+            str(FIXTURES / "clean"), ["bst", "build", "make.bst", "autotools.bst", "cmake.bst"], host=lambda: HOST
+        )
     if checks[0]["id"] == "jobserver-show" and "plugin" in checks[0]["summary"].lower():
         pytest.skip("the preflight's live bst show needs bst, bwrap and buildstream-plugins")
     assert [c for c in checks[:-1] if c["status"] in ("fail", "warn")] == []

@@ -362,7 +362,8 @@ def _books_note(stop: CaptureInterrupted, output: str) -> str:
     fault = stop.fault
     if fault is not None:
         note += (
-            f" The OS refused {fault.filename or 'a teardown write'}: {fault.strerror or fault} (errno {fault.errno})."
+            f" The OS refused {fault.filename or 'a teardown write'}: {fault.strerror or fault} (errno {fault.errno});"
+            " that book is short or absent."
         )
     return note
 
@@ -407,6 +408,17 @@ def _sigterm_is_an_interrupt(run):
             _signal.signal(_signal.SIGTERM, previous)
 
     return wrapped
+
+
+@contextlib.contextmanager
+def _naming(target: str):
+    """An OSError out of a teardown write names the file it was writing: a kernel ENOSPC carries no filename."""
+    try:
+        yield
+    except OSError as error:
+        if error.filename is None:
+            error.filename = target
+        raise
 
 
 @contextlib.contextmanager
@@ -2752,14 +2764,9 @@ def _write_in_place(path: str, row: dict) -> None:
         json.dump(row, handle)
 
 
-def _dump_status(path: str, row: dict) -> None:
-    path = os.path.realpath(path)  # a link is written through, never replaced
-    try:
-        before = os.stat(path)
-    except FileNotFoundError:
-        before = None
-    if before is not None and not (stat.S_ISREG(before.st_mode) and os.access(path, os.W_OK)):
-        return _write_in_place(path, row)  # a device, FIFO or unwritable file: the old write and its refusal
+def _replace_status(path: str, row: dict, before: Optional[os.stat_result]) -> None:
+    if before is not None and before.st_uid == os.geteuid() and not os.access(path, os.W_OK):
+        return _write_in_place(path, row)  # ours and read-only on purpose: refused as the old write was
     umask = os.umask(0)
     os.umask(umask)
     mode = before.st_mode & 0o7777 if before is not None else 0o666 & ~umask
@@ -2775,6 +2782,9 @@ def _dump_status(path: str, row: dict) -> None:
             os.close(fd)
             raise
         with handle:
+            if before is not None:
+                with contextlib.suppress(OSError):
+                    os.fchown(handle.fileno(), before.st_uid, before.st_gid)  # a root capture keeps the user's file
             os.fchmod(handle.fileno(), mode)
             json.dump(row, handle)  # whole JSON or absent: a refused write never leaves half a file
         os.replace(temp, path)
@@ -2785,6 +2795,25 @@ def _dump_status(path: str, row: dict) -> None:
             os.unlink(temp)  # ours alone: mkstemp's name is unique
     if refused:
         _write_in_place(path, row)
+
+
+def _dump_status(path: str, row: dict) -> None:
+    path = os.path.realpath(path)  # a link is written through, never replaced
+    try:
+        before = os.stat(path)
+    except FileNotFoundError:
+        before = None
+    if before is not None and not stat.S_ISREG(before.st_mode):
+        return _write_in_place(path, row)  # a device or FIFO the user named: written, never replaced
+    try:
+        _replace_status(path, row, before)
+    except BaseException as error:
+        if not isinstance(error, PermissionError):
+            with contextlib.suppress(OSError):
+                os.unlink(path)  # a failed dump leaves no file that could pass for this run's
+        if isinstance(error, OSError) and error.filename is None:
+            error.filename = path  # a kernel ENOSPC names nothing
+        raise
 
 
 def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple) -> None:
@@ -3259,13 +3288,17 @@ def run_traced_build(
                 again = not published and progress.raw_log_signals() == signals
                 refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp) if again else refused[0]
             if argv_log_path is not None and os.path.exists(captured_argv):
-                _copy_regular(captured_argv, argv_log_path)
+                with _naming(argv_log_path):
+                    _copy_regular(captured_argv, argv_log_path)
             if diagnostics_path is not None:
                 # Created empty when the shim never ran, deliberately:
                 # zero invocations is this file's most important reading,
                 # and an absent file reads as "the flag did not work".
-                if not (os.path.exists(captured_diagnostics) and _copy_regular(captured_diagnostics, diagnostics_path)):
-                    open(diagnostics_path, "w").close()
+                with _naming(diagnostics_path):
+                    if not (
+                        os.path.exists(captured_diagnostics) and _copy_regular(captured_diagnostics, diagnostics_path)
+                    ):
+                        open(diagnostics_path, "w").close()
                 # UX-148: the per-invocation stderr the shim tee'd. It is
                 # written beside the record *inside the scratch*, which
                 # `capture_scratch` deletes - so without this the files
@@ -3274,17 +3307,21 @@ def run_traced_build(
                 captured_stderr = captured_diagnostics + ".stderr"
                 if os.path.isdir(captured_stderr):
                     target = diagnostics_path + ".stderr"  # a link is copied as a link, never followed
-                    shutil.copytree(
-                        captured_stderr, target, symlinks=True, copy_function=_copy_regular, dirs_exist_ok=True
-                    )
+                    with _naming(target):
+                        shutil.copytree(
+                            captured_stderr, target, symlinks=True, copy_function=_copy_regular, dirs_exist_ok=True
+                        )
             if invocation_log_path is not None and os.path.exists(captured_invocations):
-                _copy_regular(captured_invocations, invocation_log_path)
+                with _naming(invocation_log_path):
+                    _copy_regular(captured_invocations, invocation_log_path)
             if jobserver_ledger_path is not None and os.path.exists(captured_jobserver_ledger):
-                _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
+                with _naming(jobserver_ledger_path):
+                    _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
                 # UX-916: enriched on the way out, not copied - the probe
                 # cache this reads dies with the FIFO.
-                write_decisions_with_sandbox_make(captured_decisions, jobserver_decisions_path, jobserver_fifo)
+                with _naming(jobserver_decisions_path):
+                    write_decisions_with_sandbox_make(captured_decisions, jobserver_decisions_path, jobserver_fifo)
 
         # `UX-378`: the host's own memory, sampled while the build runs.
         # Around the build and nothing else - the census and the shim

@@ -58,7 +58,7 @@ def test_an_interrupt_in_the_stop_and_a_full_disk_name_the_file_and_the_errno(tm
     err = capsys.readouterr().err
     assert "Nothing was captured" not in err, err
     assert str(out) in err and "jobserver_ledger.out" in err and "No space left on device" in err, err
-    assert "errno 28" in err, err
+    assert "errno 28" in err and "that book is short or absent" in err, err
     assert tracer.last_interrupt_status == 130
 
 

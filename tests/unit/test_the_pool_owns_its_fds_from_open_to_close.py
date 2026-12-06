@@ -69,7 +69,7 @@ def refuse_a_dump(monkeypatch, target: str) -> None:
         if where.startswith(target):
             handle.write('{"pool_size"')
             handle.flush()
-            raise OSError(errno.ENOSPC, "No space left on device", where)
+            raise OSError(errno.ENOSPC, "No space left on device")
         return real(row, handle, *args, **kw)
 
     monkeypatch.setattr(tracer.json, "dump", dump)

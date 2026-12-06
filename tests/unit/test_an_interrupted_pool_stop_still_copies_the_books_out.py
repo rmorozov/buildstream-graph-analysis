@@ -127,7 +127,7 @@ def _refuse(tmp_path, monkeypatch, name):
     def refusing(real):
         def call(source, target, *args, **kw):
             if os.path.basename(target) == name:
-                raise OSError(errno.ENOSPC, "No space left on device", target)
+                raise OSError(errno.ENOSPC, "No space left on device")
             return real(source, target, *args, **kw)
 
         return call
@@ -462,3 +462,40 @@ def test_a_status_file_of_another_user_in_a_sticky_directory_is_still_written(wo
     done = _dumped_as_nobody(path)
     assert done.returncode == 0, done.stderr[-400:]
     assert json.load(open(path)) == {"controller_stopped": True}
+
+
+def test_a_failed_dump_leaves_no_file_the_ledger_could_read_as_this_runs(tmp_path, monkeypatch):
+    from tools.jobserver import ledger
+
+    path = tmp_path / "admission_status.json"
+    path.write_text(json.dumps({"pool_size": 8, "wait_total_us": 1, "ranked_grants": 2, "ranking_source": "x"}))
+    refuse_a_dump(monkeypatch, str(path))
+    with pytest.raises(OSError) as raised:
+        _dumped(path)
+    assert raised.value.errno == errno.ENOSPC and raised.value.filename == str(path), "a kernel ENOSPC names nothing"
+    assert not path.exists(), "the previous run's file is not left to read as this run's"
+    assert ledger._admission_pool_block(str(path)) is None
+
+
+def test_a_root_capture_leaves_a_users_status_file_the_users(world_dir):
+    if os.geteuid() != 0:
+        pytest.skip("chown to a second uid needs root")
+    path = os.path.join(world_dir, "status.json")
+    open(path, "w").close()
+    os.chown(path, 65534, 65534)
+    os.chmod(path, 0o644)
+    _dumped(path)
+    assert os.stat(path).st_uid == 65534, "the next capture of that user can still write it"
+    assert json.load(open(path)) == {"controller_stopped": True}
+
+
+def test_a_users_capture_replaces_a_status_file_root_left_in_the_users_directory(world_dir):
+    folder = os.path.join(world_dir, "mine")
+    os.mkdir(folder)
+    os.chown(folder, 65534, 65534)
+    path = os.path.join(folder, "status.json")
+    open(path, "w").close()  # root's, 0644: the user cannot write it, may replace it
+    done = _dumped_as_nobody(path)
+    assert done.returncode == 0, done.stderr[-400:]
+    assert json.load(open(path)) == {"controller_stopped": True}
+    assert os.stat(path).st_uid == 65534

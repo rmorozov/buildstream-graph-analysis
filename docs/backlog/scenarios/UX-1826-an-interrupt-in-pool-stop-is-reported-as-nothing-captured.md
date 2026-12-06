@@ -124,75 +124,70 @@ tracer2.py 100 runs: no "Nothing was captured" where an output directory holds b
 `CaptureInterrupted` carrying the `fault`.
 
 **Restores:** the Decision's Invariant, "from the guard's first line to run_traced_build's return": the scratch's
-removal (`capture_scratch`'s exit) is inside it, and a Ctrl-C there is converted too; and "each status file
-whole JSON or absent" with no target the old write could write now failing.
+removal (`capture_scratch`'s exit) is inside it, a Ctrl-C there converted too; and "each status file whole JSON or
+absent" with no target the old write could write now failing.
 
 ### The gap, measured
 
 `tracer3.py` is `tracer2.py` through `main` (stderr read) with the ENOSPC case: a real SIGINT in the broker's stop,
-a second from a timer thread at 0-4 ms (or none), ENOSPC on the ledger copy in the odd runs.
+a second from a timer thread at 0-4 ms (or none), ENOSPC on the ledger copy in the odd runs. `runs_with_books` 100 in all.
 
 ```text
-$ python3 -I tracer3.py 100 -1 2        # one SIGINT, base d7282925a
-{'main ended with None': 50, 'nothing_was_captured': 50, 'nothing_was_captured_with_books': 50,
- 'runs_with_books': 100, 'main ended with OSError': 50, 'enospc_runs': 50, 'enospc_named': 0}
-$ python3 -I tracer3.py 100 0.004 2     # a second SIGINT 0-4 ms later, base
-{'nothing_was_captured': 70, 'nothing_was_captured_with_books': 70, 'runs_with_books': 100,
- 'main ended with OSError': 26, 'enospc_runs': 50, 'enospc_named': 0}
+$ python3 -I tracer3.py 100 -1 2     # one SIGINT.     base d7282925a: nothing_was_captured 50, enospc_named 0
+                                     #                 this branch:    nothing_was_captured 0,  enospc_named 50 of 50
+$ python3 -I tracer3.py 100 0.004 2  # a second, 0-4 ms. base: nothing_was_captured 70, enospc_named 0
+                                     #                 this branch:    nothing_was_captured 3,  enospc_named 49 of 50
 ```
 
-### After
+The remainder is not in the conversion: 97 of 100 runs saw `CaptureInterrupted` leave `run_traced_build`, the 3
+others were cut after it did (main's handler head, A9); 9 runs ended in main's salvage (A9); the wrapper's handler
+restore is A3. All UX-1931's. The original (round 202) base reading was 941 of 1000.
 
-```text
-$ python3 -I tracer3.py 100 -1 2        # one SIGINT, this branch
-{'main ended with Analyzed': 100, 'runs_with_books': 100, 'enospc_runs': 50, 'enospc_named': 50}
-$ python3 -I tracer3.py 100 0.004 2     # a second SIGINT 0-4 ms later, this branch
-{'main ended with None': 14, 'nothing_was_captured': 3, 'nothing_was_captured_with_books': 3,
- 'runs_with_books': 100, 'main ended with KeyboardInterrupt': 9, 'main ended with Analyzed': 77,
- 'enospc_runs': 50, 'enospc_named': 49}
-```
+### Mutations verified red and reverted (18)
 
-One SIGINT: 0 of 100 say "Nothing was captured", 50 of 50 injected ENOSPC named (file and errno 28), books in
-100 of 100. With a second one: 3 of 100 (was 70), 49 of 50 named (was 0). The remainder is not in the
-conversion: 97 of 100 runs saw `CaptureInterrupted` leave `run_traced_build`, the 3 others were cut after it did
-(main's handler head, A9); the 9 `main ended with KeyboardInterrupt` are main's salvage (A9); the wrapper's handler
-restore is A3. All UX-1931's.
-
-### Mutations verified red and reverted (12)
-
-Guards: the three named files plus `test_a_failing_report_step_still_closes_the_pool_fifos.py`, `-n 2`, 62 tests. The two directory cases run as uid 65534 by `setpriv` and skip without root.
+Guards: the three named files plus `test_a_failing_report_step_still_closes_the_pool_fifos.py`, `-n 2`, 65 tests. The
+directory and owner cases run as uid 65534 by `setpriv` and skip without root.
 
 | # | mutation | reddened |
 |---|---|---|
-| M2 | `interrupted` not set where `halted` catches | main test, walk, lone cases: 7 failed, 55 passed |
-| M3 | status dump written in place | refused-dump and walk cases (half JSON): 8 failed, 54 passed |
-| M4 | `fault` never kept | main test, walk, lone cases: 9 failed, 53 passed |
-| M5 | main's message replaced by the old line | the new file: 3 failed, 59 passed |
-| M6 | the scratch-removal wrapper not converting | the two removal cases and the walk: 5 failed, 27 run (a bare interrupt ends an xdist worker) |
-| M7 | a non-regular status path replaced | the FIFO case: 1 failed, 61 passed |
-| M8 | a symlinked status path replaced | the symlink case: 1 failed, 61 passed |
-| N1 | no in-place fallback when the temp cannot be created (0555 directory) | 1 failed, 61 passed |
-| N2 | no in-place fallback when `os.replace` is refused (sticky directory) | 1 failed, 61 passed |
-| N3 | a fixed `path.<pid>.tmp` with `O_EXCL` (a stale temp) | 1 failed, 61 passed |
-| N4 | the existing mode not given to the temp | 0600, 0640, 0444: 3 failed, 59 passed |
-| N5 | the fd not closed when `fdopen` is interrupted | 1 failed, 61 passed |
+| M2 | `interrupted` not set where `halted` catches | 7 failed |
+| M3 | status dump written in place | 8 failed |
+| M4 | `fault` never kept | 9 failed |
+| M5 | main's message replaced by the old line | 3 failed |
+| M6 | the scratch-removal wrapper not converting | 5 failed (a bare interrupt ends an xdist worker) |
+| M7, M8 | a non-regular, a symlinked status path replaced | 1 failed each |
+| N1, N2 | no in-place fallback: temp not creatable (0555 dir), `os.replace` refused (sticky dir) | 1 failed each |
+| N3, N4, N5 | fixed `O_EXCL` temp; mode not given to the temp; fd not closed on a cut `fdopen` | 1, 3, 1 failed |
+| P1 | a failed dump leaves the previous file | 1 failed, 64 passed |
+| P2, P3 | no filename attached in the dump, in `_naming` (copies) | 8, 6 failed |
+| P4 | the temp does not take the file's owner | 1 failed, 64 passed |
+| P5 | `os.access` routes to the in-place write again | 1 failed, 64 passed |
+| P6 | the note does not say which book is short | 1 failed, 64 passed |
 
 The Decision's "outer check back to `if not interrupted`" is now the code (the wrapper converts), so it is M6. The
 walk draws each seed's line from that write's own dry run: a line past a shortened teardown lands in A3's restore.
 
+### Review fixes (breaker's code pass)
+
+- **Restores:** "whole JSON or absent" against a stale file. A dump that fails, except for a permission refusal,
+  unlinks the target: base truncated it, so the ledger's `_admission_pool_block` never read the previous run's as this
+  one's (the fix reads `None`, P1).
+- **Restores:** no target the old write could write now fails. The in-place route is only for a file we own that is
+  read-only on purpose; any other regular file goes through a same-directory temp, which takes its owner (`fchown`,
+  best effort) and mode, so a root capture leaves a user's file the user's and a user replaces what root left (P4, P5).
+- **Restores:** the fault names its file. A kernel ENOSPC carries no filename; the dump and each small copy attach the
+  target (`_naming`), the guards raise filename-less errors, and the note says that book is short or absent (P2, P3, P6).
+- **Residual:** a hard-linked status file is split by `os.replace`: the other names keep the old inode.
+
 ### Deviation from the Required Fix
 
 Four. (1) The pool-fd walk and `test_a_failing_report_step_still_closes_the_pool_fifos.py` passed `/dev/full` as a
-status path; the first `os.replace` dump replaced the device node on this container, so both inject ENOSPC through
-`refuse_a_dump`, and no test names a device as a status path now. (2) `_write_pool_status` resolves the path (`realpath`): a symlink is written through and kept; an existing
-non-regular target (device, FIFO) or a regular file we may not write (`os.access`) gets the old in-place write, never a
-replace, so a refusal is the old one; otherwise a `mkstemp` temp in the same directory (unique, unlinked only by us)
-takes the existing mode (`fchmod`; a new file the umask's) and `os.replace`s it, falling back to the in-place write on
-EACCES/EPERM from creating the temp or replacing; the fd is closed on every path. The in-place fallback is the old truncating write, so there an ENOSPC can still leave partial JSON (verifier, 0555 directory). (3) The pool-fd walk's interrupt
-cases expect `CaptureInterrupted` (all but `start_interrupt`, cut before the guard). (4) The conversion moved to a
-context manager around `capture_scratch` (`torn`, `fault` and `refused` hoisted above it). Grown by `dev_sizes.py
---adopt --force`: `tools/bst_native_build_tracer.py` file_lines and longest_function.
+status path, and the first `os.replace` dump replaced the device node on this container; both inject ENOSPC through
+`refuse_a_dump`. (2) `_dump_status` resolves the path (`realpath`: a link is written through and kept); a device or
+FIFO is written in place; else a `mkstemp` temp in the same directory, mode kept, `os.replace`d, with the in-place write
+on EACCES/EPERM (that write is the old truncating one, so an ENOSPC there can still leave partial JSON). (3) The
+pool-fd walk's interrupt cases expect `CaptureInterrupted` (all but `start_interrupt`, cut before the guard). (4) The
+conversion is a context manager around `capture_scratch`. Grown by `dev_sizes.py --adopt --force`: the tracer's file_lines.
 
-`make lint` clean. The 217 touching files plus the 2 new, before the follow-up: 5939 passed, 19 failed: 6 need a
-real `/dev/full` (the container's is a regular file), 13 are selector and document checks, 4 read failing on files
-this copy lacks (`ci_reference.json`, `touch_map.json`, `mutation.md`), the rest not re-run at the base.
+`make lint` clean. The 217 touching files plus the 2 new, at the first commit: 5939 passed, 19 failed: 6 need a real
+`/dev/full`, 13 are selector and document checks or read files this copy lacks, the rest not re-run at the base.

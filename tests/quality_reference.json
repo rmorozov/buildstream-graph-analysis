@@ -112,7 +112,7 @@
     "tools/bst_checkout_cost.py": {"duplicate_blocks": 1, "file_lines": 246, "longest_function": 44},
     "tools/bst_extract_run.py": {"duplicate_blocks": 8, "file_lines": 1293, "longest_function": 398},
     "tools/bst_log_to_chrome_trace.py": {"duplicate_blocks": 0, "file_lines": 946, "longest_function": 133},
-    "tools/bst_native_build_tracer.py": {"duplicate_blocks": 5, "file_lines": 12223, "longest_function": 631},
+    "tools/bst_native_build_tracer.py": {"duplicate_blocks": 5, "file_lines": 12260, "longest_function": 631},
     "tools/bst_rebuild_set.py": {"duplicate_blocks": 0, "file_lines": 148, "longest_function": 35},
     "tools/bst_run_context.py": {"duplicate_blocks": 7, "file_lines": 269, "longest_function": 92},
     "tools/bst_run_wrapped.py": {"duplicate_blocks": 1, "file_lines": 591, "longest_function": 93},

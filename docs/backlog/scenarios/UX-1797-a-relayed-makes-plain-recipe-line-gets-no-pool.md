@@ -59,9 +59,14 @@ Proof:     "a token left?" -> `r.held`, its own counter; one thread, signals onl
            nothing; the pipe dies with its last holder. "does this make read a fifo auth?" -> the one check on the
            `$real` the relay execs; a swap in between exits 2, never uncapped.
 Split:     one track, opus medium, after the UX-1850 track (both write `bga_run_make` and the relay walk)
-Question:  none. Residuals: a descendant that closes inherited fds or has no /proc runs -j1 (width loss, not a hang);
-           a process reusing fd N points the auth at that file (the bga client checks dev:ino, make does not); `+` lines
-           get fifo: instead of R,W (already so under UX-1862); fd N open in every descendant (its bytes are copies).
+Question:  none. Residuals (pass 2): an unwrapped make < 4.4 by absolute path under a relayed 4.4 make stops
+           on the fifo auth, rc 2 (UX-1856's class; UX-1930 names it); a process that reuses fd N for a file gets
+           make running past N and `+` bytes written into that file; after a SIGKILLed relay up to N-1 copies run
+           past the pool until the last holder of N exits; every recipe inherits fd N (fd-leak checkers); a
+           descendant that drops N or has no /proc runs -j1 (width loss, not a hang).
+Amended:   the client compares dev:ino with BGA_TOKEN_RELAY only for `fifo:/proc/self/fd/` auths; any F_DUPFD errno
+           (EMFILE, EINVAL at RLIMIT_NOFILE <= 700) falls back to the pair with strerror on stderr; token_fault.SYSCALLS
+           gains fcntl (72); the late-make guard case asserts peak <= the pool.
 ```
 
 ## Attacks
@@ -85,6 +90,23 @@ Each line is transition · fault · what must hold, and an input the first guard
 12. Guard hygiene · "no bga-relay.* left" on a private TMPDIR per test.
 
 The architect's revision drops the file: the sub-pool is offered as `fifo:/proc/self/fd/N`, an fd every descendant inherits (1-4, 6 have no file to break; 5 the dup step; 7 a stated width loss; 8-12 kept as inputs).
+
+### Pass 2, on the revised Decision (`fifo:/proc/self/fd/N`)
+
+new Highs: 0. The mechanism works with real make 4.4.1 (4 jobs; make opens the path O_RDONLY then O_WRONLY and never closes N; nested relays take 701; works under hidepid=invisible,subset=pid and in dash). P1-P9 in /tmp/brk208-relay/NOTES.md.
+
+1. Medium · new: a relayed make 4.4 runs an unwrapped make < 4.4 by absolute path · make 4.3 stops on `fifo:/proc/self/fd/700` (rc 2) where the base's R,W gave -j1 rc 0 · a stated residual of UX-1856's class; UX-1930's preflight names an absolute-path make.
+2. Medium · new: fd N reused by a regular file (`exec 700<>file`) in a process holding the auth · make checks no S_ISFIFO: 4 jobs with no pool, `+++` written over the file · stated residual: peak > N and a write into that file.
+3. Medium · new reach: SIGKILLed relay, or a copy written back after its exit drain · copies stay in a pipe every holder of N keeps alive; a late setsid make ran 4 jobs · bound: at most N-1 copies past the pool until the last holder of N exits; the late-make guard asserts the peak.
+4. Low: the client's dev:ino compare with BGA_TOKEN_RELAY under a make-minted pool or an attach relay · compare only for `fifo:/proc/self/fd/` auths.
+5. Low: RLIMIT_NOFILE <= 700 gives EINVAL, not EMFILE · any errno falls back to the pair; the line prints strerror.
+6. Low: every recipe inherits fd N · fd-leak checkers (valgrind --track-fds) may red; stated.
+7. Low: a descendant dropping N (close_fds, sudo, chroot/bwrap without /proc) · ENOENT, -j1 warning, rc 0 (as decided).
+8. Low: `token_fault.SYSCALLS` has no fcntl (72) · add it so "dup subpool" can be faulted.
+9. Low, pre-existing class: jsgate's 900 floor reached only 200 relays deep.
+10. Carried from pass 1: 8 (probe once), 9 (`$real` swapped, 4.4 without fifo), 10 (old fifo-blind clients on `+` lines, suspect), 11 (auth spellings).
+
+The session's answer, no third revision (0 Highs): 1, 2, 3, 6, 7 are stated residuals in the Decision; 3's peak, 4, 5, 8 are folded into Guard, Proof and Files.
 
 ## Required Fix
 

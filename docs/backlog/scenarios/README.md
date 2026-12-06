@@ -166,6 +166,9 @@ task file, which is the only place it ever lived twice.
 | UX-1933 | [a relay whose ledger write hits ENOSPC drops the build to width 1 and says nothing](UX-1933-a-relays-ledger-refusal-drops-make-to-width-one-silently.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1934 | [the frozen escape classifier reads a seven-digit make width as no escape, and no twin fixture notices](UX-1934-the-frozen-escape-classifier-reads-a-wide-make-as-no-escape.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1935 | [a status dump on a nearly full disk can fail where the old write fit, and a later dump still leaves the last run's file](UX-1935-a-status-dump-on-a-full-disk-still-leaves-the-last-runs-file.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-1936 | [under a cgroup cpu quota the pool's capacity comes from the quota but busy is read over the whole affinity set, so foreign load the quota never charges starves the pool to its floor](UX-1936-under-a-cgroup-cpu-quota-the-pools-capacity-is-the-quota-but-busy-is-read-over-the-affinity-set.md) | capture | Medium | R1 | 🔴 Not Started |
+| UX-1937 | [the pool's capacity is resolved once at start, while the busy set follows the live affinity](UX-1937-the-pools-capacity-is-resolved-once-at-start.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-1938 | [an affinity that changes on every tick makes every busy read None, and tick() then skips the PSI withdrawals too](UX-1938-an-affinity-that-changes-every-tick-makes-every-busy-read-none-and-tick-skips-the-psi-withdrawals.md) | capture | Low | R1 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

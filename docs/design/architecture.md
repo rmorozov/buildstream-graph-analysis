@@ -428,6 +428,15 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
+Updated 2026-12-06 (after `UX-1936`), covering two changes to this
+document, the second this entry itself. The first landed with `UX-1930`
+(4e4df9d11), ahead of that row's first commit. The `bga doctor` row and its
+`tools/bga_doctor.py` line name `--jobserver`, which reads the project's
+command text through one `bst show` and the host (`tools/jobserver_preflight.py`,
+`UX-1930`); no contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **29 emitted ids**.
+
 Updated 2026-12-06 (after `UX-1854`), covering two changes to this
 document, the second this entry itself. The `bga capture` row names
 `tools/jobserver/client/jsgate.c`, the preload that feeds a pool a make mints

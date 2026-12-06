@@ -24,7 +24,7 @@ A make whose relay does not answer finishes within a bounded wait and says so on
 
 ## Out of Scope
 
-A relay that dies (`UX-1857` covers it); the relay's own vault books.
+A relay that dies (`UX-1857` covers it); the relay's own vault books; its late give-back once resumed (`UX-1911`).
 
 ## Acceptance Test
 

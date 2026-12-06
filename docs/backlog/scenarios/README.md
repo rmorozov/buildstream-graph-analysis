@@ -89,6 +89,8 @@ task file, which is the only place it ever lived twice.
 | UX-1856 | [the jobserver loads the gate, and the classifier reads an attached relay as inside the pool](UX-1856-the-jobserver-loads-the-gate-and-the-classifier-reads-an-attached-relay-as-inside-the-pool.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-1858 | [the gate's win, read as cores busy and peak](UX-1858-the-gates-win-read-as-cores-busy-and-peak.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-1859 | [the make wrapper stops rewriting (GNU)MAKEFLAGS values](UX-1859-the-make-wrapper-stops-rewriting-makeflags-values.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1910 | [an attached relay returns its tokens while orphaned jobs still run on their copies](UX-1910-an-attached-relay-returns-its-tokens-while-orphans-run-on-copies.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1911 | [a relay stopped across its make's death gives its tokens back after the outer pool's refill](UX-1911-a-stopped-relay-gives-its-tokens-back-after-the-pools-refill.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1860 | [a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes](UX-1860-a-process-that-leaves-by-exit-writes-no-end.md) | capture | Medium | R1, R2 | 🔴 Not Started |
 | UX-1861 | [a wrapper's record never closes once it execs the static `bga-token`](UX-1861-a-wrappers-record-never-closes-once-it-execs-bga-token.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1864 | [a reused reaper pid merges two processes into one record](UX-1864-a-reused-reaper-pid-merges-two-processes-into-one-record.md) | capture | Low | R1 | 🔴 Not Started |

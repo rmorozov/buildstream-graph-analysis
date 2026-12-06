@@ -6,12 +6,16 @@ assigned the lane (PR #392). Five rows were closed by their own commits and are 
 answered in its own commit. The steward's breaker pass 4 on `03327d6b` (2026-12-06) found two High regressions in the
 rewrite, so `_common.sh` and its tests went back to main `b05a49b2`. The rows it closed are open again, with a note
 naming `03327d6b` as their record, and the rewrite is `UX-1851`. The escape classifier (`jobs_word`, its Codex fixes)
-stayed. The sections below describe the rewrite as measured at `03327d6b`.
+stayed. The sections below describe the rewrite as measured at `03327d6b`. The steward's breaker brk392f on `a5bdbe9d`
+(2026-12-06) found the classifier's UNREAD rule named no command-line MAKEFLAGS width (C1, C1b) and UX-1852's fix
+peaked 8 under 4 (E1, X1); both went back to main's behaviour, UX-1852 is open again with the attempt noted, and the
+classifier's 4.2.1 false rows are `UX-1913`. `make push-check`'s touching selector does not pick
+`test_no_round_number_is_in_code.py` for a `pool_escapes.py` diff, so a round number in its comments reds only on CI.
 
 ```text
 closed        UX-1845 (the classifier)
 reopened      UX-1710 UX-1711 UX-1712 UX-1713 UX-1714 UX-1847 (the wrapper rewrite, UX-1851)
-filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1848 UX-1849 UX-1850 UX-1851 UX-1852; UX-1790..UX-1795, a review pass
+filed         UX-1840 UX-1841 UX-1842 UX-1843 UX-1844 UX-1846 UX-1848 UX-1849 UX-1850 UX-1851 UX-1852 UX-1913; UX-1790..UX-1795, a review pass
 reverted      UX-1852's substitute-in-place (E1, X1: sibling sub-makes peak 8 under a pool of 4) and UX-1845's command-line rule (C1)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```

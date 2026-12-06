@@ -28,3 +28,10 @@ The GNUMAKEFLAGS spelling, which main does not read (`UX-1851`).
 ## Acceptance Test
 
 `'MAKEFLAGS=$(J) -j8' J=-n` under a pool of 4: no recipe runs, rc 0. Mutation: the fix undone (red).
+
+## A first attempt, reverted
+
+Keeping the first word as written and an emptied append as `MAKEFLAGS+=-` failed brk392f (a5bdbe9d): 4.3 re-applies
+its inherited `-j4` past `+=-` (E1, two sibling sub-makes peak 8 under 4), and `$(E) kj8 -j3` written as
+`$(E) kj8 -` reads `-kj8` once expanded (X1, peak 8). A fix keeps main's drop of an emptied append and never lets a
+switch word become first.

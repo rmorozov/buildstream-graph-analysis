@@ -8,7 +8,8 @@ The gate (`make push-check`) and the push are the session's; this document is wr
 ```text
 closed        UX-1814 UX-1864 UX-1865 UX-1861 (four rows; moved in closed/0013.md)
 reopened      UX-1860 (taken out after breaker pass 2, back to the architect; Not Started)
-filed         UX-1950 UX-1951 UX-1952 UX-1953 (round-210 residuals)
+filed         UX-1950 UX-1951 UX-1952 UX-1953 (round-210 residuals); UX-1955 UX-1956 (brk401)
+breaker fix   UX-1954 (brk401, closed)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -49,6 +50,13 @@ the spine's, reproduced) and 9 Medium, and the Decisions were amended before any
 `UX-1951` (a wrapper's zero-second `--help` probe counts as a work process), `UX-1952` (a wrapped lld that leaves
 by `_exit` keeps no exit status), `UX-1953` (the namespace guards skip on a runner that refuses `unshare`, with
 nothing said). `UX-1860` remains open for Ruslan's decision on unwrapped links.
+
+## After the steward's breaker on #401
+
+`brk401` on `89c1c55a`: `UX-1954` (Medium, a waitid-refusing filter hung `reap()`) fixed by a `waitpid` fallback,
+guard `test_a_refused_waitid_reaps_by_wait4.py`, 8 red under the fallback removed; `UX-1955` and `UX-1956` (Lows,
+getppid and close under KILL filters) filed. The finding on the hook's destructor under a self-installed filter is
+`UX-1860`'s, won't-fix. The session made the fix without a track; its time is in the session row.
 
 ## Deviations
 

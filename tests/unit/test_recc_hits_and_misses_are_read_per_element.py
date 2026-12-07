@@ -601,3 +601,25 @@ def test_a_400_digit_counter_is_one_unparsed_line_and_the_copy_out_completes(tmp
     hostile, whole = recc_cost.read_sidecar(target)
     assert (hostile["nonce"], hostile["hits"], hostile["misses"], hostile["unparsed_lines"]) == ("1-1", 0, 1, 1)
     assert (whole["nonce"], whole["hits"]) == ("2-2", 1)
+
+
+@pytest.mark.parametrize("error", [OverflowError("inf"), ValueError("bad"), ArithmeticError("x")])
+def test_a_sidecar_error_of_any_parse_kind_costs_the_metrics_half_not_the_copy_out(tmp_path, monkeypatch, error):
+    """UX-1978: only OSError was suppressed, so a parse error ended a good build in a traceback."""
+    captured = tmp_path / "captured.jsonl"
+    captured.write_text('{"id": 1}\n')
+
+    def broken(*args):
+        raise error
+
+    monkeypatch.setattr(recc_cost, "write_sidecar", broken)
+    target = str(tmp_path / "invocations.jsonl")
+    tracer._copy_invocation_log(str(tmp_path), str(captured), target)
+    assert open(target).read() == '{"id": 1}\n'
+
+
+def test_a_teardown_error_that_is_not_an_oserror_names_its_file():
+    """UX-1978: `_naming` filled `filename` for OSError only; any other error left teardown's file unnamed."""
+    with pytest.raises(RuntimeError) as raised, tracer._naming("/run/x.jsonl"):
+        raise RuntimeError("boom")
+    assert "while writing /run/x.jsonl" in (raised.value.__notes__ or [])

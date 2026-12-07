@@ -172,6 +172,9 @@ task file, which is the only place it ever lived twice.
 | UX-1936 | [under a cgroup cpu quota the pool's capacity comes from the quota but busy is read over the whole affinity set, so foreign load the quota never charges starves the pool to its floor](UX-1936-under-a-cgroup-cpu-quota-the-pools-capacity-is-the-quota-but-busy-is-read-over-the-affinity-set.md) | capture | Medium | R1 | 🔴 Not Started |
 | UX-1937 | [the pool's capacity is resolved once at start, while the busy set follows the live affinity](UX-1937-the-pools-capacity-is-resolved-once-at-start.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1938 | [an affinity that changes on every tick makes every busy read None, and tick() then skips the PSI withdrawals too](UX-1938-an-affinity-that-changes-every-tick-makes-every-busy-read-none-and-tick-skips-the-psi-withdrawals.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-1942 | [a relay under a hard fd limit of 700 or less says plain lines run at width 1 while they run wide, and the doctor reads ready](UX-1942-a-relay-under-a-hard-fd-limit-of-700-or-less-says-width-one-while-plain-lines-run-wide.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-1943 | [a status path linked to /dev/stdout makes the status dump raise where the old write went into the pipe](UX-1943-a-status-path-linked-to-dev-stdout-makes-the-dump-raise.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-1944 | [the doctor reads `--max-jobs 64` but not `--max-jobs=64`](UX-1944-the-doctor-reads-max-jobs-with-a-space-but-not-with-an-equals-sign.md) | capture | Low | R1 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

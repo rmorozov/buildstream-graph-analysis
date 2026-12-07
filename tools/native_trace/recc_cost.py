@@ -114,7 +114,7 @@ def _parse_line(line: str, out: dict) -> None:
             out["unparsed_lines"] += 1  # a torn line, or text no metric begins
             return
         key = _COUNTERS.get(found.group("name"))
-        whole = found.group("value").split(".", 1)[0].lstrip("-")
+        whole = found.group("value").split(".", 1)[0].lstrip("-").lstrip("0") or "0"  # UX-1992: significant digits
         if len(whole) > len(str(MAX_VALUE)) or int(whole) > MAX_VALUE:  # UX-1985: the text, never its rounded float
             out["unparsed_lines"] += 1
         elif key in ("hits", "misses", "compiler_deps_ms"):

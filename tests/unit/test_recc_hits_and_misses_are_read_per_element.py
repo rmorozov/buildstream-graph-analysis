@@ -698,3 +698,9 @@ def test_a_file_no_recc_counter_parsed_from_is_no_row_so_it_reads_missing(tmp_pa
     assert [sorted(row) for row in recc_cost.read_sidecar(inv)] == [
         ["compiler_deps_ms", "execute_local", "execute_remote", "hits", "misses", "nonce", "unparsed_lines"]
     ]
+
+
+def test_a_zero_padded_counter_is_read_by_its_significant_digits():
+    """UX-1992 (brk400c): UX-1985's bound measured the text, so a counter of 1 padded to 21 digits was unparsed."""
+    got = recc_cost.parse_statsd(["recc.action_cache_hit:" + "0" * 20 + "1|c", "recc.action_cache_miss:000|c"])
+    assert (got["hits"], got["misses"], got["unparsed_lines"]) == (1, 0, 0)

@@ -604,7 +604,9 @@ def test_a_400_digit_counter_is_one_unparsed_line_and_the_copy_out_completes(tmp
     assert (whole["nonce"], whole["hits"]) == ("2-2", 1)
 
 
-@pytest.mark.parametrize("error", [OverflowError("inf"), ValueError("bad"), ArithmeticError("x")])
+@pytest.mark.parametrize(
+    "error", [OverflowError("inf"), ValueError("bad"), ArithmeticError("x"), MemoryError(), RecursionError()]
+)
 def test_a_sidecar_error_of_any_parse_kind_costs_the_metrics_half_not_the_copy_out(tmp_path, monkeypatch, error):
     """UX-1978: only OSError was suppressed, so a parse error ended a good build in a traceback."""
     captured = tmp_path / "captured.jsonl"
@@ -647,3 +649,31 @@ def test_an_empty_statsd_file_is_no_row_so_the_element_reads_missing_not_zeros(t
     inv = _invocation(tmp_path)
     assert recc_cost.write_sidecar(str(bind), inv, tracer.regular_file) == 1
     assert [row["nonce"] for row in recc_cost.read_sidecar(inv)] == ["2-2"]
+
+
+def test_an_interrupt_in_the_sidecar_still_leaves_the_copy_out(tmp_path, monkeypatch):
+    """UX-1984: the metrics half suppresses Exception, never BaseException, so an interrupt stays one."""
+
+    def cut(*args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(recc_cost, "write_sidecar", cut)
+    with pytest.raises(KeyboardInterrupt):
+        tracer._copy_invocation_log(str(tmp_path), str(tmp_path / "absent.jsonl"), str(tmp_path / "inv.jsonl"))
+
+
+def test_a_file_of_short_lines_is_parsed_in_memory_bounded_by_a_line_not_the_file(tmp_path):
+    """UX-1984: splitlines made one object a line, 517 MiB peak for 16 MiB of `1\\n` (brk400b q5); a line at a time."""
+    import tracemalloc
+
+    bind = tmp_path / "bind"
+    bind.mkdir()
+    (bind / "recc-1-1.statsd").write_text("1\n" * 131072)
+    inv = _invocation(tmp_path)
+    tracemalloc.start()
+    try:
+        recc_cost.write_sidecar(str(bind), inv, tracer.regular_file)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1 << 20, peak  # the whole-file read held 256 KiB of text and 131,072 line objects

@@ -134,6 +134,22 @@ def sidecar_path(invocation_log_path: str) -> str:
     return invocation_log_path + SIDECAR_SUFFIX
 
 
+def _bounded_lines(handle, read: dict):
+    """UX-1984: a file's lines, streamed, none held past `MAX_LINE + 1` chars, the file to `MAX_STATSD_CHARS`."""
+    while read["chars"] < MAX_STATSD_CHARS:
+        piece = handle.readline(MAX_LINE + 1)
+        if not piece:
+            return
+        read["chars"] += len(piece)
+        yield piece  # a piece over MAX_LINE is one unparsed line; the rest of its line is drained below
+        while len(piece) > MAX_LINE and not piece.endswith("\n") and read["chars"] < MAX_STATSD_CHARS:
+            piece = handle.readline(MAX_LINE + 1)
+            read["chars"] += len(piece)
+            if not piece:
+                return
+    read["cut"] = bool(handle.read(1))
+
+
 def write_sidecar(bind_dir: str, invocation_log_path: str, opener) -> int:
     """The bind dir's `recc-<nonce>.statsd` files, parsed, one JSON row each, beside the copied invocation log.
 
@@ -143,16 +159,15 @@ def write_sidecar(bind_dir: str, invocation_log_path: str, opener) -> int:
         found = _NONCE.match(os.path.basename(path))
         if found is None:
             continue
+        read = {"chars": 0, "cut": False}
         try:  # the sandbox owns this directory: a link or a FIFO in a file's place is skipped, never followed or awaited
             with open(path, encoding="utf-8", errors="replace", opener=opener) as handle:
-                text = handle.read(MAX_STATSD_CHARS + 1)
+                row = {"nonce": found.group(1), **parse_statsd(_bounded_lines(handle, read))}
         except OSError:
             continue
-        if not text:
+        if not read["chars"]:
             continue  # UX-1979: the shim creates the file; empty means recc wrote nothing, read as missing, never zeros
-        cut = len(text) > MAX_STATSD_CHARS
-        row = {"nonce": found.group(1), **parse_statsd(text[:MAX_STATSD_CHARS].splitlines(True))}
-        if cut:
+        if read["cut"]:
             row["unparsed_lines"] += 1
             row["read_cut"] = True
         rows.append(row)

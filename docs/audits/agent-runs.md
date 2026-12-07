@@ -1337,6 +1337,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 209 | breaker | opus-5-5 | lane head code passes 1 and 2 | 294k | 94 | 22.1 m | $4.58 | 0 Highs both; 1826 fixed; UX-1932/1933/1935 filed | pass 2 rebuilt the tmpfs mounts |
 | 209 | session | opus-5-5 | UX-1797, UX-1826, UX-1850, UX-1930 the pilot readiness lane, written by the session | 331k | 161 | 141.7 m | $12.03 | four rows closed; UX-1825 deferred to UX-1931; six filed | no paired reading; a UX-1826 test replaced the container's /dev/full node, restore refused |
 | 208 | session | opus-5-5 | #400 steward pass: UX-1977..UX-1979 fixed, UX-1980..UX-1982 filed | 171k | 84 | 42.7 m | $4.76 | 5 patches to the steward on 8766f8d6; Codex's two #400 P2s answered by UX-1972 and UX-1973 | a push-check started before the last commits read a tree being mutated; killed and re-run on the series |
+| 208 | session | opus-5-5 | #400 second steward pass: UX-1983..UX-1986 fixed, UX-1987..UX-1988 filed | 47k | 42 | 17.3 m | $2.76 | 8 patches to the steward on 0b57f2dd (Codex P2 and brk400b's five) | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1349,7 +1350,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand three hundred and fifteen rows already say: a researcher that reads a document
+What the one thousand three hundred and sixteen rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

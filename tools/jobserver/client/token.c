@@ -323,8 +323,22 @@ static pid_t reap(pid_t who, int options, int *status)
 {
     siginfo_t si;
     memset(&si, 0, sizeof si);
-    if (waitid(who ? P_PID : P_ALL, (id_t)who, &si, WEXITED | WNOWAIT | options) != 0)
-        return -1;
+    if (waitid(who ? P_PID : P_ALL, (id_t)who, &si, WEXITED | WNOWAIT | options) != 0) {
+        if (errno != EPERM && errno != ENOSYS)
+            return -1;
+        pid_t done; /* a filter refuses waitid: reap by wait4 as before UX-1864, the END with no start */
+        while ((done = waitpid(who ? who : -1, status, options)) < 0 && errno == EINTR)
+            ;
+        if (done > 0) {
+            char how[32];
+            if (WIFSIGNALED(*status))
+                snprintf(how, sizeof how, "signal:%d", WTERMSIG(*status));
+            else
+                snprintf(how, sizeof how, "%d", WIFEXITED(*status) ? WEXITSTATUS(*status) : -1);
+            trace_end(done, getpid(), 0, "reap", how);
+        }
+        return done;
+    }
     if (si.si_pid == 0)
         return 0;
     const char *log = getenv("BST_TRACE_LOG");

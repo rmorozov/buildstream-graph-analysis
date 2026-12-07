@@ -677,3 +677,10 @@ def test_a_file_of_short_lines_is_parsed_in_memory_bounded_by_a_line_not_the_fil
     finally:
         tracemalloc.stop()
     assert peak < 1 << 20, peak  # the whole-file read held 256 KiB of text and 131,072 line objects
+
+
+def test_a_counter_one_past_two_to_the_53_is_unparsed_though_its_float_rounds_back():
+    """UX-1985: `float("9007199254740993")` is 2**53, so a float bound read it as in range (brk400b finding 5)."""
+    at, past = (recc_cost.parse_statsd([f"recc.action_cache_hit:{v}|c"]) for v in (2**53, 2**53 + 1))
+    assert (at["hits"], at["unparsed_lines"]) == (2**53, 0)
+    assert (past["hits"], past["unparsed_lines"]) == (0, 1)

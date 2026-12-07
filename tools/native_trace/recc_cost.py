@@ -112,11 +112,11 @@ def _parse_line(line: str, out: dict) -> None:
             out["unparsed_lines"] += 1  # a torn line, or text no metric begins
             return
         key = _COUNTERS.get(found.group("name"))
-        value = float(found.group("value"))
-        if not abs(value) <= MAX_VALUE:  # 309 digits or more float to inf
+        whole = found.group("value").split(".", 1)[0].lstrip("-")
+        if len(whole) > len(str(MAX_VALUE)) or int(whole) > MAX_VALUE:  # UX-1985: the text, never its rounded float
             out["unparsed_lines"] += 1
         elif key in ("hits", "misses", "compiler_deps_ms"):
-            out[key] += int(value)
+            out[key] += int(float(found.group("value")))
         elif key:
             out[key] += 1
         line = line[: found.start()]  # what is left is a cut block glued to this one: its own line, whole or torn

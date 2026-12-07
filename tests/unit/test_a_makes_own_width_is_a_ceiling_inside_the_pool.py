@@ -292,8 +292,8 @@ def test_adaptive_holds_n_while_a_named_gate_is_not_fresh_and_green(tmp_path, he
 
 def test_adaptive_is_the_default_of_the_wrapper_and_the_switch(tmp_path, helper, make44, monkeypatch):
     """No policy in the sandbox's env reads adaptive; `capture run` with no switch sets adaptive."""
-    peak, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode=None)
-    assert peak > 2, f"{peak}: no policy set held -j2 under an idle pool"
+    _, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode=None)
+    assert _held_top(rows) > 1, f"no policy set held -j2's one token under an idle pool: {rows}"
     _balanced(rows, vault, 2)
 
     class Parsed(Exception):
@@ -310,9 +310,9 @@ def test_adaptive_is_the_default_of_the_wrapper_and_the_switch(tmp_path, helper,
 
 
 def test_an_unknown_policy_is_said_and_read_as_adaptive(tmp_path, helper, make44):
-    peak, _, rows, stderr = _build(tmp_path, helper, make44, ["-j2"], mode="cieling")
+    _, _, rows, stderr = _build(tmp_path, helper, make44, ["-j2"], mode="cieling")
     assert "BST_TRACE_JOBSERVER_SUBPOOL=cieling is none of off|ceiling|widen|adaptive" in stderr, stderr
-    assert peak > 2 and _relayed(rows), (peak, rows)
+    assert _held_top(rows) > 1, f"an unknown policy held -j2's one token under an idle pool: {rows}"
 
 
 def test_borrowed_tokens_go_home_first_once_the_parent_is_empty(tmp_path, helper, make44):

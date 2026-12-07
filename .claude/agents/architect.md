@@ -33,11 +33,14 @@ Fifteen lines at most, in this order:
 Route:     the one chosen, in one sentence
 Rejected:  each alternative, one line with its reason
 Files:     every path the change writes
+Size:      the lines of code it writes, about; dev_track_model.py reads it
 Guard:     the test file and the claim it reads
 Mutation:  the edit that must redden it
 Class:     product | optimization (the cost it cuts, measured) | bookkeeping
 Invariant: what must stay true across processes, and the seeded walk that
            injects faults against it; none when the row shares no state
+Proof:     for each "has X left" or "is this mine" question, the one state
+           that answers it and who can change it; none outside systems code
 Split:     the tracks, if it is more than one, and which may run in parallel
 Question:  only a fork that changes Ruslan's goal; otherwise none
 ```
@@ -68,6 +71,18 @@ A row whose Files, Guard and Mutation you named is a track:
   class; a scenario test catches one window, and rounds 179-180 shipped 13
   race, fault and identity windows past their scenario tests. A named
   invariant makes the `breaker` due.
+- **A systems lane is designed before it is built** (`UX-1904`). A lane
+  whose Files write `tools/jobserver/`, `tools/native_trace/` or the
+  tracer gets one Decision before any implementer runs, with `Proof:`
+  read only from state no other thread can change. The `breaker` then
+  attacks the Decision itself; its list is pasted as `## Attacks` and
+  becomes the first guards. `dev_breaker_due.py --design` refuses a
+  systems row that has neither. Rounds 197-206: the designed lanes
+  (#398, and #380 after its redesign) converged; the patched ones reverted.
+- **You are the fork, not the patch** (`UX-1905`). After two breaker passes
+  that find a new High in code the lane wrote, the lane comes back here.
+  Answer with a different mechanism when the surface has no end (make's
+  grammar went to a gate below make), not a third patch.
 - **Sweep bookkeeping first.** Before shaping a row, check
   `docs/backlog/bookkeeping.md --sweep` (`dev_bookkeeping.py`) - a
   one-line drift belongs there, not a task file (`UX-998`).

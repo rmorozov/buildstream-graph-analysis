@@ -2,10 +2,14 @@
 process is gone, read from `/proc` in its own pid namespace.
 """
 
+import heapq
+import itertools
 import os
+from collections import OrderedDict
+from collections.abc import Iterable
 from typing import Callable, Optional, Union
 
-from ._io import _TAIL_MAX, _json_objects, _landed_rows
+from ._io import _TAIL_MAX, _acquires_landed, _json_objects, _landed_rows
 from ._jsonl import iter_jsonl_rows, regular_file
 
 #: UX-1462 review 2: `_HolderTail` reads a backlog this much at a time, never whole.
@@ -14,6 +18,53 @@ _TAIL_CHUNK = 1 << 18
 
 _ROW_KEEP = 8192  # token.c's ROW_MAX: a whole row, since a relay's rows share their last 64 bytes
 _LINE_MAX = 1 << 20  # UX-1541: a newline-free run past this is one malformed line, dropped, never held
+
+
+class _Open:
+    """UX-1584: one key's open holds `(seq, tokens, tool, element, fifo)` by acquire `element`, each oldest first by
+    `seq`, and their tokens summed - a row costs the holds it closes, never every hold nor every element."""
+
+    __slots__ = ("_count", "_newest", "of", "tokens")
+
+    def __init__(self) -> None:
+        self.of: dict[str, OrderedDict] = {}
+        self.tokens = self._count = 0
+        self._newest: list = []  # `(-seq, element)` of every hold added, a dropped one's popped when it is on top
+
+    def add(self, hold: tuple, oldest: bool = False) -> None:
+        held = self.of.setdefault(hold[3], OrderedDict())
+        held[hold[0]] = hold
+        if oldest:
+            held.move_to_end(hold[0], last=False)
+        self.tokens, self._count = self.tokens + hold[1], self._count + 1
+        heapq.heappush(self._newest, (-hold[0], hold[3]))
+        if len(self._newest) > 2 * self._count + 64:  # dropped holds' entries past half: rebuilt, O(1) amortized
+            self._newest = [(-seq, element) for element, holds in self.of.items() for seq in holds]
+            heapq.heapify(self._newest)
+
+    def drop(self, hold: tuple) -> None:
+        """`hold` itself, never another of its `seq` - a stale copy of a hold a relay release shrank drops nothing."""
+        held = self.of.get(hold[3])
+        if held is None or held.get(hold[0]) != hold:
+            return
+        del held[hold[0]]
+        self.tokens, self._count = self.tokens - hold[1], self._count - 1
+        if not held:
+            del self.of[hold[3]]
+
+    def newest(self) -> tuple:
+        while (hold := self.of.get(self._newest[0][1], {}).get(-self._newest[0][0])) is None:
+            heapq.heappop(self._newest)
+        return hold
+
+    def oldest(self, of: Optional[str] = None) -> Iterable[tuple]:
+        """`of`'s holds oldest first, or every element's merged by `seq`."""
+        if of is not None:
+            return iter(self.of.get(of, {}).values())
+        return heapq.merge(*(held.values() for held in self.of.values()))
+
+    def holds(self) -> list:
+        return list(self.oldest())
 
 
 class _HolderTail:
@@ -27,7 +78,8 @@ class _HolderTail:
     UX-1528: a read that fails answers None, never the tail it read last.
     UX-1533: `holds` keeps each key's open acquires oldest first by `seq`, the
     ledger's acquire rows read through it; a `leaked` or `closed` row closes only
-    those its `seq` reaches, never an acquire read after the audit judged it."""
+    those its `seq` reaches, never an acquire read after the audit judged it.
+    UX-1584: kept per key as an `_Open`, `holds` the lists it reads as."""
 
     def __init__(self, path: str):
         self.path = path
@@ -37,15 +89,22 @@ class _HolderTail:
         self.last_line = b""  # the last row read, up to `_ROW_KEEP` bytes of it, ending at `last_end`
         self.last_end = 0
         self.outstanding: dict[tuple, tuple[str, int, str]] = {}
-        self.holds: dict[tuple, list[tuple[int, int, str, str]]] = {}  # key -> (seq, tokens, tool, element)
+        self._open: dict[tuple, _Open] = {}
         self.acquires = 0
         self.malformed = 0  # UX-1541: lines lost, a run past `_LINE_MAX` among them
         self._dropping = False  # inside a line past `_LINE_MAX`, read up to its newline and dropped
         self.forgotten: dict[tuple, dict] = {}  # UX-1642: per holder, open when a replaced ledger restarted the tail
         self.torn = False  # UX-1536 review: the last read ended inside a line, which a stop's own row would glue
         self.restarts = 0  # UX-1642 review: every start over - a row landed after the last read is lost with it
+        self.acquire_rows = 0  # UX-1643: every `acquire` row parsed since the last start, against its writers' count
+        self.unread = False  # UX-1723: the last refresh read no ledger it could book
+        self.counted = 0  # UX-1665: the most `<ledger>.acquires` ever read, each read before the ledger's
+        self.acquired: dict[tuple, int] = {}  # UX-1663: per acquire `(element, fifo)` (UX-1721), since the last start,
+        self.released: dict[tuple, int] = {}  # the tokens its acquire rows took and its holds released
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
+        self.counted = max(self.counted, _acquires_landed(self.path))
+        self.unread = True
         try:
             with open(self.path, "rb", opener=regular_file) as handle:
                 stat = os.fstat(handle.fileno())  # UX-1646: one look, the identity checked is the one recorded
@@ -61,11 +120,12 @@ class _HolderTail:
                     self.seen = True
                     return None
         except FileNotFoundError:
+            self.unread = self.seen
             return None if self.seen else self.outstanding  # a ledger never written holds no acquire
         except OSError:
             self.seen = True  # a path that failed to open exists: deleted later, it is not a never-written one
             return None
-        self.seen = True
+        self.seen, self.unread = True, False
         return self.outstanding
 
     def _read(self, handle, stat: os.stat_result) -> int:
@@ -86,15 +146,22 @@ class _HolderTail:
 
     def _restart(self) -> None:
         self._forget()
-        self.offset, self.last_line, self.last_end, self.outstanding, self.holds = 0, b"", 0, {}, {}
-        self.acquires, self._dropping = 0, False
+        self.offset, self.last_line, self.last_end, self.outstanding, self._open = 0, b"", 0, {}, {}
+        self.acquires, self.acquire_rows, self._dropping = 0, 0, False
+        self.acquired, self.released = {}, {}  # UX-1663: counted again from the rows of the file read now
+
+    @property
+    def holds(self) -> dict[tuple, list[tuple[int, int, str, str]]]:
+        """Each key's open `(seq, tokens, tool, element, fifo)`, oldest first."""
+        return {key: opened.holds() for key, opened in self._open.items()}
 
     def _state(self) -> tuple:
-        books = (dict(self.outstanding), dict(self.holds), self.acquires)
-        return (self.offset, self.last_line, self.last_end, *books, self.malformed)
+        """What a `_restart` after `_restore` keeps: the holders it forgets, the lines lost (UX-1584: the holds it
+        drops are never copied)."""
+        return dict(self.outstanding), self.malformed, dict(self.acquired), dict(self.released)
 
     def _restore(self, state: tuple) -> None:
-        self.offset, self.last_line, self.last_end, self.outstanding, self.holds, self.acquires, self.malformed = state
+        self.outstanding, self.malformed, self.acquired, self.released = state
 
     def _take(self, carry: list[bytes], chunk: bytes) -> None:
         """Apply the complete rows of `carry` and `chunk`; a half-written last row waits for its newline in `carry`.
@@ -163,21 +230,27 @@ class _HolderTail:
             return
         try:
             event = row["event"]
+            self.acquire_rows += event == "acquire"
             key = _row_key(row)
             relay = "subpool" in row or row.get("tool") == "dtlto"  # UX-1651: one token a row
             tokens = int(row["tokens"]) if event == "acquire" or relay and event == "release" else 0
-            holds = self.holds.get(key, [])
+            opened = self._open.get(key)
             if event == "acquire":
-                hold = (self.acquires + 1, tokens, row["tool"], str(row.get("element") or ""))
+                fifo = str(row.get("fifo") or "")  # UX-1721: the FIFO it read, which places an untagged hold
+                hold = (self.acquires + 1, tokens, row["tool"], str(row.get("element") or ""), fifo)
                 self.acquires += 1
-                self.holds[key] = holds + [hold]  # UX-1552: a reused key keeps its earlier holds, oldest first
-            elif event == "release" and holds:  # a release closes the newest acquire alone
-                self.holds[key] = holds[:-1] if not relay else _less_newest(holds, tokens)  # UX-1543: one token each
-            elif event in ("leaked", "closed") and holds:
-                kept = _closing(holds, row, event)
-                if kept is None:
+                self.acquired[hold[3:5]] = self.acquired.get(hold[3:5], 0) + tokens
+                (opened or self._open.setdefault(key, _Open())).add(hold)  # UX-1552: a reused key keeps its earlier
+            elif event == "release" and opened:  # a release closes the newest acquire alone
+                newest = opened.newest()
+                taken = _less_newest(opened, tokens) if relay else [(newest, newest[1])]  # UX-1543: one token each
+                if not relay:
+                    opened.drop(newest)
+                for hold, held in taken:  # UX-1663: what each element's holds gave back, by the FIFO read (UX-1721)
+                    self.released[hold[3:5]] = self.released.get(hold[3:5], 0) + held
+            elif event in ("leaked", "closed") and opened:
+                if not _closing(opened, row, event):
                     return
-                self.holds[key] = kept
             else:
                 return
             self._sync(key)
@@ -186,26 +259,28 @@ class _HolderTail:
 
     def _sync(self, key: tuple) -> None:
         """`outstanding[key]` from its holds: the newest's tool and element, every open one's tokens."""
-        holds = self.holds.get(key)
-        if not holds:
-            self.holds.pop(key, None)
+        opened = self._open.get(key)
+        if not opened or not opened.of:
+            self._open.pop(key, None)
             self.outstanding.pop(key, None)
             return
-        self.outstanding[key] = (holds[-1][2], sum(hold[1] for hold in holds), holds[-1][3])
+        newest = opened.newest()
+        self.outstanding[key] = (newest[2], opened.tokens, newest[3])
 
     def scopes(self, key: tuple) -> list:
         """UX-1552: the key's holds by acquire `element`, the newest's first - each refunded apart, so one
         sandbox's never rides another's refund (F1), and every dead one is settled (breaker 2)."""
-        holds = self.holds.get(key, [])
-        owners = sorted(
-            dict.fromkeys(hold[3] for hold in holds), key=lambda own: -max(h[0] for h in holds if h[3] == own)
-        )
-        return [[hold for hold in holds if hold[3] == own] for own in owners]
+        opened = self._open.get(key)
+        groups = sorted(opened.of.values(), key=lambda held: -next(reversed(held))) if opened else []
+        return [list(held.values()) for held in groups]
 
     def close(self, key: tuple, holds: list) -> dict:
         """UX-1552: exactly `holds` of `key`, one `element`, closed whether or not their row lands; the row's
         `seq` and `of` - every hold of that element through `seq`, so each reader closes the same ones."""
-        self.holds[key] = [hold for hold in self.holds.get(key, []) if hold not in holds]
+        opened = self._open.get(key)
+        if opened is not None:
+            for hold in holds:
+                opened.drop(hold)
         self._sync(key)
         return {"seq": holds[-1][0], "of": holds[-1][3]}
 
@@ -215,32 +290,37 @@ class _HolderTail:
         groups = self.scopes(key)
         mine = next((group for group in groups if of is None or group[-1][3] == of), [])
         if not mine:
-            self.holds[key] = [(0, owed - landed, tool, "")] if landed < owed else []
+            self._open.pop(key, None)
+            if landed < owed:
+                self._open.setdefault(key, _Open()).add((0, owed - landed, tool, "", ""))
             self._sync(key)
             return {}
         closes = self.close(key, mine)
-        if landed < owed:
-            self.holds[key] = sorted(self.holds.get(key, []) + [(mine[-1][0], owed - landed, tool, mine[-1][3])])
+        if landed < owed:  # the element's every hold closed: the rest owed is its only one
+            self._open.setdefault(key, _Open()).add((mine[-1][0], owed - landed, tool, *mine[-1][3:]))
             self._sync(key)
         return closes
 
 
-def _closing(holds: list, row: dict, event: str) -> Optional[list]:
-    """The holds a `leaked` or `closed` row leaves open; None when it closes none. UX-1552: those of its `of`
+def _closing(opened: _Open, row: dict, event: str) -> bool:
+    """Close the holds a `leaked` or `closed` row names; False when it closes none. UX-1552: those of its `of`
     element (any, on a row without one), oldest first through its `seq`, as many as its `tokens` cover, at
     least one - `ledger._Pairing`'s rule; a `shortfall` closes them all and leaves that much owed (UX-1457)."""
-    bound, of = row.get("seq"), str(row.get("of") or "")
-    scope = [hold for hold in holds if "of" not in row or hold[3] == of]
-    reach = bound if isinstance(bound, int) and not isinstance(bound, bool) else holds[-1][0]
+    bound = row.get("seq")
+    reach = bound if isinstance(bound, int) and not isinstance(bound, bool) else opened.newest()[0]
+    scope = opened.oldest(str(row.get("of") or "") if "of" in row else None)
     short = row.get("shortfall") if event == "leaked" else None
     short = short if isinstance(short, int) and short > 0 else 0
-    closed = [h for h in scope if h[0] <= reach] if short else _covered(scope, reach, row.get("tokens"))
-    if not closed:
-        return None
-    kept = [hold for hold in holds if hold not in closed]
-    if short:
-        kept = sorted(kept + [(closed[-1][0], short, closed[-1][2], closed[-1][3])])
-    return kept
+    closed = (
+        list(itertools.takewhile(lambda h: h[0] <= reach, scope))
+        if short
+        else _covered(scope, reach, row.get("tokens"))
+    )
+    for hold in closed:
+        opened.drop(hold)
+    if closed and short:  # older than every hold its scope keeps: first among its element's
+        opened.add((closed[-1][0], short, *closed[-1][2:]), oldest=True)
+    return bool(closed)
 
 
 def _row_key(row: dict) -> tuple:
@@ -250,7 +330,7 @@ def _row_key(row: dict) -> tuple:
     return (*key, start) if isinstance(start, int) and not isinstance(start, bool) and start > 0 else key
 
 
-def _covered(holds: list, reach: int, tokens: object) -> list:
+def _covered(holds: Iterable, reach: int, tokens: object) -> list:
     """UX-1552: the holds a closing row's `tokens` cover, oldest first through `reach`, at least one -
     `ledger._Pairing`'s rule, so the two readers agree; the rest stay open."""
     left = tokens if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens > 0 else 0
@@ -263,20 +343,29 @@ def _covered(holds: list, reach: int, tokens: object) -> list:
     return taken
 
 
-def _less_newest(holds: list, tokens: int) -> list:
-    """`holds` with `tokens` taken from the newest first."""
-    holds = list(holds)
-    while holds and tokens > 0:
-        seq, held, tool, element = holds.pop()
+def _less_newest(opened: _Open, tokens: int) -> list:
+    """`tokens` taken from `opened`'s newest holds first; each hold touched, with what it gave."""
+    taken = []
+    while opened.of and tokens > 0:
+        seq, held, *rest = newest = opened.newest()
+        opened.drop(newest)
         if held > tokens:
-            holds.append((seq, held - tokens, tool, element))
+            opened.add((seq, held - tokens, *rest))  # its element's newest: back at the end
+        taken.append((newest, min(held, tokens)))
         tokens -= held
-    return holds
+    return taken
 
 
 def _outstanding_wrapper_holders(ledger_path: str) -> dict[tuple, tuple[str, int, str]]:
     """`_HolderTail`'s holders, read once from the start of `ledger_path`."""
     return _HolderTail(ledger_path).refresh() or {}
+
+
+def _erased(holders: _HolderTail, landed: int) -> dict:
+    """UX-1643: `erased`, the `acquire` rows its writers counted (`landed`, read before the tail) that it never
+    parsed - a truncate to the size it had read erases a row and leaves no trace in the file."""
+    erased = max(landed, holders.counted) - holders.acquire_rows  # UX-1665: a count cut keeps its last reading
+    return {"erased": erased} if erased > 0 and not holders.restarts else {}
 
 
 def _forgotten_fields(holders: _HolderTail) -> dict:
@@ -286,6 +375,17 @@ def _forgotten_fields(holders: _HolderTail) -> dict:
     return {"restarted": holders.restarts, "forgotten": list(holders.forgotten.values())}
 
 
+def _closed_empty(holders: "_HolderTail", key: tuple, tool: str, own: str) -> dict:
+    """UX-1657: a dead holder owing no token closes with a zero-token `closed` row - no refund, so no `leaked`."""
+    group = next((group for group in holders.scopes(key) if group[-1][3] == own), [])
+    closes = holders.close(key, group) if group else {}
+    return (
+        {"event": "closed", "tool": tool, "pid": key[0], "tokens": 0, "cause": "dead_holder"}
+        | _holder_fields(key)
+        | closes
+    )
+
+
 def _holder_fields(key: tuple) -> dict:
     """UX-1451: the `inv`/`pidns` (and UX-1534's `start`) a `leaked` row repeats so it
     closes the same key; absent on rows from a wrapper that ran on the host."""
@@ -293,23 +393,70 @@ def _holder_fields(key: tuple) -> dict:
     return {name: value for name, value in fields if value}
 
 
-def _nspid(path: str) -> tuple[list[int], Optional[int]]:
+def _status_fields(path: str, last: str = "") -> dict[str, str]:
+    """A `/proc/<pid>/status`, `{field: value}`, its lines up to `last` when it is given; UX-1720: a comm not UTF-8
+    (`PR_SET_NAME` takes any byte) escaped."""
+    fields = {}
+    with open(path, encoding="utf-8", errors="surrogateescape") as status:
+        for line in status:
+            name, colon, value = line.partition(":")
+            if colon:
+                fields[name] = value
+            if name == last:
+                break
+    return fields
+
+
+def _nspid(fields: dict[str, str]) -> tuple[list[int], Optional[int]]:
     """A process's pids, outermost namespace first, and its PPid (None if absent); `[]` for a zombie, which
     holds no fd and so no token."""
-    with open(path, encoding="utf-8") as status:
-        fields = dict(line.split(":", 1) for line in status if ":" in line)
     ppid = int(fields["PPid"]) if fields.get("PPid", "").strip().isdigit() else None
     if fields.get("State", "").strip().startswith("Z"):
         return [], ppid
     return [int(field) for field in fields["NSpid"].split()], ppid
 
 
-def _scan_one(proc: str, pid: int, host: str, depth: int) -> Optional[tuple]:
-    """One /proc entry for `_pid_namespace_members`, whatever its euid (UX-1547): `(ns, NSpid, PPid, start)`
-    for a process below this namespace, `ns` None when its link is refused; `(ns or "*", None)` when it cannot
-    be inventoried; `None` when it is no sandbox member of ours. `start` is read first: a later read of the
-    same start proves the pid was this process throughout."""
-    entry, start = f"{proc}/{pid}", _start_time(pid, proc)
+#: UX-1582: `{pid: (st_dev, st_ino, st_ctime_ns, depth)}` of a /proc entry a scan found at that depth or above, or
+#: a zombie; a process's pid namespace is fixed for its life, and a pid reused is a new inode
+_SHALLOW: dict[int, tuple] = {}
+_ABOVE = ()  # `_read_entry`'s answer for a process at this depth or above, or a zombie: no member, ever
+
+
+def _identity(info: Optional[os.stat_result], depth: int) -> Optional[tuple]:
+    ino = getattr(info, "st_ino", None)
+    return None if ino is None else (getattr(info, "st_dev", None), ino, getattr(info, "st_ctime_ns", None), depth)
+
+
+def _scan_one(proc: str, pid: int, scan: tuple, shallow: dict) -> Optional[tuple]:
+    """One /proc entry for `_pid_namespace_members`, whatever its euid (UX-1547), `scan` its `(host ns, depth,
+    fsuid)`: `_read_entry`'s answer, `None` for one above. UX-1582: an entry whose stat identity a scan found
+    above is not read again."""
+    host, depth, me = scan
+    try:
+        info: Optional[os.stat_result] = os.stat(f"{proc}/{pid}")
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    except OSError:
+        info = None
+    identity = _identity(info, depth)
+    if identity is not None and _SHALLOW.get(pid) == identity:
+        shallow[pid] = identity
+        return None
+    seen = _read_entry(proc, pid, host, depth, info is not None and info.st_uid != me)
+    if seen == _ABOVE and identity is not None:
+        shallow[pid] = identity
+    return seen or None
+
+
+def _read_entry(proc: str, pid: int, host: str, depth: int, other: bool) -> Optional[tuple]:
+    """`(ns, NSpid, PPid, start)` for a process below this namespace, `ns` None when its link is refused;
+    `(ns or "*", None)` when it cannot be inventoried; `_ABOVE`, or `None` when it vanished. `start` is read
+    first: a later read of the same start proves the pid was this process throughout. UX-1582: an `other`
+    euid's entry, its link refused, is read for its depth first - one status read where it is above."""
+    entry = f"{proc}/{pid}"
+    if other and _depth_at_most(entry, depth):
+        return _ABOVE
+    start = _start_time(pid, proc)
     try:
         ns: Optional[str] = os.readlink(f"{entry}/ns/pid")
     except (FileNotFoundError, ProcessLookupError):
@@ -317,16 +464,25 @@ def _scan_one(proc: str, pid: int, host: str, depth: int) -> Optional[tuple]:
     except OSError:
         ns = None
     if ns == host:
-        return None
+        return _ABOVE
     try:
-        nspid, ppid = _nspid(f"{entry}/status")
+        nspid, ppid = _nspid(_status_fields(f"{entry}/status"))
     except (FileNotFoundError, ProcessLookupError):
         return None
     except (OSError, KeyError):  # UX-1523: a status without NSpid vouches for no namespace either
         return (ns or "*", None)
     if not nspid or len(nspid) <= depth:
-        return None
+        return _ABOVE
     return (ns, nspid, ppid, start)
+
+
+def _depth_at_most(entry: str, depth: int) -> bool:
+    """UX-1582: a process at this depth or above, or a zombie, by one status read; False when it is deeper or
+    its status cannot tell - the full read decides."""
+    try:
+        return len(_nspid(_status_fields(f"{entry}/status", "NSpid"))[0]) <= depth
+    except (OSError, KeyError):
+        return False
 
 
 def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], set]:
@@ -334,23 +490,31 @@ def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], se
     namespace below this one's, and what that inventory cannot vouch for: a
     namespace holding a process whose status was unreadable, `*` when a
     process's namespace and depth were both unreadable, and `(ns, pid)` when
-    a process whose `ns` link was refused may be `pid` of `ns` (UX-1547). A
-    process that vanished mid-scan, at this one's depth or above, or a
-    zombie, is no member of a sandbox of ours."""
-    unknown: set = set()
+    a process whose `ns` link was refused may be `pid` of `ns` (UX-1547), and
+    `*` when the mount hides another euid's process (UX-1581). A process
+    that vanished mid-scan, at this one's depth or above, or a zombie, is
+    no member of a sandbox of ours."""
     try:
-        depth = len(_nspid(f"{proc}/self/status")[0])
-    except (OSError, KeyError):
+        me = _status_fields(f"{proc}/self/status")
+    except OSError:
+        me = {}
+    try:
+        depth = len(_nspid(me)[0])
+    except KeyError:
         depth = 1
-    host, procs = _host_pid_namespace(), {}
+    unknown: set = {"*"} if _proc_hides(proc, me) else set()
+    uid, shallow, procs = me.get("Uid", "").split()[3:4], {}, {}
+    scan = (_host_pid_namespace(), depth, int(uid[0]) if uid else None)
     for entry in filter(str.isdigit, os.listdir(proc)):
-        seen = _scan_one(proc, int(entry), host, depth)
+        seen = _scan_one(proc, int(entry), scan, shallow)
         if seen is None:
             continue
         if seen[1] is None:
             unknown.add(seen[0])
         else:
             procs[int(entry)] = seen
+    _SHALLOW.clear()
+    _SHALLOW.update(shallow)
     members: dict[str, set[int]] = {}
     depths: dict[str, int] = {}
     for ns, nspid, _ppid, _start in procs.values():
@@ -361,6 +525,58 @@ def _pid_namespace_members(proc: str = "/proc") -> tuple[dict[str, set[int]], se
         if not ns:
             _place_blind(pid, procs, (members, depths, unknown), proc)
     return members, unknown
+
+
+_CAP_SYS_PTRACE = 19
+_SHOWS = ("0", "off")  # hidepid values that hide nothing; 1/noaccess, 2/invisible, 4/ptraceable hide
+_INITIAL = ["0", "0", "4294967295"]  # an id map's one line in the initial user namespace
+
+
+def _proc_hides(proc: str, me: dict[str, str]) -> bool:
+    """UX-1581: whether `proc`'s mount may hide or refuse another euid's process to this one: its `hidepid`,
+    unless CAP_SYS_PTRACE or (for 1 and 2) its `gid=` exempts us - each only in the initial user namespace,
+    where the cap reaches every process and `gid=` is our gid. Any read that fails: it may."""
+    try:
+        options = _mount_options(proc)
+        if options is None:
+            return True
+        hidepid = options.get("hidepid", "0")
+        if hidepid in _SHOWS:
+            return False
+        if int(me.get("CapEff", "0").strip() or "0", 16) >> _CAP_SYS_PTRACE & 1 and _initial(proc, "uid_map"):
+            return False
+        groups = [*me.get("Gid", "").split()[3:4], *me.get("Groups", "").split()]
+        gid = hidepid not in ("4", "ptraceable") and options.get("gid") in groups
+        return not (gid and _initial(proc, "gid_map"))
+    except (OSError, ValueError):
+        return True
+
+
+def _mount_options(proc: str) -> Optional[dict[str, str]]:
+    """UX-1581: the super options of the mount `proc` is, its mountinfo line found by its mount id; None when
+    either is not read."""
+    fd = os.open(proc, os.O_PATH | os.O_DIRECTORY)
+    try:
+        info = _proc_text(f"{proc}/self/fdinfo/{fd}").split()
+    finally:
+        os.close(fd)
+    mnt_id = info[info.index("mnt_id:") + 1] if "mnt_id:" in info[:-1] else None
+    for line in _proc_text(f"{proc}/self/mountinfo").splitlines():
+        if mnt_id is not None and line.split(" ", 1)[0] == mnt_id:
+            options = (line.partition(" - ")[2].split() or [""])[-1]  # the last field: a source may be empty
+            return {name: value for name, _eq, value in (o.partition("=") for o in options.split(","))}
+    return None
+
+
+def _initial(proc: str, name: str) -> bool:
+    """Whether `{proc}/self/<name>` (`uid_map`, `gid_map`) is the initial user namespace's identity map."""
+    return [line.split() for line in _proc_text(f"{proc}/self/{name}").splitlines()] == [_INITIAL]
+
+
+def _proc_text(path: str) -> str:
+    """A /proc file's text, a byte that is not UTF-8 escaped, never raised."""
+    with open(path, encoding="utf-8", errors="surrogateescape") as handle:
+        return handle.read()
 
 
 def _same_depth_parent(pid: int, procs: dict, proc: str) -> tuple[Optional[int], bool]:

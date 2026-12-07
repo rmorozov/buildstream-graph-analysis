@@ -6,6 +6,7 @@ to assert the schedule passes.
 """
 
 import contextlib
+import os
 import re
 
 import pytest
@@ -13,6 +14,8 @@ import pytest
 from tests import jobserver_harness
 from tests.jobserver_harness import Harness, Violation
 from tests.unit import test_the_pool_never_holds_more_than_its_ceiling as walk_tests
+from tools.jobserver import _io
+from tools.jobserver._jsonl import iter_jsonl_rows
 
 A, AB = ("a.bst",), ("a.bst", "b.bst")
 
@@ -79,9 +82,9 @@ def test_1535_a_second_interrupt_inside_close_still_closes_every_fd(tmp_path, mo
 def test_1535_a_second_interrupt_in_stops_handler_still_stops_the_worker(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, "UX-1535")
 
-    def twice(actor):  # a double Ctrl-C: the controller's own `_stop.set()`, then the handler's set of it
+    def twice(actor):  # a double Ctrl-C: the controller's join (UX-1701 sets `_stop` first), then the handler's set
         handler = actor.site == "set" and actor.frame.f_code.co_qualname == "_completed"
-        first = actor.site == "set" and actor.inside("PoolController.stop")
+        first = actor.site == "join" and actor.inside("PoolController.stop")
         return "interrupt" if (first or handler) and len(harness.interrupts) < 2 else None
 
     harness.stop(fault=twice)
@@ -136,7 +139,8 @@ def test_1552_a_reused_pid_in_one_sandbox_reads_alike_in_the_tail_and_the_summar
     assert reuse.key == dead.key
     if end == "closed":
         harness.exit_sandbox("a.bst")
-        harness.tick("broker")  # the `.done`: one `closed` row, both holds' 2 tokens
+        harness.tick("broker")  # the `.done`: 2 tokens unclaimed
+        harness.tick("broker")  # UX-1663: their refund commits, one `closed` row, both holds' 2 tokens
     else:
         harness.finish_client(reuse)  # walk seed 110: two acquires, one release
     harness.report_check()
@@ -177,11 +181,13 @@ def _erased_before_any_tail_read_it(harness, kind):
     return holder
 
 
-def test_1643_an_acquire_truncated_before_any_tail_read_it_leaves_an_unexplained_shortfall(tmp_path, monkeypatch):
+def test_1643_an_acquire_truncated_before_any_tail_read_it_is_counted_erased(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, "UX-1643", solo=True)
-    assert _erased_before_any_tail_read_it(harness, "truncate").erased == "UX-1643"  # no restart: no mtime check
-    with _open_defect("UX-1643", "a controller final row names 0 of a 2 shortfall"):
-        harness.stop()
+    assert _erased_before_any_tail_read_it(harness, "truncate").erased == "UX-1643"  # no restart: the count names it
+    harness.stop()
+    assert harness.violations == []
+    finals = [row for row in iter_jsonl_rows(harness.ledger) if row.get("event") == "final"]
+    assert [(row["balanced"], row["unknown"], row.get("erased")) for row in finals] == [(None, _io._ERASED, 1)], finals
 
 
 def test_1643_an_acquire_rotated_before_any_tail_read_it_is_a_restart_the_final_row_names(tmp_path, monkeypatch):
@@ -201,6 +207,54 @@ def test_1642_a_release_row_a_truncate_took_is_never_refunded(tmp_path, monkeypa
     harness.tick("audit")
     harness.stop()
     assert harness.refund == {}, "UX-1642's fix may not keep a holder whose release row the truncate took"
+
+
+def _interrupted_after_the_drain_read(harness, drain):
+    """The stop's first read in `drain` returns the proxy's tokens, then a SIGINT lands: its result is lost."""
+
+    def after_the_read(actor):
+        hit = actor.site == "read" and actor.inside(drain) and not harness.interrupts
+        return jobserver_harness.AFTER if hit else None
+
+    try:
+        harness.stop(fault=after_the_read)
+        harness.close()
+    finally:
+        assert harness.landed["stop interrupt after"] == 1, "the interrupt never landed after the drain's read"
+        for fd in harness.pool_fds - harness.closed:  # a red schedule's parked threads never close them
+            os.close(fd)
+        harness.closed |= harness.pool_fds
+
+
+def test_1880_a_sigint_after_admissions_stop_drain_read_loses_the_grant(tmp_path, monkeypatch):
+    harness = _harness(tmp_path, monkeypatch, "UX-1880", admission=True)
+    harness.start_sandbox("a.bst")
+    harness.tick("admission")  # one grant in a.bst's admission proxy
+    harness.end_build()  # its shim gone with its request open
+    with _open_defect("UX-1880", r"books \{.*\} sum to 2, pool 3"):
+        _interrupted_after_the_drain_read(harness, "_drain_into_unsent")
+
+
+def test_1881_a_sigint_after_the_brokers_stop_drain_read_loses_the_proxys_tokens(tmp_path, monkeypatch):
+    harness = _harness(tmp_path, monkeypatch, "UX-1881")
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")  # a.bst's proxy lent 3
+    harness.end_build()
+    with _open_defect("UX-1881", r"books \{.*\} sum to 0, pool 3"):
+        _interrupted_after_the_drain_read(harness, "Broker._drain_proxy")
+
+
+def test_1723_walk_seed_12444_a_stop_audit_that_could_not_read_the_ledger_books_no_dead_holder(tmp_path, monkeypatch):
+    """Walk seed 12444: the stop audit's ledger open fails after a holder died; its final row read it live."""
+    jobserver_harness.walk(tmp_path, monkeypatch, 12444)
+
+
+def test_1820_walk_seed_974_a_count_cut_before_any_tail_read_it_leaves_an_erasure_unnamed(tmp_path, monkeypatch):
+    """Walk seed 974: the ledger truncated and its count cut before any tail read either; later acquires regrow it."""
+    monkeypatch.setattr(Harness, "kept_out", Harness.kept_out - {"UX-1820"})
+    with _open_defect("UX-1820", "a controller final row names 0 of a 2 shortfall"):
+        jobserver_harness.walk(tmp_path, monkeypatch, 974)
 
 
 def test_each_row_kept_out_of_the_walk_has_its_pin():

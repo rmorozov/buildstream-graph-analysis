@@ -538,6 +538,7 @@ def main(argv=None):
     parser.add_argument("--rounds", help="name=ISO-timestamp,... round boundaries.")
     parser.add_argument("--ledger", help="Print one agent-runs.md row for a transcript.")
     parser.add_argument("--round", dest="round_", help="The round cell for --ledger.")
+    parser.add_argument("--agent", help="The agent cell for --ledger: `session` for a lane's own transcript.")
     parser.add_argument("--task", default="", help="The task cell for --ledger.")
     parser.add_argument("--outcome", default="", help="The outcome cell for --ledger.")
     parser.add_argument("--friction", default="", help="The friction cell for --ledger.")
@@ -559,6 +560,9 @@ def main(argv=None):
         return 0
     if args.ledger:
         row = ledger_row(args.ledger, args.round_, args.task, args.outcome, args.friction)
+        if args.agent:
+            cells = row.split(" | ")
+            row = " | ".join([cells[0], args.agent, *cells[2:]])
         if args.append:
             said = append_row(row)
             print(f"appended to {LEDGER}; the summary now says {said}")

@@ -9,12 +9,14 @@ only, never the tracer or `bga`.
 
 import errno
 import heapq
+import itertools
 import json
 import math
 import os
 import sys
 import zlib
 from array import array
+from collections import OrderedDict
 from collections.abc import Iterable, Iterator
 from typing import Optional
 
@@ -560,42 +562,84 @@ def _holder_names(acquire: dict, pid_to_element: Optional[dict]) -> tuple:
 _ORDER_WINDOW = 1024
 
 
+def _closing_holds(owners: dict, order: OrderedDict, row: dict, left: float) -> list:
+    """`(n, element, hold)` a row closes, in its order, while its `left` tokens cover them, at least one."""
+    taken: list = []
+    for n, own, hold in _closable(owners, order, row):
+        if taken and hold[3] > left:
+            break
+        taken.append((n, own, hold))
+        left -= hold[3]
+    return taken
+
+
 class _Pairing:
-    """Holds open per `(pid, inv, pidns)`, each paired first in first out as rows are taken in `t` order."""
+    """Holds open per `(pid, inv, pidns)`, as rows are taken in `t` order: a release closes the newest (UX-1583).
+    UX-1584: `opens` is `{holder: {element: {n: hold}}}`, `n` the order taken, `order` `{holder: {n: element}}` -
+    a row costs the holds it closes, never every element."""
 
     def __init__(self, pid_to_element: Optional[dict]) -> None:
         self.pid_to_element = pid_to_element
         self.opens: dict = {}
+        self.order: dict = {}
         self.unpaired = 0
+        self.taken = 0
 
     def take(self, key: int, row: dict) -> Iterator[tuple]:
         holder = _holder_key(row)
         if row["event"] == "acquire":  # a hold's key is its acquire's place among the file's: an append shifts none
             hold = (float(row.get("t") or 0), _holder_names(row, self.pid_to_element), key, row["tokens"])
-            self.opens.setdefault(holder, []).append((str(row.get("element") or ""), hold))
+            self.taken += 1
+            own = str(row.get("element") or "")
+            self.opens.setdefault(holder, {}).setdefault(own, OrderedDict())[self.taken] = hold
+            self.order.setdefault(holder, OrderedDict())[self.taken] = own
             yield ("open", hold)
         elif self.opens.get(holder):
-            # A release closes one hold; an audit's `leaked` or `closed` row every hold of its `of` element (any,
-            # without one) its tokens cover, at least one - `audit._closing`'s rule (UX-1552).
-            held, of = self.opens[holder], str(row.get("of") or "")
-            scope = [
-                i for i, (own, _) in enumerate(held) if row["event"] != "release" and ("of" not in row or own == of)
-            ]
-            left = row.get("tokens") if _count(row.get("tokens")) else 0
-            taken = []
-            for i in scope if row["event"] != "release" else [0]:
-                if taken and held[i][1][3] > left:
-                    break
-                taken.append(i)
-                left -= held[i][1][3]
-            closed = [held[i][1] for i in taken]
-            held[:] = [pair for i, pair in enumerate(held) if i not in taken]
-            for hold in closed:
-                yield ("close", hold, row["event"], float(row.get("t") or 0))
-            if not held:
-                del self.opens[holder]
+            # A release closes the newest hold, a relay's (one token a row) as many newest as its tokens cover
+            # (UX-1583, `audit._HolderTail`'s); an audit's `leaked` or `closed` row every hold of its `of` element
+            # (any, without one) its tokens cover oldest first, at least one - `audit._closing`'s rule (UX-1552).
+            owners, tokens = self.opens[holder], row.get("tokens", 0)
+            short = row.get("shortfall", 0) if row["event"] == "leaked" else 0  # UX-1722: owed = tokens + shortfall
+            short = short if _count(short) and short > 0 else 0
+            owed = (tokens if _count(tokens) else 0) + short
+            if short and "seq" not in row:  # without a `seq` `audit._closing` reads every hold of `of` as through it
+                owed = math.inf
+            taken = _closing_holds(owners, self.order[holder], row, owed)
+            rest = taken[-1][0] if short and taken else 0  # the unpaid rest stays open, so it is not audited
+            for n, own, hold in taken:
+                del owners[own][n], self.order[holder][n]
+                if not owners[own]:
+                    del owners[own]
+                if n != rest:
+                    yield ("close", hold, row["event"], float(row.get("t") or 0))
+            if rest:  # the rest keeps its acquire's place, as `audit._closing`'s re-add does
+                _, own, hold = taken[-1]
+                _insert(owners.setdefault(own, OrderedDict()), rest, (*hold[:3], short))
+                _insert(self.order[holder], rest, own)
+            if not owners:
+                del self.opens[holder], self.order[holder]
         elif row["event"] == "release":
             self.unpaired += 1
+
+
+def _insert(ordered: OrderedDict, n: int, value: object) -> None:
+    """`n` at its acquire's place in an OrderedDict kept in `n` order: the keys after it move behind it."""
+    ordered[n] = value
+    for later in [k for k in ordered if k > n]:
+        ordered.move_to_end(later)
+
+
+def _closable(owners: dict, order: OrderedDict, row: dict) -> Iterable:
+    """`(n, element, hold)` in the order `row` closes them, read lazily: a release's newest first, a closing row's
+    oldest."""
+    if row["event"] == "release":
+        relay = "subpool" in row or row.get("tool") == "dtlto"
+        newest = ((n, own, owners[own][n]) for n, own in reversed(order.items()))
+        return newest if relay else itertools.islice(newest, 1)
+    if "of" in row:
+        of = str(row.get("of") or "")
+        return ((n, of, hold) for n, hold in owners.get(of, {}).items())
+    return ((n, own, owners[own][n]) for n, own in order.items())
 
 
 def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterator[tuple]:
@@ -625,15 +669,16 @@ def _paired_holds(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iter
             yield from pairing.take(*oldest[2:])
     while window:
         yield from pairing.take(*heapq.heappop(window)[2:])
-    still_open = [hold for held in pairing.opens.values() for _own, hold in held]
+    still_open = [hold for owners in pairing.opens.values() for held in owners.values() for hold in held.values()]
     yield ("end", pairing.unpaired, malformed, latest, still_open, out_of_order)
 
 
 def summarize_jobserver_holds(ledger_rows: Iterable, pid_to_element: Optional[dict] = None) -> dict:
     """UX-1514: hold seconds per tool and per element, `{"by_tool": {...}, "by_element": {...}, "unpaired": n, "malformed": n}`.
 
-    An `acquire` pairs with the next `release` of the same `(pid, inv, pidns)` in `t` order, first in
-    first out, so a reused pid keeps both holds; p50/p95/max are completed holds only. A hold a `leaked`
+    A `release` closes the newest hold open on its `(pid, inv, pidns)` in `t` order, last in first out
+    (UX-1583: the newest acquirer is the pid's live process), so a reused pid keeps both holds; p50/p95/max
+    are completed holds only. A hold a `leaked`
     or `closed` row ended is `audited`, one never ended is `open`; each reports its longest as a
     `_lower_bound_s` (acquire to the audit row's `t`, or to the ledger's last `t`). A hold with `t` 0 or
     absent at either end is `untimed` (a sandbox without coreutils writes 0). A `release` with nothing
@@ -935,6 +980,8 @@ def jobserver_auth_style(requested: str, make_version_output: Optional[str] = No
     `fifo` to `fd` per element when the sandbox make is older).
     `make_version_output` is unused by `auto` now; kept so an explicit
     `fd`/`fifo` caller (and existing tests) can still pass it.
+    UX-1862: the shim still hands a make/autotools element whose own make
+    is >= 4.4 the FIFO's path under `auto` (`shim_policy.make_fifo_auth`).
     """
     if requested != "auto":
         return requested

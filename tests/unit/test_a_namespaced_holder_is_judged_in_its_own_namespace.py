@@ -8,6 +8,7 @@ Real wrapper, real FIFO, a real pid namespace from `unshare -p -f`.
 """
 
 import array
+import collections
 import fcntl
 import json
 import os
@@ -17,6 +18,7 @@ import signal
 import subprocess
 import termios
 import time
+import types
 
 import pytest
 
@@ -219,6 +221,9 @@ def _fake_proc(tmp_path, entries):
     proc = tmp_path / "proc"
     (proc / "self").mkdir(parents=True)
     (proc / "self" / "status").write_text("State:\tR\nNSpid:\t100\n")
+    (proc / "self" / "fdinfo").symlink_to("/proc/self/fdinfo")
+    mounted = jobserver_harness.mount_id(proc)
+    (proc / "self" / "mountinfo").write_text(f"{mounted} 1 0:1 / /proc rw - proc proc rw\n")
     for pid, (ns, nspid) in entries.items():
         (proc / str(pid) / "ns").mkdir(parents=True)
         (proc / str(pid) / "ns" / "pid").symlink_to(ns)
@@ -279,3 +284,139 @@ def test_a_dead_holder_is_refunded_to_its_own_sandbox_or_not_at_all(tmp_path, st
     broker._audit_wrapper_leaks({5: "b.bst"})
     assert _io._readable_tokens(proxies["b.bst"]) == 2, "B holds no more than it was granted"
     assert _io._readable_tokens(proxies["a.bst"]) == (1 if stamped else 0), "A's own, or deferred to A's exit"
+
+
+_NOBODY = ["setpriv", "--reuid=65534", "--regid=65534", "--clear-groups"]
+_JUDGE = """import json, sys
+from tools.jobserver import audit
+inv, ns = sys.argv[1:3]
+table = audit._pid_namespace_members()
+print(json.dumps([audit._holder_is_gone(pid, inv, ns, table) for pid in (2, 7)]))
+"""
+
+
+def _hidepid_host():
+    tools = all(shutil.which(tool) for tool in ("unshare", "setpriv", "nsenter"))
+    probe = ["unshare", "-m", "sh", "-c", "mount -t proc -o hidepid=2 proc /proc"]
+    return os.geteuid() == 0 and tools and subprocess.run(probe, capture_output=True, check=False).returncode == 0
+
+
+def _children(pid):
+    for _ in range(250):
+        kids = pathlib.Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
+        if kids:
+            return int(kids[0])
+        time.sleep(0.02)
+    pytest.fail(f"{pid} started no child")
+
+
+_MOVED = "mount -t tmpfs t /mnt && mkdir /mnt/x && mount -t proc -o hidepid=2 proc /mnt/x"
+_MOUNTS = {
+    "hidepid=2": ("mount -t proc -o hidepid=2 proc /proc", [False, False]),
+    "empty-source": ("mount -t proc -o hidepid=2 '' /proc", [False, False]),
+    "listed-before-the-mount-below": (
+        f"{_MOVED} && mount -t proc proc /proc && mount --move /mnt/x /proc",
+        [False] * 2,
+    ),
+    "hidepid=0": ("mount -t proc -o hidepid=0 proc /proc", [False, True]),
+}
+
+
+@pytest.mark.skipif(not _hidepid_host(), reason="needs root, unshare -m, setpriv, nsenter and a hidepid proc mount")
+@pytest.mark.parametrize(("mount", "verdicts"), _MOUNTS.values(), ids=_MOUNTS)
+def test_1581_a_root_holder_hidepid_hides_is_not_refunded(mount, verdicts):
+    """UX-1581 on a real kernel: a sandbox of 65534, a root `sleep` entered into it (pid 2), an auditor of 65534.
+    Under hidepid=2 its pid 1 alone is listed: nothing is refunded - whatever the source, whatever mountinfo's
+    order; shown, the setns'd holder alone is unknown."""
+    sandbox = subprocess.Popen([*_NOBODY, "unshare", "-U", "-r", "-p", "-f", "sleep", "60"])
+    holder, init = None, _children(sandbox.pid)
+    try:
+        holder = subprocess.Popen(["nsenter", "-t", str(init), "-p", "--", "sleep", "60"])
+        _children(holder.pid)
+        ns = os.readlink(f"/proc/{init}/ns/pid")
+        judge = [*_NOBODY, "python3", "-c", _JUDGE, str(sandbox.pid), ns]
+        script = f'{mount} && exec "$@"'
+        out = subprocess.run(["unshare", "-m", "sh", "-c", script, "sh", *judge], cwd=REPO, capture_output=True)
+        assert json.loads(out.stdout or b"null") == verdicts, out.stderr.decode()
+    finally:
+        os.kill(init, signal.SIGKILL)  # the namespace's pid 1: every process in it goes with it
+        for proc in filter(None, (holder, sandbox)):
+            proc.kill()
+            proc.wait()
+
+
+def _counted_scan(tmp_path, monkeypatch, euid, reuse=None):
+    """Two scans of a /proc of `euid`'s (the files' owner, or another): host pids 300..399, and pid 1 and 5 of
+    `pid:[999]` at 201 and 205. Each scan's table and reads, `{(pid, file): count}`; `reuse`, an inode, makes host
+    pid 300 pid 7 of `pid:[999]` after the first."""
+    proc = _fake_proc(tmp_path, {201: ("pid:[999]", 1), 205: ("pid:[999]", 5)})
+    me = os.getuid() + (euid == "other")
+    real = os.getuid() + 2  # real, effective, saved: none the fsuid, which alone decides
+    (proc / "self" / "status").write_text(f"State:\tR\nNSpid:\t100\nUid:\t{real}\t{real}\t{real}\t{me}\n")
+    for pid in range(300, 400):
+        (proc / str(pid) / "ns").mkdir(parents=True)
+        (proc / str(pid) / "ns" / "pid").symlink_to(os.readlink("/proc/self/ns/pid"))
+        (proc / str(pid) / "status").write_text(f"State:\tS\nNSpid:\t{pid}\n")
+    for pid in (*range(300, 400), 201, 205):
+        (proc / str(pid) / "stat").write_text(f"{pid} (sh) S {'1 ' * 18}{pid}\n")
+    reads, real_open, real_stat, stats = collections.Counter(), open, os.stat, {}
+
+    def opened(path, *args, **kwargs):
+        reads[tuple(str(path).split("/")[-2:])] += "/self/" not in str(path)
+        return real_open(path, *args, **kwargs)
+
+    def readlink(path, *args, **kwargs):
+        reads[(str(path).split("/")[-3], "ns")] += "/self/" not in str(path)
+        return os.readlink(path, *args, **kwargs)
+
+    jobserver_harness.patch_actors(monkeypatch, "open", opened)
+    seam = jobserver_harness._Module(os, readlink=readlink, stat=lambda path: stats.get(str(path)) or real_stat(path))
+    jobserver_harness.patch_actors(monkeypatch, "os", seam)
+    seen = []
+    for _scan in range(2):
+        reads.clear()
+        table = audit_mod._pid_namespace_members(str(proc))
+        seen.append((table, {key: count for key, count in reads.items() if count}))
+        if reuse:
+            (proc / "300" / "ns" / "pid").unlink()
+            (proc / "300" / "ns" / "pid").symlink_to("pid:[999]")
+            (proc / "300" / "status").write_text("State:\tS\nNSpid:\t300\t7\n")
+            old = real_stat(proc / "300")
+            stats[str(proc / "300")] = types.SimpleNamespace(
+                st_uid=old.st_uid, st_dev=old.st_dev, st_ino=reuse, st_ctime_ns=old.st_ctime_ns
+            )
+    return seen
+
+
+@pytest.mark.parametrize(("euid", "host"), [("other", ("status",)), ("own", ("stat", "ns"))], ids=["other", "own"])
+def test_1582_a_host_entry_costs_one_read_then_none(tmp_path, monkeypatch, euid, host):
+    """UX-1582: a host entry of another euid costs one status read on the first scan - no start, no `ns` link -
+    and any host entry nothing past its stat after. The namespace's entries are still read in full, every scan."""
+    (first, reads), (second, again) = _counted_scan(tmp_path, monkeypatch, euid)
+    nested = {(pid, file): 1 for pid in ("201", "205") for file in ("stat", "ns", "status")}
+    nested |= {(pid, "status"): 2 for pid in ("201", "205") if euid == "other"}  # its depth, then its full read
+    assert reads == {**nested, **{(str(pid), file): 1 for pid in range(300, 400) for file in host}}
+    assert again == nested
+    assert first == second == ({"pid:[999]": {1, 5}}, set())
+
+
+@pytest.mark.parametrize("euid", ["other", "own"])
+def test_1582_a_pid_reused_by_a_nested_process_is_read_again(tmp_path, monkeypatch, euid):
+    """Host pid 300, skipped by its stat identity, is reused (a new inode) by pid 7 of the namespace: read in full."""
+    _first, ((members, _unknown), reads) = _counted_scan(tmp_path, monkeypatch, euid, reuse=1 << 40)
+    assert members == {"pid:[999]": {1, 5, 7}}
+    assert reads[("300", "ns")] == 1
+
+
+@pytest.mark.parametrize("euid", ["other", "own"])
+def test_1720_a_comm_that_is_not_utf_8_breaks_no_scan(tmp_path, euid):
+    """UX-1720: `PR_SET_NAME` takes any byte. A host process and a namespace member each named `x\\xff` are read:
+    the host one for its depth (another euid's) or not at all, the member in full."""
+    proc = _fake_proc(tmp_path, {201: ("pid:[999]", 1), 205: ("pid:[999]", 5)})
+    me = os.getuid() + (euid == "other")
+    (proc / "self" / "status").write_text(f"State:\tR\nNSpid:\t100\nUid:\t{me}\t{me}\t{me}\t{me}\n")
+    (proc / "300" / "ns").mkdir(parents=True)
+    (proc / "300" / "ns" / "pid").symlink_to(os.readlink("/proc/self/ns/pid"))
+    (proc / "300" / "status").write_bytes(b"Name:\tx\xff\nState:\tS\nNSpid:\t300\n")
+    (proc / "205" / "status").write_bytes(b"Name:\tx\xff\nState:\tS\nNSpid:\t205\t5\n")
+    assert audit_mod._pid_namespace_members(str(proc)) == ({"pid:[999]": {1, 5}}, set())

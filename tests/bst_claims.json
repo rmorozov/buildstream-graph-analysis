@@ -222,6 +222,21 @@
       "path": "tools/bst_cache_logs.py",
       "anchor": "`BuildStream 2.7.0 - Tuesday, 18-08-2026 at 11:53:22`) and",
       "reason": "a real captured log's own header text, quoted as fixture provenance, not a claim about BuildStream's current behaviour"
+    },
+    {
+      "path": "tools/bst_cache_logs.py",
+      "anchor": "Measured against real bst 2.7.0 logs rather than designed against the",
+      "reason": "which real logs the parser was measured against, not a claim about BuildStream's current behaviour"
+    },
+    {
+      "path": "tools/bst_show_to_graph.py",
+      "anchor": "(`genproj.py`, bst 2.8.1, this container)",
+      "reason": "where and on which bst a timeout's reading was taken, not a claim about BuildStream's current behaviour"
+    },
+    {
+      "path": "tools/bst_show_to_graph.py",
+      "anchor": "Design decisions (settled empirically against a real `bst` 2.7.0",
+      "reason": "which install the module's design was settled against, not a claim about BuildStream's current behaviour"
     }
   ]
 }

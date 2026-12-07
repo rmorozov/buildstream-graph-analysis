@@ -2,6 +2,7 @@
 `/proc/stat` reader, bound by `tools.jobserver.bind_cpu_sampler` rather than imported.
 """
 
+import contextlib
 import errno
 import os
 import threading
@@ -9,7 +10,9 @@ import time
 from typing import Optional
 
 from ._io import (
+    _ACQUIRES,
     _CGROUP_ROOT,
+    _ERASED,
     _FORGOTTEN,
     _MEMINFO_PATH,
     _OUTLIVED,
@@ -20,19 +23,27 @@ from ._io import (
     _UNCOUNTED,
     _UNREAD,
     _UNTAILED,
+    _acquires_landed,
     _append_row,
     _count_tokens,
     _dead_and_live,
     _log_malformed,
     _put_tokens,
-    _readable_tokens,
     _run_guarded,
     _shortfall,
     _thread_exits,
     read_psi_some_avg10,
 )
 from ._jsonl import regular_file
-from .audit import _forgotten_fields, _gone_holders, _holder_fields, _HolderTail, _refills_by_cause
+from .audit import (
+    _closed_empty,
+    _erased,
+    _forgotten_fields,
+    _gone_holders,
+    _holder_fields,
+    _HolderTail,
+    _refills_by_cause,
+)
 from .memory import MemoryGate, read_build_memory
 
 #: Bound by `bst_native_build_tracer` right after it defines its own
@@ -108,6 +119,14 @@ except (ValueError, OSError, AttributeError):  # pragma: no cover
 _CPU_MIN_INTERVAL_S = 1.0 / _TICKS_PER_S
 
 
+def _affine_cpus() -> int:
+    """The CPUs the process may run on, as `usable_cpus()` reads them before its cgroup quota; not `os.cpu_count()`."""
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        return os.cpu_count() or 1
+
+
 class PoolController:
     """UX-845: the jobserver as a client of its own FIFO.
 
@@ -133,6 +152,7 @@ class PoolController:
     idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: estimated from the vault's readable count
     _vault_at = None  # UX-1463: (clock, readable) at the last sample
     _peer_unknown: Optional[str] = None  # UX-1462 review 4: set by `stop`
+    _unaudited = False  # UX-1723: `stop`'s audit read no ledger, so no holder in it was judged
 
     def __init__(
         self,
@@ -162,7 +182,7 @@ class PoolController:
         self.broker_owns_audit = bool(psi_paths.get("broker_owns_audit"))
         self.fd = fd
         self.ceiling = ceiling
-        self.capacity = capacity if capacity is not None else (os.cpu_count() or 1)
+        self.capacity = capacity if capacity is not None else _affine_cpus()
         # Resolved at call time so a guard can point it away from the
         # host's own file - CI's runner has PSI, this box does not.
         self.psi_path = psi_paths.get("cpu") or _PSI_CPU_PATH
@@ -208,7 +228,7 @@ class PoolController:
             self.gate_memory.finished_peak.update(planned.get("peak_rss") or {})
         self.moves = 0
         self._below_streak = 0
-        self._cpu = None  # (busy, total, t) - own delta state
+        self._cpu = None  # (busy, total, t, cpu set) - own delta state
         self._stop = threading.Event()
         self._thread = None
         self._audit_thread = None
@@ -219,7 +239,10 @@ class PoolController:
         self._holders = _HolderTail(ledger_path) if ledger_path else None
         self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
         if ledger_path:
-            open(ledger_path, "w", encoding="utf-8").close()  # truncate/create
+            open(ledger_path, "w", encoding="utf-8", opener=regular_file).close()  # UX-1664: a planted FIFO/link raises
+            open(ledger_path + _ACQUIRES, "w", encoding="utf-8", opener=regular_file).close()  # UX-1643: from 0
+            with contextlib.suppress(FileNotFoundError):  # another controller on this ledger unlinked it first
+                os.unlink(ledger_path + _ACQUIRES)  # UX-1665: absent until a row is counted
         if self._holders is not None:
             self._holders.refresh()  # UX-1643: the tail knows the inode from its start, so a rotate is a cut
         os.set_blocking(fd, False)  # a withdrawal must never block on a client
@@ -228,15 +251,20 @@ class PoolController:
         sample = cpu_sampler() if cpu_sampler else None
         if not sample or "cpu_busy_jiffies" not in sample:
             return None
-        busy, total = sample["cpu_busy_jiffies"], sample["cpu_total_jiffies"]
+        key = "affine" if sample.get("affine_cores") else "cpu"  # UX-1662: the set capacity counts
+        busy, total = sample[f"{key}_busy_jiffies"], sample[f"{key}_total_jiffies"]
+        cores = sample.get(f"{key}_cores" if key == "affine" else "cores", self.capacity)
         t = time.monotonic()
-        was_busy, was_total, at = self._cpu or (None, None, None)
-        self._cpu = (busy, total, t)
+        which = (key, tuple(sample.get("affine_ids") or ()))  # the CPU set both ends of a delta must share
+        was_busy, was_total, at, was_which = self._cpu or (None, None, None, which)
+        self._cpu = (busy, total, t, which)
+        if was_which != which:
+            return None  # the set moved (or affine <-> host-wide): re-baseline, no delta spans two sets
         elapsed = t - at if at is not None else 0.0
         window = total - was_total if was_total is not None else 0
         if was_busy is None or elapsed < _CPU_MIN_INTERVAL_S or window <= 0:
             return None
-        return round((busy - was_busy) * sample.get("cores", self.capacity) / window, 3)
+        return round((busy - was_busy) * cores / window, 3)
 
     def _try_withdraw(self) -> bool:
         try:
@@ -278,7 +306,7 @@ class PoolController:
         """UX-1339: the width already out does not fit the memory - read one unread token back."""
         if not (self.memory_gate and self.pool > 0 and self.memory_gate.over(self.pool)):
             return False
-        if _readable_tokens(self.fd) > 0 and self._try_withdraw():
+        if (_count_tokens(self.fd) or 0) > 0 and self._try_withdraw():
             self.pool -= 1
             self.memory_rss_withdraws += 1
             return True
@@ -290,7 +318,7 @@ class PoolController:
         self._below_streak += 1
         if self._below_streak >= 2 and self.pool < self.ceiling - 1:
             # UX-1134: a `+` while tokens sit unread widens the pool before the phase that will use it is measured.
-            idle = _readable_tokens(self.fd) if self.memory_gate else 0
+            idle = (_count_tokens(self.fd) or 0) if self.memory_gate else 0
             if idle:
                 return "hold", "tokens_idle", f"tokens idle {idle}"
             withheld = self.memory_gate.withhold(self.pool) if self.memory_gate else None
@@ -365,8 +393,8 @@ class PoolController:
     def _sample_vault(self) -> None:
         """UX-1463: idle counts tokens unread at both ends of an interval, vault_empty one with none at either end.
         Endpoint estimates: the time between two samples is unobserved, so neither bounds the true figure."""
-        now, readable = self.clock(), _readable_tokens(self.fd)
-        if self._vault_at is not None:
+        now, readable = self.clock(), _count_tokens(self.fd)
+        if self._vault_at is not None and readable is not None and self._vault_at[1] is not None:  # UX-1494
             dt, was = now - self._vault_at[0], self._vault_at[1]
             idle = min(readable, was)
             self.idle_token_s += idle * dt
@@ -376,8 +404,9 @@ class PoolController:
 
     def _note_surplus(self) -> None:
         """UX-1454: the vault never holds more than the pool lent out; more was minted - named once per growth, never absorbed."""
-        surplus = _readable_tokens(self.fd) - self.pool
-        if surplus <= self.surplus_max:
+        readable = _count_tokens(self.fd)
+        surplus = None if readable is None else readable - self.pool  # UX-1494: an uncounted vault names none
+        if surplus is None or surplus <= self.surplus_max:
             return
         self.surplus_max = surplus
         if self.ledger_path:
@@ -399,6 +428,9 @@ class PoolController:
         leaked_rows, self._dead_unpaid = [], {}
         for key, tool, tokens, own in _gone_holders(holders):  # UX-1552: each element's holds on a key apart
             pid = key[0]
+            if not tokens:  # UX-1657: nothing to refund, but the hold is closed
+                _append_row(self.ledger_path, _closed_empty(holders, key, tool, own) | {"t": time.time()})
+                continue
             landed = _put_tokens(self.fd, tokens).landed
             if landed < tokens:  # UX-1462 review 4: verified dead, owed the rest
                 self._dead_unpaid[key] = self._dead_unpaid.get(key, 0) + tokens - landed
@@ -444,7 +476,8 @@ class PoolController:
     def stop(self, peer_unknown: Optional[str] = None) -> None:
         """`peer_unknown` (UX-1462 review 4): why another vault writer may still move tokens - no audit, no count."""
         self._peer_unknown = peer_unknown
-        self._stop.set()
+        if not self._stop.is_set():  # UX-1701: set before the step; `set` takes the lock an interrupt strands
+            self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
             if self._thread.is_alive():
@@ -464,6 +497,7 @@ class PoolController:
             self.stopped = self.stopped and not self._audit_thread.is_alive()
         if self.stopped and not peer_unknown:  # UX-1462 review 3: a worker still running owns the tokens
             self.audit_leaks()  # UX-1462: a holder killed after the last audit is refilled before the books close
+            self._unaudited = self._holders is not None and not self.broker_owns_audit and self._holders.unread
         self._write_final()
 
     def _write_final(self) -> None:
@@ -472,10 +506,11 @@ class PoolController:
         if not self.ledger_path or self._holders is None:
             return
         vault = _count_tokens(self.fd) if self.stopped and not self._peer_unknown else None
+        landed = _acquires_landed(self.ledger_path)  # UX-1643: before the tail, so every byte counted is a row it reads
         holders = None if vault is None else self._holders.refresh()  # a refill whose row was refused stays closed
         if not self.broker_owns_audit:  # UX-1536: the verdict's owner names the ledger lines it lost
             _log_malformed(self, "ledger", self._holders.lost)
-        if vault is None or (holders is None and not self.broker_owns_audit):
+        if vault is None or ((holders is None or self._unaudited) and not self.broker_owns_audit):
             row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
             unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED
             unknown = _UNTAILED if vault is not None else unknown
@@ -485,6 +520,7 @@ class PoolController:
         debt, outstanding = (None, None) if holders is None else _dead_and_live(holders, self._dead_unpaid)
         surplus = max(self.surplus_max, vault - self.pool)  # UX-1512 review: a vault read above the pool is a mint
         forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
+        erased = {} if holders is None else _erased(self._holders, landed)  # a tail read short counts no erasure
         row = {
             "event": "final",
             "source": "controller",
@@ -498,10 +534,17 @@ class PoolController:
             "refills": _refills_by_cause(self.ledger_path)[0],
             "surplus": surplus,
             "balanced": None
-            if outstanding is None or self.broker_owns_audit or forgotten
+            if outstanding is None or self.broker_owns_audit or forgotten or erased
             else vault + outstanding == self.pool and not surplus,
-            "unknown": _BROKERS_VERDICT if self.broker_owns_audit else _FORGOTTEN if forgotten else None,
+            "unknown": _BROKERS_VERDICT
+            if self.broker_owns_audit
+            else _FORGOTTEN
+            if forgotten
+            else _ERASED
+            if erased
+            else None,
             **forgotten,
+            **erased,
             "idle_token_s": round(self.idle_token_s, 3),
             "vault_empty_s": round(self.vault_empty_s, 3),
             "sampled_s": round(self.sampled_s, 3),

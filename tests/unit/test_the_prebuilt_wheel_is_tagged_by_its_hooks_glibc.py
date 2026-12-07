@@ -40,9 +40,21 @@ class TestBuildStampsWhatTheSymbolTableNames:
         (src / "hook.c").write_text("#include <stdlib.h>\nvoid *f(void){return malloc(1);}\n")
         (src / "spine.c").write_text("int main(void){return 0;}\n")
         (src / "token.c").write_text("int main(void){return 0;}\n")  # UX-1512: stamped beside the other two
+        (src / "jsgate.c").write_text("int g(void){return 0;}\n")  # UX-1854
         stamp = prebuilt.build(str(tmp_path / "out"), [CC], str(src))
         assert stamp["glibc"] == objdump_floor(str(tmp_path / "out" / "hook.so"))
         assert tuple(map(int, stamp["glibc"].split("."))) < (2, 17)
+
+    def test_a_gate_needing_more_than_the_hook_stamps_the_gates(self, tmp_path):
+        # UX-1854: jsgate.so is preloaded beside hook.so, so the wheel's floor is the higher of the two.
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "hook.c").write_text("#include <stdlib.h>\nvoid *f(void){return malloc(1);}\n")
+        (src / "jsgate.c").write_text("#include <sys/random.h>\nlong g(char *b){return getrandom(b, 1, 0);}\n")
+        (src / "spine.c").write_text("int main(void){return 0;}\n")
+        (src / "token.c").write_text("int main(void){return 0;}\n")
+        stamp = prebuilt.build(str(tmp_path / "out"), [CC], str(src))
+        assert stamp["glibc"] == objdump_floor(str(tmp_path / "out" / "jsgate.so")) == "2.25"
 
 
 class TestTheTagFollowsTheStamp:

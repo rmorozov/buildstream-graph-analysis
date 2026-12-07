@@ -1,6 +1,6 @@
 """UX-1511: each pool fd is closed once - never under a live pool thread that may use it, never twice,
 never left open. A walk of the real `run_traced_build`, one fault per case, 23 distinct: EMFILE at the
-k-th proxy, a worker's step held past its join, ENOSPC on each status path, the FIFO unlink raising, an
+k-th proxy, a worker's step held past its join, ENOSPC on each status dump, the FIFO unlink raising, an
 interrupt in the build, one in a report step after `copy_out`, one from `PoolController.start` inside
 `Pool.__enter__` (the tracer's `except KeyboardInterrupt` catches only the build's); UX-1526: one from
 each worker's stop, one in a shutdown step before its stop, and an interrupted build whose unlink
@@ -55,6 +55,24 @@ CASES = [(kind, arg) for kind in sorted(FAULTS) for arg in FAULTS[kind]]  # 19, 
 
 def fault(seed: int) -> tuple:
     return CASES[seed % len(CASES)]
+
+
+def refuse_a_dump(monkeypatch, target: str) -> None:
+    """ENOSPC from the status dump into `target` (or its temp file), after half of it was written."""
+    real = json.dump
+
+    def dump(row, handle, *args, **kw):
+        try:
+            where = os.readlink(f"/proc/self/fd/{handle.fileno()}")
+        except (OSError, ValueError):
+            where = ""
+        if where.startswith(target):
+            handle.write('{"pool_size"')
+            handle.flush()
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(row, handle, *args, **kw)
+
+    monkeypatch.setattr(tracer.json, "dump", dump)
 
 
 def _fifo_fds() -> set:
@@ -198,7 +216,8 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
         monkeypatch.setattr(cls, step, held)
         build = _Build(entered=entered)
     elif kind == "enospc":
-        kwargs, expected = {arg: "/dev/full"}, errno.ENOSPC
+        kwargs, expected = {arg: str(tmp_path / arg)}, errno.ENOSPC
+        refuse_a_dump(monkeypatch, kwargs[arg])
     elif kind == "emfile":
         expected = errno.EMFILE
     elif kind == "stop_interrupt":
@@ -250,8 +269,8 @@ def test_each_pool_fd_is_closed_once_never_under_a_live_thread_never_left_open(t
         _interrupt_close(monkeypatch, *arg)
     books.count_stops(monkeypatch)
     try:
-        if kind in INTERRUPTED:
-            with pytest.raises(KeyboardInterrupt):
+        if kind in INTERRUPTED:  # one cut before the teardown's guard is still a bare interrupt
+            with pytest.raises(KeyboardInterrupt if kind == "start_interrupt" else tracer.CaptureInterrupted):
                 _capture(tmp_path, monkeypatch, build, **kwargs)
         elif kind in ("interrupt", "interrupt_unlink"):
             with pytest.raises(tracer.CaptureInterrupted) as raised:

@@ -272,6 +272,7 @@ def extract_element_project(opts: list[str]) -> Optional[str]:
 # >>> shim_policy: `write_bwrap_shim` splices tools/jobserver/shim_policy.py's source over these lines (UX-1519)
 from ..jobserver.shim_policy import (
     _AUTH_OVERRIDE_STYLES,
+    _AUTO_FIFO_POLICIES,
     _COMPILER_SAFE_POLICIES,
     _FD_DIRECT_POLICIES,
     _MAKE_CONSUMER_POLICIES,
@@ -284,6 +285,7 @@ from ..jobserver.shim_policy import (
     compiler_safe_auth,
     jobserver_decision,
     kind_job_env,
+    make_fifo_auth,
     ninja_is_client,
     parse_element_max_jobs,
     recipe_promise,
@@ -450,12 +452,22 @@ def _policy_env() -> list[str]:
     return words
 
 
+def _pool_env(caps: dict) -> list[str]:
+    """UX-1855: the injected pool's `dev:ino`, which the ledger books alone; unresolved, an outer value is unset."""
+    if "pool_id" not in caps:
+        return []
+    if caps["pool_id"]:
+        return ["--setenv", "BST_TRACE_JOBSERVER_POOL", caps["pool_id"]]
+    sys.stderr.write("bga: the injected auth names no FIFO or pipe: BST_TRACE_JOBSERVER_POOL unset\n")
+    return ["--unsetenv", "BST_TRACE_JOBSERVER_POOL"]
+
+
 def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optional[dict] = None) -> list[str]:
     """UX-846: the wrappers bound read-only ahead of BuildStream's own
     `PATH` (bwrap: the last `--setenv` wins outright, measured), with
     the ledger path and the cap the wrapper reads. `caps` (PLR0913's
     cap, UX-880 pushed a 4th env past the 5-arg baseline): `{wrapper_cap,
-    lto_cap, flto_active, wrapper_dir_override, wrapper_mode}`. `lto_cap`
+    lto_cap, flto_active, wrapper_dir_override, wrapper_mode, pool_id}`. `lto_cap`
     (`BST_TRACE_LTO_CAP`) is the same shape as `wrapper_cap` - read by
     the GCC-driver shim in this same directory, not the held-tool
     wrappers `wrapper_cap` sizes. `flto_active`: the GCC-driver shims
@@ -509,6 +521,7 @@ def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optio
         "BGA_TOKEN",
         os.path.join(bind_dst, "bga-token"),  # UX-1512: the tracer compiles it into the bind; replace mode too
     ]
+    mount += _pool_env(caps)
     if os.environ.get("BST_TRACE_JOBSERVER_GATE"):  # UX-1543: named only when a controller writes it
         mount += ["--setenv", "BST_TRACE_JOBSERVER_GATE", os.path.join(bind_dst, "jobserver_memory_gate")]
     mount += _policy_env()
@@ -594,9 +607,10 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
 
     UX-913: a `_FD_DIRECT_POLICIES` policy keeps its auth where the
     scrub would have dropped it - `make` is a direct child and the raw
-    fd is valid for it.
+    fd is valid for it. UX-1862: under `auto` an `_AUTO_FIFO_POLICIES` policy gets `make_fifo_auth` instead.
     """
-    if policy not in _COMPILER_SAFE_POLICIES or "fifo:" in auth_value:
+    auto_fifo = policy in _AUTO_FIFO_POLICIES and os.environ.get("BST_TRACE_JOBSERVER_AUTH_REQUESTED") == "auto"
+    if (policy not in _COMPILER_SAFE_POLICIES and not auto_fifo) or "fifo:" in auth_value:
         return auth_value
     pool = ctx["pool"]
     real_bwrap = ctx.get("real_bwrap")
@@ -606,11 +620,31 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
     sandbox_fifo_path = _sandbox_fifo_path(ctx["bind_src"], ctx["bind_dst"], host_fifo)
     cache_path = _make_probe_cache_path(os.environ.get("BST_TRACE_JOBSERVER"), ctx.get("element"))
     probe = probe_make(real_bwrap, opts, cache_path)
+    if auto_fifo:
+        return make_fifo_auth(auth_value, sandbox_fifo_path, probe.get("version"))
     make_below_44 = bool(probe.get("available")) and style_for_make_version(probe.get("version")) == "fd"
     safe = compiler_safe_auth(auth_value, sandbox_fifo_path, make_below_44)
     if safe is None and policy in _FD_DIRECT_POLICIES:
         return auth_value
     return safe
+
+
+def injected_pool_id(makeflags: Optional[str], binds: tuple) -> Optional[str]:
+    """UX-1855: `dev:ino` of the pool the last `--jobserver-auth=` names, a `fifo:` under `bind_dst` read at its
+    host path; `None` when it resolves to no FIFO or pipe."""
+    words = (makeflags or "").split()
+    words = words[: words.index("--")] if "--" in words else words  # past ` -- ` a word is a variable, as token.c reads
+    auths = [w.split("=", 1)[1] for w in words if w.startswith(("--jobserver-auth=", "--jobserver-fds="))]
+    try:
+        auth = auths[-1]
+        if auth.startswith("fifo:"):
+            rel = os.path.relpath(auth[5:], binds[1])
+            st = os.stat(auth[5:] if rel == ".." or rel.startswith("../") else os.path.join(binds[0], rel))
+        else:
+            st = os.fstat(int(auth.split(",", 1)[0]))
+    except (IndexError, OSError, ValueError):
+        return None
+    return f"{st.st_dev}:{st.st_ino}" if stat.S_ISFIFO(st.st_mode) else None
 
 
 def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dict, kind_context: dict) -> list[str]:
@@ -722,6 +756,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
                 # carried straight through from `main` (never re-derived here).
                 "wrapper_dir_override": kind_context.get("wrapper_dir_override"),
                 "wrapper_mode": kind_context.get("wrapper_mode"),
+                "pool_id": injected_pool_id(dict(pairs).get("MAKEFLAGS"), binds),
             },
         )
     return tokens
@@ -748,6 +783,7 @@ def build_shim_argv(
     lto_cap: Optional[str] = None,
     wrapper_dir_override: Optional[str] = None,
     wrapper_mode: Optional[str] = None,
+    recc_metrics_file: Optional[str] = None,
 ) -> list[str]:
     """The real, complete argv to exec: BuildStream's own bwrap options
     first (unmodified, including its own root-filesystem bind), then the
@@ -800,6 +836,8 @@ def build_shim_argv(
     element = extract_element_name(opts)
     if element is not None:
         injected += ["--setenv", "BST_TRACE_ELEMENT", element]
+    if recc_metrics_file:
+        injected += ["--setenv", "RECC_METRICS_FILE", recc_metrics_file]  # UX-1808: redirected, never added
     # UX-56: the element tag above is derived from `--dir`, which is the
     # build root - correct under BuildStream's default per-element layout
     # and useless under a project-wide override like freedesktop-sdk's
@@ -856,6 +894,78 @@ def build_shim_argv(
     if spine:
         return [real_bwrap, *opts, *injected, spine, "--", *cmd]
     return [real_bwrap, *opts, *injected, *cmd]
+
+
+def recc_metrics_plan(opts: list[str], bind_dst: str, invocation_id: int, redirect: bool = False) -> dict:
+    """UX-1808: what recc's metrics do in this sandbox, read from the env BuildStream already sets.
+
+    `mode`: `file` (RECC_METRICS_FILE set, no UDP server), `udp`, `stderr` (enabled, no file) or `off`. Nothing is
+    changed unless `redirect` (`--recc-metrics redirect`) and the mode is `file`: then the file moves into the bind
+    under a per-sandbox nonce. A default capture never touches RECC_* env.
+    """
+    env: dict[str, str] = {}
+    for i, opt in enumerate(opts):
+        if opt == "--setenv" and i + 2 < len(opts):
+            env[opts[i + 1]] = opts[i + 2]
+    keys = sorted(name for name in env if name.startswith("RECC_"))
+    if not keys:
+        return {"mode": None, "nonce": None, "file": None, "keys": None}
+    if not env.get("RECC_ENABLE_METRICS"):
+        mode = "off"
+    elif env.get("RECC_METRICS_UDP_SERVER"):
+        mode = "udp"
+    elif env.get("RECC_METRICS_FILE"):
+        mode = "file"
+    else:
+        mode = "stderr"
+    nonce = f"{invocation_id}-{time.time_ns()}" if mode == "file" and redirect else None
+    return {
+        "mode": mode,
+        "nonce": nonce,
+        "file": f"{bind_dst}/recc-{nonce}.statsd" if nonce else None,
+        "keys": ",".join(keys),
+    }
+
+
+def _probe_redirect(recc: dict, bind_src: str) -> tuple:
+    """UX-1979: the redirected file, created here first; recc exits 100 on a file it cannot open, so a refusal
+    leaves the build's own path in place and names the errno on the row."""
+    if not recc["file"]:
+        return recc, None
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        os.close(os.open(os.path.join(bind_src, os.path.basename(recc["file"])), flags, 0o644))
+    except OSError as error:
+        return {**recc, "nonce": None, "file": None}, errno.errorcode.get(error.errno or 0, str(error.errno))
+    return recc, None
+
+
+def record_this_invocation(
+    invocation_id: int, element: Optional[str], spine: Optional[str], bind_dst: str, bind_src: str
+):
+    """UX-56/UX-1808: this sandbox's row in the invocation log; returns where recc's metrics file goes, or None."""
+    recc, refused = _probe_redirect(
+        recc_metrics_plan(
+            split_bwrap_args(sys.argv[1:])[0],
+            bind_dst,
+            invocation_id,
+            redirect=os.environ.get("BST_TRACE_RECC_METRICS") == "redirect",
+        ),
+        bind_src,
+    )
+    record_invocation(
+        os.environ.get("BST_TRACE_INVOCATION_LOG"),
+        invocation_id,
+        element,
+        spine_traced=bool(spine),
+        project=extract_element_project(sys.argv[1:]),
+        commands_digest=commands_digest(sys.argv[1:]),
+        recc_metrics=recc["mode"],
+        recc_nonce=recc["nonce"],
+        recc_keys=recc["keys"],
+        recc_redirect_refused=refused,
+    )
+    return recc["file"]
 
 
 # UX-58: how many invocations are recorded when argv capture is on. A
@@ -1829,14 +1939,7 @@ def main() -> int:
         element,
         os.environ.get("BST_TRACE_SPINE"),
     )
-    record_invocation(
-        os.environ.get("BST_TRACE_INVOCATION_LOG"),
-        invocation_id,
-        element,
-        spine_traced=bool(spine),
-        project=extract_element_project(sys.argv[1:]),
-        commands_digest=commands_digest(sys.argv[1:]),
-    )
+    recc_file = record_this_invocation(invocation_id, element, spine, bind_dst, bind_src)
     # UX-146: the bisection a user cannot otherwise perform. With this
     # set the shim is still on `$PATH` and still exec'd by
     # `buildbox-run`, but BuildStream's argv reaches the real `bwrap`
@@ -1912,6 +2015,7 @@ def main() -> int:
             lto_cap=os.environ.get("BST_TRACE_LTO_CAP"),
             wrapper_dir_override=kind_context["wrapper_dir_override"],
             wrapper_mode=kind_context["wrapper_mode"],
+            recc_metrics_file=recc_file,
         )
     else:
         argv = [real_bwrap, *sys.argv[1:]]

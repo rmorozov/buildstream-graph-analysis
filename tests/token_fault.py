@@ -31,7 +31,8 @@ PTRACE_O_TRACESYSGOOD, PTRACE_O_EXITKILL = 1, 0x100000
 WALL = 0x40000000
 SYSCALLS = {0: "read", 1: "write", 3: "close", 7: "poll", 14: "sigprocmask", 39: "getpid", 56: "clone", 61: "wait4"}
 SYSCALLS.update({62: "kill", 127: "sigpending", 128: "sigtimedwait", 231: "exit_group", 257: "openat"})
-SYSCALLS.update({16: "ioctl", 22: "pipe", 293: "pipe2"})
+SYSCALLS.update({16: "ioctl", 22: "pipe", 293: "pipe2", 72: "fcntl"})
+F_DUPFD_CLOEXEC = 1030
 STANDARD = "HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM STKFLT XCPU XFSZ VTALRM PROF IO PWR"
 RT = [f"SIGRTMIN+{k}" for k in range(signal.SIGRTMAX - signal.SIGRTMIN + 1)]
 CATCHABLE = (*(f"SIG{name}" for name in STANDARD.split()), *RT)
@@ -92,6 +93,8 @@ class Run:
 def _label(pid, regs, names):
     nr = regs.orig_rax
     call = SYSCALLS.get(nr, str(nr))
+    if call == "fcntl" and regs.rsi == F_DUPFD_CLOEXEC:
+        return "dup subpool"  # UX-1797: the relay's `fifo:/proc/self/fd/N`
     fd = None
     if call in ("read", "write"):
         fd = regs.rdi
@@ -102,7 +105,9 @@ def _label(pid, regs, names):
     if fd is None:
         return call
     try:
-        target = names.get(os.readlink(f"/proc/{pid}/fd/{fd}"), "other")
+        link = os.readlink(f"/proc/{pid}/fd/{fd}")
+        counts = {f"{path}.acquires" for path, name in names.items() if name == "ledger"}  # UX-1643: the row count
+        target = names.get(link) or ("count" if link in counts else "other")
     except OSError:
         return call
     if call == "write" and target == "ledger":
@@ -204,12 +209,13 @@ def _apply(pid, regs, run, fault, budget_s, names):
         time.sleep(budget_s)
     regs.orig_rax = MASK  # -1: the kernel skips the call, and its exit takes the forced result
     _ptrace(PTRACE_SETREGS, pid, None, ctypes.byref(regs))
-    return {"ENOSPC": -errno.ENOSPC, "EAGAIN": -errno.EAGAIN, "deadline": 0}[kind]
+    return {"ENOSPC": -errno.ENOSPC, "EAGAIN": -errno.EAGAIN, "EMFILE": -errno.EMFILE, "deadline": 0}[kind]
 
 
 #: UX-1543: the relay's steps a fault can land on, by label: each holds a token between two of its moves.
 RELAY_STEPS = {
     "signal": (
+        "dup subpool",
         "read vault",
         "write ledger acquire",
         "write other",
@@ -217,17 +223,25 @@ RELAY_STEPS = {
         "write ledger release",
         "write vault",
     ),
-    "SIGKILL": ("write ledger acquire", "write other", "read other", "write ledger release", "write vault"),
+    "SIGKILL": (
+        "dup subpool",
+        "write ledger acquire",
+        "write other",
+        "read other",
+        "write ledger release",
+        "write vault",
+    ),
     "ENOSPC": ("write ledger acquire", "write ledger release"),
     "short": ("write ledger acquire", "write ledger release"),
     "EAGAIN": ("write vault",),
+    "EMFILE": ("dup subpool",),
 }
 
 
 def relay_walk(seed, sites):
     """A seed picks a fault, a relay step it can land on and an occurrence of that step in `sites` (a clean run)."""
     rng = random.Random(seed)
-    kind = rng.choice(sorted(RELAY_STEPS))
+    kind = rng.choice(sorted(k for k, steps in RELAY_STEPS.items() if any(step in sites for step in steps)))
     label = rng.choice([step for step in RELAY_STEPS[kind] if step in sites])
     nth = rng.randrange(sites.count(label))
     if kind == "signal":

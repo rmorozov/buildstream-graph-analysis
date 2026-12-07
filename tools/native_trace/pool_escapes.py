@@ -112,10 +112,19 @@ def _jval(following: str, at: int):
     return (following, at + 1) if taken else (UNLIMITED, at)
 
 
-def _cluster(rest: str, following: str, at: int, found: str):
-    """One short-option word less its `-`: `(found, at)` past it, a value-taking letter eating the rest or next word."""
+#: make 4.4.1's short options: a letter outside them ends the cluster as an error, so no `E` after it is an option.
+_SHORT = frozenset("bmBCdeEfhiIjklLnoOpqrRsStvwW")
+
+
+def _cluster(rest: str, following: str, at: int, found: str, seen=None):
+    """One short-option word less its `-`: `(found, at)` past it, a value-taking letter eating the rest or next word;
+    an `-E` read appends to `seen`."""
     while rest:
         letter, rest = rest[0], rest[1:]
+        if letter not in _SHORT and seen is not None:
+            seen = None
+        if letter == "E" and seen is not None:
+            seen.append("E")
         if letter == "j":
             found, at = (rest, at) if rest else _jval(following, at)
             rest = ""
@@ -126,11 +135,44 @@ def _cluster(rest: str, following: str, at: int, found: str):
     return found, at
 
 
+#: UX-1632: a command-line MAKEFLAGS assignment make 4.4.1 decodes as switches (`?=` and `!=` are not read here).
+_ASSIGNED = re.compile(r"[ \t]*MAKEFLAGS[ \t]*(:::=|::=|:=|\+=|=)[ \t]*(.*)", re.S)
+
+
 def jobs_word(args: list) -> str:
     """The last `-j`'s value as make 4.4.1 reads `args` (`bga_make_scan`'s port): clustered short options (`-kj4`),
     a value-taking one eating the next word, a long option by its exact name or unambiguous prefix, `--` ending them;
     `unlimited` for a bare one, '' for none. A value reads as strtoul into make's unsigned int (mod 2^32, UINT_MAX past
-    2^64-1); one make refuses (empty, 0, no number) ends the read, as written."""
+    2^64-1); one make refuses (empty, 0, no number) ends the read, as written. With no option's -j, a command-line
+    MAKEFLAGS assignment's (UX-1632): its value split on blanks, a first word with no `-` and no `=` read as `-word`,
+    `+=` reading on from the words before it, a refused -j skipped."""
+    found, refused, assigned = _read(args, True)
+    if found or refused:
+        return found
+    fold = []
+    for word in assigned:
+        hit = _ASSIGNED.fullmatch(word)
+        if not hit:
+            continue
+        value = [w for w in re.split("[ \t]+", hit[2]) if w]
+        fold = fold[: fold.index("--")] if "--" in fold and hit[1] == "+=" else fold if hit[1] == "+=" else []
+        if not fold and value and not (value[0][0] == "-" or "=" in value[0]):
+            value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
+        fold += value
+    return _read(fold, False)[0]
+
+
+def has_eval(args: list) -> bool:
+    """Whether make 4.4.1 reads `-E`/`--eval` among `args` (UX-1930): `jobs_word`'s own option walk, so `-I/opt/Eigen`,
+    `-Csrc/Etc` and a word past `--` are not one."""
+    seen: list = []
+    _read(args, False, seen)
+    return bool(seen)
+
+
+def _read(args: list, refusal_ends: bool, seen=None):
+    """`(found, refused, non-options)`: `jobs_word`'s option read, past `--` every word a non-option; `seen` collects
+    each `-E`/`--eval`."""
     longs = dict(re.findall(r"([a-z-]+):(\S*)", _MAKE_LONGS))
 
     def strtoul(value):
@@ -140,7 +182,7 @@ def jobs_word(args: list) -> str:
         digits = value if not read else "4294967295" if n is None else str((-n if read[1] == "-" else n) % 2**32)
         return digits, not read or digits == "0"
 
-    found, at = "", 0
+    found, at, loose = "", 0, []
     while at < len(args) and args[at] != "--":
         arg, at = args[at], at + 1
         following, value, bare = args[at] if at < len(args) else "\0", "\0", False
@@ -150,14 +192,19 @@ def jobs_word(args: list) -> str:
             meant, bare = longs.get(name) or (named.pop() if len(named) == 1 else ""), not eq
             jval = (attached, at) if eq else _jval(following, at)
             value, at = jval if meant == "j:" else (value, at + (meant.endswith(":r") and not eq))
+            if meant == "E:r" and seen is not None:
+                seen.append("eval")
         elif arg.startswith("-"):
-            value, at = _cluster(arg[1:], following, at, value)
+            value, at = _cluster(arg[1:], following, at, value, seen)
             bare = arg.endswith("j")
+        else:
+            loose.append(arg)
         if value != "\0":
-            found, refused = (UNLIMITED, False) if bare and value == UNLIMITED else strtoul(value)
-            if refused:
-                return found
-    return found
+            read, refused = (UNLIMITED, False) if bare and value == UNLIMITED else strtoul(value)
+            if refused and refusal_ends:
+                return read, True, loose
+            found = found if refused else read
+    return found, False, loose + args[at + 1 :]
 
 
 def width(cmd: str, framing=None):
@@ -168,9 +215,9 @@ def width(cmd: str, framing=None):
     found = jobs_word(program_argv(cmd, framing)[1:])
     if found == UNLIMITED:
         return UNLIMITED
-    if not _DIGITS.match(found) or len(found) > len(str(RELAY_MAX)):
-        return None  # past the relay, make's own wrap: unknown here
-    return int(found) if int(found) > 1 else None
+    if not _DIGITS.match(found):
+        return None
+    return min(int(found), RELAY_MAX) if int(found) > 1 else None  # past the cap the wrapper relays at it
 
 
 def is_make(cmd: str, framing=None) -> bool:

@@ -176,6 +176,9 @@ CENSUS = (
     # `UX-1406`: walks `.github/`, `.circleci/` and `tools/` for a line
     # that installs BuildStream; a diff adding one names nothing here.
     "tests/unit/test_the_pinned_bst_is_the_documented_one.py",
+    # `UX-1497`, `UX-1592`: walk `.claude/agents/` and the leak example's wrappers.
+    "tests/unit/test_an_agent_rule_has_a_card_row.py",
+    "tests/unit/test_the_leak_example_stages_what_the_wrapper_runs.py",
 )
 
 
@@ -471,8 +474,10 @@ def recorded():
 # Round 152 re-read both off run 36527886347 (head `e88c2773`, 473 small
 # files), step `Test (small tier, single process)`: 3.9 333s, 3.10 202s,
 # 3.11 262s, 3.12 317s; run 36555941231 (`b8072cd7`, 488) sat inside them.
-SMALL_TIER_CI_SLOW_1P_S = 333.0  # single process, slowest seen (3.9)
-SMALL_TIER_CI_FAST_1P_S = 202.0  # single process, fastest seen (3.10)
+# `UX-1752` re-read them off run 47488717630 (`3ca511e71`, 691 small files; 3.9 and 3.10 left the matrix):
+# 3.11 919s, 3.12 897s, 3.13 1017s, 3.14 1036s - 86% of the 1200s backstop.
+SMALL_TIER_CI_SLOW_1P_S = 1036.0  # single process, slowest seen (3.14)
+SMALL_TIER_CI_FAST_1P_S = 897.0  # single process, fastest seen (3.12)
 
 # `UX-743`: the population the four figures above were measured on,
 # counted in files rather than tests. Files are free to count from the
@@ -485,7 +490,7 @@ SMALL_TIER_CI_FAST_1P_S = 202.0  # single process, fastest seen (3.10)
 # grown past 1.5x this. It is a staleness tripwire, not a budget: what
 # it asks for is two numbers re-read off a CI run, which is the work
 # nothing did for thirty-five rounds while the suite doubled.
-SMALL_TIER_POPULATION_FILES = 473  # small-tier files at `e88c2773`
+SMALL_TIER_POPULATION_FILES = 691  # small-tier files at `3ca511e71`
 
 # `UX-421`. **These are backstops, not budgets.** The distinction is
 # the whole item: a budget claims to bound the tier, and a wall-clock
@@ -512,8 +517,8 @@ SMALL_TIER_POPULATION_FILES = 473  # small-tier files at `e88c2773`
 # compares each file to CI's own recorded seconds with the run's median
 # shift divided out, so a slow runner is not read as a slow file - and
 # it names the file, which a timeout never could.
-# Round 152: 900 -> 1200, 3.6x the 333s slowest seen.
-SMALL_TIER_BACKSTOP_1P_S = 1200.0  # the single-process step's timeout
+# Round 152: 900 -> 1200, 3.6x the 333s slowest seen. `UX-1752`: 1200 -> 3600, 3.5x the 1036s.
+SMALL_TIER_BACKSTOP_1P_S = 3600.0  # the single-process step's timeout
 
 # The sizing this replaced, kept because it is the argument `UX-421`
 # had to answer rather than a number to restore. The old budget was
@@ -690,9 +695,17 @@ LARGE = (
     "tests/unit/test_a_wrapped_tool_matches_the_bare_one.py",  #   99.7s
     # `UX-1522`: it alone stages clang 22 - 21.9s cold, as every CI runner is (warm 0.67s).
     "tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py",  #   21.9s
+    # `UX-1510`, then round 202's merged sites (`UX-1663`, `UX-1665`): alone, -n 0: 18.75 / 16.72 / 18.04s.
+    "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  #   18.8s
 )
 
 MEDIUM = (
+    # `UX-1788`: 5 hook builds and 29 cases, 20 runs of two inside one. 13.25 / 13.09s single-process.
+    "tests/unit/test_a_copied_window_is_taken_once_and_shared_for_free.py",  # 13.2s
+    # `UX-1788`: the seeded walk, 2 hook builds of 20 seeds each. 4.58 / 4.57s single-process.
+    "tests/unit/test_every_open_lands_in_the_window_its_memory_installed.py",  # 4.6s
+    # `UX-1788` (brk380f): 4 hook builds, a 1 s drained pipe in 6 cases. 9.57 / 9.6s single-process.
+    "tests/unit/test_a_sharer_writes_its_owners_window_only_on_proof_it_left.py",  # 9.6s
     # `UX-1450`: 18 signalled wrappers, 14 on a 1 s fake tool. 11.98 / 11.88 / 11.85s single-process.
     "tests/unit/test_a_signalled_wrapper_returns_its_tokens_once.py",  # 11.9s
     # `UX-1456`: 7 real `make -j` builds of 0.3 s fake linkers. 5.62 / 5.76 / 5.53s single-process.
@@ -707,10 +720,12 @@ MEDIUM = (
     "tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py",  # 7.2s
     # `UX-1535`: two pools torn down under two interrupts, 5 s joins. 2.54s single-process.
     "tests/unit/test_a_second_interrupt_during_teardown_leaks_no_worker_or_fd.py",  # 2.5s
+    # `UX-1701`: a SIGINT at every check point of `pool.stop`. Alone, -n 0: 7.21 / 5.02s (track: 9-20s; 70s under load).
+    "tests/unit/test_an_interrupt_at_any_check_point_in_pool_stop_still_ends_it.py",  # 7.2s
+    # `UX-1649`, `UX-1700`: a signal at every check point of the teardown's mask and handlers. Alone: 2.34 / 2.46s wall.
+    "tests/unit/test_an_interrupt_at_any_check_point_leaves_the_teardowns_mask_and_handlers.py",  # 2.5s
     # `UX-1536`: real dash and bash wrappers with a held count, one static scan. 6.31s single-process.
     "tests/unit/test_a_shell_written_row_carries_no_tokens.py",  # 6.3s
-    # `UX-1510`: 20 + up to 20 seeded walks of the pool's threads, 300 steps each. 2.13 / 2.27 / 2.43s single-process.
-    "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  # 2.3s
     # `UX-1374`: one clang wheel build. 6.37s single-process.
     "tests/unit/test_the_hook_compiles_with_any_available_compiler.py",  # 6.4s
     # `UX-1373`: two wheel builds, network for the build backend. 15.13 / 14.69 / 14.07s single-process.

@@ -58,6 +58,8 @@ to a row or dropped with a reason, both through `--mark`.
 
 **A track's own run is necessary and not sufficient.** An `implementer` track is read by a `verifier` before it merges (`UX-761`) — the same self-assessment failure mode above, one remove: a track's Acceptance Test passing in its own worktree is still one agent grading its own work. Its finding is not advisory: the row does not merge until the track has answered it, or the session records in the task file why the finding is declined. `docs/audits/agent-runs.md` is where this is checked — a merged `implementer` row names its task, a `verifier` row in the same round names it back, and `test_a_merged_track_names_its_verifier.py` reads the pairing (`rules.md` §3).
 
+**A row is not the unit a defect lives in.** Rounds 179 and 180 ran 10 verifier runs, sonnet and blind Haiku, and held only guards; the owner's review of #359 and #362 then reproduced 23 behaviour defects in four passes (7+4 and 7+5; `UX-1491`'s Motivation counts them by class: races at a boundary 5, injected I/O faults 4, colliding identities 4, capacity edges 3, a test proving the wrong thing 3, scale 2, a mode not run 1, a double report 1). Thirteen of them were windows of one invariant, vault + proxies + held = pool, that each row's scenario guard had tested one window at a time (`UX-1492`). Three rules answer it: a `breaker` attacks the merged systems code from its invariants with the task files closed, when `tools/dev_breaker_due.py --base <sha>` says due (`UX-1491`); a row that shares state names its `Invariant:` and its Guard injects faults into a seeded walk (`UX-1492`); and the verifier writes one line per fault class before its gates, at the writer's model in systems code (`UX-1493`). Pass 2 on both PRs found defects in the commits answering pass 1, which is why the breaker runs again on each answer.
+
 **Some acceptance tests cannot run here.** A claim about behaviour
 across machines — more than one runner, a loaded runner, CI's own clock —
 has no local instrument, and `make test` in this container cannot falsify
@@ -243,6 +245,8 @@ bga/correlate.py       the two planes joined on element uid
 bga/sweep_curve.py     the builder sweep's range, its curve, a knee or the range's edge
 bga/whatif.py          the projection for a chosen set of fixes (UX-230)
 bga/edge_whatif.py     the --drop-edge replay: one dependency edge removed
+bga/element_scaling.py  a host-saturating element's wall projected onto bigger hosts, and its jobs' memory there
+bga/exposure.py        the upstream-exposure ranking: own duration x upstream building elements
 bga/junction_cost.py   N variant builds priced against one junctioned invocation
 bga/junction_rollup.py one run rolled up by junction prefix
 bga/cache_trend.py     a series of runs, not a pair
@@ -371,10 +375,12 @@ tools/bst_native_build_tracer.py  Plane 2: the LD_PRELOAD hook and the ptrace sp
 tools/bst_cache_logs.py      Plane 3: BuildStream's own kept logs
 tools/bga_snapshot.py        the local loop: capture, analyze, compare
 tools/bga_doctor.py          can this machine capture at all
+tools/jobserver_preflight.py  `bga doctor --jobserver`: the project's command text and the host (UX-1930)
 tools/bga_view.py            the viewer's server and `--export`
 tools/bga_timeline.py        one trace, both planes
 tools/bst_baseline_set.py    assembling a baseline set from published refs
 tools/jobserver_arms.py      an off/auto Plane 2 pair read by width (UX-905)
+tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812 (open)
 tools/hang_witness.py        what a quiet build waits on: processes, FIFOs,
                          the pool's unread tokens (UX-905)
 tools/jobserver/__init__.py  the jobserver subtool's declared surface; only
@@ -492,7 +498,10 @@ tools/dev_codex_status.py    what Codex reviewed on a PR, from the bot's
                              own review, never its marker (UX-1369);
                              --ask posts the request (UX-1490)
 tools/dev_breaker_due.py     whether a diff's systems code or a named
-                             Invariant: makes the breaker due (UX-1491)
+                             Invariant: makes the breaker due (UX-1491);
+                             --design, whether a systems row is designed (UX-1904)
+tools/dev_track_model.py     an implementer track's model and effort, read
+                             from its task file's Decision (UX-1906)
 tools/dev_cloud_setup.sh     a project-thread session's agents, skills and
                              hooks, via .claude/hooks/dispatch_by_repo.py (UX-1371)
 tools/dev_symbols.py         def, callers, importers, fan-in and dead names,
@@ -528,6 +537,8 @@ tools/native_trace/spine.c   the ptrace spine - what the hook cannot see,
                              because a static executable never loads it (UX-106)
 tools/jobserver/client/token.c   `bga-token`, the static jobserver client a wrapper
                              execs: take, row, run, row, give back
+tools/jobserver/client/jsgate.c  `jsgate.so`, the preload that feeds a pool a make
+                             mints from the one it inherited (UX-1854)
 tools/native_trace/trackevent.py  Perfetto's own TrackEvent format, written as
                              a stream by the stdlib (UX-298, Direction 15)
 tools/native_trace/pool_escapes.py  the processes that left their sandbox's
@@ -536,6 +547,10 @@ tools/native_trace/bwrap_shim.py  a `bwrap` shim ahead of the real one in
                              `$PATH`, so the hook reaches inside the sandbox
 tools/native_trace/prebuilt.py  the hook and spine a `BGA_HOOK=prebuilt`
                              wheel ships, used while their stamp matches (UX-1373)
+tools/native_trace/source_subtree.py  an element's compiler CPU keyed by the
+                             source directory the compiler read (UX-1573)
+tools/native_trace/recc_cost.py  what recc did per element: its process tree
+                             and its statsd file, read per sandbox
 tools/jobserver/client/wrappers/_common.sh  the jobserver token-holding
                              wrappers' shared logic - `ld.lld`/`lld`/
                              `lld-link`/`ld.gold`/`mold`/`ninja` each source it
@@ -612,9 +627,12 @@ tests/pages.py             the exported page every browser guard measures - the 
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)
 tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summed over time, and the pinned clients (UX-1480)
 tests/dtlto_arms.py       off / pin / dtlto read on one ThinLTO link beside burners; a reading, not a test
+tests/dtlto_cache_arms.py persisted vs per-link ThinLTO cache on a DTLTO relink; a reading, not a test
 tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
+tests/checkpoint_walk.py   a signal landed at each interpreter check point of a region, read with sys.monitoring
+tests/minted_fault.py      a make that mints under `jsgate.so`, and its relay, under ptrace to quiescence (UX-1857)
 tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
 tests/argv_measure.py      UX-1554's readings rerunnable: a relayed make's argv, `-j` spellings, the hook's stack, mutation matrix
 tests/pool_escapes_frozen.py  the in-memory escape classifier at `6ff6dabb3`, frozen: the streaming reader's twin (UX-1565)
@@ -630,6 +648,7 @@ tests/support/             shared helpers · tests/fixtures/  committed run dirs
 docs/spec/specification.md v9 spec, ground truth - use line ranges, never read whole file
 docs/design/architecture.md  all three planes plus the viewer axis and the contracts
 docs/design/directions.md    where the tool is going, argued · roles.md  who it answers to
+docs/design/graph-narrowing.md  what a key covers against what an output depends on: Direction 21's evidence
 docs/backlog/scenarios/README.md   active backlog index - start here
 docs/backlog/scenarios/closed/     every closed row, verbatim, in chunks; `closed_rows()`
 docs/backlog/progress-tracker.md   closed spec-compliance backlog - archaeology only

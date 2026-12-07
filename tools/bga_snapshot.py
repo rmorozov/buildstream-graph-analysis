@@ -315,6 +315,7 @@ def take_snapshot(
     snapshot: Optional[str] = None,
     diagnose: bool = False,
     no_inject: bool = False,
+    recc_metrics: str = "off",
     inhibit: bool = False,
     keep_raw: bool = True,
     jobserver: str = "off",
@@ -391,6 +392,8 @@ def take_snapshot(
         argv.append("--diagnose")
     if no_inject:
         argv.append("--no-inject")
+    if recc_metrics != "off":
+        argv += ["--recc-metrics", recc_metrics]
     if inhibit:
         argv.append("--inhibit")
     if mode and mode != "off":
@@ -727,6 +730,12 @@ def create_parser() -> argparse.ArgumentParser:
         help='Install the shim but inject nothing - is the argv rewrite the problem?',
     )
     parser.add_argument(
+        "--recc-metrics",
+        choices=("off", "redirect"),
+        default="off",
+        help="UX-1808: `redirect` also reads recc's metrics file.",
+    )
+    parser.add_argument(
         "--no-keep-raw",
         action="store_true",
         help="Drop the raw Plane 2 log. Kept gzipped by default; `bga timeline` needs it.",
@@ -954,6 +963,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         config,
         diagnose=args.diagnose,
         no_inject=args.no_inject,
+        recc_metrics=args.recc_metrics,
         inhibit=args.inhibit,
         keep_raw=not args.no_keep_raw,
         jobserver=args.jobserver,
@@ -984,7 +994,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         return build_exit
 
     run_dir = os.path.join(snapshot, RUN_SUBDIR)
-    if build_exit == 130:
+    from . import bst_native_build_tracer as tracer
+
+    # UX-1496: the status alone cannot tell this capture's interrupt from a `bst` that exited 143 itself.
+    if build_exit in tracer.INTERRUPT_EXIT_STATUSES and build_exit == tracer.last_interrupt_status:
         # UX-157: an interrupt is not a build failure and must not read
         # as one. The capture already salvaged and analyzed whatever
         # completed; what is left is to name the exit for what it was.

@@ -47,7 +47,9 @@ NOT_THE_BIND = {
     ("tools/jobserver/memory.py", "_task_children", "f'{proc_root}/{pid}/task/{tid}/children'"): KERNEL,
     ("tools/jobserver/_io.py", "open_jobserver", "path"): FIFO,
     ("tools/jobserver/_io.py", "create_jobserver_proxies", "path"): FIFO,
-    ("tools/jobserver/audit.py", "_nspid", "path"): KERNEL,
+    ("tools/jobserver/audit.py", "_status_fields", "path"): KERNEL,
+    ("tools/jobserver/audit.py", "_proc_text", "path"): KERNEL,
+    ("tools/jobserver/audit.py", "_mount_options", "proc"): "the /proc mount, an O_PATH handle that reads nothing",
     ("tools/jobserver/_io.py", "read_plan_slack", "path"): "the `--plan` file the user named",
     ("tools/jobserver/_io.py", "read_plan_peak_rss", "path"): "the `--plan` file the user named",
     ("tools/jobserver/_io.py", "read_mem_available_bytes", "path"): KERNEL,
@@ -56,8 +58,13 @@ NOT_THE_BIND = {
     ("tools/jobserver/audit.py", "_start_time", "f'{proc}/{pid}/stat'"): KERNEL,
     ("tools/jobserver/audit.py", "_boottime_ticks", "'/proc/self/timens_offsets'"): KERNEL,
     ("tools/jobserver/controller.py", "__init__", "ledger_path"): "truncated as the pool is made: " + BEFORE,
+    ("tools/jobserver/controller.py", "__init__", "ledger_path + _ACQUIRES"): "its row count (UX-1643), as the ledger: "
+    + BEFORE,
     ("tools/native_trace/bwrap_shim.py", "_regular_file", "path"): "the opener itself",
     ("tools/native_trace/bwrap_shim.py", "run_admitted", "pool_path"): FIFO,
+    ("tools/native_trace/bwrap_shim.py", "_probe_redirect", "os.path.join(bind_src, os.path.basename(recc['file']))"): (
+        "UX-1979: O_CREAT|O_EXCL - any entry a sandbox placed there fails the create, never opened"
+    ),
     ("tools/native_trace/bwrap_shim.py", "_open_inheritable_rdwr", "path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "_admitted_via_broker", "proxy_path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/cmdline'"): KERNEL,
@@ -70,6 +77,7 @@ NOT_THE_BIND = {
 CONSUMERS = {
     "PoolSpec": ("_open_regular_log",),  # and the pool package, held whole
     "ElementCpuSampler": (),  # `follow_sandbox_roots`, in the pool package
+    "_copy_invocation_log": (),  # its sidecar opens each `recc-*.statsd` through `regular_file`, a link or FIFO skipped
     "_write_pool_status": (),  # `read_jobserver_ledger`, in the pool package
     "read_jobserver_decisions": (),
     "write_decisions_with_sandbox_make": ("_read_make_probe",),

@@ -305,6 +305,7 @@ def test_the_rebaseline_moved_only_the_summed_seconds(capture, monkeypatch):
     before = json.loads(PRE_REBASELINE.read_text())
     after = json.loads(json.dumps(_report(monkeypatch, capture, 1, True), sort_keys=True))
     del after[OPENS]
+    del after["compile_cost_by_subtree"]  # UX-1573: a block added after the re-baseline
     _in_old_order(before, after)
     old, new = list(_leaves(before)), list(_leaves(after))
     assert [path for path, _ in old] == [path for path, _ in new]

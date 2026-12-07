@@ -55,6 +55,7 @@ class TestBuildReadsTheLibcFromTheHook:
         (src / "hook.c").write_text("int f(void){return 0;}\n")
         (src / "spine.c").write_text("int main(void){return 0;}\n")
         (src / "token.c").write_text("int main(void){return 0;}\n")
+        (src / "jsgate.c").write_text("int g(void){return 0;}\n")
         return str(src)
 
     @pytest.mark.parametrize("soname", ["libc.musl-x86_64.so.1", "libc.so"])

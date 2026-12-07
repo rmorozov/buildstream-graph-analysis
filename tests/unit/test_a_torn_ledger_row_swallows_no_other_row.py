@@ -72,10 +72,11 @@ def _wait_len(tokens: int) -> int:
     return len(f',"want":{tokens},"got":{tokens},"wait_s":0.000000000')
 
 
-def _frame_len(tool: str, pid: int, tokens: int, element: str = "e.bst") -> int:
+def _frame_len(tool: str, pid: int, tokens: int, fifo: str, element: str = "e.bst") -> int:
     """`token.c`'s frame for this row: `t` is ten digits, a dot and nine, whatever the second."""
     ns = os.readlink("/proc/self/ns/pid")
     body = {"event": "acquire", "tool": tool, "pid": pid, "tokens": tokens, "t": 0, "inv": "", "pidns": ns}
+    body["fifo"] = "{0.st_dev}:{0.st_ino}".format(os.stat(fifo))  # UX-1721: the FIFO its vault read
     row = json.dumps({**body, "element": element}, separators=(",", ":"), ensure_ascii=False)
     return len(row.encode()) + 2 - 1 + len("1796000000.000000000") + _wait_len(tokens)
 
@@ -107,7 +108,7 @@ def test_an_acquire_cut_at_its_end_is_refunded_exactly_once(tmp_path, helper, sh
     ledger.write_bytes(b"")
 
     def limited():
-        limit = _frame_len("A", os.getpid(), 2) - short
+        limit = _frame_len("A", os.getpid(), 2, fifo) - short
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
     argv = [helper, "run", "--tool", "A", "--cap", "2", "--", "true"]
@@ -296,7 +297,7 @@ def test_a_helper_row_torn_inside_a_utf8_character_stops_no_reader(tmp_path, hel
     element = "caf\u00e9.bst"
 
     def limited():
-        limit = _frame_len("A", os.getpid(), 2, element) - len('\u00e9.bst"}\n'.encode()) + 1
+        limit = _frame_len("A", os.getpid(), 2, fifo, element) - len('\u00e9.bst"}\n'.encode()) + 1
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
     argv = [helper, "run", "--tool", "A", "--cap", "2", "--", "true"]
@@ -358,7 +359,7 @@ def test_a_helper_row_landing_inside_a_shell_row_glues_nothing(tmp_path, helper,
     size = ledger.stat().st_size
 
     def limited():
-        limit = size + _frame_len("A", os.getpid(), 2) - 1
+        limit = size + _frame_len("A", os.getpid(), 2, fifo) - 1
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
     run = subprocess.run([helper, "run", "--tool", "A", "--cap", "2", "--", "true"], env=env, preexec_fn=limited)

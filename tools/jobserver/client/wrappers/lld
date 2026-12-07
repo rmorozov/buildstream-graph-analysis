@@ -6,5 +6,7 @@ set -eu
 _bga_self=$(readlink -f -- "$0" 2>/dev/null || printf '%s\n' "$0")
 _bga_dir=${_bga_self%/*}
 if [ "$_bga_dir" = "$_bga_self" ]; then _bga_dir=.; fi
-. "$(CDPATH= cd -- "$_bga_dir" && pwd)/_common.sh"
+# UX-1631: sourced where no positional parameters are set - bash's `.` is quadratic in them.
+_bga_source() { . "$1"; }
+_bga_source "$(CDPATH= cd -- "$_bga_dir" && pwd)/_common.sh"
 bga_run_wrapped threads "$@"

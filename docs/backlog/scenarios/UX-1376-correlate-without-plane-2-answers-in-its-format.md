@@ -1,8 +1,8 @@
 # UX-1376: `correlate` on a run with no Plane 2 answers in the format it was asked for
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 6 (2026-11-03) | **Serves:** R3 | **Topic:** cli | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** walk seed 6 (2026-11-03) | **Serves:** R3 | **Topic:** cli | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** test_correlate.py
 
 ## Motivation
 
@@ -34,3 +34,29 @@ the reason on stdout and exits non-zero; the mutation that prints the text
 error instead reddens the guard.
 
 ## Outcome
+
+### The gap, measured
+
+```text
+$ bga correlate <snapshot>/run --format json          (no plane2.json beside it; walk seed 6 finding 3)
+rc 2, 0 bytes on stdout, stderr "Error: no Plane 2 report given, and none beside ... Pass one, or point this at a snapshot"
+```
+
+### The close, measured
+
+`_refuse_without_plane2`: under `--format json` stdout carries
+`{"refused": "no_plane2_report", "reason": "..."}`; stderr in both formats leads with what the run lacks
+("has no Plane 2 report: the run was captured without Plane 2") before "Pass a Plane 2 report".
+
+```text
+$ python3 -m pytest -q tests/unit/test_correlate.py
+32 passed in 1.84s
+```
+
+| mutation | result |
+|---|---|
+| print the text error instead of the JSON object | `test_omitting_it_under_format_json_refuses_in_json` red |
+
+### Deviation
+
+The exit stays 2. The refusal object is not schema-stamped: it is not a correlation document.

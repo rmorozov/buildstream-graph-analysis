@@ -266,10 +266,10 @@ class TestEveryDirectionSaysWhereItStands:
 
     def test_the_walk_finds_every_direction_the_document_argues(self):
         """A guard over an empty population passes vacuously, and the
-        `## Direction N` numbering runs 1-20 out of order (20 argued in
-        round 117)."""
+        `## Direction N` numbering runs 1-21 out of order (20 argued in
+        round 117, 21 on 2026-12-05)."""
         numbered = {int(re.match(r"## Direction (\d+)", section).group(1)) for section in _direction_sections()}
-        assert numbered == set(range(1, 21)), sorted(numbered)
+        assert numbered == set(range(1, 22)), sorted(numbered)
 
 
 class TestEveryNewFilingNamesItsReader:

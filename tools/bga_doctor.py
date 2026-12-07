@@ -812,9 +812,13 @@ def format_text(checks: list[dict], project_dir: Optional[str]) -> str:
             lines.append(f"           -> {check['remedy']}")
     failed = [c for c in checks if c["status"] == FAIL]
     lines.append("")
+    preflight = any(c["id"].startswith("jobserver-") for c in checks)
     if failed:
+        carries = "its remedy or flag" if preflight else "the remedy that actually fixed it"
+        lines.append(f"  {plural(len(failed), 'check')} failed. Each line above carries {carries}.")
+    elif preflight:  # a failed show has no summary; a hazard-free one is never a clear
         lines.append(
-            f"  {plural(len(failed), 'check')} failed. Each line above carries the remedy that actually fixed it."
+            "  No check failed. The jobserver preflight is never a clear: its last line lists what it did not read."
         )
     else:
         warned = [c for c in checks if c["status"] == WARN]
@@ -1149,10 +1153,32 @@ def main(argv: Optional[list[str]] = None) -> int:
         "order. Takes a few seconds and needs a staged runtime; this is the "
         "check to run when a capture fails on a build plain `bst` completes.",
     )
+    parser.add_argument(
+        "--jobserver",
+        action="store_true",
+        help="UX-1930: read the project, not a pool, for what `--jobserver auto` will meet (a make by absolute "
+        "path, a MAKEFLAGS or GNUMAKEFLAGS write, --eval, a -j1 beside MAKEFLAGS+=) "
+        "and the host (usable CPUs, open files, memory). Takes `-- bst GLOBAL-OPTS build TARGET` after the "
+        "project to read the capture's own options and target. Starts no build; never answers `clear`.",
+    )
+    parser.add_argument(
+        "--baseline",
+        metavar="RUN",
+        default=None,
+        help="With --jobserver: a captured run directory whose host samples give the peak memory in use.",
+    )
     parser.add_argument("-f", "--format", choices=["text", "json"], default="text")
-    args = parser.parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    capture_cmd = argv[argv.index("--") + 1 :] if "--" in argv else None
+    args = parser.parse_args(argv[: argv.index("--")] if "--" in argv else argv)
 
     checks = run_checks(args.project_dir)
+    if args.jobserver:
+        if not args.project_dir:
+            parser.error("--jobserver reads a project: pass its directory")
+        from .jobserver_preflight import preflight
+
+        checks += preflight(args.project_dir, capture_cmd, args.baseline)
     if args.capture:
         checks += check_capture_chain(args.project_dir)
     if args.format == "json":

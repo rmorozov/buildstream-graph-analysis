@@ -13,6 +13,7 @@ the pushed ones.
 closed        UX-1808 UX-1813 (moved in closed/0013.md); UX-1970 (closed by its own commit, also closed/0013.md)
 open          UX-1812 (Not Started: its claim is the owner's reading on CodSpeed x86, Run A; the tool has no in-progress move)
 filed         UX-1971 (the pairer, at the design pass); UX-1972..UX-1976 (breaker pass 2)
+steward pass  UX-1977..UX-1979 closed, UX-1980..UX-1982 filed (2026-12-07, on the caught-up head 8766f8d6)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -66,6 +67,23 @@ recc 1.4.7, from nix (x86_64 store path `/nix/store/7h05jis8vbm397r7nn5w2fs42fd3
 - `UX-1813` reads `metrics.execute_remote`, not `m_only - hits`. The breaker's route that counted `m_only - hits` was
   a verifier hold (`UX-1813` Outcome, M4).
 
+## The steward pass on #400 (2026-12-07)
+
+The steward caught #400 up onto main `a31df3c2` (head `8766f8d6`) and ran Codex and the breaker `brk400` on it; the
+lane answered with five patches and pushed nothing.
+
+- Codex on #400, two P2s: both are filed rows, answered on their threads and credited in Found by: `UX-1972` (a tag
+  naming a metric) and `UX-1973` with `UX-1971` (a shared `build-root` with a reused pid).
+- `UX-1977` (Codex on #401): a 400-digit counter raised `OverflowError` out of `write_sidecar`. It is one unparsed line now.
+- `UX-1978` (`brk400` High, the same error through `run_traced_build`, with metrics off too): a non-`OSError` from the
+  sidecar costs the metrics half, never a later copy-out, and `_naming` notes the file on any error.
+- `UX-1979` (`brk400` Medium and Low 4): recc 1.4.7 exits 100 on a metrics file it cannot open, so the shim creates
+  the redirected file first and keeps the build's own path when the create is refused. An empty file reads missing.
+- Filed: `UX-1980` (a torn `.tmp`), `UX-1981` (negative and non-ASCII digits), `UX-1982` (an odd-named child by fold
+  order). Not filed: an O(n) parent scan (about 8 holders per pid in practice) and the shared `.tmp` name (a shared
+  `--invocation-log` already clobbers itself).
+- Pass budget (`UX-1905`): this is #400's first steward pass with a new High; the breaker re-runs on the fix head.
+
 ## Open
 
 - `UX-1812`: Not Started, and it stays that way. Its claim is the owner's reading on CodSpeed x86 (Run A: jobserver
@@ -77,6 +95,9 @@ recc 1.4.7, from nix (x86_64 store path `/nix/store/7h05jis8vbm397r7nn5w2fs42fd3
 - `UX-1974`: a failed recc sidecar write publishes the previous capture's counters.
 - `UX-1975`: a hostile recc statsd file costs minutes at copy-out.
 - `UX-1976`: a foreign row in the recc sidecar loses the whole Plane 2 report.
+- `UX-1980`: a failed sidecar write leaves a torn `.tmp`.
+- `UX-1981`: recc counters accept a negative value and non-ASCII digits.
+- `UX-1982`: an odd-named recc child is kept only when its recc was folded first.
 
 ## Deviations
 
@@ -96,7 +117,7 @@ recc 1.4.7, from nix (x86_64 store path `/nix/store/7h05jis8vbm397r7nn5w2fs42fd3
 ## Agents
 
 Tokens are the figures the brief gave (the Agent tool's). Tool calls, wall clock and dollars are the ledger's, derived
-from each transcript (`dev_track_cost.py --ledger`). Round 208's ledger rows: 12, total $33.16. Cells the brief did not
+from each transcript (`dev_track_cost.py --ledger`). Round 208's ledger rows: 13, total $37.92. Cells the brief did not
 give are `unknown`.
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
@@ -113,3 +134,4 @@ give are `unknown`.
 | breaker | opus | high | `UX-1808` code pass 2 | 0 new Highs; 1 Medium answered | 111,717 | 72 | 12.7 m | $2.31 |
 | session | opus | unknown | the lane's own session (judgement, integration) | `UX-1808`, `UX-1813` closed; `UX-1812` open | 271k (ledger) | 119 | 154.8 m | $8.01 |
 | closer | haiku | medium | round 208 close | this document and the rows | 114k (ledger) | 36 | 4.7 m | $0.13 |
+| session | opus | unknown | the steward pass on #400 (from 06:50Z, 2026-12-07) | `UX-1977`..`UX-1979` closed, `UX-1980`..`UX-1982` filed | 171k (ledger) | 84 | 42.7 m | $4.76 |

@@ -1,8 +1,8 @@
 # UX-1860: a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes
 
-**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1740` | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/direct.trace`) | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1740` | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/direct.trace`) | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_a_process_that_leaves_by_exit_writes_its_end.py`, `tests/unit/test_a_real_dtlto_capture_credits_its_backends_to_the_link.py`, `tests/unit/test_an_end_closes_only_the_process_it_names.py`
+**Guard:** none — taken out of round 210; the Acceptance Test names the guard to write
 
 ## Motivation
 
@@ -73,6 +73,25 @@ Split:     One track (hook.c: opus medium), then one capture.py re-record of all
 Question:  An `_exit`ed lld under bga-token now carries no status: its own END closes the record before the reap END, which base used for "0". Accept it (UX-1863's outcomes block reads only the spine already), or file a row that attaches a matching reap END's status to the record its own END closed?
 ```
 
+Revision after breaker pass 2 (2026-12-06, fix `9e09f31ac`, UX-1905): the hook records that `_exit` was called, and the file decides whether the process left.
+
+```text
+Route:     Nothing in-process owns "the process is leaving": handlers, exec, other threads and filters all intervene after any check. So the exit path neither waits, nor blocks, nor asks the kernel anything the destructor does not already ask. On the reverted hook (92dbc0790), `_exit`/`_Exit` and the destructor call one `write_end()`: a single lock-free compare-exchange of a once flag, by an is_mine(MARK_PROCESS, g_pid) thread. The winner writes the END (rusage, no exit=, no status) in its one write(). A loser returns at once: no spin, no park, no exec claim, no signal mask, no prctl, no pid-namespace check. Whatever a race costs is a lost END, left to the reaper or left open, exactly as on base.
+           Finality is read from the file, by the tracer. A hook END followed, on its key, by a START carrying the same start= was not the exit (an exec outlived it). stream_records keeps the last closed start per key, beside the key it already keeps, and counts such a START in counts["end_superseded"]: two records with one start, named and counted, never merged by guess.
+Rejected:  bounded waits (a timeout on the loser or the exec claim): any wait is a hang or a changed status traded for an END, and a bound is a threshold fitted to the probes; prctl(PR_GET_SECCOMP), or a Seccomp read in the constructor: the first is a new syscall a filter may kill (pass 2), and the second sees only a filter inherited across exec, under which openat already refused the START; the pid-namespace check: it dropped `unshare -mpf --mount-proc sh -c 'exit 3'`'s END, for a reasoned CLONE_VM|CLONE_NEWPID pid-1 case.
+           The parent's wait interposed in the hook (WNOWAIT peek, read start, write a reap END, reap): kernel truth, but it rewrites every make's and shell's SIGCHLD loop (pid -1, WNOHANG, WSTOPPED, __WALL, handler-time waits, glibc-internal waits past the PLT), a surface with no end. Holding an `_exit`-closed record until its key's next event: the stream would hold every such record to the end of the trace.
+Files:     tools/native_trace/hook.c tools/bst_native_build_tracer.py tools/bga_timeline.py tests/unit/test_a_process_that_leaves_by_exit_writes_its_end.py tests/unit/test_an_end_closes_only_the_process_it_names.py tests/unit/test_a_real_dtlto_capture_credits_its_backends_to_the_link.py tests/fixtures/dtlto_link/direct.trace tests/fixtures/dtlto_link/dtlto.trace tests/fixtures/dtlto_link/pin.trace tests/fixtures/dtlto_link/README.md
+Size:      ~25 (hook ~14: the flag, write_end, `_exit`'s call, the destructor through it; tracer ~10; timeline docstring ~1; plus ~140 of test)
+Guard:     Every pass-1 and pass-2 probe, each under a 10 s timeout, reads as base or closes: a handler that calls `_exit`/exit during the END write (1500-trial storm, regular file): no hang. A handler that execs after the END: no hang. An exec stalled in the kernel while another thread exits: exits. siglongjmp out of exec, then exit: exits. `unshare -mpf --mount-proc sh -c 'exit 3'`: closed, rc 3. RET_KILL on prctl: rc 3. RET_TRAP on openat, by `_exit` and by exit: rc 3.
+           Multi-threaded `_exit(3)` with SIGTERM after the END: closed, no status. `_exit(7)` racing execv, 200 trials: one record, or two with one start and end_superseded 1, never two unflagged. A direct `_exit` writes one END; a vfork child's writes none. Re-recorded direct.trace: the link closed by its own END, the serial owner, peak 4.
+Mutation:  a loser that waits for the winner's write (the storm hangs: red); the once flag removed (two ENDs: red); exit= restored (the SIGTERM probe reads 3 against signal:15: red); end_superseded never counted (the race probe's split goes unflagged: red).
+Class:     product
+Invariant: The exit path holds no wait, no blocked signal and no syscall the destructor does not make; a process writes at most one hook END; an END superseded by a same-start START is counted, never silent. The walk (test_an_end_closes_only_the_process_it_names.py) adds an exec after an `_exit` END (end_superseded), a lost END (the reap closes it, or it stays open) and a duplicate `_exit` from a handler (one END). Residual, named: a filter installed after exec that kills openat or write turns `_exit`'s rc into 159, as base's destructor already does on exit(); a CLONE_VM|CLONE_NEWPID child of a hooked pid 1 writes its parent's END.
+Proof:     "Has the process left": not decided in-process. The END line, one write() to an O_APPEND file, is immutable once written and says only that the owner entered `_exit` at ts. That the process left is read from lines no thread can change after the fact: no later START of the same pid and start on its key (only the same process, after an exec, can write one), a reap END the kernel's waitid backs, or a START of the same pid with another start (the pid was freed, so its holder was reaped). "Is my END the only one": the once flag, compare-exchanged by an is_mine thread and never waited on. "Is my status the kernel's": the hook writes none.
+Split:     One track (hook.c: opus medium) on the reverted hook, with the tracer's end_superseded in the same commit; then one capture.py re-record of all three arms.
+Question:  Is an unwrapped link a configuration bga must measure (jobserver off, or a build that runs its own DTLTO)? If yes, this route: ~25 lines, every pass-2 hang closed by construction. If no, close UX-1860 as won't-fix: the reaper (UX-1658) closes every wrapped link with kernel truth.
+```
+
 ## Attacks
 
 Breaker design pass, 2026-12-06 (probes in /tmp/claude-0/ux1904-design/; R = reproduced, r = reasoned).
@@ -84,7 +103,9 @@ Breaker design pass, 2026-12-06 (probes in /tmp/claude-0/ux1904-design/; R = rep
 - **Low, r** — with `BST_TRACE_LOG` unset the `_exit` path tests `g_trace_log` before `is_mine`'s getpid (hook.c 1192's rule).
 - **Low** — `quick_exit`, glibc `daemon()`'s parent and internal `_exit` bypass the interposer: Out of Scope.
 
-## Outcome
+## Round 210 attempt, taken out
+
+Landed and reverted in round 210 (ec7fd04c8): breaker pass 2 found four hangs at exit, so under `UX-1905` the row went back to the architect; the third Decision block is the route if Ruslan wants unwrapped links measured. The readings below are of the reverted code.
 
 **Gap measured** (`bash gap.sh`: the base `5da887cea` hook and this one, each preloaded into `python3 -c 'import os; os._exit(3)'`, the log through `load_records`):
 

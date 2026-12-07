@@ -585,3 +585,19 @@ def test_a_clang_cc1_child_with_dash_e_witnesses_a_deps_run_when_the_driver_argv
         cost.add({**base, "pid": pid, "ppid": ppid, "cmd": cmd, "start_ts": pid / 100, "end_ts": 9.0, **extra})
     entry = cost.stats()[EL]
     assert (entry["deps_runs"], entry["m_only"]) == (1, 1) and recc_cost.invariant_holds(entry)
+
+
+def test_a_400_digit_counter_is_one_unparsed_line_and_the_copy_out_completes(tmp_path):
+    """UX-1977: a counter past a double's range was an OverflowError out of write_sidecar, aborting the copy-out."""
+    bind = tmp_path / "bind"
+    bind.mkdir()
+    (bind / "recc-1-1.statsd").write_text("recc.action_cache_hit:" + "9" * 400 + "|c\n" + BLOCK_MISS)
+    (bind / "recc-2-2.statsd").write_text(BLOCK_HIT)
+    captured = bind / "captured.jsonl"
+    captured.write_text('{"id": 1}\n')
+    target = str(tmp_path / "invocations.jsonl")
+    tracer._copy_invocation_log(str(bind), str(captured), target)
+    assert open(target).read() == '{"id": 1}\n'
+    hostile, whole = recc_cost.read_sidecar(target)
+    assert (hostile["nonce"], hostile["hits"], hostile["misses"], hostile["unparsed_lines"]) == ("1-1", 0, 1, 1)
+    assert (whole["nonce"], whole["hits"]) == ("2-2", 1)

@@ -53,6 +53,8 @@ _KNOWN = re.compile(
     r"|build_merkle_tree|find_missing_blobs|download_blobs|upload_[a-z_]+))"
 )
 MAX_LINE = 4096
+#: A counter beyond a double's exact integers is a hostile line, unparsed, never an OverflowError out of the copy-out.
+MAX_VALUE = 2**53
 #: A statsd file is read to this many characters; the rest is one unparsed line and `read_cut` on its row.
 MAX_STATSD_CHARS = 16 * 1024 * 1024
 _COUNTERS = {
@@ -110,8 +112,11 @@ def _parse_line(line: str, out: dict) -> None:
             out["unparsed_lines"] += 1  # a torn line, or text no metric begins
             return
         key = _COUNTERS.get(found.group("name"))
-        if key in ("hits", "misses", "compiler_deps_ms"):
-            out[key] += int(float(found.group("value")))
+        value = float(found.group("value"))
+        if not abs(value) <= MAX_VALUE:  # 309 digits or more float to inf
+            out["unparsed_lines"] += 1
+        elif key in ("hits", "misses", "compiler_deps_ms"):
+            out[key] += int(value)
         elif key:
             out[key] += 1
         line = line[: found.start()]  # what is left is a cut block glued to this one: its own line, whole or torn

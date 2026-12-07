@@ -19,6 +19,7 @@ to instead of superseded:
 | [`walk-seed-5.md`](walk-seed-5.md) | the 0.6.0 release walk at `3e3657a7` — `macro_micro` standing in for a capture, real Chrome; `UX-1341`, `UX-1342` filed from it |
 | [`walk-seed-6.md`](walk-seed-6.md) | the 0.6.1 release walk at `ffcb221f` — `same_build_twice_incremental` standing in for a capture, the export read as bytes; `UX-1376`, `UX-1377` filed from it |
 | [`walk-seed-7.md`](walk-seed-7.md) | the 0.6.3 release walk at `81f3512d` — `macro_micro` with its Plane 2 report standing in for a capture, the export read as bytes; `UX-1389`, `UX-1390` filed from it |
+| [`walk-seed-8.md`](walk-seed-8.md) | the 0.7.0 release walk at `74211953` — the incremental fixture pair standing in for a capture, the export driven in headless Chrome, `bga jobserver doctor` read as a stranger; `UX-1998`..`UX-2001` filed from it |
 | [`agent-runs.md`](agent-runs.md) | what each subagent run cost — tokens, tool calls, wall clock — and its own friction line, one row per run, so a model and a report shape are chosen from numbers (`UX-666`) |
 | [mutation.md](https://github.com/rmorozov/buildstream-graph-analysis/blob/records/docs/audits/mutation.md) | the weekly mutation run's survivors — a mutant the touched modules' own guards did not kill, one dated section per run. A survivor is a filing, not a failure (`UX-703`); gitignored since `UX-997` T2 — `tools/dev_records.py fetch` writes it locally, `refs/heads/records` carries it |
 | [`round-register.md`](round-register.md) | which rounds happened and when, derived from the committed union — every round document, the ledger's round column and every round a task file names, never `git log` — dated by the document's own dateline; only the one next round, still without its document, is held out of it (`UX-744`, `UX-782`, `UX-926`) |
@@ -178,7 +179,7 @@ The rounds themselves:
 [195](round-195.md) ·
 [196](round-196.md) ·
 [197](round-197.md) ·
-[198](round-198.md) · [199](round-199.md) · [200](round-200.md) · [201](round-201.md) · [202](round-202.md) · [203](round-203.md) · [204](round-204.md) · [205](round-205.md) · [206](round-206.md) · [207](round-207.md) · [208](round-208.md) · [209](round-209.md) · [210](round-210.md) ·
+[198](round-198.md) · [199](round-199.md) · [200](round-200.md) · [201](round-201.md) · [202](round-202.md) · [203](round-203.md) · [204](round-204.md) · [205](round-205.md) · [206](round-206.md) · [207](round-207.md) · [208](round-208.md) · [209](round-209.md) · [210](round-210.md) · [211](round-211.md) ·
 [the guard census of round 64](guard-census-round-64.md)
 
 ## Case studies

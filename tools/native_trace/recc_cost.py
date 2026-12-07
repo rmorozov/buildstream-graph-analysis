@@ -148,6 +148,8 @@ def write_sidecar(bind_dir: str, invocation_log_path: str, opener) -> int:
                 text = handle.read(MAX_STATSD_CHARS + 1)
         except OSError:
             continue
+        if not text:
+            continue  # UX-1979: the shim creates the file; empty means recc wrote nothing, read as missing, never zeros
         cut = len(text) > MAX_STATSD_CHARS
         row = {"nonce": found.group(1), **parse_statsd(text[:MAX_STATSD_CHARS].splitlines(True))}
         if cut:

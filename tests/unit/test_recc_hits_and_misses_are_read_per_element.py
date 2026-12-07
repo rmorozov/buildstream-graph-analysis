@@ -449,6 +449,7 @@ def test_an_opted_in_capture_redirects_into_the_bind_under_the_rows_nonce(tmp_pa
     last = [argv[i + 1] for i, word in enumerate(argv) if word == "RECC_METRICS_FILE"][-1]
     assert last == f"/tmp/.bst-native-trace/recc-{row['recc_nonce']}.statsd"
     assert row["recc_metrics"] == "file"
+    assert (tmp_path / f"recc-{row['recc_nonce']}.statsd").read_bytes() == b""  # UX-1979: created before recc runs
 
 
 def test_clang_runs_cc1_in_process_so_a_trailing_dash_m_is_the_deps_witness():
@@ -623,3 +624,26 @@ def test_a_teardown_error_that_is_not_an_oserror_names_its_file():
     with pytest.raises(RuntimeError) as raised, tracer._naming("/run/x.jsonl"):
         raise RuntimeError("boom")
     assert "while writing /run/x.jsonl" in (raised.value.__notes__ or [])
+
+
+def test_a_bind_that_cannot_create_the_file_keeps_the_builds_own_path_and_names_the_errno(tmp_path):
+    """UX-1979: recc 1.4.7 exits 100 on a RECC_METRICS_FILE it cannot open; brk400 measured it on an inode-full fs."""
+    plan = bwrap_shim.recc_metrics_plan(
+        ["--setenv", "RECC_ENABLE_METRICS", "1", "--setenv", "RECC_METRICS_FILE", "/build/r.statsd"], "/b", 7, True
+    )
+    assert plan["file"]
+    kept, refused = bwrap_shim._probe_redirect(plan, str(tmp_path / "absent"))
+    assert (kept["file"], kept["nonce"], refused) == (None, None, "ENOENT")
+    created, none = bwrap_shim._probe_redirect(plan, str(tmp_path))
+    assert (created, none) == (plan, None) and (tmp_path / os.path.basename(plan["file"])).exists()
+
+
+def test_an_empty_statsd_file_is_no_row_so_the_element_reads_missing_not_zeros(tmp_path):
+    """UX-1979: the shim's own empty file, or recc's on a block-full fs, is not three measured zeros."""
+    bind = tmp_path / "bind"
+    bind.mkdir()
+    (bind / "recc-1-1.statsd").write_text("")
+    (bind / "recc-2-2.statsd").write_text(BLOCK_HIT)
+    inv = _invocation(tmp_path)
+    assert recc_cost.write_sidecar(str(bind), inv, tracer.regular_file) == 1
+    assert [row["nonce"] for row in recc_cost.read_sidecar(inv)] == ["2-2"]

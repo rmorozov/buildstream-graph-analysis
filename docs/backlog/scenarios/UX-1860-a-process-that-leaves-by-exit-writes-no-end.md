@@ -1,8 +1,8 @@
 # UX-1860: a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1740` | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/direct.trace`) | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done — declined on a measurement | **Depends on:** `UX-1740` | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/direct.trace`) | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — taken out of round 210; the Acceptance Test names the guard to write
+**Guard:** none — closed won't-fix on a measurement (Ruslan, 2026-12-07); the fix was reverted in `ec7fd04c8`
 
 ## Motivation
 
@@ -164,3 +164,33 @@ its own END with no status, no hook END carries `exit=`; peaks 4, 1, 4. The thre
 | the exec claim (and its park) removed | the exec race, 117 of 200 runs two records | 1 failed, 365 passed |
 | the once flag removed | the late destructor, both two-thread probes, the exec race | 4 failed, 362 passed |
 | `_exit`'s END removed | `[exit]`, `[Exit]`, the SIGTERM probe, both two-thread probes, `run _exit`, the inert probe's control | 7 failed, 359 passed |
+
+## Outcome
+
+Closed won't-fix (Ruslan, 2026-12-07 05:37Z): the gap moves no reading, and every route that closes it puts a wait
+or a block on the exit path. The architect's third Decision is the route if unwrapped links ever need it.
+
+Gap measured — jobserver-off captures, zstd 1.5.6 `make -j4 zstd`, hook preloaded as
+`tests/fixtures/dtlto_link/capture.py` does, summary by `load_records` + `compute_per_element_parallelism`
+(`/mnt/project-files/ux-1860-2026-12-07/run.sh`, `summ.py`):
+
+| capture | records | open | open by binary | serial owner | work | peak |
+|---|---|---|---|---|---|---|
+| clang 22.1.8 -flto=thin, lld, dash sh | 223 | 52 | sh 42/42, ld.lld 10/10 | clang link driver | 62 | 4 |
+| same, `make SHELL=/bin/bash` | 214 | 10 | ld.lld 10/10 | same | 62 | 4 |
+| gcc 13 -flto=4, ld.bfd, make 4.3 | 527 | 66 | sh 66/66 | collect2 | 189 | 6 |
+| gcc 13 -O2, no LTO | 327 | 41 | sh 41/41 | cc1 | 129 | 4 |
+
+Only dash and ld.lld leave by `_exit`. Closing every open record moves owner and peak nowhere; work moves only on
+clang, 62 -> 72 (the 10 ld.lld, 9 of them configure probes). It bites only where ld.lld runs with no closed driver
+above it: the DTLTO `direct` arm.
+
+Design pass on revision 3 (breaker, 2026-12-07): 0 new Highs, 4 new Mediums, none of which a mutation can clear:
+
+- an END can close a record the process keeps running in (exec's SIGKILL cuts the END; 84/800 at a 6000-byte argv);
+- a stalled log write (full FIFO, stalled NFS/FUSE) blocks an exit base made at once, and every dash exit takes it;
+- a thread's `_exit(3)` racing main's `exit(0)`: base rc 3 in 987/1000, design rc 0 with no END in 976/1000;
+- `end_superseded` reaches no reader.
+
+Close measured: none — no code ships. The mutation tables of the reverted attempt are in the section above.
+

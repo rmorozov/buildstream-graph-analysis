@@ -86,7 +86,9 @@ def is_recc(words: list) -> bool:
 
 def parse_statsd(lines) -> dict:
     """The summed counters of a statsd stream. `lines` yields str lines, newline or not."""
-    out = dict.fromkeys(("hits", "misses", "execute_local", "execute_remote", "compiler_deps_ms", "unparsed_lines"), 0)
+    out = dict.fromkeys(
+        ("hits", "misses", "execute_local", "execute_remote", "compiler_deps_ms", "unparsed_lines", "_counted"), 0
+    )  # `_counted`: lines that named a recc counter; `write_sidecar` drops it, and a file with none is no row
     for line in lines:
         _parse_line(line.rstrip("\r\n"), out)
     return out
@@ -117,8 +119,10 @@ def _parse_line(line: str, out: dict) -> None:
             out["unparsed_lines"] += 1
         elif key in ("hits", "misses", "compiler_deps_ms"):
             out[key] += int(float(found.group("value")))
+            out["_counted"] += 1
         elif key:
             out[key] += 1
+            out["_counted"] += 1
         line = line[: found.start()]  # what is left is a cut block glued to this one: its own line, whole or torn
 
 
@@ -165,8 +169,8 @@ def write_sidecar(bind_dir: str, invocation_log_path: str, opener) -> int:
                 row = {"nonce": found.group(1), **parse_statsd(_bounded_lines(handle, read))}
         except OSError:
             continue
-        if not read["chars"]:
-            continue  # UX-1979: the shim creates the file; empty means recc wrote nothing, read as missing, never zeros
+        if not row.pop("_counted"):
+            continue  # UX-1979/UX-1986: a file no recc counter parsed from is missing, never measured zeros
         if read["cut"]:
             row["unparsed_lines"] += 1
             row["read_cut"] = True

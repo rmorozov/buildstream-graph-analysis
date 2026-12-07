@@ -684,3 +684,17 @@ def test_a_counter_one_past_two_to_the_53_is_unparsed_though_its_float_rounds_ba
     at, past = (recc_cost.parse_statsd([f"recc.action_cache_hit:{v}|c"]) for v in (2**53, 2**53 + 1))
     assert (at["hits"], at["unparsed_lines"]) == (2**53, 0)
     assert (past["hits"], past["unparsed_lines"]) == (0, 1)
+
+
+@pytest.mark.parametrize("text", ["\n", " ", "recc.action_cache_h", "digest.buildbox_thread_pool_queue_size:0|g\n"])
+def test_a_file_no_recc_counter_parsed_from_is_no_row_so_it_reads_missing(tmp_path, text):
+    """UX-1986: only a 0-byte file was skipped; a blank, torn or counter-free file published zeros (brk400b q8)."""
+    bind = tmp_path / "bind"
+    bind.mkdir()
+    (bind / "recc-1-1.statsd").write_text(text)
+    (bind / "recc-2-2.statsd").write_text(BLOCK_HIT)
+    inv = _invocation(tmp_path)
+    assert recc_cost.write_sidecar(str(bind), inv, tracer.regular_file) == 1
+    assert [sorted(row) for row in recc_cost.read_sidecar(inv)] == [
+        ["compiler_deps_ms", "execute_local", "execute_remote", "hits", "misses", "nonce", "unparsed_lines"]
+    ]

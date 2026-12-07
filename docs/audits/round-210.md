@@ -24,8 +24,9 @@ index         derived: `dev_close_task.py --counts` (printed, not committed)
 ## The design gate
 
 The architect wrote one Decision per row for `UX-1860`, `UX-1861`, `UX-1864` and `UX-1865`, each with `Proof:`
-(`UX-1904`). The breaker's design pass attacked them as `## Attacks`: 9 High and some Medium findings, and the
-Decisions were amended before any track was built (`dev_breaker_due.py --design`).
+(`UX-1904`). The breaker's design pass attacked them as `## Attacks`: 1 High (an `_exit` END's status read as
+the spine's, reproduced) and 9 Medium, and the Decisions were amended before any track was built
+(`dev_breaker_due.py --design`).
 
 ## The passes
 
@@ -66,7 +67,7 @@ recorded in the transcripts and is `unknown`, as in round 207.
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
 | architect | opus-5-5 | unknown | `UX-1860`/`1861`/`1864`/`1865`, 4 invocations | Decisions with `Proof:`; `UX-1860` reopened | 595k | 52 | 185.4 m | $5.74 |
-| breaker | opus-5-5 | unknown | design pass, four rows | 9 High, Medium; Decisions amended | 130k | 36 | 14 m | $2.84 |
+| breaker | opus-5-5 | unknown | design pass, four rows | 1 High, 9 Medium; Decisions amended | 130k | 36 | 14 m | $2.84 |
 | implementer | opus-5-5 | unknown | `UX-1864` (+ review fix) | closed | 610k | 145 | 62.6 m | $8.90 |
 | verifier | opus-5-5 | unknown | `UX-1864` | hold: missing-start guard, answered | 98k | 71 | 12.9 m | $2.05 |
 | implementer | opus-5-5 | unknown | `UX-1860` (+ review fix) | built; taken out after pass 2 | 330k | 81 | 41.3 m | $4.00 |

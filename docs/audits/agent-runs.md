@@ -1307,7 +1307,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 206 | verifier | unknown | UX-1857 verifier | 42263 | 14 | 247 s | unknown | pass; see `UX-1857` | — |
 | 207 | session | opus-5-5 | UX-1904..UX-1908 the workflow review and its rules, written by the session | 327k | 140 | 42.3 m | $10.40 | complete; five rows closed, every mutation red | the review's own reading (ledger census, 64 Found by lines) cost more than the rows; priced mid-session, before the gate |
 | 210 | architect | opus-5-5 | UX-1860/1861/1864/1865 architect (4 invocations) | 595k | 52 | 185.4 m | $5.74 | Decisions with Proof: for four rows; UX-1860 reopened after breaker pass 2 |  |
-| 210 | breaker | opus-5-5 | UX-1860/1861/1864/1865 breaker design pass 1 | 130k | 36 | 14 m | $2.84 | design pass: 9 High, Medium; Decisions amended |  |
+| 210 | breaker | opus-5-5 | UX-1860/1861/1864/1865 breaker design pass 1 | 130k | 36 | 14 m | $2.84 | design pass: 1 High, 9 Medium; Decisions amended |  |
 | 210 | implementer | opus-5-5 | UX-1864 implementer | 610k | 145 | 62.6 m | $8.90 | closed; review fix applied |  |
 | 210 | verifier | opus-5-5 | UX-1864 verifier | 98k | 71 | 12.9 m | $2.05 | hold: missing-start guard, answered |  |
 | 210 | implementer | opus-5-5 | UX-1860 implementer | 330k | 81 | 41.3 m | $4.00 | built; review fix; taken out after pass 2 |  |
@@ -1316,7 +1316,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 210 | verifier | opus-5-5 | UX-1860 verifier | 78k | 55 | 9 m | $1.61 | hold: CI skip and two-thread race, answered |  |
 | 210 | implementer | opus-5-5 | UX-1861 implementer | 161k | 54 | 18.2 m | $2.03 | closed by its own src=self END |  |
 | 210 | verifier | opus-5-5 | UX-1861 verifier | 149k | 44 | 15.4 m | $1.63 | hold on sizes, adopted |  |
-| 210 | implementer | sonnet-5-5 | fixture re-record | 67k | 43 | 5.4 m | $0.52 | dtlto_link fixtures re-recorded with start= and own ENDs |  |
+| 210 | implementer | sonnet-5-5 | fixture re-record | 67k | 43 | 5.4 m | $0.52 | dtlto_link fixtures re-recorded; the take-out (ec7fd04c8) re-recorded them again, so this recording is not merged |  |
 | 210 | breaker | opus-5-5 | UX-1860 breaker pass 1 | 127k | 86 | 14.7 m | $3.42 | 1 new High: _exit END turned seccomp exit into SIGSYS; mechanism re-decided |  |
 | 210 | implementer | opus-5-5 | UX-1860 review fix 2 | 125k | 65 | 23.1 m | $2.67 | review fix 2 |  |
 | 210 | breaker | opus-5-5 | UX-1860 breaker pass 2 | 75k | 36 | 7.7 m | $1.41 | 4 new Highs, all hangs at exit; budget spent, taken out |  |

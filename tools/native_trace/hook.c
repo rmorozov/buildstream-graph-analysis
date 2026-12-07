@@ -622,6 +622,76 @@ static int format_rusage(char *buf, size_t size) {
     return (n < 0 || (size_t)n >= size) ? 0 : n;
 }
 
+/* UX-1864: ` start=<ticks>`, this process's start time on the initial time namespace's clock; "" when unread. */
+static char g_start[32];
+
+/* A small /proc file into `buf`, NUL-ended: raw calls, so a refusal sets no errno a program sees; -1 unread. */
+static long read_proc(const char *path, char *buf, size_t cap) {
+    long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return -1;
+    }
+    long n = syscall(SYS_read, (int)fd, buf, cap - 1);
+    syscall(SYS_close, (int)fd);
+    buf[n > 0 ? n : 0] = '\0';
+    return n;
+}
+
+/* Field 22 of a stat line that is `pid`'s, after the last `)` (comm may hold one), less this time namespace's
+ * boottime offset (USER_HZ 100); 0 when either is unread or the offset is part of a tick. */
+static uint64_t stat_start(const char *stat, const char *offsets, long pid) {
+    char *at;
+    const char *p = strrchr(stat, ')');
+    if (strtol(stat, &at, 10) != pid || *at != ' ' || p == NULL || p[1] != ' ') {
+        return 0;
+    }
+    p += 2;
+    for (int field = 3; field < 22; field++) {
+        p = strchr(p, ' ');
+        if (p == NULL) {
+            return 0;
+        }
+        p++;
+    }
+    if (*p < '0' || *p > '9') {
+        return 0;
+    }
+    errno = 0;
+    uint64_t start = (uint64_t)strtoull(p, &at, 10);
+    int64_t sec = 0, nsec = 0;
+    const char *line = offsets != NULL ? strstr(offsets, "boottime ") : NULL;
+    if (errno != 0 || *at != ' ') {
+        return 0;
+    }
+    if (line != NULL) {
+        char *end;
+        sec = strtoll(line + 9, &at, 10);
+        nsec = strtoll(at, &end, 10);
+        if (at == line + 9 || end == at) {
+            return 0;
+        }
+    }
+    int64_t ticks = sec * 100 + nsec / 10000000;
+    if (nsec % 10000000 != 0 || (ticks > 0 && (uint64_t)ticks >= start)) {
+        return 0;
+    }
+    return start - (uint64_t)ticks;
+}
+
+static void read_start(void) {
+    int saved = errno;
+    char stat[1024], offsets[256];
+    int timens = read_proc("/proc/self/timens_offsets", offsets, sizeof(offsets)) > 0;
+    uint64_t start = read_proc("/proc/self/stat", stat, sizeof(stat)) > 0
+                         ? stat_start(stat, timens ? offsets : NULL, syscall(SYS_getpid))
+                         : 0;
+    g_start[0] = '\0';
+    if (start != 0) {
+        snprintf(g_start, sizeof(g_start), " start=%" PRIu64, start);
+    }
+    errno = saved;
+}
+
 /* UX-1542: the last `--jobserver-auth=`/`--jobserver-fds=` word of MAKEFLAGS before any `--` and, when it
  * resolves to a FIFO (the `fifo:` path, or both fds one pipe), `@<dev>:<inode>`: a `-j` make's new pool differs
  * from its sandbox's in one or the other. Empty when MAKEFLAGS names no auth. Read at START only. */
@@ -801,9 +871,9 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
      * after cmd=". `argv=` says it is framed (`frame_argv`) and whole
      * or cut. Anything appended after `cmd=` would be unparseable. */
     char line[8192];
-    int head = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s%s argv=whole cmd=",
+    int head = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s%s%s argv=whole cmd=",
                         event, (int)g_pid, (int)getppid(), ts, g_element ? g_element : "unknown",
-                        g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth);
+                        g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth, g_start);
     size_t len = 0;
     if (head > 0 && (size_t)head < sizeof(line) - 1) { /* `frame_argv` cuts to the room left, even none */
         size_t framed;
@@ -827,10 +897,10 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
         const char *element = g_element ? g_element : "unknown";
         const char *inv = g_invocation ? g_invocation : "none";
         const char *words = with_rusage ? rusage : g_jsauth;
-        size_t words_len = strlen(words);
+        size_t words_len = strlen(words), start_len = strlen(g_start);
         int fixed = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=", event, (int)g_pid,
                              (int)getppid(), ts);
-        size_t need = (size_t)fixed + (sizeof(inv_key) - 1) + words_len + (sizeof(cut) - 1);
+        size_t need = (size_t)fixed + (sizeof(inv_key) - 1) + words_len + start_len + (sizeof(cut) - 1);
         if (fixed > 0 && need < sizeof(line)) {
             size_t room = sizeof(line) - 1 - need;
             size_t inv_kept = strnlen(inv, room);
@@ -844,6 +914,8 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
             len += inv_kept;
             memcpy(line + len, words, words_len);
             len += words_len;
+            memcpy(line + len, g_start, start_len);
+            len += start_len;
             memcpy(line + len, cut, sizeof(cut) - 1);
             len += sizeof(cut) - 1;
         }
@@ -1434,6 +1506,9 @@ __attribute__((constructor)) static void bst_trace_start(void) {
      * consumed no CPU worth recording, and emitting a near-zero value
      * would invite it being read as a measurement. */
     read_jobserver_auth();
+    if (g_trace_log != NULL) {
+        read_start();
+    }
     write_trace_line("START", monotonic_seconds(), 0);
 }
 

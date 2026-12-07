@@ -196,3 +196,15 @@ New mutations, each red against `tests/unit/test_the_preflight_names_each_pilot_
 | a failed show gets the "actually fixed it" wording | 1 failed |
 
 UX-1797 closed: `jobserver-own-width`, its fixture and expectations retired; the reader tests probe `MAKEFLAGS+=` (UX-1843) instead. Restores: never a false alarm. Committed with `BGA_SKIP_SELECTOR=1`: the selector's reds are UX-1826's undeclared skips and this box's missing gitignored files.
+
+## Codex (PR #402), answered
+
+Both fixed on `c388a190`, each with a guard a revert reddens (`-k shim_keeps`, `-k baselines_peak`: 1 failed each).
+
+- **An environment MAKEFLAGS under `bga-jobserver-env` was missed.** `kind_job_env` reads the declaration from
+  `BST_TRACE_JOBSERVER_ENV`, which only a capture sets, so a doctor's `manual` element read `unknown_kind`. The
+  preflight now reads `project.conf`'s declaration itself (`_declared_jobserver_env`) at its own max-jobs, and a kind
+  the table gives no setenv is the append finding when one is declared at a width over 1. The guard clears both
+  variables and writes the declaration into a `project.conf`, where it used to set the variables itself.
+- **A torn `host-samples.jsonl` aborted the doctor.** `baseline_peak` now reads through `read_host_samples`,
+  which skips an interrupted capture's partial last line; the guard appends one and reads the same peak.

@@ -56,8 +56,8 @@ def element(commands, env=None, name="e.bst", kind="manual"):
     return {"name": name, "kind": kind, "config": {"build-commands": commands}, "env": env or {}, "public": "{}"}
 
 
-def run(elements, host=None, cmd=None, baseline=None):
-    return pre.preflight(".", cmd, baseline, show=lambda *_: (elements, None), host=lambda: host or HOST)
+def run(elements, host=None, cmd=None, baseline=None, project="."):
+    return pre.preflight(project, cmd, baseline, show=lambda *_: (elements, None), host=lambda: host or HOST)
 
 
 def ids(checks):
@@ -188,12 +188,16 @@ def test_an_environment_makeflags_the_shim_replaces_is_no_finding(kind, value):
     assert ids(run([element([], {"MAKEFLAGS": value}, kind=kind)])) == []
 
 
-def test_an_environment_makeflags_the_shim_keeps_is_the_append_finding(monkeypatch):
-    monkeypatch.setenv("BST_TRACE_JOBSERVER_ENV", "JOBS=-j")
-    monkeypatch.setenv("BST_TRACE_PROJECT_MAX_JOBS", "4")
-    assert ids(run([element([], {"MAKEFLAGS": "-k"}, kind="manual")])) == ["jobserver-makeflags-append"]
-    assert ids(run([element([], {"MAKEFLAGS": "-k"}, kind="make")])) == []
-    assert ids(run([element([], {}, kind="manual")])) == []
+def test_an_environment_makeflags_the_shim_keeps_is_the_append_finding(tmp_path, monkeypatch):
+    monkeypatch.delenv("BST_TRACE_JOBSERVER_ENV", raising=False)
+    monkeypatch.delenv("BST_TRACE_PROJECT_MAX_JOBS", raising=False)
+    (tmp_path / "project.conf").write_text('variables:\n  bga-jobserver-env: "MYJOBS=-j"\n', encoding="utf-8")
+    kept = [element([], {"MAKEFLAGS": "-k"}, kind="manual")]
+    assert ids(run(kept, project=str(tmp_path))) == ["jobserver-makeflags-append"]
+    assert ids(run([element([], {"MAKEFLAGS": "-k"}, kind="make")], project=str(tmp_path))) == []
+    assert ids(run([element([], {}, kind="manual")], project=str(tmp_path))) == []
+    assert ids(run(kept, cmd=["bst", "--max-jobs", "1", "build", "e.bst"], project=str(tmp_path))) == []
+    assert ids(run(kept)) == []  # no declaration: the shim sets nothing for a manual element
 
 
 def test_a_gnumakeflags_in_the_environment_or_a_recipe_is_named():
@@ -269,6 +273,9 @@ def test_memory_is_checked_only_against_a_baselines_peak_and_names_its_bound(tmp
     samples.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
     run_dir = tmp_path / "run"
     run_dir.mkdir()
+    assert pre.baseline_peak(str(run_dir)) == 600 * 1024
+    with samples.open("a", encoding="utf-8") as torn:
+        torn.write('\n{"mem_available_kb": 1')  # an interrupted capture's last line
     assert pre.baseline_peak(str(run_dir)) == 600 * 1024
     tight = dict(HOST, memory=1000 * 1024, bound_by="cgroup")
     [mem] = [c for c in run([element([])], tight, baseline=str(run_dir)) if c["id"] == "jobserver-memory"]

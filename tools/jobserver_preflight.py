@@ -5,7 +5,6 @@ target, and the host; names each pilot hazard once per element with its row and 
 and lists what it did not (Makefiles and generated code, drivers another program starts, the unread counts).
 """
 
-import json
 import os
 import re
 import resource
@@ -16,9 +15,11 @@ from typing import Optional
 from .bst_native_build_tracer import (
     SPARE_FDS,
     _cmd_targets,
+    _declared_jobserver_env,
     _public_auth_style,
     kind_job_env,
     read_build_memory,
+    read_host_samples,
     usable_cpus,
 )
 from .bst_run_wrapped import _bst_global_options
@@ -200,14 +201,17 @@ def _leaves(node):
             yield from _leaves(value)
 
 
-def _environment_hazards(kind: str, env: dict, hit) -> None:
-    """GNUMAKEFLAGS always; an environment MAKEFLAGS only where the shim keeps it beside the auth (`declared_env`)."""
+def _environment_hazards(kind: str, env: dict, hit, declared: Optional[str] = None) -> None:
+    """GNUMAKEFLAGS always; an environment MAKEFLAGS only where the shim keeps it beside the auth (`declared_env`).
+
+    `declared` is the project's own `bga-jobserver-env` at a width over 1, read here, not from a capture's environment."""
     if "GNUMAKEFLAGS" in env:
         hit("jobserver-gnumakeflags", f"environment GNUMAKEFLAGS: {env['GNUMAKEFLAGS']}")
     value = str(env["MAKEFLAGS"] if env.get("MAKEFLAGS") is not None else "").strip()
     if value:
         promise = "MAKEFLAGS" if re.search(r"(?:^|\s)-j\s*\d", value) else None
-        if kind_job_env(kind, "auth", jobs_present=promise)[2] == "declared_env":
+        setenv, _, policy = kind_job_env(kind, "auth", jobs_present=promise)
+        if policy == "declared_env" or (declared and not setenv):  # no table entry: the declaration decides
             hit("jobserver-makeflags-append", f"environment MAKEFLAGS: {value}")
 
 
@@ -246,7 +250,7 @@ def _segment(seg: list, hit, unread: dict) -> None:
         _make_hazards(program or "", args, assigns, text, hit)
 
 
-def scan_element(element: dict) -> tuple[dict, dict]:
+def scan_element(element: dict, declared: Optional[str] = None) -> tuple[dict, dict]:
     """`({hazard id: [examples]}, {unread kind: count})` of one element's environment and every config string."""
     found: dict = {}
     unread = {"here-docs": 0, "sh -c/eval": 0, "unexpandable words": 0, "bmake/xargs": 0}
@@ -255,7 +259,7 @@ def scan_element(element: dict) -> tuple[dict, dict]:
         if hazard in HAZARDS:  # a retired finding is one deleted HAZARDS line
             found.setdefault(hazard, []).append(example)
 
-    _environment_hazards(element["kind"], element["env"], hit)
+    _environment_hazards(element["kind"], element["env"], hit, declared)
     for string in _leaves(element["config"]):
         segments, heredocs = scan(string, element["env"])
         unread["here-docs"] += heredocs
@@ -304,7 +308,8 @@ def baseline_peak(run_dir: str) -> Optional[int]:
     for directory in (Path(run_dir).parent, Path(run_dir)):
         path = directory / "host-samples.jsonl"
         if path.is_file():
-            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            series = read_host_samples(str(path))  # an interrupted run's torn last line is skipped
+            rows = [series["header"], *series["samples"]]
             total = next((r["mem_total_kb"] for r in rows if r.get("mem_total_kb")), None)
             used = [total - r["mem_available_kb"] for r in rows if total and r.get("mem_available_kb") is not None]
             return max(used) * 1024 if used else None
@@ -379,14 +384,14 @@ def _max_jobs(cmd: Optional[list]) -> Optional[int]:
     return int(given) if given.isdigit() else None
 
 
-def _element_checks(elements: list, unread: dict) -> list:
+def _element_checks(elements: list, unread: dict, declared: Optional[str] = None) -> list:
     checks = []
     for element in elements:
         name, style = element["name"], _public_auth_style(element["public"])
         if style:
             checks.append(_check("jobserver-overridden", OK, f"{name}: already overridden ({style})", element=name))
             continue
-        found, counts = scan_element(element)
+        found, counts = scan_element(element, declared)
         for kind, number in counts.items():
             unread[kind] = unread.get(kind, 0) + number
         for hazard, examples in found.items():
@@ -407,7 +412,8 @@ def preflight(
         return [_check("jobserver-show", FAIL, said, "fix the project first: `bga doctor PROJECT`")]
     reading, given, unread = (host or read_host)(), _max_jobs(cmd), {}
     max_jobs = given or reading["host_cpus"]
-    checks = _element_checks(elements, unread)
+    declared = _declared_jobserver_env(project_dir) if max_jobs > 1 else None
+    checks = _element_checks(elements, unread, declared)
     checks += host_checks(len(elements), max_jobs, reading, baseline)
     scope = f"max-jobs {max_jobs}" + (
         " (the capture's)" if given else " (the default, host CPUs; per-element values unread)"

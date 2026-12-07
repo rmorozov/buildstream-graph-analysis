@@ -56,7 +56,7 @@ Confirmed against `bga/cli.py` directly, not the original spec's Part 37 proposa
 | `bga snapshot -- bst build TARGET` | The local loop as one command: `capture run --run-dir` + `analyze` + `compare` against the previous snapshot, into a project-local store (`.bga/runs/`), with `@last`/`@prev`/`@<stamp-prefix>` resolving for every argument that names a run directory. Composes those commands rather than reimplementing them, so it changes no number and keeps every refusal. **Not spec-mandated**, `UX-126` | — |
 | `bga bundle --export STAMP \| --load FILE \| --resolve --key-fingerprint FP` | **The capture as one file.** Packs one snapshot's whole capture-layout set - the run directory *and* the Plane 2 report, raw trace, host samples, published analysis and build log beside it - into a single archive to `scp`, and loads one back into a project's store under its own stamp. The member list is derived from the layout contract, so `run/`-only tarring stops losing Plane 2; each member carries its contract version, so a bundle from a newer `bga` is refused rather than half-read. `--no-plane2` trades the large member for a small bundle and records the omission. `--resolve` rewrites pseudonyms read from stdin back to real names using this project's local map, listing any pseudonym-shaped token it cannot map rather than dropping it, and refuses if `--key-fingerprint` does not match this project's own key - nothing leaves this machine. **Not spec-mandated**, `UX-520`/`UX-1064` | — |
 | `bga jobserver doctor [--helper PATH]` | Why a pool does not reach a tool: runs the wrappers' own trust check (`bga-token check`, the `token_check` `run` and `relay` call) in the caller's environment and names the auth word, the first refusal or `trusted`, and inside a capture the subpool policy and the memory gate. Takes no token. **Not spec-mandated**, `UX-1516` | — |
-| `bga doctor [PROJECT]` | Can this machine capture at all: `bst`, a real `bwrap` sandbox, a compiler, Plane 3's log tree, whether the project loads and what it stages — each failure with its own remedy. Read-only; exits non-zero only on a real failure. **Not spec-mandated**, `UX-125` | — |
+| `bga doctor [PROJECT] [--jobserver [-- bst ... build TARGET]]` | Can this machine capture at all (`--jobserver`, `UX-1930`: what `--jobserver auto` will meet in the project's command text and the host, never "clear"): `bst`, a real `bwrap` sandbox, a compiler, Plane 3's log tree, whether the project loads and what it stages — each failure with its own remedy. Read-only; exits non-zero only on a real failure. **Not spec-mandated**, `UX-125` | — |
 | `bga baseline --glob REFS -n N` | Assemble a baseline *set* from published capture refs and band-compare against it in one command, refusing a set whose captures are not comparable. **Not spec-mandated**, `UX-96` | — |
 | `bga view RUN [--export FILE]` | **The report as a page.** Serves the run on `127.0.0.1` at a kernel-chosen port and opens a browser at it, or writes one self-contained file with `--export`. Renders the *schema*, not the report, from the same payloads the subcommands publish - so it can disagree with the CLI only by being stale. Where the reader stops depends on the question: see [what the viewer answers](../guides/what-the-viewer-answers.md). **Not spec-mandated**, `UX-193`/`UX-195` | — |
 | `bga timeline RUN` | **Both planes on one clock.** Emits Perfetto's own TrackEvent protobuf by default (`--format chrome` for the legacy JSON), with Plane 1 element spans and Plane 2 process slices scoped by `slice.category` and joined on the element uid both carry. The trace `bga view`'s Perfetto button hands off, and the thing a reader drops to when the page's aggregates are not enough. **Not spec-mandated**, `UX-188`/`UX-298` | — |
@@ -100,7 +100,7 @@ report/       -> text/JSON rendering (presentation only, since UX-75)
 - `bga snapshot` -> `tools/bga_snapshot.py` — the local loop as one command
 - `bga timeline` -> `tools/bga_timeline.py` — both planes on one clock
 - `bga view` -> `tools/bga_view.py` — the report as a page
-- `bga doctor` -> `tools/bga_doctor.py` — can this machine capture at all
+- `bga doctor` -> `tools/bga_doctor.py` — can this machine capture at all; `--jobserver` reads the project's commands and the host (`tools/jobserver_preflight.py`, `UX-1930`)
 - `bga baseline` -> `tools/bst_baseline_set.py` — the baseline set and its band
 
 ### Where fixtures come from
@@ -427,6 +427,15 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-06 (after `UX-1936`), covering two changes to this
+document, the second this entry itself. The first landed with `UX-1930`
+(4e4df9d11), ahead of that row's first commit. The `bga doctor` row and its
+`tools/bga_doctor.py` line name `--jobserver`, which reads the project's
+command text through one `bst show` and the host (`tools/jobserver_preflight.py`,
+`UX-1930`); no contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **29 emitted ids**.
 
 Updated 2026-12-06 (after `UX-1808`), covering two changes to this
 document, the second this entry itself. The `bga capture` row names

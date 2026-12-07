@@ -118,6 +118,7 @@ from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
 from .jobserver import (
     JOBSERVER_POOL_INTERVAL_S,
     JOBSERVER_SERIES_CAP,
+    SPARE_FDS,
     Pool,
     PoolSpec,
     PoolStopped,
@@ -130,6 +131,7 @@ from .jobserver import (
     follow_sandbox_roots,
     iter_jsonl_rows,
     jobserver_auth_style,
+    kind_job_env,
     opening_seed,
     opening_share,
     parse_cached_build_seconds,
@@ -151,15 +153,13 @@ from .jobserver import (
     tokens_by_element,
 )
 
-#: UX-901: `JOBSERVER_SERIES_CAP`/`summarize_jobserver_ledger`/
-#: `summarize_jobserver_tokens_by_element`/`tokens_by_element` are
-#: unused below - kept importable as `tracer.<name>` so existing tests
-#: (`test_a_per_element_width_series_keeps_its_clock.py`,
-#: `test_the_token_ledger_has_two_shares.py`) keep resolving them off
-#: this module, the re-export the import boundary's guard names.
+#: UX-901: re-exported so the tracer stays the boundary's one importer: tests resolve `tracer.<name>`,
+#: and `tools/jobserver_preflight.py` reads `SPARE_FDS` and `kind_job_env` here.
 __all__ = [
     "JOBSERVER_SERIES_CAP",
+    "SPARE_FDS",
     "cached_log_ranking",
+    "kind_job_env",
     "parse_cached_build_seconds",
     "summarize_jobserver_ledger",
     "summarize_jobserver_tokens_by_element",
@@ -350,9 +350,22 @@ class CaptureInterrupted(TraceError):
     an interrupt got mistaken for a build failure before.
     """
 
-    def __init__(self, message: str, raw_log_refused: Optional[str] = None):
+    def __init__(self, message: str, raw_log_refused: Optional[str] = None, fault: Optional[OSError] = None):
         super().__init__(message)
         self.raw_log_refused = raw_log_refused  # set when no Plane 2 trace survived the copy-out
+        self.fault = fault  # the first teardown write the OS refused, when one did
+
+
+def _books_note(stop: CaptureInterrupted, output: str) -> str:
+    """Where the interrupted capture's books are, and the teardown write the OS refused, when one was."""
+    note = f"The books the capture copied out are beside {output}."
+    fault = stop.fault
+    if fault is not None:
+        note += (
+            f" The OS refused {fault.filename or 'a teardown write'}: {fault.strerror or fault} (errno {fault.errno});"
+            " that book is short or absent."
+        )
+    return note
 
 
 _CAPTURE_INTERRUPTED = "the capture was interrupted; the trace captured so far was kept"
@@ -395,6 +408,29 @@ def _sigterm_is_an_interrupt(run):
             _signal.signal(_signal.SIGTERM, previous)
 
     return wrapped
+
+
+@contextlib.contextmanager
+def _naming(target: str):
+    """An OSError out of a teardown write names the file it was writing: a kernel ENOSPC carries no filename."""
+    try:
+        yield
+    except OSError as error:
+        if error.filename is None:
+            error.filename = target
+        raise
+
+
+@contextlib.contextmanager
+def _a_cut_after_the_books_is_an_interrupt(state):
+    """A KeyboardInterrupt leaving the capture once its teardown began (the scratch's removal) is `CaptureInterrupted`."""
+    try:
+        yield
+    except KeyboardInterrupt as cut:
+        torn, fault, refused = state()
+        if not torn:
+            raise
+        raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused, fault=fault) from cut
 
 
 class ScratchError(TraceError):
@@ -1107,6 +1143,16 @@ def network_bytes(read: dict) -> dict:
     }
 
 
+def _add_affine(sample: dict, fields: list) -> None:
+    """The pool's view: busy, total and count over only the CPUs this job may run on."""
+    for key, value in (
+        ("affine_busy_jiffies", _busy_jiffies(fields)),
+        ("affine_total_jiffies", sum(fields)),
+        ("affine_cores", 1),
+    ):
+        sample[key] = sample.get(key, 0) + value
+
+
 def read_cpu_sample(path: str = "/proc/stat") -> dict:
     """Busy jiffies since boot, the core count, and the 1-minute load.
 
@@ -1122,6 +1168,10 @@ def read_cpu_sample(path: str = "/proc/stat") -> dict:
     """
     sample = {}
     try:
+        allowed = os.sched_getaffinity(0)
+    except (AttributeError, OSError):
+        allowed = None
+    try:
         with open(path) as handle:
             for line in handle:
                 if line.startswith("cpu "):
@@ -1132,6 +1182,9 @@ def read_cpu_sample(path: str = "/proc/stat") -> dict:
                     sample["cpu_total_jiffies"] = sum(fields)
                 elif line.startswith("cpu"):
                     sample["cores"] = sample.get("cores", 0) + 1
+                    if allowed is not None and int(line.split(None, 1)[0][3:]) in allowed:
+                        _add_affine(sample, [int(value) for value in line.split()[1:]])  # UX-1662
+                        sample.setdefault("affine_ids", []).append(int(line.split(None, 1)[0][3:]))
                 elif sample:
                     break
     except (OSError, ValueError, IndexError):
@@ -1267,6 +1320,7 @@ class HostSampler:
                 # `mem_total_kb` is in the header and does not move.
                 sample.pop("mem_total_kb", None)
                 sample.pop("swap_total_kb", None)
+                sample.pop("affine_ids", None)  # the pool's key, not a series column
                 self._to_cores(sample)
                 self._write(sample)
                 self.samples += 1
@@ -2733,23 +2787,76 @@ def _write_kinds_read(
     return jobserver_kinds_warning(jobserver, element_kinds, diagnostic, path)
 
 
+def _write_in_place(path: str, row: dict) -> None:
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(row, handle)
+
+
+def _replace_status(path: str, row: dict, before: Optional[os.stat_result]) -> None:
+    if before is not None and before.st_uid == os.geteuid() and not os.access(path, os.W_OK):
+        return _write_in_place(path, row)  # ours and read-only on purpose: refused as the old write was
+    umask = os.umask(0)
+    os.umask(umask)
+    mode = before.st_mode & 0o7777 if before is not None else 0o666 & ~umask
+    try:
+        fd, temp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path))
+    except PermissionError:
+        return _write_in_place(path, row)  # a directory we may not create in; the file may still be ours to write
+    refused = False
+    try:
+        try:
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+        except BaseException:
+            os.close(fd)
+            raise
+        with handle:
+            if before is not None:
+                with contextlib.suppress(OSError):
+                    os.fchown(handle.fileno(), before.st_uid, before.st_gid)  # a root capture keeps the user's file
+            os.fchmod(handle.fileno(), mode)
+            json.dump(row, handle)  # whole JSON or absent: a refused write never leaves half a file
+        os.replace(temp, path)
+    except PermissionError:
+        refused = True  # a sticky directory over another user's file
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(temp)  # ours alone: mkstemp's name is unique
+    if refused:
+        _write_in_place(path, row)
+
+
+def _dump_status(path: str, row: dict) -> None:
+    path = os.path.realpath(path)  # a link is written through, never replaced
+    try:
+        before = os.stat(path)
+    except FileNotFoundError:
+        before = None
+    if before is not None and not stat.S_ISREG(before.st_mode):
+        return _write_in_place(path, row)  # a device or FIFO the user named: written, never replaced
+    try:
+        _replace_status(path, row, before)
+    except BaseException as error:
+        if not isinstance(error, PermissionError):
+            with contextlib.suppress(OSError):
+                os.unlink(path)  # a failed dump leaves no file that could pass for this run's
+        if isinstance(error, OSError) and error.filename is None:
+            error.filename = path  # a kernel ENOSPC names nothing
+        raise
+
+
 def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple) -> None:
     """UX-845/849/1005 track C: the controller, broker and admission status files, from the pool's stop."""
     jobserver_status_path, broker_status_path, admission_status_path = paths
     pool_size, ranking_source, ledger = admission
 
-    def dump(path: str, row: dict) -> None:
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump(row, handle)
-
     if stopped.controller_stopped is not None and jobserver_status_path is not None:
-        dump(jobserver_status_path, {"controller_stopped": stopped.controller_stopped})
+        _dump_status(jobserver_status_path, {"controller_stopped": stopped.controller_stopped})
     if stopped.broker is not None and broker_status_path is not None:
-        dump(broker_status_path, dataclasses.asdict(stopped.broker))
+        _dump_status(broker_status_path, dataclasses.asdict(stopped.broker))
     if admission_status_path is not None and pool_size is not None:
         wait_total_us = sum(admission_wait_by_element(read_jobserver_ledger(ledger)).values())
         row = {"pool_size": pool_size, "wait_total_us": wait_total_us, "ranked_grants": stopped.admission_grants}
-        dump(admission_status_path, row | {"ranking_source": ranking_source})
+        _dump_status(admission_status_path, row | {"ranking_source": ranking_source})
 
 
 @_sigterm_is_an_interrupt
@@ -2876,7 +2983,12 @@ def run_traced_build(
 
     open(raw_log_path, "w").close()  # truncate/create up front - the hook only ever appends
 
-    with capture_scratch(project_dir, "trace-") as tmp:
+    refused: list[Optional[str]] = [None]
+    torn, fault = False, None  # torn: the teardown began, so the books were copied; fault: its first refused write
+    with (
+        _a_cut_after_the_books_is_an_interrupt(lambda: (torn, fault, refused[0])),
+        capture_scratch(project_dir, "trace-") as tmp,
+    ):
         # `UX-405`: absolute, and stated rather than inherited. `tmp` is
         # already absolute because `project_dir` is, and these two are
         # the values that leave this process - one on `PATH`, one in
@@ -3136,7 +3248,7 @@ def run_traced_build(
                 bind_dir,
                 seed=jobserver_seed,
                 dynamic=jobserver_pool == "dynamic",
-                capacity=jobserver_capacity,
+                capacity=pool_capacity(jobserver_capacity),
                 ledger_path=captured_jobserver_ledger,
                 controller_paths={
                     "seed": jobserver_seed,
@@ -3178,7 +3290,6 @@ def run_traced_build(
             env.pop("BST_TRACE_WRAPPER_DIR_OVERRIDE", None)
             env.pop("BST_TRACE_WRAPPER_MODE", None)
 
-        refused: list[Optional[str]] = [None]
         interrupted = False
 
         def copy_out(interrupts):
@@ -3207,13 +3318,17 @@ def run_traced_build(
                 again = not published and progress.raw_log_signals() == signals
                 refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp) if again else refused[0]
             if argv_log_path is not None and os.path.exists(captured_argv):
-                _copy_regular(captured_argv, argv_log_path)
+                with _naming(argv_log_path):
+                    _copy_regular(captured_argv, argv_log_path)
             if diagnostics_path is not None:
                 # Created empty when the shim never ran, deliberately:
                 # zero invocations is this file's most important reading,
                 # and an absent file reads as "the flag did not work".
-                if not (os.path.exists(captured_diagnostics) and _copy_regular(captured_diagnostics, diagnostics_path)):
-                    open(diagnostics_path, "w").close()
+                with _naming(diagnostics_path):
+                    if not (
+                        os.path.exists(captured_diagnostics) and _copy_regular(captured_diagnostics, diagnostics_path)
+                    ):
+                        open(diagnostics_path, "w").close()
                 # UX-148: the per-invocation stderr the shim tee'd. It is
                 # written beside the record *inside the scratch*, which
                 # `capture_scratch` deletes - so without this the files
@@ -3222,16 +3337,21 @@ def run_traced_build(
                 captured_stderr = captured_diagnostics + ".stderr"
                 if os.path.isdir(captured_stderr):
                     target = diagnostics_path + ".stderr"  # a link is copied as a link, never followed
-                    shutil.copytree(
-                        captured_stderr, target, symlinks=True, copy_function=_copy_regular, dirs_exist_ok=True
-                    )
-            _copy_invocation_log(bind_dir, captured_invocations, invocation_log_path)
+                    with _naming(target):
+                        shutil.copytree(
+                            captured_stderr, target, symlinks=True, copy_function=_copy_regular, dirs_exist_ok=True
+                        )
+            if invocation_log_path is not None:
+                with _naming(invocation_log_path):
+                    _copy_invocation_log(bind_dir, captured_invocations, invocation_log_path)
             if jobserver_ledger_path is not None and os.path.exists(captured_jobserver_ledger):
-                _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
+                with _naming(jobserver_ledger_path):
+                    _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
                 # UX-916: enriched on the way out, not copied - the probe
                 # cache this reads dies with the FIFO.
-                write_decisions_with_sandbox_make(captured_decisions, jobserver_decisions_path, jobserver_fifo)
+                with _naming(jobserver_decisions_path):
+                    write_decisions_with_sandbox_make(captured_decisions, jobserver_decisions_path, jobserver_fifo)
 
         # `UX-378`: the host's own memory, sampled while the build runs.
         # Around the build and nothing else - the census and the shim
@@ -3280,19 +3400,29 @@ def run_traced_build(
                     # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
                     halted = None
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
+                        torn = True
                         try:
                             pool.stop()
                         except BaseException as raised:  # UX-1537: the status and the copy land first, then this
                             halted = raised
+                            interrupted = interrupted or isinstance(raised, KeyboardInterrupt)
                         try:
-                            copy_out(interrupts)
+                            try:
+                                copy_out(interrupts)
+                            except OSError as refused_write:
+                                fault = fault or refused_write
+                                raise
                         finally:
                             if pool.stopped is not None:
-                                _write_pool_status(
-                                    pool.stopped,
-                                    (jobserver_status_path, broker_status_path, admission_status_path),
-                                    (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
-                                )
+                                try:
+                                    _write_pool_status(
+                                        pool.stopped,
+                                        (jobserver_status_path, broker_status_path, admission_status_path),
+                                        (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
+                                    )
+                                except OSError as refused_write:
+                                    fault = fault or refused_write
+                                    raise
                     if halted is not None:
                         raise halted
                     # UX-883: the elements UX-878's compiler-safe scrub silently
@@ -3306,12 +3436,12 @@ def run_traced_build(
                         for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
                             print(line, file=sys.stderr)
         except BaseException as error:
-            if not interrupted:
+            if not interrupted:  # a bare interrupt after `torn` is converted on the way out of the `with`
                 raise
             # UX-1526: a teardown that fails after an interrupt is its cause, never its replacement
-            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0]) from error
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from error
         if interrupted:
-            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0])
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault)
         if refused[0]:
             raise RawLogRefused(refused[0])
         return returncode
@@ -4354,6 +4484,11 @@ def usable_cpus(cgroup_root: Optional[str] = None, self_cgroup: Optional[str] = 
         cpus = os.cpu_count() or 1
     quotas = _cgroup_cpu_quotas(cgroup_root or CGROUP_ROOT, self_cgroup or SELF_CGROUP)
     return max(1, min([cpus, *quotas]))
+
+
+def pool_capacity(requested: Optional[int]) -> int:
+    """The dynamic pool's capacity: `--jobserver-capacity`, else `usable_cpus()`; the pool and the report both read this."""
+    return requested if requested else usable_cpus()
 
 
 def parallel_workers(raw_log_path: str) -> int:
@@ -11650,7 +11785,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=None,
         metavar="N",
         help="UX-845: override the host core count the dynamic pool "
-        "compares busy cores against (default: os.cpu_count()).",
+        "compares busy cores against (default: usable CPUs).",
     )
     run_parser.add_argument(
         "--jobserver-seed",
@@ -11898,6 +12033,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     f"\nInterrupted ({_INTERRUPT_SIGNAL}), and no Plane 2 trace can be analyzed: {stop.raw_log_refused}",
                     file=sys.stderr,
                 )
+                print(_books_note(stop, args.output), file=sys.stderr)
                 return _interrupt_status()
             # UX-157: everything below this point is salvage, and it is
             # the same salvage a failed build already got. The trace was
@@ -11914,6 +12050,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 "that follows describes only the elements that finished.",
                 file=sys.stderr,
             )
+            print(_books_note(stop, args.output), file=sys.stderr)
         except KeyboardInterrupt:
             # UX-163: the *pre*-build window - compiling the hook, and the
             # census walk, which on a big project is minutes of silence
@@ -12011,7 +12148,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                             "jobserver_seed": jobserver_seed,
                             "jobserver_auth": jobserver_auth,
                             "jobserver_pool_mode": args.jobserver_pool,
-                            "capacity": args.jobserver_capacity or os.cpu_count() or 1,
+                            "capacity": pool_capacity(args.jobserver_capacity),
                             "jobserver_ledger_path": jobserver_ledger_path,
                             "jobserver_status_path": jobserver_status_path,
                             "plan_path": args.plan,

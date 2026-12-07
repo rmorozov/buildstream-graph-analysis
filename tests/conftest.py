@@ -245,6 +245,26 @@ KNOWN_SKIP_REASONS = {
     # `BGA_EXPECT_DEV` says the extras are claimed.
     "zstandard is not installed - `pip install -e '.[dev]'`": ("reading a `zstd` NAR is a dev extra", 0),
     "buildstream is not installed": ("the bst-dependent guards run in the bst-* CI jobs", 0),
+    "a second uid needs root and setpriv": (
+        "UX-1826's three cases that write as uid 65534; CI's runner is not root",
+        3,
+    ),
+    "chown to a second uid needs root": (
+        "UX-1826's status-file ownership case chowns to uid 65534; CI's runner is not root",
+        1,
+    ),
+    "only root may write a 0444 file; elsewhere the dump refuses it as the old write did": (
+        "UX-1826's 0444 mode case; CI's runner is not root",
+        1,
+    ),
+    "no private mount namespace here (unshare -m and a tmpfs over /proc need CAP_SYS_ADMIN)": (
+        "brk402's no-/proc case of UX-1797; CI's runner is not root, and its closed-fd sibling still runs",
+        1,
+    ),
+    "the preflight's live bst show needs bst, bwrap and buildstream-plugins": (
+        "UX-1930's live arm; it runs where bst, bwrap and buildstream-plugins are all present",
+        1,
+    ),
     # UX-213's real-capture arm. These three were undeclared until the
     # census asked: they are legitimate - a guard that also runs against
     # a real capture skips that arm where the capture is absent, and its

@@ -232,6 +232,10 @@ not be read whole (`UX-1641`).
 Which tool held tokens longest is `jobserver_holds.by_tool`; who waited for
 one is `jobserver_waits`. Neither is on the page yet.
 
+## Before the first capture
+
+`bga doctor PROJECT --jobserver [-- bst GLOBAL-OPTS build TARGET]` (`UX-1930`) reads the project's command text and the host and names each hazard above once per element with its row and flag; it never answers clear, and its last line lists the Makefiles, generated code, drivers another program starts and sandbox makes it did not read. Add `--baseline RUN` for the memory check.
+
 ## What is not measured yet
 
 One arm64 host with slow cores carries every row. Two critical chains, a

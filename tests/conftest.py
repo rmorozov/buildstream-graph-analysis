@@ -246,8 +246,8 @@ KNOWN_SKIP_REASONS = {
     "zstandard is not installed - `pip install -e '.[dev]'`": ("reading a `zstd` NAR is a dev extra", 0),
     "buildstream is not installed": ("the bst-dependent guards run in the bst-* CI jobs", 0),
     "a second uid needs root and setpriv": (
-        "UX-1826's two directory cases write as uid 65534; CI's runner is not root",
-        2,
+        "UX-1826's three cases that write as uid 65534; CI's runner is not root",
+        3,
     ),
     "chown to a second uid needs root": (
         "UX-1826's status-file ownership case chowns to uid 65534; CI's runner is not root",

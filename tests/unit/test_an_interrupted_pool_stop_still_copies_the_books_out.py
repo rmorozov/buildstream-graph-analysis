@@ -423,9 +423,13 @@ tracer._write_pool_status(stopped, ({path!r}, None, None), (None, None, None))
 """
 
 
-def _dumped_as_nobody(path):
+def _nobody_or_skip():
     if os.geteuid() != 0 or not shutil.which("setpriv"):
         pytest.skip("a second uid needs root and setpriv")
+
+
+def _dumped_as_nobody(path):
+    _nobody_or_skip()
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(tracer.__file__))))
     script = WRITES_AS_NOBODY.format(repo=repo, path=str(path))
     return subprocess.run([*NOBODY, sys.executable, "-c", script], capture_output=True, text=True)
@@ -441,6 +445,7 @@ def world_dir():
 
 
 def test_a_status_file_we_may_write_in_a_directory_we_may_not_is_still_written(world_dir):
+    _nobody_or_skip()  # before the chown, which a non-root runner is refused
     folder = os.path.join(world_dir, "ro")
     os.mkdir(folder)
     path = os.path.join(folder, "status.json")
@@ -490,6 +495,7 @@ def test_a_root_capture_leaves_a_users_status_file_the_users(world_dir):
 
 
 def test_a_users_capture_replaces_a_status_file_root_left_in_the_users_directory(world_dir):
+    _nobody_or_skip()
     folder = os.path.join(world_dir, "mine")
     os.mkdir(folder)
     os.chown(folder, 65534, 65534)

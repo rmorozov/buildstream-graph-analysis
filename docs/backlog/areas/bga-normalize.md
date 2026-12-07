@@ -4,6 +4,6 @@ Printed by `dev_area_pages.py --areas` (`UX-688`, `UX-1000`) from each task's `*
 
 | Task | Topic | Guard |
 |---|---|---|
-| [UX-481](https://github.com/rmorozov/buildstream-graph-analysis/blob/2c0259d8363a782f45f1852e0e048572763ac886/docs/backlog/scenarios/UX-0481-the-replay-lets-a-build-start-before-its-dependency-is-pulled.md) | analysis | `test_a_pulled_dependency_gates_the_build.py` · inferred r149 |
+| [UX-481](https://github.com/rmorozov/buildstream-graph-analysis/blob/5dd3c9ff68c4db3c1d973f7ccab29fdb08603f16/docs/backlog/scenarios/UX-0481-the-replay-lets-a-build-start-before-its-dependency-is-pulled.md) | analysis | `test_a_pulled_dependency_gates_the_build.py` · inferred r149 |
 
 covered 1 / 1 (none 0, inferred r149 1, no line 0)

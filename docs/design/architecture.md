@@ -428,12 +428,15 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
-Updated 2026-12-06 (after `UX-1936`), covering two changes to this
-document, the second this entry itself. The first landed with `UX-1930`
-(4e4df9d11), ahead of that row's first commit. The `bga doctor` row and its
-`tools/bga_doctor.py` line name `--jobserver`, which reads the project's
-command text through one `bst show` and the host (`tools/jobserver_preflight.py`,
-`UX-1930`); no contract moved. The figures are re-grounded in
+Updated 2026-12-07 (after `UX-1990`), covering three changes to this
+document, the third this entry itself. The first landed with `UX-1930`
+(4e4df9d11), the second with `UX-1808` (1f48430d7) on its own lane. The
+`bga doctor` row and its `tools/bga_doctor.py` line name `--jobserver`, which
+reads the project's command text through one `bst show` and the host
+(`tools/jobserver_preflight.py`, `UX-1930`); the `bga capture` row names
+`tools/native_trace/recc_cost.py`, the fold that reads what recc did per
+element from its process tree and its statsd file (`UX-1808`); the Plane 2
+report gains a `recc` key and no contract moved. The figures are re-grounded in
 `bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
 `bga.contracts.ids()`: **29 emitted ids**.
 

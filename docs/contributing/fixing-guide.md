@@ -375,6 +375,7 @@ tools/bst_native_build_tracer.py  Plane 2: the LD_PRELOAD hook and the ptrace sp
 tools/bst_cache_logs.py      Plane 3: BuildStream's own kept logs
 tools/bga_snapshot.py        the local loop: capture, analyze, compare
 tools/bga_doctor.py          can this machine capture at all
+tools/jobserver_preflight.py  `bga doctor --jobserver`: the project's command text and the host (UX-1930)
 tools/bga_view.py            the viewer's server and `--export`
 tools/bga_timeline.py        one trace, both planes
 tools/bst_baseline_set.py    assembling a baseline set from published refs

@@ -10,6 +10,7 @@ import stat
 
 import pytest
 
+from tests.unit.test_the_pool_owns_its_fds_from_open_to_close import refuse_a_dump
 from tools import bst_native_build_tracer as tracer
 
 
@@ -57,7 +58,8 @@ def test_every_pool_fifo_is_closed_after_the_tracer_returns_or_raises(tmp_path, 
         _run(tmp_path, monkeypatch)
     else:
         with pytest.raises(OSError) as raised:
-            _run(tmp_path, monkeypatch, **{path: "/dev/full"})
+            refuse_a_dump(monkeypatch, str(tmp_path / path))
+            _run(tmp_path, monkeypatch, **{path: str(tmp_path / path)})
         assert raised.value.errno == errno.ENOSPC, "the report step's own error, not the teardown's"
     assert _fifo_fds() - before == set(), "a pool FIFO fd outlived the tracer"
 
@@ -73,7 +75,8 @@ def test_a_close_error_behind_a_failing_step_is_a_note_on_the_steps_own(tmp_path
 
     monkeypatch.setattr(os, "remove", remove)
     with pytest.raises(OSError) as raised:
-        _run(tmp_path, monkeypatch, jobserver_status_path="/dev/full")
+        refuse_a_dump(monkeypatch, str(tmp_path / "status"))
+        _run(tmp_path, monkeypatch, jobserver_status_path=str(tmp_path / "status"))
     assert raised.value.errno == errno.ENOSPC, "the report step's own error, not the teardown's"
     assert any("unlink refused" in note for note in getattr(raised.value, "__notes__", [])), "the close error is kept"
     assert _fifo_fds() - before == set(), "a pool FIFO fd outlived the tracer"

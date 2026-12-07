@@ -1284,6 +1284,12 @@ bga_make_wrap() {
     if [ -n "$bga_neg" ]; then bga_mw=$(((4294967296 - bga_mw) % 4294967296)); fi
 }
 
+# UX-1797: does `$real` read a `fifo:` auth (make >= 4.4)? `$real --help` once per wrapper.
+bga_rf() {
+    [ -n "${bga_rfv:-}" ] || case $("$real" --help 2>/dev/null) in *jobserver-style*) bga_rfv=1 ;; *) bga_rfv=0 ;; esac
+    [ "$bga_rfv" = 1 ]
+}
+
 # UX-1799: a make before 4.4 stops on any `fifo:` auth word. The last one becomes a pair on the same FIFO, opened
 # read-write (never blocks) on the highest free fd of 9..3; the rest go. Only the switches before ` -- ` are re-split.
 bga_fifo_pair() {
@@ -1294,7 +1300,7 @@ bga_fifo_pair() {
     bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*}
     [ "$bga_hd" != "$bga_m " ] || bga_hd=$bga_m
     case $bga_hd in *[$bga_bl]--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
-    case $("$real" --help 2>/dev/null) in *jobserver-style*) return 0 ;; esac
+    ! bga_rf || return 0
     bga_tl=${bga_m#"$bga_hd"}
     bga_fd=
     case $auth in
@@ -1321,6 +1327,27 @@ bga_fifo_pair() {
         bga_pf="$bga_pf --jobserver-auth=$bga_fd,$bga_fd"
     fi
     export MAKEFLAGS="${bga_pf# }$bga_tl"
+}
+
+# brk402: with no /proc, `fifo:/proc/self/fd/N` names nothing, but fd N is still inherited: every auth word before
+# ` -- ` becomes one `N,N` (make 4.2.1-4.4 read it); `auth` is that pair. A closed N gives make's own -j1.
+bga_noproc_pair() {
+    bga_np=${auth#fifo:/proc/self/fd/}
+    bga_m=" $MAKEFLAGS" bga_bl="$(printf ' \t\nx')" && bga_bl=${bga_bl%x}
+    bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*}
+    [ "$bga_hd" != "$bga_m " ] || bga_hd=$bga_m
+    bga_tl=${bga_m#"$bga_hd"}
+    case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
+    bga_pf=
+    for bga_w in $bga_hd; do
+        case $bga_w in
+            --jobserver-auth=* | --jobserver-fds=*) ;;
+            *) bga_pf="$bga_pf $bga_w" ;;
+        esac
+    done
+    [ -z "$bga_nf" ] || set +f
+    auth=$bga_np,$bga_np
+    export MAKEFLAGS="${bga_pf# } --jobserver-auth=$auth$bga_tl"
 }
 
 # The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
@@ -1354,6 +1381,7 @@ bga_run_make() {
         echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
         exit 127
     }
+    bga_rfv=
     auth=
     for flag in ${MAKEFLAGS:-}; do
         case $flag in
@@ -1368,15 +1396,20 @@ bga_run_make() {
             echo "bga: $bga_tool: BST_TRACE_JOBSERVER_SUBPOOL=$bga_mode is none of off|ceiling|widen|adaptive: adaptive" >&2
             bga_mode=adaptive ;;
     esac
-    if [ -z "$auth" ] || [ "$bga_mode" = off ] || ! bga_trusted "$auth"; then bga_make_exec "$@"; fi
+    bga_np=
+    case $auth in
+        fifo:/proc/self/fd/ | fifo:/proc/self/fd/*[!0-9]*) ;;
+        fifo:/proc/self/fd/*) [ -e "${auth#fifo:}" ] || bga_noproc_pair ;;
+    esac
+    if [ -z "$auth" ] || [ "$bga_mode" = off ] || { [ -z "$bga_np" ] && ! bga_trusted "$auth"; }; then bga_make_exec "$@"; fi
     bga_make_scan "$@" || bga_make_exec "$@"
     case $bga_mw in
         '' | 1) bga_make_exec "$@" ;;
         unlimited) ;;
         *[!0-9]* | 0) bga_make_exec "$@" ;;
         ???????*)
-            echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999 (make 4.4.1's width, read mod 2^32): make reads it itself" >&2
-            bga_make_exec "$@" ;;
+            echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999: relayed at 999999" >&2
+            bga_mw=999999 ;;
     esac
     eval "set -- $(bga_make_refs "$@")"
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
@@ -1389,5 +1422,7 @@ bga_run_make() {
         bga_fifo_pair
         exec "$real" "$@"
     fi
-    exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --argv0 "$bga_tool" -- "$real" "$@"
+    bga_st=pair
+    ! bga_rf || bga_st=fifo
+    exec "$BGA_TOKEN" relay "$bga_mw" --mode "$bga_mode" --style "$bga_st" --argv0 "$bga_tool" -- "$real" "$@"
 }

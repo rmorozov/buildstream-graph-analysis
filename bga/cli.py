@@ -3399,7 +3399,8 @@ def _add_jobserver_subcommand(subparsers) -> None:
         help='Run the wrappers\' trust check here and name the first that fails.',
         description='Run `bga-token check` in this environment, inherited fds included: the auth the '
         'wrappers read from MAKEFLAGS, the first check it fails or `trusted`, and inside a capture '
-        'the subpool policy and the memory gate. Takes no token. Exit 0 trusted, 1 refused.',
+        'the subpool policy and the memory gate. Takes no token. Exit 0 trusted, 1 refused. '
+        'Before a first capture, `bga doctor PROJECT --jobserver` reads the project instead.',
     )
     doctor.add_argument('--helper', metavar='PATH', help='The bga-token to run. Default: $BGA_TOKEN, else built.')
     doctor.set_defaults(func=cmd_jobserver_doctor)

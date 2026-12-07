@@ -3910,7 +3910,7 @@ def _end_fields(record: dict, ev: dict) -> None:
     for field in _PRESSURE_FIELDS:
         if field in ev:
             record[field] = ev[field]
-    # UX-106: the spine, a reaper and the hook's `_exit` have a status; the destructor runs before one exists.
+    # UX-106: the spine and a reaper have a status; the hook's destructor runs before one exists, and not at all when killed.
     if "exit_status" in ev:
         record["exit_status"] = ev["exit_status"]
     if ev.get("src") in _CLOSER_SRCS:

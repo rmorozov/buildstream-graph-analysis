@@ -1,12 +1,12 @@
 """UX-1658: on a real hooked capture of a DTLTO link the backend post-pass has both ends of its chain.
 
-holds: `bga-token` is static, so writes no hook record; it writes a `src=reap` END for each child it reaps, which
-closes a record still open and is dropped beside the child's own END (since UX-1860, an `_exit` writes one too);
+holds: lld leaves by `_exit` and `bga-token` is static, so neither writes a hook record; `bga-token` writes a
+`src=reap` END for each child it reaps, which closes a record still open and is dropped beside the child's own END;
 a backend whose distributor has no record is walked from the link its output names. On the recorded 12-module
-capture (`tests/fixtures/dtlto_link/`, lld and clang 22.1.8, make -j4, with `start=`) every link closes by its own
-END, no status, no record stays open, and the link is the serial owner; peak work concurrency is the backend width 4,
-not 5, on all three arms (a direct `ld.lld` with no reaper included: its `_exit` END, UX-1860). The pin arm's peak
-is 1, over the link and the wrapper's `--help` probe, a 0 s record. Live: `bga-token run` closes a killed child.
+capture (`tests/fixtures/dtlto_link/`, lld and clang 22.1.8, make -j4) the link is the serial owner and peak work
+concurrency is the backend width 4, not 5; the pin arm's link is one work process; a direct `ld.lld` with no
+wrapper has no reaper and stays open; a wrapper that execs `bga-token` is closed by its `src=self` END
+(UX-1861). Live: `bga-token run` closes a child that `_exit`s or is killed.
 """
 
 import json
@@ -47,6 +47,10 @@ def _links(records):
     return [r for r in records if r["cmd"].split()[0].endswith("/ld.lld") and "-shared" in r["cmd"]]
 
 
+def _wrappers(records):
+    return [r for r in records if r["cmd"].startswith("sh ") and r["cmd"].split()[1].endswith("/ld.lld")]
+
+
 def _owners(row):
     return [owner["signature"] for owner in row["serial_owners"]]
 
@@ -54,9 +58,9 @@ def _owners(row):
 def test_the_dtlto_link_closes_and_its_peak_is_the_backend_width_not_one_more():
     records, row = _arm("dtlto")
     (link,) = _links(records)
-    assert (link["open"], link.get("end_source"), link.get("exit_status")) == (False, None, None)
-    assert not [r for r in records if r["open"]]
+    assert (link["open"], link.get("end_source"), link.get("exit_status")) == (False, "reap", "0")
     assert row["peak_work_concurrency"] == WIDTH
+    assert [(w["open"], w.get("end_source")) for w in _wrappers(records)] == [(False, "self")]
 
 
 def test_the_dtlto_link_is_the_serial_owner_not_its_backends():
@@ -69,18 +73,16 @@ def test_the_dtlto_link_is_the_serial_owner_not_its_backends():
 def test_the_pin_arms_link_closes_and_is_one_work_process():
     records, row = _arm("pin")
     (link,) = _links(records)
-    assert (link["open"], link.get("end_source"), link.get("exit_status")) == (False, None, None)
-    assert not [r for r in records if r["open"]]
-    assert (row["work_process_count"], row["peak_work_concurrency"]) == (2, 1)  # the link and its `--help` probe
+    assert (link["open"], link.get("end_source")) == (False, "reap")
+    assert [(w["open"], w.get("end_source")) for w in _wrappers(records)] == [(False, "self")]
+    assert (row["work_process_count"], row["peak_work_concurrency"]) == (1, 1)
 
 
-def test_a_direct_ld_lld_with_no_reaper_is_closed_by_its_own_exit_end_and_owns_the_serial_time():
+def test_a_direct_ld_lld_with_no_reaper_stays_open_and_no_end_is_invented():
     records, row = _arm("direct")
     (link,) = _links(records)
-    assert (link["open"], link.get("end_source"), link.get("exit_status")) == (False, None, None)
-    assert not [r for r in records if r["open"]]
-    assert _owners(row)[0].startswith("/build/farm/ld.lld --thinlto-distributor")
-    assert (row["work_process_count"], row["peak_work_concurrency"]) == (1 + 12, WIDTH)  # the link and its 12 backends
+    assert link["open"] and "end_source" not in link
+    assert (row["work_process_count"], row["peak_work_concurrency"]) == (12, WIDTH)
 
 
 def _record(pid, ppid, cmd, start, end, invocation="s"):
@@ -163,20 +165,6 @@ def test_a_hook_only_capture_with_reaped_children_reports_outcomes_unavailable(t
     assert (outcomes["available"], outcomes["unknown"]) == (False, 2)
 
 
-def test_a_hook_exit_status_from_an_exit_end_never_reaches_the_outcomes_block(tmp_path):
-    """UX-1860: the block counts a status only from a spine record; a hook END with exit= (an older hook's) too."""
-    killed = "START pid=8 ppid=1 ts=1.5 element=e.bst inv=s argv=whole cmd=/bin/dash -c kill\n"
-    own = _END.format(pid=7, ts=2.0).replace(" argv=", " exit=0 argv=")
-    (tmp_path / "log").write_text(_START.format(pid=7, ts=1.0) + own + killed)
-    records = load_records(str(tmp_path / "log"))
-    outcomes = compute_process_outcomes(records)
-    assert ({r["pid"]: r.get("exit_status") for r in records}, outcomes["available"], outcomes["unknown"]) == (
-        {7: "0", 8: None},
-        False,
-        2,
-    )
-
-
 @pytest.fixture(scope="module")
 def hooked(tmp_path_factory):
     cc, helper = shutil.which("cc") or shutil.which("gcc"), token_fault.build_helper()
@@ -208,16 +196,16 @@ _EXITS = [sys.executable, "-c", "import os; os._exit(3)"]
 
 
 @pytest.mark.parametrize(
-    ("mode", "source", "status", "element"),
+    ("mode", "status", "element"),
     [
-        ("run _exit", None, None, "e.bst"),  # UX-1860: its own END closes it, no status; the reap END is dropped
-        ("run killed", "reap", "signal:9", "e.bst"),
-        ("dtlto killed", "reap", "signal:9", "e.bst"),
-        ("relay killed", "reap", "signal:9", "e.bst"),
-        ("run killed", "reap", "signal:9", ""),  # empty element and invocation key as the hook writes them (breaker F4)
+        ("run _exit", "3", "e.bst"),
+        ("run killed", "signal:9", "e.bst"),
+        ("dtlto killed", "signal:9", "e.bst"),
+        ("relay killed", "signal:9", "e.bst"),
+        ("run killed", "signal:9", ""),  # empty element and invocation key as the hook writes them (breaker F4)
     ],
 )
-def test_bga_token_closes_a_child_that_writes_no_end(hooked, tmp_path, mode, source, status, element):
+def test_bga_token_closes_a_child_that_writes_no_end(hooked, tmp_path, mode, status, element):
     hook, helper = hooked
     log = tmp_path / "plane2.log"
     env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "BST_TRACE_JOBSERVER_LEDGER")}
@@ -230,4 +218,4 @@ def test_bga_token_closes_a_child_that_writes_no_end(hooked, tmp_path, mode, sou
     subprocess.run(_launch(mode, helper, tmp_path), env=env, capture_output=True, timeout=60, check=False)
     child = _EXITS if mode == "run _exit" else _KILLED
     records = [r for r in load_records(str(log)) if r["cmd"].startswith(" ".join(child[:2]))]
-    assert [(r["open"], r.get("end_source"), r.get("exit_status")) for r in records] == [(False, source, status)]
+    assert [(r["open"], r.get("end_source"), r.get("exit_status")) for r in records] == [(False, "reap", status)]

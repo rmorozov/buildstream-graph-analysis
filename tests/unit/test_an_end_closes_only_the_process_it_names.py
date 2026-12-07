@@ -3,8 +3,8 @@
 holds: the hook writes its own start on both heads, `bga-token` its zombie child's before the reap; a START whose
 start differs from the open chain's splits it, an equal one never splits on ppid; `_closes` decides every END.
 The seeded walk kills reapers between a child's exit and its reap END, drops lines (ENOSPC), reuses pids under
-reused reaper pids and adds UX-1860's `_exit` END and UX-1861's self END (reparented or killed); every START lands
-in one record, a closer END is used at most once and no status reaches the spine's outcomes block. Live: the start
+reused reaper pids and adds UX-1861's self END (reparented or killed); every START lands in one record, a
+closer END is used at most once and no status reaches the spine's outcomes block. Live: the start
 agrees across time namespaces, a `)` in comm, a core dump, SIGCHLD ignored, a foreign /proc, a cut head, dtlto's
 one tick. Some walked elements are cut to a START's and an END's lengths (UX-1865). Limit, excluded: a pid reused
 in one tick.
@@ -45,7 +45,6 @@ PIDS = 6  # a pid space this small reuses a pid, and a reaper's, every few jobs
 _START = "START pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s start={start} argv=whole cmd=/bin/c{serial}\n"
 _HOOK_END = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s utime=0.1 stime=0.0 start={start} cmd=/bin/c\n"
 _CUT = ("e" * 8080, "e" * 8060)  # UX-1865: a START and an END past ROW_MAX cut one element to two lengths; inv keys
-_EXIT_END = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s utime=0.1 start={start} cmd=/bin/c\n"  # no exit=
 _REAP = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s src=reap exit=signal:9 start={start} argv=unread cmd=\n"
 _SELF = "END pid={pid} ppid={ppid} ts={ts} element=e.bst inv=s src=self exit=5 start={start} argv=unread cmd=\n"
 
@@ -93,7 +92,7 @@ class _World:
         if job["state"] == "token":  # UX-1861: static, so no hook; a SIGKILL of it is exit_killed
             moves += ["exit_self", "exit_killed"]
         elif job["state"] == "running":
-            moves += ["exec", "exec_token", "exit_hook", "exit_own", "exit_killed"]  # UX-1860: a lost `_exit` END
+            moves += ["exec", "exec_token", "exit_hook", "exit_killed"]
         elif job["reaper"]:
             moves += ["reap"]
         move = self.rng.choice(moves)
@@ -104,8 +103,6 @@ class _World:
         elif move.startswith("exit"):
             if move == "exit_hook":
                 self.write(_HOOK_END, ("end", {"ppid": job["ppid"]}), job)
-            elif move == "exit_own":
-                self.write(_EXIT_END, ("end", {"ppid": job["ppid"]}), job)
             elif move == "exit_self":
                 self.write(_SELF, ("end", {"ppid": job["ppid"]}), job)
             job["state"] = "zombie"
@@ -280,8 +277,8 @@ def test_both_parsers_keep_start_src_and_cmd_and_a_start_past_32_bits():
     assert event["start"] == 2147483700
 
 
-#: (pid, ppid, start_ts, end_ts, open, exec_chain, end_source) per record, on the traces re-recorded with `start=`.
-_FIXTURES = {"dtlto": "4845ccc89c530f5c", "pin": "26b2795c94925a38", "direct": "2beaada70ed973ef"}
+#: (pid, ppid, start_ts, end_ts, open, exec_chain, end_source) per record, on the recorded traces.
+_FIXTURES = {"dtlto": "cfbf09f75bdf4a71", "pin": "da7dff8cf7efcaef", "direct": "9a6ebfe2e2f614f0"}
 
 
 def _projection(records):

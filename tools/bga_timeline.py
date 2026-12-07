@@ -303,9 +303,9 @@ def _plane2_annotations(record: dict):
     """`PLANE2_ANNOTATIONS`, filled from one record.
 
     A key whose field the record does not carry is **absent**, not
-    empty: a hook record has an `exit_status` only from a reaper, which
-    read it from the kernel (UX-1860), and writing `0` where there is
-    none would state that the process succeeded.
+    empty: a hook record has no `exit_status` because the hook cannot
+    see one, and writing `0` there would state that the process
+    succeeded.
     """
     values = {
         # `UX-321`: the join key. Absent rather than `"unknown"` where

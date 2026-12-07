@@ -129,7 +129,8 @@ def test_a_relay_with_no_jobserver_execs_in_place_and_writes_no_self_end(built, 
     records = list(stream_records(iter(events)))
     assert code == 4 and not [ev for ev in events if ev.get("src") == "self"], events
     wrapper = _wrapper(records, events)
-    assert (wrapper["open"], wrapper["exec_chain"], wrapper.get("end_source")) == (False, 2, None), wrapper
+    # dash's `exit` is `_exit`: no END, so the record stays open
+    assert (wrapper["open"], wrapper["exec_chain"], wrapper.get("end_source")) == (True, 1, None), wrapper
 
 
 def test_a_relay_whose_exec_fails_writes_its_self_end(built, tmp_path):
@@ -143,7 +144,7 @@ def test_a_token_run_with_no_hook_writes_an_end_that_is_dropped_uncounted(built,
     code, events = _run(built, tmp_path, [built[1], *_RUN, "sh", "-c", "exit 0"])
     assert code == 0 and len([ev for ev in events if ev.get("src") == "self"]) == 1, events
     records = list(stream_records(iter(events)))
-    assert [r.get("end_source") for r in records] == [None], records  # the child's own hook END
+    assert [r.get("end_source") for r in records] == ["reap"], records  # the child `_exit`s: the token's reap END
     assert count_unmatched_ends(events) == {"fork_only": 0, "unmatched": 0}
 
 

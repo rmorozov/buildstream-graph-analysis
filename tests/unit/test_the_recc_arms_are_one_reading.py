@@ -189,3 +189,31 @@ def test_a_warm_repeat_is_priced_only_by_the_cold_repeat_with_its_own_id(tmp_pat
     priced = {(r["arm"], r["repeat"]): r["avoided_s"] for r in reading["rows"] if r["arm"] == "recc-warm"}
     assert priced == {("recc-warm", 1): None, ("recc-warm", 2): 25.7}
     assert reading["problems"] == ["recc-warm: no recc-cold repeat 1 to price it"]
+
+
+def test_a_warm_arm_whose_counters_the_tree_disagrees_with_is_refused():
+    """UX-1989 (Codex on #400): 30 deps-only invocations and 21 counted hits read 100% and priced 21 s, unrefused."""
+    from tools.native_trace import recc_cost
+
+    entry = {**recc_cost._blank(), "invocations": 30, "deps_runs": 30, "m_only": 30, "recc_cpu_us": 1, "deps_cpu_us": 1}
+    metrics = {"hits": 21, "misses": 0, "execute_local": 0, "execute_remote": 0, "compiler_deps_ms": 0}
+    block = recc_cost._block(entry, metrics, [{"recc_metrics": "file", "recc_nonce": "1-1"}])
+    assert block["metrics_reason"]  # the fold's own flag, read here rather than typed
+    reading = recc_arms.read(_all(recc_warm=_report("recc-warm", block={"giant.bst": block})))
+    assert reading["problems"] == [
+        "recc-warm: tree and metrics disagree on giant.bst, so the counters are not the whole run (repeat 1)"
+    ]
+
+
+def test_two_files_naming_one_repeat_id_are_a_problem_never_a_silent_pick(tmp_path):
+    """UX-1991 (brk400c): cold-1 beside cold-01 kept whichever sorted last and priced warm 1 from it, exit 0."""
+    for arm in recc_arms.MODES:
+        (tmp_path / f"{arm}-1.json").write_text(json.dumps(_report(arm)))
+    (tmp_path / "recc-cold-1.json").write_text(json.dumps(_priced("recc-cold", 0, 257, 2_570_000, 257)))
+    (tmp_path / "recc-cold-01.json").write_text(json.dumps(_priced("recc-cold", 0, 257, 23_130_000, 257)))
+    (tmp_path / "recc-cold-١.json").write_text(json.dumps(_priced("recc-cold", 0, 257, 23_130_000, 257)))
+    (tmp_path / "recc-warm-1.json").write_text(json.dumps(_priced("recc-warm", 257, 0, 0, 0)))
+    reading = recc_arms.read(recc_arms.load(tmp_path))
+    assert reading["problems"] == ["recc-cold: 2 files name repeat 1"]
+    assert {r["arm"]: r["avoided_s"] for r in reading["rows"]}["recc-warm"] is None
+    assert recc_arms.main([str(tmp_path)]) == 1

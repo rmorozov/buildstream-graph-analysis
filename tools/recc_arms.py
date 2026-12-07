@@ -24,7 +24,7 @@ MODES = {
     "both-warm": (True, True, True),
 }
 GIANT, NEIGHBOUR = "giant.bst", "neighbour.bst"
-_FILE = re.compile(r"^(" + "|".join(map(re.escape, MODES)) + r")-(\d+)\.json$")
+_FILE = re.compile(r"^(" + "|".join(map(re.escape, MODES)) + r")-([0-9]+)\.json$")  # UX-1991: ASCII ids only
 
 
 def _counters(report):
@@ -67,19 +67,28 @@ def check(arm, report):
         return problems
     if not block:
         return problems + [f"{arm}: recc on but the report carries no recc block"]
-    counters = _counters(report)
+    return problems + _counter_problems(arm, block, _counters(report), warm)
+
+
+def _counter_problems(arm, block, counters, warm):
+    """Why a recc arm's counters are not its reading: unread, incomplete (UX-1989), or the wrong cache state."""
     if counters is None:
         reasons = sorted(
             {str(b.get("metrics_reason")) for b in block.values() if isinstance(b, dict) and not b.get("metrics")}
         )
-        problems.append(f"{arm}: a recc block has no counters (metrics_reason: {', '.join(reasons)}), hits are unread")
-    elif warm and counters[0] == 0:
-        problems.append(f"{arm}: warm arm with 0 hits")
-    elif warm and counters[1] > 0:
-        problems.append(f"{arm}: warm arm with {counters[1]} misses, so a cold compile leaked into it")
-    elif not warm and counters[0] > 0:
-        problems.append(f"{arm}: cold arm with {counters[0]} hits")
-    return problems
+        return [f"{arm}: a recc block has no counters (metrics_reason: {', '.join(reasons)}), hits are unread"]
+    disagree = sorted(
+        e for e, b in block.items() if isinstance(b, dict) and b.get("metrics") and b.get("metrics_reason")
+    )
+    if disagree:
+        return [f"{arm}: tree and metrics disagree on {', '.join(disagree)}, so the counters are not the whole run"]
+    if warm and counters[0] == 0:
+        return [f"{arm}: warm arm with 0 hits"]
+    if warm and counters[1] > 0:
+        return [f"{arm}: warm arm with {counters[1]} misses, so a cold compile leaked into it"]
+    if not warm and counters[0] > 0:
+        return [f"{arm}: cold arm with {counters[0]} hits"]
+    return []
 
 
 def _sum(report, key):
@@ -125,6 +134,9 @@ def read(reports):
     rows = []
     for arm in MODES:
         for repeat, report in _by_repeat(reports.get(arm)).items():
+            if isinstance(report, list):  # UX-1991: `load` keeps every file that names one repeat id, never the last
+                problems.append(f"{arm}: {len(report)} files name repeat {repeat}")
+                continue
             problems += [f"{p} (repeat {repeat})" for p in check(arm, report)]
             counters = _counters(report)
             hits, misses = counters if counters else (None, None)
@@ -133,6 +145,7 @@ def read(reports):
             cold = _by_repeat(reports.get(arm.replace("warm", "cold"))).get(repeat) if MODES[arm][2] else None
             if MODES[arm][2] and cold is None:  # UX-1983: priced only by its own repeat id, never by position
                 problems.append(f"{arm}: no {arm.replace('warm', 'cold')} repeat {repeat} to price it")
+            cold = None if isinstance(cold, list) else cold  # UX-1991: a duplicated cold id prices nothing
             rows.append(
                 {
                     "arm": arm,
@@ -182,14 +195,22 @@ def _by_repeat(reports) -> dict:
 
 def load(directory):
     """`{arm: {repeat: report}}` from `<arm>-<repeat>.json` files, repeats in numeric order."""
-    found = {}
-    for path in Path(directory).iterdir():
+    found: dict = {}
+    for path in sorted(Path(directory).iterdir()):
         match = _FILE.match(path.name)
         if match:
-            found.setdefault(match[1], []).append((int(match[2]), path))
+            found.setdefault(match[1], {}).setdefault(int(match[2]), []).append(path)
     return {
-        arm: {n: json.loads(p.read_text(encoding="utf-8")) for n, p in sorted(files)} for arm, files in found.items()
+        arm: {
+            n: _one_or_all([json.loads(p.read_text(encoding="utf-8")) for p in paths])
+            for n, paths in sorted(ids.items())
+        }
+        for arm, ids in found.items()
     }
+
+
+def _one_or_all(reports: list):
+    return reports[0] if len(reports) == 1 else reports
 
 
 def main(argv=None):

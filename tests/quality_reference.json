@@ -195,7 +195,7 @@
     "tools/nix_closure.py": {"duplicate_blocks": 0, "file_lines": 351, "longest_function": 39},
     "tools/nix_store_fetch.py": {"duplicate_blocks": 0, "file_lines": 344, "longest_function": 40},
     "tools/nix_toolchain.py": {"duplicate_blocks": 0, "file_lines": 359, "longest_function": 42},
-    "tools/recc_arms.py": {"duplicate_blocks": 0, "file_lines": 206, "longest_function": 31},
+    "tools/recc_arms.py": {"duplicate_blocks": 0, "file_lines": 227, "longest_function": 35},
     "tools/sysroot_manifest.py": {"duplicate_blocks": 0, "file_lines": 336, "longest_function": 48},
     "tools/toolchain_params.py": {"duplicate_blocks": 0, "file_lines": 458, "longest_function": 78}
   }

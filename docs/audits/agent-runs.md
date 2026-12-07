@@ -1354,6 +1354,13 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 210 | session | opus-5-5 | UX-1814, UX-1864, UX-1865, UX-1861 closed; UX-1860 reopened; UX-1950..1953 filed | 262k | 131 | 224.3 m | $7.90 | round 210 closed; rows moved, round document written |  |
 | 208 | session | opus-5-5 | #400 steward pass: UX-1977..UX-1979 fixed, UX-1980..UX-1982 filed | 171k | 84 | 42.7 m | $4.76 | 5 patches to the steward on 8766f8d6; Codex's two #400 P2s answered by UX-1972 and UX-1973 | a push-check started before the last commits read a tree being mutated; killed and re-run on the series |
 | 208 | session | opus-5-5 | #400 second steward pass: UX-1983..UX-1986 fixed, UX-1987..UX-1988 filed | 47k | 42 | 17.3 m | $2.76 | 8 patches to the steward on 0b57f2dd (Codex P2 and brk400b's five) | — |
+| 209 | breaker | opus-5-5 | brk402 on #402 c388a190 | 177k | 92 | 24.4 m | $4.07 | 1 High (/proc-less nested make uncapped), 1 Medium, 3 Lows | heredoc guard, about 9 refused calls |
+| 209 | breaker | opus-5-5 | brk402b on #402 a51d6297 | 227k | 76 | 35.3 m | $3.47 | 0 Highs; 1 Medium, 2 Lows | — |
+| 208 | breaker | opus-5-5 | brk400 on #400 8766f8d6 | 127k | 80 | 11.8 m | $2.83 | 1 High (statsd OverflowError escapes copy-out), 1 Medium, 3 Lows | — |
+| 210 | breaker | opus-5-5 | brk401 on #401 89c1c55a | 158k | 88 | 19.7 m | $3.79 | 0 Highs; 1 Medium (waitid refused hangs reap), 2 Lows | — |
+| 208 | breaker | opus-5-5 | brk400b on #400 0b57f2dd | 102k | 48 | 9.9 m | $2.09 | 0 Highs; 1 Medium (MemoryError), 4 Lows | — |
+| 208 | breaker | opus-5-5 | brk400c on #400/#401 deltas ba9351ee | 84k | 38 | 9.3 m | $1.53 | 0 Highs; 2 Mediums, 2 Lows | — |
+| 208 | integrator | sonnet-5-5 | #400 catch-up plus #401 stacked | 311k | 52 | 46.7 m | $1.19 | 2 tips; Verification Log red left for the steward (UX-1990) | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1366,7 +1373,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand three hundred and thirty-two rows already say: a researcher that reads a document
+What the one thousand three hundred and thirty-nine rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -627,6 +627,7 @@ tests/pages.py             the exported page every browser guard measures - the 
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)
 tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summed over time, and the pinned clients (UX-1480)
 tests/dtlto_arms.py       off / pin / dtlto read on one ThinLTO link beside burners; a reading, not a test
+tests/dtlto_cache_arms.py persisted vs per-link ThinLTO cache on a DTLTO relink; a reading, not a test
 tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it

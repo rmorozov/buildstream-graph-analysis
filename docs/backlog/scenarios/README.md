@@ -115,12 +115,9 @@ task file, which is the only place it ever lived twice.
 | UX-1856 | [the jobserver loads the gate, and the classifier reads an attached relay as inside the pool](UX-1856-the-jobserver-loads-the-gate-and-the-classifier-reads-an-attached-relay-as-inside-the-pool.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-1858 | [the gate's win, read as cores busy and peak](UX-1858-the-gates-win-read-as-cores-busy-and-peak.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-1859 | [the make wrapper stops rewriting (GNU)MAKEFLAGS values](UX-1859-the-make-wrapper-stops-rewriting-makeflags-values.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-1860 | [a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes](UX-1860-a-process-that-leaves-by-exit-writes-no-end.md) | capture | Medium | R1, R2 | 🔴 Not Started |
 | UX-1910 | [an attached relay returns its tokens while orphaned jobs still run on their copies](UX-1910-an-attached-relay-returns-its-tokens-while-orphans-run-on-copies.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1911 | [a relay stopped across its make's death gives its tokens back after the outer pool's refill](UX-1911-a-stopped-relay-gives-its-tokens-back-after-the-pools-refill.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1860 | [a process that leaves by `_exit` writes no END, so a link outside a bga wrapper never closes](UX-1860-a-process-that-leaves-by-exit-writes-no-end.md) | capture | Medium | R1, R2 | 🔴 Not Started |
-| UX-1861 | [a wrapper's record never closes once it execs the static `bga-token`](UX-1861-a-wrappers-record-never-closes-once-it-execs-bga-token.md) | capture | Low | R1 | 🔴 Not Started |
-| UX-1864 | [a reused reaper pid merges two processes into one record](UX-1864-a-reused-reaper-pid-merges-two-processes-into-one-record.md) | capture | Low | R1 | 🔴 Not Started |
-| UX-1865 | [a reap END past `ROW_MAX` is dropped where the hook cuts its element](UX-1865-a-reap-end-past-row-max-is-dropped-where-the-hook-cuts-its-element.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1880 | [a SIGINT after admission's stop drain read returned loses the tokens it read](UX-1880-a-sigint-after-admissions-stop-drain-read-returned-loses-the-tokens-it-read.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1881 | [a SIGINT after the broker's stop drain read returned loses the proxy's tokens](UX-1881-a-sigint-after-the-brokers-stop-drain-read-returned-loses-the-proxys-tokens.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1882 | [the harness's after-write interrupt and its open-site requests fault have no guard that reds when removed](UX-1882-the-harness-s-after-write-interrupt-and-its-open-site-requests-fault-have-no-guard-that-reds-when-removed.md) | guards | Low | R5 | 🔴 Not Started |
@@ -144,7 +141,6 @@ task file, which is the only place it ever lived twice.
 | UX-1976 | [a foreign row in the recc sidecar loses the whole Plane 2 report](UX-1976-a-foreign-sidecar-row-kills-the-whole-report.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-1811 | [the per-invocation pipeline tax is read per capture but not fitted against the graph's closure size](UX-1811-the-per-invocation-tax-is-not-fitted-against-graph-size.md) | analysis | Low | R5, R3 | 🔴 Not Started |
 | UX-1812 | [recc beside the jobserver has no reading, so the claim that freed cores are lent elsewhere is unmeasured](UX-1812-recc-and-the-jobserver-are-not-read-together.md) | capture | Medium | R4, R5 | 🔴 Not Started |
-| UX-1814 | [the ThinLTO cache directory does not outlive the sandbox, and what persisting it saves a DTLTO relink is not read](UX-1814-a-thinlto-cache-dies-with-its-sandbox.md) | capture | Low | R1, R5 | 🔴 Not Started |
 | UX-1815 | [no scorer ranks the graph moves (split, decouple, prune, cutoff, weak edge, recc, detached tests) by gain over cost](UX-1815-no-scorer-ranks-graph-moves-by-gain-over-cost.md) | analysis | Low | R3, R8 | 🔴 Not Started |
 | UX-1816 | [a non-strict review lane is not read against the strict merge lane on one commit, so neither its saving nor what it misses is known](UX-1816-the-review-lane-is-not-read-against-the-merge-lane.md) | capture | Medium | R4, R3 | 🔴 Not Started |
 | UX-1900 | [`bga correlate --format json` refuses a run with no Plane 2 report as `{"refused", "reason"}`, an object with no `schema` stamp that no guide or contract names](UX-1900-correlate-refuses-in-json-with-an-object-no-guide-or-contract-names.md) | contracts | Medium | — | 🔴 Not Started |
@@ -179,6 +175,10 @@ task file, which is the only place it ever lived twice.
 | UX-1942 | [a relay under a hard fd limit of 700 or less says plain lines run at width 1 while they run wide, and the doctor reads ready](UX-1942-a-relay-under-a-hard-fd-limit-of-700-or-less-says-width-one-while-plain-lines-run-wide.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1943 | [a status path linked to /dev/stdout makes the status dump raise where the old write went into the pipe](UX-1943-a-status-path-linked-to-dev-stdout-makes-the-dump-raise.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1944 | [the doctor reads `--max-jobs 64` but not `--max-jobs=64`](UX-1944-the-doctor-reads-max-jobs-with-a-space-but-not-with-an-equals-sign.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-1950 | [a signal after bga-token's own END on a failed exec writes exit=127 where the kernel says signal](UX-1950-a-signal-after-bga-token-s-own-end-on-a-failed-exec-writes-exit-127-where-the-kernel-says-signal.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-1951 | [a wrapper's zero-second --help probe now counts as a work process](UX-1951-a-wrapper-s-zero-second-help-probe-now-counts-as-a-work-process.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-1952 | [a wrapped lld that leaves by _exit keeps no exit status](UX-1952-a-wrapped-lld-that-leaves-by-exit-keeps-no-exit-status.md) | capture | Low | R1, R2 | 🔴 Not Started |
+| UX-1953 | [the namespace and time-namespace guards skip on a runner that refuses unshare, with nothing said](UX-1953-the-namespace-and-time-namespace-guards-skip-on-a-runner-that-refuses-unshare-with-nothing-said.md) | capture | Low | R1 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

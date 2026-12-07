@@ -3856,6 +3856,10 @@ def _parse_event_head(line: str):
             framing = value
             remaining = candidate
             continue
+        if key == "start":  # UX-1864: the process's start time, the identity a reused pid does not share
+            fields["start"] = value
+            remaining = candidate
+            continue
         if key not in _RUSAGE_KEYS and key not in _RUSAGE_INT_KEYS:
             break
         try:
@@ -3868,8 +3872,8 @@ def _parse_event_head(line: str):
     return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth, framing
 
 
-#: The head's word-valued keys: the spine's `src`/`exit`, UX-1542's `jsauth`, UX-1554's `argv`.
-_HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv"})
+#: The head's word-valued keys: the spine's `src`/`exit`, UX-1542's `jsauth`, UX-1554's `argv`, UX-1864's `start`.
+_HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv", "start"})
 
 
 def _parse_event_head_fast(line: str):
@@ -3897,7 +3901,7 @@ def _parse_event_head_fast(line: str):
         invocation = None if raw == "none" else raw
         at += 1
     rusage: dict[str, float] = {}
-    named: dict[str, str] = {}
+    named = fields  # UX-1864: `start` stays in `fields`; the other words are popped
     for token in tokens[at:]:
         key, _, value = token.partition("=")
         if key in _HEAD_WORDS:
@@ -3909,8 +3913,15 @@ def _parse_event_head_fast(line: str):
                 return None
         else:
             return None
-    source, exit_status = named.get("src", "hook"), named.get("exit")
-    return event, fields, element, invocation, rusage, source, exit_status, cmd, named.get("jsauth"), named.get("argv")
+    source, exit_status = named.pop("src", "hook"), named.pop("exit", None)
+    jsauth, framing = named.pop("jsauth", None), named.pop("argv", None)
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth, framing
+
+
+def _start_word(fields: dict) -> dict:
+    """UX-1864: `{"start": N}` off the head, or nothing when absent or malformed - unknown, never 0."""
+    start = fields.get("start", "")
+    return {"start": int(start)} if start.isascii() and start.isdigit() else {}
 
 
 def _spaced_words(cmd: str, framing) -> Optional[list]:
@@ -3981,6 +3992,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
                 # UX-1573: its input path may be the part cut.
                 **({"argv_cut": True} if framing == "cut" else {}),
                 **({"argv_words": argv_words} if argv_words else {}),
+                **_start_word(fields),
             }
         except (KeyError, ValueError):
             continue
@@ -4029,6 +4041,9 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
 
 #: UX-1658: `bga-token`'s END for a child it reaped, which wrote none itself (`_exit`, a signal).
 _REAP_SRC = "reap"
+#: UX-1861: `bga-token`'s END for its own pid, the wrapper whose START exec'd into it.
+_SELF_SRC = "self"
+_CLOSER_SRCS = (_REAP_SRC, _SELF_SRC)
 
 
 def _end_fields(record: dict, ev: dict) -> None:
@@ -4039,8 +4054,27 @@ def _end_fields(record: dict, ev: dict) -> None:
     # UX-106: the spine and a reaper have a status; the hook's destructor runs before one exists, and not at all when killed.
     if "exit_status" in ev:
         record["exit_status"] = ev["exit_status"]
-    if ev.get("src") == _REAP_SRC:
-        record["end_source"] = _REAP_SRC
+    if ev.get("src") in _CLOSER_SRCS:
+        record["end_source"] = ev["src"]
+
+
+def _closes(start_ev: dict, end_ev: dict) -> bool:
+    """UX-1864: whether `end_ev` ends the process `start_ev` began - one start when both carry one, else a closer's ppid."""
+    began, ended = start_ev.get("start"), end_ev.get("start")
+    if began is not None and ended is not None:
+        if began != ended:
+            return False
+        if end_ev.get("src") == _SELF_SRC:
+            return True  # UX-1861: a reparented token keeps its start, not its ppid
+    return end_ev.get("src") not in _CLOSER_SRCS or start_ev.get("ppid") == end_ev.get("ppid")
+
+
+def _splits(open_ev: dict, start_ev: dict) -> bool:
+    """UX-1864: a START another process's - its start differs, or, unknown on either side, its ppid (UX-133)."""
+    began, now = open_ev.get("start"), start_ev.get("start")
+    if began is not None and now is not None:
+        return began != now  # a parent's death between execs changes the ppid, never the start
+    return open_ev.get("ppid") != start_ev.get("ppid")
 
 
 def _pair_key(ev: dict) -> tuple[str, int, str]:
@@ -4077,17 +4111,18 @@ def count_unmatched_ends(events: list[dict]) -> dict[str, int]:
     Returns `{"fork_only": N, "unmatched": M}` - the first countable, the
     second an honest "we have an exit and no beginning for it".
     """
-    open_now: dict = {}  # key -> the ppid of its last START
+    open_now: dict = {}  # key -> its last START
     counts = {"fork_only": 0, "unmatched": 0}
     for ev in sorted(events, key=lambda e: e["ts"]):
         key = _pair_key(ev)
         if ev["event"] == "START":
-            open_now[key] = ev.get("ppid")
+            open_now[key] = ev
         elif ev["event"] == "END":
-            if ev.get("src") == _REAP_SRC:
-                if open_now.get(key[:2] + ("hook",), object()) == ev.get("ppid"):
-                    del open_now[key[:2] + ("hook",)]  # UX-1658: closes its own child's START, never unmatched
-            elif key in open_now:
+            if ev.get("src") in _CLOSER_SRCS:
+                hooked = key[:2] + ("hook",)
+                if hooked in open_now and _closes(open_now[hooked], ev):
+                    del open_now[hooked]  # UX-1658: closes its own child's START, never unmatched
+            elif key in open_now and _closes(open_now[key], ev):
                 del open_now[key]
             elif ev.get("src") == "spine":
                 counts["fork_only"] += 1
@@ -4717,18 +4752,18 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
             # that separates those two populations would be picked to fit
             # this corpus, which is the kind of threshold this codebase
             # does not add.
-            if pending and pending[-1].get("ppid") != ev.get("ppid"):
+            if pending and _splits(pending[-1], ev):
                 if positions is not None:
                     positions.append(ev["_at"])
                 yield _open_record(pending[0], pending[-1], len(pending), "end-lost-pid-reused", bound_ts=ev["ts"])
                 pending.clear()
             pending.append(ev)
         elif ev["event"] == "END":
-            reaped = ev.get("src") == _REAP_SRC
+            reaped = ev.get("src") in _CLOSER_SRCS
             pending = open_by_key.get(key[:2] + ("hook",) if reaped else key)
-            if reaped and not (pending and pending[-1].get("ppid") == ev.get("ppid")):
-                continue  # UX-1658: its own END came first, or the pid is another's (its parent is not this reaper)
-            if not pending:
+            if reaped and not (pending and _closes(pending[-1], ev)):
+                continue  # UX-1658/1861: closed already, or another process's: dropped uncounted
+            if not pending or not _closes(pending[-1], ev):
                 # UX-123: an exit for a pid that never exec'd - a
                 # fork-without-exec child, whose recorded cmdline is its
                 # parent's. Dropped here and counted as it passes, so the
@@ -8774,7 +8809,7 @@ class _ProcessOutcomes:
 
     def add(self, record):
         status = record.get("exit_status")
-        if status is None or record.get("end_source") == _REAP_SRC:  # UX-1863: the block is the spine's read
+        if status is None or record.get("end_source") in _CLOSER_SRCS:  # UX-1863, UX-1861: not the spine's read
             self.unknown += 1
             return
         if str(status).startswith("signal:"):

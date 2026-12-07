@@ -216,33 +216,130 @@ static int ledger_row(const char *kind, long tokens)
     return 0;
 }
 
+/* UX-1864: field 22 of `path`'s stat line, which must be `pid`'s (in state `want` under `ppid` when `want` is
+ * set), less this time namespace's boottime offset (USER_HZ 100); 0 unread, another's or part of a tick. */
+static uint64_t proc_start(const char *path, long pid, char want, long ppid)
+{
+    char stat[1024], offsets[256];
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd < 0 ? -1 : read(fd, stat, sizeof stat - 1);
+    if (fd >= 0)
+        close(fd);
+    stat[n > 0 ? n : 0] = 0;
+    char *at;
+    const char *p = strrchr(stat, ')');
+    if (n <= 0 || strtol(stat, &at, 10) != pid || *at != ' ' || !p || p[1] != ' ')
+        return 0;
+    p += 2;
+    if (want && (p[0] != want || p[1] != ' ' || strtol(p + 2, &at, 10) != ppid || *at != ' '))
+        return 0;
+    for (int field = 3; field < 22; field++)
+        if (!(p = strchr(p, ' ')) || !*++p)
+            return 0;
+    if (*p < '0' || *p > '9')
+        return 0;
+    errno = 0;
+    uint64_t start = (uint64_t)strtoull(p, &at, 10);
+    if (errno || *at != ' ')
+        return 0;
+    int64_t sec = 0, nsec = 0;
+    fd = open("/proc/self/timens_offsets", O_RDONLY | O_CLOEXEC);
+    n = fd < 0 ? -1 : read(fd, offsets, sizeof offsets - 1);
+    if (fd >= 0)
+        close(fd);
+    offsets[n > 0 ? n : 0] = 0;
+    const char *line = n > 0 ? strstr(offsets, "boottime ") : NULL;
+    if (line) {
+        char *end;
+        sec = strtoll(line + 9, &at, 10);
+        nsec = strtoll(at, &end, 10);
+        if (at == line + 9 || end == at)
+            return 0;
+    }
+    int64_t ticks = sec * 100 + nsec / 10000000;
+    if (nsec % 10000000 || (ticks > 0 && (uint64_t)ticks >= start))
+        return 0;
+    return start - (uint64_t)ticks;
+}
+
+/* A zombie child's start, read before it is reaped; 0 when this /proc is not this namespace's. */
+static uint64_t child_start(pid_t child)
+{
+    char path[48];
+    if (!proc_start("/proc/self/stat", getpid(), 0, 0))
+        return 0;
+    snprintf(path, sizeof path, "/proc/%ld/stat", (long)child);
+    return proc_start(path, child, 'Z', getpid());
+}
+
 /* UX-1658: the hook's END is a destructor, so a child that leaves by `_exit` (lld) or a signal writes none; its
- * reaper writes one, `src=reap`, in the hook's line shape. The tracer takes it only for a record still open. */
-static void trace_reap(pid_t child, int status)
+ * reaper writes one in the hook's line shape. The tracer takes it only for a record still open. */
+static void trace_end(pid_t pid, pid_t ppid, uint64_t start, const char *src, const char *how)
 {
     const char *log = getenv("BST_TRACE_LOG");
     struct timespec ts;
-    if (!log || !*log || child <= 0 || clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+    if (!log || !*log || pid <= 0 || clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
         return;
     const char *element = getenv("BST_TRACE_ELEMENT"), *inv = getenv("BST_TRACE_INVOCATION");
-    char how[32], line[ROW_MAX];
-    if (WIFSIGNALED(status))
-        snprintf(how, sizeof how, "signal:%d", WTERMSIG(status));
-    else
-        snprintf(how, sizeof how, "%d", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
-    int n = snprintf(line, sizeof line,
-                     "END pid=%ld ppid=%ld ts=%" PRId64 ".%09ld element=%s inv=%s src=reap exit=%s argv=unread cmd=\n",
-                     (long)child, (long)getpid(), (int64_t)ts.tv_sec, (long)ts.tv_nsec,
-                     element ? element : "unknown", inv ? inv : "none", how); /* the hook's defaults: a key it shares */
-    if (n <= 0 || n >= (int)sizeof line)
+    element = element ? element : "unknown"; /* the hook's defaults: a key it shares */
+    inv = inv ? inv : "none";
+    static const char inv_key[] = " inv=", tail[] = " argv=unread cmd=\n";
+    char start_word[32] = "", words[96], line[ROW_MAX];
+    if (start)
+        snprintf(start_word, sizeof start_word, " start=%" PRIu64, start);
+    int words_len = snprintf(words, sizeof words, " src=%s exit=%s%s", src, how, start_word);
+    int fixed = snprintf(line, sizeof line, "END pid=%ld ppid=%ld ts=%" PRId64 ".%09ld element=", (long)pid,
+                         (long)ppid, (int64_t)ts.tv_sec, (long)ts.tv_nsec);
+    if (fixed <= 0 || words_len <= 0 || words_len >= (int)sizeof words)
         return;
+    size_t need = (size_t)fixed + (sizeof inv_key - 1) + (size_t)words_len + (sizeof tail - 1);
+    if (need >= sizeof line)
+        return;
+    /* UX-1865: past the line, cut as the hook's UX-1564 head does: the invocation to the room, the element after. */
+    size_t room = sizeof line - 1 - need, inv_kept = strnlen(inv, room), kept = strnlen(element, room - inv_kept);
+    size_t n = (size_t)fixed;
+    memcpy(line + n, element, kept);
+    n += kept;
+    memcpy(line + n, inv_key, sizeof inv_key - 1);
+    n += sizeof inv_key - 1;
+    memcpy(line + n, inv, inv_kept);
+    n += inv_kept;
+    memcpy(line + n, words, (size_t)words_len);
+    n += (size_t)words_len;
+    memcpy(line + n, tail, sizeof tail - 1);
+    n += sizeof tail - 1;
     int fd = open(log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0644);
     if (fd < 0)
         return;
     struct stat st;
     if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
-        (void)quiet_write(fd, line, (size_t)n);
+        (void)quiet_write(fd, line, n);
     close(fd);
+}
+
+/* UX-1864: an exited child (`who`, or any at 0) seen by waitid(WNOWAIT), its `src=reap` END written while its pid
+ * and /proc entry are still its own, then reaped into `status`: its pid, 0 none ready (WNOHANG), -1 errno. */
+static pid_t reap(pid_t who, int options, int *status)
+{
+    siginfo_t si;
+    memset(&si, 0, sizeof si);
+    if (waitid(who ? P_PID : P_ALL, (id_t)who, &si, WEXITED | WNOWAIT | options) != 0)
+        return -1;
+    if (si.si_pid == 0)
+        return 0;
+    const char *log = getenv("BST_TRACE_LOG");
+    if (log && *log) {
+        char how[32];
+        if (si.si_code == CLD_KILLED || si.si_code == CLD_DUMPED)
+            snprintf(how, sizeof how, "signal:%d", si.si_status);
+        else
+            snprintf(how, sizeof how, "%d", si.si_code == CLD_EXITED ? si.si_status : -1);
+        trace_end(si.si_pid, getpid(), child_start(si.si_pid), "reap", how);
+    }
+    while (waitpid(si.si_pid, status, 0) < 0)
+        if (errno != EINTR)
+            return -1;
+    return si.si_pid;
 }
 
 static int same_fifo(const struct stat *a, const struct stat *b)
@@ -470,9 +567,20 @@ static int pending(const sigset_t *catch)
     return s > 0 ? s : 0;
 }
 
+/* UX-1861: this pid's own END, for the wrapper START that exec'd into the static token; exec keeps its start. */
+static void trace_self(const char *how)
+{
+    const char *log = getenv("BST_TRACE_LOG");
+    if (log && *log) /* untraced: no syscall after the last look for a signal */
+        trace_end(getpid(), getppid(), proc_start("/proc/self/stat", getpid(), 0, 0), "self", how);
+}
+
 static void reraise(int sig)
 {
     sigset_t one;
+    char how[32];
+    snprintf(how, sizeof how, "signal:%d", sig);
+    trace_self(how);
     signal(sig, SIG_DFL);
     kill(getpid(), sig);
     sigemptyset(&one);
@@ -792,10 +900,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             sig = sig ? sig : s;
             kill(child, s);
         }
-        if (waitpid(child, &status, WNOHANG) == child) {
-            trace_reap(child, status);
+        if (reap(child, WNOHANG, &status) == child)
             break;
-        }
         relay_step(&r);
     }
     char sink[256];
@@ -1498,8 +1604,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
         }
         int status;
         pid_t done;
-        while ((done = waitpid(-1, &status, WNOHANG)) > 0) {
-            trace_reap(done, status);
+        while ((done = reap(0, WNOHANG, &status)) > 0) {
             for (long k = 0; k < running; k++)
                 if (pids[k] == done) {
                     pids[k] = pids[--running];
@@ -1517,7 +1622,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     return failed || r.kept ? 1 : 0;
 }
 
-int main(int argc, char **argv)
+static int dispatch(int argc, char **argv)
 {
     /* signal(7)'s Term and Core defaults but KILL and the synchronous faults (SEGV BUS ILL FPE TRAP SYS). */
     static const int caught[] = {SIGHUP,  SIGINT,  SIGQUIT,   SIGABRT, SIGUSR1, SIGUSR2, SIGPIPE, SIGALRM,
@@ -1610,18 +1715,17 @@ int main(int argc, char **argv)
     while (child > 0) {
         int s = sigwaitinfo(&catch, NULL);
         if (s == SIGCHLD) {
-            if (waitpid(child, &status, WNOHANG) == child)
+            if (reap(child, WNOHANG, &status) == child)
                 break;
         } else if (s > 0) {
             sig = sig ? sig : s;
             kill(child, s);
         } else if (errno != EINTR) {
-            while (waitpid(child, &status, 0) < 0 && errno == EINTR)
+            while (reap(child, 0, &status) < 0 && errno == EINTR)
                 ;
             break;
         }
     }
-    trace_reap(child, status);
 
     /* The owner's order (UX-1460 review): the row, then the bytes; a refused row under an auditor keeps them. */
     int kept = 0;
@@ -1640,4 +1744,13 @@ int main(int argc, char **argv)
                : WIFSIGNALED(status)    ? 128 + WTERMSIG(status)
                                         : 1;
     return kept && code == 0 ? 1 : code;
+}
+
+int main(int argc, char **argv)
+{
+    int code = dispatch(argc, argv);
+    char how[16];
+    snprintf(how, sizeof how, "%d", code & 0xff);
+    trace_self(how);
+    return code;
 }

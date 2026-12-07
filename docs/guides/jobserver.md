@@ -198,6 +198,24 @@ for `lld`) names `--thinlto-distributor=`, no word of the link line or of an `@f
 `thinlto-distributor` (a user's own wins, quoted or nested too) and a remote compiler is known (the line's own `--thinlto-remote-compiler=`, else the `clang` beside lld whose
 `clang version X.Y.Z` equals lld's `LLD X.Y.Z`); otherwise the pin stays and stderr says why.
 
+## With recc, and without it
+
+The jobserver needs no recc. Its tokens are held by the job a make (or ninja, cargo, or lld through DTLTO) starts,
+whatever that job runs, so a project with no recc is the plain case, and every reading in this guide was taken
+without it. recc changes where a compile runs, never whether its job holds a token:
+
+| recc | the compile | the token |
+|---|---|---|
+| none | `gcc` inside the sandbox, a child of make's job | held for the compile |
+| a cache hit | none: the result comes from the action cache | held for the hit, returned sooner |
+| local execution | `gcc` inside the sandbox, under recc | held for the compile |
+| remote execution | in buildbox-casd's execution pool, outside the sandbox | held while recc waits; the pool's CPU is no token's |
+
+The last row is a second parallelism pool the jobserver does not govern; Plane 2 cannot tell it from a hit by the
+process tree and reports it as `recc-compiled-elsewhere` (`UX-1813`, [`cli.md`](cli.md)). The capture leaves every
+`RECC_*` variable alone unless `--recc-metrics redirect` is given (`UX-1808`; default `off`), so a project without
+recc has no recc rows and nothing else moves.
+
 ## Where the pool's own numbers are
 
 A `--jobserver` capture writes them into `plane2.json` (`plane2/v4`, not

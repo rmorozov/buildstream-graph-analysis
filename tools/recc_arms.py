@@ -24,7 +24,7 @@ MODES = {
     "both-warm": (True, True, True),
 }
 GIANT, NEIGHBOUR = "giant.bst", "neighbour.bst"
-_FILE = re.compile(r"^(" + "|".join(map(re.escape, MODES)) + r")-(\d+)\.json$")
+_FILE = re.compile(r"^(" + "|".join(map(re.escape, MODES)) + r")-([0-9]+)\.json$")  # UX-1991: ASCII ids only
 
 
 def _counters(report):
@@ -134,6 +134,9 @@ def read(reports):
     rows = []
     for arm in MODES:
         for repeat, report in _by_repeat(reports.get(arm)).items():
+            if isinstance(report, list):  # UX-1991: `load` keeps every file that names one repeat id, never the last
+                problems.append(f"{arm}: {len(report)} files name repeat {repeat}")
+                continue
             problems += [f"{p} (repeat {repeat})" for p in check(arm, report)]
             counters = _counters(report)
             hits, misses = counters if counters else (None, None)
@@ -142,6 +145,7 @@ def read(reports):
             cold = _by_repeat(reports.get(arm.replace("warm", "cold"))).get(repeat) if MODES[arm][2] else None
             if MODES[arm][2] and cold is None:  # UX-1983: priced only by its own repeat id, never by position
                 problems.append(f"{arm}: no {arm.replace('warm', 'cold')} repeat {repeat} to price it")
+            cold = None if isinstance(cold, list) else cold  # UX-1991: a duplicated cold id prices nothing
             rows.append(
                 {
                     "arm": arm,
@@ -191,14 +195,22 @@ def _by_repeat(reports) -> dict:
 
 def load(directory):
     """`{arm: {repeat: report}}` from `<arm>-<repeat>.json` files, repeats in numeric order."""
-    found = {}
-    for path in Path(directory).iterdir():
+    found: dict = {}
+    for path in sorted(Path(directory).iterdir()):
         match = _FILE.match(path.name)
         if match:
-            found.setdefault(match[1], []).append((int(match[2]), path))
+            found.setdefault(match[1], {}).setdefault(int(match[2]), []).append(path)
     return {
-        arm: {n: json.loads(p.read_text(encoding="utf-8")) for n, p in sorted(files)} for arm, files in found.items()
+        arm: {
+            n: _one_or_all([json.loads(p.read_text(encoding="utf-8")) for p in paths])
+            for n, paths in sorted(ids.items())
+        }
+        for arm, ids in found.items()
     }
+
+
+def _one_or_all(reports: list):
+    return reports[0] if len(reports) == 1 else reports
 
 
 def main(argv=None):

@@ -203,3 +203,17 @@ def test_a_warm_arm_whose_counters_the_tree_disagrees_with_is_refused():
     assert reading["problems"] == [
         "recc-warm: tree and metrics disagree on giant.bst, so the counters are not the whole run (repeat 1)"
     ]
+
+
+def test_two_files_naming_one_repeat_id_are_a_problem_never_a_silent_pick(tmp_path):
+    """UX-1991 (brk400c): cold-1 beside cold-01 kept whichever sorted last and priced warm 1 from it, exit 0."""
+    for arm in recc_arms.MODES:
+        (tmp_path / f"{arm}-1.json").write_text(json.dumps(_report(arm)))
+    (tmp_path / "recc-cold-1.json").write_text(json.dumps(_priced("recc-cold", 0, 257, 2_570_000, 257)))
+    (tmp_path / "recc-cold-01.json").write_text(json.dumps(_priced("recc-cold", 0, 257, 23_130_000, 257)))
+    (tmp_path / "recc-cold-١.json").write_text(json.dumps(_priced("recc-cold", 0, 257, 23_130_000, 257)))
+    (tmp_path / "recc-warm-1.json").write_text(json.dumps(_priced("recc-warm", 257, 0, 0, 0)))
+    reading = recc_arms.read(recc_arms.load(tmp_path))
+    assert reading["problems"] == ["recc-cold: 2 files name repeat 1"]
+    assert {r["arm"]: r["avoided_s"] for r in reading["rows"]}["recc-warm"] is None
+    assert recc_arms.main([str(tmp_path)]) == 1

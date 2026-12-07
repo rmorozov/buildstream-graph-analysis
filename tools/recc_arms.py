@@ -67,19 +67,28 @@ def check(arm, report):
         return problems
     if not block:
         return problems + [f"{arm}: recc on but the report carries no recc block"]
-    counters = _counters(report)
+    return problems + _counter_problems(arm, block, _counters(report), warm)
+
+
+def _counter_problems(arm, block, counters, warm):
+    """Why a recc arm's counters are not its reading: unread, incomplete (UX-1989), or the wrong cache state."""
     if counters is None:
         reasons = sorted(
             {str(b.get("metrics_reason")) for b in block.values() if isinstance(b, dict) and not b.get("metrics")}
         )
-        problems.append(f"{arm}: a recc block has no counters (metrics_reason: {', '.join(reasons)}), hits are unread")
-    elif warm and counters[0] == 0:
-        problems.append(f"{arm}: warm arm with 0 hits")
-    elif warm and counters[1] > 0:
-        problems.append(f"{arm}: warm arm with {counters[1]} misses, so a cold compile leaked into it")
-    elif not warm and counters[0] > 0:
-        problems.append(f"{arm}: cold arm with {counters[0]} hits")
-    return problems
+        return [f"{arm}: a recc block has no counters (metrics_reason: {', '.join(reasons)}), hits are unread"]
+    disagree = sorted(
+        e for e, b in block.items() if isinstance(b, dict) and b.get("metrics") and b.get("metrics_reason")
+    )
+    if disagree:
+        return [f"{arm}: tree and metrics disagree on {', '.join(disagree)}, so the counters are not the whole run"]
+    if warm and counters[0] == 0:
+        return [f"{arm}: warm arm with 0 hits"]
+    if warm and counters[1] > 0:
+        return [f"{arm}: warm arm with {counters[1]} misses, so a cold compile leaked into it"]
+    if not warm and counters[0] > 0:
+        return [f"{arm}: cold arm with {counters[0]} hits"]
+    return []
 
 
 def _sum(report, key):

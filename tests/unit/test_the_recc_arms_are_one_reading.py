@@ -189,3 +189,17 @@ def test_a_warm_repeat_is_priced_only_by_the_cold_repeat_with_its_own_id(tmp_pat
     priced = {(r["arm"], r["repeat"]): r["avoided_s"] for r in reading["rows"] if r["arm"] == "recc-warm"}
     assert priced == {("recc-warm", 1): None, ("recc-warm", 2): 25.7}
     assert reading["problems"] == ["recc-warm: no recc-cold repeat 1 to price it"]
+
+
+def test_a_warm_arm_whose_counters_the_tree_disagrees_with_is_refused():
+    """UX-1989 (Codex on #400): 30 deps-only invocations and 21 counted hits read 100% and priced 21 s, unrefused."""
+    from tools.native_trace import recc_cost
+
+    entry = {**recc_cost._blank(), "invocations": 30, "deps_runs": 30, "m_only": 30, "recc_cpu_us": 1, "deps_cpu_us": 1}
+    metrics = {"hits": 21, "misses": 0, "execute_local": 0, "execute_remote": 0, "compiler_deps_ms": 0}
+    block = recc_cost._block(entry, metrics, [{"recc_metrics": "file", "recc_nonce": "1-1"}])
+    assert block["metrics_reason"]  # the fold's own flag, read here rather than typed
+    reading = recc_arms.read(_all(recc_warm=_report("recc-warm", block={"giant.bst": block})))
+    assert reading["problems"] == [
+        "recc-warm: tree and metrics disagree on giant.bst, so the counters are not the whole run (repeat 1)"
+    ]

@@ -1,0 +1,33 @@
+# UX-1999: a Plane 2 report that shares no element with the run is joined without a word
+
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 8 (2026-12-07) | **Serves:** R3, R6 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+
+**Guard:** none — open, no guard named yet
+
+## Decomposition
+
+Input classes: Plane 2 report of this run, of another run (no shared element), partly shared. Journey: extends walk seed 7's Plane 2 class.
+
+## Motivation
+
+With `tests/fixtures/same_build_twice_incremental/run` (4 elements) and `tests/fixtures/macro_micro/plane2.json` (9 elements, none of them the run's):
+
+- `bga correlate inc/run macro_micro/plane2.json --format json` exits 0, stderr empty, `coverage` reads
+  `joined_elements: 9, plane1_elements: 4, plane2_elements: 9` and lists all 9 as `undeclared_plane2_elements`.
+  A join of 0 elements reports 9.
+- `bga analyze inc/run --plane2 macro_micro/plane2.json --format text` says "Plane 2 was not captured for this run" (line 98)
+  and then "Plane 2 measured this run, so the join can say whether lib3.bst is compute-bound" (line 106).
+
+## Required Fix
+
+`joined_elements` counts the elements on both sides; a pair that shares none is refused or warned on stderr as belonging to
+different runs; `analyze`'s Plane 2 sentence and its Next line agree.
+
+## Out of Scope
+
+Matching renamed elements across runs.
+
+## Acceptance Test
+
+The pair above: correlate's coverage reads 0 joined and stderr names the mismatch; analyze prints one Plane 2 state. A
+mutation that counts the union reddens it.

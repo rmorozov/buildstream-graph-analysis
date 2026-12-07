@@ -142,6 +142,8 @@ task file, which is the only place it ever lived twice.
 | UX-1980 | [a failed recc sidecar write leaves a torn `.tmp` in the run dir](UX-1980-a-failed-sidecar-write-leaves-a-torn-tmp.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-1981 | [recc counters accept a negative value and non-ASCII digits](UX-1981-recc-counters-accept-negative-and-non-ascii-digits.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-1982 | [an odd-named recc child is kept only when its recc was folded first](UX-1982-an-odd-named-recc-child-depends-on-fold-order.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-1987 | [a symlink at one sandbox's recc nonce path moves its counters into another element's row](UX-1987-a-symlink-at-a-recc-nonce-path-moves-counters-across-elements.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-1988 | [a bind that fills after the redirect probe publishes partial recc counts as counts](UX-1988-a-bind-that-fills-after-the-probe-publishes-partial-recc-counts.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-1811 | [the per-invocation pipeline tax is read per capture but not fitted against the graph's closure size](UX-1811-the-per-invocation-tax-is-not-fitted-against-graph-size.md) | analysis | Low | R5, R3 | 🔴 Not Started |
 | UX-1812 | [recc beside the jobserver has no reading, so the claim that freed cores are lent elsewhere is unmeasured](UX-1812-recc-and-the-jobserver-are-not-read-together.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-1815 | [no scorer ranks the graph moves (split, decouple, prune, cutoff, weak edge, recc, detached tests) by gain over cost](UX-1815-no-scorer-ranks-graph-moves-by-gain-over-cost.md) | analysis | Low | R3, R8 | 🔴 Not Started |

@@ -149,13 +149,13 @@ def test_the_directory_reads_repeats_in_numeric_order_and_exit_codes_follow(tmp_
         for repeat in (10, 2):
             (tmp_path / f"{arm}-{repeat}.json").write_text(json.dumps(_report(arm, neighbour_peak=repeat)))
     (tmp_path / "js-2.json.jobserver_ledger.jsonl").write_text("{}")
-    peaks = [r["per_element_parallelism"][1]["peak_work_concurrency"] for r in recc_arms.load(tmp_path)["js"]]
+    peaks = [r["per_element_parallelism"][1]["peak_work_concurrency"] for r in recc_arms.load(tmp_path)["js"].values()]
     assert peaks == [2, 10]
     assert recc_arms.main([str(tmp_path)]) == 0
     assert "neighbour peak both-warm: 2..10 over 2 repeats" in capsys.readouterr().out
     (tmp_path / "recc-warm-2.json").write_text(json.dumps(_report("recc-warm", hits=0, misses=257)))
     assert recc_arms.main([str(tmp_path)]) == 1
-    assert "NOT AN ARM: recc-warm: warm arm with 0 hits (repeat 1)" in capsys.readouterr().out
+    assert "NOT AN ARM: recc-warm: warm arm with 0 hits (repeat 2)" in capsys.readouterr().out
 
 
 def test_the_script_runs_the_five_arms_the_reader_names_and_keeps_the_cache_warm():
@@ -175,3 +175,17 @@ def test_the_script_runs_the_five_arms_the_reader_names_and_keeps_the_cache_warm
 def test_the_workflow_offers_recc_and_reads_it():
     assert '"latepeak", "recc"]' in WORKFLOW
     assert "python3 -m tools.recc_arms" in WORKFLOW
+
+
+def test_a_warm_repeat_is_priced_only_by_the_cold_repeat_with_its_own_id(tmp_path):
+    """UX-1983 (Codex on #400): with cold 2 alone, warm 1 was priced from cold 2 and warm 2 went unpriced, silently."""
+    reports = {arm: [_report(arm)] for arm in recc_arms.MODES}
+    for arm, report in reports.items():
+        (tmp_path / f"{arm}-1.json").write_text(json.dumps(report[0]))
+    (tmp_path / "recc-cold-1.json").unlink()
+    (tmp_path / "recc-cold-2.json").write_text(json.dumps(_priced("recc-cold", 0, 257, 25_700_000, 257)))
+    (tmp_path / "recc-warm-2.json").write_text(json.dumps(_priced("recc-warm", 257, 0, 0, 0)))
+    reading = recc_arms.read(recc_arms.load(tmp_path))
+    priced = {(r["arm"], r["repeat"]): r["avoided_s"] for r in reading["rows"] if r["arm"] == "recc-warm"}
+    assert priced == {("recc-warm", 1): None, ("recc-warm", 2): 25.7}
+    assert reading["problems"] == ["recc-warm: no recc-cold repeat 1 to price it"]

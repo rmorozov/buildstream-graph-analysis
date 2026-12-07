@@ -124,13 +124,15 @@ def read(reports):
     problems = [f"{arm}: no report" for arm in MODES if not reports.get(arm)]
     rows = []
     for arm in MODES:
-        for repeat, report in enumerate(reports.get(arm) or [], 1):
+        for repeat, report in _by_repeat(reports.get(arm)).items():
             problems += [f"{p} (repeat {repeat})" for p in check(arm, report)]
             counters = _counters(report)
             hits, misses = counters if counters else (None, None)
             rate = hits / (hits + misses) if hits is not None and misses is not None and hits + misses else None
             shares = _shares(report)
-            cold = (reports.get(arm.replace("warm", "cold")) or [])[repeat - 1 : repeat] if MODES[arm][2] else []
+            cold = _by_repeat(reports.get(arm.replace("warm", "cold"))).get(repeat) if MODES[arm][2] else None
+            if MODES[arm][2] and cold is None:  # UX-1983: priced only by its own repeat id, never by position
+                problems.append(f"{arm}: no {arm.replace('warm', 'cold')} repeat {repeat} to price it")
             rows.append(
                 {
                     "arm": arm,
@@ -144,7 +146,7 @@ def read(reports):
                     "starved": shares[1] if shares else None,
                     "wall_s": report.get("wall_span_s"),
                     "cost_s": _seconds(_cost_us(report)),
-                    "avoided_s": _seconds(_avoided_us(cold[0], report)) if cold else None,
+                    "avoided_s": _seconds(_avoided_us(cold, report)) if cold else None,
                 }
             )
     return {"rows": rows, "problems": problems}
@@ -173,14 +175,21 @@ def render(reading):
     return "\n".join(out)
 
 
+def _by_repeat(reports) -> dict:
+    """`{repeat: report}`: a list is repeats 1..n, a dict (what `load` returns) keeps the files' own ids."""
+    return dict(reports) if isinstance(reports, dict) else dict(enumerate(reports or [], 1))
+
+
 def load(directory):
-    """`{arm: [report, ...]}` from `<arm>-<repeat>.json` files, repeats in numeric order."""
+    """`{arm: {repeat: report}}` from `<arm>-<repeat>.json` files, repeats in numeric order."""
     found = {}
     for path in Path(directory).iterdir():
         match = _FILE.match(path.name)
         if match:
             found.setdefault(match[1], []).append((int(match[2]), path))
-    return {arm: [json.loads(p.read_text(encoding="utf-8")) for _, p in sorted(files)] for arm, files in found.items()}
+    return {
+        arm: {n: json.loads(p.read_text(encoding="utf-8")) for n, p in sorted(files)} for arm, files in found.items()
+    }
 
 
 def main(argv=None):

@@ -187,7 +187,7 @@
     "tools/native_trace/bwrap_shim.py": {"duplicate_blocks": 0, "file_lines": 2106, "longest_function": 179},
     "tools/native_trace/pool_escapes.py": {"duplicate_blocks": 0, "file_lines": 1006, "longest_function": 35},
     "tools/native_trace/prebuilt.py": {"duplicate_blocks": 0, "file_lines": 283, "longest_function": 28},
-    "tools/native_trace/recc_cost.py": {"duplicate_blocks": 0, "file_lines": 434, "longest_function": 31},
+    "tools/native_trace/recc_cost.py": {"duplicate_blocks": 0, "file_lines": 453, "longest_function": 30},
     "tools/native_trace/source_subtree.py": {"duplicate_blocks": 0, "file_lines": 217, "longest_function": 28},
     "tools/native_trace/trackevent.py": {"duplicate_blocks": 0, "file_lines": 583, "longest_function": 33},
     "tools/native_trace_to_chrome_trace.py": {"duplicate_blocks": 0, "file_lines": 332, "longest_function": 86},
@@ -195,7 +195,7 @@
     "tools/nix_closure.py": {"duplicate_blocks": 0, "file_lines": 351, "longest_function": 39},
     "tools/nix_store_fetch.py": {"duplicate_blocks": 0, "file_lines": 344, "longest_function": 40},
     "tools/nix_toolchain.py": {"duplicate_blocks": 0, "file_lines": 359, "longest_function": 42},
-    "tools/recc_arms.py": {"duplicate_blocks": 0, "file_lines": 197, "longest_function": 30},
+    "tools/recc_arms.py": {"duplicate_blocks": 0, "file_lines": 206, "longest_function": 31},
     "tools/sysroot_manifest.py": {"duplicate_blocks": 0, "file_lines": 336, "longest_function": 48},
     "tools/toolchain_params.py": {"duplicate_blocks": 0, "file_lines": 458, "longest_function": 78}
   }

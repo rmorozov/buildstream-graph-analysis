@@ -1854,7 +1854,7 @@ def _copy_invocation_log(bind_dir: str, captured: str, target: Optional[str]) ->
         return
     if os.path.exists(captured):
         _copy_regular(captured, target)
-    with contextlib.suppress(OSError, ValueError, ArithmeticError):  # costs the metrics half, never a later copy-out
+    with contextlib.suppress(Exception):  # UX-1984: any error costs the metrics half, never a later copy-out
         recc_cost.write_sidecar(bind_dir, target, regular_file)
 
 

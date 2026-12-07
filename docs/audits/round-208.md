@@ -14,6 +14,7 @@ closed        UX-1808 UX-1813 (moved in closed/0013.md); UX-1970 (closed by its 
 open          UX-1812 (Not Started: its claim is the owner's reading on CodSpeed x86, Run A; the tool has no in-progress move)
 filed         UX-1971 (the pairer, at the design pass); UX-1972..UX-1976 (breaker pass 2)
 steward pass  UX-1977..UX-1979 closed, UX-1980..UX-1982 filed (2026-12-07, on the caught-up head 8766f8d6)
+second pass   UX-1983..UX-1986 closed, UX-1987..UX-1988 filed (2026-12-07, on 0b57f2dd)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -84,6 +85,21 @@ lane answered with five patches and pushed nothing.
   `--invocation-log` already clobbers itself).
 - Pass budget (`UX-1905`): this is #400's first steward pass with a new High; the breaker re-runs on the fix head.
 
+## The second steward pass on #400 (2026-12-07)
+
+Codex and `brk400b` ran on `0b57f2dd`. `brk400b` found 0 new Highs and confirmed that brk400's F1 and F2 are fixed.
+
+- `UX-1983` (Codex): `recc_arms.py` paired warm and cold repeats by position; it now pairs them by repeat id and
+  refuses a warm repeat with no cold one.
+- `UX-1984` (`brk400b` Medium): a `MemoryError` from a 16 MiB file of short lines still failed a good build. The
+  metrics half now suppresses `Exception` (never `BaseException`), and its parse streams a line at a time: max RSS
+  37,912 KB, down from 546,136 KB.
+- `UX-1985`: 2**53 + 1 rounded back into UX-1977's float bound; the bound now reads the value's text.
+- `UX-1986`: a file with no counter line reads missing, not zeros.
+- Filed: `UX-1987` (a symlink at a nonce path moves counts across elements) and `UX-1988` (a bind that fills after the
+  probe publishes partial counts). Two suspects are not filed, the chmod or directory swap in the probe-to-open window
+  and the umask path: only a sandbox that alters the shared bind can do either, as on base.
+
 ## Open
 
 - `UX-1812`: Not Started, and it stays that way. Its claim is the owner's reading on CodSpeed x86 (Run A: jobserver
@@ -98,6 +114,8 @@ lane answered with five patches and pushed nothing.
 - `UX-1980`: a failed sidecar write leaves a torn `.tmp`.
 - `UX-1981`: recc counters accept a negative value and non-ASCII digits.
 - `UX-1982`: an odd-named recc child is kept only when its recc was folded first.
+- `UX-1987`: a symlink at a recc nonce path moves counters across elements.
+- `UX-1988`: a bind that fills after the probe publishes partial recc counts.
 
 ## Deviations
 
@@ -117,7 +135,7 @@ lane answered with five patches and pushed nothing.
 ## Agents
 
 Tokens are the figures the brief gave (the Agent tool's). Tool calls, wall clock and dollars are the ledger's, derived
-from each transcript (`dev_track_cost.py --ledger`). Round 208's ledger rows: 13, total $37.92. Cells the brief did not
+from each transcript (`dev_track_cost.py --ledger`). Round 208's ledger rows: 14, total $40.68. Cells the brief did not
 give are `unknown`.
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
@@ -135,3 +153,4 @@ give are `unknown`.
 | session | opus | unknown | the lane's own session (judgement, integration) | `UX-1808`, `UX-1813` closed; `UX-1812` open | 271k (ledger) | 119 | 154.8 m | $8.01 |
 | closer | haiku | medium | round 208 close | this document and the rows | 114k (ledger) | 36 | 4.7 m | $0.13 |
 | session | opus | unknown | the steward pass on #400 (from 06:50Z, 2026-12-07) | `UX-1977`..`UX-1979` closed, `UX-1980`..`UX-1982` filed | 171k (ledger) | 84 | 42.7 m | $4.76 |
+| session | opus | unknown | the second steward pass on #400 (from 07:48Z) | `UX-1983`..`UX-1986` closed, `UX-1987`..`UX-1988` filed | 47k (ledger) | 42 | 17.3 m | $2.76 |

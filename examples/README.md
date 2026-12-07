@@ -1,6 +1,6 @@
 # Real BuildStream example projects
 
-Six real BuildStream projects, each targeting a different corner case
+Real BuildStream projects, one directory each below, each targeting a different corner case
 this tool cares about, built for real (not just `bst show`) in CI
 (`.github/workflows/ci.yml`'s `bst-examples` job) to generate real traces,
 `bga` run directories, and reports for later analysis. See
@@ -337,6 +337,12 @@ the compile-bound evaluation Direction 20's `--jobserver auto` needs
 chain, so its wall never moved under the mode (round 112). Same staged
 sysroot as `05`/`06`/`09`. Full detail, real captures and the honest
 result in that project's own [`README.md`](10-jobserver/README.md).
+A second target, `escapes.bst` (`UX-1542`), stacks two elements that leave
+the pool: `escape-argv.bst` runs `make -j8` and `escape-makefile.bst` sets
+`-j4` in a `GNUmakefile`. CI captures it on its own, and
+`check_pool_escapes.py` reads that capture's `jobserver_escapes` (width 8,
+and an unknown width), checks `all.bst`'s plain makes name no escape, and
+finds both elements in `bga analyze`'s `pool-escape` finding.
 
 ## 11-serial-giant
 
@@ -423,6 +429,20 @@ of `late_k` x `unit_lines` lines link with `-flto-partition=one`, one
 lines: `cc1` 152 MB, `lto1` 451 MB at `late_k 2`. CI builds it under
 `off` and reads the ratio off the raw log's END lines (`late-peak`);
 the Graviton leg `latepeak` runs `off` against `autocap` at `late_k 4`.
+
+## 18-jobserver-leak
+
+Two wrapped `mold`s in one real bwrap sandbox (`UX-1523`), a stub `mold` on
+`PATH` after the wrapper directory: `kill` SIGKILLs the wrapper holding its
+tokens, `live` outlives three audit intervals. `UX-1451`'s guard builds its
+namespaces with `unshare -p -f`; this is the join against a sandbox
+BuildStream built. CI captures it under `--jobserver auto` with
+`BST_TRACE_WRAPPER_CAP=1` and `check_leak.py` reads the ledger: two wrapper
+rows in a pid namespace other than the runner's, each joined by `inv` to a
+recorded sandbox, one `leaked` row naming the killed holder, none for the
+live one, a final row that balances. The external commands the wrapper
+runs beyond the busybox shell - `readlink`, `date`, `grep` and `nproc` - are
+staged by `18-jobserver-leak/stage_applets.sh`, the shell by `stage_runtimes.sh`.
 
 ## Shared setup
 

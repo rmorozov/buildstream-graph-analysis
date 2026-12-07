@@ -13,7 +13,7 @@ from typing import Any, Optional
 # typically thin structural/aggregation elements - no real compilation of
 # their own (junction: reference to another project; import/filter/compose:
 # no-transform passthroughs; stack: BST_ELEMENT_HAS_ARTIFACT=False,
-# get_unique_key() returns a constant - BuildStream 2.7.0 and 2.8.1
+# get_unique_key() returns a constant - BuildStream 2.7.0 and 2.8.2
 # source, see docs/backlog/tasks/P4-15-stack-consolidation-heuristic.md). Used
 # only to *annotate/flag* diagnostic signal listings (P4-12 Direction 2/
 # P4-15 Direction 2) - never to silently exclude or reweight a directly
@@ -702,6 +702,10 @@ class AnalysisResult:
     resource_blast: Optional[dict] = None
     # UX-1327: the run rolled up by junction prefix; `None` when no element is junctioned.
     by_junction: Optional[dict] = None
+    # UX-1575: elements with a BUILD task this run; slack's density and mesh claim are counted over them.
+    built_uids: frozenset = frozenset()
+    # UX-1578: the top built elements by own duration x upstream elements that build (`bga/exposure.py`).
+    upstream_exposure: list = field(default_factory=list)
     # UX-1401: the build edges whose removal prunes the closure, priced by work removed; `None` on a section report.
     pruning_edges: Optional[dict] = None
     # UX-202: Plane 2's own coverage of this build, set by

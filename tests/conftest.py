@@ -36,6 +36,7 @@ import os
 import pathlib
 
 import pytest
+import token_fault
 from tiers import LARGE, MEDIUM
 
 # UX-264: where the one DOM shim lives, as an absolute file URL.
@@ -46,6 +47,11 @@ from tiers import LARGE, MEDIUM
 # directory that test happened to choose. Published here, inherited by
 # every subprocess, and independent of cwd.
 os.environ["BGA_DOM_SHIM"] = (pathlib.Path(__file__).resolve().parent / "dom_shim.mjs").as_uri()
+
+# UX-1512: the wrappers exec `$BGA_TOKEN`; every test's environment carries this tree's build of it.
+_TOKEN = token_fault.build_helper()
+if _TOKEN:
+    os.environ["BGA_TOKEN"] = _TOKEN
 
 # UX-238: which tier each collected test is in.
 #
@@ -151,6 +157,9 @@ KNOWN_SKIP_REASONS = {
         "a compiler without libasan cannot build the hook under ASan",
         0,
     ),
+    # `UX-1434`: an existing destination's xattrs (ACLs among them) survive the move; a filesystem
+    # with no `user.*` xattrs cannot hold the stand-in. 0 here and on `ubuntu-latest` (ext4).
+    "no user xattrs on this filesystem": ("a filesystem without user xattrs cannot carry the stand-in ACL", 0),
     "no host toolchain to clone a sysroot off": ("a host with no gcc cannot answer where a file class came from", 0),
     # `UX-925`: the pin's own mutations need something of this host
     # to stage *over* the pin, and the closure to stage it into.
@@ -236,6 +245,26 @@ KNOWN_SKIP_REASONS = {
     # `BGA_EXPECT_DEV` says the extras are claimed.
     "zstandard is not installed - `pip install -e '.[dev]'`": ("reading a `zstd` NAR is a dev extra", 0),
     "buildstream is not installed": ("the bst-dependent guards run in the bst-* CI jobs", 0),
+    "a second uid needs root and setpriv": (
+        "UX-1826's three cases that write as uid 65534; CI's runner is not root",
+        3,
+    ),
+    "chown to a second uid needs root": (
+        "UX-1826's status-file ownership case chowns to uid 65534; CI's runner is not root",
+        1,
+    ),
+    "only root may write a 0444 file; elsewhere the dump refuses it as the old write did": (
+        "UX-1826's 0444 mode case; CI's runner is not root",
+        1,
+    ),
+    "no private mount namespace here (unshare -m and a tmpfs over /proc need CAP_SYS_ADMIN)": (
+        "brk402's no-/proc case of UX-1797; CI's runner is not root, and its closed-fd sibling still runs",
+        1,
+    ),
+    "the preflight's live bst show needs bst, bwrap and buildstream-plugins": (
+        "UX-1930's live arm; it runs where bst, bwrap and buildstream-plugins are all present",
+        1,
+    ),
     # UX-213's real-capture arm. These three were undeclared until the
     # census asked: they are legitimate - a guard that also runs against
     # a real capture skips that arm where the capture is absent, and its
@@ -309,6 +338,7 @@ KNOWN_SKIP_REASONS = {
         7,
     ),
     "bwrap not on PATH": ("the sandbox arm; the bst-* CI jobs provide bwrap and run it", 5),
+    "this host has no bwrap that runs": ("UX-1721's FIFO reading inside a sandbox; a host with bwrap runs it", 2),
     "bwrap/cc not both on PATH": ("the sandbox arm; the bst-* CI jobs provide bwrap and run it", 8),
     # `UX-405`'s shim guard reaches `install_bwrap_shim`, which writes a
     # shim that *falls back* to the real `bwrap` and refuses when there
@@ -397,8 +427,43 @@ KNOWN_SKIP_REASONS = {
         0,
     ),
     "golden has no Plane 2 sibling to lose": ("a fixture-shape gate: the clause needs a run with both planes", 0),
+    # `UX-1450`: the signal guard runs the wrapper under dash and bash; both are on every CI image.
+    "the ptrace fault walk reads x86_64 registers": ("UX-1512's walk of the token helper; CI is x86_64", 171),
+    "this shell is not installed on the host": ("dash and bash each run the wrapper; a host may lack one", 0),
+    # `UX-1456`: the host's make is the jobserver the wrappers must honour; every CI image has it.
+    "GNU make is not installed on the host": ("make is the reference jobserver, not a dependency", 0),
+    # `UX-1487` review 4: real LLVMgold's backend threads, counted with strace over a ThinLTO link by host gold
+    # (`UX-1480`: the pinned gold cannot load the host's plugin); CI's runner has no `ld.gold`.
+    "no clang, strace, ld.gold or matching LLVMgold.so on the host": ("LLVMgold's jobs= needs a real link", 0),
+    # `UX-1487` Codex 4: gold 2.42 reads a \ in an @file as 2.44 does not; CI's runner has no host `ld.gold`.
+    "no host ld.gold apart from the pinned one": ("the second gold grammar needs a second gold", 0),
+    # `UX-1487` review 4: the host ninja is one of the two real ninjas the argv grammar is read against.
+    "no ninja on the host PATH": ("ninja 1.11 from the host beside the pinned 1.13", 0),
+    # `UX-1512` review 3: strace holds bash between a row's two writes; a host without it skips dash and bash.
+    "strace holds the shell between its row's writes": ("the glue needs a pause no shell builtin gives", 2),
+    # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4;
+    # `UX-1613`'s namespace case is the 12th and `UX-1747`'s pid 1 the 13th, counted, not measured on CI).
+    "unshare cannot make a pid namespace on this host": ("every sandbox is --unshare-pid; a host may forbid one", 19),
+    # `UX-1560`: /proc unmounted in a mount namespace; the runners that refuse unshare -p refuse this too.
+    "unshare cannot unmount /proc on this host": ("a make with no /dev/fd needs a host that can unmount it", 14),
+    # `UX-1788`: 8 no-syscall cases, an exec beside a slowed install and a refused install (3 builds each), 2
+    # kcmp-trapped installers, the seeded walk (2 builds); `UX-1740`: 2 builds of an inert preload's `_exit`.
+    "seccomp cannot install a filter on this host": ("UX-1550: the errno guard needs a seccomp filter", 22),
+    # `UX-1788` the breaker on f6b0dc76: an installer held in kcmp (2 builds), the seeded walk's pid-only build.
+    "kcmp does not answer on this host": ("an installer is held in kcmp only where kcmp runs", 3),
+    # `UX-1534` breaker 2: a real `unshare --time`; a non-root CI runner is refused it (2 params, not measured on CI).
+    "this host cannot make a time namespace (CAP_SYS_ADMIN)": ("the wrapper's clock test needs a time namespace", 2),
+    # `UX-1581`: a hidepid=2 proc mounted in a mount namespace; a non-root CI runner is refused it (4 params).
+    "needs root, unshare -m, setpriv, nsenter and a hidepid proc mount": ("the hidepid kernel case mounts proc", 4),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
+    # `UX-1521`: the guard builds with -z pack-relative-relocs; 0 where the linker lacks it or emits no DT_RELR need.
+    "the toolchain cannot link -z pack-relative-relocs": ("the DT_RELR floor guard needs a linker with the flag", 0),
+    "the linker emits no GLIBC_ABI_DT_RELR need": (
+        "the DT_RELR floor guard needs glibc 2.36+ headers on the build host",
+        0,
+    ),
     "no C compiler on PATH": ("the LD_PRELOAD hook and the spine's fixtures are compiled here", 0),
+    "no objdump on PATH": ("UX-1521: the independent reader of the hook's symbol versions is binutils", 0),
     "no clang on PATH": ("UX-1374: the hook and spine built with a compiler that is not gcc", 0),
     "no PATH": (
         "the doctor's remedy text is about resolving a command, so an "
@@ -433,6 +498,11 @@ KNOWN_SKIP_REASONS = {
     "tomllib is 3.11+; CI's packaging job covers this everywhere": (
         "the one reason here that names its own coverage elsewhere",
         0,
+    ),
+    # `UX-1649`: the check-point walk reads `sys.monitoring`; counted as the 3.11 cell's cases.
+    "sys.monitoring is 3.12+; the 3.12-3.14 cells run the check-point walk": (
+        "the check-point walk on the 3.11 floor, which has no sys.monitoring",
+        21,
     ),
     # `UX-588`: the PEP 604 clause retiring itself; taken since `UX-1348`'s
     # 3.12 floor, a body skip, so the census reads 0.

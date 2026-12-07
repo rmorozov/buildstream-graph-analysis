@@ -8,9 +8,9 @@
         {"path": "bga/structural/serialization_points.py", "anchor": "variable that an element may not redefine"},
         {"path": "bga/structural/serialization_points.py", "anchor": "re-checked that against a real BuildStream 2.7.0 install and a"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-940",
-      "read": "buildstream/element.py:3103,3112"
+      "read": "buildstream/element.py:3104,3113"
     },
     {
       "id": "max-jobs-is-not-read-from-public",
@@ -18,7 +18,7 @@
       "sites": [
         {"path": "bga/structural/serialization_points.py", "anchor": "`max-jobs` key out of `public:` at all"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-940",
       "read": "public `bst` reads are integration-commands, overlap-whitelist, split-rules only (element.py, plugins/elements/filter.py)"
     },
@@ -31,7 +31,7 @@
         {"path": "tools/bst_show_to_graph.py", "anchor": "against a real BuildStream 2.7.0 build of"},
         {"path": "tools/bst_show_to_graph.py", "anchor": "BuildStream 2.7.0 build and found not to hold for the `notparallel`"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-940",
       "read": "buildstream/_variables.pyx:288-289"
     },
@@ -41,7 +41,7 @@
       "sites": [
         {"path": "bga/ingest/models.py", "anchor": "get_unique_key() returns a constant"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-940",
       "read": "buildstream/plugins/elements/stack.py:110,137-140"
     },
@@ -56,9 +56,9 @@
         {"path": "bga/schemas.py", "anchor": "artifact size: BuildStream 2.8.0 has no"},
         {"path": "tests/unit/test_an_artifact_has_a_weight.py", "anchor": "BuildStream 2.8.0 publishes no per-element figure"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-940",
-      "read": "buildstream/_frontend/cli.py:614-630 (17 keys, none a size); _frontend/widget.py:468-469; storage/_casbaseddirectory.py:581"
+      "read": "buildstream/_frontend/cli.py:614-630 (17 keys, none a size); _frontend/widget.py:469; storage/_casbaseddirectory.py:416"
     },
     {
       "id": "artifact-ref-path",
@@ -66,9 +66,9 @@
       "sites": [
         {"path": "bga/artifact_weight.py", "anchor": "`<cachedir>/artifacts/refs/<project>/<normal_name>/<cache_key>`"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-940",
-      "read": "buildstream/_context.py:344; element.py:3464"
+      "read": "buildstream/_context.py:344; element.py:3465"
     },
     {
       "id": "cas-object-path",
@@ -76,9 +76,9 @@
       "sites": [
         {"path": "bga/artifact_weight.py", "anchor": "`<cachedir>/cas/objects/<hh>/<rest>`"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-940",
-      "read": "buildstream/_cas/cascache.py:326"
+      "read": "buildstream/_cas/cascache.py:352"
     },
     {
       "id": "cache-quota-configuration",
@@ -87,7 +87,7 @@
         {"path": "bga/cache_capacity.py", "anchor": "(`cache: quota`, default `infinity`), beside `reserved-disk-space`"},
         {"path": "bga/cache_capacity.py", "anchor": "# BuildStream's own suffixes, 1024-based (`utils._parse_size`)."}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-940",
       "read": "buildstream/data/userconfig.yaml:39,42,45; utils.py:901-902"
     },
@@ -97,7 +97,7 @@
       "sites": [
         {"path": "bga/cache_capacity.py", "anchor": "`_context.py` reads these two filenames from `$XDG_CONFIG_HOME`"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-940",
       "read": "buildstream/_context.py:278"
     },
@@ -107,9 +107,9 @@
       "sites": [
         {"path": "bga/cache_capacity.py", "anchor": "`bst artifact list-contents --long` enumerates every"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-940",
-      "read": "buildstream/_frontend/widget.py:987"
+      "read": "buildstream/_frontend/widget.py:989"
     },
     {
       "id": "elapsed-prefix-is-per-activity",
@@ -117,7 +117,7 @@
       "sites": [
         {"path": "tools/bst_run_wrapped.py", "anchor": "task's own start (confirmed against BuildStream 2.7.0's"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-990",
       "read": "buildstream/_messenger.py:298-319 (timed_activity: elapsed = datetime.datetime.now() - timedata.start_time, at 312 and 317)"
     },
@@ -127,7 +127,7 @@
       "sites": [
         {"path": "tools/bst_native_build_tracer.py", "anchor": "BuildStream 2.7.0; the naive single-layer shadow already works)."}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-990",
       "read": "wheel contains buildstream/subprojects/buildbox/{buildbox-casd,buildbox-fuse,buildbox-run}; no buildbox-run-bubblewrap (zipfile.namelist())"
     },
@@ -137,9 +137,9 @@
       "sites": [
         {"path": "tools/bst_run_wrapped.py", "anchor": "`buildstream/_frontend/cli.py` (BuildStream 2.8.0, this box), read off"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-990",
-      "read": "buildstream/_frontend/cli.py:305-371 (--option/-o is the one click.Tuple([str, str]) at 351-358; the rest are single-value or is_flag)"
+      "read": "buildstream/_frontend/cli.py:305-373 (--option/-o is the one click.Tuple([str, str]) at 354; the rest are single-value or is_flag)"
     },
     {
       "id": "project-refs-keyed-by-element-source-index",
@@ -147,9 +147,9 @@
       "sites": [
         {"path": "tools/bst_extract_run.py", "anchor": "element's resolved source ref, confirmed against BuildStream 2.7.0 -"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-990",
-      "read": "buildstream/_projectrefs.py:90-104 (ProjectRefs.lookup_ref(project, element, source_index))"
+      "read": "buildstream/_projectrefs.py:104-121 (ProjectRefs.lookup_ref(project, element, source_index))"
     },
     {
       "id": "kind-variable-is-plugin-kind",
@@ -157,7 +157,7 @@
       "sites": [
         {"path": "tools/bst_show_to_graph.py", "anchor": "against a real BuildStream 2.7.0 install: e.g. \"import\","}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-990",
       "read": "buildstream/_frontend/widget.py:358 (p.fmt_subst(line, \"kind\", element.get_kind(), fg=\"cyan\"))"
     },
@@ -167,9 +167,9 @@
       "sites": [
         {"path": "tools/bst_checkout_cost.py", "anchor": "Two real, confirmed-via-source (BuildStream 2.7.0 `_stream.py::checkout()`)"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-990",
-      "read": "buildstream/_stream.py:685-738 (Stream.checkout(target): one _load()/query_cache() and one _prepare_sandbox/_export_artifact for that target's scope)"
+      "read": "buildstream/_stream.py:685-751 (Stream.checkout(target): one _load()/query_cache() and one _prepare_sandbox/_export_artifact for that target's scope)"
     },
     {
       "id": "message-text-is-path-or-phrase-not-description",
@@ -177,9 +177,9 @@
       "sites": [
         {"path": "tools/chrome_trace_to_bga_trace.py", "anchor": "BuildStream 2.7.0 build (see docs/spec/ingestion-pipeline.md). This tool"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-990",
-      "read": "buildstream/_scheduler/jobs/job.py:341 (message(START, self.action_name, logfile=filename)); element.py:1501 (timed_activity(\"Staging sources\"))"
+      "read": "buildstream/_scheduler/jobs/job.py:341 (message(START, self.action_name, logfile=filename)); element.py:1502 (timed_activity(\"Staging sources\"))"
     },
     {
       "id": "elapsed-prefix-format",
@@ -187,7 +187,7 @@
       "sites": [
         {"path": "tools/bst_log_to_chrome_trace.py", "anchor": "real BuildStream 2.7.0 build (see docs/spec/ingestion-pipeline.md) - never"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-990",
       "read": "buildstream/_frontend/widget.py:131-146 (render_time)"
     },
@@ -197,7 +197,7 @@
       "sites": [
         {"path": "tools/bst_log_to_chrome_trace.py", "anchor": "confirmed against a real BuildStream 2.7.0 install) - used only as a last"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-990",
       "read": "buildstream/data/userconfig.yaml:61,64,67 (fetchers: 10; builders: 4; pushers: 4)"
     },
@@ -205,11 +205,11 @@
       "id": "buildbox-is-a-path-lookup",
       "claim": "BuildStream locates buildbox-casd and buildbox-run by a bare PATH lookup (_get_host_tool_internal), with no sysroot/prefix argument to point at a staged closure",
       "sites": [
-        {"path": "tools/nix_buildbox.py", "anchor": "for a host BuildStream 2.8.1"}
+        {"path": "tools/nix_buildbox.py", "anchor": "for a host BuildStream 2.8.2"}
       ],
-      "confirmed_on": "2.8.1",
+      "confirmed_on": "2.8.2",
       "confirmed_by": "UX-1009",
-      "read": "buildstream/_cas/casdprocessmanager.py:180 (__buildbox_casd), buildstream/sandbox/_sandboxbuildboxrun.py:60 (__buildbox_run)"
+      "read": "buildstream/_cas/casdprocessmanager.py:180 (__buildbox_casd), buildstream/sandbox/_sandboxbuildboxrun.py:61 (__buildbox_run)"
     }
   ],
   "provenance": [
@@ -222,6 +222,21 @@
       "path": "tools/bst_cache_logs.py",
       "anchor": "`BuildStream 2.7.0 - Tuesday, 18-08-2026 at 11:53:22`) and",
       "reason": "a real captured log's own header text, quoted as fixture provenance, not a claim about BuildStream's current behaviour"
+    },
+    {
+      "path": "tools/bst_cache_logs.py",
+      "anchor": "Measured against real bst 2.7.0 logs rather than designed against the",
+      "reason": "which real logs the parser was measured against, not a claim about BuildStream's current behaviour"
+    },
+    {
+      "path": "tools/bst_show_to_graph.py",
+      "anchor": "(`genproj.py`, bst 2.8.1, this container)",
+      "reason": "where and on which bst a timeout's reading was taken, not a claim about BuildStream's current behaviour"
+    },
+    {
+      "path": "tools/bst_show_to_graph.py",
+      "anchor": "Design decisions (settled empirically against a real `bst` 2.7.0",
+      "reason": "which install the module's design was settled against, not a claim about BuildStream's current behaviour"
     }
   ]
 }

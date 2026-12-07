@@ -96,7 +96,7 @@ real `bst show`/`bst build` (BuildStream 2.7.0).
 
 ## Empirically confirmed facts (2026-08-14, against real `bst` 2.7.0)
 
-**Last exercised on `bst` 2.8.1, 2026-09-22.** One version, because
+**Last exercised on `bst` 2.8.2, 2026-11-30.** One version, because
 `ci.yml`'s `BST_VERSION` now pins what the tier installs and a runner
 image can no longer move it underneath (`UX-939`; before that the line
 carried a second entry naming a session's scratch install, which no
@@ -197,7 +197,7 @@ commands against a small from-scratch project
 
 ## Empirically confirmed facts about real BuildStream *logs* (2026-08-14, against real `bst` 2.7.0)
 
-**Last exercised on `bst` 2.8.1, 2026-09-22.** One version, because
+**Last exercised on `bst` 2.8.2, 2026-11-30.** One version, because
 `ci.yml`'s `BST_VERSION` now pins what the tier installs and a runner
 image can no longer move it underneath (`UX-939`; before that the line
 carried a second entry naming a session's scratch install, which no

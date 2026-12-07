@@ -1,0 +1,2559 @@
+{
+ "_opens_coverage": {
+  "e0.bst": {
+   "opens_coverage": 1.0,
+   "opens_covered": 36,
+   "processes": 36,
+   "spine_only": 0
+  },
+  "e1.bst": {
+   "opens_coverage": 1.0,
+   "opens_covered": 36,
+   "processes": 36,
+   "spine_only": 0
+  },
+  "e2.bst": {
+   "opens_coverage": 1.0,
+   "opens_covered": 36,
+   "processes": 36,
+   "spine_only": 0
+  },
+  "e3.bst": {
+   "opens_coverage": 1.0,
+   "opens_covered": 37,
+   "processes": 37,
+   "spine_only": 0
+  },
+  "hook.bst": {
+   "opens_coverage": 1.0,
+   "opens_covered": 17,
+   "processes": 17,
+   "spine_only": 0
+  },
+  "loose.bst": {
+   "opens_coverage": 1.0,
+   "opens_covered": 17,
+   "processes": 17,
+   "spine_only": 0
+  },
+  "old.bst": {
+   "opens_coverage": 1.0,
+   "opens_covered": 17,
+   "processes": 17,
+   "spine_only": 0
+  },
+  "shared.bst": {
+   "opens_coverage": 1.0,
+   "opens_covered": 51,
+   "processes": 51,
+   "spine_only": 0
+  },
+  "spine0.bst": {
+   "opens_coverage": 1.0,
+   "opens_covered": 3,
+   "processes": 3,
+   "spine_only": 0
+  },
+  "strips.bst": {
+   "opens_coverage": 1.0,
+   "opens_covered": 3,
+   "processes": 3,
+   "spine_only": 0
+  }
+ },
+ "binary_cost": {
+  "e0.bst": {
+   "available": true,
+   "binaries": [
+    {
+     "binary": "cc1",
+     "blocked_us": 1800000,
+     "count": 14,
+     "cpu_us": 1800000,
+     "wall_s": 3.6
+    },
+    {
+     "binary": "sh",
+     "blocked_us": 6580000,
+     "count": 6,
+     "cpu_us": 420000,
+     "wall_s": 25.0
+    },
+    {
+     "binary": "gcc",
+     "blocked_us": 1100000,
+     "count": 4,
+     "cpu_us": 300000,
+     "wall_s": 1.6
+    },
+    {
+     "binary": "as",
+     "blocked_us": 600000,
+     "count": 2,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "ld",
+     "blocked_us": 800000,
+     "count": 2,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "make",
+     "blocked_us": 2500000,
+     "count": 2,
+     "cpu_us": 100000,
+     "wall_s": 12.0
+    },
+    {
+     "binary": "mytool",
+     "blocked_us": 180000,
+     "count": 2,
+     "cpu_us": 20000,
+     "wall_s": 0.2
+    },
+    {
+     "binary": "othertool",
+     "blocked_us": 580000,
+     "count": 2,
+     "cpu_us": 20000,
+     "wall_s": 0.6
+    },
+    {
+     "binary": "tool03",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    },
+    {
+     "binary": "tool02",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    }
+   ],
+   "by_count": [
+    {
+     "binary": "cc1",
+     "count": 14
+    },
+    {
+     "binary": "sh",
+     "count": 6
+    },
+    {
+     "binary": "gcc",
+     "count": 4
+    },
+    {
+     "binary": "make",
+     "count": 2
+    },
+    {
+     "binary": "as",
+     "count": 2
+    }
+   ],
+   "by_cpu": [
+    {
+     "binary": "cc1",
+     "count": 14,
+     "cpu_share": 0.5844155844155844,
+     "cpu_us": 1800000,
+     "wall_s": 3.6
+    },
+    {
+     "binary": "sh",
+     "count": 6,
+     "cpu_share": 0.13636363636363635,
+     "cpu_us": 420000,
+     "wall_s": 25.0
+    },
+    {
+     "binary": "gcc",
+     "count": 4,
+     "cpu_share": 0.09740259740259741,
+     "cpu_us": 300000,
+     "wall_s": 1.6
+    },
+    {
+     "binary": "as",
+     "count": 2,
+     "cpu_share": 0.06493506493506493,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "ld",
+     "count": 2,
+     "cpu_share": 0.06493506493506493,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    }
+   ],
+   "measured_cpu_us": 3080000,
+   "single_process_costs": []
+  },
+  "e1.bst": {
+   "available": true,
+   "binaries": [
+    {
+     "binary": "cc1",
+     "blocked_us": 1800000,
+     "count": 14,
+     "cpu_us": 1800000,
+     "wall_s": 3.6
+    },
+    {
+     "binary": "sh",
+     "blocked_us": 6580000,
+     "count": 6,
+     "cpu_us": 420000,
+     "wall_s": 25.0
+    },
+    {
+     "binary": "gcc",
+     "blocked_us": 1100000,
+     "count": 4,
+     "cpu_us": 300000,
+     "wall_s": 1.6
+    },
+    {
+     "binary": "as",
+     "blocked_us": 600000,
+     "count": 2,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "ld",
+     "blocked_us": 800000,
+     "count": 2,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "make",
+     "blocked_us": 2500000,
+     "count": 2,
+     "cpu_us": 100000,
+     "wall_s": 12.0
+    },
+    {
+     "binary": "mytool",
+     "blocked_us": 180000,
+     "count": 2,
+     "cpu_us": 20000,
+     "wall_s": 0.2
+    },
+    {
+     "binary": "othertool",
+     "blocked_us": 580000,
+     "count": 2,
+     "cpu_us": 20000,
+     "wall_s": 0.6
+    },
+    {
+     "binary": "tool05",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    },
+    {
+     "binary": "tool04",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    }
+   ],
+   "by_count": [
+    {
+     "binary": "cc1",
+     "count": 14
+    },
+    {
+     "binary": "sh",
+     "count": 6
+    },
+    {
+     "binary": "gcc",
+     "count": 4
+    },
+    {
+     "binary": "make",
+     "count": 2
+    },
+    {
+     "binary": "as",
+     "count": 2
+    }
+   ],
+   "by_cpu": [
+    {
+     "binary": "cc1",
+     "count": 14,
+     "cpu_share": 0.5844155844155844,
+     "cpu_us": 1800000,
+     "wall_s": 3.6
+    },
+    {
+     "binary": "sh",
+     "count": 6,
+     "cpu_share": 0.13636363636363635,
+     "cpu_us": 420000,
+     "wall_s": 25.0
+    },
+    {
+     "binary": "gcc",
+     "count": 4,
+     "cpu_share": 0.09740259740259741,
+     "cpu_us": 300000,
+     "wall_s": 1.6
+    },
+    {
+     "binary": "as",
+     "count": 2,
+     "cpu_share": 0.06493506493506493,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "ld",
+     "count": 2,
+     "cpu_share": 0.06493506493506493,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    }
+   ],
+   "measured_cpu_us": 3080000,
+   "single_process_costs": []
+  },
+  "e2.bst": {
+   "available": true,
+   "binaries": [
+    {
+     "binary": "cc1",
+     "blocked_us": 1800000,
+     "count": 14,
+     "cpu_us": 1800000,
+     "wall_s": 3.6
+    },
+    {
+     "binary": "sh",
+     "blocked_us": 6580000,
+     "count": 6,
+     "cpu_us": 420000,
+     "wall_s": 25.0
+    },
+    {
+     "binary": "gcc",
+     "blocked_us": 1100000,
+     "count": 4,
+     "cpu_us": 300000,
+     "wall_s": 1.6
+    },
+    {
+     "binary": "as",
+     "blocked_us": 600000,
+     "count": 2,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "ld",
+     "blocked_us": 800000,
+     "count": 2,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "make",
+     "blocked_us": 2500000,
+     "count": 2,
+     "cpu_us": 100000,
+     "wall_s": 12.0
+    },
+    {
+     "binary": "mytool",
+     "blocked_us": 180000,
+     "count": 2,
+     "cpu_us": 20000,
+     "wall_s": 0.2
+    },
+    {
+     "binary": "othertool",
+     "blocked_us": 580000,
+     "count": 2,
+     "cpu_us": 20000,
+     "wall_s": 0.6
+    },
+    {
+     "binary": "tool07",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    },
+    {
+     "binary": "tool06",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    }
+   ],
+   "by_count": [
+    {
+     "binary": "cc1",
+     "count": 14
+    },
+    {
+     "binary": "sh",
+     "count": 6
+    },
+    {
+     "binary": "gcc",
+     "count": 4
+    },
+    {
+     "binary": "make",
+     "count": 2
+    },
+    {
+     "binary": "as",
+     "count": 2
+    }
+   ],
+   "by_cpu": [
+    {
+     "binary": "cc1",
+     "count": 14,
+     "cpu_share": 0.5844155844155844,
+     "cpu_us": 1800000,
+     "wall_s": 3.6
+    },
+    {
+     "binary": "sh",
+     "count": 6,
+     "cpu_share": 0.13636363636363635,
+     "cpu_us": 420000,
+     "wall_s": 25.0
+    },
+    {
+     "binary": "gcc",
+     "count": 4,
+     "cpu_share": 0.09740259740259741,
+     "cpu_us": 300000,
+     "wall_s": 1.6
+    },
+    {
+     "binary": "as",
+     "count": 2,
+     "cpu_share": 0.06493506493506493,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "ld",
+     "count": 2,
+     "cpu_share": 0.06493506493506493,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    }
+   ],
+   "measured_cpu_us": 3080000,
+   "single_process_costs": []
+  },
+  "e3.bst": {
+   "available": true,
+   "binaries": [
+    {
+     "binary": "cc1",
+     "blocked_us": 1800000,
+     "count": 14,
+     "cpu_us": 1800000,
+     "wall_s": 3.6
+    },
+    {
+     "binary": "sh",
+     "blocked_us": 6580000,
+     "count": 6,
+     "cpu_us": 420000,
+     "wall_s": 25.0
+    },
+    {
+     "binary": "gcc",
+     "blocked_us": 1100000,
+     "count": 4,
+     "cpu_us": 300000,
+     "wall_s": 1.6
+    },
+    {
+     "binary": "as",
+     "blocked_us": 600000,
+     "count": 2,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "ld",
+     "blocked_us": 800000,
+     "count": 2,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "make",
+     "blocked_us": 2500000,
+     "count": 2,
+     "cpu_us": 100000,
+     "wall_s": 12.0
+    },
+    {
+     "binary": "mytool",
+     "blocked_us": 180000,
+     "count": 2,
+     "cpu_us": 20000,
+     "wall_s": 0.2
+    },
+    {
+     "binary": "othertool",
+     "blocked_us": 580000,
+     "count": 2,
+     "cpu_us": 20000,
+     "wall_s": 0.6
+    },
+    {
+     "binary": "dawn",
+     "blocked_us": 30990000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 31.0
+    },
+    {
+     "binary": "tool09",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    },
+    {
+     "binary": "tool08",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    }
+   ],
+   "blocked_unparented": 1,
+   "by_count": [
+    {
+     "binary": "cc1",
+     "count": 14
+    },
+    {
+     "binary": "sh",
+     "count": 6
+    },
+    {
+     "binary": "gcc",
+     "count": 4
+    },
+    {
+     "binary": "make",
+     "count": 2
+    },
+    {
+     "binary": "as",
+     "count": 2
+    }
+   ],
+   "by_cpu": [
+    {
+     "binary": "cc1",
+     "count": 14,
+     "cpu_share": 0.5825242718446602,
+     "cpu_us": 1800000,
+     "wall_s": 3.6
+    },
+    {
+     "binary": "sh",
+     "count": 6,
+     "cpu_share": 0.13592233009708737,
+     "cpu_us": 420000,
+     "wall_s": 25.0
+    },
+    {
+     "binary": "gcc",
+     "count": 4,
+     "cpu_share": 0.0970873786407767,
+     "cpu_us": 300000,
+     "wall_s": 1.6
+    },
+    {
+     "binary": "as",
+     "count": 2,
+     "cpu_share": 0.06472491909385113,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    },
+    {
+     "binary": "ld",
+     "count": 2,
+     "cpu_share": 0.06472491909385113,
+     "cpu_us": 200000,
+     "wall_s": 1.0
+    }
+   ],
+   "measured_cpu_us": 3090000,
+   "single_process_costs": []
+  },
+  "hook.bst": {
+   "available": true,
+   "binaries": [
+    {
+     "binary": "cc1",
+     "blocked_us": 900000,
+     "count": 7,
+     "cpu_us": 900000,
+     "wall_s": 1.8
+    },
+    {
+     "binary": "sh",
+     "blocked_us": 3290000,
+     "count": 3,
+     "cpu_us": 210000,
+     "wall_s": 12.5
+    },
+    {
+     "binary": "gcc",
+     "blocked_us": 550000,
+     "count": 2,
+     "cpu_us": 150000,
+     "wall_s": 0.8
+    },
+    {
+     "binary": "as",
+     "blocked_us": 300000,
+     "count": 1,
+     "cpu_us": 100000,
+     "wall_s": 0.5
+    },
+    {
+     "binary": "make",
+     "blocked_us": 1250000,
+     "count": 1,
+     "cpu_us": 50000,
+     "wall_s": 6.0
+    },
+    {
+     "binary": "mytool",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    },
+    {
+     "binary": "othertool",
+     "blocked_us": 290000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.3
+    },
+    {
+     "binary": "tool13",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    }
+   ],
+   "by_count": [
+    {
+     "binary": "cc1",
+     "count": 7
+    },
+    {
+     "binary": "sh",
+     "count": 3
+    },
+    {
+     "binary": "gcc",
+     "count": 2
+    },
+    {
+     "binary": "make",
+     "count": 1
+    },
+    {
+     "binary": "as",
+     "count": 1
+    }
+   ],
+   "by_cpu": [
+    {
+     "binary": "cc1",
+     "count": 7,
+     "cpu_share": 0.625,
+     "cpu_us": 900000,
+     "wall_s": 1.8
+    },
+    {
+     "binary": "sh",
+     "count": 3,
+     "cpu_share": 0.14583333333333334,
+     "cpu_us": 210000,
+     "wall_s": 12.5
+    },
+    {
+     "binary": "gcc",
+     "count": 2,
+     "cpu_share": 0.10416666666666667,
+     "cpu_us": 150000,
+     "wall_s": 0.8
+    },
+    {
+     "binary": "as",
+     "count": 1,
+     "cpu_share": 0.06944444444444445,
+     "cpu_us": 100000,
+     "wall_s": 0.5
+    },
+    {
+     "binary": "make",
+     "count": 1,
+     "cpu_share": 0.034722222222222224,
+     "cpu_us": 50000,
+     "wall_s": 6.0
+    }
+   ],
+   "measured_cpu_us": 1440000,
+   "single_process_costs": [
+    {
+     "binary": "as",
+     "cpu_us": 100000,
+     "wall_s": 0.5
+    },
+    {
+     "binary": "make",
+     "cpu_us": 50000,
+     "wall_s": 6.0
+    }
+   ]
+  },
+  "loose.bst": {
+   "available": true,
+   "binaries": [
+    {
+     "binary": "cc1",
+     "blocked_us": 900000,
+     "count": 7,
+     "cpu_us": 900000,
+     "wall_s": 1.8
+    },
+    {
+     "binary": "sh",
+     "blocked_us": 3290000,
+     "count": 3,
+     "cpu_us": 210000,
+     "wall_s": 12.5
+    },
+    {
+     "binary": "gcc",
+     "blocked_us": 550000,
+     "count": 2,
+     "cpu_us": 150000,
+     "wall_s": 0.8
+    },
+    {
+     "binary": "as",
+     "blocked_us": 300000,
+     "count": 1,
+     "cpu_us": 100000,
+     "wall_s": 0.5
+    },
+    {
+     "binary": "make",
+     "blocked_us": 1250000,
+     "count": 1,
+     "cpu_us": 50000,
+     "wall_s": 6.0
+    },
+    {
+     "binary": "mytool",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    },
+    {
+     "binary": "othertool",
+     "blocked_us": 290000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.3
+    },
+    {
+     "binary": "tool00",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    }
+   ],
+   "by_count": [
+    {
+     "binary": "cc1",
+     "count": 7
+    },
+    {
+     "binary": "sh",
+     "count": 3
+    },
+    {
+     "binary": "gcc",
+     "count": 2
+    },
+    {
+     "binary": "make",
+     "count": 1
+    },
+    {
+     "binary": "as",
+     "count": 1
+    }
+   ],
+   "by_cpu": [
+    {
+     "binary": "cc1",
+     "count": 7,
+     "cpu_share": 0.625,
+     "cpu_us": 900000,
+     "wall_s": 1.8
+    },
+    {
+     "binary": "sh",
+     "count": 3,
+     "cpu_share": 0.14583333333333334,
+     "cpu_us": 210000,
+     "wall_s": 12.5
+    },
+    {
+     "binary": "gcc",
+     "count": 2,
+     "cpu_share": 0.10416666666666667,
+     "cpu_us": 150000,
+     "wall_s": 0.8
+    },
+    {
+     "binary": "as",
+     "count": 1,
+     "cpu_share": 0.06944444444444445,
+     "cpu_us": 100000,
+     "wall_s": 0.5
+    },
+    {
+     "binary": "make",
+     "count": 1,
+     "cpu_share": 0.034722222222222224,
+     "cpu_us": 50000,
+     "wall_s": 6.0
+    }
+   ],
+   "measured_cpu_us": 1440000,
+   "single_process_costs": [
+    {
+     "binary": "as",
+     "cpu_us": 100000,
+     "wall_s": 0.5
+    },
+    {
+     "binary": "make",
+     "cpu_us": 50000,
+     "wall_s": 6.0
+    }
+   ]
+  },
+  "old.bst": {
+   "available": true,
+   "binaries": [
+    {
+     "binary": "cc1",
+     "blocked_us": 900000,
+     "count": 7,
+     "cpu_us": 900000,
+     "wall_s": 1.8
+    },
+    {
+     "binary": "sh",
+     "blocked_us": 3290000,
+     "count": 3,
+     "cpu_us": 210000,
+     "wall_s": 12.5
+    },
+    {
+     "binary": "gcc",
+     "blocked_us": 550000,
+     "count": 2,
+     "cpu_us": 150000,
+     "wall_s": 0.8
+    },
+    {
+     "binary": "as",
+     "blocked_us": 300000,
+     "count": 1,
+     "cpu_us": 100000,
+     "wall_s": 0.5
+    },
+    {
+     "binary": "make",
+     "blocked_us": 1250000,
+     "count": 1,
+     "cpu_us": 50000,
+     "wall_s": 6.0
+    },
+    {
+     "binary": "mytool",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    },
+    {
+     "binary": "othertool",
+     "blocked_us": 290000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.3
+    },
+    {
+     "binary": "tool01",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    }
+   ],
+   "by_count": [
+    {
+     "binary": "cc1",
+     "count": 7
+    },
+    {
+     "binary": "sh",
+     "count": 3
+    },
+    {
+     "binary": "gcc",
+     "count": 2
+    },
+    {
+     "binary": "make",
+     "count": 1
+    },
+    {
+     "binary": "as",
+     "count": 1
+    }
+   ],
+   "by_cpu": [
+    {
+     "binary": "cc1",
+     "count": 7,
+     "cpu_share": 0.625,
+     "cpu_us": 900000,
+     "wall_s": 1.8
+    },
+    {
+     "binary": "sh",
+     "count": 3,
+     "cpu_share": 0.14583333333333334,
+     "cpu_us": 210000,
+     "wall_s": 12.5
+    },
+    {
+     "binary": "gcc",
+     "count": 2,
+     "cpu_share": 0.10416666666666667,
+     "cpu_us": 150000,
+     "wall_s": 0.8
+    },
+    {
+     "binary": "as",
+     "count": 1,
+     "cpu_share": 0.06944444444444445,
+     "cpu_us": 100000,
+     "wall_s": 0.5
+    },
+    {
+     "binary": "make",
+     "count": 1,
+     "cpu_share": 0.034722222222222224,
+     "cpu_us": 50000,
+     "wall_s": 6.0
+    }
+   ],
+   "measured_cpu_us": 1440000,
+   "single_process_costs": [
+    {
+     "binary": "as",
+     "cpu_us": 100000,
+     "wall_s": 0.5
+    },
+    {
+     "binary": "make",
+     "cpu_us": 50000,
+     "wall_s": 6.0
+    }
+   ]
+  },
+  "shared.bst": {
+   "available": true,
+   "binaries": [
+    {
+     "binary": "cc1",
+     "blocked_us": 2700000,
+     "count": 21,
+     "cpu_us": 2700000,
+     "wall_s": 5.4
+    },
+    {
+     "binary": "sh",
+     "blocked_us": 9099181,
+     "count": 9,
+     "cpu_us": 630000,
+     "wall_s": 37.5
+    },
+    {
+     "binary": "gcc",
+     "blocked_us": 1650000,
+     "count": 6,
+     "cpu_us": 450000,
+     "wall_s": 2.4
+    },
+    {
+     "binary": "as",
+     "blocked_us": 900000,
+     "count": 3,
+     "cpu_us": 300000,
+     "wall_s": 1.5
+    },
+    {
+     "binary": "make",
+     "blocked_us": 3750000,
+     "count": 3,
+     "cpu_us": 150000,
+     "wall_s": 18.0
+    },
+    {
+     "binary": "mytool",
+     "blocked_us": 270000,
+     "count": 3,
+     "cpu_us": 30000,
+     "wall_s": 0.3
+    },
+    {
+     "binary": "othertool",
+     "blocked_us": 870000,
+     "count": 3,
+     "cpu_us": 30000,
+     "wall_s": 0.9
+    },
+    {
+     "binary": "tool12",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    },
+    {
+     "binary": "tool11",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    },
+    {
+     "binary": "tool10",
+     "blocked_us": 90000,
+     "count": 1,
+     "cpu_us": 10000,
+     "wall_s": 0.1
+    }
+   ],
+   "by_count": [
+    {
+     "binary": "cc1",
+     "count": 21
+    },
+    {
+     "binary": "sh",
+     "count": 9
+    },
+    {
+     "binary": "gcc",
+     "count": 6
+    },
+    {
+     "binary": "make",
+     "count": 3
+    },
+    {
+     "binary": "as",
+     "count": 3
+    }
+   ],
+   "by_cpu": [
+    {
+     "binary": "cc1",
+     "count": 21,
+     "cpu_share": 0.625,
+     "cpu_us": 2700000,
+     "wall_s": 5.4
+    },
+    {
+     "binary": "sh",
+     "count": 9,
+     "cpu_share": 0.14583333333333334,
+     "cpu_us": 630000,
+     "wall_s": 37.5
+    },
+    {
+     "binary": "gcc",
+     "count": 6,
+     "cpu_share": 0.10416666666666667,
+     "cpu_us": 450000,
+     "wall_s": 2.4
+    },
+    {
+     "binary": "as",
+     "count": 3,
+     "cpu_share": 0.06944444444444445,
+     "cpu_us": 300000,
+     "wall_s": 1.5
+    },
+    {
+     "binary": "make",
+     "count": 3,
+     "cpu_share": 0.034722222222222224,
+     "cpu_us": 150000,
+     "wall_s": 18.0
+    }
+   ],
+   "measured_cpu_us": 4320000,
+   "single_process_costs": []
+  },
+  "spine0.bst": {
+   "available": true,
+   "binaries": [
+    {
+     "binary": "ld",
+     "blocked_us": 2540000,
+     "count": 3,
+     "cpu_us": 300000,
+     "wall_s": 2.84
+    }
+   ],
+   "blocked_unparented": 2,
+   "by_count": [
+    {
+     "binary": "ld",
+     "count": 3
+    }
+   ],
+   "by_cpu": [
+    {
+     "binary": "ld",
+     "count": 3,
+     "cpu_share": 1.0,
+     "cpu_us": 300000,
+     "wall_s": 2.8
+    }
+   ],
+   "measured_cpu_us": 300000,
+   "single_process_costs": []
+  },
+  "strips.bst": {
+   "available": true,
+   "binaries": [
+    {
+     "binary": "strip",
+     "blocked_us": 716620,
+     "count": 3,
+     "cpu_us": 300000,
+     "wall_s": 1.0
+    }
+   ],
+   "by_count": [
+    {
+     "binary": "strip",
+     "count": 3
+    }
+   ],
+   "by_cpu": [
+    {
+     "binary": "strip",
+     "count": 3,
+     "cpu_share": 1.0,
+     "cpu_us": 300000,
+     "wall_s": 1.0
+    }
+   ],
+   "measured_cpu_us": 300000,
+   "single_process_costs": []
+  }
+ },
+ "by_binary": {
+  "as": 14,
+  "cc1": 98,
+  "dawn": 1,
+  "gcc": 28,
+  "ld": 11,
+  "make": 14,
+  "mytool": 14,
+  "othertool": 14,
+  "sh": 42,
+  "strip": 3,
+  "tool00": 1,
+  "tool01": 1,
+  "tool02": 1,
+  "tool03": 1,
+  "tool04": 1,
+  "tool05": 1,
+  "tool06": 1,
+  "tool07": 1,
+  "tool08": 1,
+  "tool09": 1,
+  "tool10": 1,
+  "tool11": 1,
+  "tool12": 1,
+  "tool13": 1
+ },
+ "by_element": {
+  "e0.bst": 36,
+  "e1.bst": 36,
+  "e2.bst": 36,
+  "e3.bst": 37,
+  "hook.bst": 17,
+  "loose.bst": 17,
+  "old.bst": 17,
+  "shared.bst": 51,
+  "spine0.bst": 3,
+  "strips.bst": 3
+ },
+ "compile_cost_by_subtree": {
+  "e0.bst": {
+   "compiler_cpu_us": 1800000,
+   "depth_1": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 14,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 1600000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 12,
+    "relative": 12
+   }
+  },
+  "e1.bst": {
+   "compiler_cpu_us": 1800000,
+   "depth_1": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 14,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 1600000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 12,
+    "relative": 12
+   }
+  },
+  "e2.bst": {
+   "compiler_cpu_us": 1800000,
+   "depth_1": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 14,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 1600000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 12,
+    "relative": 12
+   }
+  },
+  "e3.bst": {
+   "compiler_cpu_us": 1800000,
+   "depth_1": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 200000,
+     "processes": 2,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 14,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 1600000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 12,
+    "relative": 12
+   }
+  },
+  "hook.bst": {
+   "compiler_cpu_us": 900000,
+   "depth_1": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 7,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 800000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 6,
+    "relative": 6
+   }
+  },
+  "loose.bst": {
+   "compiler_cpu_us": 900000,
+   "depth_1": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 7,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 800000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 6,
+    "relative": 6
+   }
+  },
+  "old.bst": {
+   "compiler_cpu_us": 900000,
+   "depth_1": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 100000,
+     "processes": 1,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 7,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 800000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 6,
+    "relative": 6
+   }
+  },
+  "shared.bst": {
+   "compiler_cpu_us": 2700000,
+   "depth_1": [
+    {
+     "cpu_us": 300000,
+     "processes": 3,
+     "subtree": "."
+    }
+   ],
+   "depth_1_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "depth_2": [
+    {
+     "cpu_us": 300000,
+     "processes": 3,
+     "subtree": "."
+    }
+   ],
+   "depth_2_rest": {
+    "cpu_us": 0,
+    "subtrees": 0
+   },
+   "processes": 21,
+   "root": "/tmp",
+   "unkeyed": {
+    "argv_cut": 0,
+    "cpu_us": 2400000,
+    "outside_tree": 0,
+    "pathless": 0,
+    "processes": 18,
+    "relative": 18
+   }
+  }
+ },
+ "configure_phase": {
+  "available": true,
+  "configure_cpu_us": 6300000,
+  "configure_share": 0.29207232267037553,
+  "note": "Configure-phase CPU is every traced process descending from a build system's configure entry point (./configure, config.status, cmake without --build/--install/-E, meson setup, the autotools generators). Classified by parentage, so a process is configure work because of what started it, not what it is called. Statically-linked processes are invisible to LD_PRELOAD and a process with no traced parent is counted as build work \u2014 both make this a floor.",
+  "per_element": {
+   "e0.bst": {
+    "build_cpu_us": 2180000,
+    "build_processes": 28,
+    "configure_cpu_us": 900000,
+    "configure_processes": 8,
+    "configure_share": 0.2922077922077922,
+    "coverage": 0.9444444444444444,
+    "measured": 34,
+    "unmeasured": 2
+   },
+   "e1.bst": {
+    "build_cpu_us": 2180000,
+    "build_processes": 28,
+    "configure_cpu_us": 900000,
+    "configure_processes": 8,
+    "configure_share": 0.2922077922077922,
+    "coverage": 0.9444444444444444,
+    "measured": 34,
+    "unmeasured": 2
+   },
+   "e2.bst": {
+    "build_cpu_us": 2180000,
+    "build_processes": 28,
+    "configure_cpu_us": 900000,
+    "configure_processes": 8,
+    "configure_share": 0.2922077922077922,
+    "coverage": 0.9444444444444444,
+    "measured": 34,
+    "unmeasured": 2
+   },
+   "e3.bst": {
+    "build_cpu_us": 2190000,
+    "build_processes": 29,
+    "configure_cpu_us": 900000,
+    "configure_processes": 8,
+    "configure_share": 0.2912621359223301,
+    "coverage": 0.9459459459459459,
+    "measured": 35,
+    "unmeasured": 2
+   },
+   "hook.bst": {
+    "build_cpu_us": 990000,
+    "build_processes": 13,
+    "configure_cpu_us": 450000,
+    "configure_processes": 4,
+    "configure_share": 0.3125,
+    "coverage": 0.9411764705882353,
+    "measured": 16,
+    "unmeasured": 1
+   },
+   "loose.bst": {
+    "build_cpu_us": 990000,
+    "build_processes": 13,
+    "configure_cpu_us": 450000,
+    "configure_processes": 4,
+    "configure_share": 0.3125,
+    "coverage": 0.9411764705882353,
+    "measured": 16,
+    "unmeasured": 1
+   },
+   "old.bst": {
+    "build_cpu_us": 990000,
+    "build_processes": 13,
+    "configure_cpu_us": 450000,
+    "configure_processes": 4,
+    "configure_share": 0.3125,
+    "coverage": 0.9411764705882353,
+    "measured": 16,
+    "unmeasured": 1
+   },
+   "shared.bst": {
+    "build_cpu_us": 2970000,
+    "build_processes": 39,
+    "configure_cpu_us": 1350000,
+    "configure_processes": 12,
+    "configure_share": 0.3125,
+    "coverage": 0.9411764705882353,
+    "measured": 48,
+    "unmeasured": 3
+   },
+   "spine0.bst": {
+    "build_cpu_us": 300000,
+    "build_processes": 3,
+    "configure_cpu_us": 0,
+    "configure_processes": 0,
+    "configure_share": 0.0,
+    "coverage": 1.0,
+    "measured": 3,
+    "unmeasured": 0
+   },
+   "strips.bst": {
+    "build_cpu_us": 300000,
+    "build_processes": 3,
+    "configure_cpu_us": 0,
+    "configure_processes": 0,
+    "configure_share": 0.0,
+    "coverage": 1.0,
+    "measured": 3,
+    "unmeasured": 0
+   }
+  },
+  "total_cpu_us": 21570000
+ },
+ "cpu_time": {
+  "available": true,
+  "measured_processes": 239,
+  "note": "Real CPU time (getrusage utime+stime) for processes that exited normally. Processes killed by a signal or replaced by exec run no destructor and are counted as unmeasured, never as zero. This is Plane 2 only \u2014 it is not wired into Plane 1's utilisation buckets, which remain slot occupancy.",
+  "per_element": {
+   "e0.bst": {
+    "children_cpu_us": 0,
+    "coverage": 0.9444444444444444,
+    "cpu_per_wall_second": 0.308,
+    "cpu_us": 3080000,
+    "measured": 34,
+    "unmeasured": 2,
+    "wall_span_s": 10.0
+   },
+   "e1.bst": {
+    "children_cpu_us": 0,
+    "coverage": 0.9444444444444444,
+    "cpu_per_wall_second": 0.308,
+    "cpu_us": 3080000,
+    "measured": 34,
+    "unmeasured": 2,
+    "wall_span_s": 10.0
+   },
+   "e2.bst": {
+    "children_cpu_us": 0,
+    "coverage": 0.9444444444444444,
+    "cpu_per_wall_second": 0.308,
+    "cpu_us": 3080000,
+    "measured": 34,
+    "unmeasured": 2,
+    "wall_span_s": 10.0
+   },
+   "e3.bst": {
+    "children_cpu_us": 0,
+    "coverage": 0.9459459459459459,
+    "cpu_per_wall_second": 0.0996774193548387,
+    "cpu_us": 3090000,
+    "measured": 35,
+    "unmeasured": 2,
+    "wall_span_s": 31.0
+   },
+   "hook.bst": {
+    "children_cpu_us": 0,
+    "coverage": 0.9411764705882353,
+    "cpu_per_wall_second": 0.144,
+    "cpu_us": 1440000,
+    "measured": 16,
+    "unmeasured": 1,
+    "wall_span_s": 10.0
+   },
+   "loose.bst": {
+    "children_cpu_us": 0,
+    "coverage": 0.9411764705882353,
+    "cpu_per_wall_second": 0.144,
+    "cpu_us": 1440000,
+    "measured": 16,
+    "unmeasured": 1,
+    "wall_span_s": 10.0
+   },
+   "old.bst": {
+    "children_cpu_us": 0,
+    "coverage": 0.9411764705882353,
+    "cpu_per_wall_second": 0.144,
+    "cpu_us": 1440000,
+    "measured": 16,
+    "unmeasured": 1,
+    "wall_span_s": 10.0
+   },
+   "shared.bst": {
+    "children_cpu_us": 0,
+    "coverage": 0.9411764705882353,
+    "cpu_per_wall_second": 0.43200000000000005,
+    "cpu_us": 4320000,
+    "measured": 48,
+    "unmeasured": 3,
+    "wall_span_s": 10.0
+   },
+   "spine0.bst": {
+    "children_cpu_us": 0,
+    "coverage": 1.0,
+    "cpu_per_wall_second": 0.30303030303030304,
+    "cpu_us": 300000,
+    "measured": 3,
+    "unmeasured": 0,
+    "wall_span_s": 0.99
+   },
+   "strips.bst": {
+    "children_cpu_us": 0,
+    "coverage": 1.0,
+    "cpu_per_wall_second": 0.4111387694363643,
+    "cpu_us": 300000,
+    "measured": 3,
+    "unmeasured": 0,
+    "wall_span_s": 0.729680639
+   }
+  },
+  "per_element_series": {
+   "shared.bst": [
+    [
+     20000000,
+     0.05
+    ]
+   ],
+   "strips.bst": [
+    [
+     20000000,
+     0.05
+    ]
+   ]
+  },
+  "spine_sourced_processes": 0,
+  "total_cpu_us": 21570000,
+  "unmeasured_processes": 14
+ },
+ "element_attribution": {
+  "attributed_share": 1.0,
+  "largest_bucket": "shared.bst",
+  "largest_bucket_processes": 51,
+  "note": null,
+  "recognized_elements": [
+   "e0.bst",
+   "e1.bst",
+   "e2.bst",
+   "e3.bst",
+   "hook.bst",
+   "loose.bst",
+   "old.bst",
+   "shared.bst",
+   "spine0.bst",
+   "strips.bst"
+  ],
+  "recognized_processes": 253,
+  "reliable": true,
+  "tagged_processes": 253,
+  "unattributed_processes": 0,
+  "unresolved_bucket": null
+ },
+ "invocation_correlation": {
+  "ambiguous": [],
+  "by_commands": 0,
+  "by_commands_and_timing": 0,
+  "by_timing": 8,
+  "certain": 8,
+  "element_logs_missing": 0,
+  "element_logs_no_sandbox": 0,
+  "element_logs_unended": 0,
+  "element_logs_without_commands": 0,
+  "elements_in_plane1": 4,
+  "intervals_used": true,
+  "relabelled_processes": 145,
+  "resolved": {
+   "inv-0": "e0.bst",
+   "inv-0b": "e0.bst",
+   "inv-1": "e1.bst",
+   "inv-1b": "e1.bst",
+   "inv-2": "e2.bst",
+   "inv-2b": "e2.bst",
+   "inv-3": "e3.bst",
+   "inv-3b": "e3.bst"
+  },
+  "ruled_out_by_logs": 0,
+  "unmatched": []
+ },
+ "junction_names": null,
+ "matched_count": 239,
+ "max_concurrency": 71,
+ "open_count": 14,
+ "open_records_note": "Processes with no observed exit are excluded from the peak, not assumed to run indefinitely. Real cause, confirmed against this tool's own prototype run: a `sh -c '<command>'` wrapper that forks a child for the real command and then exits via `_exit()` once it completes \u2014 `_exit()` bypasses the normal exit path, so this hook's destructor never fires for the wrapper itself, even though it exited quickly and normally.",
+ "opens_captured": {},
+ "peak_memory": {
+  "available": true,
+  "note": "Peak resident set size of the single largest process in each element (the kernel's peak RSS at exit, KiB). A per-process peak, deliberately NOT summed across processes: two processes peaking at different moments never held the sum between them. Use it as 'no single process here exceeded this', which is what a per-job memory estimate wants.",
+  "per_element": {
+   "e0.bst": {
+    "measured": 28,
+    "peak_rss_kb": 3170,
+    "unmeasured": 8
+   },
+   "e1.bst": {
+    "measured": 28,
+    "peak_rss_kb": 5170,
+    "unmeasured": 8
+   },
+   "e2.bst": {
+    "measured": 28,
+    "peak_rss_kb": 7170,
+    "unmeasured": 8
+   },
+   "e3.bst": {
+    "measured": 29,
+    "peak_rss_kb": 9170,
+    "unmeasured": 8
+   },
+   "hook.bst": {
+    "measured": 16,
+    "peak_rss_kb": 13170,
+    "unmeasured": 1
+   },
+   "loose.bst": {
+    "measured": 13,
+    "peak_rss_kb": 170,
+    "unmeasured": 4
+   },
+   "old.bst": {
+    "measured": 13,
+    "peak_rss_kb": 1170,
+    "unmeasured": 4
+   },
+   "shared.bst": {
+    "measured": 39,
+    "peak_rss_kb": 12170,
+    "unmeasured": 12
+   },
+   "spine0.bst": {
+    "measured": 0,
+    "peak_rss_kb": null,
+    "unmeasured": 3
+   },
+   "strips.bst": {
+    "measured": 3,
+    "peak_rss_kb": 400,
+    "unmeasured": 0
+   }
+  }
+ },
+ "per_element_parallelism": [
+  {
+   "achieved_vs_requested": null,
+   "cpu_contended_s": 0.0,
+   "cpu_sampled_s": 0.0,
+   "element": "e3.bst",
+   "element_span_s": 31.0,
+   "findings": [
+    "underachieved_requested_jobs"
+   ],
+   "jobs_denominator": null,
+   "mean_work_concurrency": 0.8615384636923079,
+   "observed_process_concurrency": 2.458064516580645,
+   "observed_process_concurrency_in_serial": null,
+   "peak_work_concurrency": 4,
+   "requested_jobs": 11,
+   "resolved_jobs": null,
+   "serial_cores_line": 1.25,
+   "serial_owners": [],
+   "serial_share": null,
+   "serial_unknown": "no CPU samples for this element",
+   "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
+   "starved_lost_s": null,
+   "starved_sibling_lost_s": null,
+   "starved_sibling_wall_s": null,
+   "starved_siblings": [],
+   "starved_unattributed_lost_s": null,
+   "starved_unattributed_wall_s": null,
+   "starved_unknown": "no CPU samples for this element",
+   "starved_wall_s": null,
+   "unclassified_binaries": {
+    "dawn": 1,
+    "mytool": 2,
+    "othertool": 2,
+    "tool08": 1,
+    "tool09": 1
+   },
+   "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
+   "work_process_count": 18,
+   "work_process_lifetime_s": 5.600000014000002,
+   "work_span_s": 6.5
+  },
+  {
+   "achieved_vs_requested": null,
+   "cpu_contended_s": 0.0,
+   "cpu_sampled_s": 0.0,
+   "element": "e0.bst",
+   "element_span_s": 10.0,
+   "findings": [],
+   "jobs_denominator": null,
+   "mean_work_concurrency": 0.8615384636923079,
+   "observed_process_concurrency": 4.520000001400001,
+   "observed_process_concurrency_in_serial": null,
+   "peak_work_concurrency": 4,
+   "requested_jobs": 5,
+   "resolved_jobs": null,
+   "serial_cores_line": 1.25,
+   "serial_owners": [],
+   "serial_share": null,
+   "serial_unknown": "no CPU samples for this element",
+   "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
+   "starved_lost_s": null,
+   "starved_sibling_lost_s": null,
+   "starved_sibling_wall_s": null,
+   "starved_siblings": [],
+   "starved_unattributed_lost_s": null,
+   "starved_unattributed_wall_s": null,
+   "starved_unknown": "no CPU samples for this element",
+   "starved_wall_s": null,
+   "unclassified_binaries": {
+    "mytool": 2,
+    "othertool": 2,
+    "tool02": 1,
+    "tool03": 1
+   },
+   "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
+   "work_process_count": 18,
+   "work_process_lifetime_s": 5.600000014000002,
+   "work_span_s": 6.5
+  },
+  {
+   "achieved_vs_requested": null,
+   "cpu_contended_s": 0.0,
+   "cpu_sampled_s": 0.0,
+   "element": "e1.bst",
+   "element_span_s": 10.0,
+   "findings": [],
+   "jobs_denominator": null,
+   "mean_work_concurrency": 0.8615384636923079,
+   "observed_process_concurrency": 4.520000001400001,
+   "observed_process_concurrency_in_serial": null,
+   "peak_work_concurrency": 4,
+   "requested_jobs": 7,
+   "resolved_jobs": null,
+   "serial_cores_line": 1.25,
+   "serial_owners": [],
+   "serial_share": null,
+   "serial_unknown": "no CPU samples for this element",
+   "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
+   "starved_lost_s": null,
+   "starved_sibling_lost_s": null,
+   "starved_sibling_wall_s": null,
+   "starved_siblings": [],
+   "starved_unattributed_lost_s": null,
+   "starved_unattributed_wall_s": null,
+   "starved_unknown": "no CPU samples for this element",
+   "starved_wall_s": null,
+   "unclassified_binaries": {
+    "mytool": 2,
+    "othertool": 2,
+    "tool04": 1,
+    "tool05": 1
+   },
+   "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
+   "work_process_count": 18,
+   "work_process_lifetime_s": 5.600000014000002,
+   "work_span_s": 6.5
+  },
+  {
+   "achieved_vs_requested": null,
+   "cpu_contended_s": 0.0,
+   "cpu_sampled_s": 0.0,
+   "element": "e2.bst",
+   "element_span_s": 10.0,
+   "findings": [
+    "underachieved_requested_jobs"
+   ],
+   "jobs_denominator": null,
+   "mean_work_concurrency": 0.8615384636923081,
+   "observed_process_concurrency": 4.520000001400001,
+   "observed_process_concurrency_in_serial": null,
+   "peak_work_concurrency": 4,
+   "requested_jobs": 9,
+   "resolved_jobs": null,
+   "serial_cores_line": 1.25,
+   "serial_owners": [],
+   "serial_share": null,
+   "serial_unknown": "no CPU samples for this element",
+   "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
+   "starved_lost_s": null,
+   "starved_sibling_lost_s": null,
+   "starved_sibling_wall_s": null,
+   "starved_siblings": [],
+   "starved_unattributed_lost_s": null,
+   "starved_unattributed_wall_s": null,
+   "starved_unknown": "no CPU samples for this element",
+   "starved_wall_s": null,
+   "unclassified_binaries": {
+    "mytool": 2,
+    "othertool": 2,
+    "tool06": 1,
+    "tool07": 1
+   },
+   "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
+   "work_process_count": 18,
+   "work_process_lifetime_s": 5.600000014000003,
+   "work_span_s": 6.5
+  },
+  {
+   "achieved_vs_requested": null,
+   "cpu_contended_s": 0.0,
+   "cpu_sampled_s": 10.0,
+   "element": "shared.bst",
+   "element_span_s": 10.0,
+   "findings": [
+    "underachieved_requested_jobs"
+   ],
+   "jobs_denominator": null,
+   "mean_work_concurrency": 1.2321428608928577,
+   "observed_process_concurrency": 6.6300000021,
+   "observed_process_concurrency_in_serial": 6.6300000021,
+   "peak_work_concurrency": 6,
+   "requested_jobs": 14,
+   "resolved_jobs": null,
+   "serial_cores_line": 1.25,
+   "serial_owners": [
+    {
+     "signature": "/usr/libexec/gcc/cc1 -o u3.o u3.c",
+     "wall_s": 1.5
+    },
+    {
+     "signature": "as -o x.o x.s",
+     "wall_s": 1.5
+    },
+    {
+     "signature": "/usr/libexec/gcc/cc1 -o u2.o u2.c",
+     "wall_s": 1.200000000000001
+    }
+   ],
+   "serial_share": 1.0,
+   "serial_unknown": null,
+   "serial_wall_s": 10.0,
+   "serial_wall_under_jobs_one_s": 0.0,
+   "starved_lost_s": null,
+   "starved_sibling_lost_s": null,
+   "starved_sibling_wall_s": null,
+   "starved_siblings": [],
+   "starved_unattributed_lost_s": null,
+   "starved_unattributed_wall_s": null,
+   "starved_unknown": "0 s sampled with no other element building, under the 30 s a reference rate needs",
+   "starved_wall_s": null,
+   "unclassified_binaries": {
+    "mytool": 3,
+    "othertool": 3,
+    "tool10": 1,
+    "tool11": 1,
+    "tool12": 1
+   },
+   "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
+   "work_process_count": 24,
+   "work_process_lifetime_s": 6.900000021000004,
+   "work_span_s": 5.6
+  },
+  {
+   "achieved_vs_requested": null,
+   "cpu_contended_s": 0.0,
+   "cpu_sampled_s": 0.0,
+   "element": "hook.bst",
+   "element_span_s": 10.0,
+   "findings": [
+    "underachieved_requested_jobs"
+   ],
+   "jobs_denominator": null,
+   "mean_work_concurrency": 0.4107142869642859,
+   "observed_process_concurrency": 2.2100000007,
+   "observed_process_concurrency_in_serial": null,
+   "peak_work_concurrency": 2,
+   "requested_jobs": 15,
+   "resolved_jobs": null,
+   "serial_cores_line": 1.25,
+   "serial_owners": [],
+   "serial_share": null,
+   "serial_unknown": "no CPU samples for this element",
+   "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
+   "starved_lost_s": null,
+   "starved_sibling_lost_s": null,
+   "starved_sibling_wall_s": null,
+   "starved_siblings": [],
+   "starved_unattributed_lost_s": null,
+   "starved_unattributed_wall_s": null,
+   "starved_unknown": "no CPU samples for this element",
+   "starved_wall_s": null,
+   "unclassified_binaries": {
+    "mytool": 1,
+    "othertool": 1,
+    "tool13": 1
+   },
+   "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
+   "work_process_count": 8,
+   "work_process_lifetime_s": 2.300000007000001,
+   "work_span_s": 5.6
+  },
+  {
+   "achieved_vs_requested": null,
+   "cpu_contended_s": 0.0,
+   "cpu_sampled_s": 0.0,
+   "element": "loose.bst",
+   "element_span_s": 10.0,
+   "findings": [],
+   "jobs_denominator": null,
+   "mean_work_concurrency": 0.4107142869642859,
+   "observed_process_concurrency": 2.2100000007,
+   "observed_process_concurrency_in_serial": null,
+   "peak_work_concurrency": 2,
+   "requested_jobs": 2,
+   "resolved_jobs": null,
+   "serial_cores_line": 1.25,
+   "serial_owners": [],
+   "serial_share": null,
+   "serial_unknown": "no CPU samples for this element",
+   "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
+   "starved_lost_s": null,
+   "starved_sibling_lost_s": null,
+   "starved_sibling_wall_s": null,
+   "starved_siblings": [],
+   "starved_unattributed_lost_s": null,
+   "starved_unattributed_wall_s": null,
+   "starved_unknown": "no CPU samples for this element",
+   "starved_wall_s": null,
+   "unclassified_binaries": {
+    "mytool": 1,
+    "othertool": 1,
+    "tool00": 1
+   },
+   "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
+   "work_process_count": 8,
+   "work_process_lifetime_s": 2.300000007000001,
+   "work_span_s": 5.6
+  },
+  {
+   "achieved_vs_requested": null,
+   "cpu_contended_s": 0.0,
+   "cpu_sampled_s": 0.0,
+   "element": "old.bst",
+   "element_span_s": 10.0,
+   "findings": [],
+   "jobs_denominator": null,
+   "mean_work_concurrency": 0.4107142869642859,
+   "observed_process_concurrency": 2.2100000007,
+   "observed_process_concurrency_in_serial": null,
+   "peak_work_concurrency": 2,
+   "requested_jobs": 3,
+   "resolved_jobs": null,
+   "serial_cores_line": 1.25,
+   "serial_owners": [],
+   "serial_share": null,
+   "serial_unknown": "no CPU samples for this element",
+   "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
+   "starved_lost_s": null,
+   "starved_sibling_lost_s": null,
+   "starved_sibling_wall_s": null,
+   "starved_siblings": [],
+   "starved_unattributed_lost_s": null,
+   "starved_unattributed_wall_s": null,
+   "starved_unknown": "no CPU samples for this element",
+   "starved_wall_s": null,
+   "unclassified_binaries": {
+    "mytool": 1,
+    "othertool": 1,
+    "tool01": 1
+   },
+   "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
+   "work_process_count": 8,
+   "work_process_lifetime_s": 2.300000007000001,
+   "work_span_s": 5.6
+  },
+  {
+   "achieved_vs_requested": null,
+   "cpu_contended_s": 0.0,
+   "cpu_sampled_s": 0.0,
+   "element": "spine0.bst",
+   "element_span_s": 0.99,
+   "findings": [],
+   "jobs_denominator": null,
+   "mean_work_concurrency": 2.8686868686868685,
+   "observed_process_concurrency": 2.8686868686868685,
+   "observed_process_concurrency_in_serial": null,
+   "peak_work_concurrency": 3,
+   "requested_jobs": null,
+   "resolved_jobs": null,
+   "serial_cores_line": 1.25,
+   "serial_owners": [],
+   "serial_share": null,
+   "serial_unknown": "no CPU samples for this element",
+   "serial_wall_s": null,
+   "serial_wall_under_jobs_one_s": null,
+   "starved_lost_s": null,
+   "starved_sibling_lost_s": null,
+   "starved_sibling_wall_s": null,
+   "starved_siblings": [],
+   "starved_unattributed_lost_s": null,
+   "starved_unattributed_wall_s": null,
+   "starved_unknown": "no CPU samples for this element",
+   "starved_wall_s": null,
+   "unclassified_binaries": {},
+   "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
+   "work_process_count": 3,
+   "work_process_lifetime_s": 2.84,
+   "work_span_s": 0.99
+  },
+  {
+   "achieved_vs_requested": null,
+   "cpu_contended_s": 0.0,
+   "cpu_sampled_s": 0.729680639,
+   "element": "strips.bst",
+   "element_span_s": 0.729680639,
+   "findings": [],
+   "jobs_denominator": null,
+   "mean_work_concurrency": 1.371147796070275,
+   "observed_process_concurrency": 1.371147796070275,
+   "observed_process_concurrency_in_serial": 1.371147796070275,
+   "peak_work_concurrency": 3,
+   "requested_jobs": null,
+   "resolved_jobs": null,
+   "serial_cores_line": 1.25,
+   "serial_owners": [
+    {
+     "signature": "strip libfoo.so",
+     "wall_s": 1.0005
+    }
+   ],
+   "serial_share": 1.0,
+   "serial_unknown": null,
+   "serial_wall_s": 0.729680639,
+   "serial_wall_under_jobs_one_s": 0.0,
+   "starved_lost_s": null,
+   "starved_sibling_lost_s": null,
+   "starved_sibling_wall_s": null,
+   "starved_siblings": [],
+   "starved_unattributed_lost_s": null,
+   "starved_unattributed_wall_s": null,
+   "starved_unknown": "0 s sampled with no other element building, under the 30 s a reference rate needs",
+   "starved_wall_s": null,
+   "unclassified_binaries": {},
+   "uncontended_cores": null,
+   "uncontended_reference": "sibling_free",
+   "work_process_count": 3,
+   "work_process_lifetime_s": 1.0005,
+   "work_span_s": 0.729680639
+  }
+ ],
+ "process_count": 253,
+ "process_outcomes": {
+  "available": true,
+  "exited_nonzero": 2,
+  "exited_zero": 35,
+  "killed": 5,
+  "killed_by_signal": {
+   "15": 1,
+   "9": 4
+  },
+  "note": "How each traced process ended, from the spine's read of the kernel exit-stop. `unknown` is the processes no spine record covered - hook-only records carry no status, and one still running when the trace ended has none to carry. A `signal:9` with no cancellation around it is the shape an OOM kill leaves; `signal:15` is usually a build stopped on purpose.",
+  "per_element": {
+   "e0.bst": {
+    "exited_nonzero": 0,
+    "killed": 1,
+    "statuses": {
+     "9": 1
+    }
+   },
+   "e1.bst": {
+    "exited_nonzero": 0,
+    "killed": 1,
+    "statuses": {
+     "9": 1
+    }
+   },
+   "e2.bst": {
+    "exited_nonzero": 0,
+    "killed": 1,
+    "statuses": {
+     "9": 1
+    }
+   },
+   "e3.bst": {
+    "exited_nonzero": 0,
+    "killed": 1,
+    "statuses": {
+     "9": 1
+    }
+   },
+   "shared.bst": {
+    "exited_nonzero": 2,
+    "killed": 1,
+    "statuses": {
+     "1": 1,
+     "15": 1,
+     "2": 1
+    }
+   }
+  },
+  "unknown": 211
+ },
+ "redundant_operations": [
+  {
+   "element_count": 8,
+   "example_cmd": "as -o x.o x.s",
+   "max_element_duration_s": 1.5,
+   "occurrence_count": 14,
+   "signature": "as -o x.o x.s",
+   "total_duration_s": 7.0,
+   "worst_element": "shared.bst"
+  },
+  {
+   "element_count": 8,
+   "example_cmd": "/usr/libexec/gcc/cc1 -o u3.o u3.c",
+   "max_element_duration_s": 1.5,
+   "occurrence_count": 14,
+   "signature": "/usr/libexec/gcc/cc1 -o u3.o u3.c",
+   "total_duration_s": 7.0,
+   "worst_element": "shared.bst"
+  },
+  {
+   "element_count": 8,
+   "example_cmd": "gcc conftest.c",
+   "max_element_duration_s": 1.2,
+   "occurrence_count": 14,
+   "signature": "gcc conftest.c",
+   "total_duration_s": 5.6,
+   "worst_element": "shared.bst"
+  },
+  {
+   "element_count": 8,
+   "example_cmd": "/usr/libexec/gcc/cc1 -o u2.o u2.c",
+   "max_element_duration_s": 1.2,
+   "occurrence_count": 14,
+   "signature": "/usr/libexec/gcc/cc1 -o u2.o u2.c",
+   "total_duration_s": 5.6,
+   "worst_element": "shared.bst"
+  },
+  {
+   "element_count": 8,
+   "example_cmd": "gcc -c x.c",
+   "max_element_duration_s": 1.2,
+   "occurrence_count": 14,
+   "signature": "gcc -c x.c",
+   "total_duration_s": 5.6,
+   "worst_element": "shared.bst"
+  },
+  {
+   "element_count": 4,
+   "example_cmd": "/usr/bin/ld -o prog",
+   "max_element_duration_s": 1.0,
+   "occurrence_count": 8,
+   "signature": "/usr/bin/ld -o prog",
+   "total_duration_s": 4.0,
+   "worst_element": "e0.bst"
+  },
+  {
+   "element_count": 8,
+   "example_cmd": "/usr/libexec/gcc/cc1 -o u1.o u1.c",
+   "max_element_duration_s": 0.9,
+   "occurrence_count": 14,
+   "signature": "/usr/libexec/gcc/cc1 -o u1.o u1.c",
+   "total_duration_s": 4.2,
+   "worst_element": "shared.bst"
+  },
+  {
+   "element_count": 8,
+   "example_cmd": "/usr/bin/othertool y",
+   "max_element_duration_s": 0.9,
+   "occurrence_count": 14,
+   "signature": "/usr/bin/othertool y",
+   "total_duration_s": 4.2,
+   "worst_element": "shared.bst"
+  },
+  {
+   "element_count": 8,
+   "example_cmd": "/usr/libexec/gcc/cc1 /tmp/cc13x.c -o /tmp/cc13x.o",
+   "max_element_duration_s": 0.600000021,
+   "occurrence_count": 14,
+   "signature": "/usr/libexec/gcc/cc1 /tmp/<tmp> -o /tmp/<tmp>",
+   "total_duration_s": 2.800000098,
+   "worst_element": "shared.bst"
+  },
+  {
+   "element_count": 8,
+   "example_cmd": "/usr/libexec/gcc/cc1 -o u0.o u0.c",
+   "max_element_duration_s": 0.6,
+   "occurrence_count": 14,
+   "signature": "/usr/libexec/gcc/cc1 -o u0.o u0.c",
+   "total_duration_s": 2.8,
+   "worst_element": "shared.bst"
+  },
+  {
+   "element_count": 8,
+   "example_cmd": "/usr/libexec/gcc/cc1 conftest.c -o conftest",
+   "max_element_duration_s": 0.3,
+   "occurrence_count": 14,
+   "signature": "/usr/libexec/gcc/cc1 conftest.c -o conftest",
+   "total_duration_s": 1.4,
+   "worst_element": "shared.bst"
+  },
+  {
+   "element_count": 8,
+   "example_cmd": "/usr/libexec/gcc/cc1 probe.c",
+   "max_element_duration_s": 0.3,
+   "occurrence_count": 14,
+   "signature": "/usr/libexec/gcc/cc1 probe.c",
+   "total_duration_s": 1.4,
+   "worst_element": "shared.bst"
+  },
+  {
+   "element_count": 8,
+   "example_cmd": "/usr/bin/mytool x",
+   "max_element_duration_s": 0.3,
+   "occurrence_count": 14,
+   "signature": "/usr/bin/mytool x",
+   "total_duration_s": 1.4,
+   "worst_element": "shared.bst"
+  }
+ ],
+ "redundant_operations_coverage": {
+  "display_floor_seconds": 0.05,
+  "excluded_element_command_blocks": 29,
+  "excluded_unresolved_only": 0,
+  "findings_cap": 40,
+  "note": "Each finding's `max_element_duration_s` is an upper bound on what sharing that one operation could recover, for the single worst-affected element. They are per-signature maxima over elements that ran concurrently: they must not be summed, and on a real capture their sum exceeds the build's own duration. A signature is a finding only when it ran under 2+ *resolved* elements; processes in the unresolved attribution bucket and each element's own top-level command block are excluded, and counted above. The list holds at most `findings_cap` findings, the most costly first, out of `total_findings`; `omitted_beyond_cap` is how many were cut. It deliberately *includes* findings below `display_floor_seconds`, which the terminal does not show - they are still real repeats, and each element's `redundancy_count` in `correlate` counts them.",
+  "omitted_beyond_cap": 0,
+  "total_findings": 13
+ },
+ "resource_pressure": {
+  "available": false,
+  "note": "no process reported these counters - either the hook predates these counters or every traced process was killed before its destructor ran. Reported as unavailable rather than as zero, which here would read as a build that touched no disk."
+ },
+ "schema": "plane2/v4",
+ "static_binary_disclaimer": "LD_PRELOAD only affects dynamically-linked executables. Any statically-linked process invoked inside the sandbox (e.g. a musl-based toolchain, busybox, some Rust/Go tooling) ran but produced no trace entry, silently \u2014 this tool cannot detect its own absence. Treat the process list below as a lower bound, not an exhaustive trace, unless the toolchain being profiled is known to be entirely dynamically-linked (the common case for a real C/C++ gcc/clang toolchain).",
+ "stream_coverage": {
+  "by_coverage": {
+   "hook-only": 211,
+   "spine+hook": 42
+  },
+  "cpu_aggregate": {
+   "delta_pct": 61.904761904761905,
+   "delta_us": 2600000,
+   "hook_cpu_us": 4200000,
+   "processes": 42,
+   "spine_cpu_us": 6800000
+  },
+  "cpu_disagreement_count": 13,
+  "cpu_disagreements": [
+   {
+    "cmd": "/usr/libexec/gcc/cc1 conftest.c -o conftest",
+    "delta_us": 200000,
+    "element": "e0.bst",
+    "hook_cpu_us": 100000,
+    "pid": 4,
+    "spine_cpu_us": 300000
+   },
+   {
+    "cmd": "/usr/libexec/gcc/cc1 conftest.c -o conftest",
+    "delta_us": 200000,
+    "element": "e0.bst",
+    "hook_cpu_us": 100000,
+    "pid": 4,
+    "spine_cpu_us": 300000
+   },
+   {
+    "cmd": "/usr/libexec/gcc/cc1 conftest.c -o conftest",
+    "delta_us": 200000,
+    "element": "e1.bst",
+    "hook_cpu_us": 100000,
+    "pid": 4,
+    "spine_cpu_us": 300000
+   },
+   {
+    "cmd": "/usr/libexec/gcc/cc1 conftest.c -o conftest",
+    "delta_us": 200000,
+    "element": "e1.bst",
+    "hook_cpu_us": 100000,
+    "pid": 4,
+    "spine_cpu_us": 300000
+   },
+   {
+    "cmd": "/usr/libexec/gcc/cc1 conftest.c -o conftest",
+    "delta_us": 200000,
+    "element": "e2.bst",
+    "hook_cpu_us": 100000,
+    "pid": 4,
+    "spine_cpu_us": 300000
+   },
+   {
+    "cmd": "/usr/libexec/gcc/cc1 conftest.c -o conftest",
+    "delta_us": 200000,
+    "element": "e2.bst",
+    "hook_cpu_us": 100000,
+    "pid": 4,
+    "spine_cpu_us": 300000
+   },
+   {
+    "cmd": "/usr/libexec/gcc/cc1 conftest.c -o conftest",
+    "delta_us": 200000,
+    "element": "e3.bst",
+    "hook_cpu_us": 100000,
+    "pid": 4,
+    "spine_cpu_us": 300000
+   },
+   {
+    "cmd": "/usr/libexec/gcc/cc1 conftest.c -o conftest",
+    "delta_us": 200000,
+    "element": "e3.bst",
+    "hook_cpu_us": 100000,
+    "pid": 4,
+    "spine_cpu_us": 300000
+   }
+  ],
+  "cpu_from_spine_only": 0,
+  "cpu_reconciled_processes": 42,
+  "exec_chains_collapsed": 14,
+  "fork_only_exits": 0,
+  "note": "Process coverage is the union of both mechanisms; opens coverage is the hook's alone, since opened paths need in-process interposition. A `spine-only` process is fully measured except for its opens. CPU time reported for a process seen by both is the spine's per-process figure, never the sum of the two \u2014 and it is the later of the two measurements, since the hook's destructor runs before the process is finished while the spine reads /proc at the kernel's exit-stop.",
+  "opens_coverage": 1.0,
+  "opens_covered_processes": 253,
+  "processes": 253,
+  "unmatched_ends": 0
+ },
+ "wall_span_s": 31.0
+}

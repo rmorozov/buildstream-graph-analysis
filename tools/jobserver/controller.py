@@ -1,0 +1,553 @@
+"""UX-845: `PoolController`, the jobserver as a client of its own FIFO. `cpu_sampler` is the tracer's
+`/proc/stat` reader, bound by `tools.jobserver.bind_cpu_sampler` rather than imported.
+"""
+
+import contextlib
+import errno
+import os
+import threading
+import time
+from typing import Optional
+
+from ._io import (
+    _ACQUIRES,
+    _CGROUP_ROOT,
+    _ERASED,
+    _FORGOTTEN,
+    _MEMINFO_PATH,
+    _OUTLIVED,
+    _PSI_CPU_PATH,
+    _PSI_MEMORY_PATH,
+    _SELF_CGROUP,
+    _STOP_GRACE_S,
+    _UNCOUNTED,
+    _UNREAD,
+    _UNTAILED,
+    _acquires_landed,
+    _append_row,
+    _count_tokens,
+    _dead_and_live,
+    _log_malformed,
+    _put_tokens,
+    _run_guarded,
+    _shortfall,
+    _thread_exits,
+    read_psi_some_avg10,
+)
+from ._jsonl import regular_file
+from .audit import (
+    _closed_empty,
+    _erased,
+    _forgotten_fields,
+    _gone_holders,
+    _holder_fields,
+    _HolderTail,
+    _refills_by_cause,
+)
+from .memory import MemoryGate, read_build_memory
+
+#: Bound by `bst_native_build_tracer` right after it defines its own
+#: `/proc/stat` reader - `None` until then, which only matters to a
+#: caller that never sets it (a guard scripts `_sample_busy_cores`
+#: directly instead, the same way it always has).
+cpu_sampler = None
+
+
+#: UX-1515: the closed set of `cause` values a control row carries, one per reason the controller has.
+CONTROLLER_CAUSES = (
+    "no_sample",
+    "in_band",
+    "pool_floor",
+    "streak",
+    "tokens_idle",
+    "rss_unsettled",
+    "rss_over",
+    "vault_full",
+    "vault_refused",
+    "underload",
+    "memory_psi",
+    "cpu_psi",
+    "busy_over",
+    "rss_over_width",
+)
+
+
+#: UX-1543: the causes that are the memory gate's own; any of them, or the gate withholding, writes the gate file red.
+MEMORY_CAUSES = frozenset({"rss_unsettled", "rss_over", "rss_over_width", "memory_psi"})
+
+
+#: UX-1515: a move against the previous move's direction within this many control rows (1 s) is a reversal.
+REVERSAL_TICKS = 4
+
+
+#: UX-845 / Direction 20 argument 2: how often the pool is reconsidered -
+#: an order of magnitude faster than `make -l`'s one-minute EMA, read
+#: only at job start.
+JOBSERVER_POOL_INTERVAL_S = 0.25
+
+
+#: `some avg10` above this is "the machine is suffering", not just busy.
+JOBSERVER_POOL_PSI_BOUND = 10.0
+
+
+#: UX-850: memory's own bound, same reading, same threshold - a second
+#: axis the CPU one says nothing about.
+JOBSERVER_POOL_MEMORY_PSI_BOUND = 10.0
+
+
+#: UX-852: how often outstanding wrapper tokens are audited against the
+#: process table - decoupled from the pool's own 250ms cadence, since a
+#: `kill(pid, 0)` sweep is a different concern at a different price.
+JOBSERVER_AUDIT_INTERVAL_S = 1.0
+
+
+#: UX-1462 review 3: a null verdict always names why.
+_BROKERS_VERDICT = "a broker owns the audit: its final row carries the verdict"
+
+
+try:
+    _TICKS_PER_S = float(os.sysconf("SC_CLK_TCK"))
+except (ValueError, OSError, AttributeError):  # pragma: no cover
+    _TICKS_PER_S = 100.0
+
+
+#: The shortest interval over which "cores busy" is a reading rather
+#: than noise: one tick, the same derivation `read_cpu_sample`'s own
+#: caller uses (`bst_native_build_tracer._CPU_MIN_INTERVAL_S`) -
+#: computed again here from the same `os.sysconf` call rather than
+#: imported, since this module never reaches the tracer.
+_CPU_MIN_INTERVAL_S = 1.0 / _TICKS_PER_S
+
+
+def _affine_cpus() -> int:
+    """The CPUs the process may run on, as `usable_cpus()` reads them before its cgroup quota; not `os.cpu_count()`."""
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        return os.cpu_count() or 1
+
+
+class PoolController:
+    """UX-845: the jobserver as a client of its own FIFO.
+
+    Every `INTERVAL_S`, `tick()` samples `cpu_busy_cores` (the same
+    `/proc/stat` jiffy delta `HostSampler._to_cores` computes, :883-904)
+    and, where `/proc/pressure/cpu` exists, PSI's `some avg10`, and moves
+    the pool by at most one token: two consecutive samples below
+    `capacity - 1` write a `+`; a sample above `capacity`, or PSI above
+    `JOBSERVER_POOL_PSI_BOUND`, reads one token back - non-blocking, so a
+    tick where every token is held records `withdraw_held` and does
+    nothing, and the pool shrinks on whichever later tick finds a token
+    to read. `busy_cores`/`psi_some10` passed to `tick()` let a caller
+    (the guard) script the series directly instead of reading `/proc`.
+
+    UX-852: `start()` also runs `audit_leaks()` on its own
+    `JOBSERVER_AUDIT_INTERVAL_S` cadence - a wrapper `SIGKILL`ed between
+    its own `acquire` row and its trap's `release` never returns its
+    tokens on its own; see `audit_leaks` for the liveness test.
+    """
+
+    surplus_max = 0  # UX-1454: the highest vault reading above the pool so far
+    clock = staticmethod(time.monotonic)  # UX-1463: a guard scripts it
+    idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: estimated from the vault's readable count
+    _vault_at = None  # UX-1463: (clock, readable) at the last sample
+    _peer_unknown: Optional[str] = None  # UX-1462 review 4: set by `stop`
+    _unaudited = False  # UX-1723: `stop`'s audit read no ledger, so no holder in it was judged
+
+    def __init__(
+        self,
+        fd: int,
+        ceiling: int,
+        capacity: Optional[int] = None,
+        ledger_path: Optional[str] = None,
+        psi_paths: Optional[dict] = None,
+    ):
+        """`psi_paths` (UX-850's own arg-count cap, `Broker`'s `scratch`
+        one class up): `{"cpu": path, "memory": path}`, both optional -
+        `None`/absent resolves to the real `/proc/pressure/*` file, so a
+        guard scripts either or both away from the host's own.
+        `trace_log`/`decisions` (UX-1134, with `meminfo`/`proc_root`/`cgroup_root`/`self_cgroup`
+        optional) arm the no-plan `MemoryGate`.
+        `psi_paths["broker_owns_audit"]` (UX-854's verifier, same cap):
+        `True` when a `Broker` exists for this same ledger/FIFO - one
+        auditor per capture, so `audit_leaks` is a no-op and `start`
+        never spins its thread, rather than the two racing the same
+        ledger unlocked. `psi_paths["seed"]` (UX-858, same cap): where
+        the pool starts - `ceiling - 1` when absent, matching
+        `open_jobserver`'s own default seed. `psi_paths["gate"]` (UX-1543):
+        the file each tick writes `green` or `red` to, the memory gate a relay reads;
+        `psi_paths["gate_rss"]` (`trace_log`, `decisions`, `peak_rss`) arms that file's own
+        measured gate on a `--plan` build, the plan's peaks its finished ones."""
+        psi_paths = psi_paths or {}
+        self.broker_owns_audit = bool(psi_paths.get("broker_owns_audit"))
+        self.fd = fd
+        self.ceiling = ceiling
+        self.capacity = capacity if capacity is not None else _affine_cpus()
+        # Resolved at call time so a guard can point it away from the
+        # host's own file - CI's runner has PSI, this box does not.
+        self.psi_path = psi_paths.get("cpu") or _PSI_CPU_PATH
+        self.psi_present = os.path.exists(self.psi_path)
+        self.psi_memory_path = psi_paths.get("memory") or _PSI_MEMORY_PATH
+        self.psi_memory_present = os.path.exists(self.psi_memory_path)
+        self.memory_psi_withdraws = 0
+        self.memory_rss_withdraws = 0
+        self.interval_s = JOBSERVER_POOL_INTERVAL_S
+        self.psi_bound = JOBSERVER_POOL_PSI_BOUND
+        self.memory_psi_bound = JOBSERVER_POOL_MEMORY_PSI_BOUND
+        # Matches what `open_jobserver` already seeded, and this is that
+        # same count kept host-side - never below zero, never above
+        # `ceiling - 1` (UX-858: the seed, not necessarily `ceiling - 1`).
+        seed = psi_paths.get("seed")
+        # UX-858's verifier: clamped, not refused - a hand-typed
+        # --jobserver-seed above the ceiling must not start the pool
+        # past the invariant every other guard holds (pool < ceiling).
+        self.pool = ceiling - 1 if seed is None else min(seed, ceiling - 1)
+        # UX-1134: with no plan, measured RSS gates each `+` (`trace_log`/`decisions` given only then).
+        meminfo = psi_paths.get("meminfo") or _MEMINFO_PATH
+        cgroup = (psi_paths.get("cgroup_root") or _CGROUP_ROOT, psi_paths.get("self_cgroup") or _SELF_CGROUP)
+        self.memory_gate = (
+            MemoryGate(
+                psi_paths["trace_log"],
+                psi_paths["decisions"],
+                lambda: read_build_memory(meminfo, *cgroup)[0],
+                psi_paths.get("proc_root") or "/proc",
+            )
+            if psi_paths.get("trace_log") and psi_paths.get("decisions")
+            else None
+        )
+        self.gate_path = psi_paths.get("gate")
+        self.gate_memory = self.memory_gate
+        planned = psi_paths.get("gate_rss")
+        if self.gate_memory is None and planned:
+            self.gate_memory = MemoryGate(
+                planned["trace_log"],
+                planned["decisions"],
+                lambda: read_build_memory(meminfo, *cgroup)[0],
+                psi_paths.get("proc_root") or "/proc",
+            )
+            self.gate_memory.finished_peak.update(planned.get("peak_rss") or {})
+        self.moves = 0
+        self._below_streak = 0
+        self._cpu = None  # (busy, total, t, cpu set) - own delta state
+        self._stop = threading.Event()
+        self._thread = None
+        self._audit_thread = None
+        # A controller that never `start()`s is trivially stopped -
+        # `fixed` mode's report reads this without ever constructing one.
+        self.stopped = True
+        self.ledger_path = ledger_path
+        self._holders = _HolderTail(ledger_path) if ledger_path else None
+        self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
+        if ledger_path:
+            open(ledger_path, "w", encoding="utf-8", opener=regular_file).close()  # UX-1664: a planted FIFO/link raises
+            open(ledger_path + _ACQUIRES, "w", encoding="utf-8", opener=regular_file).close()  # UX-1643: from 0
+            with contextlib.suppress(FileNotFoundError):  # another controller on this ledger unlinked it first
+                os.unlink(ledger_path + _ACQUIRES)  # UX-1665: absent until a row is counted
+        if self._holders is not None:
+            self._holders.refresh()  # UX-1643: the tail knows the inode from its start, so a rotate is a cut
+        os.set_blocking(fd, False)  # a withdrawal must never block on a client
+
+    def _sample_busy_cores(self) -> Optional[float]:
+        sample = cpu_sampler() if cpu_sampler else None
+        if not sample or "cpu_busy_jiffies" not in sample:
+            return None
+        key = "affine" if sample.get("affine_cores") else "cpu"  # UX-1662: the set capacity counts
+        busy, total = sample[f"{key}_busy_jiffies"], sample[f"{key}_total_jiffies"]
+        cores = sample.get(f"{key}_cores" if key == "affine" else "cores", self.capacity)
+        t = time.monotonic()
+        which = (key, tuple(sample.get("affine_ids") or ()))  # the CPU set both ends of a delta must share
+        was_busy, was_total, at, was_which = self._cpu or (None, None, None, which)
+        self._cpu = (busy, total, t, which)
+        if was_which != which:
+            return None  # the set moved (or affine <-> host-wide): re-baseline, no delta spans two sets
+        elapsed = t - at if at is not None else 0.0
+        window = total - was_total if was_total is not None else 0
+        if was_busy is None or elapsed < _CPU_MIN_INTERVAL_S or window <= 0:
+            return None
+        return round((busy - was_busy) * cores / window, 3)
+
+    def _try_withdraw(self) -> bool:
+        try:
+            return bool(os.read(self.fd, 1))
+        except BlockingIOError:
+            return False
+        except OSError as exc:
+            if exc.errno == errno.EAGAIN:
+                return False
+            raise
+
+    def _handle_overload(
+        self,
+        busy_cores: float,
+        psi_some10: Optional[float],
+        psi_over: bool,
+        psi_mem10: Optional[float] = None,
+        psi_mem_over: bool = False,
+    ) -> tuple[str, str, str]:
+        """`busy_cores`/PSI is over the bound - withdraw one token, unless
+        the pool is already empty (the verifier's floor edge: nothing to
+        read, so no attempt is made and no move is counted). UX-850:
+        memory PSI is checked first so its reason - `_handle_overload`'s
+        `memory psi` text - survives even when CPU is also over."""
+        self._below_streak = 0
+        if self.pool == 0:
+            return "hold", "pool_floor", "pool at floor"
+        action = "withdraw_held"
+        if self._try_withdraw():
+            self.pool -= 1
+            action = "withdraw"
+        if psi_mem_over:
+            return action, "memory_psi", f"memory psi {psi_mem10}>{self.memory_psi_bound}"
+        if psi_over:
+            return action, "cpu_psi", f"psi {psi_some10}>{self.psi_bound}"
+        return action, "busy_over", f"busy {busy_cores}>capacity {self.capacity}"
+
+    def _withdraw_over_width(self) -> bool:
+        """UX-1339: the width already out does not fit the memory - read one unread token back."""
+        if not (self.memory_gate and self.pool > 0 and self.memory_gate.over(self.pool)):
+            return False
+        if (_count_tokens(self.fd) or 0) > 0 and self._try_withdraw():
+            self.pool -= 1
+            self.memory_rss_withdraws += 1
+            return True
+        return False
+
+    def _handle_underload(self, busy_cores: float) -> tuple[str, str, str]:
+        """Below `capacity - 1` - the two-sample hysteresis before a
+        `+` lands, gated by the ceiling."""
+        self._below_streak += 1
+        if self._below_streak >= 2 and self.pool < self.ceiling - 1:
+            # UX-1134: a `+` while tokens sit unread widens the pool before the phase that will use it is measured.
+            idle = (_count_tokens(self.fd) or 0) if self.memory_gate else 0
+            if idle:
+                return "hold", "tokens_idle", f"tokens idle {idle}"
+            withheld = self.memory_gate.withhold(self.pool) if self.memory_gate else None
+            if withheld:
+                return "hold", withheld[0], withheld[1]
+            put = _put_tokens(self.fd, 1)
+            if put.unsent:
+                if put.error is None:
+                    return "hold", "vault_full", "vault full"
+                return "hold", "vault_refused", f"vault refused: {put.error.strerror}"
+            self.pool += 1
+            return "add", "underload", f"busy {busy_cores}<capacity-1, streak 2"
+        return "hold", "streak", f"busy {busy_cores}<capacity-1, streak {self._below_streak}"
+
+    def tick(
+        self, busy_cores: Optional[float] = None, psi_some10: Optional[float] = None, psi_mem10: Optional[float] = None
+    ) -> dict:
+        """One control step - the whole decision, callable directly by
+        the guard with a scripted `(busy_cores, psi_some10, psi_mem10)`
+        triple, or by `run()` with all three left `None` to read `/proc`."""
+        if busy_cores is None:
+            busy_cores = self._sample_busy_cores()
+        if psi_some10 is None and self.psi_present:
+            psi_some10 = read_psi_some_avg10(self.psi_path)
+        if psi_mem10 is None and self.psi_memory_present:
+            psi_mem10 = read_psi_some_avg10(self.psi_memory_path)
+        action, cause, reason = "hold", "no_sample", "no sample yet"
+        if busy_cores is not None:
+            psi_over = psi_some10 is not None and psi_some10 > self.psi_bound
+            psi_mem_over = psi_mem10 is not None and psi_mem10 > self.memory_psi_bound
+            if busy_cores > self.capacity or psi_over or psi_mem_over:
+                action, cause, reason = self._handle_overload(busy_cores, psi_some10, psi_over, psi_mem10, psi_mem_over)
+            elif busy_cores < self.capacity - 1:
+                action, cause, reason = self._handle_underload(busy_cores)
+            else:
+                self._below_streak = 0
+                cause, reason = "in_band", f"busy {busy_cores} within band"
+        if action == "hold" and self._withdraw_over_width():
+            action, cause, reason = "withdraw", "rss_over_width", "rss over width"
+        if action in ("add", "withdraw"):
+            self.moves += 1
+            self.memory_psi_withdraws += reason.startswith("memory psi") and action == "withdraw"
+        row = {
+            "t_us": int(time.time() * 1_000_000),
+            "busy_cores": busy_cores,
+            "psi_some10": psi_some10,
+            "psi_mem10": psi_mem10,
+            "pool": self.pool,
+            "action": action,
+            "cause": cause,
+            "reason": reason,
+        }
+        _append_row(self.ledger_path, row)
+        self._write_gate(cause, psi_mem10)
+        self._sample_vault()
+        self._note_surplus()
+        return row
+
+    def _write_gate(self, cause: str, psi_mem10: Optional[float]) -> None:
+        """UX-1543: `red` when this tick's cause is the gate's, memory PSI is over, or one more job would not fit."""
+        if not self.gate_path:
+            return
+        red = cause in MEMORY_CAUSES or (psi_mem10 is not None and psi_mem10 > self.memory_psi_bound)
+        red = red or bool(self.gate_memory and self.gate_memory.withhold(self.pool))
+        try:
+            with open(f"{self.gate_path}.tmp", "w", encoding="utf-8", opener=regular_file) as handle:
+                handle.write("red\n" if red else "green\n")
+            os.replace(f"{self.gate_path}.tmp", self.gate_path)
+        except OSError:
+            pass
+
+    def _sample_vault(self) -> None:
+        """UX-1463: idle counts tokens unread at both ends of an interval, vault_empty one with none at either end.
+        Endpoint estimates: the time between two samples is unobserved, so neither bounds the true figure."""
+        now, readable = self.clock(), _count_tokens(self.fd)
+        if self._vault_at is not None and readable is not None and self._vault_at[1] is not None:  # UX-1494
+            dt, was = now - self._vault_at[0], self._vault_at[1]
+            idle = min(readable, was)
+            self.idle_token_s += idle * dt
+            self.vault_empty_s += dt if readable == 0 and was == 0 else 0.0
+            self.sampled_s += dt
+        self._vault_at = (now, readable)
+
+    def _note_surplus(self) -> None:
+        """UX-1454: the vault never holds more than the pool lent out; more was minted - named once per growth, never absorbed."""
+        readable = _count_tokens(self.fd)
+        surplus = None if readable is None else readable - self.pool  # UX-1494: an uncounted vault names none
+        if surplus is None or surplus <= self.surplus_max:
+            return
+        self.surplus_max = surplus
+        if self.ledger_path:
+            _append_row(self.ledger_path, {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()})
+
+    def audit_leaks(self) -> list[dict]:
+        """UX-852: outstanding wrapper tokens vs. the process table.
+
+        A wrapper `acquire` row is outstanding until a `release` or a
+        `leaked` row closes it; UX-1459: a refill closes it in
+        `_HolderTail` at once, so a `leaked` row the disk refused never
+        refills twice. `_holder_is_gone` is the liveness test. Returns the `leaked`
+        rows this call wrote. A no-op when `broker_owns_audit` - the
+        `Broker` this ledger also belongs to is the sole auditor.
+        """
+        holders = self._holders
+        if holders is None or self.broker_owns_audit:
+            return []
+        leaked_rows, self._dead_unpaid = [], {}
+        for key, tool, tokens, own in _gone_holders(holders):  # UX-1552: each element's holds on a key apart
+            pid = key[0]
+            if not tokens:  # UX-1657: nothing to refund, but the hold is closed
+                _append_row(self.ledger_path, _closed_empty(holders, key, tool, own) | {"t": time.time()})
+                continue
+            landed = _put_tokens(self.fd, tokens).landed
+            if landed < tokens:  # UX-1462 review 4: verified dead, owed the rest
+                self._dead_unpaid[key] = self._dead_unpaid.get(key, 0) + tokens - landed
+            if not landed:
+                continue
+            closes = holders.settle(key, tool, tokens, landed, own)
+            row = {
+                "event": "leaked",
+                "tool": tool,
+                "pid": pid,
+                "tokens": landed,
+                "t": time.time(),
+                **_holder_fields(key),
+                **closes,
+                **_shortfall(tokens, landed),
+            }
+            _append_row(self.ledger_path, row)
+            leaked_rows.append(row)
+        return leaked_rows
+
+    def _run(self) -> None:
+        try:
+            _run_guarded(self, self.tick, self.interval_s, "pool")
+        finally:
+            _thread_exits()
+
+    def _run_audit(self) -> None:
+        try:
+            _run_guarded(self, self.audit_leaks, JOBSERVER_AUDIT_INTERVAL_S, "audit")
+        finally:
+            _thread_exits()
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        if not self.broker_owns_audit:
+            self._audit_thread = threading.Thread(target=self._run_audit, daemon=True)
+            self._audit_thread.start()
+
+    def _log(self, row: dict) -> None:
+        _append_row(self.ledger_path, row)
+
+    def stop(self, peer_unknown: Optional[str] = None) -> None:
+        """`peer_unknown` (UX-1462 review 4): why another vault writer may still move tokens - no audit, no count."""
+        self._peer_unknown = peer_unknown
+        if not self._stop.is_set():  # UX-1701: set before the step; `set` takes the lock an interrupt strands
+            self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=self.interval_s + _STOP_GRACE_S)
+            if self._thread.is_alive():
+                # UX-845's verifier: the first join can be outlived by a
+                # tick already in flight - `close_jobserver` removing the
+                # FIFO under it is the hazard, so wait once more rather
+                # than trust the first timeout.
+                self._thread.join(timeout=2 * _STOP_GRACE_S)
+            self.stopped = not self._thread.is_alive()
+        if self._audit_thread is not None:
+            # UX-852's verifier: the audit writes the same fd, so it too
+            # must be caught up before `close_jobserver` - two joins,
+            # and its liveness folds into `stopped`.
+            self._audit_thread.join(timeout=JOBSERVER_AUDIT_INTERVAL_S + 2.0)
+            if self._audit_thread.is_alive():
+                self._audit_thread.join(timeout=2.0)
+            self.stopped = self.stopped and not self._audit_thread.is_alive()
+        if self.stopped and not peer_unknown:  # UX-1462 review 3: a worker still running owns the tokens
+            self.audit_leaks()  # UX-1462: a holder killed after the last audit is refilled before the books close
+            self._unaudited = self._holders is not None and not self.broker_owns_audit and self._holders.unread
+        self._write_final()
+
+    def _write_final(self) -> None:
+        """UX-1462: the books at stop, vault + outstanding == pool; a broker's later row balances what it lent."""
+        self._sample_vault()
+        if not self.ledger_path or self._holders is None:
+            return
+        vault = _count_tokens(self.fd) if self.stopped and not self._peer_unknown else None
+        landed = _acquires_landed(self.ledger_path)  # UX-1643: before the tail, so every byte counted is a row it reads
+        holders = None if vault is None else self._holders.refresh()  # a refill whose row was refused stays closed
+        if not self.broker_owns_audit:  # UX-1536: the verdict's owner names the ledger lines it lost
+            _log_malformed(self, "ledger", self._holders.lost)
+        if vault is None or ((holders is None or self._unaudited) and not self.broker_owns_audit):
+            row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
+            unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED
+            unknown = _UNTAILED if vault is not None else unknown
+            _append_row(self.ledger_path, row | {"balanced": None, "unknown": unknown, "t": time.time()})
+            return
+        # UX-1528 review: a broker owns the verdict and reads the ledger itself; its holders here are informational
+        debt, outstanding = (None, None) if holders is None else _dead_and_live(holders, self._dead_unpaid)
+        surplus = max(self.surplus_max, vault - self.pool)  # UX-1512 review: a vault read above the pool is a mint
+        forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
+        erased = {} if holders is None else _erased(self._holders, landed)  # a tail read short counts no erasure
+        row = {
+            "event": "final",
+            "source": "controller",
+            "ceiling": self.ceiling,
+            "pool": self.pool,
+            "vault": vault,
+            "lent": 0,
+            "debt": debt,
+            "holders": None if holders is None else len(holders),
+            "outstanding": outstanding,
+            "refills": _refills_by_cause(self.ledger_path)[0],
+            "surplus": surplus,
+            "balanced": None
+            if outstanding is None or self.broker_owns_audit or forgotten or erased
+            else vault + outstanding == self.pool and not surplus,
+            "unknown": _BROKERS_VERDICT
+            if self.broker_owns_audit
+            else _FORGOTTEN
+            if forgotten
+            else _ERASED
+            if erased
+            else None,
+            **forgotten,
+            **erased,
+            "idle_token_s": round(self.idle_token_s, 3),
+            "vault_empty_s": round(self.vault_empty_s, 3),
+            "sampled_s": round(self.sampled_s, 3),
+            "t": time.time(),
+        }
+        _append_row(self.ledger_path, row)

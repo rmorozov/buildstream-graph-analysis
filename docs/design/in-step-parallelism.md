@@ -181,7 +181,7 @@ this axis has to be CPU-weighted.**
    very fixture that array was 813 records, 458 KB of the original
    584 KB (`tests/fixtures/macro_micro/README.md`). A
    floor derived from the log would depend on an optional, unversioned
-   file. A floor derived from `cpu_time` depends on `plane2/v3`.
+   file. A floor derived from `cpu_time` depends on `plane2/v4`.
 
 ## 4. How the certified lower bound changes
 
@@ -294,7 +294,7 @@ controlled sweep costs a rebuild per point. The jobserver varies width
 *within one run* and already logs the pool. What it does not yet log is
 which element held which tokens when: `jobserver.per_element` carries
 only `joined`, `tokens_held_p50`, `tokens_held_max`, and those come from
-the wrapper-acquire rows for `ld.lld`/`lld`/`ld.gold`/`mold`/`ninja`
+the wrapper-acquire rows for `ld.lld`/`lld`/`lld-link`/`ld.gold`/`mold`/`ninja`
 only — a `make` or `cargo` process reads the FIFO directly and is
 uninstrumented. The only time series is the **global** pool size
 (`tools/bga_timeline.py:596-614`).

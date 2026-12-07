@@ -112,17 +112,17 @@ for its dependencies at all. Deleting a mid-level element alone changes
 nothing observable: its cached dependents still satisfy the build, and
 the deleted element is never needed.
 
-So the delete set must contain every element that transitively
-build-depends on any cut — up to and including the requested target, or
-the build stops short of it and the capture is empty.
+So the delete set must contain every element whose cache key covers a
+cut — up to and including the requested target, or the build stops short
+of it and the capture is empty.
 
 `tools/bst_rebuild_set.py` computes that closure from the same
 `graph.json` `tools/bst_show_to_graph.py` already produces, which makes
 the rebuild set a reproducible function of `(project, target, cuts)`
-rather than a hand-maintained list that drifts. It follows `build` edges
-and ignores `runtime` ones, matching the rule `UX-52` enforced: a
-runtime-only edge does not make its dependent need the dependency at
-build time, so it cannot propagate a rebuild.
+rather than a hand-maintained list that drifts. A key covers the build
+dependencies and their runtime closure, recursively, so the closure reaches
+an element along any path whose last edge is `build` (`UX-1688`); a
+runtime-only dependent keeps its key and is not rebuilt.
 
 ```text
 $ bga graph-from-show fdsdk components/libxml2.bst graph.json
@@ -319,7 +319,8 @@ finds this table and goes looking for `native-report.json` inside a
 | `native-report.json` | the Plane 2 report |
 | `native-trace.log` | the raw `LD_PRELOAD` trace (and the ptrace spine's records too, when the dispatch set `trace_spine`) |
 | `native-trace.head.log` | over 40 MB, the first 4 MB kept instead — format by eye, never anything time-based |
-| `native-trace.log.omitted` | the note saying the full log was dropped, and how big it was |
+| `element-cpu-samples.jsonl` | the per-element CPU samples, in the artifact only: excluded from the branch tarball (`UX-1681`) |
+| `native-trace.log.omitted` | the note saying the full log was dropped, how big it was, and the command that re-derives the report from the run's artifact (`UX-1681`) |
 | `native-report-traced-only.json` | `native-report.json` renamed when the traced build failed and a plain retry produced `run/`: the two planes then describe different builds, so nothing joins on it |
 | `build.log` | the wrapped-format Plane 1 log |
 | `build-traced.log` | the traced build's own log, kept under this name when the plain retry rewrote `build.log` |
@@ -341,6 +342,13 @@ no `build-traced.log` and no `native-report-traced-only.json`; one
 whose raw trace stayed under 40 MB has no `native-trace.head.log` and
 no `native-trace.log.omitted`, and one over it has no
 `native-trace.log`.
+
+The run's `fdsdk-capture` artifact, kept 14 days, holds the whole
+directory before that cut: the full `native-trace.log` and
+`element-cpu-samples.jsonl`, the per-element CPU samples no branch carries.
+`capture report` on the two, with `invocations.jsonl` and `build.log`,
+re-derives the report's trace-side keys after a tracer change without a
+re-capture (`UX-1681`); `capture-context.txt` names the command.
 
 `graph-declared.json` carries whatever the captured project's own
 `project.conf` declares foundation (`UX-683`): `variables:

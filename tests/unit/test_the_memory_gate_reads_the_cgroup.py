@@ -8,9 +8,9 @@ half is `test_memory_joins_the_sweep.py`.
 import json
 import os
 
-from tools import bst_native_build_tracer as tracer
+from tools import jobserver
+from tools.jobserver._io import read_mem_available_bytes
 from tools.jobserver.memory import MemoryGate, read_build_memory, read_cgroup_limit_bytes
-from tools.jobserver.pool import read_mem_available_bytes
 
 GB = 1 << 30
 PAGE = os.sysconf("SC_PAGE_SIZE")
@@ -106,25 +106,27 @@ def test_the_gate_holds_under_a_cap_where_meminfo_alone_grants(tmp_path):
     # 2 GB per job x a handful of jobs fits 60 GB available, not 1 GB of cgroup headroom.
     meminfo, root, membership = _v2(tmp_path, "max", 4 * GB, current=3 * GB)
     assert _gate(tmp_path / "host", lambda: read_mem_available_bytes(meminfo)).withhold(0) is None
-    reason = _gate(tmp_path / "capped", lambda: read_build_memory(meminfo, root, membership)[0]).withhold(0)
-    assert (reason or "").startswith("rss "), reason
+    cause, reason = _gate(tmp_path / "capped", lambda: read_build_memory(meminfo, root, membership)[0]).withhold(0)
+    assert (cause, reason.startswith("rss ")) == ("rss_over", True), reason
 
 
 def test_the_pool_controller_and_the_broker_read_the_cgroup(tmp_path):
     meminfo, root, membership = _v2(tmp_path, "max", 4 * GB, current=3 * GB)
     scratch = tmp_path / "fifo"
     scratch.mkdir()
-    _path, fd, _tokens = tracer.open_jobserver(4, str(scratch))
+    _path, fd, _tokens = jobserver.open_jobserver(4, str(scratch))
     paths = {"trace_log": "t", "decisions": "d", "meminfo": meminfo, "cgroup_root": root, "self_cgroup": membership}
-    controller = tracer.PoolController(fd, 4, capacity=4, psi_paths=paths)
+    controller = jobserver.PoolController(fd, 4, capacity=4, psi_paths=paths)
     assert controller.memory_gate.mem_available() == GB
     proxies_dir = str(tmp_path / "proxies")
-    proxy_fds = tracer.create_jobserver_proxies(proxies_dir, {"a": "make"})
+    proxy_fds = jobserver.create_jobserver_proxies(proxies_dir, {"a": "make"})
     ledger = tmp_path / "ledger.jsonl"
     broker_scratch = {"proxies_dir": proxies_dir, "peak_rss": {"a": GB}, "meminfo_path": meminfo}
     broker_scratch.update({"cgroup_root": root, "self_cgroup": membership})
-    broker = tracer.Broker(fd, proxy_fds, {"a": 10}, ledger_path=str(ledger), scratch=broker_scratch)
+    broker = jobserver.Broker(fd, proxy_fds, {"a": 10}, ledger_path=str(ledger), scratch=broker_scratch)
     broker.note_running("a", max_jobs=3)
     broker.tick()
-    rows = [json.loads(line) for line in ledger.read_text().splitlines() if '"memory_withheld"' in line]
+    rows = [
+        json.loads(line) for line in ledger.read_text().splitlines() if line.strip() and '"memory_withheld"' in line
+    ]
     assert rows and rows[0]["mem_available"] == GB, rows

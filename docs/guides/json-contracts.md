@@ -11,7 +11,7 @@ Every JSON document `bga` writes carries its schema id, and
 and the view-hints the browser report renders from (`UX-201`). Where a
 command emits two documents, the flag selects: `bga snapshot --list
 --schema` and `bga snapshot --aggregate --schema` print different
-contracts. Twenty-eight ids, and what writes each:
+contracts. Twenty-nine ids, and what writes each:
 
 | document | written by |
 |---|---|
@@ -28,10 +28,11 @@ contracts. Twenty-eight ids, and what writes each:
 | `tail/v1` | `bga snapshot`, at `tail.json` beside each snapshot — what the tool itself cost after the build: each phase's wall and peak RSS, and the build's own wall (`UX-1078`) |
 | `host/v2` | `bga.hostinfo`, inside every `run-context.json` — which machine measured this run, and what makes two runs comparable |
 | `sources/v1` | `bga extract`, at `sources.json` in a run directory — every element's sources, and how each one is keyed |
-| `plane2/v3` | `bga capture`, at `plane2.json` beside a run — what Plane 2 measured about one build: run-level measurements, with the per-element reductions among them. Measured on the committed fixture, 21 of 24 top-level blocks are run-level and 3 are keyed by element uid, so a reader after the host's peak memory, the build's process count or whether the spine ran is in the right file (`UX-386`). The per-process record list `UX-297` retired is gone |
+| `plane2/v4` | `bga capture`, at `plane2.json` beside a run — what Plane 2 measured about one build: run-level measurements, with the per-element reductions among them. Measured on the committed fixture, 21 of 24 top-level blocks are run-level and 3 are keyed by element uid, so a reader after the host's peak memory, the build's process count or whether the spine ran is in the right file (`UX-386`). The per-process record list `UX-297` retired is gone |
 | `host-samples/v1` | `bga capture`, at `host-samples.jsonl` beside a run — the host's memory, swap and CPU while the build ran, one object per line (`UX-378`, `UX-675`) |
 | `capture-layout/v1` | the capture directory `.bga/` itself — every path it holds, what writes it, what reads it, and what an absence means. Specification 32.6 (`UX-381`) |
 | `bundle-manifest/v1` | `bga bundle --export`, inside `bundle.json` in the archive — each member's path, presence and contract version, plus the `bga` that packed it, so the receiving side refuses a bundle it cannot read in full rather than half-loading it (`UX-520`) |
+| `plane2/v3` | the same file as a capture before `UX-1524` wrote it, with the raw jobserver ledger embedded. Still read, never written |
 | `plane2/v2` | the same file as a capture before `UX-384` wrote it, with the element names of every redundancy finding embedded. Still read, never written |
 | `plane2/v1` | the same file as a capture before `UX-297` wrote it, with every per-process record embedded. Still read, never written |
 | `analyze/v6` | what `bga analyze` wrote before `UX-1247` made `by_binary` ranked rows of CPU, wall, calls and elements rather than a calls map. Still read, never written |
@@ -44,11 +45,11 @@ contracts. Twenty-eight ids, and what writes each:
 | `correlate/v1` | the same, for the two-plane join. Still read, never written |
 | `host/v1` | the host manifest with `memory_mb` where `host/v2` has `memory_bytes`. Read and converted on the way in, so an old baseline still compares — never written |
 
-The last eighteen are written into a run directory — or, for
+The last nineteen are written into a run directory — or, for
 `bundle-manifest/v1`, into the bundle that carries one — rather than
-printed by a command, so no `--schema` invocation prints them, and eleven of those
+printed by a command, so no `--schema` invocation prints them, and twelve of those
 are only ever *read* - they are the shapes an older store's artifacts
-are in (`plane2/v1` from `UX-297`, `plane2/v2` from `UX-384`, five from
+are in (`plane2/v1` from `UX-297`, `plane2/v2` from `UX-384`, `plane2/v3` from `UX-1524`, five from
 `UX-341`, `analyze/v3` from `UX-344`, `analyze/v4` from `UX-535`,
 `analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other ten
 each have a command that prints their contract, and
@@ -180,7 +181,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **657 keys** today, and
+its own nine buckets are not. The surface is **658 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -311,7 +312,7 @@ can look one up.
 | key | what it is |
 |---|---|
 | `baseline_run_id`, `candidate_run_id` | The run id of each side, so a verdict can be traced to the two captures behind it. |
-| `verdict` | One of `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `different work` or a `not comparable (...)` refusal. `different work` (`UX-1323`): the runs built different element sets and no element in both moved past the threshold, so the total moved only through work one run did; a gate switching on the string must handle it. |
+| `verdict` | One of `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `different work`, `no change beyond host speed` (`UX-1579`: the hosts differ and the total sits where the median element ratio puts it) or a `not comparable (...)` refusal. `different work` (`UX-1323`): the runs built different element sets and no element in both moved past the threshold, so the total moved only through work one run did; a gate switching on the string must handle it. |
 | `deltas` | The run-level signed changes — makespan, contention, serialization and the rest, each `candidate - baseline`. |
 | `attribution_deltas` | The same, per wait category: `baseline_us`, `candidate_us`, `delta_us`, and each as a share of its own run's total — `baseline_share`, `candidate_share`, `delta_share` — since a category can grow in absolute time and shrink there, which is why both are published. |
 | `element_deltas` | Every element in either run with its duration on each side and the signed change, ranked by what moved most. Deliberately **not** banded. |
@@ -335,6 +336,7 @@ can look one up.
 | `direct_elements`, `direct_count` | The elements that depend on the target directly. The first hop only. |
 | `blast_elements`, `blast_count` | Everything a change here rebuilds, transitively — the number that makes a small element expensive to touch. |
 | `building_count`, `assembling_count` | That closure split: the ones doing real build work, and the ones that only gather what is below them. |
+| `upstream_building_count` | Beside that split, the other direction (`UX-1578`): the elements below the target that do real build work, each a trigger to rebuild it; stacks and the other assembling kinds are not counted. |
 | `by_element_kind` | The same closure counted by BuildStream element kind. |
 | `measured_elements` | How many of the affected elements have a recorded duration. The rest are counted, never estimated. |
 | `element_count` | Elements in the project, as the denominator for the reach above. |
@@ -385,7 +387,7 @@ can look one up.
 
 | key | what it is |
 |---|---|
-| `phases` | One row per phase the tool ran after the build, in order: `name`, `wall_us`, `peak_rss_bytes` (the process's high-water mark reset at the phase's start, `null` off Linux) and the `calls` it made. A phase that did not run has no row. |
+| `phases` | One row per phase the tool ran around the build, in order: `name`, `wall_us`, `peak_rss_bytes` (the process's high-water mark reset at the phase's start, `null` off Linux), the `calls` it made and its `stage` (`before` or `after` the build; only `after` rows sum into bga's tail). The `Plane 2 report` row also carries `parts` (`UX-1438`): `name` and `wall_us` for each named sub-phase inside its wall, never summed into the tail, and on `records` the `workers` that ran and the largest shard's `shard_records_max_share`. A phase that did not run has no row. |
 | `complete` | Whether the tail ran to its end; `false` is one interrupted after the rows it holds. |
 
 `sweep/v1`:

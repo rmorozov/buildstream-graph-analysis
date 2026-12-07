@@ -19,7 +19,7 @@ from tests.unit.test_bwrap_shim import (
 )
 from tools.native_trace.bwrap_shim import build_shim_argv, ninja_is_client, probe_ninja
 
-WRAPPERS = os.path.join(os.path.dirname(__file__), "..", "..", "tools/native_trace/wrappers")
+WRAPPERS = os.path.join(os.path.dirname(__file__), "..", "..", "tools/jobserver/client/wrappers")
 
 # Real, pasted: the first three lines of `ninja --help` from v1.13.2, built
 # from its tag - the rest is 1.11.1's, word for word, with no "jobserver".
@@ -143,6 +143,7 @@ def test_the_wrapper_steps_aside_only_for_a_client_on_a_fifo(tmp_path, version, 
                 "MAKEFLAGS": f"-j4 --jobserver-auth={auth}",
                 "BST_TRACE_JOBSERVER_LEDGER": str(ledger),
                 "BST_TRACE_WRAPPER_CAP": "3",
+                "BGA_TOKEN": os.environ["BGA_TOKEN"],
             },
             capture_output=True,
             text=True,

@@ -88,17 +88,33 @@ expect the churn; `bga doctor` warns when it finds one.
 A multi-hour capture is interrupted more often than it fails, so Ctrl-C
 is a supported way to end one rather than an accident.
 
-`bga snapshot` exits **130**. Whatever the build completed is kept and
-analyzed, and the report says the build did not finish — so no figure
+`bga snapshot` exits **130**, or **143** when SIGTERM stopped it (a CI
+job's cancel, `timeout`; `UX-1496`). Whatever the build completed is kept and,
+but for the copy-out case below, analyzed, and the report says the build did not finish — so no figure
 in it is presented as a measurement of a whole build, and a later
 comparison against that snapshot refuses for the same reason any
 unfinished build does. Interrupting *before* the build starts (the hook
 compile, the census walk) leaves nothing behind and says so, rather
 than leaving a snapshot that looks like a capture.
 
-An interrupt during the post-build extraction is the one case with a
-next step: `build.log` is complete, and the printed notice names the
+Two cases have a next step. An interrupt during the post-build
+extraction: `build.log` is complete, and the printed notice names the
 `bga extract` line that re-runs just the step that was cut off.
+
+An interrupt while the raw Plane 2 log is moved out of the capture's
+scratch (or a write that fails there) analyzes **nothing** (`UX-1434`): a
+partial copy must not be read as the whole trace, so the copy is removed,
+the complete trace stays in the capture's private scratch, owner-only
+(`0600`), and `bga` prints
+
+```text
+Interrupted (SIGINT), and no Plane 2 trace can be analyzed: the raw Plane 2 log's copy to <path> was interrupted; the complete trace is kept at <kept>
+```
+
+before exiting 130 on a Ctrl-C. Read the kept trace with `bga capture report <kept>`,
+or `bga capture report --json <kept> > plane2.json` for `bga analyze
+--plane2` (checked on a hand-written owner-only trace: both exit 0, the
+second writing a `plane2/v4` report).
 
 The build gets a grace period to stop on its own before `bga`
 escalates, because a big build's `queue_summary` — which the whole
@@ -274,8 +290,8 @@ image with no compiler, build the other kind once on a machine of the
 same architecture and install that instead (`UX-1373`):
 
 ```bash
-BGA_HOOK=prebuilt pip wheel --no-deps -w dist ./buildstream-graph-analysis   # bga-*-py3-none-linux_<arch>.whl
-pip install dist/bga-*-linux_*.whl
+BGA_HOOK=prebuilt pip wheel --no-deps -w dist ./buildstream-graph-analysis   # bga-*-py3-none-manylinux_2_<glibc>_<arch>.whl
+pip install dist/bga-*linux_*.whl   # on Alpine (musl): bga-*-py3-none-musllinux_1_<minor>_<arch>.whl
 ```
 
 It carries both binaries and a stamp of their sources' sha256; a capture
@@ -284,6 +300,8 @@ were built on, and otherwise compiles as before. `bga doctor` says which.
 The sandbox's glibc must be at least the newest symbol version the hook
 asks for — `GLIBC_2.34` when built on Ubuntu 24.04 (`objdump -T hook.so`)
 — the same floor a hook compiled at capture time on that host has.
+A musl hook has no symbol versions; its tag carries the build host's
+musl, read from its loader (`UX-1525`).
 
 `--single-branch` because this repository doubles as the capture archive
 (`UX-77`): `captures/*` branches — twelve as of 2026-09-07 (`git
@@ -435,8 +453,10 @@ quoted from the code that prints it.
 
 **The capture says `PLANE 2 CAPTURED NOTHING`** (`format_untraced_build_warning`,
 `tools/bst_native_build_tracer.py`). The build ran sandbox tasks and the
-hook recorded 0 processes, so `bwrap` never resolved to bga's shim inside
-the build. The message tells you to re-run with `--diagnose`; the next
+hook recorded 0 processes. When no sandbox was attributed, `bwrap` never
+resolved to bga's shim inside the build; when the shim ran, the message
+says so and names the likely cause - a static (busybox-style) sysroot, a
+hook `.so` that failed to load, or an unwritable `BST_TRACE_LOG`. The message tells you to re-run with `--diagnose`; the next
 section reads what that prints.
 
 **The capture stops before the build with `the bwrap shim at <path> ...`**
@@ -866,7 +886,7 @@ What to do next (ranked by Plane 1 impact):
   the critical path each, 513.5-1569.8s apiece, 2083.3s together):
     - already compute-bound at 3.4-3.6 cores busy - nothing to gain from their
       parallelism; shortening them means less work
-    - its largest single process peaked at 1902 MB resident - multiply by however many
+    - its largest single process peaked at 1902 MiB resident - multiply by however many
       elements build concurrently before raising `builders` (the capture recorded no
       host memory, so this cannot do it for you)
     - it pays 186.7s for an operation 8 other elements also run (15x in total):

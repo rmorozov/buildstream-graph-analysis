@@ -78,10 +78,10 @@ echo "bwrap --unshare-net works"
 pip install -e ".[dev]"
 # Pinned so a runner image cannot move it (`UX-939`). Captures
 # already in this repository were taken on 2.7.0; a capture taken
-# after this line moved is on 2.8.1, and `run_context` records
+# after this line moved is on 2.8.2, and `run_context` records
 # which. dulwich/requests are freedesktop-sdk's own plugin
 # dependencies (git and docker sources).
-pip install 'BuildStream==2.8.1' 'buildstream-plugins==2.8.0' dulwich requests
+pip install 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' dulwich requests
 bst --version
 
 # Clone freedesktop-sdk

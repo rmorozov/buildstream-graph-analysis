@@ -67,18 +67,23 @@ import array
 import atexit
 import bisect
 import contextlib
+import dataclasses
 import errno
 import fnmatch
 import functools
 import gzip
 import hashlib
+import heapq
+import io
 import itertools
 import json
+import math
 import operator
 import os
 import platform
 import re
 import shutil
+import signal as _signal
 import stat
 import struct
 import subprocess
@@ -86,9 +91,10 @@ import sys
 import tempfile
 import threading
 import time
+import zlib
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from typing import NamedTuple, Optional
+from typing import Any, NamedTuple, Optional
 
 from bga import progress
 
@@ -112,49 +118,54 @@ from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
 from .jobserver import (
     JOBSERVER_POOL_INTERVAL_S,
     JOBSERVER_SERIES_CAP,
-    AdmissionBroker,
-    Broker,
-    PoolController,
+    SPARE_FDS,
+    Pool,
+    PoolSpec,
+    PoolStopped,
     admission_wait_by_element,
     bind_cpu_sampler,
     bind_pid_to_element_reader,
     cached_log_ranking,
-    close_jobserver,
-    create_jobserver_proxies,
+    capped_width,
+    fit_proxies_under_fd_limit,
     follow_sandbox_roots,
+    iter_jsonl_rows,
     jobserver_auth_style,
-    open_jobserver,
+    kind_job_env,
+    opening_seed,
+    opening_share,
     parse_cached_build_seconds,
     rank_admission,
+    read_build_memory,
     read_cached_build_log,
+    read_cgroup_limit_bytes,
     read_jobserver_decisions,
     read_jobserver_ledger,
     read_plan_peak_rss,
     read_plan_slack,
+    regular_file,
     report_block,
     sandbox_children,
     sandbox_tree,
     summarize_jobserver_ledger,
     summarize_jobserver_tokens_by_element,
+    teardown_signals,
     tokens_by_element,
 )
-from .jobserver.memory import opening_share, read_build_memory, read_cgroup_limit_bytes
-from .jobserver.pool import capped_width, opening_seed
 
-#: UX-901: `JOBSERVER_SERIES_CAP`/`summarize_jobserver_ledger`/
-#: `summarize_jobserver_tokens_by_element`/`tokens_by_element` are
-#: unused below - kept importable as `tracer.<name>` so existing tests
-#: (`test_a_per_element_width_series_keeps_its_clock.py`,
-#: `test_the_token_ledger_has_two_shares.py`) keep resolving them off
-#: this module, the re-export the import boundary's guard names.
+#: UX-901: re-exported so the tracer stays the boundary's one importer: tests resolve `tracer.<name>`,
+#: and `tools/jobserver_preflight.py` reads `SPARE_FDS` and `kind_job_env` here.
 __all__ = [
     "JOBSERVER_SERIES_CAP",
+    "SPARE_FDS",
     "cached_log_ranking",
+    "kind_job_env",
     "parse_cached_build_seconds",
     "summarize_jobserver_ledger",
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
+from .native_trace import pool_escapes, source_subtree
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -179,6 +190,8 @@ STATIC_BINARY_DISCLAIMER = (
 
 _HOOK_C = os.path.join(os.path.dirname(__file__), "native_trace", "hook.c")
 _SPINE_C = os.path.join(os.path.dirname(__file__), "native_trace", "spine.c")
+_TOKEN_C = native_prebuilt.source_path("token.c")
+_JSGATE_C = native_prebuilt.source_path("jsgate.c")
 
 
 class TraceError(RuntimeError):
@@ -232,6 +245,34 @@ def compile_spine(build_dir: str) -> str:
     return spine_bin
 
 
+def compile_token(build_dir: str) -> str:
+    """UX-1512: the jobserver token helper the wrappers exec, static and beside the spine, built like it."""
+    token_bin = os.path.join(build_dir, "bga-token")
+    prebuilt = native_prebuilt.find("bga-token")
+    if prebuilt is not None:
+        shutil.copy2(prebuilt, token_bin)
+        return token_bin
+    cc = c_compiler("jobserver token helper")
+    result = subprocess.run(native_prebuilt.token_argv(cc, token_bin), capture_output=True, text=True)
+    if result.returncode != 0:
+        raise TraceError(f"failed to compile {_TOKEN_C}:\n{result.stderr}")
+    return token_bin
+
+
+def compile_jsgate(build_dir: str) -> str:
+    """UX-1854: the gate a minted make's pool is fed through, a preload built like the hook; not loaded until UX-1856."""
+    jsgate_so = os.path.join(build_dir, "jsgate.so")
+    prebuilt = native_prebuilt.find("jsgate.so")
+    if prebuilt is not None:
+        shutil.copy2(prebuilt, jsgate_so)
+        return jsgate_so
+    cc = c_compiler("jobserver gate")
+    result = subprocess.run(native_prebuilt.jsgate_argv(cc, jsgate_so), capture_output=True, text=True)
+    if result.returncode != 0:
+        raise TraceError(f"failed to compile {_JSGATE_C}:\n{result.stderr}")
+    return jsgate_so
+
+
 def install_bwrap_shim(shim_dir: str) -> str:
     """Copy the checked-in shim script into shim_dir as a file literally
     named `bwrap`, executable - PATH lookup only cares about the
@@ -251,6 +292,21 @@ def install_bwrap_shim(shim_dir: str) -> str:
     return real_bwrap
 
 
+#: UX-1519: the shim's jobserver policy, spliced whole into the written shim - which ships as one file.
+_SHIM_POLICY_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jobserver", "shim_policy.py")
+SHIM_POLICY_BEGIN, SHIM_POLICY_END = "# >>> shim_policy", "# <<< shim_policy\n"
+
+
+def splice_shim_policy(shim: str, policy: str) -> str:
+    """`shim` with the lines from its `# >>> shim_policy` marker to its end marker replaced by `policy`, markers kept."""
+    head, begin, rest = shim.partition(SHIM_POLICY_BEGIN)
+    marked, end, tail = rest.partition(SHIM_POLICY_END)
+    if not begin or not end:
+        raise TraceError("the bwrap shim has no shim_policy markers to splice its jobserver policy into")
+    policy = policy if policy.endswith("\n") else policy + "\n"
+    return head + begin + marked.split("\n", 1)[0] + "\n" + policy + end + tail
+
+
 def write_bwrap_shim(shim_dir: str) -> str:
     """Materialize the shim as `<shim_dir>/bwrap`, executable.
 
@@ -265,6 +321,8 @@ def write_bwrap_shim(shim_dir: str) -> str:
     shim_path = os.path.join(shim_dir, "bwrap")
     with open(_bwrap_shim_source, encoding="utf-8") as handle:
         source = handle.read()
+    with open(_SHIM_POLICY_SOURCE, encoding="utf-8") as handle:
+        source = splice_shim_policy(source, handle.read())
     if source.startswith("#!"):
         source = f"#!{sys.executable}\n" + source.split("\n", 1)[1]
     with open(shim_path, "w", encoding="utf-8") as handle:
@@ -275,6 +333,14 @@ def write_bwrap_shim(shim_dir: str) -> str:
     return shim_path
 
 
+def _fit_proxy_fds(elements: int, admission: bool) -> None:
+    """UX-1464: refuse before any FIFO exists, not EMFILE mid-creation; the admission set doubles the need."""
+    try:
+        fit_proxies_under_fd_limit(elements, 2 if admission else 1)
+    except ValueError as error:
+        raise TraceError(str(error)) from error
+
+
 class CaptureInterrupted(TraceError):
     """The user stopped the capture; whatever was traced was kept.
 
@@ -283,6 +349,88 @@ class CaptureInterrupted(TraceError):
     because `130` arriving as an ordinary exit status is exactly how
     an interrupt got mistaken for a build failure before.
     """
+
+    def __init__(self, message: str, raw_log_refused: Optional[str] = None, fault: Optional[OSError] = None):
+        super().__init__(message)
+        self.raw_log_refused = raw_log_refused  # set when no Plane 2 trace survived the copy-out
+        self.fault = fault  # the first teardown write the OS refused, when one did
+
+
+def _books_note(stop: CaptureInterrupted, output: str) -> str:
+    """Where the interrupted capture's books are, and the teardown write the OS refused, when one was."""
+    note = f"The books the capture copied out are beside {output}."
+    fault = stop.fault
+    if fault is not None:
+        note += (
+            f" The OS refused {fault.filename or 'a teardown write'}: {fault.strerror or fault} (errno {fault.errno});"
+            " that book is short or absent."
+        )
+    return note
+
+
+_CAPTURE_INTERRUPTED = "the capture was interrupted; the trace captured so far was kept"
+_INTERRUPT_SIGNAL = "SIGINT"  # the signal that stopped this capture, for its message and exit status
+
+
+#: UX-1496: the exit statuses a capture stopped by SIGINT or SIGTERM returns; `bga snapshot` reads them.
+INTERRUPT_EXIT_STATUSES = frozenset(128 + int(sig) for sig in (_signal.SIGINT, _signal.SIGTERM))
+
+
+#: The status this process's last capture returned for its own interrupt; a `bst` exiting 143 by itself never sets it.
+last_interrupt_status: Optional[int] = None
+
+
+def _interrupt_status() -> int:
+    global last_interrupt_status
+    last_interrupt_status = 128 + int(getattr(_signal, _INTERRUPT_SIGNAL))
+    return last_interrupt_status
+
+
+def _sigterm_is_an_interrupt(run):
+    """SIGTERM unwinds `run` like Ctrl-C, so its `finally` removes the FIFOs and the scratch."""
+
+    @functools.wraps(run)
+    def wrapped(*args, **kwargs):
+        if threading.current_thread() is not threading.main_thread():
+            return run(*args, **kwargs)
+        global _INTERRUPT_SIGNAL
+        _INTERRUPT_SIGNAL = "SIGINT"
+
+        def on_term(_signum, _frame):
+            global _INTERRUPT_SIGNAL
+            _INTERRUPT_SIGNAL = "SIGTERM"
+            raise KeyboardInterrupt
+
+        previous = _signal.signal(_signal.SIGTERM, on_term)
+        try:
+            return run(*args, **kwargs)
+        finally:
+            _signal.signal(_signal.SIGTERM, previous)
+
+    return wrapped
+
+
+@contextlib.contextmanager
+def _naming(target: str):
+    """An OSError out of a teardown write names the file it was writing: a kernel ENOSPC carries no filename."""
+    try:
+        yield
+    except OSError as error:
+        if error.filename is None:
+            error.filename = target
+        raise
+
+
+@contextlib.contextmanager
+def _a_cut_after_the_books_is_an_interrupt(state):
+    """A KeyboardInterrupt leaving the capture once its teardown began (the scratch's removal) is `CaptureInterrupted`."""
+    try:
+        yield
+    except KeyboardInterrupt as cut:
+        torn, fault, refused = state()
+        if not torn:
+            raise
+        raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused, fault=fault) from cut
 
 
 class ScratchError(TraceError):
@@ -353,7 +501,138 @@ def capture_scratch(project_dir: str, prefix: str):
     try:
         yield tmp
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        kept = _KEPT_SCRATCH.pop(os.path.abspath(tmp), None)
+        if kept is None:
+            shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            _prune_except(tmp, kept)  # an unpublished trace outlives the capture, in its private 0700 directory
+
+
+class RawLogRefused(TraceError):
+    """No Plane 2 trace was published: the scratch's log was refused, or could not be written out."""
+
+
+# Errors that say the kernel copy is unsupported here, so chunks can succeed; ENOSPC or EIO would fail again.
+_KERNEL_COPY_UNSUPPORTED = frozenset(
+    {errno.ENOSYS, errno.EXDEV, errno.EINVAL, errno.EOPNOTSUPP, getattr(errno, "ENOTSUP", errno.EOPNOTSUPP)}
+)
+
+
+def _copy_into(fd: int, writer) -> None:
+    """`fd` from its start into `writer`: in the kernel (a reflink where the filesystem has them), else by chunks."""
+    os.lseek(fd, 0, os.SEEK_SET)
+    try:
+        while os.copy_file_range(fd, writer.fileno(), 64 * 1024 * 1024):
+            pass
+        return
+    except AttributeError:
+        pass
+    except OSError as error:
+        if error.errno not in _KERNEL_COPY_UNSUPPORTED:
+            raise
+    writer.seek(0)
+    writer.truncate()
+    os.lseek(fd, 0, os.SEEK_SET)
+    with os.fdopen(os.dup(fd), "rb") as reader:
+        shutil.copyfileobj(reader, writer, length=8 * 1024 * 1024)
+
+
+def move_out(source: str, target: str) -> bool:
+    """UX-1434: the scratch log written into `target`'s own inode; False when `source` is refused.
+
+    `source` sits in a directory the sandbox could write, so it is opened without following a
+    link or waiting on a FIFO, and must be a regular file. Writing into `target` rather than
+    renaming over it keeps everything the destination already has - owner, group, mode, ACLs,
+    hard links, a symlink to it - and a new one gets the caller's umask, as a copy always did.
+    """
+    try:
+        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            print(f"Warning: {source} is a symlink; the raw Plane 2 log was not moved out.", file=sys.stderr)
+            return False
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            print(f"Warning: {source} is not a regular file; the raw Plane 2 log was not moved out.", file=sys.stderr)
+            return False
+        with open(target, "wb") as writer:
+            _copy_into(fd, writer)
+        return True
+    finally:
+        os.close(fd)
+
+
+class PublishInterrupted(Exception):
+    """Ctrl-C while the raw log was being published; `reason` says where the complete trace is kept."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+_KEPT_SCRATCH: dict[str, str] = {}  # a capture's private scratch -> the unpublished trace `capture_scratch` must spare
+
+
+def keep_scratch_log(captured_log: str, scratch: str, name: str) -> Optional[str]:
+    """The complete log renamed inside its own capture's private scratch, owner-only, which `capture_scratch` then keeps."""
+    try:
+        fd = os.open(captured_log, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        os.fchmod(fd, 0o600)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    kept = os.path.join(scratch, name)
+    try:
+        os.rename(captured_log, kept)  # inside the scratch: one filesystem, a name no other capture holds
+    except OSError:
+        kept = captured_log
+    _KEPT_SCRATCH[os.path.abspath(scratch)] = os.path.abspath(kept)
+    return kept
+
+
+def _prune_except(directory: str, kept: str) -> None:
+    """Everything under `directory` removed but `kept` and the directories leading to it."""
+    for entry in os.scandir(directory):
+        if entry.path == kept:
+            continue
+        if entry.is_dir(follow_symlinks=False):
+            if kept.startswith(entry.path + os.sep):
+                _prune_except(entry.path, kept)
+            else:
+                shutil.rmtree(entry.path, ignore_errors=True)
+        else:
+            with contextlib.suppress(OSError):
+                os.remove(entry.path)
+
+
+def publish_raw_log(captured_log: str, raw_log_path: str, scratch: Optional[str] = None) -> Optional[str]:
+    """`copy_out`'s raw log: moved and signalled ready, or why not, the placeholder or partial copy removed."""
+    if not os.path.lexists(captured_log):
+        return None
+    try:
+        with progress.timed("raw log copy-out", say="Moving the raw Plane 2 log out of the scratch..."):
+            moved = move_out(captured_log, raw_log_path)
+    except (OSError, KeyboardInterrupt) as error:
+        with contextlib.suppress(OSError):
+            os.remove(raw_log_path)  # a partial copy must not be parsed as the whole trace
+        kept = keep_scratch_log(captured_log, scratch or os.path.dirname(captured_log), os.path.basename(raw_log_path))
+        where = f"the complete trace is kept at {kept}" if kept else "the trace could not be kept either"
+        if isinstance(error, KeyboardInterrupt):
+            raise PublishInterrupted(f"the raw Plane 2 log's copy to {raw_log_path} was interrupted; {where}") from None
+        return f"the raw Plane 2 log could not be written to {raw_log_path} ({error.strerror or error}); {where}"
+    if moved:
+        progress.raw_log_ready()  # UX-1430's gzip may read it from here on, not before
+        return None
+    with contextlib.suppress(OSError):
+        os.remove(raw_log_path)  # the up-front placeholder must not read as a capture of nothing
+    return f"{captured_log} was not a regular file, so no Plane 2 trace was captured; Plane 1 is kept"
 
 
 def scratch_mkdtemp(project_dir: str, prefix: str) -> str:
@@ -864,6 +1143,16 @@ def network_bytes(read: dict) -> dict:
     }
 
 
+def _add_affine(sample: dict, fields: list) -> None:
+    """The pool's view: busy, total and count over only the CPUs this job may run on."""
+    for key, value in (
+        ("affine_busy_jiffies", _busy_jiffies(fields)),
+        ("affine_total_jiffies", sum(fields)),
+        ("affine_cores", 1),
+    ):
+        sample[key] = sample.get(key, 0) + value
+
+
 def read_cpu_sample(path: str = "/proc/stat") -> dict:
     """Busy jiffies since boot, the core count, and the 1-minute load.
 
@@ -879,6 +1168,10 @@ def read_cpu_sample(path: str = "/proc/stat") -> dict:
     """
     sample = {}
     try:
+        allowed = os.sched_getaffinity(0)
+    except (AttributeError, OSError):
+        allowed = None
+    try:
         with open(path) as handle:
             for line in handle:
                 if line.startswith("cpu "):
@@ -889,6 +1182,9 @@ def read_cpu_sample(path: str = "/proc/stat") -> dict:
                     sample["cpu_total_jiffies"] = sum(fields)
                 elif line.startswith("cpu"):
                     sample["cores"] = sample.get("cores", 0) + 1
+                    if allowed is not None and int(line.split(None, 1)[0][3:]) in allowed:
+                        _add_affine(sample, [int(value) for value in line.split()[1:]])  # UX-1662
+                        sample.setdefault("affine_ids", []).append(int(line.split(None, 1)[0][3:]))
                 elif sample:
                     break
     except (OSError, ValueError, IndexError):
@@ -1024,6 +1320,7 @@ class HostSampler:
                 # `mem_total_kb` is in the header and does not move.
                 sample.pop("mem_total_kb", None)
                 sample.pop("swap_total_kb", None)
+                sample.pop("affine_ids", None)  # the pool's key, not a series column
                 self._to_cores(sample)
                 self._write(sample)
                 self.samples += 1
@@ -1292,8 +1589,8 @@ def attach_element_cpu_series(report: dict, path: Optional[str]) -> None:
         report.setdefault("cpu_time", {})["per_element_series"] = series
 
 
-def _host_idle_windows(rows: list) -> list[tuple[float, float, float]]:
-    """UX-1358: `[(t0, t1, idle cores)]` from the sampler's host rows, tick to tick."""
+def _host_idle_windows(rows: list) -> list[tuple[float, float, float, int]]:
+    """UX-1358: `[(t0, t1, idle cores, host cores)]` from the sampler's host rows, tick to tick."""
     ticks = sorted(
         (float(row["t"]), row["host_busy_jiffies"], row["host_total_jiffies"], row.get("host_cores") or 0)
         for row in rows or []
@@ -1302,15 +1599,15 @@ def _host_idle_windows(rows: list) -> list[tuple[float, float, float]]:
     out = []
     for (t0, busy0, total0, _), (t1, busy1, total1, cores) in zip(ticks, ticks[1:]):
         if t1 > t0 and total1 > total0:
-            out.append((t0, t1, cores * (1.0 - (busy1 - busy0) / (total1 - total0))))
+            out.append((t0, t1, cores * (1.0 - (busy1 - busy0) / (total1 - total0)), cores))
     return out
 
 
-def _idle_over(host: list[tuple[float, float, float]], ends: list[float], a: float, b: float) -> Optional[float]:
+def _idle_over(host: list[tuple[float, float, float, int]], ends: list[float], a: float, b: float) -> Optional[float]:
     """Time-weighted idle cores of `host` (window ends `ends`) over [a, b]; `None` where none overlaps it."""
     seconds = weighted = 0.0
     for start in range(bisect.bisect_right(ends, a), len(host)):
-        h0, h1, idle = host[start]
+        h0, h1, idle, _cores = host[start]
         if h0 >= b:
             break
         overlap = min(b, h1) - max(a, h0)
@@ -1321,7 +1618,7 @@ def _idle_over(host: list[tuple[float, float, float]], ends: list[float], a: flo
 
 
 def element_cpu_windows(rows: list, resolved: Optional[dict] = None) -> dict[str, list[tuple]]:
-    """UX-1358: `{element: [(t0_s, t1_s, cores, host idle cores)]}`, disjoint and sorted, from the sampler's rows.
+    """UX-1358: `{element: [(t0_s, t1_s, cores, host idle cores, host cores)]}`, disjoint and sorted, from the sampler's rows.
 
     A root's level at a tick is its tree's `cpu_us + reaped_us`, so a child reaped between ticks stays in it;
     the rate is the level's rise over the window, never a count of live processes. A root is keyed by
@@ -1330,6 +1627,8 @@ def element_cpu_windows(rows: list, resolved: Optional[dict] = None) -> dict[str
     """
     resolved = resolved or {}
     host = _host_idle_windows(rows)
+    # UX-1571 review: the host's logical cores, so a window knows what other work held beside it.
+    logical: Optional[int] = max((cores for _a, _b, _idle, cores in host), default=0) or None
     ends = [window[1] for window in host]
     levels: dict = {}
     for row in rows or []:
@@ -1354,7 +1653,8 @@ def element_cpu_windows(rows: list, resolved: Optional[dict] = None) -> dict[str
         active, rate, at = 0, 0.0, None
         for ts, delta, part_rate in events:
             if active > 0 and at is not None and ts > at:
-                out.append((at, ts, rate, _idle_over(host, ends, at, ts)))
+                idle = _idle_over(host, ends, at, ts)
+                out.append((at, ts, rate, idle, None if idle is None else logical))
             active += delta
             rate = rate + delta * part_rate if active else 0.0
             at = ts
@@ -1396,7 +1696,7 @@ def _read_make_probe(cache_path: Optional[str]) -> dict:
     if not cache_path:
         return {}
     try:
-        with open(cache_path, encoding="utf-8") as handle:
+        with open(cache_path, encoding="utf-8", opener=regular_file) as handle:
             return json.load(handle)
     except (OSError, ValueError):
         return {}
@@ -1413,7 +1713,7 @@ def write_decisions_with_sandbox_make(captured: str, destination: str, jobserver
     are indistinguishable in the report - `UX-916`'s own clause. Read
     from the probe cache the shim already wrote, never re-probed, and
     here rather than at report assembly because that cache is keyed on
-    the FIFO's dirname and `close_jobserver` removes it.
+    the FIFO's dirname and `Pool` removes it on exit.
 
     A row whose element was never probed - a kind whose MAKEFLAGS no
     make reads, a pinned decision, the mode off - is written through
@@ -1523,6 +1823,28 @@ def lto_preflight_warnings(decisions: list, jobserver_fifo: Optional[str]) -> li
     return lines
 
 
+@contextlib.contextmanager
+def _open_regular_log(path: str, errors: str = "ignore"):
+    """`_open_maybe_gzipped` for a log in the sandbox's rw bind: a regular file opened without waiting or
+    following a link, else OSError (UX-1528 review 2)."""
+    with open(path, "rb", opener=regular_file) as raw:
+        gzipped = raw.read(2) == b"\x1f\x8b"
+        raw.seek(0)
+        with io.TextIOWrapper(gzip.GzipFile(fileobj=raw) if gzipped else raw, "utf-8", errors) as text:
+            yield text
+
+
+def _copy_regular(source: str, target: str) -> bool:
+    """`shutil.copyfile` for a file in the sandbox's rw bind: False, nothing written, unless it is a regular file."""
+    try:
+        fd = regular_file(source, os.O_RDONLY)
+    except OSError:
+        return False
+    with open(fd, "rb") as handle, open(target, "wb") as out:
+        shutil.copyfileobj(handle, out)
+    return True
+
+
 def read_pid_to_element(raw_log_path: str) -> dict:
     """UX-847: pid -> element, from the same raw log `load_and_summarize`
     already folds - `stream_records`' own `pid`/`element` fields
@@ -1534,7 +1856,8 @@ def read_pid_to_element(raw_log_path: str) -> dict:
     """
     pid_to_element: dict = {}
     try:
-        with _open_maybe_gzipped(raw_log_path) as handle:
+        # UX-1546: the ledger's names are `surrogateescape` (UX-1512); this map joins them, so it decodes alike.
+        with _open_regular_log(raw_log_path, "surrogateescape") as handle:
             for record in stream_records(stream_trace_events(handle)):
                 pid, element = record.get("pid"), record.get("element")
                 if pid is not None and element and element != "unknown":
@@ -1573,7 +1896,7 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
     tool_pids: dict = {}
     ends: dict = {}
     try:
-        with _open_maybe_gzipped(raw_log_path) as handle:
+        with _open_maybe_gzipped(raw_log_path, "surrogateescape") as handle:  # UX-1546: as the ledger's names
             for record in stream_records(stream_trace_events(handle)):
                 pid, element = record.get("pid"), record.get("element")
                 if pid is None or not element or element == "unknown":
@@ -1590,27 +1913,112 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
     return tool_pids, ends
 
 
+def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None) -> Optional[dict]:
+    """UX-1542: `{element: [escape, ...]}` (`pool_escapes`), or None when no START carried `jsauth=`.
+
+    UX-1543: a relay's pipe, named by its ledger rows, is inside the pool."""
+    fold = pool_escapes.Fold(pool_escapes.relay_subpools(iter_jsonl_rows(ledger_path)), pool_escapes.SLACK)
+    try:
+        with _open_maybe_gzipped(raw_log_path) as handle:
+            for line in handle:
+                if not line.startswith(("START ", "END ")) or line[-1:] != "\n":
+                    continue  # UX-1564: a record without its newline was cut short
+                if line[0] == "E" and not fold.authed:
+                    continue  # no auth seen yet: no END can belong to an escape's descendants
+                line = line.rstrip("\r\n")
+                head = _parse_event_head_fast(line) or _parse_event_head(line)
+                if head is None:
+                    continue
+                event, fields, element, invocation, rusage, source, _exit, cmd, jsauth, framing = head
+                if source != "hook":
+                    continue  # the spine's record of the same pid carries no auth and is no exec
+                sandbox = invocation or element
+                try:
+                    pid, ppid, ts = int(fields["pid"]), int(fields["ppid"]), float(fields["ts"])
+                except (KeyError, ValueError):
+                    continue
+                if event == "START":
+                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing))
+                else:
+                    cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
+                    fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)))
+    except OSError:
+        return None
+    return fold.escapes() if fold.authed else None
+
+
+_SURROGATE = re.compile("[\udc80-\udcff]")
+
+
+class JobserverReads:
+    """UX-1440: `read_jobserver_tool_pids`' and `read_pid_to_element`' answers, taken from the records a shard pairs.
+
+    `pids` is `{pid: (rank, element)}`: a rank is the record's place in the serial pass's yield order, so
+    merging shards of any partition keeps the serial last writer. `tool_pids` and `ends` are a union and a max.
+    """
+
+    def __init__(self):
+        self.tool_pids: dict = {}
+        self.ends: dict = {}
+        self.pids: dict = {}
+        self.raw: dict = {}  # UX-1600: `(sandbox, pid, ignore form)` -> the `surrogateescape` form, off its own line
+
+    def name(self, line: str) -> str:
+        """UX-1600: `line`, read with `surrogateescape`, in the `ignore` form the parse keys on; a raw-byte element's
+        own form is kept per pid, so the maps join the ledger's (UX-1512) as `read_pid_to_element` does."""
+        if line.isascii() or not _SURROGATE.search(line):
+            return line
+        tokens = line.split(" ", 5)
+        if len(tokens) > 5 and tokens[1][4:].isdigit() and tokens[4].startswith("element="):
+            raw = tokens[4][8:]
+            plain = raw.encode("utf-8", "surrogateescape").decode("utf-8", "ignore")
+            self.raw[(_sandbox_of(line), int(tokens[1][4:]), plain)] = raw  # a reused pid is another sandbox's
+        return line.encode("utf-8", "surrogateescape").decode("utf-8", "ignore")
+
+    def add(self, record: dict, rank: int) -> None:
+        pid, element = record.get("pid"), record.get("element")
+        if pid is None or not element or element == "unknown":
+            return
+        element = self.raw.get((record.get("invocation"), pid, element), element) if self.raw else element
+        if _binary_name(record.get("cmd") or "") in JOBSERVER_TOOLS:
+            self.tool_pids.setdefault(element, set()).add(pid)
+        end = record.get("end_ts")
+        if end is not None:
+            end_us = int(float(end) * 1_000_000)
+            if end_us > self.ends.get(element, 0):
+                self.ends[element] = end_us
+        held = self.pids.get(pid)
+        if held is None or rank > held[0]:
+            self.pids[pid] = (rank, element)
+
+    def merge(self, other: "JobserverReads") -> None:
+        for element, pids in other.tool_pids.items():
+            self.tool_pids.setdefault(element, set()).update(pids)
+        for element, end_us in other.ends.items():
+            if end_us > self.ends.get(element, 0):
+                self.ends[element] = end_us
+        for pid, held in other.pids.items():
+            mine = self.pids.get(pid)
+            if mine is None or held[0] > mine[0]:
+                self.pids[pid] = held
+
+    def finish(self) -> tuple:
+        """`(tool_pids, element_ends, pid_to_element)`, as the two readers return them."""
+        return self.tool_pids, self.ends, {pid: element for pid, (_rank, element) in self.pids.items()}
+
+
 def count_memory_psi_withdraws(path: str) -> int:
     """UX-850: `withdraw` rows the memory-PSI bound caused, in the same
     ledger `summarize_jobserver_ledger` reads - distinguished only by
     `_handle_overload`'s own `memory psi ...` reason text, so no schema
-    change to the row itself was needed."""
-    count = 0
-    try:
-        with open(path, encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if row.get("action") == "withdraw" and str(row.get("reason", "")).startswith("memory psi"):
-                    count += 1
-    except OSError:
-        return 0
-    return count
+    change to the row itself was needed. Read as every ledger reader reads it: a raw byte raises nothing."""
+    return sum(
+        1
+        for row in iter_jsonl_rows(path)
+        if isinstance(row, dict)
+        and row.get("action") == "withdraw"
+        and str(row.get("reason", "")).startswith("memory psi")
+    )
 
 
 def hash_cache_key_lines(text: str) -> dict:
@@ -1673,10 +2081,10 @@ def read_cache_key_set_from_plane1_log(plane1_log_path: Optional[str]) -> Option
 #: directory entry), so it is not probed. UX-880's GCC-driver shim (also
 #: in the wrapper directory) is a different mechanism - it never holds a
 #: token, so it is not in this probe either.
-JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "ld.gold", "mold", "ninja")
+JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "lld-link", "ld.gold", "mold", "ninja", "make")  # UX-1543: make relays
 
 #: The wrapper scripts, bind-mounted read-only ahead of `PATH` (UX-846).
-JOBSERVER_WRAPPERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "native_trace", "wrappers")
+JOBSERVER_WRAPPERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jobserver", "client", "wrappers")
 
 
 def admission_enabled() -> bool:
@@ -2369,6 +2777,79 @@ def _write_kinds_read(
     return jobserver_kinds_warning(jobserver, element_kinds, diagnostic, path)
 
 
+def _write_in_place(path: str, row: dict) -> None:
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(row, handle)
+
+
+def _replace_status(path: str, row: dict, before: Optional[os.stat_result]) -> None:
+    if before is not None and before.st_uid == os.geteuid() and not os.access(path, os.W_OK):
+        return _write_in_place(path, row)  # ours and read-only on purpose: refused as the old write was
+    umask = os.umask(0)
+    os.umask(umask)
+    mode = before.st_mode & 0o7777 if before is not None else 0o666 & ~umask
+    try:
+        fd, temp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path))
+    except PermissionError:
+        return _write_in_place(path, row)  # a directory we may not create in; the file may still be ours to write
+    refused = False
+    try:
+        try:
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+        except BaseException:
+            os.close(fd)
+            raise
+        with handle:
+            if before is not None:
+                with contextlib.suppress(OSError):
+                    os.fchown(handle.fileno(), before.st_uid, before.st_gid)  # a root capture keeps the user's file
+            os.fchmod(handle.fileno(), mode)
+            json.dump(row, handle)  # whole JSON or absent: a refused write never leaves half a file
+        os.replace(temp, path)
+    except PermissionError:
+        refused = True  # a sticky directory over another user's file
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(temp)  # ours alone: mkstemp's name is unique
+    if refused:
+        _write_in_place(path, row)
+
+
+def _dump_status(path: str, row: dict) -> None:
+    path = os.path.realpath(path)  # a link is written through, never replaced
+    try:
+        before = os.stat(path)
+    except FileNotFoundError:
+        before = None
+    if before is not None and not stat.S_ISREG(before.st_mode):
+        return _write_in_place(path, row)  # a device or FIFO the user named: written, never replaced
+    try:
+        _replace_status(path, row, before)
+    except BaseException as error:
+        if not isinstance(error, PermissionError):
+            with contextlib.suppress(OSError):
+                os.unlink(path)  # a failed dump leaves no file that could pass for this run's
+        if isinstance(error, OSError) and error.filename is None:
+            error.filename = path  # a kernel ENOSPC names nothing
+        raise
+
+
+def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple) -> None:
+    """UX-845/849/1005 track C: the controller, broker and admission status files, from the pool's stop."""
+    jobserver_status_path, broker_status_path, admission_status_path = paths
+    pool_size, ranking_source, ledger = admission
+
+    if stopped.controller_stopped is not None and jobserver_status_path is not None:
+        _dump_status(jobserver_status_path, {"controller_stopped": stopped.controller_stopped})
+    if stopped.broker is not None and broker_status_path is not None:
+        _dump_status(broker_status_path, dataclasses.asdict(stopped.broker))
+    if admission_status_path is not None and pool_size is not None:
+        wait_total_us = sum(admission_wait_by_element(read_jobserver_ledger(ledger)).values())
+        row = {"pool_size": pool_size, "wait_total_us": wait_total_us, "ranked_grants": stopped.admission_grants}
+        _dump_status(admission_status_path, row | {"ranking_source": ranking_source})
+
+
+@_sigterm_is_an_interrupt
 def run_traced_build(
     project_dir: str,
     cmd: list[str],
@@ -2418,7 +2899,7 @@ def run_traced_build(
 
     `jobserver` (UX-679): a GNU jobserver's token count (its ceiling,
     the pool's capacity), or `None` for off. When given, a FIFO is
-    opened host-side (`open_jobserver`), seeded with `jobserver_seed`
+    opened host-side (`Pool`, UX-1511), seeded with `jobserver_seed`
     tokens (UX-858: `jobserver - 1` when `None`, `open_jobserver`'s own
     default), and its path handed to the shim through
     `BST_TRACE_JOBSERVER` - the same channel `BST_TRACE_LOG` already
@@ -2431,14 +2912,14 @@ def run_traced_build(
     through unchanged - no decision made here, the shim resolves it.
 
     `jobserver_pool` (UX-845): `"dynamic"` starts a `PoolController`
-    daemon thread between `open_jobserver` and `close_jobserver`;
-    `"fixed"` leaves the pool at `open_jobserver`'s static seed, as
+    daemon thread for the `Pool`'s life;
+    `"fixed"` leaves the pool at its static seed, as
     before. `jobserver_capacity` overrides the host core count the
     controller compares busy cores against. `jobserver_ledger_path`, when
     given, receives a copy of the controller's per-tick ledger.
     `jobserver_status_path`, when given, receives `{"controller_stopped":
     bool}` - whether `stop()`'s joins actually caught up with the thread
-    before `close_jobserver` runs (UX-845's verifier). `project_max_jobs`
+    before the `Pool` closes (UX-845's verifier). `project_max_jobs`
     (UX-842): the caller's `read_project_max_jobs`, passed through
     `BST_TRACE_PROJECT_MAX_JOBS` so the shim can tell a pin from a cap;
     `jobserver_decisions_path`, given, gets one JSON line per sandbox
@@ -2491,7 +2972,12 @@ def run_traced_build(
 
     open(raw_log_path, "w").close()  # truncate/create up front - the hook only ever appends
 
-    with capture_scratch(project_dir, "trace-") as tmp:
+    refused: list[Optional[str]] = [None]
+    torn, fault = False, None  # torn: the teardown began, so the books were copied; fault: its first refused write
+    with (
+        _a_cut_after_the_books_is_an_interrupt(lambda: (torn, fault, refused[0])),
+        capture_scratch(project_dir, "trace-") as tmp,
+    ):
         # `UX-405`: absolute, and stated rather than inherited. `tmp` is
         # already absolute because `project_dir` is, and these two are
         # the values that leave this process - one on `PATH`, one in
@@ -2616,23 +3102,14 @@ def run_traced_build(
         else:
             env.pop("BST_TRACE_NO_INJECT", None)
 
-        # UX-679: a FIFO opened read-write host-side never blocks for a
-        # second end, and stays open for the build - a FIFO's kernel
-        # buffer is discarded once every fd on it closes, which would
-        # lose the seeded tokens before any sandbox could read them.
-        jobserver_fifo = None
-        jobserver_fd = None
-        pool_controller = None
-        broker = None
-        proxy_fds: dict = {}
+        # UX-1511: the pool - vault, workers, proxies and their fds - is `Pool`'s from open to last close.
+        jobserver_fifo: Optional[str] = None
+        pool_spec: Optional[PoolSpec] = None
         # UX-1005 track C, verifier fix: admission has no pool of its
-        # own - it draws from the *same* recipe jobserver FIFO below, so
+        # own - it draws from the *same* recipe jobserver FIFO, so
         # an admitted sandbox's own token and its recipe's extra `-jK`
         # draws share the one real supply the machine's cores bound.
-        # Only the ranking fan-out (`admission_proxy_fds`/`admission_
-        # broker`) is admission's own.
-        admission_broker = None
-        admission_proxy_fds: dict = {}
+        # Only the ranking fan-out (the admission proxies and broker) is admission's own.
         admission_pool_size = None
         admission_ranking_source = None
         captured_jobserver_ledger = os.path.join(bind_dir, "jobserver_ledger.jsonl")
@@ -2641,8 +3118,6 @@ def run_traced_build(
         # the FIFO's own lifecycle (only exists under `--jobserver`).
         captured_decisions = os.path.join(bind_dir, "jobserver_decisions.jsonl")
         if jobserver:
-            jobserver_fifo, jobserver_fd, _tokens = open_jobserver(jobserver, bind_dir, seed=jobserver_seed)
-            env["BST_TRACE_JOBSERVER"] = jobserver_fifo
             env["BST_TRACE_JOBSERVER_AUTH"] = jobserver_auth or "fd"
             # UX-1005 track C, verifier fix: admission draws its one
             # token from *this* FIFO, not a second pool of its own - the
@@ -2656,9 +3131,6 @@ def run_traced_build(
             # admission slower than none on 13-mixed-graph (UX-1005).
             if admission_enabled():
                 admission_pool_size = jobserver
-                env["BST_TRACE_ADMISSION_POOL"] = jobserver_fifo
-            else:
-                env.pop("BST_TRACE_ADMISSION_POOL", None)
             # UX-879: `bga`'s own `--jobserver-auth-override` already
             # resolved to this one var in `bga/cli.py`'s process env - no
             # decision here, just carried into the sandbox the same way
@@ -2681,8 +3153,14 @@ def run_traced_build(
             # bound straight from the tree rather than staged, and
             # capped at this pool's own ceiling (its widest possible
             # ask, whatever the dynamic pool does to it afterwards).
+            compile_token(bind_dir)  # UX-1512: the wrappers exec it from the bind, as `BGA_TOKEN`
             env["BST_TRACE_WRAPPER_DIR"] = JOBSERVER_WRAPPERS_DIR
             env["BST_TRACE_WRAPPER_CAP"] = str(jobserver)
+            # UX-1543: a controller writes the gate; with none (`fixed`) no gate is named and a relay borrows on idle alone.
+            if jobserver_pool == "dynamic":
+                env["BST_TRACE_JOBSERVER_GATE"] = os.path.join(bind_dir, "jobserver_memory_gate")
+            else:
+                env.pop("BST_TRACE_JOBSERVER_GATE", None)
             # UX-881: an operator's own wrapper directory (and augment/
             # replace mode), carried the same way as the auth map and
             # the LTO cap above - `bwrap_shim.py` resolves what it means.
@@ -2696,31 +3174,6 @@ def run_traced_build(
                 env["BST_TRACE_WRAPPER_MODE"] = wrapper_mode
             else:
                 env.pop("BST_TRACE_WRAPPER_MODE", None)
-            # UX-845: the pool moves with the machine rather than staying
-            # at the static seed - a daemon client of the same FIFO,
-            # started after the seed lands and stopped before the FIFO
-            # closes underneath it.
-            if jobserver_pool == "dynamic":
-                # UX-854's verifier: a plan means a `Broker` is about to
-                # own this same ledger's audit below - the controller's
-                # own audit thread must not also run against it.
-                pool_controller = PoolController(
-                    jobserver_fd,
-                    jobserver,
-                    capacity=jobserver_capacity,
-                    ledger_path=captured_jobserver_ledger,
-                    psi_paths={
-                        "broker_owns_audit": bool(element_kinds and (plan_path or element_deps)),
-                        "seed": jobserver_seed,
-                        # UX-1134: no plan, so measured RSS gates the pool's adds.
-                        **(
-                            {}
-                            if plan_path
-                            else {"trace_log": os.path.join(bind_dir, "trace.log"), "decisions": captured_decisions}
-                        ),
-                    },
-                )
-                pool_controller.start()
             env["BST_TRACE_JOBSERVER_DECISIONS"] = captured_decisions
             if project_max_jobs is not None:
                 env["BST_TRACE_PROJECT_MAX_JOBS"] = str(project_max_jobs)
@@ -2771,54 +3224,46 @@ def run_traced_build(
                     [cmd[0], *_bst_global_options(cmd)[0], "artifact", "log", *chunk], project_dir
                 ),
             )
-            proxies_dir = os.path.join(bind_dir, "proxies")
+            proxied = False
             if element_kinds and slack_plan is not None:
-                proxy_fds = create_jobserver_proxies(proxies_dir, element_kinds)
-                env["BST_TRACE_PROXY_DIR"] = proxies_dir
-                broker = Broker(
-                    jobserver_fd,
-                    proxy_fds,
-                    slack_plan,
-                    ledger_path=captured_jobserver_ledger,
-                    scratch={
-                        "decisions": captured_decisions,
-                        "proxies_dir": proxies_dir,
-                        "peak_rss": (read_plan_peak_rss(plan_path) if plan_path else {}),
-                        # UX-854: the *live* host-side log the hook
-                        # is still writing to - `raw_log_path` only
-                        # gets a copy after the build (`copy_out`).
-                        "raw_log_path": os.path.join(bind_dir, "trace.log"),
-                    },
-                )
-                broker.start()
-                # UX-1005 track C: an `AdmissionBroker` too, ranking the
-                # shims *waiting to start* by the same slack plan -
-                # gated on `--plan` exactly like `Broker` above, since
-                # ranking needs the same slack numbers. It drains the
-                # *same* `jobserver_fd` `Broker` does (a FIFO tolerates
-                # more than one reader), since admission and recipe
-                # draws now share one supply. No `--plan` leaves
-                # `BST_TRACE_ADMISSION_BROKER_DIR` unset, and the shim's
-                # own fallback (the raw admission FIFO, track B) is
-                # unchanged.
+                _fit_proxy_fds(len(element_kinds), admission_pool_size is not None)
+                proxied = True
                 if admission_pool_size is not None:
-                    admission_proxies_dir = os.path.join(bind_dir, "admission_proxies")
-                    admission_proxy_fds = create_jobserver_proxies(admission_proxies_dir, element_kinds)
-                    env["BST_TRACE_ADMISSION_BROKER_DIR"] = admission_proxies_dir
-                    admission_broker = AdmissionBroker(
-                        jobserver_fd,
-                        admission_proxy_fds,
-                        slack_plan,
-                        os.path.join(admission_proxies_dir, "requests.jsonl"),
-                        ledger_path=captured_jobserver_ledger,
-                    )
-                    admission_broker.start()
                     admission_ranking_source = ranking_source
-            else:
-                env.pop("BST_TRACE_PROXY_DIR", None)
-                env.pop("BST_TRACE_ADMISSION_BROKER_DIR", None)
+            # UX-845: the pool moves with the machine (`dynamic`); UX-849: a broker per plan; UX-1005: admission.
+            pool_spec = PoolSpec(
+                jobserver,
+                bind_dir,
+                seed=jobserver_seed,
+                dynamic=jobserver_pool == "dynamic",
+                capacity=pool_capacity(jobserver_capacity),
+                ledger_path=captured_jobserver_ledger,
+                controller_paths={
+                    "seed": jobserver_seed,
+                    "gate": os.path.join(bind_dir, "jobserver_memory_gate"),  # UX-1543: what an adaptive relay reads
+                    "gate_rss": {
+                        "trace_log": os.path.join(bind_dir, "trace.log"),
+                        "decisions": captured_decisions,
+                        "peak_rss": read_plan_peak_rss(plan_path) if plan_path else {},
+                    },
+                    # UX-1134: no plan, so measured RSS gates the pool's adds.
+                    **(
+                        {}
+                        if plan_path
+                        else {"trace_log": os.path.join(bind_dir, "trace.log"), "decisions": captured_decisions}
+                    ),
+                },
+                admission=admission_pool_size is not None,
+                elements=element_kinds if proxied else None,
+                plan=slack_plan,
+                broker_scratch={
+                    "decisions": captured_decisions,
+                    "peak_rss": (read_plan_peak_rss(plan_path) if plan_path else {}),
+                    # UX-854: the live host-side log the hook still writes; `raw_log_path` is copied after the build.
+                    "raw_log_path": os.path.join(bind_dir, "trace.log"),
+                },
+            )
         else:
-            env.pop("BST_TRACE_JOBSERVER", None)
             env.pop("BST_TRACE_JOBSERVER_AUTH", None)
             env.pop("BST_TRACE_JOBSERVER_AUTH_MAP", None)
             env.pop("BST_TRACE_JOBSERVER_DECISIONS", None)
@@ -2828,14 +3273,14 @@ def run_traced_build(
             env.pop("BST_TRACE_JOBSERVER_ENV", None)
             env.pop("BST_TRACE_WRAPPER_DIR", None)
             env.pop("BST_TRACE_WRAPPER_CAP", None)
+            env.pop("BST_TRACE_JOBSERVER_GATE", None)
             env.pop("BST_TRACE_LTO_CAP", None)
             env.pop("BST_TRACE_WRAPPER_DIR_OVERRIDE", None)
             env.pop("BST_TRACE_WRAPPER_MODE", None)
-            env.pop("BST_TRACE_ADMISSION_POOL", None)
-            env.pop("BST_TRACE_ADMISSION_BROKER_DIR", None)
-            env.pop("BST_TRACE_PROXY_DIR", None)
 
-        def copy_out():
+        interrupted = False
+
+        def copy_out(interrupts):
             """Move everything the shim wrote out of the scratch.
 
             UX-157: this is in a `finally` because the scratch is deleted
@@ -2846,19 +3291,32 @@ def run_traced_build(
             *common* way a long build ends, far more so than the
             mid-build failure the original comment had in mind.
             """
+            nonlocal interrupted
             captured_log = os.path.join(bind_dir, "trace.log")
-            if os.path.exists(captured_log):
-                shutil.copyfile(captured_log, raw_log_path)
+            published, signals = False, progress.raw_log_signals()
+            try:
+                with interrupts.step():  # UX-1590: the one span a second interrupt may cut; the rest runs held
+                    refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp)
+                    published = True
+            except PublishInterrupted as stop:
+                refused[0], interrupted = stop.reason, True
+            except KeyboardInterrupt:  # UX-1590: cut at the step's edge, outside the publish's own handler
+                interrupted = True
+                # a log signalled ready has a reader: rewriting it would truncate what the gzip is reading
+                again = not published and progress.raw_log_signals() == signals
+                refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp) if again else refused[0]
             if argv_log_path is not None and os.path.exists(captured_argv):
-                shutil.copyfile(captured_argv, argv_log_path)
+                with _naming(argv_log_path):
+                    _copy_regular(captured_argv, argv_log_path)
             if diagnostics_path is not None:
                 # Created empty when the shim never ran, deliberately:
                 # zero invocations is this file's most important reading,
                 # and an absent file reads as "the flag did not work".
-                if os.path.exists(captured_diagnostics):
-                    shutil.copyfile(captured_diagnostics, diagnostics_path)
-                else:
-                    open(diagnostics_path, "w").close()
+                with _naming(diagnostics_path):
+                    if not (
+                        os.path.exists(captured_diagnostics) and _copy_regular(captured_diagnostics, diagnostics_path)
+                    ):
+                        open(diagnostics_path, "w").close()
                 # UX-148: the per-invocation stderr the shim tee'd. It is
                 # written beside the record *inside the scratch*, which
                 # `capture_scratch` deletes - so without this the files
@@ -2866,15 +3324,22 @@ def run_traced_build(
                 # time anyone reads the summary that points at them.
                 captured_stderr = captured_diagnostics + ".stderr"
                 if os.path.isdir(captured_stderr):
-                    shutil.copytree(captured_stderr, diagnostics_path + ".stderr", dirs_exist_ok=True)
+                    target = diagnostics_path + ".stderr"  # a link is copied as a link, never followed
+                    with _naming(target):
+                        shutil.copytree(
+                            captured_stderr, target, symlinks=True, copy_function=_copy_regular, dirs_exist_ok=True
+                        )
             if invocation_log_path is not None and os.path.exists(captured_invocations):
-                shutil.copyfile(captured_invocations, invocation_log_path)
+                with _naming(invocation_log_path):
+                    _copy_regular(captured_invocations, invocation_log_path)
             if jobserver_ledger_path is not None and os.path.exists(captured_jobserver_ledger):
-                shutil.copyfile(captured_jobserver_ledger, jobserver_ledger_path)
+                with _naming(jobserver_ledger_path):
+                    _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
                 # UX-916: enriched on the way out, not copied - the probe
                 # cache this reads dies with the FIFO.
-                write_decisions_with_sandbox_make(captured_decisions, jobserver_decisions_path, jobserver_fifo)
+                with _naming(jobserver_decisions_path):
+                    write_decisions_with_sandbox_make(captured_decisions, jobserver_decisions_path, jobserver_fifo)
 
         # `UX-378`: the host's own memory, sampled while the build runs.
         # Around the build and nothing else - the census and the shim
@@ -2888,96 +3353,85 @@ def run_traced_build(
             else contextlib.nullcontext()
         )
         try:
-            with sampler, cpu_sampler, progress.timed_build():
-                if not is_bst_command(cmd):
-                    # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
-                    log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
-                    env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
-                    returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
-                elif wrapped_log_path is not None:
-                    with open(wrapped_log_path, "w", encoding="utf-8") as out_f:
-                        returncode = run_wrapped(project_dir, cmd, out_f, env=env, inhibit=inhibit)
-                else:
-                    # UX-157: same own-group treatment as the wrapped
-                    # path, so an interrupt here cannot orphan the build.
-                    proc = subprocess.Popen(cmd, cwd=project_dir, env=env, start_new_session=True)
-                    try:
-                        returncode = proc.wait()
-                    except BaseException:
-                        shutdown_build_group(proc)
-                        raise
-        except KeyboardInterrupt:
-            # The trace is already on disk; `copy_out` in the `finally`
-            # below is what saves it. Re-raised as `CaptureInterrupted`
-            # so callers can tell "the user stopped this" from "bga
-            # crashed" without matching on a signal number.
-            raise CaptureInterrupted("the capture was interrupted; the trace captured so far was kept") from None
-        finally:
-            # UX-845: stopped before `copy_out` reads its ledger, and
-            # before the FIFO it writes to closes underneath it.
-            if pool_controller is not None:
-                pool_controller.stop()
-                if jobserver_status_path is not None:
-                    with open(jobserver_status_path, "w", encoding="utf-8") as handle:
-                        json.dump({"controller_stopped": pool_controller.stopped}, handle)
-            # UX-849: stopped for the same reason `pool_controller` is -
-            # before `copy_out` reads the shared ledger it also writes
-            # to, and before the proxy fds it holds are closed below.
-            if broker is not None:
-                broker.stop()
-                if broker_status_path is not None:
-                    with open(broker_status_path, "w", encoding="utf-8") as handle:
-                        json.dump(
-                            {
-                                "grants": broker.grants,
-                                "drains": broker.drains,
-                                "elements_in_plan": len(broker.plan),
-                                "elements_median_slack": broker.median_slack,
-                                "memory_withheld": broker.memory_withheld,
-                                "leaks": broker.leaks,
-                                "tokens_refilled": broker.tokens_refilled,
-                            },
-                            handle,
-                        )
-            # UX-1005 track C: stopped for the same reason `broker` is -
-            # before `copy_out`/`close_jobserver` reach what it still
-            # holds open. `admission_status_path` carries the pool's own
-            # size and the ranked-grant count out, the same shape
-            # `broker_status_path` already uses.
-            if admission_broker is not None:
-                admission_broker.stop()
-            if admission_status_path is not None and admission_pool_size is not None:
-                wait_total_us = sum(
-                    admission_wait_by_element(read_jobserver_ledger(captured_jobserver_ledger)).values()
-                )
-                with open(admission_status_path, "w", encoding="utf-8") as handle:
-                    json.dump(
-                        {
-                            "pool_size": admission_pool_size,
-                            "wait_total_us": wait_total_us,
-                            "ranked_grants": (admission_broker.grants if admission_broker is not None else 0),
-                            "ranking_source": admission_ranking_source,
-                        },
-                        handle,
-                    )
-            for fd in proxy_fds.values():
-                with contextlib.suppress(OSError):
-                    os.close(fd)
-            for fd in admission_proxy_fds.values():
-                with contextlib.suppress(OSError):
-                    os.close(fd)
-            copy_out()
-            # UX-883: the elements UX-878's compiler-safe scrub silently
-            # narrowed - named here, before `close_jobserver` removes
-            # the FIFO whose dirname the probe cache is keyed under.
-            for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
-                print(line, file=sys.stderr)
-            if jobserver_fifo:
-                auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
-                decisions = read_jobserver_decisions(captured_decisions)
-                for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
-                    print(line, file=sys.stderr)
-            close_jobserver(jobserver_fifo, jobserver_fd)
+            with Pool(pool_spec) as pool:
+                for name, value in pool.env().items():
+                    if value is None:
+                        env.pop(name, None)
+                    else:
+                        env[name] = value
+                jobserver_fifo = pool.env()["BST_TRACE_JOBSERVER"]
+                try:
+                    with sampler, cpu_sampler, progress.timed_build():
+                        if not is_bst_command(cmd):
+                            # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
+                            log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
+                            env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
+                            returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
+                        elif wrapped_log_path is not None:
+                            with open(wrapped_log_path, "w", encoding="utf-8") as out_f:
+                                returncode = run_wrapped(project_dir, cmd, out_f, env=env, inhibit=inhibit)
+                        else:
+                            # UX-157: same own-group treatment as the wrapped
+                            # path, so an interrupt here cannot orphan the build.
+                            proc = subprocess.Popen(cmd, cwd=project_dir, env=env, start_new_session=True)
+                            try:
+                                returncode = proc.wait()
+                            except BaseException:
+                                shutdown_build_group(proc)
+                                raise
+                except KeyboardInterrupt:
+                    # The trace is already on disk; `copy_out` in the `finally`
+                    # below is what saves it. Re-raised after it as
+                    # `CaptureInterrupted`, carrying whether Plane 2 survived.
+                    interrupted = True
+                finally:
+                    # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
+                    halted = None
+                    with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
+                        torn = True
+                        try:
+                            pool.stop()
+                        except BaseException as raised:  # UX-1537: the status and the copy land first, then this
+                            halted = raised
+                            interrupted = interrupted or isinstance(raised, KeyboardInterrupt)
+                        try:
+                            try:
+                                copy_out(interrupts)
+                            except OSError as refused_write:
+                                fault = fault or refused_write
+                                raise
+                        finally:
+                            if pool.stopped is not None:
+                                try:
+                                    _write_pool_status(
+                                        pool.stopped,
+                                        (jobserver_status_path, broker_status_path, admission_status_path),
+                                        (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
+                                    )
+                                except OSError as refused_write:
+                                    fault = fault or refused_write
+                                    raise
+                    if halted is not None:
+                        raise halted
+                    # UX-883: the elements UX-878's compiler-safe scrub silently
+                    # narrowed - named here, before `Pool` removes
+                    # the FIFO whose dirname the probe cache is keyed under.
+                    for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
+                        print(line, file=sys.stderr)
+                    if jobserver_fifo:
+                        auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
+                        decisions = read_jobserver_decisions(captured_decisions)
+                        for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
+                            print(line, file=sys.stderr)
+        except BaseException as error:
+            if not interrupted:  # a bare interrupt after `torn` is converted on the way out of the `with`
+                raise
+            # UX-1526: a teardown that fails after an interrupt is its cause, never its replacement
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from error
+        if interrupted:
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault)
+        if refused[0]:
+            raise RawLogRefused(refused[0])
         return returncode
 
 
@@ -3017,7 +3471,7 @@ _PRESSURE_FIELDS = (
 # same way, for the same reason.
 _OPENS_HEADER_RE = re.compile(
     r"^OPENS pid=(\d+) element=(\S+)(?: inv=(\S+))? unique=(\d+) dropped=(\d+)"
-    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?$"
+    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?(?: img=([0-9a-f]+))?$"
 )
 
 
@@ -3206,7 +3660,7 @@ class OpensReader:
         match = _OPENS_HEADER_RE.match(raw.rstrip("\r\n"))
         if match is None:
             return 0
-        pid, element, invocation, unique, dropped, _part, relative, dirfd = match.groups()
+        pid, element, invocation, unique, dropped, _part, relative, dirfd, img = match.groups()
         entry = self._keys.get((element, invocation))
         if entry is None:
             entry = self._keys[(element, invocation)] = {
@@ -3223,10 +3677,17 @@ class OpensReader:
         entry["windows"] += 1
         # `dropped`/`relative`/`dirfd` are each a running per-process
         # total the process re-reports in every window, so the largest
-        # value seen for a pid is that pid's total.
-        for pid_key, value in (("dropped_by_pid", dropped), ("relative_by_pid", relative), ("dirfd_by_pid", dirfd)):
+        # value seen for a pid's image is its total. UX-1550: an exec writes
+        # a pid's next image under a new `img`, so a pid's images add; a
+        # fork child's copy of its parent's window carries the parent's. The
+        # pid's total moves by an image's growth, never a re-sum of its images.
+        seen = entry.setdefault("images", {}).setdefault((pid, img), [0, 0, 0])
+        keyed = (("dropped_by_pid", dropped), ("relative_by_pid", relative), ("dirfd_by_pid", dirfd))
+        for at, (pid_key, value) in enumerate(keyed):
+            grown = max(0, int(value or 0) - seen[at])
+            seen[at] += grown
             by_pid = entry[pid_key]
-            by_pid[pid] = max(by_pid.get(pid, 0), int(value or 0))
+            by_pid[pid] = by_pid.get(pid, 0) + grown
         return int(unique)
 
     def finish(self, open_element_overrides: Optional[dict[str, str]] = None) -> dict[str, dict]:
@@ -3278,7 +3739,10 @@ def parse_trace_log(text: str) -> list[dict]:
     unrelated stderr noise that ended up in the same file) are skipped,
     not fatal - a partial trace is still useful and this tool must never
     crash on a real, imperfect log."""
-    return parse_trace_lines(text.splitlines())
+    lines = text.splitlines()
+    if lines and not text.endswith("\n"):
+        lines.pop()  # UX-1564: the hook ends every record with a newline, so a last line without one was cut short
+    return parse_trace_lines(lines)
 
 
 def parse_trace_lines(lines, total_lines: Optional[int] = None) -> list[dict]:
@@ -3356,6 +3820,8 @@ def _parse_event_head(line: str):
     # with an empty command line.
     source = "hook"
     exit_status = None
+    jsauth = None
+    framing = None
     while not remaining.startswith("cmd="):
         next_space = remaining.find(" ")
         if next_space == -1:
@@ -3366,8 +3832,16 @@ def _parse_event_head(line: str):
             source = value
             remaining = candidate
             continue
+        if key == "jsauth":  # UX-1542: the jobserver auth a START inherited
+            jsauth = value
+            remaining = candidate
+            continue
         if key == "exit":
             exit_status = value
+            remaining = candidate
+            continue
+        if key == "argv":  # UX-1554: `cmd=` is framed, `whole` or `cut`; absent, space-joined
+            framing = value
             remaining = candidate
             continue
         if key not in _RUSAGE_KEYS and key not in _RUSAGE_INT_KEYS:
@@ -3379,7 +3853,11 @@ def _parse_event_head(line: str):
         remaining = candidate
 
     cmd = remaining[4:] if remaining.startswith("cmd=") else ""
-    return event, fields, element, invocation, rusage, source, exit_status, cmd
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth, framing
+
+
+#: The head's word-valued keys: the spine's `src`/`exit`, UX-1542's `jsauth`, UX-1554's `argv`.
+_HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv"})
 
 
 def _parse_event_head_fast(line: str):
@@ -3407,14 +3885,11 @@ def _parse_event_head_fast(line: str):
         invocation = None if raw == "none" else raw
         at += 1
     rusage: dict[str, float] = {}
-    source = "hook"
-    exit_status = None
+    named: dict[str, str] = {}
     for token in tokens[at:]:
         key, _, value = token.partition("=")
-        if key == "src":
-            source = value
-        elif key == "exit":
-            exit_status = value
+        if key in _HEAD_WORDS:
+            named[key] = value
         elif key in _RUSAGE_INT_KEYS or key in _RUSAGE_KEYS:
             try:
                 rusage[key] = int(value) if key in _RUSAGE_INT_KEYS else float(value)
@@ -3422,7 +3897,16 @@ def _parse_event_head_fast(line: str):
                 return None
         else:
             return None
-    return event, fields, element, invocation, rusage, source, exit_status, cmd
+    source, exit_status = named.get("src", "hook"), named.get("exit")
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, named.get("jsauth"), named.get("argv")
+
+
+def _spaced_words(cmd: str, framing) -> Optional[list]:
+    """UX-1771: a framed argv whose word holds whitespace, decoded; the display string loses that boundary."""
+    if framing not in pool_escapes.FRAMED or "\\" not in cmd:
+        return None
+    decoded = pool_escapes.words(cmd, framing)
+    return decoded if any(len(word.split()) != 1 for word in decoded) else None
 
 
 def stream_trace_events(lines, total_lines: Optional[int] = None):
@@ -3441,18 +3925,27 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
     # second pass over the file, so this counts up rather than toward a
     # total - which is what the user needs anyway: evidence of motion.
     tick = progress.ticker("parsing trace", total=total_lines)
+    ended = hasattr(lines, "readline")  # UX-1564: a file's lines carry their newline; split lines do not
     for index, line in enumerate(lines):
         if not index % 5000:
             tick.step(index)
         if line[:1] == "/":
             continue  # an opened path: most of a large log's lines
-        line = line.rstrip("\r\n")
+        stripped = line.rstrip("\r\n")
+        if len(stripped) != len(line):
+            ended = True
+        elif ended:
+            continue  # the hook ends every record with one newline: a record without one was cut short
+        line = stripped
         if not line or not (line.startswith("START ") or line.startswith("END ")):
             continue
         head = _parse_event_head_fast(line) or _parse_event_head(line)
         if head is None:
             continue
-        event, fields, element, invocation, rusage, source, exit_status, cmd = head
+        event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth, framing = head
+        argv_words = _spaced_words(cmd, framing)
+        if framing is not None:
+            cmd = pool_escapes.display(cmd, framing)
         # UX-1240: a record lives until the sort; its repeated strings are shared.
         element = sys.intern(element)
         if invocation is not None:
@@ -3473,6 +3966,9 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
                 # `hook` so every capture taken before the spine existed
                 # keeps one honest answer rather than None.
                 "src": source,
+                # UX-1573: its input path may be the part cut.
+                **({"argv_cut": True} if framing == "cut" else {}),
+                **({"argv_words": argv_words} if argv_words else {}),
             }
         except (KeyError, ValueError):
             continue
@@ -3519,6 +4015,22 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
     tick.done()
 
 
+#: UX-1658: `bga-token`'s END for a child it reaped, which wrote none itself (`_exit`, a signal).
+_REAP_SRC = "reap"
+
+
+def _end_fields(record: dict, ev: dict) -> None:
+    """The END's pressure fields, its status and, for a reaper's END, its source onto `record`."""
+    for field in _PRESSURE_FIELDS:
+        if field in ev:
+            record[field] = ev[field]
+    # UX-106: the spine and a reaper have a status; the hook's destructor runs before one exists, and not at all when killed.
+    if "exit_status" in ev:
+        record["exit_status"] = ev["exit_status"]
+    if ev.get("src") == _REAP_SRC:
+        record["end_source"] = _REAP_SRC
+
+
 def _pair_key(ev: dict) -> tuple[str, int, str]:
     """What makes two records the same process's, for pairing.
 
@@ -3553,15 +4065,18 @@ def count_unmatched_ends(events: list[dict]) -> dict[str, int]:
     Returns `{"fork_only": N, "unmatched": M}` - the first countable, the
     second an honest "we have an exit and no beginning for it".
     """
-    open_now = set()
+    open_now: dict = {}  # key -> the ppid of its last START
     counts = {"fork_only": 0, "unmatched": 0}
     for ev in sorted(events, key=lambda e: e["ts"]):
         key = _pair_key(ev)
         if ev["event"] == "START":
-            open_now.add(key)
+            open_now[key] = ev.get("ppid")
         elif ev["event"] == "END":
-            if key in open_now:
-                open_now.discard(key)
+            if ev.get("src") == _REAP_SRC:
+                if open_now.get(key[:2] + ("hook",), object()) == ev.get("ppid"):
+                    del open_now[key[:2] + ("hook",)]  # UX-1658: closes its own child's START, never unmatched
+            elif key in open_now:
+                del open_now[key]
             elif ev.get("src") == "spine":
                 counts["fork_only"] += 1
             else:
@@ -3634,7 +4149,470 @@ def pair_events(events: list[dict], consume: bool = False) -> list[dict]:
     return sorted(stream_records(ordered), key=lambda r: r["start_ts"])
 
 
-def stream_records(events, counts: Optional[dict[str, int]] = None):
+#: UX-1432: an open record sorts after every closed one at its start, as the serial pass yielded it.
+_OPEN_AT = 1 << 62
+
+#: UX-1432: below this many bytes of log a worker's start-up costs more than its share.
+PARALLEL_PARSE_MIN_BYTES = 64 * 1024 * 1024
+PARALLEL_PARSE_MAX_WORKERS = 8
+
+
+def _sandbox_of(line: str) -> Optional[str]:
+    """The `inv=` sandbox `_parse_event_head` reads off a START/END line: the token after `ts=` or `element=`."""
+    cut = line.find(" cmd=")
+    at = line.find(" inv=", 0, cut if cut >= 0 else len(line))
+    if at < 0:
+        return None
+    spaces = line.count(" ", 0, at)  # 3: after `ts=`; 4: after `element=`
+    if spaces != 3 and not (spaces == 4 and line.startswith("element=", line.rfind(" ", 0, at) + 1)):
+        return None
+    end = line.find(" ", at + 1)
+    if end < 0:  # the parser takes the token only with a space after it
+        return None
+    raw = line[at + 5 : end]
+    return None if raw == "none" else raw
+
+
+@functools.lru_cache(maxsize=65536)
+def _shard_of_sandbox(sandbox: Optional[str], shards: int) -> int:
+    return 0 if sandbox is None else zlib.crc32(sandbox.encode("utf-8", "surrogatepass")) % shards
+
+
+def _route(line: str, shards: int) -> int:
+    """UX-1439: a process's shard is its sandbox's, so a ppid chain is shard-local; no sandbox is shard 0.
+
+    A record with no sandbox pairs and joins on its element, across elements, so they all stay together."""
+    return _shard_of_sandbox(_sandbox_of(line), shards) if shards > 1 else 0
+
+
+def _ranked(records, positions: array.array, born: dict, taken: JobserverReads):
+    """UX-1440: `records` passed through, each added to `taken` with its rank in the serial yield order."""
+    for record in records:
+        place = positions[-1]  # `stream_records` appends it just before it yields
+        if place < _OPEN_AT:
+            rank = place  # the END's (or the reusing START's) line
+        else:  # the open ones come after, by their key's first START, then their own
+            key = (record.get("invocation") or record["element"], record["pid"], record.get("src", "hook"))
+            rank = ((_OPEN_AT + born[key]) << 40) | (place - _OPEN_AT)
+        taken.add(record, rank)
+        yield record
+
+
+def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool = True, reads: bool = False) -> tuple:
+    """UX-1432: one shard's process records, paired, joined and packed, with each entry's global order key.
+
+    Every shard reads the whole log and parses only its own sandboxes (`_route`), so pairing and the
+    merge plan (keyed on sandbox and pid, UX-1436) within a shard are over the log. Returns
+    `(PackedRecords.joined(), its sandbox durations, counts, events)`; `join=False`, for one shard
+    nothing correlates, `(PackedRecords, None, counts, events)`.
+    `reads` (UX-1440) appends a fifth, the shard's `JobserverReads`, taken from the unjoined records.
+    """
+    counts = {"fork_only": 0, "unmatched": 0}
+    positions = array.array("Q")
+    at = [0]
+    parsed = [0]
+
+    born: dict = {}  # a key's first START line: the order `stream_records` yields the still-open ones in
+    taken = JobserverReads()
+
+    def routed(handle):
+        for index, line in enumerate(handle):
+            if line[:1] == "/" or not line.startswith(("START ", "END ")) or line[-1:] != "\n":
+                continue  # UX-1564: a record without its newline was cut short
+            line = taken.name(line) if reads else line
+            if shards > 1 and _route(line, shards) != shard:
+                continue
+            at[0] = index
+            yield line
+
+    def tagged(events):
+        for event in events:
+            event["_at"] = at[0]
+            parsed[0] += 1
+            if reads and event["event"] == "START":
+                born.setdefault(_pair_key(event), at[0])
+            yield event
+
+    with _open_maybe_gzipped(raw_log_path, "surrogateescape" if reads else "ignore") as handle:
+        records = stream_records(tagged(stream_trace_events(routed(handle))), counts, positions)
+        packed = PackedRecords.of(_ranked(records, positions, born, taken) if reads else records, positions)
+    extra = (taken,) if reads else ()
+    if not join:  # one shard and no correlation: `merged()` streams the plan, no second store
+        return (packed, None, counts, parsed[0], *extra)
+    durations = _SandboxDurations()
+    return (packed.joined(durations), durations, counts, parsed[0], *extra)
+
+
+class _FoldShard:
+    """UX-1439: one shard's two phases - A parses, pairs and joins; B folds once the parent sends `resolved`."""
+
+    def __init__(self, raw_log_path: str, shard: int = 0, shards: int = 1, join: bool = True, reads: bool = False):
+        self.path, self.shard, self.shards, self.join, self.reads = raw_log_path, shard, shards, join, reads
+        self.store: Optional[PackedRecords] = None
+
+    def parse(self) -> tuple:
+        """Phase A: `(sandbox durations, counts, events, records, *anything else the shard returns)`; the store
+        stays here."""
+        asked = {"reads": True} if self.reads else {}  # the call as before when no reads are asked for
+        if self.shards > 1:
+            self.store, durations, counts, parsed, *extra = shard_records(self.path, self.shard, self.shards, **asked)
+        else:
+            self.store, durations, counts, parsed, *extra = shard_records(self.path, join=self.join, **asked)
+        return durations, counts, parsed, len(self.store or ()), *extra
+
+    def fold(self, resolved: dict) -> "Plane2Fold":
+        """Phase B: the store folded in its merged order, then `Plane2Fold.partial`; the store is released."""
+        store, self.store = self.store, None
+        if store is None:
+            raise RuntimeError("phase B before phase A")
+        fold = Plane2Fold(resolved=resolved)
+        for record in store.merged():
+            fold.add(record)
+        return fold.partial(store.order_key if store._kind is not None else None)
+
+
+def fold_shard(raw_log_path: str, shard: int, shards: int, resolved: dict) -> "Plane2Fold":
+    """A shard whose worker failed in phase B, redone in process."""
+    work = _FoldShard(raw_log_path, shard, shards)
+    work.parse()
+    return work.fold(resolved)
+
+
+#: UX-1439: a fold worker's line on stdout once its phase-A pickle is written.
+_PHASE_A_DONE = "bga-shard-parsed"
+
+
+def _shard_main() -> None:
+    """A worker: `argv` is the job (`fold`, `reads` or `opens`), the log, the shard, the shard count, the pickle.
+
+    `fold` writes phase A's pickle, says so on stdout, then reads the path of `resolved` from stdin; `reads`
+    (UX-1440) is `fold` with the shard's `JobserverReads` in phase A's pickle."""
+    import pickle
+
+    job, path, shard, shards, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+    if job == "opens":
+        result = OpensReader()
+        with _open_maybe_gzipped(path) as handle:
+            for _ in result.divert(handle):
+                pass
+    else:
+        work = _FoldShard(path, shard, shards, reads=job == "reads")
+        with open(out + ".a", "wb") as handle:
+            pickle.dump(work.parse(), handle, protocol=pickle.HIGHEST_PROTOCOL)
+        print(_PHASE_A_DONE, flush=True)
+        shared = sys.stdin.readline().strip()
+        if not shared:  # the parent gave up on this shard
+            sys.exit(1)
+        with open(shared, "rb") as handle:
+            result = work.fold(pickle.load(handle))  # our own parent's file
+    with open(out, "wb") as handle:
+        pickle.dump(result, handle, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+class _Workers:
+    """UX-1432: plain interpreters running `_shard_main`, their pickles beside the log.
+
+    Not `multiprocessing`: spawn re-runs the caller's script, and fork copies UX-1430's thread.
+    """
+
+    def __init__(self, raw_log_path: str):
+        self.path = raw_log_path
+        try:  # beside the log, not in a /tmp that may be memory
+            self._scratch = tempfile.TemporaryDirectory(
+                prefix=".bga-shards-", dir=os.path.dirname(os.path.abspath(raw_log_path))
+            )
+        except OSError:
+            self._scratch = tempfile.TemporaryDirectory(prefix="bga-shards-")
+        self.module, root = _worker_module()
+        self._env = dict(os.environ, BGA_NO_PROGRESS="1")
+        self._env["PYTHONPATH"] = os.pathsep.join(filter(None, (root, self._env.get("PYTHONPATH"))))
+        self._running: list = []
+
+    def start(self, job: str, shard: int = 0, shards: int = 1):
+        out = os.path.join(self._scratch.name, f"{job}-{shard}.pickle")
+        code = f"from {self.module} import _shard_main; _shard_main()"
+        argv = [sys.executable, "-P", "-c", code, job, self.path, str(shard), str(shards), out]
+        pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True} if job != "opens" else {}
+        try:
+            proc = subprocess.Popen(argv, env=self._env, **pipes)
+        except OSError:  # EAGAIN at a process limit: the caller does this share itself
+            return None
+        self._running.append(proc)
+        return proc, out
+
+    def inflate(self) -> Optional[str]:
+        """The gzipped log inflated once into the scratch, for every reader; None when it cannot be."""
+        plain = os.path.join(self._scratch.name, "plane2.log")
+        try:
+            with gzip.open(self.path, "rb") as source, open(plain, "wb") as out:
+                shutil.copyfileobj(source, out, 1 << 20)
+        except (OSError, EOFError, zlib.error):  # each reader inflates its own, as before
+            with contextlib.suppress(OSError):
+                os.remove(plain)
+            return None
+        self.path = plain
+        return plain
+
+    @staticmethod
+    def parsed(started):
+        """A fold worker's phase-A pickle, or None when it failed - the caller then parses that shard itself."""
+        import pickle
+
+        if started is None:
+            return None
+        proc, out = started
+        for line in proc.stdout:
+            if line.strip() == _PHASE_A_DONE:
+                break
+        else:
+            return None
+        proc.stdout.close()
+        with open(out + ".a", "rb") as handle:
+            result = pickle.load(handle)  # our own worker's file
+        os.remove(out + ".a")
+        return result
+
+    def share(self, value) -> str:
+        """`value` pickled beside the shards, for every worker to read."""
+        import pickle
+
+        path = os.path.join(self._scratch.name, "resolved.pickle")
+        with open(path, "wb") as handle:
+            pickle.dump(value, handle, protocol=pickle.HIGHEST_PROTOCOL)
+        return path
+
+    @staticmethod
+    def send(started, path: str) -> None:
+        """Phase B's go: the shared pickle's path on the worker's stdin. A dead worker fails its `result`."""
+        proc = started[0]
+        try:
+            proc.stdin.write(path + "\n")
+            proc.stdin.close()
+        except OSError:
+            pass
+
+    @staticmethod
+    def result(started):
+        """The worker's pickle, or None when it failed - the caller then does the work itself."""
+        import pickle
+
+        if started is None:
+            return None
+        proc, out = started
+        if proc.wait() != 0 or not os.path.exists(out):
+            return None
+        with open(out, "rb") as handle:
+            result = pickle.load(handle)  # our own worker's file
+        os.remove(out)
+        return result
+
+    def close(self) -> None:
+        for proc in self._running:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            for pipe in (proc.stdin, proc.stdout):
+                if pipe is not None:
+                    pipe.close()
+        self._scratch.cleanup()
+
+
+def _worker_module() -> tuple[str, str]:
+    """This module's importable name and the directory that roots it: `tools.` in a checkout, `bga._tools.` installed."""
+    spec = globals().get("__spec__")
+    name = spec.name if spec is not None and spec.name != "__main__" else "tools.bst_native_build_tracer"
+    root = os.path.dirname(os.path.abspath(__file__))
+    for _ in range(name.count(".")):
+        root = os.path.dirname(root)
+    return name, root
+
+
+#: Where the cgroup hierarchy is mounted, and the file naming this process's place in it.
+CGROUP_ROOT = "/sys/fs/cgroup"
+SELF_CGROUP = "/proc/self/cgroup"
+
+
+def _read_quota(directory: str, files: tuple[str, ...]) -> Optional[int]:
+    """Whole CPUs one cgroup's quota allows, `None` when it sets none."""
+    words: list[str] = []
+    try:
+        for name in files:
+            with open(os.path.join(directory, name)) as handle:
+                words += handle.read().split()[: 3 - len(files)]
+        quota, period = words[0], words[1]
+        return None if quota in ("max", "-1") else max(1, int(quota) // int(period))
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _cgroup_cpu_quotas(cgroup_root: str, self_cgroup: str) -> list[int]:
+    """Each quota on this process's cgroup path, leaf to the visible root (v2 `cpu.max`, v1 `cfs_*`)."""
+    try:
+        with open(self_cgroup, encoding="utf-8") as handle:
+            entries = [line.split(":", 2) for line in handle.read().splitlines() if line.count(":") >= 2]
+    except OSError:
+        return []
+    quotas = []
+    for _hier, controllers, path in entries:
+        if controllers and "cpu" not in controllers.split(","):
+            continue
+        base = os.path.join(cgroup_root, controllers) if controllers else cgroup_root
+        files = ("cpu.cfs_quota_us", "cpu.cfs_period_us") if controllers else ("cpu.max",)
+        names = path.strip("/").split("/") if path.strip("/") else []
+        ancestors = [os.path.join(base, *names[:depth]) for depth in range(len(names), -1, -1)]
+        quotas += [q for q in (_read_quota(directory, files) for directory in ancestors) if q is not None]
+    return quotas
+
+
+def usable_cpus(cgroup_root: Optional[str] = None, self_cgroup: Optional[str] = None) -> int:
+    """The CPUs this process may run on: its affinity, then the tightest cgroup quota on its path."""
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    quotas = _cgroup_cpu_quotas(cgroup_root or CGROUP_ROOT, self_cgroup or SELF_CGROUP)
+    return max(1, min([cpus, *quotas]))
+
+
+def pool_capacity(requested: Optional[int]) -> int:
+    """The dynamic pool's capacity: `--jobserver-capacity`, else `usable_cpus()`; the pool and the report both read this."""
+    return requested if requested else usable_cpus()
+
+
+def parallel_workers(raw_log_path: str) -> int:
+    """How many shards: one below `PARALLEL_PARSE_MIN_BYTES` or on one usable CPU, else a CPU each up to the cap."""
+    if os.path.getsize(raw_log_path) < PARALLEL_PARSE_MIN_BYTES:
+        return 1
+    workers = min(usable_cpus(), PARALLEL_PARSE_MAX_WORKERS)
+    if workers > 1 and sampled_shard_share(raw_log_path, workers) > PARALLEL_PARSE_MAX_SHARE:
+        return 1  # UX-1439: one sandbox's work does not spread over sandbox shards
+    return workers
+
+
+#: UX-1439: a shard holding more than this share of the processes ends after the serial pass would.
+PARALLEL_PARSE_MAX_SHARE = 2 / 3
+_SAMPLE_WINDOWS, _SAMPLE_BYTES = 64, 64 * 1024
+
+
+def sampled_shard_share(raw_log_path: str, shards: int) -> float:
+    """The largest sandbox shard's share of the START lines in evenly spaced windows; 0.0 gzipped or with none."""
+    size, counts = os.path.getsize(raw_log_path), [0] * shards
+    with open(raw_log_path, "rb") as handle:
+        if handle.read(2) == b"\x1f\x8b":
+            return 0.0  # no cheap seek into a gzip stream: `load_and_summarize` inflates it, then asks again
+        whole = size <= _SAMPLE_WINDOWS * _SAMPLE_BYTES
+        for window in range(1 if whole else _SAMPLE_WINDOWS):
+            handle.seek(0 if whole else size * window // _SAMPLE_WINDOWS)
+            lines = handle.read(size if whole else _SAMPLE_BYTES).split(b"\n")
+            for raw in lines if whole else lines[1:-1]:  # a window's cut lines are not lines
+                if raw.startswith(b"START "):
+                    counts[_route(raw.decode("utf-8", "ignore") + "\n", shards)] += 1
+    total = sum(counts)
+    return max(counts) / total if total else 0.0
+
+
+class FoldShards:
+    """UX-1439: phase A's result - per shard `(shard, worker, local)`: a worker waiting for `resolved`, or a
+    `_FoldShard` parsed in process - and the shards' merged sandbox durations."""
+
+    def __init__(self, raw_log_path: str, shards: list, durations: Optional["_SandboxDurations"], pool=None, extras=()):
+        self.path = raw_log_path
+        self.shards = shards
+        self.durations = durations
+        self.pool = pool
+        self.extras = list(extras)  # per shard, what phase A returned past its four
+
+    @property
+    def reads(self) -> Optional[JobserverReads]:
+        """UX-1440: the shards' `JobserverReads` merged - each phase A's fifth - or None when none took them."""
+        taken = [extra[0] for extra in self.extras if extra]
+        if not taken:
+            return None
+        merged = JobserverReads()
+        for part in taken:
+            merged.merge(part)
+        return merged
+
+    def fold(self, resolved: dict) -> list:
+        """Phase B: `resolved` sent to every worker, the in-process shards folded meanwhile, the partials in shard order."""
+        shards, self.shards, pool = self.shards, [], self.pool
+        waiting = [worker for _shard, worker, _local in shards if worker is not None]
+        if waiting and pool is not None:
+            try:
+                shared = pool.share(resolved)
+            except OSError:  # unpublished: an empty path releases each worker, and its shard is redone here
+                shared = ""
+            for worker in waiting:
+                pool.send(worker, shared)
+        local = {shard: work.fold(resolved) for shard, _worker, work in shards if work is not None}
+        tick = progress.ticker("folding trace shards", total=len(shards))
+        partials, in_workers = [], 0
+        for done, (shard, worker, _work) in enumerate(shards, 1):
+            partial = local.pop(shard) if worker is None or pool is None else pool.result(worker)
+            in_workers += partial is not None and worker is not None
+            if partial is None:  # the worker failed in phase B
+                partial = fold_shard(self.path, shard, len(shards), resolved)
+            partials.append(partial)
+            tick.step(done)
+        tick.done()
+        progress.part_note(workers=max(1, in_workers))
+        return partials
+
+
+def parse_records(
+    raw_log_path: str,
+    workers: int = 1,
+    pool: Optional[_Workers] = None,
+    correlating: bool = True,
+    reads: bool = False,
+) -> tuple:
+    """Phase A over the whole log, in `workers` sandbox shards from `pool` when there are several.
+
+    Returns `(FoldShards, counts, events)`; one shard not `correlating` carries no durations.
+    `reads` (UX-1440) has each shard take the jobserver's reads in phase A; they are `FoldShards.reads`.
+    """
+    if workers <= 1 or pool is None:
+        return _one_shard(raw_log_path, correlating, reads)
+    started = [pool.start("reads" if reads else "fold", shard, workers) for shard in range(workers)]
+    if all(job is None for job in started):  # every launch refused: one pass, not one per shard
+        progress.part_note(workers=1)  # one in-process pass is what ran
+        return _one_shard(raw_log_path, correlating, reads)
+    tick = progress.ticker("parsing trace shards", total=workers)
+    shards, durations, counts, parsed, sizes = [], _SandboxDurations(), {"fork_only": 0, "unmatched": 0}, 0, []
+    extras, ran = [], 0
+    for done, (shard, job) in enumerate(zip(range(workers), started), 1):
+        result, local = pool.parsed(job), None
+        ran += result is not None
+        if result is None:
+            job, local = None, _FoldShard(raw_log_path, shard, workers, reads=reads)
+            result = local.parse()
+        part_durations, part_counts, part_parsed, size, *extra = result
+        extras.append(extra)
+        tick.step(done)
+        sizes.append(size)
+        shards.append((shard, job, local))
+        durations.merge(part_durations)
+        for key in counts:
+            counts[key] += part_counts[key]
+        parsed += part_parsed
+    tick.done()
+    # The workers that parsed, as `fold` counts them; a refused or failed shard was this process's.
+    progress.part_note(workers=max(1, ran), shard_records_max_share=round(max(sizes) / max(sum(sizes), 1), 4))
+    return FoldShards(raw_log_path, shards, durations, pool, extras), counts, parsed
+
+
+def _one_shard(raw_log_path: str, correlating: bool, reads: bool = False) -> tuple:
+    local = _FoldShard(raw_log_path, join=correlating, reads=reads)
+    durations, counts, parsed, _size, *extra = local.parse()
+    return FoldShards(raw_log_path, [(0, None, local)], durations, extras=[extra]), counts, parsed
+
+
+def _correlates(invocation_log_path: Optional[str], plane1_log_path: Optional[str]) -> bool:
+    """UX-64: whether the report correlates sandboxes, and so reads their durations."""
+    return bool(invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path)
+
+
+def stream_records(events, counts: Optional[dict[str, int]] = None, positions: Optional[array.array] = None):
     """`pair_events`, as the single pass it can be.
 
     Yields each record when its END arrives, then the open ones - so a
@@ -3728,11 +4706,16 @@ def stream_records(events, counts: Optional[dict[str, int]] = None):
             # this corpus, which is the kind of threshold this codebase
             # does not add.
             if pending and pending[-1].get("ppid") != ev.get("ppid"):
+                if positions is not None:
+                    positions.append(ev["_at"])
                 yield _open_record(pending[0], pending[-1], len(pending), "end-lost-pid-reused", bound_ts=ev["ts"])
                 pending.clear()
             pending.append(ev)
         elif ev["event"] == "END":
-            pending = open_by_key.get(key)
+            reaped = ev.get("src") == _REAP_SRC
+            pending = open_by_key.get(key[:2] + ("hook",) if reaped else key)
+            if reaped and not (pending and pending[-1].get("ppid") == ev.get("ppid")):
+                continue  # UX-1658: its own END came first, or the pid is another's (its parent is not this reaper)
             if not pending:
                 # UX-123: an exit for a pid that never exec'd - a
                 # fork-without-exec child, whose recorded cmdline is its
@@ -3793,6 +4776,8 @@ def stream_records(events, counts: Optional[dict[str, int]] = None):
                 # on it, and every consumer that reports coverage needs
                 # to know which stream a process came from.
                 "src": start_ev.get("src", "hook"),
+                **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
+                **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
             }
             # UX-45: real CPU time, from the END event's own getrusage.
             # Absent for a trace captured with a pre-UX-45 hook, and the
@@ -3812,17 +4797,14 @@ def stream_records(events, counts: Optional[dict[str, int]] = None):
             # the hook predates them, because a build that touched no
             # disk and a capture that could not look are different
             # claims.
-            for _field in _PRESSURE_FIELDS:
-                if _field in ev:
-                    record[_field] = ev[_field]
-            # UX-106: only the spine has this - the hook's destructor
-            # runs before the process has a status, and not at all when
-            # it is killed.
-            if "exit_status" in ev:
-                record["exit_status"] = ev["exit_status"]
+            _end_fields(record, ev)
+            if positions is not None:
+                positions.append(ev["_at"])
             yield record
     for pending in open_by_key.values():
         for start_ev in pending:
+            if positions is not None:
+                positions.append(_OPEN_AT + start_ev["_at"])
             yield _open_record(start_ev, start_ev, 1)
     pair_tick.done()
 
@@ -3854,6 +4836,8 @@ def _open_record(
         "exec_chain": exec_chain,
         # The instant the pid's next holder started: the old process was gone by then.
         **({"end_bound_ts": bound_ts} if bound_ts is not None else {}),
+        **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
+        **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
     }
 
 
@@ -3962,6 +4946,18 @@ def _merge_plan(count, start_of, is_spine, key_of):
     return sorted(plan, key=lambda pair: start_of(pair[0]))
 
 
+def _join_argv(entry: dict, hook: dict) -> None:
+    """UX-1573: spine.c cuts a cmdline at 4095 bytes unmarked; the hook's whole argv keys the input, its cut flag rides."""
+    if hook.get("argv_cut"):
+        entry["argv_cut"] = True
+        return
+    ours, theirs = hook.get("cmd"), entry.get("cmd")
+    if hook.get("argv_words"):  # UX-1771: the spine's cmdline is space-joined too
+        entry["argv_words"], entry["cmd"] = hook["argv_words"], ours
+    elif isinstance(ours, str) and isinstance(theirs, str) and len(ours) > len(theirs):
+        entry["cmd"] = ours
+
+
 def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict:
     """One `_merge_plan` pair joined into `entry`, in place."""
     if plan_partner == _HOOK_LEFT:
@@ -3982,6 +4978,7 @@ def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict
                 entry[field] = partner[field]
         if "max_rss_kb" in partner:
             entry["hook_max_rss_kb"] = partner["max_rss_kb"]
+        _join_argv(entry, partner)
         # UX-53's free test: the same CPU time measured by two
         # mechanisms - `getrusage` at exit against `/proc/<pid>/stat`
         # read at the exit-stop. Kept as evidence rather than
@@ -4038,13 +5035,56 @@ class PackedRecords:
         self._start = array.array("d")
         self._spine = bytearray()
         self._strings: dict = {}
+        self._specs: list = []  # UX-1432: (keys, codes) per shape, which a pickle can carry
+        self._seq: Optional[array.array] = None
+        self._kind: Optional[bytearray] = None  # UX-1436: set once joined, 0 spine-led and 1 hook-left
 
     @classmethod
-    def of(cls, records) -> "PackedRecords":
+    def of(cls, records, positions: Optional[array.array] = None) -> "PackedRecords":
+        """`positions` (UX-1432): each record's place in the log, the tie-break after `start_ts`."""
         packed = cls()
         for record in records:
             packed.append(record)
+        if positions is not None:
+            if len(positions) != len(packed):
+                raise ValueError(f"{len(positions)} positions for {len(packed)} records")
+            packed._seq = positions
         return packed
+
+    def __getstate__(self):
+        state = dict(self.__dict__)
+        del state["_shapes"]
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        specs, self._shapes, self._specs = self._specs, [], []
+        for keys, codes in specs:
+            self._build_shape(keys, codes)
+
+    def extend(self, other: "PackedRecords") -> None:
+        """UX-1432: append another store's records, its shapes mapped onto this one's."""
+        known = {spec: index for index, spec in enumerate(self._specs)}
+        remap = []
+        for keys, codes in other._specs:
+            if (keys, codes) not in known:
+                known[(keys, codes)] = len(self._specs)
+                self._build_shape(keys, codes)
+            remap.append(known[(keys, codes)])
+        ours = len(self)
+        self._shape.extend(remap[index] for index in other._shape)
+        base = len(self._numbers)
+        self._number_at.extend(at + base for at in other._number_at)
+        self._numbers += other._numbers
+        base = len(self._objects)
+        self._object_at.extend(at + base for at in other._object_at)
+        self._objects += other._objects
+        self._start.extend(other._start)
+        self._spine += other._spine
+        if self._seq is not None or other._seq is not None:
+            seq = self._seq if self._seq is not None else array.array("Q", range(ours))
+            seq.extend(other._seq if other._seq is not None else range(ours, ours + len(other)))
+            self._seq = seq
 
     def __len__(self):
         return len(self._shape)
@@ -4060,6 +5100,13 @@ class PackedRecords:
             if code == "q" and not -(1 << 63) <= value < 1 << 63:
                 code = "o"
             codes.append(code)
+        index = self._build_shape(signature[0], "".join(codes))
+        if cached:
+            self._shape_ids[signature] = index
+        return index
+
+    def _build_shape(self, keys: tuple, codes: str) -> int:
+        self._specs.append((keys, codes))
         numeric = [i for i, code in enumerate(codes) if code in "dq?"]
         held = [i for i, code in enumerate(codes) if code == "o"]
         # Where each value sits in `numbers + objects + (None,)`.
@@ -4073,7 +5120,7 @@ class PackedRecords:
         ]
         self._shapes.append(
             (
-                signature[0],
+                keys,
                 struct.Struct("<" + "".join(codes[i] for i in numeric)),
                 _picker(numeric),
                 _picker(held),
@@ -4081,8 +5128,6 @@ class PackedRecords:
                 _picker(source),
             )
         )
-        if cached:
-            self._shape_ids[signature] = len(self._shapes) - 1
         return len(self._shapes) - 1
 
     def append(self, record: dict) -> None:
@@ -4112,22 +5157,53 @@ class PackedRecords:
     def merged(self):
         """The records in `merge_record_streams`' order, joined, each a
         fresh dict."""
-        order = array.array("Q", sorted(range(len(self)), key=self._start.__getitem__))
+        if self._kind is None:
+            for entry, _kind, _seq in self._planned():
+                yield entry
+            return
+        for index in range(len(self)):
+            yield self.record(index)
+
+    def order_key(self, index: int) -> int:
+        """UX-1439: joined entry `index`'s `(start_ts, kind, seq)` as one int, ordered as the tuple is."""
+        bits = struct.unpack("<q", struct.pack("<d", self._start[index]))[0]
+        bits = bits ^ 0x7FFFFFFFFFFFFFFF if bits < 0 else bits  # a negative double's magnitude bits count down
+        kind, seq = self._kind or b"", self._seq or ()  # set once joined
+        return ((bits + (1 << 63)) << 64) | (kind[index] << 63) | seq[index]
+
+    def joined(self, durations: Optional["_SandboxDurations"] = None) -> "PackedRecords":
+        """UX-1436: the merge plan run here, its entries packed in merged order with each one's key
+        `(start_ts, kind, seq)`, and added to `durations`."""
+        out = PackedRecords()
+        out._seq, out._kind = array.array("Q"), bytearray()
+        for entry, kind, seq in self._planned():
+            if durations is not None:
+                durations.add(entry)
+            out.append(entry)
+            out._kind.append(kind)
+            out._seq.append(seq)
+        return out
+
+    def _planned(self):
+        """`(entry, kind, seq)` in merged order: kind 0 spine-led, 1 hook-left, as `_merge_plan` sorts an equal start."""
+        order = array.array(
+            "Q", range(len(self)) if self._seq is None else sorted(range(len(self)), key=self._seq.__getitem__)
+        )
+        order = array.array("Q", sorted(order, key=self._start.__getitem__))
         plan = _merge_plan(
             len(order),
             lambda i: self._start[order[i]],
             lambda i: self._spine[order[i]] == 1,
             lambda i: (lambda r: (r.get("invocation"), r["pid"]))(self.record(order[i])),
         )
-        if plan is None:
-            for index in order:
-                entry = self.record(index)
-                entry.setdefault("coverage", COVERAGE_HOOK_ONLY)
-                yield entry
-            return
-        for i, partner in plan:
+        seq = self._seq
+        for i, partner in plan if plan is not None else ((i, _HOOK_LEFT) for i in range(len(order))):
             entry = self.record(order[i])
-            yield _join_entry(entry, None if partner < 0 else self.record(order[partner]), partner)
+            if plan is None:
+                entry.setdefault("coverage", COVERAGE_HOOK_ONLY)
+            else:
+                entry = _join_entry(entry, None if partner < 0 else self.record(order[partner]), partner)
+            yield entry, partner == _HOOK_LEFT, order[i] if seq is None else seq[order[i]]
 
 
 # UX-37: findings below this much recoverable wall-clock are omitted
@@ -4189,12 +5265,14 @@ def _is_element_build_driver(cmd: str) -> bool:
     """
     if "--build" in cmd:
         return True
-    return any(os.path.basename(token) in _BUILD_DRIVER_BINARIES for token in cmd.split())
+    if "make" not in cmd and "ninja" not in cmd:  # every driver name holds one of the two
+        return False
+    return any(token.rpartition("/")[2] in _BUILD_DRIVER_BINARIES for token in cmd.split())
 
 
 def _binary_name(cmd: str) -> str:
     first = cmd.split(" ", 1)[0] if cmd else ""
-    return os.path.basename(first) if first else "(unknown)"
+    return first.rpartition("/")[2] if first else "(unknown)"
 
 
 # UX-23: real, confirmed sources of spurious per-element/per-invocation
@@ -4245,7 +5323,32 @@ def normalize_cmd_signature(cmd: str) -> str:
     return normalized
 
 
-def _is_element_command_block(record: dict) -> bool:
+def _split_binary(cmd: str) -> tuple[str, str]:
+    """`(_binary_name(cmd), the binary-cost key)`: one split, two spellings of an empty name."""
+    first = cmd.split(" ", 1)[0] if cmd else ""
+    tail = first.rpartition("/")[2]
+    return (tail if first else "(unknown)"), (tail or "unknown")
+
+
+class _CommandFacts:
+    """`UX-1437`: what the fold reads off one record's command line, derived once and handed to each accumulator."""
+
+    __slots__ = ("cmd", "binary", "cost_binary", "_signature")
+
+    def __init__(self, cmd: str):
+        self.cmd = cmd
+        self.binary, self.cost_binary = _split_binary(cmd or "")
+        self._signature: Optional[str] = None
+
+    @property
+    def signature(self) -> str:
+        """`normalize_cmd_signature(cmd)`, on first read: most records reach no signature."""
+        if self._signature is None:
+            self._signature = normalize_cmd_signature(self.cmd)
+        return self._signature
+
+
+def _is_element_command_block(record: dict, binary: Optional[str] = None) -> bool:
     """True if this process is the sandbox's own top-level command -
     the element's `configure-commands`/`build-commands` block (`UX-73`).
 
@@ -4286,7 +5389,9 @@ def _is_element_command_block(record: dict) -> bool:
     """
     if record.get("ppid") == 1 and record.get("pid") == 2:
         return True
-    return record.get("ppid") == 2 and _binary_name(record.get("cmd") or "") in _SHELL_BINARIES
+    if record.get("ppid") != 2:
+        return False
+    return (_binary_name(record.get("cmd") or "") if binary is None else binary) in _SHELL_BINARIES
 
 
 def _is_element_name(name: Optional[str]) -> bool:
@@ -4336,6 +5441,30 @@ def detect_redundant_operations(records: list[dict]) -> tuple[list[dict], dict]:
     return state.finish()
 
 
+def _ns(seconds: float) -> int:
+    """UX-1439: a duration as whole nanoseconds - the hook's stamps carry nine decimals - so a sum is exact in any order."""
+    return round(seconds * 1e9)
+
+
+def _absorb_first(first: dict, other: dict) -> None:
+    """UX-1439: per map key, the earlier of two shards' first-seen keys."""
+    for key, at in other.items():
+        mine = first.get(key)
+        if mine is None or at < mine:
+            first[key] = at
+
+
+def _first_seen(mapping: dict, first: dict) -> dict:
+    """`mapping` in the order one fold over every record meets its keys: by each key's first-seen key."""
+    return {key: mapping[key] for key in sorted(mapping, key=first.__getitem__)}
+
+
+def _rekey(first: dict, key_of) -> None:
+    """A shard's first-seen record indices as global order keys (`PackedRecords.order_key`)."""
+    for key, at in first.items():
+        first[key] = key_of(at)
+
+
 class _RedundantOperations:
     """`detect_redundant_operations`, one record at a time.
 
@@ -4344,25 +5473,28 @@ class _RedundantOperations:
     command line seen under it - all of which fold. The occurrences
     themselves were only ever read for those four things, and a real
     build has orders of magnitude fewer distinct signatures than
-    processes.
+    processes. `UX-1439`: durations in integer nanoseconds, each first
+    sighting's record index kept, so shards merge to the one-fold result.
     """
 
-    def __init__(self):
-        self.by_signature: dict[str, dict] = {}
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
+        self.by_signature: dict[str, list] = {}
         # Signatures seen under a non-element bucket, so a finding that
         # disappears for lack of a *second* resolved element can be
         # counted rather than silently dropped.
         self.unresolved_signatures: dict[str, set] = defaultdict(set)
         self.excluded_command_blocks = 0
 
-    def add(self, r):
+    def add(self, r, facts: Optional[_CommandFacts] = None):
         if r["open"] or r["element"] == "unknown":
             return
-        if _is_element_command_block(r):
+        facts = facts or _CommandFacts(r["cmd"])
+        if _is_element_command_block(r, facts.binary):
             self.excluded_command_blocks += 1
             return
         if not _is_element_name(r["element"]):
-            self.unresolved_signatures[normalize_cmd_signature(r["cmd"])].add(r["element"])
+            self.unresolved_signatures[facts.signature].add(r["element"])
             return
         if _is_element_build_driver(r["cmd"]):
             # UX-37: every element runs `make -f Makefile -jN` and
@@ -4377,19 +5509,51 @@ class _RedundantOperations:
             # really do repeat the same work per element, and are what
             # UX-23 was built to find.
             return
-        signature = normalize_cmd_signature(r["cmd"])
+        signature = facts.signature
         entry = self.by_signature.get(signature)
         if entry is None:
-            # A four-slot list, not a dict of four keys. Most signatures
+            # A list, not a dict of named keys. Most signatures
             # on a real capture occur once - a compile of one file -
             # and a per-signature dict costs several times what the
             # record it replaced did, which turns a memory fix into a
             # memory regression at the scale this item is about.
-            entry = self.by_signature[signature] = [0, 0.0, r["cmd"], {}]
+            # [count, ns, first cmd, {element: ns}, {element: first index}, first index]
+            entry = self.by_signature[signature] = [0, 0, r["cmd"], {}, {}, self.clock[0]]
+        ns = _ns(r["duration_s"])
         entry[0] += 1
-        entry[1] += r["duration_s"]
+        entry[1] += ns
+        element = r["element"]
         per_element = entry[3]
-        per_element[r["element"]] = per_element.get(r["element"], 0.0) + r["duration_s"]
+        if element not in per_element:
+            per_element[element] = 0
+            entry[4][element] = self.clock[0]
+        per_element[element] += ns
+
+    def rekey(self, key_of) -> None:
+        for entry in self.by_signature.values():
+            entry[5] = key_of(entry[5])
+            _rekey(entry[4], key_of)
+
+    def absorb(self, other: "_RedundantOperations") -> None:
+        for signature, theirs in other.by_signature.items():
+            entry = self.by_signature.get(signature)
+            if entry is None:
+                self.by_signature[signature] = theirs
+                continue
+            entry[0] += theirs[0]
+            entry[1] += theirs[1]
+            if theirs[5] < entry[5]:
+                entry[2], entry[5] = theirs[2], theirs[5]
+            per_element = entry[3]
+            for element, ns in theirs[3].items():
+                per_element[element] = per_element.get(element, 0) + ns
+            _absorb_first(entry[4], theirs[4])
+        for signature, buckets in other.unresolved_signatures.items():
+            self.unresolved_signatures[signature] |= buckets
+        self.excluded_command_blocks += other.excluded_command_blocks
+
+    def reorder(self) -> None:
+        self.by_signature = dict(sorted(self.by_signature.items(), key=lambda kv: kv[1][5]))
 
     def finish(self):
         by_signature = self.by_signature
@@ -4398,7 +5562,7 @@ class _RedundantOperations:
         findings = []
         excluded_unresolved_only = 0
         for signature, occurrence in by_signature.items():
-            count, total_duration_s, example_cmd, per_element_duration = occurrence
+            count, total_ns, example_cmd, per_element_duration, first_seen, _first = occurrence
             elements = sorted(per_element_duration)
             if len(elements) < 2:
                 # UX-73: it would have been a finding only by counting an
@@ -4415,7 +5579,8 @@ class _RedundantOperations:
             # single worst-affected element paid, not the sum. Both are
             # reported, each labelled for what it is; the sum stays because
             # it is the honest "total machine time spent on this" number.
-            worst_element = max(per_element_duration, key=lambda e: per_element_duration[e])
+            # The largest sum, the first-seen element on a tie.
+            worst_element = min(per_element_duration, key=lambda e: (-per_element_duration[e], first_seen[e]))
             findings.append(
                 {
                     "signature": signature,
@@ -4430,11 +5595,11 @@ class _RedundantOperations:
                     # rather than an addition.
                     "element_count": len(elements),
                     "occurrence_count": count,
-                    "total_duration_s": total_duration_s,
+                    "total_duration_s": total_ns / 1e9,
                     # UX-37: an upper bound on recoverable wall-clock, not a
                     # promise - sharing this work would still cost whatever the
                     # shared version costs, and these elements overlapped.
-                    "max_element_duration_s": per_element_duration[worst_element],
+                    "max_element_duration_s": per_element_duration[worst_element] / 1e9,
                     "worst_element": worst_element,
                     "example_cmd": example_cmd,
                 }
@@ -4562,6 +5727,7 @@ ORCHESTRATION_BINARIES = frozenset(
         "cc",
         "c++",
         "clang-wrapper",  # compiler *drivers* - they exec cc1/as/ld
+        "bga-token",  # UX-1654: the DTLTO distributor; the backends it starts are the work
     }
 )
 
@@ -4571,9 +5737,12 @@ ORCHESTRATION_BINARIES = frozenset(
 _REQUESTED_JOBS_RE = re.compile(r"(?:^|\s)-j\s*(\d+)(?:\s|$)")
 
 
+_LLD_RE = re.compile(r"(?:ld\.)?lld(?:-\d+)?")
+
+
 def classify_binary(name: str) -> str:
-    """One of "work", "orchestration", "unclassified" - see WORK_BINARIES."""
-    if name in WORK_BINARIES:
+    """One of "work", "orchestration", "unclassified" - see WORK_BINARIES; `lld`, `ld.lld-17` are work too."""
+    if name in WORK_BINARIES or _LLD_RE.fullmatch(name):
         return "work"
     if name in ORCHESTRATION_BINARIES:
         return "orchestration"
@@ -4603,7 +5772,7 @@ def _concurrency_profile(intervals: list[tuple[float, float]]) -> dict:
         "peak": peak,
         "mean": (area / span) if span > 0 else 0.0,
         "span_s": span,
-        "total_lifetime_s": sum(e - s for s, e in intervals),
+        "total_lifetime_s": math.fsum(e - s for s, e in intervals),
     }
 
 
@@ -4617,10 +5786,16 @@ SERIAL_CORES_LINE = 1.25
 SERIAL_MIN_COVERAGE = 0.5
 # UX-1358: a low window is serial only with at least this many host cores idle beside it - else contended.
 SERIAL_IDLE_CORES = 1.0
-# UX-1397: the reference rate starved time is read against - a duration-weighted quantile of the free-core windows, so
-# one spike is not the rate - and the free-core seconds it needs before it is a reference at all.
+# UX-1397, UX-1571: the reference rate starved time is read against - a duration-weighted quantile of the sampled time
+# no other element was building in, so one spike is not the rate - and the seconds of it needed before it is a reference.
 STARVED_REFERENCE_QUANTILE = 0.75
 STARVED_MIN_FREE_S = 30.0
+# UX-1571 review: a window is starved only when other work held the cores it lacked - at least this many, and at
+# least this share of its gap to the reference; an element that left cores idle starved itself.
+STARVED_TAKEN_FLOOR = 0.5
+STARVED_TAKEN_SHARE = 0.5
+# UX-1571 review: how the reference was taken, published so a reader words a report from before it the old way.
+STARVED_REFERENCE_KIND = "sibling_free"
 # UX-1397 review: how many other elements a starved stretch names, the ones overlapping it longest.
 STARVED_SIBLINGS_SHOWN = 3
 
@@ -4643,12 +5818,13 @@ def _covered(stretches: list[tuple[float, float]]):
 def _serial_owners(stretches, candidates) -> list[dict]:
     """Wall seconds each command signature was alive inside the serial stretches, most first."""
     covered = _covered(stretches)
-    by_signature: dict[str, float] = {}
+    by_signature: dict[str, list[float]] = {}
     for start, end, signature in candidates:
         seconds = covered(end) - covered(start)
         if seconds > 0:
-            by_signature[signature] = by_signature.get(signature, 0.0) + seconds
-    ranked = sorted(by_signature.items(), key=lambda kv: (-kv[1], kv[0]))[:SERIAL_OWNERS_SHOWN]
+            by_signature.setdefault(signature, []).append(seconds)
+    summed = ((signature, math.fsum(seconds)) for signature, seconds in by_signature.items())
+    ranked = sorted(summed, key=lambda kv: (-kv[1], kv[0]))[:SERIAL_OWNERS_SHOWN]
     return [{"signature": signature, "wall_s": seconds} for signature, seconds in ranked]
 
 
@@ -4659,7 +5835,7 @@ def _sampled_serial(windows, lo: float, hi: float) -> tuple[float, float, list[t
     is contended: the element may have been runnable on more cores than it got, so it is neither serial nor not.
     """
     sampled, contended, stretches = 0.0, 0.0, []
-    for a, b, cores, idle in windows or ():
+    for a, b, cores, idle, *_ in windows or ():
         a, b = max(a, lo), min(b, hi)
         if b <= a:
             continue
@@ -4676,11 +5852,78 @@ def _sampled_serial(windows, lo: float, hi: float) -> tuple[float, float, list[t
     return sampled, contended, stretches
 
 
-def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dict:
-    """UX-1358: sampled serial time, its coverage, and observed process concurrency named apart from it."""
+def _innermost_jobs_one(invocations) -> list[tuple[float, float, int]]:
+    """UX-1577 review: the sorted, disjoint stretches in which the innermost live make/ninja `-jN` - the latest
+    started of those alive, `(start, end, N, row)` - asked for one job, each with that invocation's row; a `-j8`
+    sub-make under a `-j1` owns its time. A tie goes to the one ending first, then to the wider: the -j1 claim is
+    never made on a tie."""
+    order = sorted(invocations)
+    times = sorted({t for start, end, *_ in order for t in (start, end)})
+    live: list[tuple[float, float, int, int]] = []
+    out: list[tuple[float, float, int]] = []
+    nxt = 0
+    for t0, t1 in zip(times, times[1:]):
+        while nxt < len(order) and order[nxt][0] <= t0:
+            start, end, jobs, row = order[nxt]
+            heapq.heappush(live, (-start, end, -jobs, row))
+            nxt += 1
+        while live and live[0][1] <= t0:
+            heapq.heappop(live)
+        if not live or live[0][2] != -1:
+            continue
+        if out and out[-1][1] == t0 and out[-1][2] == live[0][3]:
+            out[-1] = (out[-1][0], t1, live[0][3])
+        else:
+            out.append((t0, t1, live[0][3]))
+    return out
+
+
+def _parent_rows(starts, ends, pids, ppids, boxes) -> list[int]:
+    """Each process row's parent row - the instance of `(sandbox, ppid)` started last at or before it and still alive
+    then - or -1 when the record carries no such parent."""
+    instances: dict[tuple[int, int], list[tuple[float, int]]] = {}
+    for row, (start, pid, box) in enumerate(zip(starts, pids, boxes)):
+        instances.setdefault((box, pid), []).append((start, row))
+    for found in instances.values():
+        found.sort()
+    parents = []
+    for start, ppid, box in zip(starts, ppids, boxes):
+        found = instances.get((box, ppid), ())
+        at = bisect.bisect_right(found, (start, math.inf)) - 1
+        parents.append(found[at][1] if at >= 0 and ends[found[at][1]] >= start else -1)
+    return parents
+
+
+def _jobs_one_held(invocations, owners, parents) -> list[tuple[float, float]]:
+    """UX-1577, Codex on #366: the sorted, disjoint stretches in which the innermost live `-jN` is a `-j1` and an owner
+    descending from that invocation through `parents` is alive; an owner of unknown ancestry descends from none."""
+    if not any(jobs == 1 for _, _, jobs, _ in invocations):
+        return []
+    held: dict[int, list[tuple[float, float]]] = {}
+    for start, end, row in owners:
+        current = parents[row]
+        for _ in range(_ANCESTOR_DEPTH):
+            if current < 0:
+                break
+            held.setdefault(current, []).append((start, end))
+            current = parents[current]
+    out = []
+    for t0, t1, row in _innermost_jobs_one(invocations):
+        reach = t0
+        for a, b in sorted(held.get(row, ())):
+            a, b = max(a, reach), min(b, t1)
+            if b > a:
+                out.append((a, b))
+                reach = b
+    return out
+
+
+def _serial_fields(windows, span: tuple[float, float], processes, owners, jobs_one=()) -> dict:
+    """UX-1358: sampled serial time, its coverage, and observed process concurrency named apart from it; UX-1577: the
+    part of it inside `jobs_one`, `_jobs_one_held`'s stretches."""
     lo, hi = span
     width = hi - lo
-    lifetime = sum(end - start for start, end in processes)
+    lifetime = math.fsum(end - start for start, end in processes)
     sampled, contended, stretches = _sampled_serial(windows, lo, hi)
     fields = {
         "element_span_s": width,
@@ -4694,6 +5937,7 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
         "serial_unknown": None,
         "serial_owners": [],
         "observed_process_concurrency_in_serial": None,
+        "serial_wall_under_jobs_one_s": None,
     }
     if sampled <= 0:
         fields["serial_unknown"] = "no CPU samples for this element"
@@ -4706,12 +5950,13 @@ def _serial_fields(windows, span: tuple[float, float], processes, owners) -> dic
         return fields
     serial_s = sum(b - a for a, b in stretches)
     covered = _covered(stretches)
-    in_serial = sum(covered(end) - covered(start) for start, end in processes)
+    in_serial = math.fsum(covered(end) - covered(start) for start, end in processes)
     fields.update(
         serial_wall_s=serial_s,
         serial_share=serial_s / (sampled - contended),
         serial_owners=_serial_owners(stretches, owners),
         observed_process_concurrency_in_serial=(in_serial / serial_s) if serial_s > 0 else None,
+        serial_wall_under_jobs_one_s=math.fsum(covered(b) - covered(a) for a, b in jobs_one),
     )
     return fields
 
@@ -4736,28 +5981,42 @@ def _union_s(cuts: list[tuple[float, float]]) -> float:
 
 
 class _Runs:
-    """`(start, end, element)` runs sorted by start."""
+    """`(start, end, element)` runs sorted by start, and per power-of-two length class (UX-1571 review) so a query
+    starts at the first run of each class that can still reach its earliest window, not at the trace's first run."""
 
     def __init__(self, runs):
         self.runs = sorted(runs)
+        classes: dict[int, list] = {}
+        for run in self.runs:
+            classes.setdefault(math.frexp(run[1] - run[0])[1], []).append(run)
+        # A run of class `e` is shorter than 2**e, so one starting before `t - 2**e` ends before `t`.
+        self.classes = [(2.0**e, rows, [row[0] for row in rows]) for e, rows in sorted(classes.items())]
 
     def beside_each(self, element: str, windows) -> tuple[list[list[tuple[float, float, str]]], int]:
         """Per window, in `windows`' order, the other elements' runs overlapping it, and the runs visited to find them.
 
-        One sweep: a run joins once its start passes and leaves once a later-starting window starts after its end."""
+        One sweep per length class: a run joins once its start passes and leaves once a later-starting window starts
+        after its end."""
         order = sorted(range(len(windows)), key=lambda i: windows[i][0])
         found: list[list] = [[] for _ in windows]
-        live: list = []
-        nxt, visits = 0, 0
-        for i in order:
-            a, b = windows[i][0], windows[i][1]
-            while nxt < len(self.runs) and self.runs[nxt][0] < b:
-                if self.runs[nxt][2] != element and self.runs[nxt][1] > a:
-                    live.append(self.runs[nxt])
-                nxt, visits = nxt + 1, visits + 1
-            visits += len(live)
-            live = [run for run in live if run[1] > a]
-            found[i] = [run for run in live if run[0] < b]
+        visits = 0
+        if not order:
+            return found, visits
+        first = windows[order[0]][0]
+        for reach, runs, starts in self.classes:
+            live: list = []
+            nxt = bisect.bisect_left(starts, first - reach)
+            for i in order:
+                a, b = windows[i][0], windows[i][1]
+                while nxt < len(runs) and runs[nxt][0] < b:
+                    if runs[nxt][2] != element and runs[nxt][1] > a:
+                        live.append(runs[nxt])
+                    nxt, visits = nxt + 1, visits + 1
+                visits += len(live)
+                live = [run for run in live if run[1] > a]
+                found[i].extend(run for run in live if run[0] < b)
+        for near in found:
+            near.sort()
         return found, visits
 
 
@@ -4781,29 +6040,13 @@ class _ActiveIntervals:
 
 
 def _starved_by_siblings(
-    starved: list[tuple[float, float, float]],
-    others: Optional[Callable[[], _ActiveIntervals]],
-    element: str,
-    reference: float,
+    starved: list[tuple[float, float, float]], active: _ActiveIntervals, element: str, reference: float
 ) -> dict:
     """UX-1397 review: of the starved windows `(t0, t1, cores)`, the part another element was certainly building in, and
-    whose; the part only possibly so is unattributed, and the rest is load outside the build.
-
-    `others` None (no intervals) is a cause unknown: the sibling fields stay None, never read as no sibling. It is
-    called only when a window is starved, so a report with none never builds the index."""
-    fields = {
-        "starved_sibling_wall_s": None,
-        "starved_sibling_lost_s": None,
-        "starved_siblings": [],
-        "starved_unattributed_wall_s": None,
-        "starved_unattributed_lost_s": None,
-    }
-    if others is None:
-        return fields
+    whose; the part only possibly so is unattributed, and the rest is load outside the build."""
     wall, lost, unattributed, unattributed_lost, by_name = 0.0, 0.0, 0.0, 0.0, {}
     certain, maybe = [], []
     if starved:
-        active = others()
         certain, maybe = active.certain.beside_each(element, starved)[0], active.maybe.beside_each(element, starved)[0]
     for (a, b, cores), near, near_maybe in zip(starved, certain, maybe):
         cuts = [(max(a, s), min(b, e), name) for s, e, name in near]
@@ -4826,12 +6069,35 @@ def _starved_by_siblings(
     }
 
 
+def _absent_s(windows, element: str, active: _ActiveIntervals) -> list[float]:
+    """Per window `(t0, t1, ...)`, its seconds in which every other element was certainly absent."""
+    certain = active.certain.beside_each(element, windows)[0]
+    maybe = active.maybe.beside_each(element, windows)[0]
+    return [
+        b - a - _union_s([(max(a, s), min(b, e)) for s, e, _ in (*near, *near_maybe)])
+        for (a, b, *_), near, near_maybe in zip(windows, certain, maybe)
+    ]
+
+
+def _taken(cores: float, idle: Optional[float], host: Optional[float], reference: float) -> bool:
+    """UX-1571 review: other work held the cores a window below `reference` lacked; unsampled idle or host, never."""
+    if idle is None or host is None:
+        return False
+    return host - idle - cores >= max(STARVED_TAKEN_FLOOR, STARVED_TAKEN_SHARE * (reference - cores))
+
+
 def _starved_fields(windows, span: tuple[float, float], element: str, others=None) -> dict:
-    """UX-1397: sampled wall on a host with no core idle below the element's own free-core rate, its cost, and the part
-    of it another element of the trace (`others`: a callable for its `_ActiveIntervals`) was certainly building beside it."""
+    """UX-1397: sampled wall below the element's own rate with no other element building while other work held the
+    cores it lacked, its cost, and the part another element of the trace (`others`: a callable for its
+    `_ActiveIntervals`) was certainly building beside it. UX-1571: the rate is read whatever the host idle."""
     lo, hi = span
-    clipped = [(max(a, lo), min(b, hi), cores, idle) for a, b, cores, idle in windows or () if min(b, hi) > max(a, lo)]
+    clipped = [
+        (max(a, lo), min(b, hi), cores, idle, rest[0] if rest else None)
+        for a, b, cores, idle, *rest in windows or ()
+        if min(b, hi) > max(a, lo)
+    ]
     fields = {
+        "uncontended_reference": STARVED_REFERENCE_KIND,
         "uncontended_cores": None,
         "starved_wall_s": None,
         "starved_lost_s": None,
@@ -4844,24 +6110,28 @@ def _starved_fields(windows, span: tuple[float, float], element: str, others=Non
     }
     if not clipped:
         return fields | {"starved_unknown": "no CPU samples for this element"}
-    free = sorted((cores, b - a) for a, b, cores, idle in clipped if idle is not None and idle >= SERIAL_IDLE_CORES)
+    if others is None:
+        return fields | {"starved_unknown": "no process intervals to tell when no other element was building"}
+    active = others()
+    absent = _absent_s(clipped, element, active)
+    free = sorted((cores, seconds) for (_, _, cores, *_), seconds in zip(clipped, absent) if seconds > 0)
     free_s = sum(w for _, w in free)
     if free_s < STARVED_MIN_FREE_S:
         return fields | {
-            "starved_unknown": f"{free_s:.0f} s sampled with a host core idle, under the "
+            "starved_unknown": f"{free_s:.0f} s sampled with no other element building, under the "
             f"{STARVED_MIN_FREE_S:.0f} s a reference rate needs"
         }
     reference = _weighted_quantile(free, STARVED_REFERENCE_QUANTILE * free_s)
     starved = [
         (a, b, cores)
-        for a, b, cores, idle in clipped
-        if idle is not None and idle < SERIAL_IDLE_CORES and cores < reference
+        for a, b, cores, idle, host in clipped
+        if cores < reference and _taken(cores, idle, host, reference)
     ]
     return fields | {
         "uncontended_cores": reference,
         "starved_wall_s": sum(b - a for a, b, _ in starved),
         "starved_lost_s": sum((b - a) * (1.0 - cores / reference) for a, b, cores in starved),
-        **_starved_by_siblings(starved, others, element, reference),
+        **_starved_by_siblings(starved, active, element, reference),
     }
 
 
@@ -4878,10 +6148,32 @@ def compute_per_element_parallelism(records: list[dict], cpu_windows: Optional[d
     the same reason `compute_max_concurrency` excludes open ones.
     `cpu_windows` is `element_cpu_windows`' output, the serial fields' input.
     """
-    state = _PerElementParallelism(cpu_windows)
-    for record in records:
+    clock = [0]
+    configure = _ConfigurePhase()
+    state = _PerElementParallelism(cpu_windows, clock, configure)
+    for at, record in enumerate(records):
+        clock[0] = at
+        configure.add(record)
         state.add(record)
     return state.finish()
+
+
+_THINLTO_INDEX = "-fthinlto-index="
+_ANCESTOR_DEPTH = 64  # a DTLTO tree is link -> distributor -> backend; the cap only stops a pid cycle
+# UX-1658: DTLTO names a backend's output `<module>.<task>.<link pid>.native.o` (LLVM 22 `LTO.cpp:2299,2365`).
+_DTLTO_LINK_PID_RE = re.compile(r"\.\d+\.(\d+)\.native\.o(?=\s|$)")
+
+
+def _uncovered(start: float, end: float, busy: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """`[start, end]` minus the union of `busy`, as the intervals left."""
+    left, reach = [], start
+    for a, b in sorted(busy):
+        if a > reach:
+            left.append((reach, min(a, end)))
+        reach = max(reach, b)
+    if reach < end:
+        left.append((reach, end))
+    return left
 
 
 class _PerElementParallelism:
@@ -4895,21 +6187,68 @@ class _PerElementParallelism:
     which is what the list-based version did with its `defaultdict`.
     """
 
-    def __init__(self, cpu_windows: Optional[dict] = None):
+    def __init__(
+        self, cpu_windows: Optional[dict] = None, clock: Optional[list] = None, rows: Optional["_ConfigurePhase"] = None
+    ):
+        self.clock = clock or [0]
+        # UX-1654: the fold's process rows, to find a ThinLTO backend's link; dropped by `resolve`.
+        self.rows = rows
+        self.lld_rows: set[int] = set()
+        self.work_rows, self.work_at = array.array("q"), array.array("q")
+        # Codex on #376: every closed row's start, so a reused pid's parent is the instance alive at a backend's start.
+        self.noted_rows, self.noted_starts = array.array("q"), array.array("d")
+        self.backends: list[tuple[int, float, float, int, str, int]] = []  # the last: the link pid its output names
+        self.reshaped: dict[str, int] = {}
         self.starts: dict[str, array.array] = {}
         self.ends: dict[str, array.array] = {}
         self.unclassified: dict[str, dict[str, int]] = {}
         self.requested: dict[str, Optional[int]] = {}
         # UX-1358: every process's span bounds the element; a non-orchestration one can own a serial stretch.
         self.span: dict[str, list[float]] = {}
-        self.owners: dict[str, list[tuple[float, float, str]]] = {}
+        # UX-1439: columns - starts, ends and an index into `signatures` - so a shard's partial pickles flat.
+        self.owners: dict[str, tuple[array.array, array.array, array.array, array.array]] = {}
+        self.signatures: list[str] = []
+        self.signature_ids: dict[str, int] = {}
         self.processes: dict[str, tuple[array.array, array.array]] = {}
+        # UX-1577: each make/ninja `-jN` invocation's start, end, N and process row; owners carry their row too.
+        self.jobs: dict[str, tuple[array.array, array.array, array.array, array.array]] = {}
+        # Codex on #366: each process row's pid, ppid and sandbox (an index into `sandboxes`), for the -j1 ancestry.
+        self.lineage: dict[str, tuple[array.array, array.array, array.array]] = {}
+        self.sandboxes: list[str] = []
+        self.sandbox_ids: dict[str, int] = {}
         # UX-1397 review 3: `(start, reuse instant or None)` of a process with no observed exit.
         self.unexited: dict[str, list[tuple[float, Optional[float]]]] = {}
         self.latest = float("-inf")
         self.cpu_windows = cpu_windows or {}
+        self.first: dict[str, int] = {}
+        self.unclassified_first: dict[tuple[str, str], int] = {}
 
-    def add(self, r):
+    def _signature_id(self, signature: str) -> int:
+        found = self.signature_ids.get(signature)
+        if found is None:
+            found = self.signature_ids[signature] = len(self.signatures)
+            self.signatures.append(signature)
+        return found
+
+    def _sandbox_id(self, sandbox: str) -> int:
+        found = self.sandbox_ids.get(sandbox)
+        if found is None:
+            found = self.sandbox_ids[sandbox] = len(self.sandboxes)
+            self.sandboxes.append(sandbox)
+        return found
+
+    def _note_process(self, r, element: str) -> int:
+        """The closed process's row: its span, and the pid, ppid and sandbox its -j1 ancestry is read from."""
+        row = len(self.processes[element][0])
+        self.processes[element][0].append(r["start_ts"])
+        self.processes[element][1].append(r["end_ts"])
+        lineage = self.lineage[element]
+        lineage[0].append(r.get("pid", -1))
+        lineage[1].append(-1 if r.get("ppid") is None else r["ppid"])
+        lineage[2].append(self._sandbox_id(r.get("invocation") or element))
+        return row
+
+    def add(self, r, facts: Optional[_CommandFacts] = None):
         if r["open"] or r["end_ts"] is None:
             if r.get("start_ts") is not None:
                 self.unexited.setdefault(r["element"], []).append((r["start_ts"], r.get("end_bound_ts")))
@@ -4922,23 +6261,33 @@ class _PerElementParallelism:
             self.unclassified[element] = {}
             self.requested[element] = None
             self.span[element] = [r["start_ts"], r["end_ts"]]
-            self.owners[element] = []
+            self.owners[element] = (array.array("d"), array.array("d"), array.array("l"), array.array("q"))
             self.processes[element] = (array.array("d"), array.array("d"))
+            self.jobs[element] = (array.array("d"), array.array("d"), array.array("l"), array.array("q"))
+            self.lineage[element] = (array.array("q"), array.array("q"), array.array("l"))
+            self.first[element] = self.clock[0]
         span = self.span[element]
         span[0], span[1] = min(span[0], r["start_ts"]), max(span[1], r["end_ts"])
-        self.processes[element][0].append(r["start_ts"])
-        self.processes[element][1].append(r["end_ts"])
-        name = _binary_name(r["cmd"])
+        row = self._note_process(r, element)
+        facts = facts or _CommandFacts(r["cmd"])
+        name = facts.binary
         kind = classify_binary(name)
+        self._note_thinlto(r, name, kind)
         if kind != "orchestration":
-            signature = sys.intern(normalize_cmd_signature(r["cmd"]).strip()[:_SERIAL_SIGNATURE_CHARS])
-            self.owners[element].append((r["start_ts"], r["end_ts"], signature))
+            owners = self.owners[element]
+            owners[0].append(r["start_ts"])
+            owners[1].append(r["end_ts"])
+            owners[2].append(self._signature_id(facts.signature.strip()[:_SERIAL_SIGNATURE_CHARS]))
+            owners[3].append(row)
         if kind == "work":
             self.starts[element].append(r["start_ts"])
             self.ends[element].append(r["end_ts"])
         elif kind == "unclassified":
             counts = self.unclassified[element]
-            counts[name] = counts.get(name, 0) + 1
+            if name not in counts:
+                counts[name] = 0
+                self.unclassified_first[(element, name)] = self.clock[0]
+            counts[name] += 1
         if name in ("make", "gmake", "ninja"):
             match = _REQUESTED_JOBS_RE.search(r["cmd"])
             if match:
@@ -4946,8 +6295,205 @@ class _PerElementParallelism:
                 # invocations (configure probes, install), and the
                 # real build one is the one that asked for the most.
                 value = int(match.group(1))
+                jobs = self.jobs[element]
+                jobs[0].append(r["start_ts"])
+                jobs[1].append(r["end_ts"])
+                jobs[2].append(value)
+                jobs[3].append(row)
                 current = self.requested[element]
                 self.requested[element] = value if current is None else max(current, value)
+
+    def _note_thinlto(self, r, name: str, kind: str) -> None:
+        """UX-1654: a work process's row and slot, an `ld.lld`'s row, a ThinLTO backend's owner slot - before they land."""
+        if self.rows is None:
+            return
+        element, row = r["element"], self.clock[0]
+        self.noted_rows.append(row)
+        self.noted_starts.append(r["start_ts"])
+        if kind == "work":
+            self.work_rows.append(row)
+            self.work_at.append(len(self.starts[element]))
+        if _LLD_RE.fullmatch(name):
+            self.lld_rows.add(row)
+        elif _THINLTO_INDEX in r["cmd"] and kind != "orchestration":
+            named = _DTLTO_LINK_PID_RE.search(r["cmd"])
+            at = len(self.owners[element][0])
+            self.backends.append((row, r["start_ts"], r["end_ts"], at, element, int(named.group(1)) if named else -1))
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+        _rekey(self.unclassified_first, key_of)
+
+    @staticmethod
+    def _waiting_on(rows, backend, lld: set, work_by_key: dict, parent: dict):
+        """The work slots of every ancestor alive when a ThinLTO backend started, or None with no `ld.lld` among them.
+
+        UX-1658: a chain broken by an unrecorded (static) distributor is walked again from the link its output names."""
+        index = (lld, work_by_key, parent)
+        slots = _PerElementParallelism._walk(rows, backend, index, rows.rows_ppid[backend[0]], named=False)
+        if slots is None and backend[5] >= 0:
+            slots = _PerElementParallelism._walk(rows, backend, index, backend[5], named=True)
+        return slots
+
+    @staticmethod
+    def _walk(rows, backend, index: tuple, current: int, named: bool):
+        """The slots up from `current`, or None with no `ld.lld`; a `named` walk needs `current` a link alive then."""
+        lld, work_by_key, parent = index
+        row, start, _, _, element, _ = backend
+        sandbox = rows.rows_sandbox[row]
+        slots, linked = [], False
+        for _ in range(_ANCESTOR_DEPTH):
+            if current == rows._NO_PARENT:
+                break
+            key = rows._key(sandbox, current)
+            hit = next((w for w in work_by_key.get(key, ()) if w[4] == element and w[1] <= start <= w[2]), None)
+            if hit is None:
+                if named and not slots:
+                    return None  # the named pid is no link alive at the backend's start
+                current = _PerElementParallelism._parent_at(parent, key, start, rows._NO_PARENT)
+                continue
+            if named and not slots and hit[0] not in lld:
+                return None
+            slots.append(hit[3])
+            linked = linked or hit[0] in lld
+            current = rows.rows_ppid[hit[0]]
+        return slots if linked else None
+
+    @staticmethod
+    def _parent_at(parent: dict, key: int, start: float, none: int) -> int:
+        """The ppid of the instance of `key` that started last at or before `start`; the last writer's if none did."""
+        found = parent.get(key)
+        if found is None:
+            return none
+        if isinstance(found, int):
+            return found
+        last, timed = found
+        best = max((t for t in timed if t[0] <= start), default=None)
+        return last if best is None else best[1]
+
+    def resolve(self) -> None:
+        """UX-1654: a DTLTO backend belongs to the `ld.lld` that spawned it, which it is not a separate owner beside.
+
+        The backend's wall is already inside the link's, so its owner entry is dropped (the link's stands) and every
+        work ancestor of it - the link, the clang driver above it - keeps only the stretches with no backend alive.
+        A backend counts from its start: a pid reused later does not start inside the old link. Idempotent."""
+        backends, rows, lld, work_rows, work_at = self.backends, self.rows, self.lld_rows, self.work_rows, self.work_at
+        noted = zip(self.noted_rows, self.noted_starts)
+        self.backends, self.rows, self.lld_rows = [], None, set()
+        self.work_rows, self.work_at = array.array("q"), array.array("q")
+        self.noted_rows, self.noted_starts = array.array("q"), array.array("d")
+        if not (backends and lld and rows):
+            return
+        work_by_key: dict[int, list] = {}
+        for row, at in zip(work_rows, work_at):
+            element = rows.elements[row]
+            entry = (row, self.starts[element][at], self.ends[element][at], at, element)
+            work_by_key.setdefault(rows._key(rows.rows_sandbox[row], rows.rows_pid[row]), []).append(entry)
+        parent: dict = {
+            rows._key(rows.rows_sandbox[i], rows.rows_pid[i]): rows.rows_ppid[i] for i in range(len(rows.rows_pid))
+        }
+        timed: dict[int, list] = {}
+        for row, begun in noted:
+            timed.setdefault(rows._key(rows.rows_sandbox[row], rows.rows_pid[row]), []).append(
+                (begun, rows.rows_ppid[row])
+            )
+        for key, instances in timed.items():
+            if len(instances) > 1:
+                parent[key] = (parent[key], instances)
+        dropped: dict[str, set[int]] = {}
+        covered: dict[str, dict[int, list[tuple[float, float]]]] = {}
+        for backend in backends:
+            slots = self._waiting_on(rows, backend, lld, work_by_key, parent)
+            if slots is None:
+                continue
+            _, start, end, owner_at, element, _ = backend
+            dropped.setdefault(element, set()).add(owner_at)
+            for at in slots:
+                covered.setdefault(element, {}).setdefault(at, []).append((start, end))
+        for element, gone in dropped.items():
+            starts, ends, ids, rows = self.owners[element]
+            keep = [i for i in range(len(starts)) if i not in gone]
+            self.owners[element] = (
+                array.array("d", (starts[i] for i in keep)),
+                array.array("d", (ends[i] for i in keep)),
+                array.array("l", (ids[i] for i in keep)),
+                array.array("q", (rows[i] for i in keep)),
+            )
+        self._split(covered)
+
+    def _split(self, covered: dict) -> None:
+        """Each waiting work interval becomes the stretches with no backend of it alive."""
+        for element, busy in covered.items():
+            starts, ends = array.array("d"), array.array("d")
+            for at, (a, b) in enumerate(zip(self.starts[element], self.ends[element])):
+                for x, y in _uncovered(a, b, busy[at]) if at in busy else [(a, b)]:
+                    starts.append(x)
+                    ends.append(y)
+            self.reshaped[element] = self.reshaped.get(element, 0) + len(starts) - len(self.starts[element])
+            self.starts[element], self.ends[element] = starts, ends
+
+    def absorb(self, other: "_PerElementParallelism") -> None:
+        for element, delta in other.reshaped.items():
+            self.reshaped[element] = self.reshaped.get(element, 0) + delta
+        ids = array.array("l", map(self._signature_id, other.signatures))
+        boxes = array.array("l", map(self._sandbox_id, other.sandboxes))
+        for element in other.starts:
+            theirs = other.owners[element]
+            pids, ppids, their_boxes = other.lineage[element]
+            if element not in self.starts:
+                self.starts[element] = other.starts[element]
+                self.ends[element] = other.ends[element]
+                self.span[element] = other.span[element]
+                self.unclassified[element] = other.unclassified[element]
+                self.requested[element] = other.requested[element]
+                self.processes[element] = other.processes[element]
+                self.jobs[element] = other.jobs[element]
+                self.first[element] = other.first[element]
+                self.owners[element] = (
+                    theirs[0],
+                    theirs[1],
+                    array.array("l", map(ids.__getitem__, theirs[2])),
+                    theirs[3],
+                )
+                self.lineage[element] = (pids, ppids, array.array("l", map(boxes.__getitem__, their_boxes)))
+                continue
+            offset = len(self.processes[element][0])
+            lineage = self.lineage[element]
+            lineage[0].extend(pids)
+            lineage[1].extend(ppids)
+            lineage[2].extend(map(boxes.__getitem__, their_boxes))
+            self.starts[element].extend(other.starts[element])
+            self.ends[element].extend(other.ends[element])
+            span, own = self.span[element], other.span[element]
+            span[0], span[1] = min(span[0], own[0]), max(span[1], own[1])
+            counts = self.unclassified[element]
+            for name, count in other.unclassified[element].items():
+                counts[name] = counts.get(name, 0) + count
+            requested = [value for value in (self.requested[element], other.requested[element]) if value is not None]
+            self.requested[element] = max(requested, default=None)
+            for column, values in zip(self.processes[element], other.processes[element]):
+                column.extend(values)
+            jobs, their_jobs = self.jobs[element], other.jobs[element]
+            for column, values in zip(jobs[:3], their_jobs[:3]):
+                column.extend(values)
+            jobs[3].extend(row + offset for row in their_jobs[3])
+            owners = self.owners[element]
+            owners[0].extend(theirs[0])
+            owners[1].extend(theirs[1])
+            owners[2].extend(map(ids.__getitem__, theirs[2]))
+            owners[3].extend(row + offset for row in theirs[3])
+            self.first[element] = min(self.first[element], other.first[element])
+        _absorb_first(self.unclassified_first, other.unclassified_first)
+        for element, lost in other.unexited.items():
+            self.unexited.setdefault(element, []).extend(lost)
+        self.latest = max(self.latest, other.latest)
+
+    def reorder(self) -> None:
+        self.starts = _first_seen(self.starts, self.first)
+        for element, counts in self.unclassified.items():
+            self.unclassified[element] = {
+                name: counts[name] for name in sorted(counts, key=lambda n: self.unclassified_first[(element, n)])
+            }
 
     def _active(self) -> _ActiveIntervals:
         """Closed processes are certain. A lost exit is only possible: from its start to the trace's last finish when
@@ -4961,6 +6507,7 @@ class _PerElementParallelism:
         return _ActiveIntervals(self.processes, maybe)
 
     def finish(self):
+        self.resolve()
         profiles = []
         active = functools.cache(self._active)
         for element in self.starts:
@@ -4968,16 +6515,22 @@ class _PerElementParallelism:
             unclassified = self.unclassified[element]
             requested_jobs = self.requested[element]
             profile = _concurrency_profile(work_intervals)
+            starts, ends, ids, rows = self.owners[element]
+            invocations = list(zip(*self.jobs[element]))
+            parents = (
+                _parent_rows(*self.processes[element], *self.lineage[element]) if 1 in self.jobs[element][2] else []
+            )
             serial = _serial_fields(
                 self.cpu_windows.get(element),
                 (self.span[element][0], self.span[element][1]),
                 list(zip(*self.processes[element])),
-                self.owners[element],
+                zip(starts, ends, map(self.signatures.__getitem__, ids)),
+                _jobs_one_held(invocations, zip(starts, ends, rows), parents),
             )
             profiles.append(
                 {
                     "element": element,
-                    "work_process_count": len(work_intervals),
+                    "work_process_count": len(work_intervals) - self.reshaped.get(element, 0),
                     "peak_work_concurrency": profile["peak"],
                     "mean_work_concurrency": profile["mean"],
                     "work_span_s": profile["span_s"],
@@ -5170,6 +6723,10 @@ class _MaxConcurrency:
             return
         self.starts.append(record["start_ts"])
         self.ends.append(record["end_ts"])
+
+    def absorb(self, other: "_MaxConcurrency") -> None:
+        self.starts.extend(other.starts)
+        self.ends.extend(other.ends)
 
     def finish(self):
         """The same sweep, walked over two sorted arrays.
@@ -5992,33 +7549,49 @@ def read_artifact_contents(project_dir: str, elements: list[str]) -> dict[str, s
     every dependency look unused.
     """
     # Every requested element gets a key: `_list_contents` seeds the
-    # ones it was asked for, and the retry below assigns the rest. An
+    # ones it was asked for, and the halving below assigns the rest. An
     # element that ends up absent would read as "staged nothing" rather
     # than "unknown", which is the one way this function can make every
     # dependency look unused.
     contents: dict[str, set[str]] = {}
     # `UX-519`: the unit is the batch, because after `UX-518` a batch is
     # one `bst` invocation and the per-element step no longer happens.
-    groups = list(_chunks(list(elements), LIST_CONTENTS_CHUNK))
+    groups = list(_chunks(list(elements), LIST_CONTENTS_CHUNK, LIST_CONTENTS_ARGV_BYTES))
     tick = progress.ticker("artifact contents", total=len(groups))
+
+    def read(part: list[str], index: int, calls: int) -> bool:
+        """One call into `contents`; True when `part` needs no retry."""
+        if calls:
+            tick.note(f"{index}/{len(groups)} retry {calls}")
+        found = _list_contents(project_dir, part)
+        if found is not None:
+            contents.update(found)
+        elif len(part) == 1:
+            contents[part[0]] = set()
+        return found is not None or len(part) == 1
+
     for index, group in enumerate(groups, 1):
         tick.step(index)
-        read = _list_contents(project_dir, group)
-        if read is None:
-            # `UX-518`: the group is all-or-nothing. One unresolvable
-            # name exits 255 with an empty stdout and takes every
-            # element beside it, where the per-element loop lost only
-            # that one - so a failed group is retried one at a time.
-            # That pays the old cost exactly when something is wrong,
-            # and never on the path this change exists to speed up.
-            for retried, element in enumerate(group, 1):
-                # `UX-519`: the batch counter cannot move during the
-                # slow path, so the line says what it is doing instead.
-                tick.note(f"{index}/{len(groups)} retry {retried}/{len(group)}")
-                alone = _list_contents(project_dir, [element])
-                contents[element] = (alone or {}).get(element, set())
-            continue
-        contents.update(read)
+        # `UX-518`: a group is all-or-nothing - one unresolvable name exits
+        # 255 and takes every element beside it. UX-1433: a failed part is
+        # halved while one half reads, at most 17 calls for one bad name
+        # among 200; when both halves of a part of at most 200 fail too the
+        # failures are dense, and its names go one call each, as before.
+        calls = 1
+        pending = [] if read(group, index, 0) else [group]
+        while pending:
+            part = pending.pop()
+            failed = []
+            for half in (part[: len(part) // 2], part[len(part) // 2 :]):
+                if not read(half, index, calls):
+                    failed.append(half)
+                calls += 1
+            if len(failed) == 2 and len(part) <= LIST_CONTENTS_DENSE:
+                for name in part:
+                    read([name], index, calls)
+                    calls += 1
+            else:
+                pending += failed
     tick.done()
     return contents
 
@@ -6026,26 +7599,39 @@ def read_artifact_contents(project_dir: str, elements: list[str]) -> dict[str, s
 #: `UX-518`: elements per `bst artifact list-contents` call. The cost is
 #: per *invocation* - measured on `examples/06`, 11 cached elements one
 #: at a time took 14.82s against 1.59s in one call - so the ideal chunk
-#: is "all of them". It is bounded anyway because the output is held in
-#: memory: those same 11 elements print 8,425 lines, so a 1,000-element
-#: closure is a string nobody needs whole. 200 keeps the invocation
-#: count small (1,000 elements is 5 calls, not 1,000) while bounding
-#: the read.
-LIST_CONTENTS_CHUNK = 200
+#: is "all of them". UX-1433: the output is read as a stream, so this
+#: bounds nothing held; argv's length (`LIST_CONTENTS_ARGV_BYTES`) is
+#: the real limit.
+LIST_CONTENTS_CHUNK = 20000
 
 
-def _chunks(items: list[str], size: int):
-    """Batches of `size`, no two names in one sharing a short spelling - `list-contents`
-    heads a junctioned element by that alone (UX-1320)."""
-    groups: list[tuple[list[str], set[str]]] = []
+#: UX-1433: argv bytes per call, far under Linux's 2 MiB `ARG_MAX` with any environment.
+LIST_CONTENTS_ARGV_BYTES = 256 * 1024
+#: A failed part this small whose halves both fail goes one call per name; a larger one is halved.
+LIST_CONTENTS_DENSE = 200
+
+
+def _chunks(items: list[str], size: int, max_bytes: Optional[int] = None):
+    """Batches of `size` (and `max_bytes` of argv), no two names in one sharing a short
+    spelling - `list-contents` heads a junctioned element by that alone (UX-1320)."""
+    groups: list[tuple[list[str], set[str], list[int]]] = []
     for item in items:
         short = item.rsplit(":", 1)[-1]
-        home = next((g for g in groups if len(g[0]) < size and short not in g[1]), None)
+        cost = len(item.encode()) + 1
+        home = next(
+            (
+                g
+                for g in groups
+                if len(g[0]) < size and short not in g[1] and (max_bytes is None or g[2][0] + cost <= max_bytes)
+            ),
+            None,
+        )
         if home is None:
-            groups.append(home := ([], set()))
+            groups.append(home := ([], set(), [0]))
         home[0].append(item)
         home[1].add(short)
-    yield from (names for names, _ in groups)
+        home[2][0] += cost
+    yield from (names for names, _, _ in groups)
 
 
 def _list_contents(project_dir: str, group: list[str]) -> Optional[dict[str, set[str]]]:
@@ -6064,16 +7650,23 @@ def _list_contents(project_dir: str, group: list[str]) -> Optional[dict[str, set
     if not group:
         return {}
     argv = ["bst", "artifact", "list-contents", *group]
-    with progress.timed_call(argv) as call:
-        result = subprocess.run(argv, cwd=project_dir, capture_output=True, text=True)
-        call["exit"] = result.returncode
-    if result.returncode != 0:
-        return None
     # UX-1320: bst heads a junctioned element by its project-relative name.
     wanted = {name.rsplit(":", 1)[-1]: name for name in group} | {name: name for name in group}
     read: dict[str, set[str]] = {name: set() for name in group}
+    with progress.timed_call(argv) as call:
+        # UX-1433: read as it is printed, so a call's size is bounded by argv, not by held output.
+        with subprocess.Popen(
+            argv, cwd=project_dir, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+        ) as proc:
+            _parse_list_contents(proc.stdout, wanted, read)
+        call["exit"] = proc.returncode
+    return read if proc.returncode == 0 else None
+
+
+def _parse_list_contents(lines, wanted: dict[str, str], read: dict[str, set[str]]) -> None:
+    """`list-contents` output into `read`, a heading naming an asked-for element opening its record."""
     current: Optional[str] = None
-    for line in result.stdout.splitlines():
+    for line in lines:
         stripped = line.strip()
         if not stripped:
             continue
@@ -6087,7 +7680,6 @@ def _list_contents(project_dir: str, group: list[str]) -> Optional[dict[str, set
             # element's files in another's set.
             continue
         read[current].add("/" + stripped.lstrip("/"))
-    return read
 
 
 # UX-68: the number of staged files below which "none were opened" says
@@ -6126,22 +7718,39 @@ def compute_element_opens_coverage(records: list[dict]) -> dict[str, dict]:
 class _ElementOpensCoverage:
     """`compute_element_opens_coverage`, one record at a time. `UX-297`."""
 
-    def __init__(self):
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
         self.coverage: dict[str, dict] = {}
         self.saw_spine = False
+        self.first: dict[str, int] = {}
 
     def add(self, record):
         if record.get("coverage") in (COVERAGE_BOTH, COVERAGE_SPINE_ONLY):
             self.saw_spine = True
-        entry = self.coverage.setdefault(
-            record.get("element") or "unknown",
-            {"processes": 0, "opens_covered": 0, "spine_only": 0},
-        )
+        element = record.get("element") or "unknown"
+        entry = self.coverage.get(element)
+        if entry is None:
+            entry = self.coverage[element] = {"processes": 0, "opens_covered": 0, "spine_only": 0}
+            self.first[element] = self.clock[0]
         entry["processes"] += 1
         if record.get("coverage") == COVERAGE_SPINE_ONLY:
             entry["spine_only"] += 1
         else:
             entry["opens_covered"] += 1
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+
+    def absorb(self, other: "_ElementOpensCoverage") -> None:
+        self.saw_spine = self.saw_spine or other.saw_spine
+        for element, theirs in other.coverage.items():
+            entry = self.coverage.setdefault(element, dict.fromkeys(theirs, 0))
+            for name, count in theirs.items():
+                entry[name] += count
+        _absorb_first(self.first, other.first)
+
+    def reorder(self) -> None:
+        self.coverage = _first_seen(self.coverage, self.first)
 
     def finish(self):
         if not self.saw_spine:
@@ -6455,6 +8064,13 @@ class _SandboxDurations:
         if end_ts is not None:
             self.last[key] = max(self.last.get(key, end_ts), end_ts)
 
+    def merge(self, other: "_SandboxDurations") -> None:
+        """UX-1436: another shard's partial - the earliest first and the latest last, which is exact."""
+        for key, ts in other.first.items():
+            self.first[key] = min(self.first.get(key, ts), ts)
+        for key, ts in other.last.items():
+            self.last[key] = max(self.last.get(key, ts), ts)
+
     def finish(self):
         first, last = self.first, self.last
         return {key: last[key] - first[key] for key in first.keys() & last.keys() if last[key] >= first[key]}
@@ -6741,22 +8357,52 @@ def compute_binary_cost(records: list[dict], top_n: int = 5) -> dict:
 class _BinaryCost:
     """`compute_binary_cost`, one record at a time. `UX-297`."""
 
-    def __init__(self):
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
         self.per_element: dict[str, dict] = {}
+        self.first: dict[str, int] = {}
+        self.first_binary: dict[tuple[str, str], int] = {}
 
-    def add(self, record):
+    def add(self, record, facts: Optional[_CommandFacts] = None):
         element = record.get("element")
         if not element:
             return
-        binary = os.path.basename((record.get("cmd") or "").split(" ")[0]) or "unknown"
-        entry = self.per_element.setdefault(element, {})
-        stat = entry.setdefault(binary, {"count": 0, "cpu_us": 0, "wall_s": 0.0, "measured": 0})
+        binary = (facts or _CommandFacts(record.get("cmd") or "")).cost_binary
+        entry = self.per_element.get(element)
+        if entry is None:
+            entry = self.per_element[element] = {}
+            self.first[element] = self.clock[0]
+        stat = entry.get(binary)
+        if stat is None:
+            # UX-1439: wall in integer nanoseconds, so shards sum it exactly.
+            stat = entry[binary] = {"count": 0, "cpu_us": 0, "wall_ns": 0, "measured": 0}
+            self.first_binary[(element, binary)] = self.clock[0]
         stat["count"] += 1
         if record.get("cpu_us") is not None:
             stat["cpu_us"] += record["cpu_us"]
             stat["measured"] += 1
         if record.get("duration_s") is not None:
-            stat["wall_s"] += record["duration_s"]
+            stat["wall_ns"] += _ns(record["duration_s"])
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+        _rekey(self.first_binary, key_of)
+
+    def absorb(self, other: "_BinaryCost") -> None:
+        for element, binaries in other.per_element.items():
+            entry = self.per_element.setdefault(element, {})
+            for binary, theirs in binaries.items():
+                stat = entry.setdefault(binary, dict.fromkeys(theirs, 0))
+                for name, value in theirs.items():
+                    stat[name] += value
+        _absorb_first(self.first, other.first)
+        _absorb_first(self.first_binary, other.first_binary)
+
+    def reorder(self) -> None:
+        self.per_element = _first_seen(self.per_element, self.first)
+        for element, binaries in self.per_element.items():
+            order = sorted(binaries, key=lambda b: self.first_binary[(element, b)])
+            self.per_element[element] = {binary: binaries[binary] for binary in order}
 
     def observed(self) -> dict[str, set[str]]:
         """`{element: {binary, ...}}`, uncapped.
@@ -6776,7 +8422,8 @@ class _BinaryCost:
         unparented: Optional[dict[str, int]] = None,
     ):
         result: dict[str, dict] = {}
-        for element, binaries in self.per_element.items():
+        for element, stats in self.per_element.items():
+            binaries = {b: {**v, "wall_s": v["wall_ns"] / 1e9} for b, v in stats.items()}
             waits = (blocked or {}).get(element) or {}
             by_cpu = sorted(binaries.items(), key=lambda kv: -kv[1]["cpu_us"])
             measured_cpu = sum(v["cpu_us"] for v in binaries.values())
@@ -6847,7 +8494,7 @@ class _BlockedTime:
         self.pair = array.array("i")
         self.unparented: dict[str, int] = {}
 
-    def add(self, record):
+    def add(self, record, facts: Optional[_CommandFacts] = None):
         self.start.append(record["start_ts"])
         end = record.get("end_ts")
         self.end.append(self._NONE if end is None or record.get("open") else end)
@@ -6855,7 +8502,7 @@ class _BlockedTime:
         if not element:
             self.pair.append(-1)
             return
-        binary = os.path.basename((record.get("cmd") or "").split(" ")[0]) or "unknown"
+        binary = (facts or _CommandFacts(record.get("cmd") or "")).cost_binary
         ids = self.pair_ids.setdefault(element, {})
         pair = ids.get(binary)
         if pair is None:
@@ -6953,6 +8600,10 @@ class _BlockedTime:
             covered[parent] = total
         return covered
 
+    def totals(self) -> "_BlockedTotals":
+        """UX-1439: the finished sums, which a sandbox shard hands back - every ppid chain is inside it."""
+        return _BlockedTotals(self.finish(), self.unparented)
+
     def finish(self) -> dict[str, dict[str, int]]:
         covered = self._covered()
         cpus = self.rows.cpu
@@ -6967,6 +8618,25 @@ class _BlockedTime:
             per = result.setdefault(element, {})
             per[binary] = per.get(binary, 0) + blocked
         return result
+
+
+class _BlockedTotals:
+    """`_BlockedTime` finished in its shard: `{element: {binary: us}}` and the unparented counts, which sum."""
+
+    def __init__(self, blocked: dict[str, dict[str, int]], unparented: dict[str, int]):
+        self.blocked = blocked
+        self.unparented = unparented
+
+    def absorb(self, other: "_BlockedTotals") -> None:
+        for element, binaries in other.blocked.items():
+            per = self.blocked.setdefault(element, {})
+            for binary, blocked in binaries.items():
+                per[binary] = per.get(binary, 0) + blocked
+        for element, many in other.unparented.items():
+            self.unparented[element] = self.unparented.get(element, 0) + many
+
+    def finish(self) -> dict[str, dict[str, int]]:
+        return self.blocked
 
 
 def compute_peak_memory(records: list[dict]) -> dict:
@@ -7015,6 +8685,14 @@ class _PeakMemory:
             entry["peak_rss_kb"] = max(current or 0, record["max_rss_kb"])
         else:
             entry["unmeasured"] += 1
+
+    def absorb(self, other: "_PeakMemory") -> None:
+        for element, theirs in other.per_element.items():
+            entry = self.per_element.setdefault(element, {"peak_rss_kb": None, "measured": 0, "unmeasured": 0})
+            peaks = [peak for peak in (entry["peak_rss_kb"], theirs["peak_rss_kb"]) if peak is not None]
+            entry["peak_rss_kb"] = max(peaks, default=None)
+            entry["measured"] += theirs["measured"]
+            entry["unmeasured"] += theirs["unmeasured"]
 
     def finish(self):
         per_element = self.per_element
@@ -7071,7 +8749,8 @@ def compute_process_outcomes(records: list[dict]) -> dict:
 class _ProcessOutcomes:
     """`compute_process_outcomes`, one record at a time."""
 
-    def __init__(self):
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
         self.exited_zero = 0
         self.exited_nonzero = 0
         self.by_signal: dict[str, int] = {}
@@ -7079,10 +8758,11 @@ class _ProcessOutcomes:
         #: Only the elements with something to say appear, so this stays
         #: `O(elements that had a failure)` rather than `O(elements)`.
         self.per_element: dict[str, dict] = {}
+        self.first: dict[tuple[str, str], int] = {}
 
     def add(self, record):
         status = record.get("exit_status")
-        if status is None:
+        if status is None or record.get("end_source") == _REAP_SRC:  # UX-1863: the block is the spine's read
             self.unknown += 1
             return
         if str(status).startswith("signal:"):
@@ -7098,7 +8778,32 @@ class _ProcessOutcomes:
     def _note(self, element, kind, detail):
         entry = self.per_element.setdefault(element, {"killed": 0, "exited_nonzero": 0, "statuses": {}})
         entry[kind] += 1
-        entry["statuses"][detail] = entry["statuses"].get(detail, 0) + 1
+        if detail not in entry["statuses"]:
+            entry["statuses"][detail] = 0
+            self.first[(element, detail)] = self.clock[0]
+        entry["statuses"][detail] += 1
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+
+    def absorb(self, other: "_ProcessOutcomes") -> None:
+        self.exited_zero += other.exited_zero
+        self.exited_nonzero += other.exited_nonzero
+        self.unknown += other.unknown
+        for signal, count in other.by_signal.items():
+            self.by_signal[signal] = self.by_signal.get(signal, 0) + count
+        for element, theirs in other.per_element.items():
+            entry = self.per_element.setdefault(element, {"killed": 0, "exited_nonzero": 0, "statuses": {}})
+            entry["killed"] += theirs["killed"]
+            entry["exited_nonzero"] += theirs["exited_nonzero"]
+            for detail, count in theirs["statuses"].items():
+                entry["statuses"][detail] = entry["statuses"].get(detail, 0) + count
+        _absorb_first(self.first, other.first)
+
+    def reorder(self) -> None:
+        for element, entry in self.per_element.items():
+            statuses = entry["statuses"]
+            entry["statuses"] = {d: statuses[d] for d in sorted(statuses, key=lambda d: self.first[(element, d)])}
 
     def finish(self):
         measured = self.exited_zero + self.exited_nonzero + sum(self.by_signal.values())
@@ -7193,6 +8898,12 @@ class _ResourcePressure:
         else:
             entry["unmeasured"] += 1
 
+    def absorb(self, other: "_ResourcePressure") -> None:
+        for element, theirs in other.per_element.items():
+            entry = self.per_element.setdefault(element, dict.fromkeys(theirs, 0))
+            for name, value in theirs.items():
+                entry[name] += value
+
     def finish(self):
         per_element = self.per_element
         measured_total = sum(e["measured"] for e in per_element.values())
@@ -7266,17 +8977,25 @@ class _CpuTime:
     the records that have an end, which is what it always meant.
     """
 
-    def __init__(self):
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
         self.per_element: dict[str, dict] = {}
         self.spans: dict[str, list] = {}
         self.spine_sourced = 0
+        self.first: dict[str, int] = {}
 
     def add(self, record):
         element = record["element"]
-        entry = self.per_element.setdefault(
-            element,
-            {"cpu_us": 0, "children_cpu_us": 0, "measured": 0, "unmeasured": 0, "wall_span_s": None},
-        )
+        entry = self.per_element.get(element)
+        if entry is None:
+            entry = self.per_element[element] = {
+                "cpu_us": 0,
+                "children_cpu_us": 0,
+                "measured": 0,
+                "unmeasured": 0,
+                "wall_span_s": None,
+            }
+            self.first[element] = self.clock[0]
         if "cpu_us" in record:
             entry["cpu_us"] += record["cpu_us"]
             entry["children_cpu_us"] += record.get("children_cpu_us", 0)
@@ -7292,6 +9011,26 @@ class _CpuTime:
             else:
                 span[0] = min(span[0], record["start_ts"])
                 span[1] = max(span[1], record["end_ts"])
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+
+    def absorb(self, other: "_CpuTime") -> None:
+        for element, theirs in other.per_element.items():
+            entry = self.per_element.get(element)
+            if entry is None:
+                self.per_element[element] = theirs
+                continue
+            for name in ("cpu_us", "children_cpu_us", "measured", "unmeasured"):
+                entry[name] += theirs[name]
+        for element, (low, high) in other.spans.items():
+            span = self.spans.setdefault(element, [low, high])
+            span[0], span[1] = min(span[0], low), max(span[1], high)
+        self.spine_sourced += other.spine_sourced
+        _absorb_first(self.first, other.first)
+
+    def reorder(self) -> None:
+        self.per_element = _first_seen(self.per_element, self.first)
 
     def finish(self):
         per_element = self.per_element
@@ -7409,7 +9148,7 @@ def _executable_candidates(cmd: str) -> list[str]:
             # A flag: whatever the program was, it has already appeared.
             # `sh -c '<script>'` runs a script, not a program named `-c`.
             break
-        base = os.path.basename(token)
+        base = token.rpartition("/")[2]
         candidates.append(base)
         if base not in _ARGV0_WRAPPERS:
             break  # this is the program itself
@@ -7560,6 +9299,10 @@ class _ConfigurePhase:
         return False
 
     def finish(self):
+        return self.totals().finish()
+
+    def totals(self) -> "_ConfigureTotals":
+        """Per element, the classified counts and CPU; UX-1439: a sandbox shard's partial, every chain inside it."""
         # The parent map, last-writer-wins in arrival order - the same
         # rule the record map this replaces followed, and the reason a
         # sandbox that recycles a pid classifies the way it always did.
@@ -7572,18 +9315,19 @@ class _ConfigurePhase:
                 self.roots.discard(key)
 
         per_element: dict[str, dict] = {}
+        first: dict[str, int] = {}
         for index, element in enumerate(self.elements):
-            entry = per_element.setdefault(
-                element,
-                {
+            entry = per_element.get(element)
+            if entry is None:
+                first[element] = index
+                entry = per_element[element] = {
                     "configure_cpu_us": 0,
                     "build_cpu_us": 0,
                     "configure_processes": 0,
                     "build_processes": 0,
                     "measured": 0,
                     "unmeasured": 0,
-                },
-            )
+                }
             configure = self._is_configure(
                 self.rows_sandbox[index], self.rows_pid[index], self.rows_ppid[index], self.rows_root[index]
             )
@@ -7594,7 +9338,31 @@ class _ConfigurePhase:
                 entry["configure_cpu_us" if configure else "build_cpu_us"] += cpu
             else:
                 entry["unmeasured"] += 1
+        return _ConfigureTotals(per_element, first)
 
+
+class _ConfigureTotals:
+    """`_ConfigurePhase` classified: per-element integer counts, which sum across shards, and each one's first record."""
+
+    def __init__(self, per_element: dict[str, dict], first: dict[str, int]):
+        self.per_element = per_element
+        self.first = first
+
+    def rekey(self, key_of) -> None:
+        _rekey(self.first, key_of)
+
+    def absorb(self, other: "_ConfigureTotals") -> None:
+        for element, theirs in other.per_element.items():
+            entry = self.per_element.setdefault(element, dict.fromkeys(theirs, 0))
+            for name, value in theirs.items():
+                entry[name] += value
+        _absorb_first(self.first, other.first)
+
+    def reorder(self) -> None:
+        self.per_element = _first_seen(self.per_element, self.first)
+
+    def finish(self):
+        per_element = self.per_element
         for entry in per_element.values():
             total_cpu = entry["configure_cpu_us"] + entry["build_cpu_us"]
             entry["configure_share"] = entry["configure_cpu_us"] / total_cpu if total_cpu else None
@@ -7674,10 +9442,12 @@ class _StreamCoverage:
     and the only place a command line is kept.
     """
 
-    def __init__(self):
+    def __init__(self, clock: Optional[list] = None):
+        self.clock = clock or [0]
         self.records = 0
         self.counts: dict[str, int] = {}
         self.disagreements: list[dict] = []
+        self.disagreement_at: list[int] = []  # UX-1439: each one's record, the tie-break on an equal delta
         self.reconciled = 0
         self.spine_total = 0
         self.hook_total = 0
@@ -7709,14 +9479,34 @@ class _StreamCoverage:
                     "cmd": record["cmd"][:120],
                 }
             )
+            self.disagreement_at.append(self.clock[0])
+
+    def rekey(self, key_of) -> None:
+        self.disagreement_at = [key_of(at) for at in self.disagreement_at]
+
+    def absorb(self, other: "_StreamCoverage") -> None:
+        for name in (
+            "records",
+            "reconciled",
+            "spine_total",
+            "hook_total",
+            "cpu_from_spine_only",
+            "exec_chains_collapsed",
+        ):
+            setattr(self, name, getattr(self, name) + getattr(other, name))
+        for coverage, count in other.counts.items():
+            self.counts[coverage] = self.counts.get(coverage, 0) + count
+        self.disagreements += other.disagreements
+        self.disagreement_at += other.disagreement_at
 
     def finish(self, fork_only_exits: int = 0, unmatched_ends: int = 0):
         if not self.records:
             return {}
         counts = self.counts
         opens_covered = counts.get(COVERAGE_BOTH, 0) + counts.get(COVERAGE_HOOK_ONLY, 0)
-        disagreements = self.disagreements
-        disagreements.sort(key=lambda entry: -entry["delta_us"])
+        at = self.disagreement_at
+        order = sorted(range(len(self.disagreements)), key=lambda i: (-self.disagreements[i]["delta_us"], at[i]))
+        disagreements = [self.disagreements[i] for i in order]
         # The per-process check above cannot see a *systematic* difference:
         # 663 pairs each within one clock tick still summed to 58.47s against
         # 54.14s on a real examples/06 capture - a 7.4% aggregate gap, and
@@ -7822,18 +9612,23 @@ class Plane2Fold:
         self.by_element: dict[str, int] = {}
         self.wall_start = None
         self.wall_end = None
+        # UX-1439: the record's index in this fold, which each accumulator notes beside a key it meets first.
+        self.clock = clock = [0]
+        self.first_binary: dict[str, int] = {}
+        self.first_element: dict[str, int] = {}
         self.concurrency = _MaxConcurrency()
-        self.cpu_time = _CpuTime()
-        self.configure = _ConfigurePhase()
+        self.cpu_time = _CpuTime(clock)
+        self.configure: Any = _ConfigurePhase()  # a `_ConfigureTotals` once `partial` ran
         self.peak_memory = _PeakMemory()
         self.pressure = _ResourcePressure()
-        self.outcomes = _ProcessOutcomes()
-        self.binary_cost = _BinaryCost()
-        self.blocked = _BlockedTime(self.configure)
-        self.parallelism = _PerElementParallelism(cpu_windows)
-        self.redundancy = _RedundantOperations()
-        self.coverage = _StreamCoverage()
-        self.opens_coverage = _ElementOpensCoverage()
+        self.outcomes = _ProcessOutcomes(clock)
+        self.binary_cost = _BinaryCost(clock)
+        self.subtrees = source_subtree.SubtreeCost()
+        self.blocked: Any = _BlockedTime(self.configure)  # a `_BlockedTotals` once `partial` ran
+        self.parallelism = _PerElementParallelism(cpu_windows, clock, self.configure)
+        self.redundancy = _RedundantOperations(clock)
+        self.coverage = _StreamCoverage(clock)
+        self.opens_coverage = _ElementOpensCoverage(clock)
         self.sandboxes = _SandboxDurations()
 
     def add(self, record: dict) -> None:
@@ -7841,14 +9636,23 @@ class Plane2Fold:
         if element and record.get("element") != element:
             record["element"] = element
             self.relabelled += 1
-        self.count += 1
+        at = self.clock[0] = self.count
+        self.count = at + 1
         if record["open"]:
             self.open_records += 1
         else:
             self.matched += 1
-        name = _binary_name(record["cmd"])
-        self.by_binary[name] = self.by_binary.get(name, 0) + 1
-        self.by_element[record["element"]] = self.by_element.get(record["element"], 0) + 1
+        facts = _CommandFacts(record["cmd"])
+        name = facts.binary
+        if name not in self.by_binary:
+            self.by_binary[name] = 0
+            self.first_binary[name] = at
+        self.by_binary[name] += 1
+        element = record["element"]
+        if element not in self.by_element:
+            self.by_element[element] = 0
+            self.first_element[element] = at
+        self.by_element[element] += 1
         start = record["start_ts"]
         end = record["end_ts"] if record["end_ts"] is not None else start
         self.wall_start = start if self.wall_start is None else min(self.wall_start, start)
@@ -7859,13 +9663,68 @@ class Plane2Fold:
         self.peak_memory.add(record)
         self.pressure.add(record)
         self.outcomes.add(record)
-        self.binary_cost.add(record)
-        self.blocked.add(record)
-        self.parallelism.add(record)
-        self.redundancy.add(record)
+        self.binary_cost.add(record, facts)
+        self.subtrees.add(record, facts.cost_binary)
+        self.blocked.add(record, facts)
+        self.parallelism.add(record, facts)
+        self.redundancy.add(record, facts)
         self.coverage.add(record)
         self.opens_coverage.add(record)
         self.sandboxes.add(record)
+
+    #: UX-1439: the accumulators that note a record index beside each key they meet first; all but `coverage`
+    #: publish in that order, and it breaks a tie with it. The rest merge by sums and extremes alone.
+    _KEYED = ("cpu_time", "configure", "outcomes", "binary_cost", "parallelism", "redundancy", "opens_coverage")
+    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees")
+
+    def partial(self, key_of: Optional[Callable[[int], int]] = None) -> "Plane2Fold":
+        """UX-1439: this fold as a sandbox shard hands it back.
+
+        The configure walk and the blocked-time chains finish here - a ppid chain never leaves its sandbox, so
+        never its shard - and `key_of` turns each first-seen record index into the global order key, which
+        `merge` compares across shards. None keeps the indices: one shard, nothing to compare against."""
+        self.parallelism.resolve()
+        self.blocked = self.blocked.totals()
+        self.configure = self.configure.totals()
+        self.resolved = {}
+        if key_of is not None:
+            _rekey(self.first_binary, key_of)
+            _rekey(self.first_element, key_of)
+            for name in (*self._KEYED, "coverage"):
+                getattr(self, name).rekey(key_of)
+        return self
+
+    @classmethod
+    def merge(cls, partials: list["Plane2Fold"], cpu_windows: Optional[dict] = None) -> "Plane2Fold":
+        """UX-1439: the shards' partials as one fold over every record: integer sums, min and max, and each
+        first-seen order by the least key any shard noted. `report` runs the cross-element finishes on it."""
+        fold, *others = partials
+        for other in others:
+            fold.relabelled += other.relabelled
+            fold.count += other.count
+            fold.matched += other.matched
+            fold.open_records += other.open_records
+            for mine, theirs in ((fold.by_binary, other.by_binary), (fold.by_element, other.by_element)):
+                for key, count in theirs.items():
+                    mine[key] = mine.get(key, 0) + count
+            _absorb_first(fold.first_binary, other.first_binary)
+            _absorb_first(fold.first_element, other.first_element)
+            if fold.wall_start is None:
+                fold.wall_start, fold.wall_end = other.wall_start, other.wall_end
+            elif other.wall_start is not None and fold.wall_end is not None and other.wall_end is not None:
+                fold.wall_start, fold.wall_end = (
+                    min(fold.wall_start, other.wall_start),
+                    max(fold.wall_end, other.wall_end),
+                )
+            for name in (*cls._KEYED, *cls._SUMMED):
+                getattr(fold, name).absorb(getattr(other, name))
+            fold.sandboxes.merge(other.sandboxes)
+        fold.by_binary = _first_seen(fold.by_binary, fold.first_binary)
+        fold.by_element = _first_seen(fold.by_element, fold.first_element)
+        for name in cls._KEYED:
+            getattr(fold, name).reorder()
+        fold.parallelism.cpu_windows = cpu_windows or {}
+        return fold
 
     def observed_binaries(self) -> dict[str, set[str]]:
         """`UX-385`: every binary each element's records named.
@@ -7946,6 +9805,8 @@ def _summarize_folded(
         # UX-69: where the time went inside each element, not how many
         # times something ran.
         "binary_cost": fold.binary_cost.finish(blocked=fold.blocked.finish(), unparented=fold.blocked.unparented),
+        # UX-1573: each element's compiler-proper CPU by source subtree, beside the binaries it sums.
+        "compile_cost_by_subtree": fold.subtrees.finish(),
         # UX-32: per-element achieved parallelism - the question this
         # plane exists to answer. See compute_per_element_parallelism.
         "per_element_parallelism": fold.parallelism.finish(),
@@ -8035,7 +9896,12 @@ def load_records(raw_log_path: str, merge: bool = True) -> list[dict]:
     return merge_record_streams(records) if merge else records
 
 
-def _open_maybe_gzipped(path: str):
+def _gzipped(path: str) -> bool:
+    with open(path, "rb") as probe:
+        return probe.read(2) == b"\x1f\x8b"
+
+
+def _open_maybe_gzipped(path: str, errors: str = "ignore"):
     """The raw log, compressed or not (`UX-330`).
 
     Every snapshot stores its Plane 2 log as `plane2.log.gz` - the
@@ -8050,11 +9916,9 @@ def _open_maybe_gzipped(path: str):
     `.log` that happens to be compressed is the same file, and a
     reader who renamed it should not get a different answer.
     """
-    with open(path, "rb") as probe:
-        gzipped = probe.read(2) == b"\x1f\x8b"
-    if gzipped:
-        return gzip.open(path, "rt", encoding="utf-8", errors="ignore")
-    return open(path, encoding="utf-8", errors="ignore")
+    if _gzipped(path):
+        return gzip.open(path, "rt", encoding="utf-8", errors=errors)
+    return open(path, encoding="utf-8", errors=errors)
 
 
 def load_and_summarize(
@@ -8065,6 +9929,7 @@ def load_and_summarize(
     cpu_samples_path: Optional[str] = None,
     element_projects: Optional[dict[str, str]] = None,
     element_logs_dir: Optional[str] = None,
+    jobserver_reads: Optional[JobserverReads] = None,
 ) -> dict:
     """Parse a raw trace log into a report.
 
@@ -8073,7 +9938,8 @@ def load_and_summarize(
     staged. Omitted - the default, and what `report` does without a
     project - the rest of the report is exactly as before.
     `element_projects` (UX-1320, `read_element_projects`) keys a junctioned
-    sandbox by its full Plane 1 name.
+    sandbox by its full Plane 1 name. `jobserver_reads` (UX-1440), when given, is
+    filled by the shards' own pairing, so the jobserver's two readers need no pass.
     """
     # UX-168: stream it. `stream_trace_events` takes the handle directly,
     # so the file is never held as one string beside the events it
@@ -8083,45 +9949,96 @@ def load_and_summarize(
     # 340.8 MB peak on a 200,000-process trace, for a list nothing kept.
     # Parsing and pairing are now one pass, and the counts the report
     # needs are filled by the pass that already visits every event.
-    unmatched = {"fork_only": 0, "unmatched": 0}
-    with _open_maybe_gzipped(raw_log_path) as f:
-        events = stream_trace_events(f)
-        first = next(events, None)
-        if first is None and os.path.getsize(raw_log_path) > 0:
-            # UX-38: non-empty file, nothing parseable in it. Almost
-            # always the wrong file (this tool's own JSON report is the
-            # usual culprit); never something to report as "0 processes
-            # traced". Asked of the first event rather than of a list,
-            # because there is no list any more - and one event is the
-            # whole question.
-            raise EmptyTraceError(
-                f"{raw_log_path}: no trace events could be parsed from this file. "
-                "`report` expects a raw trace log (as written by `run --raw-log`). "
-                "If this is a JSON report written by `run`, it is now rendered "
-                "directly - this error means the file is neither."
+    # UX-1432, UX-1439: parsed, paired and folded in sandbox shards, a process each on a large log, the opens beside.
+    workers = parallel_workers(raw_log_path)
+    pool = _Workers(raw_log_path) if workers > 1 else None
+    try:
+        # A list the fold empties, so the packed store dies at its `del`, not with this frame.
+        with progress.part("records"):
+            path = pool.inflate() if pool and _gzipped(raw_log_path) else None  # UX-1439: inflated once, then sampled
+            workers = parallel_workers(path) if path else workers
+            path = path or raw_log_path
+            opens_job = pool.start("opens") if pool and workers > 1 else None
+            progress.part_note(workers=workers)
+            parsed_records = list(
+                parse_records(
+                    path,
+                    workers,
+                    pool,
+                    _correlates(invocation_log_path, plane1_log_path),
+                    jobserver_reads is not None,
+                )
             )
-        if first is not None:
-            events = itertools.chain((first,), events)
-        # UX-107: one process, one entry. With the spine running every
-        # dynamically-linked process appears in both streams, and
-        # summing them would double-count exactly the CPU and
-        # concurrency this plane exists to measure. A capture with no
-        # spine records passes through unchanged, which is what keeps
-        # every pre-spine capture parsing byte-identically.
-        # UX-123: counted from the events, since pairing drops them.
-        # UX-169: counted *before* pairing, so the event list could be
-        # dropped the moment the records existed - a quarter of a
-        # gigabyte on a 400k-process trace, alive for no reason at the
-        # exact moment the report's own aggregates were being built.
-        # UX-297: there is no second walk now, and no list to drop. The
-        # pairing pass fills `unmatched` as it runs, because after it
-        # the events are gone - and the open-set that count needs is the
-        # one that loop already keeps. The records are still sorted by
-        # start, which is the order every downstream reader has always
-        # seen; that list is the remaining floor, and it is O(processes)
-        # rather than O(events).
-        # UX-1242: packed, a record a fifth of its dict; `merged()` is the join.
-        records = PackedRecords.of(stream_records(events, unmatched))
+            if jobserver_reads is not None:
+                jobserver_reads.merge(parsed_records[0].reads)
+        return _summarize_records(
+            path,
+            parsed_records,
+            pool,
+            opens_job,
+            named=raw_log_path,
+            project_dir=project_dir,
+            invocation_log_path=invocation_log_path,
+            plane1_log_path=plane1_log_path,
+            cpu_samples_path=cpu_samples_path,
+            element_projects=element_projects,
+            element_logs_dir=element_logs_dir,
+        )
+    finally:
+        if pool:
+            pool.close()
+
+
+def _summarize_records(
+    raw_log_path: str,
+    parsed_records: list,
+    pool: Optional[_Workers],
+    opens_job,
+    *,
+    named: Optional[str] = None,
+    project_dir: Optional[str],
+    invocation_log_path: Optional[str],
+    plane1_log_path: Optional[str],
+    cpu_samples_path: Optional[str],
+    element_projects: Optional[dict[str, str]],
+    element_logs_dir: Optional[str],
+) -> dict:
+    """`load_and_summarize` from its records on: the fold, the opens and the project's reads.
+
+    `parsed_records` is `parse_records`'s result as a list, emptied here: this frame owns the store.
+    """
+    records, unmatched, parsed = parsed_records
+    parsed_records.clear()
+    if not parsed and os.path.getsize(raw_log_path) > 0:
+        # UX-38: non-empty file, nothing parseable in it. Almost
+        # always the wrong file (this tool's own JSON report is the
+        # usual culprit); never something to report as "0 processes
+        # traced".
+        raise EmptyTraceError(
+            f"{named or raw_log_path}: no trace events could be parsed from this file. "
+            "`report` expects a raw trace log (as written by `run --raw-log`). "
+            "If this is a JSON report written by `run`, it is now rendered "
+            "directly - this error means the file is neither."
+        )
+    # UX-107: one process, one entry. With the spine running every
+    # dynamically-linked process appears in both streams, and
+    # summing them would double-count exactly the CPU and
+    # concurrency this plane exists to measure. A capture with no
+    # spine records passes through unchanged, which is what keeps
+    # every pre-spine capture parsing byte-identically.
+    # UX-123: counted from the events, since pairing drops them.
+    # UX-169: counted *before* pairing, so the event list could be
+    # dropped the moment the records existed - a quarter of a
+    # gigabyte on a 400k-process trace, alive for no reason at the
+    # exact moment the report's own aggregates were being built.
+    # UX-297: there is no second walk now, and no list to drop. The
+    # pairing pass fills `unmatched` as it runs, because after it
+    # the events are gone - and the open-set that count needs is the
+    # one that loop already keeps. The records are still sorted by
+    # start, which is the order every downstream reader has always
+    # seen; that list is the remaining floor, and it is O(processes)
+    # rather than O(events).
+    # UX-1242: packed, a record a fifth of its dict; `merged()` is the join.
     fork_only_exits = unmatched["fork_only"]
     unmatched_ends = unmatched["unmatched"]
 
@@ -8152,26 +10069,28 @@ def load_and_summarize(
     # *ordinary* second run of UX-126's loop - never creates the file,
     # and this used to raise FileNotFoundError from inside the capture,
     # after the build, discarding a report that was otherwise complete.
-    if invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path:
-        with open(invocation_log_path, errors="replace") as handle:
-            invocations = [json.loads(line) for line in handle if line.strip()]
-        spans = build_spans_from_wrapped_log(plane1_log_path)
-        # UX-64: give the correlation real intervals rather than start
-        # instants. Under `--builders 4` an instant sits inside four
-        # overlapping spans and resolves almost nothing.
-        logs = element_command_digests(plane1_log_path, element_logs_dir)
-        correlation = correlate_invocations(
-            invocations,
-            spans,
-            durations=sandbox_durations(records.merged()),
-            command_digests=logs.digests,
-            settled=logs.settled,
-        )
-        correlation["element_logs_missing"] = len(logs.missing)
-        correlation["element_logs_without_commands"] = len(logs.without)
-        correlation["element_logs_unended"] = len(logs.unended)
-        correlation["element_logs_no_sandbox"] = len(logs.no_sandbox)
-        correlation["elements_in_plane1"] = len(spans)
+    with progress.part("correlation"):
+        # `_correlates`, spelled out so the type checker narrows both paths.
+        if invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path:
+            with open(invocation_log_path, errors="replace") as handle:
+                invocations = [json.loads(line) for line in handle if line.strip()]
+            spans = build_spans_from_wrapped_log(plane1_log_path)
+            # UX-64: give the correlation real intervals rather than start
+            # instants. Under `--builders 4` an instant sits inside four
+            # overlapping spans and resolves almost nothing.
+            logs = element_command_digests(plane1_log_path, element_logs_dir)
+            correlation = correlate_invocations(
+                invocations,
+                spans,
+                durations=records.durations.finish(),
+                command_digests=logs.digests,
+                settled=logs.settled,
+            )
+            correlation["element_logs_missing"] = len(logs.missing)
+            correlation["element_logs_without_commands"] = len(logs.without)
+            correlation["element_logs_unended"] = len(logs.unended)
+            correlation["element_logs_no_sandbox"] = len(logs.no_sandbox)
+            correlation["elements_in_plane1"] = len(spans)
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
     resolved, junction_names = resolve_junction_names(sandboxes, element_projects, (correlation or {}).get("resolved"))
 
@@ -8183,13 +10102,15 @@ def load_and_summarize(
     # there is no list left to rewrite afterwards.
     # UX-1358: the sampled CPU windows, keyed by the same correction, before the fold drops the records.
     cpu_windows = element_cpu_windows(read_element_cpu_samples(cpu_samples_path or ""), resolved)
-    fold = Plane2Fold(resolved=resolved, cpu_windows=cpu_windows)
-    for record in records.merged():
-        fold.add(record)
-    del records
-    if correlation is not None:
-        correlation["relabelled_processes"] = fold.relabelled
-    report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)
+    with progress.part("fold"):
+        # UX-1439: each sandbox shard folds its own records, in a worker when it has one; the parent merges.
+        partials = records.fold(resolved)
+        del records
+        fold = Plane2Fold.merge(partials, cpu_windows)
+        del partials
+        if correlation is not None:
+            correlation["relabelled_processes"] = fold.relabelled
+        report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)
     if spine_policy:
         report["spine_policy"] = spine_policy
     report["junction_names"] = junction_names
@@ -8197,8 +10118,13 @@ def load_and_summarize(
     # UX-46: only attempted when a project directory is available, since
     # it needs `bst artifact list-contents` and the project's own
     # declared dependency edges.
-    with _open_maybe_gzipped(raw_log_path) as handle:
-        opens_by_element = parse_open_lines(handle, open_element_overrides=resolved)
+    with progress.part("opens wait"):
+        reader = pool.result(opens_job) if pool else None
+        if reader is not None:
+            opens_by_element = reader.finish(resolved)
+        else:
+            with _open_maybe_gzipped(raw_log_path) as handle:
+                opens_by_element = parse_open_lines(handle, open_element_overrides=resolved)
     # UX-107: the elements this analysis must speak about are not only the
     # ones with opens. An element built entirely by static processes has
     # none at all, and dropping it here is what made the analysis silent
@@ -8216,23 +10142,24 @@ def load_and_summarize(
         element for element, entry in element_coverage.items() if element != "unknown" and not entry["opens_covered"]
     }
     analysed = sorted(set(opens_by_element) | unmeasured)
-    if project_dir and analysed and (opens_by_element or unmeasured):
-        declared = read_declared_build_deps(project_dir, analysed)
-        # UX-1320: a junctioned element's file is not under this project's element path.
-        build_deps = getattr(element_projects, "build_deps", {})
-        declared.update({e: build_deps[e] for e in analysed if e not in declared and e in build_deps})
-        needed = {dep for deps in declared.values() for dep in deps}
-        contents = read_artifact_contents(project_dir, sorted(needed))
-        report["declared_vs_used"] = compute_declared_vs_used(
-            opens_by_element,
-            declared,
-            contents,
-            element_kinds=read_element_kinds(project_dir),
-            # UX-107: computed over the hook-covered processes, and told
-            # to say so - the alternative is a finding that reads "no
-            # unused dependencies" when it means "nobody could look".
-            opens_coverage=element_coverage,
-        )
+    with progress.part("declared-vs-used"):
+        if project_dir and analysed and (opens_by_element or unmeasured):
+            declared = read_declared_build_deps(project_dir, analysed)
+            # UX-1320: a junctioned element's file is not under this project's element path.
+            build_deps = getattr(element_projects, "build_deps", {})
+            declared.update({e: build_deps[e] for e in analysed if e not in declared and e in build_deps})
+            needed = {dep for deps in declared.values() for dep in deps}
+            contents = read_artifact_contents(project_dir, sorted(needed))
+            report["declared_vs_used"] = compute_declared_vs_used(
+                opens_by_element,
+                declared,
+                contents,
+                element_kinds=read_element_kinds(project_dir),
+                # UX-107: computed over the hook-covered processes, and told
+                # to say so - the alternative is a finding that reads "no
+                # unused dependencies" when it means "nobody could look".
+                opens_coverage=element_coverage,
+            )
 
     # UX-105: what the hook *could not* have seen, measured from the
     # staged roots rather than left to a footnote that fires identically
@@ -9054,6 +10981,8 @@ def _cpu_samples_path(args) -> str:
     contract (`capture-layout/v1`), and these samples are an
     intermediate the report reduces and no reader opens.
     """
+    if getattr(args, "cpu_samples", None):
+        return args.cpu_samples  # UX-1681: kept where asked, so `report` can re-derive the CPU windows
     return os.path.join(
         scratch_mkdtemp(getattr(args, "project_dir", None) or "", "cpu-samples-"),
         "element-cpu-samples.jsonl",
@@ -9158,7 +11087,9 @@ def _looks_mis_split(record: dict) -> bool:
     return "--" in command[1:]
 
 
-def format_untraced_build_warning(process_count: int, sandbox_tasks: Optional[int]) -> Optional[str]:
+def format_untraced_build_warning(
+    process_count: int, sandbox_tasks: Optional[int], report: Optional[dict] = None
+) -> Optional[str]:
     """A Plane 2 capture that saw nothing while sandboxes ran, said loudly.
 
     `UX-405`: the shape this exists for traced **0 of 87** processes and
@@ -9176,17 +11107,14 @@ def format_untraced_build_warning(process_count: int, sandbox_tasks: Optional[in
     """
     if process_count or not sandbox_tasks:
         return None
+    from .bst_untraced_cause import untraced_cause
+
+    cause = untraced_cause(report or {})
     return (
         f"\nPLANE 2 CAPTURED NOTHING: the build ran {sandbox_tasks} sandbox "
         f"task(s) and the hook recorded 0 processes, so this snapshot has no "
         f"second plane - every per-element CPU, memory and binary figure "
-        f"below is absent rather than zero.\n"
-        f"  What produces this: the bwrap shim was never reached. Check that "
-        f"`bwrap` resolves to bga's shim inside the build (a `PATH` bga "
-        f"cannot control, a sandbox that resets the environment), and re-run "
-        f"with --diagnose - it records what the shim received, and an "
-        f"invocation count of 0 separates 'never called' from 'called and "
-        f"failed'."
+        f"below is absent rather than zero.\n" + cause
     )
 
 
@@ -9287,7 +11215,7 @@ def read_invocations(path: str) -> list[dict]:
     """Every invocation record in a diagnostics file, fingerprint aside."""
     rows = []
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
+        with open(path, encoding="utf-8", errors="replace", opener=regular_file) as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
@@ -9707,6 +11635,17 @@ def _CompactRawHelp(prog):
     return CompactRawHelp(prog)
 
 
+def _jobserver_width(text: str) -> int:
+    """UX-1465: `--jobserver`'s argparse `type` - a pool of no tokens, or a negative one, is a usage error."""
+    try:
+        width = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {text!r}") from None
+    if width < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a width the pool can honour (a positive integer)")
+    return width
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     """`argv` defaults to `sys.argv[1:]`, as argparse does.
 
@@ -9721,6 +11660,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     run_parser.add_argument("project_dir", help="cwd for the wrapped command (the BuildStream project directory)")
     run_parser.add_argument("output", help="Path to write the JSON report to")
     run_parser.add_argument("--raw-log", help="Keep the raw trace log at PATH.")
+    # UX-1681: the capture workflow's flag; `cli.md` names it, the nested help's 72-line budget does not.
+    run_parser.add_argument("--cpu-samples", metavar="PATH", help=argparse.SUPPRESS)
     run_parser.add_argument(
         "--host-samples",
         metavar="PATH",
@@ -9785,7 +11726,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     run_parser.add_argument(
         "--jobserver",
-        type=int,
+        type=_jobserver_width,
         default=None,
         metavar="N",
         help="Bind an N-token jobserver into every sandbox (UX-679); `bga` also takes auto|N|off (UX-851).",
@@ -9794,7 +11735,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--jobserver-auth",
         choices=("fd", "fifo", "auto"),
         default="auto",
-        help="UX-876: make's --jobserver-auth style; auto resolves to fd (GNU Make >= 4.2); fifo is opt-in.",
+        help="UX-876: make's --jobserver-auth style; auto resolves to fd (fifo for make >= 4.4); fifo is opt-in.",
     )
     run_parser.add_argument(
         "--jobserver-pool",
@@ -9804,12 +11745,24 @@ def main(argv: Optional[list[str]] = None) -> int:
         f"{JOBSERVER_POOL_INTERVAL_S:g}s; fixed keeps the static seed.",
     )
     run_parser.add_argument(
+        "--jobserver-subpool",
+        choices=("off", "ceiling", "widen", "adaptive"),
+        default="adaptive",
+        help=argparse.SUPPRESS,  # UX-1543: `capture run --help` is at its 72-line cap; docs/guides/cli.md has it
+    )
+    run_parser.add_argument(
+        "--jobserver-lto",
+        choices=("pin", "dtlto"),
+        default="pin",
+        help=argparse.SUPPRESS,  # UX-1652: help is at its cap; docs/guides/cli.md has it
+    )
+    run_parser.add_argument(
         "--jobserver-capacity",
         type=int,
         default=None,
         metavar="N",
         help="UX-845: override the host core count the dynamic pool "
-        "compares busy cores against (default: os.cpu_count()).",
+        "compares busy cores against (default: usable CPUs).",
     )
     run_parser.add_argument(
         "--jobserver-seed",
@@ -9844,6 +11797,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     report_parser.add_argument(
         "--element-logs", metavar="DIR", help="UX-1399: BuildStream's log directory, for the commands key"
     )
+    report_parser.add_argument("--cpu-samples", metavar="PATH", help="UX-1681: the samples `run --cpu-samples` kept")
 
     # UX-105 item 3: the census, standalone. It reads files on disk and
     # runs nothing, so it answers "what can Plane 2 not see here?"
@@ -9904,6 +11858,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.command == "run":
+        global last_interrupt_status
+        last_interrupt_status = None
         cmd = args.cmd
         if cmd and cmd[0] == "--":
             cmd = cmd[1:]
@@ -9953,6 +11909,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         # UX-841: resolved once, here - `run_traced_build` and the report
         # both need the same answer, and `auto` shells out only once.
         jobserver_auth = jobserver_auth_style(args.jobserver_auth) if args.jobserver else None
+        os.environ["BST_TRACE_JOBSERVER_SUBPOOL"] = getattr(args, "jobserver_subpool", "adaptive")  # UX-1543
+        os.environ["BST_TRACE_JOBSERVER_LTO"] = getattr(args, "jobserver_lto", "pin")  # UX-1652
+        os.environ["BST_TRACE_JOBSERVER_AUTH_REQUESTED"] = args.jobserver_auth  # UX-1862: the shim's `auto` gate
         # UX-858: resolved once, here too - the FIFO's seed, the report,
         # and the fixed-mode fallback pool bounds all read this one value.
         jobserver_seed = (
@@ -10044,32 +12003,40 @@ def main(argv: Optional[list[str]] = None) -> int:
                 broker_status_path=broker_status_path,
                 admission_status_path=admission_status_path,
             )
-        except CaptureInterrupted:
+        except CaptureInterrupted as stop:
+            if stop.raw_log_refused:
+                print(
+                    f"\nInterrupted ({_INTERRUPT_SIGNAL}), and no Plane 2 trace can be analyzed: {stop.raw_log_refused}",
+                    file=sys.stderr,
+                )
+                print(_books_note(stop, args.output), file=sys.stderr)
+                return _interrupt_status()
             # UX-157: everything below this point is salvage, and it is
             # the same salvage a failed build already got. The trace was
             # copied out of the scratch before the exception reached
             # here; what is left is to analyze what there is and say so.
             interrupted = True
-            returncode = 130
+            returncode = _interrupt_status()
             # UX-168 item 4: this used to say "analyzed above" while half
             # the report was still below it. It prints before any of the
             # analysis, so "below" is the whole of it.
             print(
-                "\nInterrupted. Analyzing what was captured before the "
+                f"\nInterrupted ({_INTERRUPT_SIGNAL}). Analyzing what was captured before the "
                 "interrupt - this is a partial build, and every figure "
                 "that follows describes only the elements that finished.",
                 file=sys.stderr,
             )
+            print(_books_note(stop, args.output), file=sys.stderr)
         except KeyboardInterrupt:
             # UX-163: the *pre*-build window - compiling the hook, and the
             # census walk, which on a big project is minutes of silence
             # with only UX-159's one line to show for it. Nothing was
             # built, so there is nothing to salvage and nothing to resume.
             print(
-                "\nInterrupted before the build started. Nothing was captured and nothing was left behind.",
+                f"\nInterrupted before the build started ({_INTERRUPT_SIGNAL}). Nothing was captured and nothing was left behind.",
                 file=sys.stderr,
             )
-            return 130
+            return _interrupt_status()
         except TraceError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 1
@@ -10116,6 +12083,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     if needs_element_projects(invocation_log_path, args.project_dir)
                     else None
                 )
+                jobserver_reads = JobserverReads() if args.jobserver and jobserver_ledger_path else None
                 report = load_and_summarize(
                     raw_log_path,
                     project_dir=args.project_dir,
@@ -10124,6 +12092,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     cpu_samples_path=cpu_samples_path,
                     element_projects=element_projects,
                     element_logs_dir=_default_element_logs_dir(),
+                    jobserver_reads=jobserver_reads,
                 )
                 ambiguous = (report.get("junction_names") or {}).get("ambiguous_projects")
                 if ambiguous:
@@ -10143,12 +12112,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # import boundary - `report_block` reads none of these
                 # itself, since it never reaches the tracer or `bga`.
                 pid_to_element = tool_pids = element_ends = None
-                if args.jobserver and jobserver_ledger_path:
+                if jobserver_reads is not None:
                     # UX-847/UX-892: the raw ledger's own pid map and each
-                    # element's wrapped-tool pids/end times - read once, here,
-                    # for `summarize_jobserver_tokens_by_element` below.
-                    tool_pids, element_ends = read_jobserver_tool_pids(raw_log_path)
-                    pid_to_element = read_pid_to_element(raw_log_path)
+                    # element's wrapped-tool pids/end times, from the shards' pass (UX-1440).
+                    with progress.part("jobserver readers"):
+                        tool_pids, element_ends, pid_to_element = jobserver_reads.finish()
                 report.update(
                     report_block(
                         {
@@ -10156,7 +12124,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                             "jobserver_seed": jobserver_seed,
                             "jobserver_auth": jobserver_auth,
                             "jobserver_pool_mode": args.jobserver_pool,
-                            "capacity": args.jobserver_capacity or os.cpu_count() or 1,
+                            "capacity": pool_capacity(args.jobserver_capacity),
                             "jobserver_ledger_path": jobserver_ledger_path,
                             "jobserver_status_path": jobserver_status_path,
                             "plan_path": args.plan,
@@ -10182,6 +12150,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # `jobserver*` key - stays here rather than in `report_block`.
                 report["project_max_jobs"] = project_max_jobs
                 report["jobserver_seed_bound"] = jobserver_seed_bound
+                report["jobserver_escapes"] = (
+                    read_jobserver_escapes(raw_log_path, jobserver_ledger_path) if args.jobserver else None
+                )
                 with open(args.output, "w", encoding="utf-8") as f:
                     json.dump(report, f, indent=2)
                 # UX-296: and the two capacity scalars the store's aggregate
@@ -10244,7 +12215,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             # `UX-405`: after the report, on stderr, so it survives a
             # `> report.txt` and is the last thing a terminal shows.
             untraced = format_untraced_build_warning(
-                report.get("process_count") or 0, count_build_tasks(wrapped_log_path)
+                report.get("process_count") or 0, count_build_tasks(wrapped_log_path), report
             )
             if untraced:
                 print(untraced, file=sys.stderr)
@@ -10267,7 +12238,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 ),
                 file=sys.stderr,
             )
-            return 130
+            return _interrupt_status()
 
     # report
     # UX-38: `run` writes a JSON report and discards the raw log unless
@@ -10288,12 +12259,17 @@ def main(argv: Optional[list[str]] = None) -> int:
                 saved["static_census"] = census_project(args.project_dir, elements)
         print(json.dumps(saved, indent=2) if args.json else _format_text(saved))
         return 0
+    if args.cpu_samples and not os.path.isfile(args.cpu_samples):
+        # UX-1681: a mistyped path would drop the CPU windows with no word, unlike the in-job report.
+        print(f"Error: CPU samples not found: {args.cpu_samples}", file=sys.stderr)
+        return 1
     try:
         report = load_and_summarize(
             args.path,
             project_dir=args.project_dir,
             invocation_log_path=args.invocations,
             plane1_log_path=args.plane1_log,
+            cpu_samples_path=args.cpu_samples,
             element_logs_dir=args.element_logs,
         )
     except (FileNotFoundError, TraceError) as e:

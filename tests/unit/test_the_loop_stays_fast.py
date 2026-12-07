@@ -200,7 +200,15 @@ class TestTheSelectorStillSelects:
     # `UX-1405`'s guard runs `bga.cli`'s builders line and `bga sweep`: median 43, p90 72, max 224 over 898.
     # `UX-1403`'s guard runs `bga.compare`, `bga.findings`, `bga.cli`: median 43, p90 73, max 225 over 899.
     # `UX-1401`'s guard runs `bga.cli`, `bga.analyzer`: median 43, p90 73, max 226 over 900.
-    CEILING = {"median": 43, "p90": 73, "max": 226}
+    # `UX-1406` grows the census to 37, so every mapped module gains that one file: median 44, p90 74, max 227 over 900.
+    # `UX-1465`'s guard runs `bga.cli`'s jobserver width parse: median 44, p90 74, max 228 over 924.
+    # Round 182's merged tree (UX-1510/1511/1521/1523's guards run `bga.cli`'s capture path): median 44, p90 74, max 229 over 962.
+    # Round 184's merged tree (UX-1516's doctor guard runs `bga.cli`): median 44, p90 74, max 230 over 983.
+    # UX-1575: a new test file names the widest module: max 230 -> 231 over 1016.
+    # UX-1578: and a second: 231 -> 232 over 1017.
+    # Round 192 merged tree (UX-1571/1577/1579 and wave d): p90 74 -> 75, max 232 -> 233 over 1018.
+    # `UX-1497`, `UX-1592` grow the census to 39 (two guards glob `.claude/agents/` and the leak example): median 46, p90 77, max 235 on the tree merged with round 192.
+    CEILING = {"median": 46, "p90": 77, "max": 235}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what
@@ -245,8 +253,13 @@ class TestTheSelectorStillSelects:
     #: Same arithmetic: 48 -> 49.
     #: `UX-1381` moved it 35 -> 36 (its guard globs `.claude/agents/`).
     #: Same arithmetic: 49 -> 50.
-    HANDFUL = 50
-    CENSUS_FLOOR = 36
+    #: `UX-1406` moved it 36 -> 37 (its guard walks `.github/`,
+    #: `.circleci/` and `tools/` for a BuildStream install).
+    #: Same arithmetic: 50 -> 51.
+    #: `UX-1497` and `UX-1592` moved it 37 -> 39 (their guards glob
+    #: `.claude/agents/` and the leak example's wrappers). Same arithmetic: 51 -> 53.
+    HANDFUL = 53
+    CENSUS_FLOOR = 39
 
     # Wide because the module's name is how a test invokes it, not
     # because the selector is wrong. `UX-606` argued each one.
@@ -282,6 +295,9 @@ class TestTheSelectorStillSelects:
         "tools/_run_context_common.py",
         # Round 170: 51, two over `HANDFUL`. Wide by **name**: UX-1321/1326/1330's guards run `bga.blast` to price a junction.
         "bga/blast.py",
+        # Round 209: 54 = 39 census + 15 own, one over `HANDFUL`. Wide by **name**: UX-1930's preflight guard and
+        # the doctor guards invoke `tools.bga_doctor` (10 files name it; 4 of them also by map entry).
+        "tools/bga_doctor.py",
         # `UX-740`, round 102: 46 = 31 census + 16 named, one over the
         # bound. Wide by **name**: loading a fixture run is what a guard
         # does to get one, so `from bga.ingest.loader import load_all`

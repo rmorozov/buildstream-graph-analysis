@@ -222,6 +222,7 @@ VOCABULARIES = {
                 "before the build",
                 "run directory",
                 "Plane 2 report",
+                "raw log copy-out",
                 "raw log gzip",
                 "analyze",
                 "element slice",
@@ -231,6 +232,9 @@ VOCABULARIES = {
             }
         ),
         None,
+    ),
+    "tail_part": Vocabulary(
+        frozenset({"records", "correlation", "fold", "opens wait", "declared-vs-used", "jobserver readers"}), None
     ),
     "tail_stage": Vocabulary(frozenset({"before", "after"}), None),
     "phase": Vocabulary(
@@ -271,6 +275,7 @@ VOCABULARIES = {
     "parallelism_finding": Vocabulary(
         frozenset({"pinned_to_one_job", "underachieved_requested_jobs", "granted_width_unknown"}), None
     ),
+    "starved_reference": Vocabulary(frozenset({"sibling_free"}), None),
     "jobserver_auth": Vocabulary(frozenset({"fd", "fifo"}), None),
     "jobserver_mode": Vocabulary(frozenset({"off", "auto", "n"}), None),
     "jobserver_seed_bound": Vocabulary(frozenset({"max_jobs", "cores", "typed", "cgroup"}), None),
@@ -475,6 +480,23 @@ POLICIES = {
         f"binary_cost.{_PER_ELEMENT}.single_process_costs[].wall_s": "C",
         f"binary_cost.{_PER_ELEMENT}.binaries[].binary": "B:binary",
         **{f"binary_cost.{_PER_ELEMENT}.binaries[].{key}": "C" for key in ("blocked_us", "count", "cpu_us", "wall_s")},
+        # UX-1573: a subtree and its root are source directories, so project identifiers.
+        **{
+            f"compile_cost_by_subtree.{_PER_ELEMENT}.{key}": "C"
+            for key in (
+                "compiler_cpu_us",
+                "processes",
+                *(
+                    f"unkeyed.{name}"
+                    for name in ("cpu_us", "processes", "relative", "argv_cut", "pathless", "outside_tree")
+                ),
+                *(f"depth_{n}[].{name}" for n in (1, 2) for name in ("cpu_us", "processes")),
+                *(f"depth_{n}_rest.{name}" for n in (1, 2) for name in ("cpu_us", "subtrees")),
+            )
+        },
+        f"compile_cost_by_subtree.{_PER_ELEMENT}.root": "A",
+        f"compile_cost_by_subtree.{_PER_ELEMENT}.depth_1[].subtree": "A",
+        f"compile_cost_by_subtree.{_PER_ELEMENT}.depth_2[].subtree": "A",
         "configure_phase.available": "C",
         "configure_phase.configure_cpu_us": "C",
         "configure_phase.configure_share": "C",
@@ -609,10 +631,12 @@ POLICIES = {
                 "serial_cores_line",
                 "observed_process_concurrency",
                 "observed_process_concurrency_in_serial",
+                "serial_wall_under_jobs_one_s",
             )
         },
         "per_element_parallelism[].serial_unknown": "F",
         "per_element_parallelism[].starved_unknown": "F",
+        "per_element_parallelism[].uncontended_reference": "B:starved_reference",
         "per_element_parallelism[].starved_siblings[].element": "A",
         "per_element_parallelism[].starved_siblings[].wall_s": "C",
         "per_element_parallelism[].serial_owners[].signature": "F",
@@ -714,6 +738,10 @@ POLICIES = {
         "phases[].wall_us": "C",
         "phases[].peak_rss_bytes": "C",
         "phases[].stage": "B:tail_stage",
+        "phases[].parts[].name": "B:tail_part",
+        "phases[].parts[].wall_us": "C",
+        "phases[].parts[].workers": "C",
+        "phases[].parts[].shard_records_max_share": "C",
         # A call's argv names elements and paths: rebuilt by 6.2's command grammar.
         "phases[].calls[].verb": "F",
         "phases[].calls[].wall_us": "C",
@@ -728,6 +756,8 @@ POLICIES = {
         "bounded_at": "C",
     },
 }
+# UX-1524: v4 dropped the raw `jobserver_ledger`, which this policy never named.
+POLICIES["plane2/v4"] = POLICIES["plane2/v3"]
 
 #: `{snapshot-relative member: treatment}`, stage 4 of the design.
 TREATMENTS = {

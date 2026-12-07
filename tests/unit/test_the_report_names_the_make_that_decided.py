@@ -42,7 +42,7 @@ def _capture(tmp_path, rows, probes):
             json.dump({"available": version is not None, "version": version}, handle)
     out = str(tmp_path / "out.jsonl")
     write_decisions_with_sandbox_make(captured, out, fifo)
-    return [json.loads(line) for line in open(out, encoding="utf-8")]
+    return [json.loads(line) for line in open(out, encoding="utf-8") if line.strip()]
 
 
 class TestTheStyleIsReadableFromTheReport:

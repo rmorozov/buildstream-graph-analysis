@@ -162,17 +162,17 @@ def check_bwrap() -> dict:
 
 
 def check_compiler() -> dict:
-    """A C compiler for the hook and the spine: the capture's own choice, and the hook compiled once."""
+    """A C compiler for the hook, the spine and the token helper: the capture's own choice, and the hook compiled once."""
     from .bst_native_build_tracer import TraceError, c_compiler, compile_hook
     from .native_trace import prebuilt as native_prebuilt
 
-    # UX-1373: a prebuilt wheel's hook and spine stand in for a compiler while their stamp matches.
-    if native_prebuilt.find("hook.so") and native_prebuilt.find("spine"):
+    # UX-1373, UX-1512: a prebuilt wheel's three binaries stand in for a compiler while their stamp matches.
+    if all(native_prebuilt.find(name) for name in ("hook.so", "spine", "bga-token")):
         stamp = native_prebuilt.read_stamp() or {}
         return _check(
             "c-compiler",
             OK,
-            f"the wheel's prebuilt hook and spine match their sources ({stamp.get('compiler', 'unknown compiler')}); "
+            f"the wheel's prebuilt hook, spine and token helper match their sources ({stamp.get('compiler', 'unknown compiler')}); "
             "no C compiler needed",
         )
     remedy = "apt-get install -y build-essential, or point CC at any C compiler such as clang (Plane 1 and Plane 3 work without it; only `bga capture` needs it)"
@@ -812,9 +812,13 @@ def format_text(checks: list[dict], project_dir: Optional[str]) -> str:
             lines.append(f"           -> {check['remedy']}")
     failed = [c for c in checks if c["status"] == FAIL]
     lines.append("")
+    preflight = any(c["id"].startswith("jobserver-") for c in checks)
     if failed:
+        carries = "its remedy or flag" if preflight else "the remedy that actually fixed it"
+        lines.append(f"  {plural(len(failed), 'check')} failed. Each line above carries {carries}.")
+    elif preflight:  # a failed show has no summary; a hazard-free one is never a clear
         lines.append(
-            f"  {plural(len(failed), 'check')} failed. Each line above carries the remedy that actually fixed it."
+            "  No check failed. The jobserver preflight is never a clear: its last line lists what it did not read."
         )
     else:
         warned = [c for c in checks if c["status"] == WARN]
@@ -1149,10 +1153,32 @@ def main(argv: Optional[list[str]] = None) -> int:
         "order. Takes a few seconds and needs a staged runtime; this is the "
         "check to run when a capture fails on a build plain `bst` completes.",
     )
+    parser.add_argument(
+        "--jobserver",
+        action="store_true",
+        help="UX-1930: read the project, not a pool, for what `--jobserver auto` will meet (a make by absolute "
+        "path, a MAKEFLAGS or GNUMAKEFLAGS write, --eval, a -j1 beside MAKEFLAGS+=) "
+        "and the host (usable CPUs, open files, memory). Takes `-- bst GLOBAL-OPTS build TARGET` after the "
+        "project to read the capture's own options and target. Starts no build; never answers `clear`.",
+    )
+    parser.add_argument(
+        "--baseline",
+        metavar="RUN",
+        default=None,
+        help="With --jobserver: a captured run directory whose host samples give the peak memory in use.",
+    )
     parser.add_argument("-f", "--format", choices=["text", "json"], default="text")
-    args = parser.parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    capture_cmd = argv[argv.index("--") + 1 :] if "--" in argv else None
+    args = parser.parse_args(argv[: argv.index("--")] if "--" in argv else argv)
 
     checks = run_checks(args.project_dir)
+    if args.jobserver:
+        if not args.project_dir:
+            parser.error("--jobserver reads a project: pass its directory")
+        from .jobserver_preflight import preflight
+
+        checks += preflight(args.project_dir, capture_cmd, args.baseline)
     if args.capture:
         checks += check_capture_chain(args.project_dir)
     if args.format == "json":

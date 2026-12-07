@@ -966,6 +966,363 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 176 | implementer | sonnet-5-5 | UX-1397 second review rework, resumed once for verifier hold | 97k | 60 | 28.3 m | — | complete; held once, then fixed | first fixture set had no nested processes, the real sandbox shape |
 | 176 | implementer | sonnet-5-5 | UX-1399 second review rework, resumed once for a guard gap | 78k | 50 | 23.2 m | — | complete; 2 findings fixed, 9 mutations | mixed settled/unsettled holders untested until resume |
 | 176 | verifier | sonnet-5-5 | verify the three second-review reworks | 146k | 64 | 23.2 m | — | complete; 2 pass, 1 hold | head log covers 13 s of 2096 s, so the wrapper-END assumption was read on a sample |
+| 177 | triager | haiku-5-5 | PR #355 CI reds on 8d397fa3 | 27k | 6 | 0.5 m | — | 3 real reds, all round bookkeeping: round 176 undocumented, 177 unpriced | `dev_track_cost.py` read the transcript as 0k, so the cost cell is empty |
+| 177 | triager | haiku-5-5 | PR #355 CI red on c2b42adc | 27k | 6 | 0.4 m | — | 1 real red: `raw log copy-out` missing from the `tail_phase` vocabulary | the touching selector did not pick `test_the_tail_travels_anonymized.py` |
+| 177 | triager | haiku-5-5 | push-check red on 97378d8b, four runs | 49k | 23 | 78.7 m | — | flake: the 390px back-scroll guard, a different case each run; base 26763072 green | its base run took 47 m beside the suite |
+| 177 | architect | opus-5-5 | further snapshot-tail wins after UX-1432 | 114k | 42 | 6.5 m | — | five ranked rows; the fixture skips a `merged()` walk every snapshot pays | — |
+| 178 | implementer | opus-5-5 | UX-1436 the merge plan in the pid shards | 688k | 116 | 87.7 m | $8.01 | merged | HOLD: no-spine durations, one-core regression; fixed |
+| 178 | implementer | sonnet-5-5 | UX-1437 one command parse per record | 231k | 87 | 45.9 m | $1.78 | merged | HOLD: 7 surviving mutations; fixed |
+| 178 | implementer | sonnet-5-5 | UX-1438 tail.json names the report's parts | 231k | 46 | 32.4 m | $1.11 | merged | HOLD: 3 guard gaps; fixed |
+| 178 | verifier | sonnet-5-5 | UX-1438 verifier | 46k | 23 | 7 m | $0.30 | HOLD | 3 guard gaps |
+| 178 | verifier | sonnet-5-5 | UX-1437 verifier | 40k | 20 | 7.6 m | $0.29 | HOLD | 7 surviving mutations |
+| 178 | verifier | sonnet-5-5 | UX-1436 verifier | 89k | 41 | 22.2 m | $0.78 | HOLD | durations hole, one-core regression |
+| 178 | integrator | sonnet-5-5 | merge 1436-1438 onto track/round-178 | 43k | 28 | 15.1 m | $0.30 | 190339bc, gates green | — |
+| 178 | implementer | opus-5-5 | UX-1439 the fold in sandbox shards | 3458k | 245 | 180.2 m | $31.11 | merged | HOLD: dev_sizes red, 7 merge mutants; fixed, 33/36 mutants red |
+| 178 | implementer | sonnet-5-5 | UX-1440 the jobserver readers from the shards | 612k | 65 | 64.3 m | $2.80 | merged | line-0 rank gap; fixed |
+| 178 | verifier | sonnet-5-5 | UX-1440 verifier | 81k | 42 | 17.2 m | $0.69 | PASS after rework | — |
+| 178 | verifier | sonnet-5-5 | UX-1439 verifier | 189k | 72 | 22.3 m | $2.04 | HOLD | dev_sizes red, 7 merge mutants unpinned |
+| 178 | integrator | opus-5-5 | merge 1439 then 1440 through FoldShards | 237k | 47 | 25.8 m | $2.20 | 627dbcd3, 1ff8d048, 670810d6; identity held | — |
+| 178 | closer | haiku-5-5 | round 178 close, fixing guide 7a | 182k | 71 | 8.1 m | $0.51 | four closed, two held in progress | a failed edit script did not stop --move on UX-1440, re-edited before commit; the worktree hook blocked --spread |
+| 179 | verifier | sonnet-5-5 | UX-1450, UX-1452..UX-1456 verifier | 41k | 26 | 9.1 m | — | complete; 6 pass, one weak survivor | a fresh worktree lacks tests/ci_reference.json, so `dev_close_task.py --check` and 5 neighbours red there |
+| 179 | verifier | haiku-5-5 | UX-1450, UX-1452..UX-1456 blind verifier | 101k | 52 | 6.2 m | — | complete; 4 pass, 2 holds | compound shell commands refused in the worktree sandbox, ~6 retries |
+| 180 | implementer | opus-5-5 | track A: UX-1457..UX-1459 pool write safety | 254k | unknown | unknown | unknown | complete; resumed once for 9 verifier findings | wall unknown: runs file gives 2nd leg 1328943 ms, 1st leg 2253150 ms |
+| 180 | implementer | sonnet-5-5 | track B: UX-1460, UX-1461 wrapper acquire and write-back | 178k | unknown | unknown | unknown | complete; commit hook refused UX-1461 without README rows | wall unknown: 2nd leg 1331362 ms, 1st leg 2368795 ms; session committed with closed rows |
+| 180 | implementer | opus-5-5 | track C: UX-1462, UX-1463 conservation and vault token-seconds | 212k | unknown | unknown | unknown | complete; resumed twice | wall unknown: 3rd leg 373112 ms, 1st 1414664 ms, 2nd 587645 ms |
+| 180 | implementer | sonnet-5-5 | track D: UX-1464..UX-1466 proxy fds, width, stand-alone package | 151k | unknown | unknown | unknown | complete; resumed twice | wall unknown: 3rd leg 191832 ms, 1st 829054 ms, 2nd 446459 ms |
+| 180 | verifier | sonnet-5-5 | track D verifier: UX-1464..UX-1466 | 57k | unknown | 22.9 m | unknown | holds UX-1464, UX-1465 | unknown |
+| 180 | verifier | haiku-5-5 | track D blind verifier: UX-1464..UX-1466 | 124k | unknown | 32.4 m | unknown | holds UX-1464, UX-1465 | blind pass overflowed its cap |
+| 180 | verifier | sonnet-5-5 | track C verifier: UX-1462, UX-1463 | 63k | unknown | 10.8 m | unknown | hold UX-1463 | starved read as a proxy for demand |
+| 180 | verifier | haiku-5-5 | track C blind verifier: UX-1462, UX-1463 | 90k | unknown | 13.1 m | unknown | holds UX-1462, UX-1463 | three unguarded clauses |
+| 180 | verifier | sonnet-5-5 | track A verifier: UX-1457..UX-1459 | 69k | unknown | 8.8 m | unknown | pass with notes | silent partial-refill loss noted |
+| 180 | verifier | haiku-5-5 | track A blind verifier: UX-1457..UX-1459 | 129k | unknown | 12.7 m | unknown | holds UX-1457, UX-1459 | unknown |
+| 180 | verifier | sonnet-5-5 | track B verifier: UX-1460, UX-1461 | 57k | unknown | 13.4 m | unknown | pass with notes | unknown |
+| 180 | verifier | haiku-5-5 | track B blind verifier: UX-1460, UX-1461 | 92k | unknown | 21.6 m | unknown | hold UX-1460 | two unguarded clauses |
+| 180 | integrator | opus-5-5 | merge tracks A, C, D | 55k | unknown | 10.1 m | unknown | stopped on the selector ceiling 227 to 228 | unknown |
+| 180 | guard-auditor | sonnet-5-5 | guard audit, all ten rows | 57k | unknown | 5.8 m | unknown | 10 of 10 can fail; 2 partial clauses | unknown |
+| 180 | integrator | opus-5-5 | merge #359 review fixes, both legs | 121k | unknown | 15.1 m | unknown | 8 pool.py hunks; added the closed-row tail guard | unknown |
+| 181 | researcher | sonnet-5-5 | client claims | 40k | — | — | — | complete | — |
+| 181 | implementer | sonnet-5-5 | UX-1480 GNU make 4.4 fifo pool | 36k | — | — | — | complete | — |
+| 181 | implementer | sonnet-5-5 | UX-1481 ninja 1.13 on both auth styles | 44k | — | — | — | complete | — |
+| 181 | implementer | sonnet-5-5 | UX-1482 cargo takes its rustc jobs from the pool | 44k | — | — | — | complete | — |
+| 181 | implementer | sonnet-5-5 | UX-1483 lld 22 has no jobserver client | 40k | — | — | — | complete; row 4's premise false (lld 22.1.8 refuses `--thinlto-jobs=jobserver`) | — |
+| 181 | implementer | sonnet-5-5 | UX-1484 32 clients share three tokens | 51k | — | — | — | complete; corrected in 9864b99b0 | Outcome claimed make 4.4 stayed green under the no-release mutation; reddened 3 of 3 |
+| 181 | implementer | sonnet-5-5 | UX-1486 SIGTERM unwinds a capture | 78k | — | — | — | complete | — |
+| 181 | verifier | sonnet-5-5 | UX-1480, UX-1481, UX-1483, UX-1484 verifier | 48k | — | — | — | complete | UX-1484 Outcome's no-release claim reddened 3 of 3; corrected in 9864b99b0 |
+| 181 | verifier | haiku-5-5 | UX-1480, UX-1481, UX-1483, UX-1484 blind verifier | 50k | — | — | — | complete | blind; UX-1484 no-release mutation reddened 3 of 3; corrected in 9864b99b0 |
+| 181 | verifier | sonnet-5-5 | UX-1482, UX-1486 verifier | 42k | 23 | 2.5 m | — | complete; 2 pass, 3 gaps | exit status unguarded and no pooled-peak floor; both closed in b0c6fed97 |
+| 181 | closer | haiku-5-5 | round 181 close: rows moved, ledger, round document, tiers | — | — | — | — | complete | — |
+| 181 | integrator | sonnet-5-5 | merge round 180 into 181 (effort medium) | 36k | — | — | — | complete | — |
+| 181 | implementer | sonnet-5-5 | UX-1485 a token costs a bounded number of operations (effort high) | 62k | — | — | — | complete; one bulk read in `_drain_fd`; helper count already constant, so only the guard landed | — |
+| 181 | implementer | sonnet-5-5 | UX-1487 make -j1 leaves a wrapped lld unpinned (effort medium) | 47k | — | — | — | complete; cleared-MAKEFLAGS narrowing kept and recorded | — |
+| 181 | verifier | sonnet-5-5 | UX-1485, UX-1487 verifier (effort high) | 55k | — | — | — | complete; 1 narrowing, 1 unguarded arm | unguarded wide-no-auth arm closed in fcdc4392c |
+| 181 | verifier | haiku-5-5 | UX-1485, UX-1487 blind verifier (effort high) | 37k | — | — | — | complete; blind | — |
+| 181 | closer | haiku-5-5 | round 181 close: UX-1485, UX-1487 (effort medium) | — | — | — | — | complete | — |
+| 182 | implementer | sonnet-5-5 | `UX-1518` the jobserver protocol written down (mechanical) | unknown | unknown | unknown | unknown | complete; `docs/design/jobserver-protocol.md` v1, closed | — |
+| 182 | implementer | opus-5-5 | `UX-1511` the pool's lifecycle and fd teardown move to `lifecycle.py` (mechanical) | unknown | unknown | unknown | unknown | complete; closed with a Deviation | — |
+| 182 | implementer | sonnet-5-5 | `UX-1521` the prebuilt hook needs glibc 2.34 (track A, bounded) | unknown | unknown | unknown | unknown | complete; track B split to UX-1525 | — |
+| 182 | implementer | opus-5-5 | `UX-1510` no test interleaves the pool's actors (mechanical) | unknown | unknown | unknown | unknown | in review fixes; not closed | — |
+| 182 | implementer | sonnet-5-5 | `UX-1523A` part A, `examples/18-jobserver-leak` (judgement) | unknown | unknown | unknown | unknown | part A complete; part B open, row In Progress | — |
+| 182 | implementer | sonnet-5-5 | `UX-1518` fix track | unknown | unknown | unknown | unknown | complete | — |
+| 182 | implementer | sonnet-5-5 | `UX-1511` fix track | unknown | unknown | unknown | unknown | complete; review fixes restored 116 passed | — |
+| 182 | implementer | sonnet-5-5 | `UX-1521` fix track (track A) | unknown | unknown | unknown | unknown | complete | — |
+| 182 | implementer | sonnet-5-5 | `UX-1521-relr` fix track (breaker's DT_RELR label) | unknown | unknown | unknown | unknown | complete; merged 927690957 | — |
+| 182 | implementer | sonnet-5-5 | `UX-1523A` fix track (cap pinned at `--jobserver 4`) | unknown | unknown | unknown | unknown | complete; merged 50d639c39 | — |
+| 182 | verifier | sonnet-5-5 | `UX-1518` verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | haiku-5-5 | `UX-1518` blind verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | opus-5-5 | `UX-1511` verifier | unknown | unknown | unknown | unknown | Files list missed three pins; quality_reference cells missed | — |
+| 182 | verifier | haiku-5-5 | `UX-1511` blind verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | sonnet-5-5 | `UX-1521` verifier | unknown | unknown | unknown | unknown | unknown; track B deferred to UX-1525 | — |
+| 182 | verifier | haiku-5-5 | `UX-1521` blind verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | opus-5-5 | `UX-1510` verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | haiku-5-5 | `UX-1510` blind verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | sonnet-5-5 | `UX-1523A` verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | haiku-5-5 | `UX-1523A` blind verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | integrator | sonnet-5-5 | merge `track/ux-1521-relr` | unknown | unknown | unknown | unknown | merged 927690957 | — |
+| 182 | integrator | sonnet-5-5 | merge `track/ux-1523a-fix` | unknown | unknown | unknown | unknown | merged 50d639c39 | — |
+| 182 | breaker | opus-5-5 | round 182 breaker | unknown | unknown | unknown | unknown | DT_RELR label fix; UX-1526 found; UX-1511 ledger 20 -> 9 rows measured | — |
+| 182 | closer | haiku-5-5 | round 182 close: UX-1511, UX-1518, UX-1521 moved; UX-1525..UX-1531 filed | unknown | unknown | unknown | unknown | complete; `dev_track_cost.py --list` printed no transcripts, rows hand-written | — |
+| 182 | implementer | opus-5-5 | `UX-1528` fix track (failed ledger read) | unknown | unknown | unknown | unknown | complete; moved this round | — |
+| 182 | implementer | opus-5-5 | `UX-1527/1531` fix track, resumption 1 of 3 | unknown | unknown | unknown | unknown | resumption 1 of 3 | — |
+| 182 | implementer | opus-5-5 | `UX-1527/1531` fix track, resumption 2 of 3 | unknown | unknown | unknown | unknown | resumption 2 of 3 | — |
+| 182 | implementer | opus-5-5 | `UX-1527/1531` fix track, resumption 3 of 3 | unknown | unknown | unknown | unknown | resumption 3 of 3; both rows complete | — |
+| 182 | implementer | opus-5-5 | `UX-1512A` fix track (part A: static C helper, framing, signals) | unknown | unknown | unknown | unknown | part A landed | — |
+| 182 | implementer | opus-5-5 | `UX-1512A` CI fix | unknown | unknown | unknown | unknown | CI fix for part A | — |
+| 182 | implementer | opus-5-5 | `UX-1523-ci` (CI leak example, track 1 of 2) | unknown | unknown | unknown | unknown | CI track 1 of 2 | — |
+| 182 | implementer | opus-5-5 | `UX-1523-ci2` (CI leak example, track 2 of 2) | unknown | unknown | unknown | unknown | example passes: `leaked [(32, 1)] final balanced=True` on b0c61fb67 | — |
+| 182 | implementer | sonnet-5-5 | `UX-1523` guard gap | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | implementer | opus-5-5 | `UX-1526` (pool teardown interrupts) | unknown | unknown | unknown | unknown | complete; moved this round | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 1 of 4: UX-1512, UX-1514, UX-1515, UX-1526 | unknown | unknown | unknown | unknown | fix pass 1 of 4 | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 2 of 4: UX-1512, UX-1528, UX-1535 | unknown | unknown | unknown | unknown | fix pass 2 of 4 | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 3 of 4: UX-1512, UX-1528 | unknown | unknown | unknown | unknown | fix pass 3 of 4 | — |
+| 182 | implementer | opus-5-5 | breaker fixes, pass 4 of 4: UX-1512, UX-1531, UX-1536 | unknown | unknown | unknown | unknown | fix pass 4 of 4 | — |
+| 182 | verifier | opus-5-5 | `UX-1512A` verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | opus-5-5 | `UX-1523` verifier | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | opus-5-5 | `UX-1527` + `UX-1532` verifier (e076c2a4c, 4b04b7ba6) | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | verifier | opus-5-5 | `UX-1526` verifier | unknown | unknown | unknown | unknown | filed `UX-1537` (F3) | — |
+| 182 | verifier | opus-5-5 | round verifier: UX-1512, UX-1514, UX-1515, UX-1526, UX-1528, UX-1531, UX-1535, UX-1536 | unknown | unknown | unknown | unknown | HOLD on UX-1512 (raw-byte element key mismatch); the rest pass | — |
+| 182 | integrator | opus-5-5 | merge batch 182b | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | integrator | opus-5-5 | merge batch 182c | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | integrator | opus-5-5 | merge batch 182d | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | breaker | opus-5-5 | breaker pass 1 of 4 | unknown | unknown | unknown | unknown | 4 found | — |
+| 182 | breaker | opus-5-5 | breaker pass 2 of 4 | unknown | unknown | unknown | unknown | 6 found | — |
+| 182 | breaker | opus-5-5 | breaker pass 3 of 4 | unknown | unknown | unknown | unknown | 5 found | — |
+| 182 | breaker | opus-5-5 | breaker pass 4 of 4 | unknown | unknown | unknown | unknown | 2 found; side-by-side reader 0 forged in 48,132 fuzzed lines | — |
+| 182 | triager | sonnet-5-5 | red-log triage 1 of 4 | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | triager | sonnet-5-5 | red-log triage 2 of 4 | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | triager | sonnet-5-5 | red-log triage 3 of 4 | unknown | unknown | unknown | unknown | unknown | — |
+| 182 | triager | sonnet-5-5 | red-log triage 4 of 4 | unknown | unknown | unknown | unknown | unknown | — |
+| 183 | closer | haiku-5-5 | round 183 close: UX-1514, UX-1515, UX-1526..UX-1528, UX-1531, UX-1532 moved; UX-1537..UX-1540 filed | unknown | unknown | unknown | unknown | complete; rows hand-written to the ledger | — |
+| 184 | architect | unknown | round 184 shaping | unknown | unknown | unknown | unknown | shaped 12 rows | unknown |
+| 184 | implementer | opus-5-5 | UX-1529, UX-1530 | unknown | unknown | unknown | unknown | merged, 3 fix passes | unknown |
+| 184 | implementer | opus-5-5 | UX-1542 | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1512B, UX-1524A | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1524B | unknown | unknown | unknown | unknown | merged, 2 fixes | unknown |
+| 184 | implementer | opus-5-5 | UX-1543 | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1523B | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1522 | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1516 | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | UX-1513 | unknown | unknown | unknown | unknown | merged, 1 fix | unknown |
+| 184 | implementer | opus-5-5 | breaker fixes on 34f08c648: UX-1516, UX-1524, UX-1529, UX-1530, UX-1542, UX-1543 | unknown | unknown | unknown | unknown | merged; fixed 11 findings and 6 merge seams | unknown |
+| 184 | verifier | sonnet-5-5 | UX-1512, UX-1524 (part A) | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | haiku-5-5 | UX-1512, UX-1524 (part A) | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | opus-5-5 | UX-1529, UX-1530 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | haiku-5-5 | UX-1529, UX-1530 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | opus-5-5 | UX-1542 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | haiku-5-5 | UX-1542 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | sonnet-5-5 | UX-1524 (part B) | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | haiku-5-5 | UX-1524 (part B) | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | opus-5-5 | UX-1543 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | haiku-5-5 | UX-1543 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | opus-5-5 | UX-1523 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | sonnet-5-5 | UX-1522 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | opus-5-5 | UX-1516 | unknown | unknown | unknown | unknown | HOLD, fixed | unknown |
+| 184 | verifier | sonnet-5-5 | UX-1513 | unknown | unknown | unknown | unknown | PASS | unknown |
+| 184 | integrator | opus-5-5 | merge of three tracks | unknown | unknown | unknown | unknown | merged three tracks; cut off by a container restart | unknown |
+| 184 | breaker | opus-5-5 | breaker pass on 34f08c648 | unknown | unknown | unknown | unknown | 9 failures and 2 suspects | unknown |
+| 184 | closer | haiku-5-5 | round 184 close: UX-1512, UX-1513, UX-1516, UX-1522..UX-1524, UX-1529, UX-1530, UX-1542, UX-1543 moved; UX-1544..UX-1551 filed | unknown | unknown | unknown | unknown | complete; rows hand-written to the ledger | unknown |
+| 184 | breaker | opus-5-5 | breaker pass 2 on 7190d9c25 | unknown | unknown | unknown | unknown | 4 failures and 3 suspects | first attempt lost to a container restart |
+| 184 | implementer | opus-5-5 | breaker pass 2 fixes: UX-1516, UX-1524, UX-1542, UX-1543 | unknown | unknown | unknown | unknown | merged; fixed 4 findings, S1 left for an owner call | — |
+| 184 | breaker | opus-5-5 | breaker pass 3 on 0783a3280 | unknown | unknown | unknown | unknown | 5 failures and 4 suspects; 2 regressions, 3 older filed as UX-1554, UX-1555 | — |
+| 184 | implementer | opus-5-5 | breaker pass 3 fixes: UX-1524, UX-1542 | unknown | unknown | unknown | unknown | merged; fixed 2 regressions | — |
+| 184 | breaker | opus-5-5 | breaker pass 4 on 3e14ba880 | unknown | unknown | unknown | unknown | 2 failures, older than the fixes, filed as UX-1556; the hold key held | — |
+| 184 | implementer | opus-5-5 | UX-1517 | unknown | unknown | unknown | unknown | merged, 2 fix passes | the frame-length guard broke only under the full selector |
+| 184 | verifier | opus-5-5 | UX-1517 | unknown | unknown | unknown | unknown | HOLD, fixed | relay refill counted as client waits |
+| 184 | verifier | haiku-5-5 | UX-1517 | unknown | unknown | unknown | unknown | HOLD, fixed | sizes unadopted; wait start/grant fields |
+| 184 | breaker | opus-5-5 | UX-1517 at c8d26b125 | unknown | unknown | unknown | unknown | 3 failures, fixed | a 32-bit long wraps the wait and loses a token |
+| 184 | breaker | opus-5-5 | UX-1517 re-pass at 157ff7313 | unknown | unknown | unknown | unknown | 4 failures, fixed; the fixes held | no 32-bit libc: 32-bit is a model |
+| 184 | implementer | opus-5-5 | UX-1519 | unknown | unknown | unknown | unknown | merged, 3 fix passes | the shim policy had no home: spliced into the written shim |
+| 184 | verifier | opus-5-5 | UX-1519 | unknown | unknown | unknown | unknown | HOLD, fixed | a runtime import was caught into an error row the guard never read |
+| 184 | verifier | haiku-5-5 | UX-1519 | unknown | unknown | unknown | unknown | HOLD, fixed | the env inventory cited the shim; worker-module guard read one file |
+| 184 | breaker | opus-5-5 | UX-1519 at 21729fea9 | unknown | unknown | unknown | unknown | no failure from the split; 1 older filed as UX-1558 | a deleted run dir lost the one unbalanced ledger |
+| 184 | implementer | opus-5-5 | Codex on #365: UX-1543, UX-1554 | unknown | unknown | unknown | unknown | merged, 2 fix passes | the hook framing first cost 6 KB of thread stack |
+| 184 | verifier | opus-5-5 | UX-1543, UX-1554 | unknown | unknown | unknown | unknown | HOLD, fixed | stack, unguarded cut branches, anonymizer, -j+4 |
+| 184 | verifier | haiku-5-5 | UX-1543, UX-1554 | unknown | unknown | unknown | unknown | HOLD, fixed | Outcome figures did not reproduce |
+| 184 | breaker | opus-5-5 | Break hook argv framing on UX-1554 | 121035 | 60 | 812 s | unknown | 5 reproduced, 3 fixed; filed UX-1559, UX-1560, UX-1561 | — |
+| 184 | implementer | opus-5-5 | UX-1554 breaker fixes + filing UX-1554, UX-1559, UX-1560, UX-1561 | 101529 | 65 | 1522 s | unknown | merged | — |
+| 184 | verifier | haiku-5-5 | UX-1554, UX-1559, UX-1560, UX-1561 | 86118 | 44 | 600 s | unknown | PASS, all hold | blind; effort high |
+| 184 | breaker | opus-5-5 | breaker on b30593ad1 (UX-1554) | 127736 | 53 | 2150 s | unknown | 7 Low reproduced; filed UX-1562, UX-1563, UX-1564 | — |
+| 185 | implementer | opus-5-5 | track A: UX-1533, UX-1534, UX-1544, UX-1552 | n/a | n/a | n/a | n/a | merged | UX-1544's replays flipped here, read by the second UX-1547 verifier |
+| 185 | implementer | opus-5-5 | track B: UX-1547, UX-1544 | n/a | n/a | n/a | n/a | merged | UX-1544 replays pinned at 5884e6eb3 |
+| 185 | verifier | opus-5-5 | UX-1547 verifier, first read | n/a | n/a | n/a | n/a | HOLD, fixed in 27c62ea2c | — |
+| 185 | verifier | opus-5-5 | UX-1547 re-verify, second read, UX-1544 replays at 27c62ea2c | n/a | n/a | n/a | n/a | HOLD, fixed in 2bc371cf6 | — |
+| 185 | verifier | haiku-5-5 | UX-1547 verifier (blind) | n/a | n/a | n/a | n/a | PASS, two minor findings (absent record files; a renamed test id) | — |
+| 185 | closer | haiku-5-5 | round 185 close: UX-1533, UX-1534, UX-1544, UX-1547, UX-1552 | n/a | n/a | n/a | n/a | committed; push-check red on cadence and the verifier pairing | ran the full suite through push-check |
+| 185 | verifier | opus-5-5 | track A verifier: UX-1533, UX-1534, UX-1552 | n/a | n/a | n/a | n/a | HOLD on UX-1534, UX-1552; fixed | — |
+| 185 | verifier | haiku-5-5 | track A verifier (blind): UX-1533, UX-1534, UX-1552 | n/a | n/a | n/a | n/a | HOLD on UX-1534, UX-1552; fixed | — |
+| 185 | breaker | opus-5-5 | breaker pass 1 of 2: UX-1534, UX-1547, UX-1552 | n/a | n/a | n/a | n/a | findings fixed in d792eb0a4 (UX-1534), cb4710abb (UX-1552) | — |
+| 185 | breaker | opus-5-5 | breaker pass 2 of 2: UX-1534, UX-1547, UX-1552 | n/a | n/a | n/a | n/a | finding fixed in 552f10ffd (UX-1534); no pass 3 (one-pass rule) | — |
+| 186 | verifier | opus-5-5 | UX-1535 UX-1537 UX-1558 (effort high) | 64k | 33 | 16 m | unknown | 1535 HOLD (the narrow deferral left a window: a real SIGINT between `except` and the deferral leaked all 9 fds); 1537 PASS; 1558 PASS | sigbroker.py repro the task cites is not on disk; the regression grep pulled dev-tool files that fail in a worktree without fetched records |
+| 186 | verifier | haiku-5-5 | UX-1535 UX-1537 UX-1558 (blind, effort high) | 47k | 12 | 9.8 m | unknown | 1535 HOLD (the row's mutation reddened only a direct test, the pins were held by the retry); 1537 PASS; 1558 PASS | named mutation targets the wrong guard; sigbroker.py absent |
+| 186 | breaker | opus-5-5 | breaker pass 1: UX-1535 UX-1537 UX-1558 | 116k | 67 | 34.1 m | unknown | 7 failures reproduced (5 closed by widening the guard); UX-1590 filed; UX-1591 filed as suspect; M15, M23, M24 now guarded | a timer thread cannot hit microsecond windows; a separate spammer process was needed |
+| 186 | breaker | opus-5-5 | breaker pass 2: UX-1535 UX-1558 (resumed) | 157k | 23 | 17.6 m | unknown | 1 new failure (a signal at the guard's own entry, 14 of 60), fixed and guarded; N2, N10 now guarded; re-runs at 0 of 2000, 0 of 20000, 0 of 1000 | cumulative for the resumed agent, cut once by a 5-hour usage limit at 02:21Z; a sniper process aimed at a CLOCK_MONOTONIC target was needed; ~3 runs lost to timeouts |
+| 186 | breaker | opus-5-5 | breaker pass 3: UX-1535 (resumed) | 27k | 25 | 13.4 m | unknown | 2 failures: an entry interrupt dropped when the block also raised (21 of 80), fixed and guarded; the window before the guard's `try` (8 of 60) left as the row's Out of Scope; one storm suspect unexplained | instrumentation shrank the window it was meant to observe |
+| 186 | breaker | opus-5-5 | breaker pass 4: UX-1535 (resumed) | 9k | 10 | 22 m | unknown | 1 failure: an early interrupt lost when the retried close raised (3 of 580), fixed and guarded; `__exit__`'s loop header 1 of 240 left; a CPython WeakSet callback drops 5 of 580 | a pre-guard window of a few microseconds needs ~100 sniped runs per hit |
+| 186 | researcher | sonnet | architecture review 43 (effort high) | 213k | 113 | 10.1 m | unknown | four rows filed, UX-1592..UX-1595, nothing fixed; UX-1495 shrunk to two sentences | the 283-line protocol page has a guard on its kinds and actions only; the rest was spot-checked |
+| 186 | breaker | opus-5-5 | breaker pass 5: Codex's P2 fix on c122ec1a6 | 9k | 7 | 1.4 m | unknown | 1 failure: the retried restore still left the mask blocked (3 to 10 of 20000) and `_on` in place; fixed by forwarding from a closed guard | a mutant, `closed` before the mask, survives: the window is the swap's own |
+| 188 | implementer | opus-5-5 | UX-1564 UX-1550 UX-1557 track A, initial | 224k | unknown | unknown | unknown | complete | unknown |
+| 188 | implementer | opus-5-5 | UX-1564 UX-1550 UX-1557 track A, verifier-hold fixes | 295k | unknown | unknown | unknown | complete | unknown |
+| 188 | implementer | opus-5-5 | UX-1564 UX-1550 UX-1557 track A, breaker fix | 345k | unknown | unknown | unknown | merged (d31d117e6) | unknown |
+| 188 | implementer | opus-5-5 | UX-1525 track B | 150.8k | 124 | 2171 s | unknown | complete | unknown |
+| 188 | implementer | opus-5-5 | UX-1525 track B, hold fix | 180k | unknown | unknown | unknown | complete | unknown |
+| 188 | verifier | opus-5-5 | UX-1525 verifier | 96k | unknown | unknown | unknown | HOLD, 2 holds, fixed | rate-limited once, resumed |
+| 188 | verifier | haiku-5-5 | UX-1525 verifier | 33.7k | 8 | 44 s | unknown | HOLD, fixed | CI-only acceptance test |
+| 188 | verifier | opus-5-5 | UX-1564 UX-1550 UX-1557 verifier | 129.6k | 86 | 1426 s | unknown | HOLD, fixed | UX-1564 shard reader; UX-1550 guard gaps; UX-1557 format |
+| 188 | verifier | haiku-5-5 | UX-1564 UX-1550 UX-1557 verifier | 114.4k | 53 | 323 s | unknown | HOLD, fixed | UX-1564 shard reader |
+| 188 | breaker | opus-5-5 | breaker pass 1 on da2526ea2 | 146.7k | 91 | 851 s | unknown | 5 failures: 2 regressions fixed, UX-1611 and UX-1612 filed, 1 low fixed | unknown |
+| 188 | breaker | opus-5-5 | breaker pass 2 on d31d117e6 | 73.5k | 35 | 449 s | unknown | 4 failures, all fixed in 9f3414c65 | img leaked the stack canary; fork child counts dropped by max; said race; quadratic reader |
+| 188 | implementer | opus-5-5 | UX-1550 breaker fix two | 46.5k | 49 | 1166 s | unknown | merged (9f3414c65) | pass 2 finds |
+| 188 | breaker | opus-5-5 | breaker pass 3 on 9f3414c65 | 116.6k | 60 | 602 s | unknown | 6 failures: fork child handler withdrawn, UX-1613 filed, img fallback fixed | handler unsafe under daemon, other atfork handlers, fork from a signal |
+| 188 | implementer | opus-5-5 | UX-1550 breaker fix three | 97.0k | 53 | 1063 s | unknown | merged (77f3c17ff) | fork child handler withdrawn |
+| 188 | closer | haiku-5-5 | round 188 close | 108.5k | 45 | 383 s | unknown | complete | two guards left red for the session |
+| 191 | implementer | opus-5-5 | UX-1640 harness, with UX-1641 and UX-1642 (three sittings, summed) | 486821 | unknown | 5129 s | unknown | complete; closed this round | three sittings: 271218 tokens / 2192 s, 73064 / 1999 s, 142539 / 938 s; the later sittings also touched UX-1643..UX-1646 |
+| 191 | verifier | opus-5-5 | UX-1640 verifier, UX-1641, UX-1642 | 101710 | unknown | 942 s | unknown | HOLD | — |
+| 191 | verifier | haiku-5-5 | UX-1640 verifier | 73045 | unknown | 537 s | unknown | HOLD | — |
+| 191 | breaker | opus-5-5 | UX-1640 breaker pass 1; UX-1643..UX-1646 filed | 172784 | unknown | 1052 s | unknown | filed UX-1643..UX-1646 | — |
+| 191 | breaker | opus-5-5 | UX-1640 breaker pass 2; UX-1647 filed | 101434 | unknown | 171 s | unknown | filed UX-1647 | — |
+| 191 | closer | haiku-5-5 | round 191 close: UX-1510, UX-1640 | ~60000 (estimate) | ~27 (estimate) | ~30 m (estimate) | unknown | rows moved, ledger rows, round-191 document | estimated by the closer, not measured; no transcripts found, so the rows are hand-written, as round 184 was |
+| 186 | breaker | opus-5-5 | breaker pass 6: the forwarding fix on 83aff22a2 | 237k | 32 | 13 m | unknown | 2: a storm-only mask leak with a second thread alive (38 of 80000), UX-1649; the harness interrupts a non-main actor (6 of 120 seeds), UX-1648 | filed after the merge; no pass 7 under the steward's one-pass rule |
+| 187 | implementer | opus-5-5 | UX-1541, UX-1536, UX-1545, UX-1642, UX-1643, UX-1645, UX-1646 | 344000 | unknown | unknown | unknown | 7 rows worked; UX-1643 partial (rotate closed, truncate open) | — |
+| 187 | implementer | opus-5-5 | UX-1555, UX-1553, UX-1546, UX-1641 | 299000 | unknown | unknown | unknown | 4 rows worked; UX-1546 reversed to keep the raw byte (UX-1512 canon) | — |
+| 187 | verifier | opus-5-5 | UX-1541, UX-1536, UX-1545, UX-1642, UX-1643, UX-1645, UX-1646 | 132000 | unknown | unknown | unknown | track A verifier; verdict not given in the brief | — |
+| 187 | verifier | haiku-5-5 | UX-1541, UX-1536, UX-1545, UX-1642, UX-1643, UX-1645, UX-1646 | 133000 | unknown | unknown | unknown | track A blind verifier; verdict not given in the brief | — |
+| 187 | verifier | opus-5-5 | UX-1555, UX-1553, UX-1546, UX-1641 | 115000 | unknown | unknown | unknown | track B verifier; verdict not given in the brief | — |
+| 187 | verifier | haiku-5-5 | UX-1555, UX-1553, UX-1546, UX-1641 | 166000 | unknown | unknown | unknown | track B blind verifier; verdict not given in the brief | — |
+| 187 | integrator | opus-5-5 | UX-1536, UX-1541, UX-1545, UX-1546, UX-1553, UX-1555, UX-1641, UX-1642, UX-1643, UX-1645, UX-1646 | 23000 | unknown | unknown | unknown | merge of the round | — |
+| 187 | breaker | opus-5-5 | UX-1536, UX-1541, UX-1545, UX-1546, UX-1553, UX-1555, UX-1641, UX-1642, UX-1643, UX-1645, UX-1646 | 100000 | unknown | unknown | unknown | pass 1 found 5 (1 critical: ENOSPC + mtime restart re-refunded a dead holder every audit, vault 7->9->11); all fixed | — |
+| 187 | integrator | opus-5-5 | UX-1545, UX-1555, UX-1641, UX-1642, UX-1643 | 73000 | unknown | unknown | unknown | harness pins | — |
+| 188 | breaker | opus-5-5 | breaker pass 4 on 77f3c17ff | 73.9k | 45 | 449 s | unknown | 1 low failure, fixed by the session | a refused getrandom left errno set at main |
+| 188 | triager | sonnet-5-5 | PR 369 test (3.12) red | 17.5k | 3 | 19 s | unknown | 2 real | census list missed the exec family; review cadence 27 of 25 |
+| 189 | implementer | opus-5-5 | UX-1556, UX-1549, UX-1565 | 2809k | 325 | 499.5 m | — | merged; held once by both verifiers on UX-1565, reworked; UX-1620 filed | what to count while a process has no END yet (dash writes none) |
+| 189 | implementer | opus-5-5 | UX-1566, UX-1561 | 295k | 90 | 81.4 m | $3.96 | merged; held twice (longest job to leaf, leaf clipped) | reworded commits needed a rebase --exec amend; -i and --fixup=reword are off the table |
+| 189 | implementer | sonnet-5-5 | UX-1538 | 110k | 33 | 40.2 m | $0.55 | merged; held once (witness, wiring, sizes) | dev_sizes.py baselines the tracer's file lines too, so the helper had to leave the file |
+| 189 | verifier | sonnet-5-5 | UX-1538 verifier | 85k | 20 | 15.9 m | $0.32 | HOLD | dev_touching selected 228 files, 9 minutes at -n 2; the one failure was in the task file's Outcome |
+| 189 | verifier | haiku-5-5 | UX-1538 verifier | 29k | 10 | 0.8 m | $0.01 | HOLD | call-site wiring visible only by reading main() beside the formatter; the brief did not point at it |
+| 189 | verifier | opus-5-5 | UX-1566, UX-1561 verifier | 184k | 30 | 32.8 m | — | HOLD, HOLD; transcript shows a 5-hour limit line, report delivered | Acceptance Test script hardcodes a deleted worktree path; touching selection 9 minutes at the foreground timeout |
+| 189 | verifier | haiku-5-5 | UX-1566, UX-1561 verifier | 62k | 14 | 3.2 m | $0.03 | HOLD, HOLD | the cross-check of _job_spans and _DRIVERS cost most; Outcome numbers come from scratch files not in the repo |
+| 189 | verifier | opus-5-5 | UX-1556, UX-1549, UX-1565 verifier | 341k | 52 | 38.8 m | $3.62 | UX-1556 PASS, UX-1549 PASS, UX-1565 HOLD | tracing why C7 stayed green cost most; the Outcome's mutation wording did not say which line it changed |
+| 189 | verifier | haiku-5-5 | UX-1556, UX-1549, UX-1565 verifier | 237k | 47 | 15.9 m | $0.32 | UX-1556 PASS, UX-1549 PASS, UX-1565 HOLD | Acceptance Test numbers changed without a recorded deviation; twin generator needed an exec-after-children arm |
+| 189 | integrator | opus-5-5 | round 189 integration | 384k | 75 | 63.5 m | $3.36 | merged main and three tracks; fixed the README row, findings wording for no-client drivers, closed chunk split, size adopt | — |
+| 189 | breaker | sonnet-5-5 | Breaker pass on round 189 diff (effort medium) | 53k | 12 | 2.1 m | $0.23 | 2 found (reader ghosts and finished sandboxes unbounded, High; a non-make minter worded as a make, Medium), 1 suspect | budget cheap: no fresh differential fuzz of Fold against the frozen classifier, no signal/ENOSPC pass |
+| 189 | implementer | opus-5-5 | UX-1565, UX-1561 breaker fixes (resume, effort high) | 384k | 39 | 20.7 m | $5.30 | both found fixed on the branch (bounds the reader's ghosts; a pool started by a program that is not a make) | re-reading the merged round head's two failures; tokens are the resume's own span (09:51-10:11), the 2809k row ends before it |
+| 189 | integrator | sonnet-5-5 | Finish main catch-up and gate (effort high) | 63k | 30 | 3.9 m | $0.41 | merged main 997f28a1 (rounds 186, review 43), closed/0011.md back to 128 rows, regenerated register, adopted size cells; push-check below | ledger, index and direction rows kept from both sides; transcript read before the push-check ran |
+| 190 | implementer | opus-5-5 | UX-1562 1559 1563 (track A, both sittings in one transcript) | 2240k | 265 | 420.2 m | — | complete; verifier holds answered; merged | a per-index mark variable was quadratic under dash (39-bucket variable table; 32000 marks read 1.12 s); bash json and chunk residual filed as UX-1630 |
+| 190 | implementer | opus-5-5 | UX-1560 1551 (track B, both sittings in one transcript) | 1873k | 250 | 370.9 m | — | complete; verifier holds answered; merged | a FIFO make before 4.4 with no helper keeps -j1 and says so; a clobbered fd 9 grew MAKEFLAGS to rc 126 at 131050 in the verifier's run |
+| 190 | verifier | opus-5-5 | UX-1560 1551 verifier | 379k | 100 | 56 m | $4.44 | HOLD 1560, PASS 1551 | — |
+| 190 | verifier | haiku-5-5 | UX-1560 1551 verifier (blind) | 164k | 78 | 18.7 m | $0.54 | HOLD 1560, PASS 1551 | — |
+| 190 | verifier | opus-5-5 | UX-1562 1559 1563 verifier | 362k | 74 | 254 m | — | PASS 1562, HOLD 1559 1563 | — |
+| 190 | verifier | haiku-5-5 | UX-1562 1559 1563 verifier (blind) | 322k | 95 | 27 m | $0.68 | HOLD 1562 (json loop, sizes), PASS 1559 1563 | — |
+| 190 | integrator | opus-5-5 | UX-1562 1559 1563 1560 1551 integrator | 440k | 55 | 88.1 m | $2.93 | merged; fixed closed/0011 overflow | — |
+| 190 | breaker | sonnet-5-5 | UX-1562 1559 1563 1560 1551 breaker | 51k | 23 | 3.4 m | $0.36 | no failures reproduced | — |
+| 190 | closer | haiku-5-5 | round 190 close (lane 5b) | 82k | 29 | 2.8 m | $0.04 | rows and derived counts printed; ledger rows, round 190 document, register and history written | the five Outcome headers read round 185, not 190; figures to the last response before this row |
+| 191 | researcher | sonnet-5-5 | architecture review 44 (effort high) | 150k | 62 | unknown | unknown | three rows filed, UX-1659..UX-1661, nothing fixed; UX-1592..UX-1595 and UX-1495 still open | tokens estimated from the live context, not read from a meter; the 27 closes were found by diffing the closed ids against review 43's commit, as no marker names them |
+| 192 | architect | opus-5-5 | architect: shape UX-1571..UX-1580 | 160k | 73 | 10.4 m | $3.21 | shaped the ten rows | none |
+| 192 | implementer | sonnet-5-5 | implementer E: UX-1579 | 206k | 37 | 44.5 m | $0.85 | complete; merged f160bf1c | host_speed has no viewer marker (UX-1685) |
+| 192 | implementer | opus-5-5 | implementer A1: UX-1571, UX-1577 | 764k | 169 | 90.6 m | $11.67 | complete; merged d12557e6 | — |
+| 192 | implementer | sonnet-5-5 | implementer D: UX-1574, UX-1575, UX-1578, UX-1580; resumed once | 897k | 212 | 125.6 m | $6.15 | complete; merged 99e5011f | resumed once |
+| 192 | implementer | opus-5-5 | implementer A2 (opus): UX-1573; resumed once | 791k | 151 | 59.1 m | $9.93 | complete; merged 3e7dc039 | resumed once; breaker find fixed by F |
+| 192 | implementer | sonnet-5-5 | implementer C: UX-1572, UX-1576; resumed once | 1154k | 154 | 104.9 m | $5.58 | complete; merged f785cfef | resumed once |
+| 192 | implementer | sonnet-5-5 | implementer F: breaker-find fix on UX-1573 | 47k | 25 | 8 m | $0.34 | complete; fixed in b42394a7 | — |
+| 192 | verifier | sonnet-5-5 | verifier E (sonnet): UX-1579 | 46k | 11 | 7.6 m | $0.21 | pass | — |
+| 192 | verifier | haiku-5-5 | verifier E (blind haiku): UX-1579 | 41k | 13 | 1.7 m | $0.02 | pass | — |
+| 192 | verifier | opus-5-5 | verifier A1 (sonnet per brief): UX-1571, UX-1577 | 206k | 39 | 21.1 m | $2.12 | HOLD | brief says sonnet; transcript model is opus |
+| 192 | verifier | haiku-5-5 | verifier A1 (blind haiku): UX-1571, UX-1577 | 72k | 16 | 2.9 m | $0.03 | HOLD | — |
+| 192 | verifier | sonnet-5-5 | verifier D (sonnet): UX-1574, UX-1575, UX-1578, UX-1580 | 61k | 18 | 11.1 m | $0.26 | HOLD | — |
+| 192 | verifier | haiku-5-5 | verifier D (blind haiku): UX-1574, UX-1575, UX-1578, UX-1580 | 101k | 39 | 5 m | $0.06 | HOLD | — |
+| 192 | verifier | opus-5-5 | verifier A2 (opus): UX-1573 | 95k | 39 | 7.4 m | $1.76 | HOLD | — |
+| 192 | verifier | haiku-5-5 | verifier A2 (blind haiku): UX-1573 | 62k | 18 | 2.1 m | $0.03 | HOLD | — |
+| 192 | verifier | sonnet-5-5 | verifier C (sonnet): UX-1572, UX-1576 | 93k | 44 | 11.9 m | $0.84 | HOLD | — |
+| 192 | verifier | haiku-5-5 | verifier C (blind haiku): UX-1572, UX-1576 | 59k | 18 | 1.9 m | $0.02 | HOLD | — |
+| 192 | integrator | sonnet-5-5 | integrator, wave 1: UX-1571..UX-1580; resumed 5 times | 166k | 59 | 146 m | $0.82 | complete; merged to the round branch | merged-tree reds: UX-1575 title over 100 chars, UX-1571 schema naming a key, UX-1578 card naming an element twice, context-map rows |
+| 192 | breaker | opus-5-5 | breaker on UX-1573 diff, round scope | 96k | 37 | 6.9 m | $1.73 | 1 medium found; fixed in b42394a7 | — |
+| 192 | guard-auditor | sonnet-5-5 | guard-auditor: round 192 guard audit | 83k | 25 | 1.9 m | $0.45 | 0 of 10 flagged | — |
+| 193 | breaker | opus-5-5 | UX-1650 UX-1655 UX-1656 UX-1657 breaker (effort high) | 90k | 38 | 11.2 m | unknown | 2 reproduced: a SIGINT inside the refund `os.write` raised before the booking (80 of 83), fixed; the restore's forwarding handler (81909 of 300000), filed UX-1700; a stop-hang suspect, filed UX-1701 | the steward scripts hard-code `/tmp/claude-0/wtbrk` and drop the child's stderr; a backgrounded Python starts with SIGINT ignored |
+| 193 | verifier | sonnet-5-5 | UX-1650 UX-1655 UX-1656 UX-1657 UX-1648 verifier (effort high) | 59k | 33 | 13.3 m | unknown | all PASS; `dev_sizes.py --check` red (adopted); the broker's zero-token close unguarded (guarded) | the 143-file touching selection passed 580 s on the shared CPU |
+| 193 | verifier | haiku-5-5 | UX-1650 UX-1655 UX-1656 UX-1657 UX-1648 verifier (blind, effort high) | 102k | 48 | 6.3 m | unknown | 1650 1655 PASS; 1656 1657 1648 HOLD on claims and guards, each answered: a broker guard, a re-raise guard, honest deviations | the Acceptance scripts live outside the repo and hard-code other worktrees' paths |
+| 194 | session | opus-5-5 | session: UX-1631, UX-1632, UX-1635 (judgement shape, the session's own) | — | — | — | — | rows moved by their commits (479c3614, fea2c836, d17bcc13); breaker and verifier answered in a7db1578, c6b747ae | no counts given for the session's own work; UX-1630 measured in 89f0366f |
+| 194 | breaker | opus-5-5 | UX-1632 UX-1631 UX-1635 breaker | 106.6k | 54 | 10.3 m | unknown | 6 findings reproduced; fixed in a7db1578 except the expansion class, filed UX-1711 | dry-run promotion (MAKEFLAGS=-j8 n read as -n); bash's eval scan past `--` (32000 words: 0.98 s fixed, 11.68 s with the eval restored) |
+| 194 | verifier | sonnet-5-5 | UX-1632 UX-1631 UX-1635 verifier (effort high) | 163.9k | 81 | 33.9 m | unknown | HOLD UX-1632; PASS UX-1631; PASS UX-1635 with a guard-sensitivity gap | MAKEFLAGS+=j8, bare -j then -j0, -- then +=, ?= unfiled (UX-1710), bash scale past `--`; the probe's argv and filename terms are unguarded |
+| 194 | closer | haiku-5-5 | round 194 close (make wrapper follow-ups) | unknown | unknown | unknown | unknown | no rows moved (UX-1631 1632 1635 moved by their commits; UX-1630 open; UX-1710 1711 filed); ledger rows, round 194 document, register and history written | round 192 has a ledger row and no document: `dev_round_register.py --check` and two test_a_run_is_priced cases red before this close; figures to the last response before this row |
+| 195 | implementer | opus-5-5 | UX-1581 1582 1720 implementer, track A, sitting 1 | 238896 | unknown | unknown | unknown | complete; holds answered; closed UX-1581 1582 1720 | no transcript found, so tool calls, wall and cost are unknown |
+| 195 | implementer | opus-5-5 | UX-1581 1582 1720 implementer, track A, sitting 2 | 327333 | unknown | unknown | unknown | complete; holds answered | no transcript found |
+| 195 | verifier | opus-5-5 | UX-1581 1582 1720 verifier (track A) | 117380 | unknown | unknown | unknown | HOLD, answered | hidepid mount by id; initial-userns exemptions; non-UTF-8 reads |
+| 195 | implementer | opus-5-5 | UX-1583 1584 1585 1586 implementer, track B, sitting 1 | 325534 | unknown | unknown | unknown | complete; holds answered | no transcript found |
+| 195 | implementer | opus-5-5 | UX-1583 1584 1585 1586 implementer, track B, sitting 2 | 374685 | unknown | unknown | unknown | complete; holds answered | no transcript found |
+| 195 | implementer | opus-5-5 | UX-1583 1584 1585 1586 implementer, track B, sitting 3 | 205821 | unknown | unknown | unknown | complete; holds answered; closed UX-1583 1584 1585 1586 | no transcript found |
+| 195 | verifier | opus-5-5 | UX-1583 1584 1585 1586 verifier (track B) | 202434 | unknown | unknown | unknown | HOLD, answered | balanced check ceiling to pool; O(E) per row; _Open.drop; _restore guard |
+| 195 | breaker | opus-5-5 | round 195 breaker, medium effort; UX-1723 filed | 141676 | unknown | unknown | unknown | finding 2 filed as UX-1723; finding 1 not recorded at close | — |
+| 195 | closer | haiku-5-5 | round 195 close (tracks A and B) | unmetered | unknown | unknown | unknown | rows moved, ledger rows, round-195 document, register, history | closer's own figure, not metered |
+| 196 | breaker | sonnet-5-5 | UX-1600, UX-1643 | 47207 | 13 | 170 s | unknown | one cheap pass found 2 (UX-1600 plain-vs-raw collision; a planted link read 4999 erased); both fixed, one hazard noted | — |
+| 196 | researcher | sonnet-5-5 | architecture review 45 (effort high) | unknown | unknown | unknown | unknown | five rows filed, UX-1724..UX-1728, nothing fixed; UX-1659..UX-1661, UX-1592..UX-1595 and UX-1495 still open | tokens not read from a meter; the 27 closes were found by diffing the closed ids against review 44's commit, 9 of them outside the 18 the brief named (round 185, the DTLTO lane, UX-1670) |
+| 197 | breaker | opus-5-5 | UX-1613 UX-1620 cheap pass on the lane's own diff (effort medium) | 38k | 9 | 1.9 m | unknown | 2 failures reproduced, both fixed in the UX-1613 commit | the vfork grandchild of an unowned fork child took the shared page |
+| 198 | session | unknown | UX-1630 UX-1666 UX-1668 judgement rows, the round's own thread | unknown | unknown | unknown | unknown | three rows closed (UX-1630 on Ruslan's 2026-12-05 call); UX-1712..UX-1714 filed | the brief gave no figures for the session's own work; a question to the session, not a count |
+| 198 | breaker | unknown | round 198 diff | 55969 | 22 | 29.1 m | unknown | 1 HIGH reproduced (dash bga_rsp superlinear in token count, local names at the hash-chain tail); answered in 658507e9 | — |
+| 198 | breaker | unknown | round 198 re-run on 658507e9 | 38227 | 12 | 6.0 m | unknown | 0 new failures; 1 pre-existing finding filed as UX-1713 | — |
+| 198 | verifier | sonnet-5-5 | UX-1630 verifier (effort high) | 73560 | 45 | 17.2 m | unknown | 2 holds (lint MD032 x2 and ruff format; undeclared skip reason), answered in 48be1598 | — |
+| 198 | verifier | haiku-5-5 | UX-1630 verifier, blind (effort high) | 104791 | 35 | 23.8 m | unknown | hold: tab-dense json quadratic, the stated deviation, filed UX-1714; missing end-special case, added in 7dc83a64 | — |
+| 198 | closer | haiku-5-5 | round 198 close (UX-1630 UX-1666 UX-1668) | unknown | unknown | unknown | unknown | no rows moved; ledger rows, round 198 document, register and history written | the session supplied its figures from the run's usage |
+| 199 | breaker | sonnet-5-5 | UX-1498 1500 1407 1684 breaker (effort medium) | 32k | 9 | 1.0 m | unknown | 7 hook bypasses, 5 fixed; two-part versions filed UX-1760 | no gh credentials, so decide() only with a stub |
+| 200 | breaker | opus-5-5 | docs lane breaker pass, UX-1442..UX-1661 (nine rows) | 245k | 72 | 14.1 m | $3.10 | 2 wrong docs, 4 weak guards reproduced; all answered; its fork-child find is UX-1613's, on #384 | 5 of 9 docs guards compared words, not behaviour; two mutants were caught only by older behaviour tests |
+| 200 | researcher | sonnet-5-5 | architecture review 46 (effort high) | 146k | 108 | 7.3 m | $1.78 | four rows filed, UX-1753..UX-1756, nothing fixed; round 200's nine docs rows hold | a row's round is found by grepping round-*.md, three came back empty; the findings guard's 8 of 43 showed only when run |
+| 201 | breaker | sonnet-5-5 | UX-1376 UX-1496 UX-1681 UX-1688 cheap pass on the lane's own diff (effort medium) | 37778 | 15 | 105 s | unknown | 3 failures reproduced; 2 fixed (a bst's own 143 read as an interrupt, a mistyped samples path), 1 noted | — |
+| 202 | architect | opus-5-5 | tracer and pool tail rows (UX-1494 UX-1590 UX-1591) | 110k | 32 | 9.3 m | $1.91 | decisions for three rows; shape derived at close | — |
+| 202 | architect | opus-5-5 | teardown signal rows (UX-1649 UX-1700 UX-1701) | 105k | 34 | 11.1 m | $2.08 | decisions for three rows; shape derived at close | — |
+| 202 | architect | opus-5-5 | ledger reader rows (UX-1665 UX-1722 UX-1723) | 118k | 56 | 20.5 m | $2.71 | decisions for three rows; shape derived at close | — |
+| 202 | architect | opus-5-5 | broker identity rows (UX-1663 UX-1721) | 859k | 81 | 70.2 m | $7.50 | decisions for two rows; shape derived at close | — |
+| 202 | implementer | opus-5-5 | track pool tail (UX-1591 UX-1494) | 437k | 149 | 71.1 m | $6.51 | merged in d1045142b (e0302d7ae, 5dd6e5995); two legs summed | — |
+| 202 | implementer | haiku-5-5 | track readers B (UX-1722) | 1253k | 166 | 172.1 m | — | merged in 9a7f66f7c (1272e45a1); two legs summed | commit 4c626e1b7 carried a Co-Authored-By naming Haiku; rewritten at integration |
+| 202 | verifier | opus-5-5 | pool tail UX-1591 UX-1494 (opus) | 86k | 74 | 18.9 m | $1.90 | verdict not in close inputs | — |
+| 202 | verifier | haiku-5-5 | pool tail UX-1591 UX-1494, blind (haiku) | 200k | 73 | 23.3 m | $0.20 | verdict not in close inputs | — |
+| 202 | verifier | sonnet-5-5 | readers B UX-1722 (sonnet) | 109k | 56 | 20.6 m | $0.69 | holds answered before 1272e45a1 (integration notes) | — |
+| 202 | verifier | haiku-5-5 | readers B UX-1722, blind (haiku) | 170k | 70 | 22.5 m | $0.14 | verdict not in close inputs | — |
+| 202 | implementer | opus-5-5 | track teardown (UX-1649 UX-1700 UX-1701) | 1174k | 377 | 331.4 m | — | merged in d6da7b90d (9d12e0b3b, f04beaa05, 78206986d); two legs summed | commits carried a Co-Authored-By naming a model; rewritten at integration |
+| 202 | implementer | opus-5-5 | track tracer (UX-1590) | 643k | 147 | 184.5 m | $7.62 | merged in 989f364de (f4f0815c9); three legs summed | — |
+| 202 | implementer | opus-5-5 | track readers A (UX-1723 UX-1665) | 1167k | 184 | 305.8 m | $11.62 | merged in c31454833 (ea4bb2644, c7b3248e4); three legs summed | — |
+| 202 | verifier | opus-5-5 | tracer UX-1590 (opus) | 174k | 66 | 102.4 m | — | PASS at a6596b846 (track branch) | — |
+| 202 | verifier | opus-5-5 | teardown UX-1649 UX-1700 UX-1701 (opus) | 406k | 100 | 113.6 m | — | verdict not in close inputs | — |
+| 202 | verifier | haiku-5-5 | teardown UX-1649 UX-1700 UX-1701, blind (haiku) | 633k | 100 | 125.6 m | — | verdict not in close inputs | — |
+| 202 | implementer | opus-5-5 | track broker (UX-1663 UX-1721) and the breaker fix | 3014k | 467 | 433.2 m | — | merged in 1995116c8 (c2af04215, 5ed1a136f); fix 3be7d56e7 merged in 7049cb81a; three legs summed | — |
+| 202 | verifier | opus-5-5 | readers A UX-1723 UX-1665 (opus) | 379k | 83 | 205.3 m | — | verdict not in close inputs | — |
+| 202 | verifier | haiku-5-5 | readers A UX-1723 UX-1665, blind (haiku) | 649k | 103 | 240.9 m | — | verdict not in close inputs | — |
+| 202 | verifier | opus-5-5 | broker UX-1663 UX-1721 (opus) | 334k | 89 | 41 m | $3.96 | verdict not in close inputs | — |
+| 202 | integrator | opus-5-5 | round 202 tracks | 218k | 45 | 131.4 m | $1.77 | merged six tracks; sizes and tiers adopted at 546bbcd0c and 1e4d483a2; two legs summed | — |
+| 202 | breaker | opus-5-5 | integrated head 1e4d483a2 (opus) | 118k | 77 | 9.5 m | $2.79 | double refund found (untagged host holder dying during deferral); fixed in 3be7d56e7, merged 7049cb81a | — |
+| 202 | verifier | haiku-5-5 | tracer UX-1590, blind (haiku) | 237k | 86 | 121.5 m | — | stopped by the weekly usage limit, not resumed; opus verifier passed | — |
+| 202 | session | unknown | round 202 session: briefs, merges, integration gates | unknown | unknown | unknown | unknown | six tracks merged; twelve rows moved by the closer | the close brief gave no figures for the session's own work; a question to the session |
+| 202 | closer | haiku-5-5 | round 202 close (UX-1494 UX-1590 UX-1591 UX-1649 UX-1663 UX-1665 UX-1700 UX-1701 UX-1721 UX-1722 UX-1723 UX-1730) | unknown | unknown | unknown | unknown | twelve rows moved, one commit; ledger, round document, register and history written | the closer's own figures were not in the brief; a question to the session |
+| 202 | researcher | sonnet-5-5 | architecture review 47 (effort high) | unknown | unknown | unknown | unknown | four rows filed, UX-1900..UX-1903, nothing fixed; the codex hook's probes, the 143 exit and the capture tarball's exclusion hold | tokens not read from a meter; the 31 closes were found by diffing the closed ids against review 46's commit, two in no round document's closed block; `dev_close_task.py --check` and three guards read the catch-up merge's own defects (8 closed rows in the open index, a doubled UX-1653 row, CLAUDE.md:30's 526 against 532), not filed |
+| 203 | session | unknown | UX-1710..UX-1714 judgement rows, the wrappers lane (no verifiers) | unknown | unknown | unknown | unknown | five closed, five filed (UX-1840..UX-1844) | the brief gave no figures for the session's own work; a question to the session, not a count |
+| 203 | breaker | unknown | round 203 diff, pass 1 on 36309cb3 (effort high) | unknown | unknown | unknown | unknown | six findings (GNUMAKEFLAGS ?= over a set word; isspace-led name; quadratic blank strip; ?= twice; += past --; bash \001 IFS poisoned the q7 cache), answered in c7b7784d | — |
+| 203 | breaker | unknown | pass 2 on c7b7784d (effort high) | unknown | unknown | unknown | unknown | two HIGH escapes (isspace after the name or operator, peak 8 under a pool of 4) and one widening, answered in 4f16c5ec; two LOW filed | — |
+| 203 | breaker | unknown | pass 3 on 4f16c5ec (effort high) | unknown | unknown | unknown | unknown | the name strip reopened an escape (MAKEFLAGS\v=-k, peak 8); two pre-existing (GNUMAKEFLAGS+=-j2 then ?=-j9, peak 9; empty MAKEFLAGS+= last segfaults make), answered in a04d8970 | — |
+| 203 | breaker | unknown | pass 4 on a04d8970 (effort high) | unknown | unknown | unknown | unknown | 1 HIGH regression (make 4.3), answered; UX-1843, UX-1844 filed | — |
+| 203 | breaker | unknown | pass 5 on 5711c345 (effort high) | unknown | unknown | unknown | unknown | 1 HIGH regression (make 4.4.1 segfault), answered | — |
+| 203 | breaker | unknown | pass 6 on 3ae6f790 (effort high) | unknown | unknown | unknown | unknown | 1 MED (options reach sub-makes), answered; 4.3 cost on UX-1843 | — |
+| 203 | triager | unknown | CI red on round 203 (effort medium) | unknown | unknown | unknown | unknown | red classed real: the missing round document | — |
+| 203 | closer | haiku-5-5 | round 203 close (effort medium) | unknown | unknown | unknown | unknown | no rows moved; round 203 document, ledger rows, register, history and README link written | the closer's own figures were not in the brief; a question to the session |
+| 203 | researcher | sonnet-5-5 | round 203 review pass, no review entry (#397's review 47 landed first; effort unknown) | unknown | unknown | unknown | unknown | six rows filed, UX-1790..UX-1795, nothing fixed; round 203's wrappers lane held on its edited sentences, not on the protocol row beneath | two bga entry points: `bga` on PATH imports the main checkout (UX-728), so each command ran through `bga.cli` with PYTHONPATH; 4 of 26 closes sit in no round `closed` line |
+| 204 | breaker | opus-5-5 | UX-1658 reap END, pairing and named-pid walk (effort high) | 108457 | 44 | 650 s | unknown | 7 failures reproduced; reused-pid close (F1, F2) and empty-env key (F4) fixed; 4 left as the hook's own or unnatural | pid reuse forced with unshare -p and ns_last_pid |
+| 205 | implementer | opus-5-5 | UX-1644 the harness interrupts after a read or write (effort high) | 234724 | unknown | 2881 s | unknown | closed; 0 red of 1000 at the close; UX-1880 and UX-1881 filed | the after-write route lands rarely (0 of 12 write-site interrupts); figures from the brief, no transcript read |
+| 205 | implementer | sonnet-5-5 | UX-1540 five jobserver tests under load (effort high) | 74773 | unknown | 3657 s | unknown | closed; 1 of 25 loaded runs red, 0 of 50 after | the red was the test's own floor read after the rmdir, not the relay's; figures from the brief |
+| 205 | verifier | sonnet-5-5 | UX-1644, UX-1647, UX-1539 verifier (effort high) | 89040 | unknown | 1255 s | unknown | UX-1882, UX-1883, UX-1884 filed among the review's finds | — |
+| 205 | verifier | haiku-5-5 | UX-1540 verifier (effort high) | 70870 | 19 | 210 s | unknown | held with notes; the mutated relay restart red 3 of 3, 10 of 10 green unloaded | the loaded batches are recorded but not reproducible from the tree |
+| 205 | breaker | sonnet-5-5 | round 205 breaker (effort medium) | 68360 | unknown | 237 s | unknown | findings filed with the verifier's, see UX-1644's Outcome | — |
+| 205 | closer | haiku-5-5 | round 205 close (UX-1539 UX-1540 UX-1644 UX-1647; UX-1880..UX-1884 filed) | 83478 | 40 | 594 s | unknown | rows moved before this close; ledger rows, round 205 document, history row and README link written | the session supplied its figures from the run's usage |
+| 206 | verifier | unknown | UX-1853 verifier | 115702 | 45 | 1308 s | unknown | see `UX-1853` | — |
+| 206 | implementer | unknown | UX-1855 implementer, run 1 of 2 | 145201 | 82 | 1490 s | unknown | `UX-1855` closed | — |
+| 206 | implementer | unknown | UX-1855 implementer, run 2 of 2 | 176726 | 28 | 1901 s | unknown | `UX-1855` closed | — |
+| 206 | verifier | unknown | UX-1855 verifier | 111455 | 51 | 702 s | unknown | see `UX-1855` | — |
+| 206 | verifier | unknown | UX-1799 verifier | 86797 | 49 | 1472 s | unknown | `UX-1799` closed | — |
+| 206 | implementer | unknown | UX-1854 implementer, run 1 of 4 | 235932 | 102 | 3511 s | unknown | `UX-1854` closed | — |
+| 206 | implementer | unknown | UX-1854 implementer, run 2 of 4 | 316425 | 46 | 2563 s | unknown | `UX-1854` closed | — |
+| 206 | implementer | unknown | UX-1854 implementer, run 3 of 4 | 348642 | 19 | 1623 s | unknown | `UX-1854` closed | — |
+| 206 | implementer | unknown | UX-1854 implementer, run 4 of 4 | 67996 | 57 | 1921 s | unknown | `UX-1854` closed | — |
+| 206 | verifier | unknown | UX-1854 verifier | 144117 | 58 | 1668 s | unknown | see `UX-1854` | — |
+| 206 | implementer | unknown | UX-1857 implementer | 206913 | 84 | 2097 s | unknown | `UX-1857` closed | — |
+| 206 | guard-auditor | unknown | round 206 guard audit | 61240 | 7 | 59 s | unknown | see the round 206 document | — |
+| 206 | breaker | unknown | round 206 breaker, run 1 of 4 | 176966 | 74 | 1507 s | unknown | findings in round 206 `## Breaker` | — |
+| 206 | breaker | unknown | round 206 breaker, run 2 of 4 | 209543 | 20 | 522 s | unknown | findings in round 206 `## Breaker` | — |
+| 206 | breaker | unknown | round 206 breaker, run 3 of 4 | 230136 | 11 | 381 s | unknown | findings in round 206 `## Breaker` | — |
+| 206 | breaker | unknown | round 206 breaker, run 4 of 4 | 247138 | 11 | 508 s | unknown | findings in round 206 `## Breaker` | — |
+| 206 | implementer | unknown | UX-1854 implementer | 86225 | 14 | 762 s | unknown | `UX-1854` closed | — |
+| 206 | verifier | unknown | UX-1857 verifier | 42263 | 14 | 247 s | unknown | pass; see `UX-1857` | — |
+| 207 | session | opus-5-5 | UX-1904..UX-1908 the workflow review and its rules, written by the session | 327k | 140 | 42.3 m | $10.40 | complete; five rows closed, every mutation red | the review's own reading (ledger census, 64 Found by lines) cost more than the rows; priced mid-session, before the gate |
+| 209 | architect | opus-5-5 | UX-1930 Decision (and its revision after the design pass) | 140k | 31 | 10.7 m | $1.55 | shaped; revised once | a 12-entry hazard map does not fit the line cap; one attack round trip |
+| 209 | architect | opus-5-5 | UX-1825, UX-1826 Decisions (3 revisions) | 267k | 35 | 22.9 m | $2.78 | shaped; narrowed after 2 design passes; UX-1931 filed | breaker items mixed new and pre-existing |
+| 209 | architect | opus-5-5 | UX-1797, UX-1850 Decisions (1797 revised once) | 187k | 31 | 16.9 m | $2.25 | shaped; 1797 route to fifo:/proc/self/fd/N | the named walk never runs token.c; attacks outside the task file |
+| 209 | breaker | sonnet-5-5 | UX-1930 design pass | 98k | 36 | 4.6 m | $0.67 | 16 attacks, 0 Highs; Decision changed | bst show needs bwrap even to show |
+| 209 | breaker | opus-5-5 | UX-1825/1826 design passes 1 and 2 | 112k | 46 | 15.8 m | $2.56 | 14 then 13 attacks; lane narrowed | measuring HUPs per hangup needed a pty harness; PYTHONUNBUFFERED hid exit 120 |
+| 209 | breaker | opus-5-5 | UX-1797/1850 design passes 1 and 2 | 131k | 57 | 15.1 m | $2.98 | 1850 held; 1797 revised; pass 2 0 Highs | rm-safety check blocked $-heavy heredocs |
+| 209 | implementer | sonnet-5-5 | UX-1850 the width cap | 82k | 50 | 26.7 m | $0.77 | closed | touching selection 7.6 min |
+| 209 | verifier | sonnet-5-5 | UX-1850 verifier | 34k | 16 | 8 m | $0.20 | PASS (N1 -> UX-1934) | 60 s timeouts per red case |
+| 209 | implementer | sonnet-5-5 | UX-1930 the project preflight (+2 hold fixes) | 708k | 167 | 87.9 m | $5.59 | closed | git-in-compound refusals; 25 min of lint+selection waits |
+| 209 | verifier | sonnet-5-5 | UX-1930 verifier | 160k | 47 | 29.2 m | $0.95 | HOLD then PASS | heredoc refusals |
+| 209 | implementer | sonnet-5-5 | UX-1826 the teardown message (+3 fixes) | 607k | 158 | 110.7 m | $5.06 | closed; destroyed /dev/full via os.replace | /dev/full as a refused path in old tests |
+| 209 | verifier | sonnet-5-5 | UX-1826 verifier | 101k | 35 | 18.6 m | $0.62 | HOLD then PASS | heredoc refusals |
+| 209 | implementer | opus-5-5 | UX-1797 the relay's procfd sub-pool (+1 fix) | 1024k | 112 | 73 m | $8.59 | closed | whole-suite selection red from Chrome contention |
+| 209 | verifier | opus-5-5 | UX-1797 verifier | 90k | 58 | 10.5 m | $2.05 | HOLD (shared description hang) then fixed | heredoc refusals |
+| 209 | guard-auditor | sonnet-5-5 | round 209 guards | 80k | 29 | 2.7 m | $0.50 | 10 of 13 discriminate, 3 partial | compound commands refused |
+| 209 | breaker | opus-5-5 | lane head code passes 1 and 2 | 294k | 94 | 22.1 m | $4.58 | 0 Highs both; 1826 fixed; UX-1932/1933/1935 filed | pass 2 rebuilt the tmpfs mounts |
+| 209 | session | opus-5-5 | UX-1797, UX-1826, UX-1850, UX-1930 the pilot readiness lane, written by the session | 331k | 161 | 141.7 m | $12.03 | four rows closed; UX-1825 deferred to UX-1931; six filed | no paired reading; a UX-1826 test replaced the container's /dev/full node, restore refused |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -978,7 +1335,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the nine hundred and forty-four rows already say: a researcher that reads a document
+What the one thousand three hundred and one rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

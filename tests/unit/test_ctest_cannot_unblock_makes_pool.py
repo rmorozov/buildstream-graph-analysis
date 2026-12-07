@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 # Does what libuv's uv_pipe_open does to a dup of the auth's read fd, then reports.
 FAKE = """#!{py}
 import os, re

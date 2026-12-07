@@ -17,11 +17,14 @@ import os
 import subprocess
 import sys
 
-from tools.native_trace.bwrap_shim import (
+from tools.jobserver.shim_policy import (
     JOBSERVER_CAPPED_PENDING,
     JOBSERVER_JOINED,
-    JOBSERVER_PINNED,
     JOBSERVER_UNKNOWN_KIND,
+    parse_ninja_help,
+)
+from tools.native_trace.bwrap_shim import (
+    JOBSERVER_PINNED,
     _downgrade_fifo_to_fd_if_sandbox_make_rejects_it,
     _element_kind_env,
     _make_probe_cache_path,
@@ -33,7 +36,6 @@ from tools.native_trace.bwrap_shim import (
     jobserver_decision,
     kind_job_env,
     parse_element_max_jobs,
-    parse_ninja_help,
     probe_make,
     probe_ninja,
     record_jobserver_decision,
@@ -1422,7 +1424,7 @@ def _decide_through_the_real_gate(tmp_path, monkeypatch, kind, argv, ninja_body,
     log_path = str(tmp_path / "decisions.jsonl")
     record_jobserver_decision(log_path, argv, "el", 4, kind_context=kind_context)
     with open(log_path, encoding="utf-8") as handle:
-        record = json.loads(handle.readline())
+        record = json.loads(next(filter(str.strip, handle)))
     return record["policy"], marker
 
 

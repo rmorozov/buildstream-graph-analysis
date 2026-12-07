@@ -197,18 +197,14 @@ def first_commit_date(number, repo=None):
     over its own path - independent of its text. `None` if never added."""
     repo = str(repo or REPO)
     path = f"docs/audits/round-{number}.md"
-    out = (
-        subprocess.run(
-            [GIT, "log", "--diff-filter=A", "--format=%ad", "--date=short", "--", path],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        .stdout.strip()
-        .splitlines()
-    )
-    return out[-1] if out else None
+    has_main = subprocess.run([GIT, "rev-parse", "--verify", "-q", "origin/main"], cwd=repo, capture_output=True)
+    # On `origin/main` first (UX-1441): a squash merge is the file's history there, whatever a branch still carries.
+    for ref in (["origin/main"] if has_main.returncode == 0 else []) + ["HEAD"]:
+        log = [GIT, "log", "--diff-filter=A", "--format=%ad", "--date=short", ref, "--", path]
+        out = subprocess.run(log, cwd=repo, capture_output=True, text=True, check=True).stdout.strip().splitlines()
+        if out:
+            return out[-1]
+    return None
 
 
 def rounds(documented=None, ledger_runs=None, dates=document_date, named=None):

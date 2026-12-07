@@ -321,8 +321,10 @@ class TestTheDeclarationIsTheDerivation:
         so. The bound is a ceiling, not a target. `UX-1120`: 34 files,
         1887 tests/68.9s at `-n auto`, load 3.0 beside one track.
         `UX-902`: 35 files, 2227 tests/41.0s at `-n auto`, load 1.3.
-        `UX-1381`: 36 files, 2445 tests/116.0s single-process (`-p no:xdist`)."""
-        assert len(tiers.CENSUS) <= 36, (
+        `UX-1381`: 36 files, 2445 tests/116.0s single-process (`-p no:xdist`).
+        `UX-1406`: 37 files, 2495 tests/35.5s at `-n auto`, load 1.5.
+        `UX-1497`, `UX-1592`: 39 files, 2762 tests/48.2s at `-n auto`, load 0.4."""
+        assert len(tiers.CENSUS) <= 39, (
             f"{len(tiers.CENSUS)} census files - re-measure the set's seconds and move this bound with the number"
         )
 

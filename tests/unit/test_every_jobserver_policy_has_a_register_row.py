@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-SHIM = REPO / "tools" / "native_trace" / "bwrap_shim.py"
+SHIM = REPO / "tools" / "jobserver" / "shim_policy.py"  # UX-1519: the policy the shim has spliced in
 DESIGN_DOC = REPO / "docs" / "design" / "continuous-build-improvement.md"
 STATES = {"guarded", "known-unguarded", "unexamined"}
 

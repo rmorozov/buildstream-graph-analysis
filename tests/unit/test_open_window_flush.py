@@ -40,7 +40,7 @@ pytestmark = pytest.mark.skipif(
 # `dirfd=`, also optional, for the same reason.
 HEADER_RE = re.compile(
     r"^OPENS pid=(\d+) element=(\S+)(?: inv=\S+)? unique=(\d+) dropped=(\d+) part=(\d+)"
-    r"(?: relative=\d+)?(?: dirfd=\d+)?$"
+    r"(?: relative=\d+)?(?: dirfd=\d+)?(?: img=[0-9a-f]+)?$"
 )
 
 

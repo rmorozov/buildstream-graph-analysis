@@ -173,6 +173,12 @@ CENSUS = (
     # `UX-940`: walks `bga/` for a versioned claim; a diff adding one
     # names no module this file names.
     "tests/unit/test_a_behaviour_claim_names_the_bst_it_was_read_on.py",
+    # `UX-1406`: walks `.github/`, `.circleci/` and `tools/` for a line
+    # that installs BuildStream; a diff adding one names nothing here.
+    "tests/unit/test_the_pinned_bst_is_the_documented_one.py",
+    # `UX-1497`, `UX-1592`: walk `.claude/agents/` and the leak example's wrappers.
+    "tests/unit/test_an_agent_rule_has_a_card_row.py",
+    "tests/unit/test_the_leak_example_stages_what_the_wrapper_runs.py",
 )
 
 
@@ -468,8 +474,10 @@ def recorded():
 # Round 152 re-read both off run 36527886347 (head `e88c2773`, 473 small
 # files), step `Test (small tier, single process)`: 3.9 333s, 3.10 202s,
 # 3.11 262s, 3.12 317s; run 36555941231 (`b8072cd7`, 488) sat inside them.
-SMALL_TIER_CI_SLOW_1P_S = 333.0  # single process, slowest seen (3.9)
-SMALL_TIER_CI_FAST_1P_S = 202.0  # single process, fastest seen (3.10)
+# `UX-1752` re-read them off run 47488717630 (`3ca511e71`, 691 small files; 3.9 and 3.10 left the matrix):
+# 3.11 919s, 3.12 897s, 3.13 1017s, 3.14 1036s - 86% of the 1200s backstop.
+SMALL_TIER_CI_SLOW_1P_S = 1036.0  # single process, slowest seen (3.14)
+SMALL_TIER_CI_FAST_1P_S = 897.0  # single process, fastest seen (3.12)
 
 # `UX-743`: the population the four figures above were measured on,
 # counted in files rather than tests. Files are free to count from the
@@ -482,7 +490,7 @@ SMALL_TIER_CI_FAST_1P_S = 202.0  # single process, fastest seen (3.10)
 # grown past 1.5x this. It is a staleness tripwire, not a budget: what
 # it asks for is two numbers re-read off a CI run, which is the work
 # nothing did for thirty-five rounds while the suite doubled.
-SMALL_TIER_POPULATION_FILES = 473  # small-tier files at `e88c2773`
+SMALL_TIER_POPULATION_FILES = 691  # small-tier files at `3ca511e71`
 
 # `UX-421`. **These are backstops, not budgets.** The distinction is
 # the whole item: a budget claims to bound the tier, and a wall-clock
@@ -509,8 +517,8 @@ SMALL_TIER_POPULATION_FILES = 473  # small-tier files at `e88c2773`
 # compares each file to CI's own recorded seconds with the run's median
 # shift divided out, so a slow runner is not read as a slow file - and
 # it names the file, which a timeout never could.
-# Round 152: 900 -> 1200, 3.6x the 333s slowest seen.
-SMALL_TIER_BACKSTOP_1P_S = 1200.0  # the single-process step's timeout
+# Round 152: 900 -> 1200, 3.6x the 333s slowest seen. `UX-1752`: 1200 -> 3600, 3.5x the 1036s.
+SMALL_TIER_BACKSTOP_1P_S = 3600.0  # the single-process step's timeout
 
 # The sizing this replaced, kept because it is the argument `UX-421`
 # had to answer rather than a number to restore. The old budget was
@@ -683,9 +691,41 @@ LARGE = (
     "tests/unit/test_the_page_checks_its_verdicts_agree.py",  #   23.1s
     # Round 169's merged tree, alone in one process: 16.92 / 16.97s.
     "tests/unit/test_forward_returns_to_the_offset_it_left.py",  #   17.0s
+    # `UX-1513`, 61 cases at -n 1 on 4 loaded cores, pool 2, alone: 98.7 / 99.7s (verifier).
+    "tests/unit/test_a_wrapped_tool_matches_the_bare_one.py",  #   99.7s
+    # `UX-1522`: it alone stages clang 22 - 21.9s cold, as every CI runner is (warm 0.67s).
+    "tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py",  #   21.9s
+    # `UX-1510`, then round 202's merged sites (`UX-1663`, `UX-1665`): alone, -n 0: 18.75 / 16.72 / 18.04s.
+    "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  #   18.8s
 )
 
 MEDIUM = (
+    # `UX-1788`: 5 hook builds and 29 cases, 20 runs of two inside one. 13.25 / 13.09s single-process.
+    "tests/unit/test_a_copied_window_is_taken_once_and_shared_for_free.py",  # 13.2s
+    # `UX-1788`: the seeded walk, 2 hook builds of 20 seeds each. 4.58 / 4.57s single-process.
+    "tests/unit/test_every_open_lands_in_the_window_its_memory_installed.py",  # 4.6s
+    # `UX-1788` (brk380f): 4 hook builds, a 1 s drained pipe in 6 cases. 9.57 / 9.6s single-process.
+    "tests/unit/test_a_sharer_writes_its_owners_window_only_on_proof_it_left.py",  # 9.6s
+    # `UX-1450`: 18 signalled wrappers, 14 on a 1 s fake tool. 11.98 / 11.88 / 11.85s single-process.
+    "tests/unit/test_a_signalled_wrapper_returns_its_tokens_once.py",  # 11.9s
+    # `UX-1456`: 7 real `make -j` builds of 0.3 s fake linkers. 5.62 / 5.76 / 5.53s single-process.
+    "tests/unit/test_gnu_make_and_the_wrappers_share_one_ceiling.py",  # 5.6s
+    # `UX-1451`: 8 real pid namespaces holding a wrapper. 2.28 / 1.23s single-process.
+    "tests/unit/test_a_namespaced_holder_is_judged_in_its_own_namespace.py",  # 1.8s
+    # `UX-1523`: 3 real pid-namespace runs of the leak example, 4 s of live holder each. 13.77 / 14.21s single-process.
+    "tests/unit/test_the_leak_example_refunds_only_the_dead_holder.py",  # 14.0s
+    # `UX-1512`: 171 ptrace walks of the static token helper. 10.16 / 9.63s single-process, `--durations=0`.
+    "tests/unit/test_no_signal_or_fault_splits_a_token_from_its_row.py",  # 9.9s
+    # `UX-1512`: 118 real-helper tears, two-writer walks and strace'd shells. 7.18s single-process.
+    "tests/unit/test_a_torn_ledger_row_swallows_no_other_row.py",  # 7.2s
+    # `UX-1535`: two pools torn down under two interrupts, 5 s joins. 2.54s single-process.
+    "tests/unit/test_a_second_interrupt_during_teardown_leaks_no_worker_or_fd.py",  # 2.5s
+    # `UX-1701`: a SIGINT at every check point of `pool.stop`. Alone, -n 0: 7.21 / 5.02s (track: 9-20s; 70s under load).
+    "tests/unit/test_an_interrupt_at_any_check_point_in_pool_stop_still_ends_it.py",  # 7.2s
+    # `UX-1649`, `UX-1700`: a signal at every check point of the teardown's mask and handlers. Alone: 2.34 / 2.46s wall.
+    "tests/unit/test_an_interrupt_at_any_check_point_leaves_the_teardowns_mask_and_handlers.py",  # 2.5s
+    # `UX-1536`: real dash and bash wrappers with a held count, one static scan. 6.31s single-process.
+    "tests/unit/test_a_shell_written_row_carries_no_tokens.py",  # 6.3s
     # `UX-1374`: one clang wheel build. 6.37s single-process.
     "tests/unit/test_the_hook_compiles_with_any_available_compiler.py",  # 6.4s
     # `UX-1373`: two wheel builds, network for the build backend. 15.13 / 14.69 / 14.07s single-process.
@@ -1259,4 +1299,19 @@ MEDIUM = (
     "tests/unit/test_physical_cores_are_context_beside_the_logical_denominator.py",  #    3.5s
     "tests/unit/test_a_build_tool_source_reach_is_expected.py",  #    1.6s
     "tests/unit/test_an_edge_what_if_prunes_the_closure_it_alone_pulled.py",  #    6.6s
+    # `UX-1480`..`UX-1486`, tiered on landing: real make, ninja and cargo under the wrappers. Measured
+    # one file per process: 10.43 / 10.15 / 7.23 / 4.74 / 3.34 / 2.09s.
+    "tests/unit/test_gnu_make_4_4_shares_the_fifo_pool.py",  #   10.4s
+    "tests/unit/test_ninja_1_13_joins_the_pool_on_both_auth_styles.py",  #   10.2s
+    "tests/unit/test_cargo_takes_its_rustc_jobs_from_the_pool.py",  #    7.2s
+    "tests/unit/test_lld_22_stays_pinned_by_the_wrapper.py",  #    4.7s
+    "tests/unit/test_thirty_two_clients_share_three_tokens.py",  #    3.3s
+    "tests/unit/test_an_interrupted_capture_leaves_no_fifo.py",  #    2.1s
+    # `UX-1487` review 3, measured single-process on landing.
+    "tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py",  #    4.5s
+    # `UX-1487` review 4, measured single-process on landing.
+    "tests/unit/test_a_wrapped_ninja_reads_its_argv_as_ninja_does.py",  #   13.0s
+    # `UX-1522`, measured single-process on landing: 10.24 / 5.25s.
+    "tests/unit/test_cmake_build_stays_under_the_ceiling.py",  #   10.2s
+    "tests/unit/test_samurai_under_meson_runs_outside_the_pool.py",  #    5.3s
 )

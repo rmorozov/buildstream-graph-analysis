@@ -208,6 +208,12 @@ _ON_ROW = None
 # with whichever phase closes first.
 _CURRENT_CALLS: list = []
 
+# UX-1438: sub-rows of the open `timed()` phase, sliced off into its `parts` when it closes.
+# Never top-level rows, so `tail_us` and every total still sum the phases alone.
+_CURRENT_PARTS: list = []
+_OPEN_PARTS: list = []
+_OPEN_PHASES = [0]
+
 
 def reset_ledger(on_row=None) -> None:
     """Empty the ledger; `on_row()` is called after every row lands."""
@@ -215,7 +221,32 @@ def reset_ledger(on_row=None) -> None:
     _LEDGER["build_wall_us"] = None
     _LEDGER["phases"] = []
     _CURRENT_CALLS.clear()
+    _CURRENT_PARTS.clear()
+    _OPEN_PARTS.clear()
     _ON_ROW = on_row
+
+
+# UX-1430: called once the raw log is final - after the tracer moved it out of the scratch.
+_ON_RAW_LOG_READY = None
+_RAW_LOG_SIGNALS = [0]  # counted before the callback, so a reader it started is never published over
+
+
+def set_on_raw_log_ready(callback) -> None:
+    """Attach (or, with None, detach) a callback `raw_log_ready` runs."""
+    global _ON_RAW_LOG_READY
+    _ON_RAW_LOG_READY = callback
+
+
+def raw_log_ready() -> None:
+    """The raw Plane 2 log is at its destination and will not be written again."""
+    _RAW_LOG_SIGNALS[0] += 1
+    if _ON_RAW_LOG_READY is not None:
+        _ON_RAW_LOG_READY()
+
+
+def raw_log_signals() -> int:
+    """How many times `raw_log_ready` was entered in this process."""
+    return _RAW_LOG_SIGNALS[0]
 
 
 def set_on_row(on_row) -> None:
@@ -283,28 +314,58 @@ def timed(name: str, say: Optional[str] = None, stream=None, before_build: bool 
         _say(say or f"{name}...", stream)
     measured = _reset_peak_rss()
     start = time.monotonic()
+    _OPEN_PHASES[0] += 1
     try:
         yield
     finally:
+        _OPEN_PHASES[0] -= 1
         wall = round((time.monotonic() - start) * 1e6)
+        parts = list(_CURRENT_PARTS)
+        _CURRENT_PARTS.clear()
         # UX-1080: every call buffered since the previous phase closed -
         # including one made before any phase existed at all, like the
         # doctor's `bst --version` ahead of the first snapshot phase.
         calls = list(_CURRENT_CALLS)
         _CURRENT_CALLS.clear()
-        _LEDGER["phases"].append(
-            {
-                "name": name,
-                "wall_us": wall,
-                "peak_rss_bytes": _peak_rss_bytes() if measured else None,
-                "calls": calls,
-                "stage": "before" if before_build else "after",
-            }
-        )
+        row = {
+            "name": name,
+            "wall_us": wall,
+            "peak_rss_bytes": _peak_rss_bytes() if measured else None,
+            "calls": calls,
+            "stage": "before" if before_build else "after",
+        }
+        if parts:
+            row["parts"] = parts
+        _LEDGER["phases"].append(row)
         if loud:
             _say(f"  {name}: {wall / 1e6:.1f}s", stream)
         if _ON_ROW is not None:
             _ON_ROW()
+
+
+@contextmanager
+def part(name: str):
+    """One sub-phase of the enclosing `timed()`, recorded as a `parts` row (UX-1438).
+
+    Yields the row so the caller can add `workers` and the like. No VmHWM reset: one
+    inside a phase would corrupt the phase's own reading. Outside any `timed()` it records nothing.
+    """
+    row = {"name": name, "wall_us": None}
+    start = time.monotonic()
+    _OPEN_PARTS.append(row)
+    try:
+        yield row
+    finally:
+        _OPEN_PARTS.remove(row)
+        row["wall_us"] = round((time.monotonic() - start) * 1e6)
+        if _OPEN_PHASES[0]:
+            _CURRENT_PARTS.append(row)
+
+
+def part_note(**fields) -> None:
+    """Add fields to the innermost open `part()` row; a no-op with none open."""
+    if _OPEN_PARTS:
+        _OPEN_PARTS[-1].update(fields)
 
 
 @contextmanager

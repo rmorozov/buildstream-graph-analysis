@@ -278,10 +278,10 @@ jobs:
           pip install -e ".[dev]"
           # Pinned so a runner image cannot move it (`UX-939`). Captures
           # already in this repository were taken on 2.7.0; a capture taken
-          # after this line moved is on 2.8.1, and `run_context` records
+          # after this line moved is on 2.8.2, and `run_context` records
           # which. dulwich/requests are freedesktop-sdk's own plugin
           # dependencies (git and docker sources).
-          pip install 'BuildStream==2.8.1' 'buildstream-plugins==2.8.0' dulwich requests
+          pip install 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' dulwich requests
           bst --version
 
       - name: Clone freedesktop-sdk
@@ -505,6 +505,7 @@ jobs:
           python3 -m tools.bst_native_build_tracer run \
             --wrapped-log capture/build.log \
             --raw-log capture/native-trace.log \
+            --cpu-samples capture/element-cpu-samples.jsonl \
             --invocation-log capture/invocations.jsonl \
             --argv-log capture/bwrap-argv.jsonl \
             $OPENS $SPINE $JS \
@@ -691,13 +692,27 @@ jobs:
               # published in full.
               head -c 4000000 capture/native-trace.log \
                 > capture/native-trace.head.log || true
-              echo "full log dropped from the tarball: $trace_bytes bytes;" \
-                   "first 4 MB kept as native-trace.head.log" \
-                > capture/native-trace.log.omitted
+              # UX-1681: the artifact above already holds the whole log for its retention.
+              # After a plain retry the trace belongs to build-traced.log and its report is traced-only.
+              plane1_log=build.log; rederived=native-report.json
+              if [ -f capture/build-traced.log ]; then
+                plane1_log=build-traced.log; rederived=native-report-traced-only.json
+              fi
+              {
+                echo "full log dropped from the tarball: $trace_bytes bytes;" \
+                     "first 4 MB kept as native-trace.head.log"
+                echo "the whole log is in run ${{ github.run_id }}'s fdsdk-capture artifact for 14 days;" \
+                     "re-derive the report from it:"
+                echo "python3 -m tools.bst_native_build_tracer report native-trace.log --json" \
+                     "--invocations invocations.jsonl --plane1-log $plane1_log" \
+                     "--cpu-samples element-cpu-samples.jsonl > $rederived"
+              } > capture/native-trace.log.omitted
+              tail -n 2 capture/native-trace.log.omitted | sed '1s/^/raw_log: /' >> capture/capture-context.txt
               rm capture/native-trace.log
             fi
           fi
-          tar -czf publish/capture.tar.gz -C capture .
+          # UX-1681: the CPU samples ride the artifact beside the whole log, not the branch.
+          tar -czf publish/capture.tar.gz --exclude=./element-cpu-samples.jsonl -C capture .
           # UX-81: the extracted run directory, uncompressed, beside the
           # tarball. ~155 KB, and it makes `bga analyze <checkout>/run`
           # work on a bare checkout of a capture ref with no untar step -

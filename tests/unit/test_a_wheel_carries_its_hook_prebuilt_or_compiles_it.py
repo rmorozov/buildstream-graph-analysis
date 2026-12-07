@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,7 +17,7 @@ from tools.native_trace import prebuilt as native_prebuilt
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CC = shutil.which("cc") or shutil.which("gcc")
 needs_cc = pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
-PREBUILT_FILES = {"hook.so", "spine", "stamp.json"}
+PREBUILT_FILES = {"hook.so", "spine", "bga-token", "jsgate.so", "stamp.json"}
 
 
 def elf(name):
@@ -31,13 +32,13 @@ def stamped(tmp_path, monkeypatch):
     """A prebuilt directory whose stamp matches this checkout's sources, with stand-in binaries."""
     dest = tmp_path / "prebuilt"
     dest.mkdir()
-    for name in ("hook.so", "spine"):
+    for name in ("hook.so", "spine", "bga-token"):
         (dest / name).write_bytes(elf(name))
     stamp = {
         "machine": os.uname().machine,
         "compiler": "cc (stand-in) 1.0",
         "sources": {
-            src: native_prebuilt.sha256(os.path.join(native_prebuilt.HERE, src)) for src in ("hook.c", "spine.c")
+            src: native_prebuilt.sha256(native_prebuilt.source_path(src)) for src in ("hook.c", "spine.c", "token.c")
         },
     }
     (dest / "stamp.json").write_text(json.dumps(stamp))
@@ -98,15 +99,28 @@ class TestTheCaptureTakesThePrebuiltWithNoCompiler:
         hook = tracer.compile_hook(str(tmp_path))
         assert open(hook, "rb").read(4) == b"\x7fELF"
 
-    def test_doctor_needs_no_compiler_while_both_match(self, stamped, tmp_path, monkeypatch):
+    def test_doctor_needs_no_compiler_while_all_three_match(self, stamped, tmp_path, monkeypatch):
         monkeypatch.setenv("PATH", str(tmp_path / "empty"))
         check = bga_doctor.check_compiler()
         assert check["status"] == bga_doctor.OK, check
         assert "cc (stand-in) 1.0" in check["summary"]
 
-    def test_doctor_fails_without_a_compiler_once_one_is_stale(self, stamped, tmp_path, monkeypatch):
+    @pytest.mark.parametrize("source", ["hook.c", "spine.c", "token.c"])
+    def test_doctor_fails_without_a_compiler_once_one_is_stale(self, stamped, tmp_path, monkeypatch, source):
         dest, stamp = stamped
-        _restamp(dest, stamp, sources={**stamp["sources"], "spine.c": "0" * 64})
+        _restamp(dest, stamp, sources={**stamp["sources"], source: "0" * 64})
+        monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+        assert bga_doctor.check_compiler()["status"] == bga_doctor.FAIL
+
+    @pytest.mark.parametrize("gap", ["no bga-token binary", "a stamp older than token.c"])
+    def test_doctor_fails_without_a_compiler_when_the_token_helper_is_not_shipped(
+        self, stamped, tmp_path, monkeypatch, gap
+    ):
+        dest, stamp = stamped
+        if gap == "no bga-token binary":
+            (dest / "bga-token").unlink()
+        else:
+            _restamp(dest, stamp, sources={k: v for k, v in stamp["sources"].items() if k != "token.c"})
         monkeypatch.setenv("PATH", str(tmp_path / "empty"))
         assert bga_doctor.check_compiler()["status"] == bga_doctor.FAIL
 
@@ -162,19 +176,21 @@ class TestBothWheelKindsBuild:
         assert b"BGA_HOOK='bogus': expected one of source, prebuilt" in raised.value.stderr
 
     def test_the_prebuilt_wheel_is_tagged_for_this_machine_and_no_python_abi(self, wheels):
-        assert wheels[0].name.endswith(f"-py3-none-linux_{os.uname().machine}.whl"), wheels[0].name
+        # UX-1521: manylinux_2_<minor> from the hook's glibc, `linux_<arch>` only when it names none.
+        pattern = rf"-py3-none-(manylinux_2_\d+|linux)_{os.uname().machine}\.whl"
+        assert re.search(pattern, wheels[0].name), wheels[0].name
 
-    def test_the_prebuilt_wheel_carries_both_binaries_and_their_stamp(self, wheels):
+    def test_the_prebuilt_wheel_carries_its_binaries_and_their_stamp(self, wheels):
         entries = _prebuilt_entries(wheels[0])
         assert set(entries) == PREBUILT_FILES
-        for name in ("hook.so", "spine"):
+        for name in ("hook.so", "spine", "bga-token"):
             assert entries[name].external_attr >> 16 & 0o111, f"{name} lost its executable bit"
 
     def test_the_stamp_names_the_sources_shipped_beside_it(self, wheels):
         with zipfile.ZipFile(wheels[0]) as zf:
             stamp = json.loads(zf.read(next(n for n in zf.namelist() if n.endswith("prebuilt/stamp.json"))))
-        for src in ("hook.c", "spine.c"):
-            assert stamp["sources"][src] == native_prebuilt.sha256(os.path.join(native_prebuilt.HERE, src))
+        for src in ("hook.c", "spine.c", "token.c", "jsgate.c"):
+            assert stamp["sources"][src] == native_prebuilt.sha256(native_prebuilt.source_path(src))
 
     def test_the_source_wheel_is_pure_and_carries_no_binary(self, wheels):
         assert wheels[1].name.endswith("-py3-none-any.whl"), wheels[1].name

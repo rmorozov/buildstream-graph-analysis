@@ -3,7 +3,7 @@
 What changed between the `bga` you installed and the one you have now.
 
 A release here records a **contract state**, not a date: the
-twenty-eight published contracts and the command surface as they stood, plus what
+twenty-nine published contracts and the command surface as they stood, plus what
 moved since the last row. The procedure is
 [`docs/contributing/release-guide.md`](docs/contributing/release-guide.md)
 and the argument is
@@ -39,6 +39,7 @@ derivation actually reads.
 
 | release | date | closed rows | kind |
 |---|---|---|---|
+| [Unreleased](#unreleased) | — | — | breaking |
 | [0.6.3](#063--a-stale-analysis-says-so-and-ubuntu-2604-2026-11-27) | 2026-11-27 | 1333 | patch |
 | [0.6.2](#062--python-311-again-2026-11-05) | 2026-11-05 | 1313 | patch |
 | [0.6.1](#061--a-wheel-that-needs-no-compiler-2026-11-03) | 2026-11-03 | 1311 | patch |
@@ -64,6 +65,29 @@ round 86 first "corrected" that to *a lineage `main` cannot reach*.
 Both are wrong: `pyproject.toml` enters this history at `4ace856`
 (2026-08-13) and `0.2.0` is an ordinary release. The wrong correction
 was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
+
+## Unreleased
+
+What has landed since `0.6.3` and not been cut. The state below is
+this tree's, and the kind in the table is what the next cut would be
+(`UX-1078`).
+
+**Contract delta:** `plane2/v4` - `plane2.json` publishes `jobserver_shares`,
+`jobserver_admission_wait_by_element` and `jobserver_pool_series` where it carried the raw
+`jobserver_ledger` (`UX-1524`), and adds `jobserver_waits`, each element's client waits on the pool and,
+apart, its relays' refill latency (not a client's wait), and `jobserver_pool.token_seconds.proxy_empty_s`
+(`UX-1517`); `plane2/v3` is read, never written. A bumped contract makes the next cut `breaking`. **Commands:** `jobserver` (`bga jobserver doctor`, `UX-1516`).
+
+**Upgrade note:** a `plane2.log` START or END line carries `argv=whole|cut|unread` before `cmd=`, its argv
+framed: words joined by one space, a byte that is whitespace, a control or `\` written `\xHH` (`UX-1554`);
+a START carries `jsauth=`, the jobserver auth it inherited (`UX-1542`). An older `bga` stops at the unknown
+key and reads such a line's `cmd` as empty; this one reads a capture without `argv=` as before, its escape
+rows saying `argv: unframed`.
+
+```text state
+contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
+commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
+```
 
 ## 0.6.3 — a stale analysis says so, and Ubuntu 26.04 (2026-11-27)
 

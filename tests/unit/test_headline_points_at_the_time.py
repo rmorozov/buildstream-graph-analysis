@@ -336,8 +336,8 @@ def test_a_set_whose_savings_do_not_add_says_so():
 def test_the_horizon_is_shown_with_what_the_build_drops_to():
     text = _key_findings(_with_outlook())
 
-    assert "components/_private/cmake-stage1.bst (34.0 min)" in text
-    assert "components/doxygen.bst (16.7 min)" in text
+    assert "components/_private/cmake-stage1.bst (build 34.0 min after it" in text
+    assert "components/doxygen.bst (build 16.7 min after it" in text
 
 
 def test_the_latent_heavies_are_named():

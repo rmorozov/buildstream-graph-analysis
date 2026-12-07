@@ -52,10 +52,11 @@ Confirmed against `bga/cli.py` directly, not the original spec's Part 37 proposa
 | `bga compare BASELINE CANDIDATE` | Run-to-run deltas + improved/regressed verdict, and **two independent CI gates** — duration (`--fail-on-regression`, exit 4) and efficiency (`--fail-on-efficiency-regression`/`--min-efficiency`, exit 5); `--baseline-run`/`--band-k` compare against a baseline *set* instead of a fixed threshold. **Not spec-mandated**, `UX-01`/`UX-03`/`UX-39`/`UX-59` | — |
 | `bga cache-logs [PROJECT_DIR\|LOG_ROOT]` | **Plane 3** — BuildStream's own persisted element logs: per-element phase breakdown, sandbox tax, configure tax, developer tax. Needs no capture, and takes the project directory a user has rather than the log root they would have to derive (`UX-127`). **Not spec-mandated**, `UX-91`/`UX-99`/`UX-101`/`UX-102` | — |
 | `bga wrap PROJECT LOG -- bst build TARGET` | **Plane 1's capture.** Runs a real `bst` command and writes the wrapped-format log every later stage reads - the first command in the README's own quickstart, and what `bga snapshot` calls when it captures for you. **Not spec-mandated**, `UX-67` | — |
-| `bga capture run\|report\|census PROJECT` | **Plane 2** — trace processes inside element sandboxes (`--trace-opens`, `--trace-spine`), re-render a saved report, or run the static-binary census with no build at all. **Not spec-mandated**, `UX-11`/`UX-105`/`UX-106` | — |
+| `bga capture run\|report\|census PROJECT` | **Plane 2** — trace processes inside element sandboxes (`--trace-opens`, `--trace-spine`), re-render a saved report, or run the static-binary census with no build at all. After the build, the raw log's copy-out, gzip and sharded parse: [the tail chapter](areas/tools-native_trace.md#after-the-build-the-raw-logs-copy-out-its-gzip-and-the-reports-shards-ux-1430ux-1440). **Not spec-mandated**, `UX-11`/`UX-105`/`UX-106` | — |
 | `bga snapshot -- bst build TARGET` | The local loop as one command: `capture run --run-dir` + `analyze` + `compare` against the previous snapshot, into a project-local store (`.bga/runs/`), with `@last`/`@prev`/`@<stamp-prefix>` resolving for every argument that names a run directory. Composes those commands rather than reimplementing them, so it changes no number and keeps every refusal. **Not spec-mandated**, `UX-126` | — |
 | `bga bundle --export STAMP \| --load FILE \| --resolve --key-fingerprint FP` | **The capture as one file.** Packs one snapshot's whole capture-layout set - the run directory *and* the Plane 2 report, raw trace, host samples, published analysis and build log beside it - into a single archive to `scp`, and loads one back into a project's store under its own stamp. The member list is derived from the layout contract, so `run/`-only tarring stops losing Plane 2; each member carries its contract version, so a bundle from a newer `bga` is refused rather than half-read. `--no-plane2` trades the large member for a small bundle and records the omission. `--resolve` rewrites pseudonyms read from stdin back to real names using this project's local map, listing any pseudonym-shaped token it cannot map rather than dropping it, and refuses if `--key-fingerprint` does not match this project's own key - nothing leaves this machine. **Not spec-mandated**, `UX-520`/`UX-1064` | — |
-| `bga doctor [PROJECT]` | Can this machine capture at all: `bst`, a real `bwrap` sandbox, a compiler, Plane 3's log tree, whether the project loads and what it stages — each failure with its own remedy. Read-only; exits non-zero only on a real failure. **Not spec-mandated**, `UX-125` | — |
+| `bga jobserver doctor [--helper PATH]` | Why a pool does not reach a tool: runs the wrappers' own trust check (`bga-token check`, the `token_check` `run` and `relay` call) in the caller's environment and names the auth word, the first refusal or `trusted`, and inside a capture the subpool policy and the memory gate. Takes no token. **Not spec-mandated**, `UX-1516` | — |
+| `bga doctor [PROJECT] [--jobserver [-- bst ... build TARGET]]` | Can this machine capture at all (`--jobserver`, `UX-1930`: what `--jobserver auto` will meet in the project's command text and the host, never "clear"): `bst`, a real `bwrap` sandbox, a compiler, Plane 3's log tree, whether the project loads and what it stages — each failure with its own remedy. Read-only; exits non-zero only on a real failure. **Not spec-mandated**, `UX-125` | — |
 | `bga baseline --glob REFS -n N` | Assemble a baseline *set* from published capture refs and band-compare against it in one command, refusing a set whose captures are not comparable. **Not spec-mandated**, `UX-96` | — |
 | `bga view RUN [--export FILE]` | **The report as a page.** Serves the run on `127.0.0.1` at a kernel-chosen port and opens a browser at it, or writes one self-contained file with `--export`. Renders the *schema*, not the report, from the same payloads the subcommands publish - so it can disagree with the CLI only by being stale. Where the reader stops depends on the question: see [what the viewer answers](../guides/what-the-viewer-answers.md). **Not spec-mandated**, `UX-193`/`UX-195` | — |
 | `bga timeline RUN` | **Both planes on one clock.** Emits Perfetto's own TrackEvent protobuf by default (`--format chrome` for the legacy JSON), with Plane 1 element spans and Plane 2 process slices scoped by `slice.category` and joined on the element uid both carry. The trace `bga view`'s Perfetto button hands off, and the thing a reader drops to when the page's aggregates are not enough. **Not spec-mandated**, `UX-188`/`UX-298` | — |
@@ -94,12 +95,12 @@ report/       -> text/JSON rendering (presentation only, since UX-75)
 
 - `bga wrap` -> `tools/bst_run_wrapped.py` — Plane 1's capture
 - `bga extract` -> `tools/bst_extract_run.py` — a log plus a project becomes a run directory
-- `bga capture` -> `tools/bst_native_build_tracer.py` — Plane 2's tracer, over `tools/native_trace/bwrap_shim.py` (the shim ahead of the real `bwrap`), `tools/native_trace/hook.c` (the `LD_PRELOAD` hook), `tools/native_trace/spine.c` (the ptrace spine, for static binaries), `tools/native_trace/trackevent.py` (Perfetto's own TrackEvent writer), `tools/native_trace/wrappers/` (UX-846's jobserver token-holding wrappers), `tools/native_trace/prebuilt.py` (`UX-1373`: the hook and spine a `BGA_HOOK=prebuilt` wheel ships, used while their stamp matches) and `tools/jobserver/` (`UX-901`: the token pool and its ledger, behind an import boundary — the tracer is its only caller; detail in `docs/design/areas/tools-native_trace.md`)
+- `bga capture` -> `tools/bst_native_build_tracer.py` — Plane 2's tracer, over `tools/native_trace/bwrap_shim.py` (the shim ahead of the real `bwrap`), `tools/native_trace/hook.c` (the `LD_PRELOAD` hook), `tools/native_trace/spine.c` (the ptrace spine, for static binaries), `tools/jobserver/client/token.c` (`UX-1512`: `bga-token`, the static helper a token-holding wrapper execs), `tools/jobserver/client/jsgate.c` (`UX-1854`: the preload that feeds a make's own pool from the inherited one; built, loaded from `UX-1856`), `tools/native_trace/trackevent.py` (Perfetto's own TrackEvent writer), `tools/native_trace/pool_escapes.py` (`UX-1542`: the processes that left their sandbox's jobserver pool, read off the hook's `jsauth=`), `tools/jobserver/client/wrappers/` (UX-846's jobserver token-holding wrappers), `tools/native_trace/prebuilt.py` (`UX-1373`: the hook and spine a `BGA_HOOK=prebuilt` wheel ships, used while their stamp matches) `tools/native_trace/source_subtree.py` (`UX-1573`: each element's compiler-proper CPU keyed by the source directory it read) and `tools/jobserver/` (`UX-901`: the token pool and its ledger, behind an import boundary — the tracer is its only caller; detail in `docs/design/areas/tools-native_trace.md`)
 - `bga cache-logs` -> `tools/bst_cache_logs.py` — Plane 3's reader
 - `bga snapshot` -> `tools/bga_snapshot.py` — the local loop as one command
 - `bga timeline` -> `tools/bga_timeline.py` — both planes on one clock
 - `bga view` -> `tools/bga_view.py` — the report as a page
-- `bga doctor` -> `tools/bga_doctor.py` — can this machine capture at all
+- `bga doctor` -> `tools/bga_doctor.py` — can this machine capture at all; `--jobserver` reads the project's commands and the host (`tools/jobserver_preflight.py`, `UX-1930`)
 - `bga baseline` -> `tools/bst_baseline_set.py` — the baseline set and its band
 
 ### Where fixtures come from
@@ -323,13 +324,14 @@ renderers are built against, so nothing here is a second copy to drift.
 | `whatif/v1` | what the build would drop to for a chosen set of fixes - one projection, never a sum | `bga whatif --format json` |
 | `junction-cost/v1` | N variant builds against one junctioned invocation (`UX-904`): the elements shared by cache key, the pipeline paid N times against once, the union floor and a lower bound on one invocation - a projection whose figures cite their assumptions, junction staging among them, unmeasured | `bga variant-cost --format json` |
 | `sweep/v1` | what more capacity would buy: one makespan per capacity tried, the knee past which it buys little, and where the replay model contradicted itself (`UX-339`) | `bga sweep --format json` |
-| `tail/v1` | what bga itself cost after the build (`UX-1078`): one row per post-build phase with its wall and peak RSS, and the build's own wall; rewritten after every phase, `complete: false` when interrupted. No total is stored - `store/v1` rows carry the sum as `bga_tail_us` beside `build_wall_us` | at `tail.json` beside a snapshot |
+| `tail/v1` | what bga itself cost after the build (`UX-1078`): one row per phase with its wall, peak RSS and `stage` (`before` or `after` the build; only `after` rows sum into the tail) and, on the `Plane 2 report` row, its named `parts` (`UX-1438`), and the build's own wall; rewritten after every phase, `complete: false` when interrupted. No total is stored - `store/v1` rows carry the sum as `bga_tail_us` beside `build_wall_us` | at `tail.json` beside a snapshot |
 | `host/v2` | the machine a capture was taken on; written into every run context and read by the cross-host refusal | inside `run-context.json` |
 | `sources/v1` | every element's source resources and how each is keyed - the on-disk shape `bga blast` reads | inside `sources.json` |
-| `plane2/v3` | Plane 2's report about one build: **run-level measurements, with the per-element reductions among them** - 21 of its 24 top-level blocks answer for the whole run and 3 are keyed by element uid, which is the ratio `bga correlate`'s join and every "what did this build cost" question read from opposite ends of (`UX-386`). `UX-297` retired the per-process record list, which is a statement about what was removed rather than about the shape of what is left | at `plane2.json` beside a run |
+| `plane2/v4` | Plane 2's report about one build: **run-level measurements, with the per-element reductions among them** - 21 of its 24 top-level blocks answer for the whole run and 3 are keyed by element uid, which is the ratio `bga correlate`'s join and every "what did this build cost" question read from opposite ends of (`UX-386`). `UX-297` retired the per-process record list, which is a statement about what was removed rather than about the shape of what is left | at `plane2.json` beside a run |
 | `capture-layout/v1` | the capture directory itself (`UX-381`): every path `.bga/` holds, what writes it, what reads it, whether it is required, conditional or derived, and what an absence means. Specification 32.6, declared as `run_store.CAPTURE_LAYOUT` beside the constants it names | the directory a capture writes |
 | `host-samples/v1` | the host's own memory and swap while the build ran, one JSON object per line (`UX-378`) - the series that says whether a slow build was an OOM. Written by `tools/bst_native_build_tracer.py`, which `bga.contracts`' package walk cannot see, so `run_store.OWNED` names it (`UX-381`) | at `host-samples.jsonl` beside a run |
 | `bundle-manifest/v1` | what is inside a run bundle (`UX-520`): each member's snapshot-relative path, its presence word and its contract version, plus the `bga` that packed it and anything `--no-plane2` left out. Derived from `capture-layout/v1` rather than restated, and the reason the receiving side can refuse a bundle from a newer `bga` instead of half-reading it | inside `bundle.json` in a `bga bundle --export` archive |
+| `plane2/v3` | the same report with the raw jobserver ledger embedded - the shape a capture before `UX-1524` wrote: a list as long as the night's ledger, which three reductions now replace. Read, never written | as above, in an older store |
 | `plane2/v2` | the same report with the element names of every redundancy finding embedded - the shape a capture before `UX-384` wrote. With the row cap in place that list was the one term still `O(elements)`: 78% of the section at 40 elements and 99% at 1,200. Read, never written | as above, in an older store |
 | `plane2/v1` | the same reductions plus every per-process record - the shape a capture before `UX-297` wrote. Read, never written | as above, in an older store |
 | `analyze/v6` | what `analyze` wrote before `UX-1247` made `by_binary` ranked rows of CPU, wall, calls and elements - it published a map of binary to calls. Read, never written | in an older store |
@@ -362,7 +364,7 @@ key the emitter always writes lands permitted, named in the schema's
 Seven rows are written but not printable — on-disk shapes a run
 directory carries rather than documents a subcommand emits. `--schema`
 does not know them, and `bga.contracts.unprintable()` says so.
-The last eleven go one further: they are read and never written, which
+The last twelve go one further: they are read and never written, which
 `bga.contracts.superseded()` names, because a store full of captures
 taken before `UX-297`, `UX-341`, `UX-344`, `UX-384`, `UX-535`,
 `UX-641` and `UX-1247` still has to analyze.
@@ -413,6 +415,7 @@ artifact.
 - **`docs/design/directions.md`** — where the tool should go next, argued separately for its two real usage scenarios (local optimization helper, and CI analytics/gate). Reading order: `architecture.md` (what it is) → `real-project.md` (what that felt like) → `directions.md` (what to do about it).
 - **`docs/contributing/fixing-guide.md`** — mandatory session-start discipline (verification rules) for either backlog.
 - **`docs/guides/jobserver.md`** — when `--jobserver auto` pays: the measured extremes, its cost, and the builder count to pair it with.
+- **`docs/design/jobserver-protocol.md`** — the pool's contract (`UX-1518`): its actors, every ledger row kind and its fields, the auth styles, the conservation invariant and what `unknown` means.
 - **`docs/guides/cli.md`** — CLI reference/usage examples.
 
 ## Verification Log
@@ -424,6 +427,34 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-06 (after `UX-1936`), covering two changes to this
+document, the second this entry itself. The first landed with `UX-1930`
+(4e4df9d11), ahead of that row's first commit. The `bga doctor` row and its
+`tools/bga_doctor.py` line name `--jobserver`, which reads the project's
+command text through one `bst show` and the host (`tools/jobserver_preflight.py`,
+`UX-1930`); no contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **29 emitted ids**.
+
+Updated 2026-12-06 (after `UX-1854`), covering two changes to this
+document, the second this entry itself. The `bga capture` row names
+`tools/jobserver/client/jsgate.c`, the preload that feeds a pool a make mints
+from the one it inherited, built and not yet loaded (`UX-1854`); no contract
+moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**29 emitted ids**.
+
+Updated 2026-12-05 (after `UX-1751`), covering three changes to this
+document, the third this entry itself. The `bga capture` row names
+`tools/native_trace/source_subtree.py`, each element's compiler-proper CPU
+by source directory (`UX-1573`), and links
+`docs/design/areas/tools-native_trace.md`'s new tail chapter, which
+`tests/unit/test_the_tail_chapter_names_every_phase.py` reads against
+`bga/disclosure.py`'s `tail_phase`, `tail_stage` and `tail_part` (`UX-1442`); no
+contract moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**29 emitted ids**.
 
 Updated 2026-11-28 (after `UX-1403`), covering four
 changes to this document, the fourth this entry itself. The `compare/v2`

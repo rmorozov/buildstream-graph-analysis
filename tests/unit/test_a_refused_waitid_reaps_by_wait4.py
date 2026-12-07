@@ -1,5 +1,5 @@
-"""UX-1954: a seccomp filter that refuses waitid (EPERM, ENOSYS) and allows wait4 leaves `reap()` reaping by
-waitpid, so `run` and `relay` return the child's status and its END, start unknown; head hung 5/5 (brk401)."""
+"""UX-1954: a seccomp filter that refuses waitid (any errno but EINTR, ECHILD) and allows wait4 leaves `reap()`
+reaping by waitpid, so `run` and `relay` return the child's status and its END, start unknown; head hung 5/5 (brk401)."""
 
 import errno
 import os
@@ -56,7 +56,9 @@ def _env(tmp_path, traced):
     return env
 
 
-@pytest.mark.parametrize("err", [errno.EPERM, errno.ENOSYS], ids=["eperm", "enosys"])
+@pytest.mark.parametrize(
+    "err", [errno.EPERM, errno.ENOSYS, errno.EACCES, errno.EINVAL], ids=["eperm", "enosys", "eacces", "einval"]
+)
 @pytest.mark.parametrize("traced", [False, True], ids=["untraced", "traced"])
 @pytest.mark.parametrize("mode", ["run", "relay"])
 def test_a_refused_waitid_returns_the_childs_status(built, tmp_path, err, traced, mode):

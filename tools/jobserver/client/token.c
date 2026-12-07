@@ -324,7 +324,7 @@ static pid_t reap(pid_t who, int options, int *status)
     siginfo_t si;
     memset(&si, 0, sizeof si);
     if (waitid(who ? P_PID : P_ALL, (id_t)who, &si, WEXITED | WNOWAIT | options) != 0) {
-        if (errno != EPERM && errno != ENOSYS)
+        if (errno == EINTR || errno == ECHILD)
             return -1;
         pid_t done; /* a filter refuses waitid: reap by wait4 as before UX-1864, the END with no start */
         while ((done = waitpid(who ? who : -1, status, options)) < 0 && errno == EINTR)

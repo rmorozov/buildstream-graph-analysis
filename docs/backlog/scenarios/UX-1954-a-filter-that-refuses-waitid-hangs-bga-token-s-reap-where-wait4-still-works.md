@@ -13,12 +13,12 @@ ENOSYS and allows wait4 the zombie is never reaped: brk401 measured `run` hung 5
 ## Decomposition
 
 surfaces: `reap()` in `tools/jobserver/client/token.c`, shared by `run`, `relay_main` and `dtlto`
-guards: waitid refused by EPERM and ENOSYS, traced and untraced, `run` and `relay`
+guards: waitid refused by EPERM, ENOSYS, EACCES and EINVAL, traced and untraced, `run` and `relay`
 track: bounded - fall back to waitpid
 
 ## Required Fix
 
-On EPERM or ENOSYS from waitid, `reap()` reaps by waitpid as before UX-1864 and writes its END with no `start=`
+On any waitid error but EINTR and ECHILD, `reap()` reaps by waitpid as before UX-1864 and writes its END with no `start=`
 (unknown, never different). Restores: "no hang on any exit path" and "the distributor's tokens are all returned".
 
 ## Out of Scope
@@ -38,13 +38,14 @@ Gap measured — the guard with the fallback mutated out (`if (1) return -1;` pa
 8 failed in 175.37s   (every case: "run hung" / "relay hung with waitid refused", 20 s timeout)
 ```
 
-Close measured — `reap()` falls back to `waitpid` on EPERM/ENOSYS and writes the END with no start; same command:
-`8 passed in 3.96s`. Restores: "no hang on any exit path"; the tokens of a `run`/`relay`/`dtlto` holder go back.
+Close measured — `reap()` falls back to `waitpid` on any waitid error but EINTR/ECHILD and writes the END with no start; same command:
+`8 passed in 3.96s`; widened to EACCES and EINVAL after brk400c (1/1 hung each), `16 passed in 1.70s`. Restores: "no hang on any exit path"; the tokens of a `run`/`relay`/`dtlto` holder go back.
 
 | mutation | reddened | count |
 |---|---|---|
 | fallback removed: `if (1)` before `return -1` | every case hangs | 8 failed |
 | fallback END carries `start=1` | the traced cases | 4 failed, 4 passed |
+| fallback on EPERM/ENOSYS only (16 cases) | the EACCES and EINVAL cases hang | 8 failed, 8 passed |
 
 Deviation: `dtlto` shares `reap()` but is not in the guard (it needs a link); a KILL/TRAP filter on waitid still
 SIGSYSes, out of scope.

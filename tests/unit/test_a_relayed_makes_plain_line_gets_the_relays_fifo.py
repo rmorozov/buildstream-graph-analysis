@@ -6,6 +6,7 @@ wrapped link on a plain line runs wider than 1, eight of them peak at most 4, th
 gets the R,W pair and ends 0. The relay SIGKILLed mid-build: a late `setsid $(MAKE) &` ends 0 inside 10 s, at most
 the pool wide. A close_fds child's make 4.4 runs -j1 and ends 0. `check` trusts a `/proc/self/fd/N` auth only as
 the pipe `BGA_TOKEN_RELAY` names. A recipe clearing O_NONBLOCK on fd N leaves the relay draining and the books whole.
+A nested `+` make whose `/proc/self/fd/N` names nothing (no /proc, or N closed) stays inside the pool.
 """
 
 import os
@@ -202,3 +203,43 @@ def test_check_trusts_a_proc_self_fd_auth_only_as_the_relays_pipe(tmp_path, help
             os.close(f)
     verdict = "trusted" if named == "its own" else "unrelated pipe pair"
     assert f"verdict\t{verdict}" in proc.stdout, proc.stdout + proc.stderr
+
+
+def _nested(work, run, inner=3, per=4, jargs="-j8"):
+    names = " ".join(f"i{i}" for i in range(per))
+    (work / "inner.mk").write_text(f"all: {names}\n{names}:\n\tld.lld\n.PHONY: all {names}\n")
+    subs = " ".join(f"s{i}" for i in range(inner))
+    (work / "Makefile").write_text(f"all: {subs}\n{subs}:\n\t+@{run}-f inner.mk {jargs}\n.PHONY: all {subs}\n")
+
+
+def _no_proc(tmp_path):
+    """A script running its argv with a tmpfs over /proc in a private mount ns; None where that is refused."""
+    script = tmp_path / "noproc"
+    script.write_text(
+        "#!/bin/sh\nexec unshare -m --propagation private sh -c 'mount -t tmpfs t /proc && exec \"$@\"' sh \"$@\"\n"
+    )
+    script.chmod(0o755)
+    probe = subprocess.run([str(script), "test", "!", "-e", "/proc/self"], capture_output=True)
+    return script if probe.returncode == 0 else None
+
+
+@pytest.mark.parametrize("fd_n", ["inherited, no /proc", "closed"])
+def test_a_nested_make_whose_proc_fd_auth_names_nothing_stays_inside_the_pool(tmp_path, helper, make44, fd_n):  # noqa: F811
+    """brk402: `fifo:/proc/self/fd/N` that does not resolve is the pair N,N and make's -j8 goes; closed N runs -j1."""
+    work, fd, env, fds, tmp = _setup(tmp_path, helper, make44)
+    if fd_n == "closed":
+        run = f"{sys.executable} -c 'import os, sys; os.close(700); os.execvp(sys.argv[1], sys.argv[1:])' make "
+    else:
+        script = _no_proc(tmp_path)
+        if script is None:
+            pytest.skip("no private mount namespace here (unshare -m and a tmpfs over /proc need CAP_SYS_ADMIN)")
+        run = f"{script} make "
+    _nested(work, run)
+    proc, vault = _run(tmp_path, work, fd, env, fds, tmp, ["-j4"])
+    assert proc.returncode == 0, proc.stderr
+    peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
+    assert running == 0 and len(widths) == 12, proc.stderr
+    assert peak <= POOL, f"{peak} at once under a pool of {POOL}: {proc.stderr}"
+    assert sorted(vault) == sorted(ceiling.SEED), vault
+    if fd_n != "closed":
+        assert "using -j1" not in proc.stderr, f"an inherited N not joined as N,N: {proc.stderr}"

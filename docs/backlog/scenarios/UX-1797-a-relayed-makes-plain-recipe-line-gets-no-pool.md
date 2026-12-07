@@ -192,3 +192,24 @@ UX-1799 file, `369 passed in 340.44s`; `make lint` clean.
 Restores: the relay's reads are its own: no descendant can change how they block, so its drain ends and the
 books close (bytes read == given back + open acquire rows). `fifo:/dev/fd/N` skips the client's dev:ino compare
 (only `/proc/self/fd/` is compared); the relay never writes that spelling.
+
+## Breaker brk402, answered
+
+Gap (`brk402/h.py` at b52982da1: pool 4, wrapped make 4.4.1 -j8, 3 recipes `make -f in.mk -j8` x 12 jobs):
+(1, High) a `+` line in a root with no /proc runs its wrapped make -j8 uncapped: `fifo:/proc/self/fd/700` names
+nothing, `bga_trusted` fails, make keeps -j8. Fix: `bga_noproc_pair`: such an auth whose path does not resolve is
+`N,N`, trusted unchecked, -jN dropped; the relay cannot reopen it and joins uncapped, inside the pool.
+
+```text
+cell (vault 3/3 everywhere)            head          fix
++ -j8, no /proc, fifo | pair vault     24 | 24       4 | 4
++ -j8, no /proc, fd 700 closed         24            3 (make's -j1)
++ -j8, no /proc, fd 700 another FIFO   24            27 (= /proc present, both: UX-1932's class)
++ nested 4.4.1, 4.3, 4.2.1; k=0        4             4
+```
+
+| mutation | reddened |
+|---|---|
+| (1) translation off | `..._names_nothing_...[inherited, no /proc]`, `[closed]`: 12 at once |
+| (1) translated, still `bga_trusted` | `[closed]`: 12 at once |
+| (1) MAKEFLAGS not rewritten | `[inherited, no /proc]`: make's "using -j1" |

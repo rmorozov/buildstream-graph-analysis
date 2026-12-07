@@ -257,6 +257,10 @@ KNOWN_SKIP_REASONS = {
         "UX-1826's 0444 mode case; CI's runner is not root",
         1,
     ),
+    "no private mount namespace here (unshare -m and a tmpfs over /proc need CAP_SYS_ADMIN)": (
+        "brk402's no-/proc case of UX-1797; CI's runner is not root, and its closed-fd sibling still runs",
+        1,
+    ),
     "the preflight's live bst show needs bst, bwrap and buildstream-plugins": (
         "UX-1930's live arm; it runs where bst, bwrap and buildstream-plugins are all present",
         1,

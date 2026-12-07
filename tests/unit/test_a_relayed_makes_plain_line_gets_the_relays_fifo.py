@@ -1,8 +1,9 @@
 """UX-1797: a relayed make that reads `fifo:` hands its plain recipe lines the relay's pipe as `fifo:/proc/self/fd/N`.
 
 Real makes behind the `make` wrapper and this tree's relay, under a pool of 4 (three bytes, one implicit slot), each
-case on a private TMPDIR holding a blank and a `$`, left empty. make 4.4.1 `-j4 -C work`, fifo and fd pools: a
-wrapped link on a plain line runs wider than 1, eight of them peak at most 4, the vault gets its bytes back. make 4.3
+case on a private TMPDIR holding a blank and a `$`, left empty. make 4.4.1 `-j4 -C work`: under a fifo pool a
+wrapped link on a plain line runs wider than 1, under an fd pool make gets a pair (brk402); eight of them peak at
+most 4, the vault gets its bytes back. A make 4.3 by path under an fd pool ends 0. make 4.3
 gets the R,W pair and ends 0. The relay SIGKILLed mid-build: a late `setsid $(MAKE) &` ends 0 inside 10 s, at most
 the pool wide. A close_fds child's make 4.4 runs -j1 and ends 0. `check` trusts a `/proc/self/fd/N` auth only as
 the pipe `BGA_TOKEN_RELAY` names. A recipe clearing O_NONBLOCK on fd N leaves the relay draining and the books whole.
@@ -82,8 +83,11 @@ def test_a_plain_line_link_runs_wide_inside_the_relays_ceiling(tmp_path, helper,
     assert proc.returncode == 0, proc.stderr
     peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
     assert running == 0 and len(widths) == jobs, proc.stderr
-    assert "fifo:/proc/self/fd/" in (tmp_path / "flags").read_text(), proc.stderr
-    if jobs == 1:
+    if style == "fd":  # brk402: a pair in is a pair out, the plain line at width 1 as before UX-1797
+        assert "fifo:" not in (tmp_path / "flags").read_text(), proc.stderr
+    else:
+        assert "fifo:/proc/self/fd/" in (tmp_path / "flags").read_text(), proc.stderr
+    if jobs == 1 and style == "fifo":
         assert widths[0] > 1, f"a plain line's link at width {widths[0]}: {proc.stderr}"
     assert peak <= 4, f"{peak} at once under a relay of 4"
     assert sorted(vault) == sorted(ceiling.SEED), vault
@@ -243,3 +247,17 @@ def test_a_nested_make_whose_proc_fd_auth_names_nothing_stays_inside_the_pool(tm
     assert sorted(vault) == sorted(ceiling.SEED), vault
     if fd_n != "closed":
         assert "using -j1" not in proc.stderr, f"an inherited N not joined as N,N: {proc.stderr}"
+
+
+@pytest.mark.parametrize("plus", ["+", ""])
+def test_a_make_43_by_path_under_a_relayed_44_ends_0_on_an_fd_pool(tmp_path, helper, make44, make43, plus):  # noqa: F811
+    """brk402: a pair in is a pair out, so the doctor's `fd:` remedy for `jobserver-abs-make` holds."""
+    work, fd, env, fds, tmp = _setup(tmp_path, helper, make44, "fd")
+    _nested(work, f"{make43 / 'make'} ", jargs="")
+    if not plus:
+        (work / "Makefile").write_text((work / "Makefile").read_text().replace("\t+@", "\t@"))
+    proc, vault = _run(tmp_path, work, fd, env, fds, tmp, ["-j4"])
+    assert proc.returncode == 0, proc.stderr
+    peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
+    assert running == 0 and len(widths) == 12 and peak <= POOL, (peak, proc.stderr)
+    assert sorted(vault) == sorted(ceiling.SEED), vault

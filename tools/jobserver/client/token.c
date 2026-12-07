@@ -729,6 +729,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             r.own = -1;
         }
     }
+    if (auth && strncmp(auth, "fifo:", 5) != 0)
+        fifo = 0; /* brk402: a pair in is a pair out, so `fd:EL` still serves a make < 4.4 reached by path */
     if (r.own >= 0 && fifo) { /* UX-1797: an fd every descendant inherits; a description the relay never uses */
         int fresh = open(fdpath, O_RDWR | O_CLOEXEC), err = errno;
         sub = fresh >= 0 ? fcntl(fresh, F_DUPFD_CLOEXEC, SUBPOOL_FD) : -1;

@@ -197,19 +197,23 @@ books close (bytes read == given back + open acquire rows). `fifo:/dev/fd/N` ski
 
 Gap (`brk402/h.py` at b52982da1: pool 4, wrapped make 4.4.1 -j8, 3 recipes `make -f in.mk -j8` x 12 jobs):
 (1, High) a `+` line in a root with no /proc runs its wrapped make -j8 uncapped: `fifo:/proc/self/fd/700` names
-nothing, `bga_trusted` fails, make keeps -j8. Fix: `bga_noproc_pair`: such an auth whose path does not resolve is
-`N,N`, trusted unchecked, -jN dropped; the relay cannot reopen it and joins uncapped, inside the pool.
+nothing, `bga_trusted` fails, make keeps -j8. (2, Medium) a make 4.3/4.2.1 by path stops rc 2 on that auth, under a
+pair pool too (`fd:EL`, the doctor's `jobserver-abs-make` remedy). Fix: (1) `bga_noproc_pair`: such an auth whose
+path does not resolve is `N,N`, trusted unchecked, -jN dropped; the relay cannot reopen it and joins uncapped,
+inside the pool. (2) `relay_main` offers `fifo:` only for a `fifo:` auth in: a pair in is a pair out.
 
 ```text
-cell (vault 3/3 everywhere)            head          fix
+cell (peak; vault 3/3 everywhere)      head          fix
 + -j8, no /proc, fifo | pair vault     24 | 24       4 | 4
 + -j8, no /proc, fd 700 closed         24            3 (make's -j1)
 + -j8, no /proc, fd 700 another FIFO   24            27 (= /proc present, both: UX-1932's class)
-+ nested 4.4.1, 4.3, 4.2.1; k=0        4             4
+abs 4.3 + | plain, 4.2.1 +; pair vault rc2 x3        4 | 3 | 4
+abs 4.3 +, fifo vault (UX-1856)        rc2           rc2   (+ nested 4.4.1/4.3/4.2.1, k=0: 4 both)
+plain nested 4.4.1, fifo | pair vault  4 | 4         4 | 24 (the cost of 2: main's 24)
 ```
 
 | mutation | reddened |
 |---|---|
 | (1) translation off | `..._names_nothing_...[inherited, no /proc]`, `[closed]`: 12 at once |
-| (1) translated, still `bga_trusted` | `[closed]`: 12 at once |
-| (1) MAKEFLAGS not rewritten | `[inherited, no /proc]`: make's "using -j1" |
+| (1) still `bga_trusted` / MAKEFLAGS not rewritten | `[closed]`: 12 at once / `[inherited, no /proc]`: "using -j1" |
+| (2) `fifo = 0` dropped | `make_43_by_path...[+]`, `[]`; `plain_line_link...[fd-1]`, `[fd-8]` |

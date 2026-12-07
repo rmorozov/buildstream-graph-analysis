@@ -444,6 +444,30 @@ live one, a final row that balances. The external commands the wrapper
 runs beyond the busybox shell - `readlink`, `date`, `grep` and `nproc` - are
 staged by `18-jobserver-leak/stage_applets.sh`, the shell by `stage_runtimes.sh`.
 
+## 19-recc-cache-only
+
+`11`'s giant (256 C units) built through `recc` in cache-only mode against the
+socket casd serves under `sandbox: remote-apis-socket` (`UX-1970`), beside a
+`neighbour.bst` of the same generator with neither. `recc` is the pinned
+`buildbox-1.4.7` closure (`tools/nix_buildbox.py`'s `RECC_PINS`), staged by
+`../stage_cpp_toolchain.sh`; `giant.bst` ends by printing recc's statsd file, so
+the counters land in its artifact log. `-o recc on` builds through recc (off
+leaves no recc in the tree); `-o giant_lines 1800` keeps it short. Not run in CI.
+
+```
+cd 19-recc-cache-only; export XDG_CONFIG_HOME=$PWD/xdg_config_home
+bst -o recc on -o giant_lines 1800 build all.bst
+bst -o recc on -o giant_lines 1800 artifact log giant.bst > cold.log
+bst -o recc on -o giant_lines 1800 artifact delete giant.bst neighbour.bst
+bst -o recc on -o giant_lines 1800 build all.bst
+bst -o recc on -o giant_lines 1800 artifact log giant.bst > warm.log
+python3 check_recc.py cold cold.log; python3 check_recc.py warm warm.log cold.log
+```
+
+Cold reads 0 hits and one miss per unit; warm reads those misses as hits.
+`RECC_CACHE_UPLOAD_LOCAL_BUILD` is read by presence (`'0'` still uploads);
+dropping it, or `action-cache-enable-update`, makes the warm hits 0.
+
 ## Shared setup
 
 `01-resource-contention`, `02-deep-chain-mixed-kinds`, and

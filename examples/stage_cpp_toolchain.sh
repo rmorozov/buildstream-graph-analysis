@@ -284,7 +284,8 @@ for clone in \
     "$HERE/14-two-giants/files/toolchain" \
     "$HERE/15-wide-chain/files/toolchain" \
     "$HERE/16-memory-bound-giant/files/toolchain" \
-    "$HERE/17-late-peak-giant/files/toolchain"; do
+    "$HERE/17-late-peak-giant/files/toolchain" \
+    "$HERE/19-recc-cache-only/files/toolchain"; do
   rm -rf "$clone"
   mkdir -p "$(dirname "$clone")"
   cp -al "$DEST" "$clone"
@@ -304,9 +305,15 @@ for GEN_DEST in "$HERE/11-serial-giant/files/gen/cmake" \
                 "$HERE/14-two-giants/files/gen/cmake" \
                 "$HERE/15-wide-chain/files/gen/cmake" \
                 "$HERE/16-memory-bound-giant/files/gen/cmake" \
-                "$HERE/17-late-peak-giant/files/gen/cmake"; do
+                "$HERE/17-late-peak-giant/files/gen/cmake" \
+                "$HERE/19-recc-cache-only/files/gen/cmake"; do
   rm -rf "$GEN_DEST"
   mkdir -p "$(dirname "$GEN_DEST")"
   cp -al "$GEN_SRC" "$GEN_DEST"
   echo "Cloned generator to $GEN_DEST"
 done
+
+# UX-1970: examples/19's recc - the pinned buildbox closure at its own
+# /nix/store prefixes plus /usr/bin/recc -> its bin/recc (nix_buildbox).
+(cd "$HERE/.." && python3 -m tools.nix_buildbox --recc "$HERE/19-recc-cache-only/files/recc" >/dev/null)
+echo "Staged recc to $HERE/19-recc-cache-only/files/recc"

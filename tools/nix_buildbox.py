@@ -35,6 +35,38 @@ BUILDBOX_PINS = {
 }
 
 
+#: UX-1970: the same buildbox for `bin/recc`, both arches; x86_64 is here and
+#: not in `BUILDBOX_PINS` because that one puts nix's casd on x86's `PATH`.
+RECC_PINS = {
+    "x86_64": {
+        "version": "1.4.7",
+        "store_path": "/nix/store/7h05jis8vbm397r7nn5w2fs42fd3cp29-buildbox-1.4.7",
+    },
+    "aarch64": BUILDBOX_PINS["aarch64"],
+}
+
+
+def recc_pin(arch=None) -> dict:
+    """This machine's pinned recc closure, or a refusal."""
+    arch = arch or platform.machine()
+    if arch not in RECC_PINS:
+        raise SystemExit(f"nix_buildbox: no pinned recc for {arch!r} (pinned: {', '.join(sorted(RECC_PINS))})")
+    return RECC_PINS[arch]
+
+
+def stage_recc(dest: str, arch=None, cache_dir=None) -> str:
+    """The recc closure under `dest`, and `dest/usr/bin/recc` -> its `bin/recc`
+    (absolute: it resolves once the sandbox mounts `dest` at `/`). Returns the link."""
+    store_path = recc_pin(arch)["store_path"]
+    nix_closure.stage_closure(dest, [store_path], cache_dir or nix_closure.default_cache_dir())
+    link_at = dest.rstrip("/") + "/usr/bin/recc"
+    os.makedirs(os.path.dirname(link_at), exist_ok=True)
+    if os.path.lexists(link_at):
+        os.unlink(link_at)
+    os.symlink(store_path + "/bin/recc", link_at)
+    return link_at
+
+
 def pin(arch=None) -> dict:
     """This machine's pinned buildbox, or a refusal - never another
     arch's, for `nix_store_fetch.host_arch`'s reason."""
@@ -81,7 +113,11 @@ def main(argv=None) -> int:
     parser.add_argument("dest", help="the sysroot root to stage under")
     parser.add_argument("--arch", default=None)
     parser.add_argument("--cache-dir", default=None)
+    parser.add_argument("--recc", action="store_true", help="stage recc's closure and /usr/bin/recc (UX-1970)")
     args = parser.parse_args(argv)
+    if args.recc:
+        print(stage_recc(args.dest, args.arch, args.cache_dir))
+        return 0
     path = stage(args.dest, args.arch, args.cache_dir)
     if not os.path.isdir(path):
         raise SystemExit(f"nix_buildbox: staged, but {path} is missing")

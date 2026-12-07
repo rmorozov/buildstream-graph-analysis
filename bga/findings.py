@@ -156,6 +156,8 @@ FINDING_READERS = {
     "host-saturated": "capacity-operator",
     # UX-1542: a make that left the pool makes the pool's own readings untrustworthy.
     "pool-escape": "ci-gatekeeper",
+    # UX-1813: a compile that left for casd's execution pool is capacity no jobserver governs.
+    "recc-compiled-elsewhere": "capacity-operator",
     # UX-680: R4, the task's own; R5's section needs Plane 2 and half (a) fires without it.
     "remote-execution-whatif": "ci-gatekeeper",
 }
@@ -2649,6 +2651,7 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
     out.extend(_host_saturated_finding(result, _plane2_view(report)))
     out.extend(_width_unused_finding(result, _plane2_view(report)))
     out.extend(_pool_escape_finding(report))
+    out.extend(_recc_compiled_elsewhere_finding(report))
     phase = report.get('configure_phase') or {}
     if phase.get('available') and (phase.get('configure_share') or 0) >= PLANE2_CONFIGURE_SHARE:
         out.append(
@@ -2839,6 +2842,72 @@ def _pool_escape_finding(report: dict) -> list[dict]:
                 'descendant_cpu_unmeasured': len(lines) - len(cpu),
             },
             step=_step(step),
+        )
+    ]
+
+
+#: UX-1813: why a recc block carries no metrics, as the bound's own next step.
+_RECC_NO_METRICS = {
+    'off': "RECC_ENABLE_METRICS is unset: set it",
+    'stderr': "recc wrote its metrics to stderr: set RECC_METRICS_FILE",
+    'udp': "recc sends its metrics to a UDP server the capture cannot read: use RECC_METRICS_FILE instead",
+    'unattributed': "a metrics file was written that no element could be attributed to",
+}
+
+
+def _recc_compiled_elsewhere_finding(report: dict) -> list[dict]:
+    """UX-1813: compiles recc's metrics say ran in casd's execution pool; with no metrics, a bound, never a count."""
+    counted, bounded = [], []
+    for element, block in sorted((report.get('recc') or {}).items()):
+        m_only = block.get('m_only') or 0
+        metrics = block.get('metrics')
+        if metrics is not None:
+            if (metrics.get('execute_remote') or 0) > 0:
+                counted.append((element, metrics['execute_remote'], m_only - (metrics.get('hits') or 0)))
+        elif m_only > 0:
+            bounded.append((element, m_only, block.get('metrics_reason')))
+    if not counted and not bounded:
+        return []
+    detail = [
+        f"    {element}: {plural(remote, 'compile')} ran in casd's execution pool (recc's execute_remote); "
+        f"-M-only runs that were not hits: {gap}"
+        for element, remote, gap in counted
+    ]
+    detail += [
+        f"    {element}: up to {plural(m_only, 'compile')}, hit or escaped (no count: "
+        f"{_RECC_NO_METRICS.get(reason) or 'recc metrics unavailable'})"
+        for element, m_only, reason in bounded
+    ]
+    total = sum(remote for _e, remote, _g in counted)
+    if counted:
+        title = (
+            f"{plural(total, 'compile')} in {plural(len(counted), 'element')} ran in buildbox-casd's execution pool, "
+            "outside the jobserver and the sandbox Plane 2 hooks"
+        )
+        step = _step(
+            "Set RECC_CACHE_ONLY so recc compiles under the jobserver, or size casd's --jobs as a second pool."
+        )
+        severity = SEVERITY_MEDIUM
+    else:
+        title = (
+            f"{plural(len(bounded), 'element')} may have compiled in buildbox-casd's execution pool: "
+            f"up to {sum(m for _e, m, _r in bounded):,} compiles, hit or escaped"
+        )
+        step = _step("Read recc's metrics: the process tree shows a hit and an escaped compile alike.")
+        severity = SEVERITY_INFO
+    return [
+        _finding(
+            'recc-compiled-elsewhere',
+            severity,
+            title,
+            detail=detail,
+            elements=[e for e, _r, _g in counted] + [e for e, _m, _r in bounded],
+            evidence={
+                'escaped': total if counted else None,
+                'counted': {e: {'execute_remote': r, 'm_only_not_hits': g} for e, r, g in counted},
+                'bounded': {e: {'up_to': m, 'metrics_reason': r} for e, m, r in bounded},
+            },
+            step=step,
         )
     ]
 

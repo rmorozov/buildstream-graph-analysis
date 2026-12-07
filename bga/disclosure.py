@@ -494,6 +494,38 @@ POLICIES = {
                 *(f"depth_{n}_rest.{name}" for n in (1, 2) for name in ("cpu_us", "subtrees")),
             )
         },
+        # UX-1808: counters and CPU are measurements; `metrics_reason` is an enum or the disagreement sentence.
+        **{
+            f"recc.{_PER_ELEMENT}.{key}": "C"
+            for key in (
+                "invocations",
+                "deps_runs",
+                "compile_runs",
+                "m_only",
+                "deps_cpu_us",
+                "compile_cpu_us",
+                "avoided_cpu_us",
+                "recc_cpu_us",
+                "passthrough",
+                "passthrough_cpu_us",
+                *(
+                    f"metrics.{name}"
+                    for name in (
+                        "hits",
+                        "misses",
+                        "execute_local",
+                        "execute_remote",
+                        "compiler_deps_ms",
+                        "unparsed_lines",
+                    )
+                ),
+            )
+        },  # fmt: skip
+        f"recc.{_PER_ELEMENT}.metrics_reason": "F",
+        **{
+            f"recc_metrics_unattributed.{name}": "C"
+            for name in ("hits", "misses", "execute_local", "execute_remote", "compiler_deps_ms", "unparsed_lines")
+        },
         f"compile_cost_by_subtree.{_PER_ELEMENT}.root": "A",
         f"compile_cost_by_subtree.{_PER_ELEMENT}.depth_1[].subtree": "A",
         f"compile_cost_by_subtree.{_PER_ELEMENT}.depth_2[].subtree": "A",

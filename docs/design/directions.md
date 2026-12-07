@@ -2423,7 +2423,7 @@ R1 (the inner loop a world rebuild stalls), R5 (the fleet that pays every
 re-key and the per-invocation tax) and R8 (the lead pricing a refactor in
 hours).
 
-**Status:** partial — argued here, evidence in [graph-narrowing.md](graph-narrowing.md); `UX-1800`..`UX-1816` are open.
+**Status:** partial — argued here, evidence in [graph-narrowing.md](graph-narrowing.md); `UX-1800`..`UX-1807`, `UX-1809`..`UX-1812` and `UX-1814`..`UX-1816` are open; `UX-1808` and `UX-1813` closed in round 208.
 
 The user's brief: shrink blast radius by splitting interfaces (kernel
 headers, libc) into their own elements, feed several elements from one git

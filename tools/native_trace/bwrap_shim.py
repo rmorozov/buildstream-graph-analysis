@@ -783,6 +783,7 @@ def build_shim_argv(
     lto_cap: Optional[str] = None,
     wrapper_dir_override: Optional[str] = None,
     wrapper_mode: Optional[str] = None,
+    recc_metrics_file: Optional[str] = None,
 ) -> list[str]:
     """The real, complete argv to exec: BuildStream's own bwrap options
     first (unmodified, including its own root-filesystem bind), then the
@@ -835,6 +836,8 @@ def build_shim_argv(
     element = extract_element_name(opts)
     if element is not None:
         injected += ["--setenv", "BST_TRACE_ELEMENT", element]
+    if recc_metrics_file:
+        injected += ["--setenv", "RECC_METRICS_FILE", recc_metrics_file]  # UX-1808: redirected, never added
     # UX-56: the element tag above is derived from `--dir`, which is the
     # build root - correct under BuildStream's default per-element layout
     # and useless under a project-wide override like freedesktop-sdk's
@@ -891,6 +894,78 @@ def build_shim_argv(
     if spine:
         return [real_bwrap, *opts, *injected, spine, "--", *cmd]
     return [real_bwrap, *opts, *injected, *cmd]
+
+
+def recc_metrics_plan(opts: list[str], bind_dst: str, invocation_id: int, redirect: bool = False) -> dict:
+    """UX-1808: what recc's metrics do in this sandbox, read from the env BuildStream already sets.
+
+    `mode`: `file` (RECC_METRICS_FILE set, no UDP server), `udp`, `stderr` (enabled, no file) or `off`. Nothing is
+    changed unless `redirect` (`--recc-metrics redirect`) and the mode is `file`: then the file moves into the bind
+    under a per-sandbox nonce. A default capture never touches RECC_* env.
+    """
+    env: dict[str, str] = {}
+    for i, opt in enumerate(opts):
+        if opt == "--setenv" and i + 2 < len(opts):
+            env[opts[i + 1]] = opts[i + 2]
+    keys = sorted(name for name in env if name.startswith("RECC_"))
+    if not keys:
+        return {"mode": None, "nonce": None, "file": None, "keys": None}
+    if not env.get("RECC_ENABLE_METRICS"):
+        mode = "off"
+    elif env.get("RECC_METRICS_UDP_SERVER"):
+        mode = "udp"
+    elif env.get("RECC_METRICS_FILE"):
+        mode = "file"
+    else:
+        mode = "stderr"
+    nonce = f"{invocation_id}-{time.time_ns()}" if mode == "file" and redirect else None
+    return {
+        "mode": mode,
+        "nonce": nonce,
+        "file": f"{bind_dst}/recc-{nonce}.statsd" if nonce else None,
+        "keys": ",".join(keys),
+    }
+
+
+def _probe_redirect(recc: dict, bind_src: str) -> tuple:
+    """UX-1979: the redirected file, created here first; recc exits 100 on a file it cannot open, so a refusal
+    leaves the build's own path in place and names the errno on the row."""
+    if not recc["file"]:
+        return recc, None
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        os.close(os.open(os.path.join(bind_src, os.path.basename(recc["file"])), flags, 0o644))
+    except OSError as error:
+        return {**recc, "nonce": None, "file": None}, errno.errorcode.get(error.errno or 0, str(error.errno))
+    return recc, None
+
+
+def record_this_invocation(
+    invocation_id: int, element: Optional[str], spine: Optional[str], bind_dst: str, bind_src: str
+):
+    """UX-56/UX-1808: this sandbox's row in the invocation log; returns where recc's metrics file goes, or None."""
+    recc, refused = _probe_redirect(
+        recc_metrics_plan(
+            split_bwrap_args(sys.argv[1:])[0],
+            bind_dst,
+            invocation_id,
+            redirect=os.environ.get("BST_TRACE_RECC_METRICS") == "redirect",
+        ),
+        bind_src,
+    )
+    record_invocation(
+        os.environ.get("BST_TRACE_INVOCATION_LOG"),
+        invocation_id,
+        element,
+        spine_traced=bool(spine),
+        project=extract_element_project(sys.argv[1:]),
+        commands_digest=commands_digest(sys.argv[1:]),
+        recc_metrics=recc["mode"],
+        recc_nonce=recc["nonce"],
+        recc_keys=recc["keys"],
+        recc_redirect_refused=refused,
+    )
+    return recc["file"]
 
 
 # UX-58: how many invocations are recorded when argv capture is on. A
@@ -1864,14 +1939,7 @@ def main() -> int:
         element,
         os.environ.get("BST_TRACE_SPINE"),
     )
-    record_invocation(
-        os.environ.get("BST_TRACE_INVOCATION_LOG"),
-        invocation_id,
-        element,
-        spine_traced=bool(spine),
-        project=extract_element_project(sys.argv[1:]),
-        commands_digest=commands_digest(sys.argv[1:]),
-    )
+    recc_file = record_this_invocation(invocation_id, element, spine, bind_dst, bind_src)
     # UX-146: the bisection a user cannot otherwise perform. With this
     # set the shim is still on `$PATH` and still exec'd by
     # `buildbox-run`, but BuildStream's argv reaches the real `bwrap`
@@ -1947,6 +2015,7 @@ def main() -> int:
             lto_cap=os.environ.get("BST_TRACE_LTO_CAP"),
             wrapper_dir_override=kind_context["wrapper_dir_override"],
             wrapper_mode=kind_context["wrapper_mode"],
+            recc_metrics_file=recc_file,
         )
     else:
         argv = [real_bwrap, *sys.argv[1:]]

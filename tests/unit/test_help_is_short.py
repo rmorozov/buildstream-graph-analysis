@@ -36,12 +36,14 @@ import pytest
 # three-line help (`UX-849`).
 # Raised by 3 for `--jobserver-seed N`: its own usage-line wrap plus a
 # two-line help (`UX-858`).
-CAP = 66
+# Raised by 1 for `--recc-metrics {off,redirect}`: its own option line (`UX-1808`).
+CAP = 67
 
 # `capture run` alone carries `bga`'s own epilog under the tracer's help:
 # its header, one line per translated flag, and `--jobserver`'s
-# `auto|N|off` wrap (`UX-1301`).
-CAPTURE_RUN_CAP = CAP + 6
+# `auto|N|off` wrap (`UX-1301`); +2 for `--recc-metrics`' usage wrap and
+# two-line choices help (`UX-1808`).
+CAPTURE_RUN_CAP = CAP + 8
 
 # The top level is a *list*: one line per command, and there are 23 of
 # them. Its length is the command count, not prose, so it gets its own

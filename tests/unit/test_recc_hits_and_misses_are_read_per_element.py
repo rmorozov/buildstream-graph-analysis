@@ -449,6 +449,7 @@ def test_an_opted_in_capture_redirects_into_the_bind_under_the_rows_nonce(tmp_pa
     last = [argv[i + 1] for i, word in enumerate(argv) if word == "RECC_METRICS_FILE"][-1]
     assert last == f"/tmp/.bst-native-trace/recc-{row['recc_nonce']}.statsd"
     assert row["recc_metrics"] == "file"
+    assert (tmp_path / f"recc-{row['recc_nonce']}.statsd").read_bytes() == b""  # UX-1979: created before recc runs
 
 
 def test_clang_runs_cc1_in_process_so_a_trailing_dash_m_is_the_deps_witness():
@@ -585,3 +586,64 @@ def test_a_clang_cc1_child_with_dash_e_witnesses_a_deps_run_when_the_driver_argv
         cost.add({**base, "pid": pid, "ppid": ppid, "cmd": cmd, "start_ts": pid / 100, "end_ts": 9.0, **extra})
     entry = cost.stats()[EL]
     assert (entry["deps_runs"], entry["m_only"]) == (1, 1) and recc_cost.invariant_holds(entry)
+
+
+def test_a_400_digit_counter_is_one_unparsed_line_and_the_copy_out_completes(tmp_path):
+    """UX-1977: a counter past a double's range was an OverflowError out of write_sidecar, aborting the copy-out."""
+    bind = tmp_path / "bind"
+    bind.mkdir()
+    (bind / "recc-1-1.statsd").write_text("recc.action_cache_hit:" + "9" * 400 + "|c\n" + BLOCK_MISS)
+    (bind / "recc-2-2.statsd").write_text(BLOCK_HIT)
+    captured = bind / "captured.jsonl"
+    captured.write_text('{"id": 1}\n')
+    target = str(tmp_path / "invocations.jsonl")
+    tracer._copy_invocation_log(str(bind), str(captured), target)
+    assert open(target).read() == '{"id": 1}\n'
+    hostile, whole = recc_cost.read_sidecar(target)
+    assert (hostile["nonce"], hostile["hits"], hostile["misses"], hostile["unparsed_lines"]) == ("1-1", 0, 1, 1)
+    assert (whole["nonce"], whole["hits"]) == ("2-2", 1)
+
+
+@pytest.mark.parametrize("error", [OverflowError("inf"), ValueError("bad"), ArithmeticError("x")])
+def test_a_sidecar_error_of_any_parse_kind_costs_the_metrics_half_not_the_copy_out(tmp_path, monkeypatch, error):
+    """UX-1978: only OSError was suppressed, so a parse error ended a good build in a traceback."""
+    captured = tmp_path / "captured.jsonl"
+    captured.write_text('{"id": 1}\n')
+
+    def broken(*args):
+        raise error
+
+    monkeypatch.setattr(recc_cost, "write_sidecar", broken)
+    target = str(tmp_path / "invocations.jsonl")
+    tracer._copy_invocation_log(str(tmp_path), str(captured), target)
+    assert open(target).read() == '{"id": 1}\n'
+
+
+def test_a_teardown_error_that_is_not_an_oserror_names_its_file():
+    """UX-1978: `_naming` filled `filename` for OSError only; any other error left teardown's file unnamed."""
+    with pytest.raises(RuntimeError) as raised, tracer._naming("/run/x.jsonl"):
+        raise RuntimeError("boom")
+    assert "while writing /run/x.jsonl" in (raised.value.__notes__ or [])
+
+
+def test_a_bind_that_cannot_create_the_file_keeps_the_builds_own_path_and_names_the_errno(tmp_path):
+    """UX-1979: recc 1.4.7 exits 100 on a RECC_METRICS_FILE it cannot open; brk400 measured it on an inode-full fs."""
+    plan = bwrap_shim.recc_metrics_plan(
+        ["--setenv", "RECC_ENABLE_METRICS", "1", "--setenv", "RECC_METRICS_FILE", "/build/r.statsd"], "/b", 7, True
+    )
+    assert plan["file"]
+    kept, refused = bwrap_shim._probe_redirect(plan, str(tmp_path / "absent"))
+    assert (kept["file"], kept["nonce"], refused) == (None, None, "ENOENT")
+    created, none = bwrap_shim._probe_redirect(plan, str(tmp_path))
+    assert (created, none) == (plan, None) and (tmp_path / os.path.basename(plan["file"])).exists()
+
+
+def test_an_empty_statsd_file_is_no_row_so_the_element_reads_missing_not_zeros(tmp_path):
+    """UX-1979: the shim's own empty file, or recc's on a block-full fs, is not three measured zeros."""
+    bind = tmp_path / "bind"
+    bind.mkdir()
+    (bind / "recc-1-1.statsd").write_text("")
+    (bind / "recc-2-2.statsd").write_text(BLOCK_HIT)
+    inv = _invocation(tmp_path)
+    assert recc_cost.write_sidecar(str(bind), inv, tracer.regular_file) == 1
+    assert [row["nonce"] for row in recc_cost.read_sidecar(inv)] == ["2-2"]

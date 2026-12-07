@@ -1352,6 +1352,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 210 | breaker | opus-5-5 | UX-1860 breaker pass 2 | 75k | 36 | 7.7 m | $1.41 | 4 new Highs, all hangs at exit; budget spent, taken out |  |
 | 210 | implementer | sonnet-5-5 | UX-1860 take-out | 211k | 42 | 37.5 m | $0.91 | taken out, ec7fd04c8; hook.c equals 92dbc0790 |  |
 | 210 | session | opus-5-5 | UX-1814, UX-1864, UX-1865, UX-1861 closed; UX-1860 reopened; UX-1950..1953 filed | 262k | 131 | 224.3 m | $7.90 | round 210 closed; rows moved, round document written |  |
+| 208 | session | opus-5-5 | #400 steward pass: UX-1977..UX-1979 fixed, UX-1980..UX-1982 filed | 171k | 84 | 42.7 m | $4.76 | 5 patches to the steward on 8766f8d6; Codex's two #400 P2s answered by UX-1972 and UX-1973 | a push-check started before the last commits read a tree being mutated; killed and re-run on the series |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1364,7 +1365,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand three hundred and thirty rows already say: a researcher that reads a document
+What the one thousand three hundred and thirty-one rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

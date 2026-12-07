@@ -412,12 +412,15 @@ def _sigterm_is_an_interrupt(run):
 
 @contextlib.contextmanager
 def _naming(target: str):
-    """An OSError out of a teardown write names the file it was writing: a kernel ENOSPC carries no filename."""
+    """A teardown error names the file it was writing: an OSError in `filename` (ENOSPC carries none), any other in a note."""
     try:
         yield
     except OSError as error:
         if error.filename is None:
             error.filename = target
+        raise
+    except Exception as error:  # UX-1978: any other teardown error names its file too
+        getattr(error, "add_note", len)(f"while writing {target}")  # 3.11+ always has it; pyright reads 3.9
         raise
 
 
@@ -1851,7 +1854,7 @@ def _copy_invocation_log(bind_dir: str, captured: str, target: Optional[str]) ->
         return
     if os.path.exists(captured):
         _copy_regular(captured, target)
-    with contextlib.suppress(OSError):  # a full disk costs the metrics half, never the copy-outs after it
+    with contextlib.suppress(OSError, ValueError, ArithmeticError):  # costs the metrics half, never a later copy-out
         recc_cost.write_sidecar(bind_dir, target, regular_file)
 
 

@@ -28,10 +28,30 @@ since 2026-12-06: `0d2dbe09` (3.12) and `c2dfb202` (3.11) red on the first, `521
 `5219b728` message carries the relay's rows: three `acquire` rows of 1 token from one relay pid before the cut, so
 `_held_top` is 3 while the peak read 2 - the relay borrowed, make ran one job at a time.
 
-**Close measured.** Both tests read `_held_top(rows) > 1`, as the borrow test does. Here (4 cores, 6 CPU burners): 48
-runs of `_build(..., ["-j2"])` with no policy and with `cieling`, `_held_top` 3 in 48 of 48 (peak 4 in 46, 3 in 2);
-the old file 0 of 25 red under the same load, so the starvation is CI's and the rows are the witness. Whole file `-n auto`:
-254 passed.
+**Close measured.** Both tests read `_held_top(rows) > 1`, as the borrow test does. Container: 4 cores, Python 3.13.18,
+make 4.4.1 from the fixture; load is six `python3 -c "while True: pass"` burners.
+
+```text
+# CI witness: gh api repos/rmorozov/buildstream-graph-analysis/actions/jobs/<test (3.11) of 5219b728>/logs
+E   AssertionError: (2, [{'event': 'acquire', 'tool': 'make-relay', 'pid': 163290, 'tokens': 1, ...},
+    {'event': 'acquire', 'tool': 'make-r...', 'pid': 163290, 'tokens': 1, ...},
+    {'event': 'acquire', 'tool': 'make-relay', 'pid': 163290, 'tokens': 1, ...}, ...])   # peak 2, _held_top 3
+# probe: a scratch test calling _build(tmp_path, helper, make44, ["-j2"], mode=None | "cieling"), 48 runs,
+#   pytest -n 0 -s under the burners, printing peak and _held_top
+     1 PROBE None peak=3 held_top=3
+    23 PROBE None peak=4 held_top=3
+     1 PROBE cieling peak=3 held_top=3
+    23 PROBE cieling peak=4 held_top=3
+# old file, 25 runs under the burners:
+#   pytest -n 4 -p no:randomly <file> -k "default_of_the_wrapper or unknown_policy or adaptive_borrows"
+old: 0 of 25 failed                      # 4 passed each
+# new file, whole: pytest -n auto <file>
+254 passed in 154.19s; 254 passed in 153.82s
+# mutation: `return 0;` first in token.c relay_borrows, then pytest -n 4 <file> -k "default_of_the_wrapper or unknown_policy"
+FAILED ...::test_an_unknown_policy_is_said_and_read_as_adaptive
+FAILED ...::test_adaptive_is_the_default_of_the_wrapper_and_the_switch
+2 failed in 22.26s                       # reverted: 2 passed in 12.32s
+```
 
 | Mutation | Guard |
 |---|---|

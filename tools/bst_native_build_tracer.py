@@ -8663,7 +8663,7 @@ class _ProcessOutcomes:
 
     def add(self, record):
         status = record.get("exit_status")
-        if status is None or record.get("src") != "spine":  # UX-1860: a hook or reap exit= is not the spine's read
+        if status is None or record.get("end_source") in _CLOSER_SRCS:  # UX-1863, UX-1861: not the spine's read
             self.unknown += 1
             return
         if str(status).startswith("signal:"):

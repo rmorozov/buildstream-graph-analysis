@@ -25,6 +25,18 @@ on:
         description: one leg at a time, so no two legs share a host's L3 (x64 pins a job to 8 of 16 vCPUs)
         type: boolean
         default: false
+      giant_lines:
+        description: recc leg's giant size (examples/19 enum, 1800 or 9800)
+        default: "1800"
+      safe_min:
+        description: floor of the safe builder cap (UX-2006)
+        default: "1"
+      dtlto_modules:
+        description: ThinLTO modules in the dtlto leg's link
+        default: "32"
+      dtlto_burn_s:
+        description: seconds each dtlto burner runs
+        default: "10"
   push:
     branches: [claude/project-thread-bim9mu, claude/project-thread-pxl1wp]
     paths: [.github/workflows/codspeed-probe.yml, examples/11-serial-giant/graviton_arms.sh]
@@ -142,15 +154,21 @@ jobs:
 
       - name: Arms
         if: matrix.leg != 'dtlto'
+        env:
+          GIANT_LINES: ${{ inputs.giant_lines || '1800' }}
+          SAFE_MIN: ${{ inputs.safe_min || '1' }}
         run: OUT="$RUNNER_TEMP/arms" examples/11-serial-giant/graviton_arms.sh ${{ matrix.leg }}
 
       # UX-1653: off / pin / dtlto on one generated ThinLTO link at the job's width, beside two burners and alone.
       - name: DTLTO arms
         if: matrix.leg == 'dtlto'
         shell: bash  # -eo pipefail: the script's asserts survive the tee
+        env:
+          DTLTO_MODULES: ${{ inputs.dtlto_modules || '32' }}
+          DTLTO_BURN_S: ${{ inputs.dtlto_burn_s || '10' }}
         run: |
           mkdir -p "$RUNNER_TEMP/arms"
-          python3 tests/dtlto_arms.py --jobs "$(nproc)" --modules "${DTLTO_MODULES:-32}" --funcs 400 --burn-s 10 --reps 3 \
+          python3 tests/dtlto_arms.py --jobs "$(nproc)" --modules "$DTLTO_MODULES" --funcs 400 --burn-s "$DTLTO_BURN_S" --reps 3 \
             | tee "$RUNNER_TEMP/arms/dtlto.txt" | tee -a "$GITHUB_STEP_SUMMARY"
           grep -E '^ +[02] (off|pin|dtlto) ' "$RUNNER_TEMP/arms/dtlto.txt" | awk '{print "::notice title=dtlto " $1 " burners " $2 "::peak " $3 " held " $7 " busy " $8 " link " $10 "s wall " $(NF-1) "s"}'
 

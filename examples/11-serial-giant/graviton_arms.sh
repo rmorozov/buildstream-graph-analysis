@@ -24,6 +24,7 @@
 # `both-cold`/`both-warm` (recc on, auto); a warm pass keeps the cache (KEEP=1),
 # deletes giant and neighbour, and `tools/recc_arms.py "$OUT"` reads the five.
 # REPEATS (default 3) and GIANT_LINES (default 1800) shorten or resize it.
+# SAFE_MIN (default 1) floors the safe builder cap (UX-2006: two critical chains need 2).
 set -eu
 MODE=$1
 PROJ=$(cd "$(dirname "$0")" && pwd)
@@ -61,7 +62,7 @@ if [ "$MODE" = recc ]; then
     RECC_CAPTURE=${RECC_CAPTURE---recc-metrics redirect}  # the recc arms need the counters (UX-1808: the redirect is opt-in)
 fi
 NCPU=$(nproc)
-SAFE=$(( NCPU - (NCPU < 8 ? NCPU : 8) )); [ "$SAFE" -ge 1 ] || SAFE=1
+SAFE=$(( NCPU - (NCPU < 8 ? NCPU : 8) )); [ "$SAFE" -ge "${SAFE_MIN:-1}" ] || SAFE=${SAFE_MIN:-1}
 cd "$PROJ"
 
 summary() {

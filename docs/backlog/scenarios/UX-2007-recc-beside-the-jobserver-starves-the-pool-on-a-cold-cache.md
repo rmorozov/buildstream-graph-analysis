@@ -21,6 +21,19 @@ The same work and the same CPU (63 s against 63 s), but more than half the pool'
 `-M`, then the compile, then an upload, all under one token, and the giant's peak falls. Which of the three holds the
 token while it waits is unread.
 
+Run 47990286182 (2026-12-08, `giant_lines 9800`) took the wall gap away, but not the starvation:
+
+```text
+arm        giant pk/work  hits miss  idle       starved    wall s  cost s  avoid s
+recc-cold      8/785         0  257     -          -          44-45  14.9     -
+both-cold      7/785         0  257  0.09-0.10  0.41-0.42     44     14.1-14.2  -
+recc-warm    6-8/271       257    0     -          -           32    12.3    82.3-82.5
+both-warm    3-4/271       257    0  0.15-0.69  0.00-0.55     33    11.9-12.3  74.9-75.2
+graviton_arms.sh walls: js 44.06s, recc-cold 47.32s, both-cold 48.46s (+2.4%), recc-warm 34.66s (-21.3% vs js), both-warm 37.23s (+7.4%)
+```
+
+The +44% at 1800 lines was mostly fixed per-build cost on an 11 s build. The pool still reads starved at 0.41.
+
 ## Decomposition
 
 surfaces: `tools/jobserver/` (the token accounting around a recc invocation), the bwrap shim's recc path

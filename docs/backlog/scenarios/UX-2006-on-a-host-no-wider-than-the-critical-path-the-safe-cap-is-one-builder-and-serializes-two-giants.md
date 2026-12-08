@@ -18,6 +18,13 @@ autocap  wall 66.3 [65.8-66.6]s  cpu 207s  giant-peak 8   span 62.3-63.1s   (--b
 On Graviton (16 cores, cap 8) the same leg held. The rule only checks host width against one chain's width. It never
 counts how many critical chains are ready at the same moment.
 
+Run 47990286182 (2026-12-08) read the floor before the fix: `SAFE_MIN=2` gives `--builders 2`.
+
+```text
+twogiants off 45.18 [45.17-47.40]s, autocap 45.67 [45.15-45.93]s  (+1.1%, giant-peak 7)
+widechain off 62.93 [62.88-64.73]s, autocap 64.64 [64.57-65.37]s  (+2.7%)
+```
+
 ## Decomposition
 
 surfaces: `bga/correlate.py` (the cap), `examples/11-serial-giant/graviton_arms.sh` (`SAFE`, the same rule)

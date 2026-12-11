@@ -229,13 +229,14 @@ def test_an_auth_that_names_no_pool_unsets_an_outer_value_and_says_so(tmp_path, 
     assert "BST_TRACE_JOBSERVER_POOL unset" in capsys.readouterr().err
 
 
-def _site_argv(site, tmp_path, ctl_r, done_w, pipe):
+def _site_argv(site, tmp_path, ctl_r, done_w, pipe, life_r):
     if site == "run":
         return ["run", "--tool", "t", "--cap", "2", "--budget-ms", "200", "--", "true"]
     if site == "relay":
         return ["relay", "2", "--mode", "ceiling", "--", "/bin/sh", "-c", "sleep 0.3"]
     if site == "attach":
-        return ["relay", "--attach", f"{pipe[0]},{pipe[1]}", "--ctl", str(ctl_r), "--done", str(done_w)]
+        attach = ["relay", "--attach", f"{pipe[0]},{pipe[1]}", "--ctl", str(ctl_r), "--done", str(done_w)]
+        return [*attach, "--life", str(life_r)]  # UX-1910: its write end closed, as make's and its children's are
     script = "sleep 0.3"
     jobs = {"common": {"args": ["/bin/sh", "-c", script, "x"]}, "jobs": [{"args": [str(i)]} for i in range(4)]}
     (tmp_path / "jobs.json").write_text(json.dumps(jobs))
@@ -263,12 +264,12 @@ def test_each_client_books_only_the_injected_pool(tmp_path, helper, site, matche
         BST_TRACE_JOBSERVER_SUBPOOL="ceiling",
         BST_TRACE_JOBSERVER_POOL=f"{st.st_dev}:{st.st_ino}",
     )
-    pipe, (ctl_r, ctl_w), (done_r, done_w) = os.pipe(), os.pipe(), os.pipe()
-    fds = (*pipe, ctl_r, done_w)
+    pipe, (ctl_r, ctl_w), (done_r, done_w), (life_r, life_w) = os.pipe(), os.pipe(), os.pipe(), os.pipe()
+    fds = (*pipe, ctl_r, done_w, life_r)
     try:
-        proc = subprocess.Popen(
-            [helper, *_site_argv(site, tmp_path, ctl_r, done_w, pipe)], env=env, pass_fds=fds, stderr=subprocess.PIPE
-        )
+        argv = [helper, *_site_argv(site, tmp_path, ctl_r, done_w, pipe, life_r)]
+        proc = subprocess.Popen(argv, env=env, pass_fds=fds, stderr=subprocess.PIPE)
+        os.close(life_w)
         if site == "attach":
             os.write(ctl_w, b"++")
             deadline = time.monotonic() + 5
@@ -278,7 +279,7 @@ def test_each_client_books_only_the_injected_pool(tmp_path, helper, site, matche
         assert proc.wait(timeout=30) == 0, proc.stderr.read()
         left = len(os.read(vault, 64)) if select.select([vault], [], [], 0)[0] else 0
     finally:
-        for fd in (vault, *other, *pipe, ctl_r, ctl_w, done_r, done_w):
+        for fd in (vault, *other, *pipe, ctl_r, ctl_w, done_r, done_w, life_r):
             with contextlib.suppress(OSError):
                 os.close(fd)
     booked = [x for x in _rows(ledger) if x.get("tokens", 0) > 0]

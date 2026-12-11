@@ -17,7 +17,7 @@
  * one idle and the memory gate is green), one row per parent token; `as
  * NAME -- cmd` execs cmd with argv[0] NAME. UX-1516: `check` prints the
  * auth `run` would judge, its verdict and the gate, and takes no token.
- * UX-1853: `relay --attach POOL --ctl FD [--done FD]` runs the same relay on a pool a make minted.
+ * UX-1853: `relay --attach POOL --ctl FD [--done FD] --life FD` runs the same relay on a pool a make minted.
  * UX-1517: an `acquire` row carries `want`, `got` and `wait_s`, on CLOCK_MONOTONIC. UX-1651: `dtlto JSON` is
  * lld's ThinLTO distributor: a backend per slot lld holds, one more per token, one row pair per token.
  */
@@ -38,6 +38,7 @@
 #include <sys/prctl.h>
 #include <sys/signalfd.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -60,6 +61,9 @@
 #define BORROW_MAX 4096L /* the most tokens an adaptive relay holds at once */
 #define SUBPOOL_FD 700 /* UX-1797: the lowest fd a `fifo:/proc/self/fd/N` sub-pool takes, below jsgate's 900 */
 #define TICK_NS 10000000L
+#ifndef SYS_close_range
+#define SYS_close_range 436
+#endif
 #define GATE_FRESH_MS 750L /* three of PoolController's 0.25 s ticks: an older gate file reads red */
 
 static const char *g_tool = "";
@@ -621,7 +625,7 @@ static int usage(void)
 {
     fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
           "       bga-token relay N [--mode ceiling|adaptive] [--style fifo|pair] [--argv0 NAME] -- command [args...]\n"
-          "       bga-token relay --attach R,W|fifo:PATH --ctl FD [--done FD]\n"
+          "       bga-token relay --attach R,W|fifo:PATH --ctl FD [--done FD] --life FD\n"
           "       bga-token as NAME -- command [args...]\n"
           "       bga-token check\n"
           "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] JSON\n",
@@ -745,6 +749,117 @@ static void relay_step(struct relay *r)
         relay_take(r);
     else
         r->want_since = 0; /* demand met: the next wait starts when the pipe next runs dry */
+}
+
+/* UX-1910: one parent token home, behind its `release` row, or by a plain write when `rows` is 0 (an acquire the
+ * holder's ledger refused: no row follows it). */
+static void relay_home(struct relay *r, int rows)
+{
+    if (rows)
+        relay_give(r);
+    else if (give_back(r->vault, &r->bytes[--r->held], 1) != 0)
+        say("bga: %s: 1 token could not be written back\n", g_tool);
+}
+
+/* The copies idle in the pool read back, never more than are held: how many, each one a token to send home. */
+static long relay_readback(struct relay *r)
+{
+    char sink[256];
+    ssize_t got;
+    long back = 0;
+    while (back < r->held && (got = read(r->own, sink, (size_t)(r->held - back < 256 ? r->held - back : 256))) > 0)
+        back += got;
+    return back;
+}
+
+/* UX-1910: the stop's tail, feeding nothing: a token home per copy read back, the rest once `life` hangs up (no
+ * process the make forked is left to hold a copy); out at held 0, with the first caught signal. */
+static int relay_tail(struct relay *r, int life, int rows, const sigset_t *catch, int sig)
+{
+    while (r->held > 0) {
+        struct pollfd p[2] = {{r->own, POLLIN, 0}, {life, 0, 0}};
+        poll(p, 2, (int)(TICK_NS / 1000000));
+        for (long back = relay_readback(r); back > 0; back--)
+            relay_home(r, rows);
+        while ((life < 0 || (p[1].revents & (POLLHUP | POLLERR))) && r->held > 0)
+            relay_home(r, rows);
+        int s = pending(catch);
+        sig = sig ? sig : s;
+    }
+    return sig;
+}
+
+/* UX-1910: the holder, relay_main's detached tail. Vault, pool, life and the hand pipe at 3-6, stdio on /dev/null,
+ * nothing else; `g` read (relay_main's release landed), its acquire under its own pid and start, then the tail. */
+static void holder(struct relay *r, int life, int hand, const sigset_t *catch)
+{
+    int keep[4] = {r->vault, r->own, life, hand}, moved[4];
+    for (int i = 0; i < 4; i++)
+        moved[i] = fcntl(keep[i], F_DUPFD_CLOEXEC, 7);
+    for (int i = 0; i < 4; i++)
+        if (moved[i] < 0 || dup3(moved[i], 3 + i, O_CLOEXEC) != 3 + i)
+            _exit(0); /* no `g` read: relay_main's rows are the audit's */
+    int null = open("/dev/null", O_RDWR | O_CLOEXEC);
+    for (int fd = 0; fd < 3 && null >= 0; fd++)
+        if (fd != null)
+            dup2(null, fd);
+    if (syscall(SYS_close_range, 7, ~0U, 0) != 0)
+        for (int fd = 7; fd < 65536; fd++)
+            close(fd);
+    r->vault = 3, r->own = 4;
+    char g = 0, me[48];
+    ssize_t k;
+    while ((k = read(6, &g, 1)) < 0 && errno == EINTR)
+        ;
+    if (k != 1 || g != 'g')
+        _exit(0); /* EOF without `g`: relay_main's rows stay open, or its release landed and the tokens are lost */
+    close(6);
+    snprintf(me, sizeof me, "%ld:%" PRIu64, (long)getpid(), proc_start("/proc/self/stat", getpid(), 0, 0));
+    setenv("BGA_TOKEN_START", me, 1);
+    g_want = -1;
+    int rows = ledger_row("acquire", r->held) == 0; /* refused: held with no row, home by plain writes */
+    int sig = relay_tail(r, 5, rows, catch, 0);
+    if (sig)
+        reraise(sig);
+    _exit(0);
+}
+
+/* UX-1910: relay_main's tail after its reap. Held tokens go to a detached holder in the protocol's lose-not-mint
+ * order: the holder forked, relay_main's release, `g` once that row landed, then the holder's acquire. */
+static int relay_handoff(struct relay *r, int life, const sigset_t *catch)
+{
+    struct pollfd p = {life, 0, 0};
+    int hand[2];
+    for (long back = relay_readback(r); back > 0; back--)
+        relay_give(r);
+    if (r->held > 0 && life >= 0 && poll(&p, 1, 0) == 1 && (p.revents & (POLLHUP | POLLERR)))
+        life = -1; /* nothing left to hold a copy */
+    if (r->held <= 0 || life < 0 || pipe2(hand, O_CLOEXEC) != 0)
+        return relay_tail(r, life, 1, catch, 0); /* no hand pipe: the tail in the foreground, J1 kept */
+    pid_t mid = fork();
+    if (mid == 0) {
+        close(hand[1]);
+        if (fork() == 0)
+            holder(r, life, hand[0], catch);
+        _exit(0);
+    }
+    close(hand[0]);
+    if (mid < 0) {
+        close(hand[1]);
+        return relay_tail(r, life, 1, catch, 0);
+    }
+    while (waitpid(mid, NULL, 0) < 0 && errno == EINTR)
+        ;
+    long held = r->held;
+    r->held = 0;
+    if (ledger_row("release", held) != 0 && r->audited) {
+        say("bga: %s: the release row was refused; %ld tokens left to the leak audit\n", g_tool, held);
+        r->kept += held;
+    } else if (quiet_write(hand[1], "g", 1) != 1) {
+        say("bga: %s: the holder is gone; %ld tokens lost until the sandbox exits\n", g_tool, held);
+    }
+    close(hand[1]);
+    return 0;
 }
 
 /* MAKEFLAGS less every auth and -j word, plus the child pipe's auth in the spelling the parent's was given (or
@@ -900,7 +1015,9 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     g_width = r.width;
     relay_take(&r); /* the lookahead: make's first extra job finds it */
 
-    int sig = pending(catch), status = 0;
+    int sig = pending(catch), status = 0, life[2] = {-1, -1}, hi;
+    if (pipe2(life, O_CLOEXEC) == 0 && (hi = fcntl(life[1], F_DUPFD_CLOEXEC, 900)) >= 0) /* UX-1910: L, fd >= 900 */
+        close(life[1]), life[1] = hi;
     pid_t child = sig ? -1 : fork();
     if (child == 0) {
         char relay[96];
@@ -911,6 +1028,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         unsetenv("BST_TRACE_JOBSERVER_AUDITED");
         if (sub >= 0)
             fcntl(sub, F_SETFD, 0); /* the child alone: make never learns fd N, so every descendant keeps it */
+        if (life[1] >= 0)
+            fcntl(life[1], F_SETFD, 0); /* every process make forks holds L */
         restore(old, chld);
         execvp(path, cmd);
         fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
@@ -920,6 +1039,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     close(p[1]);
     if (sub >= 0)
         close(sub);
+    if (life[1] >= 0)
+        close(life[1]);
     if (child < 0 && !sig)
         say("bga: %s: cannot fork: %s\n", g_tool, strerror(errno));
     while (child > 0) {
@@ -933,12 +1054,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             break;
         relay_step(&r);
     }
-    char sink[256];
-    while (read(r.own, sink, sizeof sink) > 0)
-        ;
-    while (r.held > 0)
-        relay_give(&r);
-    sig = sig ? sig : pending(catch);
+    int late = relay_handoff(&r, life[0], catch);
+    sig = sig ? sig : late ? late : pending(catch);
     if (sig)
         reraise(sig);
     int code = child < 0 ? 126 : WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 1;
@@ -979,14 +1096,14 @@ static int fd_arg(const char *s, long *out)
     return parse_int(s, s + strlen(s), INT_MAX, out) == 0 && fcntl((int)*out, F_GETFD) != -1 ? 0 : -1;
 }
 
-/* `relay --attach POOL --ctl FD [--done FD]`: relay_step on a pool make minted, the vault MAKEFLAGS' auth. `r` on
- * done once the refusals pass. A `+` on ctl widens by one; any other byte, ctl EOF or a signal stops: the copies it
- * holds read back, the `attached` row, done closed, then the tokens home with their rows. */
+/* `relay --attach POOL --ctl FD [--done FD] --life FD`: relay_step on a pool make minted, the vault MAKEFLAGS' auth.
+ * `r` on done once the refusals pass. A `+` on ctl widens by one; any other byte, ctl EOF or a signal stops: the idle
+ * copies read back, the `attached` row, done closed on the stop byte (else at exit), then relay_tail. */
 static int attach_main(int argc, char **argv, const sigset_t *catch)
 {
     struct relay r = {.vault = -1, .own = -1, .width = 1};
     const char *spec = NULL, *mode = getenv("BST_TRACE_JOBSERVER_SUBPOOL");
-    long ctl = -1, done = -1;
+    long ctl = -1, done = -1, life = -1;
     int ar = -1, aw = -1, fed = 0;
     for (int i = 2; i < argc; i += 2) {
         if (i + 1 >= argc)
@@ -997,12 +1114,15 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
             ;
         else if (strcmp(argv[i], "--done") == 0 && done < 0 && fd_arg(argv[i + 1], &done) == 0)
             ;
+        else if (strcmp(argv[i], "--life") == 0 && life < 0 && fd_arg(argv[i + 1], &life) == 0)
+            ;
         else
             return usage();
     }
     if (spec && strncmp(spec, "fifo:", 5) != 0 && parse_pair(spec, &ar, &aw) != 0)
         return usage();
-    if (!spec || ctl < 0 || ctl == done || ctl == ar || ctl == aw || (done >= 0 && (done == ar || done == aw)))
+    if (!spec || ctl < 0 || ctl == done || ctl == ar || ctl == aw || (done >= 0 && (done == ar || done == aw)) ||
+        life < 0 || life == ctl || life == done || life == ar || life == aw) /* UX-1910: L is required */
         return usage();
     r.adaptive = !(mode && strcmp(mode, "ceiling") == 0); /* `_common.sh`'s reading: anything else is adaptive */
     g_tool = "make-relay";
@@ -1073,11 +1193,7 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
         if (!stop && r.vault >= 0 && r.width >= 2)
             relay_step(&r);
     }
-    char sink[256];
-    ssize_t got;
-    for (long back = 0; back < r.held; back += got) /* our copies make returned, never a byte of its own seed */
-        if ((got = read(r.own, sink, (size_t)(r.held - back < 256 ? r.held - back : 256))) <= 0)
-            break;
+    long back = relay_readback(&r); /* our copies make returned, never a byte of its own seed */
     const char *made = getenv("BGA_JSGATE_MAKE"); /* a `+` read: the gate took our `r`, and a vault fed its make */
     if (fed && r.vault >= 0 && made && *made && strlen(made) < 64 && strspn(made, "0123456789:,") == strlen(made)) {
         const char *rows = g_ledger;
@@ -1086,10 +1202,13 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
         ledger_row("attached", 0); /* refused: silent, and the make reads as an escape */
         g_ledger = rows;
     }
-    if (done >= 0)
+    if (done >= 0 && stop > 0)
         close((int)done); /* make waits from here on no row: its count is the gate's */
-    while (r.held > 0)
+    while (back-- > 0)
         relay_give(&r);
+    if (sig)
+        say("bga: %s: signal %d: feeding stops; %ld tokens held until make's children leave\n", g_tool, sig, r.held);
+    sig = relay_tail(&r, (int)life, 1, catch, sig); /* ctl EOF or a signal: done stays open, the relay alive */
     close(r.own);
     sig = sig ? sig : pending(catch);
     if (sig)

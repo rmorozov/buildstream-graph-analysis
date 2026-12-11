@@ -1,11 +1,13 @@
 """UX-1455: `Broker.note_done` writes a `leaked` row with `pid: null` for
 tokens a sandbox died holding; the next tick's wrapper audit read it
 with `int(None)`, raised TypeError, and the broker thread died - every
-later grant lost for the rest of the run. Real FIFOs, real ledger.
+later grant lost for the rest of the run. Real FIFOs, real ledger. UX-1910: a hand-off holder alive across
+its sandbox's exit is paid once.
 """
 
 import json
 import os
+import subprocess
 import time
 
 import pytest
@@ -72,7 +74,8 @@ def _dead_pid():
 
 
 def _acquire_row(path, pid, tokens, **fields):
-    row = {"event": "acquire", "tool": "ld.lld", "pid": pid, "tokens": tokens, "t": time.time(), **fields}
+    row = {"event": "acquire", "tool": "ld.lld", "pid": pid, "tokens": tokens, "t": time.time()}
+    row.update(fields)
     with open(path, "a", encoding="utf-8") as ledger:
         ledger.write(json.dumps(row) + "\n")
 
@@ -100,3 +103,31 @@ def test_a_holder_its_sandbox_exit_paid_is_never_paid_again(tmp_path, owner):
     rows = [json.loads(line) for line in open(broker.ledger_path, encoding="utf-8") if line.strip()]
     assert [r["cause"] for r in rows if r["event"] == "closed"] == ["sandbox_exit"]
     assert [r for r in rows if r["event"] == "leaked" and r.get("pid") is not None] == []
+
+
+def test_a_live_hand_off_holder_across_its_sandbox_exit_is_paid_once(tmp_path):
+    """UX-1910: relay_main's rows closed by its release, the holder's acquire open under its own pid and start, and
+    the sandbox exits with the holder alive: its tokens are paid once, under `sandbox_exit`, never again."""
+    broker, vault, proxies = _broker(tmp_path)
+    broker.note_running("a.bst")
+    broker.tick()
+    os.read(proxies["a.bst"], 2)
+    relay_main, relay = _dead_pid(), {"tool": "make-relay", "element": "a.bst", "subpool": "1:2", "width": 4}
+    for event in ("acquire", "acquire", "release"):
+        _acquire_row(broker.ledger_path, relay_main, 2 if event == "release" else 1, event=event, **relay)
+    holder = subprocess.Popen(["sleep", "30"])
+    try:
+        start = int(open(f"/proc/{holder.pid}/stat").read().rsplit(")", 1)[1].split()[19])
+        _acquire_row(broker.ledger_path, holder.pid, 2, start=start, **relay)
+        broker.note_done("a.bst")
+        assert _io._readable_tokens(vault) == 3, "the sandbox exit pays the holder's 2 once"
+        broker.note_running("b.bst")
+        broker.tick()
+    finally:
+        holder.kill()
+        holder.wait()
+    broker.tick()
+    assert broker.granted["b.bst"] == 3 and _io._readable_tokens(vault) + _io._readable_tokens(proxies["b.bst"]) == 3
+    rows = [json.loads(line) for line in open(broker.ledger_path, encoding="utf-8") if line.strip()]
+    assert [r["cause"] for r in rows if r["event"] == "closed"] == ["sandbox_exit"], rows
+    assert [r for r in rows if r["event"] == "leaked" and r.get("pid") is not None] == [], rows

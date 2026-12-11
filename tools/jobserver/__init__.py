@@ -23,7 +23,7 @@ from .admission import AdmissionBroker
 from .broker import Broker
 from .cached_logs import cached_log_ranking, parse_cached_build_seconds, rank_admission, read_cached_build_log
 from .controller import CONTROLLER_CAUSES, JOBSERVER_POOL_INTERVAL_S, REVERSAL_TICKS, PoolController
-from .fdlimit import SPARE_FDS, fit_proxies_under_fd_limit
+from .fdlimit import SPARE_FDS, fit_proxies_under_fd_limit, fit_target, subpool_fd
 from .ledger import (
     JOBSERVER_SERIES_CAP,
     admission_wait_by_element,
@@ -84,6 +84,7 @@ __all__ = [
     "close_jobserver",
     "create_jobserver_proxies",
     "fit_proxies_under_fd_limit",
+    "fit_target",
     "follow_sandbox_roots",
     "iter_jsonl_rows",
     "jobserver_auth_style",
@@ -105,6 +106,7 @@ __all__ = [
     "report_block",
     "sandbox_children",
     "sandbox_tree",
+    "subpool_fd",
     "summarize_jobserver_holds",
     "summarize_jobserver_leaks",
     "summarize_jobserver_ledger",

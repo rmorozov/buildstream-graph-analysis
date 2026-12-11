@@ -119,5 +119,7 @@ The seed-1009 schedule is a scripted fault on the harness (reap at the zombie ho
 the draw stream that reaches it belongs to a rejected harness draft; the draft's tree (`drawonly`) was re-run on this
 tree's tools for the numbers above.
 
+The root-only foreign-namespace cell restores `ns_last_pid` in its `finally` (6 after the cell, 78 without).
+
 Not in the Files line: `tests/conftest.py` `KNOWN_SKIP_REASONS` gains two reasons (the root-only forced-pid and
 foreign-`/proc` cell, and the lost pid race); `test_every_skip_reason_is_declared` reds without them.

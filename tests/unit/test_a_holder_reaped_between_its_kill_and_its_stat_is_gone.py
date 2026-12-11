@@ -117,9 +117,10 @@ def test_a_zombie_in_another_pid_namespaces_proc_does_not_judge_the_live_holder_
     )
     out = tmp_path / "zombie.out"
     holder = namespace = None
+    with open(last) as handle:
+        was = handle.read()
     try:
-        with open(last) as handle:
-            want = int(handle.read()) + 60
+        want = int(was) + 60
         with open(last, "w") as handle:
             handle.write(str(want - 1))
         holder = subprocess.Popen(["sleep", "600"])
@@ -149,3 +150,5 @@ def test_a_zombie_in_another_pid_namespaces_proc_does_not_judge_the_live_holder_
         if holder is not None:
             holder.kill()
             holder.wait()
+        with open(last, "w") as handle:
+            handle.write(was)

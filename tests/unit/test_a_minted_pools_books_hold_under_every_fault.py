@@ -3,9 +3,10 @@
 A FIFO vault of 3 (pool 4) and a ledger; make 4.3 (it mints a pipe, the vault an fd pair) or 4.4.1 (a fifo,
 the vault `fifo:`) runs 8 jobs of 0.25 s at a forced -j8 under this tree's `jsgate.so`, traced from exec
 (`tests/minted_fault.py`). Each seed is one cell: make SIGKILLed or held stopped 1.5 s after the spawn, between
-seed bytes, mid-feed or inside the stop handshake; the relay SIGKILLed between a parent read and its row or
-mid-refill; EFBIG on one ledger append; a remade makefile (make re-execs); a nested mint. Seeds mix `ceiling`
-and `adaptive`. At quiescence (every descendant reaped):
+seed bytes, mid-feed or inside the stop handshake, or SIGINTed there (4.4.1); the relay SIGKILLed between a parent
+read and its row, at a copy during the seed (one "is gone" line: UX-1926) or mid-refill; EFBIG on one ledger
+append; a remade makefile (make re-execs); a nested mint. Seeds mix `ceiling` and `adaptive`. Every gate fd is
+closed once per open. At quiescence (every descendant reaped):
 - J1: the jobs' peak is at most the pool;
 - J2: vault + open rows = the seed, less one for a SIGKILL between a read and its row; only a SIGKILLed relay
   or a refused release leaves a row open;
@@ -54,6 +55,7 @@ MAKE_SITES = [
 ]
 RELAY_CELLS = [
     *((f"read-row {n}", ("write ledger acquire", n), "SIGKILL") for n in (0, 2)),
+    *((f"copy {n}", ("write pool", n), "SIGKILL") for n in range(3)),  # UX-1926: a relay gone after its `r`
     ("mid-refill", ("write pool refill", 0), "midrefill"),
     *((f"EFBIG append {n}", ("write ledger ", n), "fsize") for n in range(6)),
     ("EFBIG on the attached append", ("write ledger attached", 0), "fsize"),  # UX-1856: J2 refused,
@@ -70,6 +72,7 @@ CELLS = [
     ("nested", "relay", "nested, read-row 1", ("write ledger acquire", 1), "SIGKILL"),
 ]
 SEEDS = [(version, *cell) for cell in CELLS for version in ("4.3", "4.4.1")]
+SEEDS += [("4.4.1", "plain", "make", "inside the stop", ("read done", 0), "SIGINT")]  # its handler closes the pool
 
 
 @pytest.fixture(scope="module")
@@ -211,6 +214,20 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
     return result, relay, log, jobs, back, _rows(ledger), (tmp_path / "stderr").read_text(errors="replace")
 
 
+def _closed_twice(events):
+    """Each fd at 900 and up a close found already closed: once per open is none."""
+    state, twice = {}, []
+    for label, _, _, ret, *_ in events:
+        if label == "dupfd" and ret is not None and ret >= minted_fault.FD_FLOOR:
+            state[ret] = "open"
+        elif label.startswith("close "):
+            fd = int(label.split()[1])
+            if state.get(fd) == "shut" or ret == -9:  # EBADF
+                twice.append(fd)
+            state[fd] = "shut"
+    return twice
+
+
 def _windows(events):
     """(name, seconds waited, seconds make was held) of each gate wait: socketpair to the first ctl `+`, ctl `.` to
     done's EOF; held is every stop the tracer kept make in, a stall included."""
@@ -244,13 +261,19 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     peak, ran, running = jobserver_peak.peak(log) if log.exists() else (0, [], 0)
     assert running == 0, f"{cell}: a job never ended"
     assert peak <= POOL, f"{cell}: J1, the jobs peaked at {peak} under a pool of {POOL}\n{err}"
-    lost = int(whom == "relay" and kind == "SIGKILL" and "attached" not in site[0])  # a token read, its row not written
+    lost = int(whom == "relay" and kind == "SIGKILL" and site[0] == "write ledger acquire")  # read, no row yet
     assert vault + open_rows == len(SEED) - lost, f"{cell}: J2, vault {vault} + open rows {open_rows}\n{err}"
     if not (whom == "relay" and kind in ("SIGKILL", "fsize")):
         assert open_rows == 0, f"{cell}: J2, a relay that ran to its end left {open_rows} rows open\n{err}"
     assert "INTERNAL" not in err, f"{cell}: J3\n{err}"
-    if not (whom == "make" and kind == "SIGKILL"):
+    killed = whom == "make" and kind in ("SIGKILL", "SIGINT")
+    if not killed:
         assert (result["rc"], len(ran)) == (0, jobs), f"{cell}: J3, rc {result['rc']}, {len(ran)} of {jobs} jobs\n{err}"
+    gone = err.count(" is gone; make ")
+    if whom == "relay" and site[0] == "write pool":
+        assert gone == 1, f"{cell}: the relay's death said {gone} times\n{err}"
+    assert gone <= (whom == "relay" and kind == "SIGKILL"), f"{cell}: a live relay was said gone\n{err}"
+    assert not _closed_twice(result["events"]), f"{cell}: a gate fd closed twice: {_closed_twice(result['events'])}"
     attached = [r for r in rows if r["event"] == "attached"]
     if whom is None:
         assert len(attached) == ATTACHED[shape] and {r["width"] for r in attached} == {8}, f"{cell}: {attached}"
@@ -258,7 +281,7 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
             escapes = tracer.read_jobserver_escapes(str(tmp_path / "plane2.log"), str(tmp_path / "ledger.jsonl"))
             assert escapes == {}, f"{cell}: J5, {escapes}"
     windows = _windows(result["events"])
-    if kind != "SIGKILL":
+    if not killed and kind != "SIGKILL":
         assert "stop" in [w[0] for w in windows], f"{cell}: J4, no stop handshake was seen: {result['events'][:8]}"
     for what, waited, held in windows:
         assert waited - held <= (TICK_S if what == "stop" else EXEC_S), (
@@ -266,9 +289,10 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
         )
 
 
-@pytest.mark.parametrize("vault", ["booked", "reopen failed", "a name not the gate's"])
+@pytest.mark.parametrize("vault", ["booked", "reopen failed", "a name not the gate's", "no `+` read"])
 def test_an_attached_row_says_a_vault_fed_the_pool(tmp_path, helper, vault):
-    """UX-1856 (breaker pass 1 #4): with no vault the relay lets make's own seed through, so it names no make."""
+    """UX-1856 (breaker pass 1 #4): with no vault the relay lets make's own seed through, so it names no make.
+    UX-1926: a relay that read no `+` was never accepted by the gate, so it names none either."""
     pool_r, pool_w = os.pipe()
     ctl, theirs = socket.socketpair()
     done_r, done_w = os.pipe()
@@ -283,12 +307,14 @@ def test_an_attached_row_says_a_vault_fed_the_pool(tmp_path, helper, vault):
         "BST_TRACE_JOBSERVER_LEDGER": str(tmp_path / "ledger.jsonl"), "BST_TRACE_INVOCATION": "7211",
     }  # fmt: skip
     argv = [helper, "relay", "--attach", f"{pool_r},{pool_w}", "--ctl", str(theirs.fileno()), "--done", str(done_w)]
+    fed = vault != "no `+` read"
     relay = subprocess.Popen(argv, env=env, pass_fds=(pool_r, pool_w, theirs.fileno(), done_w), stderr=subprocess.PIPE)
     try:
         theirs.close()
         os.close(done_w)
-        ctl.sendall(b"+++")
+        ctl.sendall(b"+++" if fed else b"")
         ctl.sendall(b".")
+        assert os.read(done_r, 1) == b"r", "UX-1926: the relay answers `r` once its refusals pass"
         assert os.read(done_r, 1) == b"" and relay.wait(timeout=30) in (0, 1), relay.stderr.read()
     finally:
         for fd in (pool_r, pool_w, done_r, held):
@@ -298,3 +324,69 @@ def test_an_attached_row_says_a_vault_fed_the_pool(tmp_path, helper, vault):
     attached = [(r["make"], r["width"], r["tokens"]) for r in rows if r["event"] == "attached"]
     assert attached == ([("41:5000:7000000000:3,4", 4, 0)] if vault == "booked" else []), rows
     assert ("unavailable" in [r["event"] for r in rows]) == (vault == "reopen failed"), rows
+
+
+# A make by name whose SIGALRM handler (SA_RESTART, returning) closes its pool's write end while the gate's stop runs.
+REENTRANT = r"""
+#define _GNU_SOURCE
+#include <signal.h>
+#include <stdio.h>
+#include <sys/time.h>
+#include <unistd.h>
+static int p[2];
+static volatile sig_atomic_t armed;
+static void h(int s) { (void)s; if (armed == 1) { armed = 2; close(p[1]); } }
+int main(void)
+{
+    char b;
+    long n = 0;
+    if (pipe(p)) return 2;
+    for (int i = 0; i < 3; i++) if (write(p[1], "+", 1) != 1) return 2;
+    if (read(p[0], &b, 1) != 1 || write(p[1], "+", 1) != 1) return 2;
+    struct sigaction sa = {.sa_handler = h, .sa_flags = SA_RESTART};
+    sigaction(SIGALRM, &sa, NULL);
+    struct itimerval it = {{0, 200}, {0, 200}}, off = {{0, 0}, {0, 0}};
+    setitimer(ITIMER_REAL, &it, NULL);
+    armed = 1;
+    close(p[1]);
+    setitimer(ITIMER_REAL, &off, NULL);
+    while (read(p[0], &b, 1) == 1) n++;
+    fprintf(stderr, "fired %d counted %ld\n", (int)armed, n);
+    return 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def reentrant(tmp_path_factory):
+    cc, reason = prebuilt.compiler()
+    assert cc, reason
+    out = tmp_path_factory.mktemp("reentrant")
+    (out / "make.c").write_text(REENTRANT)
+    built = subprocess.run([*cc, "-O0", "-o", str(out / "make"), str(out / "make.c")], capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    return str(out / "make")
+
+
+def test_a_handler_that_closes_the_pool_inside_the_stop_closes_each_gate_fd_once(tmp_path, helper, gate, reentrant):
+    """UX-1926: a stop re-entered from a handler that returns: ctl and done are each taken once, by one closer."""
+    fired, twice = 0, []
+    for run in range(10):
+        work = tmp_path / str(run)
+        work.mkdir()
+        vault_path = work / "vault"
+        os.mkfifo(vault_path)
+        vault = os.open(vault_path, os.O_RDWR | os.O_NONBLOCK)
+        try:
+            os.write(vault, SEED)
+            env = {"PATH": os.environ["PATH"], "BGA_TOKEN": helper, "LD_PRELOAD": gate}
+            spec = {"argv": [reentrant], "env": env, "cwd": str(work), "vault": str(vault_path), "pair": False}
+            result = minted_fault.drive({**spec, "stderr": str(work / "stderr")})
+        finally:
+            os.close(vault)
+        err = (work / "stderr").read_text()
+        assert result["rc"] == 0 and "counted 3" in err, err
+        fired += "fired 2" in err
+        twice += _closed_twice(result["events"])
+    assert fired, "the handler never ran inside the gate's close: the cell holds nothing"
+    assert not twice, f"gate fds closed twice: {twice} over 10 runs, {fired} with the handler inside the stop"

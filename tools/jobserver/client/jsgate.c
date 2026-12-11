@@ -6,8 +6,10 @@
  * Seed: the latest pipe/pipe2, or mkfifo of a GMfifo path, is the candidate pool; its fds are known by inode. Every
  * write(w, "+", 1) to it while make holds no token it read from it is swallowed. A return needs a prior read.
  * Attach: the first swallowed byte double-forks `$BGA_TOKEN relay --attach W,W --ctl C --done D`, the first fork
- * with no exit signal so make never sees a child; MAKEFLAGS names the reopened auth as the vault. Each swallowed
- * byte is one `+` on ctl. A relay that cannot start lets the seed through: make runs as with no gate.
+ * with no exit signal so make never sees a child; MAKEFLAGS names the reopened auth as the vault. The relay answers
+ * `r` on done within ANSWER_MS of the socketpair, or the seed goes through ungated with one line. Each swallowed byte
+ * is one `+` on ctl, never waited on: one unsent is owed. After `r` the gate never ungates: a relay gone (a failed
+ * send, done hung up before a pool read) is said once, its copies drained, and make's returns swallowed.
  * Stop: make's close(w) sends a stop byte and waits for done to reach EOF; the relay has refilled the pool with
  * width-1 bytes. A relay already gone is refilled here, so make's exit count stays its seed.
  * Pair (UX-1856, UX-1799's residual): a make whose main object holds "GNU Make" and "jobserver-auth" but no
@@ -45,6 +47,7 @@
 #define AUTH_MAX 4096
 #define MARK "BGA_JSGATE_VAULT"
 #define ARGS_MAX (128 * 1024)
+#define ANSWER_MS 1000 /* every wait on the relay: its `r`, and its answer to the stop */
 
 static ssize_t (*r_write)(int, const void *, size_t);
 static ssize_t (*r_read)(int, void *, size_t);
@@ -65,6 +68,11 @@ static ino_t g_ino;
 static int g_r = -1, g_w = -1; /* fds known to be the candidate's ends */
 static long g_seeded, g_held;  /* seed bytes swallowed; tokens make read from its pool and holds */
 static int g_ctl = -1, g_done = -1;
+static pid_t g_relay;
+static long g_owed;                         /* `+` a full ctl did not take yet */
+static int g_dead;                          /* the relay went after its `r` */
+static char g_said_dead[128], g_said_stop[160]; /* formatted at the spawn: a fatal handler formats nothing */
+static int g_said_dead_n, g_said_stop_n;
 static char g_make[80]; /* UX-1856: `BGA_JSGATE_MAKE=pid:start:t`, "" when the start was unread */
 
 static void resolve(void)
@@ -128,7 +136,7 @@ static void ungated(void)
         (void)(g_pairing ? r_write(2, pair, sizeof pair - 1) : r_write(2, line, sizeof line - 1));
 }
 
-/* `fd` moved to 900 or above, O_CLOEXEC; under a soft fd limit at or below 900, to 64 below it (never below 10). */
+/* `fd` moved to 900 or above, O_CLOEXEC; when no fd there is free, to 64 below the soft limit (never below 10). */
 static int g_named[2] = {-1, -1}; /* the fds MAKEFLAGS' auth names: make may close them, so the gate never lands there */
 
 static int dup_from(int fd, int from)
@@ -146,7 +154,7 @@ static int high(int fd)
 {
     struct rlimit rl;
     int hi = fd >= 0 ? dup_from(fd, FD_FLOOR) : -1;
-    if (fd >= 0 && hi < 0 && getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur <= FD_FLOOR)
+    if (fd >= 0 && hi < 0 && getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur <= INT_MAX)
         hi = dup_from(fd, rl.rlim_cur > 74 ? (int)rl.rlim_cur - 64 : 10);
     if (fd >= 0 && hi < 0)
         ungated();
@@ -525,8 +533,9 @@ static void sort_fds(int *fds, int n)
         }
 }
 
-/* The grandchild: default handlers, an empty mask, only its fds, then the relay; an exec failure is its errno. */
-static void relay_exec(char **argv, char **envp, int *keep, int n, int status)
+/* The grandchild: default handlers, an empty mask, only its fds, then the relay; an exec failure is `e` and its
+ * errno on done. */
+static void relay_exec(char **argv, char **envp, int *keep, int n, int done)
 {
     struct sigaction dfl = {.sa_handler = SIG_DFL}, cur;
     sigset_t none;
@@ -536,10 +545,11 @@ static void relay_exec(char **argv, char **envp, int *keep, int n, int status)
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, NULL);
     keep_only(keep, n);
-    fcntl(status, F_SETFD, FD_CLOEXEC); /* its EOF says the exec happened */
     syscall(SYS_execve, argv[0], argv, envp);
+    char said[1 + sizeof(int)] = {'e'};
     int err = errno;
-    syscall(SYS_write, status, &err, sizeof err);
+    memcpy(said + 1, &err, sizeof err);
+    syscall(SYS_write, done, said, sizeof said);
     syscall(SYS_exit_group, 127);
 }
 
@@ -562,11 +572,21 @@ static char **relay_env(const char *flags, const char *made)
     return envp;
 }
 
-/* `relay --attach W,W` on make's write end, double-forked: 0 once the relay has exec'd, -1 when it cannot. */
+static long ms_since(const struct timespec *t0)
+{
+    struct timespec t1;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    return (t1.tv_sec - t0->tv_sec) * 1000 + (t1.tv_nsec - t0->tv_nsec) / 1000000;
+}
+
+/* `relay --attach W,W` on make's write end, double-forked: 0 once the relay answered `r` within ANSWER_MS of the
+ * socketpair; -1 on `e`, EOF or the deadline, every spawn fd closed and no `+` ever sent. */
 static int spawn(int w)
 {
-    int sv[2] = {-1, -1}, done[2] = {-1, -1}, st[2] = {-1, -1}, status = 0, err = 0;
-    char spec[32], ctl[16], dn[16], flags[64], made[sizeof g_make + 32] = "";
+    int sv[2] = {-1, -1}, done[2] = {-1, -1}, st[2] = {-1, -1}, status = 0;
+    char spec[32], ctl[16], dn[16], flags[64], made[sizeof g_make + 32] = "", said = 0;
+    struct timespec t0;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) || r_pipe2(done, O_CLOEXEC) || r_pipe2(st, O_CLOEXEC))
         goto fail;
     sv[0] = high(sv[0]); /* both of make's ends move before the relay exists, so a failure leaves none behind */
@@ -583,8 +603,8 @@ static int spawn(int w)
     else if (*g_make)
         snprintf(made, sizeof made, "%s", g_make);
     char **envp = relay_env(flags, made);
-    int keep[] = {w, g_par, sv[1], done[1], st[1]};
-    sort_fds(keep, 5);
+    int keep[] = {w, g_par, sv[1], done[1]};
+    sort_fds(keep, 4);
     if (!envp)
         goto fail;
     sigset_t all, old;
@@ -594,7 +614,8 @@ static int spawn(int w)
     if (mid == 0) {
         pid_t relay = (pid_t)syscall(SYS_clone, (unsigned long)SIGCHLD, 0UL, 0UL, 0UL, 0UL);
         if (relay == 0)
-            relay_exec(argv, envp, keep, 5, st[1]);
+            relay_exec(argv, envp, keep, 4, done[1]);
+        syscall(SYS_write, st[1], &relay, sizeof relay);
         syscall(SYS_exit_group, relay < 0 ? 1 : 0);
     }
     sigprocmask(SIG_SETMASK, &old, NULL);
@@ -607,11 +628,18 @@ static int spawn(int w)
         goto fail;
     while (waitpid(mid, &status, __WALL) < 0 && errno == EINTR)
         ;
-    ssize_t k;
-    while ((k = r_read(st[0], &err, sizeof err)) < 0 && errno == EINTR)
-        ;
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || k > 0)
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || r_read(st[0], &g_relay, sizeof g_relay) != sizeof g_relay)
         goto fail;
+    struct pollfd p = {done[0], POLLIN, 0};
+    long left;
+    while ((left = ANSWER_MS - ms_since(&t0)) > 0 && poll(&p, 1, (int)left) < 0 && errno == EINTR)
+        ;
+    if (poll(&p, 1, 0) != 1 || r_read(done[0], &said, 1) != 1 || said != 'r')
+        goto fail;
+    g_said_dead_n = snprintf(g_said_dead, sizeof g_said_dead, "bga: jsgate: relay %d is gone; make %d goes on inside "
+                             "the pool\n", (int)g_relay, (int)g_pid);
+    g_said_stop_n = snprintf(g_said_stop, sizeof g_said_stop, "bga: jsgate: relay %d did not answer the stop in %d ms; "
+                             "make %d counts its ", (int)g_relay, ANSWER_MS, (int)g_pid);
     r_close(st[0]);
     g_ctl = sv[0];
     g_done = done[0];
@@ -628,6 +656,35 @@ fail:
     return -1;
 }
 
+/* Once, after `r`: the relay is gone. Its copies idle in the pool are drained through a description of our own. */
+static void died(int pool)
+{
+    char path[32], sink[256];
+    if (g_dead)
+        return;
+    g_dead = 1;
+    r_write(2, g_said_dead, (size_t)g_said_dead_n);
+    snprintf(path, sizeof path, "/proc/self/fd/%d", pool);
+    int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    while (fd >= 0 && r_read(fd, sink, sizeof sink) > 0)
+        ;
+    if (fd >= 0)
+        r_close(fd);
+}
+
+/* The owed `+` onto ctl without waiting; a full ctl keeps them owed, a hung-up one is the relay gone. */
+static void flush_owed(int ctl, int pool)
+{
+    while (g_owed > 0 && !g_dead && ctl >= 0) {
+        if (send(ctl, "+", 1, MSG_NOSIGNAL | MSG_DONTWAIT) == 1)
+            g_owed--;
+        else if (errno == EPIPE || errno == ECONNRESET)
+            died(pool);
+        else if (errno != EINTR)
+            return;
+    }
+}
+
 static ssize_t swallow(int fd, const void *buf)
 {
     if (!g_frozen) {
@@ -641,7 +698,8 @@ static ssize_t swallow(int fd, const void *buf)
         }
     }
     g_seeded++;
-    (void)send(g_ctl, "+", 1, MSG_NOSIGNAL);
+    g_owed += !g_dead;
+    flush_owed(g_ctl, fd);
     return 1;
 }
 
@@ -650,6 +708,10 @@ ssize_t write(int fd, const void *buf, size_t n)
     if (!r_write)
         resolve();
     if (g_on && g_cand && n == 1 && (fd == g_w || (fd != g_r && same(fd) && (g_w = fd) >= 0))) {
+        if (g_held > 0 && g_dead && getpid() == g_pid) { /* a dead relay's copy goes nowhere */
+            g_held--;
+            return 1;
+        }
         if (g_held > 0) {
             ssize_t k = r_write(fd, buf, n);
             g_held -= k == 1;
@@ -661,16 +723,41 @@ ssize_t write(int fd, const void *buf, size_t n)
     return r_write(fd, buf, n);
 }
 
+/* The relay's end of done is closed: it holds it until it exits, so the relay is gone. */
+static int hung_up(int done)
+{
+    struct pollfd p = {done, POLLIN, 0};
+    return done >= 0 && poll(&p, 1, 0) == 1 && (p.revents & (POLLHUP | POLLERR));
+}
+
+static int pool_read(int fd)
+{
+    return g_on && g_frozen && getpid() == g_pid && (fd == g_r || (fd != g_w && same(fd)));
+}
+
+/* Before each of make's pool reads: the owed `+` sent, and a done hung up is the relay gone. */
+static void check(int fd)
+{
+    if (g_done < 0 || g_dead || !pool_read(fd))
+        return;
+    flush_owed(g_ctl, fd);
+    if (!g_dead && hung_up(g_done))
+        died(fd);
+}
+
 static void count(int fd, ssize_t k)
 {
-    if (k > 0 && g_on && g_frozen && (fd == g_r || (fd != g_w && same(fd) && (g_r = fd) >= 0)))
+    if (k > 0 && pool_read(fd)) {
+        g_r = fd;
         g_held += k;
+    }
 }
 
 ssize_t read(int fd, void *buf, size_t n)
 {
     if (!r_read)
         resolve();
+    check(fd);
     ssize_t k = r_read(fd, buf, n);
     count(fd, k);
     return k;
@@ -680,6 +767,7 @@ ssize_t __read_chk(int fd, void *buf, size_t n, size_t room)
 {
     if (!r_read_chk)
         resolve();
+    check(fd);
     ssize_t k = r_read_chk(fd, buf, n, room);
     count(fd, k);
     return k;
@@ -714,9 +802,14 @@ static int dying(void)
     return 0;
 }
 
+/* Each gate fd is taken once, by whichever of stop and close reaches it first, and closed by that one alone. */
+static int take(int *slot)
+{
+    return __atomic_exchange_n(slot, -1, __ATOMIC_SEQ_CST);
+}
+
 static void stop(int w)
 {
-    struct pollfd p = {g_done, POLLIN, 0};
     char c;
     ssize_t k;
     struct stat st;
@@ -724,19 +817,27 @@ static void stop(int w)
     /* 4.4.1's handler closes the pool with children still reading it: the relay ends on ctl EOF, no refill, and
      * make dies by its signal, so it counts nothing home; setenv is not async-signal-safe there either */
     int fatal = dying();
-    if (fatal) {
-        r_close(g_ctl);
-        g_ctl = -1;
+    if (!fatal)
+        flush_owed(g_ctl, w);
+    int ctl = take(&g_ctl), done = take(&g_done);
+    if (fatal && ctl >= 0) {
+        r_close(ctl);
+        ctl = -1;
     }
-    if (fatal || (poll(&p, 1, 0) == 0 && send(g_ctl, ".", 1, MSG_NOSIGNAL) == 1))
-        while ((k = r_read(g_done, &c, 1)) != 0 && !(k < 0 && errno != EINTR))
+    if (!fatal && !g_dead && hung_up(done))
+        died(w);
+    ssize_t sent = !fatal && !g_dead && g_owed == 0 ? send(ctl, ".", 1, MSG_NOSIGNAL | MSG_DONTWAIT) : 0;
+    if (sent < 0 && (errno == EPIPE || errno == ECONNRESET))
+        died(w);
+    if (!g_dead && done >= 0 && (fatal || sent == 1))
+        while ((k = r_read(done, &c, 1)) != 0 && !(k < 0 && errno != EINTR))
             ;
     if (!fatal)
         refill(w); /* a no-op once the relay refilled */
-    if (g_ctl >= 0)
-        r_close(g_ctl);
-    r_close(g_done);
-    g_ctl = g_done = -1;
+    if (ctl >= 0)
+        r_close(ctl);
+    if (done >= 0)
+        r_close(done);
     g_on = 0;
     /* make closes its pool before it re-execs itself (4.3): the next image finds the vault here */
     if (!fatal && fstat(g_par, &st) == 0 && fcntl(g_par, F_SETFD, 0) == 0) {
@@ -749,8 +850,12 @@ int close(int fd)
 {
     if (!r_close)
         resolve();
-    if (g_on && fd >= 0 && (fd == g_w || fd == g_r)) {
-        if (g_frozen && fd == g_w && g_ctl >= 0 && getpid() == g_pid)
+    if (fd < 0 || getpid() != g_pid) /* a vfork child shares our memory, never our books */
+        return r_close(fd);
+    if ((fd == g_ctl && take(&g_ctl) != fd) || (fd == g_done && take(&g_done) != fd))
+        return 0; /* stop took it first and closes it */
+    if (g_on && (fd == g_w || fd == g_r)) {
+        if (g_frozen && fd == g_w && g_ctl >= 0)
             stop(fd);
         if (fd == g_r) /* its number may next be a file's; the pool is matched by inode */
             g_r = -1;

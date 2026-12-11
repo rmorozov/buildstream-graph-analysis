@@ -5,9 +5,10 @@ PTRACE_SYSCALL across its execs and returns once every descendant has exited: ma
 the timed gate calls with the time the tracer held make, the fault's time, whether make outlived QUIET_S, and
 what never quiesced. `relay_main` is `$BGA_TOKEN`:
 the first relay to claim the fault runs under ptrace until it lands, every other one is the real helper.
-A make site is ("send ctl +"|"send ctl ."|"read done"|"read pipe", nth); a relay site is ("read vault"|
-"write pool"|"write pool refill"|"write vault"|"write ledger acquire"|"write ledger release", nth), and a site
-ending in a space matches every label it prefixes. A stall is make held at the site's entry, as SIGSTOP would.
+A make site is ("send ctl +"|"send ctl ."|"read answer"|"read done"|"read pipe", nth), "read answer" the spawn's
+`r`; "dupfd" and "close N" are kept for fds at 900 and up. A relay site is ("read vault"|"write pool"|
+"write pool refill"|"write vault"|"write ledger acquire"|"write ledger release", nth), and a site ending in a space
+matches every label it prefixes. A stall is make held at the site's entry, as SIGSTOP would.
 x86_64 only (token_fault's registers).
 """
 
@@ -27,7 +28,8 @@ from token_fault import Regs, _libc, _ptrace
 
 PTRACE_DETACH, PTRACE_O_TRACEEXEC, PTRACE_EVENT_EXEC = 17, 0x10, 4
 PR_SET_CHILD_SUBREAPER = 36
-NR = {0: "read", 1: "write", 44: "sendto", 53: "socketpair", 59: "execve"}
+NR = {0: "read", 1: "write", 3: "close", 44: "sendto", 53: "socketpair", 59: "execve", 72: "fcntl"}
+F_DUPFD_CLOEXEC = 1030
 FD_FLOOR = 900  # jsgate.c: its ctl, done and vault fds
 STALL_S = 1.5
 QUIET_S = 30.0
@@ -47,7 +49,8 @@ def _link(pid, fd):
 
 
 class MakeLabels:
-    """make's sites: the gate's ctl bytes, its done reads, and reads of a pipe or GMfifo outside a spawn."""
+    """make's sites: the gate's ctl bytes, its done reads, its high fds, and reads of a pipe or GMfifo outside a
+    spawn."""
 
     def __init__(self):
         self.spawning = False
@@ -61,7 +64,11 @@ class MakeLabels:
             self.spawning = False
             return "send ctl " + _mem(pid, regs.rsi, 1).decode("latin-1")
         if call == "read" and fd >= FD_FLOOR:
-            return "read done"
+            return "read answer" if self.spawning else "read done"
+        if call == "close" and fd >= FD_FLOOR:
+            return f"close {fd}"
+        if call == "fcntl" and regs.rsi == F_DUPFD_CLOEXEC:
+            return "dupfd"
         if call == "read" and not self.spawning:
             link = _link(pid, fd)
             if link.startswith("pipe:") or "GMfifo" in link:
@@ -108,8 +115,8 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
 
     `out["sites"]` the labels; `out["events"]` [label, entry, exit, result, held at entry, held at exit] for `keep`,
     held the seconds the tracer kept the tracee stopped so far (a stall included); `out["fault"]` its monotonic
-    time. Kinds: SIGKILL, stall, fsize (EFBIG from this append on, then detached), midrefill (the write cut to half,
-    SIGKILL at the next entry)."""
+    time. Kinds: SIGKILL, SIGINT, stall, fsize (EFBIG from this append on, then detached), midrefill (the write cut
+    to half, SIGKILL at the next entry). A `keep` entry ending in a space keeps every label it prefixes."""
     out = {} if out is None else out
     out.update(sites=[], events=[], fault=None)
     _ptrace(token_fault.PTRACE_SETOPTIONS, pid, None, token_fault.PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEEXEC)
@@ -141,7 +148,7 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
             continue  # its exit stop follows the exec event in the new image
         label = labels(pid, regs)
         out["sites"].append(label)
-        if label in keep:
+        if label in keep or any(k.endswith(" ") and label.startswith(k) for k in keep):
             pending = [label, now, None, None, held, None]
             out["events"].append(pending)
         if kill_next:
@@ -149,8 +156,8 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
             kill_next = False
         elif site is not None and out["fault"] is None and _matches(site, label, seen):
             out["fault"] = now
-            if kind == "SIGKILL":
-                os.kill(pid, signal.SIGKILL)
+            if kind in ("SIGKILL", "SIGINT"):
+                os.kill(pid, getattr(signal, kind))
             elif kind == "stall":
                 time.sleep(STALL_S)
             elif kind == "midrefill":
@@ -257,7 +264,7 @@ def drive_main(spec):
     watchdog.start()
     try:
         site = tuple(spec["site"]) if spec.get("site") else None
-        keep = {"socketpair", "send ctl +", "send ctl .", "read done"}
+        keep = {"socketpair", "send ctl +", "send ctl .", "read done", "dupfd", "close "}
         status = trace(pid, MakeLabels(), site, spec.get("kind"), keep, out)
     finally:
         watchdog.cancel()

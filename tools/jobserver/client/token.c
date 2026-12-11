@@ -970,15 +970,16 @@ static int fd_arg(const char *s, long *out)
     return parse_int(s, s + strlen(s), INT_MAX, out) == 0 && fcntl((int)*out, F_GETFD) != -1 ? 0 : -1;
 }
 
-/* `relay --attach POOL --ctl FD [--done FD]`: relay_step on a pool make minted, the vault MAKEFLAGS' auth. A `+` on
- * ctl widens by one; any other byte stops: the pool's copies read back, the tokens home with their rows, width-1
- * bytes into the pool, its write end closed, then done. ctl EOF or a signal: the same less the refill. */
+/* `relay --attach POOL --ctl FD [--done FD]`: relay_step on a pool make minted, the vault MAKEFLAGS' auth. `r` on
+ * done once the refusals pass. A `+` on ctl widens by one; any other byte stops: the copies it holds read back, the
+ * tokens home with their rows, width-1 bytes into the pool, its write end closed, then done. ctl EOF or a signal:
+ * the same less the refill. */
 static int attach_main(int argc, char **argv, const sigset_t *catch)
 {
     struct relay r = {.vault = -1, .own = -1, .width = 1};
     const char *spec = NULL, *mode = getenv("BST_TRACE_JOBSERVER_SUBPOOL");
     long ctl = -1, done = -1;
-    int ar = -1, aw = -1;
+    int ar = -1, aw = -1, fed = 0;
     for (int i = 2; i < argc; i += 2) {
         if (i + 1 >= argc)
             return usage();
@@ -1035,6 +1036,8 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     }
     snprintf(g_subpool, sizeof g_subpool, "%" PRIu64 ":%" PRIu64, (uint64_t)aid.st_dev, (uint64_t)aid.st_ino);
     g_width = r.width;
+    if (done >= 0 && write((int)done, "r", 1) != 1)
+        return 2; /* the gate gave up on us: it sends no `+`, so nothing is held */
 
     int stop = 0, sig = 0;
     while (!stop) {
@@ -1053,6 +1056,7 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
             }
             if (plus)
                 attach_widen(&r, plus);
+            fed |= plus > 0;
             if (plus && r.vault < 0)
                 put_plus(r.own, plus);
         }
@@ -1062,16 +1066,19 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
             relay_step(&r);
     }
     char sink[256];
-    while (read(r.own, sink, sizeof sink) > 0)
-        ; /* the copies make returned: at its close it holds none */
+    ssize_t got;
+    for (long back = 0; back < r.held; back += got) /* our copies make returned, never a byte of its own seed */
+        if ((got = read(r.own, sink, (size_t)(r.held - back < 256 ? r.held - back : 256))) <= 0)
+            break;
     while (r.held > 0)
         relay_give(&r);
-    long short_by = stop > 0 ? put_plus(r.own, r.width - 1) : 0;
+    long owe = r.width - 1 - readable(r.own); /* what is idle there is make's own: a seed passed or a child's */
+    long short_by = stop > 0 && owe > 0 ? put_plus(r.own, owe) : 0;
     if (short_by)
-        say("bga: %s: the attached pool took %ld of %ld refill bytes\n", g_tool, r.width - 1 - short_by, r.width - 1);
+        say("bga: %s: the attached pool took %ld of %ld refill bytes\n", g_tool, owe - short_by, owe);
     close(r.own);
-    const char *made = getenv("BGA_JSGATE_MAKE"); /* UX-1856: a vault fed this pool, so the gate's make is inside */
-    if (r.vault >= 0 && made && *made && strlen(made) < 64 && strspn(made, "0123456789:,") == strlen(made)) {
+    const char *made = getenv("BGA_JSGATE_MAKE"); /* a `+` read: the gate took our `r`, and a vault fed its make */
+    if (fed && r.vault >= 0 && made && *made && strlen(made) < 64 && strspn(made, "0123456789:,") == strlen(made)) {
         g_make = made;
         g_ledger = ledger; /* J5 for a nested mint; J2/S1 hold: every token row above stayed off a copy's ledger */
         ledger_row("attached", 0); /* refused: silent, and the make reads as an escape */

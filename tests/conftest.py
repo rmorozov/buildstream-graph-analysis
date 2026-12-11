@@ -245,6 +245,10 @@ KNOWN_SKIP_REASONS = {
     # `BGA_EXPECT_DEV` says the extras are claimed.
     "zstandard is not installed - `pip install -e '.[dev]'`": ("reading a `zstd` NAR is a dev extra", 0),
     "buildstream is not installed": ("the bst-dependent guards run in the bst-* CI jobs", 0),
+    "this host refuses an unprivileged user namespace (unshare -Urm)": (
+        "UX-1926's two /proc-masked cells (4.3, 4.4.1) mount a tmpfs over /proc in a user namespace of their own",
+        2,
+    ),
     "a second uid needs root and setpriv": (
         "UX-1826's three cases that write as uid 65534; CI's runner is not root",
         3,

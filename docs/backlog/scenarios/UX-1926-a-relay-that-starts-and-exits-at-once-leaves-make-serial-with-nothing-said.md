@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker brk398 on #398 (c01a7d0d, 59b4f464; /mnt/project-files/steward-breaker-2026-12-04/brk398/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** test_a_make_that_mints_its_own_pool_is_fed_from_ours.py, test_a_minted_pools_books_hold_under_every_fault.py
 
 ## Motivation
 
@@ -80,7 +80,8 @@ Guard:     test_a_make_that_mints_its_own_pool_is_fed_from_ours.py, on 4.2.1, 4.
            - A stand-in that answers `r` and then exits:
              - rc 0, 12 of 12, peak <= 4, one "died" line, no INTERNAL;
              - running + free <= 4 at every sample;
-             - the same at -j2000, killed after its first copy.
+             - the relay SIGKILLed at 0.6 s with its copy idle in make's pool, then with one in make's hands
+               (a1/a2 1.2 s, then b1-b4), the audit's refund 0.05 s later: <= 4 once the a jobs end.
            - -j300 with the relay stopped after `r`: make's sends never wait (it ends in ANSWER_MS plus its own run).
            - Soft limit 901-903: gated.
            - FAKE_MAKE's vfork reader: the seed is swallowed whole.
@@ -102,9 +103,10 @@ Invariant: Two states for a gated make:
            - Before `r`: it holds no swallowed byte, and it may go ungated with one line.
            - After `r`: it never goes ungated.
            Nothing the gate does waits on the relay past ANSWER_MS.
-           Copies of a dead relay's tokens in make's own hands or pool are gone, beyond one read in the poll-to-read
-           window. Copies a `+` sub-make holds still circulate once the audit refunds the dead relay's rows
-           (pre-existing; UX-2043).
+           Copies of a dead relay's tokens idle in make's pool are drained, beyond one read in the poll-to-read
+           window, and make's returns of the copies it holds are swallowed: none circulates after the job it
+           runs. A job already running on a copy at the death runs on after the audit refunds the dead relay's
+           rows (running + free 5 under 4 until it ends), as copies a `+` sub-make holds do: UX-2043's class.
            Each gate fd is closed once.
            Walk: the relay killed or held before, at and after `r`, and at each seed copy; SIGINT at each stop site.
 Proof:     - "Is the relay live?" The `r`, `e` or EOF on done[0]. done[1] is the relay's alone: keep_only, the gate's

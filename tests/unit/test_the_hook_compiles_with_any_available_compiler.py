@@ -122,7 +122,7 @@ def _stamped_with(tmp_path, monkeypatch, binary):
     dest.mkdir()
     (dest / "hook.so").write_bytes(binary)
     sources = {src: native_prebuilt.sha256(os.path.join(native_prebuilt.HERE, src)) for src in ("hook.c", "spine.c")}
-    stamp = {"machine": os.uname().machine, "compiler": "cross-cc 1.0", "sources": sources}
+    stamp = {"machine": os.uname().machine, "compiler": "cross-cc 1.0", "libc": "neutral", "sources": sources}
     (dest / native_prebuilt.STAMP).write_text(json.dumps(stamp))
     monkeypatch.setattr(native_prebuilt, "PREBUILT_DIR", str(dest))
 

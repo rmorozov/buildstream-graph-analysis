@@ -4,7 +4,8 @@ Stdlib only: `setup.py` loads this file by path inside an isolated build
 that has neither the package nor its dependencies. A prebuilt binary is
 used only while the stamp's sha256 of its source matches the source
 shipped beside it and the machine matches the one it was built on, so a
-stale binary is never loaded (UX-11).
+stale binary is never loaded (UX-11). The two preloads link no libc
+(UX-2018): the sandbox's libc is the runtime's, not the build host's.
 """
 
 import glob
@@ -12,7 +13,6 @@ import hashlib
 import json
 import os
 import platform
-import re
 import shlex
 import shutil
 import struct
@@ -26,14 +26,31 @@ CLIENT_DIR = os.path.join(os.path.dirname(HERE), "jobserver", "client")  # UX-15
 CLIENT_SOURCES = ("token.c", "jsgate.c")  # UX-1854: the gate beside the relay it starts
 # UX-1374: `$CC` first, then these in order; any of them builds both.
 CANDIDATES = ("cc", "gcc", "clang")
-SHT_GNU_VERNEED = 0x6FFFFFFE
+SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_DYNSYM = 0x6FFFFFFE, 0x6FFFFFFF, 11
 SHT_DYNAMIC, DT_NEEDED = 6, 1
-# UX-1525: the DT_NEEDED soname that names each libc; upstream musl's is `libc.so`, Alpine's `libc.musl-<arch>.so.1`.
-LIBC_SONAMES = (("glibc", re.compile(r"libc\.so\.6")), ("musl", re.compile(r"libc\.so|libc\.musl-\w+\.so\.1")))
-# pip lists nothing below manylinux_2_5, so a hook needing 2.3.4 is tagged 2_5.
-MANYLINUX_MIN_MINOR = 5
-# Non-numeric GLIBC_ labels as the glibc that first defines them (DT_RELR: 2.36 NEWS; the others: absent from 2.39's libc.so.6, present in 2.40's).
-GLIBC_ABI_LABELS = {"GLIBC_ABI_DT_RELR": (2, 36), "GLIBC_ABI_DT_X86_64_PLT": (2, 40), "GLIBC_ABI_GNU2_TLS": (2, 40)}
+STB_WEAK = 2
+# UX-2018: the preloads link no libc and load before libdl.so.2 (dlsym before glibc 2.34); musl reads the name as
+# its own libc, so first it would bind every call ahead of the hook.
+PRELOAD_AFTER = "libdl.so.2"
+# Names whose oldest glibc version, the one an unversioned reference binds, is a compat one the preloads may call:
+# memcpy@2.2.5 is memmove, and realpath@2.2.5 refuses only a NULL buffer, which they never pass.
+COMPAT_SAFE = frozenset(("memcpy", "clock_gettime", "dlsym", "realpath"))
+# The lowest musl the CI load matrix runs the neutral preloads on (Alpine 3.12).
+MUSL_FLOOR = "1.1"
+# Every name the preloads may leave undefined and still load on musl 1.1 and 1.2 (both libcs' exports, read 2026-12-11).
+# A name outside it drops the wheel's musllinux tag, and CI's musl leg reds on the wheel name.
+# fmt: off
+MUSL_SYMBOLS = frozenset((
+    "__errno_location", "__fxstat", "__lxstat", "__stack_chk_fail", "__stack_chk_guard", "__tls_get_addr",
+    "__xstat", "clock_gettime", "close", "dlsym", "environ", "fcntl", "free", "fstat", "ftruncate", "getcwd",
+    "getenv", "getpid", "getppid", "getrlimit", "getrusage", "ioctl", "kill", "lstat", "madvise", "malloc",
+    "memchr", "memcpy", "memmove", "memset", "mmap", "munmap", "poll", "program_invocation_short_name", "read",
+    "readlink", "realpath", "send", "setenv", "sigaction", "sigemptyset", "sigfillset", "sigismember",
+    "sigprocmask", "snprintf", "socketpair", "stat", "strchr", "strcmp", "strdup", "strlen", "strncmp", "strnlen",
+    "strrchr", "strstr", "strtol", "strtoll", "strtoul", "strtoull", "syscall", "sysconf", "unsetenv", "waitpid",
+    "write",
+))
+# fmt: on
 # (e_machine, EI_CLASS, EI_DATA) by `platform.machine()`: a cross or `-mx32` `$CC` exits 0, so the binary is asked.
 ELF_TARGET = {
     "x86_64": (62, 2, 1),
@@ -91,20 +108,6 @@ def verneed_labels(data: bytes, end: str, sections: list):
             off += nxt
 
 
-def glibc_floor(path: str):
-    """The highest `GLIBC_x.y` in the ELF's `.gnu.version_r` as "x.y", or None (static, musl, no symbol versions).
-
-    Read from the section headers, not `objdump -T`: a manylinux image or a bare build host need not carry binutils.
-    """
-    with open(path, "rb") as fh:
-        data = fh.read()
-    parsed = elf_sections(data)
-    if parsed is None:
-        return None
-    found = [v for v in map(label_version, verneed_labels(data, *parsed)) if v]
-    return ".".join(map(str, max(found))) if found else None
-
-
 def dt_needed(data: bytes, end: str, sections: list):
     """Every DT_NEEDED soname a `.dynamic` section names, in order."""
     fmt = end + ("qQ" if data[4] == 2 else "iI")
@@ -116,19 +119,82 @@ def dt_needed(data: bytes, end: str, sections: list):
                 yield data[strtab + val : data.index(b"\0", strtab + val)].decode("ascii", "replace")
 
 
-def libc_fields(hook: str, cc: list, *preloads: str) -> dict:
-    """The stamp's `libc` (by the soname `hook` links), `glibc` floor (the highest of `hook` and `preloads`) and `musl` version."""
-    with open(hook, "rb") as fh:
+def dynamic_symbols(data: bytes, end: str, sections: list):
+    """(name, binding, defined, versym) for every `.dynsym` entry past the null one; versym is None without one."""
+    fmt, size = (end + "IBBHQQ", 24) if data[4] == 2 else (end + "IIIBBH", 16)
+    versyms = [s for s in sections if s[1] == SHT_GNU_VERSYM]
+    for sec in (s for s in sections if s[1] == SHT_DYNSYM):
+        strtab = sections[sec[6]][4]
+        for i, off in enumerate(range(sec[4] + size, sec[4] + sec[5], size), 1):
+            entry = struct.unpack_from(fmt, data, off)
+            name, info, shndx = (entry[0], entry[1], entry[3]) if data[4] == 2 else (entry[0], entry[3], entry[5])
+            ver = struct.unpack_from(end + "H", data, versyms[0][4] + 2 * i)[0] if versyms else None
+            text = data[strtab + name : data.index(b"\0", strtab + name)].decode("ascii", "replace")
+            yield text, info >> 4, shndx != 0, ver
+
+
+def undefined_symbols(data: bytes, end: str, sections: list):
+    """Every strong undefined name a `.dynsym` section holds: what the loader must find in the process."""
+    for name, bind, defined, _ in dynamic_symbols(data, end, sections):
+        if not defined and name and bind != STB_WEAK:
+            yield name
+
+
+def compat_bound(names, libc: str) -> list:
+    """The names an unversioned reference binds to a hidden compat version of in `libc` (its oldest one)."""
+    with open(libc, "rb") as fh:
         data = fh.read()
     parsed = elf_sections(data)
-    names = dt_needed(data, *parsed) if parsed else ()
-    libc = next((libc for name in names for libc, soname in LIBC_SONAMES if soname.fullmatch(name)), None)
-    musl = musl_version(cc) if libc == "musl" else None
-    if libc == "musl" and musl is None:  # untagged, pip would install it on glibc, where it cannot load
-        raise RuntimeError(f"BGA_HOOK=prebuilt: hook.so links musl but {' '.join(cc)}'s libc.so names no musl version")
-    floors = [floor for floor in map(glibc_floor, (hook, *preloads)) if floor]  # UX-1854: jsgate.so loads beside it
-    glibc = max(floors, key=lambda floor: tuple(map(int, floor.split(".")))) if floors else None
-    return {"libc": libc, "glibc": glibc, "musl": musl}
+    if parsed is None:
+        raise RuntimeError(f"BGA_HOOK=prebuilt: {libc} is not ELF")
+    versions = {}
+    for name, _, defined, ver in dynamic_symbols(data, *parsed):
+        if defined and ver is not None and name in names:
+            versions.setdefault(name, []).append(ver)
+    return sorted(n for n, vs in versions.items() if len(vs) > 1 and min(vs, key=lambda v: v & 0x7FFF) & 0x8000)
+
+
+def neutral_fields(*preloads: str, libc=None) -> dict:
+    """UX-2018: the stamp's `glibc` (the build host's headers) and `musl` floors for preloads that link no libc."""
+    needed = set()
+    for path in preloads:
+        with open(path, "rb") as fh:
+            data = fh.read()
+        parsed = elf_sections(data)
+        if parsed is None:
+            raise RuntimeError(f"BGA_HOOK=prebuilt: {os.path.basename(path)} is not ELF")
+        linked = [*dt_needed(data, *parsed), *verneed_labels(data, *parsed)]
+        if linked:
+            raise RuntimeError(
+                f"BGA_HOOK=prebuilt: {os.path.basename(path)} links {linked}; a preload must link no libc"
+            )
+        needed.update(undefined_symbols(data, *parsed))
+    compat = [n for n in compat_bound(needed, libc) if n not in COMPAT_SAFE] if libc else []
+    if compat:
+        raise RuntimeError(
+            f"BGA_HOOK=prebuilt: unversioned {compat} bind glibc's compat version; avoid or add to COMPAT_SAFE"
+        )
+    glibc = builder_glibc()
+    if glibc is None:  # musl headers lack glibc's pre-2.33 fstat ABI, so the preloads are built against glibc
+        raise RuntimeError(
+            "BGA_HOOK=prebuilt: build the prebuilt wheel on glibc (manylinux2014); it loads under musl too"
+        )
+    return {"libc": "neutral", "glibc": glibc, "musl": MUSL_FLOOR if needed <= MUSL_SYMBOLS else None}
+
+
+def libc_path(cc: list):
+    """The libc.so.6 `cc` links against, or None when it names none (a musl toolchain)."""
+    out = subprocess.run([*cc, "-print-file-name=libc.so.6"], capture_output=True, text=True).stdout.strip()
+    return out if os.path.isabs(out) and os.path.isfile(out) else None
+
+
+def builder_glibc():
+    """This host's glibc as "x.y", or None on any other libc."""
+    try:
+        name, _, version = (os.confstr("CS_GNU_LIBC_VERSION") or "").partition(" ")
+    except (ValueError, OSError):
+        return None
+    return ".".join(version.split(".")[:2]) if name == "glibc" else None
 
 
 def host_libc():
@@ -139,31 +205,6 @@ def host_libc():
     except (ValueError, OSError):
         pass
     return "musl" if glob.glob("/lib/ld-musl-*.so.1") else None
-
-
-def musl_version(cc: list):
-    """The musl `cc` links against, as "x.y.z", from its `libc.so` run as the loader; None when that is not musl."""
-    try:
-        lib = subprocess.run(
-            [*cc, "-print-file-name=libc.so"], capture_output=True, text=True, timeout=30
-        ).stdout.strip()
-        banner = subprocess.run([lib], capture_output=True, text=True, timeout=10).stderr
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    m = re.search(r"^Version (\d+\.\d+(?:\.\d+)?)", banner, re.M)
-    return m.group(1) if m and banner.startswith("musl libc") else None
-
-
-def label_version(label: str):
-    """The (major, minor, ...) glibc a version label needs, None for a non-glibc label or GLIBC_PRIVATE; unknown GLIBC_ABI_* raises."""
-    if not label.startswith("GLIBC_") or label == "GLIBC_PRIVATE":
-        return None
-    if label in GLIBC_ABI_LABELS:
-        return GLIBC_ABI_LABELS[label]
-    m = re.fullmatch(r"GLIBC_(\d+(?:\.\d+)+)", label)
-    if m is None:
-        raise ValueError(f"BGA_HOOK=prebuilt: unknown glibc label {label!r}; add it to GLIBC_ABI_LABELS")
-    return tuple(int(part) for part in m.group(1).split("."))
 
 
 def runs_here(path: str) -> bool:
@@ -213,6 +254,19 @@ def jsgate_argv(cc: list, out: str, source_dir=None) -> list:
     return [*cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-o", out, source_path("jsgate.c", source_dir), "-ldl"]
 
 
+def neutral_argv(cc: list, out: str, src: str, source_dir=None) -> list:
+    """UX-2018: a preload that links no libc, so one per architecture loads under glibc and musl alike."""
+    # Fortify's __*_chk names and aarch64's outline atomics (__getauxval) are glibc-only.
+    arch = ["-mno-outline-atomics"] if platform.machine() == "aarch64" else []
+    return [*cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-nostdlib", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0",
+            *arch, "-Wl,-z,now", "-o", out, source_path(src, source_dir), "-lgcc"]  # fmt: skip
+
+
+def preload(path: str, neutral: bool) -> str:
+    """The LD_PRELOAD value for the hook at `path`: a neutral one loads ahead of libdl.so.2."""
+    return f"{path} {PRELOAD_AFTER}" if neutral else path
+
+
 def sha256(path: str) -> str:
     with open(path, "rb") as fh:
         return hashlib.sha256(fh.read()).hexdigest()
@@ -227,15 +281,15 @@ def read_stamp(prebuilt_dir=None):
 
 
 def wheel_platform(plat: str, prebuilt_dir: str) -> str:
-    """`linux_<arch>` as `musllinux_1_<minor>_<arch>` from a musl stamp, `manylinux_2_<minor>_<arch>` (at least 2_5) from a glibc one."""
+    """`linux_<arch>` as `manylinux_2_<minor>_<arch>`, plus `.musllinux_1_1_<arch>` when the stamp's preloads load on musl."""
     stamp = read_stamp(prebuilt_dir) or {}
-    if not plat.startswith("linux_"):
+    if not plat.startswith("linux_") or stamp.get("libc") != "neutral":
         return plat
     arch = plat[len("linux_") :]
-    if stamp.get("libc") == "musl":  # UX-1525: never manylinux, whatever else the stamp says
-        return f"musllinux_{'_'.join(stamp['musl'].split('.')[:2])}_{arch}"
-    glibc = stamp.get("glibc")
-    return f"manylinux_2_{max(int(glibc.split('.')[1]), MANYLINUX_MIN_MINOR)}_{arch}" if glibc else plat
+    tags = [f"manylinux_2_{stamp['glibc'].split('.')[1]}_{arch}"]
+    if stamp.get("musl"):
+        tags.append(f"musllinux_{stamp['musl'].replace('.', '_')}_{arch}")
+    return ".".join(tags)
 
 
 def find(name: str, prebuilt_dir=None, source_dir=None):
@@ -245,7 +299,7 @@ def find(name: str, prebuilt_dir=None, source_dir=None):
     path = os.path.join(prebuilt_dir, name)
     if stamp is None or stamp.get("machine") != platform.machine() or not runs_here(path):
         return None
-    if stamp.get("libc", "glibc") != host_libc():  # a stamp before UX-1525 is glibc's
+    if stamp.get("libc") != "neutral" or (host_libc() != "glibc" and not stamp.get("musl")):
         return None
     source = source_path(SOURCES[name], source_dir)
     if not os.path.isfile(source) or stamp.get("sources", {}).get(SOURCES[name]) != sha256(source):
@@ -256,11 +310,12 @@ def find(name: str, prebuilt_dir=None, source_dir=None):
 def build(dest: str, cc: list, source_dir=None) -> dict:
     """Compile all four into `dest` and stamp them; any compile failure raises, so a wheel never ships half."""
     os.makedirs(dest, exist_ok=True)
+    preloads = [os.path.join(dest, "hook.so"), os.path.join(dest, "jsgate.so")]
     for argv in (
-        hook_argv(cc, os.path.join(dest, "hook.so"), source_dir),
+        neutral_argv(cc, preloads[0], "hook.c", source_dir),
         spine_argv(cc, os.path.join(dest, "spine"), source_dir),
         token_argv(cc, os.path.join(dest, "bga-token"), source_dir),
-        jsgate_argv(cc, os.path.join(dest, "jsgate.so"), source_dir),
+        neutral_argv(cc, preloads[1], "jsgate.c", source_dir),
     ):
         result = subprocess.run(argv, capture_output=True, text=True)
         if result.returncode != 0:
@@ -275,7 +330,7 @@ def build(dest: str, cc: list, source_dir=None) -> dict:
     stamp = {
         "machine": platform.machine(),
         "compiler": version[0] if version else " ".join(cc),
-        **libc_fields(os.path.join(dest, "hook.so"), cc, os.path.join(dest, "jsgate.so")),
+        **neutral_fields(*preloads, libc=libc_path(cc)),
         "sources": {src: sha256(source_path(src, source_dir)) for src in SOURCES.values()},
     }
     with open(os.path.join(dest, STAMP), "w") as fh:

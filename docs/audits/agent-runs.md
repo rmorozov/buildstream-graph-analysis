@@ -1380,3 +1380,5 @@ whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the
 model column is what `CLAUDE.md`'s advisory is measured against.
+| 216 | breaker | opus-5-5 | brk2018 on UX-2018, Decision and head | 56k | 35 | 3.8 m | $1.02 | 1 High (libdl.so.2 first silences musl wrappers), 2 Mediums; all answered | the brief's musl-skips claim was checked on START/END only |
+| 216 | session | opus-5-5 | UX-2018 lane F: neutral prebuilt preloads, x86_64 + aarch64 CI | 203k | 92 | 30.3 m | $6.21 | UX-2018 built and pushed; CI's load matrix is the close | 57 hook files under a neutral cc shim (7 m x2); quay.io blocked, so no manylinux build here |

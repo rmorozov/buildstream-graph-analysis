@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-1926, UX-1798 | **Found by:** breaker design pass 1 on UX-1859 (H1, M7), round 213 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_minted_pools_books_hold_under_every_fault.py, tests/minted_fault.py
 
 ## Motivation
 
@@ -54,8 +54,8 @@ Files:     - tests/unit/test_a_minted_pools_books_hold_under_every_fault.py (31-
            - tests/minted_fault.py (a no-/proc driver: a mount namespace with /proc unmounted)
 Size:      90
 Guard:     UX-1857's walk on 4.3 and 4.4.1 gains these cells:
-           - widths 65537, 65538, 1000000 and 4194304;
-           - no /proc under `fifo:` and under N,N;
+           - widths 65537, 65538, 70000 and 4194304 (the relay's width clamps at 999999);
+           - no /proc under `fifo:` (the relay refuses) and under N,N (the gate stays out: plain make);
            - the relay refused at attach;
            - the relay held 1.5 s before its `r`, alive after the deadline;
            - the relay SIGKILLed before `r`, after `r` with copies idle in make's pool, and inside the stop;
@@ -69,7 +69,8 @@ Guard:     UX-1857's walk on 4.3 and 4.4.1 gains these cells:
            - A failed or late attach says its one line and runs make's own seed: peak > 1, the seed intact.
 Mutation:  Each of these turns red:
            - the counted EOF off with the relay's width-1 refill restored (65538: "took 65536", INTERNAL);
-           - an uncapped read-back (the late-`r` cell: peak 1-2, INTERNAL);
+           - an uncapped read-back (the direct relay test: make's seed drained; the late-`r` cell returns at
+             token.c's EPIPE on `r` before the read-back, so only the direct test reaches the cap);
            - `r` read lazily at stop (the refused and no-/proc cells: make at 1, INTERNAL);
            - the count read from the pool (SIGKILL after `r`: make reads 10).
 Class:     product (R4)

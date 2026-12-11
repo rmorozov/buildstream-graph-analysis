@@ -26,6 +26,7 @@ import platform
 import socket
 import subprocess
 import termios
+import time
 
 import minted_fault
 import pytest
@@ -45,6 +46,7 @@ POOL = len(SEED) + 1
 TICK_S = 0.010  # token.c's TICK_NS
 EXEC_S = 0.5  # a fork and an exec, not a tick: 12.5 ms at most under 2x CPU overload
 ANSWER_S = 1.0  # jsgate.c's ANSWER_MS
+LATE_S = 0.75  # the 8 jobs (0.25 s) and make's start, over the deadline: 0.5 s measured
 JOB = 'echo "$$(date +%s.%N) +1" >> $(LOG); sleep 0.25; echo "$$(date +%s.%N) -1" >> $(LOG)'
 
 MAKE_SITES = [
@@ -65,6 +67,9 @@ RELAY_CELLS = [
     *((f"EFBIG append {n}", ("write ledger ", n), "fsize") for n in range(6)),
     ("EFBIG on the attached append", ("write ledger attached", 0), "fsize"),  # UX-1856: J2 refused,
     ("SIGKILL before the attached row", ("write ledger attached", 0), "SIGKILL"),  # or never written
+    ("SIGKILL before its r", ("write done", 0), "SIGKILL"),  # UX-2040: make runs its own seed, ungated
+    ("SIGKILL after r, copies idle", ("read ctl .", 0), "SIGKILL"),  # the count is the gate's, not the pool's
+    ("SIGKILL inside the stop", ("stop read pool", 0), "SIGKILL"),
 ]
 CELLS = [
     *(("plain", "make", name, site, kind) for name, site in MAKE_SITES for kind in ("SIGKILL", "stall")),
@@ -150,6 +155,9 @@ ATTACHED = {"plain": 1, "remade": 2, "nested": 2}
 
 def _makefiles(work, shape):
     log = work / "jobs.log"
+    if shape == "orphan":  # UX-2040: a `+` recipe leaves `sleep 4 &` holding both pool ends
+        (work / "in.mk").write_text("all: ; +@(sleep 4 </dev/null >/dev/null 2>&1 &)\n.PHONY: all\n")
+        return log, 0
     names = " ".join(f"t{i}" for i in range(8))
     top, tail, extra = "", "", ""
     if shape == "remade":
@@ -165,7 +173,7 @@ def _makefiles(work, shape):
     return log, 8 + (6 if shape == "nested" else 0)
 
 
-def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind, mode):
+def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind, mode, direct=None):
     """One seed to quiescence: (driver result, relay log, jobs log, jobs expected, vault bytes, ledger rows, stderr)."""
     work = tmp_path / "work"
     work.mkdir()
@@ -191,6 +199,15 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
             BST_TRACE_JOBSERVER_SUBPOOL=mode,
             TMPDIR=str(work),
         )
+        if direct:  # UX-2040: make untraced; `token` the relay's stand-in, `width` its -j, `noproc`, `pair` its auth
+            body = {
+                "refused": 'echo "bga: make-relay: cannot attach to x" >&2; exit 2',
+                "late": f'sleep 1.5; exec {helper} "$@"',
+            }
+            if direct.get("token"):
+                env["BGA_TOKEN"] = str(tmp_path / "token")
+                (tmp_path / "token").write_text(f"#!/bin/sh\n{body[direct['token']]}\n")
+                (tmp_path / "token").chmod(0o755)
         if whom == "relay":  # the relay through ptrace: a python start before its exec
             env.update(BGA_TOKEN=minted_fault.relay_script(str(tmp_path / "bga-token")), BGA_WALK_HELPER=helper)
             env["BGA_WALK_RELAY"] = json.dumps(
@@ -203,11 +220,20 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
                 }
             )
         spec = {
-            "argv": [str(makes[version] / "make"), "-f", "in.mk", "--no-print-directory", "-j8"],
+            "argv": [
+                str(makes[version] / "make"),
+                "-f",
+                "in.mk",
+                "--no-print-directory",
+                f"-j{(direct or {}).get('width', 8)}",
+            ],
             "env": env,
             "cwd": str(work),
             "vault": str(vault_path),
-            "pair": version == "4.3",
+            "pair": (direct or {}).get("pair", version == "4.3"),
+            "direct": bool(direct),
+            "noproc": (direct or {}).get("noproc", False),
+            **({"limit": 150} if direct else {}),
             "stderr": str(tmp_path / "stderr"),
             "site": site if whom == "make" else None,
             "kind": kind if whom == "make" else None,
@@ -266,7 +292,11 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     assert whom is None or applied, f"{cell}: the fault never landed; sites {(relay or result)['sites']}"
     peak, ran, running = jobserver_peak.peak(log) if log.exists() else (0, [], 0)
     assert running == 0, f"{cell}: a job never ended"
-    assert peak <= POOL, f"{cell}: J1, the jobs peaked at {peak} under a pool of {POOL}\n{err}"
+    ungated = whom == "relay" and site == ("write done", 0)  # UX-2040: make's own seed, one line, peak past the pool
+    assert (peak > POOL) if ungated else (peak <= POOL), (
+        f"{cell}: J1, the jobs peaked at {peak} under a pool of {POOL}\n{err}"
+    )
+    assert not ungated or err.count("bga: jsgate:") == 1, f"{cell}: the gate said {err}"
     lost = int(whom == "relay" and kind == "SIGKILL" and site[0] == "write ledger acquire")  # read, no row yet
     assert vault + open_rows == len(SEED) - lost, f"{cell}: J2, vault {vault} + open rows {open_rows}\n{err}"
     if not (whom == "relay" and kind in ("SIGKILL", "fsize")):
@@ -297,6 +327,51 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
         assert waited - held <= bound, (
             f"{cell}: J4, make waited {waited:.4f} s in the {what}, {held:.4f} s its own stall"
         )
+
+
+# UX-2040: make's exit count is its seed past the pipe's 65536, and a make whose relay never attached runs its own
+WIDTHS = [(f"-j{w}", "plain", {"width": w}) for w in (65537, 65538, 70000, 4194304)]
+UNGATED = [
+    ("no /proc, fifo:", "plain", {"noproc": True, "pair": False}),
+    ("no /proc, N,N: the gate stays out", "plain", {"noproc": True, "pair": True, "said": 0}),  # plain make's seed
+    ("refused at attach", "plain", {"token": "refused"}),
+    ("r held 1.5 s, alive past the deadline", "plain", {"token": "late"}),
+]
+ORPHAN = ("a recipe's orphan holds both pool ends", "orphan", {})
+WHOLE = [(v, *c) for c in WIDTHS for v in ("4.3", "4.4.1")] + [("4.3", *ORPHAN)]
+FAILED = [(v, *c) for c in UNGATED for v in ("4.3", "4.4.1") if not (v == "4.3" and c[2].get("pair") is False)]
+
+
+@pytest.mark.parametrize("version, name, shape, direct", WHOLE + FAILED, ids=[f"{c[0]}-{c[1]}" for c in WHOLE + FAILED])
+def test_a_pool_past_the_pipes_capacity_or_never_attached_counts_its_seed(
+    tmp_path, makes, helper, hook, gate, version, name, shape, direct
+):
+    result, relay, log, jobs, vault, rows, err = run_cell(
+        tmp_path, makes, helper, gate if version == "4.3" else f"{hook} {gate}", version, shape, None, None, None,
+        "adaptive", direct,
+    )  # fmt: skip
+    cell = f"{version} {name}"
+    peak, ran, running = jobserver_peak.peak(log) if log.exists() else (0, [], 0)
+    assert not (result["hung"] or result["watchdog"]), f"{cell}: never quiesced: {result['hung']}\n{err}"
+    assert "INTERNAL" not in err and result["rc"] == 0, f"{cell}: rc {result['rc']}\n{err}"
+    assert (len(ran), running) == (jobs, 0), f"{cell}: {len(ran)} of {jobs} jobs, {running} unended\n{err}"
+    open_rows = _open_rows(rows)
+    assert (vault, open_rows) == (len(SEED), 0), f"{cell}: vault {vault}, open rows {open_rows}\n{err}"
+    said = err.count("bga: jsgate:")
+    if (version, name, shape, direct) in FAILED:
+        assert said == direct.get("said", 1) and peak > POOL, (
+            f"{cell}: said {said}, peak {peak} (make's own seed is 8)\n{err}"
+        )
+        late = direct.get("token") == "late"  # a refusal is answered at once; only a late `r` costs the deadline
+        bound = ANSWER_S + LATE_S if late else ANSWER_S
+        assert result["elapsed"] < bound, f"{cell}: make took {result['elapsed']:.2f} s, bound {bound}"
+        assert direct.get("said", 1) or not rows, f"{cell}: a relay ran: {rows}"
+    elif shape == "orphan":
+        assert result["elapsed"] < 3, f"{cell}: make waited {result['elapsed']:.2f} s for an orphan (plain 4.3: 4 s)"
+    else:
+        attached = [r for r in rows if r["event"] == "attached"]
+        assert said == 0 and peak <= POOL, f"{cell}: said {said}, peak {peak}\n{err}"
+        assert [r["width"] > 65536 for r in attached] == [True], f"{cell}: the relay's width: {attached}"
 
 
 @pytest.mark.parametrize("vault", ["booked", "reopen failed", "a name not the gate's", "no `+` read"])
@@ -334,6 +409,39 @@ def test_an_attached_row_says_a_vault_fed_the_pool(tmp_path, helper, vault):
     attached = [(r["make"], r["width"], r["tokens"]) for r in rows if r["event"] == "attached"]
     assert attached == ([("41:5000:7000000000:3,4", 4, 0)] if vault == "booked" else []), rows
     assert ("unavailable" in [r["event"] for r in rows]) == (vault == "reopen failed"), rows
+
+
+@pytest.mark.parametrize("fed", [0, 3])
+def test_a_relay_reads_back_only_the_copies_it_fed(tmp_path, helper, fed):
+    """UX-2040 (breaker pass 2 H2): make's own seed in the pool stays when the relay held nothing, and by `fed`
+    copies when it did: the read-back stops at what the relay holds, the pool's other bytes are make's."""
+    pool_r, pool_w = os.pipe()
+    os.write(pool_w, SEED)  # make's own seed, in the pool: the gate gave up on this relay or sent it no `+`
+    ctl, theirs = socket.socketpair()
+    done_r, done_w = os.pipe()
+    fifo = tmp_path / "vault"
+    os.mkfifo(fifo)
+    held = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+    os.write(held, SEED)
+    env = {
+        "PATH": os.environ["PATH"], "MAKEFLAGS": f" --jobserver-auth=fifo:{fifo}", "BGA_JSGATE_MAKE": "41:5000:7000000000",
+        "BST_TRACE_JOBSERVER_LEDGER": str(tmp_path / "ledger.jsonl"), "BST_TRACE_INVOCATION": "7211",
+    }  # fmt: skip
+    argv = [helper, "relay", "--attach", f"{pool_r},{pool_w}", "--ctl", str(theirs.fileno()), "--done", str(done_w)]
+    relay = subprocess.Popen(argv, env=env, pass_fds=(pool_r, pool_w, theirs.fileno(), done_w), stderr=subprocess.PIPE)
+    try:
+        theirs.close()
+        os.close(done_w)
+        assert os.read(done_r, 1) == b"r", "the relay answers `r` once its refusals pass"
+        ctl.sendall(b"+" * fed)
+        time.sleep(0.2 if fed else 0)  # the relay's copies are in the pool before the stop
+        ctl.sendall(b".")
+        assert os.read(done_r, 1) == b"" and relay.wait(timeout=30) in (0, 1), relay.stderr.read()
+        assert (_readable(pool_r), _readable(held)) == (len(SEED), len(SEED)), "make's seed, and the vault's"
+    finally:
+        for fd in (pool_r, pool_w, done_r, held):
+            os.close(fd)
+        ctl.close()
 
 
 # A make by name whose SIGALRM handler (SA_RESTART, returning) closes its pool's write end while the gate's stop runs.

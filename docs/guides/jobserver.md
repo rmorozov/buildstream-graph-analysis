@@ -250,6 +250,7 @@ not be read whole (`UX-1641`).
 | `jobserver_holds` | hold seconds per tool and per element: p50, p95, max of completed holds, `audited` and `open` holds as lower bounds (`UX-1514`) | `{}` per side: no acquire |
 | `jobserver_waits` | per element, client `waits` and relay `refill` seconds: p50, p95, max and the share that read fewer tokens than wanted (`UX-1517`) | `null` per side: no measured acquire |
 | `jobserver_escapes` | per element, each process that left the pool, its width and saving bound (`UX-1542`) — read by the `pool-escape` finding | `{}`: none left; `null`: no `jsauth=` was read |
+| `jobserver_gate` | once per capture: the injected `ceiling`, the shim's `gate` state (`staged`: jsgate.so sits in the bind, not proof a make loaded it; or the reason it is not), and the literal bare `-j` MAKEFLAGS assignments read (`bare_j_assigned`, `bare_j_count`), reported and never a row (`UX-1859`) | `null`: no `jobserver_escapes`; `gate` `unrecorded`: no sandbox wrote one |
 
 Which tool held tokens longest is `jobserver_holds.by_tool`; who waited for
 one is `jobserver_waits`. Neither is on the page yet.

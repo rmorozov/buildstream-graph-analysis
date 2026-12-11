@@ -363,7 +363,7 @@ Tried in this pass:
 ## Required Fix
 
 Delete the value branch of `bga_make_mf` and the value reading in `jobs_word`. The wrapper keeps the argv relay and
-bare `-j`. Retire the value cells in `test_the_classifier_reads_the_width_make_uses.py`; their survivor is
+bare `-j`. Retire the classifier cells in `test_a_makes_own_width_is_a_ceiling_inside_the_pool.py` (its `jobs_word` assertions); their survivor is
 `UX-1857`'s walk.
 
 ## Out of Scope

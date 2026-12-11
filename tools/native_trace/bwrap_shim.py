@@ -469,11 +469,32 @@ def preload_list(preload_so: str, bind_dst: str, gated: bool) -> str:
     return " ".join(word for word in (hook, f"{bind_dst}/jsgate.so" if gated else "", last) if word)
 
 
+def gate_reason(words: list[str], bind_src: str) -> Optional[str]:
+    """UX-1856, UX-1859: why the gate is not staged beside a relay and a booked pool (one line), or None when it is.
+    Staged is a file in the bind, not proof ld.so loads it in a make."""
+    named = {words[i + 1] for i in range(len(words) - 1) if words[i] == "--setenv"}
+    if not {"BGA_TOKEN", "BST_TRACE_JOBSERVER_POOL"} <= named:
+        return "no relay or booked pool for this sandbox (BGA_TOKEN or BST_TRACE_JOBSERVER_POOL not injected)"
+    if not os.path.isfile(os.path.join(bind_src, "jsgate.so")):
+        return "jsgate.so is not staged in the bind (BST_TRACE_JSGATE=off)"
+    return None
+
+
 def _gated(words: list[str], bind_src: str) -> bool:
     """UX-1856: the gate loads only beside a relay and a booked pool, and only when the tracer built it."""
-    named = {words[i + 1] for i in range(len(words) - 1) if words[i] == "--setenv"}
-    pooled = {"BGA_TOKEN", "BST_TRACE_JOBSERVER_POOL"} <= named
-    return pooled and os.path.isfile(os.path.join(bind_src, "jsgate.so"))
+    return gate_reason(words, bind_src) is None
+
+
+def record_gate_state(words: list[str], bind_src: str) -> None:
+    """UX-1859: the gate's state, once per capture: the first sandbox's, in the bind's `jsgate_state`."""
+    if not words:
+        return  # no pool injected here (a notparallel element): nothing to say about the gate
+    try:  # never stops a build: a failed write leaves the state unrecorded
+        fd = os.open(os.path.join(bind_src, "jsgate_state"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        with os.fdopen(fd, "w") as handle:
+            handle.write((gate_reason(words, bind_src) or "staged") + "\n")
+    except OSError:
+        return
 
 
 def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optional[dict] = None) -> list[str]:
@@ -860,6 +881,7 @@ def build_shim_argv(
             "wrapper_mode": wrapper_mode,
         },
     )
+    record_gate_state(jobserver, bind_src)
     injected = [
         "--bind",
         bind_src,

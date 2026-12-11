@@ -1845,6 +1845,37 @@ def jobserver_label(jobserver: Optional[dict]) -> Optional[str]:
     return str(jobserver.get('ceiling') or 'n') if mode == 'n' else mode
 
 
+#: UX-2015: a chain element busy under this share of its declared width, on a pool shared by builders past the CPUs.
+#: UX-2009 read giant.bst 5.1 of 8 under auto32 against 7.2 under off32 (x64, 8 CPUs).
+_STARVED_BY_BUILDERS_SHARE = 0.75
+
+
+def builders_starve_chain(run_context, element: str, cores_busy, declared) -> Optional[str]:
+    """UX-2015's one line, or None: builders past the usable CPUs on a pool, and a chain element below its width."""
+    mode = jobserver_label(getattr(run_context, 'jobserver', None))
+    builders = getattr(run_context, 'max_jobs', None)
+    known = [c for c in (getattr(run_context, 'host_cpu_count', None), getattr(run_context, 'cpu_budget', None)) if c]
+    cpus = min(known) if known else None
+    if mode in (None, 'off') or not builders or not cpus or builders <= cpus:
+        return None
+    if cores_busy is None or not declared or cores_busy >= declared * _STARVED_BY_BUILDERS_SHARE:
+        return None
+    return (
+        f"{builders} builders on {cpus} usable CPUs under --jobserver {mode}: {element} on the critical path "
+        f"kept {cores_busy:.1f} of its declared {declared} cores busy - the pool grants in arrival order, so the "
+        f"narrow jobs take its tokens; the sizing rule would use {safe_builder_cap(cpus, declared)} builders"
+    )
+
+
+def _starved_steps(entry: ElementJoin, run_context, memory_envelope, scaling) -> list:
+    """`_recommend`'s steps for a declared element, then UX-2015's line when its chain is starved by builders."""
+    steps = _recommend(entry, memory_envelope, scaling) if entry.declared else []
+    starved = entry.on_critical_path and builders_starve_chain(
+        run_context, entry.element, entry.cores_busy, entry.resolved_jobs
+    )
+    return steps + ([{'id': 'builders-starve-chain', 'severity': SEVERITY_HIGH, 'text': starved}] if starved else [])
+
+
 def size_by_regime(
     recommendation: dict,
     regime: Optional[str],
@@ -1906,6 +1937,20 @@ def size_by_regime(
     return sized
 
 
+#: UX-2006: two critical chains ready together need two builders (run 47990286182: +47.7% -> +1.1%).
+SAFE_BUILDERS_MIN = 2
+
+
+def safe_builder_cap(
+    host_cpu_count: int, critical_path_max_jobs: Optional[int], ready_set_width: Optional[int] = None
+) -> Optional[int]:
+    """The cores the critical path's element leaves free, floored at `SAFE_BUILDERS_MIN` (never past the ready set)."""
+    if not critical_path_max_jobs:
+        return None
+    floor = min(SAFE_BUILDERS_MIN, ready_set_width) if ready_set_width else SAFE_BUILDERS_MIN
+    return max(floor, 1, host_cpu_count - critical_path_max_jobs)
+
+
 def compute_builder_pool_recommendation(
     ready_set_width: Optional[int],
     host_cpu_count: Optional[int],
@@ -1943,7 +1988,7 @@ def compute_builder_pool_recommendation(
     """
     if not ready_set_width or not host_cpu_count:
         return {}
-    safe_cap = max(1, host_cpu_count - critical_path_max_jobs) if critical_path_max_jobs else None
+    safe_cap = safe_builder_cap(host_cpu_count, critical_path_max_jobs, ready_set_width)
     if calibrated_cores:
         pool_size = min(calibrated_cores, host_cpu_count)
         pool_reading = f"the calibrated knee ({_count(calibrated_cores, 'effective core')})"
@@ -3289,7 +3334,7 @@ def correlate(
             host_physical,
             host_memory_bytes,
         )
-        entry.recommendations = _recommend(entry, memory_envelope, scaling) if entry.declared else []
+        entry.recommendations = _starved_steps(entry, run_context, memory_envelope, scaling)
         _name_host_cores(entry.recommendations, host_cores)
         joined.append(entry)
 

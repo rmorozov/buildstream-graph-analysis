@@ -1,6 +1,6 @@
 # UX-1902: `UX-1863` is closed in `round-204.md`'s prose and not its `closed` line or the history row, and `UX-1885`, closed by the steward on #395, is in no round document
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 47, 2026-12-06 | **Serves:** a reader of the round history looking for where a row closed | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 47, 2026-12-06; review 49, 2026-12-11 (`UX-1954`, `UX-1977`..`UX-1979`, `UX-1983`..`UX-1986` named in a round body and on no `closed` line; `UX-1989`..`UX-1992`, `UX-2005` in no round document) | **Serves:** a reader of the round history looking for where a row closed | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; `test_the_round_history_names_every_audit.py` reads rounds, not each round's closed set (`UX-1756` is the same gap for round 197)
 

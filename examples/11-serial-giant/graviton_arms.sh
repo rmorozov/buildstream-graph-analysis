@@ -14,7 +14,7 @@
 # bst's defaults against `autocap` - the default under test, `--jobserver
 # auto` at the safe cap (cores less one element's max-jobs, min(cpus, 8)).
 # UX-1284: `latepeak` runs examples/17 at late_k 4 the same way, each arm's
-# raw log kept and its lto1-over-cc1 ratio a notice per repeat.
+# raw log kept and its lto1-over-cc1 ratio a notice per repeat, checked at 3.
 # UX-1282: `memcap` is memgiant's `autocap` arm inside a cgroup v2 capped at
 # 20G (sudo), the gate's cgroup reading against the uncapped run's width.
 # UX-1283: `twomemgiants` is `auto` at bst's own builders on examples/16's
@@ -24,7 +24,6 @@
 # `both-cold`/`both-warm` (recc on, auto); a warm pass keeps the cache (KEEP=1),
 # deletes giant and neighbour, and `tools/recc_arms.py "$OUT"` reads the five.
 # REPEATS (default 3) and GIANT_LINES (default 1800) shorten or resize it.
-# SAFE_MIN (default 1) floors the safe builder cap (UX-2006: two critical chains need 2).
 set -eu
 MODE=$1
 PROJ=$(cd "$(dirname "$0")" && pwd)
@@ -62,7 +61,7 @@ if [ "$MODE" = recc ]; then
     RECC_CAPTURE=${RECC_CAPTURE---recc-metrics redirect}  # the recc arms need the counters (UX-1808: the redirect is opt-in)
 fi
 NCPU=$(nproc)
-SAFE=$(( NCPU - (NCPU < 8 ? NCPU : 8) )); [ "$SAFE" -ge "${SAFE_MIN:-1}" ] || SAFE=${SAFE_MIN:-1}
+SAFE=$(python3 -c 'import sys; from bga.correlate import safe_builder_cap as s; n = int(sys.argv[1]); print(s(n, min(n, 8)))' "$NCPU")  # UX-2006: bga's own rule
 cd "$PROJ"
 
 summary() {
@@ -221,7 +220,7 @@ for i in 1 2 3; do
                 --jobserver "$j" . "$OUT/$m-$i.json" -- bst $OPTS $b build all.bst
         done
         echo "::notice title=latepeak $i::$(for m in off autocap; do echo "$m $(python3 "$OLDPWD_REPO/examples/check_shape_property.py" \
-            late-peak "$OUT/$m-$i.trace.log" giant.bst 4)"; done | paste -sd';' -)" ;;
+            late-peak "$OUT/$m-$i.trace.log" giant.bst 3)"; done | paste -sd';' -)" ;;  # UX-2008: 3, under x64's 4.0
     recc)  # five builds; each recc arm's cold pass wipes the cache, its warm pass reuses it
         build js "$i" "$OUT/js-$i.json" -- bga capture run --run-dir "$OUT/run-js-$i" \
             --jobserver auto . "$OUT/js-$i.json" -- bst $OPTS --option recc off build all.bst

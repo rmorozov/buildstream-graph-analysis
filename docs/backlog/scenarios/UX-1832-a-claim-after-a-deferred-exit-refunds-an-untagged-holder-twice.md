@@ -65,7 +65,9 @@ Invariant: every token that left a FIFO goes back once, to the books of the FIFO
            of an exit of e or a refund into e's proxy during e's first tenure. Walk: tests/jobserver_harness.py as
            UX-1828 extends it; faults: a kill at each park between take and acquire row, drain and close, claim and
            audit; ENOSPC on each append; EIO on the tail read; an unstamped host pid reused across FIFOs; a stale pid
-           map. Residual (accepted): once e has exited, a dead untagged holder's token is not lent back to e's running
+           map. Residual (UX-2086): a SIGINT between the audit's refund write and `settle_run` refunds again on a
+           second audit: vault 5 of 4 on 7f9703678 and the lane head (`sigint_audit.py <tree> <dir> vault`).
+           Residual (accepted): once e has exited, a dead untagged holder's token is not lent back to e's running
            sandbox before its exit; in decisions mode a claim lends it again, so each later sandbox of e runs one granted
            token short until an expiry or stop - safe side, unmeasured.
 Proof:     "could an exit have paid this hold" -> `e in self._exited`, only ever added to, by the broker's stepping
@@ -371,6 +373,8 @@ it), else `closed` (`sandbox_exit`) with no refund - an exit pays it; `vault` go
 
 `defer_double`'s nodec cell stays green under every mutation (UX-1721's pin: no shim, no deferral); `paid = False`
 reddens its dec and tagged cells (9 failed, 14 passed).
+`test_a_zero_token_hold_ahead_of_a_vault_hold_blocks_nothing[exited]` and `defer_double[nodec]` are pins, not guards:
+no single mutation reddens them.
 
 ### Deviation from the Required Fix
 

@@ -101,6 +101,9 @@ $ python3 -m pytest -n 2 -q <141 touching files + the review replays>
 4825 passed, 5 skipped
 ```
 
+The walk is not evidence for this row until UX-1828 lands: `7f9703678` reads `0 red of 2000` too (same command,
+172s).
+
 Guard: 14 cells in the guard file (8 mixed/restart, 1 + 2 + 2 zero-token, 1 residual).
 
 ### Mutations verified red and reverted (4)
@@ -113,6 +116,13 @@ Guard: 14 cells in the guard file (8 mixed/restart, 1 + 2 + 2 zero-token, 1 resi
 | A4 | the trailing zero rides nothing (`runs[-1][1].extend(zeros)` -> `pass`) | `..trailing_zero_token_hold_closes_with_the_run_before_it` x2 (one audit: broker [2], fresh [2], summarize 0): 2 failed, 35 passed |
 
 On `7f9703678`'s tools the 12 cells read 8 failed, 4 passed (proxy-first nodec x2 and `blocks_nothing` x2 already held). `..blocks_nothing[exited]` stays green under A2: no mutation of mine reddens it.
+
+### Attribution, measured
+
+The headline Acceptance (the eight mixed/restart cells, vault 4) turns green at UX-1832's `70ff4ebe1`, not this
+commit: `63eb2ae55`'s guard file reads 32 passed, 3 failed on `70ff4ebe1`'s tools. This row's own guards are the three
+red there: `zero_token_hold_is_closed_with_the_run`, `..blocks_nothing[running]` (green on `7f9703678`, red from
+`70ff4ebe1`), `unpaid_rest`.
 
 ### Deviation from the Required Fix
 

@@ -1490,7 +1490,7 @@ def test_a_table_less_kind_with_no_jobs_never_runs_the_probe(tmp_path, monkeypat
 HOOK, GATE = "/tmp/.bst-native-trace/hook.so", "/tmp/.bst-native-trace/jsgate.so"
 
 
-def _preload(tmp_path, bst_args=None, fd_file=False, gate=True, **extra):
+def _preload(tmp_path, bst_args=None, fd_file=False, gate=True, hook=HOOK, **extra):
     """`LD_PRELOAD`'s value: a `make` element, the wrappers mounted, `jsgate.so` in the bind unless `gate` is off;
     `fd_file`, the auth's fd a regular file, so no pool id resolves."""
     bind = tmp_path / "bind"
@@ -1505,7 +1505,7 @@ def _preload(tmp_path, bst_args=None, fd_file=False, gate=True, **extra):
             bst_args=bst_args if bst_args is not None else REAL_BWRAP_ARGV,
             bind_src=str(bind),
             bind_dst="/tmp/.bst-native-trace",
-            preload_so=HOOK,
+            preload_so=hook,
             trace_log="/tmp/.bst-native-trace/trace.log",
             jobserver_fd=plain if fd_file else read_fd,
             project_max_jobs=4,
@@ -1520,6 +1520,12 @@ def _preload(tmp_path, bst_args=None, fd_file=False, gate=True, **extra):
 
 def test_a_booked_pool_beside_a_relay_loads_the_hook_then_the_gate(tmp_path):
     assert _preload(tmp_path) == f"{HOOK} {GATE}"
+
+
+def test_a_neutral_hook_keeps_libdl_last_with_the_gate_between(tmp_path):
+    neutral = tracer.native_prebuilt.preload(HOOK, True)
+    assert _preload(tmp_path / "gated", hook=neutral) == f"{HOOK} {GATE} libdl.so.2"
+    assert _preload(tmp_path / "ungated", hook=neutral, gate=False) == f"{HOOK} libdl.so.2"
 
 
 def test_jobserver_off_pinned_scrubbed_or_an_unresolved_pool_loads_the_hook_alone(tmp_path, monkeypatch):
@@ -1548,12 +1554,14 @@ def test_a_pool_id_with_no_relay_beside_it_loads_no_gate(tmp_path):
     assert not _gated(pool, str(tmp_path))
 
 
-def _traced_preload(tmp_path, monkeypatch, value):
+def _traced_preload(tmp_path, monkeypatch, value, neutral=False):
     """BST_TRACE_JSGATE through `run_traced_build`'s env build, then the shim on what bst would have exec'd it with."""
     for name in ("compile_hook", "compile_token", "probe_bwrap_shim"):
         monkeypatch.setattr(tracer, name, lambda *a: None)
     monkeypatch.setattr(tracer, "compile_jsgate", lambda d: open(os.path.join(d, "jsgate.so"), "w").close())
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda d: "/usr/bin/bwrap")
+    if neutral:
+        monkeypatch.setattr(tracer.native_prebuilt, "find", lambda name, *a: "/prebuilt/" + name)
     if value is None:
         monkeypatch.delenv("BST_TRACE_JSGATE", raising=False)
     else:
@@ -1585,5 +1593,7 @@ def _traced_preload(tmp_path, monkeypatch, value):
 def test_the_tracers_switch_builds_the_gate_unless_off_and_refuses_any_other_value(tmp_path, monkeypatch):
     assert _traced_preload(tmp_path / "unset", monkeypatch, None) == f"{HOOK} {GATE}"
     assert _traced_preload(tmp_path / "off", monkeypatch, "off") == HOOK
+    assert _traced_preload(tmp_path / "n-unset", monkeypatch, None, neutral=True) == f"{HOOK} {GATE} libdl.so.2"
+    assert _traced_preload(tmp_path / "n-off", monkeypatch, "off", neutral=True) == f"{HOOK} libdl.so.2"
     with pytest.raises(tracer.TraceError, match="'OFF'"):
         _traced_preload(tmp_path / "OFF", monkeypatch, "OFF")

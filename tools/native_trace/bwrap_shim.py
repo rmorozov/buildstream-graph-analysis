@@ -463,8 +463,10 @@ def _pool_env(caps: dict) -> list[str]:
 
 
 def preload_list(preload_so: str, bind_dst: str, gated: bool) -> str:
-    """UX-1856: the hook, then the gate: the last preload's constructor runs first, so START reads its rewrite."""
-    return f"{preload_so} {bind_dst}/jsgate.so" if gated else preload_so
+    """UX-1856: the hook, then the gate, then what `prebuilt.preload()` puts last (libdl.so.2, UX-2018): the later
+    preload's constructor runs first, so START reads its rewrite."""
+    hook, _, last = preload_so.partition(" ")
+    return " ".join(word for word in (hook, f"{bind_dst}/jsgate.so" if gated else "", last) if word)
 
 
 def _gated(words: list[str], bind_src: str) -> bool:

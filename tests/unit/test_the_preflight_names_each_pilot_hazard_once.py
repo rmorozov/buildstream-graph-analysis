@@ -23,6 +23,7 @@ import yaml
 from tests.unit._bst_env import bst_env
 from tools import bga_doctor
 from tools import jobserver_preflight as pre
+from tools.jobserver import fdlimit
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "tests/fixtures/preflight"
@@ -272,6 +273,7 @@ def test_an_unlimited_hard_limit_is_silent_and_a_short_one_is_named():
 
 def test_a_soft_limit_at_or_under_the_sub_pools_fd_is_named_as_token_c_defines_it(tmp_path, monkeypatch):
     """UX-1942: the soft limit the fit leaves, against token.c's SUBPOOL_FD; `ulimit -Hn` when the hard one binds."""
+    monkeypatch.setattr(fdlimit, "open_fd_count", lambda limit=65536: 4)  # a fresh process's, not this worker's
 
     def fds(count, soft, hard, sets=0):
         host = dict(HOST, nofile_soft=soft, nofile_hard=hard, fit_sets=sets)

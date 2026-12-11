@@ -10,9 +10,11 @@ A make site is ("send ctl +"|"send ctl ."|"read answer"|"read done"|"read pipe",
 "read ctl"|"read ctl ."|"stop read pool"|"stop write vault"|"write ledger acquire"|"write ledger release", nth),
 "read ctl ." the read of the stop byte (peeked through pidfd_getfd) and "stop " what follows it; a site ending in a
 space matches every label it prefixes. A stall is the tracee held at the site's entry, as SIGSTOP would; a
-`relaystop` is make's every attach relay SIGSTOPped there for STALL_S.
-`direct` runs make untraced, with /proc unmounted in its mount
-namespace when `noproc`; its seconds are `elapsed`. x86_64 only (token_fault's registers).
+`relaystop` is make's every attach relay SIGSTOPped there for STALL_S. UX-1910: a `relay N` traced as `relay_main`
+(`HandLabels`) labels its hand-off's syscalls `hand ...`; `holder ...` and `both ...` kinds act on its holder too.
+`kills` SIGKILLs a descendant whose argv holds a pattern (no `relay`) at a time; `reap` runs a command untraced.
+`direct` runs make untraced, with /proc unmounted in its mount namespace when `noproc`; its seconds are `elapsed`.
+x86_64 only (token_fault's registers).
 """
 
 import contextlib
@@ -32,7 +34,7 @@ from token_fault import Regs, _libc, _ptrace
 
 PTRACE_DETACH, PTRACE_O_TRACEEXEC, PTRACE_EVENT_EXEC = 17, 0x10, 4
 PR_SET_CHILD_SUBREAPER = 36
-NR = {0: "read", 1: "write", 3: "close", 44: "sendto", 53: "socketpair", 59: "execve", 72: "fcntl"}
+NR = {0: "read", 1: "write", 3: "close", 44: "sendto", 53: "socketpair", 56: "clone", 59: "execve", 72: "fcntl"}
 F_DUPFD_CLOEXEC = 1030
 FD_FLOOR = 900  # jsgate.c: its ctl, done and vault fds
 STALL_S = 1.5
@@ -108,6 +110,73 @@ class RelayLabels:
             except ValueError:
                 return "write ledger ?"
         return f"{call} {target}"
+
+
+class HandLabels:
+    """UX-1910: relay_main's sites, `write ledger EVENT` and `write g`, prefixed `hand ` after its second fork."""
+
+    def __init__(self, ledger):
+        self.names, self.forks = {ledger: "ledger"}, 0
+
+    def __call__(self, pid, regs):
+        call = NR.get(regs.orig_rax)
+        self.forks += call == "clone"
+        hand = "hand " if self.forks >= 2 and call != "clone" else ""
+        link = _link(pid, regs.rdi) if call == "write" else ""
+        if link in self.names:
+            try:
+                return f"{hand}write ledger {json.loads(_mem(pid, regs.rsi, regs.rdx))['event']}"
+            except ValueError:
+                return f"{hand}write ledger ?"
+        if link.startswith("pipe:") and regs.rdx == 1 and _mem(pid, regs.rsi, 1) == b"g":
+            return f"{hand}write g"
+        return hand + (call or str(regs.orig_rax))
+
+
+def holders(relay):
+    """relay_main's detached holders: its own argv in another pid."""
+    argv = open(f"/proc/{relay}/cmdline", "rb").read()
+    return [pid for pid in _descendants(os.getpid()) if pid != relay and _cmdline(pid, raw=True) == argv]
+
+
+def _gone(pids, deadline):
+    """Until no pid in `pids` runs (a zombie has closed its fds), or `deadline`."""
+    while time.monotonic() < deadline and any(_state(pid) not in ("Z", "") for pid in pids):
+        time.sleep(0.001)
+
+
+def _state(pid):
+    try:
+        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        return ""
+
+
+def _acquired(ledger, pids, deadline):
+    """SIGKILL `pids` once one of them has an `acquire` row, or at `deadline`."""
+    while time.monotonic() < deadline:
+        with contextlib.suppress(OSError):
+            if any(f'"event":"acquire","tool":"make-relay","pid":{pid},' in open(ledger).read() for pid in pids):
+                break
+        time.sleep(0.005)
+    _signal(pids, signal.SIGKILL)
+
+
+def _hand_fault(pid, kind, ledger, out):
+    """`holder SIGKILL|later|acquired|fsize` or `both SIGKILL`, at a relay_main site."""
+    found = holders(pid)
+    out["holders"] = found
+    if kind in ("holder SIGKILL", "both SIGKILL"):
+        _signal(found + [pid] * kind.startswith("both"), signal.SIGKILL)
+        _gone(found, time.monotonic() + 1)  # its fds closed before relay_main's next syscall
+    elif kind == "holder later":  # `g` lands while it is stopped, and it dies before its acquire
+        _signal(found, signal.SIGSTOP)
+        threading.Timer(0.3, _signal, (found, signal.SIGKILL)).start()
+    elif kind == "holder acquired":
+        threading.Thread(target=_acquired, args=(ledger, found, time.monotonic() + 5)).start()
+    elif kind == "holder fsize":  # EFBIG on its acquire: one byte is less than any row
+        for holder in found:
+            resource.prlimit(holder, resource.RLIMIT_FSIZE, (1, 1))
 
 
 def _peek(pid, fd):
@@ -221,8 +290,10 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
             out["events"].append(pending)
         if site is not None and out["fault"] is None and _matches(site, label, seen):
             out["fault"] = now
-            if kind in ("SIGKILL", "SIGINT"):
+            if kind in ("SIGKILL", "SIGINT", "SIGTERM", "SIGHUP"):
                 os.kill(pid, getattr(signal, kind))
+            elif kind.startswith(("holder ", "both ")):
+                _hand_fault(pid, kind, next(iter(labels.names)), out)
             elif kind == "stall":
                 time.sleep(STALL_S)
             elif kind == "relaystop":
@@ -241,12 +312,15 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
                 return status
 
 
-def _traced_child(argv, env, keep_fds=()):
+def _traced_child(argv, env, keep_fds=(), nofile=None):
     """Fork `argv` under PTRACE_TRACEME; the child keeps `keep_fds` and every fd it inherited."""
     pid = os.fork()
     if pid == 0:
         try:
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+            signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # python's SIG_IGN is no make's
+            if nofile:
+                resource.setrlimit(resource.RLIMIT_NOFILE, (nofile, nofile))  # make raises its soft limit to the hard
             for fd in keep_fds:
                 os.set_inheritable(fd, True)
             _libc.ptrace(token_fault.PTRACE_TRACEME, 0, None, None)
@@ -280,11 +354,38 @@ def _descendants(root):
     return found
 
 
-def _cmdline(pid):
+def _cmdline(pid, raw=False):
     try:
-        return open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace").strip()
+        argv = open(f"/proc/{pid}/cmdline", "rb").read()
     except OSError:
-        return "?"
+        return b"" if raw else "?"
+    return argv if raw else argv.replace(b"\0", b" ").decode(errors="replace").strip()
+
+
+def _named(pattern, argv):
+    """`pattern` in `argv`, a relay's only when the pattern names one, never a `sh -c` line's."""
+    return pattern in argv and ("relay" in pattern or "relay" not in argv) and not argv.startswith("sh -c ")
+
+
+def _start(pid):
+    try:
+        return int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def _kill_at(kills, t0, out):
+    """Each (pattern, seconds[, signal]): SIGKILL (or the signal) every descendant `_named` by it, at t0 + seconds.
+    `N:pattern` is the Nth match by start (then pid: a tick is 10 ms), the same pid at each later use of it."""
+    chosen = {}
+    for pattern, at, *sig in sorted(kills, key=lambda kill: kill[1]):
+        time.sleep(max(0.0, t0 + at - time.monotonic()))
+        nth, _, name = pattern.partition(":") if pattern[:1].isdigit() else ("", "", pattern)
+        found = chosen.get(pattern) or [p for p in _descendants(os.getpid()) if _named(name, _cmdline(p))]
+        if nth and pattern not in chosen:
+            found = chosen[pattern] = sorted(found, key=lambda p: (_start(p), p))[int(nth) : int(nth) + 1]
+        _signal(found, getattr(signal, sig[0] if sig else "SIGKILL"))
+        out.setdefault("killed", []).append([pattern, time.monotonic() - t0, len(found)])
 
 
 def _quiesce(deadline):
@@ -332,10 +433,12 @@ def drive_main(spec):
         proc = subprocess.Popen(spec["argv"], env=env, pass_fds=keep, preexec_fn=_no_proc if spec["noproc"] else None)
         pid = proc.pid
     else:
-        pid = _traced_child(spec["argv"], env, keep)
+        pid = _traced_child(spec["argv"], env, keep, spec.get("nofile"))
+    t0 = time.monotonic()
     for fd in keep:
         os.close(fd)
     out = {"watchdog": False}
+    threading.Thread(target=_kill_at, args=(spec.get("kills", []), t0, out), daemon=True).start()
 
     def bite():
         out["watchdog"] = True
@@ -350,21 +453,49 @@ def drive_main(spec):
             status = proc.wait()
             out.update(sites=[], events=[], fault=None)
         else:
-            status = trace(pid, MakeLabels(), site, spec.get("kind"), keep, out)
+            labels = HandLabels(spec["ledger"]) if spec.get("hand") else MakeLabels()
+            status = trace(pid, labels, site, spec.get("kind"), keep, out)
     finally:
         watchdog.cancel()
-    out["elapsed"] = time.monotonic() - began
+    out["elapsed"], out["ended"] = time.monotonic() - began, time.monotonic() - t0
     out["rc"] = status if direct else _code(status)
+    if spec.get("hand") and "holders" not in out:  # relay_main gone: its holder is its argv in another pid
+        argv = "\0".join(spec["argv"]).encode() + b"\0"
+        out["holders"] = [p for p in _descendants(os.getpid()) if _cmdline(p, raw=True) == argv]
     out["hung"] = _quiesce(time.monotonic() + QUIET_S)
     print(json.dumps(out))
 
 
-def drive(spec, timeout=None):
+def reap_main(spec):
+    """`argv` untraced as a subreaper's child: its rc and end, then the fds of every live descendant whose argv holds
+    `peek` at `linger` s, then every descendant SIGKILLed and reaped; one JSON line."""
+    _libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+    t0, out = time.monotonic(), {}
+    proc = subprocess.Popen(spec["argv"], env=spec["env"], cwd=spec["cwd"], pass_fds=spec.get("fds", ()))
+    for fd in spec.get("fds", ()):
+        os.close(fd)
+    threading.Thread(target=_kill_at, args=(spec.get("kills", []), t0, out), daemon=True).start()
+    try:
+        out["rc"] = proc.wait(timeout=QUIET_S)
+    except subprocess.TimeoutExpired:  # still running: named by `ended`, then killed with the rest
+        out["rc"] = None
+    out["ended"] = time.monotonic() - t0
+    time.sleep(max(0.0, t0 + spec.get("linger", 0) - time.monotonic()))
+    peek = [p for p in _descendants(os.getpid()) if spec.get("peek") and spec["peek"] in _cmdline(p)]
+    out["peeked"] = {str(p): sorted(map(int, os.listdir(f"/proc/{p}/fd"))) for p in peek}
+    out["hung"] = _quiesce(time.monotonic() + spec.get("quiet", 0))
+    print(json.dumps(out))
+
+
+def drive(spec, timeout=None, mode="drive"):
     """Run the driver on `spec` (argv, env, cwd, vault, pair, stderr, site, kind): its result."""
     proc = subprocess.run(
-        [sys.executable, __file__, "drive", json.dumps(spec)],
-        capture_output=True, text=True, timeout=timeout or spec.get("limit", QUIET_S) + 60,
-    )  # fmt: skip
+        [sys.executable, __file__, mode, json.dumps(spec)],
+        capture_output=True,
+        text=True,
+        timeout=timeout or spec.get("limit", QUIET_S) + 60,
+        pass_fds=spec.get("fds", ()),
+    )
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout.splitlines()[-1])
 
@@ -409,5 +540,5 @@ def relay_script(path):
     return path
 
 
-if __name__ == "__main__" and sys.argv[1] == "drive":
-    drive_main(json.loads(sys.argv[2]))
+if __name__ == "__main__" and sys.argv[1] in ("drive", "reap"):
+    (drive_main if sys.argv[1] == "drive" else reap_main)(json.loads(sys.argv[2]))

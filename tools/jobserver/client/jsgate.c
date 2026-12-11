@@ -5,14 +5,15 @@
  * when it resets), as its own description, O_CLOEXEC, at fd 900 or above.
  * Seed: the latest pipe/pipe2, or mkfifo of a GMfifo path, is the candidate pool; its fds are known by inode. Every
  * write(w, "+", 1) to it while make holds no token it read from it is swallowed. A return needs a prior read.
- * Attach: the first swallowed byte double-forks `$BGA_TOKEN relay --attach W,W --ctl C --done D`, the first fork
- * with no exit signal so make never sees a child; MAKEFLAGS names the reopened auth as the vault. The relay answers
+ * Attach: the first swallowed byte double-forks `$BGA_TOKEN relay --attach W,W --ctl C --done D --life L`, its first
+ * fork with no exit signal so make never sees a child; MAKEFLAGS names the reopened auth as the vault. The relay answers
  * `r` on done within ANSWER_MS of the socketpair, or the seed goes through ungated with one line. Each swallowed byte
  * is one `+` on ctl, never waited on: one unsent is owed. After `r` the gate never ungates: a relay gone (a failed
  * send, done hung up before a pool read) is said once, its copies drained, and make's returns swallowed.
- * Stop: make's close(w) sends every owed `+`, then a stop byte, and waits for done to reach EOF (the relay has read
- * its copies back) through at most ANSWER_MS of the relay's silence, saying a relay that did not answer. From then on make's reads of its pool, by inode in its own pid,
- * answer `+` up to its seed and then EOF: its exit count is the gate's, whatever the relay does.
+ * Stop: make's close(w) closes its L (every process make forks holds one), sends every owed `+`, then a stop byte,
+ * and waits for done to reach EOF (the relay has read its copies back) through at most ANSWER_MS of the relay's
+ * silence, saying a relay that did not answer. From then on make's reads of its pool, by inode in its own pid, answer
+ * `+` up to its seed and then EOF: its exit count is the gate's, whatever the relay does.
  * Pair (UX-1856, UX-1799's residual): a make whose main object holds "GNU Make" and "jobserver-auth" but no
  * "jobserver-style" (4.2-4.3) and whose own argv, read whole from /proc/self/cmdline, sets no width by make 4.4.1's
  * getopt table (bga_make_scan; doubt is a width) gets MAKEFLAGS' `fifo:` auth rewritten in place to `N,N`, N its own
@@ -69,7 +70,7 @@ static dev_t g_dev;
 static ino_t g_ino;
 static int g_r = -1, g_w = -1; /* fds known to be the candidate's ends */
 static long g_seeded, g_held;  /* seed bytes swallowed; tokens make read from its pool and holds */
-static int g_ctl = -1, g_done = -1;
+static int g_ctl = -1, g_done = -1, g_life = -1; /* UX-1910: g_life, L's write end, held by all make forks */
 static pid_t g_relay;
 static long g_owed;                         /* `+` a full ctl did not take yet */
 static int g_dead;                          /* the relay went after its `r` */
@@ -587,28 +588,31 @@ static long ms_since(const struct timespec *t0)
  * socketpair; -1 on `e`, EOF or the deadline, every spawn fd closed and no `+` ever sent. */
 static int spawn(int w)
 {
-    int sv[2] = {-1, -1}, done[2] = {-1, -1}, st[2] = {-1, -1}, status = 0;
-    char spec[32], ctl[16], dn[16], flags[64], made[sizeof g_make + 32] = "", said = 0;
+    int sv[2] = {-1, -1}, done[2] = {-1, -1}, st[2] = {-1, -1}, life[2] = {-1, -1}, status = 0;
+    char spec[32], ctl[16], dn[16], lf[16], flags[64], made[sizeof g_make + 32] = "", said = 0;
     struct timespec t0;
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) || r_pipe2(done, O_CLOEXEC) || r_pipe2(st, O_CLOEXEC))
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) || r_pipe2(done, O_CLOEXEC) || r_pipe2(st, O_CLOEXEC) ||
+        r_pipe2(life, O_CLOEXEC))
         goto fail;
-    sv[0] = high(sv[0]); /* both of make's ends move before the relay exists, so a failure leaves none behind */
+    sv[0] = high(sv[0]); /* make's ends move before the relay exists, so a failure leaves none behind */
     done[0] = high(done[0]);
-    if (sv[0] < 0 || done[0] < 0)
+    life[1] = high(life[1]);
+    if (sv[0] < 0 || done[0] < 0 || life[1] < 0)
         goto fail;
     snprintf(spec, sizeof spec, "%d,%d", w, w);
     snprintf(ctl, sizeof ctl, "%d", sv[1]);
     snprintf(dn, sizeof dn, "%d", done[1]);
     snprintf(flags, sizeof flags, "MAKEFLAGS= --jobserver-auth=%d,%d", g_par, g_par);
-    char *argv[] = {g_token, "relay", "--attach", spec, "--ctl", ctl, "--done", dn, NULL};
+    snprintf(lf, sizeof lf, "%d", life[0]);
+    char *argv[] = {g_token, "relay", "--attach", spec, "--ctl", ctl, "--done", dn, "--life", lf, NULL};
     if (*g_make && g_r >= 0) /* a pipe: the word make hands its children */
         snprintf(made, sizeof made, "%s:%d,%d", g_make, g_r, w);
     else if (*g_make)
         snprintf(made, sizeof made, "%s", g_make);
     char **envp = relay_env(flags, made);
-    int keep[] = {w, g_par, sv[1], done[1]};
-    sort_fds(keep, 4);
+    int keep[] = {w, g_par, sv[1], done[1], life[0]};
+    sort_fds(keep, 5);
     if (!envp)
         goto fail;
     sigset_t all, old;
@@ -618,7 +622,7 @@ static int spawn(int w)
     if (mid == 0) {
         pid_t relay = (pid_t)syscall(SYS_clone, (unsigned long)SIGCHLD, 0UL, 0UL, 0UL, 0UL);
         if (relay == 0)
-            relay_exec(argv, envp, keep, 4, done[1]);
+            relay_exec(argv, envp, keep, 5, done[1]);
         syscall(SYS_write, st[1], &relay, sizeof relay);
         syscall(SYS_exit_group, relay < 0 ? 1 : 0);
     }
@@ -627,7 +631,8 @@ static int spawn(int w)
     r_close(sv[1]);
     r_close(done[1]);
     r_close(st[1]);
-    sv[1] = done[1] = st[1] = -1;
+    r_close(life[0]);
+    sv[1] = done[1] = st[1] = life[0] = -1;
     if (mid < 0)
         goto fail;
     while (waitpid(mid, &status, __WALL) < 0 && errno == EINTR)
@@ -645,8 +650,10 @@ static int spawn(int w)
     g_said_stop_n = snprintf(g_said_stop, sizeof g_said_stop, "bga: jsgate: relay %d did not answer the stop in %d ms; "
                              "make %d counts its ", (int)g_relay, ANSWER_MS, (int)g_pid);
     r_close(st[0]);
+    fcntl(life[1], F_SETFD, 0); /* every process make forks from here holds L; the relay's POLLHUP is their end */
     g_ctl = sv[0];
     g_done = done[0];
+    g_life = life[1];
     return 0;
 fail:
     for (int i = 0; i < 2; i++) {
@@ -656,6 +663,8 @@ fail:
             r_close(done[i]);
         if (st[i] >= 0)
             r_close(st[i]);
+        if (life[i] >= 0)
+            r_close(life[i]);
     }
     return -1;
 }
@@ -856,7 +865,9 @@ static void stop(int w)
     struct timespec t0;
     /* 4.4.1's handler closes the pool with children still reading it: the relay ends on ctl EOF, and make dies by
      * its signal; setenv is not async-signal-safe there either */
-    int fatal = dying();
+    int fatal = dying(), life = take(&g_life);
+    if (life >= 0)
+        r_close(life); /* before the stop byte: make's own L, so the relay's tail waits on its children alone */
     int ctl = take(&g_ctl), done = take(&g_done);
     if (fatal && ctl >= 0) {
         r_close(ctl);
@@ -915,7 +926,8 @@ int close(int fd)
         resolve();
     if (fd < 0 || getpid() != g_pid) /* a vfork child shares our memory, never our books */
         return r_close(fd);
-    if ((fd == g_ctl && take(&g_ctl) != fd) || (fd == g_done && take(&g_done) != fd))
+    if ((fd == g_ctl && take(&g_ctl) != fd) || (fd == g_done && take(&g_done) != fd) ||
+        (fd == g_life && take(&g_life) != fd))
         return 0; /* stop took it first and closes it */
     if (g_on && (fd == g_w || fd == g_r)) {
         if (g_frozen && fd == g_w && g_ctl >= 0)

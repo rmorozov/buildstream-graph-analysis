@@ -1,8 +1,8 @@
 # UX-1821: a zombie holder is judged alive
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 202's UX-1665 track, an `_erase` draft that shifted the walk's random stream (seed 1009; /mnt/project-files/round-202-filings/seed1009/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 202's UX-1665 track, an `_erase` draft that shifted the walk's random stream (seed 1009; /mnt/project-files/round-202-filings/seed1009/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_holder_reaped_between_its_kill_and_its_stat_is_gone.py
 
 ## Motivation
 
@@ -66,3 +66,55 @@ Question:  none
 ## Attacks
 
 The lane's two design passes are in UX-1832's `## Attacks` (brk213, 2026-12-11). This row's: pass 1 #9; each answered in the Decision above or filed.
+
+## Outcome (round 214, 2026-12-11) — 🟢 Done
+
+**Premise:** held.
+
+### The gap, measured
+
+```text
+$ python3 -I run.py <seed1009 drawonly + main's tools> 1009 1010      # audit.py at 7f9703678
+1 red of 1
+1009 Violation: holder (6, '3013', 'pid:[4026532006]') judged alive; pid 3013 is a zombie
+$ python3 -m pytest -q tests/unit/test_a_holder_reaped_between_its_kill_and_its_stat_is_gone.py    # same audit.py
+4 failed, 2 passed    (esrch-gone, the /proc/self cell, the stat-open reap, the foreign-namespace cell)
+```
+
+`_is_zombie` read the stat's ENOENT as "not a zombie"; the pid was reaped during the stat open.
+
+### After
+
+```text
+$ python3 -I run.py <seed1009 drawonly + this tree's tools> 1009 1010
+0 red of 1
+$ python3 -m pytest -q tests/unit/test_a_holder_reaped_between_its_kill_and_its_stat_is_gone.py
+6 passed
+$ python3 -m tests.jobserver_harness 0 1500
+0 red of 1500          (real 2m22s)
+```
+
+A stat gone since `kill(pid, 0)` answered is followed by a second kill: ESRCH is gone, anything else cannot tell. A
+`/proc` whose `/proc/self` is not `os.getpid()` is not read: a foreign namespace's zombie at a live host pid.
+`_SITES`: `_is_zombie` `os.kill` PAUSED (reached, interleaved, faulted in the tier's seeds), `os.readlink` and
+`os.getpid` exempt. Touching set (39 files naming audit or the harness): 1010 passed, 1 red on a stale
+`/tmp/GMfifo*`, green on re-run (27 passed).
+
+### Mutations verified red and reverted (2)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the FileNotFoundError branch returns False (ENOENT read as alive) | the esrch-gone cell, the stat-open reap cell (`Violation: a controller final row says balanced`): 2 of 6; seed 1009 (drawonly): 1 red of 1 |
+| A2 | the `/proc/self` check dropped | the `/proc/self` cell, the foreign-namespace cell (`RESULT Z True`): 2 of 6 |
+
+The first draft of the `/proc/self` cell stayed green under A2: it read a live pid, whose stat is never `Z`. It now
+serves a `Z` stat at a live pid and asserts False, then True on the true `/proc`.
+
+### Deviation from the Required Fix
+
+The seed-1009 schedule is a scripted fault on the harness (reap at the zombie holder's stat open), not the seed:
+the draw stream that reaches it belongs to a rejected harness draft; the draft's tree (`drawonly`) was re-run on this
+tree's tools for the numbers above.
+
+Not in the Files line: `tests/conftest.py` `KNOWN_SKIP_REASONS` gains two reasons (the root-only forced-pid and
+foreign-`/proc` cell, and the lost pid race); `test_every_skip_reason_is_declared` reds without them.

@@ -658,10 +658,21 @@ def _holder_is_gone(
 
 
 def _is_zombie(pid: int) -> bool:
-    """UX-1462 review 4: a killed, unreaped holder (state `Z`) still answers `kill(pid, 0)` - it is gone."""
+    """UX-1462 review 4: a killed, unreaped holder (state `Z`) still answers `kill(pid, 0)` - it is gone. UX-1821: a
+    stat gone since that answer is a reap when the pid no longer answers; a `/proc` not this process's vouches nothing."""
     try:
+        if os.readlink("/proc/self") != str(os.getpid()):
+            return False
         with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
             stat = handle.read()
+    except FileNotFoundError:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        return False
     except OSError:
         return False
     return stat.rpartition(")")[2].split()[:1] == ["Z"]
@@ -707,6 +718,48 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
         for key, _held in owed
         for group in holders.scopes(key)
     ]
+
+
+#: UX-1822: a final row's `unknown` when its liveness read could not vouch for a holder it books.
+_UNVOUCHED = "a holder the final read could not judge alive or gone: its tokens are unaccounted"
+
+
+def _judged_at_read(outstanding: dict) -> tuple[dict, bool]:
+    """UX-1822: each holder of a tail already read, judged now, after the count that row closes on - `({key: tokens}
+    gone, unsure)`, `_gone_holders`' predicate and one namespace scan for them all; unsure when one cannot be judged."""
+    walked: list[tuple] = []
+
+    def members() -> tuple:
+        if not walked:
+            walked.append(_pid_namespace_members())
+        return walked[0]
+
+    gone, unsure = {}, False
+    for key, (_tool, tokens, _element) in outstanding.items():
+        if _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key):
+            gone[key] = tokens
+        else:
+            unsure = unsure or not _vouched(key, members)
+    return gone, unsure
+
+
+def _vouched(key: tuple, members: Callable[[], tuple]) -> bool:
+    """A holder seen alive itself: a member of its namespace's scan, or a host pid this process's own /proc shows
+    running - never on an invocation standing for it, nor on a kill a zombie answers."""
+    pid, inv, pidns = key[:3]
+    if pidns and pidns != (_host_pid_namespace() or pidns):
+        table, unknown = members()
+        return not ({pidns, "*", (pidns, pid)} & unknown) and pid in table.get(pidns, ())
+    if inv and not pidns:
+        return False  # only its invocation was looked at
+    try:
+        if os.readlink("/proc/self") != str(os.getpid()):
+            return False
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
+            state = handle.read().rpartition(")")[2].split()[:1]
+    except OSError:
+        return False
+    return bool(state) and state != ["Z"]
 
 
 def _namespace_unsure(key: tuple) -> bool:

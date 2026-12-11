@@ -36,12 +36,14 @@ from ._io import (
 )
 from ._jsonl import regular_file
 from .audit import (
+    _UNVOUCHED,
     _closed_empty,
     _erased,
     _forgotten_fields,
     _gone_holders,
     _holder_fields,
     _HolderTail,
+    _judged_at_read,
     _refills_by_cause,
 )
 from .memory import MemoryGate, read_build_memory
@@ -517,7 +519,11 @@ class PoolController:
             _append_row(self.ledger_path, row | {"balanced": None, "unknown": unknown, "t": time.time()})
             return
         # UX-1528 review: a broker owns the verdict and reads the ledger itself; its holders here are informational
-        debt, outstanding = (None, None) if holders is None else _dead_and_live(holders, self._dead_unpaid)
+        gone, unsure = {}, False
+        if holders is not None and not self.broker_owns_audit:  # UX-1822: judged after the count, not at the audit
+            gone, unsure = _judged_at_read(holders)
+        dead = {key: max(tokens, self._dead_unpaid.get(key, 0)) for key, tokens in gone.items()}
+        debt, outstanding = (None, None) if holders is None else _dead_and_live(holders, self._dead_unpaid | dead)
         surplus = max(self.surplus_max, vault - self.pool)  # UX-1512 review: a vault read above the pool is a mint
         forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread
         erased = {} if holders is None else _erased(self._holders, landed)  # a tail read short counts no erasure
@@ -534,14 +540,16 @@ class PoolController:
             "refills": _refills_by_cause(self.ledger_path)[0],
             "surplus": surplus,
             "balanced": None
-            if outstanding is None or self.broker_owns_audit or forgotten or erased
-            else vault + outstanding == self.pool and not surplus,
+            if outstanding is None or self.broker_owns_audit or forgotten or erased or unsure
+            else vault + outstanding == self.pool and not surplus and not debt,
             "unknown": _BROKERS_VERDICT
             if self.broker_owns_audit
             else _FORGOTTEN
             if forgotten
             else _ERASED
             if erased
+            else _UNVOUCHED
+            if unsure
             else None,
             **forgotten,
             **erased,

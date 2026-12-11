@@ -1,8 +1,8 @@
 # UX-1822: a holder killed between the controller's stop audit and its final row reads live
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1723` | **Found by:** round 202's UX-1723 verifiers (`ux1822_test_zz_verify_after_audit.py`, /mnt/project-files/round-202-filings/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1723` | **Found by:** round 202's UX-1723 verifiers (`ux1822_test_zz_verify_after_audit.py`, /mnt/project-files/round-202-filings/) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_holder_killed_after_the_stop_audit_never_reads_balanced.py
 
 ## Motivation
 
@@ -74,3 +74,60 @@ Question:  none
 ## Attacks
 
 The lane's two design passes are in UX-1832's `## Attacks` (brk213, 2026-12-11). This row's: pass 1 #1, #3, #4, #10; pass 2 P2-2, P2-3, P2-4; each answered in the Decision above or filed.
+
+## Outcome (round 214, 2026-12-11) — 🟢 Done
+
+**Premise:** held.
+
+### The gap, measured
+
+```text
+$ python3 -m pytest -q tests/unit/test_a_holder_killed_after_the_stop_audit_never_reads_balanced.py   # 7f9703678's tools
+13 failed, 6 passed
+Violation: a controller final row says balanced, vault 8, pool 9      # the verifier's schedule at _write_final
+RESULT True 3                                                          # hidepid=2 /proc: a killed namespaced holder
+```
+
+`_write_final` read the books from the stop audit's judgement: a holder dead after that audit, or one no read could
+vouch for, counted as `outstanding`, and `vault + outstanding == pool` read balanced.
+
+### After
+
+```text
+$ python3 -m pytest -q tests/unit/test_a_holder_killed_after_the_stop_audit_never_reads_balanced.py
+19 passed
+$ python3 -m tests.jobserver_harness 0 1500 ; 1009 1010       # real 2m0s
+0 red of 1500 ; 0 red of 1
+$ python3 -I run.py <seed1009 drawonly + this tree's tools> 1009 1010
+0 red of 1
+```
+
+`_write_final` judges each booked holder after its vault count (`_judged_at_read`: `_holder_is_gone or _restarted`,
+one namespace scan, none under `broker_owns_audit`): gone is debt, and `balanced` needs `not debt`; a holder no read
+vouches for (`_vouched`: a scan member, or a host pid whose own-`/proc` stat is not `Z`, never an invocation) reads
+`balanced None`, `unknown` `_UNVOUCHED`. `_SITES`: `_vouched` `os.readlink`, `os.getpid`, `open` exempt. Touching set
+(135 files): 4979 passed, 5 skipped; 2 red, both fixed here (`NOT_THE_BIND` row, skip-reason census).
+
+### Mutations verified red and reverted (10)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | `not debt` dropped | count-2 cell (final_order 2): 1 of 229 |
+| A2 | `_restarted` dropped from `_judged_at_read` | start-after-audit cell, real pid reuse cell: 2 |
+| A3 | `_vouched` true on the invocation | invocation cell: 1 |
+| A4 | `_vouched` on the kill alone | foreign-zombie, foreign-live, other-uid alive cells, `_SITES`: 4 |
+| A5 | `unsure` ignored | invocation, foreign zombie, foreign live, EPERM zombie, unscanned, hidepid: 6 |
+| A6 | `_judged_at_read` not called | verifier `_write_final` cell, count-1, count-2, start, reuse, invocation, foreign x2, ...: 13 |
+| A7 | one scan per holder | 1000-holder own-audit cell: 1 |
+| A8 | judged under `broker_owns_audit` | 1000-holder broker cell: 1 |
+| A9 | `/proc/self` check dropped in `_vouched` | foreign-live cell, `_SITES`: 2 |
+| A10 | a `Z` stat vouched | EPERM zombie cell: 1 |
+
+Not discriminating: the verifier cell at `PoolController.audit_leaks` stays green under A1-A10: the stop audit
+refunds a holder killed there, so the row reads balanced; it holds that, and `harness.violations == []`.
+The foreign-`/proc` cells patch `/proc/self` in-process (rootless); the real namespace cell is UX-1821's.
+
+### Deviation from the Required Fix
+
+None. Files beyond the Decision's list: `tests/unit/test_a_file_the_sandbox_replaced_in_the_bind_freezes_no_reader.py`
+(`NOT_THE_BIND` row for `_vouched`'s stat open, KERNEL).

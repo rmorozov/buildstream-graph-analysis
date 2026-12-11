@@ -34,5 +34,9 @@ check, and the first reds.
 
 ## Outcome
 
-`tests/unit/test_a_deleted_test_file_is_not_selected.py`: 2 passed; with the check dropped, 1 failed, 1 passed.
-`make push-check` on UX-2018's branch then ran the 348 files.
+| mutation | `tests/unit/test_a_deleted_test_file_is_not_selected.py` |
+|---|---|
+| none | 2 passed |
+| drop the existence filter in `select()` | 1 failed, 1 passed |
+
+`make push-check` on UX-2018's branch then ran the 348 files instead of collecting 0 items.

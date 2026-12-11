@@ -10,6 +10,7 @@ token), so it names no Makefile case. The classifier's arithmetic is held on a s
 
 import json
 import os
+import pathlib
 import shutil
 import subprocess
 
@@ -20,6 +21,7 @@ from bga import findings
 from tests import jobserver_peak
 from tools import bst_native_build_tracer as tracer
 from tools import compat_clients, nix_store_fetch
+from tools import jobserver_preflight as pre
 from tools.native_trace import bwrap_shim, pool_escapes, prebuilt
 
 pytestmark = [
@@ -124,9 +126,9 @@ def test_the_finding_names_each_element_its_width_its_parent_and_its_bound(tmp_p
     assert "against 8 (argv)" in argv and "(observed peak)" in makefile and "idle tokens unknown" in argv
 
 
-def _fold(rows):
+def _fold(rows, **kw):
     """A synthetic sandbox: `(pid, ppid, start, end, cmd, jsauth, cpu_s[, framing])` per process, in log order."""
-    fold = pool_escapes.Fold()
+    fold = pool_escapes.Fold(**kw)
     for pid, ppid, start, _end, cmd, auth, _cpu, *framing in rows:
         fold.start("inv", ("e.bst", pid, ppid, start, cmd, auth, *framing))
     for pid, _ppid, _start, end, _cmd, _auth, cpu, *_ in rows:
@@ -288,7 +290,7 @@ def test_an_unmeasured_escape_leaves_the_cpu_total_unknown():
 INV, SH = "7211", (2, 1, 1.0, "sh -c -e make", "5,5@9:100", 2000)
 
 
-def _attached(pid, start, t, subpool, word=None, inv=INV):
+def _attached(pid, start, t, subpool, word=None, inv=INV, width=8):
     made = f"{pid}:{start}:{round(t * 1e9)}" + (f":{word}" if word else "")
     return {
         "event": "attached",
@@ -296,7 +298,7 @@ def _attached(pid, start, t, subpool, word=None, inv=INV):
         "tokens": 0,
         "inv": inv,
         "subpool": subpool,
-        "width": 8,
+        "width": width,
         "make": made,
     }
 
@@ -413,6 +415,13 @@ def test_a_pool_is_inside_only_below_the_make_image_its_attached_row_names(cell)
     assert _image_fold(starts, ledger) == named
 
 
+def test_a_make_fed_by_two_pools_is_over_only_the_widest():
+    starts = _sandbox("a.bst", 5000, 50.0)  # four jobs at once
+    wide, narrow = _attached(3, 5000, 49.99, "43:2"), _attached(3, 5000, 49.99, "43:3", width=2)
+    assert _image_fold(starts, [wide, narrow]) == {}, "four jobs inside the wider pool's 8"
+    assert _image_fold(starts, [narrow]) == {"a.bst": [(3, "own pool")]}, "four jobs over a pool of 2"
+
+
 @pytest.mark.parametrize("missing", ["START", "row"])
 def test_a_row_or_a_start_with_no_inv_binds_nothing(missing):
     starts, ledger, _ = CELLS["attached"]
@@ -493,3 +502,342 @@ def test_a_gated_make_forced_to_j8_is_inside_its_relays_pool(tmp_path, version):
     assert sorted((row["element"], row["width"]) for row in attached) == [("absolute.bst", 8), ("gnumakefile.bst", 8)]
     named = {(row["inv"], *map(int, row["make"].split(":")[:2])) for row in attached}
     assert named <= _make_starts(log), (named, _make_starts(log))
+
+
+# --- UX-1859: rows from evidence only: text never creates, suppresses or labels a row -----------------------------
+
+WRAP = "/bin/sh /.bga/wrappers/make -j{}"
+
+
+def _relayed(width, tail="", relay=3, make=4, pipe="6,7@9:200", jobs=3, t=1.0):
+    """A relay wrapper at `width` (its argv `tail` after), its make child on a new pipe, `jobs` cc jobs at once."""
+    rows = [
+        (relay, 2, 0.1, None, WRAP.format(width) + tail, "5,5@9:100", 0.0),
+        (make, relay, 0.2, 9.0, "make", pipe, 0.1),
+    ]
+    return rows + [(make * 10 + i, make, t, t + 2.0, f"cc {i}", pipe, 1.0) for i in range(jobs)]
+
+
+def test_a_make_on_a_relay_whose_job_slots_pass_the_relays_width_is_named():
+    """`-j2 MAKEFLAGS=-j3` through the wrapper: the relay is told 2, the make runs 3 jobs: named by the relay's width."""
+    over = _fold([ROOT, *_relayed(2, " MAKEFLAGS=-j3")])
+    assert {e: [(r["pid"], r["reason"], r["width"]) for r in rows] for e, rows in over.items()} == {
+        "e.bst": [(4, "own pool", None)]
+    }
+    assert _fold([ROOT, *_relayed(3, " MAKEFLAGS=-j3")]) == {}, "three jobs on a relay of three: inside the pool"
+    assert _fold([ROOT, *_relayed(2, jobs=2)]) == {}, "two jobs on a relay of two"
+
+
+def _tree_1843():
+    """UX-1843: an outer `-j3` whose three recipes each run a sub-make at `-j2`, each on a relay of its own: six cc jobs
+    at once, no make over its own relay's width."""
+    rows = [ROOT, *_relayed(3, jobs=0)[:2]]
+    for i in range(3):
+        shell, relay, make = 10 + i, 20 + i, 30 + i
+        rows += [(shell, 4, 0.3, 8.0, "sh -c make", "6,7@9:200", 0.0)]
+        rows += [(relay, shell, 0.4, None, WRAP.format(2), "6,7@9:200", 0.0)]
+        rows += [(make, relay, 0.5, 8.0, "make", f"6,7@9:30{i}", 0.1)]
+        rows += [(40 + 2 * i + k, make, 1.0, 3.0, f"cc {k}", f"6,7@9:30{i}", 1.0) for k in range(2)]
+    return rows
+
+
+def test_ux_1843s_tree_is_named_at_sandbox_scope_with_its_makes_as_candidates():
+    escapes = _fold(_tree_1843(), ceiling=4, gate="staged")
+    [row] = escapes["e.bst"]
+    assert (row["reason"], row["slots"], row["ceiling"], row["pid"]) == ("sandbox over the ceiling", 6, 4, 2), row
+    assert [c["pid"] for c in row["candidates"]] == [4, 30, 31, 32], row["candidates"]
+    assert _fold(_tree_1843()) == {}, "no ceiling handed: no sandbox rule"
+    assert _fold(_tree_1843(), ceiling=6) == {}, "at the ceiling is inside it"
+    [found] = findings._pool_escape_finding({"jobserver_escapes": escapes})
+    assert found["elements"] == ["e.bst"]
+    [line] = found["detail"]
+    assert "its sandbox ran 6 job slots, 2 over the ceiling 4; makes alive then, none blamed" in line, line
+    assert "(pid 30)" in line and "started a pool of its own" not in line + found["title"], (line, found["title"])
+    assert "6 job slots against 4" in found["title"] and "none blamed" in found["step"]["text"], found
+
+
+def _siblings(count=3, jobs=2, first=20):
+    """`count` relays of 2 beside it, each its own make running `jobs` jobs."""
+    rows = []
+    for i in range(count):
+        rows += _relayed(2, relay=first + i, make=first + 10 + i, pipe=f"6,7@9:3{i}", jobs=jobs)
+    return rows
+
+
+def test_a_sandbox_row_counts_only_the_slots_no_named_make_accounts_for():
+    """A make over its relay's width takes its own slots out of the sum; a second escaper past the ceiling still shows."""
+    named = [ROOT, *_relayed(2, " MAKEFLAGS=-j3", jobs=5)]
+    assert [r["reason"] for r in _fold(named, ceiling=4)["e.bst"]] == ["own pool"], "5 slots, all accounted"
+    both = _fold([ROOT, *_relayed(2, " MAKEFLAGS=-j3"), *_siblings()], ceiling=4)["e.bst"]
+    assert sorted(r["reason"] for r in both) == ["own pool", "sandbox over the ceiling"], both
+    sandbox = next(r for r in both if r["argv"] == "sandbox")
+    assert (sandbox["slots"], sandbox["total_slots"], sandbox["ceiling"]) == (6, 9, 4), sandbox
+    [found] = findings._pool_escape_finding({"jobserver_escapes": {"e.bst": both}})
+    assert "ran 9 job slots, 6 in no named make, 2 over the ceiling 4" in " ".join(found["detail"]), found["detail"]
+    quiet = _fold([ROOT, *_relayed(2, " MAKEFLAGS=-j3"), *_siblings(jobs=1)], ceiling=4)["e.bst"]
+    assert [r["pid"] for r in quiet] == [4], "three more slots: 6 in all, 3 of them accounted, 3 left under 4"
+
+
+def test_two_sibling_makes_past_the_ceiling_say_only_what_is_measured():
+    """3 and 2 jobs from two top-level makes, ceiling 4: the element ran 5 slots; no pool is said to be left."""
+    rows = [ROOT, *_relayed(3, jobs=3), *_relayed(2, relay=20, make=30, pipe="6,7@9:300", jobs=2)]
+    escapes = _fold(rows, ceiling=4)
+    [row] = escapes["e.bst"]
+    assert (row["reason"], row["slots"]) == ("sandbox over the ceiling", 5), row
+    [found] = findings._pool_escape_finding({"jobserver_escapes": escapes})
+    text = " ".join([found["title"], *found["detail"], found["step"]["text"]])
+    assert "5 job slots, 1 over the ceiling 4" in text and "none blamed" in text, text
+    assert "left the" not in text and "started a pool" not in text, text
+
+
+FOREIGN = "fifo:/g@9:7"
+
+
+def _named(rows, **kw):
+    """`{pid: reason}` and the sandbox row, if any, of the fold at ceiling 4."""
+    out = _fold(rows, ceiling=4, **kw).get("e.bst", [])
+    return {r["pid"]: r["reason"] for r in out}, next((r for r in out if r["argv"] == "sandbox"), None)
+
+
+def test_a_slot_named_inside_another_named_subtree_is_subtracted_once():
+    """A (a shell with a foreign-pool child) holds a relay of 2 whose make runs 3 jobs; beside it three -j2 relays with 2
+    jobs each: 9 slots, the 3 named once (not twice), 6 left against 4."""
+    inner = [(10, 2, 0.1, 9.0, "sh -c a", "5,5@9:100", 0.0), (11, 10, 0.2, 9.0, "cc x", FOREIGN, 0.1)]
+    inner += [(r[0], 10, *r[2:]) if r[1] == 2 else r for r in _relayed(2, relay=5, make=7, pipe="6,7@9:500", jobs=3)]
+    rows = [ROOT, *inner, *_siblings()]
+    named, sandbox = _named(rows)
+    assert named == {2: "sandbox over the ceiling", 7: "own pool", 10: "own pool"}, named
+    assert (sandbox["slots"], sandbox["total_slots"]) == (6, 9), sandbox
+
+
+def test_a_relay_makes_own_jobs_are_not_its_subtrees():
+    """P is over its relay of 2 by its own 3 jobs; a sub-make's 2 more are below it, not in that count: 8 slots in all, 3
+    named, 5 left against 4 (counting the subtree would leave 3, no row)."""
+    rows = [ROOT, *_relayed(2, jobs=3)]
+    rows += [
+        (50, 4, 1.0, 3.0, "sh -c make", "6,7@9:200", 0.0),
+        *_relayed(2, relay=51, make=52, pipe="6,7@9:520", jobs=2)[:2],
+    ]
+    rows = [(r[0], 50, *r[2:]) if r[0] == 51 else r for r in rows]
+    rows += [(520 + i, 52, 1.0, 3.0, f"cc {i}", "6,7@9:520", 1.0) for i in range(2)]
+    rows += _relayed(3, relay=60, make=61, pipe="6,7@9:610", jobs=3)
+    named, sandbox = _named(rows)
+    assert named[4] == "own pool" and sandbox is not None and (sandbox["slots"], sandbox["total_slots"]) == (5, 8), (
+        named,
+        sandbox,
+    )
+
+
+def test_a_make_named_for_a_foreign_child_accounts_its_whole_subtree():
+    """P on a relay of 8 has one job, a shell that runs a make of a pool of its own with 4 jobs: P is named by that
+    child, and its subtree's 4 slots are accounted, not just its one own job; 7 slots in all, 3 left under 4."""
+    rows = [ROOT, *_relayed(8, jobs=0)]
+    rows += [(5, 4, 0.3, 8.0, "sh -c make", FOREIGN, 0.0), (6, 5, 0.4, 8.0, "make", FOREIGN, 0.1)]
+    rows += [(60 + i, 6, 1.0, 3.0, f"cc {i}", FOREIGN, 1.0) for i in range(4)]
+    rows += _relayed(3, relay=20, make=30, pipe="6,7@9:300", jobs=3)
+    named, sandbox = _named(rows)
+    assert named == {4: "own pool"} and sandbox is None, (named, sandbox)
+
+
+def test_a_make_named_for_its_argv_width_accounts_its_whole_subtree():
+    """`make -j8` on the root's own pool, its one job a shell running a make with 6 jobs: named by its argv, its 6 slots
+    all accounted (own count 0), so no slots are left to name the sandbox."""
+    rows = [ROOT, (3, 2, 0.1, 9.0, "make -j8", "5,5@9:100", 0.1), (4, 3, 0.2, 8.0, "sh -c make", "5,5@9:100", 0.0)]
+    rows += [(5, 4, 0.3, 8.0, "make", "5,5@9:100", 0.1)]
+    rows += [(10 + i, 5, 1.0, 3.0, f"cc {i}", "5,5@9:100", 1.0) for i in range(6)]
+    named, sandbox = _named(rows)
+    assert named == {3: "own pool"} and sandbox is None, (named, sandbox)
+
+
+@pytest.mark.parametrize("framing", ["unread", "cut", "whole"])
+def test_a_sandbox_row_carries_no_process_framing(framing):
+    """J5: the first process's argv framing never relabels an element-scope row as one whose argv went unread."""
+    rows = [(*ROOT, framing), *_tree_1843()[1:]]
+    escapes = _fold(rows, ceiling=4)
+    [row] = escapes["e.bst"]
+    assert (row["argv"], row["slots"], row["ceiling"], len(row["candidates"])) == ("sandbox", 6, 4, 4), row
+    [found] = findings._pool_escape_finding({"jobserver_escapes": escapes})
+    assert "its sandbox ran 6 job slots" in found["detail"][0] and "could not read" not in found["title"], found
+
+
+def test_a_makeflags_assignment_never_creates_suppresses_or_labels_a_row():
+    """UX-1919 (a): `MAKEFLAGS=-j8 $(X) X=-j1` runs at 1; the text read as 8 and named it."""
+    cmd = "make MAKEFLAGS=-j8 $(X) X=-j1"
+    rows = [ROOT, (3, 2, 0.1, 9.0, cmd, "5,5@9:100", 0.1), (4, 3, 1.0, 3.0, "cc", "5,5@9:100", 1.0)]
+    assert _fold(rows) == {} and pool_escapes.width(cmd) is None
+    assert pool_escapes.jobs_word(["MAKEFLAGS=-j8"]) == "" and pool_escapes.jobs_word(["-j3", "MAKEFLAGS=-j8"]) == "3"
+    named = [ROOT, (3, 2, 0.1, 9.0, "make -j8", "5,5@9:100", 0.1), (4, 3, 1.0, 3.0, "cc", "5,5@9:100", 1.0)]
+    assert _widths(_fold(named)) == {"e.bst": [8]}, "an option's -j8 beside the root's auth is still named"
+
+
+@pytest.mark.parametrize(
+    "args, reported",
+    [
+        (["MAKEFLAGS=-j"], True),
+        (["MAKEFLAGS+=-k -j"], True),
+        (["MAKEFLAGS=-j8 -j"], True),
+        (["MAKEFLAGS=-j8"], False),
+        (["MAKEFLAGS=-j$(N)"], False),
+        (["MAKEFLAGS=-j $(X)"], False),
+        (["MAKEFLAGS=$(J) -j"], False),
+        (["MAKEFLAGS=-j", "MAKEFLAGS+=$(X)"], False),
+        (["-j2", "MAKEFLAGS=-j"], False),
+        (["-j", "all"], False),
+    ],
+    ids=repr,
+)
+def test_a_literal_bare_j_in_a_makeflags_assignment_is_reported_and_names_no_row(args, reported):
+    cmd = " ".join(["make", *[arg.replace(" ", "\\x20") for arg in args]])  # framed: one word per arg
+    rows = [ROOT, (3, 2, 0.1, 9.0, cmd, "5,5@9:100", 0.1), (4, 3, 1.0, 3.0, "cc", "5,5@9:100", 1.0)]
+    fold = pool_escapes.Fold()
+    for pid, ppid, start, _end, line, auth, _cpu in rows:
+        fold.start("inv", ("e.bst", pid, ppid, start, line, auth, "whole"))
+    assert pool_escapes.assigned_bare_j(args) is reported
+    assert [found["pid"] for found in fold.notes()["bare_j_assigned"]] == ([3] if reported else [])
+    if reported:
+        assert fold.escapes() == {}, "reported residue is no row"
+
+
+def test_a_cut_argv_reports_no_bare_j():
+    fold = pool_escapes.Fold()
+    for pid, ppid, auth in ((2, 1, "5,5@9:100"), (3, 2, "5,5@9:100")):
+        fold.start("inv", ("e.bst", pid, ppid, 1.0, "make MAKEFLAGS=-j", auth, "cut"))
+    assert fold.notes()["bare_j_count"] == 0
+    fold.start("inv", ("e.bst", 4, 2, 1.0, "make MAKEFLAGS=-j", "5,5@9:100", "whole"))
+    assert fold.notes()["bare_j_count"] == 1
+
+
+def test_a_reused_pid_is_another_make_and_the_residue_list_is_bounded():
+    fold = pool_escapes.Fold()
+    for i in range(pool_escapes.RESIDUE + 5):
+        fold.start("inv", ("e.bst", 7, 2, float(i), "make MAKEFLAGS=-j", "5,5@9:100", "whole"))
+    notes = fold.notes()
+    assert notes["bare_j_count"] == pool_escapes.RESIDUE + 5 and len(notes["bare_j_assigned"]) == pool_escapes.RESIDUE
+
+
+def test_the_capture_records_the_ceiling_and_the_gates_state_once(tmp_path):
+    log = tmp_path / "plane2.log"
+    log.write_text(
+        "START pid=2 ppid=1 ts=1.000000 element=e.bst inv=i jsauth=5,5@9:100 argv=whole cmd=make MAKEFLAGS=-j\n"
+    )
+    notes: dict = {}
+    assert tracer.read_jobserver_escapes(str(log), None, 4, "staged", notes) == {}
+    assert (notes["ceiling"], notes["gate"], notes["bare_j_count"]) == (4, "staged", 1), notes
+    gate = tmp_path / "jsgate_state"
+    assert tracer.read_gate_state(str(gate)) == "unrecorded"
+    words = ["--setenv", "BGA_TOKEN", "x", "--setenv", "BST_TRACE_JOBSERVER_POOL", "1:2"]
+    bwrap_shim.record_gate_state(words[:3], str(tmp_path))
+    first = gate.read_text()
+    assert "BST_TRACE_JOBSERVER_POOL" in first and first.count("\n") == 1, first
+    (tmp_path / "jsgate.so").write_text("")
+    bwrap_shim.record_gate_state(words, str(tmp_path))
+    assert gate.read_text() == first, "the first sandbox's state stands: once per capture"
+    gate.unlink()
+    bwrap_shim.record_gate_state(words, str(tmp_path))
+    assert tracer.read_gate_state(str(gate)) == "staged" and bwrap_shim.gate_reason(words, str(tmp_path)) is None
+    gate.unlink()
+    bwrap_shim.record_gate_state([], str(tmp_path))
+    assert not gate.exists(), "a sandbox handed no pool says nothing about the gate"
+
+
+def test_a_gate_state_that_cannot_be_written_never_stops_a_build(tmp_path, monkeypatch):
+    """Recording the state is best effort: ENOSPC on its write leaves it unrecorded, raising nothing."""
+    words = ["--setenv", "BGA_TOKEN", "x", "--setenv", "BST_TRACE_JOBSERVER_POOL", "1:2"]
+    real = os.open
+    monkeypatch.setattr(bwrap_shim.os, "open", lambda path, *a, **k: real("/dev/full", os.O_WRONLY))
+    bwrap_shim.record_gate_state(words, str(tmp_path))
+    monkeypatch.undo()
+    assert tracer.read_gate_state(str(tmp_path / "jsgate_state")) == "unrecorded"
+
+
+def test_gate_reason_names_each_way_the_gate_does_not_load(tmp_path):
+    words = ["--setenv", "BGA_TOKEN", "x", "--setenv", "BST_TRACE_JOBSERVER_POOL", "1:2"]
+    assert "BGA_TOKEN" in bwrap_shim.gate_reason(words[:3], str(tmp_path))
+    assert "jsgate.so is not staged in the bind" in bwrap_shim.gate_reason(words, str(tmp_path))
+    (tmp_path / "jsgate.so").write_text("")
+    assert bwrap_shim.gate_reason(words, str(tmp_path)) is None
+
+
+def test_a_state_line_is_read_back_bounded(tmp_path):
+    state = tmp_path / "jsgate_state"
+    state.write_text("x" * 100_000)
+    assert len(tracer.read_gate_state(str(state))) == tracer.GATE_STATE_MAX
+
+
+def _main_report(tmp_path, monkeypatch, state):
+    """`tracer.main` with `--jobserver 16`, its build faked: the fake writes `state` where `main` says the shim's line goes."""
+    seen = {}
+
+    def fake_build(project_dir, cmd, raw_log_path, wrapped_log_path=None, **kwargs):
+        seen["path"] = kwargs.get("jsgate_state_path")
+        if state is not None and seen["path"]:
+            pathlib.Path(seen["path"]).write_text(state)
+        return 0
+
+    monkeypatch.setattr(tracer, "read_jobserver_metadata_for_build", lambda *a: (8, None, None, {}, {}, {}))
+    monkeypatch.setattr(tracer, "run_traced_build", fake_build)
+    raw = tmp_path / "raw.log"
+    raw.write_text(
+        "START pid=2 ppid=1 ts=1.000000 element=e.bst inv=i jsauth=5,5@9:100 argv=whole cmd=make MAKEFLAGS=-j\n"
+    )
+    output = tmp_path / "report.json"
+    argv = ["run", "--raw-log", str(raw), "--jobserver", "16", "--jobserver-seed", "15"]
+    assert tracer.main([*argv, str(tmp_path), str(output), "--", "bst", "build", "app.bst"]) == 0
+    return json.loads(output.read_text())
+
+
+def test_the_tracer_reads_the_ceiling_and_the_gates_state_into_the_report(tmp_path, monkeypatch):
+    report = _main_report(tmp_path, monkeypatch, "staged\n")
+    gate = report["jobserver_gate"]
+    assert (gate["ceiling"], gate["gate"], gate["bare_j_count"]) == (16, "staged", 1), gate
+    assert report["jobserver_escapes"] == {}
+
+
+def test_a_report_with_no_jsauth_read_has_no_gate_block(tmp_path):
+    raw = tmp_path / "raw.log"
+    raw.write_text("START pid=2 ppid=1 ts=1.0 element=e.bst inv=i argv=whole cmd=make\n")
+    report: dict = {}
+    tracer.report_escapes(report, 16, str(raw), None, None)
+    assert report == {"jobserver_escapes": None, "jobserver_gate": None}
+
+
+def _build_copying(tmp_path, monkeypatch, put):
+    """`run_traced_build` with no hook or sandbox; `put(bind_src)` places the shim's state in the bind."""
+    from tests.unit.test_the_raw_log_is_moved_out_of_the_scratch import _stub_build
+
+    def make_log(path):
+        pathlib.Path(path).write_text("")
+        put(pathlib.Path(path).parent)
+
+    project, raw = _stub_build(tmp_path, monkeypatch, make_log, lambda: None)
+    state = tmp_path / "state-out"
+    tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(raw), jsgate_state_path=str(state))
+    return tracer.read_gate_state(str(state))
+
+
+def test_the_builds_copy_out_takes_the_shims_line_and_only_a_regular_file(tmp_path, monkeypatch):
+    def regular(bind):
+        (bind / "jsgate_state").write_text("staged\n")
+
+    def link(bind):
+        (tmp_path / "secret").write_text("staged\n")
+        (bind / "jsgate_state").symlink_to(tmp_path / "secret")
+
+    def directory(bind):
+        (bind / "jsgate_state").mkdir()
+
+    assert _build_copying(tmp_path, monkeypatch, regular) == "staged"
+    for put in (link, directory):
+        sub = tmp_path / put.__name__
+        sub.mkdir()
+        assert _build_copying(sub, monkeypatch, put) == "unrecorded", put.__name__
+
+
+def test_the_preflight_still_labels_a_j1_append_from_its_text():
+    """UX-1849's label reads an assignment's `-j1`: text for a hazard label, never for a classifier row."""
+    element = {"name": "x.bst", "kind": "manual", "env": {}, "public": ""}
+    for build in ("make MAKEFLAGS+=-j1", "make -j1 MAKEFLAGS+=-k"):
+        found, _ = pre.scan_element({**element, "config": {"build-commands": [build]}})
+        assert list(found) == ["jobserver-j1-append"], (build, found)
+    found, _ = pre.scan_element({**element, "config": {"build-commands": ["make MAKEFLAGS+=-j8"]}})
+    assert list(found) == ["jobserver-makeflags-append"]

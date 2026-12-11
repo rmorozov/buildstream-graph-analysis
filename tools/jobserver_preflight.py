@@ -27,7 +27,7 @@ from .bst_native_build_tracer import (
 )
 from .bst_run_wrapped import _bst_global_options
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
-from .native_trace.pool_escapes import is_make, jobs_word
+from .native_trace.pool_escapes import is_make, preflight_word
 
 OK, FAIL, WARN, SKIP = "ok", "fail", "warn", "skip"
 SHOW_FORMAT = FIELD_SEP.join(["%{name}", "%{kind}", "%{config}", "%{env}", "%{public}"]) + RECORD_SEP
@@ -222,7 +222,7 @@ def _make_hazards(program: str, args: list, assigns: list, text: str, hit) -> No
     """One make segment: its path, a MAKEFLAGS append, and a `-j1` beside it as make 4.4.1 reads the args."""
     if program.startswith("/"):
         hit("jobserver-abs-make", text)
-    width = "" if None in args else jobs_word(args)
+    width = "" if None in args else preflight_word(args)
     if any(_assigned(a) == ("MAKEFLAGS", "+") for a in assigns):
         hit("jobserver-j1-append" if width == "1" else "jobserver-makeflags-append", text)
 

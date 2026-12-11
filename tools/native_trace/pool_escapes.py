@@ -5,8 +5,10 @@ with none was injected nothing, and nothing under it escapes. A process is under
 its `dev:ino` differs from the root's (both resolved), else when its word differs from its nearest
 ancestor's that resolved (a plain recipe's fds are closed; a `9,9` re-export is the same pipe). The
 **escape** is the process that minted that foreign pool (the parent of the outermost foreign process),
-or a make whose argv carries `-jN` (N > 1) or a bare `-j` beside the root's auth: a bare `-j` hands its
-children no auth; or a driver with no jobserver client (samurai, UX-1549) under it. Its descendants are its whole subtree. A relay's pipe (UX-1543: the pipe a relay's make
+or a make whose argv options carry `-jN` (N > 1) or a bare `-j` beside the root's auth: a bare `-j` hands its
+children no auth; or a make on a relay's pool whose own job slots exceed the relay's width (UX-1859); or a driver with
+no jobserver client (samurai, UX-1549) under it. A sandbox whose summed job slots exceed the injected ceiling is named
+as the element, the makes alive then listed as candidates. No MAKEFLAGS assignment's text makes a row. Its descendants are its whole subtree. A relay's pipe (UX-1543: the pipe a relay's make
 child carries) is inside the pool, and no process on it escapes by its argv. UX-1856: a ledger row's `subpool` is
 inside only below the process image the row names, by (inv, pid, start[, t]), and a make an `attached` row names
 loses only its argv width. argv is read framed when the START says `argv=` (UX-1554), its width unknown when cut. Pure: the
@@ -39,6 +41,10 @@ _NO_CLIENT = frozenset({"samu", "samurai"})
 _DRIVERS = _MAKES | _NO_CLIENT | {"ninja", "ninja-build"}
 #: An escape row's `reason`: it minted a pool of its own, or it is a driver that cannot read the one it was handed.
 OWN_POOL, NO_CLIENT = "own pool", "no jobserver client"
+#: UX-1859: a sandbox whose summed job slots passed the injected ceiling; it names the element, no one process.
+SANDBOX = "sandbox over the ceiling"
+#: The makes a sandbox row lists as candidates, and the residue entries a capture keeps.
+CANDIDATES = RESIDUE = 20
 _CLOSED = re.compile(r"^-\d+,-\d+$")
 _DIGITS = re.compile(r"^[0-9]+\Z")  # `$` matches before a final newline: `-j8<NL>` is no width to make
 #: `bga-token relay`'s CAP_MAX: a wider `-j` is left to make, which wraps it mod 2^32 (4.4.1).
@@ -144,23 +150,43 @@ def jobs_word(args: list) -> str:
     """The last `-j`'s value as make 4.4.1 reads `args` (`bga_make_scan`'s port): clustered short options (`-kj4`),
     a value-taking one eating the next word, a long option by its exact name or unambiguous prefix, `--` ending them;
     `unlimited` for a bare one, '' for none. A value reads as strtoul into make's unsigned int (mod 2^32, UINT_MAX past
-    2^64-1); one make refuses (empty, 0, no number) ends the read, as written. With no option's -j, a command-line
-    MAKEFLAGS assignment's (UX-1632): its value split on blanks, a first word with no `-` and no `=` read as `-word`,
-    `+=` reading on from the words before it, a refused -j skipped."""
+    2^64-1); one make refuses (empty, 0, no number) ends the read, as written. Options only: no assignment's text is
+    read here (UX-1859, J5)."""
+    return _read(args, True)[0]
+
+
+def _assigned_word(args: list, literal: bool = False) -> str:
+    """The `-j` a command-line MAKEFLAGS assignment gives make 4.4.1 when no option has one (UX-1632): its value split
+    on blanks, a first word with no `-` and no `=` read as `-word`, `+=` reading on from the words before it, a
+    refused -j skipped. `literal`: '' when an option has a -j or any value holds a `$`."""
     found, refused, assigned = _read(args, True)
     if found or refused:
-        return found
-    fold = []
+        return "" if literal else found  # an option's -j decides: no assignment's is read
+    fold: list = []
     for word in assigned:
         hit = _ASSIGNED.fullmatch(word)
         if not hit:
             continue
+        if literal and "$" in hit[2]:
+            return ""
         value = [w for w in re.split("[ \t]+", hit[2]) if w]
         fold = fold[: fold.index("--")] if "--" in fold and hit[1] == "+=" else fold if hit[1] == "+=" else []
         if not fold and value and not (value[0][0] == "-" or "=" in value[0]):
             value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
         fold += value
     return _read(fold, False)[0]
+
+
+def preflight_word(args: list) -> str:
+    """`jobs_word`, then an assignment's `-j` (UX-1632): text for the static preflight's labels, never a classifier row."""
+    return _assigned_word(args)
+
+
+def assigned_bare_j(args: list) -> bool:
+    """Report-only (owner, 2026-12-11): whether `args` carry, past every option's own `-j`, a command-line MAKEFLAGS
+    assignment whose literal value ends at a bare `-j` (`MAKEFLAGS=-j`, `MAKEFLAGS+=-k -j`). It never feeds a row; a
+    `$` in any value is no literal: nothing is reported."""
+    return _assigned_word(args, True) == UNLIMITED
 
 
 def has_eval(args: list) -> bool:
@@ -346,6 +372,31 @@ class _Level:
         return self.peak or None
 
 
+class _Total(_Level):
+    """UX-1859: a sandbox's job slots at once, over every driver in it; a new peak keeps the makes alive then."""
+
+    __slots__ = ("box", "witness")
+
+    def __init__(self, box):
+        super().__init__()
+        self.box, self.witness = box, []
+
+    def _seen(self, before):
+        if self.peak > before:
+            live = {(p["pid"], " ".join(p["argv"])[:120]) for p in (self.box.makes or {}).values()}
+            self.witness = sorted(live)[:CANDIDATES]
+
+    def commit(self):
+        before = self.peak
+        super().commit()
+        self._seen(before)
+
+    def settle(self, mark, alive):
+        before = self.peak
+        super().settle(mark, alive)
+        self._seen(before)
+
+
 class _Stats:
     """A subtree's released descendants: what an escape row sums over them."""
 
@@ -399,12 +450,14 @@ IDLE_LINES, STALE_LINES = 1024, 65536
 
 
 class _Sandbox:
+    element: "str | None"
+    first: "int | None"
     __slots__ = (
         "current", "ghosts", "roots", "pools", "rows", "heap", "seq", "newest", "group", "dirty", "final", "open",
-        "touched", "attach", "parents", "wrapped",
+        "touched", "attach", "parents", "wrapped", "total", "makes", "ceiling", "element", "first", "named",
     )  # fmt: skip
 
-    def __init__(self, bindings):
+    def __init__(self, bindings, ceiling=None):
         self.current, self.ghosts, self.roots, self.pools, self.rows = {}, {}, {}, {}, []
         self.attach, self.parents, self.wrapped = {}, {}, {}
         for key, rows in (bindings or {}).items():  # UX-1856: an attach row waits for its image's START
@@ -417,6 +470,8 @@ class _Sandbox:
         self.heap, self.seq, self.dirty, self.final = [], itertools.count(), [], False
         self.newest = self.group = float("-inf")
         self.open = self.touched = 0
+        self.total = self.makes = None  # made with the first job, the first make
+        self.ceiling, self.element, self.first, self.named = ceiling, None, None, 0
 
 
 class Fold:
@@ -429,9 +484,12 @@ class Fold:
     process the log has not decided yet (no END, nothing under it that has one) is a pending segment, settled by
     what comes; a dead subtree is released into its parent's `_Stats`, a parent kept as a ghost for a late child."""
 
-    def __init__(self, bindings=None, slack=None):
+    def __init__(self, bindings=None, slack=None, ceiling=None, gate=None):
         self.bindings = bindings or {}
         self.slack = slack
+        self.ceiling, self.gate = ceiling, gate  # UX-1859: the injected ceiling N, the gate's state, once per capture
+        self._residue: list = []
+        self._bare_n = 0
         self._sandboxes: dict = {}
         self._done: list = []  # the rows of sandboxes read to their end and dropped
         self._lines = 0
@@ -447,7 +505,8 @@ class Fold:
         self.authed += word is not None
         box = self._sandboxes.get(sandbox)
         if box is None:
-            box = self._sandboxes[sandbox] = _Sandbox(self.bindings.get(inv) if inv else None)
+            box = self._sandboxes[sandbox] = _Sandbox(self.bindings.get(inv) if inv else None, self.ceiling)
+            box.element, box.first = element, pid
         proc = box.current.get(pid)
         if proc is not None and proc["end"] is None and proc["ppid"] == ppid:
             proc.update(cmd=cmd, framing=framing, word=word, ident=ident)
@@ -472,6 +531,15 @@ class Fold:
             _bind(box, proc, (pid, ppid, rest[1] if len(rest) > 1 else None), ts)
             box.open += 1
             _push(box, ts, 1, proc, _BIRTH)
+        if (
+            "MAKEFLAGS" in cmd
+            and proc["name"] in _MAKES
+            and framing not in PARTIAL
+            and assigned_bare_j(proc["argv"][1:])
+        ):
+            self._bare_n += 1  # every image's START: a reused pid is another make
+            if len(self._residue) < RESIDUE:
+                self._residue.append({"element": element, "pid": pid, "cmd": " ".join(proc["argv"])[:120]})
         self._advance(sandbox, box, ts)
 
     def end(self, sandbox, pid, ts, cpu_us):
@@ -513,6 +581,15 @@ class Fold:
             else:
                 self._done += _emitted(old)
 
+    def notes(self) -> dict:
+        """What the capture records beside its rows: the ceiling, the gate's state, the bare `-j` assignments read."""
+        return {
+            "ceiling": self.ceiling,
+            "gate": self.gate,
+            "bare_j_assigned": list(self._residue),
+            "bare_j_count": self._bare_n,
+        }
+
     def escapes(self) -> dict:
         out: dict = {}
         rows = [row for box in self._sandboxes.values() for row in _emitted(box)]
@@ -531,7 +608,23 @@ def _emitted(box) -> list:
         parent = minter["parent"]
         row["parent"] = {"pid": parent["pid"], "cmd": " ".join(parent["argv"])} if parent else None
         out.append((minter["element"], row))
+    total = box.total.result() if box.total else 0
+    peak = total - box.named  # the slots no named make accounts for
+    if box.ceiling is not None and peak > box.ceiling:
+        out.append((box.element, _sandbox_row(box, peak, total)))
     return out
+
+
+def _sandbox_row(box, peak, total):
+    """UX-1859: the element's row at sandbox scope: the peak against the ceiling, the makes alive then, none blamed."""
+    return {
+        "pid": box.first, "reason": SANDBOX, "cmd": "", "argv": "sandbox",  # no process's own text labels it
+        "width": None, "parent": None, "pool_auth": None, "foreign_auths": [], "descendants": 0,
+        "descendant_cpu_us": None, "descendant_cpu_measured": 0, "descendants_top": [], "wall_us": None,
+        "width_used": peak, "width_used_source": "observed peak", "longest_job_us": None, "useful_width": None,
+        "idle_tokens": None, "saving_bound_us": None, "slots": peak, "total_slots": total, "ceiling": box.ceiling,
+        "candidates": [{"pid": p, "cmd": c} for p, c in box.total.witness],
+    }  # fmt: skip
 
 
 def _new(box, parent, fields, attach=True):
@@ -540,7 +633,7 @@ def _new(box, parent, fields, attach=True):
         "pid": pid, "ppid": ppid, "element": element, "cmd": cmd, "framing": framing, "word": word, "ident": ident,
         "parent": parent, "children": {}, "kids": False, "start": start, "end": end, "cpu_us": cpu_us,
         "sub_end": end, "open": 0, "state": _NEW, "sdrv": None, "c": 0, "sumc": 0, "ncov": 0, "livekids": 0,
-        "check": None, "jobs": None, "leaves": None, "jobm": None, "leafm": None, "stats": None, "fchild": False,
+        "check": None, "nm": 0, "jobs": None, "own": None, "leaves": None, "jobm": None, "leafm": None, "stats": None, "fchild": False,
         "lmax": None, "counted": False, "released": False, "fo": False, "up": None, "bound": None, "binds": False,
     }  # fmt: skip
     proc["root"] = parent["root"] if parent else proc
@@ -791,6 +884,8 @@ def _check(box, proc, ts):
 def _live(box, proc):
     was = _covering(proc)
     proc["state"] = _LIVE
+    if proc["name"] in _MAKES:
+        _track(box, proc, True)
     if proc["sdrv"]:
         _flip(box, proc, was)
     else:
@@ -808,6 +903,7 @@ def _live(box, proc):
 def _die(box, proc, ts, state):
     was = _covering(proc)
     proc["state"] = state
+    _track(box, proc, False)
     if proc["sdrv"]:
         _flip(box, proc, was)
     else:
@@ -829,8 +925,19 @@ def _pend(box, proc):
         proc["jobm"] = _marks(box, proc, "jobs")
 
 
+def _track(box, proc, alive):
+    """The makes alive now, for a sandbox row's candidates."""
+    if alive:
+        box.makes = box.makes or {}
+        box.makes[id(proc)] = proc
+    elif box.makes:
+        box.makes.pop(id(proc), None)
+
+
 def _exec(box, proc):
     """An exec into (or out of) a driver after its START was swept: its live children change role (job or not)."""
+    if proc["state"] == _LIVE:
+        _track(box, proc, proc["name"] in _MAKES)
     if proc["state"] == _NEW or proc["drv"] == proc["sdrv"]:
         return
     was = _covering(proc)
@@ -894,17 +1001,24 @@ def _set_c(box, proc, value):
         proc, value = parent, _slot(parent)
 
 
-def _levels(proc, kind):
-    """`proc`'s non-foreign ancestors' levels of `kind` (an escape counts its strict descendants)."""
+def _levels(box, proc, kind):
+    """`proc`'s non-foreign ancestors' levels of `kind` (an escape counts its strict descendants); a job's also its
+    driver parent's own count of slots (UX-1859) and the sandbox's total."""
     if proc["root"]["word"] is None:
         return
     node = proc["up"]
+    parent = proc["parent"]
     while node is not None:
         level = node[kind]
         if level is None:
             level = node[kind] = _Level()
         yield level
         node = node["up"]
+    if kind == "jobs":
+        parent["own"] = parent["own"] or _Level()  # a foreign parent's is never read
+        yield parent["own"]
+        box.total = box.total or _Total(box)
+        yield box.total
 
 
 def _dirty(box, level):
@@ -914,14 +1028,14 @@ def _dirty(box, level):
 
 
 def _bump(box, proc, kind, step):
-    for level in _levels(proc, kind):
+    for level in _levels(box, proc, kind):
         level.level += step
         _dirty(box, level)
 
 
 def _marks(box, proc, kind):
     out = []
-    for level in _levels(proc, kind):
+    for level in _levels(box, proc, kind):
         out.append((level, level.mark()))
         _dirty(box, level)
     return out or None
@@ -949,12 +1063,29 @@ def _try_release(box, proc):
         proc = _release(box, proc, foreign, reason)
 
 
+def _accounted(box, proc, stats):
+    """`(new, here)`: the job slots a named process adds to the sandbox's named sum, and the slots named in its subtree.
+    A make only over its relay's width accounts its own jobs, a separate count from what is named below it; any
+    other accounts its subtree's, less what is named below it already (each slot is subtracted once)."""
+    own = proc["own"]
+    if own is not None and not proc["fchild"] and _relay_widths(proc, box.pools) is not None:
+        slots = own.result() or 0
+        return slots, proc["nm"] + slots
+    level = proc["jobs"] if stats.jobs else proc["leaves"]
+    slots = (level.result() or 0) if level is not None else 0
+    return max(0, slots - proc["nm"]), max(slots, proc["nm"])
+
+
 def _release(box, proc, foreign, reason):
     """Fold a dead, complete subtree into its parent; keep its escape row, if any; the parent's, if no parent left."""
     stats = proc["stats"] or _Stats()
     if reason:
         box.rows.append((_row(proc, reason, stats), proc))
         box.rows[-1][0]["pool_auth"] = proc["root"]["word"]
+        new, here = _accounted(box, proc, stats)
+        box.named += new
+    else:
+        here = proc["nm"]
     proc["released"] = True
     pid, parent = proc["pid"], proc["parent"]
     box.open -= proc["end"] is None
@@ -963,12 +1094,13 @@ def _release(box, proc, foreign, reason):
         if proc["kids"]:
             _ghost(box, proc)
     if proc["stats"] is not None or proc["jobs"] is not None:
-        proc.update(stats=None, jobs=None, leaves=None)
+        proc.update(stats=None, jobs=None, own=None, leaves=None)
     if parent is None or parent["released"] or id(proc) not in parent["children"]:
         box.roots.pop(id(proc), None)
         if box.final and proc["root"] is proc:
             proc["root"] = None  # its own: a cycle the collector, not the refcount, would free
         return None
+    parent["nm"] += here
     into = parent["stats"] = parent["stats"] or _Stats()
     into.add(stats)
     if not proc["counted"]:
@@ -1007,19 +1139,35 @@ def _longest(leaf):
         node = node["up"]
 
 
+def _relay_widths(proc, subpools):
+    """The widths of the relay pool a make runs on (its relay's, or the attached row's), None when it runs on none."""
+    ident = proc["ident"]
+    if ident is not None and ident in (subpools or {}):
+        return [subpools[ident]]
+    binding = _inside(proc, ident)
+    if binding is not None:
+        return [binding[2][ident]]
+    bound = proc["bound"]
+    return list(bound[-1][2].values()) if bound and bound[-1][1] is None and bound[-1][4] else None  # fed by a relay
+
+
 def _reason(proc, foreign, fchild, subpools):
-    """`OWN_POOL` for a non-foreign parent of a foreign process or a make with its own width; `NO_CLIENT` for a
-    client-less driver under the root's auth that ran a child; else None."""
+    """`OWN_POOL` for a non-foreign parent of a foreign process, a make with its own width, or a make on a relay whose
+    own job slots exceed the relay's width (UX-1859); `NO_CLIENT` for a client-less driver under the root's auth that
+    ran a child; else None."""
     if foreign or proc["root"]["word"] is None:
         return None
     if fchild:
         return OWN_POOL
     if proc["word"] is not None and proc["name"] in _MAKES:
-        ident = proc["ident"]  # on a relay's pipe its width is the relay's
-        on_relay = ident is not None and (ident in (subpools or {}) or _inside(proc, ident) is not None)
-        named = proc["bound"] and proc["bound"][-1][1] is None and proc["bound"][-1][4]  # its width fed by a relay
-        if not on_relay and not named and is_make(proc["cmd"], proc["framing"]) and width(proc["cmd"], proc["framing"]):
-            return OWN_POOL
+        widths = _relay_widths(proc, subpools)
+        if widths is None:
+            if is_make(proc["cmd"], proc["framing"]) and width(proc["cmd"], proc["framing"]):
+                return OWN_POOL
+        else:
+            known = [w for w in widths if isinstance(w, int)]
+            if known and proc["own"] is not None and (proc["own"].result() or 0) > max(known):
+                return OWN_POOL
     return NO_CLIENT if proc["kids"] and proc["name"] in _NO_CLIENT else None  # `samu --version` ran none
 
 

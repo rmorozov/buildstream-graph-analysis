@@ -78,14 +78,19 @@ class Twin:
 
     calls = 0
 
-    def __init__(self, bindings=None, slack=None):
-        """UX-1856: frozen reads every bound pool as global, which agrees where no pool id recurs."""
+    def __init__(self, bindings=None, slack=None, ceiling=None, gate=None):
+        """UX-1856: frozen reads every bound pool as global, which agrees where no pool id recurs. UX-1859: the
+        ceiling and the gate's state are the streaming fold's alone."""
+        self.ceiling = ceiling
         flat = {pool: w for keys in (bindings or {}).values() for rows in keys.values() for _t, pool, w, _ in rows}
         self.new, self.old = STREAMING(bindings, slack), frozen.Fold(flat)
 
     @property
     def authed(self):
         return self.new.authed
+
+    def notes(self):
+        return self.new.notes()
 
     def start(self, sandbox, head, inv=None):
         self.new.start(sandbox, head, inv=inv)
@@ -109,13 +114,31 @@ class Twin:
         return new
 
 
+#: UX-1859: the rules the frozen classifier predates (a relay's width, a sandbox's sum), so no twin answer to compare.
+BEYOND_FROZEN = {
+    "test_a_make_on_a_relay_whose_job_slots_pass_the_relays_width_is_named",
+    "test_ux_1843s_tree_is_named_at_sandbox_scope_with_its_makes_as_candidates",
+    "test_a_sandbox_row_counts_only_the_slots_no_named_make_accounts_for",
+    "test_two_sibling_makes_past_the_ceiling_say_only_what_is_measured",
+    "test_a_make_fed_by_two_pools_is_over_only_the_widest",
+    "test_a_slot_named_inside_another_named_subtree_is_subtracted_once",
+    "test_a_relay_makes_own_jobs_are_not_its_subtrees",
+    "test_a_make_named_for_a_foreign_child_accounts_its_whole_subtree",
+    "test_a_make_named_for_its_argv_width_accounts_its_whole_subtree",
+    "test_a_cut_argv_reports_no_bare_j",
+    "test_a_reused_pid_is_another_make_and_the_residue_list_is_bounded",
+    "test_the_preflight_still_labels_a_j1_append_from_its_text",
+}
+
+
 def _fixtures():
     """Every synthetic pool-escape test: a module's test function that takes no fixture."""
     out = []
     for module in (escape_tests, relay_tests, samu_tests, width_tests):
         for name in sorted(vars(module)):
             test = getattr(module, name)
-            if name.startswith("test_") and callable(test) and test.__code__.co_argcount == 0:
+            beyond = name in BEYOND_FROZEN and module is escape_tests
+            if name.startswith("test_") and callable(test) and test.__code__.co_argcount == 0 and not beyond:
                 out.append(pytest.param(test, id=f"{module.__name__.rsplit('_', 1)[-1]}.{name}"))
     marks = {"argv": ["samu -C b", None], "driver": ["/w/ninja-build -C nj"]}
     for module in (samu_tests, width_tests):

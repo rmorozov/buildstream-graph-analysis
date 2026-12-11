@@ -470,11 +470,10 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; echo "$bga_mw|$*"'
     out = subprocess.run(["sh", "-c", script, "make", *words.split()], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "|".join(SPELLINGS[words]), out
-    assert pool_escapes.jobs_word(words.split()) == SPELLINGS[words][0], "the classifier reads what the wrapper does"
 
 
 #: UX-1632: a command-line MAKEFLAGS assignment's width, read off make 4.4.1's own parallelism (12 jobs), and the
-#: args the wrapper hands make with every -j dropped from the assignment.
+#: args the wrapper hands make with every -j dropped from the assignment. The classifier reads none (UX-1859).
 ASSIGNED = {
     ("MAKEFLAGS=-j8", "all"): ("8", "[MAKEFLAGS=][all]"),
     ("MAKEFLAGS+=-j8", "all"): ("8", "[all]"),
@@ -517,7 +516,6 @@ def test_a_command_line_makeflags_width_is_read_and_dropped(shell, args):
     )
     out = subprocess.run([shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True)
     assert out.stdout == "|".join(ASSIGNED[args]), out
-    assert pool_escapes.jobs_word(list(args)) == ASSIGNED[args][0], "the classifier reads what the wrapper does"
 
 
 @pytest.mark.parametrize("args", [["MAKEFLAGS=-j8 n", "all"], ["MAKEFLAGS=-j8", "MAKEFLAGS+=n", "all"]], ids=repr)

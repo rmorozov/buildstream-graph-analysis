@@ -2727,7 +2727,22 @@ def _host_saturated_finding(result: AnalysisResult, plane2: dict) -> list[dict]:
     ]
 
 
+def _sandbox_line(element: str, row: dict) -> str:
+    """UX-1859: an element-scope row: the sandbox's job slots against the ceiling, the makes alive then, none blamed."""
+    slots, ceiling = row['slots'], row['ceiling']
+    who = ", ".join(f"`{c['cmd'][:40]}` (pid {c['pid']})" for c in row.get('candidates') or []) or "none recorded"
+    total = row.get('total_slots') or slots
+    ran = f"{slots}" if total == slots else f"{total} job slots, {slots} in no named make"
+    ran += " job slots" if total == slots else ""
+    return (
+        f"    {element}: its sandbox ran {ran}, {slots - ceiling} over the ceiling {ceiling}; "
+        f"makes alive then, none blamed: {who}"
+    )
+
+
 def _escape_line(element: str, row: dict) -> str:
+    if _escape_kind(row) == 'sandbox':
+        return _sandbox_line(element, row)
     width = f"width {row['width']}" if row.get('width') else "width unknown"
     width += {"cut": ", argv cut at 8 KB", "unread": ", argv unread", "unframed": ", argv read space-split"}.get(
         str(row.get('argv')), ""
@@ -2769,11 +2784,14 @@ _ESCAPE_WHOLE = {
     'other': "to a process that started a pool of its own",
     'driver': "to a build driver with no jobserver client running its own width",
     'unread': "through a process whose argv the hook could not read",
+    'sandbox': "in an over-ceiling sandbox",
 }
 
 
 def _escape_kind(row: dict) -> str:
     """`unread`, `driver` (no jobserver client), `make` when its program is one, else `other` (UX-1561)."""
+    if row.get('reason') == 'sandbox over the ceiling':
+        return 'sandbox'  # first: no process's framing labels an element-scope row
     if row.get('argv') == 'unread':
         return 'unread'
     if row.get('reason') == 'no jobserver client':
@@ -2791,6 +2809,8 @@ def _pool_escape_finding(report: dict) -> list[dict]:
     named = [(element, row) for element, row in lines if row.get('argv') != 'unread']
     first, row = (named or lines)[0]
     width = f"width {row['width']}" if row.get('width') else "an unknown width"
+    if _escape_kind(row) == 'sandbox':
+        width = f"{row['slots']} job slots against {row['ceiling']}"
     count = plural(len(escapes), 'element', shown=f"{len(escapes):,}")
     kinds = {k: len({e for e, r in lines if _escape_kind(r) == k}) for k in _ESCAPE_WHOLE}
     present = [k for k in _ESCAPE_WHOLE if kinds[k]]
@@ -2799,8 +2819,11 @@ def _pool_escape_finding(report: dict) -> list[dict]:
         'other': "to a process that started a pool of its own",
         'driver': "to a build driver with no jobserver client",
         'unread': "with argv unread",
+        'sandbox': "with more job slots than the ceiling",
     }
-    if len(present) == 1:
+    if present == ['sandbox']:  # measured: slots against the ceiling at the element, no pool seen to be left
+        head, tail = f"{count} ran more job slots than the jobserver ceiling", ""
+    elif len(present) == 1:
         head, tail = f"{count} left the jobserver pool {_ESCAPE_WHOLE[present[0]]}", ""
     else:
         head = f"{count} left the jobserver pool: {kinds[present[0]]:,} {part[present[0]]}"
@@ -2812,6 +2835,11 @@ def _pool_escape_finding(report: dict) -> list[dict]:
         step = (
             f"Rerun {first} with /proc mounted and file descriptors to spare: the hook could not open "
             "/proc/self/cmdline, so it cannot say what minted the pool."
+        )
+    elif _escape_kind(row) == 'sandbox':
+        step = (
+            f"Find which make in {first} ran wider than the pool's {row['ceiling']}: the sandbox's job slots passed it, "
+            "and the makes alive then are listed, none blamed."
         )
     elif _escape_kind(row) == 'driver':
         step = (

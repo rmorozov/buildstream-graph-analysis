@@ -14,6 +14,7 @@ import pytest
 
 from tools.jobserver import _io
 from tools.jobserver import audit as audit_mod
+from tools.jobserver import ledger as ledger_mod
 from tools.jobserver.broker import Broker
 
 
@@ -386,3 +387,113 @@ def test_a_deferred_exit_pays_an_unmapped_holders_token_once(make_rig, case):
     broker._audit_wrapper_leaks(broker.pid_to_element)
     rig.reap(rig.boxes["e"]) if "e" in rig.boxes else None
     assert _settled(rig) == (rig.pool, 0, 0)
+
+
+def _one_key_on_two_fifos(rig, order, restart):
+    """H holds a vault token and a proxy token of e (an unstamped reused host pid: two rows, one key)."""
+    broker = rig.broker
+    rig.start("e")
+    broker.tick()
+    holder = rig.sleeper()
+    os.write(rig.vault, os.read(rig.proxy["e"], 1))  # a granted token back to the vault, so it holds one to take
+    broker.granted["e"] -= 1
+    for fd in (rig.vault, rig.proxy["e"]) if order == "vault-first" else (rig.proxy["e"], rig.vault):
+        rig.take(fd, holder.pid)
+    broker._lent_in["e"] = broker.granted["e"]
+    if restart:  # e exits and restarts with the holder alive: its proxy hold cannot close behind the vault one
+        rig.exit("e")
+        broker._audit_wrapper_leaks({})
+        rig.start("e", "n2")
+        rig.reap(holder)
+    else:
+        rig.reap(holder)
+        rig.exit("e")
+    broker._audit_wrapper_leaks({})
+    if restart:
+        rig.exit("e")
+        broker._audit_wrapper_leaks({})
+    return _settled(rig)
+
+
+@pytest.mark.parametrize("mode", ["dec", "nodec"])
+@pytest.mark.parametrize("order", ["vault-first", "proxy-first"])
+@pytest.mark.parametrize("restart", [False, True])
+def test_one_untagged_key_on_two_fifos_is_refunded_once(make_rig, mode, order, restart):
+    rig = make_rig(mode=mode)
+    assert _one_key_on_two_fifos(rig, order, restart) == (rig.pool, 0, 0)
+
+
+def _open_sets(rig):
+    """What the broker's tail, a fresh `_HolderTail` and the ledger's own summary say is still open."""
+    fresh = audit_mod._HolderTail(str(rig.ledger))
+    fresh.refresh()
+    summary = ledger_mod.summarize_jobserver_holds(ledger_mod.read_jobserver_ledger(str(rig.ledger)))
+
+    def seqs(tail):
+        return sorted(hold[0] for held in tail.holds.values() for hold in held)
+
+    return seqs(rig.broker._holders), seqs(fresh), summary["by_tool"]["make"]["open"]
+
+
+def _fill(fd):
+    try:
+        while True:
+            os.write(fd, b"+" * 4096)
+    except BlockingIOError:
+        pass
+
+
+def test_a_zero_token_hold_is_closed_with_the_run_it_rides_in(make_rig, monkeypatch):
+    monkeypatch.setattr(_io, "_PUT_WAIT_S", 0.05)
+    rig = make_rig()
+    rig.broker.note_running("e", 3)
+    rig.broker.tick()
+    holder = rig.sleeper()
+    rig.take(rig.proxy["e"], holder.pid, n=0)  # hZ: a helper that took no token, on e's proxy
+    rig.take(rig.vault, holder.pid)  # hB: one from the vault
+    rig.broker.note_done("e")
+    _fill(rig.vault)  # the vault refund of hB is refused: hB stays owed
+    rig.reap(holder)
+    rig.broker._audit_wrapper_leaks({})
+    broker_open, fresh_open, summary_open = _open_sets(rig)
+    assert broker_open == fresh_open == [1, 2] and summary_open == 1
+
+
+@pytest.mark.parametrize("case", ["running", "exited"])
+def test_a_zero_token_hold_ahead_of_a_vault_hold_blocks_nothing(make_rig, case):
+    rig = make_rig()
+    rig.broker.note_running("e", 3)
+    rig.broker.tick()
+    holder = rig.sleeper()
+    rig.take(rig.proxy["e"], holder.pid, n=0)
+    rig.take(rig.vault, holder.pid)
+    if case == "exited":
+        rig.broker.note_done("e")
+    rig.reap(holder)
+    rig.broker._audit_wrapper_leaks({})
+    rig.broker._audit_wrapper_leaks({})
+    assert _open_sets(rig) == ([], [], 0)
+    if case == "running":
+        rig.broker.note_done("e")
+    assert _settled(rig) == (rig.pool, 0, 0)
+
+
+def test_the_unpaid_rest_of_a_partial_refund_stays_the_oldest_hold(make_rig, monkeypatch):
+    monkeypatch.setattr(_io, "_PUT_WAIT_S", 0.05)
+    rig = make_rig(pool=12000)
+    rig.broker.note_running("e", 10001)
+    rig.broker.tick()
+    holder = rig.sleeper()
+    rig.take(rig.proxy["e"], holder.pid, n=9000)  # h1, then hB: one from the vault
+    rig.take(rig.vault, holder.pid)
+    filler = 65536 - rig.peek(rig.proxy["e"]) - 8292  # the proxy takes 8192 of the 9000 (a write past PIPE_BUF)
+    os.write(rig.proxy["e"], b"x" * filler)
+    rig.reap(holder)
+    rig.broker._audit_wrapper_leaks({})
+    os.read(rig.proxy["e"], filler)
+    rig.broker._audit_wrapper_leaks({})
+    broker_open, fresh_open, summary_open = _open_sets(rig)
+    assert broker_open == fresh_open == [] and summary_open == 0
+    rig.broker.note_done("e")
+    rig.broker.stop()
+    assert (rig.count(rig.vault), rig.broker.surplus) == (rig.pool, 0)

@@ -94,7 +94,6 @@ task file, which is the only place it ever lived twice.
 | UX-1830 | [dev_env_check.py reds in every agent worktree because bga resolves to the main checkout](UX-1830-dev-env-check-reds-in-every-worktree.md) | guards | Low | — | 🔴 Not Started |
 | UX-1831 | [one failed ledger read books a real give-back as surplus](UX-1831-one-failed-ledger-read-books-a-real-give-back-as-surplus.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1833 | [UX-1665's erased count returns to 0 once one acquire regrows the count](UX-1833-the-erased-count-returns-to-zero-once-one-acquire-regrows-it.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1834 | [one untagged key on two FIFOs is refunded twice](UX-1834-one-untagged-key-on-two-fifos-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1836 | [a raw-log reader that fails to start skips the copies after it](UX-1836-a-raw-log-reader-that-fails-to-start-skips-the-later-copies.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1837 | [an abandoned teardown guard re-sends a stale signal from a collection on any thread](UX-1837-an-abandoned-teardown-guard-resends-a-stale-signal-from-gc.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1840 | [a wrapper's strip of leading blanks before a MAKEFLAGS name is quadratic in dash](UX-1840-a-wrappers-strip-of-leading-blanks-before-a-makeflags-name-is-quadratic-in-dash.md) | capture | Low | R4 | 🔴 Not Started |

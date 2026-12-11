@@ -1,8 +1,8 @@
 # UX-1834: one untagged key on two FIFOs is refunded twice
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1721` | **Found by:** the steward's deep breaker on PR 397 merged onto main `b05a49b2` (2026-12-06; pre-existing on main) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1721` | **Found by:** the steward's deep breaker on PR 397 merged onto main `b05a49b2` (2026-12-06; pre-existing on main) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_proxy_token_is_refunded_once_by_the_fifo_it_left.py`
 
 ## Motivation
 
@@ -61,3 +61,60 @@ Question:  none
 ## Attacks
 
 The lane's two design passes are in UX-1832's `## Attacks` (brk213, 2026-12-11). This row's: pass 1 #2, #6, #7, #11 (filed UX-2084); pass 2 P2-1; each answered in the Decision above or filed.
+
+## Outcome (round 214, 2026-12-11) — 🟢 Done
+
+**Premise:** held — one untagged key on a vault and a proxy fifo was refunded as one group (vault 5 of pool 4).
+
+### The gap, measured
+
+```text
+$ python3 -I mixed_double.py|restart_double.py <main 7f9703678> DIR vault-first|proxy-first dec|nodec    # vault, pool 4
+vault-first dec|nodec 5|5, proxy-first dec 5, proxy-first nodec 4 (both scripts alike)
+$ python3 -I zero_pairing.py <main> DIR
+broker-tail open seqs [2] | fresh _HolderTail [2] | summarize_jobserver_holds open 0
+$ python3 -I short_residual.py <main> DIR              # RESULT2: vault of pool 12000
+vault 21000
+```
+
+The group went home whole to one destination; a zero-token hold left the readers disagreeing on what is open.
+
+### After
+
+```text
+$ python3 -I mixed_double.py|restart_double.py <head> DIR ...          # all eight cells
+vault 4 surplus 0 (pool 4)
+$ python3 -I zero_pairing.py <head> DIR
+broker-tail open seqs [1, 2] | fresh _HolderTail [1, 2] | summarize_jobserver_holds open 1
+$ python3 -I zero_run.py <head> DIR running|exited       # vault 4 of 4, surplus 0, the three readers [] and 0
+$ python3 -I short_residual.py <head> DIR                # broker [] | fresh [] | summarize 0; vault 12000 of 12000
+```
+
+`Broker._runs` splits a scope into runs of one `_source`, a zero-token hold riding the run after it (else the one
+before); the audit refunds or closes one row per leading run and `settle_run` re-adds an unpaid rest `oldest=True`,
+so `audit._closing`, `ledger._Pairing` and a fresh `_HolderTail` close the same holds with no new field.
+
+```text
+$ nice -n 10 python3 -m tests.jobserver_harness 0 2000      # head, track A's four commits
+0 red of 2000      # kept out by signature: UX-1820, UX-1880, UX-1881
+$ python3 -m pytest -n 2 -q <141 touching files + the review replays>
+4825 passed, 5 skipped
+```
+
+Guard: 12 cells in the guard file (8 mixed/restart, 1 + 2 zero-token, 1 residual).
+
+### Mutations verified red and reverted (3)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | one run per scope (`_runs` returns the scope whole) | all 8 mixed/restart cells, `zero_token` x3, `unpaid_rest`, `foreign_run[reuse]`: 16 failed, 19 passed |
+| A2 | a zero-token hold as its own run (`if False:` for `if not hold[1]`) | `zero_token_hold_is_closed_with_the_run`, `..blocks_nothing[running]`: 2 failed, 33 passed |
+| A3 | the unpaid rest re-added behind (`oldest=True` dropped) | `test_the_unpaid_rest_of_a_partial_refund_stays_the_oldest_hold` (fresh tail [(2, 1)] vs broker []): 1 failed, 34 passed |
+
+On `7f9703678`'s tools the 12 cells read 8 failed, 4 passed (proxy-first nodec x2 and `blocks_nothing` x2 already held). `..blocks_nothing[exited]` stays green under A2: no mutation of mine reddens it.
+
+### Deviation from the Required Fix
+
+`settle_run` and the run walk landed in UX-1832's commit (its straddle and foreign-run cells need them); this
+commit adds the zero-token rule, `oldest=True` and the cells. The Decision's `_untagged` closing of an exiting element's leading
+runs came with UX-1835's `_runs`.

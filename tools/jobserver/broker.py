@@ -402,11 +402,23 @@ class Broker:
         return "element", self._holder_element(key, "", self.pid_to_element if pid_map is None else pid_map)
 
     def _runs(self, key: tuple, held: list, pid_map: Optional[dict] = None) -> list:
-        """One scope's holds, oldest first, in runs of one `_source`."""
-        return [
-            (source, list(run))
-            for source, run in itertools.groupby(held, lambda hold: self._source(hold[4], hold[3], key, pid_map))
-        ]
+        """One scope's holds, oldest first, in runs of one `_source`; a zero-token hold rides the run after it (else
+        the one before) - `ledger._Pairing` never opens one, so no row may close it alone."""
+        runs: list = []
+        zeros: list = []
+        for hold in held:
+            if not hold[1]:
+                zeros.append(hold)
+                continue
+            source = self._source(hold[4], hold[3], key, pid_map)
+            if runs and runs[-1][0] == source:
+                runs[-1][1].extend(zeros + [hold])
+            else:
+                runs.append((source, zeros + [hold]))
+            zeros = []
+        if zeros and runs:
+            runs[-1][1].extend(zeros)
+        return runs
 
     def _untagged(self, holders: _HolderTail, key: tuple) -> list:
         """UX-1721: the key's untagged holds in leading runs of one source each exiting sandbox's - every reader closes

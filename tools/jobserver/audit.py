@@ -300,7 +300,7 @@ class _HolderTail:
             return {}
         closes = self.close(key, mine)
         if landed < owed:  # the element's every hold closed: the rest owed is its only one
-            self._open.setdefault(key, _Open()).add((mine[-1][0], owed - landed, tool, *mine[-1][3:]))
+            self._open.setdefault(key, _Open()).add((mine[-1][0], owed - landed, tool, *mine[-1][3:]), oldest=True)
             self._sync(key)
         return closes
 

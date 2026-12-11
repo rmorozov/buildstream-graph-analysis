@@ -1403,14 +1403,20 @@ bga_run_make() {
     esac
     if [ -z "$auth" ] || [ "$bga_mode" = off ] || { [ -z "$bga_np" ] && ! bga_trusted "$auth"; }; then bga_make_exec "$@"; fi
     bga_make_scan "$@" || bga_make_exec "$@"
+    bga_big=
     case $bga_mw in
         '' | 1) bga_make_exec "$@" ;;
         unlimited) ;;
         *[!0-9]* | 0) bga_make_exec "$@" ;;
         ???????*)
             echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999: relayed at 999999" >&2
-            bga_mw=999999 ;;
+            bga_mw=999999 bga_big=1 ;;
     esac
+    # UX-1859: a make the probe proves the gate acts in gets the caller's argv, -jN kept; past 999999 it relays.
+    if [ "$bga_mw" != unlimited ] && [ "$bga_mode" != widen ] && [ -z "$bga_big" ] && [ -n "${BGA_TOKEN:-}" ] &&
+        [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ] && "$BGA_TOKEN" gate "$bga_tool" -- "$real"; then
+        exec "$BGA_TOKEN" as "$bga_tool" -- "$real" "$@"
+    fi
     eval "set -- $(bga_make_refs "$@")"
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then

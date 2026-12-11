@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1858 green | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py` (track A: the `wrapped`, probe-negative, forged-variable, fail-closed, argv and gate-verb cells)
 
 ## Motivation
 
@@ -119,6 +119,83 @@ On the hand-off path pass 2 measured UX-1847 at 3 of 3, H4 at width 4, and UX-18
 
 **Leaves:** UX-1846 and UX-1848 (UX-1856), UX-1849, UX-1932, UX-1934, UX-1915, UX-1712, UX-1713, UX-1714, UX-1842,
 UX-1790, UX-1495 and UX-1595.
+
+### Track A amended: hand-off by probe (after the opus verifier's hold on 7b95a073c)
+
+Verifier holds answered: H1 (High) header proof passed while ld.so skipped jsgate.so (noexec, OSABI 0x61, ET_EXEC: peak 8 vs base 4); M1 argv crossed twice (E2BIG at 1.2 MB); M2 gate fail-open on "relay did not answer r" now on every wrapped make -jN (peak 8 vs base 4).
+
+```text
+Route:     (1) Hand-off by a probe. Before the wrapper builds its rewrite, it runs `$BGA_TOKEN gate NAME -- $real`.
+           That verb forks one probe, `NAME --bga-jsgate-probe`, with the wrapper's own env plus
+           BGA_JSGATE_PROBE=fd:pid. The fd is a fresh pipe's write end at 900 or above; pid is the prober's.
+           The probe's stdio goes to /dev/null and it gets PR_SET_PDEATHSIG. jsgate's constructor writes `g` on
+           that fd, then exit(0), only when four things hold: its parent is that pid, the fd is a pipe, its own
+           identity held (g_on), and the main object holds "GNU Make" and "jobserver-auth".
+           - `g` within 1000 ms: the wrapper execs `$BGA_TOKEN as NAME -- $real "$@"`, the caller's argv once
+             with -jN kept.
+           - Anything else (EOF, `n`, the deadline with the probe SIGKILLed and reaped, fork or pipe failure,
+             BST_TRACE_JSGATE=off, no /jsgate.so in LD_PRELOAD): the wrapper relays exactly as base does.
+           A probe that fails is a throughput or label loss, never an escape. An ld.so skip (noexec, OSABI,
+           ET_EXEC, wrong class or machine, AT_SECURE, a missing file) cannot write `g`.
+           A gate that holds identity but cannot start its relay fails closed. It swallows the seed, marks the
+           relay gone, and still arms make's stop, so make runs on its own slot (peak 1, no INTERNAL line). It
+           says once: "bga: jsgate: the gate cannot start; make PID runs on its own slot". This holds on every
+           path, not only the hand-off.
+Rejected:  Reading jsgate.so's ELF header: ld.so still skips it (noexec, OSABI 0x61, ET_EXEC each peak 8).
+           dlopen in a forked relay child: it proves the relay's loader, not make's (pins carry their own glibc).
+           Post-exec attestation: a gateless make is already running -jN when the attestation fails to arrive.
+           ptrace to an entry stop: there can be only one tracer, and the spine is it.
+           The `--whole K` argv: W twice is E2BIG at 1.2 MB.
+           An edit spec beside W: a run of dropped -j words costs more spec bytes than base's R.
+           Fail-open on a spawn failure: -j8 ungated with no row (M2).
+Files:     Track A, amended:
+           - tools/jobserver/client/token.c: the new `gate` verb; delete elf_id, gate_acts, hand_off, `--whole`,
+             <elf.h>, and the --whole lines in usage and the docstring.
+           - tools/jobserver/client/jsgate.c: jsgate_init (the probe), swallow (fail closed), close (arm the stop
+             with no ctl), the ungated() line, and the docstring, kept at 25 lines or fewer.
+           - tools/jobserver/client/wrappers/_common.sh: bga_run_make, 1395-1432.
+           - docs/design/jobserver-protocol.md and docs/guides/jobserver.md.
+           - tests/unit/test_a_minted_pools_books_hold_under_every_fault.py and tests/minted_fault.py.
+           - Retired: test_the_hand_off_reads_makes_own_loader and the `relay: True` direct cells. Their survivors
+             are the probe-negative cells, under the "verdict ignored" mutation.
+Size:      about 200 written (token.c 70, jsgate.c 35, _common.sh 8, tests 80, docs 8), about 180 deleted.
+Guard:     The test file above.
+           - Hand-off (host ELF make): J1, J2, J3' and J5' for -j8, H4, M5 and 1919 (b), as now.
+           - Probe-negative, each relayed and held, no `attached` row, no "forced in submake":
+             no jsgate.so, wrong class, wrong machine, EI_OSABI 0x61, ET_EXEC, noexec tmpfs (skipped when no
+             mount or userns), AT_SECURE setgid make (skipped when not root and no supplementary group),
+             no /proc (N,N), no auth, BST_TRACE_JSGATE=off, BGA_TOKEN unset or not executable, and a dynamic
+             non-GNU `make` launcher that execs /usr/bin/make with LD_PRELOAD stripped.
+           - Stray env: BGA_JSGATE_PROBE=<fd>:<another pid> in the caller's env. make builds all jobs, rc 0.
+           - Fail closed: the FAILED cells (refused, late, no /proc fifo:, on 4.3 and 4.4.1) flip from
+             `peak > POOL` to peak == 1, said == 1, no INTERNAL, vault whole, elapsed < ANSWER_S + jobs * 0.25 + slack.
+             Add a wrapped host `make -j8` with a token shim that sleeps 1.5 s before --attach: peak 1, J2.
+           - Argv: a wrapped `make -j8` whose argv is 0.6 x SC_ARG_MAX gives rc 0 on both the hand-off and the
+             relay paths.
+           - Walk: UX-1857's seeded walk gains probe sites. SIGKILL the probe before `g` and after `g`, and
+             EMFILE at the probe's pipe2. Each is relayed or handed off with J1 and J2 whole.
+Mutation:  - Verdict ignored (gate returns 0): every probe-negative cell hands off, J1 peak 8.
+           - `g` written without g_on: no /proc (N,N), J1 red.
+           - `g` without the GNU-make image check: the launcher cell, J1 peak 8.
+           - ppid check dropped: the stray-env cell, J3' (0 jobs).
+           - Fail-open restored in swallow: FAILED and late-wrapped cells, peak 8.
+           - close() arms only with a ctl: the FAILED cells print INTERNAL (0 of 7).
+           - W passed twice: the argv cell, rc 126.
+           - -j words dropped at the `as` exec: J5' red.
+Invariant: J1 (peak <= pool) on the hand-off, relay and fail-closed paths. J2 (vault + held + proxies = pool, no
+           open rows). J3' (rc 0, every job, no INTERNAL). J5' on the hand-off. The probe holds no token and
+           leaves no open START where the cell traces. The walk is UX-1857's, extended as in Guard.
+Proof:     - "Will the gate act in the make I hand -jN": the `g` byte on the prober's own pipe. Only jsgate's
+             constructor in the prober's own child writes it (ppid and fd checked), after g_on, in a GNU make
+             image. Between the probe and the exec, only the writer of make's directory or jsgate's can change
+             the answer (Low, filed).
+           - "Has the gate taken make's seed": g_frozen and g_dead in make's image, written only where
+             getpid() == g_pid.
+           - Trace rows: jsgate's constructor runs before the hook's (the later preload's first), so a gated
+             probe exits before any START and leaves none; an ungated one leaves a closed START/END pair.
+```
+
+Lows to file: path TOCTOU between probe and exec (ask the shim to --ro-bind the jsgate dir, bwrap_shim.py:469); a relay slower than 1 s to answer `r` now costs throughput (count "cannot start" lines in UX-1858's census before raising ANSWER_MS).
 
 ## Attacks
 
@@ -360,6 +437,23 @@ Tried in this pass:
 - **The classifier:** two orders (two top-level makes); an identity (the sandbox key).
 - **Not tried:** a forced race on the relay's own check against its exec (single-threaded, no second writer).
 
+### Pass 4, on the track A amendment (hand-off by probe; base e21033400)
+
+new Highs: 0
+
+Prototypes: /tmp/claude-0/-home-user/77207cd5-b00e-52da-9826-7c4e1348de35/scratchpad/brk1859p/ (prober.c, jsgate.c with fixes 3-5, t1-t4.py, slowtok).
+
+1. Medium (J5'): unsetenv at the top of jsgate_init runs in a `#!` pin's /bin/sh, so the pin's make never sees the var: no `g`, rc 2 on 4.2.1/4.3/4.4.1. Change: unsetenv only in a make/gmake image; add a hand-off cell on one `#!` pin.
+2. Medium (J3'): forged var with make's real parent pid: `sh -c 'BGA_JSGATE_PROBE=1:$$ make -j4; echo rc=$?' | od -c` -> `g` on stdout, rc 0, 0 recipes. Change: probe branch also requires argc == 2 && argv[1] == "--bga-jsgate-probe" and the fd O_WRONLY; `as` strips BGA_JSGATE_PROBE; cell with forged pid == parent.
+3. Medium (J5'): ulimit -n <= 900 always relays (F_DUPFD 900 fails) though the gate works there (peak 4 via high()'s rlim-64 fallback). Change: probe fd uses high()'s fallback; number travels in the var.
+4. Low: hand-off runs before the 999999 clamp: -j1000000 2.1-2.4 s, -j10000000 14.5 s vs 1.0 s at -j8. Change: gate check after the clamp; relay above 999999.
+5. Low: in prebuilt order jsgate's constructor runs first and exits, so a gated probe writes no START/END (20/20); "exit(0) so the hook's END is written" is wrong. With jsgate skipped, each wrapped make adds a closed START/END for `make --bga-jsgate-probe`. Change: correct the Proof line; assert no probe START in gated cells.
+6. Low (reasoned): gate verb runs with catch set blocked; a signal to the prober during the probe is lost. Change: pending(catch) -> reraise before return.
+7. Low (reasoned): after fail closed make still advertises its auth over an empty pool; a raw `read <&R` client with no implicit slot hangs. Change: one line in the protocol doc.
+
+Held (measured): probe without jsgate harmless (rc 2 usage, vault 3/3, 0 recipes, FIFO kept); fail closed single make peak 1, vault 3, INTERNAL 0, said once, 4.05 s; recursive tree peak 1, no hang; signals during fail closed vault 3; stderr /dev/full rc 0; wide -jN on hand-off peak 4; probe cost 2.3-2.5 ms host, 3.3-3.7 ms pins (n=100, Python spawn included).
+Not tried: remade-makefile re-exec through the real wrapper with a probe, ptrace spine, AT_SECURE, real noexec mount, PID namespace, the real `gate` verb.
+
 ## Required Fix
 
 Delete the value branch of `bga_make_mf` and the value reading in `jobs_word`. The wrapper keeps the argv relay and
@@ -374,3 +468,66 @@ The argv `-jN` relay and bare `-j`, which a make with no hook (static, `env -i`)
 
 The review's walk (I2) passes with no value rewritten, and peak <= pool comes from the gate. Mutation: turn the gate
 off (the value cells peak at 8: red).
+
+## Outcome
+
+Track A only, the probe amendment; track B (the classifier) is a separate branch. Cells: `-k "wrapped or probe or
+forged or gate_verb or past_the_relays or never_attached"`, 47 at `-n 2`.
+
+### The gap, measured
+
+```text
+$ python3 -m pytest -n 2 -q tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -k "<the cells>" --tb=line
+#   token.c, jsgate.c, _common.sh at 96ad985f6
+E   AssertionError: host -j8: J5', the attach width is plain make's 8: []        (and H4, M5, 1919 (b), three more)
+E   AssertionError: 4.3 refused at attach: said 1, peak 8 (closed: make's own slot; ...)   (5 FAILED cells)
+E   AssertionError: b'usage: bga-token run ...'                                    (x3: no `gate` verb)
+E   AssertionError: peak 4, said 0 / hand-off: []
+======================== 17 failed, 30 passed in 21.17s ========================
+```
+
+### The close, measured
+
+```text
+$ python3 -m pytest -n 2 -q tests/unit/test_a_row_names_a_token_of_the_injected_pool.py \
+    tests/unit/test_an_attached_relay_feeds_a_pool_it_did_not_make.py \
+    tests/unit/test_a_minted_pools_books_hold_under_every_fault.py \
+    tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py \
+    tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py
+FAILED ...test_a_seeded_fault_leaves_the_minted_pools_books_whole[4.4.1-chain, R1 held across top's stop-SIGKILL]
+FAILED ...test_a_seeded_fault_leaves_the_minted_pools_books_whole[4.4.1-chain-wrap, R1 held across top's stop-SIGKILL]
+================== 2 failed, 561 passed in 481.29s (0:08:01) ===================
+```
+
+The two fail the same way at 96ad985f6. Fail closed holds on every path, so four older guards that held fail-open
+now read peak 1 and "runs on its own slot": UX-1926's unanswered-`r` and no-/proc cells and UX-1854's
+cannot-start cells (renamed for the claim), and the walk's "SIGKILL before its r".
+
+Probe cost, `bench.py`: a wrapped `make -j4 -f empty.mk` under a fifo pool of 4, `hook.so jsgate.so`, /usr/bin/make
+4.3, base and new interleaved, n=200 each: base median 13.49 ms (p90 13.88), new 15.77 ms (p90 16.25), added 2.27 ms
+against the 5 ms bound. No probe line in the plane-2 log over the 200 gated runs (`grep -c` 0). jsgate.c's diff
+applies clean onto e21033400 (UX-2040's silence clock, UX-1910's L), and there the 43 `never_attached`, `late`,
+`wrapped` and `probe` cells pass: fail closed takes both -1 branches.
+
+### Mutations
+
+| Mutation | Reddened | Count |
+|---|---|---|
+| `gate` returns 0 (verdict ignored) | 8 probe-negative cells J1 peak 8, 3 more handed off, gate verb, argv relay path | 15 failed, 32 passed |
+| `g` without g_on | no /proc (N,N) J1 peak 8; gate verb x2 | 3 / 44 |
+| `g` without the GNU make image check | launcher, J1 peak 8 | 1 / 46 |
+| ppid check dropped | another pid on a probe's argv: rc 0, stdout `g` | 1 / 46 |
+| argv check dropped | the parent's pid on a plain make: stdout `g`, no recipe | 1 / 46 |
+| O_WRONLY check dropped | a read-only FIFO: rc 0 for make's usage 2 | 1 / 46 |
+| fail-open restored in swallow | 5 FAILED cells and the late wrapped cell, peak 8 | 6 / 41 |
+| close() arms the stop only with a ctl | the same 6: INTERNAL | 6 / 41 |
+| unsetenv in every image | `#!` pins (4.2.1, 4.3): J5' `[]` | 4 / 43 |
+| probe fd: no fallback below 900 | RLIMIT_NOFILE 512, J5' `[]` | 1 / 46 |
+| `_common.sh`: W passed twice | 0.6 x SC_ARG_MAX argv, rc 126 | 1 / 46 |
+| `_common.sh`: -j words dropped at the `as` exec | J5' on 7 hand-off cells, H4 `[]`, 1919 (b) `[4]`; argv, late | 9 / 38 |
+| `_common.sh`: gate checked before the 999999 clamp | -j1000000 handed off (an `attached` row) | 1 / 46 |
+
+Each run restored the file from a copy. No cell reddens for `as` keeping BGA_JSGATE_PROBE (the argv check answers a
+stray one first) or for the pending-signal re-raise (pass 4 item 6, reasoned). Probe walk sites are cells, not ptrace
+sites: a preload SIGKILLs the probe before jsgate's constructor or at its exit after `g`; EMFILE is `ulimit -n 3` on
+the `gate` call.

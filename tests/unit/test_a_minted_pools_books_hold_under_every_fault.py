@@ -34,6 +34,7 @@ import os
 import pathlib
 import platform
 import resource
+import shutil
 import signal
 import socket
 import subprocess
@@ -47,7 +48,7 @@ import token_fault
 
 from tests import jobserver_peak
 from tools import bst_native_build_tracer as tracer
-from tools import compat_clients
+from tools import compat_clients, nix_store_fetch
 from tools.native_trace import prebuilt
 
 pytestmark = [
@@ -55,10 +56,12 @@ pytestmark = [
     pytest.mark.skipif(platform.machine() != "x86_64", reason="the ptrace fault walk reads x86_64 registers"),
 ]
 SEED = b"abc"
+MAKE_421 = nix_store_fetch.PINS["x86_64"]["paths"]["make-4.2"]["store_path"]
 POOL = len(SEED) + 1
 TICK_S = 0.010  # token.c's TICK_NS
 EXEC_S = 0.5  # a fork and an exec, not a tick: 12.5 ms at most under 2x CPU overload
 ANSWER_S = 1.0  # jsgate.c's ANSWER_MS
+SLACK_S = 1.0  # UX-1859: make's start and its 8 serial jobs' shells over their 0.25 s each
 LATE_S = 0.75  # the 8 jobs (0.25 s) and make's start, over the deadline: 0.5 s measured
 END = 'echo "$$(date +%s.%N) -1" >> $(LOG)'  # UX-1910: a job a signal ends logs its end, so it never reads as running
 JOB = f'trap \'{END}; exit 1\' TERM INT HUP; echo "$$(date +%s.%N) +1" >> $(LOG); sleep 0.25 & wait $$!; {END}'
@@ -87,7 +90,7 @@ RELAY_CELLS = [
     *((f"EFBIG append {n}", ("write ledger ", n), "fsize") for n in range(6)),
     ("EFBIG on the attached append", ("write ledger attached", 0), "fsize"),  # UX-1856: J2 refused,
     ("SIGKILL before the attached row", ("write ledger attached", 0), "SIGKILL"),  # or never written
-    ("SIGKILL before its r", ("write done", 0), "SIGKILL"),  # UX-2040: make runs its own seed, ungated
+    ("SIGKILL before its r", ("write done", 0), "SIGKILL"),  # UX-1859: make on its own slot, the gate closed
     ("SIGKILL after r, copies idle", ("read ctl .", 0), "SIGKILL"),  # the count is the gate's, not the pool's
     ("SIGKILL inside the stop", ("stop read pool", 0), "SIGKILL"),
 ]
@@ -174,7 +177,11 @@ def helper():
 def makes(tmp_path_factory):
     """{version: a directory whose `make` is that version}: each a staged pin's shim, argv[0] `make`."""
     dirs = {}
-    for version, store in (("4.3", jobserver_peak.MAKE_43), ("4.4.1", compat_clients.PINS["make"][0])):
+    for version, store in (
+        ("4.2.1", MAKE_421),
+        ("4.3", jobserver_peak.MAKE_43),
+        ("4.4.1", compat_clients.PINS["make"][0]),
+    ):
         shim = pathlib.Path(jobserver_peak.pinned_make(store))
         assert store in shim.read_text(), shim
         dirs[version] = tmp_path_factory.mktemp(f"make-{version}")
@@ -301,7 +308,7 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
         else:
             log, jobs = _makefiles(work, shape, whom in ("sub", "top"), "761" in name)
         relay_log = tmp_path / "relay.json"
-        env = jobserver_peak.clean_env([makes[version]])
+        env = jobserver_peak.clean_env((direct or {}).get("path") or [makes[version]])
         for var in [n for n in env if n.startswith(("BST_TRACE_", "BGA_")) or n == "LD_PRELOAD"]:
             env.pop(var)
         env.update(
@@ -319,11 +326,15 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
             body = {
                 "refused": 'echo "bga: make-relay: cannot attach to x" >&2; exit 2',
                 "late": f'sleep 1.5; exec {helper} "$@"',
+                "slow": f'case " $* " in *" --attach "*) sleep 1.5 ;; esac; exec {helper} "$@"',  # UX-1859
+                "emfile": f'[ "$1" != gate ] || ulimit -n 3; exec {helper} "$@"',  # the probe's pipe2
             }
             if direct.get("token"):
                 env["BGA_TOKEN"] = str(tmp_path / "token")
                 (tmp_path / "token").write_text(f"#!/bin/sh\n{body[direct['token']]}\n")
                 (tmp_path / "token").chmod(0o755)
+        for var, value in (direct or {}).get("env", {}).items():  # UX-1859: None unsets
+            env.pop(var) if value is None else env.__setitem__(var, value)
         if whom == "relay":  # the relay through ptrace: a python start before its exec
             env.update(BGA_TOKEN=minted_fault.relay_script(str(tmp_path / "bga-token")), BGA_WALK_HELPER=helper)
             env["BGA_WALK_RELAY"] = json.dumps(
@@ -336,25 +347,28 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
                 }
             )
         spec = {
-            "argv": [
+            "argv": (direct or {}).get("argv")
+            or [
                 str(makes[version] / "make"),
                 "-f",
                 "in.mk",
                 "--no-print-directory",
                 f"-j{(direct or {}).get('width', 8)}",
             ],
+            "flags": (direct or {}).get("flags"),
             "env": env,
             "cwd": str(work),
             "vault": str(vault_path),
             "pair": (direct or {}).get("pair", version == "4.3"),
             "direct": bool(direct),
             "noproc": (direct or {}).get("noproc", False),
+            "noexec": (direct or {}).get("noexec"),
             **({"limit": 150} if direct else {}),
             "stderr": str(tmp_path / "stderr"),
             "site": site if whom == "make" else None,
             "kind": kind if whom == "make" else None,
             "kills": _timed(shape, whom, name),
-            "nofile": 761 if "761" in name else None,
+            "nofile": 761 if "761" in name else (direct or {}).get("nofile"),
         }
         with Sampler(vault) as sampler:
             result = minted_fault.drive(spec)
@@ -434,14 +448,12 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     assert whom is None or applied, f"{cell}: the fault never landed; sites {(relay or result)['sites']}"
     peak, ran, running = jobserver_peak.peak(log) if log.exists() else (0, [], 0)
     assert running == 0, f"{cell}: a job never ended"
-    ungated = whom == "relay" and site == ("write done", 0)  # UX-2040: make's own seed, one line, peak past the pool
-    assert (peak > POOL) if ungated else (peak <= POOL), (
+    closed = whom == "relay" and site == ("write done", 0)  # UX-1859: the gate fails closed, make on its own slot
+    assert (peak == 1) if closed else (peak <= POOL), (
         f"{cell}: J1, the jobs peaked at {peak} under a pool of {POOL}\n{err}"
     )
-    assert not ungated or err.count("bga: jsgate:") == 1, f"{cell}: the gate said {err}"
-    assert ungated or result["worst"] <= POOL, (
-        f"{cell}: J1, running + free reached {result['worst']} under {POOL}\n{err}"
-    )
+    assert not closed or err.count("runs on its own slot") == 1, f"{cell}: the gate said {err}"
+    assert result["worst"] <= POOL, f"{cell}: J1, running + free reached {result['worst']} under {POOL}\n{err}"
     lost = int(whom == "relay" and kind == "SIGKILL" and site[0] == "write ledger acquire")  # read, no row yet
     assert vault + open_rows == len(SEED) - lost, f"{cell}: J2, vault {vault} + open rows {open_rows}\n{err}"
     if not (whom == "relay" and kind in ("SIGKILL", "fsize")):
@@ -511,12 +523,13 @@ def test_a_pool_past_the_pipes_capacity_or_never_attached_counts_its_seed(
     open_rows = _open_rows(rows)
     assert (vault, open_rows) == (len(SEED), 0), f"{cell}: vault {vault}, open rows {open_rows}\n{err}"
     said = err.count("bga: jsgate:")
-    if (version, name, shape, direct) in FAILED:
-        assert said == direct.get("said", 1) and peak > POOL, (
-            f"{cell}: said {said}, peak {peak} (make's own seed is 8)\n{err}"
+    if (version, name, shape, direct) in FAILED:  # UX-1859: past identity the gate fails closed, make on its own slot
+        closed = direct.get("said", 1)
+        assert said == closed and (peak == 1 if closed else peak > POOL), (
+            f"{cell}: said {said}, peak {peak} (closed: make's own slot; the gate out: make's own seed of 8)\n{err}"
         )
         late = direct.get("token") == "late"  # a refusal is answered at once; only a late `r` costs the deadline
-        bound = ANSWER_S + LATE_S if late else ANSWER_S
+        bound = (ANSWER_S + LATE_S if late else ANSWER_S) + (jobs * 0.25 + SLACK_S if closed else 0)
         assert result["elapsed"] < bound, f"{cell}: make took {result['elapsed']:.2f} s, bound {bound}"
         assert direct.get("said", 1) or not rows, f"{cell}: a relay ran: {rows}"
     elif shape == "orphan":
@@ -848,3 +861,289 @@ def test_a_handler_that_closes_the_pool_inside_the_stop_closes_each_gate_fd_once
         twice += _closed_twice(result["events"])
     assert fired, "the handler never ran inside the gate's close: the cell holds nothing"
     assert not twice, f"gate fds closed twice: {twice} over 10 runs, {fired} with the handler inside the stop"
+
+
+#: UX-1859: `wrapped` - the `make` wrapper over the plain shape, the caller's args after `-f in.mk`: (name, args,
+#: the attach width plain make mints at). A make the probe proves gated is handed them whole, -jN kept.
+WRAPPED = [
+    ("-j8", ["-j8"], 8),
+    ("H4", ["-j4", "MAKEFLAGS=-j8"], 4),  # the option wins in plain make: J5' reads 4, a dropped -j4 reads 8
+    ("M5", ["--jobs=8", "MAKEFLAGS=-j1"], 8),
+    ("UX-1919 (b)", ["MAKEFLAGS+=-j8 $(E)"], 8),
+]
+WHOLE_ARGS = ["-f", "in.mk", "--no-print-directory"]
+#: the probe answers no, or never: (name, the cell's `direct` less argv and path, the row the relay path leaves)
+UNPROVED = [
+    ("no jsgate.so", {"preload": "gone"}, "acquire"),
+    ("a wrong-class jsgate.so", {"preload": (4, b"\x01")}, "acquire"),  # ELFCLASS32
+    ("a wrong-machine jsgate.so", {"preload": (18, (183).to_bytes(2, "little"))}, "acquire"),  # EM_AARCH64
+    ("EI_OSABI 0x61", {"preload": (7, b"\x61")}, "acquire"),
+    ("ET_EXEC", {"preload": (16, (2).to_bytes(2, "little"))}, "acquire"),
+    ("a noexec jsgate.so", {"preload": "noexec"}, "acquire"),
+    ("an AT_SECURE make", {"make": "setgid"}, "acquire"),
+    ("a launcher that strips LD_PRELOAD", {"make": "launcher"}, "acquire"),
+    ("no /proc", {"noproc": True, "pair": True}, "unavailable"),
+    ("BST_TRACE_JSGATE=off", {"env": {"BST_TRACE_JSGATE": "off"}}, "acquire"),
+    ("BGA_TOKEN unset", {"env": {"BGA_TOKEN": None}}, "no token helper"),  # the wrapper's own line, no relay
+    ("BGA_TOKEN not executable", {"env": {"BGA_TOKEN": "plain"}}, "no token helper"),
+    ("SIGKILL before the probe's g", {"probe": "before"}, "acquire"),
+    ("EMFILE at the probe's pipe2", {"token": "emfile"}, "acquire"),
+]
+LAUNCHER = r"""
+#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv)
+{
+    (void)argc;
+    unsetenv("LD_PRELOAD");
+    execv("/usr/bin/make", argv);
+    return 127;
+}
+"""
+#: a preload that SIGKILLs the probe before jsgate's constructor (listed after it, it runs first) or at its exit
+KILLER = r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+static int probed(void)
+{
+    char buf[256] = "";
+    FILE *f = fopen("/proc/self/cmdline", "r");
+    size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+    if (f)
+        fclose(f);
+    return n > strlen(buf) + 1 && !strcmp(buf + strlen(buf) + 1, "--bga-jsgate-probe");
+}
+#ifdef BEFORE
+__attribute__((constructor)) static void before(void)
+{
+    if (probed())
+        raise(SIGKILL);
+}
+#else
+void exit(int code)
+{
+    if (probed())
+        raise(SIGKILL);
+    ((void (*)(int))dlsym(RTLD_NEXT, "exit"))(code);
+    __builtin_unreachable();
+}
+#endif
+"""
+
+
+def _pin_runs(store):
+    """A pin's real binary runs here when its PT_INTERP does: then it is an ELF make of the walk's too."""
+    real = pathlib.Path(store) / "bin" / "make"
+    head = real.read_bytes()[:4096] if real.is_file() else b""
+    at = head.find(b"/nix/store/")
+    return at >= 0 and os.path.exists(head[at : head.index(b"\0", at)].decode())
+
+
+@pytest.fixture(scope="module")
+def elf_makes(tmp_path_factory):
+    """{label: a directory whose `make` is an ELF make}: the host's, and each pin whose loader is here."""
+    found = {"host": "/usr/bin/make"}
+    pins = (("4.2.1", MAKE_421), ("4.3", jobserver_peak.MAKE_43), ("4.4.1", compat_clients.PINS["make"][0]))
+    found.update({v: f"{s}/bin/make" for v, s in pins if _pin_runs(s)})
+    assert os.path.isfile(found["host"]), "no /usr/bin/make: the hand-off has no ELF make to run on"
+    dirs = {}
+    for label, real in found.items():
+        dirs[label] = tmp_path_factory.mktemp(f"elf-{label}")
+        (dirs[label] / "make").symlink_to(real)
+    return dirs
+
+
+def _built(tmp_path, name, source, *flags):
+    cc, reason = prebuilt.compiler()
+    assert cc, reason
+    (tmp_path / f"{name}.c").write_text(source)
+    out = tmp_path / name
+    built = subprocess.run([*cc, *flags, "-o", str(out), str(tmp_path / f"{name}.c")], capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    return str(out)
+
+
+def _wrapped_cell(tmp_path, makes, helper, preload, version, make_dir, args, **direct):
+    """The plain shape behind the `make` wrapper, untraced, to quiescence: J1, J2 and J3' held; (peak, rows, err)."""
+    argv = [str(jobserver_peak.WRAPPERS / "make"), *WHOLE_ARGS, *args]
+    if direct.get("env", {}).get("BGA_TOKEN") == "plain":
+        (tmp_path / "plain").write_text("#!/bin/sh\n")
+        direct["env"]["BGA_TOKEN"] = str(tmp_path / "plain")
+    direct = {"argv": argv, "path": [jobserver_peak.WRAPPERS, make_dir], "pair": version in ("4.2.1", "4.3"), **direct}
+    result, _, log, jobs, vault, rows, err = run_cell(
+        tmp_path, makes, helper, preload, "4.4.1", "plain", None, None, None, "ceiling", direct=direct
+    )
+    peak, ran, running = jobserver_peak.peak(log) if log.exists() else (0, [], 0)
+    cell = f"{version} {' '.join(args)[:60]}"
+    assert not (result["hung"] or result["watchdog"]), f"{cell}: never quiesced: {result['hung']}\n{err}"
+    assert "INTERNAL" not in err and result["rc"] == 0, f"{cell}: J3', rc {result['rc']}\n{err[-2000:]}"
+    assert (len(ran), running) == (jobs, 0), f"{cell}: J3', {len(ran)} of {jobs} jobs, {running} unended\n{err}"
+    assert peak <= POOL and result["worst"] <= POOL, f"{cell}: J1, peak {peak}, worst {result['worst']}\n{err}"
+    assert (vault, _open_rows(rows)) == (len(SEED), 0), f"{cell}: J2, vault {vault}, rows {_open_rows(rows)}\n{err}"
+    return peak, rows, err
+
+
+def _handed(tmp_path, label, name, width, rows, err):
+    """J5': one attach at plain make's width; the gated probe exits in jsgate's constructor, before any START."""
+    attached = [r["width"] for r in rows if r["event"] == "attached"]
+    assert attached == ([] if width is None else [width]), (
+        f"{label} {name}: J5', the attach width is plain make's {width}: {attached}\n{err}"
+    )
+    log = tmp_path / "plane2.log"
+    probes = [
+        ln for ln in (log.read_text(errors="replace").splitlines() if log.exists() else []) if "bga-jsgate-probe" in ln
+    ]
+    assert not probes, f"{label} {name}: the probe left trace lines: {probes[:2]}"
+
+
+@pytest.mark.parametrize("name, args, width", WRAPPED, ids=[c[0] for c in WRAPPED])
+def test_a_wrapped_make_the_probe_proves_gated_is_handed_its_own_width(
+    tmp_path, makes, helper, hook, gate, elf_makes, name, args, width
+):
+    """The host's ELF make and each `#!` pin (its make, not its shell, answers the probe)."""
+    for label, make_dir in [*elf_makes.items(), *((f"{v} pin", makes[v]) for v in ("4.2.1", "4.3", "4.4.1"))]:
+        run = tmp_path / label.replace(" ", "-")
+        run.mkdir()
+        preload = f"{hook} {gate}" if label == "host" else gate
+        _, rows, err = _wrapped_cell(run, makes, helper, preload, label.split()[0], make_dir, args)
+        pooled = label == "4.2.1 pin" and name == "UX-1919 (b)"  # 4.2.1 keeps an assignment's -jN in the pool
+        _handed(run, label, name, None if pooled else width, rows, err)
+
+
+@pytest.mark.parametrize(
+    "name, direct",
+    [
+        ("a stray BGA_JSGATE_PROBE in the caller's env", {"env": {"BGA_JSGATE_PROBE": "1:1"}}),
+        ("SIGKILL after the probe's g", {"probe": "after"}),
+        ("RLIMIT_NOFILE 512: the probe's fd below 900", {"nofile": 512}),
+    ],
+)
+def test_a_probe_that_said_g_hands_off_whatever_follows(tmp_path, makes, helper, hook, gate, elf_makes, name, direct):
+    preload = f"{hook} {gate}"
+    if direct.pop("probe", None):
+        preload = f"{hook} {_built(tmp_path, 'killer.so', KILLER, '-shared', '-fPIC', '-ldl')} {gate}"
+    _, rows, err = _wrapped_cell(tmp_path, makes, helper, preload, "host", elf_makes["host"], ["-j8"], **direct)
+    _handed(tmp_path, "host", name, 8, rows, err)
+
+
+def _unproved(tmp_path, gate, cell):
+    """The cell's preload and make dir for one UNPROVED row; a skip where the host cannot build it."""
+    preload, make_dir = gate, None
+    kind = cell.pop("preload", None)
+    if kind == "gone":
+        preload = str(tmp_path / "gone" / "jsgate.so")
+    elif kind == "noexec":
+        refused = subprocess.run(["unshare", *(["-Urm"] if os.geteuid() else ["-m"]), "true"], capture_output=True)
+        if refused.returncode:
+            pytest.skip("this host refuses an unprivileged user namespace (unshare -Urm)")
+        (tmp_path / "noexec").mkdir()
+        cell["noexec"] = [str(tmp_path / "noexec"), gate]
+        preload = str(tmp_path / "noexec" / "jsgate.so")
+    elif kind:
+        at, value = kind
+        data = bytearray(pathlib.Path(gate).read_bytes())
+        data[at : at + len(value)] = value
+        (tmp_path / "patched").mkdir()
+        (tmp_path / "patched" / "jsgate.so").write_bytes(data)
+        preload = str(tmp_path / "patched" / "jsgate.so")
+    if cell.pop("probe", None):  # listed after jsgate.so, its constructor runs first
+        killer = _built(tmp_path, "killer.so", "#define BEFORE\n" + KILLER, "-shared", "-fPIC", "-ldl")
+        preload = f"{gate} {killer}"
+    made = cell.pop("make", None)
+    if made:
+        make_dir = tmp_path / "made"
+        make_dir.mkdir()
+    if made == "launcher":
+        os.rename(_built(tmp_path, "launcher", LAUNCHER), make_dir / "make")
+    elif made == "setgid":  # egid 1 beside a real gid of 0: ld.so runs it AT_SECURE and skips a preload by path
+        if os.geteuid():
+            pytest.skip("chown to a second uid needs root")
+        shutil.copy("/usr/bin/make", make_dir / "make")
+        os.chown(make_dir / "make", 0, 1)
+        os.chmod(make_dir / "make", 0o2755)
+    return preload, make_dir
+
+
+@pytest.mark.parametrize("name, cell, kind", UNPROVED, ids=[c[0] for c in UNPROVED])
+def test_a_make_the_probe_cannot_prove_gated_relays_and_is_held(
+    tmp_path, makes, helper, hook, gate, elf_makes, name, cell, kind
+):
+    preload, make_dir = _unproved(tmp_path, gate, cell)
+    peak, rows, err = _wrapped_cell(
+        tmp_path, makes, helper, f"{hook} {preload}", "host", make_dir or elf_makes["host"], ["-j8"], **cell
+    )
+    events = {r["event"] for r in rows}
+    relayed = kind in events or (" " in kind and kind in err)
+    assert relayed and "attached" not in events, f"{name}: relayed as on base, not handed off: {rows}\n{err}"
+    assert "forced in submake" not in err, f"{name}: make was handed its -j8\n{err}"
+
+
+def test_a_wrapped_make_whose_relay_answers_late_runs_on_its_own_slot(tmp_path, makes, helper, hook, gate, elf_makes):
+    """Handed off, its gate's relay late past ANSWER_S: the gate fails closed, make at 1 job, the books whole."""
+    direct = {"token": "slow"}
+    peak, rows, err = _wrapped_cell(
+        tmp_path, makes, helper, f"{hook} {gate}", "host", elf_makes["host"], ["-j8"], **direct
+    )
+    said = err.count("bga: jsgate: the gate cannot start; make ")
+    assert (peak, said) == (1, 1) and "forced in submake" in err, f"peak {peak}, said {said}\n{err}"
+
+
+@pytest.mark.parametrize("path", ["hand-off", "relay"])
+def test_a_wrapped_argv_of_six_tenths_of_arg_max_runs(tmp_path, makes, helper, hook, gate, elf_makes, path):
+    """The caller's argv crosses one exec at a time: 0.6 x SC_ARG_MAX of goals, both paths, rc 0."""
+    word = 200
+    goals = [f"x{i:06d}" + "y" * (word - 7) for i in range(int(os.sysconf("SC_ARG_MAX") * 0.6) // (word + 1))]
+    (tmp_path / "argv.mk").write_text("x%: ; @:\n")
+    direct = {"env": {"BST_TRACE_JSGATE": "off"}} if path == "relay" else {}
+    args = ["-j8", "-f", "../argv.mk", "all", *goals]
+    _, rows, err = _wrapped_cell(tmp_path, makes, helper, f"{hook} {gate}", "host", elf_makes["host"], args, **direct)
+    attached = [r for r in rows if r["event"] == "attached"]
+    assert bool(attached) == (path == "hand-off"), f"{path}: {attached}\n{err[-500:]}"
+
+
+def test_a_width_past_the_relays_cap_relays_and_is_never_handed_off(tmp_path, makes, helper, hook, gate, elf_makes):
+    _, rows, err = _wrapped_cell(tmp_path, makes, helper, f"{hook} {gate}", "host", elf_makes["host"], ["-j1000000"])
+    widths = {r["width"] for r in rows if r["event"] == "acquire"}
+    assert widths == {999999} and "attached" not in {r["event"] for r in rows}, f"{rows}\n{err}"
+
+
+@pytest.mark.parametrize(
+    "name, var, argv, rc",
+    [  # this process is make's parent: make's own argv, a probe's argv beside another pid, or a read-only FIFO
+        ("the parent's pid on a plain make", "1:{pid}", ["-f", "in.mk", "all"], 0),
+        ("another pid on a probe's argv", "1:1", ["--bga-jsgate-probe"], 2),
+        ("a read-only FIFO", "0:{pid}", ["--bga-jsgate-probe"], 2),
+    ],
+)
+def test_a_forged_probe_variable_is_never_answered(tmp_path, helper, gate, name, var, argv, rc):
+    """make's stdout and stdin are pipes of this process, the variable naming one: rc and output are plain make's."""
+    (tmp_path / "in.mk").write_text("all: ; @echo ran\n")
+    os.mkfifo(tmp_path / "vault")
+    vault = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
+    os.write(vault, SEED)
+    env = jobserver_peak.clean_env([])
+    env.update(MAKEFLAGS=f" --jobserver-auth=fifo:{tmp_path / 'vault'}", BGA_TOKEN=helper, LD_PRELOAD=gate)
+    env["BGA_JSGATE_PROBE"] = var.format(pid=os.getpid())
+    try:
+        proc = subprocess.run(
+            ["/usr/bin/make", *argv], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60,
+            stdin=subprocess.PIPE,
+        )  # fmt: skip
+    finally:
+        os.close(vault)
+    assert (proc.returncode, proc.stdout) == (rc, "ran\n" if rc == 0 else ""), f"{name}: {proc}"
+
+
+@pytest.mark.parametrize("auth, token, verdict", [(True, True, 0), (False, True, 1), (True, False, 1)])
+def test_the_gate_verb_says_yes_only_where_jsgate_would_act(tmp_path, helper, gate, auth, token, verdict):
+    os.mkfifo(tmp_path / "vault")
+    env = jobserver_peak.clean_env([])
+    env.update(LD_PRELOAD=gate, MAKEFLAGS=f" --jobserver-auth=fifo:{tmp_path / 'vault'}" if auth else " -j4")
+    env.pop("BGA_TOKEN", None)
+    if token:
+        env["BGA_TOKEN"] = helper
+    proc = subprocess.run([helper, "gate", "make", "--", "/usr/bin/make"], env=env, capture_output=True, timeout=30)
+    assert proc.returncode == verdict, proc.stderr

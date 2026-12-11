@@ -309,18 +309,18 @@ def _first_start(log):
 
 @pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
 @pytest.mark.parametrize("relay", UNANSWERED)
-def test_a_relay_that_does_not_answer_r_lets_the_seed_through_with_one_line(
+def test_a_relay_that_does_not_answer_r_leaves_make_on_its_own_slot_with_one_line(
     tmp_path, makes, helper, gate, version, relay
 ):
-    """UX-1926: no `r` within ANSWER_MS of the spawn, whether the relay exits, refuses, or is held: the seed goes
-    through, one line names the ungated make, and no `attached` row names it."""
+    """UX-1926, UX-1859: no `r` within ANSWER_MS of the spawn, whether the relay exits, refuses, or is held: the gate
+    fails closed - the seed swallowed, make on its own slot - one line names the make, and no `attached` row."""
     token, extra = ("/bin/false", {}) if relay == "/bin/false" else _stand_in(tmp_path, helper, relay)
     ledger, stamp = tmp_path / "ledger.jsonl", tmp_path / "t0"
     extra.update(BST_TRACE_JOBSERVER_LEDGER=str(ledger))
     top = f"T0 := $(shell date +%s.%N > {stamp})\n"  # parsed before the seed
     rc, peak, ran, err = _cell(tmp_path, makes(version), token, gate, "-j8", top, extra=extra)
-    assert (rc, ran) == (0, 12) and peak > 1, f"{relay}: rc {rc}, {ran} jobs, peak {peak}\n{err}"
-    assert err.count("this make runs ungated") == 1, f"{relay}: {err}"
+    assert (rc, ran, peak) == (0, 12, 1), f"{relay}: rc {rc}, {ran} jobs, peak {peak}\n{err}"
+    assert err.count("runs on its own slot") == 1, f"{relay}: {err}"
     rows = ledger.read_text().splitlines() if ledger.exists() else []
     assert not [row for row in rows if '"attached"' in row], f"{relay}: an ungated make was named {rows}"
     spawn = _first_start(tmp_path / "gated" / "jobs.log") - float(stamp.read_text())
@@ -495,12 +495,12 @@ def _unshares():
 
 @pytest.mark.skipif(not _unshares(), reason="this host refuses an unprivileged user namespace (unshare -Urm)")
 @pytest.mark.parametrize("version", ["4.3", "4.4.1"])
-def test_a_relay_that_cannot_attach_without_proc_lets_the_seed_through(tmp_path, makes, helper, gate, version):
-    """UX-1926 (the breaker on UX-1856): with /proc unmounted the relay cannot attach make's pool and exits before
-    its `r`: make's seed goes through with one line, where the gate once kept it (peak 1, `INTERNAL`)."""
+def test_a_relay_that_cannot_attach_without_proc_leaves_make_on_its_own_slot(tmp_path, makes, helper, gate, version):
+    """UX-1926, UX-1859: with /proc unmounted the relay cannot attach make's pool and exits before its `r`: the gate
+    fails closed with one line, make on its own slot (peak 1) and no `INTERNAL`."""
     rc, peak, ran, err, _, _ = _vaulted(tmp_path, makes(version), version, helper, gate, "-j8", {}, noproc=True)
-    assert (rc, ran) == (0, 12) and peak > 1, f"rc {rc}, {ran} jobs, peak {peak}\n{err}"
-    assert err.count("this make runs ungated") == 1, err
+    assert (rc, ran, peak) == (0, 12, 1), f"rc {rc}, {ran} jobs, peak {peak}\n{err}"
+    assert err.count("runs on its own slot") == 1, err
     _no_internal(err)
 
 
@@ -828,5 +828,5 @@ def test_a_gate_that_cannot_start_says_so_and_holds_nothing(tmp_path, makes, hel
         preexec_fn=_limit(limit),
     )
     assert (proc.returncode, _peak(log)[1]) == (0, 12), proc.stderr
-    assert proc.stderr.count("this make runs ungated") == 1, f"{cell}: {proc.stderr}"
+    assert proc.stderr.count("runs on its own slot") == 1, f"{cell}: {proc.stderr}"
     _no_internal(proc.stderr)

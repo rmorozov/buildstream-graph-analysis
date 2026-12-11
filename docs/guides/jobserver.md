@@ -179,6 +179,13 @@ A recipe's `make -j8` (or `$(MAKE) -j8`) under the pool would otherwise leave it
 | `widen` | the `-jN` dropped: make joins the pool uncapped | a `-jN` known to be a habit |
 | `off` | the `-jN` stands: a pool of its own beside ours | comparing against the unwrapped build |
 
+Under `ceiling` and `adaptive` a make the gate's probe proves gated (`bga-token gate`, one `make
+--bga-jsgate-probe` answered by `jsgate.so` itself) is handed its own argv instead, `-jN` and every MAKEFLAGS
+assignment as written, and the gate feeds the pool it mints from ours (`UX-1859`); it prints `-jN forced in submake:
+resetting jobserver mode.` (4.2.1: `disabling jobserver mode.`), as plain make does under any inherited jobserver. A
+make the probe cannot prove (no `jsgate.so` ld.so loads, a static or launcher make, no `/proc`) is relayed. A handed-off
+make whose gate cannot start its relay says `bga: jsgate: the gate cannot start; make PID runs on its own slot` and
+runs one job at a time inside the pool, never ungated.
 `-j1` stays a pin and a bare `-j` joins the pool uncapped, under every policy but `off`. With no `$BGA_TOKEN`,
 or a relay that cannot build its pipe (`/proc` unmounted), the `-jN` is dropped as under `widen` and stderr says
 the ceiling was not applied (`UX-1560`); `MAKE` is exported so `$(MAKE)` comes back through the wrapper. With no

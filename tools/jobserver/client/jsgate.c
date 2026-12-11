@@ -7,7 +7,7 @@
  * write(w, "+", 1) to it while make holds no token it read from it is swallowed. A return needs a prior read.
  * Attach: the first swallowed byte double-forks `$BGA_TOKEN relay --attach W,W --ctl C --done D --life L`, its first
  * fork with no exit signal so make never sees a child; MAKEFLAGS names the reopened auth as the vault. The relay answers
- * `r` on done within ANSWER_MS of the socketpair, or the seed goes through ungated with one line. Each swallowed byte
+ * `r` on done within ANSWER_MS of the socketpair, or make runs on its own slot, one line. Each swallowed byte
  * is one `+` on ctl, never waited on: one unsent is owed. After `r` the gate never ungates: a relay gone (a failed
  * send, done hung up before a pool read) is said once, its copies drained, and make's returns swallowed.
  * Stop: make's close(w) closes its L (every process make forks holds one), sends every owed `+`, then a stop byte,
@@ -21,7 +21,7 @@
  * make stops on `fifo:` as before. No gate fd ever takes a number the auth names: make may close it, or re-exec on it.
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
  * Name (UX-1856): the relay alone gets BGA_JSGATE_MAKE=pid:start:t[:r,w], this image as the hook's START binds it.
- */
+ * Probe (UX-1859): `make --bga-jsgate-probe` under BGA_JSGATE_PROBE=fd:ppid writes `g` (gated GNU make) or `n`, exits. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
@@ -137,8 +137,12 @@ static void ungated(void)
     static const char line[] = "bga: jsgate: the gate cannot start; this make runs ungated\n";
     static const char pair[] = "bga: jsgate: no fd for the pair; this make keeps its fifo: auth\n";
     static int said[2];
+    char own[96]; /* UX-1859: past identity the gate fails closed */
+    int n = snprintf(own, sizeof own, "bga: jsgate: the gate cannot start; make %d runs on its own slot\n", (int)getpid());
     if (!said[g_pairing]++)
-        (void)(g_pairing ? r_write(2, pair, sizeof pair - 1) : r_write(2, line, sizeof line - 1));
+        (void)(g_pairing ? r_write(2, pair, sizeof pair - 1)
+               : g_on    ? r_write(2, own, (size_t)n)
+                         : r_write(2, line, sizeof line - 1));
 }
 
 /* `fd` moved to 900 or above, O_CLOEXEC; when no fd there is free, to 64 below the soft limit (never below 10). */
@@ -420,13 +424,43 @@ static void stamp(void)
     errno = saved;
 }
 
+static void jsgate_body(int argc);
+
+/* UX-1859: the prober's own child, by ppid, argv and a write-only FIFO, gets `g` when this image is a gated GNU make. */
+static void probe(int argc, char **argv, const char *var)
+{
+    long long fd = number(&var, ':'), pid = fd < 0 ? -1 : number(&var, 0); /* strtol is 2.38's __isoc23 here */
+    struct stat st;
+    int image = 0;
+    if (argc != 2 || strcmp(argv[1], "--bga-jsgate-probe") || getppid() != pid || fd < 0 || fd > INT_MAX ||
+        fstat((int)fd, &st) || !S_ISFIFO(st.st_mode) || (fcntl((int)fd, F_GETFL) & O_ACCMODE) != O_WRONLY)
+        return;
+    dl_iterate_phdr(image_scan, &image);
+    char c = g_on && (image & 3) == 3 ? 'g' : 'n';
+    r_write((int)fd, &c, 1);
+    exit(0);
+}
+
 __attribute__((constructor)) static void jsgate_init(int argc, char **argv, char **envp)
+{
+    const char *name = program_invocation_short_name, *var = getenv("BGA_JSGATE_PROBE");
+    char mine[64] = "";
+    int made = name && (!strcmp(name, "make") || !strcmp(name, "gmake"));
+    (void)envp;
+    if (made && var) { /* a `#!` pin's shell passes it on to its make */
+        snprintf(mine, sizeof mine, "%s", var);
+        unsetenv("BGA_JSGATE_PROBE");
+    }
+    jsgate_body(argc);
+    if (*mine)
+        probe(argc, argv, mine);
+}
+
+static void jsgate_body(int argc)
 {
     char auth[AUTH_MAX];
     const char *name = program_invocation_short_name, *token = getenv("BGA_TOKEN");
     int image = -1;
-    (void)argv;
-    (void)envp;
     resolve();
     if (!name || (strcmp(name, "make") && strcmp(name, "gmake")))
         return;
@@ -698,16 +732,15 @@ static void flush_owed(int ctl, int pool)
     }
 }
 
-static ssize_t swallow(int fd, const void *buf)
+static ssize_t swallow(int fd)
 {
     if (!g_frozen) {
         g_frozen = 1;
         g_w = fd;
         sigprocmask(SIG_BLOCK, NULL, &g_start);
-        if (spawn(fd) != 0) {
+        if (spawn(fd) != 0) { /* UX-1859: fail closed - the seed swallowed, the stop still armed: make's own slot */
             ungated();
-            g_on = 0;
-            return r_write(fd, buf, 1);
+            g_dead = 1;
         }
     }
     g_seeded++;
@@ -731,7 +764,7 @@ ssize_t write(int fd, const void *buf, size_t n)
             return k;
         }
         if (*(const char *)buf == '+' && getpid() == g_pid)
-            return swallow(fd, buf);
+            return swallow(fd);
     }
     return r_write(fd, buf, n);
 }
@@ -930,7 +963,7 @@ int close(int fd)
         (fd == g_life && take(&g_life) != fd))
         return 0; /* stop took it first and closes it */
     if (g_on && (fd == g_w || fd == g_r)) {
-        if (g_frozen && fd == g_w && g_ctl >= 0)
+        if (g_frozen && fd == g_w && (g_ctl >= 0 || g_dead))
             stop(fd);
         if (fd == g_r) /* its number may next be a file's; the pool is matched by inode */
             g_r = -1;

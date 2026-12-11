@@ -110,7 +110,7 @@
     "tools/bst_baseline_set.py": {"duplicate_blocks": 1, "file_lines": 684, "longest_function": 155},
     "tools/bst_cache_logs.py": {"duplicate_blocks": 0, "file_lines": 1695, "longest_function": 219},
     "tools/bst_checkout_cost.py": {"duplicate_blocks": 1, "file_lines": 246, "longest_function": 44},
-    "tools/bst_extract_run.py": {"duplicate_blocks": 8, "file_lines": 1304, "longest_function": 398},
+    "tools/bst_extract_run.py": {"duplicate_blocks": 8, "file_lines": 1305, "longest_function": 398},
     "tools/bst_log_to_chrome_trace.py": {"duplicate_blocks": 0, "file_lines": 946, "longest_function": 133},
     "tools/bst_native_build_tracer.py": {"duplicate_blocks": 5, "file_lines": 12378, "longest_function": 638},
     "tools/bst_rebuild_set.py": {"duplicate_blocks": 0, "file_lines": 148, "longest_function": 35},

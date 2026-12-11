@@ -55,6 +55,7 @@ NOT_THE_BIND = {
     ("tools/jobserver/_io.py", "read_mem_available_bytes", "path"): KERNEL,
     ("tools/jobserver/_io.py", "read_psi_some_avg10", "path"): KERNEL,
     ("tools/jobserver/audit.py", "_is_zombie", "f'/proc/{pid}/stat'"): KERNEL,
+    ("tools/jobserver/audit.py", "_vouched", "f'/proc/{pid}/stat'"): KERNEL,
     ("tools/jobserver/audit.py", "_start_time", "f'{proc}/{pid}/stat'"): KERNEL,
     ("tools/jobserver/audit.py", "_boottime_ticks", "'/proc/self/timens_offsets'"): KERNEL,
     ("tools/jobserver/controller.py", "__init__", "ledger_path"): "truncated as the pool is made: " + BEFORE,

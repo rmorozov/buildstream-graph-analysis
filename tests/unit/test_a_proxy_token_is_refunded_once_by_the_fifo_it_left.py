@@ -478,6 +478,22 @@ def test_a_zero_token_hold_ahead_of_a_vault_hold_blocks_nothing(make_rig, case):
     assert _settled(rig) == (rig.pool, 0, 0)
 
 
+@pytest.mark.parametrize("case", ["running", "exited"])
+def test_a_trailing_zero_token_hold_closes_with_the_run_before_it(make_rig, case):
+    """A zero-token hold with no run after it rides the one before: one audit closes both."""
+    rig = make_rig()
+    rig.broker.note_running("e", 3)
+    rig.broker.tick()
+    holder = rig.sleeper()
+    rig.take(rig.vault, holder.pid)
+    rig.take(rig.proxy["e"], holder.pid, n=0)
+    if case == "exited":
+        rig.broker.note_done("e")
+    rig.reap(holder)
+    rig.broker._audit_wrapper_leaks({})
+    assert _open_sets(rig) == ([], [], 0)
+
+
 def test_the_unpaid_rest_of_a_partial_refund_stays_the_oldest_hold(make_rig, monkeypatch):
     monkeypatch.setattr(_io, "_PUT_WAIT_S", 0.05)
     rig = make_rig(pool=12000)

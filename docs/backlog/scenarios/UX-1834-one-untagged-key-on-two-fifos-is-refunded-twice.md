@@ -101,15 +101,16 @@ $ python3 -m pytest -n 2 -q <141 touching files + the review replays>
 4825 passed, 5 skipped
 ```
 
-Guard: 12 cells in the guard file (8 mixed/restart, 1 + 2 zero-token, 1 residual).
+Guard: 14 cells in the guard file (8 mixed/restart, 1 + 2 + 2 zero-token, 1 residual).
 
-### Mutations verified red and reverted (3)
+### Mutations verified red and reverted (4)
 
 | # | mutation | reddened |
 |---|---|---|
 | A1 | one run per scope (`_runs` returns the scope whole) | all 8 mixed/restart cells, `zero_token` x3, `unpaid_rest`, `foreign_run[reuse]`: 16 failed, 19 passed |
 | A2 | a zero-token hold as its own run (`if False:` for `if not hold[1]`) | `zero_token_hold_is_closed_with_the_run`, `..blocks_nothing[running]`: 2 failed, 33 passed |
 | A3 | the unpaid rest re-added behind (`oldest=True` dropped) | `test_the_unpaid_rest_of_a_partial_refund_stays_the_oldest_hold` (fresh tail [(2, 1)] vs broker []): 1 failed, 34 passed |
+| A4 | the trailing zero rides nothing (`runs[-1][1].extend(zeros)` -> `pass`) | `..trailing_zero_token_hold_closes_with_the_run_before_it` x2 (one audit: broker [2], fresh [2], summarize 0): 2 failed, 35 passed |
 
 On `7f9703678`'s tools the 12 cells read 8 failed, 4 passed (proxy-first nodec x2 and `blocks_nothing` x2 already held). `..blocks_nothing[exited]` stays green under A2: no mutation of mine reddens it.
 

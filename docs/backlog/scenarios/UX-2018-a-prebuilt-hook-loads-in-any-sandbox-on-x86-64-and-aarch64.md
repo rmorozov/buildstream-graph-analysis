@@ -23,8 +23,26 @@ gcc -shared -fPIC -O2 -nostdlib -o hook_nolibc.so hook.c -lgcc   no NEEDED, no s
 LD_PRELOAD=hook_*.so sh -c 'cat /etc/hostname'   both rc 0, 2 START rows each
 ```
 
-Unread: musl (no docker daemon in the session), and glibc before 2.34, where `dlsym` lives in `libdl.so.2`, not
-`libc.so.6`. A preload with no `NEEDED` may not find it there.
+Then on GitHub runners, three runs of `probes/hook-libc/probe.sh` in `bst-perf-tools/bga-bench` (branch
+`claude/project-thread-g031tw`; runs 48746118130, 48746982529, 48747872184; x86_64 native, arm64 under QEMU). Each
+cell `LD_PRELOAD`s one variant into a container running `sh -c 'cat ...; ls /'` and counts the hook's rows:
+
+```text
+variant (built in)                    musl 1.1/1.2   glibc 2.17  2.28  2.31  2.35  2.39
+std, manylinux2014 (today's prebuilt)  127            ok          ok    ok    ok    ok
+std, musl (today's musllinux)          ok             127         127   127   127   127
+std, ubuntu 24.04                      127            127         127   127   127   ok    (GLIBC_2.34+)
+nolibc, ubuntu 24.04 headers           127            127         127   127   127   ok    (__isoc23_strtol)
+nolibc, musl headers                   ok             127         127   127   ok    ok    (fstat < 2.33)
+nolibc, manylinux2014                  ok             dlsym       dlsym dlsym ok    ok
+nolibc, manylinux2014, preload
+  "libdl.so.2 hook.so"                 ok             ok          ok    ok    ok    ok    (START 3, END 2 or 3)
+```
+
+arm64 is the same, except that the nolibc manylinux2014 build needs `-mno-outline-atomics`: aarch64 libgcc's
+outline atomics call `__getauxval`, which musl does not export (rc 127 without the flag, ok with it). musl skips a
+missing `libdl.so.2` in `LD_PRELOAD` silently, and every glibc has one, so one preload list serves all seven. The
+probe ran trivial processes only: threads, fork, vfork and the repository's own hook guards were not run under it.
 
 ## Decomposition
 
@@ -44,10 +62,10 @@ track: judgement — two routes, measured before choosing:
 
 ## Required Fix
 
-A Decision naming the route with its measurements: B's load matrix above (does a `NEEDED`-free hook resolve
-`dlsym` on glibc 2.17 and musl, and in a static process), and A's build time and artifacts per architecture. Then
-the prebuilt wheel for x86_64 and aarch64 whose preloads load in every sandbox libc the matrix names, built in CI and
-attached to a release.
+Route B, built with A's tooling, unless the hook guards red under it: `hook.so` and `jsgate.so` built `-nostdlib`
+against manylinux2014's glibc 2.17 headers (`-mno-outline-atomics` on aarch64), one per architecture, preloaded as
+`libdl.so.2 <hook>` by the shim. The wheel tag stops naming the host's libc. cibuildwheel (or the same containers)
+builds x86_64 and aarch64 in CI and attaches the wheels to a release; `prebuilt-portable` becomes its load matrix.
 
 ## Out of Scope
 

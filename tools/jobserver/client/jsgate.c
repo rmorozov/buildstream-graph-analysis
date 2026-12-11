@@ -10,8 +10,8 @@
  * `r` on done within ANSWER_MS of the socketpair, or the seed goes through ungated with one line. Each swallowed byte
  * is one `+` on ctl, never waited on: one unsent is owed. After `r` the gate never ungates: a relay gone (a failed
  * send, done hung up before a pool read) is said once, its copies drained, and make's returns swallowed.
- * Stop: make's close(w) sends a stop byte and waits at most ANSWER_MS for done to reach EOF (the relay has read its
- * copies back), saying a relay that did not answer. From then on make's reads of its pool, by inode in its own pid,
+ * Stop: make's close(w) sends every owed `+`, then a stop byte, and waits for done to reach EOF (the relay has read
+ * its copies back) through at most ANSWER_MS of the relay's silence, saying a relay that did not answer. From then on make's reads of its pool, by inode in its own pid,
  * answer `+` up to its seed and then EOF: its exit count is the gate's, whatever the relay does.
  * Pair (UX-1856, UX-1799's residual): a make whose main object holds "GNU Make" and "jobserver-auth" but no
  * "jobserver-style" (4.2-4.3) and whose own argv, read whole from /proc/self/cmdline, sets no width by make 4.4.1's
@@ -48,7 +48,8 @@
 #define AUTH_MAX 4096
 #define MARK "BGA_JSGATE_VAULT"
 #define ARGS_MAX (128 * 1024)
-#define ANSWER_MS 1000 /* every wait on the relay: its `r`, and its answer to the stop */
+#define TICK_MS 10 /* how often the stop wait looks for the relay's progress */
+#define ANSWER_MS 1000 /* every wait on the relay: its `r`, and its silence inside the stop */
 
 static ssize_t (*r_write)(int, const void *, size_t);
 static ssize_t (*r_read)(int, void *, size_t);
@@ -831,6 +832,21 @@ static void say_unanswered(void)
     r_write(2, line, (size_t)len + sizeof tail - 1);
 }
 
+/* What waits on the relay: `+` still owed, bytes unread on ctl, copies idle in make's pool. Any change is the relay
+ * working: a read of ctl the flush refills at once still moves the owed count. */
+static int backlog(int ctl, int w, long *was)
+{
+    int out = 0, idle = 0;
+    if (ctl >= 0)
+        ioctl(ctl, TIOCOUTQ, &out);
+    ioctl(w, FIONREAD, &idle);
+    int moved = was[0] != g_owed || was[1] != out || was[2] != idle;
+    was[0] = g_owed;
+    was[1] = out;
+    was[2] = idle;
+    return moved;
+}
+
 static void stop(int w)
 {
     char c;
@@ -841,29 +857,43 @@ static void stop(int w)
     /* 4.4.1's handler closes the pool with children still reading it: the relay ends on ctl EOF, and make dies by
      * its signal; setenv is not async-signal-safe there either */
     int fatal = dying();
-    if (!fatal)
-        flush_owed(g_ctl, w);
     int ctl = take(&g_ctl), done = take(&g_done);
     if (fatal && ctl >= 0) {
         r_close(ctl);
         ctl = -1;
     }
-    if (!fatal && !g_dead && hung_up(done))
-        died(w);
-    if (!fatal && !g_dead && send(ctl, ".", 1, MSG_NOSIGNAL | MSG_DONTWAIT) < 0 &&
-        (errno == EPIPE || errno == ECONNRESET))
-        died(w);
-    int answered = g_dead || done < 0;
+    /* every owed `+` goes before the `.`; ANSWER_MS bounds the relay's silence, restarting on each sign of progress
+     * (ctl drained, its copies read back), never the stop's total: a wide pool's answer is long, a stalled one quiet */
+    int sent = fatal || g_dead || ctl < 0, answered = g_dead || done < 0;
+    long seen[3] = {-1, -1, -1};
+    backlog(ctl, w, seen);
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    while (!answered) { /* the look comes before the clock: an answer there is read, however late make looks */
+    while (!answered) {
+        if (!sent) {
+            flush_owed(ctl, w);
+            ssize_t dot = g_dead || g_owed ? 0 : send(ctl, ".", 1, MSG_NOSIGNAL | MSG_DONTWAIT);
+            if (dot < 0 && (errno == EPIPE || errno == ECONNRESET))
+                died(w);
+            sent = dot == 1;
+            if (g_dead)
+                break;
+        }
+        if (backlog(ctl, w, seen))
+            clock_gettime(CLOCK_MONOTONIC, &t0);
         long left = ANSWER_MS - ms_since(&t0);
-        struct pollfd p = {done, POLLIN, 0};
-        int ready = poll(&p, 1, left > 0 ? (int)left : 0);
-        if (ready > 0 && ((k = r_read(done, &c, 1)) == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)))
+        struct pollfd p[2] = {{done, POLLIN, 0}, {sent ? -1 : ctl, POLLOUT, 0}};
+        int ready = poll(p, 2, left <= 0 ? 0 : left < TICK_MS ? (int)left : TICK_MS);
+        k = ready > 0 && p[0].revents ? r_read(done, &c, 1) : 1;
+        if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)) {
+            if (!sent)
+                died(w); /* done shut before our `.`: the relay is gone, not answering */
             answered = 1;
-        else if (ready == 0 || (ready < 0 && errno != EINTR))
-            break;
+        } else if ((ready == 0 && left <= 0) || (ready < 0 && errno != EINTR)) {
+            break; /* the look comes before the clock: an answer there is read, however late make looks */
+        }
     }
+    if (g_dead)
+        answered = 1;
     if (!answered)
         say_unanswered();
     g_armed = 1;

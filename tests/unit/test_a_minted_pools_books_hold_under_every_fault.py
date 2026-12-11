@@ -371,7 +371,8 @@ def test_a_pool_past_the_pipes_capacity_or_never_attached_counts_its_seed(
     else:
         attached = [r for r in rows if r["event"] == "attached"]
         assert said == 0 and peak <= POOL, f"{cell}: said {said}, peak {peak}\n{err}"
-        assert [r["width"] > 65536 for r in attached] == [True], f"{cell}: the relay's width: {attached}"
+        full = min(direct["width"], 999999)  # token.c: 1 + make's N-1 seed bytes, capped at CAP_MAX
+        assert [r["width"] for r in attached] == [full], f"{cell}: the relay's width, a full seed {full}: {attached}"
 
 
 @pytest.mark.parametrize("vault", ["booked", "reopen failed", "a name not the gate's", "no `+` read"])

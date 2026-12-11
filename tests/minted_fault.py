@@ -103,15 +103,50 @@ def _matches(site, label, seen):
     return seen[name] - 1 == nth
 
 
+def queued():
+    """UX-2002: {tid: seconds it has waited on a run queue} (schedstat's second field) for every thread of this
+    driver's tree, the relay included: the subreaper adopts it from its double fork."""
+    waits, todo = {}, [os.getpid()]
+    while todo:
+        pid = todo.pop()
+        try:
+            tids = os.listdir(f"/proc/{pid}/task")
+        except OSError:
+            continue
+        for tid in tids:
+            try:
+                with open(f"/proc/{pid}/task/{tid}/schedstat") as stat:
+                    waits[tid] = int(stat.read().split()[1]) / 1e9
+                with open(f"/proc/{pid}/task/{tid}/children") as kids:
+                    todo += [int(kid) for kid in kids.read().split()]
+            except (OSError, ValueError, IndexError):
+                continue
+    return waits
+
+
+def own_queued(pid):
+    """`pid`'s own run-queue seconds, or None once it is reaped."""
+    try:
+        with open(f"/proc/{pid}/schedstat") as stat:
+            return int(stat.read().split()[1]) / 1e9
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def share(before, after):
+    """The run-queue seconds `after` adds over `before`, thread by thread (a thread new since counts from 0)."""
+    return sum(wait - before.get(tid, 0.0) for tid, wait in after.items())
+
+
 def trace(pid, labels, site=None, kind=None, keep=(), out=None):
     """Trace `pid` (stopped at its exec's SIGTRAP) to its exit: its status, with `out` filled in place.
 
-    `out["sites"]` the labels; `out["events"]` [label, entry, exit, result, held at entry, held at exit] for `keep`,
-    held the seconds the tracer kept the tracee stopped so far (a stall included); `out["fault"]` its monotonic
+    `out["sites"]` the labels; `out["events"]` [label, entry, exit, result, held at entry, held at exit, `queued()`
+    at entry, at exit] for `keep`, held the seconds the tracer kept the tracee stopped so far (a stall included); `out["fault"]` its monotonic
     time. Kinds: SIGKILL, stall, fsize (EFBIG from this append on, then detached), midrefill (the write cut to half,
     SIGKILL at the next entry)."""
     out = {} if out is None else out
-    out.update(sites=[], events=[], fault=None)
+    out.update(sites=[], events=[], fault=None, queued=None)
     _ptrace(token_fault.PTRACE_SETOPTIONS, pid, None, token_fault.PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEEXEC)
     regs, seen, inject, entry, pending, kill_next, held = Regs(), {}, 0, True, None, False, 0.0
     stopped = time.monotonic()
@@ -123,6 +158,7 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
         stopped = now = time.monotonic()
         if os.WIFEXITED(status) or os.WIFSIGNALED(status):
             return status
+        out["queued"] = own_queued(pid)  # its last stop's reading: reaped, it has none
         sig = os.WSTOPSIG(status)
         if status >> 8 == signal.SIGTRAP | PTRACE_EVENT_EXEC << 8:
             continue
@@ -133,7 +169,7 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
         if not entry:
             entry = True
             if pending is not None:
-                pending[2:] = [now, ctypes.c_long(regs.rax).value, pending[4], held]
+                pending[2:] = [now, ctypes.c_long(regs.rax).value, pending[4], held, pending[6], queued()]
                 pending = None
             continue
         entry = False
@@ -142,7 +178,7 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
         label = labels(pid, regs)
         out["sites"].append(label)
         if label in keep:
-            pending = [label, now, None, None, held, None]
+            pending = [label, now, None, None, held, None, queued(), None]
             out["events"].append(pending)
         if kill_next:
             os.kill(pid, signal.SIGKILL)
@@ -162,6 +198,8 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
                 size = os.path.getsize(ledger)
                 resource.prlimit(pid, resource.RLIMIT_FSIZE, (size, size))
                 _ptrace(PTRACE_DETACH, pid, None, None)
+                os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+                out["queued"] = own_queued(pid)  # the zombie's, before the reap takes it
                 _, status = os.waitpid(pid, 0)
                 return status
 
@@ -293,7 +331,16 @@ def relay_main(argv):
     out = {}
     status = trace(pid, labels, tuple(spec["site"]), spec["kind"], out=out)
     with open(spec["log"], "w") as log:
-        json.dump({"sites": out["sites"], "fault": out["fault"], "status": _code(status)}, log)
+        json.dump(
+            {
+                "sites": out["sites"],
+                "fault": out["fault"],
+                "status": _code(status),
+                "pid": pid,
+                "queued": out["queued"],
+            },
+            log,
+        )
     os._exit(_code(status) & 0xFF if os.WIFEXITED(status) else 128 + os.WTERMSIG(status))
 
 

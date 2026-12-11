@@ -1074,9 +1074,6 @@ def _foreign(proc, subpools=None) -> bool:
         return ident != root["ident"]
     ref, child = proc["parent"], proc
     while ref is not None and ref["ident"] is None and ref is not root:
-        binding = _scope(ref, child) if ident is None else None
-        if binding is not None and proc["word"] in binding[3]:
-            return False  # UX-1907 (J5): an unresolved bound image's own row word governs what it ran
         ref, child = ref["parent"], ref
     binding = _scope(ref, child) if ref is not None and ident is None else None
     if binding is not None and proc["word"] in binding[3]:

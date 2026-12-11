@@ -6,6 +6,8 @@
 
 ## Motivation
 
+Owner, 2026-12-11 (decision D2): warn now (`UX-2015`), and an architect designs critical-path-first grants (`UX-2016`).
+
 examples/13 (the giant plus 24 single-core elements, all ready at once), x64, 8 usable CPUs, 3 repeats, median [min-max]:
 
 ```text

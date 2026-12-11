@@ -6,6 +6,8 @@
 
 ## Motivation
 
+Priority kept High by the owner, 2026-12-11 (decision D1 of the 2026-12-08 overview).
+
 `tools/recc_arms.py` over the `recc` leg (examples/19, 257 units, x64, 8 usable CPUs, 3 repeats):
 
 ```text

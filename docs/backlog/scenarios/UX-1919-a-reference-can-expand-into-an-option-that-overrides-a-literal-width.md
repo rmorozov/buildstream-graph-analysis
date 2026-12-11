@@ -6,6 +6,8 @@
 
 ## Motivation
 
+Owner, 2026-12-11 (decision D7): left to `UX-1859`. If the value reading is deleted, this case no longer exists and the row closes with it.
+
 `GNUMAKEFLAGS=-j8 $(X) X=-j1`: make 4.3 runs at -j1, the classifier reads 8 because substituting a digit for `$(X)`
 leaves -j8 standing. It trades against brk392g A1 (`MAKEFLAGS+=-j8 $(E)` must name 8): an expansion the argv defines
 can be read (`UX-1917`), one it does not cannot be told from an empty one.

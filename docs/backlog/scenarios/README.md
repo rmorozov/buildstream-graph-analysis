@@ -155,6 +155,13 @@ task file, which is the only place it ever lived twice.
 | UX-2007 | [recc beside the jobserver starves the pool on a cold cache, 44% slower than recc alone](UX-2007-recc-beside-the-jobserver-starves-the-pool-on-a-cold-cache.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-2008 | [the late-peak fixture sits on its own threshold on x86, so its shape check passes or fails by rounding](UX-2008-the-late-peak-fixture-sits-on-its-own-threshold-on-x86.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2009 | [on an oversubscribed graph, auto shares the pool fairly and the giant on the critical path runs 36% longer](UX-2009-on-an-oversubscribed-graph-auto-shares-the-pool-fairly-and-starves-the-giant.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2080 | [a tagged twin's vault hold is closed unpaid by its element's exit](UX-2080-a-tagged-twins-vault-hold-is-closed-unpaid-by-its-elements-exit.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2081 | [a late tagged row is refunded twice](UX-2081-a-late-tagged-row-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2082 | [the harness's zombie oracle is keyed by pid](UX-2082-the-harnesss-zombie-oracle-is-keyed-by-pid.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2083 | [an honest release into an exited element's proxy reads as a mint](UX-2083-an-honest-release-into-an-exited-elements-proxy-reads-as-a-mint.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2084 | [a refused `closed` row splits the readers](UX-2084-a-refused-closed-row-splits-the-readers.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2085 | [an unstamped holder's reused pid reads alive at the final read](UX-2085-an-unstamped-holders-reused-pid-reads-alive-at-the-final-read.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2086 | [an interrupt between the audit's refund and its booking refunds twice](UX-2086-an-interrupt-between-the-audits-refund-and-its-booking-refunds-twice.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1811 | [the per-invocation pipeline tax is read per capture but not fitted against the graph's closure size](UX-1811-the-per-invocation-tax-is-not-fitted-against-graph-size.md) | analysis | Low | R5, R3 | 🔴 Not Started |
 | UX-1812 | [recc beside the jobserver has no reading, so the claim that freed cores are lent elsewhere is unmeasured](UX-1812-recc-and-the-jobserver-are-not-read-together.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-1815 | [no scorer ranks the graph moves (split, decouple, prune, cutoff, weak edge, recc, detached tests) by gain over cost](UX-1815-no-scorer-ranks-graph-moves-by-gain-over-cost.md) | analysis | Low | R3, R8 | 🔴 Not Started |

@@ -91,4 +91,4 @@ The mutation the row names (narrowing `_declared_jobserver_env`'s catch) no long
 touching selector (282 files) at ca6573be: 7530 passed, 79 skipped; 13 red only before `dev_records.py fetch`, 100/100 after
 ```
 
-Codex on #415: an empty list at the root or under `variables` is now an error, not an empty declaration; only `None` (an empty document) reads as absent. Two new cases, red with `or {}` restored.
+Codex on #415: an empty list at the root or under `variables` is now an error, not an empty declaration; only an empty document reads as absent; a present `variables:` with no value is an error too. Three new cases, red with `or {}` restored.

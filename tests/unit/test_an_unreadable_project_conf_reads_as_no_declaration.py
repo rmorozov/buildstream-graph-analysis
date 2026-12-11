@@ -14,6 +14,7 @@ CASES = {
     "varlist": b"variables: [a]\n",
     "emptylist": b"[]\n",
     "varempty": b"variables: []\n",
+    "varnull": b"variables:\n",
     "nonutf8": b"name: \xff\n",
     "dir": None,
 }

@@ -459,10 +459,10 @@ def project_conf_variables(project_dir: str) -> tuple[dict, Optional[str]]:
     data = {} if data is None else data  # an empty document declares nothing
     if not isinstance(data, dict):
         return {}, f"{path}: the root is not a mapping ({type(data).__name__})"
-    variables = data.get("variables")
-    if not isinstance({} if variables is None else variables, dict):
+    variables = data.get("variables", {})  # a present `variables:` with no value is not a mapping
+    if not isinstance(variables, dict):
         return {}, f"{path}: `variables` is not a mapping ({type(variables).__name__})"
-    return variables or {}, None
+    return variables, None
 
 
 def _read_bga_jobserver_env(project_dir: str) -> list:

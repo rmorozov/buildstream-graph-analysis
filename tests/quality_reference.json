@@ -159,7 +159,7 @@
     "tools/dev_symbols.py": {"duplicate_blocks": 0, "file_lines": 311, "longest_function": 36},
     "tools/dev_tier_drift.py": {"duplicate_blocks": 0, "file_lines": 1618, "longest_function": 287},
     "tools/dev_touch_map.py": {"duplicate_blocks": 0, "file_lines": 167, "longest_function": 37},
-    "tools/dev_touching.py": {"duplicate_blocks": 0, "file_lines": 457, "longest_function": 93},
+    "tools/dev_touching.py": {"duplicate_blocks": 0, "file_lines": 459, "longest_function": 93},
     "tools/dev_trace_coverage.py": {"duplicate_blocks": 0, "file_lines": 573, "longest_function": 59},
     "tools/dev_track_cost.py": {"duplicate_blocks": 0, "file_lines": 581, "longest_function": 49},
     "tools/dev_track_model.py": {"duplicate_blocks": 0, "file_lines": 56, "longest_function": 11},

@@ -367,7 +367,7 @@ it), else `closed` (`sandbox_exit`) with no refund - an exit pays it; `vault` go
 |---|---|---|
 | A1 | a running proxy hold refunded to the vault (`element = None`) | `test_a_running_elements_proxy_hold...` both, `..straddling..[dec-*]`: 4 failed, 19 passed |
 | A2 | `_exited` ignored (`(own or src not in self._exited)` -> `True`) | `..straddling..[nodec-*]` (surplus 1), `..recovers_after_the_next_grant..`: 3 failed, 20 passed |
-| A3 | a foreign run blocks the walk (`break`) | `test_a_foreign_run_does_not_hold_the_books_open` both: 2 failed, 21 passed |
+| A3 | the foreign close skipped (`kind == "foreign" or` dropped: a foreign run falls through to a refund) | `foreign_fifo` x2, `foreign_run` x2: 4 failed, 19 passed (4 failed, 31 passed at `63eb2ae55`) |
 | A4 | the old-client line dropped (`or kind == "element" and not own and src in self._exited`) | `test_an_old_client_row_landing_after_the_exit...`: 1 failed, 22 passed |
 | A5 | main's claim path: deferral skip for any kind, no `paid` rule, no proxy refund | `claim_after_a_deferred_exit` both, plus live_owner, straddle, `eio`: 9 failed, 14 passed |
 
@@ -375,6 +375,19 @@ it), else `closed` (`sandbox_exit`) with no refund - an exit pays it; `vault` go
 reddens its dec and tagged cells (9 failed, 14 passed).
 `test_a_zero_token_hold_ahead_of_a_vault_hold_blocks_nothing[exited]` and `defer_double[nodec]` are pins, not guards:
 no single mutation reddens them.
+A3 as first written (`continue` -> `break` after the foreign close) reads 23 passed here, 35 at `63eb2ae55`: no cell
+has a run behind a foreign one. The Acceptance's original Mutation (drop e from `_deferred` at the claim) cannot
+redden: `_claim` still discards it (broker.py:608, base :578) and a `proxy` run's route reads `_exited`; the Amended
+Mutation stands. A tagged proxy hold of an exited element is `closed` `sandbox_exit` at the audit, per the Route's
+"(tagged, or)" (dec: no row at `84c5fd697`); it balances: `defer_double[tagged]` vault 4.
+
+### Attribution, measured
+
+`63eb2ae55`'s guard file on each commit's tools (`-n 0`): 7f9703678 7 passed · UX-1835 `54fbb70ae` 19 · UX-1838
+`84c5fd697` 21 · this `70ff4ebe1` 32 · UX-1834 `63eb2ae55` 35. claim_double (`claim_after_a_deferred_exit` x2) and
+live_owner (`running_elements_proxy_hold` x2) turn green at UX-1835's diff, not this one. This row's own guards, red
+at `84c5fd697` and green here: straddle x3 (`dec-False`, `nodec-*`), `recovers_after_the_next_grant`,
+`foreign_run[True]`, `old_client_row`; the six mixed cells UX-1834 names turn green here too.
 
 ### Deviation from the Required Fix
 

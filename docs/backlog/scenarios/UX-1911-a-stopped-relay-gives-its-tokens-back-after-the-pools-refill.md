@@ -21,9 +21,11 @@ track: judgement — R1's stop waits for, or excludes, a relay below it that sti
 ## Decision
 
 Lane B, fourth, a guard row. Its product change is the other rows':
+
 - UX-1798's counted EOF: there is no refill, so nothing counts P1 after top's stop.
 - UX-1910's give-home rule: R1 holds P1's tokens while mid's orphans, which hold L1, run. relay_main holds its
   tokens the same way on the wrapper path.
+
 (Revised after breaker pass 1.)
 
 ```text
@@ -79,6 +81,7 @@ Question:  none
 1. **High.** The chain through the `+` wrapper read 7. Restored: J1 on the wrapper path. relay_main holds its
    tokens on its own lifeline (UX-1910 Route 2). `chain-wrap` is now a guard shape, and "relay_main home at reap" is
    a mutation.
+
 2-6. Held on the prototype. 3 (R1 held) and 5 (wrapper SIGKILLed) are now cells. 6 means the chain needs nothing
    from UX-1856 step 5.
 
@@ -113,6 +116,7 @@ Not tried: the "counted EOF off, refill restored" mutation; adaptive mode on the
 ### Pass 2
 
 Prototype `brk-relay/proto2/`, shape `chain` with CHAINWRAP=1, 8 inner jobs of 1.5 s.
+
 1. chain-wrap · these faults:
    - mid SIGKILL;
    - R2 SIGSTOPped across mid's SIGKILL, continued at 0.7 s (before R1's stop) or after quiet (after R1 left);
@@ -122,6 +126,7 @@ Prototype `brk-relay/proto2/`, shape `chain` with CHAINWRAP=1, 8 inner jobs of 1
    ends at 3.03 s, when inner's last orphan does.
 2. chain-wrap inherits UX-1910 pass 2 #1. A daemon under mid or inner holds L_w, and after mid's signal death the
    wrapper's recipe waits for it.
+
 No new finding of its own.
 
 ## Required Fix

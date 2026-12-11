@@ -132,6 +132,7 @@ Question:  none
 7. **Low.** vfork. The exchange in close() and stop() is pid-guarded.
 8. **Low.** st order. st carries only the pid, and the errno is on done.
 9. **Low.** Soft limit 901-903. high() falls back whenever the dup at 900 fails.
+
 10, 11. Held.
 
 ### Pass 2 answered
@@ -210,16 +211,18 @@ drains and swallows. It also means `attached` only after a `+`, the shared tail,
 `cell2.py` gains AUDIT=1, which refunds a dead relay's open rows into the vault as the broker's audit does.
 
 Pass-1 cells re-run:
-- #1: `r` at 1100 and 1300 ms gives "runs ungated", peak 8, and 0 `attached` rows. At 900 ms the make stays
+
+- \#1: `r` at 1100 and 1300 ms gives "runs ungated", peak 8, and 0 `attached` rows. At 900 ms the make stays
   gated: peak 4, 1 row. **Restored.**
-- #2: with the relay's exec held 2.5 s, the poll times out at 1.000 s (strace -tt), followed by the line.
+- \#2: with the relay's exec held 2.5 s, the poll times out at 1.000 s (strace -tt), followed by the line.
   **Restored.**
-- #3: -j2000 with the relay SIGSTOPped after `r` ends in 1.21 s with the stop line; no send waits.
+- \#3: -j2000 with the relay SIGSTOPped after `r` ends in 1.21 s with the stop line; no send waits.
   **Restored.**
-- #4, #5: the relay killed after its first copy at -j8, -j300 and -j2000 gives rc 0, one "died" line and no
+- \#4, #5: the relay killed after its first copy at -j8, -j300 and -j2000 gives rc 0, one "died" line and no
   INTERNAL. **Restored.**
 
 New:
+
 1. death after `r` · the relay SIGKILLed while a `+` sub-make of the gated make (a client of its pool) holds
    copies · the Invariant "no copy of a dead relay's token circulates beyond one read". **Medium,
    pre-existing (narrowed, not closed).**

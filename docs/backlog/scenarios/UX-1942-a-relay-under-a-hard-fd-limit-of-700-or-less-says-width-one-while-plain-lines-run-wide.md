@@ -135,10 +135,12 @@ Tried: soft/hard 700/700, 701/701, 702/702, 701/20000, 512/20000 on one relay: t
 ### Pass 2
 
 Prototype `brk-relay/proto2/bga-token` (dup3 onto SUBPOOL_FD).
+
 - Depth 1 and depth 3 of `relay --style fifo` at soft 701 and 702: every level gets `fifo:/proc/self/fd/700`.
   Base falls back at depth 3 under both 701 and 702. At soft 700: the pair, both builds. **Restored.**
 
 New:
+
 1. dup3 onto 700 · fd 700 already holds the gate's lifeline write end · J1 (UX-1910). **Medium, new.**
    - Under a soft limit at or below 900, high() places the gate's fds from soft - 64 up. At soft 761, L sits at
      700 in every recipe (prototype recipe listing: 760 gives 699, 761 gives 700, 762 gives 701, 1024 gives 903).
@@ -156,6 +158,7 @@ New:
 
 proto3 uses dup3 only onto a free 700, or onto a 700 that is the relay's own vault (dev and ino); otherwise the
 lowest free fd >= 700.
+
 - Soft 761, the gate's L at 700, wrapped `--style fifo`, top SIGKILL: J1 4 (pass 2: 5). **Restored.**
 - A recipe's `exec 700>log`: the child still sees the log at 700, and the sub-pool goes to 701. **Restored.**
 - Depth 3 at soft 701 and 702: `fifo:/proc/self/fd/700` at every level. Still restored.

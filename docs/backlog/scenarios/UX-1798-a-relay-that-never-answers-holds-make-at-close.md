@@ -102,6 +102,7 @@ Question:  none
 1-3. Held, per the breaker. The refill's removal costs nothing across a re-exec: both images mint again.
 4, 5. Answered in UX-1926 (owed sends; no write-through after `r`; the drain on a death). Restored: J4 at the seed,
    and J3 with the counted EOF armed after a death.
+
 6. **Low.** Kept as written. The line reports the relay's silence, never make's stall. Restored: the line is true.
    The make-held-1.5 s cell guards it both ways.
 7. **Low.** The counted EOF is never disarmed in an image. It is matched by inode and pid. Restored: J3 on 4.4.1's
@@ -152,6 +153,7 @@ Not tried: the walk's own `mute` stand-in (the prototype relay never mutes); mus
 ### Pass 2
 
 Prototype `brk-relay/proto2/` (see UX-1926 pass 2).
+
 1. stop · the relay SIGSTOPped at 0.4 s and continued at 3 s, on 4.2.1, 4.3 and 4.4.1 · J3, J4, J1. Held: one
    "did not answer" line each, rc 0, 8 of 8 jobs, max(running + free) 4, vault 3, open 0.
 2. stop · owed `+` at the stop with the relay stalled (-j2000) · J3, J4. Held: 1.21 s, rc 0, no INTERNAL.
@@ -160,6 +162,7 @@ Prototype `brk-relay/proto2/` (see UX-1926 pass 2).
    reproduced.
 4. done closed before the release rows · J4 at any borrow. Held by construction in the prototype. A 4096 borrow
    was not run.
+
 No new finding.
 
 ## Required Fix

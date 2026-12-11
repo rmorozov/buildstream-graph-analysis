@@ -160,7 +160,9 @@ Question:  none (the owner accepted the fd)
 1. **High.** relay_main gave its tokens home at reap while orphans ran: 5 under 4, chain 7. Restored: J1 at every
    instant, for the `relay N` path too. relay_main gets its own L and the shared tail (Route 2, 3), and its recipe
    ends when its make's last orphan does.
+
 2, 11. Held.
+
 3. **Low.** A TERM to the relay alone was silent. The tail says one line on a caught signal.
 4. **Low.** A recipe that closes L. It stays a stated residual.
 5. **Low.** The tail exits at held 0 and never waits on L for nothing. Restored: no relay outlives its books. The
@@ -259,7 +261,8 @@ Not tried: pid reuse (L is a kernel object, no pid read), 1000x holders.
 Prototype `brk-relay/proto2/` (see UX-1926 pass 2).
 
 Pass-1 cells re-run:
-- #1: wrapped sub-make SIGKILLed at 1.6 s gives max(running + free) 4 (pass 1: 5). Direct nested gives 4.
+
+- \#1: wrapped sub-make SIGKILLed at 1.6 s gives max(running + free) 4 (pass 1: 5). Direct nested gives 4.
   **Restored.**
 - The chain through the wrapper (mid SIGKILL; R2 held, then continued at 0.7 s or after quiet; top SIGKILL;
   wrapper SIGKILL) gives 4 in all five cells (pass 1: 7).
@@ -267,6 +270,7 @@ Pass-1 cells re-run:
   rows, and R1 waits on L1, which the orphans hold.
 
 New:
+
 1. relay_main's tail · its child make dies by SIGTERM or SIGKILL with a daemon in its tree (`(sleep 20 &)` in
    in2.mk) · the outer make's recipe ends. **Medium, new: liveness on a failure path.**
    - A make that dies by a signal returns no tokens, so held > 0. The tail then waits for L's POLLHUP, which the
@@ -290,12 +294,14 @@ Prototype `brk-relay/proto3/`: proto2 plus Route 4's hand-off. relay_main double
 BRK_HANDOFF_PAUSE_MS widens the window between the two rows, and BRK_RELEASE_FIRST reverses the order.
 
 Harness `brk-relay/hold/hold.py`:
+
 - a top-level `relay 4 -- make 4.4.1` on an injected, audited pool (vault 3);
 - the child make SIGKILLed at 0.4 s with 8 jobs of 1.2 s running (the jobs trap TERM and log their end);
 - a simulated leak audit that refunds each gone pid's open rows every 20 ms, as `_audit_wrapper_leaks` does;
 - a vault sampler every 5 ms.
 
 Re-run first:
+
 - Hand-off with no kill: relay_main exits at 0.41 s, J1 4, vault 3, no refund. The daemon cells (`(sleep 20 &)`
   under a sub-make SIGTERMed or SIGKILLed) end the outer make in 2.41 s (pass 2: 21.2 s), J1 4. **Restored.**
 
@@ -342,6 +348,7 @@ Re-run first:
 Prototype `brk-relay/proto4/`: proto3's gate with the Pass 3 answered hand-off. relay_main does release, then
 `g`, then the holder writes its acquire with its own start. The holder gives nothing on EOF without `g`. It has
 stdio on /dev/null and keeps vault, own pool, L and the hand read end. Knobs:
+
 - BRK_PAUSE_BEFORE_RELEASE, BRK_PAUSE_BEFORE_G, BRK_HOLDER_PAUSE_BEFORE_READ and BRK_HOLDER_PAUSE_BEFORE_ACQ,
   each 600 ms;
 - BRK_HOLD_ON_REFUSED_ACQ.
@@ -391,6 +398,7 @@ Windows, each `J1 max / vault_end / refunds`:
    - The holder gives nothing. The audit refunds relay_main's 3 while orphans run: J1 7, vault 3, no mint.
 
 Tried, not reached:
+
 - ENOSPC through /dev/full: the ledger must be a regular file, so EFBIG stood in for it;
 - EIO;
 - scale beyond 8 jobs.

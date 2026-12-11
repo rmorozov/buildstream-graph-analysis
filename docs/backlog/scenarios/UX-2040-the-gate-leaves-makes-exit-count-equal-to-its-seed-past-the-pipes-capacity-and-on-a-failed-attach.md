@@ -26,8 +26,10 @@ track: bounded - test cells on UX-1926/1798's mechanism; extends the capture jou
 
 Folded into lane B (UX-1905: two passes with new Highs, so this row returns to an architect). It has no mechanism
 of its own. UX-1798 and UX-1926 retire the refill and the lazy write that this row's two Decisions built on:
+
 - UX-1798: make's exit count is the gate's;
 - UX-1926: `r` is read before the second seed byte, and seed sends are non-blocking.
+
 This row keeps the cells that prove both, at every width and on every failed attach. It needs one amendment to
 UX-1926 (in the note beside this file).
 
@@ -151,6 +153,7 @@ Decision already bounds.
 ### Pass 2, on the revised Decision (the lazy refill, the 1 s ack ceiling)
 
 Two scratch gates stand in for parts of this design:
+
 - `jsgate-dbg.c` is main's gate plus one line printing FIONREAD and g_seeded at stop().
 - `jsgate-ceil.c` is main's gate plus a 1 s wait for `a` at make's first pool read. On a timeout it closes ctl,
   stops swallowing and writes back make's seed. Main's relay never sends `a`, so with it every run is the
@@ -193,6 +196,7 @@ new Highs: 2
    covers only the ack. Same behaviour on main.
 
 Held:
+
 - A make that never reads its pool again after close(w): 4.3's re-exec drops owed, and a fatal signal ends the
   question.
 - A make that never takes a second token: the ack is read in stop(), which drains done.
@@ -200,6 +204,7 @@ Held:
 - A 4.3 pool read through pselect on a dup'd fd is matched by inode.
 
 Tried:
+
 - **Signals:** SIGKILL and SIGSTOP of the relay.
 - **Capacity edges:** the empty-pool write, and seeds above 64 KiB (reasoned).
 - **Identity:** an orphan holding a pool end, and the relay's own description of make's pool.

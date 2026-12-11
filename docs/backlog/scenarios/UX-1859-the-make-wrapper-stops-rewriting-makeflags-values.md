@@ -184,6 +184,7 @@ new Highs: 4
     path, because the change does not touch it.
 
 The Route holds with the gate loaded:
+
 - UX-1844 is green: `MAKEFLAGS=-j3` with `$(MAKE)` three deep peaks at 3, and the auth reaches level 2.
 - UX-1847: `-j3 MAKEFLAGS=-j$(N) N=8` peaks at 3.
 - UX-1843: under an outer `-j3`, ceiling peaks at 3, adaptive at 4 and widen at 4 on 4.3 and 4.4.1. Gateless,
@@ -197,10 +198,12 @@ The Route holds with the gate loaded:
   --jobserver-auth string") and rc 0 on new. The recipe fd listings show no FIFO fd.
 
 Suspects, reasoned and not reproduced:
+
 - The 4.3 classifier cells. hook.so built here needs GLIBC_2.38, and the 4.3 pin's glibc is 2.34.
 - A real static make. The no-gate cells stand in for it.
 
 Tried (transitions × classes):
+
 - Wrapper scan -> relay or exec: mode (all three versions, `fifo` and `N,N`, ceiling/adaptive/widen, gate on
   and off, no helper, no /proc); capacity; scale (20000 assignments: dash 0.87 s new against 2.03 s base,
   bash 4.74 s against 9.08 s, linear).
@@ -213,6 +216,7 @@ Tried (transitions × classes):
 ### Pass 2, on the revised Decision (hand-off, peak-above-ceiling, wrapper deletion)
 
 Nothing in track A or track B is built yet, so this pass stands in for the code:
+
 - **The hand-off:** make run on the caller's whole argv with the inherited auth (`run.py ... none 1`).
 - **The relay without a hand-off ("relays as today"):** the pass-1 `wnew` wrapper.
 - **The peak rule:** each make's own job peak, from a job log tagged per make, and from hook START/END
@@ -273,11 +277,13 @@ Re-run of pass 1 against the new rules. The hand-off is simulated, with the gate
 - H1 and M7 wait on UX-2040.
 
 Suspects, not reproduced:
+
 - A dynamic make launcher that execs a static make: the gate loads in the launcher, -jN is kept, and the
   static make runs a private pool. Peak 8 would be named; at or below the ceiling it would fall under item 1.
 - A 32-bit or musl make beside a 64-bit glibc jsgate.so.
 
 Tried in this pass:
+
 - **The hand-off decision:** a mode (scripts, static, static-pie, missing preload); two orders (option against
   assignment).
 - **The peak rule:** capacity (at and below the ceiling); scale (10 jobs); a short-lived burst.
@@ -320,6 +326,7 @@ ordinary option builds, not only from assignments.
 Re-runs. The pass-1 and pass-2 cells were run against this Decision.
 
 **Hand-off (simulated):**
+
 - H4 `-j4 MAKEFLAGS=-j8`: width 4, peak 4.
 - M5 `--jobs=8 MAKEFLAGS=-j1`: width 8, peak 4.
 - UX-1847: peak 3.
@@ -347,6 +354,7 @@ The proof transitions held: wrong-arch or unreadable jsgate.so, a `#!/bin/sh` ma
 make all fall to the relay and are held. A short burst does not hide a sum (pass 2: 10 of 10 in 6 of 6 runs).
 
 Tried in this pass:
+
 - **The proof:** a mode (wrong or missing preload, symbol versions, a script make, a missing loader).
 - **The hand-off:** two orders (option against assignment, a nested mint); capacity (pre-4.4 under `fifo:`).
 - **The classifier:** two orders (two top-level makes); an identity (the sandbox key).

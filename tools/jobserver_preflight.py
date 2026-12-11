@@ -17,9 +17,12 @@ from .bst_native_build_tracer import (
     _cmd_targets,
     _declared_jobserver_env,
     _public_auth_style,
+    admission_enabled,
+    fit_target,
     kind_job_env,
     read_build_memory,
     read_host_samples,
+    subpool_fd,
     usable_cpus,
 )
 from .bst_run_wrapped import _bst_global_options
@@ -319,6 +322,8 @@ def read_host() -> dict:
     return {
         "cpus": usable_cpus(),
         "host_cpus": os.cpu_count() or 1,
+        "nofile_soft": resource.getrlimit(resource.RLIMIT_NOFILE)[0],
+        "fit_sets": 2 if admission_enabled() else 0,  # the tracer's fit runs only under a plan or admission
         "nofile_hard": resource.getrlimit(resource.RLIMIT_NOFILE)[1],
         "memory": memory,
         "bound_by": bound_by,
@@ -373,7 +378,33 @@ def host_checks(count: int, max_jobs: int, host: dict, baseline: Optional[str]) 
         )
         remedy = "raise the hard limit (`ulimit -Hn`) or capture fewer elements"
         checks.append(_check("jobserver-fds", FAIL if plan > hard else WARN, said, remedy, row="UX-1464"))
-    return [*checks, _memory_check(host, baseline)]
+    return [*checks, *_subpool_check(count, host), _memory_check(host, baseline)]
+
+
+def _subpool_check(count: int, host: dict) -> list:
+    """UX-1942: a relay's `fifo:` sub-pool needs fd SUBPOOL_FD under the soft limit the capture's fit leaves."""
+    fd, why = subpool_fd()
+    if fd is None:
+        return [_check("jobserver-fds", SKIP, f"the sub-pool's fd is unread: {why}", row="UX-1942")]
+    inf = resource.RLIM_INFINITY
+    hard = host["nofile_hard"]
+    soft = host["nofile_soft"]
+    if soft == inf:
+        return []
+    if host["fit_sets"]:
+        target = fit_target(count, host["fit_sets"])
+        soft = max(soft, target if hard == inf else min(hard, target))
+    if soft > fd:
+        return []
+    binds = hard != inf and hard <= fd
+    said = (
+        f"the capture runs under a soft open-file limit of {soft} (hard {hard}), at or under fd {fd}: a relay's "
+        "sub-pool falls back to the pair and a make's plain lines get no pool"
+    )
+    remedy = (
+        f"raise the hard limit past {fd} (`ulimit -Hn`)" if binds else f"raise the soft limit past {fd} (`ulimit -n`)"
+    )
+    return [_check("jobserver-fds", WARN, said, remedy, row="UX-1942")]
 
 
 def _max_jobs(cmd: Optional[list]) -> Optional[int]:

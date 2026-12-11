@@ -861,13 +861,22 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         fifo = 0; /* brk402: a pair in is a pair out, so `fd:EL` still serves a make < 4.4 reached by path */
     if (r.own >= 0 && fifo) { /* UX-1797: an fd every descendant inherits; a description the relay never uses */
         int fresh = open(fdpath, O_RDWR | O_CLOEXEC), err = errno;
-        sub = fresh >= 0 ? fcntl(fresh, F_DUPFD_CLOEXEC, SUBPOOL_FD) : -1;
+        char mine[48];
+        struct stat at;
+        snprintf(mine, sizeof mine, "fifo:/proc/self/fd/%d", SUBPOOL_FD);
+        /* UX-1942: fd N at every depth, over a free N or this relay's own vault; another holder's N is left alone */
+        int free_n = fstat(SUBPOOL_FD, &at) != 0, vault_n = !free_n && !strcmp(auth, mine); /* token_check stat'd it */
+        if (fresh == SUBPOOL_FD)
+            sub = fresh, fresh = -1;
+        else if (fresh >= 0)
+            sub = free_n || vault_n ? dup3(fresh, SUBPOOL_FD, O_CLOEXEC) : fcntl(fresh, F_DUPFD_CLOEXEC, SUBPOOL_FD);
         err = fresh >= 0 ? errno : err;
         if (fresh >= 0)
             close(fresh);
         if (sub < 0)
-            say("bga: %s: the sub-pool cannot be offered as fifo (%s): make's plain lines run at width 1\n", g_tool,
-                strerror(err));
+            say("bga: %s: the sub-pool cannot be offered as fifo (%s): make gets the pair %d,%d; a plain line gets no "
+                "pool (make hands it -2,-2)\n",
+                g_tool, strerror(err), p[0], p[1]);
         else {
             close(p[0]);
             close(p[1]);

@@ -128,6 +128,7 @@ from .jobserver import (
     cached_log_ranking,
     capped_width,
     fit_proxies_under_fd_limit,
+    fit_target,
     follow_sandbox_roots,
     iter_jsonl_rows,
     jobserver_auth_style,
@@ -147,6 +148,7 @@ from .jobserver import (
     report_block,
     sandbox_children,
     sandbox_tree,
+    subpool_fd,
     summarize_jobserver_ledger,
     summarize_jobserver_tokens_by_element,
     teardown_signals,
@@ -154,14 +156,16 @@ from .jobserver import (
 )
 
 #: UX-901: re-exported so the tracer stays the boundary's one importer: tests resolve `tracer.<name>`,
-#: and `tools/jobserver_preflight.py` reads `SPARE_FDS` and `kind_job_env` here.
+#: and `tools/jobserver_preflight.py` reads `SPARE_FDS`, `fit_target`, `kind_job_env` and `subpool_fd` here.
 __all__ = [
     "JOBSERVER_SERIES_CAP",
     "SPARE_FDS",
     "cached_log_ranking",
+    "fit_target",
     "kind_job_env",
     "parse_cached_build_seconds",
     "summarize_jobserver_ledger",
+    "subpool_fd",
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]

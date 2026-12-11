@@ -31,7 +31,7 @@ PTRACE_O_TRACESYSGOOD, PTRACE_O_EXITKILL = 1, 0x100000
 WALL = 0x40000000
 SYSCALLS = {0: "read", 1: "write", 3: "close", 7: "poll", 14: "sigprocmask", 39: "getpid", 56: "clone", 61: "wait4"}
 SYSCALLS.update({62: "kill", 127: "sigpending", 128: "sigtimedwait", 231: "exit_group", 257: "openat"})
-SYSCALLS.update({16: "ioctl", 22: "pipe", 293: "pipe2", 72: "fcntl"})
+SYSCALLS.update({16: "ioctl", 22: "pipe", 293: "pipe2", 72: "fcntl", 292: "dup3"})
 F_DUPFD_CLOEXEC = 1030
 STANDARD = "HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM STKFLT XCPU XFSZ VTALRM PROF IO PWR"
 RT = [f"SIGRTMIN+{k}" for k in range(signal.SIGRTMAX - signal.SIGRTMIN + 1)]
@@ -93,8 +93,8 @@ class Run:
 def _label(pid, regs, names):
     nr = regs.orig_rax
     call = SYSCALLS.get(nr, str(nr))
-    if call == "fcntl" and regs.rsi == F_DUPFD_CLOEXEC:
-        return "dup subpool"  # UX-1797: the relay's `fifo:/proc/self/fd/N`
+    if (call == "fcntl" and regs.rsi == F_DUPFD_CLOEXEC) or call == "dup3":
+        return "dup subpool"  # UX-1797: the relay's `fifo:/proc/self/fd/N`; UX-1942: dup3 onto N itself
     fd = None
     if call in ("read", "write"):
         fd = regs.rdi

@@ -1363,6 +1363,22 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 208 | integrator | sonnet-5-5 | #400 catch-up plus #401 stacked | 311k | 52 | 46.7 m | $1.19 | 2 tips; Verification Log red left for the steward (UX-1990) | — |
 | 211 | general-purpose | sonnet-5-5 | walk seed 8, driving half, 0.7.0 gate | 115k | 24 | 2.8 m | $0.44 | report; four filings judged by the session (UX-1998..UX-2001) | the seed's capture recipe needs bst and bwrap; fixtures stood in |
 | 211 | session | opus-5-5 | 0.7.0 cut (UX-2004), UX-1997 closed, UX-1998..UX-2003 filed | 260k | 120 | 75 m | $7.50 | round 211 closed; cut pushed with the tag clauses red | reading 14 merges' CI cells for flakes; loaded repro of UX-1997 found nothing, the CI rows were the witness |
+| 214 | breaker | opus-5-5 | UX-1904 lane C design passes 1 and 2 (two legs) | 493k | 103 | 48.6 m | $8.67 | pass 1: 11 found, 2 High; pass 2: 0 new High, 4 Medium | pass 2 resumed in the same transcript |
+| 214 | architect | opus-5-5 | lane C Decisions, three legs (v1, v2 after pass 1, v3 after pass 2) | 805k | 120 | 94.7 m | $11.82 | 7 Decisions with Proof:; v3 paste-ready | three legs in one transcript |
+| 214 | implementer | sonnet-5-5 | UX-1821, UX-1822 (track B) | 446k | 91 | 45.6 m | $2.67 | built and moved Done (5f1fe66e, fbc10d75) |  |
+| 214 | implementer | sonnet-5-5 | UX-1835, UX-1838, UX-1832, UX-1834 (track A) | 190k | 104 | 52.4 m | $2.49 | built and moved Done |  |
+| 214 | implementer | sonnet-5-5 | UX-1828 (track D), three legs | 1325k | 182 | 192.8 m | $8.86 | closed after the blind verifier's hold; review fixes 947413b76, 76a0c9301 | 5-hour limit at 13:43 (zero-usage notice); resumed 15:00; two resumes in one transcript |
+| 214 | verifier | sonnet-5-5 | UX-1821, UX-1822 verifier | 69k | 38 | 10.2 m | $0.56 | pass both rows; sizes red |  |
+| 214 | verifier | haiku-5-5 | UX-1821, UX-1822 blind verifier | 158k | 49 | 12.6 m | $0.36 | hold: sizes, unguarded _vouched clause, root cells mutate host |  |
+| 214 | verifier | sonnet-5-5 | UX-1835, UX-1838, UX-1832, UX-1834 verifier | 143k | 70 | 19.9 m | $1.57 | pass four rows; two guard gaps |  |
+| 214 | verifier | haiku-5-5 | UX-1835, UX-1838, UX-1832, UX-1834 blind verifier | 573k | 87 | 37.1 m | $0.84 | code pass; Outcome holds |  |
+| 214 | verifier | sonnet-5-5 | UX-1828 verifier | 81k | 40 | 10.6 m | $0.64 | pass; pin 271 to move |  |
+| 214 | verifier | haiku-5-5 | UX-1828 blind verifier | 119k | 38 | 15.6 m | $0.16 | hold: guard gaps, undisclosed oracle relaxations |  |
+| 214 | implementer | haiku-5-5 | UX-1834 trailing-zero rest FIFO (review fix) | 58k | 24 | 10.2 m | $0.03 | fixed in 6a28e9e12 | review fix from the cheap breaker's Low |
+| 214 | integrator | opus-5-5 | merge tracks A and B | 228k | 100 | 34.6 m | $3.77 | merged; 10 fix commits |  |
+| 214 | breaker | opus-5-5 | lane C code, cheap pass and its re-pass (two legs) | 153k | 33 | 17.8 m | $1.71 | 0 High, 1 Low new (partial refund's rest kept a trailing zero hold's FIFO); re-pass clean | re-pass resumed in the same transcript |
+| 214 | closer | haiku-5-5 | round 214 close (fixing guide 7a) | 87k | 28 | 5.7 m | $0.04 | rows counted, ledger and round document written | read before the close commit, so an estimate |
+| 214 | session | opus-5-5 | lane C, round 214: design, tracks, close; UX-1821, 1822, 1828, 1832, 1834, 1835, 1838 moved; UX-2080..2086 filed | 515k | 152 | 386.1 m | $10.83 | seven rows Done; seven filed; round document | read before the close commit, so it reads low; 5-hour limit at 13:43 |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1375,7 +1391,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand three hundred and forty-one rows already say: a researcher that reads a document
+What the one thousand three hundred and fifty-seven rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

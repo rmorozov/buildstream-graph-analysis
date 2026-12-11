@@ -1867,12 +1867,13 @@ def builders_starve_chain(run_context, element: str, cores_busy, declared) -> Op
     )
 
 
-def _starved_steps(entry: ElementJoin, run_context) -> list:
-    """UX-2015's line as the chain element's step, or none."""
+def _starved_steps(entry: ElementJoin, run_context, memory_envelope, scaling) -> list:
+    """`_recommend`'s steps for a declared element, then UX-2015's line when its chain is starved by builders."""
+    steps = _recommend(entry, memory_envelope, scaling) if entry.declared else []
     starved = entry.on_critical_path and builders_starve_chain(
         run_context, entry.element, entry.cores_busy, entry.resolved_jobs
     )
-    return [{'id': 'builders-starve-chain', 'severity': SEVERITY_HIGH, 'text': starved}] if starved else []
+    return steps + ([{'id': 'builders-starve-chain', 'severity': SEVERITY_HIGH, 'text': starved}] if starved else [])
 
 
 def size_by_regime(
@@ -3333,8 +3334,7 @@ def correlate(
             host_physical,
             host_memory_bytes,
         )
-        entry.recommendations = _recommend(entry, memory_envelope, scaling) if entry.declared else []
-        entry.recommendations += _starved_steps(entry, run_context)
+        entry.recommendations = _starved_steps(entry, run_context, memory_envelope, scaling)
         _name_host_cores(entry.recommendations, host_cores)
         joined.append(entry)
 

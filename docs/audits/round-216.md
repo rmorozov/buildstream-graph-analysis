@@ -2,11 +2,12 @@
 
 Run on 2026-12-11 on `claude/project-thread-42rndb`, base #408's head `20e83a3f` (main `a9a73860` plus the batch's
 rows). Ruslan asked for cibuildwheel "or a better way" for relocatable prebuilt hooks; lane F of the jobserver batch.
-No closer ran: one row, moved by the session.
+No closer ran: two rows, moved by the session.
 
 ```text
 closed        UX-2018 (one -nostdlib hook.so per architecture, tagged manylinux_2_17 + musllinux_1_1)
-filed         none
+              UX-2120 (the touching sweep handed pytest the test file UX-2018 deletes: 0 items)
+filed         UX-2120
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 

@@ -6,6 +6,8 @@
 
 ## Motivation
 
+Owner, 2026-12-11 (decision D3): the cgroup backstop stays report-only. Revisit with this row's numbers. The 16-core arm runs through `UX-2017`.
+
 The gate is an intervention, so it has to show what it buys, read as peak and cores busy, never wall
 (`docs/design/continuous-build-improvement.md`).
 

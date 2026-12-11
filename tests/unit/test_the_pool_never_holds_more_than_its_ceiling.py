@@ -1872,7 +1872,6 @@ _SETUP = "setup: the test's thread, before any actor starts"
 _PATH = "a path string: no syscall"
 _UNPAUSED = "the virtual /proc answers it unpaused: another euid's process is the listing's `foreign` fault"
 _OWN = "the auditor's own identity: no actor moves it"
-_VOUCH = "reached by the new file's cells; the walk's stop leaves no live holder until UX-1828"
 _CLOSE = "patched to record the close: no token moves at one"
 
 #: Every syscall-shaped call in the actor modules - `os.*`, `fcntl.*`, `select.*`, `open` - by (qualname, call): how
@@ -1930,9 +1929,9 @@ _SITES = {
     ("_is_zombie", "os.kill"): (1, PAUSED),
     ("_is_zombie", "os.readlink"): (1, _OWN),
     ("_is_zombie", "os.getpid"): (1, _OWN),
-    ("_vouched", "os.readlink"): (1, _VOUCH),
-    ("_vouched", "os.getpid"): (1, _VOUCH),
-    ("_vouched", "open"): (1, _VOUCH),
+    ("_vouched", "os.readlink"): (1, _OWN),
+    ("_vouched", "os.getpid"): (1, _OWN),
+    ("_vouched", "open"): (1, PAUSED),
     ("_start_time", "open"): (1, PAUSED),
     ("_boottime_ticks", "open"): (1, PAUSED),
     ("_affine_cpus", "os.sched_getaffinity"): (1, _SETUP),

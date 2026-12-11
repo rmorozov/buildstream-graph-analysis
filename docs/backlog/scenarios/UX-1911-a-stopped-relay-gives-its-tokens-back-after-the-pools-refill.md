@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1854 | **Found by:** round 206's breaker, 2026-12-06 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py` (shape `chain-wrap`)
+**Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py` (shapes `chain` and `chain-wrap`)
 
 ## Motivation
 
@@ -140,4 +140,6 @@ A relay that never resumes (`UX-1798`).
 ## Acceptance Test
 
 `race.py 2`: no INTERNAL line, top's exit count equal to its seed. Mutation: R1 refills before the relays below
-it are gone (red).
+it are gone (red). Runnable as `python3 -m pytest tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -k
+chain`: `race.py`'s scenario (R2 SIGSTOPped at 0.4 s, mid SIGKILLed at 0.45 s, R2 continued at 0.7 s or 4 s; R1 held
+instead) on the `chain` and `chain-wrap` shapes, beside each shape clean and with mid, top or the wrapper SIGKILLed.

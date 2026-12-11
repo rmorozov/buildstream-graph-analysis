@@ -328,11 +328,23 @@ def _named(pattern, argv):
     return pattern in argv and ("relay" in pattern or "relay" not in argv) and not argv.startswith("sh -c ")
 
 
+def _start(pid):
+    try:
+        return int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
 def _kill_at(kills, t0, out):
-    """Each (pattern, seconds[, signal]): SIGKILL (or the signal) every descendant `_named` by it, at t0 + seconds."""
+    """Each (pattern, seconds[, signal]): SIGKILL (or the signal) every descendant `_named` by it, at t0 + seconds.
+    `N:pattern` is the Nth match by start (then pid: a tick is 10 ms), the same pid at each later use of it."""
+    chosen = {}
     for pattern, at, *sig in sorted(kills, key=lambda kill: kill[1]):
         time.sleep(max(0.0, t0 + at - time.monotonic()))
-        found = [p for p in _descendants(os.getpid()) if _named(pattern, _cmdline(p))]
+        nth, _, name = pattern.partition(":") if pattern[:1].isdigit() else ("", "", pattern)
+        found = chosen.get(pattern) or [p for p in _descendants(os.getpid()) if _named(name, _cmdline(p))]
+        if nth and pattern not in chosen:
+            found = chosen[pattern] = sorted(found, key=lambda p: (_start(p), p))[int(nth) : int(nth) + 1]
         _signal(found, getattr(signal, sig[0] if sig else "SIGKILL"))
         out.setdefault("killed", []).append([pattern, time.monotonic() - t0, len(found)])
 

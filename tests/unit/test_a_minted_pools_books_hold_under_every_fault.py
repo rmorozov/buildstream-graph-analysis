@@ -21,8 +21,9 @@ nested shape's top or sub-make SIGKILLed; `wrap`, `relay 4 --` between the top m
 sub-make SIGKILLed, and at a hard limit of 761 where the gate's L lands on fd 700 (UX-1942). relay_main's hand-off
 to a detached holder under a simulated leak audit, killed in each window (breaker pass 4): the vault never past its
 seed; a daemon holding L never holds the outer recipe, `| cat` included; the holder holds fds 0-5 alone.
-UX-1911: `chain-wrap`, 4.4.1 top > `relay 8 --` > 4.3 mid > 4.4.1 inner, clean or with mid, top or the wrapper
-SIGKILLed: J1 at every sample, the books whole.
+UX-1911: `chain` (4.4.1 top > 4.3 mid > 4.4.1 inner) and `chain-wrap` (`relay 8 --` above mid), clean, with mid,
+top or the wrapper SIGKILLed, and the race: R2 or R1 SIGSTOPped across mid's SIGKILL, continued before R1's stop or
+after R1 left: J1 at every sample, no INTERNAL, the books whole.
 """
 
 import array
@@ -105,12 +106,36 @@ CELLS = [
 ]
 SEEDS = [(version, *cell) for cell in CELLS for version in ("4.3", "4.4.1")]
 SEEDS += [("4.4.1", "plain", "make", "inside the stop", ("read done", 0), "SIGINT")]  # its handler closes the pool
-#: UX-1911: 4.4.1 top -j8 > `+$BGA_TOKEN relay 8 --` > 4.3 mid by path -j8 > 4.4.1 inner by path, the mid's relay
-#: fed from relay_main's pipe; mid, top or the wrapper SIGKILLed with inner's jobs running
+#: UX-1911: 4.4.1 top -j8 > `+` line (`chain-wrap`: `$BGA_TOKEN relay 8 --`) > 4.3 mid by path -j8 > 4.4.1 inner by
+#: path, mid's relay R2 fed from P1 or relay_main's pipe; mid, top or the wrapper SIGKILLed with inner's jobs running
 SEEDS += [
     ("4.4.1", "chain-wrap", w, f"chain-wrap{f', {w} SIGKILLed' if w else ''}", None, w and "SIGKILL")
     for w in (None, "sub", "top", "wrapper")
 ]
+SEEDS += [
+    ("4.4.1", "chain", w, f"chain{f', {w} SIGKILLed' if w else ''}", None, w and "SIGKILL") for w in (None, "sub")
+]
+#: the race (Motivation): R2 (`1:`, the second attach relay) or R1 (`0:`) SIGSTOPped at 0.4 s, mid SIGKILLed at
+#: 0.45 s, the relay continued at 0.7 s (before R1's stop) or 4 s (2 s and more after R1 left)
+STOPPED = {
+    "R2 held past R1's exit": ("1:relay --attach", 4.0),
+    "R2 continued before R1's stop": ("1:relay --attach", 0.7),
+    "R1 held across top's stop": ("0:relay --attach", 3.0),
+}
+SEEDS += [
+    ("4.4.1", shape, "sub", f"{shape}, {held}", None, "SIGKILL")
+    for shape in ("chain", "chain-wrap")
+    for held in STOPPED
+]
+
+
+def _timed(shape, whom, name):
+    """The driver's timed kills: a STOPPED cell's stop, mid's SIGKILL and the continue, or one SIGKILL."""
+    held = next((STOPPED[h] for h in STOPPED if name.endswith(h)), None)
+    if held:
+        relay, cont = held
+        return [[relay, 0.4, "SIGSTOP"], ["-f mid.mk", 0.45], [relay, cont, "SIGCONT"]]
+    return [[KILLS[shape.startswith("chain")][whom], SUB_KILL_S]] if whom in ("sub", "top", "wrapper") else []
 
 
 @pytest.fixture(scope="module")
@@ -177,17 +202,24 @@ def _open_rows(rows):
 
 #: UX-1856: a relay that ran to its end names its make once: the remade make's two images; the nested mint's two
 #: makes, the sub-make's relay fed from the top make's pool (a copy, whose token rows stay off the ledger)
-ATTACHED = {"plain": 1, "remade": 2, "nested": 2, "wrap": 1, "chain-wrap": 1}  # a copy's relays book nothing
+ATTACHED = {
+    "plain": 1,
+    "remade": 2,
+    "nested": 2,
+    "wrap": 1,
+    "chain-wrap": 1,
+    "chain": 2,
+}  # relay_main books nothing for its copy; the plain chain's R2 names its make (UX-1856)
 
 
-def _chain(work, log, makes):
-    """UX-1911's chain-wrap: top `sub t0`, mid `inner m0` forcing -j8, inner 6 jobs of 1 s; 8 jobs."""
+def _chain(work, log, makes, wrap):
+    """UX-1911's chain: top `sub t0`, mid `inner m0` forcing -j8, inner 6 jobs of 1 s; 8 jobs."""
     job = JOB.replace("sleep 0.25", "sleep 1")
     inner = " ".join(f"s{i}" for i in range(6))
     (work / "in2.mk").write_text(f"LOG := {log}\nall: {inner}\n{inner}: ; @{job}\n.PHONY: all {inner}\n")
     run = f"{makes['4.4.1'] / 'make'} -f in2.mk --no-print-directory"
     (work / "mid.mk").write_text(f"LOG := {log}\nall: inner m0\nm0: ; @{JOB}\ninner: ; +@{run}\n.PHONY: all inner m0\n")
-    mid = f"$$BGA_TOKEN relay 8 -- {makes['4.3'] / 'make'} -f mid.mk --no-print-directory -j8"
+    mid = f"{'$$BGA_TOKEN relay 8 -- ' if wrap else ''}{makes['4.3'] / 'make'} -f mid.mk --no-print-directory -j8"
     (work / "in.mk").write_text(f"LOG := {log}\nall: sub t0\nt0: ; @{JOB}\nsub: ; +@{mid}\n.PHONY: all sub t0\n")
     return log, 8
 
@@ -256,8 +288,8 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
     try:
         os.write(vault, SEED)
         st = os.fstat(vault)
-        if shape == "chain-wrap":
-            log, jobs = _chain(work, work / "jobs.log", makes)
+        if shape.startswith("chain"):
+            log, jobs = _chain(work, work / "jobs.log", makes, shape == "chain-wrap")
         else:
             log, jobs = _makefiles(work, shape, whom in ("sub", "top"), "761" in name)
         relay_log = tmp_path / "relay.json"
@@ -295,7 +327,7 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
             "stderr": str(tmp_path / "stderr"),
             "site": site if whom == "make" else None,
             "kind": kind if whom == "make" else None,
-            "kills": [[KILLS[shape == "chain-wrap"][whom], SUB_KILL_S]] if whom in ("sub", "top", "wrapper") else [],
+            "kills": _timed(shape, whom, name),
             "nofile": 761 if "761" in name else None,
         }
         with Sampler(vault) as sampler:
@@ -348,7 +380,7 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
         tmp_path,
         makes,
         helper,
-        gate if version == "4.3" or shape == "chain-wrap" else f"{hook} {gate}",
+        gate if version == "4.3" or shape.startswith("chain") else f"{hook} {gate}",
         version,
         shape,
         whom,
@@ -386,6 +418,7 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     assert gone <= (whom == "relay" and (kind == "SIGKILL" or signalled)), f"{cell}: a live relay was said gone\n{err}"
     assert not _closed_twice(result["events"]), f"{cell}: a gate fd closed twice: {_closed_twice(result['events'])}"
     unanswered = kind == "relaystop" or (whom == "relay" and kind == "stall" and site[0] != "stop write vault")
+    unanswered = unanswered or name.endswith("R1 held across top's stop")
     if signalled:  # at the stop byte the stop is read first, and the signal is the re-raise alone
         said = err.count(f"bga: make-relay: signal {getattr(signal, kind).value}: feeding stops; ")
         assert said == (site[0] == "read vault"), f"{cell}: the caught signal said {said} times\n{err}"
@@ -394,7 +427,9 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     attached = [r for r in rows if r["event"] == "attached"]
     if whom is None:
         assert len(attached) == ATTACHED[shape] and {r["width"] for r in attached} == {8}, f"{cell}: {attached}"
-        if version != "4.3" and shape != "chain-wrap":  # under the hook (4.4.1): each make the gate fed is inside
+        if version != "4.3" and not shape.startswith(
+            "chain"
+        ):  # under the hook (4.4.1): each make the gate fed is inside
             escapes = tracer.read_jobserver_escapes(str(tmp_path / "plane2.log"), str(tmp_path / "ledger.jsonl"))
             assert escapes == {}, f"{cell}: J5, {escapes}"
     windows = _windows(result["events"])

@@ -23,6 +23,7 @@
 # `js` (recc off, auto), `recc-cold`/`recc-warm` (recc on, jobserver off),
 # `both-cold`/`both-warm` (recc on, auto); a warm pass keeps the cache (KEEP=1),
 # deletes giant and neighbour, and `tools/recc_arms.py "$OUT"` reads the five.
+# UX-1858: `gate` execs examples/20's arms.sh, off,on x REPEATS at pool capacity nproc/2; the host is read against itself.
 # REPEATS (default 3) and GIANT_LINES (default 1800) shorten or resize it.
 # SAFE_MIN (default 1) floors the safe builder cap (UX-2006: two critical chains need 2).
 set -eu
@@ -34,6 +35,7 @@ export XDG_CONFIG_HOME="$OUT/xdg"
 printf 'cache:\n  quota: 20G\n  reserved-disk-space: 2G\n' > "$XDG_CONFIG_HOME/buildstream2.conf"
 [ "$MODE" != cap3 ] || printf 'build:\n  max-jobs: 3\n' >> "$XDG_CONFIG_HOME/buildstream2.conf"
 OLDPWD_REPO=$(cd "$PROJ/../.." && pwd)
+[ "$MODE" != gate ] || exec env OUT="$OUT" "$PROJ/../20-forced-width/arms.sh"
 [ "$MODE" != noharm ] || PROJ=$(cd "$PROJ/../10-jobserver" && pwd)  # four parallel elements: a graph that already fills the cores
 { [ "$MODE" = mixed ] || [ "$MODE" = mixed8 ]; } && PROJ=$(cd "$PROJ/../13-mixed-graph" && pwd)  # the giant plus 24 single-core elements, all ready at once
 OPTS=
@@ -252,6 +254,6 @@ for k in ("per_element_parallelism", "jobserver_decisions", "jobserver_pool"):
     print(k, json.dumps(r.get(k))[:1500])' "$OUT/diag.json"
         find "$OUT/run-diag" -maxdepth 2 | head -40
         exit 0 ;;
-    *) echo "usage: $0 pairs|cap3|noharm|mixed|mixed8|twogiants|widechain|memgiant|latepeak|recc|overhead|diag" >&2; exit 2 ;;
+    *) echo "usage: $0 pairs|cap3|noharm|mixed|mixed8|twogiants|widechain|memgiant|latepeak|recc|gate|overhead|diag" >&2; exit 2 ;;
     esac
 done

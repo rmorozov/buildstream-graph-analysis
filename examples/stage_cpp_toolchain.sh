@@ -285,7 +285,8 @@ for clone in \
     "$HERE/15-wide-chain/files/toolchain" \
     "$HERE/16-memory-bound-giant/files/toolchain" \
     "$HERE/17-late-peak-giant/files/toolchain" \
-    "$HERE/19-recc-cache-only/files/toolchain"; do
+    "$HERE/19-recc-cache-only/files/toolchain" \
+    "$HERE/20-forced-width/files/toolchain"; do
   rm -rf "$clone"
   mkdir -p "$(dirname "$clone")"
   cp -al "$DEST" "$clone"

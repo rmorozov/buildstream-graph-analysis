@@ -1,8 +1,8 @@
 # UX-1858: the gate's win, read as cores busy and peak
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-1856 | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-1856 | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** runner:bst-examples
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** test_the_gates_win_is_read_as_peak_and_cores_busy.py
 
 ## Motivation
 
@@ -16,63 +16,57 @@ The gate is an intervention, so it has to show what it buys, read as peak and co
 surfaces: an example element, `examples/…/arms.sh`, the fdsdk census (`jobserver_escapes`)
 guards: 4 and 16 cores, gate on and off, 3 repeats; the fdsdk field capture before and after
 gap: no arm compares gate on against off
-track: judgement
+track: mechanical
 
 ## Decision
 
 ```text
-Route:     A new example, examples/20-forced-width: three elements that each force -j8 by one spelling (Makefile
-           `MAKEFLAGS += -j8`; UX-1846 `--eval=MAKEFLAGS+=-j8`; UX-1848 `'MAKEFLAGS=-j$$(N)' N=8`), each running 64
-           CPU-bound `burn` jobs of about 1 s (a shell arithmetic loop, so cores busy reads the jobs and not sleep),
-           and each printing `make --version` into its build log. arms.sh runs `bga capture run --jobserver auto
-           --jobserver-capacity $((nproc/2)) --builders max(1, nproc/8)`, gate on and gate off
-           (`BST_TRACE_JSGATE=off`, the switch UX-1856 ships), interleaved off,on x REPEATS (3), cold caches.
-           The capacity sits below the cores, so an escape takes cores the pool never granted and cores busy can
-           tell the two arms apart. check_gate.py reads per repeat: the most `burn` processes alive at once per
-           element, from the raw log's START/END (the hook); the pool's ceiling, from the capture's jobserver block,
-           never from arms.sh's arguments; the sampler's `cpu_busy_cores` p95 and max; the control rows whose cause
-           is `busy_over`, as a count and as a share of control ticks; and the max PSI cpu `some avg10`, reported
-           only, `absent` where the host has no PSI. census.py reads two fdsdk captures taken at one ref,
-           gate off then on: minted pools by class (reason, minter program, numeric / unlimited / unknown width),
-           with their count and descendant CPU-seconds. The gate-on table is design section 2's residue, priced. A
-           row whose CPU was not measured for every descendant is shown as partial and left out of the sum. A class
-           no row can name (lld or ThinLTO threads behind a driver) is printed as "not priced". Readings: 4 vCPU on
-           CI (a ci.yml step on push to main), 16 cores on CodSpeed Graviton (codspeed-probe.yml, a `gate` leg of
-           graviton_arms.sh), fdsdk on real-project-capture.yml dispatched twice. Each host is compared only with
-           itself.
-Rejected:  wall clock (the jobserver's signal is peak and cores busy, not time); capacity = cores, as auto has by
-           default (both arms saturate at nproc busy, so p95 cannot separate them: section 5's noise floor); Plane 1
-           `peak_concurrency` (it counts elements, not jobs: the wrong population); a fixed pool (no controller
-           runs, so no `busy_over` rows exist); "before" taken from an older fdsdk capture (both the tree and the
-           fdsdk ref move); a 4-core reading set beside a 16-core one (a comparison across machines, UX-418); this
-           container (`which bst bwrap` finds neither); CPU-seconds read as the gate's saving (the gate moves
-           concurrency, not work; CPU-seconds price only the residue).
-Files:     examples/20-forced-width/{project.conf, elements/{all,makefile,eval,expand}.bst, files/Makefile.in,
-           arms.sh, check_gate.py, census.py, README.md} (new); examples/README.md (the table, one row);
-           examples/11-serial-giant/graviton_arms.sh (1-27 the header line, 36-60 a `gate` MODE that execs
-           ../20-forced-width/arms.sh); .github/workflows/ci.yml (after 2158: a step beside 18-jobserver-leak's,
-           `if: github.event_name == 'push'`, arms then check then the mutation leg, one ::notice::);
-           .github/workflows/real-project-capture.yml (138-145 a `gate` input, 210-212 env and REF_MODE `_nogate`
-           suffix, 500 the switch exported beside `--jobserver`); tests/unit/test_the_gates_win_is_read_as_peak_and_cores_busy.py (new)
-Size:      460 (two tracks: 370 and 90)
-Guard:     test_the_gates_win_is_read_as_peak_and_cores_busy.py drives check_gate.py on small arm fixtures and
-           claims these exits. 0 only when, on every repeat, each escaping element's gated job peak is <= the pool,
-           gated busy p95 + 1 <= ungated p95, and gated busy_over < ungated. 1, naming the element and its peak,
-           when a gated peak is above the pool. 2 ("no contrast") when the ungated busy_over is under 10 rows, when
-           an arm has fewer than 20 host samples, when no element escapes ungated (an element whose ungated peak is
-           <= the pool is left out and named, with its make version), or when the arms' host fingerprints (nproc,
-           CPU model, kernel) differ. census.py: the off/on tables at fixed CPU sums, and a partial row is never
-           summed. In CI the arms' check must exit 0, and the mutation leg must exit 1.
-Mutation:  the gate left out of LD_PRELOAD in the gated arm (BST_TRACE_JSGATE=off on both arms): check
-           exits 1, peak 8. In the unit test: the p95 claim without its +1 core margin passes a fixture 0.4 cores
-           apart (red); the host fingerprint ignored passes mixed hosts (red); a partial row summed (red).
-Class:     product (R4, R5): the gate's win, read as the jobserver reads it
-Invariant: none. The row writes an example, readers and workflow inputs, no state another process shares. The
-           gate's off switch is UX-1856's line in the shim, so this lane writes nothing under tools/native_trace/.
+Route:     examples/20-forced-width: three elements force -j%{width} by one spelling each (Makefile `MAKEFLAGS +=
+           -j%{width}`; UX-1846 `--eval=MAKEFLAGS+=-j%{width}`; UX-1848 `'MAKEFLAGS=-j$$(N)' N=%{width}`), 64 CPU-bound
+           `burn` jobs each, the make version in a traced argv. arms.sh picks WIDTH as the first of 8/16/32/64 strictly
+           above nproc (8 on 4 vCPU, 32 on 16 cores) and refuses a host with nproc >= 64. The pool's ceiling is <= nproc,
+           so every forced width is above anything the pool can grant. It runs `bga capture run --jobserver auto
+           --jobserver-capacity $((nproc/2)) --builders max(1, nproc/8)`, gate off (`BST_TRACE_JSGATE=off`) and on,
+           interleaved off,on x 3, cold caches. check_gate.py guards one contrast per repeat, the job peak.
+           Ungated: an element escapes when its peak (most `burn` alive at once, from the hook's START/END) is > the
+           report's `jobserver_pool.ceiling`. Gated: each escaping element's peak is <= max(seed, pool_max) + 1,
+           all three read from the gated arm's own `jobserver_pool` (make's implicit slot plus the tokens it holds).
+           Each repeat also prints, without gating: cores-busy p95 and max, `busy_over` as count and share of ticks,
+           and PSI cpu `some avg10` max. They do not gate because the controller withdraws only unread tokens: under
+           a saturating make the gated pool holds at its seed (live PoolController, ceiling 4, capacity 2, seed 3:
+           peak 4, pool [3,3,...], busy_over 58/59), so a correct gate keeps nproc busy like the escape does.
+           census.py: two fdsdk captures at one ref, gate off then on, minted pools by class, count and CPU-seconds;
+           partial rows are counted and left out of the sum; "not priced" for threads. Readings: 4 vCPU (ci.yml on push),
+           16 cores (graviton_arms.sh `gate`), fdsdk (real-project-capture.yml x2). Each host is compared with itself.
+Rejected:  the gated peak against `capacity` (a correct gate runs max(seed, pool_max) + 1 > capacity: the sim's
+           arm exits 1); cores-busy p95 or busy_over as a gate (both saturate in both arms, see Route); a typed low seed
+           to make p95 separate (it reads the seed this row picks, not the gate at the setting users run; unmeasured);
+           WIDTH fixed at 8 (on 16 cores 8 < ceiling 16: no escape) or first rung >= nproc (on 16 cores it equals the
+           ceiling, and a grown pool reaches it); WIDTH > nproc/2 (enough against capacity, not against max(seed,
+           pool_max) + 1, which can reach the ceiling); wall clock; Plane 1 `peak_concurrency` (elements, not jobs); a fixed pool;
+           an older fdsdk capture as "before"; 4 and 16 cores compared together (UX-418); this container (no bst, bwrap).
+Files:     examples/20-forced-width/{project.conf, elements/{all,makefile,eval,expand,toolchain}.bst, files/job/Makefile.in,
+           arms.sh, check_gate.py, census.py, README.md}; examples/README.md; examples/stage_cpp_toolchain.sh;
+           examples/11-serial-giant/graviton_arms.sh; .github/workflows/{ci.yml, codspeed-probe.yml, real-project-capture.yml};
+           .gitignore; tests/fixtures/forced_width/{capture.sh, makefile.trace, eval.trace, expand.trace} (recaptured, replacing
+           gated/ungated/wide.trace); tests/unit/test_the_gates_win_is_read_as_peak_and_cores_busy.py;
+           tests/unit/test_the_capture_takes_its_cuts_as_an_input.py (9 -> 10)
+Size:      this amendment about 170 (check_gate.py 40, census.py 10, arms.sh/ci.yml 10, fixtures script 25, tests 85)
+Guard:     test_the_gates_win_is_read_as_peak_and_cores_busy.py. Exit 0 when every repeat has an escaping element
+           and each one's gated peak <= max(seed, pool_max) + 1, including the sim's arm (peak 4, pool 3, capacity 2,
+           p95 equal to ungated, busy_over 58/59). Exit 1 with `FAIL gate: repeat N: <element> peak P over max(seed,
+           pool_max) + 1 = B` when any single repeat (1, 2 or 3) breaks it. Exit 2 (no contrast) when there are fewer than 3 pairs, an arm has fewer than
+           20 samples, no element escapes ungated (named, with its make version), elements or pools differ, or the hosts
+           differ. census.py: a partial row (cpu None, or measured < descendants) is never in the sum; a missing
+           cache_key_set refuses. CI: check exits 0; the mutation leg exits 1 and prints a matching FAIL line.
+Mutation:  BST_TRACE_JSGATE=off on both arms (CI leg): exit 1, peak 8. Unit: bound read as capacity (sim arm red);
+           failures over pairs[:1] (repeat-3 fixture red); a p95 gate restored (sim arm red); job key = pid (reused-pid
+           fixture red); END before START dropped (out-of-order fixture red); partial by `is None` only (measured-count
+           row red); census accepts a missing sha (red); CI leg as `test $rc -eq 1` only (missing-dir run red).
+Class:     product (R4, R5): the gate's win, read as the job peak, with cores busy reported beside it
+Invariant: none. The row writes an example, readers and workflow inputs; nothing under tools/.
 Proof:     none (no systems code)
-Split:     two tracks, run in parallel: A, the example, arms.sh, check_gate.py, the unit test, the ci.yml step and
-           the graviton leg; B, census.py and real-project-capture.yml's input. Once both merge, the session
-           dispatches the three readings and pastes them in the Outcome.
+Split:     one track (this amendment), sonnet at high; then the session dispatches the three readings.
 Question:  none
 ```
 
@@ -83,7 +77,7 @@ breaker. The header's `**Reading:** container` becomes `ci`: this container has 
 
 ## Required Fix
 
-An example element that forces `-j8` and carries the `UX-1846`/`UX-1848` spellings, plus `arms.sh` with the gate on and
+An example element that forces `-j%{width}` (the first of 8/16/32/64 above nproc) and carries the `UX-1846`/`UX-1848` spellings, plus `arms.sh` with the gate on and
 off, on 4 and 16 cores. Then the fdsdk census of minted pools by class and their CPU, before and after.
 
 ## Out of Scope
@@ -92,6 +86,4 @@ The cgroup backstop (design §7, Ruslan's call).
 
 ## Acceptance Test
 
-Gated: peak <= the pool, and on each of 3 repeats both `cpu_busy_cores` p95 and the `busy_over` row count are below
-the ungated arm's. The residue in design §2 has a number, in CPU-seconds. Mutation: the gate left out of
-`LD_PRELOAD` (the arm's peak reads 8).
+On each of 3 repeats, every element whose ungated job peak is above the pool's ceiling has a gated job peak <= max(`seed`, `pool_max`) + 1. All three values come from that arm's `jobserver_pool`. Cores-busy p95 and max, the `busy_over` count and share, and PSI max are printed for both arms on every repeat and do not gate, because a correct gate holding the pool at its seed keeps the cores as busy as the escape does. The residue in design §2 has a number, in CPU-seconds, and partial rows are counted beside it, never in it. Mutation: the gate left out of `LD_PRELOAD` on both arms makes the check exit 1 with a `FAIL gate:` line naming the element and its peak (8 on 4 vCPU).

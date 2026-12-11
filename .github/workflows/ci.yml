@@ -2156,6 +2156,29 @@ jobs:
           if [ -s "$f" ]; then echo "::notice title=UX-1523 18-jobserver-leak::$(head -c 400 "$f")"
           else echo "::warning title=UX-1523 18-jobserver-leak::no check line - the build or its check did not run"; fi
 
+      - name: Build + capture 20-forced-width, gate off and on (UX-1858)
+        # Three elements forcing -j<width> (8 on this runner's 4 vCPU) under a pool of nproc/2, the gate off then on x3,
+        # cold caches. The check reads the jobs' own peak (this runner, compared with itself) and must exit 0; the
+        # mutation leg reads the gate-off captures as the gated arm and must exit 1 with a FAIL line.
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          PROJ=examples/20-forced-width
+          OUT=artifacts/20-forced-width
+          mkdir -p "$OUT"
+          for _ in $(seq 90); do
+            p=$(sed -n 's/^some avg10=\([0-9.]*\).*/\1/p' /proc/pressure/cpu 2>/dev/null || true)
+            awk -v p="${p:-0}" 'BEGIN { exit !(p < 5) }' && break
+            sleep 1
+          done
+          OUT="$OUT" "$PROJ/arms.sh"
+          python3 "$PROJ/check_gate.py" "$OUT" | tee "$OUT/check.txt"
+          rc=0
+          python3 "$PROJ/check_gate.py" "$OUT" --gated off | tee "$OUT/mutation.txt" || rc=$?
+          test "$rc" -eq 1 || { echo "the mutation leg exited $rc, not 1: the check cannot see a gate left out" >&2; exit 1; }
+          grep -Eq '^FAIL gate: repeat [0-9]+: [^ ]+ peak [0-9]+ over' "$OUT/mutation.txt" || { echo "the mutation leg exited 1 without a FAIL line naming a peak" >&2; exit 1; }
+          echo "::notice title=UX-1858 20-forced-width::$(tail -n 1 "$OUT/check.txt" | head -c 300) | mutation: $(tail -n 1 "$OUT/mutation.txt" | head -c 200)"
+
       - name: UX-1132 shape properties as notices
         # Below the noisy builds, whatever they did: annotations are what a session reads.
         if: always()

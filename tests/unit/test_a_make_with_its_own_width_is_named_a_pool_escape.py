@@ -381,6 +381,20 @@ CELLS = {
         [_attached(3, 3000, 1.99, "9:300", "3,4")],
         {"a.bst": [(3, "own pool")]},
     ),
+    # breaker on bb5d88866: 4.3 closed its fd at the reset, so image 2's START auth `3,3` no longer resolves; its
+    # plain recipes' `4,5` is its own row's word, never compared with the root's (UX-1907)
+    "remade, image 2 unresolved": (
+        [
+            ("a.bst", 2, 1, 1.0, "sh -c -e make", "3,3@9:100", 2000),
+            ("a.bst", 3, 2, 2.0, "make", "3,3@9:100", 3000),
+            ("a.bst", 10, 3, 3.0, "sh -c echo", "3,5", 4000),
+            ("a.bst", 3, 2, 10.0, "make", "3,3", 3000),
+            *[("a.bst", 20 + i, 3, 11.0 + i, f"sh -c cc {i}", "4,5", 5000 + i) for i in range(2)],
+            ("a.bst", 30, 20, 11.5, "sleep 0.3", "4,5", 6000),
+        ],
+        [_attached(3, 3000, 1.99, "9:300", "3,5"), _attached(3, 3000, 9.99, "9:301", "4,5")],
+        {},
+    ),
     # pass 2 #17: image 1's START lost (its child shows it ran); its row must not bind image 2, whose spawn failed
     "lost START": (
         [

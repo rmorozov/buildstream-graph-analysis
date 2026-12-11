@@ -24,8 +24,9 @@ Medians of three except the last two rows, which are single pairs.
 
 If `bga analyze` shows a wide element on the critical path whose peak
 width is its `max-jobs` and below the host's cores, set `--builders` to
-the host's cores less that element's `max-jobs` and turn on auto. On 16
-cores with an 8-wide giant:
+the host's cores less that element's `max-jobs`, never under two when two
+chains are ready together (`UX-2006`), and turn on auto. On 16 cores with
+an 8-wide giant:
 
 ```text
 bga capture run --jobserver auto . run.json -- bst --builders 8 build all.bst

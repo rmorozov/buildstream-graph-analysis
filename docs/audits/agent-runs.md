@@ -1363,6 +1363,14 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 208 | integrator | sonnet-5-5 | #400 catch-up plus #401 stacked | 311k | 52 | 46.7 m | $1.19 | 2 tips; Verification Log red left for the steward (UX-1990) | — |
 | 211 | general-purpose | sonnet-5-5 | walk seed 8, driving half, 0.7.0 gate | 115k | 24 | 2.8 m | $0.44 | report; four filings judged by the session (UX-1998..UX-2001) | the seed's capture recipe needs bst and bwrap; fixtures stood in |
 | 211 | session | opus-5-5 | 0.7.0 cut (UX-2004), UX-1997 closed, UX-1998..UX-2003 filed | 260k | 120 | 75 m | $7.50 | round 211 closed; cut pushed with the tag clauses red | reading 14 merges' CI cells for flakes; loaded repro of UX-1997 found nothing, the CI rows were the witness |
+| 212 | session | opus-5-5 | lane A: UX-2002, UX-1996, UX-2010, UX-2006, UX-2008, UX-2015 | 300k | 130 | 110 m | $9.00 | round 212 closed; six rows, no subagent | load runs of the J4 file (20 x 22 s under six burners) and the late-peak sizing builds |
+| 216 | breaker | opus-5-5 | brk2018 on UX-2018, Decision and head | 56k | 35 | 3.8 m | $1.02 | 1 High (libdl.so.2 first silences musl wrappers), 2 Mediums; all answered | the brief's musl-skips claim was checked on START/END only |
+| 216 | session | opus-5-5 | UX-2018 lane F: neutral prebuilt preloads, x86_64 + aarch64 CI | 203k | 92 | 30.3 m | $6.21 | UX-2018 built and pushed; CI's load matrix is the close | 57 hook files under a neutral cc shim (7 m x2); quay.io blocked, so no manylinux build here |
+| 217 | architect | opus-5-5 | UX-2016 design, two legs (effort high) | 340k | 91 | 43 m | $5.20 | mechanism measured (narrows take no token, pool empty); route revised after pass 1 | the CodSpeed ledger artifact is unreachable; a bst repro on 4 vCPU stood in |
+| 217 | breaker | opus-5-5 | UX-2016 design passes 1 and 2 (effort high) | 268k | 58 | 26.5 m | $3.92 | pass 1: 2 Highs; pass 2: 0 Highs, 6 Medium, 6 Low | Rejected and Route were never checked at the measured host's core count |
+| 217 | closer | haiku-5-5 | round 217 close (effort medium) | 76k | 36 | 6.3 m | $0.04 | UX-2016 moved, round document; stopped short of ledger rows | ledger needs a $ price the brief did not give |
+| 217 | session | opus-5-5 | UX-2016 design lane, UX-2140..2143 filed | 201k | 51 | 59 m | $3.78 | row closed; premise falsified | the row's premise named a mechanism nobody had measured |
+| 218 | session | opus-5-5 | UX-2017 the owner reading script (judgement) | 206k | 110 | 31 m | $6.80 | one PR; a live pairs leg ran end to end on 4 cores | the first live run refused at staging: the venv had no zstd reader |
 | 214 | breaker | opus-5-5 | UX-1904 lane C design passes 1 and 2 (two legs) | 493k | 103 | 48.6 m | $8.67 | pass 1: 11 found, 2 High; pass 2: 0 new High, 4 Medium | pass 2 resumed in the same transcript |
 | 214 | architect | opus-5-5 | lane C Decisions, three legs (v1, v2 after pass 1, v3 after pass 2) | 805k | 120 | 94.7 m | $11.82 | 7 Decisions with Proof:; v3 paste-ready | three legs in one transcript |
 | 214 | implementer | sonnet-5-5 | UX-1821, UX-1822 (track B) | 446k | 91 | 45.6 m | $2.67 | built and moved Done (5f1fe66e, fbc10d75) |  |
@@ -1391,7 +1399,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand three hundred and fifty-seven rows already say: a researcher that reads a document
+What the one thousand three hundred and sixty-five rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

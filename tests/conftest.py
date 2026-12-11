@@ -472,6 +472,8 @@ KNOWN_SKIP_REASONS = {
     "no C compiler on PATH": ("the LD_PRELOAD hook and the spine's fixtures are compiled here", 0),
     "no objdump on PATH": ("UX-1521: the independent reader of the hook's symbol versions is binutils", 0),
     "no clang on PATH": ("UX-1374: the hook and spine built with a compiler that is not gcc", 0),
+    "no glibc on this host": ("UX-2018: the neutral preloads are built against glibc's headers", 0),
+    "this architecture's glibc has one realpath": ("UX-2018: aarch64 has no realpath@GLIBC_2.2.5 to refuse", 0),
     "no PATH": (
         "the doctor's remedy text is about resolving a command, so an "
         "environment with no PATH at all has nothing to assert",

@@ -1139,10 +1139,20 @@ jobs:
           [ "$(unzip -l dist/*.whl | grep -cE 'native_trace/prebuilt/')" = 0 ]
 
   prebuilt-portable:
-    # UX-1521: the prebuilt hook is built under glibc 2.17 and loaded on 2.28 and 2.31, so its tag is earned.
-    # UX-1525: and under musl 1.2, installed and loaded on Alpine 3.20.
+    # UX-2018: one wheel per architecture, built under glibc 2.17, whose preloads link no libc and so load in a
+    # musl or glibc sandbox alike; the wheel carries both tags and each leg below earns one.
     # A `container:` job would run node actions on glibc 2.17; docker run keeps checkout on the runner.
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
 
@@ -1152,43 +1162,57 @@ jobs:
           # CC=gcc: the image's `cc` may be the system gcc 4.8, which has no <stdatomic.h>.
           # Root for yum: the static spine needs glibc-static, which the image lacks (ld: cannot find -lc).
           docker run --rm -e HOME=/tmp -e CC=gcc -e BGA_HOOK=prebuilt -e OWNER="$(id -u):$(id -g)" \
-            -v "$PWD:/src" -w /src quay.io/pypa/manylinux2014_x86_64 \
+            -v "$PWD:/src" -w /src "quay.io/pypa/manylinux2014_${ARCH}" \
             bash -c 'set -e; yum install -y -q glibc-static; /opt/python/cp312-cp312/bin/python -m pip install build; /opt/python/cp312-cp312/bin/python -m build --wheel --outdir dist-portable/; chown -R "$OWNER" dist-portable build'
-          ls dist-portable/*-py3-none-manylinux_2_17_x86_64.whl
+          unzip -p dist-portable/*.whl '*native_trace/prebuilt/stamp.json'
+          # A preload naming one symbol outside prebuilt.MUSL_SYMBOLS loses the musllinux tag (the stamp's musl_lacks), and this line reds.
+          ls "dist-portable/"*"-py3-none-manylinux_2_17_${ARCH}.musllinux_1_1_${ARCH}.whl"
           mkdir portable && unzip -p dist-portable/*.whl '*native_trace/prebuilt/hook.so' > portable/hook.so
 
-      - name: The wheel's hook loads on glibc 2.28 and 2.31
+      - name: The wheel's hook records a fork, its exec and its opens under musl 1.1, 1.2 and glibc 2.17 to 2.39
         run: |
           set -euo pipefail
-          # ld.so prints "cannot be preloaded ... ignored" and exits 0 for a missing or empty hook, so the step
-          # fails on that message and on the hook's own START line being absent from its trace log.
-          for image in almalinux:8 ubuntu:20.04; do
+          # glibc's ld.so says "cannot be preloaded" and exits 0 for a hook it cannot load, musl exits 127 or
+          # skips it, so every leg reads its START and END rows; -z now fails a missing symbol at load. The opened
+          # path is read too: an exec row is written whoever binds open(), an OPENS path only through the hook's.
+          # Alma 8's cat is coreutils' multicall binary, so its argv reads `--coreutils-prog-shebang=cat /usr/bin/cat`.
+          for image in alpine:3.12 alpine:3.20 centos:7 almalinux:8 ubuntu:20.04 ubuntu:24.04; do
             rm -f portable/trace.log portable/stderr.txt
-            docker run --rm -v "$PWD/portable:/p" -e LD_PRELOAD=/p/hook.so -e BST_TRACE_LOG=/p/trace.log "$image" true 2>portable/stderr.txt
-            if grep -q 'cannot be preloaded' portable/stderr.txt; then cat portable/stderr.txt; exit 1; fi
-            grep -q '^START ' portable/trace.log
+            docker run --rm -v "$PWD/portable:/p" -e "LD_PRELOAD=/p/hook.so libdl.so.2" -e BST_TRACE_LOG=/p/trace.log \
+              -e BST_TRACE_OPENS=1 "$image" sh -c '(cat /etc/hostname >/dev/null) & wait' 2>portable/stderr.txt || { cat portable/stderr.txt; exit 1; }
+            if grep -qE 'cannot be preloaded|Error (loading shared library|relocating)|symbol lookup error' portable/stderr.txt; then
+              echo "$image"; cat portable/stderr.txt; exit 1
+            fi
+            grep -q '^START .*cat /etc/hostname$' portable/trace.log || { echo "$image: no START"; cat portable/trace.log; exit 1; }
+            grep -q '^END ' portable/trace.log || { echo "$image: no END"; cat portable/trace.log; exit 1; }
+            grep -qx '/etc/hostname' portable/trace.log || { echo "$image: open() not interposed"; cat portable/trace.log; exit 1; }
+            echo "::notice::UX-2018 ${ARCH} ${image}: $(grep -c '^START ' portable/trace.log) START rows"
           done
 
-      - name: Build the prebuilt wheel inside Alpine (musl)
-        # UX-1525: musl has no symbol versions; the stamp's libc (the hook's DT_NEEDED) and musl version name the tag.
+      - name: The wheel's hook records exec from four threads under musl, glibc 2.17 and glibc 2.36
         run: |
           set -euo pipefail
-          docker run --rm -e HOME=/tmp -e BGA_HOOK=prebuilt -e OWNER="$(id -u):$(id -g)" \
-            -v "$PWD:/src" -w /src python:3.12-alpine3.20 \
-            sh -c 'set -e; rm -rf build; apk add -q gcc musl-dev; python -m pip install -q build; python -m build --wheel --outdir dist-musl/; chown -R "$OWNER" dist-musl build'
-          ls dist-musl/*-py3-none-musllinux_1_*_x86_64.whl
-          mkdir musl && unzip -p dist-musl/*.whl '*native_trace/prebuilt/hook.so' > musl/hook.so
+          cat > portable/threads.py <<'PY'
+          import os, subprocess, threading
+          ts = [threading.Thread(target=subprocess.call, args=(["true"],)) for _ in range(4)]
+          [t.start() for t in ts]
+          [t.join() for t in ts]
+          PY
+          for leg in "python:3.12-alpine3.20 python3" "centos:7 python" "python:3.12-slim python3"; do
+            set -- $leg
+            rm -f portable/trace.log
+            docker run --rm -v "$PWD/portable:/p" -e "LD_PRELOAD=/p/hook.so libdl.so.2" -e BST_TRACE_LOG=/p/trace.log \
+              "$1" "$2" /p/threads.py
+            for kind in START END; do
+              n=$(grep -c "^${kind} .*cmd=true$" portable/trace.log || true)
+              [ "$n" = 4 ] || { echo "$1: $n ${kind} rows for true, want 4"; cat portable/trace.log; exit 1; }
+            done
+          done
 
-      - name: The musl wheel installs and its hook records a process on Alpine
+      - name: The wheel installs on Alpine and finds its binaries
         run: |
           set -euo pipefail
-          # musl ignores a missing or empty preload silently and fails a glibc one (exit 127), so the START and END rows are read.
-          docker run --rm -v "$PWD/musl:/p" -e LD_PRELOAD=/p/hook.so -e BST_TRACE_LOG=/p/trace.log alpine:3.20 \
-            sh -c 'cat /etc/alpine-release' 2>musl/stderr.txt || { cat musl/stderr.txt; exit 1; }
-          if grep -qE 'cannot be preloaded|Error (loading shared library|relocating)' musl/stderr.txt; then cat musl/stderr.txt; exit 1; fi
-          grep -q '^START .*cmd=cat /etc/alpine-release$' musl/trace.log
-          grep -q '^END .*cmd=cat /etc/alpine-release$' musl/trace.log
-          docker run --rm -v "$PWD/dist-musl:/d:ro" python:3.12-alpine3.20 sh -c 'pip install -q --no-deps --root-user-action=ignore /d/*.whl &&
+          docker run --rm -v "$PWD/dist-portable:/d:ro" python:3.12-alpine3.20 sh -c 'pip install -q --no-deps --root-user-action=ignore /d/*.whl &&
             python -c "from bga._tools.native_trace import prebuilt as p; assert all(p.find(n) for n in (\"hook.so\", \"spine\", \"bga-token\"))"'
 
   installed-capture:

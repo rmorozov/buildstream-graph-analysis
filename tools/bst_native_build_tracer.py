@@ -3031,7 +3031,8 @@ def run_traced_build(
         env["BST_TRACE_REAL_BWRAP"] = real_bwrap
         env["BST_TRACE_BIND_SRC"] = bind_dir
         env["BST_TRACE_BIND_DST"] = "/tmp/.bst-native-trace"
-        env["BST_TRACE_PRELOAD_SO"] = "/tmp/.bst-native-trace/hook.so"
+        neutral = native_prebuilt.find("hook.so") is not None  # UX-2018: only a neutral stamp is ever found
+        env["BST_TRACE_PRELOAD_SO"] = native_prebuilt.preload("/tmp/.bst-native-trace/hook.so", neutral)
         env["BST_TRACE_LOG_DST"] = "/tmp/.bst-native-trace/trace.log"
         if spine_policy:
             # The path *inside* the sandbox, where the bind lands - the

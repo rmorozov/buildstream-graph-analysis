@@ -462,6 +462,18 @@ def _pool_env(caps: dict) -> list[str]:
     return ["--unsetenv", "BST_TRACE_JOBSERVER_POOL"]
 
 
+def preload_list(preload_so: str, bind_dst: str, gated: bool) -> str:
+    """UX-1856: the hook, then the gate: the last preload's constructor runs first, so START reads its rewrite."""
+    return f"{preload_so} {bind_dst}/jsgate.so" if gated else preload_so
+
+
+def _gated(words: list[str], bind_src: str) -> bool:
+    """UX-1856: the gate loads only beside a relay and a booked pool, and only when the tracer built it."""
+    named = {words[i + 1] for i in range(len(words) - 1) if words[i] == "--setenv"}
+    pooled = {"BGA_TOKEN", "BST_TRACE_JOBSERVER_POOL"} <= named
+    return pooled and os.path.isfile(os.path.join(bind_src, "jsgate.so"))
+
+
 def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optional[dict] = None) -> list[str]:
     """UX-846: the wrappers bound read-only ahead of BuildStream's own
     `PATH` (bwrap: the last `--setenv` wins outright, measured), with
@@ -822,18 +834,41 @@ def build_shim_argv(
     default) or instead of (`replace`) the shipped one.
     """
     opts, cmd = split_bwrap_args(bst_args)
+    element = extract_element_name(opts)
+    # UX-842: a `notparallel` element's own `-j1` (Direction 20 argument
+    # 1) means this sandbox never joins - no MAKEFLAGS auth, no fifo:
+    # bind, argv byte for byte as without the mode - a pin can be the
+    # workaround for a defect in the native build system, and the mode
+    # must not override it.
+    decision = jobserver_decision(parse_element_max_jobs(opts), project_max_jobs)
+    jobserver = _jobserver_injection(
+        opts,
+        (bind_src, bind_dst),
+        decision,
+        pool={"fd": jobserver_fd, "fifo": jobserver_fifo, "proxy_fd": proxy_fd, "proxy_fifo": proxy_fifo},
+        kind_context={
+            "element_kind": element_kind,
+            "ninja_probe": ninja_probe,
+            "wrappers_dir": wrapper_dir,
+            "wrapper_cap": wrapper_cap,
+            "real_bwrap": real_bwrap,
+            "element": element,
+            "lto_cap": lto_cap,
+            "wrapper_dir_override": wrapper_dir_override,
+            "wrapper_mode": wrapper_mode,
+        },
+    )
     injected = [
         "--bind",
         bind_src,
         bind_dst,
         "--setenv",
         "LD_PRELOAD",
-        preload_so,
+        preload_list(preload_so, bind_dst, _gated(jobserver, bind_src)),
         "--setenv",
         "BST_TRACE_LOG",
         trace_log,
     ]
-    element = extract_element_name(opts)
     if element is not None:
         injected += ["--setenv", "BST_TRACE_ELEMENT", element]
     if recc_metrics_file:
@@ -859,29 +894,7 @@ def build_shim_argv(
         # UX-1241: one table per sandbox, so a path its processes repeat is written once.
         if invocation_id is not None:
             injected += ["--setenv", "BST_TRACE_OPENS_SEEN", f"{bind_dst}/opens-seen-{invocation_id}"]
-    # UX-842: a `notparallel` element's own `-j1` (Direction 20 argument
-    # 1) means this sandbox never joins - no MAKEFLAGS auth, no fifo:
-    # bind, argv byte for byte as without the mode - a pin can be the
-    # workaround for a defect in the native build system, and the mode
-    # must not override it.
-    decision = jobserver_decision(parse_element_max_jobs(opts), project_max_jobs)
-    injected += _jobserver_injection(
-        opts,
-        (bind_src, bind_dst),
-        decision,
-        pool={"fd": jobserver_fd, "fifo": jobserver_fifo, "proxy_fd": proxy_fd, "proxy_fifo": proxy_fifo},
-        kind_context={
-            "element_kind": element_kind,
-            "ninja_probe": ninja_probe,
-            "wrappers_dir": wrapper_dir,
-            "wrapper_cap": wrapper_cap,
-            "real_bwrap": real_bwrap,
-            "element": element,
-            "lto_cap": lto_cap,
-            "wrapper_dir_override": wrapper_dir_override,
-            "wrapper_mode": wrapper_mode,
-        },
-    )
+    injected += jobserver
     # UX-106: the ptrace spine, prepended to the sandboxed command so it
     # becomes the parent of everything BuildStream asked to run - which
     # is what makes every descendant its own tracee, and so traceable

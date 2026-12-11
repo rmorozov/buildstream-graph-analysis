@@ -88,6 +88,7 @@ CONSUMERS = {
     "compile_hook": BEFORE,
     "compile_spine": BEFORE,
     "compile_token": BEFORE,
+    "compile_jsgate": BEFORE,
     "_write_kinds_read": BEFORE,
     "os.makedirs": BEFORE,
     "open": BEFORE + " (each in mode `w`, checked)",

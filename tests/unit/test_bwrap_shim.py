@@ -17,6 +17,9 @@ import os
 import subprocess
 import sys
 
+import pytest
+
+from tools import bst_native_build_tracer as tracer
 from tools.jobserver.shim_policy import (
     JOBSERVER_CAPPED_PENDING,
     JOBSERVER_JOINED,
@@ -27,6 +30,7 @@ from tools.native_trace.bwrap_shim import (
     JOBSERVER_PINNED,
     _downgrade_fifo_to_fd_if_sandbox_make_rejects_it,
     _element_kind_env,
+    _gated,
     _make_probe_cache_path,
     _resolve_kind_and_probe,
     _resolve_proxy_auth,
@@ -1479,3 +1483,107 @@ def test_a_table_less_kind_with_no_jobs_never_runs_the_probe(tmp_path, monkeypat
     )
     assert policy == JOBSERVER_UNKNOWN_KIND
     assert not marker.exists()
+
+
+# --- UX-1856: the gate loads beside a relay and a booked pool ------------------
+
+HOOK, GATE = "/tmp/.bst-native-trace/hook.so", "/tmp/.bst-native-trace/jsgate.so"
+
+
+def _preload(tmp_path, bst_args=None, fd_file=False, gate=True, **extra):
+    """`LD_PRELOAD`'s value: a `make` element, the wrappers mounted, `jsgate.so` in the bind unless `gate` is off;
+    `fd_file`, the auth's fd a regular file, so no pool id resolves."""
+    bind = tmp_path / "bind"
+    bind.mkdir(parents=True)
+    if gate:
+        (bind / "jsgate.so").write_bytes(b"")
+    read_fd, write_fd = os.pipe()
+    plain = os.open(str(tmp_path / "plain"), os.O_RDWR | os.O_CREAT)
+    try:
+        argv = build_shim_argv(
+            real_bwrap="/usr/bin/bwrap",
+            bst_args=bst_args if bst_args is not None else REAL_BWRAP_ARGV,
+            bind_src=str(bind),
+            bind_dst="/tmp/.bst-native-trace",
+            preload_so=HOOK,
+            trace_log="/tmp/.bst-native-trace/trace.log",
+            jobserver_fd=plain if fd_file else read_fd,
+            project_max_jobs=4,
+            element_kind="make",
+            **({"wrapper_dir": "/host/wrappers"} | extra),
+        )
+    finally:
+        for fd in (read_fd, write_fd, plain):
+            os.close(fd)
+    return argv[argv.index("LD_PRELOAD") + 1]
+
+
+def test_a_booked_pool_beside_a_relay_loads_the_hook_then_the_gate(tmp_path):
+    assert _preload(tmp_path) == f"{HOOK} {GATE}"
+
+
+def test_jobserver_off_pinned_scrubbed_or_an_unresolved_pool_loads_the_hook_alone(tmp_path, monkeypatch):
+    pinned = [("-j1" if a == "-j4" else a) for a in REAL_BWRAP_ARGV]
+    cells = {
+        "no gate built": {"gate": False},
+        "pinned": {"bst_args": pinned},
+        "no wrappers": {"wrapper_dir": None},
+        "pool id unresolved": {"fd_file": True},
+    }
+    for name, kw in cells.items():
+        assert _preload(tmp_path / name, **kw) == HOOK, name
+    off = tmp_path / "off"
+    (off / "bind").mkdir(parents=True)
+    (off / "bind" / "jsgate.so").write_bytes(b"")
+    argv = build_shim_argv("/usr/bin/bwrap", REAL_BWRAP_ARGV, str(off / "bind"), "/tmp/.bst-native-trace", HOOK, "t")
+    assert argv[argv.index("LD_PRELOAD") + 1] == HOOK, "jobserver off"
+    monkeypatch.setenv("BST_TRACE_JOBSERVER_AUTH_MAP", "off:core.bst")
+    assert _preload(tmp_path / "scrubbed") == HOOK, "scrubbed"
+
+
+def test_a_pool_id_with_no_relay_beside_it_loads_no_gate(tmp_path):
+    (tmp_path / "jsgate.so").write_bytes(b"")
+    pool = ["--setenv", "BST_TRACE_JOBSERVER_POOL", "1:2"]
+    assert _gated([*pool, "--setenv", "BGA_TOKEN", "/b/bga-token"], str(tmp_path))
+    assert not _gated(pool, str(tmp_path))
+
+
+def _traced_preload(tmp_path, monkeypatch, value):
+    """BST_TRACE_JSGATE through `run_traced_build`'s env build, then the shim on what bst would have exec'd it with."""
+    for name in ("compile_hook", "compile_token", "probe_bwrap_shim"):
+        monkeypatch.setattr(tracer, name, lambda *a: None)
+    monkeypatch.setattr(tracer, "compile_jsgate", lambda d: open(os.path.join(d, "jsgate.so"), "w").close())
+    monkeypatch.setattr(tracer, "install_bwrap_shim", lambda d: "/usr/bin/bwrap")
+    if value is None:
+        monkeypatch.delenv("BST_TRACE_JSGATE", raising=False)
+    else:
+        monkeypatch.setenv("BST_TRACE_JSGATE", value)
+    seen = {}
+
+    def fake_popen(cmd, cwd=None, env=None, **kw):
+        assert "BST_TRACE_JSGATE" not in env, "the switch is the tracer's: bst and the shim never see it"
+        read_fd, write_fd = os.pipe()
+        try:
+            argv = build_shim_argv(
+                "/usr/bin/bwrap", REAL_BWRAP_ARGV, env["BST_TRACE_BIND_SRC"], env["BST_TRACE_BIND_DST"],
+                env["BST_TRACE_PRELOAD_SO"], env["BST_TRACE_LOG_DST"], jobserver_fd=read_fd, project_max_jobs=4,
+                element_kind="make", wrapper_dir=env["BST_TRACE_WRAPPER_DIR"],
+            )  # fmt: skip
+        finally:
+            os.close(read_fd)
+            os.close(write_fd)
+        seen["preload"] = argv[argv.index("LD_PRELOAD") + 1]
+        return type("P", (), {"wait": lambda self: 0})()
+
+    monkeypatch.setattr(tracer.subprocess, "Popen", fake_popen)
+    project = tmp_path / "proj"
+    project.mkdir(parents=True)
+    tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(tmp_path / "t.log"), jobserver=4)
+    return seen["preload"]
+
+
+def test_the_tracers_switch_builds_the_gate_unless_off_and_refuses_any_other_value(tmp_path, monkeypatch):
+    assert _traced_preload(tmp_path / "unset", monkeypatch, None) == f"{HOOK} {GATE}"
+    assert _traced_preload(tmp_path / "off", monkeypatch, "off") == HOOK
+    with pytest.raises(tracer.TraceError, match="'OFF'"):
+        _traced_preload(tmp_path / "OFF", monkeypatch, "OFF")

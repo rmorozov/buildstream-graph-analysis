@@ -127,6 +127,18 @@ def _affine_cpus() -> int:
         return os.cpu_count() or 1
 
 
+def _read_usage_s(path: str) -> Optional[float]:
+    """A cgroup's CPU seconds since it was made: v1 `cpuacct.usage` (ns), v2 `cpu.stat`'s `usage_usec`."""
+    try:
+        with open(path, encoding="ascii", opener=regular_file) as handle:
+            text = handle.read()
+        if path.endswith("cpuacct.usage"):
+            return int(text) / 1e9
+        return next(int(line.split()[1]) for line in text.splitlines() if line.startswith("usage_usec ")) / 1e6
+    except (OSError, ValueError, IndexError, StopIteration, UnicodeDecodeError):
+        return None
+
+
 class PoolController:
     """UX-845: the jobserver as a client of its own FIFO.
 
@@ -153,6 +165,10 @@ class PoolController:
     _vault_at = None  # UX-1463: (clock, readable) at the last sample
     _peer_unknown: Optional[str] = None  # UX-1462 review 4: set by `stop`
     _unaudited = False  # UX-1723: `stop`'s audit read no ledger, so no holder in it was judged
+    _budget = None  # UX-1937: `cpu_budget`, re-read when the affinity moves; `None` keeps the capacity given
+    _budget_ids: Optional[tuple] = None  # the affinity the capacity was last resolved for
+    _usage: Optional[str] = None  # UX-1936: the binding quota's own usage file; busy is read there
+    _quota = 1.0  # UX-1936: that quota in CPUs, unrounded
 
     def __init__(
         self,
@@ -183,6 +199,7 @@ class PoolController:
         self.fd = fd
         self.ceiling = ceiling
         self.capacity = capacity if capacity is not None else _affine_cpus()
+        self._budget = psi_paths.get("cpu_budget")
         # Resolved at call time so a guard can point it away from the
         # host's own file - CI's runner has PSI, this box does not.
         self.psi_path = psi_paths.get("cpu") or _PSI_CPU_PATH
@@ -251,6 +268,13 @@ class PoolController:
         sample = cpu_sampler() if cpu_sampler else None
         if not sample or "cpu_busy_jiffies" not in sample:
             return None
+        ids = tuple(sample.get("affine_ids") or ())
+        if self._budget is not None and ids != self._budget_ids:
+            self._budget_ids = ids
+            self.capacity, self._usage, quota = self._budget()
+            self._quota = quota or float(self.capacity)
+        if self._usage:
+            return self._sample_quota_cores(self._usage)
         key = "affine" if sample.get("affine_cores") else "cpu"  # UX-1662: the set capacity counts
         busy, total = sample[f"{key}_busy_jiffies"], sample[f"{key}_total_jiffies"]
         cores = sample.get(f"{key}_cores" if key == "affine" else "cores", self.capacity)
@@ -265,6 +289,17 @@ class PoolController:
         if was_busy is None or elapsed < _CPU_MIN_INTERVAL_S or window <= 0:
             return None
         return round((busy - was_busy) * cores / window, 3)
+
+    def _sample_quota_cores(self, usage: str) -> Optional[float]:
+        """UX-1936: busy as the quota charges it - the cgroup's own CPU time over the wall, scaled to the capacity."""
+        used, t, which = _read_usage_s(usage), time.monotonic(), ("quota", usage)
+        prev, self._cpu = self._cpu, (used, None, t, which)
+        if used is None or prev is None or prev[0] is None or prev[3] != which:
+            return None  # a first reading, or one that crosses from the affinity to the quota, is a new baseline
+        was_used, elapsed = prev[0], t - prev[2]
+        if elapsed < _CPU_MIN_INTERVAL_S:
+            return None
+        return round(max(0.0, used - was_used) / elapsed * self.capacity / self._quota, 3)
 
     def _try_withdraw(self) -> bool:
         try:

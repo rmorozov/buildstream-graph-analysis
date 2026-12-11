@@ -1,8 +1,8 @@
 # UX-1838: a tagged acquire that read the vault shrinks the element's proxy room
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1663` | **Found by:** round 202's breaker on UX-1663 review 2 (`da6aae6e7`); the steward's breaker on PR 397 named it a suspect | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1663` | **Found by:** round 202's breaker on UX-1663 review 2 (`da6aae6e7`); the steward's breaker on PR 397 named it a suspect | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_proxy_token_is_refunded_once_by_the_fifo_it_left.py`
 
 ## Motivation
 
@@ -60,3 +60,43 @@ Question:  none
 ## Attacks
 
 The lane's two design passes are in UX-1832's `## Attacks` (brk213, 2026-12-11). This row's: none blocked it; each answered in the Decision above or filed.
+
+## Outcome (round 214, 2026-12-11) — 🟢 Done
+
+**Premise:** held — a twin's acquire tagged a.bst that read the vault counted against a.bst's proxy room.
+
+### The gap, measured
+
+```text
+$ python3 -m pytest -q -n 0 -k tagged_vault <the new file>      # main 7f9703678's broker.py
+AssertionError: honest give-back booked surplus 2      # mid_drain
+AssertionError: honest give-back booked surplus 2      # before_drain
+2 failed, 6 deselected
+```
+
+`_of` read `own or fifo`, so a row tagged a.bst with `fifo` `0:0` (the vault) counted in a.bst's room: room 3 + 3 - 5 = 1
+against a give-back of 3.
+
+### After
+
+```text
+$ python3 -m pytest -q -n 0 -k tagged_vault <the new file>      # head
+2 passed, 6 deselected
+$ python3 -m pytest -q -n 0 tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py <the new file>
+218 passed      # the test_1663_* guards stay green
+```
+
+`_of` counts a row whose `_source(fifo, own)` names `element`: its fifo naming its proxy, else (no fifo) its own
+element; a vault or foreign row counts in no proxy's room.
+Guard: two cells in `test_a_proxy_token_is_refunded_once_by_the_fifo_it_left.py` (`test_brk.py`'s mid-drain and
+before-drain, ported; the after-drain mint, `UX-1823`, stays out).
+
+### Mutations verified red and reverted (1)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | `(own or self._fifo_of.get(fifo)) == element` again | both cells, surplus 2: 2 failed, 6 passed |
+
+### Deviation from the Required Fix
+
+None.

@@ -8,6 +8,8 @@ import time
 
 import pytest
 
+from tools.jobserver import _io
+from tools.jobserver import audit as audit_mod
 from tools.jobserver.broker import Broker
 
 
@@ -137,3 +139,61 @@ def test_a_foreign_fifo_is_closed_not_refunded_to_the_vault(make_rig, tagged):
     rig.broker.note_done("e")
     rig.broker.stop()
     assert (rig.count(rig.vault), rig.broker.surplus) == (rig.pool, 0)
+
+
+def _jsonl(path, row):
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row) + "\n")
+
+
+def _giveback_rig(tmp_path, acquired):
+    """a.bst's sandbox is granted 3 and drained with H's 3 unclaimed; `acquired` says whether H's row landed."""
+    _path, vault, _ = _io.open_jobserver(4, str(tmp_path))
+    proxies = _io.create_jobserver_proxies(str(tmp_path / "px"), {"a.bst": "make"})
+    ledger, decisions = tmp_path / "ledger.jsonl", tmp_path / "decisions.jsonl"
+    ledger.touch()
+    scratch = {"decisions": str(decisions), "proxies_dir": str(tmp_path / "px")}
+    broker = Broker(vault, proxies, {"a.bst": 1.0}, str(ledger), scratch)
+    shim = {"element": "a.bst", "decision": "jobserver", "max_jobs": 4, "pid": os.getpid()}
+    _jsonl(decisions, shim | {"start": audit_mod._start_time(os.getpid()), "nonce": "0000000000000007"})
+    broker.poll()
+    client = os.open(tmp_path / "px" / "a.bst.fifo", os.O_RDWR | os.O_NONBLOCK)
+    assert len(os.read(client, 3)) == 3
+    holder = {"tool": "make", "pid": os.getpid(), "inv": "3012", "pidns": os.readlink("/proc/self/ns/pid")}
+    if acquired:
+        _jsonl(ledger, {"event": "acquire", "tokens": 3, "t": 1.0, "element": "a.bst"} | holder)
+    (tmp_path / "px" / "a.bst.0000000000000007.done").touch()
+    broker.poll()
+    assert broker.debt == {"a.bst": {"unclaimed": 3}}, broker.debt
+    return broker, ledger, client, holder, vault
+
+
+def _twin_acquire(ledger, holder):
+    twin = {"tool": "make", "pid": 1, "inv": "77", "pidns": holder["pidns"]}
+    _jsonl(ledger, {"event": "acquire", "tokens": 2, "t": 2.0, "element": "a.bst", "fifo": "0:0"} | twin)
+
+
+@pytest.mark.parametrize("when", ["mid_drain", "before_drain"])
+def test_a_tagged_vault_acquire_does_not_shrink_the_proxys_room(tmp_path, monkeypatch, when):
+    broker, ledger, client, holder, vault = _giveback_rig(tmp_path, True)
+    if when == "before_drain":
+        _twin_acquire(ledger, holder)
+    else:
+        counts, calls = broker._counts, []
+
+        def hooked(element):
+            calls.append(1)
+            out = counts(element)
+            if len(calls) == 1:
+                _twin_acquire(ledger, holder)
+            return out
+
+        monkeypatch.setattr(broker, "_counts", hooked)
+    _jsonl(ledger, {"event": "release", "tokens": 3, "t": 2.0} | holder)
+    os.write(client, b"+++")
+    try:
+        broker.stop()
+        assert broker.surplus == 0, f"honest give-back booked surplus {broker.surplus}"
+    finally:
+        os.close(client)
+        os.close(vault)

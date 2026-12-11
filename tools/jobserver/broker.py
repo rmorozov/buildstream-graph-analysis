@@ -317,8 +317,8 @@ class Broker:
         return took, holders.restarts, self._lent_in.get(element, 0) + self._of(holders.released, element)
 
     def _of(self, counts: dict, element: str) -> int:
-        """UX-1721: the tokens of `counts` whose row names `element`, or else the FIFO of its proxy."""
-        return sum(tokens for (own, fifo), tokens in counts.items() if (own or self._fifo_of.get(fifo)) == element)
+        """UX-1721: the tokens of `counts` that left `element`'s proxy - its FIFO, else (no FIFO) its own row."""
+        return sum(tokens for (own, fifo), tokens in counts.items() if self._source(fifo, own)[1:] == (element,))
 
     def _move(self, element: str, source: str, cause: str, tokens: int = 1) -> None:
         if tokens > 0:

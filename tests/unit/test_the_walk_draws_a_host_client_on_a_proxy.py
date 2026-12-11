@@ -1,6 +1,8 @@
 """UX-1828: the walk draws the host's clients `spawn(element=None)` never put on a sandbox's proxy - a host pid on a
 running element's proxy FIFO, a second hold of one process, a reused host pid on another FIFO, a stale pid map, a
-make's own FIFO, a live holder at a solo stop - every draw from a second stream, so a walk with them off is the old one.
+make's own FIFO, a live holder at a solo stop - every draw from a second stream, so a walk with them off is the old
+one but for one fault: the stop's vouch is a paused site now, and `RARE_P` faults it at 0.5 where the old walk, which
+parked there too, drew against `FAULT_P`.
 """
 
 import hashlib
@@ -68,9 +70,14 @@ PINNED = {
 OFF = [*PINNED, 4924]
 
 
-def _digest(harness, tmp_path):
-    trace = [re.sub(r":\d+'", "'", str(step).replace(str(tmp_path), "TMP")) for step in harness.trace]
+def _digest(harness, tmp_path, read=str):
+    trace = [re.sub(r":\d+'", "'", read(str(step)).replace(str(tmp_path), "TMP")) for step in harness.trace]
     return hashlib.sha256(json.dumps(trace).encode()).hexdigest()[:16]
+
+
+def _the_old_walk(harness, tmp_path):
+    """`_digest`, the vouch's fault read as the old walk's `FAULT_P` reads it: none."""
+    return _digest(harness, tmp_path, lambda step: re.sub(r"('_vouched:\d+'), 'EIO'", r"\1, None", step))
 
 
 def _hosts(seed):
@@ -88,6 +95,18 @@ def test_a_pinned_walk_keeps_its_schedule(tmp_path, monkeypatch, seed):
     assert (harness.hosts, _digest(harness, tmp_path)) == (False, PINNED[seed])
 
 
+def test_a_hosts_off_walk_is_the_old_one_but_for_the_vouchs_fault(tmp_path, monkeypatch):
+    """Seed 399 reaches the stop's `_vouched` open: 7cf0426a0 draws no fault there, the head's `RARE_P` does."""
+    monkeypatch.setattr(jobserver_harness, "HOSTS_P", 0)
+    harness = jobserver_harness.walk(tmp_path, monkeypatch, 399)
+    assert any(re.fullmatch(r"\('shutdown', 'open', '_vouched:\d+', 'EIO'\)", str(step)) for step in harness.trace)
+    assert _the_old_walk(harness, tmp_path) == "d5dc8939ae31a930"  # 7cf0426a0's digest of seed 399
+
+
+def test_the_vouch_is_faulted_at_the_rare_rate():
+    assert jobserver_harness.RARE_P[("_vouched", "open")] == 0.5
+
+
 def test_every_host_actor_is_drawn_in_the_tiers_seeds(tmp_path, monkeypatch):
     seen = {}
     for seed in range(100):
@@ -102,7 +121,7 @@ def test_every_host_actor_is_drawn_in_the_tiers_seeds(tmp_path, monkeypatch):
 
 def test_a_host_draw_takes_nothing_from_the_main_stream(tmp_path, monkeypatch):
     """The main stream's state is the same before and after each host step and each stop-time draw."""
-    for name in ("_host_step", "_survives"):
+    for name in ("_host_step", "_survives", "_dies_at_the_vouch"):
         real = getattr(Harness, name)
 
         def watched(self, *args, _real=real, _name=name):
@@ -219,3 +238,36 @@ def test_a_live_holder_the_final_read_cannot_vouch_for_is_no_verdict(tmp_path, m
         tmp_path, monkeypatch, lambda actor: "EIO" if actor.key == ("_vouched", "open") else None
     )
     assert (row["balanced"], row["unknown"] is None) == (None, False)
+
+
+def test_a_holder_its_elements_exit_paid_reads_closed_to_the_holds_report(tmp_path, monkeypatch):
+    """The exit closed the live holder's acquire with its refund: `report_check` names no live holder over it."""
+    harness = Harness(tmp_path, monkeypatch, elements=("a.bst",), ceiling=4, admission=False)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")
+    holder = harness.spawn(None, tagged=False, via="a.bst")
+    harness.take(holder, 1)
+    harness.acquire(holder)
+    harness.clock += 1.0
+    harness.exit_sandbox("a.bst")
+    for _ in range(4):
+        harness.tick("broker")
+    assert (holder.alive, holder.held, holder.paid) == (True, 1, 1)
+    harness.report_check()
+
+
+def test_a_make_fifos_tokens_are_no_pool_tokens_to_the_final_rows_ceiling(tmp_path, monkeypatch):
+    """A live holder of three tokens from its own FIFO is outstanding in the final row: vault 3 + 3 > ceiling 4."""
+    harness = Harness(tmp_path, monkeypatch, elements=("a.bst",), ceiling=4, admission=False)
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")
+    holder = harness.spawn(None, tagged=False, foreign=True)
+    harness.take(holder, 3)
+    harness.acquire(holder)
+    harness.stop()
+    harness.check()
+    harness.readers_check()
+    harness.drop_foreign()
+    assert harness.final_rows()[-1]["outstanding"] == 3

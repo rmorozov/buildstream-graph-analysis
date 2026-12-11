@@ -47,8 +47,7 @@ busy. `bga correlate` carries it as the element's `builders-starve-chain` recomm
 ```text
 $ (fixture: the UX-1359 chain, 32 builders, 2 CPUs, auto) bga analyze builders block
   As run: 32 builders on 2 usable CPUs under --jobserver auto: slow.bst on the critical path kept 1.5 of its
-  declared 4 cores busy - the pool grants in arrival order, so the narrow jobs take its tokens; the sizing rule
-  would use 2 builders
+  declared 4 cores busy; this capture does not say why (UX-2016); the sizing rule would use 2 builders
 ```
 
 UX-2009's x64 readings set the share: giant.bst 5.1 of 8 under auto32 (64%), 7.2 under off32 (90%).
@@ -62,3 +61,6 @@ UX-2009's x64 readings set the share: giant.bst 5.1 of 8 under auto32 (64%), 7.2
 
 The Acceptance Test's three captures (run 47990286182's artifacts) are not readable from a session (artifact
 downloads are 403); the guard drives the rule on their readings instead.
+
+Codex on #413: the line no longer names grant order as the cause, since UX-2016's Decision falsified it (an empty
+pool, not arrival order); it states the reading and leaves the cause unread.

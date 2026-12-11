@@ -16,6 +16,7 @@ class TestTheRule:
         line = builders_starve_chain(_ctx(32), "giant.bst", 5.1, 8)
         assert line.startswith("32 builders on 8 usable CPUs under --jobserver auto: giant.bst on the critical path")
         assert "kept 5.1 of its declared 8 cores busy" in line and "would use 2 builders" in line
+        assert "does not say why" in line and "token" not in line  # UX-2016 falsified grant order as the cause
 
     def test_off_at_32_builders_is_silent(self):
         assert builders_starve_chain(_ctx(32, "off"), "giant.bst", 5.1, 8) is None

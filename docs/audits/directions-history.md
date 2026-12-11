@@ -399,6 +399,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [209](round-209.md) | the pilot readiness lane - `UX-1797`, `UX-1826`, `UX-1850`, `UX-1930` closed under the design gate (five Decisions, seven design passes; `UX-1825` narrowed and deferred to `UX-1931`); the relay's sub-pool routes through `fifo:/proc/self/fd/N`; from this round every ledger row, the session's included, is priced; review 48 filed `UX-1939`..`UX-1941` |
 | [210](round-210.md) | the DTLTO lane, round two - `UX-1814`, `UX-1861`, `UX-1864` and `UX-1865` closed (a persisted ThinLTO cache reruns 2 of 13 backends on a one-module relink, 3.56 s against 12.66 s; a reused reaper pid no longer merges two processes; an 8150/9000-byte element closes by reap; a wrapper that execs `bga-token` closes by its own END); `UX-1860` reopened after breaker pass 2 (four hangs at exit, `UX-1905`); `UX-1950`..`UX-1953` filed |
 | [211](round-211.md) | the 0.7.0 cut - `UX-1997` closed (the adaptive default and unknown-policy tests read the relay's rows, not the width peak) and `UX-2004`, 0.7.0 `breaking` at marker 1567; walk seed 8 filed `UX-1998`..`UX-2001`, main's cells `UX-2002` and `UX-2003` |
+| [217](round-217.md) | the jobserver batch, lane G - `UX-2016` closed as a design (the premise, grant order, was wrong: the mixed-graph loss is an empty pool); `UX-2140` (a withdraw rule, High) and `UX-2141`..`UX-2143` filed |
 
 ## Verification Log
 

@@ -129,3 +129,11 @@ red there: `zero_token_hold_is_closed_with_the_run`, `..blocks_nothing[running]`
 `settle_run` and the run walk landed in UX-1832's commit (its straddle and foreign-run cells need them); this
 commit adds the zero-token rule, `oldest=True` and the cells. The Decision's `_untagged` closing of an exiting element's leading
 runs came with UX-1835's `_runs`.
+
+### Review fix (lane breaker, UX-1907)
+
+The trailing-zero repro (`brk214/trailing_zero.py`) showed `settle_run` and `_closing` re-adding the unpaid rest from
+the zero-token hold. Fixed: the rest keeps the FIFO its tokens left (`audit._real_last`). Conserved of 65536, before / after:
+foreign 63632 -> 65536 (vault 0, proxy 57536); vault 65536 -> 65536 (rest was in the vault, now 0 / 57536); none 65536 both.
+Guard `test_a_partial_refunds_rest_goes_to_the_fifo_its_tokens_left[foreign|vault]`. M1 `settle_run` re-adds `mine[-1]`,
+M2 `_closing` re-adds `closed[-1]`: each 2 failed, 37 passed; both: the new cells 2 failed, 1 passed; restored 39 passed.

@@ -435,6 +435,12 @@ def _open_sets(rig):
     return seqs(rig.broker._holders), seqs(fresh), summary["by_tool"]["make"]["open"]
 
 
+def _fresh(rig):
+    fresh = audit_mod._HolderTail(str(rig.ledger))
+    fresh.refresh()
+    return fresh
+
+
 def _fill(fd):
     try:
         while True:
@@ -513,3 +519,29 @@ def test_the_unpaid_rest_of_a_partial_refund_stays_the_oldest_hold(make_rig, mon
     rig.broker.note_done("e")
     rig.broker.stop()
     assert (rig.count(rig.vault), rig.broker.surplus) == (rig.pool, 0)
+
+
+@pytest.mark.parametrize("zero", ["foreign", "vault"])
+def test_a_partial_refunds_rest_goes_to_the_fifo_its_tokens_left(make_rig, monkeypatch, zero):
+    """UX-1907: a trailing zero-token hold names the rest's FIFO only when it is the run's last non-zero hold."""
+    monkeypatch.setattr(_io, "_PUT_WAIT_S", 0.05)
+    rig = make_rig(pool=0)
+    rig.broker.note_running("e", 3)
+    rig.broker.tick()
+    _fill(rig.proxy["e"])
+    holder = rig.sleeper()
+    rig.take(rig.proxy["e"], holder.pid, n=6000)  # H's 6000 from e's proxy, then a zero-token acquire
+    zfd = rig.vault if zero == "vault" else rig._fifo(rig.ledger.parent / "foreign")
+    rig.take(zfd, holder.pid, n=0)
+    total = rig.peek(rig.vault) + rig.peek(rig.proxy["e"]) + 6000
+    rig.reap(holder)
+    rig.broker._audit_wrapper_leaks({})
+    fifos = [[h[4] for held in tail.holds.values() for h in held] for tail in (rig.broker._holders, _fresh(rig))]
+    assert fifos == [[rig.ident(rig.proxy["e"])]] * 2
+    os.read(rig.proxy["e"], 8000)  # room again
+    rig.broker._audit_wrapper_leaks({})
+    broker_open, fresh_open, summary_open = _open_sets(rig)
+    held = sum(h[1] for v in rig.broker._holders.holds.values() for h in v)
+    assert broker_open == fresh_open == [] and summary_open == 0
+    assert rig.peek(rig.vault) == 0  # the rest went back to e's proxy, not the vault
+    assert rig.peek(rig.vault) + rig.peek(rig.proxy["e"]) + 8000 + held == total == 65536

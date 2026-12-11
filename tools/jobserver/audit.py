@@ -300,7 +300,8 @@ class _HolderTail:
             return {}
         closes = self.close(key, mine)
         if landed < owed:  # the element's every hold closed: the rest owed is its only one
-            self._open.setdefault(key, _Open()).add((mine[-1][0], owed - landed, tool, *mine[-1][3:]), oldest=True)
+            rest = _real_last(mine)
+            self._open.setdefault(key, _Open()).add((rest[0], owed - landed, tool, *rest[3:]), oldest=True)
             self._sync(key)
         return closes
 
@@ -322,8 +323,16 @@ def _closing(opened: _Open, row: dict, event: str) -> bool:
     for hold in closed:
         opened.drop(hold)
     if closed and short:  # older than every hold its scope keeps: first among its element's
-        opened.add((closed[-1][0], short, *closed[-1][2:]), oldest=True)
+        rest = _real_last(closed)
+        opened.add((rest[0], short, *rest[2:]), oldest=True)
     return bool(closed)
+
+
+def _real_last(holds: list) -> tuple:
+    """UX-1907: the hold a partial refund's unpaid rest takes its FIFO from - the last non-zero one, its tokens
+    having left that pool; a zero-token hold names no pool it took from."""
+    real = [hold for hold in holds if hold[1]]
+    return real[-1] if real else holds[-1]
 
 
 def _row_key(row: dict) -> tuple:

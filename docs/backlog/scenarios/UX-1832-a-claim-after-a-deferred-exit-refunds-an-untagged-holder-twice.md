@@ -1,8 +1,8 @@
 # UX-1832: a claim after a deferred exit refunds an untagged host holder twice
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1721` | **Found by:** the steward's deep breaker on PR 397 merged onto main `b05a49b2` (2026-12-06; pre-existing on main) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** `UX-1721` | **Found by:** the steward's deep breaker on PR 397 merged onto main `b05a49b2` (2026-12-06; pre-existing on main) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_proxy_token_is_refunded_once_by_the_fifo_it_left.py`
 
 ## Motivation
 
@@ -325,3 +325,54 @@ architect cites are copied to `$B/v1rep/`.
 | controller `not debt` | - | - | final_order 1, 2: no break | - | - |
 
 Not tried: signals and fd limits at the new sites; 1000x holders on the broker's `_runs` walk.
+
+## Outcome (round 214, 2026-12-11) — 🟢 Done
+
+**Premise:** held — a dead holder's token was refunded twice (vault 5 of 4) by the audit and an exit; the Required Fix
+is the Decision's amended one (pay once: into a running, never-exited proxy, else closed for an exit to pay).
+
+### The gap, measured
+
+```text
+$ python3 -I <repro>.py <main 7f9703678> DIR ...                        # RESULT vault (pool 4)
+live_owner dec|nodec 5|5 | claim_double direct|poll 5|5 | straddle dec|nodec 6|6, late 5|5 | eio_mark 6
+foreign_final alone|reuse: broker final balanced False, vault 5, surplus 1 | oldclient_late surplus 1
+defer_double dec|nodec|tagged: vault 4 (UX-1721's, unchanged)
+```
+
+Every untagged hold of e's proxy not in the pid map went to the vault: while e ran (live_owner), after a claim, and
+across an exit that had already paid it; a foreign run read as the vault's.
+
+### After
+
+```text
+$ python3 -I <repro>.py <head> DIR ...
+live_owner 4|4 | claim_double 4|4 | straddle 4|4, late 4|4 | eio_mark 4 | oldclient_late vault 4 surplus 0
+foreign_final alone|reuse: broker final balanced True, vault 4, outstanding 0, surplus 0 | defer_double 4|4|4
+$ python3 -m pytest -n 2 -q <141 touching files + the review replays>
+4810 passed, 1 failed (the skip-reason census, a declared reason I then removed: 29 passed on re-run)
+```
+
+The audit walks a dead key's leading runs (`Broker._runs`, one `_source` each): a `proxy` run goes into its element's
+proxy while it runs and has never exited (`_exited`, set in `_close_holders_of`, never cleared; a tagged hold ignores
+it), else `closed` (`sandbox_exit`) with no refund - an exit pays it; `vault` goes to the vault; `foreign` is
+`closed` (`foreign_fifo`) and the walk goes on; an untagged `element` run of an exited element is `closed`.
+`settle_run` closes exactly a run (`settle` delegates), `_claim` unchanged. 23 cells in the guard file.
+
+### Mutations verified red and reverted (5)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | a running proxy hold refunded to the vault (`element = None`) | `test_a_running_elements_proxy_hold...` both, `..straddling..[dec-*]`: 4 failed, 19 passed |
+| A2 | `_exited` ignored (`(own or src not in self._exited)` -> `True`) | `..straddling..[nodec-*]` (surplus 1), `..recovers_after_the_next_grant..`: 3 failed, 20 passed |
+| A3 | a foreign run blocks the walk (`break`) | `test_a_foreign_run_does_not_hold_the_books_open` both: 2 failed, 21 passed |
+| A4 | the old-client line dropped (`or kind == "element" and not own and src in self._exited`) | `test_an_old_client_row_landing_after_the_exit...`: 1 failed, 22 passed |
+| A5 | main's claim path: deferral skip for any kind, no `paid` rule, no proxy refund | `claim_after_a_deferred_exit` both, plus live_owner, straddle, `eio`: 9 failed, 14 passed |
+
+`defer_double`'s nodec cell stays green under every mutation (UX-1721's pin: no shim, no deferral); `paid = False`
+reddens its dec and tagged cells (9 failed, 14 passed).
+
+### Deviation from the Required Fix
+
+`settle_run` (audit.py) lands here, not in UX-1834: 1832's straddle key mixes a vault and a proxy run, which only a
+run-wide settle closes. The pins `359_973`/`359_873` flipped in UX-1835's commit, which is what moves them.

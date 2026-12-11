@@ -287,8 +287,11 @@ class _HolderTail:
     def settle(self, key: tuple, tool: str, owed: int, landed: int, of: Optional[str] = None) -> dict:
         """A refill closes the key's holds of `of` (the newest's, by default) at once, or leaves them owed the rest,
         whether or not its row lands; the row's `seq` names the newest acquire it closes (UX-1533), `of` (UX-1552)."""
-        groups = self.scopes(key)
-        mine = next((group for group in groups if of is None or group[-1][3] == of), [])
+        mine = next((group for group in self.scopes(key) if of is None or group[-1][3] == of), [])
+        return self.settle_run(key, tool, owed, landed, mine)
+
+    def settle_run(self, key: tuple, tool: str, owed: int, landed: int, mine: list) -> dict:
+        """`settle` for exactly the holds `mine` (UX-1832: a run of one source, not the whole scope)."""
         if not mine:
             self._open.pop(key, None)
             if landed < owed:

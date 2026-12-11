@@ -96,7 +96,6 @@ task file, which is the only place it ever lived twice.
 | UX-1832 | [a claim after a deferred exit refunds an untagged host holder twice](UX-1832-a-claim-after-a-deferred-exit-refunds-an-untagged-holder-twice.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1833 | [UX-1665's erased count returns to 0 once one acquire regrows the count](UX-1833-the-erased-count-returns-to-zero-once-one-acquire-regrows-it.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1834 | [one untagged key on two FIFOs is refunded twice](UX-1834-one-untagged-key-on-two-fifos-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1835 | [a stale pid map outranks the acquire row's fifo](UX-1835-a-stale-pid-map-outranks-the-rows-fifo.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1836 | [a raw-log reader that fails to start skips the copies after it](UX-1836-a-raw-log-reader-that-fails-to-start-skips-the-later-copies.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1837 | [an abandoned teardown guard re-sends a stale signal from a collection on any thread](UX-1837-an-abandoned-teardown-guard-resends-a-stale-signal-from-gc.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1838 | [a tagged acquire that read the vault shrinks the element's proxy room](UX-1838-a-tagged-acquire-from-the-vault-shrinks-the-proxys-room.md) | capture | Low | R4 | 🔴 Not Started |

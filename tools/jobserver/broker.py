@@ -128,7 +128,7 @@ class Broker:
         scratch = scratch or {}
         self.global_fd = global_fd
         self.proxy_fds = dict(proxy_fds)
-        self._fifo_of = {f"{i[0]}:{i[1]}": e for e, fd in self.proxy_fds.items() if (i := _fd_identity(fd))}  # UX-1721
+        self._fifo_of, self._vault_id = self._identities()  # UX-1721
         self.plan = dict(plan)
         self.median_slack = statistics.median(self.plan.values()) if self.plan else 0
         self.element_max_jobs: dict = {}
@@ -384,21 +384,35 @@ class Broker:
             return element
         return None if _namespace_unsure(key) else pid_to_element.get(key[0])
 
-    def _owner(self, key: tuple, hold: tuple) -> Optional[str]:
-        """UX-1721: `_holder_element`'s sandbox, else the one whose proxy FIFO the hold's row says it read."""
-        return self._holder_element(key, hold[3], self.pid_to_element) or self._fifo_of.get(hold[4])
+    def _identities(self) -> tuple:
+        """`({dev:ino: element}, vault's dev:ino)`, read once; an unread vault is None - any other FIFO reads as it."""
+        named = {f"{i[0]}:{i[1]}": e for e, fd in self.proxy_fds.items() if (i := _fd_identity(fd))}
+        vault = _fd_identity(self.global_fd)
+        return named, f"{vault[0]}:{vault[1]}" if vault else None
 
-    def _fifo_owner(self, holders: _HolderTail, key: tuple, own: str) -> Optional[str]:
-        """UX-1721: an untagged group's sandbox by the proxy FIFO each of its holds read - one for all, else None."""
-        group = [] if own else next((group for group in holders.scopes(key) if not group[-1][3]), [])
-        owners = {self._fifo_of.get(hold[4]) for hold in group}
-        return owners.pop() if len(owners) == 1 else None
+    def _source(self, fifo: str, own: str, key: Optional[tuple] = None, pid_map: Optional[dict] = None) -> tuple:
+        """`(kind, element)` of the pool a hold drew from: its row's `fifo` decides - `proxy` (its element), `vault`,
+        or `foreign` (no pool of ours); a row without one is `element`: its own, else (a key given) the pid map's."""
+        if fifo:
+            if fifo in self._fifo_of:
+                return "proxy", self._fifo_of[fifo]
+            return ("vault", None) if self._vault_id in (None, fifo) else ("foreign", None)
+        if own or key is None:
+            return "element", own or None
+        return "element", self._holder_element(key, "", self.pid_to_element if pid_map is None else pid_map)
+
+    def _runs(self, key: tuple, held: list, pid_map: Optional[dict] = None) -> list:
+        """One scope's holds, oldest first, in runs of one `_source`."""
+        return [
+            (source, list(run))
+            for source, run in itertools.groupby(held, lambda hold: self._source(hold[4], hold[3], key, pid_map))
+        ]
 
     def _untagged(self, holders: _HolderTail, key: tuple) -> list:
-        """UX-1721: the key's untagged holds, oldest first, in runs of one owner up to the first one not exiting -
-        every reader closes an `of ""` row's holds oldest first, so none closes behind a live sandbox's."""
+        """UX-1721: the key's untagged holds in leading runs of one source each exiting sandbox's - every reader closes
+        an `of ""` row's holds oldest first, so none closes behind another source's."""
         held = next((group for group in holders.scopes(key) if not group[-1][3]), [])
-        runs = [(owner, list(run)) for owner, run in itertools.groupby(held, lambda hold: self._owner(key, hold))]
+        runs = [(source[1], run) for source, run in self._runs(key, held)]
         return list(itertools.takewhile(lambda run: run[0] in self._unclosed, runs))
 
     def _close_group(self, holders: _HolderTail, key: tuple, element: str, group: list) -> None:
@@ -453,12 +467,24 @@ class Broker:
         self._dead_unpaid = {}
         for key, tool, tokens, own in _gone_holders(holders):
             pid = key[0]
-            element = self._holder_element(key, own, pid_to_element)
-            owner = element or self._fifo_owner(holders, key, own)  # UX-1721: an untagged hold by the FIFO it read
-            if element is None and _namespace_unsure(key) or owner in self._deferred:
+            group = next((group for group in holders.scopes(key) if group[-1][3] == own), [])
+            sources = {self._source(hold[4], hold[3], key, pid_to_element) for hold in group}
+            kind, owner = sources.pop() if len(sources) == 1 else ("element", None)  # UX-1834: mixed, no one source
+            unsure = kind == "element" and owner is None and not own and _namespace_unsure(key)
+            if unsure or owner in self._deferred:
                 continue  # ownership ambiguous (UX-1451 review), or deferred (UX-1663): the exit refund pays it
+            element = owner
             if not tokens:  # UX-1657: nothing to refund, but the hold is closed
                 self._log(_closed_empty(holders, key, tool, own) | {"element": element, "t": time.time()})
+                continue
+            if kind == "foreign":  # no pool of ours: closed, never refunded
+                closes = holders.close(key, group)
+                self._log(
+                    {"event": "closed", "element": None, "tool": tool, "pid": pid, "tokens": tokens}
+                    | {"cause": "foreign_fifo", "t": time.time()}
+                    | _holder_fields(key)
+                    | closes
+                )
                 continue
             if element is not None and element in self.running and element in self.proxy_fds:
                 landed = _put_tokens(self.proxy_fds[element], tokens).landed  # UX-1457: a full proxy owes the rest

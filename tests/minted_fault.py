@@ -323,12 +323,16 @@ def _cmdline(pid, raw=False):
     return argv if raw else argv.replace(b"\0", b" ").decode(errors="replace").strip()
 
 
+def _named(pattern, argv):
+    """`pattern` in `argv`, a relay's only when the pattern names one."""
+    return pattern in argv and ("relay" in pattern or "relay" not in argv)
+
+
 def _kill_at(kills, t0, out):
-    """Each (pattern, seconds[, signal]): SIGKILL (or the signal) every descendant whose argv holds it and not
-    `relay`, at t0 + seconds."""
+    """Each (pattern, seconds[, signal]): SIGKILL (or the signal) every descendant `_named` by it, at t0 + seconds."""
     for pattern, at, *sig in sorted(kills, key=lambda kill: kill[1]):
         time.sleep(max(0.0, t0 + at - time.monotonic()))
-        found = [p for p in _descendants(os.getpid()) if pattern in _cmdline(p) and "relay" not in _cmdline(p)]
+        found = [p for p in _descendants(os.getpid()) if _named(pattern, _cmdline(p))]
         _signal(found, getattr(signal, sig[0] if sig else "SIGKILL"))
         out.setdefault("killed", []).append([pattern, time.monotonic() - t0, len(found)])
 

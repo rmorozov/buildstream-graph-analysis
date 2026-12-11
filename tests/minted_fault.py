@@ -11,7 +11,8 @@ A make site is ("send ctl +"|"send ctl ."|"read answer"|"read done"|"read pipe",
 "read ctl ." the read of the stop byte (peeked through pidfd_getfd) and "stop " what follows it; a site ending in a
 space matches every label it prefixes. A stall is the tracee held at the site's entry, as SIGSTOP would; a
 `relaystop` is make's every attach relay SIGSTOPped there for STALL_S.
-x86_64 only (token_fault's registers).
+`direct` runs make untraced, with /proc unmounted in its mount
+namespace when `noproc`; its seconds are `elapsed`. x86_64 only (token_fault's registers).
 """
 
 import contextlib
@@ -267,6 +268,13 @@ def _quiesce(deadline):
             return hung
 
 
+def _no_proc():
+    """In make's fork before its exec: its own mount namespace, /proc gone."""
+    os.unshare(os.CLONE_NEWNS)
+    _libc.mount(None, b"/", None, 0x4000 | 0x40000, None)  # MS_REC | MS_PRIVATE
+    _libc.umount2(b"/proc", 2)  # MNT_DETACH
+
+
 def drive_main(spec):
     """The driver's side: make under trace, then quiescence; the result as one JSON line on stdout."""
     _libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
@@ -280,7 +288,13 @@ def drive_main(spec):
     os.chdir(spec["cwd"])
     with open(spec["stderr"], "wb") as err:
         os.dup2(err.fileno(), 2)
-    pid = _traced_child(spec["argv"], env, keep)
+    direct = spec.get("direct")
+    began = time.monotonic()
+    if direct:
+        proc = subprocess.Popen(spec["argv"], env=env, pass_fds=keep, preexec_fn=_no_proc if spec["noproc"] else None)
+        pid = proc.pid
+    else:
+        pid = _traced_child(spec["argv"], env, keep)
     for fd in keep:
         os.close(fd)
     out = {"watchdog": False}
@@ -289,24 +303,30 @@ def drive_main(spec):
         out["watchdog"] = True
         os.kill(pid, signal.SIGKILL)
 
-    watchdog = threading.Timer(QUIET_S, bite)
+    watchdog = threading.Timer(spec.get("limit", QUIET_S), bite)
     watchdog.start()
     try:
         site = tuple(spec["site"]) if spec.get("site") else None
         keep = {"socketpair", "send ctl +", "send ctl .", "read done", "dupfd", "close "}
-        status = trace(pid, MakeLabels(), site, spec.get("kind"), keep, out)
+        if direct:
+            status = proc.wait()
+            out.update(sites=[], events=[], fault=None)
+        else:
+            status = trace(pid, MakeLabels(), site, spec.get("kind"), keep, out)
     finally:
         watchdog.cancel()
-    out["rc"] = _code(status)
+    out["elapsed"] = time.monotonic() - began
+    out["rc"] = status if direct else _code(status)
     out["hung"] = _quiesce(time.monotonic() + QUIET_S)
     print(json.dumps(out))
 
 
-def drive(spec, timeout=90):
+def drive(spec, timeout=None):
     """Run the driver on `spec` (argv, env, cwd, vault, pair, stderr, site, kind): its result."""
     proc = subprocess.run(
-        [sys.executable, __file__, "drive", json.dumps(spec)], capture_output=True, text=True, timeout=timeout
-    )
+        [sys.executable, __file__, "drive", json.dumps(spec)],
+        capture_output=True, text=True, timeout=timeout or spec.get("limit", QUIET_S) + 60,
+    )  # fmt: skip
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout.splitlines()[-1])
 

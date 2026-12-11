@@ -10,6 +10,10 @@
  * byte is one `+` on ctl. A relay that cannot start lets the seed through: make runs as with no gate.
  * Stop: make's close(w) sends a stop byte and waits for done to reach EOF; the relay has refilled the pool with
  * width-1 bytes. A relay already gone is refilled here, so make's exit count stays its seed.
+ * Pair (UX-1856, UX-1799's residual): a make whose main object holds no "jobserver-style" (before 4.4) and whose own
+ * argv, read whole from /proc/self/cmdline, sets no width by make 4.4.1's getopt table (bga_make_scan; doubt is a
+ * width) gets MAKEFLAGS' `fifo:` auth rewritten in place to `N,N`, N its own O_RDWR description at 900 or above, the
+ * one fd whose CLOEXEC is cleared; no FIFO, no fd or no room leaves it, and make stops on `fifo:` as before.
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
  */
 #define _GNU_SOURCE
@@ -17,6 +21,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <link.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -36,6 +41,7 @@
 #define FD_FLOOR 900
 #define AUTH_MAX 4096
 #define MARK "BGA_JSGATE_VAULT"
+#define ARGS_MAX (128 * 1024)
 
 static ssize_t (*r_write)(int, const void *, size_t);
 static ssize_t (*r_read)(int, void *, size_t);
@@ -107,12 +113,15 @@ static int fd_word(const char *s, const char *end)
 }
 
 /* Said once, wherever the gate gives up after identity held. */
+static int g_pairing; /* inside to_pair: a failed high() costs the pair, not the gate */
+
 static void ungated(void)
 {
     static const char line[] = "bga: jsgate: the gate cannot start; this make runs ungated\n";
-    static int said;
-    if (!said++)
-        (void)r_write(2, line, sizeof line - 1);
+    static const char pair[] = "bga: jsgate: no fd for the pair; this make keeps its fifo: auth\n";
+    static int said[2];
+    if (!said[g_pairing]++)
+        (void)(g_pairing ? r_write(2, pair, sizeof pair - 1) : r_write(2, line, sizeof line - 1));
 }
 
 /* `fd` moved to 900 or above, O_CLOEXEC; under a soft fd limit at or below 900, to 64 below it (never below 10). */
@@ -179,15 +188,150 @@ static int from_mark(void)
     return high((int)fd);
 }
 
-__attribute__((constructor)) static void jsgate_init(void)
+/* The main object (dl_iterate_phdr's first entry: a loader-run make's own image, not ld.so) read for 4.4's
+ * "jobserver-style": 1 found, 0 absent, -1 unread. */
+static int style_scan(struct dl_phdr_info *info, size_t size, void *out)
+{
+    (void)size;
+    *(int *)out = 0;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        if (ph->p_type == PT_LOAD && (ph->p_flags & PF_R) &&
+            memmem((const void *)(info->dlpi_addr + ph->p_vaddr), ph->p_filesz, "jobserver-style", 15))
+            *(int *)out = 1;
+    }
+    return 1;
+}
+
+/* make 4.4.1's long options (bga_make_longs, _common.sh): group, then `r` when it takes the next word. */
+static const char *const LONGS[] = {
+    "always-make:B:", "assume-new:W:r", "assume-old:o:r", "check-symlink-times:L:", "debug:D:", "directory:C:r",
+    "dry-run:n:", "environment-overrides:e:", "eval:E:r", "file:f:r", "help:h:", "ignore-errors:i:",
+    "include-dir:I:r", "jobs:j:", "jobserver-auth:A:r", "jobserver-fds:F:r", "jobserver-style:Y:r", "just-print:n:",
+    "keep-going:k:", "load-average:l:", "makefile:f:r", "max-load:l:", "new-file:W:r", "no-builtin-rules:r:",
+    "no-builtin-variables:R:", "no-keep-going:S:", "no-print-directory:P:", "no-silent:Q:", "old-file:o:r",
+    "output-sync:O:", "print-data-base:p:", "print-directory:w:", "question:q:", "quiet:s:", "recon:n:",
+    "shuffle:U:", "silent:s:", "stop:S:", "sync-mutex:M:r", "touch:t:", "trace:T:", "version:v:",
+    "warn-undefined-variables:V:", "what-if:W:r", NULL};
+
+/* `--name[=v]` as getopt_long reads it: its entry, or NULL when unknown or ambiguous (two groups). */
+static const char *long_entry(const char *name, size_t len)
+{
+    const char *hit = NULL;
+    for (const char *const *e = LONGS; *e; e++)
+        if ((size_t)(strchr(*e, ':') - *e) == len && !strncmp(*e, name, len))
+            return *e;
+    for (const char *const *e = LONGS; *e; e++) {
+        if ((size_t)(strchr(*e, ':') - *e) < len || strncmp(*e, name, len))
+            continue;
+        if (hit && strcmp(strchr(hit, ':'), strchr(*e, ':')))
+            return NULL;
+        hit = *e;
+    }
+    return hit;
+}
+
+/* 1 when make's own options (cmdline's last argc-1 words: a loader-run make's leads with ld.so's) may set a width,
+ * by make 4.4.1's getopt; an unread or cut cmdline, or any word in doubt, is one. */
+static int may_set_width(int argc)
+{
+    char *buf = malloc(ARGS_MAX);
+    long n = 0, k = 0;
+    int fd = buf ? (int)syscall(SYS_openat, AT_FDCWD, "/proc/self/cmdline", O_RDONLY | O_CLOEXEC) : -1;
+    while (fd >= 0 && n < ARGS_MAX && (k = syscall(SYS_read, fd, buf + n, ARGS_MAX - n)) > 0)
+        n += k;
+    if (fd >= 0)
+        syscall(SYS_close, fd);
+    int words = 0, eat = 0, width = fd < 0 || k < 0 || n >= ARGS_MAX || n == 0 || buf[n - 1] || argc < 1;
+    for (long i = 0; !width && i < n; i++)
+        words += !buf[i];
+    width = width || argc > words;
+    const char *w = buf;
+    for (int skip = words - argc + 1; !width && skip > 0; skip--)
+        w += strlen(w) + 1;
+    for (; !width && w < buf + n; w += strlen(w) + 1) {
+        if (eat) {
+            eat = 0;
+        } else if (!strcmp(w, "--")) {
+            break;
+        } else if (w[0] == '-' && w[1] == '-') {
+            const char *eq = strchr(w, '='), *e = long_entry(w + 2, eq ? (size_t)(eq - w - 2) : strlen(w + 2));
+            const char *g = e ? strchr(e, ':') + 1 : NULL;
+            width = !e || g[0] == 'j';
+            eat = !width && !eq && g[2] == 'r';
+        } else if (w[0] == '-' && w[1]) {
+            size_t at = strcspn(w + 1, "jCfIoWElO");
+            width = w[1 + at] == 'j';
+            eat = !width && w[1 + at] && strchr("CfIoWE", w[1 + at]) && !w[2 + at];
+        }
+    }
+    free(buf);
+    return width;
+}
+
+/* MAKEFLAGS' switch words in place, as bga_fifo_pair rewrites them: every auth word gone, `--jobserver-auth=N,N`
+ * last, the variables from the blank before ` -- ` byte for byte; never longer than it was. */
+static void to_pair(const char *auth)
+{
+    char *flags = getenv("MAKEFLAGS"), word[48];
+    struct stat st;
+    size_t len = flags ? strlen(flags) : 0, o = 0;
+    char *out = flags ? malloc(len + sizeof word) : NULL;
+    int fd = out ? (int)syscall(SYS_openat, AT_FDCWD, auth + 5, O_RDWR | O_CLOEXEC) : -1; /* not the hook's open */
+    if (fd >= 0 && (fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode))) {
+        r_close(fd);
+        fd = -1;
+    }
+    g_pairing = 1;
+    fd = fd >= 0 ? high(fd) : -1;
+    g_pairing = 0;
+    const char *p = flags, *tail = flags + len;
+    while (fd >= 0 && *p) {
+        while (*p == ' ' || *p == '\t' || *p == '\n')
+            p++;
+        const char *start = p;
+        while (*p && *p != ' ' && *p != '\t' && *p != '\n')
+            p++;
+        if (p - start == 2 && start[0] == '-' && start[1] == '-') {
+            tail = start - 1;
+            break;
+        }
+        if (p == start || !strncmp(start, "--jobserver-auth=", 17) || !strncmp(start, "--jobserver-fds=", 16))
+            continue;
+        if (o)
+            out[o++] = ' ';
+        memcpy(out + o, start, (size_t)(p - start));
+        o += (size_t)(p - start);
+    }
+    int n = snprintf(word, sizeof word, "%s--jobserver-auth=%d,%d", o ? " " : "", fd, fd);
+    if (fd >= 0 && tail >= flags && o + (size_t)n + strlen(tail) <= len && fcntl(fd, F_SETFD, 0) == 0) {
+        memcpy(out + o, word, (size_t)n);
+        memcpy(out + o + n, tail, strlen(tail) + 1);
+        memcpy(flags, out, strlen(out) + 1);
+    } else if (fd >= 0) {
+        r_close(fd);
+    }
+    free(out);
+}
+
+__attribute__((constructor)) static void jsgate_init(int argc, char **argv, char **envp)
 {
     char auth[AUTH_MAX];
     const char *name = program_invocation_short_name, *token = getenv("BGA_TOKEN");
+    int style = -1;
+    (void)argv;
+    (void)envp;
     resolve();
-    if (!name || (strcmp(name, "make") && strcmp(name, "gmake")) || !token || !*token)
+    if (!name || (strcmp(name, "make") && strcmp(name, "gmake")))
+        return;
+    const char *last = last_auth(getenv("MAKEFLAGS"), auth);
+    if (last && !strncmp(auth, "fifo:", 5) && (dl_iterate_phdr(style_scan, &style), style == 0) &&
+        !may_set_width(argc))
+        to_pair(auth);
+    if (!token || !*token)
         return;
     g_par = from_mark(); /* make re-exec'd itself: its old auth may name the pool it closed */
-    if (g_par < 0 && (!last_auth(getenv("MAKEFLAGS"), auth) || (g_par = reopen(auth)) < 0))
+    if (g_par < 0 && (!last || (g_par = reopen(auth)) < 0))
         return;
     g_token = realpath(token, NULL); /* make -C moves the cwd before the seed */
     g_token = g_token ? g_token : strdup(token);

@@ -268,7 +268,9 @@ mode.` and keeps a Makefile's `MAKEFLAGS += -jN` in the pool (`UX-1542`). A rela
 its ledger rows, is inside the pool at its rows' `width` (`UX-1543`); so is the pipe a relay's make child
 carries, read off the processes (the static relay keeps the `make` wrapper's START, `-jN` and all), so a relay
 that wrote no row - none acquired, every row refused, or nested under a relay - is inside it too. A
-Makefile's own `MAKEFLAGS += -jN` under a relay is still an escape: make mints that pool past the relay's reach.
+Makefile's own `MAKEFLAGS += -jN` is inside when the gate's attach relay fed that pool (`UX-1856`). Still escapes:
+a static or renamed make, an `LD_PRELOAD` reset, a relay killed before its row. Still read as inside: an ungated
+pipe on its gated parent's fd numbers.
 
 argv is read off the START's `cmd=` as the hook framed it (`UX-1554`): `argv=whole` says the words are joined by
 one space with a byte that is whitespace, a control or `\` written `\xHH`, so `NINJAFLAGS='-v -j8'` is one word;

@@ -24,7 +24,7 @@ from .bst_native_build_tracer import (
 )
 from .bst_run_wrapped import _bst_global_options
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
-from .native_trace.pool_escapes import has_eval, is_make, jobs_word
+from .native_trace.pool_escapes import is_make, jobs_word
 
 OK, FAIL, WARN, SKIP = "ok", "fail", "warn", "skip"
 SHOW_FORMAT = FIELD_SEP.join(["%{name}", "%{kind}", "%{config}", "%{env}", "%{public}"]) + RECORD_SEP
@@ -34,12 +34,12 @@ HAZARDS = {
     "jobserver-abs-make": (
         WARN,
         "UX-1856",
-        "a make by absolute path (version unread)",
+        "a make by absolute path: one before 4.4 that is static, renamed or under an LD_PRELOAD reset still stops "
+        "on `fifo:` (rc 2)",
         "--jobserver-auth-override fd:{el}",
     ),
-    "jobserver-makeflags-reset": (WARN, "UX-1844 UX-1848 UX-1710", "a MAKEFLAGS assignment", _OFF),
+    "jobserver-makeflags-reset": (WARN, "UX-1844 UX-1710", "a MAKEFLAGS assignment", _OFF),
     "jobserver-gnumakeflags": (WARN, "UX-1710 UX-1845", "a GNUMAKEFLAGS", _OFF),
-    "jobserver-eval": (WARN, "UX-1846", "a make --eval / -E", _OFF),
     "jobserver-j1-append": (WARN, "UX-1849", "a -j1 beside MAKEFLAGS+=", _OFF),
     "jobserver-makeflags-append": (WARN, "UX-1843", "a MAKEFLAGS append beside the auth", _OFF),
 }
@@ -216,11 +216,9 @@ def _environment_hazards(kind: str, env: dict, hit, declared: Optional[str] = No
 
 
 def _make_hazards(program: str, args: list, assigns: list, text: str, hit) -> None:
-    """One make segment: its path, `--eval`, a MAKEFLAGS append, and a `-j1` beside it as make 4.4.1 reads the args."""
+    """One make segment: its path, a MAKEFLAGS append, and a `-j1` beside it as make 4.4.1 reads the args."""
     if program.startswith("/"):
         hit("jobserver-abs-make", text)
-    if has_eval([a for a in args if a is not None]):
-        hit("jobserver-eval", text)
     width = "" if None in args else jobs_word(args)
     if any(_assigned(a) == ("MAKEFLAGS", "+") for a in assigns):
         hit("jobserver-j1-append" if width == "1" else "jobserver-makeflags-append", text)

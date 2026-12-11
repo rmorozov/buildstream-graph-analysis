@@ -278,7 +278,7 @@ class PoolController:
 
     def _handle_overload(
         self,
-        busy_cores: float,
+        busy_cores: Optional[float],
         psi_some10: Optional[float],
         psi_over: bool,
         psi_mem10: Optional[float] = None,
@@ -346,16 +346,16 @@ class PoolController:
         if psi_mem10 is None and self.psi_memory_present:
             psi_mem10 = read_psi_some_avg10(self.psi_memory_path)
         action, cause, reason = "hold", "no_sample", "no sample yet"
-        if busy_cores is not None:
-            psi_over = psi_some10 is not None and psi_some10 > self.psi_bound
-            psi_mem_over = psi_mem10 is not None and psi_mem10 > self.memory_psi_bound
-            if busy_cores > self.capacity or psi_over or psi_mem_over:
-                action, cause, reason = self._handle_overload(busy_cores, psi_some10, psi_over, psi_mem10, psi_mem_over)
-            elif busy_cores < self.capacity - 1:
-                action, cause, reason = self._handle_underload(busy_cores)
-            else:
-                self._below_streak = 0
-                cause, reason = "in_band", f"busy {busy_cores} within band"
+        psi_over = psi_some10 is not None and psi_some10 > self.psi_bound
+        psi_mem_over = psi_mem10 is not None and psi_mem10 > self.memory_psi_bound
+        if psi_over or psi_mem_over or (busy_cores is not None and busy_cores > self.capacity):
+            # UX-1938: PSI withdraws on a tick with no busy reading too
+            action, cause, reason = self._handle_overload(busy_cores, psi_some10, psi_over, psi_mem10, psi_mem_over)
+        elif busy_cores is not None and busy_cores < self.capacity - 1:
+            action, cause, reason = self._handle_underload(busy_cores)
+        elif busy_cores is not None:
+            self._below_streak = 0
+            cause, reason = "in_band", f"busy {busy_cores} within band"
         if action == "hold" and self._withdraw_over_width():
             action, cause, reason = "withdraw", "rss_over_width", "rss over width"
         if action in ("add", "withdraw"):

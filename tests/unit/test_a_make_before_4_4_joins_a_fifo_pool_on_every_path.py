@@ -159,8 +159,22 @@ ABSOLUTE = {
     "4.3": lambda: "/usr/bin/make",
     "4.2.1": lambda: jobserver_peak.pinned_make(nix_store_fetch.PINS["x86_64"]["paths"]["make-4.2"]["store_path"]),
 }
-# The fds a plain recipe holds at 900 and above: the rewrite's pair, had make not parsed it.
-HELD = 'for n in {900..999}; do { : <&$$n; } 2>/dev/null && echo $$n; done'
+# The fds a plain recipe holds at 900 and above (the rewrite's pair, had make not parsed it), each with its target and
+# open flags; then every fd it holds, so make's lifeline (UX-1910) is told from the pool by identity.
+HELD = (
+    'for n in {900..999}; do { : <&$$n; } 2>/dev/null && echo "$$n $$(readlink /proc/self/fd/$$n)'
+    " $$(awk '/^flags/{print $$2}' /proc/self/fdinfo/$$n)\"; done; ls -l /proc/self/fd > fds 2>/dev/null"
+)
+
+
+def _held(tmp_path):
+    """The fds at 900 and above a plain recipe holds, less at most one: make's lifeline L, the gate's one inheritable
+    fd (UX-1910, accepted by the owner), a write-only pipe no fd below 900 holds. Never the pool's FIFO or its pair."""
+    held = [line.split() for line in (tmp_path / "held").read_text().splitlines()]
+    fds = (tmp_path / "fds").read_text().splitlines() if (tmp_path / "fds").exists() else []
+    low = {x.split(" -> ")[1] for x in fds if " -> " in x and int(x.split(" -> ")[0].split()[-1]) < 900}
+    lives = [h for h in held if len(h) == 3 and h[1].startswith("pipe:[") and int(h[2], 8) & 3 == 1 and h[1] not in low]
+    return [h[0] for h in held if h not in lives[:1]]
 
 
 def _vault(tmp_path):
@@ -248,15 +262,15 @@ def _plain(tmp_path, make, argv, helper, gate, wrap=(), fds=()):  # noqa: F811
 def test_a_width_on_argv_keeps_fifo_and_any_other_word_takes_the_pair(tmp_path, helper, gate, case, child):  # noqa: F811
     proc = _plain(tmp_path, ABSOLUTE[child](), ARGV[case], helper, gate)
     assert proc.returncode == 0, proc.stderr  # a make that parses `fifo:` stops on it: rc 2
-    held = (tmp_path / "held").read_text()
-    assert held == "", f"a plain recipe holds the rewrite's fd {held!r}: {(tmp_path / 'flags').read_text()}"
+    held = _held(tmp_path)
+    assert held == [], f"a plain recipe holds the rewrite's fd {held!r}: {(tmp_path / 'flags').read_text()}"
 
 
 @needs_no_proc
 def test_with_no_proc_the_argv_is_unread_and_read_as_a_width(tmp_path, helper, gate):  # noqa: F811
     wrap = [*NO_PROC, "sh", "-c", 'umount -l /proc && exec "$@"', "sh"]
     proc = _plain(tmp_path, "/usr/bin/make", ["-kj4"], helper, gate, wrap)
-    assert proc.returncode == 0 and (tmp_path / "held").read_text() == "", proc.stderr
+    assert proc.returncode == 0 and _held(tmp_path) == [], proc.stderr
     assert "fifo:" not in pathlib.Path(tmp_path / "flags").read_text()  # make's own -j4 pool, the auth unread
 
 
@@ -286,7 +300,7 @@ def test_the_pair_takes_the_first_free_fd_past_the_inherited_ones(tmp_path, help
             os.close(n)
     assert proc.returncode == 0, proc.stderr
     assert "--jobserver-auth=904,904" in (tmp_path / "flags").read_text(), proc.stderr
-    assert (tmp_path / "held").read_text().split() == [str(n) for n in fds], "the pair reached a plain recipe"
+    assert _held(tmp_path) == [str(n) for n in fds], "the pair reached a plain recipe"
 
 
 #: (argv word, the stand-in's strings, whether `fifo:` is kept): GNU make 4.2-4.3 by its strings, or left alone.

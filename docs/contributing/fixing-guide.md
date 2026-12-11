@@ -381,6 +381,7 @@ tools/bga_timeline.py        one trace, both planes
 tools/bst_baseline_set.py    assembling a baseline set from published refs
 tools/jobserver_arms.py      an off/auto Plane 2 pair read by width (UX-905)
 tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812 (open)
+tools/owner_reading.py       the owner's 16-core legs, resumable, into one JSON (UX-2017)
 tools/hang_witness.py        what a quiet build waits on: processes, FIFOs,
                          the pool's unread tokens (UX-905)
 tools/jobserver/__init__.py  the jobserver subtool's declared surface; only

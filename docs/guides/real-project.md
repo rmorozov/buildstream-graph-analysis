@@ -1325,6 +1325,23 @@ cold-vs-incremental pair outright, which is the point of having both.
 See [`docs/audits/round-9.md`](../audits/round-9.md) and
 [`UX-86`](../backlog/scenarios/UX-0086-caches-off-capture-has-never-been-performed.md).
 
+## The owner's 16-core reading
+
+Four rows wait on a 16-core x86 host (`UX-1280`, `UX-1520`, `UX-1548`, `UX-1858`). On that host, from a fresh
+clone:
+
+```sh
+python3 -m venv ~/bga-venv && . ~/bga-venv/bin/activate
+pip install 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' && pip install -e '.[nix]'
+python3 tools/owner_reading.py --plan        # the legs and the estimate
+python3 tools/owner_reading.py --out reading.json
+```
+
+It checks the host first and, on a missing prerequisite or a failed `bga doctor --jobserver` check, prints the
+command that fixes it and measures nothing. Close other work before it starts: a busy desktop is noise. An
+interrupted run resumes when the same command is run again on the same head: finished legs stay, a failed or
+interrupted leg runs again. Send back `reading.json` and `reading.logs.tar.gz`.
+
 ## Where to go next
 
 - [`docs/guides/cli.md`](cli.md) — every command and flag

@@ -107,6 +107,9 @@ A stat gone since `kill(pid, 0)` answered is followed by a second kill: ESRCH is
 | A1 | the FileNotFoundError branch returns False (ENOENT read as alive) | the esrch-gone cell, the stat-open reap cell (`Violation: a controller final row says balanced`): 2 of 6; seed 1009 (drawonly): 1 red of 1 |
 | A2 | the `/proc/self` check dropped | the `/proc/self` cell, the foreign-namespace cell (`RESULT Z True`): 2 of 6 |
 
+A1 reddens 2 of 6 at this row's commit `5f1fe66ea` but 1 of 6 at the lane head `a5fa60e3f` (the esrch-gone cell):
+UX-1822's `_judged_at_read` judges the stat-open reap cell's holder gone anyway; the drawonly tree still reds 1 of 1.
+
 The first draft of the `/proc/self` cell stayed green under A2: it read a live pid, whose stat is never `Z`. It now
 serves a `Z` stat at a live pid and asserts False, then True on the true `/proc`.
 

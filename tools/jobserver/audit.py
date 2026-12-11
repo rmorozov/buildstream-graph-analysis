@@ -655,10 +655,21 @@ def _holder_is_gone(
 
 
 def _is_zombie(pid: int) -> bool:
-    """UX-1462 review 4: a killed, unreaped holder (state `Z`) still answers `kill(pid, 0)` - it is gone."""
+    """UX-1462 review 4: a killed, unreaped holder (state `Z`) still answers `kill(pid, 0)` - it is gone. UX-1821: a
+    stat gone since that answer is a reap when the pid no longer answers; a `/proc` not this process's vouches nothing."""
     try:
+        if os.readlink("/proc/self") != str(os.getpid()):
+            return False
         with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
             stat = handle.read()
+    except FileNotFoundError:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        return False
     except OSError:
         return False
     return stat.rpartition(")")[2].split()[:1] == ["Z"]

@@ -455,6 +455,13 @@ KNOWN_SKIP_REASONS = {
     "this host cannot make a time namespace (CAP_SYS_ADMIN)": ("the wrapper's clock test needs a time namespace", 2),
     # `UX-1581`: a hidepid=2 proc mounted in a mount namespace; a non-root CI runner is refused it (4 params).
     "needs root, unshare -m, setpriv, nsenter and a hidepid proc mount": ("the hidepid kernel case mounts proc", 4),
+    # `UX-1821`, `UX-1822`: ns_last_pid forces a pid and a mount namespace shows a foreign /proc; a non-root CI runner
+    # is refused both, and a forced pid another process took first is the race's skip (0 measured here).
+    "a forced pid and a foreign /proc need root, unshare and nsenter": (
+        "a reused pid and a foreign /proc are real kernel states",
+        0,
+    ),
+    "another process took the forced pid": ("the forced pid is a race with every other fork on the host", 0),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
     # `UX-1521`: the guard builds with -z pack-relative-relocs; 0 where the linker lacks it or emits no DT_RELR need.
     "the toolchain cannot link -z pack-relative-relocs": ("the DT_RELR floor guard needs a linker with the flag", 0),

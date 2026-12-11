@@ -83,7 +83,6 @@ task file, which is the only place it ever lived twice.
 | UX-1796 | [a flush cut by exit_group leaves a truncated block](UX-1796-a-flush-cut-by-exit-group-leaves-a-truncated-block.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1798 | [a relay that never answers holds make at close](UX-1798-a-relay-that-never-answers-holds-make-at-close.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1820 | [a sandbox that cuts the ledger and its acquires count before any tail reads them leaves no witness](UX-1820-a-sandbox-that-cuts-the-ledger-and-its-count-before-any-tail-read-leaves-no-witness.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-1821 | [a zombie holder is judged alive](UX-1821-a-zombie-holder-is-judged-alive.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1822 | [a holder killed between the controller's stop audit and its final row reads live](UX-1822-a-holder-killed-between-the-stop-audit-and-the-final-row-reads-live.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1823 | [a mint while an element's tokens are owed undrained is absorbed](UX-1823-a-mint-while-tokens-are-owed-undrained-is-absorbed.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1824 | [a three-signal storm cuts the teardown's entry swap with a second thread alive](UX-1824-a-three-signal-storm-cuts-the-teardowns-entry-swap-with-a-second-thread-alive.md) | capture | Low | R4 | 🔴 Not Started |

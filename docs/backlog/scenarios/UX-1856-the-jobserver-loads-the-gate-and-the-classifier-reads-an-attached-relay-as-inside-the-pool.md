@@ -490,6 +490,14 @@ Tried without a finding:
   The pair is written only into an image holding "GNU Make" and "jobserver-auth" and no "jobserver-style"; any other
   image keeps `fifo:`. Cells: the stand-in's `not GNU` and `make 4.1`.
 
+### Code passes 2 and 3 answered (session)
+
+Two classifier-only bindings for a make re-exec'd on a remade makefile failed: matching the row's fd word named a
+foreign sub-make on the same lowest fds as inside (peak 8 under 4), and walking to the nearest pool-changing
+ancestor passed a `gnumake` symlink through as inside (8 of 8 cells). Both are J5 false negatives, so 2ef25fee6 is
+reverted and the re-exec'd image stays a residual in the allowed direction: it is named although its relay fed it.
+The sound fix is a pool identity the hook stamps into each child (UX-2044, after #380 and UX-2018).
+
 ## Required Fix
 
 The shim's `LD_PRELOAD` becomes `hook.so jsgate.so` under `--jobserver` only. `pool_escapes.py` reads a pool named by

@@ -159,7 +159,6 @@ task file, which is the only place it ever lived twice.
 | UX-2011 | [a /proc-less middle make on a plain line doubles main's overrun](UX-2011-a-proc-less-middle-make-on-a-plain-line-doubles-mains-overrun.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2012 | [a regular file on the relayed fd, with no /proc, mints tokens](UX-2012-a-regular-file-on-the-relayed-fd-with-no-proc-mints-tokens.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2013 | [a write-only pipe on the relayed fd, with no /proc, stops the build](UX-2013-a-write-only-pipe-on-the-relayed-fd-with-no-proc-stops-the-build.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2014 | [the project.conf reader raises on a conf that is not a mapping](UX-2014-the-project-conf-reader-raises-on-a-conf-that-is-not-a-mapping.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2015 | [bga says when builders past the cores, under auto, starve the critical path](UX-2015-bga-says-when-builders-past-the-cores-under-auto-starve-the-critical-path.md) | analysis | Medium | R5, R4 | 🔴 Not Started |
 | UX-2016 | [the pool grants a short token to the critical path first](UX-2016-the-pool-grants-a-short-token-to-the-critical-path-first.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2017 | [one script the owner runs on a 16-core host returns one JSON](UX-2017-one-script-the-owner-runs-on-a-16-core-host-returns-one-json.md) | capture | High | R4, R5 | 🔴 Not Started |

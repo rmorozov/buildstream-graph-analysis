@@ -155,7 +155,10 @@ task file, which is the only place it ever lived twice.
 | UX-2012 | [a regular file on the relayed fd, with no /proc, mints tokens](UX-2012-a-regular-file-on-the-relayed-fd-with-no-proc-mints-tokens.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2013 | [a write-only pipe on the relayed fd, with no /proc, stops the build](UX-2013-a-write-only-pipe-on-the-relayed-fd-with-no-proc-stops-the-build.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2014 | [the project.conf reader raises on a conf that is not a mapping](UX-2014-the-project-conf-reader-raises-on-a-conf-that-is-not-a-mapping.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2016 | [the pool grants a short token to the critical path first](UX-2016-the-pool-grants-a-short-token-to-the-critical-path-first.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2140 | [the pool withdraws only its own share of CPU pressure](UX-2140-the-pool-withdraws-only-its-own-share-of-cpu-pressure.md) | capture | High | R4, R5 | 🔴 Not Started |
+| UX-2141 | [does grant order ever cost: a giant beside a wide non-critical sibling](UX-2141-does-grant-order-ever-cost-a-giant-beside-a-wide-sibling.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2142 | [the pool's own share goes to the least-slack element first](UX-2142-the-pools-own-share-goes-to-the-least-slack-element-first.md) | capture | Low | R4, R5 | 🔴 Not Started |
+| UX-2143 | [what the memory gate does for a joined element whose peak is unsettled](UX-2143-what-the-memory-gate-does-for-an-unsettled-joined-element.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-1811 | [the per-invocation pipeline tax is read per capture but not fitted against the graph's closure size](UX-1811-the-per-invocation-tax-is-not-fitted-against-graph-size.md) | analysis | Low | R5, R3 | 🔴 Not Started |
 | UX-1812 | [recc beside the jobserver has no reading, so the claim that freed cores are lent elsewhere is unmeasured](UX-1812-recc-and-the-jobserver-are-not-read-together.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-1815 | [no scorer ranks the graph moves (split, decouple, prune, cutoff, weak edge, recc, detached tests) by gain over cost](UX-1815-no-scorer-ranks-graph-moves-by-gain-over-cost.md) | analysis | Low | R3, R8 | 🔴 Not Started |

@@ -1366,6 +1366,10 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 212 | session | opus-5-5 | lane A: UX-2002, UX-1996, UX-2010, UX-2006, UX-2008, UX-2015 | 300k | 130 | 110 m | $9.00 | round 212 closed; six rows, no subagent | load runs of the J4 file (20 x 22 s under six burners) and the late-peak sizing builds |
 | 216 | breaker | opus-5-5 | brk2018 on UX-2018, Decision and head | 56k | 35 | 3.8 m | $1.02 | 1 High (libdl.so.2 first silences musl wrappers), 2 Mediums; all answered | the brief's musl-skips claim was checked on START/END only |
 | 216 | session | opus-5-5 | UX-2018 lane F: neutral prebuilt preloads, x86_64 + aarch64 CI | 203k | 92 | 30.3 m | $6.21 | UX-2018 built and pushed; CI's load matrix is the close | 57 hook files under a neutral cc shim (7 m x2); quay.io blocked, so no manylinux build here |
+| 217 | architect | opus-5-5 | UX-2016 design, two legs (effort high) | 340k | 91 | 43 m | $5.20 | mechanism measured (narrows take no token, pool empty); route revised after pass 1 | the CodSpeed ledger artifact is unreachable; a bst repro on 4 vCPU stood in |
+| 217 | breaker | opus-5-5 | UX-2016 design passes 1 and 2 (effort high) | 268k | 58 | 26.5 m | $3.92 | pass 1: 2 Highs; pass 2: 0 Highs, 6 Medium, 6 Low | Rejected and Route were never checked at the measured host's core count |
+| 217 | closer | haiku-5-5 | round 217 close (effort medium) | 76k | 36 | 6.3 m | $0.04 | UX-2016 moved, round document; stopped short of ledger rows | ledger needs a $ price the brief did not give |
+| 217 | session | opus-5-5 | UX-2016 design lane, UX-2140..2143 filed | 201k | 51 | 59 m | $3.78 | row closed; premise falsified | the row's premise named a mechanism nobody had measured |
 | 218 | session | opus-5-5 | UX-2017 the owner reading script (judgement) | 206k | 110 | 31 m | $6.80 | one PR; a live pairs leg ran end to end on 4 cores | the first live run refused at staging: the venv had no zstd reader |
 
 Round 101's four tracks are **not** here: this session could not
@@ -1379,7 +1383,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand three hundred and forty-five rows already say: a researcher that reads a document
+What the one thousand three hundred and forty-nine rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

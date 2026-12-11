@@ -12,6 +12,8 @@ CASES = {
     "scalar": b"hello\n",
     "varscalar": b"variables: 3\n",
     "varlist": b"variables: [a]\n",
+    "emptylist": b"[]\n",
+    "varempty": b"variables: []\n",
     "nonutf8": b"name: \xff\n",
     "dir": None,
 }

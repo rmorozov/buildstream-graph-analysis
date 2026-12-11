@@ -456,10 +456,11 @@ def project_conf_variables(project_dir: str) -> tuple[dict, Optional[str]]:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         return {}, f"{path}: {type(exc).__name__}"
-    if not isinstance(data or {}, dict):
+    data = {} if data is None else data  # an empty document declares nothing
+    if not isinstance(data, dict):
         return {}, f"{path}: the root is not a mapping ({type(data).__name__})"
-    variables = (data or {}).get("variables")
-    if not isinstance(variables or {}, dict):
+    variables = data.get("variables")
+    if not isinstance({} if variables is None else variables, dict):
         return {}, f"{path}: `variables` is not a mapping ({type(variables).__name__})"
     return variables or {}, None
 

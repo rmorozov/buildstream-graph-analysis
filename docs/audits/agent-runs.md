@@ -1364,6 +1364,8 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 211 | general-purpose | sonnet-5-5 | walk seed 8, driving half, 0.7.0 gate | 115k | 24 | 2.8 m | $0.44 | report; four filings judged by the session (UX-1998..UX-2001) | the seed's capture recipe needs bst and bwrap; fixtures stood in |
 | 211 | session | opus-5-5 | 0.7.0 cut (UX-2004), UX-1997 closed, UX-1998..UX-2003 filed | 260k | 120 | 75 m | $7.50 | round 211 closed; cut pushed with the tag clauses red | reading 14 merges' CI cells for flakes; loaded repro of UX-1997 found nothing, the CI rows were the witness |
 | 212 | session | opus-5-5 | lane A: UX-2002, UX-1996, UX-2010, UX-2006, UX-2008, UX-2015 | 300k | 130 | 110 m | $9.00 | round 212 closed; six rows, no subagent | load runs of the J4 file (20 x 22 s under six burners) and the late-peak sizing builds |
+| 216 | breaker | opus-5-5 | brk2018 on UX-2018, Decision and head | 56k | 35 | 3.8 m | $1.02 | 1 High (libdl.so.2 first silences musl wrappers), 2 Mediums; all answered | the brief's musl-skips claim was checked on START/END only |
+| 216 | session | opus-5-5 | UX-2018 lane F: neutral prebuilt preloads, x86_64 + aarch64 CI | 203k | 92 | 30.3 m | $6.21 | UX-2018 built and pushed; CI's load matrix is the close | 57 hook files under a neutral cc shim (7 m x2); quay.io blocked, so no manylinux build here |
 | 218 | session | opus-5-5 | UX-2017 the owner reading script (judgement) | 206k | 110 | 31 m | $6.80 | one PR; a live pairs leg ran end to end on 4 cores | the first live run refused at staging: the venv had no zstd reader |
 
 Round 101's four tracks are **not** here: this session could not
@@ -1377,7 +1379,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand three hundred and forty-two rows already say: a researcher that reads a document
+What the one thousand three hundred and forty-five rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

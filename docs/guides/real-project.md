@@ -290,18 +290,21 @@ image with no compiler, build the other kind once on a machine of the
 same architecture and install that instead (`UX-1373`):
 
 ```bash
-BGA_HOOK=prebuilt pip wheel --no-deps -w dist ./buildstream-graph-analysis   # bga-*-py3-none-manylinux_2_<glibc>_<arch>.whl
-pip install dist/bga-*linux_*.whl   # on Alpine (musl): bga-*-py3-none-musllinux_1_<minor>_<arch>.whl
+BGA_HOOK=prebuilt pip wheel --no-deps -w dist ./buildstream-graph-analysis   # bga-*-py3-none-manylinux_2_<glibc>_<arch>[.musllinux_1_1_<arch>].whl
+pip install dist/bga-*linux_*.whl
 ```
 
 It carries both binaries and a stamp of their sources' sha256; a capture
 uses them only while the stamp matches and the machine is the one they
 were built on, and otherwise compiles as before. `bga doctor` says which.
-The sandbox's glibc must be at least the newest symbol version the hook
-asks for — `GLIBC_2.34` when built on Ubuntu 24.04 (`objdump -T hook.so`)
-— the same floor a hook compiled at capture time on that host has.
-A musl hook has no symbol versions; its tag carries the build host's
-musl, read from its loader (`UX-1525`).
+The two preloads link no libc (`UX-2018`), so the libc that matters is the
+sandbox's, not the host's: built inside manylinux2014 (as CI does, for
+x86_64 and aarch64) the wheel is tagged `manylinux_2_17` and `musllinux_1_1`
+and its hook loads in either sandbox. Built on a newer glibc, its headers
+set the floor, and the musl tag is dropped when the hook names a symbol musl
+lacks (`__isoc23_strtol` from glibc 2.38's headers). A capture preloads it as
+`LD_PRELOAD="hook.so libdl.so.2"`: glibc before 2.34 keeps `dlsym` there, and
+musl reads the name as its own libc, so it must come after the hook.
 
 `--single-branch` because this repository doubles as the capture archive
 (`UX-77`): `captures/*` branches — twelve as of 2026-09-07 (`git

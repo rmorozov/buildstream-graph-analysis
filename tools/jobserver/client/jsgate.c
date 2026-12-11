@@ -189,8 +189,8 @@ __attribute__((constructor)) static void jsgate_init(void)
     g_par = from_mark(); /* make re-exec'd itself: its old auth may name the pool it closed */
     if (g_par < 0 && (!last_auth(getenv("MAKEFLAGS"), auth) || (g_par = reopen(auth)) < 0))
         return;
-    g_token = realpath(token, NULL); /* make -C moves the cwd before the seed */
-    g_token = g_token ? g_token : strdup(token);
+    char abs[PATH_MAX]; /* UX-2018: x86_64's unversioned realpath is the 2.2.5 one, which refuses NULL */
+    g_token = strdup(realpath(token, abs) ? abs : token); /* make -C moves the cwd before the seed */
     g_pid = getpid();
     g_on = g_token != NULL;
 }

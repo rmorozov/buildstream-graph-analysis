@@ -225,6 +225,8 @@ def select(changed, census=True):
         return sorted(test_files()), {"*": f"shared harness changed: {everything}"}
 
     chosen, why = {}, {}
+    # UX-2120: a deleted test file is never handed to pytest, which would collect nothing at all.
+    changed = [p for p in changed if not pathlib.Path(p).name.startswith("test_") or (REPO / p).exists()]
     for name in census_set() if census else ():
         chosen[name] = True
         why.setdefault(name, []).append("census")

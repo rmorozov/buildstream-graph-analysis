@@ -39,6 +39,8 @@
 // collected in-page instead: `securitypolicyviolation` fires on
 // `document` with the directive on it, which is the name a reader
 // needs, and `Log`'s rendering of the same event is a sentence.
+import { settle, settleRead, wire } from "./cdp_wire.mjs";
+
 const [, , port, url, width, height] = process.argv;
 const observing = process.argv.includes("--observe");
 // `UX-1016`: real `Tab`/`Enter`/`Escape`, dispatched through CDP's Input
@@ -65,13 +67,8 @@ for await (const chunk of process.stdin) expression += chunk;
 const page = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 
-let id = 0;
-const pending = new Map();
-const send = (method, params = {}) => new Promise((resolve) => {
-  const n = ++id;
-  pending.set(n, resolve);
-  ws.send(JSON.stringify({ id: n, method, params }));
-});
+// UX-2010: a reply carrying `error` rejects naming it, never resolves `undefined`.
+const { send, reply } = wire(ws);
 const consoled = [];
 const issues = [];
 // Not until the navigation this run is about. `Log.enable` *replays*
@@ -84,11 +81,7 @@ const issues = [];
 let recording = false;
 ws.addEventListener("message", (event) => {
   const message = JSON.parse(event.data);
-  if (message.id && pending.has(message.id)) {
-    pending.get(message.id)(message.result);
-    pending.delete(message.id);
-    return;
-  }
+  if (reply(message)) return;
   if (!observing || !recording) return;
   const p = message.params ?? {};
   if (message.method === "Runtime.consoleAPICalled") {
@@ -230,8 +223,7 @@ await send("Page.navigate", { url });
 const SETTLE_STEP_MS = 150;
 const SETTLE_CEILING_MS = 20000;
 {
-  const state = async () => {
-    const got = await send("Runtime.evaluate", {
+  const state = async () => settleRead(send, {
       expression: `(() => {
         const root = document.documentElement;
         // #report too: an exported page is one file with no
@@ -244,19 +236,8 @@ const SETTLE_CEILING_MS = 20000;
         return { booting: false, n: document.body?.innerHTML.length ?? 0 };
       })()`,
       returnByValue: true,
-    });
-    return got.result?.value ?? { booting: false, n: 0 };
-  };
-  let previous = await state();
-  for (let waited = 0; waited < SETTLE_CEILING_MS; waited += SETTLE_STEP_MS) {
-    if (previous.booting && previous.done) break;
-    await new Promise((resolve) => setTimeout(resolve, SETTLE_STEP_MS));
-    const now = await state();
-    if (!now.booting && !previous.booting && now.n === previous.n && now.n > 0) {
-      break;
-    }
-    previous = now;
-  }
+    }, { booting: false, n: 0 });
+  await settle(state, SETTLE_STEP_MS, SETTLE_CEILING_MS);
 }
 await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: wipe.identifier });
 

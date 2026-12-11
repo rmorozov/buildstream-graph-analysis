@@ -15,6 +15,7 @@ The gate is an intervention, so it has to show what it buys, read as peak and co
 
 surfaces: an example element, `examples/…/arms.sh`, the fdsdk census (`jobserver_escapes`)
 guards: 4 and 16 cores, gate on and off, 3 repeats; the fdsdk field capture before and after
+owner run: the 16-core arm lands as a `gate` mode of `graviton_arms.sh` (arms `off`, `on`); `tools/owner_reading.py` runs it once the usage line names it (`UX-2017`)
 gap: no arm compares gate on against off
 track: judgement
 

@@ -11,7 +11,7 @@ and `adaptive`. At quiescence (every descendant reaped):
   or a refused release leaves a row open;
 - J3: no `INTERNAL` line, and make not killed ends 0 with every job run;
 - J4: each stop handshake ends within one tick plus make's own stall inside it (every stop the tracer held it
-  in); a spawn, a fork and the relay's exec, within EXEC_S.
+  in) plus the tree's run-queue wait (UX-2002); a spawn, a fork and the relay's exec, within EXEC_S.
 """
 
 import array
@@ -188,20 +188,27 @@ def run_cell(tmp_path, makes, helper, gate, version, shape, whom, site, kind, mo
     return result, relay, log, jobs, back, _open_rows(ledger), (tmp_path / "stderr").read_text(errors="replace")
 
 
-def _windows(events):
-    """(name, seconds waited, seconds make was held) of each gate wait: socketpair to the first ctl `+`, ctl `.` to
-    done's EOF; held is every stop the tracer kept make in, a stall included."""
+def _queued(before, after, relay):
+    """The tree's run-queue seconds between two readings, plus a traced relay's own when it was reaped between."""
+    late = relay and relay.get("queued") is not None and str(relay["pid"]) in before and str(relay["pid"]) not in after
+    return minted_fault.share(before, after) + (relay["queued"] - before[str(relay["pid"])] if late else 0.0)
+
+
+def _windows(events, relay=None):
+    """(name, seconds waited, seconds make was held, run-queue seconds) of each gate wait: socketpair to the first
+    ctl `+`, ctl `.` to done's EOF; held is every stop the tracer kept make in, a stall included; the run queue is
+    the driver tree's, the scheduler's share of the wait (UX-2002)."""
     out, opened = [], None
-    for label, t0, t1, ret, held0, held1 in events:
+    for label, t0, t1, ret, held0, held1, q0, q1 in events:
         if label == "socketpair":
             opened = ("spawn", t0, held0)
         elif label == "send ctl +" and opened and opened[0] == "spawn":
-            out.append((opened[0], t0 - opened[1], held0 - opened[2]))
+            out.append((opened[0], t0 - opened[1], held0 - opened[2], 0.0))
             opened = None
         elif label == "send ctl .":
-            opened = ("stop", t0, held0)
+            opened = ("stop", t0, held0, q0)
         elif label == "read done" and ret == 0 and opened and opened[0] == "stop":
-            out.append((opened[0], t1 - opened[1], held1 - opened[2]))
+            out.append((opened[0], t1 - opened[1], held1 - opened[2], _queued(opened[3], q1, relay)))
             opened = None
     return out
 
@@ -227,10 +234,11 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     assert "INTERNAL" not in err, f"{cell}: J3\n{err}"
     if not (whom == "make" and kind == "SIGKILL"):
         assert (result["rc"], len(ran)) == (0, jobs), f"{cell}: J3, rc {result['rc']}, {len(ran)} of {jobs} jobs\n{err}"
-    windows = _windows(result["events"])
+    windows = _windows(result["events"], relay)
     if kind != "SIGKILL":
         assert "stop" in [w[0] for w in windows], f"{cell}: J4, no stop handshake was seen: {result['events'][:8]}"
-    for what, waited, held in windows:
-        assert waited - held <= (TICK_S if what == "stop" else EXEC_S), (
-            f"{cell}: J4, make waited {waited:.4f} s in the {what}, {held:.4f} s its own stall"
+    for what, waited, held, queued in windows:
+        assert waited - held - queued <= (TICK_S if what == "stop" else EXEC_S), (
+            f"{cell}: J4, make waited {waited:.4f} s in the {what}, {held:.4f} s its own stall, "
+            f"{queued:.4f} s its tree on a run queue"
         )

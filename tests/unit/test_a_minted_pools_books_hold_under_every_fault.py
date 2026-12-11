@@ -756,6 +756,7 @@ def test_a_relay_reads_back_only_the_copies_it_fed(tmp_path, helper, fed):
     os.write(pool_w, SEED)  # make's own seed, in the pool: the gate gave up on this relay or sent it no `+`
     ctl, theirs = socket.socketpair()
     done_r, done_w = os.pipe()
+    life_r, life_w = os.pipe()
     fifo = tmp_path / "vault"
     os.mkfifo(fifo)
     held = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
@@ -765,10 +766,12 @@ def test_a_relay_reads_back_only_the_copies_it_fed(tmp_path, helper, fed):
         "BST_TRACE_JOBSERVER_LEDGER": str(tmp_path / "ledger.jsonl"), "BST_TRACE_INVOCATION": "7211",
     }  # fmt: skip
     argv = [helper, "relay", "--attach", f"{pool_r},{pool_w}", "--ctl", str(theirs.fileno()), "--done", str(done_w)]
-    relay = subprocess.Popen(argv, env=env, pass_fds=(pool_r, pool_w, theirs.fileno(), done_w), stderr=subprocess.PIPE)
+    fds = (pool_r, pool_w, theirs.fileno(), done_w, life_r)
+    relay = subprocess.Popen([*argv, "--life", str(life_r)], env=env, pass_fds=fds, stderr=subprocess.PIPE)
     try:
         theirs.close()
-        os.close(done_w)
+        for fd in (done_w, life_r, life_w):
+            os.close(fd)
         assert os.read(done_r, 1) == b"r", "the relay answers `r` once its refusals pass"
         ctl.sendall(b"+" * fed)
         time.sleep(0.2 if fed else 0)  # the relay's copies are in the pool before the stop

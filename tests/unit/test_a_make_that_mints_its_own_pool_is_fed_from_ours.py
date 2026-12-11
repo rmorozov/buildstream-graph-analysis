@@ -227,8 +227,9 @@ def test_a_bga_vault_under_the_outer_make_gets_its_own_bytes_back(tmp_path, make
 
 # A stand-in relay. Never `r`: `gone` exits; `held` execs the helper 1.5 s late; `no attach`, `vault` and `done`
 # exec it into one of its early refusals. `r`, then: `handshake` reads ctl to the stop byte and exits unrefilled
-# (a relay SIGKILLed inside the stop); `answer` exits; `mute` never reads ctl nor closes done. The helper behind a
-# proxy: `late r` passes its `r` at 1.1 s; `stop after r` SIGSTOPs it at its `r`, SIGCONT at 3 s.
+# (a relay SIGKILLed inside the stop); `answer` exits; `mute` never reads ctl nor closes done until ctl hangs
+# up. The helper behind a proxy: `late r` passes its `r` at 1.1 s; `stop after r` SIGSTOPs it at its `r`,
+# SIGCONT at 3 s.
 FAKE_RELAY = """#!{python}
 import os, signal, sys, time
 start, mode, argv = time.monotonic(), os.environ["FAKE_RELAY"], sys.argv
@@ -243,7 +244,11 @@ while mode == "handshake":
     if not got or got.strip(b"+"):
         break
 if mode == "mute":
-    time.sleep(60)
+    import select
+    hup = select.poll()
+    hup.register(ctl, select.POLLHUP)
+    while not any(ev & select.POLLHUP for _, ev in hup.poll(60000)):
+        pass
 if mode == "held":
     time.sleep(1.5)
 if mode == "no attach":
@@ -436,6 +441,51 @@ def test_a_relay_killed_mid_run_leaves_none_of_its_copies_circulating(tmp_path, 
     after = max(v for at, v in curve if at > a_end + 0.01)
     assert after <= 4, f"{shape}: running + free reached {after} once the `a` jobs ended\n{err}"
     assert worst <= (4 if shape == "idle" else 5), f"{shape}: running + free reached {worst}\n{err}"
+    _no_internal(err)
+
+
+def _stop_window(work):
+    """Seconds from the last job's end to now, make just reaped."""
+    ends = [float(line.split()[0]) for line in (work / "jobs.log").read_text().splitlines() if line.endswith("-1")]
+    return time.time() - max(ends)
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+def test_a_relay_that_never_answers_the_stop_holds_make_one_answer_ms(tmp_path, makes, helper, gate, version):
+    """UX-1798: `mute` answers `r` and then nothing: make waits ANSWER_MS at its stop, says so once, and counts its
+    seed home without the relay."""
+    token, extra = _stand_in(tmp_path, helper, "mute")
+    rc, peak, ran, err = _cell(tmp_path, makes(version), token, gate, "-j8", "", jobs=2, extra=extra)
+    window = _stop_window(tmp_path / "gated")
+    assert (rc, ran) == (0, 2), err
+    assert err.count("did not answer the stop in 1000 ms") == 1, err
+    assert window < ANSWER_S + 0.5, f"make ended {window:.3f} s after its last job\n{err}"
+    _no_internal(err)
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+def test_a_relay_stopped_across_the_stop_costs_make_one_answer_ms(tmp_path, makes, helper, gate, version):
+    """UX-1798's Acceptance Test: the real relay SIGSTOPped once two jobs ran, continued after make exits."""
+    token, stopped, ended = tmp_path / "bga-token", [], []
+    shutil.copy(helper, token)
+
+    def stop(log, vault):
+        while not stopped and (not log.exists() or log.read_text().count("+1") < 2):
+            time.sleep(0.01)
+        stopped.extend(_relays(token))
+        for pid in stopped:
+            os.kill(int(pid), signal.SIGSTOP)
+
+    try:
+        rc, peak, ran, err, _, _ = _vaulted(tmp_path, makes(version), version, str(token), gate, "-j8", {}, during=stop)
+        ended.append(_stop_window(tmp_path / "work"))
+    finally:
+        for pid in stopped:
+            os.kill(int(pid), signal.SIGCONT)
+    assert len(stopped) == 1, f"relays {stopped}"
+    assert (rc, ran) == (0, 12) and peak <= 4, err
+    assert err.count(f"relay {stopped[0]} did not answer the stop in 1000 ms") == 1, err
+    assert ended[0] < ANSWER_S + 0.5, f"make ended {ended[0]:.3f} s after its last job\n{err}"
     _no_internal(err)
 
 

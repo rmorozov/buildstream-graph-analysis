@@ -971,9 +971,8 @@ static int fd_arg(const char *s, long *out)
 }
 
 /* `relay --attach POOL --ctl FD [--done FD]`: relay_step on a pool make minted, the vault MAKEFLAGS' auth. `r` on
- * done once the refusals pass. A `+` on ctl widens by one; any other byte stops: the copies it holds read back, the
- * tokens home with their rows, width-1 bytes into the pool, its write end closed, then done. ctl EOF or a signal:
- * the same less the refill. */
+ * done once the refusals pass. A `+` on ctl widens by one; any other byte, ctl EOF or a signal stops: the copies it
+ * holds read back, the `attached` row, done closed, then the tokens home with their rows. */
 static int attach_main(int argc, char **argv, const sigset_t *catch)
 {
     struct relay r = {.vault = -1, .own = -1, .width = 1};
@@ -1070,25 +1069,23 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     for (long back = 0; back < r.held; back += got) /* our copies make returned, never a byte of its own seed */
         if ((got = read(r.own, sink, (size_t)(r.held - back < 256 ? r.held - back : 256))) <= 0)
             break;
-    while (r.held > 0)
-        relay_give(&r);
-    long owe = r.width - 1 - readable(r.own); /* what is idle there is make's own: a seed passed or a child's */
-    long short_by = stop > 0 && owe > 0 ? put_plus(r.own, owe) : 0;
-    if (short_by)
-        say("bga: %s: the attached pool took %ld of %ld refill bytes\n", g_tool, owe - short_by, owe);
-    close(r.own);
     const char *made = getenv("BGA_JSGATE_MAKE"); /* a `+` read: the gate took our `r`, and a vault fed its make */
     if (fed && r.vault >= 0 && made && *made && strlen(made) < 64 && strspn(made, "0123456789:,") == strlen(made)) {
+        const char *rows = g_ledger;
         g_make = made;
-        g_ledger = ledger; /* J5 for a nested mint; J2/S1 hold: every token row above stayed off a copy's ledger */
+        g_ledger = ledger; /* J5 for a nested mint; J2/S1 hold: no token row of a copy's lands on its ledger */
         ledger_row("attached", 0); /* refused: silent, and the make reads as an escape */
+        g_ledger = rows;
     }
     if (done >= 0)
-        close((int)done);
+        close((int)done); /* make waits from here on no row: its count is the gate's */
+    while (r.held > 0)
+        relay_give(&r);
+    close(r.own);
     sig = sig ? sig : pending(catch);
     if (sig)
         reraise(sig);
-    return r.kept || short_by ? 1 : 0;
+    return r.kept ? 1 : 0;
 }
 
 /* `as NAME`: the command with argv[0] NAME, so make's `$(MAKE)` names the wrapper on PATH, not the real path. */

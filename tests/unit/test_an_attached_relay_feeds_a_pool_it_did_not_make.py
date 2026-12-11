@@ -3,8 +3,8 @@
 A FIFO vault of 4 (three bytes, one implicit slot) and a test-made pipe as the pool make minted; this test is
 make, taking copies off the pipe. Each `+` on ctl is one seed byte: width 3 holds 2 under `ceiling` (3 under
 `adaptive`, which borrows while the vault is idle), width 8 holds 3, never more. A stop byte leaves the pipe
-holding exactly width-1 bytes and no write end, the vault its seed, every row closed; ctl EOF (its writer
-SIGKILLed) leaves the vault its seed and no refill, and a caught signal the same before it re-raises. Width 1 is
+empty with no write end (UX-1798: make's count is its gate's, so nothing is refilled), the vault its seed, every row
+closed; ctl EOF (its writer SIGKILLed) leaves the same, and a caught signal the same before it re-raises. Width 1 is
 never fed, under `adaptive` too. With no vault each `+` passes into the pipe. A pool, ctl or done that is the vault is
 refused untouched.
 """
@@ -132,7 +132,7 @@ class _Make:
 
 
 @pytest.mark.parametrize("mode", ["ceiling", "adaptive"])
-def test_a_stop_refills_the_pool_to_its_seed_and_sends_every_token_home(tmp_path, helper, mode):
+def test_a_stop_refills_nothing_and_sends_every_token_home(tmp_path, helper, mode):
     make = _Make(tmp_path, helper, mode)
     try:
         os.write(make.ctl, b"++")  # width 3
@@ -145,12 +145,12 @@ def test_a_stop_refills_the_pool_to_its_seed_and_sends_every_token_home(tmp_path
         make.give_back()
         os.write(make.ctl, b"-")
         assert make.wait_done() < 2.0
-        assert _readable(make.r) == 7, f"the pipe holds {_readable(make.r)} bytes after stop, not width-1 = 7"
+        assert _readable(make.r) == 0, f"the pipe holds {_readable(make.r)} bytes after stop, not 0"
+        assert make.relay.wait(timeout=10) == 0, make.relay.stderr.read()  # done closes before the rows
         os.close(make.w)
         make.w = None
-        assert os.read(make.r, 64) == b"+" * 7 and os.read(make.r, 64) == b"", "a write end is left open"
+        assert os.read(make.r, 64) == b"", "a write end is left open"
         assert sorted(make.vault_bytes()) == sorted(SEED)
-        assert make.relay.wait(timeout=10) == 0, make.relay.stderr.read()
         rows = _rows(make.ledger)
         assert sum(r["event"] == "acquire" for r in rows) >= 3, rows
         assert _open(rows) == 0, f"open relay rows after stop: {rows}"

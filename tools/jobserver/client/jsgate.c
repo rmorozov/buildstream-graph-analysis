@@ -10,8 +10,9 @@
  * `r` on done within ANSWER_MS of the socketpair, or the seed goes through ungated with one line. Each swallowed byte
  * is one `+` on ctl, never waited on: one unsent is owed. After `r` the gate never ungates: a relay gone (a failed
  * send, done hung up before a pool read) is said once, its copies drained, and make's returns swallowed.
- * Stop: make's close(w) sends a stop byte and waits for done to reach EOF; the relay has refilled the pool with
- * width-1 bytes. A relay already gone is refilled here, so make's exit count stays its seed.
+ * Stop: make's close(w) sends a stop byte and waits at most ANSWER_MS for done to reach EOF (the relay has read its
+ * copies back), saying a relay that did not answer. From then on make's reads of its pool, by inode in its own pid,
+ * answer `+` up to its seed and then EOF: its exit count is the gate's, whatever the relay does.
  * Pair (UX-1856, UX-1799's residual): a make whose main object holds "GNU Make" and "jobserver-auth" but no
  * "jobserver-style" (4.2-4.3) and whose own argv, read whole from /proc/self/cmdline, sets no width by make 4.4.1's
  * getopt table (bga_make_scan; doubt is a width) gets MAKEFLAGS' `fifo:` auth rewritten in place to `N,N`, N its own
@@ -73,6 +74,8 @@ static long g_owed;                         /* `+` a full ctl did not take yet *
 static int g_dead;                          /* the relay went after its `r` */
 static char g_said_dead[128], g_said_stop[160]; /* formatted at the spawn: a fatal handler formats nothing */
 static int g_said_dead_n, g_said_stop_n;
+static int g_armed;     /* make's stop has run: its pool reads are counted, never disarmed in this image */
+static long g_counted;  /* `+` the counted reads gave back */
 static char g_make[80]; /* UX-1856: `BGA_JSGATE_MAKE=pid:start:t`, "" when the start was unread */
 
 static void resolve(void)
@@ -753,10 +756,25 @@ static void count(int fd, ssize_t k)
     }
 }
 
+/* After make's stop, its own read of its pool: `+` up to its seed, then EOF, with no syscall; -1 when not one. */
+static int counted(int fd, void *buf, size_t n)
+{
+    if (!g_armed || !n || getpid() != g_pid || !same(fd))
+        return -1;
+    if (g_counted >= g_seeded)
+        return 0;
+    g_counted++;
+    *(char *)buf = '+';
+    return 1;
+}
+
 ssize_t read(int fd, void *buf, size_t n)
 {
     if (!r_read)
         resolve();
+    int home = counted(fd, buf, n);
+    if (home >= 0)
+        return home;
     check(fd);
     ssize_t k = r_read(fd, buf, n);
     count(fd, k);
@@ -767,25 +785,13 @@ ssize_t __read_chk(int fd, void *buf, size_t n, size_t room)
 {
     if (!r_read_chk)
         resolve();
+    int home = counted(fd, buf, n);
+    if (home >= 0)
+        return home;
     check(fd);
     ssize_t k = r_read_chk(fd, buf, n, room);
     count(fd, k);
     return k;
-}
-
-/* Make's pool back to its seed, on our own non-blocking description: what a relay gone before or inside the stop
- * did not write. A full pipe is a shortfall, never a stall. */
-static void refill(int w)
-{
-    char path[32];
-    int idle = 0;
-    snprintf(path, sizeof path, "/proc/self/fd/%d", w);
-    int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
-    long short_by = g_seeded - (ioctl(w, FIONREAD, &idle) == 0 ? idle : 0);
-    while (fd >= 0 && short_by > 0 && r_write(fd, "+", 1) == 1)
-        short_by--;
-    if (fd >= 0)
-        r_close(fd);
 }
 
 /* make's fatal signals, as it installs them; its handler runs with its own signal blocked */
@@ -808,14 +814,32 @@ static int take(int *slot)
     return __atomic_exchange_n(slot, -1, __ATOMIC_SEQ_CST);
 }
 
+/* The stop line formatted at the spawn, with the seed's count appended by hand: one write(2), no stdio. */
+static void say_unanswered(void)
+{
+    static const char tail[] = " seed bytes home without it\n";
+    char line[sizeof g_said_stop + 32], digits[24];
+    int n = 0, len = g_said_stop_n;
+    unsigned long v = (unsigned long)g_seeded;
+    memcpy(line, g_said_stop, (size_t)len);
+    do
+        digits[n++] = (char)('0' + v % 10);
+    while ((v /= 10) > 0);
+    while (n > 0)
+        line[len++] = digits[--n];
+    memcpy(line + len, tail, sizeof tail - 1);
+    r_write(2, line, (size_t)len + sizeof tail - 1);
+}
+
 static void stop(int w)
 {
     char c;
     ssize_t k;
     struct stat st;
     char mark[64];
-    /* 4.4.1's handler closes the pool with children still reading it: the relay ends on ctl EOF, no refill, and
-     * make dies by its signal, so it counts nothing home; setenv is not async-signal-safe there either */
+    struct timespec t0;
+    /* 4.4.1's handler closes the pool with children still reading it: the relay ends on ctl EOF, and make dies by
+     * its signal; setenv is not async-signal-safe there either */
     int fatal = dying();
     if (!fatal)
         flush_owed(g_ctl, w);
@@ -826,14 +850,23 @@ static void stop(int w)
     }
     if (!fatal && !g_dead && hung_up(done))
         died(w);
-    ssize_t sent = !fatal && !g_dead && g_owed == 0 ? send(ctl, ".", 1, MSG_NOSIGNAL | MSG_DONTWAIT) : 0;
-    if (sent < 0 && (errno == EPIPE || errno == ECONNRESET))
+    if (!fatal && !g_dead && send(ctl, ".", 1, MSG_NOSIGNAL | MSG_DONTWAIT) < 0 &&
+        (errno == EPIPE || errno == ECONNRESET))
         died(w);
-    if (!g_dead && done >= 0 && (fatal || sent == 1))
-        while ((k = r_read(done, &c, 1)) != 0 && !(k < 0 && errno != EINTR))
-            ;
-    if (!fatal)
-        refill(w); /* a no-op once the relay refilled */
+    int answered = g_dead || done < 0;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    while (!answered) { /* the look comes before the clock: an answer there is read, however late make looks */
+        long left = ANSWER_MS - ms_since(&t0);
+        struct pollfd p = {done, POLLIN, 0};
+        int ready = poll(&p, 1, left > 0 ? (int)left : 0);
+        if (ready > 0 && ((k = r_read(done, &c, 1)) == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)))
+            answered = 1;
+        else if (ready == 0 || (ready < 0 && errno != EINTR))
+            break;
+    }
+    if (!answered)
+        say_unanswered();
+    g_armed = 1;
     if (ctl >= 0)
         r_close(ctl);
     if (done >= 0)

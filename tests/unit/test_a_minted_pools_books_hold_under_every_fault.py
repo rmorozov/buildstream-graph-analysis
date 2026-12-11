@@ -4,15 +4,17 @@ A FIFO vault of 3 (pool 4) and a ledger; make 4.3 (it mints a pipe, the vault an
 the vault `fifo:`) runs 8 jobs of 0.25 s at a forced -j8 under this tree's `jsgate.so`, traced from exec
 (`tests/minted_fault.py`). Each seed is one cell: make SIGKILLed or held stopped 1.5 s after the spawn, between
 seed bytes, mid-feed or inside the stop handshake, or SIGINTed there (4.4.1); the relay SIGKILLed between a parent
-read and its row, at a copy during the seed (one "is gone" line: UX-1926) or mid-refill; EFBIG on one ledger
-append; a remade makefile (make re-execs); a nested mint. Seeds mix `ceiling` and `adaptive`. Every gate fd is
-closed once per open. At quiescence (every descendant reaped):
+read and its row, or at a copy during the seed (one "is gone" line: UX-1926); the relay held STALL_S before the
+stop byte, at its read, at its first read of the pool after it, or at its first write home (UX-1798: the line "did
+not answer the stop" iff it was held past ANSWER_S before done closed); EFBIG on one ledger append; a remade
+makefile (make re-execs); a nested mint. Seeds mix `ceiling` and `adaptive`. Every gate fd is closed once per open.
+At quiescence (every descendant reaped):
 - J1: the jobs' peak is at most the pool;
 - J2: vault + open rows = the seed, less one for a SIGKILL between a read and its row; only a SIGKILLed relay
   or a refused release leaves a row open;
 - J3: no `INTERNAL` line, and make not killed ends 0 with every job run;
 - J4: each stop handshake ends within one tick plus make's own stall inside it (every stop the tracer held it
-  in); a spawn, a fork and the relay's exec, within EXEC_S.
+  in), within ANSWER_S plus a tick when the relay was held; a spawn, a fork and the relay's exec, within EXEC_S.
 """
 
 import array
@@ -42,6 +44,7 @@ SEED = b"abc"
 POOL = len(SEED) + 1
 TICK_S = 0.010  # token.c's TICK_NS
 EXEC_S = 0.5  # a fork and an exec, not a tick: 12.5 ms at most under 2x CPU overload
+ANSWER_S = 1.0  # jsgate.c's ANSWER_MS
 JOB = 'echo "$$(date +%s.%N) +1" >> $(LOG); sleep 0.25; echo "$$(date +%s.%N) -1" >> $(LOG)'
 
 MAKE_SITES = [
@@ -56,7 +59,9 @@ MAKE_SITES = [
 RELAY_CELLS = [
     *((f"read-row {n}", ("write ledger acquire", n), "SIGKILL") for n in (0, 2)),
     *((f"copy {n}", ("write pool", n), "SIGKILL") for n in range(3)),  # UX-1926: a relay gone after its `r`
-    ("mid-refill", ("write pool refill", 0), "midrefill"),
+    ("held at the stop's read", ("read ctl .", 0), "stall"),  # UX-1798: make answers itself after ANSWER_S
+    ("held reading its copies back", ("stop read pool", 0), "stall"),
+    ("held at its first write home", ("stop write vault", 0), "stall"),  # done already closed: no wait
     *((f"EFBIG append {n}", ("write ledger ", n), "fsize") for n in range(6)),
     ("EFBIG on the attached append", ("write ledger attached", 0), "fsize"),  # UX-1856: J2 refused,
     ("SIGKILL before the attached row", ("write ledger attached", 0), "SIGKILL"),  # or never written
@@ -64,6 +69,7 @@ RELAY_CELLS = [
 CELLS = [
     *(("plain", "make", name, site, kind) for name, site in MAKE_SITES for kind in ("SIGKILL", "stall")),
     *(("plain", "relay", name, site, kind) for name, site, kind in RELAY_CELLS),
+    ("plain", "make", "relay held before the stop byte", ("send ctl .", 0), "relaystop"),
     ("plain", None, "clean", None, None),
     ("remade", None, "remade", None, None),
     ("remade", "make", "remade, the second seed", ("send ctl +", 9), "stall"),
@@ -230,9 +236,9 @@ def _closed_twice(events):
 
 def _windows(events):
     """(name, seconds waited, seconds make was held) of each gate wait: socketpair to the first ctl `+`, ctl `.` to
-    done's EOF; held is every stop the tracer kept make in, a stall included."""
+    the close that follows its wait; held is every stop the tracer kept make in, a stall included."""
     out, opened = [], None
-    for label, t0, t1, ret, held0, held1 in events:
+    for label, t0, *_, held0, _ in events:
         if label == "socketpair":
             opened = ("spawn", t0, held0)
         elif label == "send ctl +" and opened and opened[0] == "spawn":
@@ -240,8 +246,8 @@ def _windows(events):
             opened = None
         elif label == "send ctl .":
             opened = ("stop", t0, held0)
-        elif label == "read done" and ret == 0 and opened and opened[0] == "stop":
-            out.append((opened[0], t1 - opened[1], held1 - opened[2]))
+        elif label.startswith("close ") and opened and opened[0] == "stop":  # the wait over, ctl closes
+            out.append((opened[0], t0 - opened[1], held0 - opened[2]))
             opened = None
     return out
 
@@ -274,6 +280,9 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
         assert gone == 1, f"{cell}: the relay's death said {gone} times\n{err}"
     assert gone <= (whom == "relay" and kind == "SIGKILL"), f"{cell}: a live relay was said gone\n{err}"
     assert not _closed_twice(result["events"]), f"{cell}: a gate fd closed twice: {_closed_twice(result['events'])}"
+    unanswered = kind == "relaystop" or (whom == "relay" and kind == "stall" and site[0] != "stop write vault")
+    said = err.count("did not answer the stop in 1000 ms")
+    assert said == unanswered, f"{cell}: 'did not answer' said {said} times\n{err}"
     attached = [r for r in rows if r["event"] == "attached"]
     if whom is None:
         assert len(attached) == ATTACHED[shape] and {r["width"] for r in attached} == {8}, f"{cell}: {attached}"
@@ -284,7 +293,8 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     if not killed and kind != "SIGKILL":
         assert "stop" in [w[0] for w in windows], f"{cell}: J4, no stop handshake was seen: {result['events'][:8]}"
     for what, waited, held in windows:
-        assert waited - held <= (TICK_S if what == "stop" else EXEC_S), (
+        bound = (ANSWER_S + TICK_S if unanswered else TICK_S) if what == "stop" else EXEC_S
+        assert waited - held <= bound, (
             f"{cell}: J4, make waited {waited:.4f} s in the {what}, {held:.4f} s its own stall"
         )
 

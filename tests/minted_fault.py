@@ -7,8 +7,10 @@ what never quiesced. `relay_main` is `$BGA_TOKEN`:
 the first relay to claim the fault runs under ptrace until it lands, every other one is the real helper.
 A make site is ("send ctl +"|"send ctl ."|"read answer"|"read done"|"read pipe", nth), "read answer" the spawn's
 `r`; "dupfd" and "close N" are kept for fds at 900 and up. A relay site is ("read vault"|"write pool"|
-"write pool refill"|"write vault"|"write ledger acquire"|"write ledger release", nth), and a site ending in a space
-matches every label it prefixes. A stall is make held at the site's entry, as SIGSTOP would.
+"read ctl"|"read ctl ."|"stop read pool"|"stop write vault"|"write ledger acquire"|"write ledger release", nth),
+"read ctl ." the read of the stop byte (peeked through pidfd_getfd) and "stop " what follows it; a site ending in a
+space matches every label it prefixes. A stall is the tracee held at the site's entry, as SIGSTOP would; a
+`relaystop` is make's every attach relay SIGSTOPped there for STALL_S.
 x86_64 only (token_fault's registers).
 """
 
@@ -18,6 +20,7 @@ import json
 import os
 import resource
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -84,21 +87,49 @@ class RelayLabels:
         pool = spec[5:] if spec.startswith("fifo:") else os.readlink(f"/proc/self/fd/{spec.split(',')[0]}")
         auth = os.environ.get("MAKEFLAGS", "").rsplit("--jobserver-auth=", 1)[-1].split()[0]
         vault = auth[5:] if auth.startswith("fifo:") else os.readlink(f"/proc/self/fd/{auth.split(',')[0]}")
-        self.names = {pool: "pool", vault: "vault", ledger: "ledger"}
+        ctl, done = (os.readlink(f"/proc/self/fd/{argv[argv.index(flag) + 1]}") for flag in ("--ctl", "--done"))
+        self.names = {pool: "pool", vault: "vault", ledger: "ledger", ctl: "ctl", done: "done"}
+        self.stopped = False
 
     def __call__(self, pid, regs):
         call = NR.get(regs.orig_rax)
         if call not in ("read", "write"):
             return call or str(regs.orig_rax)
         target = self.names.get(_link(pid, regs.rdi), "other")
+        if call == "read" and target == "ctl" and not self.stopped and _peek(pid, regs.rdi).strip(b"+"):
+            self.stopped = True
+            return "read ctl ."
+        if self.stopped and (call, target) in (("read", "pool"), ("write", "vault")):
+            return f"stop {call} {target}"
         if call == "write" and target == "ledger":
             try:
                 return f"write ledger {json.loads(_mem(pid, regs.rsi, regs.rdx))['event']}"
             except ValueError:
                 return "write ledger ?"
-        if call == "write" and target == "pool" and regs.rdx > 1:
-            return "write pool refill"
         return f"{call} {target}"
+
+
+def _peek(pid, fd):
+    """What waits unread on the tracee's socket `fd`, through a dup of it."""
+    try:
+        pidfd = os.pidfd_open(pid)
+    except OSError:
+        return b""
+    dup = _libc.syscall(438, pidfd, fd, 0)  # pidfd_getfd
+    os.close(pidfd)
+    if dup < 0:
+        return b""
+    with socket.socket(fileno=dup) as sock:
+        try:
+            return sock.recv(4096, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+        except OSError:
+            return b""
+
+
+def _signal(pids, sig):
+    for pid in pids:
+        with contextlib.suppress(OSError):
+            os.kill(pid, sig)
 
 
 def _matches(site, label, seen):
@@ -115,12 +146,12 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
 
     `out["sites"]` the labels; `out["events"]` [label, entry, exit, result, held at entry, held at exit] for `keep`,
     held the seconds the tracer kept the tracee stopped so far (a stall included); `out["fault"]` its monotonic
-    time. Kinds: SIGKILL, SIGINT, stall, fsize (EFBIG from this append on, then detached), midrefill (the write cut
-    to half, SIGKILL at the next entry). A `keep` entry ending in a space keeps every label it prefixes."""
+    time. Kinds: SIGKILL, SIGINT, stall, relaystop, fsize (EFBIG from this append on, then detached). A `keep` entry
+    ending in a space keeps every label it prefixes."""
     out = {} if out is None else out
     out.update(sites=[], events=[], fault=None)
     _ptrace(token_fault.PTRACE_SETOPTIONS, pid, None, token_fault.PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEEXEC)
-    regs, seen, inject, entry, pending, kill_next, held = Regs(), {}, 0, True, None, False, 0.0
+    regs, seen, inject, entry, pending, held = Regs(), {}, 0, True, None, 0.0
     stopped = time.monotonic()
     while True:
         held += time.monotonic() - stopped
@@ -151,19 +182,17 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
         if label in keep or any(k.endswith(" ") and label.startswith(k) for k in keep):
             pending = [label, now, None, None, held, None]
             out["events"].append(pending)
-        if kill_next:
-            os.kill(pid, signal.SIGKILL)
-            kill_next = False
-        elif site is not None and out["fault"] is None and _matches(site, label, seen):
+        if site is not None and out["fault"] is None and _matches(site, label, seen):
             out["fault"] = now
             if kind in ("SIGKILL", "SIGINT"):
                 os.kill(pid, getattr(signal, kind))
             elif kind == "stall":
                 time.sleep(STALL_S)
-            elif kind == "midrefill":
-                regs.rdx = max(1, regs.rdx // 2)
-                _ptrace(token_fault.PTRACE_SETREGS, pid, None, ctypes.byref(regs))
-                kill_next = True
+            elif kind == "relaystop":
+                relays = [k for k in _descendants(os.getpid()) if "--attach" in _cmdline(k)]
+                for relay in relays:
+                    os.kill(relay, signal.SIGSTOP)
+                threading.Timer(STALL_S, _signal, (relays, signal.SIGCONT)).start()
             elif kind == "fsize":
                 ledger = next(path for path, name in labels.names.items() if name == "ledger")
                 size = os.path.getsize(ledger)

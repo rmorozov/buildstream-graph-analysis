@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1854 | **Found by:** round 206 (`UX-1854`'s verifier, `UX-1857`'s walk, 2026-12-06) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** test_a_minted_pools_books_hold_under_every_fault.py, test_a_make_that_mints_its_own_pool_is_fed_from_ours.py, test_an_attached_relay_feeds_a_pool_it_did_not_make.py
 
 ## Motivation
 
@@ -80,7 +80,6 @@ Mutation:  Each of these turns red:
            - the counted EOF off (INTERNAL in every cell, since nothing refills);
            - the line not said;
            - the line said on a make stall;
-           - disarming at close(r) on 4.4.1's fatal path;
            - release rows before done closes (window over a tick at a 4096 borrow).
            The walk's `mid-refill` cell and its "write pool refill" label retire. The counted-EOF mutation covers
            what they read.

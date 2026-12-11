@@ -38,6 +38,12 @@ def test_a_binding_quota_names_its_usage_file(tmp_path, four_cpus, v1):
     assert tracer.cpu_budget(root, own) == (2, str(usage), 2.0)
 
 
+def test_a_quota_under_one_cpu_binds_on_one_cpu(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: {0})
+    root, own, leaf = _cgroup(tmp_path, "50000 100000")
+    assert tracer.cpu_budget(root, own) == (1, str(leaf / "cpu.stat"), 0.5)
+
+
 @pytest.mark.parametrize("quota", ["max 100000", "800000 100000"])
 def test_a_quota_at_or_above_the_affinity_leaves_busy_on_the_affinity(tmp_path, four_cpus, quota):
     root, own, _ = _cgroup(tmp_path, quota)

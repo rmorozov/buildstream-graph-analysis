@@ -69,3 +69,5 @@ None. The usage file is opened with `regular_file`, so it joins `_SITES` in `tes
 ```text
 touching selector (282 files) at ca6573be: 7530 passed, 79 skipped; 13 red only before `dev_records.py fetch`, 100/100 after
 ```
+
+Codex on #415: a quota under one CPU on one affine CPU now binds (the exact quota is compared before clamping); the guard is `test_a_quota_under_one_cpu_binds_on_one_cpu`, red with the clamp restored.

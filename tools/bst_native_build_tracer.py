@@ -4541,7 +4541,7 @@ def cpu_budget(
         cores = _quota_cores(directory, files)
         if cores is not None:
             limits.append((cores, os.path.join(directory, usage)))
-    if not limits or max(1, int(min(limits)[0])) >= cpus:
+    if not limits or min(limits)[0] >= cpus:  # the exact quota binds, even under one CPU
         return max(1, cpus), None, None
     cores, usage = min(limits)
     return max(1, int(cores)), (usage if os.path.isfile(usage) else None), cores

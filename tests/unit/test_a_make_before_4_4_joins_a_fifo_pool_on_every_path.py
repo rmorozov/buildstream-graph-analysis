@@ -2,16 +2,32 @@
 the same FIFO as an fd pair on every path the wrapper execs make on: no -j, a bare -j, -j1 and SUBPOOL=off, with and
 without `--` in MAKEFLAGS; the relay's own path keeps its pair and leaks no FIFO fd. Under a pool of 4 each make
 finishes, runs every job, peaks inside the pool and gives the vault its 3 tokens back. `bga_fifo_pair` alone: the
-highest free fd, every other auth word gone, the variables past ` -- ` byte for byte."""
+highest free fd, every other auth word gone, the variables past ` -- ` byte for byte.
+
+UX-1856, the residual no wrapper sees: under `jsgate.so` an absolute 4.3 or 4.2.1 below a loader-run 4.4.1 on `fifo:`
+runs all 36 jobs at a peak inside the pool and above 1, and the 4.4.1's plain recipe keeps `fifo:`. A width on make's
+own argv (`-kj4`, `--jobs 4`, a bare `-j`) leaves the auth alone and no FIFO fd reaches a plain recipe; `-l4`, `--eval`
+and an argv `MAKEFLAGS=-j8` are no width and still rewrite. An argv past the gate's read, or no /proc, is a width.
+The pair's fd is open across exec: a 4.2.1 `+$(MAKE)` sub-make finds it; with 900-903 inherited it is 904. A
+compiled stand-in prints what the scan decided where make would refuse the word (`--jo=4`)."""
 
 import os
+import pathlib
 import subprocess
 
 import pytest
 
 from tests import jobserver_peak
 from tests.unit import test_a_makes_own_width_is_a_ceiling_inside_the_pool as ceiling
-from tests.unit.test_a_fallback_that_cannot_relay_keeps_make_inside_the_pool import helper, real_make  # noqa: F401
+from tests.unit.test_a_fallback_that_cannot_relay_keeps_make_inside_the_pool import (  # noqa: F401
+    NO_PROC,
+    helper,
+    needs_no_proc,
+    real_make,
+)
+from tests.unit.test_a_make_that_mints_its_own_pool_is_fed_from_ours import gate  # noqa: F401
+from tools import nix_store_fetch
+from tools.native_trace import prebuilt
 
 pytestmark = pytest.mark.timeout(300)
 JOBS = 8
@@ -135,3 +151,157 @@ def test_the_pair_takes_a_free_fd_and_leaves_every_other_word(tmp_path, case, sh
     assert got == want.format(**names), out
     assert ("f" in mode) == noglob, f"set -f not restored: {mode}"
     assert fifo_fd == ("" if fd is None else str(fd)), out
+
+
+#: UX-1856: an absolute make the 4.4.1 parent runs past every wrapper; `host` is /usr/bin/make 4.3.
+ABSOLUTE = {
+    "4.3": lambda: "/usr/bin/make",
+    "4.2.1": lambda: jobserver_peak.pinned_make(nix_store_fetch.PINS["x86_64"]["paths"]["make-4.2"]["store_path"]),
+}
+# The fds a plain recipe holds at 900 and above: the rewrite's pair, had make not parsed it.
+HELD = 'for n in {900..999}; do { : <&$$n; } 2>/dev/null && echo $$n; done'
+
+
+def _vault(tmp_path):
+    """A FIFO holding 3 tokens, held open by the test: a make opening it blocks on nobody otherwise."""
+    os.mkfifo(tmp_path / "vault")
+    fd = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
+    os.write(fd, ceiling.SEED)
+    return fd
+
+
+def _gated(tmp_path, helper, gate):  # noqa: F811
+    env = jobserver_peak.clean_env([])
+    env.update(MAKEFLAGS=f" --jobserver-auth=fifo:{tmp_path / 'vault'}", BGA_TOKEN=helper, LD_PRELOAD=gate)
+    return env
+
+
+@pytest.mark.parametrize("child", sorted(ABSOLUTE))
+def test_an_absolute_make_before_4_4_below_a_gated_4_4_joins_the_fifo_pool(tmp_path, helper, gate, child):  # noqa: F811
+    inner = tmp_path / "inner.mk"
+    inner.write_text(
+        "J := $(shell seq 1 36)\nall: $(addprefix j,$(J))\nj%:\n"
+        f'\t@echo "$$(date +%s.%N) +1" >> {tmp_path}/log; sleep 0.05; echo "$$(date +%s.%N) -1" >> {tmp_path}/log\n'
+    )
+    (tmp_path / "outer.mk").write_text(
+        f'all:\n\t@echo "$$MAKEFLAGS" > {tmp_path}/parent; {ABSOLUTE[child]()} -s -f {inner}\n'
+    )
+    fd = _vault(tmp_path)
+    try:
+        proc = subprocess.run(
+            [jobserver_peak.client("make"), "-s", "-f", tmp_path / "outer.mk"],
+            cwd=tmp_path,
+            env=_gated(tmp_path, helper, gate),
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        vault = os.read(fd, 64)
+    finally:
+        os.close(fd)
+    assert proc.returncode == 0, proc.stderr
+    peak, widths, running = jobserver_peak.peak(tmp_path / "log")
+    assert len(widths) == 36 and running == 0 and 1 < peak <= 4, (peak, len(widths), proc.stderr)
+    assert "fifo:" in (tmp_path / "parent").read_text(), "the loader-run 4.4.1 was rewritten to a pair"
+    assert len(vault) == len(ceiling.SEED), vault
+
+
+#: argv: a width make 4.3 and 4.2.1 skip the auth on (left `fifo:`), or a word they parse it past (rewritten): rc 0 both.
+ARGV = {
+    "-j1": ["-j1"],
+    "-j4": ["-j4"],
+    "-kj4": ["-kj4"],
+    "-sj4": ["-sj4"],
+    "--jobs=4": ["--jobs=4"],
+    "--jobs 4": ["--jobs", "4"],
+    "bare -j": ["-j"],
+    "-l4": ["-l4"],
+    "--eval": ["--eval=E:=1"],
+    "MAKEFLAGS=-j8": ["MAKEFLAGS=-j8"],
+    "past the read": [f"g{i:05d}" + "x" * 44 for i in range(3000)] + ["-j4"],
+    "-l -j4": ["-l", "-j4"],
+    "-f E -j4": ["-f", "E", "-j4"],
+    "-I D -j4": ["-I", "D", "-j4"],
+    "-I -j4": ["-I", "-j4"],
+    "--include-dir -j4": ["--include-dir", "-j4"],
+    "-- -j4": ["--", "-j4"],
+}
+
+
+def _plain(tmp_path, make, argv, helper, gate, wrap=(), fds=()):  # noqa: F811
+    (tmp_path / "E").write_text("")
+    (tmp_path / "M").write_text(
+        f'SHELL := /bin/bash\nall:\n\t@echo "$$MAKEFLAGS" > flags; {{ {HELD}; true; }} > held\n%:: ; @:\n'
+    )
+    fd = _vault(tmp_path)
+    try:
+        cmd = [*wrap, make, "-s", "-f", "M", "all", *argv]
+        env = _gated(tmp_path, helper, gate)
+        return subprocess.run(cmd, cwd=tmp_path, env=env, capture_output=True, text=True, pass_fds=fds)
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.parametrize("child", sorted(ABSOLUTE))
+@pytest.mark.parametrize("case", sorted(ARGV))
+def test_a_width_on_argv_keeps_fifo_and_any_other_word_takes_the_pair(tmp_path, helper, gate, case, child):  # noqa: F811
+    proc = _plain(tmp_path, ABSOLUTE[child](), ARGV[case], helper, gate)
+    assert proc.returncode == 0, proc.stderr  # a make that parses `fifo:` stops on it: rc 2
+    held = (tmp_path / "held").read_text()
+    assert held == "", f"a plain recipe holds the rewrite's fd {held!r}: {(tmp_path / 'flags').read_text()}"
+
+
+@needs_no_proc
+def test_with_no_proc_the_argv_is_unread_and_read_as_a_width(tmp_path, helper, gate):  # noqa: F811
+    wrap = [*NO_PROC, "sh", "-c", 'umount -l /proc && exec "$@"', "sh"]
+    proc = _plain(tmp_path, "/usr/bin/make", ["-kj4"], helper, gate, wrap)
+    assert proc.returncode == 0 and (tmp_path / "held").read_text() == "", proc.stderr
+    assert "fifo:" not in pathlib.Path(tmp_path / "flags").read_text()  # make's own -j4 pool, the auth unread
+
+
+def test_the_rewrites_fd_reaches_a_sub_make_4_2_1_runs(tmp_path, helper, gate):  # noqa: F811
+    (tmp_path / "S").write_text("all: a b\na b: ; @:\n")
+    (tmp_path / "M").write_text("all:\n\t+@$(MAKE) -s -f S\n")
+    fd = _vault(tmp_path)
+    try:
+        make = ABSOLUTE["4.2.1"]()
+        env = _gated(tmp_path, helper, gate)
+        proc = subprocess.run([make, "-s", "-f", "M"], cwd=tmp_path, env=env, capture_output=True, text=True)
+    finally:
+        os.close(fd)
+    assert proc.returncode == 0 and "jobserver unavailable" not in proc.stderr, proc.stderr
+
+
+@pytest.mark.parametrize("child", sorted(ABSOLUTE))
+def test_the_pair_takes_the_first_free_fd_past_the_inherited_ones(tmp_path, helper, gate, child):  # noqa: F811
+    null = os.open(os.devnull, os.O_RDONLY)
+    fds = tuple(range(900, 904))
+    try:
+        for n in fds:
+            os.dup2(null, n, inheritable=False)
+        proc = _plain(tmp_path, ABSOLUTE[child](), [], helper, gate, fds=fds)
+    finally:
+        for n in (null, *fds):
+            os.close(n)
+    assert proc.returncode == 0, proc.stderr
+    assert "--jobserver-auth=904,904" in (tmp_path / "flags").read_text(), proc.stderr
+    assert (tmp_path / "held").read_text().split() == [str(n) for n in fds], "the pair reached a plain recipe"
+
+
+@pytest.mark.parametrize("word, kept", [("--jo=4", True), ("--jobs=4", True), ("--eval", False), ("-ej4", True)])
+def test_a_stand_in_make_shows_the_scan_in_its_own_environment(tmp_path, helper, gate, word, kept):  # noqa: F811
+    """make refuses an ambiguous `--jo`, so only a stand-in that prints its MAKEFLAGS shows the scan's doubt."""
+    cc, reason = prebuilt.compiler()
+    assert cc, reason
+    (tmp_path / "s.c").write_text(
+        '#include <stdio.h>\n#include <stdlib.h>\nint main(void){puts(getenv("MAKEFLAGS"));}\n'
+    )
+    built = subprocess.run([*cc, "-o", tmp_path / "make", tmp_path / "s.c"], capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    fd = _vault(tmp_path)
+    try:
+        cmd = [tmp_path / "make", word, "x"]
+        out = subprocess.run(cmd, env=_gated(tmp_path, helper, gate), capture_output=True, text=True).stdout
+    finally:
+        os.close(fd)
+    assert ("fifo:" in out) == kept and ("900,900" in out) != kept, out

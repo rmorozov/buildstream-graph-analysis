@@ -5,7 +5,8 @@ workaround; an element with a `public: bga: jobserver-auth` override is read as 
 carries no hazard, rc 0, and its summary still lists what was not read. The shell reader: `echo make MAKEFLAGS+=-k`,
 `MAKEFLAGS+=$(nproc)`, a here-doc and `sh -c` are no finding; `${ARGS}` expands from the element's environment. An
 environment MAKEFLAGS is a finding only where the shim keeps it beside the auth. A failed `bst show` is FAIL. RLIM_INFINITY is no limit.
-A live `bst show` over stock make, autotools and cmake elements reads clean.
+A live `bst show` over stock make, autotools and cmake elements reads clean. UX-1856: `--eval` is retired, and the absolute
+make's hazard names the residual the gate leaves (static, renamed, LD_PRELOAD reset).
 """
 
 import json
@@ -207,16 +208,16 @@ def test_a_gnumakeflags_in_the_environment_or_a_recipe_is_named():
 
 
 @pytest.mark.parametrize("command", ["make --eval=x", "make -E x", "make -kE x", "make -j2 -Ex", "make --ev x"])
-def test_an_eval_option_is_named_through_the_escape_readers_own_walk(command):
-    assert "jobserver-eval" in ids(run([element([command])]))
+def test_an_eval_option_is_retired_now_the_gate_feeds_the_pool_it_mints(command):
+    assert ids(run([element([command])])) == []  # UX-1856: jobserver-eval retired
 
 
-@pytest.mark.parametrize(
-    "command",
-    ["make -I/opt/Eigen", "make -Csrc/Etc", "make -DHAS_E=1", "make -f Makefile.E", "make -- -E", "make CFLAGS=-DE"],
-)
-def test_an_E_inside_another_options_word_is_no_eval(command):
-    assert "jobserver-eval" not in ids(run([element([command])]))
+def test_the_absolute_make_hazard_names_the_residual_the_gate_leaves():
+    _, _, what, remedy = pre.HAZARDS["jobserver-abs-make"]
+    assert all(w in what for w in ("static", "renamed", "LD_PRELOAD", "rc 2")) and remedy.startswith(
+        "--jobserver-auth-override fd:"
+    )
+    assert "UX-1848" not in pre.HAZARDS["jobserver-makeflags-reset"][1]
 
 
 def test_a_hazard_in_two_commands_of_one_element_is_one_check():

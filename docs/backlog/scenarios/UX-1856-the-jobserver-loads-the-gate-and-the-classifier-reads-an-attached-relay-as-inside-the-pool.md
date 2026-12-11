@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** #380 merged, UX-1853, UX-1854, UX-1855 | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_the_preflight_names_each_pilot_hazard_once.py (track B; track A adds its own)
 
 ## Motivation
 
@@ -409,6 +409,7 @@ Pass 1 answers, read against the pass 1 repros:
     for those processes.
 
 Tried without a finding:
+
 - dl_iterate_phdr from a preload constructor (glibc 2.39 host, nix glibc 2.40 loader-run): libc is a DT_NEEDED of the
   preload and initialised first.
 - A static-pie `make`: the preload is ignored and no constructor runs, the residual the Split names.
@@ -471,6 +472,7 @@ Pass 2 answers, rerun:
     "MAKEFLAGS cells must still rewrite" goes red on it. Read the option-only result.
 
 Tried without a finding:
+
 - A make that execs a different make in place: it is a new image with its own t, or none if the new make is static.
   Image 1's row binds image 1's START, and the fault case is 23.
 - A wrapper relay's rows: `_common.sh:89` exports `BGA_TOKEN_START=$$:start` from `/proc/$$/stat` with the hook's

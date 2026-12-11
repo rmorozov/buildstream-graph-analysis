@@ -10,7 +10,7 @@ A make site is ("send ctl +"|"send ctl ."|"read answer"|"read done"|"read pipe",
 "read ctl"|"read ctl ."|"stop read pool"|"stop write vault"|"write ledger acquire"|"write ledger release", nth),
 "read ctl ." the read of the stop byte (peeked through pidfd_getfd) and "stop " what follows it; a site ending in a
 space matches every label it prefixes. A stall is the tracee held at the site's entry, as SIGSTOP would; a
-`relaystop` is make's every attach relay SIGSTOPped there for STALL_S. UX-1910: a `relay N` traced as `relay_main`
+`relaystop [S]` is make's every attach relay SIGSTOPped there for S (STALL_S). UX-1910: a `relay N` traced as `relay_main`
 (`HandLabels`) labels its hand-off's syscalls `hand ...`; `holder ...` and `both ...` kinds act on its holder too.
 `kills` SIGKILLs a descendant whose argv holds a pattern (no `relay`) at a time; `reap` runs a command untraced.
 `direct` runs make untraced, with /proc unmounted in its mount namespace when `noproc`; its seconds are `elapsed`.
@@ -296,11 +296,11 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
                 _hand_fault(pid, kind, next(iter(labels.names)), out)
             elif kind == "stall":
                 time.sleep(STALL_S)
-            elif kind == "relaystop":
+            elif kind.startswith("relaystop"):
                 relays = [k for k in _descendants(os.getpid()) if "--attach" in _cmdline(k)]
                 for relay in relays:
                     os.kill(relay, signal.SIGSTOP)
-                threading.Timer(STALL_S, _signal, (relays, signal.SIGCONT)).start()
+                threading.Timer(float(kind[len("relaystop ") :] or STALL_S), _signal, (relays, signal.SIGCONT)).start()
             elif kind == "fsize":
                 ledger = next(path for path, name in labels.names.items() if name == "ledger")
                 size = os.path.getsize(ledger)

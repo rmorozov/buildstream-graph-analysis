@@ -37,6 +37,7 @@ import resource
 import signal
 import socket
 import subprocess
+import sys
 import termios
 import threading
 import time
@@ -63,6 +64,24 @@ LATE_S = 0.75  # the 8 jobs (0.25 s) and make's start, over the deadline: 0.5 s 
 END = 'echo "$$(date +%s.%N) -1" >> $(LOG)'  # UX-1910: a job a signal ends logs its end, so it never reads as running
 JOB = f'trap \'{END}; exit 1\' TERM INT HUP; echo "$$(date +%s.%N) +1" >> $(LOG); sleep 0.25 & wait $$!; {END}'
 SUB_KILL_S = 0.5  # a sub-make SIGKILLed with its 1 s jobs running
+HELD_S = 3.0  # UX-2040: a stopped relay held past 2 * ANSWER_S while a recipe's orphan moves the pool
+#: the orphan: a byte out of make's pool for 50 ms in each 100 for MOVE_S, past make's exit and the relay's hold
+MOVE_S = 6.0
+MOVER = f"""import os, re, time
+auth = re.search(r"--jobserver-auth=(\\S+)", os.environ["MAKEFLAGS"]).group(1)
+path = auth[5:] if auth.startswith("fifo:") else f"/proc/self/fd/{{auth.split(',')[1]}}"
+pool = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+end, moved = time.monotonic() + {MOVE_S}, 0
+while time.monotonic() < end:
+    try:
+        held = os.read(pool, 1)
+    except BlockingIOError:
+        held = b""
+    time.sleep(0.05)
+    moved += os.write(pool, held)
+    time.sleep(0.05)
+open("moved", "w").write(str(moved))
+"""
 KILLS = ({"sub": "in2.mk", "top": "-f in.mk"}, {"sub": "-f mid.mk", "top": "-f in.mk", "wrapper": "relay 8 --"})
 
 MAKE_SITES = [
@@ -95,6 +114,7 @@ CELLS = [
     *(("plain", "make", name, site, kind) for name, site in MAKE_SITES for kind in ("SIGKILL", "stall")),
     *(("plain", "relay", name, site, kind) for name, site, kind in RELAY_CELLS),
     ("plain", "make", "relay held before the stop byte", ("send ctl .", 0), "relaystop"),
+    ("mover", "make", "relay held 3 s while the pool moves", ("send ctl .", 0), f"relaystop {HELD_S}"),
     ("plain", None, "clean", None, None),
     ("remade", None, "remade", None, None),
     ("remade", "make", "remade, the second seed", ("send ctl +", 9), "stall"),
@@ -239,6 +259,9 @@ def _makefiles(work, shape, killed=False, fifo=False):
         return log, 0
     names = " ".join(f"t{i}" for i in range(1 if killed else 8))
     top, tail, extra, first = "", "", "", ""
+    if shape == "mover":
+        (work / "mover.py").write_text(MOVER)
+        extra, tail = " mover", f"mover: ; +@({sys.executable} mover.py </dev/null >/dev/null 2>&1 &)\n"
     if shape == "remade":
         top, tail = "include inc.mk\n", "inc.mk: ; @echo 'X := 1' > $@\n"
     if shape in ("nested", "wrap"):
@@ -456,11 +479,16 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     signalled = whom == "relay" and kind in ("SIGTERM", "SIGINT", "SIGHUP")  # out at held 0, make running on
     assert gone <= (whom == "relay" and (kind == "SIGKILL" or signalled)), f"{cell}: a live relay was said gone\n{err}"
     assert not _closed_twice(result["events"]), f"{cell}: a gate fd closed twice: {_closed_twice(result['events'])}"
-    unanswered = kind == "relaystop" or (whom == "relay" and kind == "stall" and site[0] != "stop write vault")
+    unanswered = (kind or "").startswith("relaystop") or (
+        whom == "relay" and kind == "stall" and site[0] != "stop write vault"
+    )
     unanswered = unanswered or name.endswith("R1 held across top's stop")
     if signalled:  # at the stop byte the stop is read first, and the signal is the re-raise alone
         said = err.count(f"bga: make-relay: signal {getattr(signal, kind).value}: feeding stops; ")
         assert said == (site[0] == "read vault"), f"{cell}: the caught signal said {said} times\n{err}"
+    if shape == "mover":  # the pool moved through the relay's hold: 2 * ANSWER_S at one byte per 100 ms
+        moved = int((tmp_path / "work" / "moved").read_text())
+        assert moved > 2 * ANSWER_S / 0.1, f"{cell}: the orphan moved the pool {moved} times\n{err}"
     said = err.count("did not answer the stop in 1000 ms")
     assert said == unanswered, f"{cell}: 'did not answer' said {said} times\n{err}"
     attached = [r for r in rows if r["event"] == "attached"]

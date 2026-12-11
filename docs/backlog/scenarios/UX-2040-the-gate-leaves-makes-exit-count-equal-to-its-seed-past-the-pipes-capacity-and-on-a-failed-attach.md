@@ -86,6 +86,9 @@ Split:     One track, after UX-1798 (it needs the counted EOF and `r`) and befor
 Question:  none
 ```
 
+Stop progress, amended after the merge with UX-1910: ANSWER_MS restarts only on the relay's own progress (`g_owed` or
+ctl's TIOCOUTQ fell), never on make's pool's FIONREAD, which other processes move while the relay is SIGSTOPped.
+
 ### Prior findings answered
 
 | finding | answered by: the invariant it restores |

@@ -841,18 +841,16 @@ static void say_unanswered(void)
     r_write(2, line, (size_t)len + sizeof tail - 1);
 }
 
-/* What waits on the relay: `+` still owed, bytes unread on ctl, copies idle in make's pool. Any change is the relay
- * working: a read of ctl the flush refills at once still moves the owed count. */
-static int backlog(int ctl, int w, long *was)
+/* The relay's own progress: owed `+` sent (it made room on ctl) or ctl's backlog fell (it read). Make's pool is not
+ * the relay's alone: others move its count while the relay is stopped, so FIONREAD is never progress (UX-2040). */
+static int progressed(int ctl, long *was)
 {
-    int out = 0, idle = 0;
+    int out = 0;
     if (ctl >= 0)
         ioctl(ctl, TIOCOUTQ, &out);
-    ioctl(w, FIONREAD, &idle);
-    int moved = was[0] != g_owed || was[1] != out || was[2] != idle;
+    int moved = g_owed < was[0] || out < was[1];
     was[0] = g_owed;
     was[1] = out;
-    was[2] = idle;
     return moved;
 }
 
@@ -873,11 +871,11 @@ static void stop(int w)
         r_close(ctl);
         ctl = -1;
     }
-    /* every owed `+` goes before the `.`; ANSWER_MS bounds the relay's silence, restarting on each sign of progress
-     * (ctl drained, its copies read back), never the stop's total: a wide pool's answer is long, a stalled one quiet */
+    /* every owed `+` goes before the `.`; ANSWER_MS bounds the relay's silence, restarting on each sign of its own
+     * progress (ctl drained), never the stop's total: a wide pool's answer is long, a stalled one quiet */
     int sent = fatal || g_dead || ctl < 0, answered = g_dead || done < 0;
-    long seen[3] = {-1, -1, -1};
-    backlog(ctl, w, seen);
+    long seen[2] = {LONG_MAX, LONG_MAX};
+    progressed(ctl, seen);
     clock_gettime(CLOCK_MONOTONIC, &t0);
     while (!answered) {
         if (!sent) {
@@ -889,7 +887,7 @@ static void stop(int w)
             if (g_dead)
                 break;
         }
-        if (backlog(ctl, w, seen))
+        if (progressed(ctl, seen))
             clock_gettime(CLOCK_MONOTONIC, &t0);
         long left = ANSWER_MS - ms_since(&t0);
         struct pollfd p[2] = {{done, POLLIN, 0}, {sent ? -1 : ctl, POLLOUT, 0}};

@@ -108,7 +108,7 @@ vouches for (`_vouched`: a scan member, or a host pid whose own-`/proc` stat is 
 `balanced None`, `unknown` `_UNVOUCHED`. `_SITES`: `_vouched` `os.readlink`, `os.getpid`, `open` exempt. Touching set
 (135 files): 4979 passed, 5 skipped; 2 red, both fixed here (`NOT_THE_BIND` row, skip-reason census).
 
-### Mutations verified red and reverted (10)
+### Mutations verified red and reverted (11)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -122,6 +122,7 @@ vouches for (`_vouched`: a scan member, or a host pid whose own-`/proc` stat is 
 | A8 | judged under `broker_owns_audit` | 1000-holder broker cell: 1 |
 | A9 | `/proc/self` check dropped in `_vouched` | foreign-live cell, `_SITES`: 2 |
 | A10 | a `Z` stat vouched | EPERM zombie cell: 1 |
+| A11 | `_vouched`'s unknown clause dropped (`"*"` alone: partial-scan, 1) | unfinished-scan cell (namespace, partial-scan, pid): 3; before it, 0 of 5 namespaced cells |
 
 Not discriminating: the verifier cell at `PoolController.audit_leaks` stays green under A1-A10: the stop audit
 refunds a holder killed there, so the row reads balanced; it holds that, and `harness.violations == []`.

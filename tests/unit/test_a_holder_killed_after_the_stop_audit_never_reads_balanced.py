@@ -244,6 +244,13 @@ def test_a_namespaced_holder_is_vouched_only_by_a_member_of_its_scan(pool, monke
     assert pool.final()["balanced"] is balanced
 
 
+@pytest.mark.parametrize("unknown", [FOREIGN_NS, "*", (FOREIGN_NS, 7)], ids=["namespace", "partial-scan", "pid"])
+def test_a_member_of_a_scan_that_could_not_finish_is_not_vouched(monkeypatch, unknown):
+    """The holder's pid in its namespace's table, but the scan names that namespace, itself or the pid unread."""
+    monkeypatch.setattr(audit, "_pid_namespace_members", lambda: ({FOREIGN_NS: {7}}, {unknown}))
+    assert audit._judged_at_read({(7, "", FOREIGN_NS): ("make", 1, "e")}) == ({}, True)
+
+
 @pytest.mark.parametrize(("owns", "scans"), [(False, 1), (True, 0)], ids=["own-audit", "brokers-audit"])
 def test_a_thousand_namespaced_holders_cost_one_scan(tmp_path, monkeypatch, owns, scans):
     seen = []

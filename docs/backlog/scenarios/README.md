@@ -161,7 +161,6 @@ task file, which is the only place it ever lived twice.
 | UX-2013 | [a write-only pipe on the relayed fd, with no /proc, stops the build](UX-2013-a-write-only-pipe-on-the-relayed-fd-with-no-proc-stops-the-build.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2014 | [the project.conf reader raises on a conf that is not a mapping](UX-2014-the-project-conf-reader-raises-on-a-conf-that-is-not-a-mapping.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2015 | [bga says when builders past the cores, under auto, starve the critical path](UX-2015-bga-says-when-builders-past-the-cores-under-auto-starve-the-critical-path.md) | analysis | Medium | R5, R4 | 🔴 Not Started |
-| UX-2016 | [the pool grants a short token to the critical path first](UX-2016-the-pool-grants-a-short-token-to-the-critical-path-first.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2017 | [one script the owner runs on a 16-core host returns one JSON](UX-2017-one-script-the-owner-runs-on-a-16-core-host-returns-one-json.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-2018 | [a prebuilt hook loads in any sandbox, on x86_64 and aarch64](UX-2018-a-prebuilt-hook-loads-in-any-sandbox-on-x86-64-and-aarch64.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2140 | [the pool withdraws only its own share of CPU pressure](UX-2140-the-pool-withdraws-only-its-own-share-of-cpu-pressure.md) | capture | High | R4, R5 | 🔴 Not Started |

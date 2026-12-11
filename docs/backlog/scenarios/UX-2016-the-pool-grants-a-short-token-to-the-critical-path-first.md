@@ -1,6 +1,6 @@
 # UX-2016: the pool grants a short token to the critical path first
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan on the backlog overview thread, 2026-12-11 (decision D2 on `UX-2009`: an architect designs the critical-path route) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Ruslan on the backlog overview thread, 2026-12-11 (decision D2 on `UX-2009`: an architect designs the critical-path route) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; a design row, its Acceptance Test names the Decision and the attacks
 
@@ -162,3 +162,51 @@ each with an Acceptance Test that reads `auto32 <= off32` on the `mixed` leg (8 
 whole on the seeded walk.
 
 ## Outcome
+
+Round 217, 2026-12-11. A design row: the Decision, its `Proof:` and the breaker's `## Attacks` are the deliverable.
+
+**Premise:** falsified. The Motivation's claim, that the loss comes from grant order, does not hold: the 24 narrows
+are `pinned` and take no token, and the giant is the only token client, so its width is set by an empty pool.
+
+### The gap, measured
+
+```text
+scratchpad/arms.sh <arm> <off|auto> 16 1  =  bga capture run --jobserver <mode> . out/<arm>.json -- bst --builders 16 build all.bst
+4 vCPU container, examples/13, cold cache, one repeat each
+arm     wall    giant span/peak/eff
+off16   195.3s  30.2/4/3.68
+auto16  202.0s  36.3/4/3.05   754 ticks: rss_unsettled 385, pool_floor 191, in_band 134, add 4
+adm16   240.9s  50.1/3/2.77   BGA_ADMISSION=1, ranked Broker, giant first
+vault empty 183.3 of 193.2 s
+```
+
+The giant is the only token client, so its effective width is 1 + the vault. The giant's effective width is 2.77-3.68
+across the three arms. Grant order cannot add a token the pool does not hold; the loss is the pool's own withdrawal.
+
+### After
+
+```text
+prototype B, scratch copy only (scratchpad/e3.py, 40 scripted ticks), arm own16, 4 vCPU
+arm     wall    giant span/peak/eff
+own16   196.8s  31.0/4/3.64   (off16 3.68, auto16 3.05); pool 3 at 0.7 s into the compile
+breaker pass 2 (brk217/protoB, e4.py with real processes): 0 new Highs
+```
+
+The revised route withdraws only the pool's own share of CPU pressure. The giant's peak stays at 4 with effective
+width 3.64, against 3.05 for auto16. Pass 2's ten Mediums and Lows are folded into the Decision's `Amended:`.
+
+### Mutations verified red and reverted (0)
+
+None. A design row has no guard to redden; the guard and its mutations belong to `UX-2140`.
+
+### Deviation from the Required Fix
+
+The Required Fix asked for a rank (critical-path-first grants). The premise was wrong, so the route is a withdraw rule,
+filed as `UX-2140` (High), with `UX-2141` (does grant order ever cost), `UX-2142` (ranked grants, depends on 2141)
+and `UX-2143` (memory gate, conditional).
+
+Close note: "design: the mixed-graph loss is an empty pool, not grant order; UX-2140 withdraws only the pool's own share".
+
+```text
+make lint   rc 0; last line: clean: 631 finding(s) match tests/quality_baseline.json
+```

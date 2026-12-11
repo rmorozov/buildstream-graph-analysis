@@ -87,13 +87,21 @@ $ python3 -m tests.jobserver_harness 0 2000 --release UX-2083     # the signatur
 ```
 
 Every host draw is the second stream's (`Random(seed ^ 0x1DD3F)`): `_host_step` runs beside `step`'s draws and takes none
-from `rng`; 28 of the tier's 100 seeds and 491 of 2000 draw host clients, and each of the 33 seeds some test names
-(4235, 7362, 10808, 4924, 1009, 271, ...) has them off - the key is the first from 0x1828 that leaves them so - so
-their traces equal 7cf0426a0's (digests in the guard). Over 0-2000: 3193 hosts on a proxy, 1079 on the vault, 2621 on a
-make's own FIFO, 2355 second holds of one process, 1445 reused host pids on another FIFO, 997 stale pid-map names,
-169 holders alive at their element's exit, 89 live holders at a solo stop, 5 dying at the final read's vouch, 28 audits
-meeting a dead untagged holder of a deferred exit. `_vouched`'s open is PAUSED in `_SITES`; its race is the walk's.
-Reached by seed 56: `defer_double.py`'s schedule (the audit meets a dead untagged host holder of a deferred exit).
+from `rng`; 28 of the tier's 100 seeds and 491 of 2000 draw host clients, and each of the 32 seeds some test names
+(4235, 7362, 10808, 1009, ...; 4924 is red on base, UX-1833) has them off - the key is the first from 0x1828 that
+leaves them so - and their traces equal 7cf0426a0's (digests in the guard). A host-off walk is the old one but for
+one fault: `_vouched`'s open is PAUSED in `_SITES` and `RARE_P` faults it at 0.5 (as `_boottime_ticks`), where the old
+walk parked there and drew against `FAULT_P`: seed 399 differs at step 237 (EIO for None) and equals 7cf0426a0's
+trace once that fault is read as None (`d5dc8939ae31a930`). Over 0-2000: 3193 hosts on a proxy, 1079 on the vault,
+2621 on a make's own FIFO, 2355 second holds of one process, 1445 reused host pids on another FIFO, 997 stale pid-map
+names, 169 holders alive at their element's exit, 89 live holders at a solo stop, 5 dying at the final read's vouch,
+28 audits meeting a dead untagged holder of a deferred exit. Reached by seed 56: `defer_double.py`'s schedule.
+
+Oracle relaxations, each with a cell that reds without it: `_judge_final` reads balanced when vault + the live acquired
+holders' tokens == pool (`a_live_vouched_holder_at_the_stop`); `report_check` names no live holder whose element's exit
+paid it (`c.held > c.paid`: `a_holder_its_elements_exit_paid_reads_closed`); `readers_check`'s ceiling counts no token
+of a make's own FIFO (`uncaught += booked`: `a_make_fifos_tokens_are_no_pool_tokens`); `_refunded` pays the holds that
+read the refunded FIFO first, and names a refund into a proxy no owner read (the mutation cells).
 
 ### Mutations verified red and reverted (6 reds; 1 no seed reddens)
 
@@ -114,17 +122,17 @@ seeds 0-2000 never joined them (scripted: unmutated green, M2 `refunded 3 for ('
 Guard cells: `test_a_seed_reds_for_each_fix_of_the_lane_reverted` runs each of M1 M3 M4 M5 M6 M9 at its seed, reverted
 red, fixed green, hosts off green.
 
-Falsified guards (harness edited, file run): SURVIVE_P=0 / STALE_P=0 / `_survives` False / the deferred counter dropped /
-the exit paying no live holder -> `every_host_actor_is_drawn` 1 failed; `_host_move` on `self.rng` -> `takes_nothing_from_the_main_stream`;
-an extra main-stream draw in `step` -> `a_pinned_walk_keeps_its_schedule[3]`; VIA_KEY moved -> `draws_no_host_client[259]`;
-oracle `vault + live` -> `vault` -> `a_live_vouched_holder_at_the_stop...`; `_vouched`'s EIO read as True (audit.py) ->
-`..cannot_vouch_for_is_no_verdict`; `_dies_at_the_vouch` off -> `test_the_walk_interleaves_and_faults_every_paused_site`;
-the exit paying nothing -> the UX-2083 pin. 0 guards of mine failed to discriminate.
+Falsified guards (harness edited, file run): SURVIVE_P=0, STALE_P=0, the deferred counter, the exit paying no
+live holder -> `every_host_actor_is_drawn`; `_host_move` or `_dies_at_the_vouch` on `self.rng` -> `takes_nothing_from_the_main_stream`;
+a main-stream draw in `step` -> `a_pinned_walk_keeps_its_schedule[3]`; VIA_KEY moved -> `draws_no_host_client[259]`;
+`vault + live` -> `vault`, `c.held > c.paid` -> `c.held`, no `uncaught += booked`, RARE_P 0.5 -> 0.05 -> their cells;
+`_vouched`'s EIO read as True (audit.py) -> `..cannot_vouch_for_is_no_verdict`; `_dies_at_the_vouch` off or the RARE_P
+entry removed -> `test_the_walk_interleaves_and_faults_every_paused_site`; the exit paying nothing -> the UX-2083 pin.
 
 ### Deviation from the Required Fix
 
-`readers_check` compares no key an unlanded closing row sits beside a second hold of (a replay cannot place the row
-among the file's; seed 98 read it red); `test_the_process_exit_status_is_mains` (seed 271) is red on `7cf0426a0` too.
+`readers_check` compares no key an unlanded closing row sits beside a second hold of (UX-2084; seed 98 read it red);
+the exit-status pin moved from seed 271, red on `7cf0426a0` too, to 757.
 
 ```text
 $ python3 -m pytest -n 2 -q <the 33 harness files + tiers, register, loop, invariants>     # 3421 passed, 1 failed (271)

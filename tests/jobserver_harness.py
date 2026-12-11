@@ -1299,7 +1299,7 @@ class Harness:
         )
         *_, end = _ledger._paired_holds(_ledger.LedgerRows(self.ledger), None)
         _readers_agree({"fresh tail": _tail_open(fresh, tail_ids), "summary": _summary_open(end[4], pair_ids)})
-        beside = collections.Counter(  # a key holding twice: the replayed row cannot take its place among the file's
+        beside = collections.Counter(  # UX-2084: a key holding twice - the replayed row cannot take its place
             _audit._row_key(row) for row in _jsonl.iter_jsonl_rows(self.ledger) if row.get("event") == "acquire"
         )
         unplaced = set()

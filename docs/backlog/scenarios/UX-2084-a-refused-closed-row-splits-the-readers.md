@@ -1,6 +1,6 @@
 # UX-2084: a refused `closed` row splits the readers
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1834` | **Found by:** breaker brk213 pass 1 #11 (`misc.py enospc` on a 64 KiB tmpfs) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1834` | **Found by:** breaker brk213 pass 1 #11 (`misc.py enospc` on a 64 KiB tmpfs); the walk at seed 98 once UX-1828 drew one host key on two FIFOs (`readers_check` skips that key until this row lands) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 

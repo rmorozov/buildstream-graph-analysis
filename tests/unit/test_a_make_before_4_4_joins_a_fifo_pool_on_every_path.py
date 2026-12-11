@@ -9,7 +9,8 @@ runs all 36 jobs at a peak inside the pool and above 1, and the 4.4.1's plain re
 own argv (`-kj4`, `--jobs 4`, a bare `-j`) leaves the auth alone and no FIFO fd reaches a plain recipe; `-l4`, `--eval`
 and an argv `MAKEFLAGS=-j8` are no width and still rewrite. An argv past the gate's read, or no /proc, is a width.
 The pair's fd is open across exec: a 4.2.1 `+$(MAKE)` sub-make finds it; with 900-903 inherited it is 904. A
-compiled stand-in prints what the scan decided where make would refuse the word (`--jo=4`)."""
+compiled stand-in prints what the scan decided where make would refuse the word (`--jo=4`); one without GNU make
+4.2's strings keeps `fifo:` and no inheritable fd 900. A 4.3 that remakes its makefile under `MAKEFLAGS += -j8` stays inside."""
 
 import os
 import pathlib
@@ -288,13 +289,28 @@ def test_the_pair_takes_the_first_free_fd_past_the_inherited_ones(tmp_path, help
     assert (tmp_path / "held").read_text().split() == [str(n) for n in fds], "the pair reached a plain recipe"
 
 
-@pytest.mark.parametrize("word, kept", [("--jo=4", True), ("--jobs=4", True), ("--eval", False), ("-ej4", True)])
-def test_a_stand_in_make_shows_the_scan_in_its_own_environment(tmp_path, helper, gate, word, kept):  # noqa: F811
-    """make refuses an ambiguous `--jo`, so only a stand-in that prints its MAKEFLAGS shows the scan's doubt."""
+#: (argv word, the stand-in's strings, whether `fifo:` is kept): GNU make 4.2-4.3 by its strings, or left alone.
+STAND_IN = {
+    "--jo=4": ("--jo=4", "GNU Make jobserver-auth", True),
+    "--jobs=4": ("--jobs=4", "GNU Make jobserver-auth", True),
+    "--eval": ("--eval", "GNU Make jobserver-auth", False),
+    "-ej4": ("-ej4", "GNU Make jobserver-auth", True),
+    "not GNU": ("x", "", True),
+    "make 4.1": ("x", "GNU Make jobserver-fds", True),
+}
+
+
+@pytest.mark.parametrize("case", sorted(STAND_IN))
+def test_a_stand_in_make_shows_the_scan_in_its_own_environment(tmp_path, helper, gate, case):  # noqa: F811
+    """make refuses an ambiguous `--jo`, so only a stand-in that prints its MAKEFLAGS shows the scan's doubt; one
+    without GNU make 4.2's strings (env copied as `make`, 4.1 reading only `--jobserver-fds`) never gets the pair."""
+    word, marks, kept = STAND_IN[case]
     cc, reason = prebuilt.compiler()
     assert cc, reason
     (tmp_path / "s.c").write_text(
-        '#include <stdio.h>\n#include <stdlib.h>\nint main(void){puts(getenv("MAKEFLAGS"));}\n'
+        "#include <fcntl.h>\n#include <stdio.h>\n#include <stdlib.h>\n"
+        f'const char *volatile id = "{marks}";\n'
+        'int main(void){printf("%s %s|%d\\n", id, getenv("MAKEFLAGS"), fcntl(900, F_GETFD));}\n'
     )
     built = subprocess.run([*cc, "-o", tmp_path / "make", tmp_path / "s.c"], capture_output=True, text=True)
     assert built.returncode == 0, built.stderr
@@ -304,4 +320,26 @@ def test_a_stand_in_make_shows_the_scan_in_its_own_environment(tmp_path, helper,
         out = subprocess.run(cmd, env=_gated(tmp_path, helper, gate), capture_output=True, text=True).stdout
     finally:
         os.close(fd)
-    assert ("fifo:" in out) == kept and ("900,900" in out) != kept, out
+    assert ("fifo:" in out) == kept and ("900,900" in out) != kept and out.endswith("|0\n") != kept, out
+
+
+def test_a_remade_makefile_under_a_forced_width_stays_inside_the_pool(tmp_path, helper, gate):  # noqa: F811
+    """Code pass 1: 4.3 closes the pair's 900 on its reset and re-execs with `900,900` still in MAKEFLAGS; the gate's
+    vault must not land on 900 in image 2, where make would parse it and close it."""
+    log, names = tmp_path / "log", " ".join(f"t{i}" for i in range(8))
+    job = f'echo "$$(date +%s.%N) +1" >> {log}; sleep 0.3; echo "$$(date +%s.%N) -1" >> {log}'
+    (tmp_path / "Makefile").write_text(
+        f"include inc.mk\nall: {names}\n{names}: ; @{job}\ninc.mk: ; @echo 'X := 1' > $@\n.PHONY: all {names}\n"
+    )
+    (tmp_path / "GNUmakefile").write_text("MAKEFLAGS += -j8\ninclude Makefile\n")
+    fd = _vault(tmp_path)
+    try:
+        env = _gated(tmp_path, helper, gate)
+        proc = subprocess.run(["/usr/bin/make"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+        vault = os.read(fd, 64)
+    finally:
+        os.close(fd)
+    peak, widths, running = jobserver_peak.peak(log)
+    assert proc.returncode == 0 and len(widths) == 8 and running == 0, proc.stderr
+    assert peak <= 4, f"peak {peak} under a pool of 4: {proc.stderr}"
+    assert len(vault) == len(ceiling.SEED), vault

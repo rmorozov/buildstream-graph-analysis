@@ -2,6 +2,7 @@
 vouch for, after its vault count. A holder killed after the stop audit is debt, a holder no read can vouch for is
 unknown."""
 
+import contextlib
 import json
 import os
 import signal
@@ -320,6 +321,7 @@ def test_a_holder_no_hidepid_proc_can_vouch_for_reads_unknown(tmp_path):
     try:
         out, err = run.communicate(timeout=60)
     finally:
-        os.killpg(run.pid, signal.SIGKILL)  # the sandbox's namespace init ignores SIGTERM from outside
+        with contextlib.suppress(ProcessLookupError):  # a group that already exited has nothing left to kill
+            os.killpg(run.pid, signal.SIGKILL)  # the sandbox's namespace init ignores SIGTERM from outside
         run.wait()
     assert "RESULT None 3" in out, out + err

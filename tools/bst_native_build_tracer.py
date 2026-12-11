@@ -3256,6 +3256,7 @@ def run_traced_build(
                 ledger_path=captured_jobserver_ledger,
                 controller_paths={
                     "seed": jobserver_seed,
+                    "cpu_budget": None if jobserver_capacity else cpu_budget,  # UX-1936/1937: re-read on a move
                     "gate": os.path.join(bind_dir, "jobserver_memory_gate"),  # UX-1543: what an adaptive relay reads
                     "gate_rss": {
                         "trace_log": os.path.join(bind_dir, "trace.log"),
@@ -4483,36 +4484,67 @@ CGROUP_ROOT = "/sys/fs/cgroup"
 SELF_CGROUP = "/proc/self/cgroup"
 
 
-def _read_quota(directory: str, files: tuple[str, ...]) -> Optional[int]:
-    """Whole CPUs one cgroup's quota allows, `None` when it sets none."""
+def _quota_cores(directory: str, files: tuple[str, ...]) -> Optional[float]:
+    """The CPUs one cgroup's quota allows, unrounded; `None` when it sets none."""
     words: list[str] = []
     try:
         for name in files:
             with open(os.path.join(directory, name)) as handle:
                 words += handle.read().split()[: 3 - len(files)]
         quota, period = words[0], words[1]
-        return None if quota in ("max", "-1") else max(1, int(quota) // int(period))
-    except (OSError, ValueError, IndexError):
+        return None if quota in ("max", "-1") else int(quota) / int(period)
+    except (OSError, ValueError, IndexError, ZeroDivisionError):
         return None
 
 
-def _cgroup_cpu_quotas(cgroup_root: str, self_cgroup: str) -> list[int]:
-    """Each quota on this process's cgroup path, leaf to the visible root (v2 `cpu.max`, v1 `cfs_*`)."""
+def _read_quota(directory: str, files: tuple[str, ...]) -> Optional[int]:
+    """Whole CPUs one cgroup's quota allows, `None` when it sets none."""
+    cores = _quota_cores(directory, files)
+    return None if cores is None else max(1, int(cores))
+
+
+def _cgroup_cpu_dirs(cgroup_root: str, self_cgroup: str) -> list[tuple[str, tuple[str, ...], str]]:
+    """Each cpu cgroup directory on this process's path, leaf to the visible root, with its quota files and usage file."""
     try:
         with open(self_cgroup, encoding="utf-8") as handle:
             entries = [line.split(":", 2) for line in handle.read().splitlines() if line.count(":") >= 2]
     except OSError:
         return []
-    quotas = []
+    found = []
     for _hier, controllers, path in entries:
         if controllers and "cpu" not in controllers.split(","):
             continue
         base = os.path.join(cgroup_root, controllers) if controllers else cgroup_root
         files = ("cpu.cfs_quota_us", "cpu.cfs_period_us") if controllers else ("cpu.max",)
+        usage = "cpuacct.usage" if controllers else "cpu.stat"  # v1 needs cpuacct co-mounted with cpu
         names = path.strip("/").split("/") if path.strip("/") else []
-        ancestors = [os.path.join(base, *names[:depth]) for depth in range(len(names), -1, -1)]
-        quotas += [q for q in (_read_quota(directory, files) for directory in ancestors) if q is not None]
-    return quotas
+        found += [(os.path.join(base, *names[:depth]), files, usage) for depth in range(len(names), -1, -1)]
+    return found
+
+
+def _cgroup_cpu_quotas(cgroup_root: str, self_cgroup: str) -> list[int]:
+    """Each quota on this process's cgroup path, leaf to the visible root (v2 `cpu.max`, v1 `cfs_*`)."""
+    quotas = (_read_quota(directory, files) for directory, files, _ in _cgroup_cpu_dirs(cgroup_root, self_cgroup))
+    return [q for q in quotas if q is not None]
+
+
+def cpu_budget(
+    cgroup_root: Optional[str] = None, self_cgroup: Optional[str] = None
+) -> tuple[int, Optional[str], Optional[float]]:
+    """UX-1936: `usable_cpus()`, plus the usage file and exact quota of the cgroup whose quota binds below the affinity."""
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    limits = []
+    for directory, files, usage in _cgroup_cpu_dirs(cgroup_root or CGROUP_ROOT, self_cgroup or SELF_CGROUP):
+        cores = _quota_cores(directory, files)
+        if cores is not None:
+            limits.append((cores, os.path.join(directory, usage)))
+    if not limits or max(1, int(min(limits)[0])) >= cpus:
+        return max(1, cpus), None, None
+    cores, usage = min(limits)
+    return max(1, int(cores)), (usage if os.path.isfile(usage) else None), cores
 
 
 def usable_cpus(cgroup_root: Optional[str] = None, self_cgroup: Optional[str] = None) -> int:

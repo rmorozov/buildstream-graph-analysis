@@ -1,8 +1,8 @@
 # UX-2014: the project.conf reader raises on a conf that is not a mapping
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker brk402b on #402 `a51d6297` (2026-12-07, suspect; `/mnt/project-files/steward-breaker-2026-12-04/brk402b/REPORT.md`); reproduced on main `a9a73860` 2026-12-08 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker brk402b on #402 `a51d6297` (2026-12-07, suspect; `/mnt/project-files/steward-breaker-2026-12-04/brk402b/REPORT.md`); reproduced on main `a9a73860` 2026-12-08 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_unreadable_project_conf_reads_as_no_declaration.py`
 
 ## Motivation
 
@@ -44,4 +44,49 @@ failure).
 The six cases return `None` through `_declared_jobserver_env`, and `preflight()` with a stubbed `bst show` names the
 unreadable file without raising. Mutation: narrow the catch back to `RuntimeError`, and the six red.
 
-## Outcome
+## Outcome (round 215, 2026-12-11) — 🟢 Done
+
+**Premise:** held — all six cases raised through both callers.
+
+### The gap, measured
+
+```text
+$ python3 measure.py  # scratch, the guard's scenario; run in a main ca6573be worktree, then on the branch
+UX-2014 list      RAISES AttributeError        doctor RAISES AttributeError
+UX-2014 scalar    RAISES AttributeError        doctor RAISES AttributeError
+UX-2014 varscalar RAISES AttributeError        doctor RAISES AttributeError
+UX-2014 varlist   RAISES AttributeError        doctor RAISES AttributeError
+UX-2014 nonutf8   RAISES UnicodeDecodeError    doctor RAISES UnicodeDecodeError
+UX-2014 dir       RAISES IsADirectoryError     doctor RAISES IsADirectoryError
+```
+
+The reader read the root and `variables` as mappings and caught only `yaml.YAMLError`.
+
+### After
+
+```text
+UX-2014 list      None                         ['jobserver-conf']
+UX-2014 scalar    None                         ['jobserver-conf']
+UX-2014 varscalar None                         ['jobserver-conf']
+UX-2014 varlist   None                         ['jobserver-conf']
+UX-2014 nonutf8   None                         ['jobserver-conf']
+UX-2014 dir       None                         ['jobserver-conf']
+```
+
+`project_conf_variables()` in `bst_extract_run.py` returns `({}, why)` for a root or `variables` that is not a mapping, a decode error or an OSError; both readers see no declaration, and the doctor adds one `jobserver-conf` warn naming the file and why. A readable conf, empty included, adds no check.
+
+### Mutations verified red and reverted (3)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | root check -> `if False:` | list, scalar, 4 of 15 |
+| A2 | `variables` check -> `if False:` | varscalar, varlist, 4 of 15 |
+| A3 | catch narrowed to `yaml.YAMLError` | nonutf8, dir, 4 of 15 |
+
+### Deviation from the Required Fix
+
+The mutation the row names (narrowing `_declared_jobserver_env`'s catch) no longer applies: the fix is in the reader, so its three branches are mutated instead. A YAML syntax error, `[]` before, now also gets the doctor's warn.
+
+```text
+touching selector (282 files) at ca6573be: 7530 passed, 79 skipped; 13 red only before `dev_records.py fetch`, 100/100 after
+```

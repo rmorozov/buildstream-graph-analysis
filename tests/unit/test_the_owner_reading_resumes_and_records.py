@@ -151,3 +151,11 @@ def test_another_cpu_set_refuses_to_resume(tmp_path, monkeypatch):
     again = Recorder()
     assert o.main(["--dry-run", "--out", str(tmp_path / "reading.json")], runner=again) == 2 and again.calls == []
     assert json.loads((tmp_path / "reading.json").read_text())["host"]["usable_cpus"] == real["usable_cpus"]
+
+
+def test_a_fresh_plan_keeps_the_reading_and_its_state(tmp_path):
+    _run(tmp_path, Recorder(), "--only", "subpool")
+    before = sorted(p.name for p in (tmp_path / "reading.json.d").iterdir())
+    assert o.main(["--dry-run", "--plan", "--fresh", "--out", str(tmp_path / "reading.json")], runner=Recorder()) == 0
+    assert (tmp_path / "reading.json").is_file() and not (tmp_path / "reading.json.old").exists()
+    assert sorted(p.name for p in (tmp_path / "reading.json.d").iterdir()) == before

@@ -435,7 +435,7 @@ def _args(argv):
     return parser.parse_args(argv)
 
 
-def _open(out: pathlib.Path, state: pathlib.Path, fresh: bool, dry_run: bool) -> Optional[dict]:
+def _open(out: pathlib.Path, state: pathlib.Path, fresh: bool, dry_run: bool, plan: bool = False) -> Optional[dict]:
     """The reading to continue, a new one, or None when the JSON on disk belongs to another head."""
     now = head()
     if out.is_file() and not fresh:
@@ -452,7 +452,7 @@ def _open(out: pathlib.Path, state: pathlib.Path, fresh: bool, dry_run: bool) ->
             return None
         print(f"resuming {out}")
         return reading
-    if out.is_file():
+    if out.is_file() and not plan:  # a preview moves nothing
         os.replace(out, out.with_name(out.name + ".old"))
         shutil.rmtree(state, ignore_errors=True)
     return {"schema": SCHEMA, "head": now, "started": _now(), "dry_run": dry_run, "legs": {}}
@@ -509,7 +509,7 @@ def main(argv=None, runner=None) -> int:
     out = pathlib.Path(args.out).resolve()
     state, logs = out.with_name(out.name + ".d"), out.with_name(out.name.removesuffix(".json") + ".logs.tar.gz")
     legs = [leg for leg in LEGS if (not args.only or leg.name in args.only) and leg.name not in args.skip]
-    reading = _open(out, state, args.fresh, args.dry_run)
+    reading = _open(out, state, args.fresh, args.dry_run, args.plan)
     if reading is None:
         return 2
     state.mkdir(parents=True, exist_ok=True)

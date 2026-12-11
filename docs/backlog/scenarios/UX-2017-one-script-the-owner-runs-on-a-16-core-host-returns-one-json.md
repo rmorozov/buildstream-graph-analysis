@@ -108,3 +108,4 @@ $ python3 -m pytest -q -p no:randomly tests/unit/test_the_owner_reading_resumes_
 
 Codex on #413: a resume whose CPU or memory set differs from the one the finished legs ran on is refused
 (`--fresh starts over`), so a leg never carries another host's line.
+A `--plan --fresh` preview no longer moves the reading aside or deletes its state directory (Codex on #413).

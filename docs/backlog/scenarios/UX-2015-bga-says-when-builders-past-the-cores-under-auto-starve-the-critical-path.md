@@ -1,8 +1,8 @@
 # UX-2015: bga says when builders past the cores, under auto, starve the critical path
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan on the backlog overview thread, 2026-12-11 (decision D2 on `UX-2009`: warn now, design the grant order apart) | **Serves:** R5, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Ruslan on the backlog overview thread, 2026-12-11 (decision D2 on `UX-2009`: warn now, design the grant order apart) | **Serves:** R5, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_builders_past_the_cores_under_a_pool_are_named.py`
 
 ## Motivation
 
@@ -37,4 +37,30 @@ The pool's grant order, `UX-2016`. Off runs, where make's own pools contend with
 The `mixed` leg's `auto32` capture (run 47990286182) yields the line, and `off32` and an `auto` capture at 8
 builders do not. Mutation: drop the critical-path condition, and the 8-builder capture reds.
 
-## Outcome
+## Outcome (round 212, 2026-12-11) — 🟢 Done
+
+Restores: `bga.correlate.builders_starve_chain` names a run whose builders exceed its usable CPUs (the lower of
+`host_cpu_count` and `cpu_budget`) under a pool, when a critical-path element kept under 75% of its declared width
+busy. `bga correlate` carries it as the element's `builders-starve-chain` recommendation (text and JSON);
+`bga analyze` prints it under the builders block as `As run: ...`. Nothing changes the pool.
+
+```text
+$ (fixture: the UX-1359 chain, 32 builders, 2 CPUs, auto) bga analyze builders block
+  As run: 32 builders on 2 usable CPUs under --jobserver auto: slow.bst on the critical path kept 1.5 of its
+  declared 4 cores busy; this capture does not say why (UX-2016); the sizing rule would use 2 builders
+```
+
+UX-2009's x64 readings set the share: giant.bst 5.1 of 8 under auto32 (64%), 7.2 under off32 (90%).
+
+| Mutation | Guard |
+|---|---|
+| drop the width condition | red: a giant at 7.2 of 8 names a line |
+| drop `builders <= cpus` | red: auto at 8 builders on 8 CPUs names a line |
+
+### Deviation from the Required Fix
+
+The Acceptance Test's three captures (run 47990286182's artifacts) are not readable from a session (artifact
+downloads are 403); the guard drives the rule on their readings instead.
+
+Codex on #413: the line no longer names grant order as the cause, since UX-2016's Decision falsified it (an empty
+pool, not arrival order); it states the reading and leaves the cause unread.

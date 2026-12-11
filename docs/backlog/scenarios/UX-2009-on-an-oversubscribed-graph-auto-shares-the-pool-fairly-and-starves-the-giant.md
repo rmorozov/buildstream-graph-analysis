@@ -7,6 +7,7 @@
 ## Motivation
 
 Owner, 2026-12-11 (decision D2): warn now (`UX-2015`), and an architect designs critical-path-first grants (`UX-2016`).
+UX-2016 (round 217) measured the cause: the narrows take no token and the pool sat empty; the fix is `UX-2140`.
 
 examples/13 (the giant plus 24 single-core elements, all ready at once), x64, 8 usable CPUs, 3 repeats, median [min-max]:
 
@@ -25,7 +26,7 @@ graph at 8 builders was auto -18% (16 cores).
 
 surfaces: `tools/jobserver/` (grant order), `bga/correlate.py` (the builders recommendation for an oversubscribed graph)
 guards: the `mixed` leg's auto32 against off32, and a unit test on grant order with a critical-path holder waiting
-gap: the pool grants in arrival order, not by critical-path rank
+gap: the pool sits empty: it opens at cores - builders, and CPU pressure from pinned elements withdraws its tokens (`UX-2016`'s measurement; not grant order)
 track: judgement
 
 ## Required Fix

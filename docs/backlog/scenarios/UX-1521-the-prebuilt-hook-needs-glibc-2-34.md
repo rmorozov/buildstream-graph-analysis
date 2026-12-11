@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the jobserver robustness overview of 2026-12-01 (Ruslan's thread "Assess jobserver robustness after hardening", https://claude.ai/artifact/QXCbwkyt7Cs4G8aTQRkhD1) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** tests/unit/test_the_prebuilt_wheel_is_tagged_by_its_hooks_glibc.py (track A; the 2.28 and 2.31 load is a CI step)
+**Guard:** tests/unit/test_a_prebuilt_preload_links_no_libc.py (UX-2018 replaced this file; the 2.17..2.39 load is a CI step)
 
 ## Motivation
 

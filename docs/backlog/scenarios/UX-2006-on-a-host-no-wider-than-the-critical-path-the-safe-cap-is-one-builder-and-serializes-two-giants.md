@@ -1,8 +1,8 @@
 # UX-2006: on a host no wider than the critical path, the safe cap is one builder and serializes two giants
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** CodSpeed x64 run 47901139210, `twogiants` leg (2026-12-07) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** CodSpeed x64 run 47901139210, `twogiants` leg (2026-12-07) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_two_ready_critical_chains_get_two_builders.py`
 
 ## Motivation
 
@@ -48,4 +48,28 @@ The safe cap is never below the number of critical chains the graph has ready to
 The recommendation for two concurrent critical chains of max-jobs 8 on 8 cores proposes 2 builders. A rerun of the
 `twogiants` leg on x64 reads autocap within 5% of `off` or better.
 
-## Outcome
+## Outcome (round 212, 2026-12-11) — 🟢 Done
+
+**Premise:** held — on 8 CPUs with a max-jobs-8 chain the cap read `max(1, 8 - 8)` = 1 builder.
+
+Restores: the safe builder cap is never under two where two chains are ready together
+(`bga.correlate.safe_builder_cap`, `SAFE_BUILDERS_MIN = 2`, never past the ready-set width), and
+`graviton_arms.sh`'s `SAFE` calls that function rather than copying it.
+
+```text
+$ for n in 4 8 16 40; do python3 -c '...safe_builder_cap(n, min(n, 8))' $n; done
+4 2 / 8 2 / 16 8 / 40 32          (before: 1 / 1 / 8 / 32)
+```
+
+Run 47990286182 is the reading for this floor: `twogiants` +47.7% -> +1.1%, `widechain` +2.7%.
+The fdsdk fixtures in `test_the_builders_line_*` move from 1 to 2 auto builders (4 cores, chain 4, ready set 17);
+the builders line names the floor ("at least two ready chains").
+
+| Mutation | Guard |
+|---|---|
+| `SAFE_BUILDERS_MIN = 1` | red: two chains of 8 on 8 cores read 1; the script's line prints 1 |
+
+### Deviation from the Required Fix
+
+The floor is a constant two, capped by the ready-set width, not a count of concurrent critical chains: the replay
+publishes no such count, and two is the reading run 47990286182 validated.

@@ -208,7 +208,8 @@ class TestTheSelectorStillSelects:
     # UX-1578: and a second: 231 -> 232 over 1017.
     # Round 192 merged tree (UX-1571/1577/1579 and wave d): p90 74 -> 75, max 232 -> 233 over 1018.
     # `UX-1497`, `UX-1592` grow the census to 39 (two guards glob `.claude/agents/` and the leak example): median 46, p90 77, max 235 on the tree merged with round 192.
-    CEILING = {"median": 46, "p90": 77, "max": 235}
+    # `UX-2015` adds one file naming `bga.cli` (max 236).
+    CEILING = {"median": 46, "p90": 77, "max": 236}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

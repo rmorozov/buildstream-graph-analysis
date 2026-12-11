@@ -381,6 +381,7 @@ tools/bga_timeline.py        one trace, both planes
 tools/bst_baseline_set.py    assembling a baseline set from published refs
 tools/jobserver_arms.py      an off/auto Plane 2 pair read by width (UX-905)
 tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812 (open)
+tools/owner_reading.py       the owner's 16-core legs, resumable, into one JSON (UX-2017)
 tools/hang_witness.py        what a quiet build waits on: processes, FIFOs,
                          the pool's unread tokens (UX-905)
 tools/jobserver/__init__.py  the jobserver subtool's declared surface; only
@@ -622,6 +623,7 @@ tests/bst_examples_clock.json  the jobs API's bst-examples spans `--fetch` read;
 tests/dom_shim.mjs         the one DOM every viewer guard runs on (UX-264)
 tests/viewer.mjs           the viewer's exports as one namespace, so a guard names a symbol not a module (UX-337)
 tests/cdp.mjs              headless Chrome over CDP, no dependencies (UX-257)
+tests/cdp_wire.mjs         cdp.mjs's reply path and settle loop, driven by a fake target (UX-2010)
 tests/browser.py           what drives it from a test; every geometric claim goes through here
 tests/pages.py             the exported page every browser guard measures - the *snapshot* is copied, not the run (UX-359)
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)

@@ -1,8 +1,8 @@
 # UX-2010: a browser guard reds when a CDP call returns an error and no result
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the backlog overview of 2026-12-08, reading main `79354e74`'s cells | **Serves:** every browser guard | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** runner: test
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the backlog overview of 2026-12-08, reading main `79354e74`'s cells | **Serves:** every browser guard | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** runner: test
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_cdp_error_reply_is_named_not_read_as_a_result.py`
 
 ## Motivation
 
@@ -45,4 +45,19 @@ A unit drive of `cdp.mjs` whose fake target answers one `Runtime.evaluate` with
 same fake on a non-settle call fails with that message. Mutation: restore `resolve(message.result)`, and the first
 case reds with the TypeError.
 
-## Outcome
+## Outcome (round 212, 2026-12-11) — 🟢 Done
+
+Restores: a CDP reply carrying `error` rejects with `CDP <method>: <message>`; the settle loop reads a lost context
+as not settled yet and reads again. `send`, the reply path and the settle loop move to `tests/cdp_wire.mjs`, which
+`cdp.mjs` imports, so a fake target drives them under node.
+
+| Mutation | Guard |
+|---|---|
+| `call.resolve(message.result)` on every reply (the old path) | red, 3 of 3: `Cannot read properties of undefined (reading 'result')` |
+
+`test_labels_are_sentence_case.py`, `test_the_browser_waits_for_a_condition.py` and
+`test_a_keyboard_journey_reaches_every_chapter.py` pass through the new import (31 passed, real Chromium).
+
+### Deviation from the Required Fix
+
+None.

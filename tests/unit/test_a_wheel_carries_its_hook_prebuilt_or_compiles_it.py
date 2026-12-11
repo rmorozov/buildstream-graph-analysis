@@ -37,6 +37,7 @@ def stamped(tmp_path, monkeypatch):
     stamp = {
         "machine": os.uname().machine,
         "compiler": "cc (stand-in) 1.0",
+        "libc": "neutral",  # UX-2018: only a neutral stamp is found
         "sources": {
             src: native_prebuilt.sha256(native_prebuilt.source_path(src)) for src in ("hook.c", "spine.c", "token.c")
         },

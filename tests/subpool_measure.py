@@ -6,7 +6,8 @@ PATH, `make -jN` over 16 jobs of 0.3 s; prints make's stderr, the peak and the r
 jobs' own start/end log (`jobserver_peak.peak`), not the hook. `arms`: `$(MAKE) -j4` over 16 jobs of fixed CPU
 work and 64 MiB each, a pool of 16 (`idle` 15 tokens, `busy` 3), no gate named (`--jobserver-pool fixed`);
 prints peak width, host cores busy (/proc/stat), build cores (the make tree's rusage over wall), the tree's
-summed-RSS peak, jobs killed by SIGKILL and wall. `mutate NAME`: one `MUTATIONS` entry applied from a copy, its
+summed-RSS peak, jobs killed by SIGKILL and wall. `tokens`: the client's cost per token (UX-1520), `bga-token run --cap 1`
+around `/bin/true` against a FIFO pool beside `/bin/true` alone, 1000 calls an arm, three interleaved repeats. `mutate NAME`: one `MUTATIONS` entry applied from a copy, its
 guard run at `-n 1`, the file restored from the copy.
 """
 
@@ -256,6 +257,36 @@ def arm(mode, idle):
     )
 
 
+def tokens(calls=1000):
+    d = pathlib.Path(tempfile.mkdtemp())
+    fd, helper = _pool(d, 15), token_fault.build_helper()
+    env = {
+        **os.environ,
+        "MAKEFLAGS": f" -j16 --jobserver-auth=fifo:{d / 'vault'}",
+        "BST_TRACE_JOBSERVER_LEDGER": str(d / "ledger"),
+    }
+    arms = {
+        "bare": ["/bin/true"],
+        "client": [helper, "run", "--tool", "cc", "--cap", "1", "--budget-ms", "1000", "--", "/bin/true"],
+    }
+    for repeat in (1, 2, 3):
+        for arm, argv in arms.items():
+            before = _acquires(d / "ledger")
+            start = time.perf_counter()
+            for _ in range(calls):
+                subprocess.run(argv, env=env, stderr=subprocess.DEVNULL, check=True)
+            took = (time.perf_counter() - start) / calls * 1e6
+            print(
+                f"tokens {arm} {repeat} {took:.1f}us acquires {_acquires(d / 'ledger') - before} vault {len(os.read(fd, 64))}/15"
+            )
+            os.write(fd, b"+" * 15)
+
+
+def _acquires(ledger):
+    lines = ledger.read_text().splitlines() if ledger.exists() else []
+    return sum(json.loads(line).get("event") == "acquire" for line in lines if line.strip())
+
+
 def mutate(name):
     path, old, new, target = MUTATIONS[name]
     src = REPO / path
@@ -278,6 +309,8 @@ if __name__ == "__main__":
     command, *rest = sys.argv[1:] or ["arms"]
     if command == "repro":
         repro(rest[0], int(rest[1]), *rest[2:])
+    elif command == "tokens":
+        tokens()
     elif command == "mutate":
         for each in rest or sorted(MUTATIONS):
             mutate(each)

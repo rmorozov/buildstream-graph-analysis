@@ -416,7 +416,7 @@ tokens (`UX-1132`). CI builds it under `--jobserver auto` at `mem_lines
 Graviton leg, `../11-serial-giant/graviton_arms.sh
 twogiants|widechain|memgiant`: `off` at `bst`'s defaults against
 `autocap`, `--jobserver auto` at the safe cap (cores less one element's
-`max-jobs`) - the default under test. `memgiant` sizes `mem_lines` from
+`max-jobs`, at least 2: `bga.correlate.safe_builder_cap`) - the default under test. `memgiant` sizes `mem_lines` from
 the host's `MemTotal`/`nproc`. `codspeed-probe.yml` runs the three legs
 and keeps each leg's captures as an artifact.
 

@@ -58,9 +58,9 @@ def test_fdsdk_sizes_auto_and_the_defaults_without_proposing_them():
     sized = _sized(17, 4, 4, FDSDK_SWEEP, (4, 4), capacity=3)
     lines = _builder_pool_text_lines(sized)
     assert [a["name"] for a in sized["approaches"] if a["proposed"]] == ["off"]
-    assert (_row(sized, "auto")["builders"], _row(sized, "defaults")["builders"]) == (1, 4)
+    assert (_row(sized, "auto")["builders"], _row(sized, "defaults")["builders"]) == (2, 4)
     assert any(
-        line.startswith("    auto: --builders 1 --max-jobs 4 --jobserver auto - 4.8 h; a 4-vCPU") for line in lines
+        line.startswith("    auto: --builders 2 --max-jobs 4 --jobserver auto - 3.3 h; a 4-vCPU") for line in lines
     )
     assert any(
         line.startswith("    defaults: --builders 4 --max-jobs 4 - 3.0 h;") and "16 jobs on 4 cores" in line
@@ -101,7 +101,7 @@ def test_a_serial_chain_on_a_fat_host_keeps_the_jobserver_off():
 def test_an_unknown_chain_width_sizes_no_approaches():
     recommendation = with_own_sweep(compute_builder_pool_recommendation(17, 4, 4), FDSDK_SWEEP)
     sized = size_by_regime(recommendation, None, (4, None, None), {"recommended_builders": 3})
-    assert "approaches" not in sized and sized["builders"] == 1
+    assert "approaches" not in sized and sized["builders"] == 2  # UX-2006: two ready chains
 
 
 def test_analyze_on_a_small_host_proposes_the_knee_with_the_jobserver_off(tmp_path):

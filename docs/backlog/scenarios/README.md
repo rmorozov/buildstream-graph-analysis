@@ -93,13 +93,9 @@ task file, which is the only place it ever lived twice.
 | UX-1829 | [a held signal re-raised at a refund's exit drops its ledger row](UX-1829-a-held-signal-at-a-refunds-exit-drops-its-ledger-row.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1830 | [dev_env_check.py reds in every agent worktree because bga resolves to the main checkout](UX-1830-dev-env-check-reds-in-every-worktree.md) | guards | Low | — | 🔴 Not Started |
 | UX-1831 | [one failed ledger read books a real give-back as surplus](UX-1831-one-failed-ledger-read-books-a-real-give-back-as-surplus.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1832 | [a claim after a deferred exit refunds an untagged host holder twice](UX-1832-a-claim-after-a-deferred-exit-refunds-an-untagged-holder-twice.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1833 | [UX-1665's erased count returns to 0 once one acquire regrows the count](UX-1833-the-erased-count-returns-to-zero-once-one-acquire-regrows-it.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1834 | [one untagged key on two FIFOs is refunded twice](UX-1834-one-untagged-key-on-two-fifos-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1835 | [a stale pid map outranks the acquire row's fifo](UX-1835-a-stale-pid-map-outranks-the-rows-fifo.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1836 | [a raw-log reader that fails to start skips the copies after it](UX-1836-a-raw-log-reader-that-fails-to-start-skips-the-later-copies.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1837 | [an abandoned teardown guard re-sends a stale signal from a collection on any thread](UX-1837-an-abandoned-teardown-guard-resends-a-stale-signal-from-gc.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-1838 | [a tagged acquire that read the vault shrinks the element's proxy room](UX-1838-a-tagged-acquire-from-the-vault-shrinks-the-proxys-room.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1840 | [a wrapper's strip of leading blanks before a MAKEFLAGS name is quadratic in dash](UX-1840-a-wrappers-strip-of-leading-blanks-before-a-makeflags-name-is-quadratic-in-dash.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1841 | [a MAKEFLAGS append after a value make keeps whole is read as if make regenerated it](UX-1841-a-makeflags-append-after-a-value-make-keeps-whole-is-read-as-if-make-regenerated-it.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1842 | [bga_json in bash drops a \001 or \177 under a caller's IFS or a later locale](UX-1842-bga-json-in-bash-drops-a-001-or-177-under-a-callers-ifs-or-a-later-locale.md) | capture | Low | R4 | 🔴 Not Started |

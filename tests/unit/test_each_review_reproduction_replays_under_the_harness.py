@@ -65,7 +65,9 @@ def test_359_973_a_dead_holder_whose_pid_another_sandbox_reuses_credits_no_other
     harness.spawn("b.bst")  # b's own pid 5: the trace's map now names b
     harness.clock += 1.0  # the map is re-read once a second
     harness.tick("broker")
-    assert harness.count(harness.proxies["a.bst"]) == 0 and harness.count(harness.proxies["b.bst"]) == 2
+    assert (
+        harness.count(harness.proxies["a.bst"]) == 1 and harness.count(harness.proxies["b.bst"]) == 2
+    )  # UX-1835: by its fifo
     harness.exit_sandbox("a.bst")
     harness.exit_sandbox("b.bst")
     final = _final(harness)  # UX-1721: a's exit closes the untagged hold that read its proxy
@@ -104,10 +106,12 @@ def test_359_873_an_invocation_with_no_namespace_tag_credits_no_other_proxy(tmp_
     harness.spawn("b.bst")  # pid 5 is b's in the trace's map
     harness.clock += 1.0
     harness.tick("broker")
-    assert harness.count(harness.proxies["b.bst"]) == 1 and harness.refund == {}
+    assert harness.count(harness.proxies["b.bst"]) == 1 and harness.refund == {
+        ("c", 0): 1
+    }  # UX-1835: the vault it read
     harness.exit_sandbox("b.bst")
     final = _final(harness)
-    assert final["balanced"] is False and final["outstanding"] == 1  # never refunded: named, not lost
+    assert final["balanced"] is True and final["outstanding"] == 0
     harness.close()
 
 

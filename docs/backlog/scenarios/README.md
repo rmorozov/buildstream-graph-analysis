@@ -149,6 +149,15 @@ task file, which is the only place it ever lived twice.
 | UX-2007 | [recc beside the jobserver starves the pool on a cold cache, 44% slower than recc alone](UX-2007-recc-beside-the-jobserver-starves-the-pool-on-a-cold-cache.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-2008 | [the late-peak fixture sits on its own threshold on x86, so its shape check passes or fails by rounding](UX-2008-the-late-peak-fixture-sits-on-its-own-threshold-on-x86.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2009 | [on an oversubscribed graph, auto shares the pool fairly and the giant on the critical path runs 36% longer](UX-2009-on-an-oversubscribed-graph-auto-shares-the-pool-fairly-and-starves-the-giant.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2010 | [a browser guard reds when a CDP call returns an error and no result](UX-2010-a-browser-guard-reds-when-a-cdp-call-returns-an-error-and-no-result.md) | guards | Low | every browser guard | 🔴 Not Started |
+| UX-2011 | [a /proc-less middle make on a plain line doubles main's overrun](UX-2011-a-proc-less-middle-make-on-a-plain-line-doubles-mains-overrun.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2012 | [a regular file on the relayed fd, with no /proc, mints tokens](UX-2012-a-regular-file-on-the-relayed-fd-with-no-proc-mints-tokens.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2013 | [a write-only pipe on the relayed fd, with no /proc, stops the build](UX-2013-a-write-only-pipe-on-the-relayed-fd-with-no-proc-stops-the-build.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2014 | [the project.conf reader raises on a conf that is not a mapping](UX-2014-the-project-conf-reader-raises-on-a-conf-that-is-not-a-mapping.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2015 | [bga says when builders past the cores, under auto, starve the critical path](UX-2015-bga-says-when-builders-past-the-cores-under-auto-starve-the-critical-path.md) | analysis | Medium | R5, R4 | 🔴 Not Started |
+| UX-2016 | [the pool grants a short token to the critical path first](UX-2016-the-pool-grants-a-short-token-to-the-critical-path-first.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2017 | [one script the owner runs on a 16-core host returns one JSON](UX-2017-one-script-the-owner-runs-on-a-16-core-host-returns-one-json.md) | capture | High | R4, R5 | 🔴 Not Started |
+| UX-2018 | [a prebuilt hook loads in any sandbox, on x86_64 and aarch64](UX-2018-a-prebuilt-hook-loads-in-any-sandbox-on-x86-64-and-aarch64.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2080 | [a tagged twin's vault hold is closed unpaid by its element's exit](UX-2080-a-tagged-twins-vault-hold-is-closed-unpaid-by-its-elements-exit.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2081 | [a late tagged row is refunded twice](UX-2081-a-late-tagged-row-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2082 | [the harness's zombie oracle is keyed by pid](UX-2082-the-harnesss-zombie-oracle-is-keyed-by-pid.md) | capture | Low | R4 | 🔴 Not Started |
@@ -181,6 +190,7 @@ task file, which is the only place it ever lived twice.
 | UX-1924 | [an owner whose /proc went unreadable rewrites its whole window at every leave](UX-1924-an-owner-whose-proc-went-unreadable-rewrites-its-whole-window-at-every-leave.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1925 | [a pid 1 CLONE_VM child that hides /proc writes its owner's paths a second time](UX-1925-a-pid-1-clone-vm-child-that-hides-proc-writes-its-owners-paths-a-second-time.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1926 | [a relay that starts and exits at once leaves make serial, with nothing said](UX-1926-a-relay-that-starts-and-exits-at-once-leaves-make-serial-with-nothing-said.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-1927 | [the fifo-pair rewrite forks once per wrapped make to build its blank set](UX-1927-the-fifo-pair-rewrite-forks-once-per-wrapped-make-to-build-its-blank-set.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1931 | [the capture's signals and stdio have no single owner, so a hangup or a dead terminal loses the run](UX-1931-the-captures-signals-and-stdio-have-no-single-owner.md) | capture | Medium | R4, R1 | 🔴 Not Started |
 | UX-1932 | [a relay that refuses a `/proc/self/fd/N` auth still runs make on that pool, with no ceiling](UX-1932-a-relay-that-refuses-its-procfd-auth-runs-make-uncapped.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1933 | [a relay whose ledger write hits ENOSPC drops the build to width 1 and says nothing](UX-1933-a-relays-ledger-refusal-drops-make-to-width-one-silently.md) | capture | Low | R4 | 🔴 Not Started |

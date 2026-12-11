@@ -28,6 +28,11 @@ wrapper and stops on the inherited `fifo:` (rc 2). jsgate's constructor already 
 a make that reads no `fifo:` it rewrites MAKEFLAGS to an fd pair on the same FIFO. A static make loads no preload and
 stays a residual.
 
+The doctor does not see this residual where it lives (brk402b failure 2, 2026-12-07, filed here 2026-12-08). It names
+the hazard from command text only, and its own Unread line lists Makefiles, so an absolute-path make 4.3 or 4.2.1
+inside a Makefile stops the build on the default FIFO vault (rc 2, 0/36 jobs, 4/4) with no doctor warning. The pair
+vault (`fd:`, the doctor's remedy) gives rc 0. Once the gate is loaded, the doctor stops naming this as a hazard.
+
 ## Out of Scope
 
 The win's measurement (`UX-1858`).

@@ -287,8 +287,11 @@ class _HolderTail:
     def settle(self, key: tuple, tool: str, owed: int, landed: int, of: Optional[str] = None) -> dict:
         """A refill closes the key's holds of `of` (the newest's, by default) at once, or leaves them owed the rest,
         whether or not its row lands; the row's `seq` names the newest acquire it closes (UX-1533), `of` (UX-1552)."""
-        groups = self.scopes(key)
-        mine = next((group for group in groups if of is None or group[-1][3] == of), [])
+        mine = next((group for group in self.scopes(key) if of is None or group[-1][3] == of), [])
+        return self.settle_run(key, tool, owed, landed, mine)
+
+    def settle_run(self, key: tuple, tool: str, owed: int, landed: int, mine: list) -> dict:
+        """`settle` for exactly the holds `mine` (UX-1832: a run of one source, not the whole scope)."""
         if not mine:
             self._open.pop(key, None)
             if landed < owed:
@@ -297,7 +300,8 @@ class _HolderTail:
             return {}
         closes = self.close(key, mine)
         if landed < owed:  # the element's every hold closed: the rest owed is its only one
-            self._open.setdefault(key, _Open()).add((mine[-1][0], owed - landed, tool, *mine[-1][3:]))
+            rest = _real_last(mine)
+            self._open.setdefault(key, _Open()).add((rest[0], owed - landed, tool, *rest[3:]), oldest=True)
             self._sync(key)
         return closes
 
@@ -319,8 +323,16 @@ def _closing(opened: _Open, row: dict, event: str) -> bool:
     for hold in closed:
         opened.drop(hold)
     if closed and short:  # older than every hold its scope keeps: first among its element's
-        opened.add((closed[-1][0], short, *closed[-1][2:]), oldest=True)
+        rest = _real_last(closed)
+        opened.add((rest[0], short, *rest[2:]), oldest=True)
     return bool(closed)
+
+
+def _real_last(holds: list) -> tuple:
+    """UX-1907: the hold a partial refund's unpaid rest takes its FIFO from - the last non-zero one, its tokens
+    having left that pool; a zero-token hold names no pool it took from."""
+    real = [hold for hold in holds if hold[1]]
+    return real[-1] if real else holds[-1]
 
 
 def _row_key(row: dict) -> tuple:
@@ -655,10 +667,21 @@ def _holder_is_gone(
 
 
 def _is_zombie(pid: int) -> bool:
-    """UX-1462 review 4: a killed, unreaped holder (state `Z`) still answers `kill(pid, 0)` - it is gone."""
+    """UX-1462 review 4: a killed, unreaped holder (state `Z`) still answers `kill(pid, 0)` - it is gone. UX-1821: a
+    stat gone since that answer is a reap when the pid no longer answers; a `/proc` not this process's vouches nothing."""
     try:
+        if os.readlink("/proc/self") != str(os.getpid()):
+            return False
         with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
             stat = handle.read()
+    except FileNotFoundError:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        return False
     except OSError:
         return False
     return stat.rpartition(")")[2].split()[:1] == ["Z"]
@@ -704,6 +727,48 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
         for key, _held in owed
         for group in holders.scopes(key)
     ]
+
+
+#: UX-1822: a final row's `unknown` when its liveness read could not vouch for a holder it books.
+_UNVOUCHED = "a holder the final read could not judge alive or gone: its tokens are unaccounted"
+
+
+def _judged_at_read(outstanding: dict) -> tuple[dict, bool]:
+    """UX-1822: each holder of a tail already read, judged now, after the count that row closes on - `({key: tokens}
+    gone, unsure)`, `_gone_holders`' predicate and one namespace scan for them all; unsure when one cannot be judged."""
+    walked: list[tuple] = []
+
+    def members() -> tuple:
+        if not walked:
+            walked.append(_pid_namespace_members())
+        return walked[0]
+
+    gone, unsure = {}, False
+    for key, (_tool, tokens, _element) in outstanding.items():
+        if _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key):
+            gone[key] = tokens
+        else:
+            unsure = unsure or not _vouched(key, members)
+    return gone, unsure
+
+
+def _vouched(key: tuple, members: Callable[[], tuple]) -> bool:
+    """A holder seen alive itself: a member of its namespace's scan, or a host pid this process's own /proc shows
+    running - never on an invocation standing for it, nor on a kill a zombie answers."""
+    pid, inv, pidns = key[:3]
+    if pidns and pidns != (_host_pid_namespace() or pidns):
+        table, unknown = members()
+        return not ({pidns, "*", (pidns, pid)} & unknown) and pid in table.get(pidns, ())
+    if inv and not pidns:
+        return False  # only its invocation was looked at
+    try:
+        if os.readlink("/proc/self") != str(os.getpid()):
+            return False
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
+            state = handle.read().rpartition(")")[2].split()[:1]
+    except OSError:
+        return False
+    return bool(state) and state != ["Z"]
 
 
 def _namespace_unsure(key: tuple) -> bool:

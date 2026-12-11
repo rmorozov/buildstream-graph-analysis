@@ -257,6 +257,25 @@ def test_1820_walk_seed_974_a_count_cut_before_any_tail_read_it_leaves_an_erasur
         jobserver_harness.walk(tmp_path, monkeypatch, 974)
 
 
+def test_2083_a_host_holder_giving_back_after_its_elements_exit_reads_as_a_mint(tmp_path, monkeypatch):
+    """The exit refunded the live holder's token; its honest give-back lands in the proxy as a second one."""
+    harness = _harness(tmp_path, monkeypatch, "UX-2083")
+    harness.start_sandbox("a.bst")
+    harness.admit("a.bst", via=None)
+    harness.tick("broker")  # a.bst's proxy lent 3
+    holder = harness.spawn(None, tagged=False, via="a.bst")
+    harness.take(holder, 1)
+    harness.acquire(holder)
+    harness.exit_sandbox("a.bst")
+    for _ in range(3):
+        harness.tick("broker")  # the exit pays the token the holder still has
+    with _open_defect("UX-2083", r"V \+ P \+ H = 4 > pool 3 \+ 0 minted"):
+        harness.finish_client(holder)
+        for _ in range(3):
+            harness.tick("broker")
+        harness.check()
+
+
 def test_each_row_kept_out_of_the_walk_has_its_pin():
     pins = [name for module in (globals(), vars(walk_tests)) for name in module if name.startswith("test_")]
     unpinned = {row for row in Harness.kept_out if not any(pin.startswith(f"test_{row[3:]}_") for pin in pins)}

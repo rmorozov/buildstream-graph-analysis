@@ -128,7 +128,7 @@ class Broker:
         scratch = scratch or {}
         self.global_fd = global_fd
         self.proxy_fds = dict(proxy_fds)
-        self._fifo_of = {f"{i[0]}:{i[1]}": e for e, fd in self.proxy_fds.items() if (i := _fd_identity(fd))}  # UX-1721
+        self._fifo_of, self._vault_id = self._identities()  # UX-1721
         self.plan = dict(plan)
         self.median_slack = statistics.median(self.plan.values()) if self.plan else 0
         self.element_max_jobs: dict = {}
@@ -146,7 +146,7 @@ class Broker:
         self.ledger_path = ledger_path
         self._holders = _HolderTail(ledger_path) if ledger_path else None
         self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
-        self._unclosed: set = set()  # UX-1528: exited sandboxes whose holders a failed read left open
+        self._unclosed, self._exited = set(), set()  # UX-1528: exits a failed read left open; UX-1832: every exit, ever
         self.decisions_path = scratch.get("decisions")
         self.proxies_dir = scratch.get("proxies_dir")
         # UX-850: memory is a second resource the pool reads - withheld
@@ -317,8 +317,8 @@ class Broker:
         return took, holders.restarts, self._lent_in.get(element, 0) + self._of(holders.released, element)
 
     def _of(self, counts: dict, element: str) -> int:
-        """UX-1721: the tokens of `counts` whose row names `element`, or else the FIFO of its proxy."""
-        return sum(tokens for (own, fifo), tokens in counts.items() if (own or self._fifo_of.get(fifo)) == element)
+        """UX-1721: the tokens of `counts` that left `element`'s proxy - its FIFO, else (no FIFO) its own row."""
+        return sum(tokens for (own, fifo), tokens in counts.items() if self._source(fifo, own)[1:] == (element,))
 
     def _move(self, element: str, source: str, cause: str, tokens: int = 1) -> None:
         if tokens > 0:
@@ -384,21 +384,47 @@ class Broker:
             return element
         return None if _namespace_unsure(key) else pid_to_element.get(key[0])
 
-    def _owner(self, key: tuple, hold: tuple) -> Optional[str]:
-        """UX-1721: `_holder_element`'s sandbox, else the one whose proxy FIFO the hold's row says it read."""
-        return self._holder_element(key, hold[3], self.pid_to_element) or self._fifo_of.get(hold[4])
+    def _identities(self) -> tuple:
+        """`({dev:ino: element}, vault's dev:ino)`, read once; an unread vault is None - any other FIFO reads as it."""
+        named = {f"{i[0]}:{i[1]}": e for e, fd in self.proxy_fds.items() if (i := _fd_identity(fd))}
+        vault = _fd_identity(self.global_fd)
+        return named, f"{vault[0]}:{vault[1]}" if vault else None
 
-    def _fifo_owner(self, holders: _HolderTail, key: tuple, own: str) -> Optional[str]:
-        """UX-1721: an untagged group's sandbox by the proxy FIFO each of its holds read - one for all, else None."""
-        group = [] if own else next((group for group in holders.scopes(key) if not group[-1][3]), [])
-        owners = {self._fifo_of.get(hold[4]) for hold in group}
-        return owners.pop() if len(owners) == 1 else None
+    def _source(self, fifo: str, own: str, key: Optional[tuple] = None, pid_map: Optional[dict] = None) -> tuple:
+        """`(kind, element)` of the pool a hold drew from: its row's `fifo` decides - `proxy` (its element), `vault`,
+        or `foreign` (no pool of ours); a row without one is `element`: its own, else (a key given) the pid map's."""
+        if fifo:
+            if fifo in self._fifo_of:
+                return "proxy", self._fifo_of[fifo]
+            return ("vault", None) if self._vault_id in (None, fifo) else ("foreign", None)
+        if own or key is None:
+            return "element", own or None
+        return "element", self._holder_element(key, "", self.pid_to_element if pid_map is None else pid_map)
+
+    def _runs(self, key: tuple, held: list, pid_map: Optional[dict] = None) -> list:
+        """One scope's holds, oldest first, in runs of one `_source`; a zero-token hold rides the run after it (else
+        the one before) - `ledger._Pairing` never opens one, so no row may close it alone."""
+        runs: list = []
+        zeros: list = []
+        for hold in held:
+            if not hold[1]:
+                zeros.append(hold)
+                continue
+            source = self._source(hold[4], hold[3], key, pid_map)
+            if runs and runs[-1][0] == source:
+                runs[-1][1].extend(zeros + [hold])
+            else:
+                runs.append((source, zeros + [hold]))
+            zeros = []
+        if zeros and runs:
+            runs[-1][1].extend(zeros)
+        return runs
 
     def _untagged(self, holders: _HolderTail, key: tuple) -> list:
-        """UX-1721: the key's untagged holds, oldest first, in runs of one owner up to the first one not exiting -
-        every reader closes an `of ""` row's holds oldest first, so none closes behind a live sandbox's."""
+        """UX-1721: the key's untagged holds in leading runs of one source each exiting sandbox's - every reader closes
+        an `of ""` row's holds oldest first, so none closes behind another source's."""
         held = next((group for group in holders.scopes(key) if not group[-1][3]), [])
-        runs = [(owner, list(run)) for owner, run in itertools.groupby(held, lambda hold: self._owner(key, hold))]
+        runs = [(source[1], run) for source, run in self._runs(key, held)]
         return list(itertools.takewhile(lambda run: run[0] in self._unclosed, runs))
 
     def _close_group(self, holders: _HolderTail, key: tuple, element: str, group: list) -> None:
@@ -416,6 +442,7 @@ class Broker:
         this sandbox's holders took, so their acquires close here with no
         refund - the audit must never pay them a second time. UX-1528: a failed
         read leaves `element` in `_unclosed`, closed by the next good read."""
+        self._exited.add(element)
         if self._holders is not None:
             self._unclosed.add(element)
             self._closed_tail()
@@ -440,55 +467,58 @@ class Broker:
         """UX-854's verifier (point 1): when a `Broker` exists, it is the
         *sole* auditor of wrapper holders on this ledger -
         `PoolController.audit_leaks` stays off (`broker_owns_audit`), so
-        the two never race the same file unlocked. A gone pid mapped to
-        a *running* element goes back to that element's own proxy (it
-        may take the tokens again); anything else - unmapped, or mapped
-        to an element not running - goes back to the global FIFO with
+        the two never race the same file unlocked. A gone holder's run of
+        tokens drawn from a *running* element's proxy goes back to it (UX-1832: while
+        that element has never exited); one from the vault, or a proxy
+        whose element is not running, goes back to the global FIFO with
         `PoolController.audit_leaks`'s own row shape plus `element:
-        null`. A pid this call already closed with a `leaked` row does
+        null`; one an exit already paid, or from no pool of ours, is
+        closed unrefunded. A pid this call already closed with a `leaked` row does
         not resurface: the next read of `ledger_path` pops it."""
         holders = self._holders
         if holders is None or (self._unclosed and self._closed_tail() is None):  # UX-1528: closed before any audit
             return
         self._dead_unpaid = {}
         for key, tool, tokens, own in _gone_holders(holders):
-            pid = key[0]
-            element = self._holder_element(key, own, pid_to_element)
-            owner = element or self._fifo_owner(holders, key, own)  # UX-1721: an untagged hold by the FIFO it read
-            if element is None and _namespace_unsure(key) or owner in self._deferred:
-                continue  # ownership ambiguous (UX-1451 review), or deferred (UX-1663): the exit refund pays it
             if not tokens:  # UX-1657: nothing to refund, but the hold is closed
-                self._log(_closed_empty(holders, key, tool, own) | {"element": element, "t": time.time()})
+                self._log(_closed_empty(holders, key, tool, own) | {"element": own or None, "t": time.time()})
                 continue
-            if element is not None and element in self.running and element in self.proxy_fds:
-                landed = _put_tokens(self.proxy_fds[element], tokens).landed  # UX-1457: a full proxy owes the rest
-                self._lent_in[element] = self._lent_in.get(element, 0) + landed
-                self._note_unpaid(key, tokens - landed)
-                if not landed:
+            group = next((group for group in holders.scopes(key) if group[-1][3] == own), [])
+            for (kind, src), run in self._runs(key, group, pid_to_element):  # each leading run, oldest first
+                owed, tool = sum(hold[1] for hold in run), run[-1][2]
+                if kind == "element" and (src is None and not own and _namespace_unsure(key) or src in self._deferred):
+                    break  # ownership unsure (UX-1451 review); the exit refund pending (UX-1663)
+                paid = kind == "proxy" and not (src in self.running and (own or src not in self._exited))
+                if kind == "foreign" or paid or kind == "element" and not own and src in self._exited:
+                    closes = holders.close(key, run)  # no pool of ours, or its element's exit paid it: never refunded
+                    self._log(
+                        {"event": "closed", "element": src, "tool": tool, "pid": key[0], "tokens": owed}
+                        | {"cause": "foreign_fifo" if kind == "foreign" else "sandbox_exit", "t": time.time()}
+                        | _holder_fields(key)
+                        | closes
+                    )
                     continue
-                closes = holders.settle(key, tool, tokens, landed, own)
+                element = src if kind != "vault" and src in self.running and src in self.proxy_fds else None
+                if element is not None:
+                    landed = _put_tokens(self.proxy_fds[element], owed).landed  # UX-1457: a full proxy owes the rest
+                    self._lent_in[element] = self._lent_in.get(element, 0) + landed
+                else:
+                    landed = _put_tokens(self.global_fd, owed).landed
+                self._note_unpaid(key, owed - landed)
+                if not landed:
+                    break
+                closes = holders.settle_run(key, tool, owed, landed, run)
                 self.leaks += 1
                 self.tokens_refilled += landed
                 self._log(
-                    {"event": "leaked", "element": element, "pid": pid, "tokens": landed, "t": time.time()}
+                    {"event": "leaked", "pid": key[0], "tokens": landed, "t": time.time()}
+                    | ({"element": element} if element else {"tool": tool, "element": None})
                     | _holder_fields(key)
                     | closes
-                    | _shortfall(tokens, landed)
+                    | _shortfall(owed, landed)
                 )
-            else:
-                landed = _put_tokens(self.global_fd, tokens).landed
-                self._note_unpaid(key, tokens - landed)
-                if not landed:
-                    continue
-                closes = holders.settle(key, tool, tokens, landed, own)
-                self.leaks += 1
-                self.tokens_refilled += landed
-                self._log(
-                    {"event": "leaked", "tool": tool, "pid": pid, "tokens": landed, "element": None, "t": time.time()}
-                    | _holder_fields(key)
-                    | closes
-                    | _shortfall(tokens, landed)
-                )
+                if landed < owed:
+                    break
 
     def _note_unpaid(self, key: tuple, owed: int) -> None:
         if owed > 0:

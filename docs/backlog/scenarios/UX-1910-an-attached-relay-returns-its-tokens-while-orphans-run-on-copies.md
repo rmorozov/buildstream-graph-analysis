@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1854 | **Found by:** round 206's breaker, 2026-12-06 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py`, `tests/unit/test_an_attached_relay_feeds_a_pool_it_did_not_make.py`, `tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py`, `tests/unit/test_a_sandbox_exit_leak_does_not_stop_the_broker.py`
+**Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py`, `tests/unit/test_an_attached_relay_feeds_a_pool_it_did_not_make.py`, `tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py`, `tests/unit/test_a_sandbox_exit_leak_does_not_stop_the_broker.py`, `tests/unit/test_a_row_names_a_token_of_the_injected_pool.py`
 
 ## Motivation
 
@@ -90,6 +90,7 @@ Files:     - tools/jobserver/client/jsgate.c (1-14, 48-58, 317-377 spawn, 465-50
            - tests/minted_fault.py
            - tests/unit/test_a_sandbox_exit_leak_does_not_stop_the_broker.py (one cell: a live holder across a
              sandbox exit)
+           - tests/unit/test_a_row_names_a_token_of_the_injected_pool.py (the attach site passes `--life`)
 Size:      270
 Guard:     The UX-1857 walk gains a vault sampler (FIONREAD every 5 ms, stamped) and one claim: running + free <=
            POOL at every sample. Cells:

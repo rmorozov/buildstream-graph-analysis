@@ -324,8 +324,8 @@ def _cmdline(pid, raw=False):
 
 
 def _named(pattern, argv):
-    """`pattern` in `argv`, a relay's only when the pattern names one."""
-    return pattern in argv and ("relay" in pattern or "relay" not in argv)
+    """`pattern` in `argv`, a relay's only when the pattern names one, never a `sh -c` line's."""
+    return pattern in argv and ("relay" in pattern or "relay" not in argv) and not argv.startswith("sh -c ")
 
 
 def _kill_at(kills, t0, out):
@@ -390,6 +390,9 @@ def drive_main(spec):
     finally:
         watchdog.cancel()
     out["rc"], out["ended"] = _code(status), time.monotonic() - t0
+    if spec.get("hand") and "holders" not in out:  # relay_main gone: its holder is its argv in another pid
+        argv = "\0".join(spec["argv"]).encode() + b"\0"
+        out["holders"] = [p for p in _descendants(os.getpid()) if _cmdline(p, raw=True) == argv]
     out["hung"] = _quiesce(time.monotonic() + QUIET_S)
     print(json.dumps(out))
 

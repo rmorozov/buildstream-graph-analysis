@@ -622,9 +622,11 @@ def test_a_file_at_a_closed_pipes_number_is_not_the_pool(tmp_path, fake_make, he
     assert landed == "1" and (tmp_path / "file").read_text() == "+"
 
 
-def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, gate):
+@pytest.mark.parametrize("shape", ["plain", "remade"])
+def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, gate, shape):
     """A recipe of a gated make sees plain's fds plus L, one pipe (UX-1910, the owner's); the relay keeps ctl, done,
-    the vault, L's read end and its two reopens."""
+    the vault, L's read end and its two reopens. `remade`: make's stop closes its own L, so the image 4.3 re-execs
+    into hands its recipes its own L alone."""
     token = tmp_path / "bga-token"  # its own path, so this test's relay is found by its argv
     shutil.copy(helper, token)
     fds = {}
@@ -632,8 +634,9 @@ def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, 
         work = tmp_path / ("gated" if arm else "plain")
         work.mkdir()
         names = " ".join(f"t{i}" for i in range(6))
+        remade = "include inc.mk\ninc.mk: ; @echo 'X := 1' > $@\n" if shape == "remade" else ""
         (work / "in.mk").write_text(
-            f"all: {names}\n{names}: ; @ls /proc/self/fd > $@.fds; ls -l /proc/self/fd > $@.long; sleep 0.6\n"
+            f"all: {names}\n{names}: ; @ls /proc/self/fd > $@.fds; ls -l /proc/self/fd > $@.long; sleep 0.6\n{remade}"
         )
         (work / "o.mk").write_text("all: ; +@$(MAKE) -f in.mk --no-print-directory -j8\n")
         proc = subprocess.Popen(
@@ -645,7 +648,7 @@ def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, 
             text=True,
         )
         relay = None
-        while arm and relay is None and proc.poll() is None:
+        while arm and shape == "plain" and relay is None and proc.poll() is None:
             relay = next(iter(_relays(token)), None)
             time.sleep(0.02)
         held = _held(relay) if relay else None
@@ -660,6 +663,8 @@ def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, 
     }, f"a gated make's recipes hold other fds: {fds}"
     ends = {line.split("-> ")[1] for text in longs for line in text.splitlines() if f" {life} -> " in line}
     assert len(ends) == 1 and next(iter(ends)).startswith("pipe:["), f"fd {life} is not one lifeline: {ends}"
+    if shape == "remade":
+        return
     assert held is not None, "no relay was seen"
     named, others = held
     assert len(others) == 2, f"the relay holds {sorted(others)} beyond 0-2, ctl, done, life and the vault {named}"

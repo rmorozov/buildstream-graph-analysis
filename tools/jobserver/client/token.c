@@ -789,6 +789,17 @@ static int relay_tail(struct relay *r, int life, int rows, const sigset_t *catch
     return sig;
 }
 
+/* UX-1910: stdio on /dev/null, so a relay waiting on L never holds make's stdout or stderr pipe. */
+static void quiet_stdio(void)
+{
+    int null = open("/dev/null", O_RDWR | O_CLOEXEC);
+    for (int fd = 0; fd < 3 && null >= 0; fd++)
+        if (fd != null)
+            dup2(null, fd);
+    if (null > 2)
+        close(null);
+}
+
 /* UX-1910: the holder, relay_main's detached tail. Vault, pool, life and the hand pipe at 3-6, stdio on /dev/null,
  * nothing else; `g` read (relay_main's release landed), its acquire under its own pid and start, then the tail. */
 static void holder(struct relay *r, int life, int hand, const sigset_t *catch)
@@ -799,10 +810,7 @@ static void holder(struct relay *r, int life, int hand, const sigset_t *catch)
     for (int i = 0; i < 4; i++)
         if (moved[i] < 0 || dup3(moved[i], 3 + i, O_CLOEXEC) != 3 + i)
             _exit(0); /* no `g` read: relay_main's rows are the audit's */
-    int null = open("/dev/null", O_RDWR | O_CLOEXEC);
-    for (int fd = 0; fd < 3 && null >= 0; fd++)
-        if (fd != null)
-            dup2(null, fd);
+    quiet_stdio();
     if (syscall(SYS_close_range, 7, ~0U, 0) != 0)
         for (int fd = 7; fd < 65536; fd++)
             close(fd);
@@ -1208,6 +1216,8 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
         relay_give(&r);
     if (sig)
         say("bga: %s: signal %d: feeding stops; %ld tokens held until make's children leave\n", g_tool, sig, r.held);
+    if (r.held > 0)
+        quiet_stdio(); /* the tail may outlive make: its stdio is make's, a pipe a reader waits on */
     sig = relay_tail(&r, (int)life, 1, catch, sig); /* ctl EOF or a signal: done stays open, the relay alive */
     close(r.own);
     sig = sig ? sig : pending(catch);

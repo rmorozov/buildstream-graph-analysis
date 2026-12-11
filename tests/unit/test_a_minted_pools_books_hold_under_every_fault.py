@@ -444,7 +444,7 @@ def _alive(pid):
         return False
 
 
-def relay_main_cell(tmp_path, helper, make, recipe="", mode="drive", **spec):
+def relay_main_cell(tmp_path, helper, make, recipe="", mode="drive", extra_env=None, **spec):
     """`relay 4 -- make` (4.4.1, 8 jobs of 1.2 s and `recipe` beside them) on a vault of 3, audited and audited for
     leaks, make SIGKILLed at 0.4 s unless `spec` says: (driver result, max(running + free), max vault, vault at
     the end, ledger rows)."""
@@ -467,6 +467,7 @@ def relay_main_cell(tmp_path, helper, make, recipe="", mode="drive", **spec):
         BST_TRACE_JOBSERVER_AUDITED="1",
         BST_TRACE_JOBSERVER_POOL=f"{st.st_dev}:{st.st_ino}",
         MAKEFLAGS=f" -j4 --jobserver-auth=fifo:{vault_path}",
+        **(extra_env or {}),
     )
     argv = [helper, "relay", "4", "--", str(make), "-f", "in.mk", "--no-print-directory"]
     base = {"argv": argv, "env": env, "cwd": str(work), "vault": str(vault_path), "stderr": str(tmp_path / "stderr")}
@@ -519,8 +520,9 @@ def test_relay_mains_hand_off_never_mints(tmp_path, makes, helper, cell):
         assert "bga: make-relay: the holder is gone; " in err, f"{name}: no EPIPE on `g`\n{err}"
     if kind == "holder fsize":
         assert mine == [] and end == len(SEED), f"{name}: a refused acquire is followed by rows: {mine}"
-    if kind in ("holder acquired", "holder later", None):
-        assert all(r.get("start", 0) > 0 for r in mine if r["event"] == "acquire"), f"no start of its own: {mine}"
+    if kind in ("holder acquired", None):  # one acquire, under the holder's own start
+        acquires = [r for r in mine if r["event"] == "acquire"]
+        assert len(acquires) == 1 and acquires[0].get("start", 0) > 0, f"{name}: no acquire with its own start: {mine}"
 
 
 #: (cell, recipe beside the jobs, kills, how fast relay_main ends): a daemon holding L never holds the outer recipe.
@@ -549,6 +551,22 @@ def test_a_quiet_daemon_under_a_piped_relay_never_holds_the_pipe(tmp_path, makes
     line = f"{helper} relay 4 -- {make} -f in.mk --no-print-directory 2>&1 | cat"
     result, worst, *_ = relay_main_cell(tmp_path, helper, make, recipe, mode="reap", argv=["sh", "-c", line])
     assert result["ended"] < 3.0, f"the pipeline ended at {result['ended']:.2f} s, held by the holder"
+    assert worst <= POOL
+
+
+@pytest.mark.parametrize("sig", ["SIGKILL", "SIGTERM"])
+def test_an_attached_relay_in_its_tail_never_holds_makes_pipe(tmp_path, makes, helper, gate, sig):
+    """UX-1910 (verifier hold #1): `make -j8 2>&1 | cat`, the gate's relay waiting on L for a quiet daemon after make
+    dies, ends when make's jobs do: the relay's stdio is /dev/null from its tail on."""
+    make = makes["4.4.1"] / "make"
+    recipe = "sleep 20 </dev/null >/dev/null 2>&1 &"
+    line = f"{make} -f in.mk --no-print-directory -j8 2>&1 | cat"
+    result, worst, *_ = relay_main_cell(
+        tmp_path, helper, make, recipe, mode="reap", argv=["sh", "-c", line], kills=[["in.mk", 0.4, sig]],
+        extra_env={"LD_PRELOAD": gate, "BGA_TOKEN": helper},
+    )  # fmt: skip
+    assert result.get("killed", [[0, 0, 0]])[0][2] == 1, result
+    assert result["ended"] < 3.0, f"{sig}: the pipeline ended at {result['ended']:.2f} s, held by the relay"
     assert worst <= POOL
 
 

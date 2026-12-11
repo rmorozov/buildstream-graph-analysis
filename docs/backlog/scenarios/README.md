@@ -163,7 +163,6 @@ task file, which is the only place it ever lived twice.
 | UX-2015 | [bga says when builders past the cores, under auto, starve the critical path](UX-2015-bga-says-when-builders-past-the-cores-under-auto-starve-the-critical-path.md) | analysis | Medium | R5, R4 | 🔴 Not Started |
 | UX-2016 | [the pool grants a short token to the critical path first](UX-2016-the-pool-grants-a-short-token-to-the-critical-path-first.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2017 | [one script the owner runs on a 16-core host returns one JSON](UX-2017-one-script-the-owner-runs-on-a-16-core-host-returns-one-json.md) | capture | High | R4, R5 | 🔴 Not Started |
-| UX-2018 | [a prebuilt hook loads in any sandbox, on x86_64 and aarch64](UX-2018-a-prebuilt-hook-loads-in-any-sandbox-on-x86-64-and-aarch64.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1811 | [the per-invocation pipeline tax is read per capture but not fitted against the graph's closure size](UX-1811-the-per-invocation-tax-is-not-fitted-against-graph-size.md) | analysis | Low | R5, R3 | 🔴 Not Started |
 | UX-1812 | [recc beside the jobserver has no reading, so the claim that freed cores are lent elsewhere is unmeasured](UX-1812-recc-and-the-jobserver-are-not-read-together.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-1815 | [no scorer ranks the graph moves (split, decouple, prune, cutoff, weak edge, recc, detached tests) by gain over cost](UX-1815-no-scorer-ranks-graph-moves-by-gain-over-cost.md) | analysis | Low | R3, R8 | 🔴 Not Started |

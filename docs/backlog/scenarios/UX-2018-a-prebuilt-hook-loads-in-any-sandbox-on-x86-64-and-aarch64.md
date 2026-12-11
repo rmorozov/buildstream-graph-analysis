@@ -1,6 +1,6 @@
 # UX-2018: a prebuilt hook loads in any sandbox, on x86_64 and aarch64
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan on the backlog overview thread, 2026-12-11 (cibuildwheel for relocatable prebuilt hooks, "or propose better way") | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Ruslan on the backlog overview thread, 2026-12-11 (cibuildwheel for relocatable prebuilt hooks, "or propose better way") | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_a_prebuilt_preload_links_no_libc.py; the load matrix is CI's `prebuilt-portable`
 
@@ -173,7 +173,21 @@ Mutations on `tests/unit/test_a_prebuilt_preload_links_no_libc.py` (18 guards):
 
 CI's musl legs, checked here with brk2018's `hook.so` (its `__isoc23_*` renamed) before the push: `/etc/hostname`
 opened through the hook once on Alpine 3.12, Alpine 3.20 and Ubuntu 24.04, and 4 START + 4 END for `true` from four
-threads on python:3.12-alpine3.20. The manylinux2014 build, aarch64 and glibc 2.17/2.28/2.31 are CI's to read.
+threads on python:3.12-alpine3.20.
+
+CI, PR #411 at `f3f63988` (run 48777880173, `prebuilt-portable`), both architectures green:
+
+```text
+wheel   bga-0.7.0-py3-none-manylinux_2_17_<arch>.musllinux_1_1_<arch>.whl   stamp glibc 2.17, musl 1.1, musl_lacks []
+        x86_64 and aarch64, each:   fork + exec + an open() through the hook
+        alpine:3.12 alpine:3.20 centos:7 almalinux:8 ubuntu:20.04 ubuntu:24.04      2 START rows each, /etc/hostname read
+        4 threads exec `true`: python:3.12-alpine3.20, centos:7, python:3.12-slim    4 START + 4 END each
+        installs on Alpine 3.20 and finds hook.so, spine, bga-token
+```
+
+Two reds on the way, both in the step: glibc 2.17's `string2.h` turns `strdup` into `__strdup` at `-O2` (musl
+has none, so the tag dropped: `-D__NO_STRING_INLINES`, and the stamp now names `musl_lacks`); Alma 8's `cat` runs
+as coreutils' multicall argv, so the START row is matched on its tail.
 
 Deviation: route A's cibuildwheel is not used (Decision, Rejected); `jsgate.so` is built neutral and checked, but
 nothing preloads it yet (UX-1856), so CI loads only `hook.so`.

@@ -1363,6 +1363,10 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 208 | integrator | sonnet-5-5 | #400 catch-up plus #401 stacked | 311k | 52 | 46.7 m | $1.19 | 2 tips; Verification Log red left for the steward (UX-1990) | — |
 | 211 | general-purpose | sonnet-5-5 | walk seed 8, driving half, 0.7.0 gate | 115k | 24 | 2.8 m | $0.44 | report; four filings judged by the session (UX-1998..UX-2001) | the seed's capture recipe needs bst and bwrap; fixtures stood in |
 | 211 | session | opus-5-5 | 0.7.0 cut (UX-2004), UX-1997 closed, UX-1998..UX-2003 filed | 260k | 120 | 75 m | $7.50 | round 211 closed; cut pushed with the tag clauses red | reading 14 merges' CI cells for flakes; loaded repro of UX-1997 found nothing, the CI rows were the witness |
+| 217 | architect | opus-5-5 | UX-2016 design, two legs (effort high) | 340k | 91 | 43 m | $5.20 | mechanism measured (narrows take no token, pool empty); route revised after pass 1 | the CodSpeed ledger artifact is unreachable; a bst repro on 4 vCPU stood in |
+| 217 | breaker | opus-5-5 | UX-2016 design passes 1 and 2 (effort high) | 268k | 58 | 26.5 m | $3.92 | pass 1: 2 Highs; pass 2: 0 Highs, 6 Medium, 6 Low | Rejected and Route were never checked at the measured host's core count |
+| 217 | closer | haiku-5-5 | round 217 close (effort medium) | 76k | 36 | 6.3 m | $0.04 | UX-2016 moved, round document; stopped short of ledger rows | ledger needs a $ price the brief did not give |
+| 217 | session | opus-5-5 | UX-2016 design lane, UX-2140..2143 filed | 201k | 51 | 59 m | $3.78 | row closed; premise falsified | the row's premise named a mechanism nobody had measured |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1375,7 +1379,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand three hundred and forty-one rows already say: a researcher that reads a document
+What the one thousand three hundred and forty-five rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

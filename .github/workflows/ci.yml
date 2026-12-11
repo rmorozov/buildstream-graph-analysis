@@ -1175,6 +1175,7 @@ jobs:
           # glibc's ld.so says "cannot be preloaded" and exits 0 for a hook it cannot load, musl exits 127 or
           # skips it, so every leg reads its START and END rows; -z now fails a missing symbol at load. The opened
           # path is read too: an exec row is written whoever binds open(), an OPENS path only through the hook's.
+          # Alma 8's cat is coreutils' multicall binary, so its argv reads `--coreutils-prog-shebang=cat /usr/bin/cat`.
           for image in alpine:3.12 alpine:3.20 centos:7 almalinux:8 ubuntu:20.04 ubuntu:24.04; do
             rm -f portable/trace.log portable/stderr.txt
             docker run --rm -v "$PWD/portable:/p" -e "LD_PRELOAD=/p/hook.so libdl.so.2" -e BST_TRACE_LOG=/p/trace.log \
@@ -1182,7 +1183,7 @@ jobs:
             if grep -qE 'cannot be preloaded|Error (loading shared library|relocating)|symbol lookup error' portable/stderr.txt; then
               echo "$image"; cat portable/stderr.txt; exit 1
             fi
-            grep -q '^START .*cmd=cat /etc/hostname$' portable/trace.log || { echo "$image: no START"; cat portable/trace.log; exit 1; }
+            grep -q '^START .*cat /etc/hostname$' portable/trace.log || { echo "$image: no START"; cat portable/trace.log; exit 1; }
             grep -q '^END ' portable/trace.log || { echo "$image: no END"; cat portable/trace.log; exit 1; }
             grep -qx '/etc/hostname' portable/trace.log || { echo "$image: open() not interposed"; cat portable/trace.log; exit 1; }
             echo "::notice::UX-2018 ${ARCH} ${image}: $(grep -c '^START ' portable/trace.log) START rows"

@@ -380,7 +380,12 @@ def host_checks(count: int, max_jobs: int, host: dict, baseline: Optional[str]) 
 
 def _max_jobs(cmd: Optional[list]) -> Optional[int]:
     opts = _bst_global_options(cmd)[0] if cmd and len(cmd) > 1 else []
-    given = opts[opts.index("--max-jobs") + 1] if "--max-jobs" in opts[:-1] else ""
+    given = ""
+    for at, opt in enumerate(opts):  # UX-1944: both of click's spellings; the last one wins, as in click
+        if opt == "--max-jobs" and at + 1 < len(opts):
+            given = opts[at + 1]
+        elif opt.startswith("--max-jobs="):
+            given = opt.partition("=")[2]
     return int(given) if given.isdigit() else None
 
 

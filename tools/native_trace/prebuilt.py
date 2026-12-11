@@ -179,7 +179,8 @@ def neutral_fields(*preloads: str, libc=None) -> dict:
         raise RuntimeError(
             "BGA_HOOK=prebuilt: build the prebuilt wheel on glibc (manylinux2014); it loads under musl too"
         )
-    return {"libc": "neutral", "glibc": glibc, "musl": MUSL_FLOOR if needed <= MUSL_SYMBOLS else None}
+    lacks = sorted(needed - MUSL_SYMBOLS)  # stamped, so a wheel without its musl tag says why
+    return {"libc": "neutral", "glibc": glibc, "musl": None if lacks else MUSL_FLOOR, "musl_lacks": lacks}
 
 
 def libc_path(cc: list):
@@ -256,9 +257,9 @@ def jsgate_argv(cc: list, out: str, source_dir=None) -> list:
 
 def neutral_argv(cc: list, out: str, src: str, source_dir=None) -> list:
     """UX-2018: a preload that links no libc, so one per architecture loads under glibc and musl alike."""
-    # Fortify's __*_chk names and aarch64's outline atomics (__getauxval) are glibc-only.
+    # Fortify's __*_chk names, string2.h's __strdup (glibc < 2.26 at -O2) and aarch64's __getauxval are glibc-only.
     arch = ["-mno-outline-atomics"] if platform.machine() == "aarch64" else []
-    return [*cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-nostdlib", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0",
+    return [*cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-nostdlib", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0", "-D__NO_STRING_INLINES",
             *arch, "-Wl,-z,now", "-o", out, source_path(src, source_dir), "-lgcc"]  # fmt: skip
 
 

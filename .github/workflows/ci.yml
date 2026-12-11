@@ -1164,7 +1164,8 @@ jobs:
           docker run --rm -e HOME=/tmp -e CC=gcc -e BGA_HOOK=prebuilt -e OWNER="$(id -u):$(id -g)" \
             -v "$PWD:/src" -w /src "quay.io/pypa/manylinux2014_${ARCH}" \
             bash -c 'set -e; yum install -y -q glibc-static; /opt/python/cp312-cp312/bin/python -m pip install build; /opt/python/cp312-cp312/bin/python -m build --wheel --outdir dist-portable/; chown -R "$OWNER" dist-portable build'
-          # A preload naming one symbol outside prebuilt.MUSL_SYMBOLS loses the musllinux tag, and this line reds.
+          unzip -p dist-portable/*.whl '*native_trace/prebuilt/stamp.json'
+          # A preload naming one symbol outside prebuilt.MUSL_SYMBOLS loses the musllinux tag (the stamp's musl_lacks), and this line reds.
           ls "dist-portable/"*"-py3-none-manylinux_2_17_${ARCH}.musllinux_1_1_${ARCH}.whl"
           mkdir portable && unzip -p dist-portable/*.whl '*native_trace/prebuilt/hook.so' > portable/hook.so
 

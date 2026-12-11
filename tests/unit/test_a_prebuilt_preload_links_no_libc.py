@@ -97,7 +97,8 @@ class TestTheMuslFloorIsEarnedBySymbols:
         hook = (
             "extern long __isoc23_strtol(const char *, char **, int);\nlong f(void){return __isoc23_strtol(0, 0, 0);}\n"
         )
-        assert prebuilt.build(str(tmp_path / "out"), [CC], _src(tmp_path, hook))["musl"] is None
+        stamp = prebuilt.build(str(tmp_path / "out"), [CC], _src(tmp_path, hook))
+        assert (stamp["musl"], stamp["musl_lacks"]) == (None, ["__isoc23_strtol"])
 
 
 class TestTheTagNamesBothLibcs:

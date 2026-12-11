@@ -143,17 +143,25 @@ def test_a_pid_reused_by_a_real_process_before_the_read_is_gone_by_its_start(poo
     pool.take(pid, start=audit._start_time(pid) - audit._boottime_ticks())
     real, reuse = pool.controller.audit_leaks, []
 
+    last = "/proc/sys/kernel/ns_last_pid"
+    with open(last, encoding="utf-8") as handle:
+        was = handle.read()
+
     def audit_then_reuse():
         out = real()
         _kill(holder)
         time.sleep(0.05)  # the reuser starts on a later tick
-        with open("/proc/sys/kernel/ns_last_pid", "w", encoding="utf-8") as handle:
+        with open(last, "w", encoding="utf-8") as handle:
             handle.write(str(pid - 1))
         reuse.append(pool.process())
         return out
 
     monkeypatch.setattr(pool.controller, "audit_leaks", audit_then_reuse)
-    pool.controller.stop()
+    try:
+        pool.controller.stop()
+    finally:
+        with open(last, "w", encoding="utf-8") as handle:
+            handle.write(was)
     if reuse[0].pid != pid:
         pytest.skip("another process took the forced pid")
     assert pool.final()["balanced"] is False
@@ -287,8 +295,9 @@ _HIDDEN = textwrap.dedent(
     pool.controller.stop()
     final = pool.final()
     print("RESULT", final["balanced"], final["vault"], flush=True)
+    os.kill(sh, 9)  # the namespace's init: its sleeps die with it, nothing outside it is signalled
     inv.kill()
-    subprocess.run(["pkill", "-9", "-f", "sleep 60[12]"])
+    inv.wait()
     pool.close()
     """
 )

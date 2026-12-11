@@ -127,6 +127,7 @@ vouches for (`_vouched`: a scan member, or a host pid whose own-`/proc` stat is 
 Not discriminating: the verifier cell at `PoolController.audit_leaks` stays green under A1-A10: the stop audit
 refunds a holder killed there, so the row reads balanced; it holds that, and `harness.violations == []`.
 The foreign-`/proc` cells patch `/proc/self` in-process (rootless); the real namespace cell is UX-1821's.
+The root-only pid-reuse cell restores `ns_last_pid` in a `finally`; the hidepid script kills its namespace's init, not `pkill -f`.
 
 ### Deviation from the Required Fix
 

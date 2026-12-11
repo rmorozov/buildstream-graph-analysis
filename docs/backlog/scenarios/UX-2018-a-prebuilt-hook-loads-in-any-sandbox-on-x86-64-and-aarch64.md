@@ -1,8 +1,8 @@
 # UX-2018: a prebuilt hook loads in any sandbox, on x86_64 and aarch64
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan on the backlog overview thread, 2026-12-11 (cibuildwheel for relocatable prebuilt hooks, "or propose better way") | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan on the backlog overview thread, 2026-12-11 (cibuildwheel for relocatable prebuilt hooks, "or propose better way") | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_prebuilt_preload_links_no_libc.py; the load matrix is CI's `prebuilt-portable`
 
 ## Motivation
 

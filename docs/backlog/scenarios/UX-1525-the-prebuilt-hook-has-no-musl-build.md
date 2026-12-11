@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1521` | **Found by:** UX-1521's track B, deferred in round 182 (the brief named no verifier or breaker) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** tests/unit/test_a_musl_hook_is_tagged_musllinux.py (the Alpine build and load are a CI step in `prebuilt-portable`)
+**Guard:** tests/unit/test_a_prebuilt_preload_links_no_libc.py (UX-2018 replaced this file; the Alpine 3.12/3.20 load is a CI step in `prebuilt-portable`)
 
 ## Motivation
 

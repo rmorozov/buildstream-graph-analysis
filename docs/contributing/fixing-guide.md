@@ -622,6 +622,7 @@ tests/bst_examples_clock.json  the jobs API's bst-examples spans `--fetch` read;
 tests/dom_shim.mjs         the one DOM every viewer guard runs on (UX-264)
 tests/viewer.mjs           the viewer's exports as one namespace, so a guard names a symbol not a module (UX-337)
 tests/cdp.mjs              headless Chrome over CDP, no dependencies (UX-257)
+tests/cdp_wire.mjs         cdp.mjs's reply path and settle loop, driven by a fake target (UX-2010)
 tests/browser.py           what drives it from a test; every geometric claim goes through here
 tests/pages.py             the exported page every browser guard measures - the *snapshot* is copied, not the run (UX-359)
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)

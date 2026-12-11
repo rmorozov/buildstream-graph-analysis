@@ -10,7 +10,7 @@ import pytest
 WIRE = pathlib.Path(__file__).resolve().parents[1] / "cdp_wire.mjs"
 LOST = {"message": "Cannot find context with specified id"}
 
-pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node drives cdp_wire.mjs")
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 DRIVE = """
 import { settle, settleRead, wire } from %(wire)s;

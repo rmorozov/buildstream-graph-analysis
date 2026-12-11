@@ -6,9 +6,10 @@ its `dev:ino` differs from the root's (both resolved), else when its word differ
 ancestor's that resolved (a plain recipe's fds are closed; a `9,9` re-export is the same pipe). The
 **escape** is the process that minted that foreign pool (the parent of the outermost foreign process),
 or a make whose argv carries `-jN` (N > 1) or a bare `-j` beside the root's auth: a bare `-j` hands its
-children no auth; or a driver with no jobserver client (samurai, UX-1549) under it. Its descendants are its whole subtree. A relay's pipe (UX-1543: its ledger rows'
-`subpool`, or the pipe a relay's make child carries) is inside the pool, and no process on it escapes by its
-argv. argv is read framed when the START says `argv=` (UX-1554), its width unknown when cut. Pure: the
+children no auth; or a driver with no jobserver client (samurai, UX-1549) under it. Its descendants are its whole subtree. A relay's pipe (UX-1543: the pipe a relay's make
+child carries) is inside the pool, and no process on it escapes by its argv. UX-1856: a ledger row's `subpool` is
+inside only below the process image the row names, by (inv, pid, start[, t]), and a make an `attached` row names
+loses only its argv width. argv is read framed when the START says `argv=` (UX-1554), its width unknown when cut. Pure: the
 tracer feeds it parsed heads and the relays' rows; a finished subtree is folded and released (UX-1565).
 """
 
@@ -245,14 +246,30 @@ def is_relay(cmd: str, framing=None) -> bool:
     return named and (framing == "cut" or isinstance(width(cmd, framing), int))
 
 
-def relay_subpools(rows) -> dict:
-    """UX-1543: `{(dev, ino): width}` from the relays' ledger rows - each a sub-pool inside the pool."""
+_PAIR = re.compile(r"^[0-9]+,[0-9]+\Z")
+
+
+def relay_bindings(rows) -> dict:
+    """UX-1856: `{inv: {(pid, start): [(t, (dev, ino), width, word), ...]}}` from the relays' ledger rows: an `attached`
+    row's `make` (`pid:start:t_ns[:r,w]`, t in seconds here), a wrapper relay's `acquire` row its own pid and `start`
+    (t None), one per (inv, pid, start, t, pool). A row with no inv, no start or no `subpool` binds nothing."""
     out: dict = {}
     for row in rows or []:
         dev, _, ino = str(row.get("subpool") or "").partition(":") if isinstance(row, dict) else ("", "", "")
-        if dev.isdigit() and ino.isdigit() and isinstance(row.get("width"), int):
-            out[(int(dev), int(ino))] = row["width"]
-    return out
+        inv = row.get("inv") if dev.isdigit() and ino.isdigit() and isinstance(row.get("width"), int) else None
+        if not isinstance(inv, str) or not inv:
+            continue
+        pool, made = (int(dev), int(ino)), str(row.get("make") or "").split(":")
+        if row.get("event") == "attached" and len(made) in (3, 4) and all(_DIGITS.match(m) for m in made[:3]):
+            word = made[3] if len(made) == 4 and _PAIR.match(made[3]) else None
+            key, binding = (int(made[0]), int(made[1])), (int(made[2]) / 1e9, pool, row["width"], word)
+        elif row.get("event") == "acquire" and all(type(row.get(k)) is int for k in ("pid", "start")):
+            key, binding = (row["pid"], row["start"]), (None, pool, row["width"], None)
+        else:
+            continue
+        if key[1] > 0:  # a wrapper relay's acquire rows repeat one binding: kept once
+            out.setdefault(inv, {}).setdefault(key, {})[binding[:2]] = binding
+    return {inv: {key: list(found.values()) for key, found in keys.items()} for inv, keys in out.items()}
 
 
 #: Seconds a line may be logged after a later-stamped one in its sandbox: the reader sweeps an event once it is this
@@ -384,11 +401,19 @@ IDLE_LINES, STALE_LINES = 1024, 65536
 class _Sandbox:
     __slots__ = (
         "current", "ghosts", "roots", "pools", "rows", "heap", "seq", "newest", "group", "dirty", "final", "open",
-        "touched",
+        "touched", "attach", "parents", "wrapped",
     )  # fmt: skip
 
-    def __init__(self, subpools):
-        self.current, self.ghosts, self.roots, self.pools, self.rows = {}, {}, {}, dict(subpools), []
+    def __init__(self, bindings):
+        self.current, self.ghosts, self.roots, self.pools, self.rows = {}, {}, {}, {}, []
+        self.attach, self.parents, self.wrapped = {}, {}, {}
+        for key, rows in (bindings or {}).items():  # UX-1856: an attach row waits for its image's START
+            for t, pool, width_, word in sorted(rows, key=lambda row: row[0] or 0.0):
+                if t is None:
+                    self.wrapped.setdefault(key, {})[pool] = width_
+                else:
+                    self.attach.setdefault(key, []).append([t, pool, width_, word, False])
+                    self.parents.setdefault(key[0], set()).add(key)
         self.heap, self.seq, self.dirty, self.final = [], itertools.count(), [], False
         self.newest = self.group = float("-inf")
         self.open = self.touched = 0
@@ -404,26 +429,30 @@ class Fold:
     process the log has not decided yet (no END, nothing under it that has one) is a pending segment, settled by
     what comes; a dead subtree is released into its parent's `_Stats`, a parent kept as a ghost for a late child."""
 
-    def __init__(self, subpools=None, slack=None):
-        self.subpools = subpools or {}
+    def __init__(self, bindings=None, slack=None):
+        self.bindings = bindings or {}
         self.slack = slack
         self._sandboxes: dict = {}
         self._done: list = []  # the rows of sandboxes read to their end and dropped
         self._lines = 0
         self.authed = 0
 
-    def start(self, sandbox, head):
-        """`head` is `(element, pid, ppid, ts, cmd, jsauth[, framing])`; `jsauth` None when the START carried none,
-        `framing` the START's `argv=` (UX-1554), None for a capture before it."""
+    def start(self, sandbox, head, inv=None):
+        """`head` is `(element, pid, ppid, ts, cmd, jsauth[, framing[, start]])`; `jsauth` None when the START carried
+        none, `framing` the START's `argv=` (UX-1554), None for a capture before it; `start` its `start=` (UX-1864).
+        `inv` the START's `inv=`: only with one does a ledger row bind (UX-1856)."""
         element, pid, ppid, ts, cmd, jsauth, *rest = head
         framing = rest[0] if rest else None
         word, ident = split_auth(jsauth) if jsauth else (None, None)
         self.authed += word is not None
-        box = self._sandboxes.get(sandbox) or self._sandboxes.setdefault(sandbox, _Sandbox(self.subpools))
+        box = self._sandboxes.get(sandbox)
+        if box is None:
+            box = self._sandboxes[sandbox] = _Sandbox(self.bindings.get(inv) if inv else None)
         proc = box.current.get(pid)
         if proc is not None and proc["end"] is None and proc["ppid"] == ppid:
             proc.update(cmd=cmd, framing=framing, word=word, ident=ident)
             _name(proc)
+            _bind(box, proc, (pid, ppid, rest[1] if len(rest) > 1 else None), ts)
             for kid in proc["children"].values():
                 _relay(box, kid)  # an exec into a relay: the pipe its children already carry is inside the pool
             _place(box, proc)
@@ -432,6 +461,7 @@ class Fold:
             proc = _resurrect(box, pid)  # an exec of a process released unended: alive again from it, counted once
             proc.update(cmd=cmd, framing=framing, word=word, ident=ident, state=_NEW, counted=_EXEC)
             _name(proc)
+            _bind(box, proc, (pid, ppid, rest[1] if len(rest) > 1 else None), ts)
             _push(box, ts, 1, proc, _BIRTH)
         else:
             parent = box.current.get(ppid)
@@ -439,6 +469,7 @@ class Fold:
                 parent = _resurrect(box, ppid)
             box.ghosts.pop(pid, None)
             proc = _new(box, parent, (pid, ppid, element, cmd, framing, word, ident, ts, None, None))
+            _bind(box, proc, (pid, ppid, rest[1] if len(rest) > 1 else None), ts)
             box.open += 1
             _push(box, ts, 1, proc, _BIRTH)
         self._advance(sandbox, box, ts)
@@ -510,7 +541,7 @@ def _new(box, parent, fields, attach=True):
         "parent": parent, "children": {}, "kids": False, "start": start, "end": end, "cpu_us": cpu_us,
         "sub_end": end, "open": 0, "state": _NEW, "sdrv": None, "c": 0, "sumc": 0, "ncov": 0, "livekids": 0,
         "check": None, "jobs": None, "leaves": None, "jobm": None, "leafm": None, "stats": None, "fchild": False,
-        "lmax": None, "counted": False, "released": False, "fo": False, "up": None,
+        "lmax": None, "counted": False, "released": False, "fo": False, "up": None, "bound": None, "binds": False,
     }  # fmt: skip
     proc["root"] = parent["root"] if parent else proc
     _name(proc)
@@ -577,6 +608,50 @@ def _resurrect(box, pid):
     _place(box, proc, relay=False)
     box.open += proc["end"] is None
     return proc
+
+
+def _bind(box, proc, ids, ts):
+    """UX-1856: an image's START opens its scope; an attach row binds the first START of its (pid, start) at or after
+    its t with no START of a child of that pid between, a wrapper relay's rows every START of its (pid, start)."""
+    pid, ppid, start = ids
+    for key in box.parents.get(ppid, ()):
+        for row in box.attach.get(key, ()):
+            row[4] = row[4] or row[0] <= ts  # a child of an image this row's START never showed
+    if proc["bound"] and proc["bound"][-1][1] is None:
+        proc["bound"][-1][1] = ts  # an exec in place ends the last image's scope
+    rows = box.attach.get((pid, start), ())
+    due = [row for row in rows if row[0] <= ts]
+    if due:
+        box.attach[(pid, start)] = [row for row in rows if row[0] > ts]
+    pools = {row[1]: row[2] for row in due if not row[4]}
+    words = {row[3] for row in due if not row[4] and row[3]}
+    attached = bool(pools)
+    pools.update(box.wrapped.get((pid, start), {}))
+    if pools:
+        proc["bound"] = [*(proc["bound"] or []), [ts, None, pools, words, attached]]
+        proc["root"]["binds"] = True
+
+
+def _scope(anc, child):
+    """`anc`'s binding of the image `child` was born under, or None."""
+    born = child["start"]
+    for binding in anc["bound"] or ():
+        if binding[0] <= born and (binding[1] is None or born < binding[1]):
+            return binding
+    return None
+
+
+def _inside(proc, ident):
+    """UX-1856: the binding of an ancestor's image `proc` is under whose pools hold `ident`, or None."""
+    if ident is None or not proc["root"]["binds"]:
+        return None
+    child, anc = proc, proc["parent"]
+    while anc is not None:
+        binding = _scope(anc, child)
+        if binding is not None and ident in binding[2]:
+            return binding
+        child, anc = anc, anc["parent"]
+    return None
 
 
 def _relay(box, proc):
@@ -940,8 +1015,10 @@ def _reason(proc, foreign, fchild, subpools):
     if fchild:
         return OWN_POOL
     if proc["word"] is not None and proc["name"] in _MAKES:
-        on_relay = proc["ident"] is not None and proc["ident"] in (subpools or {})  # its width is the relay's
-        if not on_relay and is_make(proc["cmd"], proc["framing"]) and width(proc["cmd"], proc["framing"]):
+        ident = proc["ident"]  # on a relay's pipe its width is the relay's
+        on_relay = ident is not None and (ident in (subpools or {}) or _inside(proc, ident) is not None)
+        named = proc["bound"] and proc["bound"][-1][1] is None and proc["bound"][-1][4]  # its width fed by a relay
+        if not on_relay and not named and is_make(proc["cmd"], proc["framing"]) and width(proc["cmd"], proc["framing"]):
             return OWN_POOL
     return NO_CLIENT if proc["kids"] and proc["name"] in _NO_CLIENT else None  # `samu --version` ran none
 
@@ -985,14 +1062,22 @@ def _foreign(proc, subpools=None) -> bool:
     """A resolved id against the root's and the relays'; else the word against the nearest ancestor's that resolved."""
     if proc is None or proc["word"] is None or proc["root"]["word"] is None:
         return False
-    root = proc["root"]
-    if proc["ident"] is not None and proc["ident"] in (subpools or {}):
+    root, ident = proc["root"], proc["ident"]
+    if ident is not None and ident in (subpools or {}):
         return False
-    if proc["ident"] is not None and root["ident"] is not None:
-        return proc["ident"] != root["ident"]
-    ref = proc["parent"]
+    binding = _inside(proc, ident)
+    if binding is not None:
+        if proc["word"].startswith("fifo:"):
+            binding[3].add(proc["word"])  # the bound pool's fifo word, for an unresolved one below it
+        return False
+    if ident is not None and root["ident"] is not None:
+        return ident != root["ident"]
+    ref, child = proc["parent"], proc
     while ref is not None and ref["ident"] is None and ref is not root:
-        ref = ref["parent"]
+        ref, child = ref["parent"], ref
+    binding = _scope(ref, child) if ref is not None and ident is None else None
+    if binding is not None and proc["word"] in binding[3]:
+        return False  # UX-1856: an unresolved one on the bound pool's word
     if ref is None or ref is root:
         return proc["word"] != root["word"]
     return _foreign(ref, subpools) or proc["word"] != ref["word"]

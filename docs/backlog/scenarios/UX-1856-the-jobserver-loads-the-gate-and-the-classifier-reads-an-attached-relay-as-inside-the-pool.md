@@ -409,6 +409,7 @@ Pass 1 answers, read against the pass 1 repros:
     for those processes.
 
 Tried without a finding:
+
 - dl_iterate_phdr from a preload constructor (glibc 2.39 host, nix glibc 2.40 loader-run): libc is a DT_NEEDED of the
   preload and initialised first.
 - A static-pie `make`: the preload is ignored and no constructor runs, the residual the Split names.
@@ -471,6 +472,7 @@ Pass 2 answers, rerun:
     "MAKEFLAGS cells must still rewrite" goes red on it. Read the option-only result.
 
 Tried without a finding:
+
 - A make that execs a different make in place: it is a new image with its own t, or none if the new make is static.
   Image 1's row binds image 1's START, and the fault case is 23.
 - A wrapper relay's rows: `_common.sh:89` exports `BGA_TOKEN_START=$$:start` from `/proc/$$/stat` with the hook's

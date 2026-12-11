@@ -11,6 +11,7 @@
  * Stop: make's close(w) sends a stop byte and waits for done to reach EOF; the relay has refilled the pool with
  * width-1 bytes. A relay already gone is refilled here, so make's exit count stays its seed.
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
+ * Name (UX-1856): the relay alone gets BGA_JSGATE_MAKE=pid:start:t[:r,w], this image as the hook's START binds it.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -28,6 +29,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef SYS_close_range
@@ -56,6 +58,7 @@ static ino_t g_ino;
 static int g_r = -1, g_w = -1; /* fds known to be the candidate's ends */
 static long g_seeded, g_held;  /* seed bytes swallowed; tokens make read from its pool and holds */
 static int g_ctl = -1, g_done = -1;
+static char g_make[80]; /* UX-1856: `BGA_JSGATE_MAKE=pid:start:t`, "" when the start was unread */
 
 static void resolve(void)
 {
@@ -179,6 +182,80 @@ static int from_mark(void)
     return high((int)fd);
 }
 
+/* A small /proc file into `buf`, NUL-ended, by raw calls as hook.c's read_proc: -1 unread. */
+static long read_self(const char *path, char *buf, size_t cap)
+{
+    long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    long n = syscall(SYS_read, (int)fd, buf, cap - 1);
+    syscall(SYS_close, (int)fd);
+    buf[n > 0 ? n : 0] = 0;
+    return n;
+}
+
+/* A signed decimal at *s past any blanks, then past the blanks after it; *ok cleared when there is none. No strtol:
+ * glibc 2.38's C23 names would raise the gate's floor above GLIBC_2.34. */
+static long long signed_word(const char **s, int *ok)
+{
+    const char *p = *s;
+    long long v = 0;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    int neg = *p == '-';
+    const char *digits = p += neg;
+    for (; *p >= '0' && *p <= '9' && v < (1LL << 59); p++)
+        v = v * 10 + (*p - '0');
+    *ok = *ok && p > digits && !(*p >= '0' && *p <= '9');
+    while (*p == ' ' || *p == '\t' || *p == '\n')
+        p++;
+    *s = p;
+    return neg ? -v : v;
+}
+
+/* hook.c's stat_start (UX-1864): field 22 of our own stat less the boottime offset in ticks; 0 unread. */
+static unsigned long long self_start(void)
+{
+    char stat[1024], offsets[256];
+    int ok = 1, timens = read_self("/proc/self/timens_offsets", offsets, sizeof offsets) > 0;
+    const char *p = read_self("/proc/self/stat", stat, sizeof stat) > 0 ? strrchr(stat, ')') : NULL, *q = stat;
+    if (!p || signed_word(&q, &ok) != (long long)syscall(SYS_getpid) || !ok || q[-1] != ' ' || p[1] != ' ')
+        return 0;
+    p += 2;
+    for (int field = 3; field < 22; field++)
+        if (!(p = strchr(p, ' ')) || !*++p)
+            return 0;
+    if (*p < '0' || *p > '9')
+        return 0;
+    long long start = signed_word(&p, &ok), sec = 0, nsec = 0;
+    const char *line = timens ? strstr(offsets, "boottime ") : NULL;
+    if (!ok || p[-1] != ' ')
+        return 0;
+    if (line) {
+        line += 9;
+        sec = signed_word(&line, &ok);
+        nsec = signed_word(&line, &ok);
+        if (!ok)
+            return 0;
+    }
+    long long ticks = sec * 100 + nsec / 10000000;
+    if (nsec % 10000000 || (ticks > 0 && ticks >= start))
+        return 0;
+    return (unsigned long long)(start - ticks);
+}
+
+/* This image's name for its relay's `attached` row, taken before the hook's constructor stamps its START. */
+static void stamp(void)
+{
+    int saved = errno;
+    struct timespec ts;
+    unsigned long long start = self_start();
+    if (start && clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+        snprintf(g_make, sizeof g_make, "BGA_JSGATE_MAKE=%ld:%llu:%lld", (long)getpid(), start,
+                 (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec);
+    errno = saved;
+}
+
 __attribute__((constructor)) static void jsgate_init(void)
 {
     char auth[AUTH_MAX];
@@ -193,6 +270,8 @@ __attribute__((constructor)) static void jsgate_init(void)
     g_token = g_token ? g_token : strdup(token);
     g_pid = getpid();
     g_on = g_token != NULL;
+    if (g_on)
+        stamp();
 }
 
 static int same(int fd)
@@ -298,18 +377,21 @@ static void relay_exec(char **argv, char **envp, int *keep, int n, int status)
     syscall(SYS_exit_group, 127);
 }
 
-static char **relay_env(const char *flags)
+static char **relay_env(const char *flags, const char *made)
 {
     size_t n = 0, k = 0;
     while (environ && environ[n])
         n++;
-    char **envp = malloc((n + 2) * sizeof *envp);
+    char **envp = malloc((n + 3) * sizeof *envp);
     if (!envp)
         return NULL;
     for (size_t i = 0; i < n; i++)
-        if (strncmp(environ[i], "MAKEFLAGS=", 10) && strncmp(environ[i], "MFLAGS=", 7))
+        if (strncmp(environ[i], "MAKEFLAGS=", 10) && strncmp(environ[i], "MFLAGS=", 7) &&
+            strncmp(environ[i], "BGA_JSGATE_MAKE=", 16)) /* an ancestor's make is not ours */
             envp[k++] = environ[i];
     envp[k++] = (char *)flags;
+    if (*made)
+        envp[k++] = (char *)made;
     envp[k] = NULL;
     return envp;
 }
@@ -318,7 +400,7 @@ static char **relay_env(const char *flags)
 static int spawn(int w)
 {
     int sv[2] = {-1, -1}, done[2] = {-1, -1}, st[2] = {-1, -1}, status = 0, err = 0;
-    char spec[32], ctl[16], dn[16], flags[64];
+    char spec[32], ctl[16], dn[16], flags[64], made[sizeof g_make + 32] = "";
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) || r_pipe2(done, O_CLOEXEC) || r_pipe2(st, O_CLOEXEC))
         goto fail;
     sv[0] = high(sv[0]); /* both of make's ends move before the relay exists, so a failure leaves none behind */
@@ -330,7 +412,11 @@ static int spawn(int w)
     snprintf(dn, sizeof dn, "%d", done[1]);
     snprintf(flags, sizeof flags, "MAKEFLAGS= --jobserver-auth=%d,%d", g_par, g_par);
     char *argv[] = {g_token, "relay", "--attach", spec, "--ctl", ctl, "--done", dn, NULL};
-    char **envp = relay_env(flags);
+    if (*g_make && g_r >= 0) /* a pipe: the word make hands its children */
+        snprintf(made, sizeof made, "%s:%d,%d", g_make, g_r, w);
+    else if (*g_make)
+        snprintf(made, sizeof made, "%s", g_make);
+    char **envp = relay_env(flags, made);
     int keep[] = {w, g_par, sv[1], done[1], st[1]};
     sort_fds(keep, 5);
     if (!envp)

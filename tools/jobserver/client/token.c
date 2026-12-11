@@ -68,6 +68,7 @@ static char g_pidns[256];
 static char g_subpool[64]; /* UX-1543: a relay's rows name its child pipe, `dev:ino`, and its width */
 static char g_fifo[64];    /* UX-1721: the FIFO its vault reads, `dev:ino`, named on each acquire and release row */
 static long g_width;
+static const char *g_make; /* UX-1856: the `attached` row's make, `pid:start:t[:r,w]` as the gate measured it */
 static long g_want = -1; /* UX-1517: the next `acquire` row's demand, and its wait: */
 static int64_t g_wait_ns; /* 64 bits where `long` is 32 (i686, armv7l): 2.15 s of ns wraps it */
 
@@ -182,6 +183,11 @@ static int ledger_row(const char *kind, long tokens)
     if (*g_fifo && (strcmp(kind, "acquire") == 0 || strcmp(kind, "release") == 0)) {
         put(row, &n, ",\"fifo\":\"");
         put(row, &n, g_fifo);
+        put(row, &n, "\"");
+    }
+    if (g_make && strcmp(kind, "attached") == 0) {
+        put(row, &n, ",\"make\":\"");
+        put(row, &n, g_make);
         put(row, &n, "\"");
     }
     put(row, &n, ",\"element\":\"");
@@ -1016,6 +1022,7 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
         say("bga: %s: --ctl or --done is the vault\n", g_tool); /* a ctl read off the vault eats its tokens */
         return 2;
     }
+    const char *ledger = g_ledger; /* UX-1856: the `attached` row moves no token, so a copy's relay names its make too */
     if (r.vault >= 0)
         book_injected_only(&id);
     if (ar >= 0) /* make's read-to-EOF ends only when no copy of its write end is left here */
@@ -1063,6 +1070,12 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     if (short_by)
         say("bga: %s: the attached pool took %ld of %ld refill bytes\n", g_tool, r.width - 1 - short_by, r.width - 1);
     close(r.own);
+    const char *made = getenv("BGA_JSGATE_MAKE"); /* UX-1856: a vault fed this pool, so the gate's make is inside */
+    if (r.vault >= 0 && made && *made && strlen(made) < 64 && strspn(made, "0123456789:,") == strlen(made)) {
+        g_make = made;
+        g_ledger = ledger; /* J5 for a nested mint; J2/S1 hold: every token row above stayed off a copy's ledger */
+        ledger_row("attached", 0); /* refused: silent, and the make reads as an escape */
+    }
     if (done >= 0)
         close((int)done);
     sig = sig ? sig : pending(catch);

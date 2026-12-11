@@ -260,7 +260,8 @@ def compile_token(build_dir: str) -> str:
 
 
 def compile_jsgate(build_dir: str) -> str:
-    """UX-1854: the gate a minted make's pool is fed through, a preload built like the hook; not loaded until UX-1856."""
+    """UX-1854: the gate a minted make's pool is fed through, a preload built like the hook; UX-1856: the shim loads it
+    when the bind holds it."""
     jsgate_so = os.path.join(build_dir, "jsgate.so")
     prebuilt = native_prebuilt.find("jsgate.so")
     if prebuilt is not None:
@@ -1929,8 +1930,8 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
 def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None) -> Optional[dict]:
     """UX-1542: `{element: [escape, ...]}` (`pool_escapes`), or None when no START carried `jsauth=`.
 
-    UX-1543: a relay's pipe, named by its ledger rows, is inside the pool."""
-    fold = pool_escapes.Fold(pool_escapes.relay_subpools(iter_jsonl_rows(ledger_path)), pool_escapes.SLACK)
+    UX-1543, UX-1856: a relay's pipe, named by its ledger rows, is inside the pool below the image they name."""
+    fold = pool_escapes.Fold(pool_escapes.relay_bindings(iter_jsonl_rows(ledger_path)), pool_escapes.SLACK)
     try:
         with _open_maybe_gzipped(raw_log_path) as handle:
             for line in handle:
@@ -1951,7 +1952,8 @@ def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None)
                 except (KeyError, ValueError):
                     continue
                 if event == "START":
-                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing))
+                    start = _start_word(fields).get("start")
+                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing, start), inv=invocation)
                 else:
                     cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
                     fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)))
@@ -3169,6 +3171,11 @@ def run_traced_build(
             # capped at this pool's own ceiling (its widest possible
             # ask, whatever the dynamic pool does to it afterwards).
             compile_token(bind_dir)  # UX-1512: the wrappers exec it from the bind, as `BGA_TOKEN`
+            jsgate = env.pop("BST_TRACE_JSGATE", None)  # UX-1856: the tracer's own switch; bst never sees it
+            if jsgate not in (None, "off"):
+                raise TraceError(f"BST_TRACE_JSGATE={jsgate!r}: unset builds the gate, `off` skips it")
+            if jsgate is None:
+                compile_jsgate(bind_dir)
             env["BST_TRACE_WRAPPER_DIR"] = JOBSERVER_WRAPPERS_DIR
             env["BST_TRACE_WRAPPER_CAP"] = str(jobserver)
             # UX-1543: a controller writes the gate; with none (`fixed`) no gate is named and a relay borrows on idle alone.
@@ -3289,6 +3296,7 @@ def run_traced_build(
             env.pop("BST_TRACE_WRAPPER_DIR", None)
             env.pop("BST_TRACE_WRAPPER_CAP", None)
             env.pop("BST_TRACE_JOBSERVER_GATE", None)
+            env.pop("BST_TRACE_JSGATE", None)
             env.pop("BST_TRACE_LTO_CAP", None)
             env.pop("BST_TRACE_WRAPPER_DIR_OVERRIDE", None)
             env.pop("BST_TRACE_WRAPPER_MODE", None)

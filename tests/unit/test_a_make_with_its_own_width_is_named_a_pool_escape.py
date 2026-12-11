@@ -8,17 +8,19 @@ handed no auth at all. 4.2.1 keeps a Makefile's `-j4` in the pool (4.01 s for fo
 token), so it names no Makefile case. The classifier's arithmetic is held on a synthetic fold.
 """
 
+import json
 import os
 import shutil
 import subprocess
 
 import pytest
+import token_fault
 
 from bga import findings
 from tests import jobserver_peak
 from tools import bst_native_build_tracer as tracer
 from tools import compat_clients, nix_store_fetch
-from tools.native_trace import pool_escapes
+from tools.native_trace import bwrap_shim, pool_escapes, prebuilt
 
 pytestmark = [
     pytest.mark.timeout(240),
@@ -279,3 +281,215 @@ def test_an_unmeasured_escape_leaves_the_cpu_total_unknown():
     [found] = findings._pool_escape_finding({"jobserver_escapes": escapes})
     evidence = found["evidence"]
     assert evidence["descendant_cpu_us"] is None and evidence["descendant_cpu_unmeasured"] == 1, evidence
+
+
+# --- UX-1856: a relay's `attached` row binds its pool to one make image -----------------------------------------
+
+INV, SH = "7211", (2, 1, 1.0, "sh -c -e make", "5,5@9:100", 2000)
+
+
+def _attached(pid, start, t, subpool, word=None, inv=INV):
+    made = f"{pid}:{start}:{round(t * 1e9)}" + (f":{word}" if word else "")
+    return {
+        "event": "attached",
+        "tool": "make-relay",
+        "tokens": 0,
+        "inv": inv,
+        "subpool": subpool,
+        "width": 8,
+        "make": made,
+    }
+
+
+def _image_fold(starts, ledger, inv=INV):
+    """`starts`: `(element, pid, ppid, ts, cmd, jsauth, start)` in log order; each process ENDs 20 s on, children
+    first, unless its pid STARTs again first (an exec in place)."""
+    fold = pool_escapes.Fold(pool_escapes.relay_bindings(ledger))
+    events, born = [], {}
+    for element, pid, ppid, ts, cmd, auth, start in starts:
+        known = born.get(pid)
+        if known is not None and known[1] == ppid and ts < known[0] + 20.0:
+            events.remove((known[0] + 20.0 - pid * 1e-3, 0, pid))  # an exec: one END, after the last image
+        else:
+            known = born[pid] = [ts, ppid]
+        events += [(ts, 1, (element, pid, ppid, ts, cmd, auth, "whole", start)), (known[0] + 20.0 - pid * 1e-3, 0, pid)]
+    for ts, kind, what in sorted(events, key=lambda e: (e[0], -e[1])):
+        fold.start(INV, what, inv=inv) if kind else fold.end(INV, what, ts, 1000)
+    return {element: [(row["pid"], row["reason"]) for row in rows] for element, rows in fold.escapes().items()}
+
+
+def _sandbox(element, start, ts, cmd="make -j8", kids="fifo:/tmp/GMfifo3@43:2"):
+    """A make at pid 3 under the sandbox's `sh` (pid 2), its four children on the pool it minted."""
+    rows = [(element, *SH[:2], ts - 0.5, *SH[3:])]
+    rows += [(element, 3, 2, ts, cmd, "5,5@9:100", start)]
+    return rows + [(element, 10 + i, 3, ts + 0.1 + i, f"cc {i}", kids, start + 1 + i) for i in range(4)]
+
+
+CELLS = {
+    # a gated make: no escape; the same make with its row missing, no inv or no start: named
+    "attached": (_sandbox("a.bst", 5000, 50.0), [_attached(3, 5000, 49.99, "43:2")], {}),
+    "no row": (_sandbox("a.bst", 5000, 50.0), [], {"a.bst": [(3, "own pool")]}),
+    "no start": (
+        [(*r[:6], None) for r in _sandbox("a.bst", 5000, 50.0)],
+        [_attached(3, 5000, 49.99, "43:2")],
+        {"a.bst": [(3, "own pool")]},
+    ),
+    "row before its t": (
+        _sandbox("a.bst", 5000, 50.0),
+        [_attached(3, 5000, 50.01, "43:2")],
+        {"a.bst": [(3, "own pool")]},
+    ),
+    "start 0": (_sandbox("a.bst", 0, 50.0), [_attached(3, 0, 49.99, "43:2")], {"a.bst": [(3, "own pool")]}),
+    # a 4.4 make's pool is a fifo: a word read off a resolved child on it covers an unresolved one (no row word)
+    "fifo word": (
+        [*_sandbox("a.bst", 5000, 50.0), ("a.bst", 20, 3, 54.5, "cc x", "fifo:/tmp/GMfifo3", 6000)],
+        [_attached(3, 5000, 49.99, "43:2")],
+        {},
+    ),
+    # breaker pass 2 #16: two sandboxes under one inv, each a fresh tmpfs with GMfifo3 at 43:2; B's make ungated
+    "collision": (
+        [*_sandbox("a.bst", 5000, 50.0), *_sandbox("b.bst", 9000, 90.0, cmd="make")],
+        [_attached(3, 5000, 49.99, "43:2")],
+        {"b.bst": [(3, "own pool")]},
+    ),
+    # pass 1 #7: an ungated minter (a Makefile's -j8) above a gated make: the name never makes that make non-foreign
+    "ungated minter": (
+        [
+            ("a.bst", *SH),
+            ("a.bst", 3, 2, 2.0, "make", "5,5@9:100", 3000),
+            ("a.bst", 4, 3, 3.0, "make -j4", "7,8@9:300", 4000),
+            *[("a.bst", 10 + i, 4, 4.0 + i, f"cc {i}", "7,8@9:400", 5000 + i) for i in range(4)],
+        ],
+        [_attached(4, 4000, 2.99, "9:400")],
+        {"a.bst": [(3, "own pool")]},
+    ),
+    # pass 1 #6: the name drops the argv width only; a foreign child the row does not name still names the make
+    "fchild": (
+        _sandbox("a.bst", 5000, 50.0, kids="fifo:/tmp/other@43:9"),
+        [_attached(3, 5000, 49.99, "43:2")],
+        {"a.bst": [(3, "own pool")]},
+    ),
+    # pass 3 #23: 4.3 remakes its makefile; image 2's spawn failed, its plain recipes carry image 1's word 3,4
+    "re-exec": (
+        [
+            ("a.bst", *SH),
+            ("a.bst", 3, 2, 2.0, "make", "5,5@9:100", 3000),
+            ("a.bst", 10, 3, 3.0, "sh -c cc", "3,4", 4000),
+            ("a.bst", 3, 2, 10.0, "make", "5,5@9:100", 3000),
+            *[("a.bst", 20 + i, 3, 11.0 + i, f"sh -c cc {i}", "3,4", 5000 + i) for i in range(2)],
+        ],
+        [_attached(3, 3000, 1.99, "9:300", "3,4")],
+        {"a.bst": [(3, "own pool")]},
+    ),
+    # pass 2 #17: image 1's START lost (its child shows it ran); its row must not bind image 2, whose spawn failed
+    "lost START": (
+        [
+            ("a.bst", *SH),
+            ("a.bst", 10, 3, 3.0, "sh -c cc", "3,4", 4000),
+            ("a.bst", 3, 2, 10.0, "make", "5,5@9:100", 3000),
+            *[("a.bst", 20 + i, 3, 11.0 + i, f"sh -c cc {i}", "3,4", 5000 + i) for i in range(2)],
+        ],
+        [_attached(3, 3000, 1.99, "9:300", "3,4")],
+        {"a.bst": [(3, "own pool")]},
+    ),
+    # pass 2 #20: an ungated 4.3 mint with only plain children, under a gated make's plain recipe
+    "plain-only mint": (
+        [
+            ("a.bst", *SH),
+            ("a.bst", 3, 2, 2.0, "make -j8", "5,5@9:100", 3000),
+            ("a.bst", 4, 3, 3.0, "sh -c make", "3,4", 4000),
+            ("a.bst", 5, 4, 4.0, "make", "3,4", 4100),
+            *[("a.bst", 10 + i, 5, 5.0 + i, f"cc {i}", "6,7", 5000 + i) for i in range(2)],
+        ],
+        [_attached(3, 3000, 1.99, "9:300", "3,4")],
+        {"a.bst": [(5, "own pool")]},
+    ),
+}
+
+
+@pytest.mark.parametrize("cell", CELLS)
+def test_a_pool_is_inside_only_below_the_make_image_its_attached_row_names(cell):
+    starts, ledger, named = CELLS[cell]
+    assert _image_fold(starts, ledger) == named
+
+
+@pytest.mark.parametrize("missing", ["START", "row"])
+def test_a_row_or_a_start_with_no_inv_binds_nothing(missing):
+    starts, ledger, _ = CELLS["attached"]
+    if missing == "START":
+        assert _image_fold(starts, ledger, inv=None) == {"a.bst": [(3, "own pool")]}
+    else:
+        assert _image_fold(starts, [{**ledger[0], "inv": ""}]) == {"a.bst": [(3, "own pool")]}
+
+
+GATED = {"gnumakefile.bst": ("GNUmakefile", "{make}"), "absolute.bst": ("Makefile", "{make} -j8")}
+
+
+def _shim_preload(bind, hook, fd):
+    """`LD_PRELOAD` as the shim writes it for a make element handed pool `fd`, the bind mounted where it lies."""
+    argv = bwrap_shim.build_shim_argv(
+        "/usr/bin/bwrap", ["--dir", "/buildstream/p/e.bst", "sh"], str(bind), str(bind), hook, "t",
+        jobserver_fd=fd, project_max_jobs=4, element_kind="make", wrapper_dir="/host/wrappers",
+    )  # fmt: skip
+    return argv[argv.index("LD_PRELOAD") + 1]
+
+
+def _gated_capture(tmp_path, make, style):
+    """Each GATED case in a sandbox of its own under the shim's `LD_PRELOAD`, beside a relay and a booked vault of 3."""
+    cc, reason = prebuilt.compiler()
+    assert cc, reason
+    bind = tmp_path / "bind"
+    bind.mkdir()
+    gate, helper = str(bind / "jsgate.so"), token_fault.build_helper()
+    subprocess.run(prebuilt.jsgate_argv(cc, gate), check=True, capture_output=True)
+    hook, log, ledger = _hook(tmp_path), tmp_path / "plane2.log", tmp_path / "ledger.jsonl"
+    for index, (element, (makefile, command)) in enumerate(GATED.items()):
+        work = tmp_path / element
+        work.mkdir()
+        (work / "Makefile").write_text(RECIPES)
+        if makefile == "GNUmakefile":
+            (work / makefile).write_text("MAKEFLAGS += -j8\ninclude Makefile\n")
+        fd, auth = _pool(tmp_path, f"vault-{index}", style)
+        os.write(fd, b"++")
+        st = os.fstat(fd)
+        env = jobserver_peak.clean_env([])
+        env.update(
+            LD_PRELOAD=_shim_preload(bind, hook, fd), BST_TRACE_LOG=str(log), BST_TRACE_ELEMENT=element, BGA_TOKEN=helper,
+            BST_TRACE_INVOCATION=f"inv-{index}", BST_TRACE_JOBSERVER_LEDGER=str(ledger), MAKEFLAGS=f" --jobserver-auth={auth}",
+            BST_TRACE_JOBSERVER_POOL=f"{st.st_dev}:{st.st_ino}", BST_TRACE_JOBSERVER_AUDITED="1",
+            BGA_JSGATE_MAKE="1:2:3",  # an ancestor's: the gate strips it, so the row names this make
+        )  # fmt: skip
+        cmd = ["sh", "-c", "-e", command.format(make=make)]
+        subprocess.run(cmd, cwd=work, env=env, pass_fds=(fd,), check=True, capture_output=True, timeout=120)
+        os.close(fd)
+    rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+    return log, ledger, [row for row in rows if row["event"] == "attached"]
+
+
+def _make_starts(log):
+    """`{(inv, pid, start)}` of every make START the hook wrote."""
+    out = set()
+    for line in log.read_text().splitlines():
+        head = tracer._parse_event_head(line) if line.startswith("START ") else None
+        if head and pool_escapes.is_make(head[7], head[9]) and "start" in head[1]:
+            out.add((head[3], int(head[1]["pid"]), int(head[1]["start"])))
+    return out
+
+
+@pytest.mark.parametrize("version", ["4.4.1", "4.3"])
+def test_a_gated_make_forced_to_j8_is_inside_its_relays_pool(tmp_path, version):
+    """UX-1856: forced -j8 by a GNUmakefile and by argv, each make fed by its relay: no escape row, and one `attached`
+    row at width 8 naming that make's own START; read with no ledger, both are named again."""
+    if version == "4.3":
+        make = shutil.which("make")
+        out = subprocess.run([make or "make", "--version"], capture_output=True, text=True) if make else None
+        if out is None or "GNU Make 4.3" not in out.stdout:
+            pytest.skip("the host's make is not 4.3")
+    else:
+        make = jobserver_peak.client("make")
+    log, ledger, attached = _gated_capture(tmp_path, make, "fd" if version == "4.3" else "fifo")
+    assert tracer.read_jobserver_escapes(str(log), str(ledger)) == {}
+    assert sorted(tracer.read_jobserver_escapes(str(log))) == sorted(GATED), "the classifier ignores the rows"
+    assert sorted((row["element"], row["width"]) for row in attached) == [("absolute.bst", 8), ("gnumakefile.bst", 8)]
+    named = {(row["inv"], *map(int, row["make"].split(":")[:2])) for row in attached}
+    assert named <= _make_starts(log), (named, _make_starts(log))

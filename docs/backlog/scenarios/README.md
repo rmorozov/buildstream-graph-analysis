@@ -83,23 +83,16 @@ task file, which is the only place it ever lived twice.
 | UX-1796 | [a flush cut by exit_group leaves a truncated block](UX-1796-a-flush-cut-by-exit-group-leaves-a-truncated-block.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1798 | [a relay that never answers holds make at close](UX-1798-a-relay-that-never-answers-holds-make-at-close.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1820 | [a sandbox that cuts the ledger and its acquires count before any tail reads them leaves no witness](UX-1820-a-sandbox-that-cuts-the-ledger-and-its-count-before-any-tail-read-leaves-no-witness.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-1821 | [a zombie holder is judged alive](UX-1821-a-zombie-holder-is-judged-alive.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1822 | [a holder killed between the controller's stop audit and its final row reads live](UX-1822-a-holder-killed-between-the-stop-audit-and-the-final-row-reads-live.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1823 | [a mint while an element's tokens are owed undrained is absorbed](UX-1823-a-mint-while-tokens-are-owed-undrained-is-absorbed.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1824 | [a three-signal storm cuts the teardown's entry swap with a second thread alive](UX-1824-a-three-signal-storm-cuts-the-teardowns-entry-swap-with-a-second-thread-alive.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1825 | [a SIGHUP during the capture's teardown kills the run before its status files](UX-1825-a-sighup-during-the-captures-teardown-kills-the-run.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1827 | [a failed small copy in the capture's copy-out skips every copy after it](UX-1827-a-failed-small-copy-skips-the-copies-after-it.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-1828 | [the jobserver harness never runs a host-pid client on a proxy FIFO](UX-1828-the-harness-never-runs-a-host-pid-client-on-a-proxy.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1829 | [a held signal re-raised at a refund's exit drops its ledger row](UX-1829-a-held-signal-at-a-refunds-exit-drops-its-ledger-row.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1830 | [dev_env_check.py reds in every agent worktree because bga resolves to the main checkout](UX-1830-dev-env-check-reds-in-every-worktree.md) | guards | Low | — | 🔴 Not Started |
 | UX-1831 | [one failed ledger read books a real give-back as surplus](UX-1831-one-failed-ledger-read-books-a-real-give-back-as-surplus.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1832 | [a claim after a deferred exit refunds an untagged host holder twice](UX-1832-a-claim-after-a-deferred-exit-refunds-an-untagged-holder-twice.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1833 | [UX-1665's erased count returns to 0 once one acquire regrows the count](UX-1833-the-erased-count-returns-to-zero-once-one-acquire-regrows-it.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1834 | [one untagged key on two FIFOs is refunded twice](UX-1834-one-untagged-key-on-two-fifos-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1835 | [a stale pid map outranks the acquire row's fifo](UX-1835-a-stale-pid-map-outranks-the-rows-fifo.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1836 | [a raw-log reader that fails to start skips the copies after it](UX-1836-a-raw-log-reader-that-fails-to-start-skips-the-later-copies.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1837 | [an abandoned teardown guard re-sends a stale signal from a collection on any thread](UX-1837-an-abandoned-teardown-guard-resends-a-stale-signal-from-gc.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-1838 | [a tagged acquire that read the vault shrinks the element's proxy room](UX-1838-a-tagged-acquire-from-the-vault-shrinks-the-proxys-room.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1840 | [a wrapper's strip of leading blanks before a MAKEFLAGS name is quadratic in dash](UX-1840-a-wrappers-strip-of-leading-blanks-before-a-makeflags-name-is-quadratic-in-dash.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1841 | [a MAKEFLAGS append after a value make keeps whole is read as if make regenerated it](UX-1841-a-makeflags-append-after-a-value-make-keeps-whole-is-read-as-if-make-regenerated-it.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1842 | [bga_json in bash drops a \001 or \177 under a caller's IFS or a later locale](UX-1842-bga-json-in-bash-drops-a-001-or-177-under-a-callers-ifs-or-a-later-locale.md) | capture | Low | R4 | 🔴 Not Started |
@@ -154,12 +147,19 @@ task file, which is the only place it ever lived twice.
 | UX-2011 | [a /proc-less middle make on a plain line doubles main's overrun](UX-2011-a-proc-less-middle-make-on-a-plain-line-doubles-mains-overrun.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2012 | [a regular file on the relayed fd, with no /proc, mints tokens](UX-2012-a-regular-file-on-the-relayed-fd-with-no-proc-mints-tokens.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2013 | [a write-only pipe on the relayed fd, with no /proc, stops the build](UX-2013-a-write-only-pipe-on-the-relayed-fd-with-no-proc-stops-the-build.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2014 | [the project.conf reader raises on a conf that is not a mapping](UX-2014-the-project-conf-reader-raises-on-a-conf-that-is-not-a-mapping.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2040 | [the gate leaves make's exit count equal to its seed, past the pipe's capacity and on a failed attach](UX-2040-the-gate-leaves-makes-exit-count-equal-to-its-seed-past-the-pipes-capacity-and-on-a-failed-attach.md) | capture | High | R4 | 🔴 Not Started |
+| UX-2080 | [a tagged twin's vault hold is closed unpaid by its element's exit](UX-2080-a-tagged-twins-vault-hold-is-closed-unpaid-by-its-elements-exit.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2081 | [a late tagged row is refunded twice](UX-2081-a-late-tagged-row-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2082 | [the harness's zombie oracle is keyed by pid](UX-2082-the-harnesss-zombie-oracle-is-keyed-by-pid.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2083 | [an honest release into an exited element's proxy reads as a mint](UX-2083-an-honest-release-into-an-exited-elements-proxy-reads-as-a-mint.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2084 | [a refused `closed` row splits the readers](UX-2084-a-refused-closed-row-splits-the-readers.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2085 | [an unstamped holder's reused pid reads alive at the final read](UX-2085-an-unstamped-holders-reused-pid-reads-alive-at-the-final-read.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2086 | [an interrupt between the audit's refund and its booking refunds twice](UX-2086-an-interrupt-between-the-audits-refund-and-its-booking-refunds-twice.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2140 | [the pool withdraws only its own share of CPU pressure](UX-2140-the-pool-withdraws-only-its-own-share-of-cpu-pressure.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-2141 | [does grant order ever cost: a giant beside a wide non-critical sibling](UX-2141-does-grant-order-ever-cost-a-giant-beside-a-wide-sibling.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2142 | [the pool's own share goes to the least-slack element first](UX-2142-the-pools-own-share-goes-to-the-least-slack-element-first.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2143 | [what the memory gate does for a joined element whose peak is unsettled](UX-2143-what-the-memory-gate-does-for-an-unsettled-joined-element.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2180 | [a ledger tick carries the capacity it was read against](UX-2180-a-ledger-tick-carries-the-capacity-it-was-read-against.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1811 | [the per-invocation pipeline tax is read per capture but not fitted against the graph's closure size](UX-1811-the-per-invocation-tax-is-not-fitted-against-graph-size.md) | analysis | Low | R5, R3 | 🔴 Not Started |
 | UX-1812 | [recc beside the jobserver has no reading, so the claim that freed cores are lent elsewhere is unmeasured](UX-1812-recc-and-the-jobserver-are-not-read-together.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-1815 | [no scorer ranks the graph moves (split, decouple, prune, cutoff, weak edge, recc, detached tests) by gain over cost](UX-1815-no-scorer-ranks-graph-moves-by-gain-over-cost.md) | analysis | Low | R3, R8 | 🔴 Not Started |
@@ -191,12 +191,8 @@ task file, which is the only place it ever lived twice.
 | UX-1933 | [a relay whose ledger write hits ENOSPC drops the build to width 1 and says nothing](UX-1933-a-relays-ledger-refusal-drops-make-to-width-one-silently.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1934 | [the frozen escape classifier reads a seven-digit make width as no escape, and no twin fixture notices](UX-1934-the-frozen-escape-classifier-reads-a-wide-make-as-no-escape.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1935 | [a status dump on a nearly full disk can fail where the old write fit, and a later dump still leaves the last run's file](UX-1935-a-status-dump-on-a-full-disk-still-leaves-the-last-runs-file.md) | capture | Low | R1 | 🔴 Not Started |
-| UX-1936 | [under a cgroup cpu quota the pool's capacity comes from the quota but busy is read over the whole affinity set, so foreign load the quota never charges starves the pool to its floor](UX-1936-under-a-cgroup-cpu-quota-the-pools-capacity-is-the-quota-but-busy-is-read-over-the-affinity-set.md) | capture | Medium | R1 | 🔴 Not Started |
-| UX-1937 | [the pool's capacity is resolved once at start, while the busy set follows the live affinity](UX-1937-the-pools-capacity-is-resolved-once-at-start.md) | capture | Low | R1 | 🔴 Not Started |
-| UX-1938 | [an affinity that changes on every tick makes every busy read None, and tick() then skips the PSI withdrawals too](UX-1938-an-affinity-that-changes-every-tick-makes-every-busy-read-none-and-tick-skips-the-psi-withdrawals.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1942 | [a relay under a hard fd limit of 700 or less says plain lines run at width 1 while they run wide, and the doctor reads ready](UX-1942-a-relay-under-a-hard-fd-limit-of-700-or-less-says-width-one-while-plain-lines-run-wide.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1943 | [a status path linked to /dev/stdout makes the status dump raise where the old write went into the pipe](UX-1943-a-status-path-linked-to-dev-stdout-makes-the-dump-raise.md) | capture | Low | R1 | 🔴 Not Started |
-| UX-1944 | [the doctor reads `--max-jobs 64` but not `--max-jobs=64`](UX-1944-the-doctor-reads-max-jobs-with-a-space-but-not-with-an-equals-sign.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1950 | [a signal after bga-token's own END on a failed exec writes exit=127 where the kernel says signal](UX-1950-a-signal-after-bga-token-s-own-end-on-a-failed-exec-writes-exit-127-where-the-kernel-says-signal.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1951 | [a wrapper's zero-second --help probe now counts as a work process](UX-1951-a-wrapper-s-zero-second-help-probe-now-counts-as-a-work-process.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1952 | [a wrapped lld that leaves by _exit keeps no exit status](UX-1952-a-wrapped-lld-that-leaves-by-exit-keeps-no-exit-status.md) | capture | Low | R1, R2 | 🔴 Not Started |

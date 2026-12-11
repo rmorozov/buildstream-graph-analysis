@@ -1,8 +1,8 @@
 # UX-1938: an affinity that changes on every tick makes every busy read None, and tick() then skips the PSI withdrawals too
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's brk379b on the UX-1662 M1 fix, head 1d941329b (`/mnt/project-files/steward-breaker-2026-12-04/brk379b/REPORT.md`, finding 1; `churn.py`); a regression of #379's M1 fix, base withdrew | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's brk379b on the UX-1662 M1 fix, head 1d941329b (`/mnt/project-files/steward-breaker-2026-12-04/brk379b/REPORT.md`, finding 1; `churn.py`); a regression of #379's M1 fix, base withdrew | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_psi_withdraws_on_a_tick_with_no_busy_reading.py`
 
 ## Motivation
 
@@ -31,3 +31,40 @@ Re-baselining itself (stays, it closed M1); the hysteresis streak across a re-ba
 ## Acceptance Test
 
 `churn.py` (brk379b): affinity flipped every tick, memory PSI 90 and CPU PSI 90: the pool goes 2 to 0 as on base. Mutation: the PSI path inside the `busy_cores is not None` branch again (red).
+
+## Outcome (round 215, 2026-12-11) — 🟢 Done
+
+**Premise:** held — an affinity flipped every tick reads busy None on every tick, and PSI 90 withdraws nothing.
+
+### The gap, measured
+
+```text
+$ python3 measure.py  # scratch, the guard's scenario; run in a main ca6573be worktree, then on the branch
+UX-1938 flip every tick, cpu psi 90: pool [2, 2, 2, 2] causes ['no_sample', 'no_sample', 'no_sample', 'no_sample']
+UX-1938 flip every tick, memory psi 90: pool [2, 2, 2, 2] causes ['no_sample', 'no_sample', 'no_sample', 'no_sample']
+```
+
+The PSI check sat inside `if busy_cores is not None`, so the re-baseline on every move also switched the PSI withdrawals off.
+
+### After
+
+```text
+UX-1938 flip every tick, cpu psi 90: pool [1, 0, 0, 0] causes ['cpu_psi', 'cpu_psi', 'pool_floor', 'pool_floor']
+UX-1938 flip every tick, memory psi 90: pool [1, 0, 0, 0] causes ['memory_psi', 'memory_psi', 'pool_floor', 'pool_floor']
+```
+
+PSI over its bound withdraws on every tick; a None busy reading skips only the busy-based add, hold and withdraw.
+
+### Mutations verified red and reverted (1)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the PSI test back inside `busy_cores is not None` | both axes, 2 of 2 |
+
+### Deviation from the Required Fix
+
+None.
+
+```text
+touching selector (282 files) at ca6573be: 7530 passed, 79 skipped; 13 red only before `dev_records.py fetch`, 100/100 after
+```

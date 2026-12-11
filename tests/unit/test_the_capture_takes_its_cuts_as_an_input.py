@@ -37,7 +37,7 @@ def test_cuts_is_a_dispatch_input():
 
 
 def test_the_inputs_stay_within_the_limit():
-    assert len(_inputs()) == 9
+    assert len(_inputs()) == 10  # UX-1858's `gate` is the tenth, the dispatch form's cap
 
 
 def test_the_step_hardcodes_no_cut():

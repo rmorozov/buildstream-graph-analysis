@@ -468,6 +468,13 @@ Cold reads 0 hits and one miss per unit; warm reads those misses as hits.
 `RECC_CACHE_UPLOAD_LOCAL_BUILD` is read by presence (`'0'` still uploads);
 dropping it, or `action-cache-enable-update`, makes the warm hits 0.
 
+## 20-forced-width
+
+Three elements that each force `-j8` by a spelling of their own (a Makefile's `MAKEFLAGS +=`, `--eval=MAKEFLAGS+=-j8`,
+`'MAKEFLAGS=-j$(N)' N=8`), 64 CPU-bound jobs apiece, built under a pool of `nproc/2` with the jobserver's gate on and
+off (`UX-1858`). `check_gate.py` reads the jobs' own peak, cores busy and the `busy_over` rows; `census.py` the pools
+a field capture minted. Needs the sysroot `../stage_cpp_toolchain.sh` stages; `README.md` there has the rest.
+
 ## Shared setup
 
 `01-resource-contention`, `02-deep-chain-mixed-kinds`, and

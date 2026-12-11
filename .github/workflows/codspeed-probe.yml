@@ -5,7 +5,7 @@
 # `overhead` (none/capture/trace/spine/all x3) and UX-1132's `twogiants`/
 # `widechain`/`memgiant`/`latepeak` (examples/14-17, off against auto at the safe
 # cap) and UX-1812's `recc` (examples/19, five builds a repeat: js, recc and
-# both x cold/warm) and UX-1653's `dtlto` (tests/dtlto_arms.py). Host, width and the sandbox were probed in earlier runs of this
+# both x cold/warm), UX-1858's `gate` (examples/20, the jobserver's gate off and on) and UX-1653's `dtlto` (tests/dtlto_arms.py). Host, width and the sandbox were probed in earlier runs of this
 # file. `runner: x64` reads the same legs on the Ryzen 9950X (UX-1280); on
 # 2026-09-24 that label never started on the free plan.
 name: CodSpeed runner probe
@@ -176,6 +176,15 @@ jobs:
         if: matrix.leg == 'recc'
         shell: bash  # -eo pipefail: the reader's refusal survives the tee
         run: python3 -m tools.recc_arms "$RUNNER_TEMP/arms" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Read the gate arms
+        if: matrix.leg == 'gate'
+        shell: bash  # -eo pipefail: the check's exit survives the tee
+        run: |
+          # UX-1858: the reading, not a gate - a refusal ("no contrast") is a result here.
+          rc=0
+          python3 examples/20-forced-width/check_gate.py "$RUNNER_TEMP/arms" | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
+          echo "::notice title=gate check::exit $rc"
 
       # UX-1132: the captures themselves, so a reading outlives its notices.
       - name: Keep the arms' captures

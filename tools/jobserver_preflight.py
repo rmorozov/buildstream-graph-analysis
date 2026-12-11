@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
+from .bst_extract_run import project_conf_variables
 from .bst_native_build_tracer import (
     SPARE_FDS,
     _cmd_targets,
@@ -380,7 +381,12 @@ def host_checks(count: int, max_jobs: int, host: dict, baseline: Optional[str]) 
 
 def _max_jobs(cmd: Optional[list]) -> Optional[int]:
     opts = _bst_global_options(cmd)[0] if cmd and len(cmd) > 1 else []
-    given = opts[opts.index("--max-jobs") + 1] if "--max-jobs" in opts[:-1] else ""
+    given = ""
+    for at, opt in enumerate(opts):  # UX-1944: both of click's spellings; the last one wins, as in click
+        if opt == "--max-jobs" and at + 1 < len(opts):
+            given = opts[at + 1]
+        elif opt.startswith("--max-jobs="):
+            given = opt.partition("=")[2]
     return int(given) if given.isdigit() else None
 
 
@@ -414,6 +420,10 @@ def preflight(
     max_jobs = given or reading["host_cpus"]
     declared = _declared_jobserver_env(project_dir) if max_jobs > 1 else None
     checks = _element_checks(elements, unread, declared)
+    unreadable = project_conf_variables(project_dir)[1] if max_jobs > 1 else None
+    if unreadable:  # UX-2014: the declaration reads as absent, and the reader is told why
+        said = f"could not read project.conf, so no `bga-jobserver-env` is declared: {unreadable}"
+        checks.append(_check("jobserver-conf", WARN, said, "make project.conf a mapping with `variables:` a mapping"))
     checks += host_checks(len(elements), max_jobs, reading, baseline)
     scope = f"max-jobs {max_jobs}" + (
         " (the capture's)" if given else " (the default, host CPUs; per-element values unread)"

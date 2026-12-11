@@ -147,7 +147,6 @@ task file, which is the only place it ever lived twice.
 | UX-2011 | [a /proc-less middle make on a plain line doubles main's overrun](UX-2011-a-proc-less-middle-make-on-a-plain-line-doubles-mains-overrun.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2012 | [a regular file on the relayed fd, with no /proc, mints tokens](UX-2012-a-regular-file-on-the-relayed-fd-with-no-proc-mints-tokens.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2013 | [a write-only pipe on the relayed fd, with no /proc, stops the build](UX-2013-a-write-only-pipe-on-the-relayed-fd-with-no-proc-stops-the-build.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2014 | [the project.conf reader raises on a conf that is not a mapping](UX-2014-the-project-conf-reader-raises-on-a-conf-that-is-not-a-mapping.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2080 | [a tagged twin's vault hold is closed unpaid by its element's exit](UX-2080-a-tagged-twins-vault-hold-is-closed-unpaid-by-its-elements-exit.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2081 | [a late tagged row is refunded twice](UX-2081-a-late-tagged-row-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2082 | [the harness's zombie oracle is keyed by pid](UX-2082-the-harnesss-zombie-oracle-is-keyed-by-pid.md) | capture | Low | R4 | 🔴 Not Started |
@@ -159,6 +158,7 @@ task file, which is the only place it ever lived twice.
 | UX-2141 | [does grant order ever cost: a giant beside a wide non-critical sibling](UX-2141-does-grant-order-ever-cost-a-giant-beside-a-wide-sibling.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2142 | [the pool's own share goes to the least-slack element first](UX-2142-the-pools-own-share-goes-to-the-least-slack-element-first.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2143 | [what the memory gate does for a joined element whose peak is unsettled](UX-2143-what-the-memory-gate-does-for-an-unsettled-joined-element.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2180 | [a ledger tick carries the capacity it was read against](UX-2180-a-ledger-tick-carries-the-capacity-it-was-read-against.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1811 | [the per-invocation pipeline tax is read per capture but not fitted against the graph's closure size](UX-1811-the-per-invocation-tax-is-not-fitted-against-graph-size.md) | analysis | Low | R5, R3 | 🔴 Not Started |
 | UX-1812 | [recc beside the jobserver has no reading, so the claim that freed cores are lent elsewhere is unmeasured](UX-1812-recc-and-the-jobserver-are-not-read-together.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-1815 | [no scorer ranks the graph moves (split, decouple, prune, cutoff, weak edge, recc, detached tests) by gain over cost](UX-1815-no-scorer-ranks-graph-moves-by-gain-over-cost.md) | analysis | Low | R3, R8 | 🔴 Not Started |
@@ -190,12 +190,8 @@ task file, which is the only place it ever lived twice.
 | UX-1933 | [a relay whose ledger write hits ENOSPC drops the build to width 1 and says nothing](UX-1933-a-relays-ledger-refusal-drops-make-to-width-one-silently.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1934 | [the frozen escape classifier reads a seven-digit make width as no escape, and no twin fixture notices](UX-1934-the-frozen-escape-classifier-reads-a-wide-make-as-no-escape.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1935 | [a status dump on a nearly full disk can fail where the old write fit, and a later dump still leaves the last run's file](UX-1935-a-status-dump-on-a-full-disk-still-leaves-the-last-runs-file.md) | capture | Low | R1 | 🔴 Not Started |
-| UX-1936 | [under a cgroup cpu quota the pool's capacity comes from the quota but busy is read over the whole affinity set, so foreign load the quota never charges starves the pool to its floor](UX-1936-under-a-cgroup-cpu-quota-the-pools-capacity-is-the-quota-but-busy-is-read-over-the-affinity-set.md) | capture | Medium | R1 | 🔴 Not Started |
-| UX-1937 | [the pool's capacity is resolved once at start, while the busy set follows the live affinity](UX-1937-the-pools-capacity-is-resolved-once-at-start.md) | capture | Low | R1 | 🔴 Not Started |
-| UX-1938 | [an affinity that changes on every tick makes every busy read None, and tick() then skips the PSI withdrawals too](UX-1938-an-affinity-that-changes-every-tick-makes-every-busy-read-none-and-tick-skips-the-psi-withdrawals.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1942 | [a relay under a hard fd limit of 700 or less says plain lines run at width 1 while they run wide, and the doctor reads ready](UX-1942-a-relay-under-a-hard-fd-limit-of-700-or-less-says-width-one-while-plain-lines-run-wide.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1943 | [a status path linked to /dev/stdout makes the status dump raise where the old write went into the pipe](UX-1943-a-status-path-linked-to-dev-stdout-makes-the-dump-raise.md) | capture | Low | R1 | 🔴 Not Started |
-| UX-1944 | [the doctor reads `--max-jobs 64` but not `--max-jobs=64`](UX-1944-the-doctor-reads-max-jobs-with-a-space-but-not-with-an-equals-sign.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1950 | [a signal after bga-token's own END on a failed exec writes exit=127 where the kernel says signal](UX-1950-a-signal-after-bga-token-s-own-end-on-a-failed-exec-writes-exit-127-where-the-kernel-says-signal.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1951 | [a wrapper's zero-second --help probe now counts as a work process](UX-1951-a-wrapper-s-zero-second-help-probe-now-counts-as-a-work-process.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1952 | [a wrapped lld that leaves by _exit keeps no exit status](UX-1952-a-wrapped-lld-that-leaves-by-exit-keeps-no-exit-status.md) | capture | Low | R1, R2 | 🔴 Not Started |

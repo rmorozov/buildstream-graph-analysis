@@ -132,6 +132,13 @@ def host() -> dict:
     }
 
 
+_HARDWARE = ("model", "cpus", "usable_cpus", "threads_per_core", "smt_active", "mem_total_kb", "cpuset", "cpu_max")
+
+
+def _hardware(host_line: Optional[dict]) -> tuple:
+    return tuple((host_line or {}).get(k) for k in _HARDWARE)
+
+
 def head() -> dict:
     sha = _sh(["git", "rev-parse", "HEAD"], cwd=REPO).stdout.strip()
     dirty = _sh(["git", "status", "--porcelain", "--untracked-files=no"], cwd=REPO).stdout.strip()
@@ -506,7 +513,11 @@ def main(argv=None, runner=None) -> int:
     if reading is None:
         return 2
     state.mkdir(parents=True, exist_ok=True)
-    reading["host"] = host()
+    now = host()
+    if reading["legs"] and _hardware(reading.get("host")) != _hardware(now):  # finished legs keep the host they ran on
+        print(f"{out} was measured on another CPU or memory set: --fresh starts over", file=sys.stderr)
+        return 2
+    reading["host"] = now
     reading["advisories"] = advisories(reading["host"])
     reading["estimate_min"] = plan(legs, reading)
     if args.plan:

@@ -142,3 +142,12 @@ def test_a_dry_run_never_resumes_into_a_measured_reading(tmp_path, monkeypatch):
     monkeypatch.setattr(o, "_refusals", lambda reading, state: [])
     again = Recorder()
     assert o.main(["--out", str(tmp_path / "reading.json")], runner=again) == 2 and again.calls == []
+
+
+def test_another_cpu_set_refuses_to_resume(tmp_path, monkeypatch):
+    _run(tmp_path, Recorder(), "--only", "subpool")
+    real = o.host()
+    monkeypatch.setattr(o, "host", lambda: {**real, "usable_cpus": [*real["usable_cpus"], 9999]})
+    again = Recorder()
+    assert o.main(["--dry-run", "--out", str(tmp_path / "reading.json")], runner=again) == 2 and again.calls == []
+    assert json.loads((tmp_path / "reading.json").read_text())["host"]["usable_cpus"] == real["usable_cpus"]

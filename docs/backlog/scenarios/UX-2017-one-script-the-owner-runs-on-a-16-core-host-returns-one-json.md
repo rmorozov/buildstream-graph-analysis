@@ -105,3 +105,6 @@ so `tokencost` measures the client's cost per token and `controller_actions` cou
 $ python3 -m pytest -q -p no:randomly tests/unit/test_the_owner_reading_resumes_and_records.py
 10 passed in 1.58s
 ```
+
+Codex on #413: a resume whose CPU or memory set differs from the one the finished legs ran on is refused
+(`--fresh starts over`), so a leg never carries another host's line.

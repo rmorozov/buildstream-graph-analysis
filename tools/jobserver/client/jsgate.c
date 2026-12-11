@@ -10,10 +10,11 @@
  * byte is one `+` on ctl. A relay that cannot start lets the seed through: make runs as with no gate.
  * Stop: make's close(w) sends a stop byte and waits for done to reach EOF; the relay has refilled the pool with
  * width-1 bytes. A relay already gone is refilled here, so make's exit count stays its seed.
- * Pair (UX-1856, UX-1799's residual): a make whose main object holds no "jobserver-style" (before 4.4) and whose own
- * argv, read whole from /proc/self/cmdline, sets no width by make 4.4.1's getopt table (bga_make_scan; doubt is a
- * width) gets MAKEFLAGS' `fifo:` auth rewritten in place to `N,N`, N its own O_RDWR description at 900 or above, the
- * one fd whose CLOEXEC is cleared; no FIFO, no fd or no room leaves it, and make stops on `fifo:` as before.
+ * Pair (UX-1856, UX-1799's residual): a make whose main object holds "GNU Make" and "jobserver-auth" but no
+ * "jobserver-style" (4.2-4.3) and whose own argv, read whole from /proc/self/cmdline, sets no width by make 4.4.1's
+ * getopt table (bga_make_scan; doubt is a width) gets MAKEFLAGS' `fifo:` auth rewritten in place to `N,N`, N its own
+ * O_RDWR description at 900 or above, the one fd whose CLOEXEC is cleared; no FIFO, no fd or no room leaves it, and
+ * make stops on `fifo:` as before. No gate fd ever takes a number the auth names: make may close it, or re-exec on it.
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
  * Name (UX-1856): the relay alone gets BGA_JSGATE_MAKE=pid:start:t[:r,w], this image as the hook's START binds it.
  */
@@ -128,12 +129,25 @@ static void ungated(void)
 }
 
 /* `fd` moved to 900 or above, O_CLOEXEC; under a soft fd limit at or below 900, to 64 below it (never below 10). */
+static int g_named[2] = {-1, -1}; /* the fds MAKEFLAGS' auth names: make may close them, so the gate never lands there */
+
+static int dup_from(int fd, int from)
+{
+    int hi = fcntl(fd, F_DUPFD_CLOEXEC, from);
+    while (hi >= 0 && (hi == g_named[0] || hi == g_named[1])) {
+        int next = fcntl(fd, F_DUPFD_CLOEXEC, hi + 1);
+        r_close(hi);
+        hi = next;
+    }
+    return hi;
+}
+
 static int high(int fd)
 {
     struct rlimit rl;
-    int hi = fd >= 0 ? fcntl(fd, F_DUPFD_CLOEXEC, FD_FLOOR) : -1;
+    int hi = fd >= 0 ? dup_from(fd, FD_FLOOR) : -1;
     if (fd >= 0 && hi < 0 && getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur <= FD_FLOOR)
-        hi = fcntl(fd, F_DUPFD_CLOEXEC, rl.rlim_cur > 74 ? (int)rl.rlim_cur - 64 : 10);
+        hi = dup_from(fd, rl.rlim_cur > 74 ? (int)rl.rlim_cur - 64 : 10);
     if (fd >= 0 && hi < 0)
         ungated();
     if (fd >= 0)
@@ -191,17 +205,19 @@ static int from_mark(void)
     return high((int)fd);
 }
 
-/* The main object (dl_iterate_phdr's first entry: a loader-run make's own image, not ld.so) read for 4.4's
- * "jobserver-style": 1 found, 0 absent, -1 unread. */
-static int style_scan(struct dl_phdr_info *info, size_t size, void *out)
+/* The main object (dl_iterate_phdr's first entry: a loader-run make's own image, not ld.so): bit 1 "GNU Make",
+ * 2 "jobserver-auth" (4.2's spelling, the pair's reader), 4 "jobserver-style" (4.4 reads `fifo:`); -1 unread. */
+static const char *const MARKS[] = {"GNU Make", "jobserver-auth", "jobserver-style"};
+
+static int image_scan(struct dl_phdr_info *info, size_t size, void *out)
 {
     (void)size;
     *(int *)out = 0;
     for (int i = 0; i < info->dlpi_phnum; i++) {
         const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
-        if (ph->p_type == PT_LOAD && (ph->p_flags & PF_R) &&
-            memmem((const void *)(info->dlpi_addr + ph->p_vaddr), ph->p_filesz, "jobserver-style", 15))
-            *(int *)out = 1;
+        for (int m = 0; m < 3 && ph->p_type == PT_LOAD && (ph->p_flags & PF_R); m++)
+            if (memmem((const void *)(info->dlpi_addr + ph->p_vaddr), ph->p_filesz, MARKS[m], strlen(MARKS[m])))
+                *(int *)out |= 1 << m;
     }
     return 1;
 }
@@ -395,16 +411,22 @@ __attribute__((constructor)) static void jsgate_init(int argc, char **argv, char
 {
     char auth[AUTH_MAX];
     const char *name = program_invocation_short_name, *token = getenv("BGA_TOKEN");
-    int style = -1;
+    int image = -1;
     (void)argv;
     (void)envp;
     resolve();
     if (!name || (strcmp(name, "make") && strcmp(name, "gmake")))
         return;
     const char *last = last_auth(getenv("MAKEFLAGS"), auth);
-    if (last && !strncmp(auth, "fifo:", 5) && (dl_iterate_phdr(style_scan, &style), style == 0) &&
+    /* only an image that is GNU make 4.2-4.3 by its own strings: anything else may never parse the pair */
+    if (last && !strncmp(auth, "fifo:", 5) && (dl_iterate_phdr(image_scan, &image), image == 3) &&
         !may_set_width(argc))
         to_pair(auth);
+    char now[AUTH_MAX], *comma = last_auth(getenv("MAKEFLAGS"), now) ? strchr(now, ',') : NULL;
+    if (comma) {
+        g_named[0] = fd_word(now, comma);
+        g_named[1] = fd_word(comma + 1, comma + strlen(comma));
+    }
     if (!token || !*token)
         return;
     g_par = from_mark(); /* make re-exec'd itself: its old auth may name the pool it closed */

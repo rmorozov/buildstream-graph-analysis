@@ -479,6 +479,17 @@ Tried without a finding:
   boottime correction, and `bga-token` runs in that pid, so its rows bind the wrapper's START.
 - Reordered log lines: for one pid they land in order (O_APPEND, written before fork or exec).
 
+### Code pass 1 answered (track B, jsgate.c)
+
+- High (remade makefile, host 4.3 by absolute path, `MAKEFLAGS += -j8`, a vault of 3: rc 0, peak 8): restores J2 and
+  J5, the gate's vault its own description. 4.3 closed the pair's 900 on its reset and re-exec'd with `900,900` in
+  MAKEFLAGS, and image 2's `from_mark` landed the vault on 900, where make parsed and closed it. No gate fd now takes
+  a number MAKEFLAGS' auth names (`dup_from`). The breaker's `repro_remade.py` with this tree's gate gives rc 0, peak 4
+  and two `attached` rows. Cell: `test_a_remade_makefile_under_a_forced_width_stays_inside_the_pool`.
+- Low (a non-GNU binary named make, or make 4.1, rewritten and holding the vault at 900 in its child): restores J3.
+  The pair is written only into an image holding "GNU Make" and "jobserver-auth" and no "jobserver-style"; any other
+  image keeps `fifo:`. Cells: the stand-in's `not GNU` and `make 4.1`.
+
 ## Required Fix
 
 The shim's `LD_PRELOAD` becomes `hook.so jsgate.so` under `--jobserver` only. `pool_escapes.py` reads a pool named by

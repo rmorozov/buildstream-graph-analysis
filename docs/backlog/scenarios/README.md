@@ -87,7 +87,6 @@ task file, which is the only place it ever lived twice.
 | UX-1824 | [a three-signal storm cuts the teardown's entry swap with a second thread alive](UX-1824-a-three-signal-storm-cuts-the-teardowns-entry-swap-with-a-second-thread-alive.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1825 | [a SIGHUP during the capture's teardown kills the run before its status files](UX-1825-a-sighup-during-the-captures-teardown-kills-the-run.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1827 | [a failed small copy in the capture's copy-out skips every copy after it](UX-1827-a-failed-small-copy-skips-the-copies-after-it.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-1828 | [the jobserver harness never runs a host-pid client on a proxy FIFO](UX-1828-the-harness-never-runs-a-host-pid-client-on-a-proxy.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1829 | [a held signal re-raised at a refund's exit drops its ledger row](UX-1829-a-held-signal-at-a-refunds-exit-drops-its-ledger-row.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-1830 | [dev_env_check.py reds in every agent worktree because bga resolves to the main checkout](UX-1830-dev-env-check-reds-in-every-worktree.md) | guards | Low | — | 🔴 Not Started |
 | UX-1831 | [one failed ledger read books a real give-back as surplus](UX-1831-one-failed-ledger-read-books-a-real-give-back-as-surplus.md) | capture | Medium | R4 | 🔴 Not Started |

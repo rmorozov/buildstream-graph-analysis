@@ -1414,7 +1414,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 213 | verifier | sonnet-5-5 | Verify UX-1858 (sonnet) | 313k | 46 | 49.1 m | $1.38 | ended |  |
 | 213 | implementer | opus-5-5 | Implement UX-1856 track B | 706k | 101 | 194.2 m | $7.88 | ended |  |
 | 213 | implementer | opus-5-5 | Implement UX-1910 then UX-1911 | 1384k | 194 | 205.7 m | $19.52 | ended |  |
-| 213 | closer | haiku-5-5 | Close round 213 | 133k | 69 | 5.7 m | $0.27 | ended |  |
+| 213 | closer | haiku-5-5 | Close round 213 | 762k | 135 | 56.2 m | $1.38 | ended |  |
 | 213 | integrator | sonnet-5-5 | Integrate UX-1856 tracks A and B | 96k | 21 | 30.7 m | $0.35 | ended |  |
 | 213 | verifier | sonnet-5-5 | Verify UX-1859 track B | 331k | 96 | 66.7 m | $2.50 | ended |  |
 | 213 | integrator | opus-5-5 | Integrate 1859A into round | 62k | 28 | 20.2 m | $0.59 | ended |  |

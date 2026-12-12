@@ -458,7 +458,7 @@ A stopped relay gives a token home per copy back; the rest at its lifeline `L`, 
 | `relay_main`'s tail in the foreground | the daemon cell: 21 s |
 | the holder's acquire before `relay_main`'s release | a kill in the window: vault 6, a mint |
 | the holder acquiring on EOF without `g` | relay_main killed before its release: a mint |
-| the holder keeping `relay_main`'s stdio | the `| cat` cell: 21 s |
+| the holder keeping `relay_main`'s stdio | the `\| cat` cell: 21 s |
 | the holder's rows without start | a reused pid holds the holder alive |
 
 ### Deviation from the Required Fix

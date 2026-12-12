@@ -355,9 +355,25 @@ def _base_model(raw):
     return re.sub(r"-\d{8}$", "", raw)
 
 
+#: UX-2053: the harness's own error response (a rate limit, a failed call) names
+#: this model and bills nothing, so it is free only while its usage is all zero.
+SYNTHETIC = "<synthetic>"
+
+
+def _billed(value):
+    """True when a usage block carries a nonzero number or any list entry."""
+    if isinstance(value, dict):
+        return any(_billed(item) for item in value.values())
+    if isinstance(value, list):
+        return bool(value)
+    return isinstance(value, (int, float)) and value != 0
+
+
 def price(usage, model):
     """One response's dollars, or `None` for a model with no row in `PRICES`."""
     base = _base_model(model)
+    if base == SYNTHETIC:
+        return None if _billed(usage) else 0.0
     if base not in PRICES:
         return None
     rates = PRICES[base]
@@ -475,28 +491,8 @@ def ledger_row(path, round_, task, outcome, friction):
 LEDGER = pathlib.Path(__file__).resolve().parents[1] / "docs/audits/agent-runs.md"
 
 _TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
-_UNITS = (
-    "zero",
-    "one",
-    "two",
-    "three",
-    "four",
-    "five",
-    "six",
-    "seven",
-    "eight",
-    "nine",
-    "ten",
-    "eleven",
-    "twelve",
-    "thirteen",
-    "fourteen",
-    "fifteen",
-    "sixteen",
-    "seventeen",
-    "eighteen",
-    "nineteen",
-)
+_UNITS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+_UNITS += ("ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
 
 
 def count_word(n):

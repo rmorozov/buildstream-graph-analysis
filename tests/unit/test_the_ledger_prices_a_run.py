@@ -49,6 +49,30 @@ class TestAResponseIsPricedAtItsModel:
     def test_an_unpriced_model_is_unknown_not_zero(self):
         assert dev_track_cost.price(_usage(fresh=1000), "claude-unknown-9") is None
 
+    def test_a_synthetic_response_is_free_only_while_it_bills_nothing(self):
+        # UX-2053: the harness's failed-call response names `<synthetic>` and carries zero usage.
+        assert dev_track_cost.price(_usage(), "<synthetic>") == 0.0
+        assert dev_track_cost.price(_usage(fresh=1), "<synthetic>") is None
+        assert dev_track_cost.price(_usage(), "claude-unknown-9") is None
+
+    def test_a_transcript_mixing_a_synthetic_response_sums(self, tmp_path):
+        import json
+
+        priced = _usage(read=10**6, out=10**5)
+        rows = [("claude-sonnet-5-5", priced), ("<synthetic>", _usage()), ("claude-sonnet-5-5", priced)]
+        path = tmp_path / "t.jsonl"
+        records = [
+            {
+                "type": "assistant",
+                "timestamp": f"2026-12-12T00:0{i}:00Z",
+                "message": {"id": f"m{i}", "model": model, "content": [], "usage": usage},
+            }
+            for i, (model, usage) in enumerate(rows)
+        ]
+        path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+        dollars = dev_track_cost.cost_of(str(path))
+        assert dollars is not None and round(dollars, 6) == 2.2
+
 
 class TestHaikusLongPromptCard:
     def test_a_prompt_at_100k_is_the_short_card(self):

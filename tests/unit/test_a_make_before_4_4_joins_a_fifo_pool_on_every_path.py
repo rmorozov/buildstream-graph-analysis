@@ -14,12 +14,13 @@ compiled stand-in prints what the scan decided where make would refuse the word 
 
 UX-2054: `[4.3]` is upstream's (`MAKE_43`), whose parsed auth stays inheritable. No plain line, before or after a `+`
 one, holds the pair below a `+$(MAKE)`, a `+$(MAKE) -j2`, a remade makefile or a `$(shell)`; a 4.2.1 sub-make whose argv
-is past the read still hands its own `+` child the pair. A stale `5,5` naming a log under a width keeps it; a 4.3
+is past the read still hands its own `+` child the pair. A stale `5,5` naming a log, or a pipe to one, under a width keeps it; a 4.3
 stand-in reads FD_CLOEXEC on a named 900, never on a named 1."""
 
 import os
 import pathlib
 import subprocess
+import time
 
 import pytest
 
@@ -403,13 +404,19 @@ def test_no_plain_line_below_a_4_3_or_4_2_1_holds_the_pair(tmp_path, helper, gat
     assert all(h == [] for h in held.values()), f"a plain line holds the pair: {held}"
 
 
-def test_a_stale_auth_naming_a_log_fd_keeps_it_under_a_width(tmp_path, helper, gate):  # noqa: F811
-    """Breaker P2-1: `5,5` naming the caller's log, not a FIFO, is never marked: the recipe still writes it."""
+#: how fd 5 reaches make: a log file, or a pipe to one (one end, write-only, R == W: never a pool)
+STALE = {"file": "exec 5>>log.{v}", "pipe": "exec 5> >(cat >>log.{v})"}
+
+
+@pytest.mark.parametrize("kind", sorted(STALE))
+def test_a_stale_auth_naming_a_log_fd_keeps_it_under_a_width(tmp_path, helper, gate, kind):  # noqa: F811
+    """Breaker P2-1 and verifier HOLD-1: `5,5` naming the caller's log, a file or one pipe end, is never marked."""
     (tmp_path / "M").write_text("all: ; @echo logged >&5 && echo ok\n")
     env = dict(_gated(tmp_path, helper, gate), MAKEFLAGS=" --jobserver-auth=5,5")
+    env.pop("BGA_TOKEN")  # the mark is set before the token check; a relay would read the log pipe as a vault
     rcs = {  # fd 5 opened in make's own shell: this process's 5 may be pytest's
         v: subprocess.run(
-            ["sh", "-c", 'exec 5>>log; exec "$@"', "sh", ABSOLUTE[v](), "-s", "-j2", "-f", "M"],
+            ["bash", "-c", STALE[kind].format(v=v) + '; exec "$@"', "sh", ABSOLUTE[v](), "-s", "-j2", "-f", "M"],
             cwd=tmp_path,
             env=env,
             capture_output=True,
@@ -421,18 +428,24 @@ def test_a_stale_auth_naming_a_log_fd_keeps_it_under_a_width(tmp_path, helper, g
     assert {v: p.returncode for v, p in rcs.items()} == dict.fromkeys(ABSOLUTE, 0), {
         v: p.stderr for v, p in rcs.items()
     }
-    assert (tmp_path / "log").read_text() == "logged\n" * len(ABSOLUTE)
+    logs, end = [tmp_path / f"log.{v}" for v in ABSOLUTE], time.monotonic() + 10
+    while (
+        not all(f.exists() and f.read_text() == "logged\n" for f in logs) and time.monotonic() < end
+    ):  # the pipe's cat drains after make
+        time.sleep(0.05)
+    assert [f.read_text() for f in logs] == ["logged\n"] * len(logs)
 
 
 @pytest.mark.parametrize("n, want", [(900, 1), (1, 0)])
 def test_a_4_3_stand_in_marks_a_named_fd_noinherit_only_above_2(tmp_path, helper, gate, n, want):  # noqa: F811
-    """A numeric auth `N,N` on one FIFO (fd 1 is the capture pipe): a 4.3 by its strings reads FD_CLOEXEC on N > 2."""
+    """A numeric auth `N,N` on one O_RDWR FIFO (fd 1 the vault's own): a 4.3 by its strings reads FD_CLOEXEC on N > 2;
+    it says so on stderr."""
     cc, reason = prebuilt.compiler()
     assert cc, reason
     (tmp_path / "s.c").write_text(
         "#include <fcntl.h>\n#include <stdio.h>\n"
         'const char *volatile id = "GNU Make jobserver-auth .EXTRA_PREREQS";\n'
-        f'int main(void){{printf("%s|%d\\n", id, fcntl({n}, F_GETFD));}}\n'
+        f'int main(void){{fprintf(stderr, "%s|%d\\n", id, fcntl({n}, F_GETFD));}}\n'
     )
     built = subprocess.run([*cc, "-o", tmp_path / "make", tmp_path / "s.c"], capture_output=True, text=True)
     assert built.returncode == 0, built.stderr
@@ -442,7 +455,8 @@ def test_a_4_3_stand_in_marks_a_named_fd_noinherit_only_above_2(tmp_path, helper
             os.dup2(fd, n)
         env = dict(_gated(tmp_path, helper, gate), MAKEFLAGS=f" --jobserver-auth={n},{n}")
         cmd = [tmp_path / "make", "x"]
-        out = subprocess.run(cmd, env=env, capture_output=True, text=True, pass_fds=(n,) if n > 2 else ()).stdout
+        kw = {"pass_fds": (n,)} if n > 2 else {"stdout": fd}
+        out = subprocess.run(cmd, env=env, stderr=subprocess.PIPE, text=True, **kw).stderr
     finally:
         if n > 2:
             os.close(n)

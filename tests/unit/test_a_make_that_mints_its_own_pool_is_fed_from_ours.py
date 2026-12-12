@@ -661,10 +661,9 @@ def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, 
         longs = [p.read_text() for p in work.glob("*.long")]
     extra = {name: sorted(set(fds[True][name]) - set(seen)) for name, seen in fds[False].items()}
     assert len({tuple(e) for e in extra.values()}) == 1, f"recipes hold different extra fds: {extra}"
+    leaked = {name: e for name, e in extra.items() if len(e) != 1}
+    assert not leaked, f"a gated make's recipes hold fds plain's do not, not L alone: {leaked}"
     (life,) = next(iter(extra.values()))
-    assert all(set(seen) - {life} <= set(fds[False][name]) for name, seen in fds[True].items()), (
-        f"a gated make's recipes hold other fds: {fds}"
-    )
     ends = {line.split("-> ")[1] for text in longs for line in text.splitlines() if f" {life} -> " in line}
     assert len(ends) == 1 and next(iter(ends)).startswith("pipe:["), f"fd {life} is not one lifeline: {ends}"
     if shape == "remade":

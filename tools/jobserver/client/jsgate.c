@@ -19,8 +19,9 @@
  * getopt table (bga_make_scan; doubt is a width) gets MAKEFLAGS' `fifo:` auth rewritten in place to `N,N`, N its own
  * O_RDWR description at 900 or above, the one fd whose CLOEXEC is cleared; no FIFO, no fd or no room leaves it, and
  * make stops on `fifo:` as before. No gate fd ever takes a number the auth names: make may close it, or re-exec on it.
- * Noinherit (UX-2054, SV 58232 by hand): then a 4.2-4.3 whose named fds are one FIFO sets FD_CLOEXEC on each above 2
- * when it is 4.3 (".EXTRA_PREREQS": its pre_child(1) re-opens them for `+` children) or its argv surely sets a width.
+ * Noinherit (UX-2054, SV 58232 by hand): then a 4.2-4.3 whose named fds are one FIFO (one O_RDWR fd when they are
+ * one number) sets FD_CLOEXEC on each above 2 when it is 4.3 (".EXTRA_PREREQS": its pre_child(1) re-opens them for
+ * `+` children) or its argv surely sets a width.
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
  * Name (UX-1856): the relay alone gets BGA_JSGATE_MAKE=pid:start:t[:r,w], this image as the hook's START binds it.
  * Probe (UX-1859): `make --bga-jsgate-probe` under BGA_JSGATE_PROBE=fd:ppid writes `g` (gated GNU make) or `n`, exits. */
@@ -518,7 +519,8 @@ static void jsgate_body(int argc)
     /* SV 58232 by hand: 4.3 re-opens a named fd for `+` children alone; under a width no make reads it */
     if (g_named[0] >= 0 && g_named[1] >= 0 && (image & 7) == 3 &&
         ((image & 8) || (width < 0 ? (width = may_set_width(argc)) : width) == 1) && !fstat(g_named[0], &a) &&
-        !fstat(g_named[1], &b) && S_ISFIFO(a.st_mode) && a.st_dev == b.st_dev && a.st_ino == b.st_ino)
+        !fstat(g_named[1], &b) && S_ISFIFO(a.st_mode) && a.st_dev == b.st_dev && a.st_ino == b.st_ino &&
+        (g_named[0] != g_named[1] || (fcntl(g_named[0], F_GETFL) & O_ACCMODE) == O_RDWR)) /* one pipe end never is */
         for (int i = 0; i < 2; i++)
             if (g_named[i] > 2)
                 fcntl(g_named[i], F_SETFD, FD_CLOEXEC);

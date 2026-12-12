@@ -88,8 +88,9 @@ Guard:     - Every [4.3] cell on the pinned upstream 4.3 ends rc 0 with held == 
            - The sub-make, re-exec and width-sub-make cells hold no named fd in any plain line.
            - The 4.2.1 `+$(MAKE)` cell has no "jobserver unavailable".
            - Stand-ins: N=900 reads 1, N=1 reads 0.
-           - (P2-1) Only named fds that are one FIFO (token.c's trust rule) are marked: a stale `5,5` naming a log
-             fd under a width ends rc 0 (t11). (P2-2) On 4.2.1 only an argv read whole that sets a width counts.
+           - (P2-1) Only named fds that are one FIFO (token.c's trust rule) are marked, and with R == W only an
+             O_RDWR one (verifier HOLD-1; a pipe end never is): a stale `5,5` naming a log file or a pipe to one
+             under a width ends rc 0 (t11). (P2-2) On 4.2.1 only an argv read whole that sets a width counts.
            - In the walk, no plain job holds the pool in any seed.
 Mutation:  - Drop the 4.3 bit (the clear stays): the [4.3] rewrite cells, the sub-make, re-exec and 900 stand-in redden.
            - Leave the gate check `image == 3`: 4.3 reads 11 and is not rewritten; the [4.3] cells end rc 2.
@@ -133,9 +134,9 @@ Question:  none
   Fixing it needs CLOEXEC by default on 4.2.1 plus an inherit step that 4.2.1 lacks: an exec interposition that
   decides which children are recursive. That is a different mechanism and a new surface, not this row's 14 lines.
   File it as its own row: "a make 4.2.1's `$(shell)` child holds the gate's pair, as it holds make's own pipe".
-- **On a 4.2.1 the gate doubts, the pair is lost below `+`.** A 4.2.1 whose argv the gate cannot read (past its
-  read, or no /proc) is read as a width and gets CLOEXEC. If it does parse the auth, its `+` children run -j1 with
-  "jobserver unavailable": width is lost, but no token is minted.
+- **On a 4.2.1 the gate doubts, the pair stays inheritable** (breaker P2-2). A 4.2.1 whose argv the gate cannot read
+  (past its read, or no /proc) is not marked: its `+` children keep the pair and its width, and a plain child that
+  4.2.1 does not mark itself keeps the base's leak. Doubt never costs width.
 - A static make loads no preload; it stays UX-1856's residual.
 - **Breaker P2-3, pre-existing: `make MAKEFLAGS=-j2` on a 4.2.1's argv.** The sub-make becomes its own -j2 master and
   its plain lines hold 900. It is UX-1856's width escape, filed at close.
@@ -242,15 +243,18 @@ subset: no fd but L that plain's lacks.
 | CLOEXEC on 4.2.1 with no width | 3: `the_rewrites_fd_reaches_a_sub_make_4_2_1_runs`, stand-in `--eval`, past-the-read 4.2.1 |
 | drop `> 2` | 1: stand-in N=1 |
 | (P2-5) block run only after to_pair | 5: `+$(MAKE)`-4.3, `+$(MAKE) -j2` both, `remade`-4.3, stand-in 900 |
-| (P2-1) drop the trust rule | 1: `a_stale_auth_naming_a_log_fd_keeps_it_under_a_width` (rc 2) |
+| (P2-1) drop the trust rule | 1: `a_stale_auth_naming_a_log_fd_keeps_it_under_a_width[file]` (rc 2) |
+| (HOLD-1) drop the R == W O_RDWR term | 1 of 162: the stale cell `[pipe]`; `> 2` still reddens only stand-in N=1 |
+| (HOLD-2) the gate dups a named fd to 950 | `recipes_and_the_relay_hold_only_their_own_fds` both: "not L alone" |
 | (P2-2) doubt read as a width | 1: past-the-read 4.2.1 ("jobserver unavailable") |
 | drop the `fcntl` call | walk: 48 failed, every 4.3 seed |
 
-Every mutation reverted from the scratch copy: 161 and 190 passed.
+Every mutation reverted from the scratch copy: 161 and 190 passed; after the review fixes the four files, 476 passed.
 
 Deviation: (1) the walk stays green under the first mutation, against the Acceptance Test: every walk make carries
 `-j8`, so the width term marks the fds whichever bit is dropped; it reddens only with the whole block gone (last row).
 (2) The walk's fd check exempts make's pipe in the 4.3 `wrap` seeds: `relay 4 --` hands its child the top 4.3's
 own pool pipe, unnamed (`--jobserver-auth=6,7`, jobs hold 3 and 5), red with and without this change - a token.c
-residual like P2-4, to file. (3) The new 4.2.1 `+$(MAKE)` cell, a plain line first, does not redden under CLOEXEC on
-4.2.1: its post_child(0) clears CLOEXEC after the plain child; the existing 4.2.1 sub-make cell holds that row.
+residual like P2-4, filed as UX-2058. (3) No mutation reddens `no_plain_line[+$(MAKE)-4.2.1]`: 4.2.1 sets CLOEXEC
+itself before each plain child (pre_child(0)) and clears it after, so its `+` child gets the pair whatever the gate
+does. The CLOEXEC-on-4.2.1 row is held by `the_rewrites_fd_reaches_a_sub_make_4_2_1_runs` and past-the-read 4.2.1.

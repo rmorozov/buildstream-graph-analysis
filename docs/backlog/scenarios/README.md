@@ -105,7 +105,6 @@ task file, which is the only place it ever lived twice.
 | UX-1849 | [a -j1 beside a MAKEFLAGS append is no pin](UX-1849-a-j1-beside-a-makeflags-append-is-no-pin.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1851 | [the make wrapper fails closed on a width it cannot prove](UX-1851-the-make-wrapper-fails-closed-on-a-width-it-cannot-prove.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1852 | [a dropped MAKEFLAGS width adds make's first-word dash before expansion](UX-1852-a-dropped-makeflags-width-adds-makes-first-word-dash-before-expansion.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-1856 | [the jobserver loads the gate, and the classifier reads an attached relay as inside the pool](UX-1856-the-jobserver-loads-the-gate-and-the-classifier-reads-an-attached-relay-as-inside-the-pool.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-1858 | [the gate's win, read as cores busy and peak](UX-1858-the-gates-win-read-as-cores-busy-and-peak.md) | capture | High | R4, R5 | 🟡 In Progress |
 | UX-1859 | [the make wrapper stops rewriting (GNU)MAKEFLAGS values](UX-1859-the-make-wrapper-stops-rewriting-makeflags-values.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1910 | [an attached relay returns its tokens while orphaned jobs still run on their copies](UX-1910-an-attached-relay-returns-its-tokens-while-orphans-run-on-copies.md) | capture | Medium | R4 | 🔴 Not Started |

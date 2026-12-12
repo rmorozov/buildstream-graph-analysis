@@ -1,6 +1,6 @@
 # UX-1856: the jobserver loads the gate, and the classifier reads an attached relay as inside the pool
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** #380 merged, UX-1853, UX-1854, UX-1855 | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** #380 merged, UX-1853, UX-1854, UX-1855 | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_the_preflight_names_each_pilot_hazard_once.py (track B; track A adds its own)
 
@@ -529,3 +529,47 @@ The `[4.3]` cell of `test_a_gated_make_forced_to_j8_is_inside_its_relays_pool` r
 not the host's make (it skipped unless that was 4.3), under a hook built with no libc and no `__isoc23_strto*` name (the
 pin's glibc 2.34 refuses a hook built here, GLIBC_2.38). Measured: `-k gated_make_forced`, 2 passed; the shim omitting
 the gate (`bwrap_shim.py:469`): 2 failed, the 4.3 cell with `FileNotFoundError: ledger.jsonl` (no relay, no row).
+
+## Outcome (round 213, 2026-12-12) — 🟢 Done
+
+**Premise:** held. The shim's LD_PRELOAD held `hook.so` alone, so `pool_escapes.py` named every minted pool an escape, including one the gate fed (Motivation).
+
+### The gap, measured
+
+Recorded in the task file's Acceptance Test, before the shim loaded the gate: with the shim omitting the gate
+(`bwrap_shim.py:469`), `-k gated_make_forced` gives 2 failed; the 4.3 cell fails with `FileNotFoundError: ledger.jsonl`
+(no relay, no row). Not re-run by the closer.
+
+### After
+
+```text
+$ python3 -m pytest tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py -q -p no:cacheprovider
+151 passed in 121.22s (0:02:01)
+$ python3 -m pytest tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py -q -p no:cacheprovider
+67 passed in 3.29s
+$ python3 -m pytest tests/unit/test_the_preflight_names_each_pilot_hazard_once.py -q -p no:cacheprovider
+66 passed, 1 skipped in 0.92s
+```
+
+With the gate loaded, a forced `-j8` make is inside its relay's pool: `test_a_make_with_its_own_width_is_named_a_pool_escape.py`
+passes 67; its assertions name no escape row. `test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py` passes 151. The preflight cell passes 66, one skipped.
+
+### Mutations (recorded by the lane, not re-run by the closer)
+
+| mutation (as the task file records it) | reddened |
+|---|---|
+| the shim omits the gate | 2 failed; the 4.3 cell: FileNotFoundError ledger.jsonl (Acceptance Test) |
+| `gated` ignores the pool id | the walk's J2 |
+| the switch not carried, or `OFF` accepted | the tracer cell |
+| a sandbox-wide subpool key | the collision cell |
+| the classifier ignores `attached` | recorded red |
+| a row written with `r.vault < 0` | recorded red |
+| a per-process name, or no ppid check between t and the START | the re-exec and lost-START cells |
+| the name suppresses `fchild` | recorded red |
+| no word check | the plain-only mint cell |
+| the exe scan | recorded red |
+
+### Deviation from the Required Fix
+
+None against the Required Fix. The residual is named, not fixed: a 4.3 make re-exec'd on a remade makefile under a forced
+`-j` is named although its relay fed it (false positive) - UX-2044. Two classifier-only routes failed (`f86057433`).

@@ -129,6 +129,39 @@ static int fd_word(const char *s, const char *end)
     return (int)v;
 }
 
+static int g_named[2] = {-1, -1}; /* the fds MAKEFLAGS' auth names: make may close them, so the gate never lands there */
+static dev_t g_adev; /* the inherited auth's FIFO, known before g_par is */
+static ino_t g_aino;
+static int g_aset;
+
+static int is_at(const struct stat *e, int fd)
+{
+    struct stat st;
+    return fd >= 0 && fstat(fd, &st) == 0 && st.st_dev == e->st_dev && st.st_ino == e->st_ino;
+}
+
+/* fd 2 is a pool, the vault, ctl, done or L, any file the gate knows: its bytes there would be tokens. */
+static int stderr_is_ours(void)
+{
+    struct stat e;
+    if (fstat(2, &e) != 0)
+        return 1;
+    if ((g_aset && e.st_dev == g_adev && e.st_ino == g_aino) || (g_cand && e.st_dev == g_dev && e.st_ino == g_ino))
+        return 1;
+    int fds[] = {g_par, g_ctl, g_done, g_life, g_r, g_w, g_named[0], g_named[1]};
+    for (size_t i = 0; i < sizeof fds / sizeof *fds; i++)
+        if (is_at(&e, fds[i]))
+            return 1;
+    return 0;
+}
+
+/* Every byte the gate writes for a human: never into a pool (UX-1859). */
+static void say(const char *line, size_t n)
+{
+    if (!stderr_is_ours())
+        r_write(2, line, n);
+}
+
 /* Said once, wherever the gate gives up after identity held. */
 static int g_pairing; /* inside to_pair: a failed high() costs the pair, not the gate */
 
@@ -140,13 +173,10 @@ static void ungated(void)
     char own[96]; /* UX-1859: past identity the gate fails closed */
     int n = snprintf(own, sizeof own, "bga: jsgate: the gate cannot start; make %d runs on its own slot\n", (int)getpid());
     if (!said[g_pairing]++)
-        (void)(g_pairing ? r_write(2, pair, sizeof pair - 1)
-               : g_on    ? r_write(2, own, (size_t)n)
-                         : r_write(2, line, sizeof line - 1));
+        g_pairing ? say(pair, sizeof pair - 1) : g_on ? say(own, (size_t)n) : say(line, sizeof line - 1);
 }
 
 /* `fd` moved to 900 or above, O_CLOEXEC; when no fd there is free, to 64 below the soft limit (never below 10). */
-static int g_named[2] = {-1, -1}; /* the fds MAKEFLAGS' auth names: make may close them, so the gate never lands there */
 
 static int dup_from(int fd, int from)
 {
@@ -193,6 +223,7 @@ static int reopen(const char *auth)
         r_close(fd);
         return -1;
     }
+    g_adev = a.st_dev, g_aino = a.st_ino, g_aset = 1;
     return high(fd);
 }
 
@@ -318,6 +349,8 @@ static void to_pair(const char *auth)
         r_close(fd);
         fd = -1;
     }
+    if (fd >= 0)
+        g_adev = st.st_dev, g_aino = st.st_ino, g_aset = 1;
     g_pairing = 1;
     fd = fd >= 0 ? high(fd) : -1;
     g_pairing = 0;
@@ -583,6 +616,11 @@ static void relay_exec(char **argv, char **envp, int *keep, int n, int done)
             sigaction(sig, &dfl, NULL);
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, NULL);
+    if (stderr_is_ours() || fcntl(2, F_GETFD) != 0) { /* its diagnostics are tokens there too; a closed 2 its next open */
+        int null = (int)syscall(SYS_openat, AT_FDCWD, "/dev/null", O_WRONLY);
+        if (null >= 0 && null != 2 && syscall(SYS_dup3, null, 2, 0) == 2 && null > 2)
+            syscall(SYS_close, null);
+    }
     keep_only(keep, n);
     syscall(SYS_execve, argv[0], argv, envp);
     char said[1 + sizeof(int)] = {'e'};
@@ -622,7 +660,7 @@ static long ms_since(const struct timespec *t0)
  * socketpair; -1 on `e`, EOF or the deadline, every spawn fd closed and no `+` ever sent. */
 static int spawn(int w)
 {
-    int sv[2] = {-1, -1}, done[2] = {-1, -1}, st[2] = {-1, -1}, life[2] = {-1, -1}, status = 0;
+    int sv[2] = {-1, -1}, done[2] = {-1, -1}, st[2] = {-1, -1}, life[2] = {-1, -1}, status = 0, aw = -1;
     char spec[32], ctl[16], dn[16], lf[16], flags[64], made[sizeof g_make + 32] = "", said = 0;
     struct timespec t0;
     clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -632,9 +670,10 @@ static int spawn(int w)
     sv[0] = high(sv[0]); /* make's ends move before the relay exists, so a failure leaves none behind */
     done[0] = high(done[0]);
     life[1] = high(life[1]);
-    if (sv[0] < 0 || done[0] < 0 || life[1] < 0)
+    aw = w > 2 ? w : dup_from(w, 3); /* the relay's fd 2 is never its pool: /dev/null takes it when make's is */
+    if (sv[0] < 0 || done[0] < 0 || life[1] < 0 || aw < 0)
         goto fail;
-    snprintf(spec, sizeof spec, "%d,%d", w, w);
+    snprintf(spec, sizeof spec, "%d,%d", aw, aw);
     snprintf(ctl, sizeof ctl, "%d", sv[1]);
     snprintf(dn, sizeof dn, "%d", done[1]);
     snprintf(flags, sizeof flags, "MAKEFLAGS= --jobserver-auth=%d,%d", g_par, g_par);
@@ -645,7 +684,7 @@ static int spawn(int w)
     else if (*g_make)
         snprintf(made, sizeof made, "%s", g_make);
     char **envp = relay_env(flags, made);
-    int keep[] = {w, g_par, sv[1], done[1], life[0]};
+    int keep[] = {aw, g_par, sv[1], done[1], life[0]};
     sort_fds(keep, 5);
     if (!envp)
         goto fail;
@@ -666,7 +705,9 @@ static int spawn(int w)
     r_close(done[1]);
     r_close(st[1]);
     r_close(life[0]);
-    sv[1] = done[1] = st[1] = life[0] = -1;
+    if (aw != w)
+        r_close(aw);
+    sv[1] = done[1] = st[1] = life[0] = aw = -1;
     if (mid < 0)
         goto fail;
     while (waitpid(mid, &status, __WALL) < 0 && errno == EINTR)
@@ -690,6 +731,8 @@ static int spawn(int w)
     g_life = life[1];
     return 0;
 fail:
+    if (aw >= 0 && aw != w)
+        r_close(aw);
     for (int i = 0; i < 2; i++) {
         if (sv[i] >= 0)
             r_close(sv[i]);
@@ -710,7 +753,7 @@ static void died(int pool)
     if (g_dead)
         return;
     g_dead = 1;
-    r_write(2, g_said_dead, (size_t)g_said_dead_n);
+    say(g_said_dead, (size_t)g_said_dead_n);
     snprintf(path, sizeof path, "/proc/self/fd/%d", pool);
     int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     while (fd >= 0 && r_read(fd, sink, sizeof sink) > 0)
@@ -871,7 +914,7 @@ static void say_unanswered(void)
     while (n > 0)
         line[len++] = digits[--n];
     memcpy(line + len, tail, sizeof tail - 1);
-    r_write(2, line, (size_t)len + sizeof tail - 1);
+    say(line, (size_t)len + sizeof tail - 1);
 }
 
 /* The relay's own progress: owed `+` sent (it made room on ctl) or ctl's backlog fell (it read). Make's pool is not

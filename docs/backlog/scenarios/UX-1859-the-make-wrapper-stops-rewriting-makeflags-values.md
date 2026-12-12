@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1858 green | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py` (track A: the `wrapped`, probe-negative, forged-variable, fail-closed, argv and gate-verb cells)
+**Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py` (track A: the `wrapped`, probe-negative, forged-variable, fail-closed, argv and gate-verb cells); `tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py` (the `fd_2` cells)
 
 ## Motivation
 
@@ -531,3 +531,5 @@ Each run restored the file from a copy. No cell reddens for `as` keeping BGA_JSG
 stray one first) or for the pending-signal re-raise (pass 4 item 6, reasoned). Probe walk sites are cells, not ptrace
 sites: a preload SIGKILLs the probe before jsgate's constructor or at its exit after `g`; EMFILE is `ulimit -n 3` on
 the `gate` call.
+
+Breaker High fixed (the gate never writes a diagnostic into a pool): every jsgate line goes through `say()`, skipped while fd 2 is the pool, vault, ctl, done, L or the auth's FIFO by (st_dev, st_ino) (not any pipe: `2>&1 | tee` is one, and a pool the gate never saw takes every program's stderr alike), and the relay execs with /dev/null on a known or CLOEXEC fd 2 and its pool off fd 2; `-k fd_2`, 9 cells; mutations: say unguarded 6/9 peak 12, relay fd 2 kept 1/9 (4.2.1; 4.3 and 4.4.1 CLOEXEC it), died() after the drain unguarded 3/9 peak 8, pool left on fd 2 3/9 vault 3.

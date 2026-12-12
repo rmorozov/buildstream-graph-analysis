@@ -51,11 +51,28 @@ def _make42(monkeypatch):
     return jobserver_peak.client("make")
 
 
-def _hook(tmp_path):
+# glibc 2.38+ headers redirect strtol to __isoc23_strtol, which the 4.3 pin's glibc 2.34 lacks: forwarded to the plain one
+C23 = """long strtol(const char *, char **, int);
+long long strtoll(const char *, char **, int);
+unsigned long long strtoull(const char *, char **, int);
+long __isoc23_strtol(const char *s, char **e, int b) { return strtol(s, e, b); }
+long long __isoc23_strtoll(const char *s, char **e, int b) { return strtoll(s, e, b); }
+unsigned long long __isoc23_strtoull(const char *s, char **e, int b) { return strtoull(s, e, b); }
+"""
+
+
+def _hook(tmp_path, neutral=False):
+    """The hook; `neutral`: linking no libc and no GLIBC_2.38 name, so the 4.3 pin's glibc 2.34 loads it."""
     cc = shutil.which("cc") or shutil.which("gcc")
     hook = tmp_path / "hook.so"
-    subprocess.run([cc, "-shared", "-fPIC", "-O2", "-o", str(hook), tracer._HOOK_C, "-ldl"], check=True)
-    return str(hook)
+    if neutral:
+        (tmp_path / "c23.c").write_text(C23)
+        argv = prebuilt.neutral_argv([cc], str(hook), "hook.c")
+        argv.insert(argv.index("-lgcc"), str(tmp_path / "c23.c"))
+    else:
+        argv = [cc, "-shared", "-fPIC", "-O2", "-o", str(hook), tracer._HOOK_C, "-ldl"]
+    subprocess.run(argv, check=True)
+    return prebuilt.preload(str(hook), neutral)
 
 
 def _pool(tmp_path, name, style):
@@ -443,7 +460,7 @@ def _shim_preload(bind, hook, fd):
     return argv[argv.index("LD_PRELOAD") + 1]
 
 
-def _gated_capture(tmp_path, make, style):
+def _gated_capture(tmp_path, make, style, neutral=False):
     """Each GATED case in a sandbox of its own under the shim's `LD_PRELOAD`, beside a relay and a booked vault of 3."""
     cc, reason = prebuilt.compiler()
     assert cc, reason
@@ -451,7 +468,7 @@ def _gated_capture(tmp_path, make, style):
     bind.mkdir()
     gate, helper = str(bind / "jsgate.so"), token_fault.build_helper()
     subprocess.run(prebuilt.jsgate_argv(cc, gate), check=True, capture_output=True)
-    hook, log, ledger = _hook(tmp_path), tmp_path / "plane2.log", tmp_path / "ledger.jsonl"
+    hook, log, ledger = _hook(tmp_path, neutral), tmp_path / "plane2.log", tmp_path / "ledger.jsonl"
     for index, (element, (makefile, command)) in enumerate(GATED.items()):
         work = tmp_path / element
         work.mkdir()
@@ -489,14 +506,10 @@ def _make_starts(log):
 def test_a_gated_make_forced_to_j8_is_inside_its_relays_pool(tmp_path, version):
     """UX-1856: forced -j8 by a GNUmakefile and by argv, each make fed by its relay: no escape row, and one `attached`
     row at width 8 naming that make's own START; read with no ledger, both are named again."""
-    if version == "4.3":
-        make = shutil.which("make")
-        out = subprocess.run([make or "make", "--version"], capture_output=True, text=True) if make else None
-        if out is None or "GNU Make 4.3" not in out.stdout:
-            pytest.skip("the host's make is not 4.3")
-    else:
-        make = jobserver_peak.client("make")
-    log, ledger, attached = _gated_capture(tmp_path, make, "fd" if version == "4.3" else "fifo")
+    make = jobserver_peak.pinned_make(jobserver_peak.MAKE_43) if version == "4.3" else jobserver_peak.client("make")
+    log, ledger, attached = _gated_capture(
+        tmp_path, make, "fd" if version == "4.3" else "fifo", neutral=version == "4.3"
+    )
     assert tracer.read_jobserver_escapes(str(log), str(ledger)) == {}
     assert sorted(tracer.read_jobserver_escapes(str(log))) == sorted(GATED), "the classifier ignores the rows"
     assert sorted((row["element"], row["width"]) for row in attached) == [("absolute.bst", 8), ("gnumakefile.bst", 8)]

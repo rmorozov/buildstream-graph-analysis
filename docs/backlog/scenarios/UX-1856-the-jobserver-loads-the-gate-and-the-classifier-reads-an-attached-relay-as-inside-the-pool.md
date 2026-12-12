@@ -524,3 +524,8 @@ The win's measurement (`UX-1858`).
 Makefile forces `-j8` shows no escape row and one relay with width 8; with `--jobserver off` the gate is absent from
 `LD_PRELOAD`. Mutations: the shim omits the gate (the escape row returns); the classifier ignores attach rows (an
 escape row with a relay present).
+
+The `[4.3]` cell of `test_a_gated_make_forced_to_j8_is_inside_its_relays_pool` runs `jobserver_peak.pinned_make(MAKE_43)`,
+not the host's make (it skipped unless that was 4.3), under a hook built with no libc and no `__isoc23_strto*` name (the
+pin's glibc 2.34 refuses a hook built here, GLIBC_2.38). Measured: `-k gated_make_forced`, 2 passed; the shim omitting
+the gate (`bwrap_shim.py:469`): 2 failed, the 4.3 cell with `FileNotFoundError: ledger.jsonl` (no relay, no row).

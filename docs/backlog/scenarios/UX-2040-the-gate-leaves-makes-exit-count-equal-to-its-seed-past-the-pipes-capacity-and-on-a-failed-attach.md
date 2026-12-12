@@ -1,6 +1,6 @@
 # UX-2040: the gate leaves make's exit count equal to its seed, past the pipe's capacity and on a failed attach
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-1926, UX-1798 | **Found by:** breaker design pass 1 on UX-1859 (H1, M7), round 213 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-1926, UX-1798 | **Found by:** breaker design pass 1 on UX-1859 (H1, M7), round 213 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_a_minted_pools_books_hold_under_every_fault.py, tests/minted_fault.py
 
@@ -227,3 +227,35 @@ The relay's mechanism (UX-1926, UX-1798).
 ## Acceptance Test
 
 The Decision's Guard, read in this container: widths 65537, 65538, 70000 and 4194304 on 4.3 and 4.4.1 end with no `INTERNAL` line, and the failed-attach cell runs at its seed.
+
+## Outcome (round 213, 2026-12-12) — 🟢 Done
+
+**Premise:** held. Make's exit count was not its seed past the pipe's capacity: `-j65538` printed `took 65536` and INTERNAL.
+
+### The gap, measured
+
+Recorded in the task file: `MAKEFLAGS=-j65538`, `-j70000`, `-j1000000` on 4.3 and 4.4.1 print `the attached pool took
+65536 of N refill bytes` and `INTERNAL: Exiting with 65537 jobserver tokens available`. Not re-run by the closer.
+
+### After
+
+```text
+$ python3 -m pytest tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -q -p no:cacheprovider
+190 passed in 266.67s (0:04:26)
+```
+
+The stop flushes every owed `+` and bounds the relay's silence; the silence clock reads the relay's own progress, never the
+pool's FIONREAD (`dac1d0cc0`). The guard file passes 190 with the walk's counted-EOF cells included.
+
+### Mutations (recorded by the lane, not re-run by the closer)
+
+| mutation (as the task file records it) | reddened |
+|---|---|
+| the counted EOF off, with the relay's width-1 refill restored | `65538`: "took 65536", INTERNAL |
+| an uncapped read-back | the direct relay test: make's seed drained |
+| `r` read lazily at stop | the refused and no-/proc cells: make at 1, INTERNAL |
+| the count read from the pool | SIGKILL after `r`: make reads 10 |
+
+### Deviation from the Required Fix
+
+None recorded. Under UX-1859's review the said=0 no-/proc cell was renamed for what it checks (`b4f240ff3`).

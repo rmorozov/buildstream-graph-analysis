@@ -1,6 +1,6 @@
 # UX-1910: an attached relay returns its tokens while orphaned jobs still run on their copies
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1854 | **Found by:** round 206's breaker, 2026-12-06 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1854 | **Found by:** round 206's breaker, 2026-12-06 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py`, `tests/unit/test_an_attached_relay_feeds_a_pool_it_did_not_make.py`, `tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py`, `tests/unit/test_a_sandbox_exit_leak_does_not_stop_the_broker.py`, `tests/unit/test_a_row_names_a_token_of_the_injected_pool.py`
 
@@ -419,3 +419,49 @@ SIGKILLed: `read-row 0|2`, `copy 0|1|2`, `SIGKILL before the attached row`, `SIG
 copies idle`, `SIGKILL inside the stop`, `nested, read-row 1`, `nested, top mid-feed`, `nested, its sub-make`, `wrap, top
 mid-feed`, `wrap, its sub-make` and `wrap at soft 761, top`: running + free <= 4 at every sample (the FIONREAD sampler),
 vault whole once the orphans exit. Mutation: send every token home at ctl EOF (red).
+
+## Outcome (round 213, 2026-12-12) — 🟢 Done
+
+**Premise:** held. An attached relay returned its tokens while orphaned jobs still ran on their copies: 5 under 4, chain 7.
+
+### The gap, measured
+
+Recorded in the task file: `relay_main` gave its tokens home at reap while orphans ran (5 under 4, chain 7). Not re-run by
+the closer.
+
+### After
+
+```text
+$ python3 -m pytest tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -q -p no:cacheprovider
+190 passed in 266.67s (0:04:26)
+$ python3 -m pytest tests/unit/test_an_attached_relay_feeds_a_pool_it_did_not_make.py -q -p no:cacheprovider
+9 passed in 5.23s
+$ python3 -m pytest tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py -q -p no:cacheprovider
+105 passed in 369.51s (0:06:09)
+$ python3 -m pytest tests/unit/test_a_sandbox_exit_leak_does_not_stop_the_broker.py -q -p no:cacheprovider
+6 passed in 0.60s
+```
+
+A stopped relay gives a token home per copy back; the rest at its lifeline `L`, which is at least 900 (`e21033400`,
+`de774a040`). The owner accepted one inherited fd on 2026-12-11 10:11Z; the attach relay runs quiet_stdio in its tail
+(`d21858660`). All four files pass.
+
+### Mutations (recorded by the lane, not re-run by the closer)
+
+| mutation (as the task file records it) | reddened |
+|---|---|
+| every token home at `ctl` EOF | the sampler reads 6-7 |
+| `relay_main` home at reap | the wrapper cell reads 5 |
+| home at POLLHUP without the per-copy reads | the "one copy back" step |
+| `L` kept CLOEXEC | POLLHUP while recipes run |
+| the tail waiting for POLLHUP at held 0 | the daemon cell lingers 3 s |
+| `relay_main`'s tail in the foreground | the daemon cell: 21 s |
+| the holder's acquire before `relay_main`'s release | a kill in the window: vault 6, a mint |
+| the holder acquiring on EOF without `g` | relay_main killed before its release: a mint |
+| the holder keeping `relay_main`'s stdio | the `| cat` cell: 21 s |
+| the holder's rows without start | a reused pid holds the holder alive |
+
+### Deviation from the Required Fix
+
+None against the Required Fix. The UX-1857 mutation "keeps its tokens on ctl EOF" stays red. The chain walk is
+timing-sensitive (UX-2052).

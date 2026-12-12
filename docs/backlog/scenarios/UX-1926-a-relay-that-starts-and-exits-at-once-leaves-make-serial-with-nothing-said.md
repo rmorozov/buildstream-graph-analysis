@@ -1,6 +1,6 @@
 # UX-1926: a relay that starts and exits at once leaves make serial, with nothing said
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker brk398 on #398 (c01a7d0d, 59b4f464; /mnt/project-files/steward-breaker-2026-12-04/brk398/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker brk398 on #398 (c01a7d0d, 59b4f464; /mnt/project-files/steward-breaker-2026-12-04/brk398/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_a_make_that_mints_its_own_pool_is_fed_from_ours.py, test_a_minted_pools_books_hold_under_every_fault.py
 
@@ -271,3 +271,43 @@ A relay that never answers (`UX-1798`) and one that returns tokens while orphans
 deadline cells (`held`, `late r`) within ANSWER_S + 0.1 (measured 1.004-1.005 s).
 Mutation: `poll(&p, 1, left)` at jsgate.c:678 made `poll(0, 0, left)`, the early-exit check removed: the 4 exit cells
 x 3 makes red (12 failed, 6 passed; first job at 1.004 s, bound 0.5).
+
+## Outcome (round 213, 2026-12-12) — 🟢 Done
+
+**Premise:** held. A relay that starts and exits at once left make serial with nothing said; an unanswered `r` ran make ungated with no line.
+
+### The gap, measured
+
+Recorded in the task file (the lane's measurement): `/bin/false` relay, peak 1 and no line; the exit cells started their
+first job within 0.5 s of the parse. Not re-run by the closer.
+
+### After
+
+```text
+$ python3 -m pytest tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py -q -p no:cacheprovider
+105 passed in 369.51s (0:06:09)
+$ python3 -m pytest tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -q -p no:cacheprovider
+190 passed in 266.67s (0:04:26)
+```
+
+The `r` answer is bounded by `ANSWER_MS`; the exit cells start within 0.5 s, the deadline cells within `ANSWER_S + 0.1`
+(recorded measurements 0.003-0.024 s and 1.004-1.005 s). Both files pass in full.
+
+### Mutations (recorded by the lane, not re-run by the closer)
+
+| mutation (as the task file records it) | reddened |
+|---|---|
+| spawn back to `st`'s EOF (`/bin/false`) | peak 1, no line |
+| `st` read unbounded | held exec: 1.5 s |
+| `attached` on every path | the 1.1 s cell: 1 row |
+| blocking sends (`-j300`) | make waits for SIGCONT |
+| no drain after a death (`-j2000`) | INTERNAL, or running + free 5 |
+| no death check | no line |
+| the exchange without the pid guard, or without the exchange | two closes of 900+ |
+| `count()` without the pid check (vfork) | a seed byte through |
+| `high()`'s old fallback test (901) | ungated |
+
+### Deviation from the Required Fix
+
+None recorded. The lane's own review fixes (a late `r` writing `attached`, an unbounded `st` read, blocking sends) are in
+the commit `673240791`.

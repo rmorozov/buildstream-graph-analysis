@@ -327,7 +327,9 @@ static int may_set_width(int argc)
             width = !e || g[0] == 'j';
             eat = !width && !eq && g[2] == 'r';
         } else if (w[0] == '-' && w[1]) {
-            size_t at = strcspn(w + 1, "jCfIoWElO");
+            size_t at = 0; /* strcspn by hand: the preloads link only what musl 1.1 exports */
+            while (w[1 + at] && !strchr("jCfIoWElO", w[1 + at]))
+                at++;
             width = w[1 + at] == 'j';
             eat = !width && w[1 + at] && strchr("CfIoWE", w[1 + at]) && !w[2 + at];
         }

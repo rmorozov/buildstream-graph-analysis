@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🟢 Done | **Depends on:** #380 merged, UX-1853, UX-1854, UX-1855 | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_the_preflight_names_each_pilot_hazard_once.py (track B; track A adds its own)
+**Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_the_preflight_names_each_pilot_hazard_once.py, tests/unit/test_a_prebuilt_preload_links_no_libc.py (track B; track A adds its own)
 
 ## Motivation
 
@@ -573,3 +573,27 @@ passes 67; its assertions name no escape row. `test_a_make_before_4_4_joins_a_fi
 
 None against the Required Fix. The residual is named, not fixed: a 4.3 make re-exec'd on a remade makefile under a forced
 `-j` is named although its relay fed it (false positive) - UX-2044. Two classifier-only routes failed (`f86057433`).
+
+### The preloads link only symbols musl 1.1 exports (PR #417's `prebuilt-portable` red)
+
+**Gap measured.** Both legs' stamps (jobs 150783207233 x86_64, 150783207401 aarch64) read `"musl": null,
+"musl_lacks": ["dl_iterate_phdr","exit","memmem","strcspn"]`, so the wheels lost `musllinux_1_1`. `nm -D` puts all
+four in `jsgate.so`: `image_scan` (dl_iterate_phdr, memmem), `may_set_width` (strcspn), UX-1859's `probe` (exit).
+
+**Per symbol, read in musl 1.1.24** (tarballs.nixos.org/sha256/1370c9a8…22a3, sha256 checked):
+
+| name | decision | evidence |
+|---|---|---|
+| `dl_iterate_phdr` | set | `ldso/dynlink.c:2240`, iterates from `head`, set to `&app` at `:1836`: first entry the main image; `include/link.h:21` has glibc's first four `dl_phdr_info` fields |
+| `memmem` | set | `src/string/memmem.c`, declared `include/string.h:93` under `_GNU_SOURCE` |
+| `exit` | set | `src/exit/exit.c`: atexit, then `__libc_exit_fini` (`dynlink.c:1372`) runs DSO destructors, so the hook's END is written; `_exit` would drop it |
+| `strcspn` | removed | a hand loop over `strchr`, already in the set |
+
+**Close measured.** `prebuilt.build()` then `neutral_fields()` on this host (glibc 2.39): before `[__isoc23_strtol,
+__isoc23_strtoll, __isoc23_strtoull, dl_iterate_phdr, exit, memmem, strcspn]`, after the three `__isoc23_*` alone,
+which main 3098c5c0c's sources give here too (hook.c's strtol under 2.38+ headers; manylinux2014's 2.17 has none).
+
+| mutation | reddened | run |
+|---|---|---|
+| `strcspn` call restored in jsgate.c | `test_the_real_preloads_link_only_names_musl_1_1_exports`: `['strcspn'] == []` | 1 failed |
+| `memmem` dropped from `MUSL_SYMBOLS` | the same: `['memmem'] == []` | 1 failed |

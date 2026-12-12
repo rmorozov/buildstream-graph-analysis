@@ -1388,6 +1388,52 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 217 | closer | haiku-5-5 | round 217 close (effort medium) | 76k | 36 | 6.3 m | $0.04 | UX-2016 moved, round document; stopped short of ledger rows | ledger needs a $ price the brief did not give |
 | 217 | session | opus-5-5 | UX-2016 design lane, UX-2140..2143 filed | 201k | 51 | 59 m | $3.78 | row closed; premise falsified | the row's premise named a mechanism nobody had measured |
 | 218 | session | opus-5-5 | UX-2017 the owner reading script (judgement) | 206k | 110 | 31 m | $6.80 | one PR; a live pairs leg ran end to end on 4 cores | the first live run refused at staging: the venv had no zstd reader |
+| 213 | verifier | opus-5-5 | Verify UX-1856 track A | 173k | 75 | 29.5 m | $3.87 | ended |  |
+| 213 | implementer | opus-5-5 | Implement UX-1926 then UX-1798 | 2853k | 193 | 279.7 m | — | ended |  |
+| 213 | implementer | opus-5-5 | Implement UX-1856 track A | 2359k | 169 | 191.3 m | $21.85 | ended |  |
+| 213 | architect | opus-5-5 | Architect relay rows in token.c | 925k | 56 | 73.2 m | $9.05 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker attacks 1859 probe design | 133k | 50 | 16.7 m | $2.96 | ended |  |
+| 213 | integrator | sonnet-5-5 | Resolve main merge into round branch | 68k | 40 | 18.3 m | $0.54 | ended |  |
+| 213 | implementer | sonnet-5-5 | Implement UX-1858 measurement | 1356k | 145 | 81.1 m | $7.32 | ended |  |
+| 213 | verifier | opus-5-5 | Verify UX-1942 | 234k | 74 | 18.1 m | $3.25 | ended |  |
+| 213 | implementer | opus-5-5 | Fix fail-closed stderr mint | 157k | 83 | 28.8 m | $3.53 | ended |  |
+| 213 | integrator | opus-5-5 | Integrate 1859B and main | 125k | 56 | 1140.3 m | — | ended |  |
+| 213 | verifier | haiku-5-5 | Blind verify UX-2040 (haiku) | 77k | 28 | 6.7 m | $0.04 | ended |  |
+| 213 | implementer | opus-5-5 | Fix stop silence clock (2040) | 79k | 42 | 18.9 m | $1.39 | ended |  |
+| 213 | implementer | opus-5-5 | UX-1859 track A hand-off | 1831k | 154 | 143 m | $17.90 | ended |  |
+| 213 | architect | opus-5-5 | Architect UX-1858 and UX-1859 | 615k | 74 | 49.3 m | $7.07 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker design pass on UX-1856 | 254k | 100 | 30.3 m | $6.92 | ended |  |
+| 213 | verifier | opus-5-5 | Verify UX-1856 track B | 127k | 47 | 14.4 m | $2.52 | ended |  |
+| 213 | architect | opus-5-5 | Amend UX-1858 Decision | 55k | 11 | 2.6 m | $0.66 | ended |  |
+| 213 | implementer | sonnet-5-5 | Close guard-audit holes | 240k | 73 | 35.1 m | $1.47 | ended |  |
+| 213 | verifier | sonnet-5-5 | Verify UX-2040 (sonnet) | 53k | 20 | 9.9 m | $0.29 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker design pass, relay rows | 431k | 160 | 67.4 m | $13.44 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker on merged UX-1856 head | 723k | 108 | 121.7 m | $9.44 | ended |  |
+| 213 | architect | opus-5-5 | Architect UX-1856 gate load | 937k | 72 | 325.5 m | — | ended |  |
+| 213 | verifier | haiku-5-5 | Blind verify UX-1859 track B | 398k | 68 | 32.9 m | $0.58 | ended |  |
+| 213 | verifier | sonnet-5-5 | Verify UX-1858 (sonnet) | 313k | 46 | 49.1 m | $1.38 | ended |  |
+| 213 | implementer | opus-5-5 | Implement UX-1856 track B | 706k | 101 | 194.2 m | $7.88 | ended |  |
+| 213 | implementer | opus-5-5 | Implement UX-1910 then UX-1911 | 1384k | 194 | 205.7 m | $19.52 | ended |  |
+| 213 | closer | haiku-5-5 | Close round 213 | 133k | 69 | 5.7 m | $0.27 | ended |  |
+| 213 | integrator | sonnet-5-5 | Integrate UX-1856 tracks A and B | 96k | 21 | 30.7 m | $0.35 | ended |  |
+| 213 | verifier | sonnet-5-5 | Verify UX-1859 track B | 331k | 96 | 66.7 m | $2.50 | ended |  |
+| 213 | integrator | opus-5-5 | Integrate 1859A into round | 62k | 28 | 20.2 m | $0.59 | ended |  |
+| 213 | implementer | sonnet-5-5 | Implement UX-2040 cells | 234k | 56 | 36.3 m | $1.48 | ended |  |
+| 213 | implementer | opus-5-5 | Implement UX-1942 | 632k | 77 | 61.4 m | $5.34 | ended |  |
+| 213 | verifier | haiku-5-5 | Blind verify UX-1858 amend | 121k | 31 | 5.7 m | $0.15 | ended |  |
+| 213 | verifier | opus-5-5 | Verify UX-1926 and UX-1798 | 276k | 49 | 25.2 m | $3.47 | ended |  |
+| 213 | verifier | haiku-5-5 | Blind verify UX-1858 (haiku) | 67k | 14 | 2.2 m | $0.02 | ended |  |
+| 213 | verifier | opus-5-5 | Verify UX-1859 track A | 745k | 99 | 1245.7 m | — | ended |  |
+| 213 | guard-auditor | sonnet-5-5 | Guard audit round 213 | 65k | 19 | 1.8 m | $0.34 | ended |  |
+| 213 | verifier | opus-5-5 | Verify UX-1910 and UX-1911 | 409k | 111 | 49.1 m | $6.81 | ended |  |
+| 213 | architect | opus-5-5 | Reshape UX-1859 hand-off proof | 98k | 21 | 7.3 m | $1.59 | ended |  |
+| 213 | verifier | sonnet-5-5 | Re-verify UX-1858 amend | 301k | 50 | 39.6 m | $1.41 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker on round 213 merged head | 333k | 60 | 58.6 m | $4.11 | ended |  |
+| 213 | triager | sonnet-5-5 | Triage 12 pre-existing failures | 19k | 6 | 3.7 m | $0.08 | ended |  |
+| 213 | integrator | opus-5-5 | Integrate track-1910 into round | 285k | 68 | 33.3 m | $2.83 | ended |  |
+| 213 | implementer | sonnet-5-5 | UX-1859 track B classifier | 2063k | 149 | 142.8 m | $9.11 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker design pass, UX-1859 | 438k | 105 | 43.6 m | $7.99 | ended |  |
+| 213 | session | opus-5-5 | lane B, round 213 (session's own) | 1435k | 326 | 1972.6 m | — | ended |  |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1400,7 +1446,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand three hundred and sixty-six rows already say: a researcher that reads a document
+What the one thousand four hundred and twelve rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -1,6 +1,6 @@
 # UX-1942: a relay under a hard fd limit of 700 or less says plain lines run at width 1 while they run wide, and the doctor reads ready
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's brk402 finding 3 on PR #402 head c388a190 (`/mnt/project-files/steward-breaker-2026-12-04/brk402/REPORT.md`, `h.py`); new in round 209 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's brk402 finding 3 on PR #402 head c388a190 (`/mnt/project-files/steward-breaker-2026-12-04/brk402/REPORT.md`, `h.py`); new in round 209 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_a_relayed_makes_plain_line_gets_the_relays_fifo.py, tests/unit/test_the_preflight_names_each_pilot_hazard_once.py
 
@@ -174,3 +174,40 @@ the plain-line escape itself (main's, UX-1932's neighbourhood).
 ## Acceptance Test
 
 `ulimit -n 700`: the relay's line names no width it does not enforce; the preflight at hard 700 and at soft 512 / hard 20000 names `jobserver-fds`. Mutation: the 701 bound removed (red).
+
+## Outcome (round 213, 2026-12-12) — 🟢 Done
+
+**Premise:** held. A relay under a hard fd limit of 700 or less said plain lines run at width 1 while they ran wide, and the doctor read ready.
+
+### The gap, measured
+
+Recorded in the task file: at `ulimit -n 700` the relay's line named a width it did not enforce; the preflight at hard 700
+and at soft 512 / hard 20000 named `jobserver-fds`. Not re-run by the closer on the pre-fix head.
+
+### After
+
+```text
+$ python3 -m pytest tests/unit/test_a_relayed_makes_plain_line_gets_the_relays_fifo.py -q -p no:cacheprovider
+19 passed in 21.59s
+$ python3 -m pytest tests/unit/test_the_preflight_names_each_pilot_hazard_once.py -q -p no:cacheprovider
+66 passed, 1 skipped in 0.92s
+```
+
+The sub-pool sits on fd 700 at every depth; the doctor reads its bound; the preflight cell reads a fresh process's fd count,
+so its order no longer matters (`e119ed800`). Both files pass.
+
+### Mutations (recorded by the lane, not re-run by the closer)
+
+| mutation (as the task file records it) | reddened |
+|---|---|
+| `dup3` back to the lowest free fd `>= 700` | depth 3 falls back at 701 |
+| `dup3` without the vault check | soft 761: 5 under 4; the recipe's log replaced |
+| the 701 bound removed | recorded red |
+| `soft` not read | recorded red |
+| the fit's lift ignored | recorded red |
+| the old "width 1" text | recorded red |
+| `700` typed | recorded red |
+
+### Deviation from the Required Fix
+
+None recorded. The doctor's silent 701 fallback with another process on fd 700 is UX-2052's, not this row's.

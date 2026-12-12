@@ -1,6 +1,6 @@
 # UX-1911: a relay stopped across its make's death gives its tokens back after the outer pool's refill
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1854 | **Found by:** round 206's breaker, 2026-12-06 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1854 | **Found by:** round 206's breaker, 2026-12-06 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py` (shapes `chain` and `chain-wrap`)
 
@@ -147,3 +147,37 @@ SIGCONT matched a process (`killed[i][2] >= 1` for each).
 Mutation: mid's kill pattern in `_timed`
 `-f mid.mk` -> `-f nomid.mk`: 6 of 13 red (the six race cells; the committed `killed[0]` check alone: 4 of 12). Mutation:
 top's pattern in `KILLS` matching nothing: the 2 `top SIGKILLed` cells red.
+
+## Outcome (round 213, 2026-12-12) — 🟢 Done
+
+**Premise:** held. A relay stopped across its make's death gave its tokens back after the outer pool's refill, and the chain through a `+` wrapper read 7.
+
+### The gap, measured
+
+Recorded in the task file: the chain through the `+` wrapper read 7; relay_main home at reap gives chain-wrap 7.
+Not re-run by the closer on the pre-fix head.
+
+### After
+
+```text
+$ python3 -m pytest tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -q -p no:cacheprovider
+190 passed in 266.67s (0:04:26)
+```
+
+The counted EOF is in force; the chain and chain-wrap cells, the race (R2 SIGSTOPped, mid SIGKILLed, R2 continued) and the
+kills all pass in the file run of 190. The `-k chain` cells are timing-sensitive (UX-2052), so this is one run, not a rate.
+
+### Mutations (recorded by the lane, not re-run by the closer)
+
+| mutation (as the task file records it) | reddened |
+|---|---|
+| the counted EOF off, with the width-1 refill restored | top: "Exiting with 10 ... should be 8" |
+| `R1` giving every token home at its stop | recorded red |
+| `relay_main` home at reap | chain-wrap reads 7 |
+| mid's kill pattern in `_timed`: `-f mid.mk` to `-f nomid.mk` | 6 of 13 red (the race cells) |
+| top's `KILLS` pattern matching nothing | the 2 `top SIGKILLed` cells red |
+
+### Deviation from the Required Fix
+
+None recorded. The counted-EOF mutation of UX-1798 covers this row's cells; the race cells assert every scheduled kill
+landed (`cdfc89e68`).

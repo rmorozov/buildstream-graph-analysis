@@ -137,6 +137,9 @@ Question:  none
 - **On a 4.2.1 the gate doubts, the pair stays inheritable** (breaker P2-2). A 4.2.1 whose argv the gate cannot read
   (past its read, or no /proc) is not marked: its `+` children keep the pair and its width, and a plain child that
   4.2.1 does not mark itself keeps the base's leak. Doubt never costs width.
+- **A stale `5,5` naming a caller's FIFO opened O_RDWR** (`5<>logfifo`) is marked and fails under a width (EBADF on
+  4.2.1/4.3): it cannot be told from a real vault, which is an O_RDWR FIFO. Declined as a residual. Two write ends of
+  one pipe (`3,4`) and the relay taking a caller's pipe as its vault are UX-2059's.
 - A static make loads no preload; it stays UX-1856's residual.
 - **Breaker P2-3, pre-existing: `make MAKEFLAGS=-j2` on a 4.2.1's argv.** The sub-make becomes its own -j2 master and
   its plain lines hold 900. It is UX-1856's width escape, filed at close.

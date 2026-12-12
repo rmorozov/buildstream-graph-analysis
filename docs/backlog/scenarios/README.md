@@ -157,6 +157,7 @@ task file, which is the only place it ever lived twice.
 | UX-2056 | [`make MAKEFLAGS=-j2` on a 4.2.1's argv makes its sub-make a -j2 master whose plain lines hold 900](UX-2056-make-makeflags-j2-on-a-4-2-1s-argv-makes-its-sub-make-a-j2-master-whose-plain-lines-hold-900.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2057 | [on 4.2 and 4.3 the relay's `fifo:/proc/self/fd/700` source reaches plain lines unnamed after the rewrite](UX-2057-on-4-2-and-4-3-the-relays-fifo-proc-self-fd-700-source-reaches-plain-lines-unnamed-after-the-rewrite.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2058 | [`bga-token relay N --` hands its child make the top make's own pipe, unnamed](UX-2058-bga-token-relay-n-hands-its-child-make-the-top-makes-own-pipe-unnamed.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2059 | [a stale auth naming a caller's pipe passes the trust rule, and its bytes become tokens](UX-2059-a-stale-auth-naming-a-callers-pipe-passes-the-trust-rule-and-its-bytes-become-tokens.md) | capture | High | R4 | 🔴 Not Started |
 | UX-2080 | [a tagged twin's vault hold is closed unpaid by its element's exit](UX-2080-a-tagged-twins-vault-hold-is-closed-unpaid-by-its-elements-exit.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2081 | [a late tagged row is refunded twice](UX-2081-a-late-tagged-row-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2082 | [the harness's zombie oracle is keyed by pid](UX-2082-the-harnesss-zombie-oracle-is-keyed-by-pid.md) | capture | Low | R4 | 🔴 Not Started |

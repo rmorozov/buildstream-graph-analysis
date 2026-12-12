@@ -1414,7 +1414,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 213 | verifier | sonnet-5-5 | Verify UX-1858 (sonnet) | 313k | 46 | 49.1 m | $1.38 | ended |  |
 | 213 | implementer | opus-5-5 | Implement UX-1856 track B | 706k | 101 | 194.2 m | $7.88 | ended |  |
 | 213 | implementer | opus-5-5 | Implement UX-1910 then UX-1911 | 1384k | 194 | 205.7 m | $19.52 | ended |  |
-| 213 | closer | haiku-5-5 | Close round 213 | 762k | 135 | 56.2 m | $1.38 | ended |  |
+| 213 | closer | haiku-5-5 | Close round 213 | 1022k | 148 | 78.5 m | $1.70 | ended |  |
 | 213 | integrator | sonnet-5-5 | Integrate UX-1856 tracks A and B | 96k | 21 | 30.7 m | $0.35 | ended |  |
 | 213 | verifier | sonnet-5-5 | Verify UX-1859 track B | 331k | 96 | 66.7 m | $2.50 | ended |  |
 | 213 | integrator | opus-5-5 | Integrate 1859A into round | 62k | 28 | 20.2 m | $0.59 | ended |  |
@@ -1433,9 +1433,11 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 213 | integrator | opus-5-5 | Integrate track-1910 into round | 285k | 68 | 33.3 m | $2.83 | ended |  |
 | 213 | implementer | sonnet-5-5 | UX-1859 track B classifier | 2063k | 149 | 142.8 m | $9.11 | ended |  |
 | 213 | breaker | opus-5-5 | Breaker design pass, UX-1859 | 438k | 105 | 43.6 m | $7.99 | ended |  |
-| 213 | session | opus-5-5 | lane B, round 213 (session's own) | 1435k | 326 | 1972.6 m | $25.43 | ended |  |
+| 213 | session | opus-5-5 | lane B, round 213 (session's own) | 1477k | 357 | 2050.1 m | $27.82 | ended |  |
 | 213 | verifier | opus-5-5 | review-fix verify: UX-2040, UX-1859, UX-1926, UX-1911, UX-1856, UX-1910 (dac1d0cc0, 1ab28c83c, ea42bd069, cdfc89e68, 269eb6164, 4e8b422e1, b4f240ff3) | 94k | 55 | 16.4 m | $1.67 | PASS |  |
 | 213 | implementer | haiku-5-5 | Price synthetic responses at zero (UX-2053) | 157k | 87 | 22 m | $0.51 | ended |  |
+| 213 | verifier | sonnet-5-5 | verify UX-2053 (sonnet) | 32k | 14 | 5.9 m | $0.16 | PASS |  |
+| 213 | general-purpose | sonnet-5-5 | architecture review 50 | 154k | 77 | 11 m | $1.53 | ended |  |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1448,7 +1450,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and fourteen rows already say: a researcher that reads a document
+What the one thousand four hundred and sixteen rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

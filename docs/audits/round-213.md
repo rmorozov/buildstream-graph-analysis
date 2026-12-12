@@ -49,26 +49,27 @@ index      derived: `dev_close_task.py --counts` (printed, not committed)
 
 ## Agents
 
-Each run is a row in `docs/audits/agent-runs.md` (`UX-1908`), 48 rows with `--agent` set to the transcript's role. Groups
-below sum those rows. The session row is `UX-2053`'s figure ($25.43); the closer row is re-derived at the time of this
-document.
+Each run is a row in `docs/audits/agent-runs.md` (`UX-1908`), 50 rows with `--agent` set to the transcript's role. Groups
+below sum those rows. The session row is the live transcript's figure ($27.82, `UX-2053` priced `<synthetic>` at $0);
+the closer row is this run's own derivation at the time it was written. The review-50 run is the general-purpose row.
 
 | role | model | runs | tokens (fresh) | cost |
 |---|---|---|---|---|
 | implementer | opus-5-5 | 8 | 10001k | $103.62 |
 | breaker | opus-5-5 | 6 | 2312k | $44.86 |
 | verifier | opus-5-5 | 7 | 2058k | $28.66 |
+| session | opus-5-5 | 1 | 1477k | $27.82 |
 | architect | opus-5-5 | 5 | 2630k | $26.60 |
-| session | opus-5-5 | 1 | 1435k | $25.43 |
 | implementer | sonnet-5-5 | 4 | 3893k | $19.38 |
-| verifier | sonnet-5-5 | 4 | 998k | $5.58 |
+| verifier | sonnet-5-5 | 5 | 1030k | $5.74 |
 | integrator | opus-5-5 | 3 | 472k | $4.89 |
+| closer | haiku-5-5 | 1 | 1022k | $1.70 |
+| general-purpose | sonnet-5-5 | 1 | 154k | $1.53 |
 | integrator | sonnet-5-5 | 2 | 164k | $0.89 |
 | verifier | haiku-5-5 | 4 | 663k | $0.79 |
 | implementer | haiku-5-5 | 1 | 157k | $0.51 |
 | guard-auditor | sonnet-5-5 | 1 | 65k | $0.34 |
-| closer | haiku-5-5 | 1 | 762k | $1.38 |
 | triager | sonnet-5-5 | 1 | 19k | $0.08 |
 
-The `UX-2053` implementer has no verifier row. The `closer` row is this run's own derivation at the time it was written.
-Outcome cells in the ledger read `ended`: the transcript closed. The commit trail above is the record of what landed.
+The `UX-2053` implementer is paired with its sonnet verifier (`verify UX-2053 (sonnet)`, PASS).
+Outcome cells in the ledger read `ended`, except the verifiers' PASS: the transcript closed. The commit trail above is the record of what landed.

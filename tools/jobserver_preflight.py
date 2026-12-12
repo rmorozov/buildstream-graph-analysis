@@ -37,7 +37,7 @@ _OFF = "--jobserver-auth-override off:{el}"
 HAZARDS = {
     "jobserver-abs-make": (
         WARN,
-        "UX-1856",
+        "UX-2045",
         "a make by absolute path: one before 4.4 that is static, renamed or under an LD_PRELOAD reset still stops "
         "on `fifo:` (rc 2)",
         "--jobserver-auth-override fd:{el}",

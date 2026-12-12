@@ -8,7 +8,8 @@
 
 A test build of `jsgate.so` needed GLIBC_2.38 (`__isoc23_strtol*`) and links `-ldl`. Lane F's hook is libc-neutral.
 In a musl or glibc-below-2.34 sandbox the gate may not load, and the probe now turns that into a relay: a throughput
-loss.
+loss. The doctor's `jobserver-abs-make` hazard (a make by absolute path the gate does not load in) moves here
+from UX-1856, closed in round 213 (review 50, finding 3).
 
 ## Decomposition
 

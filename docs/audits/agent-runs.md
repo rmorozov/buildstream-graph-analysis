@@ -1396,16 +1396,16 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 213 | integrator | sonnet-5-5 | Resolve main merge into round branch | 68k | 40 | 18.3 m | $0.54 | ended |  |
 | 213 | implementer | sonnet-5-5 | Implement UX-1858 measurement | 1356k | 145 | 81.1 m | $7.32 | ended |  |
 | 213 | verifier | opus-5-5 | Verify UX-1942 | 234k | 74 | 18.1 m | $3.25 | ended |  |
-| 213 | implementer | opus-5-5 | Fix fail-closed stderr mint | 157k | 83 | 28.8 m | $3.53 | ended |  |
+| 213 | implementer | opus-5-5 | Fix fail-closed stderr mint (UX-1859) | 157k | 83 | 28.8 m | $3.53 | ended |  |
 | 213 | integrator | opus-5-5 | Integrate 1859B and main | 125k | 56 | 1140.3 m | $1.47 | ended |  |
 | 213 | verifier | haiku-5-5 | Blind verify UX-2040 (haiku) | 77k | 28 | 6.7 m | $0.04 | ended |  |
-| 213 | implementer | opus-5-5 | Fix stop silence clock (2040) | 79k | 42 | 18.9 m | $1.39 | ended |  |
+| 213 | implementer | opus-5-5 | Fix stop silence clock (UX-2040) | 79k | 42 | 18.9 m | $1.39 | ended |  |
 | 213 | implementer | opus-5-5 | UX-1859 track A hand-off | 1831k | 154 | 143 m | $17.90 | ended |  |
 | 213 | architect | opus-5-5 | Architect UX-1858 and UX-1859 | 615k | 74 | 49.3 m | $7.07 | ended |  |
 | 213 | breaker | opus-5-5 | Breaker design pass on UX-1856 | 254k | 100 | 30.3 m | $6.92 | ended |  |
 | 213 | verifier | opus-5-5 | Verify UX-1856 track B | 127k | 47 | 14.4 m | $2.52 | ended |  |
 | 213 | architect | opus-5-5 | Amend UX-1858 Decision | 55k | 11 | 2.6 m | $0.66 | ended |  |
-| 213 | implementer | sonnet-5-5 | Close guard-audit holes | 240k | 73 | 35.1 m | $1.47 | ended |  |
+| 213 | implementer | sonnet-5-5 | Close guard-audit holes (UX-1926, UX-1911, UX-1856, UX-1910, UX-2040) | 240k | 73 | 35.1 m | $1.47 | ended |  |
 | 213 | verifier | sonnet-5-5 | Verify UX-2040 (sonnet) | 53k | 20 | 9.9 m | $0.29 | ended |  |
 | 213 | breaker | opus-5-5 | Breaker design pass, relay rows | 431k | 160 | 67.4 m | $13.44 | ended |  |
 | 213 | breaker | opus-5-5 | Breaker on merged UX-1856 head | 723k | 108 | 121.7 m | $9.44 | ended |  |
@@ -1434,6 +1434,8 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 213 | implementer | sonnet-5-5 | UX-1859 track B classifier | 2063k | 149 | 142.8 m | $9.11 | ended |  |
 | 213 | breaker | opus-5-5 | Breaker design pass, UX-1859 | 438k | 105 | 43.6 m | $7.99 | ended |  |
 | 213 | session | opus-5-5 | lane B, round 213 (session's own) | 1435k | 326 | 1972.6 m | $25.43 | ended |  |
+| 213 | verifier | opus-5-5 | review-fix verify: UX-2040, UX-1859, UX-1926, UX-1911, UX-1856, UX-1910 (dac1d0cc0, 1ab28c83c, ea42bd069, cdfc89e68, 269eb6164, 4e8b422e1, b4f240ff3) | 94k | 55 | 16.4 m | $1.67 | PASS |  |
+| 213 | implementer | haiku-5-5 | Price synthetic responses at zero (UX-2053) | 157k | 87 | 22 m | $0.51 | ended |  |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1446,7 +1448,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and twelve rows already say: a researcher that reads a document
+What the one thousand four hundred and fourteen rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

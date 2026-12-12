@@ -1,6 +1,6 @@
 # UX-2054: a make 4.3 hands the gate's pair to its plain recipes and sub-makes
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-1856 | **Found by:** round 213 CI on ubuntu-latest 26.04 (/usr/bin/make is 4.4.1), architect arch-43 and breaker break-2054 2026-12-12 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-1856 | **Found by:** round 213 CI on ubuntu-latest 26.04 (/usr/bin/make is 4.4.1), architect arch-43 and breaker break-2054 2026-12-12 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_a_minted_pools_books_hold_under_every_fault.py
 
@@ -88,6 +88,8 @@ Guard:     - Every [4.3] cell on the pinned upstream 4.3 ends rc 0 with held == 
            - The sub-make, re-exec and width-sub-make cells hold no named fd in any plain line.
            - The 4.2.1 `+$(MAKE)` cell has no "jobserver unavailable".
            - Stand-ins: N=900 reads 1, N=1 reads 0.
+           - (P2-1) Only named fds that are one FIFO (token.c's trust rule) are marked: a stale `5,5` naming a log
+             fd under a width ends rc 0 (t11). (P2-2) On 4.2.1 only an argv read whole that sets a width counts.
            - In the walk, no plain job holds the pool in any seed.
 Mutation:  - Drop the 4.3 bit (the clear stays): the [4.3] rewrite cells, the sub-make, re-exec and 900 stand-in redden.
            - Leave the gate check `image == 3`: 4.3 reads 11 and is not rewritten; the [4.3] cells end rc 2.
@@ -95,6 +97,10 @@ Mutation:  - Drop the 4.3 bit (the clear stays): the [4.3] rewrite cells, the su
            - Drop the width term: the [4.2.1] `+$(MAKE) -j2` cell reddens.
            - Apply CLOEXEC to 4.2.1 with no width: the 4.2.1 `+$(MAKE)` cell reddens.
            - Drop `> 2`: the N=1 stand-in reddens.
+           - (P2-5) Keep bit 8 but run the block only after to_pair: the sub-make and re-exec cells redden.
+           - (P2-1) Drop the trust rule: the stale `5,5` log-fd cell (t11) ends rc 2.
+           - (P2-2) Read a doubted argv as a width on 4.2.1: the 4.2.1 argv-past-the-read sub-make cell says
+             "jobserver unavailable".
 Class:     product (J3 on upstream make 4.3, the version CI's 26.04 image no longer ships)
 Invariant: J3, restated:
            - 4.3: no fd an auth word names reaches a child make does not mark recursive.
@@ -131,6 +137,11 @@ Question:  none
   read, or no /proc) is read as a width and gets CLOEXEC. If it does parse the auth, its `+` children run -j1 with
   "jobserver unavailable": width is lost, but no token is minted.
 - A static make loads no preload; it stays UX-1856's residual.
+- **Breaker P2-3, pre-existing: `make MAKEFLAGS=-j2` on a 4.2.1's argv.** The sub-make becomes its own -j2 master and
+  its plain lines hold 900. It is UX-1856's width escape, filed at close.
+- **Breaker P2-4, a residual of J3: the `fifo:/proc/self/fd/700` source on 4.2/4.3.** After the rewrite it reaches
+  every plain line unnamed. Lose-not-mint holds, and the relay's offer to descendants (token.c:987) is UX-1942's
+  contract. Filed at close.
 
 ## Acceptance Test
 
@@ -189,3 +200,57 @@ plain line, rc 0, 3 of 3 tokens back; 4.4.1 identical to head.
 | P2-3 | Medium, pre-existing | `make MAKEFLAGS=-j2` on argv under 4.2.1: the sub-make becomes its own -j2 master and its plain lines hold 900 | Out of Scope: UX-1856's width escape, filed at close |
 | P2-4 | Medium, pre-existing | On 4.2/4.3 the `fifo:/proc/self/fd/700` source reaches every plain line unnamed after the rewrite | Residual of J3, filed at close: lose-not-mint holds and the relay's offer to descendants (token.c:987) is UX-1942's contract |
 | P2-5 | Low | No mutation keeps bit 8 but applies the block only after `to_pair` | Add that row; the sub-make (t1 subplain) and re-exec (t3) cells must redden |
+
+## Outcome (round 213, 2026-12-12)
+
+**Gap measured.** Container, 4 cores, Python 3.13.18, `/usr/bin/make` Ubuntu 4.3-4.1build2; `[4.3]` on
+`pinned_make(MAKE_43)`. The new files, with `jsgate.c` at `caa582df0`:
+
+```text
+# pytest -n 4 tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py
+FAILED width_on_argv[-- -j4|--eval|--include-dir -j4|-I -j4|-l4 - 4.3]       # 5 rewrite cells: held ['900']
+FAILED the_pair_takes_the_first_free_fd_past_the_inherited_ones[4.3]       # Motivation's 6
+FAILED no_plain_line[$(shell)-4.3] [+$(MAKE)-4.3] [+$(MAKE) -j2-4.2.1] [+$(MAKE) -j2-4.3] [remade-4.3]
+FAILED a_4_3_stand_in_marks_a_named_fd_noinherit_only_above_2[900-1]
+12 failed, 149 passed in 45.32s
+# pytest -n 4 tests/unit/test_a_minted_pools_books_hold_under_every_fault.py
+48 failed, 142 passed in 70.79s              # every 4.3 seed: its plain jobs hold the vault's fd
+```
+
+**Close measured.** Same host, this commit:
+
+```text
+# the Acceptance Test verbatim (host make 4.3, not 4.4.1; [4.3] runs MAKE_43 either way)
+python3 -m pytest tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py -q
+161 passed in 121.49s (0:02:01)
+walk, -n 4: 190 passed in 70.64s
+tests/unit/test_a_prebuilt_preload_links_no_libc.py: 19 passed in 11.10s   # no new libc name
+# dev_touching.py --base caa582df0 --list, 90 files, -n 2: 3 failed, 4314 passed, 5 skipped in 745.57s
+#   1 environmental (docs/audits/mutation.md, gitignored, copied in: 8 passed); 2 below, fixed: 2 passed
+```
+
+`test_recipes_and_the_relay_hold_only_their_own_fds` (UX-1910) asserted a gated 4.3's recipes hold exactly plain's
+fds plus L; plain's `-j8` sub-make leaks the 4.3 parent's pipe (fds 4, 5), the gate now does not, so it reads a
+subset: no fd but L that plain's lacks.
+
+| Mutation (jsgate.c) | Red (path file unless named) |
+|---|---|
+| drop the 4.3 bit, `(image & 8)` -> `0` | 10: the 6 above, `$(shell)`, `+$(MAKE)`, `remade` on 4.3, stand-in 900 |
+| gate left `image == 3` | 13: the 10 less the stand-in, plus absolute 4.3, `MAKEFLAGS=-j8`, forced-width remake (rc 2) |
+| image_scan left `m < 3` | the same 10 as the first row |
+| drop the width term | 1: `+$(MAKE) -j2`-4.2.1 |
+| CLOEXEC on 4.2.1 with no width | 3: `the_rewrites_fd_reaches_a_sub_make_4_2_1_runs`, stand-in `--eval`, past-the-read 4.2.1 |
+| drop `> 2` | 1: stand-in N=1 |
+| (P2-5) block run only after to_pair | 5: `+$(MAKE)`-4.3, `+$(MAKE) -j2` both, `remade`-4.3, stand-in 900 |
+| (P2-1) drop the trust rule | 1: `a_stale_auth_naming_a_log_fd_keeps_it_under_a_width` (rc 2) |
+| (P2-2) doubt read as a width | 1: past-the-read 4.2.1 ("jobserver unavailable") |
+| drop the `fcntl` call | walk: 48 failed, every 4.3 seed |
+
+Every mutation reverted from the scratch copy: 161 and 190 passed.
+
+Deviation: (1) the walk stays green under the first mutation, against the Acceptance Test: every walk make carries
+`-j8`, so the width term marks the fds whichever bit is dropped; it reddens only with the whole block gone (last row).
+(2) The walk's fd check exempts make's pipe in the 4.3 `wrap` seeds: `relay 4 --` hands its child the top 4.3's
+own pool pipe, unnamed (`--jobserver-auth=6,7`, jobs hold 3 and 5), red with and without this change - a token.c
+residual like P2-4, to file. (3) The new 4.2.1 `+$(MAKE)` cell, a plain line first, does not redden under CLOEXEC on
+4.2.1: its post_child(0) clears CLOEXEC after the plain child; the existing 4.2.1 sub-make cell holds that row.

@@ -12,7 +12,8 @@ At quiescence (every descendant reaped):
 - J1: the jobs' peak is at most the pool;
 - J2: vault + open rows = the seed, less one for a SIGKILL between a read and its row; only a SIGKILLed relay
   or a refused release leaves a row open;
-- J3: no `INTERNAL` line, and make not killed ends 0 with every job run;
+- J3: no `INTERNAL` line, make not killed ends 0 with every job run, and no plain job holds the vault or a pool past
+  fd 2, less L (UX-2054);
 - J4: each stop handshake ends within one tick plus make's own stall inside it (every stop the tracer held it
   in) plus the tree's run-queue wait (UX-2002), within ANSWER_S plus a tick when the relay was held; a spawn, a fork
   and the relay's exec, within EXEC_S.
@@ -33,6 +34,7 @@ import json
 import os
 import pathlib
 import platform
+import re
 import resource
 import shutil
 import signal
@@ -65,7 +67,8 @@ ANSWER_S = 1.0  # jsgate.c's ANSWER_MS
 SLACK_S = 1.0  # UX-1859: make's start and its 8 serial jobs' shells over their 0.25 s each
 LATE_S = 0.75  # the 8 jobs (0.25 s) and make's start, over the deadline: 0.5 s measured
 END = 'echo "$$(date +%s.%N) -1" >> $(LOG)'  # UX-1910: a job a signal ends logs its end, so it never reads as running
-JOB = f'trap \'{END}; exit 1\' TERM INT HUP; echo "$$(date +%s.%N) +1" >> $(LOG); sleep 0.25 & wait $$!; {END}'
+FDS = "ls -l /proc/$$$$/fd > fds.$$$$ 2>/dev/null"  # UX-2054: every fd a plain job holds, by target
+JOB = f'{FDS}; trap \'{END}; exit 1\' TERM INT HUP; echo "$$(date +%s.%N) +1" >> $(LOG); sleep 0.25 & wait $$!; {END}'
 SUB_KILL_S = 0.5  # a sub-make SIGKILLed with its 1 s jobs running
 HELD_S = 3.0  # UX-2040: a stopped relay held past 2 * ANSWER_S while a recipe's orphan moves the pool
 #: the orphan: a byte out of make's pool for 50 ms in each 100 for MOVE_S, past make's exit and the relay's hold
@@ -404,6 +407,19 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
     return result, relay, log, jobs, back, _rows(ledger), (tmp_path / "stderr").read_text(errors="replace")
 
 
+def _held_pool(work, vault, rows, pipes=True):
+    """{job: fds} of each plain job's fds past 2 naming the vault, a pool a relay row names (`subpool`, make's pipe;
+    not when `pipes` is off) or a GNU make FIFO; L, the gate's one inheritable fd (UX-1910), is none of them."""
+    pools = {str(vault), *(f"pipe:[{r['subpool'].split(':')[1]}]" for r in rows if pipes and r.get("subpool"))}
+    out = {}
+    for rec in sorted(work.glob("fds.*")):
+        links = re.finditer(r" (\d+) -> (.*)", rec.read_text(errors="replace"))
+        held = [(int(m[1]), m[2]) for m in links if int(m[1]) > 2 and (m[2] in pools or "GMfifo" in m[2])]
+        if held:
+            out[rec.name] = held
+    return out
+
+
 def _closed_twice(events):
     """Each fd at 900 and up a close found already closed: once per open is none."""
     state, twice = {}, []
@@ -484,6 +500,9 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     if not (whom == "relay" and kind in ("SIGKILL", "fsize")):
         assert open_rows == 0, f"{cell}: J2, a relay that ran to its end left {open_rows} rows open\n{err}"
     assert "INTERNAL" not in err, f"{cell}: J3\n{err}"
+    relayed = shape == "wrap" and version == "4.3"  # residual: `relay 4 --` hands its child 4.3's own pipe, unnamed
+    held = _held_pool(tmp_path / "work", tmp_path / "vault", rows, pipes=not relayed)
+    assert not held, f"{cell}: J3, a plain job holds the pool: {held}"
     killed = whom in ("make", "sub", "top", "wrapper") and kind in ("SIGKILL", "SIGINT")
     if not killed:
         assert (result["rc"], len(ran)) == (0, jobs), f"{cell}: J3, rc {result['rc']}, {len(ran)} of {jobs} jobs\n{err}"

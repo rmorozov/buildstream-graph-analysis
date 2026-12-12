@@ -19,6 +19,8 @@
  * getopt table (bga_make_scan; doubt is a width) gets MAKEFLAGS' `fifo:` auth rewritten in place to `N,N`, N its own
  * O_RDWR description at 900 or above, the one fd whose CLOEXEC is cleared; no FIFO, no fd or no room leaves it, and
  * make stops on `fifo:` as before. No gate fd ever takes a number the auth names: make may close it, or re-exec on it.
+ * Noinherit (UX-2054, SV 58232 by hand): then a 4.2-4.3 whose named fds are one FIFO sets FD_CLOEXEC on each above 2
+ * when it is 4.3 (".EXTRA_PREREQS": its pre_child(1) re-opens them for `+` children) or its argv surely sets a width.
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
  * Name (UX-1856): the relay alone gets BGA_JSGATE_MAKE=pid:start:t[:r,w], this image as the hook's START binds it.
  * Probe (UX-1859): `make --bga-jsgate-probe` under BGA_JSGATE_PROBE=fd:ppid writes `g` (gated GNU make) or `n`, exits. */
@@ -254,8 +256,9 @@ static int from_mark(void)
 }
 
 /* The main object (dl_iterate_phdr's first entry: a loader-run make's own image, not ld.so): bit 1 "GNU Make",
- * 2 "jobserver-auth" (4.2's spelling, the pair's reader), 4 "jobserver-style" (4.4 reads `fifo:`); -1 unread. */
-static const char *const MARKS[] = {"GNU Make", "jobserver-auth", "jobserver-style"};
+ * 2 "jobserver-auth" (4.2's spelling, the pair's reader), 4 "jobserver-style" (4.4 reads `fifo:`), 8 ".EXTRA_PREREQS"
+ * (4.3 on); -1 unread. */
+static const char *const MARKS[] = {"GNU Make", "jobserver-auth", "jobserver-style", ".EXTRA_PREREQS"};
 
 static int image_scan(struct dl_phdr_info *info, size_t size, void *out)
 {
@@ -263,7 +266,7 @@ static int image_scan(struct dl_phdr_info *info, size_t size, void *out)
     *(int *)out = 0;
     for (int i = 0; i < info->dlpi_phnum; i++) {
         const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
-        for (int m = 0; m < 3 && ph->p_type == PT_LOAD && (ph->p_flags & PF_R); m++)
+        for (int m = 0; m < 4 && ph->p_type == PT_LOAD && (ph->p_flags & PF_R); m++)
             if (memmem((const void *)(info->dlpi_addr + ph->p_vaddr), ph->p_filesz, MARKS[m], strlen(MARKS[m])))
                 *(int *)out |= 1 << m;
     }
@@ -298,8 +301,8 @@ static const char *long_entry(const char *name, size_t len)
     return hit;
 }
 
-/* 1 when make's own options (cmdline's last argc-1 words: a loader-run make's leads with ld.so's) may set a width,
- * by make 4.4.1's getopt; an unread or cut cmdline, or any word in doubt, is one. */
+/* 1 when make's own options (cmdline's last argc-1 words: a loader-run make's leads with ld.so's) set a width, by
+ * make 4.4.1's getopt; 2 for an unread or cut cmdline, or any word in doubt. */
 static int may_set_width(int argc)
 {
     char *buf = malloc(ARGS_MAX);
@@ -309,10 +312,10 @@ static int may_set_width(int argc)
         n += k;
     if (fd >= 0)
         syscall(SYS_close, fd);
-    int words = 0, eat = 0, width = fd < 0 || k < 0 || n >= ARGS_MAX || n == 0 || buf[n - 1] || argc < 1;
+    int words = 0, eat = 0, width = fd < 0 || k < 0 || n >= ARGS_MAX || n == 0 || buf[n - 1] || argc < 1 ? 2 : 0;
     for (long i = 0; !width && i < n; i++)
         words += !buf[i];
-    width = width || argc > words;
+    width = width ? width : argc > words ? 2 : 0;
     const char *w = buf;
     for (int skip = words - argc + 1; !width && skip > 0; skip--)
         w += strlen(w) + 1;
@@ -324,7 +327,7 @@ static int may_set_width(int argc)
         } else if (w[0] == '-' && w[1] == '-') {
             const char *eq = strchr(w, '='), *e = long_entry(w + 2, eq ? (size_t)(eq - w - 2) : strlen(w + 2));
             const char *g = e ? strchr(e, ':') + 1 : NULL;
-            width = !e || g[0] == 'j';
+            width = !e ? 2 : g[0] == 'j';
             eat = !width && !eq && g[2] == 'r';
         } else if (w[0] == '-' && w[1]) {
             size_t at = 0; /* strcspn by hand: the preloads link only what musl 1.1 exports */
@@ -495,20 +498,30 @@ static void jsgate_body(int argc)
 {
     char auth[AUTH_MAX];
     const char *name = program_invocation_short_name, *token = getenv("BGA_TOKEN");
-    int image = -1;
+    int image = -1, width = -1;
+    struct stat a, b;
     resolve();
     if (!name || (strcmp(name, "make") && strcmp(name, "gmake")))
         return;
     const char *last = last_auth(getenv("MAKEFLAGS"), auth);
     /* only an image that is GNU make 4.2-4.3 by its own strings: anything else may never parse the pair */
-    if (last && !strncmp(auth, "fifo:", 5) && (dl_iterate_phdr(image_scan, &image), image == 3) &&
-        !may_set_width(argc))
+    if (last && !strncmp(auth, "fifo:", 5) && (dl_iterate_phdr(image_scan, &image), (image & 7) == 3) &&
+        !(width = may_set_width(argc)))
         to_pair(auth);
     char now[AUTH_MAX], *comma = last_auth(getenv("MAKEFLAGS"), now) ? strchr(now, ',') : NULL;
     if (comma) {
         g_named[0] = fd_word(now, comma);
         g_named[1] = fd_word(comma + 1, comma + strlen(comma));
     }
+    if (g_named[0] >= 0 && image < 0)
+        dl_iterate_phdr(image_scan, &image);
+    /* SV 58232 by hand: 4.3 re-opens a named fd for `+` children alone; under a width no make reads it */
+    if (g_named[0] >= 0 && g_named[1] >= 0 && (image & 7) == 3 &&
+        ((image & 8) || (width < 0 ? (width = may_set_width(argc)) : width) == 1) && !fstat(g_named[0], &a) &&
+        !fstat(g_named[1], &b) && S_ISFIFO(a.st_mode) && a.st_dev == b.st_dev && a.st_ino == b.st_ino)
+        for (int i = 0; i < 2; i++)
+            if (g_named[i] > 2)
+                fcntl(g_named[i], F_SETFD, FD_CLOEXEC);
     if (!token || !*token)
         return;
     g_par = from_mark(); /* make re-exec'd itself: its old auth may name the pool it closed */

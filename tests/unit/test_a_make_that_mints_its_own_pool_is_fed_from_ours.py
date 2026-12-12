@@ -627,7 +627,8 @@ def test_a_file_at_a_closed_pipes_number_is_not_the_pool(tmp_path, fake_make, he
 
 @pytest.mark.parametrize("shape", ["plain", "remade"])
 def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, gate, shape):
-    """A recipe of a gated make sees plain's fds plus L, one pipe (UX-1910, the owner's); the relay keeps ctl, done,
+    """A recipe of a gated make sees no fd plain's does not but L, one pipe (UX-1910, the owner's); UX-2054: it drops
+    the 4.3 parent's pipe that plain's `-j8` sub-make leaks. The relay keeps ctl, done,
     the vault, L's read end and its two reopens. `remade`: make's stop closes its own L, so the image 4.3 re-execs
     into hands its recipes its own L alone."""
     token = tmp_path / "bga-token"  # its own path, so this test's relay is found by its argv
@@ -661,9 +662,9 @@ def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, 
     extra = {name: sorted(set(fds[True][name]) - set(seen)) for name, seen in fds[False].items()}
     assert len({tuple(e) for e in extra.values()}) == 1, f"recipes hold different extra fds: {extra}"
     (life,) = next(iter(extra.values()))
-    assert {name: sorted(set(seen) - {life}) for name, seen in fds[True].items()} == {
-        name: sorted(seen) for name, seen in fds[False].items()
-    }, f"a gated make's recipes hold other fds: {fds}"
+    assert all(set(seen) - {life} <= set(fds[False][name]) for name, seen in fds[True].items()), (
+        f"a gated make's recipes hold other fds: {fds}"
+    )
     ends = {line.split("-> ")[1] for text in longs for line in text.splitlines() if f" {life} -> " in line}
     assert len(ends) == 1 and next(iter(ends)).startswith("pipe:["), f"fd {life} is not one lifeline: {ends}"
     if shape == "remade":

@@ -10,7 +10,12 @@ own argv (`-kj4`, `--jobs 4`, a bare `-j`) leaves the auth alone and no FIFO fd 
 and an argv `MAKEFLAGS=-j8` are no width and still rewrite. An argv past the gate's read, or no /proc, is a width.
 The pair's fd is open across exec: a 4.2.1 `+$(MAKE)` sub-make finds it; with 900-903 inherited it is 904. A
 compiled stand-in prints what the scan decided where make would refuse the word (`--jo=4`); one without GNU make
-4.2's strings keeps `fifo:` and no inheritable fd 900. A 4.3 that remakes its makefile under `MAKEFLAGS += -j8` stays inside."""
+4.2's strings keeps `fifo:` and no inheritable fd 900. A 4.3 that remakes its makefile under `MAKEFLAGS += -j8` stays inside.
+
+UX-2054: `[4.3]` is upstream's (`MAKE_43`), whose parsed auth stays inheritable. No plain line, before or after a `+`
+one, holds the pair below a `+$(MAKE)`, a `+$(MAKE) -j2`, a remade makefile or a `$(shell)`; a 4.2.1 sub-make whose argv
+is past the read still hands its own `+` child the pair. A stale `5,5` naming a log under a width keeps it; a 4.3
+stand-in reads FD_CLOEXEC on a named 900, never on a named 1."""
 
 import os
 import pathlib
@@ -154,9 +159,9 @@ def test_the_pair_takes_a_free_fd_and_leaves_every_other_word(tmp_path, case, sh
     assert fifo_fd == ("" if fd is None else str(fd)), out
 
 
-#: UX-1856: an absolute make the 4.4.1 parent runs past every wrapper; `host` is /usr/bin/make 4.3.
+#: UX-1856: an absolute make the 4.4.1 parent runs past every wrapper; UX-2054: 4.3 is upstream's, not a distro's.
 ABSOLUTE = {
-    "4.3": lambda: "/usr/bin/make",
+    "4.3": lambda: jobserver_peak.pinned_make(jobserver_peak.MAKE_43),
     "4.2.1": lambda: jobserver_peak.pinned_make(nix_store_fetch.PINS["x86_64"]["paths"]["make-4.2"]["store_path"]),
 }
 # The fds a plain recipe holds at 900 and above (the rewrite's pair, had make not parsed it), each with its target and
@@ -167,11 +172,11 @@ HELD = (
 )
 
 
-def _held(tmp_path):
+def _held(tmp_path, name="held", fds_name="fds"):
     """The fds at 900 and above a plain recipe holds, less at most one: make's lifeline L, the gate's one inheritable
     fd (UX-1910, accepted by the owner), a write-only pipe no fd below 900 holds. Never the pool's FIFO or its pair."""
-    held = [line.split() for line in (tmp_path / "held").read_text().splitlines()]
-    fds = (tmp_path / "fds").read_text().splitlines() if (tmp_path / "fds").exists() else []
+    held = [line.split() for line in (tmp_path / name).read_text().splitlines()]
+    fds = (tmp_path / fds_name).read_text().splitlines() if (tmp_path / fds_name).exists() else []
     low = {x.split(" -> ")[1] for x in fds if " -> " in x and int(x.split(" -> ")[0].split()[-1]) < 900}
     lives = [h for h in held if len(h) == 3 and h[1].startswith("pipe:[") and int(h[2], 8) & 3 == 1 and h[1] not in low]
     return [h[0] for h in held if h not in lives[:1]]
@@ -269,7 +274,7 @@ def test_a_width_on_argv_keeps_fifo_and_any_other_word_takes_the_pair(tmp_path, 
 @needs_no_proc
 def test_with_no_proc_the_argv_is_unread_and_read_as_a_width(tmp_path, helper, gate):  # noqa: F811
     wrap = [*NO_PROC, "sh", "-c", 'umount -l /proc && exec "$@"', "sh"]
-    proc = _plain(tmp_path, "/usr/bin/make", ["-kj4"], helper, gate, wrap)
+    proc = _plain(tmp_path, ABSOLUTE["4.3"](), ["-kj4"], helper, gate, wrap)
     assert proc.returncode == 0 and _held(tmp_path) == [], proc.stderr
     assert "fifo:" not in pathlib.Path(tmp_path / "flags").read_text()  # make's own -j4 pool, the auth unread
 
@@ -349,7 +354,8 @@ def test_a_remade_makefile_under_a_forced_width_stays_inside_the_pool(tmp_path, 
     fd = _vault(tmp_path)
     try:
         env = _gated(tmp_path, helper, gate)
-        proc = subprocess.run(["/usr/bin/make"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+        make = ABSOLUTE["4.3"]()
+        proc = subprocess.run([make], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
         vault = os.read(fd, 64)
     finally:
         os.close(fd)
@@ -357,3 +363,88 @@ def test_a_remade_makefile_under_a_forced_width_stays_inside_the_pool(tmp_path, 
     assert proc.returncode == 0 and len(widths) == 8 and running == 0, proc.stderr
     assert peak <= 4, f"peak {peak} under a pool of 4: {proc.stderr}"
     assert len(vault) == len(ceiling.SEED), vault
+
+
+def _line(name):
+    """A recipe body that records, as `name`, the fds at 900 and above it holds."""
+    return f"{{ {HELD.replace('> fds', f'> {name}.fds')}; true; }} > {name}"
+
+
+#: UX-2054: the top makefile of each case; S, a sub-make's, holds plain lines c and d (and `s`, a deeper `+` one).
+LINES = {
+    "+$(MAKE)": f"all: a sub b\na: ; @{_line('a')}\nsub: ; +@$(MAKE) -s -f S\nb: ; @{_line('b')}\n",
+    "+$(MAKE) -j2": "all: sub\nsub: ; +@$(MAKE) -s -j2 -f S\n",
+    "remade": f"include inc.mk\nall: ; @{_line('a')}\ninc.mk: ; @echo 'X := 1' > $@\n",
+    "$(shell)": f"X := $(shell {_line('a')})\nall: ; @:\n",
+    "past the read": "all: sub\nsub: ; +@$(MAKE) -s -f S s $(shell seq -f 'x%075g' 1 2000)\n",
+}
+VERSIONS = {"+$(MAKE)": ABSOLUTE, "+$(MAKE) -j2": ABSOLUTE, "past the read": ("4.2.1",)}
+
+
+@pytest.mark.parametrize("case, child", [(c, v) for c in sorted(LINES) for v in sorted(VERSIONS.get(c, ("4.3",)))])
+def test_no_plain_line_below_a_4_3_or_4_2_1_holds_the_pair(tmp_path, helper, gate, case, child):  # noqa: F811
+    """A plain line before a `+` one runs before post_child(1) re-marks the pair; a 4.2.1 `+` child keeps it."""
+    bash = "" if case == "past the read" else "SHELL := /bin/bash\n"  # /bin/sh execs a long line without `-c`
+    (tmp_path / "M").write_text(f"{bash}.NOTPARALLEL:\n{LINES[case]}")
+    deep = "s: ; +@$(MAKE) -s -f T\nx%: ; @:\n" if case == "past the read" else ""
+    (tmp_path / "S").write_text(f"SHELL := /bin/bash\n.NOTPARALLEL:\nall: c d\nc d: ; @{_line('$@')}\n{deep}")
+    (tmp_path / "T").write_text(f"SHELL := /bin/bash\nall: ; @{_line('c')}\n")
+    fd = _vault(tmp_path)
+    try:
+        env = _gated(tmp_path, helper, gate)
+        cmd = [ABSOLUTE[child](), "-s", "-f", "M"]
+        proc = subprocess.run(cmd, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    finally:
+        os.close(fd)
+    assert proc.returncode == 0 and "jobserver unavailable" not in proc.stderr, proc.stderr
+    names = [n for n in ("a", "b", "c", "d") if (tmp_path / n).exists()]
+    assert names, f"no plain line ran: {proc.stderr}"
+    held = {n: _held(tmp_path, n, f"{n}.fds") for n in names}
+    assert all(h == [] for h in held.values()), f"a plain line holds the pair: {held}"
+
+
+def test_a_stale_auth_naming_a_log_fd_keeps_it_under_a_width(tmp_path, helper, gate):  # noqa: F811
+    """Breaker P2-1: `5,5` naming the caller's log, not a FIFO, is never marked: the recipe still writes it."""
+    (tmp_path / "M").write_text("all: ; @echo logged >&5 && echo ok\n")
+    env = dict(_gated(tmp_path, helper, gate), MAKEFLAGS=" --jobserver-auth=5,5")
+    rcs = {  # fd 5 opened in make's own shell: this process's 5 may be pytest's
+        v: subprocess.run(
+            ["sh", "-c", 'exec 5>>log; exec "$@"', "sh", ABSOLUTE[v](), "-s", "-j2", "-f", "M"],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        for v in sorted(ABSOLUTE)
+    }
+    assert {v: p.returncode for v, p in rcs.items()} == dict.fromkeys(ABSOLUTE, 0), {
+        v: p.stderr for v, p in rcs.items()
+    }
+    assert (tmp_path / "log").read_text() == "logged\n" * len(ABSOLUTE)
+
+
+@pytest.mark.parametrize("n, want", [(900, 1), (1, 0)])
+def test_a_4_3_stand_in_marks_a_named_fd_noinherit_only_above_2(tmp_path, helper, gate, n, want):  # noqa: F811
+    """A numeric auth `N,N` on one FIFO (fd 1 is the capture pipe): a 4.3 by its strings reads FD_CLOEXEC on N > 2."""
+    cc, reason = prebuilt.compiler()
+    assert cc, reason
+    (tmp_path / "s.c").write_text(
+        "#include <fcntl.h>\n#include <stdio.h>\n"
+        'const char *volatile id = "GNU Make jobserver-auth .EXTRA_PREREQS";\n'
+        f'int main(void){{printf("%s|%d\\n", id, fcntl({n}, F_GETFD));}}\n'
+    )
+    built = subprocess.run([*cc, "-o", tmp_path / "make", tmp_path / "s.c"], capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    fd = _vault(tmp_path)
+    try:
+        if n > 2:
+            os.dup2(fd, n)
+        env = dict(_gated(tmp_path, helper, gate), MAKEFLAGS=f" --jobserver-auth={n},{n}")
+        cmd = [tmp_path / "make", "x"]
+        out = subprocess.run(cmd, env=env, capture_output=True, text=True, pass_fds=(n,) if n > 2 else ()).stdout
+    finally:
+        if n > 2:
+            os.close(n)
+        os.close(fd)
+    assert out.endswith(f"|{want}\n"), out

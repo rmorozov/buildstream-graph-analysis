@@ -301,6 +301,8 @@ def test_a_relay_that_dies_leaves_make_its_seed(tmp_path, makes, helper, gate, v
 
 ANSWER_S = 1.0  # jsgate.c's ANSWER_MS
 UNANSWERED = ["/bin/false", "no attach", "vault", "done", "held", "late r"]
+DEADLINE = ("held", "late r")  # the relay lives past ANSWER_MS; the rest exit, measured 0.003-0.024 s after the parse
+EXIT_S = 0.5
 
 
 def _first_start(log):
@@ -324,7 +326,8 @@ def test_a_relay_that_does_not_answer_r_leaves_make_on_its_own_slot_with_one_lin
     rows = ledger.read_text().splitlines() if ledger.exists() else []
     assert not [row for row in rows if '"attached"' in row], f"{relay}: an ungated make was named {rows}"
     spawn = _first_start(tmp_path / "gated" / "jobs.log") - float(stamp.read_text())
-    assert spawn < ANSWER_S + 0.1, f"{relay}: the first job started {spawn:.3f} s after the parse"
+    bound = ANSWER_S + 0.1 if relay in DEADLINE else EXIT_S  # an exit is seen at once, not after ANSWER_MS
+    assert spawn < bound, f"{relay}: the first job started {spawn:.3f} s after the parse (bound {bound})"
     _no_internal(err)
 
 

@@ -265,5 +265,9 @@ A relay that never answers (`UX-1798`) and one that returns tokens while orphans
 
 ## Acceptance Test
 
-brk398's cell with `BGA_TOKEN=/bin/false`: peak 4 or one `bga:` line naming the ungated make, on 4.2.1, 4.3 and
-4.4.1. Mutation: the early-exit check removed (red).
+`pytest tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py -k "does_not_answer_r"`, its `/bin/false` cell
+(`BGA_TOKEN=/bin/false`): peak 1 and one `bga:` line naming the ungated make, on 4.2.1, 4.3 and 4.4.1; the exit cells
+(`/bin/false`, `no attach`, `vault`, `done`) start the first job within 0.5 s of the parse (measured 0.003-0.024 s), the
+deadline cells (`held`, `late r`) within ANSWER_S + 0.1 (measured 1.004-1.005 s).
+Mutation: `poll(&p, 1, left)` at jsgate.c:678 made `poll(0, 0, left)`, the early-exit check removed: the 4 exit cells
+x 3 makes red (12 failed, 6 passed; first job at 1.004 s, bound 0.5).

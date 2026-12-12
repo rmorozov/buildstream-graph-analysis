@@ -30,6 +30,8 @@ to instead of superseded:
 | [`retro-2026-10-26.md`](retro-2026-10-26.md) | the fourth weekly retro, over two weeks — main green, three of three dependabot pip bumps waiting on a hand lock commit, six proposals unfiled |
 | [`retro-2026-11-02.md`](retro-2026-11-02.md) | the fifth weekly retro — round 175 closed ten rows with no verifier run, worktree shell refusals in 4 of 6 runs, `PAGE_BUDGET_B` raised 8 times in a month |
 | [`retro-2026-11-09.md`](retro-2026-11-09.md) | the sixth weekly retro — the tool's 0 misses 7 closed rows' header `Guard:`, the red ledger has never recorded a catch, and where each of the twelve proposals went |
+| [`retro-2026-11-30.md`](retro-2026-11-30.md) | the seventh weekly retro — main red on round 176's squash merge (dateline guard), one nix fetch with no retry, round 176's close asked no retro proposal |
+| [`retro-2026-12-07.md`](retro-2026-12-07.md) | the eighth weekly retro — 32 rounds in a week, 14 of 36 main runs red: 5 squash merges and 9 timing guards on cells pull requests skip; 39% of runs unpriced |
 
 The rounds themselves:
 

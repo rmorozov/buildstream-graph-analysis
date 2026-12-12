@@ -407,15 +407,8 @@ def _quiesce(deadline):
             return hung
 
 
-def _no_proc():
-    """In make's fork before its exec: its own mount namespace, /proc gone."""
-    os.unshare(os.CLONE_NEWNS)
-    _libc.mount(None, b"/", None, 0x4000 | 0x40000, None)  # MS_REC | MS_PRIVATE
-    _libc.umount2(b"/proc", 2)  # MNT_DETACH
-
-
-def _noexec(path, src):
-    """UX-1859: in make's fork before its exec: `path` a noexec tmpfs of its own mount namespace, holding `src`."""
+def _own_mount_ns():
+    """A private mount namespace of its own; unprivileged, inside a user namespace mapping this uid to 0."""
     if os.geteuid():
         uid, gid = os.getuid(), os.getgid()
         os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
@@ -425,6 +418,19 @@ def _noexec(path, src):
     else:
         os.unshare(os.CLONE_NEWNS)
     _libc.mount(None, b"/", None, 0x4000 | 0x40000, None)  # MS_REC | MS_PRIVATE
+
+
+def _no_proc():
+    """In make's fork before its exec: its own mount namespace, /proc gone (unmounted, or under an empty tmpfs)."""
+    _own_mount_ns()
+    # a user namespace's copy of /proc is locked to its parent: it cannot be unmounted, only covered
+    if _libc.umount2(b"/proc", 2) and _libc.mount(b"tmpfs", b"/proc", b"tmpfs", 0x1, None):  # MNT_DETACH, MS_RDONLY
+        os._exit(125)
+
+
+def _noexec(path, src):
+    """UX-1859: in make's fork before its exec: `path` a noexec tmpfs of its own mount namespace, holding `src`."""
+    _own_mount_ns()
     if _libc.mount(b"tmpfs", path.encode(), b"tmpfs", 0x8, None):  # MS_NOEXEC
         os._exit(125)
     with open(src, "rb") as one, open(os.path.join(path, os.path.basename(src)), "wb") as two:

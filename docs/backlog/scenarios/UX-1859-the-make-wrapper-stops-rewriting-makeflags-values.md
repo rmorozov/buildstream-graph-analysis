@@ -1,6 +1,6 @@
 # UX-1859: the make wrapper stops rewriting (GNU)MAKEFLAGS values
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1858 green | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1858 green | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py` (track A: the `wrapped`, probe-negative, forged-variable, fail-closed, argv and gate-verb cells); `tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py` (the `fd_2` cells)
 
@@ -469,67 +469,77 @@ The argv `-jN` relay and bare `-j`, which a make with no hook (static, `env -i`)
 The review's walk (I2) passes with no value rewritten, and peak <= pool comes from the gate. Mutation: turn the gate
 off (the value cells peak at 8: red).
 
-## Outcome
+## Outcome (round 213, 2026-12-12) — 🟢 Done
 
-Track A only, the probe amendment; track B (the classifier) is a separate branch. Cells: `-k "wrapped or probe or
-forged or gate_verb or past_the_relays or never_attached"`, 47 at `-n 2`.
+**Premise:** held. Track A: a make the gate's probe proves gated is handed its own `-jN`. Track B: the classifier
+writes rows from evidence only. Both are in: track A `1ab28c83c` (the review fix included), track B `46326092d`.
 
 ### The gap, measured
 
 ```text
-$ python3 -m pytest -n 2 -q tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -k "<the cells>" --tb=line
-#   token.c, jsgate.c, _common.sh at 96ad985f6
-E   AssertionError: host -j8: J5', the attach width is plain make's 8: []        (and H4, M5, 1919 (b), three more)
-E   AssertionError: 4.3 refused at attach: said 1, peak 8 (closed: make's own slot; ...)   (5 FAILED cells)
-E   AssertionError: b'usage: bga-token run ...'                                    (x3: no `gate` verb)
-E   AssertionError: peak 4, said 0 / hand-off: []
+$ python3 -m pytest -n 2 -q tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -k "<the track A cells>" --tb=line
+#   token.c, jsgate.c, _common.sh at 96ad985f6 (recorded by the lane at that commit, not re-run)
+E   AssertionError: host -j8: J5', the attach width is plain make's 8: []   (and H4, M5, 1919 (b), three more)
 ======================== 17 failed, 30 passed in 21.17s ========================
 ```
+
+Track B's gap, from its reports: the base folds `jobs_word`'s MAKEFLAGS assignment text into rows (UX-1913..1919 false
+rows); a sandbox peaks 6 against a ceiling of 4 with no make over its own width (UX-1843's tree, unnamed); `-j2 MAKEFLAGS=-j3` unnamed.
 
 ### The close, measured
 
 ```text
-$ python3 -m pytest -n 2 -q tests/unit/test_a_row_names_a_token_of_the_injected_pool.py \
-    tests/unit/test_an_attached_relay_feeds_a_pool_it_did_not_make.py \
-    tests/unit/test_a_minted_pools_books_hold_under_every_fault.py \
-    tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py \
+$ python3 -m pytest -q -p no:cacheprovider tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py \
     tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py
-FAILED ...test_a_seeded_fault_leaves_the_minted_pools_books_whole[4.4.1-chain, R1 held across top's stop-SIGKILL]
-FAILED ...test_a_seeded_fault_leaves_the_minted_pools_books_whole[4.4.1-chain-wrap, R1 held across top's stop-SIGKILL]
-================== 2 failed, 561 passed in 481.29s (0:08:01) ===================
+321 passed in 389.17s (0:06:29)
+$ python3 -m pytest -q -p no:cacheprovider tests/unit/test_a_minted_pools_books_hold_under_every_fault.py
+190 passed in 266.67s (0:04:26)
 ```
 
-The two fail the same way at 96ad985f6. Fail closed holds on every path, so four older guards that held fail-open
-now read peak 1 and "runs on its own slot": UX-1926's unanswered-`r` and no-/proc cells and UX-1854's
-cannot-start cells (renamed for the claim), and the walk's "SIGKILL before its r".
+Track A's 2 chain cells that failed at 96ad985f6 pass on this head. The chain cells are timing-sensitive (UX-2052).
 
-Probe cost, `bench.py`: a wrapped `make -j4 -f empty.mk` under a fifo pool of 4, `hook.so jsgate.so`, /usr/bin/make
-4.3, base and new interleaved, n=200 each: base median 13.49 ms (p90 13.88), new 15.77 ms (p90 16.25), added 2.27 ms
-against the 5 ms bound. No probe line in the plane-2 log over the 200 gated runs (`grep -c` 0). jsgate.c's diff
-applies clean onto e21033400 (UX-2040's silence clock, UX-1910's L), and there the 43 `never_attached`, `late`,
-`wrapped` and `probe` cells pass: fail closed takes both -1 branches.
+Track B, measured as built: the fold is no longer a row source; `assigned_bare_j()` is report-only (Ruslan 2026-12-11
+10:04Z); a relay-width rule names `own pool`; a sandbox-sum rule names `sandbox over the ceiling` with no make blamed;
+the gate state is recorded once per capture (`staged` is file presence, not proof of load). The jobs_word classifier
+cells in `test_a_makes_own_width_is_a_ceiling_inside_the_pool.py` are retired; the survivor is UX-1857's walk.
 
-### Mutations
+Track A probe cost, `bench.py` (`make -j4`, fifo pool of 4, base and new interleaved, n=200): median 13.49 ms against
+15.77 ms, added 2.27 ms against the 5 ms bound; no probe line in the plane-2 log over the 200 gated runs.
+
+Review fix `1ab28c83c`: `say()` never writes a diagnostic into a pool (the gate's stderr takes the pool, vault, ctl,
+done, L or the auth FIFO by `(st_dev, st_ino)`). The breaker on it reads 0 Highs.
+
+### Mutations (recorded by the lane, not re-run by the closer)
 
 | Mutation | Reddened | Count |
 |---|---|---|
-| `gate` returns 0 (verdict ignored) | 8 probe-negative cells J1 peak 8, 3 more handed off, gate verb, argv relay path | 15 failed, 32 passed |
+| `gate` returns 0 (verdict ignored) | 8 probe-negative cells J1 peak 8, 3 handed off, gate verb, argv relay path | 15 failed, 32 passed |
 | `g` without g_on | no /proc (N,N) J1 peak 8; gate verb x2 | 3 / 44 |
 | `g` without the GNU make image check | launcher, J1 peak 8 | 1 / 46 |
 | ppid check dropped | another pid on a probe's argv: rc 0, stdout `g` | 1 / 46 |
-| argv check dropped | the parent's pid on a plain make: stdout `g`, no recipe | 1 / 46 |
+| argv check dropped | the parent's pid on a plain make: stdout `g` | 1 / 46 |
 | O_WRONLY check dropped | a read-only FIFO: rc 0 for make's usage 2 | 1 / 46 |
 | fail-open restored in swallow | 5 FAILED cells and the late wrapped cell, peak 8 | 6 / 41 |
 | close() arms the stop only with a ctl | the same 6: INTERNAL | 6 / 41 |
 | unsetenv in every image | `#!` pins (4.2.1, 4.3): J5' `[]` | 4 / 43 |
 | probe fd: no fallback below 900 | RLIMIT_NOFILE 512, J5' `[]` | 1 / 46 |
 | `_common.sh`: W passed twice | 0.6 x SC_ARG_MAX argv, rc 126 | 1 / 46 |
-| `_common.sh`: -j words dropped at the `as` exec | J5' on 7 hand-off cells, H4 `[]`, 1919 (b) `[4]`; argv, late | 9 / 38 |
-| `_common.sh`: gate checked before the 999999 clamp | -j1000000 handed off (an `attached` row) | 1 / 46 |
+| `_common.sh`: -j words dropped at the `as` exec | J5' on 7 cells, H4 `[]`, 1919 (b) `[4]` | 9 / 38 |
+| `_common.sh`: gate checked before the 999999 clamp | -j1000000 handed off | 1 / 46 |
+| track B: sandbox-sum rule removed, or relay-width rule removed | 5 red (1843 unnamed), 2 red (`-j2 MAKEFLAGS=-j3`) | 7 |
+| track B: fold restored as a row source | 5 red (1919 (a) named at 8) | 5 |
+| track B: named-slots accounting removed; subtree subtracted without `nm` | 1 each | 2 |
+| track B: sandbox row takes a process's framing; sandbox kind branch removed | 5 each | 10 |
+| track B: state write outside the try (ENOSPC); report ceiling None; `jsgate_state_path` not passed | 1 each | 3 |
+| track B: `$` guard removed; cut-argv guard removed; residue keyed by pid; missing-jsgate branch | 3 / 1 / 1 / 1 | 6 |
+| track B: sandbox-only title says the pool was left; state word back to `loaded` | 1 each | 2 |
 
-Each run restored the file from a copy. No cell reddens for `as` keeping BGA_JSGATE_PROBE (the argv check answers a
-stray one first) or for the pending-signal re-raise (pass 4 item 6, reasoned). Probe walk sites are cells, not ptrace
-sites: a preload SIGKILLs the probe before jsgate's constructor or at its exit after `g`; EMFILE is `ulimit -n 3` on
-the `gate` call.
+Survivor, equivalent: `_escape_kind` testing unread before sandbox (the row's argv is "sandbox"). No cell reddens for
+`as` keeping `BGA_JSGATE_PROBE` (the argv check answers a stray one first).
 
-Breaker High fixed (the gate never writes a diagnostic into a pool): every jsgate line goes through `say()`, skipped while fd 2 is the pool, vault, ctl, done, L or the auth's FIFO by (st_dev, st_ino) (not any pipe: `2>&1 | tee` is one, and a pool the gate never saw takes every program's stderr alike), and the relay execs with /dev/null on a known or CLOEXEC fd 2 and its pool off fd 2; `-k fd_2`, 9 cells; mutations: say unguarded 6/9 peak 12, relay fd 2 kept 1/9 (4.2.1; 4.3 and 4.4.1 CLOEXEC it), died() after the drain unguarded 3/9 peak 8, pool left on fd 2 3/9 vault 3.
+### Deviation from the Required Fix
+
+Undeclared files touched by track B: `tests/unit/test_the_escape_reader_folds_finished_subtrees.py`,
+`tests/unit/test_a_file_the_sandbox_replaced_in_the_bind_freezes_no_reader.py`, `docs/guides/jobserver.md`,
+`docs/guides/cli.md`, `bga/findings.py`, `tools/jobserver_preflight.py`, `tests/quality_reference.json`. The
+sandbox-sum residue (concurrent sandboxes, pid-keyed slots) is UX-2050.

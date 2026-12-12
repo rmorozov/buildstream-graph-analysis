@@ -105,7 +105,6 @@ task file, which is the only place it ever lived twice.
 | UX-1851 | [the make wrapper fails closed on a width it cannot prove](UX-1851-the-make-wrapper-fails-closed-on-a-width-it-cannot-prove.md) | capture | High | R4 | 🔴 Not Started |
 | UX-1852 | [a dropped MAKEFLAGS width adds make's first-word dash before expansion](UX-1852-a-dropped-makeflags-width-adds-makes-first-word-dash-before-expansion.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1858 | [the gate's win, read as cores busy and peak](UX-1858-the-gates-win-read-as-cores-busy-and-peak.md) | capture | High | R4, R5 | 🟡 In Progress |
-| UX-1859 | [the make wrapper stops rewriting (GNU)MAKEFLAGS values](UX-1859-the-make-wrapper-stops-rewriting-makeflags-values.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1880 | [a SIGINT after admission's stop drain read returned loses the tokens it read](UX-1880-a-sigint-after-admissions-stop-drain-read-returned-loses-the-tokens-it-read.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1881 | [a SIGINT after the broker's stop drain read returned loses the proxy's tokens](UX-1881-a-sigint-after-the-brokers-stop-drain-read-returned-loses-the-proxys-tokens.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-1882 | [the harness's after-write interrupt and its open-site requests fault have no guard that reds when removed](UX-1882-the-harness-s-after-write-interrupt-and-its-open-site-requests-fault-have-no-guard-that-reds-when-removed.md) | guards | Low | R5 | 🔴 Not Started |

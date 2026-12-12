@@ -104,7 +104,9 @@ def test_a_leg_that_raises_is_recorded_as_failed(tmp_path):
     assert "no such file" in reading["legs"]["pairs"]["tail"] and reading["legs"]["cap3"]["status"] == "ok"
 
 
-def test_a_leg_the_head_cannot_run_is_skipped_with_its_reason(tmp_path):
+def test_a_leg_the_head_cannot_run_is_skipped_with_its_reason(tmp_path, monkeypatch):
+    # a head without graviton_arms.sh's `gate` mode, whichever head this runs on
+    monkeypatch.setattr(o.BY_NAME["gate"], "needs", lambda: o._gate_mode('echo "usage: $0 pairs|cap3|diag"'))
     _, reading = _run(tmp_path, Recorder())
     gate = reading["legs"]["gate"]
     assert gate["status"] == "skipped" and "UX-1856" in gate["reason"]

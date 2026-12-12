@@ -23,6 +23,11 @@ track: judgement - each guard is written and mutated, and the timing one is made
 Each of the five gets a cell that a mutation of its defect reddens. The chain walk's timing is fixed before its cells
 count as evidence.
 
+Also, from the round 213 review of the fixes: `died()`'s in-place `r_write` before the drain is unguarded. An unguarded
+`died()` at its current position passes 9 of 9, because the drain eats the bytes; two things go unseen: a sibling
+reading them before the drain, and `/proc/self/fd` failing, so no drain runs. Guard both. Separately, the chain-wrap
+R1-held cell reddens under the FIONREAD-restore mutation only when run serially.
+
 ## Out of Scope
 
 Out of scope: the defects the guards name; those are other rows.

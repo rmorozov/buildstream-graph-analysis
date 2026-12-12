@@ -4,7 +4,15 @@ import pytest
 
 from tools import jobserver_preflight as preflight
 
-HOST = {"cpus": 4, "host_cpus": 4, "nofile_hard": 1 << 20, "memory": 64 << 30, "bound_by": "meminfo"}
+HOST = {
+    "cpus": 4,
+    "host_cpus": 4,
+    "nofile_soft": 1 << 20,
+    "fit_sets": 0,
+    "nofile_hard": 1 << 20,
+    "memory": 64 << 30,
+    "bound_by": "meminfo",
+}
 
 
 @pytest.mark.parametrize("given", [["--max-jobs=64"], ["--max-jobs", "64"], ["--max-jobs=2", "--max-jobs=64"]])

@@ -6,7 +6,15 @@ from tools import jobserver_preflight as preflight
 from tools.bst_extract_run import _read_bga_jobserver_env
 from tools.bst_native_build_tracer import _declared_jobserver_env
 
-HOST = {"cpus": 8, "host_cpus": 8, "nofile_hard": 1 << 20, "memory": 64 << 30, "bound_by": "meminfo"}
+HOST = {
+    "cpus": 8,
+    "host_cpus": 8,
+    "nofile_soft": 1 << 20,
+    "fit_sets": 0,
+    "nofile_hard": 1 << 20,
+    "memory": 64 << 30,
+    "bound_by": "meminfo",
+}
 CASES = {
     "list": b"- a\n- b\n",
     "scalar": b"hello\n",

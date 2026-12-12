@@ -830,3 +830,89 @@ def test_a_gate_that_cannot_start_says_so_and_holds_nothing(tmp_path, makes, hel
     assert (proc.returncode, _peak(log)[1]) == (0, 12), proc.stderr
     assert proc.stderr.count("runs on its own slot") == 1, f"{cell}: {proc.stderr}"
     _no_internal(proc.stderr)
+
+
+# make started with fds 0 and 2 closed lands its own pool on them: a diagnostic on fd 2 would be tokens (UX-1859).
+CLOSED = 'exec 0<&- 2>&-; exec "$@"'
+SERIAL_AFTER = f"all: {' '.join(f'b{i}' for i in range(8))}\n{_job('a1', 1.2)}"
+SERIAL_AFTER += f"{_job(' '.join(f'b{i}' for i in range(8)), 0.4).replace(':', ': a1', 1)}"
+
+
+def _closed_02(tmp_path, make_dir, version, token, gate, extra, makefile=None, during=None):
+    """The inner make -j8 alone under a vault of 3 this test holds, fds 0 and 2 closed: (rc, peak, jobs run,
+    max(running + free), the vault's bytes once make and its relay are gone)."""
+    work, vault = tmp_path / "work", tmp_path / "vault"
+    work.mkdir()
+    log = work / "jobs.log"
+    if makefile:
+        (work / "in.mk").write_text(makefile)
+    else:
+        _jobs(work / "in.mk", 12)
+    os.mkfifo(vault)
+    held = os.open(vault, os.O_RDWR | os.O_NONBLOCK)
+    pair = os.open(vault, os.O_RDWR) if version != "4.4.1" else None
+    os.write(held, b"+++")
+    flags = f" -j4 --jobserver-auth={f'fifo:{vault}' if pair is None else f'{pair},{pair}'}"
+    samples, done, free = [], threading.Event(), array.array("i", [0])
+
+    def sample():
+        while not done.is_set():
+            fcntl.ioctl(held, termios.FIONREAD, free)
+            samples.append((time.time(), free[0]))
+            time.sleep(0.005)
+
+    sampler = threading.Thread(target=sample)
+    sampler.start()
+    try:
+        argv = ["sh", "-c", CLOSED, "sh", str(make_dir / "make"), "-f", "in.mk", "--no-print-directory", f"LOG={log}"]
+        proc = subprocess.Popen(
+            [*argv, "-j8"],
+            cwd=work,
+            env=_env(make_dir, token, gate, flags, extra),
+            stdout=subprocess.DEVNULL,
+            pass_fds=() if pair is None else (pair,),
+        )
+        if during:
+            during()
+        proc.wait(timeout=120)
+        time.sleep(ANSWER_S)  # a relay outliving make hands its copies back
+    finally:
+        done.set()
+        sampler.join()
+        fcntl.ioctl(held, termios.FIONREAD, free)
+        for fd in (held, pair):
+            if fd is not None:
+                os.close(fd)
+    peak, ran, running = _peak(log)
+    events = [(float(a), int(b)) for a, b in (line.split() for line in log.read_text().splitlines())]
+    worst = max(sum(d for t, d in events if t <= at) + f for at, f in samples)
+    return proc.returncode, peak, ran, worst, free[0]
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+@pytest.mark.parametrize("relay", ["held", "no attach", "killed"])
+def test_a_make_whose_pool_is_on_fd_2_gets_no_diagnostic_as_tokens(tmp_path, makes, helper, gate, version, relay):
+    """UX-1859: the gate's line (`held`: no `r`), the relay's own refusal (`no attach`) and the gate's line for the
+    relay SIGKILLed at 0.6 s, its copy idle in make's pool and its open row unrefunded (`killed`: lose, never mint),
+    never land in make's pool on fd 2. Make runs on its own slot (peak 1: after the kill, a1 then b0-b7 serial),
+    running + free stays 4, and the vault is whole but for the killed relay's one copy."""
+    if relay == "killed":
+        token, extra = str(tmp_path / "bga-token"), {}
+        shutil.copy(helper, token)
+    else:
+        token, extra = _stand_in(tmp_path, helper, relay)
+    killed = []
+
+    def kill():
+        time.sleep(0.6)
+        for pid in _relays(token):
+            os.kill(int(pid), signal.SIGKILL)
+            killed.append(pid)
+
+    during, makefile = (kill, SERIAL_AFTER) if relay == "killed" else (None, None)
+    rc, peak, ran, worst, back = cell = _closed_02(
+        tmp_path, makes(version), version, token, gate, extra, makefile, during
+    )
+    whole = (0, 9, 1, 2) if relay == "killed" else (0, 12, 1, 3)
+    assert (rc, ran, peak, back) == whole and worst <= 4, f"{relay}: {cell}"
+    assert bool(killed) == (relay == "killed"), f"{relay}: SIGKILLed {killed}"

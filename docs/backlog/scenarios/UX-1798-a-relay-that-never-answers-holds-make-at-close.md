@@ -1,6 +1,6 @@
 # UX-1798: a relay that never answers holds make at close
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1854 | **Found by:** round 206 (`UX-1854`'s verifier, `UX-1857`'s walk, 2026-12-06) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1854 | **Found by:** round 206 (`UX-1854`'s verifier, `UX-1857`'s walk, 2026-12-06) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_a_minted_pools_books_hold_under_every_fault.py, test_a_make_that_mints_its_own_pool_is_fed_from_ours.py, test_an_attached_relay_feeds_a_pool_it_did_not_make.py
 
@@ -176,3 +176,40 @@ A relay that dies (`UX-1857` covers it); the relay's own vault books; its late g
 
 A stand-in relay SIGSTOPped across the stop: make exits within the bound, with no `INTERNAL` line, and prints one
 line naming the relay. Mutation: an unbounded wait (red by timeout).
+
+## Outcome (round 213, 2026-12-12) — 🟢 Done
+
+**Premise:** held. A stand-in relay SIGSTOPped across the stop held make at close, for as long as it stayed stopped.
+
+### The gap, measured
+
+Recorded by the verifier in the task file: a stand-in relay that reads nothing holds make at close while it stays so.
+Not re-run by the closer.
+
+### After
+
+```text
+$ python3 -m pytest tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -q -p no:cacheprovider
+190 passed in 266.67s (0:04:26)
+$ python3 -m pytest tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py -q -p no:cacheprovider
+105 passed in 369.51s (0:06:09)
+$ python3 -m pytest tests/unit/test_an_attached_relay_feeds_a_pool_it_did_not_make.py -q -p no:cacheprovider
+9 passed in 5.23s
+```
+
+A stopped relay no longer holds make: the line names the relay's silence, and make counts its own seed after `ANSWER_MS`.
+The walk's `mid-refill` cell and its label retire with the lazy write (UX-1926's record).
+
+### Mutations (recorded by the lane, not re-run by the closer)
+
+| mutation (as the task file records it) | reddened |
+|---|---|
+| an unbounded wait | stall cells at 1.5 s; muted by timeout |
+| the counted EOF off | INTERNAL in every cell, since nothing refills |
+| the line not said | recorded red |
+| the line said on a make stall | recorded red |
+| release rows before `done` closes | the window over a tick at a 4096 borrow |
+
+### Deviation from the Required Fix
+
+None recorded. Findings 4 and 5 were answered in UX-1926; the line reports the relay's silence, never make's stall.

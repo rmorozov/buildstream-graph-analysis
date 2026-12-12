@@ -528,7 +528,7 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
 WIDTHS = [(f"-j{w}", "plain", {"width": w}) for w in (65537, 65538, 70000, 4194304)]
 UNGATED = [
     ("no /proc, fifo:", "plain", {"noproc": True, "pair": False}),
-    ("no /proc, N,N: the gate stays out", "plain", {"noproc": True, "pair": True, "said": 0}),  # plain make's seed
+    ("no /proc, N,N: no relay, no line, make's own seed", "plain", {"noproc": True, "pair": True, "said": 0}),
     ("refused at attach", "plain", {"token": "refused"}),
     ("r held 1.5 s, alive past the deadline", "plain", {"token": "late"}),
 ]

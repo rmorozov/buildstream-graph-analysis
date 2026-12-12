@@ -55,7 +55,7 @@ Files:     - tests/unit/test_a_minted_pools_books_hold_under_every_fault.py (31-
 Size:      90
 Guard:     UX-1857's walk on 4.3 and 4.4.1 gains these cells:
            - widths 65537, 65538, 70000 and 4194304 (the relay's width clamps at 999999);
-           - no /proc under `fifo:` (the relay refuses) and under N,N (the gate stays out: plain make);
+           - no /proc under `fifo:` (the relay refuses) and under N,N (no relay, no line, no row: plain make's own seed, peak past the pool);
            - the relay refused at attach;
            - the relay held 1.5 s before its `r`, alive after the deadline;
            - the relay SIGKILLed before `r`, after `r` with copies idle in make's pool, and inside the stop;

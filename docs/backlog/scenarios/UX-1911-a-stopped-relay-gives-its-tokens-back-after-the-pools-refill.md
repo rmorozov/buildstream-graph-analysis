@@ -139,7 +139,11 @@ A relay that never resumes (`UX-1798`).
 
 ## Acceptance Test
 
-`race.py 2`: no INTERNAL line, top's exit count equal to its seed. Mutation: R1 refills before the relays below
-it are gone (red). Runnable as `python3 -m pytest tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -k
-chain`: `race.py`'s scenario (R2 SIGSTOPped at 0.4 s, mid SIGKILLed at 0.45 s, R2 continued at 0.7 s or 4 s; R1 held
-instead) on the `chain` and `chain-wrap` shapes, beside each shape clean and with mid, top or the wrapper SIGKILLed.
+`python3 -m pytest tests/unit/test_a_minted_pools_books_hold_under_every_fault.py -k chain` (13 cells): the walk cells
+`chain` and `chain-wrap`, each clean and with mid (`sub`), top (both shapes) or the wrapper (`chain-wrap` alone: the plain
+chain runs no `relay 8 --`) SIGKILLed, and the race (R2 SIGSTOPped at 0.4 s, mid SIGKILLed at 0.45 s, R2 continued at
+0.7 s or 4 s; R1 held instead): no INTERNAL line, top's exit count equal to its seed, and every scheduled kill and the
+SIGCONT matched a process (`killed[i][2] >= 1` for each).
+Mutation: mid's kill pattern in `_timed`
+`-f mid.mk` -> `-f nomid.mk`: 6 of 13 red (the six race cells; the committed `killed[0]` check alone: 4 of 12). Mutation:
+top's pattern in `KILLS` matching nothing: the 2 `top SIGKILLed` cells red.

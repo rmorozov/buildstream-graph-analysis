@@ -141,7 +141,8 @@ SEEDS += [
     for w in (None, "sub", "top", "wrapper")
 ]
 SEEDS += [
-    ("4.4.1", "chain", w, f"chain{f', {w} SIGKILLed' if w else ''}", None, w and "SIGKILL") for w in (None, "sub")
+    ("4.4.1", "chain", w, f"chain{f', {w} SIGKILLed' if w else ''}", None, w and "SIGKILL")
+    for w in (None, "sub", "top")  # no `wrapper`: the plain chain runs no `relay 8 --` above mid
 ]
 #: the race (Motivation): R2 (`1:`, the second attach relay) or R1 (`0:`) SIGSTOPped at 0.4 s, mid SIGKILLed at
 #: 0.45 s, the relay continued at 0.7 s (before R1's stop) or 4 s (2 s and more after R1 left)
@@ -465,9 +466,10 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
     open_rows = _open_rows(rows)
     cell = f"{version} {name} {kind or ''} ({mode})"
     assert not (result["hung"] or result["watchdog"]), f"{cell}: never quiesced: {result['hung']}\n{err}"
-    killed_by_time = result.get("killed", [[0, 0, 0]])[0][2]
+    scheduled = _timed(shape, whom, name)  # UX-1911: every timed kill and the SIGCONT matched a process
+    landed = [kill[2] for kill in result.get("killed", [])]
     applied = result["fault"] if whom == "make" else relay and relay["fault"]
-    applied = killed_by_time if whom in ("sub", "top", "wrapper") else applied
+    applied = (len(landed) == len(scheduled) and all(landed)) if whom in ("sub", "top", "wrapper") else applied
     assert whom is None or applied, f"{cell}: the fault never landed; sites {(relay or result)['sites']}"
     peak, ran, running = jobserver_peak.peak(log) if log.exists() else (0, [], 0)
     assert running == 0, f"{cell}: a job never ended"

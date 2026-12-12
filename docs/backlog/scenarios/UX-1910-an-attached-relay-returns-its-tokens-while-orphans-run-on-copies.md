@@ -414,5 +414,8 @@ A make killed with the gate inert; `UX-1911`'s late give-back.
 
 ## Acceptance Test
 
-The breaker's SIGKILL cells: running + free <= 4 at every sample, vault whole once the orphans exit. Mutation: send
-every token home at ctl EOF (red).
+`test_a_minted_pools_books_hold_under_every_fault.py`, the walk cells on 4.3 and 4.4.1 where a relay or a make is
+SIGKILLed: `read-row 0|2`, `copy 0|1|2`, `SIGKILL before the attached row`, `SIGKILL before its r`, `SIGKILL after r,
+copies idle`, `SIGKILL inside the stop`, `nested, read-row 1`, `nested, top mid-feed`, `nested, its sub-make`, `wrap, top
+mid-feed`, `wrap, its sub-make` and `wrap at soft 761, top`: running + free <= 4 at every sample (the FIONREAD sampler),
+vault whole once the orphans exit. Mutation: send every token home at ctl EOF (red).

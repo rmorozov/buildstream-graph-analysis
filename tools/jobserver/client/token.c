@@ -18,6 +18,7 @@
  * NAME -- cmd` execs cmd with argv[0] NAME. UX-1516: `check` prints the
  * auth `run` would judge, its verdict and the gate, and takes no token.
  * UX-1853: `relay --attach POOL --ctl FD [--done FD] --life FD` runs the same relay on a pool a make minted.
+ * UX-1859: `gate NAME -- PATH` exits 0 when jsgate.so, in a probe of PATH, says it would gate that make.
  * UX-1517: an `acquire` row carries `want`, `got` and `wait_s`, on CLOCK_MONOTONIC. UX-1651: `dtlto JSON` is
  * lld's ThinLTO distributor: a backend per slot lld holds, one more per token, one row pair per token.
  */
@@ -628,6 +629,7 @@ static int usage(void)
           "       bga-token relay --attach R,W|fifo:PATH --ctl FD [--done FD] --life FD\n"
           "       bga-token as NAME -- command [args...]\n"
           "       bga-token check\n"
+          "       bga-token gate NAME -- PATH\n"
           "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] JSON\n",
           stderr);
     return 2;
@@ -1233,10 +1235,77 @@ static int as_main(int argc, char **argv, const sigset_t *old, const struct siga
         return usage();
     const char *path = argv[4];
     argv[4] = argv[2];
+    unsetenv("BGA_JSGATE_PROBE"); /* UX-1859: the prober's alone; a caller's never reaches make */
     restore(old, chld);
     execvp(path, argv + 4);
     fprintf(stderr, "bga: cannot run %s: %s\n", path, strerror(errno));
     return 127;
+}
+
+#define PROBE_MS 1000
+
+/* UX-1859: the probe's write end at 900 or above, else 64 below the soft limit (jsgate.c's high()); inheritable. */
+static int probe_fd(int fd)
+{
+    long soft = sysconf(_SC_OPEN_MAX); /* the soft RLIMIT_NOFILE */
+    int hi = fcntl(fd, F_DUPFD, 900);
+    if (hi < 0 && soft > 0 && soft <= INT_MAX)
+        hi = fcntl(fd, F_DUPFD, soft > 74 ? (int)soft - 64 : 10);
+    return hi;
+}
+
+/* UX-1859: `gate NAME -- PATH`: PATH as NAME with `--bga-jsgate-probe`, BGA_JSGATE_PROBE=fd:pid; 0 only on its `g`
+ * within PROBE_MS. jsgate.so writes it from its constructor in this process's own child, in a gated make image. */
+static int gate_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
+{
+    if (argc != 5 || strcmp(argv[3], "--") != 0)
+        return usage();
+    const char *pre = getenv("LD_PRELOAD"), *sw = getenv("BST_TRACE_JSGATE");
+    int named = 0, p[2], verdict = 1, status;
+    for (const char *at = pre; at && *at; at += strcspn(at, " :"), at += *at != 0) {
+        size_t len = strcspn(at, " :");
+        named |= len >= 10 && !strncmp(at + len - 10, "/jsgate.so", 10);
+    }
+    if (!named || (sw && !strcmp(sw, "off")) || pipe2(p, O_CLOEXEC))
+        return 1;
+    pid_t me = getpid(), probe = fork();
+    if (probe == 0) {
+        char var[64], *av[] = {argv[2], "--bga-jsgate-probe", NULL};
+        restore(old, chld);
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        int null = open("/dev/null", O_RDWR), fd = probe_fd(p[1]);
+        if (getppid() != me || null < 0 || fd < 0 || dup2(null, 0) < 0 || dup2(null, 1) < 0 || dup2(null, 2) < 0)
+            _exit(127);
+        snprintf(var, sizeof var, "%d:%ld", fd, (long)me);
+        setenv("BGA_JSGATE_PROBE", var, 1);
+        execv(argv[4], av);
+        _exit(127);
+    }
+    close(p[1]);
+    int64_t until = mono_ms() + PROBE_MS;
+    if (probe > 0) {
+        struct pollfd pf = {p[0], POLLIN, 0};
+        char byte = 0;
+        int64_t left;
+        while ((left = until - mono_ms()) > 0 && poll(&pf, 1, (int)left) < 0 && errno == EINTR)
+            ;
+        if (pf.revents && read(p[0], &byte, 1) == 1 && byte == 'g')
+            verdict = 0;
+        while (waitpid(probe, &status, WNOHANG) == 0) { /* its own exit within the deadline keeps its END */
+            if (mono_ms() >= until) {
+                kill(probe, SIGKILL);
+                waitpid(probe, &status, 0);
+                break;
+            }
+            struct timespec tick = {0, 1000000L};
+            nanosleep(&tick, NULL);
+        }
+    }
+    close(p[0]);
+    int sig = pending(catch);
+    if (sig)
+        reraise(sig);
+    return verdict;
 }
 
 /* A value `check` echoes, its control bytes and `\` as `\xHH`: one value never reads as two lines or fields. */
@@ -1816,6 +1885,8 @@ static int dispatch(int argc, char **argv)
         return as_main(argc, argv, &old, &chld);
     if (argc == 2 && strcmp(argv[1], "check") == 0)
         return check_main(&catch);
+    if (argc >= 2 && strcmp(argv[1], "gate") == 0)
+        return gate_main(argc, argv, &catch, &old, &chld);
     if (argc >= 2 && strcmp(argv[1], "dtlto") == 0)
         return dtlto_main(argc, argv, &catch, &old, &chld);
     const char *cap_s = NULL, *budget_s = NULL;

@@ -414,6 +414,37 @@ def _no_proc():
     _libc.umount2(b"/proc", 2)  # MNT_DETACH
 
 
+def _noexec(path, src):
+    """UX-1859: in make's fork before its exec: `path` a noexec tmpfs of its own mount namespace, holding `src`."""
+    if os.geteuid():
+        uid, gid = os.getuid(), os.getgid()
+        os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+        for name, text in (("setgroups", "deny"), ("uid_map", f"0 {uid} 1"), ("gid_map", f"0 {gid} 1")):
+            with open(f"/proc/self/{name}", "w") as out:
+                out.write(text)
+    else:
+        os.unshare(os.CLONE_NEWNS)
+    _libc.mount(None, b"/", None, 0x4000 | 0x40000, None)  # MS_REC | MS_PRIVATE
+    if _libc.mount(b"tmpfs", path.encode(), b"tmpfs", 0x8, None):  # MS_NOEXEC
+        os._exit(125)
+    with open(src, "rb") as one, open(os.path.join(path, os.path.basename(src)), "wb") as two:
+        two.write(one.read())
+
+
+def _before_exec(spec):
+    """The direct child's setup: /proc unmounted, a noexec preload dir, or a lower RLIMIT_NOFILE."""
+
+    def setup():
+        if spec.get("noproc"):
+            _no_proc()
+        if spec.get("noexec"):
+            _noexec(*spec["noexec"])
+        if spec.get("nofile"):
+            resource.setrlimit(resource.RLIMIT_NOFILE, (spec["nofile"], spec["nofile"]))
+
+    return setup if spec.get("noproc") or spec.get("noexec") or spec.get("nofile") else None
+
+
 def drive_main(spec):
     """The driver's side: make under trace, then quiescence; the result as one JSON line on stdout."""
     _libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
@@ -424,13 +455,15 @@ def drive_main(spec):
         keep = (fd,)
     else:
         env["MAKEFLAGS"] = f" -j4 --jobserver-auth=fifo:{spec['vault']}"
+    if spec.get("flags") is not None:  # UX-1859: a MAKEFLAGS of the cell's own, `{auth}` the vault's auth word
+        env["MAKEFLAGS"] = spec["flags"].format(auth=env["MAKEFLAGS"].split()[-1])
     os.chdir(spec["cwd"])
     with open(spec["stderr"], "wb") as err:
         os.dup2(err.fileno(), 2)
     direct = spec.get("direct")
     began = time.monotonic()
     if direct:
-        proc = subprocess.Popen(spec["argv"], env=env, pass_fds=keep, preexec_fn=_no_proc if spec["noproc"] else None)
+        proc = subprocess.Popen(spec["argv"], env=env, pass_fds=keep, preexec_fn=_before_exec(spec))
         pid = proc.pid
     else:
         pid = _traced_child(spec["argv"], env, keep, spec.get("nofile"))
@@ -490,7 +523,8 @@ def reap_main(spec):
 def drive(spec, timeout=None, mode="drive"):
     """Run the driver on `spec` (argv, env, cwd, vault, pair, stderr, site, kind): its result."""
     proc = subprocess.run(
-        [sys.executable, __file__, mode, json.dumps(spec)],
+        [sys.executable, __file__, mode, "-"],
+        input=json.dumps(spec),  # UX-1859: an argv near ARG_MAX never fits the driver's own
         capture_output=True,
         text=True,
         timeout=timeout or spec.get("limit", QUIET_S) + 60,
@@ -541,4 +575,6 @@ def relay_script(path):
 
 
 if __name__ == "__main__" and sys.argv[1] in ("drive", "reap"):
-    (drive_main if sys.argv[1] == "drive" else reap_main)(json.loads(sys.argv[2]))
+    (drive_main if sys.argv[1] == "drive" else reap_main)(
+        json.loads(sys.stdin.read() if sys.argv[2] == "-" else sys.argv[2])
+    )

@@ -1,6 +1,6 @@
 # UX-1858: the gate's win, read as cores busy and peak
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-1856 | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** runner:bst-examples
+**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** UX-1856 | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** runner:bst-examples
 
 **Guard:** test_the_gates_win_is_read_as_peak_and_cores_busy.py
 
@@ -88,3 +88,22 @@ The cgroup backstop (design §7, Ruslan's call).
 ## Acceptance Test
 
 On each of 3 repeats, every element whose ungated job peak is above the pool's ceiling has a gated job peak <= max(`seed`, `pool_max`) + 1. All three values come from that arm's `jobserver_pool`. Cores-busy p95 and max, the `busy_over` count and share, and PSI max are printed for both arms on every repeat and do not gate, because a correct gate holding the pool at its seed keeps the cores as busy as the escape does. The residue in design §2 has a number, in CPU-seconds, and partial rows are counted beside it, never in it. Mutation: the gate left out of `LD_PRELOAD` on both arms makes the check exit 1 with a `FAIL gate:` line naming the element and its peak (8 on 4 vCPU).
+
+## Outcome (round 213, in progress)
+
+Partial. The instrument landed (`examples/20-forced-width`, `check_gate.py` job-peak gate, `census.py`). Its three
+readings are not taken: 4 vCPU CI on push, the 16-core graviton `gate` leg, fdsdk x2. Status stays In Progress.
+
+### Mutations of the instrument (as recorded in the Guard and Mutation lines above, lane B round 213)
+
+| Mutation | Reddened |
+|---|---|
+| `BST_TRACE_JSGATE=off` on both arms (CI leg) | exit 1, peak 8 |
+| bound read as capacity | sim arm red |
+| failures over `pairs[:1]` | repeat-3 fixture red |
+| p95 gate restored | sim arm red |
+| job key = pid | reused-pid fixture red |
+| END before START dropped | out-of-order fixture red |
+| partial by `is None` only | measured-count row red |
+| census accepts a missing sha | red |
+| CI leg as `test $rc -eq 1` only | missing-dir run red |

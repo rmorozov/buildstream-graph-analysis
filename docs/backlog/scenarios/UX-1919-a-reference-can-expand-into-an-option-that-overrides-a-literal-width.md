@@ -30,6 +30,7 @@ A width that needs make's version (`UX-1913`, `UX-1915`).
 ## Acceptance Test
 
 Codex's argv reads 1 (or unknown); `+=-j8 $(E)` still reads 8. Mutation: the reference read as a word (red).
+
 ## Outcome (round 213, 2026-12-12) — 🟢 Done
 
 **Premise:** held. A reference can expand into an option that overrides a literal width: `+=-j8 $(E)` still reads 8,

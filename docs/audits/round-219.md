@@ -37,6 +37,11 @@ Four passes, one `## Attacks` section per row (`dev_breaker_due.py --design`):
 - Pass 1 (on the round head, 82 tool uses): 1 new High. The fd-0-only fill moved 4.4.1's pool onto fds 1-2, where its
   own stderr went into the pool: 32 minted. Fixed: the filler fills every closed fd 0-2, and `UX-2059` is closed on it.
 - Pass 2 (on the fixes): 0 new Highs.
+- Push-check lost 1 token in about 150 runs. Traced under a fork storm: the fill left the attach relay's vault on
+  fd 1, and `quiet_stdio` overwrote it (8ac247273: 11 of 300 lost). The lane's second High, so it went back to the
+  architect (`UX-1905`): no token verb's fd sits on 0-2 (`above_stdio`). Design attack: 0 Highs.
+- Pass 7 (on `7938cc2a0`): 0 new Highs, 0 lost in 2,100 storm runs. Two Lows at fd-limit edges, fixed fail-closed
+  in `7399da0e6`. A pre-existing Medium filed as `UX-2064`.
 
 ## Verifier holds, with their fixes
 
@@ -51,8 +56,8 @@ Four passes, one `## Attacks` section per row (`dev_breaker_due.py --design`):
 
 ## Owner decisions
 
-- 2026-12-13 08:46Z: "Report it, keep its -jN" (`UX-2062`: a recipe that strips MAKEFLAGS is reported; its make keeps its
-  own `-jN`).
+- 2026-12-13 08:46Z: "Report it, keep its -jN" (`UX-2012`: below a refused pool, a make's explicit `-jN` is
+  kept and reported, never capped).
 
 ## Residues left open
 
@@ -61,6 +66,8 @@ Four passes, one `## Attacks` section per row (`dev_breaker_due.py --design`):
 - `UX-2063`: a gated make with stdout or stderr closed under output sync lets its children mint. Found by (a) a stale
   or unclean auth word ahead of ours, and (b) a `bga-token relay` make with no preload; both pre-existing, both
   reproduced on `12aeea926`.
+- `UX-2064`: a gated sub-make's `-j8 forced in submake` warning turns a `/dev/full` stdout into rc 1 where plain
+  make ends rc 0. Pre-existing; filed.
 
 ## Agents
 

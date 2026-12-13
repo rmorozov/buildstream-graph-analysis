@@ -1385,7 +1385,8 @@ bga_fifo_pair() {
 }
 
 # brk402: with no /proc, `fifo:/proc/self/fd/N` names nothing, but fd N is still inherited: every auth word before
-# ` -- ` becomes one `N,N` (make 4.2.1-4.4 read it); `auth` is that pair. A closed N gives make's own -j1.
+# ` -- ` becomes one `N,N` (make 4.2.1-4.4 read it); `auth` is that pair. A closed N is `-2,-2`: make keeps its own
+# argv width.
 bga_noproc_pair() {
     bga_auth_word "${auth#fifo:/proc/self/fd/},${auth#fifo:/proc/self/fd/}"
 }

@@ -8,7 +8,7 @@ its own argv, so it runs as with that pool's fds closed. With no /proc (`unshare
 The cells: fd 700 a regular file of 50 `+`, an empty file, /dev/null, a socket, a write end whose reader is closed
 (refused: peak 3, 36 of 36 jobs, rc 0 where main reads the file's bytes as tokens or stops at EBADF), and the shim's
 O_RDWR FIFO (trusted: peak <= 4). A seeded walk draws the class, /proc, helper, gate, make, line, depth, stdin and
-MAKEFLAGS. The verdict table runs 24 classes through dash, bash, the no-/proc shell and `bga-token check`. Every gated
+MAKEFLAGS. The verdict table runs 27 classes through dash, bash, the no-/proc shell and `bga-token check`. Every gated
 cell preloads `jsgate.so` and first asserts `bga-token gate` says yes for its make.
 """
 

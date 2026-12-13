@@ -159,7 +159,7 @@ and 2 before it looked, so `700,2` and `700,1` (W a write end) read as refused w
 python3 -m pytest -n 3 tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
 # this tree's own token.c:  52 failed, 200 passed in 115.64s - every failure reads a wrong end through bga-token
 #   (42 verdict cells on the `check` and `noproc` readers, 8 wpipe/rpipe refused cells, 2 `no -j` wpipe cells)
-verdict table: 26 classes x dash, bash, no-/proc dash, no-/proc bash, check, no-/proc check: all agree (252 cells)
+verdict table: 27 classes x dash, bash, no-/proc dash, no-/proc bash, check, no-/proc check: all agree (154 table cells; 252 for the file)
 wpipe, no /proc, 4.2.1 and 4.4.1, no -j and -j8: rc 0, peak 3, 36 of 36, 36 logged (main: rc 2)
 make lint: rc 0
 ```
@@ -189,4 +189,7 @@ now written after the call.
 
 ### Deviation from the Required Fix
 
-Left for the orchestrator's close.
+- The rule is UX-2059's pair rule, not "both ends read-write". fds 0-2 are judged through a dup.
+- A refusal is `-2,-2` with the width kept.
+- The ceiling `_pool` fixture is now O_RDWR.
+- With fds 3-8 all busy, a no-/proc end on fd 1 or 2 is refused: a loss, not a mint.

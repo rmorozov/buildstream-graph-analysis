@@ -1256,8 +1256,12 @@ bga_make_jval() {
 
 # bga_make_ws <value>: the value less its leading whitespace, in bga_mw, by one split on it; 1 when more follows.
 # The six characters are made once per process (a fork per word made the scan quadratic in bash).
-bga_make_ws() {
+bga_blanks() {
     if [ -z "${bga_ws:-}" ]; then bga_ws=$(printf ' \t\n\v\f\r.') && bga_ws=${bga_ws%.}; fi
+    bga_bl=${bga_ws%???}
+}
+bga_make_ws() {
+    bga_blanks
     bga_ifs_keep
     IFS=$bga_ws
     set -- $1
@@ -1295,13 +1299,11 @@ bga_rf() {
 bga_fifo_pair() {
     # -j1 reads no auth, and a pair there would reach every recipe line open.
     [ "${bga_mw:-}" != 1 ] || return 0
-    bga_m=" $MAKEFLAGS" bga_bl="$(printf ' \t\nx')" && bga_bl=${bga_bl%x}
+    case $MAKEFLAGS in *--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
     # make splits its flags on any blank: a `--` between tabs or newlines ends the switches too.
-    bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*}
-    [ "$bga_hd" != "$bga_m " ] || bga_hd=$bga_m
+    bga_mf_split
     case $bga_hd in *[$bga_bl]--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
     ! bga_rf || return 0
-    bga_tl=${bga_m#"$bga_hd"}
     bga_fd=
     case $auth in
         fifo:?*)
@@ -1313,14 +1315,16 @@ bga_fifo_pair() {
             [ -n "$bga_fd" ] || return 0 ;;
     esac
     case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
-    bga_pf=
+    bga_buf_new
     for bga_w in $bga_hd; do
         case $bga_w in
             --jobserver-auth=fifo:*) ;;
-            --jobserver-auth=* | --jobserver-fds=*) [ -n "$bga_fd" ] || bga_pf="$bga_pf $bga_w" ;;
-            *) bga_pf="$bga_pf $bga_w" ;;
+            --jobserver-auth=* | --jobserver-fds=*) [ -n "$bga_fd" ] || bga_buf_add " $bga_w" ;;
+            *) bga_buf_add " $bga_w" ;;
         esac
     done
+    bga_buf_end
+    bga_pf=$bga_bo
     [ -z "$bga_nf" ] || set +f
     if [ -n "$bga_fd" ]; then
         eval "exec $bga_fd<>\"\${auth#fifo:}\""
@@ -1333,21 +1337,37 @@ bga_fifo_pair() {
 # ` -- ` becomes one `N,N` (make 4.2.1-4.4 read it); `auth` is that pair. A closed N gives make's own -j1.
 bga_noproc_pair() {
     bga_np=${auth#fifo:/proc/self/fd/}
-    bga_m=" $MAKEFLAGS" bga_bl="$(printf ' \t\nx')" && bga_bl=${bga_bl%x}
-    bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*}
-    [ "$bga_hd" != "$bga_m " ] || bga_hd=$bga_m
-    bga_tl=${bga_m#"$bga_hd"}
+    bga_mf_split
     case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
-    bga_pf=
+    bga_buf_new
     for bga_w in $bga_hd; do
         case $bga_w in
             --jobserver-auth=* | --jobserver-fds=*) ;;
-            *) bga_pf="$bga_pf $bga_w" ;;
+            *) bga_buf_add " $bga_w" ;;
         esac
     done
+    bga_buf_end
+    bga_pf=$bga_bo
     [ -z "$bga_nf" ] || set +f
     auth=$bga_np,$bga_np
     export MAKEFLAGS="${bga_pf# } --jobserver-auth=$auth$bga_tl"
+}
+
+# bga_mf_split: bga_m (" $MAKEFLAGS") into bga_hd, the switches before the first blank-delimited `--`, and bga_tl, the
+# rest from one blank before it; head words are stripped in turn, as one `${m#"$hd"}` is quadratic in the head.
+bga_mf_split() {
+    local LC_ALL=C
+    bga_blanks
+    bga_m=" $MAKEFLAGS" bga_tl=
+    case "$bga_m " in
+        *[$bga_bl]--[$bga_bl]*)
+            bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*} bga_tl=$bga_m
+            case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
+            for bga_w in $bga_hd; do bga_tl=${bga_tl#*"$bga_w"}; done
+            bga_tl=" --${bga_tl#*[$bga_bl]--}"
+            [ -z "$bga_nf" ] || set +f ;;
+        *) bga_hd=$bga_m ;;
+    esac
 }
 
 # The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
@@ -1377,6 +1397,7 @@ bga_run_make() {
         exit 127
     fi
     export BGA_MAKE_DEPTH="$bga_level:$bga_n"
+    : "${MAKEFLAGS:=}"
     real=$(bga_find_real) || {
         echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
         exit 127

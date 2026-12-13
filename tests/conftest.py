@@ -547,6 +547,11 @@ KNOWN_SKIP_REASONS = {
         "the UX-1162 utilisation-strip clause, read on the two-plane page only",
         2,
     ),
+    # `UX-1927`: the fork-count cells read `strace`; 6 on a machine with none.
+    "no working strace: the fork count cannot be read": (
+        "the fork-count cells of the blank-set guard, on a machine with no ptrace",
+        6,
+    ),
 }
 
 # One file going quiet is what this exists to catch, and it is also the

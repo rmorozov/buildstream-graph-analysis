@@ -606,6 +606,33 @@ int main(int argc, char **argv)
 """
 
 
+READER = """#include <stdio.h>
+#include <unistd.h>
+int main(void) {
+    char b;
+    if (read(0, &b, 1) < 0) {
+        perror("read");
+        return 1;
+    }
+    return 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def reader_bin(tmp_path_factory):
+    """A reader of fd 0 that reports EBADF itself, so the cells do not lean on the host's coreutils."""
+    cc, reason = prebuilt.compiler()
+    assert cc, reason
+    out = tmp_path_factory.mktemp("reader")
+    (out / "reader.c").write_text(READER)
+    built = subprocess.run(
+        [*cc, "-O0", "-o", str(out / "reader"), str(out / "reader.c")], capture_output=True, text=True
+    )
+    assert built.returncode == 0, built.stderr
+    return out / "reader"
+
+
 @pytest.fixture(scope="module")
 def fake_make(tmp_path_factory):
     cc, reason = prebuilt.compiler()
@@ -1010,13 +1037,13 @@ def test_a_gated_make_with_stdin_closed_keeps_its_pools_width(tmp_path, makes, h
 
 
 @pytest.mark.parametrize("reader", ["a cat named make", "a recipe under GNU make"])
-def test_a_closed_stdin_stays_closed_for_whatever_reads_it(tmp_path, makes, helper, gate, reader):
+def test_a_closed_stdin_stays_closed_for_whatever_reads_it(tmp_path, makes, helper, gate, reader_bin, reader):
     """UX-2059: the gate's /dev/null on a closed fd 0 is GNU make's alone, by its image, and never inherited."""
     if reader == "a cat named make":
-        shutil.copy("/bin/cat", tmp_path / "make")
+        shutil.copy(reader_bin, tmp_path / "make")
         cmd = [str(tmp_path / "make")]
     else:
-        (tmp_path / "M").write_text("all: ; @cat\n")
+        (tmp_path / "M").write_text(f"all: ; @{reader_bin}\n")
         cmd = [gate_says_yes(makes("4.3") / "make", helper, gate, tmp_path), "-s", "-f", "M"]
     os.mkfifo(tmp_path / "vault")
     env = _env(tmp_path, helper, gate, f" --jobserver-auth=fifo:{tmp_path / 'vault'}")

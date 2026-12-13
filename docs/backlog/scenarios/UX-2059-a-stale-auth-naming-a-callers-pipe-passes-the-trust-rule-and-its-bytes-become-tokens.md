@@ -246,3 +246,5 @@ $ make lint                               exit 0; dev_sizes --check 0; dev_close
 On 4.4.1 under `-O` with fd 1 closed, the gated build now passes where plain make fails (rc 2, the recipe's echo to a
 closed stdout). Recipe output goes to /dev/null. A recipe that exits 3 still reads rc 2. J3' forbids only the opposite
 direction. Plain 4.2.1 hangs and plain 4.3 segfaults with `-Otarget` and fds 0-2 closed; gated reads rc 0.
+
+CI 26.04 (uutils cat): the closed-stdin cells read through a C reader, not cat

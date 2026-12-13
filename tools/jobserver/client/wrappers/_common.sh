@@ -214,6 +214,62 @@ bga_run_flto() {
 
 # UX-1452: make closes its fds for a recipe line without `+` but keeps the auth, so a
 # named fd may be closed or reused by an unrelated file; only a FIFO is a pool.
+# bga_ends R W: R reads and W writes by access mode, R == W only read-write (token.c's pair_trusted).
+bga_ends() {
+    # fd 0 and 2 are read through a dup on 9: the read's own redirects replace them (dash takes one digit there).
+    bga_am() {
+        bga_fl=
+        case $1 in
+            0 | 2) { read -r _ _ && read -r _ bga_fl; } 9<&"$1" 2>/dev/null < /proc/self/fdinfo/9 ;;
+            *) { read -r _ _ && read -r _ bga_fl; } 2>/dev/null < /proc/self/fdinfo/"$1" ;;
+        esac || return 1
+        [ $((0$bga_fl & 010000000)) = 0 ] || return 1
+        bga_a=$((0$bga_fl & 3))
+    }
+    bga_am "$1" && bga_ra=$bga_a && bga_am "$2" || return 1
+    [ "$bga_ra" != 1 ] && [ "$bga_a" != 0 ] && { [ "$1" != "$2" ] || [ "$bga_a" = 2 ]; }
+}
+
+# bga_std_dup N: fd N (1 or 2) on the first closed fd of 8..3 the pair does not name, in bga_sp. The helper's own
+# stdout and stderr replace fds 1 and 2, so an end named there is judged through its dup.
+bga_std_dup() {
+    for bga_sp in 8 7 6 5 4 3; do
+        case ,$bga_pr,$bga_pw,$bga_d1, in *,"$bga_sp",*) continue ;; esac
+        (: <&$bga_sp) 2>/dev/null && continue
+        (eval "exec $bga_sp>&$1") 2>/dev/null || return 1
+        eval "exec $bga_sp>&$1"
+        return 0
+    done
+    return 1
+}
+
+# bga_noproc_check PAIR (UX-1560, no /proc): `bga-token check` fstats the fds; `reopen failed` is a pool it cannot reopen.
+# An end named on fd 1 or 2 is judged through its dup; 0 when the helper says trusted.
+bga_noproc_check() {
+    bga_pr=${1%%,*} bga_pw=${1#*,} bga_d1= bga_d2= bga_cr=${1%%,*} bga_cw=${1#*,}
+    case $bga_pr in 1 | 2) bga_std_dup "$bga_pr" || return 1; bga_d1=$bga_sp bga_cr=$bga_sp ;; esac
+    case $bga_pw in
+        1 | 2)
+            if [ "$bga_pw" = "$bga_pr" ]; then
+                bga_cw=$bga_cr
+            elif bga_std_dup "$bga_pw"; then
+                bga_d2=$bga_sp bga_cw=$bga_sp
+            else
+                bga_cw=
+            fi ;;
+    esac
+    bga_t=$(printf '\t.') bga_n='
+'
+    bga_o=
+    [ -z "$bga_cw" ] || bga_o=$(MAKEFLAGS="--jobserver-auth=$bga_cr,$bga_cw" "$BGA_TOKEN" check 2>/dev/null) || :
+    [ -z "$bga_d1" ] || eval "exec $bga_d1>&-"
+    [ -z "$bga_d2" ] || eval "exec $bga_d2>&-"
+    case $bga_n$bga_o$bga_n in
+        *"${bga_n}verdict${bga_t%.}trusted$bga_n"* | *"${bga_n}verdict${bga_t%.}reopen failed$bga_n"*) ;;
+        *) false ;;
+    esac
+}
+
 bga_trusted() {
     case "$1" in
         fifo:?*) [ -p "${1#fifo:}" ] ;;
@@ -221,15 +277,10 @@ bga_trusted() {
             # Both ends must be one pipe: a reused number may name an unrelated one.
             if [ -d /dev/fd/ ]; then
                 [ -p /dev/fd/"${1%%,*}" ] && [ -p /dev/fd/"${1#*,}" ] &&
-                    [ /dev/fd/"${1%%,*}" -ef /dev/fd/"${1#*,}" ]
+                    [ /dev/fd/"${1%%,*}" -ef /dev/fd/"${1#*,}" ] && bga_ends "${1%%,*}" "${1#*,}"
             elif [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ]; then
                 # UX-1560: no /proc - the helper fstats the fds; `reopen failed` is a pool it cannot reopen.
-                bga_t=$(printf '\t.') bga_n='
-'
-                case $bga_n$(MAKEFLAGS="--jobserver-auth=$1" "$BGA_TOKEN" check 2>/dev/null)$bga_n in
-                    *"${bga_n}verdict${bga_t%.}trusted$bga_n"* | *"${bga_n}verdict${bga_t%.}reopen failed$bga_n"*) ;;
-                    *) false ;;
-                esac
+                bga_noproc_check "$1"
             else
                 echo "bga: $bga_tool: /dev/fd unusable and no token helper: the pool $1 is unchecked, not relayed" >&2 || :
                 false

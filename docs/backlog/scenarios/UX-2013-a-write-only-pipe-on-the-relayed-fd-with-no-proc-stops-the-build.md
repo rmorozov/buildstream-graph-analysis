@@ -1,8 +1,8 @@
 # UX-2013: a write-only pipe on the relayed fd, with no /proc, stops the build
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker brk402b on #402 `a51d6297` (2026-12-07, failure 4; `/mnt/project-files/steward-breaker-2026-12-04/brk402b/REPORT.md`); filed 2026-12-08 from the backlog overview | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker brk402b on #402 `a51d6297` (2026-12-07, failure 4; `/mnt/project-files/steward-breaker-2026-12-04/brk402b/REPORT.md`); filed 2026-12-08 from the backlog overview | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
 
 ## Motivation
 
@@ -112,4 +112,81 @@ Breaker design pass 3 (base 791b852ab, laneE/fix5; breakE/NOTES3.txt):
 - **Verdicts.** 19 classes agree on fix5 (fd 0 and O_PATH -> wrong end). On fix6 a real pool on fd 0 is trusted by
   all four readers.
 
-## Outcome
+Breaker design pass 4 (base 0a1d5cd92, laneE/fix6; breakE/NOTES4.txt):
+
+- **Low · the no-/proc helper call clobbers fds 1 and 2.** Verdicts agree on 22 classes (dash, bash, `bga-token check`),
+  but the shell with no /proc and the helper differs on `w_at2` and `w_at1`: auth `700,2` and `700,1`, W a pipe's write
+  end on fd 2 or 1, are trusted with /proc and refused without it. `$(... "$BGA_TOKEN" check 2>/dev/null)` replaces
+  fds 1 and 2 in the helper before it looks, so the end it fstats is /dev/null or the capture pipe. **Answer:**
+  bga_noproc_check dups an end named on fd 1 or 2 onto the first closed fd of 8..3 the pair does not name, in the
+  wrapper and before the substitution, hands the helper the pair of dups (a dup shares the description's flags, so
+  the verdict is the same), and closes them after; a dup that cannot be made refuses. The table runs both classes
+  through all four readers, and the walk draws no class that names fd 1 or 2.
+- **fd 9 busy.** A lock file on fd 9 and the pool on `0,703`: trusted, and fd 9 is still the lock after, on dash and
+  bash. **Answer:** `fd9_busy` in the table reads fd 9 back through `readlink` after the verdict.
+- **t15 and pipe34.** 4.2.1 and 4.3, the gate on and off: the log intact in 0.62 s, rc 0. **Answer:**
+  `test_a_log_pipe_named_by_the_auth_is_never_read_as_a_pool`, gated and plain, with the gate verb asserted yes first.
+- **Rendezvous, unset, scale.** UX-2012's cells; the pair rule adds no fork to them.
+- **Non-GNU binary named make, stdin closed.** rc 0 reading /dev/null where main gives rc 1 EBADF. **Answer:** UX-2059's.
+
+## Outcome (round 219, 2026-12-13) — 🟢 Done
+
+**Premise:** held. Container, 4 cores, Python 3.13.18, dash, bash, `unshare -m` with a tmpfs over /proc, the staged 4.2.1,
+4.3 and 4.4.1 shims; base `f32469c8f` (UX-2012's commit). The helper's verdict is UX-2059's `pair_trusted`
+(`trust.h`, track C, unmerged here): the cells that read it are measured against both helpers.
+
+### The gap, measured
+
+```text
+# the new file against the 2012 wrapper, -n 3
+python3 -m pytest -n 3 tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
+# helper = this tree's token.c (one FIFO by inode):  78 failed, 174 passed in 116.20s
+#   66 verdict-table cells, 8 + 2 no-/proc wpipe cells, 2 `0,701` cells
+# helper = UX-2059's pair rule (token.c + trust.h):  29 failed, 223 passed in 108.20s
+#   26 verdict cells: dash and bash trust wrong ends (wpipe, rpipe, wpipe2, swapped, rpipe2, rofifo, wofifo, opath,
+#   r_at2, zero_r_wend, logpipe); `w_at1` and `w_at2` refused by the no-/proc shell alone; 1 log-pipe cell
+#   (4.2.1, plain); 2 `0,701` cells (4.3 and 4.4.1)
+```
+
+With /proc the wrapper's `/dev/fd` branch asked only that both ends be one pipe, so a write end named as R, a pair of
+read ends or an O_PATH FIFO went to make; with no /proc the helper's `2>/dev/null` and the capture pipe replaced fds 1
+and 2 before it looked, so `700,2` and `700,1` (W a write end) read as refused where /proc trusted them.
+
+### After
+
+```text
+# helper = UX-2059's pair rule copied in from the architect's fix6 (not committed): 252 passed in 108.20s
+python3 -m pytest -n 3 tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
+# this tree's own token.c:  52 failed, 200 passed in 115.64s - every failure reads a wrong end through bga-token
+#   (42 verdict cells on the `check` and `noproc` readers, 8 wpipe/rpipe refused cells, 2 `no -j` wpipe cells)
+verdict table: 26 classes x dash, bash, no-/proc dash, no-/proc bash, check, no-/proc check: all agree (252 cells)
+wpipe, no /proc, 4.2.1 and 4.4.1, no -j and -j8: rc 0, peak 3, 36 of 36, 36 logged (main: rc 2)
+make lint: rc 0
+```
+
+`bga_trusted`'s `/dev/fd` branch adds `bga_ends R W` (the access mode from `/proc/self/fdinfo`, no fork; fds 0 and 2
+through a dup on fd 9; O_PATH refused); the no-/proc branch is `bga_noproc_check`, which dups an end named on fd 1 or 2
+onto a closed fd of 8..3 before the helper's substitution replaces them.
+
+Outside the declared surfaces: `test_a_makes_own_width_is_a_ceiling_inside_the_pool.py`'s `_pool(..., "fd")` named `R,R` with R a
+read-only end, which the pair rule refuses (R==W needs O_RDWR): 6 failed at this commit, 254 passed once it names an O_RDWR end.
+
+### Mutations verified red and reverted (6)
+
+| # | mutation | reddened |
+|---|---|---|
+| B1 | `bga_ends` returns 0 | 23 of 158 (`verdict` and `log_pipe` cells) |
+| B2 | fd 0 read directly | 8 of 156: the verdict cells whose pair names fd 0, and the `0,701` cells |
+| B3 | `case $1 in 0 \| 1 \| 2) return 1` back | 12 of 154: the verdict cells whose pair names fd 0, 1 or 2 (`fd9_busy`, `w_at1`, ...) |
+| B4 | the O_PATH test dropped | 2: `opath` on dash and bash |
+| B5 | token.c's `pair_trusted` back to `pool_same` | 52: the 52 above, and no others |
+| B6 | `bga_std_dup` returns its argument undupped | 4: `w_at1`, `w_at2` on the two no-/proc shells |
+
+Every mutation reverted from the scratch copy (`cmp` clean). B5 is the dependency made visible: the helper's rule is
+UX-2059's, and this branch alone is red on those 52 cells by construction. The first draft of the table asserted its
+verdict through `fi > "$2"`, which replaced fd 1 for `bga_trusted` itself and read `w_at1` as refused: the verdict is
+now written after the call.
+
+### Deviation from the Required Fix
+
+Left for the orchestrator's close.

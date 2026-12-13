@@ -94,7 +94,9 @@ def _pool(tmp_path, style):
     os.write(w, SEED)
     os.close(w)
     fd = os.open(f"/proc/self/fd/{r}", os.O_RDWR | os.O_NONBLOCK)
-    return fd, f"{r},{r}", (r,)
+    rw = os.open(f"/proc/self/fd/{r}", os.O_RDWR)  # the pair rule: `R,R` names one O_RDWR end
+    os.close(r)
+    return fd, f"{rw},{rw}", (rw,)
 
 
 def _makefile(work, jobs=16, recipe="+ld.lld", top=""):

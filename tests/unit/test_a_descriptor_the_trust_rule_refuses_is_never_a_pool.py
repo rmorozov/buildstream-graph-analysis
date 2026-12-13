@@ -1,14 +1,15 @@
-"""UX-2012: a descriptor the trust rule refuses is never read as a pool, with or without /proc.
+"""UX-2012, UX-2013: a descriptor the trust rule refuses is never read as a pool.
 
-An auth `bga_trusted` refuses becomes `--jobserver-auth=-2,-2` and make keeps its own argv, so it runs as with that
-pool's fds closed: its own `-j1`, or its argv `-jN`. With no /proc (`unshare -m`, a tmpfs over it) the
-`fifo:/proc/self/fd/N` a shim writes is read as the pair `N,N` and judged by `bga-token check`, as with /proc.
+The wrapper's `bga_trusted` is the one rule (UX-2059's `pair_trusted` in C): one FIFO, R readable and W writable by
+access mode, R == W only for O_RDWR, no O_PATH. An auth it refuses becomes `--jobserver-auth=-2,-2` and make keeps
+its own argv, so it runs as with that pool's fds closed. With no /proc (`unshare -m`, a tmpfs over it) the
+`fifo:/proc/self/fd/N` a shim writes is read as the pair `N,N` and judged by `bga-token check`.
 
-The cells: fd 700 a regular file of 50 `+`, an empty file, /dev/null, a socket (refused: a wrapped `make -j3` of three
-`+` lines of 12 jobs peaks at 3, runs 36 of 36 and logs 36 to fd 3, where main reads the file's bytes as tokens),
-with no `-j` it runs one job at a time, a `make -j2` rendezvous below a refused pool still meets itself, and the shim's
-O_RDWR FIFO is still a pool. A seeded walk draws the class, /proc, helper, gate, make, line, depth, stdin and
-MAKEFLAGS. Every gated cell preloads `jsgate.so` and first asserts `bga-token gate` says yes for its make.
+The cells: fd 700 a regular file of 50 `+`, an empty file, /dev/null, a socket, a write end whose reader is closed
+(refused: peak 3, 36 of 36 jobs, rc 0 where main reads the file's bytes as tokens or stops at EBADF), and the shim's
+O_RDWR FIFO (trusted: peak <= 4). A seeded walk draws the class, /proc, helper, gate, make, line, depth, stdin and
+MAKEFLAGS. The verdict table runs 24 classes through dash, bash, the no-/proc shell and `bga-token check`. Every gated
+cell preloads `jsgate.so` and first asserts `bga-token gate` says yes for its make.
 """
 
 import collections
@@ -16,6 +17,7 @@ import functools
 import os
 import pathlib
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -51,7 +53,31 @@ CLASSES = {  # name: (setup, auth, trusted)
     "rwfifo": (FIFO.format(n="p") + "os.write(kp, b'+++'); put(kp, 700)", "700,700", True),
     "pair": ("r, w = os.pipe(); put(r, 700); put(w, 701)", "700,701", True),
     "rwpipe": ("r, w = os.pipe(); put(os.open('/proc/self/fd/%d' % r, os.O_RDWR), 700)", "700,700", True),
+    # UX-2013: the access mode of each end.
+    "rpipe": ("r, w = os.pipe(); put(r, 700); os.close(w)", "700,700", False),
+    "wpipe": ("r, w = os.pipe(); put(w, 700); os.close(r)", "700,700", False),
+    "wpipe2": ("r, w = os.pipe(); put(w, 700); put(w, 701)", "700,701", False),
+    "swapped": ("r, w = os.pipe(); put(w, 700); put(r, 701)", "700,701", False),
+    "rpipe2": ("r, w = os.pipe(); put(r, 700); put(r, 701)", "700,701", False),
+    "rofifo": (
+        FIFO.format(n="p") + "put(os.open(work + '/p', os.O_RDONLY | os.O_NONBLOCK), 700)", "700,700", False),
+    "wofifo": (
+        FIFO.format(n="p") + "put(os.open(work + '/p', os.O_WRONLY | os.O_NONBLOCK), 700)", "700,700", False),
+    "opath": (FIFO.format(n="p") + "put(kp, 701); put(os.open(work + '/p', os.O_PATH), 700)", "700,701", False),
+    "zero_w": ("r, w = os.pipe(); put(r, 700); os.dup2(w, 0)", "700,0", True),
+    "zero_rw": (FIFO.format(n="p") + "os.dup2(kp, 0)", "0,0", True),
+    "zero_r_wend": ("r, w = os.pipe(); os.dup2(w, 0); put(w, 701)", "0,701", False),
+    "zero_pool": ("r, w = os.pipe(); os.dup2(r, 0); put(w, 703)", "0,703", True),
+    "w_at2": ("r, w = os.pipe(); put(r, 700); os.dup2(w, 2)", "700,2", True),
+    "r_at2": ("r, w = os.pipe(); put(r, 700); os.dup2(r, 2)", "700,2", False),
+    "w_at1": ("r, w = os.pipe(); put(r, 700); os.dup2(w, 1)", "700,1", True),
+    "fd9_busy": (
+        "put(os.open(work + '/lock', os.O_WRONLY | os.O_CREAT), 9); r, w = os.pipe(); os.dup2(r, 0); put(w, 703)",
+        "0,703", True),
+    "pair_at_9": (FIFO.format(n="p") + "put(kp, 9)", "9,9", True),
+    "logpipe": ("r, w = os.pipe(); put(w, 5)", "5,5", False),
 }  # fmt: skip
+# The pair rule's access-mode clauses are UX-2013's; the first nine classes are UX-2012's.
 LAUNCH = r"""
 import os, socket, sys
 cls, work = sys.argv[1], sys.argv[2]
@@ -218,11 +244,12 @@ def cell(
 
 
 REFUSED = ["file", "empty", "null", "socket"]
+WRONG_END = ["wpipe", "rpipe"]
 
 
 @pytest.mark.parametrize("inner", ["", "-j8"], ids=["no -j", "-j8"])
 @pytest.mark.parametrize("version", ["4.2.1", "4.4.1"])
-@pytest.mark.parametrize("cls", REFUSED)
+@pytest.mark.parametrize("cls", [*REFUSED, *WRONG_END])
 def test_a_refused_descriptor_with_no_proc_is_never_read_as_tokens(tmp_path, make_dirs, helper, cls, version, inner):
     """Main read the file's 50 `+` as tokens: every job at once. Now make is given -2,-2 and runs at its own -j3."""
     got = cell(tmp_path, make_dirs(version), helper, cls, inner=inner)
@@ -236,7 +263,7 @@ def test_a_refused_descriptor_with_no_proc_is_never_read_as_tokens(tmp_path, mak
 
 @pytest.mark.parametrize("with_helper", [True, False], ids=["helper", "no helper"])
 @pytest.mark.parametrize("version", ["4.2.1", "4.4.1"])
-@pytest.mark.parametrize("cls", REFUSED)
+@pytest.mark.parametrize("cls", [*REFUSED, *WRONG_END])
 def test_a_make_with_no_j_below_a_refused_descriptor_runs_one_job_at_a_time(
     tmp_path, make_dirs, helper, cls, version, with_helper
 ):
@@ -307,7 +334,7 @@ def draw(seed):
     proc = rng.random() < 0.5
     gate = proc and rng.random() < 0.5
     return dict(
-        cls=rng.choice(["unopened", *REFUSED, "unrelated", "rwfifo"]),
+        cls=rng.choice(["unopened", *REFUSED, *WRONG_END, "unrelated", "rwfifo"]),
         version=rng.choice(["4.2.1", "4.3", "4.4.1"]),
         proc=proc,
         gate=gate,
@@ -335,3 +362,75 @@ def test_a_seeded_walk_over_fd_700s_class_runs_every_job_inside_its_pool(tmp_pat
         d["outer"] * (8 if d["inner"] else 1) + 1
     )  # a make with `-j8` of its own runs at 8; the others share one pool
     assert got.peak <= wide, f"{where}: peak {got.peak} past {wide}\n{got.err}"
+
+
+# --- UX-2013 cells ---
+JUDGE = 'bga_tool=make; set -eu; . "%s"; if bga_trusted "$1"; then v=T; else v=F; fi; echo $v > "$2"; readlink /proc/self/fd/9 >> "$2" || :'
+READERS = ["dash", "bash", "noproc dash", "noproc bash", "check", "noproc check"]
+
+
+def _verdict(tmp_path, helper, cls, reader):
+    """T or F, and where fd 9 points after: the wrapper's rule in a shell (with or without /proc), or the helper's."""
+    if reader.startswith("noproc"):
+        _need_unshare()
+    work = pathlib.Path(tempfile.mkdtemp(dir=tmp_path))
+    auth = CLASSES[cls][1]
+    env = _env()
+    env["BGA_TOKEN"] = helper
+    shell = reader.split()[-1]
+    if shell == "check":
+        env["MAKEFLAGS"] = f" --jobserver-auth={auth}"
+        cmd = [helper, "check"]
+    else:
+        cmd = [shell, "-c", JUDGE % COMMON, "x", auth, str(work / "said")]
+    cmd = _launch(work, cls, _unshared(cmd) if reader.startswith("noproc") else cmd)
+    done = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60, check=False)
+    if shell == "check":
+        said = re.search(r"^verdict\t(.*)$", done.stdout, re.M)
+        return ("T" if said and said.group(1) in ("trusted", "reopen failed") else "F"), ""
+    said = (work / "said").read_text().split() if (work / "said").exists() else []
+    assert said and said[0] in "TF", f"{cls} {reader}: {said!r} {done.stderr!r}"
+    return said[0], said[1] if len(said) > 1 else ""
+
+
+CELLS = [
+    (cls, reader)
+    for cls in sorted(CLASSES)
+    for reader in READERS
+    if not (reader.endswith("check") and (cls == "unopened" or set(CLASSES[cls][1].split(",")) & {"1", "2"}))
+]  # the helper's answer goes to fd 1: a class that puts the pool there has no reader of that answer
+
+
+@pytest.mark.parametrize("cls, reader", CELLS)
+def test_every_reader_gives_the_trust_rules_verdict_on_every_class(tmp_path, helper, cls, reader):
+    """dash, bash, the shell with no /proc (which asks the helper) and `bga-token check` agree with `pair_trusted`."""
+    got, nine = _verdict(tmp_path, helper, cls, reader)
+    assert got == ("T" if CLASSES[cls][2] else "F"), f"{cls} on {reader}: {got}"
+    if cls == "fd9_busy" and reader in ("dash", "bash"):
+        assert nine.endswith("/lock"), f"the dup on fd 9 was left behind: fd 9 is {nine!r}"
+
+
+@pytest.mark.parametrize("gated", [True, False], ids=["gated", "plain"])
+@pytest.mark.parametrize("version", ["4.2.1", "4.3"])
+def test_a_log_pipe_named_by_the_auth_is_never_read_as_a_pool(tmp_path, make_dirs, helper, gate, version, gated):
+    """`--jobserver-auth=5,5` with fd 5 a log pipe's write end, /proc present: the log is whole and rc 0."""
+    got = cell(
+        tmp_path, make_dirs(version), helper, "logpipe", proc=True, gate=gate if gated else None, logn=5,
+        flags=" --jobserver-auth=5,5",
+    )  # fmt: skip
+    assert (got.rc, got.ran, got.logged) == (0, ALL, ALL), got.err
+
+
+@pytest.mark.parametrize("version", ["4.3", "4.4.1"])
+def test_a_write_end_on_fd_0_named_as_the_read_end_is_refused(tmp_path, make_dirs, helper, version):
+    """`0,701` with fd 0 a write end: refused, so make runs its own -j1 (main: rc 2 with 1 of the jobs run)."""
+    got = cell(
+        tmp_path,
+        make_dirs(version),
+        helper,
+        "zero_r_wend",
+        proc=True,
+        outer=None,
+        flags=" --jobserver-auth=0,701",
+    )
+    assert (got.rc, got.ran, got.peak) == (0, ALL, 1), got.err

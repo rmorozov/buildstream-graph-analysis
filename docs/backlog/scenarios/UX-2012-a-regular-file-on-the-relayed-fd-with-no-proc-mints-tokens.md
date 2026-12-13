@@ -32,33 +32,54 @@ for a closed fd.
 
 ## Decision
 
-Revised after the breaker's design pass 1 (no High here; the attack table below).
+Revised after breaker pass 2 (round 219). UX-2011's -j1 route is withdrawn, and this row now carries the mechanism.
+Prototype: laneE/fix5 (wrapper), bin/bga-token-fix5.
 
 ```text
-Route:     The noproc pair is checked like any other: bga_run_make drops `[ -z "$bga_np" ] &&` from its trust test, so
-           `N,N` goes through bga_trusted. Its no-/dev/fd branch already asks `bga-token check`: a regular file is
-           `not a pipe`, and fd 0-2 and O_PATH are refused by UX-2059's rule. A refused pair takes UX-2011's path
-           (-2,-2, every argv -j dropped, BGA_POOL_ABOVE). With no helper and no /proc the pair is refused, and
-           make runs at -j1 (main joined it unchecked).
-Rejected:  - A type check in shell: `[ -p /dev/fd/N ]` needs /proc.
-           - Strip the pair and exec: MAKEFLAGS carries -j8 (UX-1859's attack input).
-           - Check only in the relay: the no -j, -j1, bare -j and no-helper paths never reach it.
-Files:     tools/jobserver/client/wrappers/_common.sh (bga_run_make's trust test, bga_noproc_pair comment 1332-1333);
-             docs/design/jobserver-protocol.md (31: "trusted" -> "checked by `bga-token check`");
-             tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
-Size:      45
-Guard:     the file above:
-           - noproc, fd 700 a regular file of 50 '+', an empty file, /dev/null, a socket; inner 4.2.1, 4.3 and
-             4.4.1; `+` and plain; -j8, no -j and a bare -j: peak <= 4, rc 0, 36/36 (main 36);
-           - the O_RDWR FIFO at 700: peak <= 4, rc 0, as on main.
-Mutation:  put back `[ -z "$bga_np" ] &&`: the regular-file cell reads 36.
-Class:     product
-Invariant: lose-not-mint: no byte of a descriptor the rule refuses is read as a token. The walk is UX-2011's draw.
-Proof:     "is fd N a pool?" -> fstat(N) and its file status flags, read in `bga-token check`, the wrapper's child,
-           which inherits the same description. Type and access mode are fixed at open, only the wrapper changes its
-           fd table, and nothing runs between the check and make's exec.
-Split:     track W, after UX-2011. Without 2011's path, a refused noproc pair execs make untouched, -j8 included.
-Question:  none
+Route:     A refused pool is never read. In bga_run_make, an auth that fails bga_trusted becomes one
+           `--jobserver-auth=-2,-2`. That includes the noproc pair: its `[ -z "$bga_np" ] &&` bypass goes, and
+           bga_trusted's no-/dev/fd branch asks `bga-token check`. The rewrite is `bga_auth_word PAIR`, which is
+           bga_noproc_pair's loop generalized through bga_mf_split and bga_buf_*. make is then exec'd with its own
+           argv, untouched. It behaves exactly as with that pool's fds closed:
+           - no -j: its own -j1, with make's warning;
+           - an argv -jN: "forced in submake", its own N.
+           That is what plain make does under bst alone. Deviation from the Required Fix: an argv -j8 runs at 8, not
+           at 1 (attack R below).
+Rejected:  - -j1 for a refused auth (route J, laneE/fixJ): J1 holds, but a make that needs two jobs at once hangs.
+             `make -f rv.mk -j2` below a refused auth gives rc 124 on 4.2.1 and 4.4.1, also as the plain line of a
+             wrapped 4.2.1 below a trusted pool. Plain make and main give rc 0.
+           - Strip the auth and keep the width: the parent's MAKEFLAGS `-j8` then mints too. -2,-2 pins
+             environment widths at 1, as closed fds do.
+           - Check only in the relay: the no -j, -j1 and no-helper paths never reach it.
+           - A type check in shell: it needs /proc.
+Files:     tools/jobserver/client/wrappers/_common.sh (bga_run_make's trust test, bga_noproc_pair -> bga_auth_word);
+             docs/design/jobserver-protocol.md (31); docs/guides/jobserver.md (a refused pool: make's -j1, or its own
+             argv width); tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py (new)
+Size:      70
+Guard:     the new file:
+           - noproc, fd 700 a regular file of 50 '+', an empty file, /dev/null, a socket; inner 4.2.1 and 4.4.1;
+             `+` line; no -j: peak 3, rc 0, 36/36 (main: 36, every job at once from the file's bytes);
+           - the same with -j8: peak <= 24 = 3 x 8, as plain make (main 36);
+           - rendezvous `make -f rv.mk -j2` below closed `8,8`, and as a wrapped 4.2.1's plain line below a pool:
+             rc 0 within 8 s (fixJ: 124);
+           - the shim's O_RDWR FIFO at 700: peak <= 4, rc 0, as main.
+           The walk: 40 seeds from random.Random(seed) over fd 700's class (closed, regular file, empty, /dev/null,
+           socket, read end, write end, two write ends, fd 0 named, O_PATH, an unrelated FIFO, the shim's FIFO) x
+           /proc x helper x gate x make version x line x depth x MAKEFLAGS kept, emptied or unset. Each seed checks
+           rc 0 with every job run, the vault whole, a log pipe intact, and no make wider than its own argv width.
+Mutation:  - Put back `[ -z "$bga_np" ] &&`: the no -j file cell reads 36.
+           - Drop the rewrite (exec with the refused auth): 36, and the write-end cell gives rc 2.
+           - Drop the argv width (route J): the rendezvous cell gives rc 124.
+Class:     product (R4: lose-not-mint; J3')
+Invariant: no byte read from a descriptor the rule refuses is read as a token; no build fails that bst would complete.
+Proof:     "is fd N a pool?" -> fstat(N) and its status flags, read in `bga-token check` or the wrapper's own fdinfo.
+           That state is fixed at open, only the wrapper changes its fd table, and nothing runs between the check and
+           the exec. "How wide does make run?" -> make's own parse: -2,-2 fails FD_OK, so it runs at -j1 unless its
+           argv names a width. That is the same answer as for closed fds, in every version.
+Split:     track W, after UX-1927, before UX-2013. Track C (UX-2059) merges first: this path without jsgate's rule
+           reads 12 in the stdin-closed cell (main 9).
+Question:  see the report. An explicit argv width below a refused pool runs at its own N, as plain make does
+           (J3' over J1, the session's round 219 call).
 ```
 
 ## Out of Scope
@@ -71,12 +92,19 @@ brk402b's cell on the head reads peak <= 4, rc 0, 3/3. Mutation: drop the type c
 
 ## Attacks
 
-Breaker design pass 1 (round 219, base 3ff665c50, prototypes laneE/fix2 and bin/bga-token-fix2):
+Breaker design passes 1 and 2 (round 219; breakE/NOTES.txt, NOTES2.txt), with the architect's pass-2 repro:
 
-- **Verdict table.** For every fd class on fd 700, 701 and 0, the shell branch, `bga-token check` and the noproc
-  helper path agree, except where the auth names fd 0. **Answer:** see UX-2013 L1 (fd 0-2 refused by every reader).
-- **Cost.** 300 wrapped makes with no -j, noproc pair `700,700` with the helper: 3.14-3.42 s, against main's
-  3.02-3.16 s, so +0.4-0.9 ms a make for the check's fork and exec. **Answer:** accepted. The cost is paid only with
-  no /proc; the /proc branch reads fdinfo without forking (UX-2013).
+- **Verdicts.** On fix4, the shell (dash, bash), the noproc helper and `bga-token check` agree on all 14 classes.
+  fix5 (laneE) gives the same on 17 classes: pair, read-write pipe and O_RDWR FIFO trusted; every other class refused
+  by all four.
+- **Cost.** The noproc helper check adds 0.4-0.9 ms per make (300 makes: 3.14-3.42 s against 3.02-3.16 s).
+  Accepted, because it applies only with no /proc.
+- **R · High, against route J.** This is the pass-2 rendezvous applied to a refused auth (laneE/rvr/rvr.sh). A
+  two-job make whose server reads a FIFO the client writes, run as `make -f rv.mk -j2`:
+  - below closed `8,8`: plain make and main give rc 0; fixJ gives rc 124 on 4.2.1 and 4.4.1;
+  - as the plain line of a wrapped 4.2.1 below a pool of 4: plain make and main give rc 0; fixJ gives rc 124.
+  **Answer:** the argv is kept. fix5 gives rc 0 in all three cells.
+- **Strip.** `MAKEFLAGS= ` and `env -u MAKEFLAGS ` below a trusted pool: fix5 peaks at 24, as main does for `MAKEFLAGS=`
+  and as plain make does. The rendezvous gives rc 0. **Answer:** UX-2062's residual.
 
 ## Outcome

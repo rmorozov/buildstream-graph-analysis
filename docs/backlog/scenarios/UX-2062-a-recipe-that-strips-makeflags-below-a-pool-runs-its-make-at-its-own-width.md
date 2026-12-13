@@ -1,9 +1,8 @@
 # UX-2062: a recipe that strips MAKEFLAGS below a pool runs its make at its own width
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2011 | **Found by:** the lane E breaker's design pass 1, round 219 (2026-12-13, P1; breakE/NOTES.txt) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the lane E breaker's design pass 1, round 219 (2026-12-13, P1; breakE/NOTES.txt) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the guard is the strip cells in
-tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
+**Guard:** none — not started; route open (withdrawn from lane E, round 219)
 
 ## Motivation
 
@@ -13,7 +12,7 @@ The test is a recipe below a trusted pool that empties or unsets MAKEFLAGS befor
 ```text
 npre="MAKEFLAGS= "          main peak 24    fix2 (lane E pass 1) peak 24
 npre="env -u MAKEFLAGS "    main rc 2       fix2 peak 24    (UX-1927 turns the set -u crash into a mint)
-laneE/fix3 (this Decision)  peak 3, rc 0, 24/24, vault 3/3, both cells, gated and gateless
+laneE/fix3 (marker + -j1)  peak 3 in both cells, but a two-job rendezvous make hangs (Attacks)
 ```
 
 A wrapped make with no auth execs untouched ("No auth: untouched"), so its argv `-j8` mints a pool of its own
@@ -28,36 +27,22 @@ track: judgement, which state marks "below a pool"
 
 ## Required Fix
 
-A wrapped make with no auth, below a make whose wrapper saw an auth, never runs wider than one slot: peak <= 4 in
-the cells above.
+A make below a pool whose recipe stripped MAKEFLAGS is named by the capture. Any cap must respect the recipe's
+explicit opt-out, and it must never stop a build that bst alone completes (J3').
 
 ## Decision
 
+Withdrawn from lane E in round 219, after breaker pass 2 (the session's call). The route is open.
+
 ```text
-Route:     bga_run_make exports BGA_POOL_ABOVE=1 whenever MAKEFLAGS names an auth, before the trust test, so the
-           whole subtree carries it. That moves UX-2011's export, which there sits on the refused path, onto every
-           auth. A wrapped make with no auth, the variable set and a width (UX-2011's bga_env_width and argv scan)
-           takes UX-2011's path: -2,-2, argv -j dropped, -j1. SUBPOOL=off still execs untouched.
-Rejected:  - BGA_TOKEN_RELAY as the marker: only a relay with a sub-pool sets it; the gated hand-off and the
-             unavailable relay do not.
-           - Rejoining the relay's sub-pool at fd 700: it needs /proc and a relay above. That is a throughput
-             refinement, a separate row if wanted.
-           - A marker set by jsgate: it misses gateless captures, and the wrapper already sees every auth.
-Files:     tools/jobserver/client/wrappers/_common.sh (bga_run_make: the export, 1 line moved);
-             tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py (the strip cells);
-             docs/guides/jobserver.md (a make below a pool with no auth runs at -j1)
-Size:      35
-Guard:     the strip cells: `MAKEFLAGS= ` and `env -u MAKEFLAGS ` before `+make -f in.mk -j8`, 4.2.1/4.3/4.4.1, gated
-           and gateless: peak <= 4, rc 0, every job run, vault 3/3 (main 24 / rc 2). A notparallel element
-           (MAKEFLAGS=-j1, no auth anywhere) running `make -j8`: untouched, peak 8, as with bst alone.
-Mutation:  export only on the refused path (UX-2011 alone): the strip cells read 24.
-Class:     product (R4, J1)
-Invariant: J1 below a pool, whatever a recipe does to MAKEFLAGS short of scrubbing the environment. The walk is
-           UX-2011's draw (MAKEFLAGS kept, emptied or unset).
-Proof:     "is this make below a pool?" -> BGA_POOL_ABOVE in its own environment, written only by the wrapper of an
-           ancestor make that saw an auth. `env -i` drops it (residual). A stray copy costs throughput, never a slot.
-Split:     track W, after UX-2011, in the same PR as UX-1927 (whose `:=` turns the unset crash into this mint)
-Question:  none; UX-2011's question (-j1 or the make's own N) decides this row's cells too
+Route:     none. A recipe that strips MAKEFLAGS has opted out of the pool. The round 219 design (BGA_POOL_ABOVE on
+           every auth, with UX-2011's -j1 path below it) hangs a make that needs two jobs at once (Attacks), and
+           breaks J3' to keep J1. A route here must respect the opt-out; report-only is the likely shape (the
+           capture names the make).
+Residual:  after UX-1927, `env -u MAKEFLAGS make -jN` below a pool runs at its own N, as `MAKEFLAGS= make -jN` does on
+           main and as plain make does, where main crashed (rc 2). laneE/fix5: peak 24 in both strip cells; the
+           rendezvous gives rc 0.
+Question:  none until a report-only route is shaped
 ```
 
 ## Out of Scope
@@ -68,7 +53,24 @@ Question:  none; UX-2011's question (-j1 or the make's own N) decides this row's
 
 ## Acceptance Test
 
-The strip cells read peak <= 4, rc 0, all jobs, vault 3/3, gated and gateless, on 4.2.1, 4.3 and 4.4.1; the
-notparallel cell reads 8. Mutation: the export moved back to the refused path, and the strip cells read 24.
+Written with the route. The rendezvous cell (breakE/rv/rv.sh) must read rc 0 in every version; the strip cells name
+the make.
+
+## Attacks
+
+Breaker design pass 2 (round 219, base 3ed646bee; breakE/NOTES2.txt):
+
+- **High · rendezvous.** A pool of 4 above; a recipe `env -u MAKEFLAGS make -f rv.mk -j2` (or `MAKEFLAGS= make ...`),
+  where rv.mk's server target reads a FIFO its client target writes (breakE/rv/rv.sh):
+
+  | Prototype | Result |
+  |---|---|
+  | plain make | rc 0 |
+  | main | rc 0 with `MAKEFLAGS=`; rc 2 with the variable unset (the set -u crash) |
+  | fix3 and fix4 (this row's marker plus the -j1 path) | rc 124 on 4.2.1 and 4.4.1 |
+  | laneE/fix5 (lane E without this row) | rc 0 |
+
+  A route that pins a make whose recipe opted out of the pool can stop a build that bst alone completes. That is the
+  reason the route stays open and must respect an explicit opt-out.
 
 ## Outcome

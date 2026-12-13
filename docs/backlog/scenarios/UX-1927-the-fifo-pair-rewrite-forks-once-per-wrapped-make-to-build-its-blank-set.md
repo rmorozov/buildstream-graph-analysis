@@ -26,38 +26,42 @@ before its fifo check.
 
 ## Decision
 
-Revised after the breaker's design pass 1 (High H2 below).
+Revised after breaker passes 1 and 2 (H2; L2 in pass 2). Prototype: laneE/fix5.
 
 ```text
-Route:     Two mechanisms, one per defect:
-           - bga_run_make starts with `: "${MAKEFLAGS:=}"`, placed after BGA_MAKE_DEPTH and before anything reads
-             MAKEFLAGS. No later `$MAKEFLAGS` can stop the wrapper under `set -u`, whichever function reads it, so
-             no `:-` is needed at each site. The variable is not exported, so make's environment is unchanged.
-           - `bga_blanks` makes the blank set once per process: bga_ws as today, then bga_bl=${bga_ws%???}.
-             bga_make_ws, bga_fifo_pair and bga_auth_word (UX-2011) call it. bga_fifo_pair first returns on
-             `case $MAKEFLAGS in *--jobserver-auth=fifo:*)`, so nothing is built or forked without a fifo auth.
-Rejected:  `${MAKEFLAGS:-}` at each site: H2 is that site list going stale (bga_auth_word). A literal tab and newline
-           in the source: editors and formatters rewrite them. A second cached set beside bga_ws: two sets can
-           disagree.
+Route:     Three mechanisms in the wrapper's prologue:
+           - `: "${MAKEFLAGS:=}"` at bga_run_make's top, after BGA_MAKE_DEPTH. No later `$MAKEFLAGS` can stop
+             the wrapper under `set -u`, and the variable is not exported.
+           - `bga_blanks` makes the blank set once per process (bga_ws, then bga_bl=${bga_ws%???}). bga_fifo_pair
+             returns before building anything when there is no `--jobserver-auth=fifo:` word.
+           - `bga_mf_split` sets bga_hd and bga_tl from " $MAKEFLAGS". With no blank-delimited `--` it computes no
+             tail. With one, it strips the head words off in turn. A single `${m#"$hd"}` is quadratic in the head:
+             on main's fifo->pair path, 4000 head words cost 1.4 s on dash and 3.4 s on bash. bga_fifo_pair and
+             bga_noproc_pair call it, and bga_fifo_pair's word loop appends through bga_buf_* (UX-1668).
+Rejected:  - `${MAKEFLAGS:-}` at each site: H2 is that site list going stale.
+           - A literal tab in the source.
+           - A second cached blank set.
+           - `${m#*[$bl]--[$bl]}` for the tail: 13.0 s on dash and 20.7 s on bash at 4000 words, measured.
 Files:     tools/jobserver/client/wrappers/_common.sh (bga_run_make's top, bga_make_ws 1257-1262, bga_fifo_pair
-             1295-1298); tests/unit/test_a_wrapped_make_forks_once_for_its_blank_set.py (new)
-Size:      30
-Guard:     the new file:
-           - Count clone, clone3, fork and vfork from the wrapper's pid before make's execve, for one wrapped
-             `make -j4` on dash and bash. With MAKEFLAGS empty: 5 (main 6). With a fifo auth on 4.3 and 4.4.1: no
-             more than main (9 and 7).
-           - MAKEFLAGS unset, with and without BGA_POOL_ABOVE=1, and with -j8 and with no -j: rc 0 and every job run.
-             Main gives rc 2 on dash and rc 1 on bash. The fix2 prototype with the variable set, which is H2, does the
-             same.
-           - With no working strace the count is skipped, as test_gold_is_pinned_without_a_threads_value.py does.
-Mutation:  restore the `$(printf ' \t\nx')` line above the fifo check: 6 clones. Remove the `:=` line: the unset cells
-           give rc 2 on dash and rc 1 on bash.
-Class:     optimization: one fork fewer per wrapped make with no fifo auth, 6 -> 5 (dash and bash, measured
-           on 59e80833e).
-Invariant: none. This is one shell process's own state.
+             1295-1331, bga_noproc_pair 1334-1351, bga_mf_split new);
+             tests/unit/test_a_wrapped_make_forks_once_for_its_blank_set.py (new);
+             tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py (the MAKEFLAGS head)
+Size:      55
+Guard:     - Clone, clone3, fork and vfork from the wrapper's pid before make's execve, one wrapped `make -j4`, dash
+             and bash: 5 with MAKEFLAGS empty (main 6). With a fifo auth: 9 on 4.3 and 7 on 4.4.1, as main.
+           - MAKEFLAGS unset, with -j8 and with no -j: rc 0 on dash and bash (main: rc 2 and rc 1).
+           - Linear time: a fifo auth on 4.3 after 1000 and 4000 head words. The CPU ratio is <= 8 without `--`
+             (fix5: 1.6 dash, 2.2 bash; main: 12.8, 16.1) and <= 12 with ` -- V=x\ y` (fix5: 5.5, 9.9). No working
+             strace skips the count.
+Mutation:  - Restore the `$(printf ' \t\nx')` line: 6 clones.
+           - Remove the `:=` line: the unset cells give rc 2 and rc 1.
+           - Restore `bga_tl=${bga_m#"$bga_hd"}`: ratio 12.8.
+Class:     optimization: one fork per wrapped make with no fifo auth (6 -> 5); the fifo->pair path at 4000 head words
+           drops from 1.43 to 0.03 s on dash and from 3.41 to 0.07 s on bash.
+Invariant: none; one process's own state.
 Proof:     none
-Split:     the first commit of track W. With the crash gone, `env -u MAKEFLAGS make -j8` below a pool mints (peak 24)
-           until UX-2062 lands, so track W merges as one PR with UX-2062.
+Split:     the first commit of track W. With the crash gone, `env -u MAKEFLAGS make -jN` below a pool runs at its own N,
+           as `MAKEFLAGS= make -jN` does on main and as plain make does. That is UX-2062's residual, named there.
 Question:  none
 ```
 
@@ -73,14 +77,18 @@ guard reds.
 
 ## Attacks
 
-Breaker design pass 1 (round 219, base 3ff665c50, prototype laneE/fix2; notes breakE/NOTES.txt):
+Breaker design pass 1 (round 219, base 3ff665c50, laneE/fix2; breakE/NOTES.txt):
 
-- **H2 · High.** `env -u MAKEFLAGS BGA_POOL_REFUSED=1 make -j8` gives rc 2 on dash ("1355: MAKEFLAGS: parameter not
-  set") and rc 1 on bash ("unbound variable"). bga_auth_word's `bga_m=" $MAKEFLAGS"` runs on the new no-auth
-  route, and this row's guard never set the variable. **Answer:** `: "${MAKEFLAGS:=}"` at bga_run_make's top makes
-  every later reference safe, and the guard now covers the unset cells with the variable. The prototype (laneE/fix3)
-  gives rc 0 on dash and bash.
-- **P1 · pre-existing High, outside this row.** After this row, `env -u MAKEFLAGS` below a trusted pool goes from
-  main's rc 2 to a mint at peak 24. **Answer:** UX-2062. Track W merges this row and UX-2062 in one PR.
+- **H2 · High.** `env -u MAKEFLAGS BGA_POOL_REFUSED=1 make -j8` gives rc 2 on dash and rc 1 on bash: bga_auth_word
+  read `$MAKEFLAGS` under `set -u`. **Answer:** `: "${MAKEFLAGS:=}"` at bga_run_make's top. Pass 2 measured rc 0 on
+  both shells (fix3, fix4); fix5 gives rc 0 with no marker, with -j8 and with no -j.
+
+Breaker design pass 2 (base 3ed646bee, breakE/p2/fix4; breakE/NOTES2.txt):
+
+- **L2 · Low.** The quadratic cost was `bga_tl=${bga_m#"$bga_hd"}`, not the split loop: 3.43 s on dash and 6.99 s on
+  bash alone at 4000 words. **Answer:** bga_mf_split. With no `--` no tail is computed; with one, the head's words
+  are stripped in turn. At 4000 words fix5 takes 0.03-0.14 s on dash and 0.07-0.62 s on bash, against main's
+  fifo->pair path at 1.4 and 3.4 s. Residual: with variables after `--` the cost grows faster than linear (ratio 9.9
+  on bash), because each strip copies the rest.
 
 ## Outcome

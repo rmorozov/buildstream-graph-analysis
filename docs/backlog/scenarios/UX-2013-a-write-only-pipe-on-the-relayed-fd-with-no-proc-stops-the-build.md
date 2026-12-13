@@ -32,41 +32,37 @@ the build completes.
 
 ## Decision
 
-Revised after the breaker's design pass 1 (L1, L3 below).
+Revised after breaker passes 1 and 2 (L1, L3). Prototype: laneE/fix5.
 
 ```text
 Route:     The wrapper gets the access-mode half of the rule. bga_trusted's /dev/fd branch adds `bga_ends R W`:
-           - it returns 1 at once when R or W is 0, 1 or 2, so it never reads the fdinfo of a descriptor that its own
-             `< /proc/self/fdinfo/N` redirect replaced (L1);
+           - it returns 1 when R or W is 0, 1 or 2, before reading anything (L1);
            - otherwise it reads the flags line of /proc/self/fdinfo/R and /W with `read`, without forking;
-           - it then requires: neither O_PATH (010000000), R not O_WRONLY, W not O_RDONLY, and R == W only when
-             O_RDWR.
-           That is token.c's pair_trusted (UX-2059). With no /proc, the helper's token_check applies the same rule,
-           so `700,700` on a write end reads `wrong end` and takes UX-2011's path.
-Rejected:  - `bga-token check` on every pair: a fork and an exec per wrapped make (UX-1927 counts one fork).
+           - it then requires: neither O_PATH, R not O_WRONLY, W not O_RDONLY, and R == W only when O_RDWR.
+           That is pair_trusted (UX-2059). With no /proc, the helper's token_check applies it: `700,700` on a write
+           end reads `wrong end`. Both branches then take UX-2012's path: -2,-2, argv kept.
+Rejected:  - `bga-token check` on every pair: a fork and an exec per wrapped make.
            - Relying on the relay's verdict: its unavailable path hands make the refused pair (EBADF, rc 2).
-           - Reading fdinfo through a spare fd chosen to miss R and W: an eval'd redirection to answer a case that the
-             fd > 2 clause refuses anyway.
+           - A spare fd for the fdinfo read: the fd > 2 clause refuses that case first.
 Files:     tools/jobserver/client/wrappers/_common.sh (bga_trusted 215-243, plus bga_ends);
              tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
 Size:      50
 Guard:     the file above:
-           - fd 700 a pipe's write end with its reader closed, noproc, inner 4.2.1/4.3/4.4.1, `+` and plain:
-             rc 0, 36/36, peak <= 4 (main: rc 2, 3/36);
-           - the read end: rc 0;
-           - with /proc and BGA_TOKEN set, t15 wrapped on 4.3 and 4.2.1: the log is intact and elapsed >= 0.6 s
-             (main: bytes reversed, 0.46 s);
-           - auth `0,701` with fd 0 a write end: rc 0, all jobs run (fix2: rc 2, 1/8);
-           - auth `700,700` with fd 700 an O_PATH FIFO: refused by the shell and by the helper.
-Mutation:  bga_ends returns 0: the /proc t15 cell gives rc 2. The fd > 2 clause dropped: the `0,701` cell gives rc 2.
-           The O_PATH test dropped: the O_PATH cell is trusted. UX-2059's rule back to inode-only: the noproc
-           write-end cells give rc 2.
+           - fd 700 a pipe's write end, reader closed, noproc, inner 4.2.1 and 4.4.1, `+` line, no -j: rc 0, 36/36,
+             peak 3 (main: rc 2, 3/36, "read jobs pipe: Bad file descriptor"); with -j8: rc 0;
+           - with /proc and BGA_TOKEN set, t15 wrapped on 4.3 and 4.2.1: the log is intact;
+           - auth `0,701` with fd 0 a write end: rc 0, all jobs run (fix2: rc 2);
+           - an O_PATH FIFO: refused by both branches;
+           - all 17 of cls.py's classes: dash, bash, the noproc helper and `bga-token check` agree (fix5: agree).
+Mutation:  - bga_ends returns 0: the /proc t15 cell gives rc 2.
+           - The fd > 2 clause dropped: `0,701` gives rc 2.
+           - The O_PATH test dropped: O_PATH is trusted.
+           - pair_trusted back to inode-only: the noproc write-end cells give rc 2.
 Class:     product
-Invariant: no build fails that bst would complete; lose-not-mint. The walk is UX-2011's draw (fd 0 and O_PATH among
-           its classes).
-Proof:     the description's file status flags, read in the deciding process from its own fdinfo; F_SETFL cannot
-           change O_ACCMODE or O_PATH. Fds 0-2 are refused before anything is read.
-Split:     track W, after UX-2012, and after UX-2059 merges (its noproc cells need token_check's rule).
+Invariant: no build fails that bst would complete; lose-not-mint. The walk is UX-2012's.
+Proof:     the description's status flags, read in the deciding process from its own fdinfo; F_SETFL changes neither
+           O_ACCMODE nor O_PATH. Fds 0-2 are refused before any read.
+Split:     track W, after UX-2012, and after UX-2059 merges
 Question:  none
 ```
 
@@ -74,7 +70,8 @@ Question:  none
 
 Other fd types, `UX-2012`.
 
-- A make started with fds 0-2 closed whose own pipe lands on them: refused, so it runs at -j1 (lose, not mint).
+- A make started with fds 0-2 closed whose own pipe lands on them: refused, so make runs as with those fds closed
+  (UX-2012's path); the gated stdin-closed cell is UX-2059's.
 
 ## Acceptance Test
 
@@ -82,14 +79,18 @@ brk402b's write-end cells on the head read rc 0 in 7/7. Mutation: drop the mode 
 
 ## Attacks
 
-Breaker design pass 1 (round 219, base 3ff665c50, prototypes laneE/fix2 and bin/bga-token-fix2):
+Breaker design pass 1 (round 219, base 3ff665c50, laneE/fix2; breakE/NOTES.txt):
 
 - **L1 · Low.** An auth naming fd 0 is judged differently by bga_ends, whose own `< file` redirect replaces fd 0,
-  and by the helper. Auth `0,701` with fd 0 a pipe write end: the shell says trusted and check says refused, so
-  4.3 and 4.4.1 end rc 2 with 1/8 jobs run (main: rc 0). `700,0` and an O_RDWR FIFO on `0,0`: the shell refuses,
-  check trusts, and make runs at -j1. **Answer:** fds 0-2 are refused by every reader (bga_ends, pair_trusted), before
-  anything is read. No pool the shim, the relay or the gate makes sits on fds 0-2.
-- **L3 · Low, pre-existing.** An O_PATH descriptor reads as O_RDONLY, so every reader trusts it as R. **Answer:**
-  O_PATH is refused in bga_ends and in pair_trusted.
+  and by the helper. `0,701` with fd 0 a write end: 4.3 and 4.4.1 give rc 2 with 1/8 jobs run (main rc 0).
+  **Answer:** every reader refuses fds 0-2. The fix5 table agrees across all four readers.
+- **L3 · Low, pre-existing.** O_PATH reads as O_RDONLY. **Answer:** refused in bga_ends and pair_trusted.
+
+Breaker design pass 2 (base 3ed646bee, breakE/p2/fix4; breakE/NOTES2.txt):
+
+- **Verdicts.** fix4 agrees on all 14 classes. fix3 lacked the fd and O_PATH clauses (`check` trusted opath, zero_w
+  and zero_rw). **Answer:** fix5 carries both clauses in the shell and in C.
+- **Noproc class sweep and strip cells** (file, wpipe, rwfifo x 4.3, 4.4.1 x gate): peak <= 4, rc 0, every job,
+  vault 3/3 on fix4.
 
 ## Outcome

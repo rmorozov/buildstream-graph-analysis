@@ -1448,7 +1448,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 219 | breaker | opus-5-5 | breaker pass 1 on round 219 head | 176k | 82 | 25.9 m | $4.02 | ended | 1 new High: fd-0-only fill moved 4.4.1's pool onto fds 1-2 (32 minted), fixed |
 | 219 | implementer | opus-5-5 | UX-2059 track C: trust rule, stdio fill | 2708k | 198 | 258.8 m | $23.37 | ended | 4 resumes in one transcript |
 | 219 | verifier | haiku-5-5 | UX-1927, UX-2012, UX-2013 blind verifier (haiku) | 1364k | 79 | 91.7 m | $1.38 | ended | — |
-| 219 | implementer | sonnet-5-5 | round 219 verifier-hold fixes (track W) | 739k | 114 | 79.6 m | $4.18 | ended | — |
+| 219 | implementer | sonnet-5-5 | UX-1927, UX-2012, UX-2013 verifier-hold fixes (track W) | 739k | 114 | 79.6 m | $4.18 | ended | — |
 | 219 | triager | sonnet-5-5 | full suite and triage, round 219 | 68k | 16 | 24.9 m | $0.24 | ended | — |
 | 219 | breaker | opus-5-5 | breaker pass 2 on round 219 fixes | 164k | 65 | 21.2 m | $3.18 | ended | 0 new Highs |
 | 219 | closer | haiku-5-5 | close round 219 (fixing guide 7a) | 86k | 23 | 3.2 m | $0.04 | ended | figures at the time this row was written, so low |

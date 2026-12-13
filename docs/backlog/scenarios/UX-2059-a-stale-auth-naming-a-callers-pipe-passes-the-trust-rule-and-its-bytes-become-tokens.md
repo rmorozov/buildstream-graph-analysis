@@ -31,8 +31,8 @@ read as a pool.
 
 ## Decision
 
-Revised after breaker passes 1 and 2 (H1; L1, L3; the stdin-closed pool). Prototypes: bin/bga-token-fix5 and
-jsgate-fix5.so, built from laneE/fix5/tools/jobserver/client.
+Revised after breaker passes 1-3 (H1; L1, L3; pass 3's stdin-closed High). Prototypes, built from
+laneE/fix6/tools/jobserver/client: bin/bga-token-fix6 and laneE/fix6g/jsgate.so, a name the `gate` verb accepts.
 
 ```text
 Route:     tools/jobserver/client/trust.h holds two pure predicates (no libc call, so jsgate's -nostdlib build links
@@ -40,35 +40,49 @@ Route:     tools/jobserver/client/trust.h holds two pure predicates (no libc cal
            - `pool_same(&sr, &sw)`: both FIFO, one inode. Only the attach relay asks this: its `relay --attach` spec
              goes through attach_check (parse, fstat, pool_same), then vault_open's O_RDWR reopen. jsgate names that
              spec from the fd make wrote its seed to, a write end (H1).
-           - `pair_trusted(r, w, &sr, &sw, flr, flw)`: r and w > 2, pool_same, neither O_PATH, R not O_WRONLY,
-             W not O_RDONLY, and R == W only when O_RDWR. It is used by token_check (new verdict `wrong end`,
-             appended to REFUSAL), by jsgate's reopen() and by the UX-2054 mark check.
-           prebuilt's stamp and find(), and token_fault's cache key, hash trust.h. pyproject ships client/*.h.
+           - `pair_trusted(r, w, &sr, &sw, flr, flw)`: pool_same, neither O_PATH, R not O_WRONLY, W not O_RDONLY,
+             and R == W only when O_RDWR. No fd number is special: a real pool on 0-2 is trusted. It is used by
+             token_check (new verdict `wrong end`, appended to REFUSAL), by jsgate's reopen() and by the UX-2054
+             mark check.
+           jsgate's constructor, in a GNU make whose fd 0 is closed, opens /dev/null O_CLOEXEC onto fd 0 first. make's
+           own pool then lands above stdio, where the stdin make hands its second child cannot replace it. Its
+           children still find fd 0 closed. prebuilt's stamp and find(), and token_fault's cache key, hash trust.h.
+           pyproject ships client/*.h.
 Rejected:  - One predicate for both: H1, every gated make on one slot.
            - jsgate passing the read end: 4.4.1's fifo pool is one fd.
            - The same text in both C files plus a text-equality test.
            - jsgate exec'ing `bga-token check`.
+           - Refusing fds 0-2 (fix5): the pool make 4.3 mints on `0,3` is refused for its children, which keep -j8
+             and mint 8 each: peak 12, pool 4 (pass 3).
+           - Filling fds 1 and 2 as well: a recipe's `echo` to a closed stdout then succeeds (rc 0, plain make rc 2).
+             With a filler not O_CLOEXEC, `cat` on a closed stdin succeeds too. A stdout- or stderr-closed `-Otarget`
+             reads peak 4 on main and fix6 alike, through the relay.
            - Refusing a direct `relay --attach` on a caller's own pipe: the verb is jsgate's, and a caller that runs it
              by hand on its own descriptor has named it as a pool. Residual, as on main.
 Files:     tools/jobserver/client/trust.h (new); tools/jobserver/client/token.c (400-440, attach 1146-1150);
-             tools/jobserver/client/jsgate.c (209-232, 518-527, header 16-25); tools/native_trace/prebuilt.py
+             tools/jobserver/client/jsgate.c (209-232, 503-527, header 16-25); tools/native_trace/prebuilt.py
              (296-309, 335); tests/token_fault.py (73); pyproject.toml (184); docs/guides/cli.md (1476);
              docs/design/jobserver-protocol.md (32);
              tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py (t15, pipe34; BGA_TOKEN kept);
-             tests/unit/test_the_doctor_names_each_refusal.py (`wrong end`, fd 0, O_PATH);
+             tests/unit/test_the_doctor_names_each_refusal.py (`wrong end`, a real pool on fd 0, O_PATH);
              tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py (gated peak, stdin closed)
-Size:      140
-Guard:     - Gated wrapped `make -j8` on 4.2.1, 4.3 and 4.4.1, pool 4, 12 jobs of 0.4 s: peak exactly 4 within
-             2.5 s, with no "cannot attach" (fix5: 4 in 1.4 s on all three; fix2: 1 in 5.3 s).
-           - Stdin closed, gated 4.3, two `+` lines of 6 jobs: peak <= 4, 12/12, vault 3/3 (main: 9 in 3 of 3 runs;
-             fix5: 4 in 2 of 2).
-           - Absolute 4.3 and 4.2.1 under jsgate, BGA_TOKEN set: t15 keeps the log intact, >= 0.6 s, peak <= 2;
-             pipe34 gives rc 0.
-           - `bga-token check` says `wrong end` for a write-only R == W, two write ends, a read-only R == W, fd 0 and
-             O_PATH, and `trusted` for an O_RDWR FIFO and a pipe's r,w.
+Size:      150
+Guard:     Every gated cell first asserts that `bga-token gate make -- MAKE` exits 0 with the cell's LD_PRELOAD under
+           a fifo pool. A misnamed or unbuilt gate fails there, not as a relay reading. Where the wrapper reaches its
+           gate branch, the cell also counts its gate verdicts.
+           - Gated wrapped `make -j8` on 4.2.1, 4.3 and 4.4.1, pool 4, 12 jobs of 0.4 s: peak exactly 4 within
+             2.5 s, gate yes 1/1, no "cannot attach" (fix6: 4 in 1.4 s on all three).
+           - Stdin closed, gated, two `+` lines of 6 jobs, 4.2.1, 4.3 and 4.4.1: peak <= 4, 12/12, vault 3/3,
+             gate yes 3/3 (fix6: 4 in 3 of 3 runs on each; main: 9 on 4.2.1 and 4.3, gate yes 1, no 1).
+           - Absolute and wrapped 4.3 and 4.2.1 under jsgate, BGA_TOKEN set: t15 keeps the log intact in >= 0.6 s;
+             pipe34 gives rc 0 (main: t15 reversed in 0.46 s; pipe34 rc 2).
+           - `bga-token check` says `wrong end` for a write-only R == W, two write ends, a read-only R == W, fd 0
+             a write end as R, and O_PATH; `trusted` for an O_RDWR FIFO, a pipe's r,w, and a real pool on fd 0.
            - prebuilt find() returns None when only trust.h changed.
 Mutation:  - The attach through pair_trusted: the gated peak reads 1.
-           - The fd > 2 clause dropped: the stdin-closed cell reads 9.
+           - The fd 0 filler dropped: the stdin-closed cell reads 9 on 4.2.1 and 4.3 (laneE/mut1g), gate yes 1/2.
+           - `r > 2 && w > 2` back in pair_trusted: `check` on a real pool at fd 0 reads `wrong end`, against the
+             shell's T (UX-2012's walk).
            - pair_trusted back to inode-only: t15 reversed, pipe34 rc 2.
            - trust.h dropped from the stamp: the find() cell.
 Class:     product
@@ -76,10 +90,13 @@ Invariant: lose-not-mint for a caller's descriptors; the mark, the vault and the
            keeps its pool's width. UX-2012's walk reads every verdict and each gated cell's peak.
 Proof:     "may this auth be read as a pool?" -> fstat and the status flags of the inherited description, in jsgate's
            constructor before main (single-threaded) and in the relay before its fork. "Is this make's own pool?" ->
-           the inode of the fd jsgate saw make write its seed to. The mechanism by which fd 0 overfeeds the
-           stdin-closed cell on main is measured, not traced. Residual: a caller's O_RDWR FIFO (UX-2054).
-Split:     track C (opus medium). It merges before track W: W's refused path without this rule reads 12 in the
-           stdin-closed cell.
+           the inode of the fd jsgate saw make write its seed to. "Where does make put its own pool?" -> on the
+           lowest free fds at its pipe(). The constructor alone writes fd 0 before main, and only when it is closed.
+           Main's 9, traced: the top gated 4.3 mints `0,3`. Its first `+` child inherits fd 0 and is gated. make dups
+           its stdin pipe onto the second child's fd 0, so `-ef` fails there, the auth is refused, and -j8 mints 8.
+           Residual: a caller's O_RDWR FIFO (UX-2054).
+Split:     track C (opus medium). It merges before track W. The stdin-closed cell does not force the order (W alone
+           reads 9, as main does), but W's verdicts must match trust.h.
 Question:  none
 ```
 
@@ -101,14 +118,30 @@ Breaker design pass 1 (round 219, base 3ff665c50, laneE/fix2; breakE/NOTES.txt):
   make ran on one slot: peak 1 in 5.3 s, against main's 4 in 1.4 s, on 4.2.1, 4.3 and 4.4.1. The guard "t15 >= 0.6 s"
   passed on a serialised build. **Answer:** pool_same for the attach and a gated-peak cell. Pass 2 measured peak 4 in
   1.4 s on fix3 and fix4; fix5 gives the same on all three makes.
-- **L1, L3 · Low.** Fd 0 and O_PATH. **Answer:** pair_trusted refuses both.
+- **L1, L3 · Low.** Fd 0 and O_PATH. **Answer:** pair_trusted refuses O_PATH. Fd 0 is judged by the pair rule
+  since pass 3; L1's cause was the shell's own redirect (UX-2013).
 
 Breaker design pass 2 (base 3ed646bee, breakE/p2/fix4; breakE/NOTES2.txt):
 
-- **Pre-existing High, fixed here.** A stdin-closed 4.3 mints its pool on `0,3`. Gated, two `+` lines of 6 jobs:
-  main peaks at 9 (3 of 3 runs), fix4 at 2 in 2.7 s, and fix5 at 4 in 1.4 s. The fix is jsgate's fd > 2: main's
-  wrapper with jsgate-fix5 reads 4, and fix5's wrapper with main's jsgate reads 12. **Answer:** a guard cell, and
-  this track merges before track W.
+- **Pre-existing High.** A stdin-closed 4.3 mints its pool on `0,3`. Gated, two `+` lines of 6 jobs: main peaks
+  at 9 (3 of 3 runs). The architect's "fix5 4 in 1.4 s" and "jsgate's fd > 2 is the fix" were relay readings (pass 3
+  below). **Answer:** a guard cell; the fix is pass 3's.
 - **Low, pre-existing.** A non-make caller runs `relay --attach lw,lw` on its own log pipe (att2.py): `+++` lands in
   its log, and at the stop 3 log bytes (`MOR`) come back as tokens; vault 3/3. main, fix3, fix4 and fix5 behave the
   same. **Answer:** residual. The verb belongs to jsgate, and a direct caller has named its own descriptor as a pool.
+
+Breaker design pass 3 (base 791b852ab, laneE/fix5; breakE/NOTES3.txt):
+
+- **Harness.** token.c:1267 accepts only a preload ending in `/jsgate.so`, so laneE/jsgate-fix5.so failed the probe
+  in 8 of 8 rounds. Every "gated" fix5 cell above therefore measured the relay, and "fix5 4 in 2 of 2" was a
+  relay reading. **Answer:** fix6's gate is laneE/fix6g/jsgate.so, and every gated cell asserts the verb's yes.
+  The gate verb exits 0 for main and fix6 on all three makes; the misnamed copy exits 1.
+- **High.** Fds 0-2 were refused and argv kept. With stdin closed, 4.3 mints `0,3`; the children got -2,-2 with -j8
+  and minted 8 each: peak 12 against pool 4, on 4.3 and 4.2.1. **Answer:** no fd number is special. The cause of L1
+  was bga_ends' own redirect (UX-2013). fix6 with fix5's gate still reads 9, and the trace shows why: make's stdin
+  pipe replaces fd 0 in the second child (Proof). The constructor's O_CLOEXEC filler moves the pool to `3,4`. fix6
+  reads 4 with gate yes 3/3 in 3 of 3 runs on 4.2.1, 4.3 and 4.4.1. fix5 with a correctly named gate reads 12, and
+  main reads 9. The pool-on-0 cell (a real pipe pool on `0,3`, wrapped -j8) reads 4 on fix6 and main, 8 on fix5.
+- **Found in pass 3's repro.** The gate's probe dups /dev/null onto its fds 0-2. So a make whose inherited pool sits
+  on fd 0 gets `n` and runs under the relay (peak 4, gate no 1/1, as main). Stdout or stderr closed with
+  `-Otarget`: gate yes 1, no 2, peak 4, as main. **Answer:** residual. J1 holds; only the gate's coverage is lost.

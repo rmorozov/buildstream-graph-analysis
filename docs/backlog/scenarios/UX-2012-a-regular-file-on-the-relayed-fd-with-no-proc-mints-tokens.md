@@ -32,8 +32,8 @@ for a closed fd.
 
 ## Decision
 
-Revised after breaker pass 2 (round 219). UX-2011's -j1 route is withdrawn, and this row now carries the mechanism.
-Prototype: laneE/fix5 (wrapper), bin/bga-token-fix5.
+Revised after breaker passes 2 and 3 (round 219). UX-2011's -j1 route is withdrawn, and this row now carries the
+mechanism. Prototype: laneE/fix6 (wrapper), bin/bga-token-fix6, laneE/fix6g/jsgate.so.
 
 ```text
 Route:     A refused pool is never read. In bga_run_make, an auth that fails bga_trusted becomes one
@@ -57,16 +57,18 @@ Files:     tools/jobserver/client/wrappers/_common.sh (bga_run_make's trust test
              argv width); tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py (new)
 Size:      70
 Guard:     the new file:
-           - noproc, fd 700 a regular file of 50 '+', an empty file, /dev/null, a socket; inner 4.2.1 and 4.4.1;
-             `+` line; no -j: peak 3, rc 0, 36/36 (main: 36, every job at once from the file's bytes);
-           - the same with -j8: peak <= 24 = 3 x 8, as plain make (main 36);
+           - noproc, fd 700 a regular file of 50 '+', an empty file, /dev/null, a socket; auth
+             `fifo:/proc/self/fd/700`; wrapped `make -j3` of three `+` lines of 12 jobs, inner 4.2.1 and 4.4.1;
+             no -j: peak 3, rc 0, 36/36 (main: 36, every job at once from the file's bytes);
+           - the same with inner -j8: peak 3 (main 24);
            - rendezvous `make -f rv.mk -j2` below closed `8,8`, and as a wrapped 4.2.1's plain line below a pool:
              rc 0 within 8 s (fixJ: 124);
            - the shim's O_RDWR FIFO at 700: peak <= 4, rc 0, as main.
            The walk: 40 seeds from random.Random(seed) over fd 700's class (closed, regular file, empty, /dev/null,
            socket, read end, write end, two write ends, fd 0 named, O_PATH, an unrelated FIFO, the shim's FIFO) x
-           /proc x helper x gate x make version x line x depth x MAKEFLAGS kept, emptied or unset. Each seed checks
-           rc 0 with every job run, the vault whole, a log pipe intact, and no make wider than its own argv width.
+           /proc x helper x gate x make version x line x depth x stdin closed x MAKEFLAGS kept, emptied or unset.
+           Each seed checks rc 0 with every job run, the vault whole, a log pipe intact, and no make wider than its
+           own argv width. A seed with the gate on first asserts `bga-token gate` exits 0 for its make (UX-2059).
 Mutation:  - Put back `[ -z "$bga_np" ] &&`: the no -j file cell reads 36.
            - Drop the rewrite (exec with the refused auth): 36, and the write-end cell gives rc 2.
            - Drop the argv width (route J): the rendezvous cell gives rc 124.
@@ -76,8 +78,8 @@ Proof:     "is fd N a pool?" -> fstat(N) and its status flags, read in `bga-toke
            That state is fixed at open, only the wrapper changes its fd table, and nothing runs between the check and
            the exec. "How wide does make run?" -> make's own parse: -2,-2 fails FD_OK, so it runs at -j1 unless its
            argv names a width. That is the same answer as for closed fds, in every version.
-Split:     track W, after UX-1927, before UX-2013. Track C (UX-2059) merges first: this path without jsgate's rule
-           reads 12 in the stdin-closed cell (main 9).
+Split:     track W, after UX-1927, before UX-2013. Track C (UX-2059) merges first. Without C this path reads main's 9
+           in the stdin-closed cell (fix6 wrapper, main jsgate: 9 on 4.2.1 and 4.3); with C, 4.
 Question:  see the report. An explicit argv width below a refused pool runs at its own N, as plain make does
            (J3' over J1, the session's round 219 call).
 ```
@@ -106,5 +108,21 @@ Breaker design passes 1 and 2 (round 219; breakE/NOTES.txt, NOTES2.txt), with th
   **Answer:** the argv is kept. fix5 gives rc 0 in all three cells.
 - **Strip.** `MAKEFLAGS= ` and `env -u MAKEFLAGS ` below a trusted pool: fix5 peaks at 24, as main does for `MAKEFLAGS=`
   and as plain make does. The rendezvous gives rc 0. **Answer:** UX-2062's residual.
+
+Breaker design pass 3 (base 791b852ab, laneE/fix5; breakE/NOTES3.txt):
+
+- **Noproc sweep** (fix5, a working gate): 4.3 all 4; 4.4.1 gateless file and wpipe 24 (3 x 8, the deviation), gated
+  3; rwfifo 3. fix6, gateless, `make -j3` of three `+` lines: file and wpipe peak 3, rc 0, 36/36 on 4.2.1 and 4.4.1,
+  no -j and -j8 (main: file 36 and 24; wpipe rc 2, 1/36); rwfifo peak 1, as main. The gate verb answers no under
+  noproc (jsgate reopens through /proc), so these cells are relay or plain cells by construction.
+- **Rendezvous and re-exec.** fix6 gives rc 0 in rv3's refused, plain, strip and unset cells and rvr's closed and
+  plain421 cells, on 4.2.1 and 4.4.1, gate off and on. The re-exec cell (auth `8,8`, self-remaking makefile) is
+  fix6 = main on all three makes: -j8 peak 8, no -j peak 1.
+- **L · Low, the refused path's cost.** A refused auth with ` -- V=x\ y` after 4000 head words cost 1.79 s on bash
+  (main 0.17), because main execs a refused auth without rewriting it. **Answer:** UX-1927's bga_mf_split runs
+  under `local LC_ALL=C`, as bga_make_walk does. Measured here, 3 runs averaged, 1000 / 4000 words: fix6
+  0.016 / 0.073 s on dash and 0.041 / 0.280 s on bash; fix5 0.016 / 0.076 and 0.069 / 0.802; main 0.012 / 0.025 and
+  0.020 / 0.050. Residual: each head word's strip copies the rest, so bash grows 6.8x for 4x the words. A real
+  MAKEFLAGS head is under 30 words.
 
 ## Outcome

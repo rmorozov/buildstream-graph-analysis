@@ -137,6 +137,10 @@ jobs:
 
       # `UX-1111`: no small-tier backstop step - pytest-timeout (`timeout` in
       # pyproject.toml) fails a hung test by name inside the run below.
+      - name: Allow a user namespace to mount
+        # The minted-pool walk masks /proc in its own user namespace; same sysctl as bst-smoke.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       # UX-420: one interpreter writes a report, because one is enough
       # to read this runner against its own past and four would be four
       # references to keep true.

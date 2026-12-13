@@ -690,7 +690,7 @@ def _emitted(box) -> list:
         parent = minter["parent"]
         row["parent"] = {"pid": parent["pid"], "cmd": " ".join(parent["argv"])} if parent else None
         out.append((minter["element"], row))
-    total = box.total.result() if box.total else 0
+    total = (box.total.result() if box.total else 0) or 0  # no END: every job settled unconfirmed, no peak
     if box.ceiling is None or total <= box.ceiling:
         return out
     peak, witness = _residual(box) if box.named else (total, box.total.witness)

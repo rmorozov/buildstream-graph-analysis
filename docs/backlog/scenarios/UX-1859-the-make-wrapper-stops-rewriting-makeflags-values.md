@@ -569,3 +569,16 @@ and absent with no ceiling. All at once: 43.4 MB / 1.67 s before, 45.6 MB / 1.71
 | the replay drops no job (every parent free) | `(7, 7) == (6, 7)`; overlapping `(9, 9) == (6, 9)` | 2 failed |
 | the candidates read from the total's peak | `[70] == [4, 30, 31, 32]` (7 jobs) | 1 failed |
 | the relay-over make accounts its subtree (`_OWN` -> `_SUB`) | `test_a_relay_makes_own_jobs_are_not_its_subtrees` | 1 failed |
+
+**A sandbox with no END records crashed the report: fixed.** An interrupted capture whose STARTs were swept settles
+every pending job unconfirmed, so `box.total.result()` is None (`peak or None`) and `_emitted` compared it with the
+ceiling. It reads `or 0` there, as `_residual` does. Introduced by 41c00e086: `3098c5c0c` has no ceiling, so no
+comparison.
+
+| `read_jobserver_escapes(log, None, 4)`, `make` at 1 s, two `sleep` STARTs at 3 s and 5 s, no ENDs | before | after |
+|---|---|---|
+| result | `TypeError: '<=' not supported between 'NoneType' and 'int'` | `{}` |
+
+| mutation | reddened | run |
+|---|---|---|
+| `_emitted`'s `or 0` removed | `test_an_interrupted_capture_with_no_end_records_reports_no_sandbox_row`, the TypeError | 1 failed, 69 passed |

@@ -569,6 +569,18 @@ def test_ux_1843s_tree_is_named_at_sandbox_scope_with_its_makes_as_candidates():
     assert "6 job slots against 4" in found["title"] and "none blamed" in found["step"]["text"], found
 
 
+def test_an_interrupted_capture_with_no_end_records_reports_no_sandbox_row(tmp_path):
+    """Codex on #417: STARTs swept with no ENDs settle every job unconfirmed, the total has no peak: not a crash."""
+    log = tmp_path / "plane2.log"
+    head = "element=e.bst inv=i jsauth=5,5@9:100 argv=whole"
+    log.write_text(
+        f"START pid=2 ppid=1 ts=1.000000 {head} cmd=make\n"
+        f"START pid=3 ppid=2 ts=3.000000 {head} cmd=sleep 1\n"
+        f"START pid=4 ppid=2 ts=5.000000 {head} cmd=sleep 1\n"
+    )
+    assert tracer.read_jobserver_escapes(str(log), None, 4) == {}
+
+
 def _siblings(count=3, jobs=2, first=20):
     """`count` relays of 2 beside it, each its own make running `jobs` jobs."""
     rows = []

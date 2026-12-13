@@ -128,6 +128,7 @@ from .jobserver import (
     cached_log_ranking,
     capped_width,
     fit_proxies_under_fd_limit,
+    fit_target,
     follow_sandbox_roots,
     iter_jsonl_rows,
     jobserver_auth_style,
@@ -147,6 +148,7 @@ from .jobserver import (
     report_block,
     sandbox_children,
     sandbox_tree,
+    subpool_fd,
     summarize_jobserver_ledger,
     summarize_jobserver_tokens_by_element,
     teardown_signals,
@@ -154,14 +156,16 @@ from .jobserver import (
 )
 
 #: UX-901: re-exported so the tracer stays the boundary's one importer: tests resolve `tracer.<name>`,
-#: and `tools/jobserver_preflight.py` reads `SPARE_FDS` and `kind_job_env` here.
+#: and `tools/jobserver_preflight.py` reads `SPARE_FDS`, `fit_target`, `kind_job_env` and `subpool_fd` here.
 __all__ = [
     "JOBSERVER_SERIES_CAP",
     "SPARE_FDS",
     "cached_log_ranking",
+    "fit_target",
     "kind_job_env",
     "parse_cached_build_seconds",
     "summarize_jobserver_ledger",
+    "subpool_fd",
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
@@ -260,7 +264,8 @@ def compile_token(build_dir: str) -> str:
 
 
 def compile_jsgate(build_dir: str) -> str:
-    """UX-1854: the gate a minted make's pool is fed through, a preload built like the hook; not loaded until UX-1856."""
+    """UX-1854: the gate a minted make's pool is fed through, a preload built like the hook; UX-1856: the shim loads it
+    when the bind holds it."""
     jsgate_so = os.path.join(build_dir, "jsgate.so")
     prebuilt = native_prebuilt.find("jsgate.so")
     if prebuilt is not None:
@@ -1926,11 +1931,36 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
     return tool_pids, ends
 
 
-def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None) -> Optional[dict]:
+def _copy_gate_state(captured: str, path: Optional[str]) -> None:
+    """UX-1859: the shim's one line out of the bind, when a sandbox wrote it."""
+    if path is not None and os.path.exists(captured):
+        with _naming(path):
+            _copy_regular(captured, path)
+
+
+#: The most of the shim's one line read back: a sandbox may replace the file with anything.
+GATE_STATE_MAX = 256
+
+
+def read_gate_state(path: Optional[str]) -> str:
+    """UX-1859: the shim's one line (`staged`, or why not), `unrecorded` when no sandbox wrote one."""
+    try:
+        with open(path or os.devnull, encoding="utf-8", errors="replace") as handle:
+            return handle.readline(GATE_STATE_MAX).strip() or "unrecorded"
+    except OSError:
+        return "unrecorded"
+
+
+def read_jobserver_escapes(
+    raw_log_path: str, ledger_path: Optional[str] = None, ceiling: Optional[int] = None, gate=None, notes=None
+) -> Optional[dict]:
     """UX-1542: `{element: [escape, ...]}` (`pool_escapes`), or None when no START carried `jsauth=`.
 
-    UX-1543: a relay's pipe, named by its ledger rows, is inside the pool."""
-    fold = pool_escapes.Fold(pool_escapes.relay_subpools(iter_jsonl_rows(ledger_path)), pool_escapes.SLACK)
+    UX-1543, UX-1856: a relay's pipe, named by its ledger rows, is inside the pool below the image they name.
+    UX-1859: `ceiling` is the injected N, `gate` the shim's state; `notes`, when given, takes `Fold.notes()`."""
+    fold = pool_escapes.Fold(
+        pool_escapes.relay_bindings(iter_jsonl_rows(ledger_path)), pool_escapes.SLACK, ceiling, gate
+    )
     try:
         with _open_maybe_gzipped(raw_log_path) as handle:
             for line in handle:
@@ -1951,13 +1981,27 @@ def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None)
                 except (KeyError, ValueError):
                     continue
                 if event == "START":
-                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing))
+                    start = _start_word(fields).get("start")
+                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing, start), inv=invocation)
                 else:
                     cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
                     fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)))
     except OSError:
         return None
+    if notes is not None:
+        notes.update(fold.notes())
     return fold.escapes() if fold.authed else None
+
+
+def report_escapes(report: dict, jobserver, raw_log_path: str, ledger_path, gate_state_path) -> None:
+    """UX-1859: `jobserver_escapes`, and `jobserver_gate` (the ceiling, the gate's state, the residue read) beside it:
+    null both where no `jsauth=` was read."""
+    notes: dict = {}
+    escapes = None
+    if jobserver:
+        escapes = read_jobserver_escapes(raw_log_path, ledger_path, jobserver, read_gate_state(gate_state_path), notes)
+    report["jobserver_escapes"] = escapes
+    report["jobserver_gate"] = notes if escapes is not None else None
 
 
 _SURROGATE = re.compile("[\udc80-\udcff]")
@@ -2885,6 +2929,7 @@ def run_traced_build(
     jobserver_capacity: Optional[int] = None,
     jobserver_ledger_path: Optional[str] = None,
     jobserver_status_path: Optional[str] = None,
+    jsgate_state_path: Optional[str] = None,
     project_max_jobs: Optional[int] = None,
     jobserver_decisions_path: Optional[str] = None,
     element_kinds: Optional[dict] = None,
@@ -3170,6 +3215,11 @@ def run_traced_build(
             # capped at this pool's own ceiling (its widest possible
             # ask, whatever the dynamic pool does to it afterwards).
             compile_token(bind_dir)  # UX-1512: the wrappers exec it from the bind, as `BGA_TOKEN`
+            jsgate = env.pop("BST_TRACE_JSGATE", None)  # UX-1856: the tracer's own switch; bst never sees it
+            if jsgate not in (None, "off"):
+                raise TraceError(f"BST_TRACE_JSGATE={jsgate!r}: unset builds the gate, `off` skips it")
+            if jsgate is None:
+                compile_jsgate(bind_dir)
             env["BST_TRACE_WRAPPER_DIR"] = JOBSERVER_WRAPPERS_DIR
             env["BST_TRACE_WRAPPER_CAP"] = str(jobserver)
             # UX-1543: a controller writes the gate; with none (`fixed`) no gate is named and a relay borrows on idle alone.
@@ -3291,6 +3341,7 @@ def run_traced_build(
             env.pop("BST_TRACE_WRAPPER_DIR", None)
             env.pop("BST_TRACE_WRAPPER_CAP", None)
             env.pop("BST_TRACE_JOBSERVER_GATE", None)
+            env.pop("BST_TRACE_JSGATE", None)
             env.pop("BST_TRACE_LTO_CAP", None)
             env.pop("BST_TRACE_WRAPPER_DIR_OVERRIDE", None)
             env.pop("BST_TRACE_WRAPPER_MODE", None)
@@ -3352,6 +3403,7 @@ def run_traced_build(
             if jobserver_ledger_path is not None and os.path.exists(captured_jobserver_ledger):
                 with _naming(jobserver_ledger_path):
                     _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
+            _copy_gate_state(os.path.join(bind_dir, "jsgate_state"), jsgate_state_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
                 # UX-916: enriched on the way out, not copied - the probe
                 # cache this reads dies with the FIFO.
@@ -12050,6 +12102,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             if args.jobserver
             else None
         )
+        # UX-1859: the shim's one-line gate state, copied out beside the decisions
+        jsgate_state_path = (
+            os.path.join(os.path.dirname(jobserver_decisions_path), "jsgate_state")
+            if jobserver_decisions_path
+            else None
+        )
         # UX-849: the broker's own grants/drains counts, read back after
         # `run_traced_build` returns - it never leaves the function any
         # other way, the same shape `jobserver_status_path` already uses
@@ -12087,6 +12145,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 jobserver_capacity=args.jobserver_capacity,
                 jobserver_ledger_path=jobserver_ledger_path,
                 jobserver_status_path=jobserver_status_path,
+                jsgate_state_path=jsgate_state_path,
                 project_max_jobs=project_max_jobs,
                 jobserver_decisions_path=jobserver_decisions_path,
                 element_kinds=element_kinds,
@@ -12245,9 +12304,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # `jobserver*` key - stays here rather than in `report_block`.
                 report["project_max_jobs"] = project_max_jobs
                 report["jobserver_seed_bound"] = jobserver_seed_bound
-                report["jobserver_escapes"] = (
-                    read_jobserver_escapes(raw_log_path, jobserver_ledger_path) if args.jobserver else None
-                )
+                report_escapes(report, args.jobserver, raw_log_path, jobserver_ledger_path, jsgate_state_path)
                 with open(args.output, "w", encoding="utf-8") as f:
                     json.dump(report, f, indent=2)
                 # UX-296: and the two capacity scalars the store's aggregate

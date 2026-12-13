@@ -5,10 +5,13 @@ with none was injected nothing, and nothing under it escapes. A process is under
 its `dev:ino` differs from the root's (both resolved), else when its word differs from its nearest
 ancestor's that resolved (a plain recipe's fds are closed; a `9,9` re-export is the same pipe). The
 **escape** is the process that minted that foreign pool (the parent of the outermost foreign process),
-or a make whose argv carries `-jN` (N > 1) or a bare `-j` beside the root's auth: a bare `-j` hands its
-children no auth; or a driver with no jobserver client (samurai, UX-1549) under it. Its descendants are its whole subtree. A relay's pipe (UX-1543: its ledger rows'
-`subpool`, or the pipe a relay's make child carries) is inside the pool, and no process on it escapes by its
-argv. argv is read framed when the START says `argv=` (UX-1554), its width unknown when cut. Pure: the
+or a make whose argv options carry `-jN` (N > 1) or a bare `-j` beside the root's auth: a bare `-j` hands its
+children no auth; or a make on a relay's pool whose own job slots exceed the relay's width (UX-1859); or a driver with
+no jobserver client (samurai, UX-1549) under it. A sandbox whose summed job slots exceed the injected ceiling is named
+as the element, the makes alive then listed as candidates. No MAKEFLAGS assignment's text makes a row. Its descendants are its whole subtree. A relay's pipe (UX-1543: the pipe a relay's make
+child carries) is inside the pool, and no process on it escapes by its argv. UX-1856: a ledger row's `subpool` is
+inside only below the process image the row names, by (inv, pid, start[, t]), and a make an `attached` row names
+loses only its argv width. argv is read framed when the START says `argv=` (UX-1554), its width unknown when cut. Pure: the
 tracer feeds it parsed heads and the relays' rows; a finished subtree is folded and released (UX-1565).
 """
 
@@ -17,6 +20,7 @@ import heapq
 import itertools
 import os
 import re
+from typing import Any
 
 #: `ld.so(8)`'s options that take a value: a program run through its loader is the word after them.
 _LOADER_VALUE_OPTIONS = frozenset(
@@ -38,6 +42,10 @@ _NO_CLIENT = frozenset({"samu", "samurai"})
 _DRIVERS = _MAKES | _NO_CLIENT | {"ninja", "ninja-build"}
 #: An escape row's `reason`: it minted a pool of its own, or it is a driver that cannot read the one it was handed.
 OWN_POOL, NO_CLIENT = "own pool", "no jobserver client"
+#: UX-1859: a sandbox whose summed job slots passed the injected ceiling; it names the element, no one process.
+SANDBOX = "sandbox over the ceiling"
+#: The makes a sandbox row lists as candidates, and the residue entries a capture keeps.
+CANDIDATES = RESIDUE = 20
 _CLOSED = re.compile(r"^-\d+,-\d+$")
 _DIGITS = re.compile(r"^[0-9]+\Z")  # `$` matches before a final newline: `-j8<NL>` is no width to make
 #: `bga-token relay`'s CAP_MAX: a wider `-j` is left to make, which wraps it mod 2^32 (4.4.1).
@@ -143,23 +151,43 @@ def jobs_word(args: list) -> str:
     """The last `-j`'s value as make 4.4.1 reads `args` (`bga_make_scan`'s port): clustered short options (`-kj4`),
     a value-taking one eating the next word, a long option by its exact name or unambiguous prefix, `--` ending them;
     `unlimited` for a bare one, '' for none. A value reads as strtoul into make's unsigned int (mod 2^32, UINT_MAX past
-    2^64-1); one make refuses (empty, 0, no number) ends the read, as written. With no option's -j, a command-line
-    MAKEFLAGS assignment's (UX-1632): its value split on blanks, a first word with no `-` and no `=` read as `-word`,
-    `+=` reading on from the words before it, a refused -j skipped."""
+    2^64-1); one make refuses (empty, 0, no number) ends the read, as written. Options only: no assignment's text is
+    read here (UX-1859, J5)."""
+    return _read(args, True)[0]
+
+
+def _assigned_word(args: list, literal: bool = False) -> str:
+    """The `-j` a command-line MAKEFLAGS assignment gives make 4.4.1 when no option has one (UX-1632): its value split
+    on blanks, a first word with no `-` and no `=` read as `-word`, `+=` reading on from the words before it, a
+    refused -j skipped. `literal`: '' when an option has a -j or any value holds a `$`."""
     found, refused, assigned = _read(args, True)
     if found or refused:
-        return found
-    fold = []
+        return "" if literal else found  # an option's -j decides: no assignment's is read
+    fold: list = []
     for word in assigned:
         hit = _ASSIGNED.fullmatch(word)
         if not hit:
             continue
+        if literal and "$" in hit[2]:
+            return ""
         value = [w for w in re.split("[ \t]+", hit[2]) if w]
         fold = fold[: fold.index("--")] if "--" in fold and hit[1] == "+=" else fold if hit[1] == "+=" else []
         if not fold and value and not (value[0][0] == "-" or "=" in value[0]):
             value = ["-" + value[0], *value[1:]]  # the whole value's first word, whichever assignment brought it
         fold += value
     return _read(fold, False)[0]
+
+
+def preflight_word(args: list) -> str:
+    """`jobs_word`, then an assignment's `-j` (UX-1632): text for the static preflight's labels, never a classifier row."""
+    return _assigned_word(args)
+
+
+def assigned_bare_j(args: list) -> bool:
+    """Report-only (owner, 2026-12-11): whether `args` carry, past every option's own `-j`, a command-line MAKEFLAGS
+    assignment whose literal value ends at a bare `-j` (`MAKEFLAGS=-j`, `MAKEFLAGS+=-k -j`). It never feeds a row; a
+    `$` in any value is no literal: nothing is reported."""
+    return _assigned_word(args, True) == UNLIMITED
 
 
 def has_eval(args: list) -> bool:
@@ -245,14 +273,30 @@ def is_relay(cmd: str, framing=None) -> bool:
     return named and (framing == "cut" or isinstance(width(cmd, framing), int))
 
 
-def relay_subpools(rows) -> dict:
-    """UX-1543: `{(dev, ino): width}` from the relays' ledger rows - each a sub-pool inside the pool."""
+_PAIR = re.compile(r"^[0-9]+,[0-9]+\Z")
+
+
+def relay_bindings(rows) -> dict:
+    """UX-1856: `{inv: {(pid, start): [(t, (dev, ino), width, word), ...]}}` from the relays' ledger rows: an `attached`
+    row's `make` (`pid:start:t_ns[:r,w]`, t in seconds here), a wrapper relay's `acquire` row its own pid and `start`
+    (t None), one per (inv, pid, start, t, pool). A row with no inv, no start or no `subpool` binds nothing."""
     out: dict = {}
     for row in rows or []:
         dev, _, ino = str(row.get("subpool") or "").partition(":") if isinstance(row, dict) else ("", "", "")
-        if dev.isdigit() and ino.isdigit() and isinstance(row.get("width"), int):
-            out[(int(dev), int(ino))] = row["width"]
-    return out
+        inv = row.get("inv") if dev.isdigit() and ino.isdigit() and isinstance(row.get("width"), int) else None
+        if not isinstance(inv, str) or not inv:
+            continue
+        pool, made = (int(dev), int(ino)), str(row.get("make") or "").split(":")
+        if row.get("event") == "attached" and len(made) in (3, 4) and all(_DIGITS.match(m) for m in made[:3]):
+            word = made[3] if len(made) == 4 and _PAIR.match(made[3]) else None
+            key, binding = (int(made[0]), int(made[1])), (int(made[2]) / 1e9, pool, row["width"], word)
+        elif row.get("event") == "acquire" and all(type(row.get(k)) is int for k in ("pid", "start")):
+            key, binding = (row["pid"], row["start"]), (None, pool, row["width"], None)
+        else:
+            continue
+        if key[1] > 0:  # a wrapper relay's acquire rows repeat one binding: kept once
+            out.setdefault(inv, {}).setdefault(key, {})[binding[:2]] = binding
+    return {inv: {key: list(found.values()) for key, found in keys.items()} for inv, keys in out.items()}
 
 
 #: Seconds a line may be logged after a later-stamped one in its sandbox: the reader sweeps an event once it is this
@@ -266,19 +310,19 @@ _LOW = -(1 << 62)  # a segment no instant has been committed into yet
 class _Mark:
     """A pending process's segment: the most at once from its start to the next one's, less the deltas before it."""
 
-    __slots__ = ("stored", "delta", "prev", "next")
+    __slots__ = ("stored", "delta", "prev", "next", "wit")
     prev: "_Mark | None"
     next: "_Mark | None"
 
     def __init__(self, prev):
-        self.stored, self.delta, self.prev, self.next = _LOW, 0, prev, None
+        self.stored, self.delta, self.prev, self.next, self.wit = _LOW, 0, prev, None, ()
 
 
 class _Level:
     """Jobs (or leaves) at once under one process: the live level and its peak; a pending process's +1 from its start
     to its settling lands, if it settles alive, on its own segment and every later one (a suffix add)."""
 
-    __slots__ = ("level", "peak", "total", "head", "tail", "dirty")
+    __slots__ = ("level", "peak", "total", "head", "tail", "dirty", "witness")
     head: "_Mark | None"
     tail: "_Mark | None"
 
@@ -286,14 +330,20 @@ class _Level:
         self.level = self.peak = self.total = 0
         self.head = self.tail = None
         self.dirty = False
+        self.witness: Any = ()  # `_snap` read at the peak's own instant, kept with its segment
+
+    def _snap(self) -> Any:
+        return ()
 
     def commit(self):
         """The level at the end of one instant (frozen's edges sort each instant's ends before its starts)."""
         self.dirty = False
-        if self.tail is None:
-            self.peak = max(self.peak, self.level)
-        else:
-            self.tail.stored = max(self.tail.stored, self.level - self.total)
+        tail, level = self.tail, self.level
+        if tail is None:
+            if level > self.peak:
+                self.peak, self.witness = level, self._snap()
+        elif level - self.total > tail.stored:
+            tail.stored, tail.wit = level - self.total, self._snap()
 
     def mark(self):
         mark = _Mark(self.tail)
@@ -310,10 +360,12 @@ class _Level:
             self.total += 1
         value = mark.stored + mark.delta
         if mark.prev is None:
-            self.peak = max(self.peak, value)
+            if value > self.peak:
+                self.peak, self.witness = value, mark.wit
             self.head = mark.next
         else:
-            mark.prev.stored = max(mark.prev.stored, value)
+            if value > mark.prev.stored:
+                mark.prev.stored, mark.prev.wit = value, mark.wit
             mark.prev.next = mark.next
         if mark.next is None:
             self.total -= mark.delta
@@ -327,6 +379,94 @@ class _Level:
         while self.head is not None:
             self.settle(self.head, False)
         return self.peak or None
+
+
+class _Total(_Level):
+    """UX-1859: a sandbox's job slots at once, over every driver in it; a new peak keeps the makes alive then."""
+
+    __slots__ = ("box",)
+
+    def __init__(self, box):
+        super().__init__()
+        self.box = box
+
+    def _snap(self):
+        live = {(p["pid"], " ".join(p["argv"])[:120]) for p in (self.box.makes or {}).values()}
+        return sorted(live)[:CANDIDATES]
+
+    def commit(self):
+        super().commit()
+        if self.box.ops is not None and self.box.ops and self.box.ops[-1] is not _COMMIT:
+            self.box.ops.append(_COMMIT)
+
+    def settle(self, mark, alive):
+        super().settle(mark, alive)
+        if self.box.ops is not None:
+            self.box.ops.append((_S, mark, alive))
+
+
+class _Residual(_Level):
+    """The sandbox's total replayed without the slots a named process accounts for; a new peak keeps the makes then."""
+
+    __slots__ = ("makes",)
+
+    def __init__(self):
+        super().__init__()
+        self.makes = {}
+
+    def _snap(self):
+        return sorted(set(self.makes.values()))[:CANDIDATES]
+
+
+_C, _S, _B, _M, _T = range(5)  # the total's ops a ceiling logs: commit, settle, bump, mark, a make's track
+_COMMIT = (_C,)
+_OWN, _SUB = "own", "subtree"  # a named process accounts its own jobs, or every job below it
+
+
+def _covered(links, key, memo):
+    """`key` or an ancestor of it accounts every job below it."""
+    path = []
+    while key is not None and key not in memo:
+        up, mode = links.get(key, (None, None))
+        if mode is _SUB:
+            memo[key] = True
+            break
+        path.append(key)
+        key = up
+    hit = memo.get(key, False) if key is not None else False
+    for step in path:
+        memo[step] = hit
+    return hit
+
+
+def _residual(box):
+    """UX-1859 (Codex on #417): the most job slots at once that no named process accounts for, and the makes then; a
+    peak per named make subtracted from the sandbox's peak hides work in another phase."""
+    links, memo, free, marks = box.links, {}, {}, {}
+    level = _Residual()
+    for op in box.ops:
+        kind = op[0]
+        if kind == _C:
+            level.commit()
+        elif kind == _T:
+            if op[3] is None:
+                level.makes.pop(op[1], None)
+            else:
+                level.makes[op[1]] = (op[2], op[3])
+        elif kind == _S:
+            if op[1] in marks:
+                level.settle(marks.pop(op[1]), op[2])
+        else:
+            up = op[1]  # the job's parent
+            if up not in free:
+                free[up] = up is None or not (links.get(up, (None, None))[1] is _OWN or _covered(links, up, memo))
+            if not free[up]:
+                continue
+            if kind == _B:
+                level.level += op[2]
+            else:
+                marks[op[2]] = level.mark()
+    return level.result() or 0, level.witness
 
 
 class _Stats:
@@ -382,16 +522,31 @@ IDLE_LINES, STALE_LINES = 1024, 65536
 
 
 class _Sandbox:
+    element: "str | None"
+    first: "int | None"
     __slots__ = (
         "current", "ghosts", "roots", "pools", "rows", "heap", "seq", "newest", "group", "dirty", "final", "open",
-        "touched",
+        "touched", "attach", "parents", "wrapped", "total", "makes", "ceiling", "element", "first", "named",
+        "ops", "links",
     )  # fmt: skip
 
-    def __init__(self, subpools):
-        self.current, self.ghosts, self.roots, self.pools, self.rows = {}, {}, {}, dict(subpools), []
+    def __init__(self, bindings, ceiling=None):
+        self.current, self.ghosts, self.roots, self.pools, self.rows = {}, {}, {}, {}, []
+        self.attach, self.parents, self.wrapped = {}, {}, {}
+        for key, rows in (bindings or {}).items():  # UX-1856: an attach row waits for its image's START
+            for t, pool, width_, word in sorted(rows, key=lambda row: row[0] or 0.0):
+                if t is None:
+                    self.wrapped.setdefault(key, {})[pool] = width_
+                else:
+                    self.attach.setdefault(key, []).append([t, pool, width_, word, False])
+                    self.parents.setdefault(key[0], set()).add(key)
         self.heap, self.seq, self.dirty, self.final = [], itertools.count(), [], False
         self.newest = self.group = float("-inf")
         self.open = self.touched = 0
+        self.total = self.makes = None  # made with the first job, the first make
+        self.ceiling, self.element, self.first, self.named = ceiling, None, None, 0
+        self.ops = [] if ceiling is not None else None  # the total's ops, replayed for the residual peak
+        self.links: dict = {}  # a released process's key: (its parent's key, what it accounts)
 
 
 class Fold:
@@ -404,26 +559,34 @@ class Fold:
     process the log has not decided yet (no END, nothing under it that has one) is a pending segment, settled by
     what comes; a dead subtree is released into its parent's `_Stats`, a parent kept as a ghost for a late child."""
 
-    def __init__(self, subpools=None, slack=None):
-        self.subpools = subpools or {}
+    def __init__(self, bindings=None, slack=None, ceiling=None, gate=None):
+        self.bindings = bindings or {}
         self.slack = slack
+        self.ceiling, self.gate = ceiling, gate  # UX-1859: the injected ceiling N, the gate's state, once per capture
+        self._residue: list = []
+        self._bare_n = 0
         self._sandboxes: dict = {}
         self._done: list = []  # the rows of sandboxes read to their end and dropped
         self._lines = 0
         self.authed = 0
 
-    def start(self, sandbox, head):
-        """`head` is `(element, pid, ppid, ts, cmd, jsauth[, framing])`; `jsauth` None when the START carried none,
-        `framing` the START's `argv=` (UX-1554), None for a capture before it."""
+    def start(self, sandbox, head, inv=None):
+        """`head` is `(element, pid, ppid, ts, cmd, jsauth[, framing[, start]])`; `jsauth` None when the START carried
+        none, `framing` the START's `argv=` (UX-1554), None for a capture before it; `start` its `start=` (UX-1864).
+        `inv` the START's `inv=`: only with one does a ledger row bind (UX-1856)."""
         element, pid, ppid, ts, cmd, jsauth, *rest = head
         framing = rest[0] if rest else None
         word, ident = split_auth(jsauth) if jsauth else (None, None)
         self.authed += word is not None
-        box = self._sandboxes.get(sandbox) or self._sandboxes.setdefault(sandbox, _Sandbox(self.subpools))
+        box = self._sandboxes.get(sandbox)
+        if box is None:
+            box = self._sandboxes[sandbox] = _Sandbox(self.bindings.get(inv) if inv else None, self.ceiling)
+            box.element, box.first = element, pid
         proc = box.current.get(pid)
         if proc is not None and proc["end"] is None and proc["ppid"] == ppid:
             proc.update(cmd=cmd, framing=framing, word=word, ident=ident)
             _name(proc)
+            _bind(box, proc, (pid, ppid, rest[1] if len(rest) > 1 else None), ts)
             for kid in proc["children"].values():
                 _relay(box, kid)  # an exec into a relay: the pipe its children already carry is inside the pool
             _place(box, proc)
@@ -432,6 +595,7 @@ class Fold:
             proc = _resurrect(box, pid)  # an exec of a process released unended: alive again from it, counted once
             proc.update(cmd=cmd, framing=framing, word=word, ident=ident, state=_NEW, counted=_EXEC)
             _name(proc)
+            _bind(box, proc, (pid, ppid, rest[1] if len(rest) > 1 else None), ts)
             _push(box, ts, 1, proc, _BIRTH)
         else:
             parent = box.current.get(ppid)
@@ -439,8 +603,18 @@ class Fold:
                 parent = _resurrect(box, ppid)
             box.ghosts.pop(pid, None)
             proc = _new(box, parent, (pid, ppid, element, cmd, framing, word, ident, ts, None, None))
+            _bind(box, proc, (pid, ppid, rest[1] if len(rest) > 1 else None), ts)
             box.open += 1
             _push(box, ts, 1, proc, _BIRTH)
+        if (
+            "MAKEFLAGS" in cmd
+            and proc["name"] in _MAKES
+            and framing not in PARTIAL
+            and assigned_bare_j(proc["argv"][1:])
+        ):
+            self._bare_n += 1  # every image's START: a reused pid is another make
+            if len(self._residue) < RESIDUE:
+                self._residue.append({"element": element, "pid": pid, "cmd": " ".join(proc["argv"])[:120]})
         self._advance(sandbox, box, ts)
 
     def end(self, sandbox, pid, ts, cpu_us):
@@ -482,6 +656,15 @@ class Fold:
             else:
                 self._done += _emitted(old)
 
+    def notes(self) -> dict:
+        """What the capture records beside its rows: the ceiling, the gate's state, the bare `-j` assignments read."""
+        return {
+            "ceiling": self.ceiling,
+            "gate": self.gate,
+            "bare_j_assigned": list(self._residue),
+            "bare_j_count": self._bare_n,
+        }
+
     def escapes(self) -> dict:
         out: dict = {}
         rows = [row for box in self._sandboxes.values() for row in _emitted(box)]
@@ -500,7 +683,25 @@ def _emitted(box) -> list:
         parent = minter["parent"]
         row["parent"] = {"pid": parent["pid"], "cmd": " ".join(parent["argv"])} if parent else None
         out.append((minter["element"], row))
+    total = (box.total.result() if box.total else 0) or 0  # no END: every job settled unconfirmed, no peak
+    if box.ceiling is None or total <= box.ceiling:
+        return out
+    peak, witness = _residual(box) if box.named else (total, box.total.witness)
+    if peak > box.ceiling:
+        out.append((box.element, _sandbox_row(box, peak, total, witness)))
     return out
+
+
+def _sandbox_row(box, peak, total, witness):
+    """UX-1859: the element's row at sandbox scope: the peak against the ceiling, the makes alive then, none blamed."""
+    return {
+        "pid": box.first, "reason": SANDBOX, "cmd": "", "argv": "sandbox",  # no process's own text labels it
+        "width": None, "parent": None, "pool_auth": None, "foreign_auths": [], "descendants": 0,
+        "descendant_cpu_us": None, "descendant_cpu_measured": 0, "descendants_top": [], "wall_us": None,
+        "width_used": peak, "width_used_source": "observed peak", "longest_job_us": None, "useful_width": None,
+        "idle_tokens": None, "saving_bound_us": None, "slots": peak, "total_slots": total, "ceiling": box.ceiling,
+        "candidates": [{"pid": p, "cmd": c} for p, c in witness],
+    }  # fmt: skip
 
 
 def _new(box, parent, fields, attach=True):
@@ -509,8 +710,8 @@ def _new(box, parent, fields, attach=True):
         "pid": pid, "ppid": ppid, "element": element, "cmd": cmd, "framing": framing, "word": word, "ident": ident,
         "parent": parent, "children": {}, "kids": False, "start": start, "end": end, "cpu_us": cpu_us,
         "sub_end": end, "open": 0, "state": _NEW, "sdrv": None, "c": 0, "sumc": 0, "ncov": 0, "livekids": 0,
-        "check": None, "jobs": None, "leaves": None, "jobm": None, "leafm": None, "stats": None, "fchild": False,
-        "lmax": None, "counted": False, "released": False, "fo": False, "up": None,
+        "check": None, "key": next(box.seq), "jobs": None, "own": None, "leaves": None, "jobm": None, "leafm": None, "stats": None, "fchild": False,
+        "lmax": None, "counted": False, "released": False, "fo": False, "up": None, "bound": None, "binds": False,
     }  # fmt: skip
     proc["root"] = parent["root"] if parent else proc
     _name(proc)
@@ -577,6 +778,50 @@ def _resurrect(box, pid):
     _place(box, proc, relay=False)
     box.open += proc["end"] is None
     return proc
+
+
+def _bind(box, proc, ids, ts):
+    """UX-1856: an image's START opens its scope; an attach row binds the first START of its (pid, start) at or after
+    its t with no START of a child of that pid between, a wrapper relay's rows every START of its (pid, start)."""
+    pid, ppid, start = ids
+    for key in box.parents.get(ppid, ()):
+        for row in box.attach.get(key, ()):
+            row[4] = row[4] or row[0] <= ts  # a child of an image this row's START never showed
+    if proc["bound"] and proc["bound"][-1][1] is None:
+        proc["bound"][-1][1] = ts  # an exec in place ends the last image's scope
+    rows = box.attach.get((pid, start), ())
+    due = [row for row in rows if row[0] <= ts]
+    if due:
+        box.attach[(pid, start)] = [row for row in rows if row[0] > ts]
+    pools = {row[1]: row[2] for row in due if not row[4]}
+    words = {row[3] for row in due if not row[4] and row[3]}
+    attached = bool(pools)
+    pools.update(box.wrapped.get((pid, start), {}))
+    if pools:
+        proc["bound"] = [*(proc["bound"] or []), [ts, None, pools, words, attached]]
+        proc["root"]["binds"] = True
+
+
+def _scope(anc, child):
+    """`anc`'s binding of the image `child` was born under, or None."""
+    born = child["start"]
+    for binding in anc["bound"] or ():
+        if binding[0] <= born and (binding[1] is None or born < binding[1]):
+            return binding
+    return None
+
+
+def _inside(proc, ident):
+    """UX-1856: the binding of an ancestor's image `proc` is under whose pools hold `ident`, or None."""
+    if ident is None or not proc["root"]["binds"]:
+        return None
+    child, anc = proc, proc["parent"]
+    while anc is not None:
+        binding = _scope(anc, child)
+        if binding is not None and ident in binding[2]:
+            return binding
+        child, anc = anc, anc["parent"]
+    return None
 
 
 def _relay(box, proc):
@@ -716,6 +961,8 @@ def _check(box, proc, ts):
 def _live(box, proc):
     was = _covering(proc)
     proc["state"] = _LIVE
+    if proc["name"] in _MAKES:
+        _track(box, proc, True)
     if proc["sdrv"]:
         _flip(box, proc, was)
     else:
@@ -733,6 +980,7 @@ def _live(box, proc):
 def _die(box, proc, ts, state):
     was = _covering(proc)
     proc["state"] = state
+    _track(box, proc, False)
     if proc["sdrv"]:
         _flip(box, proc, was)
     else:
@@ -754,8 +1002,21 @@ def _pend(box, proc):
         proc["jobm"] = _marks(box, proc, "jobs")
 
 
+def _track(box, proc, alive):
+    """The makes alive now, for a sandbox row's candidates."""
+    if box.ops is not None and (alive or (box.makes and id(proc) in box.makes)):
+        box.ops.append((_T, proc["key"], proc["pid"], " ".join(proc["argv"])[:120] if alive else None))
+    if alive:
+        box.makes = box.makes or {}
+        box.makes[id(proc)] = proc
+    elif box.makes:
+        box.makes.pop(id(proc), None)
+
+
 def _exec(box, proc):
     """An exec into (or out of) a driver after its START was swept: its live children change role (job or not)."""
+    if proc["state"] == _LIVE:
+        _track(box, proc, proc["name"] in _MAKES)
     if proc["state"] == _NEW or proc["drv"] == proc["sdrv"]:
         return
     was = _covering(proc)
@@ -819,17 +1080,24 @@ def _set_c(box, proc, value):
         proc, value = parent, _slot(parent)
 
 
-def _levels(proc, kind):
-    """`proc`'s non-foreign ancestors' levels of `kind` (an escape counts its strict descendants)."""
+def _levels(box, proc, kind):
+    """`proc`'s non-foreign ancestors' levels of `kind` (an escape counts its strict descendants); a job's also its
+    driver parent's own count of slots (UX-1859) and the sandbox's total."""
     if proc["root"]["word"] is None:
         return
     node = proc["up"]
+    parent = proc["parent"]
     while node is not None:
         level = node[kind]
         if level is None:
             level = node[kind] = _Level()
         yield level
         node = node["up"]
+    if kind == "jobs":
+        parent["own"] = parent["own"] or _Level()  # a foreign parent's is never read
+        yield parent["own"]
+        box.total = box.total or _Total(box)
+        yield box.total
 
 
 def _dirty(box, level):
@@ -839,16 +1107,20 @@ def _dirty(box, level):
 
 
 def _bump(box, proc, kind, step):
-    for level in _levels(proc, kind):
+    for level in _levels(box, proc, kind):
         level.level += step
         _dirty(box, level)
+        if level is box.total and box.ops is not None:
+            box.ops.append((_B, proc["parent"]["key"], step))
 
 
 def _marks(box, proc, kind):
     out = []
-    for level in _levels(proc, kind):
+    for level in _levels(box, proc, kind):
         out.append((level, level.mark()))
         _dirty(box, level)
+        if level is box.total and box.ops is not None:
+            box.ops.append((_M, proc["parent"]["key"], out[-1][1]))
     return out or None
 
 
@@ -874,21 +1146,39 @@ def _try_release(box, proc):
         proc = _release(box, proc, foreign, reason)
 
 
+def _accounts(box, proc):
+    """What a named process takes out of the sandbox's sum: a make only over its relay's width its own jobs, any other
+    every job below it; the replay subtracts each slot once, at the instants it ran."""
+    if proc["own"] is not None and not proc["fchild"] and _relay_widths(proc, box.pools) is not None:
+        return _OWN
+    return _SUB
+
+
+def _link(box, proc, parent, reason):
+    """A released parent's place for the replay: its own parent's key and what it accounts, if named."""
+    if box.ops is None or not proc["kids"]:  # no ceiling, or a leaf, which is no job's parent
+        return
+    mode = _accounts(box, proc) if reason else None
+    box.named += mode is not None
+    box.links[proc["key"]] = (parent["key"] if parent is not None else None, mode)
+
+
 def _release(box, proc, foreign, reason):
     """Fold a dead, complete subtree into its parent; keep its escape row, if any; the parent's, if no parent left."""
     stats = proc["stats"] or _Stats()
     if reason:
         box.rows.append((_row(proc, reason, stats), proc))
         box.rows[-1][0]["pool_auth"] = proc["root"]["word"]
-    proc["released"] = True
     pid, parent = proc["pid"], proc["parent"]
+    _link(box, proc, parent, reason)
+    proc["released"] = True
     box.open -= proc["end"] is None
     if box.current.get(pid) is proc:
         del box.current[pid]
         if proc["kids"]:
             _ghost(box, proc)
     if proc["stats"] is not None or proc["jobs"] is not None:
-        proc.update(stats=None, jobs=None, leaves=None)
+        proc.update(stats=None, jobs=None, own=None, leaves=None)
     if parent is None or parent["released"] or id(proc) not in parent["children"]:
         box.roots.pop(id(proc), None)
         if box.final and proc["root"] is proc:
@@ -932,17 +1222,35 @@ def _longest(leaf):
         node = node["up"]
 
 
+def _relay_widths(proc, subpools):
+    """The widths of the relay pool a make runs on (its relay's, or the attached row's), None when it runs on none."""
+    ident = proc["ident"]
+    if ident is not None and ident in (subpools or {}):
+        return [subpools[ident]]
+    binding = _inside(proc, ident)
+    if binding is not None:
+        return [binding[2][ident]]
+    bound = proc["bound"]
+    return list(bound[-1][2].values()) if bound and bound[-1][1] is None and bound[-1][4] else None  # fed by a relay
+
+
 def _reason(proc, foreign, fchild, subpools):
-    """`OWN_POOL` for a non-foreign parent of a foreign process or a make with its own width; `NO_CLIENT` for a
-    client-less driver under the root's auth that ran a child; else None."""
+    """`OWN_POOL` for a non-foreign parent of a foreign process, a make with its own width, or a make on a relay whose
+    own job slots exceed the relay's width (UX-1859); `NO_CLIENT` for a client-less driver under the root's auth that
+    ran a child; else None."""
     if foreign or proc["root"]["word"] is None:
         return None
     if fchild:
         return OWN_POOL
     if proc["word"] is not None and proc["name"] in _MAKES:
-        on_relay = proc["ident"] is not None and proc["ident"] in (subpools or {})  # its width is the relay's
-        if not on_relay and is_make(proc["cmd"], proc["framing"]) and width(proc["cmd"], proc["framing"]):
-            return OWN_POOL
+        widths = _relay_widths(proc, subpools)
+        if widths is None:
+            if is_make(proc["cmd"], proc["framing"]) and width(proc["cmd"], proc["framing"]):
+                return OWN_POOL
+        else:
+            known = [w for w in widths if isinstance(w, int)]
+            if known and proc["own"] is not None and (proc["own"].result() or 0) > max(known):
+                return OWN_POOL
     return NO_CLIENT if proc["kids"] and proc["name"] in _NO_CLIENT else None  # `samu --version` ran none
 
 
@@ -985,14 +1293,22 @@ def _foreign(proc, subpools=None) -> bool:
     """A resolved id against the root's and the relays'; else the word against the nearest ancestor's that resolved."""
     if proc is None or proc["word"] is None or proc["root"]["word"] is None:
         return False
-    root = proc["root"]
-    if proc["ident"] is not None and proc["ident"] in (subpools or {}):
+    root, ident = proc["root"], proc["ident"]
+    if ident is not None and ident in (subpools or {}):
         return False
-    if proc["ident"] is not None and root["ident"] is not None:
-        return proc["ident"] != root["ident"]
-    ref = proc["parent"]
+    binding = _inside(proc, ident)
+    if binding is not None:
+        if proc["word"].startswith("fifo:"):
+            binding[3].add(proc["word"])  # the bound pool's fifo word, for an unresolved one below it
+        return False
+    if ident is not None and root["ident"] is not None:
+        return ident != root["ident"]
+    ref, child = proc["parent"], proc
     while ref is not None and ref["ident"] is None and ref is not root:
-        ref = ref["parent"]
+        ref, child = ref["parent"], ref
+    binding = _scope(ref, child) if ref is not None and ident is None else None
+    if binding is not None and proc["word"] in binding[3]:
+        return False  # UX-1856: an unresolved one on the bound pool's word
     if ref is None or ref is root:
         return proc["word"] != root["word"]
     return _foreign(ref, subpools) or proc["word"] != ref["word"]

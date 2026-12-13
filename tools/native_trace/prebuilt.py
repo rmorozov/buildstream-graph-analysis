@@ -42,13 +42,13 @@ MUSL_FLOOR = "1.1"
 # fmt: off
 MUSL_SYMBOLS = frozenset((
     "__errno_location", "__fxstat", "__lxstat", "__stack_chk_fail", "__stack_chk_guard", "__tls_get_addr",
-    "__xstat", "clock_gettime", "close", "dlsym", "environ", "fcntl", "free", "fstat", "ftruncate", "getcwd",
-    "getenv", "getpid", "getppid", "getrlimit", "getrusage", "ioctl", "kill", "lstat", "madvise", "malloc",
-    "memchr", "memcpy", "memmove", "memset", "mmap", "munmap", "poll", "program_invocation_short_name", "read",
-    "readlink", "realpath", "send", "setenv", "sigaction", "sigemptyset", "sigfillset", "sigismember",
-    "sigprocmask", "snprintf", "socketpair", "stat", "strchr", "strcmp", "strdup", "strlen", "strncmp", "strnlen",
-    "strrchr", "strstr", "strtol", "strtoll", "strtoul", "strtoull", "syscall", "sysconf", "unsetenv", "waitpid",
-    "write",
+    "__xstat", "clock_gettime", "close", "dl_iterate_phdr", "dlsym", "environ", "exit", "fcntl", "free", "fstat",
+    "ftruncate", "getcwd", "getenv", "getpid", "getppid", "getrlimit", "getrusage", "ioctl", "kill", "lstat",
+    "madvise", "malloc", "memchr", "memcpy", "memmem", "memmove", "memset", "mmap", "munmap", "poll",
+    "program_invocation_short_name", "read", "readlink", "realpath", "send", "setenv", "sigaction", "sigemptyset",
+    "sigfillset", "sigismember", "sigprocmask", "snprintf", "socketpair", "stat", "strchr", "strcmp", "strdup",
+    "strlen", "strncmp", "strnlen", "strrchr", "strstr", "strtol", "strtoll", "strtoul", "strtoull", "syscall",
+    "sysconf", "unsetenv", "waitpid", "write",
 ))
 # fmt: on
 # (e_machine, EI_CLASS, EI_DATA) by `platform.machine()`: a cross or `-mx32` `$CC` exits 0, so the binary is asked.

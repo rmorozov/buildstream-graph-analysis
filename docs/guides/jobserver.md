@@ -179,11 +179,21 @@ A recipe's `make -j8` (or `$(MAKE) -j8`) under the pool would otherwise leave it
 | `widen` | the `-jN` dropped: make joins the pool uncapped | a `-jN` known to be a habit |
 | `off` | the `-jN` stands: a pool of its own beside ours | comparing against the unwrapped build |
 
+Under `ceiling` and `adaptive` a make the gate's probe proves gated (`bga-token gate`, one `make
+--bga-jsgate-probe` answered by `jsgate.so` itself) is handed its own argv instead, `-jN` and every MAKEFLAGS
+assignment as written, and the gate feeds the pool it mints from ours (`UX-1859`); it prints `-jN forced in submake:
+resetting jobserver mode.` (4.2.1: `disabling jobserver mode.`), as plain make does under any inherited jobserver. A
+make the probe cannot prove (no `jsgate.so` ld.so loads, a static or launcher make, no `/proc`) is relayed. A handed-off
+make whose gate cannot start its relay says `bga: jsgate: the gate cannot start; make PID runs on its own slot` and
+runs one job at a time inside the pool, never ungated.
 `-j1` stays a pin and a bare `-j` joins the pool uncapped, under every policy but `off`. With no `$BGA_TOKEN`,
 or a relay that cannot build its pipe (`/proc` unmounted), the `-jN` is dropped as under `widen` and stderr says
 the ceiling was not applied (`UX-1560`); `MAKE` is exported so `$(MAKE)` comes back through the wrapper. With no
 `$BGA_TOKEN` a make before 4.4 under a FIFO pool, which cannot read it, still runs `-j1`. An idle relay holds
-at most one token. A `MAKEFLAGS += -jN` inside a Makefile is out of the wrapper's reach and is still reported.
+at most one token. A `MAKEFLAGS += -jN` inside a Makefile is out of the wrapper's reach; under `--jobserver` the gate
+(`jsgate.so`) feeds the pool make mints from ours (under every policy but `off`), and a make before 4.4 run by absolute path gets the `fifo:` auth as
+a pair on the same FIFO (`UX-1856`). Still reported: a static or renamed make, a recipe that resets `LD_PRELOAD` (an
+absolute one before 4.4 there still stops with rc 2; `fd:` is the remedy), and a relay killed before its row.
 Under `--jobserver-pool dynamic` `adaptive` borrows only while the controller's gate file is fresh (written
 in the last 750 ms) and says `green`. Under `--jobserver-pool fixed` there is no controller and no gate:
 `adaptive` borrows on the pool's idle tokens alone, the pool's own width the cap.
@@ -247,6 +257,7 @@ not be read whole (`UX-1641`).
 | `jobserver_holds` | hold seconds per tool and per element: p50, p95, max of completed holds, `audited` and `open` holds as lower bounds (`UX-1514`) | `{}` per side: no acquire |
 | `jobserver_waits` | per element, client `waits` and relay `refill` seconds: p50, p95, max and the share that read fewer tokens than wanted (`UX-1517`) | `null` per side: no measured acquire |
 | `jobserver_escapes` | per element, each process that left the pool, its width and saving bound (`UX-1542`) — read by the `pool-escape` finding | `{}`: none left; `null`: no `jsauth=` was read |
+| `jobserver_gate` | once per capture: the injected `ceiling`, the shim's `gate` state (`staged`: jsgate.so sits in the bind, not proof a make loaded it; or the reason it is not), and the literal bare `-j` MAKEFLAGS assignments read (`bare_j_assigned`, `bare_j_count`), reported and never a row (`UX-1859`) | `null`: no `jobserver_escapes`; `gate` `unrecorded`: no sandbox wrote one |
 
 Which tool held tokens longest is `jobserver_holds.by_tool`; who waited for
 one is `jobserver_waits`. Neither is on the page yet.

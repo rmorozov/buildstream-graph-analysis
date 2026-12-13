@@ -462,6 +462,41 @@ def _pool_env(caps: dict) -> list[str]:
     return ["--unsetenv", "BST_TRACE_JOBSERVER_POOL"]
 
 
+def preload_list(preload_so: str, bind_dst: str, gated: bool) -> str:
+    """UX-1856: the hook, then the gate, then what `prebuilt.preload()` puts last (libdl.so.2, UX-2018): the later
+    preload's constructor runs first, so START reads its rewrite."""
+    hook, _, last = preload_so.partition(" ")
+    return " ".join(word for word in (hook, f"{bind_dst}/jsgate.so" if gated else "", last) if word)
+
+
+def gate_reason(words: list[str], bind_src: str) -> Optional[str]:
+    """UX-1856, UX-1859: why the gate is not staged beside a relay and a booked pool (one line), or None when it is.
+    Staged is a file in the bind, not proof ld.so loads it in a make."""
+    named = {words[i + 1] for i in range(len(words) - 1) if words[i] == "--setenv"}
+    if not {"BGA_TOKEN", "BST_TRACE_JOBSERVER_POOL"} <= named:
+        return "no relay or booked pool for this sandbox (BGA_TOKEN or BST_TRACE_JOBSERVER_POOL not injected)"
+    if not os.path.isfile(os.path.join(bind_src, "jsgate.so")):
+        return "jsgate.so is not staged in the bind (BST_TRACE_JSGATE=off)"
+    return None
+
+
+def _gated(words: list[str], bind_src: str) -> bool:
+    """UX-1856: the gate loads only beside a relay and a booked pool, and only when the tracer built it."""
+    return gate_reason(words, bind_src) is None
+
+
+def record_gate_state(words: list[str], bind_src: str) -> None:
+    """UX-1859: the gate's state, once per capture: the first sandbox's, in the bind's `jsgate_state`."""
+    if not words:
+        return  # no pool injected here (a notparallel element): nothing to say about the gate
+    try:  # never stops a build: a failed write leaves the state unrecorded
+        fd = os.open(os.path.join(bind_src, "jsgate_state"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        with os.fdopen(fd, "w") as handle:
+            handle.write((gate_reason(words, bind_src) or "staged") + "\n")
+    except OSError:
+        return
+
+
 def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optional[dict] = None) -> list[str]:
     """UX-846: the wrappers bound read-only ahead of BuildStream's own
     `PATH` (bwrap: the last `--setenv` wins outright, measured), with
@@ -822,18 +857,42 @@ def build_shim_argv(
     default) or instead of (`replace`) the shipped one.
     """
     opts, cmd = split_bwrap_args(bst_args)
+    element = extract_element_name(opts)
+    # UX-842: a `notparallel` element's own `-j1` (Direction 20 argument
+    # 1) means this sandbox never joins - no MAKEFLAGS auth, no fifo:
+    # bind, argv byte for byte as without the mode - a pin can be the
+    # workaround for a defect in the native build system, and the mode
+    # must not override it.
+    decision = jobserver_decision(parse_element_max_jobs(opts), project_max_jobs)
+    jobserver = _jobserver_injection(
+        opts,
+        (bind_src, bind_dst),
+        decision,
+        pool={"fd": jobserver_fd, "fifo": jobserver_fifo, "proxy_fd": proxy_fd, "proxy_fifo": proxy_fifo},
+        kind_context={
+            "element_kind": element_kind,
+            "ninja_probe": ninja_probe,
+            "wrappers_dir": wrapper_dir,
+            "wrapper_cap": wrapper_cap,
+            "real_bwrap": real_bwrap,
+            "element": element,
+            "lto_cap": lto_cap,
+            "wrapper_dir_override": wrapper_dir_override,
+            "wrapper_mode": wrapper_mode,
+        },
+    )
+    record_gate_state(jobserver, bind_src)
     injected = [
         "--bind",
         bind_src,
         bind_dst,
         "--setenv",
         "LD_PRELOAD",
-        preload_so,
+        preload_list(preload_so, bind_dst, _gated(jobserver, bind_src)),
         "--setenv",
         "BST_TRACE_LOG",
         trace_log,
     ]
-    element = extract_element_name(opts)
     if element is not None:
         injected += ["--setenv", "BST_TRACE_ELEMENT", element]
     if recc_metrics_file:
@@ -859,29 +918,7 @@ def build_shim_argv(
         # UX-1241: one table per sandbox, so a path its processes repeat is written once.
         if invocation_id is not None:
             injected += ["--setenv", "BST_TRACE_OPENS_SEEN", f"{bind_dst}/opens-seen-{invocation_id}"]
-    # UX-842: a `notparallel` element's own `-j1` (Direction 20 argument
-    # 1) means this sandbox never joins - no MAKEFLAGS auth, no fifo:
-    # bind, argv byte for byte as without the mode - a pin can be the
-    # workaround for a defect in the native build system, and the mode
-    # must not override it.
-    decision = jobserver_decision(parse_element_max_jobs(opts), project_max_jobs)
-    injected += _jobserver_injection(
-        opts,
-        (bind_src, bind_dst),
-        decision,
-        pool={"fd": jobserver_fd, "fifo": jobserver_fifo, "proxy_fd": proxy_fd, "proxy_fifo": proxy_fifo},
-        kind_context={
-            "element_kind": element_kind,
-            "ninja_probe": ninja_probe,
-            "wrappers_dir": wrapper_dir,
-            "wrapper_cap": wrapper_cap,
-            "real_bwrap": real_bwrap,
-            "element": element,
-            "lto_cap": lto_cap,
-            "wrapper_dir_override": wrapper_dir_override,
-            "wrapper_mode": wrapper_mode,
-        },
-    )
+    injected += jobserver
     # UX-106: the ptrace spine, prepended to the sandboxed command so it
     # becomes the parent of everything BuildStream asked to run - which
     # is what makes every descendant its own tracee, and so traceable

@@ -86,6 +86,11 @@ class TestACompatBindingIsRefused:
     def test_the_shipped_preloads_bind_no_unsafe_compat_name(self, tmp_path):
         prebuilt.build(str(tmp_path), [CC])  # raises on one
 
+    def test_the_real_preloads_link_only_names_musl_1_1_exports(self, tmp_path):
+        lacks = prebuilt.build(str(tmp_path), [CC])["musl_lacks"]
+        # glibc >= 2.38 headers redirect strtol to __isoc23_*; manylinux2014's 2.17, which ships the wheel, does not.
+        assert [n for n in lacks if not n.startswith("__isoc23_")] == []
+
 
 @needs_cc
 @needs_glibc

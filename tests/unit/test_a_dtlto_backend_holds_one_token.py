@@ -380,7 +380,7 @@ def test_a_killed_parent_takes_the_distributor_and_its_backends_and_the_pool_is_
     fd = -1
     try:
         deadline = time.monotonic() + 10
-        while (not pids.exists() or len(pids.read_text().splitlines()) < 3) and time.monotonic() < deadline:
+        while (not log.exists() or len(log.read_text().splitlines()) < 3) and time.monotonic() < deadline:  # started
             time.sleep(0.02)
         parent, flags = (tmp_path / "flags").read_text().split(" ", 1)
         fd = os.open(re.search(r"--jobserver-auth=fifo:(\S+)", flags).group(1), os.O_RDWR | os.O_NONBLOCK)

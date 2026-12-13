@@ -245,6 +245,10 @@ KNOWN_SKIP_REASONS = {
     # `BGA_EXPECT_DEV` says the extras are claimed.
     "zstandard is not installed - `pip install -e '.[dev]'`": ("reading a `zstd` NAR is a dev extra", 0),
     "buildstream is not installed": ("the bst-dependent guards run in the bst-* CI jobs", 0),
+    "this host refuses an unprivileged user namespace (unshare -Urm)": (
+        "UX-1926's two /proc-masked cells (4.3, 4.4.1) mount a tmpfs over /proc in a user namespace of their own",
+        2,
+    ),
     "a second uid needs root and setpriv": (
         "UX-1826's three cases that write as uid 65534; CI's runner is not root",
         3,
@@ -470,6 +474,8 @@ KNOWN_SKIP_REASONS = {
         0,
     ),
     "no C compiler on PATH": ("the LD_PRELOAD hook and the spine's fixtures are compiled here", 0),
+    # `UX-1856`: the gated escape cell's 4.3 is the host's: the 4.3 pin's glibc 2.34 refuses a hook built on 2.38.
+    "the host's make is not 4.3": ("CI's runner carries make 4.4.1 as /usr/bin/make", 1),
     "no objdump on PATH": ("UX-1521: the independent reader of the hook's symbol versions is binutils", 0),
     "no clang on PATH": ("UX-1374: the hook and spine built with a compiler that is not gcc", 0),
     "no glibc on this host": ("UX-2018: the neutral preloads are built against glibc's headers", 0),

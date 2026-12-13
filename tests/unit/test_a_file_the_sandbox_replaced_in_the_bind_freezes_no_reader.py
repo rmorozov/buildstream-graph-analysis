@@ -66,6 +66,9 @@ NOT_THE_BIND = {
     ("tools/native_trace/bwrap_shim.py", "_probe_redirect", "os.path.join(bind_src, os.path.basename(recc['file']))"): (
         "UX-1979: O_CREAT|O_EXCL - any entry a sandbox placed there fails the create, never opened"
     ),
+    ("tools/native_trace/bwrap_shim.py", "record_gate_state", "os.path.join(bind_src, 'jsgate_state')"): (
+        "UX-1859: O_CREAT|O_EXCL, written once - any entry a sandbox placed there fails the create, never opened"
+    ),
     ("tools/native_trace/bwrap_shim.py", "_open_inheritable_rdwr", "path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "_admitted_via_broker", "proxy_path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/cmdline'"): KERNEL,
@@ -84,11 +87,13 @@ CONSUMERS = {
     "write_decisions_with_sandbox_make": ("_read_make_probe",),
     "lto_preflight_warnings": ("_read_make_probe",),
     "_copy_regular": ("_copy_regular",),
+    "_copy_gate_state": (),  # UX-1859: its copy is `_copy_regular`, held above
     "shutil.copytree": "a link copied as a link, a file through `_copy_regular` (its keywords checked)",
     "publish_raw_log": "`move_out` opens O_NOFOLLOW | O_NONBLOCK and moves a regular file only (checked)",
     "compile_hook": BEFORE,
     "compile_spine": BEFORE,
     "compile_token": BEFORE,
+    "compile_jsgate": BEFORE,
     "_write_kinds_read": BEFORE,
     "os.makedirs": BEFORE,
     "open": BEFORE + " (each in mode `w`, checked)",

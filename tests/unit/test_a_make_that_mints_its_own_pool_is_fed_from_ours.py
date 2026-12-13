@@ -11,9 +11,12 @@ mints only on an argv -jN. A relay gone before the stop or inside it still leave
 for make holds the seed rules (a return needs a read in this process, `__read_chk` included; a process not named
 make is left alone; a closed pipe's number is not the pool), and recipes and the relay hold only their own fds.
 A 4.4.1 make a SIGINT or SIGHUP kills refills nothing its orphaned sub-make reads (4.3 the control), and a soft
-fd limit of 512 still gates.
+fd limit of 512 still gates. Under `BST_TRACE_JOBSERVER_SUBPOOL=off` the gate feeds nothing: the forced -j8
+mints a pool of its own beside ours, as plain (UX-1856, Codex on #417).
 """
 
+import array
+import fcntl
 import os
 import pathlib
 import resource
@@ -21,6 +24,8 @@ import shutil
 import signal
 import subprocess
 import sys
+import termios
+import threading
 import time
 
 import pytest
@@ -173,6 +178,17 @@ def test_a_forced_width_peaks_at_the_pool_and_runs_as_plain(
 
 
 @pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+def test_subpool_off_leaves_a_forced_width_its_own_pool(tmp_path, makes, helper, gate, version):
+    make_dir = makes(version)
+    off = {"BST_TRACE_JOBSERVER_SUBPOOL": "off"}
+    rc, peak, ran, err = _cell(tmp_path, make_dir, helper, None, "-j8", "", extra=off)
+    assert (rc, peak, ran) == (0, 8, 12), f"plain {version}: the premise, a pool of 8 minted\n{err}"
+    g_rc, g_peak, g_ran, g_err = _cell(tmp_path, make_dir, helper, gate, "-j8", "", extra=off)
+    assert (g_rc, g_peak, g_ran) == (0, 8, 12), f"gated {version} under subpool off peaked at {g_peak}\n{g_err}"
+    _no_internal(err, g_err)
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
 def test_a_serial_recursion_under_a_forced_top_feeds_its_sub_makes(tmp_path, makes, helper, gate, version):
     make_dir = makes(version)
     peaks, errs = {}, []
@@ -221,35 +237,307 @@ def test_a_bga_vault_under_the_outer_make_gets_its_own_bytes_back(tmp_path, make
         _no_internal(err)
 
 
-# A stand-in relay: `gone` exits at once; `handshake` reads ctl to the stop byte and exits unrefilled, a relay
-# SIGKILLed inside the stop.
+# A stand-in relay. Never `r`: `gone` exits; `held` execs the helper 1.5 s late; `no attach`, `vault` and `done`
+# exec it into one of its early refusals. `r`, then: `handshake` reads ctl to the stop byte and exits unrefilled
+# (a relay SIGKILLed inside the stop); `answer` exits; `mute` never reads ctl nor closes done until ctl hangs
+# up. The helper behind a proxy: `late r` passes its `r` at 1.1 s; `stop after r` SIGSTOPs it at its `r`,
+# SIGCONT at 3 s.
 FAKE_RELAY = """#!{python}
-import os, sys
-ctl = int(sys.argv[sys.argv.index("--ctl") + 1])
-while os.environ["FAKE_RELAY"] == "handshake":
+import os, signal, sys, time
+start, mode, argv = time.monotonic(), os.environ["FAKE_RELAY"], sys.argv
+ctl, done = int(argv[argv.index("--ctl") + 1]), int(argv[argv.index("--done") + 1])
+pool, vault = argv[argv.index("--attach") + 1], int(os.environ["MAKEFLAGS"].rsplit(",", 1)[1])
+helper = os.environ.get("FAKE_HELPER", "")
+real = [helper, *argv[1:]]
+if mode in ("handshake", "answer", "mute"):
+    os.write(done, b"r")
+while mode == "handshake":
     got = os.read(ctl, 64)
     if not got or got.strip(b"+"):
         break
+if mode == "mute":
+    import select
+    hup = select.poll()
+    hup.register(ctl, select.POLLHUP)
+    while not any(ev & select.POLLHUP for _, ev in hup.poll(60000)):
+        pass
+if mode == "held":
+    time.sleep(1.5)
+if mode == "no attach":
+    real[real.index("--attach") + 1] = "fifo:/nonexistent"
+if mode in ("vault", "done"):
+    os.environ["MAKEFLAGS"] = " --jobserver-auth=" + (pool if mode == "vault" else f"{{done}},{{done}}")
+if mode in ("held", "no attach", "vault", "done"):
+    os.execv(helper, real)
+if mode in ("late r", "stop after r"):
+    mine, theirs = os.pipe()
+    real[real.index("--done") + 1] = str(theirs)
+    pid = os.fork()
+    if pid == 0:
+        os.set_inheritable(theirs, True)
+        os.execv(helper, real)
+    for fd in {{ctl, vault, int(pool.split(",")[0]), theirs}}:
+        os.close(fd)
+    said = os.read(mine, 1)
+    time.sleep(max(0.0, 1.1 - (time.monotonic() - start)) if mode == "late r" else 0)
+    try:
+        os.write(done, said)
+    except OSError:
+        pass
+    if mode == "stop after r":
+        os.kill(pid, signal.SIGSTOP)
+        time.sleep(3)
+        os.kill(pid, signal.SIGCONT)
+    while os.read(mine, 64):
+        pass
+    os.waitpid(pid, 0)
 """
+
+
+def _stand_in(tmp_path, helper, mode):
+    """`$BGA_TOKEN` and its environment for one stand-in mode."""
+    fake = tmp_path / "relay"
+    fake.write_text(FAKE_RELAY.format(python=sys.executable))
+    fake.chmod(0o755)
+    return str(fake), {"FAKE_RELAY": mode, "FAKE_HELPER": helper}
 
 
 @pytest.mark.parametrize("version", ["4.3", "4.4.1"])
 @pytest.mark.parametrize("relay", ["gone", "handshake"])
-def test_a_relay_that_dies_leaves_make_its_seed(tmp_path, makes, gate, version, relay):
-    fake = tmp_path / "relay"
-    fake.write_text(FAKE_RELAY.format(python=sys.executable))
-    fake.chmod(0o755)
-    extra = {"FAKE_RELAY": relay}
-    rc, peak, ran, err = _cell(tmp_path, makes(version), str(fake), gate, "-j8", "", extra=extra)
+def test_a_relay_that_dies_leaves_make_its_seed(tmp_path, makes, helper, gate, version, relay):
+    token, extra = _stand_in(tmp_path, helper, relay)
+    rc, peak, ran, err = _cell(tmp_path, makes(version), token, gate, "-j8", "", extra=extra)
     assert (rc, ran) == (0, 12), err
     _no_internal(err)
 
 
+ANSWER_S = 1.0  # jsgate.c's ANSWER_MS
+UNANSWERED = ["/bin/false", "no attach", "vault", "done", "held", "late r"]
+DEADLINE = ("held", "late r")  # the relay lives past ANSWER_MS; the rest exit, measured 0.003-0.024 s after the parse
+EXIT_S = 0.5
+
+
+def _first_start(log):
+    return min(float(line.split()[0]) for line in log.read_text().splitlines() if line.endswith("+1"))
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+@pytest.mark.parametrize("relay", UNANSWERED)
+def test_a_relay_that_does_not_answer_r_leaves_make_on_its_own_slot_with_one_line(
+    tmp_path, makes, helper, gate, version, relay
+):
+    """UX-1926, UX-1859: no `r` within ANSWER_MS of the spawn, whether the relay exits, refuses, or is held: the gate
+    fails closed - the seed swallowed, make on its own slot - one line names the make, and no `attached` row."""
+    token, extra = ("/bin/false", {}) if relay == "/bin/false" else _stand_in(tmp_path, helper, relay)
+    ledger, stamp = tmp_path / "ledger.jsonl", tmp_path / "t0"
+    extra.update(BST_TRACE_JOBSERVER_LEDGER=str(ledger))
+    top = f"T0 := $(shell date +%s.%N > {stamp})\n"  # parsed before the seed
+    rc, peak, ran, err = _cell(tmp_path, makes(version), token, gate, "-j8", top, extra=extra)
+    assert (rc, ran, peak) == (0, 12, 1), f"{relay}: rc {rc}, {ran} jobs, peak {peak}\n{err}"
+    assert err.count("runs on its own slot") == 1, f"{relay}: {err}"
+    rows = ledger.read_text().splitlines() if ledger.exists() else []
+    assert not [row for row in rows if '"attached"' in row], f"{relay}: an ungated make was named {rows}"
+    spawn = _first_start(tmp_path / "gated" / "jobs.log") - float(stamp.read_text())
+    bound = ANSWER_S + 0.1 if relay in DEADLINE else EXIT_S  # an exit is seen at once, not after ANSWER_MS
+    assert spawn < bound, f"{relay}: the first job started {spawn:.3f} s after the parse (bound {bound})"
+    _no_internal(err)
+
+
+def _vaulted(tmp_path, make_dir, version, token, gate, width, extra, noproc=False, during=None, makefile=None):
+    """The inner make alone under a vault of 3 this test holds: (rc, peak, jobs run, stderr, max(running + free),
+    [(time, running + free)]). `noproc`: a fifo auth, /proc masked; `during(log, vault)` runs while make does, `vault`
+    this test's own description; `makefile` replaces the 12 jobs."""
+    work, vault = tmp_path / "work", tmp_path / "vault"
+    work.mkdir()
+    log = work / "jobs.log"
+    if makefile:
+        (work / "in.mk").write_text(makefile)
+    else:
+        _jobs(work / "in.mk", 12)
+    os.mkfifo(vault)
+    held = os.open(vault, os.O_RDWR | os.O_NONBLOCK)
+    pair = os.open(vault, os.O_RDWR) if version != "4.4.1" and not noproc else None
+    os.write(held, b"+++")
+    flags = f" -j4 --jobserver-auth={f'fifo:{vault}' if pair is None else f'{pair},{pair}'}"
+    samples, done = [], threading.Event()
+
+    def sample():
+        free = array.array("i", [0])
+        while not done.is_set():
+            fcntl.ioctl(held, termios.FIONREAD, free)
+            samples.append((time.time(), free[0]))
+            time.sleep(0.005)
+
+    sampler = threading.Thread(target=sample)
+    sampler.start()
+    err_file = open(tmp_path / "stderr", "w")  # a file: a stopped relay holds make's stderr open
+    try:
+        argv = ["make", "-f", "in.mk", "--no-print-directory", f"LOG={log}", width]
+        if noproc:  # a tmpfs over /proc in a user namespace of its own: no root needed
+            mask = 'mount -t tmpfs none /proc && exec "$@"'
+            argv = ["unshare", "-Urm", "sh", "-c", mask, "sh", str(make_dir / "make"), *argv[1:]]
+        proc = subprocess.Popen(
+            argv,
+            executable=None if noproc else str(make_dir / "make"),
+            cwd=work,
+            env=_env(make_dir, token, gate, flags, extra),
+            stdout=subprocess.DEVNULL,
+            stderr=err_file,
+            pass_fds=() if pair is None else (pair,),
+        )
+        if during:
+            during(log, held)
+        proc.wait(timeout=120)
+    finally:
+        done.set()
+        sampler.join()
+        err_file.close()
+        for fd in (held, pair):
+            if fd is not None:
+                os.close(fd)
+    err = (tmp_path / "stderr").read_text()
+    peak, ran, running = _peak(log)
+    assert running == 0, err
+    events = [(float(a), int(b)) for a, b in (line.split() for line in log.read_text().splitlines())]
+    curve = [(at, sum(d for t, d in events if t <= at) + free) for at, free in samples]
+    return proc.returncode, peak, ran, err, max(v for _, v in curve), curve
+
+
+def _job(name, seconds):
+    return f"{name}: ; @{JOB.replace('sleep 0.4', f'sleep {seconds}')}\n"
+
+
+# make runs `a` jobs for 1.2 s, then b1-b4 for 0.8 s: `idle` runs a1 alone, the relay's lookahead copy idle in make's
+# pool; `held` runs a1 and a2, one on a copy in make's own hands.
+PHASED = {
+    shape: f"all: b1 b2 b3 b4\n{_job(a, 1.2)}{_job('b1 b2 b3 b4', 0.8).replace(':', ': ' + a, 1)}.PHONY: all {a} b1 b2 b3 b4\n"
+    for shape, a in (("idle", "a1"), ("held", "a1 a2"))
+}
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+def test_a_relay_gone_after_r_leaves_make_inside_the_pool(tmp_path, makes, helper, gate, version):
+    """UX-1926: after `r` the gate never ungates. A relay that answers and exits is said once; make runs on."""
+    token, extra = _stand_in(tmp_path, helper, "answer")
+    rc, peak, ran, err, worst, _ = _vaulted(tmp_path, makes(version), version, token, gate, "-j8", extra)
+    assert (rc, ran) == (0, 12) and peak <= 4, f"rc {rc}, {ran} jobs, peak {peak}\n{err}"
+    assert err.count(" is gone; make ") == 1 and "runs ungated" not in err, err
+    assert worst <= 4, f"running + free reached {worst} under a pool of 4\n{err}"
+    _no_internal(err)
+
+
+@pytest.mark.parametrize("version", ["4.3", "4.4.1"])
+@pytest.mark.parametrize("shape", ["idle", "held"])
+def test_a_relay_killed_mid_run_leaves_none_of_its_copies_circulating(tmp_path, makes, helper, gate, version, shape):
+    """UX-1926: the relay SIGKILLed at 0.6 s and its open rows refunded 0.05 s later, as the leak audit would. Its idle
+    copy is drained and make's returns swallowed: running + free stays 4, except while a job runs on a copy make
+    held at the kill (`held`: 5 until a1 and a2 end, UX-2043's class)."""
+    token, refund = tmp_path / "bga-token", []
+    shutil.copy(helper, token)
+
+    def kill(log, vault):
+        time.sleep(0.6)
+        for pid in _relays(token):
+            os.kill(int(pid), signal.SIGKILL)
+        time.sleep(0.05)
+        free = array.array("i", [0])
+        fcntl.ioctl(vault, termios.FIONREAD, free)
+        refund.append(3 - free[0])
+        os.write(vault, b"+" * refund[0])
+
+    rc, peak, ran, err, worst, curve = _vaulted(
+        tmp_path, makes(version), version, str(token), gate, "-j8", {}, during=kill, makefile=PHASED[shape]
+    )
+    jobs = 5 if shape == "idle" else 6
+    assert (rc, ran) == (0, jobs) and refund[0] > 0, f"rc {rc}, {ran} jobs, refunded {refund}\n{err}"
+    assert err.count(" is gone; make ") == 1, err
+    log = (tmp_path / "work" / "jobs.log").read_text().splitlines()
+    a_end = sorted(float(line.split()[0]) for line in log if line.endswith("-1"))[jobs - 5]
+    after = max(v for at, v in curve if at > a_end + 0.01)
+    assert after <= 4, f"{shape}: running + free reached {after} once the `a` jobs ended\n{err}"
+    assert worst <= (4 if shape == "idle" else 5), f"{shape}: running + free reached {worst}\n{err}"
+    _no_internal(err)
+
+
+def _stop_window(work):
+    """Seconds from the last job's end to now, make just reaped."""
+    ends = [float(line.split()[0]) for line in (work / "jobs.log").read_text().splitlines() if line.endswith("-1")]
+    return time.time() - max(ends)
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+def test_a_relay_that_never_answers_the_stop_holds_make_one_answer_ms(tmp_path, makes, helper, gate, version):
+    """UX-1798: `mute` answers `r` and then nothing: make waits ANSWER_MS at its stop, says so once, and counts its
+    seed home without the relay."""
+    token, extra = _stand_in(tmp_path, helper, "mute")
+    rc, peak, ran, err = _cell(tmp_path, makes(version), token, gate, "-j8", "", jobs=2, extra=extra)
+    window = _stop_window(tmp_path / "gated")
+    assert (rc, ran) == (0, 2), err
+    assert err.count("did not answer the stop in 1000 ms") == 1, err
+    assert window < ANSWER_S + 0.5, f"make ended {window:.3f} s after its last job\n{err}"
+    _no_internal(err)
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+def test_a_relay_stopped_across_the_stop_costs_make_one_answer_ms(tmp_path, makes, helper, gate, version):
+    """UX-1798's Acceptance Test: the real relay SIGSTOPped once two jobs ran, continued after make exits."""
+    token, stopped, ended = tmp_path / "bga-token", [], []
+    shutil.copy(helper, token)
+
+    def stop(log, vault):
+        while not stopped and (not log.exists() or log.read_text().count("+1") < 2):
+            time.sleep(0.01)
+        stopped.extend(_relays(token))
+        for pid in stopped:
+            os.kill(int(pid), signal.SIGSTOP)
+
+    try:
+        rc, peak, ran, err, _, _ = _vaulted(tmp_path, makes(version), version, str(token), gate, "-j8", {}, during=stop)
+        ended.append(_stop_window(tmp_path / "work"))
+    finally:
+        for pid in stopped:
+            os.kill(int(pid), signal.SIGCONT)
+    assert len(stopped) == 1, f"relays {stopped}"
+    assert (rc, ran) == (0, 12) and peak <= 4, err
+    assert err.count(f"relay {stopped[0]} did not answer the stop in 1000 ms") == 1, err
+    assert ended[0] < ANSWER_S + 0.5, f"make ended {ended[0]:.3f} s after its last job\n{err}"
+    _no_internal(err)
+
+
+def _unshares():
+    return subprocess.run(["unshare", "-Urm", "true"], capture_output=True).returncode == 0
+
+
+@pytest.mark.skipif(not _unshares(), reason="this host refuses an unprivileged user namespace (unshare -Urm)")
+@pytest.mark.parametrize("version", ["4.3", "4.4.1"])
+def test_a_relay_that_cannot_attach_without_proc_leaves_make_on_its_own_slot(tmp_path, makes, helper, gate, version):
+    """UX-1926, UX-1859: with /proc unmounted the relay cannot attach make's pool and exits before its `r`: the gate
+    fails closed with one line, make on its own slot (peak 1) and no `INTERNAL`."""
+    rc, peak, ran, err, _, _ = _vaulted(tmp_path, makes(version), version, helper, gate, "-j8", {}, noproc=True)
+    assert (rc, ran, peak) == (0, 12, 1), f"rc {rc}, {ran} jobs, peak {peak}\n{err}"
+    assert err.count("runs on its own slot") == 1, err
+    _no_internal(err)
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+def test_a_relay_stopped_after_r_never_holds_the_seed(tmp_path, makes, helper, gate, version):
+    """UX-1926: 299 seed bytes overfill ctl (278 fit) while the relay is stopped: the rest are owed, never waited on."""
+    token, extra = _stand_in(tmp_path, helper, "stop after r")
+    stamp = tmp_path / "t0"
+    top = f"T0 := $(shell date +%s.%N > {stamp})\n"
+    rc, peak, ran, err = _cell(tmp_path, makes(version), token, gate, "-j300", top, extra=extra)
+    assert (rc, ran) == (0, 12) and peak <= 4, f"rc {rc}, {ran} jobs, peak {peak}\n{err}"
+    spawn = _first_start(tmp_path / "gated" / "jobs.log") - float(stamp.read_text())
+    assert spawn < ANSWER_S + 0.1, f"the first job started {spawn:.3f} s after the parse: a seed send waited\n{err}"
+    _no_internal(err)
+
+
 # A make by name: seeds a pipe of its own, reads one token with `__read_chk`, returns it; `fork` has a child
-# write one more `+`; then it counts its pool home. `reuse` closes a pipe, then writes `+` to a file at its number.
+# write one more `+`; `vfork` has a child read a copy, then seeds one more; then it counts its pool home. `reuse` closes a pipe, then writes `+` to a file at its number.
 FAKE_MAKE = r"""
 #define _GNU_SOURCE
 #include <fcntl.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -274,6 +562,16 @@ int main(int argc, char **argv)
             return 2;
     if (__read_chk(p[0], &c, 1, 1) != 1 || write(p[1], "+", 1) != 1)
         return 2;
+    if (!strcmp(argv[1], "vfork")) { /* a child's read is not make's: the next `+` is a seed byte */
+        struct pollfd q = {p[0], POLLIN, 0};
+        poll(&q, 1, 5000);
+        pid_t k = vfork();
+        if (k == 0)
+            _exit(read(p[0], &b, 1) != 1);
+        waitpid(k, NULL, 0);
+        if (write(p[1], "+", 1) != 1)
+            return 2;
+    }
     if (!strcmp(argv[1], "fork")) {
         pid_t k = fork();
         if (k == 0)
@@ -319,11 +617,12 @@ def _fake(tmp_path, fake_make, helper, gate, name, *args):
         os.close(fd)
 
 
-@pytest.mark.parametrize("mode", ["read_chk", "fork"])
+@pytest.mark.parametrize("mode", ["read_chk", "fork", "vfork"])
 def test_a_return_needs_a_prior_read_in_this_process(tmp_path, fake_make, helper, gate, mode):
     (byte, count), vault = _fake(tmp_path, fake_make, helper, gate, "make", mode)
+    seed = 4 if mode == "vfork" else 3  # UX-1926: a vfork child's read held nothing of make's
     assert byte in "abc", f"make read {byte!r}, not a copy of a vault token"
-    assert count == "3", f"make counted {count} home where its seed was 3"
+    assert count == str(seed), f"make counted {count} home where its seed was {seed}"
     assert sorted(vault) == sorted(b"abc"), vault
 
 
@@ -338,8 +637,12 @@ def test_a_file_at_a_closed_pipes_number_is_not_the_pool(tmp_path, fake_make, he
     assert landed == "1" and (tmp_path / "file").read_text() == "+"
 
 
-def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, gate):
-    """A recipe of a gated make sees plain's fds; the relay keeps ctl, done, the vault and its two reopens."""
+@pytest.mark.parametrize("shape", ["plain", "remade"])
+def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, gate, shape):
+    """A recipe of a gated make sees no fd plain's does not but L, one pipe (UX-1910, the owner's); UX-2054: it drops
+    the 4.3 parent's pipe that plain's `-j8` sub-make leaks. The relay keeps ctl, done,
+    the vault, L's read end and its two reopens. `remade`: make's stop closes its own L, so the image 4.3 re-execs
+    into hands its recipes its own L alone."""
     token = tmp_path / "bga-token"  # its own path, so this test's relay is found by its argv
     shutil.copy(helper, token)
     fds = {}
@@ -347,7 +650,10 @@ def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, 
         work = tmp_path / ("gated" if arm else "plain")
         work.mkdir()
         names = " ".join(f"t{i}" for i in range(6))
-        (work / "in.mk").write_text(f"all: {names}\n{names}: ; @ls /proc/self/fd > $@.fds; sleep 0.6\n")
+        remade = "include inc.mk\ninc.mk: ; @echo 'X := 1' > $@\n" if shape == "remade" else ""
+        (work / "in.mk").write_text(
+            f"all: {names}\n{names}: ; @ls /proc/self/fd > $@.fds; ls -l /proc/self/fd > $@.long; sleep 0.6\n{remade}"
+        )
         (work / "o.mk").write_text("all: ; +@$(MAKE) -f in.mk --no-print-directory -j8\n")
         proc = subprocess.Popen(
             ["make", "-f", "o.mk", "-j4"],
@@ -358,16 +664,25 @@ def test_recipes_and_the_relay_hold_only_their_own_fds(tmp_path, makes, helper, 
             text=True,
         )
         relay = None
-        while arm and relay is None and proc.poll() is None:
+        while arm and shape == "plain" and relay is None and proc.poll() is None:
             relay = next(iter(_relays(token)), None)
             time.sleep(0.02)
         held = _held(relay) if relay else None
         assert proc.wait(timeout=60) == 0, proc.stderr.read()
         fds[bool(arm)] = {p.name: p.read_text().split() for p in work.glob("*.fds")}
-    assert fds[True] == fds[False], f"a gated make's recipes hold other fds: {fds}"
+        longs = [p.read_text() for p in work.glob("*.long")]
+    extra = {name: sorted(set(fds[True][name]) - set(seen)) for name, seen in fds[False].items()}
+    assert len({tuple(e) for e in extra.values()}) == 1, f"recipes hold different extra fds: {extra}"
+    leaked = {name: e for name, e in extra.items() if len(e) != 1}
+    assert not leaked, f"a gated make's recipes hold fds plain's do not, not L alone: {leaked}"
+    (life,) = next(iter(extra.values()))
+    ends = {line.split("-> ")[1] for text in longs for line in text.splitlines() if f" {life} -> " in line}
+    assert len(ends) == 1 and next(iter(ends)).startswith("pipe:["), f"fd {life} is not one lifeline: {ends}"
+    if shape == "remade":
+        return
     assert held is not None, "no relay was seen"
     named, others = held
-    assert len(others) == 2, f"the relay holds {sorted(others)} beyond 0-2, ctl, done and the vault {named}"
+    assert len(others) == 2, f"the relay holds {sorted(others)} beyond 0-2, ctl, done, life and the vault {named}"
 
 
 def _relays(token):
@@ -381,12 +696,12 @@ def _relays(token):
 
 
 def _held(pid):
-    """(ctl, done, vault fd) as the relay was started, and the fds it holds beyond them and 0-2."""
+    """(ctl, done, life, vault fd) as the relay was started, and the fds it holds beyond them and 0-2."""
     argv = pathlib.Path(f"/proc/{pid}/cmdline").read_bytes().decode().split("\0")
     flags = next(
         e for e in pathlib.Path(f"/proc/{pid}/environ").read_bytes().decode().split("\0") if e.startswith("MAKEFLAGS=")
     )
-    named = {argv[argv.index("--ctl") + 1], argv[argv.index("--done") + 1], flags.rsplit(",", 1)[1]}
+    named = {argv[argv.index(flag) + 1] for flag in ("--ctl", "--done", "--life")} | {flags.rsplit(",", 1)[1]}
     time.sleep(0.2)  # past its reopen of both pools
     return named, set(os.listdir(f"/proc/{pid}/fd")) - named - {"0", "1", "2"}
 
@@ -447,9 +762,11 @@ def _session(sid):
             continue
 
 
-def test_a_soft_fd_limit_under_900_still_gates(tmp_path, makes, helper, gate):
-    """`F_DUPFD_CLOEXEC` to 900 fails under a soft limit of 512: the gate takes 64 below the limit."""
-    limit = (512, 512)
+@pytest.mark.parametrize("soft", [512, 901, 902, 903])
+def test_a_soft_fd_limit_under_900_still_gates(tmp_path, makes, helper, gate, soft):
+    """`F_DUPFD_CLOEXEC` to 900 fails under a soft limit of 512, or runs out of room at 901-903 (UX-1926): the gate
+    takes 64 below the limit."""
+    limit = (soft, soft)
     make_dir = makes("4.4.1")
     for arm in (None, gate):
         work = tmp_path / ("gated" if arm else "plain")
@@ -526,5 +843,91 @@ def test_a_gate_that_cannot_start_says_so_and_holds_nothing(tmp_path, makes, hel
         preexec_fn=_limit(limit),
     )
     assert (proc.returncode, _peak(log)[1]) == (0, 12), proc.stderr
-    assert proc.stderr.count("this make runs ungated") == 1, f"{cell}: {proc.stderr}"
+    assert proc.stderr.count("runs on its own slot") == 1, f"{cell}: {proc.stderr}"
     _no_internal(proc.stderr)
+
+
+# make started with fds 0 and 2 closed lands its own pool on them: a diagnostic on fd 2 would be tokens (UX-1859).
+CLOSED = 'exec 0<&- 2>&-; exec "$@"'
+SERIAL_AFTER = f"all: {' '.join(f'b{i}' for i in range(8))}\n{_job('a1', 1.2)}"
+SERIAL_AFTER += f"{_job(' '.join(f'b{i}' for i in range(8)), 0.4).replace(':', ': a1', 1)}"
+
+
+def _closed_02(tmp_path, make_dir, version, token, gate, extra, makefile=None, during=None):
+    """The inner make -j8 alone under a vault of 3 this test holds, fds 0 and 2 closed: (rc, peak, jobs run,
+    max(running + free), the vault's bytes once make and its relay are gone)."""
+    work, vault = tmp_path / "work", tmp_path / "vault"
+    work.mkdir()
+    log = work / "jobs.log"
+    if makefile:
+        (work / "in.mk").write_text(makefile)
+    else:
+        _jobs(work / "in.mk", 12)
+    os.mkfifo(vault)
+    held = os.open(vault, os.O_RDWR | os.O_NONBLOCK)
+    pair = os.open(vault, os.O_RDWR) if version != "4.4.1" else None
+    os.write(held, b"+++")
+    flags = f" -j4 --jobserver-auth={f'fifo:{vault}' if pair is None else f'{pair},{pair}'}"
+    samples, done, free = [], threading.Event(), array.array("i", [0])
+
+    def sample():
+        while not done.is_set():
+            fcntl.ioctl(held, termios.FIONREAD, free)
+            samples.append((time.time(), free[0]))
+            time.sleep(0.005)
+
+    sampler = threading.Thread(target=sample)
+    sampler.start()
+    try:
+        argv = ["sh", "-c", CLOSED, "sh", str(make_dir / "make"), "-f", "in.mk", "--no-print-directory", f"LOG={log}"]
+        proc = subprocess.Popen(
+            [*argv, "-j8"],
+            cwd=work,
+            env=_env(make_dir, token, gate, flags, extra),
+            stdout=subprocess.DEVNULL,
+            pass_fds=() if pair is None else (pair,),
+        )
+        if during:
+            during()
+        proc.wait(timeout=120)
+        time.sleep(ANSWER_S)  # a relay outliving make hands its copies back
+    finally:
+        done.set()
+        sampler.join()
+        fcntl.ioctl(held, termios.FIONREAD, free)
+        for fd in (held, pair):
+            if fd is not None:
+                os.close(fd)
+    peak, ran, running = _peak(log)
+    events = [(float(a), int(b)) for a, b in (line.split() for line in log.read_text().splitlines())]
+    worst = max(sum(d for t, d in events if t <= at) + f for at, f in samples)
+    return proc.returncode, peak, ran, worst, free[0]
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+@pytest.mark.parametrize("relay", ["held", "no attach", "killed"])
+def test_a_make_whose_pool_is_on_fd_2_gets_no_diagnostic_as_tokens(tmp_path, makes, helper, gate, version, relay):
+    """UX-1859: the gate's line (`held`: no `r`), the relay's own refusal (`no attach`) and the gate's line for the
+    relay SIGKILLed at 0.6 s, its copy idle in make's pool and its open row unrefunded (`killed`: lose, never mint),
+    never land in make's pool on fd 2. Make runs on its own slot (peak 1: after the kill, a1 then b0-b7 serial),
+    running + free stays 4, and the vault is whole but for the killed relay's one copy."""
+    if relay == "killed":
+        token, extra = str(tmp_path / "bga-token"), {}
+        shutil.copy(helper, token)
+    else:
+        token, extra = _stand_in(tmp_path, helper, relay)
+    killed = []
+
+    def kill():
+        time.sleep(0.6)
+        for pid in _relays(token):
+            os.kill(int(pid), signal.SIGKILL)
+            killed.append(pid)
+
+    during, makefile = (kill, SERIAL_AFTER) if relay == "killed" else (None, None)
+    rc, peak, ran, worst, back = cell = _closed_02(
+        tmp_path, makes(version), version, token, gate, extra, makefile, during
+    )
+    whole = (0, 9, 1, 2) if relay == "killed" else (0, 12, 1, 3)
+    assert (rc, ran, peak, back) == whole and worst <= 4, f"{relay}: {cell}"
+    assert bool(killed) == (relay == "killed"), f"{relay}: SIGKILLed {killed}"

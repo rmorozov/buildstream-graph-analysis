@@ -121,6 +121,7 @@ would have caught it; a bound at it would only just have.
 | 47 | 2026-12-06 | 1519 | four rows filed, `UX-1900`..`UX-1903`, nothing fixed - the rows closed between markers 1488 and 1519 (31 closed: round 198's `UX-1630`, `UX-1666`, `UX-1668`; round 199's `UX-1407`, `UX-1498`, `UX-1500`, `UX-1684`; round 201's `UX-1376`, `UX-1496`, `UX-1681`, `UX-1688`, `UX-1771`; round 202's `UX-1494`, `UX-1590`, `UX-1591`, `UX-1649`, `UX-1663`, `UX-1665`, `UX-1700`, `UX-1701`, `UX-1721`..`UX-1723`, `UX-1730`; round 204's `UX-1658`, `UX-1863`; round 205's `UX-1539`, `UX-1540`, `UX-1644`, `UX-1647`; `UX-1885`, in no round document), scoped to the documents they moved (35 files since review 46's commit, 17 of them documents), and the shape is review 46's again: **a code row that changed a published surface or a rule, and the sentence or figure under an earlier row it did not restate.** `UX-1376`'s `correlate` refusal in JSON is a bare `{"refused", "reason"}` that `json-contracts.md` and the contract ids never name (`UX-1900`); `UX-1688` changed the rebuild closure to cache keys while `capture-workflow.md` and the workflow's header keep the 25 elements the build-edge rule gave (`UX-1901`); `UX-1863` and `UX-1885` are in no round's `closed` block (`UX-1902`); `UX-1663`'s give-back of unclaimed tokens as `drain_back` is a third end the protocol's `claimed` row does not give (`UX-1903`). Sound: the exit 143 against `bst_native_build_tracer.py`; the Codex hook's nine probes against `codex-reviews.md`; the CPU samples' artifact and tarball against the workflow; 29 ids, `ids()` 29; `analyze/v7` 66 top-level properties; README 110 lines of `bga analyze` on the golden fixture and 339 lines; fixing guide 70,604 B against its `~70 KB`; `CLAUDE.md:30`'s 244k and 223k; 1519 closed in `dev_close_task.py --counts` |
 | 48 | 2026-12-07 | 1545 | three rows filed, `UX-1939`..`UX-1941`, nothing fixed - the rows closed between markers 1519 and 1545 (26 closed: round 197's `UX-1740`, `UX-1780`..`UX-1785`, `UX-1787`, `UX-1788`; round 206's `UX-1799`, `UX-1853`..`UX-1855`, `UX-1857`, `UX-1862`, `UX-1912`; round 207's `UX-1904`..`UX-1908`; round 209's `UX-1797`, `UX-1826`, `UX-1850`, `UX-1930`; `UX-1662`, in no round document), scoped to the documents they moved (50 files since review 47's commit, 25 of them documents), and the shape is review 31's: **a later row's rule or default that the sentence under an earlier row does not restate.** `UX-1906` replaced the 150-line `opus` rule in `CLAUDE.md:30` and the `decompose` skill and `fixing-guide.md:32` still carry it (`UX-1939`); `UX-1662` made `--jobserver-capacity`'s default the usable CPUs while `cli.md:1365` says `os.cpu_count()` (`UX-1940`); `UX-1662` is in no round document and the priced ledger starts at round 208 in the rule and 209 in the history (`UX-1941`). `UX-1900`..`UX-1903`, `UX-1756` and `UX-1495` are unmoved by the window and still open. Sound: 29 ids, `ids()` 29; `analyze/v7` 66 top-level properties; `jobserver-protocol.md` version 6 against the `attach` relay, `fifo:/proc/self/fd/N` at fd 700 and the injected-pool paragraph in `token.c` and `bwrap_shim.py`; `bga doctor --help` against `cli.md`'s `--jobserver` entry and the preflight's `jobserver-*` ids and last line; the ten `BST_TRACE_*` and `BGA_*` names the window's code added, each in a guide; `tools-native_trace.md`'s `_exit` and `_Exit` writes against `hook.c:1227-1234`; `UX-1855`'s variable against the shim; `CLAUDE.md:30`'s 240k, 223k and 180 of 544; README 110 lines of `bga analyze` on the golden fixture and 339 lines; fixing guide 71,317 B against its `~70 KB`; 1545 closed in `dev_close_task.py --counts` |
 | 49 | 2026-12-11 | 1574 | nothing filed, one instance added to `UX-1902`, nothing fixed - the rows closed between markers 1545 and 1574 (29 closed: round 208's `UX-1808`, `UX-1813`, `UX-1970` and its steward passes `UX-1977`..`UX-1979`, `UX-1983`..`UX-1986`, `UX-1989`..`UX-1992`; round 210's `UX-1814`, `UX-1861`, `UX-1864`, `UX-1865`, `UX-1954`, `UX-1860` declined; round 211's `UX-1997`, `UX-2004`; `UX-2005`; round 212's `UX-1996`, `UX-2002`, `UX-2006`, `UX-2008`, `UX-2010`, `UX-2015`), scoped to the documents they moved (50 files since review 48's commit, 20 of them documents). The shape is review 47's `UX-1902` again: closes a round made that no round's `closed` line names (eight named only in a body, five in no round document). Sound: 29 ids, `ids()` 29; `analyze` 66 top-level properties, no change to `bga/schemas.py` or `bga/contracts.py`; `CLAUDE.md:30`'s 240k, 223k and 184 of 555; README 110 lines of `bga analyze` on the golden fixture and 339 lines; fixing guide 71,773 B against its `~70 KB`; the three `BST_TRACE_*` names the window added, each in `tools-native_trace.md`; `architecture.md:431` *Updated 2026-12-07* against `git log -1`; round 212's safe-cap floor restated in `jobserver.md` and `examples/README.md` by its own row before this review; 1574 closed in `dev_close_task.py --counts` |
+| 50 | 2026-12-12 | 1600 | nothing filed, one instance added to `UX-1902`, two sentences fixed, one red guard listed - the rows closed between markers 1574 and 1600 (26 closed: round 213's `UX-1856`, `UX-1926`, `UX-1798`, `UX-1942`, `UX-2040`, `UX-1910`, `UX-1911`, `UX-1859`, `UX-1919` and `UX-2053`; round 214's `UX-1821`, `UX-1822`, `UX-1828`, `UX-1832`, `UX-1834`, `UX-1835`, `UX-1838`; round 215's `UX-1936`..`UX-1938`, `UX-1944`, `UX-2014`; round 216's `UX-2018`, `UX-2120`; round 217's `UX-2016`; round 218's `UX-2017`), scoped to the jobserver gate's documents. The shape is review 31's: **a later row's retirement that a sentence under an earlier row does not restate** - `UX-1856` retired the `jobserver-eval` check and `cli.md:659` still names `--eval` a hazard, and `directions-history.md`'s round-213 row still says `UX-1859` and `UX-1919` *held* after the closer closed them (both fixed). Sound: the protocol document's gate, probe, `attached` and `closed`/`leaked` rows against `token.c`, `jsgate.c` and `broker.py`; `ids()` 29 and 66 properties with `bga/schemas.py` and `bga/contracts.py` unchanged; `CLAUDE.md:30`'s 184 of 572; README 110 and 339; round 213's 48 agent rows and their per-role costs; 1600 closed in `dev_close_task.py --counts` |
 
 ### Review 11 — 2026-09-02
 
@@ -1579,6 +1580,54 @@ six named plus §1a were checked. The §6 module map's ~103 per-row
 descriptions were checked for the CI-workflow block only — `UX-780`
 came out of that block, which is a reason to think the rest is worth a
 pass. `UX-689` owns the map's structural half.
+
+## Review 50 — 2026-12-12, at 1600 closed rows
+
+Run by the lane A session when `test_the_review_has_a_cadence.py` read 26 > 25. Over the 26 closes since review 49's
+marker (1574), read from `git diff 2228d775d..HEAD -- docs/backlog/scenarios/closed/` (141 commits, 56 files outside
+backlog and tests, 3,511 insertions), scoped to what the jobserver gate touched: `jobserver-protocol.md`, `jobserver.md`,
+`cli.md`, `real-project.md`, `tools-native_trace.md`, `examples/README.md`, the fixing-guide map, and `round-213.md`..`round-218.md`.
+Spec Parts and `bga/schemas.py` did not move. Two sentences fixed; `UX-1902` gets one instance; one red guard listed, nothing filed.
+
+```text
+$ git diff 2228d775d..HEAD -- docs/backlog/scenarios/closed/ | grep -o '^+| UX-[0-9]*' | sort -u | wc -l
+26
+$ for u in <the 26>; do grep -l "^closed.*UX-$u\|^retired.*UX-$u" docs/audits/round-2*.md; done
+UX-2053: none (round-213.md names it in its Price-fix bullet and Agents paragraph only)      # UX-1902; UX-2120 sits on round-216's closed block
+$ grep -n 'jobserver-eval\|"jobserver-' tools/jobserver_preflight.py | head
+jobserver-abs-make, -makeflags-reset, -gnumakeflags, -makeflags-append, and jobserver-fds   # no jobserver-eval
+$ grep -n "eval" tests/unit/test_the_preflight_names_each_pilot_hazard_once.py | sed -n 6p
+assert ids(run([element([command])])) == []  # UX-1856: jobserver-eval retired
+$ python3 -c "import bga.contracts as c;print(len(c.ids()))"; python3 -m bga.cli analyze --schema | ... properties
+29
+66
+$ python3 tools/dev_process_bands.py --runs 600 | grep "^bounded\|^judgement"
+bounded        58           223k       39.9 m          22
+judgement     184           240k       46.8 m          85      # CLAUDE.md:30 "184 of 572": exact
+$ python3 -m bga.cli analyze tests/fixtures/golden/mixed_task_kinds | wc -l; wc -l < README.md; wc -c < docs/contributing/fixing-guide.md
+110
+339
+71863                                                          # ~70 KB: 70.2 KiB, within
+$ grep "^| 213 |" docs/audits/agent-runs.md | wc -l          # round-213.md: "48 rows"; the 14 role/model sums match
+48
+```
+
+### The five checks
+
+| check | result |
+|---|---|
+| code does what it says | **held**: the probe (`PROBE_MS` 1000, `FD_FLOOR` 900, `SUBPOOL_FD` 700, `CAP_MAX` 999999, `GATE_FRESH_MS` 750, `ANSWER_MS` 1000) and the `g`/`n` identity in `jsgate.c`/`token.c`; `attached` rows, `foreign_fifo` and `BGA_JSGATE_MAKE`/`_PROBE` in `broker.py`, `token.c`, `cli.md`; `jobserver.md`'s gate paragraph and its `gate cannot start` line; `real-project.md`'s wheel tags against `prebuilt.wheel_platform` and its pins against `owner_reading.py` and `ci.yml`. **Drift, fixed:** `cli.md:659` named `--eval` among the `--jobserver` doctor's hazards; `UX-1856` retired `jobserver-eval` (`bga_doctor.py`'s own text dropped it in the same window) - one sentence, `--eval` removed and the absolute-path clause given the doctor's `the gate may not reach`; **drift, listed (code, not a sentence):** `tools/jobserver_preflight.py:40` owns `jobserver-abs-make` by `UX-1856`, now closed, and `tests/unit/test_the_preflight_names_each_pilot_hazard_once.py::test_every_row_the_findings_name_is_still_open_in_the_readme` reads `['UX-1856'] closed` - red at `bf200709e` before this commit (`python3 -m pytest -q tests/unit/test_the_preflight_names_each_pilot_hazard_once.py -k still_open`); the fix is the owning row, a code change |
+| contracts have a home | `ids()` 29, 66 top-level properties; `bga/schemas.py` and `bga/contracts.py` unchanged; the fifth `pool-escape` kind (`sandbox`) is a value in `bga/findings.py` and counted in `cli.md`'s row; `jobserver_gate` is a Plane 2 report key, in `jobserver.md`'s table beside `jobserver_escapes` |
+| figures invalidated | `CLAUDE.md:30` exact (184 of 572); README 110 and 339 exact; fixing guide within `~70 KB`; round 213's 48 agent rows and their sums, and its eight `closed` ids, match `agent-runs.md` and `closed/` |
+| shipped, no document names it | `BGA_JSGATE_MAKE`, `BGA_JSGATE_PROBE`, `BST_TRACE_JSGATE`, `BST_TRACE_JOBSERVER_POOL` each in a guide; `tools/owner_reading.py` in the fixing-guide map and `real-project.md`; `examples/20-forced-width` in `examples/README.md`, not in the fixing-guide map (which lists no example directory) |
+| last-updated claims | `architecture.md:431` 2026-12-07 against `git log -1`; its `:451` entry (2026-12-06) says `jsgate.c` is *built and not yet loaded*, a dated record that `:98` now restates (*loaded from `UX-1856`*); `directions-history.md`, `audits/README.md` and `round-register.md` list 213..218; **`UX-2053` closed on no `closed` line (`UX-1902`)**, so round 213 reads *8 rows* where `closed/` holds nine of the round's ids; `directions-history.md:403` said `UX-1859` and `UX-1919` *held*, which `closed/` and `round-213.md` contradict - fixed to *closed* and *retired* |
+
+### One gap in this sweep
+
+Not read: `examples/20-forced-width/`'s `check_gate.py` and `census.py` against their README, `jobserver-protocol.md`'s
+attach-relay and lifeline paragraphs beyond the constants above (`UX-1910`'s fd-count claims, `UX-2040`'s flush order),
+`tools/native_trace/prebuilt.py`'s musl-symbol rule against `real-project.md`'s `__isoc23_strtol` example, and rounds 214..218's
+bodies beyond their `closed` blocks. Not run: `make test` beyond the push gate.
 
 ## Review 49 — 2026-12-11, at 1574 closed rows
 

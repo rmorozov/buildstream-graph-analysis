@@ -10,6 +10,7 @@ children under one auth (beside a live make, or a child that never ENDs), in a s
 at 200,000 stay under a bound and move under 2x for 10x the children. 40,000 tools beside an unended child: < 1 s.
 """
 
+import itertools
 import json
 import os
 import random
@@ -77,15 +78,22 @@ class Twin:
 
     calls = 0
 
-    def __init__(self, subpools=None, slack=None):
-        self.new, self.old = STREAMING(subpools, slack), frozen.Fold(subpools)
+    def __init__(self, bindings=None, slack=None, ceiling=None, gate=None):
+        """UX-1856: frozen reads every bound pool as global, which agrees where no pool id recurs. UX-1859: the
+        ceiling and the gate's state are the streaming fold's alone."""
+        self.ceiling = ceiling
+        flat = {pool: w for keys in (bindings or {}).values() for rows in keys.values() for _t, pool, w, _ in rows}
+        self.new, self.old = STREAMING(bindings, slack), frozen.Fold(flat)
 
     @property
     def authed(self):
         return self.new.authed
 
-    def start(self, sandbox, head):
-        self.new.start(sandbox, head)
+    def notes(self):
+        return self.new.notes()
+
+    def start(self, sandbox, head, inv=None):
+        self.new.start(sandbox, head, inv=inv)
         self.old.start(sandbox, head)
 
     def end(self, sandbox, pid, ts, cpu_us):
@@ -106,13 +114,31 @@ class Twin:
         return new
 
 
+#: UX-1859: the rules the frozen classifier predates (a relay's width, a sandbox's sum), so no twin answer to compare.
+BEYOND_FROZEN = {
+    "test_a_make_on_a_relay_whose_job_slots_pass_the_relays_width_is_named",
+    "test_ux_1843s_tree_is_named_at_sandbox_scope_with_its_makes_as_candidates",
+    "test_a_sandbox_row_counts_only_the_slots_no_named_make_accounts_for",
+    "test_two_sibling_makes_past_the_ceiling_say_only_what_is_measured",
+    "test_a_make_fed_by_two_pools_is_over_only_the_widest",
+    "test_a_slot_named_inside_another_named_subtree_is_subtracted_once",
+    "test_a_relay_makes_own_jobs_are_not_its_subtrees",
+    "test_a_make_named_for_a_foreign_child_accounts_its_whole_subtree",
+    "test_a_make_named_for_its_argv_width_accounts_its_whole_subtree",
+    "test_a_cut_argv_reports_no_bare_j",
+    "test_a_reused_pid_is_another_make_and_the_residue_list_is_bounded",
+    "test_the_preflight_still_labels_a_j1_append_from_its_text",
+}
+
+
 def _fixtures():
     """Every synthetic pool-escape test: a module's test function that takes no fixture."""
     out = []
     for module in (escape_tests, relay_tests, samu_tests, width_tests):
         for name in sorted(vars(module)):
             test = getattr(module, name)
-            if name.startswith("test_") and callable(test) and test.__code__.co_argcount == 0:
+            beyond = name in BEYOND_FROZEN and module is escape_tests
+            if name.startswith("test_") and callable(test) and test.__code__.co_argcount == 0 and not beyond:
                 out.append(pytest.param(test, id=f"{module.__name__.rsplit('_', 1)[-1]}.{name}"))
     marks = {"argv": ["samu -C b", None], "driver": ["/w/ninja-build -C nj"]}
     for module in (samu_tests, width_tests):
@@ -156,33 +182,58 @@ CMDS = [
 WORDS, CHOICES = [c for c, _ in CMDS], [w for _, w in CMDS]
 
 
-def _random_heads(rng, order, late=0.05, exec_late=False):
-    """`[("S", sandbox, head) | ("E", sandbox, pid, ts, cpu)]` for two sandboxes of seeded random trees."""
-    events, relay_ident = [], [300]
+def _random_heads(rng, order, late=0.05, exec_late=False, ledger=None):
+    """`[("S", sandbox, head) | ("E", sandbox, pid, ts, cpu)]` for two sandboxes of seeded random trees; each head's
+    `start=` a process's own number. UX-1856: `ledger` collects an `acquire` row binding each pool only one process's
+    subtree carries (a wrapper relay's, a re-exec's `fifo:/x`) to that process's parent."""
+    events, relay_ident, numbers = [], [300], itertools.count(1)
     for sandbox in ("a", "b"):
-        pids, ended = iter(range(100, 10_000)), []
+        pids, ended, latest = iter(range(100, 10_000)), [], {}
         root_auth = rng.choice(["5,5@9:100", "5,5@9:100", "fifo:/p@9:100", "5,5", None])
 
-        def node(ppid, start, stop, auth, depth, parent_cmd, sandbox=sandbox, pids=pids, ended=ended):
-            reuse = [pid for pid, end, was in ended if end < start and was != ppid]  # same ppid: an exec
+        def bind(pool, ppid, parent, sandbox=sandbox):
+            if ledger is not None and parent is not None:
+                row = {"event": "acquire", "pid": ppid, "start": parent, "inv": sandbox, "subpool": pool, "width": 4}
+                ledger.append(row)
+
+        def node(
+            ppid,
+            start,
+            stop,
+            auth,
+            depth,
+            parent_cmd,
+            parent=None,
+            sandbox=sandbox,
+            pids=pids,
+            ended=ended,
+            latest=latest,
+        ):
+            reuse = [pid for pid, end, was in ended if latest[pid] < start and was != ppid]  # same ppid: an exec
             if order != "log":
                 reuse = []  # a reused pid's END fed after its successor's START binds to the successor: END < START
             pid = rng.choice(reuse) if reuse and rng.random() < 0.05 else next(pids)
             cmd = rng.choices(WORDS, CHOICES)[0] if depth else "sh -c make"
+            me = next(numbers)
             if "wrappers/make" in parent_cmd:
                 relay_ident[0] += 1
                 auth = f"6,7@9:{relay_ident[0]}"
+                bind(f"9:{relay_ident[0]}", ppid, parent)
             elif depth and rng.random() < 0.25:
                 auth = rng.choice([f"fifo:/g{depth}@9:{depth}", "3,4", "5,5", "-2,-2", None, f"fifo:/h@9:{7 + depth}"])
             end = None if rng.random() < 0.06 else stop
+            latest[pid] = float("inf") if end is None else end  # its last life: never two at once under one pid
             cpu = None if rng.random() < 0.1 else rng.randrange(1, 10**9)
-            events.append((start, 0, "S", sandbox, ("e.bst" if depth % 3 else "f.bst", pid, ppid, start, cmd, auth)))
+            head = ("e.bst" if depth % 3 else "f.bst", pid, ppid, start, cmd, auth, None, me)
+            events.append((start, 0, "S", sandbox, head))
             if rng.random() < 0.1:  # an exec: before any child, or (`exec_late`, its auth kept) anywhere in its life
                 cmd = rng.choices(WORDS, CHOICES)[0]
                 if not exec_late and rng.random() < 0.3:
                     auth = rng.choice([auth, f"fifo:/x@9:{1000 + pid}", None])
+                    if auth == f"fifo:/x@9:{1000 + pid}":
+                        bind(f"9:{1000 + pid}", ppid, parent)
                 at = rng.uniform(start, end if end is not None else stop) if exec_late else start + 1e-6
-                events.append((at, 0, "S", sandbox, ("e.bst", pid, ppid, at, cmd, auth)))
+                events.append((at, 0, "S", sandbox, ("e.bst", pid, ppid, at, cmd, auth, None, me)))
             at = start + 2e-6
             for _ in range(rng.choice([0, 0, 1, 2, 3, 4]) if depth < 6 else 0):
                 if stop - at < 1e-3:
@@ -191,7 +242,7 @@ def _random_heads(rng, order, late=0.05, exec_late=False):
                 finish = rng.uniform(begin, stop if rng.random() < 0.9 else stop + 5.0)
                 if rng.random() < late:  # START logged after its parent's END
                     begin, finish = stop + 1e-4, stop + 2.0
-                node(pid, begin, finish, auth, depth + 1, cmd)
+                node(pid, begin, finish, auth, depth + 1, cmd, me)
                 at = begin if rng.random() < 0.5 else min(finish, stop)
             if end is not None:
                 events.append((end, 1, "E", sandbox, (pid, end, cpu)))
@@ -212,14 +263,17 @@ def _random_heads(rng, order, late=0.05, exec_late=False):
 @pytest.mark.parametrize("order", ["log", "starts first"])
 def test_random_trees_read_as_the_in_memory_classifier(order, exec_late):
     """With no slack every event is swept at `escapes`, the whole log known: the counters are frozen's spans."""
-    named = 0
+    named = bound = 0
     for seed in range(150):
-        rng = random.Random(seed)
-        twin = Twin({(9, 200): 4} if seed % 5 == 0 else None)
-        for _ts, _rank, kind, sandbox, payload in _random_heads(rng, order, exec_late=exec_late):
-            twin.start(sandbox, payload) if kind == "S" else twin.end(sandbox, *payload)
+        rng, ledger = random.Random(seed), ([] if seed % 5 else None)
+        events = _random_heads(rng, order, exec_late=exec_late, ledger=ledger)
+        twin = Twin(pool_escapes.relay_bindings(ledger))
+        bound += len(ledger or ())
+        for _ts, _rank, kind, sandbox, payload in events:
+            twin.start(sandbox, payload, inv=sandbox) if kind == "S" else twin.end(sandbox, *payload)
         named += sum(len(rows) for rows in twin.escapes().values())
     assert named > 150, f"only {named} escapes over 150 trees: the generator names too few to compare"
+    assert bound > 100, f"only {bound} bound pools over 120 trees"
 
 
 READER = r"""

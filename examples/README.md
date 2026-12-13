@@ -339,10 +339,12 @@ sysroot as `05`/`06`/`09`. Full detail, real captures and the honest
 result in that project's own [`README.md`](10-jobserver/README.md).
 A second target, `escapes.bst` (`UX-1542`), stacks two elements that leave
 the pool: `escape-argv.bst` runs `make -j8` and `escape-makefile.bst` sets
-`-j4` in a `GNUmakefile`. CI captures it on its own, and
-`check_pool_escapes.py` reads that capture's `jobserver_escapes` (width 8,
-and an unknown width), checks `all.bst`'s plain makes name no escape, and
-finds both elements in `bga analyze`'s `pool-escape` finding.
+`-j4` in a `GNUmakefile`. CI captures it on its own, gate off
+(`BST_TRACE_JSGATE=off`), and `check_pool_escapes.py` reads that capture's
+`jobserver_escapes` (width 8, and an unknown width), checks `all.bst`'s
+plain makes name no escape, and finds both elements in `bga analyze`'s
+`pool-escape` finding. Gated, the gate holds both and neither is named
+(`UX-1856`).
 
 ## 11-serial-giant
 
@@ -467,6 +469,13 @@ python3 check_recc.py cold cold.log; python3 check_recc.py warm warm.log cold.lo
 Cold reads 0 hits and one miss per unit; warm reads those misses as hits.
 `RECC_CACHE_UPLOAD_LOCAL_BUILD` is read by presence (`'0'` still uploads);
 dropping it, or `action-cache-enable-update`, makes the warm hits 0.
+
+## 20-forced-width
+
+Three elements that each force `-j8` by a spelling of their own (a Makefile's `MAKEFLAGS +=`, `--eval=MAKEFLAGS+=-j8`,
+`'MAKEFLAGS=-j$(N)' N=8`), 64 CPU-bound jobs apiece, built under a pool of `nproc/2` with the jobserver's gate on and
+off (`UX-1858`). `check_gate.py` reads the jobs' own peak, cores busy and the `busy_over` rows; `census.py` the pools
+a field capture minted. Needs the sysroot `../stage_cpp_toolchain.sh` stages; `README.md` there has the rest.
 
 ## Shared setup
 

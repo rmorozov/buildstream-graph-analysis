@@ -1,22 +1,37 @@
 /* UX-1854: bga-jsgate.so, an LD_PRELOAD that feeds the pool a make mints from the pool it inherited.
  *
  * Identity: it acts only in `make`/`gmake` whose MAKEFLAGS names an auth (the last one before `--`) and whose
- * environment names BGA_TOKEN. That auth is reopened at construction, before main (4.3 closes the inherited fds
- * when it resets), as its own description, O_CLOEXEC, at fd 900 or above.
+ * environment names BGA_TOKEN and no BST_TRACE_JOBSERVER_SUBPOOL=off (its own pool beside ours). That auth is
+ * reopened at construction, before main (4.3 closes the inherited fds when it resets), as its own description,
+ * O_CLOEXEC, at fd 900 or above.
  * Seed: the latest pipe/pipe2, or mkfifo of a GMfifo path, is the candidate pool; its fds are known by inode. Every
  * write(w, "+", 1) to it while make holds no token it read from it is swallowed. A return needs a prior read.
- * Attach: the first swallowed byte double-forks `$BGA_TOKEN relay --attach W,W --ctl C --done D`, the first fork
- * with no exit signal so make never sees a child; MAKEFLAGS names the reopened auth as the vault. Each swallowed
- * byte is one `+` on ctl. A relay that cannot start lets the seed through: make runs as with no gate.
- * Stop: make's close(w) sends a stop byte and waits for done to reach EOF; the relay has refilled the pool with
- * width-1 bytes. A relay already gone is refilled here, so make's exit count stays its seed.
+ * Attach: the first swallowed byte double-forks `$BGA_TOKEN relay --attach W,W --ctl C --done D --life L`, its first
+ * fork with no exit signal so make never sees a child; MAKEFLAGS names the reopened auth as the vault. The relay answers
+ * `r` on done within ANSWER_MS of the socketpair, or make runs on its own slot, one line. Each swallowed byte
+ * is one `+` on ctl, never waited on: one unsent is owed. After `r` the gate never ungates: a relay gone (a failed
+ * send, done hung up before a pool read) is said once, its copies drained, and make's returns swallowed.
+ * Stop: make's close(w) closes its L (every process make forks holds one), sends every owed `+`, then a stop byte,
+ * and waits for done to reach EOF (the relay has read its copies back) through at most ANSWER_MS of the relay's
+ * silence, saying a relay that did not answer. From then on make's reads of its pool, by inode in its own pid, answer
+ * `+` up to its seed and then EOF: its exit count is the gate's, whatever the relay does.
+ * Pair (UX-1856, UX-1799's residual): a make whose main object holds "GNU Make" and "jobserver-auth" but no
+ * "jobserver-style" (4.2-4.3) and whose own argv, read whole from /proc/self/cmdline, sets no width by make 4.4.1's
+ * getopt table (bga_make_scan; doubt is a width) gets MAKEFLAGS' `fifo:` auth rewritten in place to `N,N`, N its own
+ * O_RDWR description at 900 or above, the one fd whose CLOEXEC is cleared; no FIFO, no fd or no room leaves it, and
+ * make stops on `fifo:` as before. No gate fd ever takes a number the auth names: make may close it, or re-exec on it.
+ * Noinherit (UX-2054, SV 58232 by hand): then a 4.2-4.3 whose named fds are one FIFO (one O_RDWR fd when they are
+ * one number) sets FD_CLOEXEC on each above 2 when it is 4.3 (".EXTRA_PREREQS": its pre_child(1) re-opens them for
+ * `+` children) or its argv surely sets a width.
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
- */
+ * Name (UX-1856): the relay alone gets BGA_JSGATE_MAKE=pid:start:t[:r,w], this image as the hook's START binds it.
+ * Probe (UX-1859): `make --bga-jsgate-probe` under BGA_JSGATE_PROBE=fd:ppid writes `g` (gated GNU make) or `n`, exits. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <link.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -28,6 +43,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef SYS_close_range
@@ -36,6 +52,9 @@
 #define FD_FLOOR 900
 #define AUTH_MAX 4096
 #define MARK "BGA_JSGATE_VAULT"
+#define ARGS_MAX (128 * 1024)
+#define TICK_MS 10 /* how often the stop wait looks for the relay's progress */
+#define ANSWER_MS 1000 /* every wait on the relay: its `r`, and its silence inside the stop */
 
 static ssize_t (*r_write)(int, const void *, size_t);
 static ssize_t (*r_read)(int, void *, size_t);
@@ -55,7 +74,15 @@ static dev_t g_dev;
 static ino_t g_ino;
 static int g_r = -1, g_w = -1; /* fds known to be the candidate's ends */
 static long g_seeded, g_held;  /* seed bytes swallowed; tokens make read from its pool and holds */
-static int g_ctl = -1, g_done = -1;
+static int g_ctl = -1, g_done = -1, g_life = -1; /* UX-1910: g_life, L's write end, held by all make forks */
+static pid_t g_relay;
+static long g_owed;                         /* `+` a full ctl did not take yet */
+static int g_dead;                          /* the relay went after its `r` */
+static char g_said_dead[128], g_said_stop[160]; /* formatted at the spawn: a fatal handler formats nothing */
+static int g_said_dead_n, g_said_stop_n;
+static int g_armed;     /* make's stop has run: its pool reads are counted, never disarmed in this image */
+static long g_counted;  /* `+` the counted reads gave back */
+static char g_make[80]; /* UX-1856: `BGA_JSGATE_MAKE=pid:start:t`, "" when the start was unread */
 
 static void resolve(void)
 {
@@ -106,22 +133,72 @@ static int fd_word(const char *s, const char *end)
     return (int)v;
 }
 
+static int g_named[2] = {-1, -1}; /* the fds MAKEFLAGS' auth names: make may close them, so the gate never lands there */
+static dev_t g_adev; /* the inherited auth's FIFO, known before g_par is */
+static ino_t g_aino;
+static int g_aset;
+
+static int is_at(const struct stat *e, int fd)
+{
+    struct stat st;
+    return fd >= 0 && fstat(fd, &st) == 0 && st.st_dev == e->st_dev && st.st_ino == e->st_ino;
+}
+
+/* fd 2 is a pool, the vault, ctl, done or L, any file the gate knows: its bytes there would be tokens. */
+static int stderr_is_ours(void)
+{
+    struct stat e;
+    if (fstat(2, &e) != 0)
+        return 1;
+    if ((g_aset && e.st_dev == g_adev && e.st_ino == g_aino) || (g_cand && e.st_dev == g_dev && e.st_ino == g_ino))
+        return 1;
+    int fds[] = {g_par, g_ctl, g_done, g_life, g_r, g_w, g_named[0], g_named[1]};
+    for (size_t i = 0; i < sizeof fds / sizeof *fds; i++)
+        if (is_at(&e, fds[i]))
+            return 1;
+    return 0;
+}
+
+/* Every byte the gate writes for a human: never into a pool (UX-1859). */
+static void say(const char *line, size_t n)
+{
+    if (!stderr_is_ours())
+        r_write(2, line, n);
+}
+
 /* Said once, wherever the gate gives up after identity held. */
+static int g_pairing; /* inside to_pair: a failed high() costs the pair, not the gate */
+
 static void ungated(void)
 {
     static const char line[] = "bga: jsgate: the gate cannot start; this make runs ungated\n";
-    static int said;
-    if (!said++)
-        (void)r_write(2, line, sizeof line - 1);
+    static const char pair[] = "bga: jsgate: no fd for the pair; this make keeps its fifo: auth\n";
+    static int said[2];
+    char own[96]; /* UX-1859: past identity the gate fails closed */
+    int n = snprintf(own, sizeof own, "bga: jsgate: the gate cannot start; make %d runs on its own slot\n", (int)getpid());
+    if (!said[g_pairing]++)
+        g_pairing ? say(pair, sizeof pair - 1) : g_on ? say(own, (size_t)n) : say(line, sizeof line - 1);
 }
 
-/* `fd` moved to 900 or above, O_CLOEXEC; under a soft fd limit at or below 900, to 64 below it (never below 10). */
+/* `fd` moved to 900 or above, O_CLOEXEC; when no fd there is free, to 64 below the soft limit (never below 10). */
+
+static int dup_from(int fd, int from)
+{
+    int hi = fcntl(fd, F_DUPFD_CLOEXEC, from);
+    while (hi >= 0 && (hi == g_named[0] || hi == g_named[1])) {
+        int next = fcntl(fd, F_DUPFD_CLOEXEC, hi + 1);
+        r_close(hi);
+        hi = next;
+    }
+    return hi;
+}
+
 static int high(int fd)
 {
     struct rlimit rl;
-    int hi = fd >= 0 ? fcntl(fd, F_DUPFD_CLOEXEC, FD_FLOOR) : -1;
-    if (fd >= 0 && hi < 0 && getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur <= FD_FLOOR)
-        hi = fcntl(fd, F_DUPFD_CLOEXEC, rl.rlim_cur > 74 ? (int)rl.rlim_cur - 64 : 10);
+    int hi = fd >= 0 ? dup_from(fd, FD_FLOOR) : -1;
+    if (fd >= 0 && hi < 0 && getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur <= INT_MAX)
+        hi = dup_from(fd, rl.rlim_cur > 74 ? (int)rl.rlim_cur - 64 : 10);
     if (fd >= 0 && hi < 0)
         ungated();
     if (fd >= 0)
@@ -150,6 +227,7 @@ static int reopen(const char *auth)
         r_close(fd);
         return -1;
     }
+    g_adev = a.st_dev, g_aino = a.st_ino, g_aset = 1;
     return high(fd);
 }
 
@@ -179,20 +257,286 @@ static int from_mark(void)
     return high((int)fd);
 }
 
-__attribute__((constructor)) static void jsgate_init(void)
+/* The main object (dl_iterate_phdr's first entry: a loader-run make's own image, not ld.so): bit 1 "GNU Make",
+ * 2 "jobserver-auth" (4.2's spelling, the pair's reader), 4 "jobserver-style" (4.4 reads `fifo:`), 8 ".EXTRA_PREREQS"
+ * (4.3 on); -1 unread. */
+static const char *const MARKS[] = {"GNU Make", "jobserver-auth", "jobserver-style", ".EXTRA_PREREQS"};
+
+static int image_scan(struct dl_phdr_info *info, size_t size, void *out)
+{
+    (void)size;
+    *(int *)out = 0;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        for (int m = 0; m < 4 && ph->p_type == PT_LOAD && (ph->p_flags & PF_R); m++)
+            if (memmem((const void *)(info->dlpi_addr + ph->p_vaddr), ph->p_filesz, MARKS[m], strlen(MARKS[m])))
+                *(int *)out |= 1 << m;
+    }
+    return 1;
+}
+
+/* make 4.4.1's long options (bga_make_longs, _common.sh): group, then `r` when it takes the next word. */
+static const char *const LONGS[] = {
+    "always-make:B:", "assume-new:W:r", "assume-old:o:r", "check-symlink-times:L:", "debug:D:", "directory:C:r",
+    "dry-run:n:", "environment-overrides:e:", "eval:E:r", "file:f:r", "help:h:", "ignore-errors:i:",
+    "include-dir:I:r", "jobs:j:", "jobserver-auth:A:r", "jobserver-fds:F:r", "jobserver-style:Y:r", "just-print:n:",
+    "keep-going:k:", "load-average:l:", "makefile:f:r", "max-load:l:", "new-file:W:r", "no-builtin-rules:r:",
+    "no-builtin-variables:R:", "no-keep-going:S:", "no-print-directory:P:", "no-silent:Q:", "old-file:o:r",
+    "output-sync:O:", "print-data-base:p:", "print-directory:w:", "question:q:", "quiet:s:", "recon:n:",
+    "shuffle:U:", "silent:s:", "stop:S:", "sync-mutex:M:r", "touch:t:", "trace:T:", "version:v:",
+    "warn-undefined-variables:V:", "what-if:W:r", NULL};
+
+/* `--name[=v]` as getopt_long reads it: its entry, or NULL when unknown or ambiguous (two groups). */
+static const char *long_entry(const char *name, size_t len)
+{
+    const char *hit = NULL;
+    for (const char *const *e = LONGS; *e; e++)
+        if ((size_t)(strchr(*e, ':') - *e) == len && !strncmp(*e, name, len))
+            return *e;
+    for (const char *const *e = LONGS; *e; e++) {
+        if ((size_t)(strchr(*e, ':') - *e) < len || strncmp(*e, name, len))
+            continue;
+        if (hit && strcmp(strchr(hit, ':'), strchr(*e, ':')))
+            return NULL;
+        hit = *e;
+    }
+    return hit;
+}
+
+/* 1 when make's own options (cmdline's last argc-1 words: a loader-run make's leads with ld.so's) set a width, by
+ * make 4.4.1's getopt; 2 for an unread or cut cmdline, or any word in doubt. */
+static int may_set_width(int argc)
+{
+    char *buf = malloc(ARGS_MAX);
+    long n = 0, k = 0;
+    int fd = buf ? (int)syscall(SYS_openat, AT_FDCWD, "/proc/self/cmdline", O_RDONLY | O_CLOEXEC) : -1;
+    while (fd >= 0 && n < ARGS_MAX && (k = syscall(SYS_read, fd, buf + n, ARGS_MAX - n)) > 0)
+        n += k;
+    if (fd >= 0)
+        syscall(SYS_close, fd);
+    int words = 0, eat = 0, width = fd < 0 || k < 0 || n >= ARGS_MAX || n == 0 || buf[n - 1] || argc < 1 ? 2 : 0;
+    for (long i = 0; !width && i < n; i++)
+        words += !buf[i];
+    width = width ? width : argc > words ? 2 : 0;
+    const char *w = buf;
+    for (int skip = words - argc + 1; !width && skip > 0; skip--)
+        w += strlen(w) + 1;
+    for (; !width && w < buf + n; w += strlen(w) + 1) {
+        if (eat) {
+            eat = 0;
+        } else if (!strcmp(w, "--")) {
+            break;
+        } else if (w[0] == '-' && w[1] == '-') {
+            const char *eq = strchr(w, '='), *e = long_entry(w + 2, eq ? (size_t)(eq - w - 2) : strlen(w + 2));
+            const char *g = e ? strchr(e, ':') + 1 : NULL;
+            width = !e ? 2 : g[0] == 'j';
+            eat = !width && !eq && g[2] == 'r';
+        } else if (w[0] == '-' && w[1]) {
+            size_t at = 0; /* strcspn by hand: the preloads link only what musl 1.1 exports */
+            while (w[1 + at] && !strchr("jCfIoWElO", w[1 + at]))
+                at++;
+            width = w[1 + at] == 'j';
+            eat = !width && w[1 + at] && strchr("CfIoWE", w[1 + at]) && !w[2 + at];
+        }
+    }
+    free(buf);
+    return width;
+}
+
+/* MAKEFLAGS' switch words in place, as bga_fifo_pair rewrites them: every auth word gone, `--jobserver-auth=N,N`
+ * last, the variables from the blank before ` -- ` byte for byte; never longer than it was. */
+static void to_pair(const char *auth)
+{
+    char *flags = getenv("MAKEFLAGS"), word[48];
+    struct stat st;
+    size_t len = flags ? strlen(flags) : 0, o = 0;
+    char *out = flags ? malloc(len + sizeof word) : NULL;
+    int fd = out ? (int)syscall(SYS_openat, AT_FDCWD, auth + 5, O_RDWR | O_CLOEXEC) : -1; /* not the hook's open */
+    if (fd >= 0 && (fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode))) {
+        r_close(fd);
+        fd = -1;
+    }
+    if (fd >= 0)
+        g_adev = st.st_dev, g_aino = st.st_ino, g_aset = 1;
+    g_pairing = 1;
+    fd = fd >= 0 ? high(fd) : -1;
+    g_pairing = 0;
+    const char *p = flags, *tail = flags + len;
+    while (fd >= 0 && *p) {
+        while (*p == ' ' || *p == '\t' || *p == '\n')
+            p++;
+        const char *start = p;
+        while (*p && *p != ' ' && *p != '\t' && *p != '\n')
+            p++;
+        if (p - start == 2 && start[0] == '-' && start[1] == '-') {
+            tail = start - 1;
+            break;
+        }
+        if (p == start || !strncmp(start, "--jobserver-auth=", 17) || !strncmp(start, "--jobserver-fds=", 16))
+            continue;
+        if (o)
+            out[o++] = ' ';
+        memcpy(out + o, start, (size_t)(p - start));
+        o += (size_t)(p - start);
+    }
+    int n = snprintf(word, sizeof word, "%s--jobserver-auth=%d,%d", o ? " " : "", fd, fd);
+    if (fd >= 0 && tail >= flags && o + (size_t)n + strlen(tail) <= len && fcntl(fd, F_SETFD, 0) == 0) {
+        memcpy(out + o, word, (size_t)n);
+        memcpy(out + o + n, tail, strlen(tail) + 1);
+        memcpy(flags, out, strlen(out) + 1);
+    } else if (fd >= 0) {
+        r_close(fd);
+    }
+    free(out);
+}
+
+/* A small /proc file into `buf`, NUL-ended, by raw calls as hook.c's read_proc: -1 unread. */
+static long read_self(const char *path, char *buf, size_t cap)
+{
+    long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    long n = syscall(SYS_read, (int)fd, buf, cap - 1);
+    syscall(SYS_close, (int)fd);
+    buf[n > 0 ? n : 0] = 0;
+    return n;
+}
+
+/* A signed decimal at *s past any blanks, then past the blanks after it; *ok cleared when there is none. No strtol:
+ * glibc 2.38's C23 names would raise the gate's floor above GLIBC_2.34. */
+static long long signed_word(const char **s, int *ok)
+{
+    const char *p = *s;
+    long long v = 0;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    int neg = *p == '-';
+    const char *digits = p += neg;
+    for (; *p >= '0' && *p <= '9' && v < (1LL << 59); p++)
+        v = v * 10 + (*p - '0');
+    *ok = *ok && p > digits && !(*p >= '0' && *p <= '9');
+    while (*p == ' ' || *p == '\t' || *p == '\n')
+        p++;
+    *s = p;
+    return neg ? -v : v;
+}
+
+/* hook.c's stat_start (UX-1864): field 22 of our own stat less the boottime offset in ticks; 0 unread. */
+static unsigned long long self_start(void)
+{
+    char stat[1024], offsets[256];
+    int ok = 1, timens = read_self("/proc/self/timens_offsets", offsets, sizeof offsets) > 0;
+    const char *p = read_self("/proc/self/stat", stat, sizeof stat) > 0 ? strrchr(stat, ')') : NULL, *q = stat;
+    if (!p || signed_word(&q, &ok) != (long long)syscall(SYS_getpid) || !ok || q[-1] != ' ' || p[1] != ' ')
+        return 0;
+    p += 2;
+    for (int field = 3; field < 22; field++)
+        if (!(p = strchr(p, ' ')) || !*++p)
+            return 0;
+    if (*p < '0' || *p > '9')
+        return 0;
+    long long start = signed_word(&p, &ok), sec = 0, nsec = 0;
+    const char *line = timens ? strstr(offsets, "boottime ") : NULL;
+    if (!ok || p[-1] != ' ')
+        return 0;
+    if (line) {
+        line += 9;
+        sec = signed_word(&line, &ok);
+        nsec = signed_word(&line, &ok);
+        if (!ok)
+            return 0;
+    }
+    long long ticks = sec * 100 + nsec / 10000000;
+    if (nsec % 10000000 || (ticks > 0 && ticks >= start))
+        return 0;
+    return (unsigned long long)(start - ticks);
+}
+
+/* This image's name for its relay's `attached` row, taken before the hook's constructor stamps its START. */
+static void stamp(void)
+{
+    int saved = errno;
+    struct timespec ts;
+    unsigned long long start = self_start();
+    if (start && clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+        snprintf(g_make, sizeof g_make, "BGA_JSGATE_MAKE=%ld:%llu:%lld", (long)getpid(), start,
+                 (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec);
+    errno = saved;
+}
+
+static void jsgate_body(int argc);
+
+/* UX-1859: the prober's own child, by ppid, argv and a write-only FIFO, gets `g` when this image is a gated GNU make. */
+static void probe(int argc, char **argv, const char *var)
+{
+    long long fd = number(&var, ':'), pid = fd < 0 ? -1 : number(&var, 0); /* strtol is 2.38's __isoc23 here */
+    struct stat st;
+    int image = 0;
+    if (argc != 2 || strcmp(argv[1], "--bga-jsgate-probe") || getppid() != pid || fd < 0 || fd > INT_MAX ||
+        fstat((int)fd, &st) || !S_ISFIFO(st.st_mode) || (fcntl((int)fd, F_GETFL) & O_ACCMODE) != O_WRONLY)
+        return;
+    dl_iterate_phdr(image_scan, &image);
+    char c = g_on && (image & 3) == 3 ? 'g' : 'n';
+    r_write((int)fd, &c, 1);
+    exit(0);
+}
+
+__attribute__((constructor)) static void jsgate_init(int argc, char **argv, char **envp)
+{
+    const char *name = program_invocation_short_name, *var = getenv("BGA_JSGATE_PROBE");
+    char mine[64] = "";
+    int made = name && (!strcmp(name, "make") || !strcmp(name, "gmake"));
+    (void)envp;
+    if (made && var) { /* a `#!` pin's shell passes it on to its make */
+        snprintf(mine, sizeof mine, "%s", var);
+        unsetenv("BGA_JSGATE_PROBE");
+    }
+    jsgate_body(argc);
+    if (*mine)
+        probe(argc, argv, mine);
+}
+
+static void jsgate_body(int argc)
 {
     char auth[AUTH_MAX];
     const char *name = program_invocation_short_name, *token = getenv("BGA_TOKEN");
+    int image = -1, width = -1;
+    struct stat a, b;
     resolve();
-    if (!name || (strcmp(name, "make") && strcmp(name, "gmake")) || !token || !*token)
+    if (!name || (strcmp(name, "make") && strcmp(name, "gmake")))
+        return;
+    const char *last = last_auth(getenv("MAKEFLAGS"), auth);
+    /* only an image that is GNU make 4.2-4.3 by its own strings: anything else may never parse the pair */
+    if (last && !strncmp(auth, "fifo:", 5) && (dl_iterate_phdr(image_scan, &image), (image & 7) == 3) &&
+        !(width = may_set_width(argc)))
+        to_pair(auth);
+    char now[AUTH_MAX], *comma = last_auth(getenv("MAKEFLAGS"), now) ? strchr(now, ',') : NULL;
+    if (comma) {
+        g_named[0] = fd_word(now, comma);
+        g_named[1] = fd_word(comma + 1, comma + strlen(comma));
+    }
+    if (g_named[0] >= 0 && image < 0)
+        dl_iterate_phdr(image_scan, &image);
+    /* SV 58232 by hand: 4.3 re-opens a named fd for `+` children alone; under a width no make reads it */
+    if (g_named[0] >= 0 && g_named[1] >= 0 && (image & 7) == 3 &&
+        ((image & 8) || (width < 0 ? (width = may_set_width(argc)) : width) == 1) && !fstat(g_named[0], &a) &&
+        !fstat(g_named[1], &b) && S_ISFIFO(a.st_mode) && a.st_dev == b.st_dev && a.st_ino == b.st_ino &&
+        (g_named[0] != g_named[1] || (fcntl(g_named[0], F_GETFL) & O_ACCMODE) == O_RDWR)) /* one pipe end never is */
+        for (int i = 0; i < 2; i++)
+            if (g_named[i] > 2)
+                fcntl(g_named[i], F_SETFD, FD_CLOEXEC);
+    const char *policy = getenv("BST_TRACE_JOBSERVER_SUBPOOL"); /* `off`: a make's own -jN mints a pool beside ours */
+    if (!token || !*token || (policy && !strcmp(policy, "off")))
         return;
     g_par = from_mark(); /* make re-exec'd itself: its old auth may name the pool it closed */
-    if (g_par < 0 && (!last_auth(getenv("MAKEFLAGS"), auth) || (g_par = reopen(auth)) < 0))
+    if (g_par < 0 && (!last || (g_par = reopen(auth)) < 0))
         return;
     char abs[PATH_MAX]; /* UX-2018: x86_64's unversioned realpath is the 2.2.5 one, which refuses NULL */
     g_token = strdup(realpath(token, abs) ? abs : token); /* make -C moves the cwd before the seed */
     g_pid = getpid();
     g_on = g_token != NULL;
+    if (g_on)
+        stamp();
 }
 
 static int same(int fd)
@@ -280,8 +624,9 @@ static void sort_fds(int *fds, int n)
         }
 }
 
-/* The grandchild: default handlers, an empty mask, only its fds, then the relay; an exec failure is its errno. */
-static void relay_exec(char **argv, char **envp, int *keep, int n, int status)
+/* The grandchild: default handlers, an empty mask, only its fds, then the relay; an exec failure is `e` and its
+ * errno on done. */
+static void relay_exec(char **argv, char **envp, int *keep, int n, int done)
 {
     struct sigaction dfl = {.sa_handler = SIG_DFL}, cur;
     sigset_t none;
@@ -290,48 +635,75 @@ static void relay_exec(char **argv, char **envp, int *keep, int n, int status)
             sigaction(sig, &dfl, NULL);
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, NULL);
+    if (stderr_is_ours() || fcntl(2, F_GETFD) != 0) { /* its diagnostics are tokens there too; a closed 2 its next open */
+        int null = (int)syscall(SYS_openat, AT_FDCWD, "/dev/null", O_WRONLY);
+        if (null >= 0 && null != 2 && syscall(SYS_dup3, null, 2, 0) == 2 && null > 2)
+            syscall(SYS_close, null);
+    }
     keep_only(keep, n);
-    fcntl(status, F_SETFD, FD_CLOEXEC); /* its EOF says the exec happened */
     syscall(SYS_execve, argv[0], argv, envp);
+    char said[1 + sizeof(int)] = {'e'};
     int err = errno;
-    syscall(SYS_write, status, &err, sizeof err);
+    memcpy(said + 1, &err, sizeof err);
+    syscall(SYS_write, done, said, sizeof said);
     syscall(SYS_exit_group, 127);
 }
 
-static char **relay_env(const char *flags)
+static char **relay_env(const char *flags, const char *made)
 {
     size_t n = 0, k = 0;
     while (environ && environ[n])
         n++;
-    char **envp = malloc((n + 2) * sizeof *envp);
+    char **envp = malloc((n + 3) * sizeof *envp);
     if (!envp)
         return NULL;
     for (size_t i = 0; i < n; i++)
-        if (strncmp(environ[i], "MAKEFLAGS=", 10) && strncmp(environ[i], "MFLAGS=", 7))
+        if (strncmp(environ[i], "MAKEFLAGS=", 10) && strncmp(environ[i], "MFLAGS=", 7) &&
+            strncmp(environ[i], "BGA_JSGATE_MAKE=", 16)) /* an ancestor's make is not ours */
             envp[k++] = environ[i];
     envp[k++] = (char *)flags;
+    if (*made)
+        envp[k++] = (char *)made;
     envp[k] = NULL;
     return envp;
 }
 
-/* `relay --attach W,W` on make's write end, double-forked: 0 once the relay has exec'd, -1 when it cannot. */
+static long ms_since(const struct timespec *t0)
+{
+    struct timespec t1;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    return (t1.tv_sec - t0->tv_sec) * 1000 + (t1.tv_nsec - t0->tv_nsec) / 1000000;
+}
+
+/* `relay --attach W,W` on make's write end, double-forked: 0 once the relay answered `r` within ANSWER_MS of the
+ * socketpair; -1 on `e`, EOF or the deadline, every spawn fd closed and no `+` ever sent. */
 static int spawn(int w)
 {
-    int sv[2] = {-1, -1}, done[2] = {-1, -1}, st[2] = {-1, -1}, status = 0, err = 0;
-    char spec[32], ctl[16], dn[16], flags[64];
-    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) || r_pipe2(done, O_CLOEXEC) || r_pipe2(st, O_CLOEXEC))
+    int sv[2] = {-1, -1}, done[2] = {-1, -1}, st[2] = {-1, -1}, life[2] = {-1, -1}, status = 0, aw = -1;
+    char spec[32], ctl[16], dn[16], lf[16], flags[64], made[sizeof g_make + 32] = "", said = 0;
+    struct timespec t0;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) || r_pipe2(done, O_CLOEXEC) || r_pipe2(st, O_CLOEXEC) ||
+        r_pipe2(life, O_CLOEXEC))
         goto fail;
-    sv[0] = high(sv[0]); /* both of make's ends move before the relay exists, so a failure leaves none behind */
+    sv[0] = high(sv[0]); /* make's ends move before the relay exists, so a failure leaves none behind */
     done[0] = high(done[0]);
-    if (sv[0] < 0 || done[0] < 0)
+    life[1] = high(life[1]);
+    aw = w > 2 ? w : dup_from(w, 3); /* the relay's fd 2 is never its pool: /dev/null takes it when make's is */
+    if (sv[0] < 0 || done[0] < 0 || life[1] < 0 || aw < 0)
         goto fail;
-    snprintf(spec, sizeof spec, "%d,%d", w, w);
+    snprintf(spec, sizeof spec, "%d,%d", aw, aw);
     snprintf(ctl, sizeof ctl, "%d", sv[1]);
     snprintf(dn, sizeof dn, "%d", done[1]);
     snprintf(flags, sizeof flags, "MAKEFLAGS= --jobserver-auth=%d,%d", g_par, g_par);
-    char *argv[] = {g_token, "relay", "--attach", spec, "--ctl", ctl, "--done", dn, NULL};
-    char **envp = relay_env(flags);
-    int keep[] = {w, g_par, sv[1], done[1], st[1]};
+    snprintf(lf, sizeof lf, "%d", life[0]);
+    char *argv[] = {g_token, "relay", "--attach", spec, "--ctl", ctl, "--done", dn, "--life", lf, NULL};
+    if (*g_make && g_r >= 0) /* a pipe: the word make hands its children */
+        snprintf(made, sizeof made, "%s:%d,%d", g_make, g_r, w);
+    else if (*g_make)
+        snprintf(made, sizeof made, "%s", g_make);
+    char **envp = relay_env(flags, made);
+    int keep[] = {aw, g_par, sv[1], done[1], life[0]};
     sort_fds(keep, 5);
     if (!envp)
         goto fail;
@@ -342,7 +714,8 @@ static int spawn(int w)
     if (mid == 0) {
         pid_t relay = (pid_t)syscall(SYS_clone, (unsigned long)SIGCHLD, 0UL, 0UL, 0UL, 0UL);
         if (relay == 0)
-            relay_exec(argv, envp, keep, 5, st[1]);
+            relay_exec(argv, envp, keep, 5, done[1]);
+        syscall(SYS_write, st[1], &relay, sizeof relay);
         syscall(SYS_exit_group, relay < 0 ? 1 : 0);
     }
     sigprocmask(SIG_SETMASK, &old, NULL);
@@ -350,21 +723,35 @@ static int spawn(int w)
     r_close(sv[1]);
     r_close(done[1]);
     r_close(st[1]);
-    sv[1] = done[1] = st[1] = -1;
+    r_close(life[0]);
+    if (aw != w)
+        r_close(aw);
+    sv[1] = done[1] = st[1] = life[0] = aw = -1;
     if (mid < 0)
         goto fail;
     while (waitpid(mid, &status, __WALL) < 0 && errno == EINTR)
         ;
-    ssize_t k;
-    while ((k = r_read(st[0], &err, sizeof err)) < 0 && errno == EINTR)
-        ;
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || k > 0)
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || r_read(st[0], &g_relay, sizeof g_relay) != sizeof g_relay)
         goto fail;
+    struct pollfd p = {done[0], POLLIN, 0};
+    long left;
+    while ((left = ANSWER_MS - ms_since(&t0)) > 0 && poll(&p, 1, (int)left) < 0 && errno == EINTR)
+        ;
+    if (poll(&p, 1, 0) != 1 || r_read(done[0], &said, 1) != 1 || said != 'r')
+        goto fail;
+    g_said_dead_n = snprintf(g_said_dead, sizeof g_said_dead, "bga: jsgate: relay %d is gone; make %d goes on inside "
+                             "the pool\n", (int)g_relay, (int)g_pid);
+    g_said_stop_n = snprintf(g_said_stop, sizeof g_said_stop, "bga: jsgate: relay %d did not answer the stop in %d ms; "
+                             "make %d counts its ", (int)g_relay, ANSWER_MS, (int)g_pid);
     r_close(st[0]);
+    fcntl(life[1], F_SETFD, 0); /* every process make forks from here holds L; the relay's POLLHUP is their end */
     g_ctl = sv[0];
     g_done = done[0];
+    g_life = life[1];
     return 0;
 fail:
+    if (aw >= 0 && aw != w)
+        r_close(aw);
     for (int i = 0; i < 2; i++) {
         if (sv[i] >= 0)
             r_close(sv[i]);
@@ -372,24 +759,55 @@ fail:
             r_close(done[i]);
         if (st[i] >= 0)
             r_close(st[i]);
+        if (life[i] >= 0)
+            r_close(life[i]);
     }
     return -1;
 }
 
-static ssize_t swallow(int fd, const void *buf)
+/* Once, after `r`: the relay is gone. Its copies idle in the pool are drained through a description of our own. */
+static void died(int pool)
+{
+    char path[32], sink[256];
+    if (g_dead)
+        return;
+    g_dead = 1;
+    say(g_said_dead, (size_t)g_said_dead_n);
+    snprintf(path, sizeof path, "/proc/self/fd/%d", pool);
+    int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    while (fd >= 0 && r_read(fd, sink, sizeof sink) > 0)
+        ;
+    if (fd >= 0)
+        r_close(fd);
+}
+
+/* The owed `+` onto ctl without waiting; a full ctl keeps them owed, a hung-up one is the relay gone. */
+static void flush_owed(int ctl, int pool)
+{
+    while (g_owed > 0 && !g_dead && ctl >= 0) {
+        if (send(ctl, "+", 1, MSG_NOSIGNAL | MSG_DONTWAIT) == 1)
+            g_owed--;
+        else if (errno == EPIPE || errno == ECONNRESET)
+            died(pool);
+        else if (errno != EINTR)
+            return;
+    }
+}
+
+static ssize_t swallow(int fd)
 {
     if (!g_frozen) {
         g_frozen = 1;
         g_w = fd;
         sigprocmask(SIG_BLOCK, NULL, &g_start);
-        if (spawn(fd) != 0) {
+        if (spawn(fd) != 0) { /* UX-1859: fail closed - the seed swallowed, the stop still armed: make's own slot */
             ungated();
-            g_on = 0;
-            return r_write(fd, buf, 1);
+            g_dead = 1;
         }
     }
     g_seeded++;
-    (void)send(g_ctl, "+", 1, MSG_NOSIGNAL);
+    g_owed += !g_dead;
+    flush_owed(g_ctl, fd);
     return 1;
 }
 
@@ -398,27 +816,71 @@ ssize_t write(int fd, const void *buf, size_t n)
     if (!r_write)
         resolve();
     if (g_on && g_cand && n == 1 && (fd == g_w || (fd != g_r && same(fd) && (g_w = fd) >= 0))) {
+        if (g_held > 0 && g_dead && getpid() == g_pid) { /* a dead relay's copy goes nowhere */
+            g_held--;
+            return 1;
+        }
         if (g_held > 0) {
             ssize_t k = r_write(fd, buf, n);
             g_held -= k == 1;
             return k;
         }
         if (*(const char *)buf == '+' && getpid() == g_pid)
-            return swallow(fd, buf);
+            return swallow(fd);
     }
     return r_write(fd, buf, n);
 }
 
+/* The relay's end of done is closed: it holds it until it exits, so the relay is gone. */
+static int hung_up(int done)
+{
+    struct pollfd p = {done, POLLIN, 0};
+    return done >= 0 && poll(&p, 1, 0) == 1 && (p.revents & (POLLHUP | POLLERR));
+}
+
+static int pool_read(int fd)
+{
+    return g_on && g_frozen && getpid() == g_pid && (fd == g_r || (fd != g_w && same(fd)));
+}
+
+/* Before each of make's pool reads: the owed `+` sent, and a done hung up is the relay gone. */
+static void check(int fd)
+{
+    if (g_done < 0 || g_dead || !pool_read(fd))
+        return;
+    flush_owed(g_ctl, fd);
+    if (!g_dead && hung_up(g_done))
+        died(fd);
+}
+
 static void count(int fd, ssize_t k)
 {
-    if (k > 0 && g_on && g_frozen && (fd == g_r || (fd != g_w && same(fd) && (g_r = fd) >= 0)))
+    if (k > 0 && pool_read(fd)) {
+        g_r = fd;
         g_held += k;
+    }
+}
+
+/* After make's stop, its own read of its pool: `+` up to its seed, then EOF, with no syscall; -1 when not one. */
+static int counted(int fd, void *buf, size_t n)
+{
+    if (!g_armed || !n || getpid() != g_pid || !same(fd))
+        return -1;
+    if (g_counted >= g_seeded)
+        return 0;
+    g_counted++;
+    *(char *)buf = '+';
+    return 1;
 }
 
 ssize_t read(int fd, void *buf, size_t n)
 {
     if (!r_read)
         resolve();
+    int home = counted(fd, buf, n);
+    if (home >= 0)
+        return home;
+    check(fd);
     ssize_t k = r_read(fd, buf, n);
     count(fd, k);
     return k;
@@ -428,24 +890,13 @@ ssize_t __read_chk(int fd, void *buf, size_t n, size_t room)
 {
     if (!r_read_chk)
         resolve();
+    int home = counted(fd, buf, n);
+    if (home >= 0)
+        return home;
+    check(fd);
     ssize_t k = r_read_chk(fd, buf, n, room);
     count(fd, k);
     return k;
-}
-
-/* Make's pool back to its seed, on our own non-blocking description: what a relay gone before or inside the stop
- * did not write. A full pipe is a shortfall, never a stall. */
-static void refill(int w)
-{
-    char path[32];
-    int idle = 0;
-    snprintf(path, sizeof path, "/proc/self/fd/%d", w);
-    int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
-    long short_by = g_seeded - (ioctl(w, FIONREAD, &idle) == 0 ? idle : 0);
-    while (fd >= 0 && short_by > 0 && r_write(fd, "+", 1) == 1)
-        short_by--;
-    if (fd >= 0)
-        r_close(fd);
 }
 
 /* make's fatal signals, as it installs them; its handler runs with its own signal blocked */
@@ -462,29 +913,98 @@ static int dying(void)
     return 0;
 }
 
+/* Each gate fd is taken once, by whichever of stop and close reaches it first, and closed by that one alone. */
+static int take(int *slot)
+{
+    return __atomic_exchange_n(slot, -1, __ATOMIC_SEQ_CST);
+}
+
+/* The stop line formatted at the spawn, with the seed's count appended by hand: one write(2), no stdio. */
+static void say_unanswered(void)
+{
+    static const char tail[] = " seed bytes home without it\n";
+    char line[sizeof g_said_stop + 32], digits[24];
+    int n = 0, len = g_said_stop_n;
+    unsigned long v = (unsigned long)g_seeded;
+    memcpy(line, g_said_stop, (size_t)len);
+    do
+        digits[n++] = (char)('0' + v % 10);
+    while ((v /= 10) > 0);
+    while (n > 0)
+        line[len++] = digits[--n];
+    memcpy(line + len, tail, sizeof tail - 1);
+    say(line, (size_t)len + sizeof tail - 1);
+}
+
+/* The relay's own progress: owed `+` sent (it made room on ctl) or ctl's backlog fell (it read). Make's pool is not
+ * the relay's alone: others move its count while the relay is stopped, so FIONREAD is never progress (UX-2040). */
+static int progressed(int ctl, long *was)
+{
+    int out = 0;
+    if (ctl >= 0)
+        ioctl(ctl, TIOCOUTQ, &out);
+    int moved = g_owed < was[0] || out < was[1];
+    was[0] = g_owed;
+    was[1] = out;
+    return moved;
+}
+
 static void stop(int w)
 {
-    struct pollfd p = {g_done, POLLIN, 0};
     char c;
     ssize_t k;
     struct stat st;
     char mark[64];
-    /* 4.4.1's handler closes the pool with children still reading it: the relay ends on ctl EOF, no refill, and
-     * make dies by its signal, so it counts nothing home; setenv is not async-signal-safe there either */
-    int fatal = dying();
-    if (fatal) {
-        r_close(g_ctl);
-        g_ctl = -1;
+    struct timespec t0;
+    /* 4.4.1's handler closes the pool with children still reading it: the relay ends on ctl EOF, and make dies by
+     * its signal; setenv is not async-signal-safe there either */
+    int fatal = dying(), life = take(&g_life);
+    if (life >= 0)
+        r_close(life); /* before the stop byte: make's own L, so the relay's tail waits on its children alone */
+    int ctl = take(&g_ctl), done = take(&g_done);
+    if (fatal && ctl >= 0) {
+        r_close(ctl);
+        ctl = -1;
     }
-    if (fatal || (poll(&p, 1, 0) == 0 && send(g_ctl, ".", 1, MSG_NOSIGNAL) == 1))
-        while ((k = r_read(g_done, &c, 1)) != 0 && !(k < 0 && errno != EINTR))
-            ;
-    if (!fatal)
-        refill(w); /* a no-op once the relay refilled */
-    if (g_ctl >= 0)
-        r_close(g_ctl);
-    r_close(g_done);
-    g_ctl = g_done = -1;
+    /* every owed `+` goes before the `.`; ANSWER_MS bounds the relay's silence, restarting on each sign of its own
+     * progress (ctl drained), never the stop's total: a wide pool's answer is long, a stalled one quiet */
+    int sent = fatal || g_dead || ctl < 0, answered = g_dead || done < 0;
+    long seen[2] = {LONG_MAX, LONG_MAX};
+    progressed(ctl, seen);
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    while (!answered) {
+        if (!sent) {
+            flush_owed(ctl, w);
+            ssize_t dot = g_dead || g_owed ? 0 : send(ctl, ".", 1, MSG_NOSIGNAL | MSG_DONTWAIT);
+            if (dot < 0 && (errno == EPIPE || errno == ECONNRESET))
+                died(w);
+            sent = dot == 1;
+            if (g_dead)
+                break;
+        }
+        if (progressed(ctl, seen))
+            clock_gettime(CLOCK_MONOTONIC, &t0);
+        long left = ANSWER_MS - ms_since(&t0);
+        struct pollfd p[2] = {{done, POLLIN, 0}, {sent ? -1 : ctl, POLLOUT, 0}};
+        int ready = poll(p, 2, left <= 0 ? 0 : left < TICK_MS ? (int)left : TICK_MS);
+        k = ready > 0 && p[0].revents ? r_read(done, &c, 1) : 1;
+        if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)) {
+            if (!sent)
+                died(w); /* done shut before our `.`: the relay is gone, not answering */
+            answered = 1;
+        } else if ((ready == 0 && left <= 0) || (ready < 0 && errno != EINTR)) {
+            break; /* the look comes before the clock: an answer there is read, however late make looks */
+        }
+    }
+    if (g_dead)
+        answered = 1;
+    if (!answered)
+        say_unanswered();
+    g_armed = 1;
+    if (ctl >= 0)
+        r_close(ctl);
+    if (done >= 0)
+        r_close(done);
     g_on = 0;
     /* make closes its pool before it re-execs itself (4.3): the next image finds the vault here */
     if (!fatal && fstat(g_par, &st) == 0 && fcntl(g_par, F_SETFD, 0) == 0) {
@@ -497,8 +1017,13 @@ int close(int fd)
 {
     if (!r_close)
         resolve();
-    if (g_on && fd >= 0 && (fd == g_w || fd == g_r)) {
-        if (g_frozen && fd == g_w && g_ctl >= 0 && getpid() == g_pid)
+    if (fd < 0 || getpid() != g_pid) /* a vfork child shares our memory, never our books */
+        return r_close(fd);
+    if ((fd == g_ctl && take(&g_ctl) != fd) || (fd == g_done && take(&g_done) != fd) ||
+        (fd == g_life && take(&g_life) != fd))
+        return 0; /* stop took it first and closes it */
+    if (g_on && (fd == g_w || fd == g_r)) {
+        if (g_frozen && fd == g_w && (g_ctl >= 0 || g_dead))
             stop(fd);
         if (fd == g_r) /* its number may next be a file's; the pool is matched by inode */
             g_r = -1;

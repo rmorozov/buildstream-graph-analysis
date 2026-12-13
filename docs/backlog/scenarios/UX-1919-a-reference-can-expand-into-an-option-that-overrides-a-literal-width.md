@@ -1,6 +1,6 @@
 # UX-1919: a reference can expand into an option that overrides a literal width
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Codex r4817053729 on #392 (c4005670) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Codex r4817053729 on #392 (c4005670) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -30,3 +30,37 @@ A width that needs make's version (`UX-1913`, `UX-1915`).
 ## Acceptance Test
 
 Codex's argv reads 1 (or unknown); `+=-j8 $(E)` still reads 8. Mutation: the reference read as a word (red).
+
+## Outcome (round 213, 2026-12-12) — 🟢 Done
+
+**Premise:** held. A reference can expand into an option that overrides a literal width: `+=-j8 $(E)` still reads 8,
+and a Codex argv reads 1 (or unknown). The fold read such words as rows; `UX-1859`'s track B removed the fold.
+
+### Retirement, by Ruslan's decision D7 (2026-12-11, recorded in UX-1859's Decision)
+
+- (a) no row: the fold is no longer a row source, so the MAKEFLAGS assignment text names nothing. Measured in UX-1859's
+  mutation table: "fold restored as a row source" reddens 5 cells, `1919 (a) named at 8`.
+- (b) attach width 8: the attach relay's width is the make's own, not a pool's. Measured in UX-1859's walk: the
+  `_common.sh` `-j` words dropped at the `as` exec read `1919 (b) [4]` (9 of 38 cells red on that mutation).
+
+### After
+
+```text
+$ python3 -m pytest -q -p no:cacheprovider tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py
+67 passed in 3.29s
+```
+
+The 321 cells across this file and `test_a_makes_own_width_is_a_ceiling_inside_the_pool.py` (`389.17s`) are recorded in
+UX-1859's Outcome, measured on b1ba8fcdb.
+
+### Mutations (recorded by UX-1859's lane, not re-run by the closer)
+
+| Mutation | Reddened |
+|---|---|
+| the reference read as a word (the fold restored) | 5 red, `1919 (a) named at 8` |
+| `-j` words dropped at the `as` exec | `1919 (b) [4]` among 9 red |
+
+### Deviation from the Required Fix
+
+None against the retirement. The row's Guard was never written ("none - not started"); its Acceptance Test's mutation is
+the one UX-1859's track B recorded. No new guard is claimed here.

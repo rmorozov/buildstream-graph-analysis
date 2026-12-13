@@ -5,9 +5,15 @@ PTRACE_SYSCALL across its execs and returns once every descendant has exited: ma
 the timed gate calls with the time the tracer held make, the fault's time, whether make outlived QUIET_S, and
 what never quiesced. `relay_main` is `$BGA_TOKEN`:
 the first relay to claim the fault runs under ptrace until it lands, every other one is the real helper.
-A make site is ("send ctl +"|"send ctl ."|"read done"|"read pipe", nth); a relay site is ("read vault"|
-"write pool"|"write pool refill"|"write vault"|"write ledger acquire"|"write ledger release", nth), and a site
-ending in a space matches every label it prefixes. A stall is make held at the site's entry, as SIGSTOP would.
+A make site is ("send ctl +"|"send ctl ."|"read answer"|"read done"|"read pipe", nth), "read answer" the spawn's
+`r`; "dupfd" and "close N" are kept for fds at 900 and up. A relay site is ("read vault"|"write pool"|
+"read ctl"|"read ctl ."|"stop read pool"|"stop write vault"|"write ledger acquire"|"write ledger release", nth),
+"read ctl ." the read of the stop byte (peeked through pidfd_getfd) and "stop " what follows it; a site ending in a
+space matches every label it prefixes. A stall is the tracee held at the site's entry, as SIGSTOP would; a
+`relaystop [S]` is make's every attach relay SIGSTOPped there for S (STALL_S). UX-1910: a `relay N` traced as `relay_main`
+(`HandLabels`) labels its hand-off's syscalls `hand ...`; `holder ...` and `both ...` kinds act on its holder too.
+`kills` SIGKILLs a descendant whose argv holds a pattern (no `relay`) at a time; `reap` runs a command untraced.
+`direct` runs make untraced, with /proc unmounted in its mount namespace when `noproc`; its seconds are `elapsed`.
 x86_64 only (token_fault's registers).
 """
 
@@ -17,6 +23,7 @@ import json
 import os
 import resource
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -27,7 +34,8 @@ from token_fault import Regs, _libc, _ptrace
 
 PTRACE_DETACH, PTRACE_O_TRACEEXEC, PTRACE_EVENT_EXEC = 17, 0x10, 4
 PR_SET_CHILD_SUBREAPER = 36
-NR = {0: "read", 1: "write", 44: "sendto", 53: "socketpair", 59: "execve"}
+NR = {0: "read", 1: "write", 3: "close", 44: "sendto", 53: "socketpair", 56: "clone", 59: "execve", 72: "fcntl"}
+F_DUPFD_CLOEXEC = 1030
 FD_FLOOR = 900  # jsgate.c: its ctl, done and vault fds
 STALL_S = 1.5
 QUIET_S = 30.0
@@ -47,7 +55,8 @@ def _link(pid, fd):
 
 
 class MakeLabels:
-    """make's sites: the gate's ctl bytes, its done reads, and reads of a pipe or GMfifo outside a spawn."""
+    """make's sites: the gate's ctl bytes, its done reads, its high fds, and reads of a pipe or GMfifo outside a
+    spawn."""
 
     def __init__(self):
         self.spawning = False
@@ -61,7 +70,11 @@ class MakeLabels:
             self.spawning = False
             return "send ctl " + _mem(pid, regs.rsi, 1).decode("latin-1")
         if call == "read" and fd >= FD_FLOOR:
-            return "read done"
+            return "read answer" if self.spawning else "read done"
+        if call == "close" and fd >= FD_FLOOR:
+            return f"close {fd}"
+        if call == "fcntl" and regs.rsi == F_DUPFD_CLOEXEC:
+            return "dupfd"
         if call == "read" and not self.spawning:
             link = _link(pid, fd)
             if link.startswith("pipe:") or "GMfifo" in link:
@@ -77,21 +90,116 @@ class RelayLabels:
         pool = spec[5:] if spec.startswith("fifo:") else os.readlink(f"/proc/self/fd/{spec.split(',')[0]}")
         auth = os.environ.get("MAKEFLAGS", "").rsplit("--jobserver-auth=", 1)[-1].split()[0]
         vault = auth[5:] if auth.startswith("fifo:") else os.readlink(f"/proc/self/fd/{auth.split(',')[0]}")
-        self.names = {pool: "pool", vault: "vault", ledger: "ledger"}
+        ctl, done = (os.readlink(f"/proc/self/fd/{argv[argv.index(flag) + 1]}") for flag in ("--ctl", "--done"))
+        self.names = {pool: "pool", vault: "vault", ledger: "ledger", ctl: "ctl", done: "done"}
+        self.stopped = False
 
     def __call__(self, pid, regs):
         call = NR.get(regs.orig_rax)
         if call not in ("read", "write"):
             return call or str(regs.orig_rax)
         target = self.names.get(_link(pid, regs.rdi), "other")
+        if call == "read" and target == "ctl" and not self.stopped and _peek(pid, regs.rdi).strip(b"+"):
+            self.stopped = True
+            return "read ctl ."
+        if self.stopped and (call, target) in (("read", "pool"), ("write", "vault")):
+            return f"stop {call} {target}"
         if call == "write" and target == "ledger":
             try:
                 return f"write ledger {json.loads(_mem(pid, regs.rsi, regs.rdx))['event']}"
             except ValueError:
                 return "write ledger ?"
-        if call == "write" and target == "pool" and regs.rdx > 1:
-            return "write pool refill"
         return f"{call} {target}"
+
+
+class HandLabels:
+    """UX-1910: relay_main's sites, `write ledger EVENT` and `write g`, prefixed `hand ` after its second fork."""
+
+    def __init__(self, ledger):
+        self.names, self.forks = {ledger: "ledger"}, 0
+
+    def __call__(self, pid, regs):
+        call = NR.get(regs.orig_rax)
+        self.forks += call == "clone"
+        hand = "hand " if self.forks >= 2 and call != "clone" else ""
+        link = _link(pid, regs.rdi) if call == "write" else ""
+        if link in self.names:
+            try:
+                return f"{hand}write ledger {json.loads(_mem(pid, regs.rsi, regs.rdx))['event']}"
+            except ValueError:
+                return f"{hand}write ledger ?"
+        if link.startswith("pipe:") and regs.rdx == 1 and _mem(pid, regs.rsi, 1) == b"g":
+            return f"{hand}write g"
+        return hand + (call or str(regs.orig_rax))
+
+
+def holders(relay):
+    """relay_main's detached holders: its own argv in another pid."""
+    argv = open(f"/proc/{relay}/cmdline", "rb").read()
+    return [pid for pid in _descendants(os.getpid()) if pid != relay and _cmdline(pid, raw=True) == argv]
+
+
+def _gone(pids, deadline):
+    """Until no pid in `pids` runs (a zombie has closed its fds), or `deadline`."""
+    while time.monotonic() < deadline and any(_state(pid) not in ("Z", "") for pid in pids):
+        time.sleep(0.001)
+
+
+def _state(pid):
+    try:
+        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        return ""
+
+
+def _acquired(ledger, pids, deadline):
+    """SIGKILL `pids` once one of them has an `acquire` row, or at `deadline`."""
+    while time.monotonic() < deadline:
+        with contextlib.suppress(OSError):
+            if any(f'"event":"acquire","tool":"make-relay","pid":{pid},' in open(ledger).read() for pid in pids):
+                break
+        time.sleep(0.005)
+    _signal(pids, signal.SIGKILL)
+
+
+def _hand_fault(pid, kind, ledger, out):
+    """`holder SIGKILL|later|acquired|fsize` or `both SIGKILL`, at a relay_main site."""
+    found = holders(pid)
+    out["holders"] = found
+    if kind in ("holder SIGKILL", "both SIGKILL"):
+        _signal(found + [pid] * kind.startswith("both"), signal.SIGKILL)
+        _gone(found, time.monotonic() + 1)  # its fds closed before relay_main's next syscall
+    elif kind == "holder later":  # `g` lands while it is stopped, and it dies before its acquire
+        _signal(found, signal.SIGSTOP)
+        threading.Timer(0.3, _signal, (found, signal.SIGKILL)).start()
+    elif kind == "holder acquired":
+        threading.Thread(target=_acquired, args=(ledger, found, time.monotonic() + 5)).start()
+    elif kind == "holder fsize":  # EFBIG on its acquire: one byte is less than any row
+        for holder in found:
+            resource.prlimit(holder, resource.RLIMIT_FSIZE, (1, 1))
+
+
+def _peek(pid, fd):
+    """What waits unread on the tracee's socket `fd`, through a dup of it."""
+    try:
+        pidfd = os.pidfd_open(pid)
+    except OSError:
+        return b""
+    dup = _libc.syscall(438, pidfd, fd, 0)  # pidfd_getfd
+    os.close(pidfd)
+    if dup < 0:
+        return b""
+    with socket.socket(fileno=dup) as sock:
+        try:
+            return sock.recv(4096, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+        except OSError:
+            return b""
+
+
+def _signal(pids, sig):
+    for pid in pids:
+        with contextlib.suppress(OSError):
+            os.kill(pid, sig)
 
 
 def _matches(site, label, seen):
@@ -142,13 +250,13 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
     """Trace `pid` (stopped at its exec's SIGTRAP) to its exit: its status, with `out` filled in place.
 
     `out["sites"]` the labels; `out["events"]` [label, entry, exit, result, held at entry, held at exit, `queued()`
-    at entry, at exit] for `keep`, held the seconds the tracer kept the tracee stopped so far (a stall included); `out["fault"]` its monotonic
-    time. Kinds: SIGKILL, stall, fsize (EFBIG from this append on, then detached), midrefill (the write cut to half,
-    SIGKILL at the next entry)."""
+    at entry, at exit] for `keep`, held the seconds the tracer kept the tracee stopped so far (a stall included);
+    `out["fault"]` its monotonic time. Kinds: SIGKILL, SIGINT, stall, relaystop, fsize (EFBIG from this append on,
+    then detached). A `keep` entry ending in a space keeps every label it prefixes."""
     out = {} if out is None else out
     out.update(sites=[], events=[], fault=None, queued=None)
     _ptrace(token_fault.PTRACE_SETOPTIONS, pid, None, token_fault.PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEEXEC)
-    regs, seen, inject, entry, pending, kill_next, held = Regs(), {}, 0, True, None, False, 0.0
+    regs, seen, inject, entry, pending, held = Regs(), {}, 0, True, None, 0.0
     stopped = time.monotonic()
     while True:
         held += time.monotonic() - stopped
@@ -177,22 +285,22 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
             continue  # its exit stop follows the exec event in the new image
         label = labels(pid, regs)
         out["sites"].append(label)
-        if label in keep:
+        if label in keep or any(k.endswith(" ") and label.startswith(k) for k in keep):
             pending = [label, now, None, None, held, None, queued(), None]
             out["events"].append(pending)
-        if kill_next:
-            os.kill(pid, signal.SIGKILL)
-            kill_next = False
-        elif site is not None and out["fault"] is None and _matches(site, label, seen):
+        if site is not None and out["fault"] is None and _matches(site, label, seen):
             out["fault"] = now
-            if kind == "SIGKILL":
-                os.kill(pid, signal.SIGKILL)
+            if kind in ("SIGKILL", "SIGINT", "SIGTERM", "SIGHUP"):
+                os.kill(pid, getattr(signal, kind))
+            elif kind.startswith(("holder ", "both ")):
+                _hand_fault(pid, kind, next(iter(labels.names)), out)
             elif kind == "stall":
                 time.sleep(STALL_S)
-            elif kind == "midrefill":
-                regs.rdx = max(1, regs.rdx // 2)
-                _ptrace(token_fault.PTRACE_SETREGS, pid, None, ctypes.byref(regs))
-                kill_next = True
+            elif kind.startswith("relaystop"):
+                relays = [k for k in _descendants(os.getpid()) if "--attach" in _cmdline(k)]
+                for relay in relays:
+                    os.kill(relay, signal.SIGSTOP)
+                threading.Timer(float(kind[len("relaystop ") :] or STALL_S), _signal, (relays, signal.SIGCONT)).start()
             elif kind == "fsize":
                 ledger = next(path for path, name in labels.names.items() if name == "ledger")
                 size = os.path.getsize(ledger)
@@ -204,12 +312,15 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
                 return status
 
 
-def _traced_child(argv, env, keep_fds=()):
+def _traced_child(argv, env, keep_fds=(), nofile=None):
     """Fork `argv` under PTRACE_TRACEME; the child keeps `keep_fds` and every fd it inherited."""
     pid = os.fork()
     if pid == 0:
         try:
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+            signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # python's SIG_IGN is no make's
+            if nofile:
+                resource.setrlimit(resource.RLIMIT_NOFILE, (nofile, nofile))  # make raises its soft limit to the hard
             for fd in keep_fds:
                 os.set_inheritable(fd, True)
             _libc.ptrace(token_fault.PTRACE_TRACEME, 0, None, None)
@@ -243,11 +354,38 @@ def _descendants(root):
     return found
 
 
-def _cmdline(pid):
+def _cmdline(pid, raw=False):
     try:
-        return open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace").strip()
+        argv = open(f"/proc/{pid}/cmdline", "rb").read()
     except OSError:
-        return "?"
+        return b"" if raw else "?"
+    return argv if raw else argv.replace(b"\0", b" ").decode(errors="replace").strip()
+
+
+def _named(pattern, argv):
+    """`pattern` in `argv`, a relay's only when the pattern names one, never a `sh -c` line's."""
+    return pattern in argv and ("relay" in pattern or "relay" not in argv) and not argv.startswith("sh -c ")
+
+
+def _start(pid):
+    try:
+        return int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def _kill_at(kills, t0, out):
+    """Each (pattern, seconds[, signal]): SIGKILL (or the signal) every descendant `_named` by it, at t0 + seconds.
+    `N:pattern` is the Nth match by start (then pid: a tick is 10 ms), the same pid at each later use of it."""
+    chosen = {}
+    for pattern, at, *sig in sorted(kills, key=lambda kill: kill[1]):
+        time.sleep(max(0.0, t0 + at - time.monotonic()))
+        nth, _, name = pattern.partition(":") if pattern[:1].isdigit() else ("", "", pattern)
+        found = chosen.get(pattern) or [p for p in _descendants(os.getpid()) if _named(name, _cmdline(p))]
+        if nth and pattern not in chosen:
+            found = chosen[pattern] = sorted(found, key=lambda p: (_start(p), p))[int(nth) : int(nth) + 1]
+        _signal(found, getattr(signal, sig[0] if sig else "SIGKILL"))
+        out.setdefault("killed", []).append([pattern, time.monotonic() - t0, len(found)])
 
 
 def _quiesce(deadline):
@@ -269,6 +407,50 @@ def _quiesce(deadline):
             return hung
 
 
+def _own_mount_ns():
+    """A private mount namespace of its own; unprivileged, inside a user namespace mapping this uid to 0."""
+    if os.geteuid():
+        uid, gid = os.getuid(), os.getgid()
+        os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+        for name, text in (("setgroups", "deny"), ("uid_map", f"0 {uid} 1"), ("gid_map", f"0 {gid} 1")):
+            with open(f"/proc/self/{name}", "w") as out:
+                out.write(text)
+    else:
+        os.unshare(os.CLONE_NEWNS)
+    _libc.mount(None, b"/", None, 0x4000 | 0x40000, None)  # MS_REC | MS_PRIVATE
+
+
+def _no_proc():
+    """In make's fork before its exec: its own mount namespace, /proc gone (unmounted, or under an empty tmpfs)."""
+    _own_mount_ns()
+    # a user namespace's copy of /proc is locked to its parent: it cannot be unmounted, only covered
+    if _libc.umount2(b"/proc", 2) and _libc.mount(b"tmpfs", b"/proc", b"tmpfs", 0x1, None):  # MNT_DETACH, MS_RDONLY
+        os._exit(125)
+
+
+def _noexec(path, src):
+    """UX-1859: in make's fork before its exec: `path` a noexec tmpfs of its own mount namespace, holding `src`."""
+    _own_mount_ns()
+    if _libc.mount(b"tmpfs", path.encode(), b"tmpfs", 0x8, None):  # MS_NOEXEC
+        os._exit(125)
+    with open(src, "rb") as one, open(os.path.join(path, os.path.basename(src)), "wb") as two:
+        two.write(one.read())
+
+
+def _before_exec(spec):
+    """The direct child's setup: /proc unmounted, a noexec preload dir, or a lower RLIMIT_NOFILE."""
+
+    def setup():
+        if spec.get("noproc"):
+            _no_proc()
+        if spec.get("noexec"):
+            _noexec(*spec["noexec"])
+        if spec.get("nofile"):
+            resource.setrlimit(resource.RLIMIT_NOFILE, (spec["nofile"], spec["nofile"]))
+
+    return setup if spec.get("noproc") or spec.get("noexec") or spec.get("nofile") else None
+
+
 def drive_main(spec):
     """The driver's side: make under trace, then quiescence; the result as one JSON line on stdout."""
     _libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
@@ -279,35 +461,80 @@ def drive_main(spec):
         keep = (fd,)
     else:
         env["MAKEFLAGS"] = f" -j4 --jobserver-auth=fifo:{spec['vault']}"
+    if spec.get("flags") is not None:  # UX-1859: a MAKEFLAGS of the cell's own, `{auth}` the vault's auth word
+        env["MAKEFLAGS"] = spec["flags"].format(auth=env["MAKEFLAGS"].split()[-1])
     os.chdir(spec["cwd"])
     with open(spec["stderr"], "wb") as err:
         os.dup2(err.fileno(), 2)
-    pid = _traced_child(spec["argv"], env, keep)
+    direct = spec.get("direct")
+    began = time.monotonic()
+    if direct:
+        proc = subprocess.Popen(spec["argv"], env=env, pass_fds=keep, preexec_fn=_before_exec(spec))
+        pid = proc.pid
+    else:
+        pid = _traced_child(spec["argv"], env, keep, spec.get("nofile"))
+    t0 = time.monotonic()
     for fd in keep:
         os.close(fd)
     out = {"watchdog": False}
+    threading.Thread(target=_kill_at, args=(spec.get("kills", []), t0, out), daemon=True).start()
 
     def bite():
         out["watchdog"] = True
         os.kill(pid, signal.SIGKILL)
 
-    watchdog = threading.Timer(QUIET_S, bite)
+    watchdog = threading.Timer(spec.get("limit", QUIET_S), bite)
     watchdog.start()
     try:
         site = tuple(spec["site"]) if spec.get("site") else None
-        keep = {"socketpair", "send ctl +", "send ctl .", "read done"}
-        status = trace(pid, MakeLabels(), site, spec.get("kind"), keep, out)
+        keep = {"socketpair", "send ctl +", "send ctl .", "read done", "dupfd", "close "}
+        if direct:
+            status = proc.wait()
+            out.update(sites=[], events=[], fault=None)
+        else:
+            labels = HandLabels(spec["ledger"]) if spec.get("hand") else MakeLabels()
+            status = trace(pid, labels, site, spec.get("kind"), keep, out)
     finally:
         watchdog.cancel()
-    out["rc"] = _code(status)
+    out["elapsed"], out["ended"] = time.monotonic() - began, time.monotonic() - t0
+    out["rc"] = status if direct else _code(status)
+    if spec.get("hand") and "holders" not in out:  # relay_main gone: its holder is its argv in another pid
+        argv = "\0".join(spec["argv"]).encode() + b"\0"
+        out["holders"] = [p for p in _descendants(os.getpid()) if _cmdline(p, raw=True) == argv]
     out["hung"] = _quiesce(time.monotonic() + QUIET_S)
     print(json.dumps(out))
 
 
-def drive(spec, timeout=90):
+def reap_main(spec):
+    """`argv` untraced as a subreaper's child: its rc and end, then the fds of every live descendant whose argv holds
+    `peek` at `linger` s, then every descendant SIGKILLed and reaped; one JSON line."""
+    _libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+    t0, out = time.monotonic(), {}
+    proc = subprocess.Popen(spec["argv"], env=spec["env"], cwd=spec["cwd"], pass_fds=spec.get("fds", ()))
+    for fd in spec.get("fds", ()):
+        os.close(fd)
+    threading.Thread(target=_kill_at, args=(spec.get("kills", []), t0, out), daemon=True).start()
+    try:
+        out["rc"] = proc.wait(timeout=QUIET_S)
+    except subprocess.TimeoutExpired:  # still running: named by `ended`, then killed with the rest
+        out["rc"] = None
+    out["ended"] = time.monotonic() - t0
+    time.sleep(max(0.0, t0 + spec.get("linger", 0) - time.monotonic()))
+    peek = [p for p in _descendants(os.getpid()) if spec.get("peek") and spec["peek"] in _cmdline(p)]
+    out["peeked"] = {str(p): sorted(map(int, os.listdir(f"/proc/{p}/fd"))) for p in peek}
+    out["hung"] = _quiesce(time.monotonic() + spec.get("quiet", 0))
+    print(json.dumps(out))
+
+
+def drive(spec, timeout=None, mode="drive"):
     """Run the driver on `spec` (argv, env, cwd, vault, pair, stderr, site, kind): its result."""
     proc = subprocess.run(
-        [sys.executable, __file__, "drive", json.dumps(spec)], capture_output=True, text=True, timeout=timeout
+        [sys.executable, __file__, mode, "-"],
+        input=json.dumps(spec),  # UX-1859: an argv near ARG_MAX never fits the driver's own
+        capture_output=True,
+        text=True,
+        timeout=timeout or spec.get("limit", QUIET_S) + 60,
+        pass_fds=spec.get("fds", ()),
     )
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout.splitlines()[-1])
@@ -353,5 +580,7 @@ def relay_script(path):
     return path
 
 
-if __name__ == "__main__" and sys.argv[1] == "drive":
-    drive_main(json.loads(sys.argv[2]))
+if __name__ == "__main__" and sys.argv[1] in ("drive", "reap"):
+    (drive_main if sys.argv[1] == "drive" else reap_main)(
+        json.loads(sys.stdin.read() if sys.argv[2] == "-" else sys.argv[2])
+    )

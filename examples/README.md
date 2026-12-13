@@ -339,10 +339,12 @@ sysroot as `05`/`06`/`09`. Full detail, real captures and the honest
 result in that project's own [`README.md`](10-jobserver/README.md).
 A second target, `escapes.bst` (`UX-1542`), stacks two elements that leave
 the pool: `escape-argv.bst` runs `make -j8` and `escape-makefile.bst` sets
-`-j4` in a `GNUmakefile`. CI captures it on its own, and
-`check_pool_escapes.py` reads that capture's `jobserver_escapes` (width 8,
-and an unknown width), checks `all.bst`'s plain makes name no escape, and
-finds both elements in `bga analyze`'s `pool-escape` finding.
+`-j4` in a `GNUmakefile`. CI captures it on its own, gate off
+(`BST_TRACE_JSGATE=off`), and `check_pool_escapes.py` reads that capture's
+`jobserver_escapes` (width 8, and an unknown width), checks `all.bst`'s
+plain makes name no escape, and finds both elements in `bga analyze`'s
+`pool-escape` finding. Gated, the gate holds both and neither is named
+(`UX-1856`).
 
 ## 11-serial-giant
 

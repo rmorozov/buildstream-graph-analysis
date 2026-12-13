@@ -172,6 +172,7 @@ anything when no `--jobserver-auth=fifo:` word is in MAKEFLAGS; `: "${MAKEFLAGS:
 | A4 | the same in the `*)` branch (no `--`) | 4: `fifo pair` and `refused auth` x dash, bash |
 | A5 | drop `local LC_ALL=C` | 2: bash `fifo pair with a tail`, `refused auth with a tail` |
 | A6 | drop ` --${bga_tl#*[$bga_bl]--}` (the tail keeps every blank) | 6: `two blanks before`, `three blanks`, `tab before` x dash, bash |
+| A7 | `bga_bl=${bga_ws%????}` (the blank set drops newline) | 2: `newline after` x dash, bash (all 52 cells green before the reference had its own blanks) |
 
 Every mutation reverted from the scratch copy (`cmp` clean); 60 passed. A strace line pads a short pid: a first draft
 read `clone(` after one space and counted 0 under load, so the cell strips the padding (a guard that passed alone and
@@ -185,3 +186,4 @@ failed with a second suite running). No guard of mine failed to discriminate.
   and is accepted now.
 - An unset MAKEFLAGS now runs at its own -jN (UX-2062).
 - Added the conftest strace entry (6 cells), and strace to the CI `test` job's apt install.
+- The split cells' reference reads its own literal blanks (space, tab, newline), not `bga_blanks`; 24 values.

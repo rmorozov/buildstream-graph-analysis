@@ -261,6 +261,10 @@ KNOWN_SKIP_REASONS = {
         "UX-1826's 0444 mode case; CI's runner is not root",
         1,
     ),
+    "no private mount namespace here (neither unshare -m nor unshare -r -m, with a tmpfs over /proc)": (
+        "brk402's no-/proc case of UX-1797; none where `unshare -r -m` works, as on CI's runner",
+        0,
+    ),
     "the preflight's live bst show needs bst, bwrap and buildstream-plugins": (
         "UX-1930's live arm; it runs where bst, bwrap and buildstream-plugins are all present",
         1,
@@ -547,6 +551,11 @@ KNOWN_SKIP_REASONS = {
     "no working strace: the fork count cannot be read": (
         "the fork-count cells of the blank-set guard, on a machine with no ptrace",
         6,
+    ),
+    # `UX-2012`: the no-/proc cells run under `unshare -m`, else `unshare -r -m`; 148 where neither works, 0 on CI's runner.
+    "no private mount namespace for the descriptor guard's no-/proc cells (unshare -m, a tmpfs over /proc)": (
+        "the no-/proc cells of the descriptor guard, where no mount namespace can be made",
+        0,
     ),
 }
 

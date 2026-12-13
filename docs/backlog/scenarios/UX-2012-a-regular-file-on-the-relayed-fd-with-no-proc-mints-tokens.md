@@ -194,7 +194,7 @@ goes red on the base wrapper (1 failed, 1 passed).
 
 Hold fixes (the verifier's, same round): the no-/proc cells launch `unshare -m`, else `unshare -r -m`, so a non-root
 runner runs them. Run as uid 65534 (`unshare -m` refused, `-r -m` works): before 149 skipped (148 in the descriptor file, 1 in the relayed
-file), after 0 skipped, 271 passed; both conftest skip entries are gone. The shim-FIFO control reads `3 < peak <= 4`
+file), after 0 skipped, 271 passed; both conftest skip entries stay (the static census reads the skip text) at count 0. The shim-FIFO control reads `3 < peak <= 4`
 (a refusal reads 3). Mutations: no-/proc `bga_noproc_pair` refusing -> the control 2 red (old guard: green); a closed N
 narrowed by `-j2` -> the `[closed]` cell red (old guard: green); `SUBPOOL` default `off` -> the same 3 walk seeds as the
 old bound. The walk bound is now `walk_bound`: 480 seeds measured, the old `outer*(8|1)+1` was false for 3 of 300

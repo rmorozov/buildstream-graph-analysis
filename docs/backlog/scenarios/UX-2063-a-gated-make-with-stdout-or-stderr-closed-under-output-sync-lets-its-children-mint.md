@@ -1,6 +1,6 @@
 # UX-2063: a gated make with stdout or stderr closed, under output sync, lets its children mint
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2059 | **Found by:** round 219 breaker design pass 4, 2026-12-13 (breakE/NOTES4.txt) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2059 | **Found by:** round 219 breaker design pass 4, 2026-12-13 (breakE/NOTES4.txt); round 219 breaker build pass 2 on 12aeea926, 2026-12-13: (a) a stale or unclean auth word ahead of ours, e.g. MAKEFLAGS ` --jobserver-auth=fifo:/tmp/gone-GMfifo1 --jobserver-auth=fifo:/proc/self/fd/700`, stops the fill; with fds 1-2 closed, 4.4.1 writes "make: *** ... Error 2" into its pool: tokens 35/3; (b) a make under `bga-token relay` (no preload) with fds 1-2 closed: 4.4.1 peak 12, tokens 35/3, on base too; both pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the guard is the closed-stdio cell of the trust-rule walk with every `-O` mode
 
@@ -22,8 +22,9 @@ track: judgement - move make's pool off fds 0-2 without changing what a recipe's
 
 ## Required Fix
 
-A gated make's pool never lands on fds 0-2, and a recipe writing to a closed stdout or stderr still fails as with
-plain make.
+A gated make's pool never lands on fds 0-2, on any route that mints it: the jsgate preload, a `bga-token relay` make
+with no preload (Found by (b)), and an unsure auth word ahead of ours (Found by (a)); and a recipe writing to a closed
+stdout or stderr still fails as with plain make.
 
 ## Out of Scope
 
@@ -33,3 +34,9 @@ plain make.
 
 The closed-fd-1 and closed-fd-2 cells under `-Orecurse` peak at 4 with the gate verified loaded on 4.2.1 and 4.3, and
 a recipe `echo x` with stdout closed ends rc 2 as with plain make.
+
+## Notes
+
+- 2026-12-13 (round 219): UX-2059's fill (131689e68) closes the gated clean-auth cells: peak 12 -> 4, and 4.4.1 tokens
+  35/3 -> 3/3, across all close sets and `-O` modes (guard:
+  `test_a_gated_make_with_stdio_closed_keeps_its_pools_width`). Both cases in Found by remain; the row stays open.

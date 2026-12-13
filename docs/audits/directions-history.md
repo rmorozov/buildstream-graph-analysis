@@ -406,6 +406,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [216](round-216.md) | lane F, a libc-neutral prebuilt hook - `UX-2018` closed (one `-nostdlib` `hook.so` per architecture, `manylinux_2_17` + `musllinux_1_1`, preloaded ahead of `libdl.so.2`; brk2018's High: first, musl binds every call ahead of the hook) and `UX-2120` (the touching sweep handed pytest a deleted test file) |
 | [217](round-217.md) | the jobserver batch, lane G - `UX-2016` closed as a design (the premise, grant order, was wrong: the mixed-graph loss is an empty pool); `UX-2140` (a withdraw rule, High) and `UX-2141`..`UX-2143` filed |
 | [218](round-218.md) | lane H - `UX-2017` closed: `tools/owner_reading.py` runs the 16-core legs of `UX-1280`, `UX-1520`, `UX-1548` and `UX-1858` resumably into one JSON and a log tarball; `subpool_measure.py tokens` prices the client per token |
+| [219](round-219.md) | lane E of the jobserver batch - `UX-2059`, `UX-1927`, `UX-2012` and `UX-2013` closed (one trust rule in three places, and the gate fills each closed stdio fd so its pool never lands there; the wrapper's blank set is built once per process and its MAKEFLAGS split is linear); `UX-2011`, `UX-2062` and `UX-2063` left open as residues |
 
 ## Verification Log
 

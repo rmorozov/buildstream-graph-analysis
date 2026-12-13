@@ -187,3 +187,6 @@ failed with a second suite running). No guard of mine failed to discriminate.
 - An unset MAKEFLAGS now runs at its own -jN (UX-2062).
 - Added the conftest strace entry (6 cells), and strace to the CI `test` job's apt install.
 - The split cells' reference reads its own literal blanks (space, tab, newline), not `bga_blanks`; 24 values.
+- `bga_mf_split` costs head × min(head, tail). At 8000+8000 words it is slower than before (dash 0.29 vs 0.17 s; bash
+  0.70 vs 0.53 s), and far faster on skewed shapes (42000+100: dash 0.03 vs 1.98 s). Output is byte-identical on 828
+  values.

@@ -1438,6 +1438,21 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 213 | implementer | haiku-5-5 | Price synthetic responses at zero (UX-2053) | 157k | 87 | 22 m | $0.51 | ended |  |
 | 213 | verifier | sonnet-5-5 | verify UX-2053 (sonnet) | 32k | 14 | 5.9 m | $0.16 | PASS |  |
 | 213 | general-purpose | sonnet-5-5 | architecture review 50 | 154k | 77 | 11 m | $1.53 | ended |  |
+| 219 | architect | opus-5-5 | architect: shape lane E rows | 1094k | 251 | 137.6 m | $19.84 | ended | — |
+| 219 | breaker | opus-5-5 | breaker design passes, lane E (one transcript, four passes) | 984k | 136 | 109.5 m | $13.38 | ended | — |
+| 219 | verifier | opus-5-5 | UX-2059 verifier (track C) | 415k | 54 | 64.2 m | $3.87 | ended | two Agent runs in one transcript (45 and 7 tool uses) |
+| 219 | implementer | sonnet-5-5 | UX-1927, UX-2012, UX-2013 track W | 1617k | 257 | 164 m | $10.84 | ended | brief named opus; transcript meta says sonnet, high |
+| 219 | integrator | sonnet-5-5 | integrate tracks C and W | 89k | 39 | 24.4 m | $0.50 | ended | — |
+| 219 | guard-auditor | sonnet-5-5 | guard audit round 219 | 96k | 18 | 3.9 m | $0.62 | ended | — |
+| 219 | verifier | sonnet-5-5 | UX-1927, UX-2012, UX-2013 verifier (track W) | 148k | 68 | 22.5 m | $1.54 | ended | — |
+| 219 | breaker | opus-5-5 | breaker pass 1 on round 219 head | 176k | 82 | 25.9 m | $4.02 | ended | 1 new High: fd-0-only fill moved 4.4.1's pool onto fds 1-2 (32 minted), fixed |
+| 219 | implementer | opus-5-5 | UX-2059 track C: trust rule, stdio fill | 2708k | 198 | 258.8 m | $23.37 | ended | 4 resumes in one transcript |
+| 219 | verifier | haiku-5-5 | UX-1927, UX-2012, UX-2013 blind verifier (haiku) | 1364k | 79 | 91.7 m | $1.38 | ended | — |
+| 219 | implementer | sonnet-5-5 | round 219 verifier-hold fixes (track W) | 739k | 114 | 79.6 m | $4.18 | ended | — |
+| 219 | triager | sonnet-5-5 | full suite and triage, round 219 | 68k | 16 | 24.9 m | $0.24 | ended | — |
+| 219 | breaker | opus-5-5 | breaker pass 2 on round 219 fixes | 164k | 65 | 21.2 m | $3.18 | ended | 0 new Highs |
+| 219 | closer | haiku-5-5 | close round 219 (fixing guide 7a) | 86k | 23 | 3.2 m | $0.04 | ended | figures at the time this row was written, so low |
+| 219 | session | opus-5-5 | lane E, round 219: jobserver wrapper residue | 2237k | 681 | 3191.3 m | $48.26 | ended | whole session transcript from 2026-12-11, not round 219 alone |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1450,7 +1465,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and sixteen rows already say: a researcher that reads a document
+What the one thousand four hundred and thirty-one rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

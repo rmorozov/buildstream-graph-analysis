@@ -242,3 +242,7 @@ $ python3 -m pytest -n 2 -q <dev_touching --base 0a51fbd35: 46 files, the descri
   3112 passed in 763.89s; 910 passed, 4 skipped in 234.39s
 $ make lint                               exit 0; dev_sizes --check 0; dev_close_task --check 0
 ```
+
+On 4.4.1 under `-O` with fd 1 closed, the gated build now passes where plain make fails (rc 2, the recipe's echo to a
+closed stdout). Recipe output goes to /dev/null. A recipe that exits 3 still reads rc 2. J3' forbids only the opposite
+direction. Plain 4.2.1 hangs and plain 4.3 segfaults with `-Otarget` and fds 0-2 closed; gated reads rc 0.

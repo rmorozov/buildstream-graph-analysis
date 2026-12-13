@@ -44,9 +44,10 @@ Route:     tools/jobserver/client/trust.h holds two pure predicates (no libc cal
              and R == W only when O_RDWR. No fd number is special: a real pool on 0-2 is trusted. It is used by
              token_check (new verdict `wrong end`, appended to REFUSAL), by jsgate's reopen() and by the UX-2054
              mark check.
-           jsgate's constructor, in a GNU make whose fd 0 is closed, opens /dev/null O_CLOEXEC onto fd 0 first. make's
-           own pool then lands above stdio, where the stdin make hands its second child cannot replace it. Its
-           children still find fd 0 closed. prebuilt's stamp and find(), and token_fault's cache key, hash trust.h.
+           jsgate's constructor, in a GNU make, opens /dev/null O_CLOEXEC onto each closed fd 0-2 (0 read, 1 and 2
+           write) first, unless an auth make may read names it or cannot be read cleanly (breaker pass 5). make's
+           own pool then lands above stdio: no stdin it hands a child replaces it, no diagnostic of its own writes
+           into it. Its children still find those fds closed. prebuilt's stamp and find(), and token_fault's cache key, hash trust.h.
            pyproject ships client/*.h.
 Rejected:  - One predicate for both: H1, every gated make on one slot.
            - jsgate passing the read end: 4.4.1's fifo pool is one fd.
@@ -54,9 +55,8 @@ Rejected:  - One predicate for both: H1, every gated make on one slot.
            - jsgate exec'ing `bga-token check`.
            - Refusing fds 0-2 (fix5): the pool make 4.3 mints on `0,3` is refused for its children, which keep -j8
              and mint 8 each: peak 12, pool 4 (pass 3).
-           - Filling fds 1 and 2 as well: a recipe's `echo` to a closed stdout then succeeds (rc 0, plain make rc 2).
-             With a filler not O_CLOEXEC, `cat` on a closed stdin succeeds too. A stdout- or stderr-closed `-Otarget`
-             reads peak 4 on main and fix6 alike, through the relay.
+           - Filling fd 0 alone (pass 5 overturns the earlier rejection of 1 and 2: O_CLOEXEC, a recipe's `echo` to a
+             closed stdout reads rc 2 gated and plain, with and without -Otarget, on all three makes).
            - Refusing a direct `relay --attach` on a caller's own pipe: the verb is jsgate's, and a caller that runs it
              by hand on its own descriptor has named it as a pool. Residual, as on main.
 Files:     tools/jobserver/client/trust.h (new); tools/jobserver/client/token.c (400-440, attach 1146-1150);
@@ -161,6 +161,19 @@ Breaker design pass 4 (base 0a1d5cd92, laneE/fix6; breakE/NOTES4.txt):
   fix6 EBADF. Re-exec, t15 and pipe34 gate on and off (intact 0.62 s, rc 0), rendezvous (rc 0 x8), noproc 4.4.1
   (peak 3, gate yes 4/4), fd 9 busy, `cat2` and `sh` named make: as main or better.
 
+Breaker pass 5, on the merged round head 0a51fbd35 (break-219/matrix1.txt, st.txt):
+
+- **High, new (J1/J2).** Fds 0-2 closed, a gated wrapped inner `make -j8`, pool 4: with fd 0 filled, 4.4.1 opens its
+  GMfifo R on fd 1 and W on fd 2, so its own stderr (`-k` and a failed job, `output-sync suppressed`) went into the
+  pool and the relay forwarded each byte: peak 12, parent tokens 35/3; 4.2.1 and 4.3 peak 12; main 4.
+  **Answer:** the filler fills every closed fd 0-2. Fds 0-2 and 1-2 closed, `-k` and UX-2063's -Orecurse shape: peak 4,
+  tokens 3/3 on all three. It also closes the pre-existing fds-1-2 case (main 12, 35/3 on 4.4.1) and UX-2063's
+  gated cells (`+` lines of 6, -Orecurse, fd 1, 2 or both: main 12 on 4.2.1 and 4.3, fix 4).
+- **Medium, new.** names_fd0 missed `5,\ 0`, `5,\<tab>0`, `5,<newline>0` and `5,4294967296`. **Answer:** the rule is
+  inverted. Any auth-like word (a getopt prefix of either name, in MAKEFLAGS, GNUMAKEFLAGS or argv) must read as
+  `[blanks][+-]digits,[blanks][+-]digits` in int range, or `fifo:PATH` that resolves now, ending at its word's end, or
+  no fd is filled; a named stdio fd is never filled. Head: rc 0, no warning; fix: warned, 0.01 s CPU.
+
 ## Outcome (round 219, 2026-12-13) — 🟢 Done
 
 **Premise:** held. Main's inode-only rule trusts a pipe's write end as a pool. The new cells, run on 2b044134f's
@@ -192,7 +205,7 @@ cat copied to make, stdin closed, gated: rc 1 EBADF; a GNU make recipe `cat`: rc
 prebuilt find(): None for bga-token and jsgate.so when only trust.h's hash differs
 ```
 
-### Mutations verified red and reverted (9)
+### Mutations verified red and reverted (10)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -203,16 +216,13 @@ prebuilt find(): None for bga-token and jsgate.so when only trust.h's hash diffe
 | M5 | prebuilt find() hashes no include | find() with trust.h changed, bga-token and jsgate.so - 2 failed |
 | M6 | the filler without the image scan (pass-4 Low) | cat named make: rc 0 - 1 failed |
 | M7 | the filler without O_CLOEXEC | a GNU make recipe's `cat`: rc 0 - 1 failed |
-| M8 | the filler ignores an auth naming fd 0 (verifier F3) | 30 of 30 fd-0 cells: 1.5 s CPU, no warning |
-| M9 | the name lengths one short (ca76c8241's argv off-by-one) | 22 of 30: every full-name spelling; the 8 abbreviated pass |
+| M8 | the filler names nothing named (`7 & ~named` -> `7`) | 30 fd-0 spellings and both fd-1/2 cells - 32 failed |
+| M9 | the filler fills only fd 0 (pass 5's head) | 12 of 12 stdio-closed cells - 12 failed |
+| M10 | an unclear auth word read as clean | the 16 new-spelling cells - 16 failed |
 
-F3, stdin closed, BGA_TOKEN unset, `-j` and an auth naming fd 0 (`0,3`, `0,0`): 8 spellings, 15 cells on 4.2.1 and 4.3,
-x 2 auths - MAKEFLAGS `=` and separate word, argv `=`, `--jobserver-a=` in MAKEFLAGS and argv, `=+0`, GNUMAKEFLAGS, and
-`--jobserver-fds 0,3` (4.3). Base: 0.01 s CPU, warned, 30/30. ca76c8241: 1.49-1.52 s, no warning, in 26/30 (all but
-MAKEFLAGS `=` and `+0,0`). After: 0.01-0.02 s, warned, 30/30. names_fd0 reads every name past `--jobs` that is a prefix
-of either auth name, in MAKEFLAGS, GNUMAKEFLAGS and argv, `=` or next word, %d's blanks and sign. It is a superset of
-any one make's parse (4.3's ambiguous `--jobse=` included), so a doubt leaves fd 0 closed, as on main. Option B
-(the auth jsgate hands make) covers only the gated, rewritten path; the filler runs before either. pair_trusted's
+Pass 5 (head 0a51fbd35 -> fix, same cells): fds 0-2 closed, `-k` and -Orecurse: 4.2.1, 4.3, 4.4.1 peak 12 -> 4 (4.4.1
+tokens 35/3 -> 3/3); fds 1-2 closed: 12 -> 4 (main 12 too). The four new spellings, W = 0, 4.2.1 and 4.3: warning lost
+-> warned, 0.01 s CPU. Every earlier fd-0 spelling still 0.01 s, warned. pair_trusted's
 `r != w || O_RDWR` clause is kept and unguardable: R not O_WRONLY and W not O_RDONLY already force O_RDWR when R == W
 (a FIFO refuses access mode 3). The stdin-closed cell passes under M1 (an unattached gate peaks low), and the gated
 -j8 cell under M2; each mutation has its own cell. The t15 cell reads peak <= 2 from a job log, not the Decision's elapsed >= 0.6 s.
@@ -228,9 +238,7 @@ and the stand-in relay's `vault`/`done` modes a write end, so `unavailable` ran 
 ```text
 $ python3 -m pytest -n 2 -q tests        # before the fixture change: 22 failed, 19195 passed, 220 skipped (2161 s)
 $ python3 -m pytest -n 2 -q <the 5 files that held 20 of them>      408 passed in 532.34s
-verifier's full run on e4a1567d0: 5 failed - trust.h missing from fixing-guide §6 (context map) and its include
-guard read as an environment name (now `#pragma once`), both fixed here; and 3 red on the base without the diff:
-test_every_out_of_scope_entry... (UX-2062's file) and test_a_thread_session_runs_the_repos_hooks x2 (a worktree).
-$ python3 -m pytest -n 2 -q <the 2 gate tests and the touched test files>    3114 passed in 895.07s
+$ python3 -m pytest -n 2 -q <dev_touching --base 0a51fbd35: 46 files, the descriptor guard among them>
+  3112 passed in 763.89s; 910 passed, 4 skipped in 234.39s
 $ make lint                               exit 0; dev_sizes --check 0; dev_close_task --check 0
 ```

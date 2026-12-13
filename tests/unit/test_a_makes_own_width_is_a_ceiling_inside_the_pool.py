@@ -84,7 +84,8 @@ def _readable(fd):
 
 
 def _pool(tmp_path, style):
-    """`fifo:PATH` or an `R,W` pipe holding SEED; the test's own fd reads the vault's count and its bytes."""
+    """`fifo:PATH` or `N,N`, one O_RDWR description of a pipe holding SEED, as the shim opens its FIFO (UX-2059: a
+    read-only `N,N` is no pool); the test's own fd reads the vault's count and its bytes."""
     if style == "fifo":
         os.mkfifo(tmp_path / "vault")
         fd = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
@@ -94,7 +95,9 @@ def _pool(tmp_path, style):
     os.write(w, SEED)
     os.close(w)
     fd = os.open(f"/proc/self/fd/{r}", os.O_RDWR | os.O_NONBLOCK)
-    return fd, f"{r},{r}", (r,)
+    pool = os.open(f"/proc/self/fd/{r}", os.O_RDWR)
+    os.close(r)
+    return fd, f"{pool},{pool}", (pool,)
 
 
 def _makefile(work, jobs=16, recipe="+ld.lld", top=""):

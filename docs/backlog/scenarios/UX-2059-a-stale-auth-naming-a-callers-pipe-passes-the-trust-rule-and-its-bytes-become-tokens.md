@@ -1,8 +1,8 @@
 # UX-2059: a stale auth naming a caller's pipe passes the trust rule, and its bytes become tokens
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-1856 | **Found by:** round 213 breaker review-fix pass 2026-12-12 (break-2054 t15, pipe34) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-1856 | **Found by:** round 213 breaker review-fix pass 2026-12-12 (break-2054 t15, pipe34) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the guard is a stale-auth cell in tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py with BGA_TOKEN set
+**Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_the_doctor_names_each_refusal.py, tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py, tests/unit/test_a_wheel_carries_its_hook_prebuilt_or_compiles_it.py
 
 ## Motivation
 
@@ -145,3 +145,92 @@ Breaker design pass 3 (base 791b852ab, laneE/fix5; breakE/NOTES3.txt):
 - **Found in pass 3's repro.** The gate's probe dups /dev/null onto its fds 0-2. So a make whose inherited pool sits
   on fd 0 gets `n` and runs under the relay (peak 4, gate no 1/1, as main). Stdout or stderr closed with
   `-Otarget`: gate yes 1, no 2, peak 4, as main. **Answer:** residual. J1 holds; only the gate's coverage is lost.
+
+Breaker design pass 4 (base 0a1d5cd92, laneE/fix6; breakE/NOTES4.txt):
+
+- **Low.** The fd-0 filler keyed on the name `make`/`gmake`, before the image scan; the Decision says "in a GNU make".
+  `cat` copied to `make`, fix6g preloaded, stdin closed: rc 0 reading /dev/null (main: rc 1 EBADF). **Answer:** the
+  filler acts only once the image scan reads "GNU Make" and "jobserver-auth". The cat cell reads rc 1, EBADF.
+- **High, pre-existing.** Stdout or stderr closed under `-Orecurse` (h2 closefds=1|2, k=2 `+` lines of 6, pool 4,
+  gated): 4.3 peaks at 12 on main and fix6 alike, 4.2.1 at 12 on fix6; 4.4.1, stdio open, gateless and no `-O` read 4.
+  **Answer:** residual, filed as UX-2063. The filler on fd 1 and 2 is rejected above.
+- **Low, track W's.** The noproc helper disagrees on `700,2` and `700,1` (W a pipe write end on fd 2 or 1): /proc T,
+  noproc F, because the wrapper's `$(... check 2>/dev/null)` replaces fds 1 and 2 in the helper. **Answer:** the
+  wrapper's call (UX-2013's surface), not trust.h; the other 22 classes agree across dash, bash and `check`.
+- **Held.** A `+` recipe reading a closed stdin under gated -j8: plain make reads 7 `+` from its own pool, main 1,
+  fix6 EBADF. Re-exec, t15 and pipe34 gate on and off (intact 0.62 s, rc 0), rendezvous (rc 0 x8), noproc 4.4.1
+  (peak 3, gate yes 4/4), fd 9 busy, `cat2` and `sh` named make: as main or better.
+
+## Outcome (round 219, 2026-12-13) — 🟢 Done
+
+**Premise:** held. Main's inode-only rule trusts a pipe's write end as a pool. The new cells, run on 2b044134f's
+token.c and jsgate.c (gate `.../jsgate.so`, `bga-token gate` yes asserted first in each cell):
+
+### The gap, measured
+
+```text
+$ pytest -n 2 <the four guard files> -k '<new cells>'       # base C sources swapped in
+check verdicts: write-only R == W, two write ends, read-only R == W, fd 0 a write end as R, O_PATH R -> trusted (want wrong end)
+stale auth [two write ends], 4.2.1 and 4.3: rc 2, "3: Bad file descriptor"
+t15, 4.2.1 and 4.3: log ['d-t0', 'logged-t1', 'elogged-t2', 'glogged-t3', 'glogged-t4', 'ologged-t5', 'l']
+stdin closed, two `+` lines of 6 (3 of 3 runs): 4.2.1 peak 9, 4.3 peak 9, verdicts ['gate 0', 'gate 1']; 4.4.1 peak 4
+gated wrapped -j8, pool 4: peak 4, 1.25 s, gate 0, on all three (no gap: H1 is the fix's own risk)
+```
+
+The bytes of the caller's log came back as tokens, reversed, and the `-j2` build ran past two at once. With stdin
+closed, a 4.3 or 4.2.1 that mints its pool on `0,3` hands its second `+` child a replaced fd 0: gate no, nine jobs.
+
+### After
+
+```text
+check verdicts: the five above `wrong end`; O_RDWR FIFO, a pipe's r,w, a real pool on fd 0: trusted
+stale auth [file, pipe, two write ends] x 4.2.1, 4.3: rc 0, log "logged"
+t15, 4.2.1 and 4.3: six whole lines, peak <= 2
+stdin closed (3 of 3 runs): peak 4 on 4.2.1, 4.3 and 4.4.1, verdicts ['gate 0'] x 3, vault b'+++'
+gated wrapped -j8 (3 of 3 runs): peak 4, 1.25-1.26 s, ['gate 0'], vault b'+++', on all three
+cat copied to make, stdin closed, gated: rc 1 EBADF; a GNU make recipe `cat`: rc 2 EBADF
+prebuilt find(): None for bga-token and jsgate.so when only trust.h's hash differs
+```
+
+### Mutations verified red and reverted (9)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | `relay --attach` through token_check (pair_trusted), not attach_check | gated wrapped -j8: peak 1 on 4.2.1, 4.3, 4.4.1 - 3 failed |
+| M2 | the fd 0 filler dropped | stdin closed: peak 9, ['gate 0', 'gate 1'] on 4.2.1, 4.3 - 2 failed |
+| M3 | `r > 2 && w > 2` back in pair_trusted | check: a real pool on fd 0 reads `wrong end` - 1 failed |
+| M4 | pair_trusted back to pool_same alone | check (5 classes), stale auth [pipe], [two write ends], t15 x2 - 5 failed |
+| M5 | prebuilt find() hashes no include | find() with trust.h changed, bga-token and jsgate.so - 2 failed |
+| M6 | the filler without the image scan (pass-4 Low) | cat named make: rc 0 - 1 failed |
+| M7 | the filler without O_CLOEXEC | a GNU make recipe's `cat`: rc 0 - 1 failed |
+| M8 | the filler ignores an auth naming fd 0 (verifier F3) | 30 of 30 fd-0 cells: 1.5 s CPU, no warning |
+| M9 | the name lengths one short (ca76c8241's argv off-by-one) | 22 of 30: every full-name spelling; the 8 abbreviated pass |
+
+F3, stdin closed, BGA_TOKEN unset, `-j` and an auth naming fd 0 (`0,3`, `0,0`): 8 spellings, 15 cells on 4.2.1 and 4.3,
+x 2 auths - MAKEFLAGS `=` and separate word, argv `=`, `--jobserver-a=` in MAKEFLAGS and argv, `=+0`, GNUMAKEFLAGS, and
+`--jobserver-fds 0,3` (4.3). Base: 0.01 s CPU, warned, 30/30. ca76c8241: 1.49-1.52 s, no warning, in 26/30 (all but
+MAKEFLAGS `=` and `+0,0`). After: 0.01-0.02 s, warned, 30/30. names_fd0 reads every name past `--jobs` that is a prefix
+of either auth name, in MAKEFLAGS, GNUMAKEFLAGS and argv, `=` or next word, %d's blanks and sign. It is a superset of
+any one make's parse (4.3's ambiguous `--jobse=` included), so a doubt leaves fd 0 closed, as on main. Option B
+(the auth jsgate hands make) covers only the gated, rewritten path; the filler runs before either. pair_trusted's
+`r != w || O_RDWR` clause is kept and unguardable: R not O_WRONLY and W not O_RDONLY already force O_RDWR when R == W
+(a FIFO refuses access mode 3). The stdin-closed cell passes under M1 (an unattached gate peaks low), and the gated
+-j8 cell under M2; each mutation has its own cell. The t15 cell reads peak <= 2 from a job log, not the Decision's elapsed >= 0.6 s.
+
+### Deviation from the Required Fix
+
+Wrapped t15 and pipe34 are not cells here: the wrapper's bga_trusted is still inode-only (track W's surface), so
+wrapped 4.2.1 reads rc 2 (relay `wrong end`, -j2 dropped, make closes fd 5) and wrapped 4.3 rc 0, intact, 1.23 s.
+Three fixtures named a pool the rule now refuses, and were made O_RDWR as every producer is (the shim, the relay's
+`N`, jsgate's pair): ceiling `_pool("fd")` gave a read-only `r,r` (make itself: "write jobserver: Bad file descriptor"),
+and the stand-in relay's `vault`/`done` modes a write end, so `unavailable` ran make at its own 8, not the refusal.
+
+```text
+$ python3 -m pytest -n 2 -q tests        # before the fixture change: 22 failed, 19195 passed, 220 skipped (2161 s)
+$ python3 -m pytest -n 2 -q <the 5 files that held 20 of them>      408 passed in 532.34s
+verifier's full run on e4a1567d0: 5 failed - trust.h missing from fixing-guide §6 (context map) and its include
+guard read as an environment name (now `#pragma once`), both fixed here; and 3 red on the base without the diff:
+test_every_out_of_scope_entry... (UX-2062's file) and test_a_thread_session_runs_the_repos_hooks x2 (a worktree).
+$ python3 -m pytest -n 2 -q <the 2 gate tests and the touched test files>    3114 passed in 895.07s
+$ make lint                               exit 0; dev_sizes --check 0; dev_close_task --check 0
+```

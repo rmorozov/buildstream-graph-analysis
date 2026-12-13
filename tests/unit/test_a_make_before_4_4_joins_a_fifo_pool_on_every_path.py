@@ -15,7 +15,10 @@ compiled stand-in prints what the scan decided where make would refuse the word 
 UX-2054: `[4.3]` is upstream's (`MAKE_43`), whose parsed auth stays inheritable. No plain line, before or after a `+`
 one, holds the pair below a `+$(MAKE)`, a `+$(MAKE) -j2`, a remade makefile or a `$(shell)`; a 4.2.1 sub-make whose argv
 is past the read still hands its own `+` child the pair. A stale `5,5` naming a log, or a pipe to one, under a width keeps it; a 4.3
-stand-in reads FD_CLOEXEC on a named 900, never on a named 1."""
+stand-in reads FD_CLOEXEC on a named 900, never on a named 1.
+
+UX-2059: with BGA_TOKEN set, a stale auth naming two write ends of a log pipe ends rc 0, and `5,5` naming a pipe read
+after make (t15) gets every line whole at a peak of 2."""
 
 import os
 import pathlib
@@ -32,7 +35,7 @@ from tests.unit.test_a_fallback_that_cannot_relay_keeps_make_inside_the_pool imp
     needs_no_proc,
     real_make,
 )
-from tests.unit.test_a_make_that_mints_its_own_pool_is_fed_from_ours import gate  # noqa: F401
+from tests.unit.test_a_make_that_mints_its_own_pool_is_fed_from_ours import gate, gate_says_yes  # noqa: F401
 from tools import nix_store_fetch
 from tools.native_trace import prebuilt
 
@@ -404,25 +407,40 @@ def test_no_plain_line_below_a_4_3_or_4_2_1_holds_the_pair(tmp_path, helper, gat
     assert all(h == [] for h in held.values()), f"a plain line holds the pair: {held}"
 
 
-#: how fd 5 reaches make: a log file, or a pipe to one (one end, write-only, R == W: never a pool)
-STALE = {"file": "exec 5>>log.{v}", "pipe": "exec 5> >(cat >>log.{v})"}
+#: how a stale auth's fds reach make: a log file, a pipe to one (one write end, R == W), two write ends of one pipe
+STALE = {
+    "file": ("exec 5>>log.{v}", "5,5"),
+    "pipe": ("exec 5> >(cat >>log.{v})", "5,5"),
+    "two write ends": ("exec 3> >(cat >>log.{v}) 4>&3", "3,4"),
+}
 
 
 @pytest.mark.parametrize("kind", sorted(STALE))
 def test_a_stale_auth_naming_a_log_fd_keeps_it_under_a_width(tmp_path, helper, gate, kind):  # noqa: F811
-    """Breaker P2-1 and verifier HOLD-1: `5,5` naming the caller's log, a file or one pipe end, is never marked."""
-    (tmp_path / "M").write_text("all: ; @echo logged >&5 && echo ok\n")
-    env = dict(_gated(tmp_path, helper, gate), MAKEFLAGS=" --jobserver-auth=5,5")
-    env.pop("BGA_TOKEN")  # the mark is set before the token check; a relay would read the log pipe as a vault
-    rcs = {  # fd 5 opened in make's own shell: this process's 5 may be pytest's
+    """Breaker P2-1, verifier HOLD-1, UX-2059: a stale auth naming the caller's log, a file or pipe write ends, is never
+    marked and never a vault, BGA_TOKEN set."""
+    setup, auth = STALE[kind]
+    (tmp_path / "M").write_text(f"all: ; @echo logged >&{auth[0]} && echo ok\n")
+    env = dict(_gated(tmp_path, helper, gate), MAKEFLAGS=f" --jobserver-auth={auth}")
+    rcs = {  # the fds opened in make's own shell: this process's may be pytest's
         v: subprocess.run(
-            ["bash", "-c", STALE[kind].format(v=v) + '; exec "$@"', "sh", ABSOLUTE[v](), "-s", "-j2", "-f", "M"],
+            [
+                "bash",
+                "-c",
+                setup.format(v=v) + '; exec "$@"',
+                "sh",
+                gate_says_yes(ABSOLUTE[v](), helper, gate, tmp_path),
+                "-s",
+                "-j2",
+                "-f",
+                "M",
+            ],
             cwd=tmp_path,
             env=env,
             capture_output=True,
             text=True,
             timeout=60,
-        )
+        )  # fmt: skip
         for v in sorted(ABSOLUTE)
     }
     assert {v: p.returncode for v, p in rcs.items()} == dict.fromkeys(ABSOLUTE, 0), {
@@ -434,6 +452,29 @@ def test_a_stale_auth_naming_a_log_fd_keeps_it_under_a_width(tmp_path, helper, g
     ):  # the pipe's cat drains after make
         time.sleep(0.05)
     assert [f.read_text() for f in logs] == ["logged\n"] * len(logs)
+
+
+@pytest.mark.parametrize("child", sorted(ABSOLUTE))
+def test_a_stale_auth_naming_a_callers_pipe_is_never_read_as_tokens(tmp_path, helper, gate, child):  # noqa: F811
+    """UX-2059's t15: `5,5` the write end of a pipe read only after make, six 0.2 s jobs under `-j2`, BGA_TOKEN set:
+    every line arrives whole and at most two jobs run at once (main: the bytes come back reversed, six at once)."""
+    jobs, log = [f"t{i}" for i in range(6)], tmp_path / "log"
+    job = f'echo "$$(date +%s.%N) +1" >> {log}; sleep 0.2; echo logged-$@ >&5; echo "$$(date +%s.%N) -1" >> {log}'
+    (tmp_path / "M").write_text(f"J := {' '.join(jobs)}\nall: $(J)\n$(J): ; @{job}\n")
+    env = dict(_gated(tmp_path, helper, gate), MAKEFLAGS=" --jobserver-auth=5,5")
+    r, w = os.pipe()
+    try:
+        cmd = ["bash", "-c", f'exec 5>&{w} {w}>&-; exec "$@"', "sh", gate_says_yes(ABSOLUTE[child](), helper, gate,
+               tmp_path), "-s", "-j2", "-f", "M"]  # fmt: skip
+        proc = subprocess.run(cmd, cwd=tmp_path, env=env, pass_fds=(w,), capture_output=True, text=True, timeout=60)
+        os.close(w)
+        lines = os.read(r, 65536).decode().split("\n")
+    finally:
+        os.close(r)
+    peak, widths, running = jobserver_peak.peak(log)
+    assert proc.returncode == 0 and len(widths) == 6 and running == 0, proc.stderr
+    assert sorted(lines) == ["", *(f"logged-{j}" for j in jobs)], lines
+    assert peak <= 2, f"{peak} jobs at once under -j2: {proc.stderr}"
 
 
 @pytest.mark.parametrize("n, want", [(900, 1), (1, 0)])

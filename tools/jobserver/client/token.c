@@ -45,6 +45,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "trust.h"
+
 /* glibc 2.17 (manylinux2014) has both; the fallbacks keep an older header building. */
 #ifndef O_CLOEXEC
 #define O_CLOEXEC 02000000
@@ -400,9 +402,9 @@ static int parse_pair(const char *auth, int *r, int *w)
 /* UX-1516: token_check's verdicts by number, as `check` names them; 0 is trusted. */
 static const char *const REFUSAL[] = {"trusted",    "no auth",   "malformed auth", "missing fifo",
                                       "not a fifo", "closed fd", "not a pipe",     "unrelated pipe pair",
-                                      "reopen failed", "auth too long"};
+                                      "reopen failed", "auth too long", "wrong end"};
 enum { TRUSTED, NO_AUTH, MALFORMED, MISSING_FIFO, NOT_FIFO, CLOSED_FD, NOT_PIPE, UNRELATED_PAIR, REOPEN_FAILED,
-       TOO_LONG };
+       TOO_LONG, WRONG_END };
 static int g_auth_long; /* last_auth found a last word of AUTH_MAX bytes or more */
 
 /* UX-1797: a `fifo:/proc/self/fd/N` auth names this process's fd N, so it must be the pipe its relay named. */
@@ -416,7 +418,7 @@ static int relays_pipe(const struct stat *id)
     return strcmp(at + 1, have) == 0;
 }
 
-/* The one trust rule (UX-1452): the auth names one FIFO, both ends of a pair alike; `id` is that FIFO. */
+/* The one trust rule (UX-1452, UX-2059): one FIFO, a pair by trust.h's pair_trusted; `id` is that FIFO. */
 static int token_check(const char *auth, struct stat *id)
 {
     if (strncmp(auth, "fifo:", 5) == 0) {
@@ -436,7 +438,23 @@ static int token_check(const char *auth, struct stat *id)
         return CLOSED_FD;
     if (!S_ISFIFO(id->st_mode) || !S_ISFIFO(ws.st_mode))
         return NOT_PIPE;
-    return same_fifo(id, &ws) ? TRUSTED : UNRELATED_PAIR;
+    if (!pool_same(id, &ws))
+        return UNRELATED_PAIR;
+    return pair_trusted(r, w, id, &ws, fcntl(r, F_GETFL), fcntl(w, F_GETFL)) ? TRUSTED : WRONG_END;
+}
+
+/* UX-2059: `relay --attach`'s pool is make's own, named by the gate from the fd make wrote its seed to: identity alone. */
+static int attach_check(const char *spec, struct stat *id)
+{
+    int r, w;
+    struct stat ws;
+    if (strncmp(spec, "fifo:", 5) == 0)
+        return token_check(spec, id);
+    if (parse_pair(spec, &r, &w))
+        return MALFORMED;
+    if (fstat(r, id) || fstat(w, &ws))
+        return CLOSED_FD;
+    return pool_same(id, &ws) ? TRUSTED : NOT_PIPE;
 }
 
 /* UX-1855: a ledger books only the pool the shim injected, `BST_TRACE_JOBSERVER_POOL=dev:ino`; any other is a copy
@@ -1144,7 +1162,7 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     g_pidns[ns > 0 ? ns : 0] = 0;
 
     struct stat aid, id;
-    if (token_check(spec, &aid) != TRUSTED || (r.own = vault_open(spec, &aid)) < 0) {
+    if (attach_check(spec, &aid) != TRUSTED || (r.own = vault_open(spec, &aid)) < 0) {
         say("bga: %s: cannot attach to %s\n", g_tool, spec);
         return 2;
     }

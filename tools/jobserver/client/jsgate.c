@@ -20,9 +20,12 @@
  * getopt table (bga_make_scan; doubt is a width) gets MAKEFLAGS' `fifo:` auth rewritten in place to `N,N`, N its own
  * O_RDWR description at 900 or above, the one fd whose CLOEXEC is cleared; no FIFO, no fd or no room leaves it, and
  * make stops on `fifo:` as before. No gate fd ever takes a number the auth names: make may close it, or re-exec on it.
- * Noinherit (UX-2054, SV 58232 by hand): then a 4.2-4.3 whose named fds are one FIFO (one O_RDWR fd when they are
- * one number) sets FD_CLOEXEC on each above 2 when it is 4.3 (".EXTRA_PREREQS": its pre_child(1) re-opens them for
- * `+` children) or its argv surely sets a width.
+ * Noinherit (UX-2054, SV 58232 by hand): then a 4.2-4.3 whose named fds pass trust.h's pair_trusted sets FD_CLOEXEC
+ * on each above 2 when it is 4.3 (".EXTRA_PREREQS": its pre_child(1) re-opens them for `+` children) or its argv
+ * surely sets a width.
+ * Trust (UX-2059): an inherited `R,W` is a pool only by pair_trusted (R reads, W writes, R == W only O_RDWR), here,
+ * in reopen() and in token_check alike. A GNU make whose fd 0 is closed, and named by no auth, gets /dev/null there,
+ * O_CLOEXEC, first: its own pool then lands above stdio, where the stdin it hands a second child cannot replace it.
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
  * Name (UX-1856): the relay alone gets BGA_JSGATE_MAKE=pid:start:t[:r,w], this image as the hook's START binds it.
  * Probe (UX-1859): `make --bga-jsgate-probe` under BGA_JSGATE_PROBE=fd:ppid writes `g` (gated GNU make) or `n`, exits. */
@@ -45,6 +48,8 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "trust.h"
 
 #ifndef SYS_close_range
 #define SYS_close_range 436
@@ -133,6 +138,62 @@ static int fd_word(const char *s, const char *end)
     return (int)v;
 }
 
+/* sscanf's %d on [s, end): blanks and a sign skipped, then digits; 1 when it reads 0. */
+static int zero_at(const char *s, const char *end)
+{
+    while (s < end && (*s == ' ' || *s == '\t' || *s == '\\'))
+        s++;
+    if (s < end && (*s == '+' || *s == '-'))
+        s++;
+    const char *digits = s;
+    long v = 0;
+    while (s < end && *s >= '0' && *s <= '9' && v < 10)
+        v = v * 10 + (*s++ - '0');
+    return s > digits && v == 0;
+}
+
+/* 1 when the auth value [s, end) names fd 0 as R or W, as make's "%d,%d" reads it. */
+static int auth_fd0(const char *s, const char *end)
+{
+    const char *comma = memchr(s, ',', (size_t)(end - s));
+    return zero_at(s, comma ? comma : end) || (comma && zero_at(comma + 1, end));
+}
+
+/* `--NAME[=V]` is an auth when NAME is a getopt prefix of either name past `--jobs`, any version's: an ambiguous one
+ * too, so the filler errs off, as on main. 1 when its V names fd 0; *next when V is the next word. */
+static int auth_word(const char *w, const char *end, int *next)
+{
+    const char *eq = memchr(w, '=', (size_t)(end - w));
+    size_t n = (size_t)((eq ? eq : end) - w);
+    if (n < 7 || !((n <= 16 && !strncmp(w, "--jobserver-auth", n)) || (n <= 15 && !strncmp(w, "--jobserver-fds", n))))
+        return 0;
+    *next = !eq;
+    return eq && auth_fd0(eq + 1, end);
+}
+
+/* 1 when any auth make may read - MAKEFLAGS, GNUMAKEFLAGS, argv - names fd 0: make reads EOF there forever. */
+static int names_fd0(char **argv)
+{
+    static const char *const VARS[] = {"MAKEFLAGS", "GNUMAKEFLAGS"};
+    int next = 0;
+    for (int i = 0; i < 2; i++, next = 0)
+        for (const char *flags = getenv(VARS[i]); flags && *flags;) {
+            while (*flags == ' ' || *flags == '\t' || *flags == '\n')
+                flags++;
+            const char *word = flags;
+            while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
+                flags++;
+            if (next ? (next = 0, auth_fd0(word, flags)) : auth_word(word, flags, &next))
+                return 1;
+        }
+    for (int i = 1; argv && argv[i]; i++) {
+        const char *end = argv[i] + strlen(argv[i]);
+        if (next ? (next = 0, auth_fd0(argv[i], end)) : auth_word(argv[i], end, &next))
+            return 1;
+    }
+    return 0;
+}
+
 static int g_named[2] = {-1, -1}; /* the fds MAKEFLAGS' auth names: make may close them, so the gate never lands there */
 static dev_t g_adev; /* the inherited auth's FIFO, known before g_par is */
 static ino_t g_aino;
@@ -206,7 +267,7 @@ static int high(int fd)
     return hi;
 }
 
-/* token.c's trust rule: one FIFO, both ends of a pair alike; reopened through the path, never make's description. */
+/* token.c's trust rule (trust.h's pair_trusted); reopened through the path, never make's description. */
 static int reopen(const char *auth)
 {
     char path[AUTH_MAX + 16];
@@ -215,8 +276,8 @@ static int reopen(const char *auth)
     int r = comma ? fd_word(auth, comma) : -1, w = comma ? fd_word(comma + 1, comma + strlen(comma)) : -1;
     if (!strncmp(auth, "fifo:", 5))
         snprintf(path, sizeof path, "%s", auth + 5);
-    else if (r >= 0 && w >= 0 && !fstat(r, &a) && !fstat(w, &b) && S_ISFIFO(a.st_mode) && a.st_dev == b.st_dev &&
-             a.st_ino == b.st_ino)
+    else if (r >= 0 && w >= 0 && !fstat(r, &a) && !fstat(w, &b) &&
+             pair_trusted(r, w, &a, &b, fcntl(r, F_GETFL), fcntl(w, F_GETFL)))
         snprintf(path, sizeof path, "/proc/self/fd/%d", r);
     else
         return -1;
@@ -464,7 +525,7 @@ static void stamp(void)
     errno = saved;
 }
 
-static void jsgate_body(int argc);
+static void jsgate_body(int argc, char **argv);
 
 /* UX-1859: the prober's own child, by ppid, argv and a write-only FIFO, gets `g` when this image is a gated GNU make. */
 static void probe(int argc, char **argv, const char *var)
@@ -491,12 +552,12 @@ __attribute__((constructor)) static void jsgate_init(int argc, char **argv, char
         snprintf(mine, sizeof mine, "%s", var);
         unsetenv("BGA_JSGATE_PROBE");
     }
-    jsgate_body(argc);
+    jsgate_body(argc, argv);
     if (*mine)
         probe(argc, argv, mine);
 }
 
-static void jsgate_body(int argc)
+static void jsgate_body(int argc, char **argv)
 {
     char auth[AUTH_MAX];
     const char *name = program_invocation_short_name, *token = getenv("BGA_TOKEN");
@@ -505,6 +566,14 @@ static void jsgate_body(int argc)
     resolve();
     if (!name || (strcmp(name, "make") && strcmp(name, "gmake")))
         return;
+    /* a closed fd 0 takes GNU make's own pool, which its children's stdin replaces; they still see it closed. An auth
+     * naming fd 0 keeps it closed: make's FD_OK must fail there, not read /dev/null's EOF. */
+    if (fcntl(0, F_GETFD) < 0 && !names_fd0(argv) &&
+        (dl_iterate_phdr(image_scan, &image), (image & 3) == 3)) {
+        int null = (int)syscall(SYS_openat, AT_FDCWD, "/dev/null", O_RDONLY | O_CLOEXEC);
+        if (null > 0)
+            r_close(null);
+    }
     const char *last = last_auth(getenv("MAKEFLAGS"), auth);
     /* only an image that is GNU make 4.2-4.3 by its own strings: anything else may never parse the pair */
     if (last && !strncmp(auth, "fifo:", 5) && (dl_iterate_phdr(image_scan, &image), (image & 7) == 3) &&
@@ -520,8 +589,8 @@ static void jsgate_body(int argc)
     /* SV 58232 by hand: 4.3 re-opens a named fd for `+` children alone; under a width no make reads it */
     if (g_named[0] >= 0 && g_named[1] >= 0 && (image & 7) == 3 &&
         ((image & 8) || (width < 0 ? (width = may_set_width(argc)) : width) == 1) && !fstat(g_named[0], &a) &&
-        !fstat(g_named[1], &b) && S_ISFIFO(a.st_mode) && a.st_dev == b.st_dev && a.st_ino == b.st_ino &&
-        (g_named[0] != g_named[1] || (fcntl(g_named[0], F_GETFL) & O_ACCMODE) == O_RDWR)) /* one pipe end never is */
+        !fstat(g_named[1], &b) &&
+        pair_trusted(g_named[0], g_named[1], &a, &b, fcntl(g_named[0], F_GETFL), fcntl(g_named[1], F_GETFL)))
         for (int i = 0; i < 2; i++)
             if (g_named[i] > 2)
                 fcntl(g_named[i], F_SETFD, FD_CLOEXEC);

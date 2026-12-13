@@ -1,7 +1,7 @@
 """UX-1854: a make that mints its own pool is fed from ours.
 
 `jsgate.so` (this tree's, built by `prebuilt.jsgate_argv`) is preloaded into 4.2.1, 4.3 and 4.4.1 (pins staged
-on first use; /usr/bin/make is 4.3). An outer make -j4 of the same version mints the pool of 4 and runs one `+`
+on first use, 4.3 upstream's `MAKE_43`). An outer make -j4 of the same version mints the pool of 4 and runs one `+`
 recipe: an inner make forcing -j8 by one spelling of design §1, 12 jobs of 0.4 s, each logging its start and end.
 Gated, the inner make peaks at 4 (and above 1) where plain peaks 8; rc and the jobs run are plain's; neither make
 prints an `INTERNAL` line, so the inner make counted its seed home and the outer every token. A serial recursion
@@ -12,7 +12,9 @@ for make holds the seed rules (a return needs a read in this process, `__read_ch
 make is left alone; a closed pipe's number is not the pool), and recipes and the relay hold only their own fds.
 A 4.4.1 make a SIGINT or SIGHUP kills refills nothing its orphaned sub-make reads (4.3 the control), and a soft
 fd limit of 512 still gates. Under `BST_TRACE_JOBSERVER_SUBPOOL=off` the gate feeds nothing: the forced -j8
-mints a pool of its own beside ours, as plain (UX-1856, Codex on #417).
+mints a pool of its own beside ours, as plain (UX-1856, Codex on #417). UX-2059: a gated wrapped -j8 peaks at its
+pool's 4 on 4.2.1, 4.3 and 4.4.1, and so do two `+` sub-makes under a top whose stdin is closed; each cell first has
+`bga-token gate` answer yes, and counts the wrapper's gate verdicts. An auth naming a closed fd 0 keeps it closed.
 """
 
 import array
@@ -69,6 +71,21 @@ def gate(tmp_path_factory):
     built = subprocess.run(prebuilt.jsgate_argv(cc, str(out)), capture_output=True, text=True)
     assert built.returncode == 0, built.stderr
     return str(out)
+
+
+def gate_says_yes(make, helper, gate, scratch):
+    """`make`, once `bga-token gate make -- MAKE` answers yes under `gate` and a FIFO pool: a gated cell never reads the
+    relay instead (UX-2059: the verb takes only a preload named `/jsgate.so`)."""
+    fifo = pathlib.Path(scratch) / "gate-probe-pool"
+    if not fifo.exists():
+        os.mkfifo(fifo)
+    env = dict(
+        jobserver_peak.clean_env([]), LD_PRELOAD=gate, BGA_TOKEN=helper, MAKEFLAGS=f" --jobserver-auth=fifo:{fifo}"
+    )
+    env.pop("BST_TRACE_JSGATE", None)
+    done = subprocess.run([helper, "gate", "make", "--", str(make)], env=env, capture_output=True, timeout=30)
+    assert done.returncode == 0, f"`bga-token gate` says no for {make} under {gate}: the cell would read the relay"
+    return str(make)
 
 
 @pytest.fixture(scope="module")
@@ -265,8 +282,10 @@ if mode == "held":
     time.sleep(1.5)
 if mode == "no attach":
     real[real.index("--attach") + 1] = "fifo:/nonexistent"
-if mode in ("vault", "done"):
-    os.environ["MAKEFLAGS"] = " --jobserver-auth=" + (pool if mode == "vault" else f"{{done}},{{done}}")
+if mode in ("vault", "done"):  # a trusted vault (UX-2059: one O_RDWR fd) on the pool's or done's pipe
+    same = os.open(f"/proc/self/fd/{{int(pool.split(',')[0]) if mode == 'vault' else done}}", os.O_RDWR)
+    os.set_inheritable(same, True)
+    os.environ["MAKEFLAGS"] = f" --jobserver-auth={{same}},{{same}}"
 if mode in ("held", "no attach", "vault", "done"):
     os.execv(helper, real)
 if mode in ("late r", "stop after r"):
@@ -931,3 +950,121 @@ def test_a_make_whose_pool_is_on_fd_2_gets_no_diagnostic_as_tokens(tmp_path, mak
     whole = (0, 9, 1, 2) if relay == "killed" else (0, 12, 1, 3)
     assert (rc, ran, peak, back) == whole and worst <= 4, f"{relay}: {cell}"
     assert bool(killed) == (relay == "killed"), f"{relay}: SIGKILLed {killed}"
+
+
+def _counted(tmp_path, helper):
+    """A BGA_TOKEN that logs each `gate` verdict the wrapper gets, then is the helper: (its path, the log)."""
+    log, path = tmp_path / "verdicts", tmp_path / "bga-token"
+    path.write_text(
+        f'#!/bin/sh\n[ "$1" = gate ] || exec "{helper}" "$@"\n"{helper}" "$@"; rc=$?\necho "gate $rc" >> "{log}"\n'
+        "exit $rc\n"
+    )
+    path.chmod(0o755)
+    return str(path), log
+
+
+def _wrapped(tmp_path, make_dir, helper, gate, top, argv, close_stdin=False):
+    """Wrapped `make ARGV` (wrappers first on PATH) of makefile `top` under a FIFO pool of 4, gated:
+    (rc, peak, jobs run, seconds, gate verdicts, vault bytes back, stderr)."""
+    gate_says_yes(make_dir / "make", helper, gate, tmp_path)
+    token, verdicts = _counted(tmp_path, helper)
+    os.mkfifo(tmp_path / "vault")
+    vault = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
+    os.write(vault, b"+++")
+    env = _env(make_dir, token, gate, f" --jobserver-auth=fifo:{tmp_path / 'vault'}")
+    env["PATH"] = f"{jobserver_peak.WRAPPERS}:{env['PATH']}"
+    start = time.monotonic()
+    try:
+        proc = subprocess.run(
+            ["make", "-f", top, *argv], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120,
+            preexec_fn=(lambda: os.close(0)) if close_stdin else None,
+        )  # fmt: skip
+        seconds = time.monotonic() - start
+        back = os.read(vault, 64)
+    finally:
+        os.close(vault)
+    peak, ran, running = _peak(tmp_path / "jobs.log")
+    assert running == 0, f"a job started and never ended: {proc.stderr}"
+    said = verdicts.read_text().split("\n")[:-1] if verdicts.exists() else []
+    return proc.returncode, peak, ran, seconds, said, back, proc.stderr
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+def test_a_gated_wrapped_make_keeps_its_pools_width(tmp_path, makes, helper, gate, version):
+    """UX-2059 H1: the gate's own `relay --attach` names make's pool by its write end; the attach must take it."""
+    _jobs(tmp_path / "in.mk", 12, f"LOG := {tmp_path / 'jobs.log'}\n")
+    rc, peak, ran, seconds, said, back, err = _wrapped(tmp_path, makes(version), helper, gate, "in.mk", ["-j8"])
+    assert (rc, ran, said, back, peak) == (0, 12, ["gate 0"], b"+++", 4), (peak, said, err)
+    assert seconds < 2.5 and "cannot attach" not in err, (seconds, err)
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+def test_a_gated_make_with_stdin_closed_keeps_its_pools_width(tmp_path, makes, helper, gate, version):
+    """UX-2059: stdin closed, make's own pool would take fd 0, which the stdin it hands its second `+` child replaces;
+    two `+` lines of 6 jobs each under a wrapped -j8 stay inside the pool of 4, each make gated."""
+    _jobs(tmp_path / "in.mk", 6, f"LOG := {tmp_path / 'jobs.log'}\n")
+    (tmp_path / "o.mk").write_text("all: s0 s1\ns0 s1: ; +@make --no-print-directory -f in.mk -j8\n.PHONY: all s0 s1\n")
+    got = _wrapped(tmp_path, makes(version), helper, gate, "o.mk", ["-j8"], close_stdin=True)
+    rc, peak, ran, _, said, back, err = got
+    assert (rc, ran, said, back, peak <= 4) == (0, 12, ["gate 0"] * 3, b"+++", True), (peak, said, err)
+
+
+@pytest.mark.parametrize("reader", ["a cat named make", "a recipe under GNU make"])
+def test_a_closed_stdin_stays_closed_for_whatever_reads_it(tmp_path, makes, helper, gate, reader):
+    """UX-2059: the gate's /dev/null on a closed fd 0 is GNU make's alone, by its image, and never inherited."""
+    if reader == "a cat named make":
+        shutil.copy("/bin/cat", tmp_path / "make")
+        cmd = [str(tmp_path / "make")]
+    else:
+        (tmp_path / "M").write_text("all: ; @cat\n")
+        cmd = [gate_says_yes(makes("4.3") / "make", helper, gate, tmp_path), "-s", "-f", "M"]
+    os.mkfifo(tmp_path / "vault")
+    env = _env(tmp_path, helper, gate, f" --jobserver-auth=fifo:{tmp_path / 'vault'}")
+    proc = subprocess.run(
+        cmd, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60, preexec_fn=lambda: os.close(0)
+    )
+    assert proc.returncode != 0 and "Bad file descriptor" in proc.stderr, (proc.returncode, proc.stderr)
+
+
+#: UX-2059 F3: how an auth naming fd 0 reaches make, as (MAKEFLAGS, GNUMAKEFLAGS, argv), `{a}` the auth; each one
+#: the makes listed read (4.2.1 has no `--jobserver-fds`).
+FD0_SPELLINGS = {
+    "MAKEFLAGS =": (" -j --jobserver-auth={a}", None, []),
+    "argv =": (" -j", None, ["--jobserver-auth={a}"]),
+    "MAKEFLAGS separate word": (" -j --jobserver-auth {a}", None, []),
+    "abbreviated in MAKEFLAGS": (" -j --jobserver-a={a}", None, []),
+    "abbreviated in argv": (" -j", None, ["--jobserver-a={a}"]),
+    "+0": (" -j --jobserver-auth=+{a}", None, []),
+    "GNUMAKEFLAGS": (None, " -j --jobserver-auth={a}", []),
+    "fds separate word": (" -j --jobserver-fds {a}", None, []),
+}
+FD0_CELLS = [(s, v) for s in FD0_SPELLINGS for v in ("4.2.1", "4.3") if not (v == "4.2.1" and "fds" in s)]
+
+
+@pytest.mark.parametrize("auth", ["0,3", "0,0"])
+@pytest.mark.parametrize("spelling, version", FD0_CELLS)
+def test_an_auth_naming_a_closed_fd_0_keeps_it_closed(tmp_path, makes, helper, gate, spelling, version, auth):
+    """UX-2059 verifier F3: an auth naming fd 0, however make reads it, with stdin closed gets no /dev/null there, so
+    make's FD_OK fails and it warns and runs -j1 rather than spinning on EOF (1.5 s CPU, no warning, with the filler)."""
+    make = gate_says_yes(makes(version) / "make", helper, gate, tmp_path)
+    flags, gnu, argv = FD0_SPELLINGS[spelling]
+    (tmp_path / "M").write_text("J := a b c d\nall: $(J)\n$(J): ; @sleep 0.5\n")
+    env = _env(tmp_path, helper, gate, flags and flags.format(a=auth))
+    env.pop("BGA_TOKEN")
+    if gnu:
+        env["GNUMAKEFLAGS"] = gnu.format(a=auth)
+    r, w = os.pipe()
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    try:
+        proc = subprocess.run(
+            ["bash", "-c", f'exec 3>&{w} {w}>&-; exec "$@"', "sh", make, "-s", "-f", "M", *(x.format(a=auth) for x in argv)],
+            cwd=tmp_path, env=env, pass_fds=(w,), capture_output=True, text=True, timeout=60,
+            preexec_fn=lambda: os.close(0),
+        )  # fmt: skip
+    finally:
+        os.close(r)
+        os.close(w)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+    assert cpu < 0.5, f"{cpu:.2f} s CPU: make spun on fd 0's EOF\n{proc.stderr}"
+    assert proc.returncode == 0 and "jobserver unavailable" in proc.stderr, proc.stderr

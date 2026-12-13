@@ -216,3 +216,10 @@ own pool replaces it; the named cells carry the claim and the walk checks that n
 - Undeclared files touched: conftest, the WIDE list in test_the_loop_stays_fast.py, the protocol doc and the jobserver
   guide.
 - The no-/proc cells run gateless, because the gate verb answers no without /proc.
+- With `BST_TRACE_JOBSERVER_SUBPOOL=off`, no /proc and a write-only pipe on fd 700, head and base both give rc 2
+  ("read jobs pipe: Bad file descriptor"). Reported residue: off exits before the trust rewrite, and no guard sets
+  `BST_TRACE_*`. The off path is unchanged.
+- The Acceptance Test names brk402b's cell, which is not in the repo. The descriptor guard file stands in for it:
+  `test_a_refused_descriptor_with_no_proc_is_never_read_as_tokens` (file, empty, null, socket, wpipe, rpipe x 4.2.1,
+  4.4.1 x no -j, -j8: rc 0, peak 3, 36 of 36), `test_a_make_with_no_j_below_a_refused_descriptor_runs_one_job_at_a_time`
+  and `test_the_shims_own_fifo_with_no_proc_is_still_a_pool` (the drop-the-check mutation reads peak 36 / 24).

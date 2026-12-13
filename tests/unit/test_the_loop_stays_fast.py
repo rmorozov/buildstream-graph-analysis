@@ -359,6 +359,9 @@ class TestTheSelectorStillSelects:
         # `test_a_tree_of_bundles_is_a_store.py` and `UX-1066`'s
         # `test_a_raw_log_travels_tokenized.py` tip it.
         "bga/bundle.py",
+        # `UX-2012`: 54, one over `HANDFUL` (53 without the guard). Wide by **name**: the descriptor guard stages the
+        # pinned make-4.2 through `nix_store_fetch.PINS`, the only place that store path is pinned.
+        "tools/nix_store_fetch.py",
     }
 
     def test_a_one_module_change_selects_a_handful_not_the_suite(self):

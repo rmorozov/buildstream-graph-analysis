@@ -547,6 +547,16 @@ KNOWN_SKIP_REASONS = {
         "the UX-1162 utilisation-strip clause, read on the two-plane page only",
         2,
     ),
+    # `UX-1927`: the fork-count cells read `strace`; 6 on a machine with none.
+    "no working strace: the fork count cannot be read": (
+        "the fork-count cells of the blank-set guard, on a machine with no ptrace",
+        6,
+    ),
+    # `UX-2012`: the no-/proc cells run under `unshare -m` with a tmpfs over /proc; 148 on a machine with none.
+    "no private mount namespace for the descriptor guard's no-/proc cells (unshare -m, a tmpfs over /proc)": (
+        "the no-/proc cells of the descriptor guard, where a mount namespace cannot be made",
+        148,
+    ),
 }
 
 # One file going quiet is what this exists to catch, and it is also the

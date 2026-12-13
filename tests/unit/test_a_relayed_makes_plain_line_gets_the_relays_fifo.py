@@ -301,7 +301,8 @@ def _no_proc(tmp_path):
 
 @pytest.mark.parametrize("fd_n", ["inherited, no /proc", "closed"])
 def test_a_nested_make_whose_proc_fd_auth_names_nothing_stays_inside_the_pool(tmp_path, helper, make44, fd_n):  # noqa: F811
-    """brk402: `fifo:/proc/self/fd/N` that does not resolve is the pair N,N and make's -j8 goes; closed N runs -j1."""
+    """brk402: `fifo:/proc/self/fd/N` that does not resolve is the pair N,N and make's -j8 goes; a closed N is `-2,-2`
+    with make's own -j8 kept (UX-2012), the pool untouched."""
     work, fd, env, fds, tmp = _setup(tmp_path, helper, make44)
     if fd_n == "closed":
         run = f"{sys.executable} -c 'import os, sys; os.close(700); os.execvp(sys.argv[1], sys.argv[1:])' make "
@@ -315,10 +316,12 @@ def test_a_nested_make_whose_proc_fd_auth_names_nothing_stays_inside_the_pool(tm
     assert proc.returncode == 0, proc.stderr
     peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
     assert running == 0 and len(widths) == 12, proc.stderr
-    assert peak <= POOL, f"{peak} at once under a pool of {POOL}: {proc.stderr}"
-    assert sorted(vault) == sorted(ceiling.SEED), vault
     if fd_n != "closed":
+        assert peak <= POOL, f"{peak} at once under a pool of {POOL}: {proc.stderr}"
         assert "using -j1" not in proc.stderr, f"an inherited N not joined as N,N: {proc.stderr}"
+    else:
+        assert peak > POOL, f"a closed N must keep make's own -j8, not cap it: peak {peak}"
+    assert sorted(vault) == sorted(ceiling.SEED), vault
 
 
 @pytest.mark.parametrize("plus", ["+", ""])

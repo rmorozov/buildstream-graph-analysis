@@ -1,8 +1,8 @@
 # UX-1927: the fifo-pair rewrite forks once per wrapped make to build its blank set
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker brk398b on #398 `33722626` (2026-12-06, L1); filed 2026-12-08 from the backlog overview | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker brk398b on #398 `33722626` (2026-12-06, L1); filed 2026-12-08 from the backlog overview | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_wrapped_make_forks_once_for_its_blank_set.py, tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py
 
 ## Motivation
 
@@ -109,4 +109,71 @@ Breaker design pass 3 (base 791b852ab, laneE/fix5; breakE/NOTES3.txt):
 - **Forks and unset.** fix6 = fix5: 10 clones with MAKEFLAGS empty (main 11, make's own included), 14 with a fifo
   auth, as main. MAKEFLAGS unset gives rc 0 on dash and bash, -j8 peak 8 and no -j peak 1; main dies before make.
 
-## Outcome
+Breaker design pass 4 (base 0a1d5cd92, laneE/fix6; breakE/NOTES4.txt):
+
+- **Split.** fix6's bga_mf_split against main's formula: the same head and tail, except that a tab or newline before
+  `--` becomes a space (the Decision says tab; the newline is the same cell). **Answer:** held by the 21-value
+  guard; make reads a tab and a space alike.
+- **Scale.** 4000 words, refused with a tail: 0.19 s on dash and 0.75 s on bash (main 0.05 and 0.17); the fifo->pair
+  path on 4.3: 0.03 and 0.10 s. **Answer:** the residual named in pass 2 (each head word's strip copies the rest);
+  the guard bounds the ratio at 8, not the cost.
+- **Forks.** Re-exec (a self-remaking makefile, gated, stdin closed): main = fix6, rc 0, peak 4, 8/8 on 4.2.1, 4.3
+  and 4.4.1. No new finding for this row.
+
+## Outcome (round 219, 2026-12-13) — 🟢 Done
+
+**Premise:** held. Container, 4 cores, Python 3.13.18, dash 0.5.12, bash, /usr/bin/make 4.3 and the staged 4.2.1, 4.3 and
+4.4.1 shims; base `2b044134f`. The wrapper's own pid is traced (`strace -f -e trace=clone,clone3,fork,vfork,execve`).
+
+### The gap, measured
+
+```text
+# the new files against the base wrapper
+python3 -m pytest -p no:xdist tests/unit/test_a_wrapped_make_forks_once_for_its_blank_set.py \
+  tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py -k "forks_five or unset or makeflags_head"
+14 failed, 58 deselected
+  assert 6 == 5                        # make -j4, MAKEFLAGS empty, dash and bash
+  MAKEFLAGS: parameter not set (dash)  # env -u MAKEFLAGS: rc 2 with -j8 and with no -j; bash: unbound variable, rc 1
+  ratio, 1000 -> 4000 head words, 3 runs averaged, a fifo auth on a stub make before 4.4 and a refused one:
+  dash  fifo pair 12.2   with tail 10.4   refused 11.5   with tail 11.7
+  bash  fifo pair 14.6   with tail 14.7   refused 10.7   with tail 10.8
+```
+
+Every wrapped make forked once to build the blank set before its fifo check, and every fifo auth then split MAKEFLAGS
+with one `${m#"$head"}` over the whole head: quadratic, 4000 words at 0.28 s on dash and 1.27 s on bash.
+
+### After
+
+```text
+python3 -m pytest -n 2 tests/unit/test_a_wrapped_make_forks_once_for_its_blank_set.py \
+  tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py -k "forks or unset or makeflags_head or split"
+60 passed, 12 deselected
+forks before make's execve: 5 and 5 (dash, bash), MAKEFLAGS empty; fifo auth 4.3: 9, 4.4.1: 7 (as base)
+ratio: dash 1.9 3.6 1.1 4.1; bash 2.5 6.0 1.3 6.9      # the same four cells, bound 8
+the split against base's formula: SAME on 20 of 21 values x dash and bash; a tab before `--` reads a space
+tests/unit wrapper batch (41 files naming the wrappers), -n 3: 1726 passed in 403.63s
+make lint: rc 0
+```
+
+The wrapper makes the blank set once per process (`bga_blanks`) and returns from `bga_fifo_pair` before building
+anything when no `--jobserver-auth=fifo:` word is in MAKEFLAGS; `: "${MAKEFLAGS:=}"` lets an unset MAKEFLAGS through
+`set -u`; `bga_mf_split` strips head words in turn and rebuilds the tail as ` --` plus the rest.
+
+### Mutations verified red and reverted (6)
+
+| # | mutation (`_common.sh`) | reddened |
+|---|---|---|
+| A1 | restore `bga_bl="$(printf ' \t\nx')"` before the fifo check | 6: `forks_five_times` x2, `fifo_auth_forks_as_it_did` x4 |
+| A2 | remove `: "${MAKEFLAGS:=}"` | 4: `unset_makeflags` (-j8, no -j) x dash, bash |
+| A3 | `bga_tl=${bga_m#"$bga_hd"}` for the loop (the `--` branch) | 4: the two `with a tail` kinds x dash, bash |
+| A4 | the same in the `*)` branch (no `--`) | 4: `fifo pair` and `refused auth` x dash, bash |
+| A5 | drop `local LC_ALL=C` | 2: bash `fifo pair with a tail`, `refused auth with a tail` |
+| A6 | drop ` --${bga_tl#*[$bga_bl]--}` (the tail keeps every blank) | 6: `two blanks before`, `three blanks`, `tab before` x dash, bash |
+
+Every mutation reverted from the scratch copy (`cmp` clean); 60 passed. A strace line pads a short pid: a first draft
+read `clone(` after one space and counted 0 under load, so the cell strips the padding (a guard that passed alone and
+failed with a second suite running). No guard of mine failed to discriminate.
+
+### Deviation from the Required Fix
+
+Left for the orchestrator's close.

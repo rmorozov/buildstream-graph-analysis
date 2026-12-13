@@ -49,7 +49,7 @@ Question:  none until a report-only route is shaped
 
 - A recipe that scrubs the environment (`env -i make -j8`): no marker survives; the classifier names the make.
 - Ninja, cmake and the other wrapped tools below a stripped MAKEFLAGS (`bga_run_wrapped`).
-- Rejoining the pool instead of -j1.
+- Rejoining the pool instead of -j1: declined, a recipe that strips MAKEFLAGS has opted out of the pool and a rejoin overrides it.
 
 ## Acceptance Test
 

@@ -582,3 +582,22 @@ comparison.
 | mutation | reddened | run |
 |---|---|---|
 | `_emitted`'s `or 0` removed | `test_an_interrupted_capture_with_no_end_records_reports_no_sandbox_row`, the TypeError | 1 failed, 69 passed |
+
+**A peak raised at a job's settling listed the makes alive then, not at the peak: fixed.** With `slack=1.0` a pending
+job settles later than it ran, and `_seen` snapshotted the makes at the settlement. Each `_Level` now takes `_snap()`
+whenever it raises a segment's stored value (or the peak) at the commit, keeps it on the segment, and a settling
+carries it with the value into the previous segment or the peak; `_Total` and `_Residual` differ only in `_snap`.
+`3098c5c0c` has no ceiling path and no witness: no row there lists candidates.
+
+| make A: 5 jobs at 1 s, four end at 3 s, A at 3.5 s; make B at 4-6 s; last job ends 5 s; ceiling 4, `slack=1.0` | before | after |
+|---|---|---|
+| sandbox row candidates (total path) | `[31]` (B) | `[30]` (A) |
+| the same beside a named `make -j8` (residual path) | `[31, 70]` | `[30]` |
+
+Cost (the 20000-job `make -j8`, `Fold(ceiling=4, slack=1.0)`): 1.17 s / 3.2 MB before, 1.19 s / 3.2 MB after.
+
+| mutation | reddened | run |
+|---|---|---|
+| snapshot at settlement (`_snap()` for `mark.wit`, both branches) | the new cell, `[total]` and `[residual]` | 2 failed |
+| `_Residual._snap` returns `[]` | `[residual]`, `test_a_named_make_in_another_phase_hides_no_slots` x2 | 3 failed |
+| `_Total._snap` returns `[]` | `[total]`, the UX-1843 tree, 3 framing cells | 5 failed |

@@ -581,6 +581,21 @@ def test_an_interrupted_capture_with_no_end_records_reports_no_sandbox_row(tmp_p
     assert tracer.read_jobserver_escapes(str(log), None, 4) == {}
 
 
+@pytest.mark.parametrize("named", [False, True], ids=["total", "residual"])
+def test_the_candidates_are_the_makes_alive_at_the_peaks_own_instant(named):
+    """Codex on #417: five jobs from A end (four at 3 s, the last at 5 s, after A and with B alive); the peak is at 1 s,
+    a pending job's settling raised it, and B never overlapped it. A named make beside them takes the residual path."""
+    rows = [ROOT, (30, 2, 0.5, 3.5, "make", "5,5@9:100", 0.0)]
+    rows += [(40 + i, 30, 1.0, 3.0 if i < 4 else 5.0, f"cc {i}", "5,5@9:100", 0.0) for i in range(5)]
+    rows += [(31, 2, 4.0, 6.0, "make", "5,5@9:100", 0.0)]
+    rows += [(70, 2, 0.01, 0.09, "make -j8", "5,5@9:100", 0.0), (71, 70, 0.02, 0.08, "cc", "5,5@9:100", 0.0)][
+        : 2 * named
+    ]
+    _, sandbox = _named(rows, slack=1.0)
+    assert sandbox["slots"] == 5, sandbox
+    assert [c["pid"] for c in sandbox["candidates"]] == [30], sandbox["candidates"]
+
+
 def _siblings(count=3, jobs=2, first=20):
     """`count` relays of 2 beside it, each its own make running `jobs` jobs."""
     rows = []

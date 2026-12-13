@@ -20,6 +20,7 @@ import heapq
 import itertools
 import os
 import re
+from typing import Any
 
 #: `ld.so(8)`'s options that take a value: a program run through its loader is the word after them.
 _LOADER_VALUE_OPTIONS = frozenset(
@@ -309,19 +310,19 @@ _LOW = -(1 << 62)  # a segment no instant has been committed into yet
 class _Mark:
     """A pending process's segment: the most at once from its start to the next one's, less the deltas before it."""
 
-    __slots__ = ("stored", "delta", "prev", "next")
+    __slots__ = ("stored", "delta", "prev", "next", "wit")
     prev: "_Mark | None"
     next: "_Mark | None"
 
     def __init__(self, prev):
-        self.stored, self.delta, self.prev, self.next = _LOW, 0, prev, None
+        self.stored, self.delta, self.prev, self.next, self.wit = _LOW, 0, prev, None, ()
 
 
 class _Level:
     """Jobs (or leaves) at once under one process: the live level and its peak; a pending process's +1 from its start
     to its settling lands, if it settles alive, on its own segment and every later one (a suffix add)."""
 
-    __slots__ = ("level", "peak", "total", "head", "tail", "dirty")
+    __slots__ = ("level", "peak", "total", "head", "tail", "dirty", "witness")
     head: "_Mark | None"
     tail: "_Mark | None"
 
@@ -329,14 +330,20 @@ class _Level:
         self.level = self.peak = self.total = 0
         self.head = self.tail = None
         self.dirty = False
+        self.witness: Any = ()  # `_snap` read at the peak's own instant, kept with its segment
+
+    def _snap(self) -> Any:
+        return ()
 
     def commit(self):
         """The level at the end of one instant (frozen's edges sort each instant's ends before its starts)."""
         self.dirty = False
-        if self.tail is None:
-            self.peak = max(self.peak, self.level)
-        else:
-            self.tail.stored = max(self.tail.stored, self.level - self.total)
+        tail, level = self.tail, self.level
+        if tail is None:
+            if level > self.peak:
+                self.peak, self.witness = level, self._snap()
+        elif level - self.total > tail.stored:
+            tail.stored, tail.wit = level - self.total, self._snap()
 
     def mark(self):
         mark = _Mark(self.tail)
@@ -353,10 +360,12 @@ class _Level:
             self.total += 1
         value = mark.stored + mark.delta
         if mark.prev is None:
-            self.peak = max(self.peak, value)
+            if value > self.peak:
+                self.peak, self.witness = value, mark.wit
             self.head = mark.next
         else:
-            mark.prev.stored = max(mark.prev.stored, value)
+            if value > mark.prev.stored:
+                mark.prev.stored, mark.prev.wit = value, mark.wit
             mark.prev.next = mark.next
         if mark.next is None:
             self.total -= mark.delta
@@ -375,28 +384,23 @@ class _Level:
 class _Total(_Level):
     """UX-1859: a sandbox's job slots at once, over every driver in it; a new peak keeps the makes alive then."""
 
-    __slots__ = ("box", "witness")
+    __slots__ = ("box",)
 
     def __init__(self, box):
         super().__init__()
-        self.box, self.witness = box, []
+        self.box = box
 
-    def _seen(self, before):
-        if self.peak > before:
-            live = {(p["pid"], " ".join(p["argv"])[:120]) for p in (self.box.makes or {}).values()}
-            self.witness = sorted(live)[:CANDIDATES]
+    def _snap(self):
+        live = {(p["pid"], " ".join(p["argv"])[:120]) for p in (self.box.makes or {}).values()}
+        return sorted(live)[:CANDIDATES]
 
     def commit(self):
-        before = self.peak
         super().commit()
-        self._seen(before)
         if self.box.ops is not None and self.box.ops and self.box.ops[-1] is not _COMMIT:
             self.box.ops.append(_COMMIT)
 
     def settle(self, mark, alive):
-        before = self.peak
         super().settle(mark, alive)
-        self._seen(before)
         if self.box.ops is not None:
             self.box.ops.append((_S, mark, alive))
 
@@ -404,25 +408,14 @@ class _Total(_Level):
 class _Residual(_Level):
     """The sandbox's total replayed without the slots a named process accounts for; a new peak keeps the makes then."""
 
-    __slots__ = ("makes", "witness")
+    __slots__ = ("makes",)
 
     def __init__(self):
         super().__init__()
-        self.makes, self.witness = {}, []
+        self.makes = {}
 
-    def _seen(self, before):
-        if self.peak > before:
-            self.witness = sorted(set(self.makes.values()))[:CANDIDATES]
-
-    def commit(self):
-        before = self.peak
-        super().commit()
-        self._seen(before)
-
-    def settle(self, mark, alive):
-        before = self.peak
-        super().settle(mark, alive)
-        self._seen(before)
+    def _snap(self):
+        return sorted(set(self.makes.values()))[:CANDIDATES]
 
 
 _C, _S, _B, _M, _T = range(5)  # the total's ops a ceiling logs: commit, settle, bump, mark, a make's track

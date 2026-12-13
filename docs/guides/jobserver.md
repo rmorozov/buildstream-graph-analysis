@@ -191,7 +191,7 @@ or a relay that cannot build its pipe (`/proc` unmounted), the `-jN` is dropped 
 the ceiling was not applied (`UX-1560`); `MAKE` is exported so `$(MAKE)` comes back through the wrapper. With no
 `$BGA_TOKEN` a make before 4.4 under a FIFO pool, which cannot read it, still runs `-j1`. An idle relay holds
 at most one token. A `MAKEFLAGS += -jN` inside a Makefile is out of the wrapper's reach; under `--jobserver` the gate
-(`jsgate.so`) feeds the pool make mints from ours, and a make before 4.4 run by absolute path gets the `fifo:` auth as
+(`jsgate.so`) feeds the pool make mints from ours (under every policy but `off`), and a make before 4.4 run by absolute path gets the `fifo:` auth as
 a pair on the same FIFO (`UX-1856`). Still reported: a static or renamed make, a recipe that resets `LD_PRELOAD` (an
 absolute one before 4.4 there still stops with rc 2; `fd:` is the remedy), and a relay killed before its row.
 Under `--jobserver-pool dynamic` `adaptive` borrows only while the controller's gate file is fresh (written

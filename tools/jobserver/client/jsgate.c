@@ -1,8 +1,9 @@
 /* UX-1854: bga-jsgate.so, an LD_PRELOAD that feeds the pool a make mints from the pool it inherited.
  *
  * Identity: it acts only in `make`/`gmake` whose MAKEFLAGS names an auth (the last one before `--`) and whose
- * environment names BGA_TOKEN. That auth is reopened at construction, before main (4.3 closes the inherited fds
- * when it resets), as its own description, O_CLOEXEC, at fd 900 or above.
+ * environment names BGA_TOKEN and no BST_TRACE_JOBSERVER_SUBPOOL=off (its own pool beside ours). That auth is
+ * reopened at construction, before main (4.3 closes the inherited fds when it resets), as its own description,
+ * O_CLOEXEC, at fd 900 or above.
  * Seed: the latest pipe/pipe2, or mkfifo of a GMfifo path, is the candidate pool; its fds are known by inode. Every
  * write(w, "+", 1) to it while make holds no token it read from it is swallowed. A return needs a prior read.
  * Attach: the first swallowed byte double-forks `$BGA_TOKEN relay --attach W,W --ctl C --done D --life L`, its first
@@ -524,7 +525,8 @@ static void jsgate_body(int argc)
         for (int i = 0; i < 2; i++)
             if (g_named[i] > 2)
                 fcntl(g_named[i], F_SETFD, FD_CLOEXEC);
-    if (!token || !*token)
+    const char *policy = getenv("BST_TRACE_JOBSERVER_SUBPOOL"); /* `off`: a make's own -jN mints a pool beside ours */
+    if (!token || !*token || (policy && !strcmp(policy, "off")))
         return;
     g_par = from_mark(); /* make re-exec'd itself: its old auth may name the pool it closed */
     if (g_par < 0 && (!last || (g_par = reopen(auth)) < 0))

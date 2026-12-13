@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🟢 Done | **Depends on:** #380 merged, UX-1853, UX-1854, UX-1855 | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_the_preflight_names_each_pilot_hazard_once.py, tests/unit/test_a_prebuilt_preload_links_no_libc.py (track B; track A adds its own)
+**Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_the_preflight_names_each_pilot_hazard_once.py, tests/unit/test_a_prebuilt_preload_links_no_libc.py (track B; track A adds its own), tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py (Codex on #417)
 
 ## Motivation
 
@@ -597,3 +597,23 @@ which main 3098c5c0c's sources give here too (hook.c's strtol under 2.38+ header
 |---|---|---|
 | `strcspn` call restored in jsgate.c | `test_the_real_preloads_link_only_names_musl_1_1_exports`: `['strcspn'] == []` | 1 failed |
 | `memmem` dropped from `MUSL_SYMBOLS` | the same: `['memmem'] == []` | 1 failed |
+
+## Codex (PR #417), answered
+
+**The gate fed a forced width under `--jobserver-subpool off`: fixed.** The Decision is silent on `off`;
+`jobserver.md`'s table says `off` keeps "a pool of its own beside ours", and `attach_main` read `off` as adaptive.
+`jsgate_body` now arms nothing (no vault reopened, `g_on` 0) when `BST_TRACE_JOBSERVER_SUBPOOL=off`; the pair
+rewrite and the noinherit CLOEXEC still act, since they run before the arm.
+
+| measured (make 4.3, outer `-j2`, inner `-j8`, eight 0.2 s recipes, `off`, best of 3) | plain | preloaded |
+|---|---|---|
+| before | 0.21 s | 0.81 s |
+| after | 0.21 s | 0.21 s |
+
+Guard: `-k subpool_off` (4.2.1, 4.3, 4.4.1, twelve 0.4 s jobs under an outer `-j4`): gated peaks 8, as plain.
+
+| mutation | reddened | run |
+|---|---|---|
+| the `off` test dropped (`0 && policy`) | `gated ... under subpool off peaked at 4`, all three makes | 3 failed |
+| `off` compared as `OFF` | the same | 3 failed |
+| the unfixed jsgate.c (stash) | the same | 3 failed |

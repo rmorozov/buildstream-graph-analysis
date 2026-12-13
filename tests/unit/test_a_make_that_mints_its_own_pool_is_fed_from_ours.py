@@ -11,7 +11,8 @@ mints only on an argv -jN. A relay gone before the stop or inside it still leave
 for make holds the seed rules (a return needs a read in this process, `__read_chk` included; a process not named
 make is left alone; a closed pipe's number is not the pool), and recipes and the relay hold only their own fds.
 A 4.4.1 make a SIGINT or SIGHUP kills refills nothing its orphaned sub-make reads (4.3 the control), and a soft
-fd limit of 512 still gates.
+fd limit of 512 still gates. Under `BST_TRACE_JOBSERVER_SUBPOOL=off` the gate feeds nothing: the forced -j8
+mints a pool of its own beside ours, as plain (UX-1856, Codex on #417).
 """
 
 import array
@@ -173,6 +174,17 @@ def test_a_forced_width_peaks_at_the_pool_and_runs_as_plain(
     g_rc, g_peak, g_ran, g_err = _cell(tmp_path, make_dir, helper, gate, args, top, tail=tail)
     assert 1 < g_peak <= 4, f"gated {version} {cell} peaked at {g_peak} under a pool of 4\n{g_err}"
     assert (g_rc, g_ran) == (rc, ran), g_err
+    _no_internal(err, g_err)
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
+def test_subpool_off_leaves_a_forced_width_its_own_pool(tmp_path, makes, helper, gate, version):
+    make_dir = makes(version)
+    off = {"BST_TRACE_JOBSERVER_SUBPOOL": "off"}
+    rc, peak, ran, err = _cell(tmp_path, make_dir, helper, None, "-j8", "", extra=off)
+    assert (rc, peak, ran) == (0, 8, 12), f"plain {version}: the premise, a pool of 8 minted\n{err}"
+    g_rc, g_peak, g_ran, g_err = _cell(tmp_path, make_dir, helper, gate, "-j8", "", extra=off)
+    assert (g_rc, g_peak, g_ran) == (0, 8, 12), f"gated {version} under subpool off peaked at {g_peak}\n{g_err}"
     _no_internal(err, g_err)
 
 

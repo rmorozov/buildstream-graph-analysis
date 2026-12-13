@@ -1,8 +1,8 @@
 # UX-2012: a regular file on the relayed fd, with no /proc, mints tokens
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker brk402b on #402 `a51d6297` (2026-12-07, failure 3; `/mnt/project-files/steward-breaker-2026-12-04/brk402b/REPORT.md`); filed 2026-12-08 from the backlog overview | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker brk402b on #402 `a51d6297` (2026-12-07, failure 3; `/mnt/project-files/steward-breaker-2026-12-04/brk402b/REPORT.md`); filed 2026-12-08 from the backlog overview | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
 
 ## Motivation
 
@@ -125,4 +125,77 @@ Breaker design pass 3 (base 791b852ab, laneE/fix5; breakE/NOTES3.txt):
   0.020 / 0.050. Residual: each head word's strip copies the rest, so bash grows 6.8x for 4x the words. A real
   MAKEFLAGS head is under 30 words.
 
-## Outcome
+Breaker design pass 4 (base 0a1d5cd92, laneE/fix6; breakE/NOTES4.txt):
+
+- **Gate under no /proc.** Noproc 4.4.1, gated, file, wpipe and rwfifo: peak 3, `bga-token gate` yes 4 of 4. **Answer:**
+  the guard's no-/proc cells run gateless (the verb answers no where jsgate cannot reopen through /proc, pass 3); the
+  seeded walk asserts the verb yes for every seed with the gate on, and those seeds have /proc.
+- **Rendezvous.** fix6 gives rc 0 in 8 of 8 runs. **Answer:** `test_a_refused_pool_leaves_make_its_own_argv_width`
+  runs both shapes on 4.2.1 and reads rc 0 inside 8 s.
+- **Unset.** MAKEFLAGS unset gives rc 0. **Answer:** UX-1927's `: "${MAKEFLAGS:=}"`; the walk draws kept, emptied
+  and unset.
+- **Re-exec.** A self-remaking makefile, gated, stdin closed: main = fix6, rc 0, peak 4, 8 of 8 on 4.2.1, 4.3 and
+  4.4.1. No finding for this row.
+- **Scale.** The refused path with a tail after 4000 head words costs 0.19 s on dash and 0.75 s on bash (main 0.05 and
+  0.17). **Answer:** UX-1927's bga_mf_split; its guard bounds the ratio, not the cost.
+- **Recipes that read their stdin, stdin closed, gated -j8.** A `+` line reads 7 `+` from its own pool on plain make,
+  main reads 1 on 4.2.1 and 4.3, fix6 gets EBADF; 4.4.1 gets EBADF everywhere. **Answer:** UX-2059's (the gate's
+  fd 0 filler); the walk draws a closed stdin only without the gate.
+- **Closed stdout or stderr under `-Orecurse`.** 12 on 4.3 and 4.2.1 for main and fix6. **Answer:** filed as UX-2063.
+
+## Outcome (round 219, 2026-12-13) — 🟢 Done
+
+**Premise:** held. Container, 4 cores, Python 3.13.18, `unshare -m` with a tmpfs over /proc, the staged 4.2.1 and 4.4.1
+shims, this tree's `bga-token`, no `jsgate.so` in the no-/proc cells (the gate verb answers no there); base `8e3a08e9c`
+(UX-1927's commit, whose wrapper is main's on this path).
+
+### The gap, measured
+
+```text
+# the new file against the base wrapper, -n 3
+python3 -m pytest -n 3 tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
+22 failed, 54 passed in 69.18s     # 16 refused cells, 4 `no -j` cells, 2 walk seeds
+# `make -j3` of three `+` lines of 12 jobs, fd 700 a file of 50 `+`, no /proc: rc 0, peak, jobs run
+file    4.2.1 and 4.4.1:  -j3 36/36   -j3 inner -j8 24/36   no -j 36/36
+socket  4.2.1 and 4.4.1:  -j3  1/36   -j3 inner -j8  8/36   no -j  1/36
+```
+
+The wrapper's `[ -z "$bga_np" ] &&` skipped `bga_trusted` for the `N,N` it wrote, so the relay (or make, with no `-j`)
+read the file's bytes as tokens: every job at once. A refused socket lost the pool instead of keeping make's own width.
+
+### After
+
+```text
+python3 -m pytest -n 3 tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
+76 passed in 84.18s
+file    4.2.1 and 4.4.1:  -j3 3/36   -j3 inner -j8 3/36   no -j 1/36      (rc 0, 36 logged to fd 3, all)
+socket  4.2.1 and 4.4.1:  -j3 3/36   -j3 inner -j8 3/36   no -j 1/36
+python3 -m pytest -n 3 <6 files naming jobserver-protocol.md or guides/jobserver.md>: 77 passed in 7.25s
+make lint: rc 0
+```
+
+The no-/proc pair now goes through `bga_trusted`, whose helper branch asks `bga-token check`; a refused auth becomes
+`--jobserver-auth=-2,-2` (`bga_auth_word`) and make keeps its own argv: `make -j2` below a refused pool still meets its
+own rendezvous (rc 0 within 8 s), and with no `-j` make runs one job at a time.
+
+Outside the declared surfaces: `test_a_relayed_makes_plain_line_gets_the_relays_fifo.py`'s `[closed]` cell asserted the old
+`-j1` for a closed N and read `12 <= 4` red; it now asserts make's own -j8 kept (`peak > POOL`) with the vault intact, and
+goes red on the base wrapper (1 failed, 1 passed).
+
+### Mutations verified red and reverted (5)
+
+| # | mutation (`_common.sh`) | reddened |
+|---|---|---|
+| A1 | put back the `bga_np` bypass of `bga_trusted` for the noproc pair | 18 of 76: the refused-descriptor cells |
+| A2 | drop the rewrite (exec with the refused auth) | 6: `no -j` file and empty cells; `-j3` cells stay green, the top `-j3` resets make's jobserver |
+| A3 | route J: `-j1` appended for a refused auth | 18 of 76; the two rendezvous cells alone: 2 failed (hung at 8 s) |
+| A4 | the helper branch accepts any verdict | 18 of 76: the refused-descriptor cells |
+| A5 | no helper: trusted instead of unchecked | 2: `no -j` file cells with no helper (the `-j3` cells never read the pair) |
+
+Every mutation reverted from the scratch copy (`cmp` clean); 76 passed. The seeded walk is the weakest guard here: it
+reddens on 2 of 40 seeds against the base wrapper, because most seeds put `-j` beside the refused auth, where make's
+own pool replaces it; the named cells carry the claim and the walk checks that nothing regresses around them.
+
+### Deviation from the Required Fix
+
+Left for the orchestrator's close.

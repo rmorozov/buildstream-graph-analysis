@@ -1336,21 +1336,7 @@ bga_fifo_pair() {
 # brk402: with no /proc, `fifo:/proc/self/fd/N` names nothing, but fd N is still inherited: every auth word before
 # ` -- ` becomes one `N,N` (make 4.2.1-4.4 read it); `auth` is that pair. A closed N gives make's own -j1.
 bga_noproc_pair() {
-    bga_np=${auth#fifo:/proc/self/fd/}
-    bga_mf_split
-    case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
-    bga_buf_new
-    for bga_w in $bga_hd; do
-        case $bga_w in
-            --jobserver-auth=* | --jobserver-fds=*) ;;
-            *) bga_buf_add " $bga_w" ;;
-        esac
-    done
-    bga_buf_end
-    bga_pf=$bga_bo
-    [ -z "$bga_nf" ] || set +f
-    auth=$bga_np,$bga_np
-    export MAKEFLAGS="${bga_pf# } --jobserver-auth=$auth$bga_tl"
+    bga_auth_word "${auth#fifo:/proc/self/fd/},${auth#fifo:/proc/self/fd/}"
 }
 
 # bga_mf_split: bga_m (" $MAKEFLAGS") into bga_hd, the switches before the first blank-delimited `--`, and bga_tl, the
@@ -1368,6 +1354,24 @@ bga_mf_split() {
             [ -z "$bga_nf" ] || set +f ;;
         *) bga_hd=$bga_m ;;
     esac
+}
+
+# bga_auth_word <pair>: every auth word before ` -- ` becomes one `--jobserver-auth=<pair>`; `auth` is that pair.
+bga_auth_word() {
+    bga_mf_split
+    case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
+    bga_buf_new
+    for bga_w in $bga_hd; do
+        case $bga_w in
+            --jobserver-auth=* | --jobserver-fds=*) ;;
+            *) bga_buf_add " $bga_w" ;;
+        esac
+    done
+    bga_buf_end
+    bga_pf=$bga_bo
+    [ -z "$bga_nf" ] || set +f
+    auth=$1
+    export MAKEFLAGS="${bga_pf# } --jobserver-auth=$auth$bga_tl"
 }
 
 # The real make with argv[0] the name it was called by, so `$(MAKE)` in a recipe comes back through this wrapper.
@@ -1417,12 +1421,13 @@ bga_run_make() {
             echo "bga: $bga_tool: BST_TRACE_JOBSERVER_SUBPOOL=$bga_mode is none of off|ceiling|widen|adaptive: adaptive" >&2
             bga_mode=adaptive ;;
     esac
-    bga_np=
     case $auth in
         fifo:/proc/self/fd/ | fifo:/proc/self/fd/*[!0-9]*) ;;
         fifo:/proc/self/fd/*) [ -e "${auth#fifo:}" ] || bga_noproc_pair ;;
     esac
-    if [ -z "$auth" ] || [ "$bga_mode" = off ] || { [ -z "$bga_np" ] && ! bga_trusted "$auth"; }; then bga_make_exec "$@"; fi
+    if [ -z "$auth" ] || [ "$bga_mode" = off ]; then bga_make_exec "$@"; fi
+    # A refused pool is never read: make gets -2,-2 and its own argv, as it would with that pool's fds closed.
+    if ! bga_trusted "$auth"; then bga_auth_word -2,-2; bga_make_exec "$@"; fi
     bga_make_scan "$@" || bga_make_exec "$@"
     bga_big=
     case $bga_mw in

@@ -56,7 +56,7 @@ Rejected:  - One predicate for both: H1, every gated make on one slot.
            - Refusing fds 0-2 (fix5): the pool make 4.3 mints on `0,3` is refused for its children, which keep -j8
              and mint 8 each: peak 12, pool 4 (pass 3).
            - Filling fd 0 alone (pass 5 overturns the earlier rejection of 1 and 2: O_CLOEXEC, a recipe's `echo` to a
-             closed stdout reads rc 2 gated and plain, with and without -Otarget, on all three makes).
+             closed stdout reads rc 2 gated and plain without -O on all three makes; 4.4.1 under -O: see Deviation).
            - Refusing a direct `relay --attach` on a caller's own pipe: the verb is jsgate's, and a caller that runs it
              by hand on its own descriptor has named it as a pool. Residual, as on main.
 Files:     tools/jobserver/client/trust.h (new); tools/jobserver/client/token.c (400-440, attach 1146-1150);

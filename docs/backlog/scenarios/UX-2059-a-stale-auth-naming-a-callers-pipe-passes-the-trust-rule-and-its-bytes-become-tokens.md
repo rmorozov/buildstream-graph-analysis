@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-1856 | **Found by:** round 213 breaker review-fix pass 2026-12-12 (break-2054 t15, pipe34) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_the_doctor_names_each_refusal.py, tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py, tests/unit/test_a_wheel_carries_its_hook_prebuilt_or_compiles_it.py
+**Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_the_doctor_names_each_refusal.py, tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py, tests/unit/test_a_wheel_carries_its_hook_prebuilt_or_compiles_it.py, tests/unit/test_a_minted_pools_books_hold_under_every_fault.py
 
 ## Motivation
 
@@ -100,6 +100,78 @@ Split:     track C (opus medium). It merges before track W. The stdin-closed cel
 Question:  none
 ```
 
+Revised under UX-1905 (round 219, breaker pass 2 on 8ac247273: the top relay's held tokens go to /dev/null). The
+route moves from jsgate's filler to the token client: no fd a token verb owns may sit on 0-2, whoever exec'd it.
+The breaker's design attack (`## Attacks`, pass 6) is folded in.
+
+```text
+Route:     token.c gets `above_stdio(fd)`: an fd on 0-2 moves up with F_DUPFD_CLOEXEC 3 and the old one closes.
+           - vault_open returns through it. That covers attach's own pool and vault, relay_main's vault, run, dtlto
+             and check.
+           - relay_main's `r.own = open(fdpath)` goes through it too, and so do L's ends when the move to 900
+             fails (a soft limit under 901): life[1] and life[0].
+           - relay_main's pipe: when either end's low_fd_moved fails, both ends close (one left on 2 is the child's
+             stderr).
+           - attach_main moves --ctl, --done and --life through it after the usage checks; a -1 returns 2 before
+             `r` is written.
+           After this, quiet_stdio's targets (0-2) name no fd the process owns. say() on fd 2 never writes into a
+           pool. jsgate.c is unchanged.
+Rejected:  - Layer 1, relay_exec filling 0-2: it covers jsgate's exec alone. The wrapper and a recipe's `run` reach
+             the same shape with fd 2 closed: the vault lands on 2 and say() writes its line into the pool (J1,
+             read, not measured). It is also a second fix in the -nostdlib file.
+           - quiet_stdio skipping owned fds: the pool stays on stdio, where say() and a child's stdio reach it, and
+             the skip list must keep step with every verb.
+           - One /dev/null fill of 0-2 at main(): check with stdout closed would exit 0, not 3 (an unread verdict).
+             A CLOEXEC-less fill would break J3' (a closed stdio stays closed for whatever reads it).
+Files:     tools/jobserver/client/token.c (above_stdio by vault_open; vault_open; relay_main's pipe, r.own and L;
+             attach_main after its usage checks);
+             tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py (`_wrapped`'s wait; five cells);
+             tests/unit/test_a_minted_pools_books_hold_under_every_fault.py (a `closed` axis, 4 seeds);
+             tests/minted_fault.py (the traced child closes the seed's fds)
+Size:      29 C + 300 test
+Guard:     - Forced fault: wrapped `make -j8 -Orecurse`, two `+` lines of 6, pool 4, 4.2.1, 4.3 and 4.4.1 x closed
+             {0,1} and {0,1,2}. Every `relay --attach` in the cell's cwd that holds no fd on the vault inode (the
+             sub relays) is SIGSTOPped once a job has started, and SIGCONTed after the top make exits; each cell
+             asserts a pid was stopped. 4.4.1 x {0,1,2} with nothing stopped is the control. Expect vault b'+++'.
+           - fd placement: each verb is spawned with stdio closed, and the test reads /proc/<pid>/fd 0.4 s in,
+             the verb's and its child's (the verb's own image when it exec'd uncapped). Cases: `relay --attach`
+             {0,1}, {0,1,2}, and L handed on fd 1; `relay 4 -- sleep` {2}, {0,1,2}, {1,2} at soft 4, {1,2} and
+             {0,1,2} at soft 512; `run --cap 2 -- sleep` {2}. Each closed fd stays closed or /dev/null.
+           - Mints: `relay 4 -- true` with fd 2 closed at soft 3, 4 and 5; `relay 4 --style fifo` at 512; attach
+             with L on fd 1, a 3 s timeout. Vault == seed.
+           - Harness wait: `_wrapped` reads the vault only once no other pid holds its inode (10 s, asserted). Its
+             guard is an orphan of a `+` recipe holding one of the top's tokens 1.5 s past make's exit, stdio
+             closed, on 4.3 and 4.4.1.
+           - Walk: nested 4.2.1 and 4.3 x closed {0,1}, {0,1,2}, the sub relay (`1:`) SIGSTOPped at 0.4 s and
+             continued at 4 s. J2: vault + open rows = the seed.
+Mutation:  - vault_open without above_stdio: every new cell but the control.
+           - L's fallback without above_stdio: placement `relay 4 --` {1,2} and {0,1,2} at 512.
+           - A failed move closes one end: placement `relay 4 --` {1,2} at 4.
+           - relay_main's r.own unmoved: placement `relay 4 --` {2}, {0,1,2}, and both at 512.
+           - attach's --life unmoved: placement, L on fd 1.
+           - The one-shot read restored in `_wrapped`: the orphan cell. (Not the forced cell: the top relay's
+             tokens are home before SIGCONT, 21/21 green under it.)
+Class:     product
+Invariant: Restores J2. No token verb's pool, vault, ctl, done or life sits on fds 0-2, so every byte read from the
+           vault goes back to the vault's inode. The seeded walk above injects a stopped sub relay at the top's
+           stop with stdio closed.
+Proof:     - "Is fd k this relay's pool?" The number above_stdio returns, >= 3. This process sets it, single-threaded,
+             before its first fork. No other process can renumber its table.
+           - "Has every held token left?" r.held, and each give_back to r.vault. No dup2 or dup3 in token.c can
+             target r.vault:
+             - quiet_stdio and the gate probe write 0-2;
+             - the holder writes 3-6, only after it moved its own four to >= 7;
+             - relay_main writes SUBPOOL_FD (700), only when it is free or is the inherited auth fd, never the fresh
+               r.vault.
+           - "Is fd 2 a diagnostic sink?" Yes, for every verb, because no pool can be on it.
+           - "Does the child inherit an fd of ours on 0-2?" No: the pipe's ends are >= 3 or both closed, and L's
+             write end is >= 900 or above_stdio's.
+           - Residual: a caller that hands a pool on 0-2 as --ctl or --done names it itself; it moves like the rest.
+             A --ctl moved onto the number of a closed `ar`/`aw` it also named is the caller's lie, unguarded.
+Split:     one track, opus at medium (token client, teardown). The breaker attacked this Decision before the track.
+Question:  none
+```
+
 ## Out of Scope
 
 - A stale `5,5` naming a caller's FIFO opened O_RDWR (`5<>logfifo`) cannot be told from a real vault; declined as a
@@ -174,77 +246,91 @@ Breaker pass 5, on the merged round head 0a51fbd35 (break-219/matrix1.txt, st.tx
   `[blanks][+-]digits,[blanks][+-]digits` in int range, or `fifo:PATH` that resolves now, ending at its word's end, or
   no fd is filled; a named stdio fd is never filled. Head: rc 0, no warning; fix: warned, 0.01 s CPU.
 
+Breaker design pass 6, on the revised Decision (the token-client route, base 8ac247273, arch-219b/proto.diff):
+
+- **Medium, route-caused.** With the vault, pool and own moved above 2, L's pipe2 takes fds 0-2. When the
+  `F_DUPFD_CLOEXEC 900` move fails (`ulimit -n 512`), life[1] stays there and the child inherits it as stdout or
+  stderr: a 70000-byte write blocks, rc 124 (base rc 0). **Answer:** the fallback goes through above_stdio, and so
+  does life[0]. Placement `relay 4 --` {1,2} and {0,1,2} at soft 512 reads the child's fds 0-2; the mutation
+  reddens both.
+- **Low, route-caused.** At `ulimit -n 4` with {1,2} closed, a failed `low_fd_moved(&p[0])` left p[1] on fd 2 for
+  the child: rc 141 (base 0). **Answer:** either move failing closes both ends. Placement {1,2} at soft 4; closing
+  only p[0] reddens it.
+- **Low.** The mutation "one-shot read in `_wrapped`" cannot redden the forced cell: 32/32 green, the top relay
+  gives back before SIGCONT. **Answer:** measured again, 21/21 green. The harness wait's guard is a new input that
+  delays the tail: a `+` recipe's orphan holds one of the top's tokens 1.5 s past make's exit. The one-shot read
+  reads b'++' there (2 failed); the wait reads b'+++'.
+- **Low.** The forced cell must assert a stopped pid in each red-capable cell, and label 4.4.1 the control.
+  **Answer:** each stopped cell asserts it. 4.4.1's sub-makes do run relays (`--attach 4,4`; the probe's argv
+  filter skipped them), and stopped they lose a token on 8ac247273 (b'++' and b'+'), so 4.4.1 {0,1}, {0,1,2} are
+  red-capable cells; the control is 4.4.1 {0,1,2} with nothing stopped, which asserts so.
+- **Low.** A -1 from above_stdio in attach. **Answer:** checked for ctl, done and life; returns 2 before `r`.
+  vault_open's callers and r.own already test < 0; L's ends at -1 run the foreground tail.
+
 ## Outcome (round 219, 2026-12-13) — 🟢 Done
 
-**Premise:** held. Main's inode-only rule trusts a pipe's write end as a pool. The new cells, run on 2b044134f's
-token.c and jsgate.c (gate `.../jsgate.so`, `bga-token gate` yes asserted first in each cell):
-
-### The gap, measured
+**Premise:** held. Main's inode-only rule trusts a pipe's write end as a pool. Passes 1-5 (2b044134f's sources
+swapped in, `bga-token gate` yes asserted first in each gated cell):
 
 ```text
-$ pytest -n 2 <the four guard files> -k '<new cells>'       # base C sources swapped in
-check verdicts: write-only R == W, two write ends, read-only R == W, fd 0 a write end as R, O_PATH R -> trusted (want wrong end)
-stale auth [two write ends], 4.2.1 and 4.3: rc 2, "3: Bad file descriptor"
-t15, 4.2.1 and 4.3: log ['d-t0', 'logged-t1', 'elogged-t2', 'glogged-t3', 'glogged-t4', 'ologged-t5', 'l']
-stdin closed, two `+` lines of 6 (3 of 3 runs): 4.2.1 peak 9, 4.3 peak 9, verdicts ['gate 0', 'gate 1']; 4.4.1 peak 4
-gated wrapped -j8, pool 4: peak 4, 1.25 s, gate 0, on all three (no gap: H1 is the fix's own risk)
+stale auth [two write ends], 4.2.1 and 4.3: rc 2 -> rc 0, log "logged"; t15: torn log -> six lines, peak <= 2
+check: write-only R == W, two write ends, read-only R == W, O_PATH -> trusted; after: `wrong end`
+stdin closed, two `+` lines of 6: 4.2.1, 4.3 peak 9, ['gate 0', 'gate 1'] -> peak 4, ['gate 0'] x 3, b'+++'
+fds 0-2 or 1-2 closed, `-k` and -Orecurse (pass 5): 4.2.1, 4.3, 4.4.1 peak 12 -> 4; 4.4.1 tokens 35/3 -> 3/3
+gated wrapped -j8, pool 4: peak 4, 1.25 s, gate 0, on all three, before and after (H1 is the fix's own risk)
 ```
 
-The bytes of the caller's log came back as tokens, reversed, and the `-j2` build ran past two at once. With stdin
-closed, a 4.3 or 4.2.1 that mints its pool on `0,3` hands its second `+` child a replaced fd 0: gate no, nine jobs.
+Mutations M1-M10, each red and reverted: attach through pair_trusted (3 failed); no fd-0 filler (2); `r > 2 && w > 2`
+(1); pool_same alone (5); find() hashing no include (2); no image scan (1); no O_CLOEXEC (1); named fds filled (32);
+fd 0 alone filled (12); an unclear auth read as clean (16). Deviation: wrapped t15 and pipe34 are not cells (the
+wrapper's bga_trusted is track W's); three fixtures were made O_RDWR, as every producer is. CI 26.04 (uutils cat):
+the closed-stdin cells read through a C reader. Full record: `git log` on this file, 8ac247273 and before.
 
-### After
+### Revision (UX-1905): no token verb's fds sit on stdio
+
+#### The gap, measured
 
 ```text
-check verdicts: the five above `wrong end`; O_RDWR FIFO, a pipe's r,w, a real pool on fd 0: trusted
-stale auth [file, pipe, two write ends] x 4.2.1, 4.3: rc 0, log "logged"
-t15, 4.2.1 and 4.3: six whole lines, peak <= 2
-stdin closed (3 of 3 runs): peak 4 on 4.2.1, 4.3 and 4.4.1, verdicts ['gate 0'] x 3, vault b'+++'
-gated wrapped -j8 (3 of 3 runs): peak 4, 1.25-1.26 s, ['gate 0'], vault b'+++', on all three
-cat copied to make, stdin closed, gated: rc 1 EBADF; a GNU make recipe `cat`: rc 2 EBADF
-prebuilt find(): None for bga-token and jsgate.so when only trust.h's hash differs
+$ pytest -n 7 <mints file> -k '<23 new cells>'; pytest -n 4 <walk file> -k 'seeded and nested and closed'
+22 failed, 1 passed (the control); 4 failed
+forced, sub relays stopped, 4.2.1 4.3 4.4.1 x {0,1} {0,1,2}: vault b'+' or b'++'; control b'+++'
+orphan holding a token 1.5 s past make's exit, 4.3 and 4.4.1: b'++'
+attach {0,1} and {0,1,2}: fd 0 make's pool, fd 1 the vault; L on fd 1: fd 2 the vault, rc None at 3 s, b''
+relay 4 -- {2}, run --cap 2 -- {2}: fd 2 the vault; relay 4 -- {0,1,2} (and at 512): fd 0 the vault, 1-2 pipes
+mints, fd 2 closed: relay 4 -- true at soft 3/4/5: 286/190/286 bytes back; --style fifo at 512: 154
+walk, nested 4.2.1 and 4.3 x {0,1} {0,1,2}: J2, vault 0 + open rows 0
 ```
 
-### Mutations verified red and reverted (10)
+#### The close, measured
+
+```text
+$ the same two commands, this tree's token.c
+23 passed; 4 passed            (the 23 again x5: 23 passed each, 8.6-8.7 s)
+every vault b'+++'; each closed fd 0-2 of a verb and its child closed or /dev/null; L on fd 1: rc 0 within 3 s
+$ pytest -n 2 <dev_touching --base 8ac247273: 73 files>       5390 passed, 9 skipped, 1 failed in 923.68s
+  (the closed-index reader rule read the walk spec's key "closed"; renamed "shut": 9 passed)
+$ pytest -n 2 <mints file, walk file, descriptor guard, closed index>      656 passed in 612.71s
+$ make lint; dev_sizes --check; dev_close_task --check                   exit 0, 0, 0
+```
+
+#### Mutations verified red and reverted (6)
 
 | # | mutation | reddened |
 |---|---|---|
-| M1 | `relay --attach` through token_check (pair_trusted), not attach_check | gated wrapped -j8: peak 1 on 4.2.1, 4.3, 4.4.1 - 3 failed |
-| M2 | the fd 0 filler dropped | stdin closed: peak 9, ['gate 0', 'gate 1'] on 4.2.1, 4.3 - 2 failed |
-| M3 | `r > 2 && w > 2` back in pair_trusted | check: a real pool on fd 0 reads `wrong end` - 1 failed |
-| M4 | pair_trusted back to pool_same alone | check (5 classes), stale auth [pipe], [two write ends], t15 x2 - 5 failed |
-| M5 | prebuilt find() hashes no include | find() with trust.h changed, bga-token and jsgate.so - 2 failed |
-| M6 | the filler without the image scan (pass-4 Low) | cat named make: rc 0 - 1 failed |
-| M7 | the filler without O_CLOEXEC | a GNU make recipe's `cat`: rc 0 - 1 failed |
-| M8 | the filler names nothing named (`7 & ~named` -> `7`) | 30 fd-0 spellings and both fd-1/2 cells - 32 failed |
-| M9 | the filler fills only fd 0 (pass 5's head) | 12 of 12 stdio-closed cells - 12 failed |
-| M10 | an unclear auth word read as clean | the 16 new-spelling cells - 16 failed |
+| R1 | vault_open returns `fd`, not `above_stdio(fd)` | every new cell but the control: 22 of 23, and the 4 walk seeds |
+| R2 | L's fallback keeps life[1] where pipe2 put it | placement `relay 4 --` {1,2} and {0,1,2} at soft 512 - 2 failed |
+| R3 | a failed move closes p[0] alone | placement `relay 4 --` {1,2} at soft 4 - 1 failed |
+| R4 | relay_main's `r.own` not moved | placement `relay 4 --` {2}, {0,1,2}, {1,2} and {0,1,2} at 512 - 4 failed |
+| R5 | attach's --life not moved | placement, L on fd 1 - 1 failed |
+| R6 | `_wrapped` reads the vault once, at make's exit | the orphan cell, b'++' on 4.3 and 4.4.1 - 2 failed |
 
-Pass 5 (head 0a51fbd35 -> fix, same cells): fds 0-2 closed, `-k` and -Orecurse: 4.2.1, 4.3, 4.4.1 peak 12 -> 4 (4.4.1
-tokens 35/3 -> 3/3); fds 1-2 closed: 12 -> 4 (main 12 too). The four new spellings, W = 0, 4.2.1 and 4.3: warning lost
--> warned, 0.01 s CPU. Every earlier fd-0 spelling still 0.01 s, warned. pair_trusted's
-`r != w || O_RDWR` clause is kept and unguardable: R not O_WRONLY and W not O_RDONLY already force O_RDWR when R == W
-(a FIFO refuses access mode 3). The stdin-closed cell passes under M1 (an unattached gate peaks low), and the gated
--j8 cell under M2; each mutation has its own cell. The t15 cell reads peak <= 2 from a job log, not the Decision's elapsed >= 0.6 s.
+#### Deviations
 
-### Deviation from the Required Fix
-
-Wrapped t15 and pipe34 are not cells here: the wrapper's bga_trusted is still inode-only (track W's surface), so
-wrapped 4.2.1 reads rc 2 (relay `wrong end`, -j2 dropped, make closes fd 5) and wrapped 4.3 rc 0, intact, 1.23 s.
-Three fixtures named a pool the rule now refuses, and were made O_RDWR as every producer is (the shim, the relay's
-`N`, jsgate's pair): ceiling `_pool("fd")` gave a read-only `r,r` (make itself: "write jobserver: Bad file descriptor"),
-and the stand-in relay's `vault`/`done` modes a write end, so `unavailable` ran make at its own 8, not the refusal.
-
-```text
-$ python3 -m pytest -n 2 -q tests        # before the fixture change: 22 failed, 19195 passed, 220 skipped (2161 s)
-$ python3 -m pytest -n 2 -q <the 5 files that held 20 of them>      408 passed in 532.34s
-$ python3 -m pytest -n 2 -q <dev_touching --base 0a51fbd35: 46 files, the descriptor guard among them>
-  3112 passed in 763.89s; 910 passed, 4 skipped in 234.39s
-$ make lint                               exit 0; dev_sizes --check 0; dev_close_task --check 0
-```
-
-On 4.4.1 under `-O` with fd 1 closed, the gated build now passes where plain make fails (rc 2, the recipe's echo to a
-closed stdout). Recipe output goes to /dev/null. A recipe that exits 3 still reads rc 2. J3' forbids only the opposite
-direction. Plain 4.2.1 hangs and plain 4.3 segfaults with `-Otarget` and fds 0-2 closed; gated reads rc 0.
-
-CI 26.04 (uutils cat): the closed-stdin cells read through a C reader, not cat
+- 4.4.1 is not the forced cell's control: its sub-makes run relays too (`--attach 4,4`, which the design probe's argv
+  filter skipped), and stopped they lose 1-2 tokens on 8ac247273. 4.4.1 {0,1}, {0,1,2} are red cells; the control
+  is 4.4.1 {0,1,2} with nothing stopped.
+- The Decision's "one-shot read reddens the forced cell" is unmeasurable there (21/21 green): R6's guard is the
+  orphan cell, an input that does delay the tail.
+- The breaker's base vault sizes (234/138/234 bytes) read 286/190/286 here: say()'s line carries the path.
+- Surfaces past the Decision's Files: tests/minted_fault.py (the traced child closes the seed's fds); the walk's
+  4.2.1 seeds run the gate alone with a pair auth, as 4.3; a killed-layout seed counts its 7 jobs.

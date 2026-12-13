@@ -37,55 +37,63 @@ pool: peak <= 4 in the cells above, or no worse than main's 16 where the pool ca
 
 ## Decision
 
+Revised after the breaker's design pass 1 (H2, M1, M2, L2 below).
+
 ```text
-Route:     One rule in bga_run_make: a refused pool never becomes a private pool. The rule applies when the auth fails
-           bga_trusted, or when there is no auth but BGA_POOL_REFUSED is set (a wrapper above refused one). Then the
-           wrapper:
-           - exports BGA_POOL_REFUSED=1;
-           - turns every auth word before ` -- ` into one `--jobserver-auth=-2,-2` (bga_noproc_pair's loop becomes
-             `bga_auth_word PAIR`);
-           - drops every -j from argv and from an argv MAKEFLAGS assignment (bga_make_scan, then bga_make_refs);
+Route:     One rule in bga_run_make: a make whose ancestor named a pool never becomes a private pool. It applies in two
+           cases: the auth fails bga_trusted; or there is no auth, BGA_POOL_ABOVE is set, and a width is present. A
+           width is any -j in argv (bga_make_scan), or a switch word holding j, other than `-j1`, in the head of
+           MAKEFLAGS or GNUMAKEFLAGS (`bga_env_width`, no fork). The wrapper then:
+           - exports BGA_POOL_ABOVE=1 (UX-2062 moves this export onto every auth);
+           - turns every auth word before ` -- ` into one `--jobserver-auth=-2,-2` (`bga_auth_word PAIR`, built from
+             bga_noproc_pair's loop and appending through bga_buf_*, as bga_fifo_pair's twin loop now does too);
+           - drops every argv -j (bga_make_refs);
            - execs through bga_make_exec.
-           Makes 4.2.1, 4.3 and 4.4.1 all read -2,-2 as "jobserver unavailable: using -j1", whatever -j words
-           MAKEFLAGS or GNUMAKEFLAGS carry. Their children get `s -j1` with no auth, plus the variable, so they are
-           refused too. SUBPOOL=off still execs make untouched.
-Rejected:  - Keep the relay for a noproc middle: the relay needs a fresh description of fd 700, and getting one needs
-             /proc (vault_open, UX-1337).
-           - Strip the auth but keep the width: the parent writes `-j8` into MAKEFLAGS (measured on all three makes),
-             so make mints 8. This is UX-1859's attack input.
-           - Restore main's 16: that is still 4x the pool.
-           - Match only -2,-2: a 4.2.1 middle's plain lines, whose fds are closed, still mint 24.
-           - No variable: a refused make at -j1 gives its children no auth, so they mint (16 in the 3-level file cell).
-Files:     tools/jobserver/client/wrappers/_common.sh: bga_run_make 1361-1398 (the trust test at 1398, header
-             1361-1363), bga_noproc_pair 1332-1351 -> bga_auth_word; docs/design/jobserver-protocol.md (31, the
-             wrapper's untrusted path); tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py (new)
-Size:      95
-Guard:     the new file, built on brk402b's h.py with its third level: pool 4, 48 jobs of 0.4 s. Each cell must read
-           peak <= 4, 48/48, vault 3/3, rc 0:
-           - noproc plain middle, inner 4.2.1, 4.3 and 4.4.1 (main 32);
-           - the same with the middle line `+` (main 32);
-           - a /proc 4.2.1 plain middle (main 24);
-           - a top 4.4.1 on a pair vault with plain lines (main 16);
-           - a refused auth under argv MAKEFLAGS=-j8, --jobs=8, -kj8, a bare -j, and GNUMAKEFLAGS=-j8.
-Mutation:  (a) put back `! bga_trusted "$auth"` -> `bga_make_exec "$@"`: the noproc plain middle reads 32. (b) drop the
-           BGA_POOL_REFUSED export: the pair-vault cell reads 16.
+           4.2.1, 4.3 and 4.4.1 read -2,-2 as -j1, whatever -j words the environment carries. No auth and no width:
+           the make runs untouched, at make's own -j1, with no warning. SUBPOOL=off: untouched.
+Rejected:  - Keep the relay for a noproc middle: that needs a fresh description of fd 700, which needs /proc.
+           - Strip the auth but keep the width: make finds `-j8` in MAKEFLAGS and mints (UX-1859's attack input).
+           - Restore main's 16: 4x the pool.
+           - Act only on -2,-2: a 4.2.1 middle's plain lines would still mint 24.
+           - Drop the variable: the children of a refused make get no auth and mint (16).
+           - Silence make's warning with 2>/dev/null: that hides make's real errors.
+           - Read makefile text for widths: the wrapper cannot (M1). The gate below make can; see Out of Scope.
+Files:     tools/jobserver/client/wrappers/_common.sh: bga_run_make 1361-1398 (the trust test, header 1361-1363),
+             bga_noproc_pair 1332-1351 -> bga_auth_word, bga_env_width (new), bga_fifo_pair's word loop;
+             docs/design/jobserver-protocol.md (31); docs/guides/jobserver.md (a refused pool runs make at -j1, with
+             make's own warning line); tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py (new);
+             tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py (a MAKEFLAGS head of 1000 and 4000 words)
+Size:      130
+Guard:     the new file, built on brk402b's h.py (pool 4, 48 jobs of 0.4 s). Each cell reads peak <= 4, all jobs run,
+           vault 3/3, rc 0:
+           - noproc plain middle (main 32); the same with the middle line `+` (main 32);
+           - a /proc 4.2.1 plain middle (main 24); a top 4.4.1 on a pair vault (main 16);
+           - a refused auth under argv MAKEFLAGS=-j8, --jobs=8, -kj8, -j, GNUMAKEFLAGS=-j8 in the environment;
+           - MAKEFLAGS unset with BGA_POOL_ABOVE=1 and -j8, on dash and bash: rc 0, peak 1 (fix2: rc 2 and 1);
+           - no auth and no width below a refusal: stderr holds no "jobserver unavailable" (fix2 prints it).
+           Linear-time file: a refused auth after 1000 and 4000 head words: CPU ratio <= 8 (fix2: 15x dash, 16x bash).
+Mutation:  (a) refused -> `bga_make_exec "$@"`: 32. (b) no BGA_POOL_ABOVE export: pair-vault cell 16. (c) bga_env_width
+           always reports a width: the silent cell warns. (d) the loop back to `bga_pf="$bga_pf $bga_w"`: ratio 15.
 Class:     product (R4, J1)
-Invariant: J1: the jobs' peak stays within the pool at every level below a refused auth. Also lose-not-mint. The walk
-           is the new file's: 40 seeds from random.Random(seed), shared with UX-2012 and UX-2013. Each seed draws fd 700
-           (closed, a regular file with 50 '+', empty, /dev/null, a socket, a pipe's read end, its write end, two write
-           ends, an unrelated FIFO, the shim's O_RDWR FIFO), /proc on or off, the helper set or unset, the gate on or
-           off, the make (4.2.1, 4.3, 4.4.1), the line (`+` or plain) and the depth (2 or 3). The fault is the recipe's
-           dup2 onto fd 700 between levels. Every seed checks J1, rc 0 with every job run, the vault whole, and a log
-           pipe's bytes intact.
-Proof:     "does this make run past one slot?" -> make's own parse of -2,-2 at its start: FD_OK(-2) fails, so
-           arg_job_slots = 1. Only two things change that: an argv width (dropped here) or a makefile `MAKEFLAGS += -jN`
-           (4.3 and 4.4.1 peak 6: a residual, the same as for a closed fd today). "Is this make below a refusal?" ->
-           BGA_POOL_REFUSED in its own environment, which only a wrapper above writes. A stray copy costs throughput,
-           never a slot.
-Split:     track W, after UX-1927 and before UX-2012
-Question:  a wrapped `make -jN` below a refused pool runs at -j1. J1 holds, but the build is slower than with bst alone
-           (4.2.1 plain middle: 10.7 s, against 2.0 s minting 24). Accept -j1 (recommended, lose-not-mint), or keep N
-           and name the make?
+Invariant: J1 at every level below a refused auth; lose-not-mint. The walk is the new file's: 40 seeds from
+           random.Random(seed), shared with UX-2012, 2013 and 2062. Each seed draws:
+           - fd 700: closed, a regular file of 50 '+', empty, /dev/null, a socket, a pipe's read end, its write end,
+             two write ends, fd 0 or 1 named, an O_PATH FIFO, an unrelated FIFO, the shim's O_RDWR FIFO;
+           - /proc, helper and gate, each on or off;
+           - the make (4.2.1, 4.3, 4.4.1), the line (`+` or plain), the depth (2 or 3);
+           - MAKEFLAGS kept, emptied or unset.
+           The fault is a recipe's dup2 onto fd 700, or its strip, between levels. Each seed checks J1, rc 0 with
+           every job run, the vault whole, and a log pipe's bytes intact.
+Proof:     "does this make run past one slot?" -> make's own parse of -2,-2 at its start (FD_OK(-2) fails, so
+           arg_job_slots = 1). An argv width the scan reads is dropped. Makefile text is not the wrapper's (M1): a
+           makefile MAKEFLAGS or GNUMAKEFLAGS assignment, MAKEFILES, --eval, -E, or an argv GNUMAKEFLAGS on 4.3 still
+           takes make to its own width (peak 8 on 4.3 and 4.4.1, as on main). That is the residual. "Is this make
+           below a pool?" -> BGA_POOL_ABOVE in its own environment, which only an ancestor's wrapper writes.
+           A stray copy costs throughput, never a slot.
+Split:     track W: after UX-1927, before UX-2062, UX-2012 and UX-2013. The track merges as one PR.
+Question:  below a refused pool, a wrapped `make -jN` runs at -j1. J1 holds, but the build is slower than with bst
+           alone (4.2.1 plain middle: 10.7 s, against 2.0 s minting at 24). Accept (recommended), or keep N and
+           name the make?
 ```
 
 ## Out of Scope
@@ -93,9 +101,41 @@ Question:  a wrapped `make -jN` below a refused pool runs at -j1. J1 holds, but 
 The `+` middle line's 32 on main (pre-existing; the same invariant, separate row if it outlives this one). The gate's
 coverage of this cell, `UX-1856`.
 
+- Makefile text that sets a width below a refused pool: a makefile `MAKEFLAGS`/`GNUMAKEFLAGS` assignment,
+  `MAKEFILES`, `--eval`, `-E`, and an argv `GNUMAKEFLAGS=-j8` on 4.3. Each peaks at 8, as on main (attack M1). The
+  wrapper cannot read makefile text. A follow-up row would have jsgate take its fail-closed path under
+  BGA_POOL_ABOVE when no auth reopens.
+- A recipe that scrubs the environment (`env -i`): BGA_POOL_ABOVE does not survive (UX-2062's residual).
+- make's own `jobserver unavailable: using -j1` line under a refused auth: plain make prints it for closed fds too.
+
 ## Acceptance Test
 
 brk402b's harness (`h.py`, third level) on the head: the plain-middle noproc cells read peak <= 16 in 9/9, vault 3/3,
 rc 0. Mutation: restore the unconditional `700,700` rewrite, and the guard reads 32.
+
+## Attacks
+
+Breaker design pass 1 (round 219, base 3ff665c50, prototype laneE/fix2; notes breakE/NOTES.txt):
+
+- **H2 · High.** `env -u MAKEFLAGS BGA_POOL_REFUSED=1 make -j8` gives rc 2 on dash and rc 1 on bash: bga_auth_word
+  reads `$MAKEFLAGS` under `set -u`. **Answer:** UX-1927's `: "${MAKEFLAGS:=}"` at bga_run_make's top, plus this
+  row's unset cell. laneE/fix3 gives rc 0 on both shells.
+- **M1 · Medium.** Some widths survive the route below a refused auth `9,9` (8 jobs):
+  - `--eval=MAKEFLAGS+=-j8`, `--eval X` and `-E X`: 4.3 and 4.4.1 peak 8, 4.2.1 peaks 1;
+  - argv `GNUMAKEFLAGS=-j8`: 4.3 peaks 8;
+  - a makefile `MAKEFLAGS += -j8`, and `MAKEFILES=inc.mk`: 4.3 and 4.4.1 peak 8.
+  Main also peaks 8 in each case. **Answer:** this is makefile text, which the wrapper cannot read. It is named as a
+  residual, the Proof is narrowed to argv widths, and the residual's number is corrected (8, not 6). Proposed follow-up:
+  under BGA_POOL_ABOVE, with no auth it can reopen, jsgate takes its existing fail-closed path ("runs on its own
+  slot").
+- **M2 · Medium.** `MAKEFLAGS= BGA_POOL_REFUSED=1 make` with no -j prints make's "jobserver unavailable: using -j1"
+  warning on all three makes, where main is silent. **Answer:** with no auth and no width the make runs untouched
+  (bga_env_width), so the line appears only where a width would otherwise mint. A refused auth keeps the line:
+  plain make prints it for closed fds too.
+- **L2 · Low.** The -2,-2 rewrite is quadratic in the MAKEFLAGS head: 1000 words take 0.23 s on dash and 0.59 s on
+  bash (main 0.02 and 0.03); 4000 take 3.51 and 9.35 (main 0.06 and 0.17). **Answer:** bga_auth_word and
+  bga_fifo_pair append through bga_buf_* (UX-1668), and the linear-time guard covers it.
+- **P1 · pre-existing High.** A recipe that empties or unsets MAKEFLAGS below a trusted pool mints (peak 24).
+  **Answer:** UX-2062. It uses this row's path and marker; laneE/fix3 reads peak 3, gated and gateless.
 
 ## Outcome

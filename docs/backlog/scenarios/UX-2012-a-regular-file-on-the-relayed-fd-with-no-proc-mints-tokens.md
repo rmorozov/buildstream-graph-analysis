@@ -32,27 +32,31 @@ for a closed fd.
 
 ## Decision
 
+Revised after the breaker's design pass 1 (no High here; the attack table below).
+
 ```text
-Route:     The noproc pair is checked like any other pair: bga_run_make drops `[ -z "$bga_np" ] &&` from its trust test.
-           `N,N` goes through bga_trusted, whose no-/dev/fd branch already asks `bga-token check`, and fstat calls a
-           regular file `not a pipe`. A refused pair takes UX-2011's path (-2,-2, every -j dropped). With no helper and
-           no /proc the pair is refused and make runs at -j1 (main joined it unchecked).
+Route:     The noproc pair is checked like any other: bga_run_make drops `[ -z "$bga_np" ] &&` from its trust test, so
+           `N,N` goes through bga_trusted. Its no-/dev/fd branch already asks `bga-token check`: a regular file is
+           `not a pipe`, and fd 0-2 and O_PATH are refused by UX-2059's rule. A refused pair takes UX-2011's path
+           (-2,-2, every argv -j dropped, BGA_POOL_ABOVE). With no helper and no /proc the pair is refused, and
+           make runs at -j1 (main joined it unchecked).
 Rejected:  - A type check in shell: `[ -p /dev/fd/N ]` needs /proc.
            - Strip the pair and exec: MAKEFLAGS carries -j8 (UX-1859's attack input).
-           - Check in the relay alone: the paths with no -j, -j1, a bare -j or no helper exec make without the relay.
+           - Check only in the relay: the no -j, -j1, bare -j and no-helper paths never reach it.
 Files:     tools/jobserver/client/wrappers/_common.sh (bga_run_make's trust test, bga_noproc_pair comment 1332-1333);
              docs/design/jobserver-protocol.md (31: "trusted" -> "checked by `bga-token check`");
              tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
 Size:      45
-Guard:     the file above, with noproc and fd 700 a regular file holding 50 '+', an empty file, /dev/null, a socket;
-           inner 4.2.1/4.3/4.4.1, `+` and plain; -j8, no -j and a bare -j. Each reads peak <= 4, rc 0, 36/36 (main 36).
-           The O_RDWR FIFO at 700: peak <= 4, rc 0, as on main.
+Guard:     the file above:
+           - noproc, fd 700 a regular file of 50 '+', an empty file, /dev/null, a socket; inner 4.2.1, 4.3 and
+             4.4.1; `+` and plain; -j8, no -j and a bare -j: peak <= 4, rc 0, 36/36 (main 36);
+           - the O_RDWR FIFO at 700: peak <= 4, rc 0, as on main.
 Mutation:  put back `[ -z "$bga_np" ] &&`: the regular-file cell reads 36.
 Class:     product
-Invariant: lose-not-mint: no byte read from a descriptor the rule refuses counts as a token. The walk is UX-2011's draw.
-Proof:     "is fd N a pool?" -> fstat(N) and its O_ACCMODE, read in `bga-token check`. That is the wrapper's child, and
-           it inherits the same description. Type and access mode are fixed at open. Only the wrapper changes its fd
-           table, and nothing runs between the check and make's exec.
+Invariant: lose-not-mint: no byte of a descriptor the rule refuses is read as a token. The walk is UX-2011's draw.
+Proof:     "is fd N a pool?" -> fstat(N) and its file status flags, read in `bga-token check`, the wrapper's child,
+           which inherits the same description. Type and access mode are fixed at open, only the wrapper changes its
+           fd table, and nothing runs between the check and make's exec.
 Split:     track W, after UX-2011. Without 2011's path, a refused noproc pair execs make untouched, -j8 included.
 Question:  none
 ```
@@ -64,5 +68,15 @@ A pipe of the wrong direction, `UX-2013`.
 ## Acceptance Test
 
 brk402b's cell on the head reads peak <= 4, rc 0, 3/3. Mutation: drop the type check, and peak reads 36.
+
+## Attacks
+
+Breaker design pass 1 (round 219, base 3ff665c50, prototypes laneE/fix2 and bin/bga-token-fix2):
+
+- **Verdict table.** For every fd class on fd 700, 701 and 0, the shell branch, `bga-token check` and the noproc
+  helper path agree, except where the auth names fd 0. **Answer:** see UX-2013 L1 (fd 0-2 refused by every reader).
+- **Cost.** 300 wrapped makes with no -j, noproc pair `700,700` with the helper: 3.14-3.42 s, against main's
+  3.02-3.16 s, so +0.4-0.9 ms a make for the check's fork and exec. **Answer:** accepted. The cost is paid only with
+  no /proc; the /proc branch reads fdinfo without forking (UX-2013).
 
 ## Outcome

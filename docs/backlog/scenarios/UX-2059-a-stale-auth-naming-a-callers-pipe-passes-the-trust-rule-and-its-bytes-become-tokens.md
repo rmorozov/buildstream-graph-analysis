@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-1856 | **Found by:** round 213 breaker review-fix pass 2026-12-12 (break-2054 t15, pipe34) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_the_doctor_names_each_refusal.py, tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py, tests/unit/test_a_wheel_carries_its_hook_prebuilt_or_compiles_it.py, tests/unit/test_a_minted_pools_books_hold_under_every_fault.py
+**Guard:** tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py, tests/unit/test_the_doctor_names_each_refusal.py, tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py, tests/unit/test_a_wheel_carries_its_hook_prebuilt_or_compiles_it.py, tests/unit/test_a_minted_pools_books_hold_under_every_fault.py, tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py
 
 ## Motivation
 
@@ -355,9 +355,18 @@ L2, --attach 5,5, fd 5 closed, --ctl 0 / --life 0: rc 2 -> `r`, rc 0 / hangs, b'
 | R9 | the relay runs on with L lost (no fail-closed block) | L1 at soft 7 and 8, {0,1,2} and {0,1} - 4 |
 | R10 | attach moves ctl/done/life before attach_check | L2, --ctl 0 and --life 0 - 2 |
 | R11 | `_wrapped` reads the vault once, at make's exit | the orphan cell, b'++' - 2 |
+| R12 | the relay-step walk reads at the relay's exit (no wait) | relay-step seeds 5, 6, 10, pipe, width 4 and 999999 - 6 |
+| R13 | the holder skips its tail (drops its tokens) | the same 6, the wait in place: the wait hides no loss |
+
+Push-check on 2f4b633db: the relay-step walk (width file) red, seeds 5, 6, 10, pipe - 6 of 24, deterministic. The
+fault `(('write other', 2), 'SIGRTMIN+6', 'self')` reads vault b'' and the holder's 3 open on 8ac247273, 7938cc2a0
+and 7399da0e6 alike; its rows land 0.1 s later (the holder releases 3 once make's jobs end). 7399da0e6 only made
+seeds select it: L's `F_DUPFD_CLOEXEC 900`, labelled "dup subpool", moved before the walk's first site, so the
+clean run lost a site and `relay_walk`'s draw changed. A read before quiescence, not a loss: `_walk` now reads
+the vault and rows once no other pid holds the vault (10 s, asserted), the walk's own claim. 36/36 on all three.
 
 ```text
-$ pytest -n 2 <mints, walk, descriptor guard, closed index>     669 passed in 602.75s
+$ pytest -n 2 <width file, mints, walk, descriptor guard, closed index>     923 passed in 762.43s
 $ make lint; dev_sizes --check; dev_close_task --check            exit 0, 0, 0
 ```
 

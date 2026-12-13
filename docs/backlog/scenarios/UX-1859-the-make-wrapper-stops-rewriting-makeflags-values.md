@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1858 green | **Found by:** the below-make design, architect 2026-12-06 (`/mnt/project-files/below-make-enforcement/design.md` §6) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py` (track A: the `wrapped`, probe-negative, forged-variable, fail-closed, argv and gate-verb cells); `tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py` (the `fd_2` cells)
+**Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py` (track A: the `wrapped`, probe-negative, forged-variable, fail-closed, argv and gate-verb cells); `tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py` (the `fd_2` cells); `tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py` (Codex on #417: `-k another_phase`)
 
 ## Motivation
 
@@ -543,3 +543,29 @@ Undeclared files touched by track B: `tests/unit/test_the_escape_reader_folds_fi
 `tests/unit/test_a_file_the_sandbox_replaced_in_the_bind_freezes_no_reader.py`, `docs/guides/jobserver.md`,
 `docs/guides/cli.md`, `bga/findings.py`, `tools/jobserver_preflight.py`, `tests/quality_reference.json`. The
 sandbox-sum residue (concurrent sandboxes, pid-keyed slots) is UX-2050.
+
+## Codex (PR #417), answered
+
+**Named peaks subtracted from the sandbox's peak hid another phase's slots: fixed.** Track B's rule took each named
+make's own peak off the sandbox's overall peak, so a named make that ran before the over-ceiling work cancelled it.
+The fold now logs the total's ops (bumps and marks keyed by the job's parent, commits, settles, the makes' tracks)
+while a ceiling is handed, records each released parent's link and what it accounts (its own jobs for a make over
+its relay, else every job below), and replays the log at `_emitted` without the accounted jobs: the residual is the
+most unaccounted slots at once, and its candidates the makes alive at that peak. `nm` and `_accounted` are gone.
+
+| `_tree_1843()` + an earlier `make -j8` (3 or 7 jobs, 0.06-0.25 s), ceiling 4 | before | after |
+|---|---|---|
+| 3 jobs | `{70: own pool}`, no sandbox row | sandbox row, 6 slots of 6, candidates 4, 30-32 |
+| 7 jobs | `{70: own pool}`, no sandbox row | sandbox row, 6 slots of 7 |
+| either, overlapping the six (1.0-3.0 s) | - | 6 slots of 9 / 13 |
+
+Cost (`Fold(ceiling=4, slack=1.0)`, one `make -j8`, 20000 sequential 0.05 s jobs, tracemalloc peak): streamed
+0.2 MB / 1.12 s before, 3.3 MB / 1.18 s after - the log is per sandbox, linear in its jobs, freed with the sandbox,
+and absent with no ceiling. All at once: 43.4 MB / 1.67 s before, 45.6 MB / 1.71 s after.
+
+| mutation | reddened | run |
+|---|---|---|
+| e66d773dc's `pool_escapes.py` (peaks subtracted) | `{70: 'own pool'} == {2: 'sandbox ...', 70: ...}`, both cells | 2 failed |
+| the replay drops no job (every parent free) | `(7, 7) == (6, 7)`; overlapping `(9, 9) == (6, 9)` | 2 failed |
+| the candidates read from the total's peak | `[70] == [4, 30, 31, 32]` (7 jobs) | 1 failed |
+| the relay-over make accounts its subtree (`_OWN` -> `_SUB`) | `test_a_relay_makes_own_jobs_are_not_its_subtrees` | 1 failed |

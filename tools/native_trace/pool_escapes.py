@@ -390,11 +390,90 @@ class _Total(_Level):
         before = self.peak
         super().commit()
         self._seen(before)
+        if self.box.ops is not None and self.box.ops and self.box.ops[-1] is not _COMMIT:
+            self.box.ops.append(_COMMIT)
 
     def settle(self, mark, alive):
         before = self.peak
         super().settle(mark, alive)
         self._seen(before)
+        if self.box.ops is not None:
+            self.box.ops.append((_S, mark, alive))
+
+
+class _Residual(_Level):
+    """The sandbox's total replayed without the slots a named process accounts for; a new peak keeps the makes then."""
+
+    __slots__ = ("makes", "witness")
+
+    def __init__(self):
+        super().__init__()
+        self.makes, self.witness = {}, []
+
+    def _seen(self, before):
+        if self.peak > before:
+            self.witness = sorted(set(self.makes.values()))[:CANDIDATES]
+
+    def commit(self):
+        before = self.peak
+        super().commit()
+        self._seen(before)
+
+    def settle(self, mark, alive):
+        before = self.peak
+        super().settle(mark, alive)
+        self._seen(before)
+
+
+_C, _S, _B, _M, _T = range(5)  # the total's ops a ceiling logs: commit, settle, bump, mark, a make's track
+_COMMIT = (_C,)
+_OWN, _SUB = "own", "subtree"  # a named process accounts its own jobs, or every job below it
+
+
+def _covered(links, key, memo):
+    """`key` or an ancestor of it accounts every job below it."""
+    path = []
+    while key is not None and key not in memo:
+        up, mode = links.get(key, (None, None))
+        if mode is _SUB:
+            memo[key] = True
+            break
+        path.append(key)
+        key = up
+    hit = memo.get(key, False) if key is not None else False
+    for step in path:
+        memo[step] = hit
+    return hit
+
+
+def _residual(box):
+    """UX-1859 (Codex on #417): the most job slots at once that no named process accounts for, and the makes then; a
+    peak per named make subtracted from the sandbox's peak hides work in another phase."""
+    links, memo, free, marks = box.links, {}, {}, {}
+    level = _Residual()
+    for op in box.ops:
+        kind = op[0]
+        if kind == _C:
+            level.commit()
+        elif kind == _T:
+            if op[3] is None:
+                level.makes.pop(op[1], None)
+            else:
+                level.makes[op[1]] = (op[2], op[3])
+        elif kind == _S:
+            if op[1] in marks:
+                level.settle(marks.pop(op[1]), op[2])
+        else:
+            up = op[1]  # the job's parent
+            if up not in free:
+                free[up] = up is None or not (links.get(up, (None, None))[1] is _OWN or _covered(links, up, memo))
+            if not free[up]:
+                continue
+            if kind == _B:
+                level.level += op[2]
+            else:
+                marks[op[2]] = level.mark()
+    return level.result() or 0, level.witness
 
 
 class _Stats:
@@ -455,6 +534,7 @@ class _Sandbox:
     __slots__ = (
         "current", "ghosts", "roots", "pools", "rows", "heap", "seq", "newest", "group", "dirty", "final", "open",
         "touched", "attach", "parents", "wrapped", "total", "makes", "ceiling", "element", "first", "named",
+        "ops", "links",
     )  # fmt: skip
 
     def __init__(self, bindings, ceiling=None):
@@ -472,6 +552,8 @@ class _Sandbox:
         self.open = self.touched = 0
         self.total = self.makes = None  # made with the first job, the first make
         self.ceiling, self.element, self.first, self.named = ceiling, None, None, 0
+        self.ops = [] if ceiling is not None else None  # the total's ops, replayed for the residual peak
+        self.links: dict = {}  # a released process's key: (its parent's key, what it accounts)
 
 
 class Fold:
@@ -609,13 +691,15 @@ def _emitted(box) -> list:
         row["parent"] = {"pid": parent["pid"], "cmd": " ".join(parent["argv"])} if parent else None
         out.append((minter["element"], row))
     total = box.total.result() if box.total else 0
-    peak = total - box.named  # the slots no named make accounts for
-    if box.ceiling is not None and peak > box.ceiling:
-        out.append((box.element, _sandbox_row(box, peak, total)))
+    if box.ceiling is None or total <= box.ceiling:
+        return out
+    peak, witness = _residual(box) if box.named else (total, box.total.witness)
+    if peak > box.ceiling:
+        out.append((box.element, _sandbox_row(box, peak, total, witness)))
     return out
 
 
-def _sandbox_row(box, peak, total):
+def _sandbox_row(box, peak, total, witness):
     """UX-1859: the element's row at sandbox scope: the peak against the ceiling, the makes alive then, none blamed."""
     return {
         "pid": box.first, "reason": SANDBOX, "cmd": "", "argv": "sandbox",  # no process's own text labels it
@@ -623,7 +707,7 @@ def _sandbox_row(box, peak, total):
         "descendant_cpu_us": None, "descendant_cpu_measured": 0, "descendants_top": [], "wall_us": None,
         "width_used": peak, "width_used_source": "observed peak", "longest_job_us": None, "useful_width": None,
         "idle_tokens": None, "saving_bound_us": None, "slots": peak, "total_slots": total, "ceiling": box.ceiling,
-        "candidates": [{"pid": p, "cmd": c} for p, c in box.total.witness],
+        "candidates": [{"pid": p, "cmd": c} for p, c in witness],
     }  # fmt: skip
 
 
@@ -633,7 +717,7 @@ def _new(box, parent, fields, attach=True):
         "pid": pid, "ppid": ppid, "element": element, "cmd": cmd, "framing": framing, "word": word, "ident": ident,
         "parent": parent, "children": {}, "kids": False, "start": start, "end": end, "cpu_us": cpu_us,
         "sub_end": end, "open": 0, "state": _NEW, "sdrv": None, "c": 0, "sumc": 0, "ncov": 0, "livekids": 0,
-        "check": None, "nm": 0, "jobs": None, "own": None, "leaves": None, "jobm": None, "leafm": None, "stats": None, "fchild": False,
+        "check": None, "key": next(box.seq), "jobs": None, "own": None, "leaves": None, "jobm": None, "leafm": None, "stats": None, "fchild": False,
         "lmax": None, "counted": False, "released": False, "fo": False, "up": None, "bound": None, "binds": False,
     }  # fmt: skip
     proc["root"] = parent["root"] if parent else proc
@@ -927,6 +1011,8 @@ def _pend(box, proc):
 
 def _track(box, proc, alive):
     """The makes alive now, for a sandbox row's candidates."""
+    if box.ops is not None and (alive or (box.makes and id(proc) in box.makes)):
+        box.ops.append((_T, proc["key"], proc["pid"], " ".join(proc["argv"])[:120] if alive else None))
     if alive:
         box.makes = box.makes or {}
         box.makes[id(proc)] = proc
@@ -1031,6 +1117,8 @@ def _bump(box, proc, kind, step):
     for level in _levels(box, proc, kind):
         level.level += step
         _dirty(box, level)
+        if level is box.total and box.ops is not None:
+            box.ops.append((_B, proc["parent"]["key"], step))
 
 
 def _marks(box, proc, kind):
@@ -1038,6 +1126,8 @@ def _marks(box, proc, kind):
     for level in _levels(box, proc, kind):
         out.append((level, level.mark()))
         _dirty(box, level)
+        if level is box.total and box.ops is not None:
+            box.ops.append((_M, proc["parent"]["key"], out[-1][1]))
     return out or None
 
 
@@ -1063,17 +1153,21 @@ def _try_release(box, proc):
         proc = _release(box, proc, foreign, reason)
 
 
-def _accounted(box, proc, stats):
-    """`(new, here)`: the job slots a named process adds to the sandbox's named sum, and the slots named in its subtree.
-    A make only over its relay's width accounts its own jobs, a separate count from what is named below it; any
-    other accounts its subtree's, less what is named below it already (each slot is subtracted once)."""
-    own = proc["own"]
-    if own is not None and not proc["fchild"] and _relay_widths(proc, box.pools) is not None:
-        slots = own.result() or 0
-        return slots, proc["nm"] + slots
-    level = proc["jobs"] if stats.jobs else proc["leaves"]
-    slots = (level.result() or 0) if level is not None else 0
-    return max(0, slots - proc["nm"]), max(slots, proc["nm"])
+def _accounts(box, proc):
+    """What a named process takes out of the sandbox's sum: a make only over its relay's width its own jobs, any other
+    every job below it; the replay subtracts each slot once, at the instants it ran."""
+    if proc["own"] is not None and not proc["fchild"] and _relay_widths(proc, box.pools) is not None:
+        return _OWN
+    return _SUB
+
+
+def _link(box, proc, parent, reason):
+    """A released parent's place for the replay: its own parent's key and what it accounts, if named."""
+    if box.ops is None or not proc["kids"]:  # no ceiling, or a leaf, which is no job's parent
+        return
+    mode = _accounts(box, proc) if reason else None
+    box.named += mode is not None
+    box.links[proc["key"]] = (parent["key"] if parent is not None else None, mode)
 
 
 def _release(box, proc, foreign, reason):
@@ -1082,12 +1176,9 @@ def _release(box, proc, foreign, reason):
     if reason:
         box.rows.append((_row(proc, reason, stats), proc))
         box.rows[-1][0]["pool_auth"] = proc["root"]["word"]
-        new, here = _accounted(box, proc, stats)
-        box.named += new
-    else:
-        here = proc["nm"]
-    proc["released"] = True
     pid, parent = proc["pid"], proc["parent"]
+    _link(box, proc, parent, reason)
+    proc["released"] = True
     box.open -= proc["end"] is None
     if box.current.get(pid) is proc:
         del box.current[pid]
@@ -1100,7 +1191,6 @@ def _release(box, proc, foreign, reason):
         if box.final and proc["root"] is proc:
             proc["root"] = None  # its own: a cycle the collector, not the refcount, would free
         return None
-    parent["nm"] += here
     into = parent["stats"] = parent["stats"] or _Stats()
     into.add(stats)
     if not proc["counted"]:

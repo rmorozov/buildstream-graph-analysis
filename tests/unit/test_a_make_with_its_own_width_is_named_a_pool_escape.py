@@ -591,6 +591,24 @@ def test_a_sandbox_row_counts_only_the_slots_no_named_make_accounts_for():
     assert [r["pid"] for r in quiet] == [4], "three more slots: 6 in all, 3 of them accounted, 3 left under 4"
 
 
+def _early_make(jobs, start=0.06, end=0.25):
+    """`make -j8` on the root's pool (named by its argv width), `jobs` cc jobs at once from `start` to `end`."""
+    rows = [(70, 2, start - 0.05, end + 0.4, "make -j8", "5,5@9:100", 0.1)]
+    return rows + [(71 + i, 70, start, end, f"cc e{i}", "5,5@9:100", 0.3) for i in range(jobs)]
+
+
+@pytest.mark.parametrize("jobs", [3, 7])
+def test_a_named_make_in_another_phase_hides_no_slots(jobs):
+    """Codex on #417: a named make's jobs before UX-1843's six leave those six unaccounted at the instant they ran (a
+    named peak subtracted from the sandbox's read 6 - 3 or 8 - 7, no row); overlapping, they are subtracted then."""
+    named, sandbox = _named([*_tree_1843(), *_early_make(jobs)], gate="staged")
+    assert named == {2: "sandbox over the ceiling", 70: "own pool"}, named
+    assert (sandbox["slots"], sandbox["total_slots"]) == (6, max(6, jobs)), sandbox
+    assert [c["pid"] for c in sandbox["candidates"]] == [4, 30, 31, 32], sandbox["candidates"]
+    named, sandbox = _named([*_tree_1843(), *_early_make(jobs, start=1.0, end=3.0)])
+    assert (sandbox["slots"], sandbox["total_slots"]) == (6, 6 + jobs), sandbox
+
+
 def test_two_sibling_makes_past_the_ceiling_say_only_what_is_measured():
     """3 and 2 jobs from two top-level makes, ceiling 4: the element ran 5 slots; no pool is said to be left."""
     rows = [ROOT, *_relayed(3, jobs=3), *_relayed(2, relay=20, make=30, pipe="6,7@9:300", jobs=2)]

@@ -364,6 +364,9 @@ and 7399da0e6 alike; its rows land 0.1 s later (the holder releases 3 once make'
 seeds select it: L's `F_DUPFD_CLOEXEC 900`, labelled "dup subpool", moved before the walk's first site, so the
 clean run lost a site and `relay_walk`'s draw changed. A read before quiescence, not a loss: `_walk` now reads
 the vault and rows once no other pid holds the vault (10 s, asserted), the walk's own claim. 36/36 on all three.
+CI 3.12 at ce4367dbb, 12 red, both harness: a double SIGCONT (ESRCH once reaped; release made idempotent, 6 failed ->
+7 passed under a reaping subreaper) and uutils 0.10.0 dd, which never took L1's byte (a C `kid` now, every new cell:
+6 failed -> 8 passed as uid 65534, uutils first on PATH; R9 there: 4 failed, "3 tokens free while the orphan holds one").
 
 ```text
 $ pytest -n 2 <width file, mints, walk, descriptor guard, closed index>     923 passed in 762.43s

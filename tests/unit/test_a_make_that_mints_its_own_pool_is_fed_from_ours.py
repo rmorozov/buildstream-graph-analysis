@@ -622,6 +622,69 @@ int main(void) {
 """
 
 
+#: `kid take`: one byte from MAKEFLAGS' auth (its R, or `fifo:PATH`) into ./tok, then a child holding every inherited
+#: fd 1.5 s before it creates ./gone; `kid sleep`: 1 s; `kid exit`: 0. No stdio, no startup fd: uutils' dd needs both (UX-2059).
+KID = r"""#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+static void nap(long ms) {
+    struct timespec t = {ms / 1000, (ms % 1000) * 1000000L};
+    while (nanosleep(&t, &t) != 0)
+        ;
+}
+int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "exit") == 0)
+        return 0;
+    if (argc > 1 && strcmp(argv[1], "sleep") == 0) {
+        nap(1000);
+        return 0;
+    }
+    const char *mf = getenv("MAKEFLAGS"), *a = NULL, *k = mf;
+    while (k && (k = strstr(k, "--jobserver-auth=")))
+        a = k += 17;
+    if (!a)
+        return 3;
+    int fd = atoi(a);
+    if (strncmp(a, "fifo:", 5) == 0) {
+        char path[512];
+        size_t n = strcspn(a + 5, " ");
+        if (n >= sizeof path)
+            return 3;
+        memcpy(path, a + 5, n);
+        path[n] = 0;
+        fd = open(path, O_RDONLY);
+    }
+    char b;
+    if (fd < 0 || read(fd, &b, 1) != 1)
+        return 4;
+    int out = open("tok", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (out < 0 || write(out, &b, 1) != 1 || close(out) != 0)
+        return 5;
+    pid_t pid = fork();
+    if (pid == 0) {
+        nap(1500);
+        close(open("gone", O_WRONLY | O_CREAT, 0644));
+        _exit(0);
+    }
+    return pid < 0 ? 6 : 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def kid_bin(tmp_path_factory):
+    """KID, built here."""
+    cc, reason = prebuilt.compiler()
+    assert cc, reason
+    out = tmp_path_factory.mktemp("kid")
+    (out / "kid.c").write_text(KID)
+    built = subprocess.run([*cc, "-O0", "-o", str(out / "kid"), str(out / "kid.c")], capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    return str(out / "kid")
+
+
 @pytest.fixture(scope="module")
 def reader_bin(tmp_path_factory):
     """A reader of fd 0 that reports EBADF itself, so the cells do not lean on the host's coreutils."""
@@ -1194,7 +1257,7 @@ class _SubStopper(threading.Thread):
 
     def __init__(self, work):
         super().__init__(daemon=True)
-        self.work, self.stopped, self.done = str(work), [], threading.Event()
+        self.work, self.stopped, self.held, self.done = str(work), [], [], threading.Event()
 
     def run(self):
         vault, log = pathlib.Path(self.work) / "vault", pathlib.Path(self.work) / "jobs.log"
@@ -1210,14 +1273,16 @@ class _SubStopper(threading.Thread):
                     if cwd == self.work and b"relay\0--attach\0" in cmd and int(pid) not in mine | set(self.stopped):
                         os.kill(int(pid), signal.SIGSTOP)
                         self.stopped.append(int(pid))
+                        self.held.append(int(pid))
             time.sleep(0.005)
 
     def release(self):
         self.done.set()
         if self.is_alive():
             self.join()
-        for pid in self.stopped:
-            os.kill(pid, signal.SIGCONT)
+        while self.held:  # `stopped` keeps every pid; a second call continues none
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(self.held.pop(), signal.SIGCONT)
 
 
 @pytest.mark.parametrize(
@@ -1414,9 +1479,9 @@ PLACED = [
 
 
 @pytest.mark.parametrize("verb, closed, limit", PLACED, ids=[f"{v} {c} {n or ''}".strip() for v, c, n in PLACED])
-def test_no_token_verb_or_its_child_holds_a_pool_on_stdio(tmp_path, helper, verb, closed, limit):
+def test_no_token_verb_or_its_child_holds_a_pool_on_stdio(tmp_path, helper, kid_bin, verb, closed, limit):
     """UX-2059 J2: with stdio closed, no fd 0-2 of the verb or of the command it runs is its vault, pool or L."""
-    (verb_low, child_low), rc, back, leaked = _verb(tmp_path, [helper, *verb.split(), "sleep", "1"], closed, limit)
+    (verb_low, child_low), rc, back, leaked = _verb(tmp_path, [helper, *verb.split(), kid_bin, "sleep"], closed, limit)
     assert _owns_no_stdio(verb_low, closed) and _owns_no_stdio(child_low, closed), (verb_low, child_low)
     assert leaked == [], f"the child inherited the vault on {leaked}: a moved fd lost close-on-exec"
     assert (rc, back) == (0, b"+++"), (rc, back)
@@ -1437,15 +1502,15 @@ def test_an_attach_relay_holds_no_pool_ctl_done_or_l_on_stdio(tmp_path, helper, 
 
 #: (argv after the helper, stdio closed, soft fd limit): pre-existing mints the breaker reproduced on 8ac247273
 MINTS = [
-    *((f"relay 4 -- true at {n}", ["relay", "4", "--", "true"], n) for n in (3, 4, 5)),
-    ("relay 4 --style fifo at 512", ["relay", "4", "--style", "fifo", "--", "sleep", "0.3"], 512),
+    *((f"relay 4 -- true at {n}", ["relay", "4", "--", "KID", "exit"], n) for n in (3, 4, 5)),
+    ("relay 4 --style fifo at 512", ["relay", "4", "--style", "fifo", "--", "KID", "sleep"], 512),
 ]
 
 
 @pytest.mark.parametrize("argv, limit", [m[1:] for m in MINTS], ids=[m[0] for m in MINTS])
-def test_a_diagnostic_with_stderr_closed_mints_no_token(tmp_path, helper, argv, limit):
+def test_a_diagnostic_with_stderr_closed_mints_no_token(tmp_path, helper, kid_bin, argv, limit):
     """UX-2059 J2: stderr closed under a low fd limit, the vault would take fd 2 and say() write its line into it."""
-    _, rc, back, _ = _verb(tmp_path, [helper, *argv], (2,), limit)
+    _, rc, back, _ = _verb(tmp_path, [helper, *(kid_bin if a == "KID" else a for a in argv)], (2,), limit)
     assert back == b"+++", (rc, len(back))
 
 
@@ -1511,16 +1576,9 @@ def test_an_attach_naming_a_closed_pool_fd_refuses_whatever_it_moves(tmp_path, h
     assert (rc, said) == (2, b""), (rc, said)
 
 
-#: an orphan of the relay's child: one byte of its pool taken for good, L held 1.5 s past the relay's exit
-L_ORPHAN = (
-    'a=${MAKEFLAGS##*--jobserver-auth=}; a=${a%% *}; dd bs=1 count=1 if=/proc/self/fd/${a%,*} of=tok;'
-    " (sleep 1.5; touch gone) & exit 0"
-)
-
-
 @pytest.mark.parametrize("closed", [(0, 1, 2), (0, 1)], ids=["012", "01"])
 @pytest.mark.parametrize("limit", [5, 6, 7, 8])
-def test_a_relay_that_cannot_place_l_off_stdio_never_runs_with_l_lost(tmp_path, helper, limit, closed):
+def test_a_relay_that_cannot_place_l_off_stdio_never_runs_with_l_lost(tmp_path, helper, kid_bin, limit, closed):
     """UX-2059 breaker pass 7 L1 (J1): at a soft fd limit that leaves L no room above 2, the relay builds no sub-pool;
     it never sends a token home while an orphan holding L still holds that token's copy."""
     os.mkfifo(tmp_path / "vault")
@@ -1533,7 +1591,7 @@ def test_a_relay_that_cannot_place_l_off_stdio_never_runs_with_l_lost(tmp_path, 
             os.close(fd)
 
     try:
-        argv = [helper, "relay", "8", "--style", "pair", "--", "/bin/sh", "-c", L_ORPHAN]
+        argv = [helper, "relay", "8", "--style", "pair", "--", kid_bin, "take"]
         env = _bare_env(f" -j4 --jobserver-auth=fifo:{tmp_path / 'vault'}")
         rc = subprocess.run(
             argv, cwd=tmp_path, env=env, preexec_fn=pre, stderr=subprocess.DEVNULL, timeout=10
@@ -1542,6 +1600,7 @@ def test_a_relay_that_cannot_place_l_off_stdio_never_runs_with_l_lost(tmp_path, 
         alive = not (tmp_path / "gone").exists()
     finally:
         os.close(vault)
+    assert (tmp_path / "tok").exists(), f"`kid take` ({kid_bin}) took no token: rc {rc}"
     assert (rc, alive, (tmp_path / "tok").read_bytes()) == (0, True, b"+"), (rc, alive)
     assert free <= 2, f"{free} tokens free while the orphan holds one: J1"
 

@@ -5,8 +5,9 @@ every word each command expanded, at 250 and 1000 objects under dash and bash
 1000 and 4000, best of three, against a bound twice the linear ratio. Codex:
 lld no longer scans, so gold (which finds its `--` and rebuilds) is measured.
 Codex 3: a quoted @file holding a `--`, read and inlined, is measured too.
-UX-1927: so is MAKEFLAGS' head, 1000 and 4000 words, a fifo auth rewritten to a pair or refused, with and without a
-` -- ` tail of an escaped blank (3 runs averaged; a `${m#"$head"}` over the whole head is 12.5x, linear is 2.8x).
+UX-1927: so is MAKEFLAGS' head, 3000 and 12000 words, a fifo auth rewritten to a pair or refused, with and without a
+` -- ` tail of an escaped blank (3 runs averaged; per-word tail stripping is 11.7x dash and 12.1x bash, linear 2.3x
+and 3.6x; at 1000 and 4000 it read 3.9x and 5.7x, under the bound).
 """
 
 import os
@@ -121,5 +122,5 @@ def test_the_makeflags_head_is_read_in_linear_time(tmp_path, shell, kind):
         }
         return _mf_cpu(shell, env, n, tmp_path)
 
-    small, large = cpu(1000), cpu(4000)
+    small, large = cpu(3000), cpu(12000)
     assert large < MAX_RATIO * small, f"{shell} {kind}: {small * 1000:.0f}ms -> {large * 1000:.0f}ms for 4x the words"

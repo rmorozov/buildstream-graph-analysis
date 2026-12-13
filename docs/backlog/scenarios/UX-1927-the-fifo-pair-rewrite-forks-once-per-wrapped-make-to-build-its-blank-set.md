@@ -149,7 +149,10 @@ python3 -m pytest -n 2 tests/unit/test_a_wrapped_make_forks_once_for_its_blank_s
   tests/unit/test_a_wrapper_reads_its_args_in_linear_time.py -k "forks or unset or makeflags_head or split"
 60 passed, 12 deselected
 forks before make's execve: 5 and 5 (dash, bash), MAKEFLAGS empty; fifo auth 4.3: 9, 4.4.1: 7 (as base)
-ratio: dash 1.9 3.6 1.1 4.1; bash 2.5 6.0 1.3 6.9      # the same four cells, bound 8
+ratio: dash 1.9 3.6 1.1 4.1; bash 2.5 6.0 1.3 6.9      # the same four cells, bound 8 (first draft)
+# hold fix: the tail was still a per-word strip, 1000 -> 4000 read 3.9 dash / 5.7 bash, under the bound; 3000 -> 12000:
+#   old  dash 2.2 11.7 (tail)   bash 3.3 12.1 (tail)     new  dash 2.2 2.3 (tail)   bash 3.3 3.6 (tail)
+# bga_mf_split vs the old function: 844 cases (422 values x dash, bash), 0 diffs
 the split against base's formula: SAME on 20 of 21 values x dash and bash; a tab before `--` reads a space
 tests/unit wrapper batch (41 files naming the wrappers), -n 3: 1726 passed in 403.63s
 make lint: rc 0
@@ -157,7 +160,7 @@ make lint: rc 0
 
 The wrapper makes the blank set once per process (`bga_blanks`) and returns from `bga_fifo_pair` before building
 anything when no `--jobserver-auth=fifo:` word is in MAKEFLAGS; `: "${MAKEFLAGS:=}"` lets an unset MAKEFLAGS through
-`set -u`; `bga_mf_split` strips head words in turn and rebuilds the tail as ` --` plus the rest.
+`set -u`; `bga_mf_split` takes the tail with one prefix strip of the head (`##` when the tail is the shorter, else `#`).
 
 ### Mutations verified red and reverted (6)
 
@@ -165,7 +168,7 @@ anything when no `--jobserver-auth=fifo:` word is in MAKEFLAGS; `: "${MAKEFLAGS:
 |---|---|---|
 | A1 | restore `bga_bl="$(printf ' \t\nx')"` before the fifo check | 6: `forks_five_times` x2, `fifo_auth_forks_as_it_did` x4 |
 | A2 | remove `: "${MAKEFLAGS:=}"` | 4: `unset_makeflags` (-j8, no -j) x dash, bash |
-| A3 | `bga_tl=${bga_m#"$bga_hd"}` for the loop (the `--` branch) | 4: the two `with a tail` kinds x dash, bash |
+| A3 | the per-word `${bga_tl#*"$bga_w"}` tail loop back (the `--` branch) | 4: the two `with a tail` kinds x dash, bash (3000 -> 12000: 11.7 to 12.1) |
 | A4 | the same in the `*)` branch (no `--`) | 4: `fifo pair` and `refused auth` x dash, bash |
 | A5 | drop `local LC_ALL=C` | 2: bash `fifo pair with a tail`, `refused auth with a tail` |
 | A6 | drop ` --${bga_tl#*[$bga_bl]--}` (the tail keeps every blank) | 6: `two blanks before`, `three blanks`, `tab before` x dash, bash |
@@ -176,4 +179,9 @@ failed with a second suite running). No guard of mine failed to discriminate.
 
 ### Deviation from the Required Fix
 
-Left for the orchestrator's close.
+- `: "${MAKEFLAGS:=}"` was added beyond the Required Fix. So were `bga_mf_split` (linear, `local LC_ALL=C`) and the
+  buffered loops.
+- A tab or newline before `--` becomes a space; make reads tab and space alike. A newline was rejected by 4.4.1 on main
+  and is accepted now.
+- An unset MAKEFLAGS now runs at its own -jN (UX-2062).
+- Added the conftest strace entry (6 cells), and strace to the CI `test` job's apt install.

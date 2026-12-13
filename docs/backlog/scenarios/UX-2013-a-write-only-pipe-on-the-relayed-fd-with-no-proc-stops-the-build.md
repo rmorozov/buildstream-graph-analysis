@@ -193,3 +193,6 @@ now written after the call.
 - A refusal is `-2,-2` with the width kept.
 - The ceiling `_pool` fixture is now O_RDWR.
 - With fds 3-8 all busy, a no-/proc end on fd 1 or 2 is refused: a loss, not a mint.
+- With `BST_TRACE_JOBSERVER_SUBPOOL=off`, no /proc and a write-only pipe on fd 700, head and base both give rc 2
+  ("read jobs pipe: Bad file descriptor"). Reported residue: off exits before the trust rewrite, and no guard sets
+  `BST_TRACE_*`. The off path is unchanged.

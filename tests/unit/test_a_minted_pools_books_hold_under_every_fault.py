@@ -25,7 +25,8 @@ to a detached holder under a simulated leak audit, killed in each window (breake
 seed; a daemon holding L never holds the outer recipe, `| cat` included; the holder holds fds 0-5 alone.
 UX-1911: `chain` (4.4.1 top > 4.3 mid > 4.4.1 inner) and `chain-wrap` (`relay 8 --` above mid), clean, with mid,
 top or the wrapper SIGKILLed, and the race: R2 or R1 SIGSTOPped across mid's SIGKILL, continued before R1's stop or
-after R1 left: J1 at every sample, no INTERNAL, the books whole.
+after R1 left: J1 at every sample, no INTERNAL, the books whole. UX-2059: nested 4.2.1 (the gate alone, a pair auth)
+and 4.3 with fds {0,1} or {0,1,2} closed, the sub relay SIGSTOPped across the top's stop: J2 holds.
 """
 
 import array

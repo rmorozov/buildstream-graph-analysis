@@ -1041,6 +1041,23 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             p[0] = p[1] = -1;
         }
     }
+    int life[2] = {-1, -1}, hi;
+    if (r.own >= 0 && pipe2(life, O_CLOEXEC) == 0) {
+        if ((hi = fcntl(life[1], F_DUPFD_CLOEXEC, 900)) >= 0) /* UX-1910: L, fd >= 900 */
+            close(life[1]), life[1] = hi;
+        else
+            life[1] = above_stdio(life[1]); /* never the child's stdio */
+        life[0] = above_stdio(life[0]);
+    }
+    if (r.own >= 0 && (life[0] < 0 || life[1] < 0)) { /* no L off stdio: no sub-pool, never a tail with L lost */
+        close(life[0]);
+        close(life[1]);
+        close(r.own);
+        close(p[0]);
+        close(p[1]);
+        close(sub);
+        life[0] = life[1] = r.own = p[0] = p[1] = sub = -1;
+    }
     char *child_mf = r.own >= 0 ? child_flags(flags, fds, p[0], p[1], sub) : NULL;
     if (!child_mf) {
         /* A fifo goes down as the pair the relay's own child gets (make 4.2 stops on a fifo auth): the checked
@@ -1058,14 +1075,7 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     g_width = r.width;
     relay_take(&r); /* the lookahead: make's first extra job finds it */
 
-    int sig = pending(catch), status = 0, life[2] = {-1, -1}, hi;
-    if (pipe2(life, O_CLOEXEC) == 0) {
-        if ((hi = fcntl(life[1], F_DUPFD_CLOEXEC, 900)) >= 0) /* UX-1910: L, fd >= 900 */
-            close(life[1]), life[1] = hi;
-        else
-            life[1] = above_stdio(life[1]); /* never the child's stdio */
-        life[0] = above_stdio(life[0]);
-    }
+    int sig = pending(catch), status = 0;
     pid_t child = sig ? -1 : fork();
     if (child == 0) {
         char relay[96];
@@ -1172,9 +1182,6 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     if (!spec || ctl < 0 || ctl == done || ctl == ar || ctl == aw || (done >= 0 && (done == ar || done == aw)) ||
         life < 0 || life == ctl || life == done || life == ar || life == aw) /* UX-1910: L is required */
         return usage();
-    if ((ctl = above_stdio((int)ctl)) < 0 || (done >= 0 && (done = above_stdio((int)done)) < 0) ||
-        (life = above_stdio((int)life)) < 0)
-        return 2;
     r.adaptive = !(mode && strcmp(mode, "ceiling") == 0); /* `_common.sh`'s reading: anything else is adaptive */
     g_tool = "make-relay";
     g_ledger = getenv("BST_TRACE_JOBSERVER_LEDGER");
@@ -1185,7 +1192,15 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     g_pidns[ns > 0 ? ns : 0] = 0;
 
     struct stat aid, id;
-    if (attach_check(spec, &aid) != TRUSTED || (r.own = vault_open(spec, &aid)) < 0) {
+    if (attach_check(spec, &aid) != TRUSTED) {
+        say("bga: %s: cannot attach to %s\n", g_tool, spec);
+        return 2;
+    }
+    /* ar and aw are open now, so no move lands on them; a move that fails refuses before `r` */
+    if ((ctl = above_stdio((int)ctl)) < 0 || (done >= 0 && (done = above_stdio((int)done)) < 0) ||
+        (life = above_stdio((int)life)) < 0)
+        return 2;
+    if ((r.own = vault_open(spec, &aid)) < 0) {
         say("bga: %s: cannot attach to %s\n", g_tool, spec);
         return 2;
     }

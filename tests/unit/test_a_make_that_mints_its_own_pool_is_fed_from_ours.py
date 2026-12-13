@@ -1290,7 +1290,8 @@ def _low(pid):
 
 def _verb(tmp_path, argv, closed, limit=None, timeout=10):
     """`bga-token ARGV` under a FIFO vault of 3 with fds `closed` and a soft fd limit: (its fds 0-2 and its child's,
-    0.4 s in, rc or None when it outlived `timeout`, the vault's bytes once no other pid holds it)."""
+    0.4 s in, rc or None when it outlived `timeout`, the vault's bytes once no other pid holds it, the child's fds on
+    the vault: none is inherited unless the verb exec'd the command itself)."""
     os.mkfifo(tmp_path / "vault")
     vault = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
     os.write(vault, b"+++")
@@ -1307,6 +1308,7 @@ def _verb(tmp_path, argv, closed, limit=None, timeout=10):
         time.sleep(0.4)
         kids = pathlib.Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text().split()
         low = (_low(proc.pid), _low(kids[0] if kids else proc.pid))  # no child: the verb exec'd the command
+        leaked = _on(kids[0], tmp_path / "vault") if kids else []
         try:
             rc = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -1320,11 +1322,22 @@ def _verb(tmp_path, argv, closed, limit=None, timeout=10):
             back = b""
     finally:
         os.close(vault)
-    return low, rc, back
+    return low, rc, back, leaked
 
 
-def _attach(tmp_path, helper, closed, life_fd):
-    """`relay --attach` of a make's pool at 4 with ctl 6, done 8 and L on `life_fd`, fds `closed`, under a FIFO vault
+def _on(pid, path):
+    """The fds of `pid` on `path`'s inode."""
+    st, out = os.stat(path), []
+    for fd in os.listdir(f"/proc/{pid}/fd"):
+        with contextlib.suppress(OSError):
+            at = os.stat(f"/proc/{pid}/fd/{fd}")
+            if (at.st_dev, at.st_ino) == (st.st_dev, st.st_ino):
+                out.append(int(fd))
+    return out
+
+
+def _attach(tmp_path, helper, closed, life_fd, ctl_fd=6, done_fd=8):
+    """`relay --attach` of a make's pool at 4 with ctl, done and L on the fds named, fds `closed`, under a FIFO vault
     of 3: width 4 fed, every copy taken as jobs would, stopped, the copies back, L closed. (its fds 0-2 while it
     feeds, its exit status or None when it outlived 3 s, the vault's bytes once no other pid holds it)."""
     os.mkfifo(tmp_path / "vault")
@@ -1341,14 +1354,14 @@ def _attach(tmp_path, helper, closed, life_fd):
     def pre():
         for src, dst in ((pr, 40), (cr, 41), (dw, 42), (lr, 43)):
             os.dup2(src, dst)
-        for src, dst in ((40, 4), (41, 6), (42, 8), (43, life_fd)):
+        for src, dst in ((40, 4), (41, ctl_fd), (42, done_fd), (43, life_fd)):
             os.dup2(src, dst)
-        for fd in {pr, pw, cr, cw, dr, dw, lr, lw, 40, 41, 42, 43} - {4, 6, 8, life_fd}:
+        for fd in {pr, pw, cr, cw, dr, dw, lr, lw, 40, 41, 42, 43} - {4, ctl_fd, done_fd, life_fd}:
             os.close(fd)
         for fd in closed:
             os.close(fd)
 
-    argv = [helper, "relay", "--attach", "4,4", "--ctl", "6", "--done", "8", "--life", str(life_fd)]
+    argv = [helper, "relay", "--attach", "4,4", "--ctl", str(ctl_fd), "--done", str(done_fd), "--life", str(life_fd)]
     proc = subprocess.Popen(argv, env=env, preexec_fn=pre, close_fds=False)
     try:
         for fd in (pr, cr, dw, lr):
@@ -1403,17 +1416,22 @@ PLACED = [
 @pytest.mark.parametrize("verb, closed, limit", PLACED, ids=[f"{v} {c} {n or ''}".strip() for v, c, n in PLACED])
 def test_no_token_verb_or_its_child_holds_a_pool_on_stdio(tmp_path, helper, verb, closed, limit):
     """UX-2059 J2: with stdio closed, no fd 0-2 of the verb or of the command it runs is its vault, pool or L."""
-    (verb_low, child_low), rc, back = _verb(tmp_path, [helper, *verb.split(), "sleep", "1"], closed, limit)
+    (verb_low, child_low), rc, back, leaked = _verb(tmp_path, [helper, *verb.split(), "sleep", "1"], closed, limit)
     assert _owns_no_stdio(verb_low, closed) and _owns_no_stdio(child_low, closed), (verb_low, child_low)
+    assert leaked == [], f"the child inherited the vault on {leaked}: a moved fd lost close-on-exec"
     assert (rc, back) == (0, b"+++"), (rc, back)
 
 
-@pytest.mark.parametrize("closed, life", [((0, 1), 11), ((0, 1, 2), 11), ((0, 2), 1)], ids=["01", "012", "L on 1"])
-def test_an_attach_relay_holds_no_pool_ctl_done_or_l_on_stdio(tmp_path, helper, closed, life):
-    """UX-2059 J2: `relay --attach` with stdio closed (or L handed on fd 1) holds none of its fds on 0-2, and its
-    copies' tokens come home past the stop."""
-    low, rc, back = _attach(tmp_path, helper, closed, life)
-    assert _owns_no_stdio(low, (*closed, life) if life < 3 else closed), low
+#: (stdio closed, L, ctl, done): the rest of 0-2 is handed as L, ctl or done
+ATTACHED = [((0, 1), 11, 6, 8), ((0, 1, 2), 11, 6, 8), ((0, 2), 1, 6, 8), ((1, 2), 11, 0, 8), ((0, 1), 11, 6, 2)]
+
+
+@pytest.mark.parametrize("closed, life, ctl, done", ATTACHED, ids=["01", "012", "L on 1", "ctl on 0", "done on 2"])
+def test_an_attach_relay_holds_no_pool_ctl_done_or_l_on_stdio(tmp_path, helper, closed, life, ctl, done):
+    """UX-2059 J2: `relay --attach` with stdio closed (or L, ctl or done handed on 0-2) holds none of its fds on 0-2,
+    and its copies' tokens come home past the stop."""
+    low, rc, back = _attach(tmp_path, helper, closed, life, ctl, done)
+    assert _owns_no_stdio(low, (*closed, *(fd for fd in (life, ctl, done) if fd < 3))), low
     assert (rc, back) == (0, b"+++"), (rc, back)
 
 
@@ -1427,7 +1445,7 @@ MINTS = [
 @pytest.mark.parametrize("argv, limit", [m[1:] for m in MINTS], ids=[m[0] for m in MINTS])
 def test_a_diagnostic_with_stderr_closed_mints_no_token(tmp_path, helper, argv, limit):
     """UX-2059 J2: stderr closed under a low fd limit, the vault would take fd 2 and say() write its line into it."""
-    _, rc, back = _verb(tmp_path, [helper, *argv], (2,), limit)
+    _, rc, back, _ = _verb(tmp_path, [helper, *argv], (2,), limit)
     assert back == b"+++", (rc, len(back))
 
 
@@ -1436,3 +1454,99 @@ def test_an_attach_relay_handed_l_on_fd_1_ends_with_its_tokens_home(tmp_path, he
     L closes, within 3 s, and the vault holds its seed."""
     _, rc, back = _attach(tmp_path, helper, (0, 2), 1)
     assert (rc, back) == (0, b"+++"), (rc, back)
+
+
+@pytest.mark.parametrize("handed", ["ctl", "done", "life"])
+def test_an_attach_naming_a_closed_pool_fd_refuses_whatever_it_moves(tmp_path, helper, handed):
+    """UX-2059 breaker pass 7 L2: `--attach 5,5` with fd 5 closed (3 and 4 busy) and `--HANDED 0`: a move of fd 0
+    lands on 5, so the attach is judged before any move, and refused (rc 2, no `r`)."""
+    os.mkfifo(tmp_path / "vault")
+    vault = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
+    os.write(vault, b"+++")
+    ends = dict(zip(("ctl", "done", "life"), (os.pipe(), os.pipe(), os.pipe()), strict=True))
+    given = {"ctl": ends["ctl"][0], "done": ends["done"][1], "life": ends["life"][0]}
+    argv = [helper, "relay", "--attach", "5,5"]
+    for i, name in enumerate(given):
+        argv += [f"--{name}", "0" if name == handed else str(6 + i)]
+    fds = {int(argv[i + 1]): given[argv[i][2:]] for i in range(4, len(argv), 2)}
+
+    def pre():
+        for dst, src in fds.items():
+            os.dup2(src, 200 + dst)
+        os.closerange(3, 200)
+        for fd in (0, 1, 2):
+            os.close(fd)
+        null = os.open("/dev/null", os.O_RDONLY)
+        os.dup2(null, 3)
+        os.dup2(null, 4)
+        os.close(null)
+        for dst in fds:
+            os.dup2(200 + dst, dst)
+            os.close(200 + dst)
+
+    proc = subprocess.Popen(
+        argv, env=_bare_env(f" -j4 --jobserver-auth=fifo:{tmp_path / 'vault'}"), preexec_fn=pre, close_fds=False
+    )
+    kept = {"ctl": ends["ctl"][1], "done": ends["done"][0], "life": ends["life"][1]}
+    try:
+        for fd in given.values():
+            os.close(fd)
+        os.set_blocking(kept["done"], False)
+        with contextlib.suppress(BrokenPipeError):
+            os.write(kept["ctl"], b"+++")
+        try:
+            rc = proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            rc = None
+            proc.kill()
+            proc.wait()
+        try:
+            said = os.read(kept["done"], 8)
+        except BlockingIOError:
+            said = b""
+    finally:
+        for fd in kept.values():
+            os.close(fd)
+        os.close(vault)
+    assert (rc, said) == (2, b""), (rc, said)
+
+
+#: an orphan of the relay's child: one byte of its pool taken for good, L held 1.5 s past the relay's exit
+L_ORPHAN = (
+    'a=${MAKEFLAGS##*--jobserver-auth=}; a=${a%% *}; dd bs=1 count=1 if=/proc/self/fd/${a%,*} of=tok;'
+    " (sleep 1.5; touch gone) & exit 0"
+)
+
+
+@pytest.mark.parametrize("closed", [(0, 1, 2), (0, 1)], ids=["012", "01"])
+@pytest.mark.parametrize("limit", [5, 6, 7, 8])
+def test_a_relay_that_cannot_place_l_off_stdio_never_runs_with_l_lost(tmp_path, helper, limit, closed):
+    """UX-2059 breaker pass 7 L1 (J1): at a soft fd limit that leaves L no room above 2, the relay builds no sub-pool;
+    it never sends a token home while an orphan holding L still holds that token's copy."""
+    os.mkfifo(tmp_path / "vault")
+    vault = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
+    os.write(vault, b"+++")
+
+    def pre():
+        resource.setrlimit(resource.RLIMIT_NOFILE, (limit, limit))
+        for fd in closed:
+            os.close(fd)
+
+    try:
+        argv = [helper, "relay", "8", "--style", "pair", "--", "/bin/sh", "-c", L_ORPHAN]
+        env = _bare_env(f" -j4 --jobserver-auth=fifo:{tmp_path / 'vault'}")
+        rc = subprocess.run(
+            argv, cwd=tmp_path, env=env, preexec_fn=pre, stderr=subprocess.DEVNULL, timeout=10
+        ).returncode
+        free = _readable(vault)
+        alive = not (tmp_path / "gone").exists()
+    finally:
+        os.close(vault)
+    assert (rc, alive, (tmp_path / "tok").read_bytes()) == (0, True, b"+"), (rc, alive)
+    assert free <= 2, f"{free} tokens free while the orphan holds one: J1"
+
+
+def _readable(fd):
+    buf = array.array("i", [0])
+    fcntl.ioctl(fd, termios.FIONREAD, buf)
+    return buf[0]

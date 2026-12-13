@@ -179,7 +179,7 @@ The no-/proc pair now goes through `bga_trusted`, whose helper branch asks `bga-
 own rendezvous (rc 0 within 8 s), and with no `-j` make runs one job at a time.
 
 Outside the declared surfaces: `test_a_relayed_makes_plain_line_gets_the_relays_fifo.py`'s `[closed]` cell asserted the old
-`-j1` for a closed N and read `12 <= 4` red; it now asserts make's own -j8 kept (`peak > POOL`) with the vault intact, and
+`-j1` for a closed N and read `12 <= 4` red; it now asserts make's own -j8 kept (`peak == 12`, 3 inner makes x 4 jobs; `> POOL` passed a `-j2`) with the vault intact, and
 goes red on the base wrapper (1 failed, 1 passed).
 
 ### Mutations verified red and reverted (5)
@@ -192,10 +192,34 @@ goes red on the base wrapper (1 failed, 1 passed).
 | A4 | the helper branch accepts any verdict | 18 of 76: the refused-descriptor cells |
 | A5 | no helper: trusted instead of unchecked | 2: `no -j` file cells with no helper (the `-j3` cells never read the pair) |
 
+Hold fixes (the verifier's, same round): the no-/proc cells launch `unshare -m`, else `unshare -r -m`, so a non-root
+runner runs them. Run as uid 65534 (`unshare -m` refused, `-r -m` works): before 149 skipped (148 in the descriptor file, 1 in the relayed
+file), after 0 skipped, 271 passed; both conftest skip entries stay (the static census reads the skip text) at count 0. The shim-FIFO control reads `3 < peak <= 4`
+(a refusal reads 3). Mutations: no-/proc `bga_noproc_pair` refusing -> the control 2 red (old guard: green); a closed N
+narrowed by `-j2` -> the `[closed]` cell red (old guard: green); `SUBPOOL` default `off` -> the same 3 walk seeds as the
+old bound. The walk bound is now `walk_bound`: 480 seeds measured, the old `outer*(8|1)+1` was false for 3 of 300
+honest seeds (seed 74: 24 > 17) and 24 passed at outer >= 3; the bound stays 24 for an ungated `-j8` (3 lines of 8,
+as plain make) and is the pool (4) for a gated `+` line below a trusted one (seeds 257, 340 added).
+
 Every mutation reverted from the scratch copy (`cmp` clean); 76 passed. The seeded walk is the weakest guard here: it
 reddens on 2 of 40 seeds against the base wrapper, because most seeds put `-j` beside the refused auth, where make's
 own pool replaces it; the named cells carry the claim and the walk checks that nothing regresses around them.
 
 ### Deviation from the Required Fix
 
-Left for the orchestrator's close.
+- An argv -jN is kept, not -j1 (owner decision 2026-12-13, J3' over J1). Residue: peak 8 at -j8 below a refused pool,
+  reported.
+- The relayed `[closed]` cell flipped to the kept width with the vault intact.
+- Every refused auth is rewritten to -2,-2, with or without /proc.
+- `BST_TRACE_JOBSERVER_SUBPOOL=off` still passes a refused auth through unchanged. This is pre-existing: off exits
+  before the trust test.
+- Undeclared files touched: conftest, the WIDE list in test_the_loop_stays_fast.py, the protocol doc and the jobserver
+  guide.
+- The no-/proc cells run gateless, because the gate verb answers no without /proc.
+- With `BST_TRACE_JOBSERVER_SUBPOOL=off`, no /proc and a write-only pipe on fd 700, head and base both give rc 2
+  ("read jobs pipe: Bad file descriptor"). Reported residue: off exits before the trust rewrite, and no guard sets
+  `BST_TRACE_*`. The off path is unchanged.
+- The Acceptance Test names brk402b's cell, which is not in the repo. The descriptor guard file stands in for it:
+  `test_a_refused_descriptor_with_no_proc_is_never_read_as_tokens` (file, empty, null, socket, wpipe, rpipe x 4.2.1,
+  4.4.1 x no -j, -j8: rc 0, peak 3, 36 of 36), `test_a_make_with_no_j_below_a_refused_descriptor_runs_one_job_at_a_time`
+  and `test_the_shims_own_fifo_with_no_proc_is_still_a_pool` (the drop-the-check mutation reads peak 36 / 24).

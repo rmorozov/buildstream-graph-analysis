@@ -289,14 +289,18 @@ def _nested(work, run, inner=3, per=4, jargs="-j8"):
 
 
 def _no_proc(tmp_path):
-    """A script running its argv with a tmpfs over /proc in a private mount ns; None where that is refused."""
-    script = tmp_path / "noproc"
-    script.write_text(
-        "#!/bin/sh\nexec unshare -m --propagation private sh -c 'mount -t tmpfs t /proc && exec \"$@\"' sh \"$@\"\n"
-    )
-    script.chmod(0o755)
-    probe = subprocess.run([str(script), "test", "!", "-e", "/proc/self"], capture_output=True)
-    return script if probe.returncode == 0 else None
+    """A script running its argv with a tmpfs over /proc in a private mount ns (`unshare -m`, else `-r -m`); None where
+    both are refused."""
+    for flags in ("-m", "-r -m"):
+        script = tmp_path / "noproc"
+        script.write_text(
+            f"#!/bin/sh\nexec unshare {flags} --propagation private sh -c 'mount -t tmpfs t /proc && exec \"$@\"' sh \"$@\"\n"
+        )
+        script.chmod(0o755)
+        probe = subprocess.run([str(script), "test", "!", "-e", "/proc/self"], capture_output=True)
+        if probe.returncode == 0:
+            return script
+    return None
 
 
 @pytest.mark.parametrize("fd_n", ["inherited, no /proc", "closed"])
@@ -309,7 +313,9 @@ def test_a_nested_make_whose_proc_fd_auth_names_nothing_stays_inside_the_pool(tm
     else:
         script = _no_proc(tmp_path)
         if script is None:
-            pytest.skip("no private mount namespace here (unshare -m and a tmpfs over /proc need CAP_SYS_ADMIN)")
+            pytest.skip(
+                "no private mount namespace here (neither unshare -m nor unshare -r -m, with a tmpfs over /proc)"
+            )
         run = f"{script} make "
     _nested(work, run)
     proc, vault = _run(tmp_path, work, fd, env, fds, tmp, ["-j4"])
@@ -320,7 +326,7 @@ def test_a_nested_make_whose_proc_fd_auth_names_nothing_stays_inside_the_pool(tm
         assert peak <= POOL, f"{peak} at once under a pool of {POOL}: {proc.stderr}"
         assert "using -j1" not in proc.stderr, f"an inherited N not joined as N,N: {proc.stderr}"
     else:
-        assert peak > POOL, f"a closed N must keep make's own -j8, not cap it: peak {peak}"
+        assert peak == 3 * 4, f"a closed N must keep make's own -j8 on all 3 x 4 jobs, not cap it: peak {peak}"
     assert sorted(vault) == sorted(ceiling.SEED), vault
 
 

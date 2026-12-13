@@ -123,6 +123,10 @@ jobs:
       - name: Install dependencies
         run: pip install -e ".[dev]"
 
+      # `UX-1927`: the blank-set guard's fork-count cells read `strace`, which ubuntu-latest does not ship.
+      - name: Install strace
+        run: sudo apt-get update && sudo apt-get install -y strace
+
       # `UX-997`: `tests/ci_reference.json`/`touch_map.json`/`flake_ledger.json`
       # and `docs/audits/mutation.md` are gitignored since T2 - every guard in
       # this job that reads one needs it fetched before the first `pytest`.

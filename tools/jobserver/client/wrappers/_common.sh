@@ -1385,24 +1385,30 @@ bga_fifo_pair() {
 }
 
 # brk402: with no /proc, `fifo:/proc/self/fd/N` names nothing, but fd N is still inherited: every auth word before
-# ` -- ` becomes one `N,N` (make 4.2.1-4.4 read it); `auth` is that pair. A closed N gives make's own -j1.
+# ` -- ` becomes one `N,N` (make 4.2.1-4.4 read it); `auth` is that pair. A closed N is `-2,-2`: make keeps its own
+# argv width.
 bga_noproc_pair() {
     bga_auth_word "${auth#fifo:/proc/self/fd/},${auth#fifo:/proc/self/fd/}"
 }
 
 # bga_mf_split: bga_m (" $MAKEFLAGS") into bga_hd, the switches before the first blank-delimited `--`, and bga_tl, the
-# rest from one blank before it; head words are stripped in turn, as one `${m#"$hd"}` is quadratic in the head.
+# rest from one blank before it. The tail is one prefix strip of the head: `#` costs head^2, `##` head*tail, the less
+# is taken.
 bga_mf_split() {
     local LC_ALL=C
     bga_blanks
     bga_m=" $MAKEFLAGS" bga_tl=
     case "$bga_m " in
         *[$bga_bl]--[$bga_bl]*)
-            bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*} bga_tl=$bga_m
-            case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
-            for bga_w in $bga_hd; do bga_tl=${bga_tl#*"$bga_w"}; done
-            bga_tl=" --${bga_tl#*[$bga_bl]--}"
-            [ -z "$bga_nf" ] || set +f ;;
+            bga_tl="$bga_m "
+            bga_hd=${bga_tl%%[$bga_bl]--[$bga_bl]*}
+            if [ $((${#bga_tl} - ${#bga_hd})) -lt ${#bga_hd} ]; then
+                bga_tl=${bga_tl##"$bga_hd"}
+            else
+                bga_tl=${bga_tl#"$bga_hd"}
+            fi
+            bga_tl=${bga_tl#???}
+            bga_tl=" --${bga_tl%?}" ;;
         *) bga_hd=$bga_m ;;
     esac
 }

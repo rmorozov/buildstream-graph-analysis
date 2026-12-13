@@ -2,13 +2,13 @@
 
 The wrapper's `bga_trusted` is the one rule (UX-2059's `pair_trusted` in C): one FIFO, R readable and W writable by
 access mode, R == W only for O_RDWR, no O_PATH. An auth it refuses becomes `--jobserver-auth=-2,-2` and make keeps
-its own argv, so it runs as with that pool's fds closed. With no /proc (`unshare -m`, a tmpfs over it) the
+its own argv, so it runs as with that pool's fds closed. With no /proc (`unshare -m`, or `-r -m` for a non-root runner, a tmpfs over it) the
 `fifo:/proc/self/fd/N` a shim writes is read as the pair `N,N` and judged by `bga-token check`.
 
 The cells: fd 700 a regular file of 50 `+`, an empty file, /dev/null, a socket, a write end whose reader is closed
 (refused: peak 3, 36 of 36 jobs, rc 0 where main reads the file's bytes as tokens or stops at EBADF), and the shim's
 O_RDWR FIFO (trusted: peak <= 4). A seeded walk draws the class, /proc, helper, gate, make, line, depth, stdin and
-MAKEFLAGS. The verdict table runs 24 classes through dash, bash, the no-/proc shell and `bga-token check`. Every gated
+MAKEFLAGS. The verdict table runs 27 classes through dash, bash, the no-/proc shell and `bga-token check`. Every gated
 cell preloads `jsgate.so` and first asserts `bga-token gate` says yes for its make.
 """
 
@@ -131,17 +131,19 @@ NO_UNSHARE = "no private mount namespace for the descriptor guard's no-/proc cel
 
 
 @functools.cache
-def _unshare_works():
-    probe = subprocess.run(
-        ["unshare", "-m", "sh", "-c", "mount -t tmpfs none /proc && [ ! -e /proc/self/fd ]"],
-        capture_output=True,
-        check=False,
-    )
-    return probe.returncode == 0
+def _unshare_argv():
+    """`unshare -m`, or `unshare -r -m` where only a user namespace is allowed (a non-root runner); None where neither."""
+    for argv in (["unshare", "-m"], ["unshare", "-r", "-m"]):
+        probe = subprocess.run(
+            [*argv, "sh", "-c", "mount -t tmpfs none /proc && [ ! -e /proc/self/fd ]"], capture_output=True, check=False
+        )
+        if probe.returncode == 0:
+            return argv
+    return None
 
 
 def _need_unshare():
-    if not _unshare_works():
+    if _unshare_argv() is None:
         pytest.skip(NO_UNSHARE)
 
 
@@ -175,8 +177,7 @@ def _launch(work, cls, cmd):
 def _unshared(cmd):
     """`cmd` in a mount namespace whose /proc is an empty tmpfs: `/dev/fd` and `/proc/self/fd/N` resolve to nothing."""
     return [
-        "unshare",
-        "-m",
+        *_unshare_argv(),
         "sh",
         "-c",
         'mount -t tmpfs none /proc && exec "$@"',
@@ -279,9 +280,9 @@ def test_a_make_with_no_j_below_a_refused_descriptor_runs_one_job_at_a_time(
 
 @pytest.mark.parametrize("version", ["4.2.1", "4.4.1"])
 def test_the_shims_own_fifo_with_no_proc_is_still_a_pool(tmp_path, make_dirs, helper, version):
-    """The control: an O_RDWR FIFO on 700 is a pool (peak <= 4 as main), so the refusal is not a refusal of all."""
+    """The control: an O_RDWR FIFO on 700 is a pool of 3 tokens and the implicit slot (peak 4 as main); a refusal reads 3."""
     got = cell(tmp_path, make_dirs(version), helper, "rwfifo")
-    assert got.rc == 0 and got.ran == ALL and got.peak <= LINES + 1, (version, got)
+    assert got.rc == 0 and got.ran == ALL and LINES < got.peak <= LINES + 1, (version, got)
 
 
 RV = "all: server client\nserver: ; @rm -f f; mkfifo f; read x < f; echo got $$x\nclient: ; @sleep 0.3; echo hi > f\n"
@@ -348,19 +349,31 @@ def draw(seed):
     )
 
 
-@pytest.mark.parametrize("seed", range(40))
+def walk_bound(d, cls):
+    """The widest an honest seed runs (480 seeds measured): the pool when a gated `+` line shares a trusted one; else a
+    make's own `-j8` is its own width (3 lines of 8, as plain make); else `+` lines share the top make's pool and the
+    rest each run their own -j1 (+1: the top make)."""
+    lines = 3 if CLASSES[cls][2] else min(d["outer"], LINES)
+    if CLASSES[cls][2] and d["gate"] and d["plus"] == "+" and d["mf"] == "kept":
+        return LINES + 1
+    if d["inner"]:
+        return lines * 8
+    shared = d["plus"] == "+" and d["mf"] == "kept"
+    return max(d["outer"], LINES + 1 if CLASSES[cls][2] else 0) + 1 if shared else lines + 1
+
+
+@pytest.mark.parametrize("seed", [*range(40), 257, 340])  # the last two: a gated `+` line below a trusted pool
 def test_a_seeded_walk_over_fd_700s_class_runs_every_job_inside_its_pool(tmp_path, make_dirs, helper, gate, seed):
     """Every job runs, a log pipe on fd 3 is whole, and no make runs wider than its own `-j` (the pool's, when it is one)."""
     d = draw(seed)
     version = d.pop("version")
     d["gate"] = gate if d["gate"] else None
-    got = cell(tmp_path, make_dirs(version), helper, d.pop("cls"), **d)
+    cls = d.pop("cls")
+    got = cell(tmp_path, make_dirs(version), helper, cls, **d)
     where = f"seed {seed} {version} {d}"
     assert got.rc == 0, f"{where}: rc {got.rc}\n{got.err}"
     assert (got.ran, got.logged) == (ALL, ALL), f"{where}: {got.ran} jobs run, {got.logged} logged\n{got.err}"
-    wide = (
-        d["outer"] * (8 if d["inner"] else 1) + 1
-    )  # a make with `-j8` of its own runs at 8; the others share one pool
+    wide = walk_bound(d, cls)
     assert got.peak <= wide, f"{where}: peak {got.peak} past {wide}\n{got.err}"
 
 

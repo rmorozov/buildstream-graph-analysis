@@ -75,8 +75,7 @@ gone (`UX-1821`, `UX-1822`), and follows a live affinity and a cgroup quota when
 The gate the jobserver loads keeps a relay's tokens out of an orphan's hands (`UX-1910`, `UX-1911`), holds make's exit
 count to its seed (`UX-2040`), and one trust rule judges every descriptor it is handed (`UX-2059`, `UX-2012`,
 `UX-2013`); the make wrapper stops rewriting (GNU)MAKEFLAGS values (`UX-1859`). A prebuilt hook loads in any sandbox,
-musl 1.1/1.2 and glibc 2.17..2.39, on x86_64 and aarch64 (`UX-2018`), which retires 0.6.1's glibc 2.34 floor for the
-prebuilt wheel. `analyze` and `correlate` say when builders past the cores starve the critical path under `auto`
+musl 1.1/1.2 and glibc 2.17..2.39, on x86_64 and aarch64 (`UX-2018`). `analyze` and `correlate` say when builders past the cores starve the critical path under `auto`
 (`UX-2015`), and `tools/owner_reading.py` is the one script an owner runs on a 16-core host for the savings figure
 (`UX-2017`). main's push matrix is green on the 3.11 floor again: a test helper called `os.unshare`, which is 3.12+
 (`UX-2181`), and the scheduled Timing run, its load flake and its download flake are closed beside it
@@ -89,6 +88,9 @@ past the pool (`UX-2062`).
 
 **Contract delta:** none — the twenty-nine contracts and the command surface are `0.7.0`'s, which makes the row
 `patch`.
+
+**Upgrade note:** none from 0.7.0. 0.6.1's note retires: a prebuilt hook no longer needs glibc 2.34 or newer in the
+sandbox (`UX-2018`).
 
 **Carried findings.** Reviews 49 and 50 (closed-row markers 1574 and 1600) filed nothing new. Walk seed 9 filed
 nothing; walk seed 8's four still ship open: the capacity Note beside a run-context that records both inputs

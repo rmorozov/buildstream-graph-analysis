@@ -160,6 +160,7 @@ task file, which is the only place it ever lived twice.
 | UX-2062 | [a recipe that strips MAKEFLAGS below a pool runs its make at its own width](UX-2062-a-recipe-that-strips-makeflags-below-a-pool-runs-its-make-at-its-own-width.md) | capture | High | R4 | 🔴 Not Started |
 | UX-2063 | [a gated make with stdout or stderr closed, under output sync, lets its children mint](UX-2063-a-gated-make-with-stdout-or-stderr-closed-under-output-sync-lets-its-children-mint.md) | capture | High | R4 | 🔴 Not Started |
 | UX-2064 | [a gated sub-make warns that its -j resets the jobserver where plain make is silent](UX-2064-a-gated-sub-make-warns-that-its-j-resets-the-jobserver-where-plain-make-is-silent.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2065 | [a relay whose sub-pool cannot open leaks its empty pipe into the command](UX-2065-a-relay-whose-sub-pool-cannot-open-leaks-its-empty-pipe-into-the-command.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2080 | [a tagged twin's vault hold is closed unpaid by its element's exit](UX-2080-a-tagged-twins-vault-hold-is-closed-unpaid-by-its-elements-exit.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2081 | [a late tagged row is refunded twice](UX-2081-a-late-tagged-row-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2082 | [the harness's zombie oracle is keyed by pid](UX-2082-the-harnesss-zombie-oracle-is-keyed-by-pid.md) | capture | Low | R4 | 🔴 Not Started |

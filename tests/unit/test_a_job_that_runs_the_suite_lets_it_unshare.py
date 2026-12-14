@@ -1,0 +1,41 @@
+"""`UX-2182`: a workflow job that runs `make test` lets an unprivileged user namespace mount first, or the
+minted-pool walk's no-/proc cells red on Ubuntu's AppArmor default (timing.yml did, 59e80833)."""
+
+import pathlib
+import re
+
+import yaml
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+SUITE = re.compile(r"(^|[;&|\s])make test(\s|$)", re.M)
+SYSCTL = "kernel.apparmor_restrict_unprivileged_userns=0"
+
+
+def unprotected(workflow):
+    """(job, step) pairs that run the suite before any step of their job sets the sysctl."""
+    out = []
+    for job, body in (workflow.get("jobs") or {}).items():
+        allowed = False
+        for step in body.get("steps") or []:
+            run = step.get("run") or ""
+            allowed = allowed or SYSCTL in run
+            if SUITE.search(run) and not allowed:
+                out.append((job, step.get("name", run[:40])))
+    return out
+
+
+def test_every_job_that_runs_the_suite_sets_the_sysctl_first():
+    found = {
+        path.name: unprotected(yaml.safe_load(path.read_text(encoding="utf-8")))
+        for path in sorted((REPO / ".github/workflows").glob("*.yml"))
+    }
+    assert {name: rows for name, rows in found.items() if rows} == {}
+
+
+def test_a_suite_step_before_the_sysctl_is_found():
+    workflow = {"jobs": {"t": {"steps": [{"run": "make test"}, {"run": f"sudo sysctl -w {SYSCTL}"}]}}}
+    assert unprotected(workflow) == [("t", "make test")]
+
+
+def test_a_tier_is_not_the_suite():
+    assert unprotected({"jobs": {"t": {"steps": [{"run": "PYTEST_XDIST= make test-small"}]}}}) == []

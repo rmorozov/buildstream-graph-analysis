@@ -36,6 +36,10 @@ jobs:
       - name: Read the records branch the gates read
         run: python tools/dev_records.py fetch || true
 
+      - name: Allow a user namespace to mount
+        # UX-2182: the minted-pool walk masks /proc in its own user namespace; same sysctl as ci.yml's test job.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Test (with a timing report)
         run: make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
 

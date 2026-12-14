@@ -409,16 +409,26 @@ def _quiesce(deadline):
             return hung
 
 
+CLONE_NEWNS, CLONE_NEWUSER = 0x00020000, 0x10000000
+
+
+def _unshare(flags):
+    """unshare(2) through libc: `os.unshare` is Python 3.12+, and the floor is 3.11 (UX-2181)."""
+    if _libc.unshare(flags):
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+
+
 def _own_mount_ns():
     """A private mount namespace of its own; unprivileged, inside a user namespace mapping this uid to 0."""
     if os.geteuid():
         uid, gid = os.getuid(), os.getgid()
-        os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+        _unshare(CLONE_NEWUSER | CLONE_NEWNS)
         for name, text in (("setgroups", "deny"), ("uid_map", f"0 {uid} 1"), ("gid_map", f"0 {gid} 1")):
             with open(f"/proc/self/{name}", "w") as out:
                 out.write(text)
     else:
-        os.unshare(os.CLONE_NEWNS)
+        _unshare(CLONE_NEWNS)
     _libc.mount(None, b"/", None, 0x4000 | 0x40000, None)  # MS_REC | MS_PRIVATE
 
 

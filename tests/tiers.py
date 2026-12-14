@@ -161,6 +161,8 @@ CENSUS = (
     "tests/unit/test_a_counted_figure_is_derived.py",
     "tests/unit/test_a_guard_ledger_names_its_link.py",
     "tests/unit/test_a_guard_that_reads_history_declares_its_depth.py",
+    # `UX-2182`: subject is .github/workflows/*.yml, which no module name selects.
+    "tests/unit/test_a_job_that_runs_the_suite_lets_it_unshare.py",
     "tests/unit/test_every_invariant_has_a_guard.py",
     "tests/unit/test_every_part_has_a_guard.py",
     "tests/unit/test_the_environment_surface_is_an_inventory.py",

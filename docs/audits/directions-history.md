@@ -407,6 +407,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [217](round-217.md) | the jobserver batch, lane G - `UX-2016` closed as a design (the premise, grant order, was wrong: the mixed-graph loss is an empty pool); `UX-2140` (a withdraw rule, High) and `UX-2141`..`UX-2143` filed |
 | [218](round-218.md) | lane H - `UX-2017` closed: `tools/owner_reading.py` runs the 16-core legs of `UX-1280`, `UX-1520`, `UX-1548` and `UX-1858` resumably into one JSON and a log tarball; `subpool_measure.py tokens` prices the client per token |
 | [219](round-219.md) | lane E of the jobserver batch - `UX-2059`, `UX-1927`, `UX-2012` and `UX-2013` closed (one trust rule in three places, and the gate fills each closed stdio fd so its pool never lands there; the wrapper's blank set is built once per process and its MAKEFLAGS split is linear); `UX-2011`, `UX-2062` and `UX-2063` left open as residues |
+| [220](round-220.md) | main green and the 0.7.1 cut - `UX-2181` (the minted-pool walk unshares through libc, so the 3.11 floor runs it), `UX-2182` (Timing sets the userns sysctl, guarded for every suite job), `UX-2183` (a dropped TLS handshake to the nix cache is read again), `UX-2184` (J4's spawn window subtracts the run queue) and `UX-2185`, 0.7.1 `patch` at marker 1610; walk seed 9 filed nothing |
 
 ## Verification Log
 

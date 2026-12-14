@@ -289,36 +289,45 @@ def _nested(work, run, inner=3, per=4, jargs="-j8"):
 
 
 def _no_proc(tmp_path):
-    """A script running its argv with a tmpfs over /proc in a private mount ns; None where that is refused."""
-    script = tmp_path / "noproc"
-    script.write_text(
-        "#!/bin/sh\nexec unshare -m --propagation private sh -c 'mount -t tmpfs t /proc && exec \"$@\"' sh \"$@\"\n"
-    )
-    script.chmod(0o755)
-    probe = subprocess.run([str(script), "test", "!", "-e", "/proc/self"], capture_output=True)
-    return script if probe.returncode == 0 else None
+    """A script running its argv with a tmpfs over /proc in a private mount ns (`unshare -m`, else `-r -m`); None where
+    both are refused."""
+    for flags in ("-m", "-r -m"):
+        script = tmp_path / "noproc"
+        script.write_text(
+            f"#!/bin/sh\nexec unshare {flags} --propagation private sh -c 'mount -t tmpfs t /proc && exec \"$@\"' sh \"$@\"\n"
+        )
+        script.chmod(0o755)
+        probe = subprocess.run([str(script), "test", "!", "-e", "/proc/self"], capture_output=True)
+        if probe.returncode == 0:
+            return script
+    return None
 
 
 @pytest.mark.parametrize("fd_n", ["inherited, no /proc", "closed"])
 def test_a_nested_make_whose_proc_fd_auth_names_nothing_stays_inside_the_pool(tmp_path, helper, make44, fd_n):  # noqa: F811
-    """brk402: `fifo:/proc/self/fd/N` that does not resolve is the pair N,N and make's -j8 goes; closed N runs -j1."""
+    """brk402: `fifo:/proc/self/fd/N` that does not resolve is the pair N,N and make's -j8 goes; a closed N is `-2,-2`
+    with make's own -j8 kept (UX-2012), the pool untouched."""
     work, fd, env, fds, tmp = _setup(tmp_path, helper, make44)
     if fd_n == "closed":
         run = f"{sys.executable} -c 'import os, sys; os.close(700); os.execvp(sys.argv[1], sys.argv[1:])' make "
     else:
         script = _no_proc(tmp_path)
         if script is None:
-            pytest.skip("no private mount namespace here (unshare -m and a tmpfs over /proc need CAP_SYS_ADMIN)")
+            pytest.skip(
+                "no private mount namespace here (neither unshare -m nor unshare -r -m, with a tmpfs over /proc)"
+            )
         run = f"{script} make "
     _nested(work, run)
     proc, vault = _run(tmp_path, work, fd, env, fds, tmp, ["-j4"])
     assert proc.returncode == 0, proc.stderr
     peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
     assert running == 0 and len(widths) == 12, proc.stderr
-    assert peak <= POOL, f"{peak} at once under a pool of {POOL}: {proc.stderr}"
-    assert sorted(vault) == sorted(ceiling.SEED), vault
     if fd_n != "closed":
+        assert peak <= POOL, f"{peak} at once under a pool of {POOL}: {proc.stderr}"
         assert "using -j1" not in proc.stderr, f"an inherited N not joined as N,N: {proc.stderr}"
+    else:
+        assert peak == 3 * 4, f"a closed N must keep make's own -j8 on all 3 x 4 jobs, not cap it: peak {peak}"
+    assert sorted(vault) == sorted(ceiling.SEED), vault
 
 
 @pytest.mark.parametrize("plus", ["+", ""])

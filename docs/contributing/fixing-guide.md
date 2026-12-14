@@ -540,6 +540,8 @@ tools/jobserver/client/token.c   `bga-token`, the static jobserver client a wrap
                              execs: take, row, run, row, give back
 tools/jobserver/client/jsgate.c  `jsgate.so`, the preload that feeds a pool a make
                              mints from the one it inherited (UX-1854)
+tools/jobserver/client/trust.h   the trust rule both C files compile: pool_same,
+                             pair_trusted (UX-2059)
 tools/native_trace/trackevent.py  Perfetto's own TrackEvent format, written as
                              a stream by the stdlib (UX-298, Direction 15)
 tools/native_trace/pool_escapes.py  the processes that left their sandbox's

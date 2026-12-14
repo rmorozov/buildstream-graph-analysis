@@ -186,6 +186,7 @@ resetting jobserver mode.` (4.2.1: `disabling jobserver mode.`), as plain make d
 make the probe cannot prove (no `jsgate.so` ld.so loads, a static or launcher make, no `/proc`) is relayed. A handed-off
 make whose gate cannot start its relay says `bga: jsgate: the gate cannot start; make PID runs on its own slot` and
 runs one job at a time inside the pool, never ungated.
+A pool the trust rule refuses (an auth naming a closed fd, a regular file, `/dev/null`, a socket, a pipe end of the wrong direction or an `O_PATH` FIFO, with or without `/proc`; `UX-2013`) is never read: make is given `--jobserver-auth=-2,-2` and its own argv, so it runs at its own `-j1`, or at its argv `-jN`, as plain make does with those fds closed (`UX-2012`).
 `-j1` stays a pin and a bare `-j` joins the pool uncapped, under every policy but `off`. With no `$BGA_TOKEN`,
 or a relay that cannot build its pipe (`/proc` unmounted), the `-jN` is dropped as under `widen` and stderr says
 the ceiling was not applied (`UX-1560`); `MAKE` is exported so `$(MAKE)` comes back through the wrapper. With no

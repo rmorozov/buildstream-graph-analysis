@@ -5,6 +5,7 @@ auth only after `--`, a missing `fifo:` path, a regular file both ways, a closed
 malformed word; the vault (a FIFO holding three tokens) is trusted by path and as a pair. The vault's readable
 count is the same after every case, and after a `check` sent SIGTERM or SIGKILL at each of its syscalls. Parity:
 the word `check` judges is the hook's START `jsauth=` word for the same MAKEFLAGS - the last one before `--`.
+UX-2059: a pair is judged by access mode, `wrong end` for a write-only, read-only or O_PATH end, fd 0 included.
 """
 
 import array
@@ -256,6 +257,38 @@ def test_check_judges_the_word_the_hook_writes(tmp_path, helper, vault):
         assert word == judged["auth"], (flags, start)
         assert ident == judged.get("fifo", "\t").split("\t")[0], (flags, start, judged)
     os.close(pair)
+    assert _readable(fd) == len(SEED)
+
+
+def _ends(path):
+    """UX-2059: each auth `check` must judge by access mode, as (MAKEFLAGS, fds passed, fd 0, verdict)."""
+    r, w = os.pipe()
+    pr, pw = os.pipe()
+    w2, rw, opath = os.dup(w), os.open(path, os.O_RDWR | os.O_NONBLOCK), os.open(path, os.O_PATH)
+    cases = {
+        "a write-only R == W": (f"{w},{w}", (w,), None, "wrong end"),
+        "two write ends": (f"{w},{w2}", (w, w2), None, "wrong end"),
+        "a read-only R == W": (f"{r},{r}", (r,), None, "wrong end"),
+        "fd 0 a write end as R": (f"0,{w}", (w,), w2, "wrong end"),
+        "an O_PATH R": (f"{opath},{rw}", (opath, rw), None, "wrong end"),
+        "an O_RDWR FIFO": (f"{rw},{rw}", (rw,), None, "trusted"),
+        "a pipe's r,w": (f"{pr},{pw}", (pr, pw), None, "trusted"),
+        "a real pool on fd 0": (f"0,{pw}", (pw,), pr, "trusted"),
+    }
+    return cases, (r, w, pr, pw, w2, rw, opath)
+
+
+def test_check_refuses_a_pipe_end_that_cannot_be_read_or_written(tmp_path, helper, vault):
+    fd, path = vault
+    cases, opened = _ends(path)
+    seen = {}
+    for name, (auth, fds, stdin, _) in cases.items():
+        env = dict(jobserver_peak.clean_env([]), MAKEFLAGS=f" --jobserver-auth={auth}")
+        check = subprocess.run([helper, "check"], env=env, pass_fds=fds, stdin=stdin, capture_output=True, text=True)
+        seen[name] = dict(line.split("\t", 1) for line in check.stdout.split("\n") if "\t" in line).get("verdict")
+    for close in opened:
+        os.close(close)
+    assert seen == {name: case[3] for name, case in cases.items()}
     assert _readable(fd) == len(SEED)
 
 

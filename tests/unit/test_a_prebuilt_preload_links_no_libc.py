@@ -27,6 +27,7 @@ def _src(tmp_path, hook="#include <stdlib.h>\nvoid *f(void){return malloc(1);}\n
     (src / "jsgate.c").write_text("int g(void){return 0;}\n")
     (src / "spine.c").write_text("int main(void){return 0;}\n")
     (src / "token.c").write_text("int main(void){return 0;}\n")
+    (src / "trust.h").write_text("")
     return str(src)
 
 

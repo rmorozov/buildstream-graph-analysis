@@ -70,7 +70,7 @@ def build_helper():
     """This tree's `token.c`, built once per source hash into the temp dir; None when it cannot be built."""
     from tools.native_trace import prebuilt
 
-    digest = hashlib.sha256(TOKEN_C.read_bytes()).hexdigest()[:16]
+    digest = hashlib.sha256(TOKEN_C.read_bytes() + TOKEN_C.with_name("trust.h").read_bytes()).hexdigest()[:16]
     out = pathlib.Path(tempfile.gettempdir()) / f"bga-token-{digest}" / "bga-token"
     if out.is_file():
         return str(out)

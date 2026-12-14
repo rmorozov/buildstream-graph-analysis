@@ -84,7 +84,8 @@ def _readable(fd):
 
 
 def _pool(tmp_path, style):
-    """`fifo:PATH` or an `R,W` pipe holding SEED; the test's own fd reads the vault's count and its bytes."""
+    """`fifo:PATH` or `N,N`, one O_RDWR description of a pipe holding SEED, as the shim opens its FIFO (UX-2059: a
+    read-only `N,N` is no pool); the test's own fd reads the vault's count and its bytes."""
     if style == "fifo":
         os.mkfifo(tmp_path / "vault")
         fd = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
@@ -94,7 +95,9 @@ def _pool(tmp_path, style):
     os.write(w, SEED)
     os.close(w)
     fd = os.open(f"/proc/self/fd/{r}", os.O_RDWR | os.O_NONBLOCK)
-    return fd, f"{r},{r}", (r,)
+    rw = os.open(f"/proc/self/fd/{r}", os.O_RDWR)  # the pair rule: `R,R` names one O_RDWR end
+    os.close(r)
+    return fd, f"{rw},{rw}", (rw,)
 
 
 def _makefile(work, jobs=16, recipe="+ld.lld", top=""):
@@ -793,6 +796,31 @@ def test_a_makefiles_own_width_under_a_relay_is_an_escape_at_its_observed_peak(t
 X86 = pytest.mark.skipif(platform.machine() != "x86_64", reason="the ptrace fault walk reads x86_64 registers")
 
 
+def _holder_gone(path, deadline=10.0):
+    """Until no pid but this one holds `path`'s inode, asserted within `deadline` s."""
+    st, end = os.stat(path), time.monotonic() + deadline
+    while True:
+        held = []
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            if int(pid) == os.getpid():
+                continue
+            try:
+                fds = os.listdir(f"/proc/{pid}/fd")
+            except OSError:
+                continue
+            for fd in fds:
+                try:
+                    at = os.stat(f"/proc/{pid}/fd/{fd}")
+                except OSError:
+                    continue
+                if (at.st_dev, at.st_ino) == (st.st_dev, st.st_ino):
+                    held.append(pid)
+        if not held:
+            return
+        assert time.monotonic() < end, f"{held} still hold the vault after {deadline} s"
+        time.sleep(0.02)
+
+
 def _walk(tmp_path, helper, make44, fault=None, width=4, style="pipe"):
     """UX-1797: `procfd` hands make `fifo:/proc/self/fd/N`; its sites start at the dup. Each run leaves its private
     TMPDIR empty, and a late make 4.4 on the MAKEFLAGS a recipe saw ends inside 10 s."""
@@ -814,6 +842,7 @@ def _walk(tmp_path, helper, make44, fault=None, width=4, style="pipe"):
     argv = [helper, "relay", str(width), "--mode", "ceiling", *styled, "--argv0", "make", "--", str(make44 / "make")]
     begin = " subpool" if style == "procfd" else " vault"
     run = token_fault.trace([*argv, "-s"], env, names, fault, cwd=tmp_path, begin=begin)
+    _holder_gone(tmp_path / "vault")  # UX-2059: a detached holder's tokens and rows land after the relay's exit
     vault = os.read(fd, 64) if _readable(fd) else b""
     os.close(fd)
     assert list((tmp_path / "tmp").iterdir()) == [], "a file left in TMPDIR"

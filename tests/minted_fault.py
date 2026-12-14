@@ -312,8 +312,8 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
                 return status
 
 
-def _traced_child(argv, env, keep_fds=(), nofile=None):
-    """Fork `argv` under PTRACE_TRACEME; the child keeps `keep_fds` and every fd it inherited."""
+def _traced_child(argv, env, keep_fds=(), nofile=None, closed=()):
+    """Fork `argv` under PTRACE_TRACEME; the child keeps `keep_fds` and every fd it inherited but `closed`."""
     pid = os.fork()
     if pid == 0:
         try:
@@ -323,6 +323,8 @@ def _traced_child(argv, env, keep_fds=(), nofile=None):
                 resource.setrlimit(resource.RLIMIT_NOFILE, (nofile, nofile))  # make raises its soft limit to the hard
             for fd in keep_fds:
                 os.set_inheritable(fd, True)
+            for fd in closed:
+                os.close(fd)
             _libc.ptrace(token_fault.PTRACE_TRACEME, 0, None, None)
             os.execve(argv[0], argv, env)
         finally:
@@ -472,7 +474,7 @@ def drive_main(spec):
         proc = subprocess.Popen(spec["argv"], env=env, pass_fds=keep, preexec_fn=_before_exec(spec))
         pid = proc.pid
     else:
-        pid = _traced_child(spec["argv"], env, keep, spec.get("nofile"))
+        pid = _traced_child(spec["argv"], env, keep, spec.get("nofile"), spec.get("shut", ()))
     t0 = time.monotonic()
     for fd in keep:
         os.close(fd)

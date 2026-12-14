@@ -45,6 +45,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "trust.h"
+
 /* glibc 2.17 (manylinux2014) has both; the fallbacks keep an older header building. */
 #ifndef O_CLOEXEC
 #define O_CLOEXEC 02000000
@@ -400,9 +402,9 @@ static int parse_pair(const char *auth, int *r, int *w)
 /* UX-1516: token_check's verdicts by number, as `check` names them; 0 is trusted. */
 static const char *const REFUSAL[] = {"trusted",    "no auth",   "malformed auth", "missing fifo",
                                       "not a fifo", "closed fd", "not a pipe",     "unrelated pipe pair",
-                                      "reopen failed", "auth too long"};
+                                      "reopen failed", "auth too long", "wrong end"};
 enum { TRUSTED, NO_AUTH, MALFORMED, MISSING_FIFO, NOT_FIFO, CLOSED_FD, NOT_PIPE, UNRELATED_PAIR, REOPEN_FAILED,
-       TOO_LONG };
+       TOO_LONG, WRONG_END };
 static int g_auth_long; /* last_auth found a last word of AUTH_MAX bytes or more */
 
 /* UX-1797: a `fifo:/proc/self/fd/N` auth names this process's fd N, so it must be the pipe its relay named. */
@@ -416,7 +418,7 @@ static int relays_pipe(const struct stat *id)
     return strcmp(at + 1, have) == 0;
 }
 
-/* The one trust rule (UX-1452): the auth names one FIFO, both ends of a pair alike; `id` is that FIFO. */
+/* The one trust rule (UX-1452, UX-2059): one FIFO, a pair by trust.h's pair_trusted; `id` is that FIFO. */
 static int token_check(const char *auth, struct stat *id)
 {
     if (strncmp(auth, "fifo:", 5) == 0) {
@@ -436,7 +438,23 @@ static int token_check(const char *auth, struct stat *id)
         return CLOSED_FD;
     if (!S_ISFIFO(id->st_mode) || !S_ISFIFO(ws.st_mode))
         return NOT_PIPE;
-    return same_fifo(id, &ws) ? TRUSTED : UNRELATED_PAIR;
+    if (!pool_same(id, &ws))
+        return UNRELATED_PAIR;
+    return pair_trusted(r, w, id, &ws, fcntl(r, F_GETFL), fcntl(w, F_GETFL)) ? TRUSTED : WRONG_END;
+}
+
+/* UX-2059: `relay --attach`'s pool is make's own, named by the gate from the fd make wrote its seed to: identity alone. */
+static int attach_check(const char *spec, struct stat *id)
+{
+    int r, w;
+    struct stat ws;
+    if (strncmp(spec, "fifo:", 5) == 0)
+        return token_check(spec, id);
+    if (parse_pair(spec, &r, &w))
+        return MALFORMED;
+    if (fstat(r, id) || fstat(w, &ws))
+        return CLOSED_FD;
+    return pool_same(id, &ws) ? TRUSTED : NOT_PIPE;
 }
 
 /* UX-1855: a ledger books only the pool the shim injected, `BST_TRACE_JOBSERVER_POOL=dev:ino`; any other is a copy
@@ -449,6 +467,16 @@ static void book_injected_only(const struct stat *id)
     snprintf(have, sizeof have, "%" PRIu64 ":%" PRIu64, (uint64_t)id->st_dev, (uint64_t)id->st_ino);
     if (want && *want && strcmp(want, have) != 0)
         g_ledger = NULL;
+}
+
+/* An fd on 0-2 moved to the lowest free fd >= 3, close-on-exec, the old one closed; -1 when none is free. */
+static int above_stdio(int fd)
+{
+    if (fd < 0 || fd > 2)
+        return fd;
+    int moved = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+    close(fd);
+    return moved;
 }
 
 /* A fresh description of the checked FIFO (UX-1337: never the one make shares), or -1 if it is not that FIFO. */
@@ -472,7 +500,7 @@ static int vault_open(const char *auth, const struct stat *id)
         return -1;
     }
     snprintf(g_fifo, sizeof g_fifo, "%" PRIu64 ":%" PRIu64, (uint64_t)st.st_dev, (uint64_t)st.st_ino);
-    return fd;
+    return above_stdio(fd);
 }
 
 /* The value of the last `--jobserver-auth=` or `--jobserver-fds=` word, as make's own clients read it. */
@@ -974,9 +1002,14 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         book_injected_only(&id);
     r.cap = r.adaptive && BORROW_MAX > r.width - 1 ? BORROW_MAX : r.width - 1;
     r.bytes = malloc((size_t)r.cap);
-    if (r.vault >= 0 && r.bytes && pipe(p) == 0 && !low_fd_moved(&p[0]) && !low_fd_moved(&p[1])) {
+    if (r.vault >= 0 && r.bytes && pipe(p) == 0 && (low_fd_moved(&p[0]) || low_fd_moved(&p[1]))) {
+        close(p[0]); /* one end left on 0-2 is a stdio the child would inherit */
+        close(p[1]);
+        p[0] = p[1] = -1;
+    }
+    if (p[0] >= 0) {
         snprintf(fdpath, sizeof fdpath, "/proc/self/fd/%d", p[0]);
-        r.own = open(fdpath, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        r.own = above_stdio(open(fdpath, O_RDWR | O_NONBLOCK | O_CLOEXEC));
         if (r.own >= 0 && (fstat(p[0], &ps) || fstat(r.own, &os) || !same_fifo(&ps, &os))) {
             close(r.own);
             r.own = -1;
@@ -1008,6 +1041,23 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             p[0] = p[1] = -1;
         }
     }
+    int life[2] = {-1, -1}, hi;
+    if (r.own >= 0 && pipe2(life, O_CLOEXEC) == 0) {
+        if ((hi = fcntl(life[1], F_DUPFD_CLOEXEC, 900)) >= 0) /* UX-1910: L, fd >= 900 */
+            close(life[1]), life[1] = hi;
+        else
+            life[1] = above_stdio(life[1]); /* never the child's stdio */
+        life[0] = above_stdio(life[0]);
+    }
+    if (r.own >= 0 && (life[0] < 0 || life[1] < 0)) { /* no L off stdio: no sub-pool, never a tail with L lost */
+        close(life[0]);
+        close(life[1]);
+        close(r.own);
+        close(p[0]);
+        close(p[1]);
+        close(sub);
+        life[0] = life[1] = r.own = p[0] = p[1] = sub = -1;
+    }
     char *child_mf = r.own >= 0 ? child_flags(flags, fds, p[0], p[1], sub) : NULL;
     if (!child_mf) {
         /* A fifo goes down as the pair the relay's own child gets (make 4.2 stops on a fifo auth): the checked
@@ -1025,9 +1075,7 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     g_width = r.width;
     relay_take(&r); /* the lookahead: make's first extra job finds it */
 
-    int sig = pending(catch), status = 0, life[2] = {-1, -1}, hi;
-    if (pipe2(life, O_CLOEXEC) == 0 && (hi = fcntl(life[1], F_DUPFD_CLOEXEC, 900)) >= 0) /* UX-1910: L, fd >= 900 */
-        close(life[1]), life[1] = hi;
+    int sig = pending(catch), status = 0;
     pid_t child = sig ? -1 : fork();
     if (child == 0) {
         char relay[96];
@@ -1144,7 +1192,15 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     g_pidns[ns > 0 ? ns : 0] = 0;
 
     struct stat aid, id;
-    if (token_check(spec, &aid) != TRUSTED || (r.own = vault_open(spec, &aid)) < 0) {
+    if (attach_check(spec, &aid) != TRUSTED) {
+        say("bga: %s: cannot attach to %s\n", g_tool, spec);
+        return 2;
+    }
+    /* ar and aw are open now, so no move lands on them; a move that fails refuses before `r` */
+    if ((ctl = above_stdio((int)ctl)) < 0 || (done >= 0 && (done = above_stdio((int)done)) < 0) ||
+        (life = above_stdio((int)life)) < 0)
+        return 2;
+    if ((r.own = vault_open(spec, &aid)) < 0) {
         say("bga: %s: cannot attach to %s\n", g_tool, spec);
         return 2;
     }

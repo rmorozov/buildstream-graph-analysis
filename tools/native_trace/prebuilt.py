@@ -23,7 +23,8 @@ PREBUILT_DIR = os.path.join(HERE, "prebuilt")
 STAMP = "stamp.json"
 SOURCES = {"hook.so": "hook.c", "spine": "spine.c", "bga-token": "token.c", "jsgate.so": "jsgate.c"}
 CLIENT_DIR = os.path.join(os.path.dirname(HERE), "jobserver", "client")  # UX-1519: token.c, beside its wrappers
-CLIENT_SOURCES = ("token.c", "jsgate.c")  # UX-1854: the gate beside the relay it starts
+CLIENT_SOURCES = ("token.c", "jsgate.c", "trust.h")  # UX-1854: the gate beside the relay it starts
+INCLUDES = {"token.c": ("trust.h",), "jsgate.c": ("trust.h",)}  # UX-2059: one trust rule, compiled into both
 # UX-1374: `$CC` first, then these in order; any of them builds both.
 CANDIDATES = ("cc", "gcc", "clang")
 SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_DYNSYM = 0x6FFFFFFE, 0x6FFFFFFF, 11
@@ -302,9 +303,10 @@ def find(name: str, prebuilt_dir=None, source_dir=None):
         return None
     if stamp.get("libc") != "neutral" or (host_libc() != "glibc" and not stamp.get("musl")):
         return None
-    source = source_path(SOURCES[name], source_dir)
-    if not os.path.isfile(source) or stamp.get("sources", {}).get(SOURCES[name]) != sha256(source):
-        return None
+    for src in (SOURCES[name], *INCLUDES.get(SOURCES[name], ())):
+        source = source_path(src, source_dir)
+        if not os.path.isfile(source) or stamp.get("sources", {}).get(src) != sha256(source):
+            return None
     return path
 
 
@@ -332,7 +334,7 @@ def build(dest: str, cc: list, source_dir=None) -> dict:
         "machine": platform.machine(),
         "compiler": version[0] if version else " ".join(cc),
         **neutral_fields(*preloads, libc=libc_path(cc)),
-        "sources": {src: sha256(source_path(src, source_dir)) for src in SOURCES.values()},
+        "sources": {src: sha256(source_path(src, source_dir)) for src in (*SOURCES.values(), "trust.h")},
     }
     with open(os.path.join(dest, STAMP), "w") as fh:
         fh.write(json.dumps(stamp, indent=2, sort_keys=True) + "\n")

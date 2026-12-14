@@ -25,7 +25,8 @@ to a detached holder under a simulated leak audit, killed in each window (breake
 seed; a daemon holding L never holds the outer recipe, `| cat` included; the holder holds fds 0-5 alone.
 UX-1911: `chain` (4.4.1 top > 4.3 mid > 4.4.1 inner) and `chain-wrap` (`relay 8 --` above mid), clean, with mid,
 top or the wrapper SIGKILLed, and the race: R2 or R1 SIGSTOPped across mid's SIGKILL, continued before R1's stop or
-after R1 left: J1 at every sample, no INTERNAL, the books whole.
+after R1 left: J1 at every sample, no INTERNAL, the books whole. UX-2059: nested 4.2.1 (the gate alone, a pair auth)
+and 4.3 with fds {0,1} or {0,1,2} closed, the sub relay SIGSTOPped across the top's stop: J2 holds.
 """
 
 import array
@@ -160,9 +161,25 @@ SEEDS += [
     for held in STOPPED
 ]
 
+#: UX-2059 J2: stdio closed, the nested sub-make's relay (`1:`) SIGSTOPped at 0.4 s and continued past the top's stop
+HELD_SUB = "the sub relay held across the top's stop"
+SEEDS += [
+    (version, "nested", "sub", f"nested, {closed} closed, {HELD_SUB}", None, "SIGSTOP")
+    for version in ("4.2.1", "4.3")
+    for closed in ("0,1", "0,1,2")
+]
+
+
+def _closed(name):
+    """The stdio fds a seed's make starts with closed."""
+    found = re.search(r"([0-9,]+) closed", name)
+    return tuple(int(fd) for fd in found[1].split(",")) if found else ()
+
 
 def _timed(shape, whom, name):
     """The driver's timed kills: a STOPPED cell's stop, mid's SIGKILL and the continue, or one SIGKILL."""
+    if name.endswith(HELD_SUB):
+        return [["1:relay --attach", 0.4, "SIGSTOP"], ["1:relay --attach", 4.0, "SIGCONT"]]
     held = next((STOPPED[h] for h in STOPPED if name.endswith(h)), None)
     if held:
         relay, cont = held
@@ -287,7 +304,7 @@ def _makefiles(work, shape, killed=False, fifo=False):
     (work / "in.mk").write_text(
         f"{top}LOG := {log}\nall: {first}{names}{extra}\n{names}: ; @{JOB}\n.PHONY: all {names}\n{tail}"
     )
-    return log, 8 + (6 if shape in ("nested", "wrap") else 0)
+    return log, (1 if killed else 8) + (6 if shape in ("nested", "wrap") else 0)
 
 
 class Sampler:
@@ -386,7 +403,8 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
             "env": env,
             "cwd": str(work),
             "vault": str(vault_path),
-            "pair": (direct or {}).get("pair", version == "4.3"),
+            "pair": (direct or {}).get("pair", version in ("4.2.1", "4.3")),
+            "shut": _closed(name),
             "direct": bool(direct),
             "noproc": (direct or {}).get("noproc", False),
             "noexec": (direct or {}).get("noexec"),
@@ -467,7 +485,7 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
         tmp_path,
         makes,
         helper,
-        gate if version == "4.3" or shape.startswith("chain") else f"{hook} {gate}",
+        gate if version in ("4.2.1", "4.3") or shape.startswith("chain") else f"{hook} {gate}",
         version,
         shape,
         whom,
@@ -516,6 +534,7 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
         whom == "relay" and kind == "stall" and site[0] != "stop write vault"
     )
     unanswered = unanswered or name.endswith("R1 held across top's stop")
+    unanswered = unanswered or (name.endswith(HELD_SUB) and 2 not in _closed(name))  # the sub-make's line, on fd 2
     if signalled:  # at the stop byte the stop is read first, and the signal is the re-raise alone
         said = err.count(f"bga: make-relay: signal {getattr(signal, kind).value}: feeding stops; ")
         assert said == (site[0] == "read vault"), f"{cell}: the caught signal said {said} times\n{err}"

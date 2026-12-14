@@ -461,13 +461,13 @@ def _queued(before, after, relay):
 def _windows(events, relay=None):
     """(name, seconds waited, seconds make was held, run-queue seconds) of each gate wait: socketpair to the first
     ctl `+`, ctl `.` to the close that follows its wait; held is every stop the tracer kept make in, a stall
-    included; the run queue is the driver tree's, the scheduler's share of the wait (UX-2002)."""
+    included; the run queue is the driver tree's, the scheduler's share of either wait (UX-2002, UX-2184)."""
     out, opened = [], None
     for label, t0, _, _, held0, _, q0, _ in events:
         if label == "socketpair":
-            opened = ("spawn", t0, held0)
-        elif label == "send ctl +" and opened and opened[0] == "spawn":
-            out.append((opened[0], t0 - opened[1], held0 - opened[2], 0.0))
+            opened = ("spawn", t0, held0, q0)
+        elif label == "send ctl +" and opened and opened[0] == "spawn":  # UX-2184: the spawn's run queue too
+            out.append((opened[0], t0 - opened[1], held0 - opened[2], _queued(opened[3], q0, relay)))
             opened = None
         elif label == "send ctl .":
             opened = ("stop", t0, held0, q0)

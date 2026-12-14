@@ -55,6 +55,7 @@ NOT_THE_BIND = {
     ("tools/jobserver/_io.py", "read_mem_available_bytes", "path"): KERNEL,
     ("tools/jobserver/_io.py", "read_psi_some_avg10", "path"): KERNEL,
     ("tools/jobserver/audit.py", "_is_zombie", "f'/proc/{pid}/stat'"): KERNEL,
+    ("tools/jobserver/audit.py", "_vouched", "f'/proc/{pid}/stat'"): KERNEL,
     ("tools/jobserver/audit.py", "_start_time", "f'{proc}/{pid}/stat'"): KERNEL,
     ("tools/jobserver/audit.py", "_boottime_ticks", "'/proc/self/timens_offsets'"): KERNEL,
     ("tools/jobserver/controller.py", "__init__", "ledger_path"): "truncated as the pool is made: " + BEFORE,
@@ -62,6 +63,12 @@ NOT_THE_BIND = {
     + BEFORE,
     ("tools/native_trace/bwrap_shim.py", "_regular_file", "path"): "the opener itself",
     ("tools/native_trace/bwrap_shim.py", "run_admitted", "pool_path"): FIFO,
+    ("tools/native_trace/bwrap_shim.py", "_probe_redirect", "os.path.join(bind_src, os.path.basename(recc['file']))"): (
+        "UX-1979: O_CREAT|O_EXCL - any entry a sandbox placed there fails the create, never opened"
+    ),
+    ("tools/native_trace/bwrap_shim.py", "record_gate_state", "os.path.join(bind_src, 'jsgate_state')"): (
+        "UX-1859: O_CREAT|O_EXCL, written once - any entry a sandbox placed there fails the create, never opened"
+    ),
     ("tools/native_trace/bwrap_shim.py", "_open_inheritable_rdwr", "path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "_admitted_via_broker", "proxy_path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/cmdline'"): KERNEL,
@@ -74,16 +81,19 @@ NOT_THE_BIND = {
 CONSUMERS = {
     "PoolSpec": ("_open_regular_log",),  # and the pool package, held whole
     "ElementCpuSampler": (),  # `follow_sandbox_roots`, in the pool package
+    "_copy_invocation_log": (),  # its sidecar opens each `recc-*.statsd` through `regular_file`, a link or FIFO skipped
     "_write_pool_status": (),  # `read_jobserver_ledger`, in the pool package
     "read_jobserver_decisions": (),
     "write_decisions_with_sandbox_make": ("_read_make_probe",),
     "lto_preflight_warnings": ("_read_make_probe",),
     "_copy_regular": ("_copy_regular",),
+    "_copy_gate_state": (),  # UX-1859: its copy is `_copy_regular`, held above
     "shutil.copytree": "a link copied as a link, a file through `_copy_regular` (its keywords checked)",
     "publish_raw_log": "`move_out` opens O_NOFOLLOW | O_NONBLOCK and moves a regular file only (checked)",
     "compile_hook": BEFORE,
     "compile_spine": BEFORE,
     "compile_token": BEFORE,
+    "compile_jsgate": BEFORE,
     "_write_kinds_read": BEFORE,
     "os.makedirs": BEFORE,
     "open": BEFORE + " (each in mode `w`, checked)",

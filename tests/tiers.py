@@ -1314,4 +1314,6 @@ MEDIUM = (
     # `UX-1522`, measured single-process on landing: 10.24 / 5.25s.
     "tests/unit/test_cmake_build_stays_under_the_ceiling.py",  #   10.2s
     "tests/unit/test_samurai_under_meson_runs_outside_the_pool.py",  #    5.3s
+    # `UX-1822`: 22 cells, 15 pools stopped, 2 harness stops, a hidepid sandbox. 1.64 / 1.68 / 1.65s single-process.
+    "tests/unit/test_a_holder_killed_after_the_stop_audit_never_reads_balanced.py",  #    1.7s
 )

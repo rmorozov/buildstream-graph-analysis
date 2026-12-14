@@ -178,10 +178,11 @@ def test_a_make_that_keeps_the_pool_is_no_escape_and_an_unframed_read_says_so(tm
     assert "width 8, argv read space-split" in findings._escape_line("relayed.bst", row)
 
 
-def _fold(rows, subpools=None):
-    fold = pool_escapes.Fold(subpools)
+def _fold(rows, ledger=()):
+    """`ledger`: relay rows, bound by `(inv, pid, start)` to the START of that pid, whose `start=` is 100 + pid."""
+    fold = pool_escapes.Fold(pool_escapes.relay_bindings(ledger))
     for pid, ppid, cmd, auth, framing in rows:
-        fold.start("inv", ("e.bst", pid, ppid, float(pid), cmd, auth, framing))
+        fold.start("inv", ("e.bst", pid, ppid, float(pid), cmd, auth, framing, 100 + pid), inv="inv")
     for pid, *_ in rows:
         fold.end("inv", pid, pid + 10.0, 1000)
     return fold.escapes()
@@ -199,7 +200,8 @@ def test_a_cut_make_argv_reads_its_width_as_unknown():
 def test_a_make_on_a_relays_pipe_is_never_an_escape_by_its_words():
     root = (1, 0, "sh -c make", "3,4@1:1", None)
     on_relay = (2, 1, "make NINJAFLAGS=-v -j8 -f Inner.mk", "5,6@1:9", None)
-    assert _fold([root, on_relay], {(1, 9): 8}) == {}
+    row = {"event": "acquire", "pid": 1, "start": 101, "inv": "inv", "subpool": "1:9", "width": 8}
+    assert _fold([root, on_relay], [row]) == {}
     [row] = _fold([root, (2, 1, on_relay[2], "3,4@1:1", None)])["e.bst"]
     assert (row["width"], row["argv"]) == (8, "unframed"), row
 

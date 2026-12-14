@@ -506,6 +506,8 @@ def _builder_pool_recommendation(analyzer, result) -> dict:
     this bounded track does not own.
     """
     from bga.correlate import (
+        _plane2_view,
+        builders_starve_chain,
         compute_builder_pool_recommendation,
         compute_ready_set_width,
         host_regime,
@@ -565,7 +567,18 @@ def _builder_pool_recommendation(analyzer, result) -> dict:
         (builders, native_max_jobs, mode),
         getattr(result, 'capacity_recommendation', None),
     )
-    return dict(sized, sweep_contention=contention) if sized else sized
+    # UX-2015: the run's own builders against its CPUs, when a pool starved a chain element.
+    view = _plane2_view(getattr(result, 'plane2_report', None) or {})
+    starved = next(
+        (
+            line
+            for uid in critical_path
+            if (row := view.get(uid))
+            and (line := builders_starve_chain(context, uid, row.get('cores_busy'), row.get('resolved_jobs')))
+        ),
+        None,
+    )
+    return dict(sized, sweep_contention=contention, starved_by_builders=starved) if sized else sized
 
 
 def _starved_calibration(scheduler, native_report: Optional[dict], builders: int) -> tuple[Optional[dict], dict]:
@@ -936,7 +949,7 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
         walls, knee = recommendation['sweep_walls_us'], recommendation['sweep_knee']
         rule = (
             f"the --jobserver auto safe cap (host cores less the critical path's max-jobs="
-            f"{recommendation['critical_path_max_jobs']}) is {safe_cap}, a rule read on another fixture "
+            f"{recommendation['critical_path_max_jobs']}, at least two ready chains) is {safe_cap}, a rule read on another fixture "
             "(13-mixed-graph, 16 cores: 143.6s -> 118.3s), not on this run"
         )
         what_if = recommendation.get('graph_only_knee')
@@ -968,6 +981,8 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
             f"{bound['host_memory_bytes'] / gb:.0f} GB; auto withholds past {fit} jobs, --jobserver {fit} pins it"
         )
     lines.append(f"Pool size: {recommendation['pool_size']}, from {recommendation['pool_reading']}")
+    if recommendation.get('starved_by_builders'):
+        lines.append(f"  As run: {recommendation['starved_by_builders']}")
     lines.append("")
     return lines
 
@@ -1088,7 +1103,11 @@ def _approach_lines(recommendation: dict) -> list[str]:
             note = (
                 ("proposed; " if approach['proposed'] else "")
                 + _AUTO_READ[regime]
-                + ("" if regime == 'fat' else f"; builders = {host} cores less the chain's {chain}")
+                + (
+                    ""
+                    if regime == 'fat'
+                    else f"; builders = {host} cores less the chain's {chain}, at least two ready chains"
+                )
             )
         elif name == 'configured':
             note = "as this run was configured" + ("" if mode else ", its jobserver mode not recorded")

@@ -245,6 +245,10 @@ KNOWN_SKIP_REASONS = {
     # `BGA_EXPECT_DEV` says the extras are claimed.
     "zstandard is not installed - `pip install -e '.[dev]'`": ("reading a `zstd` NAR is a dev extra", 0),
     "buildstream is not installed": ("the bst-dependent guards run in the bst-* CI jobs", 0),
+    "this host refuses an unprivileged user namespace (unshare -Urm)": (
+        "UX-1926's two /proc-masked cells (4.3, 4.4.1) mount a tmpfs over /proc in a user namespace of their own",
+        2,
+    ),
     "a second uid needs root and setpriv": (
         "UX-1826's three cases that write as uid 65534; CI's runner is not root",
         3,
@@ -257,9 +261,9 @@ KNOWN_SKIP_REASONS = {
         "UX-1826's 0444 mode case; CI's runner is not root",
         1,
     ),
-    "no private mount namespace here (unshare -m and a tmpfs over /proc need CAP_SYS_ADMIN)": (
-        "brk402's no-/proc case of UX-1797; CI's runner is not root, and its closed-fd sibling still runs",
-        1,
+    "no private mount namespace here (neither unshare -m nor unshare -r -m, with a tmpfs over /proc)": (
+        "brk402's no-/proc case of UX-1797; none where `unshare -r -m` works, as on CI's runner",
+        0,
     ),
     "the preflight's live bst show needs bst, bwrap and buildstream-plugins": (
         "UX-1930's live arm; it runs where bst, bwrap and buildstream-plugins are all present",
@@ -455,6 +459,13 @@ KNOWN_SKIP_REASONS = {
     "this host cannot make a time namespace (CAP_SYS_ADMIN)": ("the wrapper's clock test needs a time namespace", 2),
     # `UX-1581`: a hidepid=2 proc mounted in a mount namespace; a non-root CI runner is refused it (4 params).
     "needs root, unshare -m, setpriv, nsenter and a hidepid proc mount": ("the hidepid kernel case mounts proc", 4),
+    # `UX-1821`, `UX-1822`: ns_last_pid forces a pid and a mount namespace shows a foreign /proc; a non-root CI runner
+    # is refused both, and a forced pid another process took first is the race's skip (0 measured here).
+    "a forced pid and a foreign /proc need root, unshare and nsenter": (
+        "a reused pid and a foreign /proc are real kernel states",
+        0,
+    ),
+    "another process took the forced pid": ("the forced pid is a race with every other fork on the host", 0),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
     # `UX-1521`: the guard builds with -z pack-relative-relocs; 0 where the linker lacks it or emits no DT_RELR need.
     "the toolchain cannot link -z pack-relative-relocs": ("the DT_RELR floor guard needs a linker with the flag", 0),
@@ -463,8 +474,12 @@ KNOWN_SKIP_REASONS = {
         0,
     ),
     "no C compiler on PATH": ("the LD_PRELOAD hook and the spine's fixtures are compiled here", 0),
+    # `UX-1856`: the gated escape cell's 4.3 is the host's: the 4.3 pin's glibc 2.34 refuses a hook built on 2.38.
+    "the host's make is not 4.3": ("CI's runner carries make 4.4.1 as /usr/bin/make", 1),
     "no objdump on PATH": ("UX-1521: the independent reader of the hook's symbol versions is binutils", 0),
     "no clang on PATH": ("UX-1374: the hook and spine built with a compiler that is not gcc", 0),
+    "no glibc on this host": ("UX-2018: the neutral preloads are built against glibc's headers", 0),
+    "this architecture's glibc has one realpath": ("UX-2018: aarch64 has no realpath@GLIBC_2.2.5 to refuse", 0),
     "no PATH": (
         "the doctor's remedy text is about resolving a command, so an "
         "environment with no PATH at all has nothing to assert",
@@ -531,6 +546,16 @@ KNOWN_SKIP_REASONS = {
     "the review page's #utilisation carries the buckets strip": (
         "the UX-1162 utilisation-strip clause, read on the two-plane page only",
         2,
+    ),
+    # `UX-1927`: the fork-count cells read `strace`; 6 on a machine with none.
+    "no working strace: the fork count cannot be read": (
+        "the fork-count cells of the blank-set guard, on a machine with no ptrace",
+        6,
+    ),
+    # `UX-2012`: the no-/proc cells run under `unshare -m`, else `unshare -r -m`; 148 where neither works, 0 on CI's runner.
+    "no private mount namespace for the descriptor guard's no-/proc cells (unshare -m, a tmpfs over /proc)": (
+        "the no-/proc cells of the descriptor guard, where no mount namespace can be made",
+        0,
     ),
 }
 

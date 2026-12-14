@@ -12,19 +12,23 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
+from .bst_extract_run import project_conf_variables
 from .bst_native_build_tracer import (
     SPARE_FDS,
     _cmd_targets,
     _declared_jobserver_env,
     _public_auth_style,
+    admission_enabled,
+    fit_target,
     kind_job_env,
     read_build_memory,
     read_host_samples,
+    subpool_fd,
     usable_cpus,
 )
 from .bst_run_wrapped import _bst_global_options
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
-from .native_trace.pool_escapes import has_eval, is_make, jobs_word
+from .native_trace.pool_escapes import is_make, preflight_word
 
 OK, FAIL, WARN, SKIP = "ok", "fail", "warn", "skip"
 SHOW_FORMAT = FIELD_SEP.join(["%{name}", "%{kind}", "%{config}", "%{env}", "%{public}"]) + RECORD_SEP
@@ -33,13 +37,13 @@ _OFF = "--jobserver-auth-override off:{el}"
 HAZARDS = {
     "jobserver-abs-make": (
         WARN,
-        "UX-1856",
-        "a make by absolute path (version unread)",
+        "UX-2045",
+        "a make by absolute path: one before 4.4 that is static, renamed or under an LD_PRELOAD reset still stops "
+        "on `fifo:` (rc 2)",
         "--jobserver-auth-override fd:{el}",
     ),
-    "jobserver-makeflags-reset": (WARN, "UX-1844 UX-1848 UX-1710", "a MAKEFLAGS assignment", _OFF),
+    "jobserver-makeflags-reset": (WARN, "UX-1844 UX-1710", "a MAKEFLAGS assignment", _OFF),
     "jobserver-gnumakeflags": (WARN, "UX-1710 UX-1845", "a GNUMAKEFLAGS", _OFF),
-    "jobserver-eval": (WARN, "UX-1846", "a make --eval / -E", _OFF),
     "jobserver-j1-append": (WARN, "UX-1849", "a -j1 beside MAKEFLAGS+=", _OFF),
     "jobserver-makeflags-append": (WARN, "UX-1843", "a MAKEFLAGS append beside the auth", _OFF),
 }
@@ -216,12 +220,10 @@ def _environment_hazards(kind: str, env: dict, hit, declared: Optional[str] = No
 
 
 def _make_hazards(program: str, args: list, assigns: list, text: str, hit) -> None:
-    """One make segment: its path, `--eval`, a MAKEFLAGS append, and a `-j1` beside it as make 4.4.1 reads the args."""
+    """One make segment: its path, a MAKEFLAGS append, and a `-j1` beside it as make 4.4.1 reads the args."""
     if program.startswith("/"):
         hit("jobserver-abs-make", text)
-    if has_eval([a for a in args if a is not None]):
-        hit("jobserver-eval", text)
-    width = "" if None in args else jobs_word(args)
+    width = "" if None in args else preflight_word(args)
     if any(_assigned(a) == ("MAKEFLAGS", "+") for a in assigns):
         hit("jobserver-j1-append" if width == "1" else "jobserver-makeflags-append", text)
 
@@ -321,6 +323,8 @@ def read_host() -> dict:
     return {
         "cpus": usable_cpus(),
         "host_cpus": os.cpu_count() or 1,
+        "nofile_soft": resource.getrlimit(resource.RLIMIT_NOFILE)[0],
+        "fit_sets": 2 if admission_enabled() else 0,  # the tracer's fit runs only under a plan or admission
         "nofile_hard": resource.getrlimit(resource.RLIMIT_NOFILE)[1],
         "memory": memory,
         "bound_by": bound_by,
@@ -375,12 +379,43 @@ def host_checks(count: int, max_jobs: int, host: dict, baseline: Optional[str]) 
         )
         remedy = "raise the hard limit (`ulimit -Hn`) or capture fewer elements"
         checks.append(_check("jobserver-fds", FAIL if plan > hard else WARN, said, remedy, row="UX-1464"))
-    return [*checks, _memory_check(host, baseline)]
+    return [*checks, *_subpool_check(count, host), _memory_check(host, baseline)]
+
+
+def _subpool_check(count: int, host: dict) -> list:
+    """UX-1942: a relay's `fifo:` sub-pool needs fd SUBPOOL_FD under the soft limit the capture's fit leaves."""
+    fd, why = subpool_fd()
+    if fd is None:
+        return [_check("jobserver-fds", SKIP, f"the sub-pool's fd is unread: {why}", row="UX-1942")]
+    inf = resource.RLIM_INFINITY
+    hard = host["nofile_hard"]
+    soft = host["nofile_soft"]
+    if soft == inf:
+        return []
+    if host["fit_sets"]:
+        target = fit_target(count, host["fit_sets"])
+        soft = max(soft, target if hard == inf else min(hard, target))
+    if soft > fd:
+        return []
+    binds = hard != inf and hard <= fd
+    said = (
+        f"the capture runs under a soft open-file limit of {soft} (hard {hard}), at or under fd {fd}: a relay's "
+        "sub-pool falls back to the pair and a make's plain lines get no pool"
+    )
+    remedy = (
+        f"raise the hard limit past {fd} (`ulimit -Hn`)" if binds else f"raise the soft limit past {fd} (`ulimit -n`)"
+    )
+    return [_check("jobserver-fds", WARN, said, remedy, row="UX-1942")]
 
 
 def _max_jobs(cmd: Optional[list]) -> Optional[int]:
     opts = _bst_global_options(cmd)[0] if cmd and len(cmd) > 1 else []
-    given = opts[opts.index("--max-jobs") + 1] if "--max-jobs" in opts[:-1] else ""
+    given = ""
+    for at, opt in enumerate(opts):  # UX-1944: both of click's spellings; the last one wins, as in click
+        if opt == "--max-jobs" and at + 1 < len(opts):
+            given = opts[at + 1]
+        elif opt.startswith("--max-jobs="):
+            given = opt.partition("=")[2]
     return int(given) if given.isdigit() else None
 
 
@@ -414,6 +449,10 @@ def preflight(
     max_jobs = given or reading["host_cpus"]
     declared = _declared_jobserver_env(project_dir) if max_jobs > 1 else None
     checks = _element_checks(elements, unread, declared)
+    unreadable = project_conf_variables(project_dir)[1] if max_jobs > 1 else None
+    if unreadable:  # UX-2014: the declaration reads as absent, and the reader is told why
+        said = f"could not read project.conf, so no `bga-jobserver-env` is declared: {unreadable}"
+        checks.append(_check("jobserver-conf", WARN, said, "make project.conf a mapping with `variables:` a mapping"))
     checks += host_checks(len(elements), max_jobs, reading, baseline)
     scope = f"max-jobs {max_jobs}" + (
         " (the capture's)" if given else " (the default, host CPUs; per-element values unread)"

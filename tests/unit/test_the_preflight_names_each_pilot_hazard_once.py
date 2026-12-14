@@ -5,7 +5,9 @@ workaround; an element with a `public: bga: jobserver-auth` override is read as 
 carries no hazard, rc 0, and its summary still lists what was not read. The shell reader: `echo make MAKEFLAGS+=-k`,
 `MAKEFLAGS+=$(nproc)`, a here-doc and `sh -c` are no finding; `${ARGS}` expands from the element's environment. An
 environment MAKEFLAGS is a finding only where the shim keeps it beside the auth. A failed `bst show` is FAIL. RLIM_INFINITY is no limit.
-A live `bst show` over stock make, autotools and cmake elements reads clean.
+A live `bst show` over stock make, autotools and cmake elements reads clean. UX-1856: `--eval` is retired, and the absolute
+make's hazard names the residual the gate leaves (static, renamed, LD_PRELOAD reset). UX-1942: `jobserver-fds` warns
+when the soft limit the fit leaves is at or under token.c's SUBPOOL_FD, and skips when token.c defines no number.
 """
 
 import json
@@ -21,12 +23,21 @@ import yaml
 from tests.unit._bst_env import bst_env
 from tools import bga_doctor
 from tools import jobserver_preflight as pre
+from tools.jobserver import fdlimit
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "tests/fixtures/preflight"
-HOST = {"cpus": 8, "host_cpus": 8, "nofile_hard": 1 << 20, "memory": 64 << 30, "bound_by": "meminfo"}
+HOST = {
+    "cpus": 8,
+    "host_cpus": 8,
+    "nofile_soft": 1 << 20,
+    "fit_sets": 0,
+    "nofile_hard": 1 << 20,
+    "memory": 64 << 30,
+    "bound_by": "meminfo",
+}
 EXPECTED = {
-    "abs-make": ("jobserver-abs-make", "UX-1856", "--jobserver-auth-override fd:abs-make.bst"),
+    "abs-make": ("jobserver-abs-make", "UX-2045", "--jobserver-auth-override fd:abs-make.bst"),
     "makeflags-reset": ("jobserver-makeflags-reset", "UX-1844", "--jobserver-auth-override off:makeflags-reset.bst"),
     "gnumakeflags": ("jobserver-gnumakeflags", "UX-1845", "--jobserver-auth-override off:gnumakeflags.bst"),
     "eval": ("jobserver-eval", "UX-1846", "--jobserver-auth-override off:eval.bst"),
@@ -207,16 +218,16 @@ def test_a_gnumakeflags_in_the_environment_or_a_recipe_is_named():
 
 
 @pytest.mark.parametrize("command", ["make --eval=x", "make -E x", "make -kE x", "make -j2 -Ex", "make --ev x"])
-def test_an_eval_option_is_named_through_the_escape_readers_own_walk(command):
-    assert "jobserver-eval" in ids(run([element([command])]))
+def test_an_eval_option_is_retired_now_the_gate_feeds_the_pool_it_mints(command):
+    assert ids(run([element([command])])) == []  # UX-1856: jobserver-eval retired
 
 
-@pytest.mark.parametrize(
-    "command",
-    ["make -I/opt/Eigen", "make -Csrc/Etc", "make -DHAS_E=1", "make -f Makefile.E", "make -- -E", "make CFLAGS=-DE"],
-)
-def test_an_E_inside_another_options_word_is_no_eval(command):
-    assert "jobserver-eval" not in ids(run([element([command])]))
+def test_the_absolute_make_hazard_names_the_residual_the_gate_leaves():
+    _, _, what, remedy = pre.HAZARDS["jobserver-abs-make"]
+    assert all(w in what for w in ("static", "renamed", "LD_PRELOAD", "rc 2")) and remedy.startswith(
+        "--jobserver-auth-override fd:"
+    )
+    assert "UX-1848" not in pre.HAZARDS["jobserver-makeflags-reset"][1]
 
 
 def test_a_hazard_in_two_commands_of_one_element_is_one_check():
@@ -258,6 +269,41 @@ def test_an_unlimited_hard_limit_is_silent_and_a_short_one_is_named():
     assert [c["status"] for c in short] == ["warn"] and "lower bound" in short[0]["summary"]
     tiny = [c for c in run([element([])] * 5000, dict(HOST, nofile_hard=100)) if c["id"] == "jobserver-fds"]
     assert [c["status"] for c in tiny] == ["fail"]
+
+
+def test_a_soft_limit_at_or_under_the_sub_pools_fd_is_named_as_token_c_defines_it(tmp_path, monkeypatch):
+    """UX-1942: the soft limit the fit leaves, against token.c's SUBPOOL_FD; `ulimit -Hn` when the hard one binds."""
+    monkeypatch.setattr(fdlimit, "open_fd_count", lambda limit=65536: 4)  # a fresh process's, not this worker's
+
+    def fds(count, soft, hard, sets=0):
+        host = dict(HOST, nofile_soft=soft, nofile_hard=hard, fit_sets=sets)
+        return [c for c in run([element([])] * count, host) if c["id"] == "jobserver-fds"]
+
+    hard = fds(1, 700, 700)
+    assert [c["status"] for c in hard] == ["warn"] and "`ulimit -Hn`" in hard[0]["remedy"], hard
+    soft = fds(1, 512, 20000)
+    assert [c["status"] for c in soft] == ["warn"] and "`ulimit -n`" in soft[0]["remedy"], soft
+    assert "fd 700" in soft[0]["summary"], soft
+    assert fds(1, 701, 20000) == []
+    # the tracer's fit raises the soft limit only under a plan (one set) or BGA_ADMISSION=1 (two)
+    assert [c["status"] for c in fds(1000, 512, 20000)] == ["warn"], "no plan, no admission: no raise"
+    assert fds(1000, 512, 20000, sets=1) == [] and fds(1000, 512, resource.RLIM_INFINITY, sets=2) == []
+    assert [c["status"] for c in fds(400, 512, 20000, sets=1)] == ["warn"] and fds(400, 512, 20000, sets=2) == []
+    monkeypatch.setenv("BGA_ADMISSION", "1")
+    assert pre.read_host()["fit_sets"] == 2
+    monkeypatch.delenv("BGA_ADMISSION")
+    assert pre.read_host()["fit_sets"] == 0
+    real = pre.subpool_fd
+    for define, verdict in (
+        ("", "skip"),
+        ("#define SUBPOOL_FD (600 + 100)\n", "skip"),
+        ("#define SUBPOOL_FD 800\n", "warn"),
+    ):
+        (tmp_path / "token.c").write_text(f"int x;\n{define}")
+        monkeypatch.setattr(pre, "subpool_fd", lambda: real(tmp_path / "token.c"))
+        named = fds(1, 750, 20000)
+        assert [c["status"] for c in named] == [verdict], (define, named)
+        assert verdict == "warn" and "fd 800" in named[0]["summary"] or "SUBPOOL_FD" in named[0]["summary"], named
 
 
 def test_fewer_usable_cpus_than_max_jobs_names_the_capacity_flag():

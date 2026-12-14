@@ -24,8 +24,10 @@ WHAT_IF = (
 
 def test_the_line_keeps_the_safe_cap_and_names_this_runs_knee_as_a_graph_only_what_if():
     lines = _builder_pool_text_lines(with_own_sweep(compute_builder_pool_recommendation(17, 4, 4), FDSDK_SWEEP))
-    assert lines[0].startswith("Builders: 1 with --jobserver auto - this run's replay puts 1 at 5.9 h;")
-    assert "is 1, a rule read on another fixture (13-mixed-graph" in lines[0]
+    assert lines[0].startswith(
+        "Builders: 2 with --jobserver auto - this run's replay puts 2 at 4.1 h against 5.9 h at 1;"
+    )
+    assert "at least two ready chains) is 2, a rule read on another fixture (13-mixed-graph" in lines[0]
     assert lines[1].startswith(f"{WHAT_IF} 3 builders (3.8 h)")
 
 

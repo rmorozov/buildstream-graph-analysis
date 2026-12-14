@@ -5,8 +5,12 @@ every word each command expanded, at 250 and 1000 objects under dash and bash
 1000 and 4000, best of three, against a bound twice the linear ratio. Codex:
 lld no longer scans, so gold (which finds its `--` and rebuilds) is measured.
 Codex 3: a quoted @file holding a `--`, read and inlined, is measured too.
+UX-1927: so is MAKEFLAGS' head, 3000 and 12000 words, a fifo auth rewritten to a pair or refused, with and without a
+` -- ` tail of an escaped blank (3 runs averaged; per-word tail stripping is 11.7x dash and 12.1x bash, linear 2.3x
+and 3.6x; at 1000 and 4000 it read 3.9x and 5.7x, under the bound).
 """
 
+import os
 import resource
 import shutil
 import subprocess
@@ -81,3 +85,42 @@ def test_the_cpu_grows_linearly_with_the_objects(tmp_path, shell, kind):
     env = _stub(tmp_path)
     small, large = (_cpu([shell, str(WRAPPERS / TOOL), *_args(kind, n, tmp_path)], env) for n in (1000, 4000))
     assert large < MAX_RATIO * small, f"{shell} {kind}: {small * 1000:.0f}ms -> {large * 1000:.0f}ms for 4x the objects"
+
+
+MF_KINDS = ["fifo pair", "fifo pair with a tail", "refused auth", "refused auth with a tail"]
+
+
+def _mf_cpu(shell, env, n, tmp_path):
+    """Mean of three: the wrapper's user+sys seconds for a MAKEFLAGS head of `n` words (the stub make is its exec)."""
+    total = 0.0
+    for _ in range(3):
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        done = subprocess.run([shell, str(WRAPPERS / "make")], env=env, capture_output=True, timeout=240, cwd=tmp_path)
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        assert done.returncode == 0, done.stderr
+        total += (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
+    return max(total / 3, 1e-3)
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("kind", MF_KINDS)
+def test_the_makeflags_head_is_read_in_linear_time(tmp_path, shell, kind):
+    """A fifo auth after the head's words becomes a pair (a make before 4.4) or is refused: both split the head."""
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "make").write_text("#!/bin/sh\nexit 0\n")
+    (tmp_path / "bin" / "make").chmod(0o755)
+    fifo = tmp_path / "pool"
+    if kind.startswith("fifo"):
+        os.mkfifo(fifo)
+    tail = " -- V=x\\ y" if kind.endswith("tail") else ""
+
+    def cpu(n):
+        words = " ".join(f"-W{i}" for i in range(n))
+        env = {
+            **jobserver_peak.clean_env([WRAPPERS, tmp_path / "bin"]),
+            "MAKEFLAGS": f" {words} --jobserver-auth=fifo:{fifo}{tail}",
+        }
+        return _mf_cpu(shell, env, n, tmp_path)
+
+    small, large = cpu(3000), cpu(12000)
+    assert large < MAX_RATIO * small, f"{shell} {kind}: {small * 1000:.0f}ms -> {large * 1000:.0f}ms for 4x the words"

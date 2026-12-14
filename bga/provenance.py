@@ -849,6 +849,14 @@ _CLAIMS = {
         ),
         (),
     ),
+    "recc-compiled-elsewhere": (
+        (),
+        _unconditional(
+            "Published when a recc block's metrics read `execute_remote` above zero (a count), or its metrics are "
+            "absent and `m_only` is above zero (an info-level bound, never a count)."
+        ),
+        (),
+    ),
     "native-finding-on-every-element": (
         (),
         _unconditional(

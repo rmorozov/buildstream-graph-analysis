@@ -208,6 +208,18 @@ DESTINATIONS = {
         "split-candidate line, which names the top three depth-1 subtrees; the per-element block is that "
         "line's input, and only an element the line names needs it.",
     ),
+    "recc": (
+        TERMINAL,
+        "",
+        "Per element where recc ran: its invocations, deps and compile runs, their CPU and recc's own, the "
+        "metrics counters and the compile CPU the hits avoided (UX-1808). `UX-1813`'s finding reads it; "
+        "absent when recc ran nowhere.",
+    ),
+    "recc_metrics_unattributed": (
+        TERMINAL,
+        "",
+        "The counters of a statsd file no sandbox row claims (UX-1808): published so a null `metrics` is not read as off.",
+    ),
     "wrapped_command_exit_code": (
         TERMINAL,
         "",

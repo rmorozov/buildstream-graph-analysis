@@ -14,11 +14,17 @@
 # bst's defaults against `autocap` - the default under test, `--jobserver
 # auto` at the safe cap (cores less one element's max-jobs, min(cpus, 8)).
 # UX-1284: `latepeak` runs examples/17 at late_k 4 the same way, each arm's
-# raw log kept and its lto1-over-cc1 ratio a notice per repeat.
+# raw log kept and its lto1-over-cc1 ratio a notice per repeat, checked at 3.
 # UX-1282: `memcap` is memgiant's `autocap` arm inside a cgroup v2 capped at
 # 20G (sudo), the gate's cgroup reading against the uncapped run's width.
 # UX-1283: `twomemgiants` is `auto` at bst's own builders on examples/16's
 # both.bst - two giants on one pool, the seed's overcommit case; 2 repeats.
+# UX-1812: `recc` runs examples/19 (recc in cache-only mode) five builds a repeat:
+# `js` (recc off, auto), `recc-cold`/`recc-warm` (recc on, jobserver off),
+# `both-cold`/`both-warm` (recc on, auto); a warm pass keeps the cache (KEEP=1),
+# deletes giant and neighbour, and `tools/recc_arms.py "$OUT"` reads the five.
+# UX-1858: `gate` execs examples/20's arms.sh, off,on x REPEATS at pool capacity nproc/2; the host is read against itself.
+# REPEATS (default 3) and GIANT_LINES (default 1800) shorten or resize it.
 set -eu
 MODE=$1
 PROJ=$(cd "$(dirname "$0")" && pwd)
@@ -28,6 +34,7 @@ export XDG_CONFIG_HOME="$OUT/xdg"
 printf 'cache:\n  quota: 20G\n  reserved-disk-space: 2G\n' > "$XDG_CONFIG_HOME/buildstream2.conf"
 [ "$MODE" != cap3 ] || printf 'build:\n  max-jobs: 3\n' >> "$XDG_CONFIG_HOME/buildstream2.conf"
 OLDPWD_REPO=$(cd "$PROJ/../.." && pwd)
+[ "$MODE" != gate ] || exec env OUT="$OUT" "$PROJ/../20-forced-width/arms.sh"
 [ "$MODE" != noharm ] || PROJ=$(cd "$PROJ/../10-jobserver" && pwd)  # four parallel elements: a graph that already fills the cores
 { [ "$MODE" = mixed ] || [ "$MODE" = mixed8 ]; } && PROJ=$(cd "$PROJ/../13-mixed-graph" && pwd)  # the giant plus 24 single-core elements, all ready at once
 OPTS=
@@ -50,8 +57,13 @@ if [ "$MODE" = latepeak ]; then
     PROJ=$(cd "$PROJ/../17-late-peak-giant" && pwd)  # a link whose lto1 out-peaks every cc1 before it
     OPTS="--option unit_lines 20000 --option late_k 4"  # the measured point: lto1 4.43x cc1
 fi
+if [ "$MODE" = recc ]; then
+    PROJ=$(cd "$PROJ/../19-recc-cache-only" && pwd)  # a recc-compiled giant beside a plain neighbour
+    OPTS="--option giant_lines ${GIANT_LINES:-1800}"
+    RECC_CAPTURE=${RECC_CAPTURE---recc-metrics redirect}  # the recc arms need the counters (UX-1808: the redirect is opt-in)
+fi
 NCPU=$(nproc)
-SAFE=$(( NCPU - (NCPU < 8 ? NCPU : 8) )); [ "$SAFE" -ge 1 ] || SAFE=1
+SAFE=$(python3 -c 'import sys; from bga.correlate import safe_builder_cap as s; n = int(sys.argv[1]); print(s(n, min(n, 8)))' "$NCPU")  # UX-2006: bga's own rule
 cd "$PROJ"
 
 summary() {
@@ -121,7 +133,7 @@ mode_in() {  # mode_in <mode...>: is $MODE one of them
 }
 
 per_element() {  # the modes whose arms print every element's width
-    mode_in noharm mixed mixed8 twogiants widechain memgiant latepeak memcap twomemgiants
+    mode_in noharm mixed mixed8 twogiants widechain memgiant latepeak memcap twomemgiants recc
 }
 
 used_mb() {
@@ -150,7 +162,7 @@ print("start", pools[0], "max", max(pools), "ticks", len(rows), "adds", acts.cou
 
 build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
     arm=$1 i=$2 plane2=$3; shift 4
-    rm -rf ~/.cache/buildstream ~/.local/share/buildstream .bga
+    [ "${KEEP:-}" = 1 ] || rm -rf ~/.cache/buildstream ~/.local/share/buildstream .bga  # KEEP=1: a warm pass keeps the cache
     m0=$(used_mb); b0=$(busy)
     (while :; do used_mb; sleep 1; done) > "$OUT/mem" & sampler=$!
     { /usr/bin/time -f '%e' -o "$OUT/time" "$@" 2>&1 || echo "BGA-ARM-FAILED"; } | stamp > "$OUT/$arm-$i.log"
@@ -173,6 +185,7 @@ build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
 
 for i in 1 2 3; do
     [ "$MODE" != twomemgiants ] || [ "$i" != 3 ] || break  # two giants a build: two repeats fit the job's 90 minutes
+    [ "$MODE" != recc ] || [ "$i" -le "${REPEATS:-3}" ] || break
     case $MODE in
     pairs|cap3|noharm)
         for m in off auto; do
@@ -209,7 +222,20 @@ for i in 1 2 3; do
                 --jobserver "$j" . "$OUT/$m-$i.json" -- bst $OPTS $b build all.bst
         done
         echo "::notice title=latepeak $i::$(for m in off autocap; do echo "$m $(python3 "$OLDPWD_REPO/examples/check_shape_property.py" \
-            late-peak "$OUT/$m-$i.trace.log" giant.bst 4)"; done | paste -sd';' -)" ;;
+            late-peak "$OUT/$m-$i.trace.log" giant.bst 3)"; done | paste -sd';' -)" ;;  # UX-2008: 3, under x64's 4.0
+    recc)  # five builds; each recc arm's cold pass wipes the cache, its warm pass reuses it
+        build js "$i" "$OUT/js-$i.json" -- bga capture run --run-dir "$OUT/run-js-$i" \
+            --jobserver auto . "$OUT/js-$i.json" -- bst $OPTS --option recc off build all.bst
+        for pair in recc:off both:auto; do
+            a=${pair%%:*} j=${pair##*:}
+            build "$a-cold" "$i" "$OUT/$a-cold-$i.json" -- bga capture run --run-dir "$OUT/run-$a-cold-$i" $RECC_CAPTURE \
+                --jobserver "$j" . "$OUT/$a-cold-$i.json" -- bst $OPTS --option recc on build all.bst
+            bst $OPTS --option recc on artifact delete giant.bst neighbour.bst
+            KEEP=1
+            build "$a-warm" "$i" "$OUT/$a-warm-$i.json" -- bga capture run --run-dir "$OUT/run-$a-warm-$i" $RECC_CAPTURE \
+                --jobserver "$j" . "$OUT/$a-warm-$i.json" -- bst $OPTS --option recc on build all.bst
+            KEEP=
+        done ;;
     overhead)
         build none "$i" - -- bst build all.bst
         build capture "$i" ".bga/runs/*/plane2.json" -- bga snapshot --no-trace-opens -- bst build all.bst
@@ -227,6 +253,6 @@ for k in ("per_element_parallelism", "jobserver_decisions", "jobserver_pool"):
     print(k, json.dumps(r.get(k))[:1500])' "$OUT/diag.json"
         find "$OUT/run-diag" -maxdepth 2 | head -40
         exit 0 ;;
-    *) echo "usage: $0 pairs|cap3|noharm|mixed|mixed8|twogiants|widechain|memgiant|latepeak|overhead|diag" >&2; exit 2 ;;
+    *) echo "usage: $0 pairs|cap3|noharm|mixed|mixed8|twogiants|widechain|memgiant|latepeak|recc|gate|overhead|diag" >&2; exit 2 ;;
     esac
 done

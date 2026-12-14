@@ -1,0 +1,18 @@
+# 64 CPU-bound jobs (ITERS iterations each, set by the element's `iters` option): a shell arithmetic loop, so cores busy reads the jobs and
+# not a sleep (1000000 iterations: 0.81 s under dash on a 4-core container). Each job's argv is
+# `sh -c <loop> burn <name>`: `burn` is the word `check_gate.py` counts alive at once off the hook's records.
+# dash leaves by `_exit`, which writes no END: the job `exec`s `cat`, whose normal exit closes the same pid.
+ITERS ?= 1200000
+DIGITS := 0 1 2 3 4 5 6 7
+JOBS := $(foreach a,$(DIGITS),$(foreach b,$(DIGITS),$(a)$(b)))
+
+all: version $(JOBS:%=job-%)
+
+# The make version, once in the build log and once in a traced argv (`burn-version`), for the check to name.
+version:
+	@$(MAKE) --version | { read -r v; echo "$$v"; sh -c : burn-version "$$v"; }
+
+job-%:
+	@sh -c 'i=0; while [ "$$i" -lt $(ITERS) ]; do i=$$((i+1)); done; exec cat /dev/null' burn $@
+
+.PHONY: all version

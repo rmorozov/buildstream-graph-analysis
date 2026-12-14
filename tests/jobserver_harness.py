@@ -90,7 +90,10 @@ def patch_actors(mp, name, value):
 HOST_NS = "pid:[4026531836]"
 WATCHDOG_S = 5.0
 FAULT_P, JOIN_TIMEOUT_P = 0.05, 0.1
-RARE_P = {("_boottime_ticks", "open"): 0.5}  # reached 6 times in the tier's 100 seeds: FAULT_P lands at none
+RARE_P = {
+    ("_boottime_ticks", "open"): 0.5,
+    ("_vouched", "open"): 0.5,
+}  # reached 6 times in the tier's 100 seeds: FAULT_P lands at none
 INTERRUPT_P, FILE_P, REPORT_FILE_P, REPORT_P, CLOSE_INTERRUPT_P = 0.03, 0.01, 0.2, 0.5, 0.3  # UX-1640's faults
 WORLD_FILE_P, CREATE_P, STOP_INTERRUPTS, SECOND_INTERRUPT_P = (
     0.015,
@@ -101,6 +104,9 @@ WORLD_FILE_P, CREATE_P, STOP_INTERRUPTS, SECOND_INTERRUPT_P = (
 #: truncate: length 0, the same inode; regrow: rows past a reader's offset; rotate: renamed away, the path missing
 FILE_FAULTS = ("truncate", "regrow", "rotate")
 AFTER, AFTER_P, REQUESTS_P = "interrupt-after", 0.5, 1 / 3  # UX-1644: a SIGINT after a read or write returned
+VIA_KEY = 0x1DD3F  # the first key from 0x1828 that leaves every walk seed a test names with its host draws off
+HOSTS_P, HOST_P, FOREIGN_P, TAGGED_P, STALE_P, SURVIVE_P, SIBLING_P = 0.25, 0.25, 0.15, 0.25, 0.3, 0.5, 0.4
+VAULT_P = 0.25  # of the non-solo host clients: one on the vault, the first hold of a process that later takes a proxy's  # UX-1828: the second stream's
 REAP_P, REUSE_P, TORN_P, RERUN_P = 0.3, 0.5, 0.1, 0.1  # a world event's odds; REUSE_P a reaped pid's
 DRAIN_POLLS = _broker._UNREAD_POLLS + 3  # a gone sandbox's drain: its row may be read that late, then one poll on
 FAULTS = {
@@ -315,6 +321,12 @@ class Client:
         self.byte_at = 0  # UX-1820: the size of `<ledger>.acquires` once its acquire's byte landed
         self.host = pid  # its /proc entry: a sandbox's process has a host pid besides its own
         self.start = None  # UX-1534: its /proc/self/stat starttime, on its rows when the harness is `stamped`
+        self.hosted = False  # UX-1828: the second stream moves it, never `_next_move`'s draws
+        self.pooled = True  # False: a make's own FIFO, no token of the pool's
+        self.paid = 0  # tokens its element's exit refunded while it held them
+        self.family = [self]  # the holds of one process: it dies with all of them
+        self.booked = 0  # tokens its acquire row names
+        self.row_no = 0  # the order its acquire row was written in, among every client's
 
     @property
     def key(self):
@@ -355,6 +367,10 @@ class Harness:
         self.stamped = stamped  # UX-1534: the client writes its start time, as `token.c` does
         self.cpu_rng = random.Random(f"cpu-{seed}")
         self.added_rng = random.Random(f"added-{seed}")  # UX-1644's draws: a seed none of them lands in replays
+        # UX-1828: every draw for a host client on a proxy; a seed it is off in replays its main stream whole
+        self.via_rng = random.Random(seed ^ VIA_KEY) if seed is not None else None
+        self.hosts = self.via_rng is not None and self.via_rng.random() < HOSTS_P
+        self.drawn, self.foreign_fds, self.rows = collections.Counter(), [], 0
         self.tmp, self.solo, self.ceiling = tmp_path, solo, ceiling
         self.elements = tuple(elements or tuple(f"{name}.bst" for name in "abcdefghijklmnop"))
         self.proxied = [e for e in self.elements if e not in unproxied]  # the rest bind the vault itself
@@ -535,14 +551,17 @@ class Harness:
                 return
             if client.alive and client.sandbox is not None:
                 self.violations.append(f"{name} refunded {key} in {client.sandbox}: a live holder")
-            shares, left = [], landed
-            for owner in dict.fromkeys((client, *self.acquirers.get(key, ()))):  # a reused host pid's dead holders
+            shares, left, into = [], landed, self.proxy_of.get(fd)
+            owners = list(dict.fromkeys((client, *self.acquirers.get(key, ()))))  # a reused host pid's dead holders
+            owners.sort(key=lambda owner: owner.fifo != fd)  # the holds that read this FIFO are paid first
+            for owner in owners:
                 share = min(left, max(0, self._room(owner.unit)))
-                shares, left = shares + [(owner.unit, share)] * (share > 0), left - share
-            shares += [(client.unit, left)] * (left > 0)
-            into = self.proxy_of.get(fd)
-            if into is not None and client.fifo != fd:
-                self.violations.append(f"{name} refunded {client.key} of {client.sandbox} into {into}'s proxy")
+                shares, left = shares + [(owner, share)] * (share > 0), left - share
+            shares += [(client, left)] * (left > 0)
+            for owner, _share in shares:
+                if into is not None and owner.fifo != fd:
+                    self.violations.append(f"{name} refunded {owner.key} of {owner.sandbox} into {into}'s proxy")
+            shares = [(owner.unit, share) for owner, share in shares]
         elif name == "_repay" and local.get("cause") == "sandbox_exit":
             shares = [(("E", local["element"]), landed)]
         else:
@@ -608,7 +627,17 @@ class Harness:
         actor = self._me()
         if actor is not None:
             actor.judged = {key: self.acquirer.get(key) for key, *_ in gone}
+        if source == "broker":
+            self._met_deferred(gone)
         return gone
+
+    def _met_deferred(self, gone):
+        """UX-1828: an audit meets a dead untagged host holder of a proxy whose element's exit is deferred."""
+        for key, *_ in gone:
+            client = self.acquirer.get(key)
+            element = self.proxy_of.get(client.fifo) if client is not None and client.hosted else None
+            if element in self.broker._deferred and not client.element:
+                self.drawn["an audit met a dead untagged host holder of a deferred exit"] += 1
 
     def _readlink(self, path, *args, **kwargs):
         if path == "/proc/self/ns/pid":
@@ -908,10 +937,11 @@ class Harness:
         boxes = {b.inv for b in self.sandboxes.values() if b.state == "zombie"}
         return boxes | {c.pid for c in self.clients if c.sandbox is None and c.zombie}
 
-    def _alloc_pid(self):
-        """A host pid: `REUSE_P` of the time one a reaped process freed, else the next new one."""
-        if self.free_pids and self.rng is not None and self.rng.random() < REUSE_P:
-            pid = self.rng.choice(sorted(self.free_pids))
+    def _alloc_pid(self, rng=None, avoid=()):
+        """A host pid: `REUSE_P` of the time one a reaped process freed, else the next new one - never one of `avoid`."""
+        rng = rng or self.rng
+        if self.free_pids and rng is not None and rng.random() < REUSE_P and set(self.free_pids) - set(avoid):
+            pid = rng.choice(sorted(set(self.free_pids) - set(avoid)))
             self.free_pids.remove(pid)
         else:
             self.next_host += 1
@@ -1026,6 +1056,8 @@ class Harness:
     def step(self, world=True):
         """One seeded step: a world event, or the next site of an actor and its fault."""
         rng = self.rng
+        if world and self.hosts:
+            self._host_step()
         if world and rng.random() < 0.4 and self._world_step():
             return
         if rng.random() < 0.1:
@@ -1042,7 +1074,18 @@ class Harness:
                     actor = actor.info["target"]
             else:
                 return self.resume(actor.name, "timeout")
+        if not world and self.hosts:
+            self._dies_at_the_vouch(actor)
         self.resume(actor.name, self._fault(actor))
+
+    def _dies_at_the_vouch(self, actor):
+        """UX-1828: the survivor the stop's final read is vouching for dies there - a zombie, or gone - on `via_rng`."""
+        proc = _PROC_STAT.fullmatch(str(actor.info.get("path", ""))) if actor.key == ("_vouched", "open") else None
+        holders = [c for c in self.clients if proc and c.alive and c.sandbox is None and c.pid == int(proc[1])]
+        if holders and self.via_rng.random() < 0.5:
+            self.kill(holders[0])
+            self.seq += 1
+            self.drawn["a survivor dies at the final read's vouch"] += 1
 
     def settle(self):
         """Every actor mid-tick runs on, under the same faults, to a quiet site: the sum is checked there."""
@@ -1058,6 +1101,7 @@ class Harness:
     #: UX-1640: a new fault that replays a still-open row, kept out of the walk by that row's id until it is fixed.
     kept_out: frozenset = frozenset({"UX-1880", "UX-1881"})
     kept_out |= {"UX-1820"}  # a count cut before any tail read it: no witness left
+    kept_out |= {"UX-2083"}  # an honest give-back after the exit paid the holder's token reads as a mint
 
     def _fault(self, actor):
         rng = self.rng
@@ -1118,7 +1162,8 @@ class Harness:
         return int.from_bytes(buf, sys.byteorder)
 
     def held(self):
-        return sum(c.held for c in self.clients if c.alive) + sum(b.token for b in self.sandboxes.values())
+        pooled = sum(c.held - c.paid for c in self.clients if c.alive and c.pooled)  # a paid token is the exit's
+        return pooled + sum(b.token for b in self.sandboxes.values())
 
     def quiescent(self):
         return all(a.done or a.site in _QUIET for a in self.actors.values())
@@ -1160,7 +1205,7 @@ class Harness:
         for element, fd in self.proxies.items():
             owed = self.broker.debt.get(element, {})
             lent = self.broker.granted[element] + owed.get("undrained", 0) + owed.get("unclaimed", 0)
-            out = self.count(fd) + sum(c.held for c in self.clients if c.alive and c.fifo == fd)
+            out = self.count(fd) + sum(c.held - c.paid for c in self.clients if c.alive and c.fifo == fd)
             if out > lent + self.minted_in.get(element, 0):
                 raise Violation(f"{element}'s proxy and holders have {out}, lent {lent}; last {self.trace[-12:]}")
         for element, fd in self.adm.items():
@@ -1223,6 +1268,7 @@ class Harness:
             return
         unread = sum(row.get("tokens") or 0 for row, _holders, _restarts in self.unlanded)  # no reader can close
         uncaught = max(0, self.minted - (self.broker.surplus if self.broker else 0))  # in the vault, as tokens
+        uncaught += sum(c.booked for c in self.clients if not c.pooled)  # a make's own FIFO's: no pool's tokens
         for row in self.final_rows():
             books, pool = (row.get("vault") or 0) + (row.get("outstanding") or 0), row.get("pool")
             if isinstance(pool, int) and not isinstance(pool, bool) and books > pool and row.get("balanced") is True:
@@ -1253,10 +1299,16 @@ class Harness:
         )
         *_, end = _ledger._paired_holds(_ledger.LedgerRows(self.ledger), None)
         _readers_agree({"fresh tail": _tail_open(fresh, tail_ids), "summary": _summary_open(end[4], pair_ids)})
+        beside = collections.Counter(  # UX-2084: a key holding twice - the replayed row cannot take its place
+            _audit._row_key(row) for row in _jsonl.iter_jsonl_rows(self.ledger) if row.get("event") == "acquire"
+        )
+        unplaced = set()
         for row, holders, restarts in self.unlanded:  # the auditing tail closed them though no reader reads the row
             if holders is auditing and restarts == auditing.restarts:
                 fresh._apply(row)
-        _readers_agree({"auditing tail": _tail_open(auditing, tail_ids), "fresh tail": _tail_open(fresh, tail_ids)})
+                unplaced |= {key for key in [_audit._row_key(row)] if beside[key] > 1}
+        both = {"auditing tail": _tail_open(auditing, tail_ids), "fresh tail": _tail_open(fresh, tail_ids)}
+        _readers_agree({name: {k: v for k, v in held.items() if k not in unplaced} for name, held in both.items()})
 
     def report_check(self):
         """The holds report and `_HolderTail`, over the ledger as it is, agree per holder key; neither reads a live
@@ -1278,7 +1330,7 @@ class Harness:
         live = {
             c.key
             for c in self.clients
-            if c.alive and c.acquired == 1 and not c.released and c.held and c is not torn and c.gen == now
+            if c.alive and c.acquired == 1 and not c.released and c.held > c.paid and c is not torn and c.gen == now
         }
         for key, held in rows.items():
             summary = _ledger.summarize_jobserver_holds(held)
@@ -1347,7 +1399,10 @@ class Harness:
         vault, pool_n, verdict = self.count(self.vault), self.controller.pool, row.get("balanced")
         named = sum(row.get(k) or 0 for k in ("debt", "lent", "outstanding"))
         self.judged["final"] += 1
-        if verdict is True and vault != pool_n:
+        live = sum(
+            c.held - c.paid for c in self.clients if c.alive and c.pooled and c.acquired == 1 and not c.released
+        )  # a live holder's tokens, booked outstanding
+        if verdict is True and vault + live != pool_n:
             self.violations.append(f"a {row['source']} final row says balanced, vault {vault}, pool {pool_n}")
         elif verdict is False and pool_n - vault > named + self.x_lost + self._replaced():
             self.violations.append(f"a {row['source']} final row names {named} of a {pool_n - vault} shortfall")
@@ -1470,10 +1525,23 @@ class Harness:
             box.withdrawals.append(json.dumps(row, sort_keys=True))
         box.state = "fallback"
 
-    def spawn(self, element=None, tagged=True, nspid=True, pid=None):
+    def spawn(
+        self, element=None, tagged=True, nspid=True, pid=None, via=None, foreign=False, hosted=False, parent=None
+    ):
         """A wrapper process: in `element`'s sandbox (its own pid namespace) or, with None, on the host - as
-        `pid` when given, a reaped one's."""
-        if element is None:
+        `pid` when given, a reaped one's. UX-1828: `via` a host process on that element's proxy, `foreign` on a FIFO
+        of its own; both draw from the second stream and are moved by `_host_step`."""
+        if via is not None or foreign or hosted:
+            if parent is None:
+                unlanded = {
+                    row.get("pid") for row, *_ in self.unlanded
+                }  # the readers replay no row beside a later hold
+                pid = self._born(pid) if pid else self._alloc_pid(self.via_rng, unlanded)
+            else:
+                pid = parent.pid  # one process, another hold
+            inv, pidns, tag = "", HOST_NS, via if tagged and via is not None else ""
+            fifo = self._foreign_fifo() if foreign else self.vault if hosted else self.proxies[via]
+        elif element is None:
             pid, inv, pidns, tag, fifo = self._born(pid) if pid else self._alloc_pid(), "", HOST_NS, "", self.vault
         else:
             box = self.sandboxes[element]
@@ -1492,12 +1560,16 @@ class Harness:
             fifo = self.proxies.get(element, self.vault)  # a sandbox binds its proxy, or the vault with none
             self.pid_map[pid] = element  # the trace's map keeps the latest sandbox with this pid
         cid = len(self.clients)
-        unit = ("E", element) if fifo in self.proxy_of else ("c", cid)
+        unit = ("E", element if via is None else via) if fifo in self.proxy_of else ("c", cid)
         client = Client(cid, pid, inv, pidns, tag, element, fifo, unit)
+        client.hosted, client.pooled = via is not None or foreign or hosted, not foreign
         if element is not None:
             client.host = self._inner(client)
             self._born(client.host)
         client.start = self.starts[client.host] if self.stamped else None
+        if parent is not None:
+            client.start, client.family = parent.start, parent.family
+            client.family.append(client)
         self.clients.append(client)
         return client
 
@@ -1524,6 +1596,8 @@ class Harness:
         client.acquired = 2 if refuse else 1
         client.gen = self.gen.get(self.ledger, 0)  # the ledger generation its acquire row is written in
         if not refuse:
+            client.booked, self.rows = client.held, self.rows + 1
+            client.row_no = self.rows
             self.acquirer[client.key] = client
             self.acquirers.setdefault(client.key, []).append(client)
             self._append(self.ledger, self._row(client, "acquire"), torn, client)
@@ -1545,7 +1619,8 @@ class Harness:
         os.write(client.fifo, b"+" * (client.held + extra))
         if extra:
             self.minted += 1
-            self.minted_in[client.sandbox] = self.minted_in.get(client.sandbox, 0) + 1
+            if client.unit[0] == "E":
+                self.minted_in[client.unit[1]] = self.minted_in.get(client.unit[1], 0) + 1
         client.held = 0
         self._die(client)
 
@@ -1556,18 +1631,23 @@ class Harness:
         """It exits or is killed; a host process stays a zombie until `reap`, holding its pid."""
         if self.torn is not None and self.torn[2] is client:
             self._complete_torn()  # a signal waits for the write in flight
-        if client.held:
+        owed = client.held - client.paid  # a paid token was lost to the books when its element exited
+        if owed and client.pooled:
             covered = client.unit[0] == "E" or (client.acquired == 1 and not client.released)
             if covered:
-                self.loss[client.unit] = self.loss.get(client.unit, 0) + client.held
+                self.loss[client.unit] = self.loss.get(client.unit, 0) + owed
             else:
-                self.x_lost += client.held
+                self.x_lost += owed
         client.zombie = client.zombie or client.alive  # a sandbox's until its parent reaps it, or the sandbox ends
-        client.held, client.state = 0, "dead"
+        client.held, client.paid, client.state = 0, 0, "dead"
+        for other in client.family:
+            if other.alive:
+                self._die(other)  # one process: its other holds go with it
 
     def reap(self, client):
         """Its parent waits for it: the pid is free for `_alloc_pid` to hand out again."""
-        client.zombie = False
+        for member in client.family:
+            member.zombie = False  # a process is reaped whole
         if client.sandbox is None:
             self.free_pids.append(client.pid)
         elif client.inv == str(self.sandboxes[client.sandbox].inv):
@@ -1592,11 +1672,21 @@ class Harness:
         for client in self.clients:
             if client.sandbox == box.element and not box.twin:
                 self._die(client)
+            elif (
+                client.hosted and client.alive and client.pooled and client.unit == ("E", box.element) and not box.twin
+            ):
+                self._paid_at_exit(client)
         for client in self.clients:
             client.zombie = client.zombie and not (client.sandbox == box.element and not box.twin)  # pid 1 is gone
         box.state = "zombie"
         if reap:
             self.reap_sandbox(key)
+
+    def _paid_at_exit(self, client):
+        """A host process still holding e's proxy tokens when e exits: the exit refunds them as it does a sandbox's."""
+        self.loss[client.unit] = self.loss.get(client.unit, 0) + client.held - client.paid
+        client.paid = client.held
+        self.drawn["host holder at its element's exit"] += bool(client.held)
 
     def reap_sandbox(self, key):
         """The shim reaps it: its admission token home, its pid and namespace free, then its `.done` marker."""
@@ -1669,6 +1759,8 @@ class Harness:
         if self.solo:
             events.append((self._spawn_random, None))
         for client in self.clients:
+            if client.hosted:
+                continue  # `_host_step`'s, on the second stream
             if self.torn is not None and self.torn[2] is client:
                 events.append((self._complete_torn,))  # its write returns before it does anything else
             elif client.alive:
@@ -1692,7 +1784,7 @@ class Harness:
         return True
 
     def _spawn_random(self, element):
-        live = [c for c in self.clients if c.alive and c.sandbox == element]
+        live = [c for c in self.clients if c.alive and c.sandbox == element and not c.hosted]
         if len(live) < 2:
             rng = self.rng
             self.spawn(element, tagged=rng.random() > 0.25, nspid=rng.random() > 0.1)
@@ -1708,6 +1800,104 @@ class Harness:
         if client.state == "acquired":
             return (self.release, client, refuse, torn) if rng.random() < 0.5 else (self.finish_client, client, mint)
         return (self.give_back, client, rng.random() < 0.02, mint)
+
+    # -- the host's clients on a proxy or a FIFO of their own (UX-1828): every draw is the second stream's ----------
+
+    def _foreign_fifo(self):
+        """A make's own FIFO, three tokens in it: no pool's, its holders' rows name it."""
+        path = str(self.tmp / f"make-own-{len(self.foreign_fds)}")
+        os.mkfifo(path)
+        fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        os.write(fd, b"+++")
+        self.foreign_fds.append(fd)
+        return fd
+
+    def drop_foreign(self):
+        while self.foreign_fds:
+            os.close(self.foreign_fds.pop())
+
+    def _host_step(self):
+        """With `HOST_P`, one move of a host client: a new one on a running element's proxy or a FIFO of its own, a
+        take, a row, a give-back, a kill, a reap - none of it a draw `step`'s stream makes."""
+        rng = self.via_rng
+        if rng.random() >= HOST_P:
+            return
+        mine = [c for c in self.clients if c.hosted]
+        live = [c for c in mine if c.alive]
+        events = []
+        running = [e for e, b in self.sandboxes.items() if b.state == "running" and not b.twin and e in self.proxies]
+        if len(live) < 4:  # a process holds up to four; a new one only while fewer than two live
+            events.append((self._spawn_host, running, len(live) < 2))
+        for client in live:
+            events.append(self._host_move(client))
+            if rng.random() < 0.15:
+                events.append((self.kill, client))
+        events += [
+            (self.reap, c) for c in mine if c.zombie and not c.alive and c.family[0] is c and rng.random() < REAP_P
+        ]
+        if not events:
+            return
+        call, *args = rng.choice(events)
+        call(*args)
+        self.seq += 1
+        self.check()
+
+    def _spawn_host(self, running, fresh):
+        rng = self.via_rng
+        if self.solo:  # no proxy to draw on: a host process on the vault, that the stop may meet alive
+            if fresh:
+                self.spawn(None, tagged=rng.random() < TAGGED_P, hosted=True)
+                self.drawn["host client on the vault, solo"] += 1
+            return
+        owners = [c for c in self.clients if c.hosted and c.alive and c.pooled and c.family[0] is c]
+        if owners and (
+            not fresh or rng.random() < SIBLING_P
+        ):  # a process already holding one takes a second, elsewhere
+            parent = rng.choice(owners)
+            via = None if rng.random() < 0.5 or not running else rng.choice(running)
+            self.spawn(None, tagged=rng.random() < TAGGED_P, via=via, hosted=via is None, parent=parent)
+            self.drawn["a second hold of one host process"] += 1
+            return
+        if not fresh:
+            return
+        foreign = not running or rng.random() < FOREIGN_P
+        vault = not foreign and rng.random() < VAULT_P
+        via = None if foreign or vault else rng.choice(running)
+        before = {c.pid: c.fifo for c in self.clients if c.sandbox is None}
+        client = self.spawn(None, tagged=rng.random() < TAGGED_P, via=via, foreign=foreign, hosted=vault)
+        kind = "a foreign fifo" if foreign else "the vault" if vault else "a proxy"
+        self.drawn[f"host client on {kind}"] += 1
+        if client.pid in before and before[client.pid] != client.fifo:
+            self.drawn["a reused host pid on another fifo"] += 1
+        if via is not None and rng.random() < STALE_P:
+            others = [e for e in self.elements if e != via]
+            self.pid_map[client.pid] = rng.choice(others)
+            self.drawn["a stale host pid mapped to another element"] += 1
+
+    def _host_move(self, client):
+        rng = self.via_rng
+        refuse, torn = rng.random() < FAULT_P, rng.random() < TORN_P
+        box = self.sandboxes.get(client.unit[1]) if client.unit[0] == "E" else None
+        if client.state == "new":
+            if box is not None and box.state != "running":
+                return (self.kill, client)  # a tenure over: nothing it takes is in a proxy this exit has not paid
+            return (self.take, client, rng.randint(1, 3))
+        if client.state == "took":
+            return (self.acquire, client, refuse, torn)
+        mint = client.fifo in self.proxy_of and rng.random() < 0.4
+        if client.state == "acquired":
+            move = (self.release, client, refuse, torn) if rng.random() < 0.5 else (self.finish_client, client, mint)
+        else:
+            move = (self.give_back, client, rng.random() < 0.02, mint)
+        if move[0] in (self.release, self.finish_client) and any(
+            other.alive and other.acquired == 1 and not other.released and other.row_no > client.row_no
+            for other in client.family
+        ):
+            return (self.kill, client)  # a release closes the newest hold (UX-1583): a process nests its holds
+        if client.paid and move[0] != self.release and "UX-2083" in self.kept_out:
+            self.drawn["a paid host holder dies, kept out by UX-2083"] += 1
+            return (self.kill, client)  # its honest give-back after the exit reads as a mint (UX-2083)
+        return move
 
     def finish_client(self, client, mint=False):
         """`bga_release` whole: the release row, then the bytes back, nothing between them."""
@@ -1727,9 +1917,23 @@ class Harness:
                 box.unwithdrawn += box.state != "fallback"  # killed with its request open: no withdraw row
                 box.state = "gave up"
         for client in self.clients:
-            if client.alive:
+            if client.alive and not self._survives(client):
                 self._die(client)
         self.check()
+
+    def _survives(self, client):
+        """UX-1828: a solo walk's stop meets a host holder still alive, its acquire row open."""
+        if not (self.solo and self.hosts):
+            return False
+        survives = self.via_rng.random() < SURVIVE_P
+        if survives and client.state in ("new", "took"):
+            if client.state == "new":
+                self.take(client, self.via_rng.randint(1, 3))
+            if client.alive:
+                self.acquire(client)
+        survives = survives and client.alive and client.state == "acquired" and client.acquired == 1
+        self.drawn["live holder at stop"] += survives
+        return survives
 
     # -- shutdown -------------------------------------------------------------------------------
 
@@ -1905,6 +2109,8 @@ def walk(tmp_path, monkeypatch, seed, steps=300):
             os.close(fd)
         exc.harness = harness
         raise
+    finally:
+        harness.drop_foreign()
     return harness
 
 

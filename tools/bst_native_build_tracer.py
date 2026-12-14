@@ -128,6 +128,7 @@ from .jobserver import (
     cached_log_ranking,
     capped_width,
     fit_proxies_under_fd_limit,
+    fit_target,
     follow_sandbox_roots,
     iter_jsonl_rows,
     jobserver_auth_style,
@@ -147,6 +148,7 @@ from .jobserver import (
     report_block,
     sandbox_children,
     sandbox_tree,
+    subpool_fd,
     summarize_jobserver_ledger,
     summarize_jobserver_tokens_by_element,
     teardown_signals,
@@ -154,18 +156,20 @@ from .jobserver import (
 )
 
 #: UX-901: re-exported so the tracer stays the boundary's one importer: tests resolve `tracer.<name>`,
-#: and `tools/jobserver_preflight.py` reads `SPARE_FDS` and `kind_job_env` here.
+#: and `tools/jobserver_preflight.py` reads `SPARE_FDS`, `fit_target`, `kind_job_env` and `subpool_fd` here.
 __all__ = [
     "JOBSERVER_SERIES_CAP",
     "SPARE_FDS",
     "cached_log_ranking",
+    "fit_target",
     "kind_job_env",
     "parse_cached_build_seconds",
     "summarize_jobserver_ledger",
+    "subpool_fd",
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
-from .native_trace import pool_escapes, source_subtree
+from .native_trace import pool_escapes, recc_cost, source_subtree
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -260,7 +264,8 @@ def compile_token(build_dir: str) -> str:
 
 
 def compile_jsgate(build_dir: str) -> str:
-    """UX-1854: the gate a minted make's pool is fed through, a preload built like the hook; not loaded until UX-1856."""
+    """UX-1854: the gate a minted make's pool is fed through, a preload built like the hook; UX-1856: the shim loads it
+    when the bind holds it."""
     jsgate_so = os.path.join(build_dir, "jsgate.so")
     prebuilt = native_prebuilt.find("jsgate.so")
     if prebuilt is not None:
@@ -412,12 +417,15 @@ def _sigterm_is_an_interrupt(run):
 
 @contextlib.contextmanager
 def _naming(target: str):
-    """An OSError out of a teardown write names the file it was writing: a kernel ENOSPC carries no filename."""
+    """A teardown error names the file it was writing: an OSError in `filename` (ENOSPC carries none), any other in a note."""
     try:
         yield
     except OSError as error:
         if error.filename is None:
             error.filename = target
+        raise
+    except Exception as error:  # UX-1978: any other teardown error names its file too
+        getattr(error, "add_note", len)(f"while writing {target}")  # 3.11+ always has it; pyright reads 3.9
         raise
 
 
@@ -1845,6 +1853,16 @@ def _copy_regular(source: str, target: str) -> bool:
     return True
 
 
+def _copy_invocation_log(bind_dir: str, captured: str, target: Optional[str]) -> None:
+    """The shim's invocation rows out of the bind, and recc's statsd sidecar beside them (UX-1808)."""
+    if target is None:
+        return
+    if os.path.exists(captured):
+        _copy_regular(captured, target)
+    with contextlib.suppress(Exception):  # UX-1984: any error costs the metrics half, never a later copy-out
+        recc_cost.write_sidecar(bind_dir, target, regular_file)
+
+
 def read_pid_to_element(raw_log_path: str) -> dict:
     """UX-847: pid -> element, from the same raw log `load_and_summarize`
     already folds - `stream_records`' own `pid`/`element` fields
@@ -1913,11 +1931,36 @@ def read_jobserver_tool_pids(raw_log_path: str) -> tuple:
     return tool_pids, ends
 
 
-def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None) -> Optional[dict]:
+def _copy_gate_state(captured: str, path: Optional[str]) -> None:
+    """UX-1859: the shim's one line out of the bind, when a sandbox wrote it."""
+    if path is not None and os.path.exists(captured):
+        with _naming(path):
+            _copy_regular(captured, path)
+
+
+#: The most of the shim's one line read back: a sandbox may replace the file with anything.
+GATE_STATE_MAX = 256
+
+
+def read_gate_state(path: Optional[str]) -> str:
+    """UX-1859: the shim's one line (`staged`, or why not), `unrecorded` when no sandbox wrote one."""
+    try:
+        with open(path or os.devnull, encoding="utf-8", errors="replace") as handle:
+            return handle.readline(GATE_STATE_MAX).strip() or "unrecorded"
+    except OSError:
+        return "unrecorded"
+
+
+def read_jobserver_escapes(
+    raw_log_path: str, ledger_path: Optional[str] = None, ceiling: Optional[int] = None, gate=None, notes=None
+) -> Optional[dict]:
     """UX-1542: `{element: [escape, ...]}` (`pool_escapes`), or None when no START carried `jsauth=`.
 
-    UX-1543: a relay's pipe, named by its ledger rows, is inside the pool."""
-    fold = pool_escapes.Fold(pool_escapes.relay_subpools(iter_jsonl_rows(ledger_path)), pool_escapes.SLACK)
+    UX-1543, UX-1856: a relay's pipe, named by its ledger rows, is inside the pool below the image they name.
+    UX-1859: `ceiling` is the injected N, `gate` the shim's state; `notes`, when given, takes `Fold.notes()`."""
+    fold = pool_escapes.Fold(
+        pool_escapes.relay_bindings(iter_jsonl_rows(ledger_path)), pool_escapes.SLACK, ceiling, gate
+    )
     try:
         with _open_maybe_gzipped(raw_log_path) as handle:
             for line in handle:
@@ -1938,13 +1981,27 @@ def read_jobserver_escapes(raw_log_path: str, ledger_path: Optional[str] = None)
                 except (KeyError, ValueError):
                     continue
                 if event == "START":
-                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing))
+                    start = _start_word(fields).get("start")
+                    fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing, start), inv=invocation)
                 else:
                     cpu = rusage["utime"] + rusage["stime"] if {"utime", "stime"} <= rusage.keys() else None
                     fold.end(sandbox, pid, ts, None if cpu is None else int(round(cpu * 1e6)))
     except OSError:
         return None
+    if notes is not None:
+        notes.update(fold.notes())
     return fold.escapes() if fold.authed else None
+
+
+def report_escapes(report: dict, jobserver, raw_log_path: str, ledger_path, gate_state_path) -> None:
+    """UX-1859: `jobserver_escapes`, and `jobserver_gate` (the ceiling, the gate's state, the residue read) beside it:
+    null both where no `jsauth=` was read."""
+    notes: dict = {}
+    escapes = None
+    if jobserver:
+        escapes = read_jobserver_escapes(raw_log_path, ledger_path, jobserver, read_gate_state(gate_state_path), notes)
+    report["jobserver_escapes"] = escapes
+    report["jobserver_gate"] = notes if escapes is not None else None
 
 
 _SURROGATE = re.compile("[\udc80-\udcff]")
@@ -2861,6 +2918,7 @@ def run_traced_build(
     trace_spine=False,
     diagnostics_path: Optional[str] = None,
     no_inject: bool = False,
+    recc_metrics: str = "off",
     inhibit: bool = False,
     host_samples_path: Optional[str] = None,
     cpu_samples_path: Optional[str] = None,
@@ -2871,6 +2929,7 @@ def run_traced_build(
     jobserver_capacity: Optional[int] = None,
     jobserver_ledger_path: Optional[str] = None,
     jobserver_status_path: Optional[str] = None,
+    jsgate_state_path: Optional[str] = None,
     project_max_jobs: Optional[int] = None,
     jobserver_decisions_path: Optional[str] = None,
     element_kinds: Optional[dict] = None,
@@ -3017,7 +3076,8 @@ def run_traced_build(
         env["BST_TRACE_REAL_BWRAP"] = real_bwrap
         env["BST_TRACE_BIND_SRC"] = bind_dir
         env["BST_TRACE_BIND_DST"] = "/tmp/.bst-native-trace"
-        env["BST_TRACE_PRELOAD_SO"] = "/tmp/.bst-native-trace/hook.so"
+        neutral = native_prebuilt.find("hook.so") is not None  # UX-2018: only a neutral stamp is ever found
+        env["BST_TRACE_PRELOAD_SO"] = native_prebuilt.preload("/tmp/.bst-native-trace/hook.so", neutral)
         env["BST_TRACE_LOG_DST"] = "/tmp/.bst-native-trace/trace.log"
         if spine_policy:
             # The path *inside* the sandbox, where the bind lands - the
@@ -3101,6 +3161,7 @@ def run_traced_build(
             env["BST_TRACE_NO_INJECT"] = "1"
         else:
             env.pop("BST_TRACE_NO_INJECT", None)
+        recc_cost.set_redirect(env, recc_metrics)  # UX-1808
 
         # UX-1511: the pool - vault, workers, proxies and their fds - is `Pool`'s from open to last close.
         jobserver_fifo: Optional[str] = None
@@ -3154,6 +3215,11 @@ def run_traced_build(
             # capped at this pool's own ceiling (its widest possible
             # ask, whatever the dynamic pool does to it afterwards).
             compile_token(bind_dir)  # UX-1512: the wrappers exec it from the bind, as `BGA_TOKEN`
+            jsgate = env.pop("BST_TRACE_JSGATE", None)  # UX-1856: the tracer's own switch; bst never sees it
+            if jsgate not in (None, "off"):
+                raise TraceError(f"BST_TRACE_JSGATE={jsgate!r}: unset builds the gate, `off` skips it")
+            if jsgate is None:
+                compile_jsgate(bind_dir)
             env["BST_TRACE_WRAPPER_DIR"] = JOBSERVER_WRAPPERS_DIR
             env["BST_TRACE_WRAPPER_CAP"] = str(jobserver)
             # UX-1543: a controller writes the gate; with none (`fixed`) no gate is named and a relay borrows on idle alone.
@@ -3240,6 +3306,7 @@ def run_traced_build(
                 ledger_path=captured_jobserver_ledger,
                 controller_paths={
                     "seed": jobserver_seed,
+                    "cpu_budget": None if jobserver_capacity else cpu_budget,  # UX-1936/1937: re-read on a move
                     "gate": os.path.join(bind_dir, "jobserver_memory_gate"),  # UX-1543: what an adaptive relay reads
                     "gate_rss": {
                         "trace_log": os.path.join(bind_dir, "trace.log"),
@@ -3274,6 +3341,7 @@ def run_traced_build(
             env.pop("BST_TRACE_WRAPPER_DIR", None)
             env.pop("BST_TRACE_WRAPPER_CAP", None)
             env.pop("BST_TRACE_JOBSERVER_GATE", None)
+            env.pop("BST_TRACE_JSGATE", None)
             env.pop("BST_TRACE_LTO_CAP", None)
             env.pop("BST_TRACE_WRAPPER_DIR_OVERRIDE", None)
             env.pop("BST_TRACE_WRAPPER_MODE", None)
@@ -3329,12 +3397,13 @@ def run_traced_build(
                         shutil.copytree(
                             captured_stderr, target, symlinks=True, copy_function=_copy_regular, dirs_exist_ok=True
                         )
-            if invocation_log_path is not None and os.path.exists(captured_invocations):
+            if invocation_log_path is not None:
                 with _naming(invocation_log_path):
-                    _copy_regular(captured_invocations, invocation_log_path)
+                    _copy_invocation_log(bind_dir, captured_invocations, invocation_log_path)
             if jobserver_ledger_path is not None and os.path.exists(captured_jobserver_ledger):
                 with _naming(jobserver_ledger_path):
                     _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
+            _copy_gate_state(os.path.join(bind_dir, "jsgate_state"), jsgate_state_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
                 # UX-916: enriched on the way out, not copied - the probe
                 # cache this reads dies with the FIFO.
@@ -3844,6 +3913,10 @@ def _parse_event_head(line: str):
             framing = value
             remaining = candidate
             continue
+        if key == "start":  # UX-1864: the process's start time, the identity a reused pid does not share
+            fields["start"] = value
+            remaining = candidate
+            continue
         if key not in _RUSAGE_KEYS and key not in _RUSAGE_INT_KEYS:
             break
         try:
@@ -3856,8 +3929,8 @@ def _parse_event_head(line: str):
     return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth, framing
 
 
-#: The head's word-valued keys: the spine's `src`/`exit`, UX-1542's `jsauth`, UX-1554's `argv`.
-_HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv"})
+#: The head's word-valued keys: the spine's `src`/`exit`, UX-1542's `jsauth`, UX-1554's `argv`, UX-1864's `start`.
+_HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv", "start"})
 
 
 def _parse_event_head_fast(line: str):
@@ -3885,7 +3958,7 @@ def _parse_event_head_fast(line: str):
         invocation = None if raw == "none" else raw
         at += 1
     rusage: dict[str, float] = {}
-    named: dict[str, str] = {}
+    named = fields  # UX-1864: `start` stays in `fields`; the other words are popped
     for token in tokens[at:]:
         key, _, value = token.partition("=")
         if key in _HEAD_WORDS:
@@ -3897,8 +3970,15 @@ def _parse_event_head_fast(line: str):
                 return None
         else:
             return None
-    source, exit_status = named.get("src", "hook"), named.get("exit")
-    return event, fields, element, invocation, rusage, source, exit_status, cmd, named.get("jsauth"), named.get("argv")
+    source, exit_status = named.pop("src", "hook"), named.pop("exit", None)
+    jsauth, framing = named.pop("jsauth", None), named.pop("argv", None)
+    return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth, framing
+
+
+def _start_word(fields: dict) -> dict:
+    """UX-1864: `{"start": N}` off the head, or nothing when absent or malformed - unknown, never 0."""
+    start = fields.get("start", "")
+    return {"start": int(start)} if start.isascii() and start.isdigit() else {}
 
 
 def _spaced_words(cmd: str, framing) -> Optional[list]:
@@ -3969,6 +4049,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
                 # UX-1573: its input path may be the part cut.
                 **({"argv_cut": True} if framing == "cut" else {}),
                 **({"argv_words": argv_words} if argv_words else {}),
+                **_start_word(fields),
             }
         except (KeyError, ValueError):
             continue
@@ -4017,6 +4098,9 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
 
 #: UX-1658: `bga-token`'s END for a child it reaped, which wrote none itself (`_exit`, a signal).
 _REAP_SRC = "reap"
+#: UX-1861: `bga-token`'s END for its own pid, the wrapper whose START exec'd into it.
+_SELF_SRC = "self"
+_CLOSER_SRCS = (_REAP_SRC, _SELF_SRC)
 
 
 def _end_fields(record: dict, ev: dict) -> None:
@@ -4027,8 +4111,27 @@ def _end_fields(record: dict, ev: dict) -> None:
     # UX-106: the spine and a reaper have a status; the hook's destructor runs before one exists, and not at all when killed.
     if "exit_status" in ev:
         record["exit_status"] = ev["exit_status"]
-    if ev.get("src") == _REAP_SRC:
-        record["end_source"] = _REAP_SRC
+    if ev.get("src") in _CLOSER_SRCS:
+        record["end_source"] = ev["src"]
+
+
+def _closes(start_ev: dict, end_ev: dict) -> bool:
+    """UX-1864: whether `end_ev` ends the process `start_ev` began - one start when both carry one, else a closer's ppid."""
+    began, ended = start_ev.get("start"), end_ev.get("start")
+    if began is not None and ended is not None:
+        if began != ended:
+            return False
+        if end_ev.get("src") == _SELF_SRC:
+            return True  # UX-1861: a reparented token keeps its start, not its ppid
+    return end_ev.get("src") not in _CLOSER_SRCS or start_ev.get("ppid") == end_ev.get("ppid")
+
+
+def _splits(open_ev: dict, start_ev: dict) -> bool:
+    """UX-1864: a START another process's - its start differs, or, unknown on either side, its ppid (UX-133)."""
+    began, now = open_ev.get("start"), start_ev.get("start")
+    if began is not None and now is not None:
+        return began != now  # a parent's death between execs changes the ppid, never the start
+    return open_ev.get("ppid") != start_ev.get("ppid")
 
 
 def _pair_key(ev: dict) -> tuple[str, int, str]:
@@ -4065,17 +4168,18 @@ def count_unmatched_ends(events: list[dict]) -> dict[str, int]:
     Returns `{"fork_only": N, "unmatched": M}` - the first countable, the
     second an honest "we have an exit and no beginning for it".
     """
-    open_now: dict = {}  # key -> the ppid of its last START
+    open_now: dict = {}  # key -> its last START
     counts = {"fork_only": 0, "unmatched": 0}
     for ev in sorted(events, key=lambda e: e["ts"]):
         key = _pair_key(ev)
         if ev["event"] == "START":
-            open_now[key] = ev.get("ppid")
+            open_now[key] = ev
         elif ev["event"] == "END":
-            if ev.get("src") == _REAP_SRC:
-                if open_now.get(key[:2] + ("hook",), object()) == ev.get("ppid"):
-                    del open_now[key[:2] + ("hook",)]  # UX-1658: closes its own child's START, never unmatched
-            elif key in open_now:
+            if ev.get("src") in _CLOSER_SRCS:
+                hooked = key[:2] + ("hook",)
+                if hooked in open_now and _closes(open_now[hooked], ev):
+                    del open_now[hooked]  # UX-1658: closes its own child's START, never unmatched
+            elif key in open_now and _closes(open_now[key], ev):
                 del open_now[key]
             elif ev.get("src") == "spine":
                 counts["fork_only"] += 1
@@ -4432,36 +4536,67 @@ CGROUP_ROOT = "/sys/fs/cgroup"
 SELF_CGROUP = "/proc/self/cgroup"
 
 
-def _read_quota(directory: str, files: tuple[str, ...]) -> Optional[int]:
-    """Whole CPUs one cgroup's quota allows, `None` when it sets none."""
+def _quota_cores(directory: str, files: tuple[str, ...]) -> Optional[float]:
+    """The CPUs one cgroup's quota allows, unrounded; `None` when it sets none."""
     words: list[str] = []
     try:
         for name in files:
             with open(os.path.join(directory, name)) as handle:
                 words += handle.read().split()[: 3 - len(files)]
         quota, period = words[0], words[1]
-        return None if quota in ("max", "-1") else max(1, int(quota) // int(period))
-    except (OSError, ValueError, IndexError):
+        return None if quota in ("max", "-1") else int(quota) / int(period)
+    except (OSError, ValueError, IndexError, ZeroDivisionError):
         return None
 
 
-def _cgroup_cpu_quotas(cgroup_root: str, self_cgroup: str) -> list[int]:
-    """Each quota on this process's cgroup path, leaf to the visible root (v2 `cpu.max`, v1 `cfs_*`)."""
+def _read_quota(directory: str, files: tuple[str, ...]) -> Optional[int]:
+    """Whole CPUs one cgroup's quota allows, `None` when it sets none."""
+    cores = _quota_cores(directory, files)
+    return None if cores is None else max(1, int(cores))
+
+
+def _cgroup_cpu_dirs(cgroup_root: str, self_cgroup: str) -> list[tuple[str, tuple[str, ...], str]]:
+    """Each cpu cgroup directory on this process's path, leaf to the visible root, with its quota files and usage file."""
     try:
         with open(self_cgroup, encoding="utf-8") as handle:
             entries = [line.split(":", 2) for line in handle.read().splitlines() if line.count(":") >= 2]
     except OSError:
         return []
-    quotas = []
+    found = []
     for _hier, controllers, path in entries:
         if controllers and "cpu" not in controllers.split(","):
             continue
         base = os.path.join(cgroup_root, controllers) if controllers else cgroup_root
         files = ("cpu.cfs_quota_us", "cpu.cfs_period_us") if controllers else ("cpu.max",)
+        usage = "cpuacct.usage" if controllers else "cpu.stat"  # v1 needs cpuacct co-mounted with cpu
         names = path.strip("/").split("/") if path.strip("/") else []
-        ancestors = [os.path.join(base, *names[:depth]) for depth in range(len(names), -1, -1)]
-        quotas += [q for q in (_read_quota(directory, files) for directory in ancestors) if q is not None]
-    return quotas
+        found += [(os.path.join(base, *names[:depth]), files, usage) for depth in range(len(names), -1, -1)]
+    return found
+
+
+def _cgroup_cpu_quotas(cgroup_root: str, self_cgroup: str) -> list[int]:
+    """Each quota on this process's cgroup path, leaf to the visible root (v2 `cpu.max`, v1 `cfs_*`)."""
+    quotas = (_read_quota(directory, files) for directory, files, _ in _cgroup_cpu_dirs(cgroup_root, self_cgroup))
+    return [q for q in quotas if q is not None]
+
+
+def cpu_budget(
+    cgroup_root: Optional[str] = None, self_cgroup: Optional[str] = None
+) -> tuple[int, Optional[str], Optional[float]]:
+    """UX-1936: `usable_cpus()`, plus the usage file and exact quota of the cgroup whose quota binds below the affinity."""
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    limits = []
+    for directory, files, usage in _cgroup_cpu_dirs(cgroup_root or CGROUP_ROOT, self_cgroup or SELF_CGROUP):
+        cores = _quota_cores(directory, files)
+        if cores is not None:
+            limits.append((cores, os.path.join(directory, usage)))
+    if not limits or min(limits)[0] >= cpus:  # the exact quota binds, even under one CPU
+        return max(1, cpus), None, None
+    cores, usage = min(limits)
+    return max(1, int(cores)), (usage if os.path.isfile(usage) else None), cores
 
 
 def usable_cpus(cgroup_root: Optional[str] = None, self_cgroup: Optional[str] = None) -> int:
@@ -4705,18 +4840,18 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
             # that separates those two populations would be picked to fit
             # this corpus, which is the kind of threshold this codebase
             # does not add.
-            if pending and pending[-1].get("ppid") != ev.get("ppid"):
+            if pending and _splits(pending[-1], ev):
                 if positions is not None:
                     positions.append(ev["_at"])
                 yield _open_record(pending[0], pending[-1], len(pending), "end-lost-pid-reused", bound_ts=ev["ts"])
                 pending.clear()
             pending.append(ev)
         elif ev["event"] == "END":
-            reaped = ev.get("src") == _REAP_SRC
+            reaped = ev.get("src") in _CLOSER_SRCS
             pending = open_by_key.get(key[:2] + ("hook",) if reaped else key)
-            if reaped and not (pending and pending[-1].get("ppid") == ev.get("ppid")):
-                continue  # UX-1658: its own END came first, or the pid is another's (its parent is not this reaper)
-            if not pending:
+            if reaped and not (pending and _closes(pending[-1], ev)):
+                continue  # UX-1658/1861: closed already, or another process's: dropped uncounted
+            if not pending or not _closes(pending[-1], ev):
                 # UX-123: an exit for a pid that never exec'd - a
                 # fork-without-exec child, whose recorded cmdline is its
                 # parent's. Dropped here and counted as it passes, so the
@@ -8762,7 +8897,7 @@ class _ProcessOutcomes:
 
     def add(self, record):
         status = record.get("exit_status")
-        if status is None or record.get("end_source") == _REAP_SRC:  # UX-1863: the block is the spine's read
+        if status is None or record.get("end_source") in _CLOSER_SRCS:  # UX-1863, UX-1861: not the spine's read
             self.unknown += 1
             return
         if str(status).startswith("signal:"):
@@ -9624,6 +9759,7 @@ class Plane2Fold:
         self.outcomes = _ProcessOutcomes(clock)
         self.binary_cost = _BinaryCost(clock)
         self.subtrees = source_subtree.SubtreeCost()
+        self.recc = recc_cost.ReccCost()
         self.blocked: Any = _BlockedTime(self.configure)  # a `_BlockedTotals` once `partial` ran
         self.parallelism = _PerElementParallelism(cpu_windows, clock, self.configure)
         self.redundancy = _RedundantOperations(clock)
@@ -9665,6 +9801,7 @@ class Plane2Fold:
         self.outcomes.add(record)
         self.binary_cost.add(record, facts)
         self.subtrees.add(record, facts.cost_binary)
+        self.recc.add(record)
         self.blocked.add(record, facts)
         self.parallelism.add(record, facts)
         self.redundancy.add(record, facts)
@@ -9675,7 +9812,7 @@ class Plane2Fold:
     #: UX-1439: the accumulators that note a record index beside each key they meet first; all but `coverage`
     #: publish in that order, and it breaks a tie with it. The rest merge by sums and extremes alone.
     _KEYED = ("cpu_time", "configure", "outcomes", "binary_cost", "parallelism", "redundancy", "opens_coverage")
-    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees")
+    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees", "recc")
 
     def partial(self, key_of: Optional[Callable[[int], int]] = None) -> "Plane2Fold":
         """UX-1439: this fold as a sandbox shard hands it back.
@@ -9807,6 +9944,8 @@ def _summarize_folded(
         "binary_cost": fold.binary_cost.finish(blocked=fold.blocked.finish(), unparented=fold.blocked.unparented),
         # UX-1573: each element's compiler-proper CPU by source subtree, beside the binaries it sums.
         "compile_cost_by_subtree": fold.subtrees.finish(),
+        # UX-1808: what recc did per element, from the tree and from its own statsd file.
+        **fold.recc.report_keys(),
         # UX-32: per-element achieved parallelism - the question this
         # plane exists to answer. See compute_per_element_parallelism.
         "per_element_parallelism": fold.parallelism.finish(),
@@ -10108,6 +10247,7 @@ def _summarize_records(
         del records
         fold = Plane2Fold.merge(partials, cpu_windows)
         del partials
+        fold.recc.attach(sandboxes, recc_cost.read_sidecar(invocation_log_path), resolved)  # UX-1808
         if correlation is not None:
             correlation["relabelled_processes"] = fold.relabelled
         report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)
@@ -11719,6 +11859,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         help='UX-146: install the shim but pass BuildStream\'s bwrap argv through untouched.',
     )
     run_parser.add_argument(
+        "--recc-metrics",
+        choices=("off", "redirect"),
+        default="off",
+        help="UX-1808: read recc's metrics (moves its file).",
+    )
+    run_parser.add_argument(
         "--inhibit",
         action="store_true",
         help="UX-185: stop the machine sleeping while the build runs, via "
@@ -11956,6 +12102,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             if args.jobserver
             else None
         )
+        # UX-1859: the shim's one-line gate state, copied out beside the decisions
+        jsgate_state_path = (
+            os.path.join(os.path.dirname(jobserver_decisions_path), "jsgate_state")
+            if jobserver_decisions_path
+            else None
+        )
         # UX-849: the broker's own grants/drains counts, read back after
         # `run_traced_build` returns - it never leaves the function any
         # other way, the same shape `jobserver_status_path` already uses
@@ -11982,6 +12134,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 trace_spine=_spine_policy(args.trace_spine),
                 diagnostics_path=diagnostics_path,
                 no_inject=args.no_inject,
+                recc_metrics=args.recc_metrics,
                 inhibit=args.inhibit,
                 host_samples_path=getattr(args, "host_samples", None),
                 cpu_samples_path=cpu_samples_path,
@@ -11992,6 +12145,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 jobserver_capacity=args.jobserver_capacity,
                 jobserver_ledger_path=jobserver_ledger_path,
                 jobserver_status_path=jobserver_status_path,
+                jsgate_state_path=jsgate_state_path,
                 project_max_jobs=project_max_jobs,
                 jobserver_decisions_path=jobserver_decisions_path,
                 element_kinds=element_kinds,
@@ -12150,9 +12304,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # `jobserver*` key - stays here rather than in `report_block`.
                 report["project_max_jobs"] = project_max_jobs
                 report["jobserver_seed_bound"] = jobserver_seed_bound
-                report["jobserver_escapes"] = (
-                    read_jobserver_escapes(raw_log_path, jobserver_ledger_path) if args.jobserver else None
-                )
+                report_escapes(report, args.jobserver, raw_log_path, jobserver_ledger_path, jsgate_state_path)
                 with open(args.output, "w", encoding="utf-8") as f:
                     json.dump(report, f, indent=2)
                 # UX-296: and the two capacity scalars the store's aggregate

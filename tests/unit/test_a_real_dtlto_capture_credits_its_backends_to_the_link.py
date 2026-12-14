@@ -5,7 +5,8 @@ holds: lld leaves by `_exit` and `bga-token` is static, so neither writes a hook
 a backend whose distributor has no record is walked from the link its output names. On the recorded 12-module
 capture (`tests/fixtures/dtlto_link/`, lld and clang 22.1.8, make -j4) the link is the serial owner and peak work
 concurrency is the backend width 4, not 5; the pin arm's link is one work process; a direct `ld.lld` with no
-wrapper has no reaper and stays open. Live: `bga-token run` closes a child that `_exit`s or is killed.
+wrapper has no reaper and stays open; a wrapper that execs `bga-token` is closed by its `src=self` END
+(UX-1861). Live: `bga-token run` closes a child that `_exit`s or is killed.
 """
 
 import json
@@ -46,6 +47,10 @@ def _links(records):
     return [r for r in records if r["cmd"].split()[0].endswith("/ld.lld") and "-shared" in r["cmd"]]
 
 
+def _wrappers(records):
+    return [r for r in records if r["cmd"].startswith("sh ") and r["cmd"].split()[1].endswith("/ld.lld")]
+
+
 def _owners(row):
     return [owner["signature"] for owner in row["serial_owners"]]
 
@@ -55,6 +60,7 @@ def test_the_dtlto_link_closes_and_its_peak_is_the_backend_width_not_one_more():
     (link,) = _links(records)
     assert (link["open"], link.get("end_source"), link.get("exit_status")) == (False, "reap", "0")
     assert row["peak_work_concurrency"] == WIDTH
+    assert [(w["open"], w.get("end_source")) for w in _wrappers(records)] == [(False, "self")]
 
 
 def test_the_dtlto_link_is_the_serial_owner_not_its_backends():
@@ -68,6 +74,7 @@ def test_the_pin_arms_link_closes_and_is_one_work_process():
     records, row = _arm("pin")
     (link,) = _links(records)
     assert (link["open"], link.get("end_source")) == (False, "reap")
+    assert [(w["open"], w.get("end_source")) for w in _wrappers(records)] == [(False, "self")]
     assert (row["work_process_count"], row["peak_work_concurrency"]) == (1, 1)
 
 

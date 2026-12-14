@@ -156,6 +156,8 @@ FINDING_READERS = {
     "host-saturated": "capacity-operator",
     # UX-1542: a make that left the pool makes the pool's own readings untrustworthy.
     "pool-escape": "ci-gatekeeper",
+    # UX-1813: a compile that left for casd's execution pool is capacity no jobserver governs.
+    "recc-compiled-elsewhere": "capacity-operator",
     # UX-680: R4, the task's own; R5's section needs Plane 2 and half (a) fires without it.
     "remote-execution-whatif": "ci-gatekeeper",
 }
@@ -2649,6 +2651,7 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
     out.extend(_host_saturated_finding(result, _plane2_view(report)))
     out.extend(_width_unused_finding(result, _plane2_view(report)))
     out.extend(_pool_escape_finding(report))
+    out.extend(_recc_compiled_elsewhere_finding(report))
     phase = report.get('configure_phase') or {}
     if phase.get('available') and (phase.get('configure_share') or 0) >= PLANE2_CONFIGURE_SHARE:
         out.append(
@@ -2724,7 +2727,22 @@ def _host_saturated_finding(result: AnalysisResult, plane2: dict) -> list[dict]:
     ]
 
 
+def _sandbox_line(element: str, row: dict) -> str:
+    """UX-1859: an element-scope row: the sandbox's job slots against the ceiling, the makes alive then, none blamed."""
+    slots, ceiling = row['slots'], row['ceiling']
+    who = ", ".join(f"`{c['cmd'][:40]}` (pid {c['pid']})" for c in row.get('candidates') or []) or "none recorded"
+    total = row.get('total_slots') or slots
+    ran = f"{slots}" if total == slots else f"{total} job slots, {slots} in no named make"
+    ran += " job slots" if total == slots else ""
+    return (
+        f"    {element}: its sandbox ran {ran}, {slots - ceiling} over the ceiling {ceiling}; "
+        f"makes alive then, none blamed: {who}"
+    )
+
+
 def _escape_line(element: str, row: dict) -> str:
+    if _escape_kind(row) == 'sandbox':
+        return _sandbox_line(element, row)
     width = f"width {row['width']}" if row.get('width') else "width unknown"
     width += {"cut": ", argv cut at 8 KB", "unread": ", argv unread", "unframed": ", argv read space-split"}.get(
         str(row.get('argv')), ""
@@ -2766,11 +2784,14 @@ _ESCAPE_WHOLE = {
     'other': "to a process that started a pool of its own",
     'driver': "to a build driver with no jobserver client running its own width",
     'unread': "through a process whose argv the hook could not read",
+    'sandbox': "in an over-ceiling sandbox",
 }
 
 
 def _escape_kind(row: dict) -> str:
     """`unread`, `driver` (no jobserver client), `make` when its program is one, else `other` (UX-1561)."""
+    if row.get('reason') == 'sandbox over the ceiling':
+        return 'sandbox'  # first: no process's framing labels an element-scope row
     if row.get('argv') == 'unread':
         return 'unread'
     if row.get('reason') == 'no jobserver client':
@@ -2788,6 +2809,8 @@ def _pool_escape_finding(report: dict) -> list[dict]:
     named = [(element, row) for element, row in lines if row.get('argv') != 'unread']
     first, row = (named or lines)[0]
     width = f"width {row['width']}" if row.get('width') else "an unknown width"
+    if _escape_kind(row) == 'sandbox':
+        width = f"{row['slots']} job slots against {row['ceiling']}"
     count = plural(len(escapes), 'element', shown=f"{len(escapes):,}")
     kinds = {k: len({e for e, r in lines if _escape_kind(r) == k}) for k in _ESCAPE_WHOLE}
     present = [k for k in _ESCAPE_WHOLE if kinds[k]]
@@ -2796,8 +2819,11 @@ def _pool_escape_finding(report: dict) -> list[dict]:
         'other': "to a process that started a pool of its own",
         'driver': "to a build driver with no jobserver client",
         'unread': "with argv unread",
+        'sandbox': "with more job slots than the ceiling",
     }
-    if len(present) == 1:
+    if present == ['sandbox']:  # measured: slots against the ceiling at the element, no pool seen to be left
+        head, tail = f"{count} ran more job slots than the jobserver ceiling", ""
+    elif len(present) == 1:
         head, tail = f"{count} left the jobserver pool {_ESCAPE_WHOLE[present[0]]}", ""
     else:
         head = f"{count} left the jobserver pool: {kinds[present[0]]:,} {part[present[0]]}"
@@ -2809,6 +2835,11 @@ def _pool_escape_finding(report: dict) -> list[dict]:
         step = (
             f"Rerun {first} with /proc mounted and file descriptors to spare: the hook could not open "
             "/proc/self/cmdline, so it cannot say what minted the pool."
+        )
+    elif _escape_kind(row) == 'sandbox':
+        step = (
+            f"Find which make in {first} ran wider than the pool's {row['ceiling']}: the sandbox's job slots passed it, "
+            "and the makes alive then are listed, none blamed."
         )
     elif _escape_kind(row) == 'driver':
         step = (
@@ -2839,6 +2870,72 @@ def _pool_escape_finding(report: dict) -> list[dict]:
                 'descendant_cpu_unmeasured': len(lines) - len(cpu),
             },
             step=_step(step),
+        )
+    ]
+
+
+#: UX-1813: why a recc block carries no metrics, as the bound's own next step.
+_RECC_NO_METRICS = {
+    'off': "RECC_ENABLE_METRICS is unset: set it",
+    'stderr': "recc wrote its metrics to stderr: set RECC_METRICS_FILE",
+    'udp': "recc sends its metrics to a UDP server the capture cannot read: use RECC_METRICS_FILE instead",
+    'unattributed': "a metrics file was written that no element could be attributed to",
+}
+
+
+def _recc_compiled_elsewhere_finding(report: dict) -> list[dict]:
+    """UX-1813: compiles recc's metrics say ran in casd's execution pool; with no metrics, a bound, never a count."""
+    counted, bounded = [], []
+    for element, block in sorted((report.get('recc') or {}).items()):
+        m_only = block.get('m_only') or 0
+        metrics = block.get('metrics')
+        if metrics is not None:
+            if (metrics.get('execute_remote') or 0) > 0:
+                counted.append((element, metrics['execute_remote'], m_only - (metrics.get('hits') or 0)))
+        elif m_only > 0:
+            bounded.append((element, m_only, block.get('metrics_reason')))
+    if not counted and not bounded:
+        return []
+    detail = [
+        f"    {element}: {plural(remote, 'compile')} ran in casd's execution pool (recc's execute_remote); "
+        f"-M-only runs that were not hits: {gap}"
+        for element, remote, gap in counted
+    ]
+    detail += [
+        f"    {element}: up to {plural(m_only, 'compile')}, hit or escaped (no count: "
+        f"{_RECC_NO_METRICS.get(reason) or 'recc metrics unavailable'})"
+        for element, m_only, reason in bounded
+    ]
+    total = sum(remote for _e, remote, _g in counted)
+    if counted:
+        title = (
+            f"{plural(total, 'compile')} in {plural(len(counted), 'element')} ran in buildbox-casd's execution pool, "
+            "outside the jobserver and the sandbox Plane 2 hooks"
+        )
+        step = _step(
+            "Set RECC_CACHE_ONLY so recc compiles under the jobserver, or size casd's --jobs as a second pool."
+        )
+        severity = SEVERITY_MEDIUM
+    else:
+        title = (
+            f"{plural(len(bounded), 'element')} may have compiled in buildbox-casd's execution pool: "
+            f"up to {sum(m for _e, m, _r in bounded):,} compiles, hit or escaped"
+        )
+        step = _step("Read recc's metrics: the process tree shows a hit and an escaped compile alike.")
+        severity = SEVERITY_INFO
+    return [
+        _finding(
+            'recc-compiled-elsewhere',
+            severity,
+            title,
+            detail=detail,
+            elements=[e for e, _r, _g in counted] + [e for e, _m, _r in bounded],
+            evidence={
+                'escaped': total if counted else None,
+                'counted': {e: {'execute_remote': r, 'm_only_not_hits': g} for e, r, g in counted},
+                'bounded': {e: {'up_to': m, 'metrics_reason': r} for e, m, r in bounded},
+            },
+            step=step,
         )
     ]
 

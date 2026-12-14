@@ -214,6 +214,62 @@ bga_run_flto() {
 
 # UX-1452: make closes its fds for a recipe line without `+` but keeps the auth, so a
 # named fd may be closed or reused by an unrelated file; only a FIFO is a pool.
+# bga_ends R W: R reads and W writes by access mode, R == W only read-write (token.c's pair_trusted).
+bga_ends() {
+    # fd 0 and 2 are read through a dup on 9: the read's own redirects replace them (dash takes one digit there).
+    bga_am() {
+        bga_fl=
+        case $1 in
+            0 | 2) { read -r _ _ && read -r _ bga_fl; } 9<&"$1" 2>/dev/null < /proc/self/fdinfo/9 ;;
+            *) { read -r _ _ && read -r _ bga_fl; } 2>/dev/null < /proc/self/fdinfo/"$1" ;;
+        esac || return 1
+        [ $((0$bga_fl & 010000000)) = 0 ] || return 1
+        bga_a=$((0$bga_fl & 3))
+    }
+    bga_am "$1" && bga_ra=$bga_a && bga_am "$2" || return 1
+    [ "$bga_ra" != 1 ] && [ "$bga_a" != 0 ] && { [ "$1" != "$2" ] || [ "$bga_a" = 2 ]; }
+}
+
+# bga_std_dup N: fd N (1 or 2) on the first closed fd of 8..3 the pair does not name, in bga_sp. The helper's own
+# stdout and stderr replace fds 1 and 2, so an end named there is judged through its dup.
+bga_std_dup() {
+    for bga_sp in 8 7 6 5 4 3; do
+        case ,$bga_pr,$bga_pw,$bga_d1, in *,"$bga_sp",*) continue ;; esac
+        (: <&$bga_sp) 2>/dev/null && continue
+        (eval "exec $bga_sp>&$1") 2>/dev/null || return 1
+        eval "exec $bga_sp>&$1"
+        return 0
+    done
+    return 1
+}
+
+# bga_noproc_check PAIR (UX-1560, no /proc): `bga-token check` fstats the fds; `reopen failed` is a pool it cannot reopen.
+# An end named on fd 1 or 2 is judged through its dup; 0 when the helper says trusted.
+bga_noproc_check() {
+    bga_pr=${1%%,*} bga_pw=${1#*,} bga_d1= bga_d2= bga_cr=${1%%,*} bga_cw=${1#*,}
+    case $bga_pr in 1 | 2) bga_std_dup "$bga_pr" || return 1; bga_d1=$bga_sp bga_cr=$bga_sp ;; esac
+    case $bga_pw in
+        1 | 2)
+            if [ "$bga_pw" = "$bga_pr" ]; then
+                bga_cw=$bga_cr
+            elif bga_std_dup "$bga_pw"; then
+                bga_d2=$bga_sp bga_cw=$bga_sp
+            else
+                bga_cw=
+            fi ;;
+    esac
+    bga_t=$(printf '\t.') bga_n='
+'
+    bga_o=
+    [ -z "$bga_cw" ] || bga_o=$(MAKEFLAGS="--jobserver-auth=$bga_cr,$bga_cw" "$BGA_TOKEN" check 2>/dev/null) || :
+    [ -z "$bga_d1" ] || eval "exec $bga_d1>&-"
+    [ -z "$bga_d2" ] || eval "exec $bga_d2>&-"
+    case $bga_n$bga_o$bga_n in
+        *"${bga_n}verdict${bga_t%.}trusted$bga_n"* | *"${bga_n}verdict${bga_t%.}reopen failed$bga_n"*) ;;
+        *) false ;;
+    esac
+}
+
 bga_trusted() {
     case "$1" in
         fifo:?*) [ -p "${1#fifo:}" ] ;;
@@ -221,15 +277,10 @@ bga_trusted() {
             # Both ends must be one pipe: a reused number may name an unrelated one.
             if [ -d /dev/fd/ ]; then
                 [ -p /dev/fd/"${1%%,*}" ] && [ -p /dev/fd/"${1#*,}" ] &&
-                    [ /dev/fd/"${1%%,*}" -ef /dev/fd/"${1#*,}" ]
+                    [ /dev/fd/"${1%%,*}" -ef /dev/fd/"${1#*,}" ] && bga_ends "${1%%,*}" "${1#*,}"
             elif [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ]; then
                 # UX-1560: no /proc - the helper fstats the fds; `reopen failed` is a pool it cannot reopen.
-                bga_t=$(printf '\t.') bga_n='
-'
-                case $bga_n$(MAKEFLAGS="--jobserver-auth=$1" "$BGA_TOKEN" check 2>/dev/null)$bga_n in
-                    *"${bga_n}verdict${bga_t%.}trusted$bga_n"* | *"${bga_n}verdict${bga_t%.}reopen failed$bga_n"*) ;;
-                    *) false ;;
-                esac
+                bga_noproc_check "$1"
             else
                 echo "bga: $bga_tool: /dev/fd unusable and no token helper: the pool $1 is unchecked, not relayed" >&2 || :
                 false
@@ -1256,8 +1307,12 @@ bga_make_jval() {
 
 # bga_make_ws <value>: the value less its leading whitespace, in bga_mw, by one split on it; 1 when more follows.
 # The six characters are made once per process (a fork per word made the scan quadratic in bash).
-bga_make_ws() {
+bga_blanks() {
     if [ -z "${bga_ws:-}" ]; then bga_ws=$(printf ' \t\n\v\f\r.') && bga_ws=${bga_ws%.}; fi
+    bga_bl=${bga_ws%???}
+}
+bga_make_ws() {
+    bga_blanks
     bga_ifs_keep
     IFS=$bga_ws
     set -- $1
@@ -1295,13 +1350,11 @@ bga_rf() {
 bga_fifo_pair() {
     # -j1 reads no auth, and a pair there would reach every recipe line open.
     [ "${bga_mw:-}" != 1 ] || return 0
-    bga_m=" $MAKEFLAGS" bga_bl="$(printf ' \t\nx')" && bga_bl=${bga_bl%x}
+    case $MAKEFLAGS in *--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
     # make splits its flags on any blank: a `--` between tabs or newlines ends the switches too.
-    bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*}
-    [ "$bga_hd" != "$bga_m " ] || bga_hd=$bga_m
+    bga_mf_split
     case $bga_hd in *[$bga_bl]--jobserver-auth=fifo:*) ;; *) return 0 ;; esac
     ! bga_rf || return 0
-    bga_tl=${bga_m#"$bga_hd"}
     bga_fd=
     case $auth in
         fifo:?*)
@@ -1313,14 +1366,16 @@ bga_fifo_pair() {
             [ -n "$bga_fd" ] || return 0 ;;
     esac
     case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
-    bga_pf=
+    bga_buf_new
     for bga_w in $bga_hd; do
         case $bga_w in
             --jobserver-auth=fifo:*) ;;
-            --jobserver-auth=* | --jobserver-fds=*) [ -n "$bga_fd" ] || bga_pf="$bga_pf $bga_w" ;;
-            *) bga_pf="$bga_pf $bga_w" ;;
+            --jobserver-auth=* | --jobserver-fds=*) [ -n "$bga_fd" ] || bga_buf_add " $bga_w" ;;
+            *) bga_buf_add " $bga_w" ;;
         esac
     done
+    bga_buf_end
+    bga_pf=$bga_bo
     [ -z "$bga_nf" ] || set +f
     if [ -n "$bga_fd" ]; then
         eval "exec $bga_fd<>\"\${auth#fifo:}\""
@@ -1330,23 +1385,49 @@ bga_fifo_pair() {
 }
 
 # brk402: with no /proc, `fifo:/proc/self/fd/N` names nothing, but fd N is still inherited: every auth word before
-# ` -- ` becomes one `N,N` (make 4.2.1-4.4 read it); `auth` is that pair. A closed N gives make's own -j1.
+# ` -- ` becomes one `N,N` (make 4.2.1-4.4 read it); `auth` is that pair. A closed N is `-2,-2`: make keeps its own
+# argv width.
 bga_noproc_pair() {
-    bga_np=${auth#fifo:/proc/self/fd/}
-    bga_m=" $MAKEFLAGS" bga_bl="$(printf ' \t\nx')" && bga_bl=${bga_bl%x}
-    bga_hd="$bga_m " && bga_hd=${bga_hd%%[$bga_bl]--[$bga_bl]*}
-    [ "$bga_hd" != "$bga_m " ] || bga_hd=$bga_m
-    bga_tl=${bga_m#"$bga_hd"}
+    bga_auth_word "${auth#fifo:/proc/self/fd/},${auth#fifo:/proc/self/fd/}"
+}
+
+# bga_mf_split: bga_m (" $MAKEFLAGS") into bga_hd, the switches before the first blank-delimited `--`, and bga_tl, the
+# rest from one blank before it. The tail is one prefix strip of the head: `#` costs head^2, `##` head*tail, the less
+# is taken.
+bga_mf_split() {
+    local LC_ALL=C
+    bga_blanks
+    bga_m=" $MAKEFLAGS" bga_tl=
+    case "$bga_m " in
+        *[$bga_bl]--[$bga_bl]*)
+            bga_tl="$bga_m "
+            bga_hd=${bga_tl%%[$bga_bl]--[$bga_bl]*}
+            if [ $((${#bga_tl} - ${#bga_hd})) -lt ${#bga_hd} ]; then
+                bga_tl=${bga_tl##"$bga_hd"}
+            else
+                bga_tl=${bga_tl#"$bga_hd"}
+            fi
+            bga_tl=${bga_tl#???}
+            bga_tl=" --${bga_tl%?}" ;;
+        *) bga_hd=$bga_m ;;
+    esac
+}
+
+# bga_auth_word <pair>: every auth word before ` -- ` becomes one `--jobserver-auth=<pair>`; `auth` is that pair.
+bga_auth_word() {
+    bga_mf_split
     case $- in *f*) bga_nf= ;; *) bga_nf=1; set -f ;; esac
-    bga_pf=
+    bga_buf_new
     for bga_w in $bga_hd; do
         case $bga_w in
             --jobserver-auth=* | --jobserver-fds=*) ;;
-            *) bga_pf="$bga_pf $bga_w" ;;
+            *) bga_buf_add " $bga_w" ;;
         esac
     done
+    bga_buf_end
+    bga_pf=$bga_bo
     [ -z "$bga_nf" ] || set +f
-    auth=$bga_np,$bga_np
+    auth=$1
     export MAKEFLAGS="${bga_pf# } --jobserver-auth=$auth$bga_tl"
 }
 
@@ -1377,6 +1458,7 @@ bga_run_make() {
         exit 127
     fi
     export BGA_MAKE_DEPTH="$bga_level:$bga_n"
+    : "${MAKEFLAGS:=}"
     real=$(bga_find_real) || {
         echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
         exit 127
@@ -1396,21 +1478,28 @@ bga_run_make() {
             echo "bga: $bga_tool: BST_TRACE_JOBSERVER_SUBPOOL=$bga_mode is none of off|ceiling|widen|adaptive: adaptive" >&2
             bga_mode=adaptive ;;
     esac
-    bga_np=
     case $auth in
         fifo:/proc/self/fd/ | fifo:/proc/self/fd/*[!0-9]*) ;;
         fifo:/proc/self/fd/*) [ -e "${auth#fifo:}" ] || bga_noproc_pair ;;
     esac
-    if [ -z "$auth" ] || [ "$bga_mode" = off ] || { [ -z "$bga_np" ] && ! bga_trusted "$auth"; }; then bga_make_exec "$@"; fi
+    if [ -z "$auth" ] || [ "$bga_mode" = off ]; then bga_make_exec "$@"; fi
+    # A refused pool is never read: make gets -2,-2 and its own argv, as it would with that pool's fds closed.
+    if ! bga_trusted "$auth"; then bga_auth_word -2,-2; bga_make_exec "$@"; fi
     bga_make_scan "$@" || bga_make_exec "$@"
+    bga_big=
     case $bga_mw in
         '' | 1) bga_make_exec "$@" ;;
         unlimited) ;;
         *[!0-9]* | 0) bga_make_exec "$@" ;;
         ???????*)
             echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999: relayed at 999999" >&2
-            bga_mw=999999 ;;
+            bga_mw=999999 bga_big=1 ;;
     esac
+    # UX-1859: a make the probe proves the gate acts in gets the caller's argv, -jN kept; past 999999 it relays.
+    if [ "$bga_mw" != unlimited ] && [ "$bga_mode" != widen ] && [ -z "$bga_big" ] && [ -n "${BGA_TOKEN:-}" ] &&
+        [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ] && "$BGA_TOKEN" gate "$bga_tool" -- "$real"; then
+        exec "$BGA_TOKEN" as "$bga_tool" -- "$real" "$@"
+    fi
     eval "set -- $(bga_make_refs "$@")"
     if [ "$bga_mw" = unlimited ] || [ "$bga_mode" = widen ]; then bga_make_exec "$@"; fi
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then

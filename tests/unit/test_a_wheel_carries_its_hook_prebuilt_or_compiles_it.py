@@ -32,13 +32,15 @@ def stamped(tmp_path, monkeypatch):
     """A prebuilt directory whose stamp matches this checkout's sources, with stand-in binaries."""
     dest = tmp_path / "prebuilt"
     dest.mkdir()
-    for name in ("hook.so", "spine", "bga-token"):
+    for name in ("hook.so", "spine", "bga-token", "jsgate.so"):
         (dest / name).write_bytes(elf(name))
     stamp = {
         "machine": os.uname().machine,
         "compiler": "cc (stand-in) 1.0",
+        "libc": "neutral",  # UX-2018: only a neutral stamp is found
         "sources": {
-            src: native_prebuilt.sha256(native_prebuilt.source_path(src)) for src in ("hook.c", "spine.c", "token.c")
+            src: native_prebuilt.sha256(native_prebuilt.source_path(src))
+            for src in ("hook.c", "spine.c", "token.c", "jsgate.c", "trust.h")
         },
     }
     (dest / "stamp.json").write_text(json.dumps(stamp))
@@ -65,6 +67,14 @@ class TestAPrebuiltBinaryIsUsedOnlyWhileItMatches:
         _restamp(dest, stamp, sources={**stamp["sources"], "hook.c": "0" * 64})
         assert native_prebuilt.find("hook.so") is None
         assert native_prebuilt.find("spine") == str(dest / "spine")
+
+    @pytest.mark.parametrize("name", ["bga-token", "jsgate.so"])
+    def test_a_changed_trust_header_stales_both_its_binaries(self, stamped, name):
+        dest, stamp = stamped
+        assert native_prebuilt.find(name) == str(dest / name)
+        _restamp(dest, stamp, sources={**stamp["sources"], "trust.h": "0" * 64})
+        assert native_prebuilt.find(name) is None
+        assert native_prebuilt.find("hook.so") == str(dest / "hook.so")
 
     def test_another_machine_s_binary_is_not_used(self, stamped):
         dest, stamp = stamped
@@ -189,7 +199,7 @@ class TestBothWheelKindsBuild:
     def test_the_stamp_names_the_sources_shipped_beside_it(self, wheels):
         with zipfile.ZipFile(wheels[0]) as zf:
             stamp = json.loads(zf.read(next(n for n in zf.namelist() if n.endswith("prebuilt/stamp.json"))))
-        for src in ("hook.c", "spine.c", "token.c", "jsgate.c"):
+        for src in ("hook.c", "spine.c", "token.c", "jsgate.c", "trust.h"):
             assert stamp["sources"][src] == native_prebuilt.sha256(native_prebuilt.source_path(src))
 
     def test_the_source_wheel_is_pure_and_carries_no_binary(self, wheels):

@@ -148,6 +148,13 @@ class TestTheProjects:
         for needle in ("-flto-partition=one", "add_dependencies(late giant)", "$((%{late_k} * %{unit_lines}))"):
             assert needle in script, needle
 
+    def test_the_latepeak_leg_checks_below_its_lowest_reading(self):
+        """UX-2008: x64 read lto1 at 4.0x cc1 (run 47901139210); a K at 4 passed or failed by rounding."""
+        lowest = 4.0
+        line = next(line for line in ARMS.read_text(encoding="utf-8").splitlines() if 'late-peak "$OUT' in line)
+        k = float(line.split("giant.bst")[1].split(")")[0])
+        assert k <= 0.8 * lowest, k
+
     def test_the_latepeak_leg_runs_the_measured_point(self):
         """unit_lines 20000, late_k 4: the one point the Outcome measured (4.43x)."""
         block = ARMS.read_text(encoding="utf-8").split('if [ "$MODE" = latepeak ]; then', 1)[1].split("\nfi\n", 1)[0]

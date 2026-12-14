@@ -84,7 +84,8 @@ def _readable(fd):
 
 
 def _pool(tmp_path, style):
-    """`fifo:PATH` or an `R,W` pipe holding SEED; the test's own fd reads the vault's count and its bytes."""
+    """`fifo:PATH` or `N,N`, one O_RDWR description of a pipe holding SEED, as the shim opens its FIFO (UX-2059: a
+    read-only `N,N` is no pool); the test's own fd reads the vault's count and its bytes."""
     if style == "fifo":
         os.mkfifo(tmp_path / "vault")
         fd = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
@@ -94,7 +95,9 @@ def _pool(tmp_path, style):
     os.write(w, SEED)
     os.close(w)
     fd = os.open(f"/proc/self/fd/{r}", os.O_RDWR | os.O_NONBLOCK)
-    return fd, f"{r},{r}", (r,)
+    rw = os.open(f"/proc/self/fd/{r}", os.O_RDWR)  # the pair rule: `R,R` names one O_RDWR end
+    os.close(r)
+    return fd, f"{rw},{rw}", (rw,)
 
 
 def _makefile(work, jobs=16, recipe="+ld.lld", top=""):
@@ -292,8 +295,8 @@ def test_adaptive_holds_n_while_a_named_gate_is_not_fresh_and_green(tmp_path, he
 
 def test_adaptive_is_the_default_of_the_wrapper_and_the_switch(tmp_path, helper, make44, monkeypatch):
     """No policy in the sandbox's env reads adaptive; `capture run` with no switch sets adaptive."""
-    peak, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode=None)
-    assert peak > 2, f"{peak}: no policy set held -j2 under an idle pool"
+    _, vault, rows, _ = _build(tmp_path, helper, make44, ["-j2"], mode=None)
+    assert _held_top(rows) > 1, f"no policy set held -j2's one token under an idle pool: {rows}"
     _balanced(rows, vault, 2)
 
     class Parsed(Exception):
@@ -310,9 +313,9 @@ def test_adaptive_is_the_default_of_the_wrapper_and_the_switch(tmp_path, helper,
 
 
 def test_an_unknown_policy_is_said_and_read_as_adaptive(tmp_path, helper, make44):
-    peak, _, rows, stderr = _build(tmp_path, helper, make44, ["-j2"], mode="cieling")
+    _, _, rows, stderr = _build(tmp_path, helper, make44, ["-j2"], mode="cieling")
     assert "BST_TRACE_JOBSERVER_SUBPOOL=cieling is none of off|ceiling|widen|adaptive" in stderr, stderr
-    assert peak > 2 and _relayed(rows), (peak, rows)
+    assert _held_top(rows) > 1, f"an unknown policy held -j2's one token under an idle pool: {rows}"
 
 
 def test_borrowed_tokens_go_home_first_once_the_parent_is_empty(tmp_path, helper, make44):
@@ -470,11 +473,10 @@ def test_the_wrapper_reads_every_spelling_of_the_width(words):
     script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; eval "set -- $(bga_make_refs "$@")"; echo "$bga_mw|$*"'
     out = subprocess.run(["sh", "-c", script, "make", *words.split()], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "|".join(SPELLINGS[words]), out
-    assert pool_escapes.jobs_word(words.split()) == SPELLINGS[words][0], "the classifier reads what the wrapper does"
 
 
 #: UX-1632: a command-line MAKEFLAGS assignment's width, read off make 4.4.1's own parallelism (12 jobs), and the
-#: args the wrapper hands make with every -j dropped from the assignment.
+#: args the wrapper hands make with every -j dropped from the assignment. The classifier reads none (UX-1859).
 ASSIGNED = {
     ("MAKEFLAGS=-j8", "all"): ("8", "[MAKEFLAGS=][all]"),
     ("MAKEFLAGS+=-j8", "all"): ("8", "[all]"),
@@ -517,7 +519,6 @@ def test_a_command_line_makeflags_width_is_read_and_dropped(shell, args):
     )
     out = subprocess.run([shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True)
     assert out.stdout == "|".join(ASSIGNED[args]), out
-    assert pool_escapes.jobs_word(list(args)) == ASSIGNED[args][0], "the classifier reads what the wrapper does"
 
 
 @pytest.mark.parametrize("args", [["MAKEFLAGS=-j8 n", "all"], ["MAKEFLAGS=-j8", "MAKEFLAGS+=n", "all"]], ids=repr)
@@ -795,6 +796,31 @@ def test_a_makefiles_own_width_under_a_relay_is_an_escape_at_its_observed_peak(t
 X86 = pytest.mark.skipif(platform.machine() != "x86_64", reason="the ptrace fault walk reads x86_64 registers")
 
 
+def _holder_gone(path, deadline=10.0):
+    """Until no pid but this one holds `path`'s inode, asserted within `deadline` s."""
+    st, end = os.stat(path), time.monotonic() + deadline
+    while True:
+        held = []
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            if int(pid) == os.getpid():
+                continue
+            try:
+                fds = os.listdir(f"/proc/{pid}/fd")
+            except OSError:
+                continue
+            for fd in fds:
+                try:
+                    at = os.stat(f"/proc/{pid}/fd/{fd}")
+                except OSError:
+                    continue
+                if (at.st_dev, at.st_ino) == (st.st_dev, st.st_ino):
+                    held.append(pid)
+        if not held:
+            return
+        assert time.monotonic() < end, f"{held} still hold the vault after {deadline} s"
+        time.sleep(0.02)
+
+
 def _walk(tmp_path, helper, make44, fault=None, width=4, style="pipe"):
     """UX-1797: `procfd` hands make `fifo:/proc/self/fd/N`; its sites start at the dup. Each run leaves its private
     TMPDIR empty, and a late make 4.4 on the MAKEFLAGS a recipe saw ends inside 10 s."""
@@ -816,6 +842,7 @@ def _walk(tmp_path, helper, make44, fault=None, width=4, style="pipe"):
     argv = [helper, "relay", str(width), "--mode", "ceiling", *styled, "--argv0", "make", "--", str(make44 / "make")]
     begin = " subpool" if style == "procfd" else " vault"
     run = token_fault.trace([*argv, "-s"], env, names, fault, cwd=tmp_path, begin=begin)
+    _holder_gone(tmp_path / "vault")  # UX-2059: a detached holder's tokens and rows land after the relay's exit
     vault = os.read(fd, 64) if _readable(fd) else b""
     os.close(fd)
     assert list((tmp_path / "tmp").iterdir()) == [], "a file left in TMPDIR"

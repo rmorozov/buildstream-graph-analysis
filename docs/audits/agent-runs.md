@@ -1306,6 +1306,19 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 206 | implementer | unknown | UX-1854 implementer | 86225 | 14 | 762 s | unknown | `UX-1854` closed | — |
 | 206 | verifier | unknown | UX-1857 verifier | 42263 | 14 | 247 s | unknown | pass; see `UX-1857` | — |
 | 207 | session | opus-5-5 | UX-1904..UX-1908 the workflow review and its rules, written by the session | 327k | 140 | 42.3 m | $10.40 | complete; five rows closed, every mutation red | the review's own reading (ledger census, 64 Found by lines) cost more than the rows; priced mid-session, before the gate |
+| 208 | architect | opus-5-5 | UX-1808, UX-1813, UX-1812, UX-1970: four Decisions | 88k | 32 | 9.1 m | $1.61 | four Decisions written; shaped as sonnet high by dev_track_model.py | — |
+| 208 | breaker | opus-5-5 | UX-1808 design pass | 143k | 55 | 11.2 m | $2.84 | ## Attacks pasted into UX-1808 before any code | — |
+| 208 | breaker | opus-5-5 | UX-1808 code pass 1 | 118k | 64 | 12.3 m | $2.51 | 5 Highs, fixed in 1f48430d7 (UX-1808 Outcome) | — |
+| 208 | implementer | sonnet-5-5 | UX-1970 recc example | 300k | 140 | 45.3 m | $2.53 | UX-1970 closed (closed/0013.md) | — |
+| 208 | implementer | sonnet-5-5 | UX-1812 recc arms | 120k | 74 | 27.3 m | $1.42 | UX-1812 left open: rehearsal in its Outcome, claim is CodSpeed Run A | — |
+| 208 | implementer | sonnet-5-5 | UX-1813 escape finding | 133k | 49 | 15.4 m | $0.74 | UX-1813 closed | — |
+| 208 | verifier | sonnet-5-5 | UX-1813 verifier | 45k | 26 | 6.7 m | $0.32 | pass; see UX-1813 Outcome | the worktree sandbox refused heredocs and compound commands, and there is no Write tool; mutations ran as sed one-liners |
+| 208 | implementer | sonnet-5-5 | UX-1808 recc fold, with review-fix resume | 1303k | 251 | 114 m | $10.33 | UX-1808 closed; the resume is in the same transcript | — |
+| 208 | verifier | sonnet-5-5 | UX-1808 live check, examples/19 | 58k | 32 | 4.4 m | $0.41 | live check: 257 units cold and warm; see UX-1808 Outcome | — |
+| 208 | breaker | opus-5-5 | UX-1808 code pass 2 | 103k | 72 | 12.7 m | $2.31 | 0 new Highs; 1 Medium answered in 1f48430d7; rest filed UX-1972..UX-1976 | — |
+| 208 | session | opus-5-5 | UX-1808, UX-1813 closed; UX-1812 open; UX-1971..UX-1976 filed | 271k | 119 | 154.8 m | $8.01 | lane session; priced before the closer and the round document, so it reads low | — |
+| 208 | closer | haiku-5-5 | round 208 close: rows, ledger, round document, history row and README link | 114k | 36 | 4.7 m | $0.13 | rows moved, ledger rows appended, round document written; figure read before the commit, so an estimate | — |
+| 208 | verifier | haiku-5-5 | UX-1970, UX-1812 verifier | 101k | 25 | 2.9 m | $0.12 | two holds on UX-1812 answered (warm misses refused, reader step under pipefail); UX-1970 cold/warm live only, declined | the worktree refused a quoted pipeline as too complex |
 | 209 | architect | opus-5-5 | UX-1930 Decision (and its revision after the design pass) | 140k | 31 | 10.7 m | $1.55 | shaped; revised once | a 12-entry hazard map does not fit the line cap; one attack round trip |
 | 209 | architect | opus-5-5 | UX-1825, UX-1826 Decisions (3 revisions) | 267k | 35 | 22.9 m | $2.78 | shaped; narrowed after 2 design passes; UX-1931 filed | breaker items mixed new and pre-existing |
 | 209 | architect | opus-5-5 | UX-1797, UX-1850 Decisions (1797 revised once) | 187k | 31 | 16.9 m | $2.25 | shaped; 1797 route to fifo:/proc/self/fd/N | the named walk never runs token.c; attacks outside the task file |
@@ -1323,6 +1336,123 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 209 | guard-auditor | sonnet-5-5 | round 209 guards | 80k | 29 | 2.7 m | $0.50 | 10 of 13 discriminate, 3 partial | compound commands refused |
 | 209 | breaker | opus-5-5 | lane head code passes 1 and 2 | 294k | 94 | 22.1 m | $4.58 | 0 Highs both; 1826 fixed; UX-1932/1933/1935 filed | pass 2 rebuilt the tmpfs mounts |
 | 209 | session | opus-5-5 | UX-1797, UX-1826, UX-1850, UX-1930 the pilot readiness lane, written by the session | 331k | 161 | 141.7 m | $12.03 | four rows closed; UX-1825 deferred to UX-1931; six filed | no paired reading; a UX-1826 test replaced the container's /dev/full node, restore refused |
+| 210 | architect | opus-5-5 | UX-1860/1861/1864/1865 architect (4 invocations) | 595k | 52 | 185.4 m | $5.74 | Decisions with Proof: for four rows; UX-1860 reopened after breaker pass 2 |  |
+| 210 | breaker | opus-5-5 | UX-1860/1861/1864/1865 breaker design pass 1 | 130k | 36 | 14 m | $2.84 | design pass: 1 High, 9 Medium; Decisions amended |  |
+| 210 | implementer | opus-5-5 | UX-1864 implementer | 610k | 145 | 62.6 m | $8.90 | closed; review fix applied |  |
+| 210 | verifier | opus-5-5 | UX-1864 verifier | 98k | 71 | 12.9 m | $2.05 | hold: missing-start guard, answered |  |
+| 210 | implementer | opus-5-5 | UX-1860 implementer | 330k | 81 | 41.3 m | $4.00 | built; review fix; taken out after pass 2 |  |
+| 210 | implementer | opus-5-5 | UX-1865 implementer | 94k | 34 | 15.1 m | $1.03 | closed by reap (8150/9000-byte element) |  |
+| 210 | verifier | opus-5-5 | UX-1865 verifier | 39k | 27 | 3.1 m | $0.65 | pass |  |
+| 210 | verifier | opus-5-5 | UX-1860 verifier | 78k | 55 | 9 m | $1.61 | hold: CI skip and two-thread race, answered |  |
+| 210 | implementer | opus-5-5 | UX-1861 implementer | 161k | 54 | 18.2 m | $2.03 | closed by its own src=self END |  |
+| 210 | verifier | opus-5-5 | UX-1861 verifier | 149k | 44 | 15.4 m | $1.63 | hold on sizes, adopted |  |
+| 210 | implementer | sonnet-5-5 | fixture re-record | 67k | 43 | 5.4 m | $0.52 | dtlto_link fixtures re-recorded; the take-out (ec7fd04c8) re-recorded them again, so this recording is not merged |  |
+| 210 | breaker | opus-5-5 | UX-1860 breaker pass 1 | 127k | 86 | 14.7 m | $3.42 | 1 new High: _exit END turned seccomp exit into SIGSYS; mechanism re-decided |  |
+| 210 | implementer | opus-5-5 | UX-1860 review fix 2 | 125k | 65 | 23.1 m | $2.67 | review fix 2 |  |
+| 210 | breaker | opus-5-5 | UX-1860 breaker pass 2 | 75k | 36 | 7.7 m | $1.41 | 4 new Highs, all hangs at exit; budget spent, taken out |  |
+| 210 | implementer | sonnet-5-5 | UX-1860 take-out | 211k | 42 | 37.5 m | $0.91 | taken out, ec7fd04c8; hook.c equals 92dbc0790 |  |
+| 210 | session | opus-5-5 | UX-1814, UX-1864, UX-1865, UX-1861 closed; UX-1860 reopened; UX-1950..1953 filed | 262k | 131 | 224.3 m | $7.90 | round 210 closed; rows moved, round document written |  |
+| 208 | session | opus-5-5 | #400 steward pass: UX-1977..UX-1979 fixed, UX-1980..UX-1982 filed | 171k | 84 | 42.7 m | $4.76 | 5 patches to the steward on 8766f8d6; Codex's two #400 P2s answered by UX-1972 and UX-1973 | a push-check started before the last commits read a tree being mutated; killed and re-run on the series |
+| 208 | session | opus-5-5 | #400 second steward pass: UX-1983..UX-1986 fixed, UX-1987..UX-1988 filed | 47k | 42 | 17.3 m | $2.76 | 8 patches to the steward on 0b57f2dd (Codex P2 and brk400b's five) | — |
+| 209 | breaker | opus-5-5 | brk402 on #402 c388a190 | 177k | 92 | 24.4 m | $4.07 | 1 High (/proc-less nested make uncapped), 1 Medium, 3 Lows | heredoc guard, about 9 refused calls |
+| 209 | breaker | opus-5-5 | brk402b on #402 a51d6297 | 227k | 76 | 35.3 m | $3.47 | 0 Highs; 1 Medium, 2 Lows | — |
+| 208 | breaker | opus-5-5 | brk400 on #400 8766f8d6 | 127k | 80 | 11.8 m | $2.83 | 1 High (statsd OverflowError escapes copy-out), 1 Medium, 3 Lows | — |
+| 210 | breaker | opus-5-5 | brk401 on #401 89c1c55a | 158k | 88 | 19.7 m | $3.79 | 0 Highs; 1 Medium (waitid refused hangs reap), 2 Lows | — |
+| 208 | breaker | opus-5-5 | brk400b on #400 0b57f2dd | 102k | 48 | 9.9 m | $2.09 | 0 Highs; 1 Medium (MemoryError), 4 Lows | — |
+| 208 | breaker | opus-5-5 | brk400c on #400/#401 deltas ba9351ee | 84k | 38 | 9.3 m | $1.53 | 0 Highs; 2 Mediums, 2 Lows | — |
+| 208 | integrator | sonnet-5-5 | #400 catch-up plus #401 stacked | 311k | 52 | 46.7 m | $1.19 | 2 tips; Verification Log red left for the steward (UX-1990) | — |
+| 211 | general-purpose | sonnet-5-5 | walk seed 8, driving half, 0.7.0 gate | 115k | 24 | 2.8 m | $0.44 | report; four filings judged by the session (UX-1998..UX-2001) | the seed's capture recipe needs bst and bwrap; fixtures stood in |
+| 211 | session | opus-5-5 | 0.7.0 cut (UX-2004), UX-1997 closed, UX-1998..UX-2003 filed | 260k | 120 | 75 m | $7.50 | round 211 closed; cut pushed with the tag clauses red | reading 14 merges' CI cells for flakes; loaded repro of UX-1997 found nothing, the CI rows were the witness |
+| 212 | session | opus-5-5 | lane A: UX-2002, UX-1996, UX-2010, UX-2006, UX-2008, UX-2015 | 300k | 130 | 110 m | $9.00 | round 212 closed; six rows, no subagent | load runs of the J4 file (20 x 22 s under six burners) and the late-peak sizing builds |
+| 214 | breaker | opus-5-5 | UX-1904 lane C design passes 1 and 2 (two legs) | 493k | 103 | 48.6 m | $8.67 | pass 1: 11 found, 2 High; pass 2: 0 new High, 4 Medium | pass 2 resumed in the same transcript |
+| 214 | architect | opus-5-5 | lane C Decisions, three legs (v1, v2 after pass 1, v3 after pass 2) | 805k | 120 | 94.7 m | $11.82 | 7 Decisions with Proof:; v3 paste-ready | three legs in one transcript |
+| 214 | implementer | sonnet-5-5 | UX-1821, UX-1822 (track B) | 446k | 91 | 45.6 m | $2.67 | built and moved Done (5f1fe66e, fbc10d75) |  |
+| 214 | implementer | sonnet-5-5 | UX-1835, UX-1838, UX-1832, UX-1834 (track A) | 190k | 104 | 52.4 m | $2.49 | built and moved Done |  |
+| 214 | implementer | sonnet-5-5 | UX-1828 (track D), three legs | 1325k | 182 | 192.8 m | $8.86 | closed after the blind verifier's hold; review fixes 947413b76, 76a0c9301 | 5-hour limit at 13:43 (zero-usage notice); resumed 15:00; two resumes in one transcript |
+| 214 | verifier | sonnet-5-5 | UX-1821, UX-1822 verifier | 69k | 38 | 10.2 m | $0.56 | pass both rows; sizes red |  |
+| 214 | verifier | haiku-5-5 | UX-1821, UX-1822 blind verifier | 158k | 49 | 12.6 m | $0.36 | hold: sizes, unguarded _vouched clause, root cells mutate host |  |
+| 214 | verifier | sonnet-5-5 | UX-1835, UX-1838, UX-1832, UX-1834 verifier | 143k | 70 | 19.9 m | $1.57 | pass four rows; two guard gaps |  |
+| 214 | verifier | haiku-5-5 | UX-1835, UX-1838, UX-1832, UX-1834 blind verifier | 573k | 87 | 37.1 m | $0.84 | code pass; Outcome holds |  |
+| 214 | verifier | sonnet-5-5 | UX-1828 verifier | 81k | 40 | 10.6 m | $0.64 | pass; pin 271 to move |  |
+| 214 | verifier | haiku-5-5 | UX-1828 blind verifier | 119k | 38 | 15.6 m | $0.16 | hold: guard gaps, undisclosed oracle relaxations |  |
+| 214 | implementer | haiku-5-5 | UX-1834 trailing-zero rest FIFO (review fix) | 58k | 24 | 10.2 m | $0.03 | fixed in 6a28e9e12 | review fix from the cheap breaker's Low |
+| 214 | integrator | opus-5-5 | merge tracks A and B | 228k | 100 | 34.6 m | $3.77 | merged; 10 fix commits |  |
+| 214 | breaker | opus-5-5 | lane C code, cheap pass and its re-pass (two legs) | 153k | 33 | 17.8 m | $1.71 | 0 High, 1 Low new (partial refund's rest kept a trailing zero hold's FIFO); re-pass clean | re-pass resumed in the same transcript |
+| 214 | closer | haiku-5-5 | round 214 close (fixing guide 7a) | 87k | 28 | 5.7 m | $0.04 | rows counted, ledger and round document written | read before the close commit, so an estimate |
+| 214 | session | opus-5-5 | lane C, round 214: design, tracks, close; UX-1821, 1822, 1828, 1832, 1834, 1835, 1838 moved; UX-2080..2086 filed | 515k | 152 | 386.1 m | $10.83 | seven rows Done; seven filed; round document | read before the close commit, so it reads low; 5-hour limit at 13:43 |
+| 215 | session | opus-5-5 | lane D: UX-1936, UX-1937, UX-1938, UX-1944, UX-2014 | 230k | 95 | 60 m | $6.50 | five rows closed, 5 guards, 8 mutations red | the quota guard's first draft held /proc/stat totals flat, so its mutation reddened on no_sample; caught by measuring main |
+| 216 | breaker | opus-5-5 | brk2018 on UX-2018, Decision and head | 56k | 35 | 3.8 m | $1.02 | 1 High (libdl.so.2 first silences musl wrappers), 2 Mediums; all answered | the brief's musl-skips claim was checked on START/END only |
+| 216 | session | opus-5-5 | UX-2018 lane F: neutral prebuilt preloads, x86_64 + aarch64 CI | 203k | 92 | 30.3 m | $6.21 | UX-2018 built and pushed; CI's load matrix is the close | 57 hook files under a neutral cc shim (7 m x2); quay.io blocked, so no manylinux build here |
+| 217 | architect | opus-5-5 | UX-2016 design, two legs (effort high) | 340k | 91 | 43 m | $5.20 | mechanism measured (narrows take no token, pool empty); route revised after pass 1 | the CodSpeed ledger artifact is unreachable; a bst repro on 4 vCPU stood in |
+| 217 | breaker | opus-5-5 | UX-2016 design passes 1 and 2 (effort high) | 268k | 58 | 26.5 m | $3.92 | pass 1: 2 Highs; pass 2: 0 Highs, 6 Medium, 6 Low | Rejected and Route were never checked at the measured host's core count |
+| 217 | closer | haiku-5-5 | round 217 close (effort medium) | 76k | 36 | 6.3 m | $0.04 | UX-2016 moved, round document; stopped short of ledger rows | ledger needs a $ price the brief did not give |
+| 217 | session | opus-5-5 | UX-2016 design lane, UX-2140..2143 filed | 201k | 51 | 59 m | $3.78 | row closed; premise falsified | the row's premise named a mechanism nobody had measured |
+| 218 | session | opus-5-5 | UX-2017 the owner reading script (judgement) | 206k | 110 | 31 m | $6.80 | one PR; a live pairs leg ran end to end on 4 cores | the first live run refused at staging: the venv had no zstd reader |
+| 213 | verifier | opus-5-5 | Verify UX-1856 track A | 173k | 75 | 29.5 m | $3.87 | ended |  |
+| 213 | implementer | opus-5-5 | Implement UX-1926 then UX-1798 | 2853k | 193 | 279.7 m | $26.21 | ended |  |
+| 213 | implementer | opus-5-5 | Implement UX-1856 track A | 2359k | 169 | 191.3 m | $21.85 | ended |  |
+| 213 | architect | opus-5-5 | Architect relay rows in token.c | 925k | 56 | 73.2 m | $9.05 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker attacks 1859 probe design | 133k | 50 | 16.7 m | $2.96 | ended |  |
+| 213 | integrator | sonnet-5-5 | Resolve main merge into round branch | 68k | 40 | 18.3 m | $0.54 | ended |  |
+| 213 | implementer | sonnet-5-5 | Implement UX-1858 measurement | 1356k | 145 | 81.1 m | $7.32 | ended |  |
+| 213 | verifier | opus-5-5 | Verify UX-1942 | 234k | 74 | 18.1 m | $3.25 | ended |  |
+| 213 | implementer | opus-5-5 | Fix fail-closed stderr mint (UX-1859) | 157k | 83 | 28.8 m | $3.53 | ended |  |
+| 213 | integrator | opus-5-5 | Integrate 1859B and main | 125k | 56 | 1140.3 m | $1.47 | ended |  |
+| 213 | verifier | haiku-5-5 | Blind verify UX-2040 (haiku) | 77k | 28 | 6.7 m | $0.04 | ended |  |
+| 213 | implementer | opus-5-5 | Fix stop silence clock (UX-2040) | 79k | 42 | 18.9 m | $1.39 | ended |  |
+| 213 | implementer | opus-5-5 | UX-1859 track A hand-off | 1831k | 154 | 143 m | $17.90 | ended |  |
+| 213 | architect | opus-5-5 | Architect UX-1858 and UX-1859 | 615k | 74 | 49.3 m | $7.07 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker design pass on UX-1856 | 254k | 100 | 30.3 m | $6.92 | ended |  |
+| 213 | verifier | opus-5-5 | Verify UX-1856 track B | 127k | 47 | 14.4 m | $2.52 | ended |  |
+| 213 | architect | opus-5-5 | Amend UX-1858 Decision | 55k | 11 | 2.6 m | $0.66 | ended |  |
+| 213 | implementer | sonnet-5-5 | Close guard-audit holes (UX-1926, UX-1911, UX-1856, UX-1910, UX-2040) | 240k | 73 | 35.1 m | $1.47 | ended |  |
+| 213 | verifier | sonnet-5-5 | Verify UX-2040 (sonnet) | 53k | 20 | 9.9 m | $0.29 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker design pass, relay rows | 431k | 160 | 67.4 m | $13.44 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker on merged UX-1856 head | 723k | 108 | 121.7 m | $9.44 | ended |  |
+| 213 | architect | opus-5-5 | Architect UX-1856 gate load | 937k | 72 | 325.5 m | $8.23 | ended |  |
+| 213 | verifier | haiku-5-5 | Blind verify UX-1859 track B | 398k | 68 | 32.9 m | $0.58 | ended |  |
+| 213 | verifier | sonnet-5-5 | Verify UX-1858 (sonnet) | 313k | 46 | 49.1 m | $1.38 | ended |  |
+| 213 | implementer | opus-5-5 | Implement UX-1856 track B | 706k | 101 | 194.2 m | $7.88 | ended |  |
+| 213 | implementer | opus-5-5 | Implement UX-1910 then UX-1911 | 1384k | 194 | 205.7 m | $19.52 | ended |  |
+| 213 | closer | haiku-5-5 | Close round 213 | 1022k | 148 | 78.5 m | $1.70 | ended |  |
+| 213 | integrator | sonnet-5-5 | Integrate UX-1856 tracks A and B | 96k | 21 | 30.7 m | $0.35 | ended |  |
+| 213 | verifier | sonnet-5-5 | Verify UX-1859 track B | 331k | 96 | 66.7 m | $2.50 | ended |  |
+| 213 | integrator | opus-5-5 | Integrate 1859A into round | 62k | 28 | 20.2 m | $0.59 | ended |  |
+| 213 | implementer | sonnet-5-5 | Implement UX-2040 cells | 234k | 56 | 36.3 m | $1.48 | ended |  |
+| 213 | implementer | opus-5-5 | Implement UX-1942 | 632k | 77 | 61.4 m | $5.34 | ended |  |
+| 213 | verifier | haiku-5-5 | Blind verify UX-1858 amend | 121k | 31 | 5.7 m | $0.15 | ended |  |
+| 213 | verifier | opus-5-5 | Verify UX-1926 and UX-1798 | 276k | 49 | 25.2 m | $3.47 | ended |  |
+| 213 | verifier | haiku-5-5 | Blind verify UX-1858 (haiku) | 67k | 14 | 2.2 m | $0.02 | ended |  |
+| 213 | verifier | opus-5-5 | Verify UX-1859 track A | 745k | 99 | 1245.7 m | $7.07 | ended |  |
+| 213 | guard-auditor | sonnet-5-5 | Guard audit round 213 | 65k | 19 | 1.8 m | $0.34 | ended |  |
+| 213 | verifier | opus-5-5 | Verify UX-1910 and UX-1911 | 409k | 111 | 49.1 m | $6.81 | ended |  |
+| 213 | architect | opus-5-5 | Reshape UX-1859 hand-off proof | 98k | 21 | 7.3 m | $1.59 | ended |  |
+| 213 | verifier | sonnet-5-5 | Re-verify UX-1858 amend | 301k | 50 | 39.6 m | $1.41 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker on round 213 merged head | 333k | 60 | 58.6 m | $4.11 | ended |  |
+| 213 | triager | sonnet-5-5 | Triage 12 pre-existing failures | 19k | 6 | 3.7 m | $0.08 | ended |  |
+| 213 | integrator | opus-5-5 | Integrate track-1910 into round | 285k | 68 | 33.3 m | $2.83 | ended |  |
+| 213 | implementer | sonnet-5-5 | UX-1859 track B classifier | 2063k | 149 | 142.8 m | $9.11 | ended |  |
+| 213 | breaker | opus-5-5 | Breaker design pass, UX-1859 | 438k | 105 | 43.6 m | $7.99 | ended |  |
+| 213 | session | opus-5-5 | lane B, round 213 (session's own) | 1477k | 357 | 2050.1 m | $27.82 | ended |  |
+| 213 | verifier | opus-5-5 | review-fix verify: UX-2040, UX-1859, UX-1926, UX-1911, UX-1856, UX-1910 (dac1d0cc0, 1ab28c83c, ea42bd069, cdfc89e68, 269eb6164, 4e8b422e1, b4f240ff3) | 94k | 55 | 16.4 m | $1.67 | PASS |  |
+| 213 | implementer | haiku-5-5 | Price synthetic responses at zero (UX-2053) | 157k | 87 | 22 m | $0.51 | ended |  |
+| 213 | verifier | sonnet-5-5 | verify UX-2053 (sonnet) | 32k | 14 | 5.9 m | $0.16 | PASS |  |
+| 213 | general-purpose | sonnet-5-5 | architecture review 50 | 154k | 77 | 11 m | $1.53 | ended |  |
+| 219 | architect | opus-5-5 | architect: shape lane E rows | 1094k | 251 | 137.6 m | $19.84 | ended | — |
+| 219 | breaker | opus-5-5 | breaker design passes, lane E (one transcript, four passes) | 984k | 136 | 109.5 m | $13.38 | ended | — |
+| 219 | verifier | opus-5-5 | UX-2059 verifier (track C) | 415k | 54 | 64.2 m | $3.87 | ended | two Agent runs in one transcript (45 and 7 tool uses) |
+| 219 | implementer | sonnet-5-5 | UX-1927, UX-2012, UX-2013 track W | 1617k | 257 | 164 m | $10.84 | ended | brief named opus; transcript meta says sonnet, high |
+| 219 | integrator | sonnet-5-5 | integrate tracks C and W | 89k | 39 | 24.4 m | $0.50 | ended | — |
+| 219 | guard-auditor | sonnet-5-5 | guard audit round 219 | 96k | 18 | 3.9 m | $0.62 | ended | — |
+| 219 | verifier | sonnet-5-5 | UX-1927, UX-2012, UX-2013 verifier (track W) | 148k | 68 | 22.5 m | $1.54 | ended | — |
+| 219 | breaker | opus-5-5 | breaker pass 1 on round 219 head | 176k | 82 | 25.9 m | $4.02 | ended | 1 new High: fd-0-only fill moved 4.4.1's pool onto fds 1-2 (32 minted), fixed |
+| 219 | implementer | opus-5-5 | UX-2059 track C: trust rule, stdio fill | 2708k | 198 | 258.8 m | $23.37 | ended | 4 resumes in one transcript |
+| 219 | verifier | haiku-5-5 | UX-1927, UX-2012, UX-2013 blind verifier (haiku) | 1364k | 79 | 91.7 m | $1.38 | ended | — |
+| 219 | implementer | sonnet-5-5 | UX-1927, UX-2012, UX-2013 verifier-hold fixes (track W) | 739k | 114 | 79.6 m | $4.18 | ended | — |
+| 219 | triager | sonnet-5-5 | full suite and triage, round 219 | 68k | 16 | 24.9 m | $0.24 | ended | — |
+| 219 | breaker | opus-5-5 | breaker pass 2 on round 219 fixes | 164k | 65 | 21.2 m | $3.18 | ended | 0 new Highs |
+| 219 | closer | haiku-5-5 | close round 219 (fixing guide 7a) | 86k | 23 | 3.2 m | $0.04 | ended | figures at the time this row was written, so low |
+| 219 | session | opus-5-5 | lane E, round 219: jobserver wrapper residue | 2237k | 681 | 3191.3 m | $48.26 | ended | whole session transcript from 2026-12-11, not round 219 alone |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1335,7 +1465,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand three hundred and one rows already say: a researcher that reads a document
+What the one thousand four hundred and thirty-one rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

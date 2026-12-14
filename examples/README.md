@@ -339,10 +339,12 @@ sysroot as `05`/`06`/`09`. Full detail, real captures and the honest
 result in that project's own [`README.md`](10-jobserver/README.md).
 A second target, `escapes.bst` (`UX-1542`), stacks two elements that leave
 the pool: `escape-argv.bst` runs `make -j8` and `escape-makefile.bst` sets
-`-j4` in a `GNUmakefile`. CI captures it on its own, and
-`check_pool_escapes.py` reads that capture's `jobserver_escapes` (width 8,
-and an unknown width), checks `all.bst`'s plain makes name no escape, and
-finds both elements in `bga analyze`'s `pool-escape` finding.
+`-j4` in a `GNUmakefile`. CI captures it on its own, gate off
+(`BST_TRACE_JSGATE=off`), and `check_pool_escapes.py` reads that capture's
+`jobserver_escapes` (width 8, and an unknown width), checks `all.bst`'s
+plain makes name no escape, and finds both elements in `bga analyze`'s
+`pool-escape` finding. Gated, the gate holds both and neither is named
+(`UX-1856`).
 
 ## 11-serial-giant
 
@@ -416,7 +418,7 @@ tokens (`UX-1132`). CI builds it under `--jobserver auto` at `mem_lines
 Graviton leg, `../11-serial-giant/graviton_arms.sh
 twogiants|widechain|memgiant`: `off` at `bst`'s defaults against
 `autocap`, `--jobserver auto` at the safe cap (cores less one element's
-`max-jobs`) - the default under test. `memgiant` sizes `mem_lines` from
+`max-jobs`, at least 2: `bga.correlate.safe_builder_cap`) - the default under test. `memgiant` sizes `mem_lines` from
 the host's `MemTotal`/`nproc`. `codspeed-probe.yml` runs the three legs
 and keeps each leg's captures as an artifact.
 
@@ -443,6 +445,37 @@ recorded sandbox, one `leaked` row naming the killed holder, none for the
 live one, a final row that balances. The external commands the wrapper
 runs beyond the busybox shell - `readlink`, `date`, `grep` and `nproc` - are
 staged by `18-jobserver-leak/stage_applets.sh`, the shell by `stage_runtimes.sh`.
+
+## 19-recc-cache-only
+
+`11`'s giant (256 C units) built through `recc` in cache-only mode against the
+socket casd serves under `sandbox: remote-apis-socket` (`UX-1970`), beside a
+`neighbour.bst` of the same generator with neither. `recc` is the pinned
+`buildbox-1.4.7` closure (`tools/nix_buildbox.py`'s `RECC_PINS`), staged by
+`../stage_cpp_toolchain.sh`; `giant.bst` ends by printing recc's statsd file, so
+the counters land in its artifact log. `-o recc on` builds through recc (off
+leaves no recc in the tree); `-o giant_lines 1800` keeps it short. Not run in CI.
+
+```
+cd 19-recc-cache-only; export XDG_CONFIG_HOME=$PWD/xdg_config_home
+bst -o recc on -o giant_lines 1800 build all.bst
+bst -o recc on -o giant_lines 1800 artifact log giant.bst > cold.log
+bst -o recc on -o giant_lines 1800 artifact delete giant.bst neighbour.bst
+bst -o recc on -o giant_lines 1800 build all.bst
+bst -o recc on -o giant_lines 1800 artifact log giant.bst > warm.log
+python3 check_recc.py cold cold.log; python3 check_recc.py warm warm.log cold.log
+```
+
+Cold reads 0 hits and one miss per unit; warm reads those misses as hits.
+`RECC_CACHE_UPLOAD_LOCAL_BUILD` is read by presence (`'0'` still uploads);
+dropping it, or `action-cache-enable-update`, makes the warm hits 0.
+
+## 20-forced-width
+
+Three elements that each force `-j8` by a spelling of their own (a Makefile's `MAKEFLAGS +=`, `--eval=MAKEFLAGS+=-j8`,
+`'MAKEFLAGS=-j$(N)' N=8`), 64 CPU-bound jobs apiece, built under a pool of `nproc/2` with the jobserver's gate on and
+off (`UX-1858`). `check_gate.py` reads the jobs' own peak, cores busy and the `busy_over` rows; `census.py` the pools
+a field capture minted. Needs the sysroot `../stage_cpp_toolchain.sh` stages; `README.md` there has the rest.
 
 ## Shared setup
 

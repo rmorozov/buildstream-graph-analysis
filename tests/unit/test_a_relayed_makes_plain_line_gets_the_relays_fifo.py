@@ -7,7 +7,9 @@ most 4, the vault gets its bytes back. A make 4.3 by path under an fd pool ends 
 gets the R,W pair and ends 0. The relay SIGKILLed mid-build: a late `setsid $(MAKE) &` ends 0 inside 10 s, at most
 the pool wide. A close_fds child's make 4.4 runs -j1 and ends 0. `check` trusts a `/proc/self/fd/N` auth only as
 the pipe `BGA_TOKEN_RELAY` names. A recipe clearing O_NONBLOCK on fd N leaves the relay draining and the books whole.
-A nested `+` make whose `/proc/self/fd/N` names nothing (no /proc, or N closed) stays inside the pool.
+A nested `+` make whose `/proc/self/fd/N` names nothing (no /proc, or N closed) stays inside the pool. UX-1942: three
+nested relays under soft 701 each offer fd 700; past the limit the line names the pair and no width; another holder's
+fd 700 stays and the sub-pool takes 701.
 """
 
 import os
@@ -170,8 +172,14 @@ def test_a_close_fds_child_runs_its_make_at_j1_and_ends_0(tmp_path, helper, make
     assert sorted(vault) == sorted(ceiling.SEED), vault
 
 
-def test_a_refused_dup_falls_back_to_the_pair_and_says_why(tmp_path, helper, make44):  # noqa: F811
-    """RLIMIT_NOFILE 512, below fd 700: EINVAL, not EMFILE."""
+def _limit(soft):
+    hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+    return lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (soft, max(soft, hard) if hard >= 0 else hard))
+
+
+@pytest.mark.parametrize("soft", [512, 700])
+def test_a_refused_dup_falls_back_to_the_pair_and_says_so_with_no_width(tmp_path, helper, make44, soft):  # noqa: F811
+    """UX-1942: fd 700 out of reach; the line names the pair and what a plain line gets, never a width."""
     work, fd, env, fds, tmp = _setup(tmp_path, helper, make44)
     _plain(work, 2)
     try:
@@ -182,14 +190,78 @@ def test_a_refused_dup_falls_back_to_the_pair_and_says_why(tmp_path, helper, mak
             capture_output=True,
             text=True,
             timeout=120,
-            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (512, 512)),
+            preexec_fn=_limit(soft),
         )
     finally:
         os.close(fd)
     assert proc.returncode == 0, proc.stderr
-    assert "the sub-pool cannot be offered as fifo (Invalid argument)" in proc.stderr, proc.stderr
+    line = [x for x in proc.stderr.splitlines() if "the sub-pool cannot be offered as fifo" in x]
+    assert len(line) == 1 and "make gets the pair " in line[0] and "width" not in line[0], proc.stderr
     assert "fifo:" not in (tmp_path / "flags").read_text()
     assert list(tmp.iterdir()) == []
+
+
+def test_three_nested_fifo_relays_under_soft_701_each_offer_fd_700(tmp_path, helper, make44):  # noqa: F811
+    """UX-1942: each relay dup3s its sub-pool over the 700 it inherited, so no depth needs more than soft 701."""
+    work, fd, env, fds, tmp = _setup(tmp_path, helper, make44)
+    for level in (1, 2, 3):
+        down = f"\t+$(MAKE) -f l{level + 1}.mk -j4\n" if level < 3 else "\t@true\n"
+        (work / ("Makefile" if level == 1 else f"l{level}.mk")).write_text(
+            f'all: p s\np:\n\t@echo "$$MAKEFLAGS" > ../flags{level}\ns:\n{down}.PHONY: all p s\n'
+        )
+    try:
+        proc = subprocess.run(
+            ["make", "-C", "work", "-j4"],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            preexec_fn=_limit(701),
+        )
+    finally:
+        os.close(fd)
+    assert proc.returncode == 0 and "cannot be offered" not in proc.stderr, proc.stderr
+    for level in (1, 2, 3):
+        assert "fifo:/proc/self/fd/700" in (tmp_path / f"flags{level}").read_text(), (level, proc.stderr)
+    assert list(tmp.iterdir()) == []
+
+
+@pytest.mark.parametrize("holder", ["a recipe's own fd 700", "a lifeline pipe at soft 761"])
+def test_another_holders_fd_700_is_left_alone_and_the_sub_pool_takes_701(tmp_path, helper, make44, holder):  # noqa: F811
+    """UX-1942: only a free 700 or the relay's own vault is replaced; the lifeline stands in for UX-1910's L."""
+    work, fd, env, fds, tmp = _setup(tmp_path, helper, make44)
+    (work / "inner.mk").write_text(
+        'all:\n\t@readlink /proc/self/fd/700 > ../at700; echo "$$MAKEFLAGS" > ../flags\n.PHONY: all\n'
+    )
+    run, keep, limit = "$(MAKE) -f inner.mk -j4", (), None
+    if holder.startswith("a recipe"):
+        log = "os.dup2(os.open('../log', os.O_WRONLY | os.O_CREAT), 700)"
+        run = f"{sys.executable} -c \"import os, sys; {log}; os.execvp(sys.argv[1], sys.argv[1:])\" {run}"
+    else:
+        r, w = os.pipe()
+        os.dup2(w, 700, inheritable=True)
+        os.close(w)
+        keep, limit, life = (700,), _limit(761), f"pipe:[{os.fstat(700).st_ino}]"
+    (work / "Makefile").write_text(f"all:\n\t+{run}\n.PHONY: all\n")
+    try:
+        proc = subprocess.run(
+            ["make", "-C", "work"],
+            cwd=tmp_path,
+            env=env,
+            pass_fds=keep,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            preexec_fn=limit,
+        )
+    finally:
+        for extra in (fd, *keep, *((r,) if keep else ())):
+            os.close(extra)
+    assert proc.returncode == 0, proc.stderr
+    at700 = (tmp_path / "at700").read_text().strip()
+    assert at700 == (str(tmp_path / "log") if not keep else life), (at700, proc.stderr)
+    assert "fifo:/proc/self/fd/701" in (tmp_path / "flags").read_text(), proc.stderr
 
 
 @pytest.mark.parametrize("named", ["its own", "another"])
@@ -217,36 +289,45 @@ def _nested(work, run, inner=3, per=4, jargs="-j8"):
 
 
 def _no_proc(tmp_path):
-    """A script running its argv with a tmpfs over /proc in a private mount ns; None where that is refused."""
-    script = tmp_path / "noproc"
-    script.write_text(
-        "#!/bin/sh\nexec unshare -m --propagation private sh -c 'mount -t tmpfs t /proc && exec \"$@\"' sh \"$@\"\n"
-    )
-    script.chmod(0o755)
-    probe = subprocess.run([str(script), "test", "!", "-e", "/proc/self"], capture_output=True)
-    return script if probe.returncode == 0 else None
+    """A script running its argv with a tmpfs over /proc in a private mount ns (`unshare -m`, else `-r -m`); None where
+    both are refused."""
+    for flags in ("-m", "-r -m"):
+        script = tmp_path / "noproc"
+        script.write_text(
+            f"#!/bin/sh\nexec unshare {flags} --propagation private sh -c 'mount -t tmpfs t /proc && exec \"$@\"' sh \"$@\"\n"
+        )
+        script.chmod(0o755)
+        probe = subprocess.run([str(script), "test", "!", "-e", "/proc/self"], capture_output=True)
+        if probe.returncode == 0:
+            return script
+    return None
 
 
 @pytest.mark.parametrize("fd_n", ["inherited, no /proc", "closed"])
 def test_a_nested_make_whose_proc_fd_auth_names_nothing_stays_inside_the_pool(tmp_path, helper, make44, fd_n):  # noqa: F811
-    """brk402: `fifo:/proc/self/fd/N` that does not resolve is the pair N,N and make's -j8 goes; closed N runs -j1."""
+    """brk402: `fifo:/proc/self/fd/N` that does not resolve is the pair N,N and make's -j8 goes; a closed N is `-2,-2`
+    with make's own -j8 kept (UX-2012), the pool untouched."""
     work, fd, env, fds, tmp = _setup(tmp_path, helper, make44)
     if fd_n == "closed":
         run = f"{sys.executable} -c 'import os, sys; os.close(700); os.execvp(sys.argv[1], sys.argv[1:])' make "
     else:
         script = _no_proc(tmp_path)
         if script is None:
-            pytest.skip("no private mount namespace here (unshare -m and a tmpfs over /proc need CAP_SYS_ADMIN)")
+            pytest.skip(
+                "no private mount namespace here (neither unshare -m nor unshare -r -m, with a tmpfs over /proc)"
+            )
         run = f"{script} make "
     _nested(work, run)
     proc, vault = _run(tmp_path, work, fd, env, fds, tmp, ["-j4"])
     assert proc.returncode == 0, proc.stderr
     peak, widths, running = jobserver_peak.peak(tmp_path / "widths.log")
     assert running == 0 and len(widths) == 12, proc.stderr
-    assert peak <= POOL, f"{peak} at once under a pool of {POOL}: {proc.stderr}"
-    assert sorted(vault) == sorted(ceiling.SEED), vault
     if fd_n != "closed":
+        assert peak <= POOL, f"{peak} at once under a pool of {POOL}: {proc.stderr}"
         assert "using -j1" not in proc.stderr, f"an inherited N not joined as N,N: {proc.stderr}"
+    else:
+        assert peak == 3 * 4, f"a closed N must keep make's own -j8 on all 3 x 4 jobs, not cap it: peak {peak}"
+    assert sorted(vault) == sorted(ceiling.SEED), vault
 
 
 @pytest.mark.parametrize("plus", ["+", ""])

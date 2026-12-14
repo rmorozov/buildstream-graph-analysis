@@ -380,6 +380,8 @@ tools/bga_view.py            the viewer's server and `--export`
 tools/bga_timeline.py        one trace, both planes
 tools/bst_baseline_set.py    assembling a baseline set from published refs
 tools/jobserver_arms.py      an off/auto Plane 2 pair read by width (UX-905)
+tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812 (open)
+tools/owner_reading.py       the owner's 16-core legs, resumable, into one JSON (UX-2017)
 tools/hang_witness.py        what a quiet build waits on: processes, FIFOs,
                          the pool's unread tokens (UX-905)
 tools/jobserver/__init__.py  the jobserver subtool's declared surface; only
@@ -538,6 +540,8 @@ tools/jobserver/client/token.c   `bga-token`, the static jobserver client a wrap
                              execs: take, row, run, row, give back
 tools/jobserver/client/jsgate.c  `jsgate.so`, the preload that feeds a pool a make
                              mints from the one it inherited (UX-1854)
+tools/jobserver/client/trust.h   the trust rule both C files compile: pool_same,
+                             pair_trusted (UX-2059)
 tools/native_trace/trackevent.py  Perfetto's own TrackEvent format, written as
                              a stream by the stdlib (UX-298, Direction 15)
 tools/native_trace/pool_escapes.py  the processes that left their sandbox's
@@ -548,6 +552,8 @@ tools/native_trace/prebuilt.py  the hook and spine a `BGA_HOOK=prebuilt`
                              wheel ships, used while their stamp matches (UX-1373)
 tools/native_trace/source_subtree.py  an element's compiler CPU keyed by the
                              source directory the compiler read (UX-1573)
+tools/native_trace/recc_cost.py  what recc did per element: its process tree
+                             and its statsd file, read per sandbox
 tools/jobserver/client/wrappers/_common.sh  the jobserver token-holding
                              wrappers' shared logic - `ld.lld`/`lld`/
                              `lld-link`/`ld.gold`/`mold`/`ninja` each source it
@@ -619,11 +625,13 @@ tests/bst_examples_clock.json  the jobs API's bst-examples spans `--fetch` read;
 tests/dom_shim.mjs         the one DOM every viewer guard runs on (UX-264)
 tests/viewer.mjs           the viewer's exports as one namespace, so a guard names a symbol not a module (UX-337)
 tests/cdp.mjs              headless Chrome over CDP, no dependencies (UX-257)
+tests/cdp_wire.mjs         cdp.mjs's reply path and settle loop, driven by a fake target (UX-2010)
 tests/browser.py           what drives it from a test; every geometric claim goes through here
 tests/pages.py             the exported page every browser guard measures - the *snapshot* is copied, not the run (UX-359)
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)
 tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summed over time, and the pinned clients (UX-1480)
 tests/dtlto_arms.py       off / pin / dtlto read on one ThinLTO link beside burners; a reading, not a test
+tests/dtlto_cache_arms.py persisted vs per-link ThinLTO cache on a DTLTO relink; a reading, not a test
 tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it

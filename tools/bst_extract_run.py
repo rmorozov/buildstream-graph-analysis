@@ -443,6 +443,28 @@ def _read_bga_source_kind_map(project_dir: str) -> Optional[dict]:
     return mapping
 
 
+def project_conf_variables(project_dir: str) -> tuple[dict, Optional[str]]:
+    """`project.conf`'s `variables` mapping, and why it could not be read (UX-2014): `({}, None)` when absent."""
+    try:
+        import yaml
+    except ImportError:
+        return {}, None
+    path = Path(project_dir) / "project.conf"
+    if not path.exists():
+        return {}, None
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        return {}, f"{path}: {type(exc).__name__}"
+    data = {} if data is None else data  # an empty document declares nothing
+    if not isinstance(data, dict):
+        return {}, f"{path}: the root is not a mapping ({type(data).__name__})"
+    variables = data.get("variables", {})  # a present `variables:` with no value is not a mapping
+    if not isinstance(variables, dict):
+        return {}, f"{path}: `variables` is not a mapping ({type(variables).__name__})"
+    return variables, None
+
+
 def _read_bga_jobserver_env(project_dir: str) -> list:
     """`UX-851`: `project.conf`'s declared jobserver env-var prefixes,
     the same minimal-YAML read `_read_bga_source_kind_map` uses.
@@ -463,18 +485,8 @@ def _read_bga_jobserver_env(project_dir: str) -> list:
     """
     import re
 
-    try:
-        import yaml
-    except ImportError:
-        return []
     project_conf_path = Path(project_dir) / "project.conf"
-    if not project_conf_path.exists():
-        return []
-    try:
-        data = yaml.safe_load(project_conf_path.read_text()) or {}
-    except yaml.YAMLError:
-        return []
-    declared = (data.get("variables") or {}).get("bga-jobserver-env")
+    declared = project_conf_variables(project_dir)[0].get("bga-jobserver-env")
     if not declared:
         return []
     name_re = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

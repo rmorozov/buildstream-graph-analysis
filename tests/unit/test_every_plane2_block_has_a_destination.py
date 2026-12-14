@@ -103,7 +103,15 @@ class TestTheInventoryCoversTheReport:
         `compile_cost_by_subtree` (UX-1573) likewise postdate the fixture.
         """
         stale = sorted(
-            set(plane2.DESTINATIONS) - set(report) - {"resource_pressure", "junction_names", "compile_cost_by_subtree"}
+            set(plane2.DESTINATIONS)
+            - set(report)
+            - {
+                "resource_pressure",
+                "junction_names",
+                "compile_cost_by_subtree",
+                "recc",
+                "recc_metrics_unattributed",
+            }
         )
         assert stale == [], f"declared destinations for blocks no capture writes: {stale}"
 

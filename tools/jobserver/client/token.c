@@ -17,7 +17,8 @@
  * one idle and the memory gate is green), one row per parent token; `as
  * NAME -- cmd` execs cmd with argv[0] NAME. UX-1516: `check` prints the
  * auth `run` would judge, its verdict and the gate, and takes no token.
- * UX-1853: `relay --attach POOL --ctl FD [--done FD]` runs the same relay on a pool a make minted.
+ * UX-1853: `relay --attach POOL --ctl FD [--done FD] --life FD` runs the same relay on a pool a make minted.
+ * UX-1859: `gate NAME -- PATH` exits 0 when jsgate.so, in a probe of PATH, says it would gate that make.
  * UX-1517: an `acquire` row carries `want`, `got` and `wait_s`, on CLOCK_MONOTONIC. UX-1651: `dtlto JSON` is
  * lld's ThinLTO distributor: a backend per slot lld holds, one more per token, one row pair per token.
  */
@@ -38,10 +39,13 @@
 #include <sys/prctl.h>
 #include <sys/signalfd.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "trust.h"
 
 /* glibc 2.17 (manylinux2014) has both; the fallbacks keep an older header building. */
 #ifndef O_CLOEXEC
@@ -60,6 +64,9 @@
 #define BORROW_MAX 4096L /* the most tokens an adaptive relay holds at once */
 #define SUBPOOL_FD 700 /* UX-1797: the lowest fd a `fifo:/proc/self/fd/N` sub-pool takes, below jsgate's 900 */
 #define TICK_NS 10000000L
+#ifndef SYS_close_range
+#define SYS_close_range 436
+#endif
 #define GATE_FRESH_MS 750L /* three of PoolController's 0.25 s ticks: an older gate file reads red */
 
 static const char *g_tool = "";
@@ -68,6 +75,7 @@ static char g_pidns[256];
 static char g_subpool[64]; /* UX-1543: a relay's rows name its child pipe, `dev:ino`, and its width */
 static char g_fifo[64];    /* UX-1721: the FIFO its vault reads, `dev:ino`, named on each acquire and release row */
 static long g_width;
+static const char *g_make; /* UX-1856: the `attached` row's make, `pid:start:t[:r,w]` as the gate measured it */
 static long g_want = -1; /* UX-1517: the next `acquire` row's demand, and its wait: */
 static int64_t g_wait_ns; /* 64 bits where `long` is 32 (i686, armv7l): 2.15 s of ns wraps it */
 
@@ -184,6 +192,11 @@ static int ledger_row(const char *kind, long tokens)
         put(row, &n, g_fifo);
         put(row, &n, "\"");
     }
+    if (g_make && strcmp(kind, "attached") == 0) {
+        put(row, &n, ",\"make\":\"");
+        put(row, &n, g_make);
+        put(row, &n, "\"");
+    }
     put(row, &n, ",\"element\":\"");
     const char *element = getenv("BST_TRACE_ELEMENT");
     put_json(row, &n, element ? element : "");
@@ -216,33 +229,144 @@ static int ledger_row(const char *kind, long tokens)
     return 0;
 }
 
+/* UX-1864: field 22 of `path`'s stat line, which must be `pid`'s (in state `want` under `ppid` when `want` is
+ * set), less this time namespace's boottime offset (USER_HZ 100); 0 unread, another's or part of a tick. */
+static uint64_t proc_start(const char *path, long pid, char want, long ppid)
+{
+    char stat[1024], offsets[256];
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd < 0 ? -1 : read(fd, stat, sizeof stat - 1);
+    if (fd >= 0)
+        close(fd);
+    stat[n > 0 ? n : 0] = 0;
+    char *at;
+    const char *p = strrchr(stat, ')');
+    if (n <= 0 || strtol(stat, &at, 10) != pid || *at != ' ' || !p || p[1] != ' ')
+        return 0;
+    p += 2;
+    if (want && (p[0] != want || p[1] != ' ' || strtol(p + 2, &at, 10) != ppid || *at != ' '))
+        return 0;
+    for (int field = 3; field < 22; field++)
+        if (!(p = strchr(p, ' ')) || !*++p)
+            return 0;
+    if (*p < '0' || *p > '9')
+        return 0;
+    errno = 0;
+    uint64_t start = (uint64_t)strtoull(p, &at, 10);
+    if (errno || *at != ' ')
+        return 0;
+    int64_t sec = 0, nsec = 0;
+    fd = open("/proc/self/timens_offsets", O_RDONLY | O_CLOEXEC);
+    n = fd < 0 ? -1 : read(fd, offsets, sizeof offsets - 1);
+    if (fd >= 0)
+        close(fd);
+    offsets[n > 0 ? n : 0] = 0;
+    const char *line = n > 0 ? strstr(offsets, "boottime ") : NULL;
+    if (line) {
+        char *end;
+        sec = strtoll(line + 9, &at, 10);
+        nsec = strtoll(at, &end, 10);
+        if (at == line + 9 || end == at)
+            return 0;
+    }
+    int64_t ticks = sec * 100 + nsec / 10000000;
+    if (nsec % 10000000 || (ticks > 0 && (uint64_t)ticks >= start))
+        return 0;
+    return start - (uint64_t)ticks;
+}
+
+/* A zombie child's start, read before it is reaped; 0 when this /proc is not this namespace's. */
+static uint64_t child_start(pid_t child)
+{
+    char path[48];
+    if (!proc_start("/proc/self/stat", getpid(), 0, 0))
+        return 0;
+    snprintf(path, sizeof path, "/proc/%ld/stat", (long)child);
+    return proc_start(path, child, 'Z', getpid());
+}
+
 /* UX-1658: the hook's END is a destructor, so a child that leaves by `_exit` (lld) or a signal writes none; its
- * reaper writes one, `src=reap`, in the hook's line shape. The tracer takes it only for a record still open. */
-static void trace_reap(pid_t child, int status)
+ * reaper writes one in the hook's line shape. The tracer takes it only for a record still open. */
+static void trace_end(pid_t pid, pid_t ppid, uint64_t start, const char *src, const char *how)
 {
     const char *log = getenv("BST_TRACE_LOG");
     struct timespec ts;
-    if (!log || !*log || child <= 0 || clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+    if (!log || !*log || pid <= 0 || clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
         return;
     const char *element = getenv("BST_TRACE_ELEMENT"), *inv = getenv("BST_TRACE_INVOCATION");
-    char how[32], line[ROW_MAX];
-    if (WIFSIGNALED(status))
-        snprintf(how, sizeof how, "signal:%d", WTERMSIG(status));
-    else
-        snprintf(how, sizeof how, "%d", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
-    int n = snprintf(line, sizeof line,
-                     "END pid=%ld ppid=%ld ts=%" PRId64 ".%09ld element=%s inv=%s src=reap exit=%s argv=unread cmd=\n",
-                     (long)child, (long)getpid(), (int64_t)ts.tv_sec, (long)ts.tv_nsec,
-                     element ? element : "unknown", inv ? inv : "none", how); /* the hook's defaults: a key it shares */
-    if (n <= 0 || n >= (int)sizeof line)
+    element = element ? element : "unknown"; /* the hook's defaults: a key it shares */
+    inv = inv ? inv : "none";
+    static const char inv_key[] = " inv=", tail[] = " argv=unread cmd=\n";
+    char start_word[32] = "", words[96], line[ROW_MAX];
+    if (start)
+        snprintf(start_word, sizeof start_word, " start=%" PRIu64, start);
+    int words_len = snprintf(words, sizeof words, " src=%s exit=%s%s", src, how, start_word);
+    int fixed = snprintf(line, sizeof line, "END pid=%ld ppid=%ld ts=%" PRId64 ".%09ld element=", (long)pid,
+                         (long)ppid, (int64_t)ts.tv_sec, (long)ts.tv_nsec);
+    if (fixed <= 0 || words_len <= 0 || words_len >= (int)sizeof words)
         return;
+    size_t need = (size_t)fixed + (sizeof inv_key - 1) + (size_t)words_len + (sizeof tail - 1);
+    if (need >= sizeof line)
+        return;
+    /* UX-1865: past the line, cut as the hook's UX-1564 head does: the invocation to the room, the element after. */
+    size_t room = sizeof line - 1 - need, inv_kept = strnlen(inv, room), kept = strnlen(element, room - inv_kept);
+    size_t n = (size_t)fixed;
+    memcpy(line + n, element, kept);
+    n += kept;
+    memcpy(line + n, inv_key, sizeof inv_key - 1);
+    n += sizeof inv_key - 1;
+    memcpy(line + n, inv, inv_kept);
+    n += inv_kept;
+    memcpy(line + n, words, (size_t)words_len);
+    n += (size_t)words_len;
+    memcpy(line + n, tail, sizeof tail - 1);
+    n += sizeof tail - 1;
     int fd = open(log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0644);
     if (fd < 0)
         return;
     struct stat st;
     if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
-        (void)quiet_write(fd, line, (size_t)n);
+        (void)quiet_write(fd, line, n);
     close(fd);
+}
+
+/* UX-1864: an exited child (`who`, or any at 0) seen by waitid(WNOWAIT), its `src=reap` END written while its pid
+ * and /proc entry are still its own, then reaped into `status`: its pid, 0 none ready (WNOHANG), -1 errno. */
+static pid_t reap(pid_t who, int options, int *status)
+{
+    siginfo_t si;
+    memset(&si, 0, sizeof si);
+    if (waitid(who ? P_PID : P_ALL, (id_t)who, &si, WEXITED | WNOWAIT | options) != 0) {
+        if (errno == EINTR || errno == ECHILD)
+            return -1;
+        pid_t done; /* a filter refuses waitid: reap by wait4 as before UX-1864, the END with no start */
+        while ((done = waitpid(who ? who : -1, status, options)) < 0 && errno == EINTR)
+            ;
+        if (done > 0) {
+            char how[32];
+            if (WIFSIGNALED(*status))
+                snprintf(how, sizeof how, "signal:%d", WTERMSIG(*status));
+            else
+                snprintf(how, sizeof how, "%d", WIFEXITED(*status) ? WEXITSTATUS(*status) : -1);
+            trace_end(done, getpid(), 0, "reap", how);
+        }
+        return done;
+    }
+    if (si.si_pid == 0)
+        return 0;
+    const char *log = getenv("BST_TRACE_LOG");
+    if (log && *log) {
+        char how[32];
+        if (si.si_code == CLD_KILLED || si.si_code == CLD_DUMPED)
+            snprintf(how, sizeof how, "signal:%d", si.si_status);
+        else
+            snprintf(how, sizeof how, "%d", si.si_code == CLD_EXITED ? si.si_status : -1);
+        trace_end(si.si_pid, getpid(), child_start(si.si_pid), "reap", how);
+    }
+    while (waitpid(si.si_pid, status, 0) < 0)
+        if (errno != EINTR)
+            return -1;
+    return si.si_pid;
 }
 
 static int same_fifo(const struct stat *a, const struct stat *b)
@@ -278,9 +402,9 @@ static int parse_pair(const char *auth, int *r, int *w)
 /* UX-1516: token_check's verdicts by number, as `check` names them; 0 is trusted. */
 static const char *const REFUSAL[] = {"trusted",    "no auth",   "malformed auth", "missing fifo",
                                       "not a fifo", "closed fd", "not a pipe",     "unrelated pipe pair",
-                                      "reopen failed", "auth too long"};
+                                      "reopen failed", "auth too long", "wrong end"};
 enum { TRUSTED, NO_AUTH, MALFORMED, MISSING_FIFO, NOT_FIFO, CLOSED_FD, NOT_PIPE, UNRELATED_PAIR, REOPEN_FAILED,
-       TOO_LONG };
+       TOO_LONG, WRONG_END };
 static int g_auth_long; /* last_auth found a last word of AUTH_MAX bytes or more */
 
 /* UX-1797: a `fifo:/proc/self/fd/N` auth names this process's fd N, so it must be the pipe its relay named. */
@@ -294,7 +418,7 @@ static int relays_pipe(const struct stat *id)
     return strcmp(at + 1, have) == 0;
 }
 
-/* The one trust rule (UX-1452): the auth names one FIFO, both ends of a pair alike; `id` is that FIFO. */
+/* The one trust rule (UX-1452, UX-2059): one FIFO, a pair by trust.h's pair_trusted; `id` is that FIFO. */
 static int token_check(const char *auth, struct stat *id)
 {
     if (strncmp(auth, "fifo:", 5) == 0) {
@@ -314,7 +438,23 @@ static int token_check(const char *auth, struct stat *id)
         return CLOSED_FD;
     if (!S_ISFIFO(id->st_mode) || !S_ISFIFO(ws.st_mode))
         return NOT_PIPE;
-    return same_fifo(id, &ws) ? TRUSTED : UNRELATED_PAIR;
+    if (!pool_same(id, &ws))
+        return UNRELATED_PAIR;
+    return pair_trusted(r, w, id, &ws, fcntl(r, F_GETFL), fcntl(w, F_GETFL)) ? TRUSTED : WRONG_END;
+}
+
+/* UX-2059: `relay --attach`'s pool is make's own, named by the gate from the fd make wrote its seed to: identity alone. */
+static int attach_check(const char *spec, struct stat *id)
+{
+    int r, w;
+    struct stat ws;
+    if (strncmp(spec, "fifo:", 5) == 0)
+        return token_check(spec, id);
+    if (parse_pair(spec, &r, &w))
+        return MALFORMED;
+    if (fstat(r, id) || fstat(w, &ws))
+        return CLOSED_FD;
+    return pool_same(id, &ws) ? TRUSTED : NOT_PIPE;
 }
 
 /* UX-1855: a ledger books only the pool the shim injected, `BST_TRACE_JOBSERVER_POOL=dev:ino`; any other is a copy
@@ -327,6 +467,16 @@ static void book_injected_only(const struct stat *id)
     snprintf(have, sizeof have, "%" PRIu64 ":%" PRIu64, (uint64_t)id->st_dev, (uint64_t)id->st_ino);
     if (want && *want && strcmp(want, have) != 0)
         g_ledger = NULL;
+}
+
+/* An fd on 0-2 moved to the lowest free fd >= 3, close-on-exec, the old one closed; -1 when none is free. */
+static int above_stdio(int fd)
+{
+    if (fd < 0 || fd > 2)
+        return fd;
+    int moved = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+    close(fd);
+    return moved;
 }
 
 /* A fresh description of the checked FIFO (UX-1337: never the one make shares), or -1 if it is not that FIFO. */
@@ -350,7 +500,7 @@ static int vault_open(const char *auth, const struct stat *id)
         return -1;
     }
     snprintf(g_fifo, sizeof g_fifo, "%" PRIu64 ":%" PRIu64, (uint64_t)st.st_dev, (uint64_t)st.st_ino);
-    return fd;
+    return above_stdio(fd);
 }
 
 /* The value of the last `--jobserver-auth=` or `--jobserver-fds=` word, as make's own clients read it. */
@@ -470,9 +620,20 @@ static int pending(const sigset_t *catch)
     return s > 0 ? s : 0;
 }
 
+/* UX-1861: this pid's own END, for the wrapper START that exec'd into the static token; exec keeps its start. */
+static void trace_self(const char *how)
+{
+    const char *log = getenv("BST_TRACE_LOG");
+    if (log && *log) /* untraced: no syscall after the last look for a signal */
+        trace_end(getpid(), getppid(), proc_start("/proc/self/stat", getpid(), 0, 0), "self", how);
+}
+
 static void reraise(int sig)
 {
     sigset_t one;
+    char how[32];
+    snprintf(how, sizeof how, "signal:%d", sig);
+    trace_self(how);
     signal(sig, SIG_DFL);
     kill(getpid(), sig);
     sigemptyset(&one);
@@ -493,9 +654,10 @@ static int usage(void)
 {
     fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
           "       bga-token relay N [--mode ceiling|adaptive] [--style fifo|pair] [--argv0 NAME] -- command [args...]\n"
-          "       bga-token relay --attach R,W|fifo:PATH --ctl FD [--done FD]\n"
+          "       bga-token relay --attach R,W|fifo:PATH --ctl FD [--done FD] --life FD\n"
           "       bga-token as NAME -- command [args...]\n"
           "       bga-token check\n"
+          "       bga-token gate NAME -- PATH\n"
           "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] JSON\n",
           stderr);
     return 2;
@@ -619,6 +781,125 @@ static void relay_step(struct relay *r)
         r->want_since = 0; /* demand met: the next wait starts when the pipe next runs dry */
 }
 
+/* UX-1910: one parent token home, behind its `release` row, or by a plain write when `rows` is 0 (an acquire the
+ * holder's ledger refused: no row follows it). */
+static void relay_home(struct relay *r, int rows)
+{
+    if (rows)
+        relay_give(r);
+    else if (give_back(r->vault, &r->bytes[--r->held], 1) != 0)
+        say("bga: %s: 1 token could not be written back\n", g_tool);
+}
+
+/* The copies idle in the pool read back, never more than are held: how many, each one a token to send home. */
+static long relay_readback(struct relay *r)
+{
+    char sink[256];
+    ssize_t got;
+    long back = 0;
+    while (back < r->held && (got = read(r->own, sink, (size_t)(r->held - back < 256 ? r->held - back : 256))) > 0)
+        back += got;
+    return back;
+}
+
+/* UX-1910: the stop's tail, feeding nothing: a token home per copy read back, the rest once `life` hangs up (no
+ * process the make forked is left to hold a copy); out at held 0, with the first caught signal. */
+static int relay_tail(struct relay *r, int life, int rows, const sigset_t *catch, int sig)
+{
+    while (r->held > 0) {
+        struct pollfd p[2] = {{r->own, POLLIN, 0}, {life, 0, 0}};
+        poll(p, 2, (int)(TICK_NS / 1000000));
+        for (long back = relay_readback(r); back > 0; back--)
+            relay_home(r, rows);
+        while ((life < 0 || (p[1].revents & (POLLHUP | POLLERR))) && r->held > 0)
+            relay_home(r, rows);
+        int s = pending(catch);
+        sig = sig ? sig : s;
+    }
+    return sig;
+}
+
+/* UX-1910: stdio on /dev/null, so a relay waiting on L never holds make's stdout or stderr pipe. */
+static void quiet_stdio(void)
+{
+    int null = open("/dev/null", O_RDWR | O_CLOEXEC);
+    for (int fd = 0; fd < 3 && null >= 0; fd++)
+        if (fd != null)
+            dup2(null, fd);
+    if (null > 2)
+        close(null);
+}
+
+/* UX-1910: the holder, relay_main's detached tail. Vault, pool, life and the hand pipe at 3-6, stdio on /dev/null,
+ * nothing else; `g` read (relay_main's release landed), its acquire under its own pid and start, then the tail. */
+static void holder(struct relay *r, int life, int hand, const sigset_t *catch)
+{
+    int keep[4] = {r->vault, r->own, life, hand}, moved[4];
+    for (int i = 0; i < 4; i++)
+        moved[i] = fcntl(keep[i], F_DUPFD_CLOEXEC, 7);
+    for (int i = 0; i < 4; i++)
+        if (moved[i] < 0 || dup3(moved[i], 3 + i, O_CLOEXEC) != 3 + i)
+            _exit(0); /* no `g` read: relay_main's rows are the audit's */
+    quiet_stdio();
+    if (syscall(SYS_close_range, 7, ~0U, 0) != 0)
+        for (int fd = 7; fd < 65536; fd++)
+            close(fd);
+    r->vault = 3, r->own = 4;
+    char g = 0, me[48];
+    ssize_t k;
+    while ((k = read(6, &g, 1)) < 0 && errno == EINTR)
+        ;
+    if (k != 1 || g != 'g')
+        _exit(0); /* EOF without `g`: relay_main's rows stay open, or its release landed and the tokens are lost */
+    close(6);
+    snprintf(me, sizeof me, "%ld:%" PRIu64, (long)getpid(), proc_start("/proc/self/stat", getpid(), 0, 0));
+    setenv("BGA_TOKEN_START", me, 1);
+    g_want = -1;
+    int rows = ledger_row("acquire", r->held) == 0; /* refused: held with no row, home by plain writes */
+    int sig = relay_tail(r, 5, rows, catch, 0);
+    if (sig)
+        reraise(sig);
+    _exit(0);
+}
+
+/* UX-1910: relay_main's tail after its reap. Held tokens go to a detached holder in the protocol's lose-not-mint
+ * order: the holder forked, relay_main's release, `g` once that row landed, then the holder's acquire. */
+static int relay_handoff(struct relay *r, int life, const sigset_t *catch)
+{
+    struct pollfd p = {life, 0, 0};
+    int hand[2];
+    for (long back = relay_readback(r); back > 0; back--)
+        relay_give(r);
+    if (r->held > 0 && life >= 0 && poll(&p, 1, 0) == 1 && (p.revents & (POLLHUP | POLLERR)))
+        life = -1; /* nothing left to hold a copy */
+    if (r->held <= 0 || life < 0 || pipe2(hand, O_CLOEXEC) != 0)
+        return relay_tail(r, life, 1, catch, 0); /* no hand pipe: the tail in the foreground, J1 kept */
+    pid_t mid = fork();
+    if (mid == 0) {
+        close(hand[1]);
+        if (fork() == 0)
+            holder(r, life, hand[0], catch);
+        _exit(0);
+    }
+    close(hand[0]);
+    if (mid < 0) {
+        close(hand[1]);
+        return relay_tail(r, life, 1, catch, 0);
+    }
+    while (waitpid(mid, NULL, 0) < 0 && errno == EINTR)
+        ;
+    long held = r->held;
+    r->held = 0;
+    if (ledger_row("release", held) != 0 && r->audited) {
+        say("bga: %s: the release row was refused; %ld tokens left to the leak audit\n", g_tool, held);
+        r->kept += held;
+    } else if (quiet_write(hand[1], "g", 1) != 1) {
+        say("bga: %s: the holder is gone; %ld tokens lost until the sandbox exits\n", g_tool, held);
+    }
+    close(hand[1]);
+    return 0;
+}
+
 /* MAKEFLAGS less every auth and -j word, plus the child pipe's auth in the spelling the parent's was given (or
  * `fifo:/proc/self/fd/SUB` when SUB >= 0), all before a `--`: what follows it is make's command-line variables. */
 static char *child_flags(const char *flags, int fds, int rd, int wr, int sub)
@@ -721,9 +1002,14 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         book_injected_only(&id);
     r.cap = r.adaptive && BORROW_MAX > r.width - 1 ? BORROW_MAX : r.width - 1;
     r.bytes = malloc((size_t)r.cap);
-    if (r.vault >= 0 && r.bytes && pipe(p) == 0 && !low_fd_moved(&p[0]) && !low_fd_moved(&p[1])) {
+    if (r.vault >= 0 && r.bytes && pipe(p) == 0 && (low_fd_moved(&p[0]) || low_fd_moved(&p[1]))) {
+        close(p[0]); /* one end left on 0-2 is a stdio the child would inherit */
+        close(p[1]);
+        p[0] = p[1] = -1;
+    }
+    if (p[0] >= 0) {
         snprintf(fdpath, sizeof fdpath, "/proc/self/fd/%d", p[0]);
-        r.own = open(fdpath, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        r.own = above_stdio(open(fdpath, O_RDWR | O_NONBLOCK | O_CLOEXEC));
         if (r.own >= 0 && (fstat(p[0], &ps) || fstat(r.own, &os) || !same_fifo(&ps, &os))) {
             close(r.own);
             r.own = -1;
@@ -733,18 +1019,44 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         fifo = 0; /* brk402: a pair in is a pair out, so `fd:EL` still serves a make < 4.4 reached by path */
     if (r.own >= 0 && fifo) { /* UX-1797: an fd every descendant inherits; a description the relay never uses */
         int fresh = open(fdpath, O_RDWR | O_CLOEXEC), err = errno;
-        sub = fresh >= 0 ? fcntl(fresh, F_DUPFD_CLOEXEC, SUBPOOL_FD) : -1;
+        char mine[48];
+        struct stat at;
+        snprintf(mine, sizeof mine, "fifo:/proc/self/fd/%d", SUBPOOL_FD);
+        /* UX-1942: fd N at every depth, over a free N or this relay's own vault; another holder's N is left alone */
+        int free_n = fstat(SUBPOOL_FD, &at) != 0, vault_n = !free_n && !strcmp(auth, mine); /* token_check stat'd it */
+        if (fresh == SUBPOOL_FD)
+            sub = fresh, fresh = -1;
+        else if (fresh >= 0)
+            sub = free_n || vault_n ? dup3(fresh, SUBPOOL_FD, O_CLOEXEC) : fcntl(fresh, F_DUPFD_CLOEXEC, SUBPOOL_FD);
         err = fresh >= 0 ? errno : err;
         if (fresh >= 0)
             close(fresh);
         if (sub < 0)
-            say("bga: %s: the sub-pool cannot be offered as fifo (%s): make's plain lines run at width 1\n", g_tool,
-                strerror(err));
+            say("bga: %s: the sub-pool cannot be offered as fifo (%s): make gets the pair %d,%d; a plain line gets no "
+                "pool (make hands it -2,-2)\n",
+                g_tool, strerror(err), p[0], p[1]);
         else {
             close(p[0]);
             close(p[1]);
             p[0] = p[1] = -1;
         }
+    }
+    int life[2] = {-1, -1}, hi;
+    if (r.own >= 0 && pipe2(life, O_CLOEXEC) == 0) {
+        if ((hi = fcntl(life[1], F_DUPFD_CLOEXEC, 900)) >= 0) /* UX-1910: L, fd >= 900 */
+            close(life[1]), life[1] = hi;
+        else
+            life[1] = above_stdio(life[1]); /* never the child's stdio */
+        life[0] = above_stdio(life[0]);
+    }
+    if (r.own >= 0 && (life[0] < 0 || life[1] < 0)) { /* no L off stdio: no sub-pool, never a tail with L lost */
+        close(life[0]);
+        close(life[1]);
+        close(r.own);
+        close(p[0]);
+        close(p[1]);
+        close(sub);
+        life[0] = life[1] = r.own = p[0] = p[1] = sub = -1;
     }
     char *child_mf = r.own >= 0 ? child_flags(flags, fds, p[0], p[1], sub) : NULL;
     if (!child_mf) {
@@ -774,6 +1086,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         unsetenv("BST_TRACE_JOBSERVER_AUDITED");
         if (sub >= 0)
             fcntl(sub, F_SETFD, 0); /* the child alone: make never learns fd N, so every descendant keeps it */
+        if (life[1] >= 0)
+            fcntl(life[1], F_SETFD, 0); /* every process make forks holds L */
         restore(old, chld);
         execvp(path, cmd);
         fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, path, strerror(errno));
@@ -783,6 +1097,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     close(p[1]);
     if (sub >= 0)
         close(sub);
+    if (life[1] >= 0)
+        close(life[1]);
     if (child < 0 && !sig)
         say("bga: %s: cannot fork: %s\n", g_tool, strerror(errno));
     while (child > 0) {
@@ -792,18 +1108,12 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
             sig = sig ? sig : s;
             kill(child, s);
         }
-        if (waitpid(child, &status, WNOHANG) == child) {
-            trace_reap(child, status);
+        if (reap(child, WNOHANG, &status) == child)
             break;
-        }
         relay_step(&r);
     }
-    char sink[256];
-    while (read(r.own, sink, sizeof sink) > 0)
-        ;
-    while (r.held > 0)
-        relay_give(&r);
-    sig = sig ? sig : pending(catch);
+    int late = relay_handoff(&r, life[0], catch);
+    sig = sig ? sig : late ? late : pending(catch);
     if (sig)
         reraise(sig);
     int code = child < 0 ? 126 : WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 1;
@@ -844,15 +1154,15 @@ static int fd_arg(const char *s, long *out)
     return parse_int(s, s + strlen(s), INT_MAX, out) == 0 && fcntl((int)*out, F_GETFD) != -1 ? 0 : -1;
 }
 
-/* `relay --attach POOL --ctl FD [--done FD]`: relay_step on a pool make minted, the vault MAKEFLAGS' auth. A `+` on
- * ctl widens by one; any other byte stops: the pool's copies read back, the tokens home with their rows, width-1
- * bytes into the pool, its write end closed, then done. ctl EOF or a signal: the same less the refill. */
+/* `relay --attach POOL --ctl FD [--done FD] --life FD`: relay_step on a pool make minted, the vault MAKEFLAGS' auth.
+ * `r` on done once the refusals pass. A `+` on ctl widens by one; any other byte, ctl EOF or a signal stops: the idle
+ * copies read back, the `attached` row, done closed on the stop byte (else at exit), then relay_tail. */
 static int attach_main(int argc, char **argv, const sigset_t *catch)
 {
     struct relay r = {.vault = -1, .own = -1, .width = 1};
     const char *spec = NULL, *mode = getenv("BST_TRACE_JOBSERVER_SUBPOOL");
-    long ctl = -1, done = -1;
-    int ar = -1, aw = -1;
+    long ctl = -1, done = -1, life = -1;
+    int ar = -1, aw = -1, fed = 0;
     for (int i = 2; i < argc; i += 2) {
         if (i + 1 >= argc)
             return usage();
@@ -862,12 +1172,15 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
             ;
         else if (strcmp(argv[i], "--done") == 0 && done < 0 && fd_arg(argv[i + 1], &done) == 0)
             ;
+        else if (strcmp(argv[i], "--life") == 0 && life < 0 && fd_arg(argv[i + 1], &life) == 0)
+            ;
         else
             return usage();
     }
     if (spec && strncmp(spec, "fifo:", 5) != 0 && parse_pair(spec, &ar, &aw) != 0)
         return usage();
-    if (!spec || ctl < 0 || ctl == done || ctl == ar || ctl == aw || (done >= 0 && (done == ar || done == aw)))
+    if (!spec || ctl < 0 || ctl == done || ctl == ar || ctl == aw || (done >= 0 && (done == ar || done == aw)) ||
+        life < 0 || life == ctl || life == done || life == ar || life == aw) /* UX-1910: L is required */
         return usage();
     r.adaptive = !(mode && strcmp(mode, "ceiling") == 0); /* `_common.sh`'s reading: anything else is adaptive */
     g_tool = "make-relay";
@@ -879,7 +1192,15 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     g_pidns[ns > 0 ? ns : 0] = 0;
 
     struct stat aid, id;
-    if (token_check(spec, &aid) != TRUSTED || (r.own = vault_open(spec, &aid)) < 0) {
+    if (attach_check(spec, &aid) != TRUSTED) {
+        say("bga: %s: cannot attach to %s\n", g_tool, spec);
+        return 2;
+    }
+    /* ar and aw are open now, so no move lands on them; a move that fails refuses before `r` */
+    if ((ctl = above_stdio((int)ctl)) < 0 || (done >= 0 && (done = above_stdio((int)done)) < 0) ||
+        (life = above_stdio((int)life)) < 0)
+        return 2;
+    if ((r.own = vault_open(spec, &aid)) < 0) {
         say("bga: %s: cannot attach to %s\n", g_tool, spec);
         return 2;
     }
@@ -896,6 +1217,7 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
         say("bga: %s: --ctl or --done is the vault\n", g_tool); /* a ctl read off the vault eats its tokens */
         return 2;
     }
+    const char *ledger = g_ledger; /* UX-1856: the `attached` row moves no token, so a copy's relay names its make too */
     if (r.vault >= 0)
         book_injected_only(&id);
     if (ar >= 0) /* make's read-to-EOF ends only when no copy of its write end is left here */
@@ -908,6 +1230,8 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     }
     snprintf(g_subpool, sizeof g_subpool, "%" PRIu64 ":%" PRIu64, (uint64_t)aid.st_dev, (uint64_t)aid.st_ino);
     g_width = r.width;
+    if (done >= 0 && write((int)done, "r", 1) != 1)
+        return 2; /* the gate gave up on us: it sends no `+`, so nothing is held */
 
     int stop = 0, sig = 0;
     while (!stop) {
@@ -926,6 +1250,7 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
             }
             if (plus)
                 attach_widen(&r, plus);
+            fed |= plus > 0;
             if (plus && r.vault < 0)
                 put_plus(r.own, plus);
         }
@@ -934,21 +1259,29 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
         if (!stop && r.vault >= 0 && r.width >= 2)
             relay_step(&r);
     }
-    char sink[256];
-    while (read(r.own, sink, sizeof sink) > 0)
-        ; /* the copies make returned: at its close it holds none */
-    while (r.held > 0)
+    long back = relay_readback(&r); /* our copies make returned, never a byte of its own seed */
+    const char *made = getenv("BGA_JSGATE_MAKE"); /* a `+` read: the gate took our `r`, and a vault fed its make */
+    if (fed && r.vault >= 0 && made && *made && strlen(made) < 64 && strspn(made, "0123456789:,") == strlen(made)) {
+        const char *rows = g_ledger;
+        g_make = made;
+        g_ledger = ledger; /* J5 for a nested mint; J2/S1 hold: no token row of a copy's lands on its ledger */
+        ledger_row("attached", 0); /* refused: silent, and the make reads as an escape */
+        g_ledger = rows;
+    }
+    if (done >= 0 && stop > 0)
+        close((int)done); /* make waits from here on no row: its count is the gate's */
+    while (back-- > 0)
         relay_give(&r);
-    long short_by = stop > 0 ? put_plus(r.own, r.width - 1) : 0;
-    if (short_by)
-        say("bga: %s: the attached pool took %ld of %ld refill bytes\n", g_tool, r.width - 1 - short_by, r.width - 1);
+    if (sig)
+        say("bga: %s: signal %d: feeding stops; %ld tokens held until make's children leave\n", g_tool, sig, r.held);
+    if (r.held > 0)
+        quiet_stdio(); /* the tail may outlive make: its stdio is make's, a pipe a reader waits on */
+    sig = relay_tail(&r, (int)life, 1, catch, sig); /* ctl EOF or a signal: done stays open, the relay alive */
     close(r.own);
-    if (done >= 0)
-        close((int)done);
     sig = sig ? sig : pending(catch);
     if (sig)
         reraise(sig);
-    return r.kept || short_by ? 1 : 0;
+    return r.kept ? 1 : 0;
 }
 
 /* `as NAME`: the command with argv[0] NAME, so make's `$(MAKE)` names the wrapper on PATH, not the real path. */
@@ -958,10 +1291,77 @@ static int as_main(int argc, char **argv, const sigset_t *old, const struct siga
         return usage();
     const char *path = argv[4];
     argv[4] = argv[2];
+    unsetenv("BGA_JSGATE_PROBE"); /* UX-1859: the prober's alone; a caller's never reaches make */
     restore(old, chld);
     execvp(path, argv + 4);
     fprintf(stderr, "bga: cannot run %s: %s\n", path, strerror(errno));
     return 127;
+}
+
+#define PROBE_MS 1000
+
+/* UX-1859: the probe's write end at 900 or above, else 64 below the soft limit (jsgate.c's high()); inheritable. */
+static int probe_fd(int fd)
+{
+    long soft = sysconf(_SC_OPEN_MAX); /* the soft RLIMIT_NOFILE */
+    int hi = fcntl(fd, F_DUPFD, 900);
+    if (hi < 0 && soft > 0 && soft <= INT_MAX)
+        hi = fcntl(fd, F_DUPFD, soft > 74 ? (int)soft - 64 : 10);
+    return hi;
+}
+
+/* UX-1859: `gate NAME -- PATH`: PATH as NAME with `--bga-jsgate-probe`, BGA_JSGATE_PROBE=fd:pid; 0 only on its `g`
+ * within PROBE_MS. jsgate.so writes it from its constructor in this process's own child, in a gated make image. */
+static int gate_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
+{
+    if (argc != 5 || strcmp(argv[3], "--") != 0)
+        return usage();
+    const char *pre = getenv("LD_PRELOAD"), *sw = getenv("BST_TRACE_JSGATE");
+    int named = 0, p[2], verdict = 1, status;
+    for (const char *at = pre; at && *at; at += strcspn(at, " :"), at += *at != 0) {
+        size_t len = strcspn(at, " :");
+        named |= len >= 10 && !strncmp(at + len - 10, "/jsgate.so", 10);
+    }
+    if (!named || (sw && !strcmp(sw, "off")) || pipe2(p, O_CLOEXEC))
+        return 1;
+    pid_t me = getpid(), probe = fork();
+    if (probe == 0) {
+        char var[64], *av[] = {argv[2], "--bga-jsgate-probe", NULL};
+        restore(old, chld);
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        int null = open("/dev/null", O_RDWR), fd = probe_fd(p[1]);
+        if (getppid() != me || null < 0 || fd < 0 || dup2(null, 0) < 0 || dup2(null, 1) < 0 || dup2(null, 2) < 0)
+            _exit(127);
+        snprintf(var, sizeof var, "%d:%ld", fd, (long)me);
+        setenv("BGA_JSGATE_PROBE", var, 1);
+        execv(argv[4], av);
+        _exit(127);
+    }
+    close(p[1]);
+    int64_t until = mono_ms() + PROBE_MS;
+    if (probe > 0) {
+        struct pollfd pf = {p[0], POLLIN, 0};
+        char byte = 0;
+        int64_t left;
+        while ((left = until - mono_ms()) > 0 && poll(&pf, 1, (int)left) < 0 && errno == EINTR)
+            ;
+        if (pf.revents && read(p[0], &byte, 1) == 1 && byte == 'g')
+            verdict = 0;
+        while (waitpid(probe, &status, WNOHANG) == 0) { /* its own exit within the deadline keeps its END */
+            if (mono_ms() >= until) {
+                kill(probe, SIGKILL);
+                waitpid(probe, &status, 0);
+                break;
+            }
+            struct timespec tick = {0, 1000000L};
+            nanosleep(&tick, NULL);
+        }
+    }
+    close(p[0]);
+    int sig = pending(catch);
+    if (sig)
+        reraise(sig);
+    return verdict;
 }
 
 /* A value `check` echoes, its control bytes and `\` as `\xHH`: one value never reads as two lines or fields. */
@@ -1498,8 +1898,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
         }
         int status;
         pid_t done;
-        while ((done = waitpid(-1, &status, WNOHANG)) > 0) {
-            trace_reap(done, status);
+        while ((done = reap(0, WNOHANG, &status)) > 0) {
             for (long k = 0; k < running; k++)
                 if (pids[k] == done) {
                     pids[k] = pids[--running];
@@ -1517,7 +1916,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     return failed || r.kept ? 1 : 0;
 }
 
-int main(int argc, char **argv)
+static int dispatch(int argc, char **argv)
 {
     /* signal(7)'s Term and Core defaults but KILL and the synchronous faults (SEGV BUS ILL FPE TRAP SYS). */
     static const int caught[] = {SIGHUP,  SIGINT,  SIGQUIT,   SIGABRT, SIGUSR1, SIGUSR2, SIGPIPE, SIGALRM,
@@ -1542,6 +1941,8 @@ int main(int argc, char **argv)
         return as_main(argc, argv, &old, &chld);
     if (argc == 2 && strcmp(argv[1], "check") == 0)
         return check_main(&catch);
+    if (argc >= 2 && strcmp(argv[1], "gate") == 0)
+        return gate_main(argc, argv, &catch, &old, &chld);
     if (argc >= 2 && strcmp(argv[1], "dtlto") == 0)
         return dtlto_main(argc, argv, &catch, &old, &chld);
     const char *cap_s = NULL, *budget_s = NULL;
@@ -1610,18 +2011,17 @@ int main(int argc, char **argv)
     while (child > 0) {
         int s = sigwaitinfo(&catch, NULL);
         if (s == SIGCHLD) {
-            if (waitpid(child, &status, WNOHANG) == child)
+            if (reap(child, WNOHANG, &status) == child)
                 break;
         } else if (s > 0) {
             sig = sig ? sig : s;
             kill(child, s);
         } else if (errno != EINTR) {
-            while (waitpid(child, &status, 0) < 0 && errno == EINTR)
+            while (reap(child, 0, &status) < 0 && errno == EINTR)
                 ;
             break;
         }
     }
-    trace_reap(child, status);
 
     /* The owner's order (UX-1460 review): the row, then the bytes; a refused row under an auditor keeps them. */
     int kept = 0;
@@ -1640,4 +2040,13 @@ int main(int argc, char **argv)
                : WIFSIGNALED(status)    ? 128 + WTERMSIG(status)
                                         : 1;
     return kept && code == 0 ? 1 : code;
+}
+
+int main(int argc, char **argv)
+{
+    int code = dispatch(argc, argv);
+    char how[16];
+    snprintf(how, sizeof how, "%d", code & 0xff);
+    trace_self(how);
+    return code;
 }

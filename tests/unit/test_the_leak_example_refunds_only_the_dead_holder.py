@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import select
 import shutil
 import subprocess
 import time
@@ -244,6 +245,18 @@ def _example_graph():
     return kinds, deps
 
 
+def _take(fd, within=10.0):
+    """One byte off the nonblocking pool, waiting for one (UX-1996: a broker or the seed can leave it empty a moment)."""
+    end = time.monotonic() + within
+    while True:
+        try:
+            return os.read(fd, 1)
+        except BlockingIOError:
+            if time.monotonic() >= end:
+                raise
+            select.select([fd], [], [], end - time.monotonic())
+
+
 class _Sandbox:
     """The build: two wrapper holders as `run.sh` leaves them - the live one's sandbox alive, the dead one's gone."""
 
@@ -255,8 +268,8 @@ class _Sandbox:
         fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
         live = {"inv": str(os.getpid()), "element": "leak.bst"}
         start = time.time()
-        rows = [_row("acquire", 4, start, len(os.read(fd, 1)), **live)]
-        rows.append(_row("acquire", 30, time.time(), len(os.read(fd, 1)), inv=_Sandbox.gone, element="leak.bst"))
+        rows = [_row("acquire", 4, start, len(_take(fd)), **live)]
+        rows.append(_row("acquire", 30, time.time(), len(_take(fd)), inv=_Sandbox.gone, element="leak.bst"))
         with ledger.open("a", encoding="utf-8") as handle:
             handle.writelines(json.dumps(row) + "\n" for row in rows)
         while time.time() < start + 12 and (time.time() < start + 3.2 or "leaked" not in ledger.read_text()):
@@ -268,6 +281,20 @@ class _Sandbox:
 
     def wait(self):
         return 0
+
+
+def test_a_take_waits_for_a_byte_the_pool_has_not_got_yet(tmp_path):
+    """UX-1996: the sandbox's read waits on the pool, not on its timing - a byte written 0.3 s late is taken."""
+    fifo = tmp_path / "pool"
+    os.mkfifo(fifo)
+    fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+    late = subprocess.Popen(["sh", "-c", f"sleep 0.3; printf + > {fifo}"])
+    try:
+        assert _take(fd) == b"+"
+    finally:
+        late.kill()  # a writer opening after the pool closed would block for good
+        late.wait()
+        os.close(fd)
 
 
 @pytest.mark.timeout(60)
@@ -284,7 +311,7 @@ def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, m
     gone.wait()
     monkeypatch.setattr(_Sandbox, "gone", str(gone.pid))
     monkeypatch.setenv("BGA_ADMISSION", admission)
-    for name in ("compile_hook", "compile_token", "probe_bwrap_shim"):
+    for name in ("compile_hook", "compile_token", "compile_jsgate", "probe_bwrap_shim"):
         monkeypatch.setattr(tracer, name, lambda _path: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
     monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)

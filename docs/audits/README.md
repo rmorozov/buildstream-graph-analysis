@@ -32,6 +32,7 @@ to instead of superseded:
 | [`retro-2026-11-09.md`](retro-2026-11-09.md) | the sixth weekly retro — the tool's 0 misses 7 closed rows' header `Guard:`, the red ledger has never recorded a catch, and where each of the twelve proposals went |
 | [`retro-2026-11-30.md`](retro-2026-11-30.md) | the seventh weekly retro — main red on round 176's squash merge (dateline guard), one nix fetch with no retry, round 176's close asked no retro proposal |
 | [`retro-2026-12-07.md`](retro-2026-12-07.md) | the eighth weekly retro — 32 rounds in a week, 14 of 36 main runs red: 5 squash merges and 9 timing guards on cells pull requests skip; 39% of runs unpriced |
+| [`retro-2026-12-14.md`](retro-2026-12-14.md) | the ninth weekly retro — main red now on 3.11: `os.unshare` is 3.12+ and pull requests run 3.12 alone; the nix fetch still has no retry; a closed timing row reds again |
 
 The rounds themselves:
 

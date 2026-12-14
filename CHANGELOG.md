@@ -39,6 +39,7 @@ derivation actually reads.
 
 | release | date | closed rows | kind |
 |---|---|---|---|
+| [0.7.1](#071--the-311-floor-green-again-and-the-jobserver-batch-2026-12-14) | 2026-12-14 | 1610 | patch |
 | [0.7.0](#070--a-jobserver-ready-for-a-pilot-and-recc-and-dtlto-read-2026-12-07) | 2026-12-07 | 1567 | breaking |
 | [0.6.3](#063--a-stale-analysis-says-so-and-ubuntu-2604-2026-11-27) | 2026-11-27 | 1333 | patch |
 | [0.6.2](#062--python-311-again-2026-11-05) | 2026-11-05 | 1313 | patch |
@@ -65,6 +66,104 @@ round 86 first "corrected" that to *a lineage `main` cannot reach*.
 Both are wrong: `pyproject.toml` enters this history at `4ace856`
 (2026-08-13) and `0.2.0` is an ordinary release. The wrong correction
 was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
+
+## 0.7.1 — the 3.11 floor green again, and the jobserver batch (2026-12-14)
+
+0.7.0 plus the 43 rows closed since, most of them the jobserver batch's. The pool hands a refund to its holder once
+however the holder exits (`UX-1832`, `UX-1834`, `UX-1835`, `UX-1838`), judges a zombie or a holder killed mid-audit as
+gone (`UX-1821`, `UX-1822`), and follows a live affinity and a cgroup quota when it reads busy cores (`UX-1936`..`UX-1938`).
+The gate the jobserver loads keeps a relay's tokens out of an orphan's hands (`UX-1910`, `UX-1911`), holds make's exit
+count to its seed (`UX-2040`), and one trust rule judges every descriptor it is handed (`UX-2059`, `UX-2012`,
+`UX-2013`); the make wrapper stops rewriting (GNU)MAKEFLAGS values (`UX-1859`). A prebuilt hook loads in any sandbox,
+musl 1.1/1.2 and glibc 2.17..2.39, on x86_64 and aarch64 (`UX-2018`), which retires 0.6.1's glibc 2.34 floor for the
+prebuilt wheel. `analyze` and `correlate` say when builders past the cores starve the critical path under `auto`
+(`UX-2015`), and `tools/owner_reading.py` is the one script an owner runs on a 16-core host for the savings figure
+(`UX-2017`). main's push matrix is green on the 3.11 floor again: a test helper called `os.unshare`, which is 3.12+
+(`UX-2181`), and the scheduled Timing run, its load flake and its download flake are closed beside it
+(`UX-2182`..`UX-2184`).
+
+**The jobserver stays pilot-ready and off by default.** Still no savings figure: it waits on the 16-core owner reading.
+Two known High rows ship open: under `auto` the pool withdraws its tokens for load that is not its own, so a mixed
+graph runs 10.7% slower than `off` (`UX-2140`), and a recipe that clears MAKEFLAGS runs its make at its own width
+past the pool (`UX-2062`).
+
+**Contract delta:** none — the twenty-nine contracts and the command surface are `0.7.0`'s, which makes the row
+`patch`.
+
+**Carried findings.** Reviews 49 and 50 (closed-row markers 1574 and 1600) filed nothing new. Walk seed 9 filed
+nothing; walk seed 8's four still ship open: the capacity Note beside a run-context that records both inputs
+(`UX-1998`), a Plane 2 report joined though it shares no element with the run (`UX-1999`), a Perfetto hand-off with
+no timeline behind it (`UX-2000`), and `bga jobserver doctor` calling make 4.3's pipe pair a FIFO (`UX-2001`).
+
+```text state
+contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
+commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
+```
+
+### What landed
+
+<!-- generated: UX-252 1567→1610 -->
+43 scenarios closed (closed-row markers 1567 → 1610).
+
+**contracts**
+
+- [UX-2185](docs/backlog/scenarios/UX-2185-cut-release-0-7-1-patch.md) — [cut release 0.7.1, patch](docs/backlog/scenarios/UX-2185-cut-release-0-7-1-patch.md)
+
+**analysis**
+
+- [UX-2015](docs/backlog/scenarios/UX-2015-bga-says-when-builders-past-the-cores-under-auto-starve-the-critical-path.md) — [bga says when builders past the cores, under auto, starve the critical path](docs/backlog/scenarios/UX-2015-bga-says-when-builders-past-the-cores-under-auto-starve-the-critical-path.md)
+
+**capture**
+
+- [UX-1835](docs/backlog/scenarios/UX-1835-a-stale-pid-map-outranks-the-rows-fifo.md) — [a stale pid map outranks the acquire row's fifo](docs/backlog/scenarios/UX-1835-a-stale-pid-map-outranks-the-rows-fifo.md)
+- [UX-1838](docs/backlog/scenarios/UX-1838-a-tagged-acquire-from-the-vault-shrinks-the-proxys-room.md) — [a tagged acquire that read the vault shrinks the element's proxy room](docs/backlog/scenarios/UX-1838-a-tagged-acquire-from-the-vault-shrinks-the-proxys-room.md)
+- [UX-1832](docs/backlog/scenarios/UX-1832-a-claim-after-a-deferred-exit-refunds-an-untagged-holder-twice.md) — [a claim after a deferred exit refunds an untagged host holder twice](docs/backlog/scenarios/UX-1832-a-claim-after-a-deferred-exit-refunds-an-untagged-holder-twice.md)
+- [UX-1834](docs/backlog/scenarios/UX-1834-one-untagged-key-on-two-fifos-is-refunded-twice.md) — [one untagged key on two FIFOs is refunded twice](docs/backlog/scenarios/UX-1834-one-untagged-key-on-two-fifos-is-refunded-twice.md)
+- [UX-1821](docs/backlog/scenarios/UX-1821-a-zombie-holder-is-judged-alive.md) — [a zombie holder is judged alive](docs/backlog/scenarios/UX-1821-a-zombie-holder-is-judged-alive.md)
+- [UX-1822](docs/backlog/scenarios/UX-1822-a-holder-killed-between-the-stop-audit-and-the-final-row-reads-live.md) — [a holder killed between the controller's stop audit and its final row reads live](docs/backlog/scenarios/UX-1822-a-holder-killed-between-the-stop-audit-and-the-final-row-reads-live.md)
+- [UX-1828](docs/backlog/scenarios/UX-1828-the-harness-never-runs-a-host-pid-client-on-a-proxy.md) — [the jobserver harness never runs a host-pid client on a proxy FIFO](docs/backlog/scenarios/UX-1828-the-harness-never-runs-a-host-pid-client-on-a-proxy.md)
+- [UX-2006](docs/backlog/scenarios/UX-2006-on-a-host-no-wider-than-the-critical-path-the-safe-cap-is-one-builder-and-serializes-two-giants.md) — [on a host no wider than the critical path, the safe cap is one builder and serializes two giants](docs/backlog/scenarios/UX-2006-on-a-host-no-wider-than-the-critical-path-the-safe-cap-is-one-builder-and-serializes-two-giants.md)
+- [UX-2008](docs/backlog/scenarios/UX-2008-the-late-peak-fixture-sits-on-its-own-threshold-on-x86.md) — [the late-peak fixture sits on its own threshold on x86, so its shape check passes or fails by rounding](docs/backlog/scenarios/UX-2008-the-late-peak-fixture-sits-on-its-own-threshold-on-x86.md)
+- [UX-2017](docs/backlog/scenarios/UX-2017-one-script-the-owner-runs-on-a-16-core-host-returns-one-json.md) — [one script the owner runs on a 16-core host returns one JSON](docs/backlog/scenarios/UX-2017-one-script-the-owner-runs-on-a-16-core-host-returns-one-json.md)
+- [UX-2018](docs/backlog/scenarios/UX-2018-a-prebuilt-hook-loads-in-any-sandbox-on-x86-64-and-aarch64.md) — [a prebuilt hook loads in any sandbox, on x86_64 and aarch64](docs/backlog/scenarios/UX-2018-a-prebuilt-hook-loads-in-any-sandbox-on-x86-64-and-aarch64.md)
+- [UX-2016](docs/backlog/scenarios/UX-2016-the-pool-grants-a-short-token-to-the-critical-path-first.md) — [the pool grants a short token to the critical path first](docs/backlog/scenarios/UX-2016-the-pool-grants-a-short-token-to-the-critical-path-first.md)
+- [UX-1944](docs/backlog/scenarios/UX-1944-the-doctor-reads-max-jobs-with-a-space-but-not-with-an-equals-sign.md) — [the doctor reads `--max-jobs 64` but not `--max-jobs=64`](docs/backlog/scenarios/UX-1944-the-doctor-reads-max-jobs-with-a-space-but-not-with-an-equals-sign.md)
+- [UX-2014](docs/backlog/scenarios/UX-2014-the-project-conf-reader-raises-on-a-conf-that-is-not-a-mapping.md) — [the project.conf reader raises on a conf that is not a mapping](docs/backlog/scenarios/UX-2014-the-project-conf-reader-raises-on-a-conf-that-is-not-a-mapping.md)
+- [UX-1938](docs/backlog/scenarios/UX-1938-an-affinity-that-changes-every-tick-makes-every-busy-read-none-and-tick-skips-the-psi-withdrawals.md) — [an affinity that changes on every tick makes every busy read None, and tick() then skips the PSI withdrawals too](docs/backlog/scenarios/UX-1938-an-affinity-that-changes-every-tick-makes-every-busy-read-none-and-tick-skips-the-psi-withdrawals.md)
+- [UX-1936](docs/backlog/scenarios/UX-1936-under-a-cgroup-cpu-quota-the-pools-capacity-is-the-quota-but-busy-is-read-over-the-affinity-set.md) — [under a cgroup cpu quota the pool's capacity comes from the quota but busy is read over the whole affinity set, so foreign load the quota never charges starves the pool to its floor](docs/backlog/scenarios/UX-1936-under-a-cgroup-cpu-quota-the-pools-capacity-is-the-quota-but-busy-is-read-over-the-affinity-set.md)
+- [UX-1937](docs/backlog/scenarios/UX-1937-the-pools-capacity-is-resolved-once-at-start.md) — [the pool's capacity is resolved once at start, while the busy set follows the live affinity](docs/backlog/scenarios/UX-1937-the-pools-capacity-is-resolved-once-at-start.md)
+- [UX-1856](docs/backlog/scenarios/UX-1856-the-jobserver-loads-the-gate-and-the-classifier-reads-an-attached-relay-as-inside-the-pool.md) — [the jobserver loads the gate, and the classifier reads an attached relay as inside the pool](docs/backlog/scenarios/UX-1856-the-jobserver-loads-the-gate-and-the-classifier-reads-an-attached-relay-as-inside-the-pool.md)
+- [UX-1926](docs/backlog/scenarios/UX-1926-a-relay-that-starts-and-exits-at-once-leaves-make-serial-with-nothing-said.md) — [a relay that starts and exits at once leaves make serial, with nothing said](docs/backlog/scenarios/UX-1926-a-relay-that-starts-and-exits-at-once-leaves-make-serial-with-nothing-said.md)
+- [UX-1798](docs/backlog/scenarios/UX-1798-a-relay-that-never-answers-holds-make-at-close.md) — [a relay that never answers holds make at close](docs/backlog/scenarios/UX-1798-a-relay-that-never-answers-holds-make-at-close.md)
+- [UX-1942](docs/backlog/scenarios/UX-1942-a-relay-under-a-hard-fd-limit-of-700-or-less-says-width-one-while-plain-lines-run-wide.md) — [a relay under a hard fd limit of 700 or less says plain lines run at width 1 while they run wide, and the doctor reads ready](docs/backlog/scenarios/UX-1942-a-relay-under-a-hard-fd-limit-of-700-or-less-says-width-one-while-plain-lines-run-wide.md)
+- [UX-2040](docs/backlog/scenarios/UX-2040-the-gate-leaves-makes-exit-count-equal-to-its-seed-past-the-pipes-capacity-and-on-a-failed-attach.md) — [the gate leaves make's exit count equal to its seed, past the pipe's capacity and on a failed attach](docs/backlog/scenarios/UX-2040-the-gate-leaves-makes-exit-count-equal-to-its-seed-past-the-pipes-capacity-and-on-a-failed-attach.md)
+- [UX-1910](docs/backlog/scenarios/UX-1910-an-attached-relay-returns-its-tokens-while-orphans-run-on-copies.md) — [an attached relay returns its tokens while orphaned jobs still run on their copies](docs/backlog/scenarios/UX-1910-an-attached-relay-returns-its-tokens-while-orphans-run-on-copies.md)
+- [UX-1911](docs/backlog/scenarios/UX-1911-a-stopped-relay-gives-its-tokens-back-after-the-pools-refill.md) — [a relay stopped across its make's death gives its tokens back after the outer pool's refill](docs/backlog/scenarios/UX-1911-a-stopped-relay-gives-its-tokens-back-after-the-pools-refill.md)
+- [UX-1859](docs/backlog/scenarios/UX-1859-the-make-wrapper-stops-rewriting-makeflags-values.md) — [the make wrapper stops rewriting (GNU)MAKEFLAGS values](docs/backlog/scenarios/UX-1859-the-make-wrapper-stops-rewriting-makeflags-values.md)
+- [UX-1919](docs/backlog/scenarios/UX-1919-a-reference-can-expand-into-an-option-that-overrides-a-literal-width.md) — [a reference can expand into an option that overrides a literal width](docs/backlog/scenarios/UX-1919-a-reference-can-expand-into-an-option-that-overrides-a-literal-width.md)
+- [UX-2054](docs/backlog/scenarios/UX-2054-a-make-4-3-hands-the-gates-pair-to-its-plain-recipes-and-sub-makes.md) — [a make 4.3 hands the gate's pair to its plain recipes and sub-makes](docs/backlog/scenarios/UX-2054-a-make-4-3-hands-the-gates-pair-to-its-plain-recipes-and-sub-makes.md)
+- [UX-2059](docs/backlog/scenarios/UX-2059-a-stale-auth-naming-a-callers-pipe-passes-the-trust-rule-and-its-bytes-become-tokens.md) — [a stale auth naming a caller's pipe passes the trust rule, and its bytes become tokens](docs/backlog/scenarios/UX-2059-a-stale-auth-naming-a-callers-pipe-passes-the-trust-rule-and-its-bytes-become-tokens.md)
+- [UX-1927](docs/backlog/scenarios/UX-1927-the-fifo-pair-rewrite-forks-once-per-wrapped-make-to-build-its-blank-set.md) — [the fifo-pair rewrite forks once per wrapped make to build its blank set](docs/backlog/scenarios/UX-1927-the-fifo-pair-rewrite-forks-once-per-wrapped-make-to-build-its-blank-set.md)
+- [UX-2012](docs/backlog/scenarios/UX-2012-a-regular-file-on-the-relayed-fd-with-no-proc-mints-tokens.md) — [a regular file on the relayed fd, with no /proc, mints tokens](docs/backlog/scenarios/UX-2012-a-regular-file-on-the-relayed-fd-with-no-proc-mints-tokens.md)
+- [UX-2013](docs/backlog/scenarios/UX-2013-a-write-only-pipe-on-the-relayed-fd-with-no-proc-stops-the-build.md) — [a write-only pipe on the relayed fd, with no /proc, stops the build](docs/backlog/scenarios/UX-2013-a-write-only-pipe-on-the-relayed-fd-with-no-proc-stops-the-build.md)
+
+**guards**
+
+- [UX-2010](docs/backlog/scenarios/UX-2010-a-browser-guard-reds-when-a-cdp-call-returns-an-error-and-no-result.md) — [a browser guard reds when a CDP call returns an error and no result](docs/backlog/scenarios/UX-2010-a-browser-guard-reds-when-a-cdp-call-returns-an-error-and-no-result.md)
+- [UX-2002](docs/backlog/scenarios/UX-2002-the-minted-pool-s-j4-stop-bound-is-one-tick-of-wall-time-and-a-loaded-runner-overshoots-it.md) — [the minted pool's J4 stop bound is one tick of wall time, and a loaded runner overshoots it](docs/backlog/scenarios/UX-2002-the-minted-pool-s-j4-stop-bound-is-one-tick-of-wall-time-and-a-loaded-runner-overshoots-it.md)
+- [UX-1996](docs/backlog/scenarios/UX-1996-the-leak-example-test-reds-on-ci-with-eagain-on-read-from-the-seed.md) — [`test_the_leak_example_refunds_only_the_dead_holder` reds on CI with EAGAIN on `os.read` from the seed](docs/backlog/scenarios/UX-1996-the-leak-example-test-reds-on-ci-with-eagain-on-read-from-the-seed.md)
+- [UX-2120](docs/backlog/scenarios/UX-2120-a-deleted-test-file-empties-the-touching-sweep.md) — [a deleted test file empties the touching sweep](docs/backlog/scenarios/UX-2120-a-deleted-test-file-empties-the-touching-sweep.md)
+- [UX-2181](docs/backlog/scenarios/UX-2181-the-minted-pool-walk-calls-os-unshare-which-the-3-11-floor-does-not-have.md) — [the minted-pool walk calls os.unshare, which the 3.11 floor does not have](docs/backlog/scenarios/UX-2181-the-minted-pool-walk-calls-os-unshare-which-the-3-11-floor-does-not-have.md)
+- [UX-2182](docs/backlog/scenarios/UX-2182-the-timing-workflow-runs-the-suite-without-the-user-namespace-sysctl.md) — [the Timing workflow runs the suite without the user-namespace sysctl](docs/backlog/scenarios/UX-2182-the-timing-workflow-runs-the-suite-without-the-user-namespace-sysctl.md)
+- [UX-2183](docs/backlog/scenarios/UX-2183-a-dropped-tls-handshake-to-the-nix-cache-fails-the-test-that-staged-it.md) — [a dropped TLS handshake to the nix cache fails the test that staged it](docs/backlog/scenarios/UX-2183-a-dropped-tls-handshake-to-the-nix-cache-fails-the-test-that-staged-it.md)
+- [UX-2184](docs/backlog/scenarios/UX-2184-the-minted-pool-s-j4-spawn-bound-is-half-a-second-of-wall-time-and-a-loaded-runner-overshoots-it.md) — [the minted pool's J4 spawn bound is half a second of wall time, and a loaded runner overshoots it](docs/backlog/scenarios/UX-2184-the-minted-pool-s-j4-spawn-bound-is-half-a-second-of-wall-time-and-a-loaded-runner-overshoots-it.md)
+
+**docs**
+
+- [UX-2005](docs/backlog/scenarios/UX-2005-the-jobserver-guide-does-not-say-what-recc-changes-or-that-it-is-not-needed.md) — [the jobserver guide does not say what recc changes, or that it is not needed](docs/backlog/scenarios/UX-2005-the-jobserver-guide-does-not-say-what-recc-changes-or-that-it-is-not-needed.md)
+- [UX-2053](docs/backlog/scenarios/UX-2053-a-synthetic-error-response-prices-zero-when-it-bills-nothing.md) — [a `<synthetic>` error response prices at $0 while it bills nothing, so one such response no longer turns a run's cost into a dash](docs/backlog/scenarios/UX-2053-a-synthetic-error-response-prices-zero-when-it-bills-nothing.md)
+
+<!-- /generated -->
 
 ## 0.7.0 — a jobserver ready for a pilot, and recc and DTLTO read (2026-12-07)
 
@@ -105,6 +204,7 @@ Plane 2 report that shares no element with the run is joined without a word and 
 calls make 4.3's pipe pair a FIFO (`UX-2001`). Walk seed 7's `UX-1376` closed in this window.
 
 ```text state
+digest: e2ed60915db6
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
 ```

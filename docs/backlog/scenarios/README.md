@@ -211,6 +211,7 @@ task file, which is the only place it ever lived twice.
 | UX-2190 | [the shim's other per-element keys carry the junctioned name](UX-2190-the-shims-other-per-element-keys-carry-the-junctioned-name.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2191 | [the capture's held invocations reach the report under a guard](UX-2191-the-captures-held-invocations-reach-the-report-under-a-guard.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2192 | [a capture with no build roots says it credits by short name](UX-2192-a-capture-with-no-build-roots-says-it-credits-by-short-name.md) | capture | Low | R4, R5 | 🔴 Not Started |
+| UX-2193 | [blast and whatif exit 0 on an element they refuse](UX-2193-blast-and-whatif-exit-0-on-an-element-they-refuse.md) | analysis | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

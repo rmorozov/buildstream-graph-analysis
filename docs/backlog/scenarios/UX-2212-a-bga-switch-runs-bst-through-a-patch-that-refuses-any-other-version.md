@@ -1,6 +1,6 @@
 # UX-2212: a bga switch runs bst through a runtime patch that refuses a BuildStream whose hooked code moved
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2210 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2210 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** tests/unit/test_the_bst_patch_refuses_moved_code.py
 
@@ -43,7 +43,7 @@ The hooks themselves (`UX-2213`, `UX-2214`).
 exits 2 naming that function and patches nothing; the known sources print the hooks; mutation: compare
 `__version__` instead of the hashes and the moved-source case reds (container).
 
-## Outcome (UX-2212 track, 2026-12-15) — 🟡 In Progress
+## Outcome (UX-2212 track, 2026-12-15)
 
 **Premise:** held. The Decision (v2.1, UX-2210) was followed; deviations are the last block.
 

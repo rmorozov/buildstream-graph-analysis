@@ -1,6 +1,6 @@
 # UX-2213: a patched scheduler takes a builder slot as a vault token, in its own queue order
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2211, UX-2212 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2211, UX-2212 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** tests/unit/test_the_patched_scheduler_holds_one_token_per_job.py
 

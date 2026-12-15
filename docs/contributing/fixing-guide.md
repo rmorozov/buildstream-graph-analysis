@@ -393,6 +393,11 @@ tools/jobserver/broker.py    `Broker`, tokens to the least-slack proxy
 tools/jobserver/admission.py  `AdmissionBroker`, one start token per sandbox
 tools/jobserver/audit.py     the wrapper-holder audit: the ledger tail, `/proc`
 tools/jobserver/shutdown.py  `PoolShutdown`, the one stop order and fd close
+tools/jobserver/bst_patch.py  `--bst-patch`'s launcher, run by bst's own python: 29
+                         BuildStream sources hashed, a refusal naming the first
+                         that moved, then installs bst_scheduler
+tools/jobserver/bst_scheduler.py  inside bst: a builder past the first holds a
+                         vault token, `TokenResources`
 tools/jobserver/client/      the jobserver client: `token.c` (`bga-token`) and
                          the token-holding wrappers it serves
 tools/jobserver/lifecycle.py  `Pool`, the pool from its first open to its last close:
@@ -407,8 +412,6 @@ tools/jobserver/cached_logs.py  admission's `cached-logs` ranking, read from
                          `bst artifact log`
 tools/jobserver/memory.py    the gate that withholds a token for measured RSS
                          when no plan names a peak
-tools/jobserver/bst_patch.py  `--bst-patch`: bst's pip console script resolved, 29 BuildStream
-                         sources hashed, and a refusal naming the first that moved
 tools/nix_store_fetch.py     the examples' pinned make, fetched and
                          unpacked without Nix (UX-915)
 tools/nix_closure.py         a pin's whole closure, walked through the

@@ -1,6 +1,6 @@
 # UX-2186: `bga extract` qualifies a junctioned target from the log's own Pipeline block
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** junction docs audit (2026-12-15), field report | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** junction docs audit (2026-12-15), field report | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_bare_log_keeps_its_junctioned_target.py`
 
@@ -44,3 +44,30 @@ A log with no Pipeline block (a build that failed while loading): the header sta
 
 A raw log and a wrapped log of `subproj-junction.bst:libfoo.bst` on `tests/fixtures/bst_show_project`
 extract it qualified; a colliding name refuses naming both; `--target` resolves it (container).
+
+## Outcome (round 221, 2026-12-15)
+
+**Gap measured.** The Motivation's two commands, bst 2.8.1, `main` at `336d4d30d`: the raw log failed at
+`bst show` (exit 255), the wrapped one extracted the top project's `pkgs/zlib.bst`.
+
+**Close measured.** Same stand-in (`make-acme.sh`), bst 2.8.2, this branch:
+
+```text
+$ bst build junctions/platform.bst:pkgs/dbus.bst > plain.log; bga extract . plain.log out1
+Wrote run directory to out1 - targets=['junctions/platform.bst:pkgs/dbus.bst'], 3 elements, 3 dependencies, 2 spans
+$ bga wrap . w.log -- bst build junctions/platform.bst:pkgs/zlib.bst; bga extract . w.log out2
+Wrote run directory to out2 - targets=['junctions/platform.bst:pkgs/zlib.bst'], 2 elements, 1 dependencies, 0 spans
+# both logs still print `Targets: pkgs/dbus.bst` / `pkgs/zlib.bst`
+tests/unit/test_a_bare_log_keeps_its_junctioned_target.py: 7 passed (one real-bst raw-log extract)
+```
+
+| Mutation (`tools/bst_extract_run.py`) | Red |
+|---|---|
+| B1 the Pipeline block unread (header stands) | 5 of 7 |
+| B2 no refusal on a colliding name | 1 |
+| B3 `split(":")[-1]` -> `split(":")[0]` | 1 |
+| B4 `--target` not passed to `extract_run` | 1 |
+| B5 the wrapper's `[wrapper][...]` prefix not stripped | 1 |
+
+Deviation: `extract --help` sat at 69 lines against its 67 cap with the new flag; the help text was cut to 67.
+`ci.yml`'s bst tier count moved 55 -> 56 for the real-bst test.

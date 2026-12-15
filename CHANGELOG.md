@@ -39,6 +39,7 @@ derivation actually reads.
 
 | release | date | closed rows | kind |
 |---|---|---|---|
+| [0.7.2](#072--junctioned-targets-keep-their-project-2026-12-15) | 2026-12-15 | 1615 | patch |
 | [0.7.1](#071--the-311-floor-green-again-and-the-jobserver-batch-2026-12-14) | 2026-12-14 | 1610 | patch |
 | [0.7.0](#070--a-jobserver-ready-for-a-pilot-and-recc-and-dtlto-read-2026-12-07) | 2026-12-07 | 1567 | breaking |
 | [0.6.3](#063--a-stale-analysis-says-so-and-ubuntu-2604-2026-11-27) | 2026-11-27 | 1333 | patch |
@@ -66,6 +67,59 @@ round 86 first "corrected" that to *a lineage `main` cannot reach*.
 Both are wrong: `pyproject.toml` enters this history at `4ace856`
 (2026-08-13) and `0.2.0` is an ordinary release. The wrong correction
 was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
+
+## 0.7.2 — junctioned targets keep their project (2026-12-15)
+
+0.7.1 plus round 221's four rows, all about an element a junction ships. BuildStream names it by the path that reaches
+it, `junctions/platform.bst:pkgs/zlib.bst`, while its log's `Targets:` line prints the short `pkgs/zlib.bst`, and two
+projects can ship the same short name. `bga extract` now qualifies a junctioned target from the log's own `Pipeline`
+block and refuses a short name two projects ship until `--target` says which (`UX-2186`). The jobserver's decision,
+its annotation and its held tokens keep the element's project, so an annotation applies to its own project's element
+only (`UX-2187`). `blast` and `whatif` say when a top-level element has junctioned namesakes (`UX-2188`), and one
+Junctions section in `real-project.md` states what a junction changes per command (`UX-2189`).
+
+**The jobserver stays pilot-ready and off by default**, still waiting on the 16-core owner reading for its savings
+figure; `UX-2140` (a mixed graph 10.7% slower under `auto`) and `UX-2062` (a recipe that clears MAKEFLAGS runs past
+the pool) still ship open.
+
+**Contract delta:** none bumped — the twenty-nine contracts and the command surface are `0.7.1`'s, which makes the row
+`patch`; `blast/v2` and `whatif/v1` gain an optional `namesakes` key (permitted, not required, `UX-2188`).
+
+**Upgrade note:** none from 0.7.1. A jobserver annotation that named a junctioned element by its short name now
+applies only to the top project's element of that name (`UX-2187`).
+
+**Carried findings.** Review 51 (closed-row marker 1614) filed nothing new. Walk seed 10 filed one: `blast` and
+`whatif` exit 0 on an element they refuse, so a CI script cannot tell a typo from an answer (`UX-2193`). Walk seed 8's
+four still ship open: `UX-1998`, `UX-1999`, `UX-2000` and `UX-2001`.
+
+```text state
+contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
+commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
+```
+
+### What landed
+
+<!-- generated: UX-252 1610→1615 -->
+5 scenarios closed (closed-row markers 1610 → 1615).
+
+**contracts**
+
+- [UX-2194](docs/backlog/scenarios/UX-2194-cut-release-0-7-2-patch.md) — [cut release 0.7.2, patch](docs/backlog/scenarios/UX-2194-cut-release-0-7-2-patch.md)
+
+**analysis**
+
+- [UX-2188](docs/backlog/scenarios/UX-2188-a-short-element-name-with-junctioned-namesakes-says-so.md) — [a short element name with junctioned namesakes says so](docs/backlog/scenarios/UX-2188-a-short-element-name-with-junctioned-namesakes-says-so.md)
+
+**capture**
+
+- [UX-2186](docs/backlog/scenarios/UX-2186-extract-qualifies-a-junctioned-target-from-the-logs-own-pipeline-block.md) — [`bga extract` qualifies a junctioned target from the log's own Pipeline block](docs/backlog/scenarios/UX-2186-extract-qualifies-a-junctioned-target-from-the-logs-own-pipeline-block.md)
+- [UX-2187](docs/backlog/scenarios/UX-2187-a-junctioned-elements-jobserver-decision-keeps-its-project.md) — [a junctioned element's jobserver decision and annotation keep its project](docs/backlog/scenarios/UX-2187-a-junctioned-elements-jobserver-decision-keeps-its-project.md)
+
+**docs**
+
+- [UX-2189](docs/backlog/scenarios/UX-2189-one-junctions-section-states-every-restriction.md) — [one Junctions section states every restriction a junction brings](docs/backlog/scenarios/UX-2189-one-junctions-section-states-every-restriction.md)
+
+<!-- /generated -->
 
 ## 0.7.1 — the 3.11 floor green again, and the jobserver batch (2026-12-14)
 
@@ -98,6 +152,7 @@ nothing; walk seed 8's four still ship open: the capacity Note beside a run-cont
 no timeline behind it (`UX-2000`), and `bga jobserver doctor` calling make 4.3's pipe pair a FIFO (`UX-2001`).
 
 ```text state
+digest: e2ed60915db6
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
 ```

@@ -1,6 +1,6 @@
 # UX-2187: a junctioned element's jobserver decision and annotation keep its project
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** junction docs audit (2026-12-15) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** junction docs audit (2026-12-15) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_junctioned_decision_keeps_its_project.py`
 
@@ -157,3 +157,33 @@ A `--jobserver-auth-override` glob syntax that names a project.
 
 On the stand-in under `--jobserver auto`, the Jobserver table reads no junctioned cmake element
 `unknown_kind`, and the bottom project's annotation forces only its own `pkgs/zlib.bst` (container).
+
+## Outcome (round 221, 2026-12-15)
+
+**Gap measured.** `make-acme.sh` stand-in, bst 2.8.2, fresh `XDG_CACHE_HOME`, at `1aeaf7739`:
+`bga snapshot --jobserver auto -- bst build pkgs/zlib.bst junctions/platform.bst:pkgs/zlib.bst
+junctions/platform.bst:junctions/base.bst:pkgs/zlib.bst groups/all.bst` read 11 junctioned rows `unknown_kind`,
+every cmake one included, one `pkgs/zlib.bst held` row for three elements, and no forced-auth line: the bottom
+project's `jobserver-auth: off` was dropped.
+
+**Close measured.** Same command at `d29c79c36` (verifier, sonnet):
+
+```text
+Jobserver auth: junctions/platform.bst:junctions/base.bst:pkgs/zlib.bst forced to off by its public: annotation
+all three zlib rows `yes`; every junctioned cmake element held, yes or pinned; unknown_kind only on import/stack
+plane2.json: 12 decision rows, each with dir_tag; jobserver_tokens_withheld: 1 (pkgs/zlib.bst, 3 invocations)
+tests/unit/test_a_junctioned_decision_keeps_its_project.py: 47 passed; 16 jobserver/ledger files: 985 passed
+```
+
+| Mutations | Red |
+|---|---|
+| implementer's 22 (shim omits `build_root`, by-root miss falls to the flat map, empty table pops the env, missing root keeps its short name, show reads one target, shared root to its first owner, YAML -> regex, `command-subdir`/`cwd` dropped, teardown pop removed, ...) | each |
+| breaker pass 1: F1 credit on a failed read, F2 reused pid, F3 no-work-dir annotation dropped, F4 rootless as missing, F5 forged `candidates`/`dir_tag` kept | each |
+| breaker pass 2-3: alias filter dropped, top-level twin silenced, no-roots strip dropped, raw `dir_tag` in the glob read | each |
+| verifier: credit skipped (22), summary's `no_inject` (26) / `build_roots` (28) / filtered map, copy-out's roots and kinds (27), names onto one element kept by order | each |
+| `report_block`'s `"held_invocations"` literal on the capture's main path set to `None` (23) | survives: only a real capture reaches it; the close above read it live |
+
+Deviation: production grew ~246 lines against the Decision's ~120 (`dev_sizes` cells adopted with reason UX-2187).
+Rows marked `qualified: false` (no roots from the show) still credit held tokens by the shim's spelling, the pre-fix
+behaviour; nothing says so on that path. Still keyed by short spelling, outside this row: the Broker, proxy FIFOs,
+`_make_probe_cache_path` and admission waits (named in the round document's next-round list).

@@ -387,12 +387,13 @@ def test_a_shared_root_pinned_element_is_refused_advice_and_a_missing_root_refus
     assert seen["pinned_elements"] == {"j:z.bst", "k:z.bst", "own.bst"}
 
 
-def test_a_held_name_is_credited_only_to_its_one_invocation_keyed_by_it():
-    held = dict.fromkeys(["twice", "own", "other", "norow"], {"tokens_held_max": 1})
-    invocations = {"twice": ["1", "2"], "own": ["3"], "other": ["4"], "norow": ["5"], "unseen": []}
+def test_a_held_name_is_credited_to_the_element_its_one_invocation_is_keyed_to():
+    held = {name: {"tokens_held_max": index} for index, name in enumerate(["twice", "own", "other", "norow", "null"])}
+    invocations = {"twice": ["1", "2"], "own": ["3"], "other": ["4"], "norow": ["5"], "null": ["6"], "unseen": []}
     rows = [{"pid": 3, "element": "own"}, {"pid": 4, "element": "j:other"}, {"pid": 1, "element": "twice"}]
+    rows += [{"pid": 6, "element": None, "candidates": ["a", "b"]}]
     kept, withheld = _credit_held(held, invocations, rows)
-    assert set(kept) == {"own"} and withheld == 3
+    assert kept == {"own": held["own"], "j:other": held["other"]} and withheld == 3
 
 
 def test_the_reads_keep_the_invocations_each_raw_log_name_carries():
@@ -514,15 +515,19 @@ def test_a_seeded_walk_keys_every_row_to_the_uid_that_alone_owns_its_root(tmp_pa
 
 
 def _check_the_held_tokens(runs, pairs, seed):
-    """A name is credited when one invocation carries it and that invocation's copied row is keyed by it."""
+    """A name is credited to the element its one invocation's copied row names; two invocations, a null or no row withhold it."""
     invocations = defaultdict(list)
     for index, (element, _wrote) in enumerate(runs):
         invocations[_spelling(element)].append(str(index))
     rows = [dict(row, pid=index) for index, _e, row in pairs]
-    kept, _withheld = _credit_held(dict.fromkeys(invocations, {"tokens_held_max": 1}), invocations, rows)
+    invocations_held = {name: {"tokens_held_max": 1} for name in invocations}
+    kept, _withheld = _credit_held(invocations_held, invocations, rows)
     keyed = {str(row["pid"]): row["element"] for row in rows}
+    expected = {keyed[ids[0]] for ids in invocations.values() if len(ids) == 1 and keyed.get(ids[0])}
+    assert set(kept) == expected, (seed, sorted(kept), sorted(expected))
     for name, ids in invocations.items():
-        assert (name in kept) == (len(ids) == 1 and keyed.get(ids[0]) == name), (seed, name, ids)
+        if len(ids) == 1 and keyed.get(ids[0]):
+            assert kept[keyed[ids[0]]] is invocations_held[name], (seed, name)
 
 
 def read_rows(path):

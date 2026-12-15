@@ -1178,16 +1178,17 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
 
 
 def _credit_held(by_element: dict, invocations: dict, decisions: list) -> tuple[dict, int]:
-    """UX-2187: `by_element` less the names `invocations` (raw-log name -> invocation ids) cannot credit to one
-    element: a name two invocations carry, or one whose single invocation's decision row is keyed to another."""
+    """UX-2187: `by_element` re-keyed to the element its name's one invocation's decision row names. Withheld,
+    and counted: a name two invocations carry, or one whose single invocation has no row or a null one."""
     keyed = {str(row.get("pid")): row.get("element") for row in decisions if isinstance(row, dict)}
     kept, withheld = {}, 0
     for name, held in by_element.items():
         ids = invocations.get(name) or []
-        if len(ids) >= 2 or (ids and keyed.get(str(ids[0])) != name):
+        target = name if not ids else keyed.get(str(ids[0]))
+        if len(ids) >= 2 or not isinstance(target, str) or target in kept:
             withheld += 1
         else:
-            kept[name] = held
+            kept[target] = held
     return kept, withheld
 
 

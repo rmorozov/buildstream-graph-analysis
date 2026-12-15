@@ -116,7 +116,7 @@ Question:  none
 | OK, SKIPPED, FAIL, PERM_FAIL; SIGINT (non-interactive: `stream.terminate`), casd died | bst, between its release and settle | the next harvest spends it, else settle: row, then byte |
 | SIGTERM (`terminator_handler`: each sandbox's `kill_proc`, then `os._exit(-1)`) | bst's dead pid | the leak audit once bst is a zombie or reaped, after the sandboxes `kill_proc` ended; a sandbox forked inside `Popen` when it lands is the Invariant's exception |
 | SIGTSTP (`suspend_handler`), SIGINT's prompt | bst, stopped: alive, never refunded | as above once it runs again |
-| bst crash, `kill -9`, bga's `killpg` SIGKILL | bst's dead pid | the leak audit; after `killpg` its sandboxes may still run (the Invariant's exception) |
+| bst crash, `kill -9`, bga's `killpg` SIGKILL | bst's dead pid | the leak audit; no `kill_proc` runs, so its own-session sandboxes may still run (the Invariant's exception, measured 6 at ceiling 4; closed by `UX-2220`) |
 | bst dies between read and acquire row, or between release row and write | nobody | lost, one token: lose, never mint |
 
 ```text
@@ -281,6 +281,7 @@ Invariant: 1 (a build running) + scheduler tokens + client tokens <= ceiling, fr
 Proof:     "how wide does the vault open?": the seed main hands run_traced_build, computed once in bga's
            process from argv, cpu_count, max-jobs and the cgroup share before the pool opens, clamped by
            open_jobserver at n - 1; only the PoolController moves the pool afterwards, under its gates
+           (a token the patched scheduler holds while an element is ready is out of its reach: `UX-2221`)
 Model:     sonnet high (dev_track_model.py: a written Decision)
 ```
 
@@ -289,8 +290,9 @@ Model:     sonnet high (dev_track_model.py: a written Decision)
 `bst` (nix, distro shell wrappers: refused); raising `builders` to the ceiling (the user passes `--builders`; it
 stays a cap on elements in flight); reusing a token whose release row was refused (kept to the audit);
 by-element attribution of the scheduler's holds in `bga analyze` (`element` is empty); holding a dead bst's refund
-until its own-session sandboxes are gone (bga as `PR_SET_CHILD_SUBREAPER`), which closes both of the Invariant's
-exceptions; remote execution charging no token (under `remote-execution` a build runs in `SandboxRemote` yet takes a
+until its own-session sandboxes are gone (bga as `PR_SET_CHILD_SUBREAPER`, `UX-2220`), which closes the Invariant's
+exceptions (any death of bst that runs no `kill_proc`, and SIGTERM inside `Popen`); the PoolController withdrawing a
+token the scheduler holds while elements are ready (`UX-2221`); remote execution charging no token (under `remote-execution` a build runs in `SandboxRemote` yet takes a
 vault token, so remote builds are capped at the local ceiling and the tokens stand for no local CPU: under-use,
 never a breach; the guide says so); `UX-2214`, `UX-2215`, `UX-2216`, the
 guide section of `UX-2217`, `UX-2218`, `UX-2219`.

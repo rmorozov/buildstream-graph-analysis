@@ -1462,6 +1462,9 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 221 | breaker | opus-5-5 | UX-2187 code pass 1 | 240k | 86 | 25.5 m | $3.88 | 1 High 2 Medium 2 Low (F1-F5) | - |
 | 221 | breaker | opus-5-5 | UX-2187 code passes 2-5 | 123k | 46 | 19.9 m | $1.52 | 2 Medium, 3 Low, then clean twice | hand-built auth maps hid the show parser's alias shape |
 | 221 | session | opus-5-5 | UX-2186..2189 | 544k | 265 | 134.1 m | $16.90 | 4 rows closed | - |
+| 222 | general-purpose | sonnet-5-5 | walk seed 10, driving half, 0.7.2 gate | 111k | 32 | 3.8 m | $0.42 | report; one new filing, judged by the session | no bst or bwrap, so fixtures stood in; the guides name no page driver |
+| 222 | researcher | sonnet-5-5 | review 51, markers 1600 -> 1614 | 71k | 40 | 5.0 m | $0.27 | one optional key the head must name, two register drifts | the brief's marker maps to no commit; review 50's commit was the base |
+| 222 | session | opus-5-5 | the 0.7.2 cut (UX-2194) | 250k | 60 | 35 m | $5.00 | round 222 closed; cut pushed with the tag clauses red | an estimate |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1474,7 +1477,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and forty rows already say: a researcher that reads a document
+What the one thousand four hundred and forty-three rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

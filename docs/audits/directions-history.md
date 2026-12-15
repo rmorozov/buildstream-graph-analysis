@@ -409,6 +409,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [219](round-219.md) | lane E of the jobserver batch - `UX-2059`, `UX-1927`, `UX-2012` and `UX-2013` closed (one trust rule in three places, and the gate fills each closed stdio fd so its pool never lands there; the wrapper's blank set is built once per process and its MAKEFLAGS split is linear); `UX-2011`, `UX-2062` and `UX-2063` left open as residues |
 | [220](round-220.md) | main green and the 0.7.1 cut - `UX-2181` (the minted-pool walk unshares through libc, so the 3.11 floor runs it), `UX-2182` (Timing sets the userns sysctl, guarded for every suite job), `UX-2183` (a dropped TLS handshake to the nix cache is read again), `UX-2184` (J4's spawn window subtracts the run queue) and `UX-2185`, 0.7.1 `patch` at marker 1610; walk seed 9 filed nothing |
 | [221](round-221.md) | junctioned targets - `UX-2186` (`extract` reads a bare log's Pipeline block for the qualified target), `UX-2187` (decision rows keyed to the full name; annotations and held tokens stay in their project), `UX-2188` (`blast` and `whatif` name a top-level name's junctioned namesakes) and `UX-2189` (one Junctions section states every restriction) |
+| [222](round-222.md) | the 0.7.2 cut - `UX-2194`, 0.7.2 `patch` at marker 1615, round 221's junctioned targets; walk seed 10 filed `UX-2193` (blast and whatif exit 0 on an element they refuse); review 51 at marker 1614 filed nothing |
 
 ## Verification Log
 

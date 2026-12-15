@@ -491,6 +491,16 @@ element), `UX-2223` (a patched capture says so in its run context).
 The build's rows close as `UX-2212` (launcher), `UX-2213` (scheduler hook) and `UX-2211` (the seed, MVP slice
 only, `d6e50eb8f`). Their Outcomes carry the measurements.
 
+### Mutation table
+
+| row | mutation | result |
+|---|---|---|
+| UX-2212 | compare `buildstream.__version__` instead of the digests | red: the moved-source case runs patched |
+| UX-2213 | settle drops the write home | red: the walk's quiescent sum is short by one |
+| UX-2211 | keep the max-jobs clamp under the patch | red: the share-1.0 case reads 7 |
+
+The design itself moves no code; each route row's mutation was run in its track (the rows' Outcomes paste them).
+
 ### Deviation
 
 None from the Decision's Route. The shape header says `mechanical` while the lane ran as a systems design (`UX-1904`);

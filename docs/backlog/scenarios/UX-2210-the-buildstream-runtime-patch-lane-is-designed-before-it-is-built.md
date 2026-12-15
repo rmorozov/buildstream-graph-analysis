@@ -1,6 +1,6 @@
 # UX-2210: the BuildStream runtime-patch lane is designed before it is built
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -463,3 +463,35 @@ Building BuildStream from source and the upstream proposal (`UX-2219`); casd's n
 
 The Decision names Files, a Guard, a Mutation and a `Proof:` per route row, and `dev_breaker_due.py --design`
 reads the lane's `## Attacks` with no open High (container).
+
+## Outcome (UX-2210 design, 2026-12-15)
+
+**Premise:** held. One Decision with `Proof:` per route row, the breaker's attacks in `## Attacks`, and the code after
+the design (`0b7543d5a` precedes the launcher `7b54da8bf`). The Decision is v2.1 (`0b7543d5a`), after three breaker runs.
+
+### The design passes, measured
+
+```text
+$ python3 tools/dev_breaker_due.py --design docs/backlog/scenarios/UX-2210-*.md
+designed
+```
+
+| Pass | Attacked | Commit | Result |
+|---|---|---|---|
+| breaker pass 1 | Decision v1 | `1615d714b` (`## Attacks`) | 1 High, answered in Decision v2 (`3f8c02c83`) |
+| breaker pass 2 | Decision v2 | `68b3bcc4e` | 0 High; 2 Medium, 5 Low, folded in Decision v2.1 (`0b7543d5a`) |
+| merged-head breaker | `a75507c63`, task files closed | filed | 0 High; 2 Medium, 2 Low filed as `UX-2220`..`UX-2223`, named in the Invariant and Proof |
+
+The four filed rows: `UX-2220` (a dead bst's refund waits for its own session's sandboxes), `UX-2221` (the pool
+controller can withdraw a token the scheduler holds), `UX-2222` (the ledger never joins a scheduler row to an
+element), `UX-2223` (a patched capture says so in its run context).
+
+### The close, measured
+
+The build's rows close as `UX-2212` (launcher), `UX-2213` (scheduler hook) and `UX-2211` (the seed, MVP slice
+only, `d6e50eb8f`). Their Outcomes carry the measurements.
+
+### Deviation
+
+None from the Decision's Route. The shape header says `mechanical` while the lane ran as a systems design (`UX-1904`);
+the header is left as filed.

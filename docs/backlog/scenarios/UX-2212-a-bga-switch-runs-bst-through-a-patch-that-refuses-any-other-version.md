@@ -15,7 +15,8 @@ from, and a silent no-op elsewhere would read as "the patch did nothing". Ruslan
 
 ## Decomposition
 
-surfaces: a new launcher module under `tools/` (entry, version check), `bga/cli.py` (`capture run`'s switch),
+surfaces: a new launcher module under `tools/` (entry, hash check), `bga/cli.py` (`capture run`'s switch),
+`tools/bga_snapshot.py` (`take_snapshot`, the same switch on `bga snapshot`),
 `docs/guides/jobserver.md`, `docs/guides/cli.md`
 guards: launcher cases: a known hash set, one hooked function's source changed, bst not a Python entry point,
 switch absent
@@ -24,11 +25,12 @@ track: from UX-2210's Decision
 
 ## Required Fix
 
-`bga capture run --bst-patch jobserver ... -- bst ...` resolves `bst` to its console script, reads its interpreter,
+`bga capture run --bst-patch jobserver ... -- bst ...`, and `bga snapshot --bst-patch jobserver` alike, resolves `bst` to its console script, reads its interpreter,
 and runs that interpreter on the launcher with bst's argv. Before patching, the launcher hashes the source
 (`inspect.getsource`) of every function it replaces and compares each with the hashes read from 2.8.0, 2.8.1 and
 2.8.2; any mismatch exits 2 naming the function and the installed version, never a partial patch. With the switch
-absent bst runs stock. One stderr line says the patch is live, the version, and which hooks it installed. The CI
+absent bst runs stock. A release whose hooked sources match (a 2.8.3 that leaves them alone) runs patched; the
+Monday release-watch routine re-reads the hashes on each new release and adds it, or files a row when they moved. One stderr line says the patch is live, the version, and which hooks it installed. The CI
 smoke runs the patched examples on 2.8.0 and 2.8.2.
 
 ## Out of Scope

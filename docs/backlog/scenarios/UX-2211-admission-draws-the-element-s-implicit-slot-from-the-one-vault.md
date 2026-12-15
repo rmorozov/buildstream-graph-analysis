@@ -29,6 +29,10 @@ token for its sandbox's life. The separate admission FIFO goes.
 **Invariant:** at every tick, tokens held by admitted sandboxes plus tokens held by their clients plus the vault
 equal `ceiling` (the conservation row of `jobserver-protocol.md`, with admission inside it).
 
+**MVP slice (Ruslan, 2026-12-15):** under `--bst-patch jobserver` the merge is built in: `UX-2213`'s builder token
+comes from the vault, the shim's admission FIFO stays off and the vault seeds at `ceiling`. The patched-mode seed
+and the admission switch-off ride the MVP; admission drawing from the vault in unpatched runs comes after.
+
 ## Out of Scope
 
 Ranking admissions (`UX-1005` track C stays as it is); the BuildStream patch.

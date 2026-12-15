@@ -29,7 +29,8 @@ from tools.bst_native_build_tracer import (
     write_bwrap_shim,
     write_decisions_with_sandbox_make,
 )
-from tools.jobserver.ledger import _credit_held
+from tools.jobserver import ledger
+from tools.jobserver.ledger import _credit_held, report_block
 from tools.jobserver.shim_policy import build_root_key
 from tools.native_trace.bwrap_shim import extract_build_root
 
@@ -259,7 +260,7 @@ def test_a_copied_row_is_keyed_by_its_root_and_a_shared_or_missing_root_by_none(
     assert [row["element"] for row in out] == ["j:pkgs/zlib.bst", None, None, None, None]
     assert [row["candidates"] for row in out[1:]] == [["x.bst", "y.bst"], [], [], []]
     assert [row["dir_tag"] for row in out] == ["pkgs/zlib.bst"] * 4 + [None]
-    assert counts == {"shared": 1, "missing": 3, "kind_mismatch": 0}
+    assert counts == {"shared": 1, "missing": 2, "rootless": 1, "kind_mismatch": 0}
     assert rows[0]["element"] == "pkgs/zlib.bst" and "dir_tag" not in rows[0]  # the input stands
 
 
@@ -279,8 +280,8 @@ def test_a_row_whose_kind_the_show_does_not_give_its_element_is_marked():
 
 
 def test_the_warnings_print_each_count():
-    lines = qualify_warnings({"shared": 3, "missing": 2, "kind_mismatch": 1})
-    assert [line.split()[1] for line in lines] == ["3", "2", "1"]
+    lines = qualify_warnings({"shared": 3, "missing": 2, "rootless": 4, "kind_mismatch": 1})
+    assert [line.split()[1] for line in lines] == ["3", "2", "1"]  # a rootless sandbox is no fault
     assert "shared-root" not in " ".join(qualify_warnings({})) and qualify_warnings(None) == []
 
 
@@ -366,6 +367,7 @@ def test_an_annotation_naming_no_ran_element_or_outside_the_four_is_said_by_full
     assert lines == [
         "Warning: j:gone.bst's jobserver-auth annotation names an element this build never ran",
         "Warning: j:k.bst annotates jobserver-auth: keep, not one of fd, fifo, flto, off; ignored",
+        "Warning: short.bst's jobserver-auth annotation cannot apply: its sandbox has no build directory",
     ]
 
 
@@ -532,3 +534,27 @@ def _check_the_held_tokens(runs, pairs, seed):
 
 def read_rows(path):
     return [json.loads(line) for line in open(path).read().splitlines() if line.strip()]
+
+
+def test_a_rootless_row_is_counted_apart_and_a_sandbox_written_owner_list_is_dropped():
+    roots = {"buildstream/b/pkgs/zlib.bst": ["j:pkgs/zlib.bst"]}
+    forged = _row(candidates=["evil.bst"], dir_tag="evil.bst")
+    out, counts = qualify_decisions([forged, _row(build_root=None, candidates=["evil.bst"])], roots)
+    assert out[0]["element"] == "j:pkgs/zlib.bst" and "candidates" not in out[0]
+    assert out[0]["dir_tag"] == "pkgs/zlib.bst" and out[1]["candidates"] == []
+    assert counts["rootless"] == 1 and counts["missing"] == 0
+
+
+def test_a_pid_two_rows_carry_credits_no_one_and_a_failed_ledger_read_does_not_crash(tmp_path, monkeypatch):
+    held = {"z": {"tokens_held_max": 2}}
+    rows = [{"pid": 7, "element": "j:z"}, {"pid": 7, "element": "k:z"}]
+    assert _credit_held(held, {"z": ["7"]}, rows) == ({}, 1)
+    path = tmp_path / "ledger.jsonl"
+    path.write_text("")
+    monkeypatch.setattr(ledger, "summarize_jobserver_tokens_by_element", lambda *a: (None, None))
+    capture = dict.fromkeys(("jobserver_status_path", "plan_path", "broker_status_path"))
+    capture |= {"jobserver": 4, "jobserver_seed": 3, "jobserver_auth": "fd", "jobserver_pool_mode": "fixed"}
+    capture |= {"capacity": 4, "jobserver_ledger_path": str(path), "element_kinds_present": True}
+    capture |= {"jobserver_decisions_path": None, "jobserver_wrappers": [], "held_invocations": {"z": ["7"]}}
+    block = report_block(capture)
+    assert block["jobserver_tokens_by_element"] is None and "jobserver_tokens_withheld" not in block

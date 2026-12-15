@@ -1714,15 +1714,21 @@ def _read_make_probe(cache_path: Optional[str]) -> dict:
 def qualify_decisions(rows: list, build_roots: Optional[dict], kinds: Optional[dict] = None) -> tuple[list, dict]:
     """UX-2187: `rows` copied with `element` re-keyed to the full name its `build_root` has in `build_roots`.
     Every row gets `dir_tag`, the shim's own spelling; a root one name owns sets `element` to it; a shared one
-    gives `element` null and `candidates` the owners; a missing or non-string one, null and `[]`. No roots at
-    all leaves each row as written, `qualified: false`. `(rows, {shared, missing, kind_mismatch})`."""
-    counts = {"shared": 0, "missing": 0, "kind_mismatch": 0}
+    gives `element` null and `candidates` the owners; a missing, non-string or absent one, null and `[]`. No roots
+    at all leaves each row as written, `qualified: false`. `(rows, {shared, missing, rootless, kind_mismatch})`."""
+    counts = {"shared": 0, "missing": 0, "rootless": 0, "kind_mismatch": 0}
     if not build_roots:
         return [dict(row, qualified=False) for row in rows], counts
     out = []
     for source in rows:
-        tag, root = source.get("dir_tag", source.get("element")), source.get("build_root")
-        row: dict = dict(source, dir_tag=tag if isinstance(tag, str) else None)
+        tag, root = source.get("element"), source.get("build_root")
+        row: dict = {k: v for k, v in source.items() if k not in ("candidates", "dir_tag")}  # host-written only
+        row["dir_tag"] = tag if isinstance(tag, str) else None
+        if root is None:  # no --dir: an integration or script sandbox
+            row["element"], row["candidates"] = None, []
+            counts["rootless"] += 1
+            out.append(row)
+            continue
         owners = build_roots.get(build_root_key(root)) if isinstance(root, str) else None
         if owners and len(owners) == 1:
             row["element"] = owners[0]
@@ -1845,8 +1851,10 @@ def _annotation_lines(rows: list, element_auth_map: Optional[dict], build_roots:
     lines = []
     for name, style in (element_auth_map or {}).items():
         if name not in known:
-            continue
-        if style not in _AUTH_OVERRIDE_STYLES:
+            lines.append(
+                f"Warning: {name}'s jobserver-auth annotation cannot apply: its sandbox has no build directory"
+            )
+        elif style not in _AUTH_OVERRIDE_STYLES:
             lines.append(
                 f"Warning: {name} annotates jobserver-auth: {style}, not one of "
                 f"{', '.join(sorted(_AUTH_OVERRIDE_STYLES))}; ignored"

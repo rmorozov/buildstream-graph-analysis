@@ -1180,7 +1180,11 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
 def _credit_held(by_element: dict, invocations: dict, decisions: list) -> tuple[dict, int]:
     """UX-2187: `by_element` re-keyed to the element its name's one invocation's decision row names. Withheld,
     and counted: a name two invocations carry, or one whose single invocation has no row or a null one."""
-    keyed = {str(row.get("pid")): row.get("element") for row in decisions if isinstance(row, dict)}
+    keyed: dict = {}
+    for row in decisions:
+        if isinstance(row, dict):
+            pid = str(row.get("pid"))
+            keyed[pid] = None if pid in keyed else row.get("element")  # a reused pid names no one
     kept, withheld = {}, 0
     for name, held in by_element.items():
         ids = invocations.get(name) or []
@@ -1229,7 +1233,7 @@ def report_block(capture: dict) -> dict:
                 capture.get("tool_pids"),
                 capture.get("element_ends"),
             )
-            if capture.get("held_invocations") is not None:
+            if by_element is not None and capture.get("held_invocations") is not None:
                 by_element, block["jobserver_tokens_withheld"] = _credit_held(
                     by_element, capture["held_invocations"], block["jobserver_decisions"]
                 )

@@ -210,7 +210,8 @@ class TestTheSelectorStillSelects:
     # `UX-1497`, `UX-1592` grow the census to 39 (two guards glob `.claude/agents/` and the leak example): median 46, p90 77, max 235 on the tree merged with round 192.
     # `UX-2015` adds one file naming `bga.cli` (max 236).
     # `UX-2182` grows the census to 40 (its guard globs `.github/workflows/`): median 47, p90 78, max 237.
-    CEILING = {"median": 47, "p90": 78, "max": 237}
+    # `UX-2187`, `UX-2189` add two files naming `bga.cli` (max 239 over 1107).
+    CEILING = {"median": 47, "p90": 78, "max": 239}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

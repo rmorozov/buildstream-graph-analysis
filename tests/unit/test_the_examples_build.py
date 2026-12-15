@@ -349,7 +349,7 @@ def test_the_ci_step_12_captures_via_bga_snapshot_with_the_jobserver_on():
     assert "examples/12-junctioned" in body
     assert "bga snapshot --jobserver auto" in body
     assert "bst --builders 2 build all.bst" in body
-    assert "JUNCTIONED_ELEMENT=core.bst" in body
+    assert "JUNCTIONED_ELEMENT=junction.bst:core.bst" in body  # UX-2187: the row keeps its project
     assert 'test "$status" -eq 0' in body
     # UX-354: the step must go through the real, committed script
     # (below) rather than naming `jobserver_decisions`'s own keys
@@ -373,16 +373,23 @@ def _run_decision_check(plane2_report, element, tmp_path):
 def test_the_ci_steps_12_decision_check_accepts_a_joined_real_kind(tmp_path):
     """This box's own real reading (UX-872's Outcome): `core.bst`
     `joined`, kind `cmake` - the step's check must pass it."""
-    report = {
-        "jobserver_decisions": [
-            {"element": "core.bst", "max_jobs": 4, "decision": "joined", "kind": "cmake", "policy": "cmake_meson"},
-        ]
-    }
+    row = {"element": "junction.bst:core.bst", "dir_tag": "core.bst", "max_jobs": 4, "decision": "joined"}
+    report = {"jobserver_decisions": [dict(row, kind="cmake", policy="cmake_meson")]}
 
-    result = _run_decision_check(report, "core.bst", tmp_path)
+    result = _run_decision_check(report, "junction.bst:core.bst", tmp_path)
 
     assert result.returncode == 0, result.stderr
-    assert "core.bst decision:" in result.stdout
+    assert "junction.bst:core.bst decision:" in result.stdout
+
+
+def test_the_ci_steps_12_decision_check_refuses_a_row_keyed_by_the_shims_short_name(tmp_path):
+    """UX-2187: a row still carrying the shim's `core.bst` is the defect, not the junctioned element's row."""
+    report = {"jobserver_decisions": [{"element": "core.bst", "max_jobs": 4, "decision": "joined", "kind": "cmake"}]}
+
+    result = _run_decision_check(report, "junction.bst:core.bst", tmp_path)
+
+    assert result.returncode != 0
+    assert "no jobserver_decisions row" in result.stderr
 
 
 def test_the_ci_steps_12_decision_check_refuses_unknown_kind(tmp_path):

@@ -1253,6 +1253,8 @@ its prefix is its source, so the answer is that set plus everything
 downstream, the most a bump rebuilds. A path inside a local junction's
 checkout is read as the identity the inventory stores for it
 (`junctions/x.bst:files/src`), never as "rebuilds nothing" (`UX-1321`).
+A top-level element whose name a junction also ships gets one line
+naming those namesakes (`UX-2188`).
 
 With `--no-cost` and **no snapshot yet**, the graph and the inventory come
 from the project itself — `bst show` on `--target`, else the project's
@@ -1500,6 +1502,7 @@ Run a command, writing a log bga can ingest (`tools.bst_run_wrapped`); every fla
 Turn a log + project into a run directory (`tools.bst_extract_run`); every flag is in `bga extract --help`. The ones no other page names:
 
 - `--format auto|wrapped|raw` — the input log's format, with `bga log-to-chrome`'s semantics.
+- `--target NAME` — a target as typed to `bst` (`j.bst:x.bst`), repeatable. Without it the log's `Targets:` line, which prints a junctioned target's short name, is qualified from the log's own `Pipeline` block; a short name two projects ship in one build is refused, naming both, until `--target` says which (`UX-2186`, [Working with junctions](real-project.md#working-with-junctions)).
 - `--cpu-budget N` — the CPU cores the build is *intended* to use, the operator's declared envelope as against the detected host core count; it governs the oversubscription check (`UX-15`).
 - `--artifact-weights` — walk each element's artifact in the local CAS to record what it weighs (`UX-907`). Off by default: it reads one blob per directory in every artifact.
 - `--build-type TYPE` — what kind of build this was (`night`, `review`, `guard`, free text); two runs declaring different types are two populations (`UX-898`). Defaults to `$BGA_BUILD_TYPE`.

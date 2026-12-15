@@ -1160,9 +1160,46 @@ branch or a tag is pinned) decides *when* rebuilds happen; the blast
 figures here decide *what one costs when it does*. Both matter, and
 only the second is measurable from the project on disk.
 
-Elements from a junctioned subproject are counted as unreadable rather
-than as sourcing nothing: their `.bst` files live in that project, not
-this one, and the report says how many it could not speak for.
+A junctioned subproject's elements are read through its local checkout,
+by the identity the inventory stores (`junctions/x.bst:files/src`,
+`UX-182`). Only a junction with no checkout on disk, a remote one not yet
+fetched, leaves its elements unreadable rather than sourcing nothing,
+and the report says how many it could not speak for.
+
+## Working with junctions
+
+BuildStream names a junctioned element by the path that reaches it,
+`junctions/platform.bst:pkgs/zlib.bst`, nested `a.bst:b.bst:c.bst`.
+Its log's `Targets:` line drops that path and prints `pkgs/zlib.bst`,
+and two projects can each ship a `pkgs/zlib.bst`. So `bga` keeps three
+rules:
+
+- **Type an element the way `bst show` prints it.** Every command that
+  takes an element reads the full name. A short name is the top
+  project's, and when a junction ships the same name `blast` and
+  `whatif` say so (`UX-2188`); a short name only a junction ships is
+  refused with its full name offered (`UX-1330`).
+- **A jobserver glob or annotation names the element inside its own
+  project**, without the junction prefix. An annotation applies to its
+  own project's element only (`UX-2187`); a `--jobserver-auth-override`
+  glob matches that name in every project and cannot pick one.
+- **A log is qualified from what it holds.** `bga snapshot` reads the
+  typed command (`UX-1356`); `bga extract` reads the log's own
+  `Pipeline` block, and refuses a short name two projects ship in one
+  build, naming both, until `--target` says which (`UX-2186`).
+
+| command | the name it takes | local junction (checked out on disk) | remote junction (git, tar) |
+|---|---|---|---|
+| `bga snapshot -- bst build T` | `T` as typed to `bst` | qualified from the typed command, a wrapper script's included | the same: `bst` resolves it |
+| `bga extract PROJECT LOG RUN` | the log's `Targets:` line | qualified from the log's `Pipeline` block, or `--target` | the same |
+| `bga blast X` | an element, a junction, a path, a url | a junction prices every element behind it; a path inside its checkout reads as `junction.bst:path` | a junction prices the elements behind it; the fetch is not priced, and a path has no checkout to sit in |
+| `bga whatif RUN --element E`, `--drop-edge P S` | full names | as in the graph | as in the graph |
+| `bga correlate`, `bga analyze` | — | Plane 2 joins on the full name (`UX-1320`); By Junction rolls work up per junction (`UX-1327`) | the same |
+| `bga cache-logs PROJECT` | — | reads every junction's log tree, naming each project from its checkout's `project.conf` (`UX-1325`) | named in one line; read it with `--project NAME` |
+| `bga doctor PROJECT` | — | counts what the junction stages (`UX-1328`) | reports what it could not see |
+| `public: bga: jobserver-auth:` | the element's own `.bst` | forces that project's element only | the same, through the junction's own tree |
+| `--jobserver-auth-override 'style:glob'` | the name inside its project | matches that name in every project | the same |
+| `bga variant-cost RUN RUN` | runs | junction staging is not measured (`[junction_staging]`) | the same |
 
 ## Step 8 — put it in CI
 

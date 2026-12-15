@@ -16,7 +16,7 @@ import os
 import sys
 import zlib
 from array import array
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Iterable, Iterator
 from typing import Optional
 
@@ -1177,6 +1177,24 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
     return pool
 
 
+def _credit_held(by_element: dict, invocations: dict, decisions: list) -> tuple[dict, int]:
+    """UX-2187: `by_element` re-keyed to the element its name's one invocation's decision row names. Withheld,
+    and counted: a name two invocations carry, or one whose single invocation has no row or a null one, or that shares its element."""
+    keyed: dict = {}
+    for row in decisions:
+        if isinstance(row, dict):
+            pid = str(row.get("pid"))
+            keyed[pid] = None if pid in keyed else row.get("element")  # a reused pid names no one
+    targets = {}
+    for name in by_element:
+        ids = invocations.get(name) or []
+        target = name if not ids else keyed.get(str(ids[0]))
+        targets[name] = target if len(ids) < 2 and isinstance(target, str) else None
+    claims = Counter(target for target in targets.values() if target)
+    kept = {targets[name]: held for name, held in by_element.items() if targets[name] and claims[targets[name]] == 1}
+    return kept, len(by_element) - len(kept)  # two names on one element: neither, in either order
+
+
 def report_block(capture: dict) -> dict:
     """UX-901: the tracer's own `jobserver*` report keys (`analyze/v6`),
     formerly nine bare `report[...] =` lines at the capture's call site -
@@ -1188,7 +1206,7 @@ def report_block(capture: dict) -> dict:
     `broker_status_path`, `element_kinds_present`,
     `jobserver_decisions_path`, `jobserver_wrappers`, `pid_to_element`,
     `tool_pids`, `element_ends`, `psi_withdraw_counter`,
-    `admission_status_path` - the last five optional. Everything this
+    `admission_status_path` - the last five optional; UX-2187: `held_invocations`, also optional. Everything this
     module cannot read itself (the wrapper probe, the raw log's pid/tool
     maps, the memory-PSI withdraw count) is passed in already read,
     since this module never reaches the tracer or `bga` for them."""
@@ -1214,6 +1232,11 @@ def report_block(capture: dict) -> dict:
                 capture.get("tool_pids"),
                 capture.get("element_ends"),
             )
+            if by_element is not None and capture.get("held_invocations") is not None:
+                by_element, withheld = _credit_held(
+                    by_element, capture["held_invocations"], block["jobserver_decisions"]
+                )
+                block["jobserver_tokens_withheld"] = withheld
             block["jobserver_tokens_by_element"] = by_element
             block["jobserver_tokens_unmapped"] = unmapped
             block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))

@@ -1357,6 +1357,8 @@ _BLAST_OPTIONAL = {
     # The targets `bst show` read (`[]`: every element, BuildStream's default); `null` from a run.
     "project_targets": "array",
     "did_you_mean": "array",
+    # `UX-2188`: a top-level element's junction-qualified namesakes; `[]` otherwise.
+    "namesakes": "array",
     # `UX-1578`: the upstream building elements, beside the downstream split.
     "upstream_building_count": "integer",
 }
@@ -7335,7 +7337,7 @@ _SCHEMAS = {
         "What the build would drop to if a chosen set of elements were fixed together — one longest-path "
         "recompute with each of them zeroed, never a sum of their individual savings — or, with `--drop-edge`, "
         "a replay without those edges. Refused, with the reason, for an empty question or one it cannot project.",
-        optional={"edges": "object"},
+        optional={"edges": "object", "namesakes": "object"},
         hints=_WHATIF_HINTS,
     ),
 }

@@ -539,6 +539,8 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
         "element_exists": name in known,
         # UX-1330: junction-qualified elements whose last component is the name given.
         "did_you_mean": [] if name in known or junction else whatif_mod.did_you_mean(name, known),
+        # UX-2188: a top-level element's junction-qualified namesakes.
+        "namesakes": whatif_mod.namesakes(name, known) if name in known else [],
         # UX-1321: the junction the target is, or whose checkout it is inside.
         "junction": junction,
         # UX-182: "not measured because you asked for the cheap answer"
@@ -702,6 +704,8 @@ def format_blast_text(answer: dict) -> str:
             else ""
         )
     )
+    if found := answer.get('namesakes'):
+        lines.append(f"  This is the top project's; junctions ship the same name too: {', '.join(found)}")
     junction = answer.get('junction')
     if not answer['direct_count']:
         return "\n".join([*lines, "", *_miss_lines(answer, junction)])

@@ -29,6 +29,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -52,7 +53,12 @@ from ._run_context_common import (
     build_class_from_args,
     typical_resolved_max_jobs,
 )
-from .bst_log_to_chrome_trace import WrapperTraceConverter, _resolve_start_time_source, _resolve_start_time_us
+from .bst_log_to_chrome_trace import (
+    PREFIX_RE,
+    WrapperTraceConverter,
+    _resolve_start_time_source,
+    _resolve_start_time_us,
+)
 from .bst_show_to_graph import extract_graph
 from .chrome_trace_to_bga_trace import (
     chrome_events_to_bga_spans,
@@ -87,6 +93,46 @@ def qualify_targets(header_targets: Sequence[str], command_targets: Sequence[str
             unused.remove(match)
             qualified.append(match)
     return qualified
+
+
+# UX-2186: one Pipeline block entry, `<status words> <cache key> <element name>`.
+_PIPELINE_ENTRY_RE = re.compile(r"^\s*[a-z]+(?: [a-z]+)*\s+\S+\s+(\S+)\s*$")
+
+
+def pipeline_names(log_path: str) -> list:
+    """UX-2186: the element names, qualified, of the log's opening `Pipeline` block, in order."""
+    names, inside = [], False
+    with open(log_path, encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            msg = PREFIX_RE.match(line)
+            text = (msg.group(2) if msg else line).rstrip("\n")
+            if not inside:
+                inside = text.strip() == "Pipeline"
+                continue
+            entry = _PIPELINE_ENTRY_RE.match(text)
+            if entry is None:
+                break
+            names.append(entry.group(1))
+    return names
+
+
+def qualify_from_pipeline(header_targets: Sequence[str], names: Sequence[str]) -> list:
+    """UX-2186: each header name takes the Pipeline names it ends, as many as the header prints it;
+    more of them than that is a guess, refused."""
+    owners = {}
+    for name in dict.fromkeys(names):
+        owners.setdefault(name.rsplit(":", 1)[-1], []).append(name)
+    wanted = {name: header_targets.count(name) for name in header_targets}
+    for name, count in wanted.items():
+        found = owners.get(name, [])
+        if len(found) > count:
+            raise RuntimeError(
+                f"The log's Targets: header prints {name!r}, which names {len(found)} elements of this "
+                f"build: {', '.join(found)} - pass the one built as --target, or capture with "
+                "`bga snapshot`, which reads the typed command."
+            )
+    taken = {name: list(owners.get(name, [])) for name in wanted}
+    return [taken[name].pop(0) if taken[name] else name for name in header_targets]
 
 
 def _git_consistency_note(project_dir: str):
@@ -658,7 +704,11 @@ def extract_run(
             "(or the header was truncated before it was captured). Refusing to "
             "guess a target list from a hardcoded convention."
         )
-    targets = qualify_targets(_parse_targets(converter.targets), command_targets or ())
+    header = _parse_targets(converter.targets)
+    if command_targets:
+        targets = qualify_targets(header, command_targets)
+    else:
+        targets = qualify_from_pipeline(header, pipeline_names(log_path))
 
     # trace.json
     spans, dropped = chrome_events_to_bga_spans(converter.trace_events)
@@ -1247,6 +1297,13 @@ def main() -> int:
         "configured quota and the volume under it.",
     )
     parser.add_argument(
+        "--target",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="A target as typed to bst (j.bst:x.bst), repeatable.",
+    )
+    parser.add_argument(
         "--artifact-weights",
         action="store_true",
         help="Walk each element's artifact in the local CAS to record what it "
@@ -1286,6 +1343,7 @@ def main() -> int:
             artifact_weights=args.artifact_weights,
             build_type=build_type,
             variant=variant,
+            command_targets=args.target,
         )
     except (RuntimeError, FileNotFoundError) as e:
         print(f"Error: {e}", file=sys.stderr)

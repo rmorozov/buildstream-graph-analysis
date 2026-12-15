@@ -176,6 +176,7 @@ from .native_trace.bwrap_shim import (
     _COMPILER_SAFE_POLICIES,
     _FD_DIRECT_POLICIES,
     _make_probe_cache_path,
+    build_root_key,
     digest_command_lines,
     style_for_make_version,
 )
@@ -1710,7 +1711,67 @@ def _read_make_probe(cache_path: Optional[str]) -> dict:
         return {}
 
 
-def write_decisions_with_sandbox_make(captured: str, destination: str, jobserver_fifo: Optional[str]) -> None:
+def qualify_decisions(rows: list, build_roots: Optional[dict], kinds: Optional[dict] = None) -> tuple[list, dict]:
+    """UX-2187: `rows` copied with `element` re-keyed to the full name its `build_root` has in `build_roots`.
+    Every row gets `dir_tag`, the shim's own spelling; a root one name owns sets `element` to it; a shared one
+    gives `element` null and `candidates` the owners; a missing, non-string or absent one, null and `[]`. No roots
+    at all leaves each row as written, `qualified: false`. `(rows, {shared, missing, rootless, kind_mismatch})`."""
+    counts = {"shared": 0, "missing": 0, "rootless": 0, "kind_mismatch": 0}
+    host_only = ("candidates", "dir_tag")  # a sandbox-written owner list never reaches a host reader
+    if not build_roots:
+        return [{k: v for k, v in row.items() if k not in host_only} | {"qualified": False} for row in rows], counts
+    out = []
+    for source in rows:
+        tag, root = source.get("element"), source.get("build_root")
+        row: dict = {k: v for k, v in source.items() if k not in host_only}
+        row["dir_tag"] = tag if isinstance(tag, str) else None
+        if root is None:  # no --dir: an integration or script sandbox
+            row["element"], row["candidates"] = None, []
+            counts["rootless"] += 1
+            out.append(row)
+            continue
+        owners = build_roots.get(build_root_key(root)) if isinstance(root, str) else None
+        if owners and len(owners) == 1:
+            row["element"] = owners[0]
+            if kinds and kinds.get(owners[0]) not in (None, row.get("kind")):
+                row["kind_mismatch"] = True
+                counts["kind_mismatch"] += 1
+        else:
+            row["element"], row["candidates"] = None, list(owners or [])
+            counts["shared" if owners else "missing"] += 1
+        out.append(row)
+    return out, counts
+
+
+def qualify_warnings(counts: Optional[dict]) -> list[str]:
+    """UX-2187: one line per kind of row `qualify_decisions` could not key to one element, with its count."""
+    counts = counts or {}
+    lines = []
+    if counts.get("shared"):
+        lines.append(
+            f"Warning: {counts['shared']} sandbox(es) share a build root with another element; their decision rows "
+            "name no element (`candidates` lists the owners) and an annotation forces them only when every owner agrees"
+        )
+    if counts.get("missing"):
+        lines.append(
+            f"Warning: {counts['missing']} sandbox(es) ran in a build root the pre-build bst show did not list; "
+            "their decision rows name no element"
+        )
+    if counts.get("kind_mismatch"):
+        lines.append(
+            f"Warning: {counts['kind_mismatch']} decision row(s) carry a kind other than the show's for their element "
+            "(`kind_mismatch`); the shim reads kinds by short name"
+        )
+    return lines
+
+
+def write_decisions_with_sandbox_make(
+    captured: str,
+    destination: str,
+    jobserver_fifo: Optional[str],
+    build_roots: Optional[dict] = None,
+    kinds: Optional[dict] = None,
+) -> dict:
     """UX-916: the shim's decisions file copied out with each row
     carrying the sandbox `make` that element was probed on, and the auth
     style that version implies (`style_for_make_version`).
@@ -1737,16 +1798,29 @@ def write_decisions_with_sandbox_make(captured: str, destination: str, jobserver
     it, because `style_for_make_version` reads a version out of the
     text and does not care where. A report row is read by a person, so
     only the first line lands here; the style is still derived from
-    what the probe stored."""
+    what the probe stored.
+
+    UX-2187: with `build_roots` given (`{}` when the show produced none) the rows are then re-keyed by
+    `qualify_decisions`, after the probe, which is cached under the shim's own spelling; the counts come back."""
+    rows = []
+    for row in read_jobserver_decisions(captured):
+        if not isinstance(row, dict):
+            continue
+        element = row.get("element")
+        probe = _read_make_probe(_make_probe_cache_path(jobserver_fifo, element if isinstance(element, str) else None))
+        if probe.get("available"):
+            version = probe.get("version")
+            row = dict(row, sandbox_make=(version or "").splitlines()[0], auth_style=style_for_make_version(version))
+        rows.append(row)
+    counts: dict = {}
+    if build_roots is not None:
+        rows, counts = qualify_decisions(rows, build_roots, kinds)
     with open(destination, "w", encoding="utf-8") as handle:
-        for row in read_jobserver_decisions(captured):
-            probe = _read_make_probe(_make_probe_cache_path(jobserver_fifo, row.get("element")))
-            if probe.get("available"):
-                version = probe.get("version")
-                row = dict(
-                    row, sandbox_make=(version or "").splitlines()[0], auth_style=style_for_make_version(version)
-                )
+        for row in rows:
             handle.write(json.dumps(row, sort_keys=True) + "\n")
+    for line in qualify_warnings(counts):
+        print(line, file=sys.stderr)
+    return counts
 
 
 def _auth_map_globs(auth_map_str: Optional[str]) -> list[str]:
@@ -1759,24 +1833,50 @@ def _auth_map_globs(auth_map_str: Optional[str]) -> list[str]:
     return list(dict.fromkeys(globs))
 
 
-def forced_auth_summary(decisions: list, auth_map_str: Optional[str], element_auth_map: Optional[dict]) -> list[str]:
-    """UX-1310: one line per element a per-element override forced, then one
-    warning per override glob no decision row matched, per annotation naming
-    an element that never ran, and per annotation style outside the four."""
-    rows = [row for row in decisions or [] if row.get("element")]
-    ran = {row["element"] for row in rows}
-    lines, seen = [], set()
+def _row_label(row: dict) -> str:
+    """UX-2187: the element a decision row names, else its `dir_tag` and why no element is named."""
+    if row.get("element"):
+        return row["element"]
+    return f"{row.get('dir_tag')} ({'shared root' if row.get('candidates') else 'root not in show'})"
+
+
+def _annotation_lines(rows: list, element_auth_map: Optional[dict], build_roots: dict, no_inject: bool) -> list[str]:
+    """UX-2187: per annotated full name - outside the four, never ran, or ran and was not forced by it (skipped
+    when the row is pinned or forced by the command line, or the capture injects nothing)."""
+    known = {name for owners in build_roots.values() for name in owners}
+    ran: dict = {}
     for row in rows:
-        if row.get("forced_by") and row["element"] not in seen:
-            seen.add(row["element"])
-            how = "--jobserver-auth-override" if row["forced_by"] == "command_line" else "its public: annotation"
-            lines.append(f"Jobserver auth: {row['element']} forced to {row['forced_style']} by {how}")
-    for glob in _auth_map_globs(auth_map_str):
-        if not any(fnmatch.fnmatch(element, glob) for element in ran):
-            lines.append(f"Warning: --jobserver-auth-override glob {glob!r} matched no element in this build")
+        for name in [row["element"]] if row.get("element") else row.get("candidates") or []:
+            if name not in ran or (row.get("forced_by") and not ran[name].get("forced_by")):
+                ran[name] = row
+    lines = []
+    annotated = element_auth_map or {}
+    for name, style in annotated.items():
+        if name not in known:
+            lines.append(
+                f"Warning: {name}'s jobserver-auth annotation cannot apply: its sandbox has no build directory"
+            )
+        elif style not in _AUTH_OVERRIDE_STYLES:
+            lines.append(
+                f"Warning: {name} annotates jobserver-auth: {style}, not one of "
+                f"{', '.join(sorted(_AUTH_OVERRIDE_STYLES))}; ignored"
+            )
+        elif name not in ran:
+            lines.append(f"Warning: {name}'s jobserver-auth annotation names an element this build never ran")
+        elif not (ran[name].get("forced_by") or ran[name].get("decision") == "pinned" or no_inject):
+            lines.append(
+                f"Warning: {name} annotates jobserver-auth: {style} but {_row_label(ran[name])} was not forced by it "
+                "(its build root is shared with an owner that declares another style, or none)"
+            )
+    return lines
+
+
+def _legacy_annotation_lines(element_auth_map: Optional[dict], ran: set) -> list[str]:
+    """UX-1311: the annotation warnings over unqualified rows - one per short spelling, its first full name."""
     named = {}
     for name, style in (element_auth_map or {}).items():
         named.setdefault(name.rsplit(":", 1)[-1], (name, style))
+    lines = []
     for short, (name, style) in named.items():
         if style not in _AUTH_OVERRIDE_STYLES:
             lines.append(
@@ -1786,6 +1886,51 @@ def forced_auth_summary(decisions: list, auth_map_str: Optional[str], element_au
         elif short not in ran:
             lines.append(f"Warning: {name}'s jobserver-auth annotation names an element this build never ran")
     return lines
+
+
+def _forced_lines(rows: list) -> list[str]:
+    """One line per element (UX-2187: per label) a per-element override forced."""
+    lines, seen = [], set()
+    for row in rows:
+        label = _row_label(row)
+        if row.get("forced_by") and label not in seen:
+            seen.add(label)
+            how = "--jobserver-auth-override" if row["forced_by"] == "command_line" else "its public: annotation"
+            lines.append(f"Jobserver auth: {label} forced to {row['forced_style']} by {how}")
+    return lines
+
+
+def annotations_by_name(element_auth_map: Optional[dict], elements) -> dict:
+    """UX-2187: the auth map less `_with_short_names`' shim spellings - a short key no element `bst show` named."""
+    return {name: style for name, style in (element_auth_map or {}).items() if ":" in name or name in elements}
+
+
+def forced_auth_summary(
+    decisions: list,
+    auth_map_str: Optional[str],
+    element_auth_map: Optional[dict],
+    build_roots: Optional[dict] = None,
+    no_inject: bool = False,
+) -> list[str]:
+    """UX-1310: one line per element a per-element override forced, then one
+    warning per override glob no decision row matched, per annotation naming
+    an element that never ran, and per annotation style outside the four.
+
+    UX-2187: with `build_roots`, the rows are qualified first (`qualify_decisions`); a forced row naming no
+    element is named `<dir_tag> (shared root)` or `(root not in show)`, a glob matches the shim's `dir_tag`,
+    and an annotation on an element that ran unforced is warned, by full name."""
+    qualified = bool(build_roots)
+    rows = list(qualify_decisions(decisions or [], build_roots)[0]) if qualified else list(decisions or [])
+    if not qualified:
+        rows = [row for row in rows if row.get("element")]
+    ran = {(row.get("dir_tag") if qualified else None) or row.get("element") for row in rows}  # host-set tags only
+    lines = _forced_lines(rows)
+    for glob in _auth_map_globs(auth_map_str):
+        if not any(fnmatch.fnmatch(element, glob) for element in ran if element):
+            lines.append(f"Warning: --jobserver-auth-override glob {glob!r} matched no element in this build")
+    if qualified:
+        return lines + _annotation_lines(rows, element_auth_map, build_roots or {}, no_inject)
+    return lines + _legacy_annotation_lines(element_auth_map, ran)
 
 
 def lto_preflight_warnings(decisions: list, jobserver_fifo: Optional[str]) -> list[str]:
@@ -2019,6 +2164,7 @@ class JobserverReads:
         self.ends: dict = {}
         self.pids: dict = {}
         self.raw: dict = {}  # UX-1600: `(sandbox, pid, ignore form)` -> the `surrogateescape` form, off its own line
+        self.invocations: dict = {}  # UX-2187: raw-log name -> the invocation ids its records carry
 
     def name(self, line: str) -> str:
         """UX-1600: `line`, read with `surrogateescape`, in the `ignore` form the parse keys on; a raw-byte element's
@@ -2037,6 +2183,8 @@ class JobserverReads:
         if pid is None or not element or element == "unknown":
             return
         element = self.raw.get((record.get("invocation"), pid, element), element) if self.raw else element
+        if record.get("invocation") is not None:
+            self.invocations.setdefault(element, set()).add(str(record["invocation"]))
         if _binary_name(record.get("cmd") or "") in JOBSERVER_TOOLS:
             self.tool_pids.setdefault(element, set()).add(pid)
         end = record.get("end_ts")
@@ -2051,6 +2199,8 @@ class JobserverReads:
     def merge(self, other: "JobserverReads") -> None:
         for element, pids in other.tool_pids.items():
             self.tool_pids.setdefault(element, set()).update(pids)
+        for element, ids in other.invocations.items():
+            self.invocations.setdefault(element, set()).update(ids)
         for element, end_us in other.ends.items():
             if end_us > self.ends.get(element, 0):
                 self.ends[element] = end_us
@@ -2286,12 +2436,14 @@ def read_project_max_jobs(project_dir: str, cmd: list[str]) -> Optional[int]:
 class _ElementKindsMap(dict):
     """UX-871: `_parse_element_kinds`'s return - a `{name: kind}` dict
     (compares equal to a plain one) plus `.junctions`/`.collisions`,
-    the summary of what a junction-qualified `bst show` resolved."""
+    the summary of what a junction-qualified `bst show` resolved. UX-2187: `.build_roots` is
+    `{work-directory key: [full names]}` from the show's `%{vars}`, `{}` when it produced none."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.junctions = 0
         self.collisions = 0
+        self.build_roots: dict[str, list[str]] = {}
 
 
 def _parse_element_kinds(show_output: str) -> "_ElementKindsMap":
@@ -2617,7 +2769,38 @@ def _with_short_names(auth_map: dict, names: list) -> dict:
     return auth_map
 
 
-def _parse_jobserver_show_records(stdout: str) -> tuple[str, str, dict, dict, dict]:
+def _work_dir_key(variables: dict) -> Optional[str]:
+    """UX-2187: the key an element's sandbox `--dir` normalizes to - its `cwd` (a script element), else
+    `build-root` under `command-subdir`; `None` when there is none or it normalizes to empty."""
+    if "cwd" in variables:
+        cwd = variables["cwd"]
+        return (build_root_key(cwd) if isinstance(cwd, str) else "") or None
+    root, subdir = variables.get("build-root"), variables.get("command-subdir")
+    if not isinstance(root, str):
+        return None
+    return build_root_key(f"{root}/{subdir}" if isinstance(subdir, str) else root) or None
+
+
+def _show_variables(vars_raw: str) -> dict:
+    """`%{vars}` parsed as YAML; `{}` when unparseable or PyYAML is absent (a ranking nicety, not a build need)."""
+    try:
+        return _parse_yaml_mapping(vars_raw)
+    except RuntimeError:
+        return {}
+
+
+def auth_by_root(build_roots: dict, element_auth_map: Optional[dict]) -> dict:
+    """UX-2187: `{work-directory key: style}` for each root whose every owner declares the same one of the four."""
+    table = {}
+    for root, owners in build_roots.items():
+        styles = {(element_auth_map or {}).get(name) for name in owners}
+        style = styles.pop() if len(styles) == 1 else None
+        if style in _AUTH_OVERRIDE_STYLES:
+            table[root] = style
+    return table
+
+
+def _parse_jobserver_show_records(stdout: str) -> tuple[str, str, dict, dict, dict, dict]:
     """UX-1011/UX-1005 track C: `read_jobserver_bst_show`'s stdout
     parse, split out to keep that function's own branching under the
     mccabe baseline - one `%{name}<US>%{kind}<US>%{vars}<US>%{public}
@@ -2630,8 +2813,9 @@ def _parse_jobserver_show_records(stdout: str) -> tuple[str, str, dict, dict, di
     element, `element_deps` each element's own direct dependencies
     (build+runtime, deduplicated) for the structural ranking fallback,
     `element_notparallel` each element's own `variables: notparallel:`
-    (absent when unset)."""
+    (absent when unset); UX-2187: a sixth, `{work-directory key: [full names]}`."""
     kinds_lines = []
+    build_roots: dict[str, list[str]] = {}
     vars_blocks = []
     auth_map = {}
     element_deps = {}
@@ -2653,10 +2837,11 @@ def _parse_jobserver_show_records(stdout: str) -> tuple[str, str, dict, dict, di
         if name:
             deps = list(dict.fromkeys(_parse_dep_list(build_deps_raw) + _parse_dep_list(runtime_deps_raw)))
             element_deps[name] = deps
-            try:
-                notparallel = _parse_yaml_mapping(vars_raw).get("notparallel")
-            except RuntimeError:  # no PyYAML - a ranking nicety, not a build need
-                notparallel = None
+            variables = _show_variables(vars_raw)
+            notparallel = variables.get("notparallel")
+            key = _work_dir_key(variables)
+            if key is not None and name not in build_roots.setdefault(key, []):
+                build_roots[key].append(name)
             if notparallel is not None:
                 element_notparallel[name] = (
                     bool(notparallel)
@@ -2669,6 +2854,7 @@ def _parse_jobserver_show_records(stdout: str) -> tuple[str, str, dict, dict, di
         _with_short_names(auth_map, list(element_deps)),
         element_deps,
         element_notparallel,
+        build_roots,
     )
 
 
@@ -2700,13 +2886,11 @@ def read_jobserver_bst_show(
     global_opts, has_subcommand = _bst_global_options(cmd)
     if not has_subcommand:
         return None, None, {"argv": None, "returncode": None, "stderr_tail": "", "reason": "no-target"}, {}, {}, {}
-    target = _cmd_target(cmd)
+    targets = _cmd_targets(cmd)  # UX-2187: every target, so a root a later one names is in the table
     fmt = (
         FIELD_SEP.join(["%{name}", "%{kind}", "%{vars}", "%{public}", "%{build-deps}", "%{runtime-deps}"]) + RECORD_SEP
     )
-    argv = [cmd[0], *global_opts, "show", "--format", fmt]
-    if target is not None:
-        argv.append(target)
+    argv = [cmd[0], *global_opts, "show", "--format", fmt, *targets]
     try:
         proc = subprocess.run(
             argv,
@@ -2736,7 +2920,9 @@ def read_jobserver_bst_show(
             {},
             {},
         )
-    kinds_text, vars_text, auth_map, element_deps, element_notparallel = _parse_jobserver_show_records(proc.stdout)
+    kinds_text, vars_text, auth_map, element_deps, element_notparallel, build_roots = _parse_jobserver_show_records(
+        proc.stdout
+    )
     kinds = _parse_element_kinds(kinds_text)
     if not kinds:
         return (
@@ -2747,7 +2933,8 @@ def read_jobserver_bst_show(
             {},
             {},
         )
-    project_max_jobs = _parse_max_jobs_from_vars(vars_text) if target is not None else None
+    kinds.build_roots = build_roots
+    project_max_jobs = _parse_max_jobs_from_vars(vars_text) if targets else None
     diagnostic = {"argv": argv, "count": len(kinds), "junctions": kinds.junctions, "collisions": kinds.collisions}
     return (project_max_jobs, kinds, diagnostic, auth_map, element_deps, element_notparallel)
 
@@ -3174,6 +3361,7 @@ def run_traced_build(
         admission_pool_size = None
         admission_ranking_source = None
         captured_jobserver_ledger = os.path.join(bind_dir, "jobserver_ledger.jsonl")
+        build_roots = getattr(element_kinds, "build_roots", None) or {}  # UX-2187: `{}` when the show gave none
         # UX-842: one JSON line per sandbox - `{element, max_jobs,
         # decision}` - written by the shim beside the FIFO, so it shares
         # the FIFO's own lifecycle (only exists under `--jobserver`).
@@ -3265,12 +3453,21 @@ def run_traced_build(
             # shape as `element_kinds.json` beside it - the shim falls
             # back to it only when the command-line override does not
             # match the element.
-            if element_auth_map:
+            # UX-2187: roots set only the by-root table, even empty, so the flat map never forces a duplicate.
+            if build_roots:
+                by_root = os.path.join(tmp, "element_auth_by_root.json")
+                with open(by_root, "w", encoding="utf-8") as handle:
+                    json.dump(auth_by_root(build_roots, element_auth_map), handle)
+                env["BST_TRACE_ELEMENT_AUTH_BY_ROOT"] = by_root
+                env.pop("BST_TRACE_ELEMENT_AUTH_MAP", None)
+            elif element_auth_map:
+                env.pop("BST_TRACE_ELEMENT_AUTH_BY_ROOT", None)
                 captured_auth_map = os.path.join(bind_dir, "element_auth_map.json")
                 with open(captured_auth_map, "w", encoding="utf-8") as handle:
                     json.dump(element_auth_map, handle)
                 env["BST_TRACE_ELEMENT_AUTH_MAP"] = captured_auth_map
             else:
+                env.pop("BST_TRACE_ELEMENT_AUTH_BY_ROOT", None)
                 env.pop("BST_TRACE_ELEMENT_AUTH_MAP", None)
             # UX-870: always written beside `element_kinds.json` when the
             # read ran at all - argv+count on success, argv+exit/stderr/
@@ -3337,6 +3534,7 @@ def run_traced_build(
             env.pop("BST_TRACE_PROJECT_MAX_JOBS", None)
             env.pop("BST_TRACE_ELEMENT_KINDS", None)
             env.pop("BST_TRACE_ELEMENT_AUTH_MAP", None)
+            env.pop("BST_TRACE_ELEMENT_AUTH_BY_ROOT", None)
             env.pop("BST_TRACE_JOBSERVER_ENV", None)
             env.pop("BST_TRACE_WRAPPER_DIR", None)
             env.pop("BST_TRACE_WRAPPER_CAP", None)
@@ -3408,7 +3606,9 @@ def run_traced_build(
                 # UX-916: enriched on the way out, not copied - the probe
                 # cache this reads dies with the FIFO.
                 with _naming(jobserver_decisions_path):
-                    write_decisions_with_sandbox_make(captured_decisions, jobserver_decisions_path, jobserver_fifo)
+                    write_decisions_with_sandbox_make(
+                        captured_decisions, jobserver_decisions_path, jobserver_fifo, build_roots, element_kinds
+                    )
 
         # `UX-378`: the host's own memory, sampled while the build runs.
         # Around the build and nothing else - the census and the shim
@@ -3490,7 +3690,15 @@ def run_traced_build(
                     if jobserver_fifo:
                         auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
                         decisions = read_jobserver_decisions(captured_decisions)
-                        for line in forced_auth_summary(decisions, auth_map_str, element_auth_map):
+                        for line in forced_auth_summary(
+                            decisions,
+                            auth_map_str,
+                            annotations_by_name(element_auth_map, element_deps or {})
+                            if element_deps
+                            else element_auth_map,
+                            build_roots,
+                            no_inject,
+                        ):
                             print(line, file=sys.stderr)
         except BaseException as error:
             if not interrupted:  # a bare interrupt after `torn` is converted on the way out of the `with`
@@ -12265,12 +12473,13 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # UX-901: everything else the mode publishes, behind the
                 # import boundary - `report_block` reads none of these
                 # itself, since it never reaches the tracer or `bga`.
-                pid_to_element = tool_pids = element_ends = None
+                pid_to_element = tool_pids = element_ends = held_invocations = None
                 if jobserver_reads is not None:
                     # UX-847/UX-892: the raw ledger's own pid map and each
                     # element's wrapped-tool pids/end times, from the shards' pass (UX-1440).
                     with progress.part("jobserver readers"):
                         tool_pids, element_ends, pid_to_element = jobserver_reads.finish()
+                        held_invocations = {name: sorted(ids) for name, ids in jobserver_reads.invocations.items()}
                 report.update(
                     report_block(
                         {
@@ -12294,6 +12503,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                             "pid_to_element": pid_to_element,
                             "tool_pids": tool_pids,
                             "element_ends": element_ends,
+                            "held_invocations": held_invocations,
                             "psi_withdraw_counter": count_memory_psi_withdraws,
                         }
                     )

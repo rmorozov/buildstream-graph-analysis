@@ -343,6 +343,11 @@ def resolve_auth_override(auth_map_str: Optional[str], element: Optional[str]) -
     return None
 
 
+def build_root_key(path: str) -> str:
+    """The one normalizer for a build root: its non-empty segments joined by `/`, `..` and `.` kept as written."""
+    return "/".join(part for part in str(path).split("/") if part)
+
+
 def _setenv_value(opts: list[str], name: str) -> Optional[str]:
     """The value of BuildStream's own `--setenv <name> <value>`, if any.
 

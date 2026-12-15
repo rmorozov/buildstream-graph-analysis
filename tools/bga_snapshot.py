@@ -360,7 +360,7 @@ def take_snapshot(
         handle.write(str(os.getpid()))
     stamp = _producer_stamp()
     progress.set_on_row(lambda: _write_tail(snapshot, stamp))
-    mode, ceiling, seed = resolve_jobserver_ceiling(jobserver, command, cpu_count=cpu_count)
+    mode, ceiling, seed = resolve_jobserver_ceiling(jobserver, command, cpu_count=cpu_count, patched=bool(bst_patch))
     set_jobserver_mode_env(mode)
     _set_baseline_run_dir_env(project)
     with open(os.path.join(snapshot, CONTEXT_NAME), "w", encoding="utf-8") as handle:

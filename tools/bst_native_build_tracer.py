@@ -12337,8 +12337,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         jobserver_mode = os.environ.get("BGA_JOBSERVER_MODE") or "off"
         seed_typed = os.environ.get("BGA_JOBSERVER_SEED_TYPED") == "1"
         seed_args = (jobserver_mode, bool(args.plan), seed_typed)
-        uncapped_seed = opening_seed(jobserver_seed, project_max_jobs, *seed_args)
-        capped_jobs = capped_width(project_max_jobs, opening_share())
+        # UX-2211: the patched pool is the builders' too, so it opens by the ceiling, not one element's max-jobs.
+        seed_width = args.jobserver if args.bst_patch else project_max_jobs
+        uncapped_seed = opening_seed(jobserver_seed, seed_width, *seed_args)
+        capped_jobs = capped_width(seed_width, opening_share())
         jobserver_seed = opening_seed(jobserver_seed, capped_jobs, *seed_args)
         jobserver_seed_bound = None
         if jobserver_mode == "auto" and args.jobserver:

@@ -208,6 +208,10 @@ task file, which is the only place it ever lived twice.
 | UX-1953 | [the namespace and time-namespace guards skip on a runner that refuses unshare, with nothing said](UX-1953-the-namespace-and-time-namespace-guards-skip-on-a-runner-that-refuses-unshare-with-nothing-said.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1955 | [run's own END calls getppid, so a filter that kills getppid SIGSYSes the token](UX-1955-run-s-own-end-calls-getppid-so-a-filter-that-kills-getppid-sigsys-s-the-token.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1956 | [under a close KILL filter bga-token dies before its reap END, where main wrote one](UX-1956-under-a-close-kill-filter-bga-token-dies-before-its-reap-end-where-main-wrote-one.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-2186 | [`bga extract` qualifies a junctioned target from the log's own Pipeline block](UX-2186-extract-qualifies-a-junctioned-target-from-the-logs-own-pipeline-block.md) | capture | High | R1, R2 | 🔴 Not Started |
+| UX-2187 | [a junctioned element's jobserver decision and annotation keep its project](UX-2187-a-junctioned-elements-jobserver-decision-keeps-its-project.md) | capture | High | R4, R5 | 🔴 Not Started |
+| UX-2188 | [a short element name with junctioned namesakes says so](UX-2188-a-short-element-name-with-junctioned-namesakes-says-so.md) | analysis | Medium | R1, R3 | 🔴 Not Started |
+| UX-2189 | [one Junctions section states every restriction a junction brings](UX-2189-one-junctions-section-states-every-restriction.md) | docs | High | R1, R2, R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

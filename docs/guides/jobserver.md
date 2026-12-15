@@ -251,7 +251,7 @@ not be read whole (`UX-1641`).
 | `jobserver_pool` | the controller's block: mode, ceiling, seed, moves, `decisions`, `conservation`, `leaks_by_cause`, `token_seconds` ([cli.md](cli.md)) | `null`: the mode was off |
 | `jobserver_admission_pool` | the admission pool's size and its total wait | `null`: admission never ran |
 | `jobserver_kinds_read` | whether the per-kind table was read before the build | `null`: the mode was off |
-| `jobserver_decisions` | per element, `{element, max_jobs, decision}` from the shim | `[]`: no decisions file |
+| `jobserver_decisions` | per element, `{element, max_jobs, decision}` from the shim; keyed by build directory to its full name, with the shim's own spelling in `dir_tag`, and `element` null plus the owners in `candidates` when several share one (`UX-2187`) | `[]`: no decisions file |
 | `jobserver_wrappers` | per wrapped tool, `{tool, version, policy}` from a host-side probe | `null`: the mode was off |
 | `jobserver_shares` | the share of controller ticks with a core idle and tokens still in the pool (`tokens_idle_share`), and with a core idle and the pool empty (`tokens_starved_share`); `ticks` | `0.0` with no tick or no capacity |
 | `jobserver_admission_wait_by_element` | per element, admission wait in microseconds | `{}`: no admission wait row |
@@ -259,6 +259,7 @@ not be read whole (`UX-1641`).
 | `jobserver_rows_rejected` | counts of `admission_wait` and tick rows refused as malformed | both 0 |
 | `jobserver_tokens_by_element` | per element, tokens the wrapped tools held and their width series | `{}`: no wrapped acquire |
 | `jobserver_tokens_unmapped` | acquires no element owns | 0 |
+| `jobserver_tokens_withheld` | wrapped-tool names whose held tokens no one element could be credited with: carried by two invocations, by none with a decision row, or onto an element another name already claims (`UX-2187`) | absent: no invocation map |
 | `jobserver_holds` | hold seconds per tool and per element: p50, p95, max of completed holds, `audited` and `open` holds as lower bounds (`UX-1514`) | `{}` per side: no acquire |
 | `jobserver_waits` | per element, client `waits` and relay `refill` seconds: p50, p95, max and the share that read fewer tokens than wanted (`UX-1517`) | `null` per side: no measured acquire |
 | `jobserver_escapes` | per element, each process that left the pool, its width and saving bound (`UX-1542`) — read by the `pool-escape` finding | `{}`: none left; `null`: no `jsauth=` was read |

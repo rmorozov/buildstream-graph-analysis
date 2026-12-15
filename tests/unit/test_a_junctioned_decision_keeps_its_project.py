@@ -187,7 +187,7 @@ def test_the_flat_map_stands_with_no_by_root_table(tmp_path):
     assert shim.rows()[0]["forced_by"] == "annotation"
 
 
-def _composed_env(tmp_path, monkeypatch, roots, auth_map, jobserver=4, stale=False, deps=None):
+def _composed_env(tmp_path, monkeypatch, roots, auth_map, jobserver=4, stale=False, deps=None, **extra):
     project = tmp_path / "proj"
     project.mkdir()
     _stub_shim(monkeypatch)
@@ -195,6 +195,9 @@ def _composed_env(tmp_path, monkeypatch, roots, auth_map, jobserver=4, stale=Fal
 
     def fake_popen(cmd, cwd=None, env=None, **kw):
         seen["env"] = dict(env)
+        if extra.get("jobserver_decisions_path"):  # the shim's one row, so the copy-out runs
+            with open(env["BST_TRACE_JOBSERVER_DECISIONS"], "w", encoding="utf-8") as handle:
+                handle.write(json.dumps({"element": "z.bst", "pid": 1, "build_root": "buildstream/p/z.bst"}) + "\n")
         for name in ("BST_TRACE_ELEMENT_AUTH_BY_ROOT", "BST_TRACE_ELEMENT_AUTH_MAP"):  # the scratch dies with the run
             if name in env:
                 seen[name] = json.loads(open(env[name]).read())
@@ -214,6 +217,7 @@ def _composed_env(tmp_path, monkeypatch, roots, auth_map, jobserver=4, stale=Fal
         element_kinds=kinds,
         element_auth_map=auth_map,
         element_deps=deps,
+        **extra,
     )
     return seen["env"], seen
 
@@ -569,14 +573,18 @@ def test_an_annotation_read_through_the_show_warns_for_neither_spelling():
     assert auth == {"lib.bst:zlib.bst": "fifo", "zlib.bst": "fifo"}
     rows = [{"element": "lib.bst:zlib.bst", "build_root": "buildstream/lib/zlib.bst", "forced_by": "annotation"}]
     rows[0]["forced_style"] = "fifo"
-    assert not [line for line in forced_auth_summary(rows, None, auth, roots) if line.startswith("Warning")]
+    assert not [
+        line
+        for line in forced_auth_summary(rows, None, tracer.annotations_by_name(auth, ["lib.bst:zlib.bst"]), roots)
+        if line.startswith("Warning")
+    ]
     lone = [line for line in forced_auth_summary(rows, None, {"zlib.bst": "off"}, roots) if line[:8] == "Warning:"]
     assert lone == ["Warning: zlib.bst's jobserver-auth annotation cannot apply: its sandbox has no build directory"]
 
 
 def _warnings(show, rows, glob=None):
     _, _, auth, deps, _, roots = show
-    lines = forced_auth_summary(rows, glob, auth, roots, False, set(deps))
+    lines = forced_auth_summary(rows, glob, tracer.annotations_by_name(auth, deps), roots, False)
     return [line for line in lines if line.startswith("Warning")]
 
 
@@ -602,6 +610,35 @@ def test_with_no_roots_a_sandbox_written_dir_tag_matches_no_glob():
 def test_the_capture_hands_the_summary_every_element_the_show_named(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(tracer, "forced_auth_summary", lambda *args: calls.append(args) or [])
-    roots, deps = {"buildstream/p/z.bst": ["j.bst:z.bst"]}, {"j.bst:z.bst": [], "z.bst": []}
-    _composed_env(tmp_path, monkeypatch, roots, {"j.bst:z.bst": "off"}, deps=deps)
-    assert calls[0][-1] == {"j.bst:z.bst", "z.bst"}
+    roots, deps = {"buildstream/p/z.bst": ["j.bst:z.bst"]}, {"j.bst:z.bst": [], "y.bst": []}
+    copies = []
+    monkeypatch.setattr(tracer, "write_decisions_with_sandbox_make", lambda *args: copies.append(args))
+    auth = {"j.bst:z.bst": "off", "z.bst": "off", "y.bst": "fd"}
+    dest = str(tmp_path / "decisions.jsonl")
+    _composed_env(tmp_path, monkeypatch, roots, auth, deps=deps, no_inject=True, jobserver_decisions_path=dest)
+    assert calls[0][2] == {"j.bst:z.bst": "off", "y.bst": "fd"} and calls[0][3:] == (roots, True)  # no shim alias
+    assert copies[0][1] == dest and copies[0][3:] == (roots, {"x.bst": "cmake"})
+
+
+def test_two_names_keyed_to_one_element_are_both_withheld_in_either_order():
+    held = {"m": {"tokens_held_max": 1}, "n": {"tokens_held_max": 2}}
+    rows = [{"pid": 1, "element": "j:z"}, {"pid": 2, "element": "j:z"}]
+    for order in (held, dict(reversed(held.items()))):
+        assert _credit_held(order, {"m": ["1"], "n": ["2"]}, rows) == ({}, 2)
+
+
+def test_the_report_credits_a_held_name_to_its_rows_element(tmp_path, monkeypatch):
+    path, decisions = tmp_path / "ledger.jsonl", tmp_path / "decisions.jsonl"
+    path.write_text("")
+    decisions.write_text(json.dumps({"pid": 5, "element": "j.bst:z.bst"}) + "\n")
+    monkeypatch.setattr(ledger, "summarize_jobserver_tokens_by_element", lambda *a: ({"z.bst": {"n": 3}}, 0))
+    capture = dict.fromkeys(("jobserver_status_path", "plan_path", "broker_status_path"))
+    capture |= {"jobserver": 4, "jobserver_seed": 3, "jobserver_auth": "fd", "jobserver_pool_mode": "fixed"}
+    capture |= {"capacity": 4, "jobserver_ledger_path": str(path), "element_kinds_present": True}
+    capture |= {
+        "jobserver_decisions_path": str(decisions),
+        "jobserver_wrappers": [],
+        "held_invocations": {"z.bst": ["5"]},
+    }
+    block = report_block(capture)
+    assert block["jobserver_tokens_by_element"] == {"j.bst:z.bst": {"n": 3}} and block["jobserver_tokens_withheld"] == 0

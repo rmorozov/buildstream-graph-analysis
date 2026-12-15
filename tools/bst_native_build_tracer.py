@@ -1840,9 +1840,7 @@ def _row_label(row: dict) -> str:
     return f"{row.get('dir_tag')} ({'shared root' if row.get('candidates') else 'root not in show'})"
 
 
-def _annotation_lines(
-    rows: list, element_auth_map: Optional[dict], build_roots: dict, no_inject: bool, elements: Optional[set] = None
-) -> list[str]:
+def _annotation_lines(rows: list, element_auth_map: Optional[dict], build_roots: dict, no_inject: bool) -> list[str]:
     """UX-2187: per annotated full name - outside the four, never ran, or ran and was not forced by it (skipped
     when the row is pinned or forced by the command line, or the capture injects nothing)."""
     known = {name for owners in build_roots.values() for name in owners}
@@ -1854,8 +1852,6 @@ def _annotation_lines(
     lines = []
     annotated = element_auth_map or {}
     for name, style in annotated.items():
-        if _is_short_alias(name, annotated, elements):
-            continue
         if name not in known:
             lines.append(
                 f"Warning: {name}'s jobserver-auth annotation cannot apply: its sandbox has no build directory"
@@ -1904,11 +1900,9 @@ def _forced_lines(rows: list) -> list[str]:
     return lines
 
 
-def _is_short_alias(name: str, annotated: dict, elements: Optional[set]) -> bool:
-    """UX-2187: `name` is `_with_short_names`' shim spelling of an annotated full name, never an element itself."""
-    if ":" in name or (elements is not None and name in elements):
-        return False
-    return any(full.rsplit(":", 1)[-1] == name for full in annotated if ":" in full)
+def annotations_by_name(element_auth_map: Optional[dict], elements) -> dict:
+    """UX-2187: the auth map less `_with_short_names`' shim spellings - a short key no element `bst show` named."""
+    return {name: style for name, style in (element_auth_map or {}).items() if ":" in name or name in elements}
 
 
 def forced_auth_summary(
@@ -1917,7 +1911,6 @@ def forced_auth_summary(
     element_auth_map: Optional[dict],
     build_roots: Optional[dict] = None,
     no_inject: bool = False,
-    elements: Optional[set] = None,
 ) -> list[str]:
     """UX-1310: one line per element a per-element override forced, then one
     warning per override glob no decision row matched, per annotation naming
@@ -1936,7 +1929,7 @@ def forced_auth_summary(
         if not any(fnmatch.fnmatch(element, glob) for element in ran if element):
             lines.append(f"Warning: --jobserver-auth-override glob {glob!r} matched no element in this build")
     if qualified:
-        return lines + _annotation_lines(rows, element_auth_map, build_roots or {}, no_inject, elements)
+        return lines + _annotation_lines(rows, element_auth_map, build_roots or {}, no_inject)
     return lines + _legacy_annotation_lines(element_auth_map, ran)
 
 
@@ -3460,8 +3453,7 @@ def run_traced_build(
             # shape as `element_kinds.json` beside it - the shim falls
             # back to it only when the command-line override does not
             # match the element.
-            # UX-2187: with roots from the show, only the by-root table is set - in `tmp`, which no sandbox binds,
-            # `{}` when empty - else an empty table would leave the flat map to force a duplicate.
+            # UX-2187: roots set only the by-root table, even empty, so the flat map never forces a duplicate.
             if build_roots:
                 by_root = os.path.join(tmp, "element_auth_by_root.json")
                 with open(by_root, "w", encoding="utf-8") as handle:
@@ -3699,7 +3691,13 @@ def run_traced_build(
                         auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
                         decisions = read_jobserver_decisions(captured_decisions)
                         for line in forced_auth_summary(
-                            decisions, auth_map_str, element_auth_map, build_roots, no_inject, set(element_deps or {})
+                            decisions,
+                            auth_map_str,
+                            annotations_by_name(element_auth_map, element_deps or {})
+                            if element_deps
+                            else element_auth_map,
+                            build_roots,
+                            no_inject,
                         ):
                             print(line, file=sys.stderr)
         except BaseException as error:

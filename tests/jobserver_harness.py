@@ -502,15 +502,15 @@ class VirtualLoop:
 
 
 class BstHolder(Client):
-    """bst's pid as a host holder: its tokens are what the live `TokenResources` holds."""
+    """bst's pid as a host holder: its tokens are what its runs' `TokenResources` hold."""
 
     def __init__(self, cid, pid, start, harness):
         super().__init__(cid, pid, "", "", "", None, harness.vault, ("c", cid))
-        self.start, self.harness, self.tokens = start, harness, None
+        self.start, self.harness, self.tokens = start, harness, []
 
     @property
     def held(self):
-        return self.tokens.held + self.tokens.kept if self.tokens is not None and self.alive else 0
+        return sum(tokens.held + tokens.kept for tokens in self.tokens) if self.alive else 0
 
     @held.setter
     def held(self, value):
@@ -2036,15 +2036,18 @@ class Harness:
         loop.closed = True  # no run yet
         builders = self.bst_rng.randint(2, 6)
         bst = self.bst = MiniBst(loop, builders, self.vault, self.ledger, True, (holder.pid, holder.start))
-        holder.tokens = bst.tokens
+        books = _bst_scheduler.Vault(self.vault, self.ledger, True, (holder.pid, holder.start))
+        holder.tokens.append(bst.tokens)
         while True:
             self._park("wait", sys._getframe(0))
             if not bst.loop.closed:
                 bst.loop.turn()
             elif bst.terminated or (self.bst_ending and not bst.ready):
                 break
-            elif bst.ready:
+            elif bst.ready:  # a new `Scheduler.run`: a new BuildQueue, its own `TokenResources` over the stock
                 bst.loop = VirtualLoop(self, self._bst_bug)
+                bst.tokens = _bst_scheduler.TokenResources(bst.resources, bst, books)
+                holder.tokens.append(bst.tokens)
                 bst._sched()
         self._bst_gone(holder, "exit")
 
@@ -2068,12 +2071,13 @@ class Harness:
 
     def _bst_gone(self, holder, how, in_flight=False):
         """bst's process ends: booked tokens the audit's (O until it refunds), the rest lost (X); a zombie until reaped."""
-        if holder.tokens is not None and holder.alive:
-            tokens = holder.tokens
+        for tokens in holder.tokens if holder.alive else ():
             if how == "exit" and tokens.held:  # its last release, to no build running, settles at once
                 self.violations.append(f"bst exits holding {tokens.held} token(s) no settle sent home")
             self.loss[holder.unit] = self.loss.get(holder.unit, 0) + tokens.booked + tokens.kept
-            self.x_lost += tokens.held - tokens.booked + in_flight
+            self.x_lost += tokens.held - tokens.booked
+        if holder.alive:
+            self.x_lost += in_flight
         holder.state, holder.zombie = "dead", True
         self.landed[f"bst {how}"] += 1
 
@@ -2181,8 +2185,13 @@ class Harness:
         if bst.stopped_with:
             self.violations.append(f"bst's loop stopped with {bst.stopped_with[0]} element(s) ready, none running")
         tokens, actor = bst.tokens, self.actors[self.bst_actor]
-        if actor.site == "wait" and tokens.held < max(tokens.running - 1, 0):
-            self.violations.append(f"bst holds {tokens.held} tokens for {tokens.running} builds")
+        if actor.site != "wait":
+            return
+        need, jobs = max(tokens.running - 1, 0), len(bst._active_jobs)
+        if tokens.held < need or (tokens.held > need and not tokens._pending):  # past need only until its settle
+            self.violations.append(f"bst holds {tokens.held} tokens for {tokens.running} builds, no settle queued")
+        if (bst.resources.used, tokens.running) != (jobs, jobs):
+            self.violations.append(f"bst's stock counts {bst.resources.used}, its tokens {tokens.running}: {jobs} jobs")
 
     def _host_step(self):
         """With `HOST_P`, one move of a host client: a new one on a running element's proxy or a FIFO of its own, a

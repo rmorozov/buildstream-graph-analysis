@@ -65,25 +65,45 @@ $ <venv>/bin/python real_bst.py tools/jobserver ELEMENTS BUILDERS POOL   (real S
 
 No real `bst build` here: neither `bwrap` nor `buildbox-casd`/`buildbox-run` is installed (`which` finds none), so the
 patched capture of examples/13 is the new `bst-examples` CI step's reading. The walk, `python3 sweep.py 0 300` (`walk(...,
-scheduler=True)` per seed): `0 red of 300 in 18.1s`, 1197 `bst-scheduler` acquire rows, 415 deaths at every park site,
-419 exits. `pytest -n 2 tests/unit/test_the_patched_scheduler_holds_one_token_per_job.py`: 35 passed in 4.46s.
+scheduler=True)` per seed, a `TokenResources` per `Scheduler.run`, and at each park at `wait` held == running - 1 unless
+a settle is queued, and the stock's and the tokens' counts == the jobs): `0 red of 300 in 20.0s`, 1197 `bst-scheduler`
+acquire rows, 415 deaths at every park site, 419 exits. `pytest -n 2 <the guard file>`: 38 passed in 3.47s.
+
+### Deviations
+
+1. A vault read's `OSError` refuses (stock undone, `say`), where UX-2210's Route reads "an unexpected error in reserve
+   propagates". Real 2.8.2 `Scheduler.run`, `harvest_jobs` raising `OSError(5)` (`raise_in_harvest.py`):
+   `handler: BUG [Errno 5] EIO from os.read(vault)` / `after 4 s: loop running = True active jobs = 0 terminated = True`
+   - the popped elements lost and bst hung. Superseded.
+2. A direct settle (a release to no build running) never defers, where pass 2 reads "settle-now defers behind R". The
+   walk with the deferral (M14): 68 of ~399 bst exits held tokens the loop's last batch dropped. Superseded.
 
 ### Mutations
 
-| Mutation | Reddened | Printed |
-|---|---|---|
-| settle drops the write home | a_failed_job_releases_and_its_settle_writes_the_excess_home, selftest_installs_on_a_stub_and_reads_its_rows_back, sigints_terminate_brings_every_token_home, the_walk_kills_bst_at_each_park_site, the_walk_with_bst_patched_holds_the_books | 17 failed, 18 passed in 2.85s |
-| release writes home at once | a_release_then_a_harvest_spends_the_token_while_make_waits | 1 failed, 34 passed in 3.00s |
-| the first build takes a token | a_token_returned_while_starved_wakes_one_sched_and_drops_the_reader, the_walk_kills_bst_at_each_park_site, the_walk_with_bst_patched_holds_the_books, with_the_pool_withdrawn_to_0_one_build_runs_and_the_loop_never_stops_with_one_ready | 21 failed, 14 passed in 3.52s |
-| arming on the builders cap | the_builders_cap_arms_no_reader_with_tokens_idle | 1 failed, 34 passed in 3.00s |
-| the byte before the release row | os_exit_mid_reserve_or_mid_settle_mints_nothing_under_the_real_audit, the_walk_kills_bst_at_each_park_site, the_walk_with_bst_patched_holds_the_books | 10 failed, 25 passed in 2.69s |
-| release re-raising | a_raise_in_release_or_settle_with_stderr_gone_still_completes_the_job, the_walk_kills_bst_at_each_park_site, the_walk_with_bst_patched_holds_the_books | 22 failed, 13 passed in 4.15s |
-| say() lets BrokenPipeError out | a_raise_in_release_or_settle_with_stderr_gone_still_completes_the_job, the_walk_kills_bst_at_each_park_site, the_walk_with_bst_patched_holds_the_books | 23 failed, 12 passed in 5.29s |
-| no write-back once bst is terminated (a cancelled job) | sigints_terminate_brings_every_token_home, the_walk_kills_bst_at_each_park_site, the_walk_with_bst_patched_holds_the_books | 7 failed, 28 passed in 3.41s |
-| need is running, not running - 1 | a_failed_job_releases_and_its_settle_writes_the_excess_home, a_release_then_a_harvest_spends_the_token_while_make_waits, selftest_installs_on_a_stub_and_reads_its_rows_back | 3 failed, 32 passed in 3.50s |
-| settle never defers behind the harvest | a_release_then_a_harvest_spends_the_token_while_make_waits | 1 failed, 34 passed in 3.32s |
-| a direct settle defers too (v2.1's literal) | the_walk_kills_bst_at_each_park_site, the_walk_with_bst_patched_holds_the_books | 4 failed, 31 passed in 2.58s |
-| start read from field 21 | its_start_and_frame_are_the_pools | 1 failed, 34 passed in 3.21s |
-| no .acquires byte | selftest_installs_on_a_stub_and_reads_its_rows_back, the_walk_kills_bst_at_each_park_site | 2 failed, 33 passed in 3.54s |
-| a token written home twice (a mint) | a_failed_job_releases_and_its_settle_writes_the_excess_home, selftest_installs_on_a_stub_and_reads_its_rows_back, sigints_terminate_brings_every_token_home, the_walk_kills_bst_at_each_park_site, the_walk_with_bst_patched_holds_the_books | 16 failed, 19 passed in 3.38s |
+Cells name each test by its last word(s): `walk` the 20 seeds, `sites` the park-site sweep. The sweep column is
+`sweep.py 0 300` under the mutant. V1-V7 are the verifier's mutants (V6, a failed read arming the reader, survives:
+a reader is a wake, never a token).
 
+| Mutation | Reddened | Printed | Sweep |
+|---|---|---|---|
+| M1 settle drops the write home | failed_job, selftest, sigint, sites, walk | 17 failed, 21 passed in 3.35s | 200 red of 300 |
+| M2 release writes home at once | make | 1 failed, 37 passed in 3.67s | 0 red of 300 |
+| M3 the first build takes a token | returned, starve_feed, sites, walk, pool_0 | 23 failed, 15 passed in 2.86s | 277 red of 300 |
+| M4 arming on the builders cap | cap | 1 failed, 37 passed in 3.32s | 0 red of 300 |
+| M5 the byte before the release row | os_exit, sites, walk | 10 failed, 28 passed in 2.79s | 84 red of 300 |
+| M6 release re-raising | raise, sites, walk | 22 failed, 16 passed in 3.88s | 286 red of 300 |
+| M7 say() lets BrokenPipeError out | raise, sites, walk | 23 failed, 15 passed in 5.09s | 288 red of 300 |
+| M8 no write-back once bst is terminated (a cancelled job) | sigint, sites, walk | 7 failed, 31 passed in 2.79s | 80 red of 300 |
+| M9 need is running, not running - 1 | failed_job, peek, make, selftest, sites, walk | 7 failed, 31 passed in 2.51s | 44 red of 300 |
+| M10 settle never defers behind the harvest | make | 1 failed, 37 passed in 3.52s | 0 red of 300 |
+| M14 a direct settle defers too (v2.1's literal) | sites, walk | 4 failed, 34 passed in 2.68s | 66 red of 300 |
+| M11 start read from field 21 | start | 1 failed, 37 passed in 3.12s | 0 red of 300 |
+| M12 no .acquires byte | selftest, sites | 2 failed, 36 passed in 2.91s | 0 red of 300 |
+| M13 a token written home twice (a mint) | failed_job, selftest, sigint, sites, walk | 16 failed, 22 passed in 3.08s | 186 red of 300 |
+| V1 failed read propagates (v2.1 literal) | starve_feed, sites, walk | 9 failed, 29 passed in 3.07s | 86 red of 300 |
+| V2 EAGAIN refusal skips the stock undo | starve_feed, sites, walk | 21 failed, 17 passed in 4.29s | 291 red of 300 |
+| V3 refused release row under audit still writes (mint) | sites, walk | 3 failed, 35 passed in 2.63s | 14 red of 300 |
+| V4 peek always True | peek | 1 failed, 37 passed in 3.34s | 0 red of 300 |
+| V5 settle keeps one excess (need+1) | failed_job, os_exit, selftest, sigint, sites, walk | 16 failed, 22 passed in 3.23s | 180 red of 300 |
+| V6 failed read arms the reader | none (survives) | 38 passed in 3.74s | 0 red of 300 |
+| V7 failed read skips the stock undo | starve_feed, sites, walk | 10 failed, 28 passed in 3.30s | 88 red of 300 |

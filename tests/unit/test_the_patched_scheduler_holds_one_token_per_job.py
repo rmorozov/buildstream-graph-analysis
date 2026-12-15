@@ -183,6 +183,45 @@ def test_a_token_returned_while_starved_wakes_one_sched_and_drops_the_reader(vau
     assert loop.remove_reader(vault.fd) is False, "the reader outlived its wake"
 
 
+def _eio(fd, n):
+    raise OSError(5, "Input/output error")
+
+
+@pytest.mark.parametrize("vault", [0], indirect=True)
+@pytest.mark.parametrize("refusal", ["EAGAIN", "EIO"])
+def test_starved_through_four_harvests_then_fed_bst_runs_a_build_per_token(vault, loop, monkeypatch, refusal):
+    """Each refused reservation gives back its stock slot: a slot kept per refusal caps bst at one build."""
+    bst = _bst(loop, vault)
+    if refusal == "EIO":
+        monkeypatch.setattr(bst_scheduler, "os", jobserver_harness._Module(os, read=_eio))
+    bst.enqueue(8)
+    for _ in range(4):  # another queue's job ends: its `job_completed` runs `_sched`
+        bst._sched()
+        _run(loop)
+    assert (len(bst._active_jobs), bst.resources.used, bst.tokens.held) == (1, 1, 0)
+    monkeypatch.undo()
+    os.write(vault.fd, b"+++")
+    if refusal == "EIO":  # a failed read arms no reader: the next job's end harvests
+        bst._sched()
+    _run(loop)
+    assert (len(bst._active_jobs), bst.resources.used, bst.tokens.held, vault.count()) == (4, 4, 3, 0)
+
+
+@pytest.mark.parametrize("vault", [1], indirect=True)
+def test_a_peek_answers_without_reading_or_reserving(vault, loop, monkeypatch):
+    """`peek=True` is `Queue.harvest_jobs`'s question: a build could start, nothing taken."""
+    bst = _bst(loop, vault)
+    reads, tokens = _reads(monkeypatch), bst.tokens
+    answers = [tokens.reserve([0, 1], peek=True)]  # the implicit slot
+    tokens.running = 2
+    answers.append(tokens.reserve([0, 1], peek=True))  # one token in the vault
+    os.read(vault.fd, 1)
+    answers.append(tokens.reserve([0, 1], peek=True))  # none: the vault empty, nothing held past need
+    tokens.held = 2
+    answers.append(tokens.reserve([0, 1], peek=True))  # one held past need
+    assert (answers, reads, bst.resources.used, tokens.running) == ([True, True, False, True], [], 0, 2)
+
+
 def test_the_builders_cap_arms_no_reader_with_tokens_idle(vault, loop):
     """A reader armed there would wake `_sched` every iteration while the vault holds a token."""
     bst = _bst(loop, vault, builders=2)

@@ -1455,6 +1455,13 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 219 | session | opus-5-5 | lane E, round 219: jobserver wrapper residue | 2237k | 681 | 3191.3 m | $48.26 | ended | whole session transcript from 2026-12-11, not round 219 alone |
 | 220 | general-purpose | sonnet-5-5 | walk seed 9, driving half, 0.7.1 gate | 77k | 13 | 1.6 m | $0.29 | report; no new filing, judged by the session | the census drives no control, so the page half is the census alone |
 | 220 | session | opus-5-5 | main green (UX-2181..UX-2184) and the 0.7.1 cut (UX-2185) | 400k | 110 | 80 m | $8.00 | round 220 closed; cut pushed with the tag clauses red | an estimate; the 3.11 red was read from main's push cells and reproduced in a local 3.11 venv |
+| 221 | architect | opus-5-5 | UX-2187 | 257k | 34 | 23.3 m | $2.46 | Decision v1-v3 + amendments | two Highs each in v1 and v2 sent it back |
+| 221 | breaker | opus-5-5 | UX-2187 design | 180k | 85 | 21.9 m | $4.41 | 3 passes: 2 High, 2 High, 0 High | - |
+| 221 | implementer | sonnet-5-5 | UX-2187 | 595k | 131 | 42.2 m | $5.02 | 39 tests, 22 mutations red | first cut withheld 7 of 10 held names |
+| 221 | verifier | sonnet-5-5 | UX-2187 | 343k | 65 | 41.8 m | $1.69 | 2 holds, 5 nits; 5 wiring mutations survived | full suite unrunnable at -n 2 in budget |
+| 221 | breaker | opus-5-5 | UX-2187 code pass 1 | 240k | 86 | 25.5 m | $3.88 | 1 High 2 Medium 2 Low (F1-F5) | - |
+| 221 | breaker | opus-5-5 | UX-2187 code passes 2-5 | 123k | 46 | 19.9 m | $1.52 | 2 Medium, 3 Low, then clean twice | hand-built auth maps hid the show parser's alias shape |
+| 221 | session | opus-5-5 | UX-2186..2189 | 544k | 265 | 134.1 m | $16.90 | 4 rows closed | - |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1467,7 +1474,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and thirty-three rows already say: a researcher that reads a document
+What the one thousand four hundred and forty rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

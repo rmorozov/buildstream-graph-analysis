@@ -323,6 +323,7 @@ def take_snapshot(
     plan: Optional[str] = None,
     cpu_count: Optional[int] = None,
     capture_env_flags: tuple = (),
+    bst_patch: Optional[str] = None,
 ) -> tuple[str, int]:
     """Capture into a new snapshot directory. Returns it and the build's
     own exit code - which is the build's answer, not the capture's.
@@ -342,6 +343,8 @@ def take_snapshot(
     `capture_env_flags` (UX-1302): `--jobserver-auth-override`/`--lto-cap`/
     `--wrapper-dir`/`--wrapper-dir-mode` tokens, set (or cleared) in the
     environment by `bga.cli.apply_capture_env_flags`, as `capture run` does.
+
+    `bst_patch` (UX-2212): `jobserver` runs bst through `tools/jobserver/bst_patch.py`, as `capture run --bst-patch`.
 
     `BGA_BASELINE_RUN_DIR` (UX-1083): set by `_set_baseline_run_dir_env`,
     the same `BGA_JOBSERVER_MODE` shape (UX-856) - the tracer's `run`
@@ -403,6 +406,7 @@ def take_snapshot(
         argv += ["--jobserver-auth", jobserver_auth]
     if plan:
         argv += ["--plan", plan]
+    argv += ["--bst-patch", bst_patch] if bst_patch else []
     argv += [project, os.path.join(snapshot, PLANE2_NAME), "--"] + list(command)
 
     apply_capture_env_flags(list(capture_env_flags))
@@ -787,6 +791,12 @@ def create_parser() -> argparse.ArgumentParser:
         metavar="MODE",
         help="augment|replace, as `capture run`.",
     )
+    parser.add_argument(
+        "--bst-patch",
+        choices=("jobserver",),
+        default=None,
+        help=argparse.SUPPRESS,  # UX-2212: `snapshot --help` is at its cap; docs/guides/jobserver.md has it
+    )
     parser.add_argument("cmd", nargs=argparse.REMAINDER, help="The build to run, e.g. -- bst build all.bst.")
     return parser
 
@@ -944,6 +954,13 @@ def main(argv: Optional[list[str]] = None) -> int:
             file=sys.stderr,
         )
         return 2
+    if args.bst_patch:
+        from .bst_native_build_tracer import bst_patch_refusal
+
+        patch_refusal = bst_patch_refusal(args.bst_patch, args.jobserver != "off", "dynamic", args.plan, command)
+        if patch_refusal is not None:
+            print(patch_refusal, file=sys.stderr)
+            return 2
     plan_path = None
     if args.plan is not None:
         plan_path, plan_refusal = _resolve_plan(project, args.plan)
@@ -970,6 +987,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         jobserver_auth=args.jobserver_auth,
         plan=plan_path,
         capture_env_flags=capture_env_tokens(args),
+        bst_patch=args.bst_patch,
     )
     if not bst_run_wrapped.is_bst_command(command) and not os.path.exists(os.path.join(snapshot, WRAPPED_LOG_NAME)):
         # UX-1322: the tracer already said no `bst build` ran; a kept directory would list as a build.

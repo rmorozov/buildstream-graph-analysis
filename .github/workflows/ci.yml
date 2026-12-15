@@ -1379,6 +1379,40 @@ jobs:
         working-directory: tests/fixtures/bst_show_project
         run: bst build manual.bst
 
+  bst-patch:
+    # UX-2212: the runtime patch's check on BuildStream's own interpreter. bga needs 3.11 and bst runs the
+    # patch on whatever its console script names, so this job is a 3.10 venv per pip release: the floor
+    # (2.8.0) and the pin. `bst_patch.py` is stdlib only, loaded here by path, so bga is not installed.
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.docs_only != 'true'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      - name: Check mode through each venv's bin/bst
+        run: |
+          set -euo pipefail
+          for version in 2.8.0 "${BST_VERSION}"; do
+            python -m venv "${RUNNER_TEMP}/bst-${version}"
+            "${RUNNER_TEMP}/bst-${version}/bin/pip" install --quiet "buildstream==${version}"
+            argv=$(PATH="${RUNNER_TEMP}/bst-${version}/bin:${PATH}" python - <<'PY'
+          import importlib.util, shlex
+          spec = importlib.util.spec_from_file_location("bst_patch", "tools/jobserver/bst_patch.py")
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          print(shlex.join(module.launch(["bst"])))
+          PY
+            )
+            BGA_BST_PATCH=check ${argv} 2> "check-${version}.txt" || { cat "check-${version}.txt"; exit 1; }
+            cat "check-${version}.txt"
+            grep -q "check passed on BuildStream ${version}; 29 hooked sources matched" "check-${version}.txt"
+          done
+
   bst-tests:
     # UX-84: the bst-gated tier, actually gated.
     #

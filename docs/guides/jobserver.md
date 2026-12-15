@@ -268,6 +268,25 @@ not be read whole (`UX-1641`).
 Which tool held tokens longest is `jobserver_holds.by_tool`; who waited for
 one is `jobserver_waits`. Neither is on the page yet.
 
+## BuildStream's builders, through the patch
+
+`bga capture run --jobserver auto --bst-patch jobserver ... -- bst ...` (and `bga snapshot --bst-patch jobserver`)
+starts `bst` in the interpreter its own console script names, through `tools/jobserver/bst_patch.py`. Nothing on
+disk changes: not the wheel, not the project, not a cache key. `--bst-patch` is off by default and stock `bst`
+runs without it, as does every `bst show` and `bst artifact log` that `bga` itself runs.
+
+| What | Reading |
+|---|---|
+| Versions | pip 2.8.0, 2.8.1 and 2.8.2, Python 3.10 to 3.13: the 29 hashed sources are equal on all of them |
+| A moved source | `bga: bst-patch: refused: <function> moved on BuildStream <version>; nothing patched`, exit 2, before any setattr; a newer release whose 29 sources match runs patched |
+| The check | a first run of the same launcher with `BGA_BST_PATCH=check` (30 s), before the pool opens: hashes, loads `bst_scheduler.py`, runs its selftest |
+| Live | one stderr line: `bga: bst-patch: jobserver live on BuildStream <version>; ...; 29 hooked sources matched` |
+| `bst` it refuses | a shell or nix wrapper, an ELF, a shebang with arguments, a script without `from buildstream._frontend import cli`: name the venv's `bin/bst` after `--` |
+| Also refused | `--jobserver` off, `--jobserver-pool fixed`, `--plan`, `BGA_ADMISSION=1`, a wrapper command |
+
+Which functions are hooked, and the token a builder takes, are `UX-2213`'s; the launcher refuses ("the scheduler patch
+did not load") until `tools/jobserver/bst_scheduler.py` exists. CI runs the check on 2.8.0 and 2.8.2 under Python 3.10.
+
 ## Before the first capture
 
 `bga doctor PROJECT --jobserver [-- bst GLOBAL-OPTS build TARGET]` (`UX-1930`) reads the project's command text and the host and names each hazard above once per element with its row and flag; it never answers clear, and its last line lists the Makefiles, generated code, drivers another program starts and sandbox makes it did not read. Add `--baseline RUN` for the memory check.

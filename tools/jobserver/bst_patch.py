@@ -59,7 +59,7 @@ OBJECTS = {
     "App._interrupt_handler": "_frontend.app:App._interrupt_handler",
     "App._global_exception_handler": "_frontend.app:App._global_exception_handler",
 }
-#: label -> sha256 of inspect.getsource, equal on pip 2.8.0, 2.8.1, 2.8.2 and Python 3.10-3.13.
+#: label -> sha256 of inspect.getsource: one digest read on pip 2.8.0 (3.10), 2.8.1 (3.12), 2.8.2 (3.10 to 3.13).
 DIGESTS = {
     "Resources.reserve": ("e60b822e34b24e5768ca9f2587ab5b93639cbef9f359d847c0f393b2fb1799c6",),
     "Resources.release": ("618bd60f7ada087dd734c1ddd2bf32e9cbedac9c5ae82ec4d3768a4dbc8db35d",),
@@ -99,10 +99,15 @@ class Refused(Exception):
     """A refusal; the message is the one line bga prints."""
 
 
-def _pip_script_python(path, env):
+def _pip_script_python(path, search):
     """The interpreter of the pip console script at `path`, or the reason it is not one."""
-    with open(path, "rb") as handle:
-        head = handle.read(4096).decode("utf-8", "replace")
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        return None, "not a regular file"
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(4096).decode("utf-8", "replace")
+    except OSError as error:
+        return None, f"cannot be read: {error.strerror}"
     lines = head.splitlines()
     if not lines or not lines[0].startswith("#!"):
         return None, "no #! line: a binary or a wrapper"
@@ -111,7 +116,7 @@ def _pip_script_python(path, env):
     if len(shebang) == 1 and _PYTHON.fullmatch(name):
         python = shebang[0]
     elif len(shebang) == 2 and name == "env" and _PYTHON.fullmatch(shebang[1]):
-        python = shutil.which(shebang[1], path=env.get("PATH"))
+        python = shutil.which(shebang[1], path=search)
     elif len(shebang) == 1 and name == "sh" and len(lines) > 1:
         try:
             words = shlex.split(lines[1])
@@ -127,12 +132,17 @@ def _pip_script_python(path, env):
     return python, None
 
 
-def launch(cmd, env=None):
-    """The argv that runs `cmd` (a `bst ...` command) through this patch; `Refused` for any other `bst`."""
+def launch(cmd, env=None, cwd=None):
+    """The argv that runs `cmd` (a `bst ...` command) through this patch; `Refused` for any other `bst`.
+
+    `cwd`: where stock bst would run, which a relative `cmd[0]` or PATH entry is read against.
+    """
     env = os.environ if env is None else env
-    found = shutil.which(cmd[0], path=env.get("PATH"))
+    base = cwd or os.getcwd()
+    search = os.pathsep.join(os.path.join(base, entry or ".") for entry in env.get("PATH", "").split(os.pathsep))
+    found = shutil.which(os.path.join(base, cmd[0]) if os.sep in cmd[0] else cmd[0], path=search)
     path = os.path.realpath(found) if found else cmd[0]
-    python, why = (None, "not found on PATH") if not found else _pip_script_python(path, env)
+    python, why = (None, "not found on PATH") if not found else _pip_script_python(path, search)
     if python is None:
         raise Refused(
             f"bga: --bst-patch: {path} is not BuildStream's pip console script ({why}); name the venv's bin/bst after --"
@@ -141,8 +151,8 @@ def launch(cmd, env=None):
 
 
 def preflight(cmd, env, cwd):
-    """`launch(cmd, env)`, after one check-mode run of it; `Refused` carries the line the check printed."""
-    argv = launch(cmd, env)
+    """`launch(cmd, env, cwd)`, after one check-mode run of it; `Refused` carries the line the check printed."""
+    argv = launch(cmd, env, cwd)
     try:
         done = subprocess.run(
             argv[:2],
@@ -174,6 +184,13 @@ def _digest(where):
     for part in qualname.split("."):
         obj = getattr(obj, part)
     return hashlib.sha256(inspect.getsource(obj).encode()).hexdigest()
+
+
+def _row(where):
+    try:
+        return _digest(where)
+    except (ImportError, AttributeError, OSError, TypeError) as error:
+        return f"unreadable ({type(error).__name__})"
 
 
 def moved():
@@ -221,7 +238,7 @@ def main(argv):
         return _refuse(f"this interpreter cannot import buildstream ({error})")
     version = getattr(buildstream, "__version__", "unknown")
     if mode == "digests":
-        print(json.dumps({label: _digest(where) for label, where in OBJECTS.items()}, indent=1))
+        print(json.dumps({label: _row(where) for label, where in OBJECTS.items()}, indent=1))
         return 0
     hit = moved()
     if hit:

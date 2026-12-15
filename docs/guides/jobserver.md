@@ -277,7 +277,7 @@ runs without it, as does every `bst show` and `bst artifact log` that `bga` itse
 
 | What | Reading |
 |---|---|
-| Versions | pip 2.8.0, 2.8.1 and 2.8.2, Python 3.10 to 3.13: the 29 hashed sources are equal on all of them |
+| Versions | the 29 hashes were read on pip 2.8.0 (Python 3.10), 2.8.1 (3.12) and 2.8.2 (3.10, 3.11, 3.12, 3.13): one digest per object on all six; other pairs are not measured |
 | A moved source | `bga: bst-patch: refused: <function> moved on BuildStream <version>; nothing patched`, exit 2, before any setattr; a newer release whose 29 sources match runs patched |
 | The check | a first run of the same launcher with `BGA_BST_PATCH=check` (30 s), before the pool opens: hashes, loads `bst_scheduler.py`, runs its selftest |
 | Live | one stderr line: `bga: bst-patch: jobserver live on BuildStream <version>; ...; 29 hooked sources matched` |

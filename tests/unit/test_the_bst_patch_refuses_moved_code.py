@@ -4,9 +4,11 @@ hooked code moved.
 A stub `buildstream` in `tmp_path` carries the 29 hashed objects; the digest table is the stub's own, so the launcher
 is exercised end to end in a child process: known sources install and print, one edited source exits 2 naming it
 and patches nothing, an unreadable one exits 2. The bga side (`launch`, the tracer's refusals, `run_wrapped`'s
-`launch=`, the snapshot's flag) is read in this process. The 3.10 claim is the CI job's.
+`Launched`, the snapshot's flag) is read in this process. The 3.10 claim is the CI job's.
 """
 
+import builtins
+import importlib.metadata
 import json
 import os
 import py_compile
@@ -85,6 +87,8 @@ def selftest():
 
 
 def install(vault_fd, ledger, audited):
+    if os.environ.get("FAIL_INSTALL"):
+        raise RuntimeError("boom")
     from buildstream._scheduler.queues.buildqueue import BuildQueue
 
     BuildQueue.__init__ = lambda self: None
@@ -166,12 +170,12 @@ def _digests(launcher, stub):
     return path
 
 
-def _run(launcher, stub, digests, mode="jobserver", first="-", argv=("build", "x.bst")):
+def _run(launcher, stub, digests, mode="jobserver", first="-", argv=("build", "x.bst"), vault=None, extra=None):
     fifo = launcher.parent.parent / "vault"
     if not fifo.exists():
         os.mkfifo(fifo)
-    env = {"BGA_BST_PATCH": mode, "BST_TRACE_JOBSERVER": str(fifo), "BGA_BST_PATCH_LEDGER": "L", "PYTHONSAFEPATH": ""}
-    return _child(launcher, "run", stub, digests, first, argv, env)
+    env = {"BGA_BST_PATCH": mode, "BST_TRACE_JOBSERVER": str(vault or fifo), "BGA_BST_PATCH_LEDGER": "L"}
+    return _child(launcher, "run", stub, digests, first, argv, {**env, "PYTHONSAFEPATH": "", **(extra or {})})
 
 
 def _marks(launcher):
@@ -228,6 +232,46 @@ class TestTheHashesDecide:
         done = subprocess.run([sys.executable, str(launcher)], capture_output=True, text=True, env=env, timeout=60)
 
         assert done.returncode == 0 and json.loads(done.stdout) == {k: v[0] for k, v in known.items()}
+
+    def test_digests_mode_prints_an_unreadable_row_instead_of_a_traceback(self, tmp_path, launcher):
+        stub = _stub(tmp_path / "pyc", sourceless="utils")
+        env = {**os.environ, "BGA_BST_PATCH": "digests", "PYTHONPATH": str(stub)}
+        done = subprocess.run([sys.executable, str(launcher)], capture_output=True, text=True, env=env, timeout=60)
+
+        rows = json.loads(done.stdout)
+        assert done.returncode == 0 and "Traceback" not in done.stderr
+        assert rows["utils._kill_process_tree"].startswith("unreadable (") and len(rows) == 29
+        assert re.fullmatch(r"[0-9a-f]{64}", rows["Resources.reserve"])
+
+    @pytest.mark.parametrize("vault", ["a regular file", "no such path"])
+    def test_a_vault_that_is_not_a_fifo_refuses_before_the_install(self, tmp_path, launcher, vault):
+        stub = _stub(tmp_path / "ok")
+        path = tmp_path / "vault-file"
+        if vault == "a regular file":
+            path.write_text("")
+        done, result = _run(launcher, stub, _digests(launcher, stub), vault=path)
+
+        assert result["rc"] == 2 and "refused: the scheduler patch did not load" in done.stderr
+        assert (("is not a FIFO" in done.stderr) is (vault == "a regular file")) and "cli ran" not in done.stdout
+        assert _marks(launcher) == []
+
+    def test_an_install_that_raises_refuses_and_never_runs_bst(self, tmp_path, launcher):
+        stub = _stub(tmp_path / "ok")
+        done, result = _run(launcher, stub, _digests(launcher, stub), extra={"FAIL_INSTALL": "1"})
+
+        assert result["rc"] == 2 and "cli ran" not in done.stdout
+        assert "refused: the scheduler patch did not load: RuntimeError: boom" in done.stderr
+
+    @pytest.mark.skipif(
+        not any(importlib.metadata.distributions(name="buildstream")),
+        reason="no pip BuildStream is installed here; the bst-patch CI job reads the table on 2.8.0 and the pin",
+    )
+    def test_the_table_is_what_an_installed_buildstream_hashes(self):
+        version = importlib.metadata.version("buildstream")
+        if version not in ("2.8.0", "2.8.1", "2.8.2"):
+            pytest.fail(f"BuildStream {version} is installed and the table was read from 2.8.0 to 2.8.2")
+        for label, where in bst_patch.OBJECTS.items():
+            assert bst_patch._digest(where) in bst_patch.DIGESTS[label], label
 
     def test_the_table_holds_exactly_the_objects_the_decision_names(self):
         assert set(bst_patch.OBJECTS) == NAMED == set(bst_patch.DIGESTS)
@@ -340,9 +384,90 @@ class TestLaunchResolvesBstsOwnInterpreter:
         with pytest.raises(bst_patch.Refused, match="no `from buildstream._frontend import cli`"):
             self._launch(tmp_path)
 
+    @pytest.mark.timeout(10)
+    def test_a_fifo_named_bst_is_refused_not_opened(self, tmp_path):
+        (tmp_path / "venv").mkdir()
+        os.mkfifo(tmp_path / "venv" / "bst", 0o755)
+        with pytest.raises(bst_patch.Refused, match="not a regular file"):
+            self._launch(tmp_path)
+
+    def test_an_unreadable_bst_is_a_refusal_not_a_traceback(self, tmp_path, python, monkeypatch):
+        script = _script(tmp_path / "venv" / "bst", f"#!{python['plain']}")
+        real_open = builtins.open
+
+        def deny(file, *args, **kwargs):
+            if str(file) == str(script):
+                raise PermissionError(13, "Permission denied")
+            return real_open(file, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "open", deny)
+        with pytest.raises(bst_patch.Refused, match="cannot be read: Permission denied"):
+            self._launch(tmp_path)
+
+    @pytest.mark.parametrize("how", ["relative command", "relative PATH entry"])
+    def test_a_relative_bst_resolves_against_the_projects_directory_as_stock_does(
+        self, tmp_path, python, monkeypatch, how
+    ):
+        project = tmp_path / "proj"
+        _script(project / "venv" / "bst", f"#!{python['plain']}")
+        (tmp_path / "elsewhere").mkdir()
+        monkeypatch.chdir(tmp_path / "elsewhere")
+        cmd, path = (["venv/bst", "x"], "/usr/bin") if how == "relative command" else (["bst", "x"], "venv")
+
+        assert bst_patch.launch(cmd, {"PATH": path}, cwd=str(project))[0] == python["plain"]
+
     def test_a_missing_bst_is_refused(self, tmp_path):
         with pytest.raises(bst_patch.Refused, match="not found on PATH"):
             self._launch(tmp_path, name="nobst")
+
+
+def _pip_bst(tmp_path, body, shebang="#!/bin/sh"):
+    """A pip-shaped `bst` whose interpreter is a shell script running `body`; `(env, bst's PATH entry, seen file)`."""
+    seen = tmp_path / "seen"
+    python = tmp_path / "pybin" / "python3.12"
+    python.parent.mkdir()
+    python.write_text(f"{shebang}\nprintf '%s' \"$BGA_BST_PATCH\" > '{seen}'\n{body}")
+    python.chmod(0o755)
+    _script(tmp_path / "venv" / "bst", f"#!{python}")
+    return {"PATH": f"{tmp_path / 'venv'}{os.pathsep}/usr/bin{os.pathsep}/bin"}, seen
+
+
+class TestThePreflightRunsCheckModeFirst:
+    LINE = "bga: bst-patch: refused: Resources.reserve moved on BuildStream 9.9.9; nothing patched"
+
+    def _preflight(self, tmp_path, body, **kw):
+        env, seen = _pip_bst(tmp_path, body, **kw)
+        return lambda: bst_patch.preflight(["bst", "build", "x.bst"], env, str(tmp_path)), seen
+
+    def test_a_passing_check_returns_the_launch_argv_after_running_it_in_check_mode(self, tmp_path):
+        run, seen = self._preflight(tmp_path, "exit 0\n")
+        argv = run()
+
+        assert argv[1:] == [bst_patch.__file__, "build", "x.bst"]
+        assert seen.read_text() == "check"
+
+    def test_exit_two_names_the_last_stderr_line_and_other_failures_say_they_failed(self, tmp_path):
+        run, _ = self._preflight(tmp_path, f"echo noise >&2\necho '{self.LINE}' >&2\nexit 2\n")
+        with pytest.raises(bst_patch.Refused) as two:
+            run()
+        assert str(two.value) == self.LINE
+        other = tmp_path / "other"
+        other.mkdir()
+        run, _ = self._preflight(other, "echo 'it broke' >&2\nexit 1\n")
+        with pytest.raises(bst_patch.Refused) as one:
+            run()
+        assert str(one.value) == "bga: --bst-patch: the check run failed: it broke"
+
+    def test_a_check_that_does_not_finish_is_refused_naming_the_seconds(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(bst_patch, "CHECK_SECONDS", 0.3)
+        run, _ = self._preflight(tmp_path, "sleep 5\n")
+        with pytest.raises(bst_patch.Refused, match=r"did not finish in 0\.3 s"):
+            run()
+
+    def test_an_interpreter_that_cannot_start_is_refused(self, tmp_path):
+        run, _ = self._preflight(tmp_path, "exit 0\n", shebang="#!/nonexistent/interpreter")
+        with pytest.raises(bst_patch.Refused, match="the check run did not start"):
+            run()
 
 
 class TestTheSwitchAbsentRunsStock:
@@ -417,6 +542,62 @@ class TestTheTracerRefusesWhatThePatchCannotServe:
         assert "not BuildStream's pip console script" in capsys.readouterr().err and not (tmp_path / "r.json").exists()
 
 
+class TestTheBuildStartsThePatchedLaunchWithItsEnvironment:
+    LAUNCH = ["/venv/bin/python", "/repo/tools/jobserver/bst_patch.py", "build", "x.bst"]
+
+    def _build(self, tmp_path, monkeypatch, cmd, wrapped):
+        from tools import bst_native_build_tracer as tracer
+
+        for name in ("compile_hook", "compile_token", "compile_jsgate"):
+            monkeypatch.setattr(tracer, name, lambda d: None)
+        monkeypatch.setattr(tracer, "install_bwrap_shim", lambda d: "/usr/bin/bwrap")
+        monkeypatch.setattr(tracer, "write_bwrap_shim", lambda d: os.path.join(d, "bwrap"))
+        monkeypatch.setattr(tracer, "probe_bwrap_shim", lambda p: None)
+        seen = {}
+
+        class Proc:
+            stdout = iter(())
+            returncode = 0
+
+            def wait(self, *a, **k):
+                return 0
+
+            def poll(self):
+                return 0
+
+        def fake_popen(argv, cwd=None, env=None, **kw):
+            seen.update(argv=list(argv), env=dict(env))
+            return Proc()
+
+        monkeypatch.setattr(tracer.subprocess, "Popen", fake_popen)
+        project = tmp_path / "proj"
+        project.mkdir()
+        extra = {"wrapped_log_path": str(tmp_path / "wrapped.log")} if wrapped else {}
+        tracer.run_traced_build(str(project), cmd, str(tmp_path / "trace.log"), jobserver=4, **extra)
+        return seen
+
+    @pytest.mark.parametrize("wrapped", [False, True])
+    def test_a_launched_cmd_starts_as_its_launch_with_the_switch_and_the_ledger(self, tmp_path, monkeypatch, wrapped):
+        from tools.bst_run_wrapped import Launched
+
+        monkeypatch.delenv("BGA_BST_PATCH", raising=False)
+        seen = self._build(tmp_path, monkeypatch, Launched(["bst", "build", "x.bst"], self.LAUNCH), wrapped)
+
+        assert seen["argv"] == self.LAUNCH
+        assert seen["env"]["BGA_BST_PATCH"] == "jobserver"
+        ledger = seen["env"]["BGA_BST_PATCH_LEDGER"]
+        assert os.path.isabs(ledger) and ledger.endswith("jobserver_ledger.jsonl")
+
+    @pytest.mark.parametrize("wrapped", [False, True])
+    def test_a_plain_cmd_starts_stock_and_inherits_no_switch(self, tmp_path, monkeypatch, wrapped):
+        monkeypatch.setenv("BGA_BST_PATCH", "jobserver")
+        monkeypatch.setenv("BGA_BST_PATCH_LEDGER", "/stale")
+        seen = self._build(tmp_path, monkeypatch, ["bst", "build", "x.bst"], wrapped)
+
+        assert seen["argv"] == ["bst", "build", "x.bst"]
+        assert "BGA_BST_PATCH" not in seen["env"] and "BGA_BST_PATCH_LEDGER" not in seen["env"]
+
+
 class TestTheSnapshotTakesTheSwitchToo:
     @pytest.fixture
     def recorded(self, monkeypatch, tmp_path):
@@ -442,6 +623,27 @@ class TestTheSnapshotTakesTheSwitchToo:
             )
         assert "--bst-patch" not in recorded[0]
         assert recorded[1][recorded[1].index("--bst-patch") + 1] == "jobserver"
+
+    @pytest.mark.parametrize("why", ["a wrapper script", "a check that refuses"])
+    def test_a_refused_preflight_leaves_no_run_directory(self, tmp_path, recorded, capsys, monkeypatch, why):
+        project = tmp_path / "proj"
+        project.mkdir()
+        (project / "project.conf").write_text("name: p\nmin-version: 2.0\n")
+        if why == "a wrapper script":
+            _script(tmp_path / "venv" / "bst", "#!/bin/bash", "echo stock\n")
+            env = {"PATH": f"{tmp_path / 'venv'}{os.pathsep}{os.environ['PATH']}"}
+        else:
+            env, _ = _pip_bst(
+                tmp_path, "echo 'bga: bst-patch: refused: Job.start moved on BuildStream 9.9.9' >&2\nexit 2\n"
+            )
+        monkeypatch.setenv("PATH", env["PATH"])
+        code = bga_snapshot.main(
+            ["--project", str(project), "--jobserver", "4", "--bst-patch", "jobserver", "--", "bst", "build", "x.bst"]
+        )
+
+        said = capsys.readouterr().err
+        assert code == 2 and ("not BuildStream's pip" if why == "a wrapper script" else "Job.start moved") in said
+        assert not (project / ".bga").exists() and recorded == []
 
     def test_main_refuses_the_switch_with_the_jobserver_off(self, tmp_path, recorded, capsys):
         project = tmp_path / "proj"

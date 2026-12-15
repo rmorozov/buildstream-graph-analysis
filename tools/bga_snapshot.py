@@ -955,9 +955,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
         return 2
     if args.bst_patch:
-        from .bst_native_build_tracer import bst_patch_refusal
+        from .bst_native_build_tracer import BstPatchRefused, bst_patch_preflight, bst_patch_refusal
 
         patch_refusal = bst_patch_refusal(args.bst_patch, args.jobserver != "off", "dynamic", args.plan, command)
+        try:  # the tracer checks again; this one is before the run directory exists
+            if patch_refusal is None:
+                bst_patch_preflight(command, dict(os.environ), project)
+        except BstPatchRefused as refused:
+            patch_refusal = str(refused)
         if patch_refusal is not None:
             print(patch_refusal, file=sys.stderr)
             return 2

@@ -211,6 +211,16 @@ task file, which is the only place it ever lived twice.
 | UX-2190 | [the shim's other per-element keys carry the junctioned name](UX-2190-the-shims-other-per-element-keys-carry-the-junctioned-name.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2191 | [the capture's held invocations reach the report under a guard](UX-2191-the-captures-held-invocations-reach-the-report-under-a-guard.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2192 | [a capture with no build roots says it credits by short name](UX-2192-a-capture-with-no-build-roots-says-it-credits-by-short-name.md) | capture | Low | R4, R5 | 🔴 Not Started |
+| UX-2210 | [the BuildStream runtime-patch lane is designed before it is built](UX-2210-the-buildstream-runtime-patch-lane-is-designed-before-it-is-built.md) | capture | High | R5 | 🔴 Not Started |
+| UX-2211 | [admission draws the element's implicit slot from the one vault](UX-2211-admission-draws-the-element-s-implicit-slot-from-the-one-vault.md) | capture | High | R5 | 🔴 Not Started |
+| UX-2212 | [a bga switch runs bst through a runtime patch that refuses any BuildStream but the pinned one](UX-2212-a-bga-switch-runs-bst-through-a-patch-that-refuses-any-other-version.md) | capture | High | R5 | 🔴 Not Started |
+| UX-2213 | [a patched scheduler takes a builder slot as a vault token, in its own queue order](UX-2213-a-patched-scheduler-takes-a-builder-slot-as-a-vault-token.md) | capture | High | R5 | 🔴 Not Started |
+| UX-2214 | [a patched sandbox carries the pool into the build without the bwrap shim](UX-2214-a-patched-sandbox-carries-the-pool-without-the-bwrap-shim.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-2215 | [the builder token is held around the sandbox run, not through staging and commit](UX-2215-the-builder-token-is-held-around-the-sandbox-run-not-staging.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-2216 | [the patched single pool is read against off and today's auto](UX-2216-the-patched-single-pool-is-read-against-off-and-todays-auto.md) | capture | High | R4, R5 | 🔴 Not Started |
+| UX-2217 | [the patch lane has a guide section and a protocol actor](UX-2217-the-patch-lane-has-a-guide-section-and-a-protocol-actor.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2218 | [casd's nested-execution pool sits outside the jobserver](UX-2218-casds-nested-execution-pool-sits-outside-the-jobserver.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2219 | [the patch becomes a BuildStream branch and an answer on upstream #1968](UX-2219-the-patch-becomes-a-buildstream-branch-and-an-upstream-proposal.md) | capture | Medium | R5 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

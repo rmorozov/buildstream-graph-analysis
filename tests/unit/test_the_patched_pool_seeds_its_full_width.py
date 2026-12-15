@@ -111,3 +111,16 @@ def test_take_snapshot_resolves_the_seed_with_the_flag(tmp_path, monkeypatch):
     for patch in (None, "jobserver"):
         bga_snapshot.take_snapshot(str(project), command, {}, jobserver="auto", bst_patch=patch, cpu_count=CORES)
     assert [argv[argv.index("--jobserver-seed") + 1] for argv in calls] == ["0", "15"]
+
+
+@pytest.mark.parametrize("abbreviation", ["--bst-p", "--bst"])
+def test_an_abbreviated_switch_is_refused_not_half_read(tmp_path, monkeypatch, capsys, abbreviation):
+    monkeypatch.setattr(os, "cpu_count", lambda: CORES)
+    argv = ["capture", "run", "--jobserver", "auto", abbreviation, "jobserver", str(tmp_path), "out.json"]
+    argv = cli._translate_capture_jobserver([*argv, "--", "bst", "--builders", "16", "build", "x.bst"])
+    with pytest.raises(SystemExit) as refused:
+        tracer.main(argv[1:])
+    assert refused.value.code == 2 and "unrecognized arguments" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as refused:
+        bga_snapshot.main(["--project", str(tmp_path), abbreviation, "jobserver", "--", "bst", "build", "x.bst"])
+    assert refused.value.code == 2

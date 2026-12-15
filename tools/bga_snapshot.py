@@ -633,6 +633,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=HELP,
         formatter_class=_CompactRawHelp,
+        allow_abbrev=False,  # UX-2211: `--bst-patch` is read as a token in `bga.cli`
     )
     parser.add_argument("--project", default=None, help='The project to snapshot.')
     parser.add_argument(

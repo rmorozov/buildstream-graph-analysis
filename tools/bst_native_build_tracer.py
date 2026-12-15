@@ -12032,7 +12032,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=HELP, formatter_class=_CompactRawHelp)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    run_parser = subparsers.add_parser("run", help="Run a real bst command under the tracer and report on it")
+    # UX-2211: `bga.cli` reads `--bst-patch` as a token, so an abbreviation must be refused, not half-read.
+    run_parser = subparsers.add_parser(
+        "run", help="Run a real bst command under the tracer and report on it", allow_abbrev=False
+    )
     run_parser.add_argument("project_dir", help="cwd for the wrapped command (the BuildStream project directory)")
     run_parser.add_argument("output", help="Path to write the JSON report to")
     run_parser.add_argument("--raw-log", help="Keep the raw trace log at PATH.")

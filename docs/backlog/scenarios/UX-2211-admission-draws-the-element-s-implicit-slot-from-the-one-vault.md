@@ -2,7 +2,9 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2210 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** tests/unit/test_the_patched_pool_seeds_its_full_width.py (the MVP slice; the full row's `tests/unit/test_admission_draws_from_the_vault.py` is still to write)
+**Guard:** tests/unit/test_the_patched_pool_seeds_its_full_width.py
+
+The guard covers the MVP slice; the full row's Acceptance Test file is still to write.
 
 ## Motivation
 
@@ -63,7 +65,7 @@ $ python3 -m pytest -q tests/unit/test_the_patched_pool_seeds_its_full_width.py 
 
 ```text
 $ python3 -m pytest -n 2 -q tests/unit/test_the_patched_pool_seeds_its_full_width.py tests/unit/test_the_auto_seed_opens_at_bsts_own_max_jobs.py
-22 passed
+24 passed
 ```
 
 Patched `--builders 16` and none: 15 / 7 / 0 at share 1.0 / 0.5 / 0.05; unpatched `--builders 16`: 0 and 0; unpatched
@@ -73,15 +75,18 @@ without: 7 and 3; a typed seed (5) and `n` (11) unchanged; `take_snapshot` seeds
 
 | Mutation | Reddens |
 |---|---|
-| keep `cores - builders` under the patch (`cli.py` headroom) | 9 failed, 6 passed |
-| keep the max-jobs clamp under the patch (`tracer.py` `seed_width`) | 2 failed, 13 passed |
-| drop the 0 floor (`_io.opening_seed`) | 2 failed, 13 passed (share 0.05 reads -1) |
-| `take_snapshot` drops `patched=` | 1 failed, 14 passed |
+| keep `cores - builders` under the patch (`cli.py` headroom) | 9 failed, 8 passed |
+| keep the max-jobs clamp under the patch (`tracer.py` `seed_width`) | 2 failed, 15 passed |
+| drop the 0 floor (`_io.opening_seed`) | 2 failed, 15 passed (share 0.05 reads -1) |
+| `take_snapshot` drops `patched=` | 1 failed, 16 passed |
 | `--jobserver=auto` spelling drops `patched=` | 2 failed |
 | `--bst-patch=jobserver` spelling not read | 2 failed |
 | `--jobserver auto` spelling drops `patched=` | 5 failed |
+| `allow_abbrev=False` dropped on the tracer's `run` parser, or on the snapshot parser (verifier finding) | 2 failed, 15 passed (each) |
 
 ### Deviation
+
+An abbreviated `--bst-p jobserver` is refused (exit 2) by `allow_abbrev=False` on both parsers, since `bga.cli` reads the flag as a token.
 
 `opening_seed` takes no `patched` parameter: `main` passes `args.jobserver` where it passed `project_max_jobs`, so
 `_io.py` is untouched. `seed_bound` reads "cores" (not a new value) when the share does not clamp, "cgroup" when it does.

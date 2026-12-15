@@ -1505,11 +1505,11 @@ jobs:
           # `test_the_bst_tier_pin_matches_what_collects` read the echo
           # and nothing read the grep. It now reads both (`UX-480`).
           grep -qE "(^|[[:space:]=])56 passed([[:space:],]|$)" /tmp/bst-tier.txt || {
-            echo "Expected exactly 55 bst-gated tests to run. Got:" >&2
+            echo "Expected exactly 56 bst-gated tests to run. Got:" >&2
             tail -3 /tmp/bst-tier.txt >&2
             exit 1
           }
-          echo "55 bst-gated tests ran, none skipped."
+          echo "56 bst-gated tests ran, none skipped."
 
       - name: The whole suite, with bst present
         # The tier does not live in isolation: an extraction change can

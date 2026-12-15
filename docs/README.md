@@ -6,6 +6,7 @@ Start here: find the job, open the one page beside it.
 |---|---|
 | **try it** in 30 seconds, no BuildStream needed | [the project README](../README.md#quick-start-30-seconds-no-buildstream-needed) |
 | **optimise a real project** — capture, read, fix, prove | [`guides/real-project.md`](guides/real-project.md) |
+| **build a junctioned target** — which name to type where, and what a remote junction cannot do | [`guides/real-project.md#working-with-junctions`](guides/real-project.md#working-with-junctions) |
 | **run a pilot in CI** — the script, and every switch in one table | [`guides/pilot.md`](guides/pilot.md) |
 | **gate pull requests** — baselines, the noise band, the PR comment | [`guides/ci-comment.md`](guides/ci-comment.md) |
 | **share a capture** with another machine, or a pseudonymised one with an outside reader | [`guides/sharing-a-capture.md`](guides/sharing-a-capture.md) |

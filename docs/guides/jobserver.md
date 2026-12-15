@@ -152,10 +152,14 @@ flto:llvm/*.bst   # inside a junction: no junction prefix
 Globs match the element name, the first matching group wins, and the
 flag repeats. A style outside the four is ignored, as is a malformed
 `public:` block: the element falls through to `auto`.
-The annotation works on a junctioned element too, and a glob matches the
-element's name inside its own project, without the junction prefix
-(`my_recipe.bst`, not `toolchain.bst:my_recipe.bst`). The flag's full
-entry is in [`cli.md`](cli.md#what-each-flag-does-in-full).
+The annotation works on a junctioned element too, and forces that
+project's element only, even when another project ships the same name
+(`UX-2187`). A glob matches the element's name inside its own project,
+without the junction prefix (`my_recipe.bst`, not
+`toolchain.bst:my_recipe.bst`), in every project that ships it: it
+cannot pick one. The rules for every command are in
+[Working with junctions](real-project.md#working-with-junctions); the
+flag's full entry is in [`cli.md`](cli.md#what-each-flag-does-in-full).
 
 To check it took effect, read the capture's summary on stderr: one
 `Jobserver auth: giant.bst forced to off by ...` line per element an

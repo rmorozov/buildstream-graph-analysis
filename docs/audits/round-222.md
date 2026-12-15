@@ -1,10 +1,10 @@
 # Round 222 - the 0.7.2 cut: UX-2194 closed
 
 Run on 2026-12-15 on `claude/project-thread-qm532u`, base main `78f1d598`. Ruslan asked for a 0.7.2 release. No closer
-ran: one row, moved by the session.
+ran: two rows, moved by the session.
 
 ```text
-closed        UX-2194 (the cut, 0.7.2 patch, 1610 → 1615)
+closed        UX-2194 (the cut, 0.7.2 patch, 1610 → 1615) UX-2196 (after the cut: the slow-file guard's picker)
 filed         UX-2193 (walk seed 10, finding 3), UX-2195 (a seeded relay fault the re-run hit)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
@@ -18,6 +18,15 @@ index         derived: `dev_close_task.py --counts` (printed, not committed)
 - **Review**: review 51 at marker 1614, over the 14 rows closed since 1600. `UX-2188` added an optional `namesakes` key
   to `blast/v2` and `whatif/v1`; no id, command or flag moved, so the kind stays `patch` and the head says the key.
   `UX-2054` sits on no round's `closed` line (an instance on `UX-1902`); `round-221.md` said a closer ran (fixed).
+
+## After the tag
+
+The re-run after `v0.7.2` cleared the tag clauses and met two reds the diff does not touch. `test (3.12)` hit a seeded
+relay fault naming an occurrence its walk never reached (`UX-2195`, filed). Both `bst-tests` jobs went red on
+`test_the_same_report_confirmed_clears_it`: main's adopt had recorded round 221's bst-gated
+`test_a_bare_log_keeps_its_junctioned_target.py` as fast where it skips, the picker took it as its small file, and on
+a `bst-tests` runner it ran real `bst` for 2.0 s. `UX-2196` skips bst-gated files in the picker; main would have gone
+red on its next `bst-tests` job.
 
 ## Agents
 

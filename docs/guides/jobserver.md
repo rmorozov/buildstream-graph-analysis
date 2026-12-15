@@ -245,7 +245,7 @@ not be read whole (`UX-1641`).
 | key | what, in which unit | empty means |
 |---|---|---|
 | `jobserver` | the pool's width in tokens | `null`: the mode was off |
-| `jobserver_seed` | the tokens the pool opened with | `null`: the mode was off |
+| `jobserver_seed` | the tokens the pool opened with; under `--bst-patch` `max(0, capped_width(ceiling, share) - 1)`, whatever `--builders` says | `null`: the mode was off |
 | `jobserver_seed_bound` | what bounded the seed: `max_jobs`, `cores`, `typed` or `cgroup` | `null`: the mode was not `auto` |
 | `jobserver_auth` | the `--jobserver-auth` style handed to `make` | `null`: the mode was off |
 | `jobserver_pool` | the controller's block: mode, ceiling, seed, moves, `decisions`, `conservation`, `leaks_by_cause`, `token_seconds` ([cli.md](cli.md)) | `null`: the mode was off |

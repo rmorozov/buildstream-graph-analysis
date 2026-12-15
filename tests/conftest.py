@@ -110,6 +110,11 @@ def pytest_collection_modifyitems(config, items):
 # family passes; a whole file adopting the reason does not. `0` means
 # "never seen more than a handful", which is the original behaviour.
 KNOWN_SKIP_REASONS = {
+    # `UX-2212`: the table read against a real pip BuildStream; the `bst-patch` CI job runs the same check on 2.8.0 and the pin.
+    "no pip BuildStream is installed here; the bst-patch CI job reads the table on 2.8.0 and the pin": (
+        "the real-source arm of the bst-patch table guard",
+        1,
+    ),
     # `UX-1252`: two clauses of the all-clear guard each hold on one of its two pages.
     "`#cache` reads a zero hit share on macro_micro": (
         "the folded-answer clause reads a row only macro_micro's page answers",

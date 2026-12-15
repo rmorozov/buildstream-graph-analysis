@@ -4001,6 +4001,7 @@ CAPTURE_RUN_BGA_FLAGS = {
     '--lto-cap': 'N  the flto shim\'s static -flto=N (default nproc)',
     '--wrapper-dir': 'PATH  an operator\'s own wrapper directory',
     '--wrapper-dir-mode': 'augment|replace  ahead of the shipped shims, or instead',
+    '--bst-patch': "jobserver  run pip BuildStream through bga's patch; needs --jobserver",
 }
 
 

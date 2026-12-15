@@ -465,6 +465,14 @@ def recorded_bst_argv(log_path: str) -> Optional[list[str]]:
     return found.group(1).split() if found else None
 
 
+class Launched(list):
+    """UX-2212: a `bst` argv recorded as itself and started as `launch`."""
+
+    def __init__(self, cmd, launch):
+        super().__init__(cmd)
+        self.launch = list(launch)
+
+
 def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = False) -> int:
     """`env`: UX-24 - when given, replaces the subprocess's own
     environment entirely (matching `subprocess.Popen`'s own semantics),
@@ -505,7 +513,7 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
     # recorded. `Executing command:` above stays the real `bst`
     # invocation, because `UX-29` recovers `--max-jobs` from it and a
     # line reading `systemd-inhibit ... bst build` would break that.
-    launch = cmd
+    launch = getattr(cmd, "launch", cmd)  # UX-2212: a `Launched` cmd starts as its own argv
     if inhibit:
         notice = suspend.unavailable_notice()
         if notice:

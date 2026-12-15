@@ -2087,7 +2087,7 @@ jobs:
           PROJ=examples/12-junctioned
           OUT=artifacts/12-junctioned
           mkdir -p "$OUT"
-          JUNCTIONED_ELEMENT=core.bst
+          JUNCTIONED_ELEMENT=junction.bst:core.bst
 
           rm -rf ~/.cache/buildstream ~/.local/share/buildstream
           status=0

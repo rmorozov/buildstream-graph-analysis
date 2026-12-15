@@ -1474,6 +1474,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 222 | integrator | opus-5-5 | UX-2212 and UX-2211 merge | 307k | 65 | 56.4 m | $2.59 | three tracks merged; push-check red on the selector ceiling (240 vs 239, UX-2211's) | merged UX-2213 over the open red the brief said to wait for |
 | 222 | web-fetch | haiku-5-5 | BuildStream issue 1968 read | 18k | 4 | 0.3 m | $0.00 | report: issue open, no linked PRs | - |
 | 222 | session | opus-5-5 | UX-2210..UX-2217 MVP round, close | 413k | 175 | 337.9 m | $11.51 | rows 2210, 2212, 2213 closed; 2211 note; 2217 open | - |
+| 222 | closer | haiku-5-5 | round 222 close | 103k | 52 | 6.3 m | $0.09 |  |  |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1486,7 +1487,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and fifty-two rows already say: a researcher that reads a document
+What the one thousand four hundred and fifty-three rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

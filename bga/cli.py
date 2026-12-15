@@ -411,9 +411,11 @@ def _max_jobs_advice(analyzer, native_report: dict) -> dict:
     # UX-847: the shim's own pin reading (UX-842), not a re-derivation -
     # a pinned element's advice row refuses rather than guesses a number.
     pinned_elements = {
-        row["element"]
+        name
         for row in (native_report or {}).get("jobserver_decisions") or []
-        if row.get("decision") == "pinned" and row.get("element")
+        if row.get("decision") == "pinned"
+        for name in [row.get("element"), *(row.get("candidates") or [])]  # UX-2187: a shared root pins each owner
+        if name
     }
     return compute_max_jobs_advice(
         host_samples,

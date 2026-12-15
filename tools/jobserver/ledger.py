@@ -1177,6 +1177,20 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
     return pool
 
 
+def _credit_held(by_element: dict, invocations: dict, decisions: list) -> tuple[dict, int]:
+    """UX-2187: `by_element` less the names `invocations` (raw-log name -> invocation ids) cannot credit to one
+    element: a name two invocations carry, or one whose single invocation's decision row is keyed to another."""
+    keyed = {str(row.get("pid")): row.get("element") for row in decisions if isinstance(row, dict)}
+    kept, withheld = {}, 0
+    for name, held in by_element.items():
+        ids = invocations.get(name) or []
+        if len(ids) >= 2 or (ids and keyed.get(str(ids[0])) != name):
+            withheld += 1
+        else:
+            kept[name] = held
+    return kept, withheld
+
+
 def report_block(capture: dict) -> dict:
     """UX-901: the tracer's own `jobserver*` report keys (`analyze/v6`),
     formerly nine bare `report[...] =` lines at the capture's call site -
@@ -1188,7 +1202,7 @@ def report_block(capture: dict) -> dict:
     `broker_status_path`, `element_kinds_present`,
     `jobserver_decisions_path`, `jobserver_wrappers`, `pid_to_element`,
     `tool_pids`, `element_ends`, `psi_withdraw_counter`,
-    `admission_status_path` - the last five optional. Everything this
+    `admission_status_path` - the last five optional; UX-2187: `held_invocations`, also optional. Everything this
     module cannot read itself (the wrapper probe, the raw log's pid/tool
     maps, the memory-PSI withdraw count) is passed in already read,
     since this module never reaches the tracer or `bga` for them."""
@@ -1214,6 +1228,10 @@ def report_block(capture: dict) -> dict:
                 capture.get("tool_pids"),
                 capture.get("element_ends"),
             )
+            if capture.get("held_invocations") is not None:
+                by_element, block["jobserver_tokens_withheld"] = _credit_held(
+                    by_element, capture["held_invocations"], block["jobserver_decisions"]
+                )
             block["jobserver_tokens_by_element"] = by_element
             block["jobserver_tokens_unmapped"] = unmapped
             block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))

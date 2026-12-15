@@ -1717,12 +1717,13 @@ def qualify_decisions(rows: list, build_roots: Optional[dict], kinds: Optional[d
     gives `element` null and `candidates` the owners; a missing, non-string or absent one, null and `[]`. No roots
     at all leaves each row as written, `qualified: false`. `(rows, {shared, missing, rootless, kind_mismatch})`."""
     counts = {"shared": 0, "missing": 0, "rootless": 0, "kind_mismatch": 0}
+    host_only = ("candidates", "dir_tag")  # a sandbox-written owner list never reaches a host reader
     if not build_roots:
-        return [dict(row, qualified=False) for row in rows], counts
+        return [{k: v for k, v in row.items() if k not in host_only} | {"qualified": False} for row in rows], counts
     out = []
     for source in rows:
         tag, root = source.get("element"), source.get("build_root")
-        row: dict = {k: v for k, v in source.items() if k not in ("candidates", "dir_tag")}  # host-written only
+        row: dict = {k: v for k, v in source.items() if k not in host_only}
         row["dir_tag"] = tag if isinstance(tag, str) else None
         if root is None:  # no --dir: an integration or script sandbox
             row["element"], row["candidates"] = None, []
@@ -1849,7 +1850,11 @@ def _annotation_lines(rows: list, element_auth_map: Optional[dict], build_roots:
             if name not in ran or (row.get("forced_by") and not ran[name].get("forced_by")):
                 ran[name] = row
     lines = []
-    for name, style in (element_auth_map or {}).items():
+    annotated = element_auth_map or {}
+    aliases = {full.rsplit(":", 1)[-1] for full in annotated if full in known and ":" in full}
+    for name, style in annotated.items():
+        if name in aliases and name not in known:  # `_with_short_names`' shim spelling of a full name
+            continue
         if name not in known:
             lines.append(
                 f"Warning: {name}'s jobserver-auth annotation cannot apply: its sandbox has no build directory"

@@ -268,6 +268,8 @@ def test_no_roots_leaves_every_row_as_written_and_marks_the_copy():
     rows = [_row(), _row(build_root=None)]
     out, counts = qualify_decisions(rows, {})
     assert out == [dict(row, qualified=False) for row in rows] and counts == dict.fromkeys(counts, 0)
+    forged, _ = qualify_decisions([_row(candidates=["victim.bst"], dir_tag="forged")], {})
+    assert "candidates" not in forged[0] and "dir_tag" not in forged[0]
 
 
 def test_a_row_whose_kind_the_show_does_not_give_its_element_is_marked():
@@ -558,3 +560,14 @@ def test_a_pid_two_rows_carry_credits_no_one_and_a_failed_ledger_read_does_not_c
     capture |= {"jobserver_decisions_path": None, "jobserver_wrappers": [], "held_invocations": {"z": ["7"]}}
     block = report_block(capture)
     assert block["jobserver_tokens_by_element"] is None and "jobserver_tokens_withheld" not in block
+
+
+def test_an_annotation_read_through_the_show_warns_for_neither_spelling():
+    roots = {"buildstream/lib/zlib.bst": ["lib.bst:zlib.bst"]}
+    auth = tracer._with_short_names({"lib.bst:zlib.bst": "fifo"}, ["lib.bst:zlib.bst"])
+    assert auth == {"lib.bst:zlib.bst": "fifo", "zlib.bst": "fifo"}
+    rows = [{"element": "lib.bst:zlib.bst", "build_root": "buildstream/lib/zlib.bst", "forced_by": "annotation"}]
+    rows[0]["forced_style"] = "fifo"
+    assert not [line for line in forced_auth_summary(rows, None, auth, roots) if line.startswith("Warning")]
+    lone = [line for line in forced_auth_summary(rows, None, {"zlib.bst": "off"}, roots) if line[:8] == "Warning:"]
+    assert lone == ["Warning: zlib.bst's jobserver-auth annotation cannot apply: its sandbox has no build directory"]

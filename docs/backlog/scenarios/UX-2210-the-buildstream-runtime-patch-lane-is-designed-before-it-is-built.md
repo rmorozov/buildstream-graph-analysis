@@ -52,11 +52,18 @@ Revised:   v1 -> v2. SIGTERM is terminator_handler's os._exit, so bst's tokens c
            a release keeps its token for the next harvest and a settle callback writes the excess home
            after it (3); the patched vault opens at the cgroup-capped full width, read at the Pool (4);
            the 3.10 check is a 3.10 venv running check mode, which loads and exercises bst_scheduler.py
-           (5); 25 hashed functions, every one the Proof reads (6); release and settle never raise (7);
+           (5); 26 hashed functions (v2 said 25), every one the Proof reads (6); release and settle never raise (7);
            module bodies are imports and definitions (8); sys.path[0] dropped only when it is the
            script's directory (9); the trampoline's python read by shlex in its three quotings (10).
+Amended:   v2 -> v2.1 for pass 2, no re-architecture: the Invariant's exception adds SIGTERM inside a
+           sandbox's Popen (11); UX-2211's guard reads unpatched --builders 16 as 0 and 0, without
+           --builders 7 and 3, UX-858's seed unmoved (12); the patched clamp floors at 0 (13); the
+           never-raise line is written through a guard that swallows OSError, EPIPE included (14);
+           selftest writes rows to a scratch ledger and installs on a stub BuildQueue (15); 29 hashed
+           objects, the count fixed and Scheduler._handle_exception, ._interrupt_event and
+           App._global_exception_handler added (16); remote execution runs patched and under-uses, said (17).
 Route:     a stdlib-only pair under tools/jobserver/, run by bst's own interpreter as its script, hashes
-           25 sources and only then wraps BuildQueue.__init__, so the build queue's _resources is a proxy:
+           29 sources and only then wraps BuildQueue.__init__, so the build queue's _resources is a proxy:
            a reservation past bst's one floating implicit slot spends a token bst already holds, else
            reads one vault byte non-blocking; a release keeps its token for the same iteration's harvest
            and a settle callback writes the excess home. Tokens bst still holds when it dies (SIGTERM's
@@ -89,7 +96,10 @@ Class:     product (R5)
 Invariant: every byte the scheduler reads from the vault goes home once - by settle, or by the leak audit
            once bst's pid is gone - and 1 + scheduler tokens + client tokens <= ceiling, except after bga's
            killpg SIGKILL of bst's group: sandboxes run in sessions of their own and may outlive bst while
-           the audit refunds its tokens, until bga's teardown ends (deferred: bga as child subreaper)
+           the audit refunds its tokens, until bga's teardown ends; and after a SIGTERM that lands while a
+           job thread is inside _run_buildbox's Popen (fork to exec of one sandbox command): kill_proc raises
+           NameError, terminator_handler passes it and os._exits, and that child lives on in its own session
+           (deferred, both: hold the refund until bst's descendants are gone, bga as child subreaper)
 Proof:     per row below; every answer is state only bst's loop thread or the kernel changes
 Split:     UX-2212 first; then UX-2211 slice || UX-2213 (both need UX-2212's tracer flag; UX-2213 its
            loader and CONCURRENT line); breaker pass 2 on this v2 before any implementer (UX-1904)
@@ -104,7 +114,7 @@ Question:  none
 | first build while none runs | none: bst's implicit slot, which floats to whichever build is left | - |
 | reserved, staging, sandbox, commit, retry | bst's pid (`tool` `bst-scheduler`); a retry keeps it | its release |
 | OK, SKIPPED, FAIL, PERM_FAIL; SIGINT (non-interactive: `stream.terminate`), casd died | bst, between its release and settle | the next harvest spends it, else settle: row, then byte |
-| SIGTERM (`terminator_handler`: each sandbox's `kill_proc`, then `os._exit(-1)`) | bst's dead pid | the leak audit once bst is a zombie or reaped, after the sandboxes `kill_proc` ended |
+| SIGTERM (`terminator_handler`: each sandbox's `kill_proc`, then `os._exit(-1)`) | bst's dead pid | the leak audit once bst is a zombie or reaped, after the sandboxes `kill_proc` ended; a sandbox forked inside `Popen` when it lands is the Invariant's exception |
 | SIGTSTP (`suspend_handler`), SIGINT's prompt | bst, stopped: alive, never refunded | as above once it runs again |
 | bst crash, `kill -9`, bga's `killpg` SIGKILL | bst's dead pid | the leak audit; after `killpg` its sandboxes may still run (the Invariant's exception) |
 | bst dies between read and acquire row, or between release row and write | nobody | lost, one token: lose, never mint |
@@ -114,7 +124,7 @@ UX-2212    the switch, the launcher, the hash check
 Files:     tools/jobserver/bst_patch.py, tools/bst_native_build_tracer.py, tools/bst_run_wrapped.py,
            bga/cli.py, tools/bga_snapshot.py, tools/dev_track_model.py, .github/workflows/ci.yml,
            docs/guides/cli.md, docs/guides/jobserver.md, tests/unit/test_the_bst_patch_refuses_moved_code.py
-Size:      ~470 (bst_patch ~180, tracer ~55, run_wrapped ~10, cli + snapshot ~20, ci ~25, docs ~10, guard ~170)
+Size:      ~490 (bst_patch ~185, tracer ~55, run_wrapped ~10, cli + snapshot ~20, ci ~25, docs ~10, guard ~185)
 Route:     bga side, bst_patch.launch(cmd, env): shutil.which(cmd[0], env PATH), realpath, first 4 KiB:
            `#!/abs/python` with no args, `#!/usr/bin/env pythonX[.Y]` (which in env PATH), or the
            trampoline `#!/bin/sh` whose line 2 shlex-splits to ['exec', PY, '$0', '$@'] (PY bare, "double"
@@ -133,37 +143,40 @@ Route:     bga side, bst_patch.launch(cmd, env): shutil.which(cmd[0], env PATH),
            bst side: the module body is imports and definitions, main() only under __name__ == "__main__"
            (the forkserver re-runs the file as __mp_main__). main() drops sys.path[0] only when its realpath
            is the script's own directory (PYTHONSAFEPATH puts PYTHONPATH's first entry there), imports the
-           modules, and checks sha256(inspect.getsource) of 25 objects against a {name: digests} table read
+           modules, and checks sha256(inspect.getsource) of 29 objects against a {name: digests} table read
            from pip 2.8.0 and 2.8.2 on 3.10-3.13 (one digest each today):
            Resources.reserve, .release; Queue.__init__, .harvest_jobs, ._job_done; BuildQueue (the class);
            Scheduler.__init__, .run, ._sched, ._sched_queue_jobs, .job_completed, ._connect_signals,
-           .terminate, ._terminate_jobs_real; Job.start, .terminate, .child_action, ._parent_child_completed;
+           .terminate, ._terminate_jobs_real, ._handle_exception, ._interrupt_event; Job.start, .terminate, .child_action, ._parent_child_completed;
            ElementJob.parent_complete; _signals.terminator, .terminator_handler, .suspendable,
            .suspend_handler; SandboxBuildBoxRun._run_buildbox (kill_proc); utils._kill_process_tree;
-           App._interrupt_handler. A mismatch or an unreadable source: `bga: bst-patch: refused: <dotted
+           App._interrupt_handler, App._global_exception_handler. A mismatch or an unreadable source: `bga: bst-patch: refused: <dotted
            name> moved on BuildStream <version>; nothing patched`, exit 2, before any setattr. Check mode
-           then loads bst_scheduler.py by the same path loader and runs its selftest() (a TokenResources over
-           a private pipe of 2 tokens, no ledger: reserve x3, release x3, settle) and exits 0, so the
+           then loads bst_scheduler.py by the same path loader and runs its selftest(): install() on a stub
+           BuildQueue class of its own, then a TokenResources over a private pipe of 2 tokens writing to a
+           scratch ledger in a temporary directory (acquire and release rows, start, the .acquires byte, a
+           refused row), reserve x3, release x3, settle, the rows read back; exits 0, so the
            preflight imports and runs what install loads, on bst's interpreter. Else open the vault
            O_RDWR|O_NONBLOCK|O_CLOEXEC (not a FIFO: exit 2), bst_scheduler.install(vault_fd, ledger,
            audited) (this row's tests stub it), one line: `bga: bst-patch: jobserver live on BuildStream <v>;
-           BuildQueue builders past the first take a token from <vault>; 25 hooked sources matched`,
+           BuildQueue builders past the first take a token from <vault>; 29 hooked sources matched`,
            sys.argv = ["bst", *argv], sys.exit(cli()). dev_track_model.py's CONCURRENT gains
            tools/jobserver/bst_scheduler.py. CI, a job that runs on the pull request: Python 3.10 (uv) venvs
            with BuildStream 2.8.0 and 2.8.2, check mode through each venv's bin/bst, both exit 0 with the line.
-Guard:     tests/unit/test_the_bst_patch_refuses_moved_code.py: a stub buildstream in tmp_path with the 25
+Guard:     tests/unit/test_the_bst_patch_refuses_moved_code.py: a stub buildstream in tmp_path with the 29
            names, the digest table monkeypatched to its sources: install runs, one line names version and
            hooks; one function's source edited: exit 2 naming its dotted name, `__init__` not in
            BuildQueue.__dict__; source unreadable: exit 2; importing bst_patch as a module runs nothing
            (no open, no sys.path edit); sys.path[0] kept when it is not the script's directory; launch()
            resolves the shebang, env and three trampoline quotings and refuses a bash wrapper, an ELF and a
            script without the cli import, naming the path; switch absent: the launch argv is cmd; the five
-           tracer refusals. The 3.10 claim is the CI job's, not an ast.parse.
+           tracer refusals; the table holds exactly the names the Route lists; check mode's selftest leaves
+           rows its scratch ledger reads back and the stub class wrapped. The 3.10 claim is the CI job's.
 Mutation:  compare buildstream.__version__ against 2.8.0-2.8.2 instead of the digests: the moved-source case
            reds; also: a whitespace split of the trampoline (the quoted forms red)
 Class:     product
 Invariant: none - moves no token; check and install are one process, before cli() runs
-Proof:     "is this the code the patch was read from?": getsource of the 25 objects this interpreter imported,
+Proof:     "is this the code the patch was read from?": getsource of the 29 objects this interpreter imported,
            read by the process that patches, before its first setattr; only the files on disk change it.
            "is this interpreter bst's?": the console script's shebang and cli import, read from the path
            which() resolves in bst's env PATH, then the preflight importing buildstream and running
@@ -187,7 +200,8 @@ Route:     install() sets BuildQueue.__init__ = Queue.__init__ then self._resour
            os.read(fd, 1): a byte -> held += 1 then its acquire row, running += 1, True; EAGAIN ->
            stock.release(resources) undoes the count, arm, False. An unexpected error in reserve propagates
            (the loop's handler reports a BUG and bst ends; the audit refunds). release(resources):
-           stock.release, running -= 1, then never raises (one stderr line on any Exception): running == 0
+           stock.release, running -= 1, then never raises (one stderr line on any Exception, written by
+           say(), which swallows OSError: bga gone leaves stderr a closed pipe, EPIPE): running == 0
            -> settle now; else queue settle once by call_soon. settle(): if scheduler._sched_handle is set
            and it has not deferred, call_soon itself once more (it then runs after that real_schedule's
            harvest); then while held > need one goes home: unbooked (its acquire refused) by a plain write;
@@ -208,11 +222,13 @@ Guard:     tests/unit/test_the_patched_scheduler_holds_one_token_per_job.py: the
            build runs, the loop never stops with an element ready); a token returned while starved (one
            _sched, reader gone after); builders cap with tokens idle (no reader armed); job failed;
            SIGINT's terminate; os._exit mid-reserve and mid-settle (the audit refunds, nothing minted);
-           a raise injected in release and in settle (job_completed still runs, the loop stops); pool
+           a raise injected in release and in settle, with stderr a closed pipe (job_completed still runs,
+           the loop stops); pool
            withdrawn to 0; its start equals audit._start_time(getpid()) and its frame _io._ledger_frame's.
 Mutation:  settle drops the write home: the walk reds (quiescent sum short by one, no row); also: release
            writes home at once (the hand-off case reds), the first build takes a token, arming on the
-           builders cap, the byte before the release row (a death between mints), release re-raising
+           builders cap, the byte before the release row (a death between mints), release re-raising,
+           say() letting BrokenPipeError out
 Class:     product
 Invariant: held >= need always and held == need after every settle, with refused-row tokens apart; in the
            pool V + P + H + U + D + O == pool at quiescence, bst a holder of its booked tokens; no byte
@@ -249,14 +265,16 @@ Route:     resolve_jobserver_ceiling(..., patched=False): patched auto seeds cor
            take_snapshot pass patched when --bst-patch is given. opening_seed(..., patched=False): under the
            patch it clamps by capped_width(ceiling, share) - 1 instead of max-jobs - 1, since bst caps
            max-jobs at 8 (_context.py:529) and one element's width under-opens the builders' pool (16 cores
-           opened at 7); the cgroup share (UX-1339), a typed seed, `n` and a plan behave as today, and the
+           opened at 7), floored at 0 (16 cores at share 0.05 opens at 0, never -1); the cgroup share
+           (UX-1339), a typed seed, `n` and a plan behave as today, and the
            MemoryGate still gates every add. seed_bound reads "cgroup" when the share clamps, else none.
 Guard:     tests/unit/test_the_patched_pool_seeds_its_full_width.py, through main's seam as
            test_the_auto_seed_opens_at_bsts_own_max_jobs.py does (run_traced_build's jobserver_seed, the seed
            the Pool opens at): 16 cores, --builders 16, max-jobs 8, --bst-patch -> 15 at share 1.0 and 7 at
-           share 0.5; unpatched -> 7 and 3; a typed seed and `n` unchanged; take_snapshot passes the flag
+           share 0.5, 0 at share 0.05; unpatched --builders 16 -> 0 and 0 (UX-858's cores - builders, unmoved);
+           unpatched without --builders -> 7 and 3; a typed seed and `n` unchanged; take_snapshot passes the flag
 Mutation:  keep the max-jobs clamp under the patch: the share-1.0 case reads 7 and reds; also: keep
-           cores - builders (it reads 0)
+           cores - builders (it reads 0), drop the floor (share 0.05 reads -1)
 Class:     product
 Invariant: 1 (a build running) + scheduler tokens + client tokens <= ceiling, from V + H <= pool <= ceiling - 1;
            the seeded walk is UX-2213's harness walk, which asserts it at every step
@@ -271,7 +289,10 @@ Model:     sonnet high (dev_track_model.py: a written Decision)
 `bst` (nix, distro shell wrappers: refused); raising `builders` to the ceiling (the user passes `--builders`; it
 stays a cap on elements in flight); reusing a token whose release row was refused (kept to the audit);
 by-element attribution of the scheduler's holds in `bga analyze` (`element` is empty); holding a dead bst's refund
-until its own-session sandboxes are gone (bga as `PR_SET_CHILD_SUBREAPER`); `UX-2214`, `UX-2215`, `UX-2216`, the
+until its own-session sandboxes are gone (bga as `PR_SET_CHILD_SUBREAPER`), which closes both of the Invariant's
+exceptions; remote execution charging no token (under `remote-execution` a build runs in `SandboxRemote` yet takes a
+vault token, so remote builds are capped at the local ceiling and the tokens stand for no local CPU: under-use,
+never a breach; the guide says so); `UX-2214`, `UX-2215`, `UX-2216`, the
 guide section of `UX-2217`, `UX-2218`, `UX-2219`.
 
 ## Attacks

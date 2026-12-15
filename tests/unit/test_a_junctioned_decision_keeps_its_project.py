@@ -187,7 +187,7 @@ def test_the_flat_map_stands_with_no_by_root_table(tmp_path):
     assert shim.rows()[0]["forced_by"] == "annotation"
 
 
-def _composed_env(tmp_path, monkeypatch, roots, auth_map, jobserver=4, stale=False):
+def _composed_env(tmp_path, monkeypatch, roots, auth_map, jobserver=4, stale=False, deps=None):
     project = tmp_path / "proj"
     project.mkdir()
     _stub_shim(monkeypatch)
@@ -213,6 +213,7 @@ def _composed_env(tmp_path, monkeypatch, roots, auth_map, jobserver=4, stale=Fal
         jobserver=jobserver,
         element_kinds=kinds,
         element_auth_map=auth_map,
+        element_deps=deps,
     )
     return seen["env"], seen
 
@@ -571,3 +572,36 @@ def test_an_annotation_read_through_the_show_warns_for_neither_spelling():
     assert not [line for line in forced_auth_summary(rows, None, auth, roots) if line.startswith("Warning")]
     lone = [line for line in forced_auth_summary(rows, None, {"zlib.bst": "off"}, roots) if line[:8] == "Warning:"]
     assert lone == ["Warning: zlib.bst's jobserver-auth annotation cannot apply: its sandbox has no build directory"]
+
+
+def _warnings(show, rows, glob=None):
+    _, _, auth, deps, _, roots = show
+    lines = forced_auth_summary(rows, glob, auth, roots, False, set(deps))
+    return [line for line in lines if line.startswith("Warning")]
+
+
+def test_annotated_twins_read_through_the_show_warn_once_for_the_one_with_no_build_directory():
+    twins = _show(
+        _record("j.bst:zlib.bst", root="/buildstream/lib/zlib.bst", public=FD),
+        _record("zlib.bst", kind="stack", public=FD),
+    )
+    forced = [{"element": "zlib.bst", "build_root": "buildstream/lib/zlib.bst", "forced_by": "annotation"}]
+    forced[0]["forced_style"] = "fd"
+    no_dir = "Warning: {}'s jobserver-auth annotation cannot apply: its sandbox has no build directory"
+    assert _warnings(twins, forced) == [no_dir.format("zlib.bst")]  # the top-level twin's own annotation
+    rootless = _show(_record("j.bst:zlib.bst", kind="stack", public=FD), _record("app.bst", root="/buildstream/app"))
+    assert _warnings(rootless, []) == [no_dir.format("j.bst:zlib.bst")]  # never again as its short alias
+
+
+def test_with_no_roots_a_sandbox_written_dir_tag_matches_no_glob():
+    rows = [{"element": "app.bst", "pid": 7, "decision": "pinned", "dir_tag": "forged"}]
+    lines = forced_auth_summary(rows, "fifo:forg*", None, {})
+    assert lines == ["Warning: --jobserver-auth-override glob 'forg*' matched no element in this build"]
+
+
+def test_the_capture_hands_the_summary_every_element_the_show_named(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(tracer, "forced_auth_summary", lambda *args: calls.append(args) or [])
+    roots, deps = {"buildstream/p/z.bst": ["j.bst:z.bst"]}, {"j.bst:z.bst": [], "z.bst": []}
+    _composed_env(tmp_path, monkeypatch, roots, {"j.bst:z.bst": "off"}, deps=deps)
+    assert calls[0][-1] == {"j.bst:z.bst", "z.bst"}

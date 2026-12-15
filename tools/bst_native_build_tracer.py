@@ -1840,7 +1840,9 @@ def _row_label(row: dict) -> str:
     return f"{row.get('dir_tag')} ({'shared root' if row.get('candidates') else 'root not in show'})"
 
 
-def _annotation_lines(rows: list, element_auth_map: Optional[dict], build_roots: dict, no_inject: bool) -> list[str]:
+def _annotation_lines(
+    rows: list, element_auth_map: Optional[dict], build_roots: dict, no_inject: bool, elements: Optional[set] = None
+) -> list[str]:
     """UX-2187: per annotated full name - outside the four, never ran, or ran and was not forced by it (skipped
     when the row is pinned or forced by the command line, or the capture injects nothing)."""
     known = {name for owners in build_roots.values() for name in owners}
@@ -1851,9 +1853,8 @@ def _annotation_lines(rows: list, element_auth_map: Optional[dict], build_roots:
                 ran[name] = row
     lines = []
     annotated = element_auth_map or {}
-    aliases = {full.rsplit(":", 1)[-1] for full in annotated if full in known and ":" in full}
     for name, style in annotated.items():
-        if name in aliases and name not in known:  # `_with_short_names`' shim spelling of a full name
+        if _is_short_alias(name, annotated, elements):
             continue
         if name not in known:
             lines.append(
@@ -1903,12 +1904,20 @@ def _forced_lines(rows: list) -> list[str]:
     return lines
 
 
+def _is_short_alias(name: str, annotated: dict, elements: Optional[set]) -> bool:
+    """UX-2187: `name` is `_with_short_names`' shim spelling of an annotated full name, never an element itself."""
+    if ":" in name or (elements is not None and name in elements):
+        return False
+    return any(full.rsplit(":", 1)[-1] == name for full in annotated if ":" in full)
+
+
 def forced_auth_summary(
     decisions: list,
     auth_map_str: Optional[str],
     element_auth_map: Optional[dict],
     build_roots: Optional[dict] = None,
     no_inject: bool = False,
+    elements: Optional[set] = None,
 ) -> list[str]:
     """UX-1310: one line per element a per-element override forced, then one
     warning per override glob no decision row matched, per annotation naming
@@ -1921,13 +1930,13 @@ def forced_auth_summary(
     rows = list(qualify_decisions(decisions or [], build_roots)[0]) if qualified else list(decisions or [])
     if not qualified:
         rows = [row for row in rows if row.get("element")]
-    ran = {row.get("dir_tag") or row.get("element") for row in rows}
+    ran = {(row.get("dir_tag") if qualified else None) or row.get("element") for row in rows}  # host-set tags only
     lines = _forced_lines(rows)
     for glob in _auth_map_globs(auth_map_str):
         if not any(fnmatch.fnmatch(element, glob) for element in ran if element):
             lines.append(f"Warning: --jobserver-auth-override glob {glob!r} matched no element in this build")
     if qualified:
-        return lines + _annotation_lines(rows, element_auth_map, build_roots or {}, no_inject)
+        return lines + _annotation_lines(rows, element_auth_map, build_roots or {}, no_inject, elements)
     return lines + _legacy_annotation_lines(element_auth_map, ran)
 
 
@@ -3690,7 +3699,7 @@ def run_traced_build(
                         auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
                         decisions = read_jobserver_decisions(captured_decisions)
                         for line in forced_auth_summary(
-                            decisions, auth_map_str, element_auth_map, build_roots, no_inject
+                            decisions, auth_map_str, element_auth_map, build_roots, no_inject, set(element_deps or {})
                         ):
                             print(line, file=sys.stderr)
         except BaseException as error:

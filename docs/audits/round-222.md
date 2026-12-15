@@ -5,7 +5,7 @@ ran: one row, moved by the session.
 
 ```text
 closed        UX-2194 (the cut, 0.7.2 patch, 1610 → 1615)
-filed         UX-2193 (walk seed 10, finding 3)
+filed         UX-2193 (walk seed 10, finding 3), UX-2195 (a seeded relay fault the re-run hit)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 

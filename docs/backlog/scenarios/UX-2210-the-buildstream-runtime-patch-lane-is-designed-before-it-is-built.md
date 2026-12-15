@@ -370,6 +370,68 @@ False at state T, True at Z and reaped, measured); the key `(pid, "", "", start)
 SIGXFSZ: at `ulimit -f 1` a 4096-byte append wrote 1024, then errno 27, a refused row); two `Scheduler.run` per
 `bst build` with a remote cache (`_stream.py:214`, then the build's), the BuildQueue in the second alone.
 
+### Pass 2, on Decision v2 (3f8c02c83)
+
+Pass 1, re-run against v2's route: 1 closed (SIGTERM modelled as `terminator_handler`'s `os._exit`, the walk
+kills at each park site, fixed and `--plan` refused; one residual below as 11); 2 closed by naming (the killpg
+exception); 3 closed by trace: a release queues settle S before `job_completed` queues `real_schedule` R; S
+runs first, sees `_sched_handle` set and requeues S' behind R (FIFO), so R spends the token with no vault read;
+when running reaches 0 with R pending, settle-now defers behind R too, and no S' is left queued past the
+iteration whose R stops the loop (a stop needs no active job, so running 0, so settle ran or was queued behind R);
+4 closed for the patched case (12 below is its guard's unpatched case); 5 closed (a 3.10 CI job runs check mode,
+which loads `bst_scheduler.py`; 15 below); 6 closed for the 2.8 line: the listed set measured equal on 3.10.20,
+3.11, 3.12, 3.13 and 2.8.0 / 2.8.2 (one digest each); 7 closed (14 below); 8, 9 closed; 10 closed: `shlex.split`
+of line 2 gives `['exec', PY, '$0', '$@']` for the bare, double- and single-quoted trampolines generated in pass 1,
+and uv's short form has the cli import on line 4.
+
+11. signal · SIGTERM inside `_run_buildbox`'s Popen · the Invariant ("except after bga's killpg SIGKILL") and the
+    table ("after the sandboxes' kill_proc ended"). **Medium, new.** `_run_buildbox` pushes
+    `terminator(kill_proc)` before `process = subprocess.Popen(...)` binds (`_sandboxbuildboxrun.py:221-229`);
+    a SIGTERM while Popen runs makes `kill_proc` raise NameError, which `terminator_handler` prints and passes,
+    then `os._exit`: the child already forked lives on in its own session while the audit refunds. Repro
+    `sig/term_popen_window.py` (real 2.8.2 `_signals` and `SandboxBuildBoxRun._run_buildbox` in a job thread,
+    Popen paused 0.5 s after the fork): exit 255, `NameError: cannot access free variable 'process'`, the child
+    state R, ppid 1, its own sid, utime 68 -> 168 ticks in 1 s. The window is each sandbox command's fork to
+    exec. Beside it, a suspect: `kill_proc` kills the tree only when buildbox-run outlives 15 s of SIGTERM; one
+    that exits sooner leaves bwrap's children to buildbox-run's own handling (not read: no buildbox source).
+    Input: the Invariant's exception names SIGTERM's Popen window, or the refund waits for bst's descendants.
+12. guard · UX-2211's unpatched case · its Proof "how wide does the vault open?". **Medium, new.** "16 cores,
+    `--builders 16`, max-jobs 8 ... unpatched -> 7 and 3" is not what the code gives: measured
+    `resolve_jobserver_ceiling` seed 0 (cores - builders), then `opening_seed` 0 at share 1.0 and 0 at 0.5; 7
+    and 3 are the case without `--builders` (seed 15). An implementer making the guard green moves the
+    unpatched seed off UX-858's cores - builders. Input: unpatched with `--builders 16` -> 0 and 0, without ->
+    7 and 3.
+13. capacity edge · the patched clamp · UX-2211's Invariant. **Low, new.** `capped_width(ceiling, share) - 1`
+    is -1 when share < 1 / ceiling (16 cores, share 0.05: measured `capped_width(16, 0.05) - 1` = -1); today's
+    max-jobs clamp floors at 0, the v2 text does not, and `open_jobserver(min(-1, n - 1))` puts -1 tokens,
+    which its readable check refuses, ending the capture. Input: share 0.05 on 16 cores opens at 0.
+14. failed write · the stderr line of never-raise · Invariant "release never raises". **Low, new.** The one line
+    goes to bst's stderr, `run_wrapped`'s pipe; with bga gone (its reader closed) the write raises
+    BrokenPipeError (CPython ignores SIGPIPE) inside the handler that was to swallow the first error, which is
+    pass 1's attack 7 again: `job_completed` skipped, the loop never stops. Input: release and settle with
+    stderr a closed pipe.
+15. mode · check mode's selftest · Proof "the preflight imports and runs what install loads". **Low, new.**
+    selftest runs with no ledger, so the row path (the frame, `/proc/self/stat` less the timens offset, the
+    `.acquires` byte, the refused-row branches) never runs on the 3.10 interpreter before the build, nor does
+    `install`'s `BuildQueue.__init__` wrap. Input: selftest writes its rows to a temporary ledger and installs
+    on a stub BuildQueue class.
+16. hash set · count and reach · UX-2212's Route. **Low, new.** The list names 26 objects (counted, and all 26
+    hash on every interpreter above); the text, the live line and the guard say 25. The Route's "an unexpected
+    error in reserve propagates (the loop's handler reports a BUG and bst ends)" reads
+    `Scheduler._handle_exception` and `App._global_exception_handler` (`sys.excepthook`, `app.py:256`, which
+    calls `stream.terminate()`), and the table's SIGINT row reads `Scheduler._interrupt_event`: none hashed.
+17. mode · remote execution · the token-owner premise. **Low, new.** With `remote-execution` configured the
+    BuildQueue job runs in `SandboxRemote`, no local sandbox or implicit slot, yet takes a vault token: remote
+    builds are capped at the local ceiling and the tokens stand for no local CPU. Under-use, not a breach.
+    Input: refuse the patch, or charge no token, when the project's sandbox is remote.
+
+Held under attack, pass 2: the settle orders above (two builds ending in one iteration, the last build ending
+with R pending, a release under `terminated`, the builders cap refusing the spend); held >= need through
+reserve, spend, read, release and settle; spend with refused-row tokens apart (open acquire rows equal booked
+held plus kept); `os._exit` between release and settle (the booked unsettled tokens' acquires are open, the
+audit refunds them; an unbooked one is lost, never minted); the audit always present once fixed and `--plan`
+are refused (`Pool._open` starts the controller's audit whenever `spec.dynamic` and no plan).
+
 ## Out of Scope
 
 Building BuildStream from source and the upstream proposal (`UX-2219`); casd's nested-execution pool (`UX-2218`).

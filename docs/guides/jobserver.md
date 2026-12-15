@@ -284,8 +284,9 @@ runs without it, as does every `bst show` and `bst artifact log` that `bga` itse
 | `bst` it refuses | a shell or nix wrapper, an ELF, a shebang with arguments, a script without `from buildstream._frontend import cli`: name the venv's `bin/bst` after `--` |
 | Also refused | `--jobserver` off, `--jobserver-pool fixed`, `--plan`, `BGA_ADMISSION=1`, a wrapper command |
 
-Which functions are hooked, and the token a builder takes, are `UX-2213`'s; the launcher refuses ("the scheduler patch
-did not load") until `tools/jobserver/bst_scheduler.py` exists. CI runs the check on 2.8.0 and 2.8.2 under Python 3.10.
+`UX-2213`: each BuildQueue's builder past the one in flight holds a vault token (`tool` `bst-scheduler` rows in the
+ledger), handed to the next build when one ends; the protocol page's patched-scheduler row is the contract. CI runs
+the check on 2.8.0 and 2.8.2 under Python 3.10.
 
 ## Before the first capture
 

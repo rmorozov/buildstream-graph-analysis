@@ -2150,6 +2150,24 @@ jobs:
           python3 examples/check_shape_property.py two-giants "$OUT/plane2-off.json" \
             "$OUT/run-off/trace.json" giant-a.bst giant-b.bst | tee "$OUT/property.txt"
 
+      - name: Build + capture 13-mixed-graph through the patch (UX-2213)
+        # `--bst-patch jobserver` on the pinned bst: builders past the first take vault tokens, and the books close.
+        run: |
+          set -euo pipefail
+          PROJ=examples/13-mixed-graph
+          OUT=artifacts/13-mixed-graph-patched
+          mkdir -p "$OUT"
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          bga capture run --run-dir "$OUT/run" --jobserver auto --bst-patch jobserver \
+            "$PROJ" "$OUT/plane2.json" -- bst --builders 4 --option giant_lines 1800 build all.bst \
+            2>&1 | tee "$OUT/capture.txt"
+          grep -q "bst-patch: jobserver live on BuildStream ${BST_VERSION}" "$OUT/capture.txt"
+          LEDGER="$OUT/plane2.json.jobserver_ledger.jsonl"
+          grep -q '"event":"acquire","tool":"bst-scheduler"' "$LEDGER"  # a builder past the first held a token
+          echo "bst-scheduler acquire rows: $(grep -c '"event":"acquire","tool":"bst-scheduler"' "$LEDGER")"
+          grep '"event":"final"' "$LEDGER" | tail -1 | tee "$OUT/final.txt"
+          grep -q '"balanced":true' "$OUT/final.txt"
+
       - name: Build + capture 15-wide-chain (UX-1132)
         # A chain of wide elements: each link must build wider than one job.
         run: |

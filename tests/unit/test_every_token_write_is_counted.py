@@ -72,7 +72,11 @@ def test_no_bare_os_write_outside_the_helper():
 
 
 #: UX-1462 review 3: each module that writes a `+` token, and the one function allowed to.
-TOKEN_HELPERS = {"tools/jobserver/_io.py": "_put_tokens", "tools/native_trace/bwrap_shim.py": "_return_token"}
+TOKEN_HELPERS = {
+    "tools/jobserver/_io.py": "_put_tokens",
+    "tools/native_trace/bwrap_shim.py": "_return_token",
+    "tools/jobserver/bst_scheduler.py": "_put",  # UX-2213: runs in bst's interpreter, imports no sibling
+}
 
 
 def _token_writes(path):

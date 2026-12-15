@@ -6,6 +6,8 @@
 
 The guard covers the MVP slice; the full row's Acceptance Test file is still to write.
 
+**Partial:** the patched slice landed (`d6e50eb8f`: the patched seed is `max(0, capped_width-1)`); the unpatched half, admission drawing from the vault, remains open.
+
 ## Motivation
 
 `UX-1005`'s admission takes one token from its own FIFO, `BST_TRACE_ADMISSION_POOL`, sized to the jobserver

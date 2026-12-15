@@ -208,6 +208,9 @@ task file, which is the only place it ever lived twice.
 | UX-1953 | [the namespace and time-namespace guards skip on a runner that refuses unshare, with nothing said](UX-1953-the-namespace-and-time-namespace-guards-skip-on-a-runner-that-refuses-unshare-with-nothing-said.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1955 | [run's own END calls getppid, so a filter that kills getppid SIGSYSes the token](UX-1955-run-s-own-end-calls-getppid-so-a-filter-that-kills-getppid-sigsys-s-the-token.md) | capture | Low | R1 | 🔴 Not Started |
 | UX-1956 | [under a close KILL filter bga-token dies before its reap END, where main wrote one](UX-1956-under-a-close-kill-filter-bga-token-dies-before-its-reap-end-where-main-wrote-one.md) | capture | Low | R1 | 🔴 Not Started |
+| UX-2190 | [the shim's other per-element keys carry the junctioned name](UX-2190-the-shims-other-per-element-keys-carry-the-junctioned-name.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2191 | [the capture's held invocations reach the report under a guard](UX-2191-the-captures-held-invocations-reach-the-report-under-a-guard.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2192 | [a capture with no build roots says it credits by short name](UX-2192-a-capture-with-no-build-roots-says-it-credits-by-short-name.md) | capture | Low | R4, R5 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

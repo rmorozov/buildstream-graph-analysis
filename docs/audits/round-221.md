@@ -6,7 +6,7 @@ brief: four rows, each already carrying its Outcome; the rows moved with `dev_cl
 ```text
 closed        UX-2186 (extract's qualified target), UX-2187 (junctioned jobserver decisions keep their project),
               UX-2188 (short names with junctioned namesakes), UX-2189 (one Junctions section)
-filed         none recorded by the closer; the Next round list below names what stays open
+filed         UX-2190, UX-2191, UX-2192 (the Next round list below)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 
@@ -39,6 +39,6 @@ not recorded in its transcript.
 ## Next round
 
 - The Broker, proxy FIFOs, `_make_probe_cache_path` and admission waits are still keyed by short element spelling (out of
-  UX-2187's row).
-- A capture's `report_block` `held_invocations` dict literal on the main path is read by no guard.
-- `qualified: false` captures (no roots) say nothing about crediting by short spelling.
+  UX-2187's row): `UX-2190`.
+- A capture's `report_block` `held_invocations` dict literal on the main path is read by no guard: `UX-2191`.
+- `qualified: false` captures (no roots) say nothing about crediting by short spelling: `UX-2192`.

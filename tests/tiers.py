@@ -1318,4 +1318,8 @@ MEDIUM = (
     "tests/unit/test_samurai_under_meson_runs_outside_the_pool.py",  #    5.3s
     # `UX-1822`: 22 cells, 15 pools stopped, 2 harness stops, a hidepid sandbox. 1.64 / 1.68 / 1.65s single-process.
     "tests/unit/test_a_holder_killed_after_the_stop_audit_never_reads_balanced.py",  #    1.7s
+    # `UX-2212`: the launcher's refusals over 29 hashed sources. 2.31 / 2.29s single-process.
+    "tests/unit/test_the_bst_patch_refuses_moved_code.py",  #    2.3s
+    # `UX-2213`: the scheduler walk under the jobserver harness. 4.91 / 5.09s single-process.
+    "tests/unit/test_the_patched_scheduler_holds_one_token_per_job.py",  #    5.0s
 )

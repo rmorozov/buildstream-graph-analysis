@@ -106,6 +106,7 @@ from .bst_run_wrapped import (
     NO_BST_BUILD_EXIT,
     SHIM_INHIBIT_ENV,
     WRAPPER_JOBSERVER_REFUSAL,
+    Launched,
     NoBstBuild,
     _bst_global_options,
     is_bst_command,
@@ -119,12 +120,14 @@ from .jobserver import (
     JOBSERVER_POOL_INTERVAL_S,
     JOBSERVER_SERIES_CAP,
     SPARE_FDS,
+    BstPatchRefused,
     Pool,
     PoolSpec,
     PoolStopped,
     admission_wait_by_element,
     bind_cpu_sampler,
     bind_pid_to_element_reader,
+    bst_patch_preflight,
     cached_log_ranking,
     capped_width,
     fit_proxies_under_fd_limit,
@@ -2299,6 +2302,24 @@ def admission_enabled() -> bool:
     return os.environ.get("BGA_ADMISSION") == "1"
 
 
+def bst_patch_refusal(switch, jobserver, pool, plan, cmd) -> Optional[str]:
+    """UX-2212: the line refusing `--bst-patch jobserver` for a capture it cannot serve, else `None`."""
+    if not switch:
+        return None
+    why = None
+    if not jobserver:
+        why = "needs --jobserver auto|N, which is off"
+    elif pool == "fixed":
+        why = "needs the dynamic pool: --jobserver-pool fixed has no audit to bring a dead bst's tokens home"
+    elif not is_bst_command(cmd):
+        why = "needs `bst` itself after --, not a wrapper command"
+    elif plan:
+        why = "does not run with --plan: its Broker moves the vault into proxies every 0.1 s"
+    elif admission_enabled():
+        why = "does not run with BGA_ADMISSION=1"
+    return f"bga: --bst-patch: {why}; nothing was captured" if why else None
+
+
 def probe_jobserver_wrapper_policy(tools: tuple[str, ...] = JOBSERVER_WRAPPED_TOOLS) -> list[dict]:
     """UX-846: one row per wrapped tool name, `{tool, version, policy}`.
 
@@ -3629,6 +3650,12 @@ def run_traced_build(
                     else:
                         env[name] = value
                 jobserver_fifo = pool.env()["BST_TRACE_JOBSERVER"]
+                # UX-2212: what bst_patch.py reads in bst's own interpreter, never inherited
+                env.pop("BGA_BST_PATCH", None)
+                env.pop("BGA_BST_PATCH_LEDGER", None)
+                if isinstance(cmd, Launched):
+                    env["BGA_BST_PATCH"] = "jobserver"
+                    env["BGA_BST_PATCH_LEDGER"] = captured_jobserver_ledger
                 try:
                     with sampler, cpu_sampler, progress.timed_build():
                         if not is_bst_command(cmd):
@@ -3642,6 +3669,7 @@ def run_traced_build(
                         else:
                             # UX-157: same own-group treatment as the wrapped
                             # path, so an interrupt here cannot orphan the build.
+                            cmd = getattr(cmd, "launch", cmd)  # UX-2212: the patched launch, last use of cmd
                             proc = subprocess.Popen(cmd, cwd=project_dir, env=env, start_new_session=True)
                             try:
                                 returncode = proc.wait()
@@ -12004,7 +12032,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=HELP, formatter_class=_CompactRawHelp)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    run_parser = subparsers.add_parser("run", help="Run a real bst command under the tracer and report on it")
+    # UX-2211: `bga.cli` reads `--bst-patch` as a token, so an abbreviation must be refused, not half-read.
+    run_parser = subparsers.add_parser(
+        "run", help="Run a real bst command under the tracer and report on it", allow_abbrev=False
+    )
     run_parser.add_argument("project_dir", help="cwd for the wrapped command (the BuildStream project directory)")
     run_parser.add_argument("output", help="Path to write the JSON report to")
     run_parser.add_argument("--raw-log", help="Keep the raw trace log at PATH.")
@@ -12133,6 +12164,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         "a per-element proxy replaces the shared FIFO, granted by "
         "least slack first. Off (no proxies) without it.",
     )
+    run_parser.add_argument(
+        "--bst-patch",
+        choices=("jobserver",),
+        default=None,
+        help=argparse.SUPPRESS,  # UX-2212: help is at its cap; docs/guides/jobserver.md has it
+    )
     run_parser.add_argument("--json", action="store_true", help="Print the report as JSON to stdout too")
     run_parser.add_argument("cmd", nargs=argparse.REMAINDER, help="The bst command to run, e.g. -- bst build core.bst")
 
@@ -12230,6 +12267,15 @@ def main(argv: Optional[list[str]] = None) -> int:
                 "options must come before the positional arguments, e.g. "
                 "`run --wrapped-log PATH PROJECT_DIR OUTPUT -- bst build target.bst`"
             )
+        patch_refusal = bst_patch_refusal(args.bst_patch, args.jobserver, args.jobserver_pool, args.plan, cmd)
+        if args.bst_patch and patch_refusal is None:
+            try:
+                cmd = Launched(cmd, bst_patch_preflight(cmd, dict(os.environ), args.project_dir))
+            except BstPatchRefused as refused:
+                patch_refusal = str(refused)
+        if patch_refusal:
+            print(patch_refusal, file=sys.stderr)
+            return NO_BST_BUILD_EXIT
         if args.jobserver and not is_bst_command(cmd):
             # UX-1322: the jobserver reads the target before the build, and a wrapper's is not known yet.
             print(WRAPPER_JOBSERVER_REFUSAL, file=sys.stderr)
@@ -12294,8 +12340,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         jobserver_mode = os.environ.get("BGA_JOBSERVER_MODE") or "off"
         seed_typed = os.environ.get("BGA_JOBSERVER_SEED_TYPED") == "1"
         seed_args = (jobserver_mode, bool(args.plan), seed_typed)
-        uncapped_seed = opening_seed(jobserver_seed, project_max_jobs, *seed_args)
-        capped_jobs = capped_width(project_max_jobs, opening_share())
+        # UX-2211: the patched pool is the builders' too, so it opens by the ceiling, not one element's max-jobs.
+        seed_width = args.jobserver if args.bst_patch else project_max_jobs
+        uncapped_seed = opening_seed(jobserver_seed, seed_width, *seed_args)
+        capped_jobs = capped_width(seed_width, opening_share())
         jobserver_seed = opening_seed(jobserver_seed, capped_jobs, *seed_args)
         jobserver_seed_bound = None
         if jobserver_mode == "auto" and args.jobserver:

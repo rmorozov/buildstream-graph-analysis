@@ -5,7 +5,7 @@ brief: three rows moved, each already carrying its Outcome (UX-2210 got a short 
 `dev_close_task.py --move --note-file`.
 
 ```text
-closed        UX-2210 (design: Decision v2.1), UX-2212 (--bst-patch launcher), UX-2213 (patched scheduler hook)
+closed        UX-2210 (design: Decision v2.1), UX-2212 (--bst-patch launcher), UX-2213 (patched scheduler hook), UX-2224 (the small-file picker skips a bst-gated file)
 open          UX-2211 (the patched seed landed, merge d6e50eb8f; the unpatched half, admission from the vault, remains),
               UX-2217 (the guide's owner recipe landed in 8070739c5; its Required Fix's remainder stays open)
 filed         UX-2220, UX-2221, UX-2222, UX-2223 (the merged-head breaker's two Mediums and two Lows, in aa6a347f4)

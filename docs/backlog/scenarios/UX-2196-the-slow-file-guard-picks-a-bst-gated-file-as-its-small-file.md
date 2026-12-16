@@ -40,5 +40,6 @@ With a `bst` on PATH that sleeps 2 s, `test_a_slow_file_says_which_file.py` pass
 |---|---|---|
 | drop the `which("bst")` skip, slow `bst` on PATH | `test_the_same_report_confirmed_clears_it` | 1 failed |
 
-**Superseded at the catch-up (round 223, 2026-12-16).** The same fix landed first on main as `UX-2224` (#423,
-`d9ba9e827`); this row's diff to `test_a_slow_file_says_which_file.py` was dropped for main's at the merge.
+**Superseded at the catch-up (2026-12-16; this round, 222 when it closed, is 223 since).** The same fix landed first
+on main as `UX-2224` (#423, `d9ba9e827`); this row's diff to `test_a_slow_file_says_which_file.py` was dropped for
+main's at the merge.

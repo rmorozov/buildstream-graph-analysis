@@ -3255,13 +3255,21 @@ def run_traced_build(
         os.makedirs(shim_dir)
         os.makedirs(bind_dir)
 
+        prebuilt_hook = native_prebuilt.find("hook.so")
         print(
-            "Using the wheel's prebuilt trace hook..."
-            if native_prebuilt.find("hook.so")
+            f"Using the wheel's prebuilt trace hook ({prebuilt_hook})..."
+            if prebuilt_hook
             else "Compiling the trace hook...",
             file=sys.stderr,
         )
-        compile_hook(bind_dir)  # writes bind_dir/hook.so directly - no extra copy step
+        staged_hook = compile_hook(bind_dir)  # writes bind_dir/hook.so directly - no extra copy step
+        hook_glibc = native_prebuilt.needs_glibc(staged_hook) if staged_hook and os.path.isfile(staged_hook) else None
+        if hook_glibc:  # UX-2225: the sandbox's libc loads it, so say the floor before the first sandbox fails on it
+            print(
+                f"The compiled hook needs glibc >= {hook_glibc} inside the build's sandbox; an older runtime fails "
+                f"every sandbox with `GLIBC_{hook_glibc}' not found - set CC to a compiler whose sysroot is no newer",
+                file=sys.stderr,
+            )
         # UX-106: opt-in until `UX-108` measures the overhead. The hook
         # stays either way - it is the only source of opened paths and of
         # child-rusage enrichment, so the spine complements it rather
@@ -3284,7 +3292,7 @@ def run_traced_build(
         env["BST_TRACE_REAL_BWRAP"] = real_bwrap
         env["BST_TRACE_BIND_SRC"] = bind_dir
         env["BST_TRACE_BIND_DST"] = "/tmp/.bst-native-trace"
-        neutral = native_prebuilt.find("hook.so") is not None  # UX-2018: only a neutral stamp is ever found
+        neutral = prebuilt_hook is not None  # UX-2018: only a neutral stamp is ever found
         env["BST_TRACE_PRELOAD_SO"] = native_prebuilt.preload("/tmp/.bst-native-trace/hook.so", neutral)
         env["BST_TRACE_LOG_DST"] = "/tmp/.bst-native-trace/trace.log"
         if spine_policy:

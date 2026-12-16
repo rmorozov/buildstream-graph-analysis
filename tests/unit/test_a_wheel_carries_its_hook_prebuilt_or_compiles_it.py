@@ -187,7 +187,8 @@ class TestBothWheelKindsBuild:
 
     def test_the_prebuilt_wheel_is_tagged_for_this_machine_and_no_python_abi(self, wheels):
         # UX-1521: manylinux_2_<minor> from the hook's glibc, `linux_<arch>` only when it names none.
-        pattern = rf"-py3-none-(manylinux_2_\d+|linux)_{os.uname().machine}\.whl"
+        arch = os.uname().machine  # UX-2225: plus musllinux once the preloads name no __isoc23_*
+        pattern = rf"-py3-none-(manylinux_2_\d+_{arch}(\.musllinux_1_1_{arch})?|linux_{arch})\.whl"
         assert re.search(pattern, wheels[0].name), wheels[0].name
 
     def test_the_prebuilt_wheel_carries_its_binaries_and_their_stamp(self, wheels):

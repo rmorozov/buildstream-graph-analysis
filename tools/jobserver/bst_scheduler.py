@@ -1,0 +1,341 @@
+"""UX-2213: under `--bst-patch jobserver`, a BuildQueue builder past bst's first holds one vault token.
+
+`install(vault_fd, ledger, audited)` wraps `BuildQueue.__init__` so each build queue's `_resources` is a
+`TokenResources` over the scheduler's stock `Resources`: a reservation past bst's one floating implicit slot
+spends a token it already holds, else reads one vault byte non-blocking, else arms `loop.add_reader` and refuses
+(a failed read refuses unarmed: `running` is at least 1 there, so a build's end harvests again).
+A release keeps its token for the same iteration's harvest; `settle`, queued by `call_soon` behind that harvest,
+writes the excess home; a release that leaves no build running settles at once. `release` and `settle` never raise: an error is one line through `say`. Rows are
+`acquire` / `release`, tool `bst-scheduler`, keyed `(pid, "", "", start)`, framed as every ledger writer's.
+`selftest()` is check mode's: install on a stub queue, then rows on a scratch ledger over a private FIFO.
+
+Stdlib only, Python 3.10: bst's own interpreter loads this file by path (`bst_patch.py`). The module body is
+imports and definitions.
+"""
+
+import contextlib
+import errno
+import fcntl
+import importlib
+import json
+import os
+import stat
+import sys
+import tempfile
+import termios
+import threading
+import time
+
+TOOL = "bst-scheduler"
+ACQUIRES = ".acquires"
+
+
+def say(text):
+    """One stderr line; never raises (bga gone leaves stderr a closed pipe: EPIPE)."""
+    with contextlib.suppress(Exception):  # the one line must not become the error it reports
+        sys.stderr.write(f"bga: bst-scheduler: {text}\n")
+        sys.stderr.flush()
+
+
+def _regular(path, flags):
+    fd = os.open(path, flags | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(errno.EINVAL, "not a regular file", path)
+    return fd
+
+
+def _append_row(path, row):
+    r"""`\n{row}\n` in one write; landed iff it got through its `}`."""
+    if not path:
+        return False
+    data = b"\n" + json.dumps(row, separators=(",", ":")).encode("utf-8") + b"\n"
+    try:
+        with open(path, "ab", buffering=0, opener=_regular) as handle:
+            written = handle.write(data) or 0
+    except OSError:
+        return False
+    return written >= len(data) - 1
+
+
+def _count_acquire(path):
+    """`<ledger>.acquires`' byte after a landed acquire; refused, the count reads low."""
+    try:
+        with open(path + ACQUIRES, "ab", buffering=0, opener=_regular) as handle:
+            handle.write(b".")
+    except OSError:
+        pass
+
+
+def _boottime_ticks():
+    """This process's time-namespace boottime offset in ticks; 0 without timens, None unreadable."""
+    try:
+        with open("/proc/self/timens_offsets", encoding="utf-8") as handle:
+            for line in handle:
+                name, seconds, nanoseconds = line.split()
+                if name == "boottime":
+                    tick = 10**9 // os.sysconf("SC_CLK_TCK")
+                    return (
+                        None if int(nanoseconds) % tick else int(seconds) * (10**9 // tick) + int(nanoseconds) // tick
+                    )
+    except FileNotFoundError:
+        return 0
+    except (OSError, ValueError):
+        return None
+    return 0
+
+
+def start_time():
+    """`/proc/self/stat`'s starttime on the initial time namespace's clock; None unreadable."""
+    try:
+        with open("/proc/self/stat", encoding="utf-8", errors="replace") as handle:
+            start = int(handle.read().rpartition(")")[2].split()[19])
+    except (OSError, IndexError, ValueError):
+        return None
+    offset = _boottime_ticks()
+    return None if offset is None else start - offset
+
+
+def _put(fd, n):
+    """The module's one token write."""
+    return os.write(fd, b"+" * n)
+
+
+def _readable(fd):
+    buf = bytearray(4)
+    fcntl.ioctl(fd, termios.FIONREAD, buf, True)
+    return int.from_bytes(buf, sys.byteorder)
+
+
+class Vault:
+    """The vault's fd, fstat'd once, and the books its tokens go to: the ledger, whether an audit refunds a refused
+    release, and the holder `(pid, start)` its rows name."""
+
+    def __init__(self, fd, ledger=None, audited=False, identity=None):
+        self.fd, self.ledger, self.audited = fd, ledger, audited
+        self.pid, self.start = identity if identity is not None else (os.getpid(), start_time())
+        info = os.fstat(fd)
+        self.fifo = f"{info.st_dev}:{info.st_ino}"
+
+
+class TokenResources:
+    """A BuildQueue's `Resources`: the stock counter first, then one vault token per build past the first."""
+
+    def __init__(self, stock, scheduler, vault):
+        self._stock, self._scheduler, self.fd = stock, scheduler, vault.fd
+        self.ledger, self.audited, self.pid, self.start, self.fifo = (
+            vault.ledger,
+            vault.audited,
+            vault.pid,
+            vault.start,
+            vault.fifo,
+        )
+        self.running = 0  # this queue's builds in flight
+        self.held = 0  # tokens read and not home; spendable
+        self.booked = 0  # of `held`, those whose acquire row landed
+        self.kept = 0  # booked tokens whose release row was refused: the audit's (token.c's rule)
+        self._armed = None  # the loop whose reader is ours
+        self._ticket, self._pending, self._deferred = 0, False, False
+        self._thread = threading.get_ident()
+
+    def _need(self):
+        return max(self.running - 1, 0)
+
+    def _row(self, row):
+        row.update(tool=TOOL, pid=self.pid, tokens=1, t=time.time(), inv="", pidns="", fifo=self.fifo, element="")
+        if self.start is not None:
+            row["start"] = self.start
+        return _append_row(self.ledger, row)
+
+    def _on_loop(self, what):
+        if threading.get_ident() == self._thread:
+            return True
+        say(f"{what} called off bst's loop thread; no token moved")
+        return False
+
+    def reserve(self, resources, exclusive=None, *, peek=False):
+        if not self._stock.reserve(resources, exclusive, peek=peek):
+            return False
+        if peek:
+            return self.running == 0 or self.held > self._need() or _readable(self.fd) > 0
+        if not self._on_loop("reserve"):
+            return True
+        if self.running == 0:  # bst's own implicit slot
+            self.running = 1
+            return True
+        if self.held > self._need():  # a token a release kept for this harvest
+            self.running += 1
+            return True
+        try:
+            data = os.read(self.fd, 1)
+        except BlockingIOError:
+            data = None
+        except OSError as error:  # a raise here loses what this harvest popped, and bst hangs with none running
+            self._stock.release(resources)
+            say(f"reserve: the vault read failed ({error}); one build fewer until the next harvest")
+            return False
+        if not data:
+            self._stock.release(resources)
+            self._arm()
+            return False
+        self.held += 1
+        if self._row({"event": "acquire"}):
+            self.booked += 1
+            _count_acquire(self.ledger)
+        self.running += 1
+        return True
+
+    def release(self, resources):
+        try:
+            self._stock.release(resources)
+        except Exception as error:  # a raise here skips job_completed and bst hangs
+            say(f"release: {type(error).__name__}: {error}")
+        try:
+            if not self._on_loop("release"):
+                return
+            self.running = max(self.running - 1, 0)
+            if self.running == 0:
+                self.settle()
+            elif not self._pending:
+                self._queue(deferred=False)
+        except Exception as error:
+            say(f"release: {type(error).__name__}: {error}")
+
+    def _queue(self, deferred):
+        self._ticket += 1
+        self._pending, self._deferred = True, deferred
+        self._scheduler.loop.call_soon(self.settle, self._ticket)
+
+    def settle(self, ticket=None):
+        """Every token past `max(running - 1, 0)` home; queued (`ticket`), once more behind a pending harvest. Called
+        directly (a release to no build running) it never defers: the loop's last batch would drop it. Never raises."""
+        try:
+            if ticket is not None:
+                if ticket != self._ticket:
+                    return  # superseded by a later queueing
+                self._pending = False
+                if self._scheduler._sched_handle is not None and not self._deferred:
+                    self._queue(deferred=True)
+                    return
+            self._deferred = False
+            while self.held > self._need():
+                self._home_one()
+        except Exception as error:
+            say(f"settle: {type(error).__name__}: {error}")
+
+    def _home_one(self):
+        if self.held > self.booked:  # its acquire was refused: no row to close
+            self.held -= 1
+            self._put_token()
+        elif self._row({"event": "release"}) or not self.audited:
+            self.held, self.booked = self.held - 1, self.booked - 1
+            self._put_token()
+        else:  # a refused release row under an audit: the token waits for it
+            self.held, self.booked, self.kept = self.held - 1, self.booked - 1, self.kept + 1
+
+    def _put_token(self):
+        try:
+            _put(self.fd, 1)
+        except OSError as error:  # a failed write is a lost token, never retried into a mint
+            say(f"one token lost: {error}")
+
+    def _arm(self):
+        loop = self._scheduler.loop
+        if self._armed is not loop:
+            loop.add_reader(self.fd, self._woken)
+            self._armed = loop
+
+    def _woken(self):
+        loop, self._armed = self._armed, None
+        if loop is not None:
+            loop.remove_reader(self.fd)
+        self._scheduler._sched()
+
+
+def wrap(build_queue, base, vault):
+    """`build_queue.__init__` runs `base.__init__`, then puts a `TokenResources` over the stock resources."""
+
+    def __init__(self, scheduler, *args, **kwargs):
+        base.__init__(self, scheduler, *args, **kwargs)
+        self._resources = TokenResources(self._resources, scheduler, vault)
+
+    build_queue.__init__ = __init__
+
+
+def install(vault_fd, ledger, audited):
+    """Wrap BuildStream's own BuildQueue over the vault `vault_fd`."""
+    build = importlib.import_module("buildstream._scheduler.queues.buildqueue")  # bst's own, loaded already
+    base = importlib.import_module("buildstream._scheduler.queues.queue")
+    wrap(build.BuildQueue, base.Queue, Vault(vault_fd, ledger, audited))
+
+
+class _Stock:
+    def __init__(self, builders):
+        self.used, self.builders = 0, builders
+
+    def reserve(self, resources, exclusive=None, *, peek=False):
+        if self.used >= self.builders:
+            return False
+        self.used += 0 if peek else 1
+        return True
+
+    def release(self, resources):
+        self.used -= 1
+
+
+class _Scheduler:
+    def __init__(self):
+        self.resources, self.loop, self._sched_handle = _Stock(3), _Loop(), None
+
+
+class _Loop:
+    def __init__(self):
+        self.soon, self.readers = [], {}
+
+    def call_soon(self, callback, *args):
+        self.soon.append((callback, args))
+
+    def add_reader(self, fd, callback):
+        self.readers[fd] = callback
+
+    def remove_reader(self, fd):
+        self.readers.pop(fd, None)
+
+
+def selftest():
+    """Install on a stub queue, then reserve x3, release x3 and settle on a private FIFO of 2 tokens."""
+
+    class Base:
+        def __init__(self, scheduler):
+            self._resources = scheduler.resources
+
+    class Stub(Base):
+        pass
+
+    with tempfile.TemporaryDirectory(prefix="bga-bst-selftest-") as scratch:
+        ledger, fifo = os.path.join(scratch, "ledger.jsonl"), os.path.join(scratch, "vault")
+        os.mkfifo(fifo)
+        fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            _put(fd, 2)
+            scheduler = _Scheduler()
+            wrap(Stub, Base, Vault(fd, ledger))
+            tokens = Stub(scheduler)._resources
+            took = [tokens.reserve([2, 0]) for _ in range(3)]
+            tokens.ledger = scratch  # a directory: the next row is refused, the token goes home bare
+            tokens.release([2, 0])
+            for callback, args in scheduler.loop.soon:
+                callback(*args)
+            tokens.ledger = ledger
+            tokens.release([2, 0])
+            tokens.release([2, 0])
+            with open(ledger, "rb") as handle:
+                rows = [json.loads(line) for line in handle if line.strip()]
+            got = (took, [row["event"] for row in rows], os.path.getsize(ledger + ACQUIRES), _readable(fd))
+            want = ([True, True, True], ["acquire", "acquire", "release"], 2, 2)
+            if got != want or tokens.held or rows[0].get("start") != start_time() or rows[0]["tool"] != TOOL:
+                raise RuntimeError(f"selftest read {got}, held {tokens.held}; wanted {want}, held 0")
+            if "__init__" not in Stub.__dict__:
+                raise RuntimeError("selftest: the stub queue was not wrapped")
+        finally:
+            os.close(fd)

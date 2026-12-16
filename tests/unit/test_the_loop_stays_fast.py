@@ -211,7 +211,8 @@ class TestTheSelectorStillSelects:
     # `UX-2015` adds one file naming `bga.cli` (max 236).
     # `UX-2182` grows the census to 40 (its guard globs `.github/workflows/`): median 47, p90 78, max 237.
     # `UX-2187`, `UX-2189` add two files naming `bga.cli` (max 239 over 1107).
-    CEILING = {"median": 47, "p90": 78, "max": 239}
+    # `UX-2211` adds one file naming `bga.cli` (max 240 over 1110).
+    CEILING = {"median": 47, "p90": 78, "max": 240}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

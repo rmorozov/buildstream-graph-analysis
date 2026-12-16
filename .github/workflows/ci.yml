@@ -1379,6 +1379,40 @@ jobs:
         working-directory: tests/fixtures/bst_show_project
         run: bst build manual.bst
 
+  bst-patch:
+    # UX-2212: the runtime patch's check on BuildStream's own interpreter. bga needs 3.11 and bst runs the
+    # patch on whatever its console script names, so this job is a 3.10 venv per pip release: the floor
+    # (2.8.0) and the pin. `bst_patch.py` is stdlib only, loaded here by path, so bga is not installed.
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.docs_only != 'true'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      - name: Check mode through each venv's bin/bst
+        run: |
+          set -euo pipefail
+          for version in 2.8.0 "${BST_VERSION}"; do
+            python -m venv "${RUNNER_TEMP}/bst-${version}"
+            "${RUNNER_TEMP}/bst-${version}/bin/pip" install --quiet "buildstream==${version}"
+            argv=$(PATH="${RUNNER_TEMP}/bst-${version}/bin:${PATH}" python - <<'PY'
+          import importlib.util, shlex
+          spec = importlib.util.spec_from_file_location("bst_patch", "tools/jobserver/bst_patch.py")
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          print(shlex.join(module.launch(["bst"])))
+          PY
+            )
+            BGA_BST_PATCH=check ${argv} 2> "check-${version}.txt" || { cat "check-${version}.txt"; exit 1; }
+            cat "check-${version}.txt"
+            grep -q "check passed on BuildStream ${version}; 29 hooked sources matched" "check-${version}.txt"
+          done
+
   bst-tests:
     # UX-84: the bst-gated tier, actually gated.
     #
@@ -2115,6 +2149,24 @@ jobs:
             "$PROJ" "$OUT/plane2-off.json" -- bst --option giant_lines 1800 build all.bst
           python3 examples/check_shape_property.py two-giants "$OUT/plane2-off.json" \
             "$OUT/run-off/trace.json" giant-a.bst giant-b.bst | tee "$OUT/property.txt"
+
+      - name: Build + capture 13-mixed-graph through the patch (UX-2213)
+        # `--bst-patch jobserver` on the pinned bst: builders past the first take vault tokens, and the books close.
+        run: |
+          set -euo pipefail
+          PROJ=examples/13-mixed-graph
+          OUT=artifacts/13-mixed-graph-patched
+          mkdir -p "$OUT"
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          bga capture run --run-dir "$OUT/run" --jobserver auto --bst-patch jobserver \
+            "$PROJ" "$OUT/plane2.json" -- bst --builders 4 --option giant_lines 1800 build all.bst \
+            2>&1 | tee "$OUT/capture.txt"
+          grep -q "bst-patch: jobserver live on BuildStream ${BST_VERSION}" "$OUT/capture.txt"
+          LEDGER="$OUT/plane2.json.jobserver_ledger.jsonl"
+          grep -q '"event":"acquire","tool":"bst-scheduler"' "$LEDGER"  # a builder past the first held a token
+          echo "bst-scheduler acquire rows: $(grep -c '"event":"acquire","tool":"bst-scheduler"' "$LEDGER")"
+          grep '"event":"final"' "$LEDGER" | tail -1 | tee "$OUT/final.txt"
+          grep -q '"balanced":true' "$OUT/final.txt"
 
       - name: Build + capture 15-wide-chain (UX-1132)
         # A chain of wide elements: each link must build wider than one job.

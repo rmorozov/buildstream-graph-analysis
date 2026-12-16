@@ -245,7 +245,7 @@ not be read whole (`UX-1641`).
 | key | what, in which unit | empty means |
 |---|---|---|
 | `jobserver` | the pool's width in tokens | `null`: the mode was off |
-| `jobserver_seed` | the tokens the pool opened with | `null`: the mode was off |
+| `jobserver_seed` | the tokens the pool opened with; under `--bst-patch` `max(0, capped_width(ceiling, share) - 1)`, whatever `--builders` says | `null`: the mode was off |
 | `jobserver_seed_bound` | what bounded the seed: `max_jobs`, `cores`, `typed` or `cgroup` | `null`: the mode was not `auto` |
 | `jobserver_auth` | the `--jobserver-auth` style handed to `make` | `null`: the mode was off |
 | `jobserver_pool` | the controller's block: mode, ceiling, seed, moves, `decisions`, `conservation`, `leaks_by_cause`, `token_seconds` ([cli.md](cli.md)) | `null`: the mode was off |
@@ -267,6 +267,43 @@ not be read whole (`UX-1641`).
 
 Which tool held tokens longest is `jobserver_holds.by_tool`; who waited for
 one is `jobserver_waits`. Neither is on the page yet.
+
+## BuildStream's builders, through the patch
+
+`bga capture run --jobserver auto --bst-patch jobserver ... -- bst ...` (and `bga snapshot --bst-patch jobserver`)
+starts `bst` in the interpreter its own console script names, through `tools/jobserver/bst_patch.py`. Nothing on
+disk changes: not the wheel, not the project, not a cache key. `--bst-patch` is off by default and stock `bst`
+runs without it, as does every `bst show` and `bst artifact log` that `bga` itself runs.
+
+| What | Reading |
+|---|---|
+| Versions | the 29 hashes were read on pip 2.8.0 (Python 3.10), 2.8.1 (3.12) and 2.8.2 (3.10, 3.11, 3.12, 3.13): one digest per object on all six; other pairs are not measured |
+| A moved source | `bga: bst-patch: refused: <function> moved on BuildStream <version>; nothing patched`, exit 2, before any setattr; a newer release whose 29 sources match runs patched |
+| The check | a first run of the same launcher with `BGA_BST_PATCH=check` (30 s), before the pool opens: hashes, loads `bst_scheduler.py`, runs its selftest |
+| Live | one stderr line: `bga: bst-patch: jobserver live on BuildStream <version>; ...; 29 hooked sources matched` |
+| `bst` it refuses | a shell or nix wrapper, an ELF, a shebang with arguments, a script without `from buildstream._frontend import cli`: name the venv's `bin/bst` after `--` |
+| Also refused | `--jobserver` off, `--jobserver-pool fixed`, `--plan`, `BGA_ADMISSION=1`, a wrapper command |
+
+`UX-2213`: each BuildQueue's builder past the one in flight holds a vault token (`tool` `bst-scheduler` rows in the
+ledger), handed to the next build when one ends; the protocol page's patched-scheduler row is the contract. CI runs
+the check on 2.8.0 and 2.8.2 under Python 3.10.
+
+### Trying it on your own project
+
+On one host, the same target, the same warm cache state for both runs (`N` = the host's cores):
+
+1. `bga capture run --jobserver off -- /venv/bin/bst --builders N build TARGET`: today's run.
+2. `bga capture run --jobserver auto --bst-patch jobserver -- /venv/bin/bst --builders N build TARGET`: the
+   patched one; stderr must carry the `jobserver live` line, or the run was stock.
+
+Read, in this order: the peak of concurrent compile jobs (off can reach `N x max-jobs`; patched holds at the
+ceiling), cores busy, `jobserver_pool.conservation` (balanced on a clean exit), then the wall. One pair is one
+reading, not a verdict: the wall moves with cache state, so compare walls only across repeated pairs.
+
+What the patch does not cover yet: a `kill -9` or crash of `bst` can leave its sandboxes building after the audit
+refunds (`UX-2220`); the controller cannot withdraw a token `bst` holds while elements are ready (`UX-2221`);
+remote execution takes local tokens and under-uses them; nested recc through casd runs outside the pool
+(`UX-2218`); nothing in the report marks a run as patched (`UX-2223`), so name the run directories.
 
 ## Before the first capture
 

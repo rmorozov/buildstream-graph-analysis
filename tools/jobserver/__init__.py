@@ -21,6 +21,8 @@ from ._io import (
 from ._jsonl import iter_jsonl_rows, regular_file
 from .admission import AdmissionBroker
 from .broker import Broker
+from .bst_patch import Refused as BstPatchRefused
+from .bst_patch import preflight as bst_patch_preflight
 from .cached_logs import cached_log_ranking, parse_cached_build_seconds, rank_admission, read_cached_build_log
 from .controller import CONTROLLER_CAUSES, JOBSERVER_POOL_INTERVAL_S, REVERSAL_TICKS, PoolController
 from .fdlimit import SPARE_FDS, fit_proxies_under_fd_limit, fit_target, subpool_fd
@@ -67,6 +69,7 @@ def bind_pid_to_element_reader(reader) -> None:
 __all__ = [
     "AdmissionBroker",
     "Broker",
+    "BstPatchRefused",
     "CONTROLLER_CAUSES",
     "JOBSERVER_POOL_INTERVAL_S",
     "JOBSERVER_SERIES_CAP",
@@ -79,6 +82,7 @@ __all__ = [
     "admission_wait_by_element",
     "bind_cpu_sampler",
     "bind_pid_to_element_reader",
+    "bst_patch_preflight",
     "cached_log_ranking",
     "capped_width",
     "close_jobserver",

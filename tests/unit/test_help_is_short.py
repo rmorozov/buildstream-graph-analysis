@@ -42,8 +42,8 @@ CAP = 67
 # `capture run` alone carries `bga`'s own epilog under the tracer's help:
 # its header, one line per translated flag, and `--jobserver`'s
 # `auto|N|off` wrap (`UX-1301`); +2 for `--recc-metrics`' usage wrap and
-# two-line choices help (`UX-1808`).
-CAPTURE_RUN_CAP = CAP + 8
+# two-line choices help (`UX-1808`); +1 for `--bst-patch`'s epilog line (`UX-2212`).
+CAPTURE_RUN_CAP = CAP + 9
 
 # The top level is a *list*: one line per command, and there are 23 of
 # them. Its length is the command count, not prose, so it gets its own

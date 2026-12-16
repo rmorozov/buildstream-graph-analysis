@@ -40,3 +40,4 @@ newest-row clause reds on the tree's `--bst-patch` until the 0.8.0 row records i
 |---|---|---|
 | drop `or new_flags` from `derive` | `test_a_new_flag_is_extending` | 1 failed |
 | drop `or gone_flags` from `derive` | `test_a_removed_flag_is_breaking` | 1 failed |
+| `_tree_state` reads no parser flags, on the 0.8.0 cut | `test_the_recorded_state_is_the_real_one_for_the_newest_release` | 1 failed |

@@ -39,6 +39,8 @@ derivation actually reads.
 
 | release | date | closed rows | kind |
 |---|---|---|---|
+| [0.8.0](#080--buildstreams-own-builders-under-the-jobserver-2026-12-16) | 2026-12-16 | 1622 | extending |
+| [0.7.2](#072--junctioned-targets-keep-their-project-2026-12-15) | 2026-12-15 | 1615 | patch |
 | [0.7.1](#071--the-311-floor-green-again-and-the-jobserver-batch-2026-12-14) | 2026-12-14 | 1610 | patch |
 | [0.7.0](#070--a-jobserver-ready-for-a-pilot-and-recc-and-dtlto-read-2026-12-07) | 2026-12-07 | 1567 | breaking |
 | [0.6.3](#063--a-stale-analysis-says-so-and-ubuntu-2604-2026-11-27) | 2026-11-27 | 1333 | patch |
@@ -66,6 +68,115 @@ round 86 first "corrected" that to *a lineage `main` cannot reach*.
 Both are wrong: `pyproject.toml` enters this history at `4ace856`
 (2026-08-13) and `0.2.0` is an ordinary release. The wrong correction
 was read off a shallow clone — `UX-633`, and `UX-637` for the cause.
+
+## 0.8.0 — BuildStream's own builders under the jobserver (2026-12-16)
+
+0.7.2 plus the BuildStream runtime patch (PR #423). `bga capture run --jobserver auto --bst-patch jobserver -- bst ...`
+(and `bga snapshot --bst-patch jobserver`) starts pip BuildStream through `tools/jobserver/bst_patch.py`, which changes
+nothing on disk: each BuildQueue builder past the one in flight holds a vault token, handed to the next build when one
+ends (`UX-2213`), and the pool opens at `cores - 1` whatever `--builders` says (`UX-2211`'s seed slice). The launcher
+refuses any BuildStream whose 29 hooked sources do not match the hashes read on 2.8.0-2.8.2, and any wrapper, before it
+patches anything (`UX-2212`); the design and its breaker passes are `UX-2210`. It is off by default; stock `bst` runs
+as before. Also: the release state now records flags, so a new flag reads `extending` (`UX-2197`).
+
+**The patch is an experiment, not a default.** Admission from the one vault (`UX-2211`'s other half), the sandbox pool
+(`UX-2214`), the token held around the sandbox run only (`UX-2215`) and the reading against `off` and today's `auto`
+(`UX-2216`) are open; no saving is measured yet.
+
+**Contract delta:** no contract bumped and no command added — the twenty-nine contracts and the command surface are
+`0.7.2`'s; one flag added, `capture run --bst-patch` (hidden on `snapshot`), which makes the row `extending`.
+`run_instance.jobserver.seed` reads `cores - 1` under `--bst-patch`.
+
+**Upgrade note:** none from 0.7.2; without `--bst-patch` nothing changes.
+
+**Carried findings.** Review 52 (closed-row marker 1620) filed nothing new. Walk seed 11 filed three: the guide's
+patched-run recipe omits `PROJECT_DIR OUTPUT` and its refusal blames the wrapper (`UX-2199`), a shell wrapper named
+`bst` refused for the wrong reason (`UX-2200`), and `snapshot --bst-patch` wanting `bst` on PATH (`UX-2201`). Still open
+from earlier walks: `UX-1998`..`UX-2001` and `UX-2193`.
+
+```text state
+contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
+commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
+flags: --version analyze/--allow-partial-cold analyze/--capacity analyze/--cold analyze/--diagnostics analyze/--explain analyze/--format analyze/--full-path analyze/--full-sources analyze/--heuristic analyze/--history-dir analyze/--log-file analyze/--no-plane2 analyze/--output analyze/--plane2 analyze/--quiet analyze/--replay analyze/--verbose blast/--format blast/--no-cost blast/--output blast/--project blast/--target bundle/--anonymize bundle/--export bundle/--key-fingerprint bundle/--load bundle/--no-plane2 bundle/--output bundle/--resolve cache-trend/--format cache-trend/--output capture/run/--bst-patch capture/run/--jobserver-auth-override capture/run/--lto-cap capture/run/--wrapper-dir capture/run/--wrapper-dir-mode compare/--allow-cross-host compare/--allow-mismatch compare/--band-from-class compare/--band-k compare/--baseline-plane2 compare/--baseline-run compare/--blend compare/--bundles compare/--candidate-plane2 compare/--capacity compare/--fail-on-efficiency-regression compare/--fail-on-inefficient-additions compare/--fail-on-low-confidence compare/--fail-on-regression compare/--format compare/--log-file compare/--max-addition-stretch compare/--max-efficiency-drop compare/--min-efficiency compare/--native-report compare/--output compare/--quiet compare/--reanalyse compare/--regression-threshold compare/--require-efficiency-signal compare/--verbose correlate/--cache-logs correlate/--capacity correlate/--explain correlate/--format correlate/--full-path correlate/--full-sources correlate/--log-file correlate/--output correlate/--quiet correlate/--verbose diagnostics/--capacity diagnostics/--explain diagnostics/--format diagnostics/--full-path diagnostics/--full-sources diagnostics/--log-file diagnostics/--output diagnostics/--quiet diagnostics/--verbose floors/--allow-partial-cold floors/--capacity floors/--cold floors/--explain floors/--format floors/--full-path floors/--full-sources floors/--history-dir floors/--log-file floors/--output floors/--quiet floors/--verbose graph/--by-kind graph/--capacity graph/--explain graph/--format graph/--full-path graph/--full-sources graph/--log-file graph/--output graph/--quiet graph/--verbose jobserver/doctor/--helper junction-cost/--format junction-cost/--output replay/--capacity replay/--explain replay/--format replay/--full-path replay/--full-sources replay/--heuristic replay/--log-file replay/--output replay/--quiet replay/--replay replay/--verbose sweep/--calibration-dir sweep/--capacity sweep/--format sweep/--log-file sweep/--max-capacity sweep/--min-capacity sweep/--output sweep/--plane2 sweep/--quiet sweep/--resource sweep/--step sweep/--verbose utilisation/--capacity utilisation/--explain utilisation/--format utilisation/--full-path utilisation/--full-sources utilisation/--log-file utilisation/--output utilisation/--quiet utilisation/--verbose variant-cost/--format variant-cost/--output whatif/--drop-edge whatif/--element whatif/--format whatif/--output
+```
+
+### What landed
+
+<!-- generated: UX-252 1615→1622 -->
+7 scenarios closed (closed-row markers 1615 → 1622).
+
+**contracts**
+
+- [UX-2197](docs/backlog/scenarios/UX-2197-a-new-flag-derives-patch-because-the-release-state-records-no-flags.md) — [a new flag derives `patch`, because the release state records no flags](docs/backlog/scenarios/UX-2197-a-new-flag-derives-patch-because-the-release-state-records-no-flags.md)
+- [UX-2198](docs/backlog/scenarios/UX-2198-cut-release-0-8-0-extending.md) — [cut release 0.8.0, extending](docs/backlog/scenarios/UX-2198-cut-release-0-8-0-extending.md)
+
+**capture**
+
+- [UX-2210](docs/backlog/scenarios/UX-2210-the-buildstream-runtime-patch-lane-is-designed-before-it-is-built.md) — [the BuildStream runtime-patch lane is designed before it is built](docs/backlog/scenarios/UX-2210-the-buildstream-runtime-patch-lane-is-designed-before-it-is-built.md)
+- [UX-2212](docs/backlog/scenarios/UX-2212-a-bga-switch-runs-bst-through-a-patch-that-refuses-any-other-version.md) — [a bga switch runs bst through a runtime patch that refuses a BuildStream whose hooked code moved](docs/backlog/scenarios/UX-2212-a-bga-switch-runs-bst-through-a-patch-that-refuses-any-other-version.md)
+- [UX-2213](docs/backlog/scenarios/UX-2213-a-patched-scheduler-takes-a-builder-slot-as-a-vault-token.md) — [a patched scheduler takes a builder slot as a vault token, in its own queue order](docs/backlog/scenarios/UX-2213-a-patched-scheduler-takes-a-builder-slot-as-a-vault-token.md)
+
+**guards**
+
+- [UX-2196](docs/backlog/scenarios/UX-2196-the-slow-file-guard-picks-a-bst-gated-file-as-its-small-file.md) — [the slow-file guard picks a bst-gated file as its small file](docs/backlog/scenarios/UX-2196-the-slow-file-guard-picks-a-bst-gated-file-as-its-small-file.md)
+- [UX-2224](docs/backlog/scenarios/UX-2224-the-small-file-picker-skips-a-bst-gated-file.md) — [the small-file picker skips a bst-gated file](docs/backlog/scenarios/UX-2224-the-small-file-picker-skips-a-bst-gated-file.md)
+
+<!-- /generated -->
+
+## 0.7.2 — junctioned targets keep their project (2026-12-15)
+
+0.7.1 plus round 221's four rows, all about an element a junction ships. BuildStream names it by the path that reaches
+it, `junctions/platform.bst:pkgs/zlib.bst`, while its log's `Targets:` line prints the short `pkgs/zlib.bst`, and two
+projects can ship the same short name. `bga extract` now qualifies a junctioned target from the log's own `Pipeline`
+block and refuses a short name two projects ship until `--target` says which (`UX-2186`). The jobserver's decision,
+its annotation and its held tokens keep the element's project, so an annotation applies to its own project's element
+only (`UX-2187`). `blast` and `whatif` say when a top-level element has junctioned namesakes (`UX-2188`), and one
+Junctions section in `real-project.md` states what a junction changes per command (`UX-2189`).
+
+**The jobserver stays pilot-ready and off by default**, still waiting on the 16-core owner reading for its savings
+figure; `UX-2140` (a mixed graph 10.7% slower under `auto`) and `UX-2062` (a recipe that clears MAKEFLAGS runs past
+the pool) still ship open.
+
+**Contract delta:** none bumped — the twenty-nine contracts and the command surface are `0.7.1`'s, which makes the row
+`patch`; `blast/v2` and `whatif/v1` gain an optional `namesakes` key (permitted, not required, `UX-2188`).
+
+**Upgrade note:** none from 0.7.1. A jobserver annotation that named a junctioned element by its short name now
+applies only to the top project's element of that name (`UX-2187`).
+
+**Carried findings.** Review 51 (closed-row marker 1614) filed nothing new. Walk seed 10 filed one: `blast` and
+`whatif` exit 0 on an element they refuse, so a CI script cannot tell a typo from an answer (`UX-2193`). Walk seed 8's
+four still ship open: `UX-1998`, `UX-1999`, `UX-2000` and `UX-2001`.
+
+```text state
+digest: 3a5395ffeeeb
+contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
+commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
+flags: --version analyze/--allow-partial-cold analyze/--capacity analyze/--cold analyze/--diagnostics analyze/--explain analyze/--format analyze/--full-path analyze/--full-sources analyze/--heuristic analyze/--history-dir analyze/--log-file analyze/--no-plane2 analyze/--output analyze/--plane2 analyze/--quiet analyze/--replay analyze/--verbose blast/--format blast/--no-cost blast/--output blast/--project blast/--target bundle/--anonymize bundle/--export bundle/--key-fingerprint bundle/--load bundle/--no-plane2 bundle/--output bundle/--resolve cache-trend/--format cache-trend/--output capture/run/--jobserver-auth-override capture/run/--lto-cap capture/run/--wrapper-dir capture/run/--wrapper-dir-mode compare/--allow-cross-host compare/--allow-mismatch compare/--band-from-class compare/--band-k compare/--baseline-plane2 compare/--baseline-run compare/--blend compare/--bundles compare/--candidate-plane2 compare/--capacity compare/--fail-on-efficiency-regression compare/--fail-on-inefficient-additions compare/--fail-on-low-confidence compare/--fail-on-regression compare/--format compare/--log-file compare/--max-addition-stretch compare/--max-efficiency-drop compare/--min-efficiency compare/--native-report compare/--output compare/--quiet compare/--reanalyse compare/--regression-threshold compare/--require-efficiency-signal compare/--verbose correlate/--cache-logs correlate/--capacity correlate/--explain correlate/--format correlate/--full-path correlate/--full-sources correlate/--log-file correlate/--output correlate/--quiet correlate/--verbose diagnostics/--capacity diagnostics/--explain diagnostics/--format diagnostics/--full-path diagnostics/--full-sources diagnostics/--log-file diagnostics/--output diagnostics/--quiet diagnostics/--verbose floors/--allow-partial-cold floors/--capacity floors/--cold floors/--explain floors/--format floors/--full-path floors/--full-sources floors/--history-dir floors/--log-file floors/--output floors/--quiet floors/--verbose graph/--by-kind graph/--capacity graph/--explain graph/--format graph/--full-path graph/--full-sources graph/--log-file graph/--output graph/--quiet graph/--verbose jobserver/doctor/--helper junction-cost/--format junction-cost/--output replay/--capacity replay/--explain replay/--format replay/--full-path replay/--full-sources replay/--heuristic replay/--log-file replay/--output replay/--quiet replay/--replay replay/--verbose sweep/--calibration-dir sweep/--capacity sweep/--format sweep/--log-file sweep/--max-capacity sweep/--min-capacity sweep/--output sweep/--plane2 sweep/--quiet sweep/--resource sweep/--step sweep/--verbose utilisation/--capacity utilisation/--explain utilisation/--format utilisation/--full-path utilisation/--full-sources utilisation/--log-file utilisation/--output utilisation/--quiet utilisation/--verbose variant-cost/--format variant-cost/--output whatif/--drop-edge whatif/--element whatif/--format whatif/--output
+```
+
+### What landed
+
+<!-- generated: UX-252 1610→1615 -->
+5 scenarios closed (closed-row markers 1610 → 1615).
+
+**contracts**
+
+- [UX-2194](docs/backlog/scenarios/UX-2194-cut-release-0-7-2-patch.md) — [cut release 0.7.2, patch](docs/backlog/scenarios/UX-2194-cut-release-0-7-2-patch.md)
+
+**analysis**
+
+- [UX-2188](docs/backlog/scenarios/UX-2188-a-short-element-name-with-junctioned-namesakes-says-so.md) — [a short element name with junctioned namesakes says so](docs/backlog/scenarios/UX-2188-a-short-element-name-with-junctioned-namesakes-says-so.md)
+
+**capture**
+
+- [UX-2186](docs/backlog/scenarios/UX-2186-extract-qualifies-a-junctioned-target-from-the-logs-own-pipeline-block.md) — [`bga extract` qualifies a junctioned target from the log's own Pipeline block](docs/backlog/scenarios/UX-2186-extract-qualifies-a-junctioned-target-from-the-logs-own-pipeline-block.md)
+- [UX-2187](docs/backlog/scenarios/UX-2187-a-junctioned-elements-jobserver-decision-keeps-its-project.md) — [a junctioned element's jobserver decision and annotation keep its project](docs/backlog/scenarios/UX-2187-a-junctioned-elements-jobserver-decision-keeps-its-project.md)
+
+**docs**
+
+- [UX-2189](docs/backlog/scenarios/UX-2189-one-junctions-section-states-every-restriction.md) — [one Junctions section states every restriction a junction brings](docs/backlog/scenarios/UX-2189-one-junctions-section-states-every-restriction.md)
+
+<!-- /generated -->
 
 ## 0.7.1 — the 3.11 floor green again, and the jobserver batch (2026-12-14)
 
@@ -98,6 +209,7 @@ nothing; walk seed 8's four still ship open: the capacity Note beside a run-cont
 no timeline behind it (`UX-2000`), and `bga jobserver doctor` calling make 4.3's pipe pair a FIFO (`UX-2001`).
 
 ```text state
+digest: e2ed60915db6
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace compare correlate cross-check diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
 ```

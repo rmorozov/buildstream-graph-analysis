@@ -98,8 +98,12 @@ version and freezes the row below it with its digest (step 3).
    commit, with its filed findings closed or named below. If either
    does not hold, run it first — that is a different session (`§6a`).
 2. **Record the state.** The contract set is `bga.contracts.ids()`; the
-   command set is what `bga --help` lists. Both go in the release
-   section's fenced `state` block, which is what the derivation reads.
+   command set is what `bga --help` lists; the flag set is every long
+   option of `bga`'s own parser as `command/--flag`, plus
+   `capture/run/<flag>` for `CAPTURE_RUN_BGA_FLAGS` (`UX-2197`, from 0.7.2
+   on). All three go in the release section's fenced `state` block, which
+   is what the derivation reads; flags compare only between two rows that
+   both record them.
 3. **Freeze the row you are superseding.** The previous release's
    state block gains a `digest:` line as its first line, and stops
    being editable without the guard saying so (`UX-550`). Only the

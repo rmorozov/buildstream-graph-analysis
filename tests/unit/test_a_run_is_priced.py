@@ -383,6 +383,11 @@ DATE_MISMATCH_WAIVER["178"] = (
     "2026-12-01",
     "round 178's document states 2026-11-30, the round's work date; #358 squash-merged it on 2026-12-01",
 )
+DATE_MISMATCH_WAIVER["223"] = (
+    "2026-12-16",
+    "round 223's document states 2026-12-15; it was round-222.md until the 2026-12-16 catch-up onto #423 renamed it "
+    "inside a merge commit, which `--diff-filter=A` does not read",
+)
 
 
 #: `UX-772`'s verifier: a round whose document states no recognized

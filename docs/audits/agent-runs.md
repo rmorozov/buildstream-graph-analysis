@@ -1475,6 +1475,12 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 222 | web-fetch | haiku-5-5 | BuildStream issue 1968 read | 18k | 4 | 0.3 m | $0.00 | report: issue open, no linked PRs | - |
 | 222 | session | opus-5-5 | UX-2210..UX-2217 MVP round, close | 413k | 175 | 337.9 m | $11.51 | rows 2210, 2212, 2213 closed; 2211 note; 2217 open | - |
 | 222 | closer | haiku-5-5 | round 222 close | 103k | 52 | 6.3 m | $0.09 |  |  |
+| 223 | general-purpose | sonnet-5-5 | walk seed 10, driving half, 0.7.2 gate | 111k | 32 | 3.8 m | $0.42 | report; one new filing, judged by the session | no bst or bwrap, so fixtures stood in; the guides name no page driver |
+| 223 | researcher | sonnet-5-5 | review 51, markers 1600 -> 1614 | 71k | 40 | 5.0 m | $0.27 | one optional key the head must name, two register drifts | the brief's marker maps to no commit; review 50's commit was the base |
+| 223 | session | opus-5-5 | the 0.7.2 cut (UX-2194) | 250k | 60 | 35 m | $5.00 | round 223 closed; cut pushed with the tag clauses red | an estimate |
+| 223 | general-purpose | sonnet-5-5 | walk seed 11, driving half, 0.8.0 gate | 99k | 32 | 4.0 m | $0.37 | report; three new filings, judged by the session | no bwrap, so no patched build; BuildStream venvs reached the launcher |
+| 223 | researcher | sonnet-5-5 | review 52, markers 1614 -> 1620 | 93k | 32 | 5.2 m | $0.35 | one red guard, two register drifts | a merge-added document hides from --diff-filter=A |
+| 223 | session | opus-5-5 | the catch-up onto #423, UX-2197 and the 0.8.0 cut (UX-2198) | 300k | 70 | 60 m | $6.00 | round 223 closed; cut pushed with the tag clauses red | an estimate |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1487,7 +1493,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and fifty-three rows already say: a researcher that reads a document
+What the one thousand four hundred and fifty-nine rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

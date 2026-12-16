@@ -27,7 +27,7 @@ def _run_from(cwd: Path) -> str:
         text=True,
         timeout=30,
     )
-    assert proc.stdout.strip() == "bga 0.7.1", proc.stdout + proc.stderr
+    assert proc.stdout.strip() == "bga 0.8.0", proc.stdout + proc.stderr
     return proc.stderr
 
 

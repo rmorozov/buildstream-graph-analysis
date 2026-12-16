@@ -21,6 +21,8 @@ to instead of superseded:
 | [`walk-seed-7.md`](walk-seed-7.md) | the 0.6.3 release walk at `81f3512d` — `macro_micro` with its Plane 2 report standing in for a capture, the export read as bytes; `UX-1389`, `UX-1390` filed from it |
 | [`walk-seed-8.md`](walk-seed-8.md) | the 0.7.0 release walk at `74211953` — the incremental fixture pair standing in for a capture, the export driven in headless Chrome, `bga jobserver doctor` read as a stranger; `UX-1998`..`UX-2001` filed from it |
 | [`walk-seed-9.md`](walk-seed-9.md) | the 0.7.1 release walk at `17ddc049` — the incremental fixture pair again, the census without a control drive; no new filing, `UX-1998` and `UX-1999` still read |
+| [`walk-seed-10.md`](walk-seed-10.md) | the 0.7.2 release walk at `78f1d598` — `same_build_twice_cold` and `nested_junctions` standing in for a capture, one control per class driven in headless Chrome; `UX-2193` filed from it |
+| [`walk-seed-11.md`](walk-seed-11.md) | the 0.8.0 release walk at `bb15f7c8` — `--bst-patch`'s launcher on pip BuildStream 2.8.2 and 2.5.0 venvs, no patched build (no bwrap); `UX-2199`..`UX-2201` filed from it |
 | [`agent-runs.md`](agent-runs.md) | what each subagent run cost — tokens, tool calls, wall clock — and its own friction line, one row per run, so a model and a report shape are chosen from numbers (`UX-666`) |
 | [mutation.md](https://github.com/rmorozov/buildstream-graph-analysis/blob/records/docs/audits/mutation.md) | the weekly mutation run's survivors — a mutant the touched modules' own guards did not kill, one dated section per run. A survivor is a filing, not a failure (`UX-703`); gitignored since `UX-997` T2 — `tools/dev_records.py fetch` writes it locally, `refs/heads/records` carries it |
 | [`round-register.md`](round-register.md) | which rounds happened and when, derived from the committed union — every round document, the ledger's round column and every round a task file names, never `git log` — dated by the document's own dateline; only the one next round, still without its document, is held out of it (`UX-744`, `UX-782`, `UX-926`) |
@@ -180,7 +182,7 @@ The rounds themselves:
 [195](round-195.md) ·
 [196](round-196.md) ·
 [197](round-197.md) ·
-[198](round-198.md) · [199](round-199.md) · [200](round-200.md) · [201](round-201.md) · [202](round-202.md) · [203](round-203.md) · [204](round-204.md) · [205](round-205.md) · [206](round-206.md) · [207](round-207.md) · [208](round-208.md) · [209](round-209.md) · [210](round-210.md) · [211](round-211.md) · [212](round-212.md) · [213](round-213.md) · [214](round-214.md) · [215](round-215.md) · [216](round-216.md) · [217](round-217.md) · [218](round-218.md) · [219](round-219.md) · [220](round-220.md) · [221](round-221.md) · [222](round-222.md) ·
+[198](round-198.md) · [199](round-199.md) · [200](round-200.md) · [201](round-201.md) · [202](round-202.md) · [203](round-203.md) · [204](round-204.md) · [205](round-205.md) · [206](round-206.md) · [207](round-207.md) · [208](round-208.md) · [209](round-209.md) · [210](round-210.md) · [211](round-211.md) · [212](round-212.md) · [213](round-213.md) · [214](round-214.md) · [215](round-215.md) · [216](round-216.md) · [217](round-217.md) · [218](round-218.md) · [219](round-219.md) · [220](round-220.md) · [221](round-221.md) · [222](round-222.md) · [223](round-223.md) ·
 [the guard census of round 64](guard-census-round-64.md)
 
 ## Case studies

@@ -1,7 +1,7 @@
 # Round 221 - junctioned targets
 
-Run on 2026-12-15 on `claude/project-thread-bl3rya`. Closed by the closer (fixing guide §7a, steps 1-6) from the session's
-brief: four rows, each already carrying its Outcome; the rows moved with `dev_close_task.py --move`.
+Run on 2026-12-15 on `claude/project-thread-bl3rya`. No closer ran: the session closed it (fixing guide §7a,
+steps 1-6): four rows, each already carrying its Outcome; the rows moved with `dev_close_task.py --move`.
 
 ```text
 closed        UX-2186 (extract's qualified target), UX-2187 (junctioned jobserver decisions keep their project),

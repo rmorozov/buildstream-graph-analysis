@@ -2184,14 +2184,14 @@ jobs:
             > "$OUT/capture.txt" 2>&1 &
           CAPTURE=$!
           BST=""
-          for _ in $(seq 900); do  # bst, then a buildbox-run of its own: a leftover of an earlier step is not one
+          for _ in $(seq 1800); do  # bst, then a cc1 under it: the kill must land mid-compile, not mid-staging
             BST=$(pgrep -f 'jobserver/bst_patch.py .*build all.bst' | head -1 || true)
-            [ -n "$BST" ] && ps -eo pid=,ppid=,args= | awk -v b="$BST" '{up[$1]=$2} /buildbox-run/ {r[$1]=1}
+            [ -n "$BST" ] && ps -eo pid=,ppid=,args= | awk -v b="$BST" '{up[$1]=$2} $3 ~ /(^|\/)cc1(plus)?$/ {r[$1]=1}
               END {for (p in r) for (q=p; q in up && q>1; q=up[q]) if (q==b) f=1; exit !f}' && break
             BST=""; kill -0 "$CAPTURE" 2> /dev/null || break; sleep 0.2
           done
           if [ -z "$BST" ]; then
-            echo "no patched bst with a buildbox-run child"; ps -eo pid,ppid,sid,stat,args --forest | tail -60
+            echo "no patched bst with a cc1 under it"; ps -eo pid,ppid,sid,stat,args --forest | tail -60
             tail -40 "$OUT/capture.txt"; exit 1
           fi
           sleep 3

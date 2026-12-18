@@ -419,6 +419,8 @@ tools/vcpu/payload.c         the compile tools' stand-in: charge the meter, then
                          the real tool
 tools/vcpu/stage.py          stages the toolchain with the payload ahead of the helpers
 tools/vcpu/topology.py       the seeded generator's topology and project
+tools/vcpu/lab.py            the lab driver: each topology at each N and arm, every run
+                         reaped, a lagging or saturated harness refused
 tools/vcpu/readers.py        every core-count read and what a modelled capture does
 tools/vcpu/wrap.py           the `.modelled.` wrapper a modelled capture's JSON carries
 tools/jobserver/memory.py    the gate that withholds a token for measured RSS

@@ -94,6 +94,9 @@ SITES = (
     ("tools/owner_reading.py", "host", "cpu_count", "real", _HOST),
     ("tools/owner_reading.py", "host", "devices/system/cpu", "real", _HOST),
     ("tools/owner_reading.py", "host", "sched_getaffinity", "real", _HOST),
+    ("tools/vcpu/lab.py", "affinity", "sched_getaffinity", "real", "the CPUs the lab narrows from, C5a's points"),
+    ("tools/vcpu/lab.py", "online_cpus", "cpu_count", "real", "C5b's online count, which affinity cannot move"),
+    ("tools/vcpu/lab.py", "real_cpus", "sched_getaffinity", "real", "the harness bound's real CPUs"),
     (
         "tools/vcpu/accountant.py",
         "check_options",

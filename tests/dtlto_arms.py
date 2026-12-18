@@ -9,6 +9,9 @@ BST_TRACE_JOBSERVER_LTO=dtlto. Each link runs under GNU make -jN (fifo) with two
 token for --burn-s, then alone. Per run: runnable threads of the session sampled every 10 ms (peak, p95),
 cores busy = cpu/wall, the link's span, the backends' span (dtlto only). Wall is a column, never the verdict.
 Asserts only: dtlto's held-token peak (burners + backends) <= N, and one output sha across arms.
+`--model SOCK` (UX-2275): the lab's modelled run. clang, ld.lld and a burner are tools/vcpu/payload.c over the real
+tools, each charging the accountant's listener at SOCK; `--wrapper-cap N` sets BST_TRACE_WRAPPER_CAP (omitted: popped,
+so bga-token's own cpus() is reached); `--arms` and `--burners` pick the rows. No span is timed under the model.
 `--link` (UX-1653's owner arm): a real link's command line, `{LD}` where the linker goes (clang's `--ld-path={LD}`),
 run in `--link-dir` instead of the generated fixture; `--lld`/`--clang` name a toolchain >= 21 instead of the pin.
 """
@@ -105,10 +108,22 @@ def farm_for(root, lld, clang, arm):
     return farm, link, backends
 
 
-def run_arm(work, root, arm, tools, objs, jobs, burn_s, burners, rep, real=None):
+def model_farm(root, tag, model, lld, clang):
+    """The farm of `farm_for` with the payload under each tool's name and the real tools behind it."""
+    farm, behind = root / f"farm-{tag}", model["real"]
+    farm.mkdir()
+    for name, tool in (("ld.lld", lld), ("clang", clang), ("bga-burn", shutil.which("true"))):
+        if not (behind / f"{name}-real").is_symlink():
+            (behind / f"{name}-real").symlink_to(tool)
+        shutil.copy2(model["payload"], farm / name)
+    return farm, root / f"link-{tag}.log", root / f"backends-{tag}.log"
+
+
+def run_arm(work, root, arm, tools, objs, jobs, burn_s, burners, rep, real=None, model=None):
     """`real`: `(link command with {LD}, its directory, its output)` in place of the generated fixture's link."""
     lld, clang, make = tools
-    farm, link, backends = farm_for(root, lld, clang, f"{arm}-{burners}-{rep}")
+    tag = f"{arm}-{burners}-{rep}"
+    farm, link, backends = model_farm(root, tag, model, lld, clang) if model else farm_for(root, lld, clang, tag)
     out = f"{arm}-{burners}-{rep}.so"
     exe = f"sh {jobserver_peak.WRAPPERS}/ld.lld" if arm != "off" else str(farm / "ld.lld")
     recipe = f"{exe} -shared -o {out} {' '.join(objs)}"
@@ -123,8 +138,9 @@ def run_arm(work, root, arm, tools, objs, jobs, burn_s, burners, rep, real=None)
     (work / "Makefile").write_text(
         f"all: out {' '.join(names)}\nout:\n\t+{recipe}\n"
         + "".join(
-            f"{n}:\n\t@echo \"$$(date +%s.%N) +1\" >> {burn}; timeout {burn_s} sh -c 'while :; do :; done' || true;"
-            f" echo \"$$(date +%s.%N) -1\" >> {burn}\n"
+            f"{n}:\n\t@echo \"$$(date +%s.%N) +1\" >> {burn}; "
+            + (f"{farm}/bga-burn {burn_s}" if model else f"timeout {burn_s} sh -c 'while :; do :; done' || true")
+            + f"; echo \"$$(date +%s.%N) -1\" >> {burn}\n"
             for n in names
         )
         + ".PHONY: all out " + " ".join(names) + "\n"
@@ -133,6 +149,9 @@ def run_arm(work, root, arm, tools, objs, jobs, burn_s, burners, rep, real=None)
     env["CLANG_SPAWN_CC1"] = "0"
     env["BGA_TOKEN"] = token_fault.build_helper()
     env.pop("BST_TRACE_JOBSERVER_LTO", None)
+    if model:
+        env.update(BGA_VCPU_SOCK=model["sock"], BST_TRACE_ELEMENT="dtlto-link.bst")
+        env.update({"BST_TRACE_WRAPPER_CAP": str(model["cap"])} if model["cap"] else {})
     if arm == "dtlto":
         env["BST_TRACE_JOBSERVER_LTO"] = "dtlto"
     wall, busy, peak, p95 = sample([make, f"-j{jobs}", "--jobserver-style=fifo"], env, work)
@@ -153,6 +172,8 @@ def run_arm(work, root, arm, tools, objs, jobs, burn_s, burners, rep, real=None)
 
 
 def cell(values, fmt):
+    if None in values:  # a span the model does not time
+        return "-"
     return f"{fmt % statistics.median(values)} [{fmt % min(values)}-{fmt % max(values)}]"
 
 
@@ -168,6 +189,10 @@ def main(argv=None):
     ap.add_argument("--link-out", help="--link's output, relative to --link-dir")
     ap.add_argument("--lld", help="an ld.lld >= 21 in place of the pinned 22.1.8")
     ap.add_argument("--clang", help="the clang of --lld's version")
+    ap.add_argument("--model", metavar="SOCK", help="UX-2275: charge each tool to the accountant's listener at SOCK")
+    ap.add_argument("--wrapper-cap", type=int, help="with --model: BST_TRACE_WRAPPER_CAP (omitted: popped)")
+    ap.add_argument("--arms", default=",".join(ARMS))
+    ap.add_argument("--burners", default="2,0")
     args = ap.parse_args(argv)
     for name in ("lld", "clang"):  # the farm's shim takes the override's name on PATH for itself: absolute first
         given = getattr(args, name)
@@ -185,6 +210,14 @@ def main(argv=None):
     rows, shas = {}, set()
     with tempfile.TemporaryDirectory() as tmp:
         work = pathlib.Path(tmp)
+        model = None
+        if args.model:
+            from tools.vcpu import stage
+
+            (work / "real").mkdir()
+            model = {"sock": args.model, "cap": args.wrapper_cap, "real": work / "real"}
+            model["payload"] = stage.build_payload(str(work / "payload"), str(work / "real"))
+            print("MODELLED: charges go to the accountant; no number below is a measurement of a host (UX-2270)")
         env = {**os.environ, "CLANG_SPAWN_CC1": "0"}
         if real is None:
             (work / "gen.py").write_text(GEN)
@@ -197,9 +230,9 @@ def main(argv=None):
             ]
             assert all(p.wait() == 0 for p in procs), "compile failed"
         objs = [f"m{m}.o" for m in range(args.modules)]
-        for burners in (2, 0):
-            for arm in ARMS:
-                runs = [run_arm(work, work, arm, tools, objs, args.jobs, args.burn_s, burners, rep, real)
+        for burners in [int(b) for b in args.burners.split(",")]:
+            for arm in args.arms.split(","):
+                runs = [run_arm(work, work, arm, tools, objs, args.jobs, args.burn_s, burners, rep, real, model)
                         for rep in range(args.reps)]  # fmt: skip
                 rows[(burners, arm)] = runs
                 shas |= {r["sha"] for r in runs}

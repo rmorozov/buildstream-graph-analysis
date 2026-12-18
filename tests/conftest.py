@@ -459,6 +459,13 @@ KNOWN_SKIP_REASONS = {
     "one usable CPU: no real_cpus below the held t_cap": ("a one-CPU runner has no real_cpus below the held t_cap", 0),
     # `UX-2274`: the generated project is compiled and built by the host's gcc and make.
     "needs host gcc and make": ("`UX-2274`: the generated project is built by the host gcc and make", 0),
+    # `UX-2275`: the lab guard builds the payload and planted tools with the host gcc; clang and ld.lld for the DTLTO arm.
+    "no host gcc to build the payload and the planted tools": ("the lab's real runs compile the payload", 0),
+    "no host gcc": ("the lab's planted affinity tools are compiled by the host gcc", 0),
+    "the three affinity points c0, c0/2, 3c0/4 need four real CPUs to differ": ("C5a's points on real runs", 0),
+    "no host clang and ld.lld": ("the lab's DTLTO arm links through the host clang and ld.lld", 0),
+    "the pinned make did not stage in time": ("the DTLTO arm's pinned make is fetched", 0),
+    "the pinned make could not be staged here": ("the DTLTO arm's pinned make is fetched", 0),
     # `UX-1512` review 3: strace holds bash between a row's two writes; a host without it skips dash and bash.
     "strace holds the shell between its row's writes": ("the glue needs a pause no shell builtin gives", 2),
     # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4;

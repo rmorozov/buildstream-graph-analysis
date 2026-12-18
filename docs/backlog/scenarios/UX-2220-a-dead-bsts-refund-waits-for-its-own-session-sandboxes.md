@@ -274,3 +274,58 @@ reuse between the scan and the kill (only the keeper reaps its children, in the 
 `_gone_holders`' refreshes (D follows bst's reap, so its rows are final; the identity check holds); a bga fork
 holding the write end (EOF becomes EAGAIN: both refund nothing); bst's `ControlPersist`-style orphan during the
 build (reparents to the keeper, reaped). Not tried: real buildbox, a frozen or D-state process, OOM of the keeper.
+
+### Pass 2, on Decision v2 (breaker design pass, `3ff96c89c`)
+
+Probes in `/tmp/claude-0/r224-brk-2220b/` (`probe.py`, `e2big.py`, on a copy of the architect's `keeper3.py`); BuildStream
+read from the 2.8.2 wheel in `/tmp/claude-0/r224-arch/src`. new Highs: 0.
+
+1. route · **Medium** · the plain `Popen` path (no `--wrapped-log`, no `--run-dir`: `bst_native_build_tracer.py:3679-3685`)
+   calls `shutdown_build_group(proc)` on a plain Popen, so the last step is `getattr(proc, "kill_signal", SIGKILL)`'s
+   default; the keeper's group holds only the keeper. Copy of keeper3, a stand-in bst with an own-session sandbox,
+   `killpg(getpgid(keeper), SIGKILL)` at 1 s: keeper rc -9, latch `b''`, bst alive, sandbox alive. On the base the same
+   step kills bst's own group (`UX-157`). Set `kill_signal` where the proc is made, both paths, and add a plain-path case.
+2. latch · **Medium** · Proof 4 ("a latch is added before its spawn, so a bst's rows can only start after its latch
+   exists") holds only if `audit_leaks` reads the gate after `_gone_holders`' second refresh. Read first, a hold, spawn,
+   acquire and kill -9 between the gate read and the tail read refunds bst2's key on D1 alone, its orphans running. The
+   walk forces that interleaving; production needs it inside one audit. The Route should name the order (gate after tail).
+3. guard · **Medium** · the mutation "bst_patch writing C without idle() (the os._exit-holding case red)" cannot redden
+   there: `os._exit` skips main()'s handler, so no C is written with or without the check (the Decision's own 3a). Only a
+   SystemExit with held > 0 and a sandbox still alive reddens it. Real bst cannot reach that state: `Scheduler.run`'s
+   `ThreadPoolExecutor` joins every job thread, and each waits on its buildbox-run (`scheduler.py:168`, `_run_buildbox`).
+   That join, not idle(), is why C is true. idle() reads tokens, and the implicit-slot build holds none. Use a stand-in
+   cli that exits with a token held and a sandbox up, or drop the mutation.
+4. bound · **Low** · the restart arm: bst2's first build takes bst's implicit slot with no vault read
+   (`bst_scheduler.py` `reserve`, `running == 0`) while bst1's orphans, one on bst1's implicit slot, run until keeper1's
+   TERM lands (up to the 15 s KILL). That is two "1"s, over the ceiling by one. The harness checks `V + P + H <= pool`
+   (`jobserver_harness.py:1385-1388`) and never counts builds, so the arm reads green. Say the bound holds per live bst,
+   or start bst2 only after D1.
+5. C · **Low** · a launcher that closes fds past 2 takes every clean exit down the abnormal path: a stand-in inhibitor
+   (`closerange(3, 4096)`, exec) around a bst that writes C after an exit-0 run gives `EBADF` on C; the keeper TERMed the
+   daemon bst left, latch D. Whether systemd-inhibit 255 forks with all fds closed is a suspect (no system bus here). The
+   v1 behaviour then comes back under `--inhibit`: a fetch's ssh master or gpg-agent is ended at a passing build.
+6. route · **Low** · `BGA_KEEPER_ARGV` is one env string, capped at `MAX_ARG_STRLEN` (128 KiB): a bst argv of 4200
+   targets (134426 bytes of JSON) runs as argv (rc 0) and fails as env, `[Errno 7] Argument list too long`. 3200
+   targets (102426 bytes) pass. The capture never starts, with no tokens moved.
+7. keeper · **Low** · by line: two writes are not swallowed. "A round's error is one stderr line": printing to a pipe
+   whose reader is gone (bga dead) raises BrokenPipeError inside the handler, ending the drain, with the tree left to
+   init. bst's C write, when the keeper is gone (EPIPE) or the fd is closed, raises in place of the re-raise and turns
+   the exit code into the `App._global_exception_handler` BUG path. Suppress both.
+
+Pass 1 re-read against v2's text: 1 closed (conjunction, `never` terminal, a later hold only delays), 2 closed (the
+t >= last recipe end pin reddens the no-prctl mutation). The keeper TERMs recipes at once and a TERMed recipe logs no
+end, so "end" must come from a trap or the death time, or overlap reads open intervals. 3, 4, 5 and 6 are closed.
+4 keeps item 7's residue.
+
+Tried, no break: a token moved after cli() (TokenResources moves only on the loop; the loop is closed and the executor
+joined before cli() raises; atexit runs after `threading._shutdown`); SIGINT during the executor join (click's Abort
+gives SystemExit(1), C can be written with the implicit build still up, but the non-daemon worker is joined before exit,
+so the build has ended when the keeper reads C); a C then a teardown crash (by signal: not WIFEXITED, so the abnormal
+path); SIGTERM in or after the run (terminator_handler `os._exit(-1)`, so no C); C on a reused fd number (dev:ino
+check). The latch after a dead keeper: every later bst-scheduler refund in the capture is withheld and the final row is
+`balanced null`, with no wait anywhere in `stop()`/`_write_final` (no hang); client keys are unaffected. casd-last
+against a sandbox that never exits: casd is SIGKILLed with all at 15 s; only a D-state casd outlives 45 s, and the keeper
+exits then. Env: `BGA_KEEPER_ARGV` popped in the keeper, `BGA_KEEPER_CLEAN` popped before cli(), so neither reaches
+casd, the forkserver or a sandbox, and BuildStream keys no host env. An orphan's pgid is reused only after its reap, by
+the keeper. Not tried: real buildbox, real systemd-inhibit, an OOM of the keeper, a pipe core_pattern under
+`RLIMIT_CORE 0`.

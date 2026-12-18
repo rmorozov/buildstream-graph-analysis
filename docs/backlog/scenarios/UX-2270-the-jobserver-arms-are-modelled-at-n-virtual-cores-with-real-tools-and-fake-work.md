@@ -912,6 +912,7 @@ P3-1 and the calibration Mediums. P1-2 and P1-3 stay closed. "new" means v4 intr
 
 
 Lows, all new:
+
 - (a) `topo-<sha8>` hashes run-plan parameters (`cores`, `arms`, `tenant`) with the project's: one project gets many
   names. The toolchain pins are not in the hash, and sha8 is 32 bits.
 - (b) The `lto` family says "-flto=jobserver through the wrapper". Under `BST_TRACE_FLTO_ACTIVE` the wrapper strips the
@@ -925,6 +926,7 @@ Lows, all new:
 
 
 Transitions x classes tried:
+
 - checkers C1-C6 (proxy 3; mode 1, 4; scale 1d, 4);
 - payload keys under the strict lookup (identity 2, measured);
 - observables (order 5);
@@ -934,6 +936,113 @@ Transitions x classes tried:
 
 Not tried: a real bst lab run (no bst here); acct across a bwrap pid namespace (the kernel walks parent namespaces,
 read but not run).
+
+### Pass 5, on Decision v4.1 (b9689ad1a)
+
+Read v4.1 (`/mnt/project-files/sim-lane-226/decision-v4.1.md`, the branch head) against the code at b9689ad1a and
+attacked only what v4.1 changed. Ran in the container: host gcc 13.3 with logging payloads for `as` and `lto1` under
+`-B`, `taskset`, ninja, a C++ `hardware_concurrency` probe and cmake 3.28. Scratch is `/tmp/claude-0/brk2270`:
+`payload2.log`, `payload3.log`, `hc`.
+
+Checked and closed:
+
+- P4-2 for cmake's compiler identification (the `/tmp/cc*` and `CMakeFiles/` probe rule, `ltrans<K>` and `wpa` keys).
+- P4-4's form.
+- P4-8's split.
+- The DTLTO worked case. With the cap popped, the distributor runs `slots + min(cpus(), free)` children; `slots` is
+  itself the wrapper's `cpus()`-sized grant. That is 2c (8, then 4), which is in the c-form set, so C5 names it.
+
+"new" means v4.1 introduced it or left it open.
+
+1. checker passes on a broken invariant · C5's pair changes affinity only (P4-1: "sched_setaffinity on the lab ...
+   plus a child cgroup's cpuset.cpus"). **High, new.** The kernel limits the affinity mask, not the online CPU count.
+   Readers of the online count do not move between the pair. Measured under `taskset -c 0-3` then `-c 0-1`:
+
+   | Reader | 0-3 | 0-1 |
+   |---|---|---|
+   | `nproc` | 4 | 2 |
+   | `os.sched_getaffinity` | 4 | 2 |
+   | ninja's default `-j` | 6 | 3 |
+   | `getconf _NPROCESSORS_ONLN` | 4 | 4 |
+   | Python 3.13 `os.cpu_count()` | 4 | 4 |
+   | C++ `std::thread::hardware_concurrency()` (glibc `get_nprocs`) | 4 | 4 |
+
+   A tool sized by `sysconf(_SC_NPROCESSORS_ONLN)`, `get_nprocs`, `std::thread::hardware_concurrency`, `os.cpu_count`
+   or `multiprocessing.cpu_count`, or by `/proc/cpuinfo`, reads 4 in both runs. "Moves between the pair" is then false,
+   so C5 passes while the tool is sized to the real host. These are the readers a C++ daemon or a Python pool uses;
+   cpuset leaves them unchanged too (`/sys/devices/system/cpu/online` is global).
+   Input: the half run must also shrink what the online-count readers see. Bind a 2-CPU
+   `/sys/devices/system/cpu/online`, `/proc/cpuinfo` and `/proc/stat` into each sandbox through the bwrap shim, and
+   on the host side run bst under the same binds in a mount namespace. The guard plants a tool sized by
+   `sysconf(_SC_NPROCESSORS_ONLN)` beside the affinity one, and both must red.
+2. checker flags a correct tool · C5's differential is confounded by the meter. **Medium, new.** The pair is meant to
+   change "only the real CPUs the run can see", but the meter's T is `min(runnable - 1, real CPUs)`. On half the CPUs,
+   T's cap halves and the harness runs at half speed. busy, the controller's adds and the interleavings all move
+   systematically, so any pool-limited width moves between the pair. The c-form set at c = 4 and c = 2 is
+   {2, 3, 4, 5, 6, 8}, which covers most small widths. The default max-jobs at N 13 is min(13, 8) = 8 = 2c at c 4, and
+   a pool-limited 4 or 3 in the half run is a c-form at c 2. A correct make reading 8 then 4 is flagged. The guard's
+   wobble case (13 vs 12) sits outside the set and cannot see this.
+   Input: hold the meter's real-CPU figure (T's cap) at the full run's value in the half run. Require the flagged value
+   to track c in both directions (a third run at c = 3: {3, 4, 5, 6}). The guard adds a make -j8 whose half-run peak is
+   4 from pool starvation.
+3. harness refuses every run · P4-9 exec lag "the charge's arrival less its parent gcc driver's START ts (p99 <= 30 ms)".
+   **Medium, new.** The gcc driver runs cc1 and then `as` in sequence: `as`'s arrival minus the driver's START includes
+   cc1's whole charge, the topology's declared seconds. `collect2` after an LTO `lto-wrapper` likewise waits on its
+   siblings. Every compile step therefore puts one `as` charge at seconds of exec lag, p99 exceeds 30 ms, and every run
+   is refused. Input: lag from the previous sibling's END under the same parent (or the parent's fork ts, from the
+   hook's fork wrapper). The guard has a cc1 of 2 s followed by `as`.
+4. checker without facts · C1 and C3 in the `fixed` arm. **Medium, new.** The lab's arms include `fixed`, but the
+   tracer names a ledger only under `--jobserver-pool dynamic` (`bst_native_build_tracer.py:12302-12304`), and `fixed`
+   starts no PoolController. There are then no control rows, no final row, no FIONREAD reading and no acquire rows. C1
+   and C3 reckon from nothing in exactly the arm UX-2210 pass 1 found has no way home for a SIGTERMed bst's tokens.
+   Input: under the model the tracer writes a final vault reading and the wrappers' ledger in `fixed` too, or C1 and C3
+   read `no facts (fixed)`, never pass.
+5. tool cost reads a proxy · P4-6 per-class hook A/B. **Medium, new.**
+   - The A/B still runs a synthetic binary per class. It covers argv length and fork count, but not the jobserver gate
+     preload that jobserver sandboxes add beside the hook (`preload_list(..., _gated(jobserver, bind_src))`,
+     `bwrap_shim.py:900`).
+   - The guard checks an identity (net rows + hook row = the measured total), which holds for any estimate.
+   - An exact measurement exists: acct records every process, hooked or not, so the same topology and seed run once
+     with the hook preloaded and once without gives each class's hook cost by comm, kernel-counted.
+   Input: one hook-off run per (topology, N) for costs only (C2-C5 need the hook; the costs do not), with the A/B kept
+   only where acct is unavailable.
+6. generator cannot reach its shape · the `lto` family's `partitions`. **Medium, open (v4, not raised in pass 4).**
+   - On 8-line miniatures GCC partitions by code size. Measured: `-flto=8` gave 1 LTRANS. `--param lto-partitions=8
+     --param lto-min-partition=1` still gave 1. Only `-flto-partition=max` split, one partition per function (4 for 4
+     functions). The declared `partitions` never appear, so the LTO link's parallel phase is not the topology's.
+   - Each LTRANS partition's assembly is `as -o /tmp/ccXXXX.ltransK.ltrans.o` (`payload2.log` lines 10-15). It is
+     under `/tmp/cc*`, so P4-2 charges it the probe class, 0 s.
+   Input: the generator emits P functions per LTO element and links with `-flto-partition=max` (or one-to-one), the
+   guard asserts P `ltrans<K>` charges, and LTRANS `as` is keyed `ltrans<K>` like its lto1.
+
+Lows, all new:
+
+- (a) acct's bound: utime and stime are truncated to AHZ ticks separately, so the floor is count x 20 ms, not 10 ms.
+  comp_t also rounds to 8 ticks past 81.9 s and 64 ticks past 655 s, either way, so long-lived bst, casd and tracer
+  records can read below their CPU.
+- (b) "no failure in k of k" (k 3): with 95% confidence it excludes only races that fail in more than
+  1 - 0.05^(1/3) = 63% of runs. Print that bound beside the verdict.
+- (c) C4's deadline has no per-element real-overhead term (bst scheduling, sandbox setup, staging, configure). A
+  64-deep chain of small units sits near the 120 s slack. Use the reference run's measured per-element overhead x the
+  elements on CP.
+- (d) The 50 ms /proc sampler cannot see children shorter than 50 ms, so short-child sizing is invisible to C5. Its own
+  CPU (every pid's status at 20 Hz) runs in T and in no cost row.
+- (e) At high N a busy topology may have no 100 ms window with "no element transition and no new process". The idle
+  rate is then undefined, and the residual with it; say so.
+- (f) The DTLTO pair cannot reuse "the normal run": normal `--model` runs set the cap to N, and the pair pops it, so
+  both runs of the pair are extra.
+
+Transitions x classes tried:
+
+- C5 pair: mode (1, measured), order (2);
+- exec lag: order (3);
+- fixed arm: mode (4);
+- hook A/B: proxy (5);
+- lto generator: capacity (6, measured);
+- acct, k-of-k, C4, sampler, idle rate (Lows).
+
+Not tried: a real bst lab run (no bst here); which external daemon (casd) reads the online count (no buildbox binary
+here).
 
 ## Out of Scope
 

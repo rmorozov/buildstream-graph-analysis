@@ -176,8 +176,8 @@ static int clean_auth(const char *s, const char *end, int *named)
     if (fifo_path(s, end, path, sizeof path)) {
         if (stat(path, &st) == 0)
             return 1;
-        if (g_ngone == (int)(sizeof g_gone / sizeof *g_gone))
-            return 0;
+        if (path[0] != '/' || g_ngone == (int)(sizeof g_gone / sizeof *g_gone))
+            return 0; /* a relative path is read after make's -C: unsure */
         g_gone[g_ngone][0] = s;
         g_gone[g_ngone++][1] = end;
         return 1;

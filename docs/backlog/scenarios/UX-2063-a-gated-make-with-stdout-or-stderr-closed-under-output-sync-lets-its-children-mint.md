@@ -51,8 +51,8 @@ a recipe `echo x` with stdout closed ends rc 2 as with plain make.
 ```text
 # a top -j8 -Orecurse runs two `+` sub-makes -j8 of 6 jobs; fds 1, 2 or both closed; pool of 4
 gated, dead first word `fifo:/tmp/gone-GMfifo1`:  4.2.1 fds 1|2|1+2 peak 12; 4.3 fds 1|2|1+2 peak 12; 4.4.1 fds 2 peak 12
-relay alone (no preload):                          4.4.1 fd 2 peak 12, clean and dead first word
-every other cell (36): peak <= 4; vault 3/3 in all
+relay alone (no preload):                          4.4.1 fds 1+2 peak 12, clean and dead first word
+every other cell: peak <= 4; vault 3/3 in all
 ```
 
 Gated: `stdio_free` read a `fifo:` path that resolves to nothing as unsure and filled nothing, so make's pool took
@@ -62,22 +62,27 @@ the write end, in the top make).
 ### After
 
 ```text
-python -m pytest -q -n 2 tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py   31 passed in 16.43s
+python -m pytest -q -n 2 tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py   39 passed in 22.17s
 ```
 
-jsgate keeps a dead `fifo:` path (up to 8) and fills; once filled, a kept path that now resolves (`/dev/stdout`,
-`/proc/self/fd/2`) undoes the fill, so make sees what plain make sees. The relay offers its pair, never a fifo path,
-when any of fds 0-2 is closed (a plain line of that make then gets no pool, as with any pair).
+jsgate keeps a dead absolute `fifo:` path (up to 8) and fills; once filled, a kept path that now resolves
+(`/dev/stdout`, `/proc/self/fd/2`) undoes the fill, so make sees what plain make sees. A relative dead path stays
+unsure (make reads it after `-C`). The relay is unchanged: 14 relayed 4.4.1 cells (`+` and plain lines, with and
+without -Orecurse, fds 0, 1, 2, 1+2) pin its `fifo:` offer.
 
-### Mutations verified red and reverted (3)
+### Mutations verified red and reverted (4)
 
 | # | mutation | reddened |
 |---|---|---|
-| A1 | the relay's stdio check removed (fifo offered) | 1: relayed 4.4.1 fds 1+2 |
+| A1 | the relay offers its pair when any of fds 0-2 is closed (the first answer here) | 7: every relayed plain-line cell |
 | A2 | a dead path read as unsure again | 7: gated 4.2.1 and 4.3 every close set, 4.4.1 fds 1+2 |
 | A3 | the undo dropped | 3: the dead-last-word cells (4.4.1 spins, 0.61 s CPU for 8 x 0.2 s jobs) |
+| A4 | a relative dead path kept | 1: the `-C` cell (breaker: 4.4.1 spins, 1.42 s CPU) |
 
 ### Deviation from the Required Fix
 
-Relayed 4.2.1 and 4.3 with fds 1 and 2 both closed segfault in make itself (rc 139, or OOM-killed at 137), plain
-`make -O` with no width too: filed as `UX-2290`, and those two cells are left out of the guard.
+The relay half is not fixed. The first answer (the relay hands a pair when a stdio is closed) fixed the `+`-line
+-Orecurse fds 1+2 cell and regressed every plain-line cell with any stdio closed to peak 12 (breaker, base 4):
+reverted, and the -Orecurse fds 1+2 cell filed as `UX-2291`. Relayed 4.2.1 and 4.3 with fds 1 and 2 both closed
+segfault in make itself (rc 139, or OOM-killed at 137), plain `make -O` with no width too: `UX-2290`. The breaker's
+pre-existing findings on this code are filed as `UX-2292`..`UX-2294`.

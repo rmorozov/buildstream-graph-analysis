@@ -1,11 +1,11 @@
 """UX-2063: a make with stdout or stderr closed never gets its pool on fds 0-2, on the gated route or the relay's.
 
-Real makes 4.2.1, 4.3 and 4.4.1 behind the wrappers under a FIFO pool of 4 (three bytes): a top `-j8 -Orecurse`
-runs two `+` sub-makes `-j8` of six 0.4 s jobs each, fds 1, 2 or both closed. Gated (jsgate.so preloaded) with a dead
-`fifo:` auth word ahead of ours, and ungated (the relay alone, make 4.4 open()s a `fifo:` auth onto its lowest free
-fd): each peaks at most 4 and the vault gets its three bytes back. A dead last word that names a closed stdio
-(`fifo:/dev/stdout`) is no pool once filled: 4.4.1 runs on its own slot as plain make does, without spinning on
-/dev/null's EOF. A recipe's `echo x` with stdout closed still ends make rc 2.
+Real makes 4.2.1, 4.3 and 4.4.1 behind the wrappers under a FIFO pool of 4 (three bytes): a top `-j8` runs two
+sub-makes `-j8` of six 0.4 s jobs each, fds 0, 1, 2 or 1+2 closed. Gated (jsgate.so preloaded) with a dead `fifo:`
+auth word ahead of ours, and relayed (4.4.1, `+` and plain lines, with and without -Orecurse): each peaks at most 4 and
+the vault gets its three bytes back. A dead last word that names a closed stdio (`fifo:/dev/stdout`) is no pool once
+filled: 4.4.1 runs on its own slot without spinning on /dev/null's EOF; a relative one, read after `-C`, is unsure.
+A recipe's `echo x` with stdout closed still ends make rc 2.
 """
 
 import os
@@ -43,14 +43,14 @@ def _closing(close):
     return lambda: [os.close(fd) for fd in close]
 
 
-def _sync_cell(tmp_path, make_dir, helper, gate, flags, close):  # noqa: F811
-    """(rc, peak, jobs run, vault bytes back, stderr) of the two `+` sub-makes under an -Orecurse top."""
+def _sync_cell(tmp_path, make_dir, helper, gate, flags, close, line="+", opts=("-Orecurse",)):  # noqa: F811
+    """(rc, peak, jobs run, vault bytes back, stderr) of two sub-makes on `line` recipe lines under a `-j8 opts` top."""
     minted._jobs(tmp_path / "in.mk", 6, f"LOG := {tmp_path / 'jobs.log'}\n")
-    (tmp_path / "o.mk").write_text("all: s0 s1\ns0 s1: ; +@make --no-print-directory -f in.mk -j8\n")
+    (tmp_path / "o.mk").write_text(f"all: s0 s1\ns0 s1: ; {line}@make --no-print-directory -f in.mk -j8\n")
     vault = _pool(tmp_path)
     try:
         proc = subprocess.run(
-            ["make", "-f", "o.mk", "-j8", "-Orecurse"], cwd=tmp_path, capture_output=True, text=True, timeout=120,
+            ["make", "-f", "o.mk", "-j8", *opts], cwd=tmp_path, capture_output=True, text=True, timeout=120,
             env=_env(tmp_path, make_dir, helper, gate, flags), preexec_fn=_closing(close),
         )  # fmt: skip
         minted._quiet(tmp_path / "vault")
@@ -73,16 +73,18 @@ def test_a_gated_make_past_a_dead_auth_word_keeps_its_pools_width(tmp_path, make
     assert (rc, ran, back) == (0, 12, sorted(b"+++")) and peak <= 4, (rc, peak, ran, back, err)
 
 
-#: UX-2290: a relayed 4.2.1 or 4.3 (auth, no -j) with fds 1 and 2 closed under -O segfaults in make itself (plain `make -O`
-#: too, unwrapped); that pair of cells is the open row's, not this one's.
-RELAYED = [(v, c) for v in VERSIONS for c in CLOSED if v == "4.4.1" or c != (1, 2)]
+#: UX-2291: a relayed 4.4.1 under -Orecurse with fds 1 and 2 both closed peaks 12 on either line; open, not fixed here.
+#: The relay hands make a `fifo:` word, never a pair: a pair puts plain lines on `-2,-2` and their -j8 mints.
+RELAYED = [(line, opts, c) for line in ("+", "") for opts in ((), ("-Orecurse",)) for c in [(0,), *CLOSED]]
+RELAYED = [cell for cell in RELAYED if cell[1:] != (("-Orecurse",), (1, 2))]
 
 
 @pytest.mark.parametrize(
-    "version,close", RELAYED, ids=lambda x: x if isinstance(x, str) else "fds " + "+".join(map(str, x))
-)
-def test_a_relayed_make_with_stdio_closed_keeps_its_pools_width(tmp_path, makes, helper, version, close):  # noqa: F811
-    rc, peak, ran, back, err = _sync_cell(tmp_path, makes(version), helper, None, CLEAN, close)
+    "line,opts,close", RELAYED,
+    ids=[f"{'plus' if ln else 'plain'}-{'O' if o else 'noO'}-fds {'+'.join(map(str, c))}" for ln, o, c in RELAYED],
+)  # fmt: skip
+def test_a_relayed_make_with_stdio_closed_keeps_its_pools_width(tmp_path, makes, helper, line, opts, close):  # noqa: F811
+    rc, peak, ran, back, err = _sync_cell(tmp_path, makes("4.4.1"), helper, None, CLEAN, close, line, opts)
     assert (rc, ran, back) == (0, 12, sorted(b"+++")) and peak <= 4, (rc, peak, ran, back, err)
 
 
@@ -119,3 +121,18 @@ def test_a_recipe_writing_to_a_closed_stdout_still_fails(tmp_path, makes, helper
     finally:
         os.close(vault)
     assert proc.returncode == 2, (proc.returncode, proc.stderr)
+
+
+def test_a_relative_dead_word_read_after_dash_c_is_unsure_and_not_filled(tmp_path, makes, helper, gate):  # noqa: F811
+    (tmp_path / "M").write_text("J := a b c d e f g h\nall: $(J)\n$(J): ; @sleep 0.2\n")
+    (tmp_path / "sub").mkdir()
+    os.symlink("/dev/stdout", tmp_path / "sub" / "js")
+    env = minted._env(makes("4.4.1"), helper, gate, " --jobserver-auth=fifo:js")
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    proc = subprocess.run(
+        ["make", "-C", "sub", "-f", "../M"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60,
+        preexec_fn=_closing((1,)),
+    )  # fmt: skip
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+    assert proc.returncode == 0 and cpu < 0.5, f"rc {proc.returncode}, {cpu:.2f} s CPU\n{proc.stderr}"

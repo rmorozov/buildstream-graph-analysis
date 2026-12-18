@@ -24,8 +24,9 @@ Medians of three except the last two rows, which are single pairs.
 
 If `bga analyze` shows a wide element on the critical path whose peak
 width is its `max-jobs` and below the host's cores, set `--builders` to
-the host's cores less that element's `max-jobs` and turn on auto. On 16
-cores with an 8-wide giant:
+the host's cores less that element's `max-jobs`, never under two when two
+chains are ready together (`UX-2006`), and turn on auto. On 16 cores with
+an 8-wide giant:
 
 ```text
 bga capture run --jobserver auto . run.json -- bst --builders 8 build all.bst
@@ -70,6 +71,13 @@ elements start at once and crowd the giant off the cores. Auto at 32
 builders recovers part of it (about 182s) and sandbox admission
 (`BGA_ADMISSION=1`) made it worse (202/217/203s), which is why admission
 is opt-in.
+
+**Do not pass `--jobserver 0` for off.** `0` and negative widths exit 2
+(`UX-1465`); say `off`. And a large project captured with `--plan`, or under
+`BGA_ADMISSION=1` with or without one, needs one open file per element (two
+with admission): when the tracer cannot raise
+the limit it refuses up front, naming both numbers and `ulimit -n`
+(`UX-1464`, [`cli.md`](cli.md)).
 
 ## One element, not the whole build
 
@@ -144,10 +152,14 @@ flto:llvm/*.bst   # inside a junction: no junction prefix
 Globs match the element name, the first matching group wins, and the
 flag repeats. A style outside the four is ignored, as is a malformed
 `public:` block: the element falls through to `auto`.
-The annotation works on a junctioned element too, and a glob matches the
-element's name inside its own project, without the junction prefix
-(`my_recipe.bst`, not `toolchain.bst:my_recipe.bst`). The flag's full
-entry is in [`cli.md`](cli.md#what-each-flag-does-in-full).
+The annotation works on a junctioned element too, and forces that
+project's element only, even when another project ships the same name
+(`UX-2187`). A glob matches the element's name inside its own project,
+without the junction prefix (`my_recipe.bst`, not
+`toolchain.bst:my_recipe.bst`), in every project that ships it: it
+cannot pick one. The rules for every command are in
+[Working with junctions](real-project.md#working-with-junctions); the
+flag's full entry is in [`cli.md`](cli.md#what-each-flag-does-in-full).
 
 To check it took effect, read the capture's summary on stderr: one
 `Jobserver auth: giant.bst forced to off by ...` line per element an
@@ -157,6 +169,145 @@ annotated style outside the four. The report's `jobserver_decisions`
 rows carry the same fact: `forced_style` and `forced_by`
 (`command_line` or `annotation`), absent when nothing forced the
 element or it was pinned.
+
+## A sub-make's own `-jN`
+
+A recipe's `make -j8` (or `$(MAKE) -j8`) under the pool would otherwise leave it with a pool of its own
+(`UX-1542` reports it). The shipped `make` wrapper reads that `-jN` per
+`--jobserver-subpool` (`UX-1543`, `bga capture run`'s flag, passed to the tracer):
+
+| policy | what `make -jN` gets | use it for |
+|---|---|---|
+| `adaptive` (default) | at most N jobs, more while the pool has an idle token and the memory gate is green; borrowed tokens go back first | most builds: the `-jN` is a habit, the pool decides |
+| `ceiling` | at most N jobs, all drawn from the pool | a `-jN` that caps memory or a Makefile racy above N |
+| `widen` | the `-jN` dropped: make joins the pool uncapped | a `-jN` known to be a habit |
+| `off` | the `-jN` stands: a pool of its own beside ours | comparing against the unwrapped build |
+
+Under `ceiling` and `adaptive` a make the gate's probe proves gated (`bga-token gate`, one `make
+--bga-jsgate-probe` answered by `jsgate.so` itself) is handed its own argv instead, `-jN` and every MAKEFLAGS
+assignment as written, and the gate feeds the pool it mints from ours (`UX-1859`); it prints `-jN forced in submake:
+resetting jobserver mode.` (4.2.1: `disabling jobserver mode.`), as plain make does under any inherited jobserver. A
+make the probe cannot prove (no `jsgate.so` ld.so loads, a static or launcher make, no `/proc`) is relayed. A handed-off
+make whose gate cannot start its relay says `bga: jsgate: the gate cannot start; make PID runs on its own slot` and
+runs one job at a time inside the pool, never ungated.
+A pool the trust rule refuses (an auth naming a closed fd, a regular file, `/dev/null`, a socket, a pipe end of the wrong direction or an `O_PATH` FIFO, with or without `/proc`; `UX-2013`) is never read: make is given `--jobserver-auth=-2,-2` and its own argv, so it runs at its own `-j1`, or at its argv `-jN`, as plain make does with those fds closed (`UX-2012`).
+`-j1` stays a pin and a bare `-j` joins the pool uncapped, under every policy but `off`. With no `$BGA_TOKEN`,
+or a relay that cannot build its pipe (`/proc` unmounted), the `-jN` is dropped as under `widen` and stderr says
+the ceiling was not applied (`UX-1560`); `MAKE` is exported so `$(MAKE)` comes back through the wrapper. With no
+`$BGA_TOKEN` a make before 4.4 under a FIFO pool, which cannot read it, still runs `-j1`. An idle relay holds
+at most one token. A `MAKEFLAGS += -jN` inside a Makefile is out of the wrapper's reach; under `--jobserver` the gate
+(`jsgate.so`) feeds the pool make mints from ours (under every policy but `off`), and a make before 4.4 run by absolute path gets the `fifo:` auth as
+a pair on the same FIFO (`UX-1856`). Still reported: a static or renamed make, a recipe that resets `LD_PRELOAD` (an
+absolute one before 4.4 there still stops with rc 2; `fd:` is the remedy), and a relay killed before its row.
+Under `--jobserver-pool dynamic` `adaptive` borrows only while the controller's gate file is fresh (written
+in the last 750 ms) and says `green`. Under `--jobserver-pool fixed` there is no controller and no gate:
+`adaptive` borrows on the pool's idle tokens alone, the pool's own width the cap.
+
+## A ThinLTO link through DTLTO
+
+lld has no jobserver client, so the `ld.lld` wrapper pins it at the tokens it holds. `bga capture run
+--jobserver-lto dtlto` (`UX-1652`; default `pin`) keeps that pin for lld's own phases and adds
+`--thinlto-distributor=bga-token --thinlto-distributor-arg=dtlto --thinlto-distributor-arg=--slots=<width>` (and, under
+a `BST_TRACE_WRAPPER_CAP`, `--cap=<cap minus the tokens held>`): each ThinLTO backend runs on one of the wrapper's held
+tokens, then on one token read per further backend. It applies only when the real lld's `--help` (`-flavor gnu --help`
+for `lld`) names `--thinlto-distributor=`, no word of the link line or of an `@file` it reaches contains
+`thinlto-distributor` (a user's own wins, quoted or nested too) and a remote compiler is known (the line's own `--thinlto-remote-compiler=`, else the `clang` beside lld whose
+`clang version X.Y.Z` equals lld's `LLD X.Y.Z`); otherwise the pin stays and stderr says why.
+
+## With recc, and without it
+
+The jobserver needs no recc. Its tokens are held by the job a make (or ninja, cargo, or lld through DTLTO) starts,
+whatever that job runs, so a project with no recc is the plain case, and every reading in this guide was taken
+without it. recc changes where a compile runs, never whether its job holds a token:
+
+| recc | the compile | the token |
+|---|---|---|
+| none | `gcc` inside the sandbox, a child of make's job | held for the compile |
+| a cache hit | none: the result comes from the action cache | held for the hit, returned sooner |
+| local execution | `gcc` inside the sandbox, under recc | held for the compile |
+| remote execution | in buildbox-casd's execution pool, outside the sandbox | held while recc waits; the pool's CPU is no token's |
+
+The last row is a second parallelism pool the jobserver does not govern; Plane 2 cannot tell it from a hit by the
+process tree and reports it as `recc-compiled-elsewhere` (`UX-1813`, [`cli.md`](cli.md)). The capture leaves every
+`RECC_*` variable alone unless `--recc-metrics redirect` is given (`UX-1808`; default `off`), so a project without
+recc has no recc rows and nothing else moves.
+
+## Where the pool's own numbers are
+
+A `--jobserver` capture writes them into `plane2.json` (`plane2/v4`, not
+printable: `--schema` lists none). `bga` reads some of them (the per-element
+token table, the admission waits, the shares, the decisions and the
+`pool-escape` finding); `jobserver_holds` and `jobserver_waits` have no
+reader yet and are a file read. The ledger keys are absent with the mode off, and
+`null` (or `{}`), with `unreadable` saying which pass, when the ledger could
+not be read whole (`UX-1641`).
+
+| key | what, in which unit | empty means |
+|---|---|---|
+| `jobserver` | the pool's width in tokens | `null`: the mode was off |
+| `jobserver_seed` | the tokens the pool opened with; under `--bst-patch` `max(0, capped_width(ceiling, share) - 1)`, whatever `--builders` says | `null`: the mode was off |
+| `jobserver_seed_bound` | what bounded the seed: `max_jobs`, `cores`, `typed` or `cgroup` | `null`: the mode was not `auto` |
+| `jobserver_auth` | the `--jobserver-auth` style handed to `make` | `null`: the mode was off |
+| `jobserver_pool` | the controller's block: mode, ceiling, seed, moves, `decisions`, `conservation`, `leaks_by_cause`, `token_seconds` ([cli.md](cli.md)) | `null`: the mode was off |
+| `jobserver_admission_pool` | the admission pool's size and its total wait | `null`: admission never ran |
+| `jobserver_kinds_read` | whether the per-kind table was read before the build | `null`: the mode was off |
+| `jobserver_decisions` | per element, `{element, max_jobs, decision}` from the shim; keyed by build directory to its full name, with the shim's own spelling in `dir_tag`, and `element` null plus the owners in `candidates` when several share one (`UX-2187`) | `[]`: no decisions file |
+| `jobserver_wrappers` | per wrapped tool, `{tool, version, policy}` from a host-side probe | `null`: the mode was off |
+| `jobserver_shares` | the share of controller ticks with a core idle and tokens still in the pool (`tokens_idle_share`), and with a core idle and the pool empty (`tokens_starved_share`); `ticks` | `0.0` with no tick or no capacity |
+| `jobserver_admission_wait_by_element` | per element, admission wait in microseconds | `{}`: no admission wait row |
+| `jobserver_pool_series` | `[t_us, pool]` at each tick where the pool changed, plus the first and last | `[]`: no tick |
+| `jobserver_rows_rejected` | counts of `admission_wait` and tick rows refused as malformed | both 0 |
+| `jobserver_tokens_by_element` | per element, tokens the wrapped tools held and their width series | `{}`: no wrapped acquire |
+| `jobserver_tokens_unmapped` | acquires no element owns | 0 |
+| `jobserver_tokens_withheld` | wrapped-tool names whose held tokens no one element could be credited with: carried by two invocations, by none with a decision row, or onto an element another name already claims (`UX-2187`) | absent: no invocation map |
+| `jobserver_holds` | hold seconds per tool and per element: p50, p95, max of completed holds, `audited` and `open` holds as lower bounds (`UX-1514`) | `{}` per side: no acquire |
+| `jobserver_waits` | per element, client `waits` and relay `refill` seconds: p50, p95, max and the share that read fewer tokens than wanted (`UX-1517`) | `null` per side: no measured acquire |
+| `jobserver_escapes` | per element, each process that left the pool, its width and saving bound (`UX-1542`) — read by the `pool-escape` finding | `{}`: none left; `null`: no `jsauth=` was read |
+| `jobserver_gate` | once per capture: the injected `ceiling`, the shim's `gate` state (`staged`: jsgate.so sits in the bind, not proof a make loaded it; or the reason it is not), and the literal bare `-j` MAKEFLAGS assignments read (`bare_j_assigned`, `bare_j_count`), reported and never a row (`UX-1859`) | `null`: no `jobserver_escapes`; `gate` `unrecorded`: no sandbox wrote one |
+
+Which tool held tokens longest is `jobserver_holds.by_tool`; who waited for
+one is `jobserver_waits`. Neither is on the page yet.
+
+## BuildStream's builders, through the patch
+
+`bga capture run --jobserver auto --bst-patch jobserver ... -- bst ...` (and `bga snapshot --bst-patch jobserver`)
+starts `bst` in the interpreter its own console script names, through `tools/jobserver/bst_patch.py`. Nothing on
+disk changes: not the wheel, not the project, not a cache key. `--bst-patch` is off by default and stock `bst`
+runs without it, as does every `bst show` and `bst artifact log` that `bga` itself runs.
+
+| What | Reading |
+|---|---|
+| Versions | the 29 hashes were read on pip 2.8.0 (Python 3.10), 2.8.1 (3.12) and 2.8.2 (3.10, 3.11, 3.12, 3.13): one digest per object on all six; other pairs are not measured |
+| A moved source | `bga: bst-patch: refused: <function> moved on BuildStream <version>; nothing patched`, exit 2, before any setattr; a newer release whose 29 sources match runs patched |
+| The check | a first run of the same launcher with `BGA_BST_PATCH=check` (30 s), before the pool opens: hashes, loads `bst_scheduler.py`, runs its selftest |
+| Live | one stderr line: `bga: bst-patch: jobserver live on BuildStream <version>; ...; 29 hooked sources matched` |
+| `bst` it refuses | a shell or nix wrapper, an ELF, a shebang with arguments, a script without `from buildstream._frontend import cli`: name the venv's `bin/bst` after `--` |
+| Also refused | `--jobserver` off, `--jobserver-pool fixed`, `--plan`, `BGA_ADMISSION=1`, a wrapper command |
+
+`UX-2213`: each BuildQueue's builder past the one in flight holds a vault token (`tool` `bst-scheduler` rows in the
+ledger), handed to the next build when one ends; the protocol page's patched-scheduler row is the contract. CI runs
+the check on 2.8.0 and 2.8.2 under Python 3.10.
+
+### Trying it on your own project
+
+On one host, the same target, the same warm cache state for both runs (`N` = the host's cores):
+
+1. `bga capture run --jobserver off -- /venv/bin/bst --builders N build TARGET`: today's run.
+2. `bga capture run --jobserver auto --bst-patch jobserver -- /venv/bin/bst --builders N build TARGET`: the
+   patched one; stderr must carry the `jobserver live` line, or the run was stock.
+
+Read, in this order: the peak of concurrent compile jobs (off can reach `N x max-jobs`; patched holds at the
+ceiling), cores busy, `jobserver_pool.conservation` (balanced on a clean exit), then the wall. One pair is one
+reading, not a verdict: the wall moves with cache state, so compare walls only across repeated pairs.
+
+What the patch does not cover yet: a `kill -9` or crash of `bst` can leave its sandboxes building after the audit
+refunds (`UX-2220`); the controller cannot withdraw a token `bst` holds while elements are ready (`UX-2221`);
+remote execution takes local tokens and under-uses them; nested recc through casd runs outside the pool
+(`UX-2218`); nothing in the report marks a run as patched (`UX-2223`), so name the run directories.
+
+## Before the first capture
+
+`bga doctor PROJECT --jobserver [-- bst GLOBAL-OPTS build TARGET]` (`UX-1930`) reads the project's command text and the host and names each hazard above once per element with its row and flag; it never answers clear, and its last line lists the Makefiles, generated code, drivers another program starts and sandbox makes it did not read. Add `--baseline RUN` for the memory check.
 
 ## What is not measured yet
 

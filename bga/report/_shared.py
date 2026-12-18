@@ -3,6 +3,7 @@
 from typing import Optional
 
 from ..ingest.models import AttributionCategory
+from ..plural import plural
 
 # Section names understood by format_text/format_json's `section`
 # parameter, one per P1-14 hybrid subcommand alias (`graph`/`floors`/
@@ -152,25 +153,44 @@ _RESOURCE_WAIT_ADVICE_UNKNOWN_CAPACITY = (
 _RESOURCE_WAIT_SWEEP_UNKNOWN_CAPACITY = "; `bga sweep` shows the shape of the curve either way"
 
 
-def resource_wait_advice(capacity_verdict: Optional[dict] = None) -> tuple[str, str]:
+def _builders_already_cover(pool: Optional[dict]) -> Optional[str]:
+    """UX-1580: the Builders line's own proposal, when it is fewer builders and builders x max-jobs already reach the cores."""
+    pool = pool or {}
+    configured, proposed, cores = pool.get('configured'), pool.get('builders'), pool.get('host_cpu_count')
+    builders, jobs = (configured or (None, None))[:2]
+    if not (builders and jobs and cores and proposed is not None and proposed < builders and builders * jobs >= cores):
+        return None
+    return (
+        f"builders x max-jobs = {builders * jobs} already covers {plural(cores, 'core')}; "
+        f"the Builders line proposes {proposed}, so more builders is not the lever"
+    )
+
+
+def resource_wait_advice(
+    capacity_verdict: Optional[dict] = None, builder_pool: Optional[dict] = None
+) -> tuple[str, str]:
     """`(advice, sweep clause)` for resource wait under this run's capacity verdict; the clause may be empty."""
     verdict = capacity_verdict or {}
     if verdict.get('oversubscribed'):
         return _RESOURCE_WAIT_ADVICE_OVERSUBSCRIBED, ""
+    if covered := _builders_already_cover(builder_pool):
+        return covered, ""
     if not verdict.get('checks_ran'):
         return _RESOURCE_WAIT_ADVICE_UNKNOWN_CAPACITY, _RESOURCE_WAIT_SWEEP_UNKNOWN_CAPACITY
     return _RESOURCE_WAIT_ADVICE, _RESOURCE_WAIT_SWEEP
 
 
-def resource_wait_step(capacity_verdict: Optional[dict] = None) -> str:
+def resource_wait_step(capacity_verdict: Optional[dict] = None, builder_pool: Optional[dict] = None) -> str:
     """The wait-category step's advice: it names `bga sweep`, the command the step hands over, and no other."""
-    advice, _ = resource_wait_advice(capacity_verdict)
+    advice, _ = resource_wait_advice(capacity_verdict, builder_pool)
     if advice == _RESOURCE_WAIT_ADVICE:
         return "replay more builders with bga sweep to find the knee point"
     return f"{advice}; bga sweep shows the shape of the curve either way"
 
 
-def resolve_attribution_hint(key: str, capacity_verdict: Optional[dict] = None) -> Optional[str]:
+def resolve_attribution_hint(
+    key: str, capacity_verdict: Optional[dict] = None, builder_pool: Optional[dict] = None
+) -> Optional[str]:
     """UX-35: the next-step hint for one attribution category, given this
     run's own already-decided capacity verdict
     (`AnalysisResult.capacity_verdict`).
@@ -182,7 +202,7 @@ def resolve_attribution_hint(key: str, capacity_verdict: Optional[dict] = None) 
     """
     if key != _RESOURCE_WAIT_KEY:
         return ATTRIBUTION_CATEGORY_HINTS_BY_KEY.get(key)
-    advice, sweep = resource_wait_advice(capacity_verdict)
+    advice, sweep = resource_wait_advice(capacity_verdict, builder_pool)
     return f"{RESOURCE_WAIT_SATURATED} — {advice}{sweep}"
 
 

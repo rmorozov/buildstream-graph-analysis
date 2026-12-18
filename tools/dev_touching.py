@@ -50,6 +50,10 @@ EVERYTHING = (
 )
 
 
+# Edges no grep or coverage map can see: the test reaches the module through a rendered page (UX-1684).
+DECLARED = {"bga/findings.py": ("tests/unit/test_findings_say_each_thing_once.py",)}
+
+
 # `UX-605`: an entry naming more test files than the selector's own
 # bound is not a selection. Measured on the map CI adopted in
 # `0bc5aff`: **38 of 85** modules named 100+ of 449 test files, topping
@@ -221,6 +225,8 @@ def select(changed, census=True):
         return sorted(test_files()), {"*": f"shared harness changed: {everything}"}
 
     chosen, why = {}, {}
+    # UX-2120: a deleted test file is never handed to pytest, which would collect nothing at all.
+    changed = [p for p in changed if not pathlib.Path(p).name.startswith("test_") or (REPO / p).exists()]
     for name in census_set() if census else ():
         chosen[name] = True
         why.setdefault(name, []).append("census")
@@ -242,6 +248,9 @@ def select(changed, census=True):
             if (REPO / candidate).exists():
                 chosen[candidate] = True
                 why.setdefault(candidate, []).append("map")
+        for candidate in (c for c in DECLARED.get(path, ()) if (REPO / c).exists()):
+            chosen[candidate] = True
+            why.setdefault(candidate, []).append("declared")
         spellings = [re.escape(t) for t in sorted(tokens)]
         importing = import_pattern(path)
         if importing:

@@ -88,17 +88,33 @@ expect the churn; `bga doctor` warns when it finds one.
 A multi-hour capture is interrupted more often than it fails, so Ctrl-C
 is a supported way to end one rather than an accident.
 
-`bga snapshot` exits **130**. Whatever the build completed is kept and
-analyzed, and the report says the build did not finish — so no figure
+`bga snapshot` exits **130**, or **143** when SIGTERM stopped it (a CI
+job's cancel, `timeout`; `UX-1496`). Whatever the build completed is kept and,
+but for the copy-out case below, analyzed, and the report says the build did not finish — so no figure
 in it is presented as a measurement of a whole build, and a later
 comparison against that snapshot refuses for the same reason any
 unfinished build does. Interrupting *before* the build starts (the hook
 compile, the census walk) leaves nothing behind and says so, rather
 than leaving a snapshot that looks like a capture.
 
-An interrupt during the post-build extraction is the one case with a
-next step: `build.log` is complete, and the printed notice names the
+Two cases have a next step. An interrupt during the post-build
+extraction: `build.log` is complete, and the printed notice names the
 `bga extract` line that re-runs just the step that was cut off.
+
+An interrupt while the raw Plane 2 log is moved out of the capture's
+scratch (or a write that fails there) analyzes **nothing** (`UX-1434`): a
+partial copy must not be read as the whole trace, so the copy is removed,
+the complete trace stays in the capture's private scratch, owner-only
+(`0600`), and `bga` prints
+
+```text
+Interrupted (SIGINT), and no Plane 2 trace can be analyzed: the raw Plane 2 log's copy to <path> was interrupted; the complete trace is kept at <kept>
+```
+
+before exiting 130 on a Ctrl-C. Read the kept trace with `bga capture report <kept>`,
+or `bga capture report --json <kept> > plane2.json` for `bga analyze
+--plane2` (checked on a hand-written owner-only trace: both exit 0, the
+second writing a `plane2/v4` report).
 
 The build gets a grace period to stop on its own before `bga`
 escalates, because a big build's `queue_summary` — which the whole
@@ -274,16 +290,21 @@ image with no compiler, build the other kind once on a machine of the
 same architecture and install that instead (`UX-1373`):
 
 ```bash
-BGA_HOOK=prebuilt pip wheel --no-deps -w dist ./buildstream-graph-analysis   # bga-*-py3-none-linux_<arch>.whl
-pip install dist/bga-*-linux_*.whl
+BGA_HOOK=prebuilt pip wheel --no-deps -w dist ./buildstream-graph-analysis   # bga-*-py3-none-manylinux_2_<glibc>_<arch>[.musllinux_1_1_<arch>].whl
+pip install dist/bga-*linux_*.whl
 ```
 
 It carries both binaries and a stamp of their sources' sha256; a capture
 uses them only while the stamp matches and the machine is the one they
 were built on, and otherwise compiles as before. `bga doctor` says which.
-The sandbox's glibc must be at least the newest symbol version the hook
-asks for — `GLIBC_2.34` when built on Ubuntu 24.04 (`objdump -T hook.so`)
-— the same floor a hook compiled at capture time on that host has.
+The two preloads link no libc (`UX-2018`), so the libc that matters is the
+sandbox's, not the host's: built inside manylinux2014 (as CI does, for
+x86_64 and aarch64) the wheel is tagged `manylinux_2_17` and `musllinux_1_1`
+and its hook loads in either sandbox. Built on a newer glibc, its headers
+set the floor, and the musl tag is dropped when the hook names a symbol musl
+lacks (`__isoc23_strtol` from glibc 2.38's headers). A capture preloads it as
+`LD_PRELOAD="hook.so libdl.so.2"`: glibc before 2.34 keeps `dlsym` there, and
+musl reads the name as its own libc, so it must come after the hook.
 
 `--single-branch` because this repository doubles as the capture archive
 (`UX-77`): `captures/*` branches — twelve as of 2026-09-07 (`git
@@ -435,8 +456,10 @@ quoted from the code that prints it.
 
 **The capture says `PLANE 2 CAPTURED NOTHING`** (`format_untraced_build_warning`,
 `tools/bst_native_build_tracer.py`). The build ran sandbox tasks and the
-hook recorded 0 processes, so `bwrap` never resolved to bga's shim inside
-the build. The message tells you to re-run with `--diagnose`; the next
+hook recorded 0 processes. When no sandbox was attributed, `bwrap` never
+resolved to bga's shim inside the build; when the shim ran, the message
+says so and names the likely cause - a static (busybox-style) sysroot, a
+hook `.so` that failed to load, or an unwritable `BST_TRACE_LOG`. The message tells you to re-run with `--diagnose`; the next
 section reads what that prints.
 
 **The capture stops before the build with `the bwrap shim at <path> ...`**
@@ -866,7 +889,7 @@ What to do next (ranked by Plane 1 impact):
   the critical path each, 513.5-1569.8s apiece, 2083.3s together):
     - already compute-bound at 3.4-3.6 cores busy - nothing to gain from their
       parallelism; shortening them means less work
-    - its largest single process peaked at 1902 MB resident - multiply by however many
+    - its largest single process peaked at 1902 MiB resident - multiply by however many
       elements build concurrently before raising `builders` (the capture recorded no
       host memory, so this cannot do it for you)
     - it pays 186.7s for an operation 8 other elements also run (15x in total):
@@ -1137,9 +1160,46 @@ branch or a tag is pinned) decides *when* rebuilds happen; the blast
 figures here decide *what one costs when it does*. Both matter, and
 only the second is measurable from the project on disk.
 
-Elements from a junctioned subproject are counted as unreadable rather
-than as sourcing nothing: their `.bst` files live in that project, not
-this one, and the report says how many it could not speak for.
+A junctioned subproject's elements are read through its local checkout,
+by the identity the inventory stores (`junctions/x.bst:files/src`,
+`UX-182`). Only a junction with no checkout on disk, a remote one not yet
+fetched, leaves its elements unreadable rather than sourcing nothing,
+and the report says how many it could not speak for.
+
+## Working with junctions
+
+BuildStream names a junctioned element by the path that reaches it,
+`junctions/platform.bst:pkgs/zlib.bst`, nested `a.bst:b.bst:c.bst`.
+Its log's `Targets:` line drops that path and prints `pkgs/zlib.bst`,
+and two projects can each ship a `pkgs/zlib.bst`. So `bga` keeps three
+rules:
+
+- **Type an element the way `bst show` prints it.** Every command that
+  takes an element reads the full name. A short name is the top
+  project's, and when a junction ships the same name `blast` and
+  `whatif` say so (`UX-2188`); a short name only a junction ships is
+  refused with its full name offered (`UX-1330`).
+- **A jobserver glob or annotation names the element inside its own
+  project**, without the junction prefix. An annotation applies to its
+  own project's element only (`UX-2187`); a `--jobserver-auth-override`
+  glob matches that name in every project and cannot pick one.
+- **A log is qualified from what it holds.** `bga snapshot` reads the
+  typed command (`UX-1356`); `bga extract` reads the log's own
+  `Pipeline` block, and refuses a short name two projects ship in one
+  build, naming both, until `--target` says which (`UX-2186`).
+
+| command | the name it takes | local junction (checked out on disk) | remote junction (git, tar) |
+|---|---|---|---|
+| `bga snapshot -- bst build T` | `T` as typed to `bst` | qualified from the typed command, a wrapper script's included | the same: `bst` resolves it |
+| `bga extract PROJECT LOG RUN` | the log's `Targets:` line | qualified from the log's `Pipeline` block, or `--target` | the same |
+| `bga blast X` | an element, a junction, a path, a url | a junction prices every element behind it; a path inside its checkout reads as `junction.bst:path` | a junction prices the elements behind it; the fetch is not priced, and a path has no checkout to sit in |
+| `bga whatif RUN --element E`, `--drop-edge P S` | full names | as in the graph | as in the graph |
+| `bga correlate`, `bga analyze` | — | Plane 2 joins on the full name (`UX-1320`); By Junction rolls work up per junction (`UX-1327`) | the same |
+| `bga cache-logs PROJECT` | — | reads every junction's log tree, naming each project from its checkout's `project.conf` (`UX-1325`) | named in one line; read it with `--project NAME` |
+| `bga doctor PROJECT` | — | counts what the junction stages (`UX-1328`) | reports what it could not see |
+| `public: bga: jobserver-auth:` | the element's own `.bst` | forces that project's element only | the same, through the junction's own tree |
+| `--jobserver-auth-override 'style:glob'` | the name inside its project | matches that name in every project | the same |
+| `bga variant-cost RUN RUN` | runs | junction staging is not measured (`[junction_staging]`) | the same |
 
 ## Step 8 — put it in CI
 
@@ -1304,6 +1364,23 @@ what you compare a pre-commit run against — `bga compare` refuses a
 cold-vs-incremental pair outright, which is the point of having both.
 See [`docs/audits/round-9.md`](../audits/round-9.md) and
 [`UX-86`](../backlog/scenarios/UX-0086-caches-off-capture-has-never-been-performed.md).
+
+## The owner's 16-core reading
+
+Four rows wait on a 16-core x86 host (`UX-1280`, `UX-1520`, `UX-1548`, `UX-1858`). On that host, from a fresh
+clone:
+
+```sh
+python3 -m venv ~/bga-venv && . ~/bga-venv/bin/activate
+pip install 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' && pip install -e '.[nix]'
+python3 tools/owner_reading.py --plan        # the legs and the estimate
+python3 tools/owner_reading.py --out reading.json
+```
+
+It checks the host first and, on a missing prerequisite or a failed `bga doctor --jobserver` check, prints the
+command that fixes it and measures nothing. Close other work before it starts: a busy desktop is noise. An
+interrupted run resumes when the same command is run again on the same head: finished legs stay, a failed or
+interrupted leg runs again. Send back `reading.json` and `reading.logs.tar.gz`.
 
 ## Where to go next
 

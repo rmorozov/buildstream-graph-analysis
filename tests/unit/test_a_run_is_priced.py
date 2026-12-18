@@ -357,6 +357,16 @@ DATE_MISMATCH_WAIVER["130"] = (
     "work date and the date of its own commit on the "
     "branch; #249 squash-merged it on 2026-09-22",
 )
+DATE_MISMATCH_WAIVER["180"] = (
+    "2026-12-02",
+    "round 180's document states 2026-12-01, the date of its own commits on the "
+    "branch; #362 squash-merged it at 21:34Z, dated 00:34 +0300 on 2026-12-02",
+)
+DATE_MISMATCH_WAIVER["181"] = (
+    "2026-12-02",
+    "round 181's document states 2026-12-01, the date of its own commits on the "
+    "branch; #361 squash-merged it at 04:47Z on 2026-12-02",
+)
 #: The same shape, two days wide: #354 sat over a weekend.
 DATE_MISMATCH_WAIVER["176"] = (
     "2026-11-30",
@@ -372,6 +382,11 @@ DATE_MISMATCH_WAIVER["177"] = (
 DATE_MISMATCH_WAIVER["178"] = (
     "2026-12-01",
     "round 178's document states 2026-11-30, the round's work date; #358 squash-merged it on 2026-12-01",
+)
+DATE_MISMATCH_WAIVER["223"] = (
+    "2026-12-16",
+    "round 223's document states 2026-12-15; it was round-222.md until the 2026-12-16 catch-up onto #423 renamed it "
+    "inside a merge commit, which `--diff-filter=A` does not read",
 )
 
 

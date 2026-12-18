@@ -34,7 +34,7 @@ def test_the_line_names_exactly_the_joint_elements_missing_from_the_table(run):
 
 
 def _named(line, joint):
-    order = re.findall(r"([^\s>]+) \(\d", next(s for s in joint["detail"] if "In this order" in s))
+    order = re.findall(r"([^\s>]+) \(build \d", next(s for s in joint["detail"] if "In this order" in s))
     nums = re.split(r", | and ", re.search(r" so steps? (.*?) enters? here", line).group(1))
     return {order[int(n) - 1] for n in nums}
 

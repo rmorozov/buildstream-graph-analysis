@@ -143,6 +143,15 @@ on:
         type: choice
         options: ["off", "auto"]
         default: "off"
+      gate:
+        description: >-
+          UX-1858. `off` leaves the jobserver's gate out of LD_PRELOAD
+          (BST_TRACE_JSGATE=off) under `jobserver: auto`; dispatch a ref
+          with `on`, then `off`, and read both with
+          examples/20-forced-width/census.py.
+        type: choice
+        options: ["on", "off"]
+        default: "on"
   # UX-81: trend data cannot accumulate if a human has to click. Weekly
   # is enough at ~65 runner-minutes per capture, and three captures of one
   # pinned ref is what `bga compare --baseline-run ... --band-k` needs
@@ -181,7 +190,7 @@ on:
 
 concurrency:
   # UX-905: the two jobserver arms of one ref publish to distinct refs.
-  group: real-project-capture-${{ github.ref }}-${{ github.event.inputs.jobserver || 'off' }}
+  group: real-project-capture-${{ github.ref }}-${{ github.event.inputs.jobserver || 'off' }}-${{ github.event.inputs.gate || 'on' }}
   # Kept for dispatch: two dispatches of the same ref should not race for
   # the same publish refs. With the push trigger gone, this can no longer
   # cancel a capture that a push happened to overlap.
@@ -208,8 +217,10 @@ env:
   CAPTURE_MODE: ${{ github.event.inputs.capture_mode || (github.event.schedule == '0 4 1 * *' && 'cold') || 'incremental' }}
   # UX-905: a schedule never sets it, so the baseline stays the mode off.
   JOBSERVER: ${{ github.event.inputs.jobserver || 'off' }}
+  # UX-1858: a schedule never sets it; `off` only means something under `JOBSERVER=auto`.
+  GATE: ${{ github.event.inputs.gate || 'on' }}
   # The ref's mode segment: an `auto` arm must never join an `off` glob.
-  REF_MODE: ${{ github.event.inputs.capture_mode || (github.event.schedule == '0 4 1 * *' && 'cold') || 'incremental' }}${{ github.event.inputs.jobserver == 'auto' && '_jsauto' || '' }}
+  REF_MODE: ${{ github.event.inputs.capture_mode || (github.event.schedule == '0 4 1 * *' && 'cold') || 'incremental' }}${{ github.event.inputs.jobserver == 'auto' && '_jsauto' || '' }}${{ github.event.inputs.jobserver == 'auto' && github.event.inputs.gate == 'off' && '_nogate' || '' }}
 
 jobs:
   capture:
@@ -498,6 +509,8 @@ jobs:
           if [ "$TRACE_SPINE" = "true" ]; then SPINE="--trace-spine"; fi
           JS=""
           if [ "$JOBSERVER" = "auto" ]; then JS="--jobserver $(nproc)"; fi
+          # UX-1858: the tracer's switch, read from its own environment; the gate is the default.
+          if [ "$JOBSERVER" = "auto" ] && [ "$GATE" = "off" ]; then export BST_TRACE_JSGATE=off; fi
           # UX-905: a hang leaves no report, so a quiet host is dumped as it happens.
           python3 -m tools.hang_witness --out capture/hang-witness.log &
           WITNESS=$!
@@ -505,6 +518,7 @@ jobs:
           python3 -m tools.bst_native_build_tracer run \
             --wrapped-log capture/build.log \
             --raw-log capture/native-trace.log \
+            --cpu-samples capture/element-cpu-samples.jsonl \
             --invocation-log capture/invocations.jsonl \
             --argv-log capture/bwrap-argv.jsonl \
             $OPENS $SPINE $JS \
@@ -627,6 +641,7 @@ jobs:
             echo "capture_mode=$CAPTURE_MODE"
             # UX-905: which arm of the jobserver pair this capture is.
             echo "jobserver=$JOBSERVER"
+            echo "gate=$GATE"
             # UX-96: the target belongs here for the same reason the mode
             # does. Two captures of *different* targets are different
             # builds, and the ref name carries commit, mode, builders and
@@ -691,13 +706,27 @@ jobs:
               # published in full.
               head -c 4000000 capture/native-trace.log \
                 > capture/native-trace.head.log || true
-              echo "full log dropped from the tarball: $trace_bytes bytes;" \
-                   "first 4 MB kept as native-trace.head.log" \
-                > capture/native-trace.log.omitted
+              # UX-1681: the artifact above already holds the whole log for its retention.
+              # After a plain retry the trace belongs to build-traced.log and its report is traced-only.
+              plane1_log=build.log; rederived=native-report.json
+              if [ -f capture/build-traced.log ]; then
+                plane1_log=build-traced.log; rederived=native-report-traced-only.json
+              fi
+              {
+                echo "full log dropped from the tarball: $trace_bytes bytes;" \
+                     "first 4 MB kept as native-trace.head.log"
+                echo "the whole log is in run ${{ github.run_id }}'s fdsdk-capture artifact for 14 days;" \
+                     "re-derive the report from it:"
+                echo "python3 -m tools.bst_native_build_tracer report native-trace.log --json" \
+                     "--invocations invocations.jsonl --plane1-log $plane1_log" \
+                     "--cpu-samples element-cpu-samples.jsonl > $rederived"
+              } > capture/native-trace.log.omitted
+              tail -n 2 capture/native-trace.log.omitted | sed '1s/^/raw_log: /' >> capture/capture-context.txt
               rm capture/native-trace.log
             fi
           fi
-          tar -czf publish/capture.tar.gz -C capture .
+          # UX-1681: the CPU samples ride the artifact beside the whole log, not the branch.
+          tar -czf publish/capture.tar.gz --exclude=./element-cpu-samples.jsonl -C capture .
           # UX-81: the extracted run directory, uncompressed, beside the
           # tarball. ~155 KB, and it makes `bga analyze <checkout>/run`
           # work on a bare checkout of a capture ref with no untar step -

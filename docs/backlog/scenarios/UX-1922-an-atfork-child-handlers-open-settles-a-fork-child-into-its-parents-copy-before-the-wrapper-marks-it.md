@@ -1,0 +1,34 @@
+# UX-1922: an atfork child handler's open settles a fork child into its parent's copy before the wrapper marks it
+
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker on `#380` at `60aedcad` (`/mnt/project-files/steward-breaker-2026-12-04/brk380g/REPORT.md`), 2026-12-06, a regression against main | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Guard:** none — not started; the Acceptance Test names the guard to write
+
+## Motivation
+
+The `fork` wrapper marks its child only once the real `fork` returns, after the program's own atfork child handlers;
+in the pid-only build with kcmp refused a handler's open settles the child into the parent's copy, and every later
+open of the child is counted under the parent.
+
+```text
+af.sh HOOK 10 deny open exit, pid-only   c0, c1 under P 10/10; main: under C
+```
+
+## Decomposition
+
+surfaces: `fork`, `place_window` in `tools/native_trace/hook.c`
+guards: the brk380g cell named below
+gap: an atfork child handler that opens; pid-only; kcmp refused
+track: judgement
+
+## Required Fix
+
+A fork child's opens count under the child even when a handler opens first.
+
+## Out of Scope
+
+The other brk380g rows; `UX-1789`'s labels.
+
+## Acceptance Test
+
+`af.sh` under C 10/10. Mutation: the mark moved back after the handlers (red). No atfork handler of the hook's own (UX-1550).

@@ -22,7 +22,7 @@ from tests.unit.test_the_pinned_bst_is_the_documented_one import pinned
 
 REPO = Path(__file__).resolve().parents[2]
 REGISTER = REPO / "tests" / "bst_claims.json"
-VERSIONED = re.compile(r"\bBuildStream \d+\.\d+\.\d+\b")
+VERSIONED = re.compile(r"(?:\bBuildStream|`bst`|\bbst) \d+\.\d+\.\d+\b")  # both spellings (UX-1407)
 FIELDS = {"id", "claim", "sites", "confirmed_on", "confirmed_by", "read"}
 PROVENANCE_FIELDS = {"path", "anchor", "reason"}
 ROOTS = ("bga", "tools")
@@ -103,6 +103,11 @@ def test_every_provenance_entry_is_whole_and_still_holds():
         if not (REPO / e["path"]).is_file() or where(e) is None
     ]
     assert lost == [], "move the anchor with the sentence, or retire the provenance entry:\n" + "\n".join(lost)
+
+
+def test_the_pattern_sees_both_spellings():
+    assert all(VERSIONED.search(f"read on {name} 2.8.1 here") for name in ("BuildStream", "bst", "`bst`"))
+    assert not VERSIONED.search("bst-2.8.1 or BuildStream 2.8 or rebst 2.8.1")
 
 
 def test_every_versioned_line_in_bga_and_tools_is_registered_or_provenance():

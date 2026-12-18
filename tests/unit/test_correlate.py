@@ -422,7 +422,7 @@ def test_a_single_process_serialization_point_reaches_the_join():
 def test_peak_memory_reaches_the_join():
     steps = _steps(correlate(_real_analysis(), _rich_native()), CMAKE)
 
-    assert any("1902 MB" in step for step in steps)
+    assert any("1902 MiB" in step for step in steps)
 
 
 def test_measured_findings_outrank_the_hedged_one():
@@ -628,10 +628,24 @@ class TestTheReportArgumentIsOptionalWhenTheCaptureKeptThemTogether:
         result = self._correlate(str(snapshot / "run"))
 
         assert result.returncode == 2, result.stdout
-        assert "no Plane 2 report given, and none beside" in result.stderr
+        assert "has no Plane 2 report: the run was captured without Plane 2" in result.stderr
+        # UX-1376: what the run lacks comes before what to pass.
+        assert result.stderr.index("captured without Plane 2") < result.stderr.index("Pass a Plane 2 report")
+        assert result.stdout == ""
+
+    def test_omitting_it_under_format_json_refuses_in_json(self, tmp_path):
+        """UX-1376: a script asking for JSON gets one JSON object naming the reason, and a non-zero exit."""
+        snapshot = self._snapshot(tmp_path, with_plane2=False)
+
+        result = self._correlate(str(snapshot / "run"), "--format", "json")
+
+        assert result.returncode == 2, result.stdout
+        document = json.loads(result.stdout)
+        assert document["refused"] == "no_plane2_report"
+        assert "captured without Plane 2" in document["reason"]
 
     def test_a_run_directory_not_from_a_capture_is_not_guessed_about(self):
         result = self._correlate(GOLDEN_RUN)
 
         assert result.returncode == 2
-        assert "none beside" in result.stderr
+        assert "has no Plane 2 report" in result.stderr

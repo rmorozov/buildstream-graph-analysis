@@ -63,7 +63,7 @@ def test_the_decision_log_reads_joined_and_declared_env(tmp_path, monkeypatch):
     policy, _marker = _decide_through_the_real_gate(tmp_path, monkeypatch, "custom", opts, "exit 127\n")
     assert policy == "declared_env"
     with open(tmp_path / "decisions.jsonl", encoding="utf-8") as handle:
-        assert json.loads(handle.readline())["decision"] == "joined"
+        assert json.loads(next(filter(str.strip, handle)))["decision"] == "joined"
 
 
 def _shim_argv(tmp_path, monkeypatch, **setenv):
@@ -108,7 +108,7 @@ def test_a_composed_name_of_one_pins_the_element(tmp_path, monkeypatch):
     policy, _marker = _decide_through_the_real_gate(tmp_path, monkeypatch, "custom", opts, "exit 127\n")
     assert policy is None
     with open(tmp_path / "decisions.jsonl", encoding="utf-8") as handle:
-        assert json.loads(handle.readline())["decision"] == "pinned"
+        assert json.loads(next(filter(str.strip, handle)))["decision"] == "pinned"
     argv = _shim_argv(tmp_path, monkeypatch, MYJOBS="-j1")
     assert _setenv_values(argv, "MYJOBS") == ["-j1"]
     assert _setenv_values(argv, "MAKEFLAGS") == []

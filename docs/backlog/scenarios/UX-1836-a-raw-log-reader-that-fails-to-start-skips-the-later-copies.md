@@ -1,0 +1,34 @@
+# UX-1836: a raw-log reader that fails to start skips the copies after it
+
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1590` | **Found by:** round 202's breaker on the UX-1590 review fix (pre-existing on its parent) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Guard:** none — not started; the Acceptance Test names the guard to write
+
+## Motivation
+
+`publish_raw_log` calls `progress.raw_log_ready()` outside its try, and `copy_out` catches only `PublishInterrupted`
+and `KeyboardInterrupt`. A callback that raises anything else (`RawLogCompressor.start` raises
+`RuntimeError("can't start new thread")` at a thread limit) leaves `copy_out` after the raw log moved: argv,
+diagnostics (not even created empty), the diagnostics stderr, invocations, the jobserver ledger and decisions are
+lost. Interrupted, `CaptureInterrupted` carries `refused=None`; clean, a bare RuntimeError escapes after the scratch
+is gone. Measured with the raise injected (not a real thread limit): argv, invocations and diag MISSING in raise,
+raise:clean and the parent tree; 20/11/276 bytes in the controls (`/mnt/project-files/round-202-filings/ux1836/sidecars.py`).
+
+## Decomposition
+
+surfaces: `publish_raw_log` and `copy_out` in `tools/bst_native_build_tracer.py`, `RawLogCompressor.start`
+guards: a reader that raises at start, interrupted and clean; the copies after it all land
+gap: a failed reader start is not a failed publish, but it ends the teardown
+track: judgement
+
+## Required Fix
+
+A reader that fails to start is reported and leaves the plain log published; every later copy still runs.
+
+## Out of Scope
+
+A second interrupt (`UX-1590`); a failed small copy (`UX-1827`).
+
+## Acceptance Test
+
+`sidecars.py raise` and `raise:clean` read every sidecar present and the failure named. Mutation: let the raise escape `copy_out` again (red).

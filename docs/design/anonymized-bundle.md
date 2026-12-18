@@ -70,7 +70,7 @@ it could pass beside an unclassified private field.
 
 So the class lives in a **disclosure policy per exported member**,
 versioned by that member's contract (`graph/v9`, `trace/v9`,
-`run-context/v9`, `plane2/v3`, `sources/v1`, `host-samples/v1`, and the
+`run-context/v9`, `plane2/v4`, `sources/v1`, `host-samples/v1`, and the
 uncontracted members by name). The policy names every value path,
 including map keys that are data (every `per_element` key of
 `plane2.json` is class A, whatever its value) and array items. The

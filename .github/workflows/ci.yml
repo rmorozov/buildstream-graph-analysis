@@ -123,6 +123,10 @@ jobs:
       - name: Install dependencies
         run: pip install -e ".[dev]"
 
+      # `UX-1927`: the blank-set guard's fork-count cells read `strace`, which ubuntu-latest does not ship.
+      - name: Install strace
+        run: sudo apt-get update && sudo apt-get install -y strace
+
       # `UX-997`: `tests/ci_reference.json`/`touch_map.json`/`flake_ledger.json`
       # and `docs/audits/mutation.md` are gitignored since T2 - every guard in
       # this job that reads one needs it fetched before the first `pytest`.
@@ -137,6 +141,10 @@ jobs:
 
       # `UX-1111`: no small-tier backstop step - pytest-timeout (`timeout` in
       # pyproject.toml) fails a hung test by name inside the run below.
+      - name: Allow a user namespace to mount
+        # The minted-pool walk masks /proc in its own user namespace; same sysctl as bst-smoke.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       # UX-420: one interpreter writes a report, because one is enough
       # to read this runner against its own past and four would be four
       # references to keep true.
@@ -529,9 +537,10 @@ jobs:
       # `UX-743`: 120 -> 900. All four jobs of run 34054287865 were
       # killed at 120 with no test failure recorded.
       # Round 152: 900 -> 1200, 3.6x the 333s run 36527886347 took on 3.9.
+      # `UX-1752`: 1200 -> 3600, 3.5x the 1036s run 47488717630 took on 3.14.
       # `UX-1111`: push only; the timeout stays for a hang in collection.
       - name: Test (small tier, single process)
-        run: PYTEST_XDIST= timeout 1200 make test-small
+        run: PYTEST_XDIST= timeout 3600 make test-small
         if: github.event_name == 'push'
 
       # `UX-943`: what the adopt jobs read - every step of this cell
@@ -1129,13 +1138,90 @@ jobs:
           "
 
       - name: Both wheel kinds build, and only the prebuilt one carries binaries
-        # UX-1373: BGA_HOOK=prebuilt is a py3-none-<platform> wheel with the hook, the spine and their stamp.
+        # UX-1373, UX-1512: BGA_HOOK=prebuilt is a py3-none-<platform> wheel with the hook, the spine, bga-token and their stamp.
         run: |
           set -euo pipefail
           BGA_HOOK=prebuilt python -m build --wheel --outdir dist-prebuilt/
-          ls dist-prebuilt/*-py3-none-linux_x86_64.whl
-          [ "$(unzip -l dist-prebuilt/*.whl | grep -cE 'native_trace/prebuilt/(hook\.so|spine|stamp\.json)$')" = 3 ]
+          ls dist-prebuilt/*-py3-none-manylinux_2_*_x86_64.whl
+          [ "$(unzip -l dist-prebuilt/*.whl | grep -cE 'native_trace/prebuilt/(hook\.so|spine|bga-token|stamp\.json)$')" = 4 ]
           [ "$(unzip -l dist/*.whl | grep -cE 'native_trace/prebuilt/')" = 0 ]
+
+  prebuilt-portable:
+    # UX-2018: one wheel per architecture, built under glibc 2.17, whose preloads link no libc and so load in a
+    # musl or glibc sandbox alike; the wheel carries both tags and each leg below earns one.
+    # A `container:` job would run node actions on glibc 2.17; docker run keeps checkout on the runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the prebuilt wheel inside manylinux2014 (glibc 2.17)
+        run: |
+          set -euo pipefail
+          # CC=gcc: the image's `cc` may be the system gcc 4.8, which has no <stdatomic.h>.
+          # Root for yum: the static spine needs glibc-static, which the image lacks (ld: cannot find -lc).
+          docker run --rm -e HOME=/tmp -e CC=gcc -e BGA_HOOK=prebuilt -e OWNER="$(id -u):$(id -g)" \
+            -v "$PWD:/src" -w /src "quay.io/pypa/manylinux2014_${ARCH}" \
+            bash -c 'set -e; yum install -y -q glibc-static; /opt/python/cp312-cp312/bin/python -m pip install build; /opt/python/cp312-cp312/bin/python -m build --wheel --outdir dist-portable/; chown -R "$OWNER" dist-portable build'
+          unzip -p dist-portable/*.whl '*native_trace/prebuilt/stamp.json'
+          # A preload naming one symbol outside prebuilt.MUSL_SYMBOLS loses the musllinux tag (the stamp's musl_lacks), and this line reds.
+          ls "dist-portable/"*"-py3-none-manylinux_2_17_${ARCH}.musllinux_1_1_${ARCH}.whl"
+          mkdir portable && unzip -p dist-portable/*.whl '*native_trace/prebuilt/hook.so' > portable/hook.so
+
+      - name: The wheel's hook records a fork, its exec and its opens under musl 1.1, 1.2 and glibc 2.17 to 2.39
+        run: |
+          set -euo pipefail
+          # glibc's ld.so says "cannot be preloaded" and exits 0 for a hook it cannot load, musl exits 127 or
+          # skips it, so every leg reads its START and END rows; -z now fails a missing symbol at load. The opened
+          # path is read too: an exec row is written whoever binds open(), an OPENS path only through the hook's.
+          # Alma 8's cat is coreutils' multicall binary, so its argv reads `--coreutils-prog-shebang=cat /usr/bin/cat`.
+          for image in alpine:3.12 alpine:3.20 centos:7 almalinux:8 ubuntu:20.04 ubuntu:24.04; do
+            rm -f portable/trace.log portable/stderr.txt
+            docker run --rm -v "$PWD/portable:/p" -e "LD_PRELOAD=/p/hook.so libdl.so.2" -e BST_TRACE_LOG=/p/trace.log \
+              -e BST_TRACE_OPENS=1 "$image" sh -c '(cat /etc/hostname >/dev/null) & wait' 2>portable/stderr.txt || { cat portable/stderr.txt; exit 1; }
+            if grep -qE 'cannot be preloaded|Error (loading shared library|relocating)|symbol lookup error' portable/stderr.txt; then
+              echo "$image"; cat portable/stderr.txt; exit 1
+            fi
+            grep -q '^START .*cat /etc/hostname$' portable/trace.log || { echo "$image: no START"; cat portable/trace.log; exit 1; }
+            grep -q '^END ' portable/trace.log || { echo "$image: no END"; cat portable/trace.log; exit 1; }
+            grep -qx '/etc/hostname' portable/trace.log || { echo "$image: open() not interposed"; cat portable/trace.log; exit 1; }
+            echo "::notice::UX-2018 ${ARCH} ${image}: $(grep -c '^START ' portable/trace.log) START rows"
+          done
+
+      - name: The wheel's hook records exec from four threads under musl, glibc 2.17 and glibc 2.36
+        run: |
+          set -euo pipefail
+          cat > portable/threads.py <<'PY'
+          import os, subprocess, threading
+          ts = [threading.Thread(target=subprocess.call, args=(["true"],)) for _ in range(4)]
+          [t.start() for t in ts]
+          [t.join() for t in ts]
+          PY
+          for leg in "python:3.12-alpine3.20 python3" "centos:7 python" "python:3.12-slim python3"; do
+            set -- $leg
+            rm -f portable/trace.log
+            docker run --rm -v "$PWD/portable:/p" -e "LD_PRELOAD=/p/hook.so libdl.so.2" -e BST_TRACE_LOG=/p/trace.log \
+              "$1" "$2" /p/threads.py
+            for kind in START END; do
+              n=$(grep -c "^${kind} .*cmd=true$" portable/trace.log || true)
+              [ "$n" = 4 ] || { echo "$1: $n ${kind} rows for true, want 4"; cat portable/trace.log; exit 1; }
+            done
+          done
+
+      - name: The wheel installs on Alpine and finds its binaries
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/dist-portable:/d:ro" python:3.12-alpine3.20 sh -c 'pip install -q --no-deps --root-user-action=ignore /d/*.whl &&
+            python -c "from bga._tools.native_trace import prebuilt as p; assert all(p.find(n) for n in (\"hook.so\", \"spine\", \"bga-token\"))"'
 
   installed-capture:
     # UX-150: the shape real users deploy in - a wheel built from a
@@ -1206,9 +1292,9 @@ jobs:
           cd /tmp/theirproject/proj
           unset PYTHONPATH
           bga doctor . | tee /tmp/doctor.txt
-          grep -q "prebuilt hook and spine match" /tmp/doctor.txt
+          grep -q "prebuilt hook, spine and token helper match" /tmp/doctor.txt
           bga snapshot --diagnose -- bst --builders 2 build all.bst
-          # UX-1347: auto binds native_trace/wrappers into the sandbox, which only package-data ships;
+          # UX-1347: auto binds jobserver/client/wrappers into the sandbox, which only package-data ships;
           # the artifacts go first, or the second build is all cache hits and no sandbox runs.
           bst artifact delete --deps all all.bst
           bga snapshot --diagnose --jobserver auto -- bst --builders 2 build all.bst
@@ -1292,6 +1378,40 @@ jobs:
       - name: Real sandboxed build (manual.bst)
         working-directory: tests/fixtures/bst_show_project
         run: bst build manual.bst
+
+  bst-patch:
+    # UX-2212: the runtime patch's check on BuildStream's own interpreter. bga needs 3.11 and bst runs the
+    # patch on whatever its console script names, so this job is a 3.10 venv per pip release: the floor
+    # (2.8.0) and the pin. `bst_patch.py` is stdlib only, loaded here by path, so bga is not installed.
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.docs_only != 'true'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      - name: Check mode through each venv's bin/bst
+        run: |
+          set -euo pipefail
+          for version in 2.8.0 "${BST_VERSION}"; do
+            python -m venv "${RUNNER_TEMP}/bst-${version}"
+            "${RUNNER_TEMP}/bst-${version}/bin/pip" install --quiet "buildstream==${version}"
+            argv=$(PATH="${RUNNER_TEMP}/bst-${version}/bin:${PATH}" python - <<'PY'
+          import importlib.util, shlex
+          spec = importlib.util.spec_from_file_location("bst_patch", "tools/jobserver/bst_patch.py")
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          print(shlex.join(module.launch(["bst"])))
+          PY
+            )
+            BGA_BST_PATCH=check ${argv} 2> "check-${version}.txt" || { cat "check-${version}.txt"; exit 1; }
+            cat "check-${version}.txt"
+            grep -q "check passed on BuildStream ${version}; 29 hooked sources matched" "check-${version}.txt"
+          done
 
   bst-tests:
     # UX-84: the bst-gated tier, actually gated.
@@ -1418,12 +1538,12 @@ jobs:
           # - grep 43, echo 45 - for two commits, because
           # `test_the_bst_tier_pin_matches_what_collects` read the echo
           # and nothing read the grep. It now reads both (`UX-480`).
-          grep -qE "(^|[[:space:]=])55 passed([[:space:],]|$)" /tmp/bst-tier.txt || {
-            echo "Expected exactly 55 bst-gated tests to run. Got:" >&2
+          grep -qE "(^|[[:space:]=])56 passed([[:space:],]|$)" /tmp/bst-tier.txt || {
+            echo "Expected exactly 56 bst-gated tests to run. Got:" >&2
             tail -3 /tmp/bst-tier.txt >&2
             exit 1
           }
-          echo "55 bst-gated tests ran, none skipped."
+          echo "56 bst-gated tests ran, none skipped."
 
       - name: The whole suite, with bst present
         # The tier does not live in isolation: an extraction change can
@@ -1849,6 +1969,31 @@ jobs:
             exit 1
           }
 
+      - name: Capture 10-jobserver's pool escapes (UX-1542)
+        # Two elements that set their own width under the injected auth, gate off
+        # (an escape exists only without it, UX-1856), then gate on (held, no row);
+        # the step above's auto capture holds the plain makes.
+        run: |
+          set -euo pipefail
+          PROJ=examples/10-jobserver
+          OUT=artifacts/10-jobserver
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          BST_TRACE_JSGATE=off bga capture run --run-dir "$OUT/run-escapes" --jobserver auto \
+            --jobserver-subpool off \
+            "$PROJ" "$OUT/plane2-escapes.json" -- bst build escapes.bst
+          bga analyze "$OUT/run-escapes" --plane2 "$OUT/plane2-escapes.json" \
+            -f json -o "$OUT/analyze-escapes.json"
+          # the default subpool (UX-1543) keeps the argv -j8 in the pool
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          BST_TRACE_JSGATE=off bga capture run --run-dir "$OUT/run-relayed" --jobserver auto \
+            "$PROJ" "$OUT/plane2-relayed.json" -- bst build escapes.bst
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          bga capture run --run-dir "$OUT/run-gated" --jobserver auto \
+            "$PROJ" "$OUT/plane2-gated.json" -- bst build escapes.bst
+          python3 "$PROJ/check_pool_escapes.py" "$OUT/plane2-escapes.json" \
+            "$OUT/plane2-auto.json" "$OUT/analyze-escapes.json" \
+            "$OUT/plane2-relayed.json" "$OUT/plane2-gated.json"
+
       - name: Build + capture + compare 11-serial-giant (UX-857)
         # The server's shape: a 40-core server caps one element's
         # `max-jobs` at 8 by default - an llvm-sized element alone on
@@ -1976,7 +2121,7 @@ jobs:
           PROJ=examples/12-junctioned
           OUT=artifacts/12-junctioned
           mkdir -p "$OUT"
-          JUNCTIONED_ELEMENT=core.bst
+          JUNCTIONED_ELEMENT=junction.bst:core.bst
 
           rm -rf ~/.cache/buildstream ~/.local/share/buildstream
           status=0
@@ -2004,6 +2149,24 @@ jobs:
             "$PROJ" "$OUT/plane2-off.json" -- bst --option giant_lines 1800 build all.bst
           python3 examples/check_shape_property.py two-giants "$OUT/plane2-off.json" \
             "$OUT/run-off/trace.json" giant-a.bst giant-b.bst | tee "$OUT/property.txt"
+
+      - name: Build + capture 13-mixed-graph through the patch (UX-2213)
+        # `--bst-patch jobserver` on the pinned bst: builders past the first take vault tokens, and the books close.
+        run: |
+          set -euo pipefail
+          PROJ=examples/13-mixed-graph
+          OUT=artifacts/13-mixed-graph-patched
+          mkdir -p "$OUT"
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          bga capture run --run-dir "$OUT/run" --jobserver auto --bst-patch jobserver \
+            "$PROJ" "$OUT/plane2.json" -- bst --builders 4 --option giant_lines 1800 build all.bst \
+            2>&1 | tee "$OUT/capture.txt"
+          grep -q "bst-patch: jobserver live on BuildStream ${BST_VERSION}" "$OUT/capture.txt"
+          LEDGER="$OUT/plane2.json.jobserver_ledger.jsonl"
+          grep -q '"event":"acquire","tool":"bst-scheduler"' "$LEDGER"  # a builder past the first held a token
+          echo "bst-scheduler acquire rows: $(grep -c '"event":"acquire","tool":"bst-scheduler"' "$LEDGER")"
+          grep '"event":"final"' "$LEDGER" | tail -1 | tee "$OUT/final.txt"
+          grep -q '"balanced":true' "$OUT/final.txt"
 
       - name: Build + capture 15-wide-chain (UX-1132)
         # A chain of wide elements: each link must build wider than one job.
@@ -2046,6 +2209,63 @@ jobs:
             "$PROJ" "$OUT/plane2-off.json" -- bst --option unit_lines 20000 --option late_k 2 build all.bst
           python3 examples/check_shape_property.py late-peak "$OUT/trace.log" \
             giant.bst 2 | tee "$OUT/property.txt"
+
+      - name: Build + capture 18-jobserver-leak (UX-1523)
+        # Two wrapped `mold`s in one real bwrap sandbox: one SIGKILLs its own wrapper after acquiring,
+        # one outlives 3 audit intervals. `--jobserver 4` seeds 3 tokens on any runner (`auto` is its
+        # core count) and `run.sh` pins each wrapper to 1. `check_leak.py` exits non-zero without two
+        # wrapper rows in a pid namespace of their own, joined to a recorded sandbox, or when the
+        # audit refunds anything but the dead one.
+        run: |
+          set -euo pipefail
+          PROJ=examples/18-jobserver-leak
+          OUT=artifacts/18-jobserver-leak
+          mkdir -p "$OUT"
+          "$PROJ/stage_applets.sh"
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          # The pool withdraws above PSI avg10 10: wait out the previous example's pressure (up to 90 s) or the wrappers get no token to leak.
+          for _ in $(seq 90); do
+            p=$(sed -n 's/^some avg10=\([0-9.]*\).*/\1/p' /proc/pressure/cpu 2>/dev/null || true)
+            awk -v p="${p:-0}" 'BEGIN { exit !(p < 5) }' && break
+            sleep 1
+          done
+          echo "cpu pressure avg10 before the capture: ${p:-absent}"
+          bga capture run --run-dir "$OUT/run" --jobserver 4 \
+            --invocation-log "$OUT/invocations.jsonl" \
+            "$PROJ" "$OUT/plane2.json" -- bst build all.bst
+          cp "$OUT/plane2.json.jobserver_ledger.jsonl" "$OUT/ledger.jsonl"
+          python3 "$PROJ/check_leak.py" "$OUT/ledger.jsonl" "$OUT/invocations.jsonl" 2>&1 | tee "$OUT/check.txt"
+
+      - name: 18's leak check, as a notice (UX-1523)
+        # What the check observed, or a warning that it never ran; reads, never gates.
+        if: always()
+        run: |
+          f=artifacts/18-jobserver-leak/check.txt
+          if [ -s "$f" ]; then echo "::notice title=UX-1523 18-jobserver-leak::$(head -c 400 "$f")"
+          else echo "::warning title=UX-1523 18-jobserver-leak::no check line - the build or its check did not run"; fi
+
+      - name: Build + capture 20-forced-width, gate off and on (UX-1858)
+        # Three elements forcing -j<width> (8 on this runner's 4 vCPU) under a pool of nproc/2, the gate off then on x3,
+        # cold caches. The check reads the jobs' own peak (this runner, compared with itself) and must exit 0; the
+        # mutation leg reads the gate-off captures as the gated arm and must exit 1 with a FAIL line.
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          PROJ=examples/20-forced-width
+          OUT=artifacts/20-forced-width
+          mkdir -p "$OUT"
+          for _ in $(seq 90); do
+            p=$(sed -n 's/^some avg10=\([0-9.]*\).*/\1/p' /proc/pressure/cpu 2>/dev/null || true)
+            awk -v p="${p:-0}" 'BEGIN { exit !(p < 5) }' && break
+            sleep 1
+          done
+          OUT="$OUT" "$PROJ/arms.sh"
+          python3 "$PROJ/check_gate.py" "$OUT" | tee "$OUT/check.txt"
+          rc=0
+          python3 "$PROJ/check_gate.py" "$OUT" --gated off | tee "$OUT/mutation.txt" || rc=$?
+          test "$rc" -eq 1 || { echo "the mutation leg exited $rc, not 1: the check cannot see a gate left out" >&2; exit 1; }
+          grep -Eq '^FAIL gate: repeat [0-9]+: [^ ]+ peak [0-9]+ over' "$OUT/mutation.txt" || { echo "the mutation leg exited 1 without a FAIL line naming a peak" >&2; exit 1; }
+          echo "::notice title=UX-1858 20-forced-width::$(tail -n 1 "$OUT/check.txt" | head -c 300) | mutation: $(tail -n 1 "$OUT/mutation.txt" | head -c 200)"
 
       - name: UX-1132 shape properties as notices
         # Below the noisy builds, whatever they did: annotations are what a session reads.

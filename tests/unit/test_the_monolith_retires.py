@@ -116,8 +116,8 @@ class TestTheReportIsTheReductions:
         )
 
     def test_it_stamps_the_shape_it_is(self, report):
-        assert report["schema"] == plane2.SCHEMA == "plane2/v3"
-        assert plane2.shape_of(report) == "plane2/v3"
+        assert report["schema"] == plane2.SCHEMA == "plane2/v4"
+        assert plane2.shape_of(report) == "plane2/v4"
 
 
 class TestAnOlderStoreStillReads:
@@ -141,6 +141,7 @@ class TestAnOlderStoreStillReads:
             "host/v1",
             "plane2/v1",
             "plane2/v2",
+            "plane2/v3",
         ]
         assert "plane2/v1" in contracts.ids()
         assert plane2.SCHEMA in contracts.ids()
@@ -202,7 +203,7 @@ class TestTheAnalysisSaysWhichShapeItRead:
         document = json.loads(done.stdout)
         source = (document.get("plane2_coverage") or {}).get("source")
         assert source, "the payload does not say which Plane 2 shape it read"
-        assert source["schema"] in ("plane2/v1", "plane2/v2", "plane2/v3"), source
+        assert source["schema"] in ("plane2/v1", "plane2/v2", "plane2/v3", "plane2/v4"), source
         assert source["records_embedded"] is False, (
             "the committed fixture carries no record list - it has not for "
             "many rounds, which is the item's own evidence that nothing "
@@ -214,7 +215,7 @@ class TestTheAnalysisSaysWhichShapeItRead:
 
         node = schemas.schema(schemas.ANALYZE)["properties"]["plane2_coverage"]
         source = node["properties"]["source"]
-        assert "plane2/v3" in source["description"], source["description"]
+        assert "plane2/v4" in source["description"], source["description"]
         for key in ("schema", "records_embedded", "records", "note"):
             assert key in source["properties"], key
 

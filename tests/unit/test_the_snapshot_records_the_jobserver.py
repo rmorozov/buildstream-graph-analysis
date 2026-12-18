@@ -77,8 +77,8 @@ class TestTheCLIParsesTheThreeModes:
     def test_an_unrecognised_value_resolves_to_nothing(self):
         assert resolve_jobserver_ceiling('bogus', []) == (None, None, None)
 
-    def test_zero_tokens_is_off_and_a_negative_is_passed_through(self):
-        assert resolve_jobserver_ceiling('0', []) == ('off', None, None)
+    def test_zero_and_a_negative_are_passed_through_for_the_tracer_to_refuse(self):
+        assert resolve_jobserver_ceiling('0', []) == (None, None, None)
         assert resolve_jobserver_ceiling('-3', []) == (None, None, None)
 
     def test_a_later_call_without_the_flag_resets_the_variable(self, monkeypatch):

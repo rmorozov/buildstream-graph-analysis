@@ -411,9 +411,11 @@ def _max_jobs_advice(analyzer, native_report: dict) -> dict:
     # UX-847: the shim's own pin reading (UX-842), not a re-derivation -
     # a pinned element's advice row refuses rather than guesses a number.
     pinned_elements = {
-        row["element"]
+        name
         for row in (native_report or {}).get("jobserver_decisions") or []
-        if row.get("decision") == "pinned" and row.get("element")
+        if row.get("decision") == "pinned"
+        for name in [row.get("element"), *(row.get("candidates") or [])]  # UX-2187: a shared root pins each owner
+        if name
     }
     return compute_max_jobs_advice(
         host_samples,
@@ -506,6 +508,8 @@ def _builder_pool_recommendation(analyzer, result) -> dict:
     this bounded track does not own.
     """
     from bga.correlate import (
+        _plane2_view,
+        builders_starve_chain,
         compute_builder_pool_recommendation,
         compute_ready_set_width,
         host_regime,
@@ -565,7 +569,18 @@ def _builder_pool_recommendation(analyzer, result) -> dict:
         (builders, native_max_jobs, mode),
         getattr(result, 'capacity_recommendation', None),
     )
-    return dict(sized, sweep_contention=contention) if sized else sized
+    # UX-2015: the run's own builders against its CPUs, when a pool starved a chain element.
+    view = _plane2_view(getattr(result, 'plane2_report', None) or {})
+    starved = next(
+        (
+            line
+            for uid in critical_path
+            if (row := view.get(uid))
+            and (line := builders_starve_chain(context, uid, row.get('cores_busy'), row.get('resolved_jobs')))
+        ),
+        None,
+    )
+    return dict(sized, sweep_contention=contention, starved_by_builders=starved) if sized else sized
 
 
 def _starved_calibration(scheduler, native_report: Optional[dict], builders: int) -> tuple[Optional[dict], dict]:
@@ -792,9 +807,11 @@ def _resolve_admission_wait(args: argparse.Namespace) -> dict:
             native_report = json.load(handle)
     except (OSError, json.JSONDecodeError):
         return {}
-    from .normalize.timestamps import admission_wait_by_element_from_ledger
+    from .plane2 import jobserver_reductions
 
-    return admission_wait_by_element_from_ledger(native_report.get('jobserver_ledger') or [])
+    if not isinstance(native_report, dict):
+        return {}
+    return jobserver_reductions(native_report)["jobserver_admission_wait_by_element"]
 
 
 def analyzed(args: argparse.Namespace, section: Optional[str] = None):
@@ -934,7 +951,7 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
         walls, knee = recommendation['sweep_walls_us'], recommendation['sweep_knee']
         rule = (
             f"the --jobserver auto safe cap (host cores less the critical path's max-jobs="
-            f"{recommendation['critical_path_max_jobs']}) is {safe_cap}, a rule read on another fixture "
+            f"{recommendation['critical_path_max_jobs']}, at least two ready chains) is {safe_cap}, a rule read on another fixture "
             "(13-mixed-graph, 16 cores: 143.6s -> 118.3s), not on this run"
         )
         what_if = recommendation.get('graph_only_knee')
@@ -966,6 +983,8 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
             f"{bound['host_memory_bytes'] / gb:.0f} GB; auto withholds past {fit} jobs, --jobserver {fit} pins it"
         )
     lines.append(f"Pool size: {recommendation['pool_size']}, from {recommendation['pool_reading']}")
+    if recommendation.get('starved_by_builders'):
+        lines.append(f"  As run: {recommendation['starved_by_builders']}")
     lines.append("")
     return lines
 
@@ -1086,7 +1105,11 @@ def _approach_lines(recommendation: dict) -> list[str]:
             note = (
                 ("proposed; " if approach['proposed'] else "")
                 + _AUTO_READ[regime]
-                + ("" if regime == 'fat' else f"; builders = {host} cores less the chain's {chain}")
+                + (
+                    ""
+                    if regime == 'fat'
+                    else f"; builders = {host} cores less the chain's {chain}, at least two ready chains"
+                )
             )
         elif name == 'configured':
             note = "as this run was configured" + ("" if mode else ", its jobserver mode not recorded")
@@ -2173,6 +2196,19 @@ def cmd_cache_trend(args: argparse.Namespace) -> int:
     return 0
 
 
+def _refuse_without_plane2(args: argparse.Namespace) -> int:
+    """UX-1376: what the run lacks first, then what to pass; a JSON caller gets JSON."""
+    reason = (
+        f"{args.directory} has no Plane 2 report: the run was captured without Plane 2, "
+        f"and correlate joins both planes. Pass a Plane 2 report as the second argument, "
+        f"or point this at a snapshot captured with Plane 2 (`bga correlate @last`)."
+    )
+    if args.format == 'json':
+        print(json.dumps({"refused": "no_plane2_report", "reason": reason}, indent=2))
+    print(f"Error: {reason}", file=sys.stderr)
+    return 2
+
+
 def cmd_correlate(args: argparse.Namespace) -> int:
     """Execute `bga correlate RUN NATIVE_REPORT` (UX-51) - joins a Plane
     1 analysis with a Plane 2 native trace report on element UID, the
@@ -2192,14 +2228,7 @@ def cmd_correlate(args: argparse.Namespace) -> int:
         # resolves to behave identically.
         args.native_report = sibling_plane2(args.directory)
         if args.native_report is None:
-            print(
-                f"Error: no Plane 2 report given, and none beside "
-                f"{args.directory}. Pass one, or point this at a snapshot "
-                f"(`bga correlate @last`), which keeps the run and its report "
-                f"together.",
-                file=sys.stderr,
-            )
-            return 2
+            return _refuse_without_plane2(args)
         print(f"Plane 2: {args.native_report}", file=sys.stderr)
 
     try:
@@ -2323,6 +2352,100 @@ def cmd_diagnostics(args: argparse.Namespace) -> int:
     this subcommand."""
     args.diagnostics = True
     return _execute_and_write(args, lambda: _produce_analysis_output(args, section='diagnostics'))
+
+
+#: UX-1516: `_common.sh`'s `BST_TRACE_JOBSERVER_SUBPOOL` policies; anything else is said and read as `adaptive`.
+_SUBPOOL_POLICIES = ('off', 'ceiling', 'widen', 'adaptive')
+_GATE_SAYS = {
+    'none': 'none named: no controller, the pool alone caps',
+    'green': 'green, {age} ms old: an adaptive relay may borrow',
+    'missing': 'missing: {path} reads red',
+    'red': 'red, {age} ms old: no borrowing',
+    'stale': 'stale, {age} ms old (fresh is 750 ms): reads red',
+}
+
+
+def _token_helper(named: Optional[str]) -> tuple:
+    """`--helper`, else the capture's `$BGA_TOKEN`, else this tree's `bga-token` built into a temp dir."""
+    for path in (named, os.environ.get('BGA_TOKEN')):
+        if path and os.path.isfile(path) and os.access(path, os.X_OK):
+            return path, None
+    import tempfile
+
+    from .tools_dispatch import _import_tool
+
+    scratch = tempfile.TemporaryDirectory(prefix='bga-doctor-')
+    return _import_tool('tools.bst_native_build_tracer').compile_token(scratch.name), scratch
+
+
+def cmd_jobserver_doctor(args: argparse.Namespace) -> int:
+    """`bga jobserver doctor` (UX-1516): `bga-token check` in this environment, inherited fds and all."""
+    import subprocess
+
+    try:
+        helper, scratch = _token_helper(args.helper)
+    except Exception as exc:  # TraceError from the build: no compiler, or token.c did not build
+        print(f"Error: no bga-token helper: {exc}", file=sys.stderr)
+        return 2
+    try:
+        done = subprocess.run(
+            [helper, 'check'], close_fds=False, capture_output=True, text=True, errors='backslashreplace'
+        )
+    finally:
+        if scratch is not None:
+            scratch.cleanup()
+    fields: dict = {}
+    for line in done.stdout.split('\n'):  # check escapes control bytes; a line it did not write is not read
+        key, _, rest = line.partition('\t')
+        if key in ('auth', 'verdict', 'fifo', 'idle', 'gate') and key not in fields:
+            fields[key] = rest.split('\t')
+    if done.returncode not in (0, 1) or 'verdict' not in fields:
+        print(f"Error: {helper} check gave no verdict (exit {done.returncode}): {done.stderr.strip()}", file=sys.stderr)
+        return 2
+    return _say_doctor(fields, done.returncode)
+
+
+def _say_doctor(fields: dict, code: int) -> int:
+    """The doctor's lines, written at once: a stdout that refuses them (ENOSPC) is exit 2, never a verdict."""
+
+    def get(key: str, n: int = 0) -> str:
+        return (fields.get(key, []) + [''] * 3)[n]
+
+    width, _, pipe = (os.environ.get('BGA_TOKEN_RELAY') or '').partition('@')  # set by a relay for its make
+    trusted = get('verdict') == 'trusted'
+    # A make below the relay may mint its own FIFO and inherit the variable: the relay is this auth's only on its pipe.
+    width = width if width.isdigit() and pipe and trusted and get('fifo') == pipe else ''
+    lines = [f"auth     {get('auth') or '-'}  (the last --jobserver-auth/-fds word of MAKEFLAGS before `--`)"]
+    if trusted:
+        idle = get('idle')
+        said = plural(int(idle), 'token') if idle.isdigit() else f"{idle or '?'} tokens"
+        what = f"a relay's pipe {pipe} of width {width}" if width else f"one FIFO {get('fifo')}"
+        lines.append(f"verdict  trusted: {what}, {said} idle in it")
+    else:
+        lines.append(f"verdict  refused: {get('verdict')} - a wrapped tool runs on its implicit token")
+    if width:  # the relay unset the ledger for its subtree: its own rows count these tokens
+        lines.append(
+            f"capture  under a relay of width {width} (a make's own -j{width}), which writes this subtree's rows"
+        )
+    if not width and not os.environ.get('BST_TRACE_JOBSERVER_LEDGER'):
+        lines.append("capture  not inside one (no BST_TRACE_JOBSERVER_LEDGER): no subpool policy or gate to read")
+    else:
+        policy = os.environ.get('BST_TRACE_JOBSERVER_SUBPOOL') or 'adaptive'
+        known = policy in _SUBPOOL_POLICIES
+        said = policy if known else f"adaptive ({policy!r} is none of {'|'.join(_SUBPOOL_POLICIES)})"
+        lines.append(f"subpool  {said}  (a make's own -jN, per BST_TRACE_JOBSERVER_SUBPOOL)")
+        state = get('gate')
+        lines.append(f"gate     {_GATE_SAYS.get(state, state).format(age=get('gate', 2), path=get('gate', 1))}")
+    try:
+        sys.stdout.write('\n'.join(lines) + '\n')
+        sys.stdout.flush()
+    except BrokenPipeError:
+        raise
+    except OSError as exc:
+        _stop_writing_to_stdout()
+        print(f"Error: the doctor's answer was not written: {exc}", file=sys.stderr)
+        return 2
+    return code
 
 
 def cmd_bundle(args: argparse.Namespace) -> int:
@@ -3289,6 +3412,21 @@ def _add_bundle_subcommand(subparsers) -> None:
     bundle_parser.set_defaults(func=cmd_bundle)
 
 
+def _add_jobserver_subcommand(subparsers) -> None:
+    jobserver_parser = subparsers.add_parser('jobserver', help='Why does a pool not reach a tool? (doctor)')
+    actions = jobserver_parser.add_subparsers(dest='jobserver_command', metavar='ACTION', required=True)
+    doctor = actions.add_parser(
+        'doctor',
+        help='Run the wrappers\' trust check here and name the first that fails.',
+        description='Run `bga-token check` in this environment, inherited fds included: the auth the '
+        'wrappers read from MAKEFLAGS, the first check it fails or `trusted`, and inside a capture '
+        'the subpool policy and the memory gate. Takes no token. Exit 0 trusted, 1 refused. '
+        'Before a first capture, `bga doctor PROJECT --jobserver` reads the project instead.',
+    )
+    doctor.add_argument('--helper', metavar='PATH', help='The bga-token to run. Default: $BGA_TOKEN, else built.')
+    doctor.set_defaults(func=cmd_jobserver_doctor)
+
+
 # UX-695: subcommand order, walked by `create_parser`. One function
 # per subcommand keeps a single argument change to a single diff hunk.
 _SUBCOMMAND_BUILDERS = [
@@ -3306,6 +3444,7 @@ _SUBCOMMAND_BUILDERS = [
     _add_cache_trend_subcommand,
     _add_compare_subcommand,
     _add_bundle_subcommand,
+    _add_jobserver_subcommand,
 ]
 
 
@@ -3524,6 +3663,7 @@ def resolve_jobserver_ceiling(
     value: str,
     wrapped_cmd: list,
     cpu_count: Optional[int] = None,
+    patched: bool = False,
 ) -> tuple[Optional[str], Optional[int], Optional[int]]:
     """`bga capture --jobserver auto|N|off` (UX-851) -> `(mode, ceiling,
     seed)`, the tracer's own `--jobserver N` never sees `auto`/`off`.
@@ -3541,6 +3681,9 @@ def resolve_jobserver_ceiling(
     element now runs 4 jobs on 4 cores, not 3 (examples/11's README).
     `cpu_count` is a parameter (default `os.cpu_count()`) so this is
     testable against a fake host rather than the real one.
+
+    UX-2211: `patched` (`--bst-patch`) seeds `auto` at `cores - 1` whatever
+    `--builders` says, since the builders' tokens come from the vault.
     """
     if value == 'off':
         return 'off', None, None
@@ -3549,16 +3692,13 @@ def resolve_jobserver_ceiling(
         if cores is None:
             return 'auto', 1, 0
         builders = _capture_builders(wrapped_cmd)
-        headroom = builders if builders is not None else 1
+        headroom = builders if builders is not None and not patched else 1
         return 'auto', cores, min(cores - 1, max(0, cores - headroom))
     try:
         ceiling = int(value)
     except ValueError:
         return None, None, None
-    # A pool of no tokens is the mode off; a negative one is a typo the
-    # tracer's own parser reports (UX-851's verifier).
-    if ceiling == 0:
-        return 'off', None, None
+    # UX-1465: zero or negative is passed through for the tracer's own parser to refuse (exit 2).
     return ('n', ceiling, max(0, ceiling - 1)) if ceiling > 0 else (None, None, None)
 
 
@@ -3602,6 +3742,11 @@ def _jobserver_argv_tokens(mode: Optional[str], ceiling: Optional[int], seed: Op
     return tokens
 
 
+def _bst_patched(tracer_args: list) -> bool:
+    """UX-2211: `--bst-patch` among the tracer's own tokens."""
+    return any(tok == '--bst-patch' or tok.startswith('--bst-patch=') for tok in tracer_args)
+
+
 def _translate_capture_jobserver(argv: list) -> list:
     """Rewrite `bga capture run ... --jobserver auto|N|off ...` into the
     tracer's own vocabulary (UX-851): an int `--jobserver N`, or no flag
@@ -3636,10 +3781,11 @@ def _translate_capture_jobserver(argv: list) -> list:
         has_sep = False
     out = []
     i = 0
+    patched = _bst_patched(tracer_args)
     while i < len(tracer_args):
         tok = tracer_args[i]
         if tok == '--jobserver' and i + 1 < len(tracer_args):
-            mode, ceiling, seed = resolve_jobserver_ceiling(tracer_args[i + 1], wrapped_cmd)
+            mode, ceiling, seed = resolve_jobserver_ceiling(tracer_args[i + 1], wrapped_cmd, patched=patched)
             if mode is None:
                 out.extend([tok, tracer_args[i + 1]])
             else:
@@ -3648,7 +3794,7 @@ def _translate_capture_jobserver(argv: list) -> list:
             i += 2
             continue
         if tok.startswith('--jobserver='):
-            mode, ceiling, seed = resolve_jobserver_ceiling(tok.split('=', 1)[1], wrapped_cmd)
+            mode, ceiling, seed = resolve_jobserver_ceiling(tok.split('=', 1)[1], wrapped_cmd, patched=patched)
             if mode is None:
                 out.append(tok)
             else:
@@ -3865,6 +4011,7 @@ CAPTURE_RUN_BGA_FLAGS = {
     '--lto-cap': 'N  the flto shim\'s static -flto=N (default nproc)',
     '--wrapper-dir': 'PATH  an operator\'s own wrapper directory',
     '--wrapper-dir-mode': 'augment|replace  ahead of the shipped shims, or instead',
+    '--bst-patch': "jobserver  run pip BuildStream through bga's patch; needs --jobserver",
 }
 
 

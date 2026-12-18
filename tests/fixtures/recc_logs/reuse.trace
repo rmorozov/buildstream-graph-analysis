@@ -1,0 +1,7 @@
+START pid=50 ppid=2 ts=1.000000000 element=e.bst inv=X argv=whole cmd=/usr/bin/recc gcc -c a.c -o a.o
+START pid=51 ppid=50 ts=2.000000000 element=e.bst inv=X argv=whole cmd=/usr/bin/gcc -c a.c -M
+END pid=51 ppid=50 ts=3.000000000 element=e.bst inv=X utime=0.010000 stime=0.000000 cutime=0.000000 cstime=0.000000 maxrss_kb=1 cmaxrss_kb=0 inblock=0 oublock=0 majflt=0 minflt=1 nvcsw=0 nivcsw=0 argv=whole cmd=/usr/bin/gcc -c a.c -M
+START pid=50 ppid=2 ts=100.000000000 element=e.bst inv=X argv=whole cmd=/bin/sh -c gcc -c z.c
+START pid=60 ppid=50 ts=101.000000000 element=e.bst inv=X argv=whole cmd=/usr/bin/gcc -c z.c
+END pid=60 ppid=50 ts=102.000000000 element=e.bst inv=X utime=0.010000 stime=0.000000 cutime=0.000000 cstime=0.000000 maxrss_kb=1 cmaxrss_kb=0 inblock=0 oublock=0 majflt=0 minflt=1 nvcsw=0 nivcsw=0 argv=whole cmd=/usr/bin/gcc -c z.c
+END pid=50 ppid=2 ts=110.000000000 element=e.bst inv=X utime=0.010000 stime=0.000000 cutime=0.000000 cstime=0.000000 maxrss_kb=1 cmaxrss_kb=0 inblock=0 oublock=0 majflt=0 minflt=1 nvcsw=0 nivcsw=0 argv=whole cmd=/bin/sh -c gcc -c z.c

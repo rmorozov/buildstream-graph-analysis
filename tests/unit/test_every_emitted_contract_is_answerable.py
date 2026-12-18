@@ -102,7 +102,7 @@ NO_CONTRACT = {}
 FILE_WRITTEN = {
     "host/v2": "run-context.json (bga.hostinfo)",
     "sources/v1": "sources.json (bga extract)",
-    "plane2/v3": "plane2.json (bga capture)",
+    "plane2/v4": "plane2.json (bga capture)",
     # `UX-381`: the directory itself, and the one file in it a module
     # outside `bga` writes. Both are on-disk shapes with no command to
     # print them, which is exactly what this list is for - and the
@@ -123,6 +123,8 @@ FILE_WRITTEN = {
     # it removed `elements` from each redundancy finding, and a store
     # is full of captures that still carry it.
     "plane2/v2": "plane2.json, as a capture before UX-384 wrote it",
+    # `UX-1524`: the raw jobserver ledger, replaced by three reductions.
+    "plane2/v3": "plane2.json, as a capture before UX-1524 wrote it",
     # `UX-341` put five more in that third state: the four documents
     # whose units it renamed, and the host manifest, which is converted
     # on the way in so an old baseline still compares.
@@ -360,6 +362,7 @@ class TestTheUnionIsTheInventory:
             "host/v1",
             "plane2/v1",
             "plane2/v2",
+            "plane2/v3",
         ], contracts.superseded()
         assert "plane2/v1" in FILE_WRITTEN
         assert "plane2/v2" in FILE_WRITTEN
@@ -447,6 +450,7 @@ class TestTheDocumentSaysWhatTheToolDoes:
             "twenty-six": 26,
             "twenty-seven": 27,
             "twenty-eight": 28,
+            "twenty-nine": 29,
         }
         claimed = re.search(r"\b(" + "|".join(words) + r")\b ids", block, re.I)
         assert claimed, "the block no longer states a count at all"

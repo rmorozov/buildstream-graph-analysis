@@ -514,9 +514,29 @@ def rebuild_command(cmd, key, pmap, public_binaries, counts=None):
     """
     if not isinstance(cmd, str):
         return cmd
-    words = cmd.split()
+    return " ".join(_rebuilt(cmd.split(), key, pmap, public_binaries, counts))
+
+
+def rebuild_framed(cmd, key, pmap, public_binaries, counts=None):
+    """`rebuild_command` over a framed `cmd=` (UX-1554's `argv=`): decoded, each word's own whitespace-split
+    pieces classified as an unframed line's, and framed again, so a word keeps its boundary."""
+    groups = [_FRAME_ESCAPE.sub(lambda hit: chr(int(hit[1], 16)), word).split() for word in cmd.split(" ")]
+    pieces = iter(_rebuilt([piece for group in groups for piece in group], key, pmap, public_binaries, counts))
+    framed = (" ".join(next(pieces) for _ in group) for group in groups)
+    return " ".join(_FRAME_BYTE.sub(lambda hit: f"\\x{ord(hit[0]):02x}", word) for word in framed)
+
+
+#: UX-1554: the hook's `argv=` values that frame `cmd=`, and its escape both ways (`hook.c`'s `frame_argv`).
+_FRAMED = frozenset({"whole", "cut", "unread"})
+_FRAME_ESCAPE = re.compile(r"\\x([0-9a-f]{2})")
+_FRAME_BYTE = re.compile(r"[\x00-\x20\x7f\\\\]")
+_LOG_ARGV = re.compile(r"(?:^|\s)argv=(\S+)\s")
+
+
+def _rebuilt(words, key, pmap, public_binaries, counts):
+    """`rebuild_command`'s grammar over argv words: one output word per input word."""
     if not words:
-        return ""
+        return []
     lead = 0
     while lead < len(words) - 1 and _LEADING_ENV.fullmatch(words[lead]):
         lead += 1
@@ -546,7 +566,7 @@ def rebuild_command(cmd, key, pmap, public_binaries, counts=None):
             continue
         pending_safe = binary in _MAKE_LIKE_BINARIES and word in _MAKE_SAFE_FLAGS
         i += 1
-    return " ".join(out)
+    return out
 
 
 def _pseudonymize_flag(flag, key, pmap):
@@ -724,7 +744,9 @@ def resolve_text(text, pmap):
     return resolved, unknown
 
 
-_LOG_KEYS = frozenset({"pid", "ppid", "inv", "ts", "exit", "utime", "stime", "maxrss_kb", "src", "wall", "monotonic"})
+_LOG_KEYS = frozenset(
+    {"pid", "ppid", "inv", "ts", "exit", "utime", "stime", "maxrss_kb", "src", "wall", "monotonic", "argv"}
+)
 _LOG_WORDS = frozenset(
     {
         "START", "END", "SUCCESS", "FAILURE", "SKIPPED", "STATUS", "INFO", "WARNING", "ERROR", "DEBUG",
@@ -732,6 +754,7 @@ _LOG_WORDS = frozenset(
         "Build", "Loading", "Resolving", "Initializing", "Query", "Staging", "Caching", "Session", "Version",
         "Maximum", "Tasks", "Executing", "command", "elements", "remote", "caches", "cache", "sources",
         "artifact", "Fetch", "Push", "Pipeline", "Total", "Queue", "Cached", "Buildable",
+        "whole", "cut", "unread",
     }
 )  # fmt: skip
 _LOG_SPLIT = re.compile(r"(\s+)")
@@ -792,7 +815,10 @@ def tokenize_line(line, key, pmap, public_binaries, public_words=frozenset(), pl
     tail = ""
     found = _LOG_CMD.search(body)
     if found:
-        tail = " cmd=" + rebuild_command(body[found.end() :], key, plain, public_binaries, counts)
+        framing = _LOG_ARGV.search(body[: found.start() + 1])
+        cmd = body[found.end() :]
+        rebuild = rebuild_framed if framing and framing[1] in _FRAMED else rebuild_command
+        tail = " cmd=" + rebuild(cmd, key, plain, public_binaries, counts)
         body = body[: found.start()]
     parts = _LOG_SPLIT.split(body)
     out = [w if not w or w.isspace() else _log_word(w, key, pmap, plain, public) for w in parts]

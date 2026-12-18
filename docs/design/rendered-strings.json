@@ -652,6 +652,11 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "Upstream exposure \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Graph width \u00b7 # level, # rows"
   },
   {

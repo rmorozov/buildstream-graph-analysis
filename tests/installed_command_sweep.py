@@ -238,6 +238,8 @@ def invocations(fx: Fixtures):
         # you could capture a build on, which is not a fact about the
         # wheel and is false on every runner by design.
         "doctor": (REPORTS, ["doctor"]),
+        # UX-1516: off a capture no auth is inherited, so the doctor's refusal is the reachable verdict.
+        "jobserver": (REPORTS, ["jobserver", "doctor"]),
         # --- the two whose refusal is the reachable path ------------
         "cache-logs": (REFUSES, ["cache-logs", str(fx.empty)]),
         "extract": (REFUSES, ["extract", str(fx.empty), str(fx.not_a_log), str(fx.out / "extracted")]),

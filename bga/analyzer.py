@@ -13,8 +13,9 @@ from typing import Optional
 from . import hostinfo, progress
 from . import shown as qty
 from .attribution.blame_chain import BlameChainAnalyzer
-from .cache_effectiveness import compute_cache_accounting
+from .cache_effectiveness import built_elements, compute_cache_accounting
 from .diagnostics import analyze_diagnostics
+from .exposure import upstream_exposure
 from .floors import (
     compute_capacity_lower_bound,
     compute_cold_floor,
@@ -1628,6 +1629,16 @@ class BuildEfficiencyAnalyzer:
         graph_analysis = None
         if self.graph:
             graph_analysis = analyze_graph(self.graph, self.normalized_tasks)
+            built = built_elements(self.normalized_tasks)
+            # UX-1575: cached elements restore in no time, so only built ones can make a mesh; no BUILD task, no claim.
+            result.built_uids = frozenset(built)
+            built_slack = {u: v for u, v in graph_analysis['slack'].items() if u in built}
+            # UX-1578: what each expensive element is a trigger for, over the elements this run built; none built, none ranked.
+            result.upstream_exposure = upstream_exposure(
+                self.graph,
+                {u: d for u, d in compute_element_durations(self.normalized_tasks).items() if u in built},
+                self._element_kind_lookup(),
+            )
             result.signals = {
                 # UX-288: `critical_path` is gone - it was exactly the
                 # uids of `critical_path_detail`, in the same order.
@@ -1653,9 +1664,7 @@ class BuildEfficiencyAnalyzer:
                 # element was worth 3.2% of the build rather than its
                 # 17.7% share of the path.
                 'zero_slack_share': (
-                    sum(1 for v in graph_analysis['slack'].values() if v == 0) / len(graph_analysis['slack'])
-                    if graph_analysis['slack']
-                    else None
+                    sum(1 for v in built_slack.values() if v == 0) / len(built_slack) if built_slack else None
                 ),
                 'unweighted_depth': graph_analysis['unweighted_depth'],
                 # UX-79: every element's measured duration, not just the

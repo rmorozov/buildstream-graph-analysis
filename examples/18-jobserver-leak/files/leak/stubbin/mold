@@ -1,0 +1,10 @@
+#!/bin/sh
+# The real tool behind the held-tool wrapper: `live` holds for LEAK_LIVE_S, `kill` kills the wrapper above it.
+case ${1:-} in
+    --help | --version) echo "stub mold" ;;
+    live)
+        : >live.started
+        sleep "${LEAK_LIVE_S:-6}"
+        ;;
+    kill) kill -9 "$PPID" ;;
+esac

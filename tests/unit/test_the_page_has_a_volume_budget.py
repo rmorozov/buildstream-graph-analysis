@@ -387,7 +387,8 @@ BUDGETS = (
     # Round 165's merge (owner-call default): words 13,500 -> 13,700, controls 872 -> 874 - UX-1267/1270 +210 words,
     # UX-1269/1273 +99, UX-1272/1274/1276 +102, UX-1261/1275 and UX-1274 +1 control each; macro_micro 13,697 words, 874.
     # Round 175 (owner card, ~2% over the reading): words 13,700 -> 14,200; review rework, same rule: controls 874 -> 908 (macro_micro 890).
-    (50, 39_188, 14_200, 908, 7_900),
+    # `UX-1578`: words 14,200 -> 14,400 - the `upstream-exposure` finding's card (macro_micro 14,201 measured).
+    (50, 39_188, 14_400, 908, 7_900),
     # `UX-1050`: px 36,500 -> 43,500, words 9,600 -> 13,200, nodes
     # 6,000 -> 7,500 on the 4,100 class: `xl_both` (Plane 2 and a store)
     # reads 42,982 px, 12,872 words, 7,209 nodes; Plane 2's cost is flat

@@ -93,6 +93,11 @@
 #include <time.h>
 #include <unistd.h>
 
+/* glibc 2.17 (the manylinux2014 build, UX-1521) predates the name; the kernel has had it since 3.4. */
+#ifndef PTRACE_EVENT_STOP
+#define PTRACE_EVENT_STOP 128
+#endif
+
 #define MAX_CMDLINE 4096
 #define MAX_LINE 8192
 

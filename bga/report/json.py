@@ -376,7 +376,7 @@ def _add_attribution(data, result, section, by_kind):
         # category resolves to its unchanged static hint.
         capacity_verdict = getattr(result, 'capacity_verdict', None)
         data['attribution_hints'] = {
-            key: resolve_attribution_hint(key, capacity_verdict)
+            key: resolve_attribution_hint(key, capacity_verdict, getattr(result, 'builder_pool_recommendation', None))
             for key in result.attribution
             if key in ATTRIBUTION_CATEGORY_HINTS_BY_KEY
         }

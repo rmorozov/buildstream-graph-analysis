@@ -29,14 +29,14 @@ UX-11's own prototype run).
 """
 
 import contextlib
-import fnmatch
+import errno
 import hashlib
 import json
 import os
-import re
 import select
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -269,218 +269,40 @@ def extract_element_project(opts: list[str]) -> Optional[str]:
     return None
 
 
-# make/autotools compose `MAKEFLAGS: -j%{max-jobs}`; cmake composes
-# `JOBS: -j%{max-jobs}` too, but meson composes `JOBS` as a bare
-# integer (verified: `bst show --format '%{env}'` on a `notparallel`
-# meson element prints `JOBS: 1`, not `JOBS: -j1`) - so `JOBS` alone
-# also accepts a bare int, `MAKEFLAGS` never does.
-_JOB_SETENV_VARS = ("MAKEFLAGS", "JOBS", "MAXJOBS", "MAX_JOBS")
-# UX-1007: `JOBS` and these carry a bare integer; `MAKEFLAGS` never does.
-_BARE_INT_VARS = ("JOBS", "MAXJOBS", "MAX_JOBS")
-_MAXJOBS_VARS = ("MAXJOBS", "MAX_JOBS")
-_JOB_FLAG_RE = re.compile(r"-j\s*(\d+)|--jobs=(\d+)")
-_BARE_INT_RE = re.compile(r"^(\d+)$")
-
-JOBSERVER_PINNED = "pinned"
-JOBSERVER_JOINED = "joined"
-JOBSERVER_CAPPED_PENDING = "capped_pending"
-
-
-def parse_element_max_jobs(opts: list[str]) -> Optional[int]:
-    """UX-842/UX-843: the element's own `-jK`, read from BuildStream's
-    own composed `--setenv MAKEFLAGS`/`--setenv JOBS` - the argv-level
-    fact that a `notparallel` pin (`-j1`, or meson's bare `1`) really
-    is. `None` when neither shape matches (no `-j` at all)."""
+def extract_build_root(opts: list[str]) -> Optional[str]:
+    """UX-2187: the sandbox's first `--dir`, through `build_root_key`; `None` with no `--dir` or an empty key."""
     for i, opt in enumerate(opts):
-        if opt == "--setenv" and i + 2 < len(opts) and opts[i + 1] in _JOB_SETENV_VARS:
-            value = opts[i + 2]
-            match = _JOB_FLAG_RE.search(value) if opts[i + 1] not in _MAXJOBS_VARS else None
-            if match:
-                return int(match.group(1) or match.group(2))
-            if opts[i + 1] in _BARE_INT_VARS:
-                bare = _BARE_INT_RE.match(value.strip())
-                if bare:
-                    return int(bare.group(1))
-    for name, prefix in _declared_prefixes(os.environ.get("BST_TRACE_JOBSERVER_ENV")):
-        own = _setenv_value(opts, name)
-        if own is not None and _declared_width(own, prefix) is not None:
-            return _declared_width(own, prefix)
+        if opt == "--dir" and i + 1 < len(opts):
+            return build_root_key(opts[i + 1]) or None
     return None
 
 
-def jobserver_decision(element_max_jobs: Optional[int], project_max_jobs: Optional[int]) -> str:
-    """UX-842: `pinned` (`-j1` - no injection at all), `joined` (`-jK`
-    equal to the project's own `max-jobs`, no `-j` entry at all, or the
-    project's `max-jobs` itself unknown - `project_max_jobs_unknown`),
-    `capped_pending` (any other `K` - joins uncapped until `UX-849`'s
-    proxy caps it)."""
-    if element_max_jobs == 1:
-        return JOBSERVER_PINNED
-    if element_max_jobs is None or project_max_jobs is None:
-        return JOBSERVER_JOINED
-    if element_max_jobs == project_max_jobs:
-        return JOBSERVER_JOINED
-    return JOBSERVER_CAPPED_PENDING
+# >>> shim_policy: `write_bwrap_shim` splices tools/jobserver/shim_policy.py's source over these lines (UX-1519)
+from ..jobserver.shim_policy import (
+    _AUTH_OVERRIDE_STYLES,
+    _AUTO_FIFO_POLICIES,
+    _COMPILER_SAFE_POLICIES,
+    _FD_DIRECT_POLICIES,
+    _MAKE_CONSUMER_POLICIES,
+    _NINJA_CAPABLE_KINDS,
+    JOBSERVER_PINNED,
+    _make_probe_cache_path,
+    _project_max_jobs_env,
+    _respect_composed,
+    _setenv_value,
+    build_root_key,
+    compiler_safe_auth,
+    jobserver_decision,
+    kind_job_env,
+    make_fifo_auth,
+    ninja_is_client,
+    parse_element_max_jobs,
+    recipe_promise,
+    resolve_auth_override,
+    style_for_make_version,
+)
 
-
-JOBSERVER_UNKNOWN_KIND = "unknown_kind"
-
-# UX-843: cmake and meson compose `JOBS: -j%{max-jobs}` as a literal
-# flag on the generator's own command line - beside a jobserver auth
-# that resets `make` (Motivation). make/autotools already join via
-# MAKEFLAGS alone; cargo is a client and only needs its own env unset.
-_MAKE_LIKE_KINDS = frozenset({"make", "autotools"})
-_NINJA_CAPABLE_KINDS = frozenset({"cmake", "meson"})
-
-
-def compiler_safe_auth(auth_value: str, sandbox_fifo_path: Optional[str], make_below_44: bool) -> Optional[str]:
-    """UX-878: the `MAKEFLAGS` auth an *unwrapped* native jobserver
-    client (gcc's lto-wrapper, cargo) reads directly - unlike `ninja`/
-    `ld.*`/`mold`, no shell wrapper stands between it and the string bga
-    injected. A `fifo:` auth is already path-based and stands. A raw
-    `fd` auth is only valid for a direct child - gcc's lto-wrapper is a
-    deep grandchild, so the fd number is not open there (measured:
-    GCC-13 ICE, `opts-common.cc:2123`) - rewritten to `fifo:
-    <sandbox_fifo_path>` instead, which gcc-13 reopens by path. Unless a
-    sub-4.4 make shares the recipe and would reject that `fifo:` outright
-    (UX-874): then `None`, so the caller scrubs the auth for both rather
-    than re-arm either defect."""
-    if "fifo:" in auth_value:
-        return auth_value
-    if make_below_44:
-        return None
-    return f"--jobserver-auth=fifo:{sandbox_fifo_path}"
-
-
-def _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, base_policy):
-    """UX-843/UX-859: `JOBS` emptied, `MAKEFLAGS` injected, gated on
-    what the sandbox's own `ninja --version`/`--help` probe found -
-    shared by the cmake/meson table row and a table-less kind that
-    spends `JOBS` itself (`base_policy` names the no-ninja-info case)."""
-    if ninja_probe and ninja_probe.get("available"):
-        if ninja_probe.get("jobserver_client"):
-            return [("JOBS", ""), ("MAKEFLAGS", auth_value)], [], "ninja_client"
-        if wrappers_dir:
-            # UX-846's ninja wrapper reads the auth from MAKEFLAGS.
-            return [("JOBS", ""), ("MAKEFLAGS", auth_value)], [], "ninja_wrapper"
-        return [], [], "ninja_static"
-    return [("JOBS", ""), ("MAKEFLAGS", auth_value)], [], base_policy
-
-
-def kind_job_env(kind, auth_value, ninja_probe=None, wrappers_dir=None, jobs_present=None):
-    """The `(setenv_pairs, unsetenv_vars, policy)` this element's kind
-    gets, applied only for a `joined`/`capped_pending` decision.
-    `ninja_probe` is `{"available", "jobserver_client"}` or `None` (not
-    run, or no ninja in the sandbox - the make path, same injection as
-    a plain make generator). `jobs_present` (UX-859, default `None` so
-    every prior caller stands) is whether BuildStream's own composed
-    argv set `JOBS` for this sandbox - a kind outside the table gets
-    the cmake treatment under it (policy `jobs_env`) rather than
-    `unknown_kind` when it carries one, since `JOBS` is the recipe's
-    own promise to spend it, whatever its kind; UX-1003: `"MAKEFLAGS"`
-    (`recipe_promise`) reads as a make recipe. UX-1304: with none of
-    them, a `bga-jobserver-env` declaration sets each `NAME` (`declared_env`)."""
-    if kind in _MAKE_LIKE_KINDS:
-        return [("MAKEFLAGS", auth_value)], [], "make"
-    if kind == "cargo":
-        return [("MAKEFLAGS", auth_value)], ["CARGO_BUILD_JOBS"], "cargo"
-    if kind in _NINJA_CAPABLE_KINDS:
-        return _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, "cmake_meson")
-    if jobs_present == "MAKEFLAGS":
-        return [("MAKEFLAGS", auth_value)], [], "make"
-    if jobs_present == "MAXJOBS":
-        return [("MAKEFLAGS", auth_value)], [], "maxjobs_env"
-    if jobs_present == "DECLARED":
-        return [], [], JOBSERVER_UNKNOWN_KIND
-    if jobs_present:
-        return _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, "jobs_env")
-    declared = declared_job_env(os.environ.get("BST_TRACE_JOBSERVER_ENV"), _project_max_jobs_env())
-    if declared:
-        return [*declared, ("MAKEFLAGS", auth_value)], [], "declared_env"
-    return [], [], JOBSERVER_UNKNOWN_KIND
-
-
-def _declared_prefixes(declared: Optional[str]) -> list:
-    """UX-1304: `BST_TRACE_JOBSERVER_ENV`'s `NAME=PREFIX,...` as `(NAME, PREFIX)` pairs."""
-    pairs = []
-    for entry in (declared or "").split(","):
-        name, sep, prefix = entry.strip().partition("=")
-        if sep and name.strip() and prefix.strip():
-            pairs.append((name.strip(), prefix.strip()))
-    return pairs
-
-
-def declared_job_env(declared: Optional[str], width: Optional[int]) -> list:
-    """UX-1304: `project.conf`'s `bga-jobserver-env` (`NAME=PREFIX,...`, the
-    tracer's `BST_TRACE_JOBSERVER_ENV`) as `(NAME, PREFIX + width)` pairs, the
-    way BuildStream composes `JOBS: -j%{max-jobs}`; `[]` with either unknown, or
-    a width of 1 - the build target's `%{max-jobs}`, which a `notparallel` target reports."""
-    if width is None or width <= 1:
-        return []
-    return [(name, f"{prefix}{width}") for name, prefix in _declared_prefixes(declared)]
-
-
-def _declared_width(value: str, prefix: str) -> Optional[int]:
-    """UX-1304: a composed declared `NAME`'s width - its value with `PREFIX` stripped, an integer."""
-    rest = value.strip()
-    if rest.startswith(prefix):
-        rest = rest[len(prefix) :].strip()
-    bare = _BARE_INT_RE.match(rest)
-    return int(bare.group(1)) if bare else None
-
-
-def _respect_composed(pairs: list, opts: list[str]) -> list:
-    """UX-1304: under `declared_env`, a composed `MAKEFLAGS` keeps its contents
-    with the auth appended."""
-    kept = []
-    for var, value in pairs:
-        own = _setenv_value(opts, var)
-        if var == "MAKEFLAGS" and own:
-            value = f"{own} {value}"
-        kept.append((var, value))
-    return kept
-
-
-_MAKEFLAGS_JOBS_RE = re.compile(r"(?:^|\s)-j\s*\d")
-
-
-def recipe_promise(opts: list[str]):
-    """UX-1003: `"JOBS"`, `"MAKEFLAGS"` or `None` - which of BuildStream's own
-    `--setenv`s promises this sandbox spends a width, for a kind the shim cannot
-    name (a shared `build-root` hides it). `JOBS` wins; a `MAKEFLAGS` counts
-    only with a `-jN`; UX-1007: a bare-integer `MAXJOBS`/`MAX_JOBS` reads `"MAXJOBS"`."""
-    if _setenv_value(opts, "JOBS") is not None:
-        return "JOBS"
-    if _MAKEFLAGS_JOBS_RE.search(_setenv_value(opts, "MAKEFLAGS") or ""):
-        return "MAKEFLAGS"
-    for name in _MAXJOBS_VARS:
-        if _BARE_INT_RE.match((_setenv_value(opts, name) or "").strip()):
-            return "MAXJOBS"
-    # UX-1304: a declared `NAME` BuildStream composed is the recipe's own width - inject nothing.
-    for name, _prefix in _declared_prefixes(os.environ.get("BST_TRACE_JOBSERVER_ENV")):
-        if _setenv_value(opts, name) is not None:
-            return "DECLARED"
-    return None
-
-
-def parse_ninja_help(text: str) -> bool:
-    """UX-843: does `ninja --help`'s text name a jobserver client? 1.11.1
-    on this box does not (pasted in the task file's Outcome); a ninja
-    that speaks the protocol names it in its own help text."""
-    return "jobserver" in text.lower()
-
-
-_NINJA_VERSION_RE = re.compile(r"^(\d+)\.(\d+)")
-# UX-1001: 1.13's client never names itself in `--help` - read the version too.
-_NINJA_CLIENT_MIN_VERSION = (1, 13)
-
-
-def ninja_is_client(version: Optional[str], helptext: str) -> bool:
-    """UX-843/UX-1001: a help text naming the jobserver, or a version at or
-    past the first release that ships the client (1.13.0)."""
-    match = _NINJA_VERSION_RE.match((version or "").strip())
-    by_version = bool(match) and (int(match.group(1)), int(match.group(2))) >= _NINJA_CLIENT_MIN_VERSION
-    return by_version or parse_ninja_help(helptext)
+# <<< shim_policy
 
 
 def _probe_tool_version(real_bwrap: str, opts: list[str], tool: str, timeout: float) -> subprocess.CompletedProcess:
@@ -500,7 +322,10 @@ def probe_ninja(real_bwrap: str, opts: list[str], cache_path: Optional[str], tim
     cannot run just means no ninja client, the safer of the two guesses.
     """
     if cache_path:
-        with contextlib.suppress(OSError, ValueError), open(cache_path, encoding="utf-8") as handle:
+        with (
+            contextlib.suppress(OSError, ValueError),
+            open(cache_path, encoding="utf-8", opener=_regular_file) as handle,
+        ):
             return json.load(handle)
     result = {"available": False, "version": None, "jobserver_client": None}
     try:
@@ -515,25 +340,9 @@ def probe_ninja(real_bwrap: str, opts: list[str], cache_path: Optional[str], tim
     except (OSError, subprocess.TimeoutExpired):
         pass
     if cache_path:
-        with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8") as handle:
+        with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8", opener=_regular_file) as handle:
             json.dump(result, handle)
     return result
-
-
-_MAKE_VERSION_RE = re.compile(r"GNU Make (\d+)\.(\d+)")
-_MAKE_JOBSERVER_AUTH_MIN_VERSION = (4, 4)
-
-
-def style_for_make_version(make_version_output: Optional[str]) -> str:
-    """UX-841's cutoff, shared: `"fifo"` for GNU Make >= 4.4, `"fd"`
-    otherwise (absent/unparseable included). `jobserver_auth_style`'s
-    host pick and UX-874's sandbox probe below both apply this one
-    function rather than each carrying its own regex and tuple."""
-    match = _MAKE_VERSION_RE.search(make_version_output or "")
-    if not match:
-        return "fd"
-    version = (int(match.group(1)), int(match.group(2)))
-    return "fifo" if version >= _MAKE_JOBSERVER_AUTH_MIN_VERSION else "fd"
 
 
 def probe_make(real_bwrap: str, opts: list[str], cache_path: Optional[str], timeout: float = 5.0) -> dict:
@@ -545,7 +354,10 @@ def probe_make(real_bwrap: str, opts: list[str], cache_path: Optional[str], time
     cannot run just means an absent sandbox make, exactly
     `style_for_make_version`'s own "fd" case."""
     if cache_path:
-        with contextlib.suppress(OSError, ValueError), open(cache_path, encoding="utf-8") as handle:
+        with (
+            contextlib.suppress(OSError, ValueError),
+            open(cache_path, encoding="utf-8", opener=_regular_file) as handle,
+        ):
             return json.load(handle)
     result = {"available": False, "version": None}
     try:
@@ -556,77 +368,9 @@ def probe_make(real_bwrap: str, opts: list[str], cache_path: Optional[str], time
     except (OSError, subprocess.TimeoutExpired):
         pass
     if cache_path:
-        with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8") as handle:
+        with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8", opener=_regular_file) as handle:
             json.dump(result, handle)
     return result
-
-
-def _make_probe_cache_path(jobserver_path: Optional[str], element: Optional[str]) -> Optional[str]:
-    """UX-874 (verifier): `ninja_probe.json`'s own cache is shared by
-    the whole capture (one `dirname(BST_TRACE_JOBSERVER)`, set once in
-    `run_traced_build`) - real for ninja (one generator per build) but
-    wrong for make: two make-kind elements can genuinely tar-stage
-    different makes (the junctioned/toolchain shape), and a shared key
-    would hand the second element the first one's stale answer,
-    reproducing the exact defect this item fixes. Keyed per element
-    (`main`'s own `element`, already derived by `extract_element_name`)
-    - `ninja_probe.json`'s per-capture cache is unchanged, a separate,
-    pre-existing matter."""
-    if not jobserver_path:
-        return None
-    tag = (element or "unknown").replace("/", "_")
-    return os.path.join(os.path.dirname(jobserver_path), f"make_probe-{tag}.json")
-
-
-# UX-877: `kind_job_env`'s own policy names whose MAKEFLAGS a *make*
-# reads - ninja_client/ninja_wrapper/ninja_static hand MAKEFLAGS (or
-# nothing) to ninja, not make, so fifo is never a problem for them.
-_MAKE_CONSUMER_POLICIES = frozenset({"make", "cargo", "cmake_meson", "jobs_env", "declared_env"})
-
-# UX-878: of those, the policies whose MAKEFLAGS an *unwrapped* native
-# jobserver client (gcc-lto, cargo) reads directly - "make" excluded,
-# since its MAKEFLAGS consumer is make itself, a direct child, for which
-# a raw fd is valid. UX-1001/UX-1006: both ninja policies too - ninja 1.13 reads only `fifo:`, gcc's lto1 deadlocks on a blocking fd pair.
-_COMPILER_SAFE_POLICIES = frozenset(
-    {"cmake_meson", "jobs_env", "declared_env", "cargo", "ninja_client", "ninja_wrapper"}
-)
-
-# UX-913: of those, the policies whose MAKEFLAGS consumer is `make`
-# itself - a direct child, for which a raw fd is valid - so the scrub
-# does not apply and the auth stands (it cost every make-4.3 cmake
-# element its jobserver: `11-serial-giant` read `peak 2` against a
-# ceiling of 4). The `flto/` shims are NOT mounted with it - they need
-# `dirname`, which a staged-toolchain sandbox has not got; an element
-# that also drives LTO takes the `flto` override.
-_FD_DIRECT_POLICIES = frozenset({"cmake_meson"})
-
-# UX-879: the styles a per-element override may force. UX-880: `flto`
-# added - keeps the raw auth like `fd` (falls through `_forced_auth`
-# the same way), and is the glob a wrapper-directory GCC-driver shim
-# (tools/native_trace/wrappers/gcc et al.) reads `-flto` for.
-_AUTH_OVERRIDE_STYLES = frozenset({"fd", "fifo", "off", "flto"})
-
-
-def resolve_auth_override(auth_map_str: Optional[str], element: Optional[str]) -> Optional[str]:
-    """`BST_TRACE_JOBSERVER_AUTH_MAP`'s own serialization -
-    `style:glob[,glob];style:glob...` (`bga capture run
-    --jobserver-auth-override`, UX-879) - resolved against one element
-    name. First matching style wins across the `;`-separated groups.
-    `None` for an empty/absent map, no element name, or no glob match -
-    the caller's own auto/compiler_safe path then stands unchanged.
-    Pure (no I/O), so this is unit-testable without a sandbox.
-    """
-    if not auth_map_str or not element:
-        return None
-    for group in auth_map_str.split(";"):
-        style, sep, globs = group.partition(":")
-        style = style.strip()
-        if not sep or style not in _AUTH_OVERRIDE_STYLES:
-            continue
-        for glob in globs.split(","):
-            if glob.strip() and fnmatch.fnmatch(element, glob.strip()):
-                return style
-    return None
 
 
 def _forced_auth(override: str, auth_value: str, ctx: dict) -> Optional[str]:
@@ -655,14 +399,14 @@ def _forced_auth(override: str, auth_value: str, ctx: dict) -> Optional[str]:
     return auth_value
 
 
-def _forced_auth_source(element: Optional[str]) -> Optional[tuple[str, str]]:
+def _forced_auth_source(element: Optional[str], build_root: Optional[str] = None) -> Optional[tuple[str, str]]:
     """UX-1310: `(style, forced_by)` from the same two sources and order
     `_jobserver_injection` reads - `command_line` wins over `annotation`;
     `None` when neither forces the element."""
     style = resolve_auth_override(os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP"), element)
     if style is not None:
         return style, "command_line"
-    style = _annotation_style(element)
+    style = _annotation_style(element, build_root)
     return (style, "annotation") if style is not None else None
 
 
@@ -708,19 +452,58 @@ def sandbox_make_auth_style(
 WRAPPER_BIND_SUBDIR = "wrappers"
 
 
-def _setenv_value(opts: list[str], name: str) -> Optional[str]:
-    """The value of BuildStream's own `--setenv <name> <value>`, if any.
+def _policy_env() -> list[str]:
+    """UX-1543, UX-1652: the capture's jobserver policy flags, as `--setenv` words for each one set."""
+    words: list[str] = []
+    for name in ("BST_TRACE_JOBSERVER_SUBPOOL", "BST_TRACE_JOBSERVER_LTO"):
+        if os.environ.get(name):
+            words += ["--setenv", name, os.environ[name]]
+    return words
 
-    UX-846: bwrap's last `--setenv` for a variable wins outright rather
-    than merging (measured with a real `bwrap --setenv PATH a --setenv
-    PATH b` - `$PATH` inside came out `b`, not `a:b`) - so a wrapper
-    `PATH` splice has to read BuildStream's own value and prepend to it,
-    not just append a second `--setenv`.
-    """
-    for i, opt in enumerate(opts):
-        if opt == "--setenv" and i + 1 < len(opts) and opts[i + 1] == name and i + 2 < len(opts):
-            return opts[i + 2]
+
+def _pool_env(caps: dict) -> list[str]:
+    """UX-1855: the injected pool's `dev:ino`, which the ledger books alone; unresolved, an outer value is unset."""
+    if "pool_id" not in caps:
+        return []
+    if caps["pool_id"]:
+        return ["--setenv", "BST_TRACE_JOBSERVER_POOL", caps["pool_id"]]
+    sys.stderr.write("bga: the injected auth names no FIFO or pipe: BST_TRACE_JOBSERVER_POOL unset\n")
+    return ["--unsetenv", "BST_TRACE_JOBSERVER_POOL"]
+
+
+def preload_list(preload_so: str, bind_dst: str, gated: bool) -> str:
+    """UX-1856: the hook, then the gate, then what `prebuilt.preload()` puts last (libdl.so.2, UX-2018): the later
+    preload's constructor runs first, so START reads its rewrite."""
+    hook, _, last = preload_so.partition(" ")
+    return " ".join(word for word in (hook, f"{bind_dst}/jsgate.so" if gated else "", last) if word)
+
+
+def gate_reason(words: list[str], bind_src: str) -> Optional[str]:
+    """UX-1856, UX-1859: why the gate is not staged beside a relay and a booked pool (one line), or None when it is.
+    Staged is a file in the bind, not proof ld.so loads it in a make."""
+    named = {words[i + 1] for i in range(len(words) - 1) if words[i] == "--setenv"}
+    if not {"BGA_TOKEN", "BST_TRACE_JOBSERVER_POOL"} <= named:
+        return "no relay or booked pool for this sandbox (BGA_TOKEN or BST_TRACE_JOBSERVER_POOL not injected)"
+    if not os.path.isfile(os.path.join(bind_src, "jsgate.so")):
+        return "jsgate.so is not staged in the bind (BST_TRACE_JSGATE=off)"
     return None
+
+
+def _gated(words: list[str], bind_src: str) -> bool:
+    """UX-1856: the gate loads only beside a relay and a booked pool, and only when the tracer built it."""
+    return gate_reason(words, bind_src) is None
+
+
+def record_gate_state(words: list[str], bind_src: str) -> None:
+    """UX-1859: the gate's state, once per capture: the first sandbox's, in the bind's `jsgate_state`."""
+    if not words:
+        return  # no pool injected here (a notparallel element): nothing to say about the gate
+    try:  # never stops a build: a failed write leaves the state unrecorded
+        fd = os.open(os.path.join(bind_src, "jsgate_state"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        with os.fdopen(fd, "w") as handle:
+            handle.write((gate_reason(words, bind_src) or "staged") + "\n")
+    except OSError:
+        return
 
 
 def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optional[dict] = None) -> list[str]:
@@ -728,7 +511,7 @@ def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optio
     `PATH` (bwrap: the last `--setenv` wins outright, measured), with
     the ledger path and the cap the wrapper reads. `caps` (PLR0913's
     cap, UX-880 pushed a 4th env past the 5-arg baseline): `{wrapper_cap,
-    lto_cap, flto_active, wrapper_dir_override, wrapper_mode}`. `lto_cap`
+    lto_cap, flto_active, wrapper_dir_override, wrapper_mode, pool_id}`. `lto_cap`
     (`BST_TRACE_LTO_CAP`) is the same shape as `wrapper_cap` - read by
     the GCC-driver shim in this same directory, not the held-tool
     wrappers `wrapper_cap` sizes. `flto_active`: the GCC-driver shims
@@ -778,7 +561,16 @@ def _wrapper_mount(opts: list[str], wrapper_dir: str, bind_dst: str, caps: Optio
         "--setenv",
         "BST_TRACE_JOBSERVER_LEDGER",
         os.path.join(bind_dst, "jobserver_ledger.jsonl"),
+        "--setenv",
+        "BGA_TOKEN",
+        os.path.join(bind_dst, "bga-token"),  # UX-1512: the tracer compiles it into the bind; replace mode too
     ]
+    mount += _pool_env(caps)
+    if os.environ.get("BST_TRACE_JOBSERVER_GATE"):  # UX-1543: named only when a controller writes it
+        mount += ["--setenv", "BST_TRACE_JOBSERVER_GATE", os.path.join(bind_dst, "jobserver_memory_gate")]
+    mount += _policy_env()
+    if os.environ.get("BST_TRACE_JOBSERVER_AUDITED") == "1":  # UX-1460 review 2: the tracer names an auditor
+        mount += ["--setenv", "BST_TRACE_JOBSERVER_AUDITED", "1"]
     if caps.get("wrapper_cap"):
         mount += ["--setenv", "BST_TRACE_WRAPPER_CAP", str(caps["wrapper_cap"])]
     if caps.get("lto_cap"):
@@ -859,9 +651,10 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
 
     UX-913: a `_FD_DIRECT_POLICIES` policy keeps its auth where the
     scrub would have dropped it - `make` is a direct child and the raw
-    fd is valid for it.
+    fd is valid for it. UX-1862: under `auto` an `_AUTO_FIFO_POLICIES` policy gets `make_fifo_auth` instead.
     """
-    if policy not in _COMPILER_SAFE_POLICIES or "fifo:" in auth_value:
+    auto_fifo = policy in _AUTO_FIFO_POLICIES and os.environ.get("BST_TRACE_JOBSERVER_AUTH_REQUESTED") == "auto"
+    if (policy not in _COMPILER_SAFE_POLICIES and not auto_fifo) or "fifo:" in auth_value:
         return auth_value
     pool = ctx["pool"]
     real_bwrap = ctx.get("real_bwrap")
@@ -871,11 +664,31 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
     sandbox_fifo_path = _sandbox_fifo_path(ctx["bind_src"], ctx["bind_dst"], host_fifo)
     cache_path = _make_probe_cache_path(os.environ.get("BST_TRACE_JOBSERVER"), ctx.get("element"))
     probe = probe_make(real_bwrap, opts, cache_path)
+    if auto_fifo:
+        return make_fifo_auth(auth_value, sandbox_fifo_path, probe.get("version"))
     make_below_44 = bool(probe.get("available")) and style_for_make_version(probe.get("version")) == "fd"
     safe = compiler_safe_auth(auth_value, sandbox_fifo_path, make_below_44)
     if safe is None and policy in _FD_DIRECT_POLICIES:
         return auth_value
     return safe
+
+
+def injected_pool_id(makeflags: Optional[str], binds: tuple) -> Optional[str]:
+    """UX-1855: `dev:ino` of the pool the last `--jobserver-auth=` names, a `fifo:` under `bind_dst` read at its
+    host path; `None` when it resolves to no FIFO or pipe."""
+    words = (makeflags or "").split()
+    words = words[: words.index("--")] if "--" in words else words  # past ` -- ` a word is a variable, as token.c reads
+    auths = [w.split("=", 1)[1] for w in words if w.startswith(("--jobserver-auth=", "--jobserver-fds="))]
+    try:
+        auth = auths[-1]
+        if auth.startswith("fifo:"):
+            rel = os.path.relpath(auth[5:], binds[1])
+            st = os.stat(auth[5:] if rel == ".." or rel.startswith("../") else os.path.join(binds[0], rel))
+        else:
+            st = os.fstat(int(auth.split(",", 1)[0]))
+    except (IndexError, OSError, ValueError):
+        return None
+    return f"{st.st_dev}:{st.st_ino}" if stat.S_ISFIFO(st.st_mode) else None
 
 
 def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dict, kind_context: dict) -> list[str]:
@@ -942,7 +755,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
     # does a committed `public: bga: jobserver-auth:` annotation apply.
     override = resolve_auth_override(
         os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP"), ctx["element"]
-    ) or _annotation_style(ctx["element"])
+    ) or _annotation_style(ctx["element"], extract_build_root(opts))
     if override is not None:
         safe_auth = _forced_auth(override, auth_value, ctx)
     else:
@@ -987,6 +800,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
                 # carried straight through from `main` (never re-derived here).
                 "wrapper_dir_override": kind_context.get("wrapper_dir_override"),
                 "wrapper_mode": kind_context.get("wrapper_mode"),
+                "pool_id": injected_pool_id(dict(pairs).get("MAKEFLAGS"), binds),
             },
         )
     return tokens
@@ -1013,6 +827,7 @@ def build_shim_argv(
     lto_cap: Optional[str] = None,
     wrapper_dir_override: Optional[str] = None,
     wrapper_mode: Optional[str] = None,
+    recc_metrics_file: Optional[str] = None,
 ) -> list[str]:
     """The real, complete argv to exec: BuildStream's own bwrap options
     first (unmodified, including its own root-filesystem bind), then the
@@ -1051,20 +866,46 @@ def build_shim_argv(
     default) or instead of (`replace`) the shipped one.
     """
     opts, cmd = split_bwrap_args(bst_args)
+    element = extract_element_name(opts)
+    # UX-842: a `notparallel` element's own `-j1` (Direction 20 argument
+    # 1) means this sandbox never joins - no MAKEFLAGS auth, no fifo:
+    # bind, argv byte for byte as without the mode - a pin can be the
+    # workaround for a defect in the native build system, and the mode
+    # must not override it.
+    decision = jobserver_decision(parse_element_max_jobs(opts), project_max_jobs)
+    jobserver = _jobserver_injection(
+        opts,
+        (bind_src, bind_dst),
+        decision,
+        pool={"fd": jobserver_fd, "fifo": jobserver_fifo, "proxy_fd": proxy_fd, "proxy_fifo": proxy_fifo},
+        kind_context={
+            "element_kind": element_kind,
+            "ninja_probe": ninja_probe,
+            "wrappers_dir": wrapper_dir,
+            "wrapper_cap": wrapper_cap,
+            "real_bwrap": real_bwrap,
+            "element": element,
+            "lto_cap": lto_cap,
+            "wrapper_dir_override": wrapper_dir_override,
+            "wrapper_mode": wrapper_mode,
+        },
+    )
+    record_gate_state(jobserver, bind_src)
     injected = [
         "--bind",
         bind_src,
         bind_dst,
         "--setenv",
         "LD_PRELOAD",
-        preload_so,
+        preload_list(preload_so, bind_dst, _gated(jobserver, bind_src)),
         "--setenv",
         "BST_TRACE_LOG",
         trace_log,
     ]
-    element = extract_element_name(opts)
     if element is not None:
         injected += ["--setenv", "BST_TRACE_ELEMENT", element]
+    if recc_metrics_file:
+        injected += ["--setenv", "RECC_METRICS_FILE", recc_metrics_file]  # UX-1808: redirected, never added
     # UX-56: the element tag above is derived from `--dir`, which is the
     # build root - correct under BuildStream's default per-element layout
     # and useless under a project-wide override like freedesktop-sdk's
@@ -1086,29 +927,7 @@ def build_shim_argv(
         # UX-1241: one table per sandbox, so a path its processes repeat is written once.
         if invocation_id is not None:
             injected += ["--setenv", "BST_TRACE_OPENS_SEEN", f"{bind_dst}/opens-seen-{invocation_id}"]
-    # UX-842: a `notparallel` element's own `-j1` (Direction 20 argument
-    # 1) means this sandbox never joins - no MAKEFLAGS auth, no fifo:
-    # bind, argv byte for byte as without the mode - a pin can be the
-    # workaround for a defect in the native build system, and the mode
-    # must not override it.
-    decision = jobserver_decision(parse_element_max_jobs(opts), project_max_jobs)
-    injected += _jobserver_injection(
-        opts,
-        (bind_src, bind_dst),
-        decision,
-        pool={"fd": jobserver_fd, "fifo": jobserver_fifo, "proxy_fd": proxy_fd, "proxy_fifo": proxy_fifo},
-        kind_context={
-            "element_kind": element_kind,
-            "ninja_probe": ninja_probe,
-            "wrappers_dir": wrapper_dir,
-            "wrapper_cap": wrapper_cap,
-            "real_bwrap": real_bwrap,
-            "element": element,
-            "lto_cap": lto_cap,
-            "wrapper_dir_override": wrapper_dir_override,
-            "wrapper_mode": wrapper_mode,
-        },
-    )
+    injected += jobserver
     # UX-106: the ptrace spine, prepended to the sandboxed command so it
     # becomes the parent of everything BuildStream asked to run - which
     # is what makes every descendant its own tracee, and so traceable
@@ -1121,6 +940,78 @@ def build_shim_argv(
     if spine:
         return [real_bwrap, *opts, *injected, spine, "--", *cmd]
     return [real_bwrap, *opts, *injected, *cmd]
+
+
+def recc_metrics_plan(opts: list[str], bind_dst: str, invocation_id: int, redirect: bool = False) -> dict:
+    """UX-1808: what recc's metrics do in this sandbox, read from the env BuildStream already sets.
+
+    `mode`: `file` (RECC_METRICS_FILE set, no UDP server), `udp`, `stderr` (enabled, no file) or `off`. Nothing is
+    changed unless `redirect` (`--recc-metrics redirect`) and the mode is `file`: then the file moves into the bind
+    under a per-sandbox nonce. A default capture never touches RECC_* env.
+    """
+    env: dict[str, str] = {}
+    for i, opt in enumerate(opts):
+        if opt == "--setenv" and i + 2 < len(opts):
+            env[opts[i + 1]] = opts[i + 2]
+    keys = sorted(name for name in env if name.startswith("RECC_"))
+    if not keys:
+        return {"mode": None, "nonce": None, "file": None, "keys": None}
+    if not env.get("RECC_ENABLE_METRICS"):
+        mode = "off"
+    elif env.get("RECC_METRICS_UDP_SERVER"):
+        mode = "udp"
+    elif env.get("RECC_METRICS_FILE"):
+        mode = "file"
+    else:
+        mode = "stderr"
+    nonce = f"{invocation_id}-{time.time_ns()}" if mode == "file" and redirect else None
+    return {
+        "mode": mode,
+        "nonce": nonce,
+        "file": f"{bind_dst}/recc-{nonce}.statsd" if nonce else None,
+        "keys": ",".join(keys),
+    }
+
+
+def _probe_redirect(recc: dict, bind_src: str) -> tuple:
+    """UX-1979: the redirected file, created here first; recc exits 100 on a file it cannot open, so a refusal
+    leaves the build's own path in place and names the errno on the row."""
+    if not recc["file"]:
+        return recc, None
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        os.close(os.open(os.path.join(bind_src, os.path.basename(recc["file"])), flags, 0o644))
+    except OSError as error:
+        return {**recc, "nonce": None, "file": None}, errno.errorcode.get(error.errno or 0, str(error.errno))
+    return recc, None
+
+
+def record_this_invocation(
+    invocation_id: int, element: Optional[str], spine: Optional[str], bind_dst: str, bind_src: str
+):
+    """UX-56/UX-1808: this sandbox's row in the invocation log; returns where recc's metrics file goes, or None."""
+    recc, refused = _probe_redirect(
+        recc_metrics_plan(
+            split_bwrap_args(sys.argv[1:])[0],
+            bind_dst,
+            invocation_id,
+            redirect=os.environ.get("BST_TRACE_RECC_METRICS") == "redirect",
+        ),
+        bind_src,
+    )
+    record_invocation(
+        os.environ.get("BST_TRACE_INVOCATION_LOG"),
+        invocation_id,
+        element,
+        spine_traced=bool(spine),
+        project=extract_element_project(sys.argv[1:]),
+        commands_digest=commands_digest(sys.argv[1:]),
+        recc_metrics=recc["mode"],
+        recc_nonce=recc["nonce"],
+        recc_keys=recc["keys"],
+        recc_redirect_refused=refused,
+    )
+    return recc["file"]
 
 
 # UX-58: how many invocations are recorded when argv capture is on. A
@@ -1155,7 +1046,7 @@ def record_argv(log_path: str, argv: list[str], limit: int) -> bool:
     try:
         recorded = 0
         try:
-            with open(log_path, encoding="utf-8") as handle:
+            with open(log_path, encoding="utf-8", opener=_regular_file) as handle:
                 recorded = sum(1 for _ in handle)
         except FileNotFoundError:
             pass
@@ -1185,7 +1076,7 @@ def record_argv(log_path: str, argv: list[str], limit: int) -> bool:
         line = json.dumps(record, sort_keys=True) + "\n"
         # One write() of one line, appended - the same atomicity argument
         # the trace hook's own single-write rule rests on.
-        fd = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        fd = _regular_file(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             os.write(fd, line.encode("utf-8"))
         finally:
@@ -1222,10 +1113,10 @@ def spine_for_element(
     """
     if not spine or policy != "auto":
         return spine
-    if element is None:
-        return spine  # name unrecoverable - trace it
+    if element is None or census_path is None:
+        return spine  # name unrecoverable, or no census to consult - trace it
     try:
-        with open(census_path, encoding="utf-8") as handle:
+        with open(census_path, encoding="utf-8", opener=_regular_file) as handle:
             verdicts = json.load(handle)
     except (OSError, ValueError, TypeError):
         return spine  # no census to consult - trace it
@@ -1319,7 +1210,7 @@ def record_invocation(
             )
             + "\n"
         )
-        fd = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        fd = _regular_file(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             os.write(fd, line.encode("utf-8"))
         finally:
@@ -1327,6 +1218,15 @@ def record_invocation(
         return True
     except Exception:
         return False
+
+
+def _own_start_time() -> Optional[int]:
+    """`/proc/self/stat`'s starttime (field 22), clock ticks since boot; None when unreadable."""
+    try:
+        with open("/proc/self/stat", encoding="utf-8", errors="replace") as handle:
+            return int(handle.read().rpartition(")")[2].split()[19])
+    except (OSError, IndexError, ValueError):
+        return None
 
 
 def record_jobserver_decision(
@@ -1380,19 +1280,16 @@ def record_jobserver_decision(
             "policy": policy,
             # UX-1134: the host pid the pool's memory gate walks from (execv keeps it for bwrap).
             "pid": os.getpid(),
+            "nonce": kind_context.get("nonce"),
+            "build_root": extract_build_root(opts),  # UX-2187: what the host re-keys `element` by
+            "start": _own_start_time(),  # the broker tells this shim from a later holder of its pid by it
         }
         if unresolved:
             record["element_unresolved"] = True
         forced = kind_context.get("forced_auth")
         if forced and decision != JOBSERVER_PINNED:
             record["forced_style"], record["forced_by"] = forced
-        line = json.dumps(record, sort_keys=True) + "\n"
-        fd = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
-        try:
-            os.write(fd, line.encode("utf-8"))
-        finally:
-            os.close(fd)
-        return True
+        return _append_framed(log_path, record)
     except Exception:
         return False
 
@@ -1465,7 +1362,7 @@ def record_diagnostics(
             "jobserver_fifo_sandbox": jobserver_fifo_sandbox,
         }
         line = json.dumps(record, sort_keys=True) + "\n"
-        fd = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        fd = _regular_file(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             os.write(fd, line.encode("utf-8"))
         finally:
@@ -1539,7 +1436,7 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
     os.close(write_fd)
     status = None
     try:
-        with open(stderr_path, "wb") as sink:
+        with open(stderr_path, "wb", opener=_regular_file) as sink:
             while True:
                 if _readable(read_fd, timeout=1.0):
                     chunk = os.read(read_fd, 65536)
@@ -1609,7 +1506,7 @@ def run_and_mark_done(real_bwrap: str, argv: list[str], done_path: str) -> int:
                 os._exit(127)
     _, status = os.waitpid(pid, 0)
     with contextlib.suppress(OSError):
-        open(done_path, "w").close()
+        open(done_path, "w", opener=_regular_file).close()
     return exit_like(status)
 
 
@@ -1651,28 +1548,68 @@ def _admitted_via_broker(
         fd = os.open(proxy_path, os.O_RDONLY | os.O_NONBLOCK)
     except OSError:
         return False
+    requests_path = os.path.join(broker_dir, "requests.jsonl")
     try:
-        requests_path = os.path.join(broker_dir, "requests.jsonl")
-        with contextlib.suppress(OSError), open(requests_path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"element": element, "pid": pid, "t": time.time()}) + "\n")
-        deadline = time.time() + timeout_s
-        while True:
-            remaining = deadline - time.time()
-            if remaining <= 0:
-                return False
-            try:
-                readable, _, _ = select.select([fd], [], [], remaining)
-            except OSError:
-                return False
-            if not readable:
-                return False
-            try:
-                if os.read(fd, 1):
-                    return True
-            except OSError:
-                return False
+        if not _append_request(requests_path, {"element": element, "pid": pid, "t": time.time()}):
+            return False  # no request row: a token in this FIFO is another request's
+        if _granted_within(fd, timeout_s) or _read_once(fd):
+            return True
+        # UX-1527: after its last read, so a withdraw row is a request that reads no more
+        _append_request(requests_path, {"event": "withdraw", "element": element, "pid": pid, "t": time.time()})
+        return False
     finally:
         os.close(fd)
+
+
+def _read_once(fd: int) -> bool:
+    try:
+        return bool(os.read(fd, 1))
+    except OSError:
+        return False
+
+
+def _regular_file(path, flags: int, mode: int = 0o666) -> int:
+    """UX-1528 review: the pool's `regular_file` opener (a FIFO never blocks, a symlink or a directory never opens)."""
+    fd = os.open(path, flags | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, mode)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(errno.EINVAL, "not a regular file", path)
+    return fd
+
+
+def _append_framed(path: str, row: dict) -> bool:
+    """UX-1512 review 2: the pool's framing (a newline, the object, a newline) in one write, landed iff it got through its `}` - a
+    torn row before it is isolated, never glued (docs/design/jobserver-protocol.md). This file runs standalone."""
+    data = ("\n" + json.dumps(row, sort_keys=True) + "\n").encode("utf-8")
+    try:
+        with open(path, "ab", buffering=0, opener=_regular_file) as handle:
+            written = handle.write(data) or 0
+    except OSError:
+        return False
+    return written >= len(data) - 1
+
+
+def _append_request(requests_path: str, row: dict) -> bool:
+    return _append_framed(requests_path, row)
+
+
+def _granted_within(fd: int, timeout_s: float) -> bool:
+    deadline = time.time() + timeout_s
+    while True:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return False
+        try:
+            readable, _, _ = select.select([fd], [], [], remaining)
+        except OSError:
+            return False
+        if not readable:
+            return False
+        try:
+            if os.read(fd, 1):
+                return True
+        except OSError:
+            return False
 
 
 def _record_admission_wait(ledger_path: Optional[str], element: Optional[str], wait_us: int) -> None:
@@ -1684,11 +1621,7 @@ def _record_admission_wait(ledger_path: Optional[str], element: Optional[str], w
     if not ledger_path:
         return
     row = {"event": "admission_wait", "element": element, "pid": os.getpid(), "wait_us": wait_us, "t": time.time()}
-    try:
-        with open(ledger_path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(row) + "\n")
-    except OSError:
-        pass
+    _append_framed(ledger_path, row)
 
 
 def run_admitted(
@@ -1734,11 +1667,32 @@ def run_admitted(
         os.close(fd)
         os._exit(_exec_or_run(real_bwrap, argv, stderr_path, proxy_done_path))
     _, status = os.waitpid(pid, 0)
-    with contextlib.suppress(OSError):
-        os.write(fd, b"+")
+    landed, error = _return_token(fd)
     os.close(fd)
     _record_admission_wait(ledger_path, element, wait_us)
+    if not landed:
+        _record_refused_release(ledger_path, element, error)
     return exit_like(status)
+
+
+def _return_token(fd: int) -> tuple[int, Optional[OSError]]:
+    """UX-1462 review 3: `_io._put_tokens`' contract for the one admission token - what landed and the
+    error, returned, never raised. This file runs as a standalone copy, so it cannot import the pool's."""
+    while True:
+        try:
+            return os.write(fd, b"+"), None
+        except InterruptedError:
+            continue
+        except OSError as error:
+            return 0, error
+
+
+def _record_refused_release(ledger_path: Optional[str], element: Optional[str], error: Optional[OSError]) -> None:
+    """The admission token the pool refused back: named on stderr and in the ledger, never lost in silence."""
+    print(f"bga: the admission token for {element} could not be returned: {error}", file=sys.stderr)
+    row = {"event": "admission_release_refused", "element": element, "pid": os.getpid(), "tokens": 1}
+    if ledger_path:
+        _append_framed(ledger_path, row | {"error": str(error), "t": time.time()})
 
 
 def _dispatch(
@@ -1804,17 +1758,7 @@ def open_jobserver_fd() -> tuple[Optional[int], Optional[str]]:
     return _open_inheritable_rdwr(jobserver_path), None
 
 
-def _project_max_jobs_env() -> Optional[int]:
-    """UX-842: `BST_TRACE_PROJECT_MAX_JOBS`, parsed defensively - unset
-    or unparseable both mean "unknown", and every `-jK` then joins."""
-    raw = os.environ.get("BST_TRACE_PROJECT_MAX_JOBS")
-    try:
-        return int(raw) if raw else None
-    except ValueError:
-        return None
-
-
-def _element_proxy_paths(element: Optional[str], pinned: bool) -> tuple[Optional[str], Optional[str]]:
+def _element_proxy_paths(element: Optional[str], pinned: bool, nonce: str) -> tuple[Optional[str], Optional[str]]:
     """UX-849: `(proxy_fifo, done_path)` when `BST_TRACE_PROXY_DIR` names
     a proxy the tracer pre-created for this element, else `(None,
     None)` - the shim binds the global FIFO as today. `pinned` (Direction
@@ -1829,7 +1773,8 @@ def _element_proxy_paths(element: Optional[str], pinned: bool) -> tuple[Optional
     fifo_path = os.path.join(proxy_dir, f"{element}.fifo")
     if not os.path.exists(fifo_path):
         return None, None
-    return fifo_path, os.path.join(proxy_dir, f"{element}.done")
+    flat = element.replace("%", "%25").replace("/", "%2F")  # UX-1530 review: beside the broker's listing
+    return fifo_path, os.path.join(proxy_dir, f"{flat}.{nonce}.done")
 
 
 def _resolve_proxy_auth(proxy_fifo: Optional[str]) -> tuple[Optional[int], Optional[str]]:
@@ -1904,32 +1849,51 @@ def _element_kind_env(element: Optional[str]) -> Optional[str]:
     if not path or element is None:
         return None
     try:
-        with open(path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8", opener=_regular_file) as handle:
             kinds = json.load(handle)
     except (OSError, ValueError):
         return None
     return kinds.get(element) if isinstance(kinds, dict) else None
 
 
-def _annotation_style(element: Optional[str]) -> Optional[str]:
+def _annotation_style(element: Optional[str], build_root: Optional[str] = None) -> Optional[str]:
     """UX-882: `BST_TRACE_ELEMENT_AUTH_MAP`'s map (a JSON `{name: style}`,
     written once by the tracer from each element's own `public: bga:
     jobserver-auth:` annotation), looked up the same way
     `_element_kind_env` reads `BST_TRACE_ELEMENT_KINDS`. `None` on an
     unset/unreadable file, an element the map does not name, or a
     stored value outside the four override styles - all three degrade
-    to "no annotation", the same as `resolve_auth_override`'s own miss."""
+    to "no annotation", the same as `resolve_auth_override`'s own miss.
+
+    UX-2187: with `BST_TRACE_ELEMENT_AUTH_BY_ROOT` set, only its `{build root: style}` table is read, by this
+    sandbox's `build_root`; an unreadable table, no root or a miss force nothing."""
+    by_root = os.environ.get("BST_TRACE_ELEMENT_AUTH_BY_ROOT")
+    if by_root is not None:
+        return _by_root_style(by_root, build_root)
     path = os.environ.get("BST_TRACE_ELEMENT_AUTH_MAP")
     if not path or element is None:
         return None
     try:
-        with open(path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8", opener=_regular_file) as handle:
             auth_map = json.load(handle)
     except (OSError, ValueError):
         return None
     if not isinstance(auth_map, dict):
         return None
     style = auth_map.get(element)
+    return style if style in _AUTH_OVERRIDE_STYLES else None
+
+
+def _by_root_style(path: str, build_root: Optional[str]) -> Optional[str]:
+    """UX-2187: `build_root`'s style in the by-root table at `path`; `None` for anything unreadable or a miss."""
+    if not path or build_root is None:
+        return None
+    try:
+        with open(path, encoding="utf-8", opener=_regular_file) as handle:
+            table = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    style = table.get(build_root) if isinstance(table, dict) else None
     return style if style in _AUTH_OVERRIDE_STYLES else None
 
 
@@ -1953,6 +1917,7 @@ def _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_j
     is consulted."""
     element_kind = _element_kind_env(element)
     wrappers_dir = os.environ.get("BST_TRACE_WRAPPER_DIR")
+    root = extract_build_root(split_bwrap_args(sys.argv[1:])[0])
     base = {
         "element_kind": element_kind,
         "ninja_probe": None,
@@ -1960,7 +1925,8 @@ def _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_j
         "wrapper_dir_override": os.environ.get("BST_TRACE_WRAPPER_DIR_OVERRIDE"),
         "wrapper_mode": os.environ.get("BST_TRACE_WRAPPER_MODE"),
         # UX-1310: a no-inject sandbox forces nothing, so its row names nothing.
-        "forced_auth": None if os.environ.get("BST_TRACE_NO_INJECT") == "1" else _forced_auth_source(element),
+        "forced_auth": None if os.environ.get("BST_TRACE_NO_INJECT") == "1" else _forced_auth_source(element, root),
+        "nonce": os.urandom(8).hex(),  # UX-1530 review: this sandbox's own, in its decision row and its marker
     }
     active = jobserver_fd is not None or jobserver_fifo is not None
     if not active:
@@ -2040,14 +2006,7 @@ def main() -> int:
         element,
         os.environ.get("BST_TRACE_SPINE"),
     )
-    record_invocation(
-        os.environ.get("BST_TRACE_INVOCATION_LOG"),
-        invocation_id,
-        element,
-        spine_traced=bool(spine),
-        project=extract_element_project(sys.argv[1:]),
-        commands_digest=commands_digest(sys.argv[1:]),
-    )
+    recc_file = record_this_invocation(invocation_id, element, spine, bind_dst, bind_src)
     # UX-146: the bisection a user cannot otherwise perform. With this
     # set the shim is still on `$PATH` and still exec'd by
     # `buildbox-run`, but BuildStream's argv reaches the real `bwrap`
@@ -2077,7 +2036,7 @@ def main() -> int:
     # Make 4.3 (this box, CI) rejects `fifo:` outright.
     opts_now, _cmd_now = split_bwrap_args(sys.argv[1:])
     pinned_now = jobserver_decision(parse_element_max_jobs(opts_now), project_max_jobs) == JOBSERVER_PINNED
-    proxy_fifo_host, proxy_done_path = _element_proxy_paths(element, pinned_now)
+    proxy_fifo_host, proxy_done_path = _element_proxy_paths(element, pinned_now, kind_context["nonce"])
     proxy_fd, proxy_fifo = _resolve_proxy_auth(proxy_fifo_host)
     # UX-874: the host chose `fifo:` from *its own* `make --version`
     # (jobserver_auth_style, UX-841) - narrowed here, per element.
@@ -2123,6 +2082,7 @@ def main() -> int:
             lto_cap=os.environ.get("BST_TRACE_LTO_CAP"),
             wrapper_dir_override=kind_context["wrapper_dir_override"],
             wrapper_mode=kind_context["wrapper_mode"],
+            recc_metrics_file=recc_file,
         )
     else:
         argv = [real_bwrap, *sys.argv[1:]]
@@ -2180,7 +2140,7 @@ def _exec_or_run(real_bwrap: str, argv: list[str], stderr_path: Optional[str], p
             status = exit_like(run_teed(real_bwrap, argv, stderr_path))
             if proxy_done_path:
                 with contextlib.suppress(OSError):
-                    open(proxy_done_path, "w").close()
+                    open(proxy_done_path, "w", opener=_regular_file).close()
             return status
         except OSError as error:
             # Falling through to the plain exec is the safe direction: a

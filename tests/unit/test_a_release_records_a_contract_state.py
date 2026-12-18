@@ -70,11 +70,14 @@ def _rows(text=None):
 #: What a state block records. The digest covers these, in this order,
 #: so a reordering is not a change and an edit is.
 STATE_KEYS = ("contracts", "commands")
+#: UX-2197: `flags` joins a state from 0.7.2 on; a row recorded before it keeps its digest.
+OPTIONAL_KEYS = ("flags",)
 
 
 def state_digest(recorded):
     """`UX-550`: twelve hex characters over one release's recorded state."""
-    payload = "\n".join(f"{key}: {' '.join(sorted(recorded[key]))}" for key in STATE_KEYS)
+    keys = STATE_KEYS + tuple(key for key in OPTIONAL_KEYS if key in recorded)
+    payload = "\n".join(f"{key}: {' '.join(sorted(recorded[key]))}" for key in keys)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
 
 
@@ -114,6 +117,20 @@ def answering(text=None):
     return newest, states[newest]
 
 
+def _flags(parser, path, out):
+    """`command/--flag` for every long option under `parser`, subcommands included."""
+    import argparse
+
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for name, sub in action.choices.items():
+                _flags(sub, [*path, name], out)
+        for option in action.option_strings:
+            if option.startswith("--") and option != "--help":
+                out.add("/".join([*path, option]))
+    return out
+
+
 def _tree_state():
     from bga import cli, contracts, tools_dispatch
 
@@ -121,7 +138,8 @@ def _tree_state():
     for action in cli.create_parser()._subparsers._group_actions:
         if getattr(action, "choices", None):
             commands |= set(action.choices)
-    return {"contracts": contracts.ids(), "commands": sorted(commands)}
+    flags = _flags(cli.create_parser(), [], set()) | {f"capture/run/{flag}" for flag in cli.CAPTURE_RUN_BGA_FLAGS}
+    return {"contracts": contracts.ids(), "commands": sorted(commands), "flags": sorted(flags)}
 
 
 def _version_tuple(version):
@@ -145,9 +163,13 @@ def derive(before, after):
         name for name, version in old_contracts.items() if name in new_contracts and new_contracts[name] > version
     }
     gone = set(before["commands"]) - set(after["commands"])
-    if removed or bumped or gone:
+    # UX-2197: flags compare only between two rows that both record them.
+    both = "flags" in before and "flags" in after
+    gone_flags = both and set(before["flags"]) - set(after["flags"])
+    new_flags = both and set(after["flags"]) - set(before["flags"])
+    if removed or bumped or gone or gone_flags:
         return "breaking"
-    if set(new_contracts) - set(old_contracts) or set(after["commands"]) - set(before["commands"]):
+    if set(new_contracts) - set(old_contracts) or set(after["commands"]) - set(before["commands"]) or new_flags:
         return "extending"
     return "patch"
 
@@ -209,6 +231,11 @@ class TestTheLedgerIsWellFormed:
             f"{tree['contracts']}"
         )
         assert state["commands"] == tree["commands"]
+        assert state.get("flags") == tree["flags"], (
+            f"{label} records a flag set that is not this tree's (UX-2197):\n"
+            f"  only recorded {sorted(set(state.get('flags', [])) - set(tree['flags']))}\n"
+            f"  only real     {sorted(set(tree['flags']) - set(state.get('flags', [])))}"
+        )
 
     def test_a_superseded_release_is_frozen_by_a_digest(self):
         """`UX-550`: the newest row is checked against the tree, which
@@ -371,6 +398,20 @@ class TestTheVersionIsDerived:
     def test_a_new_command_is_extending(self):
         after = {"contracts": self.BASE["contracts"], "commands": ["analyze", "compare", "whatif"]}
         assert derive(self.BASE, after) == "extending"
+
+    def test_a_new_flag_is_extending(self):
+        """UX-2197: `--bst-patch` moved no contract and no command."""
+        before = {**self.BASE, "flags": ["capture/run/--lto-cap"]}
+        after = {**self.BASE, "flags": ["capture/run/--bst-patch", "capture/run/--lto-cap"]}
+        assert derive(before, after) == "extending"
+
+    def test_a_removed_flag_is_breaking(self):
+        before = {**self.BASE, "flags": ["capture/run/--bst-patch", "capture/run/--lto-cap"]}
+        after = {**self.BASE, "flags": ["capture/run/--lto-cap"]}
+        assert derive(before, after) == "breaking"
+
+    def test_a_row_with_no_flags_compares_none(self):
+        assert derive(self.BASE, {**self.BASE, "flags": ["capture/run/--bst-patch"]}) == "patch"
 
     def test_breaking_wins_over_extending(self):
         """A release that both adds and breaks is breaking. The reader

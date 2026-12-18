@@ -8,7 +8,8 @@ has no pool of its own, so its own guard uses none either."""
 import json
 import os
 
-from tools.jobserver.pool import AdmissionBroker, create_jobserver_proxies, open_jobserver
+from tools.jobserver._io import create_jobserver_proxies, open_jobserver
+from tools.jobserver.admission import AdmissionBroker
 
 
 def _readable(fd) -> int:
@@ -61,7 +62,7 @@ def test_a_later_arrival_with_less_slack_is_admitted_first():
         assert _readable(proxy_fds["late"]) == 1, "least slack wins despite arriving later"
         assert _readable(proxy_fds["early"]) == 0
         assert _readable(global_fd) == 0
-        rows = [json.loads(line) for line in open(ledger, encoding="utf-8")]
+        rows = [json.loads(line) for line in open(ledger, encoding="utf-8") if line.strip()]
         grants = [row for row in rows if row["event"] == "admission_grant"]
         assert grants[0]["element"] == "late"
         os.close(global_fd)

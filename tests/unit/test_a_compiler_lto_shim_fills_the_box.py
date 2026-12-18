@@ -24,7 +24,7 @@ from tests.unit.test_bwrap_shim import _fake_bwrap_with_make
 from tools.native_trace.bwrap_shim import build_shim_argv
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 BIND_DST = "/tmp/.bst-native-trace"
 
 

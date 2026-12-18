@@ -65,6 +65,7 @@ def project(result, graph, elements: Sequence[str]) -> dict:
     selected = [str(uid) for uid in elements]
 
     refusals = _refusals(graph, durations, selected)
+    known = {getattr(element, 'uid', element) for element in (getattr(graph, 'elements', None) or [])} | set(durations)
     document = {
         "run_id": getattr(result, 'run_id', None),
         "selected": selected,
@@ -72,6 +73,7 @@ def project(result, graph, elements: Sequence[str]) -> dict:
         "convention": CONVENTION,
         "refusals": refusals,
         "projected": None,
+        "namesakes": {uid: found for uid in selected if uid in known and (found := namesakes(uid, known))},
     }
     if refusals or graph is None:
         return schemas.stamp(document, schemas.WHATIF)
@@ -112,6 +114,11 @@ def _sum_of_individual(graph, durations, selected) -> int:
 def did_you_mean(name: str, known) -> list[str]:
     """Junction-qualified uids whose last `:` component is `name`, all of them, sorted."""
     return sorted(uid for uid in known if uid.rsplit(":", 1)[-1] == name)
+
+
+def namesakes(name: str, known) -> list[str]:
+    """UX-2188: for a top-level name, the junction-qualified uids it also ends, sorted."""
+    return [] if ":" in name else [uid for uid in did_you_mean(name, known) if ":" in uid]
 
 
 def _suggestions(unknown, known) -> str:
@@ -163,6 +170,8 @@ def render(document: dict) -> list[str]:
     `bga whatif --format json` cannot describe one selection two ways."""
     chosen = ", ".join(document["selected"]) or "(nothing selected)"
     lines = [f"What if these were fixed: {chosen}"]
+    for uid, found in (document.get("namesakes") or {}).items():
+        lines.append(f"  {uid} is the top project's; junctions ship the same name too: {', '.join(found)}")
     for refusal in document.get("refusals") or []:
         lines.append(f"  Refused: {refusal['sentence']}")
     projected = document.get("projected")

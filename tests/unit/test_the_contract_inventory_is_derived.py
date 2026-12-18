@@ -95,6 +95,7 @@ class TestTheInventoryIsComplete:
             "plane2/v1",
             "plane2/v2",
             "plane2/v3",
+            "plane2/v4",
             "sources/v1",
             "tail/v1",
         ]
@@ -122,6 +123,7 @@ class TestTheInventoryIsComplete:
             "host/v1",
             "plane2/v1",
             "plane2/v2",
+            "plane2/v3",
         ]
         assert "plane2/v1" in contracts.ids()
         assert "plane2/v1" not in contracts.printable()

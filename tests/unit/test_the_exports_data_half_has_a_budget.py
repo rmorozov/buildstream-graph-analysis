@@ -69,8 +69,9 @@ needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 #: on the gzip beneath the embedding: `fan_in[*].direct` is 20,047 B
 #: (forty names on each of 4,002 elements), `serial_chains` 812 B,
 #: 196,138 -> 175,327 without both. 335,000 is the class's 1.25x.
+#: `UX-1578`: 105,000 -> 107,000 - the `upstream-exposure` finding and its provenance claim, macro_micro 106,271 measured.
 DATA_BUDGETS = (
-    (50, 105_000),
+    (50, 107_000),
     (4_100, 335_000),
 )
 

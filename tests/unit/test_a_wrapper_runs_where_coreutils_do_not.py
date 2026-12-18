@@ -20,10 +20,10 @@ import subprocess
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 STAGER = REPO / "examples/stage_cpp_toolchain.sh"
 
-HELD_TOOLS = ("ninja", "ld.gold", "ld.lld", "lld", "mold")
+HELD_TOOLS = ("ninja", "ld.gold", "ld.lld", "lld", "lld-link", "mold")
 FLTO_TOOLS = ("flto/cc", "flto/gcc", "flto/g++", "flto/c++")
 
 

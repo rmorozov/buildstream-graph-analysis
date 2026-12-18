@@ -7,9 +7,9 @@ unread token back when the width already out does not fit
 import json
 import os
 
-from tools import bst_native_build_tracer as tracer
+from tools import jobserver
+from tools.jobserver._io import capped_width, opening_seed
 from tools.jobserver.memory import MemoryGate, opening_share
-from tools.jobserver.pool import capped_width, opening_seed
 
 GB = 1 << 30
 PAGE = os.sysconf("SC_PAGE_SIZE")
@@ -80,10 +80,10 @@ def _controller(tmp_path, readable):
     trace_log.write_text(f"END pid=7 ppid=1 ts=1.0 element=giant.bst maxrss_kb={2 * GB // 1024} cmd=cc1\n")
     scratch = tmp_path / "fifo"
     scratch.mkdir()
-    _path, fd, _tokens = tracer.open_jobserver(12, str(scratch), seed=8)
+    _path, fd, _tokens = jobserver.open_jobserver(12, str(scratch), seed=8)
     paths = {"trace_log": str(trace_log), "decisions": str(decisions), "proc_root": str(proc), "seed": 8}
     paths.update({"meminfo": meminfo, "cgroup_root": root, "self_cgroup": membership})
-    controller = tracer.PoolController(fd, 12, capacity=4, psi_paths=paths)
+    controller = jobserver.PoolController(fd, 12, capacity=4, psi_paths=paths)
     for _ in range(8 - readable):
         os.read(fd, 1)
     return controller

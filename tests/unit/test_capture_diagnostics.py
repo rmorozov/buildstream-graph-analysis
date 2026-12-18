@@ -223,7 +223,7 @@ class TestTheShimActuallyWritesIt:
         import subprocess
         import sys
 
-        from tools.native_trace import bwrap_shim
+        from tools.bst_native_build_tracer import write_bwrap_shim
 
         fake_bwrap = tmp_path / "fake-bwrap"
         fake_bwrap.write_text("#!/bin/sh\nexit 0\n")
@@ -242,7 +242,11 @@ class TestTheShimActuallyWritesIt:
         )
         env.update(extra_env or {})
         result = subprocess.run(
-            [sys.executable, bwrap_shim.__file__, *REAL_ARGV], capture_output=True, text=True, env=env, timeout=120
+            [sys.executable, write_bwrap_shim(str(tmp_path)), *REAL_ARGV],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=120,
         )
         assert result.returncode == 0, result.stderr
         return read_capture_diagnostics(str(record))
@@ -286,7 +290,7 @@ class TestTheShimActuallyWritesIt:
         import subprocess
         import sys
 
-        from tools.native_trace import bwrap_shim
+        from tools.bst_native_build_tracer import write_bwrap_shim
 
         fake_bwrap = tmp_path / "fake-bwrap"
         fake_bwrap.write_text("#!/bin/sh\nexit 0\n")
@@ -304,7 +308,11 @@ class TestTheShimActuallyWritesIt:
         )
         env.pop("BST_TRACE_DIAGNOSTICS", None)
         subprocess.run(
-            [sys.executable, bwrap_shim.__file__, *REAL_ARGV], capture_output=True, text=True, env=env, timeout=120
+            [sys.executable, write_bwrap_shim(str(tmp_path)), *REAL_ARGV],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=120,
         )
 
         assert not record.exists()
@@ -319,7 +327,7 @@ class TestAFailedExecReportsItself:
         import subprocess
         import sys
 
-        from tools.native_trace import bwrap_shim
+        from tools.bst_native_build_tracer import write_bwrap_shim
 
         env = dict(os.environ)
         env.update(
@@ -332,7 +340,11 @@ class TestAFailedExecReportsItself:
             }
         )
         return subprocess.run(
-            [sys.executable, bwrap_shim.__file__, *REAL_ARGV], capture_output=True, text=True, env=env, timeout=120
+            [sys.executable, write_bwrap_shim(str(tmp_path)), *REAL_ARGV],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=120,
         )
 
     def test_a_missing_bwrap_is_one_sentence_naming_it(self, tmp_path):

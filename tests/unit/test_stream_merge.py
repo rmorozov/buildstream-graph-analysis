@@ -188,6 +188,7 @@ class TestMergeStreams:
                 "START pid=3 ppid=2 ts=1.500 element=work.bst inv=s1 src=spine cmd=/bin/busybox ls",
                 "END pid=3 ppid=2 ts=1.900 element=work.bst inv=s1 src=spine "
                 "utime=0.0 stime=0.1 maxrss_kb=512 exit=exited:0 cmd=/bin/busybox ls",
+                "",
             ]
         )
         merged = merge_record_streams(pair_events(parse_trace_log(log)))
@@ -404,6 +405,7 @@ class TestPairingKeepsTheStreamsApart:
             # ... and the kernel's exit-stop after it, with whole ticks.
             "END pid=9 ppid=8 ts=100.191 element=base.bst inv=a utime=0.010000 "
             "stime=0.010000 maxrss_kb=20700 exit=0 src=spine cmd=cc1plus",
+            "",
         ]
     )
 

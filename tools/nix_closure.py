@@ -26,9 +26,13 @@ not carry would have resolved that path on the staging host.
 
 import argparse
 import hashlib
+import http.client
 import os
 import re
+import ssl
 import sys
+import time
+import urllib.error
 import urllib.request
 from collections.abc import Iterable
 from typing import Optional
@@ -168,11 +172,23 @@ def parse_narinfo(text: str) -> dict[str, str]:
     return fields
 
 
+ATTEMPTS = 3  # UX-2183: a dropped TLS handshake is the cache's weather, not an answer
+TRANSIENT = (urllib.error.URLError, ConnectionError, TimeoutError, ssl.SSLError, http.client.IncompleteRead)
+
+
 def _read(url: str, timeout: int = 180) -> bytes:
     if not url.startswith(("https:", "file:")):
         raise ValueError(f"{url}: only https (the cache) and file (tests) are read")
-    with urllib.request.urlopen(url, timeout=timeout) as response:
-        return response.read()
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as response:
+                return response.read()
+        except TRANSIENT as exc:
+            client = isinstance(exc, urllib.error.HTTPError) and exc.code < 500
+            if attempt == ATTEMPTS or client or url.startswith("file:"):
+                raise
+            time.sleep(attempt)
+    raise AssertionError(url)  # the loop returns or raises
 
 
 def narinfo(store_hash: str, cache_dir: str, base: str = CACHE) -> dict[str, str]:

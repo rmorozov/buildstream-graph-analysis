@@ -19,7 +19,7 @@ from tools.bst_native_build_tracer import (
 
 
 def _events(*lines):
-    return parse_trace_log("\n".join(lines))
+    return parse_trace_log("\n".join(lines) + "\n")  # every record ends with its newline (UX-1564)
 
 
 class TestOnePidIsOneProcess:

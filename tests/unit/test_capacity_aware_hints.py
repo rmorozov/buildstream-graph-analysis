@@ -16,6 +16,7 @@ from bga.report._shared import (
     ATTRIBUTION_CATEGORY_HINTS,
     ATTRIBUTION_CATEGORY_HINTS_BY_KEY,
     resolve_attribution_hint,
+    resource_wait_step,
 )
 
 _RESOURCE_WAIT = "resource_wait_us"
@@ -111,3 +112,75 @@ def test_verdict_distinguishes_checks_that_could_not_run():
     assert verdict["checks_ran"] is False
     assert "native_max_jobs" in verdict["skipped_inputs"]
     assert verdict["oversubscribed"] is False  # absence of evidence, not evidence
+
+
+# --- UX-1580: the Builders line's own proposal ------------------------------
+
+
+def _pool(proposed, builders=4, jobs=4, cores=4):
+    return {"builders": proposed, "configured": (builders, jobs, None), "host_cpu_count": cores}
+
+
+def test_a_proposal_of_fewer_builders_on_covered_cores_is_not_told_to_add_builders():
+    """The run's own 4 builders x max-jobs 4 on 4 cores, the Builders line proposing 3."""
+    hint = resolve_attribution_hint(_RESOURCE_WAIT, _verdict(), _pool(3))
+    assert "builders x max-jobs = 16 already covers 4 cores" in hint
+    assert "the Builders line proposes 3, so more builders is not the lever" in hint
+    assert "replay more builders" not in hint and "higher N" not in hint
+    assert "more builders is not the lever" in resource_wait_step(_verdict(), _pool(3))
+
+
+def test_a_proposal_at_or_above_the_count_or_on_uncovered_cores_keeps_the_advice():
+    for pool in (_pool(4), _pool(6), _pool(3, builders=1, jobs=1), None, {}):
+        assert (
+            resolve_attribution_hint(_RESOURCE_WAIT, _verdict(), pool)
+            == ATTRIBUTION_CATEGORY_HINTS_BY_KEY[_RESOURCE_WAIT]
+        )
+        assert "replay more builders" in resource_wait_step(_verdict(), pool)
+
+
+def _wait_result(pool):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        attribution={"resource_wait_us": 10_000_000, "execution_on_chain_us": 80_000_000},
+        total_duration_us=100_000_000,
+        signals={},
+        capacity_verdict=_verdict(),
+        builder_pool_recommendation=pool,
+    )
+
+
+def test_the_finding_and_the_json_hint_both_carry_the_proposal():
+    from bga.findings import _opportunity_findings
+    from bga.report.json import _add_attribution
+
+    for pool, said in ((_pool(3), True), (None, False)):
+        result = _wait_result(pool)
+        (finding,) = [f for f in _opportunity_findings(result, False) if f["id"] == "wait-category"]
+        data = {}
+        _add_attribution(data, result, None, {})
+        text = " ".join([*finding["detail"], finding["step"]["text"]])
+        assert ("more builders is not the lever" in text) is said, text
+        assert ("more builders is not the lever" in data["attribution_hints"]["resource_wait_us"]) is said
+
+
+def test_a_proposal_of_fewer_builders_leads_plane2s_hint_too():
+    from bga.findings import _opportunity_findings
+
+    result = _wait_result(_pool(3))
+    result.plane2_capacity = {"pinned_elements": ["a.bst"], "cores_busy": 3.1, "host_cpu_count": 4, "saturated": True}
+    (finding,) = [f for f in _opportunity_findings(result, False) if f["id"] == "wait-category"]
+    text = " ".join([*finding["detail"], finding["step"]["text"]])
+    assert "more builders is not the lever; do NOT raise capacity" in text, text
+    result.builder_pool_recommendation = None
+    (finding,) = [f for f in _opportunity_findings(result, False) if f["id"] == "wait-category"]
+    assert "not the lever" not in " ".join([*finding["detail"], finding["step"]["text"]])
+
+
+def test_builders_times_jobs_under_the_cores_keeps_the_advice():
+    """4 builders x max-jobs 1 on 16 cores: the Builders line proposing 3 does not say the cores are covered."""
+    pool = _pool(3, builders=4, jobs=1, cores=16)
+    assert (
+        resolve_attribution_hint(_RESOURCE_WAIT, _verdict(), pool) == ATTRIBUTION_CATEGORY_HINTS_BY_KEY[_RESOURCE_WAIT]
+    )

@@ -27,7 +27,7 @@ import tiers
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
 SKIPS = "needs.changes.outputs.docs_only != 'true'"
 RUNS = "needs.changes.outputs.docs_only == 'true'"
-HEAVY = {"test", "bst-smoke", "bst-tests", "bst-examples"}
+HEAVY = {"test", "bst-smoke", "bst-tests", "bst-examples", "bst-patch"}
 #: Jobs that run whatever the diff is; a new job has to be put in one set.
 EITHER = {
     "changes",
@@ -40,6 +40,7 @@ EITHER = {
     "area-pages-publish",
     "agent-config",
     "packaging",
+    "prebuilt-portable",
     "installed-capture",
 }
 

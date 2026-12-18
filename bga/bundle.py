@@ -238,9 +238,15 @@ def export(
 #: `anonymized-bundle.md` 6.2: the class F paths a grammar rebuilds; every other F is dropped.
 _COMMAND_PATHS = frozenset(
     {
-        ("plane2/v3", "redundant_operations[].example_cmd"),
-        ("plane2/v3", "redundant_operations[].signature"),
-        ("plane2/v3", "stream_coverage.cpu_disagreements[].cmd"),
+        *(
+            (shape, path)
+            for shape in ("plane2/v4", "plane2/v3")
+            for path in (
+                "redundant_operations[].example_cmd",
+                "redundant_operations[].signature",
+                "stream_coverage.cpu_disagreements[].cmd",
+            )
+        ),
         ("tail/v1", "phases[].calls[].verb"),
     }
 )

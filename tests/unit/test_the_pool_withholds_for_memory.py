@@ -11,6 +11,7 @@ import json
 import os
 
 from tools import bst_native_build_tracer as tracer
+from tools import jobserver
 
 PEAK = 1024 * 1024  # 1 MiB - chosen so the byte/kB boundary lands exact
 
@@ -24,16 +25,16 @@ def _meminfo(tmp_path, kb, name="meminfo"):
 def _broker(tmp_path, elements, plan, peak_rss=None, meminfo_path=None, ceiling=8):
     global_scratch = str(tmp_path / "global")
     os.makedirs(global_scratch, exist_ok=True)
-    _path, global_fd, _tokens = tracer.open_jobserver(ceiling, global_scratch)
+    _path, global_fd, _tokens = jobserver.open_jobserver(ceiling, global_scratch)
     proxies_dir = str(tmp_path / "proxies")
-    proxy_fds = tracer.create_jobserver_proxies(proxies_dir, dict.fromkeys(elements, "make"))
+    proxy_fds = jobserver.create_jobserver_proxies(proxies_dir, dict.fromkeys(elements, "make"))
     ledger = str(tmp_path / "ledger.jsonl")
     scratch = {"proxies_dir": proxies_dir, "self_cgroup": str(tmp_path / "no-cgroup")}  # UX-1282: host cap unread
     if peak_rss is not None:
         scratch["peak_rss"] = peak_rss
     if meminfo_path is not None:
         scratch["meminfo_path"] = meminfo_path
-    broker = tracer.Broker(global_fd, proxy_fds, plan, ledger_path=ledger, scratch=scratch)
+    broker = jobserver.Broker(global_fd, proxy_fds, plan, ledger_path=ledger, scratch=scratch)
     return broker, global_fd, proxy_fds, ledger
 
 
@@ -222,10 +223,10 @@ class TestTheBrokerWithholdsByPlannedPeak:
 
 class TestThePoolReadsMemoryPSI:
     def _controller(self, tmp_path, psi_memory_path=None, ceiling=4, capacity=4):
-        path, fd, tokens = tracer.open_jobserver(ceiling, str(tmp_path))
+        path, fd, tokens = jobserver.open_jobserver(ceiling, str(tmp_path))
         assert tokens == ceiling - 1
         ledger = str(tmp_path / "ledger.jsonl")
-        pc = tracer.PoolController(
+        pc = jobserver.PoolController(
             fd,
             ceiling,
             capacity=capacity,
@@ -239,7 +240,7 @@ class TestThePoolReadsMemoryPSI:
         assert not pc.psi_memory_present
         row = pc.tick(busy_cores=0.5)
         assert row["action"] == "hold"
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
     def test_present_under_the_bound_does_nothing(self, tmp_path):
         psi_mem = tmp_path / "pressure-memory"
@@ -250,7 +251,7 @@ class TestThePoolReadsMemoryPSI:
         assert pc.psi_memory_present
         row = pc.tick(busy_cores=0.5)
         assert row["action"] == "hold" and row["psi_mem10"] == 4.0
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
     def test_present_over_the_bound_withdraws(self, tmp_path):
         psi_mem = tmp_path / "pressure-memory"
@@ -265,7 +266,7 @@ class TestThePoolReadsMemoryPSI:
         assert pc.memory_psi_withdraws == 1
         rows = _rows(ledger)
         assert rows[0]["reason"].startswith("memory psi")
-        tracer.close_jobserver(path, fd)
+        jobserver.close_jobserver(path, fd)
 
 
 def test_count_memory_psi_withdraws_reads_the_ledger_it_writes_beside(tmp_path):

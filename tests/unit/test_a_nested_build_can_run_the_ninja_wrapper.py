@@ -11,7 +11,7 @@ import shutil
 import subprocess
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-WRAPPERS = REPO / "tools/native_trace/wrappers"
+WRAPPERS = REPO / "tools/jobserver/client/wrappers"
 MSG = "wrapper re-entered itself"
 
 

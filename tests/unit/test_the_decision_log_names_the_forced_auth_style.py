@@ -10,9 +10,13 @@ import sys
 import pytest
 
 from tests.unit.test_bwrap_shim import REAL_BWRAP_ARGV, _argv_with_jobs
-from tools.bst_native_build_tracer import FIELD_SEP, RECORD_SEP, _parse_jobserver_show_records, forced_auth_summary
-
-SHIM = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "native_trace", "bwrap_shim.py")
+from tools.bst_native_build_tracer import (
+    FIELD_SEP,
+    RECORD_SEP,
+    _parse_jobserver_show_records,
+    forced_auth_summary,
+    write_bwrap_shim,
+)
 
 
 def _run_shim(tmp_path, argv, cmdline_map=None, annotations=None, no_inject=False):
@@ -44,9 +48,11 @@ def _run_shim(tmp_path, argv, cmdline_map=None, annotations=None, no_inject=Fals
         env["BST_TRACE_ELEMENT_AUTH_MAP"] = str(path)
     if no_inject:
         env["BST_TRACE_NO_INJECT"] = "1"
-    proc = subprocess.run([sys.executable, SHIM, *argv], env=env, capture_output=True, text=True, check=False)
+    proc = subprocess.run(
+        [sys.executable, write_bwrap_shim(str(tmp_path)), *argv], env=env, capture_output=True, text=True, check=False
+    )
     assert proc.returncode == 0, proc.stderr
-    return json.loads(log.read_text().splitlines()[0])
+    return json.loads(next(filter(str.strip, log.read_text().splitlines())))
 
 
 def _forced(row):

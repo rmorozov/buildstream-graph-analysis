@@ -159,7 +159,7 @@ edge that cost 2.0s of critical path is not carrying anything.
 
 ## Reading it
 
-- **The headline** is the band verdict: `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, or `different work` (`UX-1323`: the runs built different element sets, so the total moved only through work one run did, and a line names each side's elements). With `--baseline-run` supplied
+- **The headline** is the band verdict: `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `no change beyond host speed` (`UX-1579`: the hosts differ and the total moved with the median element, and a line gives both ratios), or `different work` (`UX-1323`: the runs built different element sets, so the total moved only through work one run did, and a line names each side's elements). With `--baseline-run` supplied
   three or more times (or via `bga baseline`, or selected by
   `--band-from-class`) the second line names the measured noise band
   instead of the fixed 1% rule, and then names the runs it was computed

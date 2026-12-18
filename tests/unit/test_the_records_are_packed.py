@@ -17,7 +17,7 @@ from test_one_process_is_one_slice import _RAW
 from tools import bst_native_build_tracer as tracer
 
 #: `merge_record_streams` as UX-1240 left it, before its pairing became
-#: `_merge_plan`, so both joins are checked against the old code.
+#: `_merge_plan` (plus UX-1573's argv rule), so both joins are checked against the old code.
 REFERENCE = '''
 def reference_merge(records: list[dict], consume: bool = False) -> list[dict]:
     copy = (lambda record: record) if consume else dict
@@ -58,6 +58,10 @@ def reference_merge(records: list[dict], consume: bool = False) -> list[dict]:
                     entry[field] = partner[field]
             if "max_rss_kb" in partner:
                 entry["hook_max_rss_kb"] = partner["max_rss_kb"]
+            if partner.get("argv_cut"):
+                entry["argv_cut"] = True
+            elif isinstance(partner.get("cmd"), str) and isinstance(entry.get("cmd"), str) and len(partner["cmd"]) > len(entry["cmd"]):
+                entry["cmd"] = partner["cmd"]
             if "cpu_us" in partner:
                 if "cpu_us" in entry:
                     entry["spine_cpu_us"] = entry["cpu_us"]

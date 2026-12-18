@@ -11,6 +11,8 @@ import json
 import os
 from typing import Callable, Optional
 
+from ._jsonl import regular_file
+
 try:
     _PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
 except (ValueError, OSError, AttributeError):  # pragma: no cover
@@ -23,6 +25,8 @@ MEMORY_RESERVE_JOBS = 1
 
 #: v1 reports "no limit" as a page-rounded `LONG_MAX`; anything this large is no cap.
 _V1_UNLIMITED = 1 << 62
+_READ_CHUNK = 1 << 16  # UX-1524: a decision log already long at the first tick is read this much at a time
+_ROW_CHECK = 64  # the last bytes consumed, re-read to tell the same file from one truncated and rewritten
 
 
 def _read_int(path: str) -> Optional[int]:
@@ -157,7 +161,7 @@ def _descendants(root: int, children: dict[int, list[int]]) -> list[int]:
 
 class MemoryGate:
     """`withhold(pool)` is `None` when one more token fits, else the
-    ledger reason (`rss ...`) it is held for."""
+    `(cause, reason)` (`rss ...`) it is held for."""
 
     def __init__(
         self, trace_log: str, decisions: str, mem_available: Callable[[], Optional[int]], proc_root: str = "/proc"
@@ -169,37 +173,60 @@ class MemoryGate:
         self.finished_peak: dict[str, int] = {}
         self._offset = 0
         self._unsettled: Optional[str] = None
+        self._roots: dict[int, str] = {}  # UX-1524: the decision rows read so far, tailed from `_roots_offset`
+        self._roots_offset = 0
+        self._roots_inode: Optional[int] = None
+        self._roots_last = b""  # the last bytes consumed, ending at `_roots_offset`
 
     def _read_finished(self) -> None:
         try:
-            with open(self.trace_log, "rb") as handle:
+            with open(self.trace_log, "rb", opener=regular_file) as handle:
                 handle.seek(self._offset)
                 chunk = handle.read()
         except OSError:
             return
         complete = chunk[: chunk.rfind(b"\n") + 1]
         self._offset += len(complete)
-        for raw in complete.decode("utf-8", errors="replace").splitlines():
+        for raw in (line.decode("utf-8", "surrogateescape") for line in complete.split(b"\n")):
             parsed = _end_fields(raw)
             if parsed:
                 element, peak = parsed
                 self.finished_peak[element] = max(peak, self.finished_peak.get(element, 0))
 
     def _sandboxes(self) -> dict[int, str]:
-        sandboxes: dict[int, str] = {}
         try:
-            with open(self.decisions, encoding="utf-8") as handle:
-                lines = handle.readlines()
+            with open(self.decisions, "rb", opener=regular_file) as handle:
+                if not self._same_decisions(handle):  # replaced, or truncated and maybe rewritten: its rows went
+                    self._roots, self._roots_offset, self._roots_last = {}, 0, b""
+                self._roots_inode = os.fstat(handle.fileno()).st_ino
+                handle.seek(self._roots_offset)
+                carry = b""
+                while chunk := handle.read(_READ_CHUNK):
+                    carry = self._take_roots(carry + chunk)
         except OSError:
-            return sandboxes
-        for line in lines:
+            return {}
+        return dict(self._roots)
+
+    def _same_decisions(self, handle) -> bool:
+        stat = os.fstat(handle.fileno())
+        if (self._roots_inode is not None and stat.st_ino != self._roots_inode) or stat.st_size < self._roots_offset:
+            return False
+        handle.seek(self._roots_offset - len(self._roots_last))
+        return handle.read(len(self._roots_last)) == self._roots_last
+
+    def _take_roots(self, data: bytes) -> bytes:
+        """Apply `data`'s complete rows; a torn last row is returned, to be read again with the rest of it."""
+        end = data.rfind(b"\n") + 1
+        for line in data[:end].split(b"\n"):
             try:
-                row = json.loads(line)
+                row = json.loads(line.decode("utf-8", "surrogateescape"))  # the pool's rule: `_jsonl.line_rows`
             except ValueError:
                 continue
-            if isinstance(row.get("pid"), int) and row.get("element"):
-                sandboxes[row["pid"]] = row["element"]
-        return sandboxes
+            if isinstance(row, dict) and isinstance(row.get("pid"), int) and row.get("element"):
+                self._roots[row["pid"]] = row["element"]
+        self._roots_offset += end
+        self._roots_last = (self._roots_last + data[:end])[-_ROW_CHECK:]
+        return data[end:]
 
     def _measure(self) -> Optional[tuple[int, int, int, int]]:
         """`(per_job, live jobs, available, live_total)`; `None` with nothing to read or a job unsettled (`_unsettled`)."""
@@ -231,14 +258,15 @@ class MemoryGate:
         per_job = max(max(live_max[e], self.finished_peak.get(e, 0)) for e in live_max)
         return per_job, len(live_max), available, live_total
 
-    def withhold(self, pool: int) -> Optional[str]:
+    def withhold(self, pool: int) -> Optional[tuple[str, str]]:
+        """`(cause, reason)` when one more token does not fit, else `None`."""
         measured = self._measure()
         if measured is None:
-            return self._unsettled
+            return ("rss_unsettled", self._unsettled) if self._unsettled else None
         per_job, live, available, live_total = measured
         jobs = pool + live + 1 + MEMORY_RESERVE_JOBS
         if per_job * jobs > available + live_total:
-            return f"rss {per_job}x{jobs}>{available}+{live_total}"
+            return "rss_over", f"rss {per_job}x{jobs}>{available}+{live_total}"
         return None
 
     def over(self, pool: int) -> bool:
@@ -297,16 +325,16 @@ def follow_sandbox_roots(
     roots without `--jobserver`; `unnamed` is the element a row without one is filed under, else it is skipped.
     """
     try:
-        with open(decisions, "rb") as handle:
+        with open(decisions, "rb", opener=regular_file) as handle:
             handle.seek(offset)
             chunk = handle.read()
     except OSError:
         return {}, offset
     complete = chunk[: chunk.rfind(b"\n") + 1]
     roots: dict[int, str] = {}
-    for line in complete.decode("utf-8", errors="replace").splitlines():
+    for line in complete.split(b"\n"):
         try:
-            row = json.loads(line)
+            row = json.loads(line.decode("utf-8", "surrogateescape"))
         except ValueError:
             continue
         if not isinstance(row, dict) or not isinstance(row.get(pid_key), int):

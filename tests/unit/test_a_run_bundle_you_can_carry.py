@@ -36,7 +36,7 @@ CAPTURE = {
     "run/trace.json": '{"schema": "trace/v9"}',
     "run/run-context.json": '{"schema": "run-context/v9", "host": {"id": "runner-7"}}',
     "run/sources.json": '{"schema": "sources/v1"}',
-    "plane2.json": '{"schema": "plane2/v3"}',
+    "plane2.json": '{"schema": "plane2/v4"}',
     "plane2-resource.json": '{"cpu": 8}',
     "host-samples.jsonl": '{"schema": "host-samples/v1"}\n',
     "analyze.json": '{"schema": "analyze/v4"}',
@@ -143,7 +143,7 @@ class TestTheBundleIsTheCaptureAndNotJustRun:
         _path, manifest = bundle.export(snapshot, str(tmp_path / "b.tar.gz"))
         contracts = {member["path"]: member["contract"] for member in manifest["members"]}
         assert contracts["run/graph.json"] == "graph/v9"
-        assert contracts["plane2.json"] == "plane2/v3"
+        assert contracts["plane2.json"] == "plane2/v4"
         assert contracts["host-samples.jsonl"] == "host-samples/v1"
         assert contracts["build.log"] is None, "a member with no contract must say so rather than borrow one"
         assert manifest["schema"] == bundle.SCHEMA

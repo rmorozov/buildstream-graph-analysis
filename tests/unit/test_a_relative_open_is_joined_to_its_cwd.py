@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(
 
 HEADER_RE = re.compile(
     r"^OPENS pid=(\d+) element=(\S+)(?: inv=\S+)? unique=(\d+) dropped=(\d+)"
-    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?$"
+    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?(?: img=[0-9a-f]+)?$"
 )
 
 

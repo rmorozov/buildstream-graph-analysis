@@ -1,8 +1,8 @@
 # UX-2011: a /proc-less middle make on a plain line doubles main's overrun
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker brk402b on #402 `a51d6297` (2026-12-07, failure 1; `/mnt/project-files/steward-breaker-2026-12-04/brk402b/REPORT.md`); filed 2026-12-08 from the backlog overview | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker brk402b on #402 `a51d6297` (2026-12-07, failure 1; `/mnt/project-files/steward-breaker-2026-12-04/brk402b/REPORT.md`); filed 2026-12-08 from the backlog overview | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_proc_less_middle_makes_inner_pools_are_named.py
 
 ## Motivation
 
@@ -94,4 +94,45 @@ Breaker design pass 2 (base 3ed646bee, breakE/p2/fix4; breakE/NOTES2.txt), with 
 - **Low.** A -j1 parent pinned an explicit child width (peak 1 with the marker, 8 without). Moot: there is no
   marker.
 
-## Outcome
+## Outcome (round 228, 2026-12-18) — 🟢 Done
+
+**Premise:** held. Container, 4 cores, Python 3.13, gcc 13.3, the staged 4.2.1, 4.3 and 4.4.1 shims; base `3f39e7b10` (main after
+#349). Route: report-only, the Decision's recommended answer and Ruslan's 12-13 card
+(below an unreachable pool an explicit -jN is kept and reported, never capped).
+
+### The gap, measured
+
+```text
+# the hook over the cell: wrapped 4.4.1 -j8 -> 2 x `unshare -Urm` + tmpfs /proc `make -f o.mk -j8` -> 2 x plain
+# `make -f in.mk -j8`, 8 jobs of 0.4 s each, FIFO pool of 4
+inner 4.4.1, plain middle   rc 0  peak 32  ran 32  vault 3/3
+inner 4.4.1, + middle       rc 0  peak 32  ran 32  vault 3/3
+inner 4.2.1, plain middle   rc 0  peak 32  ran 32  vault 3/3
+inner 4.2.1, + middle       rc 0  peak 32  ran 32  vault 3/3
+escapes: 2 rows per cell, `own pool`, argv unread, 71 descendants each (every inner make and its jobs)
+```
+
+Each inner make runs its own `-j8`, as under bst alone (J3'); the capture already names the subtree, argv unread
+because the hook reads no `/proc/self/cmdline` there. Nothing in the tree had pinned that naming.
+
+### After
+
+```text
+python -m pytest -q -n 4 tests/unit/test_a_proc_less_middle_makes_inner_pools_are_named.py   4 passed in 1.81s
+```
+
+No code change: the guard holds rc 0, every job run, the vault's seed and the escape rows over every job.
+
+### Mutations verified red and reverted (1)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | `_foreign`'s unresolved comparison against the nearest resolved ancestor dropped | 2 of 4 (`[]`: no row) |
+
+Two mutations of mine did not discriminate and are not guards: `_foreign`'s resolved-id comparison and its
+root-word comparison (4 passed each); the inner makes' children carry `-2,-2`, which only the ancestor comparison
+reads.
+
+### Deviation from the Required Fix
+
+Report-only: peak 32 stays, not 16 or 4. A cap is `-j1` below a refused pool, which hung the rendezvous (attack R).

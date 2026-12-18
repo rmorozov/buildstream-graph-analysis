@@ -76,13 +76,48 @@ and wrappers, only the payload and the sensor values replaced), and every replac
 
 ## Decision
 
-v3 (architect, 2026-12-18), answering breaker pass 2.
+v3.1 (architect, 2026-12-18), amending v3 for breaker pass 3. Awaiting the owner's call on scope before route rows are filed.
 
-Replaces v2. Read as v2 was, plus `/mnt/project-files/sim-lane-226/attacks-pass2.md` and
+An amendment, not a re-architecture: v3's route, rows and formats stand except where the Amended block and the
+edited sections say otherwise. Also read: `/mnt/project-files/sim-lane-226/attacks-pass3.md`. v3 replaced v2. Read as v2 was, plus `/mnt/project-files/sim-lane-226/attacks-pass2.md` and
 `tools/bst_native_build_tracer.py` (:12302, :12379-12384, :12570-12632).
 
 
 ```text
+Amended:   v3 -> v3.1, one line per finding of pass 3:
+  P3-1     at core counts no host measured a curve for (4, 16, 32, 64) nothing about time prints: no wall, delta,
+           ordering or bound. The model prints only "token flow at N virtual cores, no time claim": observables
+           that are counts or maxima the token flow sets, classified contention-insensitive before any run, each
+           with its reason (section "Token flow at N" below): the giant's peak width on 11; the patched pool's
+           peak builder holds on 13; whether DTLTO's backends widened past the pin, and their peak, alone
+           (burners 0); the ledger's conservation verdict and leak count. Dropped as contention-sensitive:
+           tokens-idle and tokens-starved shares (tick-weighted), 13's and 19's giant peak (narrows' and the
+           neighbour's overlap moves with charge length), warm recc's returned tokens taken by the neighbour
+           (overlap), DTLTO with burners (fixed burn_s against scaled backends), builder hold-seconds. Every
+           arm still runs at both edges (s = 1; the nearer host's table at live u, named assumed); an observable
+           that differs between them was misclassified and is refused for that run, never printed. The edges
+           certify nothing; they only catch a wrong classification
+  P3-2     the raw-runnable refusal is cut (an emulation read 2.2-3.4% on admitted arms). Its effect is measured
+           instead: each charge line carries the payload's CLOCK_MONOTONIC at main(), and start_lag = arrival -
+           that; p99 <= 20 ms. Runnable share is recorded, not judged. Every after-run bound (lateness, start_lag,
+           done-to-EOF, tick spacing, no_sample) is provisional until UX-2274's first x64-8 run reads the real
+           harness; they are then fixed in targets.py at twice that run's p99, before the judge reads any wall. A
+           refused calibration arm makes the calibration unjudgeable (a harness finding), not killed
+  P3-3     the accountant's pid, recorded at spawn, is exempt from the sweep and from mark's no-child rule; the
+           guard's orphan case runs beside a live accountant child, and the next mark reaches its control socket
+  P3-4     under `as: folded` the free-run count drops `as` from both the real STARTs and the charges, stamped;
+           the guard's --with-as stub runs the count
+  P3-5     the 16-core A72 delta is dropped: Graviton's s(1) point may sit at u > 1 (its readings predate
+           UX-1662; x64's pre-fix giant peaked 13-14 on 8). Graviton's table is kept only as the assumed edge of
+           P3-1's classification check. x64 at 8 is the only core count that prints time: calibration rows, and
+           at the same N the arms it did not measure (patched, pressure, off-wide variants), as deltas
+  P3-6     under the model --raw-log, --wrapped-log, --invocation-log and --cpu-samples must each end
+           `.modelled.<ext>` or the capture exits 2; the guard's listing passes them
+  P3-7     mark waits at most 30 s for T's 1 s mean < 0.5, then `refused: host not quiet` with T in the row
+  P3-8     said in the harness section: sensor drift checks the seam only; the busy band's fidelity rests on x64
+           at 8 alone; a stalled accountant's extrapolated rate (<= 0.5 s) is the lateness check's to catch
+  P3-9     dtlto_arms --model preloads the hook on repeat 1 only (the free-run count); repeats 2 and 3 run
+           without it and are the ones judged, as x64's dtlto rows were measured without it
 Revised:   v2 -> v3. One line per finding; "closed in v2" is the breaker's own pass 2 reading.
   P2-1     the saturation probe is cut. busy = min(N, R+B+T) holds by construction (UX-2271's walk: T 2 at N 16
            reads 16), so a live probe tests a tautology plus plumbing. The plumbing gets a population-free check
@@ -90,14 +125,14 @@ Revised:   v2 -> v3. One line per finding; "closed in v2" is the breaker's own p
            that row's 250 ms, within max(0.5, 0.05 N) cores on >= 95% of ticks, else `refused: sensor drift`;
            read_sample extrapolates the stat to the read instant (stat carries busy and total rates), so the
            comparison is exact up to the row's write delay
-  P2-2     the constant band is cut. Contention runs live: every charge's rate uses s(u) at that instant's u, so
+  P2-2     (superseded by P3-1 and P3-5) the constant band is cut. Contention runs live: every charge's rate uses s(u) at that instant's u, so
            each arm meets the curve at its own width. Per N: at a core count a host measured (x64 8, Graviton
            16) the arm runs on that host's table and deltas print. At 32 and 64 no curve is measured, so no
            delta and no magnitude prints (nor at 4): each arm prints its wall at s = 1, labelled a lower bound
            (contention only slows), and model_reading prints an ordering only when both edges, s = 1 and the
            nearer host's table at live u, give the same order with a gap >= 5%; otherwise "order unknown:
            contention unmeasured at N"
-  P2-3     T = min(runnable - 1, real CPUs): queued work is not counted as cores; an arm is refused when real
+  P2-3     (its refusal superseded by P3-2) T = min(runnable - 1, real CPUs): queued work is not counted as cores; an arm is refused when real
            runnable exceeds real CPUs in > 2% of 10 ms samples (was 10% of 100 ms busy samples), so a queued
            harness cannot reach the pressure file
   P2-4     the driver is PR_SET_CHILD_SUBREAPER; after each capture it SIGKILLs every remaining child (orphaned
@@ -140,16 +175,16 @@ Revised:   v2 -> v3. One line per finding; "closed in v2" is the breaker's own p
   P1-4     closed in v2 for alpha; the band by P2-2
   P1-8     control socket: P2-5;  P1-9 processes: P2-4;  P1-10: P2-6;  P1-12: P2-8 and P2-13;
   P1-13    the dtlto route: P2-11;  P1-16: Graviton context only, unchanged;  P1-18: cut (P2-14)
-Cut:       v2's cuts, plus: the saturation probe; the constant contention band; every delta and magnitude at 32
-           and 64 (walls as lower bounds and two-edge orderings only); the paused-peer rule; --run-dir and
-           --json under the model
+Cut:       v2's cuts, plus: the saturation probe; the constant contention band; the paused-peer rule; --run-dir and
+           --json under the model; and in v3.1 every time claim at 4, 16, 32 and 64 (walls, deltas, orderings,
+           bounds), the 16-core A72 delta, the raw-runnable refusal, and the contention-sensitive observables
 Route:     real bst, bga, pool, controller, shim, wrappers, make, cmake, recc, lld and bga-token build a miniature
            of each fixture; a C payload ahead of cc1, cc1plus, as and collect2 (one extra gcc -B prefix) charges
            each step's profiled CPU to a host-side accountant running N virtual cores by processor sharing, with
            the real running processes (at most the real CPUs) counted beside the payloads; the controller reads
            busy and PSI from it through the seams it has, behind a hidden flag and a live nonce; outputs carry
-           `.modelled.` and wrapped JSON. x64 at 8 validates; 16 predicts on Graviton's measured table; 32 and
-           64 print lower-bound walls and orderings that hold at both contention edges.
+           `.modelled.` and wrapped JSON. x64 at 8 validates and is the only core count that prints time; 4, 16,
+           32 and 64 print contention-insensitive token-flow observables only, no time claim.
 Rejected:  v2's list, plus: a saturation-gated probe (its passing population is defined by the quantity it
            checks); a constant contention band (cancels in a delta); extrapolating Graviton's 16-core curve to
            32-64 as a bound (it is an assumption, not a measurement); runnable count as cores (P2-3's 12 on 4);
@@ -172,7 +207,7 @@ Invariant: a modelled run's tokens move as a real run's: the same binaries and c
            of arm i is alive at arm i+1's mark. Seeded walk: UX-2271's guard.
 Proof:     per row: a connection's EOF (the kernel), the subreaper's child list (the kernel re-parents orphans to
            it), the accountant's loop state, a nonce only the live accountant holds
-Split:     breaker pass 3 on v3 (UX-1904; a third High in the lane's own design returns it here, UX-1905). Then
+Split:     breaker pass 4 on v3.1, an amendment (UX-1904). Then
            UX-2271 || UX-2272 || UX-2273; UX-2274; then UX-2275 || UX-2276 || UX-2277. Researcher before UX-2275:
            the commits since the x64 readings' heads that change an x64 arm's token flow
 Question:  none blocking; owner calls at the end
@@ -187,8 +222,8 @@ Question:  none blocking; owner calls at the end
 | UX-2273 | a modelled capture reads its sensors from the accountant, only under a live manifest, and every file it leaves says modelled | High | tools/jobserver/model_sensors.py, tools/vcpu/{readers,wrap}.py, tools/bst_native_build_tracer.py, bga/cli.py, docs/design/jobserver-protocol.md, 2 guards | sonnet high |
 | UX-2274 | the model arms run at N virtual cores, reap every arm, and refuse an overrun, a free run or a sensor drift | High | tools/model_arms.py, tools/recc_arms.py, guard | sonnet high |
 | UX-2275 | the model is read only after it reproduces x64; Graviton is printed beside | High | tools/vcpu/{profile,targets}.py, tools/model_arms.py, guard | sonnet high |
-| UX-2276 | a modelled reading prints deltas only where contention is measured, and never enters the measured table | Medium | tools/model_reading.py, tools/owner_reading.py, docs/guides/jobserver.md, guard | sonnet high |
-| UX-2277 | dtlto against pin is modelled at 16 virtual cores, ordered at 32 and 64 | Medium | tests/dtlto_arms.py, tools/vcpu/profile.py, guard | sonnet high |
+| UX-2276 | a modelled reading prints time only at the validated 8 cores, token flow elsewhere, and never enters the measured table | Medium | tools/model_reading.py, tools/owner_reading.py, docs/guides/jobserver.md, guard | sonnet high |
+| UX-2277 | dtlto against pin is timed at 8 virtual cores and its widening read at 16, 32 and 64 | Medium | tests/dtlto_arms.py, tools/vcpu/profile.py, guard | sonnet high |
 | UX-2278 | recc remote execution on a remote virtual pool of its own (deferred) | Low | researcher first | - |
 | UX-2279 | modelled memory, and a time scale behind a k-invariance check (deferred) | Low | - | - |
 
@@ -205,8 +240,8 @@ manifest   <model_dir>/manifest.json, 0600, written after stat, both pressure fi
 control    `listen <abs dir> <nonce>` -> fchdir, bind `vcpu.sock` relative, fchdir back, then `ok <id> <nonce>`
            (`err bind <errno>`, `err nonce`); `mark <label>` -> `ok` or `err live <id> <n>`; `drop <id>` -> closes
            that listener and its connections, `ok <n>`; `stop` -> closing row, `ok`, exit 0
-charge     `charge <kind> <element> <key> <width>\n` (<= 4096, %-escaped; kind in cc1 cpp as link backend lld
-           lld-serial burn; width 0 = N) -> `done <virtual_ns> <cpu_ns>\n` | `err <reason>\n`
+charge     `charge <kind> <element> <key> <width> <t0_ns>\n` (<= 4096, %-escaped; kind in cc1 cpp as link backend
+           lld lld-serial burn; width 0 = N; t0_ns the payload's CLOCK_MONOTONIC at main(), for start_lag) -> `done <virtual_ns> <cpu_ns>\n` | `err <reason>\n`
 stat       <model_dir>/stat, os.replace on each event and every 25 ms: {"cpu_busy_jiffies", "cpu_total_jiffies",
            "busy_rate", "cores": N, "mono"}; read_sample returns busy + busy_rate x (now - mono) x HZ and total
            + N x (now - mono) x HZ, None when now - mono > 0.5 s; never affine keys
@@ -248,7 +283,7 @@ examples/ and tests/ helpers for `os.cpu_count`, `cpu_count(`, `sched_getaffinit
 `devices/system/cpu`, `cpuinfo` and reds on an unlisted site.
 
 The pressure the payloads did not create is `tenant`. UX-2140's case: `tenant: [[20, 1e9, N/4, 0]]` on examples/13
-at the safe builders, auto against off; printed at 8 and 16 only (deltas need a measured curve).
+at the safe builders, auto against off; printed at 8 only (a time claim).
 
 Never by accident: no environment variable enables it; the flag is SUPPRESSed; absent, `model_sensors` is never
 imported; present, the capture exits 2 before the pool opens unless the output ends `.modelled.json`, --run-dir and
@@ -259,9 +294,12 @@ payload exits 70 without a live accountant.
 
 Scale 1. Need = N x c_harness / mean unit cost real CPUs (c_harness ~30-50 ms, measured by UX-2274): ~1.6 of 4 at
 A72 cost and 64 cores, ~7 at Zen 5 cost. Refused before running above 0.5 x real CPUs. Refused after, no wall
-printed, on: lateness p99 > 10 ms or max > 100 ms; real runnable > real CPUs in > 2% of samples; control-row spacing
-p99 > 0.30 s; done-to-EOF p99 > 20 ms; `no_sample` > 2% of ticks; sensor drift (P2-1); a non-zero capture exit; a
-control-socket EOF; a window without its closing row; the free-run count.
+printed, on: lateness p99 > 10 ms or max > 100 ms; start_lag p99 > 20 ms; control-row spacing p99 > 0.30 s;
+done-to-EOF p99 > 20 ms; `no_sample` > 2% of ticks; sensor drift (P2-1); a non-zero capture exit; a control-socket
+EOF; a window without its closing row; the free-run count (as dropped when folded). The five timing bounds are
+provisional until UX-2274's first x64-8 run; then twice its p99, fixed in targets.py before any wall is judged.
+Real runnable share is recorded, never judged. Sensor drift checks the seam, not fidelity: the busy band's fidelity
+rests on x64 at 8 alone.
 
 #### Contention, calibration, and what kills the model
 
@@ -271,10 +309,28 @@ control-socket EOF; a window without its closing row; the free-run count.
 | Graviton, 16 | (0.1875, 1.0, host), (0.5, 1.030, host), (1.0, 1.225, cc1 over 0.5) | cap3 off 729, pairs off 751 (host); pairs cc1 454 -> 540 |
 | profile capture | s = 1 | one job per physical core |
 
-Fitted, stated, spent: no column on either host is left to test s. Deltas print only where a host measured the
-curve at that core count: x64-class unit cost at 8 on x64's table, A72 unit cost at 16 on Graviton's. At every other
-core count (4, 32, 64) each arm runs at s = 1 and at the nearer host's table at live u; the wall at s = 1 prints as a
-lower bound; an ordering prints only when both runs agree with a gap >= 5%.
+Fitted, stated, spent: no column on either host is left to test s. Time prints only at x64-class unit cost and 8
+cores, on x64's table. Graviton's table is the assumed edge of the token-flow classification check below, nothing
+else (its u = 1 point may belong at u > 1: its readings predate UX-1662).
+
+#### Token flow at N virtual cores, no time claim (4, 16, 32, 64)
+
+Each arm runs at A72 unit cost (Graviton's sigma; the harness bound allows 64) at two edges: s = 1, and the nearer
+host's table at live u (named assumed). No wall, delta, ordering or bound prints. Printed, each a count or maximum the
+token flow sets, classified before any run:
+
+| Observable | Shape, arms | Why contention cannot move it |
+|---|---|---|
+| giant peak width | 11: off, auto, cap3-off, cap3-auto, patched | 256 equal units, nothing else ready: the peak is min(ceiling or max-jobs, ready units), reached once the pool fills |
+| peak builder holds | 13: patched | set in the first scheduling pass, 25 elements ready, before any charge ends: min(seed, ready - 1) |
+| backends widened past the pin, and their peak | dtlto alone (burners 0): pin, dtlto | no other client: the distributor reads what the pool holds, whatever the backends cost |
+| conservation verdict, leak count | every arm | the ledger's final row: tokens home, whatever the durations |
+
+Dropped as contention-sensitive: tokens-idle and tokens-starved shares (tick-weighted); 13's and 19's giant peak (the
+narrows' and the neighbour's overlap with the giant scales with charge length, and with it cpu_psi withdrawals);
+warm recc's returned tokens taken by the neighbour (overlap); DTLTO with burners (burn_s is fixed, backends scale);
+builder hold-seconds. An observable that differs between the two edges was misclassified: it is refused for that run
+and the classification goes back to the architect. The edges certify nothing; they catch a wrong row.
 
 Profile, one row per kind: cc1, as, link (collect2 self + its ld child self, keyed by collect2's -o) from one real
 `off` capture per shape at one job per physical core; probe rows from the same captures' CMakeFiles/ steps; cpp from a
@@ -294,8 +350,8 @@ divided by s(0.5)); x64 host busy over host busy (pairs off 109 s over the profi
 
 Pass needs all of: >= 5 powered rows left after the researcher's drops (else `unjudgeable`); each powered sign;
 each powered delta within max(5 points, 25%), one miss per five powered rows; each small row inside +/-5 points;
-every arm's wall within 15%; summed |delta error| at most half the zero-delta null's; no calibration arm refused.
-Any failure kills the model: nothing at another N prints. Graviton (cap3 -57%, pairs -19%, mixed -18%, noharm +1.1 s)
+every arm's wall within 15%; summed |delta error| at most half the zero-delta null's. Any failure kills the model:
+nothing at another N prints. A refused calibration arm makes it unjudgeable (fix the harness), not killed. Graviton (cap3 -57%, pairs -19%, mixed -18%, noharm +1.1 s)
 runs and prints beside, never judged.
 
 #### The arms (UX-2274)
@@ -303,15 +359,16 @@ runs and prints beside, never judged.
 ```text
 11 (giant)  off; auto; cap3-off, cap3-auto (max-jobs 3); patched (--bst-patch jobserver, --builders N)
 13 (mixed)  off4; off-safe, auto-safe (--builders safe_builder_cap(N, min(N, 8))); off-wide, auto-wide (--builders
-            4N); patched (--builders N); pressure: off-safe, auto-safe under tenant N/4 (8 and 16 only)
+            4N); patched (--builders N); pressure: off-safe, auto-safe under tenant N/4 (8 only: a time claim)
 19 (recc)   js, recc-cold, recc-warm, both-cold, both-warm
 dtlto       off, pin, dtlto x burners {0, 2} x modules {32, 64} (UX-2277)
-cores       8 (x64 cost) and 16 (A72 cost): deltas; 4, 32, 64: lower-bound walls, two-edge orders; 3 repeats
+cores       8 (x64 cost): walls and deltas; 4, 16, 32, 64 (A72 cost, two edges): token flow only; 3 repeats
 ```
 
 Each arm: the clone (hardlinks; model toolchain; generate.sh unlinked and rewritten to 8 lines), XDG config, `mark`,
 `bga capture run --model-manifest M ... <arm>-<i>.modelled.json -- bst ...` under the subreaper driver, `drop <id>`,
-kill and reap the driver's remaining children, then the readings and refusals.
+kill and reap the driver's remaining children except the accountant (pid recorded at spawn), then the readings and
+refusals.
 
 #### Output (UX-2276)
 
@@ -319,9 +376,11 @@ kill and reap the driver's remaining children, then the readings and refusals.
 `core_counts`; `uncharged` {class: {full_cpu_s, miniature_cpu_s}} including the post-charge 8-line hops; `profile`
 {path, sha256, captures, fallbacks by kind, as folded or not}; `harness` (each check, value, bound, verdict);
 `calibration` {rows, dropped, powered_left, null error, verdict}; `arms` [{shape, arm, cores, edge (measured | s1 |
-graviton-curve), repeat, wall_s, virtual_cpu_s, peak_jobs, giant_peak, giant_eff_width, jobserver_pool, shares,
-capture}]. `tools/model_reading.py OUT [--beside owner.json]` prints by core count: at 8 and 16 medians and deltas; at
-4, 32 and 64 the s = 1 walls as lower bounds and the two-edge orderings, never a delta.
+assumed-curve), repeat, capture, and either {wall_s, virtual_cpu_s, deltas, peak_jobs, giant_eff_width,
+jobserver_pool, shares} at 8 cores, or {token_flow: the table's observables, edges_agree} elsewhere - an arm off 8
+cores carries no wall_s, no shares, no virtual_cpu_s}]. `tools/model_reading.py OUT [--beside owner.json]`: at 8
+cores medians and deltas; elsewhere the token-flow table under the heading "token flow at N virtual cores, no time
+claim", refused observables named.
 
 ### The rows, shaped
 
@@ -347,7 +406,8 @@ Guard:     the guard file: a seeded walk (20 seeds x 400 steps) on a virtual clo
            with s(1) = 1.2 stretches a saturated run by 1.2 and leaves busy at N, and a narrow arm at u 0.1 by
            1.0; runnable 3 at N 16 with 14 charging reads busy 16; runnable 13 on 4 real CPUs gives T 4; an
            extrapolated read between writes equals the integral; avg10 after 10 s oversubscribed matches the
-           recurrence to 0.01; a 120-byte model dir: control under /tmp, listen binds, `ok` carries the id.
+           recurrence to 0.01; a 120-byte model dir: control under /tmp, listen binds, `ok` carries the id; each
+           charge row records start_lag = arrival - t0_ns.
 Mutation:  T = runnable - 1 uncapped (the runnable-13 case reads T 12: reds); also busy from R + B alone (the
            saturation case reads 14), a constant s (the u 0.1 case stretches: reds), read_sample without
            extrapolation (the between-writes case reds), control bound under model_dir (120-byte case reds)
@@ -369,7 +429,8 @@ Route:     as v2: kinds from argv[0] (cc1, cc1plus -> cpp with -E else cc1; as; 
            key(): the positional input's basename (probe under a CMakeFiles/ component of the input or -dumpdir),
            as and collect2 the -o's basename less .o, backend the -x ir input's; only ld.lld and clang with a lone
            --help, --version or -v pass uncharged; socket from BGA_VCPU_SOCK or dirname(BST_TRACE_LOG); exit 70
-           on any failure to charge; execv(REAL_DIR/<name>-real) after done. stage.py: the clone, the payload
+           on any failure to charge; the request carries t0_ns, CLOCK_MONOTONIC read first in main(); execv(REAL_DIR/<name>-real)
+           after done. stage.py: the clone, the payload
            at cc1, cc1plus, as, collect2, their -real links, the shims with --extra-prefix; then Pre-1: the model
            gcc's -print-prog-name for each of the four must name /bga-model/libexec/<name>; as alone answering
            elsewhere (--with-as) writes `as: folded` into the toolchain's stamp file, and profile.py and the
@@ -395,7 +456,8 @@ Files:     tools/jobserver/model_sensors.py, tools/vcpu/readers.py, tools/vcpu/w
            tests/unit/test_every_core_count_reader_is_named_by_the_model.py
 Size:      ~580 (model_sensors ~150, readers ~70, wrap ~40, tracer ~60, cli ~35, protocol ~10, guards ~215)
 Route:     bga cli (SUPPRESSed --model-manifest): cpu_count=M.cores, --jobserver-capacity M.cores unless typed;
-           exit 2 unless the output ends `.modelled.json` and --run-dir and --json are absent. Tracer before
+           exit 2 unless the output ends `.modelled.json`, each of --raw-log, --wrapped-log, --invocation-log and
+           --cpu-samples given ends `.modelled.<ext>`, and --run-dir and --json are absent. Tracer before
            the pool opens: verify (stat and both pressure files exist; `listen <bind_dir>/model <nonce>` ->
            `ok <id> <nonce>` in 5 s), --plan and BGA_ADMISSION=1 refused; bind_cpu_sampler(read_sample);
            controller_paths and opening_share on the model files; cpu_budget None. replaced(M) builds overrides
@@ -405,8 +467,8 @@ Route:     bga cli (SUPPRESSed --model-manifest): cpu_count=M.cores, --jobserver
            wrap.unwrap(path) refuses an unwrapped file.
 Guard:     test_a_modelled_capture_...: v2's seam cases (seed 15 -> 7, capacity 16, busy 12.0, cpu_psi at 50,
            mono 0.6 s -> no_sample, no pressure files / dead socket / wrong nonce -> exit 2, no flag -> host
-           paths), plus: output without `.modelled.json` -> exit 2; --run-dir -> exit 2; --json -> exit 2; a
-           stub-bst modelled capture's directory listed whole: every file's name carries `.modelled.` or lies
+           paths), plus: output without `.modelled.json` -> exit 2; --raw-log raw.log -> exit 2; --run-dir -> exit
+           2; --json -> exit 2; a stub-bst modelled capture with all four log flags, its directory listed whole: every file's name carries `.modelled.` or lies
            under the scratch, the output and resource profile are wrapped, and jobserver_arms.py, recc_arms.py,
            owner_reading.py, check_jobserver_width.py and bga compare find no measured key in either.
            test_every_core_count_reader_...: the grep finds exactly readers.py's sites.
@@ -430,26 +492,32 @@ Files:     tools/model_arms.py, tools/recc_arms.py,
 Size:      ~680 (model_arms ~470, recc_arms --modelled ~20, guard ~190)
 Route:     `python3 -m tools.model_arms --cores ... --shapes 11,13,19 --host graviton|x64 --out DIR [--repeats
            --tenant --plan --only --calibrating]`: prctl(PR_SET_CHILD_SUBREAPER) at start; per (shape, cores,
-           edge) one accountant; per arm the clone, config, `mark` (refused on `err live`, on a live child, or
-           on T's 1 s mean >= 0.5), the capture, `drop <id>`, SIGKILL then waitpid every remaining child, the
-           readings and the refusals of the harness section, including sensor drift (each control row's
+           edge) one accountant, its pid recorded at spawn; per arm the clone, config, `mark` (refused on `err
+           live`, on a live child other than the accountant, or after 30 s without T's 1 s mean < 0.5: `host not
+           quiet`), the capture, `drop <id>`, SIGKILL then waitpid every remaining child but the accountant, the
+           readings (time at 8 cores only; the token-flow table elsewhere, both edges compared) and the refusals
+           of the harness section (start_lag in place of raw runnable; bounds from targets.py once fixed), including sensor drift (each control row's
            busy_cores against the records' min(N, R+B+T) over that row's 250 ms by wall time, within max(0.5,
            0.05 N) on >= 95% of ticks) and the free-run count. recc_arms.py --modelled reads through unwrap.
 Guard:     the guard file: synthetic records, ledgers and raw logs: each check refuses alone at its bound and
-           passes under it; real runnable 5 on 4 CPUs in 3% of samples refuses; a control row reading 10.0
+           passes under it; start_lag p99 25 ms refuses and runnable 5 on 4 CPUs in 3% of samples alone does not;
+           a token-flow observable that differs between edges is refused for that run; under `as: folded` a run
+           with real as STARTs and no as charges passes the free-run count; a control row reading 10.0
            where the records integrate 16 on 6% of ticks refuses `sensor drift`; a cc1-real START with no payload
            START in its pid refuses `free run`; with a real subprocess tree in tmp_path (a child that forks a
-           grandchild into its own session and exits), the driver reaps the orphan before the next mark and a
-           mark with it alive is refused; the predicted bound refuses 64 cores at 0.35 s and passes 1.6 s; the
+           grandchild into its own session and exits) beside a live accountant child, the driver reaps the
+           orphan, spares the accountant, the next mark reaches its control socket, and a mark with the orphan
+           alive is refused; a T held at 1 for 30 s refuses `host not quiet`; the predicted bound refuses 64 cores at 0.35 s and passes 1.6 s; the
            clone leaves fixture inodes unchanged; 13's safe arm at N 16 is --builders 8.
-Mutation:  skip the reap (the orphan case: mark proceeds with it alive: reds); also drop the drift check
-           (reds), the free-run count (reds), count runnable uncapped (the 3% case passes: reds)
+Mutation:  skip the reap (the orphan case: mark proceeds with it alive: reds); also sweep the accountant
+           too (the next mark meets a dead socket: reds), drop the drift check (reds), print a wall at 16 cores
+           (reds), keep `as` in a folded count (reds)
 Class:     product
 Invariant: no process of arm i is alive at arm i+1's mark; the driver's subreaper walk is this guard's orphan case
 Proof:     "has arm i left?": the driver's child list, which the kernel fills with every orphan below it
            (subreaper), empty after waitpid; T's quiet second for anything outside the driver's tree. "did the
-           harness keep time?": lateness and T (the accountant's loop), row t_us (the controller's thread),
-           runnable (the kernel). "did a step run free?": Plane 2's STARTs against the charges.
+           harness keep time?": lateness and start_lag (the accountant's loop against each payload's own clock),
+           row t_us (the controller's thread). "did a step run free?": Plane 2's STARTs against the charges.
 Model:     sonnet high (dev_track_model.py: a written Decision)
 ```
 
@@ -462,8 +530,9 @@ Route:     profile.py: the rows per kind above (link = collect2 self + its ld ch
            payload's table, `as: folded` honoured. targets.py: the x64 rows with run ids, the s(u) points with
            column and source, the researcher's drops with their commits, Graviton's rows marked context.
            `--calibrate x64` fits sigma, runs, judges by the pass rule; `--calibrate graviton` fits, runs, prints.
-Guard:     the guard file: v2's judge cases (sign flip, magnitude misses, a 16% wall, the all-zero null, a
-           refused arm, Graviton unjudged, sigma columns), plus: three drops leaving four powered rows ->
+Guard:     the guard file: v2's judge cases (sign flip, magnitude misses, a 16% wall, the all-zero null,
+           Graviton unjudged, sigma columns), a refused calibration arm -> unjudgeable not killed, timing bounds
+           written to targets.py from a harness reading before walls are read, plus: three drops leaving four powered rows ->
            unjudgeable; ten powered rows allow two misses, five allow one; profile.py on a raw-log fixture sums a
            collect2 and its ld child into one link row, and refuses a recc arm's profile without cpp lines.
 Mutation:  judge with any number of rows (four left passes: reds); also link from collect2 alone (the sum case
@@ -475,7 +544,8 @@ Model:     sonnet high (dev_track_model.py: a written Decision)
 ```
 
 ```text
-UX-2276    a modelled reading prints deltas only where contention is measured, and never enters the measured table
+UX-2276    a modelled reading prints time only at the validated 8 cores, token flow elsewhere, and never enters the
+           measured table
 Files:     tools/model_reading.py, tools/owner_reading.py, docs/guides/jobserver.md,
            tests/unit/test_a_modelled_reading_never_enters_the_measured_table.py
 Size:      ~340 (model_reading ~170, owner_reading ~10, guide ~40, guard ~120)
@@ -483,11 +553,11 @@ Route:     model_reading.py refuses killed or unjudgeable calibration and refuse
            in Output; --beside an owner_reading JSON under the same leg names. owner_reading.py refuses a file
            named `.modelled.` or wrapped. The guide's "Modelled, not measured": what is fake, the contention rule
            per core count, the kill rules; rows only from a passing model.json with its sha256.
-Guard:     the guard file: refusals; at 32 cores a delta is never printed, the s = 1 wall is labelled a lower
-           bound, an ordering prints when both edges agree by >= 5% and "order unknown" when they disagree or
-           the gap is smaller; --beside lines up; owner_reading refuses both forms; no line of "The extremes",
+Guard:     the guard file: refusals; at 4, 16, 32 and 64 cores no wall, delta, ordering or bound prints, only
+           the token-flow table under its heading, a refused observable named; a model.json arm off 8 cores
+           carrying wall_s is refused as malformed; --beside lines up; owner_reading refuses both forms; no line of "The extremes",
            nor outside the modelled section, cites a model.json or its sha256.
-Mutation:  print a delta at 32 cores (reds); also print an ordering the edges disagree on (reds)
+Mutation:  print a wall at 32 cores (reds); also print a shares column off 8 cores (reds)
 Class:     product
 Invariant: none
 Proof:     none outside systems code
@@ -495,13 +565,14 @@ Model:     sonnet high (dev_track_model.py: a written Decision)
 ```
 
 ```text
-UX-2277    dtlto against pin is modelled at 16 virtual cores, ordered at 32 and 64
+UX-2277    dtlto against pin is timed at 8 virtual cores and its widening read at 16, 32 and 64
 Files:     tests/dtlto_arms.py, tools/vcpu/profile.py,
            tests/unit/test_the_modelled_dtlto_arm_charges_each_backend_once.py
 Size:      ~300 (dtlto_arms ~100, profile ~60, guard ~140)
 Route:     v2's (BST_TRACE_WRAPPER_CAP=N after clean_env; BGA_VCPU_SOCK in the short control dir; --funcs 4;
-           payload clang and ld.lld; bga-burn burners), plus the hook preloaded with BST_TRACE_LOG to a scratch
-           log, and the free-run count over it: payload STARTs == clang-real and ld.lld-real STARTs == charges,
+           payload clang and ld.lld; bga-burn burners), plus the hook preloaded on repeat 1 only, BST_TRACE_LOG to a
+           scratch log, and the free-run count over it (repeats 2 and 3 run hookless and are the ones timed at
+           8); at 16, 32 and 64 only burners 0 runs, read for widened-past-pin and peak backends: payload STARTs == clang-real and ld.lld-real STARTs == charges,
            else the arm is refused. profile.py --dtlto as v2.
 Guard:     the guard file at N 16 with a stub-timed profile: want == 16; --cap=16 - width + 1; pin one `lld`,
            dtlto one `backend` per module plus one `lld-serial`, virtual CPU equal within 1%; two `burn`
@@ -518,7 +589,7 @@ Model:     sonnet high (dev_track_model.py: a written Decision)
 
 **Deferred** (filed, not shaped): `UX-2278` recc remote execution (no local REAPI execution service; a researcher
 first). `UX-2279` modelled memory and `--time-scale k` behind a k-invariance check, which would open Zen 5 unit cost
-past 16. A measured 32- or 64-core contention curve would reopen deltas there; no row can derive one.
+past 16. A measured contention curve at a core count would reopen time claims there; no row can derive one.
 
 **Where the Invariant can still break, each named in model.json:** T's processes run at container speed and are not
 slowed by virtual load; the uncharged classes and the post-charge 8-line hops are real CPU; s(u) is fitted and flat
@@ -528,9 +599,10 @@ progressing; /proc/loadavg is the VM's.
 
 #### For the owner
 
-1. x64 at 8 cores is the only validator. 16 cores prints deltas on Graviton's measured 16-core curve; 32 and 64 print
-   per-arm walls as lower bounds and an ordering only where it holds with and without contention. Deltas at 32/64
-   need a measured contention curve at that core count, which only a real 32- or 64-core run can give.
+1. Time is printed only at 8 cores, the one core count x64 validates. At 4, 16, 32 and 64 the model prints token flow
+   only (the giant's peak on 11, patched builder holds on 13, DTLTO widening alone, conservation and leaks), most of
+   which the configuration already implies; its value there is showing the product's flow stays whole at width, not
+   how fast. Any time claim at 16-64 needs a real run at that core count (UX-2017's is the first).
 2. Fast-core past 16 needs UX-2279's time dilation; recc remote needs UX-2278's execution service.
 3. If the researcher's drops leave fewer than five powered x64 rows, the model is unjudgeable and prints nothing until
    an x64 rerun on today's code (or the owner's UX-2017 run) supplies fresh rows.

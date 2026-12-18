@@ -68,9 +68,23 @@ def _gaps(start, end, driven: list):
     return gaps, [(max(lo, start), min(hi, end)) for lo, hi in driven if max(lo, start) < min(hi, end)]
 
 
+_FROZEN_MINTERS = frozen._minters
+
+
+def _minters(procs, subpools=None):
+    """UX-2062: frozen's minters plus a make with no auth word under the root's that sets its own width."""
+    minted = _FROZEN_MINTERS(procs, subpools)
+    for proc in procs:
+        if proc["root"]["word"] is not None and proc["word"] is None and id(proc) not in minted:
+            if frozen.is_make(proc["cmd"], proc["framing"]) and frozen.width(proc["cmd"], proc["framing"]):
+                minted[id(proc)] = (proc, frozen.OWN_POOL)
+    return minted
+
+
 @pytest.fixture(autouse=True)
 def _frozen_without_negative_gaps(monkeypatch):
     monkeypatch.setattr(frozen, "_gaps", _gaps)
+    monkeypatch.setattr(frozen, "_minters", _minters)
 
 
 class Twin:

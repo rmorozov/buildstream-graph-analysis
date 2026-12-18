@@ -29,7 +29,7 @@ def _seed_through_main(tmp_path, monkeypatch, *, patched, builders, share, jobse
     monkeypatch.setattr(tracer, "usable_cpus", lambda: CORES)
     monkeypatch.setattr(tracer, "read_jobserver_metadata_for_build", lambda *a: (8, None, None, {}, {}, {}))
     monkeypatch.setattr(tracer, "run_traced_build", fake_run_traced_build)
-    monkeypatch.setattr(tracer, "bst_patch_preflight", lambda cmd, env, project: list(cmd))
+    monkeypatch.setattr(tracer, "bst_patch_preflight", lambda cmd, env, project: (list(cmd), "2.8.2"))
     monkeypatch.setattr(tracer, "opening_share", lambda: share)
     raw_log = tmp_path / "raw.log"
     raw_log.write_bytes(b"")

@@ -2316,6 +2316,9 @@ def missing_positionals(project_dir, output, cmd) -> Optional[str]:
     return f"{missing} missing: `{took}` was read as {role}; write `run PROJECT_DIR OUTPUT -- bst ...`"
 
 
+BST_PATCH_CHANGED = "bga: --bst-patch: BuildStream was {} when the capture began and is {} now; nothing was captured"
+
+
 def bst_patch_refusal(jobserver, pool, plan, cmd, cwd=None) -> Optional[str]:
     """UX-2212: the line refusing `--bst-patch jobserver` for a capture it cannot serve, else `None`."""
     why = None
@@ -11411,6 +11414,7 @@ def _jobserver_block(report: dict) -> dict:
     the report in hand actually carries, `None` otherwise. `seed`
     (`UX-858`): what the FIFO opened holding, beside the ceiling it can
     grow toward; `seed_bound` (`UX-1283`): what bounded it.
+    `bst_patch`/`bst_patch_version` (`UX-2223`): present on a patched capture only, absent on a stock one.
     """
     return {
         "mode": os.environ.get("BGA_JOBSERVER_MODE") or "off",
@@ -11419,6 +11423,7 @@ def _jobserver_block(report: dict) -> dict:
         "seed_bound": report.get("jobserver_seed_bound"),
         "auth": report.get("jobserver_auth"),
         "project_max_jobs": report.get("project_max_jobs"),
+        **{key: report[key] for key in ("bst_patch", "bst_patch_version") if key in report},
     }
 
 
@@ -12191,6 +12196,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=None,
         help=argparse.SUPPRESS,  # UX-2212: help is at its cap; docs/guides/jobserver.md has it
     )
+    # UX-2223: the version `bga capture`'s own preflight read; this run's check must name the same one
+    run_parser.add_argument("--bst-patch-version", default=None, help=argparse.SUPPRESS)
     run_parser.add_argument("--json", action="store_true", help="Print the report as JSON to stdout too")
     run_parser.add_argument("cmd", nargs=argparse.REMAINDER, help="The bst command to run, e.g. -- bst build core.bst")
 
@@ -12291,12 +12298,17 @@ def main(argv: Optional[list[str]] = None) -> int:
         missing = missing_positionals(args.project_dir, args.output, cmd)
         if missing:
             parser.error(missing)
+        bst_patch_version = None
         patch_refusal = None
         if args.bst_patch:
             patch_refusal = bst_patch_refusal(args.jobserver, args.jobserver_pool, args.plan, cmd, args.project_dir)
             if patch_refusal is None:
                 try:
-                    cmd = Launched(cmd, bst_patch_preflight(cmd, dict(os.environ), args.project_dir))
+                    launch_argv, bst_patch_version = bst_patch_preflight(cmd, dict(os.environ), args.project_dir)
+                    cmd = Launched(cmd, launch_argv)
+                    carried = args.bst_patch_version
+                    if carried is not None and carried != bst_patch_version:
+                        patch_refusal = BST_PATCH_CHANGED.format(carried, bst_patch_version)
                 except BstPatchRefused as refused:
                     patch_refusal = str(refused)
         if patch_refusal:
@@ -12588,6 +12600,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # `jobserver*` key - stays here rather than in `report_block`.
                 report["project_max_jobs"] = project_max_jobs
                 report["jobserver_seed_bound"] = jobserver_seed_bound
+                if isinstance(cmd, Launched):
+                    report["bst_patch"], report["bst_patch_version"] = args.bst_patch, bst_patch_version
                 report_escapes(report, args.jobserver, raw_log_path, jobserver_ledger_path, jsgate_state_path)
                 with open(args.output, "w", encoding="utf-8") as f:
                     json.dump(report, f, indent=2)

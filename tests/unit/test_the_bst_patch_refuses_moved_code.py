@@ -441,7 +441,7 @@ class TestThePreflightRunsCheckModeFirst:
 
     def test_a_passing_check_returns_the_launch_argv_after_running_it_in_check_mode(self, tmp_path):
         run, seen = self._preflight(tmp_path, "exit 0\n")
-        argv = run()
+        argv, _ = run()
 
         assert argv[1:] == [bst_patch.__file__, "build", "x.bst"]
         assert seen.read_text() == "check"

@@ -93,6 +93,7 @@ DIGESTS = {
 }
 _PYTHON = re.compile(r"python(\d+(\.\d+)?)?")
 _CLI_IMPORT = re.compile(r"^\s*from buildstream\._frontend import cli\s*$", re.M)
+_CHECKED = re.compile(r"^bga: bst-patch: check passed on BuildStream (\S+); ", re.M)
 
 
 class Refused(Exception):
@@ -221,7 +222,10 @@ def launch(cmd, env=None, cwd=None):
 
 
 def preflight(cmd, env, cwd):
-    """`launch(cmd, env, cwd)`, after one check-mode run of it; `Refused` carries the line the check printed."""
+    """`(launch(cmd, env, cwd), version)` after one check-mode run; `Refused` carries the line the check printed.
+
+    `version` is the BuildStream the check line names, `"unknown"` when a passing check printed no such line.
+    """
     argv = launch(cmd, env, cwd)
     try:
         done = subprocess.run(
@@ -240,7 +244,8 @@ def preflight(cmd, env, cwd):
     if done.returncode != 0:
         last = next((x for x in reversed(done.stderr.splitlines()) if x.strip()), f"exited {done.returncode}")
         raise Refused(last if done.returncode == 2 else f"bga: --bst-patch: the check run failed: {last}")
-    return argv
+    checked = _CHECKED.search(done.stderr)
+    return argv, checked.group(1) if checked else "unknown"
 
 
 def _refuse(why):

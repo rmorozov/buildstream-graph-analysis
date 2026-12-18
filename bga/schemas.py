@@ -3648,6 +3648,14 @@ _RUN_INSTANCE_HINT = {
                     "max-jobs, from `bst show`; null when "
                     "bst was unavailable.",
                 },
+                "bst_patch": {
+                    "description": "`jobserver` when the capture ran bst through the runtime patch (`--bst-patch`); "
+                    "absent on a stock capture.",
+                },
+                "bst_patch_version": {
+                    "description": "The BuildStream version the patch's check run named, `unknown` when its line "
+                    "named none; absent on a stock capture.",
+                },
             }
         },
         "targets": {

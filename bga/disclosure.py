@@ -278,6 +278,9 @@ VOCABULARIES = {
     "starved_reference": Vocabulary(frozenset({"sibling_free"}), None),
     "jobserver_auth": Vocabulary(frozenset({"fd", "fifo"}), None),
     "jobserver_mode": Vocabulary(frozenset({"off", "auto", "n"}), None),
+    "bst_patch": Vocabulary(frozenset({"jobserver"}), None),
+    # a release number or "unknown"; a dev build's `2.8.2.dev0+gabc` names a commit, so it is pseudonymized
+    "bst_version": Vocabulary(re.compile(r"\d+(?:\.\d+)*|unknown"), "b-"),
     "jobserver_seed_bound": Vocabulary(frozenset({"max_jobs", "cores", "typed", "cgroup"}), None),
     "artifact_weight_source": Vocabulary(frozenset({"cas_walk", "ref_absent", "incomplete", "budget_exceeded"}), None),
 }
@@ -340,6 +343,8 @@ POLICIES = {
         "jobserver.seed_bound": "B:jobserver_seed_bound",
         "jobserver.auth": "B:jobserver_auth",
         "jobserver.project_max_jobs": "C",
+        "jobserver.bst_patch": "B:bst_patch",
+        "jobserver.bst_patch_version": "B:bst_version",
         "build_class.type": "A",
         "build_class.variant.{A}": "A",
         "artifact_weights.cachedir": "A",

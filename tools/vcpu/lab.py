@@ -11,7 +11,7 @@ the queued share, the free-run count, the exit and the records window; a refused
 C5a re-runs the topology at three affinity points with N and t_cap held; C5b lists online-sized suspects.
 `--hook-off` runs (arm `off` only: no PoolController) go through the tracer's --model-no-hook.
 lab.json (`bga-lab/1`, "modelled": true) holds verdicts, token-flow observables and costs; no wall, delta or order.
-C1-C4 are UX-2276's, the cost table UX-2277's: each reads `runs[i]` and writes its key.
+C1-C4 are tools/vcpu/checks.py's (UX-2276), the cost table UX-2277's: each reads `runs[i]` and writes its key.
 """
 
 import argparse
@@ -454,6 +454,11 @@ CANNOT_SEE = (
 )
 
 
+def _read(runs) -> dict:
+    """The seeds of the runs fed to a C5 verdict: its k, so the bound claims no more than C5 saw."""
+    return {"seeds_read": sorted({r["seed"] for r in runs})}
+
+
 def explained_by(topo: dict, n: int, all_jobs: bool) -> set:
     p = topo["params"]
     jobs = n if all_jobs else resolve_knob(p["max_jobs"], n)
@@ -864,7 +869,7 @@ class Lab:
             "affinity_seen": seen,
             "verdict": "refused" if refused else "passed",
             "refused": refused,
-            "checks": self.checks(s, gone),
+            "checks": self.checks(s, gone, paths, harness, refused, (rec, code)),
             "token_flow": token_flow(
                 ledger, [r for r in rec if r.get("row") == "tick"], len(seen["cpus"] or range(self.c0))
             ),
@@ -895,8 +900,8 @@ class Lab:
             }
         return out
 
-    def checks(self, s, gone) -> dict:
-        """C6 per run; a hook-off run is read for acct cost records only, so no check is judged on it."""
+    def checks(self, s, gone, *_judged) -> dict:
+        """C6 per run (C1-C4 are `checks.CheckedLab`'s); a hook-off run is read for acct cost records only."""
         if s["no_hook"]:
             return {
                 "judged": "none: a hook-off run's exit 1 and missing report are expected; acct records only (UX-2277)"
@@ -986,15 +991,15 @@ class Lab:
             for r in pts:
                 by_c.setdefault(len(r["affinity_seen"]["cpus"] or range(self.c0)), r)
             if len(by_c) >= 3 and all(r["verdict"] == "passed" for r in by_c.values()):
-                out[f"C5a:{arm}"] = c5a([(c, r["_peaks"]) for c, r in by_c.items()])
+                out[f"C5a:{arm}"] = c5a([(c, r["_peaks"]) for c, r in by_c.items()]) | _read(by_c.values())
             elif len(by_c) >= 3:
                 out[f"C5a:{arm}"] = {
                     "verdict": "unjudged",
                     "why": "a point's harness was refused",
                     "cannot_see": CANNOT_SEE,
                 }
-            suspects = [
-                (r["n"], r["_peaks"], explained_by(self.topo, r["n"], r.get("all_jobs", False)))
+            fed = [
+                r
                 for r in self.runs
                 if r["arm"] == arm
                 and r["kind"] in ("normal", "c5b", "c5a")
@@ -1003,8 +1008,9 @@ class Lab:
                 and "_peaks" in r
                 and r["verdict"] == "passed"
             ]
+            suspects = [(r["n"], r["_peaks"], explained_by(self.topo, r["n"], r.get("all_jobs", False))) for r in fed]
             if suspects:
-                out[f"C5b:{arm}"] = c5b(suspects)
+                out[f"C5b:{arm}"] = c5b(suspects) | _read(fed)
         return out
 
     def write(self) -> pathlib.Path:
@@ -1069,26 +1075,20 @@ def main(argv=None) -> int:
     ap.add_argument("--plan", action="store_true")
     ap.add_argument("--print", dest="show", action="store_true")
     a = ap.parse_args(argv)
+    from tools.vcpu import checks  # checks imports this module
+
     if a.show:
-        print(render(json.loads((pathlib.Path(a.topology) / "lab.json").read_text(encoding="utf-8"))))
+        print(checks.render(json.loads((pathlib.Path(a.topology) / "lab.json").read_text(encoding="utf-8"))))
         return 0
-    if not a.out:
-        ap.error("--out is required")
+    a.out or ap.error("--out is required")
     topo = json.loads((pathlib.Path(a.topology) / "bga-topology.json").read_text(encoding="utf-8"))
     plan = topo["plan"]
     cores = [int(c) for c in a.cores.split(",")] if a.cores else plan["cores"]
     arms = a.arms.split(",") if a.arms else plan["arms"]
     seeds = [int(s) for s in a.seeds.split(",")]
+    hook_off = [(n, a.hook_off_arm) for n in a.hook_off]
     try:
-        specs = expand(
-            topo,
-            cores,
-            arms,
-            seeds,
-            a.repeats or plan["repeats"],
-            c5=a.c5,
-            hook_off=[(n, a.hook_off_arm) for n in a.hook_off],
-        )
+        specs = expand(topo, cores, arms, seeds, a.repeats or plan["repeats"], c5=a.c5, hook_off=hook_off)
     except Refused as why:
         print(f"lab: {why}", file=sys.stderr)
         return 2
@@ -1096,7 +1096,7 @@ def main(argv=None) -> int:
         for s in specs:
             print(json.dumps(s, sort_keys=True))
         return 0
-    lab = Lab(a.topology, a.out, capture_cmd=a.capture_cmd.split() if a.capture_cmd else None, bst=a.bst)
+    lab = checks.CheckedLab(a.topology, a.out, capture_cmd=a.capture_cmd.split() if a.capture_cmd else None, bst=a.bst)
     try:
         lab.execute(specs)
         print(lab.write())

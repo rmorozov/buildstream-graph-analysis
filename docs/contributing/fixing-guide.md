@@ -421,6 +421,8 @@ tools/vcpu/stage.py          stages the toolchain with the payload ahead of the 
 tools/vcpu/topology.py       the seeded generator's topology and project
 tools/vcpu/lab.py            the lab driver: each topology at each N and arm, every run
                          reaped, a lagging or saturated harness refused
+tools/vcpu/checks.py         the lab's invariant checkers C1-C4 over a modelled
+                         capture, C5 and C6 beside, each with its k-of-k bound
 tools/vcpu/readers.py        every core-count read and what a modelled capture does
 tools/vcpu/wrap.py           the `.modelled.` wrapper a modelled capture's JSON carries
 tools/jobserver/memory.py    the gate that withholds a token for measured RSS

@@ -27,7 +27,7 @@ CLIENT_SOURCES = ("token.c", "jsgate.c", "trust.h")  # UX-1854: the gate beside 
 INCLUDES = {"token.c": ("trust.h",), "jsgate.c": ("trust.h",)}  # UX-2059: one trust rule, compiled into both
 # UX-1374: `$CC` first, then these in order; any of them builds both.
 CANDIDATES = ("cc", "gcc", "clang")
-SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_DYNSYM = 0x6FFFFFFE, 0x6FFFFFFF, 11
+SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_DYNSYM = 0x6FFFFFFD, 0x6FFFFFFE, 0x6FFFFFFF, 11
 SHT_DYNAMIC, DT_NEEDED = 6, 1
 STB_WEAK = 2
 # UX-2018: the preloads link no libc and load before libdl.so.2 (dlsym before glibc 2.34); musl reads the name as
@@ -36,6 +36,8 @@ PRELOAD_AFTER = "libdl.so.2"
 # Names whose oldest glibc version, the one an unversioned reference binds, is a compat one the preloads may call:
 # memcpy@2.2.5 is memmove, and realpath@2.2.5 refuses only a NULL buffer, which they never pass.
 COMPAT_SAFE = frozenset(("memcpy", "clock_gettime", "dlsym", "realpath"))
+# The lowest glibc the CI load matrix runs the neutral preloads on (manylinux2014); a stamp never claims lower.
+GLIBC_FLOOR = "2.17"
 # The lowest musl the CI load matrix runs the neutral preloads on (Alpine 3.12).
 MUSL_FLOOR = "1.1"
 # Every name the preloads may leave undefined and still load on musl 1.1 and 1.2 (both libcs' exports, read 2026-12-11).
@@ -109,6 +111,27 @@ def verneed_labels(data: bytes, end: str, sections: list):
             off += nxt
 
 
+def verdef_names(data: bytes, end: str, sections: list) -> dict:
+    """Version index -> name for every `.gnu.version_d` entry (its first aux is the version's own name)."""
+    names = {}
+    for sec in (s for s in sections if s[1] == SHT_GNU_VERDEF):
+        strtab = sections[sec[6]][4]
+        off = sec[4]
+        for _ in range(sec[7]):
+            _, _, ndx, _, _, aux, nxt = struct.unpack_from(end + "HHHHIII", data, off)
+            (name,) = struct.unpack_from(end + "I", data, off + aux)
+            names[ndx] = data[strtab + name : data.index(b"\0", strtab + name)].decode("ascii", "replace")
+            off += nxt
+    return names
+
+
+def glibc_version(label: str):
+    """`GLIBC_2.2.5` as (2, 2, 5), or None for any other label."""
+    head, _, rest = label.partition("_")
+    parts = rest.split(".")
+    return tuple(int(p) for p in parts) if head == "GLIBC" and all(p.isdigit() for p in parts) else None
+
+
 def dt_needed(data: bytes, end: str, sections: list):
     """Every DT_NEEDED soname a `.dynamic` section names, in order."""
     fmt = end + ("qQ" if data[4] == 2 else "iI")
@@ -155,8 +178,63 @@ def compat_bound(names, libc: str) -> list:
     return sorted(n for n, vs in versions.items() if len(vs) > 1 and min(vs, key=lambda v: v & 0x7FFF) & 0x8000)
 
 
-def neutral_fields(*preloads: str, libc=None) -> dict:
-    """UX-2018: the stamp's `glibc` (the build host's headers) and `musl` floors for preloads that link no libc."""
+def symbol_floor(names, libc: str):
+    """The oldest glibc whose `libc` defines every one of `names` it holds at all, as a version tuple, or None."""
+    with open(libc, "rb") as fh:
+        data = fh.read()
+    parsed = elf_sections(data)
+    if parsed is None:
+        raise RuntimeError(f"BGA_HOOK=prebuilt: {libc} is not ELF")
+    labels = verdef_names(data, *parsed)
+    first = {}  # an unversioned reference loads on any glibc that defines the name in any version
+    for name, _, defined, ver in dynamic_symbols(data, *parsed):
+        version = glibc_version(labels.get(ver & 0x7FFF, "")) if defined and ver is not None else None
+        if name in names and version is not None:
+            first[name] = min(first.get(name, version), version)
+    return max(first.values(), default=None)
+
+
+def headers_glibc(cc: list):
+    """`__GLIBC__.__GLIBC_MINOR__` of the headers `cc` compiles against, as a tuple, or None on another libc."""
+    run = subprocess.run(
+        [*cc, "-dM", "-E", "-x", "c", "-"], input="#include <features.h>\n", capture_output=True, text=True
+    )
+    macros = dict(line.split()[1:3] for line in run.stdout.splitlines() if len(line.split()) >= 3)
+    major, minor = macros.get("__GLIBC__", ""), macros.get("__GLIBC_MINOR__", "")
+    return (int(major), int(minor)) if major.isdigit() and minor.isdigit() else None
+
+
+def glibc_floor(needed, libc=None, cc=None):
+    """The stamp's `glibc`: the newest of the names' first versions in `cc`'s libc, never below GLIBC_FLOOR; without
+    that libc, `cc`'s headers; None when neither is glibc. The sandbox loads the preload, so the build host's own
+    glibc says nothing."""
+    found = (symbol_floor(needed, libc) or (0,)) if libc else (headers_glibc(cc) if cc else None)
+    if found is None:
+        return None
+    floor = max(found[:2], tuple(int(p) for p in GLIBC_FLOOR.split(".")))
+    return ".".join(str(p) for p in floor)
+
+
+def preload_links(path: str) -> list:
+    """The DT_NEEDED sonames and symbol version labels a preload names: a neutral one names none."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    parsed = elf_sections(data)
+    return [*dt_needed(data, *parsed), *verneed_labels(data, *parsed)] if parsed else []
+
+
+def needs_glibc(path: str):
+    """The newest `GLIBC_x.y` a compiled preload's version needs name, as "x.y", or None when it names none."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    parsed = elf_sections(data)
+    versions = [v for v in (glibc_version(lb) for lb in verneed_labels(data, *parsed)) if v] if parsed else []
+    return ".".join(str(p) for p in max(versions)) if versions else None
+
+
+def neutral_fields(*preloads: str, libc=None, cc=None) -> dict:
+    """UX-2018: the stamp's `glibc` and `musl` floors for preloads that link no libc (UX-2225: `glibc` from the
+    names they need, read in `cc`'s libc)."""
     needed = set()
     for path in preloads:
         with open(path, "rb") as fh:
@@ -175,7 +253,7 @@ def neutral_fields(*preloads: str, libc=None) -> dict:
         raise RuntimeError(
             f"BGA_HOOK=prebuilt: unversioned {compat} bind glibc's compat version; avoid or add to COMPAT_SAFE"
         )
-    glibc = builder_glibc()
+    glibc = glibc_floor(needed, libc, cc)
     if glibc is None:  # musl headers lack glibc's pre-2.33 fstat ABI, so the preloads are built against glibc
         raise RuntimeError(
             "BGA_HOOK=prebuilt: build the prebuilt wheel on glibc (manylinux2014); it loads under musl too"
@@ -188,15 +266,6 @@ def libc_path(cc: list):
     """The libc.so.6 `cc` links against, or None when it names none (a musl toolchain)."""
     out = subprocess.run([*cc, "-print-file-name=libc.so.6"], capture_output=True, text=True).stdout.strip()
     return out if os.path.isabs(out) and os.path.isfile(out) else None
-
-
-def builder_glibc():
-    """This host's glibc as "x.y", or None on any other libc."""
-    try:
-        name, _, version = (os.confstr("CS_GNU_LIBC_VERSION") or "").partition(" ")
-    except (ValueError, OSError):
-        return None
-    return ".".join(version.split(".")[:2]) if name == "glibc" else None
 
 
 def host_libc():
@@ -307,6 +376,11 @@ def find(name: str, prebuilt_dir=None, source_dir=None):
         source = source_path(src, source_dir)
         if not os.path.isfile(source) or stamp.get("sources", {}).get(src) != sha256(source):
             return None
+    # UX-2225: the binary itself, so a hook.so swapped in beside a stamp that still matches its source is refused.
+    if name in stamp.get("binaries", {}) and stamp["binaries"][name] != sha256(path):
+        return None
+    if name.endswith(".so") and preload_links(path):
+        return None
     return path
 
 
@@ -333,8 +407,9 @@ def build(dest: str, cc: list, source_dir=None) -> dict:
     stamp = {
         "machine": platform.machine(),
         "compiler": version[0] if version else " ".join(cc),
-        **neutral_fields(*preloads, libc=libc_path(cc)),
+        **neutral_fields(*preloads, libc=libc_path(cc), cc=cc),
         "sources": {src: sha256(source_path(src, source_dir)) for src in (*SOURCES.values(), "trust.h")},
+        "binaries": {name: sha256(os.path.join(dest, name)) for name in SOURCES},
     }
     with open(os.path.join(dest, STAMP), "w") as fh:
         fh.write(json.dumps(stamp, indent=2, sort_keys=True) + "\n")

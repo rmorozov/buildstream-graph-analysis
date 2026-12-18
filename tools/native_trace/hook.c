@@ -96,6 +96,16 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifdef __GLIBC__
+/* glibc >= 2.38 headers bind strto* to __isoc23_*, which older sandboxes lack; base 10 reads the same in both. */
+extern long hook_strtol(const char *, char **, int) __asm__("strtol");
+extern int64_t hook_strtoll(const char *, char **, int) __asm__("strtoll");
+extern uint64_t hook_strtoull(const char *, char **, int) __asm__("strtoull");
+#define strtol hook_strtol
+#define strtoll hook_strtoll
+#define strtoull hook_strtoull
+#endif
+
 static pid_t g_pid = 0;
 static const char *g_trace_log = NULL;
 static const char *g_element = NULL;

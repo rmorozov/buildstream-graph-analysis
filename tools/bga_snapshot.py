@@ -935,7 +935,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     # still exists for a call genuinely made with no phase open at all;
     # this one now always has one.
     with progress.timed("before the build", say="Checking bst is ready...", before_build=True):
-        refusal = why_the_build_cannot_start(command)
+        # UX-2201: a patched build's named path is judged by the preflight below, not by PATH
+        refusal = None if args.bst_patch and os.sep in command[0] else why_the_build_cannot_start(command)
     if refusal is not None:
         print(refusal, file=sys.stderr)
         return 2

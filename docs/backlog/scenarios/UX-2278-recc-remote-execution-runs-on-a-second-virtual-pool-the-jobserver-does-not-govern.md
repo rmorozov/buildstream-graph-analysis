@@ -1,0 +1,28 @@
+# UX-2278: recc remote execution runs on a second virtual pool the jobserver does not govern
+
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2275 | **Found by:** Ruslan, 2026-12-18 (the scenario lab, UX-2270's route, deferred) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Guard:** none — open; the Acceptance Test names the guard to write
+
+## Motivation
+
+Deferred from UX-2270's Decision v4.3: recc remote execution on a second virtual pool: a pool the jobserver does not govern is a corner case the lab exists for. Blocked on a local execution service; a researcher reads buildbox-worker and buildbox-run-bubblewrap against casd first.
+
+## Decomposition
+
+surfaces: tools/vcpu/ (after UX-2275)
+guards: none yet
+gap: the lab cannot run this case
+track: an architect shapes it once UX-2275 lands
+
+## Required Fix
+
+An architect's Decision for this row, attacked by the breaker before it is built (UX-1904).
+
+## Out of Scope
+
+Speed claims and calibration to a real host (UX-2270).
+
+## Acceptance Test
+
+The Decision names Files, a Guard, a Mutation and a `Proof:`; `dev_breaker_due.py --design` passes on this file.

@@ -1,8 +1,8 @@
 # UX-2222: the ledger never joins a bst-scheduler row to an element by pid
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2213 | **Found by:** breaker on the MVP merged head a75507c63, 2026-12-15 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-2213 | **Found by:** breaker on the MVP merged head a75507c63, 2026-12-15 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_scheduler_row_joins_no_element.py
 
 ## Motivation
 
@@ -34,7 +34,9 @@ A ledger with a bst-scheduler row whose pid equals a sandbox START pid reads no 
 
 ```text
 Route:     one join, `_row_element(row, pid_to_element)`, replaces the three copies (`_token_rows`, `_holder_names`,
-           `summarize_jobserver_waits`) and returns None for a row of tool `bst_scheduler.TOOL` with no element
+           `summarize_jobserver_waits`) and returns None for a row of tool `bst_scheduler.TOOL` whatever its `element`
+           holds (the writer sets `element=""`, never an absent key); a scheduler acquire stays in
+           `jobserver_tokens_unmapped`: no element owns it (`UX-2210` defers by-element attribution)
 Rejected:  a tool test at each of three sites - a fourth copy drifts; bst's pidns on its rows - still no element's
 Files:     tools/jobserver/ledger.py, tests/jobserver_harness.py, tests/unit/test_a_scheduler_row_joins_no_element.py
 Size:      ~70 (12 code, 15 harness, 40 test)
@@ -76,3 +78,40 @@ Tried with no break: reproduced the Motivation on the base (`tokens_by_element` 
 `by_element e3.bst 2` for 1 client hold); a fourth join, `Broker._holder_element` (broker.py:379), is not
 reached for the writer's rows, whose `fifo` makes `_source` answer `vault` first (broker.py:396); no client
 wrapper writes tool `bst-scheduler` (`bga_tool=${0##*/}`, token.c `--tool`).
+
+## Outcome (UX-2222 track, 2026-12-18)
+
+### The gap, measured
+
+```text
+$ <base ledger.py 3cd32b892> rows = TokenResources._row acquire+release at pid 3, a client's at pid 7, map {3,7: e3.bst}
+base tokens_by_element e3.bst rows 4 unmapped 0
+base holds by_element e3.bst 2
+```
+
+### The close, measured
+
+```text
+fixed tokens_by_element e3.bst rows 2 unmapped 1
+fixed holds by_element e3.bst 1
+$ python3 -m pytest -n 3 -q tests/unit/test_a_scheduler_row_joins_no_element.py tests/unit/test_the_patched_scheduler_holds_one_token_per_job.py
+42 passed in 4.68s
+$ python3 -m pytest -n 3 -q <58 files importing jobserver_harness or tools.jobserver.ledger> (harness check as first written)
+2 failed, 1660 passed in 278.17s   <- seed 15: a later host client reused bst's pid 3001; the injection credited that client's
+                                      make row, not bst's. The check now drops a pid any non-scheduler row carries.
+```
+
+Scheduler acquires stay in `jobserver_tokens_unmapped` (`unmapped 1` above, asserted): no element owns one.
+The `summarize_jobserver_waits` arm is not guarded: the writer's acquire has no `want`/`got`/`wait_s`, so `_wait_row`
+sends it to `unmeasured` before the join; a mutation of that site leaves the guard green (4 passed).
+
+### Mutation table
+
+| mutation | reddened | count |
+|---|---|---|
+| `_row_element` drops its tool test (`if False:`) | both cases, the walk | 3 failed, 1 passed |
+| tool test only `and element is None` (the writer's `""` joins) | both cases, the walk | 3 failed, 1 passed |
+| tool test only `and not element` (a row naming an element joins) | the `e3.bst` case | 1 failed, 3 passed |
+| `_holder_names` keeps its own pid join | both cases, the walk | 3 failed, 1 passed |
+| `_token_rows` keeps its own pid join | both cases, the walk | 3 failed, 1 passed |
+| `summarize_jobserver_waits` keeps its own pid join | nothing (the arm is vacuous, above) | 4 passed |

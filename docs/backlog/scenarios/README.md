@@ -222,7 +222,6 @@ task file, which is the only place it ever lived twice.
 | UX-2219 | [the patch becomes a BuildStream branch and an answer on upstream #1968](UX-2219-the-patch-becomes-a-buildstream-branch-and-an-upstream-proposal.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2220 | [a dead bst's refund waits for its own-session sandboxes](UX-2220-a-dead-bsts-refund-waits-for-its-own-session-sandboxes.md) | capture | High | R5 | 🔴 Not Started |
 | UX-2221 | [the PoolController can withdraw a token the patched scheduler holds](UX-2221-the-pool-controller-can-withdraw-a-token-the-scheduler-holds.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2222 | [the ledger never joins a bst-scheduler row to an element by pid](UX-2222-the-ledger-never-joins-a-scheduler-row-to-an-element.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2223 | [a patched capture says so in its run context](UX-2223-a-patched-capture-says-so-in-its-run-context.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2226 | [a retried failed build loads a stale hook from its cached buildtree](UX-2226-a-retried-failed-build-loads-a-stale-hook-from-its-cached-buildtree.md) | capture | High | R4 | 🔴 Not Started |
 

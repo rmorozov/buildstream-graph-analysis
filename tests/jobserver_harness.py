@@ -1473,6 +1473,7 @@ class Harness:
                 )
             if "UX-1721" not in self.kept_out and books > self.ceiling + unread + uncaught:
                 raise Violation(f"a {row['source']} final row: vault + outstanding {books} > ceiling {self.ceiling}")
+        self._scheduler_join_check()
         owner = self.broker if self.broker is not None else self.controller
         auditing = owner._holders
         if auditing is None or auditing.refresh() is None:
@@ -1505,6 +1506,24 @@ class Harness:
                 unplaced |= {key for key in [_audit._row_key(row)] if beside[key] > 1}
         both = {"auditing tail": _tail_open(auditing, tail_ids), "fresh tail": _tail_open(fresh, tail_ids)}
         _readers_agree({name: {k: v for k, v in held.items() if k not in unplaced} for name, held in both.items()})
+
+    def _scheduler_join_check(self):
+        """UX-2222: a pid map naming bst's host pid for an element still credits it no hold or token. A pid a later
+        host client reused is no collision with bst's: that client's rows join the map as they should."""
+        rows = [r for r in _jsonl.iter_jsonl_rows(self.ledger) if isinstance(r, dict) and isinstance(r.get("pid"), int)]
+        pids = {r["pid"] for r in rows if r.get("tool") == _bst_scheduler.TOOL}
+        pids -= {r["pid"] for r in rows if r.get("tool") != _bst_scheduler.TOOL}
+        if not pids:
+            return
+        name, pid_map = "collides.bst", {**self.pid_map, **dict.fromkeys(pids, "collides.bst")}
+        self.landed["bst pid mapped to an element"] += 1
+        read = _ledger.LedgerRows(self.ledger)
+        credited = {
+            "tokens_by_element": _ledger.tokens_by_element(read, pid_map)[0],
+            "holds": _ledger.summarize_jobserver_holds(read, pid_map)["by_element"],
+        }
+        if named := [reader for reader, by_element in credited.items() if name in by_element]:
+            raise Violation(f"bst's host pid, mapped to {name}, was credited a scheduler row by {named}")
 
     def report_check(self):
         """The holds report and `_HolderTail`, over the ledger as it is, agree per holder key; neither reads a live

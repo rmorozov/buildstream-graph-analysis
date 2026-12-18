@@ -114,6 +114,7 @@ from .bst_run_wrapped import (
     run_wrapped,
     run_wrapper_command,
     shutdown_build_group,
+    start_build,
 )
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
 from .jobserver import (
@@ -136,6 +137,7 @@ from .jobserver import (
     follow_sandbox_roots,
     iter_jsonl_rows,
     jobserver_auth_style,
+    keeper_argv,
     kind_job_env,
     opening_seed,
     opening_share,
@@ -2333,7 +2335,16 @@ def bst_patch_refusal(jobserver, pool, plan, cmd, cwd=None) -> Optional[str]:
         why = "does not run with --plan: its Broker moves the vault into proxies every 0.1 s"
     elif admission_enabled():
         why = "does not run with BGA_ADMISSION=1"
+    elif not _own_proc():
+        why = "needs this pid namespace's /proc: bst's keeper finds its orphans there (UX-2220)"
     return f"bga: --bst-patch: {why}; nothing was captured" if why else None
+
+
+def _own_proc() -> bool:
+    try:
+        return os.readlink("/proc/self") == str(os.getpid())
+    except OSError:
+        return False
 
 
 def probe_jobserver_wrapper_policy(tools: tuple[str, ...] = JOBSERVER_WRAPPED_TOOLS) -> list[dict]:
@@ -3680,6 +3691,9 @@ def run_traced_build(
                 if isinstance(cmd, Launched):
                     env["BGA_BST_PATCH"] = "jobserver"
                     env["BGA_BST_PATCH_LEDGER"] = captured_jobserver_ledger
+                    keeper_r, keeper_w = os.pipe()  # UX-2220: the latch exists before bst does
+                    pool.hold_scheduler(keeper_r)
+                    cmd.keeper = (keeper_argv, keeper_w)
                 try:
                     with sampler, cpu_sampler, progress.timed_build():
                         if not is_bst_command(cmd):
@@ -3693,8 +3707,9 @@ def run_traced_build(
                         else:
                             # UX-157: same own-group treatment as the wrapped
                             # path, so an interrupt here cannot orphan the build.
+                            keeper = getattr(cmd, "keeper", None)  # UX-2220: its kill step is the keeper's
                             cmd = getattr(cmd, "launch", cmd)  # UX-2212: the patched launch, last use of cmd
-                            proc = subprocess.Popen(cmd, cwd=project_dir, env=env, start_new_session=True)
+                            proc = start_build(cmd, keeper, cwd=project_dir, env=env)
                             try:
                                 returncode = proc.wait()
                             except BaseException:

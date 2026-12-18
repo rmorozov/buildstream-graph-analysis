@@ -10,6 +10,7 @@ BGA_BST_PATCH=digests prints the table's rows for the installed BuildStream, for
 The module body is imports and definitions: the forkserver re-runs this file as `__mp_main__`.
 """
 
+import contextlib
 import hashlib
 import importlib
 import importlib.machinery
@@ -299,8 +300,35 @@ def _open_vault(path):
     return fd
 
 
+def clean_fd(env=None):
+    """UX-2220: the keeper's C fd that `BGA_KEEPER_CLEAN` (`fd:dev:ino`) names, popped and made non-inheritable."""
+    value = (os.environ if env is None else env).pop("BGA_KEEPER_CLEAN", "")
+    try:
+        fd, dev, ino = (int(part) for part in value.split(":"))
+        info = os.fstat(fd)
+        if (info.st_dev, info.st_ino) != (dev, ino):
+            return None
+        os.set_inheritable(fd, False)
+        return fd
+    except (ValueError, OSError):
+        return None
+
+
+def run_cli(cli, scheduler, clean):
+    """`cli()`'s exit re-raised; first one `C` on `clean` when bst exits by code holding no token (`idle()`)."""
+    try:
+        done = SystemExit(cli())
+    except SystemExit as exited:
+        done = exited
+    if clean is not None and scheduler.idle():
+        with contextlib.suppress(OSError):  # EPIPE: the keeper is gone; EBADF: a launcher closed it
+            os.write(clean, b"C")
+    raise done
+
+
 def main(argv):
     """Check, patch, then run bst's own CLI with `argv`; the exit code on any refusal."""
+    clean = clean_fd()
     mode = os.environ.get("BGA_BST_PATCH")
     if mode not in ("jobserver", "check", "digests"):
         return _refuse("BGA_BST_PATCH is unset; start this through `bga capture run --bst-patch jobserver`")
@@ -340,7 +368,7 @@ def main(argv):
     cli = importlib.import_module("buildstream._frontend").cli
 
     sys.argv = ["bst", *argv]
-    sys.exit(cli())
+    run_cli(cli, scheduler, clean)
 
 
 if __name__ == "__main__":

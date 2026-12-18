@@ -1,8 +1,8 @@
 # UX-2220: a dead bst's refund waits for its own-session sandboxes
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2213 | **Found by:** breaker on the MVP merged head a75507c63, 2026-12-15 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2213 | **Found by:** breaker on the MVP merged head a75507c63, 2026-12-15 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_dead_bsts_refund_waits_for_its_sandboxes.py, tests/unit/test_the_patched_scheduler_holds_one_token_per_job.py, tests/unit/test_the_bst_patch_refuses_moved_code.py
 
 ## Motivation
 
@@ -72,7 +72,8 @@ Route:     a keeper process, tools/jobserver/keeper.py on bga's interpreter (-I,
            that fd non-inheritable and pops the env first. controller.py: hold_scheduler(fd) appends a latch
            (pending); _drained() reads each pending one non-blocking: b"D" -> drained, b"" -> never, EAGAIN or
            OSError -> pending; drained and never are terminal; the gate is open only when every latch is drained.
-           audit_leaks skips a bst-scheduler group unless the gate is open; _write_final's _judged_at_read(holders,
+           audit_leaks reads the gate after _gone_holders returns, past its second refresh, and skips a
+           bst-scheduler group unless it is open; _write_final's _judged_at_read(holders,
            withheld) books such a key alive and unvouched: balanced null, `unknown` _UNVOUCHED. lifecycle.py:
            Pool.hold_scheduler passes it on, _close_fds closes the fds. bst_run_wrapped.py: run_wrapped wraps the
            launch in keeper.spawn_argv(launch, fd) after the inhibitor, pass_fds=(fd,), closes fd after Popen;
@@ -121,12 +122,13 @@ Guard:     tests/unit/test_a_dead_bsts_refund_waits_for_its_sandboxes.py, in the
 Mutation:  keeper.py skips the prctl: the control writes D at once with every orphan at ppid 1, and the refund's t
            reads before the last recipe's end; also: the audit ignoring the gate (overlap and t red), D before
            ECHILD (red), hold_scheduler replacing the latch list (the restart arm red), bst_patch writing C without
-           idle() (the os._exit-holding case red), forwarding after the reap (the reused-pid arm),
+           idle() (a stand-in cli exiting by code holding a token with a sandbox up), forwarding after the reap
+           (the reused-pid arm),
            _judged_at_read booking a withheld key gone (the SIGKILL-the-keeper case reads balanced, not null)
 Class:     product (R5)
 Invariant: every byte the scheduler reads from the vault goes home once - by settle, or by the leak audit once
            bst's pid is gone and every keeper so far has written D - and 1 + scheduler tokens + client tokens
-           <= ceiling at every step, however bst dies. UX-2210's two exceptions (bga's killpg SIGKILL; SIGTERM
+           <= ceiling at every step, however bst dies, per live bst. UX-2210's two exceptions (bga's killpg SIGKILL; SIGTERM
            inside Popen) are dropped. What survives is accounting, not the bound: one token lost to a death between
            read and row or row and write (UX-2213), and a keeper that dies or gives up without D leaves bst's
            tokens unrefunded and the final row balanced null - lose, never mint. Walk: tests/jobserver_harness.py,
@@ -225,6 +227,21 @@ Not measured here: real `buildbox-run` under the keeper (no buildbox in this con
 safe); the CI step is the buildbox reading. Read, not run: 2.8.2 starts each sandbox from bst's process with
 `start_new_session=True` (`_sandboxbuildboxrun.py:223-229`) and casd with `process_group=0`
 (`casdprocessmanager.py:150-160`), both bst's children by fork, so both are the keeper's descendants.
+
+**Pass 2, answered in the build** (round 224 lane P, one line each):
+
+| Attack | Answer |
+|---|---|
+| M1 plain path | code: `bst_run_wrapped.start_build` makes both paths' proc and sets `kill_signal = SIGUSR1` with a keeper; the tracer's plain `Popen` path calls it; guard: `test_the_plain_paths_kill_step_reaches_bst_through_the_keeper` |
+| M2 gate order | code and Route: `audit_leaks` reads `_drained()` after `_gone_holders` returns; guard: the controller case forces a hold, an acquire and a death inside the tail read, and the walk reddens the gate-first order (seed 17) |
+| M3 C mutation | kept `idle()`; the mutation is now a stand-in cli exiting by code holding a token with a sandbox up (`test_a_clean_exit_holding_a_token_takes_the_drain`), which reddens |
+| L4 restart window | Decision: the bound is per live bst; bst2's implicit slot beside bst1's draining orphans is one over, a window only a second bst under one pool opens (no production caller); the walk counts each bst's builds past its first |
+| L5 launcher closing fds | Decision: `C` meets `EBADF` (swallowed) and a clean exit takes the drain - safe, v1's behaviour under `--inhibit` |
+| L6 E2BIG | code: bst's argv rides in `BGA_KEEPER_ARGV_<n>` chunks of 64 KiB, each under MAX_ARG_STRLEN; guard: 4200 targets (> 128 KiB of JSON) reach bst whole |
+| L7 EPIPE | code: the keeper's line is one unbuffered `os.write(2)` (a buffered print exited 120 at shutdown, measured); `C` and `D` writes swallow `OSError`; guards: both bga-gone cases and `test_a_c_write_to_a_gone_keeper_keeps_bsts_exit` |
+| Pass 1's pin | guard: each recipe's TERM trap logs its end, after 1.5 s of unstaging (past one audit interval) |
+
+`bst_scheduler.idle()` reads a `weakref.WeakSet` of every `TokenResources`: one freed holds no token a loop moves.
 
 ## Attacks
 
@@ -329,3 +346,80 @@ exits then. Env: `BGA_KEEPER_ARGV` popped in the keeper, `BGA_KEEPER_CLEAN` popp
 casd, the forkserver or a sandbox, and BuildStream keys no host env. An orphan's pgid is reused only after its reap, by
 the keeper. Not tried: real buildbox, real systemd-inhibit, an OOM of the keeper, a pipe core_pattern under
 `RLIMIT_CORE 0`.
+
+## Outcome (UX-2220 track, round 224 lane P, 2026-12-18)
+
+### The gap, measured
+
+```text
+$ python3 base_reading.py <dir> <worktree>   (d3c21077e's tools: run_wrapped, Pool(dynamic) at ceiling 4, no keeper;
+  the guard's stand-in bst booking real bst_scheduler rows, 8 sandboxes of the make wrapper over GNU make 4.3, 4 at a
+  time, 3 recipes of 5 s each; kill -9 of the stand-in at 2 s)
+recipes 12  most overlapping 7  first bst refund - last recipe end -12.12 s  final balanced True
+```
+
+The audit refunded bst's 3 tokens 1 s after its death; the orphan makes' relays took them: 7 recipes at ceiling 4,
+and the final row still read balanced.
+
+### The close, measured
+
+```text
+$ python3 reading.py <dir>   (the same case through the guard: keeper.py, the latch, cmd.keeper on run_wrapped)
+recipes 4  most overlapping 4  first bst refund - last recipe end +0.01 s  final balanced True  green
+$ python3 -m pytest -n 2 -q tests/unit/test_a_dead_bsts_refund_waits_for_its_sandboxes.py   (verifier fixup)
+30 passed in 22.52s
+$ python3 sweep.py 0 300   (walk(..., scheduler=True) per seed)
+0 red of 300 in 16.9s; bst died 365, restarted before the last keeper's D 187, keeper killed 76, gave up 29,
+D between the tail's refreshes 17, bst-scheduler leaked rows 57      (d3c21077e: 0 red of 300)
+```
+
+Every TERMed recipe logs its end from its trap after 1.5 s of unstaging; nothing of the 4 sandboxes' sessions is
+alive after. Not measured here: real `buildbox-run` and `systemd-inhibit` (neither installed); the new CI step
+`Kill -9 the patched bst mid-build (UX-2220)` is that reading, its first live one CI's: `check_shape_property.py
+killed-bst` reads cc1s at once <= the final row's ceiling and bst's first refund after the last cc1's END off the raw
+log (synthetic: the base's 7 at 4 and a refund 2 s early red, a drained run green). The keeper cases are stand-ins,
+the pid-namespace pair runs as root only. The container case's "nothing left alive" holds structurally: `run_wrapped`
+reads bst's stdout to EOF, which every orphan make holds, so with the prctl skipped its recipes end before it returns;
+the session reader itself is guarded instead. The walk's UX-1820 forgiveness for bst now needs a ledger cut while its
+dead bst's refund waited: seed 99's cut lands after D and before the audit, so a D-only window reddens it.
+
+### Mutation table
+
+| Mutation | Reddened | Run |
+|---|---|---|
+| keeper skips the prctl | the container case (refund 12 s before the last end), 4 deaths, exit 255, casd, setsid, pid ns, give-up, plain path, C held, D-gone | 13 failed, 11 passed |
+| the audit ignores the gate | the container case (t), restart latch, M2 interleaving, killed keeper; walk: 9 seeds' refund-before-D | 4 failed, 20 passed; walk 9 failed, 33 passed |
+| D at the reap, before ECHILD: `_loop`'s `if alone:` read `if reaped is not None or alone:` | 12 keeper cases, the container case | 13 failed, 13 passed (at 26) |
+| hold_scheduler replaces the latches | restart latch case; walk seed 3 | 1 failed, 23 passed; walk 3 failed, 39 passed |
+| C without idle() | a clean exit holding a token takes the drain | 1 failed, 23 passed |
+| forwarding after the reap | a signal after bst's reap is never forwarded | 1 failed, 23 passed |
+| `_judged_at_read` books a withheld key gone | killed keeper: balanced false, not null | 1 failed, 23 passed |
+| the gate read before `_gone_holders` | M2 interleaving; walk seed 17 | 1 failed, 23 passed; walk 2 failed, 40 passed |
+| casd TERMed with the rest | casd case | 1 failed, 23 passed |
+| no SIGCONT after TERM | stopped orphan (D at the 15 s KILL step) | 1 failed, 23 passed |
+| bst's argv in one env string | 4200 targets (E2BIG) | 1 failed, 23 passed |
+| the keeper's line unsuppressed | stderr's reader gone | 1 failed, 23 passed |
+| the D write unsuppressed | D's reader gone | 1 failed, 23 passed |
+| no SIGUSR1 kill step | the plain path's kill step | 1 failed, 23 passed |
+| no own-/proc check | the keeper whose /proc is not its namespace's | 1 failed, 23 passed |
+| the C write unsuppressed | a C write to a gone keeper | 1 failed, 23 passed |
+| fixup: `pool.hold_scheduler(keeper_r)` deleted in the tracer | both launch paths: no latch on the controller | 2 failed, 49 passed |
+| fixup: the tracer latches another pipe (`os.pipe()[0]`) | both paths: the latch is not the keeper's D pipe | 2 failed, 49 passed |
+| fixup: the `_own_proc` refusal deleted | another namespace's /proc refuses | 1 failed, 7 passed (-k) |
+| fixup: a `Z` leader with threads skipped (`_threads_left` False) | the pthread_exit orphan: no D at the give-up | 1 failed |
+| fixup: `_in_sessions` reads `fields[4]` (tty_nr) | the session reader: `set()`; the cleanup leaves the orphan | 1 failed |
+| fixup: `_in_sessions` skips every `Z` | the session reader misses the Z leader | 1 failed |
+| fixup: `killed-bst` without `top <= ceiling` | orphans past the ceiling | 1 failed, 2 passed |
+| fixup: `killed-bst` without the refund gap | the refund before the last cc1 | 1 failed, 2 passed |
+| fixup: the kill step without its `killed-bst` line | the step runs that check | 1 failed |
+| fixup: the walk's bst forgiveness off | walk seed 99, names 0 of a 4 shortfall | 1 red of 300 |
+| head breaker (Medium, UX-157 regressed: a SIGKILLed keeper left bst building, ppid 1): bst's PR_SET_PDEATHSIG=SIGKILL deleted | a SIGKILLed keeper takes bst with it (2 s bound) | 1 failed, 31 passed |
+| head breaker: the getppid() re-check after the prctl deleted | a keeper dead before the prctl: the child runs on | 1 failed, 31 passed |
+
+Head breaker's suspect, not reproducible: `Pool._close_fds` hands the latch fds to `PoolShutdown.close`, which gives
+every fd to any pool thread alive past its join (`_audit_thread` included) and the last closes it in `_thread_exits`.
+Found while building: a buffered `print` to a reader-less stderr exited 120 at shutdown, so the keeper writes its line
+with one `os.write(2)`. The walk's books gained bst's own rows under UX-1820's unwitnessed erasure (seed 99 of 300 read
+`names 0 of a 4 shortfall` once the refund waited for `D`). `test_only_the_tracer_reaches_the_jobserver`'s submodule
+case is red on d3c21077e too (the tracer's `from .jobserver.bst_patch import describe`), untouched here.
+

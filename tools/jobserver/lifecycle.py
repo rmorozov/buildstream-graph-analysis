@@ -72,6 +72,7 @@ class Pool:
         self._controller = self._broker = self._admission = None
         self._teardown: Optional[PoolShutdown] = None  # one, so a re-entered stop runs only steps never begun
         self._stopped: Optional[PoolStopped] = None
+        self._latches: list = []  # UX-2220: keepers' D pipes, closed with the pool's fds
 
     def __enter__(self) -> "Pool":
         try:
@@ -134,6 +135,12 @@ class Pool:
             AUDITED_ENV: "1" if wrapper_audit_owned(self._controller, self._broker) else None,
         }
 
+    def hold_scheduler(self, fd: int) -> None:
+        """UX-2220: a keeper's D pipe; its bst's refund waits for `D` on it and on every one before."""
+        self._latches.append(fd)
+        if self._controller is not None:
+            self._controller.hold_scheduler(fd)
+
     def _shutdown(self) -> PoolShutdown:
         if self._teardown is None:
             self._teardown = PoolShutdown(self._controller, self._broker, self._admission)
@@ -171,8 +178,8 @@ class Pool:
         )
 
     def _close_fds(self) -> None:
-        fds = [*self._proxies.values(), *self._admission_proxies.values(), self._vault]
-        self._proxies, self._admission_proxies, self._vault = {}, {}, None  # forgotten first: closed once
+        fds = [*self._proxies.values(), *self._admission_proxies.values(), self._vault, *self._latches]
+        self._proxies, self._admission_proxies, self._vault, self._latches = {}, {}, None, []  # forgotten first
         self._shutdown().close(*fds)
 
     def _unlink(self) -> None:

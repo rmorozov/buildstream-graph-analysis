@@ -2168,6 +2168,31 @@ jobs:
           grep '"event":"final"' "$LEDGER" | tail -1 | tee "$OUT/final.txt"
           grep -q '"balanced":true' "$OUT/final.txt"
 
+      - name: Kill -9 the patched bst mid-build (UX-2220)
+        # Its keeper drains bst's sandboxes before the audit refunds: no cc1 past the ceiling or past bst's refund,
+        # the books close and no buildbox-run is left.
+        run: |
+          set -euo pipefail
+          PROJ=examples/13-mixed-graph
+          OUT=artifacts/13-mixed-graph-killed
+          mkdir -p "$OUT"
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          bga capture run --run-dir "$OUT/run" --raw-log "$OUT/trace.log" --jobserver auto --bst-patch jobserver \
+            "$PROJ" "$OUT/plane2.json" -- bst --builders 4 --option giant_lines 1800 build all.bst \
+            > "$OUT/capture.txt" 2>&1 &
+          CAPTURE=$!
+          for _ in $(seq 900); do pgrep -f buildbox-run > /dev/null && break; sleep 0.2; done
+          sleep 3
+          BST=$(pgrep -f 'jobserver/bst_patch.py .*build all.bst' | head -1)
+          echo "kill -9 of bst $BST with $(pgrep -fc buildbox-run) buildbox-run running"
+          kill -9 "$BST"
+          wait "$CAPTURE" || true
+          LEDGER="$OUT/plane2.json.jobserver_ledger.jsonl"
+          grep '"event":"final"' "$LEDGER" | tail -1 | tee "$OUT/final.txt"
+          grep -q '"balanced":true' "$OUT/final.txt"
+          if pgrep -fa buildbox-run; then echo "buildbox-run left after the keeper's drain"; exit 1; fi
+          python3 examples/check_shape_property.py killed-bst "$OUT/trace.log" "$LEDGER" | tee "$OUT/property.txt"
+
       - name: Build + capture 15-wide-chain (UX-1132)
         # A chain of wide elements: each link must build wider than one job.
         run: |

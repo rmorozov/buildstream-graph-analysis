@@ -8,6 +8,7 @@ and patches nothing, an unreadable one exits 2. The bga side (`launch`, the trac
 """
 
 import builtins
+import fcntl
 import importlib.metadata
 import json
 import os
@@ -20,7 +21,7 @@ import sys
 import pytest
 
 from tools import bga_snapshot
-from tools.jobserver import bst_patch
+from tools.jobserver import bst_patch, controller, keeper
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -511,6 +512,15 @@ class TestTheTracerRefusesWhatThePatchCannotServe:
         monkeypatch.setenv("BGA_ADMISSION", "1")
         assert "BGA_ADMISSION=1" in refusal(4, "dynamic", None, self.BST)
 
+    def test_a_proc_not_this_namespaces_refuses(self, refusal, monkeypatch):
+        """UX-2220: the keeper finds bst's orphans in `/proc`; one of another pid namespace names none."""
+        from tools import bst_native_build_tracer as tracer
+
+        monkeypatch.delenv("BGA_ADMISSION", raising=False)
+        assert tracer._own_proc() is True
+        monkeypatch.setattr(tracer, "_own_proc", lambda: False)
+        assert "needs this pid namespace's /proc" in refusal(4, "dynamic", None, self.BST)
+
     def test_a_servable_capture_and_an_absent_switch_pass(self, refusal, monkeypatch):
         monkeypatch.delenv("BGA_ADMISSION", raising=False)
         assert refusal(4, "dynamic", None, self.BST) is None
@@ -541,6 +551,12 @@ class TestTheTracerRefusesWhatThePatchCannotServe:
         assert "not BuildStream's pip console script" in capsys.readouterr().err and not (tmp_path / "r.json").exists()
 
 
+def _pipe_end(fd):
+    """`((dev, ino), access mode)`: which pipe `fd` is, and which end."""
+    info = os.fstat(fd)
+    return (info.st_dev, info.st_ino), fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE
+
+
 class TestTheBuildStartsThePatchedLaunchWithItsEnvironment:
     LAUNCH = ["/venv/bin/python", "/repo/tools/jobserver/bst_patch.py", "build", "x.bst"]
 
@@ -566,9 +582,19 @@ class TestTheBuildStartsThePatchedLaunchWithItsEnvironment:
 
         def fake_popen(argv, cwd=None, env=None, **kw):
             seen.update(argv=list(argv), env=dict(env))
+            seen["passed"] = [_pipe_end(fd) for fd in kw.get("pass_fds", ())]
             return Proc()
 
+        real_hold = controller.PoolController.hold_scheduler
+
+        def hold(self, fd):  # UX-2220: the latch the production wiring gives the live controller
+            seen.setdefault("latches", []).append(_pipe_end(fd))
+            return real_hold(self, fd)
+
+        monkeypatch.setattr(controller.PoolController, "hold_scheduler", hold)
+
         monkeypatch.setattr(tracer.subprocess, "Popen", fake_popen)
+        monkeypatch.setattr("tools.bst_run_wrapped._Kept", fake_popen)  # UX-2220: a launched cmd runs under its keeper
         project = tmp_path / "proj"
         project.mkdir()
         extra = {"wrapped_log_path": str(tmp_path / "wrapped.log")} if wrapped else {}
@@ -582,8 +608,12 @@ class TestTheBuildStartsThePatchedLaunchWithItsEnvironment:
         monkeypatch.delenv("BGA_BST_PATCH", raising=False)
         seen = self._build(tmp_path, monkeypatch, Launched(["bst", "build", "x.bst"], self.LAUNCH), wrapped)
 
-        assert seen["argv"] == self.LAUNCH
+        chunks = range(int(seen["env"]["BGA_KEEPER_ARGV"]))
+        assert seen["argv"][1:3] == ["-I", keeper.__file__]  # UX-2220: the keeper starts bst
+        assert json.loads("".join(seen["env"][f"BGA_KEEPER_ARGV_{n}"] for n in chunks)) == self.LAUNCH
         assert seen["env"]["BGA_BST_PATCH"] == "jobserver"
+        (latch,), (d_end,) = seen["latches"], seen["passed"]  # UX-2220: the controller reads the keeper's D pipe
+        assert latch[0] == d_end[0] and (latch[1], d_end[1]) == (os.O_RDONLY, os.O_WRONLY)
         ledger = seen["env"]["BGA_BST_PATCH_LEDGER"]
         assert os.path.isabs(ledger) and ledger.endswith("jobserver_ledger.jsonl")
 
@@ -595,6 +625,7 @@ class TestTheBuildStartsThePatchedLaunchWithItsEnvironment:
 
         assert seen["argv"] == ["bst", "build", "x.bst"]
         assert "BGA_BST_PATCH" not in seen["env"] and "BGA_BST_PATCH_LEDGER" not in seen["env"]
+        assert "latches" not in seen  # UX-2220: a stock bst's refunds wait for no keeper
 
 
 class TestTheSnapshotTakesTheSwitchToo:

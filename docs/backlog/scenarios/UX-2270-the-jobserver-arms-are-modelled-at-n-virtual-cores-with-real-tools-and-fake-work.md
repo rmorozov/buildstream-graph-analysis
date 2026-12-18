@@ -6,6 +6,14 @@
 
 ## Motivation
 
+**Re-scoped by the owner, 2026-12-18 16:21Z** (after Decision v3.1): "why do we need real speed numbers? ... a
+simulator with real tool usage can show us a lot of corner cases and problems as also we can measure every tool
+impact on full build. we can simulate different build graph topologies - like thin narrow and wide graph, giant and
+small recipes, cases with lots of linkage". The lane is a **scenario lab**, not a speed predictor: no wall, delta or
+ordering claim at any core count, and no calibration against a host. What it reads: the system's invariants at
+every width and topology (corner cases), each real tool's own cost over a whole build, and each topology's token
+flow, stamped `modelled`. The text below this paragraph is the original filing; Decision v4 answers the re-scope.
+
 Every jobserver gain the guide states comes from two hosts: CodSpeed Graviton (16 slow A72 cores, 2026-09-25) and
 CodSpeed x64 (8 usable CPUs, 2026-12-07/08). The container has 4 vCPUs on 2 SMT cores. DTLTO and the recc interplay
 pay only when idle cores exist to lend, so neither host can show them: x64 run 47990286182 read dtlto = pin = off at
@@ -49,6 +57,14 @@ costs none, what the controller reads in place of the host, or what reading fals
 track: architect, then breaker on the design
 
 ## Required Fix
+
+Re-scoped (2026-12-18), superseding items 2's "so that ... every arm comparison lies" premise, 4's core list and 5
+below: (a) a **topology generator** for BuildStream projects (thin-deep vs wide graphs, giant vs tiny recipes,
+link-heavy fan-in, LTO, DTLTO and recc mixes, many builders vs few), seeded and reproducible; (b) **invariant
+checkers** run on every modelled capture (tokens conserved, no process wider than the pool, no leak, no hang, no tool
+that sizes itself to the real host's cores); (c) a **per-tool cost table**: real CPU and wall per job of bst, casd,
+make, ninja, the wrappers, the hook, `bga-token`, recc and the lld distributor, measured because those tools run for
+real; (d) the virtual-core meter without a host fit; (e) no calibration and no time claim.
 
 A Decision section in this file covering:
 

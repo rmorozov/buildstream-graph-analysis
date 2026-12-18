@@ -2204,6 +2204,13 @@ jobs:
           LEFT=$(pgrep -f buildbox-run | grep -vxF -e "${BEFORE:-none}" || true)
           if [ -n "$LEFT" ]; then echo "buildbox-run left after the keeper's drain: $LEFT"; exit 1; fi
           python3 examples/check_shape_property.py killed-bst "$OUT/trace.log" "$LEDGER" | tee "$OUT/property.txt"
+          MOUNTS=$(awk -v c="$HOME/.cache/buildstream" 'index($5, c) == 1 {print $5}' /proc/self/mountinfo | sort -r)
+          if [ -n "$MOUNTS" ]; then  # the drain's residue, read before the next step's rm trips on it
+            echo "::notice title=UX-2220 drain residue::$(echo "$MOUNTS" | wc -l) mount(s) under the cache: $(echo $MOUNTS)"
+            grep -F "$HOME/.cache/buildstream" /proc/self/mountinfo
+            for m in $MOUNTS; do fusermount -uz "$m" 2> /dev/null || sudo umount -l "$m"; done
+          fi
+          pgrep -fa 'buildbox|keeper.py' || true
 
       - name: Build + capture 15-wide-chain (UX-1132)
         # A chain of wide elements: each link must build wider than one job.

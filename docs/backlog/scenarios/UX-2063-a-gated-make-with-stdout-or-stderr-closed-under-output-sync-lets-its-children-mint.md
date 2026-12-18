@@ -41,6 +41,22 @@ a recipe `echo x` with stdout closed ends rc 2 as with plain make.
   35/3 -> 3/3, across all close sets and `-O` modes (guard:
   `test_a_gated_make_with_stdio_closed_keeps_its_pools_width`). Both cases in Found by remain; the row stays open.
 
+## Decision (round 228, the architect after two breaker passes, UX-1905)
+
+```text
+Route:     the fill reads only the word make opens: the last fifo: word in make's order (GNUMAKEFLAGS, MAKEFLAGS,
+           argv; `--` ends each, all strace-measured on 4.4.1); dead before the fill, it is undone when relative,
+           alive after, or its openat2(RESOLVE_NO_MAGICLINKS) walk fails other than ENOENT/ENOTDIR
+Rejected:  relative-last or -C rules: MAKEFLAGS carries -C, and fifo:/proc/self/cwd/js -C sub spins (1.42 s);
+           -C chain emulation: make's env grammar plus symlinks, no end;
+           O_PATH fill: fds 1+2 -Orecurse rc 1 vs plain rc 0 (4.2.1, 4.3, 4.4.1);
+           chdir hook unfill: -C cell rc 1 vs plain 0 (make reads stdout's state at start, while filled)
+Invariant: J1 peak<=pool and J2 vault==seed for any dead word that is not last; J3' make's open of its last word
+           sees what plain make sees; an openat2 refusal (ENOSYS/EPERM) undoes the fill (J3' held, J1 lost)
+Proof:     "can make's open reach a fill?" is answered by the kernel's walk of the last word under the filled fd
+           table, in the constructor before main; only make's chdir changes the cwd (a magic link, so ELOOP covers it)
+```
+
 ## Outcome (round 228, 2026-12-18) — 🟢 Done
 
 **Premise:** held. Container, 4 cores, Python 3.13, gcc 13.3, the staged 4.2.1, 4.3 and 4.4.1 shims; base `3f39e7b10` (main after PR
@@ -62,22 +78,27 @@ the write end, in the top make).
 ### After
 
 ```text
-python -m pytest -q -n 2 tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py   39 passed in 22.17s
+python -m pytest -q -n 2 tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py   67 passed in 48.61s
 ```
 
-jsgate keeps a dead absolute `fifo:` path (up to 8) and fills; once filled, a kept path that now resolves
-(`/dev/stdout`, `/proc/self/fd/2`) undoes the fill, so make sees what plain make sees. A relative dead path stays
-unsure (make reads it after `-C`). The relay is unchanged: 14 relayed 4.4.1 cells (`+` and plain lines, with and
-without -Orecurse, fds 0, 1, 2, 1+2) pin its `fifo:` offer.
+jsgate reads only the word make opens, the last `fifo:` word in make's order (GNUMAKEFLAGS, MAKEFLAGS, argv; `--`
+ends each), and fills past any dead word ahead of it. A dead last word undoes the fill when it is relative, resolves
+once filled, or its `openat2(RESOLVE_NO_MAGICLINKS)` walk fails other than ENOENT/ENOTDIR (a magic link:
+`/dev/stdout`, `/proc/self/cwd/x`), so make opens what plain make opens. The relay is unchanged: 14 relayed 4.4.1
+cells pin its `fifo:` offer. Shaped by the architect after two breaker Highs (UX-1905); the Decision is above.
 
-### Mutations verified red and reverted (4)
+### Mutations verified red and reverted (8)
 
 | # | mutation | reddened |
 |---|---|---|
 | A1 | the relay offers its pair when any of fds 0-2 is closed (the first answer here) | 7: every relayed plain-line cell |
 | A2 | a dead path read as unsure again | 7: gated 4.2.1 and 4.3 every close set, 4.4.1 fds 1+2 |
 | A3 | the undo dropped | 3: the dead-last-word cells (4.4.1 spins, 0.61 s CPU for 8 x 0.2 s jobs) |
-| A4 | a relative dead path kept | 1: the `-C` cell (breaker: 4.4.1 spins, 1.42 s CPU) |
+| A4 | a relative fifo word unsure (the second answer here) | 7: the gated relative cells |
+| A5 | `resolve` 0 in the openat2 walk | 1: `/proc/self/cwd/js` under `-C sub` (spins, 1.42 s) |
+| A6 | the first fifo word kept, not the last | 18: every dead-ahead cell, the gated cells |
+| A7 | MAKEFLAGS read before GNUMAKEFLAGS | 1: the order cell |
+| A8 | `--` no longer ends a variable's words | 1: the `--` cell |
 
 ### Deviation from the Required Fix
 
@@ -85,4 +106,7 @@ The relay half is not fixed. The first answer (the relay hands a pair when a std
 -Orecurse fds 1+2 cell and regressed every plain-line cell with any stdio closed to peak 12 (breaker, base 4):
 reverted, and the -Orecurse fds 1+2 cell filed as `UX-2291`. Relayed 4.2.1 and 4.3 with fds 1 and 2 both closed
 segfault in make itself (rc 139, or OOM-killed at 137), plain `make -O` with no width too: `UX-2290`. The breaker's
-pre-existing findings on this code are filed as `UX-2292`..`UX-2294`.
+second answer (a relative dead word unsure) fixed a `-C` spin and gave up the pool for every relative dead word ahead
+of the live one (27 of 36 cells peak 9-12, breaker pass 2). The last-word route closes the filed `UX-2292` (the undo
+read every word) and `UX-2294` (an 8-word cap) by deleting the code they name. A relative dead last word gets no fill,
+as at base.

@@ -4,7 +4,8 @@ Real makes 4.2.1, 4.3 and 4.4.1 behind the wrappers under a FIFO pool of 4 (thre
 sub-makes `-j8` of six 0.4 s jobs each, fds 0, 1, 2 or 1+2 closed. Gated (jsgate.so preloaded) with a dead `fifo:`
 auth word ahead of ours, and relayed (4.4.1, `+` and plain lines, with and without -Orecurse): each peaks at most 4 and
 the vault gets its three bytes back. A dead last word that names a closed stdio (`fifo:/dev/stdout`) is no pool once
-filled: 4.4.1 runs on its own slot without spinning on /dev/null's EOF; a relative one, read after `-C`, is unsure.
+filled; so is one make reads after its `-C` (relative, `/proc/self/cwd/`): 4.4.1 never spins on /dev/null's EOF.
+Only the last word in make's order counts (GNUMAKEFLAGS, MAKEFLAGS, argv; `--` ends each), dead words ahead of it fill.
 A recipe's `echo x` with stdout closed still ends make rc 2.
 """
 
@@ -22,6 +23,7 @@ from tests.unit.test_a_make_that_mints_its_own_pool_is_fed_from_ours import gate
 pytestmark = pytest.mark.timeout(240)
 CLEAN = " --jobserver-auth=fifo:{vault}"
 DEAD = " --jobserver-auth=fifo:/nonexistent/GMfifo1 --jobserver-auth=fifo:{vault}"
+RELATIVE = " --jobserver-auth=fifo:GMfifo1 --jobserver-auth=fifo:{vault}"
 VERSIONS = ["4.2.1", "4.3", "4.4.1"]
 CLOSED = [(1,), (2,), (1, 2)]
 
@@ -68,8 +70,9 @@ def _sync_cell(tmp_path, make_dir, helper, gate, flags, close, line="+", opts=("
 
 @pytest.mark.parametrize("close", CLOSED, ids=lambda c: "fds " + "+".join(map(str, c)))
 @pytest.mark.parametrize("version", VERSIONS)
-def test_a_gated_make_past_a_dead_auth_word_keeps_its_pools_width(tmp_path, makes, helper, gate, version, close):  # noqa: F811
-    rc, peak, ran, back, err = _sync_cell(tmp_path, makes(version), helper, gate, DEAD, close)
+@pytest.mark.parametrize("dead", [DEAD, RELATIVE], ids=["absolute", "relative"])
+def test_a_gated_make_past_a_dead_auth_word_keeps_its_pools_width(tmp_path, makes, helper, gate, version, close, dead):  # noqa: F811
+    rc, peak, ran, back, err = _sync_cell(tmp_path, makes(version), helper, gate, dead, close)
     assert (rc, ran, back) == (0, 12, sorted(b"+++")) and peak <= 4, (rc, peak, ran, back, err)
 
 
@@ -123,16 +126,65 @@ def test_a_recipe_writing_to_a_closed_stdout_still_fails(tmp_path, makes, helper
     assert proc.returncode == 2, (proc.returncode, proc.stderr)
 
 
-def test_a_relative_dead_word_read_after_dash_c_is_unsure_and_not_filled(tmp_path, makes, helper, gate):  # noqa: F811
+@pytest.mark.parametrize(
+    "word,close",
+    [("/dev/stdout", (1,)), ("/dev/stderr", (2,)), ("/proc/self/fd/1", (1, 2)), ("/proc/self/cwd/x", (1, 2))],
+    ids=["stdout", "stderr", "fd 1", "cwd link"],
+)
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_dead_word_ahead_of_the_live_one_keeps_the_fill(tmp_path, makes, helper, gate, version, word, close):  # noqa: F811
+    flags = f" --jobserver-auth=fifo:{word} --jobserver-auth=fifo:{{vault}}"
+    rc, peak, ran, back, err = _sync_cell(tmp_path, makes(version), helper, gate, flags, close)
+    assert (rc, ran, back) == (0, 12, sorted(b"+++")) and peak <= 4, (rc, peak, ran, back, err)
+
+
+def _plain_and_gated(tmp_path, make_dir, helper, gate, flags, argv, close, extra=None):  # noqa: F811
+    """{route: (rc, CPU s)} of 8 x 0.2 s jobs, plain make and gated."""
     (tmp_path / "M").write_text("J := a b c d e f g h\nall: $(J)\n$(J): ; @sleep 0.2\n")
+    res = {}
+    for route, preload in (("plain", None), ("gated", gate)):
+        env = {**minted._env(make_dir, helper, preload, flags), **(extra or {})}
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        proc = subprocess.run(
+            ["make", *argv, "-f", str(tmp_path / "M")], cwd=tmp_path, env=env, capture_output=True, text=True,
+            timeout=60, preexec_fn=_closing(close),
+        )  # fmt: skip
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        res[route] = (proc.returncode, round(after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime, 2))
+    return res
+
+
+#: a last word make opens after its own chdir, or relative: the fill is undone, as plain make sees it.
+SPIN = {"cwd link, -C": (["-C", "sub"], "/proc/self/cwd/js"), "relative, -C": (["-C", "sub"], "js"),
+        "relative": ([], "js2")}  # fmt: skip
+
+
+@pytest.mark.parametrize("cell", list(SPIN))
+def test_a_last_word_make_reads_after_a_chdir_is_never_filled_into(tmp_path, makes, helper, gate, cell):  # noqa: F811
+    argv, word = SPIN[cell]
     (tmp_path / "sub").mkdir()
     os.symlink("/dev/stdout", tmp_path / "sub" / "js")
-    env = minted._env(makes("4.4.1"), helper, gate, " --jobserver-auth=fifo:js")
-    before = resource.getrusage(resource.RUSAGE_CHILDREN)
-    proc = subprocess.run(
-        ["make", "-C", "sub", "-f", "../M"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60,
-        preexec_fn=_closing((1,)),
-    )  # fmt: skip
-    after = resource.getrusage(resource.RUSAGE_CHILDREN)
-    cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
-    assert proc.returncode == 0 and cpu < 0.5, f"rc {proc.returncode}, {cpu:.2f} s CPU\n{proc.stderr}"
+    os.symlink("/dev/stdout", tmp_path / "js2")
+    res = _plain_and_gated(tmp_path, makes("4.4.1"), helper, gate, f" --jobserver-auth=fifo:{word}", argv, (1,))
+    assert res["gated"][0] == res["plain"][0] and res["gated"][1] < 0.5, res
+
+
+#: make opens the last word in its order: GNUMAKEFLAGS, MAKEFLAGS, argv; `--` ends a variable's switches.
+ORDER = {
+    "GNUMAKEFLAGS then MAKEFLAGS": (" --jobserver-auth=fifo:/dev/stdout", {"GNUMAKEFLAGS": " --jobserver-auth=fifo:/nonexistent/g"}),
+    "--": (" --jobserver-auth=fifo:/dev/stdout -- --jobserver-auth=fifo:/nonexistent/x", {}),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("cell", list(ORDER))
+def test_the_last_word_is_read_in_makes_own_order(tmp_path, makes, helper, gate, cell):  # noqa: F811
+    flags, extra = ORDER[cell]
+    res = _plain_and_gated(tmp_path, makes("4.4.1"), helper, gate, flags, [], (1,), extra)
+    assert res["gated"][0] == res["plain"][0] and res["gated"][1] < 0.5, res
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_nine_dead_words_ahead_of_the_live_one_still_fill(tmp_path, makes, helper, gate, version):  # noqa: F811
+    flags = "".join(f" --jobserver-auth=fifo:/nonexistent/GMfifo{i}" for i in range(9)) + CLEAN
+    rc, peak, ran, back, err = _sync_cell(tmp_path, makes(version), helper, gate, flags, (2,))
+    assert (rc, ran, back) == (0, 12, sorted(b"+++")) and peak <= 4, (rc, peak, ran, back, err)

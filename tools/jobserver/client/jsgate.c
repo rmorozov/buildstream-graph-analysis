@@ -57,6 +57,9 @@
 #endif
 #define FD_FLOOR 900
 #define AUTH_MAX 4096
+#ifndef SYS_openat2
+#define SYS_openat2 437
+#endif
 #define MARK "BGA_JSGATE_VAULT"
 #define ARGS_MAX (128 * 1024)
 #define TICK_MS 10 /* how often the stop wait looks for the relay's progress */
@@ -153,40 +156,27 @@ static int clean_half(const char *s, const char *end, long *v)
     return s > digits && s == end && *v <= INT_MAX && *v >= INT_MIN;
 }
 
-/* UX-2063: the `fifo:PATH` values that resolve to nothing now; each must still resolve to nothing once stdio is filled. */
-static const char *g_gone[8][2];
-static int g_ngone;
+/* UX-2063: the `fifo:` path of make's last auth word, "" when that word is a pair; 1 when it resolved to nothing. */
+static char g_last[AUTH_MAX];
+static int g_last_dead;
 
-static int fifo_path(const char *s, const char *end, char *path, size_t size)
-{
-    if ((size_t)(end - s) <= 5 || strncmp(s, "fifo:", 5) || (size_t)(end - s) >= size || memchr(s, '\\', (size_t)(end - s)))
-        return 0;
-    memcpy(path, s + 5, (size_t)(end - s - 5));
-    path[end - s - 5] = 0;
-    return 1;
-}
-
-/* One auth value: `R,W` read cleanly (the stdio fds it names into *named), or `fifo:PATH` that resolves now or is kept
- * in g_gone; anything else is unsure. */
+/* One auth value: `R,W` read cleanly (the stdio fds it names into *named), or `fifo:PATH`, noted as make's last; anything
+ * else is unsure. */
 static int clean_auth(const char *s, const char *end, int *named)
 {
-    char path[AUTH_MAX];
-    struct stat st;
     long v[2];
-    if (fifo_path(s, end, path, sizeof path)) {
-        if (stat(path, &st) == 0)
-            return 1;
-        if (path[0] != '/' || g_ngone == (int)(sizeof g_gone / sizeof *g_gone))
-            return 0; /* a relative path is read after make's -C: unsure */
-        g_gone[g_ngone][0] = s;
-        g_gone[g_ngone++][1] = end;
+    size_t n = (size_t)(end - s);
+    if (n > 5 && !strncmp(s, "fifo:", 5) && n - 5 < sizeof g_last && !memchr(s, '\\', n)) {
+        memcpy(g_last, s + 5, n - 5);
+        g_last[n - 5] = 0;
         return 1;
     }
-    const char *comma = memchr(s, ',', (size_t)(end - s));
+    const char *comma = memchr(s, ',', n);
     if (!comma || !clean_half(s, comma, &v[0]) || !clean_half(comma + 1, end, &v[1]))
         return 0;
     for (int i = 0; i < 2; i++)
         *named |= v[i] >= 0 && v[i] <= 2 ? 1 << v[i] : 0;
+    g_last[0] = 0;
     return 1;
 }
 
@@ -214,24 +204,28 @@ static int auth_turn(const char *w, const char *end, int *pending, int *named)
     return !value || clean_auth(value, end, named);
 }
 
-/* 1 when a `fifo:PATH` that resolved to nothing before the fill resolves now. */
-static int gone_now_resolves(void)
+/* 1 when make's last auth path, dead before the fill, may reach a filled fd when make opens it: relative (make may
+ * chdir first), resolving now, or its walk crossing a magic link (`/dev/stdout`, `/proc/self/cwd/x`). A walk that dies
+ * before any magic link dies the same from every cwd, filled or not. */
+static int last_may_reach(void)
 {
-    char path[AUTH_MAX];
-    struct stat st;
-    for (int i = 0; i < g_ngone; i++)
-        if (fifo_path(g_gone[i][0], g_gone[i][1], path, sizeof path) && stat(path, &st) == 0)
-            return 1;
-    return 0;
+    struct { unsigned long long flags, mode, resolve; } how = {O_PATH | O_CLOEXEC, 0, 0x02 /* RESOLVE_NO_MAGICLINKS */};
+    if (!g_last_dead)
+        return 0;
+    long fd = g_last[0] == '/' ? syscall(SYS_openat2, AT_FDCWD, g_last, &how, sizeof how) : -1;
+    if (fd >= 0)
+        r_close((int)fd);
+    return g_last[0] != '/' || fd >= 0 || (errno != ENOENT && errno != ENOTDIR);
 }
 
 /* The stdio fds the filler may take: every auth make may read (MAKEFLAGS, GNUMAKEFLAGS, argv) read cleanly and naming
  * none of them, else none at all - make's own parse is never second-guessed. Bit k: fd k is free to fill. */
 static int stdio_free(char **argv)
 {
-    static const char *const VARS[] = {"MAKEFLAGS", "GNUMAKEFLAGS"};
+    static const char *const VARS[] = {"GNUMAKEFLAGS", "MAKEFLAGS"}; /* make's order: its last word is the one it opens */
+    struct stat st;
     int named = 0, pending = 0;
-    g_ngone = 0;
+    g_last[0] = 0;
     for (int i = 0; i < 2; i++) {
         for (const char *flags = getenv(VARS[i]); flags && *flags;) {
             while (*flags == ' ' || *flags == '\t' || *flags == '\n')
@@ -239,15 +233,18 @@ static int stdio_free(char **argv)
             const char *word = flags;
             while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
                 flags++;
+            if (flags - word == 2 && word[0] == '-' && word[1] == '-')
+                break;
             if (word < flags && !auth_turn(word, flags, &pending, &named))
                 return 0;
         }
         if (pending)
             return 0;
     }
-    for (int i = 1; argv && argv[i]; i++)
+    for (int i = 1; argv && argv[i] && strcmp(argv[i], "--"); i++)
         if (!auth_turn(argv[i], argv[i] + strlen(argv[i]), &pending, &named))
             return 0;
+    g_last_dead = g_last[0] && stat(g_last, &st) != 0;
     return pending ? 0 : 7 & ~named;
 }
 
@@ -636,7 +633,7 @@ static void jsgate_body(int argc, char **argv)
                 r_close(null);
             }
         }
-    if (free_fds && gone_now_resolves()) /* a dead path that names a filled fd (`/dev/stdout`): back to closed */
+    if (free_fds && last_may_reach()) /* make would open a filled fd (`/dev/stdout`): back to closed */
         for (int k = 0; k < 3; k++)
             if (free_fds >> k & 1)
                 r_close(k);

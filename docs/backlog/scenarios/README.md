@@ -238,6 +238,9 @@ task file, which is the only place it ever lived twice.
 | UX-2277 | [the lab's per-tool cost table reads process accounting](UX-2277-the-labs-per-tool-cost-table-reads-process-accounting.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2278 | [recc remote execution runs on a second virtual pool the jobserver does not govern](UX-2278-recc-remote-execution-runs-on-a-second-virtual-pool-the-jobserver-does-not-govern.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2279 | [a modelled step declares its peak rss so memory-bound topologies reach the MemoryGate](UX-2279-a-modelled-step-declares-its-peak-rss-so-memory-bound-topologies-reach-the-memorygate.md) | capture | Low | R4, R5 | 🔴 Not Started |
+| UX-2280 | [the graph-only replay is checked against a lab run of the same graph and durations](UX-2280-the-graph-only-replay-is-checked-against-a-lab-run-of-the-same-graph-and-durations.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2281 | [the topology generator takes its graph and durations from a real capture](UX-2281-the-topology-generator-takes-its-graph-and-durations-from-a-real-capture.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2282 | [blast radius is checked against what real bst rebuilds after one touched element](UX-2282-blast-radius-is-checked-against-what-real-bst-rebuilds-after-one-touched-element.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

@@ -241,6 +241,9 @@ task file, which is the only place it ever lived twice.
 | UX-2280 | [the graph-only replay is checked against a lab run of the same graph and durations](UX-2280-the-graph-only-replay-is-checked-against-a-lab-run-of-the-same-graph-and-durations.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2281 | [the topology generator takes its graph and durations from a real capture](UX-2281-the-topology-generator-takes-its-graph-and-durations-from-a-real-capture.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2282 | [blast radius is checked against what real bst rebuilds after one touched element](UX-2282-blast-radius-is-checked-against-what-real-bst-rebuilds-after-one-touched-element.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2283 | [the hook splits each process's wall into CPU, run-queue wait and blocked time](UX-2283-the-hook-splits-each-processs-wall-into-cpu-run-queue-wait-and-blocked-time.md) | capture | High | R4, R5 | 🔴 Not Started |
+| UX-2284 | [a contention curve per tool class and host class is fitted from real captures at different widths](UX-2284-a-contention-curve-per-tool-class-and-host-class-is-fitted-from-real-captures-at-different-widths.md) | capture | High | R4, R5 | 🔴 Not Started |
+| UX-2285 | [the payload charges seconds through a measured contention curve, inside its observed range only](UX-2285-the-payload-charges-seconds-through-a-measured-contention-curve-inside-its-observed-range-only.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

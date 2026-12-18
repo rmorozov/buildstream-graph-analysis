@@ -223,6 +223,9 @@ task file, which is the only place it ever lived twice.
 | UX-2226 | [a retried failed build loads a stale hook from its cached buildtree](UX-2226-a-retried-failed-build-loads-a-stale-hook-from-its-cached-buildtree.md) | capture | High | R4 | 🔴 Not Started |
 | UX-2230 | [a jobserver capture's plane2.json is refused by the export policy](UX-2230-a-jobserver-capture-s-plane2-json-is-refused-by-the-export-policy.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2231 | [a refused patched snapshot leaves a run directory naming the version it disproved](UX-2231-a-refused-patched-snapshot-leaves-a-run-directory-naming-the-version-it-disproved.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2232 | [a SIGINT before bst's exec crashes the keeper without D](UX-2232-a-sigint-before-bsts-exec-crashes-the-keeper-without-d.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-2233 | [a privileged launch binary clears the keeper's death signal](UX-2233-a-privileged-launch-binary-clears-the-keepers-death-signal.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2234 | [a signal the keeper does not forward kills it without D](UX-2234-a-signal-the-keeper-does-not-forward-kills-it-without-d.md) | capture | Low | R5 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

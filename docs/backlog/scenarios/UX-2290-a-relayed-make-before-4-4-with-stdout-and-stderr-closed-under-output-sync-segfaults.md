@@ -37,5 +37,5 @@ A relayed make 4.2.1 or 4.3 with fds 1 and 2 closed under `-O` ends as `make -jN
 
 ## Acceptance Test
 
-`test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py`'s relayed cells for 4.2.1 and 4.3 with fds 1+2 closed
-(excluded there as `RELAYED`'s gap) end rc 0, peak at most 4, the vault its seed.
+`test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py`'s relayed cells (4.4.1 only there) widened to 4.2.1 and
+4.3 with fds 1+2 closed under -Orecurse end rc 0, peak at most 4, the vault its seed.

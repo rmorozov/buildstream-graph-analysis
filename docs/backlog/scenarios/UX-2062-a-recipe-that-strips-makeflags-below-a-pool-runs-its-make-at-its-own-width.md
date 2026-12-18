@@ -75,8 +75,8 @@ Breaker design pass 2 (round 219, base 3ed646bee; breakE/NOTES2.txt):
 
 ## Outcome (round 228, 2026-12-18) — 🟢 Done
 
-**Premise:** held, narrowed. Container, 4 cores, Python 3.13, gcc 13.3, the staged 4.2.1, 4.3 and 4.4.1 shims; base `3f39e7b10` (main after
-#349). Route: report-only (D2, Ruslan's answer pending; the recommended and
+**Premise:** held, narrowed. Container, 4 cores, Python 3.13, gcc 13.3, the staged 4.2.1, 4.3 and 4.4.1 shims; base `3f39e7b10` (main after PR
+349). Route: report-only (D2, Ruslan's answer pending; the recommended and
 reversible default). A recipe that strips MAKEFLAGS has opted out; bga names the make and never caps it.
 
 ### The gap, measured

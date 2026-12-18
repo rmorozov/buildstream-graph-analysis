@@ -96,8 +96,8 @@ Breaker design pass 2 (base 3ed646bee, breakE/p2/fix4; breakE/NOTES2.txt), with 
 
 ## Outcome (round 228, 2026-12-18) — 🟢 Done
 
-**Premise:** held. Container, 4 cores, Python 3.13, gcc 13.3, the staged 4.2.1, 4.3 and 4.4.1 shims; base `3f39e7b10` (main after
-#349). Route: report-only, the Decision's recommended answer and Ruslan's 12-13 card
+**Premise:** held. Container, 4 cores, Python 3.13, gcc 13.3, the staged 4.2.1, 4.3 and 4.4.1 shims; base `3f39e7b10` (main after PR
+349). Route: report-only, the Decision's recommended answer and Ruslan's 12-13 card
 (below an unreachable pool an explicit -jN is kept and reported, never capped).
 
 ### The gap, measured

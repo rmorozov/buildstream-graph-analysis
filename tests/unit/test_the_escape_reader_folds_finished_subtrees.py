@@ -75,9 +75,9 @@ def _minters(procs, subpools=None):
     """UX-2062: frozen's minters plus a make with no auth word under the root's that sets its own width."""
     minted = _FROZEN_MINTERS(procs, subpools)
     for proc in procs:
-        if proc["root"]["word"] is not None and proc["word"] is None and id(proc) not in minted:
-            if frozen.is_make(proc["cmd"], proc["framing"]) and frozen.width(proc["cmd"], proc["framing"]):
-                minted[id(proc)] = (proc, frozen.OWN_POOL)
+        unauthed = proc["root"]["word"] is not None and proc["word"] is None and id(proc) not in minted
+        if unauthed and frozen.is_make(proc["cmd"], proc["framing"]) and frozen.width(proc["cmd"], proc["framing"]):
+            minted[id(proc)] = (proc, frozen.OWN_POOL)
     return minted
 
 

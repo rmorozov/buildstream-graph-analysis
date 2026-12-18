@@ -43,8 +43,8 @@ a recipe `echo x` with stdout closed ends rc 2 as with plain make.
 
 ## Outcome (round 228, 2026-12-18) — 🟢 Done
 
-**Premise:** held. Container, 4 cores, Python 3.13, gcc 13.3, the staged 4.2.1, 4.3 and 4.4.1 shims; base `3f39e7b10` (main after
-#349).
+**Premise:** held. Container, 4 cores, Python 3.13, gcc 13.3, the staged 4.2.1, 4.3 and 4.4.1 shims; base `3f39e7b10` (main after PR
+349).
 
 ### The gap, measured
 

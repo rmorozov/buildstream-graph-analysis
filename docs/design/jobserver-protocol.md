@@ -339,3 +339,18 @@ and the rest, and `pool: null`.
 
 A later writer inherits an earlier writer's `unknown`: once one actor may
 still move tokens, every later `final` row is unknown.
+
+## A modelled capture (UX-2273)
+
+`bga capture run --model-manifest PATH` (hidden; no environment variable enables it) swaps the controller's
+sensors for the files of a virtual-core meter, at the two seams `controller.py` already has: `bind_cpu_sampler`
+(busy cores, extrapolated to the read instant, `None` past 0.5 s) and `psi_paths` (CPU and memory pressure,
+`meminfo`, the cgroup files). `tools/vcpu/readers.py` names every other core-count reader and what the model does
+about it; `BST_TRACE_LTO_CAP` is typed N. The control socket must answer `ok <id> <nonce>` in 5 s before the pool opens.
+
+Every file it leaves says modelled: the output must end `.modelled.json` (each derived file inherits the name), the
+output and the resource profile are wrapped as `{"schema": "bga-modelled-capture/1", "modelled", "capture"}`,
+and `--run-dir`, `--json`, `--plan` and `BGA_ADMISSION=1` exit 2. The bind's `jobserver_ledger.jsonl` is copied in
+every pool mode, with the vault's `FIONREAD` at the pool's close in the stamp (`vault_close`).
+`--model-no-hook` drops only the hook from `LD_PRELOAD` and is refused unless `--jobserver-pool fixed`: without the
+hook's END lines the memory gate holds a controlled pool at its seed.

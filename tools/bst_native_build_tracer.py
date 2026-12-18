@@ -136,6 +136,7 @@ from .jobserver import (
     iter_jsonl_rows,
     jobserver_auth_style,
     kind_job_env,
+    load_model_sensors,
     opening_seed,
     opening_share,
     parse_cached_build_seconds,
@@ -204,6 +205,14 @@ _JSGATE_C = native_prebuilt.source_path("jsgate.c")
 
 class TraceError(RuntimeError):
     pass
+
+
+_MODELLED_MARK = ".modelled."  # tools.vcpu.wrap.MARK, which is not imported without the flag
+_MODELLED_OUTPUTS = ("output", "raw_log", "wrapped_log", "invocation_log", "cpu_samples", "argv_log", "host_samples")
+
+
+class ModelRefusal(TraceError):
+    """UX-2273: a modelled capture refused before its pool opens; `main` exits 2."""
 
 
 def c_compiler(purpose: str) -> list:
@@ -3148,6 +3157,7 @@ def run_traced_build(
     element_notparallel: Optional[dict] = None,
     broker_status_path: Optional[str] = None,
     admission_status_path: Optional[str] = None,
+    model=None,
 ) -> int:
     """Run cmd (a real `bst` invocation) with the bwrap shim + LD_PRELOAD
     hook active, writing raw START/END lines to raw_log_path. Returns
@@ -3208,6 +3218,8 @@ def run_traced_build(
     `Broker` thread redistributes the global pool into them by ascending
     slack - the shim binds a sandbox its own proxy when one exists.
     """
+    if model is not None:
+        jobserver_capacity = jobserver_capacity or model.cores  # UX-2273: the meter's N is the pool's width
     # UX-161: before the build, because after it the same fact is only
     # one of three guesses about a zero-invocation capture.
     stale_casd = detect_stale_casd()
@@ -3294,6 +3306,8 @@ def run_traced_build(
         env["BST_TRACE_BIND_DST"] = "/tmp/.bst-native-trace"
         neutral = prebuilt_hook is not None  # UX-2018: only a neutral stamp is ever found
         env["BST_TRACE_PRELOAD_SO"] = native_prebuilt.preload("/tmp/.bst-native-trace/hook.so", neutral)
+        if model is not None and model.no_hook:  # UX-2273: the hook leaves, the gate and libdl stay
+            env["BST_TRACE_PRELOAD_SO"] = " " + env["BST_TRACE_PRELOAD_SO"].partition(" ")[2]
         env["BST_TRACE_LOG_DST"] = "/tmp/.bst-native-trace/trace.log"
         if spine_policy:
             # The path *inside* the sandbox, where the bind lands - the
@@ -3422,7 +3436,7 @@ def run_traced_build(
             # UX-880: `--lto-cap`'s own translation (`bga/cli.py`) or a
             # by-hand env var, carried the same way - the GCC-driver
             # shim falls back to `nproc` on its own when this is unset.
-            lto_cap = os.environ.get("BST_TRACE_LTO_CAP")
+            lto_cap = model.env["BST_TRACE_LTO_CAP"] if model is not None else os.environ.get("BST_TRACE_LTO_CAP")
             if lto_cap:
                 env["BST_TRACE_LTO_CAP"] = lto_cap
             else:
@@ -3533,6 +3547,7 @@ def run_traced_build(
                 controller_paths={
                     "seed": jobserver_seed,
                     "cpu_budget": None if jobserver_capacity else cpu_budget,  # UX-1936/1937: re-read on a move
+                    **(model.psi_paths if model else {}),  # UX-2273: the meter's pressure and memory files
                     "gate": os.path.join(bind_dir, "jobserver_memory_gate"),  # UX-1543: what an adaptive relay reads
                     "gate_rss": {
                         "trace_log": os.path.join(bind_dir, "trace.log"),
@@ -3624,6 +3639,7 @@ def run_traced_build(
                         shutil.copytree(
                             captured_stderr, target, symlinks=True, copy_function=_copy_regular, dirs_exist_ok=True
                         )
+                        _mark_modelled(target, model)
             if invocation_log_path is not None:
                 with _naming(invocation_log_path):
                     _copy_invocation_log(bind_dir, captured_invocations, invocation_log_path)
@@ -3650,7 +3666,9 @@ def run_traced_build(
             if cpu_samples_path
             else contextlib.nullcontext()
         )
+        sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
         try:
+            sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
                 for name, value in pool.env().items():
                     if value is None:
@@ -3699,6 +3717,8 @@ def run_traced_build(
                         except BaseException as raised:  # UX-1537: the status and the copy land first, then this
                             halted = raised
                             interrupted = interrupted or isinstance(raised, KeyboardInterrupt)
+                        if model is not None:
+                            model.note_close(jobserver_fifo)  # UX-2273: the vault's FIONREAD at the Pool's close
                         try:
                             try:
                                 copy_out(interrupts)
@@ -3741,6 +3761,8 @@ def run_traced_build(
                 raise
             # UX-1526: a teardown that fails after an interrupt is its cause, never its replacement
             raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from error
+        finally:
+            sensors.close()
         if interrupted:
             raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault)
         if refused[0]:
@@ -4822,6 +4844,145 @@ def _cgroup_cpu_quotas(cgroup_root: str, self_cgroup: str) -> list[int]:
     """Each quota on this process's cgroup path, leaf to the visible root (v2 `cpu.max`, v1 `cfs_*`)."""
     quotas = (_read_quota(directory, files) for directory, files, _ in _cgroup_cpu_dirs(cgroup_root, self_cgroup))
     return [q for q in quotas if q is not None]
+
+
+def _model_begin(args):
+    """UX-2273: `(ModelRun, None)` for a modelled capture, `(None, reason)` when refused, `(None, None)` without the flag."""
+    if not (args.model_manifest or args.model_no_hook):
+        for dest in _MODELLED_OUTPUTS:  # outputs only: an input or a directory may carry any name
+            name = getattr(args, dest, None)
+            if isinstance(name, str) and _MODELLED_MARK in os.path.basename(name):
+                return (
+                    None,
+                    f"{name!r} (--{dest.replace('_', '-')}) carries {_MODELLED_MARK!r}, a name only a modelled capture writes (--model-manifest)",
+                )
+        return None, None
+    sensors = load_model_sensors()
+    if not args.model_manifest:
+        return None, "--model-no-hook needs --model-manifest"
+    facts = {
+        "output": args.output,
+        "raw_log": args.raw_log,
+        "wrapped_log": args.wrapped_log,
+        "invocation_log": args.invocation_log,
+        "cpu_samples": getattr(args, "cpu_samples", None),
+        "argv_log": args.argv_log,
+        "host_samples": getattr(args, "host_samples", None),
+        "run_dir": args.run_dir,
+        "json": args.json,
+        "plan": args.plan,
+        "admission": admission_enabled(),
+        "no_hook": args.model_no_hook,
+        "pool": args.jobserver_pool,
+        "jobserver": args.jobserver,
+    }
+    try:
+        refused = sensors.refusal(facts)
+        if refused:
+            return None, refused
+        from .vcpu import readers
+
+        model = sensors.replaced(sensors.load_manifest(args.model_manifest), readers.SITES)
+    except sensors.ModelRefused as refusal:
+        return None, str(refusal)
+    if args.jobserver_capacity is not None and args.jobserver_capacity != model.cores:
+        return (
+            None,
+            f"--jobserver-capacity {args.jobserver_capacity} is not the manifest's N ({model.cores}): the pool is N wide",
+        )
+    args.jobserver_capacity = model.cores  # the report names the pool's width, which is N
+    model.no_hook = bool(args.model_no_hook)
+    model.stamp["pool"] = args.jobserver_pool
+    return model, None
+
+
+def _on_model_signal(signum, _frame):
+    """UX-2273: HUP and QUIT unwind a modelled capture like Ctrl-C, so its listener is dropped."""
+    global _INTERRUPT_SIGNAL
+    _INTERRUPT_SIGNAL = _signal.Signals(signum).name
+    raise KeyboardInterrupt
+
+
+def _model_signals():
+    """Install `_on_model_signal` for HUP and QUIT unless inherited ignored; the handlers they replace."""
+    if threading.current_thread() is not threading.main_thread():
+        return {}
+    return {
+        number: _signal.signal(number, _on_model_signal)
+        for number in (_signal.SIGHUP, _signal.SIGQUIT)
+        if _signal.getsignal(number) is not _signal.SIG_IGN
+    }
+
+
+@contextlib.contextmanager
+def _model_sensors(model, bind_dir):
+    """UX-2273: before the pool opens, verify the meter and bind its sampler; the host's reader returns after."""
+    if model is None:
+        yield
+        return
+    sensors = load_model_sensors()
+    listener = None
+    previous = _model_signals()
+    try:
+        try:
+            listener = sensors.verify(model.manifest, bind_dir)
+        except sensors.ModelRefused as refusal:
+            raise ModelRefusal(str(refusal)) from refusal
+        bind_cpu_sampler(model.sampler)
+        yield
+    finally:
+        try:
+            bind_cpu_sampler(read_cpu_sample)
+            if listener is not None:
+                with teardown_signals():  # a second Ctrl-C waits for the drop
+                    sensors.drop(model.manifest, listener)  # the meter's listener and its fd go with the capture
+        finally:
+            for number, handler in previous.items():
+                _signal.signal(number, handler)
+
+
+def _mark_modelled(root, model):
+    """UX-2273: under a model every file and link under `root` carries `.modelled.`, as every other modelled file does."""
+    if model is None:
+        return
+    for here, dirs, files in os.walk(root):
+        for name in files + [d for d in dirs if os.path.islink(os.path.join(here, d))]:
+            if _MODELLED_MARK not in name:
+                stem, ext = os.path.splitext(name)
+                os.replace(os.path.join(here, name), os.path.join(here, f"{stem}.modelled{ext or '.out'}"))
+
+
+def _opening_share(model):
+    """UX-2273: `opening_share()` on the meter's meminfo and cgroup files under the model."""
+    if model is None:
+        return opening_share()
+    return opening_share(model.psi_paths["meminfo"], model.psi_paths["cgroup_root"], model.psi_paths["self_cgroup"])
+
+
+def _dump_report(path, report, model):
+    """UX-2273: the report as it always was, or wrapped as a modelled capture."""
+    if model is not None:
+        from .vcpu import wrap
+
+        return wrap.write(path, report, model.final_stamp())
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+
+
+def _dump_resource(output, report, model):
+    """UX-296: the two capacity scalars beside the report; under the model a `.modelled.` sibling, wrapped."""
+    from bga.run_store import RESOURCE_NAME, write_resource_profile
+
+    if model is None:
+        return write_resource_profile(os.path.join(os.path.dirname(os.path.abspath(output)), RESOURCE_NAME), report)
+    from bga.correlate import resource_profile
+
+    from .vcpu import wrap
+
+    profile = resource_profile(report or {})
+    if profile:
+        wrap.write(f"{output}.{RESOURCE_NAME}", profile, model.final_stamp())
+    return profile
 
 
 def cpu_budget(
@@ -11628,6 +11789,8 @@ def sandbox_stderr_path(diagnostics: str, row: dict) -> Optional[str]:
     beside = os.path.join(diagnostics + ".stderr", f"{row.get('pid')}.stderr")
     if os.path.exists(beside):
         return beside
+    if os.path.exists(beside := beside.removesuffix(".stderr") + ".modelled.stderr"):  # UX-2273's name
+        return beside
     recorded = row.get("stderr_path")
     return recorded if recorded and os.path.exists(recorded) else None
 
@@ -12149,6 +12312,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         default="pin",
         help=argparse.SUPPRESS,  # UX-1652: help is at its cap; docs/guides/cli.md has it
     )
+    run_parser.add_argument("--model-manifest", metavar="PATH", default=None, help=argparse.SUPPRESS)  # UX-2273
+    run_parser.add_argument("--model-no-hook", action="store_true", help=argparse.SUPPRESS)  # UX-2273
     run_parser.add_argument(
         "--jobserver-capacity",
         type=int,
@@ -12275,6 +12440,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                 "options must come before the positional arguments, e.g. "
                 "`run --wrapped-log PATH PROJECT_DIR OUTPUT -- bst build target.bst`"
             )
+        model, model_refusal = _model_begin(args)
+        if model_refusal:
+            print(f"Error: {model_refusal}", file=sys.stderr)
+            return 2
         patch_refusal = bst_patch_refusal(args.bst_patch, args.jobserver, args.jobserver_pool, args.plan, cmd)
         if args.bst_patch and patch_refusal is None:
             try:
@@ -12295,8 +12464,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         # user sends on.
         diagnostics_path = f"{args.output}.diagnostics.jsonl" if (args.diagnose or args.no_inject) else None
         # UX-845: beside the report, only when the dynamic pool ran.
+        # UX-2273: under the model the bind's ledger is kept in every pool mode (`fixed` writes one too).
         jobserver_ledger_path = (
-            f"{args.output}.jobserver_ledger.jsonl" if (args.jobserver and args.jobserver_pool == "dynamic") else None
+            f"{args.output}.jobserver_ledger.jsonl"
+            if (args.jobserver and (args.jobserver_pool == "dynamic" or model))
+            else None
         )
         jobserver_status_path = (
             f"{args.output}.jobserver_status.json" if (args.jobserver and args.jobserver_pool == "dynamic") else None
@@ -12351,7 +12523,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # UX-2211: the patched pool is the builders' too, so it opens by the ceiling, not one element's max-jobs.
         seed_width = args.jobserver if args.bst_patch else project_max_jobs
         uncapped_seed = opening_seed(jobserver_seed, seed_width, *seed_args)
-        capped_jobs = capped_width(seed_width, opening_share())
+        capped_jobs = capped_width(seed_width, _opening_share(model))
         jobserver_seed = opening_seed(jobserver_seed, capped_jobs, *seed_args)
         jobserver_seed_bound = None
         if jobserver_mode == "auto" and args.jobserver:
@@ -12420,6 +12592,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 element_notparallel=element_notparallel,
                 broker_status_path=broker_status_path,
                 admission_status_path=admission_status_path,
+                model=model,
             )
         except CaptureInterrupted as stop:
             if stop.raw_log_refused:
@@ -12455,6 +12628,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 file=sys.stderr,
             )
             return _interrupt_status()
+        except ModelRefusal as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
         except TraceError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 1
@@ -12571,18 +12747,13 @@ def main(argv: Optional[list[str]] = None) -> int:
                 report["project_max_jobs"] = project_max_jobs
                 report["jobserver_seed_bound"] = jobserver_seed_bound
                 report_escapes(report, args.jobserver, raw_log_path, jobserver_ledger_path, jsgate_state_path)
-                with open(args.output, "w", encoding="utf-8") as f:
-                    json.dump(report, f, indent=2)
+                _dump_report(args.output, report, model)
                 # UX-296: and the two capacity scalars the store's aggregate
                 # needs, beside it. Written here because here is the one
                 # moment the report is already in memory - every reader that
                 # wanted them used to parse the whole document again, once
                 # per snapshot, on every page load.
-                from bga.run_store import RESOURCE_NAME, write_resource_profile
-
-                write_resource_profile(
-                    os.path.join(os.path.dirname(os.path.abspath(args.output)), RESOURCE_NAME), report
-                )
+                _dump_resource(args.output, report, model)
             if args.run_dir:
                 # Best-effort, and after the report is on disk: a build that
                 # failed early produces a log with no `Targets:` line, and
@@ -12623,11 +12794,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                         from bga.plane2 import apply_resolved_widths, resolved_widths
 
                         if apply_resolved_widths(report, resolved_widths(os.path.join(args.run_dir, "graph.json"))):
-                            with open(args.output, "w") as f:
-                                json.dump(report, f, indent=2)
+                            _dump_report(args.output, report, model)
             if args.json:
                 print(json.dumps(report, indent=2))
             else:
+                if model is not None:
+                    from .vcpu import wrap
+
+                    print(wrap.banner(model.stamp))
                 print(_format_text(report))
                 print(f"\nWrapped command exit code: {returncode}")
             # `UX-405`: after the report, on stderr, so it survives a
@@ -12649,6 +12823,13 @@ def main(argv: Optional[list[str]] = None) -> int:
                     file=sys.stderr,
                 )
             return returncode
+        except EmptyTraceError as empty:
+            if model is None:
+                raise
+            print(
+                f"Error: a modelled capture left no START/END lines, so no report was written: {empty}", file=sys.stderr
+            )
+            return 1
         except KeyboardInterrupt:
             print(
                 format_post_build_interrupt(

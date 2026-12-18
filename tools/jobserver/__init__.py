@@ -59,6 +59,13 @@ def bind_cpu_sampler(reader) -> None:
     _controller.cpu_sampler = reader
 
 
+def load_model_sensors():
+    """UX-2273: `model_sensors`, imported only when `--model-manifest` asks; never at package import."""
+    import importlib
+
+    return importlib.import_module(f"{__name__}.model_sensors")
+
+
 def bind_pid_to_element_reader(reader) -> None:
     """UX-901: `Broker`'s live refresh reads the raw log's pid map
     through the tracer's own reader - same reach-back as
@@ -93,6 +100,7 @@ __all__ = [
     "iter_jsonl_rows",
     "jobserver_auth_style",
     "kind_job_env",
+    "load_model_sensors",
     "open_jobserver",
     "opening_seed",
     "opening_share",

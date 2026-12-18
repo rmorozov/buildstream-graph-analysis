@@ -228,6 +228,7 @@ task file, which is the only place it ever lived twice.
 | UX-2222 | [the ledger never joins a bst-scheduler row to an element by pid](UX-2222-the-ledger-never-joins-a-scheduler-row-to-an-element.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2223 | [a patched capture says so in its run context](UX-2223-a-patched-capture-says-so-in-its-run-context.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2226 | [a retried failed build loads a stale hook from its cached buildtree](UX-2226-a-retried-failed-build-loads-a-stale-hook-from-its-cached-buildtree.md) | capture | High | R4 | 🔴 Not Started |
+| UX-2290 | [a relayed make before 4.4 with stdout and stderr closed, under output sync, segfaults](UX-2290-a-relayed-make-before-4-4-with-stdout-and-stderr-closed-under-output-sync-segfaults.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

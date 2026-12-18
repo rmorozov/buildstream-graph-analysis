@@ -1,6 +1,6 @@
 # UX-2217: the patch lane has a guide section and a protocol actor
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2213, UX-2214 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2213, UX-2214 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -29,3 +29,23 @@ The upstream proposal (`UX-2219`).
 
 `make lint` and `tests/unit/test_the_protocol_names_every_row_kind.py` pass with the new rows; mutation: drop a row
 kind from the table and the guard reds (container).
+
+## Decision
+
+```text
+Route:     prose, after UX-2223 and UX-2220: the guide's "how to tell it ran" reads run-context `jobserver.bst_patch`
+           and the capture-context line, replacing the UX-2223 caveat, gains one "when to use" sentence and rewrites
+           the UX-2220 caveat to what it shipped; cli.md's --bst-patch bullet names the key; the protocol's
+           patched-scheduler row (dead bst), PoolController row and invariant paragraph ("two exceptions, both
+           deferred") take UX-2220's refund rule, plus an actor and a row-kind row for whatever UX-2220 adds
+Rejected:  a sandbox actor row - the patch hooks BuildQueue alone, no sandbox writes a row or moves a token; a guide
+           guard - the keys are UX-2223's guard's; the scheduler's kinds are already in the protocol guard's WRITERS
+Files:     docs/guides/jobserver.md, docs/guides/cli.md, docs/design/jobserver-protocol.md
+Size:      ~30 lines of prose, no code
+Guard:     test_the_protocol_names_every_row_kind.py - every kind and action UX-2220 adds is a protocol row; if
+           UX-2220 writes a row from the tracer, that file joins WRITERS (UX-2220's track, not this one)
+Mutation:  delete UX-2220's new row kind from the table (if it adds none, the `release` row) -> red
+Class:     product
+Invariant: none; Proof: none - prose; the invariant paragraph it rewrites is UX-2220's
+Split:     last, one track: after UX-2199 (jobserver.md), UX-2223 (key names), UX-2220 (the refund rule)
+```

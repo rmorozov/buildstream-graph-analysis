@@ -1,6 +1,6 @@
 # UX-2199: the patched-run recipe omits the project and output, and its refusal blames the wrapper
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 11, findings 1, 2 and 10 (2026-12-16) | **Serves:** R2, R3 | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 11, findings 1, 2 and 10 (2026-12-16) | **Serves:** R2, R3 | **Topic:** docs | **Area:** unassigned | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write (`test_the_patched_run_recipe_runs_as_printed.py`)
 
@@ -28,3 +28,26 @@ The launcher's own refusals, which `UX-2212` guards.
 ## Acceptance Test
 
 Both steps parse as printed, and `--bst-patch` with no positionals names them (container).
+
+## Decision
+
+```text
+Route:     the tracer's `run` branch, before `bst_patch_refusal`: a PROJECT_DIR or OUTPUT that `is_bst_command` reads
+           as bst and is not a directory means the positionals are missing - `parser.error` names which and prints
+           `PROJECT_DIR OUTPUT -- bst ...`; the guide's two steps carry `PROJECT_DIR OUTPUT`, the protocol row a link
+           to `../design/jobserver-protocol.md#actors`
+Rejected:  bga/cli.py's pre-pass - cannot tell an option's value from a positional; `bst_patch_refusal`
+           alone - step 1 has no --bst-patch
+Files:     tools/bst_native_build_tracer.py, docs/guides/jobserver.md,
+           tests/unit/test_the_patched_run_recipe_runs_as_printed.py
+Size:      ~50 (8 code, 4 guide, 40 test)
+Guard:     test_the_patched_run_recipe_runs_as_printed.py - each `bga capture run` line of "Trying it on your own
+           project", read from the guide and parsed by the tracer's own parser, has both positionals before `--` and
+           bst at cmd[0]; `--bst-patch jobserver -- /venv/bin/bst build t.bst` and `P -- bst build t.bst` exit 2
+           naming the missing positionals, never "needs `bst` itself"
+Mutation:  delete the check -> "needs `bst` itself" returns; drop `PROJECT_DIR OUTPUT` from step 2 -> the parse reds
+Class:     product
+Invariant: none
+Proof:     none - parsed argv and one stat, before any pool, pid or pipe exists
+Split:     track A with UX-2200 (the tracer's refusals); parallel with UX-2222, UX-2201; before UX-2223, UX-2217
+```

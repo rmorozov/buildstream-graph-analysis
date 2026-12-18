@@ -14,6 +14,8 @@ one acquire and one release, plus `jobserver_seed_bound`, `project_max_jobs`, `b
 `jobserver_holds`, `jobserver_waits`, `jobserver_shares`, `jobserver_tokens_by_element`, ...) and the four beside them.
 Most are nested maps and series, so this is the policy of a whole block, not three scalars.
 
+`bga/disclosure.py` sets `POLICIES["plane2/v4"] = POLICIES["plane2/v3"]`, the same object: a fix to one changes both.
+
 ## Decomposition
 
 surfaces: `bga/disclosure.py`'s `plane2/v4` policy

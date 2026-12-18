@@ -503,18 +503,17 @@ class TestTheTracerRefusesWhatThePatchCannotServe:
 
     def test_each_of_the_five_names_its_flag(self, refusal, monkeypatch):
         monkeypatch.delenv("BGA_ADMISSION", raising=False)
-        assert refusal("jobserver", None, "dynamic", None, self.BST).count("\n") == 0
-        assert "--jobserver auto|N" in refusal("jobserver", None, "dynamic", None, self.BST)
-        assert "--jobserver-pool fixed" in refusal("jobserver", 4, "fixed", None, self.BST)
-        assert "needs `bst` itself" in refusal("jobserver", 4, "dynamic", None, ["make"])
-        assert "--plan" in refusal("jobserver", 4, "dynamic", "p.json", self.BST)
+        assert refusal(None, "dynamic", None, self.BST).count("\n") == 0
+        assert "--jobserver auto|N" in refusal(None, "dynamic", None, self.BST)
+        assert "--jobserver-pool fixed" in refusal(4, "fixed", None, self.BST)
+        assert "needs `bst` itself" in refusal(4, "dynamic", None, ["make"])
+        assert "--plan" in refusal(4, "dynamic", "p.json", self.BST)
         monkeypatch.setenv("BGA_ADMISSION", "1")
-        assert "BGA_ADMISSION=1" in refusal("jobserver", 4, "dynamic", None, self.BST)
+        assert "BGA_ADMISSION=1" in refusal(4, "dynamic", None, self.BST)
 
     def test_a_servable_capture_and_an_absent_switch_pass(self, refusal, monkeypatch):
         monkeypatch.delenv("BGA_ADMISSION", raising=False)
-        assert refusal("jobserver", 4, "dynamic", None, self.BST) is None
-        assert refusal(None, None, "fixed", "p.json", ["make"]) is None
+        assert refusal(4, "dynamic", None, self.BST) is None
 
     def test_capture_run_refuses_a_bst_that_is_not_pip_s_before_anything_is_captured(
         self, tmp_path, monkeypatch, capsys

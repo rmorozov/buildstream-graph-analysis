@@ -127,6 +127,7 @@ from .jobserver import (
     admission_wait_by_element,
     bind_cpu_sampler,
     bind_pid_to_element_reader,
+    bst_patch_describe,
     bst_patch_preflight,
     cached_log_ranking,
     capped_width,
@@ -2315,17 +2316,16 @@ def missing_positionals(project_dir, output, cmd) -> Optional[str]:
     return f"{missing} missing: `{took}` was read as {role}; write `run PROJECT_DIR OUTPUT -- bst ...`"
 
 
-def bst_patch_refusal(switch, jobserver, pool, plan, cmd) -> Optional[str]:
+def bst_patch_refusal(jobserver, pool, plan, cmd, cwd=None) -> Optional[str]:
     """UX-2212: the line refusing `--bst-patch jobserver` for a capture it cannot serve, else `None`."""
-    if not switch:
-        return None
     why = None
     if not jobserver:
         why = "needs --jobserver auto|N, which is off"
     elif pool == "fixed":
         why = "needs the dynamic pool: --jobserver-pool fixed has no audit to bring a dead bst's tokens home"
     elif not is_bst_command(cmd):
-        why = "needs `bst` itself after --, not a wrapper command"
+        what = bst_patch_describe(cmd[0], os.environ, cwd)
+        why = f"needs `bst` itself after --, not a wrapper command ({what}); name the venv's bin/bst after --"
     elif plan:
         why = "does not run with --plan: its Broker moves the vault into proxies every 0.1 s"
     elif admission_enabled():
@@ -12291,12 +12291,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         missing = missing_positionals(args.project_dir, args.output, cmd)
         if missing:
             parser.error(missing)
-        patch_refusal = bst_patch_refusal(args.bst_patch, args.jobserver, args.jobserver_pool, args.plan, cmd)
-        if args.bst_patch and patch_refusal is None:
-            try:
-                cmd = Launched(cmd, bst_patch_preflight(cmd, dict(os.environ), args.project_dir))
-            except BstPatchRefused as refused:
-                patch_refusal = str(refused)
+        patch_refusal = None
+        if args.bst_patch:
+            patch_refusal = bst_patch_refusal(args.jobserver, args.jobserver_pool, args.plan, cmd, args.project_dir)
+            if patch_refusal is None:
+                try:
+                    cmd = Launched(cmd, bst_patch_preflight(cmd, dict(os.environ), args.project_dir))
+                except BstPatchRefused as refused:
+                    patch_refusal = str(refused)
         if patch_refusal:
             print(patch_refusal, file=sys.stderr)
             return NO_BST_BUILD_EXIT

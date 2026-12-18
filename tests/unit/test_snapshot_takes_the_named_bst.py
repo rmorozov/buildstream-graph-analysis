@@ -112,3 +112,21 @@ def test_a_relative_path_is_read_against_the_project_as_capture_run_reads_it(wor
 
     # the project, not the cwd: `take_snapshot` hands `capture run` the same `project` as its --project-dir
     assert (code, world.seen) == (2, [("./venv/bin/bst", str(world.project))])
+
+
+def test_the_refusal_is_asked_against_the_project_not_the_cwd(world, monkeypatch):
+    # snapshot's own wrapper gate fires first, so the refusal's cwd is read off the call, not off its text
+    asked = []
+    real = tracer.bst_patch_refusal
+
+    def spy(jobserver, pool, plan, cmd, cwd=None):
+        asked.append(cwd)
+        return real(jobserver, pool, plan, cmd, cwd)
+
+    monkeypatch.setattr(tracer, "bst_patch_refusal", spy)
+    sub = world.project / "sub"
+    sub.mkdir()
+    monkeypatch.chdir(sub)
+    code, _ = world.go(*PATCH, "--", "./venv/bin/bst", "build", "t.bst")
+
+    assert (code, asked) == (2, [str(world.project)])

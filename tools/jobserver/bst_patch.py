@@ -99,32 +99,79 @@ class Refused(Exception):
     """A refusal; the message is the one line bga prints."""
 
 
-def _pip_script_python(path, search):
-    """The interpreter of the pip console script at `path`, or the reason it is not one."""
-    if not stat.S_ISREG(os.stat(path).st_mode):
-        return None, "not a regular file"
+def _head(path):
+    """`(first 4 KiB, None)` of a readable regular file, else `(None, why)`; a FIFO is never opened."""
     try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return None, "not a regular file"
         with open(path, "rb") as handle:
-            head = handle.read(4096).decode("utf-8", "replace")
+            return handle.read(4096), None
+    except FileNotFoundError:
+        return None, "not found"
     except OSError as error:
         return None, f"cannot be read: {error.strerror}"
+
+
+def _program(words):
+    """The program a #! line runs: `env`'s first argument that is no option or NAME=VALUE, else the first word."""
+    if os.path.basename(words[0]) != "env":
+        return words[0]
+    skip = False
+    for word in words[1:]:
+        if skip:
+            skip = False
+        elif word in ("-u", "-C", "-P", "--unset", "--chdir"):
+            skip = True
+        elif not word.startswith("-") and "=" not in word:
+            return word
+    return "env"
+
+
+def _kind(head):
+    """What a file is, from its first bytes: "a shell script (#!/bin/sh)", "a bash script", "an ELF binary"."""
+    if head.startswith(b"\x7fELF"):
+        return "an ELF binary"
+    first = head.split(b"\n", 1)[0]
+    if not first.startswith(b"#!"):
+        return "a binary or a file with no #! line"
+    if first.endswith(b"\r"):
+        return "a script whose #! line ends in CRLF, which the kernel cannot run"
+    words = first[2:].decode("utf-8", "replace").split()
+    if not words:
+        return "a file with an empty #! line"
+    name = os.path.basename(_program(words))
+    if name == "env":
+        return "a script whose #! line is env with no program"
+    return f"a shell script (#!{' '.join(words)})" if name == "sh" else f"a {name} script"
+
+
+def _pip_script_python(path, search):
+    """The interpreter of the pip console script at `path`, or the reason it is not one."""
+    raw, why = _head(path)
+    if raw is None:
+        return None, why
+    head = raw.decode("utf-8", "replace")
+    kind = _kind(raw)
     lines = head.splitlines()
-    if not lines or not lines[0].startswith("#!"):
-        return None, "no #! line: a binary or a wrapper"
+    if not lines or not lines[0].startswith("#!") or raw.split(b"\n", 1)[0].endswith(b"\r"):
+        return None, kind
     shebang = lines[0][2:].split()
     name = os.path.basename(shebang[0]) if shebang else ""
     if len(shebang) == 1 and _PYTHON.fullmatch(name):
         python = shebang[0]
     elif len(shebang) == 2 and name == "env" and _PYTHON.fullmatch(shebang[1]):
         python = shutil.which(shebang[1], path=search)
-    elif len(shebang) == 1 and name == "sh" and len(lines) > 1:
+    elif len(shebang) == 1 and name == "sh":
         try:
-            words = shlex.split(lines[1])
+            words = shlex.split(lines[1]) if len(lines) > 1 else []
         except ValueError:
             return None, "line 2 does not parse"
         python = words[1] if len(words) == 4 and words[0] == "exec" and words[2:] == ["$0", "$@"] else None
+        if python is None:
+            return None, f"{kind}, not pip's exec trampoline"
     else:
-        return None, "its #! line is a shell or wrapper, or takes arguments"
+        takes = shebang and _PYTHON.fullmatch(os.path.basename(_program(shebang)))
+        return None, f"{kind} whose #! line takes arguments" if takes else kind
     if not python or not os.path.isabs(python) or not os.access(python, os.X_OK):
         return None, "its interpreter is not an executable path"
     if not _CLI_IMPORT.search(head):
@@ -132,20 +179,43 @@ def _pip_script_python(path, search):
     return python, None
 
 
+def _resolve(cmd0, env, cwd):
+    """`(found, realpath, search)` for `cmd0` as stock bst's exec reads it: against `cwd`, then each PATH entry."""
+    env = os.environ if env is None else env
+    base = cwd or os.getcwd()
+    search = os.pathsep.join(os.path.join(base, entry or ".") for entry in env.get("PATH", "").split(os.pathsep))
+    found = shutil.which(os.path.join(base, cmd0) if os.sep in cmd0 else cmd0, path=search)
+    return found, os.path.realpath(found) if found else cmd0, search
+
+
+def describe(cmd0, env=None, cwd=None):
+    """What `cmd0` is, resolved as `launch` does: "`x` was not found", "P is not a regular file", "P is a bash script"."""
+    found, path, _ = _resolve(cmd0, env, cwd)
+    if not found:
+        candidate = os.path.join(cwd or os.getcwd(), cmd0)
+        if os.sep not in cmd0 or not os.path.lexists(candidate):
+            return f"`{cmd0}` was not found" + ("" if os.sep in cmd0 else " on PATH")
+        if os.path.islink(candidate) and not os.path.exists(candidate):
+            return f"{candidate} is a dangling symlink"
+        if not os.path.isfile(candidate):
+            return f"{candidate} is not a regular file"
+        return f"{candidate} is not executable"
+    raw, why = _head(path)
+    if raw is None:
+        return f"{path}: {why}"
+    return f"{path} is {_kind(raw)}"
+
+
 def launch(cmd, env=None, cwd=None):
     """The argv that runs `cmd` (a `bst ...` command) through this patch; `Refused` for any other `bst`.
 
     `cwd`: where stock bst would run, which a relative `cmd[0]` or PATH entry is read against.
     """
-    env = os.environ if env is None else env
-    base = cwd or os.getcwd()
-    search = os.pathsep.join(os.path.join(base, entry or ".") for entry in env.get("PATH", "").split(os.pathsep))
-    found = shutil.which(os.path.join(base, cmd[0]) if os.sep in cmd[0] else cmd[0], path=search)
-    path = os.path.realpath(found) if found else cmd[0]
+    found, path, search = _resolve(cmd[0], env, cwd)
     python, why = (None, "not found on PATH") if not found else _pip_script_python(path, search)
     if python is None:
         raise Refused(
-            f"bga: --bst-patch: {path} is not BuildStream's pip console script ({why}); name the venv's bin/bst after --"
+            f"bga: --bst-patch: {path} is not BuildStream's pip console script: {why}; name the venv's bin/bst after --"
         )
     return [python, os.path.abspath(__file__), *cmd[1:]]
 

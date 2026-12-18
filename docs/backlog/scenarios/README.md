@@ -191,6 +191,7 @@ task file, which is the only place it ever lived twice.
 | UX-2058 | [`bga-token relay N --` hands its child make the top make's own pipe, unnamed](UX-2058-bga-token-relay-n-hands-its-child-make-the-top-makes-own-pipe-unnamed.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2060 | [a killed make leaves its fifo in the shared /tmp, and a later make with its pid stops](UX-2060-a-killed-make-leaves-its-fifo-in-the-shared-tmp-and-a-later-make-with-its-pid-stops.md) | guards | Medium | R4 | 🔴 Not Started |
 | UX-2061 | [a sandbox under a ceiling keeps every slot change until it is emitted](UX-2061-a-sandbox-under-a-ceiling-keeps-every-slot-change-until-it-is-emitted.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2063 | [a gated make with stdout or stderr closed, under output sync, lets its children mint](UX-2063-a-gated-make-with-stdout-or-stderr-closed-under-output-sync-lets-its-children-mint.md) | capture | High | R4 | 🔴 Not Started |
 | UX-2064 | [a gated sub-make warns that its -j resets the jobserver where plain make is silent](UX-2064-a-gated-sub-make-warns-that-its-j-resets-the-jobserver-where-plain-make-is-silent.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2080 | [a tagged twin's vault hold is closed unpaid by its element's exit](UX-2080-a-tagged-twins-vault-hold-is-closed-unpaid-by-its-elements-exit.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2081 | [a late tagged row is refunded twice](UX-2081-a-late-tagged-row-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
@@ -228,6 +229,7 @@ task file, which is the only place it ever lived twice.
 | UX-2291 | [a relayed make 4.4 with stdout and stderr closed under recursive output sync mints](UX-2291-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-recursive-output-sync-mints.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2292 | [a dead auth word naming a filled stdio ahead of the live word puts the pool on that fd](UX-2292-a-dead-auth-word-naming-a-filled-stdio-ahead-of-the-live-word-puts-the-pool-on-that-fd.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2293 | [a recipe writing to a closed stdout under output sync ends make rc 0 once filled](UX-2293-a-recipe-writing-to-a-closed-stdout-under-output-sync-ends-make-rc-0-once-filled.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2294 | [more than eight dead auth words leave a closed stdio unfilled](UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2295 | [a backslashed auth option hides a magic-link word from jsgate](UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |
 

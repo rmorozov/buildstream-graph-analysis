@@ -20,7 +20,7 @@ J1 and J2: the undo should fire only for the word make will use, the last one.
 
 surfaces: `stdio_free`, `gone_now_resolves` (`tools/jobserver/client/jsgate.c`)
 input classes: a dead word before a live one; the dead word names fd 0, 1 or 2
-guards: UX-2063's dead-last-word cells
+guards: the dead-last-word cells of UX-2063's held branch (`bfb722356`)
 track: bounded - the undo reads only the last word
 
 ## Required Fix
@@ -39,5 +39,5 @@ A cell in `test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py`: dead `/de
 
 - 2026-12-18 (round 228): UX-2063's last-word route closed this (`ca78852a9`) and breaker pass 3 reopened it: which
   word is make's last depends on getopt (`-o`, `-I`, `-W` swallow the next word) and make's first-word rule, so
-  jsgate cannot know it without make's own parse. `UX-2063` now undoes the fill on any magic-link word, which keeps
-  J3' and leaves these cells at peak 12 as at base. A fix needs make's real last word, e.g. read after its parse.
+  jsgate cannot know it without make's own parse. UX-2063 is held for a design round (decide at make's own `open()`), which
+  is where this closes; main leaves these cells at peak 12. A fix needs make's real last word, e.g. read after its parse.

@@ -19,7 +19,7 @@ J3': make reads the filled /dev/null as its pool and spins.
 
 surfaces: `auth_word`, `words_may_reach` (`tools/jobserver/client/jsgate.c`)
 input classes: backslashes inside an auth word; fd 0, 1, 2 closed
-guards: UX-2063's `test_a_word_make_splits_otherwise_still_undoes_the_fill`
+guards: the split cells of UX-2063's held branch (`bfb722356`)
 track: bounded - unescape before matching, or read any backslashed word as unsure
 
 ## Required Fix
@@ -28,8 +28,8 @@ A backslashed auth word naming `/dev/stdout`, fd 1 closed, runs gated as plain: 
 
 ## Out of Scope
 
-- an absolute magic-link word: UX-2063.
+- the rest of the gated route: UX-2063's design.
 
 ## Acceptance Test
 
-A cell in `test_a_word_make_splits_otherwise_still_undoes_the_fill` with `--jobserver\-auth=fifo:/dev/stdout`.
+A cell with `--jobserver\-auth=fifo:/dev/stdout`.

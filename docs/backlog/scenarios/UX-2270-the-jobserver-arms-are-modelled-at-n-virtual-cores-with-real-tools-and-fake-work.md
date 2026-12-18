@@ -792,6 +792,112 @@ payload-duration substitution (the controller code is unchanged, only charge len
 points it is read only by interpolation, flat outside them. Not tried: the real harness with bst, casd and the hook
 (no bst here), so finding 2's shares are an emulation, not the product's.
 
+### Pass 4, on Decision v4 (e07b66cb1)
+
+Read v4 (`/mnt/project-files/sim-lane-226/decision-v4.md`, the branch head) against the code at e07b66cb1, from the
+re-scoped purpose (corner cases, per-tool cost, topologies; no speed claims). Ran in the container: host gcc 13.3,
+ninja, this tree's `bga-token`, and `acct(2)` as root. Scratch is `/tmp/claude-0/brk2270`: `payload2.log`,
+`payload3.log` (a logging `lto1` payload under `-B`) and `acct.bin`. Checked and moot under the cut: P1-4, P2-1, P2-2,
+P3-1 and the calibration Mediums. P1-2 and P1-3 stay closed. "new" means v4 introduced it or left it open.
+
+1. checker passes on a broken invariant · C5 "no tool sized to the real host"; Highs "P1-1 ... is now caught as a
+   class by checker C5". **High, new.** C5 would not catch the bga-token affinity class on either route.
+   (a) On the bst route the tracer always sets `BST_TRACE_WRAPPER_CAP` to the ceiling
+   (`bst_native_build_tracer.py:3441`), so `cpus()` is never reached and an acquire row can never read `want 4`. The
+   setup excludes the defect, and C5's case is a synthetic fixture.
+   (b) On the dtlto route there are no acquire rows: `tests/dtlto_arms.py` and `jobserver_peak.clean_env` set no
+   `BST_TRACE_JOBSERVER_LEDGER` (token.c:157 writes nothing without it). bga-token is static (`file`: "statically
+   linked"; `tools/native_trace/prebuilt.py:319-320`), so the hook writes no START for it. The hook's `execve`
+   wrapper (hook.c:1377-1381) does not log the target's argv. bga-token's `--cap`/`--slots` therefore appear in no
+   fact. v4 also sets the cap to N on that route, which masks the class there too.
+   (c) The class is a tool that reads the CPU count itself, and C5 reads only numbers bga prints:
+   - ninja with no `-j` runs nproc + 2 (`ninja --help`: "default=6 on this system");
+   - real lld threads by hardware concurrency (named, never checked);
+   - make with a bare `-j`, and gcc `-flto=auto`.
+   None puts K in argv, and C5 matches only "== real CPUs", so a 6 or an 8 passes.
+   (d) START lines are cut at 8192 bytes (hook.c:883 `char line[8192]`, `argv=cut`). A fanin link of 4096 objects
+   hides every flag after the cut.
+   Input for the guard: plant a sized defect in one sandbox (a tool that reads `sched_getaffinity` and runs that many
+   children, with no flag in its argv). C5 must red from facts the hook writes: each pid's peak concurrent children
+   (Plane 2 ppid overlap) equal to real CPUs where the topology at N 13 allows more.
+2. generator cannot reach its shapes · v4 wire formats "a kind or step missing from it `err nokind` (payload exit
+   70)"; generator families `cmake-make`, `cmake-ninja`, `lto`. **Medium, new (v4 re-opens P2-10, whose answer rested
+   on the median fallback v4 removed).** Some steps have keys no generator can declare:
+   - cmake's compiler identification compiles and links in one step, so its `as` gets `-o /tmp/ccXXXXXX.o`
+     (`payload2.log` line 2: a random key);
+   - try-compile `as` and `collect2` keys are `-o` basenames with the `CMakeFiles/` component gone, and the probe rule
+     covers cc1 only;
+   - `lto1` LTRANS has `-o /tmp/ccXXXXXX.s` with input `/tmp/ccXXXXXX.ltransK.o`, and WPA `lto1` has no `-o` at all
+     (`payload3.log`: `-flto=2 -flto-partition=max` gave four LTRANS lines, every `-o` a fresh `/tmp/cc*.s`).
+   So every lto link exits 70. cmake's compiler identification fails, and cmake either aborts or continues as
+   "unknown compiler" without GNU depfile flags, which is not the real tools' path.
+   Input: steps under /tmp or a CMakeFiles/ directory charge a declared probe class (0 s), and LTRANS is keyed by
+   partition index (`ltransK`).
+3. proxy · C1 and C3 read the product's own verdict · C1 "the ledger's final row (`balanced`),
+   `jobserver_pool.conservation`"; C3 "`leaks_by_cause`, the final row's debt, `jobserver_tokens_unmapped`". **Medium,
+   new.** These are the controller's and the report's conclusions, so a defect in that accounting is agreed with,
+   never found. That defeats a lab whose job is corner cases in the product. Input: an independent count. Read the
+   vault (FIONREAD) at stop against seed + adds − withdraws from the control rows, and pair acquire and release rows
+   per holder from the raw ledger and the `.acquires` file.
+4. checker fails a correct run · C4 "bst exits 0 before 3 x the topology's critical path in virtual seconds + 120 s".
+   **Medium, new.** A build at N takes at least total work / N, so a critical-path-only deadline fails wide graphs at
+   small N. Example: `wide`, W 128, each element 256 units of 1 s at max-jobs 8. The element takes 32 s (CP 32 s, so
+   the deadline is 216 s), but the work is 32768 s, which is ~2520 s at N 13 and 512 s at N 64. C4 reports a hang
+   that is not one. Input: deadline = 3 x max(CP, W/N + CP) + 120 s (Graham's bound), with the guard's `wide` case
+   at N 4.
+5. observable marked insensitive · token-flow table "C1-C6 verdicts: no", "conservation verdict, leak count, escapes:
+   no". **Medium, new.** A property checked at every instant is still sensitive when the defects behind it are races,
+   because whether a violating instant occurs depends on the interleaving. UX-2210 pass 1 measured a release-then-reserve
+   race taken 54-58 of 60 times with no loop work between, and 0 of 60 with 5-20 ms of it. A pass at s = 1 is one
+   interleaving. Input: mark the verdicts "sensitive (race-dependent)", and run each checker over seeds with jitter on.
+6. tool cost reads a proxy · the hook row "500 execs of a small dynamic binary with and without the hook ... times the
+   build's traced execs". **Medium, new.** The hook's cost per process is not constant:
+   - it writes START with up to 8 KiB of argv (hook.c:883) and an END with rusage;
+   - it wraps exec and fork;
+   - so its cost scales with argv length and with what a process does (a 4096-object link, a make forking hundreds of
+     jobs), which is the topologies the lab adds.
+   The tool rows also still hold the hook's CPU, so adding a hook row counts it twice. Input: the A/B on each tool
+   class at the topology's own argv sizes, and the tool rows printed net of it.
+7. tool cost reads a proxy · acct v3 resolution · (c) "per invocation (count, sum, p50, p95)". **Medium, new.**
+   Measured: with `acct()` on, 200 of 200 `sh -c true` records carry utime + stime = 0. The kernel truncates to AHZ
+   100 ticks, so per-invocation p50/p95 of short host processes read 0, and sums run low by up to one tick per process.
+   The guard decodes `comp_t` but never meets truncation. Input: the bias stated per row (count x up to 10 ms), and
+   p50/p95 suppressed below 2 ticks.
+8. tool cost reads a parameter · whole-build rows for the tracer and bst. **Medium, new.** Part of their CPU is per
+   second, not per job (the controller's 4 Hz tick, the 1 Hz audit, HostSampler, bst's loop). Wall is set by the
+   topology's declared virtual seconds, so the row moves with an input the generator chose. Input: per-job and
+   per-second components split, or the row normalised by wall beside its sum.
+9. saturation unjudged · v3.1's `start_lag` kept as the harness's saturation check, with T capped at real CPUs. **Medium,
+   open (v3.1, not attacked before).** `t0` is taken at the payload's `main()`, after exec and ld.so, so `start_lag`
+   times only the connect/write window. A queued harness beyond 4 runnable is dropped from T, and so from busy and the
+   controller, while CFS keeps a new task's wait at a few ms with ~18 runnable on 4 CPUs. Pass 3's emulation saw bursts
+   of 16-18 runnable in 2.2-3.4% of samples. Busy under-reads in those bursts, and the controller-moves observable
+   moves with no refusal. Input: `t0` from the parent's fork (the gcc driver's START ts in Plane 2), or the burst share
+   judged again with its bound derived from the admitted need.
+
+Lows, all new:
+- (a) `topo-<sha8>` hashes run-plan parameters (`cores`, `arms`, `tenant`) with the project's: one project gets many
+  names. The toolchain pins are not in the hash, and sha8 is 32 bits.
+- (b) The `lto` family says "-flto=jobserver through the wrapper". Under `BST_TRACE_FLTO_ACTIVE` the wrapper strips the
+  auth and pins a static `-flto=N` (`_common.sh:158-208`). State which runs, and C5's `-flto=K` expectation follows.
+- (c) C2 has no held count for clients that join the pool with no ledger row (a recursive make, lto-wrapper's make, a
+  bare `-j`).
+- (d) fanin-libs' `ar` and `ranlib` are neither charged nor named in the cost table's tool list.
+- (e) "peak builder holds (patched): first pass not sensitive" is too strong: bst's first pass interleaves with real-time
+  cache-query and pull jobs, whose completions run `_sched`.
+- (f) The harness bounds are fixed from one `chain` N 4 run at 2x its p99, with no repeat.
+
+Transitions x classes tried:
+- checkers C1-C6 (proxy 3; mode 1, 4; scale 1d, 4);
+- payload keys under the strict lookup (identity 2, measured);
+- observables (order 5);
+- cost table (proxy 6, 7 measured, 8);
+- harness (capacity 9);
+- generator naming (Low a).
+
+Not tried: a real bst lab run (no bst here); acct across a bwrap pid namespace (the kernel walks parent namespaces,
+read but not run).
+
 ## Out of Scope
 
 Modelling contention, cache or memory-bandwidth effects beyond a stated slowdown term; replacing the owner's 16-core

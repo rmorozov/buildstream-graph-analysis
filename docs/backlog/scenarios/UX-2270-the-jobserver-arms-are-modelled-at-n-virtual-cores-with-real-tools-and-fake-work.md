@@ -92,15 +92,67 @@ and wrappers, only the payload and the sensor values replaced), and every replac
 
 ## Decision
 
-v4 (architect, 2026-12-18), re-scoped by the owner to a scenario lab. Passes 1-3 below attacked v1-v3.
+v4.1 (architect, 2026-12-18), amending v4 for breaker pass 4; the lane is the owner's scenario lab.
 
-Replaces v3.1, answering the owner's re-scope (task file at 5d867d474: the Motivation's and Required Fix's first
+An amendment: v4's route and rows stand except where the Amended block and the replaced sections ((b), (c), the
+harness bound, rows UX-2271, 2272 and 2274-2277) say otherwise. Also read: attacks-pass4.md. v4 replaced v3.1, answering the owner's re-scope (task file at 5d867d474: the Motivation's and Required Fix's first
 paragraphs). Read as v3.1 was, plus `tools/native_trace/hook.c` (:781-906, START's `argv=`/`cmd=`), `spine.c` (:1-40,
 :255-480), `tools/jobserver/client/token.c` (:22, :79, :170-171: `acquire` rows carry `want`, `got`, `wait_s`),
 `tools/bst_native_build_tracer.py` (:846-913, casd discovery; :4343-4345, bga-token's own END lines).
 
 
 ```text
+Amended:   v4 -> v4.1, one line per finding of pass 4 (no re-architecture):
+  P4-1     C5 becomes a differential check on behaviour, not argv. A sample of runs is built twice, the same
+           topology, seed, N and arm, changing only the real CPUs the run can see: affinity on all real CPUs
+           (the normal run, reused) and on half of them (sched_setaffinity on the lab before it starts bga, which
+           every descendant and sandbox inherits; plus a child cgroup's cpuset.cpus when cgroup v2 is writable,
+           stamped). Per (element, binary), the lab's own /proc sampler (every 50 ms, every pid under the driver,
+           static and unhooked tools included: comm, exe, ppid, Threads from /proc/<pid>/status) gives peak
+           child processes, peak threads and process count; the ledger gives acquire `want` where rows exist. A
+           (element, binary) is sized to the host when an observable differs between the pair AND in each run
+           equals c, c+1, c+2 or 2c for that run's visible CPUs c: the second condition keeps timing noise out.
+           The DTLTO route's pair runs with BST_TRACE_WRAPPER_CAP popped, as dtlto_arms runs today, so
+           bga-token's cpus() is reached (its distributor's peak backend children read 2 then 4); the bst route
+           runs as bga capture does, cap set, and C5 says cpus() is unreachable there. argv, START's 8 KiB cut and
+           static tools' missing STARTs no longer matter to C5. Cost: one more run per (family, arm) at N 13 on
+           the first seed; the half-CPU run meets the harness bound at half the real CPUs or C5 reads `unjudged`
+  P4-2     every kind has a declared default in bga-topology.json (`defaults`, seconds; `probe_s` 0): a step whose
+           key lies under /tmp/cc* or a CMakeFiles/ component charges the `probe` class, of any kind (cc1, as,
+           collect2, lto1); LTRANS lto1 is keyed `ltrans<K>` from its `*.ltransK.o` input, WPA lto1 (no -o) `wpa`;
+           any other miss charges its kind's default; misses are counted per kind in lab.json; `err nokind` only
+           for a kind outside the list
+  P4-3     C1 and C3 reckon independently from raw rows, the product's verdicts printed beside as `product says`:
+           C1 pool from the seed plus the control rows' adds less withdraws, against the final row's raw vault
+           reading (FIONREAD, not `balanced`); C3 pairs every raw acquire with a release or refund row per holder
+           (pid, start) and checks each unpaired holder's exit (hook END or acct record); a disagreement between
+           the reckoning and the product's verdict is itself a finding
+  P4-4     C4's deadline is 3 x (W/P + CP) + 120 s, W the declared work, CP the critical path, P = min(N, the
+           arm's admission width: builders x max-jobs off, N under auto or patched) (Graham's bound)
+  P4-5     verdicts are per run and race-dependent, never "proven": a topology reads "no failure in k of k runs"
+           over k seeds with jitter on (default k 3, sigma 0.1 on step seconds, so interleavings differ)
+  P4-6     the hook A/B runs per hooked tool class at that class's own argv lengths (p50, p95, max of its START
+           cmd lengths in the capture, capped at the 8 KiB the hook writes) and its p50 fork count; tool rows
+           print net of it; the hook row is the sum of those estimates, so nothing counts twice
+  P4-7     acct rows print sums with their truncation bound [sum, sum + count x 10 ms]; p50 and p95 only for rows
+           whose p50 is >= 2 ticks
+  P4-8     bst's and the tracer's rows split: an idle rate (median CPU per second over 100 ms samples with no
+           element transition and no new process) and a per-job residual ((total - rate x wall) / jobs)
+  P4-9     two harness checks join: exec lag = the charge's arrival less its parent gcc driver's START ts (p99 <=
+           30 ms; the driver is hooked even when the payload's t0 is late); queued share = 10 ms samples with
+           runnable - 1 > real CPUs while R > 0, refused above the Poisson tail at twice the admitted need; and a
+           cpu_psi withdrawal whose avg10 window overlaps a queued burst >= 10% of that window refuses that run's
+           controller-moves observable
+  Lows     (a) the name hashes project parameters, the generator version and the staged toolchain's manifest
+           sha only, as topo-<sha12>; cores, arms, tenant, repeats and seeds are the lab plan's; (b) `lto` runs
+           the product's path: under BST_TRACE_FLTO_ACTIVE the wrapper strips the auth and pins -flto=<cap>,
+           cap = BST_TRACE_LTO_CAP = N (UX-2273); (c) C2 is pool-wide: concurrent work processes in joined
+           sandboxes <= the pool at that instant (control rows) + one implicit slot per running joined sandbox
+           (ceiling under patched), so clients with no ledger row (sub-makes, lto-wrapper's make) are counted;
+           (d) ar and ranlib are named in the cost table, as miniature rows with bytes; (e) peak builder holds
+           is marked sensitive (bst's first pass interleaves with cache-query completions); (f) harness bounds
+           come from three repeats of the reference run, 2 x the largest p99
+  P1-1     stays closed as v3.1 closed it; v4's claim that C5 caught the class as written was wrong (P4-1)
 Re-scoped: v3.1 -> v4. The lane is a scenario lab: no wall, delta, ordering or bound at any core count, no host fit.
   Cut      calibration whole: sigma, s(u) and the contention tables, the x64 and Graviton targets, the
            five-powered-rows rule, the null rule, profile.py's real-capture profile and targets.py; the two
@@ -116,7 +168,7 @@ Re-scoped: v3.1 -> v4. The lane is a scenario lab: no wall, delta, ordering or b
   Added    (a) a seeded topology generator; (b) six invariant checkers on every modelled capture; (c) a per-tool
            cost table of the real tools, from process accounting and the hook; (e) a lab output of token-flow
            observables, each marked contention-sensitive or not
-Highs:     P1-1 stays closed (the cap off the bst route) and is now caught as a class by checker C5; P1-2 closed
+Highs:     P1-1 stays closed (the cap off the bst route); the class is caught by C5's differential (P4-1); P1-2 closed
            (busy = min(N, R+B+T)); P1-3 closed (two integrals; the rate is min(1, N/(R+B+T)) with s gone);
            P1-4, P2-2, P3-1 moot (no contention model, no calibration, no time claim); P2-1 moot (the probe was
            cut, sensor drift kept). Mediums and Lows of P1-P3 keep their v3.1 answers where the piece survives;
@@ -138,7 +190,7 @@ Files:     tools/vcpu/{__init__.py,accountant.py,payload.c,stage.py,readers.py,w
            checks.py,costs.py}, tools/jobserver/model_sensors.py, tools/bst_native_build_tracer.py, bga/cli.py,
            tools/toolchain_params.py, tests/dtlto_arms.py, docs/design/jobserver-protocol.md,
            docs/guides/jobserver.md, 8 guards
-Size:      ~3900 over 7 rows; 2 deferred
+Size:      ~4260 over 7 rows; 2 deferred
 Guard:     one per row; the shared one is test_the_accountant_never_runs_more_than_n_virtual_cores.py
 Mutation:  per row
 Class:     product (R4, R5)
@@ -152,7 +204,7 @@ Invariant: a modelled run's tokens move as a real run's: the same binaries and c
 Proof:     per row: a connection's EOF (the kernel), the subreaper's child list (the kernel), process accounting
            records and the hook's END lines (written at each exit, by the kernel and by the process), the
            accountant's loop state, a nonce only the live accountant holds
-Split:     breaker on v4 (UX-1904). Then UX-2271 || UX-2272 || UX-2273 || UX-2274; then UX-2275; then
+Split:     breaker pass 5 on v4.1, an amendment (UX-1904). Then UX-2271 || UX-2272 || UX-2273 || UX-2274; then UX-2275; then
            UX-2276 || UX-2277
 Question:  none blocking; owner calls at the end
 ```
@@ -161,13 +213,13 @@ Question:  none blocking; owner calls at the end
 
 | Id | Title | Priority | Files | Size | Model |
 |---|---|---|---|---|---|
-| UX-2271 | the vCPU meter runs N virtual cores by processor sharing, the real running processes counted | High | tools/vcpu/{__init__,accountant}.py, walk guard | ~540 | sonnet high |
-| UX-2272 | a payload charges each compile step's declared virtual seconds, then runs the real tool | High | tools/vcpu/{payload.c,stage.py}, tools/toolchain_params.py, guard | ~600 | sonnet high |
+| UX-2271 | the vCPU meter runs N virtual cores by processor sharing, the real running processes counted | High | tools/vcpu/{__init__,accountant}.py, walk guard | ~560 | sonnet high |
+| UX-2272 | a payload charges each compile step's declared virtual seconds, then runs the real tool | High | tools/vcpu/{payload.c,stage.py}, tools/toolchain_params.py, guard | ~620 | sonnet high |
 | UX-2273 | a modelled capture reads its sensors from the meter, only under a live manifest, and every file it leaves says modelled | High | tools/jobserver/model_sensors.py, tools/vcpu/{readers,wrap}.py, tools/bst_native_build_tracer.py, bga/cli.py, docs/design/jobserver-protocol.md, 2 guards | ~580 | sonnet high |
-| UX-2274 | a seeded generator writes a BuildStream project from named topology parameters | High | tools/vcpu/topology.py, guard | ~620 | sonnet high |
-| UX-2275 | the lab builds a topology at each N and arm, reaps every run, and refuses a saturated harness | High | tools/vcpu/lab.py, tests/dtlto_arms.py, docs/guides/jobserver.md, guard | ~620 | sonnet high |
-| UX-2276 | six invariant checkers read every modelled capture | High | tools/vcpu/checks.py, guard | ~470 | sonnet high |
-| UX-2277 | the lab's per-tool cost table reads process accounting and the hook | Medium | tools/vcpu/costs.py, guard | ~470 | sonnet high |
+| UX-2274 | a seeded generator writes a BuildStream project from named topology parameters | High | tools/vcpu/topology.py, guard | ~640 | sonnet high |
+| UX-2275 | the lab builds a topology at each N and arm, reaps every run, and refuses a saturated harness | High | tools/vcpu/lab.py, tests/dtlto_arms.py, docs/guides/jobserver.md, guard | ~760 | sonnet high |
+| UX-2276 | six invariant checkers read every modelled capture | High | tools/vcpu/checks.py, guard | ~560 | sonnet high |
+| UX-2277 | the lab's per-tool cost table reads process accounting and the hook | Medium | tools/vcpu/costs.py, guard | ~540 | sonnet high |
 | UX-2278 | recc remote execution on a remote virtual pool of its own (deferred) | Low | researcher first | - | - |
 | UX-2279 | modelled memory: declared peak rss per step into the MemoryGate (deferred) | Low | - | - | - |
 
@@ -193,9 +245,10 @@ parameter space, each with its default:
 | `max_jobs`, `builders` | integers or `N`-relative (`N`, `N/2`, `safe`) | bst's knobs, resolved at each N |
 | `arms` | `off`, `auto`, `patched`, `fixed` | the jobserver modes the lab runs |
 | `tenant` | `[[t0, t1, cores_frac, mem_psi]]` | outside load in virtual cores (UX-2140's corner) |
-| `cores` | list, default `4,8,13,16,32,64` | N; 13 is a probe count no host has, so a width equal to the real CPUs stands out (checker C5) |
+| `cores` | list, default `4,8,13,16,32,64` (the lab plan's, not the hash) | N; C5's half-CPU pair runs at 13 |
 
-Naming: the canonical JSON of the resolved parameters (sorted keys, the generator's version) hashes to `topo-<sha8>`;
+Naming (v4.1, Low a): the canonical JSON of the resolved project parameters (sorted keys, the generator's version, the
+staged toolchain's manifest sha; never the lab plan's cores, arms, tenant, repeats or seeds) hashes to `topo-<sha12>`;
 that is the project's directory, its `project.conf` `name:`, and the file `bga-topology.json` at its root, which holds
 every parameter, the seed, each element's role and unit count, and each step's declared seconds (the meter's cost
 table: the manifest's `profile` points at it). Elements are named for their role (`chain-03.bst`, `L2-w07.bst`,
@@ -207,49 +260,40 @@ imports the staged model toolchain. Same parameters, same bytes: the generator i
 
 | Checker | Claim | Facts read | Fact added |
 |---|---|---|---|
-| C1 conserved | every token home at the end | the ledger's final row (`balanced`), `jobserver_pool.conservation` | none |
-| C2 no wider than the pool | at every instant each joined element's running work processes <= its held tokens + 1, and no process left the pool | Plane 2 START/END by element (`peak_work_concurrency`'s overlap), the ledger's acquire/release rows, `jobserver_escapes` | none |
-| C3 no leak | no token held by a dead holder at the end, no audit refund still owed, no unmapped acquire | `leaks_by_cause`, the final row's debt, `jobserver_tokens_unmapped` | none |
-| C4 no hang | bst exits 0 before 3 x the topology's critical path in virtual seconds + 120 s, and no span >= 10 s with no charge live, no hook START or END and no bst log line before bst's summary | bst's log stamps, the hook's ts | the meter's records (R per 100 ms) |
-| C5 no tool sized to the real host | no sized value equals the real CPU count where the topology at N computes another: acquire `want` (token.c :171), `-jK` and `-lK` in make or ninja argv, `--thinlto-jobs=K`, `--cap=K` and `--slots=K` in lld and bga-token argv, `-flto=K`; plus every recipe exec of nproc or getconf | the ledger's acquire rows, the hook START `cmd=` argv (hook.c :884) | none; readers.py's static inventory is the other half |
-| C6 nothing outlives its run | no process of a run alive at the next run's mark | none in the capture | the lab's reap count per run (the subreaper's child list) |
+| C1 conserved | every token home at the end | seed, the control rows' adds and withdraws, the final row's raw vault reading; the product's `balanced` printed beside | none, if the final row carries its FIONREAD reading; else the tracer's final row adds `vault_unread` |
+| C2 no wider than the pool | at every instant, concurrent work processes in joined sandboxes <= the pool (control rows) + one implicit slot per running joined sandbox (ceiling under patched), and no escape | Plane 2 START/END and decisions (joined or pinned), control rows, `jobserver_escapes` | none |
+| C3 no leak | every acquire paired with a release or refund per holder (pid, start); no unpaired holder outlived by its tokens | raw acquire, release and refund rows, the `.acquires` file, hook END and acct exits; the product's `leaks_by_cause` beside | none |
+| C4 no hang | bst exits 0 before 3 x (W/P + CP) + 120 s, and no span >= 10 s with no charge live, no hook START or END and no bst log line before bst's summary | bst's log stamps, the hook's ts, bga-topology.json's W and CP | the meter's records |
+| C5 no tool sized to the real host | differential (P4-1): over the half-CPU pair, no (element, binary) whose peak children, peak threads, process count or acquire want moves and equals c, c+1, c+2 or 2c in each run | the lab's /proc sampler, the ledger's acquire rows | the sampler's table (comm, exe, ppid, Threads per pid) |
+| C6 nothing outlives its run | no process of a run alive at the next run's mark | none in the capture | the lab's reap count |
 
-The worked case for C5: bga-token's wrapper ask came from `sched_getaffinity` (token.c :545) whenever
-`BST_TRACE_WRAPPER_CAP` was empty, so on this 4-CPU container its acquire rows read `want 4` at make -j16 and -j64.
-At N 13 the expected ask is 13; `want 4` = real CPUs fails C5 and names the row. A failing checker fails the run's
-verdict and names its facts; it never stops the lab.
+Verdicts are per run and race-dependent: a topology reads "no failure in k of k runs" over k seeds with jitter
+(default 3), never "holds". A failing checker names its facts and fails the run's verdict; the lab continues. C5's
+worked case: the DTLTO pair with the cap popped, as dtlto_arms runs today; bga-token's distributor runs
+min(cpus(), backends) children, 2 on half the CPUs and 4 on all, both of the form c: C5 names `bga-token dtlto`.
 
 #### (c) The per-tool cost table (UX-2277)
 
-Each real tool's own CPU and, where the span holds no modelled work, its wall, per invocation (count, sum, p50, p95)
-and over the whole build:
+Each real tool's own CPU and, where the span holds no modelled work, its wall, per invocation and over the build:
 
 | Tool | Attributed by |
 |---|---|
-| bst, buildbox-casd, buildbox-run, the bwrap shim + bwrap (one pid, one row), the tracer | BSD process accounting v3 for the run: the kernel's record at each exit (comm, pid, ppid, utime, stime, elapsed), kept for pids under the lab's driver |
-| make, ninja, cmake, recc, the wrappers, bga-token (run, dtlto: the lld distributor) | the hook's END self `utime + stime` and START/END ts in Plane 2, grouped by binary (`binary_cost`'s classes); bga-token writes its own END (tracer :4343-4345); an exec chain's CPU lands on its last image, so a wrapper's shell before exec counts with what it execs (named) |
-| the hook | an A/B before each lab: 500 execs of a small dynamic binary with and without the hook preloaded, the per-exec CPU difference, times the build's traced execs |
-| the meter | the accountant's own CPU (/proc/self at stop), and a self-test of 500 zero-second charges: payload plus accountant CPU per charge |
+| bst, buildbox-casd, buildbox-run, the bwrap shim + bwrap (one pid, one row), the tracer | BSD process accounting v3: the kernel's record at each exit (comm, pid, ppid, utime, stime, elapsed) for pids under the driver; sums print with their truncation bound [sum, sum + count x 10 ms]; p50 and p95 only where p50 >= 2 ticks |
+| make, ninja, cmake, recc, the wrappers, bga-token (run, dtlto) | the hook's END self `utime + stime` and START/END ts by binary; bga-token writes its own END (tracer :4343-4345); an exec chain lands on its last image (named) |
+| ar, ranlib | the hook, as miniature rows with bytes |
+| the hook | an A/B per hooked tool class at the class's own argv lengths (p50, p95, max, capped at 8 KiB) and p50 forks; each tool row prints net of its estimate, and the hook row is their sum |
+| the meter | the accountant's own CPU, and its self-test's per-charge CPU |
 
-Excluded and why: cc1, cc1plus, as, collect2/ld, lto1 and clang backends are the miniature plus the payload, not a
-real tool's cost; their rows are reported as `miniature` and never summed into the table. The payload's own CPU
-(blocked on its socket while charging) sits in those rows; the meter's self-test states its per-charge size, and the
-accountant is subtracted from T and reported apart. Wall prints only for spans that hold no charge by construction:
-bst's head (before the first START) and tail (after its summary), sandbox setup (the shim's start to that sandbox's
-first START), cmake configure (probes charge 0 s), casd staging; every other row prints CPU only and `wall: holds
-modelled work`.
+bst and the tracer print two figures each: an idle rate (median CPU per second over 100 ms samples with no element
+transition and no new process; the controller's 4 Hz tick, the 1 Hz audit, HostSampler and bst's loop live there)
+and a per-job residual ((total - rate x wall) / jobs). Wall prints only for spans that hold no charge (bst's head and
+tail, sandbox setup, cmake configure with probes at 0 s, casd staging). Excluded: cc1, cc1plus, as, collect2/ld, lto1
+and clang backends are miniature plus payload, reported as `miniature`, never summed.
 
-Why these are real: each tool runs as itself on the real kernel; its CPU is the kernel's count, written at its
-exit; the fake compile changes how long its children take and how big their objects are, not what the tool does per
-job. Where they are not: 4 real CPUs on 2 SMT cores, so a dense harness inflates per-job CPU (cache, SMT) - each
-table carries the run's real runnable share and is printed only when the harness verdict passed; container x86
-speed, not a target host's; casd, staging, as and ld scale with bytes, and the miniature's objects and artifacts are
-small - the table carries bytes beside them so a reader can see per-byte figures; the hook's cost is inside every
-sandbox process's CPU and is only separated by the A/B.
-
-Precondition Pre-3, probed: process accounting needs `acct(2)` (CAP_SYS_PACCT, CONFIG_BSD_PROCESS_ACCT). Without it
-the host rows read `unmeasured: no process accounting`, never a proxy. The lab turns accounting on to a file in its
-run dir and off at stop; a lab that died leaves it on, and the next lab's first `acct()` call moves it.
+Why these are real: each tool runs as itself on the real kernel and its CPU is the kernel's count at its exit. Where
+they are not: 4 real CPUs on 2 SMT cores (each table carries the run's queued share and prints only when the harness
+passed); container x86 speed; byte-scaled work (casd, staging, ar, as, ld) on miniature objects, bytes beside; the
+hook separated only by its A/B. Pre-3 (process accounting, `acct(2)` as root) held in the breaker's container run.
 
 #### (d) The virtual-core meter (UX-2271), still needed
 
@@ -264,20 +308,20 @@ duration is the topology's declared seconds, so no profile, no sigma and no s(u)
 
 #### (e) What a topology's run prints (UX-2275), stamped modelled
 
-`<out>/topo-<sha8>/lab.json`, schema `bga-lab/1`, `"modelled": true`, per (N, arm, repeat): `topology` (the
+`<out>/topo-<sha12>/lab.json`, schema `bga-lab/1`, `"modelled": true`, per (N, arm, repeat): `topology` (the
 parameters and hash), `inputs` and `core_counts` (from replaced(M)), `harness` (each check, value, bound, verdict),
 `checks` (C1-C6, verdict and the facts that failed), `token_flow`, `costs` (only when harness passed). No wall, delta
 or ordering of builds anywhere. The token-flow observables, each named and marked:
 
 | Observable | Contention-sensitive | Why |
 |---|---|---|
-| C1-C6 verdicts | no | each is a property of every instant or of the end |
-| conservation verdict, leak count, escapes | no | the ledger's end state and per-process facts |
+| C1-C6 verdicts | yes (race-dependent) | a violating instant depends on the interleaving; read over k seeds with jitter |
+| C1's and C3's reckonings beside the product's verdicts | yes (race-dependent) | as above; a disagreement is reported whatever the run |
 | peak width per joined element | yes, unless the element ran alone | concurrent elements share the pool, and their overlap moves with step lengths |
 | peak tokens held per element, wrapper `want`/`got` | `want` no, `got` yes | the ask is configuration; what is granted depends on overlap |
 | tokens-idle and tokens-starved shares | yes | tick-weighted |
 | controller moves by cause (add, withdraw, cpu_psi, rss) | yes | cpu_psi follows R+B+T > N, which overlap sets |
-| peak builder holds (patched) | no in the first scheduling pass, yes after | the first pass is set by the graph before any step ends |
+| peak builder holds (patched) | yes | bst's first pass interleaves with real-time cache-query completions that run `_sched` |
 | DTLTO backends widened past the pin, peak backends | no alone, yes with burners | burners hold tokens for a fixed span |
 | recc hits and misses | no | the action cache's content |
 | recc-returned tokens taken by another element | yes | overlap |
@@ -292,7 +336,8 @@ running it and reading the stamp, with no measured-table rows.
 
 v3.1's, with: the manifest's `contention` and `sigma` removed and `profile` pointing at `bga-topology.json`; the
 accountant's cost lookup `topology[element][key]` per kind (cc1, cpp, as, link, lto1, backend, lld, lld-serial,
-burn), a kind or step missing from it `err nokind` (payload exit 70); the rate `min(1, N/(R+B+T))`; T =
+burn), a miss charging the probe class or the kind's declared default and counted (P4-2), `err nokind` (payload exit
+70) only for an unknown kind; the rate `min(1, N/(R+B+T))`; T =
 min(runnable - 1, real CPUs); stat extrapolated at read; charge lines carry `t0_ns`; the control socket under a
 mkdtemp in /tmp; listeners bound by fchdir; `ok` after bind; listener ids, `mark`, `drop`, `stop`.
 
@@ -306,10 +351,13 @@ host header real; recipe nproc counted). readers.py and its grep guard as v3.1 (
 #### The harness bound
 
 Need = N x c_harness / mean declared unit seconds; the lab refuses a (topology, N) above 0.5 x real CPUs before it
-runs and names the unit seconds that would fit. After a run, v3.1's refusals; their bounds (lateness 10 ms,
-start_lag 20 ms, done-to-EOF 20 ms, tick spacing 0.30 s, no_sample 2%, sensor drift max(0.5, 0.05 N) on 95%) are
-fixed from the lab's first reference topology (`chain`, N 4) at twice its p99, written to `tools/vcpu/lab.py`'s
-constants with that run's id, before any cost table is read.
+runs (at half the CPUs for C5's pair) and names the unit seconds that would fit. After a run: lateness, start_lag,
+exec lag (the charge's arrival less its parent driver's START ts), done-to-EOF, tick spacing, no_sample, sensor
+drift, the queued share (10 ms samples with runnable - 1 > real CPUs while R > 0, refused above the Poisson tail at
+twice the admitted need), the free-run count, the exit and the records window. A cpu_psi withdrawal whose avg10
+window overlaps a queued burst for >= 10% of the window refuses that run's controller-moves observable only. Bounds
+come from three repeats of the reference topology (`chain`, N 4), 2 x the largest p99, written to lab.py's
+constants with the run ids, before any cost table is read.
 
 ### The rows, shaped
 
@@ -317,19 +365,18 @@ constants with that run's id, before any cost table is read.
 UX-2271    the vCPU meter runs N virtual cores by processor sharing, the real running processes counted
 Files:     tools/vcpu/__init__.py, tools/vcpu/accountant.py,
            tests/unit/test_the_accountant_never_runs_more_than_n_virtual_cores.py
-Size:      ~540 (accountant ~300, walk and cases ~240)
-Route:     v3.1's accountant less contention and sigma: the cost of a charge is bga-topology.json's declared
-           seconds for (kind, element, key) x jitter(seed) (0 by default); rate min(1, N/(R+B+T)); T capped at
-           real CPUs; the stat, pressure, host files, records, listeners, mark, drop and stop as v3.1; its own
-           CPU in the closing row; a `selftest K` control command runs K zero-second charges and reports CPU.
-Guard:     v3.1's walk and closed forms without the s cases, plus: a missing step answers `err nokind`; the
-           selftest's closing row carries per-charge CPU.
-Mutation:  T uncapped (runnable 13 on 4 CPUs reads T 12: reds); also busy from R + B (reds), connections not
-           threads in R (reds), an EOF'd charge kept (reds)
+Size:      ~560 (accountant ~310, walk and cases ~250)
+Route:     v4's, with the lookup of P4-2: (kind, element, key) in bga-topology.json, else the probe class for a
+           key under /tmp/cc* or CMakeFiles/, else the kind's default, each miss counted per kind; `err nokind`
+           only for an unknown kind; jitter per (seed, kind, element, key) when the plan turns it on
+Guard:     v4's, plus: an `as` with key /tmp/ccAb12.o charges probe (0 s) and counts one probe miss; an lto1
+           `ltrans3` charges the declared partition seconds; an undeclared cc1 key charges cc1's default and
+           counts it; kind `foo` answers `err nokind`
+Mutation:  answer `err nokind` on a miss (the /tmp and default cases red); also T uncapped (reds), busy from R +
+           B (reds)
 Class:     product
-Invariant: the accountant clauses of the Decision. Seeded walk: this guard.
-Proof:     "has payload X left?": EOF on its connection (the kernel). "whose charge?": the connection and its
-           listener id. "how much is left?": remaining, written by the loop only.
+Invariant: the Decision's accountant clauses. Seeded walk: this guard
+Proof:     v4's
 Model:     sonnet high (dev_track_model.py: a written Decision, no CONCURRENT path)
 ```
 
@@ -337,19 +384,17 @@ Model:     sonnet high (dev_track_model.py: a written Decision, no CONCURRENT pa
 UX-2272    a payload charges each compile step's declared virtual seconds, then runs the real tool
 Files:     tools/vcpu/payload.c, tools/vcpu/stage.py, tools/toolchain_params.py,
            tests/unit/test_the_payload_charges_then_runs_the_real_compiler.py
-Size:      ~600 (payload ~210, stage ~150, toolchain_params ~15, guard ~225)
-Route:     v3.1's payload and staging, plus kinds lto1 (key: the partition's -o basename) and lto-wrapper
-           passing through uncharged (it starts lto1s under -flto=jobserver); stage.py's Pre-1 probe adds lto1
-           to -print-prog-name's list; Pre-4: stage.py needs a ninja in the toolchain and, if the pin list has
-           none, stages the nix pin through nix_store_fetch as make is, or exits 2 naming it (a researcher
-           checks the pin table first).
-Guard:     v3.1's cases, plus: gcc -flto -c then a link with -flto=2 charges two lto1 steps keyed by partition;
-           a staged toolchain without ninja exits 2.
-Mutation:  key from -dumpbase (reds); also charge lto-wrapper (two charges per partition: reds), skip Pre-1
-           (reds)
+Size:      ~620 (payload ~220, stage ~150, toolchain_params ~15, guard ~235)
+Route:     v4's, with keys per P4-2: lto1 `ltrans<K>` from an input matching *.ltransK.o, `wpa` for lto1 with
+           -fwpa or no -o; any kind's key under /tmp/cc* or a CMakeFiles/ component sent as such (the meter
+           classes it probe); stage.py writes the staged toolchain's manifest sha for the topology hash
+Guard:     v4's, plus, with the host gcc (skipped without): cmake's compiler identification runs to a GNU
+           compiler with depfile flags through the payload (no exit 70); -flto=2 -flto-partition=max sends
+           `ltrans0`..`ltrans3` and one `wpa`
+Mutation:  key LTRANS by its -o (every key a fresh /tmp/cc*.s: the ltrans case reds); also v4's
 Class:     product
 Invariant: none of its own
-Proof:     "is my charge over?": the `done` line on my own connection; EOF or `err` fails the step (70)
+Proof:     v4's
 Model:     sonnet high (dev_track_model.py: a written Decision)
 ```
 
@@ -373,20 +418,14 @@ Model:     sonnet high (dev_track_model.py: a written Decision)
 ```text
 UX-2274    a seeded generator writes a BuildStream project from named topology parameters
 Files:     tools/vcpu/topology.py, tests/unit/test_a_topology_is_named_by_its_parameters.py
-Size:      ~620 (topology ~400, guard ~220)
-Route:     (a) above. Pure Python, no bst needed to generate: parameters resolve (defaults, N-relative
-           knobs left symbolic until the lab resolves them per N), hash, then the project: project.conf,
-           elements, generated sources per build system, bga-topology.json with each step's declared seconds,
-           and the critical path in virtual seconds (C4's deadline).
-Guard:     the guard file: the same parameters write byte-identical trees twice and the same `topo-<sha8>`; one
-           changed parameter changes the hash; bga-topology.json round-trips every parameter; each family's
-           graph has its stated form (chain depth D width 1; wide 1 x W; fanin-objects one link of the stated
-           inputs; fanin-libs L libraries into one binary); a unit count's sum matches the declared steps; every
-           generated unit's symbols resolve in its link (the host gcc links a small fanin-libs tree, skipped
-           without gcc); a cmake element's CMakeLists names its units; the critical path of a chain is the sum
-           of its steps.
-Mutation:  hash a parameter dict before resolving defaults (two spellings of one topology get two names: reds);
-           also draw unit seconds from a global RNG instead of (seed, element, unit) (byte-identity reds)
+Size:      ~640 (topology ~410, guard ~230)
+Route:     (a), with Low (a): the name is topo-<sha12> of the canonical project parameters, the generator's
+           version and the staged toolchain's manifest sha; the full sha256 sits in bga-topology.json; cores,
+           arms, tenant, repeats and seeds belong to the lab plan, not the hash. bga-topology.json carries
+           `defaults` (seconds per kind, `probe_s` 0), W (declared work) and CP (critical path) for C4.
+Guard:     v4's, plus: two plans over one project (cores 4 vs 64) give one name; a toolchain manifest change gives
+           another; `defaults` round-trips; a `wide` W 128 x 256 units at 1 s gives W 32768 s and CP 32 s
+Mutation:  hash the plan with the project (two plans, two names: reds); also v4's
 Class:     product
 Invariant: none (writes files)
 Proof:     none outside systems code
@@ -397,70 +436,65 @@ Model:     sonnet high (dev_track_model.py: a written Decision)
 UX-2275    the lab builds a topology at each N and arm, reaps every run, and refuses a saturated harness
 Files:     tools/vcpu/lab.py, tests/dtlto_arms.py, docs/guides/jobserver.md,
            tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py
-Size:      ~620 (lab ~400, dtlto_arms ~70, guide ~30, guard ~120)
-Route:     `python3 -m tools.vcpu.lab TOPO_DIR --cores ... --arms ... --repeats R --out DIR [--plan --print]`:
-           v3.1's model_arms driver re-aimed at a generated project: subreaper, one accountant per (topology, N)
-           with its pid exempt, per run the clone, XDG config with the topology's max-jobs and builders resolved
-           at N, `mark`, `bga capture run --model-manifest M ... <arm>-<i>.modelled.json`, `drop`, reap, then
-           checks.py, costs.py, and the harness refusals; lab.json as (e). DTLTO topologies run
-           tests/dtlto_arms.py --model (BST_TRACE_WRAPPER_CAP = N; the hook on repeat 1 for the free-run count)
-           with the topology's modules, backend seconds and burners. The guide's "Scenario lab (modelled)".
-Guard:     v3.1's UX-2274 cases that survive (each refusal at its bound, start_lag, sensor drift, free run with
-           and without `as: folded`, the orphan beside a live accountant, host not quiet, the clone's inodes),
-           plus: lab.json carries no wall or delta key at any N; a run whose harness failed has no costs block;
-           N-relative builders resolve per N (safe at 13 is safe_builder_cap(13, 8)).
-Mutation:  skip the reap (reds); also write a wall_s into lab.json (reds), print costs on a failed harness (reds)
+Size:      ~760 (lab ~520, dtlto_arms ~70, guide ~30, guard ~140)
+Route:     v4's, plus: the /proc sampler (every 50 ms, every pid under the driver: comm, exe, ppid, Threads,
+           utime, stime) feeding C5 and P4-8's idle rates; C5's pair per (family, arm) at N 13 on the first
+           seed, the second run under sched_setaffinity on half the real CPUs (and a child cgroup's cpuset when
+           writable); the DTLTO pair with BST_TRACE_WRAPPER_CAP popped; k seeds with jitter per plan; exec lag
+           and the queued share in the harness refusals; three-repeat reference bounds
+Guard:     v4's, plus: a planted sized tool in a sandbox (a small C program that reads sched_getaffinity and
+           runs that many children, no flag in argv) flips C5's pair (2 then 4 children, both c) while a make
+           -j13 beside it does not; a second run inherits the half affinity in every descendant (read from the
+           sampler's /proc/<pid>/status Cpus_allowed_list); a queued burst over the tail refuses; a cpu_psi
+           withdrawal inside a burst refuses only the controller-moves observable; three reference repeats set
+           2 x the largest p99
+Mutation:  set affinity after bga starts (sandboxes keep all CPUs: the planted tool reads 4 twice: reds); also
+           drop the "equals c, c+1, c+2 or 2c" condition (a timing wobble in make's peak flags make: reds)
 Class:     product
 Invariant: no process of run i alive at run i+1's mark (the orphan case)
-Proof:     "has run i left?": the subreaper's child list, empty after waitpid, the accountant's pid apart; "did a
-           step run free?": the hook's STARTs against the charges; "did the harness keep time?": lateness and
-           start_lag (the meter against each payload's own clock), the controller's row t_us
+Proof:     v4's, plus "how many CPUs could this run see?": Cpus_allowed_list of each sampled pid, written by
+           the kernel from the affinity the lab set before its first child
 Model:     sonnet high (dev_track_model.py: a written Decision)
 ```
 
 ```text
 UX-2276    six invariant checkers read every modelled capture
 Files:     tools/vcpu/checks.py, tests/unit/test_every_modelled_capture_is_checked_for_six_invariants.py
-Size:      ~470 (checks ~260, guard ~210)
-Route:     (b) above; checks.run(capture, records, topology, N, real_cpus, reaped) -> verdicts with the failing
-           facts. C5's expected values come from the topology at N (max-jobs, builders, the wrapper cap N, the
-           lto partitions), so a value equal to real_cpus where the expected differs fails; at N == real_cpus C5
-           reads `unjudgeable at this N` (the lab's default cores include 13 for this).
-Guard:     the guard file, one fixture per checker that passes and one that fails, each failing on its own
-           fact: C1 a final row balanced false; C2 a joined element with 5 running work processes holding 3
-           tokens, and an escape row; C3 a dead holder's open acquire; C4 a 12 s silent span, and a run past its
-           deadline; C5 acquire rows `want 4` at N 13 on 4 real CPUs (the bga-token case), a make `-j4` argv at
-           N 13 with max-jobs 8, an nproc exec counted, and the same rows at N 4 -> unjudgeable; C6 a reap count
-           of 1.
-Mutation:  C5 reads argv only, not the ledger's acquire rows (the bga-token `want 4` case passes: reds);
-           also C2 without the +1 implicit slot (a correct run fails: reds), C4 with no silence rule (the silent
-           span passes: reds)
+Size:      ~560 (checks ~320, guard ~240)
+Route:     (b) above. C1 and C3 reckon from raw rows and print the product's verdicts beside; C2 pool-wide; C4
+           Graham's deadline; C5 differential over the sampler's pair; verdicts per run, summarised "no failure
+           in k of k runs".
+Guard:     one passing and one failing fixture per checker: C1 a final row `balanced: true` whose raw vault
+           reading is one short of seed + adds - withdraws (fails, with `product says balanced` beside); C2 a
+           sub-make with no ledger rows pushing concurrent work past pool + implicit slots; C3 an acquire whose
+           holder exited with no release or refund while `leaks_by_cause` is empty; C4 the `wide` W 128 case at N
+           4 passing at 2600 s, and a 12 s silent span failing; C5 the planted tool's pair failing and make -j13's
+           wobble (13 vs 12) passing; C6 a reap count of 1; the summary never reads "proven".
+Mutation:  C1 reads `balanced` (the one-short case passes: reds); also C4 on CP alone (the wide case fails: reds),
+           C5 without the c-form condition (make's wobble fails: reds)
 Class:     product
 Invariant: none (reads files)
-Proof:     none outside systems code; each checker's facts are written by the kernel, the hook, the ledger's
-           writers or the meter, never by checks.py
+Proof:     none outside systems code; each fact is written by the kernel, the hook, the ledger's writers, the
+           sampler or the meter, never by checks.py
 Model:     sonnet high (dev_track_model.py: a written Decision)
 ```
 
 ```text
 UX-2277    the lab's per-tool cost table reads process accounting and the hook
 Files:     tools/vcpu/costs.py, tests/unit/test_the_tool_cost_table_reads_only_real_tools.py
-Size:      ~470 (costs ~270, guard ~200)
-Route:     (c) above: acct v3 records (struct acct_v3, comp_t decoded) for pids under the driver, classed by comm
-           and the pids the lab recorded (bst, casd, tracer, accountant); the hook's END self CPU and START/END
-           ts by binary from Plane 2; the hook A/B; the meter's self-test; miniature rows apart; wall only for
-           the no-charge spans; bytes beside casd and staging; Pre-3 probed, `unmeasured` without it.
-Guard:     the guard file: a synthetic acct file (three records, one comp_t with exponent) decodes to the right
-           seconds and classes; a hook fixture with a wrapper -> bga-token -> make chain lands on make; cc1-real
-           and as rows go to `miniature` and are not summed; a make row prints CPU only with `wall: holds
-           modelled work`; a sandbox-setup span prints wall; no acct -> host rows `unmeasured`; the A/B's
-           per-exec figure multiplies the traced exec count.
-Mutation:  sum the miniature rows into the table (reds); also decode comp_t as a plain integer (the exponent
-           record reds), print make's wall (reds)
+Size:      ~540 (costs ~320, guard ~220)
+Route:     (c) above: acct with truncation bounds; the hook's END by binary; the per-class hook A/B at the
+           class's argv lengths and forks, tool rows net of it; bst and tracer split into idle rate and per-job
+           residual; ar and ranlib as miniature; miniature rows apart; wall only for no-charge spans
+Guard:     v4's, plus: 200 acct records of 0 ticks print sum [0, 2.0 s] and no p50; the A/B at argv 6 KiB costs
+           more than at 200 B and the make row prints net of its class estimate, the hook row their sum (the
+           total unchanged); a tracer row with a 0.05 CPU-s/s idle rate over 100 s and 40 jobs prints rate 0.05
+           and residual (total - 5) / 40
+Mutation:  print tool rows gross and a hook row beside (the total exceeds the measured CPU: reds); also one A/B
+           size for every class (the 6 KiB case reds), p50 from truncated records (reds)
 Class:     product
 Invariant: none (reads files)
-Proof:     "whose CPU is this?": the acct record's pid, ppid and comm, written by the kernel at that process's
-           exit; the hook's END, written by the process at its exit
+Proof:     v4's
 Model:     sonnet high (dev_track_model.py: a written Decision)
 ```
 
@@ -481,8 +515,9 @@ spawns 4 threads where width 0 charges N; a stopped payload keeps progressing; /
    Observables that a real host's contention could move are marked, not dropped.
 2. Host-side tool costs (bst, casd, buildbox-run, bwrap) need process accounting (root in the container). Without
    it those rows read `unmeasured`; the sandbox-side tools still measure through the hook.
-3. Recipes inside the sandbox see the container's 4 CPUs. Every run includes N = 13 so a tool that sizes itself to
-   the real host shows up as a C5 failure, as bga-token's affinity read would have.
+3. Recipes inside the sandbox see the container's CPUs. C5 rebuilds a sample of runs with half the real CPUs
+   visible: a tool whose children or threads follow the visible count is named (bga-token's distributor with its
+   cap unset is the worked case). It costs one more run per (family, arm).
 
 ## Attacks
 
@@ -875,6 +910,7 @@ P3-1 and the calibration Mediums. P1-2 and P1-3 stay closed. "new" means v4 intr
    moves with no refusal. Input: `t0` from the parent's fork (the gcc driver's START ts in Plane 2), or the burst share
    judged again with its bound derived from the admitted need.
 
+
 Lows, all new:
 - (a) `topo-<sha8>` hashes run-plan parameters (`cores`, `arms`, `tenant`) with the project's: one project gets many
   names. The toolchain pins are not in the hash, and sha8 is 32 bits.
@@ -886,6 +922,7 @@ Lows, all new:
 - (e) "peak builder holds (patched): first pass not sensitive" is too strong: bst's first pass interleaves with real-time
   cache-query and pull jobs, whose completions run `_sched`.
 - (f) The harness bounds are fixed from one `chain` N 4 run at 2x its p99, with no repeat.
+
 
 Transitions x classes tried:
 - checkers C1-C6 (proxy 3; mode 1, 4; scale 1d, 4);

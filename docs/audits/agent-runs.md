@@ -1481,6 +1481,8 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 223 | general-purpose | sonnet-5-5 | walk seed 11, driving half, 0.8.0 gate | 99k | 32 | 4.0 m | $0.37 | report; three new filings, judged by the session | no bwrap, so no patched build; BuildStream venvs reached the launcher |
 | 223 | researcher | sonnet-5-5 | review 52, markers 1614 -> 1620 | 93k | 32 | 5.2 m | $0.35 | one red guard, two register drifts | a merge-added document hides from --diff-filter=A |
 | 223 | session | opus-5-5 | the catch-up onto #423, UX-2197 and the 0.8.0 cut (UX-2198) | 300k | 70 | 60 m | $6.00 | round 223 closed; cut pushed with the tag clauses red | an estimate |
+| 229 | breaker | opus-5-5 | UX-2311 hook.c owner_memory, three passes | 59k | 29 | 11.4 m | $1.04 | one High on main, two Meds and a Low of the fix's, all closed; pass 3 nothing new | each pass found what the last fix opened; probes copied per variant |
+| 229 | session | opus-5-5 | lane H: UX-2310, UX-2311, UX-2226 readings | 350k | 150 | 110 m | $7.00 | round 229 closed; UX-2226 open | an estimate |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1493,7 +1495,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and fifty-nine rows already say: a researcher that reads a document
+What the one thousand four hundred and sixty-one rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

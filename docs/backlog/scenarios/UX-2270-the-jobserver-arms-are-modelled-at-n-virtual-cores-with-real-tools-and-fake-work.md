@@ -691,44 +691,44 @@ this tree's `bga-token` built by `tests/token_fault.build_helper()`); scratch `/
    arm i+1's window and slows it. Input: `listen` returns a listener id, each charge records it, and an arm is refused
    if any charge from an earlier listener is live at its `mark`.
 10. mode never run · measured readers · "every measured reader refuses that key (UX-2276)". **Medium.** UX-2276
-    touches `owner_reading.py` and UX-2274 `recc_arms.py`; `tools/jobserver_arms.py` (the off/auto pair reader),
-    `bga compare`, `bga sweep`/`whatif`/`cache-trend`, `examples/*/check_jobserver_width.py` and `calibrate_width.py`
-    read the same capture JSON and plane2 report and are in no row's Files. Input: a list of readers in the guard,
-    each refusing a stamped JSON, or the claim narrowed to the two readers that refuse.
+   touches `owner_reading.py` and UX-2274 `recc_arms.py`; `tools/jobserver_arms.py` (the off/auto pair reader),
+   `bga compare`, `bga sweep`/`whatif`/`cache-trend`, `examples/*/check_jobserver_width.py` and `calibrate_width.py`
+   read the same capture JSON and plane2 report and are in no row's Files. Input: a list of readers in the guard,
+   each refusing a stamped JSON, or the claim narrowed to the two readers that refuse.
 11. proxy · kinds with no profile source · "A miss falls back to the element's median for that kind, then the kind's
-    class". **Medium.** recc's dependency pass (`gcc -M` -> cc1 `-E -M`, repro `payload.log` line 3) charges `cpp`
-    on every hit and miss; the profile is an `off` capture with no `-E` lines, and the cpp class cost is not stated.
-    x64 measured that pass at 12.3 s against a 34.66 s arm (readings.md, recc 9800), and the recc rows are calibration
-    rows with sign rules. `lld-serial` has no profile source either (`profile.py --dtlto` times backends only). Input:
-    a profile row per kind the payload can emit, or the arm refuses on a class fallback for that kind.
+   class". **Medium.** recc's dependency pass (`gcc -M` -> cc1 `-E -M`, repro `payload.log` line 3) charges `cpp`
+   on every hit and miss; the profile is an `off` capture with no `-E` lines, and the cpp class cost is not stated.
+   x64 measured that pass at 12.3 s against a 34.66 s arm (readings.md, recc 9800), and the recc rows are calibration
+   rows with sign rules. `lld-serial` has no profile source either (`profile.py --dtlto` times backends only). Input:
+   a profile row per kind the payload can emit, or the arm refuses on a class fallback for that kind.
 12. proxy · replaced inputs not named · Invariant "every replaced input is named in its output". **Medium.** The
-    `inputs` dict names sensors only. The real build's `as`, GNU ld through collect2 (not a payload kind: 11/13/19
-    link with ld, not lld), cmake configure and make CPU are also replaced, by the 8-line miniature's, and appear
-    only in the task file's prose. Input: model.json `inputs` carries each uncharged class with its miniature share.
+   `inputs` dict names sensors only. The real build's `as`, GNU ld through collect2 (not a payload kind: 11/13/19
+   link with ld, not lld), cmake configure and make CPU are also replaced, by the 8-line miniature's, and appear
+   only in the task file's prose. Input: model.json `inputs` carries each uncharged class with its miniature share.
 13. a payload ran free · no detector · the lane's failure mode "a payload ran free". **Medium.** Exit 70 stops a payload
-    with no accountant; nothing detects cc1-real running with no payload in front (a driver not rewritten, a cc1 found
-    by another prefix, attack 14's exemption). Plane 2 sees it: the payload's exec keeps argv[0] under
-    `/bga-model/libexec/`, a direct pin cc1 does not. Input: the arm refuses unless Plane 2's cc1/cc1plus START count
-    equals the accountant's charge count for the window, and no cc1 START has an argv[0] outside `/bga-model/`.
+   with no accountant; nothing detects cc1-real running with no payload in front (a driver not rewritten, a cc1 found
+   by another prefix, attack 14's exemption). Plane 2 sees it: the payload's exec keeps argv[0] under
+   `/bga-model/libexec/`, a direct pin cc1 does not. Input: the arm refuses unless Plane 2's cc1/cc1plus START count
+   equals the accountant's charge count for the window, and no cc1 START has an argv[0] outside `/bga-model/`.
 14. mode never run · the payload's probe exemptions · UX-2272 "--help, --version, -v, -dumpversion and -print-* exec the
-    real tool uncharged". **Low.** The payload sees cc1's argv, not the driver's: `gcc --version` and `gcc -v` alone
-    never exec cc1, and `gcc -v -c` passes `-v` and `-version` to cc1 on a real compile (repro `payload.log` line 4:
-    cmake's ABI probe). The only cc1 the rule exempts are real compiles.
+   real tool uncharged". **Low.** The payload sees cc1's argv, not the driver's: `gcc --version` and `gcc -v` alone
+   never exec cc1, and `gcc -v -c` passes `-v` and `-version` to cc1 on a real compile (repro `payload.log` line 4:
+   cmake's ABI probe). The only cc1 the rule exempts are real compiles.
 15. capacity edge · the reference row of the tolerance · "|delta| < 5% must model inside +/-5 points". **Low.** Six of
-    thirteen x64 rows (pairs +3.9, mixed8 +3.2, twogiants-b2 +1.1, widechain +2.5, recc-cold/both-cold +2.4, dtlto64
-    +1.5) pass a model that predicts 0, and one magnitude miss is allowed: the gate's power rests on seven rows.
+   thirteen x64 rows (pairs +3.9, mixed8 +3.2, twogiants-b2 +1.1, widechain +2.5, recc-cold/both-cold +2.4, dtlto64
+   +1.5) pass a model that predicts 0, and one magnitude miss is allowed: the gate's power rests on seven rows.
 16. proxy · Graviton's readings come from older code · kill rule "a sign flip on ... Graviton cap3, pairs, mixed".
-    **Low.** The model runs UX-1283/1662/2006, which the readings predate (UX-1662 moved x64's giant peak 13-14 -> 8):
-    a sign flip can be the code, not the model, and a match can be luck. Attack 4 already kills Graviton.
+   **Low.** The model runs UX-1283/1662/2006, which the readings predate (UX-1662 moved x64's giant peak 13-14 -> 8):
+   a sign flip can be the code, not the model, and a match can be luck. Attack 4 already kills Graviton.
 17. identity · the stat's age · "older than 0.5 s virtual -> None". **Low.** `t` is accountant-relative and the
-    manifest carries no epoch, so `read_sample` can judge age only by mtime (real). State which.
+   manifest carries no epoch, so `read_sample` can judge age only by mtime (real). State which.
 18. signal · SIGSTOP/SIGTSTP of a waiting payload. **Low.** A stopped payload stays in R and its charge progresses; a
-    stopped cc1 does not. bst under bga is non-interactive (UX-2210 attack 1), so only a hand-sent stop reaches it.
+   stopped cc1 does not. bst under bga is non-interactive (UX-2210 attack 1), so only a hand-sent stop reaches it.
 19. capacity edge · `lld` width 0 = "the host's cores". **Low.** Real lld without `--thinlto-jobs` uses the real host's
-    hardware concurrency; the model's 0 is unspecified between 4 and N.
+   hardware concurrency; the model's 0 is unspecified between 4 and N.
 20. failed write · the arm's own exit status. **Low.** The five checks do not include bst's exit status; an accountant
-    death mid-arm turns every compile into exit 70 and a short wall, with records possibly unflushed (SIGTERM and
-    `stop` flush; a crash does not). The arm refuses on a non-zero capture or a missing records window.
+   death mid-arm turns every compile into exit 70 and a short wall, with records possibly unflushed (SIGTERM and
+   `stop` flush; a crash does not). The arm refuses on a non-zero capture or a missing records window.
 
 Checked and true: the `-B` route (host gcc 13.3, `gccshim` with the payload prefix first: the payload ran in cc1's
 place for `-c`, `-E`, `-M`, `-v -c` and stdin; `-print-prog-name=cc1` names the payload); the trace bind and

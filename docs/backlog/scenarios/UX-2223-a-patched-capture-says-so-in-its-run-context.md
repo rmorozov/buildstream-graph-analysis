@@ -49,3 +49,29 @@ Invariant: none - a report key; no token, pid or pipe
 Proof:     "patched, which version" - args.bst_patch (argv) and the check run's stderr, read once before the pool opens
 Split:     own track after track A (tracer, bst_patch.py) and UX-2201 (snapshot `main`); before UX-2217
 ```
+
+## Attacks
+
+### Pass 1, on the Decision (breaker design pass, `e10c650d5`)
+
+Probes call `bga.disclosure.gaps` and `VOCABULARIES["version"].admits` from `/tmp/claude-0/r224-brk-design/`.
+
+1. disclosure · `bst_patch_version` comes from the check line, whose version is
+   `getattr(buildstream, "__version__", "unknown")` (bst_patch.py `main`). `VOCABULARIES["version"]` refuses
+   `unknown` and `2.8.2.dev0+gabc` (admits False) with fallback None, and one refused value makes `bga bundle`
+   raise "nothing was written" (bundle.py `_refuse`). **Medium.** Name the class and a fallback that cannot
+   refuse the export; put `unknown` in the guard.
+2. pre-existing · `plane2/v3`'s policy names no jobserver key: `gaps("plane2.json", ...)` over
+   `{jobserver, jobserver_seed, bst_patch}` returns all three, so a jobserver capture's bundle is refused today,
+   and `bst_patch` in the tracer's report adds one more. **Medium.** Say whether this row's `disclosure.py` edit
+   covers plane2 or only `run-context/v9`'s `jobserver.*` (whose `bst_patch*` paths also gap today).
+3. route · capture-context is written in `take_snapshot` (bga_snapshot.py:366) before the tracer runs; the
+   only version known then is `main`'s preflight (line 964), whose result is dropped today. Threaded through,
+   capture-context and the report read two check runs (964 and tracer 12281) that can name two versions.
+   **Low.** Name which run is the record, or carry one into the other.
+4. route · the version when the check line is absent or malformed (rc 0, no "check passed on BuildStream X;")
+   is unspecified: absent key, null or "unknown" each read differently against "null - not absent". **Low.**
+
+Tried with no break: a stock capture reaches none of it: `_capture_context` and `_jobserver_block` get nothing
+when `--bst-patch` is unset, and the guard's "writes it as None always" mutation reds the stock arm;
+`run_instance.jobserver` copies the block whole (analyzer.py:186), so `_RUN_INSTANCE_HINT` is the one schema.

@@ -51,3 +51,25 @@ Invariant: none
 Proof:     none - parsed argv and one stat, before any pool, pid or pipe exists
 Split:     track A with UX-2200 (the tracer's refusals); parallel with UX-2222, UX-2201; before UX-2223, UX-2217
 ```
+
+## Attacks
+
+### Pass 1, on the Decision (breaker design pass, `e10c650d5`)
+
+Probes run `python3 -m tools.bst_native_build_tracer run ...` and `bga capture run ...` from
+`/tmp/claude-0/r224-brk-design/`; none in the repo.
+
+1. guard · "parsed by the tracer's own parser": the guide's lines carry `--jobserver auto`, which that parser
+   refuses (`argument --jobserver: invalid int value: 'auto'`, exit 2); only `bga/cli.py`'s rewrite (line 3751)
+   turns it into `N`. Read as written the guard reds on a correct guide or gets loosened. **Medium.** Parse each
+   line through the bga rewrite, then the tracer's parser.
+2. route · OUTPUT is a file, never a directory, so a real OUTPUT ending `/bst` is refused: `run proj runs/bst --
+   .../bin/bst build t.bst` runs on the base (reaches "Compiling the trace hook"). **Low.** Fire only when
+   `cmd` itself is not `is_bst_command`.
+3. route · a cwd holding a directory named `bst` (a BuildStream checkout) with `-- bst build t.bst`: PROJECT_DIR
+   `bst` is a directory, OUTPUT is `build`, so the check skips and "needs `bst` itself" returns (reproduced on
+   the base, `cwdbst/`). **Low.** Name it in the guard or accept it in Out of Scope.
+
+Tried with no break: `--bst-patch jobserver -- /venv/bin/bst build t.bst`, `P -- bst build t.bst` and
+`-- bst --builders 4 build t.bst` all reach the Route's case (PROJECT_DIR or OUTPUT reads as bst, not a
+directory); options after the positionals are UX-38's refusal first; a symlinked `bst` is read by name.

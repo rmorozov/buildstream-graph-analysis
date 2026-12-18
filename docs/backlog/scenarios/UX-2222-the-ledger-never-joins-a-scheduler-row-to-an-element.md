@@ -49,3 +49,30 @@ Proof:     "is this hold this element's" - the row's `tool`, written once in its
            a landed row; a host pid is no identity
 Split:     one track, parallel with the code rows here; tests/jobserver_harness.py is likely UX-2220's too: sequence
 ```
+
+## Attacks
+
+### Pass 1, on the Decision (breaker design pass, `e10c650d5`)
+
+Probes in `/tmp/claude-0/r224-brk-design/` (`ledger_probe.py`, `walk_collide.py`); none in the repo.
+
+1. guard · the walk arm cannot redden: `walk(..., scheduler=True)` seeds 0-11 put bst at host pids 3001-3020 and
+   sandbox pids at 5-13, so 0 of 12 seeds has a bst pid in `pid_map`; `readers_check` also calls
+   `_paired_holds(..., None)` (harness:1497). With `_row_element`'s tool test dropped the walk stays green.
+   **Medium.** Inject the collision (`pid_map[bst pid] = element`) and pass the harness `pid_map` to the reader.
+2. route · the writer's row carries `element=""`, `inv=""`, `pidns=""` (bst_scheduler.py:145), never an absent
+   key. A `_row_element` reading "with no element" as `is None` still credits it: real-writer row -> `e3.bst`, a
+   hand-built fixture without the key -> None (`ledger_probe.py`). And the Route keeps a bst-scheduler row that
+   names an element while the Invariant says such holds sum to 0 under every element. **Medium.** Return None for
+   the tool whatever `element` holds, and build the guard's rows with `TokenResources._row`, not a dict.
+3. guard · the `summarize_jobserver_waits` arm is vacuous: the writer's acquire has no `want`/`got`/`wait_s`, so
+   `_wait_row` sends it to `unmeasured` before the join (probe: `by_element {}`, `unmeasured 1`, colliding pid
+   mapped). The mutation leaves it green. **Low.** Drop that arm or say it guards nothing the writer writes.
+4. pre-existing · a bst-scheduler acquire counts into `jobserver_tokens_unmapped` (UX-847's "wrapper rows no
+   element owns"): no collision, `unmapped 1`; after the fix the colliding one adds there too. **Low.** Say
+   whether scheduler rows are unmapped or excluded.
+
+Tried with no break: reproduced the Motivation on the base (`tokens_by_element` `e3.bst` 4 rows, holds
+`by_element e3.bst 2` for 1 client hold); a fourth join, `Broker._holder_element` (broker.py:379), is not
+reached for the writer's rows, whose `fifo` makes `_source` answer `vault` first (broker.py:396); no client
+wrapper writes tool `bst-scheduler` (`bga_tool=${0##*/}`, token.c `--tool`).

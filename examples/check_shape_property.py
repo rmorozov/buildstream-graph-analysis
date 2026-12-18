@@ -132,9 +132,10 @@ def killed_bst(trace_log, ledger, wall=None):
         running += step
         top = max(top, running)
     last = max([end for _, end in spans] + list(silent.values()), default=None)  # an unfinished cc1 ran at its START
-    gap = None if not refunds or last is None else round(min(refunds) - last, 2)
+    gap = None if not refunds or last is None else min(refunds) - last
     ok = bool(spans) and ceiling is not None and top <= ceiling and (gap is None or gap >= 0)
-    line = f"cc1s {len(spans)} (no END {len(silent)}) most_overlapping={top} ceiling={ceiling} refund_after_last_cc1={gap}s"
+    shown = None if gap is None else round(gap, 2)  # rounded for the line only, never for the verdict
+    line = f"cc1s {len(spans)} (no END {len(silent)}) most_overlapping={top} ceiling={ceiling} refund_after_last_cc1={shown}s"
     return ok, line
 
 

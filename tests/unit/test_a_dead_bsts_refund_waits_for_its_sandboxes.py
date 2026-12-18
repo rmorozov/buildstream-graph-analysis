@@ -655,6 +655,7 @@ _SPEC.loader.exec_module(shape_property)
         ("refund before the last cc1", [(0, 5)] * 4, 3, False),
         ("unfinished cc1s past the ceiling", [(0, 5)] + [(0, None)] * 7, 20, False),
         ("an unfinished cc1 starting after the refund", [(0, 1), (5, None)], 3, False),
+        ("a refund 4 ms before the last cc1 ends", [(0, 5)], 4.996, False),
     ],
 )
 def test_the_kill_steps_check_reads_the_defect(tmp_path, case, spans, refund, ok):

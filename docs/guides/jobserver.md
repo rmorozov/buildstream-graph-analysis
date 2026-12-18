@@ -285,16 +285,16 @@ runs without it, as does every `bst show` and `bst artifact log` that `bga` itse
 | Also refused | `--jobserver` off, `--jobserver-pool fixed`, `--plan`, `BGA_ADMISSION=1`, a wrapper command |
 
 `UX-2213`: each BuildQueue's builder past the one in flight holds a vault token (`tool` `bst-scheduler` rows in the
-ledger), handed to the next build when one ends; the protocol page's patched-scheduler row is the contract. CI runs
+ledger), handed to the next build when one ends; [the protocol page's patched-scheduler row](../design/jobserver-protocol.md#actors) is the contract. CI runs
 the check on 2.8.0 and 2.8.2 under Python 3.10.
 
 ### Trying it on your own project
 
 On one host, the same target, the same warm cache state for both runs (`N` = the host's cores):
 
-1. `bga capture run --jobserver off -- /venv/bin/bst --builders N build TARGET`: today's run.
-2. `bga capture run --jobserver auto --bst-patch jobserver -- /venv/bin/bst --builders N build TARGET`: the
-   patched one; stderr must carry the `jobserver live` line, or the run was stock.
+1. `bga capture run --jobserver off PROJECT_DIR OUTPUT -- /venv/bin/bst --builders N build TARGET`: today's run.
+2. `bga capture run --jobserver auto --bst-patch jobserver PROJECT_DIR OUTPUT -- /venv/bin/bst --builders N build TARGET`:
+   the patched one; stderr must carry the `jobserver live` line, or the run was stock.
 
 Read, in this order: the peak of concurrent compile jobs (off can reach `N x max-jobs`; patched holds at the
 ceiling), cores busy, `jobserver_pool.conservation` (balanced on a clean exit), then the wall. One pair is one

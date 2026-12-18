@@ -2302,6 +2302,19 @@ def admission_enabled() -> bool:
     return os.environ.get("BGA_ADMISSION") == "1"
 
 
+def missing_positionals(project_dir, output, cmd) -> Optional[str]:
+    """UX-2199: the line naming the positionals left out, when `bst` itself was read as one of them."""
+    if is_bst_command(cmd):
+        return None
+    if is_bst_command([project_dir]) and not os.path.isdir(project_dir):
+        missing, took, role = "PROJECT_DIR and OUTPUT are", project_dir, "PROJECT_DIR"
+    elif is_bst_command([output]) and not os.path.isdir(output):
+        missing, took, role = "OUTPUT is", output, "OUTPUT"
+    else:
+        return None
+    return f"{missing} missing: `{took}` was read as {role}; write `run PROJECT_DIR OUTPUT -- bst ...`"
+
+
 def bst_patch_refusal(switch, jobserver, pool, plan, cmd) -> Optional[str]:
     """UX-2212: the line refusing `--bst-patch jobserver` for a capture it cannot serve, else `None`."""
     if not switch:
@@ -12275,6 +12288,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 "options must come before the positional arguments, e.g. "
                 "`run --wrapped-log PATH PROJECT_DIR OUTPUT -- bst build target.bst`"
             )
+        missing = missing_positionals(args.project_dir, args.output, cmd)
+        if missing:
+            parser.error(missing)
         patch_refusal = bst_patch_refusal(args.bst_patch, args.jobserver, args.jobserver_pool, args.plan, cmd)
         if args.bst_patch and patch_refusal is None:
             try:

@@ -1,8 +1,8 @@
 # UX-2199: the patched-run recipe omits the project and output, and its refusal blames the wrapper
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** walk seed 11, findings 1, 2 and 10 (2026-12-16) | **Serves:** R2, R3 | **Topic:** docs | **Area:** unassigned | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** walk seed 11, findings 1, 2 and 10 (2026-12-16) | **Serves:** R2, R3 | **Topic:** docs | **Area:** unassigned | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write (`test_the_patched_run_recipe_runs_as_printed.py`)
+**Guard:** `tests/unit/test_the_patched_run_recipe_runs_as_printed.py`
 
 ## Motivation
 
@@ -73,3 +73,51 @@ Probes run `python3 -m tools.bst_native_build_tracer run ...` and `bga capture r
 Tried with no break: `--bst-patch jobserver -- /venv/bin/bst build t.bst`, `P -- bst build t.bst` and
 `-- bst --builders 4 build t.bst` all reach the Route's case (PROJECT_DIR or OUTPUT reads as bst, not a
 directory); options after the positionals are UX-38's refusal first; a symlinked `bst` is read by name.
+
+## Outcome (round 224, 2026-12-18) — 🟢 Done
+
+**Premise:** held. Typed as printed, the recipe's `/venv/bin/bst` is PROJECT_DIR and `--builders` the OUTPUT, and the
+`--bst-patch` run is refused for the wrong cause.
+
+### The gap, measured
+
+```text
+$ python3 -m tools.bst_native_build_tracer run --jobserver 4 --bst-patch jobserver -- /venv/bin/bst --builders 4 build t.bst
+bga: --bst-patch: needs `bst` itself after --, not a wrapper command; nothing was captured
+$ python3 -m pytest -q tests/unit/test_the_patched_run_recipe_runs_as_printed.py     (guide and tracer at 3cd32b892)
+7 failed, 3 passed     both guide lines parse to ('/venv/bin/bst', '--builders') for the positionals; the 4 refusals say "needs `bst` itself"
+```
+
+### After
+
+```text
+$ python3 -m tools.bst_native_build_tracer run --jobserver 4 --bst-patch jobserver -- /venv/bin/bst --builders 4 build t.bst
+error: PROJECT_DIR and OUTPUT are missing: `/venv/bin/bst` was read as PROJECT_DIR; write `run PROJECT_DIR OUTPUT -- bst ...`
+$ ... run --jobserver 4 --bst-patch jobserver P -- bst build t.bst
+error: OUTPUT is missing: `bst` was read as OUTPUT; write `run PROJECT_DIR OUTPUT -- bst ...`
+$ python3 -m pytest -q tests/unit/test_the_patched_run_recipe_runs_as_printed.py
+10 passed
+```
+
+`missing_positionals` runs before `bst_patch_refusal`, exit 2 through `parser.error`. Each guide line, rewritten by
+`bga.cli._translate_capture_jobserver` (Attack 1) and parsed by the tracer's parser, returns `PROJECT_DIR OUTPUT` and bst
+at the head; the protocol row links `../design/jobserver-protocol.md#actors`.
+
+### Mutations verified red and reverted
+
+| # | mutation | reddened |
+|---|---|---|
+| 1 | the check never fires (`if False:`) | 4 failed, 6 passed (all four refusals say "needs `bst` itself") |
+| 2 | step 2 drops `PROJECT_DIR OUTPUT` | 1 failed, 9 passed (parse of line 2) |
+| 3 | no `is_bst_command(cmd)` exemption (Attack 2) | 1 failed (a real `runs/bst` OUTPUT is refused) |
+| 4 | no `isdir` test on PROJECT_DIR (Attack 3) | 1 failed, 10 passed (the cwd `bst/` case) |
+| 4b | no `isdir` test on OUTPUT (`run P bst -- make`, `bst/` a directory) | 1 failed, 10 passed (11 tests; it was unguarded, 10 green) |
+| 5 | the guard skips the `--jobserver auto` rewrite (Attack 1) | 2 failed, 8 passed |
+| 6 | the protocol link anchor moved | 1 failed, 9 passed |
+
+### Deviation
+
+Attack 3 is accepted, not fixed: beside a `bst/` directory, `-- bst build t.bst` reads PROJECT_DIR `bst`, OUTPUT
+`build`, and keeps the old refusal; a test pins it. Attack 2 narrows the check to a `cmd` that is not bst; a wrapper
+whose OUTPUT is named `.../bst` is still refused as missing positionals (not guarded). `dev_sizes.py --adopt --force`:
+the tracer grew 16 lines, its longest function 3.
